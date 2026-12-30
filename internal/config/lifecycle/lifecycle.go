@@ -117,10 +117,16 @@ var Matrix = []Rule{
 	{Pattern: "agents.soul.*", Lifecycle: SessionRebind, DiffClass: DiffClassSessionRebind},
 	{Pattern: "agents.overrides.*", Lifecycle: SessionRebind, DiffClass: DiffClassSessionRebind},
 	// Each check and each turn reads these keys again. The other keys are copied when the daemon starts.
+	{Pattern: "agents.always_on.monthly_token_limit", Lifecycle: Live, DiffClass: DiffClassLive},
+	{Pattern: "agents.always_on.monthly_usd_limit", Lifecycle: Live, DiffClass: DiffClassLive},
+	{Pattern: "agents.always_on.hold_timeout", Lifecycle: Live, DiffClass: DiffClassLive},
+	{Pattern: "agents.always_on.delivery_check", Lifecycle: Live, DiffClass: DiffClassLive},
+	{Pattern: "agents.always_on.routine_suggestions", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "agents.always_on.rotation_threshold", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "agents.always_on.check_in_max_tool_calls", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "agents.always_on.check_in_max_write_calls", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "agents.always_on.check_in_audit_retention", Lifecycle: Live, DiffClass: DiffClassLive},
+	{Pattern: "agents.always_on.repeat_limit", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "agents.always_on.*", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},
 	{Pattern: "agents.heartbeat.triage_provider", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "agents.heartbeat.triage_models.*", Lifecycle: Live, DiffClass: DiffClassLive},
@@ -138,6 +144,7 @@ var Matrix = []Rule{
 	{Pattern: "session.*", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},
 	{Pattern: "permissions.*", Lifecycle: SessionRebind, DiffClass: DiffClassSessionRebind},
 	{Pattern: "tools.hosted_mcp.schema_max_bytes", Lifecycle: Live, DiffClass: DiffClassLive},
+	{Pattern: "tools.terminal.inspection", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "tools.*", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},
 	{Pattern: "http.*", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},
 	{Pattern: "daemon.keep_awake", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},
@@ -231,7 +238,7 @@ func ClassifyPaths(paths []string) (Lifecycle, DiffClass, error) {
 // DiffClassForRoot maps a settings section or collection name onto a diff class.
 func DiffClassForRoot(root string) DiffClass {
 	switch strings.TrimSpace(root) {
-	case "marketplace",
+	case "always-on", "marketplace",
 		"skills",
 		pathRoles,
 		"window-manager",

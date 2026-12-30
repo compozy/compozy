@@ -16,6 +16,10 @@ last_report: docs/qa/reports/2026-11-03-vocabulary-alignment-qa.md
 overlaps: MS-web-entity-modal-shell
 ---
 
+Open New agent. Select Always-on and expand Advanced. Confirm that Auto-review has the Default label.
+Confirm that no upgrade offer appears. Create the agent and verify `permissions: auto` in the request and saved definition.
+Repeat with Accept edits and verify `permissions: approve-edits`. For an on-demand agent, Follow Settings must omit `permissions`.
+
 Open New agent and validate name, category, runtime and permission fields in both disclosure modes. A blank advanced tool entry reveals its field error without discarding other draft values. Names exceeding the supported length fail before dispatch. Create a valid agent, reload the catalog, and confirm category, destination, runtime and permission defaults round-trip through HTTP and UDS without mcp_servers.
 
 

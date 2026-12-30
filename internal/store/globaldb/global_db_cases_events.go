@@ -14,7 +14,7 @@ func caseFactEvent(fact sqlcgen.CaseFact, kind string) cases.Event {
 		Evidence:  caseEvidenceRecorded,
 		StatedBy:  fact.StatedBy,
 	}
-	if kind == "rejected" {
+	if kind == globalDBOutcomeRejected {
 		event.Summary = fact.Note
 	}
 	if kind == "withdrawn" {

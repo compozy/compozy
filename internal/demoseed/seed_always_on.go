@@ -354,7 +354,7 @@ func finishCheck(
 	result, err := db.Instances().Finish(ctx, &heartbeat.FinishRequest{
 		Actions: run.story.Actions, AuthorityDigest: run.authority, DefinitionDir: run.dir,
 		AutoAcceptPerDay: autoAcceptPerDay, QueueCap: pickQueueCap, ToolsStatus: "unavailable",
-		HasSources: run.hasSources, FatigueLimit: 10,
+		HasSources: run.hasSources, FatigueLimit: 10, DigestItemKeys: beat.DigestItemKeys,
 		InstanceID: run.instance.ID, OccurrenceID: occurrence, Source: checkInSourceTimer,
 		Result: beat.Result, Reason: reason, Detail: beat.Detail, Digest: occurrence,
 		Now: at, NextWakeAt: next, ExpiresAt: at.Add(checkInRetention), Report: report,

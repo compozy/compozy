@@ -211,3 +211,53 @@ export async function rollbackAgentMemory(
   if (apiRequestFailed(response, error)) throw memoryFailure(fallback, response, error);
   return requireResponseData(data, response, fallback);
 }
+
+export async function fetchAgentArchive(
+  name: string,
+  workspace: string | null,
+  profile: string,
+  signal?: AbortSignal
+): Promise<AgentMemoryDocument> {
+  const fallback = m.agent_editors_failed_to_fetch_memory_for_name(
+    { name },
+    { locale: getLocale() }
+  );
+  const { data, error, response } = await apiClient.GET("/api/agents/{name}/memory/archive", {
+    params: memoryParams(name, workspace, profile),
+    signal,
+  });
+  if (apiRequestFailed(response, error)) throw memoryFailure(fallback, response, error);
+  return requireResponseData(data, response, fallback);
+}
+
+export async function changeMemoryEntry(
+  name: string,
+  workspace: string | null,
+  profile: string,
+  digest: string,
+  text: string | null
+) {
+  const { path, query } = memoryParams(name, workspace, profile);
+  const params = { path: { ...path, entry_digest: digest }, query };
+  const route = "/api/agents/{name}/memory/entries/{entry_digest}";
+  const fallback = m.agent_editors_failed_to_update_memory_for_name(
+    { name },
+    { locale: getLocale() }
+  );
+  const { data, error, response } =
+    text === null
+      ? await apiClient.DELETE(route, { params })
+      : await apiClient.PATCH(route, { params, body: { text } });
+  if (apiRequestFailed(response, error)) throw memoryFailure(fallback, response, error);
+  return requireResponseData(data, response, fallback);
+}
+
+export async function setAutomaticMemory(id: string, profile: string, enabled: boolean) {
+  const { data, error, response } = await apiClient.PATCH("/api/agent-instances/{id}", {
+    params: { path: { id }, query: { profile } },
+    body: { auto_memory_enabled: enabled },
+  });
+  const fallback = m.agent_editors_memory_setting_error({}, { locale: getLocale() });
+  if (apiRequestFailed(response, error)) throw memoryFailure(fallback, response, error);
+  return requireResponseData(data, response, fallback).instance;
+}

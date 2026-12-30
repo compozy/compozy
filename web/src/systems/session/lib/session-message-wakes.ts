@@ -43,6 +43,10 @@ export function sessionMessageWake(metadata: unknown, locale: Locale) {
 
   const kind = stringField(synthetic, "kind")?.trim() ?? "";
   const reason = stringField(synthetic, "reason")?.trim();
+  const approvalId = stringField(synthetic, "wake_event_id")?.trim();
+  if (kind === "approval_result" && approvalId) {
+    return { kind: "approval", approvalId } as const;
+  }
   if (kind === "subagent_wake" && reason === "subagent_settled") {
     return { kind: "subagent" } as const;
   }

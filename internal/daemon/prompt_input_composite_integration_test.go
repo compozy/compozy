@@ -15,8 +15,12 @@ import (
 
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/agentmemory"
+	"github.com/compozy/compozy/internal/backgroundmodel"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/resources"
+	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/store/searchdb"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 
 	"github.com/compozy/compozy/internal/testutil/acpmock"
@@ -976,4 +980,248 @@ func (standingAllowedWorkspacePolicy) Authorize(
 	return workspaceaccess.Decision{
 		Allowed: req.Target.WorkspaceID == "allowed", Source: workspaceaccess.SourceAgentGrant,
 	}, nil
+}
+
+func TestPromptInputCompositeIntegrationLearnedMemory(t *testing.T) {
+	t.Run(
+		"Should learn after idle time and recall the correction only while it remains in the file",
+		func(t *testing.T) {
+			ctx := t.Context()
+			home := t.TempDir()
+			db := openDaemonTestGlobalDB(t)
+			path := filepath.Join(home, "search.db")
+			index, err := searchdb.Open(ctx, path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := index.Close(testutil.Context(t)); err != nil {
+					t.Error(err)
+				}
+			})
+			memory := agentmemory.NewStore(home)
+			memory.BindLedger(db.Instances())
+			memory.BindIndex(func() *searchdb.Store { return index })
+			paths := integrationHomePaths(t)
+			workspace := newHarnessIntegrationWorkspace(
+				t,
+				paths,
+				testConfig(t, paths),
+				filepath.Join(paths.HomeDir, "workspace"),
+			)
+			workspace.ID = workspaceAccessIntegrationHome
+			workspace.Agents[0].Kind = compozyconfig.AgentKindAlwaysOn
+			agent := workspace.Agents[0]
+			key := agentmemory.Key{ProfileID: store.DefaultProfileID, Origin: "user", Agent: agent.Name}
+			catalog := newResourceCatalog(cloneAgentDef)
+			catalog.Replace(1, []resources.Record[compozyconfig.AgentDef]{
+				{ID: agent.Name, Scope: resources.ResourceScope{Kind: resources.ResourceScopeKindUser}, Spec: agent},
+			})
+			standing := &standingContextAugmenter{
+				memory:  memory,
+				catalog: func() *resourceCatalog[compozyconfig.AgentDef] { return catalog },
+			}
+			driver := newHarnessIntegrationDriver()
+			manager := newHarnessIntegrationManager(t, paths, SessionManagerDeps{
+				PromptAssembler: NewComposedAssembler(
+					WithPromptSectionDescriptors(agentMemoryPromptDescriptor(memory, catalog)),
+				),
+				PromptInputAugmenter: standing.withMemoryRecall(standing.Augment),
+			}, workspace, driver)
+			start := func() string {
+				t.Helper()
+				created, err := manager.Create(
+					ctx,
+					new(session.CreateOpts{AgentName: agent.Name, Workspace: workspace.ID}),
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() {
+					if err := manager.Stop(context.Background(), created.ID); err != nil {
+						t.Error(err)
+					}
+				})
+				return created.ID
+			}
+			prompt := func(id, message string) string {
+				t.Helper()
+				events, err := manager.Prompt(ctx, id, message)
+				if err != nil {
+					t.Fatal(err)
+				}
+				drainHarnessIntegrationEvents(events)
+				driver.mu.Lock()
+				defer driver.mu.Unlock()
+				return driver.promptCalls[len(driver.promptCalls)-1].Message
+			}
+			first := start()
+			now := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+			turn := operatorTurn{
+				SessionID: first,
+				TurnID:    "turn1",
+				At:        now,
+				Operator:  "Use pnpm here, not npm. token=sk-abcdefghijklmnopqrstuvwxyz1234567890",
+			}
+			prompt(first, turn.Operator)
+			second := start()
+			prompt(second, "Read the weather report")
+			owner := registerExtractionOwner(t, db, key, first)
+			calls, charges := 0, 0
+			enabled := true
+			runner := backgroundmodel.New(
+				func(_ context.Context, req backgroundmodel.Request) (backgroundmodel.Invocation, error) {
+					if req.InstanceID != owner.id || req.Role != backgroundmodel.RoleBackground {
+						t.Fatalf("request = %+v", req)
+					}
+					return backgroundmodel.Invocation{
+						Execute: func(_ context.Context, prompt string) ([]byte, acp.AgentEvent, error) {
+							calls++
+							if strings.Contains(prompt, "sk-abcdefghijklmnopqrstuvwxyz") ||
+								!strings.Contains(prompt, "Use pnpm here") {
+								t.Fatalf("prompt = %q", prompt)
+							}
+							return []byte(
+								`{"notes":[{"action":"add","turn_id":"turn1","quote":"Use pnpm here","text":"Use pnpm here","until":"","replace":""}]}`,
+							), acp.AgentEvent{
+								Type: acp.EventTypeDone,
+							}, nil
+						},
+						Charge: func(context.Context, acp.AgentEvent) error { charges++; return nil },
+					}, nil
+				},
+			)
+			w := &memoryUpkeep{
+				store:  memory,
+				runner: runner,
+				repo:   db.Instances(),
+				read: func(_ context.Context, sessionID, turnID string, at time.Time) (operatorTurn, bool, error) {
+					if sessionID != first {
+						t.Fatalf("unexpected session %s", sessionID)
+					}
+					next := turn
+					next.TurnID, next.At = turnID, at
+					return next, true, nil
+				},
+				wake:    make(chan struct{}, 1),
+				resolve: func(context.Context, string) (agentmemory.Key, bool, error) { return key, enabled, nil },
+			}
+			queue := func(next operatorTurn) {
+				t.Helper()
+				if err := w.queue(ctx, owner, next, true, false); err != nil {
+					t.Fatal(err)
+				}
+			}
+			queue(turn)
+			w.runDue(ctx, now.Add(14*time.Minute))
+			if calls != 0 {
+				t.Fatal("early extraction")
+			}
+			w.runDue(ctx, now.Add(15*time.Minute))
+			doc, err := memory.Read(key)
+			if err != nil || len(doc.Entries) != 1 || !doc.Entries[0].Learned ||
+				doc.Entries[0].SessionID != turn.SessionID ||
+				doc.Entries[0].TurnID != turn.TurnID ||
+				calls != 1 ||
+				charges != 1 {
+				t.Fatalf("learned = %+v, calls = %d, charges = %d, err = %v", doc, calls, charges, err)
+			}
+			const related = "How do I use pnpm?"
+			const unrelated = "Read the weather report"
+			if got := prompt(second, related); !strings.Contains(got, "Use pnpm here") {
+				t.Fatalf("new session = %q", got)
+			}
+			if got := prompt(second, unrelated); strings.Contains(got, "Use pnpm here") {
+				t.Fatalf("unrelated turn = %q", got)
+			}
+			third := start()
+			if got := prompt(third, related); strings.Contains(got, "<compozy-memory-recall>") {
+				t.Fatalf("startup note was sent twice = %q", got)
+			}
+			recall := func(message, startup string) string { return recallMemory(ctx, memory, key, message, startup, message) }
+			if got := recall(
+				related,
+				"",
+			); !strings.Contains(got, "Use pnpm here") ||
+				!strings.Contains(got, "<compozy-memory-recall>") {
+				t.Fatalf("related = %q", got)
+			}
+			if got := recall(unrelated, ""); got != unrelated {
+				t.Fatalf("unrelated = %q", got)
+			}
+			if got := recall(
+				related,
+				"<compozy-agent-memory>\n"+doc.Content+"</compozy-agent-memory>",
+			); got != related {
+				t.Fatalf("startup duplicate = %q", got)
+			}
+			if err := index.Close(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := searchdb.Delete(path); err != nil {
+				t.Fatal(err)
+			}
+			index, err = searchdb.Open(ctx, path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := recall(related, ""); got != related {
+				t.Fatalf("cold recall = %q", got)
+			}
+			if got := recall(related, ""); !strings.Contains(got, "Use pnpm here") {
+				t.Fatalf("rebuilt index = %q", got)
+			}
+			if _, err := memory.ForgetEntry(key, doc.Entries[0].EntryDigest); err != nil {
+				t.Fatal(err)
+			}
+			// An extraction that already read the turn must also honor the removal.
+			if err := w.extract(ctx, owner, now.Add(20*time.Minute), []memoryTurn{{
+				ID: turn.TurnID, sessionID: first, Operator: redact.String(turn.Operator),
+			}}); err != nil {
+				t.Fatal(err)
+			}
+			if got := recall(related, ""); got != related {
+				t.Fatalf("deleted note = %q", got)
+			}
+			if calls != 2 || charges != 2 {
+				t.Fatalf("replay calls = %d, charges = %d", calls, charges)
+			}
+			for i := range memoryBatchSize {
+				next := turn
+				next.TurnID = fmt.Sprintf("turn%d", i+2)
+				next.At = now.Add(time.Duration(i+1) * time.Second)
+				queue(next)
+			}
+			w.runDue(ctx, now.Add(memoryBatchSize*time.Second))
+			if calls != 3 {
+				t.Fatal("twenty turns did not trigger extraction")
+			}
+			enabled = false
+			turn.TurnID = "disabled"
+			turn.At = now.Add(time.Minute)
+			queue(turn)
+			w.runDue(ctx, turn.At.Add(memoryIdle))
+			if calls != 3 {
+				t.Fatal("disabled extraction reached the model")
+			}
+		},
+	)
+}
+
+func registerExtractionOwner(t *testing.T, db *globaldb.GlobalDB, key agentmemory.Key, sessionID string) memoryOwner {
+	t.Helper()
+	ctx := t.Context()
+	if err := db.RegisterSession(ctx, &store.SessionInfo{
+		ID: sessionID, AgentName: key.Agent, ProfileID: key.ProfileID,
+		SessionType: "user", State: "active", RuntimeStatus: store.SessionRuntimeUnbound,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	instance, err := db.Instances().Adopt(ctx, agentinstance.Instance{
+		ProfileID: key.ProfileID, AgentName: key.Agent, PermissionCeiling: "{}", CreatedByKind: "human",
+	}, sessionID, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return memoryOwner{instance.ID, key}
 }

@@ -2,12 +2,16 @@ package automation
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/backgroundmodel"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
@@ -29,6 +33,157 @@ func (r registrationOnlySuggestions) Resolve(context.Context, string) (workspace
 func TestManagerAutomationSuggestions(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should commit exactly one of two different operator edits", func(t *testing.T) {
+		t.Parallel()
+		h := newManagerResourceHarness(t)
+		m := h.newResourceManager(t)
+		s := suggestionForManagerTest(h.workspace.ID, "routine", "usage:v1:weekly")
+		s.Source = SuggestionSourceUsage
+		if _, err := h.db.CreateSuggestion(h.ctx, &s, 5); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.AcceptSuggestion(
+			h.ctx,
+			s.ProfileID,
+			s.WorkspaceID,
+			s.ID,
+			SuggestionAcceptanceOptions{},
+		); !errors.Is(
+			err,
+			ErrSuggestionPersonOnly,
+		) {
+			t.Fatalf("agent acceptance = %v", err)
+		}
+		type result struct {
+			acceptance SuggestionAcceptance
+			err        error
+		}
+		results := make(chan result, 2)
+		for _, expr := range []string{"0 9 * * 2", "0 9 * * 4"} {
+			go func() {
+				edit := cloneJob(s.Payload)
+				edit.Schedule.Expr = expr
+				accepted, err := m.AcceptSuggestion(
+					h.ctx,
+					s.ProfileID,
+					s.WorkspaceID,
+					s.ID,
+					SuggestionAcceptanceOptions{Operator: true, Job: &edit},
+				)
+				results <- result{accepted, err}
+			}()
+		}
+		winner, loser := <-results, <-results
+		if winner.err != nil {
+			winner, loser = loser, winner
+		}
+		if winner.err != nil || !errors.Is(loser.err, ErrSuggestionResolved) {
+			t.Fatalf("race errors = %v, %v", winner.err, loser.err)
+		}
+		saved, err := h.db.GetSuggestion(h.ctx, s.ProfileID, s.WorkspaceID, s.ID)
+		if err != nil || saved.Status != SuggestionStatusAccepted ||
+			saved.Payload.Schedule.Expr != winner.acceptance.Job.Schedule.Expr ||
+			saved.Payload.Schedule.Expr == s.Payload.Schedule.Expr {
+			t.Fatalf("stored edit = %+v, %v", saved, err)
+		}
+		duplicate := suggestionForManagerTest(h.workspace.ID, "other", "usage:v1:other")
+		duplicate.Source = SuggestionSourceUsage
+		if _, err := h.db.CreateSuggestion(h.ctx, &duplicate, 5); !errors.Is(err, ErrSuggestionEqualSchedule) {
+			t.Fatalf("duplicate = %v", err)
+		}
+	})
+
+	t.Run("Should not seed starters for a project with a trigger", func(t *testing.T) {
+		t.Parallel()
+		h := newManagerHarness(t)
+		m := h.newManager(t, defaultAutomationTestConfig())
+		trigger := testTrigger(AutomationScopeWorkspace, "existing", h.workspace.ID)
+		if _, err := h.db.CreateTrigger(h.ctx, trigger); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := m.ListSuggestions(h.ctx, store.ReadScope{ProfileID: store.DefaultProfileID}, h.workspace.ID, "")
+		if err != nil || len(rows) != 0 {
+			t.Fatalf("unexpected starters: %+v, %v", rows, err)
+		}
+	})
+	t.Run("Should replace only hidden pending starters under the configured cap", func(t *testing.T) {
+		t.Parallel()
+		h := newManagerResourceHarness(t)
+		cfg := defaultAutomationTestConfig()
+		cfg.Suggestions.PendingCap = 2
+		m := h.newResourceManager(t, WithConfig(cfg))
+		ws := h.workspace.ID
+		scope := store.ReadScope{ProfileID: store.DefaultProfileID}
+		list := func() []Suggestion {
+			t.Helper()
+			rows, err := m.ListSuggestions(h.ctx, scope, ws, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			return rows
+		}
+		starters := list()
+		if len(starters) != 2 {
+			t.Fatalf("starter count = %d", len(starters))
+		}
+		first, second := starters[0].ID, starters[1].ID
+		visible, err := RoutineHistory(h.ctx, m, scope, ws, starters)
+		if err != nil || len(visible) != 2 {
+			t.Fatalf("visible catalog: %v, %v", visible, err)
+		}
+		routine := suggestionForManagerTest(ws, "proposal", "usage:v1:report")
+		routine.Source = SuggestionSourceUsage
+		if _, err := h.db.CreateSuggestion(h.ctx, &routine, 2); !errors.Is(err, ErrSuggestionPendingCap) {
+			t.Fatalf("visible catalog: %v", err)
+		}
+		if _, err := m.DismissSuggestion(h.ctx, scope.ProfileID, ws, first); err != nil {
+			t.Fatal(err)
+		}
+		job := testJob(AutomationScopeWorkspace, "existing", ws)
+		job.ID = ""
+		created, err := m.CreateJob(h.ctx, job)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows := list()
+		if len(rows) != 2 {
+			t.Fatalf("unexpected reseed: %v", rows)
+		}
+		history, err := RoutineHistory(h.ctx, m, scope, ws, rows)
+		if err != nil || len(history) != 1 || history[0].ID != first || history[0].Status != SuggestionStatusDismissed {
+			t.Fatalf("routine history: %+v, %v", history, err)
+		}
+		if _, err := h.db.CreateSuggestion(h.ctx, &routine, 2); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.db.GetSuggestion(h.ctx, scope.ProfileID, ws, second); err != nil {
+			t.Fatalf("a free slot must keep the starter: %v", err)
+		}
+		another := suggestionForManagerTest(ws, "another", "usage:v1:another")
+		another.Source = SuggestionSourceUsage
+		another.Payload.Prompt = "Send invoices"
+		if _, err := h.db.CreateSuggestion(h.ctx, &another, 2); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.db.GetSuggestion(h.ctx, scope.ProfileID, ws, second); !errors.Is(err, ErrSuggestionNotFound) {
+			t.Fatalf("hidden starter: %v", err)
+		}
+		saved, err := h.db.GetSuggestion(h.ctx, scope.ProfileID, ws, first)
+		if err != nil || saved.Status != SuggestionStatusDismissed {
+			t.Fatalf("lost decision: %+v, %v", saved, err)
+		}
+		if err := m.DeleteJob(h.ctx, created.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.DismissSuggestion(h.ctx, scope.ProfileID, ws, another.ID); err != nil {
+			t.Fatal(err)
+		}
+		list()
+		saved, err = h.db.GetSuggestion(h.ctx, scope.ProfileID, ws, second)
+		if err != nil || !saved.PendingStarter() {
+			t.Fatalf("missing restored starter: %+v, %v", saved, err)
+		}
+	})
 	t.Run("Should seed the deterministic workspace catalog on first touch", func(t *testing.T) {
 		t.Parallel()
 
@@ -132,7 +287,7 @@ func TestManagerAutomationSuggestions(t *testing.T) {
 					selected.ProfileID,
 					h.workspace.ID,
 					selected.ID,
-				)
+					SuggestionAcceptanceOptions{})
 				results <- accepted
 				errs <- acceptErr
 			})
@@ -187,7 +342,13 @@ func TestManagerAutomationSuggestions(t *testing.T) {
 		if err != nil {
 			t.Fatalf("CreateSuggestion(other profile) error = %v", err)
 		}
-		if _, err := manager.AcceptSuggestion(h.ctx, created.ProfileID, h.workspace.ID, created.ID); err != nil {
+		if _, err := manager.AcceptSuggestion(
+			h.ctx,
+			created.ProfileID,
+			h.workspace.ID,
+			created.ID,
+			SuggestionAcceptanceOptions{},
+		); err != nil {
 			t.Fatalf("AcceptSuggestion(other profile) error = %v", err)
 		}
 		page, err := manager.ListJobs(h.ctx, JobListQuery{
@@ -247,7 +408,7 @@ func TestManagerAutomationSuggestions(t *testing.T) {
 
 		if _, err := manager.AcceptSuggestion(
 			h.ctx, stored[0].ProfileID, h.workspace.ID, stored[0].ID,
-		); !errors.Is(err, workspacepkg.ErrWorkspaceRootMissing) {
+			SuggestionAcceptanceOptions{}); !errors.Is(err, workspacepkg.ErrWorkspaceRootMissing) {
 			t.Fatalf("AcceptSuggestion(folder missing) error = %v, want ErrWorkspaceRootMissing", err)
 		}
 		dismissed, err := manager.DismissSuggestion(h.ctx, stored[0].ProfileID, h.workspace.ID, stored[0].ID)
@@ -293,7 +454,7 @@ func TestManagerAutomationSuggestions(t *testing.T) {
 			created.ProfileID,
 			h.workspace.ID,
 			created.ID,
-		); !errors.Is(err, ErrDaemonLifecycleCommandBlocked) {
+			SuggestionAcceptanceOptions{}); !errors.Is(err, ErrDaemonLifecycleCommandBlocked) {
 			t.Fatalf("AcceptSuggestion() error = %v, want ErrDaemonLifecycleCommandBlocked", err)
 		}
 		stored, err := h.db.GetSuggestion(h.ctx, created.ProfileID, h.workspace.ID, created.ID)
@@ -308,6 +469,53 @@ func TestManagerAutomationSuggestions(t *testing.T) {
 			suggestionJobID(created.ProfileID, created.WorkspaceID, created.DedupKey),
 		); !errors.Is(err, ErrJobNotFound) {
 			t.Fatalf("authoritativeJobDefinition() error = %v, want ErrJobNotFound", err)
+		}
+	})
+
+	t.Run("Should preserve edits and deletion when an accepted job restarts", func(t *testing.T) {
+		t.Parallel()
+		h := newManagerResourceHarness(t)
+		manager := h.newResourceManager(t)
+		s := suggestionForManagerTest(h.workspace.ID, "suggestion-edited", "catalog:v1:edited")
+		if _, err := h.db.CreateSuggestion(h.ctx, &s, DefaultSuggestionPendingCap); err != nil {
+			t.Fatal(err)
+		}
+		accepted, err := manager.AcceptSuggestion(
+			h.ctx,
+			s.ProfileID,
+			s.WorkspaceID,
+			s.ID,
+			SuggestionAcceptanceOptions{},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		job := accepted.Job
+		job.Enabled, job.Name = false, "Edited review"
+		if _, err := manager.UpdateJob(h.ctx, job); err != nil {
+			t.Fatal(err)
+		}
+		for _, deleted := range []bool{false, true} {
+			restarted := h.newResourceManager(t)
+			if err := restarted.Start(h.ctx); err != nil {
+				t.Fatal(err)
+			}
+			current, err := restarted.GetJob(h.ctx, job.ID)
+			if deleted {
+				if !errors.Is(err, ErrJobNotFound) {
+					t.Fatalf("deleted job = %#v, error = %v", current, err)
+				}
+			} else {
+				if err != nil || current.Enabled || current.Name != job.Name {
+					t.Fatalf("edited job = %#v, error = %v", current, err)
+				}
+				if err := restarted.DeleteJob(h.ctx, job.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := restarted.Shutdown(testutil.Context(t)); err != nil {
+				t.Fatal(err)
+			}
 		}
 	})
 
@@ -382,5 +590,287 @@ func suggestionForManagerTest(workspaceID string, id string, dedupKey string) Su
 			FireLimit: DefaultFireLimitConfig(),
 			Source:    JobSourceDynamic,
 		},
+	}
+}
+
+type routineFixtureRunner struct {
+	reply   func(string) (string, error)
+	answer  string
+	prompts []string
+}
+
+func (r *routineFixtureRunner) Run(_ context.Context, req backgroundmodel.Request) (backgroundmodel.Response, error) {
+	if req.InstanceID != "instance" || req.Role != backgroundmodel.RoleBackground || req.OperatorTurn ||
+		!json.Valid(req.Schema) {
+		return backgroundmodel.Response{}, errors.New("unexpected background request")
+	}
+	r.prompts = append(r.prompts, req.Prompt)
+	if r.reply != nil {
+		answer, err := r.reply(req.Prompt)
+		return backgroundmodel.Response{JSON: json.RawMessage(answer)}, err
+	}
+	return backgroundmodel.Response{JSON: json.RawMessage(r.answer)}, nil
+}
+
+const routineFixtureAnswer = `{"confirmed":true,"name":"Weekly report","cron":"0 9 * * 1","sessions":["a","b"]}`
+
+func TestUsageRoutineSuggestions(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 28, 9, 0, 0, 0, time.UTC)
+	prior := func(in *RoutineInput, status SuggestionStatus, age time.Duration) {
+		item := suggestionForManagerTest(in.WorkspaceID, "prior", routineKey("Prepare weekly project reports."))
+		item.Source = SuggestionSourceUsage
+		item.Status = status
+		item.Payload.Prompt = "Prepare weekly project reports."
+		if status != SuggestionStatusPending {
+			resolved := in.Now.Add(-age)
+			item.ResolvedAt = &resolved
+		}
+		in.Existing = []Suggestion{item}
+	}
+	for _, tc := range []struct {
+		name        string
+		edit        func(*RoutineInput)
+		answer      string
+		calls, want int
+	}{
+		{name: "Should suppress a paraphrase of a pending routine", edit: func(in *RoutineInput) {
+			prior(in, SuggestionStatusPending, 0)
+		}},
+		{name: "Should suppress a paraphrase after 29 days", edit: func(in *RoutineInput) {
+			prior(in, SuggestionStatusDismissed, RoutineWindow-24*time.Hour)
+		}},
+		{name: "Should allow a paraphrase after 31 days", calls: 1, want: 1, edit: func(in *RoutineInput) {
+			prior(in, SuggestionStatusDismissed, RoutineWindow+24*time.Hour)
+		}},
+		{name: "Should use the original citations of an edited acceptance", edit: func(in *RoutineInput) {
+			prior(in, SuggestionStatusAccepted, time.Hour)
+			in.Existing[0].Payload.Prompt = "Send a summary to the team."
+			original := in.Messages[0]
+			original.MessageID = "original"
+			original.Text = "Prepare a weekly project report."
+			original.OccurredAt = in.Now.Add(-time.Hour)
+			in.Existing[0].Evidence = []SuggestionEvidence{{SessionID: original.SessionID, MessageID: original.MessageID}}
+			in.Messages = append(in.Messages, original)
+		}},
+		{name: "Should skip a similar schedule before calling the model", edit: func(in *RoutineInput) {
+			prior(in, SuggestionStatusAccepted, time.Hour)
+			in.Schedules = []Job{in.Existing[0].Payload}
+			in.Existing = nil
+		}},
+		{name: "Should not apply another profile's dismissal", calls: 1, want: 1, edit: func(in *RoutineInput) {
+			prior(in, SuggestionStatusDismissed, time.Hour)
+			in.Existing[0].ProfileID = "other"
+		}},
+		{name: "Should use the active agent shared by both sessions", calls: 1, want: 1, edit: func(in *RoutineInput) {
+			in.Agents = map[string]string{"reporter": "instance"}
+			in.InstanceID = "fallback"
+			for i := range in.Messages {
+				in.Messages[i].AgentName = "reporter"
+			}
+		}},
+		{name: "Should prefer the cited agent when the candidate group has another agent", calls: 1, want: 1, edit: func(in *RoutineInput) {
+			in.Agents = map[string]string{"reporter": "report-instance", "coder": "instance"}
+			other := in.Messages[0]
+			other.SessionID, other.AgentName = "c", "coder"
+			for i := range in.Messages {
+				in.Messages[i].AgentName = "reporter"
+			}
+			in.Messages = append(in.Messages, other)
+		}},
+		{name: "Should need two requests", edit: func(in *RoutineInput) { in.Messages = in.Messages[:1] }},
+		{name: "Should require distinct conversations", edit: func(in *RoutineInput) { in.Messages[1].SessionID = "a" }},
+		{name: "Should isolate projects", edit: func(in *RoutineInput) { in.Messages[1].WorkspaceID = "another" }},
+		{name: "Should isolate profiles", edit: func(in *RoutineInput) { in.Messages[1].ProfileID = "another" }},
+		{name: "Should exclude expired evidence", edit: func(in *RoutineInput) { in.Messages[1].OccurredAt = now.Add(-RoutineWindow - time.Second) }},
+		{name: "Should exclude secrets before confirmation", edit: func(in *RoutineInput) {
+			for i := range in.Messages {
+				in.Messages[i].Text += " api_key=secret-value"
+			}
+		}},
+		{name: "Should reject unrelated messages", edit: func(in *RoutineInput) { in.Messages[1].Text = "Find the failing deployment." }},
+		{name: "Should reject one repeated citation", calls: 1, answer: strings.Replace(routineFixtureAnswer, `"b"`, `"a"`, 1)},
+		{name: "Should reject an invented citation", calls: 1, answer: strings.Replace(routineFixtureAnswer, `"b"`, `"other"`, 1)},
+		{name: "Should reject invalid cron", calls: 1, answer: strings.Replace(routineFixtureAnswer, "0 9 * * 1", "bad", 1)},
+		{name: "Should respect model rejection", calls: 1, answer: strings.Replace(routineFixtureAnswer, "true", "false", 1)},
+		{name: "Should save a routine with cited requests", calls: 1, want: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newManagerHarness(t)
+			runner := &routineFixtureRunner{answer: routineFixtureAnswer}
+			if tc.answer != "" {
+				runner.answer = tc.answer
+			}
+			in := RoutineInput{
+				ProfileID:   store.DefaultProfileID,
+				WorkspaceID: h.workspace.ID,
+				Now:         now,
+				AgentName:   "coder",
+				InstanceID:  "instance",
+				Runner:      runner,
+				Store:       h.db,
+			}
+			for i, id := range []string{"a", "b"} {
+				in.Messages = append(
+					in.Messages,
+					RoutineMessage{
+						ProfileID:   in.ProfileID,
+						WorkspaceID: in.WorkspaceID,
+						SessionID:   id,
+						MessageID:   "message-" + id,
+						OccurredAt:  now.Add(-time.Duration(i) * 7 * 24 * time.Hour),
+						Text:        []string{"Prepare the weekly project report.", "Prepare the weekly project report please."}[i],
+					},
+				)
+			}
+			if tc.edit != nil {
+				tc.edit(&in)
+			}
+			count, err := SuggestRoutines(h.ctx, in)
+			if err != nil || count != tc.want || len(runner.prompts) != tc.calls {
+				t.Fatalf("created=%d calls=%d err=%v", count, len(runner.prompts), err)
+			}
+			rows, err := h.db.ListSuggestions(h.ctx, store.ReadScope{ProfileID: in.ProfileID}, in.WorkspaceID, "")
+			if err != nil || len(rows) != tc.want {
+				t.Fatalf("suggestions=%+v, error=%v", rows, err)
+			}
+			if tc.want == 0 {
+				return
+			}
+			got := rows[0]
+			if in.Agents != nil && got.Payload.AgentName != "reporter" {
+				t.Fatalf("routine agent = %q", got.Payload.AgentName)
+			}
+			if got.Source != SuggestionSourceUsage || got.Status != SuggestionStatusPending ||
+				got.Payload.DeliveryMode != DeliveryModeAct ||
+				got.Payload.TargetKind != TargetKindAgentInstance ||
+				got.Payload.Prompt != in.Messages[0].Text ||
+				got.Payload.Schedule.Expr != "0 9 * * 1" ||
+				len(got.Evidence) != 2 ||
+				got.Evidence[0].MessageID != "message-a" ||
+				got.Evidence[1].SessionID != "b" {
+				t.Fatalf("unexpected proposal: %+v", got)
+			}
+			if _, err := h.db.GetJob(h.ctx, got.Payload.ID); !errors.Is(err, ErrJobNotFound) {
+				t.Fatalf("proposal created a schedule: %v", err)
+			}
+		})
+	}
+}
+
+func TestRoutineSuggestionLimits(t *testing.T) {
+	t.Parallel()
+	t.Run("Should rotate a bounded confirmation sample across days", func(t *testing.T) {
+		t.Parallel()
+		start := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
+		groups := make([]routineGroup, maxRoutineAttempts*2)
+		for i := range groups {
+			groups[i].examples = []RoutineMessage{{Text: fmt.Sprintf("request %d", i)}}
+		}
+		seen := make(map[string]bool)
+		for day := range 2 {
+			sample := routineCandidates(groups, &routineExclusions{}, start.AddDate(0, 0, day))
+			if len(sample) != maxRoutineAttempts {
+				t.Fatalf("sample size = %d", len(sample))
+			}
+			for _, group := range sample {
+				seen[group.examples[0].Text] = true
+			}
+		}
+		if len(seen) != len(groups) {
+			t.Fatalf("confirmed %d of %d candidates", len(seen), len(groups))
+		}
+	})
+	t.Run("Should reach a routine after three rejections and a model error on consecutive days", func(t *testing.T) {
+		t.Parallel()
+		h := newManagerHarness(t)
+		failure := errors.New("model unavailable for one request")
+		runner := &routineFixtureRunner{reply: func(prompt string) (string, error) {
+			switch {
+			case strings.Contains(prompt, "Prepare the weekly report"):
+				return routineFixtureAnswer, nil
+			case strings.Contains(prompt, "Refresh the page"):
+				return "", failure
+			default:
+				return `{"confirmed":false,"name":"","cron":"","sessions":[]}`, nil
+			}
+		}}
+		in := RoutineInput{
+			ProfileID: store.DefaultProfileID, WorkspaceID: h.workspace.ID, Now: time.Now().UTC(),
+			AgentName: "coder", InstanceID: "instance", Runner: runner, Store: h.db,
+		}
+		for i, text := range []string{"Continue", "Commit this", "Run the tests", "Refresh the page", "Prepare the weekly report"} {
+			for _, id := range []string{"a", "b"} {
+				in.Messages = append(in.Messages, RoutineMessage{
+					ProfileID:   in.ProfileID,
+					WorkspaceID: in.WorkspaceID,
+					SessionID:   id,
+					MessageID: fmt.Sprintf(
+						"%s-%d",
+						id,
+						i,
+					),
+					Text:       text,
+					OccurredAt: in.Now.Add(-time.Duration(i) * time.Hour),
+				})
+			}
+		}
+		for day, want := range []int{1, 0} {
+			count, err := SuggestRoutines(h.ctx, in)
+			if count != want || !errors.Is(err, failure) {
+				t.Fatalf("day %d created %d suggestions: %v", day, count, err)
+			}
+			in.Existing, err = h.db.ListSuggestions(h.ctx, store.ReadScope{ProfileID: in.ProfileID}, in.WorkspaceID, "")
+			if err != nil || len(in.Existing) != 1 || in.Existing[0].Payload.Prompt != "Prepare the weekly report" {
+				t.Fatalf("suggestions = %+v, error = %v", in.Existing, err)
+			}
+			in.Now = in.Now.Add(24 * time.Hour)
+		}
+	})
+	h := newManagerHarness(t)
+	runner := &routineFixtureRunner{answer: routineFixtureAnswer}
+	in := RoutineInput{
+		ProfileID:   store.DefaultProfileID,
+		WorkspaceID: h.workspace.ID,
+		Now:         time.Now().UTC(),
+		AgentName:   "coder",
+		InstanceID:  "instance",
+		Runner:      runner,
+		Store:       h.db,
+	}
+	for n, text := range []string{"Prepare the report", "Review the project", "Send the invoices", "List the deployments", "Analyze revenue", "Sort the tickets"} {
+		for i, id := range []string{"a", "b", "b"} {
+			in.Messages = append(
+				in.Messages,
+				RoutineMessage{
+					ProfileID:   in.ProfileID,
+					WorkspaceID: in.WorkspaceID,
+					SessionID:   id,
+					MessageID:   fmt.Sprintf("message-%d-%d", n, i),
+					Text:        text,
+					OccurredAt:  in.Now.Add(-time.Duration(n+i) * time.Hour),
+				},
+			)
+		}
+	}
+	for round, want := range []int{3, 2, 0} {
+		before := len(runner.prompts)
+		count, err := SuggestRoutines(h.ctx, in)
+		if err != nil || count != want || len(runner.prompts)-before != want {
+			t.Fatalf("round %d created=%d calls=%d error=%v", round, count, len(runner.prompts)-before, err)
+		}
+		in.Existing, err = h.db.ListSuggestions(
+			h.ctx,
+			store.ReadScope{ProfileID: in.ProfileID},
+			in.WorkspaceID,
+			SuggestionStatusPending,
+		)
+		if err != nil || len(in.Existing) == 0 || len(in.Existing[0].Evidence) != 3 {
+			t.Fatalf("occurrences=%+v, error=%v", in.Existing, err)
+		}
+	}
+	if len(in.Existing) != DefaultSuggestionPendingCap {
+		t.Fatalf("pending suggestions=%d", len(in.Existing))
 	}
 }

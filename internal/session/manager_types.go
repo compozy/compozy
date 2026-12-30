@@ -162,6 +162,8 @@ type sessionResumeRun struct {
 
 // Manager owns active session lifecycle and runtime orchestration.
 type Manager struct {
+	operatorMessageObserver       func(context.Context, string)
+	followUpReads                 sync.Map
 	databaseUpgrades              sessionDatabaseUpgrades
 	pendingSidePromotions         sync.Map
 	checkpoints                   *checkpointServices
@@ -171,6 +173,7 @@ type Manager struct {
 	automaticProviderResolver     func(context.Context, *compozyconfig.Config) string
 	automaticProviderProbeTimeout time.Duration
 	providerAuthVerdicts          *authproviders.AuthVerdicts
+	repeatPolicy                  atomic.Pointer[repeatPolicy]
 	mcpAuthority                  atomic.Pointer[MCPAuthorityResolver]
 	instanceCeiling               InstanceCeilingReader
 	instancePaused                func(context.Context, store.InstancePauseTrip) error
@@ -190,6 +193,9 @@ type Manager struct {
 	extensionTurnCache            map[string]cachedExtensionTurn
 	extensionTurnCacheOrder       *list.List
 	extensionTurnCacheGen         uint64
+	deferredActInputs             sync.Map // Queue entry ID to session ID until maintenance retries Act.
+	automationActAdmission        atomic.Pointer[func(context.Context, string, string) error]
+	actRestartFilter              atomic.Pointer[CheckpointResumeFilter]
 	restartInputsHeld             sync.Map
 	daemonShutdown                atomic.Pointer[daemonShutdownStop]
 	daemonShutdownTurnGrace       time.Duration
@@ -297,7 +303,11 @@ type Manager struct {
 	notifier                 Notifier
 	sessionWindowReconciler  WindowReconciler
 	deletedSessions          *deletedSessionWorker
+	deliveryChecks           *deliveryChecks
+	approvalWakes            approvalWakeWork
 	turnEndNotifier          TurnEndNotifier
+	turnExtraction           func(context.Context, string, PromptRunIdentity)
+	actTurnSettled           ActTurnNotifier
 	spawnWakeNotifier        SpawnWakeNotifier
 	spawnWakeCoverage        func(string, *Info, Badge) bool
 	inputAugmenter           PromptInputAugmenter

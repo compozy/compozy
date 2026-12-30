@@ -204,3 +204,102 @@ func assertBudgetRecoveryPreservesManualSideHold(
 		)
 	}
 }
+
+func checkTriageReceiptOwnerAfterRotation(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "triage-owner.db")
+	copyCurrentSchemaGlobalDBSeed(t, path)
+	at := time.Date(2026, 11, 19, 12, 0, 0, 0, time.Local)
+	open := func(now time.Time) *GlobalDB {
+		t.Helper()
+		db, err := OpenGlobalDB(ctx, path, WithClock(func() time.Time { return now }))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return db
+	}
+	db := open(at)
+	t.Cleanup(func() {
+		if err := db.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	workspace, main := registerHeartbeatWorkspaceAndSession(t, db, "triage-origin", "main")
+	instance, err := db.Instances().Adopt(ctx, agentinstance.Instance{
+		ProfileID: store.DefaultProfileID, AgentName: "coder", WorkspaceID: workspace,
+		PermissionCeiling: "{}", CreatedByKind: "human",
+	}, main, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registerTriageReceiptSessions(t, db, workspace, main, at)
+	count, err := db.Instances().RotationAdmissionCount(ctx, main)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Instances().PublishRotation(ctx, agentinstance.RotationPublication{
+		InstanceID: instance.ID, PredecessorID: main, SuccessorID: "next", AdmissionCount: count,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	db = open(at.AddDate(0, 0, 1))
+	for id, want := range map[string]string{"triage": instance.ID, "system": "", "user": "", "foreign": ""} {
+		owner, err := db.DailyBudgetSessionOwner(ctx, id)
+		if err != nil || owner.Unresolved || owner.InstanceID != want {
+			t.Fatalf("budget owner for %s = %+v, error %v, want %q", id, owner, err, want)
+		}
+	}
+	candidates, err := db.ListDailyBudgetReconcileSessions(ctx, instance.ID)
+	if err != nil || len(candidates) != 3 || candidates[0].ID != main || candidates[1].ID != "next" ||
+		candidates[2].ID != "triage" || candidates[2].InstanceID != instance.ID || candidates[2].UnresolvedOwner {
+		t.Fatalf("expected both main sessions and their triage session, got %+v, error %v", candidates, err)
+	}
+	stats := store.TokenStatsUpdate{SessionID: "triage", TurnID: "turn-triage",
+		AgentName: "coder", TotalTokens: new(int64(7)), CostStatus: "unknown",
+		CostSource: "none", Turns: 1, UpdatedAt: at}
+	daily := store.TokenUsageDailyUpdate{ProfileID: instance.ProfileID, Day: store.LocalDay(at),
+		WorkspaceID: workspace, AgentName: stats.AgentName, TotalTokens: stats.TotalTokens,
+		CostStatus: stats.CostStatus, CostSource: stats.CostSource, Turns: 1, UpdatedAt: at}
+	for range 2 {
+		if err := db.BackfillDailyBudgetReceipt(ctx, stats, daily, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for day, want := range []int64{7, 0} {
+		usage, err := db.Instances().ReadDailyBudgetUsage(ctx, instance.ID, at.AddDate(0, 0, day))
+		if err != nil || usage.Tokens != want {
+			t.Fatalf("day %d usage = %+v, error %v, want %d tokens", day, usage, err, want)
+		}
+	}
+}
+
+func registerTriageReceiptSessions(t *testing.T, db *GlobalDB, workspace, main string, at time.Time) {
+	t.Helper()
+	ctx := t.Context()
+	next := store.SessionInfo{
+		ProfileID: store.DefaultProfileID, ID: "next", AgentName: "coder", WorkspaceID: workspace,
+		Provider: "claude", RuntimeStatus: store.SessionRuntimeUnbound, State: "active",
+		CreatedAt: at, UpdatedAt: at,
+	}
+	if err := db.RegisterSession(ctx, &next); err != nil {
+		t.Fatal(err)
+	}
+	other := registerWorkspaceForGlobalTests(t, db, "other", t.TempDir())
+	stamp := store.FormatTimestamp(at)
+	for _, row := range []struct{ id, kind, workspace string }{
+		{"triage", "triage", workspace}, {"system", "system", workspace},
+		{"user", "user", workspace}, {"foreign", "triage", other},
+	} {
+		if _, err := db.DB().ExecContext(ctx, `INSERT INTO sessions
+			(id,profile_id,scope,agent_name,workspace_id,session_type,state,parent_session_id,
+			root_session_id,lineage_kind,created_at,updated_at)
+			VALUES (?,?,'workspace','coder',?,?,'stopped',?,?,'provenance',?,?)`,
+			row.id, store.DefaultProfileID, row.workspace, row.kind, main, main, stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

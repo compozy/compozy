@@ -839,13 +839,66 @@ func TestTriagePolicy(t *testing.T) {
 
 func TestEditLevelPermissionRequests(t *testing.T) {
 	t.Parallel()
-	// Invariant (rule 12, SEC-4, SEC-7): approve-edits and auto approve reads and contained edits,
-	// and every other request, including an edit without locations or an unknown kind, asks.
+	// Approve reads, contained edits and inspections. Unknown operations still need a decision.
 	// Owning layer: ACP permission level decision; canonical suite: TestEditLevelPermissionRequests.
 	for _, mode := range []compozyconfig.PermissionMode{
 		compozyconfig.PermissionModeApproveEdits,
 		compozyconfig.PermissionModeAuto,
 	} {
+		for _, tc := range []struct {
+			name  string
+			kind  acpsdk.ToolKind
+			input string
+			allow bool
+		}{
+			{"Should inspect a filtered web search", acpsdk.ToolKindFetch, `{"query":"ACP","allowed_domains":["example.org"],"blocked_domains":["example.net"]}`, true},
+			{"Should inspect a provider shell read", acpsdk.ToolKindExecute, `{"command":["bash","-lc","git status"]}`, true},
+			{"Should ask for a shell command with a write", acpsdk.ToolKindExecute, `{"command":["bash","-lc","pwd && rm file"]}`, false},
+			{"Should ask for nested shell commands", acpsdk.ToolKindExecute, `{"command":["bash","-lc","bash -c pwd"]}`, false},
+			{"Should inspect a query-only web search", acpsdk.ToolKindFetch, `{"query":"ACP docs"}`, true},
+			{"Should check a destination even with a query", acpsdk.ToolKindFetch, `{"url":"http://127.0.0.1","query":"docs"}`, false},
+			{"Should inspect an empty body", acpsdk.ToolKindFetch, `{"url":"https://1.1.1.1/","body":null,"data":""}`, true},
+			{"Should reject unknown fetch options", acpsdk.ToolKindFetch, `{"query":"docs","headers":{}}`, false},
+			{"Should ask for a POST without content", acpsdk.ToolKindFetch, `{"url":"https://1.1.1.1/","method":"POST","body":""}`, false},
+			{"Should inspect foreground commands with timing metadata", acpsdk.ToolKindExecute, `{"command":"pwd","timeout_ms":1000,"run_in_background":false}`, true},
+			{"Should ask for background execution", acpsdk.ToolKindExecute, `{"command":"pwd","run_in_background":true}`, false},
+			{"Should inspect one public page", acpsdk.ToolKindFetch, `{"url":"https://1.1.1.1/"}`, true},
+			{"Should ask for a private page", acpsdk.ToolKindFetch, `{"url":"http://10.0.0.1/"}`, false},
+			{"Should ask for a body", acpsdk.ToolKindFetch, `{"url":"https://1.1.1.1/","body":"data"}`, false},
+			{"Should allow search", acpsdk.ToolKindSearch, `{"query":"docs"}`, true},
+			{"Should inspect a formatted page", acpsdk.ToolKindFetch, `{"url":"https://1.1.1.1/","format":"text","timeout":10,"max_length":400}`, true},
+			{"Should inspect Claude foreground commands", acpsdk.ToolKindExecute, `{"command":"pwd","dangerouslyDisableSandbox":false}`, true},
+			{"Should inspect Codex commands", acpsdk.ToolKindExecute, `{"cmd":"pwd","workdir":".","parsed_cmd":[],"sandbox_permissions":"use_default"}`, true},
+			{"Should inspect Agy with a notification timeout", acpsdk.ToolKindExecute, `{"command":null,"CommandLine":"pwd","NotificationTimeoutSeconds":10}`, true},
+			{"Should inspect Codex with null aliases", acpsdk.ToolKindExecute, `{"command":null,"cmd":"pwd","CommandLine":null}`, true},
+			{"Should inspect Agy commands", acpsdk.ToolKindExecute, `{"CommandLine":"pwd","Cwd":".","WaitMsBeforeAsync":100,"toolSummary":"Check","BypassSandbox":false,"IsDaemon":false}`, true},
+			{"Should ask for sandbox bypass", acpsdk.ToolKindExecute, `{"CommandLine":"pwd","BypassSandbox":true}`, false},
+			{"Should ask for elevated access", acpsdk.ToolKindExecute, `{"cmd":"pwd","sandbox_permissions":"require_escalated"}`, false},
+			{"Should ask for competing command fields", acpsdk.ToolKindExecute, `{"command":"pwd","cmd":"rm file"}`, false},
+			{"Should inspect a shell pipeline", acpsdk.ToolKindExecute, `{"command":"pwd | head"}`, true},
+			{"Should inspect an argument list", acpsdk.ToolKindExecute, `{"command":["pwd"]}`, true},
+			{"Should ask for an environment override", acpsdk.ToolKindExecute, `{"command":"pwd","env":{"A":"B"}}`, false},
+			{"Should ask for a mixed command", acpsdk.ToolKindExecute, `{"command":"pwd && rm build"}`, false},
+		} {
+			t.Run(tc.name+" at "+string(mode), func(t *testing.T) {
+				t.Parallel()
+				policy, err := newPermissionPolicy(mode, t.TempDir())
+				if err != nil {
+					t.Fatal(err)
+				}
+				request := acpsdk.RequestPermissionRequest{ToolCall: acpsdk.ToolCallUpdate{
+					Kind: acpsdk.PatchSet(tc.kind), RawInput: acpsdk.PatchSet(json.RawMessage(tc.input)),
+				}}
+				decision, ask := policy.permissionDecision(request)
+				if tc.allow && (decision != decisionAllowOnce || ask) ||
+					!tc.allow && (decision != decisionPending || !ask) {
+					t.Fatalf("decision = %q, ask = %v, want allow = %v", decision, ask, tc.allow)
+				}
+				if _, ask, _ := policy.daemonPermissionDecisionSource(request); !ask {
+					t.Fatal("a daemon request bypassed the hosted tool decision")
+				}
+			})
+		}
 		for _, tc := range []struct {
 			name     string
 			kind     *acpsdk.ToolKind
@@ -1501,4 +1554,259 @@ func TestCheckInHostedPermission(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestProviderActionGate(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []compozyconfig.PermissionMode{
+		compozyconfig.PermissionModeApproveEdits, compozyconfig.PermissionModeAuto, compozyconfig.PermissionModeApproveAll,
+	} {
+		t.Run("Should preserve the folder limit for an execution cwd at "+string(mode), func(t *testing.T) {
+			t.Parallel()
+			proc := newDirectProcess(t, mode)
+			request := acpsdk.RequestPermissionRequest{ToolCall: acpsdk.ToolCallUpdate{
+				Kind:     acpsdk.PatchSet(acpsdk.ToolKindExecute),
+				RawInput: acpsdk.PatchSet(mustSDKJSON(t, map[string]string{"command": "pwd", "cwd": t.TempDir()})),
+			}}
+			proc.actionGate = func(_ context.Context, action ProviderAction) (ProviderActionResult, error) {
+				if !action.Denied || action.Inspection {
+					t.Fatalf("outside cwd gave denied=%t inspection=%t", action.Denied, action.Inspection)
+				}
+				return ProviderActionResult{Decision: decisionRejectOnce}, nil
+			}
+			decision, _, source := proc.permissions.decide(t.Context(), request, true)
+			result, err := proc.providerAction(t.Context(), request, "turn", decision, source)
+			if err != nil || result.Decision != decisionRejectOnce {
+				t.Fatalf("outside cwd returned %+v, %v", result, err)
+			}
+		})
+	}
+	t.Run("Should deny provider working directories outside the allowed roots", func(t *testing.T) {
+		t.Parallel()
+		proc := newDirectProcess(t, compozyconfig.PermissionModeAuto)
+		for _, key := range []string{"cwd", "Cwd", "workdir"} {
+			var denied bool
+			proc.actionGate = func(_ context.Context, a ProviderAction) (ProviderActionResult, error) {
+				denied = a.Denied
+				return ProviderActionResult{Decision: PermissionDecisionRejectOnce}, nil
+			}
+			req := acpsdk.RequestPermissionRequest{ToolCall: acpsdk.ToolCallUpdate{
+				Kind:     acpsdk.PatchSet(acpsdk.ToolKindExecute),
+				RawInput: acpsdk.PatchSet(mustSDKJSON(t, map[string]string{key: t.TempDir()})),
+			}}
+			if _, err := proc.providerAction(
+				t.Context(),
+				req,
+				"turn",
+				decisionPending,
+				permissionSourcePolicy,
+			); err != nil ||
+				!denied {
+				t.Fatalf("key=%s denied=%v err=%v", key, denied, err)
+			}
+		}
+	})
+	t.Run("Should use the caller's rules and roots for a held provider action", func(t *testing.T) {
+		t.Parallel()
+		proc := newDirectProcess(t, compozyconfig.PermissionModeAuto)
+		proc.permissions.rules = []compozyconfig.PermissionRule{
+			{Kind: "execute", Decision: "deny"},
+			{Kind: "edit", Path: "private/**", Decision: "deny"},
+		}
+		action := ProviderAction{Kind: "edit", Level: compozyconfig.PermissionModeAuto, ContainedEdit: true}
+		for _, tc := range []struct {
+			path              string
+			denied, contained bool
+		}{
+			{filepath.Join(proc.Cwd, "file.go"), false, true},
+			{filepath.Join(proc.Cwd, "private", "file.go"), true, false},
+			{filepath.Join(t.TempDir(), "file.go"), true, false},
+		} {
+			got, err := proc.CheckHeldProviderAction(t.Context(), action, []string{tc.path})
+			if err != nil || got.Denied != tc.denied || got.ContainedEdit != tc.contained || len(got.Roots) != 1 {
+				t.Fatalf("path=%q decision=%+v err=%v", tc.path, got, err)
+			}
+		}
+		action.Kind = "execute"
+		action.Level = compozyconfig.PermissionModeApproveAll
+		if got, err := proc.CheckHeldProviderAction(t.Context(), action, nil); err != nil || !got.Denied {
+			t.Fatalf("explicit denial=%+v err=%v", got, err)
+		}
+	})
+	t.Run("Should apply the bound decision before a read can return", func(t *testing.T) {
+		t.Parallel()
+		proc := newDirectProcess(t, compozyconfig.PermissionModeAuto)
+		proc.compozySessionID = "bound-session"
+		active, err := proc.beginPrompt(t.Context(), "bound-turn", 8)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer proc.endPrompt(active)
+		proc.actionGate = func(_ context.Context, action ProviderAction) (ProviderActionResult, error) {
+			if action.SessionID != "bound-session" || action.Kind != "read" || action.Escalated {
+				t.Fatalf("unexpected action: %+v", action)
+			}
+			return ProviderActionResult{
+				Decision: PermissionDecisionRejectOnce,
+				Reason:   "remembered_reject",
+				Source:   "policy",
+			}, nil
+		}
+		if proc.permissionModeDegraded(Caps{}) {
+			t.Fatal("the daemon reviewer must keep Auto-review available")
+		}
+		response, err := proc.handleRequestPermission(t.Context(), acpsdk.RequestPermissionRequest{
+			SessionId: "sess-direct",
+			Options: []acpsdk.PermissionOption{
+				{OptionId: "allow", Name: "Allow", Kind: acpsdk.PermissionOptionKindAllowOnce},
+				{OptionId: "reject", Name: "Reject", Kind: acpsdk.PermissionOptionKindRejectOnce},
+			},
+			ToolCall: acpsdk.ToolCallUpdate{ToolCallId: "read", Kind: acpsdk.PatchSet(acpsdk.ToolKindRead)},
+		})
+		if err != nil || response.Outcome.Selected == nil || response.Outcome.Selected.OptionId != "reject" {
+			t.Fatalf("read returned %+v, %v", response, err)
+		}
+	})
+}
+
+func TestProviderPermissionTransfer(t *testing.T) {
+	t.Parallel()
+	request := func(rejection acpsdk.PermissionOptionKind) acpsdk.RequestPermissionRequest {
+		return acpsdk.RequestPermissionRequest{
+			SessionId: "sess-direct",
+			ToolCall: acpsdk.ToolCallUpdate{
+				ToolCallId: "call",
+				Kind:       acpsdk.PatchSet(acpsdk.ToolKindRead),
+				RawInput:   acpsdk.PatchSet(mustSDKJSON(t, map[string]string{"path": "file"})),
+			},
+			Options: []acpsdk.PermissionOption{
+				{Kind: acpsdk.PermissionOptionKindAllowOnce, OptionId: "allow", Name: "Allow once"},
+				{Kind: rejection, OptionId: "reject", Name: "Reject"},
+			},
+		}
+	}
+	for _, rejection := range []acpsdk.PermissionOptionKind{acpsdk.PermissionOptionKindRejectOnce, acpsdk.PermissionOptionKindRejectAlways} {
+		t.Run("Should defer with a one-time refusal or cancellation for "+string(rejection), func(t *testing.T) {
+			t.Parallel()
+			proc := newDirectProcess(t, compozyconfig.PermissionModeApproveReads)
+			proc.compozySessionID = "session"
+			proc.permissionDenials = &PermissionDenials{}
+			beginACPTestRun(t, proc, "turn")
+			req := request(rejection)
+			persisted, notified := false, false
+			proc.actionGate = func(_ context.Context, a ProviderAction) (ProviderActionResult, error) {
+				if !a.HasAllowOnce || a.CallID != "call" {
+					t.Fatalf("action = %+v", a)
+				}
+				return ProviderActionResult{Decision: decisionPending, Hold: &ProviderHold{
+					Begin: func(context.Context) (func(), error) {
+						persisted = true
+						return func() { notified = true }, nil
+					}}, Answered: func(context.Context, bool) error { t.Error("recorded a person answer"); return nil }}, nil
+			}
+			response, err := proc.handleRequestPermission(t.Context(), req)
+			if err != nil || !persisted || !notified || proc.permissionDenials.Contains(permissionRequestDigest(req)) {
+				t.Fatalf("transfer = %+v, %v", response, err)
+			}
+			var reason string
+			if response.Meta == nil || response.Meta.Get("compozy_reason", &reason) != nil || reason != "deferred" {
+				t.Fatalf("reason = %q", reason)
+			}
+			if rejection == acpsdk.PermissionOptionKindRejectOnce {
+				if response.Outcome.Selected == nil || response.Outcome.Selected.OptionId != "reject" {
+					t.Fatal("missing one-time refusal")
+				}
+			} else if response.Outcome.Selected != nil || response.Outcome.Cancelled == nil { //nolint:misspell // ACP SDK field uses British spelling.
+				t.Fatalf("permanent option = %+v", response.Outcome)
+			}
+		})
+	}
+	t.Run("Should let only the answer or the transfer win under the same lock", func(t *testing.T) {
+		t.Parallel()
+		req := request(acpsdk.PermissionOptionKindRejectOnce)
+		for _, answerFirst := range []bool{true, false} {
+			p := &AgentProcess{permissionTimeout: time.Minute, done: make(chan struct{})}
+			id, pending, err := p.registerPendingPermission("turn", req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			approve := func() error {
+				return p.ResolvePermission(ApproveRequest{RequestID: id, Decision: string(decisionAllowOnce)})
+			}
+			entered, release := make(chan struct{}), make(chan struct{})
+			hold := &ProviderHold{
+				Begin: func(context.Context) (func(), error) { close(entered); <-release; return nil, nil },
+			}
+			if answerFirst {
+				if err := approve(); err != nil {
+					t.Fatal(err)
+				}
+				if _, ok := p.transferPermission(t.Context(), pending, hold); ok {
+					t.Fatal("held an answered request")
+				}
+				if got := <-pending.response; got != decisionAllowOnce {
+					t.Fatal(got)
+				}
+				continue
+			}
+			changed := make(chan bool, 1)
+			go func() { _, ok := p.transferPermission(t.Context(), pending, hold); changed <- ok }()
+			<-entered
+			competing := make(chan error, 1)
+			go func() { competing <- approve() }()
+			close(release)
+			if !<-changed || <-competing == nil {
+				t.Fatal("a second decision won")
+			}
+			repeated, _, err := p.registerPendingPermission("turn", req)
+			if err != nil || repeated != id {
+				t.Fatalf("repeated ID = %q, %v", repeated, err)
+			}
+			p.clearPendingPermission(pending)
+			if err := approve(); err != nil {
+				t.Fatalf("the old transfer removed the new request: %v", err)
+			}
+		}
+	})
+	t.Run(
+		"Should wait fifteen seconds for a viewer and keep a live wait when allow-once is absent",
+		func(t *testing.T) {
+			t.Parallel()
+			req := request(acpsdk.PermissionOptionKindRejectOnce)
+			synctest.Test(t, func(t *testing.T) {
+				p := &AgentProcess{permissionTimeout: time.Minute, done: make(chan struct{})}
+				hold := &ProviderHold{
+					Delay: 15 * time.Second,
+					Begin: func(context.Context) (func(), error) { return nil, nil },
+				}
+				_, live, err := p.registerPendingPermission("turn", req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				start := time.Now()
+				decision, actor := p.awaitProviderHold(t.Context(), live, permissionActorProvider, hold, func() {})
+				if time.Since(start) != 15*time.Second || decision != decisionRejectOnce ||
+					actor != permissionActorDeferred {
+					t.Fatalf("decision = %q, actor = %q", decision, actor)
+				}
+				req.Options[0].Kind = acpsdk.PermissionOptionKindAllowAlways
+				id, live, err := p.registerPendingPermission("turn", req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				go func() {
+					<-time.After(16 * time.Second)
+					if err := p.ResolvePermission(
+						ApproveRequest{RequestID: id, Decision: string(decisionAllowAlways)},
+					); err != nil {
+						t.Error(err)
+					}
+				}()
+				decision, actor = p.awaitProviderHold(t.Context(), live, permissionActorProvider, hold, func() {})
+				if actor != "operator" || decision != decisionAllowAlways {
+					t.Fatalf("provider options changed: %q %q", decision, actor)
+				}
+			})
+		},
+	)
 }

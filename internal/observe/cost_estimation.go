@@ -180,6 +180,7 @@ func (o *Observer) aggregateObservedUsage(
 		return nil // replay: neither additive totals nor usage metrics change
 	}
 	o.eventMetrics.RecordUsage(ctx, AcceptedUsage{
+		BackgroundRole: snapshot.backgroundRole, TotalTokens: derefOrZero(event.Usage.TotalTokens),
 		Provider:         snapshot.provider,
 		Model:            snapshot.model,
 		Agent:            snapshot.agentName,

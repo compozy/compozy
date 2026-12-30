@@ -50,9 +50,13 @@ func (api *AgentInstanceAPI) Away(ctx context.Context, id string) (contract.Agen
 		return response, err
 	}
 	response.QuietCheckIns = int(quiet)
+	view, err := api.proposalVisibility(ctx, id)
+	if err != nil {
+		return response, err
+	}
 	query := agentinstance.ReportQuery{InstanceID: id, Limit: 100}
 	if seen != nil {
-		query.AfterCreatedAt = *seen
+		query.AfterCreatedAt = view.after(*seen)
 	}
 	for {
 		reports, err := api.Reports.ListReports(ctx, query)
@@ -65,7 +69,7 @@ func (api *AgentInstanceAPI) Away(ctx context.Context, id string) (contract.Agen
 					return response, err
 				}
 			}
-			if seen != nil && !report.CreatedAt.After(*seen) {
+			if seen != nil && !report.CreatedAt.After(*seen) && report.Kind != agentinstance.ReportKindProposal {
 				continue
 			}
 			var payload contract.AgentInstanceReportPayload
@@ -74,7 +78,9 @@ func (api *AgentInstanceAPI) Away(ctx context.Context, id string) (contract.Agen
 			}
 			payload.ReadAudit = readAuditPayload(payload.ReadAudit)
 			payload.ID, payload.Kind, payload.State, payload.CreatedAt = report.ID, report.Kind, report.State, report.CreatedAt
-			response.Reports = append(response.Reports, payload)
+			if view.apply(&payload, seen) {
+				response.Reports = append(response.Reports, payload)
+			}
 		}
 		if len(reports) < query.Limit {
 			return response, nil
@@ -86,20 +92,53 @@ func (api *AgentInstanceAPI) Away(ctx context.Context, id string) (contract.Agen
 
 // MarkAgentInstanceSeen commits acknowledgement before scheduling projection publication.
 func (h *BaseHandlers) MarkAgentInstanceSeen(c *gin.Context) {
-	if !h.requireOperatorSurface(c, "instance mark seen") {
+	if !projectOperator(c) {
+		c.JSON(http.StatusForbidden, contract.ErrorPayload{
+			Code: personOnlyErrorCode, Error: "Only the operator can mark proposals as seen.",
+		})
 		return
 	}
 	instance, ok := h.instanceTarget(c, "reports")
 	if !ok {
 		return
 	}
-	if _, ok := h.AgentInstances.Store.(agentinstance.SeenStore); !ok {
+	reader, ok := h.AgentInstances.Store.(agentinstance.SeenStore)
+	if !ok {
 		h.respondError(c, 503, errors.New("instance seen storage unavailable"))
 		return
 	}
 	now := time.Now()
 	if h.Now != nil {
 		now = h.Now()
+	}
+	if c.Request.ContentLength != 0 {
+		var req contract.AgentInstanceSeenRequest
+		if err := c.ShouldBindJSON(&req); err != nil {
+			h.respondError(c, http.StatusBadRequest, err)
+			return
+		}
+		if len(req.Items) > 0 {
+			repo, ok := h.AgentInstances.Store.(agentinstance.ProposalPaceStore)
+			if !ok {
+				h.respondError(c, http.StatusServiceUnavailable, errPaceUnavailable)
+				return
+			}
+			if err := repo.SeeProposals(c.Request.Context(), instance.ID, req.Items); err != nil {
+				h.proposalMutationError(c, err)
+				return
+			}
+			seen, err := reader.LastSeen(c.Request.Context(), instance.ID, agentinstance.LocalOperator)
+			if err != nil {
+				h.instanceError(c, err)
+				return
+			}
+			var response contract.AgentInstanceSeenResponse
+			if seen != nil {
+				response.LastSeenAt = *seen
+			}
+			c.JSON(http.StatusOK, response)
+			return
+		}
 	}
 	at, err := h.AgentInstances.MarkSeen(c.Request.Context(), instance.ID, now)
 	if err != nil {

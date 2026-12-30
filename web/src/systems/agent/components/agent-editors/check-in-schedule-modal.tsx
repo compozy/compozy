@@ -21,7 +21,7 @@ import {
   FieldLabel,
   HelpTip,
   Input,
-  PillGroup,
+  RadioCardGroup,
   SchedulePicker,
   Switch,
   Textarea,
@@ -32,20 +32,25 @@ import type { AgentToolChoice } from "../../adapters/agent-heartbeat-api";
 import { validateScheduleDraft, type AgentScheduleDraft } from "../../lib/agent-schedule-draft";
 import { ScheduleRequiredReadsList } from "./check-in-schedule-required-reads";
 
-const DELIVERY_OPTIONS = (locale: Locale) => [
-  {
-    value: "check",
-    get label() {
-      return m.agent_editors_quiet_check({}, { locale });
+function deliveryOptions(locale: Locale) {
+  return [
+    {
+      value: "act",
+      title: m.agent_editors_routine_act({}, { locale }),
+      description: m.agent_editors_routine_act_hint({}, { locale }),
     },
-  },
-  {
-    value: "report_always",
-    get label() {
-      return m.agent_editors_always_brief({}, { locale });
+    {
+      value: "check",
+      title: m.agent_editors_routine_check({}, { locale }),
+      description: m.agent_editors_routine_check_hint({}, { locale }),
     },
-  },
-];
+    {
+      value: "report_always",
+      title: m.agent_editors_routine_report({}, { locale }),
+      description: m.agent_editors_routine_report_hint({}, { locale }),
+    },
+  ] as const;
+}
 
 export interface CheckInScheduleModalProps {
   open: boolean;
@@ -135,24 +140,21 @@ function ScheduleModalBody({
         />
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line-soft pt-4">
-          <div className="flex flex-col gap-1.5">
-            <FieldHeader>
-              <FieldLabel>{m.agent_editors_delivery({}, { locale })}</FieldLabel>
-              <HelpTip label={m.agent_editors_about_delivery_modes({}, { locale })}>
-                {m.agent_editors_quiet_check_speaks_only_when_something_needs_you({}, { locale })}
-              </HelpTip>
-            </FieldHeader>
-            <PillGroup
-              aria-label={m.agent_editors_delivery_mode({}, { locale })}
-              items={DELIVERY_OPTIONS(locale)}
-              onChange={value =>
-                setDraft(prev => ({ ...prev, deliveryMode: value as "check" | "report_always" }))
-              }
-              size="sm"
+          <Field>
+            <FieldLabel id="check-in-delivery-mode">
+              {m.agent_editors_delivery_mode({}, { locale })}
+            </FieldLabel>
+            <RadioCardGroup
+              aria-labelledby="check-in-delivery-mode"
+              disabled={readOnly || saving}
+              options={deliveryOptions(locale)}
               value={draft.deliveryMode}
+              onValueChange={deliveryMode => {
+                setError(null);
+                setDraft(prev => ({ ...prev, deliveryMode }));
+              }}
             />
-          </div>
-
+          </Field>
           <div className="flex items-center gap-2.5 rounded-md bg-sunken px-3 py-2 text-small-body text-fg">
             <FieldHeader>
               <FieldLabel htmlFor="check-in-schedule-quiet">
@@ -184,7 +186,9 @@ function ScheduleModalBody({
         <Field>
           <FieldHeader>
             <FieldLabel htmlFor="check-in-schedule-prompt">
-              {m.agent_editors_what_to_look_for_optional({}, { locale })}
+              {draft.deliveryMode === "act"
+                ? m.agent_editors_routine_instruction({}, { locale })
+                : m.agent_editors_what_to_look_for_optional({}, { locale })}
             </FieldLabel>
           </FieldHeader>
           <Textarea

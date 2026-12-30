@@ -9,7 +9,12 @@ import (
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
-func updatedJobGrant(ctx context.Context, current, next Job) (string, error) {
+func (m *Manager) updateJobAuthor(ctx context.Context, current Job, job *Job) error {
+	job.AuthoredBy, job.AuthorLevel, job.AuthorWordsJSON = current.AuthoredBy, current.AuthorLevel, current.AuthorWordsJSON
+	job.AuthorInstanceID = current.AuthorInstanceID
+	job.Warning, current.Warning = "", ""
+	job.Source = current.Source
+	next := *job
 	ceiling := current.GrantCeiling
 	current.GrantCeiling, next.GrantCeiling = "", ""
 	current.Name, next.Name = "", ""
@@ -18,13 +23,21 @@ func updatedJobGrant(ctx context.Context, current, next Job) (string, error) {
 	current.UpdatedAt, next.UpdatedAt = time.Time{}, time.Time{}
 	before, err := json.Marshal(current)
 	if err != nil {
-		return "", err
+		return err
 	}
 	after, err := json.Marshal(next)
 	if err != nil {
-		return "", err
+		return err
 	}
-	return updatedGrant(ctx, ceiling, !bytes.Equal(before, after)), nil
+	if bytes.Equal(before, after) {
+		job.GrantCeiling = updatedGrant(ctx, ceiling, false)
+		if job.DeliveryMode == DeliveryModeAct {
+			job.GrantCeiling = ceiling
+		}
+		return nil
+	}
+	job.GrantCeiling = updatedGrant(ctx, ceiling, true)
+	return m.setJobAuthor(ctx, job, &current)
 }
 
 func updatedTriggerGrant(ctx context.Context, current, next Trigger) (string, error) {

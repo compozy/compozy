@@ -206,6 +206,9 @@ func newConfigEditCommand(deps commandDeps) *cobra.Command {
 		Short: "Open the selected config overlay in $VISUAL or $EDITOR",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := requireConfigOperator(deps, "config.toml"); err != nil {
+				return err
+			}
 			if err := requireUnmanagedForMutation(deps, "edit config"); err != nil {
 				return err
 			}
@@ -260,6 +263,9 @@ func newConfigReloadCommand(deps commandDeps) *cobra.Command {
 		Short: "Reconcile config.toml with the daemon active generation",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := requireConfigOperator(deps, "config.toml"); err != nil {
+				return err
+			}
 			client, err := clientFromDeps(deps)
 			if err != nil {
 				return wrapCLIError("cli: create daemon client for config reload", err)

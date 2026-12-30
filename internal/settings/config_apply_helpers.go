@@ -50,6 +50,16 @@ func (s *service) classifyRuntimeSectionApplyRequest(
 	req SectionUpdateRequest,
 ) lifecycle.Lifecycle {
 	switch req.Section {
+	case SectionAlwaysOn:
+		if req.AlwaysOn == nil {
+			return lifecycle.Live
+		}
+		cfg, _, err := s.loadGlobalSectionUpdate(ctx, req.Section, req.Scope, req.WorkspaceID)
+		if err != nil {
+			return lifecycle.RestartRequired
+		}
+		_, changed := alwaysOnChanges(&cfg, req.AlwaysOn)
+		return lifecycleForChangedPaths(changed, lifecycle.RestartRequired)
 	case SectionWindowManager:
 		if !hasWindowManagerMutation(req) {
 			return lifecycle.Live
@@ -156,6 +166,7 @@ func automationSettingsFromConfig(cfg *compozyconfig.Config) AutomationSettings 
 
 func cloneActiveConfig(cfg *compozyconfig.Config) compozyconfig.Config {
 	cloned := *cfg
+	cloned.Tools.Terminal = cfg.Tools.Terminal.Clone()
 	cloned.ProviderUsage = cfg.ProviderUsage.Clone()
 	cloned.Providers = compozyconfig.CloneProviderConfigs(cfg.Providers)
 	// slices.Clone keeps an empty list different from an unset one, so a clone never looks like a change.

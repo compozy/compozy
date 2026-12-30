@@ -33,6 +33,18 @@ describe("the target of a notification (US-020.AC-2)", () => {
     });
   });
 
+  it.each(["apr_12", "int-12", "crq_12"])(
+    "Should open the original request for reminder %s on both platforms",
+    requestId => {
+      for (const kind of ["needs_you", "reminder"]) {
+        const fields = { ...FIELDS, kind, request_id: requestId };
+        expect(readNotificationOpen(fields)?.target).toEqual({ ...CARD, requestId });
+        expect(
+          readNotificationLink("compozy://notification?" + new URLSearchParams(fields))?.target
+        ).toEqual({ ...CARD, requestId });
+      }
+    }
+  );
   it("Should open a reminder without a request ID on both platforms", () => {
     const fields = { ...FIELDS, kind: "reminder", request_id: "" };
     const target = {
@@ -66,6 +78,7 @@ describe("the target of a notification (US-020.AC-2)", () => {
   it.each([
     ["a path in an ID", { session_id: "../../v1/devices" }],
     ["a query in an ID", { request_id: "int-1?decision=allow" }],
+    ["an invalid reminder request", { kind: "reminder", request_id: "../../approval" }],
     ["a missing workspace", { workspace_id: undefined }],
     ["a missing request", { request_id: undefined }],
     ["an unknown kind", { kind: "approve" }],

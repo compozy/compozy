@@ -7,6 +7,10 @@ import { describe, expect, it, vi } from "vitest";
 
 import { draftAgentInstructions } from "../../adapters/agent-instance-api";
 
+vi.mock("../../hooks/use-permissions-provider", () => ({
+  useActionReviewer: () => "available",
+}));
+
 vi.mock("../../adapters/agent-instance-api", () => ({ draftAgentInstructions: vi.fn() }));
 
 import { UIProvider } from "@compozy/ui";
@@ -15,6 +19,7 @@ import type { RuntimeModelOption, RuntimeProviderOption } from "@/systems/runtim
 
 import { AgentCreateScreen, type AgentCreateScreenProps } from "../agent-create-screen";
 import {
+  buildCreateAgentParams,
   createDefaultAgentCreateDraft,
   type AgentCreateDialogDraft,
 } from "../../lib/agent-create-draft";
@@ -610,16 +615,37 @@ describe("AgentCreateScreen", () => {
     expect(level("deny-all")).toHaveTextContent("Never leaves this project.");
   });
 
-  it("Should show nothing set on an always-on agent as the Accept edits default", async () => {
+  it("Should send Auto-review for a new always-on agent without an upgrade offer", async () => {
     const user = userEvent.setup();
     renderScreen({ draft: validDraft({ kind: "always_on" }) });
 
     await user.click(advancedToggle());
 
     expect(screen.queryByTestId("agent-create-permissions-inherit")).toBeNull();
-    const edits = screen.getByTestId("agent-create-permissions-approve-edits");
-    expect(edits).toHaveAttribute("aria-checked", "true");
-    expect(edits).toHaveTextContent("Default");
+    const auto = screen.getByTestId("agent-create-permissions-auto");
+    expect(auto).toHaveAttribute("aria-checked", "true");
+    expect(auto).toHaveTextContent("Default");
+    expect(auto).toHaveTextContent("Runs routine work after an automatic review");
+    expect(screen.queryByRole("button", { name: "Use Auto-review" })).toBeNull();
+
+    const params = (draft: AgentCreateDialogDraft) =>
+      buildCreateAgentParams(draft, "ws_alpha", makeProps());
+    expect(params(validDraft({ kind: "always_on" }))?.agent.permissions).toBe("auto");
+    expect(
+      params(validDraft({ kind: "always_on", permissions: "approve-edits" }))?.agent.permissions
+    ).toBe("approve-edits");
+    expect(params(validDraft({ kind: "on_demand" }))?.agent.permissions).toBeUndefined();
+  });
+
+  it("Should retain Accept edits when a duplicate has no explicit level", async () => {
+    const user = userEvent.setup();
+    renderScreen({ draft: validDraft({ kind: "always_on" }), duplicateSourceName: "original" });
+    await user.click(advancedToggle());
+    expect(screen.getByTestId("agent-create-permissions-approve-edits")).toHaveAttribute(
+      "aria-checked",
+      "true"
+    );
+    expect(screen.queryByRole("button", { name: "Use Auto-review" })).toBeNull();
   });
 
   it("Should accept comma and newline token input while preserving de-duped order", async () => {

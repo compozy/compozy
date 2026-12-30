@@ -185,11 +185,12 @@ func (r *relayContext) enqueue(ctx context.Context, envelope remoteproto.PushEnv
 		}
 		entry.Payload = payload
 	}
-	state, stored, err := r.q.InsertPushOutbox(ctx, entry)
+	state, stored, inserted, err := r.q.InsertPushOutbox(ctx, entry)
 	if err != nil {
 		return "", "", err
 	}
-	if state == remoteproto.PushStateQueued && reason == "" && alertKind(r.input.Kind) {
+	// A retry can carry a newer sequence. It must not supersede its own queued row.
+	if inserted && state == remoteproto.PushStateQueued && alertKind(r.input.Kind) {
 		if _, err := r.q.SupersedePushAlerts(
 			ctx, envelope.DeviceID, r.input.GroupKey, r.input.Seq, r.now,
 		); err != nil {

@@ -16,7 +16,7 @@ import (
 const (
 	instanceOperator = "operator"
 	ProposalPick     = "pick"
-	ProposalDismiss  = "dismiss"
+	ProposalDismiss  = dismissAction
 	ProposalSnooze   = "snooze"
 	ProposalUnsnooze = "unsnooze"
 )
@@ -72,14 +72,18 @@ func (h *BaseHandlers) changeProposal(c *gin.Context, verb string) {
 		request.Until,
 	)
 	if err != nil {
-		if status, code := ProposalError(err); status != 0 {
-			c.JSON(status, contract.ErrorPayload{Code: code, Error: code})
-			return
-		}
-		h.respondError(c, http.StatusInternalServerError, err)
+		h.proposalMutationError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, result)
+}
+
+func (h *BaseHandlers) proposalMutationError(c *gin.Context, err error) {
+	if status, code := ProposalError(err); status != 0 {
+		c.JSON(status, contract.ErrorPayload{Code: code, Error: code})
+		return
+	}
+	h.respondError(c, http.StatusInternalServerError, err)
 }
 
 var errProposalsUnavailable = errors.New("proposal_storage_unavailable")

@@ -97,7 +97,7 @@ func TestCmdPaletteActionExecutor(t *testing.T) {
 		if err != nil {
 			t.Fatalf("json.Marshal(target) error = %v", err)
 		}
-		result, err := executor.DispatchApproval(t.Context(), toolspkg.ApprovalStatus{
+		result, err := executor.DispatchApproval(t.Context(), &toolspkg.ApprovalStatus{
 			ApprovalID: "apr_test", ProfileID: approvalOwnerProfileID,
 			WorkspaceID: "workspace-a", InvocationID: "invocation-a",
 			CommandID: "notes.capture", Target: toolspkg.ApprovalTarget{

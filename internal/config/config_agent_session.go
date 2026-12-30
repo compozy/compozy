@@ -166,6 +166,19 @@ const (
 // its definition nor an operator override sets one.
 const AlwaysOnDefaultPermissionMode = PermissionModeApproveEdits
 
+// NewAgentPermissions applies the creation default without changing definitions on disk.
+// An empty ceiling indicates that the person creates the agent.
+func NewAgentPermissions(kind, requested string, ceiling PermissionMode) PermissionMode {
+	mode := PermissionMode(requested)
+	if kind == AgentKindAlwaysOn && mode == "" {
+		mode = PermissionModeAuto
+	}
+	if ceiling != "" && (mode == "" || mode.Rank() > ceiling.Rank()) {
+		return ceiling
+	}
+	return mode
+}
+
 // PermissionsConfig defines the global default permission policy.
 type PermissionsConfig struct {
 	Mode PermissionMode `toml:"mode"`

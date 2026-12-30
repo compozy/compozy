@@ -12,6 +12,7 @@ type instanceReportSessionWriter interface {
 }
 
 type instanceReportEventWriter struct {
+	suppress func(context.Context, agentinstance.Report) (bool, error)
 	sessions instanceReportSessionWriter
 	project  func(context.Context, string, *agentinstance.Report) error
 }
@@ -29,18 +30,27 @@ func (w instanceReportEventWriter) Publish(
 			return 0, err
 		}
 	}
+	var suppress bool
+	if w.suppress != nil && report.EventSessionID == "" {
+		var err error
+		suppress, err = w.suppress(ctx, report)
+		if err != nil {
+			return 0, err
+		}
+	}
 	return w.sessions.PublishInstanceReport(
 		ctx,
 		sessionID,
 		session.InstanceReportEvent{
 			WritesDone: report.ToolCalls.WritesDone, WritesMaybe: report.ToolCalls.WritesMaybe,
-			Republished:         report.EventSessionID != "",
-			ID:                  report.ID,
-			InstanceID:          report.InstanceID,
-			Kind:                report.Kind,
-			Payload:             payload,
-			NotificationPayload: report.Payload,
-			CreatedAt:           report.CreatedAt,
+			Republished:          report.EventSessionID != "",
+			ID:                   report.ID,
+			InstanceID:           report.InstanceID,
+			Kind:                 report.Kind,
+			Payload:              payload,
+			NotificationPayload:  report.Payload,
+			SuppressNotification: suppress,
+			CreatedAt:            report.CreatedAt,
 		},
 	)
 }

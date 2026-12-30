@@ -290,6 +290,11 @@
     "shell_commands_hook_count": "Disabled hooks · {count}. Replace task.run.pre_claim with loop.execution.pre_claim.",
     "shell_commands_authority_title": "Check-in changes need your approval",
     "shell_commands_authority_review": "Review the check-in authority block for {agent}.",
+    "shell_commands_monthly_budget_title": "Monthly budget warning",
+    "shell_commands_monthly_budget_global": "Agents have used at least 80% of the shared monthly budget.",
+    "shell_commands_monthly_budget_instance": "This agent has used at least 80% of its monthly budget.",
+    "shell_commands_held_item_title": "Check-in item needs review",
+    "shell_commands_held_item_review": "Review the held item in Needs you before you give it to the agent.",
     "shell_commands_source_title": "Check-in script needs approval",
     "shell_commands_source_review": "Review and approve source script {script} for {agent}."
 }

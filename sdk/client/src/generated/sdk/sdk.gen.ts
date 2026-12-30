@@ -31,6 +31,12 @@ import type {
   AddAccountComputerData,
   AddAccountComputerErrors,
   AddAccountComputerResponses,
+  AddAgentInstanceAlwaysAskData,
+  AddAgentInstanceAlwaysAskErrors,
+  AddAgentInstanceAlwaysAskResponses,
+  AddAgentInstanceFollowUpData,
+  AddAgentInstanceFollowUpErrors,
+  AddAgentInstanceFollowUpResponses,
   AddAgentMemoryData,
   AddAgentMemoryErrors,
   AddAgentMemoryResponses,
@@ -670,6 +676,9 @@ import type {
   DuplicateAgentData,
   DuplicateAgentErrors,
   DuplicateAgentResponses,
+  EditAgentMemoryEntryData,
+  EditAgentMemoryEntryErrors,
+  EditAgentMemoryEntryResponses,
   EditSessionLabelsData,
   EditSessionLabelsErrors,
   EditSessionLabelsResponses,
@@ -709,6 +718,9 @@ import type {
   FindSessionFilesData,
   FindSessionFilesErrors,
   FindSessionFilesResponses,
+  ForgetAgentMemoryEntryData,
+  ForgetAgentMemoryEntryErrors,
+  ForgetAgentMemoryEntryResponses,
   ForkLoopRunData,
   ForkLoopRunErrors,
   ForkLoopRunResponses,
@@ -758,6 +770,9 @@ import type {
   GetAgentInstanceResponses,
   GetAgentMeData,
   GetAgentMeErrors,
+  GetAgentMemoryArchiveData,
+  GetAgentMemoryArchiveErrors,
+  GetAgentMemoryArchiveResponses,
   GetAgentMemoryData,
   GetAgentMemoryErrors,
   GetAgentMemoryResponses,
@@ -1052,6 +1067,9 @@ import type {
   GetSessionUsageTurnsData,
   GetSessionUsageTurnsErrors,
   GetSessionUsageTurnsResponses,
+  GetSettingsAlwaysOnData,
+  GetSettingsAlwaysOnErrors,
+  GetSettingsAlwaysOnResponses,
   GetSettingsAttentionData,
   GetSettingsAttentionErrors,
   GetSettingsAttentionResponses,
@@ -1213,9 +1231,24 @@ import type {
   ListAgentHeartbeatHistoryData,
   ListAgentHeartbeatHistoryErrors,
   ListAgentHeartbeatHistoryResponses,
+  ListAgentInstanceAlwaysAskData,
+  ListAgentInstanceAlwaysAskErrors,
+  ListAgentInstanceAlwaysAskResponses,
   ListAgentInstanceCheckInsData,
   ListAgentInstanceCheckInsErrors,
   ListAgentInstanceCheckInsResponses,
+  ListAgentInstanceDecisionsData,
+  ListAgentInstanceDecisionsErrors,
+  ListAgentInstanceDecisionsResponses,
+  ListAgentInstanceFollowUpsData,
+  ListAgentInstanceFollowUpsErrors,
+  ListAgentInstanceFollowUpsResponses,
+  ListAgentInstanceOperationsData,
+  ListAgentInstanceOperationsErrors,
+  ListAgentInstanceOperationsResponses,
+  ListAgentInstanceProposalKindsData,
+  ListAgentInstanceProposalKindsErrors,
+  ListAgentInstanceProposalKindsResponses,
   ListAgentInstanceQuietCheckInsData,
   ListAgentInstanceQuietCheckInsErrors,
   ListAgentInstanceQuietCheckInsResponses,
@@ -1225,6 +1258,9 @@ import type {
   ListAgentInstancesData,
   ListAgentInstancesErrors,
   ListAgentInstancesResponses,
+  ListAgentInstanceSuspiciousContentData,
+  ListAgentInstanceSuspiciousContentErrors,
+  ListAgentInstanceSuspiciousContentResponses,
   ListAgentMemoryHistoryData,
   ListAgentMemoryHistoryErrors,
   ListAgentMemoryHistoryResponses,
@@ -1384,6 +1420,9 @@ import type {
   ListPeerComputerMovesData,
   ListPeerComputerMovesErrors,
   ListPeerComputerMovesResponses,
+  ListPendingToolApprovalsData,
+  ListPendingToolApprovalsErrors,
+  ListPendingToolApprovalsResponses,
   ListPermissionEntriesData,
   ListPermissionEntriesErrors,
   ListPermissionEntriesResponses,
@@ -1861,6 +1900,12 @@ import type {
   RejectTerminalInputRequestData,
   RejectTerminalInputRequestErrors,
   RejectTerminalInputRequestResponses,
+  ReleaseAgentInstanceProposalKindData,
+  ReleaseAgentInstanceProposalKindErrors,
+  ReleaseAgentInstanceProposalKindResponses,
+  ReleaseAgentInstanceSuspiciousContentData,
+  ReleaseAgentInstanceSuspiciousContentErrors,
+  ReleaseAgentInstanceSuspiciousContentResponses,
   ReleaseCheckoutData,
   ReleaseCheckoutErrors,
   ReleaseCheckoutResponses,
@@ -1870,6 +1915,9 @@ import type {
   ReloadSettingsData,
   ReloadSettingsErrors,
   ReloadSettingsResponses,
+  RemoveAgentInstanceAlwaysAskData,
+  RemoveAgentInstanceAlwaysAskErrors,
+  RemoveAgentInstanceAlwaysAskResponses,
   RemoveAgentMemoryData,
   RemoveAgentMemoryErrors,
   RemoveAgentMemoryResponses,
@@ -1960,6 +2008,9 @@ import type {
   ResetOnboardingData,
   ResetOnboardingErrors,
   ResetOnboardingResponses,
+  ResolveAgentInstanceOperationData,
+  ResolveAgentInstanceOperationErrors,
+  ResolveAgentInstanceOperationResponses,
   ResolveAgentSkillInstallConflictData,
   ResolveAgentSkillInstallConflictErrors,
   ResolveAgentSkillInstallConflictResponses,
@@ -1984,6 +2035,9 @@ import type {
   ResumeAgentInstanceData,
   ResumeAgentInstanceErrors,
   ResumeAgentInstanceResponses,
+  ResumeGlobalMonthlyBudgetData,
+  ResumeGlobalMonthlyBudgetErrors,
+  ResumeGlobalMonthlyBudgetResponses,
   ResumeLoopNodeData,
   ResumeLoopNodeErrors,
   ResumeLoopNodeResponses,
@@ -2213,6 +2267,9 @@ import type {
   UpdateAgentErrors,
   UpdateAgentInstanceData,
   UpdateAgentInstanceErrors,
+  UpdateAgentInstanceFollowUpData,
+  UpdateAgentInstanceFollowUpErrors,
+  UpdateAgentInstanceFollowUpResponses,
   UpdateAgentInstanceResponses,
   UpdateAgentResponses,
   UpdateAppTokenData,
@@ -2245,6 +2302,9 @@ import type {
   UpdateSessionPresenceData,
   UpdateSessionPresenceErrors,
   UpdateSessionPresenceResponses,
+  UpdateSettingsAlwaysOnData,
+  UpdateSettingsAlwaysOnErrors,
+  UpdateSettingsAlwaysOnResponses,
   UpdateSettingsAttentionData,
   UpdateSettingsAttentionErrors,
   UpdateSettingsAttentionResponses,
@@ -2814,6 +2874,29 @@ export class agents extends HeyApiClient {
   }
 
   /**
+   * Resume autonomous work after the global monthly limit for this profile
+   */
+  public resumeGlobalMonthlyBudget<ThrowOnError extends boolean = true>(
+    options?: Options<ResumeGlobalMonthlyBudgetData, ThrowOnError>
+  ): RequestResult<
+    ResumeGlobalMonthlyBudgetResponses,
+    ResumeGlobalMonthlyBudgetErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).post<
+      ResumeGlobalMonthlyBudgetResponses,
+      ResumeGlobalMonthlyBudgetErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/monthly-budget/resume",
+      ...options,
+    });
+  }
+
+  /**
    * Read quiet groups and failed sources across recorded check-ins
    */
   public listAgentInstanceQuietCheckIns<ThrowOnError extends boolean = true>(
@@ -2878,7 +2961,7 @@ export class agents extends HeyApiClient {
   }
 
   /**
-   * Update instance checks or operator-owned daily spend limits
+   * Update instance checks, budgets, follow-ups, automatic memory or skill approval
    */
   public updateAgentInstance<ThrowOnError extends boolean = true>(
     options: Options<UpdateAgentInstanceData, ThrowOnError>
@@ -2891,6 +2974,83 @@ export class agents extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/agent-instances/{id}",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Remove an operator decision rule
+   */
+  public removeAgentInstanceAlwaysAsk<ThrowOnError extends boolean = true>(
+    options: Options<RemoveAgentInstanceAlwaysAskData, ThrowOnError>
+  ): RequestResult<
+    RemoveAgentInstanceAlwaysAskResponses,
+    RemoveAgentInstanceAlwaysAskErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).delete<
+      RemoveAgentInstanceAlwaysAskResponses,
+      RemoveAgentInstanceAlwaysAskErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/always-ask",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * List subjects that require an operator decision
+   */
+  public listAgentInstanceAlwaysAsk<ThrowOnError extends boolean = true>(
+    options: Options<ListAgentInstanceAlwaysAskData, ThrowOnError>
+  ): RequestResult<
+    ListAgentInstanceAlwaysAskResponses,
+    ListAgentInstanceAlwaysAskErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ListAgentInstanceAlwaysAskResponses,
+      ListAgentInstanceAlwaysAskErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/always-ask",
+      ...options,
+    });
+  }
+
+  /**
+   * Require an operator decision for a tool or command
+   */
+  public addAgentInstanceAlwaysAsk<ThrowOnError extends boolean = true>(
+    options: Options<AddAgentInstanceAlwaysAskData, ThrowOnError>
+  ): RequestResult<
+    AddAgentInstanceAlwaysAskResponses,
+    AddAgentInstanceAlwaysAskErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).put<
+      AddAgentInstanceAlwaysAskResponses,
+      AddAgentInstanceAlwaysAskErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/always-ask",
       ...options,
       headers: {
         "Content-Type": "application/json",
@@ -2942,6 +3102,10 @@ export class agents extends HeyApiClient {
       responseStyle: "data",
       url: "/api/agent-instances/{id}/away",
       ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
     });
   }
 
@@ -2991,6 +3155,29 @@ export class agents extends HeyApiClient {
   }
 
   /**
+   * List redacted action decisions in reverse time order
+   */
+  public listAgentInstanceDecisions<ThrowOnError extends boolean = true>(
+    options: Options<ListAgentInstanceDecisionsData, ThrowOnError>
+  ): RequestResult<
+    ListAgentInstanceDecisionsResponses,
+    ListAgentInstanceDecisionsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ListAgentInstanceDecisionsResponses,
+      ListAgentInstanceDecisionsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/decisions",
+      ...options,
+    });
+  }
+
+  /**
    * Ensure the main session exists
    */
   public ensureAgentInstanceMain<ThrowOnError extends boolean = true>(
@@ -3010,6 +3197,83 @@ export class agents extends HeyApiClient {
       responseStyle: "data",
       url: "/api/agent-instances/{id}/ensure-main",
       ...options,
+    });
+  }
+
+  /**
+   * List commitments and expected replies
+   */
+  public listAgentInstanceFollowUps<ThrowOnError extends boolean = true>(
+    options: Options<ListAgentInstanceFollowUpsData, ThrowOnError>
+  ): RequestResult<
+    ListAgentInstanceFollowUpsResponses,
+    ListAgentInstanceFollowUpsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ListAgentInstanceFollowUpsResponses,
+      ListAgentInstanceFollowUpsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/follow-ups",
+      ...options,
+    });
+  }
+
+  /**
+   * Add a manual follow-up
+   */
+  public addAgentInstanceFollowUp<ThrowOnError extends boolean = true>(
+    options: Options<AddAgentInstanceFollowUpData, ThrowOnError>
+  ): RequestResult<
+    AddAgentInstanceFollowUpResponses,
+    AddAgentInstanceFollowUpErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      AddAgentInstanceFollowUpResponses,
+      AddAgentInstanceFollowUpErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/follow-ups",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Reschedule, snooze, complete or dismiss a follow-up
+   */
+  public updateAgentInstanceFollowUp<ThrowOnError extends boolean = true>(
+    options: Options<UpdateAgentInstanceFollowUpData, ThrowOnError>
+  ): RequestResult<
+    UpdateAgentInstanceFollowUpResponses,
+    UpdateAgentInstanceFollowUpErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).patch<
+      UpdateAgentInstanceFollowUpResponses,
+      UpdateAgentInstanceFollowUpErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/follow-ups/{follow_up_id}",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
     });
   }
 
@@ -3037,6 +3301,56 @@ export class agents extends HeyApiClient {
   }
 
   /**
+   * List external actions for an agent instance
+   */
+  public listAgentInstanceOperations<ThrowOnError extends boolean = true>(
+    options: Options<ListAgentInstanceOperationsData, ThrowOnError>
+  ): RequestResult<
+    ListAgentInstanceOperationsResponses,
+    ListAgentInstanceOperationsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ListAgentInstanceOperationsResponses,
+      ListAgentInstanceOperationsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/operations",
+      ...options,
+    });
+  }
+
+  /**
+   * Resolve an uncertain action with a verified read or an operator decision
+   */
+  public resolveAgentInstanceOperation<ThrowOnError extends boolean = true>(
+    options: Options<ResolveAgentInstanceOperationData, ThrowOnError>
+  ): RequestResult<
+    ResolveAgentInstanceOperationResponses,
+    ResolveAgentInstanceOperationErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      ResolveAgentInstanceOperationResponses,
+      ResolveAgentInstanceOperationErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/operations/{operation_id}/resolve",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
    * Pause an agent instance
    */
   public pauseAgentInstance<ThrowOnError extends boolean = true>(
@@ -3050,6 +3364,52 @@ export class agents extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/agent-instances/{id}/pause",
+      ...options,
+    });
+  }
+
+  /**
+   * List pick rates and active holds for each proposal kind
+   */
+  public listAgentInstanceProposalKinds<ThrowOnError extends boolean = true>(
+    options: Options<ListAgentInstanceProposalKindsData, ThrowOnError>
+  ): RequestResult<
+    ListAgentInstanceProposalKindsResponses,
+    ListAgentInstanceProposalKindsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ListAgentInstanceProposalKindsResponses,
+      ListAgentInstanceProposalKindsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/proposal-kinds",
+      ...options,
+    });
+  }
+
+  /**
+   * End the hold on a proposal kind
+   */
+  public releaseAgentInstanceProposalKind<ThrowOnError extends boolean = true>(
+    options: Options<ReleaseAgentInstanceProposalKindData, ThrowOnError>
+  ): RequestResult<
+    ReleaseAgentInstanceProposalKindResponses,
+    ReleaseAgentInstanceProposalKindErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      ReleaseAgentInstanceProposalKindResponses,
+      ReleaseAgentInstanceProposalKindErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/proposal-kinds/{kind}/release",
       ...options,
     });
   }
@@ -3200,6 +3560,56 @@ export class agents extends HeyApiClient {
       responseStyle: "data",
       url: "/api/agent-instances/{id}/resume",
       ...options,
+    });
+  }
+
+  /**
+   * List held items. Only the operator receives the redacted text.
+   */
+  public listAgentInstanceSuspiciousContent<ThrowOnError extends boolean = true>(
+    options: Options<ListAgentInstanceSuspiciousContentData, ThrowOnError>
+  ): RequestResult<
+    ListAgentInstanceSuspiciousContentResponses,
+    ListAgentInstanceSuspiciousContentErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ListAgentInstanceSuspiciousContentResponses,
+      ListAgentInstanceSuspiciousContentErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/suspicious-content",
+      ...options,
+    });
+  }
+
+  /**
+   * Release the stored text once or dismiss the item (operator only)
+   */
+  public releaseAgentInstanceSuspiciousContent<ThrowOnError extends boolean = true>(
+    options: Options<ReleaseAgentInstanceSuspiciousContentData, ThrowOnError>
+  ): RequestResult<
+    ReleaseAgentInstanceSuspiciousContentResponses,
+    ReleaseAgentInstanceSuspiciousContentErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      ReleaseAgentInstanceSuspiciousContentResponses,
+      ReleaseAgentInstanceSuspiciousContentErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/suspicious-content/{item_id}/release",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
     });
   }
 
@@ -4001,6 +4411,31 @@ export class agents extends HeyApiClient {
   }
 
   /**
+   * Read archived agent memory (experimental)
+   *
+   * @stability experimental
+   */
+  public getAgentMemoryArchive<ThrowOnError extends boolean = true>(
+    options: Options<GetAgentMemoryArchiveData, ThrowOnError>
+  ): RequestResult<
+    GetAgentMemoryArchiveResponses,
+    GetAgentMemoryArchiveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      GetAgentMemoryArchiveResponses,
+      GetAgentMemoryArchiveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agents/{name}/memory/archive",
+      ...options,
+    });
+  }
+
+  /**
    * Remove matching memory entries (experimental)
    *
    * @stability experimental
@@ -4064,6 +4499,60 @@ export class agents extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/agents/{name}/memory/entries",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Forget a memory note by digest (operator only) (experimental)
+   *
+   * @stability experimental
+   */
+  public forgetAgentMemoryEntry<ThrowOnError extends boolean = true>(
+    options: Options<ForgetAgentMemoryEntryData, ThrowOnError>
+  ): RequestResult<
+    ForgetAgentMemoryEntryResponses,
+    ForgetAgentMemoryEntryErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).delete<
+      ForgetAgentMemoryEntryResponses,
+      ForgetAgentMemoryEntryErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agents/{name}/memory/entries/{entry_digest}",
+      ...options,
+    });
+  }
+
+  /**
+   * Edit a memory note by digest (operator only) (experimental)
+   *
+   * @stability experimental
+   */
+  public editAgentMemoryEntry<ThrowOnError extends boolean = true>(
+    options: Options<EditAgentMemoryEntryData, ThrowOnError>
+  ): RequestResult<
+    EditAgentMemoryEntryResponses,
+    EditAgentMemoryEntryErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).patch<
+      EditAgentMemoryEntryResponses,
+      EditAgentMemoryEntryErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agents/{name}/memory/entries/{entry_digest}",
       ...options,
       headers: {
         "Content-Type": "application/json",
@@ -4986,6 +5475,10 @@ export class automation extends HeyApiClient {
       responseStyle: "data",
       url: "/api/workspaces/{workspace_id}/automation/suggestions/{suggestion_id}/accept",
       ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
     });
   }
 
@@ -11456,6 +11949,51 @@ export class settings extends HeyApiClient {
       responseStyle: "data",
       url: "/api/settings/actions/restart/{operation_id}",
       ...options,
+    });
+  }
+
+  /**
+   * Read the always-on settings
+   */
+  public getSettingsAlwaysOn<ThrowOnError extends boolean = true>(
+    options?: Options<GetSettingsAlwaysOnData, ThrowOnError>
+  ): RequestResult<GetSettingsAlwaysOnResponses, GetSettingsAlwaysOnErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      GetSettingsAlwaysOnResponses,
+      GetSettingsAlwaysOnErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/always-on",
+      ...options,
+    });
+  }
+
+  /**
+   * Update the always-on settings
+   */
+  public updateSettingsAlwaysOn<ThrowOnError extends boolean = true>(
+    options: Options<UpdateSettingsAlwaysOnData, ThrowOnError>
+  ): RequestResult<
+    UpdateSettingsAlwaysOnResponses,
+    UpdateSettingsAlwaysOnErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).patch<
+      UpdateSettingsAlwaysOnResponses,
+      UpdateSettingsAlwaysOnErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/always-on",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
     });
   }
 
@@ -18851,6 +19389,29 @@ export class tools extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/tools",
+      ...options,
+    });
+  }
+
+  /**
+   * List held actions for the operator or the calling session and its direct children
+   */
+  public listPendingToolApprovals<ThrowOnError extends boolean = true>(
+    options?: Options<ListPendingToolApprovalsData, ThrowOnError>
+  ): RequestResult<
+    ListPendingToolApprovalsResponses,
+    ListPendingToolApprovalsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      ListPendingToolApprovalsResponses,
+      ListPendingToolApprovalsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/tools/approvals",
       ...options,
     });
   }

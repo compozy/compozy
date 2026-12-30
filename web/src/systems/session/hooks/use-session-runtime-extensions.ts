@@ -279,6 +279,7 @@ export function useSessionRuntimeExtensions({
     rewindBlocked,
     sessionRunning: sessionData ? isSessionRunning(sessionData) : false,
     profileName: sessionData?.profile_name,
+    sessionInstanceId: sessionData?.instance_id,
     sessionArchived: Boolean(sessionData?.archived_at),
     sessionResolved: sessionData !== undefined,
     transcript,

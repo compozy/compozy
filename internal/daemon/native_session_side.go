@@ -82,6 +82,9 @@ func (n *daemonNativeTools) sessionSideOpen(
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeDeriveToolError(req.ToolID, core.DeriveFailure(err, result))
 	}
+	if !result.Replayed {
+		n.deps.actionAuthors.recordSide(ctx, result.ChildSessionID)
+	}
 	return structuredResult(struct {
 		SideSessionID        string `json:"side_session_id"`
 		SourceSessionID      string `json:"source_session_id"`
@@ -222,6 +225,7 @@ func (n *daemonNativeTools) sessionSideMutation(
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeSideMutationError(req.ToolID, err)
 	}
+	n.deps.actionAuthors.forgetSide(target.ID)
 	return structuredResult(core.DeletedSidePayload(result), "Deleted side chat "+target.ID)
 }
 

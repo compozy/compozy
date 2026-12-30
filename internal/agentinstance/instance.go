@@ -28,6 +28,8 @@ var (
 )
 
 type Instance struct {
+	FollowUpsEnabled  bool
+	AutoMemoryEnabled bool
 	ID                string
 	ProfileID         string
 	AgentName         string

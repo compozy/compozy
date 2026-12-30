@@ -21,8 +21,11 @@ export const sessionFindRequestStore = createStore({
   on: {
     requested: (context, event: SessionFindTarget & { session: string }) => {
       const key = context.key + 1;
-      const { session, text, sequence } = event;
-      return { key, request: { key, session, text, sequence, phase: "requested" as const } };
+      const { session, text, sequence, turnId } = event;
+      return {
+        key,
+        request: { key, session, text, sequence, turnId, phase: "requested" as const },
+      };
     },
     searching: (context, event: { key: number }) =>
       context.request?.key === event.key
@@ -48,7 +51,7 @@ export function requestSessionFind(
 export function consumeSessionFindSearch<T extends object>(
   search: T | undefined,
   session: { sessionId: string; computerId?: ComputerId }
-): Omit<T, "find" | "at"> | null {
+): Omit<T, "find" | "at" | "turn"> | null {
   const taken = takeSessionFindTarget(search);
   if (taken === null) return null;
   if (taken.target !== null) requestSessionFind(session, taken.target);

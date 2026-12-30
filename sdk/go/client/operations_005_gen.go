@@ -9,6 +9,64 @@ import (
 	"strings"
 )
 
+// BrowserJournalFacetsAll List journal facets across all projects and User
+func (c *Client) BrowserJournalFacetsAll(ctx context.Context, params BrowserJournalFacetsAllParams) (*JournalFacets, error) {
+	path := "/api/browser-journal/facets"
+	query := url.Values{}
+	if params.Kind != nil {
+		query.Set("kind", *params.Kind)
+	}
+	if params.TabID != nil {
+		query.Set("tab_id", *params.TabID)
+	}
+	if params.SessionID != nil {
+		query.Set("session_id", *params.SessionID)
+	}
+	if params.Q != nil {
+		query.Set("q", *params.Q)
+	}
+	if params.Since != nil {
+		query.Set("since", *params.Since)
+	}
+	if params.Until != nil {
+		query.Set("until", *params.Until)
+	}
+	if params.ActorKind != nil {
+		query.Set("actor_kind", *params.ActorKind)
+	}
+	if params.Outcome != nil {
+		query.Set("outcome", *params.Outcome)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	query.Set("all_workspaces", strconv.FormatBool(params.AllWorkspaces))
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out JournalFacets
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserJournalListParams carries the path, query, and header parameters.
+type BrowserJournalListParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	Kind        *string `url:"kind"`
+	TabID       *string `url:"tab_id"`
+	SessionID   *string `url:"session_id"`
+	Q           *string `url:"q"`
+	Since       *string `url:"since"`
+	Until       *string `url:"until"`
+	ActorKind   *string `url:"actor_kind"`
+	Outcome     *string `url:"outcome"`
+	Cursor      *string `url:"cursor"`
+	Limit       *int    `url:"limit"`
+	Profile     *string `url:"profile"`
+}
+
 // BrowserJournalList Browser journal list
 func (c *Client) BrowserJournalList(ctx context.Context, params BrowserJournalListParams) (*JournalPage, error) {
 	path := "/api/workspaces/{workspace_id}/browser-journal"
@@ -389,55 +447,4 @@ func (c *Client) BrowserLoginImportStart(ctx context.Context, params BrowserLogi
 		return nil, err
 	}
 	return &out, nil
-}
-
-// BrowserLoginImportStatusParams carries the path, query, and header parameters.
-type BrowserLoginImportStatusParams struct {
-	Profile *string `url:"profile"`
-}
-
-// BrowserLoginImportStatus Read the state of the imported logins. An agent reads only the coarse state.
-func (c *Client) BrowserLoginImportStatus(ctx context.Context, params BrowserLoginImportStatusParams) (*LoginImportStatus, error) {
-	path := "/api/browser/logins"
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out LoginImportStatus
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserLoginImportUpdateParams carries the path, query, and header parameters.
-type BrowserLoginImportUpdateParams struct {
-	Profile *string `url:"profile"`
-}
-
-// BrowserLoginImportUpdate Change the sync of the imported logins or dismiss the offer
-func (c *Client) BrowserLoginImportUpdate(ctx context.Context, params BrowserLoginImportUpdateParams, body LoginImportUpdate) (*LoginImportStatus, error) {
-	path := "/api/browser/logins"
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out LoginImportStatus
-	if err := c.doContent(ctx, "PATCH", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserLoginListParams carries the path, query, and header parameters.
-type BrowserLoginListParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Profile     *string `url:"profile"`
 }

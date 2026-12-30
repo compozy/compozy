@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"encoding/json"
+	"slices"
 
 	"github.com/compozy/compozy/internal/tools"
 )
@@ -123,6 +124,7 @@ func (s *toolViewCloneSlabs) cloneExecutionMetadata(src *tools.ToolExecutionMeta
 		return nil
 	}
 	cloned := *src
+	cloned.Editable = slices.Clone(src.Editable)
 	cloned.OutputViews = tools.CloneResultViews(src.OutputViews)
 	s.meta[s.metaOff] = cloned
 	out := &s.meta[s.metaOff]

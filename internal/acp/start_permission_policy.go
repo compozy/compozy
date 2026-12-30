@@ -8,6 +8,8 @@ import (
 
 // StartPermissionPolicy binds the session-owned approval policy to a process launch.
 type StartPermissionPolicy struct {
+	RepeatGate         RepeatGate
+	InspectionPatterns func(context.Context) [][]string
 	ExecutionPolicy    string
 	RequireToolGateway bool
 	Rules              []compozyconfig.PermissionRule

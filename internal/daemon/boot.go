@@ -7,6 +7,7 @@ import (
 	"log/slog"
 
 	"github.com/compozy/compozy/internal/account"
+	"github.com/compozy/compozy/internal/backgroundmodel"
 	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/sessionmove"
 
@@ -62,6 +63,9 @@ const (
 )
 
 type bootState struct {
+	actions              *daemonActionGate
+	actionAuthors        actionAuthors
+	backgroundModel      backgroundmodel.Runner
 	checkoutReservations session.CheckoutReservationRegistry
 	approvalProjection   mcpProjectionGrantReader
 	mcpDigestKeys        vault.KeyProvider
@@ -71,6 +75,7 @@ type bootState struct {
 	subagents            session.SubagentService
 	cfg                  compozyconfig.Config // Boot configuration; read it through currentConfig.
 	activeCfg            atomic.Pointer[compozyconfig.Config]
+	pendingMonthlyBudget atomic.Pointer[deferredMonthlyLimit]
 	logger               *slog.Logger
 	logLevel             *slog.LevelVar
 	closeLogger          func() error
@@ -131,6 +136,7 @@ type bootState struct {
 	accessPolicy          workspaceaccess.Policy
 	accessConsent         *workspaceAccessConsentCache
 	toolRegistry          toolspkg.Registry
+	heldApprovalBridge    *toolApprovalBridge
 	mcpToolProvider       daemonMCPToolProvider
 	nativeToolProvider    toolspkg.Provider
 	toolArtifacts         toolspkg.ToolArtifactStore
@@ -138,6 +144,8 @@ type bootState struct {
 	toolsets              core.ToolsetRegistry
 	toolApprovals         toolspkg.ApprovalTokenIssuer
 	approvalCoordinator   toolspkg.ApprovalCoordinator
+	approvalWakesEnabled  atomic.Bool
+	resumeApprovals       func()
 	cmdPalette            cmdpalette.Registry
 	viewPatches           *extensionCmdPaletteProvider
 	clarify               *clarifyBridge
@@ -443,6 +451,6 @@ func (d *Daemon) bootHarnessPromptRuntime(
 	if err != nil {
 		return fmt.Errorf("daemon: build prompt input composite: %w", err)
 	}
-	state.promptAugmenter = promptAugmenter
+	state.promptAugmenter = state.standingContext.withMemoryRecall(promptAugmenter)
 	return nil
 }

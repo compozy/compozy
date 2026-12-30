@@ -41,6 +41,13 @@ func (d *Daemon) bootProfiles(
 			extensionpkg.NewRegistry(database.DB(), extensionpkg.WithRegistryReadDB(database.ReadDB())),
 		),
 		profile.WithDesktopPartitionCatalog(profileDesktopPartitions{state: state}),
+		profile.WithMemoryIndexRemover(func(ctx context.Context, id string) error {
+			if index := state.sessionSearch.MemoryIndex(); index != nil {
+				return index.DeleteProfileMemoryNotes(ctx, id)
+			}
+			// A closed index reconciles removed profile directories when it opens.
+			return nil
+		}),
 		profile.WithUserJournalRemover(profileUserJournal{state: state}),
 		profile.WithUserToolArtifactRemover(profileUserToolArtifacts{state: state}),
 		profile.WithAutomationReconciler(profileAutomationReconciler{state: state}),

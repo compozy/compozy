@@ -7,6 +7,59 @@ import (
 	"time"
 )
 
+// LoopTerminalPayload is shared by loop started and terminal events.
+type LoopTerminalPayload struct {
+	Event           HookEvent       `json:"event"`
+	Timestamp       time.Time       `json:"timestamp"`
+	ExecutionID     string          `json:"execution_id,omitempty"`
+	ProfileID       string          `json:"profile_id,omitempty"`
+	LoopRunID       string          `json:"loop_run_id,omitempty"`
+	ParentLoopRunID string          `json:"parent_loop_run_id,omitempty"`
+	WorkspaceID     string          `json:"workspace_id,omitempty"`
+	LoopName        string          `json:"loop_name,omitempty"`
+	Generation      int             `json:"generation,omitempty"`
+	TaskID          string          `json:"task_id,omitempty"`
+	RunID           string          `json:"run_id,omitempty"`
+	RunKind         string          `json:"run_kind,omitempty"`
+	NodeID          string          `json:"node_id,omitempty"`
+	WorkflowID      string          `json:"workflow_id,omitempty"`
+	AgentName       string          `json:"agent_name,omitempty"`
+	SessionID       string          `json:"session_id,omitempty"`
+	ActorKind       string          `json:"actor_kind,omitempty"`
+	ActorID         string          `json:"actor_id,omitempty"`
+	OriginKind      string          `json:"origin_kind,omitempty"`
+	OriginRef       string          `json:"origin_ref,omitempty"`
+	Status          string          `json:"status,omitempty"`
+	Cause           string          `json:"cause,omitempty"`
+	ReasonCode      string          `json:"reason_code,omitempty"`
+	Details         json.RawMessage `json:"details,omitempty"`
+}
+
+// LoopsUsageParams identifies one loop run and whether to include direct child runs.
+type LoopsUsageParams struct {
+	WorkspaceID     string `json:"workspace_id"`
+	RunID           string `json:"run_id"`
+	IncludeChildren bool   `json:"include_children"`
+}
+
+// LoopsUsageResult reports measured usage for a run and its direct child runs.
+type LoopsUsageResult struct {
+	RunID       string         `json:"run_id"`
+	LoopName    string         `json:"loop_name,omitempty"`
+	TokensUsed  int64          `json:"tokens_used"`
+	Children    []LoopRunUsage `json:"children"`
+	TotalTokens int64          `json:"total_tokens"`
+	Scope       string         `json:"scope"`
+	Complete    bool           `json:"complete"`
+	Missing     []string       `json:"missing"`
+}
+
+// MarketplaceInputBindingPayload identifies the sole allowed materialization target.
+type MarketplaceInputBindingPayload struct {
+	Type string `json:"type"`
+	Name string `json:"name"`
+}
+
 type MarketplaceInputPayload struct {
 	ID       string                         `json:"id"`
 	Prompt   string                         `json:"prompt"`
@@ -281,35 +334,4 @@ type ModelSourceRow struct {
 	Featured               *bool                         `json:"featured,omitempty"`
 	ReleaseDate            *string                       `json:"release_date,omitempty"`
 	LastError              string                        `json:"last_error,omitempty"`
-}
-
-// ModelSourceTransportBinding maps a logical model configuration to a provider transport identifier.
-type ModelSourceTransportBinding struct {
-	TransportModelID string                       `json:"transport_model_id"`
-	Label            string                       `json:"label,omitempty"`
-	ReasoningEffort  *Effort                      `json:"reasoning_effort,omitempty"`
-	Fast             *bool                        `json:"fast,omitempty"`
-	Thinking         *bool                        `json:"thinking,omitempty"`
-	OptionSelections []ModelSourceOptionSelection `json:"option_selections,omitempty"`
-}
-
-// ModelsListParams filters daemon-owned model catalog projections.
-type ModelsListParams struct {
-	ProviderID   string `json:"provider_id,omitempty"`
-	SourceID     string `json:"source_id,omitempty"`
-	Refresh      bool   `json:"refresh,omitempty"`
-	IncludeStale bool   `json:"include_stale,omitempty"`
-}
-
-// ModelsRefreshParams requests a daemon-owned model catalog refresh.
-type ModelsRefreshParams struct {
-	ProviderID string `json:"provider_id,omitempty"`
-	SourceID   string `json:"source_id,omitempty"`
-	Force      bool   `json:"force,omitempty"`
-	RequestID  string `json:"request_id,omitempty"`
-}
-
-// ModelsStatusParams filters daemon-owned model catalog source status rows.
-type ModelsStatusParams struct {
-	ProviderID string `json:"provider_id,omitempty"`
 }

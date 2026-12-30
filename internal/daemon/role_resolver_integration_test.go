@@ -39,6 +39,8 @@ func TestRoleResolverIntegration(t *testing.T) {
 			model   string
 		}{
 			{role: compozyconfig.RoleAutoTitle, enabled: true, inherit: true},
+			{role: compozyconfig.RoleActionReview, enabled: true, inherit: true},
+			{role: compozyconfig.RoleBackground, enabled: true, inherit: true},
 		} {
 			t.Run("Should resolve "+string(testCase.role), func(t *testing.T) {
 				t.Parallel()
@@ -259,14 +261,7 @@ func TestRoleResolverIntegration(t *testing.T) {
 		if !reflect.DeepEqual(httpRoles, udsRoles) {
 			t.Fatalf("HTTP roles = %#v, want UDS parity %#v", httpRoles, udsRoles)
 		}
-		if len(httpRoles.Roles) != 1 {
-			t.Fatalf("len(roles) = %d, want 1", len(httpRoles.Roles))
-		}
-		for _, role := range httpRoles.Roles {
-			if role.ResolutionMode == compozycontract.RoleResolutionModeInherit && role.Agent != nil {
-				t.Fatalf("inherit role fabricated an agent identity: %#v", role)
-			}
-		}
+		assertInheritedRoleRoster(t, httpRoles.Roles)
 
 		var cliRoles []compozycontract.RoleStatus
 		if err := harness.CLI.RunJSONInDir(
@@ -296,7 +291,7 @@ func TestRoleResolverIntegration(t *testing.T) {
 		); err != nil {
 			t.Fatalf("CLI title role error = %v", err)
 		}
-		if !title.Enabled || title.Provider == nil || *title.Provider != "claude" ||
+		if title.Role != "auto_title" || !title.Enabled || title.Provider == nil || *title.Provider != "claude" ||
 			title.Model == nil || *title.Model != "title-model" || len(title.Diagnostics) != 0 ||
 			title.Provenance[compozyconfig.RoleFieldEnabled] != compozyconfig.RoleFieldSourceGlobal {
 			t.Fatalf("title role=%#v, want configured role availability", title)
@@ -335,6 +330,28 @@ func TestRoleResolverIntegration(t *testing.T) {
 		}
 		assertBuiltinIdentityAbsent(t, agents.Agents)
 	})
+}
+
+func assertInheritedRoleRoster(t *testing.T, roles []compozycontract.RoleStatus) {
+	t.Helper()
+
+	wantRoles := []string{"action_review", "auto_title", "background"}
+	if len(roles) != len(wantRoles) {
+		t.Fatalf("HTTP roles = %#v, want %v", roles, wantRoles)
+	}
+	for i := range roles {
+		role := &roles[i]
+		if role.Role != wantRoles[i] || !role.Enabled {
+			t.Fatalf("HTTP role[%d] = %#v, want enabled %s", i, role, wantRoles[i])
+		}
+		if role.ResolutionMode != compozycontract.RoleResolutionModeInherit || role.Agent != nil {
+			t.Fatalf("role identity = %#v, want inheritance without a named agent", role)
+		}
+		if role.Role != string(compozyconfig.RoleAutoTitle) &&
+			(role.Provider != nil || role.Model != nil || len(role.Diagnostics) != 0) {
+			t.Fatalf("automatic role = %#v, want no configured provider, model or diagnostics", role)
+		}
+	}
 }
 
 func assertBuiltinIdentityAbsent(t *testing.T, agents []compozycontract.AgentPayload) {

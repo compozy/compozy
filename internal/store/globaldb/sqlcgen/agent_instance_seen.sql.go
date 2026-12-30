@@ -94,6 +94,17 @@ SELECT r.id, proposal.key FROM agent_instance_reports r JOIN json_each(r.payload
 WHERE r.instance_id = ?1 AND r.created_at <= ?2
  AND r.kind = 'proposal' AND r.picks_tracked = 1 AND r.source_key NOT LIKE 'skill_review:%'
  AND json_type(r.payload, '$.proposals') = 'array'
+   AND NOT EXISTS (
+     SELECT 1 FROM agent_proposal_kinds pace
+     WHERE pace.instance_id = r.instance_id AND pace.held_until > CAST(?3 AS INTEGER)
+       AND pace.kind = COALESCE(NULLIF(json_extract(proposal.value, '$.kind'), ''), (
+         SELECT 'source/' || substr(k.value, 8, instr(substr(k.value, 8) || ':', ':') - 1)
+         FROM json_each(proposal.value, '$.item_keys') k
+         WHERE k.value GLOB 'source:[^:]*' LIMIT 1
+       ))
+       AND NOT EXISTS (SELECT 1 FROM json_each(proposal.value, '$.item_keys') due
+                       WHERE due.value GLOB 'source:follow_ups:*')
+   )
  AND NOT EXISTS (SELECT 1 FROM agent_instance_proposal_picks pick
    WHERE pick.report_id = r.id AND pick.proposal_index = proposal.key)
  AND NOT EXISTS (SELECT 1 FROM agent_instance_proposal_dispositions d
@@ -104,9 +115,10 @@ WHERE r.instance_id = ?1 AND r.created_at <= ?2
 type MarkVisibleProposalsSeenParams struct {
 	InstanceID string `json:"instance_id"`
 	SeenAt     string `json:"seen_at"`
+	PaceTime   int64  `json:"pace_time"`
 }
 
 func (q *Queries) MarkVisibleProposalsSeen(ctx context.Context, arg MarkVisibleProposalsSeenParams) error {
-	_, err := q.db.ExecContext(ctx, markVisibleProposalsSeen, arg.InstanceID, arg.SeenAt)
+	_, err := q.db.ExecContext(ctx, markVisibleProposalsSeen, arg.InstanceID, arg.SeenAt, arg.PaceTime)
 	return err
 }

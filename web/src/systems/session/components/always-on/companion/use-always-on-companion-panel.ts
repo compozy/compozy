@@ -243,19 +243,16 @@ function useCompanionReadPreview(instance: AgentInstancePayload | null, computer
   };
 }
 
-function useCompanionDataQueries(
-  instance: AgentInstancePayload | null,
-  archived: boolean,
-  computerId: ComputerId
-) {
+function reportState(sources: readonly { isError: boolean; isPending: boolean }[]) {
+  if (sources.some(source => source.isError)) return "error" as const;
+  if (sources.some(source => source.isPending)) return "loading" as const;
+  return "ready" as const;
+}
+
+function useCompanionReports(instance: AgentInstancePayload | null, computerId: ComputerId) {
   const remote = isRemoteComputerId(computerId);
   const ref = instance ?? NO_INSTANCE;
   const active = Boolean(instance);
-  const localActive = active && !archived && !remote;
-  const agentName = instance?.agent_name ?? "";
-  const workspaceId = instance?.workspace_id || null;
-  const profileName = instance?.profile_name || "default";
-
   const reportsQuery = useQuery({
     ...agentInstanceProjectedReportsOptions(ref, computerId),
     enabled: active,
@@ -263,18 +260,6 @@ function useCompanionDataQueries(
   const checkInsQuery = useQuery({
     ...agentInstanceCheckInsOptions(ref, computerId),
     enabled: active,
-  });
-  const jobsQuery = useInfiniteQuery({
-    ...automationJobsListOptions(companionJobsFilter(instance), computerId),
-    enabled: active && !archived,
-  });
-  const memoryQuery = useQuery({
-    ...agentMemoryOptions(agentName, workspaceId, profileName),
-    enabled: localActive,
-  });
-  const toolsQuery = useQuery({
-    ...agentToolsOptions(agentName, workspaceId, profileName),
-    enabled: localActive,
   });
   const reports = reportsQuery.data ?? [];
   const skillReviewItems = extractCompanionSkillReviews(reports);
@@ -292,67 +277,67 @@ function useCompanionDataQueries(
     (_item, index) => skillReviewQueries[index]?.data?.state === "pending"
   );
 
+  const sources = [reportsQuery, checkInsQuery, ...skillReviewQueries];
   return {
     reports,
+    reportsState: reportState(sources),
+    onRetryReports: () => {
+      for (const source of sources) {
+        if (source.isError) void source.refetch();
+      }
+    },
     checkIns: checkInsQuery.data?.check_ins ?? [],
-    jobsQuery,
-    memoryContent: memoryQuery.data?.content,
-    tools: toolsQuery.data ?? [],
     pendingSkillReviewItems,
   };
 }
 
-export function useAlwaysOnCompanionPanel({
-  instance,
-  archived = false,
-  computerId,
-}: {
-  instance: AgentInstancePayload | null;
-  archived?: boolean;
-  computerId: ComputerId;
-}) {
-  const locale = useLocale();
+function useCompanionDataQueries(
+  instance: AgentInstancePayload | null,
+  archived: boolean,
+  computerId: ComputerId
+) {
+  const remote = isRemoteComputerId(computerId);
+  const active = Boolean(instance);
+  const localActive = active && !archived && !remote;
+  const agentName = instance?.agent_name ?? "";
+  const workspaceId = instance?.workspace_id || null;
+  const profileName = instance?.profile_name || "default";
 
+  const reportData = useCompanionReports(instance, computerId);
+  const timeZone = useAutomationTimeZone(computerId);
+  const jobsQuery = useInfiniteQuery({
+    ...automationJobsListOptions(companionJobsFilter(instance), computerId),
+    enabled: active && !archived,
+  });
+  const memoryQuery = useQuery({
+    ...agentMemoryOptions(agentName, workspaceId, profileName),
+    enabled: localActive,
+  });
+  const toolsQuery = useQuery({
+    ...agentToolsOptions(agentName, workspaceId, profileName),
+    enabled: localActive,
+  });
+  return {
+    ...reportData,
+    timeZone,
+    jobsQuery,
+    memoryContent: memoryQuery.data?.content,
+    tools: toolsQuery.data ?? [],
+  };
+}
+
+function useCompanionActions(
+  instance: AgentInstancePayload | null,
+  computerId: ComputerId,
+  locale: Locale
+) {
   const navigate = useNavigate();
   const remote = isRemoteComputerId(computerId);
-  const data = useCompanionDataQueries(instance, archived, computerId);
-  const preview = useCompanionReadPreview(instance, computerId);
   const actions = useAgentInstanceActions(computerId);
   const pick = useProposalPick();
   const dispositions = useProposalDispositions();
   const updateJob = useUpdateAutomationJob();
-  const timeZone = useAutomationTimeZone(computerId);
-
-  const latestIncomplete =
-    data.checkIns[0]?.read_status === "incomplete_read" ? data.checkIns[0] : undefined;
-  const memory = countMemoryBreakdown(data.memoryContent);
-  const jobs = data.jobsQuery.data?.pages.flatMap(page => page.jobs) ?? [];
-  const canOpenSettings = Boolean(instance && !remote && !agentInstanceDefinitionGone(instance));
-  const now = useRelativeTick(data.pendingSkillReviewItems.map(item => item.createdAt).join());
-  const skillReviewSummaries: CompanionSkillReviewSummary[] = data.pendingSkillReviewItems.map(
-    item => ({
-      reviewId: item.reviewId,
-      name: item.reviewId,
-      when: formatRelativeClock(item.createdAt, now, locale) ?? "",
-    })
-  );
-
   return {
-    checkIns: data.checkIns,
-    proposals: extractCompanionProposals(data.reports, now, locale),
-    pendingSkillReviewItems: data.pendingSkillReviewItems,
-    skillReviewSummaries,
-    unsatisfiedReads: latestIncomplete?.unsatisfied_reads ?? EMPTY_UNSATISFIED_READS,
-    memoryRulesCount: memory.rules,
-    memoryNotesCount: memory.notes,
-    mcpServers: groupConnectedMcpServers(data.tools),
-    jobs,
-    timeZone,
-    hasMoreJobs: Boolean(data.jobsQuery.hasNextPage),
-    loadingMoreJobs: data.jobsQuery.isFetchingNextPage,
-    onLoadMoreJobs: () => void data.jobsQuery.fetchNextPage(),
-    preview: preview.preview,
-    canOpenSettings,
     proposalHandlers: buildProposalHandlers(instance, computerId, pick, dispositions, locale),
     onCheckNow: () => {
       if (instance) actions.checkNow(instance);
@@ -362,10 +347,6 @@ export function useAlwaysOnCompanionPanel({
       if (instance.state === "paused") actions.resume(instance);
       else actions.pause(instance);
     },
-    onPreviewRead: () => void preview.startPreview(),
-    onPreviewJob: (job: AutomationJob) =>
-      void preview.startPreview(buildJobPreviewParams(job), job.name),
-    onDismissPreview: preview.dismissPreview,
     onToggleJob: (job: AutomationJob, enabled: boolean) => {
       if (!instance) return;
       updateJob.mutate(
@@ -392,5 +373,60 @@ export function useAlwaysOnCompanionPanel({
         search: agentInstanceBinding(instance),
       });
     },
+  };
+}
+
+export function useAlwaysOnCompanionPanel({
+  instance,
+  archived = false,
+  computerId,
+}: {
+  instance: AgentInstancePayload | null;
+  archived?: boolean;
+  computerId: ComputerId;
+}) {
+  const locale = useLocale();
+
+  const remote = isRemoteComputerId(computerId);
+  const actions = useCompanionActions(instance, computerId, locale);
+  const data = useCompanionDataQueries(instance, archived, computerId);
+  const preview = useCompanionReadPreview(instance, computerId);
+  const latestIncomplete =
+    data.checkIns[0]?.read_status === "incomplete_read" ? data.checkIns[0] : undefined;
+  const memory = countMemoryBreakdown(data.memoryContent);
+  const jobs = data.jobsQuery.data?.pages.flatMap(page => page.jobs) ?? [];
+  const canOpenSettings = Boolean(instance && !remote && !agentInstanceDefinitionGone(instance));
+  const now = useRelativeTick(data.pendingSkillReviewItems.map(item => item.createdAt).join());
+  const skillReviewSummaries: CompanionSkillReviewSummary[] = data.pendingSkillReviewItems.map(
+    item => ({
+      reviewId: item.reviewId,
+      name: item.reviewId,
+      when: formatRelativeClock(item.createdAt, now, locale) ?? "",
+    })
+  );
+
+  return {
+    ...actions,
+    reportsState: data.reportsState,
+    onRetryReports: data.onRetryReports,
+    checkIns: data.checkIns,
+    proposals: extractCompanionProposals(data.reports, now, locale),
+    pendingSkillReviewItems: data.pendingSkillReviewItems,
+    skillReviewSummaries,
+    unsatisfiedReads: latestIncomplete?.unsatisfied_reads ?? EMPTY_UNSATISFIED_READS,
+    memoryRulesCount: memory.rules,
+    memoryNotesCount: memory.notes,
+    mcpServers: groupConnectedMcpServers(data.tools),
+    jobs,
+    timeZone: data.timeZone,
+    hasMoreJobs: Boolean(data.jobsQuery.hasNextPage),
+    loadingMoreJobs: data.jobsQuery.isFetchingNextPage,
+    onLoadMoreJobs: () => void data.jobsQuery.fetchNextPage(),
+    preview: preview.preview,
+    canOpenSettings,
+    onPreviewRead: () => void preview.startPreview(),
+    onPreviewJob: (job: AutomationJob) =>
+      void preview.startPreview(buildJobPreviewParams(job), job.name),
+    onDismissPreview: preview.dismissPreview,
   };
 }

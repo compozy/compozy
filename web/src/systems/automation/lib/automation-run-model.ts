@@ -46,7 +46,7 @@ export interface AutomationRunLink {
 }
 
 export interface AutomationRunDrawerLine {
-  id: "summary" | "error" | "delivery-error" | "attempt" | "retries";
+  id: `action-${number}` | "summary" | "error" | "delivery-error" | "attempt" | "retries";
   text: string;
   tone: "default" | "destructive";
 }
@@ -224,6 +224,49 @@ function summary(text: string): AutomationRunDrawerLine[] {
   return [{ id: "summary", text, tone: "default" }];
 }
 
+function actionLines(actions: unknown, locale = getLocale()): AutomationRunDrawerLine[] {
+  if (!Array.isArray(actions)) return [];
+  const lines: AutomationRunDrawerLine[] = [];
+  for (const entry of actions as unknown[]) {
+    if (
+      !entry ||
+      typeof entry !== "object" ||
+      !("tool_id" in entry) ||
+      typeof entry.tool_id !== "string" ||
+      !entry.tool_id.trim()
+    )
+      continue;
+    const outcome = "outcome" in entry ? entry.outcome : undefined;
+    const held =
+      outcome === "awaiting_approval" || ("decision" in entry && entry.decision === "held");
+    const reason =
+      ("deny_reason" in entry && entry.deny_reason) || ("error_code" in entry && entry.error_code);
+    const describe = held ? m.automation_run_action_wait : actionOutcome(outcome);
+    const text = describe({ tool: entry.tool_id }, { locale });
+    lines.push({
+      id: `action-${lines.length}`,
+      text: typeof reason === "string" && reason ? text + " (" + reason + ")" : text,
+      tone: outcome === "error" ? "destructive" : "default",
+    });
+  }
+  return lines;
+}
+
+function actionOutcome(outcome: unknown) {
+  switch (outcome) {
+    case "denied":
+      return m.automation_run_action_denied;
+    case "ok":
+      return m.automation_run_action_done;
+    case "cancelled":
+      return m.automation_run_action_cancelled;
+    case "error":
+      return m.automation_run_action_failed;
+    default:
+      return m.automation_run_action_unknown;
+  }
+}
+
 function drawerLines(
   run: AutomationRun,
   entity: AutomationEntity,
@@ -299,7 +342,10 @@ export function buildAutomationRunView(
     meta: { text: meta.text, monoId: meta.monoId },
     duration: hasBothTimestamps ? formatRunDuration(run, locale) : "—",
     at: run.started_at ?? run.scheduled_at ?? null,
-    drawerLines: drawerLines(run, entity, skip, locale),
+    drawerLines: [
+      ...drawerLines(run, entity, skip, locale),
+      ...actionLines(run.metadata?.actions, locale),
+    ],
     link: runLink(run, target.kind === "loop" ? target.workspaceId : undefined, locale),
     offerRetries: run.status === "failed" && entity.retry.strategy === "none",
     ...(project ? { project } : {}),

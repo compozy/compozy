@@ -156,6 +156,49 @@ Configure alertas para as condições a seguir.
 | Tamanho dos bancos de dados | `global_db_size_bytes` ou `session_db_size_bytes` cresce mais rápido que o previsto. |
 | Logs                        | Erros recorrentes na inicialização, no socket, no banco ou ao iniciar processos ACP. |
 
+### Limite o gasto mensal
+
+Defina os limites do perfil em [config.toml](/docs/configuration/config-toml).
+Este exemplo permite até 100 dólares de custo estimado e não limita os tokens do perfil.
+
+```toml
+[agents.always_on]
+monthly_usd_limit = 100
+monthly_token_limit = 0
+```
+
+Para o agente `assistant` no workspace `site`, defina os dois limites mensais e consulte o consumo.
+
+```sh
+compozy agent instance budget assistant --workspace site --monthly-usd 20 --monthly-tokens 1000000
+compozy agent instance show assistant --workspace site --json
+```
+
+Cada alteração mensal substitui os dois limites do agente. Omitir um limite mensal ou usar zero remove esse limite.
+Configure os limites diários em outro comando. Para remover um limite diário, use `off`.
+
+Chamadas ao modelo para verificações de entrega, follow-ups, memória, triagem de check-ins e Revisão automática contam nos limites diário e mensal.
+Essas chamadas podem antecipar a pausa do agente.
+Use `roles.background.enabled = false` para desativar as três primeiras funções e `agents.heartbeat.enabled = false` para desativar os check-ins.
+Com `roles.action_review.enabled = false`, as ações que precisam de revisão aguardam sua decisão.
+
+O computador soma o consumo do mês no horário local. Um alerta aparece uma vez ao atingir 80% do limite.
+Ao atingir 100%, novos turnos autônomos aguardam. Os turnos em andamento terminam e podem exceder o limite.
+Você ainda pode iniciar turnos. As revisões desses turnos continuam e o custo entra na soma.
+Se faltar um preço, o valor em dólares indica o mínimo conhecido. Use o limite de tokens para cobrir esses modelos.
+
+A pausa persiste após reiniciar. Se aceitar o gasto adicional, retome apenas o agente ou libere o limite do perfil neste mês.
+
+```sh
+compozy agent instance resume assistant --workspace site
+```
+
+Para liberar o limite do perfil inteiro, use este comando.
+
+```sh
+compozy agent instance budget resume --all-agents
+```
+
 ## 6. Faça backup do estado
 
 [Faça backup de todo o diretório inicial](/docs/operations/backup-and-restore#back-up-the-complete-home) com regularidade e com o daemon parado. Se não puder parar o daemon, use [o backup para um daemon em execução](/docs/operations/backup-and-restore#back-up-while-the-daemon-runs). Ele contém menos dados.

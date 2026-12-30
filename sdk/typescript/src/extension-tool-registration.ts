@@ -23,7 +23,11 @@ export function buildRegisteredTool<TInput>(
     options.outputSchema === undefined
       ? undefined
       : normalizeSchema(options.outputSchema, "outputSchema");
+  const payment = options.approval?.payment === true;
+  const readOnly = !payment && Boolean(options.readOnly);
+  const risk = options.risk ?? (readOnly ? "read" : "mutating");
   const descriptor: ExtensionToolRuntimeDescriptor = {
+    ...(options.approval ? { approval: structuredClone(options.approval) } : {}),
     ...(options.profile?.trim() ? { profile: options.profile.trim() } : {}),
     id: options.id ?? canonicalExtensionToolID(extensionName, handler),
     handler,
@@ -37,8 +41,8 @@ export function buildRegisteredTool<TInput>(
     ...(outputSchema ? { output_schema: outputSchema } : {}),
     input_schema_digest: schemaDigest(inputSchema),
     ...(outputSchema ? { output_schema_digest: schemaDigest(outputSchema) } : {}),
-    read_only: Boolean(options.readOnly),
-    risk: options.risk ?? (options.readOnly ? "read" : "mutating"),
+    read_only: readOnly,
+    risk: payment && risk === "read" ? "mutating" : risk,
     requires_interaction: Boolean(options.requiresInteraction),
     capabilities: normalizeStringList(options.capabilities),
     ...(options.command

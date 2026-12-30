@@ -126,6 +126,7 @@ func issueTriagerBeats(clock timeline) []checkInBeat {
 		},
 		{
 			At: clock.daysHoursAgo(2, 5), Result: checkResultReported,
+			DigestItemKeys: map[string]bool{"new-issues:438": true},
 			Proposals: []proposalStory{
 				{
 					Title:    "#438 has no owner",

@@ -147,7 +147,7 @@ func (m *Manager) holdSpawnAgentSlot(
 	if opts == nil {
 		return ctx, func(*Session) {}, nil
 	}
-	exempt := opts.SpawnRole == SpawnRoleAutoTitle ||
+	exempt := IsInternalSpawnRole(opts.SpawnRole) ||
 		(opts.SpawnRole == store.SubagentSpawnRole && opts.subagentSlotReserved)
 	if key := strings.TrimSpace(
 		opts.IdempotencyKey,

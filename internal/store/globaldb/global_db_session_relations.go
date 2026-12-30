@@ -145,7 +145,7 @@ func sessionCatalogRelationsSQL(
 		Archive:           store.SessionArchiveExclude,
 		Later:             store.SessionLaterExclude,
 		ExcludeIDs:        query.ActiveIDs,
-		ExcludeSpawnRoles: []string{"auto-title"},
+		ExcludeSpawnRoles: store.InternalSpawnRoles(),
 	}, now)
 	if err != nil {
 		return "", nil, err

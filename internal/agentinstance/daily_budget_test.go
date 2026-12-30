@@ -4,6 +4,7 @@ import (
 	"math"
 	"math/big"
 	"testing"
+	"time"
 )
 
 func TestDailyBudgetLimitsValidate(t *testing.T) {
@@ -307,4 +308,60 @@ func mustEvaluateDailyBudget(
 		t.Fatalf("EvaluateDailyBudget() error = %v", err)
 	}
 	return assessment
+}
+
+func TestMonthlyBudget(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name            string
+		tokens          int64
+		usd             *big.Rat
+		limits          MonthlyBudgetLimits
+		warn, exhausted bool
+	}{
+		{"below threshold", 79, nil, MonthlyBudgetLimits{Tokens: 100}, false, false},
+		{"token warning", 80, nil, MonthlyBudgetLimits{Tokens: 100}, true, false},
+		{"token cap despite missing prices", 100, nil, MonthlyBudgetLimits{Tokens: 100}, true, true},
+		{"zero is unlimited", 100, big.NewRat(10, 1), MonthlyBudgetLimits{}, false, false},
+		{"missing price", 100, nil, MonthlyBudgetLimits{USD: 10}, false, false},
+		{"known subtotal reaches warning", 100, big.NewRat(8, 1), MonthlyBudgetLimits{USD: 10}, true, false},
+		{"known subtotal reaches cap", 100, big.NewRat(10, 1), MonthlyBudgetLimits{USD: 10}, true, true},
+		{"exact decimal", 0, big.NewRat(2, 25), MonthlyBudgetLimits{USD: 0.1}, true, false},
+		{"large limit", math.MaxInt64 - 1, nil, MonthlyBudgetLimits{Tokens: math.MaxInt64}, true, false},
+	} {
+		t.Run("Should evaluate "+tc.name+" [UT-015]", func(t *testing.T) {
+			assessment, err := EvaluateMonthlyBudget(
+				tc.limits,
+				DailyBudgetUsage{Tokens: tc.tokens, USD: tc.usd, HasUnpricedUsage: true},
+			)
+			if err != nil || assessment.Warn != tc.warn || assessment.Exhausted != tc.exhausted {
+				t.Fatalf("decision=%+v err=%v", assessment, err)
+			}
+		})
+	}
+	t.Run("Should use local calendar dates across the daylight saving boundary [UT-015]", func(t *testing.T) {
+		loc, err := time.LoadLocation("America/New_York")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			at   time.Time
+			want string
+		}{
+			{time.Date(2026, 3, 1, 4, 59, 0, 0, time.UTC), "2026-02"},
+			{time.Date(2026, 3, 1, 5, 0, 0, 0, time.UTC), "2026-03"},
+			{time.Date(2026, 4, 1, 3, 59, 0, 0, time.UTC), "2026-03"},
+			{time.Date(2026, 4, 1, 4, 0, 0, 0, time.UTC), "2026-04"},
+		} {
+			if got := budgetMonthIn(tc.at, loc); got != tc.want {
+				t.Fatalf("month in New York at %v = %s, want %s", tc.at, got, tc.want)
+			}
+		}
+		midnight := time.Date(2026, 4, 1, 0, 0, 0, 0, time.Local)
+		before := BudgetMonth(midnight.Add(-time.Second).UTC())
+		after := BudgetMonth(midnight.UTC())
+		if before != "2026-03" || after != "2026-04" {
+			t.Fatalf("local month changed from %s to %s, want March to April", before, after)
+		}
+	})
 }

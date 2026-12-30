@@ -45,7 +45,11 @@ func mcpToolContent(d *MCPToolDescriptor) toolcatalog.Tool {
 	return toolcatalog.Tool{
 		ID: string(d.ID), RawName: d.RawName, Title: d.Title, FriendlyVerb: d.FriendlyVerb, Preview: d.Preview,
 		Description: d.Description, InputSchema: d.InputSchema, OutputSchema: d.OutputSchema,
-		ReadOnly: d.ReadOnly, Destructive: d.Destructive, ReadOnlyOverride: d.ReadOnlyOverride,
+		ReadOnly: d.ReadOnly, Destructive: d.Destructive, Payment: d.Payment,
+		Editable:               slices.Clone(d.Editable),
+		IdempotencyKey:         d.IdempotencyKey,
+		IdempotentHint:         d.IdempotentHint,
+		ReadOnlyOverride:       d.ReadOnlyOverride,
 		ReadOnlyOverrideOrigin: string(d.ReadOnlyOverrideOrigin),
 	}
 }
@@ -55,7 +59,11 @@ func BindMCPTool(t *toolcatalog.Tool, source SourceRef) MCPToolDescriptor {
 	return MCPToolDescriptor{
 		ID: ToolID(t.ID), RawName: t.RawName, Title: t.Title, FriendlyVerb: t.FriendlyVerb, Preview: t.Preview,
 		Description: t.Description, InputSchema: t.InputSchema, OutputSchema: t.OutputSchema, Source: source,
-		ReadOnly: t.ReadOnly, Destructive: t.Destructive, ReadOnlyOverride: t.ReadOnlyOverride,
+		ReadOnly: t.ReadOnly, Destructive: t.Destructive, Payment: t.Payment,
+		Editable:               slices.Clone(t.Editable),
+		IdempotencyKey:         t.IdempotencyKey,
+		IdempotentHint:         t.IdempotentHint,
+		ReadOnlyOverride:       t.ReadOnlyOverride,
 		ReadOnlyOverrideOrigin: MCPReadOnlyOverrideOrigin(t.ReadOnlyOverrideOrigin),
 	}
 }
@@ -68,12 +76,18 @@ func bindDiscoveredTool(
 	masked *map[int]toolcatalog.Tool,
 ) MCPToolDescriptor {
 	item := *raw
-	if raw.Title == listed.Title && raw.Description == listed.Description && raw.FriendlyVerb == listed.FriendlyVerb &&
-		raw.Preview == listed.Preview && slices.Equal(raw.InputSchema, listed.InputSchema) &&
+	if slices.Equal(raw.Editable, listed.Editable) && raw.IdempotencyKey == listed.IdempotencyKey &&
+		raw.Title == listed.Title &&
+		raw.Description == listed.Description &&
+		raw.FriendlyVerb == listed.FriendlyVerb &&
+		raw.Preview == listed.Preview &&
+		slices.Equal(raw.InputSchema, listed.InputSchema) &&
 		slices.Equal(raw.OutputSchema, listed.OutputSchema) {
 		return BindMCPTool(raw, listed.Source)
 	}
 	item.Title, item.Description = listed.Title, listed.Description
+	item.Editable = slices.Clone(listed.Editable)
+	item.IdempotencyKey = listed.IdempotencyKey
 	item.FriendlyVerb, item.Preview = listed.FriendlyVerb, listed.Preview
 	if !slices.Equal(raw.InputSchema, listed.InputSchema) {
 		item.InputSchema = slices.Clone(listed.InputSchema)

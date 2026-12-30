@@ -31,7 +31,7 @@ func (n *daemonNativeTools) terminalCaller(
 	return n.nativeTerminalActor(ctx, strings.TrimSpace(scope.WorkspaceID), strings.TrimSpace(profileID), req)
 }
 
-// nativeTerminalActor rechecks live run authority independently of an accepted tool approval.
+// nativeTerminalActor checks the current session for both prompt runs and durable approvals.
 func (n *daemonNativeTools) nativeTerminalActor(
 	ctx context.Context,
 	workspaceID string,
@@ -40,32 +40,24 @@ func (n *daemonNativeTools) nativeTerminalActor(
 ) (terminalpkg.Actor, error) {
 	sessionID := strings.TrimSpace(req.SessionID)
 	runID := strings.TrimSpace(req.RunID)
-	if sessionID == "" || runID == "" || req.Generation <= 0 {
+	held := heldRunFor(ctx, &req)
+	if sessionID == "" || held == nil && (runID == "" || req.Generation <= 0) {
 		return terminalpkg.Actor{}, terminalSessionDeniedError(
 			req.ToolID,
 			"terminal action has incomplete prompt run identity",
 		)
 	}
-	if n.deps.Sessions == nil {
-		return terminalpkg.Actor{}, toolspkg.NewToolError(
-			toolspkg.ErrorCodeUnavailable,
-			req.ToolID,
-			"terminal session service is unavailable",
-			toolspkg.ErrToolUnavailable,
-			toolspkg.ReasonBackendUnhealthy,
-		)
-	}
-	info, err := n.deps.Sessions.Status(ctx, sessionID)
+	info, err := n.terminalActorSession(ctx, sessionID, req.ToolID)
 	if err != nil {
-		if errors.Is(err, sessionpkg.ErrSessionNotFound) {
-			return terminalpkg.Actor{}, terminalSessionDeniedError(req.ToolID, "terminal session is unavailable")
-		}
 		return terminalpkg.Actor{}, err
 	}
-	if info == nil {
-		return terminalpkg.Actor{}, terminalSessionDeniedError(req.ToolID, "terminal session is unavailable")
+	var active sessionpkg.PromptRunIdentity
+	if held != nil {
+		active, err = held.identity(info)
+		runID, req.Generation = active.RunID, active.Generation
+	} else {
+		active, err = n.deps.Sessions.ActivePromptRun(ctx, sessionID)
 	}
-	active, err := n.deps.Sessions.ActivePromptRun(ctx, sessionID)
 	if err != nil {
 		if errors.Is(err, sessionpkg.ErrPromptNotActive) {
 			return terminalpkg.Actor{}, terminalSessionDeniedError(
@@ -75,31 +67,16 @@ func (n *daemonNativeTools) nativeTerminalActor(
 		}
 		return terminalpkg.Actor{}, err
 	}
-	if workspaceID == "" && active.WorkspaceID != "" {
-		return terminalpkg.Actor{}, &terminalpkg.Error{
-			Code:    terminalpkg.ErrorCodeRequiresWorkspace,
-			Message: "terminal actions require a workspace",
-			Err:     terminalpkg.ErrRequiresWorkspace,
-		}
-	}
-	if active.WorkspaceID != workspaceID || active.ProfileID != profileID || active.SessionID != sessionID {
-		return terminalpkg.Actor{}, terminalSessionDeniedError(
-			req.ToolID,
-			"terminal action does not match the active session scope",
-		)
-	}
-	if active.RunID != runID {
-		return terminalpkg.Actor{}, terminalSessionDeniedError(
-			req.ToolID,
-			"terminal action belongs to a different prompt run",
-		)
-	}
-	if active.Generation != req.Generation || info.RuntimeGeneration != req.Generation {
-		return terminalpkg.Actor{}, &terminalpkg.Error{
-			Code:    terminalpkg.ErrorCodeGenerationFenced,
-			Message: "terminal agent run identity is stale",
-			Err:     terminalpkg.ErrGenerationFenced,
-		}
+	req.SessionID, req.RunID = sessionID, runID
+	if err := validateTerminalRun(
+		&active,
+		&req,
+		workspaceID,
+		profileID,
+		info.RuntimeGeneration,
+		held != nil,
+	); err != nil {
+		return terminalpkg.Actor{}, err
 	}
 	agentName := strings.TrimSpace(req.AgentName)
 	if agentName == "" {
@@ -133,4 +110,69 @@ func remoteTerminalActor(scope toolspkg.Scope, id toolspkg.ToolID) (terminalpkg.
 		Kind: terminalpkg.ActorKindRemoteAgent, ID: caller.AgentName, ProfileID: scope.ProfileID,
 		SenderKey: scope.SenderKey(), Remote: &owner,
 	}, nil
+}
+
+func (n *daemonNativeTools) terminalActorSession(
+	ctx context.Context,
+	sessionID string,
+	id toolspkg.ToolID,
+) (*sessionpkg.Info, error) {
+	if n.deps.Sessions == nil {
+		return nil, toolspkg.NewToolError(
+			toolspkg.ErrorCodeUnavailable,
+			id,
+			"terminal session service is unavailable",
+			toolspkg.ErrToolUnavailable,
+			toolspkg.ReasonBackendUnhealthy,
+		)
+	}
+	info, err := n.deps.Sessions.Status(ctx, sessionID)
+	if err != nil {
+		if errors.Is(err, sessionpkg.ErrSessionNotFound) {
+			return nil, terminalSessionDeniedError(id, "terminal session is unavailable")
+		}
+		return nil, err
+	}
+	if info == nil {
+		return nil, terminalSessionDeniedError(id, "terminal session is unavailable")
+	}
+
+	return info, nil
+}
+
+func validateTerminalRun(
+	active *sessionpkg.PromptRunIdentity,
+	req *toolspkg.CallRequest,
+	workspaceID, profileID string,
+	generation int64,
+	held bool,
+) error {
+	if workspaceID == "" && active.WorkspaceID != "" {
+		return &terminalpkg.Error{
+			Code:    terminalpkg.ErrorCodeRequiresWorkspace,
+			Message: "terminal actions require a workspace",
+			Err:     terminalpkg.ErrRequiresWorkspace,
+		}
+	}
+	if active.WorkspaceID != workspaceID || active.ProfileID != profileID || active.SessionID != req.SessionID {
+		return terminalSessionDeniedError(
+			req.ToolID,
+			"terminal action does not match the active session scope",
+		)
+	}
+	if active.RunID != req.RunID {
+		return terminalSessionDeniedError(
+			req.ToolID,
+			"terminal action belongs to a different prompt run",
+		)
+	}
+	if active.Generation != req.Generation || !held && generation != req.Generation {
+		return &terminalpkg.Error{
+			Code:    terminalpkg.ErrorCodeGenerationFenced,
+			Message: "terminal agent run identity is stale",
+			Err:     terminalpkg.ErrGenerationFenced,
+		}
+	}
+
+	return nil
 }

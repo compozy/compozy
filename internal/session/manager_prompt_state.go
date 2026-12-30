@@ -100,7 +100,12 @@ func clearPromptState(session *Session, turnID string) bool {
 	}
 	session.mu.Lock()
 	defer session.mu.Unlock()
-	return session.clearPromptStateLocked(turnID)
+	wasPrompting := session.isPromptingLocked()
+	released := session.clearPromptStateLocked(turnID)
+	if released {
+		session.publishPromptOwnershipEdgeLocked(wasPrompting)
+	}
+	return released
 }
 
 func (session *Session) clearPromptStateLocked(turnID string) bool {
@@ -115,6 +120,7 @@ func (session *Session) clearPromptStateLocked(turnID string) bool {
 		session.lastReleasedTurnID = session.currentTurnID
 	}
 	session.currentTurnID = ""
+	session.repeat.reset("")
 	session.creatorSteerTurnID = ""
 	session.creatorSteerInputs = nil
 	session.currentPromptRecovery = nil

@@ -13,6 +13,8 @@ import (
 )
 
 type checkInDispatch struct {
+	approvalID    string
+	approvalLabel string
 	recorder      CheckInRecorder
 	policy        *CheckInPolicy
 	decision      *CheckInDecision
@@ -59,7 +61,7 @@ func (a *checkInDispatch) begin(ctx context.Context, reason string) error {
 			Access:         AccessOf(a.descriptor),
 			DenyReason:     reason,
 			ArgsPreview:    preview,
-			MatchedReadIDs: a.matchRequiredReads(),
+			MatchedReadIDs: MatchRequiredReads(a.descriptor, a.input, a.policy.RequiredReads),
 		},
 		*a.policy,
 	)
@@ -154,18 +156,18 @@ func WithCheckInRecorder(recorder CheckInRecorder) RegistryOption {
 	return func(r *RuntimeRegistry) { r.checkInRecorder = recorder }
 }
 
-// Match the final, hook-adjusted input before the audit discards its raw values.
-func (a *checkInDispatch) matchRequiredReads() []string {
-	if AccessOf(a.descriptor) != AccessRead || len(a.policy.RequiredReads) == 0 {
+// MatchRequiredReads checks the final input before the audit discards its raw values.
+func MatchRequiredReads(d Descriptor, input json.RawMessage, rules []RequiredReadSpec) []string {
+	if AccessOf(d) != AccessRead || len(rules) == 0 {
 		return nil
 	}
 	var fields map[string]jsontext.Value
-	if len(a.input) > 0 && jsonv2.Unmarshal(a.input, &fields) != nil {
+	if len(input) > 0 && jsonv2.Unmarshal(input, &fields) != nil {
 		return nil
 	}
 	var ids []string
-	for _, rule := range a.policy.RequiredReads {
-		if !rule.MatchesTool(string(a.descriptor.ID)) {
+	for _, rule := range rules {
+		if !rule.MatchesTool(string(d.ID)) {
 			continue
 		}
 		matches := true

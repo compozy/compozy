@@ -4,6 +4,19 @@ package contracts
 
 import "time"
 
+type BrowserReopenParams struct {
+	WorkspaceID string `json:"workspace_id"`
+	TabID       string `json:"tab_id"`
+}
+
+type BrowserRequestLoginParams struct {
+	WorkspaceID        string `json:"workspace_id"`
+	TabID              string `json:"tab_id"`
+	Reason             string `json:"reason"`
+	ExpectedURLPattern string `json:"expected_url_pattern,omitempty"`
+	TimeoutSeconds     int    `json:"timeout_seconds,omitempty"`
+}
+
 type BrowserSaveScreenshotParams struct {
 	WorkspaceID string `json:"workspace_id"`
 	TabID       string `json:"tab_id"`
@@ -217,26 +230,4 @@ type CmdPaletteArgument struct {
 	Placeholder string   `json:"placeholder,omitempty"`
 	Required    bool     `json:"required,omitempty"`
 	Options     []string `json:"options,omitempty"`
-}
-
-// CmdPaletteCommand is one manifest-authored command before extension namespacing.
-type CmdPaletteCommand struct {
-	ID              string                     `json:"id"`
-	Title           string                     `json:"title"`
-	Section         string                     `json:"section,omitempty"`
-	Icon            string                     `json:"icon"`
-	Profile         string                     `json:"profile,omitempty"`
-	Keywords        []string                   `json:"keywords,omitempty"`
-	Arguments       []CmdPaletteArgument       `json:"arguments,omitempty"`
-	Action          CmdPaletteAction           `json:"action"`
-	Destructive     bool                       `json:"destructive,omitempty"`
-	Confirmation    *CmdPaletteConfirmation    `json:"confirmation,omitempty"`
-	DefaultShortcut string                     `json:"default_shortcut,omitempty"`
-	Execution       *CmdPaletteExecutionPolicy `json:"execution,omitempty"`
-}
-
-// CmdPaletteConfig declares commands and views contributed by an extension.
-type CmdPaletteConfig struct {
-	Commands []CmdPaletteCommand `json:"commands,omitempty"`
-	Views    []CmdPaletteView    `json:"views,omitempty"`
 }

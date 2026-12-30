@@ -7,7 +7,7 @@ import (
 )
 
 func sessionOrchestrationDescriptors() []toolspkg.Descriptor {
-	return []toolspkg.Descriptor{
+	descriptors := []toolspkg.Descriptor{
 		orchestrationDescriptor(
 			toolspkg.ToolIDSessionCompact,
 			"session_compact",
@@ -56,12 +56,42 @@ func sessionOrchestrationDescriptors() []toolspkg.Descriptor {
 			false,
 			true,
 		),
+	}
+	return append(descriptors, sessionDecisionDescriptors()...)
+}
+
+func sessionDecisionDescriptors() []toolspkg.Descriptor {
+	return []toolspkg.Descriptor{
 		orchestrationDescriptor(
-			toolspkg.ToolIDSessionApprove, "session_approve", "Session Approve",
-			"Resolve one pending permission request on an authorized session. Use only the offered decisions. "+
+			toolspkg.ToolIDApprovalList, "approval_list", "List pending approvals",
+			"List held actions for your session and the sessions you started.",
+			`{"type":"object","properties":{},"additionalProperties":false}`, approvalListOutputSchema,
+			toolspkg.RiskRead, true, false,
+		),
+		orchestrationDescriptor(
+			toolspkg.ToolIDApprovalCancel,
+			"approval_cancel",
+			"Cancel a pending approval",
+			"Cancel one held action for your session or a session you started.",
+			`{"type":"object","required":["approval_id"],"properties":{"approval_id":{"type":"string","minLength":1}},"additionalProperties":false}`,
+			`{"type":"object","required":["approval_id","outcome"],"properties":{"approval_id":{"type":"string"},"outcome":{"const":"canceled"}},"additionalProperties":false}`,
+			toolspkg.RiskMutating,
+			false,
+			false,
+		),
+		orchestrationDescriptor(
+			toolspkg.ToolIDSessionApprove,
+			"session_approve",
+			"Session Approve",
+			"Use approval_id and allow-once or reject-once for a held action of a direct child within your permissions. "+
+				"Resolve one pending permission request on an authorized session. Use only the offered decisions. "+
 				"For a reach question, allow-session covers one place. It approves the displayed action once. "+
 				"Rejection blocks that place for the requesting session. A timeout stores no decision.",
-			sessionApproveInputSchema, sessionApproveOutputSchema, toolspkg.RiskMutating, false, false,
+			sessionApproveInputSchema,
+			sessionApproveOutputSchema,
+			toolspkg.RiskMutating,
+			false,
+			false,
 		),
 		orchestrationDescriptor(
 			toolspkg.ToolIDSessionClarifyAnswer, "session_clarify_answer", "Session Clarify Answer",
@@ -237,11 +267,34 @@ const sessionStopOutputSchema = `{
  "additionalProperties":false
 }`
 
+const approvalListOutputSchema = `{
+	"type":"object","required":["approvals"],"additionalProperties":false,
+	"properties":{
+		"approvals":{"type":"array","items":{
+			"type":"object","additionalProperties":false,
+			"required":["approval_id","session_id","tool_id","expires_at"],
+			"properties":{
+				"approval_id":{"type":"string"},"session_id":{"type":"string"},
+				"tool_id":{"type":"string"},"expires_at":{"type":"string"},
+				"title":{"type":"string"},"reason":{"type":"string"},
+				"subject":{"type":"string"},"requested_at":{"type":"string"}
+			}
+		}}
+	}
+}`
+
 const sessionApproveInputSchema = `{
 	"type":"object",
-	"required":["session_id","request_id","decision"],
+	"required":["decision"],
+	"if":{"required":["approval_id"]},
+	"then":{
+		"not":{"required":["request_id"]},
+		"properties":{"decision":{"enum":["allow-once","reject-once"]}}
+	},
+	"else":{"required":["session_id","request_id"]},
 	"properties":{
 		"session_id":{"type":"string","minLength":1},"request_id":{"type":"string","minLength":1},
+		"approval_id":{"type":"string","minLength":1},
 		"decision":{"type":"string","enum":["allow-once","allow-session","allow-always","reject-once","reject-always"]}
 	},
 	"additionalProperties":false
@@ -249,10 +302,12 @@ const sessionApproveInputSchema = `{
 
 const sessionApproveOutputSchema = `{
 	"type":"object",
-	"required":["outcome","request_id"],
+	"required":["outcome"],
+	"oneOf":[{"required":["request_id"]},{"required":["approval_id"]}],
 	"properties":{
 		"outcome":{"type":"string","enum":["applied","already-resolved","resolved-after-restart","queue-full"]},
-		"request_id":{"type":"string"},"decision":{"type":"string"},"resolved_decision":{"type":"string"}
+		"approval_id":{"type":"string"},"request_id":{"type":"string"},` +
+	`"decision":{"type":"string"},"resolved_decision":{"type":"string"}
 	},
 	"additionalProperties":false
 }`

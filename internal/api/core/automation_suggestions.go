@@ -2,7 +2,9 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 
@@ -99,17 +101,50 @@ func (h *BaseHandlers) AcceptAutomationSuggestion(c *gin.Context) {
 	if !ok {
 		return
 	}
+	var request contract.AutomationSuggestionAcceptRequest
+	if err := decodeStrictJSONBody(c, &request); err != nil && !errors.Is(err, io.EOF) {
+		h.respondError(c, http.StatusBadRequest, NewAutomationValidationError(err))
+		return
+	}
+	options := automationpkg.SuggestionAcceptanceOptions{Operator: projectOperator(c)}
+	if request.Job != nil && !options.Operator {
+		respondSuggestionPersonOnly(c)
+		return
+	}
 	mutationScope, err := h.resolveProfileMutationScope(c)
 	if err != nil {
 		h.respondProfileReadScopeError(c, err)
 		return
 	}
+	if request.Job != nil {
+		job := contract.AutomationJobFromCreateRequest(*request.Job)
+		job.ProfileID = mutationScope.ProfileID
+		if job.Scope == "" {
+			job.Scope = automationpkg.AutomationScopeWorkspace
+		}
+		if job.WorkspaceID == "" {
+			job.WorkspaceID = c.Param("workspace_id")
+		}
+		if err := job.Validate("job"); err != nil {
+			h.respondError(c, http.StatusBadRequest, NewAutomationValidationError(err))
+			return
+		}
+		if err := automationpkg.ValidateJobAgentName(job, "job"); err != nil {
+			h.respondError(c, http.StatusBadRequest, NewAutomationValidationError(err))
+			return
+		}
+		options.Job = &job
+	}
 	accepted, err := manager.AcceptSuggestion(
 		c.Request.Context(),
 		mutationScope.ProfileID,
 		c.Param("workspace_id"),
-		c.Param("suggestion_id"),
+		c.Param("suggestion_id"), options,
 	)
+	if errors.Is(err, automationpkg.ErrSuggestionPersonOnly) {
+		respondSuggestionPersonOnly(c)
+		return
+	}
 	if err != nil {
 		h.respondError(c, StatusForAutomationError(err), err)
 		return
@@ -160,7 +195,7 @@ func AutomationSuggestionPayloadFromSuggestion(
 	suggestion *automationpkg.Suggestion,
 ) contract.AutomationSuggestionPayload {
 	return contract.AutomationSuggestionPayload{
-		ID:          suggestion.ID,
+		ID: suggestion.ID, Evidence: suggestion.Evidence,
 		ProfileID:   suggestion.ProfileID,
 		WorkspaceID: suggestion.WorkspaceID,
 		Source:      suggestion.Source,
@@ -181,4 +216,14 @@ func AutomationSuggestionPayloadsFromSuggestions(
 		payloads = append(payloads, AutomationSuggestionPayloadFromSuggestion(&suggestions[i]))
 	}
 	return payloads
+}
+
+func respondSuggestionPersonOnly(c *gin.Context) {
+	c.JSON(
+		http.StatusForbidden,
+		contract.ErrorPayload{
+			Code:  personOnlyErrorCode,
+			Error: "Only the operator can accept a routine or edit a suggestion.",
+		},
+	)
 }

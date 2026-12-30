@@ -6,20 +6,71 @@
 // return, and narrow <900px drawer collapse.
 import { LocaleProvider } from "@compozy/i18n/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { toast, UIProvider } from "@compozy/ui";
+import { toast, TooltipProvider, UIProvider } from "@compozy/ui";
 
 import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
-import type { AgentInstanceOccurrence, AgentInstancePayload } from "@/systems/agent";
+import type {
+  AgentInstanceOccurrence,
+  AgentInstancePayload,
+  AgentInstanceReport,
+} from "@/systems/agent";
 import { agentInstanceFixture } from "@/systems/agent/mocks";
 import type { AutomationJob } from "@/systems/automation";
 import { sessionRightRegion, sessionRightRegionStore } from "@/systems/session-panels/right-region";
 import { settingsAutomationSectionFixture } from "@/systems/settings/mocks";
 
+import { companionPanelFixture, companionPanelState } from "../../../mocks/companion-panel";
+import * as budgetApi from "../../../adapters/companion-budget-api";
+import { useCompanionBudget } from "../../../hooks/use-companion-budget";
+import { companionBudgetFixture } from "../../../mocks/companion-budget";
+import { CompanionBudgetSection } from "../companion/always-on-companion-budget";
+import {
+  companionStateBadge,
+  extractCompanionBudget,
+} from "../companion/always-on-companion-types";
+import { UncertainActionDock, UncertainActionRow } from "../../uncertain-action-row";
+import { companionUncertainFixture, uncertainMail } from "../../../mocks/companion-uncertain";
+import {
+  CompanionFollowUpsSection,
+  FollowUpRow,
+} from "../companion/always-on-companion-follow-ups";
+import { companionFollowUpsFixture } from "../../../mocks/companion-follow-ups";
+import {
+  followUpDate,
+  partitionFollowUps,
+  type CompanionFollowUps,
+} from "../../../lib/companion-follow-ups";
+import { companionNeedsFixture } from "../../../mocks/companion-needs";
+import { CompanionNeedsYouSection } from "../companion/always-on-companion-needs-you";
+import { extractCompanionProposals } from "../companion/always-on-companion-types";
+import * as decisionTransport from "@/systems/agent/adapters/agent-decision-api";
+import { agentInstanceProjectedReportsOptions } from "@/systems/agent";
+import type { SessionTranscriptData } from "../../../lib/session-transcript-query";
+import { sessionTranscriptOptions } from "../../../lib/query-options";
+import { useCompanionActivity } from "../../../hooks/use-companion-activity";
+import {
+  requestDeliveries,
+  withRequestQuotes,
+  reviewInProgress,
+} from "../../../lib/companion-activity";
+import {
+  commandDecisionFixture,
+  companionActivityFixture,
+} from "../../../mocks/companion-activity";
+import { CompanionActivitySection } from "../companion/always-on-companion-sections";
 import { AlwaysOnCompanionPanel } from "../companion/always-on-companion-panel";
 import { AlwaysOnCompanionPanelView } from "../companion/always-on-companion-panel-view";
 import type {
@@ -28,10 +79,11 @@ import type {
 } from "../companion/always-on-companion-types";
 
 const containerMocks = vi.hoisted(() => ({
+  sections: vi.fn(),
   navigate: vi.fn(),
   runReadPreview: vi.fn(),
   fetchOccurrence: vi.fn(),
-  projectedReports: vi.fn(async () => []),
+  projectedReports: vi.fn(async (): Promise<AgentInstanceReport[]> => []),
   checkIns: vi.fn(async () => ({ check_ins: [], next_cursor: "" })),
   jobs: vi.fn(async () => ({
     jobs: [] as AutomationJob[],
@@ -48,6 +100,23 @@ const containerMocks = vi.hoisted(() => ({
   pause: vi.fn(async () => agentInstanceFixture({ state: "paused", pause_reason: "manual" })),
   resume: vi.fn(async () => agentInstanceFixture({ state: "active", pause_reason: "" })),
   checkNow: vi.fn(async () => ({})),
+}));
+
+// The preview tests exercise the panel with its original adapters. Each new source owns its HTTP suite.
+vi.mock("../../../hooks/use-companion-sections", () => ({
+  useCompanionSections: (scope: unknown) => {
+    containerMocks.sections(scope);
+    return {
+      needs: {
+        held: [],
+        heldKinds: [],
+        suspicious: [],
+        loading: false,
+        pendingCount: 0,
+        onRetry: vi.fn(),
+      },
+    };
+  },
 }));
 
 vi.mock("@tanstack/react-router", async importOriginal => ({
@@ -303,6 +372,19 @@ describe("AlwaysOnCompanionPanelView [IT-007]", () => {
 
     const jobs = [
       makeJob({ id: "job-ok", name: "Morning calendar brief" }),
+      makeJob({ id: "job-new", delivery_mode: "act", name: "Plan the release" }),
+      makeJob({
+        id: "job-act",
+        delivery_mode: "act",
+        name: "Report retry results",
+        last_run: { id: "run-1", status: "completed" },
+      }),
+      makeJob({
+        id: "job-error",
+        delivery_mode: "act",
+        name: "Update release notes",
+        last_run: { id: "run-2", status: "failed" },
+      }),
       makeJob({
         id: "job-incomplete",
         name: "Ana quote watch",
@@ -349,6 +431,11 @@ describe("AlwaysOnCompanionPanelView [IT-007]", () => {
     expect(
       within(screen.getByTestId("companion-job-job-ok")).getByText("Verified clean")
     ).toBeInTheDocument();
+    const completed = within(screen.getByTestId("companion-job-job-act"));
+    expect(completed.getByText("Last run completed")).toBeVisible();
+    expect(completed.queryByText("Verified clean")).not.toBeInTheDocument();
+    expect(screen.getByTestId("companion-job-job-new")).toHaveTextContent("No runs yet");
+    expect(screen.getByTestId("companion-job-job-error")).toHaveTextContent("Last run failed");
     const incompleteJob = screen.getByTestId("companion-job-job-incomplete");
     expect(within(incompleteJob).getByText("Incomplete read")).toBeInTheDocument();
     expect(within(incompleteJob).getByText(/ana-thread/)).toBeInTheDocument();
@@ -660,5 +747,1052 @@ describe("AlwaysOnCompanionPanel container Preview read flow [IT-007]", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Close companion panel" }));
     expect(onClose).toHaveBeenCalledOnce();
+  });
+});
+
+describe("Companion panel composition [UT-024]", () => {
+  it("Should keep one row per decision in priority order and exclude held kinds from the count", () => {
+    render(<AlwaysOnCompanionPanelView {...companionPanelFixture} />, { wrapper: Wrapper });
+    const needs = screen.getByRole("region", { name: "Needs you" });
+    const groups = [
+      "uncertain-action-row",
+      "companion-held-actions",
+      "companion-follow-up-overdue",
+      "companion-action-proposals",
+      "companion-suspicious",
+      "companion-skill-reviews",
+      "companion-held-kinds",
+    ].map(id => within(needs).getByTestId(id));
+    expect(within(needs).getByText("6")).toBeVisible();
+    expect(screen.getAllByTestId("companion-follow-up-overdue")).toHaveLength(1);
+    const ordered = [
+      ...groups,
+      screen.getByTestId("companion-follow-ups"),
+      screen.getByRole("region", { name: "Schedules and watches" }),
+    ];
+    for (const [index, row] of ordered.entries()) {
+      const next = ordered[index + 1];
+      if (next)
+        expect(row.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+  });
+
+  it("Should count pending rows beyond the visible group and omit untracked proposals", () => {
+    const panel = companionPanelState("many");
+    render(
+      <AlwaysOnCompanionPanelView {...panel} proposals={[...panel.proposals, LEGACY_PROPOSAL]} />,
+      { wrapper: Wrapper }
+    );
+    const needs = screen.getByRole("region", { name: "Needs you" });
+    expect(within(needs).getByText("9")).toBeVisible();
+    expect(within(needs).getByText("Draft the release notes")).toBeVisible();
+    expect(within(needs).queryByText("Review the open issues")).toBeNull();
+  });
+
+  it("Should keep independent decisions visible if reports fail", () => {
+    render(<AlwaysOnCompanionPanelView {...companionPanelState("partial")} />, {
+      wrapper: Wrapper,
+    });
+    expect(screen.getByTestId("companion-needs-error")).toBeVisible();
+    expect(screen.getByTestId("uncertain-action-row")).toBeVisible();
+    expect(screen.getByTestId("companion-follow-up-overdue")).toBeVisible();
+    expect(screen.queryByText(/All clear/)).toBeNull();
+  });
+
+  it("Should show all clear only after reports load", () => {
+    const view = render(<AlwaysOnCompanionPanelView {...companionPanelState("loading")} />, {
+      wrapper: Wrapper,
+    });
+    expect(screen.getByTestId("companion-needs-loading")).toBeVisible();
+    expect(screen.queryByText(/All clear/)).toBeNull();
+    view.rerender(<AlwaysOnCompanionPanelView {...companionPanelState("empty")} />);
+    expect(screen.queryByTestId("companion-needs-loading")).toBeNull();
+    expect(screen.getByText(/All clear/)).toBeVisible();
+  });
+
+  it("Should retry failed reports and count a repeated proposal once", async () => {
+    const user = userEvent.setup();
+    const report: AgentInstanceReport = {
+      id: TRACKED_PROPOSAL.reportId,
+      created_at: TRACKED_PROPOSAL.createdAt,
+      kind: "proposal",
+      state: "delivered",
+      picks_tracked: true,
+      proposals: [{ title: TRACKED_PROPOSAL.title, body: TRACKED_PROPOSAL.body }],
+    };
+    containerMocks.automationSettings.mockResolvedValue(settingsAutomationSectionFixture);
+    containerMocks.projectedReports
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce([report, report]);
+    render(
+      <AlwaysOnCompanionPanel
+        instance={agentInstanceFixture()}
+        computerId={LOCAL_COMPUTER_ID}
+        onClose={vi.fn()}
+      />,
+      { wrapper: Wrapper }
+    );
+    const error = await screen.findByTestId("companion-needs-error");
+    await user.click(within(error).getByRole("button", { name: "Retry" }));
+    const needs = screen.getByRole("region", { name: "Needs you" });
+    expect(await within(needs).findByText(TRACKED_PROPOSAL.title)).toBeVisible();
+    expect(within(needs).getByText("1")).toBeVisible();
+    expect(screen.queryByTestId("companion-needs-error")).toBeNull();
+  });
+
+  it("Should pass a read-only scope to every source when an instance is archived", () => {
+    const instance = agentInstanceFixture();
+    containerMocks.automationSettings.mockResolvedValue(settingsAutomationSectionFixture);
+    render(
+      <AlwaysOnCompanionPanel
+        archived
+        instance={instance}
+        computerId={LOCAL_COMPUTER_ID}
+        onClose={vi.fn()}
+      />,
+      { wrapper: Wrapper }
+    );
+    expect(containerMocks.sections).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        archived: true,
+        readOnly: true,
+        computerId: LOCAL_COMPUTER_ID,
+        instance,
+      })
+    );
+    expect(screen.queryByRole("button", { name: "Check now" })).toBeNull();
+  });
+});
+
+function CompanionBudgetHarness({
+  instance,
+  readOnly = false,
+  archived = false,
+}: {
+  instance: AgentInstancePayload;
+  readOnly?: boolean;
+  archived?: boolean;
+}) {
+  const monthlyBudget = useCompanionBudget({
+    instance,
+    computerId: LOCAL_COMPUTER_ID,
+    readOnly,
+    archived,
+  });
+  return (
+    <CompanionBudgetSection
+      budget={extractCompanionBudget(instance)}
+      budgetAlertShownInHeader={false}
+      canOpenSettings={false}
+      monthlyBudget={monthlyBudget}
+      readOnly={readOnly || archived}
+    />
+  );
+}
+
+describe("Companion budget", () => {
+  const month = companionBudgetFixture.local;
+  const capped = agentInstanceFixture({
+    daily_budget: { usd: 5, tokens: 0 },
+    daily_budget_usage: {
+      day: "2026-12-18",
+      tokens: 300,
+      known_usd: "1.00",
+      has_unpriced_usage: false,
+    },
+    monthly_budget: month,
+  });
+  const shared = { ...month, usd: 0, tokens: month.used_tokens, paused: true };
+  const held = { ...capped, profile_name: "sales", global_monthly_budget: shared };
+
+  it("Should show daily and monthly usage without pausing for missing prices", () => {
+    render(<CompanionBudgetHarness instance={capped} />, { wrapper: Wrapper });
+    expect(screen.getByText("Today")).toBeInTheDocument();
+    expect(screen.getByText("This month")).toBeInTheDocument();
+    expect(screen.getAllByRole("progressbar")).toHaveLength(2);
+    expect(screen.getByRole("progressbar", { name: /Daily budget/ })).toHaveAttribute(
+      "aria-valuenow",
+      "20"
+    );
+    expect(screen.getByRole("progressbar", { name: /Monthly budget/ })).toHaveAttribute(
+      "aria-valuenow",
+      "82"
+    );
+    expect(screen.getByText("at least $12.40 / $15.00")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Resume/ })).not.toBeInTheDocument();
+  });
+
+  it("Should use the server hold at the monthly limit and preserve a manual pause", () => {
+    const instance = {
+      ...capped,
+      monthly_budget: { ...month, has_unpriced_usage: false, used_usd: month.usd, paused: true },
+    };
+    for (const paused of [instance, held]) {
+      expect(companionStateBadge(paused, 0, false, "en")).toEqual({
+        label: "Budget paused",
+        tone: "warning",
+        avatarState: "paused",
+      });
+    }
+    expect(
+      companionStateBadge({ ...instance, state: "paused", pause_reason: "manual" }, 0, false, "en")
+        .tone
+    ).toBe("neutral");
+    expect(
+      companionStateBadge({ ...held, monthly_budget: { ...month, resumed: true } }, 0, false, "en")
+        .avatarState
+    ).not.toBe("paused");
+    const { rerender } = render(<CompanionBudgetHarness instance={instance} />, {
+      wrapper: Wrapper,
+    });
+    expect(screen.getByRole("progressbar", { name: /Monthly budget/ })).toHaveAttribute(
+      "aria-valuenow",
+      "100"
+    );
+    expect(screen.getByRole("button", { name: "Resume" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Resume all" })).not.toBeInTheDocument();
+    rerender(
+      <CompanionBudgetHarness instance={{ ...instance, state: "paused", pause_reason: "manual" }} />
+    );
+    expect(screen.queryByRole("button", { name: "Resume" })).not.toBeInTheDocument();
+  });
+
+  it("Should hide a month without limits and retain an existing hold after rollover", async () => {
+    containerMocks.resume.mockClear();
+    const instance = {
+      ...capped,
+      monthly_budget: {
+        ...month,
+        month: "2027-01",
+        usd: 0,
+        used_usd: 0,
+        used_tokens: 0,
+        paused: true,
+      },
+    };
+    render(<CompanionBudgetHarness instance={instance} />, { wrapper: Wrapper });
+    expect(screen.getAllByRole("progressbar")).toHaveLength(1);
+    expect(screen.queryByText("This month")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Resume" }));
+    await waitFor(() =>
+      expect(containerMocks.resume).toHaveBeenCalledWith(instance, LOCAL_COMPUTER_ID)
+    );
+  });
+
+  it("Should resume the shared token limit for the current profile without resuming individual agents", async () => {
+    containerMocks.resume.mockClear();
+    const resume = vi
+      .spyOn(budgetApi, "resumeGlobalMonthlyBudget")
+      .mockResolvedValue({ ...shared, paused: false, resumed: true });
+    try {
+      render(<CompanionBudgetHarness instance={held} />, { wrapper: Wrapper });
+      expect(screen.getAllByRole("progressbar")).toHaveLength(2);
+      expect(screen.getByRole("progressbar", { name: /All agents/ })).toHaveAttribute(
+        "aria-valuenow",
+        "100"
+      );
+      expect(screen.getByRole("button", { name: "Resume" })).toBeEnabled();
+      fireEvent.click(screen.getByRole("button", { name: "Resume all" }));
+      await waitFor(() =>
+        expect(resume.mock.calls[0]?.[0]).toEqual({
+          computerId: LOCAL_COMPUTER_ID,
+          profile: "sales",
+        })
+      );
+      expect(containerMocks.resume).not.toHaveBeenCalled();
+    } finally {
+      resume.mockRestore();
+    }
+  });
+
+  it("Should retain the individual exception when shared resume fails", async () => {
+    const resume = vi
+      .spyOn(budgetApi, "resumeGlobalMonthlyBudget")
+      .mockRejectedValue(new Error("offline"));
+    try {
+      render(
+        <LocaleProvider locale="pt-BR">
+          <CompanionBudgetHarness
+            instance={{ ...held, monthly_budget: { ...month, resumed: true } }}
+          />
+        </LocaleProvider>,
+        { wrapper: Wrapper }
+      );
+      expect(screen.getByText("Este mês")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Retomar" })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Retomar todos" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Não foi possível retomar o trabalho."
+      );
+      expect(screen.getByRole("button", { name: "Retomar todos" })).toBeEnabled();
+    } finally {
+      resume.mockRestore();
+    }
+  });
+
+  it.each([
+    { readOnly: true, archived: false },
+    { readOnly: false, archived: true },
+  ])("Should keep shared usage visible without resume controls for %o", scope => {
+    render(<CompanionBudgetHarness instance={held} {...scope} />, { wrapper: Wrapper });
+    expect(screen.getByText("All agents")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Resume/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("Uncertain operations in the companion and the dock [UT-024]", () => {
+  it.each([
+    { surface: "the panel", Component: UncertainActionRow },
+    { surface: "the dock", Component: UncertainActionDock },
+  ])("Should offer both answers without sending the action again in $surface", ({ Component }) => {
+    const resolve = vi.fn();
+    const model = { ...companionUncertainFixture, onResolve: resolve };
+    const { rerender } = render(<Component item={uncertainMail} model={model} />, {
+      wrapper: Wrapper,
+    });
+    expect(screen.getByText("Was this sent?")).toBeVisible();
+    expect(screen.getByText(uncertainMail.target)).toBeVisible();
+    expect(screen.getByText(uncertainMail.content)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "It was sent" }));
+    expect(resolve).toHaveBeenCalledWith(uncertainMail, true);
+    rerender(<Component item={uncertainMail} model={{ ...model, busyId: uncertainMail.id }} />);
+    expect(screen.getByRole("button", { name: "It was not sent" })).toBeDisabled();
+    rerender(<Component item={uncertainMail} model={{ ...model, failureId: uncertainMail.id }} />);
+    expect(screen.getByRole("status")).toHaveTextContent("Could not save your answer");
+    fireEvent.click(screen.getByRole("button", { name: "It was not sent" }));
+    expect(resolve).toHaveBeenLastCalledWith(uncertainMail, false);
+  });
+
+  it("Should retain the facts but hide both answers for a read-only operator", () => {
+    render(
+      <LocaleProvider locale="pt-BR">
+        <UncertainActionRow
+          item={uncertainMail}
+          model={{ ...companionUncertainFixture, onResolve: undefined }}
+        />
+      </LocaleProvider>,
+      { wrapper: Wrapper }
+    );
+    expect(screen.getByText("Isto foi enviado?")).toBeVisible();
+    expect(screen.getByText(uncertainMail.target)).toBeVisible();
+    expect(screen.queryAllByRole("button")).toHaveLength(0);
+  });
+});
+
+describe("Companion follow-ups (UT-024)", () => {
+  function show(overrides: Partial<CompanionFollowUps> = {}) {
+    const onAction = vi.fn<CompanionFollowUps["onAction"]>().mockResolvedValue(true);
+    const followUps = { ...companionFollowUpsFixture, onAction, ...overrides };
+    render(
+      <UIProvider reducedMotion="never" skipAnimations>
+        <TooltipProvider>
+          {followUps.due.map(item => (
+            <FollowUpRow key={item.id} item={item} followUps={followUps} />
+          ))}
+          <CompanionFollowUpsSection followUps={followUps} readOnly={followUps.readOnly} />
+        </TooltipProvider>
+      </UIProvider>
+    );
+    return onAction;
+  }
+
+  it("Should show a deadline once, outside the list of snoozed and future items", () => {
+    const row = companionFollowUpsFixture.due[0]!;
+    const snoozed = {
+      ...row,
+      id: "snoozed",
+      state: "snoozed",
+      snoozed_until: "2026-12-22T09:00:00Z",
+    };
+    const grouped = partitionFollowUps(
+      [
+        row,
+        row,
+        snoozed,
+        { ...row, id: "done", state: "done" },
+        { ...row, id: "other", instance_id: "other" },
+        ...companionFollowUpsFixture.items,
+      ],
+      "ainst-1",
+      Date.parse("2026-12-18T15:00:00Z")
+    );
+    expect(grouped.due).toEqual([row]);
+    expect(grouped.pendingCount).toBe(1);
+    expect(grouped.items).toEqual([snoozed, ...companionFollowUpsFixture.items]);
+  });
+
+  it("Should keep a date open through the last local minute of a short day", () => {
+    const row = {
+      ...companionFollowUpsFixture.items[0]!,
+      timezone: "America/New_York",
+      due_date_only: true,
+      due_at: "2026-03-08T05:00:00Z",
+    };
+    const group = (now: string) => partitionFollowUps([row], row.instance_id, Date.parse(now));
+    expect(group("2026-03-09T03:59:59Z").items).toEqual([row]);
+    expect(group("2026-03-09T04:00:00Z").due).toEqual([row]);
+  });
+
+  it("Should keep the local hour for a legacy Local zone", () => {
+    const at = "2026-12-21T01:00:00Z";
+    expect(followUpDate(at, "en", false, "Local")).toBe(
+      new Intl.DateTimeFormat("en", { dateStyle: "long", timeStyle: "short" }).format(new Date(at))
+    );
+  });
+
+  it("Should open the source through the router and omit an empty query", () => {
+    const onOpenMessage = vi.fn();
+    const item = { ...companionFollowUpsFixture.due[0]!, source_turn_id: undefined };
+    show({ due: [item], onOpenMessage });
+    const row = within(screen.getByTestId("companion-follow-up-overdue"));
+    const link = row.getByRole("link", { name: "Open message" });
+    expect(link).toHaveAttribute("href", "/session/session-1");
+    expect(fireEvent.click(link)).toBe(false);
+    expect(onOpenMessage).toHaveBeenCalledWith("session-1", {});
+  });
+
+  it("Should retain the remote computer and source turn for a follow-up", () => {
+    const onOpenMessage = vi.fn();
+    show({ remoteComputer: "cmp_studio", onOpenMessage });
+    const row = within(screen.getByTestId("companion-follow-up-contract"));
+    const link = row.getByRole("link", { name: "Open message" });
+    expect(link).toHaveAttribute("href", "/session/session-1?turn=turn-2&computer=cmp_studio");
+    fireEvent.click(link);
+    expect(onOpenMessage).toHaveBeenCalledWith("session-1", {
+      turn: "turn-2",
+      computer: "cmp_studio",
+    });
+  });
+
+  it.each([
+    ["en", "unverified_read", "I could not verify this automatically."],
+    ["pt-BR", "expected_args_mismatch", "Não consegui verificar este item automaticamente."],
+  ] as const)(
+    "Should distinguish missing proof from a failed source in %s",
+    (locale, error, message) => {
+      const item = { ...companionFollowUpsFixture.items[0]!, last_check_error: error };
+      render(
+        <LocaleProvider locale={locale}>
+          <UIProvider reducedMotion="never" skipAnimations>
+            <CompanionFollowUpsSection
+              readOnly
+              followUps={{ ...companionFollowUpsFixture, items: [item] }}
+            />
+          </UIProvider>
+        </LocaleProvider>
+      );
+      expect(screen.getByText(message)).toBeVisible();
+      expect(
+        screen.queryByText(/I could not read Gmail|Não consegui ler Gmail/u)
+      ).not.toBeInTheDocument();
+    }
+  );
+
+  it("Should show the source failure, a local date without a time, and the quoted message", async () => {
+    const user = userEvent.setup();
+    show();
+    const reply = within(screen.getByTestId("companion-follow-up-contract"));
+    expect(reply.getByText("Bruno")).toBeVisible();
+    expect(reply.getByText("December 21, 2026")).toBeVisible();
+    expect(reply.getByText(/I could not read Gmail. I will try again at \d\d:\d\d/)).toBeVisible();
+    expect(reply.getByRole("link", { name: "Open message" })).toHaveAttribute(
+      "href",
+      "/session/session-1?turn=turn-2"
+    );
+    const quote = reply.getByRole("button", { name: "Quote for Review the signed contract" });
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    await user.click(quote);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "I am waiting for the contract from Bruno until Monday."
+    );
+  });
+
+  it("Should offer Done and Snooze with no source and send the selected disposition", async () => {
+    const user = userEvent.setup();
+    const onAction = show();
+    const row = within(screen.getByTestId("companion-follow-up-overdue"));
+    expect(row.getByText("I cannot check this one")).toBeVisible();
+    await user.click(row.getByRole("button", { name: "Done" }));
+    expect(onAction).toHaveBeenCalledWith({
+      type: "update",
+      id: "overdue",
+      body: { state: "done" },
+    });
+    await user.click(row.getByRole("button", { name: /Snooze Send/ }));
+    await user.click(await screen.findByRole("menuitem", { name: "In 1 hour" }));
+    expect(onAction).toHaveBeenCalledWith({
+      type: "update",
+      id: "overdue",
+      body: { state: "snoozed", snoozed_until: expect.any(String) },
+    });
+  });
+
+  it("Should change a deadline or dismiss the selected item", async () => {
+    const user = userEvent.setup();
+    const onAction = show();
+    const options = screen.getByRole("button", { name: /Options for Send/ });
+    await user.click(options);
+    await user.click(await screen.findByRole("menuitem", { name: "Change date" }));
+    await user.click(await screen.findByRole("switch", { name: "Date without a time" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(onAction).toHaveBeenCalledWith({
+      type: "update",
+      id: "overdue",
+      body: expect.objectContaining({ due_date_only: true }),
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await user.click(options);
+    await user.click(await screen.findByRole("menuitem", { name: "Dismiss" }));
+    expect(onAction).toHaveBeenCalledWith({
+      type: "update",
+      id: "overdue",
+      body: { state: "dismissed" },
+    });
+  });
+
+  it("Should add an undated commitment and switch automatic recording off", async () => {
+    const user = userEvent.setup();
+    const onAction = show({ items: [], due: [], pendingCount: 0 });
+    expect(
+      screen.getByText("I will list here what you promise and what you wait for.")
+    ).toBeVisible();
+    const menu = screen.getByRole("button", { name: "Follow-up options" });
+    await user.click(menu);
+    await user.click(await screen.findByRole("switch", { name: "Follow-ups on" }));
+    expect(onAction).toHaveBeenCalledWith({ type: "toggle", enabled: false });
+    await user.click(screen.getByRole("menuitem", { name: "Add" }));
+    await user.type(await screen.findByRole("textbox", { name: "Title" }), "Call Ana");
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    expect(onAction).toHaveBeenCalledWith({ type: "add", body: { title: "Call Ana" } });
+  });
+
+  it("Should preserve existing items in Portuguese while automatic recording is off and access is read-only", () => {
+    render(
+      <LocaleProvider locale="pt-BR">
+        <UIProvider reducedMotion="never" skipAnimations>
+          <CompanionFollowUpsSection
+            readOnly
+            followUps={{ ...companionFollowUpsFixture, enabled: false, nextCheckAt: undefined }}
+          />
+        </UIProvider>
+      </LocaleProvider>
+    );
+    expect(screen.getByText("Os acompanhamentos automáticos estão desativados.")).toBeVisible();
+    expect(screen.getByText("Não consegui ler Gmail.")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Concluir" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Opções de acompanhamento" })
+    ).not.toBeInTheDocument();
+  });
+});
+
+describe("Needs you decisions [UT-024]", () => {
+  function requests() {
+    return {
+      needs: {
+        ...companionNeedsFixture,
+        onDecideSuspicious: vi.fn(),
+        onReleaseKind: vi.fn(),
+        onSeen: vi.fn(),
+      },
+      handlers: { onPick: vi.fn(), onSnooze: vi.fn(), onUnsnooze: vi.fn(), onDismiss: vi.fn() },
+      readOnly: false,
+      skillReviews: [],
+      unsatisfiedReads: [],
+      proposals: [],
+    };
+  }
+
+  it("Should require confirmation and show external text without HTML before release", async () => {
+    const props = requests();
+    const view = render(<CompanionNeedsYouSection {...props} />, { wrapper: Wrapper });
+    const item = companionNeedsFixture.suspicious[0]!;
+    expect(screen.getByText("Mail · Weekly update")).toBeVisible();
+    expect(screen.getByText(/asks the agent to ignore instructions/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Give it to the agent" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(item.content_redacted!)).toBeVisible();
+    expect(dialog.querySelector("b")).toBeNull();
+    expect(props.needs.onDecideSuspicious).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Give it to the agent" }));
+    expect(props.needs.onDecideSuspicious).toHaveBeenCalledWith(item.id, "release");
+    view.unmount();
+  });
+
+  it("Should discard without release and let the operator resume one held kind", () => {
+    const props = requests();
+    const view = render(<CompanionNeedsYouSection {...props} />, { wrapper: Wrapper });
+    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    expect(props.needs.onDecideSuspicious).toHaveBeenCalledWith("mail-28", "dismiss");
+    expect(screen.getByText("Stale sessions: paused until")).toBeVisible();
+    expect(screen.getByTestId("companion-held-kinds").querySelector("time")).toHaveAttribute(
+      "datetime",
+      "2027-01-01T12:00:00Z"
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Show again" }));
+    expect(props.needs.onReleaseKind).toHaveBeenCalledWith("stale_sessions");
+    view.rerender(
+      <LocaleProvider locale="pt-BR">
+        <CompanionNeedsYouSection {...props} readOnly />
+      </LocaleProvider>
+    );
+    expect(screen.getByText("Sessões inativas em pausa até")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Descartar" })).toBeNull();
+  });
+
+  it("Should keep the original pick index and group released proposals with safe sources", () => {
+    const props = requests();
+    const row: AgentInstanceReport = {
+      id: "mixed",
+      kind: "proposal",
+      state: "delivered",
+      picks_tracked: true,
+      created_at: TRACKED_PROPOSAL.createdAt,
+      proposals: [
+        { title: "Hidden", body: "", held_until: "2026-12-19T15:00:00Z" },
+        {
+          title: "Quote",
+          body: "",
+          fact: "Ana wrote yesterday.",
+          action_text: "Draft the reply",
+          group_key: "mail:1",
+          sources: [
+            {
+              kind: "mail",
+              event_id: "event",
+              run_id: "run",
+              trigger_id: "trigger",
+              received_at: TRACKED_PROPOSAL.createdAt,
+              url: "https://example.org/mail",
+              source_ref: "Inbox",
+            },
+          ],
+        },
+        {
+          title: "Review",
+          body: "",
+          group_key: "mail:1",
+          sources: [
+            {
+              kind: "mail",
+              event_id: "event-2",
+              run_id: "run",
+              trigger_id: "trigger",
+              received_at: TRACKED_PROPOSAL.createdAt,
+              url: "javascript:alert(1)",
+            },
+          ],
+        },
+      ],
+    };
+    const proposals = extractCompanionProposals(
+      [row, row],
+      Date.parse(TRACKED_PROPOSAL.createdAt),
+      "en"
+    );
+    render(<CompanionNeedsYouSection {...props} proposals={proposals} />, { wrapper: Wrapper });
+    expect(screen.queryByText("Hidden")).toBeNull();
+    const group = within(screen.getByTestId("companion-released-group"));
+    expect(group.getByText("Ana wrote yesterday.")).toBeVisible();
+    expect(group.getByText("Review")).toBeVisible();
+    expect(group.getByRole("link")).toHaveAttribute("href", "https://example.org/mail");
+    fireEvent.click(group.getByRole("button", { name: "Draft the reply" }));
+    expect(props.handlers.onPick).toHaveBeenCalledWith(
+      expect.objectContaining({ reportId: "mixed", index: 1 })
+    );
+  });
+
+  it("Should keep a released group together before limiting the list to three cards", () => {
+    const proposals = Array.from({ length: 7 }, (_, index) => ({
+      ...TRACKED_PROPOSAL,
+      index,
+      id: "grouped-" + index,
+      groupKey: index < 4 ? "released" : undefined,
+    }));
+    render(<CompanionNeedsYouSection {...requests()} proposals={proposals} />, {
+      wrapper: Wrapper,
+    });
+    const group = within(screen.getByTestId("companion-released-group"));
+    expect(group.getByTestId("companion-proposal-grouped-3")).toBeInTheDocument();
+    expect(screen.getByTestId("companion-proposal-grouped-4")).toBeInTheDocument();
+    expect(screen.getByTestId("companion-proposal-grouped-5")).toBeInTheDocument();
+    expect(screen.queryByTestId("companion-proposal-grouped-6")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show all" }));
+    expect(screen.getByTestId("companion-proposal-grouped-6")).toBeInTheDocument();
+  });
+
+  it("Should record only a visible proposal after the operator expands the list", () => {
+    const props = requests();
+    const observers = new Map<Element, (visible: boolean) => void>();
+    class Observer {
+      private callback: (entries: Partial<IntersectionObserverEntry>[]) => void;
+      constructor(callback: (entries: Partial<IntersectionObserverEntry>[]) => void) {
+        this.callback = callback;
+      }
+      observe(node: Element) {
+        observers.set(node, visible =>
+          this.callback([{ isIntersecting: visible, intersectionRatio: visible ? 1 : 0 }])
+        );
+      }
+      unobserve(node: Element) {
+        observers.delete(node);
+      }
+      disconnect() {}
+    }
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    vi.stubGlobal("IntersectionObserver", Observer);
+    try {
+      const proposals = Array.from({ length: 4 }, (_, index) => ({
+        ...TRACKED_PROPOSAL,
+        index,
+        id: "visible-" + index,
+      }));
+      render(<CompanionNeedsYouSection {...props} proposals={proposals} />, { wrapper: Wrapper });
+      expect(screen.queryByTestId("companion-proposal-visible-3")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Show all" }));
+      const observe = observers.get(screen.getByTestId("companion-proposal-visible-3"))!;
+      observe(false);
+      expect(props.needs.onSeen).not.toHaveBeenCalled();
+      observe(true);
+      expect(props.needs.onSeen).toHaveBeenCalledExactlyOnceWith(proposals[3]);
+    } finally {
+      visibility.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("Companion activity [UT-024]", () => {
+  it("Should show each request once and keep an unchecked delivery neutral", () => {
+    const earlier = {
+      kind: "activity",
+      reason: "delivery_check",
+      id: "old",
+      state: "delivered",
+      request_id: "one",
+      origin_session_id: "origin",
+      delivery_state: "waiting",
+      created_at: "2026-12-18T11:00:00Z",
+    } as const;
+    const transcript: SessionTranscriptData = {
+      pageParams: [undefined],
+      pages: [
+        {
+          epoch: 1,
+          generation: 1,
+          cursor: 1,
+          limit: 200,
+          max_sequence: 1,
+          has_older: false,
+          entries: [
+            {
+              sequence: 1,
+              start_sequence: 1,
+              message: {
+                id: "one-2",
+                role: "user",
+                metadata: { message_id: "one" },
+                parts: [{ type: "text", text: "Prepare the report" }],
+              },
+            },
+          ],
+        },
+      ],
+    };
+    const reports = requestDeliveries([
+      { ...earlier, id: "new", delivery_state: "done", created_at: "2026-12-18T12:00:00Z" },
+      earlier,
+      {
+        ...earlier,
+        id: "unchecked",
+        kind: "delivery_unchecked",
+        request_id: "two",
+        delivery_state: "unchecked",
+      },
+      { ...earlier, id: "other", origin_session_id: "other", delivery_state: "blocked" },
+      { ...earlier, id: "needs", request_id: "three", delivery_state: "needs_you" },
+    ]);
+    expect(withRequestQuotes(transcript, reports, "unrelated")).toBe(reports);
+    const deliveries = withRequestQuotes(transcript, reports, "origin");
+    render(
+      <CompanionActivitySection
+        activity={{ ...companionActivityFixture, deliveries, reviewing: true }}
+        checkIns={[]}
+      />,
+      { wrapper: Wrapper }
+    );
+    expect(screen.getAllByText("Prepare the report")).toHaveLength(1);
+    expect(screen.getAllByText(/^Request [0-9]/)).toHaveLength(3);
+    expect(screen.getByText("Reviewing")).toBeInTheDocument();
+    expect(screen.getByText("Done")).toBeInTheDocument();
+    expect(screen.getByText("Blocked")).toBeInTheDocument();
+    expect(screen.getByText("Needs you")).toBeInTheDocument();
+    expect(screen.queryByText("Waiting")).not.toBeInTheDocument();
+    expect(screen.getByText("Delivery not checked").closest('[role="alert"]')).toBeNull();
+  });
+
+  it("Should use only the current turn's review progress until the review ends", async () => {
+    function progress(...kinds: string[]) {
+      const entries = kinds.map((kind, index) => ({
+        sequence: index + 1,
+        start_sequence: index + 1,
+        message: {
+          id: String(index),
+          role: "assistant" as const,
+          parts: [
+            {
+              type: "data-compozy-event" as const,
+              data: {
+                type: "runtime_progress",
+                turn_id: "active",
+                runtime: { last_activity_kind: kind, elapsed_ms: 2100 },
+              },
+            },
+          ],
+        },
+      }));
+      return {
+        pageParams: [undefined],
+        pages: [
+          {
+            entries,
+            epoch: 1,
+            generation: 1,
+            cursor: entries.length,
+            limit: 200,
+            max_sequence: entries.length,
+            has_older: false,
+          },
+        ],
+      };
+    }
+    expect(reviewInProgress(progress("reviewing"), "active")).toBe(true);
+    expect(reviewInProgress(progress("reviewing"), "other")).toBeUndefined();
+    expect(reviewInProgress(progress("reviewing", "review_complete"), "active")).toBe(false);
+
+    const instance = agentInstanceFixture({ workspace_id: "", scope: "@user" });
+    const client = new QueryClient();
+    const key = sessionTranscriptOptions(
+      "@user",
+      instance.main_session_id,
+      LOCAL_COMPUTER_ID
+    ).queryKey;
+    const reports = agentInstanceProjectedReportsOptions(instance, LOCAL_COMPUTER_ID);
+    client.setQueryData(reports.queryKey, [
+      {
+        kind: "activity",
+        reason: "delivery_check",
+        id: "delivered",
+        state: "delivered",
+        request_id: "quote",
+        origin_session_id: instance.main_session_id,
+        delivery_state: "done",
+        created_at: "2026-12-18T11:00:00Z",
+      },
+    ]);
+    const data: SessionTranscriptData = progress("reviewing");
+    const first = data.pages[0]!;
+    client.setQueryData(key, {
+      ...data,
+      pages: [
+        {
+          ...first,
+          entries: [
+            {
+              sequence: 0,
+              start_sequence: 0,
+              message: {
+                id: "quote",
+                role: "user",
+                parts: [{ type: "text", text: "Prepare the report" }],
+              },
+            },
+            ...first.entries,
+          ],
+        },
+      ],
+    });
+    const { result } = renderHook(
+      () =>
+        useCompanionActivity({
+          instance,
+          computerId: LOCAL_COMPUTER_ID,
+          readOnly: false,
+          archived: false,
+          session: {
+            id: instance.main_session_id,
+            workspace_id: "",
+            effective_permissions: "auto",
+            activity: {
+              turn_id: "active",
+              elapsed_ms: 2100,
+              elapsed_seconds: 2,
+              idle_seconds: 0,
+              iteration_current: 1,
+              iteration_max: 1,
+            },
+          },
+        }),
+      {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      }
+    );
+    expect(result.current.reviewing).toBe(true);
+    expect(result.current.deliveries[0]?.quote).toBe("Prepare the report");
+    act(() => {
+      client.setQueryData(key, progress("reviewing", "review_complete"));
+    });
+    await waitFor(() => expect(result.current.reviewing).toBe(false));
+  });
+
+  it("Should explain an empty list and disable the menu at Full access", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <CompanionActivitySection
+        activity={{ ...companionActivityFixture, decisions: [] }}
+        checkIns={[]}
+      />,
+      { wrapper: Wrapper }
+    );
+    await user.click(screen.getByRole("button", { name: "Without a question" }));
+    expect(screen.getByText("No decisions yet.")).toBeInTheDocument();
+    rerender(
+      <CompanionActivitySection
+        activity={{ ...companionActivityFixture, fullAccess: true }}
+        checkIns={[]}
+      />
+    );
+    expect(screen.getByText("Full access never asks")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Rule for git push" })).toBeDisabled();
+    rerender(
+      <CompanionActivitySection activity={companionActivityFixture} readOnly checkIns={[]} />
+    );
+    expect(screen.queryByRole("button", { name: "Rule for git push" })).not.toBeInTheDocument();
+  });
+
+  it("Should expose a rule only for a stable subject and preserve redaction", async () => {
+    const user = userEvent.setup();
+    const other = {
+      ...commandDecisionFixture,
+      id: "unstable",
+      subject: undefined,
+      summary: "Request [REDACTED]",
+      raw: { token: "secret-not-for-the-view" },
+    };
+    const change = vi.fn();
+    render(
+      <CompanionActivitySection
+        checkIns={[]}
+        activity={{
+          ...companionActivityFixture,
+          subjects: [],
+          setRule: change,
+          decisions: [...companionActivityFixture.decisions, other],
+        }}
+      />,
+      { wrapper: Wrapper }
+    );
+    await user.click(screen.getByRole("button", { name: "Without a question" }));
+    expect(screen.getByText("Search mail · [REDACTED]")).toBeInTheDocument();
+    expect(screen.getByText("Request [REDACTED]")).toBeInTheDocument();
+    expect(document.body.innerHTML).not.toContain("secret-not-for-the-view");
+    expect(screen.getAllByRole("button", { name: /^Rule for/ })).toHaveLength(2);
+    await user.click(screen.getByRole("button", { name: "Rule for mcp__mail__search" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Always ask for this tool" }));
+    expect(change).toHaveBeenCalledWith("mcp__mail__search", true);
+  });
+
+  it("Should load the next decision page for the same agent and add and remove a command rule", async () => {
+    const instance = agentInstanceFixture();
+    const user = userEvent.setup();
+    const page = Array.from({ length: 50 }, (_, i) => ({
+      ...commandDecisionFixture,
+      id: "row-" + i,
+      instance_id: instance.id,
+      subject: i === 0 ? "command:git push" : undefined,
+    }));
+    const list = vi
+      .spyOn(decisionTransport, "readAutomaticDecisions")
+      .mockImplementation(async (_ref, _computer, cursor) =>
+        cursor
+          ? {
+              decisions: [
+                {
+                  ...commandDecisionFixture,
+                  id: "last",
+                  instance_id: instance.id,
+                  summary: "Final decision",
+                  subject: undefined,
+                  decided_by: "policy",
+                  reason: "permitted",
+                },
+              ],
+              next_cursor: "",
+            }
+          : { decisions: page, next_cursor: "next-page" }
+      );
+    let subjects: string[] = [];
+    const rules = vi
+      .spyOn(decisionTransport, "readAskRules")
+      .mockImplementation(async () => ({ subjects }));
+    const change = vi
+      .spyOn(decisionTransport, "setAgentAskRule")
+      .mockImplementation(async (_ref, _computer, subject, enabled) => {
+        subjects = enabled ? [subject] : [];
+        return { subjects };
+      });
+    function LiveActivity() {
+      const activity = useCompanionActivity({
+        instance,
+        session: {
+          id: instance.main_session_id,
+          effective_permissions: "auto",
+          workspace_id: instance.workspace_id,
+        },
+        computerId: LOCAL_COMPUTER_ID,
+        readOnly: false,
+        archived: false,
+      });
+      return <CompanionActivitySection checkIns={[]} activity={activity} />;
+    }
+    try {
+      render(<LiveActivity />, { wrapper: Wrapper });
+      await user.click(screen.getByRole("button", { name: "Without a question" }));
+      await user.click(await screen.findByRole("button", { name: "Load more decisions" }));
+      expect(await screen.findByText("Final decision")).toBeInTheDocument();
+      expect(screen.getAllByText("Reviewer")).toHaveLength(50);
+      expect(screen.getByText("Rule")).toBeInTheDocument();
+      expect(list).toHaveBeenLastCalledWith(
+        instance,
+        LOCAL_COMPUTER_ID,
+        "next-page",
+        expect.any(AbortSignal)
+      );
+      expect(screen.queryByRole("button", { name: "Load more decisions" })).not.toBeInTheDocument();
+      const trigger = () => screen.getByRole("button", { name: "Rule for git push" });
+      for (const [enabled, name] of [
+        [true, "Always ask for git push"],
+        [false, "Stop asking always"],
+      ] as const) {
+        await waitFor(() => expect(trigger()).toBeEnabled());
+        await user.click(trigger());
+        await user.click(await screen.findByRole("menuitem", { name }));
+        await waitFor(() =>
+          expect(change).toHaveBeenLastCalledWith(
+            instance,
+            LOCAL_COMPUTER_ID,
+            "command:git push",
+            enabled
+          )
+        );
+      }
+      expect(subjects).toEqual([]);
+    } finally {
+      list.mockRestore();
+      rules.mockRestore();
+      change.mockRestore();
+    }
   });
 });

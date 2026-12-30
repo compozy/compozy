@@ -8,6 +8,7 @@ import {
   Alert,
   AlertDescription,
   AlertTitle,
+  Button,
   FormSection,
   Pill,
   RadioCardGroup,
@@ -37,8 +38,7 @@ const EDITS_FILES = new Set<AgentPermissionLevel>(["approve-edits", "auto", "app
 
 export interface AgentPermissionsViewProps {
   agent: AgentPayload;
-  /** The display name of the provider the agent resolves to. */
-  providerName: string;
+  offer?: { accept: () => void; dismiss: () => void };
   /** `""` is nothing set; `null` is a stored value this version doesn't know. */
   level: AgentPermissionLevel | "" | null;
   legacyLevel?: string | null;
@@ -62,30 +62,10 @@ export interface AgentPermissionsViewProps {
 }
 
 function LevelNote({
-  providerName,
   level,
-  reviewer,
   degraded,
-}: Pick<AgentPermissionsViewProps, "providerName" | "reviewer" | "degraded"> & {
-  level: AgentPermissionLevel;
-}) {
+}: Pick<AgentPermissionsViewProps, "degraded"> & { level: AgentPermissionLevel }) {
   const locale = useLocale();
-
-  if (level === "auto" && reviewer === "unavailable") {
-    return (
-      <Alert data-testid="agent-permissions-no-reviewer" variant="warning">
-        <AlertTitle>
-          {m.agent_editors_no_reviewer({ provider: providerName }, { locale })}
-        </AlertTitle>
-        <AlertDescription>
-          {m.agent_editors_fallback_mode(
-            { mode: permissionLabel("approve-edits", locale) },
-            { locale }
-          )}
-        </AlertDescription>
-      </Alert>
-    );
-  }
   if (level === "auto" && degraded) {
     return (
       <Alert data-testid="agent-permissions-degraded" variant="warning">
@@ -140,25 +120,26 @@ function LevelGroup(props: AgentPermissionsViewProps & { alwaysOn: boolean }) {
           "data-testid": "agent-permissions-level-settings",
         },
       ];
-  const levels: RadioCardGroupOption<string>[] = agentPermissionLevels(locale, widerAccess).map(
-    option => ({
-      value: option.value,
-      title: option.label,
-      description: selectedValue === option.value ? option.description : undefined,
-      icon: option.icon,
-      "data-testid": `agent-permissions-level-${option.value}`,
-      badge:
-        alwaysOn && unset && option.value === ALWAYS_ON_DEFAULT_PERMISSION ? (
-          <Pill size="sm" tone="neutral">
-            {m.agent_editors_default({}, { locale })}
-          </Pill>
-        ) : option.value === "auto" && props.reviewer === "unavailable" ? (
-          <Pill size="sm" tone="warning">
-            {m.agent_editors_not_available({}, { locale })}
-          </Pill>
-        ) : undefined,
-    })
-  );
+  const noModel = props.reviewer === "unavailable" || props.degraded;
+  const levels: RadioCardGroupOption<string>[] = agentPermissionLevels(locale, {
+    widerAccess,
+    noModel,
+  }).map(option => ({
+    value: option.value,
+    title: option.label,
+    description:
+      selectedValue === option.value || (option.value === "auto" && (noModel || props.offer))
+        ? option.description
+        : undefined,
+    icon: option.icon,
+    "data-testid": `agent-permissions-level-${option.value}`,
+    badge:
+      alwaysOn && unset && option.value === ALWAYS_ON_DEFAULT_PERMISSION ? (
+        <Pill size="sm" tone="neutral">
+          {m.agent_editors_default({}, { locale })}
+        </Pill>
+      ) : undefined,
+  }));
   return (
     <RadioCardGroup
       aria-label={m.agent_editors_permission_level({}, { locale })}
@@ -205,17 +186,38 @@ const REACH_OPTIONS = (
   },
 ];
 
-export function AgentPermissionsView(props: AgentPermissionsViewProps) {
+function ReviewOffer({
+  offer,
+  readOnly,
+  level,
+  agent,
+}: Pick<AgentPermissionsViewProps, "offer" | "readOnly" | "level" | "agent">) {
   const locale = useLocale();
+  if (!offer || readOnly || level !== "approve-edits" || agent.kind !== "always_on") return null;
+  return (
+    <Alert variant="info">
+      <AlertTitle>{m.agent_editors_policy_offer({}, { locale })}</AlertTitle>
+      <AlertDescription>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" size="sm" variant="secondary" onClick={offer.accept}>
+            {m.agent_editors_policy_accept({}, { locale })}
+          </Button>
+          <Button type="button" size="sm" variant="ghost" onClick={offer.dismiss}>
+            {m.agent_editors_policy_dismiss({}, { locale })}
+          </Button>
+        </div>
+      </AlertDescription>
+    </Alert>
+  );
+}
 
-  const { agent, level, legacyLevel, sessionApproval, readOnly } = props;
-  const alwaysOn = agent.kind === "always_on";
-  const effective = level === "" && alwaysOn ? ALWAYS_ON_DEFAULT_PERMISSION : level;
+function SessionApprovalSection({
+  sessionApproval,
+  readOnly,
+  onSessionApprovalChange,
+}: Pick<AgentPermissionsViewProps, "sessionApproval" | "readOnly" | "onSessionApprovalChange">) {
+  const locale = useLocale();
   const reach = sessionApproval || "children";
-  const levelHelp =
-    effective && EDITS_FILES.has(effective)
-      ? m.agent_editors_applies_to_new_sessions_with_this_agent_because({}, { locale })
-      : m.agent_editors_applies_to_new_sessions_with_this_agent_child({}, { locale });
   const reachOptions: RadioCardGroupOption<"children" | "workspace">[] = REACH_OPTIONS(locale).map(
     option => ({
       value: option.value,
@@ -225,6 +227,34 @@ export function AgentPermissionsView(props: AgentPermissionsViewProps) {
       "data-testid": option.testId,
     })
   );
+  return (
+    <FormSection
+      help={m.agent_editors_only_you_can_change_this_an_agent_cant({}, { locale })}
+      title={m.agent_editors_whose_requests_can_it_answer({}, { locale })}
+    >
+      <RadioCardGroup
+        aria-label={m.agent_editors_approval_reach({}, { locale })}
+        className="flex flex-col"
+        data-testid="agent-permissions-reach"
+        disabled={readOnly}
+        onValueChange={onSessionApprovalChange}
+        options={reachOptions}
+        value={reach}
+      />
+    </FormSection>
+  );
+}
+
+export function AgentPermissionsView(props: AgentPermissionsViewProps) {
+  const locale = useLocale();
+
+  const { agent, level, legacyLevel, readOnly } = props;
+  const alwaysOn = agent.kind === "always_on";
+  const effective = level === "" && alwaysOn ? ALWAYS_ON_DEFAULT_PERMISSION : level;
+  const levelHelp =
+    effective && EDITS_FILES.has(effective)
+      ? m.agent_editors_applies_to_new_sessions_with_this_agent_because({}, { locale })
+      : m.agent_editors_applies_to_new_sessions_with_this_agent_child({}, { locale });
   return (
     <div className="flex min-w-0 flex-col gap-6 py-2" data-testid="agent-permissions-page">
       <EditorHead
@@ -244,31 +274,18 @@ export function AgentPermissionsView(props: AgentPermissionsViewProps) {
               {m.agent_editors_legacy_mode({ mode: legacyLevel }, { locale })}
             </p>
           ) : null}
+          <ReviewOffer agent={agent} level={effective} readOnly={readOnly} offer={props.offer} />
           <LevelGroup {...props} alwaysOn={alwaysOn} />
-          {effective ? (
-            <LevelNote
-              degraded={props.degraded}
-              level={effective}
-              providerName={props.providerName}
-              reviewer={props.reviewer}
-            />
+          {effective && !alwaysOn ? (
+            <LevelNote degraded={props.degraded} level={effective} />
           ) : null}
         </FormSection>
         {alwaysOn ? (
-          <FormSection
-            help={m.agent_editors_only_you_can_change_this_an_agent_cant({}, { locale })}
-            title={m.agent_editors_whose_requests_can_it_answer({}, { locale })}
-          >
-            <RadioCardGroup
-              aria-label={m.agent_editors_approval_reach({}, { locale })}
-              className="flex flex-col"
-              data-testid="agent-permissions-reach"
-              disabled={readOnly}
-              onValueChange={props.onSessionApprovalChange}
-              options={reachOptions}
-              value={reach}
-            />
-          </FormSection>
+          <SessionApprovalSection
+            sessionApproval={props.sessionApproval}
+            readOnly={readOnly}
+            onSessionApprovalChange={props.onSessionApprovalChange}
+          />
         ) : null}
         <PermissionRulesSection
           invalid={props.invalidRule}

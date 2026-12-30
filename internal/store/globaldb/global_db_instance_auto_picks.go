@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/compozy/compozy/internal/agentinstance"
@@ -34,7 +35,16 @@ func pickProposals(data []byte, actions []agentinstance.ActionSnapshot) ([]agent
 	}
 	out := make([]agentinstance.ProposalPayload, 0, len(payload.Proposals))
 	for _, raw := range payload.Proposals {
-		p := agentinstance.ProposalPayload{Title: raw.Title, Body: raw.Body, ItemKeys: raw.ItemKeys}
+		p := agentinstance.ProposalPayload{
+			Title:      raw.Title,
+			Body:       raw.Body,
+			ItemKeys:   raw.ItemKeys,
+			Kind:       raw.Kind,
+			Fact:       raw.Fact,
+			Confidence: raw.Confidence,
+			NextStep:   raw.NextStep,
+			ActionText: raw.ActionText,
+		}
 		for _, action := range actions {
 			if action.ID == raw.Action {
 				p.Action = new(action)
@@ -67,7 +77,7 @@ func autoPickFinishedReport(
 	exec globalSQLExecutor,
 	req *heartbeat.FinishRequest,
 ) ([]agentinstance.Pick, error) {
-	if req.Scheduled || req.Result != "reported" || req.Report == nil || req.Report.Kind != instanceReportProposal {
+	if !canAutoPickReport(req) {
 		return nil, nil
 	}
 	q := sqlcgen.New(exec)
@@ -105,7 +115,8 @@ func autoPickFinishedReport(
 	}
 	picks := []agentinstance.Pick{}
 	for index, p := range proposals {
-		if p.Action == nil || !p.Action.AutoAccept {
+		if p.Action == nil || !p.Action.AutoAccept || len(p.ItemKeys) == 0 ||
+			slices.ContainsFunc(p.ItemKeys, func(key string) bool { return !req.DigestItemKeys[key] }) {
 			continue
 		}
 		skip := autoPickSkip(req, approvedDigest, instance, count)
@@ -202,4 +213,9 @@ func saveAutoPickDecisions(ctx context.Context, q *sqlcgen.Queries, reportID str
 		sqlcgen.UpdateInstanceReportPickDecisionsParams{Payload: string(payload), ID: reportID},
 	)
 	return err
+}
+
+func canAutoPickReport(req *heartbeat.FinishRequest) bool {
+	return !req.Preview && (!req.Scheduled || req.DeliveryMode == heartbeat.CheckModeScheduled) &&
+		req.Result == instanceWakeReportedResult && req.Report != nil && req.Report.Kind == instanceReportProposal
 }

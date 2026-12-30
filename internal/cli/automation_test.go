@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -335,7 +337,10 @@ func TestAutomationSuggestionsResolveWorkspaceAndPreserveStructuredOutput(t *tes
 			_ context.Context,
 			workspaceID string,
 			suggestionID string,
-		) (AutomationSuggestionAcceptanceRecord, error) {
+			job *AutomationJobCreateRequest) (AutomationSuggestionAcceptanceRecord, error) {
+			if job != nil {
+				t.Fatalf("unexpected edit: %+v", job)
+			}
 			if workspaceID != "ws-alpha" || suggestionID != pending.ID {
 				t.Fatalf("AcceptAutomationSuggestion(%q, %q), want ws-alpha/%s", workspaceID, suggestionID, pending.ID)
 			}
@@ -401,6 +406,43 @@ func TestAutomationSuggestionsResolveWorkspaceAndPreserveStructuredOutput(t *tes
 	if workspaceLookups != 3 {
 		t.Fatalf("workspace lookups = %d, want 3 exact command resolutions", workspaceLookups)
 	}
+}
+
+func TestAutomationSuggestionEdit(t *testing.T) {
+	t.Parallel()
+	t.Run("Should send the edited schedule in the acceptance request", func(t *testing.T) {
+		t.Parallel()
+		var edited *AutomationJobCreateRequest
+		deps := newDefaultProfileTestDeps(t, &stubClient{
+			getWorkspaceFn: func(context.Context, string) (WorkspaceDetailRecord, error) {
+				return WorkspaceDetailRecord{Workspace: WorkspaceRecord{ID: "ws-alpha"}}, nil
+			},
+			acceptAutomationSuggestionFn: func(_ context.Context, workspaceID, suggestionID string, job *AutomationJobCreateRequest) (AutomationSuggestionAcceptanceRecord, error) {
+				if workspaceID != "ws-alpha" || suggestionID != "s1" {
+					t.Fatalf("wrong suggestion: %s/%s", workspaceID, suggestionID)
+				}
+				edited = job
+				return AutomationSuggestionAcceptanceRecord{}, nil
+			},
+		})
+		_, _, err := executeRootCommand(
+			t,
+			deps,
+			"automation",
+			"suggestions",
+			"--workspace",
+			"alpha",
+			"accept",
+			"s1",
+			"--job",
+			`{"scope":"workspace","name":"Report","agent_name":"coder","schedule":{"mode":"cron","expr":"0 9 * * 3"}}`,
+			"-o",
+			"json",
+		)
+		if err != nil || edited == nil || edited.Schedule.Expr != "0 9 * * 3" {
+			t.Fatalf("edit = %+v, %v", edited, err)
+		}
+	})
 }
 
 func TestAutomationJobsUpdateScheduleReliability(t *testing.T) {
@@ -1909,8 +1951,103 @@ func TestAutomationRunsCancel(t *testing.T) {
 	})
 }
 
+func TestAutomationAuthorHeaders(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"create job", []string{"jobs", "create", "--scope", "global", "--name", "brief", "--agent", "coder",
+			"--target-kind", "agent_instance", "--schedule", "0 8 * * *", "--prompt", "Report", "--delivery-mode", "act"}},
+		{"update job", []string{"jobs", "update", "job-1", "--prompt", "Review"}},
+		{"create trigger", []string{"triggers", "create", "--scope", "global", "--name", "brief", "--agent", "coder",
+			"--event", "session.stopped", "--prompt", "Report"}},
+		{"update trigger", []string{"triggers", "update", "trigger-1", "--prompt", "Review"}},
+	} {
+		for _, agent := range []string{"", "coder"} {
+			t.Run(tc.name+" with agent "+agent, func(t *testing.T) {
+				t.Parallel()
+				var headers []http.Header
+				daemon := &daemonClient{
+					target: LocalClientTarget("/tmp/compozy.sock"),
+					httpClient: &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+						headers = append(headers, r.Header.Clone())
+						return newHTTPResponse(
+							http.StatusOK,
+							`{"job":{"id":"job-1"},"trigger":{"id":"trigger-1"}}`,
+						), nil
+					})},
+				}
+				deps := newDefaultProfileTestDeps(t, &stubClient{
+					createAutomationJobFn:     daemon.CreateAutomationJob,
+					updateAutomationJobFn:     daemon.UpdateAutomationJob,
+					createAutomationTriggerFn: daemon.CreateAutomationTrigger,
+					updateAutomationTriggerFn: daemon.UpdateAutomationTrigger,
+					getSessionFn:              func(context.Context, string) (SessionRecord, error) { return agentCommandSessionRecord(), nil },
+					getAutomationJobFn:        func(context.Context, string) (JobRecord, error) { return sampleAutomationJobRecord(), nil },
+				})
+				var sessionID string
+				if agent != "" {
+					sessionID = "sess-agent"
+				}
+				deps.getenv = testAgentIdentityEnv(sessionID, agent)
+				args := append([]string{"automation"}, tc.args...)
+				args = append(args, "--json")
+				if _, _, err := executeRootCommand(t, deps, args...); err != nil {
+					t.Fatal(err)
+				}
+				if len(headers) != 1 || headers[0].Get(agentidentity.HeaderAgent) != agent ||
+					headers[0].Get(
+						agentidentity.HeaderSessionID,
+					) != sessionID || headers[0].Get(agentidentity.HeaderShellSession) != sessionID {
+					t.Fatalf("wrong author headers for %s", tc.name)
+				}
+			})
+		}
+	}
+}
+
 func TestScheduledInstanceJobCommands(t *testing.T) {
 	t.Parallel()
+	t.Run("Should warn only for an omitted instance delivery mode", func(t *testing.T) {
+		t.Parallel()
+		var created AutomationJobCreateRequest
+		deps := newDefaultProfileTestDeps(
+			t,
+			&stubClient{
+				createAutomationJobFn: func(_ context.Context, req AutomationJobCreateRequest) (JobRecord, error) {
+					created = req
+					return sampleAutomationJobRecord(), nil
+				},
+			},
+		)
+		args := []string{
+			"automation",
+			"jobs",
+			"create",
+			"--scope",
+			"global",
+			"--name",
+			"brief",
+			"--agent",
+			"coder",
+			"--target-kind",
+			"agent_instance",
+			"--schedule",
+			"0 8 * * *",
+			"--prompt",
+			"Prepare the report.",
+			"--json",
+		}
+		out, stderr, err := executeRootCommand(t, deps, args...)
+		if err != nil || !json.Valid([]byte(out)) || !strings.Contains(stderr, automationpkg.DeliveryModeWarning) {
+			t.Fatalf("omitted mode: %s %s %v", out, stderr, err)
+		}
+		_, stderr, err = executeRootCommand(t, deps, append(args, "--delivery-mode", "act")...)
+		if err != nil || created.DeliveryMode != "act" || strings.Contains(stderr, "v0.10.0") {
+			t.Fatalf("Act mode: %+v %s %v", created, stderr, err)
+		}
+	})
 	t.Run("Should send scheduled instance fields and preserve schedule details on update", func(t *testing.T) {
 		t.Parallel()
 		var created AutomationJobCreateRequest

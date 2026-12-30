@@ -7,6 +7,28 @@ import (
 	"time"
 )
 
+// CmdPaletteCommand is one manifest-authored command before extension namespacing.
+type CmdPaletteCommand struct {
+	ID              string                     `json:"id"`
+	Title           string                     `json:"title"`
+	Section         string                     `json:"section,omitempty"`
+	Icon            string                     `json:"icon"`
+	Profile         string                     `json:"profile,omitempty"`
+	Keywords        []string                   `json:"keywords,omitempty"`
+	Arguments       []CmdPaletteArgument       `json:"arguments,omitempty"`
+	Action          CmdPaletteAction           `json:"action"`
+	Destructive     bool                       `json:"destructive,omitempty"`
+	Confirmation    *CmdPaletteConfirmation    `json:"confirmation,omitempty"`
+	DefaultShortcut string                     `json:"default_shortcut,omitempty"`
+	Execution       *CmdPaletteExecutionPolicy `json:"execution,omitempty"`
+}
+
+// CmdPaletteConfig declares commands and views contributed by an extension.
+type CmdPaletteConfig struct {
+	Commands []CmdPaletteCommand `json:"commands,omitempty"`
+	Views    []CmdPaletteView    `json:"views,omitempty"`
+}
+
 // CmdPaletteConfirmation is required for destructive commands.
 type CmdPaletteConfirmation struct {
 	Title   string `json:"title"`
@@ -182,38 +204,5 @@ type ContextCompactionPayload struct {
 
 // ContextPostCompactPatch annotates observed compaction.
 type ContextPostCompactPatch struct {
-	Labels map[string]string `json:"labels,omitempty"`
-}
-
-// ContextPostCompactPayload is shared by context compaction hooks.
-type ContextPostCompactPayload struct {
-	Event           HookEvent `json:"event"`
-	Timestamp       time.Time `json:"timestamp"`
-	LineageKind     string    `json:"lineage_kind,omitempty"`
-	ParentSessionID string    `json:"parent_session_id,omitempty"`
-	ProfileID       string    `json:"profile_id,omitempty"`
-	SessionID       string    `json:"session_id,omitempty"`
-	SessionName     string    `json:"session_name,omitempty"`
-	SessionType     string    `json:"session_type,omitempty"`
-	AgentName       string    `json:"agent_name,omitempty"`
-	WorkspaceID     string    `json:"workspace_id,omitempty"`
-	Workspace       string    `json:"workspace,omitempty"`
-	WorktreeID      string    `json:"worktree_id,omitempty"`
-	ACPSessionID    string    `json:"acp_session_id,omitempty"`
-	State           string    `json:"state,omitempty"`
-	SoulSnapshotID  string    `json:"soul_snapshot_id,omitempty"`
-	SoulDigest      string    `json:"soul_digest,omitempty"`
-	CreatedAt       time.Time `json:"created_at"`
-	UpdatedAt       time.Time `json:"updated_at"`
-	TurnID          string    `json:"turn_id,omitempty"`
-	CompactionID    string    `json:"compaction_id"`
-	Trigger         string    `json:"trigger"`
-	Status          string    `json:"status,omitempty"`
-	Summary         string    `json:"summary,omitempty"`
-	Error           string    `json:"error,omitempty"`
-}
-
-// ContextPreCompactPatch annotates observed compaction.
-type ContextPreCompactPatch struct {
 	Labels map[string]string `json:"labels,omitempty"`
 }

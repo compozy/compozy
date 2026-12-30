@@ -13,6 +13,7 @@ reload semantics, logs, install trust, publish credentials — live in
 - Ready callback lifecycle
 - Permissions and consent
 - Provide surfaces
+- [Tool approvals and hooks](#tool-approvals-and-hooks)
 - Contributed commands
 - Transcript components
 - Command palette contributions
@@ -325,6 +326,36 @@ remote on another host arrives unchanged.
 
 A `heartbeat.source` item can carry `case_key` and `status`, which feed case tracking. Send them only
 when the request lists them in `features`. Their rules are in `references/agent-definitions.md`.
+
+## Tool approvals and hooks
+
+Declare `approval` in the tool registration. Use `Approval` in Go.
+The build writes `[resources.tools.<handler>.approval]` in the generated manifest.
+For a payment tool with string inputs `memo` and `request_id`, use these options.
+
+```json
+{
+  "approval": {
+    "payment": true,
+    "editable": [{ "path": "/memo", "label": "Memo", "kind": "text" }],
+    "idempotency_key": "/request_id"
+  }
+}
+```
+
+For MCP tools, use `compozy.com/payment`, `compozy.com/editable` and `compozy.com/idempotency_key` in `_meta`.
+A payment needs the operator below Full access. Use JSON Pointers to declared fields.
+Only existing values can change. Choose `text`, `multiline` or `email_list`.
+Never make credentials or the key editable. The service must prevent duplicate effects for the same key.
+
+Use asynchronous hooks to observe these events.
+
+- `permission.reviewed` reports the verdict and reason without the arguments.
+- `approval.held` records a pending action. Read `execution_status` on `approval.executed` for its result.
+- `operation.uncertain` identifies an effect that needs verification.
+- `turn.delivery_checked` reports the delivery state of a request.
+- `agent.instance.content.held` identifies suspicious content that needs a decision.
+- `agent.instance.follow_up.changed` reports a change in a follow-up.
 
 ## Tool Visibility
 

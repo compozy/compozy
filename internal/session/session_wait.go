@@ -195,13 +195,21 @@ func (m *Manager) initializeWaitRegistration(
 		}), true, nil
 	}
 	m.waitRegistry.pin(registration, pinnedEpoch, info.AttentionRevision)
-	if outcome, ready := m.waitRegistry.next(registration); ready {
-		return outcome, true, nil
+	outcome, ready := m.completeWaitSnapshot(registration, info)
+	return outcome, ready, nil
+}
+
+func (m *Manager) completeWaitSnapshot(registration *sessionWaitRegistration, info *Info) (WaitOutcome, bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	prompting := info.Prompting
+	if live := m.sessions[info.ID]; live != nil {
+		live.mu.RLock()
+		defer live.mu.RUnlock()
+		// Prompt admission can supersede the snapshot while Status reads metadata.
+		prompting = prompting || live.isPromptingLocked()
 	}
-	if edge := waitEdgeForBadge(info, BadgeForInfo(info)); waitEdgeMatches(registration.until, edge) {
-		return m.waitRegistry.complete(registration, edge), true, nil
-	}
-	return WaitOutcome{}, false, nil
+	return m.waitRegistry.completeSnapshot(registration, waitEdgeForBadge(info, badgeForInfo(info, prompting)))
 }
 
 func normalizeWaitRequest(
@@ -314,7 +322,32 @@ func (m *Manager) publishWaitBadgeEdge(info *Info, badge Badge) {
 	if m == nil || m.waitRegistry == nil || info == nil {
 		return
 	}
-	m.waitRegistry.publish(strings.TrimSpace(info.ID), waitEdgeForBadge(info, badge))
+	sessionID := strings.TrimSpace(info.ID)
+	if badgeForInfo(info, true) != badge {
+		// A settled snapshot can predate a newer prompt. Order its publication against admission.
+		m.mu.RLock()
+		defer m.mu.RUnlock()
+		if live := m.sessions[sessionID]; live != nil {
+			live.mu.RLock()
+			defer live.mu.RUnlock()
+			if live.isPromptingLocked() {
+				return
+			}
+		}
+	}
+	m.waitRegistry.publish(sessionID, waitEdgeForBadge(info, badge))
+}
+
+// publishPromptOwnershipEdgeLocked orders wait edges with the prompt slot transition.
+func (s *Session) publishPromptOwnershipEdgeLocked(wasPrompting bool) {
+	prompting := s.isPromptingLocked()
+	if s.waitRegistry == nil || prompting == wasPrompting || s.State != StateActive {
+		return
+	}
+	info := s.infoSummaryLocked()
+	if badge := badgeForInfo(info, prompting); badgeForInfo(info, wasPrompting) != badge {
+		s.waitRegistry.publish(info.ID, waitEdgeForBadge(info, badge))
+	}
 }
 
 func (m *Manager) publishWaitSessionGone(info *Info) {

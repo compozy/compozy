@@ -58,7 +58,7 @@ func newCaseListCommand(deps commandDeps) *cobra.Command {
 	var states, sources, agents, workspaces []string
 	var limit int
 	cmd := &cobra.Command{
-		Use:   "list",
+		Use:   cliListVerb,
 		Short: "Find cases by signal, state or agent",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -86,7 +86,7 @@ func newCaseListCommand(deps commandDeps) *cobra.Command {
 				cliUntilKey:            {untilAt},
 				cliCursorKey:           {cursor},
 				listLimitField:         {strconv.Itoa(limit)},
-				"state":                states,
+				cliOutputStateKey:      states,
 				"source":               sources,
 				agentAgentKey:          agents,
 				"workspace_ids":        workspaceIDs,
@@ -109,7 +109,7 @@ func newCaseListCommand(deps commandDeps) *cobra.Command {
 	f.StringVar(&until, cliUntilKey, "", "Updated before a date, a time or a duration such as 24h")
 	f.StringVar(&cursor, cliCursorKey, "", "Continue a case page")
 	f.IntVar(&limit, listLimitField, 50, "Maximum cases per page (1 to 100)")
-	f.StringArrayVar(&states, "state", nil, "Case state; repeat to include several")
+	f.StringArrayVar(&states, cliOutputStateKey, nil, "Case state; repeat to include several")
 	f.StringArrayVar(&sources, "source", nil, "Source ID; repeat to include several")
 	f.StringArrayVar(&agents, agentAgentKey, nil, "Agent name; repeat to include several")
 	f.StringArrayVar(&workspaces, workspaceSkillSource, nil, "Workspace ID, name or path; repeat to include several")

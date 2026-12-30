@@ -811,6 +811,60 @@ func TestManifestFromDescribeResources(t *testing.T) {
 		})
 	}
 
+	t.Run("Should preserve tool approvals through TOML and reject runtime drift", func(t *testing.T) {
+		t.Parallel()
+		input := json.RawMessage(
+			`{"type":"object","properties":{"memo":{"type":"string"},"request_id":{"type":"string"}}}`,
+		)
+		digest, err := toolspkg.SchemaDigest(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		payload := validDescribePayload()
+		payload.Provides = []string{extensionprotocol.CapabilityToolProvider}
+		payload.Tools = []toolspkg.ExtensionToolRuntimeDescriptor{
+			{
+				ID:                "ext__fixture__pay",
+				Handler:           "pay",
+				Risk:              toolspkg.RiskMutating,
+				InputSchema:       input,
+				InputSchemaDigest: digest,
+				Approval: &ToolApproval{
+					Payment:        true,
+					IdempotencyKey: "/request_id",
+					Editable:       []toolspkg.EditableField{{Path: "/memo", Kind: "text", Label: "Memo"}},
+				},
+			},
+		}
+		manifest, err := manifestFromDescribe(&payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := encodeManifestTOML(manifest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		loaded, err := loadManifestTOMLContent("extension.toml", raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		descriptors, err := ResolveManifestToolDescriptors(loaded)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(descriptors) != 1 || !runtimeDescriptorMatches(&descriptors[0], payload.Tools[0]) {
+			t.Fatalf("Unexpected runtime descriptors: %+v", descriptors)
+		}
+		payload.Tools[0].Approval.Editable[0].Path = "/request_id"
+		if manifest.Resources.Tools["pay"].Approval.Editable[0].Path != "/memo" ||
+			runtimeDescriptorMatches(&descriptors[0], payload.Tools[0]) {
+			t.Fatal("A runtime declaration changed the approved input fields.")
+		}
+		if _, err := manifestFromDescribe(&payload); err == nil {
+			t.Fatal("The manifest accepted an editable idempotency key.")
+		}
+	})
+
 	t.Run("Should map every declared resource kind in sorted order", func(t *testing.T) {
 		t.Parallel()
 

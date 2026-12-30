@@ -94,6 +94,9 @@ func (d *Daemon) bootRegistryState(
 		return fmt.Errorf("daemon: verify default profile: %w", err)
 	}
 	state.registry = registry
+	if provider, ok := registry.(instanceRepositoryProvider); ok && state.agentMemory != nil {
+		state.agentMemory.BindLedger(provider.Instances())
+	}
 	d.migrateRemovedGateway(ctx, state)
 
 	if profileStore, ok := registry.(*globaldb.GlobalDB); ok {

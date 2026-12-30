@@ -49,6 +49,7 @@ func (m *Manager) BeginDaemonShutdown(restart bool) {
 		return
 	}
 	m.markDaemonShutdown(restart)
+	m.cancelCheckoutWriterRetries()
 	m.deletedSessions.stop()
 }
 

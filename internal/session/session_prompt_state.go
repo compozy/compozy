@@ -48,6 +48,7 @@ func (s *Session) beginPromptSetupAfter(
 	if s.sideDeleteReserved {
 		return nil, ErrSessionNotActive
 	}
+	wasPrompting := s.isPromptingLocked()
 	if predecessor != "" {
 		if !s.canResumeAfterLocked(predecessor) {
 			return nil, ErrPromptInProgress
@@ -56,6 +57,7 @@ func (s *Session) beginPromptSetupAfter(
 	}
 	proc, err := s.beginExclusivePromptSetupLocked()
 	if err != nil {
+		s.publishPromptOwnershipEdgeLocked(wasPrompting)
 		return nil, err
 	}
 	s.currentTurnID = turnID
@@ -72,6 +74,7 @@ func (s *Session) beginPromptSetupAfter(
 	if s.currentPromptDone == nil {
 		s.currentPromptDone = make(chan struct{})
 	}
+	s.publishPromptOwnershipEdgeLocked(wasPrompting)
 	return proc, nil
 }
 
@@ -300,4 +303,19 @@ func (s *Session) setCurrentPromptDelivery(delivery PromptDelivery) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.currentPromptDelivery = delivery
+}
+
+// CurrentOperatorInstruction reads the active operator message and its origin under one lock.
+func (s *Session) CurrentOperatorInstruction() string {
+	if s == nil {
+		return ""
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	meta := s.currentPromptMeta.Normalize()
+	if s.currentTurnID == "" || s.currentTurnSource != TurnSourceUser || !isOperatorPromptMeta(meta) ||
+		(meta.Origin != nil && meta.Origin.Kind != acp.PromptOriginKindOperator) {
+		return ""
+	}
+	return s.currentPromptMessage
 }

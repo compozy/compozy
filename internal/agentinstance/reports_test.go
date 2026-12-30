@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestSkillDraftBoundary(t *testing.T) {
@@ -191,6 +192,71 @@ func TestProposalPickPrompt(t *testing.T) {
 		)
 		if err == nil || text != "" {
 			t.Fatalf("text=%q err=%v", text, err)
+		}
+	})
+}
+
+func TestProposalPace(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
+	const kind = "stale-session"
+	row := func(i int, outcome string) ProposalOutcome {
+		return ProposalOutcome{
+			ReportID: "report", ProposalIndex: i,
+			Kind:    kind,
+			Outcome: outcome,
+			At:      now.Add(time.Duration(i) * time.Minute),
+		}
+	}
+	t.Run("Should double holds for visible dismissals and cap them at seven days", func(t *testing.T) {
+		t.Parallel()
+		var rows []ProposalOutcome
+		for i, days := range []int{0, 1, 2, 4, 7, 7} {
+			rows = append(rows, row(i, "seen"), row(i, "seen"), row(i, "dismissed"))
+			at := rows[len(rows)-1].At
+			got := ProposalPace(kind, rows, nil, at)
+			if got.Seen != i+1 || days == 0 && got.HeldUntil != nil ||
+				days > 0 && (got.HeldUntil == nil || !got.HeldUntil.Equal(at.Add(time.Duration(days)*24*time.Hour))) {
+				t.Fatalf("dismissal %d: %+v", i+1, got)
+			}
+		}
+	})
+	t.Run("Should exclude hidden rows and reset after a pick or release", func(t *testing.T) {
+		t.Parallel()
+		rows := []ProposalOutcome{
+			row(0, "dismissed"),
+			row(1, "seen"),
+			row(1, "snoozed"),
+			row(1, "dismissed"),
+			row(2, "seen"),
+		}
+		at := now.Add(time.Hour)
+		if got := ProposalPace(kind, rows, nil, at); got.HeldUntil != nil || got.Seen != 2 {
+			t.Fatalf("hidden item counted: %+v", got)
+		}
+		rows = append(rows, row(2, "dismissed"))
+		if got := ProposalPace("another", rows, nil, at); got.HeldUntil != nil || got.Seen != 0 {
+			t.Fatalf("other kind: %+v", got)
+		}
+		release := now.Add(3 * time.Minute)
+		if got := ProposalPace(
+			kind,
+			rows,
+			&release,
+			at,
+		); got.HeldUntil != nil || got.LastHoldEnd == nil ||
+			!got.LastHoldEnd.Equal(release) {
+			t.Fatalf("release: %+v", got)
+		}
+		rows = append(rows, row(3, "seen"), row(3, "picked"), row(4, "seen"), row(4, "dismissed"))
+		if got := ProposalPace(kind, rows, nil, at); got.HeldUntil != nil || got.PickRate != 0.25 {
+			t.Fatalf("pick: %+v", got)
+		}
+		if got := ProposalPace(kind, rows, nil, at.Add(15*24*time.Hour)); got.Seen != 0 {
+			t.Fatalf("expired history: %+v", got)
+		}
+		if got := ProposalSourceKind([]string{"source:mail:42"}); got != "source/mail" {
+			t.Errorf("old proposal kind = %q", got)
 		}
 	})
 }

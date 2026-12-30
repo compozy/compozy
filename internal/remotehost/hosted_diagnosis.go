@@ -58,7 +58,7 @@ func (h *hostedRun) report(ctx context.Context, state string, diagnosis RemoteDi
 		level = slog.LevelWarn
 	}
 	now := time.Now()
-	attrs = append([]any{"state", state}, attrs...)
+	attrs = append([]any{stateField, state}, attrs...)
 	if diagnosis.Code != "" {
 		attrs = append(attrs, "code", diagnosis.Code)
 	}

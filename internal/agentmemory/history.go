@@ -1,6 +1,7 @@
 package agentmemory
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -93,6 +94,38 @@ func (s *Store) History(key Key) ([]Revision, error) {
 	return revisions(dir)
 }
 
+// PruneOutsideHistory keeps deletion records while an agent can still select the old revision.
+// Read each revision once before the database transaction. Hold the document lock through pruning.
+func (s *Store) PruneOutsideHistory(
+	ctx context.Context, key Key, candidates map[string]bool, prune func(map[string]bool) error,
+) error {
+	defer s.lock(key)()
+	dir, err := s.directory(key)
+	if err != nil {
+		return err
+	}
+	history, err := revisions(dir)
+	if err != nil {
+		return err
+	}
+	for _, revision := range history {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		content, err := readFile(filepath.Join(dir, "revisions", revision.ID))
+		if err != nil {
+			return err
+		}
+		for _, line := range lines(content) {
+			delete(candidates, digest(line))
+		}
+		if len(candidates) == 0 {
+			return nil
+		}
+	}
+	return prune(candidates)
+}
+
 func (s *Store) Rollback(key Key, revision string) (Document, error) {
 	return s.rollback(key, revision, false)
 }
@@ -109,7 +142,20 @@ func (s *Store) rollback(key Key, revision string, guardRules bool) (Document, e
 		}
 		for _, item := range history {
 			if item.ID == revision {
-				return readFile(filepath.Join(dir, "revisions", revision))
+				content, err := readFile(filepath.Join(dir, "revisions", revision))
+				if err != nil || !guardRules || s.ledger == nil {
+					return content, err
+				}
+				removed, err := s.ledger.RemovedMemoryDigests(key)
+				if err != nil {
+					return "", err
+				}
+				return join(
+					slices.DeleteFunc(
+						lines(content),
+						func(line string) bool { return !IsRule(line) && slices.Contains(removed, digest(line)) },
+					),
+				), nil
 			}
 		}
 		return "", os.ErrNotExist
@@ -134,5 +180,6 @@ func (s *Store) Retire(key Key, now time.Time) error {
 		}
 		return err
 	}
+	s.refreshIndex(key, dir)
 	return fileutil.SyncDir(filepath.Dir(dir))
 }

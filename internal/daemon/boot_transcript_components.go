@@ -74,6 +74,7 @@ func sessionComponentService(state *bootState) core.SessionComponentService {
 }
 
 type transcriptApprovalDispatcher struct {
+	hosted     tools.ApprovalDispatcher
 	components *components.Service
 	palette    tools.ApprovalDispatcher
 }
@@ -81,8 +82,17 @@ type transcriptApprovalDispatcher struct {
 var _ tools.ApprovalDispatcher = transcriptApprovalDispatcher{}
 
 func (d transcriptApprovalDispatcher) DispatchApproval(
-	ctx context.Context, status tools.ApprovalStatus,
+	ctx context.Context, status *tools.ApprovalStatus,
 ) (json.RawMessage, error) {
+	if status.Origin == tools.ApprovalOriginHostedTool {
+		if d.hosted == nil {
+			return nil, tools.ErrApprovalInvalid
+		}
+		return d.hosted.DispatchApproval(ctx, status)
+	}
+	if status.Origin == tools.ApprovalOriginProviderRequest {
+		return nil, tools.ErrApprovalInvalid
+	}
 	if components.IsComponentApproval(status) {
 		if d.components == nil {
 			return nil, components.ErrActionForbidden

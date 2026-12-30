@@ -3,6 +3,9 @@ package cli
 import "time"
 
 const (
+	cliAddVerb        = "add"
+	cliDoneKey        = "done"
+	cliEvidenceKey    = "evidence"
 	cliDeletedKey     = "deleted"
 	cliSkippedKey     = "skipped"
 	cliUnchangedKey   = "unchanged"

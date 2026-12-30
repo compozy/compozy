@@ -22,6 +22,7 @@ func registerCmdPaletteRoutes(api gin.IRouter, handlers *Handlers) {
 	palette.POST("/commands/:id/invoke", handlers.InvokeCmdPaletteCommand)
 
 	approvals := api.Group("/tools/approvals")
+	approvals.GET("", handlers.ListPendingToolApprovals)
 	approvals.GET("/:id", handlers.GetPendingToolApproval)
 	approvals.POST("/:id/resolve", handlers.ResolvePendingToolApproval)
 	approvals.POST("/:id/cancel", handlers.CancelPendingToolApproval)

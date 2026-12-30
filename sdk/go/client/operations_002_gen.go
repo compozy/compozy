@@ -9,6 +9,52 @@ import (
 	"strings"
 )
 
+// AdoptWorktree Adopt an existing linked worktree
+func (c *Client) AdoptWorktree(ctx context.Context, params AdoptWorktreeParams, body AdoptWorktreeRequest) (*WorktreeResponse, error) {
+	path := "/api/workspaces/{workspace_id}/worktrees/adopt"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out WorktreeResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// AmendLoopNodeParams carries the path, query, and header parameters.
+type AmendLoopNodeParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	RunID       string  `url:"run_id"`
+	NodeID      string  `url:"node_id"`
+	Profile     *string `url:"profile"`
+}
+
+// AmendLoopNode Amend one parked Loop node output
+func (c *Client) AmendLoopNode(ctx context.Context, params AmendLoopNodeParams, body LoopNodeAmendRequest) (*LoopNodeAmendResponse, error) {
+	path := "/api/workspaces/{workspace_id}/loop-runs/{run_id}/nodes/{node_id}/amend"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{run_id}", url.PathEscape(params.RunID))
+	path = strings.ReplaceAll(path, "{node_id}", url.PathEscape(params.NodeID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out LoopNodeAmendResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // AnswerComputerSetupParams carries the path, query, and header parameters.
 type AnswerComputerSetupParams struct {
 	SetupID string `url:"setup_id"`
@@ -392,54 +438,4 @@ type AttachSessionParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	SessionID   string  `url:"session_id"`
 	Profile     *string `url:"profile"`
-}
-
-// AttachSession Attach to a resumable live session
-func (c *Client) AttachSession(ctx context.Context, params AttachSessionParams, body AttachSessionRequest) (*SessionAttachResponse, error) {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/attach"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionAttachResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BatchAgentActivityParams carries the path, query, and header parameters.
-type BatchAgentActivityParams struct {
-	Profile *string `url:"profile"`
-}
-
-// BatchAgentActivity Read activity for up to 100 agent and workspace selections in request order
-func (c *Client) BatchAgentActivity(ctx context.Context, params BatchAgentActivityParams, body AgentActivityBatchRequest) (*AgentActivityBatchResponse, error) {
-	path := "/api/agents/activity"
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out AgentActivityBatchResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BeginSettingsMCPAuthParams carries the path, query, and header parameters.
-type BeginSettingsMCPAuthParams struct {
-	Name        string  `url:"name"`
-	Scope       string  `url:"scope"`
-	WorkspaceID *string `url:"workspace_id"`
-	Profile     *string `url:"profile"`
-	Owner       *string `url:"owner"`
 }

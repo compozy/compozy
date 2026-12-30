@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/agentinstance"
+	"github.com/compozy/compozy/internal/followups"
 )
 
 type InstanceWakeState struct {
@@ -31,17 +32,22 @@ type AdmitRequest struct {
 	MaxConcurrent            int
 }
 type FinishResult struct {
-	Picks   []agentinstance.Pick
-	Changed bool
-	Paused  *agentinstance.Instance
+	FollowUps []followups.Item
+	Picks     []agentinstance.Pick
+	Changed   bool
+	Paused    *agentinstance.Instance
 }
 
 type FinishRequest struct {
-	Duration time.Duration
+	FollowUps      []followups.Check
+	DigestItemKeys map[string]bool
+	SourceFailure  *agentinstance.ReportInput
+	Duration       time.Duration
 	agentinstance.ReadAudit
 	Preview                                                  bool
 	Preferences                                              Preferences
 	Scheduled                                                bool
+	DeliveryMode                                             string
 	Actions                                                  []ActionDecl
 	AuthorityDigest, DefinitionDir                           string
 	AutoAcceptPerDay, QueueCap                               int

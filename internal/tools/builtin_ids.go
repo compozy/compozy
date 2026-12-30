@@ -143,6 +143,10 @@ const (
 	ToolIDSessionSpawn ToolID = "compozy__session_spawn"
 	// ToolIDSessionStop stops one sibling or child session.
 	ToolIDSessionStop ToolID = "compozy__session_stop"
+	// ToolIDApprovalList lists pending actions for the caller and its direct children.
+	ToolIDApprovalList ToolID = "compozy__approval_list"
+	// ToolIDApprovalCancel withdraws one pending action.
+	ToolIDApprovalCancel ToolID = "compozy__approval_cancel"
 	// ToolIDSessionApprove resolves one pending permission request.
 	ToolIDSessionApprove ToolID = "compozy__session_approve"
 	// ToolIDSessionClarifyAnswer resolves one pending clarification request.

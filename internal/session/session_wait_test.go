@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	eventspkg "github.com/compozy/compozy/internal/events"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
@@ -24,6 +25,264 @@ import (
 type waitCallResult struct {
 	outcome WaitOutcome
 	err     error
+}
+
+func TestWaitForBadgeHoldsIdleUntilPromptSlotRelease(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name   string
+		until  []Badge
+		reject bool
+	}{
+		{name: "Should block through setup and execution by default"},
+		{name: "Should block an explicit idle wait through setup and execution", until: []Badge{BadgeIdle}},
+		{name: "Should release an idle wait when setup fails before activity", until: []Badge{BadgeIdle}, reject: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			setupErr := errors.New("turn start rejected")
+			dispatcher := &spyHookDispatcher{}
+			settling := make(chan struct{})
+			releaseSettlement := make(chan struct{})
+			unblockSettlement := sync.OnceFunc(func() { close(releaseSettlement) })
+			hooks := fullHookSet(dispatcher)
+			hooks.Attention = attentionHookFunc(func(
+				ctx context.Context, payload hookspkg.SessionAttentionChangedPayload,
+			) (hookspkg.SessionAttentionChangedPayload, error) {
+				if payload.From != string(BadgeRunning) || payload.To != string(BadgeIdle) {
+					return payload, nil
+				}
+				close(settling)
+				select {
+				case <-releaseSettlement:
+					return payload, nil
+				case <-ctx.Done():
+					return payload, ctx.Err()
+				}
+			})
+			h, session, clock := newWaitTestHarness(t, WithHookSet(hooks))
+			t.Cleanup(unblockSettlement)
+			req := WaitRequest{SessionID: session.ID, Until: tc.until, Timeout: time.Minute}
+			runningReq := WaitRequest{SessionID: session.ID, Until: []Badge{BadgeRunning}, Timeout: time.Minute}
+			beforeSetup := session.Info()
+			runningWait := startBadgeWait(t, h.manager, runningReq)
+			awaitWaitTimerCount(t, clock, 1)
+			var setupWait <-chan waitCallResult
+			dispatcher.dispatchTurnStartFn = func(ctx context.Context, payload hookspkg.TurnStartPayload) (hookspkg.TurnStartPayload, error) {
+				assertWaitPromptActivity(ctx, t, h.manager, session, false)
+				for _, result := range []<-chan waitCallResult{runningWait, startBadgeWait(t, h.manager, runningReq)} {
+					got := awaitWaitCall(t, result)
+					if got.err != nil || got.outcome.Outcome != WaitResultStateReached ||
+						got.outcome.State != BadgeRunning {
+						t.Fatalf("WaitForBadge() = %#v, error = %v, want running during setup", got.outcome, got.err)
+					}
+				}
+				setupWait = startBadgeWait(t, h.manager, req)
+				awaitWaitTimerCount(t, clock, 1)
+				h.manager.publishWaitBadgeEdge(beforeSetup, BadgeIdle)
+				assertWaitsPending(t, h.manager.waitRegistry, session.ID, 1)
+				if tc.reject {
+					return payload, setupErr
+				}
+				return payload, nil
+			}
+			source := make(chan acp.AgentEvent, 1)
+			closeSource := sync.OnceFunc(func() { close(source) })
+			t.Cleanup(closeSource)
+			h.driver.promptHook = func(*fakeProcess, acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				return source, nil
+			}
+
+			output, err := h.manager.Prompt(t.Context(), session.ID, "Read the workspace note")
+			if tc.reject {
+				if !errors.Is(err, setupErr) {
+					t.Fatalf("Prompt() error = %v, want %v", err, setupErr)
+				}
+				assertWaitReachedIdle(t, setupWait)
+				return
+			}
+			if err != nil {
+				t.Fatalf("Prompt() error = %v", err)
+			}
+			assertWaitPromptActivity(t.Context(), t, h.manager, session, true)
+			activeWait := startBadgeWait(t, h.manager, req)
+			awaitWaitTimerCount(t, clock, 2)
+			source <- acp.AgentEvent{Type: acp.EventTypeDone, StopReason: "end_turn"}
+			closeSource()
+			select {
+			case <-settling:
+			case <-time.After(2 * time.Second):
+				t.Fatal("turn did not reach the settlement attention hook")
+			}
+			assertWaitPromptActivity(t.Context(), t, h.manager, session, false)
+			endWait := startBadgeWait(t, h.manager, req)
+			awaitWaitTimerCount(t, clock, 3)
+			assertWaitsPending(t, h.manager.waitRegistry, session.ID, 3)
+			unblockSettlement()
+			collectEvents(t, output)
+			for _, result := range []<-chan waitCallResult{setupWait, activeWait, endWait} {
+				assertWaitReachedIdle(t, result)
+			}
+			health, err := h.manager.GetSessionHealth(t.Context(), session.ID)
+			if err != nil || health.ActivePrompt {
+				t.Fatalf("GetSessionHealth() active prompt = %t, error = %v, want settled", health.ActivePrompt, err)
+			}
+		})
+	}
+
+	t.Run("Should ignore an idle snapshot superseded by prompt setup", func(t *testing.T) {
+		t.Parallel()
+
+		waitCtx := testutil.Context(t)
+		catalog := &waitSnapshotCatalog{
+			recordingSessionCatalog: newRecordingSessionCatalog(),
+			waitCtx:                 waitCtx,
+			snapshotTaken:           make(chan struct{}),
+			resumeSnapshot:          make(chan struct{}),
+		}
+		h, session, clock := newWaitTestHarness(t, WithSessionCatalog(catalog))
+		resumeSnapshot := sync.OnceFunc(func() { close(catalog.resumeSnapshot) })
+		t.Cleanup(resumeSnapshot)
+		result := startBadgeWaitWithContext(waitCtx, t, h.manager, WaitRequest{
+			SessionID: session.ID, Until: []Badge{BadgeIdle}, Timeout: time.Minute,
+		})
+		select {
+		case <-catalog.snapshotTaken:
+		case <-waitCtx.Done():
+			t.Fatalf("wait did not capture the idle snapshot: %v", waitCtx.Err())
+		}
+		if _, err := session.beginExclusivePromptSetup(); err != nil {
+			t.Fatalf("beginExclusivePromptSetup() error = %v", err)
+		}
+		settle := sync.OnceFunc(session.finishPromptSetup)
+		defer settle()
+		resumeSnapshot()
+		awaitWaitTimerCount(t, clock, 1)
+		assertWaitsPending(t, h.manager.waitRegistry, session.ID, 1)
+		settle()
+		assertWaitReachedIdle(t, result)
+	})
+
+	t.Run("Should hold idle until the daemon records turn cancellation", func(t *testing.T) {
+		t.Parallel()
+
+		receipt := make(chan struct{})
+		releaseReceipt := make(chan struct{})
+		dispatcher := &spyHookDispatcher{
+			dispatchEventPreRecordFn: func(_ context.Context, payload hookspkg.EventPreRecordPayload) (hookspkg.EventPreRecordPayload, error) {
+				if payload.RecordType == eventspkg.SessionTurnQuiesced {
+					close(receipt)
+					<-releaseReceipt
+				}
+				return payload, nil
+			},
+		}
+		h, session, clock := newWaitTestHarness(t, WithHookSet(fullHookSet(dispatcher)))
+		unblockReceipt := sync.OnceFunc(func() { close(releaseReceipt) })
+		t.Cleanup(unblockReceipt)
+		source := make(chan acp.AgentEvent)
+		closeSource := sync.OnceFunc(func() { close(source) })
+		t.Cleanup(closeSource)
+		h.driver.promptHook = func(*fakeProcess, acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			return source, nil
+		}
+		h.driver.cancelHook = func(*fakeProcess) error {
+			closeSource()
+			return nil
+		}
+		output, err := h.manager.Prompt(t.Context(), session.ID, "Read the workspace note")
+		if err != nil {
+			t.Fatalf("Prompt() error = %v", err)
+		}
+		turnID := session.CurrentTurnID()
+		if err := h.manager.CancelTurn(t.Context(), session.ID, turnID, CauseUserRequested); err != nil {
+			t.Fatalf("CancelTurn() error = %v", err)
+		}
+		select {
+		case <-receipt:
+		case <-time.After(2 * time.Second):
+			t.Fatal("turn cancellation did not reach the receipt hook")
+		}
+		collectEvents(t, output)
+		assertWaitPromptActivity(t.Context(), t, h.manager, session, false)
+		result := startBadgeWait(t, h.manager, WaitRequest{
+			SessionID: session.ID, Until: []Badge{BadgeIdle}, Timeout: time.Minute,
+		})
+		awaitWaitTimerCount(t, clock, 1)
+		unblockReceipt()
+		assertWaitReachedIdle(t, result)
+	})
+}
+
+type waitSnapshotCatalog struct {
+	*recordingSessionCatalog
+	waitCtx        context.Context
+	snapshotTaken  chan struct{}
+	resumeSnapshot chan struct{}
+}
+
+func (c *waitSnapshotCatalog) SessionAnnotationsByIDs(
+	ctx context.Context, _ []string,
+) (map[string]store.SessionAnnotationEntry, error) {
+	if ctx != c.waitCtx {
+		return nil, nil
+	}
+	close(c.snapshotTaken)
+	select {
+	case <-c.resumeSnapshot:
+		return nil, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func assertWaitsPending(t *testing.T, registry *sessionWaitRegistry, sessionID string, want int) {
+	t.Helper()
+
+	registry.mu.Lock()
+	defer registry.mu.Unlock()
+	waits := registry.bySession[sessionID]
+	if len(waits) != want {
+		t.Fatalf("pending wait registrations = %d, want %d", len(waits), want)
+	}
+	for _, wait := range waits {
+		for _, edge := range wait.edges {
+			if edge.gone || waitEdgeMatches(wait.until, edge) {
+				t.Fatalf("wait has a matching edge before the turn ends: %#v", edge)
+			}
+		}
+	}
+}
+
+func assertWaitPromptActivity(
+	ctx context.Context,
+	t *testing.T,
+	manager *Manager,
+	session *Session,
+	wantActivity bool,
+) {
+	t.Helper()
+
+	info := session.Info()
+	hasActivity := info.Liveness != nil && info.Liveness.Activity != nil && info.Liveness.Activity.TurnID != ""
+	if hasActivity != wantActivity {
+		t.Fatalf("runtime turn activity = %t, want %t", hasActivity, wantActivity)
+	}
+	health, err := manager.GetSessionHealth(ctx, info.ID)
+	if err != nil || !health.ActivePrompt || BadgeForHealth(info, health) != BadgeRunning {
+		t.Fatalf("GetSessionHealth() = %#v, error = %v, want active prompt and running badge", health, err)
+	}
+}
+
+func assertWaitReachedIdle(t *testing.T, wait <-chan waitCallResult) {
+	t.Helper()
+
+	got := awaitWaitCall(t, wait)
+	if got.err != nil || got.outcome.Outcome != WaitResultStateReached || got.outcome.State != BadgeIdle {
+		t.Fatalf("WaitForBadge() = %#v, error = %v, want idle", got.outcome, got.err)
+	}
 }
 
 // TestWaitForBadgeMatchesSnapshotsAndEdges verifies badge waits against current state and subsequent lifecycle transitions.

@@ -43,6 +43,22 @@ export function operatorNoticeText(
   switch (item.detail_source) {
     case "later_return":
       return { title: session_status_back_from_later({}, { locale }), reason: item.detail };
+    case "warning":
+      if (item.action === "review_monthly_budget") {
+        return {
+          title: m.shell_commands_monthly_budget_title({}, { locale }),
+          reason:
+            item.resource === "profile"
+              ? m.shell_commands_monthly_budget_global({}, { locale })
+              : m.shell_commands_monthly_budget_instance({}, { locale }),
+        };
+      }
+      break;
+    case "suspicious_content":
+      return {
+        title: m.shell_commands_held_item_title({}, { locale }),
+        reason: m.shell_commands_held_item_review({}, { locale }),
+      };
     case "heartbeat_authority_unapproved": {
       const match = /^Review the check-in authority block for (.+)\.$/u.exec(item.detail);
       if (match?.[1])

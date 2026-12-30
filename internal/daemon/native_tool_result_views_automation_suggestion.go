@@ -9,20 +9,21 @@ import (
 )
 
 type compactSuggestionRecord struct {
-	ID          string                         `json:"id"`
-	ProfileID   string                         `json:"profile_id"`
-	WorkspaceID string                         `json:"workspace_id"`
-	Source      automationpkg.SuggestionSource `json:"source"`
-	DedupKey    string                         `json:"dedup_key"`
-	Status      automationpkg.SuggestionStatus `json:"status"`
-	Payload     compactJobRecord               `json:"payload"`
-	CreatedAt   time.Time                      `json:"created_at"`
-	ResolvedAt  *time.Time                     `json:"resolved_at,omitempty"`
+	Evidence    []automationpkg.SuggestionEvidence `json:"evidence,omitempty"`
+	ID          string                             `json:"id"`
+	ProfileID   string                             `json:"profile_id"`
+	WorkspaceID string                             `json:"workspace_id"`
+	Source      automationpkg.SuggestionSource     `json:"source"`
+	DedupKey    string                             `json:"dedup_key"`
+	Status      automationpkg.SuggestionStatus     `json:"status"`
+	Payload     compactJobRecord                   `json:"payload"`
+	CreatedAt   time.Time                          `json:"created_at"`
+	ResolvedAt  *time.Time                         `json:"resolved_at,omitempty"`
 }
 
 func compactSuggestion(p *contract.AutomationSuggestionPayload) compactSuggestionRecord {
 	return compactSuggestionRecord{
-		ID:          p.ID,
+		ID: p.ID, Evidence: p.Evidence,
 		ProfileID:   p.ProfileID,
 		WorkspaceID: p.WorkspaceID,
 		Source:      p.Source,

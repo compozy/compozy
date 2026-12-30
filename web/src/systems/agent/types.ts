@@ -1,3 +1,4 @@
+import type { components } from "@compozy/client";
 import type { AgentAppearance } from "@compozy/client-core/identity";
 import type { OperationQuery, OperationRequestBody, OperationResponse } from "@/lib/api-contract";
 
@@ -64,6 +65,7 @@ export type AgentHeartbeatSourceDecl = NonNullable<
 >[number];
 
 export type AgentMemoryDocument = OperationResponse<"getAgentMemory", 200>;
+export type AgentMemoryEntry = NonNullable<AgentMemoryDocument["entries"]>[number];
 export type AgentMemoryBudget = AgentMemoryDocument["budget"];
 export type PutAgentMemoryParams = OperationRequestBody<"putAgentMemory">;
 export type AddAgentMemoryParams = OperationRequestBody<"addAgentMemory">;
@@ -122,9 +124,25 @@ export interface AgentInstancePayload {
   pause_reason: AgentInstancePauseReason;
   /** Empty until the main session exists. */
   main_session_id: string;
+  auto_memory_enabled?: OperationResponse<
+    "listAgentInstances",
+    200
+  >["instances"][number]["auto_memory_enabled"];
   checks_enabled: boolean;
+  follow_ups_enabled?: OperationResponse<
+    "listAgentInstances",
+    200
+  >["instances"][number]["follow_ups_enabled"];
   /** Operator-only: approve this place's eligible skill lessons without review (3 per UTC day). */
   skill_auto_approve?: boolean;
+  monthly_budget?: OperationResponse<
+    "listAgentInstances",
+    200
+  >["instances"][number]["monthly_budget"];
+  global_monthly_budget?: OperationResponse<
+    "listAgentInstances",
+    200
+  >["instances"][number]["global_monthly_budget"];
   daily_budget?: { tokens?: number; usd?: number };
   daily_budget_usage?: {
     day: string;
@@ -223,6 +241,7 @@ export type AgentInstanceReportKind =
   | "interrupted"
   | "rotation_failed"
   | "rotation_deferred"
+  | "delivery_unchecked"
   | "activity";
 
 export type AgentInstanceReportState = "pending" | "reserved" | "delivered" | "indeterminate";
@@ -232,7 +251,10 @@ export type AgentInstanceProposalPick = OperationResponse<"pickAgentInstanceProp
 /** `none`, `picked`, `limit`, `queue_full` or `unapproved`. */
 export type AutoAcceptStatus = string;
 
-export interface AgentInstanceReportProposal {
+export interface AgentInstanceReportProposal extends Pick<
+  components["schemas"]["AgentInstanceProposal"],
+  "action_text" | "fact" | "sources" | "held_until" | "group_key"
+> {
   title: string;
   body: string;
   action?: { id: string; title: string; auto_accept: boolean } | null;
@@ -240,6 +262,9 @@ export interface AgentInstanceReportProposal {
 }
 
 export interface AgentInstanceReport {
+  delivery_state?: string;
+  request_id?: string;
+  origin_session_id?: string;
   id: string;
   kind: AgentInstanceReportKind;
   state: AgentInstanceReportState;

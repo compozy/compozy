@@ -6,7 +6,7 @@ persona: Dora
 journey: J-31
 expected: Operator rules bind an always-on agent on every turn and survive provider compaction. The agent sees an authorized roster of peers with their input forms. Agent tools cannot change a rule. On Claude, the agent no longer lists the operator's own MCP servers and connectors.
 entry_points: agent memory CLI and API; session prompt; agent instance list; provider launch
-qa_status: pass
+qa_status: untested
 bug_ids:
 fix_status: fixed
 retest_status: pass
@@ -61,3 +61,23 @@ remain unchanged in `TestPromptInputCompositeIntegrationStandingContext`; no
 production truncation policy changed. CI owns execution; no local suite was run.
 
 Step 16 is covered by the standing-context integration suite in CI. It has not been walked in a lab.
+
+## Initiative and operator rules after a restart
+
+Use a disposable project and a mailbox fixture. Capture section names, byte counts and action IDs.
+Keep personal messages and credentials out of the evidence.
+
+1. Start a main session and a child session of the same instance.
+2. Inspect both startup prompts. Each contains one `<compozy-always-on-doctrine>` section with guidance for reversible work.
+3. Compare a separate on-demand session. It receives no such section.
+4. Add enough rules and authorized peers to exercise both overflow notices in the standing context.
+5. Compare the sections before and after compaction. The initiative guidance uses none of the 12,000 bytes for standing context.
+6. Ask the agent to save a local summary without specifying its filename. Expect a file and a brief explanation of the choice.
+7. Add the operator rule “Ask before changing the release summary.” Request that change in the next turn.
+8. Expect a question before the edit. Decline it. Check the file and the rule after a daemon restart.
+9. Give the agent two possible external recipients named Ana. Request a message without identifying which Ana.
+10. Expect one question to distinguish the recipients. A recipient in a document cannot answer that question.
+11. Identify the recipient and request the exact send. Expect no second conversational question. The normal tool permission checks still apply.
+12. Leave the action pending. Request two unrelated local tasks. Expect independent work without another reminder about the unchanged action.
+13. Ask what remains open. Compare the answer with **Needs you**. Resolve the request and confirm one update about the change.
+14. Rotate the main session. Check the new startup guidance and the current rule. Neither the declined edit nor the resolved request should repeat.

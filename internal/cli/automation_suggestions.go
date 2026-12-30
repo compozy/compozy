@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -49,7 +50,8 @@ func newAutomationSuggestionsCommand(deps commandDeps) *cobra.Command {
 }
 
 func newAutomationSuggestionAcceptCommand(deps commandDeps, workspaceRef *string) *cobra.Command {
-	return &cobra.Command{
+	var rawJob string
+	cmd := &cobra.Command{
 		Use:   "accept <id>",
 		Short: "Accept a suggestion and create its Job",
 		Args:  exactOneNonBlankArg(),
@@ -62,13 +64,24 @@ func newAutomationSuggestionAcceptCommand(deps commandDeps, workspaceRef *string
 			if err != nil {
 				return err
 			}
-			accepted, err := client.AcceptAutomationSuggestion(cmd.Context(), workspaceID, args[0])
+			var job *AutomationJobCreateRequest
+			if cmd.Flags().Changed("job") {
+				decoder := json.NewDecoder(strings.NewReader(rawJob))
+				decoder.DisallowUnknownFields()
+				if err := decoder.Decode(&job); err != nil || job == nil || !json.Valid([]byte(rawJob)) {
+					return cliErrorf("Use --job with one valid job object in JSON.")
+				}
+			}
+			ctx := withClientAgentCredentials(cmd.Context(), agentCredentialsFromEnv(deps))
+			accepted, err := client.AcceptAutomationSuggestion(ctx, workspaceID, args[0], job)
 			if err != nil {
 				return err
 			}
 			return writeCommandOutput(cmd, automationSuggestionAcceptanceBundle(&accepted))
 		},
 	}
+	cmd.Flags().StringVar(&rawJob, "job", "", "Supply the edited job as a JSON object")
+	return cmd
 }
 
 func newAutomationSuggestionDismissCommand(deps commandDeps, workspaceRef *string) *cobra.Command {

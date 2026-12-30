@@ -48,9 +48,11 @@ function HelpTip({
   className,
   onClick,
   onPointerDown,
+  "aria-describedby": describedBy,
   ...props
 }: HelpTipProps) {
   const [open, setOpen] = React.useState(false);
+  const tooltipId = React.useId();
   const openedByTouch = React.useRef(false);
 
   const handleOpenChange: NonNullable<React.ComponentProps<typeof Tooltip>["onOpenChange"]> = (
@@ -74,6 +76,9 @@ function HelpTip({
         render={
           <button
             aria-label={label}
+            aria-describedby={
+              open ? [describedBy, tooltipId].filter(Boolean).join(" ") : describedBy
+            }
             className={cn(
               // 24px target (WCAG 2.2 SC 2.5.8) around a 14px glyph; the
               // negative block margin keeps it from inflating the label line.
@@ -103,6 +108,8 @@ function HelpTip({
         <CircleHelp aria-hidden="true" className="size-3.5" />
       </TooltipTrigger>
       <TooltipContent
+        role="tooltip"
+        id={tooltipId}
         className="pointer-events-auto max-w-[min(--spacing(72),var(--available-width))] items-start px-3 py-2 text-form-label leading-normal font-normal text-pretty"
         side={side}
       >

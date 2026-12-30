@@ -59,7 +59,11 @@ Consulte [Crie seu primeiro perfil](/docs/profiles/quickstart) para ver um exemp
 
 Antes de editar, use `compozy config path` para confirmar a camada selecionada do usuário, perfil ou workspace. Para valores escalares e listas compatíveis, prefira `compozy config set <path> <value>`. Esse comando usa o mesmo processo de validação e gravação da API de configurações. `config.toml` representa o estado desejado. A geração ativa do daemon representa o estado em execução. `config_apply_records` registra cada alteração de configuração, reconciliação na inicialização e recarga explícita.
 
-Depois de editar arquivos manualmente, use `compozy config reload` para conciliar o estado desejado com a geração ativa. `POST /api/settings/reload` oferece a mesma operação. Os agentes podem consultar o histórico por `compozy config apply-history` ou `GET /api/settings/apply`.
+Somente o operador pode usar `compozy config edit`, `compozy config reload` e `POST /api/settings/reload`.
+O shell de um agente não pode alterar `roles.*`, `agents.always_on.*`, `remote.push.*` ou `tools.terminal.inspection`.
+O shell de um agente pode salvar configurações permitidas sem aplicar outras alterações. Se `applied` for `false`, consulte `next_action`.
+Após uma edição manual, use `compozy config reload` para aplicar as alterações.
+Os agentes podem consultar o histórico com `compozy config apply-history` ou `GET /api/settings/apply`.
 
 Os comandos de consulta ocultam dados sensíveis por padrão. `compozy config show`, `compozy config list` e `compozy config get <path>` substituem os valores dos mapas do MCP e do ambiente por `[redacted]`. Assim, os diagnósticos copiados não expõem credenciais do runtime.
 

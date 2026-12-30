@@ -1,3 +1,4 @@
+import { getAlwaysOnSettings } from "../adapters/settings-always-on-api";
 import { queryOptions } from "@tanstack/react-query";
 
 import { isRemoteComputerId, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
@@ -126,10 +127,10 @@ export function settingsUpdateOptions(restingInterval = SECTION_REFETCH_INTERVAL
   });
 }
 
-export function settingsRolesStatusOptions() {
+export function settingsRolesStatusOptions(workspace?: string) {
   return queryOptions({
-    queryKey: settingsKeys.rolesStatus(),
-    queryFn: ({ signal }) => getRolesStatus(signal),
+    queryKey: settingsKeys.rolesStatus(workspace),
+    queryFn: ({ signal }) => getRolesStatus(signal, workspace),
     staleTime: SECTION_STALE_TIME,
     refetchInterval: SECTION_REFETCH_INTERVAL,
     retry: shouldRetrySettingsQuery,
@@ -412,3 +413,13 @@ export const SETTINGS_QUERY_INTERVALS = {
   restartPollInterval: RESTART_POLL_INTERVAL,
   updateOperationPollInterval: UPDATE_OPERATION_POLL_INTERVAL,
 } as const;
+
+export function settingsAlwaysOnOptions() {
+  return queryOptions({
+    queryKey: settingsKeys.section("always-on"),
+    queryFn: ({ signal }) => getAlwaysOnSettings(signal),
+    staleTime: SECTION_STALE_TIME,
+    refetchInterval: SECTION_REFETCH_INTERVAL,
+    retry: shouldRetrySettingsQuery,
+  });
+}

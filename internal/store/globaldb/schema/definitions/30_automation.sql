@@ -50,10 +50,17 @@ CREATE TABLE automation_jobs (
 		grant_ceiling TEXT NOT NULL DEFAULT '',
 		target_instance_scope TEXT NOT NULL DEFAULT '',
 		expires_at TEXT,
-		delivery_mode TEXT NOT NULL DEFAULT 'check' CHECK (delivery_mode IN ('check', 'report_always')),
+		delivery_mode TEXT NOT NULL DEFAULT 'check' CHECK (delivery_mode IN ('check', 'report_always', 'act')),
 		respect_quiet_window INTEGER NOT NULL DEFAULT 1 CHECK (respect_quiet_window IN (0, 1)),
 		required_reads TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(required_reads) AND json_type(required_reads) = 'array'),
 		failure_limit INTEGER NOT NULL DEFAULT 0 CHECK (failure_limit >= 0),
+		authored_by TEXT NOT NULL DEFAULT '' CHECK (authored_by IN ('', 'operator', 'agent', 'config', 'package')),
+		author_level TEXT NOT NULL DEFAULT '' CHECK (author_level IN ('', 'deny-all', 'approve-reads', 'approve-edits', 'auto', 'approve-all')),
+		author_words_json TEXT NOT NULL DEFAULT '' CHECK (author_words_json = '' OR json_valid(author_words_json)),
+		author_instance_id TEXT NOT NULL DEFAULT '',
+		CHECK (delivery_mode <> 'act' OR (
+			authored_by <> '' AND author_words_json <> '' AND (authored_by <> 'agent' OR author_level <> '')
+		)),
 		CHECK (
 			(scope = 'global' AND workspace_id IS NULL) OR
 			(scope = 'workspace' AND workspace_id IS NOT NULL)
@@ -70,6 +77,7 @@ CREATE TABLE automation_suggestions (
 		payload      TEXT NOT NULL CHECK (json_valid(payload) AND json_type(payload) = 'object'),
 		created_at   TEXT NOT NULL,
 		resolved_at  TEXT,
+		evidence_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(evidence_json) AND json_type(evidence_json) = 'array'),
 		CHECK (
 			(status = 'pending' AND resolved_at IS NULL) OR
 			(status IN ('accepted', 'dismissed') AND resolved_at IS NOT NULL)
@@ -92,7 +100,11 @@ CREATE TABLE automation_runs (
 		ended_at   TEXT,
 		error      TEXT,
 		loop_run_id TEXT REFERENCES loop_runs(id) ON DELETE SET NULL
-	, fire_id TEXT, scheduled_at TEXT, delivery_error TEXT, delivery_error_at TEXT, metadata_json TEXT NOT NULL DEFAULT '{}');
+	, fire_id TEXT, scheduled_at TEXT, delivery_error TEXT, delivery_error_at TEXT, metadata_json TEXT NOT NULL DEFAULT '{}',
+		queue_session_id TEXT,
+		queue_message_id TEXT,
+		turn_id TEXT
+	);
 
 CREATE TABLE "automation_scheduler_state" (
 			job_id                       TEXT PRIMARY KEY,

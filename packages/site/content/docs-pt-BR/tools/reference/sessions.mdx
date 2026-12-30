@@ -11,6 +11,28 @@ Entradas em negrito são obrigatórias. A aprovação considera `approve-reads` 
 
 Os títulos e as descrições vêm do catálogo em inglês do daemon.
 
+## `compozy__approval_cancel`
+
+**Cancel a pending approval**
+
+Cancel one held action for your session or a session you started.
+
+- Risco · `mutating`
+- Aprovação · obrigatória
+- Entradas · **`approval_id`**
+- CLI · `compozy tool info compozy__approval_cancel`
+
+## `compozy__approval_list`
+
+**List pending approvals**
+
+List held actions for your session and the sessions you started.
+
+- Risco · `read`
+- Aprovação · automática
+- Entradas · Nenhuma
+- CLI · `compozy tool info compozy__approval_list`
+
 ## `compozy__monitor_cancel`
 
 **Monitor Cancel**
@@ -59,11 +81,11 @@ Send one sanitized, rate-limited notification from the bound session to live ope
 
 **Session Approve**
 
-Resolve one pending permission request on an authorized session. Use only the offered decisions. For a reach question, allow-session covers one place. It approves the displayed action once. Rejection blocks that place for the requesting session. A timeout stores no decision.
+Use approval_id and allow-once or reject-once for a held action of a direct child within your permissions. Resolve one pending permission request on an authorized session. Use only the offered decisions. For a reach question, allow-session covers one place. It approves the displayed action once. Rejection blocks that place for the requesting session. A timeout stores no decision.
 
 - Risco · `mutating`
 - Aprovação · obrigatória
-- Entradas · **`decision`**, **`request_id`**, **`session_id`**
+- Entradas · `approval_id`, **`decision`**, `request_id`, `session_id`
 - CLI · `compozy tool info compozy__session_approve`
 
 ## `compozy__session_archive`

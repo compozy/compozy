@@ -85,7 +85,7 @@ func (r *InstanceRepo) markSeen(
 			}
 			if !cancelStopped {
 				if err := q.MarkVisibleProposalsSeen(ctx, sqlcgen.MarkVisibleProposalsSeenParams{
-					InstanceID: instance, SeenAt: store.FormatTimestamp(at),
+					InstanceID: instance, SeenAt: store.FormatTimestamp(at), PaceTime: at.UnixMicro(),
 				}); err != nil {
 					return err
 				}

@@ -1,6 +1,7 @@
 package automation
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -457,6 +458,32 @@ func TestIsAutomationID(t *testing.T) {
 
 func TestJobValidate(t *testing.T) {
 	t.Parallel()
+	t.Run("Should restrict Act mode to schedules with an instance and an instruction", func(t *testing.T) {
+		t.Parallel()
+		job := testJob(AutomationScopeGlobal, "weekly", "")
+		job.TargetKind = TargetKindAgentInstance
+		legacy := WithDeliveryDefault(job, job)
+		if legacy.DeliveryMode != "check" || legacy.Warning != DeliveryModeWarning {
+			t.Fatalf("missing mode: %+v", legacy)
+		}
+		job.DeliveryMode = DeliveryModeAct
+		if err := job.Validate("job"); err != nil || WithDeliveryDefault(job, job).Warning != "" {
+			t.Fatalf("Act: %v", err)
+		}
+		job.Prompt = " "
+		if err := job.Validate("job"); err == nil {
+			t.Fatal("accepted Act without an instruction")
+		}
+		job.Prompt = "Prepare the report."
+		job.TargetKind = TargetKindAgent
+		if err := job.Validate("job"); err == nil {
+			t.Fatal("accepted Act without an instance")
+		}
+		trigger := Trigger{DeliveryMode: DeliveryModeAct, Event: "webhook"}
+		if err := trigger.Validate("trigger"); !errors.Is(err, ErrActRequiresSchedule) {
+			t.Fatalf("Act trigger: %v", err)
+		}
+	})
 
 	job := Job{
 		Scope:       AutomationScopeWorkspace,

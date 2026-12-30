@@ -7,6 +7,204 @@ import (
 	"time"
 )
 
+// RemoveComputerResponse is a daemon API value.
+type RemoveComputerResponse struct {
+	Removed   bool   `json:"removed"`
+	Uninstall string `json:"uninstall"`
+}
+
+// RemoveDiscoveredWorktreeRequest is a daemon API value.
+type RemoveDiscoveredWorktreeRequest struct {
+	Path        string `json:"path"`
+	Force       bool   `json:"force,omitempty"`
+	ExpectStale bool   `json:"expect_stale,omitempty"`
+}
+
+// RemoveWorktreesRequest is a daemon API value.
+type RemoveWorktreesRequest struct {
+	Targets      []WorktreeRemovalTarget `json:"targets"`
+	Force        bool                    `json:"force,omitempty"`
+	DeleteBranch bool                    `json:"delete_branch,omitempty"`
+	DryRun       bool                    `json:"dry_run,omitempty"`
+}
+
+// RemoveWorktreesResponse is a daemon API value.
+type RemoveWorktreesResponse struct {
+	DryRun  bool                    `json:"dry_run"`
+	Results []WorktreeRemovalResult `json:"results"`
+}
+
+// RenameProfilePlan is a daemon API value.
+type RenameProfilePlan struct {
+	Revision          string             `json:"revision"`
+	MachineFolders    []string           `json:"machine_folders"`
+	RepoCandidates    []ProfileFolderRef `json:"repo_candidates"`
+	DormantPlacements []ProfilePlacement `json:"dormant_placements"`
+	VaultRefRewrites  int                `json:"vault_ref_rewrites"`
+}
+
+// RenameProfileRequest is a daemon API value.
+type RenameProfileRequest struct {
+	NewName      string   `json:"new_name"`
+	Repos        []string `json:"repos,omitempty"`
+	PlanRevision string   `json:"plan_revision"`
+}
+
+// RenameProfileResponse is a daemon API value.
+type RenameProfileResponse struct {
+	Renamed           bool                       `json:"renamed"`
+	RepoResults       []ProfileRepoRenameOutcome `json:"repo_results"`
+	DormantPlacements []ProfilePlacement         `json:"dormant_placements"`
+}
+
+// RenameSessionFolderRequest is a daemon API value.
+type RenameSessionFolderRequest struct {
+	Name string `json:"name"`
+}
+
+// RenameSessionRequest is a daemon API value.
+type RenameSessionRequest struct {
+	Name string `json:"name"`
+}
+
+// RenameWorkspaceFolderRequest is a daemon API value.
+type RenameWorkspaceFolderRequest struct {
+	Name string `json:"name"`
+}
+
+// RenderExtensionComponentRequest is a daemon API value.
+type RenderExtensionComponentRequest struct {
+	Component string          `json:"component"`
+	Props     json.RawMessage `json:"props"`
+	Workspace string          `json:"workspace,omitempty"`
+}
+
+// RenderExtensionComponentResponse is a daemon API value.
+type RenderExtensionComponentResponse struct {
+	Component string `json:"component"`
+	Block     Block  `json:"block"`
+	Nodes     int    `json:"nodes"`
+	Bytes     int    `json:"bytes"`
+}
+
+// ReopenRequest is a daemon API value.
+type ReopenRequest struct {
+	SessionID *string `json:"session_id,omitempty"`
+}
+
+// ReorderSessionFoldersRequest is a daemon API value.
+type ReorderSessionFoldersRequest struct {
+	FolderIDs []string `json:"folder_ids"`
+}
+
+// ReorderSessionsRequest is a daemon API value.
+type ReorderSessionsRequest struct {
+	FolderID   string   `json:"folder_id,omitempty"`
+	Pinned     bool     `json:"pinned,omitempty"`
+	SessionIDs []string `json:"session_ids"`
+}
+
+// ReorderWorkspaceFoldersRequest is a daemon API value.
+type ReorderWorkspaceFoldersRequest struct {
+	FolderIDs []string `json:"folder_ids"`
+}
+
+// ReorderWorkspacesRequest is a daemon API value.
+type ReorderWorkspacesRequest struct {
+	FolderID     string   `json:"folder_id,omitempty"`
+	WorkspaceIDs []string `json:"workspace_ids"`
+}
+
+// ReplaceSessionInputRequest is a daemon API value.
+type ReplaceSessionInputRequest struct {
+	Text           string `json:"text"`
+	MessageID      string `json:"message_id"`
+	IdempotencyKey string `json:"idempotency_key"`
+}
+
+// ReplyCursor is a daemon API value.
+type ReplyCursor struct {
+	WatchID      string `json:"watch_id"`
+	LastRevision int64  `json:"last_revision"`
+}
+
+// ReplySource is a daemon API value.
+type ReplySource struct {
+	SessionID   string `json:"session_id"`
+	WorkspaceID string `json:"workspace_id"`
+	ProfileID   string `json:"profile_id"`
+	AgentName   string `json:"agent_name"`
+	Title       string `json:"title"`
+}
+
+// ReplyWatchPayload is a daemon API value.
+type ReplyWatchPayload struct {
+	ID              string    `json:"id"`
+	TargetSessionID string    `json:"target_session_id"`
+	MessageID       string    `json:"message_id"`
+	State           string    `json:"state"`
+	CreatedAt       time.Time `json:"created_at"`
+}
+
+// ReplyWatchRefPayload is a daemon API value.
+type ReplyWatchRefPayload struct {
+	ID    string `json:"id"`
+	State string `json:"state"`
+}
+
+// RequiredReadSpec is a daemon API value.
+type RequiredReadSpec struct {
+	ID              string            `json:"id"`
+	Tool            string            `json:"tool"`
+	ExpectedArgs    map[string]string `json:"expected_args,omitempty"`
+	RequireComplete *bool             `json:"require_complete,omitempty"`
+}
+
+// RerunLoopRequest is a daemon API value.
+type RerunLoopRequest struct {
+	FromNode  string `json:"from_node"`
+	ItemIndex *int   `json:"item_index,omitzero"`
+	Reason    string `json:"reason,omitempty"`
+	RequestID string `json:"request_id,omitempty"`
+}
+
+// RerunLoopResponse is a daemon API value.
+type RerunLoopResponse struct {
+	RunID            string   `json:"run_id"`
+	Generation       int64    `json:"generation"`
+	ParentGeneration int64    `json:"parent_generation"`
+	RerunNodes       []string `json:"rerun_nodes"`
+	Carried          int      `json:"carried"`
+	Replayed         bool     `json:"replayed,omitzero"`
+}
+
+// Resolution is a daemon API value.
+type Resolution struct {
+	Requested Speed            `json:"requested"`
+	Status    ResolutionStatus `json:"status"`
+	Reason    ResolutionReason `json:"reason,omitempty"`
+}
+
+// ResolutionReason is a daemon API value.
+type ResolutionReason string
+
+// ResolutionStatus is a daemon API value.
+type ResolutionStatus string
+
+// ResolveOperationRequest is a daemon API value.
+type ResolveOperationRequest struct {
+	Sent *bool `json:"sent"`
+}
+
+// ResolveSessionComponentRequest is a daemon API value.
+type ResolveSessionComponentRequest struct {
+	EntryKey   string          `json:"entry_key"`
+	FenceIndex int64           `json:"fence_index"`
+	NodePath   string          `json:"node_path"`
+	Component  string          `json:"component"`
+	Props      json.RawMessage `json:"props"`
+}
+
 // ResolveSessionComponentResponse is a daemon API value.
 type ResolveSessionComponentResponse struct {
 	Record SessionComponentRecord `json:"record"`
@@ -14,7 +212,9 @@ type ResolveSessionComponentResponse struct {
 
 // ResolveToolApprovalRequest is a daemon API value.
 type ResolveToolApprovalRequest struct {
-	Decision ApprovalOutcome `json:"decision"`
+	Edits    map[string]json.RawMessage `json:"edits,omitempty"`
+	Note     string                     `json:"note,omitempty"`
+	Decision ApprovalOutcome            `json:"decision"`
 }
 
 // ResolveWorkspaceRequest is a daemon API value.
@@ -234,214 +434,3 @@ type RoleFallbackStatus struct {
 
 // RoleResolutionMode is a daemon API value.
 type RoleResolutionMode string
-
-// RoleStatus is a daemon API value.
-type RoleStatus struct {
-	Role            string                    `json:"role"`
-	Enabled         bool                      `json:"enabled"`
-	ResolutionMode  RoleResolutionMode        `json:"resolution_mode"`
-	Agent           *string                   `json:"agent"`
-	Provider        *string                   `json:"provider"`
-	Model           *string                   `json:"model"`
-	ReasoningEffort *string                   `json:"reasoning_effort"`
-	Speed           *Speed                    `json:"speed"`
-	ACPOptions      []AgentACPOptionSelection `json:"acp_options"`
-	Timeout         *string                   `json:"timeout,omitzero"`
-	FallbackChain   []RoleFallbackStatus      `json:"fallback_chain"`
-	Provenance      map[string]string         `json:"provenance"`
-	Diagnostics     []RoleDiagnostic          `json:"diagnostics"`
-}
-
-// RoleStatusResponse is a daemon API value.
-type RoleStatusResponse struct {
-	Role RoleStatus `json:"role"`
-}
-
-// RolesResponse is a daemon API value.
-type RolesResponse struct {
-	Roles []RoleStatus `json:"roles"`
-}
-
-// RootLabelChange is a daemon API value.
-type RootLabelChange struct {
-	ExpectedRevision string   `json:"expected_revision"`
-	CatalogRevision  string   `json:"catalog_revision"`
-	Add              []string `json:"add,omitzero"`
-	Remove           []string `json:"remove,omitzero"`
-	ClearGroup       string   `json:"clear_group,omitzero"`
-}
-
-// RootLabels is a daemon API value.
-type RootLabels struct {
-	RootID          string   `json:"root_id"`
-	Revision        string   `json:"revision"`
-	CatalogRevision string   `json:"catalog_revision"`
-	LabelIDs        []string `json:"label_ids"`
-}
-
-// RosterNode is a daemon API value.
-type RosterNode struct {
-	Generation        int               `json:"generation"`
-	NodeID            NodeID            `json:"node_id"`
-	ItemIndex         int               `json:"item_index"`
-	State             NodeState         `json:"state"`
-	Attempt           int               `json:"attempt"`
-	Attempts          []NodeAttemptView `json:"attempts"`
-	NextRetryAt       *time.Time        `json:"next_retry_at,omitempty"`
-	ChildLoopRunID    string            `json:"child_loop_run_id,omitempty"`
-	Cancellation      *NodeCancellation `json:"cancellation,omitzero"`
-	StartedAt         *time.Time        `json:"started_at,omitempty"`
-	EndedAt           *time.Time        `json:"ended_at,omitempty"`
-	SessionID         string            `json:"session_id,omitempty"`
-	LatestExecutionID string            `json:"latest_execution_id,omitempty"`
-	Usage             *NodeUsage        `json:"usage,omitzero"`
-}
-
-// RosterPage is a daemon API value.
-type RosterPage struct {
-	RunID         RunID          `json:"run_id"`
-	LoopName      string         `json:"loop_name"`
-	RunStatus     Status         `json:"run_status"`
-	Nodes         []RosterNode   `json:"nodes"`
-	FanoutRollups []FanoutRollup `json:"fanout_rollups"`
-	NextCursor    string         `json:"next_cursor,omitempty"`
-}
-
-// RouteIntent is a daemon API value.
-// RouteIntent preserves its custom JSON wire representation.
-type RouteIntent = json.RawMessage
-
-// RouteKind is a daemon API value.
-type RouteKind string
-
-// RouteSpec is a daemon API value.
-type RouteSpec struct {
-	When string `json:"when"`
-	To   NodeID `json:"to"`
-}
-
-// Row is a daemon API value.
-type Row struct {
-	ID          string            `json:"id"`
-	Title       string            `json:"title"`
-	Subtitle    string            `json:"subtitle,omitempty"`
-	Icon        string            `json:"icon,omitempty"`
-	Badge       *ViewBadge        `json:"badge,omitempty"`
-	Keywords    []string          `json:"keywords,omitempty"`
-	Accessories []string          `json:"accessories,omitempty"`
-	Detail      *DetailBody       `json:"detail,omitempty"`
-	Actions     []RowAction       `json:"actions,omitempty"`
-	Requires    map[string]string `json:"requires,omitempty"`
-	Fallback    string            `json:"fallback,omitempty"`
-}
-
-// RowAction is a daemon API value.
-type RowAction struct {
-	Title        string            `json:"title"`
-	Icon         string            `json:"icon,omitempty"`
-	Section      string            `json:"section,omitempty"`
-	Primary      bool              `json:"primary,omitempty"`
-	Destructive  bool              `json:"destructive,omitempty"`
-	Confirmation *Confirmation     `json:"confirmation,omitempty"`
-	Shortcut     string            `json:"shortcut,omitempty"`
-	Action       *Action           `json:"action,omitempty"`
-	Handler      string            `json:"handler,omitempty"`
-	SubmitForm   bool              `json:"submit_form,omitempty"`
-	Requires     map[string]string `json:"requires,omitempty"`
-	Fallback     string            `json:"fallback,omitempty"`
-}
-
-// RunArtifact is a daemon API value.
-type RunArtifact struct {
-	Name         string               `json:"name"`
-	Output       string               `json:"output,omitempty"`
-	Ref          string               `json:"ref,omitempty"`
-	Availability ArtifactAvailability `json:"availability"`
-}
-
-// RunEventKind is a daemon API value.
-type RunEventKind string
-
-// RunID is a daemon API value.
-type RunID string
-
-// RunLoopRequest is a daemon API value.
-type RunLoopRequest struct {
-	Inputs          map[string]any `json:"inputs,omitempty"`
-	ParentLoopRunID string         `json:"parent_loop_run_id,omitempty"`
-	ConfigOverrides *LoopConfig    `json:"config_overrides,omitzero"`
-}
-
-// RunLoopResponse is a daemon API value.
-type RunLoopResponse struct {
-	Run    *LoopRunPayload  `json:"run,omitzero"`
-	DryRun *LoopPlanPayload `json:"dry_run,omitzero"`
-	WebURL string           `json:"web_url,omitempty"`
-}
-
-// RunOutcome is a daemon API value.
-type RunOutcome struct {
-	Status     Status    `json:"status"`
-	Cause      string    `json:"cause"`
-	ActorKind  string    `json:"actor_kind,omitempty"`
-	ActorRef   string    `json:"actor_ref,omitempty"`
-	ReasonCode string    `json:"reason_code,omitempty"`
-	NodeID     NodeID    `json:"node_id,omitempty"`
-	Message    string    `json:"message,omitempty"`
-	At         time.Time `json:"at"`
-}
-
-// RunPayload is a daemon API value.
-type RunPayload struct {
-	WorkspaceID     *string        `json:"workspace_id,omitempty"`
-	Attribution     string         `json:"attribution"`
-	ID              string         `json:"id"`
-	ProfileID       string         `json:"profile_id"`
-	ProfileName     string         `json:"profile_name"`
-	ProfileColor    string         `json:"profile_color,omitempty"`
-	ProfileIcon     string         `json:"profile_icon,omitempty"`
-	JobID           string         `json:"job_id,omitempty"`
-	TriggerID       string         `json:"trigger_id,omitempty"`
-	SessionID       string         `json:"session_id,omitempty"`
-	TaskID          string         `json:"task_id,omitempty"`
-	TaskRunID       string         `json:"task_run_id,omitempty"`
-	LoopRunID       string         `json:"loop_run_id,omitempty"`
-	FireID          string         `json:"fire_id,omitempty"`
-	Status          RunStatus      `json:"status"`
-	Attempt         int            `json:"attempt"`
-	ScheduledAt     *time.Time     `json:"scheduled_at,omitempty"`
-	StartedAt       *time.Time     `json:"started_at,omitempty"`
-	EndedAt         *time.Time     `json:"ended_at,omitempty"`
-	Error           string         `json:"error,omitempty"`
-	DeliveryError   string         `json:"delivery_error,omitempty"`
-	DeliveryErrorAt *time.Time     `json:"delivery_error_at,omitempty"`
-	Metadata        map[string]any `json:"metadata,omitempty"`
-}
-
-// RunResponse is a daemon API value.
-type RunResponse struct {
-	Run RunPayload `json:"run"`
-}
-
-// RunSessionComponentActionRequest is a daemon API value.
-type RunSessionComponentActionRequest struct {
-	ViewSession  string `json:"view_session,omitempty"`
-	Revision     string `json:"revision,omitempty"`
-	DraftVariant string `json:"draft_variant,omitempty"`
-}
-
-// RunSessionComponentActionResponse is a daemon API value.
-type RunSessionComponentActionResponse struct {
-	Result SessionComponentActionResult `json:"result"`
-}
-
-// RunStatus is a daemon API value.
-type RunStatus string
-
-// RunUsage is a daemon API value.
-type RunUsage struct {
-	Tokens        int64   `json:"tokens"`
-	CostUSD       float64 `json:"cost_usd,omitzero"`
-	BudgetUsedPct float64 `json:"budget_used_pct,omitzero"`
-	Duration      string  `json:"duration,omitempty"`
-}

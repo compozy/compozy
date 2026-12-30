@@ -18,12 +18,14 @@ import (
 	"bytes"
 
 	"github.com/charmbracelet/x/xpty"
+	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/core"
 	apitestutil "github.com/compozy/compozy/internal/api/testutil"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/heartbeat"
 	"github.com/compozy/compozy/internal/heartbeat/source"
+	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
@@ -870,11 +872,24 @@ func TestAgentMemoryLanguage(t *testing.T) {
 }
 
 func TestAgentMemoryCommands(t *testing.T) {
+	t.Run("Should identify learned notes in the archive", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		raw := json.RawMessage(`{"content":"note","entries":[{"text":"note","entry_digest":"abc",` +
+			`"learned":true,"session_id":"session-a","turn_id":"turn-b"}]}`)
+		got, err := agentMemoryBundle(agentMemoryArchiveOperation, raw).human()
+		if err != nil || !strings.Contains(got, "abc note (origem na sessão session-a, turno turn-b)") {
+			t.Fatalf("archive = %q, error = %v", got, err)
+		}
+	})
 	for _, tc := range []struct {
 		name, method, suffix, body string
 		args                       []string
 	}{
+		{"shell rule", "POST", "/entries", `"kind":"rule"`, []string{"add", "triage", "use tests", "--kind", "rule"}},
 		{"inspect", "GET", "", "", []string{"inspect", "triage"}},
+		{"archive", "GET", "/archive", "", []string{"archive", "triage"}},
+		{"edit", "PATCH", "/entries/abc", `"text":"updated"`, []string{"edit", "triage", "abc", "updated"}},
+		{"forget", "DELETE", "/entries/abc", "", []string{"forget", "triage", "abc"}},
 		{"add", "POST", "/entries", "remember", []string{"add", "triage", "remember", "--until", "2026-12-01"}},
 		{"replace", "PATCH", "/entries", "replacement", []string{"replace", "triage", "match", "replacement"}},
 		{"remove", "DELETE", "/entries", "match", []string{"remove", "triage", "match"}},
@@ -887,6 +902,11 @@ func TestAgentMemoryCommands(t *testing.T) {
 		t.Run("Should send "+tc.name+" through the daemon client", func(t *testing.T) {
 			t.Parallel()
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tc.name == "shell rule" && (r.Header.Get(agentidentity.HeaderSessionID) != "session" ||
+					r.Header.Get(agentidentity.HeaderShellSession) != "session" ||
+					r.Header.Get(agentidentity.HeaderAgent) != "triage") {
+					t.Error("memory request lost the agent identity or shell marker")
+				}
 				if r.Method != tc.method || r.URL.Path != "/api/agents/triage/memory"+tc.suffix ||
 					r.URL.Query().Get("workspace") != "checkout-api" {
 					t.Errorf("unexpected request %s %s", r.Method, r.URL)
@@ -924,6 +944,18 @@ func TestAgentMemoryCommands(t *testing.T) {
 			stub := &stubClient{}
 			withWorkspaceResolution(stub)
 			deps := newTestDeps(t, &memoryHTTPClient{stubClient: stub, transport: transport})
+			if tc.name == "shell rule" {
+				stub.getSessionFn = func(_ context.Context, id string) (SessionRecord, error) {
+					if id != "session" {
+						t.Fatalf("unexpected session lookup %q", id)
+					}
+					return SessionRecord{
+						ID: "session", ProfileID: store.DefaultProfileID, AgentName: "triage",
+						State: session.StateActive, WorkspaceID: "checkout-api",
+					}, nil
+				}
+				deps.getenv = testAgentIdentityEnv("session", "triage")
+			}
 			args := append([]string{"agent", "memory"}, tc.args...)
 			if tc.name == "write" || tc.name == "validate" {
 				path := filepath.Join(t.TempDir(), "MEMORY.md")

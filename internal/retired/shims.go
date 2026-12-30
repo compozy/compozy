@@ -27,6 +27,16 @@ func public(id, removal, replacement string, files ...string) Shim {
 func publicShims() []Shim {
 	earlier := []Shim{
 		public(
+			"automation-delivery-mode-default",
+			"v0.10.0",
+			"Set delivery_mode to act, check or report_always.",
+			"internal/automation/job_author.go",
+			"internal/cli/automation_job_create.go",
+			"internal/api/core/automation.go",
+			"internal/daemon/native_automation_tools.go",
+			"internal/extension/host_api_automation.go",
+		),
+		public(
 			"cli-local-prompt-operator",
 			"v0.8.22",
 			"Use compozy session prompt --from-session auto in a managed session.",
@@ -69,6 +79,8 @@ func publicShims() []Shim {
 
 func publicShimsForV010() []Shim {
 	return []Shim{
+		public("triage-proposal-envelope", "v0.10.0", "Supply kind, fact and next_step for each proposal.",
+			"internal/heartbeat/triage_reply.go"),
 		public("swarm-progress", "v0.10.0", "Use Overview or the member view.",
 			"extensions/swarm/panel_progress.go", "extensions/swarm/tools.go"),
 		public("extension-environment", "v0.10.0", "Bind required variables before enabling the extension.",

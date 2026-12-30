@@ -185,6 +185,10 @@ func (s *CheckService) pollSourceTarget(
 	if err := ctx.Err(); err != nil {
 		return CheckResult{}, err
 	}
+	batch, err = s.screenSources(ctx, state.InstanceID, batch, dry)
+	if err != nil {
+		return s.sourceCheckFailure(ctx, state, target, manual || dry, PollBatch{}, err)
+	}
 	current, err := s.environment.ResolveCheck(ctx, state.InstanceID)
 	if err != nil {
 		return s.sourceCheckFailure(ctx, state, target, manual || dry, batch, err)

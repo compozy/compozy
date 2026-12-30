@@ -173,6 +173,12 @@ func (m *Manager) dispatchReservedPromptRequest(
 	if err := commitPromptDispatch(ctx, req.commitDispatch); err != nil {
 		return nil, err
 	}
+	if err := m.admitDeliveryCorrection(ctx, &req); err != nil {
+		return nil, err
+	}
+	if err := m.admitAutomationAct(ctx, &req); err != nil {
+		return nil, err
+	}
 	turnState := newPromptRequestDispatchState(session, req, message)
 	turnState.loopRunID = ManagedRunID(ctx)
 	turnState.turnTrace = turnTrace
@@ -460,6 +466,9 @@ func (m *Manager) prepareReservedPromptInput(
 	reserved.promotionGeneration = generation
 	m.captureTurnCheckpoint(ctx, turnState, req)
 	if _, err := m.persistSessionPromptActivity(ctx, session, m.now()); err != nil {
+		return "", reserved, err
+	}
+	if err := m.startApprovalWake(ctx, req); err != nil {
 		return "", reserved, err
 	}
 	return message, reserved, nil

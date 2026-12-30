@@ -30,7 +30,13 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// responseMessageError preserves the fixed sentence returned to API clients.
+type responseMessageError string
+
+func (e responseMessageError) Error() string { return string(e) }
+
 const (
+	personOnlyErrorCode            = "person_only"
 	errorsInternalServerErrorValue = "internal server error"
 	errorsUnknownErrorValue        = "unknown error"
 	// Public repairs never echo the internal error chain or provider command.
@@ -351,7 +357,7 @@ func StatusForAutomationError(err error) int {
 		errors.Is(err, automationpkg.ErrInvalidScheduleTime),
 		errors.Is(err, automationpkg.ErrInvalidExpiresAt):
 		return http.StatusUnprocessableEntity
-	case errors.Is(err, ErrAutomationValidation):
+	case errors.Is(err, ErrAutomationValidation), errors.Is(err, automationpkg.ErrSuggestionScope):
 		return http.StatusBadRequest
 	case errors.Is(err, automationpkg.ErrDaemonLifecycleCommandBlocked):
 		return http.StatusBadRequest
@@ -377,7 +383,7 @@ func StatusForAutomationError(err error) int {
 	case errors.Is(err, automationpkg.ErrRunActive),
 		errors.Is(err, automationpkg.ErrRunReservationConflict),
 		errors.Is(err, automationpkg.ErrJobNameTaken),
-		errors.Is(err, automationpkg.ErrSuggestionResolved),
+		errors.Is(err, automationpkg.ErrSuggestionResolved), errors.Is(err, automationpkg.ErrSuggestionEqualSchedule),
 		errors.Is(err, automationpkg.ErrSuggestionPendingCap),
 		errors.Is(err, automationpkg.ErrTriggerNameTaken),
 		errors.Is(err, automationpkg.ErrTriggerWebhookIDTaken),

@@ -47,7 +47,9 @@ const (
 	// ErrorCodeNotFound maps to ErrToolNotFound.
 	ErrorCodeNotFound ErrorCode = "tool_not_found"
 	// ErrorCodeConflict maps to ErrToolConflict.
-	ErrorCodeConflict ErrorCode = "tool_conflict"
+	ErrorCodeConflict               ErrorCode = "tool_conflict"
+	ErrorCodeOperationUncertain     ErrorCode = "operation_uncertain"
+	ErrorCodeOperationProofRequired ErrorCode = "operation_proof_required"
 	// ErrorCodeUnavailable maps to ErrToolUnavailable.
 	ErrorCodeUnavailable ErrorCode = "tool_unavailable"
 	// ErrorCodeDenied maps to ErrToolDenied.

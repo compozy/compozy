@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/automation/model"
+	"github.com/compozy/compozy/internal/followups"
 )
 
 // CollectorScope is resolved by the daemon from the instance's effective reach.
@@ -41,6 +42,7 @@ type MonitorFact struct {
 	NeedsAttention bool
 }
 type CollectorFacts struct {
+	FollowUps        []followups.Item
 	AutomationEvents []AutomationEventFact
 	EventsOmitted    int64
 	Sessions         []SessionFact
@@ -50,12 +52,16 @@ type CollectorFacts struct {
 	WorkLogTruncated bool
 }
 type DigestItem struct {
+	alertRule   string
 	Instruction string                 `json:"instruction,omitempty"`
 	Source      *AutomationEventSource `json:"source,omitempty"`
 	Key         string                 `json:"key"`
 	Summary     string                 `json:"summary,omitempty"`
 }
 type CheckDigest struct {
+	releaseID        string
+	FollowUps        []followups.Item `json:"-"`
+	failedSources    []string
 	ReadPreview      bool         `json:"-"`
 	DeliveryMode     string       `json:"-"`
 	SourceMore       bool         `json:"-"`
@@ -72,7 +78,7 @@ var collectorNames = []string{
 	"automations_failed",
 	"monitors_fired",
 	"work_log",
-	"automation_events",
+	"automation_events", "follow_ups",
 }
 
 // CollectDigest accepts daemon-owned facts; callers must fetch complete eligible populations before applying caps.
@@ -122,6 +128,20 @@ func CollectDigest(
 	events, ids := collectAutomationEvents(scope, facts)
 	result.Items = append(result.Items, events...)
 	result.EventIDs = ids
+	for _, i := range facts.FollowUps {
+		if i.InstanceID != scope.InstanceID || !i.Due(scope.Now) {
+			continue
+		}
+		result.FollowUps = append(result.FollowUps, i)
+		result.Items = append(
+			result.Items,
+			DigestItem{
+				Key:         i.Key(),
+				Summary:     i.Title,
+				Instruction: "Read the required source. Do not send a message or propose a reminder. The daemon checks completion.",
+			},
+		)
+	}
 	slices.Sort(result.Diagnostics)
 	result.Diagnostics = slices.Compact(result.Diagnostics)
 	fingerprintItems := slices.Clone(result.Items)

@@ -38,6 +38,7 @@ import {
   useSetAgentInstanceDailyBudget,
   useTryCheck,
 } from "./use-agent-instance-checks";
+import { useCheckInControls } from "./use-check-in-controls";
 import { useAgentInstanceSchedules } from "./use-agent-instance-schedules";
 import { useAgentInstanceActions, useAgentDefinitionInstances } from "./use-agent-instances";
 import { useEditorDocument } from "./use-editor-document";
@@ -246,6 +247,7 @@ export function useCheckInsEditor(
   const setChecks = useSetAgentInstanceChecks();
   const setDailyBudget = useSetAgentInstanceDailyBudget();
   const { resume } = useAgentInstanceActions();
+  const controls = useCheckInControls(instance);
   const tryCheck = useTryCheck(instance);
   const readPreview = useReadPreview(instance);
   const schedules = useAgentInstanceSchedules(agent.name, instance);
@@ -305,6 +307,11 @@ export function useCheckInsEditor(
     saveDailyBudget: async (dailyBudget: { tokens?: number | null; usd?: number | null }) => {
       if (!instance) return null;
       return setDailyBudget.mutateAsync({ instance, dailyBudget });
+    },
+    controls,
+    openRoleSettings: () => void navigate({ to: "/settings/roles" }),
+    resumeMonthly: () => {
+      if (instance) resume(instance);
     },
     savingDailyBudget: setDailyBudget.isPending,
     openRuntimeSettings,

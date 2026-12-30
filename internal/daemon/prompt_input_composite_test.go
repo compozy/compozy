@@ -648,9 +648,44 @@ func newPromptInputTestSession(workspaceRoot string) *session.Session {
 	}
 }
 
-// TestAlwaysOnDoctrineStartup owns UT-018: always-on sessions get the always_on_doctrine section
-// wrapped in its tag; ordinary sessions do not.
+// TestAlwaysOnDoctrineStartup covers the startup envelope (UT-018) and initiative rule (UT-031).
 func TestAlwaysOnDoctrineStartup(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should preserve the full standing context budget", func(t *testing.T) {
+		t.Parallel()
+
+		const budget = 12_000
+		prefix := standingContextOpen + "\n"
+		suffix := "\n" + standingContextClose + "\n\n"
+		block := prefix + strings.Repeat("x", budget-len(prefix)-len(suffix)) + suffix
+		standing := func(_ context.Context, _ *session.Session, message string) (string, error) {
+			return block + message, nil
+		}
+		resolver := &staticPromptInputAugmenterResolver{
+			resolved: ResolvedHarnessContext{
+				Policy: ResolvedHarnessPolicy{EnableAugmenters: []HarnessAugmenter{HarnessAugmenterStanding}},
+			},
+		}
+		augment, err := newPromptInputCompositeAugmenter(
+			discardLogger(), resolver, nil, defaultPromptInputAugmenterDescriptors(nil, nil, standing)...,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := augment(t.Context(), newPromptInputTestSession(""), "base")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != block+"base" {
+			t.Fatalf(
+				"standing context differs at the %d-character limit, got %d characters with message",
+				budget,
+				len(got),
+			)
+		}
+	})
+
 	names := []string{}
 	for _, descriptor := range defaultStartupPromptSectionDescriptors(nil, nil) {
 		names = append(names, descriptor.Name)
@@ -665,6 +700,7 @@ func TestAlwaysOnDoctrineStartup(t *testing.T) {
 	}{
 		{"Should include doctrine for an instance main", session.StartupPromptContext{InstanceID: "instance", SessionType: session.SessionTypeUser}, true, true},
 		{"Should include doctrine for an instance descendant", session.StartupPromptContext{AncestorInstanceID: "instance", SessionType: session.SessionTypeUser}, true, false},
+		{"Should include doctrine for a spawned child", session.StartupPromptContext{AncestorInstanceID: "instance", SessionType: session.SessionTypeSpawned}, true, false},
 		{"Should omit doctrine for an ordinary session", session.StartupPromptContext{SessionType: session.SessionTypeUser}, false, false},
 		{"Should omit doctrine for a conductor without instance identity", session.StartupPromptContext{AgentName: "orchestrator", SessionType: session.SessionTypeUser}, false, false},
 	} {
@@ -681,6 +717,13 @@ func TestAlwaysOnDoctrineStartup(t *testing.T) {
 			if strings.Contains(got, "<compozy-always-on-doctrine>") != tc.want ||
 				strings.Contains(got, "</compozy-always-on-doctrine>") != tc.want {
 				t.Fatalf("doctrine presence mismatch: %s", got)
+			}
+			wantCount := 0
+			if tc.want {
+				wantCount = 1
+			}
+			if count := strings.Count(got, alwaysOnInitiative); count != wantCount {
+				t.Fatalf("startup contains %d initiative rules, want %d", count, wantCount)
 			}
 			if strings.Contains(got, "Do not start a Goal on this main session") != tc.main {
 				t.Fatalf("main instruction mismatch: %s", got)

@@ -408,7 +408,7 @@ func (q *Queries) DetachFailedInstanceAttempts(ctx context.Context, instanceID s
 }
 
 const findLiveAgentInstance = `-- name: FindLiveAgentInstance :one
-SELECT id, profile_id, agent_name, workspace_id, state, pause_reason, main_session_id, grant_ceiling, permission_ceiling, checks_enabled, depth, created_by_kind, created_by_id, created_at, updated_at, archived_at, skill_auto_approve, creator_limits FROM agent_instances WHERE profile_id = ? AND agent_name = ? AND workspace_id = ? AND archived_at IS NULL
+SELECT id, profile_id, agent_name, workspace_id, state, pause_reason, main_session_id, grant_ceiling, permission_ceiling, checks_enabled, depth, created_by_kind, created_by_id, created_at, updated_at, archived_at, skill_auto_approve, creator_limits, monthly_limit_tokens, monthly_limit_usd, follow_ups_enabled, auto_memory_enabled FROM agent_instances WHERE profile_id = ? AND agent_name = ? AND workspace_id = ? AND archived_at IS NULL
 `
 
 type FindLiveAgentInstanceParams struct {
@@ -439,12 +439,16 @@ func (q *Queries) FindLiveAgentInstance(ctx context.Context, arg FindLiveAgentIn
 		&i.ArchivedAt,
 		&i.SkillAutoApprove,
 		&i.CreatorLimits,
+		&i.MonthlyLimitTokens,
+		&i.MonthlyLimitUsd,
+		&i.FollowUpsEnabled,
+		&i.AutoMemoryEnabled,
 	)
 	return i, err
 }
 
 const getAgentInstance = `-- name: GetAgentInstance :one
-SELECT id, profile_id, agent_name, workspace_id, state, pause_reason, main_session_id, grant_ceiling, permission_ceiling, checks_enabled, depth, created_by_kind, created_by_id, created_at, updated_at, archived_at, skill_auto_approve, creator_limits FROM agent_instances WHERE id = ?
+SELECT id, profile_id, agent_name, workspace_id, state, pause_reason, main_session_id, grant_ceiling, permission_ceiling, checks_enabled, depth, created_by_kind, created_by_id, created_at, updated_at, archived_at, skill_auto_approve, creator_limits, monthly_limit_tokens, monthly_limit_usd, follow_ups_enabled, auto_memory_enabled FROM agent_instances WHERE id = ?
 `
 
 func (q *Queries) GetAgentInstance(ctx context.Context, id string) (AgentInstance, error) {
@@ -469,6 +473,10 @@ func (q *Queries) GetAgentInstance(ctx context.Context, id string) (AgentInstanc
 		&i.ArchivedAt,
 		&i.SkillAutoApprove,
 		&i.CreatorLimits,
+		&i.MonthlyLimitTokens,
+		&i.MonthlyLimitUsd,
+		&i.FollowUpsEnabled,
+		&i.AutoMemoryEnabled,
 	)
 	return i, err
 }
@@ -782,7 +790,7 @@ func (q *Queries) LatchAgentInstanceDailyBudgetPause(ctx context.Context, instan
 }
 
 const listAgentInstances = `-- name: ListAgentInstances :many
-SELECT id, profile_id, agent_name, workspace_id, state, pause_reason, main_session_id, grant_ceiling, permission_ceiling, checks_enabled, depth, created_by_kind, created_by_id, created_at, updated_at, archived_at, skill_auto_approve, creator_limits FROM agent_instances WHERE (?1 = 1 OR profile_id = ?2)
+SELECT id, profile_id, agent_name, workspace_id, state, pause_reason, main_session_id, grant_ceiling, permission_ceiling, checks_enabled, depth, created_by_kind, created_by_id, created_at, updated_at, archived_at, skill_auto_approve, creator_limits, monthly_limit_tokens, monthly_limit_usd, follow_ups_enabled, auto_memory_enabled FROM agent_instances WHERE (?1 = 1 OR profile_id = ?2)
 AND (?3 = 1 OR workspace_id = ?4)
 AND (?5 = '' OR agent_name = ?5)
 AND ((?6 = 'archived' AND ?7 = 1 AND archived_at IS NOT NULL)
@@ -841,6 +849,10 @@ func (q *Queries) ListAgentInstances(ctx context.Context, arg ListAgentInstances
 			&i.ArchivedAt,
 			&i.SkillAutoApprove,
 			&i.CreatorLimits,
+			&i.MonthlyLimitTokens,
+			&i.MonthlyLimitUsd,
+			&i.FollowUpsEnabled,
+			&i.AutoMemoryEnabled,
 		); err != nil {
 			return nil, err
 		}
@@ -986,7 +998,7 @@ func (q *Queries) ListInstanceQueuedSessions(ctx context.Context, arg ListInstan
 }
 
 const listInstancesForReconciliation = `-- name: ListInstancesForReconciliation :many
-SELECT id, profile_id, agent_name, workspace_id, state, pause_reason, main_session_id, grant_ceiling, permission_ceiling, checks_enabled, depth, created_by_kind, created_by_id, created_at, updated_at, archived_at, skill_auto_approve, creator_limits FROM agent_instances WHERE archived_at IS NULL AND id > ?1
+SELECT id, profile_id, agent_name, workspace_id, state, pause_reason, main_session_id, grant_ceiling, permission_ceiling, checks_enabled, depth, created_by_kind, created_by_id, created_at, updated_at, archived_at, skill_auto_approve, creator_limits, monthly_limit_tokens, monthly_limit_usd, follow_ups_enabled, auto_memory_enabled FROM agent_instances WHERE archived_at IS NULL AND id > ?1
 ORDER BY id LIMIT ?2
 `
 
@@ -1023,6 +1035,10 @@ func (q *Queries) ListInstancesForReconciliation(ctx context.Context, arg ListIn
 			&i.ArchivedAt,
 			&i.SkillAutoApprove,
 			&i.CreatorLimits,
+			&i.MonthlyLimitTokens,
+			&i.MonthlyLimitUsd,
+			&i.FollowUpsEnabled,
+			&i.AutoMemoryEnabled,
 		); err != nil {
 			return nil, err
 		}
@@ -1172,6 +1188,139 @@ func (q *Queries) SessionMayHaveInstanceAncestry(ctx context.Context, id string)
 	var column_1 sql.NullBool
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const setInstanceAutoMemory = `-- name: SetInstanceAutoMemory :one
+UPDATE agent_instances SET auto_memory_enabled = ?1, updated_at = ?2
+WHERE id = ?3 AND archived_at IS NULL RETURNING id, profile_id, agent_name, workspace_id, state, pause_reason, main_session_id, grant_ceiling, permission_ceiling, checks_enabled, depth, created_by_kind, created_by_id, created_at, updated_at, archived_at, skill_auto_approve, creator_limits, monthly_limit_tokens, monthly_limit_usd, follow_ups_enabled, auto_memory_enabled
+`
+
+type SetInstanceAutoMemoryParams struct {
+	Enabled    int64  `json:"enabled"`
+	Now        string `json:"now"`
+	InstanceID string `json:"instance_id"`
+}
+
+func (q *Queries) SetInstanceAutoMemory(ctx context.Context, arg SetInstanceAutoMemoryParams) (AgentInstance, error) {
+	row := q.db.QueryRowContext(ctx, setInstanceAutoMemory, arg.Enabled, arg.Now, arg.InstanceID)
+	var i AgentInstance
+	err := row.Scan(
+		&i.ID,
+		&i.ProfileID,
+		&i.AgentName,
+		&i.WorkspaceID,
+		&i.State,
+		&i.PauseReason,
+		&i.MainSessionID,
+		&i.GrantCeiling,
+		&i.PermissionCeiling,
+		&i.ChecksEnabled,
+		&i.Depth,
+		&i.CreatedByKind,
+		&i.CreatedByID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ArchivedAt,
+		&i.SkillAutoApprove,
+		&i.CreatorLimits,
+		&i.MonthlyLimitTokens,
+		&i.MonthlyLimitUsd,
+		&i.FollowUpsEnabled,
+		&i.AutoMemoryEnabled,
+	)
+	return i, err
+}
+
+const setInstanceFollowUps = `-- name: SetInstanceFollowUps :one
+UPDATE agent_instances SET follow_ups_enabled = ?1, updated_at = ?2
+WHERE id = ?3 AND archived_at IS NULL RETURNING id, profile_id, agent_name, workspace_id, state, pause_reason, main_session_id, grant_ceiling, permission_ceiling, checks_enabled, depth, created_by_kind, created_by_id, created_at, updated_at, archived_at, skill_auto_approve, creator_limits, monthly_limit_tokens, monthly_limit_usd, follow_ups_enabled, auto_memory_enabled
+`
+
+type SetInstanceFollowUpsParams struct {
+	Enabled    int64  `json:"enabled"`
+	Now        string `json:"now"`
+	InstanceID string `json:"instance_id"`
+}
+
+func (q *Queries) SetInstanceFollowUps(ctx context.Context, arg SetInstanceFollowUpsParams) (AgentInstance, error) {
+	row := q.db.QueryRowContext(ctx, setInstanceFollowUps, arg.Enabled, arg.Now, arg.InstanceID)
+	var i AgentInstance
+	err := row.Scan(
+		&i.ID,
+		&i.ProfileID,
+		&i.AgentName,
+		&i.WorkspaceID,
+		&i.State,
+		&i.PauseReason,
+		&i.MainSessionID,
+		&i.GrantCeiling,
+		&i.PermissionCeiling,
+		&i.ChecksEnabled,
+		&i.Depth,
+		&i.CreatedByKind,
+		&i.CreatedByID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ArchivedAt,
+		&i.SkillAutoApprove,
+		&i.CreatorLimits,
+		&i.MonthlyLimitTokens,
+		&i.MonthlyLimitUsd,
+		&i.FollowUpsEnabled,
+		&i.AutoMemoryEnabled,
+	)
+	return i, err
+}
+
+const setInstanceMonthlyBudget = `-- name: SetInstanceMonthlyBudget :one
+UPDATE agent_instances
+SET monthly_limit_tokens = ?1, monthly_limit_usd = ?2, updated_at = ?3
+WHERE id = ?4 AND profile_id = ?5 AND archived_at IS NULL
+RETURNING id, profile_id, agent_name, workspace_id, state, pause_reason, main_session_id, grant_ceiling, permission_ceiling, checks_enabled, depth, created_by_kind, created_by_id, created_at, updated_at, archived_at, skill_auto_approve, creator_limits, monthly_limit_tokens, monthly_limit_usd, follow_ups_enabled, auto_memory_enabled
+`
+
+type SetInstanceMonthlyBudgetParams struct {
+	MonthlyLimitTokens sql.NullInt64  `json:"monthly_limit_tokens"`
+	MonthlyLimitUsd    sql.NullString `json:"monthly_limit_usd"`
+	Now                string         `json:"now"`
+	InstanceID         string         `json:"instance_id"`
+	ProfileID          string         `json:"profile_id"`
+}
+
+func (q *Queries) SetInstanceMonthlyBudget(ctx context.Context, arg SetInstanceMonthlyBudgetParams) (AgentInstance, error) {
+	row := q.db.QueryRowContext(ctx, setInstanceMonthlyBudget,
+		arg.MonthlyLimitTokens,
+		arg.MonthlyLimitUsd,
+		arg.Now,
+		arg.InstanceID,
+		arg.ProfileID,
+	)
+	var i AgentInstance
+	err := row.Scan(
+		&i.ID,
+		&i.ProfileID,
+		&i.AgentName,
+		&i.WorkspaceID,
+		&i.State,
+		&i.PauseReason,
+		&i.MainSessionID,
+		&i.GrantCeiling,
+		&i.PermissionCeiling,
+		&i.ChecksEnabled,
+		&i.Depth,
+		&i.CreatedByKind,
+		&i.CreatedByID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ArchivedAt,
+		&i.SkillAutoApprove,
+		&i.CreatorLimits,
+		&i.MonthlyLimitTokens,
+		&i.MonthlyLimitUsd,
+		&i.FollowUpsEnabled,
+		&i.AutoMemoryEnabled,
+	)
+	return i, err
 }
 
 const setInstanceSkillAutoApprove = `-- name: SetInstanceSkillAutoApprove :execrows

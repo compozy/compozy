@@ -1,6 +1,10 @@
 package tools
 
-import "github.com/compozy/compozy/internal/remoteproto"
+import (
+	"slices"
+
+	"github.com/compozy/compozy/internal/remoteproto"
+)
 
 // ComputerMode selects the handler for a computer argument. The zero value uses RemoteScope.
 type ComputerMode string
@@ -10,6 +14,8 @@ const ComputerModeSource ComputerMode = "source"
 
 // ToolExecutionMetadata holds optional dispatch behavior without growing copied descriptors.
 type ToolExecutionMetadata struct {
+	Editable                   []EditableField   `json:"editable,omitempty"`
+	IdempotencyKey             string            `json:"idempotency_key,omitempty"`
 	OutputViews                *ResultViews      `json:"output_views,omitempty"`
 	ReservedWorkspacePartition bool              `json:"reserved_workspace_partition,omitempty"`
 	MaxResultBytes             int64             `json:"max_result_bytes,omitempty"`
@@ -63,9 +69,22 @@ func CloneToolExecutionMetadata(metadata *ToolExecutionMetadata) *ToolExecutionM
 	if metadata == nil {
 		return nil
 	}
-	cloned := *metadata
-	cloned.OutputViews = CloneResultViews(metadata.OutputViews)
-	return &cloned
+	return metadata.WithApprovalFields(metadata.Editable, metadata.IdempotencyKey)
+}
+
+// WithApprovalFields returns an isolated declaration and keeps absent metadata nil.
+func (m *ToolExecutionMetadata) WithApprovalFields(fields []EditableField, key string) *ToolExecutionMetadata {
+	if m == nil && fields == nil && key == "" {
+		return nil
+	}
+	var result ToolExecutionMetadata
+	if m != nil {
+		result = *m
+		result.OutputViews = CloneResultViews(m.OutputViews)
+	}
+	result.Editable = slices.Clone(fields)
+	result.IdempotencyKey = key
+	return &result
 }
 
 // ExecutionMetadata returns a nil-safe copy of the optional dispatch metadata.

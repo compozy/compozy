@@ -47,6 +47,16 @@ describe("validateSessionDeepLinkSearch", () => {
 });
 
 describe("takeSessionFindTarget", () => {
+  it("Should consume a source turn only once and preserve the workspace selector", () => {
+    const search = validateSessionDeepLinkSearch({ turn: "turn-7", workspace: "ws_a" });
+    const taken = takeSessionFindTarget(search);
+    expect(taken).toEqual({
+      rest: { workspace: "ws_a" },
+      target: { turnId: "turn-7", text: "", sequence: null },
+    });
+    expect(takeSessionFindTarget(taken?.rest)).toBeNull();
+  });
+
   it("Should read the words and the message one time and leave the rest of the route", () => {
     const search = validateSessionDeepLinkSearch({
       at: "42",

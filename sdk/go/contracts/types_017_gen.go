@@ -2,7 +2,41 @@
 
 package contracts
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"time"
+)
+
+// ModelSourceTransportBinding maps a logical model configuration to a provider transport identifier.
+type ModelSourceTransportBinding struct {
+	TransportModelID string                       `json:"transport_model_id"`
+	Label            string                       `json:"label,omitempty"`
+	ReasoningEffort  *Effort                      `json:"reasoning_effort,omitempty"`
+	Fast             *bool                        `json:"fast,omitempty"`
+	Thinking         *bool                        `json:"thinking,omitempty"`
+	OptionSelections []ModelSourceOptionSelection `json:"option_selections,omitempty"`
+}
+
+// ModelsListParams filters daemon-owned model catalog projections.
+type ModelsListParams struct {
+	ProviderID   string `json:"provider_id,omitempty"`
+	SourceID     string `json:"source_id,omitempty"`
+	Refresh      bool   `json:"refresh,omitempty"`
+	IncludeStale bool   `json:"include_stale,omitempty"`
+}
+
+// ModelsRefreshParams requests a daemon-owned model catalog refresh.
+type ModelsRefreshParams struct {
+	ProviderID string `json:"provider_id,omitempty"`
+	SourceID   string `json:"source_id,omitempty"`
+	Force      bool   `json:"force,omitempty"`
+	RequestID  string `json:"request_id,omitempty"`
+}
+
+// ModelsStatusParams filters daemon-owned model catalog source status rows.
+type ModelsStatusParams struct {
+	ProviderID string `json:"provider_id,omitempty"`
+}
 
 // ObserveHealth is the daemon-local observability health snapshot.
 type ObserveHealth struct {
@@ -29,6 +63,35 @@ type OpenAppEffect struct {
 
 type OpenURLEffect struct {
 	URL string `json:"url"`
+}
+
+type OperationUncertainPatch struct{}
+
+// OperationUncertainPayload excludes account data, arguments, and receipts.
+type OperationUncertainPayload struct {
+	Event           HookEvent `json:"event"`
+	Timestamp       time.Time `json:"timestamp"`
+	LineageKind     string    `json:"lineage_kind,omitempty"`
+	ParentSessionID string    `json:"parent_session_id,omitempty"`
+	ProfileID       string    `json:"profile_id,omitempty"`
+	SessionID       string    `json:"session_id,omitempty"`
+	SessionName     string    `json:"session_name,omitempty"`
+	SessionType     string    `json:"session_type,omitempty"`
+	AgentName       string    `json:"agent_name,omitempty"`
+	WorkspaceID     string    `json:"workspace_id,omitempty"`
+	Workspace       string    `json:"workspace,omitempty"`
+	WorktreeID      string    `json:"worktree_id,omitempty"`
+	ACPSessionID    string    `json:"acp_session_id,omitempty"`
+	State           string    `json:"state,omitempty"`
+	SoulSnapshotID  string    `json:"soul_snapshot_id,omitempty"`
+	SoulDigest      string    `json:"soul_digest,omitempty"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
+	OperationID     string    `json:"operation_id"`
+	InstanceID      string    `json:"instance_id"`
+	ToolID          string    `json:"tool_id"`
+	ApprovalID      string    `json:"approval_id,omitempty"`
+	ReadTool        string    `json:"read_tool,omitempty"`
 }
 
 // OriginKind identifies the technical ingress surface that produced a domain write.
@@ -240,52 +303,4 @@ type PanelEdge struct {
 	Since    string  `json:"since,omitempty"`
 	Ref      string  `json:"ref,omitempty"`
 	Part     string  `json:"part,omitempty"`
-}
-
-type PanelField struct {
-	ID       string          `json:"id"`
-	Type     string          `json:"type"`
-	Label    string          `json:"label"`
-	Required bool            `json:"required,omitzero"`
-	Options  []string        `json:"options,omitempty"`
-	Default  json.RawMessage `json:"default,omitempty"`
-}
-
-type PanelFileEdit struct {
-	ColumnID string     `json:"column_id"`
-	Lines    PanelRange `json:"lines"`
-	Summary  string     `json:"summary,omitempty"`
-}
-
-type PanelFileEdits struct {
-	Path       string          `json:"path"`
-	Edits      []PanelFileEdit `json:"edits"`
-	ResolvedBy string          `json:"resolved_by,omitempty"`
-	Recorded   bool            `json:"recorded,omitzero"`
-}
-
-type PanelFilter struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
-}
-
-type PanelFinding struct {
-	ID           string `json:"id"`
-	ActorID      string `json:"actor_id"`
-	Severity     string `json:"severity"`
-	Disposition  string `json:"disposition"`
-	Title        string `json:"title"`
-	Summary      string `json:"summary,omitempty"`
-	RepairStatus string `json:"repair_status,omitempty"`
-	Location     string `json:"location,omitempty"`
-	OverlapKey   string `json:"overlap_key,omitempty"`
-	Evidence     string `json:"evidence,omitempty"`
-	Ref          string `json:"ref,omitempty"`
-	TimeLabel    string `json:"time_label,omitempty"`
-}
-
-// PanelFocus moves the host to a numbered feed entry in a root tab.
-type PanelFocus struct {
-	Tab string `json:"tab"`
-	Ref int64  `json:"ref"`
 }

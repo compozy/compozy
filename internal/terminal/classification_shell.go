@@ -28,7 +28,7 @@ func isUnclassifiableArgv(argv []string) bool {
 
 func shellOptionExecutesCommandString(executable string, args []string) bool {
 	switch executable {
-	case "sh", "bash", "dash", "zsh":
+	case "sh", bashExecutable, "dash", zshExecutable:
 		return posixShellOptionExecutesCommandString(args)
 	case "fish":
 		return fishOptionExecutesCommandString(args)
@@ -175,7 +175,7 @@ func unwrapCommandArgv(argv []string) ([]string, bool) {
 				shortFlags: "AbEHKnPSVvk", shortValueFlags: "aCDghpRrtTu", shortOpaqueFlags: "eis",
 				longFlags: []string{
 					"--askpass", "--background", "--preserve-env", "--set-home", "--remove-timestamp",
-					"--reset-timestamp", "--non-interactive", "--preserve-groups", "--stdin", "--version",
+					"--reset-timestamp", "--non-interactive", "--preserve-groups", "--stdin", versionFlag,
 					"--validate",
 				},
 				longValueFlags: []string{

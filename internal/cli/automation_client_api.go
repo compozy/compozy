@@ -21,6 +21,7 @@ type automationClientAPI interface {
 		ctx context.Context,
 		workspaceID string,
 		suggestionID string,
+		job *AutomationJobCreateRequest,
 	) (AutomationSuggestionAcceptanceRecord, error)
 	DismissAutomationSuggestion(
 		ctx context.Context,
@@ -82,10 +83,15 @@ func (c *daemonClient) AcceptAutomationSuggestion(
 	ctx context.Context,
 	workspaceID string,
 	suggestionID string,
+	job *AutomationJobCreateRequest,
 ) (AutomationSuggestionAcceptanceRecord, error) {
 	var response AutomationSuggestionAcceptanceRecord
 	path := automationSuggestionActionPath(workspaceID, suggestionID, "accept")
-	if err := c.doJSON(ctx, http.MethodPost, path, nil, nil, &response); err != nil {
+	var body any
+	if job != nil {
+		body = contract.AutomationSuggestionAcceptRequest{Job: job}
+	}
+	if err := c.doJSON(ctx, http.MethodPost, path, nil, body, &response); err != nil {
 		return AutomationSuggestionAcceptanceRecord{}, err
 	}
 	return response, nil

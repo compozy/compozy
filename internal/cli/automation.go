@@ -11,6 +11,11 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// Keep the same author on preparatory reads and the final schedule write.
+func bindAutomationAuthor(cmd *cobra.Command, deps commandDeps) {
+	cmd.SetContext(withClientAgentCredentials(withClientAgentShell(cmd.Context(), deps), agentCredentialsFromEnv(deps)))
+}
+
 type automationJobReader interface {
 	GetAutomationJob(context.Context, string) (JobRecord, error)
 }
@@ -173,6 +178,7 @@ func newAutomationJobsUpdateCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 
+			bindAutomationAuthor(cmd, deps)
 			request, err := buildAutomationJobUpdateRequest(cmd, client, automationJobUpdateInput{
 				responsibilityFlags: responsibility,
 				JobID:               args[0],

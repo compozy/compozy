@@ -6,7 +6,13 @@ import { useSession } from "@/features/auth/session-context";
 import { useComputers } from "@/features/computers/use-computers";
 import { useAppLock } from "@/features/lock/app-lock-provider";
 
-import { isStartPath, notificationRoute, opensList, visibleSession } from "./notification-routes";
+import {
+  REQUEST_PATH,
+  isStartPath,
+  notificationRoute,
+  opensList,
+  visibleSession,
+} from "./notification-routes";
 import { useNotificationPermission } from "./use-notification-permission";
 
 /**
@@ -20,7 +26,12 @@ export function NotificationCoordinator() {
   const router = useRouter();
   const pathname = usePathname();
   const inTabs = useSegments()[0] === "(tabs)";
-  const params = useGlobalSearchParams<{ computer?: string; session?: string }>();
+  const params = useGlobalSearchParams<{
+    computer?: string;
+    session?: string;
+    workspace?: string;
+    request?: string;
+  }>();
 
   const signedOut = state.status === "signed_out";
   const deviceId =
@@ -54,13 +65,35 @@ export function NotificationCoordinator() {
     if (!ready) return;
     const target = opens.take();
     if (!target) return;
+    // Each reminder has a new event ID but shares the original request.
+    if (
+      target.kind === "needs_you" &&
+      pathname === REQUEST_PATH &&
+      target.computerId === params.computer &&
+      target.workspaceId === params.workspace &&
+      target.sessionId === params.session &&
+      target.requestId === params.request
+    )
+      return;
     // The anchor puts the list under the card, so Back works after a cold start too.
     const options = { withAnchor: true };
     // A list goes back to its own screen: `navigate` would put a second copy above an open card.
     if (inTabs && !opensList(target)) router.navigate(notificationRoute(target), options);
     // A sheet or a transcript covers the tabs. It closes, or a second copy of the tabs opens above it.
     else router.dismissTo(notificationRoute(target), options);
-  }, [opens, pending, ready, signedOut, inTabs, router]);
+  }, [
+    opens,
+    pending,
+    ready,
+    signedOut,
+    inTabs,
+    router,
+    pathname,
+    params.computer,
+    params.workspace,
+    params.session,
+    params.request,
+  ]);
 
   const [offeredTo, setOfferedTo] = useState<string | null>(null);
   if (!ready || pending || offeredTo === deviceId) return null;

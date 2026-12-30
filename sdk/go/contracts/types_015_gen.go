@@ -7,6 +7,84 @@ import (
 	"time"
 )
 
+// LoopExecutionPreClaimPatch denies or monotonically narrows Loop execution claim criteria.
+type LoopExecutionPreClaimPatch struct {
+	Deny                    bool     `json:"deny,omitempty"`
+	DenyReason              string   `json:"deny_reason,omitempty"`
+	AddRequiredCapabilities []string `json:"add_required_capabilities,omitempty"`
+	PriorityMin             *int     `json:"priority_min,omitzero"`
+}
+
+// LoopExecutionPreClaimPayload is delivered before a Loop execution claim transaction begins.
+type LoopExecutionPreClaimPayload struct {
+	Event       HookEvent                  `json:"event"`
+	Timestamp   time.Time                  `json:"timestamp"`
+	ProfileID   string                     `json:"profile_id"`
+	WorkspaceID string                     `json:"workspace_id"`
+	ExecutionID string                     `json:"execution_id"`
+	LoopRunID   string                     `json:"loop_run_id"`
+	LoopName    string                     `json:"loop_name"`
+	NodeID      string                     `json:"node_id"`
+	Kind        string                     `json:"kind"`
+	Attempt     int64                      `json:"attempt"`
+	SessionID   string                     `json:"session_id,omitempty"`
+	AgentName   string                     `json:"agent_name,omitempty"`
+	ActorKind   string                     `json:"actor_kind"`
+	ActorID     string                     `json:"actor_id"`
+	OriginKind  string                     `json:"origin_kind"`
+	OriginRef   string                     `json:"origin_ref"`
+	Criteria    LoopExecutionClaimCriteria `json:"criteria"`
+	Denied      bool                       `json:"denied,omitzero"`
+	DenyReason  string                     `json:"deny_reason,omitempty"`
+}
+
+// LoopExecutionRecord is the public list projection of one Loop execution.
+type LoopExecutionRecord struct {
+	ProfileID           string              `json:"profile_id"`
+	WorkspaceID         string              `json:"workspace_id"`
+	ID                  string              `json:"id"`
+	LoopRunID           string              `json:"loop_run_id"`
+	Kind                LoopExecutionKind   `json:"kind"`
+	Generation          *int64              `json:"generation"`
+	NodeID              *string             `json:"node_id"`
+	ItemIndex           *int64              `json:"item_index"`
+	Attempt             int64               `json:"attempt"`
+	Status              LoopExecutionStatus `json:"status"`
+	SessionID           *string             `json:"session_id"`
+	TokensUsed          int64               `json:"tokens_used"`
+	QueuedAt            time.Time           `json:"queued_at"`
+	StartedAt           *time.Time          `json:"started_at"`
+	EndedAt             *time.Time          `json:"ended_at"`
+	FailureKind         string              `json:"failure_kind"`
+	Error               *string             `json:"error"`
+	HasResult           bool                `json:"has_result"`
+	PreviousExecutionID *string             `json:"previous_execution_id"`
+}
+
+// LoopExecutionReleasedPayload is delivered after a Loop execution lease is released.
+type LoopExecutionReleasedPayload struct {
+	Event              HookEvent `json:"event"`
+	Timestamp          time.Time `json:"timestamp"`
+	ProfileID          string    `json:"profile_id"`
+	WorkspaceID        string    `json:"workspace_id"`
+	ExecutionID        string    `json:"execution_id"`
+	LoopRunID          string    `json:"loop_run_id"`
+	LoopName           string    `json:"loop_name"`
+	NodeID             string    `json:"node_id"`
+	Kind               string    `json:"kind"`
+	Attempt            int64     `json:"attempt"`
+	SessionID          string    `json:"session_id,omitempty"`
+	AgentName          string    `json:"agent_name,omitempty"`
+	ActorKind          string    `json:"actor_kind"`
+	ActorID            string    `json:"actor_id"`
+	OriginKind         string    `json:"origin_kind"`
+	OriginRef          string    `json:"origin_ref"`
+	Status             string    `json:"status"`
+	PreviousStatus     string    `json:"previous_status"`
+	PreviousLeaseUntil time.Time `json:"previous_lease_until"`
+	Reason             string    `json:"reason,omitempty"`
+}
+
 // LoopExecutionResponse is the public single-execution inspection projection.
 type LoopExecutionResponse struct {
 	ProfileID           string              `json:"profile_id"`
@@ -372,57 +450,4 @@ type LoopTarget struct {
 	Inputs       map[string]any    `json:"inputs,omitempty"`
 	InputMapping map[string]string `json:"input_mapping,omitempty"`
 	InputCommand string            `json:"input_command,omitempty"`
-}
-
-// LoopTerminalPayload is shared by loop started and terminal events.
-type LoopTerminalPayload struct {
-	Event           HookEvent       `json:"event"`
-	Timestamp       time.Time       `json:"timestamp"`
-	ExecutionID     string          `json:"execution_id,omitempty"`
-	ProfileID       string          `json:"profile_id,omitempty"`
-	LoopRunID       string          `json:"loop_run_id,omitempty"`
-	ParentLoopRunID string          `json:"parent_loop_run_id,omitempty"`
-	WorkspaceID     string          `json:"workspace_id,omitempty"`
-	LoopName        string          `json:"loop_name,omitempty"`
-	Generation      int             `json:"generation,omitempty"`
-	TaskID          string          `json:"task_id,omitempty"`
-	RunID           string          `json:"run_id,omitempty"`
-	RunKind         string          `json:"run_kind,omitempty"`
-	NodeID          string          `json:"node_id,omitempty"`
-	WorkflowID      string          `json:"workflow_id,omitempty"`
-	AgentName       string          `json:"agent_name,omitempty"`
-	SessionID       string          `json:"session_id,omitempty"`
-	ActorKind       string          `json:"actor_kind,omitempty"`
-	ActorID         string          `json:"actor_id,omitempty"`
-	OriginKind      string          `json:"origin_kind,omitempty"`
-	OriginRef       string          `json:"origin_ref,omitempty"`
-	Status          string          `json:"status,omitempty"`
-	Cause           string          `json:"cause,omitempty"`
-	ReasonCode      string          `json:"reason_code,omitempty"`
-	Details         json.RawMessage `json:"details,omitempty"`
-}
-
-// LoopsUsageParams identifies one loop run and whether to include direct child runs.
-type LoopsUsageParams struct {
-	WorkspaceID     string `json:"workspace_id"`
-	RunID           string `json:"run_id"`
-	IncludeChildren bool   `json:"include_children"`
-}
-
-// LoopsUsageResult reports measured usage for a run and its direct child runs.
-type LoopsUsageResult struct {
-	RunID       string         `json:"run_id"`
-	LoopName    string         `json:"loop_name,omitempty"`
-	TokensUsed  int64          `json:"tokens_used"`
-	Children    []LoopRunUsage `json:"children"`
-	TotalTokens int64          `json:"total_tokens"`
-	Scope       string         `json:"scope"`
-	Complete    bool           `json:"complete"`
-	Missing     []string       `json:"missing"`
-}
-
-// MarketplaceInputBindingPayload identifies the sole allowed materialization target.
-type MarketplaceInputBindingPayload struct {
-	Type string `json:"type"`
-	Name string `json:"name"`
 }

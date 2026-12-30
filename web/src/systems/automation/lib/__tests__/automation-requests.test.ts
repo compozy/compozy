@@ -31,6 +31,19 @@ function loopJobDraft() {
 }
 
 describe("automation request normalization", () => {
+  it("Should default only a new always-on job to Act", () => {
+    const draft = {
+      ...createAutomationJobDraft(),
+      target_kind: "agent_instance",
+      prompt: "Send the report.",
+    };
+    expect(buildAutomationJobRequest(draft).delivery_mode).toBe("act");
+    expect(buildAutomationJobUpdateRequest(draft).delivery_mode).toBe("check");
+    expect(buildAutomationJobUpdateRequest({ ...draft, delivery_mode: "act" }).delivery_mode).toBe(
+      "act"
+    );
+  });
+
   it("Should bind workspace-scoped Job Loop targets to the outer workspace", () => {
     const draft = loopJobDraft();
 

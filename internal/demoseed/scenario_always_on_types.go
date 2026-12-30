@@ -60,6 +60,8 @@ type checkInBeat struct {
 	Detail    string
 	Proposals []proposalStory
 	Failure   string
+	// DigestItemKeys records the evidence for automatic picks independently of the proposal.
+	DigestItemKeys map[string]bool
 	// PickAt is when the operator picked proposal PickIndex; zero leaves it waiting.
 	PickAt    time.Time
 	PickIndex int

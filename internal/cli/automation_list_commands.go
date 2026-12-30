@@ -8,7 +8,7 @@ import (
 func newAutomationJobsCommand(deps commandDeps) *cobra.Command {
 	cmd := newAutomationJobListCommand(deps)
 	list := newAutomationJobListCommand(deps)
-	list.Use = "list"
+	list.Use = cliListVerb
 	list.Short = "List automation jobs"
 	cmd.AddCommand(list,
 		newAutomationJobsCreateCommand(deps), newAutomationJobsGetCommand(deps),

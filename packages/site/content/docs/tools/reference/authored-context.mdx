@@ -53,6 +53,17 @@ Request one managed advisory Heartbeat wake decision without creating task runs 
 - Inputs · **`agent_name`**, `dry_run`, `profile`, **`session_id`**, `source`, `workspace`
 - CLI · `compozy tool info compozy__agent_heartbeat_wake`
 
+## `compozy__agent_instance_always_ask`
+
+**Agent Instance always_ask**
+
+List tools and commands that require an operator decision for this instance.
+
+- Risk · `read`
+- Approval · automatic
+- Inputs · `agent`, `all_profiles`, `id`, `profile`, `workspace`
+- CLI · `compozy tool info compozy__agent_instance_always_ask`
+
 ## `compozy__agent_instance_archive`
 
 **Agent Instance archive**
@@ -130,6 +141,17 @@ Manage the caller&#39;s always-on agent instance: create Returns the compact res
 - Inputs · `agent`, `all_workspaces`, `cursor`, `days`, `dry_run`, `enabled`, `id`, `limit`, `occurrence_id`, `peers`, `profile`, `result_view`, `state`, `workspace`
 - CLI · `compozy tool info compozy__agent_instance_create`
 
+## `compozy__agent_instance_decisions`
+
+**Agent Instance decisions**
+
+Read redacted action decisions for this instance. Use an RFC3339 timestamp for since and next_cursor for the next page.
+
+- Risk · `read`
+- Approval · automatic
+- Inputs · `agent`, `all_profiles`, `cursor`, `id`, `limit`, `profile`, `since`, `workspace`
+- CLI · `compozy tool info compozy__agent_instance_decisions`
+
 ## `compozy__agent_instance_ensure_main`
 
 **Agent Instance ensure_main**
@@ -206,6 +228,17 @@ Permanently dismiss one action proposal. Only the operator can dismiss. The prop
 - Approval · required
 - Inputs · **`id`**, **`proposal`**, **`report_id`**
 - CLI · `compozy tool info compozy__agent_instance_proposal_dismiss`
+
+## `compozy__agent_instance_proposal_kinds`
+
+**Agent Instance proposal_kinds**
+
+Read the pick rate and hold dates for each proposal kind in this instance.
+
+- Risk · `read`
+- Approval · automatic
+- Inputs · `agent`, `all_profiles`, `id`, `profile`, `workspace`
+- CLI · `compozy tool info compozy__agent_instance_proposal_kinds`
 
 ## `compozy__agent_instance_proposal_pick`
 
@@ -338,6 +371,61 @@ Find cases by signal key, URL, title, session or state. A case follows one alert
 - Approval · automatic
 - Inputs · `agent`, `cursor`, `limit`, `q`, `result_view`, `session_id`, `since`, `source`, `stage`, `state`, `until`, `workspace_ids`
 - CLI · `compozy tool info compozy__case_list`
+
+## `compozy__follow_up_add`
+
+**Add a follow-up**
+
+Record a commitment or an expected reply. Include the source if available.
+
+- Risk · `mutating`
+- Approval · required
+- Inputs · `agent`, `due_at`, `due_date_only`, `instance_id`, `kind`, `owner`, `person`, `profile`, `source_account`, `source_ref`, `source_tool`, `subject`, `timezone`, **`title`**, `workspace`
+- CLI · `compozy tool info compozy__follow_up_add`
+
+## `compozy__follow_up_list`
+
+**List follow-ups**
+
+List commitments and expected replies for an agent instance.
+
+- Risk · `read`
+- Approval · automatic
+- Inputs · `agent`, `all_profiles`, `instance_id`, `profile`, `state`, `workspace`
+- CLI · `compozy tool info compozy__follow_up_list`
+
+## `compozy__follow_up_update`
+
+**Update a follow-up**
+
+Change the due date, snooze or complete a follow-up with evidence. Only the operator can dismiss it.
+
+- Risk · `mutating`
+- Approval · required
+- Inputs · `agent`, `clear_due`, `due_at`, `due_date_only`, `evidence`, **`follow_up_id`**, `instance_id`, `profile`, `snoozed_until`, `state`, `timezone`, `workspace`
+- CLI · `compozy tool info compozy__follow_up_update`
+
+## `compozy__operation_list`
+
+**List external actions**
+
+List external actions for an agent instance. Use state uncertain to find actions that need verification.
+
+- Risk · `read`
+- Approval · automatic
+- Inputs · `agent`, `all_profiles`, `instance_id`, `profile`, `state`, `workspace`
+- CLI · `compozy tool info compozy__operation_list`
+
+## `compozy__operation_resolve`
+
+**Resolve an external action**
+
+Confirm a sent action after a matching read from the same account. Ask the operator if no read proves the result.
+
+- Risk · `mutating`
+- Approval · required
+- Inputs · `agent`, `instance_id`, **`operation_id`**, `profile`, **`sent`**, `workspace`
+- CLI · `compozy tool info compozy__operation_resolve`
 
 ## `compozy__session_health`
 

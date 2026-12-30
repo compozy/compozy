@@ -144,6 +144,7 @@ func AutomationTriggerFromCreateRequest(req CreateTriggerRequest) automationpkg.
 		fireLimit = *req.FireLimit
 	}
 	return automationpkg.Trigger{
+		DeliveryMode:        req.DeliveryMode,
 		TargetInstanceScope: strings.TrimSpace(req.TargetInstanceScope),
 		Scope:               req.Scope.Normalize(),
 		Name:                strings.TrimSpace(req.Name),
@@ -168,6 +169,11 @@ func ApplyAutomationTriggerPatch(
 	current automationpkg.Trigger,
 	req UpdateTriggerRequest,
 ) (automationpkg.Trigger, error) {
+	if req.DeliveryMode != nil {
+		if err := automationpkg.ValidateTriggerDeliveryMode(*req.DeliveryMode); err != nil {
+			return automationpkg.Trigger{}, err
+		}
+	}
 	next := current
 	if req.TargetInstanceScope != nil {
 		next.TargetInstanceScope = strings.TrimSpace(*req.TargetInstanceScope)

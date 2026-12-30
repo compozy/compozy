@@ -442,6 +442,7 @@ func TestTokenUsageReceiptCapturesInstanceAndNormalizedUSD(t *testing.T) {
 }
 
 func TestTokenUsageReceiptAttributesDescendantToOriginatingInstance(t *testing.T) {
+	t.Run("Should retain only triage provenance after rotation and restart", checkTriageReceiptOwnerAfterRotation)
 	t.Run("Should charge a descendant turn to its owning always-on instance", func(t *testing.T) {
 		t.Parallel()
 		db := openTestGlobalDB(t)

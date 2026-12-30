@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/backgroundmodel"
 	commandpkg "github.com/compozy/compozy/internal/command"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/diagnostics"
@@ -1048,6 +1049,10 @@ func TestPromptFatalProcessFailureStopsSessionAndPreservesReadOnlyHistory(t *tes
 			return events, nil
 		}
 
+		var extracted []PromptRunIdentity
+		h.manager.SetTurnExtraction(func(_ context.Context, _ string, id PromptRunIdentity) {
+			extracted = append(extracted, id)
+		})
 		eventsCh, err := h.manager.Prompt(testutil.Context(t), session.ID, "hello")
 		if err != nil {
 			t.Fatalf("Prompt() error = %v", err)
@@ -1063,6 +1068,10 @@ func TestPromptFatalProcessFailureStopsSessionAndPreservesReadOnlyHistory(t *tes
 			t.Fatalf("Prompt() first event text = %q, want %q", got, want)
 		}
 		terminal := events[len(events)-1]
+		if len(extracted) != 1 || extracted[0].SessionID != session.ID || extracted[0].TurnID != events[0].TurnID ||
+			extracted[0].StartedAt.IsZero() {
+			t.Fatalf("fatal turn extraction = %+v, want original turn %s", extracted, events[0].TurnID)
+		}
 		if terminal.Failure == nil || terminal.Failure.Kind != store.FailureProcess {
 			t.Fatalf("Prompt() failure = %#v, want process_exit", terminal.Failure)
 		}
@@ -4392,6 +4401,21 @@ func TestCancelTurn(t *testing.T) {
 // Owner: prompt lifecycle; canonical manager_prompt_contract_test.go suite.
 func TestPromptCompletionOwnership(t *testing.T) {
 	t.Parallel()
+	t.Run("Should exclude synthetic turns from schedule authorization", func(t *testing.T) {
+		t.Parallel()
+		s := &Session{
+			currentTurnID:        "turn",
+			currentTurnSource:    TurnSourceUser,
+			currentPromptMessage: "Send the report.",
+		}
+		if s.CurrentOperatorInstruction() != "Send the report." {
+			t.Fatal("lost operator instruction")
+		}
+		s.currentPromptMeta.TurnSource = acp.PromptTurnSourceSynthetic
+		if s.CurrentOperatorInstruction() != "" {
+			t.Fatal("accepted a synthetic instruction")
+		}
+	})
 	t.Run("Should preserve a newer turn when an older completion arrives late", func(t *testing.T) {
 		t.Parallel()
 		done := make(chan struct{})
@@ -5929,6 +5953,52 @@ func TestPromptCostAccounting(t *testing.T) {
 			if got := turnCost(amount, 12, compozyconfig.ProviderCostPerTurn); got != amount {
 				t.Fatalf("cost=%v want=%v", got, amount)
 			}
+		}
+	})
+}
+
+func TestCollectBackgroundOutput(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		event   string
+		text    string
+		stop    acp.PromptStopReason
+		invalid bool
+	}{
+		{name: "refusal", stop: acp.PromptStopReasonRefusal, invalid: true},
+		{name: "token limit", stop: acp.PromptStopReasonMaxTokens, invalid: true},
+		{name: "tool request", event: acp.EventTypeToolCall, stop: acp.PromptStopReasonEndTurn, invalid: true},
+		{
+			name: "oversized output", event: acp.EventTypeAgentMessage, text: strings.Repeat("x", 1<<20+1),
+			stop: acp.PromptStopReasonEndTurn, invalid: true,
+		},
+		{name: "provider error", event: acp.EventTypeError, stop: acp.PromptStopReasonEndTurn},
+		{name: "interrupted stream"},
+	} {
+		t.Run("Should preserve the turn and classify "+tc.name, func(t *testing.T) {
+			events := make(chan acp.AgentEvent, 2)
+			if tc.event != "" {
+				events <- acp.AgentEvent{Type: tc.event, Text: tc.text}
+			}
+			if tc.stop != "" {
+				events <- acp.AgentEvent{Type: acp.EventTypeDone, PromptStopReason: tc.stop}
+			}
+			close(events)
+			_, terminal, err := collectBackgroundOutput(t.Context(), events, "turn")
+			if err == nil || errors.Is(err, backgroundmodel.ErrInvalidResponse) != tc.invalid ||
+				terminal.TurnID != "turn" || (terminal.Type == acp.EventTypeDone) != (tc.stop != "") {
+				t.Fatalf("terminal = %+v, error = %v", terminal, err)
+			}
+		})
+	}
+	t.Run("Should retain the canceled turn for usage accounting", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		_, terminal, err := collectBackgroundOutput(ctx, nil, "turn")
+		if !errors.Is(err, context.Canceled) || terminal.TurnID != "turn" || terminal.Timestamp.IsZero() ||
+			terminal.Type != "" {
+			t.Fatalf("terminal = %+v, error = %v", terminal, err)
 		}
 	})
 }

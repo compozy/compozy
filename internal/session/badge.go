@@ -147,10 +147,17 @@ func terminalFailureKind(failure *store.SessionFailure) bool {
 
 // BadgeForInfo computes a badge from the session manager/catalog snapshot.
 func BadgeForInfo(info *Info) Badge {
+	return badgeForInfo(info, false)
+}
+
+func badgeForInfo(info *Info, promptInFlight bool) Badge {
 	if info == nil {
 		return BadgeUnknown
 	}
 	if info.CatalogInstance != nil {
+		if promptInFlight && catalogInstanceColumn(info) != BoardNeedsYou {
+			return BadgeRunning
+		}
 		return catalogInstanceBadge(info)
 	}
 	return CanonicalBadge(BadgeInputs{
@@ -169,7 +176,7 @@ func BadgeForInfo(info *Info) Badge {
 		ReturnedFromLater: info.LaterReturnedAt != nil,
 		FailureSeen:       info.FailureSeenAt != nil,
 		Unseen:            info.LastSettledRevision > info.LastSeenRevision,
-		ActivePrompt: info.Liveness != nil &&
+		ActivePrompt: promptInFlight || info.Liveness != nil &&
 			info.Liveness.Activity != nil &&
 			strings.TrimSpace(info.Liveness.Activity.TurnID) != "",
 	})

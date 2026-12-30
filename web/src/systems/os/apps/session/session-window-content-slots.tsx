@@ -37,6 +37,7 @@ export function SessionWindowCompanionSlot({
   if (!alwaysOnInstance && !archived) return null;
   return (
     <AlwaysOnCompanionPanel
+      session={session}
       archived={archived}
       computerId={computerId}
       fallbackLabel={agentName}

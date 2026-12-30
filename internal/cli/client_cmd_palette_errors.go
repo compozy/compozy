@@ -6,10 +6,13 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
 )
+
+const approvalEditNotAllowed = "approval_edit_not_allowed"
 
 type cmdPaletteAPIError struct {
 	statusCode int
@@ -61,7 +64,7 @@ func (e *cmdPaletteAPIError) message(format OutputFormat) string {
 }
 
 func (e *cmdPaletteAPIError) cliExitCode() int {
-	if e != nil && e.statusCode == 422 {
+	if e != nil && (e.statusCode == 422 || e.payload.Error == approvalEditNotAllowed) {
 		return 2
 	}
 	return 1
@@ -73,6 +76,13 @@ func (e *cmdPaletteAPIError) errorPayload() contract.ErrorPayload {
 	}
 	details := map[string]string{}
 	maps.Copy(details, e.payload.Fields)
+	if e.payload.ApprovalStatus != "" {
+		details["approval_status"] = string(e.payload.ApprovalStatus)
+		details["decided_by"] = e.payload.DecidedBy
+		if e.payload.Edited != nil {
+			details["edited"] = strconv.FormatBool(*e.payload.Edited)
+		}
+	}
 	if reason := strings.TrimSpace(e.payload.Reason); reason != "" {
 		details["reason"] = reason
 	}
@@ -117,7 +127,8 @@ func cmdPaletteErrorCode(code string) bool {
 	switch strings.TrimSpace(code) {
 	case cmdPaletteNotFound, cmdPaletteInvalidArgs, "command_unavailable", cmdPaletteNoShell,
 		"multiple_clients", "already_running", "cannot_defer_secrets", "client_unauthorized",
-		"approval_not_found", "approval_terminal", "runtime_unavailable":
+		"approval_not_found", "approval_terminal", approvalEditNotAllowed,
+		"approval_no_longer_valid", "person_only", "runtime_unavailable":
 		return true
 	default:
 		return false

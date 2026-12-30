@@ -68,13 +68,15 @@ func TestRoleStatusProjection(t *testing.T) {
 			assertRoleStatusProvenance(t, status)
 		}
 		want := []string{
-			"auto_title",
+			"action_review", "auto_title", "background",
 		}
 		if !reflect.DeepEqual(roles, want) {
 			t.Fatalf("RoleStatuses() roles = %#v, want %#v", roles, want)
 		}
-		if statuses[0].ResolutionMode != contract.RoleResolutionModeInherit || statuses[0].Agent != nil {
-			t.Fatalf("auto_title status = %#v, want invocation-time inheritance", statuses[0])
+		for _, status := range statuses {
+			if status.ResolutionMode != contract.RoleResolutionModeInherit || status.Agent != nil {
+				t.Fatalf("%s status = %#v, want invocation-time inheritance", status.Role, status)
+			}
 		}
 	})
 

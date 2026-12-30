@@ -20,7 +20,11 @@ const (
 
 // NewJobResourceCodec builds the typed codec for automation.job records.
 func NewJobResourceCodec() (resources.KindCodec[Job], error) {
-	return resources.NewJSONCodec(JobResourceKind, automationResourceMaxBytes, validateJobResourceSpec)
+	codec, err := resources.NewJSONCodec(JobResourceKind, automationResourceMaxBytes, validateStoredJob)
+	if err != nil {
+		return nil, err
+	}
+	return jobResourceCodec{codec}, nil
 }
 
 // NewTriggerResourceCodec builds the typed codec for automation.trigger records.

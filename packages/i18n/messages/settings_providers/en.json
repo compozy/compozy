@@ -1,4 +1,10 @@
 {
+    "settings_providers_action_review": "Action review",
+    "settings_providers_background_work": "Background work",
+    "settings_providers_action_review_help": "Reviews actions before they run.",
+    "settings_providers_background_work_help": "Handles background tasks for agents.",
+    "settings_providers_automatic": "Automatic",
+    "settings_providers_pinned_model": "Selected model",
     "settings_providers_failed_to_load_provider_usage_settings": "Failed to load provider usage settings",
     "settings_providers_failed_to_update_provider_usage_settings": "Failed to update provider usage settings",
     "settings_providers_failed_to_load_roles": "Failed to load roles",

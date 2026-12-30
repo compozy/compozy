@@ -56,6 +56,9 @@ export function cloneExtensionToolDescriptors(
 ): ExtensionToolRuntimeDescriptor[] {
   return [...tools].map(tool => ({
     ...tool.descriptor,
+    ...(tool.descriptor.approval === undefined
+      ? {}
+      : { approval: structuredClone(tool.descriptor.approval) }),
     ...(tool.descriptor.input_schema === undefined
       ? {}
       : { input_schema: structuredClone(tool.descriptor.input_schema) }),

@@ -3,10 +3,13 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -20,6 +23,12 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/compozy/compozy/internal/agentinstance"
+	"github.com/compozy/compozy/internal/agentmemory"
+	"github.com/compozy/compozy/internal/backgroundmodel"
+	"github.com/compozy/compozy/internal/followups"
+	"github.com/compozy/compozy/internal/store/globaldb"
 
 	"github.com/compozy/compozy/internal/acp"
 	compozycontract "github.com/compozy/compozy/internal/api/contract"
@@ -1180,4 +1189,637 @@ func TestBootMarksRestartOperationReadyAfterFreshDaemonInfo(t *testing.T) {
 			t.Fatalf("replacement started_at = %v, want %v", info.StartedAt, replacementStartedAt)
 		}
 	})
+}
+
+func TestDaemonRestartResumesOperatorTurnExtraction(t *testing.T) {
+	t.Run("Should not repeat a model call when protected lines fill memory", func(t *testing.T) {
+		batch := globaldb.ExtractionBatch{}
+		if at := extractionRetryAt(&batch, time.Now(), agentmemory.ErrBudgetExceeded); !at.IsZero() {
+			t.Fatalf("retry at %v", at)
+		}
+	})
+	t.Run("Should skip a synthetic turn without waiting for agent text", func(t *testing.T) {
+		read := func(_ context.Context, _ string, q store.EventQuery) ([]store.SessionEvent, error) {
+			if !slices.Contains(q.Types, acp.EventTypeSyntheticReentry) {
+				return nil, nil
+			}
+			return []store.SessionEvent{{Type: acp.EventTypeSyntheticReentry}}, nil
+		}
+		if _, ok, err := readOperatorTurn(t.Context(), read, "session", "scheduled", time.Now()); ok || err != nil {
+			t.Fatalf("synthetic turn admitted=%v, error=%v", ok, err)
+		}
+	})
+	t.Run("Should preserve operator evidence across a full page of streamed text", func(t *testing.T) {
+		event := func(kind, text string, seq int64) store.SessionEvent {
+			t.Helper()
+			payload, err := transcript.MarshalAgentEvent(acp.AgentEvent{Type: kind, Text: text})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return store.SessionEvent{Type: kind, Content: payload, Sequence: seq}
+		}
+		rows := []store.SessionEvent{event(acp.EventTypeUserMessage, "I will call Ana", 1)}
+		for seq := int64(2); seq <= 501; seq++ {
+			rows = append(rows, event(acp.EventTypeAgentMessage, "a ", seq))
+		}
+		read := func(_ context.Context, _ string, q store.EventQuery) ([]store.SessionEvent, error) {
+			return rows[q.AfterSequence:min(len(rows), int(q.AfterSequence)+q.Limit)], nil
+		}
+		got, ok, err := readOperatorTurn(t.Context(), read, "session", "long", time.Now())
+		if err != nil || !ok || got.Operator != "I will call Ana" || got.Reply != strings.Repeat("a ", 500) {
+			t.Fatalf("long turn admitted=%v, reply length=%d, error=%v", ok, len(got.Reply), err)
+		}
+	})
+	t.Run("Should preserve message boundaries without splitting streamed chunks", func(t *testing.T) {
+		var rows []store.SessionEvent
+		add := func(kind, id, text string) {
+			t.Helper()
+			content, err := transcript.MarshalAgentEvent(acp.AgentEvent{Type: kind, Text: text}.WithMessageID(id))
+			if err != nil {
+				t.Fatal(err)
+			}
+			rows = append(rows, store.SessionEvent{Type: kind, Content: content})
+		}
+		add(acp.EventTypeUserMessage, "u", "Please check")
+		add(acp.EventTypeUserMessage, "v", "the invoice")
+		add(acp.EventTypeAgentMessage, "a", "Let me see if the file exists")
+		add(acp.EventTypeToolCall, "", "")
+		add(acp.EventTypeAgentMessage, "a", "I will ")
+		add(acp.EventTypeAgentMessage, "a", "send the summary tomorrow.")
+		add(acp.EventTypeAgentMessage, "b", "Thanks.")
+		read := func(_ context.Context, _ string, q store.EventQuery) ([]store.SessionEvent, error) {
+			if !slices.Contains(q.Types, acp.EventTypeToolCall) {
+				t.Fatal("missing tool boundary")
+			}
+			return rows, nil
+		}
+		turn, ok, err := readOperatorTurn(t.Context(), read, "session", "turn", time.Now())
+		if err != nil || !ok || turn.Operator != "Please check\nthe invoice" ||
+			turn.Reply != "Let me see if the file exists\nI will send the summary tomorrow.\nThanks." {
+			t.Fatalf("turn=%+v, err=%v", turn, err)
+		}
+	})
+	t.Run("Should queue interrupted operator input once before synthetic continuation", func(t *testing.T) {
+		ctx := t.Context()
+		path := filepath.Join(t.TempDir(), store.GlobalDatabaseName)
+		db, err := openDaemonTestGlobalDBAtPath(ctx, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := db.Close(testutil.Context(t)); err != nil {
+				t.Error(err)
+			}
+		}()
+		key := agentmemory.Key{ProfileID: store.DefaultProfileID, Origin: "user", Agent: "coder"}
+		owner := registerExtractionOwner(t, db, key, "main")
+		info := &session.Info{ID: "main", InstanceID: owner.id, ProfileID: key.ProfileID}
+		at := time.Now().Truncate(time.Millisecond)
+		content, err := transcript.MarshalAgentEvent(
+			acp.AgentEvent{Type: acp.EventTypeUserMessage, Text: "I will send the invoice tomorrow."},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		read := func(_ context.Context, id string, q store.EventQuery) ([]store.SessionEvent, error) {
+			if id != "main" {
+				t.Fatalf("unexpected session %s", id)
+			}
+			if q.TurnID == "" {
+				return []store.SessionEvent{
+					{Type: events.SessionRestartInterrupted, TurnID: "original", Timestamp: at.Add(time.Hour)},
+				}, nil
+			}
+			if q.TurnID != "original" {
+				t.Fatalf("unexpected turn %s", q.TurnID)
+			}
+			return []store.SessionEvent{
+				{Type: acp.EventTypeUserMessage, TurnID: q.TurnID, Content: content, Timestamp: at},
+			}, nil
+		}
+		capture := func() {
+			t.Helper()
+			if err := recoverInterruptedOperatorTurn(ctx, db.Instances(), info, read); err != nil {
+				t.Fatal(err)
+			}
+		}
+		capture()
+		if err := db.Close(ctx); err != nil {
+			t.Fatal(err)
+		}
+		db, err = openDaemonTestGlobalDBAtPath(ctx, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		capture()
+		pending, err := db.Instances().PendingExtractions(ctx, memoryBatchSize)
+		if err != nil || len(pending) != 2 {
+			t.Fatalf("pending=%+v err=%v", pending, err)
+		}
+		for _, stream := range pending {
+			if len(stream.Turns) != 1 || stream.Turns[0].TurnID != "original" || !stream.Turns[0].At.Equal(at) ||
+				stream.Turns[0].SessionID != "main" {
+				t.Fatalf("recovered stream: %+v", stream)
+			}
+		}
+	})
+	t.Run("Should retain separate facts from one quote across a partial replay", func(t *testing.T) {
+		ctx := t.Context()
+		home := t.TempDir()
+		db, err := openDaemonTestGlobalDBAtPath(ctx, filepath.Join(home, store.GlobalDatabaseName))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := db.Close(testutil.Context(t)); err != nil {
+				t.Error(err)
+			}
+		}()
+		key := agentmemory.Key{ProfileID: store.DefaultProfileID, Origin: "user", Agent: "coder"}
+		owner := registerExtractionOwner(t, db, key, "main")
+		memory := agentmemory.NewStore(home)
+		memory.BindLedger(db.Instances())
+		w := &memoryUpkeep{
+			repo:    db.Instances(),
+			store:   memory,
+			resolve: func(context.Context, string) (agentmemory.Key, bool, error) { return key, true, nil },
+		}
+		const quote = "I live in Lisbon and I prefer short replies."
+		text := "Start " + strings.Repeat("ç", 5000) + quote
+		excerpt := memoryExcerpt(text)
+		if len([]rune(excerpt)) > 4000 || !strings.HasPrefix(excerpt, "Start ") || !strings.HasSuffix(excerpt, quote) ||
+			!strings.Contains(excerpt, "[… omitted …]") {
+			t.Fatal("missing prompt boundaries")
+		}
+		turns := []memoryTurn{{ID: "turn", sessionID: "main", Operator: text}}
+		notes := []agentmemory.Learning{
+			{Action: "add", TurnID: "turn", Quote: quote, Text: "Lives in Lisbon"},
+			{Action: "add", TurnID: "turn", Quote: quote, Text: "Prefers short replies"},
+		}
+		at := time.Now()
+		for i, batch := range [][]agentmemory.Learning{notes[:1], notes, notes} {
+			if err := w.applyMemoryProposals(ctx, owner, at.AddDate(0, 0, i), turns, batch); err != nil {
+				t.Fatal(err)
+			}
+			doc, err := memory.Read(key)
+			if err != nil || len(doc.Entries) != len(batch) {
+				t.Fatalf("replay %d: %+v err=%v", i, doc, err)
+			}
+			for _, note := range batch {
+				if !strings.Contains(doc.Content, note.Text) {
+					t.Fatalf("missing note %s", note.Text)
+				}
+			}
+		}
+		const next = "I work in Porto and I prefer Portuguese."
+		turns = append(turns, memoryTurn{ID: "another", sessionID: "main", Operator: next})
+		more := []agentmemory.Learning{
+			{Action: "add", TurnID: "another", Quote: next, Text: "Works in Porto"},
+			{Action: "add", TurnID: "another", Quote: next, Text: "Prefers Portuguese"},
+		}
+		if err := w.applyMemoryProposals(ctx, owner, at, turns, more); err != nil {
+			t.Fatal(err)
+		}
+		doc, err := memory.Read(key)
+		if err != nil || len(doc.Entries) != 4 {
+			t.Fatalf("notes from two statements=%+v err=%v", doc, err)
+		}
+		notes[0].Quote = "[… omitted …]"
+		err = w.applyMemoryProposals(ctx, owner, at, turns, notes[:1])
+		if !errors.Is(err, agentmemory.ErrInvalidLearning) {
+			t.Fatalf("accepted synthetic gap as evidence: %v", err)
+		}
+	})
+	t.Run("Should retry independent extractors after a restart and persist each result once", func(t *testing.T) {
+		ctx := t.Context()
+		home := t.TempDir()
+		path := filepath.Join(home, store.GlobalDatabaseName)
+		open := func() *globaldb.GlobalDB {
+			t.Helper()
+			db, err := openDaemonTestGlobalDBAtPath(ctx, path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return db
+		}
+		db := open()
+		defer func() {
+			if err := db.Close(testutil.Context(t)); err != nil {
+				t.Error(err)
+			}
+		}()
+		key := agentmemory.Key{ProfileID: store.DefaultProfileID, Origin: "user", Agent: "coder"}
+		turn := operatorTurn{
+			SessionID: "session-1",
+			TurnID:    "turn1",
+			At:        time.Date(2026, 12, 30, 10, 0, 0, 0, time.UTC),
+			Operator:  "Use pnpm here. I will send the proposal to Ana tomorrow.",
+		}
+		owner := registerExtractionOwner(t, db, key, turn.SessionID)
+		var logs bytes.Buffer
+		var memoryCalls, followUpCalls, blocks int
+		var budgetBlocked, offline bool
+		const secret = "sk-abcdefghijklmnopqrstuvwxyz1234567890"
+		runner := backgroundmodel.New(
+			func(_ context.Context, req backgroundmodel.Request) (backgroundmodel.Invocation, error) {
+				if req.InstanceID != owner.id || req.Role != backgroundmodel.RoleBackground {
+					t.Fatalf("unexpected model request for %q", req.InstanceID)
+				}
+				return backgroundmodel.Invocation{
+					Execute: func(_ context.Context, prompt string) ([]byte, acp.AgentEvent, error) {
+						if !strings.Contains(prompt, turn.Operator) {
+							t.Fatal("missing original operator input")
+						}
+						if budgetBlocked {
+							blocks++
+							return nil, acp.AgentEvent{}, fmt.Errorf("admit: %w", &store.DailyBudgetTurnBlockedError{})
+						}
+						done := acp.AgentEvent{Type: acp.EventTypeDone}
+						if turn.TurnID == "after-gap" {
+							if string(req.Schema) == memorySchema {
+								memoryCalls++
+								return []byte(`{"notes":[]}`), done, nil
+							}
+							followUpCalls++
+							return []byte(`{"items":[]}`), done, nil
+						}
+						switch string(req.Schema) {
+						case memorySchema:
+							memoryCalls++
+							if turn.TurnID == "turn2" && memoryCalls == 5 {
+								return []byte(
+									`{"notes":[{"action":"add","turn_id":"turn2","quote":"Use pnpm here","text":"Use pnpm here","until":"bad-date","replace":""}]}`,
+								), done, nil
+							}
+							if turn.TurnID == "turn3" {
+								return []byte(
+									`{"notes":[{"action":"add","turn_id":"turn3","quote":"Use Go here","text":"Use Go here","until":"","replace":""}]}`,
+								), done, nil
+							}
+							if turn.TurnID == "turn1" && memoryCalls > 2 {
+								return []byte(
+									`{"notes":[{"action":"add","turn_id":"turn1","quote":"Use pnpm here","text":"Use pnpm here","until":"","replace":""}]}`,
+								), done, nil
+							}
+						case extractionSchema:
+							followUpCalls++
+							if turn.TurnID == "turn2" && followUpCalls == 4 {
+								return []byte(
+									`{"items":[{"speaker":"person","owner":"person","kind":"commitment","quote":"I will call Ana","title":"Call Ana"}]}`,
+								), done, nil
+							}
+							if turn.TurnID == "turn3" && !offline {
+								return []byte(
+									`{"items":[{"speaker":"person","owner":"person","kind":"commitment","quote":"I will call João","title":"Call João"}]}`,
+								), done, nil
+							}
+							if turn.TurnID == "turn1" && followUpCalls > 1 {
+								return []byte(
+									`{"items":[{"speaker":"person","owner":"person","kind":"commitment","quote":"I will send the proposal to Ana tomorrow","date_quote":"tomorrow","title":"Send the proposal"}]}`,
+								), done, nil
+							}
+						default:
+							t.Fatal("unexpected extractor schema")
+						}
+						if turn.TurnID == "turn2" {
+							if string(req.Schema) == extractionSchema && followUpCalls == 5 {
+								done.PromptStopReason = acp.PromptStopReasonRefusal
+								return nil, done, backgroundmodel.ErrInvalidResponse
+							}
+							return []byte(`{}`), done, nil
+						}
+						return nil, acp.AgentEvent{}, errors.New("model unavailable: token=" + secret)
+					},
+					Charge: func(context.Context, acp.AgentEvent) error { return nil },
+				}, nil
+			},
+		)
+		var records *followups.Service
+		boot := func() *memoryUpkeep {
+			memory := agentmemory.NewStore(home)
+			repo := db.Instances()
+			records = followups.NewService(repo)
+			env := &instanceCheckEnvironment{
+				definitions: instanceDefinitions{workspaces: &workspacepkg.Resolver{}},
+			}
+			env.instances = repo
+			memory.BindLedger(repo)
+			return &memoryUpkeep{
+				store:   memory,
+				repo:    repo,
+				runner:  runner,
+				wake:    make(chan struct{}, 1),
+				logger:  slog.New(slog.NewTextHandler(&logs, nil)),
+				resolve: func(_ context.Context, id string) (agentmemory.Key, bool, error) { return key, id == owner.id, nil },
+				read: func(_ context.Context, sid, tid string, at time.Time) (operatorTurn, bool, error) {
+					switch tid {
+					case "deleted":
+						return operatorTurn{}, false, fmt.Errorf("open: %w", session.ErrSessionNotFound)
+					case "unrecorded":
+						return operatorTurn{}, false, errOperatorTranscriptPending
+					}
+					if sid != turn.SessionID || tid != turn.TurnID || !at.Equal(turn.At) {
+						t.Fatalf("unexpected turn %s/%s at %v", sid, tid, at)
+					}
+					return turn, true, nil
+				},
+				followUp: func(ctx context.Context, id string, source operatorTurn) error {
+					return extractInstanceFollowUps(ctx, env, runner, records, id, source)
+				},
+			}
+		}
+		w := boot()
+		restart := func() {
+			t.Helper()
+			if err := db.Close(ctx); err != nil {
+				t.Fatal(err)
+			}
+			db = open()
+			w = boot()
+		}
+		check := func(extractor string, committed bool) {
+			t.Helper()
+			sid, tid, err := db.Instances().ExtractionCursor(ctx, owner.id, extractor)
+			if !committed {
+				if !errors.Is(err, sql.ErrNoRows) {
+					t.Fatalf("%s cursor advanced before success: %s/%s, %v", extractor, sid, tid, err)
+				}
+				return
+			}
+			if err != nil || sid != turn.SessionID || tid != turn.TurnID {
+				t.Fatalf("%s cursor = %s/%s, %v", extractor, sid, tid, err)
+			}
+		}
+		step := func(now time.Time, wantMemory, wantFollowUp int) {
+			t.Helper()
+			w.runDue(ctx, now)
+			if memoryCalls != wantMemory || followUpCalls != wantFollowUp {
+				t.Fatalf(
+					"at %v model calls = (%d, %d), want (%d, %d)",
+					now,
+					memoryCalls,
+					followUpCalls,
+					wantMemory,
+					wantFollowUp,
+				)
+			}
+		}
+		record := func() {
+			t.Helper()
+			if err := w.recordOperatorTurn(ctx, owner.id, key.ProfileID, session.PromptRunIdentity{
+				SessionID: turn.SessionID, TurnID: turn.TurnID, StartedAt: turn.At,
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// The process can stop before the recorder exposes the transcript.
+		w.read = func(context.Context, string, string, time.Time) (operatorTurn, bool, error) {
+			return operatorTurn{}, false, errOperatorTranscriptPending
+		}
+		w.resolve = func(context.Context, string) (agentmemory.Key, bool, error) {
+			return agentmemory.Key{}, false, errors.New("catalog unavailable")
+		}
+		record()
+		if !strings.Contains(logs.String(), "catalog unavailable") {
+			t.Fatal("missing deferred owner warning")
+		}
+		logs.Reset()
+		due := turn.At.Add(memoryIdle)
+		restart()
+		step(due, 1, 1)
+		pending, err := db.Instances().PendingExtractions(ctx, memoryBatchSize)
+		if err != nil || !slices.ContainsFunc(pending, func(b globaldb.ExtractionBatch) bool {
+			return b.Extractor == globaldb.ExtractMemory && len(b.Turns) == 1 && b.Turns[0].Key == key
+		}) {
+			t.Fatalf("deferred owner did not persist: %+v, %v", pending, err)
+		}
+		check(globaldb.ExtractMemory, false)
+		check(globaldb.ExtractFollowUp, false)
+		if strings.Contains(logs.String(), secret) || !strings.Contains(logs.String(), "model unavailable") ||
+			strings.Count(logs.String(), "level=WARN") != 2 {
+			t.Fatal("extractor warnings must describe both failures and redact the provider secret")
+		}
+		restart()
+		step(due.Add(29*time.Second), 1, 1)
+		step(due.Add(30*time.Second), 2, 2)
+		check(globaldb.ExtractMemory, false)
+		check(globaldb.ExtractFollowUp, true)
+		restart()
+		step(due.Add(89*time.Second), 2, 2)
+		step(due.Add(90*time.Second), 3, 2)
+		restart()
+		check(globaldb.ExtractMemory, true)
+		check(globaldb.ExtractFollowUp, true)
+		record()
+		step(due.Add(24*time.Hour), 3, 2)
+		doc, err := w.store.Read(key)
+		if err != nil || len(doc.Entries) != 1 || doc.Entries[0].TurnID != turn.TurnID ||
+			doc.Entries[0].SessionID != turn.SessionID {
+			t.Fatalf("memory after restart = %+v, %v", doc, err)
+		}
+		items, err := records.List(ctx, followups.Filter{InstanceID: owner.id})
+		if err != nil || len(items) != 1 || items[0].SourceTurnID != turn.TurnID ||
+			items[0].SourceSessionID != turn.SessionID || items[0].DueAt == nil ||
+			!items[0].DueAt.Equal(time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)) {
+			t.Fatalf("follow-ups after restart = %+v, %v", items, err)
+		}
+		// A turn with three invalid answers must never advance either cursor or start a new retry cycle.
+		successful := turn
+		turn.TurnID = "turn2"
+		turn.At = turn.At.Add(48 * time.Hour)
+		record()
+		due = turn.At.Add(memoryIdle)
+		step(due, 4, 3)
+		restart()
+		step(due.Add(30*time.Second), 5, 4)
+		restart()
+		step(due.Add(90*time.Second), 6, 5)
+		restart()
+		record()
+		step(due.Add(24*time.Hour), 6, 5)
+		turn = successful
+		check(globaldb.ExtractMemory, true)
+		check(globaldb.ExtractFollowUp, true)
+		// A stop between the write and the cursor update can repeat an extraction on a later date.
+		if err := w.extract(
+			ctx,
+			owner,
+			due,
+			[]memoryTurn{{ID: turn.TurnID, sessionID: turn.SessionID, Operator: turn.Operator}},
+		); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.followUp(ctx, owner.id, turn); err != nil {
+			t.Fatal(err)
+		}
+		replay, err := w.store.Read(key)
+		if err != nil || replay.Content != doc.Content {
+			t.Fatalf("memory changed on replay: %+v, %v", replay, err)
+		}
+		repeated, err := records.List(ctx, followups.Filter{InstanceID: owner.id})
+		if err != nil || len(repeated) != 1 || repeated[0].ID != items[0].ID {
+			t.Fatalf("follow-up changed on replay: %+v, %v", repeated, err)
+		}
+
+		// Operator input remains available during a daily pause. Only the worker must wait.
+		turn.TurnID = "turn3"
+		turn.At = due.Add(48 * time.Hour)
+		turn.Operator = "Use Go here. I will call João."
+		if paused, err := db.Instances().Pause(ctx, owner.id, "daily_budget"); err != nil || !paused.Changed {
+			t.Fatalf("daily pause: %+v, %v", paused, err)
+		}
+		record()
+		due = turn.At.Add(memoryIdle)
+		beforeMemory, beforeFollowUp := memoryCalls, followUpCalls
+		restart()
+		step(due, beforeMemory, beforeFollowUp)
+		if waiting, err := db.Instances().PendingExtractions(ctx, memoryBatchSize); err != nil || len(waiting) != 2 {
+			t.Fatalf("daily pause lost pending extraction: %+v, %v", waiting, err)
+		}
+		if _, err := db.Instances().Resume(ctx, owner.id, 10, true); err != nil {
+			t.Fatal(err)
+		}
+		// A monthly block leaves the instance active. Admission can wait through
+		// more than three checks without spending a model call or a validation attempt.
+		budgetBlocked = true
+		for i := range 4 {
+			step(due, beforeMemory, beforeFollowUp)
+			restart()
+			due = due.Add(time.Minute)
+			pending, err := db.Instances().PendingExtractions(ctx, memoryBatchSize)
+			if err != nil || len(pending) != 2 || blocks != (i+1)*2 {
+				t.Fatalf("budget blocks = %d, pending = %+v, error = %v", blocks, pending, err)
+			}
+			for _, batch := range pending {
+				if batch.Attempts != 0 || batch.TransientFailures != 0 || !batch.RetryAt.Equal(due) {
+					t.Fatalf("budget consumed an attempt or changed the retry time: %+v", batch)
+				}
+			}
+		}
+		// A new main takes over while the original turn still waits for budget.
+		const successor = "session-2"
+		rotateExtractionOwner(t, db, owner, turn.SessionID, successor)
+		restart()
+		budgetBlocked, offline = false, true
+		// Memory must finish while follow-up calls fail. Reopen the database
+		// during the outage and check both sides of each retry deadline.
+		delays := []time.Duration{
+			30 * time.Second, time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute,
+			16 * time.Minute, 32 * time.Minute, time.Hour, time.Hour,
+		}
+		for i, delay := range delays {
+			step(due, beforeMemory+1, beforeFollowUp+i+1)
+			restart()
+			check(globaldb.ExtractMemory, true)
+			_, tid, err := db.Instances().ExtractionCursor(ctx, owner.id, globaldb.ExtractFollowUp)
+			if err != nil || tid != successful.TurnID {
+				t.Fatalf("follow-up cursor during outage = %q, %v", tid, err)
+			}
+			due = due.Add(delay)
+			step(due.Add(-time.Millisecond), beforeMemory+1, beforeFollowUp+i+1)
+		}
+		offline = false
+		step(due, beforeMemory+1, beforeFollowUp+len(delays)+1)
+		restart()
+		check(globaldb.ExtractMemory, true)
+		check(globaldb.ExtractFollowUp, true)
+		record()
+		// Replaying even a turn older than the current cursor must not start a second extraction.
+		for _, replayed := range []operatorTurn{successful, turn} {
+			if err := w.queue(ctx, owner, replayed, true, true); err != nil {
+				t.Fatal(err)
+			}
+		}
+		restart()
+		step(due.Add(24*time.Hour), beforeMemory+1, beforeFollowUp+len(delays)+1)
+		recovered, err := w.store.Read(key)
+		if err != nil || len(recovered.Entries) != 2 || !strings.Contains(recovered.Content, "Use Go here") {
+			t.Fatalf("memory after budget reset = %+v, %v", recovered, err)
+		}
+		saved, err := records.List(ctx, followups.Filter{InstanceID: owner.id})
+		if err != nil || len(saved) != 2 || !slices.ContainsFunc(saved, func(item followups.Item) bool {
+			return item.SourceTurnID == turn.TurnID && item.SourceSessionID == turn.SessionID &&
+				item.Title == "Call João" && item.Quote == "I will call João"
+		}) {
+			t.Fatalf("follow-ups after provider recovery = %+v, %v", saved, err)
+		}
+		otherKey := key
+		otherKey.Agent = "another-agent"
+		other := registerExtractionOwner(t, db, otherKey, "other-session")
+		if err := w.followUp(ctx, other.id, turn); !errors.Is(err, followups.ErrConflict) {
+			t.Fatalf("foreign session before model call: %v", err)
+		}
+		foreign := saved[0]
+		foreign.InstanceID = other.id
+		if _, _, err := db.Instances().InsertFollowUp(ctx, foreign); !errors.Is(err, followups.ErrConflict) {
+			t.Fatalf("foreign session at commit: %v", err)
+		}
+		turn.SessionID = successor
+		// The first turn lost its session. The next has no transcript. The
+		// last shares their memory batch but must still reach both extractors.
+		missingAt := due.Add(48 * time.Hour)
+		for i, id := range []string{"deleted", "unrecorded", "after-gap"} {
+			turn.At = missingAt.Add(time.Duration(i-1) * time.Minute)
+			turn.TurnID = id
+			if err := w.queue(ctx, owner, turn, true, true); err != nil {
+				t.Fatal(err)
+			}
+		}
+		beforeMemory, beforeFollowUp = memoryCalls, followUpCalls
+		due = turn.At.Add(memoryIdle)
+		restart()
+		step(due, beforeMemory, beforeFollowUp)
+		assertFront := func(id string, retryAt time.Time) {
+			t.Helper()
+			batches, err := db.Instances().PendingExtractions(ctx, memoryBatchSize)
+			if err != nil || len(batches) != 2 {
+				t.Fatalf("pending streams after transcript gap = %+v, %v", batches, err)
+			}
+			for _, b := range batches {
+				if b.Turns[0].TurnID != id || !b.RetryAt.Equal(retryAt) || b.Attempts != 0 {
+					t.Fatalf("expected %s at %v, got %+v", id, retryAt, b)
+				}
+			}
+		}
+		assertFront("unrecorded", time.Time{})
+		step(due, beforeMemory, beforeFollowUp)
+		restart()
+		assertFront("unrecorded", due.Add(30*time.Second))
+		deadline := missingAt.Add(24 * time.Hour)
+		step(deadline.Add(-time.Second), beforeMemory, beforeFollowUp)
+		restart()
+		assertFront("unrecorded", deadline)
+		step(deadline, beforeMemory, beforeFollowUp)
+		restart()
+		assertFront("after-gap", time.Time{})
+		step(deadline, beforeMemory+1, beforeFollowUp+1)
+		restart()
+		check(globaldb.ExtractMemory, true)
+		check(globaldb.ExtractFollowUp, true)
+		step(deadline.Add(24*time.Hour), beforeMemory+1, beforeFollowUp+1)
+	})
+}
+
+func rotateExtractionOwner(t *testing.T, db *globaldb.GlobalDB, owner memoryOwner, previous, successor string) {
+	t.Helper()
+	ctx := t.Context()
+	if err := db.RegisterSession(ctx, &store.SessionInfo{
+		ID: successor, AgentName: owner.key.Agent, ProfileID: owner.key.ProfileID,
+		SessionType: "user", State: "active", RuntimeStatus: store.SessionRuntimeUnbound,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Instances().PublishRotation(ctx, agentinstance.RotationPublication{
+		InstanceID: owner.id, PredecessorID: previous, SuccessorID: successor,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.UpdateSessionState(ctx, store.SessionStateUpdate{
+		ID: previous, State: string(session.StateStopped), UpdatedAt: time.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ArchiveSessionTree(ctx, "", previous); err != nil {
+		t.Fatal(err)
+	}
 }

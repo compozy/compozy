@@ -16,7 +16,11 @@ SELECT CAST(EXISTS (
     LEFT JOIN agent_instance_daily_budget_limits limits ON limits.instance_id = instance.id
     LEFT JOIN agent_instance_daily_budget_recovery recovery ON recovery.instance_id = instance.id
     WHERE instance.profile_id = session.profile_id AND instance.archived_at IS NULL
-      AND (limits.token_cap IS NOT NULL OR limits.usd_cap IS NOT NULL OR recovery.latched = 1
+      AND (limits.token_cap IS NOT NULL OR limits.usd_cap IS NOT NULL
+           OR coalesce(instance.monthly_limit_tokens,0)>0 OR coalesce(CAST(instance.monthly_limit_usd AS REAL),0)>0
+           OR EXISTS (SELECT 1 FROM app_metadata WHERE key='always_on.monthly_limits') OR EXISTS (SELECT 1 FROM monthly_budget_state m WHERE m.profile_id=instance.profile_id
+               AND m.scope IN ('global',instance.id) AND m.paused_at IS NOT NULL AND m.resumed_at IS NULL)
+           OR recovery.latched = 1
            OR (instance.state = 'paused' AND instance.pause_reason IN ('daily_budget', 'daily_budget_recovery')))
 ) AS INTEGER) AS requires_enforcement
 FROM sessions session WHERE session.id = sqlc.arg(session_id);

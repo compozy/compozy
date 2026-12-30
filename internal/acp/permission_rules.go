@@ -1,6 +1,7 @@
 package acp
 
 import (
+	"context"
 	"encoding/json"
 	"path/filepath"
 	"slices"
@@ -75,10 +76,14 @@ type permissionDecisionSourceHost interface {
 // requests. Daemon-originated Compozy tool approvals are identified by their call
 // path (the system actor), never by request metadata a provider could forge.
 func resolveHostPermissionDecision(
+	ctx context.Context,
 	host ToolHost,
 	request acpsdk.RequestPermissionRequest,
 	actor string,
 ) (PermissionDecision, bool, string) {
+	if local, ok := host.(*localToolHost); ok {
+		return local.permissions.decide(ctx, request, actor != permissionActorSystem)
+	}
 	if sourced, ok := host.(permissionDecisionSourceHost); ok {
 		if actor == permissionActorSystem {
 			return sourced.DaemonPermissionDecisionSource(request)
@@ -92,7 +97,7 @@ func resolveHostPermissionDecision(
 func (p *AgentProcess) automaticPermissionOutcome(requestID string, request acpsdk.RequestPermissionRequest,
 	decision permissionDecision, source string) (acpsdk.RequestPermissionOutcome, permissionDecision, json.RawMessage) {
 	options := request.Options
-	if source == permissionSourceRule {
+	if source == permissionSourceRule || source == permissionSourceInspection {
 		// A rule grants or rejects one operation, never a provider-wide remembered grant.
 		options = slices.DeleteFunc(slices.Clone(options), func(option acpsdk.PermissionOption) bool {
 			return option.Kind == acpsdk.PermissionOptionKindAllowAlways ||
@@ -147,6 +152,10 @@ func (p *AgentProcess) automaticPermissionOutcome(requestID string, request acps
 }
 
 func (p *AgentProcess) permissionModeDegraded(caps Caps) bool {
+	return !p.hasProviderGate() && p.providerReviewerMissing(caps)
+}
+
+func (p *AgentProcess) providerReviewerMissing(caps Caps) bool {
 	if p.permissions.mode != compozyconfig.PermissionModeAuto {
 		return false
 	}

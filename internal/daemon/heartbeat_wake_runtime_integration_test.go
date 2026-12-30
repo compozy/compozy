@@ -34,6 +34,7 @@ import (
 	mcppkg "github.com/compozy/compozy/internal/mcp"
 	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
 	"github.com/compozy/compozy/internal/modelcatalog"
+	"github.com/compozy/compozy/internal/observe"
 	"github.com/compozy/compozy/internal/providers"
 	"github.com/compozy/compozy/internal/runtimemcp"
 	"github.com/compozy/compozy/internal/session"
@@ -122,13 +123,33 @@ func newHeartbeatSourceRuntime(
 					Steps: []acpmock.Step{
 						{
 							Kind: acpmock.StepKindAssistant,
-							Text: `{"proposals":[{"title":"Review source","body":"Inspect the new items.","item_keys":["source:s:1"]}]}`,
+							Text: `{"proposals":[{"title":"Review source","body":"Inspect the new items.","item_keys":["source:s:1"],"action":"Prepare a response","fact":"The source has new items.","next_step":"act"}]}`,
 						},
 					},
 				},
 			},
 		},
 	}}
+	fixture.Agents[0].Turns = append([]acpmock.TurnFixture{
+		{
+			Name: "proposal-evidence", Match: acpmock.TurnMatch{RawUserTextContains: "source:s:proposal-evidence"},
+			Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: `{"proposals":[
+				{"title":"Unverified item","body":"No citation.","item_keys":[],"next_step":"act","fact":"An item changed.","action":"Write a report"},
+				{"title":"Check this session","body":"Check the session.","item_keys":["source:s:1"]},
+				{"title":"Draft reply","body":"Ana requested a quote.","item_keys":["source:s:2"],"next_step":"act","fact":"Ana requested a quote.","action":"Draft a quote","kind":"invented","confidence":"high"}
+			]}`}},
+		},
+		{
+			Name:  "verify-proposals",
+			Match: acpmock.TurnMatch{RawUserTextContains: "do this check now with your read tools"},
+			Steps: []acpmock.Step{
+				{
+					Kind: acpmock.StepKindAssistant,
+					Text: `{"proposals":[{"title":"Check this session","body":"Check again.","item_keys":["source:s:1"],"next_step":"verify","fact":"The task is pending."}]}`,
+				},
+			},
+		},
+	}, fixture.Agents[0].Turns...)
 	fixture.Agents[0].Turns = append(fixture.Agents[0].Turns,
 		acpmock.TurnFixture{
 			Name:  "read-preview",
@@ -143,7 +164,7 @@ func newHeartbeatSourceRuntime(
 			Steps: []acpmock.Step{
 				{
 					Kind: acpmock.StepKindAssistant,
-					Text: `{"proposals":[{"title":"Follow up","body":"No reply","item_keys":[]}],"read_evidence":` + fixtureEvidence + `}`,
+					Text: `{"proposals":[{"title":"Follow up","body":"No reply","item_keys":["{{automation_event_key}}"],"fact":"No reply","action":"Draft a reminder","next_step":"act"}],"read_evidence":` + fixtureEvidence + `}`,
 				},
 			},
 		})
@@ -152,7 +173,7 @@ func newHeartbeatSourceRuntime(
 		Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "Reviewed the child final report."}},
 	})
 	if blocked {
-		fixture.Agents[0].Turns[1].Steps = []acpmock.Step{
+		fixture.Agents[0].Turns[3].Steps = []acpmock.Step{
 			{
 				Kind:          acpmock.StepKindDriverControl,
 				DriverControl: &acpmock.DriverControlStep{Action: acpmock.DriverControlBlockUntilCancel},
@@ -941,6 +962,50 @@ func TestHeartbeatSourceRuntime(t *testing.T) {
 			t.Fatalf("empty=%d triage=%d inputs=%d", empty, triage, len(h.inputs(t)))
 		}
 	})
+	t.Run("Should keep rejected proposals only in check-in history [IT-010]", func(t *testing.T) {
+		h := newHeartbeatSourceRuntime(t, true, false)
+		h.writeReply(t, source.Result{Items: []source.Item{
+			{
+				Key:   "1",
+				Title: "Task pending",
+			},
+			{Key: "2", Title: "Ana requested a quote"},
+			{Key: "proposal-evidence", Title: "New requests"},
+		}, State: []byte(`{"cursor":1}`)})
+		h.tick(t, 1)
+		reports, err := h.db.InstanceReports().RecentReports(t.Context(), h.instance.ID, 10)
+		if err != nil || len(reports) != 1 || reports[0].Kind != "proposal" {
+			t.Fatalf("reports=%+v err=%v", reports, err)
+		}
+		var payload struct {
+			Proposals []heartbeat.TriageProposal `json:"proposals"`
+		}
+		if err := json.Unmarshal(reports[0].Payload, &payload); err != nil {
+			t.Fatal(err)
+		}
+		if len(payload.Proposals) != 1 || payload.Proposals[0].Title != "Draft reply" ||
+			payload.Proposals[0].Kind != "source/s" {
+			t.Fatalf("published proposals=%+v", payload.Proposals)
+		}
+		checks, err := h.db.Instances().ListCheckIns(t.Context(), h.instance.ID, "", 10)
+		if err != nil || len(checks) != 1 {
+			t.Fatalf("checks=%+v err=%v", checks, err)
+		}
+		for _, want := range []string{"invalid_source", "Unverified item", "verification_required", "Check this session"} {
+			if !strings.Contains(checks[0].Detail, want) {
+				t.Fatalf("history lacks %q: %+v", want, checks[0])
+			}
+		}
+		records, err := acpmock.ReadDiagnostics(h.diagnostics)
+		if err != nil {
+			t.Fatal(err)
+		}
+		prompts := acpmock.PromptDiagnostics(records)
+		if len(prompts) != 2 || prompts[0].SessionID != prompts[1].SessionID ||
+			prompts[1].TurnName != "verify-proposals" {
+			t.Fatalf("unexpected repair turns: %+v", prompts)
+		}
+	})
 	t.Run("Should fence both items and persist proposal provenance [IT-002]", func(t *testing.T) {
 		h := newHeartbeatSourceRuntime(t, true, false)
 		h.writeReply(
@@ -1353,11 +1418,23 @@ func TestHeartbeatSourceRecovery(t *testing.T) {
 	})
 
 	for _, mode := range []string{
-		"config", "agent", "live", "other_workspace", "other_profile", "stale", "unknown", "other_model",
+		"config", "agent", "live", "role_provider", "other_workspace", "other_profile", "stale", "unknown", "other_model",
 	} {
 		t.Run("Should recover rejected configuration through "+mode, func(t *testing.T) {
 			t.Parallel()
 			h := newHeartbeatSourceRuntime(t, true, false)
+			if mode == "role_provider" {
+				original := h.env.definitions.agents
+				h.env.definitions.agents = stubSessionCommandAgentResolver(
+					func(name string, workspace *workspacepkg.ResolvedWorkspace) (compozyconfig.AgentDef, error) {
+						workspace.Config.Roles.Background = compozyconfig.RoleConfig{Enabled: true, Provider: "codex"}
+						workspace.Config.Agents.Heartbeat.TriageModels = map[string]string{
+							"codex": "role-triage", acpmock.ProviderName: "agent-triage",
+						}
+						return original.ResolveAgent(name, workspace)
+					},
+				)
+			}
 			repo, now := h.db.Instances(), h.now()
 			if admitted, err := repo.Admit(t.Context(), heartbeat.AdmitRequest{
 				InstanceID: h.instance.ID, OccurrenceID: "config-rejected", ManualCheck: true,
@@ -1395,6 +1472,10 @@ func TestHeartbeatSourceRecovery(t *testing.T) {
 				target, err := h.env.ResolveCheck(t.Context(), h.instance.ID)
 				if err != nil {
 					t.Fatal(err)
+				}
+				if mode == "role_provider" &&
+					(target.TriageProvider != "codex" || target.TriageModel != "role-triage") {
+					t.Fatalf("recovery route = %s/%s", target.TriageProvider, target.TriageModel)
 				}
 				model := modelcatalog.Model{ProviderID: target.TriageProvider, ModelID: target.TriageModel,
 					AvailabilityState: modelcatalog.AvailabilityStateAvailableLive}
@@ -1448,7 +1529,7 @@ func TestHeartbeatSourceRecovery(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			wantRecovery := mode == "config" || mode == "agent" || mode == "live"
+			wantRecovery := mode == "config" || mode == "agent" || mode == "live" || mode == "role_provider"
 			if !wantRecovery {
 				if after.NextWakeAt != before.NextWakeAt {
 					t.Fatalf("unmatched recovery changed deadline: before=%+v after=%+v", before, after)
@@ -1992,471 +2073,495 @@ func TestCheckInToolAuthorityIntegration(t *testing.T) {
 		"approved", "scheduled", "scheduled-read-error", "narrowed", "no-main", "semantic-error",
 		"override-unapproved", "override-invalid", "override-malformed",
 		"read-preview", "verified", "wrong-thread", "partial", "read-error", "write-only", "omitted", "diagnostic"} {
-		t.Run("Should enforce current main authority and project MCP audit for "+mode+" [IT-006]", func(t *testing.T) {
-			scheduled := mode == "scheduled" || mode == "scheduled-read-error"
-			verified := mode == "verified" || mode == "wrong-thread" || mode == "partial" || mode == "read-error" ||
-				mode == "write-only" ||
-				mode == "omitted" ||
-				mode == "diagnostic"
-			permission := compozyconfig.PermissionModeApproveAll
-			if mode == "narrowed" {
-				permission = compozyconfig.PermissionModeApproveReads
-			}
-			h := newHeartbeatSourceRuntime(t, true, false, permission)
-			if err := h.checks.Shutdown(t.Context()); err != nil {
-				t.Fatal(err)
-			}
-			remoteFixture := mcpfixture.MustNew(mcpfixture.ProfileModern2026)
-			remoteFixture.Server().
-				AddTool(&sdkmcp.Tool{
-					Name: "read",
-					InputSchema: map[string]any{
-						"type":       "object",
-						"properties": map[string]any{"threadId": map[string]any{"type": "string"}},
-					},
-					Annotations: &sdkmcp.ToolAnnotations{ReadOnlyHint: true},
-				}, func(context.Context, *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
-					return &sdkmcp.CallToolResult{
-						IsError: mode == "read-error" || mode == "scheduled-read-error",
-						Content: []sdkmcp.Content{&sdkmcp.TextContent{Text: "read fixture"}},
-					}, nil
-				})
-			remoteFixture.Server().
-				AddTool(&sdkmcp.Tool{Name: "unannotated", InputSchema: map[string]any{"type": "object"}}, func(context.Context, *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
-					return &sdkmcp.CallToolResult{}, nil
-				})
-			if mode == "semantic-error" {
+		t.Run(
+			"Should enforce current main authority and project MCP audit for "+mode+" [IT-006 IT-008]",
+			func(t *testing.T) {
+				scheduled := mode == "scheduled" || mode == "scheduled-read-error"
+				verified := mode == "verified" || mode == "wrong-thread" || mode == "partial" || mode == "read-error" ||
+					mode == "write-only" ||
+					mode == "omitted" ||
+					mode == "diagnostic"
+				permission := compozyconfig.PermissionModeApproveAll
+				if mode == "narrowed" {
+					permission = compozyconfig.PermissionModeApproveReads
+				}
+				h := newHeartbeatSourceRuntime(t, true, false, permission)
+				if err := h.checks.Shutdown(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				remoteFixture := mcpfixture.MustNew(mcpfixture.ProfileModern2026)
 				remoteFixture.Server().
-					AddTool(&sdkmcp.Tool{Name: "echo", InputSchema: map[string]any{"type": "object"}}, func(context.Context, *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
+					AddTool(&sdkmcp.Tool{
+						Name: "read",
+						InputSchema: map[string]any{
+							"type":       "object",
+							"properties": map[string]any{"threadId": map[string]any{"type": "string"}},
+						},
+						Annotations: &sdkmcp.ToolAnnotations{ReadOnlyHint: true},
+					}, func(context.Context, *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
 						return &sdkmcp.CallToolResult{
-							IsError: true,
-							Content: []sdkmcp.Content{&sdkmcp.TextContent{Text: "failed"}},
+							IsError: mode == "read-error" || mode == "scheduled-read-error",
+							Content: []sdkmcp.Content{&sdkmcp.TextContent{Text: "read fixture"}},
 						}, nil
 					})
-			}
-			remote := remoteFixture.StartHTTP(t)
-			overrideNames := []string(nil)
-			if strings.HasPrefix(mode, "override-") {
-				overrideNames = []string{"unannotated"}
-				if mode == "override-malformed" {
-					overrideNames = append(overrideNames, "invalid name")
+				remoteFixture.Server().
+					AddTool(&sdkmcp.Tool{Name: "unannotated", InputSchema: map[string]any{"type": "object"}}, func(context.Context, *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
+						return &sdkmcp.CallToolResult{}, nil
+					})
+				if mode == "semantic-error" {
+					remoteFixture.Server().
+						AddTool(&sdkmcp.Tool{Name: "echo", InputSchema: map[string]any{"type": "object"}}, func(context.Context, *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
+							return &sdkmcp.CallToolResult{
+								IsError: true,
+								Content: []sdkmcp.Content{&sdkmcp.TextContent{Text: "failed"}},
+							}, nil
+						})
 				}
-			}
-			executor, err := mcppkg.NewMCPCallExecutor(
-				mcppkg.ServerResolverFunc(
-					func(context.Context, tools.SourceRef, string) (mcppkg.ResolvedServer, error) {
-						return mcppkg.ResolvedServer{
-							Target:                 mcpauth.Target{Scope: mcpauth.ScopeUser, ServerName: "fixture"},
-							ReadOnlyOverrideOrigin: new(tools.MCPReadOnlyOverrideAgentDefinition),
-							Server: compozyconfig.MCPServer{
-								Name:          "fixture",
-								ReadOnlyTools: overrideNames,
-								Transport:     compozyconfig.MCPServerTransportHTTP,
-								URL:           remote.URL,
-							},
-						}, nil
-					},
-				),
-				mcppkg.WithDefinitionDigestKey([]byte("test installation key")),
-				mcppkg.WithHTTPClient(remote.Client()),
-			)
-			if err != nil {
-				t.Fatal(err)
-			}
-			mcpSource := tools.SourceRef{
-				Kind:          tools.SourceMCP,
-				Owner:         "fixture",
-				RawServerName: "fixture",
-				RawToolName:   "*",
-			}
-			if _, err := executor.ListTools(t.Context(), mcpSource); err != nil {
-				t.Fatalf("fixture discovery: %v", err)
-			}
-			provider, err := tools.NewMCPProvider(
-				tools.MCPSourceListerFunc(
-					func(context.Context) ([]tools.SourceRef, error) { return []tools.SourceRef{mcpSource}, nil },
-				),
-				executor,
-				executor,
-			)
-			if err != nil {
-				t.Fatal(err)
-			}
-			workspace, err := h.env.definitions.workspaces.Resolve(t.Context(), h.instance.WorkspaceID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			def, err := h.env.definitions.agents.ResolveAgent(h.instance.AgentName, &workspace)
-			if err != nil {
-				t.Fatal(err)
-			}
-			def.Tools = []string{"mcp__fixture__read", "mcp__fixture__echo", "mcp__fixture__unannotated"}
-			def.MCPServers = []compozyconfig.MCPServer{
-				{Name: "fixture", Transport: compozyconfig.MCPServerTransportHTTP, URL: remote.URL},
-			}
-			agents := stubSessionCommandAgentResolver(
-				func(string, *workspacepkg.ResolvedWorkspace) (compozyconfig.AgentDef, error) { return def, nil },
-			)
-			session.WithAgentResolver(agents)(h.manager)
-			session.WithToolUniverse(
-				[]tools.ToolID{"mcp__fixture__read", "mcp__fixture__echo", "mcp__fixture__unannotated"},
-			)(
-				h.manager,
-			)
-			h.env.definitions.agents = agents
-			h.manager.SetInstanceCeilingReader(instanceCeilingReader(h.db.Instances()))
-			ceiling, err := json.Marshal(
-				// Admission records MCP servers by name and never their tool IDs or materialized flags.
-				store.SessionPermissionPolicy{
-					MCPServers:     []string{"fixture"},
-					WorkspacePaths: []string{workspace.RootDir, h.dir},
-				},
-			)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := h.db.DB().
-				ExecContext(t.Context(), "UPDATE agent_instances SET permission_ceiling=? WHERE id=?", string(ceiling), h.instance.ID); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := h.db.DB().
-				ExecContext(t.Context(), "UPDATE sessions SET permission_policy_json=? WHERE id=?", string(ceiling), h.instance.MainSessionID); err != nil {
-				t.Fatal(err)
-			}
-			body, err := os.ReadFile(filepath.Join(h.dir, "HEARTBEAT.md"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			body = bytes.Replace(
-				body,
-				[]byte("version: 1"),
-				[]byte("version: 1\ncheck_ins:\n  allow_writes: [mcp__fixture__echo]"),
-				1,
-			)
-			if err := os.WriteFile(filepath.Join(h.dir, "HEARTBEAT.md"), body, 0600); err != nil {
-				t.Fatal(err)
-			}
-			hash, err := heartbeat.AuthorityDigest(
-				heartbeat.CheckInsPolicy{AllowWrites: []string{"mcp__fixture__echo"}},
-				nil,
-			)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := h.db.Instances().
-				ApproveAuthority(t.Context(), h.instance.ProfileID, h.dir, hash, "cli", h.now()); err != nil {
-				t.Fatal(err)
-			}
-			if mode == "no-main" {
-				if _, err := h.db.DB().
-					ExecContext(t.Context(), "UPDATE agent_instances SET main_session_id=NULL WHERE id=?", h.instance.ID); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if strings.HasPrefix(mode, "override-") {
-				def.MCPServers[0].ReadOnlyTools = overrideNames
-			}
-			if mode == "override-invalid" {
-				if err := os.WriteFile(
-					filepath.Join(h.dir, "HEARTBEAT.md"),
-					[]byte("---\ncheck_ins: invalid\n---\n"),
-					0600,
-				); err != nil {
-					t.Fatal(err)
-				}
-			}
-			resolver, err := newNativeToolPolicyResolver(
-				nativeToolPolicyResolverDeps{
-					Config:            &workspace.Config,
-					Sessions:          h.manager,
-					WorkspaceResolver: h.env.definitions.workspaces,
-					ProfileNames:      nativeProfileReaderStub{},
-					AgentResolver:     &nativeToolPolicyAgentResolverStub{agent: def},
-					MCPResourceNames:  func() map[string]string { return map[string]string{"fixture-resource": "fixture"} },
-					MCPSourceGrants: func(context.Context, tools.Scope) ([]tools.SourceGrant, error) {
-						return []tools.SourceGrant{
-							{Kind: tools.SourceMCP, Owner: "fixture", ResourceID: "fixture-resource"},
-						}, nil
-					},
-				},
-			)
-			if err != nil {
-				t.Fatal(err)
-			}
-			resolver.instanceCallers = h.db.Instances()
-			h.manager.SetMCPAuthorityResolver(resolver)
-
-			registry, err := tools.NewRegistry(
-				tools.WithProviders(provider),
-				tools.WithPolicyInputResolver(resolver, tools.ToolsetCatalog{}),
-				tools.WithCheckInRecorder(h.db.Instances().CheckInRecorder()),
-			)
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			if strings.HasPrefix(mode, "override-") {
-				views, err := registry.DiagnosticProjection(
-					t.Context(),
-					tools.Scope{
-						SessionID:   h.instance.MainSessionID,
-						ProfileID:   h.instance.ProfileID,
-						WorkspaceID: h.instance.WorkspaceID,
-						AgentName:   h.instance.AgentName,
-					},
-				)
-				if err != nil {
-					t.Fatal(err)
-				}
-				found := false
-				for _, view := range views {
-					if view.Descriptor.ID == "mcp__fixture__unannotated" {
-						found = true
-						if tools.AccessOf(view.Descriptor) != tools.AccessWrite {
-							t.Fatalf("main override applied without approval: %+v", view)
-						}
+				remote := remoteFixture.StartHTTP(t)
+				overrideNames := []string(nil)
+				if strings.HasPrefix(mode, "override-") {
+					overrideNames = []string{"unannotated"}
+					if mode == "override-malformed" {
+						overrideNames = append(overrideNames, "invalid name")
 					}
 				}
-				if !found {
-					t.Fatal("main tool missing")
-				}
-			}
-			if mode == "override-invalid" || mode == "override-malformed" {
-				result, err := registry.Call(
-					t.Context(),
-					tools.Scope{
-						SessionID:   h.instance.MainSessionID,
-						ProfileID:   h.instance.ProfileID,
-						WorkspaceID: h.instance.WorkspaceID,
-						AgentName:   h.instance.AgentName,
-					},
-					tools.CallRequest{ToolID: "mcp__fixture__read", Input: []byte(`{}`)},
+				executor, err := mcppkg.NewMCPCallExecutor(
+					mcppkg.ServerResolverFunc(
+						func(context.Context, tools.SourceRef, string) (mcppkg.ResolvedServer, error) {
+							return mcppkg.ResolvedServer{
+								Target:                 mcpauth.Target{Scope: mcpauth.ScopeUser, ServerName: "fixture"},
+								ReadOnlyOverrideOrigin: new(tools.MCPReadOnlyOverrideAgentDefinition),
+								Server: compozyconfig.MCPServer{
+									Name:          "fixture",
+									ReadOnlyTools: overrideNames,
+									Transport:     compozyconfig.MCPServerTransportHTTP,
+									URL:           remote.URL,
+								},
+							}, nil
+						},
+					),
+					mcppkg.WithDefinitionDigestKey([]byte("test installation key")),
+					mcppkg.WithHTTPClient(remote.Client()),
 				)
 				if err != nil {
-					t.Fatalf("main call with invalid authority: %+v %v", result, err)
-				}
-				if mode == "override-malformed" {
-					return
-				}
-				repaired := []byte("---\nversion: 1\ncheck_ins:\n  max_tool_calls: 2\n---\n")
-				if err := os.WriteFile(filepath.Join(h.dir, "HEARTBEAT.md"), repaired, 0600); err != nil {
 					t.Fatal(err)
 				}
-				cfg := workspace.Config
-				cfg.Agents.AlwaysOn.CheckInMaxToolCalls = 1
-				info := &session.Info{
-					AgentName:   h.instance.AgentName,
-					ProfileID:   h.instance.ProfileID,
-					WorkspaceID: h.instance.WorkspaceID,
+				mcpSource := tools.SourceRef{
+					Kind:          tools.SourceMCP,
+					Owner:         "fixture",
+					RawServerName: "fixture",
+					RawToolName:   "*",
 				}
-				policy := &tools.CheckInPolicy{}
-				if err := resolver.applyCheckInAuthority(
-					t.Context(),
-					policy,
-					info,
-					nil,
-					&cfg,
-					h.db.Instances(),
-				); err != nil ||
-					policy.AuthorityApproved {
-					t.Fatalf("lowered cap: %+v %v", policy, err)
+				if _, err := executor.ListTools(t.Context(), mcpSource); err != nil {
+					t.Fatalf("fixture discovery: %v", err)
 				}
-				cfg.Agents.AlwaysOn.CheckInMaxToolCalls = 2
-				digest, err := heartbeat.AuthorityDigest(
-					heartbeat.CheckInsPolicy{MaxToolCalls: new(2)},
+				provider, err := tools.NewMCPProvider(
+					tools.MCPSourceListerFunc(
+						func(context.Context) ([]tools.SourceRef, error) { return []tools.SourceRef{mcpSource}, nil },
+					),
+					executor,
+					executor,
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				workspace, err := h.env.definitions.workspaces.Resolve(t.Context(), h.instance.WorkspaceID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				def, err := h.env.definitions.agents.ResolveAgent(h.instance.AgentName, &workspace)
+				if err != nil {
+					t.Fatal(err)
+				}
+				def.Tools = []string{"mcp__fixture__read", "mcp__fixture__echo", "mcp__fixture__unannotated"}
+				def.MCPServers = []compozyconfig.MCPServer{
+					{Name: "fixture", Transport: compozyconfig.MCPServerTransportHTTP, URL: remote.URL},
+				}
+				agents := stubSessionCommandAgentResolver(
+					func(string, *workspacepkg.ResolvedWorkspace) (compozyconfig.AgentDef, error) { return def, nil },
+				)
+				session.WithAgentResolver(agents)(h.manager)
+				session.WithToolUniverse(
+					[]tools.ToolID{"mcp__fixture__read", "mcp__fixture__echo", "mcp__fixture__unannotated"},
+				)(
+					h.manager,
+				)
+				h.env.definitions.agents = agents
+				h.manager.SetInstanceCeilingReader(instanceCeilingReader(h.db.Instances()))
+				ceiling, err := json.Marshal(
+					// Admission records MCP servers by name and never their tool IDs or materialized flags.
+					store.SessionPermissionPolicy{
+						MCPServers:     []string{"fixture"},
+						WorkspacePaths: []string{workspace.RootDir, h.dir},
+					},
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := h.db.DB().
+					ExecContext(t.Context(), "UPDATE agent_instances SET permission_ceiling=? WHERE id=?", string(ceiling), h.instance.ID); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := h.db.DB().
+					ExecContext(t.Context(), "UPDATE sessions SET permission_policy_json=? WHERE id=?", string(ceiling), h.instance.MainSessionID); err != nil {
+					t.Fatal(err)
+				}
+				body, err := os.ReadFile(filepath.Join(h.dir, "HEARTBEAT.md"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				body = bytes.Replace(
+					body,
+					[]byte("version: 1"),
+					[]byte("version: 1\ncheck_ins:\n  allow_writes: [mcp__fixture__echo]"),
+					1,
+				)
+				if err := os.WriteFile(filepath.Join(h.dir, "HEARTBEAT.md"), body, 0600); err != nil {
+					t.Fatal(err)
+				}
+				hash, err := heartbeat.AuthorityDigest(
+					heartbeat.CheckInsPolicy{AllowWrites: []string{"mcp__fixture__echo"}},
 					nil,
-					heartbeat.AuthorityOverrides(def.MCPServers),
 				)
 				if err != nil {
 					t.Fatal(err)
 				}
 				if err := h.db.Instances().
-					ApproveAuthority(t.Context(), info.ProfileID, h.dir, digest, "cli", h.now()); err != nil {
+					ApproveAuthority(t.Context(), h.instance.ProfileID, h.dir, hash, "cli", h.now()); err != nil {
 					t.Fatal(err)
 				}
-				if err := resolver.applyCheckInAuthority(
-					t.Context(),
-					policy,
-					info,
-					nil,
-					&cfg,
-					h.db.Instances(),
-				); err != nil ||
-					!policy.AuthorityApproved {
-					t.Fatalf("repaired authority: %+v %v", policy, err)
+				if verified && mode != "verified" {
+					if err := h.db.Instances().RevokeAuthority(t.Context(), h.instance.ProfileID, h.dir); err != nil {
+						t.Fatal(err)
+					}
 				}
-				return
-			}
-			fixture := checkInGatewayFixture{
-				mode: mode,
-				inner: &session.TriageDispatcher{
-					Manager:      h.manager,
-					Reports:      h.db.InstanceReports(),
-					MaxProposals: 2,
-					StopTimeout:  time.Second,
-				},
-				call: func(ctx context.Context, target *heartbeat.CheckTarget, id string) error {
-					if scheduled &&
-						(target.Scheduled == nil || target.Instance.GrantCeiling != "" || target.Scope.Unrestricted) {
-						return errors.New("scheduled check exceeded the author grant")
+				if mode == "no-main" {
+					if _, err := h.db.DB().
+						ExecContext(t.Context(), "UPDATE agent_instances SET main_session_id=NULL WHERE id=?", h.instance.ID); err != nil {
+						t.Fatal(err)
 					}
-					scope := tools.Scope{
-						SessionID:   id,
-						ProfileID:   target.Instance.ProfileID,
-						WorkspaceID: target.Instance.WorkspaceID,
-						AgentName:   target.Instance.AgentName,
+				}
+				if strings.HasPrefix(mode, "override-") {
+					def.MCPServers[0].ReadOnlyTools = overrideNames
+				}
+				if mode == "override-invalid" {
+					if err := os.WriteFile(
+						filepath.Join(h.dir, "HEARTBEAT.md"),
+						[]byte("---\ncheck_ins: invalid\n---\n"),
+						0600,
+					); err != nil {
+						t.Fatal(err)
 					}
-					input := `{}`
-					if verified || mode == "read-preview" {
-						instance, occurrence, boundMode, err := h.db.Instances().CheckInSessionBinding(ctx, id)
-						wantMode := heartbeat.CheckModeScheduledJob
-						if target.Preview {
-							wantMode = heartbeat.CheckModeReadPreview
-						}
-						if err != nil || instance != h.instance.ID || occurrence == "" || boundMode != wantMode {
-							return fmt.Errorf("binding %q %q %q: %v", instance, occurrence, boundMode, err)
-						}
-						if mode == "omitted" || mode == "diagnostic" {
-							return nil
-						}
-						input = `{"threadId":"A"}`
-						if mode == "wrong-thread" {
-							input = `{"threadId":"B"}`
+				}
+				resolver, err := newNativeToolPolicyResolver(
+					nativeToolPolicyResolverDeps{
+						Config:            &workspace.Config,
+						Sessions:          h.manager,
+						WorkspaceResolver: h.env.definitions.workspaces,
+						ProfileNames:      nativeProfileReaderStub{},
+						AgentResolver:     &nativeToolPolicyAgentResolverStub{agent: def},
+						MCPResourceNames:  func() map[string]string { return map[string]string{"fixture-resource": "fixture"} },
+						MCPSourceGrants: func(context.Context, tools.Scope) ([]tools.SourceGrant, error) {
+							return []tools.SourceGrant{
+								{Kind: tools.SourceMCP, Owner: "fixture", ResourceID: "fixture-resource"},
+							}, nil
+						},
+					},
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				resolver.instanceCallers = h.db.Instances()
+				h.manager.SetMCPAuthorityResolver(resolver)
+
+				registry, err := tools.NewRegistry(
+					tools.WithProviders(provider),
+					tools.WithPolicyInputResolver(resolver, tools.ToolsetCatalog{}),
+					tools.WithCheckInRecorder(h.db.Instances().CheckInRecorder()),
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				if strings.HasPrefix(mode, "override-") {
+					views, err := registry.DiagnosticProjection(
+						t.Context(),
+						tools.Scope{
+							SessionID:   h.instance.MainSessionID,
+							ProfileID:   h.instance.ProfileID,
+							WorkspaceID: h.instance.WorkspaceID,
+							AgentName:   h.instance.AgentName,
+						},
+					)
+					if err != nil {
+						t.Fatal(err)
+					}
+					found := false
+					for _, view := range views {
+						if view.Descriptor.ID == "mcp__fixture__unannotated" {
+							found = true
+							if tools.AccessOf(view.Descriptor) != tools.AccessWrite {
+								t.Fatalf("main override applied without approval: %+v", view)
+							}
 						}
 					}
-					if mode != "write-only" {
+					if !found {
+						t.Fatal("main tool missing")
+					}
+				}
+				if mode == "override-invalid" || mode == "override-malformed" {
+					result, err := registry.Call(
+						t.Context(),
+						tools.Scope{
+							SessionID:   h.instance.MainSessionID,
+							ProfileID:   h.instance.ProfileID,
+							WorkspaceID: h.instance.WorkspaceID,
+							AgentName:   h.instance.AgentName,
+						},
+						tools.CallRequest{ToolID: "mcp__fixture__read", Input: []byte(`{}`)},
+					)
+					if err != nil {
+						t.Fatalf("main call with invalid authority: %+v %v", result, err)
+					}
+					if mode == "override-malformed" {
+						return
+					}
+					repaired := []byte("---\nversion: 1\ncheck_ins:\n  max_tool_calls: 2\n---\n")
+					if err := os.WriteFile(filepath.Join(h.dir, "HEARTBEAT.md"), repaired, 0600); err != nil {
+						t.Fatal(err)
+					}
+					cfg := workspace.Config
+					cfg.Agents.AlwaysOn.CheckInMaxToolCalls = 1
+					info := &session.Info{
+						AgentName:   h.instance.AgentName,
+						ProfileID:   h.instance.ProfileID,
+						WorkspaceID: h.instance.WorkspaceID,
+					}
+					policy := &tools.CheckInPolicy{}
+					if err := resolver.applyCheckInAuthority(
+						t.Context(),
+						policy,
+						info,
+						nil,
+						&cfg,
+						h.db.Instances(),
+					); err != nil ||
+						policy.AuthorityApproved {
+						t.Fatalf("lowered cap: %+v %v", policy, err)
+					}
+					cfg.Agents.AlwaysOn.CheckInMaxToolCalls = 2
+					digest, err := heartbeat.AuthorityDigest(
+						heartbeat.CheckInsPolicy{MaxToolCalls: new(2)},
+						nil,
+						heartbeat.AuthorityOverrides(def.MCPServers),
+					)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := h.db.Instances().
+						ApproveAuthority(t.Context(), info.ProfileID, h.dir, digest, "cli", h.now()); err != nil {
+						t.Fatal(err)
+					}
+					if err := resolver.applyCheckInAuthority(
+						t.Context(),
+						policy,
+						info,
+						nil,
+						&cfg,
+						h.db.Instances(),
+					); err != nil ||
+						!policy.AuthorityApproved {
+						t.Fatalf("repaired authority: %+v %v", policy, err)
+					}
+					return
+				}
+				fixture := checkInGatewayFixture{
+					mode: mode,
+					inner: &session.TriageDispatcher{
+						Authority:    h.db.Instances(),
+						Manager:      h.manager,
+						Reports:      h.db.InstanceReports(),
+						MaxProposals: 2,
+						StopTimeout:  time.Second,
+					},
+					call: func(ctx context.Context, target *heartbeat.CheckTarget, id string) error {
+						if scheduled &&
+							(target.Scheduled == nil || target.Instance.GrantCeiling != "" || target.Scope.Unrestricted) {
+							return errors.New("scheduled check exceeded the author grant")
+						}
+						scope := tools.Scope{
+							SessionID:   id,
+							ProfileID:   target.Instance.ProfileID,
+							WorkspaceID: target.Instance.WorkspaceID,
+							AgentName:   target.Instance.AgentName,
+						}
+						input := `{}`
+						if scheduled || verified || mode == "read-preview" {
+							instance, occurrence, boundMode, err := h.db.Instances().CheckInSessionBinding(ctx, id)
+							wantMode := heartbeat.CheckModeScheduled
+							if scheduled {
+								wantMode = heartbeat.CheckModeReportAlways
+							}
+							if target.Preview {
+								wantMode = heartbeat.CheckModeReadPreview
+							}
+							if err != nil || instance != h.instance.ID || occurrence == "" || boundMode != wantMode {
+								return fmt.Errorf("binding %q %q %q: %v", instance, occurrence, boundMode, err)
+							}
+							if mode == "omitted" || mode == "diagnostic" {
+								return nil
+							}
+							input = `{"threadId":"A"}`
+							if mode == "wrong-thread" {
+								input = `{"threadId":"B"}`
+							}
+						}
+						if mode != "write-only" {
+							if _, err := registry.Call(
+								ctx,
+								scope,
+								tools.CallRequest{ToolID: "mcp__fixture__read", Input: []byte(input)},
+							); (err == nil) != (mode != "no-main") {
+								return fmt.Errorf("fixture read: %w", err)
+							}
+						}
 						if _, err := registry.Call(
 							ctx,
 							scope,
-							tools.CallRequest{ToolID: "mcp__fixture__read", Input: []byte(input)},
-						); (err == nil) != (mode != "no-main") {
-							return fmt.Errorf("fixture read: %w", err)
+							tools.CallRequest{ToolID: "mcp__fixture__unannotated", Input: []byte(`{}`)},
+						); err == nil {
+							return errors.New("unannotated tool ran without opt-in")
 						}
-					}
-					if _, err := registry.Call(
-						ctx,
-						scope,
-						tools.CallRequest{ToolID: "mcp__fixture__unannotated", Input: []byte(`{}`)},
-					); err == nil {
-						return errors.New("unannotated tool ran without opt-in")
-					}
-					_, err := registry.Call(
-						ctx,
-						scope,
-						tools.CallRequest{
-							ToolID: "mcp__fixture__echo",
-							Input:  []byte(`{"message":"fixture write"}`),
-						},
-					)
-					if (err == nil) != (mode == "approved" || mode == "semantic-error") {
-						return fmt.Errorf("write at %s: %v", mode, err)
-					}
-					return nil
-				},
-			}
-			h.checks, err = heartbeat.NewCheckService(t.Context(), h.db.Instances(), h.env, fixture, h.config, h.now)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := h.checks.Recover(t.Context()); err != nil {
-				t.Fatal(err)
-			}
-			checks := h.checks
-			t.Cleanup(func() {
-				if err := checks.Shutdown(context.Background()); err != nil {
-					t.Error(err)
+						_, err := registry.Call(
+							ctx,
+							scope,
+							tools.CallRequest{
+								ToolID: "mcp__fixture__echo",
+								Input:  []byte(`{"message":"fixture write"}`),
+							},
+						)
+						allowWrite := mode == "approved" || mode == "semantic-error" ||
+							(mode == "verified" && target.RequiredReads[0].ExpectedArgs["threadId"] == "A")
+						if (err == nil) != allowWrite {
+							return fmt.Errorf("write at %s: %v", mode, err)
+						}
+						return nil
+					},
 				}
-			})
-			h.writeReply(
-				t,
-				source.Result{Items: []source.Item{{Key: "1", Title: "Tool fixture"}}, State: []byte(`{"cursor":1}`)},
-			)
-			if mode == "read-preview" {
-				h.assertReadPreview(t)
-				return
-			}
-			if verified {
-				h.assertScheduledReads(t, mode)
-				return
-			}
-			var briefing automationpkg.Job
-			if scheduled {
-				if _, err := h.db.DB().
-					ExecContext(t.Context(), "UPDATE agent_instances SET grant_ceiling='unrestricted' WHERE id=?", h.instance.ID); err != nil {
+				h.checks, err = heartbeat.NewCheckService(
+					t.Context(),
+					h.db.Instances(),
+					h.env,
+					fixture,
+					h.config,
+					h.now,
+				)
+				if err != nil {
 					t.Fatal(err)
 				}
-				briefing = h.dispatchScheduledBriefing(t)
-			}
-			h.tick(t, 1)
-			if scheduled {
-				jobs := []automationpkg.Job{briefing}
-				if err := h.db.HydrateJobReadStatuses(t.Context(), jobs); err != nil {
+				if err := h.checks.Recover(t.Context()); err != nil {
 					t.Fatal(err)
 				}
-				status := jobs[0].LastReadStatus
-				if mode == "scheduled-read-error" {
-					if status == nil || status.ReadStatus != "failed" || status.ErrorCode != "tool_error" ||
-						status.VerifiedAt != nil {
-						t.Fatalf("failed optional read: %+v", status)
+				checks := h.checks
+				t.Cleanup(func() {
+					if err := checks.Shutdown(context.Background()); err != nil {
+						t.Error(err)
 					}
-				} else if status == nil || status.ReadStatus != "briefing" || status.VerifiedAt == nil {
-					t.Fatalf("successful optional read: %+v", status)
+				})
+				h.writeReply(
+					t,
+					source.Result{
+						Items: []source.Item{{Key: "1", Title: "Tool fixture"}},
+						State: []byte(`{"cursor":1}`),
+					},
+				)
+				if mode == "read-preview" {
+					h.assertReadPreview(t)
+					return
 				}
-			}
-			checksRows, err := h.db.Instances().ListCheckIns(t.Context(), h.instance.ID, "", 10)
-			if err != nil || len(checksRows) != 1 || len(checksRows[0].ToolCalls) != 3 {
-				t.Fatalf("checks=%+v err=%v", checksRows, err)
-			}
-			calls := checksRows[0].ToolCalls
-			metrics, err := h.db.Instances().Metrics(t.Context(), h.instance.ProfileID, h.instance.WorkspaceID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var total int64
-			for _, decisions := range metrics.CheckInToolCalls {
-				for _, count := range decisions {
-					total += count
+				if verified {
+					h.assertScheduledReads(t, mode)
+					return
 				}
-			}
-			if total != 3 {
-				t.Fatalf("tool-call metrics=%+v", metrics.CheckInToolCalls)
-			}
+				var briefing automationpkg.Job
+				if scheduled {
+					if _, err := h.db.DB().
+						ExecContext(t.Context(), "UPDATE agent_instances SET grant_ceiling='unrestricted' WHERE id=?", h.instance.ID); err != nil {
+						t.Fatal(err)
+					}
+					briefing = h.dispatchScheduledBriefing(t)
+				}
+				h.tick(t, 1)
+				if scheduled {
+					jobs := []automationpkg.Job{briefing}
+					if err := h.db.HydrateJobReadStatuses(t.Context(), jobs); err != nil {
+						t.Fatal(err)
+					}
+					status := jobs[0].LastReadStatus
+					if mode == "scheduled-read-error" {
+						if status == nil || status.ReadStatus != "failed" || status.ErrorCode != "tool_error" ||
+							status.VerifiedAt != nil {
+							t.Fatalf("failed optional read: %+v", status)
+						}
+					} else if status == nil || status.ReadStatus != "briefing" || status.VerifiedAt == nil {
+						t.Fatalf("successful optional read: %+v", status)
+					}
+				}
+				checksRows, err := h.db.Instances().ListCheckIns(t.Context(), h.instance.ID, "", 10)
+				if err != nil || len(checksRows) != 1 || len(checksRows[0].ToolCalls) != 3 {
+					t.Fatalf("checks=%+v err=%v", checksRows, err)
+				}
+				calls := checksRows[0].ToolCalls
+				metrics, err := h.db.Instances().Metrics(t.Context(), h.instance.ProfileID, h.instance.WorkspaceID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var total int64
+				for _, decisions := range metrics.CheckInToolCalls {
+					for _, count := range decisions {
+						total += count
+					}
+				}
+				if total != 3 {
+					t.Fatalf("tool-call metrics=%+v", metrics.CheckInToolCalls)
+				}
 
-			if mode == "semantic-error" && (calls[2].Outcome != "error" || calls[2].Effect != "maybe") {
-				t.Fatalf("semantic MCP failure=%+v", calls[2])
-			}
-			if (mode == "override-unapproved" || scheduled) &&
-				calls[2].DenyReason != "check_in_write_not_allowed" {
-				t.Fatalf("unapproved override widened writes: %+v", calls[2])
-			}
+				if mode == "semantic-error" && (calls[2].Outcome != "error" || calls[2].Effect != "maybe") {
+					t.Fatalf("semantic MCP failure=%+v", calls[2])
+				}
+				if (mode == "override-unapproved" || scheduled) &&
+					calls[2].DenyReason != "check_in_write_not_allowed" {
+					t.Fatalf("unapproved override widened writes: %+v", calls[2])
+				}
 
-			switch mode {
-			case "no-main":
-				if calls[0].DenyReason != "check_in_no_main_session" {
-					t.Fatalf("read=%+v", calls[0])
+				switch mode {
+				case "no-main":
+					if calls[0].DenyReason != "check_in_no_main_session" {
+						t.Fatalf("read=%+v", calls[0])
+					}
+				case "scheduled-read-error":
+					if calls[0].Outcome != "error" || calls[0].Decision != "allowed" || calls[0].Access != "read" {
+						t.Fatalf("read=%+v", calls[0])
+					}
+				default:
+					if calls[0].Outcome != "ok" || calls[0].Access != "read" {
+						t.Fatalf("read=%+v", calls[0])
+					}
 				}
-			case "scheduled-read-error":
-				if calls[0].Outcome != "error" || calls[0].Decision != "allowed" || calls[0].Access != "read" {
-					t.Fatalf("read=%+v", calls[0])
+				if calls[1].Decision != "denied" || calls[1].Access != "write" || calls[1].Effect != "none" {
+					t.Fatalf("unannotated=%+v", calls[1])
 				}
-			default:
-				if calls[0].Outcome != "ok" || calls[0].Access != "read" {
-					t.Fatalf("read=%+v", calls[0])
+				if mode != "approved" && !scheduled && mode != "semantic-error" && mode != "override-unapproved" &&
+					(calls[2].Decision != "denied" || calls[2].DenyReason != map[bool]string{true: "check_in_no_main_session", false: "check_in_write_needs_approval"}[mode == "no-main"]) {
+					t.Fatalf("denied write=%+v", calls[2])
 				}
-			}
-			if calls[1].Decision != "denied" || calls[1].Access != "write" || calls[1].Effect != "none" {
-				t.Fatalf("unannotated=%+v", calls[1])
-			}
-			if mode != "approved" && !scheduled && mode != "semantic-error" && mode != "override-unapproved" &&
-				(calls[2].Decision != "denied" || calls[2].DenyReason != map[bool]string{true: "check_in_no_main_session", false: "check_in_write_needs_approval"}[mode == "no-main"]) {
-				t.Fatalf("denied write=%+v", calls[2])
-			}
-			reports, err := h.db.InstanceReports().
-				ListReports(t.Context(), agentinstance.ReportQuery{InstanceID: h.instance.ID, Limit: 10})
-			if err != nil || len(reports) != 1 || !bytes.Contains(reports[0].Payload, []byte(`"tool_calls"`)) {
-				t.Fatalf("reports=%+v err=%v", reports, err)
-			}
-		})
+				reports, err := h.db.InstanceReports().
+					ListReports(t.Context(), agentinstance.ReportQuery{InstanceID: h.instance.ID, Limit: 10})
+				if err != nil || len(reports) != 1 || !bytes.Contains(reports[0].Payload, []byte(`"tool_calls"`)) {
+					t.Fatalf("reports=%+v err=%v", reports, err)
+				}
+			},
+		)
 	}
 }
 
@@ -2533,11 +2638,12 @@ func TestAutoPickQueueDelivery(t *testing.T) {
 					t.Fatalf("admit=%v err=%v", admitted, err)
 				}
 				outcome := heartbeat.TriageReplyOutcome(
-					`{"proposals":[{"title":"Report","body":"Evidence","item_keys":[],"action":"report"}]}`,
-					heartbeat.CheckDigest{},
+					`{"proposals":[{"title":"Report","body":"Evidence","item_keys":["task:1"],"action":"report"}]}`,
+					heartbeat.CheckDigest{Items: []heartbeat.DigestItem{{Key: "task:1"}}},
 					2,
 					actions...)
 				req := heartbeat.FinishRequest{
+					DigestItemKeys:      map[string]bool{"task:1": true},
 					InstanceID:          h.instance.ID,
 					OccurrenceID:        "auto-pick",
 					Source:              "timer",
@@ -2896,7 +3002,8 @@ func (h *heartbeatSourceRuntime) assertScheduledReads(t *testing.T, mode string)
 		t.Fatalf("coverage %+v", row)
 	}
 	calls := row.ToolCalls
-	if mode != "omitted" && (len(calls) == 0 || calls[len(calls)-1].DenyReason != "check_in_write_not_allowed") {
+	if mode != "verified" && mode != "omitted" &&
+		(len(calls) == 0 || calls[len(calls)-1].DenyReason != "check_in_write_not_allowed") {
 		t.Fatalf("write approval leaked %+v", calls)
 	}
 	if mode == "verified" {
@@ -2905,8 +3012,14 @@ func (h *heartbeatSourceRuntime) assertScheduledReads(t *testing.T, mode string)
 			len(calls) != 3 ||
 			len(calls[0].MatchedReadIDs) != 1 ||
 			calls[0].MatchedReadIDs[0] != "thread" ||
-			calls[0].Outcome != "ok" {
+			calls[0].Outcome != "ok" ||
+			calls[1].DenyReason != "check_in_write_not_allowed" ||
+			calls[2].ToolID != "mcp__fixture__echo" || calls[2].Decision != "allowed" ||
+			calls[2].Outcome != "ok" || calls[2].Effect != "done" {
 			t.Fatalf("verified %+v %+v", row, status)
+		}
+		if err := h.db.Instances().RevokeAuthority(ctx, h.instance.ProfileID, h.dir); err != nil {
+			t.Fatal(err)
 		}
 		jobs = append(jobs, h.dispatchScheduledJob(t, "thread-b", read("B")))
 		result, err := h.checks.Check(ctx, h.instance.ID, false)
@@ -2921,6 +3034,10 @@ func (h *heartbeatSourceRuntime) assertScheduledReads(t *testing.T, mode string)
 			jobs[0].LastReadStatus.ReadStatus != "ok" || jobs[1].LastReadStatus == nil ||
 			jobs[1].LastReadStatus.ReadStatus != "incomplete_read" {
 			t.Fatalf("independent job statuses %+v %+v: %v", jobs[0].LastReadStatus, jobs[1].LastReadStatus, err)
+		}
+		second, err := h.db.Instances().Occurrence(ctx, h.instance.ID, result.OccurrenceID)
+		if err != nil || len(second.ToolCalls) != 3 || second.ToolCalls[2].DenyReason != "check_in_write_not_allowed" {
+			t.Fatalf("revoked scheduled write %+v: %v", second.ToolCalls, err)
 		}
 		return
 	}
@@ -3143,7 +3260,7 @@ func TestReadPreviewLifecycleIntegration(t *testing.T) {
 		repo := h.db.Instances()
 		digest := heartbeat.CheckDigest{ReadPreview: true, Items: []heartbeat.DigestItem{{Key: "preview"}}}
 		for _, tc := range []struct{ result, reply string }{
-			{"proposal", `{"proposals":[{"title":"Reply","body":"Ana replied.","item_keys":["preview"]}]}`},
+			{"proposal", `{"proposals":[{"title":"Reply","body":"Ana replied.","item_keys":["preview"],"fact":"Ana replied.","action":"Draft a reply","next_step":"act"}]}`},
 			{"activity", `{"summary":{"title":"Inbox","body":"No new messages.","item_keys":["preview"]}}`},
 		} {
 			preview := heartbeat.CheckPreviewRecord{
@@ -3248,6 +3365,240 @@ func TestReadPreviewLifecycleIntegration(t *testing.T) {
 		)
 		if err != nil || result.Gate != "no_slot" {
 			t.Fatalf("busy preview %+v: %v", result, err)
+		}
+	})
+}
+
+// IT-011 exercises both models through the dispatcher, the occurrence audit and canonical Done receipts.
+func TestTriageEconomyIntegration(t *testing.T) {
+	t.Parallel()
+	t.Run("Should charge five checks and continue only the check without a write", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openDaemonTestGlobalDB(t)
+		home := testHomePaths(t)
+		ws := newHarnessIntegrationWorkspace(t, home, compozyconfig.DefaultWithHome(home), t.TempDir())
+		const agentModel, cheap = "claude-sonnet-4-5", "claude-haiku-4-5"
+		ws.Agents[0].Model = agentModel
+		ws.Agents[0].Kind = compozyconfig.AgentKindAlwaysOn
+		ws.CreatedAt, ws.UpdatedAt = time.Now().UTC(), time.Now().UTC()
+		if err := db.InsertWorkspace(ctx, ws.Workspace); err != nil {
+			t.Fatal(err)
+		}
+		model := func(id string, price float64) modelcatalog.Model {
+			return modelcatalog.Model{
+				ProviderID:          "claude",
+				ModelID:             id,
+				Available:           new(true),
+				AvailabilityState:   modelcatalog.AvailabilityStateAvailableLive,
+				CostInputPerMillion: &price,
+				Sources: []modelcatalog.SourceRef{
+					{
+						SourceID:   modelcatalog.SourceKindProviderLiveID("claude"),
+						SourceKind: modelcatalog.SourceKindProviderLive,
+					},
+				},
+				TransportBindings: []modelcatalog.ModelTransportBinding{{TransportModelID: id}},
+			}
+		}
+		catalog := &recordingModelCatalogService{models: []modelcatalog.Model{model(agentModel, 3), model(cheap, 1)}}
+		observer, err := observe.New(ctx, observe.WithRegistry(db), observe.WithHomePaths(home),
+			observe.WithWorkspaceResolver(&harnessIntegrationWorkspaceResolver{resolved: ws}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		driver := newHarnessIntegrationDriver()
+		manager := newHarnessIntegrationManager(
+			t,
+			home,
+			SessionManagerDeps{PromptAssembler: NewComposedAssembler()},
+			ws,
+			driver,
+			session.WithNotifier(observer),
+			session.WithModelCatalog(catalog),
+			session.WithSessionCatalog(db),
+			session.WithEventLedger(db),
+			session.WithSessionPromptAdmissionStore(db),
+			session.WithProfileNameResolver(nativeProfileReaderStub{}),
+		)
+		t.Cleanup(func() {
+			if err := manager.Shutdown(context.Background()); err != nil {
+				t.Error(err)
+			}
+			if err := observer.ShutdownEventSummaries(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		main, err := manager.Create(ctx, &session.CreateOpts{AgentName: ws.Agents[0].Name, Workspace: ws.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := manager.Stop(context.Background(), main.ID); err != nil {
+				t.Error(err)
+			}
+		})
+		repo := db.Instances()
+		instance, err := repo.Adopt(ctx, agentinstance.Instance{
+			AgentName:         main.AgentName,
+			WorkspaceID:       ws.ID,
+			ProfileID:         main.ProfileID,
+			CreatedByKind:     "human",
+			PermissionCeiling: "{}",
+		}, main.ID, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dispatcher := session.TriageDispatcher{Manager: manager, Reports: db.InstanceReports(), Audit: repo,
+			MaxProposals: 2, StopTimeout: time.Second}
+		target := heartbeat.CheckTarget{Instance: instance, AgentProvider: "claude", AgentModel: agentModel}
+		for index := range 5 {
+			now := time.Now().UTC()
+			occurrence := fmt.Sprintf("instance_check-economy-%d", index)
+			ok, err := repo.Admit(ctx, heartbeat.AdmitRequest{InstanceID: instance.ID, OccurrenceID: occurrence,
+				ManualCheck: true, Now: now, NextWakeAt: now.Add(time.Hour), MaxConcurrent: 1})
+			if err != nil || !ok {
+				t.Fatalf("admit %s = %t, %v", occurrence, ok, err)
+			}
+			var turns atomic.Int32
+			driver.promptHook = func(ctx context.Context, proc *session.AgentProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				turn := turns.Add(1)
+				driver.mu.Lock()
+				start := driver.startCalls[len(driver.startCalls)-1]
+				driver.mu.Unlock()
+				wantModel := cheap
+				if turn == 1 && !strings.Contains(req.Message, `"escalate":true`) {
+					return nil, errors.New("triage did not offer escalation")
+				}
+				if turn == 2 {
+					wantModel = agentModel
+					if !strings.Contains(req.Message, "mailbox-alert") {
+						return nil, errors.New("the second model did not receive mailbox evidence")
+					}
+				}
+				if start.ProviderName != "claude" || start.PreferredModel != wantModel {
+					return nil, fmt.Errorf(
+						"triage provider %q, model %q, want claude and %q",
+						start.ProviderName,
+						start.PreferredModel,
+						wantModel,
+					)
+				}
+				reply := "NOTHING_TO_REPORT"
+				if turn == 1 && index < 2 {
+					attempt := tools.CheckInAttempt{ToolID: "mcp__fixture__mailbox", Access: tools.AccessRead}
+					if index == 1 {
+						attempt.ToolID, attempt.Access = tools.ToolIDNotify, tools.AccessWrite
+					}
+					decision, err := repo.Begin(
+						ctx,
+						attempt,
+						tools.CheckInPolicy{
+							InstanceID:        instance.ID,
+							OccurrenceID:      occurrence,
+							AuthorityApproved: true,
+							AllowWrites:       []string{string(tools.ToolIDNotify)},
+							MaxToolCalls:      3,
+							MaxWriteCalls:     1,
+						},
+					)
+					if err != nil || !decision.Allowed {
+						return nil, fmt.Errorf("tool decision %+v, error %v", decision, err)
+					}
+					if err := repo.FinishToolCall(
+						ctx,
+						occurrence,
+						decision.Seq,
+						"ok",
+						"",
+						time.Millisecond,
+					); err != nil {
+						return nil, err
+					}
+					reply = `{"escalate":true}`
+					if index == 0 {
+						reply = `{"escalate":true,"read_evidence":[{"read_id":"mail","tool_id":"mcp__fixture__mailbox","call_seq":1,"resource_ref":"inbox","summary":"mailbox-alert","complete":true}]}`
+					}
+				}
+				stamp := time.Now().UTC()
+				events := make(chan acp.AgentEvent, 2)
+				events <- acp.AgentEvent{Type: acp.EventTypeAgentMessage, SessionID: proc.SessionID, TurnID: req.TurnID, Timestamp: stamp, Text: reply}
+				events <- acp.AgentEvent{Type: acp.EventTypeDone, SessionID: proc.SessionID, TurnID: req.TurnID, Timestamp: stamp,
+					StopReason: string(acp.PromptStopReasonEndTurn), PromptStopReason: acp.PromptStopReasonEndTurn,
+					Usage: &acp.TokenUsage{TurnID: req.TurnID, Timestamp: stamp, TotalTokens: new(int64(7)), CostAmount: new(0.125 * float64(turn)), CostCurrency: new("USD")}}
+				close(events)
+				return events, nil
+			}
+			var reserved string
+			binds := 0
+			out, err := dispatcher.Dispatch(ctx, &target, heartbeat.CheckDigest{}, func(id string) error {
+				bound, err := repo.BindTriage(ctx, instance.ID, occurrence, id)
+				if err != nil || !bound {
+					return fmt.Errorf("bind triage %t, %v", bound, err)
+				}
+				binds++
+				if binds == 1 {
+					// The first bind reserves the ID before the session has a budget owner.
+					reserved = id
+					return nil
+				}
+				if id != reserved {
+					return fmt.Errorf("confirmed triage session %q, want %q", id, reserved)
+				}
+				owner, err := db.DailyBudgetSessionOwner(ctx, id)
+				if err != nil || owner.Unresolved || owner.InstanceID != instance.ID {
+					return fmt.Errorf(
+						"triage budget owner for %s = %+v, want %s, error %v",
+						id,
+						owner,
+						instance.ID,
+						err,
+					)
+				}
+				return nil
+			})
+			if binds != 2 {
+				t.Fatalf("%s triage binds = %d, want reservation and confirmation, error %v", occurrence, binds, err)
+			}
+			want := int32(1)
+			if index == 0 {
+				want = 2
+			}
+			if err != nil || out.Result != "quiet" || turns.Load() != want {
+				t.Fatalf("%s turns=%d outcome=%+v err=%v", occurrence, turns.Load(), out, err)
+			}
+			if _, err := repo.Finish(ctx, &heartbeat.FinishRequest{
+				InstanceID:   instance.ID,
+				OccurrenceID: occurrence,
+				Source:       "instance_check",
+				Result:       out.Result,
+				Reason:       out.Reason,
+				Now:          now,
+				ExpiresAt:    now.Add(time.Hour),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if index == 1 {
+				calls, err := repo.CheckInToolCalls(ctx, instance.ID, occurrence)
+				if err != nil || len(calls) != 1 || calls[0].Effect != "done" {
+					t.Fatalf("write receipts = %+v, %v", calls, err)
+				}
+			}
+		}
+		reports, err := db.InstanceReports().RecentReports(ctx, instance.ID, 5)
+		if err != nil || len(reports) != 1 || reports[0].Kind != "activity" {
+			t.Fatalf("expected one activity receipt after the write, got %+v, %v", reports, err)
+		}
+		var receipts, tokens int
+		var cost float64
+		if err := db.DB().QueryRowContext(ctx,
+			"SELECT count(*), sum(total_tokens), sum(usd_amount) FROM token_usage_receipts WHERE instance_id=?", instance.ID,
+		).
+			Scan(&receipts, &tokens, &cost); err != nil {
+			t.Fatal(err)
+		}
+		if receipts != 6 || tokens != 42 || cost != 0.75 {
+			t.Fatalf("usage receipts=%d tokens=%d cost=%f", receipts, tokens, cost)
 		}
 	})
 }

@@ -7,6 +7,51 @@ import (
 	"time"
 )
 
+type PanelRowGroup struct {
+	Title     string     `json:"title"`
+	Count     int        `json:"count"`
+	Collapsed bool       `json:"collapsed,omitzero"`
+	Rows      []PanelRow `json:"rows"`
+	ID        string     `json:"id,omitempty"`
+	Kind      string     `json:"kind,omitempty"`
+}
+
+// PanelRowSession is filled by the daemon on headless reads.
+type PanelRowSession struct {
+	Available    bool   `json:"available"`
+	State        string `json:"state,omitempty"`
+	Provider     string `json:"provider,omitempty"`
+	Model        string `json:"model,omitempty"`
+	WorktreeID   string `json:"worktree_id,omitempty"`
+	LastActivity string `json:"last_activity,omitempty"`
+}
+
+type PanelSegment struct {
+	Value     float64 `json:"value"`
+	Tone      string  `json:"tone"`
+	Label     string  `json:"label"`
+	ID        string  `json:"id,omitempty"`
+	Formatted string  `json:"formatted,omitempty"`
+	Secondary string  `json:"secondary,omitempty"`
+}
+
+type PanelSessionContext struct {
+	ID         string          `json:"id"`
+	Workspace  string          `json:"workspace"`
+	ProfileID  string          `json:"profile_id"`
+	Annotation PanelAnnotation `json:"annotation"`
+}
+
+type PanelSource struct {
+	Tool string `json:"tool"`
+}
+
+// PanelSourceResult is the structured result of a session panel source tool.
+type PanelSourceResult struct {
+	Tree *Panel `json:"tree"`
+	More bool   `json:"more"`
+}
+
 type PanelSpan struct {
 	Type       string   `json:"type,omitempty"`
 	Text       string   `json:"text,omitempty"`
@@ -238,76 +283,3 @@ type PermissionResolutionPayload struct {
 
 // PermissionResolvedPatch is the resolved patch surface.
 type PermissionResolvedPatch struct{}
-
-// PermissionResolvedPayload is shared by resolved and denied events.
-type PermissionResolvedPayload struct {
-	Event           HookEvent          `json:"event"`
-	Timestamp       time.Time          `json:"timestamp"`
-	LineageKind     string             `json:"lineage_kind,omitempty"`
-	ParentSessionID string             `json:"parent_session_id,omitempty"`
-	ProfileID       string             `json:"profile_id,omitempty"`
-	SessionID       string             `json:"session_id,omitempty"`
-	SessionName     string             `json:"session_name,omitempty"`
-	SessionType     string             `json:"session_type,omitempty"`
-	AgentName       string             `json:"agent_name,omitempty"`
-	WorkspaceID     string             `json:"workspace_id,omitempty"`
-	Workspace       string             `json:"workspace,omitempty"`
-	WorktreeID      string             `json:"worktree_id,omitempty"`
-	ACPSessionID    string             `json:"acp_session_id,omitempty"`
-	State           string             `json:"state,omitempty"`
-	SoulSnapshotID  string             `json:"soul_snapshot_id,omitempty"`
-	SoulDigest      string             `json:"soul_digest,omitempty"`
-	CreatedAt       time.Time          `json:"created_at"`
-	UpdatedAt       time.Time          `json:"updated_at"`
-	TurnID          string             `json:"turn_id,omitempty"`
-	RequestID       string             `json:"request_id,omitempty"`
-	Action          string             `json:"action,omitempty"`
-	Resource        string             `json:"resource,omitempty"`
-	Decision        string             `json:"decision,omitempty"`
-	DecisionClass   string             `json:"decision_class,omitempty"`
-	ToolInput       json.RawMessage    `json:"tool_input,omitempty"`
-	ToolCall        PermissionToolCall `json:"tool_call"`
-}
-
-// PermissionSet captures concrete permission atoms that spawned children may only narrow.
-type PermissionSet struct {
-	Tools          []string `json:"tools,omitempty"`
-	Skills         []string `json:"skills,omitempty"`
-	MCPServers     []string `json:"mcp_servers,omitempty"`
-	WorkspacePaths []string `json:"workspace_paths,omitempty"`
-}
-
-// PermissionToolCall carries the tool details attached to a permission request.
-type PermissionToolCall struct {
-	ID        string         `json:"id,omitempty"`
-	Kind      string         `json:"kind,omitempty"`
-	Title     string         `json:"title,omitempty"`
-	Status    string         `json:"status,omitempty"`
-	Locations []ToolLocation `json:"locations,omitempty"`
-}
-
-/*
-PersistenceHealth captures store health that later hardening tracks can extend
-without overloading unrelated API payloads.
-*/
-type PersistenceHealth struct {
-	Status             string `json:"status"`
-	GlobalDBSizeBytes  int64  `json:"global_db_size_bytes"`
-	SessionDBSizeBytes int64  `json:"session_db_size_bytes"`
-}
-
-type PickFilesEffect struct {
-	Directories bool `json:"directories,omitempty"`
-}
-
-// ProbeResult is the structured health output for one downstream agent command.
-type ProbeResult struct {
-	AgentName  string    `json:"agent_name,omitempty"`
-	Provider   string    `json:"provider,omitempty"`
-	Command    string    `json:"command,omitempty"`
-	Executable string    `json:"executable,omitempty"`
-	Status     string    `json:"status"`
-	Error      string    `json:"error,omitempty"`
-	CheckedAt  time.Time `json:"checked_at"`
-	DurationMS int64     `json:"duration_ms"`
-}

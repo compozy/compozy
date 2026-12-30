@@ -51,6 +51,7 @@ func normalizeJobListQuery(query JobListQuery) JobListQuery {
 }
 
 func normalizeTriggerListQuery(query TriggerListQuery) TriggerListQuery {
+	query.AgentName = strings.TrimSpace(query.AgentName)
 	query.ReadScope.ProfileID = strings.TrimSpace(query.ReadScope.ProfileID)
 	query.Scope = Scope(strings.TrimSpace(string(query.Scope)))
 	query.WorkspaceID = strings.TrimSpace(query.WorkspaceID)
@@ -130,6 +131,9 @@ func triggerMatchesListOwner(trigger *Trigger, query *TriggerListQuery) bool {
 }
 
 func triggerMatchesListQuery(trigger Trigger, query TriggerListQuery) bool {
+	if query.AgentName != "" && trigger.AgentName != query.AgentName {
+		return false
+	}
 	if !triggerMatchesListOwner(&trigger, &query) {
 		return false
 	}

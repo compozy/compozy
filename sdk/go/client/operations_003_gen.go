@@ -9,6 +9,56 @@ import (
 	"strings"
 )
 
+// AttachSession Attach to a resumable live session
+func (c *Client) AttachSession(ctx context.Context, params AttachSessionParams, body AttachSessionRequest) (*SessionAttachResponse, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/attach"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SessionAttachResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BatchAgentActivityParams carries the path, query, and header parameters.
+type BatchAgentActivityParams struct {
+	Profile *string `url:"profile"`
+}
+
+// BatchAgentActivity Read activity for up to 100 agent and workspace selections in request order
+func (c *Client) BatchAgentActivity(ctx context.Context, params BatchAgentActivityParams, body AgentActivityBatchRequest) (*AgentActivityBatchResponse, error) {
+	path := "/api/agents/activity"
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AgentActivityBatchResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BeginSettingsMCPAuthParams carries the path, query, and header parameters.
+type BeginSettingsMCPAuthParams struct {
+	Name        string  `url:"name"`
+	Scope       string  `url:"scope"`
+	WorkspaceID *string `url:"workspace_id"`
+	Profile     *string `url:"profile"`
+	Owner       *string `url:"owner"`
+}
+
 // BeginSettingsMCPAuth Begin daemon-mediated OAuth for one MCP server
 func (c *Client) BeginSettingsMCPAuth(ctx context.Context, params BeginSettingsMCPAuthParams, body SettingsMCPAuthBeginRequest) (*SettingsMCPAuthBeginResponse, error) {
 	path := "/api/settings/mcp-servers/{name}/auth/begin"
@@ -378,56 +428,5 @@ func (c *Client) BrowserControl(ctx context.Context, params BrowserControlParams
 type BrowserCookieBatchParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	ID          string  `url:"id"`
-	Profile     *string `url:"profile"`
-}
-
-// BrowserCookieBatch Browser cookie batch (deprecated, remove in v0.10.0). Use /api/browser/logins.
-func (c *Client) BrowserCookieBatch(ctx context.Context, params BrowserCookieBatchParams, body BrowserImportRequest) (*CookieImportReport, error) {
-	path := "/api/workspaces/{workspace_id}/browser-profiles/{id}/cookies/import-batch"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out CookieImportReport
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserCookieBatchForProfileParams carries the path, query, and header parameters.
-type BrowserCookieBatchForProfileParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
-}
-
-// BrowserCookieBatchForProfile Browser cookie batch (deprecated, remove in v0.10.0). Use /api/browser/logins.
-func (c *Client) BrowserCookieBatchForProfile(ctx context.Context, params BrowserCookieBatchForProfileParams, body BrowserImportRequest) (*CookieImportReport, error) {
-	path := "/api/browser-profiles/{id}/cookies/import-batch"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out CookieImportReport
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserDownloadParams carries the path, query, and header parameters.
-type BrowserDownloadParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	TabID       string  `url:"tab_id"`
-	DownloadID  string  `url:"download_id"`
 	Profile     *string `url:"profile"`
 }

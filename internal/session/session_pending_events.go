@@ -340,14 +340,14 @@ func pendingReach(raw json.RawMessage) (*store.PendingReach, json.RawMessage) {
 		return nil, nil
 	}
 	place := map[string]string{
-		"label":          input.Place,
-		"computer_id":    input.ComputerID,
-		"computer_name":  input.ComputerName,
-		"workspace_id":   input.WorkspaceID,
-		"workspace_name": input.WorkspaceName,
-		"session_id":     input.SessionID,
-		"session_title":  input.SessionTitle,
-		"profile_id":     input.Profile,
+		"label":           input.Place,
+		"computer_id":     input.ComputerID,
+		"computer_name":   input.ComputerName,
+		"workspace_id":    input.WorkspaceID,
+		"workspace_name":  input.WorkspaceName,
+		sessionIDFieldKey: input.SessionID,
+		"session_title":   input.SessionTitle,
+		"profile_id":      input.Profile,
 	}
 	if input.AllProfiles {
 		place["all_profiles"] = strconv.FormatBool(input.AllProfiles)

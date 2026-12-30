@@ -245,7 +245,7 @@ func validateCredentialBindings(request ExecRequest) error {
 			return credential.ErrBindingInvalid
 		}
 		switch name {
-		case "PATH", "HOME", "SHELL", "BROWSER":
+		case "PATH", homeEnv, "SHELL", "BROWSER":
 			return credential.ErrBindingInvalid
 		}
 		if strings.HasPrefix(name, "LD_") || strings.HasPrefix(name, "DYLD_") || strings.HasPrefix(name, "COMPOZY_") {

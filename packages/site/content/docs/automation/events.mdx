@@ -79,10 +79,12 @@ The HTTP, UDS and native create surfaces accept `target_kind: "agent_instance"` 
 `agent_name`, `target_instance_scope`, `prompt`, and the ordinary trigger fields. TOML uses the same
 target kind; a workspace name in `target_instance_scope` resolves with the trigger's workspace.
 
-Delivery records the event and completes the automation run without starting a main-session turn.
-The read-only check uses the operator's prompt as its instruction and treats rendered event values
-as untrusted data. Proposals expose their event, trigger and run IDs. Picking a proposal is an
-operator action. Use the ordinary `agent` target for unattended work that should run immediately.
+An event or webhook can request a check. Only a schedule can start an `act` turn.
+The daemon rejects `act` on a trigger with `act_mode_requires_schedule`.
+For a repeated response, [approve a check-in action](/docs/agents/heartbeat#actions-and-proposal-picks) with `auto_accept`.
+
+Delivery records the event and completes the automation run. The check treats rendered event values as untrusted data.
+Proposals identify the event, trigger and run. Use the ordinary `agent` target to start a separate session immediately.
 
 Bursts coalesce while respecting the minimum check interval. Paused and quiet-window events remain
 pending: the newest 200 are retained, with older omissions counted. Each check reads at most 20

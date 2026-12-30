@@ -89,6 +89,14 @@ func (m *Manager) CancelPromptWithCause(
 }
 
 func (m *Manager) emitPromptCancelMarker(ctx context.Context, target *Session, turnID string) {
+	if m.RepeatBlocked(target.ID, turnID) {
+		m.emitTranscriptMarker(ctx, target, turnID, transcript.MarkerPromptInterrupted, repeatDetail, map[string]any{
+			transcriptMarkerEvidenceSourceKey: "repeat_stopped",
+			jsonReasonFieldReason:             repeatReason,
+			"state":                           repeatBlockedState,
+		})
+		return
+	}
 	evidence := map[string]any{transcriptMarkerEvidenceSourceKey: "cancel_prompt"}
 	if actorID := actingSessionID(ctx); actorID != "" {
 		evidence["actor_kind"] = actingSessionActorKind

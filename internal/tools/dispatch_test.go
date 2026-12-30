@@ -506,6 +506,37 @@ func TestRuntimeRegistryComputerForwarding(t *testing.T) {
 	list.ID, list.Backend.NativeName = ToolIDSessionList, "session_list"
 	list.InputSchema = []byte(`{"type":"object","additionalProperties":false}`)
 	list.ToolExecutionMetadata = &ToolExecutionMetadata{RemoteScope: remoteproto.ScopeSessions}
+	t.Run("Should bind delegated authority to the original destination and caller reach", func(t *testing.T) {
+		t.Parallel()
+		scope := Scope{SessionID: "main"}
+		registry := &RuntimeRegistry{callInputAuthorizer: scopeMarkingAuthorizer{outside: true}}
+		req := CallRequest{ToolID: list.ID, Input: []byte(`{}`)}
+		ctx, err := registry.AuthorizeHeldInput(t.Context(), scope, list, &req)
+		if err != nil || !OutsideCallerScope(ctx) || req.ForwardComputer != "" {
+			t.Fatalf("local authorization: %+v %v", req, err)
+		}
+		req.Input = []byte(`{"computer":"cmp_7f3k2q9x"}`)
+		forwarded := false
+		forwarder := recordingComputerForwarder{
+			resolve:   func(CallRequest) (remoteproto.ComputerID, error) { return computer, nil },
+			authorize: func(inner CallRequest) error { forwarded = inner.ForwardComputer == string(computer); return nil },
+		}
+		registry.computerForwarder = forwarder
+		if _, err := registry.AuthorizeHeldInput(
+			t.Context(),
+			scope,
+			list,
+			&req,
+		); err != nil || !forwarded || req.ForwardComputer != string(computer) ||
+			!bytes.Contains(req.Input, []byte(computer)) {
+			t.Fatalf("forwarded authorization: %+v %v", req, err)
+		}
+		forwarder.authorize = func(CallRequest) error { return ErrToolDenied }
+		registry.computerForwarder = forwarder
+		if _, err := registry.AuthorizeHeldInput(t.Context(), scope, list, &req); !errors.Is(err, ErrToolDenied) {
+			t.Fatalf("reach denial: %v", err)
+		}
+	})
 	complete := validDispatchDescriptor()
 	complete.ID, complete.Backend.NativeName = ToolIDGoalReport, "goal_report"
 	newRegistry := func(t *testing.T, descriptor Descriptor, opts ...RegistryOption) *RuntimeRegistry {
@@ -725,6 +756,69 @@ func TestPolicyDenyAll(t *testing.T) {
 
 func TestRuntimeRegistryDispatchApprovalBridge(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should check the patched call before approval and count only dispatched results", func(t *testing.T) {
+		t.Parallel()
+		descriptor := validDispatchDescriptor()
+		bridge := &recordingApprovalBridge{approvalLabel: "approved_by_operator"}
+		calls, completed := 0, 0
+		provider := dispatchProviderWithHandle(descriptor, &registryTestHandle{
+			descriptor: descriptor, availability: availableDispatchHandle(),
+			call: func(context.Context, CallRequest) (ToolResult, error) {
+				calls++
+				return ToolResult{Content: []ToolContent{{Type: "text", Text: "ok"}}}, nil
+			},
+		})
+		hooks := &recordingHookRunner{
+			pre: func(_ context.Context, call CallRequest) (CallRequest, EffectiveToolDecision, error) {
+				call.Input = json.RawMessage(`{"query":"patched"}`)
+				return call, hookAllowedDecision(), nil
+			},
+		}
+		gate := func(_ Scope, req CallRequest) (func(ToolResult, error), error) {
+			if string(req.Input) != `{"query":"patched"}` {
+				t.Fatalf("guard input %s", req.Input)
+			}
+			if completed == 1 {
+				return nil, NewToolError(
+					ErrorCodeDenied,
+					req.ToolID,
+					"Repeated call.",
+					ErrToolDenied,
+					ReasonRepeatedWithoutProgress,
+				)
+			}
+			return func(result ToolResult, err error) {
+				if err != nil || len(result.Content) != 1 || result.Content[0].Text != "ok" {
+					t.Fatalf("result %+v: %v", result, err)
+				}
+				completed++
+			}, nil
+		}
+		registry := mustDispatchRegistry(
+			t,
+			provider,
+			WithPolicyEvaluator(staticPolicyEvaluator{decision: approvalRequiredDispatchDecision()}),
+			WithHookRunner(hooks),
+			WithApprovalBridge(bridge),
+			WithRepeatGate(gate),
+		)
+		scope := Scope{SessionID: "sess-1", WorkspaceID: "ws-1", AgentName: "codex", RunID: "run-1", Generation: 7}
+		for i := range 2 {
+			_, err := registry.Call(
+				t.Context(),
+				scope,
+				CallRequest{ToolID: descriptor.ID, Input: json.RawMessage(`{"query":"original"}`)},
+			)
+			reason, _ := ReasonOf(err)
+			if i == 0 && err != nil || i == 1 && reason != ReasonRepeatedWithoutProgress {
+				t.Fatalf("call %d: %v", i, err)
+			}
+		}
+		if len(bridge.calls) != 1 || calls != 1 || completed != 1 {
+			t.Fatalf("approval=%d calls=%d completed=%d", len(bridge.calls), calls, completed)
+		}
+	})
 
 	t.Run("Should require bridge approval before provider invocation", func(t *testing.T) {
 		t.Parallel()
@@ -2270,6 +2364,11 @@ func TestInstanceCallApproval(t *testing.T) {
 		deny         bool
 		wantCall     bool
 	}{
+		{"pause at edit level", ToolIDAgentInstancePause, `{}`, "", PermissionModeApproveEdits, false, true},
+		{"pause at auto", ToolIDAgentInstancePause, `{}`, "", PermissionModeAuto, false, true},
+		{"ensure main at edit level", ToolIDAgentInstanceEnsureMain, `{}`, "", PermissionModeApproveEdits, false, true},
+		{"ensure main at auto", ToolIDAgentInstanceEnsureMain, `{}`, "", PermissionModeAuto, false, true},
+		{"pause with deny rule", ToolIDAgentInstancePause, `{}`, "", PermissionModeAuto, true, false},
 		{"pause", ToolIDAgentInstancePause, `{}`, "", PermissionModeApproveReads, false, true},
 		{"case statement", ToolIDCaseConclude, `{"kind":"rejected"}`, "", PermissionModeApproveReads, false, true},
 		{"case statement at deny all", ToolIDCaseConclude, `{"kind":"rejected"}`, "", PermissionModeDenyAll, false, false},
@@ -3371,5 +3470,152 @@ func TestSourceComputerMode(t *testing.T) {
 	)
 	if err != nil || !slices.Equal(order, []string{"reach", "check", "cmp_source"}) {
 		t.Fatalf("order=%v error=%v", order, err)
+	}
+}
+
+type pendingDispatchBridge struct{ ticket ApprovalTicket }
+
+func (b pendingDispatchBridge) RequestToolApproval(_ context.Context, _ Scope, call *CallRequest, _ *ToolView) error {
+	if call.ApprovedDispatch() {
+		return nil
+	}
+	return call.HoldApproval(b.ticket)
+}
+
+func TestHeldDispatch(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name                   string
+		rewrite, refuse, fence bool
+	}{
+		{name: "Should return the ticket and claim the approved input before one effect"},
+		{name: "Should reject a hook rewrite after approval", rewrite: true},
+		{name: "Should honor a hook refusal after approval", refuse: true},
+		{name: "Should stop before execution if the durable claim failed", fence: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			events := &recordingToolEventSink{}
+			descriptor := validDispatchDescriptor()
+			claims, calls, posts := 0, 0, 0
+			const bound = `{"query":"stored"}`
+			provider := dispatchProviderWithHandle(descriptor, &registryTestHandle{
+				descriptor: descriptor, availability: availableDispatchHandle(),
+				call: func(_ context.Context, req CallRequest) (ToolResult, error) {
+					if claims != 1 || req.ApprovedDispatch() || !req.ApprovalGranted || string(req.Input) != bound {
+						t.Fatalf("unexpected effect: %+v after %d claims", req, claims)
+					}
+					calls++
+					return ToolResult{Content: []ToolContent{{Type: "text", Text: "ok"}}}, nil
+				},
+			})
+			hooks := &recordingHookRunner{
+				pre: func(_ context.Context, call CallRequest) (CallRequest, EffectiveToolDecision, error) {
+					switch {
+					case !call.ApprovedDispatch():
+						call.Input = json.RawMessage(bound)
+					case tc.rewrite:
+						copy(call.Input, `{"query":"edited"}`)
+					case tc.refuse:
+						return call, EffectiveToolDecision{}, nil
+					}
+					return call, hookAllowedDecision(), nil
+				},
+				post: func(_ context.Context, _ CallRequest, result ToolResult) (ToolResult, error) {
+					posts++
+					return result, nil
+				},
+			}
+			ticket := ApprovalTicket{ApprovalID: "apr_test", ExpiresAt: time.Now().UTC().Add(time.Hour)}
+			registry := mustDispatchRegistry(
+				t,
+				provider,
+				WithToolEventSink(events),
+				WithPolicyEvaluator(staticPolicyEvaluator{decision: approvalRequiredDispatchDecision()}),
+				WithHookRunner(hooks),
+				WithApprovalBridge(pendingDispatchBridge{ticket: ticket}),
+			)
+			scope := Scope{SessionID: "sess-1", WorkspaceID: "ws-1", AgentName: "codex", RunID: "run-1", Generation: 7}
+			call := CallRequest{ToolID: descriptor.ID, Input: json.RawMessage(`{"query":"original"}`)}
+			result, err := registry.Call(t.Context(), scope, call)
+			var reply struct {
+				State      string    `json:"state"`
+				ApprovalID string    `json:"approval_id"`
+				ExpiresAt  time.Time `json:"expires_at"`
+			}
+			if err != nil || json.Unmarshal(result.Structured, &reply) != nil || reply.State != "awaiting_approval" ||
+				reply.ApprovalID != ticket.ApprovalID ||
+				!reply.ExpiresAt.Equal(ticket.ExpiresAt) ||
+				len(result.Content) != 1 {
+				t.Fatalf("held result = %+v, %v", result, err)
+			}
+			if calls != 0 || posts != 0 ||
+				!slices.Equal(events.kinds(), []ToolCallEventKind{ToolCallStarted, ToolCallHeld}) {
+				t.Fatalf("premature execution: calls %d, posts %d, events %v", calls, posts, events.kinds())
+			}
+			call.Input = json.RawMessage(bound)
+			_, err = DispatchApproved(t.Context(), registry, scope, call, func(context.Context, func() error) error {
+				claims++
+				if tc.fence {
+					return ErrApprovalDispatchFenced
+				}
+				return nil
+			})
+			if tc.rewrite || tc.refuse || tc.fence {
+				if err == nil || calls != 0 || posts != 0 || (claims == 1) != tc.fence {
+					t.Fatalf("blocked dispatch: %v, claims %d, calls %d, posts %d", err, claims, calls, posts)
+				}
+			} else if err != nil || claims != 1 || calls != 1 || posts != 1 {
+				t.Fatalf("approved dispatch: %v, claims %d, calls %d, posts %d", err, claims, calls, posts)
+			}
+		})
+	}
+}
+
+// UT-022: a declaration can expose existing values, but cannot create input or change access.
+func TestApprovalDeclaration(t *testing.T) {
+	t.Parallel()
+	d := validDispatchDescriptor()
+	d.InputSchema = json.RawMessage(
+		`{"type":"object","properties":{"client_request_id":{"type":"string"},"to":{"type":"array","items":{"type":"string"}},"draft":{"$ref":"#/$defs/draft"},"password":{"type":"string"}},"$defs":{"draft":{"type":"object","properties":{"subject":{"type":"string","maxLength":6},"a/b":{"type":"string"}}}}}`,
+	)
+	d.ToolExecutionMetadata = d.WithApprovalFields([]EditableField{
+		{Path: "/draft/subject", Kind: "text", Label: "Subject"},
+		{Path: "/draft/a~1b", Kind: "multiline", Label: "Message"},
+		{Path: "/to", Kind: "email_list", Label: "To"},
+	}, "/client_request_id")
+	if err := d.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	cloned := d.Tool().Descriptor()
+	if !DescriptorEqual(&d, &cloned) {
+		t.Fatal("The declaration changed during publication.")
+	}
+	cloned.Editable[0].Label = "Other"
+	if DescriptorEqual(&d, &cloned) || d.Editable[0].Label != "Subject" {
+		t.Fatal("Descriptor copies must own their fields.")
+	}
+	for _, path := range []string{"/unknown", "/draft/a~2b", "/draft/subject", "/client_request_id", "/password", "/to", "/to/01"} {
+		invalid := cloneDescriptor(d)
+		invalid.Editable = append(invalid.Editable, EditableField{Path: path, Label: "Other", Kind: "text"})
+		if invalid.Validate() == nil {
+			t.Errorf("Accepted invalid declaration %q", path)
+		}
+	}
+	args := json.RawMessage(`{"draft":{"subject":"Hello"},"to":["jo@example.org"]}`)
+	fields := EditableInputFields(d, args)
+	if len(fields) != 2 || fields[0] != d.Editable[0] || fields[1] != d.Editable[2] {
+		t.Fatalf("editable fields = %+v", fields)
+	}
+	status := ApprovalStatus{Args: args, EditableInput: fields}
+	if err := ValidateEditedInput(d, &status, args); err != nil {
+		t.Fatal(err)
+	}
+	err := ValidateEditedInput(d, &status, []byte(`{"draft":{"subject":"Too long"},"to":["jo@example.org"]}`))
+	if field, ok := errors.AsType[*ApprovalEditError](err); !ok || field.Path != "/draft/subject" {
+		t.Fatalf("schema violation = %v", err)
+	}
+	if !errors.Is(ValidateEditedInput(cloned, &status, args), ErrApprovalInvalid) {
+		t.Fatal("The current declaration must match the held fields.")
 	}
 }

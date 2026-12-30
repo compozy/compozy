@@ -139,6 +139,57 @@ func TestProductionMigrationStreams(t *testing.T) {
 		}
 	})
 
+	t.Run("Should preserve indexed messages when the memory index is added", func(t *testing.T) {
+		t.Parallel()
+		ctx := migrationTestContext(t)
+		filename := searchdb.Path(filepath.Join(t.TempDir(), "compozy.db"))
+		stream := searchdb.MigrationStream()
+		prefix := migrationPrefixStream(t, stream, 4)
+		prior, err := store.OpenSQLiteDatabase(ctx, filename, func(ctx context.Context, db *sql.DB) error {
+			if err := store.Apply(ctx, db, prefix); err != nil {
+				return err
+			}
+			_, err := db.ExecContext(ctx, `INSERT INTO indexed_sessions (session_id, format, state)
+				VALUES ('session', 1, 'ready');
+				INSERT INTO messages (session_id, entry_key, sequence, author, occurred_at, content)
+				VALUES ('session', 'entry', 1, 'operator', 1, 'prior message')`)
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := prior.Close(); err != nil {
+			t.Fatal(err)
+		}
+		current, err := searchdb.Open(ctx, filename)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := current.Close(ctx); err != nil {
+			t.Fatal(err)
+		}
+		db, err := store.OpenSQLiteReadPool(ctx, filename)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(); err != nil {
+				t.Errorf("close search database: %v", err)
+			}
+		})
+		if err := store.RequireCurrent(ctx, db, stream); err != nil {
+			t.Fatal(err)
+		}
+		var content string
+		if err := db.QueryRowContext(ctx, `SELECT content FROM messages_fts WHERE messages_fts MATCH 'prior'`).
+			Scan(&content); err != nil {
+			t.Fatal(err)
+		}
+		if content != "prior message" {
+			t.Fatalf("indexed text = %q, want prior message", content)
+		}
+	})
+
 	t.Run("Should preserve local journal rows without a computer on workspace upgrade", func(t *testing.T) {
 		t.Parallel()
 		ctx := migrationTestContext(t)

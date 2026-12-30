@@ -37,7 +37,10 @@ Also read the applicable references below before the operation. Paths are relati
 - Passwords and one-time codes from 1Password, `op://` references and approval requests: references/credentials.md.
 - Browser tabs, page actions, login handoff, browser monitors and evidence: [references/browser.md](references/browser.md).
 - Skill proposals, installation scope and operator review: references/skill-authoring.md.
-- Explicit always-on notes/memory: references/agent-memory.md.
+- Held actions, decision history, uncertain delivery, follow-ups, scheduled actions and proposal pacing: references/native-tools-always-on.md.
+- Operator controls and recovery for always-on agents: references/runtime-operations-always-on.md.
+- Explicit notes, automatic memory and follow-up sources: references/agent-memory.md.
+- Action review, background models and spending limits: references/configuration.md.
 - Loop executions, quarantine recovery, scheduler controls, session orchestration, subagent delegation, safe spawn, and archived Task export: references/tasks-and-orchestration.md.
 - Loops and Goals: author, run, approve, observe, stop and `/goal`: references/loops.md.
 - Extension install, build, dev, publish, remove, kits, secrets and hooks: references/extensions.md.
@@ -67,7 +70,9 @@ provider's tool or when CompozyOS subagent tools are withheld or unavailable.
 
 ## Waiting and authority
 
-Use `compozy__monitor_create` for external waits: `kind: "pull_request"` for PR checks/reviews (armed across wakes until the PR ends), `kind: "timer"` for delays. For other commands, call `compozy__terminal_exec` with executable in `command` and arguments in `args`; on `still_running`, register `kind: "terminal"` with the returned `terminal_id`. Never substitute shell polling or provider-internal background tasks/wakeups: they cannot start a CompozyOS turn. If policy withholds the terminal/monitor tools, shell waits remain allowed. Keep doing independent work; end the turn only after delivery or when every remaining step depends on a registered monitor or subagent.
+Treat `awaiting_approval` as pending. Continue independent work. Never repeat a hosted call while its decision or delivery is unknown.
+
+Use `compozy__monitor_create` for external waits: `kind: "pull_request"` for PR checks/reviews (armed across wakes until the PR ends), `kind: "timer"` for delays. For other commands, call `compozy__terminal_exec` with executable in `command` and arguments in `args`; on `still_running`, register `kind: "terminal"` with the returned `terminal_id`. Never substitute shell polling or provider-internal background tasks/wakeups: they cannot start a CompozyOS turn. If policy withholds the terminal/monitor tools, shell waits remain allowed. Keep doing independent work; end the turn only after delivery or when every remaining step depends on a registered monitor, subagent or pending decision.
 
 Use public surfaces for session lifecycle, Loop runs/executions, extension lifecycle, hooks and tools. Never edit SQLite, process internals or generated projections directly. Confirm mutations through structured reads.
 

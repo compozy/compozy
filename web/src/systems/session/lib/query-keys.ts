@@ -54,6 +54,8 @@ export function sessionKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
   const transcriptSearchRoot = (ws: string, id: string) =>
     [...detail(ws, id), "transcript-search"] as const;
   const fileSearchRoot = (ws: string, id: string) => [...detail(ws, id), "files"] as const;
+  const approvalIdentity = (profile: string, approvalId: string) =>
+    ["component-approval", profile.trim(), approvalId] as const;
   const subagents = (ws: string, id: string) => [...detail(ws, id), "subagents"] as const;
   const sides = (ws: string, id: string) => [...detail(ws, id), "sides"] as const;
   const processes = (ws: string, id: string) => [...detail(ws, id), "processes"] as const;
@@ -218,9 +220,24 @@ export function sessionKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
     /** The snapshot action ids one profile can run now on a persisted component block. */
     componentActions: (ws: string, id: string, profile: string, blockId: string) =>
       [...detail(ws, id), "component-actions", profile.trim(), blockId] as const,
+    uncertainOperations: (profile: string, instanceId: string) =>
+      [...all, "uncertain-operations", profile, instanceId] as const,
+    heldActions: (ws: string, id: string, profile: string) =>
+      [...detail(ws, id), "held-actions", profile.trim()] as const,
+    matchesHeldActions: (key: readonly unknown[], profile: string, sessionId: string) =>
+      key.at(-4) === "detail" &&
+      key.at(-3) === sessionId &&
+      key.at(-2) === "held-actions" &&
+      key.at(-1) === profile.trim(),
+    approvalDecision: (profile: string, approvalId: string) =>
+      [...all, ...approvalIdentity(profile, approvalId), "decide"] as const,
     /** A tool approval one component action opened. */
     componentApproval: (ws: string, id: string, profile: string, approvalId: string) =>
-      [...detail(ws, id), "component-approval", profile.trim(), approvalId] as const,
+      [...detail(ws, id), ...approvalIdentity(profile, approvalId)] as const,
+    matchesApproval: (key: readonly unknown[], profile: string, id: string) => {
+      const suffix = approvalIdentity(profile, id);
+      return suffix.every((value, index) => key[key.length - suffix.length + index] === value);
+    },
     contextReset: (ws: string, id: string) => [...detail(ws, id), "context-reset"] as const,
     toolArtifact: (ws: string, artifactURI: string) =>
       [...workspace(ws), "tool-artifact", artifactURI] as const,

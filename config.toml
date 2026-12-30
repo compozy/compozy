@@ -9,6 +9,11 @@ port = 2123
 update_check = true
 update_check_interval = "6h"
 
+# The first notice is immediate. These delays apply to unanswered requests.
+[remote.push]
+reminder_delays = ["15m", "4h"]
+quiet_hours = "22:00-08:00"
+
 [cmd_palette]
 fallback_targets = ["agent"]
 personalization = true
@@ -67,6 +72,16 @@ minimum_contrast_ratio = 0.0
 agent = "general"
 provider = "claude"
 
+# Leave provider and model unset for automatic selection.
+[roles.action_review]
+enabled = true
+# provider = "claude"
+# model = "claude-haiku-5-5"
+# reasoning_effort = "low"
+
+[roles.background]
+enabled = true
+
 [session.attachments]
 max_file_bytes = 10485760
 max_files_per_prompt = 10
@@ -116,6 +131,10 @@ bind_nonce_ttl_seconds = 30
 tool_list_threshold = 0
 # The next list uses this limit for external schemas. Zero keeps full schemas.
 # schema_max_bytes = 5000
+
+# Only the operator can add inspection commands. Each * matches one argument.
+# [[tools.terminal.inspection]]
+# argv = ["make", "-n", "*"]
 
 [tools.policy]
 external_default = "disabled"
@@ -188,7 +207,16 @@ max_global_bytes = 1073741824
 level = "info"
 
 [agents.always_on]
+# Zero disables the corresponding monthly limit.
+monthly_token_limit = 0
+monthly_usd_limit = 0
+# Each new held action keeps its own expiry time.
+hold_timeout = "72h"
+delivery_check = true
+routine_suggestions = true
 rotation_threshold = 0.8
+# Refuse this consecutive call if the previous results match. Set 0 to disable the check.
+repeat_limit = 4
 max_active_instances = 10
 # Pause after this many non-human turns; 0 disables the brake.
 unattended_turn_limit = 300
@@ -200,7 +228,8 @@ max_concurrent_triage = 2
 max_interval = "24h"
 
 [agents.heartbeat.triage_models]
-# Providers omitted here use the agent's own model.
+# The background role selects its model first. For this provider, a triage model
+# takes precedence over an available economy model and the agent's model.
 # claude = "claude-haiku-5-5"
 
 # Example read-only check for an existing always-on agent.

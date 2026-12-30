@@ -557,7 +557,7 @@ func (a *helperACPAgent) Initialize(
 	if a.scenario == "resume_session" {
 		sessionCaps.Resume = &acpsdk.SessionResumeCapabilities{}
 	}
-	if a.scenario == "config_options_slow_close" {
+	if a.scenario == "config_options_slow_close" || a.scenario == "config_options_failed_close" {
 		sessionCaps.Close = &acpsdk.SessionCloseCapabilities{}
 	}
 	return acpsdk.InitializeResponse{
@@ -597,6 +597,9 @@ func (a *helperACPAgent) CloseSession(
 	ctx context.Context,
 	_ acpsdk.CloseSessionRequest,
 ) (acpsdk.CloseSessionResponse, error) {
+	if a.scenario == "config_options_failed_close" {
+		return acpsdk.CloseSessionResponse{}, acpsdk.NewInternalError(nil)
+	}
 	if a.scenario == "config_options_slow_close" {
 		// Answers slower than the driver's bounded close budget, like claude-agent-acp.
 		select {
@@ -776,6 +779,7 @@ func (a *helperACPAgent) NewSession(
 	}
 	if a.scenario == "config_options" || a.scenario == "stall_config" ||
 		a.scenario == "stall_last_config" || a.scenario == "config_options_slow_close" ||
+		a.scenario == "config_options_failed_close" ||
 		a.scenario == "config_options_unconfirmed" ||
 		a.scenario == "config_options_late_update" ||
 		a.scenario == "config_options_stale_update" ||

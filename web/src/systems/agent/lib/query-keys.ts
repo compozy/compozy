@@ -52,6 +52,10 @@ export function agentKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
     sessionMains: (profile: string) => [...instances(), "session-mains", profile] as const,
     instanceAway: (id: string) => [...instances(), id, "away"] as const,
     instanceCheckIns,
+    needsYou: (id: string, profile: string, source: "held" | "suspicious") =>
+      [...instances(), id, "needs", profile, source] as const,
+    proposalKinds: (id: string, profile: string) =>
+      [...instanceCheckIns(id), "proposal-kinds", profile] as const,
     instanceDayCheckIns: (id: string) => [...instanceCheckIns(id), "day"] as const,
     instanceOccurrence: (id: string, occurrence: string) =>
       [...all, "instance-occurrence", id, occurrence] as const,

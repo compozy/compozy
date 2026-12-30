@@ -72,7 +72,9 @@ tool returns `tool_invalid_input`. Read that page with `encoding: "base64"`.
 Over hosted MCP, a truncated result still returns `structuredContent`: instead of the declared payload
 it carries the continuation envelope `{"truncated":true,"truncated_from_bytes":N,"preview":"...",
 "artifacts":[{"uri":"compozy://tool-artifacts/..."}],"read_tool":"compozy__tool_artifact_read"}`.
-Hosted native tools advertise no `outputSchema`. Structured continuations and typed
+Hosted native tools advertise no `outputSchema`.
+In always-on sessions, hosted MCP also omits `outputSchema` for MCP and extension tools.
+Structured continuations and typed
 `{"error":{...}}` payloads remain unchanged. Read result contracts through `compozy__tool_info`.
 Check `truncated` first and page retained results through `read_tool`. Artifact reads default to
 32 KiB of decoded bytes: base64 plus the JSON text and `structuredContent` copies stay below a

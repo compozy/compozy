@@ -34,6 +34,7 @@ func registerCmdPaletteRoutes(api operatorRouteGroups, handlers *Handlers) {
 	views.DELETE("/:session", handlers.CloseCmdPaletteViewSession)
 
 	approvals := api.group("/tools/approvals", remoteproto.ScopeSessions)
+	approvals.GET("", handlers.ListPendingToolApprovals)
 	approvals.GET("/:id", handlers.GetPendingToolApproval)
 	approvals.POST("/:id/resolve", handlers.privilegedMutationGuard(), handlers.ResolvePendingToolApproval)
 	approvals.POST(

@@ -1,3 +1,5 @@
+import { getAlwaysOnSettings, updateAlwaysOnSettings } from "../settings-always-on-api";
+import { alwaysOnFixture } from "../../mocks/always-on-fixtures";
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import type { SettingsMarketplaceSection, SettingsMutationResult } from "../../types";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -498,7 +500,7 @@ describe("roles section", () => {
 
     const result = await getRolesStatus();
 
-    expect(result.roles).toHaveLength(1);
+    expect(result.roles).toHaveLength(3);
     await expectFetchRequest({ path: "/api/roles" });
   });
 
@@ -951,6 +953,27 @@ describe("apply records", () => {
     await expectFetchRequest({
       method: "POST",
       path: "/api/settings/reload",
+    });
+  });
+});
+
+describe("always-on settings", () => {
+  it("Should send the section revision and only changed reminder settings", async () => {
+    mockJsonResponse(alwaysOnFixture);
+    const current = await getAlwaysOnSettings();
+    expect(current.config.inspection_builtins).toContain("git status");
+    await expectFetchRequest({ path: "/api/settings/always-on" });
+    mockJsonResponse({ ...mutationFixture, section: "always-on" });
+    const body = {
+      expected_revision: current.revision,
+      config: { reminder_delays: [], quiet_hours: "" },
+    };
+    await updateAlwaysOnSettings(body);
+    await expectFetchRequest({
+      path: "/api/settings/always-on",
+      method: "PATCH",
+      body,
+      callIndex: 1,
     });
   });
 });

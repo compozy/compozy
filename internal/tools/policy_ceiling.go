@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 )
@@ -75,7 +76,8 @@ var selfEscalationToolPrefixes = []string{
 // and the families above.
 func asksAtEditLevel(id ToolID) bool {
 	switch id {
-	case ToolIDAgentInstanceProposalPick,
+	case ToolIDBrowserOpen,
+		ToolIDAgentInstanceProposalPick,
 		ToolIDAgentInstanceProposalDismiss,
 		ToolIDAgentInstanceProposalSnooze,
 		ToolIDAgentInstanceProposalUnsnooze,
@@ -131,14 +133,19 @@ func isOwnRecordWrite(d Descriptor) bool {
 func (e *EffectivePolicyEvaluator) inputSkipsPermissionCeiling(d Descriptor, input json.RawMessage) bool {
 	switch e.permissionMode() {
 	case PermissionModeApproveReads:
-		return isInstanceSelfServiceCall(d, input) || classifySessionCleanupCall(d, input) == sessionCleanupReads ||
-			isExtensionSetupRead(d, input) || isSessionBatchPreview(d, input)
+		return isInstanceSelfServiceCall(d, input) || BuiltinInputReadsOnly(d, input)
 	case PermissionModeApproveEdits, PermissionModeAuto:
-		return classifySessionCleanupCall(d, input) != sessionCleanupDeletes ||
+		return isInstanceSelfServiceCall(d, input) || classifySessionCleanupCall(d, input) != sessionCleanupDeletes ||
 			isExtensionSetupRead(d, input) || isSessionBatchPreview(d, input)
 	default:
 		return false
 	}
+}
+
+// BuiltinInputReadsOnly identifies previews of otherwise mutating tools.
+func BuiltinInputReadsOnly(d Descriptor, input json.RawMessage) bool {
+	return classifySessionCleanupCall(d, input) == sessionCleanupReads || isExtensionSetupRead(d, input) ||
+		isSessionBatchPreview(d, input)
 }
 
 // Session cleanup actions; the plan action deletes unless dry_run stays true.
@@ -225,4 +232,19 @@ func SessionContinueReplacesSource(d Descriptor, input json.RawMessage) bool {
 		ReplaceSource bool `json:"replace_source"`
 	}
 	return json.Unmarshal(input, &args) == nil && args.ReplaceSource
+}
+
+// AllowsInspection keeps the source, scope and level limits on a bound call.
+func (v *ToolView) AllowsInspection(ctx context.Context) bool {
+	if !v.Decision.Callable || !v.Decision.ApprovalRequired || v.Descriptor.Source.Kind != SourceBuiltin ||
+		callScopeAccessFrom(ctx).outsideCallerScope() {
+		return false
+	}
+	switch PermissionMode(v.Decision.SystemPermissionMode) {
+	case PermissionModeApproveEdits, PermissionModeAuto:
+		return v.Descriptor.ID == ToolIDTerminalExec || v.Descriptor.ID == ToolIDBrowserOpen ||
+			v.Descriptor.ID == ToolIDBrowserNavigate
+	default:
+		return false
+	}
 }

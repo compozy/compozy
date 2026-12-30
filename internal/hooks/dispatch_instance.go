@@ -3,6 +3,8 @@ package hooks
 import "context"
 
 type AgentInstancePayload struct {
+	ContentID     string `json:"content_id,omitempty"`
+	FollowUpID    string `json:"follow_up_id,omitempty"`
 	Actor         string `json:"actor,omitempty"`
 	ActionID      string `json:"action_id,omitempty"`
 	ReportID      string `json:"report_id,omitempty"`
@@ -35,6 +37,7 @@ func instanceHookEventDescriptors() map[HookEvent]EventDescriptor {
 	for _, event := range []HookEvent{
 		HookAgentInstanceCreated, HookAgentInstancePaused, HookAgentInstanceResumed,
 		HookAgentInstanceArchived, HookAgentInstanceAdopted, HookAgentInstanceProposalPicked,
+		HookAgentInstanceFollowUpChanged, HookAgentInstanceContentHeld,
 	} {
 		result[event] = EventDescriptor{
 			Event:         event,

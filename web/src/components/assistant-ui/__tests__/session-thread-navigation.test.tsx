@@ -544,6 +544,25 @@ describe("SessionThread navigation host", () => {
     expect(log.searchRequests.at(-1)).toBe("lifecycle");
   });
 
+  it("Should open a memory source at its original turn outside the loaded page", async () => {
+    const fetchMock = createFetchMock(log, () => searchResponse);
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), "http://localhost");
+      if (url.pathname === `${SESSION_PATH}/transcript/outline`) {
+        return jsonResponse({ entries: [{ ...TRAIL_OUTLINE.entries[1], sequence: 2 }] });
+      }
+      return fetchMock(input);
+    });
+    act(() =>
+      requestSessionFind({ sessionId: SESSION_ID }, { sequence: null, turnId: "turn-2", text: "" })
+    );
+    renderNavigationThread({ messageTrail: false });
+    expect(await screen.findByText("Refactor the lifecycle tests first.")).toBeInTheDocument();
+    expect(log.olderPageRequests).toBe(1);
+    expect(sessionFindRequestStore.getSnapshot().context.request).toBeNull();
+    expect(screen.queryByTestId("session-find-input")).not.toBeInTheDocument();
+  });
+
   it("Should open at the last use of a file without Find", async () => {
     act(() => requestSessionFind({ sessionId: SESSION_ID }, { sequence: 2, text: "" }));
     renderNavigationThread();

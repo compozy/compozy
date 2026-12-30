@@ -2,15 +2,58 @@ import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_background";
 import { localeFormatter, type AgentAvatarState, type PillTone } from "@compozy/ui";
 
+import type { ComputerId } from "@/lib/computer-scope";
 import {
   agentInstanceAvatarState,
   type AgentInstanceOccurrence,
   type AgentInstancePayload,
   type AgentInstanceReport,
-} from "@/systems/agent";
-import { describeSchedule, type AutomationJob } from "@/systems/automation";
+  type UnsatisfiedRead,
+} from "@/systems/agent/companion-view";
+import { describeSchedule, type AutomationJob } from "@/systems/automation/schedule-view";
 
-import { activeProposalDisposition } from "../../../lib/session-report";
+import { monthlyHolds } from "../../../lib/companion-budget";
+import type { SessionPayload } from "../../../types";
+import { activeProposalDisposition, webLink } from "../../../lib/session-report";
+
+export interface CompanionScope {
+  session?: Pick<SessionPayload, "id" | "effective_permissions" | "workspace_id" | "activity">;
+  instance: AgentInstancePayload | null;
+  computerId: ComputerId;
+  readOnly: boolean;
+  archived: boolean;
+}
+
+interface PendingSource {
+  pendingCount: number;
+}
+
+/** Count actionable rows before each group is collapsed. One incomplete read can miss several sources. */
+export function companionPendingCount({
+  proposals,
+  skillReviews,
+  unsatisfiedReads,
+  needs,
+  uncertain,
+  followUps,
+}: {
+  proposals: readonly CompanionProposalItem[];
+  skillReviews: readonly CompanionSkillReviewSummary[];
+  unsatisfiedReads: readonly UnsatisfiedRead[];
+  needs?: PendingSource;
+  uncertain?: PendingSource;
+  followUps?: PendingSource;
+}) {
+  const pending = proposals.filter(item => item.picksTracked && item.state === "pending");
+  return (
+    new Set(pending.map(item => item.id)).size +
+    new Set(skillReviews.map(item => item.reviewId)).size +
+    (unsatisfiedReads.length > 0 ? 1 : 0) +
+    (needs?.pendingCount ?? 0) +
+    (uncertain?.pendingCount ?? 0) +
+    (followUps?.pendingCount ?? 0)
+  );
+}
 
 export type CompanionProposalState =
   | "pending"
@@ -30,6 +73,11 @@ export interface CompanionProposalItem {
   state: CompanionProposalState;
   snoozedUntil?: string;
   autoAcceptNote?: string;
+  actionText?: string;
+  fact?: string;
+  source?: string;
+  sourceURL?: string;
+  groupKey?: string;
 }
 
 export interface CompanionSkillReviewItem {
@@ -93,6 +141,7 @@ export function extractCompanionProposals(
   locale: Locale
 ): CompanionProposalItem[] {
   const items: CompanionProposalItem[] = [];
+  const seen = new Set<string>();
   for (const report of reports) {
     if (report.kind !== "proposal" || report.skill_review_id) continue;
     const proposals = report.proposals ?? [];
@@ -101,6 +150,10 @@ export function extractCompanionProposals(
     const picksTracked = report.picks_tracked === true;
 
     proposals.forEach((proposal, index) => {
+      const id = report.id + ":" + index;
+      if (seen.has(id) || (proposal.held_until && Date.parse(proposal.held_until) > nowMs)) return;
+      seen.add(id);
+      const source = proposal.sources?.find(row => webLink(row.url)) ?? proposal.sources?.[0];
       const autoPicked =
         picks.some(pick => pick.proposal_index === index && pick.actor === "auto_accept") ||
         proposal.auto_accept_status === "picked";
@@ -126,7 +179,12 @@ export function extractCompanionProposals(
 
       const autoAcceptNote = AUTO_ACCEPT_NOTES(locale)[proposal.auto_accept_status ?? ""];
       items.push({
-        id: `${report.id}:${index}`,
+        id,
+        source: source?.source_ref || source?.source_id || source?.kind,
+        sourceURL: webLink(source?.url),
+        fact: proposal.fact,
+        groupKey: proposal.group_key,
+        actionText: proposal.action_text || proposal.action?.title,
         reportId: report.id,
         index,
         title: proposal.title,
@@ -275,6 +333,13 @@ export function companionStateBadge(
     return {
       label,
       tone: instance.pause_reason === "manual" ? "neutral" : "warning",
+      avatarState: "paused",
+    };
+  }
+  if (monthlyHolds(instance.monthly_budget, instance.global_monthly_budget).agent) {
+    return {
+      label: m.session_background_budget_paused({}, { locale }),
+      tone: "warning",
       avatarState: "paused",
     };
   }

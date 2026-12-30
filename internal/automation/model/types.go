@@ -170,6 +170,11 @@ type LoopTarget struct {
 
 // Job is the canonical scheduled automation definition used by runtime and storage layers.
 type Job struct {
+	AuthoredBy          string             `json:"authored_by,omitempty"`
+	AuthorLevel         string             `json:"author_level,omitempty"`
+	AuthorInstanceID    string             `json:"-"`
+	AuthorWordsJSON     string             `json:"-"`
+	Warning             string             `json:"warning,omitempty"`
 	TargetInstanceScope string             `json:"target_instance_scope,omitempty"`
 	ExpiresAt           *time.Time         `json:"expires_at,omitempty"`
 	DeliveryMode        string             `json:"delivery_mode,omitempty"`
@@ -212,6 +217,7 @@ type ScheduleSpec struct {
 
 // Trigger is the canonical event-driven automation definition used by runtime and storage layers.
 type Trigger struct {
+	DeliveryMode        string            `json:"delivery_mode,omitempty"`
 	TargetInstanceScope string            `json:"target_instance_scope,omitempty"`
 	GrantCeiling        string            `json:"grant_ceiling"`
 	ID                  string            `json:"id"`
@@ -251,6 +257,9 @@ type FireLimitConfig struct {
 
 // Run records the execution state of a single automation fire.
 type Run struct {
+	QueueSessionID  string         `json:"-"`
+	QueueMessageID  string         `json:"-"`
+	TurnID          string         `json:"-"`
 	WorkspaceID     *string        `json:"workspace_id,omitempty"`
 	Attribution     string         `json:"attribution"`
 	ID              string         `json:"id"`
@@ -305,6 +314,7 @@ type SchedulerState struct {
 // SchedulerClaim reserves one scheduled fire after the durable cursor has
 // been advanced.
 type SchedulerClaim struct {
+	ActRevision         string
 	WorkspaceID         string
 	ProfileID           string
 	JobID               string

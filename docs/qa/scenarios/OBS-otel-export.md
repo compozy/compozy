@@ -349,3 +349,9 @@ Walk status is pending. Use an isolated daemon and local collector.
 8. Check mode 0600. Confirm that local profiles retain source positions and labels. Check for prompt canaries.
 9. Confirm Go memory, GC, goroutine and scheduling metrics, SQLite page cache bytes and capture outcomes in the collector.
 10. Disable automatic capture. Restart the lab daemon and confirm that slow operations create no new archives.
+
+The daemon CI suite exercises the trace limit with a small byte budget and a fixed set of trace events.
+Check that the first archive has CPU and heap profiles and that the structured warning reports the byte limit.
+Check that the next archive includes a readable execution trace with the event recorded after the limit.
+The profiling CI suite checks that a snapshot after a scheduled rotation retains the preceding trace.
+It checks the same snapshot during a manual trace and after the recorder resumes.

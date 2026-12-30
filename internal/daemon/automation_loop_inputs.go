@@ -237,7 +237,7 @@ func coerceLoopInputCommandValue(key string, input loopdsl.Input, value any) (an
 		switch strings.TrimSpace(text) {
 		case "true":
 			return true, nil
-		case "false":
+		case daemonFalseValue:
 			return false, nil
 		default:
 			return nil, invalidLoopInputCommandValueError(key, input, text)

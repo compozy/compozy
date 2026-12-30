@@ -38,8 +38,10 @@ func (m *Manager) GetRun(ctx context.Context, id string) (Run, error) {
 
 // The deferred envelope belongs to the dispatcher and can include hook details.
 func publicRun(run Run) Run {
-	if _, pending := run.Metadata[pendingEventKey]; pending {
+	if _, pending := run.Metadata[pendingEventKey]; pending || isActRun(run) {
 		run = *cloneRun(&run)
+		delete(run.Metadata, "act_prompt")
+		delete(run.Metadata, "required_reads")
 		delete(run.Metadata, pendingEventKey)
 	}
 	return run
@@ -188,5 +190,9 @@ func (m *Manager) LatestRunsByOwner(ctx context.Context, owner RunOwnerKind, ids
 	if ctx == nil {
 		return nil, errors.New("automation: latest runs context is required")
 	}
-	return m.store.LatestRunsByOwner(ctx, owner, ids)
+	runs, err := m.store.LatestRunsByOwner(ctx, owner, ids)
+	for ownerID, run := range runs {
+		runs[ownerID] = publicRun(run)
+	}
+	return runs, err
 }

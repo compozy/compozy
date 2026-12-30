@@ -88,6 +88,10 @@ it with `--until`, bound the request with `--timeout` (default 5 minutes),
 or use `--unbounded` to let the CLI transparently resume bounded server waits without a blind spot.
 Valid explicit targets also include `done`, `running`, `hung`, and `unhealthy`.
 
+An idle target waits for the active turn to end. This includes prompt setup, finalization,
+and pending turn cancellation. Check `active_prompt` in `compozy session status --json`
+for the same turn state.
+
 The structured result names `state-reached`, `timeout`, `session-gone`, `canceled`, or `overflow`,
 plus the observed state, elapsed milliseconds, and attention revision when available. Exit `75`
 means timeout, `69` means the session or daemon is unavailable, and `65` means an invalid target.

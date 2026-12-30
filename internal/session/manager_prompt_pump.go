@@ -314,12 +314,8 @@ func (m *Manager) finishPromptPump(
 	m.finishManagedInputPrompt(lifecycleCtx, session, turnState)
 	m.releasePromptSlot(session, turnState, fatalPromptFailure)
 	if identityErr == nil {
-		if fatalPromptFailure == nil {
-			notifier := m.currentTurnEndNotifier()
-			if notifier != nil {
-				notifier(lifecycleCtx, identity)
-			}
-		}
+		m.notifyTurnExtraction(lifecycleCtx, before, identity)
+		m.notifySettledTurn(lifecycleCtx, identity, turnState, fatalPromptFailure)
 	}
 	if session != nil && turnState != nil {
 		m.markSearchPending(lifecycleCtx, session.ID)
@@ -344,6 +340,39 @@ func (m *Manager) finishPromptPump(
 	}
 	closePromptOutput(out)
 	m.startNextQueuedInputPrompt(session.ID)
+}
+
+// SetTurnExtraction registers the consumer of operator input, even when the provider fails.
+func (m *Manager) SetTurnExtraction(fn func(context.Context, string, PromptRunIdentity)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.turnExtraction = fn
+}
+
+func (m *Manager) notifyTurnExtraction(ctx context.Context, before *Info, id PromptRunIdentity) {
+	if before == nil || id.TurnID == "" || id.LoopRunID != "" {
+		return
+	}
+	m.mu.RLock()
+	extract := m.turnExtraction
+	m.mu.RUnlock()
+	if extract != nil {
+		extract(ctx, before.InstanceID, id)
+	}
+}
+
+func (m *Manager) notifySettledTurn(
+	ctx context.Context, identity PromptRunIdentity, turn *promptTurnDispatchState, failure *store.SessionFailure,
+) {
+	if failure == nil {
+		if notifier := m.currentTurnEndNotifier(); notifier != nil {
+			notifier(ctx, identity)
+		}
+	}
+	// Register the delivery check before Act decides whether the child can stop.
+	if turn != nil && turn.turnSource == TurnSourceSynthetic {
+		m.notifyActTurnSettled(ctx, identity, "")
+	}
 }
 
 // promptTurnWasCanceled reports whether the finishing turn is still fenced as a

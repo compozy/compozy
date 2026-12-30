@@ -18,6 +18,7 @@ type nativeAgentMemoryInput struct {
 	Text            string `json:"text"`
 	Until           string `json:"until"`
 	Match           string `json:"match"`
+	Document        string `json:"document"`
 	Query           string `json:"query"`
 	IncludeSessions bool   `json:"include_sessions"`
 }
@@ -129,27 +130,23 @@ func (n *daemonNativeTools) agentMemoryCall(
 		doc, removed, err = n.deps.AgentMemory.AsAgent().Remove(key, input.Match)
 		result = map[string]any{agentMemoryDigestKey: doc.Digest, "removed": removed}
 	case toolspkg.ToolIDAgentMemorySearch:
-
-		var results []agentmemory.SearchResult
-		results, err = n.deps.AgentMemory.Search(key, input.Query)
-		if err == nil && input.IncludeSessions {
-			var matches []agentmemory.SearchResult
-			matches, err = core.SearchAgentMemorySessions(
-				ctx,
-				n.deps.Sessions,
-				n.deps.WorkspaceAccess,
-				workspaceaccess.ActorRef{
-					Kind:        workspaceaccess.ActorAgentSession,
-					SessionID:   scope.SessionID,
-					WorkspaceID: scope.WorkspaceID,
-					AgentName:   scope.AgentName,
-				},
-				key.ProfileID,
-				input.Query,
-			)
-			results = append(results, matches...)
+		if input.Document != "" {
+			if input.Query != "" || input.IncludeSessions {
+				return toolspkg.ToolResult{}, nativeInputError(
+					req.ToolID,
+					errors.New("use document without query or include_sessions"),
+				)
+			}
+			result, err = n.nativeMemoryDocument(key, input.Document)
+			break
 		}
-		result = map[string]any{"results": results}
+		if input.Query == "" {
+			return toolspkg.ToolResult{}, nativeInputError(
+				req.ToolID,
+				errors.New("specify a query or a memory document"),
+			)
+		}
+		result, err = n.searchAgentMemory(ctx, scope, key, input)
 	default:
 		return toolspkg.ToolResult{}, nativeInputError(req.ToolID, errors.New("unknown agent memory operation"))
 	}
@@ -168,4 +165,53 @@ func (n *daemonNativeTools) agentMemoryCall(
 		return toolspkg.ToolResult{}, nativeInputError(req.ToolID, err)
 	}
 	return structuredResult(result, "Agent memory operation completed.")
+}
+
+func (n *daemonNativeTools) searchAgentMemory(
+	ctx context.Context, scope toolspkg.Scope, key agentmemory.Key, input nativeAgentMemoryInput,
+) (any, error) {
+	results, err := n.deps.AgentMemory.Search(key, input.Query)
+	if err == nil && input.IncludeSessions {
+		var matches []agentmemory.SearchResult
+		matches, err = core.SearchAgentMemorySessions(
+			ctx,
+			n.deps.Sessions,
+			n.deps.WorkspaceAccess,
+			workspaceaccess.ActorRef{
+				Kind:        workspaceaccess.ActorAgentSession,
+				SessionID:   scope.SessionID,
+				WorkspaceID: scope.WorkspaceID,
+				AgentName:   scope.AgentName,
+			},
+			key.ProfileID,
+			input.Query,
+		)
+		results = append(results, matches...)
+	}
+	return map[string]any{"results": results}, err
+}
+
+func (n *daemonNativeTools) nativeMemoryDocument(key agentmemory.Key, document string) (any, error) {
+	var doc agentmemory.Document
+	var err error
+	switch document {
+	case "current":
+		doc, err = n.deps.AgentMemory.Read(key)
+	case "archive":
+		doc, err = n.deps.AgentMemory.Archive(key)
+	default:
+		return nil, errors.New("document must be current or archive")
+	}
+	if err != nil {
+		return nil, err
+	}
+	type note struct {
+		Source string `json:"source"`
+		agentmemory.Entry
+	}
+	results := make([]note, len(doc.Entries))
+	for i, entry := range doc.Entries {
+		results[i] = note{Source: document, Entry: entry}
+	}
+	return map[string]any{"results": results}, nil
 }

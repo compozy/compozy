@@ -8,6 +8,7 @@ import (
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/cmdpalette"
+	"github.com/compozy/compozy/internal/remotehost"
 
 	settingspkg "github.com/compozy/compozy/internal/settings"
 	"github.com/gin-gonic/gin"
@@ -44,6 +45,13 @@ func (h *BaseHandlers) getSettingsSection(c *gin.Context, section settingspkg.Se
 		return
 	}
 
+	if settings, ok := payload.(contract.SettingsAlwaysOnResponse); ok {
+		// Personal command arguments can contain local data. The phone only edits delivery.
+		if principal, remote := remotehost.PrincipalFromContext(c.Request.Context()); remote && principal.Mobile() {
+			settings.Config.Inspection = []contract.SettingsInspectionPattern{}
+			payload = settings
+		}
+	}
 	if manager, ok := payload.(contract.SettingsWindowManagerResponse); ok {
 		projectWindowManagerShortcuts(c, &manager)
 		payload = manager

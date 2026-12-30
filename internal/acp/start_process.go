@@ -101,6 +101,10 @@ func launchPermissionPolicy(normalized StartOpts) (permissionPolicy, error) {
 		return permissionPolicy{}, err
 	}
 
+	if normalized.PermissionPolicy != nil {
+		policy.repeatGate = normalized.PermissionPolicy.RepeatGate
+		policy.inspectionPatterns = normalized.PermissionPolicy.InspectionPatterns
+	}
 	policy.rules = append([]compozyconfig.PermissionRule(nil), normalized.PermissionRulesValue()...)
 	policy.nativeAgy = !normalized.Inspection && compozyconfig.IsNativeAgyACPCommand(startCommand(normalized))
 	policy.requireToolGateway = normalized.PermissionPolicy != nil && normalized.PermissionPolicy.RequireToolGateway
@@ -196,6 +200,8 @@ func (d *Driver) newAgentProcess(
 		done:                     make(chan struct{}),
 		pendingPermissions:       make(map[string]*pendingPermission),
 		permissionTimeout:        d.permissionWait,
+		actionGate:               d.actionGate,
+		contentObserver:          d.contentObserver,
 		permissionWaitResolver:   d.permissionWaitResolver,
 		permissionEventHandler:   normalized.PermissionEventHandler,
 		elicitationAsker:         startElicitationAsker(normalized),

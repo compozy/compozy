@@ -810,3 +810,38 @@ func TestToolsClarifyUnboundedPolicy(t *testing.T) {
 		}
 	})
 }
+
+func TestInspectionPatterns(t *testing.T) {
+	t.Parallel()
+	t.Run("Should accept operator patterns and ignore workspace changes", func(t *testing.T) {
+		t.Parallel()
+		cfg := defaultTestConfig(t)
+		path := filepath.Join(t.TempDir(), "config.toml")
+		writeFile(t, path, "[[tools.terminal.inspection]]\nargv = ['make','-n','*']\n")
+		if err := ApplyConfigOverlayFile(path, &cfg); err != nil {
+			t.Fatal(err)
+		}
+		var overlay configOverlay
+		overlay.Tools.Terminal.Inspection = []InspectionPattern{{Argv: []string{"make", "*"}}}
+		if err := applyConfigOverlay(&cfg, &overlay, RoleFieldSourceWorkspace); err != nil {
+			t.Fatal(err)
+		}
+		got := cfg.Tools.Terminal.Patterns()
+		if len(got) != 1 || !slices.Equal(got[0], []string{"make", "-n", "*"}) {
+			t.Fatalf("inspection patterns = %v", got)
+		}
+		got[0][1] = "changed"
+		if cfg.Tools.Terminal.Inspection[0].Argv[1] != "-n" {
+			t.Fatal("caller changed the stored pattern")
+		}
+	})
+	t.Run("Should reject an executable wildcard or an invalid argument", func(t *testing.T) {
+		t.Parallel()
+		for _, argv := range [][]string{nil, {"*"}, {"make", ""}, {"make", "a*"}, {"git", "status\n"}} {
+			c := ToolsTerminalConfig{Inspection: []InspectionPattern{{Argv: argv}}}
+			if c.Validate() == nil {
+				t.Errorf("accepted %q", argv)
+			}
+		}
+	})
+}

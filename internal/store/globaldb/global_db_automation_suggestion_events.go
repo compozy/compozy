@@ -78,6 +78,9 @@ func (g *AutomationRepo) prepareSuggestionTransition(
 		ActorKind: "automation_suggestion", ActorID: suggestion.ID,
 		Outcome: string(events.OutcomeFor(eventType)), Summary: summary, Timestamp: *suggestion.ResolvedAt,
 	}
+	if suggestion.Source == automation.SuggestionSourceUsage {
+		observation.ID += ":" + store.FormatTimestamp(suggestion.CreatedAt)
+	}
 	observation.SetContent(content)
 	observe := &ObserveRepo{repoBase: g.repoBase}
 	if err := observe.prepareEventSummary(ctx, &observation); err != nil {

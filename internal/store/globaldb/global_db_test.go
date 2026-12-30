@@ -138,6 +138,33 @@ func reportTestMainError(format string, args ...any) {
 func TestOpenGlobalDBAppliesGlobalMigrationsAndEnablesWAL(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should reject unknown delivery check states and retain the prior state", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		ctx := t.Context()
+		_, sessionID := registerHeartbeatWorkspaceAndSession(t, db, "delivery-states", "delivery-origin")
+		const save = `INSERT INTO turn_checks (origin_session_id, request_id, state, checked_turn_id, updated_at)
+			VALUES (?, 'request', ?, 'turn', 1)
+			ON CONFLICT(origin_session_id, request_id) DO UPDATE SET state=excluded.state`
+		for _, state := range []string{
+			"checking", "due", "queued", "unchecked", "blocked", "waiting", "done", "needs_you", "superseded",
+		} {
+			if _, err := db.DB().ExecContext(ctx, save, sessionID, state); err != nil {
+				t.Fatalf("save state %q: %v", state, err)
+			}
+		}
+		if _, err := db.DB().ExecContext(ctx, save, sessionID, "unknown"); err == nil {
+			t.Fatal("unknown state was accepted")
+		}
+		var state string
+		err := db.DB().QueryRowContext(ctx,
+			"SELECT state FROM turn_checks WHERE origin_session_id=? AND request_id='request'", sessionID,
+		).Scan(&state)
+		if err != nil || state != "superseded" {
+			t.Fatalf("state after rejected write = %q, error = %v", state, err)
+		}
+	})
+
 	// Invariant: upgrading repairs only stale deleted-child activity and preserves delegated history on reopen.
 	t.Run("Should keep request reads independent of an exhausted writer pool", func(t *testing.T) {
 		t.Parallel()

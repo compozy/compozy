@@ -1,14 +1,13 @@
 package session
 
 import (
-	"strings"
+	"github.com/compozy/compozy/internal/store"
 )
 
 // IsInternalSpawnRole reports whether a child is daemon-owned and must stay
 // out of operator catalogs and metrics.
 func IsInternalSpawnRole(role string) bool {
-	trimmed := strings.TrimSpace(role)
-	return strings.EqualFold(trimmed, SpawnRoleAutoTitle)
+	return store.IsInternalSpawnRole(role)
 }
 
 // spawnRuntimeMode starts daemon-owned input-only children without provider

@@ -1,0 +1,32 @@
+import type { SettingsAlwaysOnSection } from "../types";
+
+export const alwaysOnFixture: SettingsAlwaysOnSection = {
+  section: "always-on",
+  revision: "v1",
+  scope: "user",
+  available_scopes: ["user"],
+  config: {
+    inspection_builtins: ["cat", "git branch --list", "git diff", "git status", "ls", "pwd", "rg"],
+    inspection: [{ argv: ["make", "-n", "*"] }],
+    reminder_delays: ["15m", "4h"],
+    quiet_hours: "22:00-08:00",
+    push_enabled: true,
+    monthly_token_limit: 250000,
+    monthly_usd_limit: 20,
+    hold_timeout: "72h0m0s",
+    delivery_check: true,
+    routine_suggestions: true,
+    approval_timeout: "1h",
+    auto_accept_per_day: 0,
+    check_in_audit_retention: "168h",
+    check_in_max_tool_calls: 12,
+    check_in_max_write_calls: 2,
+    check_in_tools: "read_only",
+    max_active_instances: 10,
+    max_proposals: 1,
+    repeat_limit: 3,
+    rotation_threshold: 0.85,
+    triage_timeout: "5m",
+    unattended_turn_limit: 20,
+  },
+};

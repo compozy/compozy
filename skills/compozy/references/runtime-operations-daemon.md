@@ -86,10 +86,9 @@ input, or `--input -` to read stdin.
 
 ## Background Roles
 
-CompozyOS routes daemon-owned background responsibilities through `[roles]`, currently `auto_title`
-(the `coordinator` role was retired in CompozyOS v0.9.0; saved `[roles.coordinator]` blocks remain
-tolerated and ignored without rewriting `config.toml`). Inspect the effective global or workspace
-projection with structured output:
+CompozyOS uses three roles. `auto_title` names sessions. `action_review` reviews actions.
+`background` runs other model tasks. CompozyOS ignores saved `[roles.coordinator]` blocks
+and leaves `config.toml` intact. To inspect the effective roles, use these commands.
 
     compozy roles list -o json
     compozy roles list --workspace <id|name|path> -o json
@@ -104,10 +103,10 @@ invocation, not that a client should substitute `[defaults]`.
 A configured authored agent that cannot be resolved produces `role_agent_not_found`; an unknown role
 returns `role_unknown`. The reads are diagnostic only and never simulate a provider invocation.
 
-Scalar role keys can be written through `compozy config set roles.<role>.<field> <value> -o json` or the
-live `compozy__config_set` descriptor. Role writes are Live desired state at global or workspace scope
+The operator can use `compozy config set roles.<role>.<field> <value> -o json`.
+An agent shell cannot change role settings. Role writes are Live desired state at global or workspace scope
 and affect later invocations without restarting the daemon. Use `config.toml` or the Settings Roles
-API/UI for the ordered `fallback_chain`, which is an array of route tables and replaces as a whole in
+API/UI for the ordered `auto_title` fallback chain, which is an array of route tables and replaces as a whole in
 a workspace overlay. A fallback may advance only at the owning invocation's pre-acceptance boundary;
 an accepted ACP session is never silently rerouted, even when a later configuration step fails.
 Immediately before each fallback attempt, CompozyOS emits `role.fallback.used` with the attempt,
@@ -129,7 +128,8 @@ native ACP session only on a configured route with the same provider, auth mode,
 command fingerprint, and otherwise restarts on the primary route with context replay
 (`fallback_reason: accepted_route_missing`).
 
-Session-backed roles accept `enabled`, `agent`, `provider`, `model`, `reasoning_effort`, `speed`,
+`action_review` and `background` accept only `enabled`, `provider`, `model` and `reasoning_effort`.
+`auto_title` accepts `enabled`, `agent`, `provider`, `model`, `reasoning_effort`, `speed`,
 `acp_options`, and `fallback_chain`. ACP option entries require `id` and exactly one of `value_id` or
 `bool_value`; fallback routes may set the same runtime fields. Do not move Loop runtime defaults/rules,
 automation resources, or subsystem policy into `[roles]`.

@@ -52,10 +52,7 @@ func TestCredentialStore(t *testing.T) {
 			t.Fatalf("pending request: %+v, %v", commit, err)
 		}
 		now := time.Now()
-		window := store.CredentialPushWindow{
-			Now: now.Add(35 * time.Minute), Since: now.Add(-time.Minute),
-			FirstCutoff: now.Add(5 * time.Minute), RetryCutoff: now.Add(30 * time.Minute),
-		}
+		window := now.Add(-time.Minute)
 		if rows, err := db.CredentialPushes(ctx, window); err != nil || len(rows) != 1 || !rows[0].Withdrawal {
 			t.Fatalf("withdrawal: %+v, %v", rows, err)
 		}
@@ -74,8 +71,10 @@ func TestCredentialStore(t *testing.T) {
 		if err != nil || current.PendingCredentialCount != 2 || current.Acknowledged() {
 			t.Fatalf("both requests must remain answerable: %+v, %v", current, err)
 		}
-		rows, err := db.CredentialPushes(ctx, window)
-		if err != nil || len(rows) != 1 || rows[0].RequestID != "second" || rows[0].ReminderAt.IsZero() {
+		due := now.Add(35 * time.Minute)
+		rows, err := db.ReminderCandidates(ctx, store.ReminderWindow{Now: due, FirstLimit: due.Unix()})
+		if err != nil || len(rows) != 2 || rows[0].RequestID != "second" || rows[0].Step != 0 ||
+			rows[1].RequestID != "second" || rows[1].Step != 1 {
 			t.Fatalf("only the second request should get a reminder: %+v, %v", rows, err)
 		}
 	})
@@ -129,7 +128,7 @@ func TestCredentialStore(t *testing.T) {
 		assertDue(true)
 		maintain()
 		assertDue(false)
-		window := store.CredentialPushWindow{Now: now, Since: now.Add(-10 * time.Minute)}
+		window := now.Add(-10 * time.Minute)
 		if rows, err := db.CredentialPushes(ctx, window); err != nil || len(rows) != 0 {
 			t.Fatalf("after withdrawal expiry: %+v, %v", rows, err)
 		}
@@ -620,7 +619,7 @@ func assertCredentialDeletionReplay(t *testing.T, db *GlobalDB, id, ws string) {
 	t.Helper()
 	ctx := t.Context()
 	now := time.Now().Add(time.Hour)
-	window := store.CredentialPushWindow{Now: now, Since: now.Add(-10 * time.Minute)}
+	window := now.Add(-10 * time.Minute)
 	for range 2 {
 		rows, err := db.CredentialPushes(ctx, window)
 		if err != nil || len(rows) != 2 {
@@ -628,8 +627,7 @@ func assertCredentialDeletionReplay(t *testing.T, db *GlobalDB, id, ws string) {
 		}
 		for _, r := range rows {
 			if !r.Withdrawal || r.SessionID != id || r.WorkspaceID != ws || r.ProfileID != store.DefaultProfileID ||
-				r.SessionName != "" ||
-				r.AgentName != "" {
+				!r.DecidedAt.IsZero() {
 				t.Fatalf("withdrawal: %+v", r)
 			}
 		}

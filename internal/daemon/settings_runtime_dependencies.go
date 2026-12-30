@@ -61,6 +61,9 @@ func (a daemonSettingsRuntimeApplier) rollbackRuntimeDependencies(
 	next *compozyconfig.Config,
 	failures []settingspkg.ApplyFailure,
 ) []settingspkg.ApplyFailure {
+	if failure := a.applyGlobalMonthlyBudget(ctx, next, previous); failure != nil {
+		failures = append(failures, *failure)
+	}
 	if failure := a.applySessionCheckpoints(next, previous); failure != nil {
 		failures = append(failures, *failure)
 	}
@@ -136,6 +139,9 @@ func (a daemonSettingsRuntimeApplier) applyRuntimeDependencies(
 		}
 	}
 	var failures []settingspkg.ApplyFailure
+	if failure := a.applyGlobalMonthlyBudget(ctx, previous, next); failure != nil {
+		failures = append(failures, *failure)
+	}
 	if failure := a.applySessionCheckpoints(previous, next); failure != nil {
 		failures = append(failures, *failure)
 	}

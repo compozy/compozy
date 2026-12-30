@@ -37,6 +37,10 @@ const automationSuggestionCompactRecordSchema = `{
   "workspace_id":{"type":"string"},
   "source":{"type":"string"},
   "dedup_key":{"type":"string"},
+  "evidence":{"type":"array","items":{"type":"object",` +
+	`"required":["session_id","message_id","occurred_at"],"properties":{
+   "session_id":{"type":"string"},"message_id":{"type":"string"},"occurred_at":{"type":"string","format":"date-time"}
+  },"additionalProperties":false}},
   "status":{"type":"string"},
   "payload":` + automationJobCompactRecordSchema + `,
   "created_at":{"type":"string"},

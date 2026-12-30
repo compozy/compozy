@@ -79,6 +79,8 @@ func toolErrorCodeValues() []string {
 		"extension_logs_scope_unavailable",
 		string(tools.ErrorCodeNotFound),
 		string(tools.ErrorCodeConflict),
+		string(tools.ErrorCodeOperationUncertain),
+		string(tools.ErrorCodeOperationProofRequired),
 		string(tools.ErrorCodeSessionBusy),
 		string(tools.ErrorCodeWorkspaceBusy),
 		string(tools.ErrorCodeWorkspaceArchived),

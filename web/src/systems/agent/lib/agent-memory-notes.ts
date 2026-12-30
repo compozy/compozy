@@ -1,7 +1,7 @@
 import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent_editors";
 import { foldSearchText, localeFormatter } from "@compozy/ui";
-import type { AgentMemoryBudget } from "../types";
+import type { AgentMemoryBudget, AgentMemoryDocument, AgentMemoryEntry } from "../types";
 
 /** A rule binds the agent every turn and only the person can change it; anything else is a note. */
 export type MemoryKind = "note" | "rule";
@@ -9,6 +9,7 @@ export type MemoryKind = "note" | "rule";
 /** One line of MEMORY.md. */
 export interface MemoryNote {
   id: string;
+  entry?: AgentMemoryEntry;
   /** Absent means a note, so files from before rules read the same. */
   kind?: MemoryKind;
   text: string;
@@ -80,6 +81,24 @@ export function parseMemoryFile(content: string): MemoryFile {
   return { notes, tail };
 }
 
+/** The API lists nonempty notes in file order. Rules have no provenance row. */
+export function memoryDocumentFile(document: AgentMemoryDocument): MemoryFile {
+  const file = parseMemoryFile(document.content);
+  const entries = document.entries;
+  if (!entries) return file;
+  let row = 0;
+  const notes = file.notes.map(note => {
+    if (isMemoryRule(note)) return note;
+    const entry = entries[row++];
+    return entry && entry.text === note.line ? { ...note, entry } : note;
+  });
+  return { ...file, notes };
+}
+
+export function isLearnedNote(note: MemoryNote) {
+  return note.entry?.learned ?? Boolean(note.learnedIn);
+}
+
 function composeLine(note: MemoryNote) {
   if (note.line !== undefined) return note.line;
   // A rule is one line: a break would leave the rest of it behind as an ordinary note.
@@ -128,8 +147,8 @@ export function countMemoryChanges(notes: readonly MemoryNote[], saved: readonly
 export type MemoryFilter = "all" | "learned" | "yours" | "rules";
 
 export function memoryNoteMatches(note: MemoryNote, filter: MemoryFilter, search: string) {
-  if (filter === "learned" && !note.learnedIn) return false;
-  if (filter === "yours" && note.learnedIn) return false;
+  if (filter === "learned" && !isLearnedNote(note)) return false;
+  if (filter === "yours" && isLearnedNote(note)) return false;
   if (filter === "rules" && !isMemoryRule(note)) return false;
   const haystack = foldSearchText(`${note.text} ${note.learnedIn ?? ""}`);
   return haystack.includes(foldSearchText(search.trim()));

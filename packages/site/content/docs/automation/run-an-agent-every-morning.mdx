@@ -171,6 +171,20 @@ compozy automation jobs update "$job_id" --enabled=false
 compozy automation jobs update "$job_id" --enabled=true
 ```
 
+## Use an existing always-on agent
+
+To run the instruction in your global assistant, choose **Do the work**.
+Use this alternative to the job above to avoid two morning runs.
+
+```bash
+compozy automation jobs create --name morning-plan --scope global \
+  --target-kind agent_instance --agent assistant --schedule 'cron:0 9 * * 1-5' \
+  --timezone America/Sao_Paulo --delivery-mode act \
+  --prompt 'Prepare a plan for today from my open tasks and save it in my notes.'
+```
+
+For a read-only briefing, choose [Always send a report](/docs/automation/schedules) instead.
+
 ## If something goes wrong
 
 | What you see                                                      | What to do                                                                                                       |

@@ -4,7 +4,7 @@
 // and disable saving while any validation error is present.
 // Boundary IN: TerminalSettingsPage, TerminalSettingsSections, and save-bar gating.
 // Boundary OUT: general settings transport (use-settings-general-page).
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState, type SetStateAction } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -21,6 +21,7 @@ interface TerminalPageDraft {
 }
 
 const mocks = vi.hoisted(() => ({
+  updateInspection: vi.fn(),
   handleSave: vi.fn(),
   handleReset: vi.fn(),
   handleRetry: vi.fn(),
@@ -31,6 +32,14 @@ const mocks = vi.hoisted(() => ({
 const initialDraft: TerminalPageDraft = {
   terminal: { ...terminalSettingsFixture, appearance: terminalAppearanceFixture },
 };
+
+vi.mock("@/systems/settings/adapters/settings-always-on-api", async () => {
+  const { alwaysOnFixture } = await import("@/systems/settings/mocks/always-on-fixtures");
+  return {
+    getAlwaysOnSettings: vi.fn().mockResolvedValue(alwaysOnFixture),
+    updateAlwaysOnSettings: mocks.updateInspection,
+  };
+});
 
 vi.mock("@/systems/settings/hooks/use-settings-general-page", () => ({
   useSettingsGeneralPage: () => {
@@ -82,6 +91,37 @@ vi.mock("@/systems/settings/hooks/use-settings-general-page", () => ({
 import { TerminalSettingsPage } from "../-terminal-settings-page";
 
 describe("TerminalSettingsPage", () => {
+  it("Should save a valid inspection pattern with the source revision and no terminal defaults", async () => {
+    const user = userEvent.setup();
+    mocks.updateInspection.mockResolvedValue({
+      section: "always-on",
+      applied: true,
+      revision: "v2",
+      lifecycle: "live",
+      next_action: "none",
+    });
+    renderWithTopbar(
+      <UIProvider reducedMotion="never" skipAnimations>
+        <TerminalSettingsPage />
+      </UIProvider>
+    );
+    await user.click(await screen.findByRole("button", { name: "Add pattern" }));
+    const input = screen.getByRole("textbox", { name: "Pattern 2" });
+    const save = screen.getByTestId("settings-page-always-on-inspection-save");
+    await user.type(input, "tool arg*");
+    expect(save).toBeDisabled();
+    expect(mocks.updateInspection).not.toHaveBeenCalled();
+    await user.clear(input);
+    await user.type(input, "tool *");
+    await user.click(save);
+    await waitFor(() => expect(mocks.updateInspection).toHaveBeenCalledTimes(1));
+    expect(mocks.updateInspection.mock.calls[0][0]).toEqual({
+      expected_revision: "v1",
+      config: { inspection: [{ argv: ["make", "-n", "*"] }, { argv: ["tool", "*"] }] },
+    });
+    expect(mocks.handleSave).not.toHaveBeenCalled();
+  });
+
   it("Should block saving an invalid history limit without losing cursor changes", async () => {
     const user = userEvent.setup();
     renderWithTopbar(

@@ -6,7 +6,7 @@ persona: Pedro
 journey: J-31
 expected: Always-on agents live directly in the Session List and Kanban Board (no legacy avatar strip), support pinning, Session Labels, rotation continuity, Archive Restore, Companion Panel triage (separated Action Proposals vs Pending Skill Reviews, Pick/Snooze/Dismiss/Unsnooze), Paired Daily Budget with truthful unpriced-usage alerts, Heartbeat active days and timezone-aware scheduled responsibilities with verified required_reads, and isolated zero-write Preview read runs across Web, CLI, HTTP/UDS, and native tools.
 entry_points: web Sessions window (List & Board); Always-on Companion Panel; Agent Check-ins & Schedules editor; Automations editor; POST /api/agent-instances/{id}/{check,unarchive,reports/{report_id}/{pick,dismiss,snooze,unsnooze}}; compozy agent instance|session|automation CLI
-qa_status: pending
+qa_status: untested
 overlaps: MS-web-stays-on-placement, ET-web-session-list-pinned, MS-web-stays-on-reports, RT-always-on-daily-spend
 ---
 
@@ -32,11 +32,22 @@ overlaps: MS-web-stays-on-placement, ET-web-session-list-pinned, MS-web-stays-on
 3. **Companion Panel, Daily Budget & Read-Only Preview (`US-004`, `US-006`, `US-010`):**
    - Open the always-on main session and toggle the right-region `Companion` panel (`SessionWindowRightRegion` kind `"companion"`). Verify `Escape` inside the panel closes it and restores composer focus, and narrow viewports (`< 900px`) present it as a drawer.
    - Open Check-ins & Schedules settings, configure Heartbeat `ActiveDaysPicker` (`Tue & Wed`) and `TimePicker` active hours, and verify YAML round-trip and `Next check-in` calculation.
+   - Read `/api/settings/always-on` with operator credentials. Save the revision and the original inspection patterns.
+   - Use UDS to PATCH one inspection pattern. Send the revision as `expected_revision`.
+   - Verify the new pattern through HTTP. Confirm that the other settings did not change.
+   - Submit the previous revision. Verify HTTP 409 and the current revision.
+   - Repeat GET and PATCH with an agent identity. Verify HTTP 403 and no changes.
+   - Restore the original list. Verify immediate revocation, including a PATCH that also changes a restart-only key.
    - Configure Paired Daily Budget (USD + token limits), verify partial edits preserve the untouched cap, and confirm a single canonical `@compozy/ui` `<Alert>` appears when unpriced usage is present or daily budget pauses checks.
    - Trigger `Preview read` from both the Companion Panel and the Check-ins editor (`POST /api/agent-instances/{id}/check` with `mode: "read_preview"`). Verify zero writes are enforced, `read_evidence` and `unsatisfied_reads` render truthfully, and no live wake/report rows are mutated.
 
 4. **Scheduled Responsibilities, Verified `required_reads` & Briefings (`US-008`, `US-009`):**
    - Create a scheduled `agent_instance` job with an IANA timezone, `expires_at`, `delivery_mode` (`check` and `report_always`), `respect_quiet_window`, and `required_reads` (both from Check-ins & Schedules and the shared Automations editor, verifying Trigger <-> Schedule tab switching preserves all always-on fields).
+   - Approve one `allow_writes` selector and one `auto_accept` action for the agent.
+   - Run the `check` job. Verify one approved write, one denied unlisted write, and one automatic pick.
+   - Inspect the tool audit and the evidence for each required read.
+   - Run the same task with `report_always` and `read_preview`. Verify zero writes and zero automatic picks.
+   - Revoke the approval. Verify that the next `check` job denies the write and leaves the proposal for review.
    - Change only `expected_args.threadId` in `config.toml`. Reload the config and verify the next run checks the new thread.
    - Repeat with only `require_complete` changed. Verify the new coverage rule applies.
    - Keep the main busy on an inactive day.
@@ -50,6 +61,18 @@ overlaps: MS-web-stays-on-placement, ET-web-session-list-pinned, MS-web-stays-on
    - Verify a `report_always` job delivers an informational `scheduled_briefing` card in chat with evidence disclosure and no action-proposal buttons.
 
 5. **Proposal Triage (`Pick`, `Snooze`, `Dismiss`, `Unsnooze`) & Retention (`US-003`, `US-005`, `US-011`, `US-012`):**
+   - Return three proposals in one check-in. Omit the source on the first and request verification on the second.
+   - Give the third proposal a fact, a valid item key and an action.
+   - Verify one read-only repair turn. Return `verify` again for the second proposal.
+   - Verify that Needs you shows only the third proposal. Check the history for both rejected proposals and their reasons.
+   - Verify that an invalid source consumes no automatic picks. Confirm that an expired login generates a failure report.
+   - Open **Needs you** with an uncertain send, a held action, an overdue follow-up, a proposal, suspicious text and a skill review.
+   - Confirm that the groups appear in that order. Each item appears once. A held proposal kind appears last and does not increase the count.
+   - Add four proposals. Confirm that **Show all** reveals the fourth and that the count includes it before expansion.
+   - Confirm that **Follow-ups** appears before **Schedules and watches**. Check that the overdue item appears only in **Needs you**.
+   - Delay the report response. Confirm that the panel shows loading instead of an empty state.
+   - Fail that response. Confirm that the other sources remain visible. Retry and confirm that the report appears once.
+   - Disconnect the remote computer. Confirm that the panel allows no changes.
    - Surface a tracked proposal (`picks_tracked=true`) alongside a pending Skill Review; verify Action Proposals and Pending Skill Reviews stay strictly separated in the Companion Panel.
    - Verify `Snooze` hides `Later today` at/after `17:00` local time, persists across report retention sweeps, wakes `Needs you` on expiry via `agent_instance.updated`, and supports `Unsnooze` and `Dismiss` with parity across Web, CLI, HTTP/UDS, and operator-only native tools.
    - Verify legacy untracked reports (`picks_tracked=false`) keep transcript pick inference without offering broken disposition buttons.
@@ -95,3 +118,74 @@ says that the expression is not valid and that the weekdays go from 0 (Sunday) t
 `0 9 * * 0,5,6` and save: the schedule reads Friday, Saturday and Sunday after a reload. Create a job
 with `0 9 ? * 1-5` in the CLI and open it in the web app: the picker shows no error, and a change to
 its name saves.
+
+## Delivery checks on the main session
+
+1. Enable `delivery_check` in the global always-on settings. Ask the agent to change a file.
+2. Return a completion claim without evidence. Verify one correction and one final delivery state.
+3. Restart with the correction in the queue. Restart again after delivery. Verify one correction in the transcript.
+4. Repeat the message ID in another main session. Verify that each session has its own delivery result.
+5. Send a new operator message during the background check. Verify that the late result adds no correction.
+6. Disconnect the background model. Verify that the original reply remains visible and the report says “Delivery not checked.”
+7. Disable `delivery_check`. Verify that the next turn starts no check. Restore the original setting.
+
+## Approval results after a restart
+
+1. Request a hosted mail action from the main session. Verify that the agent can continue independent work.
+2. Restart before the decision. Deny the request. Verify one result in the main session and no mail.
+3. Repeat with approval. Stop after the send but before the receipt. Verify an unknown result and no second send.
+4. Pause while a result waits. Resume the agent. Verify one result with the final arguments and no secrets.
+5. Replace the main session while a result waits. Verify one result in the successor and none in the predecessor.
+6. Approve a provider request during a pause. Verify that the 30-minute period starts with the wake turn.
+7. Archive an agent with an open request. Restore the agent. Verify that the request remains canceled.
+
+## Decisions in companion activity
+
+1. Open **Activity** for an agent with **Auto-review**. Request a push to its task branch.
+2. During a review longer than two seconds, check that **Reviewing** adds no pending request.
+3. Select **Without a question**. Check the action, time, reviewer, and reason. Check that no secret appears.
+4. Select **Always ask for git push**. Confirm that another push requires a decision and a status read remains available.
+5. Select **Stop asking always** on the same row. Check that the original review behavior returns.
+6. Switch to **Full access**. Check that the disabled menu explains why the agent never asks.
+7. Open an agent with more than 50 automatic decisions. Load the next page and check for duplicate rows.
+
+## Queue, filters and recovery
+
+Use two always-on instances in different workspaces. Give each a separate mailbox fixture.
+Set `INSTANCE` and `SESSION` to the first instance and its main session. Record the IDs before any restart.
+
+1. Leave a hosted action pending on each instance. Add a separate pending action in a child of the first main session.
+2. Compare the CLI results below with the corresponding HTTP and UDS reads. Match rows by approval ID.
+3. Expect the instance filter to select only that instance. The session filter must exclude the child and the second main.
+4. Switch workspaces and profiles. Check **Needs you** for stale rows, previews, counts and controls from the previous selection.
+5. Keep the first main busy. Resolve its pending action. Restart while the resulting prompt waits in the queue.
+6. Return to the first main. Expect one result for the original request. Verify one external effect against the fixture receipt.
+7. Compare the pending filters again. The resolved action must disappear. Unrelated pending requests must retain their original IDs.
+8. Interrupt another send after the service accepts it. Restart without a receipt. Compare the uncertain operation ID with the panel row.
+9. Open the dock and the companion panel. Answer **It was sent** once after checking the mailbox.
+10. Expect the item to disappear from both surfaces and the uncertain filter. Count one message at the destination.
+11. Alternate **Recent** and **Without a question** in **Activity**. Each decision must keep its action, reason and originating instance.
+12. Open the second instance with no automatic decisions. Expect **No decisions yet.** Return to the first instance without duplicate rows.
+
+```sh
+compozy approvals list --instance-id "$INSTANCE" --state pending -o json
+compozy approvals list --session-id "$SESSION" --state pending -o json
+compozy agent instance operations "$INSTANCE" --state uncertain -o json
+```
+
+## Monthly limits in the companion panel
+
+Use two agents in one profile and a third in another profile. Record the original limits and restore them after the scenario.
+Use fixture usage records and the lab clock. Keep daily usage below its limit unless a step specifies otherwise.
+
+1. Set a daily limit and no monthly limit. Expect **Today** alone. Add a monthly limit and expect **This month** beside it.
+2. Include a call without a price. Expect “at least” before the known monthly amount. Missing prices alone must not pause work.
+3. Set a monthly token limit without a daily limit. Count usage from the unpriced call against the token limit.
+4. Compare 79% and 80% usage. Expect one warning at 80%. Restart and check that the bell does not repeat it.
+5. Reach 100% during an autonomous turn. Let that turn finish. Confirm that the next autonomous turn waits.
+6. Send an operator request that needs review. Check the review and its charge. Restart and confirm the monthly pause remains.
+7. Advance the lab clock into the next local month. Confirm that usage resets and the pause persists until **Resume**.
+8. Reach the shared limit before either individual limit. Check both agents in the profile and the unaffected third agent.
+9. Select **Resume** for one agent. Only that agent should resume. Reload and confirm the exception persists.
+10. Give the other agent a separate manual pause. Select **Resume all**. Verify the shared pause ends without clearing the manual pause.
+11. Repeat with a failed resume request. Confirm a visible error and unchanged server state. Check that a read-only viewer cannot resume work.

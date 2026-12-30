@@ -368,3 +368,56 @@ func TestDoctorCheckpointLanguage(t *testing.T) {
 		})
 	}
 }
+
+func TestDoctorAlwaysOnLanguage(t *testing.T) {
+	t.Run("Should translate the pending shared limit without an agent name", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		title, message := humanDoctorText(&contract.DiagnosticItem{
+			ID:      "runtime.monthly_budget",
+			Title:   "Shared monthly limit pending",
+			Message: "Usage history is incomplete. The daemon kept the previous limits and will try again next month.",
+		})
+		if title != "Limite mensal compartilhado pendente" ||
+			!strings.Contains(message, "O histórico de uso está incompleto") {
+			t.Fatalf("doctor=%q %q", title, message)
+		}
+	})
+	for _, tc := range []struct{ id, title, message, translatedTitle, translatedMessage string }{
+		{"runtime.action_review", "No action reviewer model", "Check roles.action_review and the provider for this agent.",
+			"Sem modelo para revisar ações", "Verifique roles.action_review"},
+		{"runtime.uncertain_operations", "Uncertain operations", "Check the external result before you repeat an operation.",
+			"Operações com resultado incerto", "Verifique o resultado externo"},
+		{"runtime.follow_up_sources", "Follow-up source failed", "Check access to the source before the next check-in.",
+			"Falha na fonte de acompanhamento", "Verifique o acesso à fonte"},
+		{"runtime.memory_index", "Stale memory index", "Search the agent memory to rebuild the index.",
+			"Índice de memória desatualizado", "Pesquise na memória do agente"},
+	} {
+		t.Run("Should translate only the human report for "+tc.id, func(t *testing.T) {
+			t.Setenv("COMPOZY_LANG", cliPortuguese)
+			item := contract.DiagnosticItem{
+				ID:            tc.id + ".owner",
+				Title:         tc.title,
+				Message:       tc.message,
+				Severity:      contract.SeverityWarn,
+				Category:      contract.CategoryDaemon,
+				Code:          contract.CodeDaemonHealthUnavailable,
+				DataFreshness: contract.FreshnessLive,
+				Evidence:      map[string]any{"instance_id": "owner"},
+			}
+			if tc.id == "runtime.action_review" {
+				item.Category = contract.CategoryProvider
+				item.Code = contract.CodeModelUnavailable
+			}
+			deps, _ := newDoctorTestDeps(t, item)
+			stdout, _, err := executeRootCommand(t, deps, "doctor", "--only", tc.id, "-o", "human")
+			if err != nil || !strings.Contains(stdout, tc.translatedTitle+" (owner)") ||
+				!strings.Contains(stdout, tc.translatedMessage) {
+				t.Fatalf("doctor = %q, %v", stdout, err)
+			}
+			report, err := runDoctorJSON(t, deps, "--only", tc.id)
+			if err != nil || doctorTestItem(t, &report, item.ID).Message != tc.message {
+				t.Fatalf("doctor JSON = %+v, %v", report, err)
+			}
+		})
+	}
+}

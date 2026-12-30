@@ -31,9 +31,6 @@ func (d *Daemon) bootToolRegistry(
 	if err != nil {
 		return err
 	}
-	if state.terminalPermissions != nil {
-		state.terminalPermissions.bind(approvalBridge)
-	}
 	workspaceBinder := nativeWorkspaceAccessBinderForBoot(state)
 	var registry *toolspkg.RuntimeRegistry
 	providers, err := d.bootToolProviders(state, func() toolspkg.Registry { return registry })
@@ -70,6 +67,13 @@ func (d *Daemon) bootToolRegistry(
 	if err != nil {
 		return fmt.Errorf("daemon: create tool registry: %w", err)
 	}
+	approvalBridge.registry = registry
+	state.heldApprovalBridge = approvalBridge
+	approvalBridge.inspectExec = state.terminals.InspectExec
+	approvalBridge.execScope = state.terminals.ExecScope
+	if state.terminalPermissions != nil {
+		state.terminalPermissions.bind(approvalBridge)
+	}
 	bindSessionMCPAuthority(state, policyResolver, registry)
 	if commands, ok := state.commandService.(*sessionCommandService); ok {
 		commands.grantPolicy = policyResolver
@@ -102,6 +106,10 @@ func (d *Daemon) toolRegistryObservabilityOptions(
 			toolspkg.WithProjectionGeneration(state.toolProjectionEpoch.Snapshot),
 		)
 	}
+	registryOptions = append(registryOptions,
+		toolspkg.WithRepeatGate(bootRepeatGate(state)),
+		toolspkg.WithActCallRecorder(automationActCalls(state)),
+	)
 	return appendToolEventSinkOption(
 		ctx,
 		registryOptions,

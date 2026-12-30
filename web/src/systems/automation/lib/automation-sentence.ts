@@ -62,6 +62,7 @@ export interface AutomationDraft {
   target: {
     kind: AutomationDoes | null;
     agentName?: string;
+    deliveryMode?: string;
     prompt?: string;
     loopName?: string;
     loopInputs?: Readonly<Record<string, unknown>>;
@@ -220,6 +221,22 @@ function doesSegments(
     case "always-on": {
       const agent = target.agentName?.trim();
       if (!agent) return [missing(m.automation_tell_an_always_on_agent({}, { locale }))];
+      if (target.deliveryMode) {
+        const clause = target.deliveryMode === "act" ? promptClause(target.prompt) : "";
+        return [
+          plain(m.automation_ask({}, { locale })),
+          strong(ctx.agentLabel?.(agent) ?? agent),
+          plain(
+            clause
+              ? m.automation_to_clause({ clause }, { locale })
+              : target.deliveryMode === "report_always"
+                ? m.automation_jobs_to_report({}, { locale })
+                : target.deliveryMode === "act"
+                  ? m.automation_jobs_to_act({}, { locale })
+                  : m.automation_jobs_to_check({}, { locale })
+          ),
+        ];
+      }
       return [
         plain(m.automation_tell({}, { locale })),
         strong(ctx.agentLabel?.(agent) ?? agent),
@@ -376,10 +393,10 @@ function entityTarget(input: AutomationJob | AutomationTrigger): AutomationDraft
       loopInputs: input.loop_target?.inputs,
     };
   }
-  if (input.target_kind === AGENT_INSTANCE_TARGET_KIND) {
-    return { kind: "always-on", agentName: input.agent_name, prompt: input.prompt };
-  }
-  return { kind: "agent", agentName: input.agent_name, prompt: input.prompt };
+  const target = { agentName: input.agent_name, prompt: input.prompt };
+  if (input.target_kind !== AGENT_INSTANCE_TARGET_KIND) return { kind: "agent", ...target };
+  const deliveryMode = job ? job.delivery_mode || "check" : undefined;
+  return { kind: "always-on", ...target, deliveryMode };
 }
 
 /** Start kind of a persisted job or trigger. */

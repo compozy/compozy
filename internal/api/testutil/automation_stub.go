@@ -22,6 +22,7 @@ type StubAutomationManager struct {
 		string,
 		string,
 		string,
+		automationpkg.SuggestionAcceptanceOptions,
 	) (automationpkg.SuggestionAcceptance, error)
 	DismissSuggestionFn func(
 		context.Context,
@@ -78,9 +79,10 @@ func (s StubAutomationManager) AcceptSuggestion(
 	profileID string,
 	workspaceRef string,
 	suggestionID string,
+	options automationpkg.SuggestionAcceptanceOptions,
 ) (automationpkg.SuggestionAcceptance, error) {
 	if s.AcceptSuggestionFn != nil {
-		return s.AcceptSuggestionFn(ctx, profileID, workspaceRef, suggestionID)
+		return s.AcceptSuggestionFn(ctx, profileID, workspaceRef, suggestionID, options)
 	}
 	return automationpkg.SuggestionAcceptance{}, automationpkg.ErrSuggestionNotFound
 }

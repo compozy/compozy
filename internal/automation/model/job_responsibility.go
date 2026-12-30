@@ -7,9 +7,12 @@ import (
 	"time"
 )
 
+const DeliveryModeAct = "act"
+
 const deliveryModeCheck = "check"
 
 var (
+	ErrActRequiresSchedule     = errors.New("act_mode_requires_schedule")
 	ErrInvalidScheduleTimezone = errors.New("invalid_schedule_timezone")
 	ErrInvalidScheduleTime     = errors.New("invalid_schedule_time")
 	ErrInvalidExpiresAt        = errors.New("invalid_expires_at")
@@ -55,6 +58,9 @@ func IsJobExpired(job Job, now time.Time) bool {
 }
 
 func (j Job) ValidateResponsibility(path string) error {
+	if j.DeliveryMode == DeliveryModeAct && strings.TrimSpace(j.Prompt) == "" {
+		return errors.New(nestedPath(path, "prompt") + " is required for Act mode")
+	}
 	if j.FailureLimit < 0 || j.FailureLimit > maxFailureLimit {
 		return fmt.Errorf("%s must be between 0 and %d", nestedPath(path, "failure_limit"), maxFailureLimit)
 	}
@@ -77,8 +83,10 @@ func (j Job) ValidateResponsibility(path string) error {
 		if scope != "" && scope != expected {
 			return errors.New(nestedPath(path, "target_instance_scope") + " must match the job scope")
 		}
-		if j.EffectiveDeliveryMode() != deliveryModeCheck && j.DeliveryMode != "report_always" {
-			return errors.New(nestedPath(path, "delivery_mode") + " must be check or report_always")
+		switch j.EffectiveDeliveryMode() {
+		case deliveryModeCheck, "report_always", DeliveryModeAct:
+		default:
+			return errors.New(nestedPath(path, "delivery_mode") + " must be act, check or report_always")
 		}
 	}
 	return j.validateExpiry(path)
@@ -100,6 +108,17 @@ func (j Job) validateExpiry(path string) error {
 				nestedPath(path, "expires_at"),
 			)
 		}
+	}
+	return nil
+}
+
+// ValidateTriggerDeliveryMode prevents an external event from starting an Act turn.
+func ValidateTriggerDeliveryMode(mode string) error {
+	if mode == DeliveryModeAct {
+		return ErrActRequiresSchedule
+	}
+	if mode != "" {
+		return errors.New("delivery_mode requires a schedule")
 	}
 	return nil
 }

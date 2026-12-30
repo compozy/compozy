@@ -14,7 +14,8 @@ import {
   memoryFullness,
   memoryNoteMatches,
   memoryPercent,
-  parseMemoryFile,
+  isLearnedNote,
+  memoryDocumentFile,
   withMemoryKind,
   type MemoryFile,
   type MemoryFilter,
@@ -30,13 +31,14 @@ import {
   useValidateAgentMemory,
 } from "./use-agent-memory";
 import { useEditorDocument } from "./use-editor-document";
+import { useMemoryControls } from "./use-memory-controls";
 import { useMinuteClock } from "./use-minute-clock";
 
 function snapshotOf(document: AgentMemoryDocument) {
   return {
     digest: document.digest,
     source: document.content,
-    form: parseMemoryFile(document.content),
+    form: memoryDocumentFile(document),
     block: null,
   };
 }
@@ -55,6 +57,7 @@ export function useMemoryEditor(
 
   const queryClient = useQueryClient();
   const { destination } = useProfileReadScope();
+  const controls = useMemoryControls(agent, workspace, destination);
   const put = usePutAgentMemory();
   const validate = useValidateAgentMemory();
   const rollback = useRollbackAgentMemory();
@@ -93,13 +96,15 @@ export function useMemoryEditor(
   const { form } = document;
   const notes = form.notes;
   const setNotes = (next: readonly MemoryNote[]) => document.setForm({ ...form, notes: next });
-  const learned = notes.filter(note => note.learnedIn).length;
+  const learned = notes.filter(isLearnedNote).length;
   const percent = memoryPercent(payload.budget);
   const fullness = memoryFullness(percent, learned);
   const newestFirst = [...(history.data?.revisions ?? [])].reverse();
 
   return {
     document,
+    controls,
+    searchReady: payload.search_ready !== false,
     budget: payload.budget,
     today,
     notes,

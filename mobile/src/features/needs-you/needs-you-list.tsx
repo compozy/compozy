@@ -40,6 +40,7 @@ export interface NeedsYouListProps {
   onAnswer?(entry: NeedsYouEntry, answer: QuestionAnswer): void;
   onDraft?(entry: NeedsYouEntry, text: NeedsYouEntry["draft"]): void;
   onOpenSession?(entry: NeedsYouEntry): void;
+  onEdit?(entry: NeedsYouEntry): void;
 }
 
 /** M7: the requests of every online computer, oldest first (US-017). */
@@ -111,6 +112,7 @@ function ListBody({
   onAnswer,
   onDraft,
   onOpenSession,
+  onEdit,
 }: NeedsYouListProps) {
   const locale = useLocale();
   if (state.status === "loading" && extra.length === 0) {
@@ -158,6 +160,7 @@ function ListBody({
         <RequestCard
           entry={entry}
           now={now}
+          onEdit={onEdit && (() => onEdit(entry))}
           onDecide={onDecide && (decision => onDecide(entry, decision))}
           onAnswer={onAnswer && (answer => onAnswer(entry, answer))}
           onDraft={onDraft && (text => onDraft(entry, text))}

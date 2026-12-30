@@ -1,0 +1,79 @@
+---
+title: Memória do agente
+description: Consulte a origem de uma nota aprendida, faça uma correção ou pesquise no arquivo.
+---
+
+Diga ao [agente sempre ativo](/docs/agents/always-on) “Use pnpm neste projeto”.
+O agente pode lembrar essa preferência em outras sessões.
+Use [Acompanhamentos](/docs/agents/follow-ups) para compromissos e respostas esperadas.
+
+## Consulte a origem de uma nota
+
+1. Abra o agente em **Agentes** e selecione **Memória**.
+2. Em **Notas**, filtre as notas aprendidas.
+3. Selecione **Ver mensagem original**. O link exige acesso à sessão original.
+4. Edite uma nota incorreta ou exclua uma nota que perdeu a utilidade.
+
+O modelo em segundo plano analisa suas mensagens após 15 minutos de inatividade ou 20 turnos seus.
+Ele pode adicionar um fato duradouro ou substituir uma nota sobre o mesmo assunto.
+Cada nota aprendida exige um trecho exato da sua mensagem.
+O daemon filtra segredos e ignora detalhes temporários, como códigos de verificação.
+
+Se o daemon parar durante a exclusão, ele conclui a exclusão antes de voltar a aprender ou recuperar notas.
+Ele ignora o mesmo turno de origem. Uma mensagem posterior pode ensinar o fato de novo.
+
+## Controle a memória automática
+
+A **Memória automática** vem ativada. Use o controle da instância que você quer alterar.
+Ao desativar a opção, você interrompe o aprendizado automático. As notas e regras existentes permanecem disponíveis.
+
+Os exemplos usam o agente `assistant` no workspace `site`.
+Para a instância global, use `--global` no lugar de `--workspace site`.
+
+```bash
+compozy agent instance auto-memory off assistant --workspace site
+compozy agent instance auto-memory on assistant --workspace site
+```
+
+O controle pertence à instância. As notas pertencem à definição do agente em um perfil.
+Instâncias que usam a mesma definição compartilham a memória.
+
+## Adicione uma nota ou regra
+
+Use uma nota para um fato. Use uma regra para uma instrução que o agente deve seguir em cada turno.
+Só você pode alterar regras. Elas não expiram.
+
+```bash
+compozy agent memory add assistant "Use pnpm neste projeto" --workspace site
+compozy agent memory add assistant "Confirme comigo as alterações no site" --kind rule --workspace site
+compozy agent memory inspect assistant --workspace site -o json
+```
+
+Copie o `entry_digest` da nota em `entries` para a variável `ENTRY_DIGEST`.
+O campo `digest` identifica o documento inteiro.
+
+```bash
+compozy agent memory edit assistant "$ENTRY_DIGEST" "Use pnpm no app Web" --workspace site
+```
+
+Uma edição altera o identificador. Para excluir a nota editada, consulte os dados de novo e atualize `ENTRY_DIGEST`.
+
+```bash
+compozy agent memory forget assistant "$ENTRY_DIGEST" --workspace site
+```
+
+## Pesquise notas ativas e arquivadas
+
+O daemon mantém as notas ativas em `MEMORY.md`. A manutenção diária move as notas vencidas para `archive.md`.
+Quando o arquivo ativo ultrapassa o limite, o daemon também arquiva as notas com datas mais antigas.
+Abra **Arquivo** em **Memória** ou use os [comandos de memória](/docs/cli/agent/memory).
+
+```bash
+compozy agent memory add assistant "Ana cuida do lançamento" --until 2027-01-31 --workspace site
+compozy agent memory search assistant "lançamento" --workspace site
+compozy agent memory archive assistant --workspace site
+```
+
+A busca inclui os dois arquivos. A recuperação automática usa apenas notas ativas relevantes que a sessão ainda não carregou ao iniciar.
+Ela inclui até três notas e 1.500 caracteres no total.
+Se o índice precisar de reparo, o trabalho continua sem recuperação automática enquanto o daemon reconstrói o índice.

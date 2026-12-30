@@ -29,7 +29,7 @@ const sessionHistoryCleanupMembership = `(archived_at IS NOT NULL OR EXISTS(
 	WHERE c.parent_session_id = sessions.id AND c.workspace_id = sessions.workspace_id
 		AND c.archived_at IS NOT NULL))`
 
-const sessionHistoryCleanupNotInternal = `LOWER(TRIM(COALESCE(spawn_role, ''))) <> 'auto-title'`
+const sessionHistoryCleanupNotInternal = `LOWER(TRIM(COALESCE(spawn_role, ''))) NOT IN ('auto-title', 'action-review', 'background')`
 
 // ListSessionHistoryCleanupRows reads the archived history one cleanup plans from.
 func (g *SessionRepo) ListSessionHistoryCleanupRows(

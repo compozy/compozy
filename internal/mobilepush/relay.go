@@ -66,6 +66,9 @@ func (e *Emitter) send(
 	ctx context.Context, event Event, preview string,
 ) (Event, remoteproto.PushRelayResult, error) {
 	computer, name := e.eligibility.Identity()
+	if event.durable && event.ComputerID != computer {
+		return event, remoteproto.PushRelayResult{}, ErrRouteOff
+	}
 	event = event.stamp(computer)
 	if computer == "" {
 		return event, remoteproto.PushRelayResult{}, ErrRouteOff
@@ -89,12 +92,15 @@ func (e *Emitter) recipients(ctx context.Context, event Event) ([]Recipient, err
 	if !event.credential {
 		return e.eligibility.Recipients(ctx, e.now())
 	}
+	if e.credentials == nil {
+		return nil, ErrAccessUnconfirmed
+	}
 	if event.Kind == KindResolved {
 		phones, err := e.eligibility.Phones(ctx)
 		if err != nil {
 			return nil, err
 		}
-		ids, err := e.credentials.store.CredentialPushPhones(ctx, event.RequestID, e.now(), false, true)
+		ids, err := e.credentials.store.CredentialPushPhones(ctx, event.RequestID, e.now(), true)
 		if err != nil {
 			return nil, err
 		}
@@ -115,11 +121,26 @@ func (e *Emitter) recipients(ctx context.Context, event Event) ([]Recipient, err
 		ctx,
 		event.RequestID,
 		e.now(),
-		event.credentialReminder(),
 		false,
 	)
 	if err != nil {
 		return nil, err
+	}
+	for _, member := range event.ReminderMembers {
+		if member.RequestID == event.RequestID {
+			continue
+		}
+		allowed, readErr := e.credentials.store.CredentialPushPhones(ctx, member.RequestID, e.now(), false)
+		if readErr != nil {
+			return nil, readErr
+		}
+		// A decision or key change can invalidate one member after the claim.
+		// Re-read the group instead of retiring the other requests with it.
+		if len(ids) != len(allowed) || slices.ContainsFunc(ids, func(id string) bool {
+			return !slices.Contains(allowed, id)
+		}) {
+			return nil, ErrAccessUnconfirmed
+		}
 	}
 	var recipients []Recipient
 	for _, phone := range admitted {
@@ -149,6 +170,9 @@ func (e *Emitter) relayAll(
 		})
 		if err != nil {
 			return combined, err
+		}
+		if event.durable && !confirmed(part, result) {
+			return combined, errIncompleteReceipt
 		}
 		combined.Results = append(combined.Results, result.Results...)
 	}

@@ -166,7 +166,7 @@ export function buildAutomationJobRequest(
     ...(isAgentInstance
       ? {
           target_instance_scope: draft.target_instance_scope ?? "",
-          delivery_mode: draft.delivery_mode || "check",
+          delivery_mode: draft.delivery_mode || "act",
           respect_quiet_window: draft.respect_quiet_window ?? true,
           ...(requiredReads ? { required_reads: requiredReads } : {}),
         }
@@ -189,7 +189,10 @@ export function buildAutomationTriggerRequest(
 export function buildAutomationJobUpdateRequest(
   draft: CreateAutomationJobRequest
 ): UpdateAutomationJobRequest {
-  const normalizedDraft = buildAutomationJobRequest(draft);
+  const normalizedDraft = buildAutomationJobRequest({
+    ...draft,
+    delivery_mode: draft.delivery_mode || "check",
+  });
   const isAgentInstance = draft.target_kind === AGENT_INSTANCE_TARGET_KIND;
   const updateInput: CreateAutomationJobRequest = {
     ...normalizedDraft,

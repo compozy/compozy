@@ -41,6 +41,12 @@ type sessionPermissionRequester interface {
 }
 
 type toolApprovalBridge struct {
+	operationState         *bootState
+	hold                   holdHostedFunc
+	actions                *daemonActionGate
+	execScope              func(context.Context, terminalpkg.ExecRequest) (string, []string)
+	inspectExec            func(context.Context, terminalpkg.ExecRequest) bool
+	registry               toolspkg.Registry
 	permissionWaitResolver acp.PermissionWaitResolver
 	sessions               func() sessionPermissionRequester
 	timeout                time.Duration
@@ -95,6 +101,14 @@ func (b *toolApprovalBridge) RequestToolApproval(
 	}
 	call = *request
 	descriptor := toolApprovalDescriptor(call, view)
+	if b.useBoundActions(scope, &call) {
+		return b.decideHosted(ctx, scope, request, view, promptPolicy, providerToolCallID)
+	}
+	if !promptPolicy.force {
+		if handled, err := b.approveInspection(ctx, scope, request, view); handled {
+			return err
+		}
+	}
 	operationCall := call
 	operationCall.Input = toolspkg.ApprovalOperationInput(descriptor, call.Input)
 	// An operator call without a token already has its answer when the reach question showed this action.
@@ -138,6 +152,11 @@ func (b *toolApprovalBridge) RequestToolApproval(
 		b.logToolApprovalApplied(ctx, scope, *request, "permission_response")
 	}
 	return err
+}
+
+func (b *toolApprovalBridge) useBoundActions(scope toolspkg.Scope, call *toolspkg.CallRequest) bool {
+	return b.actions != nil && !scope.Operator && scope.RemoteCaller == nil &&
+		(call.SessionID != "" || scope.SessionID != "")
 }
 
 // consumeReachApproval applies the answer of a reach question that showed the complete action.
@@ -191,7 +210,7 @@ func terminalApprovalPromptPolicy(
 			toolspkg.ReasonSchemaInvalid,
 		)
 	}
-	classification := terminalpkg.ClassifyArgv(append([]string{input.Command}, input.Args...), nil)
+	classification := terminalpkg.ClassifyExec(input.execRequest(), nil, nil)
 	if classification.Verdict == terminalpkg.CommandVerdictDenied {
 		return toolApprovalPromptPolicy{}, nativeCommandToolError(
 			toolspkg.ErrorCodeDenied,

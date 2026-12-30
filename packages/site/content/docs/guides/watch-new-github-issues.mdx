@@ -79,7 +79,8 @@ context:
 For each new GitHub issue, look up sessions with `compozy__session_list` (q `#<number>`).
 Treat an issue as covered when it has an open linked pull request or a non-stopped
 session whose title names it. Propose each uncovered issue, titled "#<number> has no owner",
-citing its item key. Stay quiet for covered issues.
+citing its item key. State the missing owner as a fact. Propose a concrete next step, such as drafting an assignment request.
+Stay quiet for covered issues.
 ```
 
 What each part does:
@@ -236,6 +237,7 @@ Read the same reports from the CLI:
 compozy agent instance reports issue-watch --workspace my-project -o json
 ```
 
+Compare `fact` and `action_text` with the linked issue before you select the [proposal](/docs/agents/heartbeat#actions-and-proposal-picks).
 Each proposal lists `item_keys` and `sources`. A source entry has `kind: "source"`, the
 `source_id`, the `source_ref` (`forge-github/issues`), the `item_key` and the issue `url`.
 

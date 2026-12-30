@@ -21,6 +21,7 @@ import (
 )
 
 type repoBase struct {
+	operations  *OperationRepo
 	db          *sql.DB
 	readDB      *sql.DB
 	queries     *sqlcgen.Queries
@@ -218,6 +219,7 @@ func (g *GlobalDB) initializeRepositories(config *openConfig) {
 	}
 	g.DeadEntityRepo = &DeadEntityRepo{repoBase: base}
 	g.ApprovalGrantRepo = &ApprovalGrantRepo{repoBase: base, checkInProjectionLimit: checkInApprovalProjectionLimit}
+	base.operations = &OperationRepo{repoBase: base}
 	g.ApprovalPendingRepo = &ApprovalPendingRepo{repoBase: base}
 	g.CmdPaletteRepo = &CmdPaletteRepo{repoBase: base}
 	g.Worktrees = &WorktreeRepo{repoBase: base}

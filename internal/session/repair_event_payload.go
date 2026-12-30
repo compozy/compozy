@@ -9,10 +9,10 @@ import (
 func interruptedToolResultRaw(toolCallID string, toolName string) (json.RawMessage, error) {
 	metadata := map[string]any{
 		"compozy": map[string]any{
-			"repair":   true,
-			"aborted":  true,
-			"outcome":  "unknown",
-			"toolName": strings.TrimSpace(toolName),
+			"repair":        true,
+			"aborted":       true,
+			outcomeFieldKey: "unknown",
+			"toolName":      strings.TrimSpace(toolName),
 		},
 	}
 	payload := map[string]any{
@@ -20,8 +20,8 @@ func interruptedToolResultRaw(toolCallID string, toolName string) (json.RawMessa
 		repairStatusKey: managedInputOutcomeFailed,
 		"toolCallId":    strings.TrimSpace(toolCallID),
 		"rawOutput": map[string]string{
-			"stderr": repairInterruptedToolMessage,
-			"error":  repairInterruptedToolMessage,
+			"stderr":      repairInterruptedToolMessage,
+			errorFieldKey: repairInterruptedToolMessage,
 		},
 		repairContentKey: []map[string]any{
 			{

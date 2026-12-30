@@ -1,6 +1,9 @@
-import { Dock, Surface } from "@/components/ui";
+import { View } from "react-native";
 
-import { CardHeader } from "./card-parts";
+import { Dock, Surface, Text } from "@/components/ui";
+
+import { HeldActionCard } from "./held-action-card";
+import { AskCount, CardHeader } from "./card-parts";
 import type { NeedsYouEntry, QuestionAnswer } from "./needs-you-store";
 import { PermissionCard } from "./permission-card";
 import { QuestionCard } from "./question-card";
@@ -15,6 +18,7 @@ interface RequestActions {
 export interface RequestCardProps extends RequestActions {
   entry: NeedsYouEntry;
   now?: Date;
+  onEdit?(): void;
   onOpenSession?(): void;
 }
 
@@ -22,6 +26,7 @@ export interface RequestCardProps extends RequestActions {
 export function RequestCard({
   entry,
   now,
+  onEdit,
   onDecide,
   onAnswer,
   onDraft,
@@ -30,7 +35,15 @@ export function RequestCard({
   return (
     <Surface className="gap-3">
       <CardHeader entry={entry} now={now} onOpenSession={onOpenSession} />
-      {isQuestion(entry) ? (
+      {entry.held ? (
+        <HeldActionCard
+          key={entry.item.key}
+          entry={entry}
+          action={entry.held}
+          now={now}
+          onEdit={onEdit}
+        />
+      ) : isQuestion(entry) ? (
         <QuestionCard entry={entry} onAnswer={onAnswer} onDraft={onDraft} />
       ) : (
         <PermissionCard entry={entry} onDecide={onDecide} />
@@ -58,7 +71,21 @@ export function RequestDock({
 }: RequestDockProps) {
   return (
     <Dock>
-      {isQuestion(entry) ? (
+      {entry.held ? (
+        <>
+          {(place || count) && (
+            <View className="flex-row items-center gap-3">
+              {!!place && (
+                <Text variant="meta" tone="muted" className="min-w-0 flex-1">
+                  {place}
+                </Text>
+              )}
+              {!!count && <AskCount label={count} />}
+            </View>
+          )}
+          <HeldActionCard key={entry.item.key} entry={entry} action={entry.held} docked />
+        </>
+      ) : isQuestion(entry) ? (
         <QuestionCard entry={entry} docked count={count} onAnswer={onAnswer} onDraft={onDraft} />
       ) : (
         <PermissionCard entry={entry} docked count={count} place={place} onDecide={onDecide} />

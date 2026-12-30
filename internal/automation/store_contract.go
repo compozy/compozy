@@ -49,6 +49,12 @@ type Store interface {
 	GetTriggerEnabledOverlay(ctx context.Context, triggerID string) (TriggerEnabledOverlay, error)
 	ListTriggerEnabledOverlays(ctx context.Context) ([]TriggerEnabledOverlay, error)
 	DeleteTriggerEnabledOverlay(ctx context.Context, triggerID string) error
+	AcceptSuggestionJob(
+		ctx context.Context,
+		suggestion *Suggestion,
+		existing bool,
+		putResource func(context.Context, *store.WriteTx) error,
+	) (Suggestion, error)
 	CreateSuggestion(ctx context.Context, suggestion *Suggestion, pendingCap int) (Suggestion, error)
 	GetSuggestion(ctx context.Context, profileID string, workspaceID string, id string) (Suggestion, error)
 	ListSuggestions(
@@ -57,6 +63,7 @@ type Store interface {
 		workspaceID string,
 		status SuggestionStatus,
 	) ([]Suggestion, error)
+	MarkSuggestionRecovered(context.Context, *Suggestion) error
 	ListAcceptedSuggestions(ctx context.Context) ([]Suggestion, error)
 	ResolveSuggestion(
 		ctx context.Context,

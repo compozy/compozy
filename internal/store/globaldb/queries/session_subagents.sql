@@ -208,7 +208,7 @@ WITH RECURSIVE family(id,state,in_side) AS (
  SELECT child.id,child.state,parent.in_side OR child.lineage_kind = 'side'
  FROM family parent CROSS JOIN sessions child INDEXED BY idx_sessions_parent ON child.parent_session_id = parent.id
  WHERE child.workspace_id = sqlc.arg(workspace_id) AND (child.spawn_role = 'subagent' OR child.lineage_kind = 'side'
-  OR (parent.in_side AND LOWER(TRIM(COALESCE(child.spawn_role,''))) = 'auto-title'))
+  OR (parent.in_side AND LOWER(TRIM(COALESCE(child.spawn_role,''))) IN ('auto-title', 'action-review', 'background')))
 )
 SELECT id,state FROM family ORDER BY id;
 
@@ -220,7 +220,7 @@ WITH RECURSIVE tree(id,profile_id,in_side) AS (
  FROM tree parent CROSS JOIN sessions child INDEXED BY idx_sessions_parent ON child.parent_session_id = parent.id
  WHERE child.workspace_id = sqlc.arg(workspace_id) AND child.profile_id = parent.profile_id
   AND child.lineage_kind NOT IN ('continue','fork')
-  AND (parent.in_side OR LOWER(TRIM(COALESCE(child.spawn_role,''))) <> 'auto-title')
+  AND (parent.in_side OR LOWER(TRIM(COALESCE(child.spawn_role,''))) NOT IN ('auto-title', 'action-review', 'background'))
 )
 SELECT member.id FROM tree CROSS JOIN sessions member INDEXED BY sqlite_autoindex_sessions_1 ON member.id = tree.id
 WHERE member.id <> sqlc.arg(session_id)

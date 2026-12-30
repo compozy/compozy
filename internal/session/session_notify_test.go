@@ -310,7 +310,7 @@ func TestPublishOperatorNotification(t *testing.T) {
 		}
 	})
 
-	for _, kind := range []string{"", NotifyKindHeartbeatSourceUnapproved} {
+	for _, kind := range []string{"", NotifyKindHeartbeatSourceUnapproved, NotifyKindSuspiciousContent} {
 		t.Run("Should deliver User-scope "+cmp.Or(kind, "ordinary")+" notifications as unmuted", func(t *testing.T) {
 			t.Parallel()
 			manager, _ := newNotifyTestManager()

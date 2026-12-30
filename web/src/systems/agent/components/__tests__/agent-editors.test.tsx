@@ -31,6 +31,7 @@ import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 
 import { primaryAgentFixture } from "../../mocks/fixtures";
 import { handlers, resetAgentMockState } from "../../mocks/handlers";
+import { routineFixture, monthlyLimitFixture } from "../../mocks/check-in-control-fixtures";
 import { agentInstanceFixture } from "../../mocks/instance-fixtures";
 import { seedAgentInstanceMock } from "../../mocks/instance-handlers";
 import { seedAgentMemoryMock } from "../../mocks/memory-handlers";
@@ -50,6 +51,7 @@ import type {
 import { CheckInBudgetCard } from "../agent-editors/check-in-budget-card";
 import { CheckInAdvancedPermissions } from "../agent-editors/check-in-changes";
 import { ScheduleRequiredReadsList } from "../agent-editors/check-in-schedule-required-reads";
+import { CheckInRoutine } from "../agent-editors/check-in-routine";
 import { AgentCheckInsEditor } from "../agent-editors/agent-check-ins-editor";
 import { AgentMemoryEditor } from "../agent-editors/agent-memory-editor";
 import { AgentPermissionsEditor } from "../agent-editors/agent-permissions-editor";
@@ -72,12 +74,18 @@ vi.mock("@tanstack/react-router", async importOriginal => ({
 // Serve all of it and fail any unhandled request in-process. MSW would otherwise pass it to a
 // real socket, and the refused connection fails the mocked requests queued on it (#1445).
 const shellHandlers = [
+  http.get("*/api/roles", () =>
+    HttpResponse.json({ roles: [{ role: "action_review", enabled: true, diagnostics: [] }] })
+  ),
   compozyApiMock.get("/api/workspaces", () => HttpResponse.json({ workspaces: [] })),
   compozyApiMock.get("/api/tools", () =>
     HttpResponse.json({ tools: [], count: 0, total: 0, has_more: false })
   ),
   compozyApiMock.get("/api/sessions", () =>
     HttpResponse.json({ sessions: [], page: { has_more: false, limit: 50, total: 0 } })
+  ),
+  compozyApiMock.get("/api/automation/triggers", () =>
+    HttpResponse.json({ triggers: [], page: { has_more: false, limit: 50, total: 0 } })
   ),
   compozyApiMock.get("/api/automation/jobs", () =>
     HttpResponse.json({ jobs: [], page: { has_more: false, limit: 50, total: 0 } })
@@ -1661,6 +1669,158 @@ describe("Heartbeat", () => {
     });
   });
 
+  describe("UT-030 check-in decisions", () => {
+    it("Should localize known proposal kinds and keep custom names readable", () => {
+      const data = routineFixture("released");
+      const kinds = ["stale_sessions", "review_pending-tasks"].map(kind => ({
+        kind,
+        picked: 1,
+        seen: 2,
+        pick_rate: 0.5,
+      }));
+      const routine = (
+        <CheckInRoutine
+          data={{ ...data, kinds }}
+          failed={false}
+          onRetry={vi.fn()}
+          onChange={vi.fn()}
+          onRelease={vi.fn()}
+          releasing={false}
+          readOnly
+        />
+      );
+      const view = render(<LocaleProvider locale="en">{routine}</LocaleProvider>);
+      expect(screen.getByText("Stale sessions")).toBeVisible();
+      expect(screen.getByText("review pending tasks")).toBeVisible();
+      view.rerender(<LocaleProvider locale="pt-BR">{routine}</LocaleProvider>);
+      expect(screen.getByText("Sessões inativas")).toBeVisible();
+    });
+    it("Should hide unknown savings, release a held kind and route model changes to Roles", async () => {
+      serveHeartbeat(heartbeatPayload());
+      const instance = agentInstanceFixture({
+        agent_name: agent.name,
+        last_wake_at: new Date().toISOString(),
+      });
+      seedAgentInstanceMock([instance]);
+      let released = false;
+      server.use(
+        http.get("*/api/agent-instances/:id/proposal-kinds", () =>
+          HttpResponse.json(routineFixture(released ? "released" : "unpriced"))
+        ),
+        http.post(
+          "*/api/agent-instances/:id/proposal-kinds/:kind/release",
+          ({ params, request }) => {
+            released =
+              params.id === instance.id &&
+              params.kind === "calendar" &&
+              new URL(request.url).searchParams.get("profile") === instance.profile_name;
+            return HttpResponse.json(routineFixture(released ? "released" : "unpriced"));
+          }
+        )
+      );
+      const user = userEvent.setup();
+      renderEditor(<AgentCheckInsEditor {...props()} />);
+      expect(await screen.findByText(/Uses Haiku 5.5 for routine checks/)).toBeVisible();
+      expect(screen.queryByText(/cheaper than/)).toBeNull();
+      expect(screen.getByText("Picked 25% · 2 of 8 seen")).toBeVisible();
+      await user.click(screen.getByRole("button", { name: "Show again" }));
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Show again" })).toBeNull());
+      expect(released).toBe(true);
+      expect(await screen.findByText("About 90% cheaper than Opus 5.6.")).toBeVisible();
+      await user.click(screen.getByRole("button", { name: "Change" }));
+      expect(navigateMock).toHaveBeenCalledWith({ to: "/settings/roles" });
+    });
+    it("Should preserve the token cap and resume only the selected agent", async () => {
+      serveHeartbeat(heartbeatPayload());
+      const instance = {
+        ...monthlyLimitFixture,
+        agent_name: agent.name,
+        last_wake_at: new Date().toISOString(),
+      };
+      seedAgentInstanceMock([instance]);
+      const writes: unknown[] = [];
+      let current = instance;
+      server.use(
+        http.patch("*/api/agent-instances/:id", async ({ request }) => {
+          writes.push(await request.json());
+          current = {
+            ...current,
+            monthly_budget: { ...monthlyLimitFixture.monthly_budget!, usd: 12.5 },
+          };
+          return HttpResponse.json({ instance: current });
+        }),
+        http.post("*/api/agent-instances/:id/resume", ({ params }) => {
+          writes.push(params.id);
+          current = {
+            ...current,
+            monthly_budget: { ...current.monthly_budget!, paused: false, resumed: true },
+          };
+          seedAgentInstanceMock([current]);
+          return HttpResponse.json({ instance: current });
+        })
+      );
+      const user = userEvent.setup();
+      renderEditor(<AgentCheckInsEditor {...props()} />);
+      expect(await screen.findByText(/At least \$6\.75/)).toBeVisible();
+      const field = screen.getByLabelText("Monthly spend (USD)");
+      await user.clear(field);
+      await user.type(field, "12.5");
+      await user.click(screen.getByRole("button", { name: "Save monthly limits" }));
+      await waitFor(() =>
+        expect(writes).toEqual([{ monthly_budget: { tokens: 10000, usd: 12.5 } }])
+      );
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Resume this agent" })).toBeEnabled()
+      );
+      await user.click(screen.getByRole("button", { name: "Resume this agent" }));
+      await waitFor(() => expect(writes[1]).toBe(instance.id));
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: "Resume this agent" })).toBeNull()
+      );
+    });
+    it("Should show the agent model after fallback and keep event sources outside schedule modes", async () => {
+      serveHeartbeat(heartbeatPayload());
+      const instance = agentInstanceFixture({
+        agent_name: agent.name,
+        last_wake_at: new Date().toISOString(),
+      });
+      seedAgentInstanceMock([instance]);
+      const trigger = {
+        id: "evt",
+        event: "ext.github.push",
+        name: "Repository changes",
+        profile_name: instance.profile_name,
+        target_kind: "agent_instance",
+        scope: "workspace",
+        workspace_id: instance.workspace_id,
+        agent_name: agent.name,
+      };
+      server.use(
+        http.get("*/api/agent-instances/:id/proposal-kinds", () =>
+          HttpResponse.json(routineFixture("fallback"))
+        ),
+        http.get("*/api/automation/triggers", () =>
+          HttpResponse.json({
+            triggers: [
+              trigger,
+              { ...trigger, id: "other", agent_name: "other", name: "Private event" },
+            ],
+            page: { has_more: false, total: 2, limit: 50 },
+          })
+        )
+      );
+      renderEditor(<AgentCheckInsEditor {...props()} />);
+      expect(
+        await screen.findByText(/Routine checks use the agent’s own model, Opus 5.6/)
+      ).toBeVisible();
+      const events = within(await screen.findByRole("region", { name: "Event sources" }));
+      expect(events.getByText("Repository changes")).toBeVisible();
+      expect(events.getByText(/Only schedules can start work/)).toBeVisible();
+      expect(events.queryByText("Private event")).toBeNull();
+      expect(events.queryByText("Do the work")).toBeNull();
+    });
+  });
+
   describe("IT-008 schedules, active days, paired daily budget, read preview and remediation", () => {
     it("Should edit active days and active hours via ActiveDaysPicker and TimePicker with zero native time inputs [IT-008]", async () => {
       serveHeartbeat(heartbeatPayload());
@@ -2041,30 +2201,45 @@ describe("Heartbeat", () => {
       seedAgentInstanceMock([
         agentInstanceFixture({ agent_name: agent.name, last_wake_at: new Date().toISOString() }),
       ]);
+      const reportJob = {
+        id: "job-morning",
+        name: "Morning calendar brief",
+        enabled: true,
+        source: "dynamic",
+        scope: "workspace",
+        workspace_id: "ws-compozy",
+        target_kind: "agent_instance",
+        agent_name: agent.name,
+        schedule: { mode: "cron", expr: "0 8 * * 1-5", timezone: "America/Sao_Paulo" },
+        delivery_mode: "report_always",
+        respect_quiet_window: false,
+        last_read_status: "incomplete_read",
+        prompt: "Summarize today's meetings.",
+        created_at: "2026-10-01T00:00:00Z",
+        updated_at: "2026-10-01T00:00:00Z",
+      };
       const createdJobs: unknown[] = [];
       server.use(
         http.get("*/api/automation/jobs", () =>
           HttpResponse.json({
             jobs: [
+              reportJob,
               {
-                id: "job-morning",
-                name: "Morning calendar brief",
-                enabled: true,
-                source: "dynamic",
-                scope: "workspace",
-                workspace_id: "ws-compozy",
-                target_kind: "agent_instance",
-                agent_name: agent.name,
-                schedule: { mode: "cron", expr: "0 8 * * 1-5", timezone: "America/Sao_Paulo" },
-                delivery_mode: "report_always",
-                respect_quiet_window: false,
-                last_read_status: "incomplete_read",
-                prompt: "Summarize today's meetings.",
-                created_at: "2026-10-01T00:00:00Z",
-                updated_at: "2026-10-01T00:00:00Z",
+                ...reportJob,
+                id: "job-act",
+                name: "Send the report",
+                delivery_mode: "act",
+                last_run: { id: "run-act", status: "failed" },
+              },
+              {
+                ...reportJob,
+                id: "job-new-act",
+                name: "Prepare the report",
+                delivery_mode: "act",
+                last_read_status: null,
               },
             ],
-            page: { has_more: false, limit: 50, total: 1 },
+            page: { has_more: false, limit: 50, total: 3 },
           })
         ),
         http.post("*/api/automation/jobs", async ({ request }) => {
@@ -2094,6 +2269,22 @@ describe("Heartbeat", () => {
         "Incomplete read"
       );
 
+      const actStatus = screen.getByTestId("check-in-schedule-status-job-act");
+      const newStatus = screen.getByTestId("check-in-schedule-status-job-new-act");
+      expect(actStatus).toHaveTextContent("Last run failed");
+      expect(screen.getByTestId("check-in-schedule-row-job-act")).not.toHaveTextContent(
+        "Incomplete read"
+      );
+      expect(newStatus).toHaveTextContent("No runs yet");
+      const previous = getLocalePreference();
+      try {
+        act(() => setLocalePreference("pt-BR"));
+        expect(actStatus).toHaveTextContent("Última execução falhou");
+        expect(newStatus).toHaveTextContent("Nenhuma execução ainda");
+      } finally {
+        act(() => setLocalePreference(previous));
+      }
+
       await user.click(
         within(screen.getByTestId("active-schedules-card")).getByRole("button", {
           name: "Add schedule",
@@ -2101,6 +2292,17 @@ describe("Heartbeat", () => {
       );
       const modal = await screen.findByTestId("check-in-schedule-modal");
       await user.type(within(modal).getByLabelText("Name"), "Ana reply watch");
+      const modes = within(modal).getByRole("radiogroup", { name: "Delivery mode" });
+      expect(within(modes).getByRole("radio", { name: /Do the work/ })).toHaveAttribute(
+        "aria-checked",
+        "true"
+      );
+      expect(within(modes).getByRole("radio", { name: /Check quietly/ })).toBeEnabled();
+      expect(within(modes).getByRole("radio", { name: /Always send a report/ })).toBeEnabled();
+      await user.click(within(modal).getByRole("button", { name: "Save schedule" }));
+      expect(within(modal).getByText("Enter an instruction for the agent.")).toBeVisible();
+      expect(createdJobs).toHaveLength(0);
+      await user.type(within(modal).getByLabelText("Instruction"), "Check for a reply from Ana.");
       await user.click(within(modal).getByRole("button", { name: "Add read" }));
       await user.clear(within(modal).getByLabelText("Read ID"));
       await user.type(within(modal).getByLabelText("Read ID"), "ana-thread");
@@ -2110,6 +2312,8 @@ describe("Heartbeat", () => {
       await waitFor(() => expect(createdJobs).toHaveLength(1));
       expect(createdJobs[0]).toMatchObject({
         name: "Ana reply watch",
+        delivery_mode: "act",
+        prompt: "Check for a reply from Ana.",
         agent_name: agent.name,
         target_kind: "agent_instance",
         target_instance_scope: "ws-compozy",
@@ -2122,6 +2326,182 @@ describe("Heartbeat", () => {
 });
 
 describe("Memory", () => {
+  const learned = {
+    entry_digest: "sha256:learned",
+    text: "- 2026-11-01 · Global · Use pnpm here",
+    learned: true,
+    session_id: "session-learned",
+    turn_id: "turn-learned",
+  };
+  function documentFor(entries: (typeof learned)[], digest = "file-1") {
+    return {
+      digest,
+      content: entries.map(entry => entry.text).join("\n"),
+      entries,
+      budget: { lines: entries.length, bytes: 100, max_lines: 200, max_bytes: 24576 },
+    };
+  }
+
+  it("Should link a learned note to the exact source turn and report an unavailable index", async () => {
+    const user = userEvent.setup();
+    const doc = documentFor([learned]);
+    server.use(
+      http.get("*/api/agents/:name/memory", () =>
+        HttpResponse.json({
+          ...doc,
+          content: "- [rule] Confirm first.\n\n" + doc.content,
+          search_ready: false,
+        })
+      ),
+      http.get("*/api/sessions/:id/owner", () =>
+        HttpResponse.json({
+          session_id: learned.session_id,
+          workspace_id: "",
+          workspace_name: "User",
+        })
+      )
+    );
+    renderEditor(<AgentMemoryEditor {...props()} />);
+    const link = await screen.findByRole("link", { name: "View original message" });
+    expect(link).toHaveAttribute(
+      "href",
+      `/agents/${encodeURIComponent(agent.name)}/sessions/session-learned?turn=turn-learned`
+    );
+    expect(within(link.closest("li")!).getByText(/Learned/)).toBeVisible();
+    expect(screen.getByText("Search is not ready yet")).toBeVisible();
+    await user.click(link);
+    await waitFor(() =>
+      expect(navigateMock).toHaveBeenCalledWith({
+        to: "/agents/$name/sessions/$id",
+        params: { name: agent.name, id: learned.session_id },
+        search: { turn: learned.turn_id },
+      })
+    );
+  });
+
+  it("Should keep both learned notes and their unavailable sources", async () => {
+    const user = userEvent.setup();
+    const second = {
+      ...learned,
+      entry_digest: "sha256:second",
+      text: "- 2026-11-02 · Global · Keep the changelog",
+      session_id: "session-second",
+      turn_id: "turn-second",
+    };
+    server.use(
+      http.get("*/api/agents/:name/memory", () =>
+        HttpResponse.json(documentFor([learned, second]))
+      ),
+      http.get("*/api/sessions/:id/owner", () =>
+        HttpResponse.json({ code: "session_not_found" }, { status: 404 })
+      )
+    );
+    renderEditor(<AgentMemoryEditor {...props()} />);
+    const links = await screen.findAllByRole("link", { name: "View original message" });
+    expect(links).toHaveLength(2);
+    await user.click(links[0]!);
+    expect(await screen.findByText("The original session is unavailable.")).toBeVisible();
+    const remaining = screen.getByRole("link", { name: "View original message" });
+    await waitFor(() => expect(remaining).not.toHaveAttribute("aria-disabled", "true"));
+    await user.click(remaining);
+    await waitFor(() =>
+      expect(screen.getAllByText("The original session is unavailable.")).toHaveLength(2)
+    );
+    expect(screen.queryByRole("link", { name: "View original message" })).toBeNull();
+    expect(screen.getByText("Keep the changelog")).toBeVisible();
+    expect(screen.getByText("Use pnpm here")).toBeVisible();
+    expect(navigateMock).not.toHaveBeenCalled();
+  });
+
+  it("Should search archived notes and forget the selected digest after confirmation", async () => {
+    const user = userEvent.setup();
+    const forgotten = vi.fn();
+    let archive = documentFor([{ ...learned, text: learned.text + " · until 2026-11-12" }]);
+    server.use(
+      http.get("*/api/agents/:name/memory/archive", () => HttpResponse.json(archive)),
+      http.delete("*/api/agents/:name/memory/entries/:digest", ({ params, request }) => {
+        forgotten(params.digest, new URL(request.url).searchParams.get("profile"));
+        archive = documentFor([], "file-2");
+        return HttpResponse.json(archive);
+      })
+    );
+    renderEditor(<AgentMemoryEditor {...props()} />);
+    await user.click(await screen.findByRole("tab", { name: "Archive" }));
+    expect(await screen.findByText("Use pnpm here")).toBeVisible();
+    const search = screen.getByLabelText("Search notes");
+    await user.type(search, "absent");
+    expect(screen.queryByText("Use pnpm here")).toBeNull();
+    await user.clear(search);
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    const hint = await screen.findByText(
+      "The agent will not learn this again from the same message."
+    );
+    expect(forgotten).not.toHaveBeenCalled();
+    await user.click(
+      within(hint.closest<HTMLElement>('[role="dialog"], [role="alertdialog"]')!).getByRole(
+        "button",
+        { name: "Delete" }
+      )
+    );
+    expect(await screen.findByText("No archived notes yet")).toBeVisible();
+    expect(forgotten).toHaveBeenCalledWith(learned.entry_digest, "default");
+  });
+
+  it("Should save the learned note by digest and preserve its source", async () => {
+    const user = userEvent.setup();
+    const edited = vi.fn();
+    let doc = documentFor([learned]);
+    server.use(
+      http.get("*/api/agents/:name/memory", () => HttpResponse.json(doc)),
+      http.patch("*/api/agents/:name/memory/entries/:digest", async ({ params, request }) => {
+        const body = (await request.json()) as { text: string };
+        edited(params.digest, body);
+        doc = documentFor(
+          [{ ...learned, entry_digest: "sha256:updated", text: body.text }],
+          "file-2"
+        );
+        return HttpResponse.json(doc);
+      })
+    );
+    renderEditor(<AgentMemoryEditor {...props()} />);
+    await user.click(await screen.findByRole("button", { name: "Edit note" }));
+    const box = await screen.findByRole("textbox", { name: "Note" });
+    await user.click(box);
+    await user.keyboard("{Control>}a{/Control}");
+    await user.click(screen.getByRole("button", { name: "Bold" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(edited).toHaveBeenCalledWith(learned.entry_digest, { text: "**Use pnpm here**" })
+    );
+    expect(await screen.findByRole("link", { name: "View original message" })).toBeVisible();
+  });
+
+  it("Should disable automatic memory only for the selected instance", async () => {
+    const user = userEvent.setup();
+    const saved = vi.fn();
+    const instance = agentInstanceFixture({
+      agent_name: agent.name,
+      workspace_id: "",
+      auto_memory_enabled: true,
+    });
+    seedAgentInstanceMock([instance]);
+    server.use(
+      http.patch("*/api/agent-instances/:id", async ({ params, request }) => {
+        saved(
+          params.id,
+          new URL(request.url).searchParams.get("profile"),
+          await request.clone().json()
+        );
+      })
+    );
+    renderEditor(<AgentMemoryEditor {...props()} />);
+    const toggle = await screen.findByRole("switch", { name: /Automatic memory in/ });
+    expect(toggle).toBeChecked();
+    await user.click(toggle);
+    await waitFor(() => expect(toggle).not.toBeChecked());
+    expect(saved).toHaveBeenCalledWith(instance.id, "default", { auto_memory_enabled: false });
+  });
+
   it("Should show where each note came from, and how full memory is", async () => {
     seedAgentMemoryMock("older\n", MEMORY);
     renderEditor(<AgentMemoryEditor {...props()} />);
@@ -2289,6 +2669,89 @@ describe("Permissions", () => {
     );
   }
 
+  it("Should translate the upgrade offer and keep a fixed level read-only", async () => {
+    serveAgent(alwaysOn);
+    const view = renderEditor(
+      <LocaleProvider locale="pt-BR">
+        <AgentPermissionsEditor {...props({ agent: alwaysOn })} />
+      </LocaleProvider>
+    );
+    expect(await screen.findByRole("button", { name: "Usar revisão automática" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Agora não" })).toBeVisible();
+    view.unmount();
+    renderEditor(<AgentPermissionsEditor {...props({ agent: alwaysOn, readOnly: true })} />);
+    expect(await screen.findByTestId("agent-permissions-level-approve-edits")).toHaveAttribute(
+      "aria-checked",
+      "true"
+    );
+    expect(screen.queryByRole("button", { name: "Use Auto-review" })).toBeNull();
+  });
+
+  it("Should keep the automatic reviewer independent of the provider reviewer", async () => {
+    const reviewer = { ...alwaysOn, permissions: "auto" } satisfies AgentPayload;
+    serveAgent(reviewer);
+    serveProvider("claude", "");
+    renderEditor(<AgentPermissionsEditor {...props({ agent: reviewer })} />);
+    const card = await screen.findByTestId("agent-permissions-level-auto");
+    expect(card).toHaveTextContent("Runs routine work after an automatic review");
+    expect(card).not.toHaveTextContent("Not available");
+    expect(screen.queryByRole("button", { name: "Use Auto-review" })).toBeNull();
+  });
+
+  it("Should offer Auto-review once per existing agent without changing its definition on dismissal", async () => {
+    const user = userEvent.setup();
+    const put = vi.fn();
+    const first = {
+      ...alwaysOn,
+      name: "dismiss-review",
+      permissions: "approve-edits",
+    } satisfies AgentPayload;
+    serveAgent(first, put);
+    const renderFirst = () => renderEditor(<AgentPermissionsEditor {...props({ agent: first })} />);
+    const initial = renderFirst();
+    await user.click(await screen.findByRole("button", { name: "Not now" }));
+    expect(screen.queryByText("Fewer questions, same safety rules.")).toBeNull();
+    initial.unmount();
+    const reopened = renderFirst();
+    await screen.findByTestId("agent-permissions-level-approve-edits");
+    expect(screen.queryByRole("button", { name: "Use Auto-review" })).toBeNull();
+    reopened.unmount();
+    serveAgent(alwaysOn, put);
+    renderEditor(<AgentPermissionsEditor {...props({ agent: alwaysOn })} />);
+    const accept = await screen.findByRole("button", { name: "Use Auto-review" });
+    expect(put).not.toHaveBeenCalled();
+    await user.click(accept);
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+    expect(put.mock.calls[0]![0]).toMatchObject({ agent: { permissions: "auto" } });
+  });
+
+  it.each([
+    { enabled: false, diagnostics: [] },
+    { enabled: true, diagnostics: [{ code: "provider_disabled", message: "Provider disabled" }] },
+  ])("Should keep Auto-review selectable when the daemon has no model ($enabled)", async role => {
+    const user = userEvent.setup();
+    serveAgent(alwaysOn);
+    serveProvider("claude", "auto");
+    const requested = vi.fn();
+    server.use(
+      http.get("*/api/roles", ({ request }) => {
+        requested(new URL(request.url).searchParams.get("workspace"));
+        return HttpResponse.json({ roles: [{ role: "action_review", ...role }] });
+      })
+    );
+    renderEditor(<AgentPermissionsEditor {...props({ agent: alwaysOn, workspace: "ws_alpha" })} />);
+    const auto = await screen.findByTestId("agent-permissions-level-auto");
+    await waitFor(() =>
+      expect(auto).toHaveTextContent(
+        "No model can review now. All these actions will wait for you."
+      )
+    );
+    expect(requested).toHaveBeenCalledWith("ws_alpha");
+    await user.click(auto);
+    expect(auto).toHaveAttribute("aria-checked", "true");
+    expect(screen.queryByTestId("agent-permissions-no-reviewer")).toBeNull();
+  });
+
   it("Should show five levels with unset as the always-on default, and no Follow Settings", async () => {
     serveAgent(alwaysOn);
     renderEditor(<AgentPermissionsEditor {...props({ agent: alwaysOn })} />);
@@ -2304,6 +2767,8 @@ describe("Permissions", () => {
     const edits = screen.getByTestId("agent-permissions-level-approve-edits");
     expect(edits).toHaveAttribute("aria-checked", "true");
     expect(edits).toHaveTextContent("Default");
+    expect(edits).toHaveTextContent("Edits files, reads the web and runs inspection commands.");
+    expect(edits).toHaveTextContent("Other commands, deletions and settings changes still ask.");
     expect(screen.queryByText("Follow Settings")).toBeNull();
     expect(screen.getByRole("radiogroup", { name: "Approval reach" })).toBeTruthy();
   });
@@ -2380,28 +2845,36 @@ describe("Permissions", () => {
     expect(onPatch).not.toHaveBeenCalled();
   });
 
-  it("Should mark Auto unavailable from the provider's empty reviewer_mode", async () => {
+  it("Should use daemon review for an on-demand agent without a provider reviewer", async () => {
     const user = userEvent.setup();
-    serveAgent(alwaysOn);
+    const onDemand = { ...alwaysOn, kind: "on_demand" } satisfies AgentPayload;
+    serveAgent(onDemand);
     serveProvider("claude", "");
-    renderEditor(<AgentPermissionsEditor {...props({ agent: alwaysOn })} />);
+    renderEditor(<AgentPermissionsEditor {...props({ agent: onDemand })} />);
     const auto = await screen.findByTestId("agent-permissions-level-auto");
-    await waitFor(() => expect(auto).toHaveTextContent("Not available"));
-    // As in the draft, the named alert explains the choice only once it is the selected level.
-    expect(screen.queryByTestId("agent-permissions-no-reviewer")).toBeNull();
     await user.click(auto);
-    expect(await screen.findByText("Claude Code has no AI reviewer")).toBeTruthy();
+    expect(auto).toHaveTextContent("Runs routine work after an automatic review");
+    expect(auto).toHaveTextContent("If no model can review, you decide.");
+    expect(auto).not.toHaveTextContent("Not available");
   });
 
-  it("Should name the provider with no reviewer for an agent saved at Auto-review", async () => {
-    const reviewer: AgentPayload = { ...alwaysOn, permissions: "auto" };
+  it("Should explain a disabled review role for an on-demand agent saved at Auto-review", async () => {
+    const reviewer: AgentPayload = { ...alwaysOn, kind: "on_demand", permissions: "auto" };
     serveAgent(reviewer);
     serveProvider("claude", "");
-    renderEditor(<AgentPermissionsEditor {...props({ agent: reviewer })} />);
-    expect(await screen.findByText("Claude Code has no AI reviewer")).toBeTruthy();
-    expect(screen.getByTestId("agent-permissions-no-reviewer")).toHaveTextContent(
-      "This agent will use Accept edits instead."
+    server.use(
+      http.get("*/api/roles", () =>
+        HttpResponse.json({ roles: [{ role: "action_review", enabled: false, diagnostics: [] }] })
+      )
     );
+    renderEditor(<AgentPermissionsEditor {...props({ agent: reviewer })} />);
+    const auto = await screen.findByTestId("agent-permissions-level-auto");
+    await waitFor(() =>
+      expect(auto).toHaveTextContent(
+        "No model can review now. All these actions will wait for you."
+      )
+    );
+    expect(auto).toHaveAttribute("aria-checked", "true");
   });
 
   it("Should not warn about the reviewer when an older daemon sends no reviewer_mode", async () => {
@@ -2461,8 +2934,8 @@ describe("Permissions", () => {
     });
   });
 
-  it("Should say the reviewer fell back only for a running session", async () => {
-    const reviewer: AgentPayload = { ...alwaysOn, permissions: "auto" };
+  it("Should say the reviewer fell back only for a running on-demand session", async () => {
+    const reviewer: AgentPayload = { ...alwaysOn, kind: "on_demand", permissions: "auto" };
     serveAgent(reviewer);
     serveProvider("claude", "auto");
     const serveSessions = (state: string) =>

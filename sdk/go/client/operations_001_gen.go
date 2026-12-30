@@ -34,12 +34,12 @@ type AcceptAutomationSuggestionParams struct {
 }
 
 // AcceptAutomationSuggestion Accept one automation suggestion and create its Job
-func (c *Client) AcceptAutomationSuggestion(ctx context.Context, params AcceptAutomationSuggestionParams) (*AutomationSuggestionAcceptanceResponse, error) {
+func (c *Client) AcceptAutomationSuggestion(ctx context.Context, params AcceptAutomationSuggestionParams, body AutomationSuggestionAcceptRequest) (*AutomationSuggestionAcceptanceResponse, error) {
 	path := "/api/workspaces/{workspace_id}/automation/suggestions/{suggestion_id}/accept"
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
 	path = strings.ReplaceAll(path, "{suggestion_id}", url.PathEscape(params.SuggestionID))
 	var out AutomationSuggestionAcceptanceResponse
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -161,6 +161,54 @@ func (f AddAccountComputerFrame) AsComputerSetupStarted() (*ComputerSetupStarted
 func (c *Client) AddAccountComputer(ctx context.Context, body AddComputerRequest) (*AddAccountComputerFrame, error) {
 	path := "/api/computers"
 	var out AddAccountComputerFrame
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// AddAgentInstanceAlwaysAskParams carries the path, query, and header parameters.
+type AddAgentInstanceAlwaysAskParams struct {
+	ID      string  `url:"id"`
+	Profile *string `url:"profile"`
+}
+
+// AddAgentInstanceAlwaysAsk Require an operator decision for a tool or command
+func (c *Client) AddAgentInstanceAlwaysAsk(ctx context.Context, params AddAgentInstanceAlwaysAskParams, body AgentInstanceAlwaysAskRequest) (*AgentInstanceAlwaysAskResponse, error) {
+	path := "/api/agent-instances/{id}/always-ask"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AgentInstanceAlwaysAskResponse
+	if err := c.doContent(ctx, "PUT", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// AddAgentInstanceFollowUpParams carries the path, query, and header parameters.
+type AddAgentInstanceFollowUpParams struct {
+	ID      string  `url:"id"`
+	Profile *string `url:"profile"`
+}
+
+// AddAgentInstanceFollowUp Add a manual follow-up
+func (c *Client) AddAgentInstanceFollowUp(ctx context.Context, params AddAgentInstanceFollowUpParams, body AddFollowUpRequest) (*FollowUpResponse, error) {
+	path := "/api/agent-instances/{id}/follow-ups"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out FollowUpResponse
 	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
 	}
@@ -397,50 +445,4 @@ func (c *Client) AdoptAgentInstance(ctx context.Context, params AdoptAgentInstan
 type AdoptWorktreeParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	Profile     *string `url:"profile"`
-}
-
-// AdoptWorktree Adopt an existing linked worktree
-func (c *Client) AdoptWorktree(ctx context.Context, params AdoptWorktreeParams, body AdoptWorktreeRequest) (*WorktreeResponse, error) {
-	path := "/api/workspaces/{workspace_id}/worktrees/adopt"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out WorktreeResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// AmendLoopNodeParams carries the path, query, and header parameters.
-type AmendLoopNodeParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	RunID       string  `url:"run_id"`
-	NodeID      string  `url:"node_id"`
-	Profile     *string `url:"profile"`
-}
-
-// AmendLoopNode Amend one parked Loop node output
-func (c *Client) AmendLoopNode(ctx context.Context, params AmendLoopNodeParams, body LoopNodeAmendRequest) (*LoopNodeAmendResponse, error) {
-	path := "/api/workspaces/{workspace_id}/loop-runs/{run_id}/nodes/{node_id}/amend"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{run_id}", url.PathEscape(params.RunID))
-	path = strings.ReplaceAll(path, "{node_id}", url.PathEscape(params.NodeID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out LoopNodeAmendResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

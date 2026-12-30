@@ -37,6 +37,10 @@ const envelope: SettingsAutomationSection = {
   links: [],
 };
 
+vi.mock("@/systems/settings/components/always-on-settings", () => ({
+  AlwaysOnAgentSettings: () => null,
+}));
+
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ to, children, ...props }: AnchorHTMLAttributes<HTMLAnchorElement> & { to: string }) => (
     <a href={to} {...props}>

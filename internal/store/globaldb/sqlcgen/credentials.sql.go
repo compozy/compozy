@@ -1378,7 +1378,6 @@ UPDATE credential_requests SET
  reason=CASE WHEN ?1>=expires_at THEN '' ELSE ?3 END,
  wake_state=CASE WHEN ?3='session_ended' THEN 'none'
  WHEN ?1>=expires_at OR ?3<>'agent' THEN 'due' ELSE 'none' END,
- reminder_state=CASE WHEN reminder_state='due' THEN 'dropped' ELSE reminder_state END,
  decided_at=?1, decided_by=CASE WHEN ?1>=expires_at THEN 'system' ELSE ?4 END,
  decision_jti=CASE WHEN ?1>=expires_at THEN '' ELSE ?5 END
  WHERE request_id=?6 AND status='pending' AND (?2<>'expired' OR ?1>=expires_at)

@@ -48,7 +48,7 @@ func applyPublishedMCPEnablement(
 		return fmt.Errorf("daemon: read enablement for published MCP server %q: %w", server.Name, err)
 	}
 	if found {
-		server.Disabled = new(value == "false")
+		server.Disabled = new(value == daemonFalseValue)
 	}
 	return nil
 }

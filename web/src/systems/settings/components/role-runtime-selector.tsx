@@ -7,6 +7,7 @@ import { RuntimeSelector, type RuntimeSelectorValue } from "@/systems/runtime";
 export interface RoleRuntimeSelectorProps {
   value: RoleRuntimeValue;
   options: RolesRuntimeOptions;
+  backgroundRole?: boolean;
   disabled?: boolean;
   triggerId?: string;
   triggerTestId: string;
@@ -22,6 +23,7 @@ export interface RoleRuntimeSelectorProps {
 export function RoleRuntimeSelector({
   value,
   options,
+  backgroundRole,
   disabled,
   triggerId,
   triggerTestId,
@@ -46,9 +48,13 @@ export function RoleRuntimeSelector({
       refreshing={options.refreshing}
       onRefreshCatalog={options.refresh}
       disabled={disabled}
-      speed={value.speed || "normal"}
-      onSpeedChange={speed => onChange({ ...value, speed })}
-      modelPlaceholder={m.settings_providers_inherit({}, { locale })}
+      speed={backgroundRole ? undefined : value.speed || "normal"}
+      onSpeedChange={backgroundRole ? undefined : speed => onChange({ ...value, speed })}
+      modelPlaceholder={
+        backgroundRole
+          ? m.settings_providers_automatic({}, { locale })
+          : m.settings_providers_inherit({}, { locale })
+      }
       triggerId={triggerId}
       triggerTestId={triggerTestId}
       {...(ariaLabelledby ? { ariaLabelledby } : {})}

@@ -4,6 +4,7 @@ import {
   acceptAutomationSuggestion,
   dismissAutomationSuggestion,
 } from "../adapters/automation-suggestions-api";
+import type { CreateAutomationJobRequest } from "../types";
 import { automationKeys } from "../lib/query-keys";
 
 interface AutomationSuggestionActionParams {
@@ -30,8 +31,14 @@ export function useAcceptAutomationSuggestion() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ workspaceID, suggestionID }: AutomationSuggestionActionParams) =>
-      acceptAutomationSuggestion(workspaceID, suggestionID),
+    mutationFn: ({
+      workspaceID,
+      suggestionID,
+      job,
+    }: AutomationSuggestionActionParams & { job?: CreateAutomationJobRequest }) =>
+      job
+        ? acceptAutomationSuggestion(workspaceID, suggestionID, job)
+        : acceptAutomationSuggestion(workspaceID, suggestionID),
     onSuccess: (_data, { workspaceID }) =>
       Promise.all([
         invalidateSuggestionLists(queryClient, workspaceID),

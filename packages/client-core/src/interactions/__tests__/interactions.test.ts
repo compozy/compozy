@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   permissionCardModel,
+  permissionFieldLabel,
   permissionDecisionBody,
   questionAnswerBody,
   questionCardModel,
@@ -210,6 +211,19 @@ describe("pendingInteractionPermission", () => {
     const asked = reachQuestion(request)?.action ?? request;
     expect(asked.incomplete).toEqual({ hiddenFields });
     expect(permissionDecisionOptions(asked)).toEqual(["reject-always"]);
+  });
+});
+
+describe("permissionFieldLabel", () => {
+  it.each([
+    ["subject", "Subject"],
+    ["reply_to", "Reply to"],
+    ["senderName", "Sender name"],
+    ["message-id", "Message id"],
+    ["/draft/ref~1id", "/draft/ref~1id"],
+    ["mail.subject", "mail.subject"],
+  ])("Should show %s as %s", (key, label) => {
+    expect(permissionFieldLabel(key)).toBe(label);
   });
 });
 

@@ -10,6 +10,57 @@ import (
 	"strings"
 )
 
+// BrowserCookieBatch Browser cookie batch (deprecated, remove in v0.10.0). Use /api/browser/logins.
+func (c *Client) BrowserCookieBatch(ctx context.Context, params BrowserCookieBatchParams, body BrowserImportRequest) (*CookieImportReport, error) {
+	path := "/api/workspaces/{workspace_id}/browser-profiles/{id}/cookies/import-batch"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out CookieImportReport
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserCookieBatchForProfileParams carries the path, query, and header parameters.
+type BrowserCookieBatchForProfileParams struct {
+	ID      string  `url:"id"`
+	Profile *string `url:"profile"`
+}
+
+// BrowserCookieBatchForProfile Browser cookie batch (deprecated, remove in v0.10.0). Use /api/browser/logins.
+func (c *Client) BrowserCookieBatchForProfile(ctx context.Context, params BrowserCookieBatchForProfileParams, body BrowserImportRequest) (*CookieImportReport, error) {
+	path := "/api/browser-profiles/{id}/cookies/import-batch"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out CookieImportReport
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserDownloadParams carries the path, query, and header parameters.
+type BrowserDownloadParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	TabID       string  `url:"tab_id"`
+	DownloadID  string  `url:"download_id"`
+	Profile     *string `url:"profile"`
+}
+
 // BrowserDownload Browser download
 func (c *Client) BrowserDownload(ctx context.Context, params BrowserDownloadParams) (*[]byte, error) {
 	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/downloads/{download_id}"
@@ -382,62 +433,4 @@ type BrowserJournalFacetsAllParams struct {
 	Outcome       *string `url:"outcome"`
 	Profile       *string `url:"profile"`
 	AllWorkspaces bool    `url:"all_workspaces"`
-}
-
-// BrowserJournalFacetsAll List journal facets across all projects and User
-func (c *Client) BrowserJournalFacetsAll(ctx context.Context, params BrowserJournalFacetsAllParams) (*JournalFacets, error) {
-	path := "/api/browser-journal/facets"
-	query := url.Values{}
-	if params.Kind != nil {
-		query.Set("kind", *params.Kind)
-	}
-	if params.TabID != nil {
-		query.Set("tab_id", *params.TabID)
-	}
-	if params.SessionID != nil {
-		query.Set("session_id", *params.SessionID)
-	}
-	if params.Q != nil {
-		query.Set("q", *params.Q)
-	}
-	if params.Since != nil {
-		query.Set("since", *params.Since)
-	}
-	if params.Until != nil {
-		query.Set("until", *params.Until)
-	}
-	if params.ActorKind != nil {
-		query.Set("actor_kind", *params.ActorKind)
-	}
-	if params.Outcome != nil {
-		query.Set("outcome", *params.Outcome)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	query.Set("all_workspaces", strconv.FormatBool(params.AllWorkspaces))
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out JournalFacets
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserJournalListParams carries the path, query, and header parameters.
-type BrowserJournalListParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	Kind        *string `url:"kind"`
-	TabID       *string `url:"tab_id"`
-	SessionID   *string `url:"session_id"`
-	Q           *string `url:"q"`
-	Since       *string `url:"since"`
-	Until       *string `url:"until"`
-	ActorKind   *string `url:"actor_kind"`
-	Outcome     *string `url:"outcome"`
-	Cursor      *string `url:"cursor"`
-	Limit       *int    `url:"limit"`
-	Profile     *string `url:"profile"`
 }

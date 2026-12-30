@@ -2,7 +2,57 @@
 
 package contracts
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
+
+// ResourcesSnapshotParams replaces one extension source snapshot.
+type ResourcesSnapshotParams struct {
+	SourceVersion int64                    `json:"source_version"`
+	Records       []ResourceSnapshotRecord `json:"records"`
+}
+
+// ResultTrust classifies how a model must treat a tool result independently of its content.
+type ResultTrust string
+
+type ResultViewContract struct {
+	Schema json.RawMessage `json:"schema"`
+	Digest string          `json:"digest,omitempty"`
+}
+
+type ResultViews struct {
+	Compact ResultViewContract `json:"compact"`
+	Full    ResultViewContract `json:"full"`
+}
+
+// RetentionHealth captures the operator-visible state of observability retention.
+type RetentionHealth struct {
+	Enabled                  bool       `json:"enabled"`
+	RetentionDays            int        `json:"retention_days"`
+	SweepIntervalSeconds     int64      `json:"sweep_interval_seconds"`
+	LastSweepStatus          string     `json:"last_sweep_status"`
+	LastSweepAt              *time.Time `json:"last_sweep_at,omitempty"`
+	LastCutoffAt             *time.Time `json:"last_cutoff_at,omitempty"`
+	LastSweepError           string     `json:"last_sweep_error,omitempty"`
+	DeletedEventSummaries    int64      `json:"deleted_event_summaries"`
+	DeletedTokenStats        int64      `json:"deleted_token_stats"`
+	DeletedTokenUsageDaily   int64      `json:"deleted_token_usage_daily"`
+	DeletedPermissionLogRows int64      `json:"deleted_permission_log_rows"`
+}
+
+// RetryConfig defines retry behavior for a failed automation run.
+type RetryConfig struct {
+	Strategy   RetryStrategy `json:"strategy"`
+	MaxRetries int           `json:"max_retries"`
+	BaseDelay  string        `json:"base_delay"`
+}
+
+// RetryStrategy identifies how failed runs should be retried.
+type RetryStrategy string
+
+// RiskClass classifies the safety posture of a tool.
+type RiskClass string
 
 type Row struct {
 	ID          string            `json:"id"`
@@ -144,87 +194,4 @@ type SessionActivityHealth struct {
 type SessionAnnotationFilter struct {
 	Namespace string `json:"namespace"`
 	Key       string `json:"key,omitempty"`
-}
-
-// SessionAnnotationPayload exposes the extension owner and group membership of a session.
-type SessionAnnotationPayload struct {
-	Namespace string `json:"namespace"`
-	Key       string `json:"key"`
-	Kind      string `json:"kind"`
-	Name      string `json:"name"`
-	Fold      bool   `json:"fold"`
-	Outcome   string `json:"outcome,omitempty"`
-	Left      int    `json:"left,omitempty"`
-}
-
-type SessionAnnotationPending struct {
-	Credentials int `json:"credentials,omitempty"`
-	Questions   int `json:"questions"`
-	Approvals   int `json:"approvals"`
-}
-
-// SessionArchiveParams archives a stopped session and optionally terminates its owned processes.
-type SessionArchiveParams struct {
-	WorkspaceID string `json:"workspace_id"`
-	SessionID   string `json:"session_id"`
-	Processes   string `json:"processes,omitempty"`
-}
-
-// SessionAttentionChangedPayload observes one committed attention badge edge.
-type SessionAttentionChangedPayload struct {
-	Event           HookEvent `json:"event"`
-	Timestamp       time.Time `json:"timestamp"`
-	LineageKind     string    `json:"lineage_kind,omitempty"`
-	ParentSessionID string    `json:"parent_session_id,omitempty"`
-	ProfileID       string    `json:"profile_id,omitempty"`
-	SessionID       string    `json:"session_id,omitempty"`
-	SessionName     string    `json:"session_name,omitempty"`
-	SessionType     string    `json:"session_type,omitempty"`
-	AgentName       string    `json:"agent_name,omitempty"`
-	WorkspaceID     string    `json:"workspace_id,omitempty"`
-	Workspace       string    `json:"workspace,omitempty"`
-	WorktreeID      string    `json:"worktree_id,omitempty"`
-	ACPSessionID    string    `json:"acp_session_id,omitempty"`
-	State           string    `json:"state,omitempty"`
-	SoulSnapshotID  string    `json:"soul_snapshot_id,omitempty"`
-	SoulDigest      string    `json:"soul_digest,omitempty"`
-	CreatedAt       time.Time `json:"created_at"`
-	UpdatedAt       time.Time `json:"updated_at"`
-	From            string    `json:"from"`
-	To              string    `json:"to"`
-	Class           string    `json:"class"`
-	At              time.Time `json:"at"`
-}
-
-// SessionAttentionObservationPatch is the no-op patch surface for attention observations.
-type SessionAttentionObservationPatch struct{}
-
-type SessionChangePending struct {
-	Questions int `json:"questions"`
-	Approvals int `json:"approvals"`
-}
-
-// SessionChangedNotification is the latest committed snapshot for an annotated session.
-type SessionChangedNotification struct {
-	SessionID         string                   `json:"session_id"`
-	WorkspaceID       string                   `json:"workspace_id,omitempty"`
-	Revision          int64                    `json:"revision"`
-	Annotation        SessionAnnotationPayload `json:"annotation"`
-	Runtime           SessionRuntimePayload    `json:"runtime"`
-	Activity          string                   `json:"activity"`
-	Turn              *ExtensionSessionTurn    `json:"turn,omitempty"`
-	StoppedBy         string                   `json:"stopped_by,omitempty"`
-	StopSeq           int64                    `json:"stop_seq"`
-	Released          bool                     `json:"released"`
-	Archived          bool                     `json:"archived"`
-	Deleted           bool                     `json:"deleted"`
-	Pending           SessionChangePending     `json:"pending"`
-	LastProviderError string                   `json:"last_provider_error,omitempty"`
-}
-
-type SessionChildWorktree struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Branch string `json:"branch"`
-	Base   string `json:"base"`
 }

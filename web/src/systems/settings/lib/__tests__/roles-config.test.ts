@@ -101,6 +101,24 @@ describe("fallback chain operations", () => {
 });
 
 describe("role runtime edits", () => {
+  it("Should save only supported fields and restore automatic review", () => {
+    const next = applyRoleRuntimeEdit(settingsRolesConfigFixture, "action_review", {
+      provider: "openai",
+      model: "gpt-5",
+      reasoning_effort: "low",
+      speed: "fast",
+      acp_options: [],
+    });
+    expect(next.action_review).toEqual({
+      enabled: true,
+      provider: "openai",
+      model: "gpt-5",
+      reasoning_effort: "low",
+    });
+    expect(clearRoleRuntime(next, "action_review").action_review).toEqual(
+      settingsRolesConfigFixture.action_review
+    );
+  });
   it("Should write provider, model and reasoning together so a route is never half-applied", () => {
     const next = applyRoleRuntimeEdit(settingsRolesConfigFixture, "auto_title", {
       provider: "anthropic",

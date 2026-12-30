@@ -243,6 +243,7 @@ type Dispatcher struct {
 	runs           RunStore
 	loopStarter    LoopStarter
 	instanceEvents InstanceEventSink
+	act            ActRuntime
 	localExecution func() error
 	waitForSignIn  func(context.Context) error
 	workAdmission  admission.Checker
@@ -431,6 +432,10 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (_ *Run,
 func (d *Dispatcher) dispatchAttemptWithLifecycle(ctx context.Context, req DispatchRequest, attempt int) (*Run, error) {
 	defer admission.Track(d.workAdmission)()
 	run, err := d.dispatchAttempt(ctx, req, attempt)
+	if run != nil && run.QueueMessageID != "" && isActRun(*run) {
+		// The receipt owns terminal hooks, including a turn that finished inside enqueue.
+		return run, err
+	}
 	if run != nil && d.hooks != nil && !errors.Is(err, errScheduledAdmissionDeferred) {
 		willRetry := err != nil && shouldRetry(req.retryConfig(), run, attempt, err)
 		d.emitRunLifecycleHooks(ctx, req, *run, err, willRetry)

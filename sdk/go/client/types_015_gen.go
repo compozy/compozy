@@ -7,6 +7,126 @@ import (
 	"time"
 )
 
+// Identity is a daemon API value.
+type Identity struct {
+	Kind ActorKind2 `json:"kind"`
+	Ref  string     `json:"ref"`
+}
+
+// IgnoredMoveEntry is a daemon API value.
+type IgnoredMoveEntry struct {
+	Path  string
+	Bytes int64
+}
+
+// IgnoredMoveInventory is a daemon API value.
+type IgnoredMoveInventory struct {
+	Entries            []IgnoredMoveEntry
+	Count              int
+	Bytes              int64
+	BytesPartial       bool
+	RegenerablePresent []string
+}
+
+// Image is a daemon API value.
+type Image struct {
+	URL   string `json:"url,omitempty"`
+	Token string `json:"token,omitempty"`
+	Emoji string `json:"emoji,omitempty"`
+}
+
+// ImporterState is a daemon API value.
+type ImporterState string
+
+// IngressBindRequest is a daemon API value.
+type IngressBindRequest struct {
+	SubjectKind string `json:"subject_kind"`
+	SubjectID   string `json:"subject_id"`
+	Confirmed   bool   `json:"confirmed"`
+}
+
+// IngressBindingResponse is a daemon API value.
+type IngressBindingResponse struct {
+	Binding IngressPayload `json:"binding"`
+	Changed bool           `json:"changed"`
+}
+
+// IngressPayload is a daemon API value.
+type IngressPayload struct {
+	SubjectKind                 string     `json:"subject_kind"`
+	SubjectID                   string     `json:"subject_id"`
+	ScopeKind                   string     `json:"scope_kind"`
+	WorkspaceID                 string     `json:"workspace_id,omitempty"`
+	URL                         string     `json:"url,omitempty"`
+	Reachability                string     `json:"reachability"`
+	EndpointGeneration          uint64     `json:"endpoint_generation"`
+	ConfirmedEndpointGeneration uint64     `json:"confirmed_endpoint_generation,omitempty"`
+	ConfirmedAt                 *time.Time `json:"confirmed_at,omitempty"`
+	EnablePath                  string     `json:"enable_path,omitempty"`
+}
+
+// Input is a daemon API value.
+type Input struct {
+	Type        InputType `json:"type"`
+	Required    bool      `json:"required,omitzero"`
+	Description string    `json:"description,omitempty"`
+	Ref         *InputRef `json:"ref,omitzero"`
+	Enum        []string  `json:"enum,omitempty"`
+	Default     any       `json:"default,omitempty"`
+}
+
+// InputRef is a daemon API value.
+type InputRef struct {
+	Kind InputRefKind `json:"kind"`
+}
+
+// InputRefKind is a daemon API value.
+type InputRefKind string
+
+// InputType is a daemon API value.
+type InputType string
+
+// InspectRequest is a daemon API value.
+type InspectRequest struct {
+	Protocol     string `json:"protocol"`
+	ControllerID string `json:"controller_computer_id"`
+	SessionID    string `json:"session_id"`
+	RequestID    string `json:"request_id,omitempty"`
+}
+
+// Inspection is a daemon API value.
+type Inspection struct {
+	ChainRoot     MoveIdentity
+	Session       MoveSessionSummary
+	RepositoryKey string
+	OriginURL     string
+	Checkout      Worktree
+	Git           MoveEstimate
+	Ignored       *IgnoredMoveInventory
+	Writers       []MoveWriter
+	Monitors      []MoveMonitor
+	Request       *SessionMoveRequest
+	SigningKID    string `json:"source_signing_kid"`
+}
+
+// InstallExtensionRequest is a daemon API value.
+type InstallExtensionRequest struct {
+	Enable           bool                                  `json:"enable,omitzero"`
+	Scope            string                                `json:"scope,omitempty"`
+	WorkspaceID      string                                `json:"workspace_id,omitempty"`
+	Profile          string                                `json:"profile,omitempty"`
+	Inputs           map[string]Value                      `json:"inputs,omitempty"`
+	ExpectedDigest   string                                `json:"expected_digest,omitempty"`
+	Source           InstallExtensionSource                `json:"source"`
+	Ref              string                                `json:"ref"`
+	Version          string                                `json:"version,omitempty"`
+	Asset            string                                `json:"asset,omitempty"`
+	AllowUnverified  bool                                  `json:"allow_unverified,omitzero"`
+	Replace          bool                                  `json:"replace,omitzero"`
+	WithDependencies bool                                  `json:"with_dependencies,omitzero"`
+	Dependencies     map[string]ExtensionDependencyConsent `json:"dependencies,omitempty"`
+}
+
 // InstallExtensionResponse is a daemon API value.
 type InstallExtensionResponse struct {
 	EnableError           *ExtensionEnableError `json:"enable_error,omitzero"`
@@ -37,8 +157,40 @@ type Inventory struct {
 // InvokeStatus is a daemon API value.
 type InvokeStatus string
 
+// Item is a daemon API value.
+type Item struct {
+	ID                 string     `json:"id"`
+	InstanceID         string     `json:"instance_id"`
+	Origin             string     `json:"origin"`
+	Kind               string     `json:"kind"`
+	Owner              string     `json:"owner"`
+	Title              string     `json:"title"`
+	Quote              string     `json:"quote,omitempty"`
+	DueAt              *time.Time `json:"due_at,omitempty"`
+	DueDateOnly        bool       `json:"due_date_only"`
+	Timezone           string     `json:"timezone,omitempty"`
+	Person             string     `json:"person,omitempty"`
+	Subject            string     `json:"subject,omitempty"`
+	SourceTool         string     `json:"source_tool,omitempty"`
+	SourceAccount      string     `json:"source_account,omitempty"`
+	SourceRef          string     `json:"source_ref,omitempty"`
+	SourceSessionID    string     `json:"source_session_id,omitempty"`
+	SourceTurnID       string     `json:"source_turn_id,omitempty"`
+	State              string     `json:"state"`
+	SnoozedUntil       *time.Time `json:"snoozed_until,omitempty"`
+	DeadlineGeneration int64      `json:"deadline_generation"`
+	NudgedGeneration   int64      `json:"nudged_generation"`
+	LastCheckAt        *time.Time `json:"last_check_at,omitempty"`
+	LastCheckError     string     `json:"last_check_error,omitempty"`
+	ClosedReason       string     `json:"closed_reason,omitempty"`
+	ClosedAt           *time.Time `json:"closed_at,omitempty"`
+}
+
 // JobPayload is a daemon API value.
 type JobPayload struct {
+	Warning             string                           `json:"warning,omitempty"`
+	AuthoredBy          string                           `json:"authored_by,omitempty"`
+	AuthorLevel         string                           `json:"author_level,omitempty"`
 	TargetInstanceScope string                           `json:"target_instance_scope,omitempty"`
 	ExpiresAt           *time.Time                       `json:"expires_at,omitempty"`
 	DeliveryMode        string                           `json:"delivery_mode,omitempty"`
@@ -292,156 +444,3 @@ type LoginImportProfile struct {
 	Name     string `json:"name"`
 	LastUsed bool   `json:"last_used"`
 }
-
-// LoginImportProfiles is a daemon API value.
-type LoginImportProfiles struct {
-	SourceProfiles []LoginImportProfile `json:"source_profiles"`
-}
-
-// LoginImportRemoval is a daemon API value.
-type LoginImportRemoval struct {
-	RemovedSites        int                      `json:"removed_sites"`
-	WaitingDestinations []LoginImportDestination `json:"waiting_destinations"`
-	FailedDestinations  []LoginImportDestination `json:"failed_destinations"`
-}
-
-// LoginImportRequest is a daemon API value.
-type LoginImportRequest struct {
-	Source          string                  `json:"source,omitempty"`
-	SourceProfile   string                  `json:"source_profile"`
-	Sites           []string                `json:"sites,omitzero"`
-	KeepInSync      *bool                   `json:"keep_in_sync,omitempty"`
-	PromptAnnounced bool                    `json:"prompt_announced,omitempty"`
-	LoginRequest    *LoginImportRequestLink `json:"login_request,omitempty"`
-}
-
-// LoginImportRequestLink is a daemon API value.
-type LoginImportRequestLink struct {
-	WorkspaceID string `json:"workspace_id"`
-	TabID       string `json:"tab_id"`
-	RequestID   string `json:"request_id"`
-}
-
-// LoginImportSite is a daemon API value.
-type LoginImportSite struct {
-	Site        string `json:"site"`
-	CookieCount int    `json:"cookie_count"`
-	Selected    bool   `json:"selected"`
-}
-
-// LoginImportSites is a daemon API value.
-type LoginImportSites struct {
-	Sites []LoginImportSite `json:"sites"`
-}
-
-// LoginImportSource is a daemon API value.
-type LoginImportSource struct {
-	ID               string `json:"id"`
-	NeedsMacOSPrompt bool   `json:"needs_macos_prompt"`
-}
-
-// LoginImportSourceProfile is a daemon API value.
-type LoginImportSourceProfile struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-}
-
-// LoginImportStatus is a daemon API value.
-type LoginImportStatus struct {
-	Supported            bool                      `json:"supported"`
-	Enabled              bool                      `json:"enabled"`
-	State                ImporterState             `json:"state"`
-	Source               string                    `json:"source"`
-	Sources              []LoginImportSource       `json:"sources"`
-	SourceProfile        *LoginImportSourceProfile `json:"source_profile,omitempty"`
-	KeepInSync           bool                      `json:"keep_in_sync"`
-	SiteCount            int                       `json:"site_count"`
-	KeptCount            int                       `json:"kept_count"`
-	LastSyncedAt         *time.Time                `json:"last_synced_at,omitempty"`
-	PausedReason         LoginPausedReason         `json:"paused_reason"`
-	AllSites             *bool                     `json:"all_sites,omitempty"`
-	Offer                bool                      `json:"offer"`
-	NeedsMacOSPrompt     bool                      `json:"needs_macos_prompt"`
-	UnsupportedReason    ErrorCode                 `json:"unsupported_reason,omitempty"`
-	WaitingDestinations  []LoginImportDestination  `json:"waiting_destinations"`
-	RemovingDestinations []LoginImportDestination  `json:"removing_destinations"`
-	FailedDestinations   []LoginImportDestination  `json:"failed_destinations"`
-	OperationID          string                    `json:"operation_id,omitempty"`
-}
-
-// LoginImportSummary is a daemon API value.
-type LoginImportSummary struct {
-	Supported bool   `json:"supported"`
-	State     string `json:"state"`
-}
-
-// LoginImportUpdate is a daemon API value.
-type LoginImportUpdate struct {
-	Source          string `json:"source,omitempty"`
-	KeepInSync      *bool  `json:"keep_in_sync,omitempty"`
-	OfferDismissed  *bool  `json:"offer_dismissed,omitempty"`
-	PromptAnnounced bool   `json:"prompt_announced,omitempty"`
-}
-
-// LoginPage is a daemon API value.
-type LoginPage struct {
-	Requests []PendingLogin `json:"requests"`
-}
-
-// LoginPausedReason is a daemon API value.
-type LoginPausedReason string
-
-// LoginRequest is a daemon API value.
-type LoginRequest struct {
-	Reason             string `json:"reason"`
-	ExpectedURLPattern string `json:"expected_url_pattern"`
-	TimeoutSeconds     int    `json:"timeout_seconds"`
-}
-
-// LoginResolution is a daemon API value.
-type LoginResolution struct {
-	Outcome string `json:"outcome"`
-}
-
-// LoginResult is a daemon API value.
-type LoginResult struct {
-	CloseReason        CloseReason             `json:"close_reason,omitempty"`
-	ID                 string                  `json:"request_id"`
-	TabID              string                  `json:"tab_id"`
-	SessionID          string                  `json:"session_id"`
-	Status             string                  `json:"status"`
-	DeliveryMode       string                  `json:"delivery_mode"`
-	DeliveryState      string                  `json:"delivery_state"`
-	DeadlineAt         time.Time               `json:"deadline_at"`
-	LoginImport        LoginImportAvailability `json:"login_import,omitempty"`
-	CompletedBy        LoginCompletedBy        `json:"completed_by,omitempty"`
-	Reason             string                  `json:"reason"`
-	ExpectedURLPattern string                  `json:"expected_url_pattern"`
-	TimeoutSeconds     int                     `json:"timeout_seconds"`
-	Outcome            string                  `json:"outcome,omitempty"`
-	URL                string                  `json:"url"`
-	Title              string                  `json:"title"`
-}
-
-// LoginRuntime is a daemon API value.
-type LoginRuntime string
-
-// LogsListResponse is a daemon API value.
-type LogsListResponse struct {
-	Events        []LogEventPayload `json:"events"`
-	Truncated     bool              `json:"truncated"`
-	NextBeforeSeq int64             `json:"next_before_seq,omitzero"`
-	NextAfterSeq  int64             `json:"next_after_seq,omitzero"`
-}
-
-// LogsResult is a daemon API value.
-type LogsResult struct {
-	HasMore          bool       `json:"has_more"`
-	TabID            string     `json:"tab_id"`
-	Entries          []LogEntry `json:"entries"`
-	NextAfterSeq     uint64     `json:"next_after_seq"`
-	DroppedBeforeSeq uint64     `json:"dropped_before_seq"`
-}
-
-// LookupState is a daemon API value.
-type LookupState string

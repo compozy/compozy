@@ -3,6 +3,11 @@ package builtin
 import toolspkg "github.com/compozy/compozy/internal/tools"
 
 var singleResultAgent = map[toolspkg.ToolID]SingleResultReason{
+	toolspkg.ToolIDOperationList:                 SingleResultContent,
+	toolspkg.ToolIDOperationResolve:              SingleResultContent,
+	toolspkg.ToolIDFollowUpList:                  SingleResultContent,
+	toolspkg.ToolIDFollowUpAdd:                   SingleResultContent,
+	toolspkg.ToolIDFollowUpUpdate:                SingleResultContent,
 	toolspkg.ToolIDAgentActivity:                 SingleResultCallerBounded,
 	toolspkg.ToolIDAgentDraftInstructions:        SingleResultContent,
 	toolspkg.ToolIDAgentHeartbeatWake:            SingleResultMinimal,
@@ -13,6 +18,9 @@ var singleResultAgent = map[toolspkg.ToolID]SingleResultReason{
 	toolspkg.ToolIDAgentInstanceSeen:             SingleResultMinimal,
 	toolspkg.ToolIDAgentInstanceOccurrence:       SingleResultMinimal,
 	toolspkg.ToolIDAgentInstanceProposalDismiss:  SingleResultMinimal,
+	toolspkg.ToolIDAgentInstanceDecisions:        SingleResultCallerBounded,
+	toolspkg.ToolIDAgentInstanceAlwaysAsk:        SingleResultContent,
+	toolspkg.ToolIDAgentInstanceProposalKinds:    SingleResultContent,
 	toolspkg.ToolIDAgentInstanceProposalPick:     SingleResultMinimal,
 	toolspkg.ToolIDAgentInstanceProposalSnooze:   SingleResultMinimal,
 	toolspkg.ToolIDAgentInstanceProposalUnsnooze: SingleResultMinimal,

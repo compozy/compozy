@@ -40,6 +40,8 @@ import type { AgentPayload } from "../../types";
 import { AgentMark } from "../agent-mark";
 import { checkInActionsProblem } from "../../lib/agent-check-in-authority";
 import { AuthoritySaveConfirm, CheckInAuthorityNotice } from "./check-in-authority";
+import { CheckInRoutine } from "./check-in-routine";
+import { CheckInMonthlyBudget } from "./check-in-monthly-budget";
 import { CheckInBudgetCard } from "./check-in-budget-card";
 import { CheckInBudgetMeter } from "./check-in-budget-meter";
 import { CheckInCadenceCard } from "./check-in-cadence-card";
@@ -286,6 +288,54 @@ function CheckInsConflict({ label, model }: { label: string; model: CheckInsEdit
   );
 }
 
+function CheckInInstanceControls({ model }: { model: CheckInsEditorModel }) {
+  const { instance, readOnly } = model;
+  if (!instance) return null;
+  return (
+    <>
+      <CheckInRoutine
+        data={model.controls.data}
+        failed={model.controls.failed}
+        onRetry={model.controls.retry}
+        onChange={model.openRoleSettings}
+        onRelease={model.controls.release}
+        releasing={model.controls.releasing}
+        readOnly={readOnly}
+      />
+      <CheckInBudgetCard
+        instance={instance}
+        onResume={model.resumeBlocked ? undefined : model.resume}
+        onSave={model.saveDailyBudget}
+        readOnly={readOnly}
+        saving={model.savingDailyBudget}
+      />
+      <CheckInMonthlyBudget
+        key={[instance.id, instance.monthly_budget?.tokens, instance.monthly_budget?.usd].join("/")}
+        instance={instance}
+        readOnly={readOnly}
+        onSave={model.controls.save}
+        onResume={model.resumeMonthly}
+        saving={model.controls.saving}
+      />
+      <CheckInReadPreviewCard
+        onCheckGates={() => void model.tryCheck.tryIt()}
+        onRunCheck={() => void model.tryCheck.runForReal()}
+        readOnly={readOnly}
+        readPreview={model.readPreview}
+      />
+    </>
+  );
+}
+
+function healthScope({ instance, settings }: CheckInsEditorModel) {
+  const isProject = Boolean(instance?.workspace_id);
+  return {
+    isProject,
+    defaultOpen: isProject || settings.sources.length > 0,
+    scopeKey: `${instance?.id ?? "none"}:${isProject ? "project" : "user"}`,
+  };
+}
+
 function CheckInsMainColumn({
   model,
   agentLabel,
@@ -296,10 +346,6 @@ function CheckInsMainColumn({
   const { document, readOnly, on, instance, settings } = model;
   const { block, problem, raw } = document;
   const formDisabled = !on || readOnly || raw !== null;
-  const isProject = Boolean(instance?.workspace_id);
-  const healthDefaultOpen = isProject || settings.sources.length > 0;
-  const healthScopeKey = `${instance?.id ?? "none"}:${isProject ? "project" : "user"}`;
-
   return (
     <div className="flex min-w-0 flex-col gap-5">
       {instance ? (
@@ -324,35 +370,15 @@ function CheckInsMainColumn({
         <CheckInCadenceCard disabled={formDisabled} model={model} />
       )}
 
-      {instance ? (
-        <CheckInBudgetCard
-          instance={instance}
-          onResume={model.resumeBlocked ? undefined : model.resume}
-          onSave={model.saveDailyBudget}
-          readOnly={readOnly}
-          saving={model.savingDailyBudget}
-        />
-      ) : null}
-
-      {instance ? (
-        <CheckInReadPreviewCard
-          onCheckGates={() => void model.tryCheck.tryIt()}
-          onRunCheck={() => void model.tryCheck.runForReal()}
-          readOnly={readOnly}
-          readPreview={model.readPreview}
-        />
-      ) : null}
-
+      <CheckInInstanceControls model={model} />
       {block ? null : <CheckInAdvancedPermissions disabled={formDisabled} model={model} />}
 
       {block ? null : (
         <WorkspaceHealthCard
-          agentLabel={agentLabel}
-          defaultOpen={healthDefaultOpen}
-          disabled={formDisabled}
-          isProject={isProject}
           model={model}
-          scopeKey={healthScopeKey}
+          agentLabel={agentLabel}
+          disabled={formDisabled}
+          {...healthScope(model)}
         />
       )}
 

@@ -9,9 +9,11 @@ import {
   pendingInteractions,
   type InteractionAnswerResult,
   type PendingInteraction,
+  type NeedsYouSession,
   type PermissionRequest,
 } from "@compozy/client-core";
 
+import { heldInteraction, type HeldAction } from "@/data/held-actions";
 import type { AccountApi } from "@/data/account";
 import { ComputerApiError, isSuspended, toComputerApiError } from "@/data/api-error";
 import { jsonPost, sessionPath, type ComputerCalls } from "@/data/computer-calls";
@@ -57,6 +59,7 @@ const ONLINE_COMPUTER_STATUS = "online";
 const READ_LIMIT_MS = 10_000;
 
 export interface ComputerNeedsYouDeps {
+  held?: NeedsYouApi["held"];
   canAnswerSet?(computerId: string): boolean;
   computers: Pick<ComputersApi, "list" | "onChange">;
   sessions: Pick<SessionsApi, "list" | "watchList" | "get" | "transcript">;
@@ -182,7 +185,9 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
     { id, name }: ComputerSnapshot["computer"],
     readMissing: boolean
   ): Promise<NeedsYouComputer> {
-    const rows = await withinLimit(waitingSessions(id));
+    const [rows, actions] = await withinLimit(
+      Promise.all([waitingSessions(id), deps.held?.list(id) ?? []])
+    );
     const requests = new Map<string, PermissionRequest>();
     const waiting = rows.flatMap(session =>
       // The agent does not wait for the other questions. They show in the session only.
@@ -201,10 +206,29 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
         if (request) requests.set(needsYouItemKey(id, interaction), request);
       })
     );
+    const interactions = waiting.map(({ interaction }) => interaction);
+    const held = new Map<string, HeldAction>();
+    const sessionsById = new Map<string, NeedsYouSession>(
+      rows.map(session => [session.id, session])
+    );
+    for (const action of actions) {
+      const item = heldInteraction(action);
+      if (!item) continue;
+      held.set(needsYouItemKey(id, item), action);
+      interactions.push(item);
+      const data = action.approval ?? action.operation;
+      if (!sessionsById.has(item.session_id))
+        sessionsById.set(item.session_id, {
+          id: item.session_id,
+          workspace_id: data.workspace_id,
+          agent_name: action.approval?.agent_name,
+        });
+    }
     return {
       computer: { id, name, status: ONLINE_COMPUTER_STATUS },
-      interactions: waiting.map(({ interaction }) => interaction),
-      sessions: new Map(rows.map(session => [session.id, session])),
+      interactions,
+      held,
+      sessions: sessionsById,
       permissions: requests,
     };
   }
@@ -319,6 +343,9 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
       const retry = [...watch.answers.values()].some(
         ({ entry, dueAt }) => entry.stale && dueAt <= Date.now()
       );
+      for (const [id, answer] of watch.answers) {
+        if (answer.entry.held?.size && !answer.entry.stale) reportChange(watch, id);
+      }
       if (retry || watch.streams.size !== before) reports.request();
     }, WATCH_FALLBACK_MS);
     endWatch = () => {
@@ -352,6 +379,7 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
   }
 
   return {
+    held: deps.held,
     canAnswerSet: deps.canAnswerSet,
     async list({ readMissing = false } = {}) {
       const snapshots = await readComputers();
@@ -384,6 +412,31 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
       send(target, `/clarifications/${encodeURIComponent(target.requestId)}/answer`, body),
 
     async read(target): Promise<RequestRecord> {
+      if (deps.held && /^(apr|op)_/.test(target.requestId)) {
+        const [held, name] = await Promise.all([
+          deps.held.read(target),
+          computerName(target.computerId),
+        ]);
+        const interaction = heldInteraction(held);
+        if (!interaction) throw new ComputerApiError({ status: 404 });
+        return {
+          held,
+          interaction,
+          computerName: name,
+          read: {
+            kind: interaction.kind,
+            status: held.approval?.approval_status ?? held.operation?.state ?? "pending",
+            resolved_by: held.approval?.decided_by,
+            resolved_at: held.approval?.resolved_at,
+          },
+          session: {
+            id: target.sessionId,
+            workspace_id: (held.approval ?? held.operation).workspace_id ?? target.workspaceId,
+            agent_name: held.approval?.agent_name,
+          },
+          permission: null,
+        };
+      }
       const path = `${sessionPath(target)}/interactions/${encodeURIComponent(target.requestId)}`;
       const [read, session, name] = await Promise.all([
         calls.read<Schemas["SessionInteractionOutcomeResponse"]>(target.computerId, path),

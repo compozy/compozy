@@ -217,7 +217,9 @@ func (p *AgentProcess) handleBoundSessionUpdate(active *activePromptState, updat
 	if sessionStateUpdate(kind) {
 		return p.emitSessionStateEvent(active, kind, event)
 	}
+	p.observeToolContent(event)
 	event = p.markToolEventPrechecked(event)
+	p.observeRepeatedCall(event)
 	if !p.emitToPrompt(active, event) {
 		p.dropIdleSessionUpdate(kind)
 	}

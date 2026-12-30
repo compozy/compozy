@@ -43,29 +43,31 @@ export function RoleRoutingFields({
 
   return (
     <>
-      <SettingsFieldRow
-        data-testid={`${testId}-agent`}
-        label={m.settings_providers_agent({}, { locale })}
-        help={m.settings_providers_route_to_a_catalog_agent_or_keep_the({}, { locale })}
-        description={
-          <RoleEffectiveHint
-            effective={vm.effective.agent ?? null}
-            emptyLabel={m.settings_providers_decided_when_the_role_runs({}, { locale })}
-          />
-        }
-        control={
-          <AgentCommandSelect
-            agents={options.agents}
-            value={vm.agent || null}
-            clearLabel={m.settings_providers_role_default({}, { locale })}
-            disabled={disabled}
-            fieldLabel={m.settings_providers_agent({}, { locale })}
-            className="w-64"
-            triggerTestId={`${testId}-agent-select`}
-            onChange={next => onAgentChange(next ?? "")}
-          />
-        }
-      />
+      {vm.role === "auto_title" ? (
+        <SettingsFieldRow
+          data-testid={`${testId}-agent`}
+          label={m.settings_providers_agent({}, { locale })}
+          help={m.settings_providers_route_to_a_catalog_agent_or_keep_the({}, { locale })}
+          description={
+            <RoleEffectiveHint
+              effective={vm.effective.agent ?? null}
+              emptyLabel={m.settings_providers_decided_when_the_role_runs({}, { locale })}
+            />
+          }
+          control={
+            <AgentCommandSelect
+              agents={options.agents}
+              value={vm.agent || null}
+              clearLabel={m.settings_providers_role_default({}, { locale })}
+              disabled={disabled}
+              fieldLabel={m.settings_providers_agent({}, { locale })}
+              className="w-64"
+              triggerTestId={`${testId}-agent-select`}
+              onChange={next => onAgentChange(next ?? "")}
+            />
+          }
+        />
+      ) : null}
       <SettingsFieldRow
         data-testid={`${testId}-runtime`}
         label={<span id={runtimeLabelId}>{m.settings_providers_model({}, { locale })}</span>}
@@ -97,10 +99,13 @@ export function RoleRoutingFields({
                 data-testid={`${testId}-runtime-clear`}
                 onClick={onClearRuntime}
               >
-                {m.settings_providers_clear_override({}, { locale })}
+                {vm.role === "auto_title"
+                  ? m.settings_providers_clear_override({}, { locale })
+                  : m.settings_providers_automatic({}, { locale })}
               </Button>
             ) : null}
             <RoleRuntimeSelector
+              backgroundRole={vm.role !== "auto_title"}
               value={vm.runtime}
               options={options}
               disabled={disabled}

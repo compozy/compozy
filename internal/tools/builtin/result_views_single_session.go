@@ -8,6 +8,8 @@ var singleResultSession = map[toolspkg.ToolID]SingleResultReason{
 	toolspkg.ToolIDSessionToolGrantRevoke:             SingleResultMinimal,
 	toolspkg.ToolIDSessionPanelList:                   SingleResultMinimal,
 	toolspkg.ToolIDSessionPanelRead:                   SingleResultCallerBounded,
+	toolspkg.ToolIDApprovalList:                       SingleResultMinimal,
+	toolspkg.ToolIDApprovalCancel:                     SingleResultMinimal,
 	toolspkg.ToolIDSessionApprove:                     SingleResultMinimal,
 	toolspkg.ToolIDSessionChanges:                     SingleResultContent,
 	toolspkg.ToolIDSessionClarifyAnswer:               SingleResultMinimal,

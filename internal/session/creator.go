@@ -12,6 +12,8 @@ import (
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
+const sessionCreatorKind = "session"
+
 // Creator separates display attribution from the trusted creation authority.
 type Creator struct {
 	StartedBy store.SessionStartedBy
@@ -61,7 +63,7 @@ func LocalCreator(ctx context.Context, reader interface {
 	}
 	return Creator{
 		StartedBy: store.SessionStartedBy{
-			Kind:        "session",
+			Kind:        sessionCreatorKind,
 			SessionID:   id,
 			WorkspaceID: info.WorkspaceID,
 			ProfileID:   info.ProfileID,

@@ -37,13 +37,13 @@ jest.mock("@/features/lock/app-lock-provider", () => ({
 }));
 
 const SIGNED_IN: SessionState = { status: "signed_in", session: fixtureSession };
-const CARD: NotificationTarget = {
+const CARD = {
   kind: "needs_you",
   computerId: "cmp_1",
   workspaceId: "ws_1",
   sessionId: "sess-1",
   requestId: "int-1",
-};
+} satisfies NotificationTarget;
 const CARD_ROUTE = {
   pathname: "/needs-you/request",
   params: { computer: "cmp_1", workspace: "ws_1", session: "sess-1", request: "int-1" },
@@ -129,6 +129,25 @@ describe("a tap on a notification", () => {
     mockContentVisible = true;
     await update();
     expect(mockNavigate.mock.calls).toEqual([[CARD_ROUTE, { withAnchor: true }]]);
+  });
+
+  it("Should keep one card when an operator taps another reminder for the same approval", async () => {
+    const requestId = "apr_29";
+    mockRoute = {
+      pathname: CARD_ROUTE.pathname,
+      params: { ...CARD_ROUTE.params, request: requestId },
+    };
+    const opens = createOpens({ ...CARD, requestId });
+    const { settle } = await renderCoordinator({ notifications: { opens } });
+    expect(opens.hasPending()).toBe(false);
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(mockDismissTo).not.toHaveBeenCalled();
+    opens.tap({ ...CARD, requestId: "apr_30" });
+    await settle();
+    expect(mockNavigate).toHaveBeenCalledWith(
+      { ...CARD_ROUTE, params: { ...CARD_ROUTE.params, request: "apr_30" } },
+      { withAnchor: true }
+    );
   });
 
   it.each(["finished", "reminder"] as const)(

@@ -44,6 +44,7 @@ const (
 	SettingsSectionPersona    SettingsSectionName = "persona"
 	SettingsSectionRoles      SettingsSectionName = "roles"
 	SettingsSectionSkills     SettingsSectionName = "skills"
+	SettingsSectionAlwaysOn   SettingsSectionName = "always-on"
 	SettingsSectionAutomation SettingsSectionName = "automation"
 
 	SettingsSectionWindowManager    SettingsSectionName = "window-manager"
@@ -73,6 +74,7 @@ const (
 	SettingsApplyTargetPersona    SettingsApplyTargetName = SettingsApplyTargetName(SettingsSectionPersona)
 	SettingsApplyTargetRoles      SettingsApplyTargetName = SettingsApplyTargetName(SettingsSectionRoles)
 	SettingsApplyTargetSkills     SettingsApplyTargetName = SettingsApplyTargetName(SettingsSectionSkills)
+	SettingsApplyTargetAlwaysOn   SettingsApplyTargetName = SettingsApplyTargetName(SettingsSectionAlwaysOn)
 	SettingsApplyTargetAutomation SettingsApplyTargetName = SettingsApplyTargetName(SettingsSectionAutomation)
 
 	SettingsApplyTargetWindowManager    SettingsApplyTargetName = SettingsApplyTargetName(SettingsSectionWindowManager)

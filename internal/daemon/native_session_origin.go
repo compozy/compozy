@@ -104,7 +104,7 @@ func nativeSessionMessageError(toolID toolspkg.ToolID, err error) error {
 }
 
 func nativeSessionPromptCaller(scope toolspkg.Scope, toolID toolspkg.ToolID) session.PromptCaller {
-	kind, id := "agent", firstNonEmpty(scope.AgentName, scope.SessionID)
+	kind, id := daemonAgentField, firstNonEmpty(scope.AgentName, scope.SessionID)
 	if remote := scope.RemoteCaller; remote != nil {
 		id = firstNonEmpty(remote.AgentName, remote.SessionID)
 	} else if nativeHumanOperator(scope) {

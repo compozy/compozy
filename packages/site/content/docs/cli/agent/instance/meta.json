@@ -10,6 +10,7 @@
         "check-ins",
         "clear-main",
         "create",
+        "decisions",
         "dismiss",
         "ensure-main",
         "list",
@@ -24,7 +25,13 @@
         "snooze",
         "unarchive",
         "unsnooze",
+        "always-ask",
+        "auto-memory",
         "checks",
-        "skill-auto-approve"
+        "follow-ups",
+        "operations",
+        "proposal-kinds",
+        "skill-auto-approve",
+        "suspicious-content"
     ]
 }

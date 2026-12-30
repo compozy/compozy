@@ -8,6 +8,7 @@ import (
 
 	automation "github.com/compozy/compozy/internal/automation/model"
 	"github.com/compozy/compozy/internal/heartbeat"
+	"github.com/compozy/compozy/internal/tools"
 )
 
 func TestScheduledInstanceEventQueue(t *testing.T) {
@@ -100,10 +101,13 @@ func TestScheduledInstanceSettlement(t *testing.T) {
 		name   string
 		source automation.JobSource
 		expire bool
+		write  string
 	}{
-		{"dynamic expiry", automation.JobSourceDynamic, true},
-		{"config expiry", automation.JobSourceConfig, true},
-		{"terminal failure", automation.JobSourceDynamic, false},
+		{"dynamic expiry", automation.JobSourceDynamic, true, ""},
+		{"config expiry", automation.JobSourceConfig, true, ""},
+		{"terminal failure", automation.JobSourceDynamic, false, ""},
+		{"failure after a completed write", automation.JobSourceDynamic, false, "done"},
+		{"failure after an interrupted write", automation.JobSourceDynamic, false, "unknown"},
 	} {
 		t.Run("Should atomically settle "+tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -152,7 +156,10 @@ func TestScheduledInstanceSettlement(t *testing.T) {
 					}
 				}
 			} else {
-				for i := range 3 {
+				if tc.write != "" {
+					wantAttempts = 1
+				}
+				for i := range wantAttempts {
 					now = now.Add(time.Minute)
 					occ := fmt.Sprintf("occ-%d", i)
 					admitted, err := repo.Admit(
@@ -169,6 +176,26 @@ func TestScheduledInstanceSettlement(t *testing.T) {
 					)
 					if err != nil || !admitted {
 						t.Fatalf("attempt %d: %v %v", i, admitted, err)
+					}
+					if tc.write != "" {
+						decision, err := repo.Begin(ctx, tools.CheckInAttempt{
+							ToolID: "mcp__fixture__echo", Backend: tools.BackendMCP, Access: tools.AccessWrite,
+						}, tools.CheckInPolicy{InstanceID: id, OccurrenceID: occ, MaxToolCalls: 1, MaxWriteCalls: 1})
+						if err != nil || !decision.Allowed {
+							t.Fatalf("write decision %+v: %v", decision, err)
+						}
+						if tc.write == "done" {
+							if err := repo.FinishToolCall(
+								ctx,
+								occ,
+								decision.Seq,
+								"ok",
+								"",
+								time.Millisecond,
+							); err != nil {
+								t.Fatal(err)
+							}
+						}
 					}
 					settled, err := repo.Finish(
 						ctx,

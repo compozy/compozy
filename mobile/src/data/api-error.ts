@@ -14,6 +14,7 @@ export class ComputerApiError extends Error {
   readonly code: string | null;
   /** The request field that the computer refused. */
   readonly field: string | null;
+  readonly terminalApproval?: { approval_status: string; edited?: boolean; decided_by?: string };
   /** `provider_error` of the answer: the text of the agent's provider, when it sent one. */
   readonly providerError: string | null;
   /**
@@ -25,6 +26,7 @@ export class ComputerApiError extends Error {
   constructor(input: {
     status: number;
     field?: string | null;
+    terminalApproval?: ComputerApiError["terminalApproval"];
     code?: string | null;
     message?: string;
     providerError?: string | null;
@@ -33,6 +35,7 @@ export class ComputerApiError extends Error {
     this.name = "ComputerApiError";
     this.status = input.status;
     this.field = input.field ?? null;
+    this.terminalApproval = input.terminalApproval;
     this.code =
       input.status > 0 && !input.providerError && missingWorktreeError(input.message)
         ? "worktree_missing"

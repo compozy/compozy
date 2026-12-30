@@ -25,11 +25,16 @@ import {
 import { formatSnoozedUntilLabel } from "@/systems/agent/lib/proposal-snooze";
 import { profileSpriteUrl } from "@/systems/profiles/lib/profile-identity";
 
+import { useVisibleProposal } from "../../../hooks/use-visible-proposal";
 import type { ActiveProposalDisposition } from "../../../lib/session-report";
 import type { ReportAgent } from "../../../lib/session-report-identity";
 import { ProposalSnoozeMenu } from "../proposal-snooze-menu";
 
 export interface ProposalChoice {
+  proposalIndex?: number;
+  impression?: { id: string; record: () => void };
+  fact?: string;
+  actionText?: string;
   title: string;
   body: string;
   /** Ran without a pick: the declared action it ran as. Such a choice offers no Pick. */
@@ -63,11 +68,29 @@ function Face({
   );
 }
 
+function PendingChoice({ choice, children }: { choice: ProposalChoice; children: ReactNode }) {
+  const visible = useVisibleProposal(
+    choice.impression?.id ?? choice.title,
+    choice.impression?.record
+  );
+  return (
+    <div className="flex flex-col gap-1.5" ref={visible}>
+      {children}
+    </div>
+  );
+}
+
 function ChoiceText({ choice }: { choice: ProposalChoice }) {
   return (
     <span className="flex min-w-0 flex-[1_1_10rem] flex-col gap-0.5 wrap-anywhere">
       <span className="text-item-title font-medium text-fg-strong">{choice.title}</span>
+      {choice.fact && choice.fact !== choice.body ? (
+        <span className="text-small-body text-muted-foreground">{choice.fact}</span>
+      ) : null}
       <span className="text-small-body text-muted-foreground">{choice.body}</span>
+      {choice.actionText && choice.actionText !== choice.title ? (
+        <span className="text-small-body text-fg">{choice.actionText}</span>
+      ) : null}
       {choice.note ? <span className="text-small-body text-warning">{choice.note}</span> : null}
     </span>
   );
@@ -224,7 +247,8 @@ export function ShoulderTap({
         </div>
         {source}
         <ChoiceList className="mt-0 gap-1.5">
-          {choices.map((choice, index) => {
+          {choices.map((choice, position) => {
+            const index = choice.proposalIndex ?? position;
             if (choice.autoAccepted) {
               return <AutoAcceptedChoice choice={choice} index={index} key={choice.title} />;
             }
@@ -252,7 +276,7 @@ export function ShoulderTap({
               );
             }
             return (
-              <div className="flex flex-col gap-1.5" key={choice.title}>
+              <PendingChoice choice={choice} key={choice.impression?.id ?? choice.title}>
                 <ChoiceRow
                   aria-busy={picking === index || undefined}
                   className="group/choice min-h-0 gap-3 rounded-lg bg-card px-3.5 py-3 shadow-card"
@@ -294,7 +318,7 @@ export function ShoulderTap({
                     ) : null}
                   </div>
                 ) : null}
-              </div>
+              </PendingChoice>
             );
           })}
         </ChoiceList>

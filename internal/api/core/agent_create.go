@@ -181,6 +181,7 @@ type createAgentDefinitionTarget struct {
 func (target *createAgentDefinitionTarget) prepareNewAgent(
 	draft *compozyconfig.AgentDefinitionDraft, home compozyconfig.HomePaths, profileName string,
 ) error {
+	draft.Permissions = string(compozyconfig.NewAgentPermissions(draft.Kind, draft.Permissions, ""))
 	if err := compozyconfig.ValidateAgentAppearanceForKind(draft.Appearance, draft.Kind); err != nil {
 		return errors.Join(compozyconfig.ErrInvalidAgentDefinition, err)
 	}

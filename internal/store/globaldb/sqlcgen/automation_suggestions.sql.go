@@ -10,6 +10,37 @@ import (
 	"database/sql"
 )
 
+const acceptAutomationSuggestionJob = `-- name: AcceptAutomationSuggestionJob :execrows
+UPDATE automation_suggestions
+SET status = 'accepted', resolved_at = ?1, payload = ?2
+WHERE profile_id = ?3 AND workspace_id IS ?4
+  AND id = ?5 AND created_at = ?6 AND status = 'pending'
+`
+
+type AcceptAutomationSuggestionJobParams struct {
+	ResolvedAt  sql.NullString `json:"resolved_at"`
+	Payload     string         `json:"payload"`
+	ProfileID   string         `json:"profile_id"`
+	WorkspaceID sql.NullString `json:"workspace_id"`
+	ID          string         `json:"id"`
+	CreatedAt   string         `json:"created_at"`
+}
+
+func (q *Queries) AcceptAutomationSuggestionJob(ctx context.Context, arg AcceptAutomationSuggestionJobParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, acceptAutomationSuggestionJob,
+		arg.ResolvedAt,
+		arg.Payload,
+		arg.ProfileID,
+		arg.WorkspaceID,
+		arg.ID,
+		arg.CreatedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const countPendingAutomationSuggestions = `-- name: CountPendingAutomationSuggestions :one
 SELECT COUNT(*) FROM automation_suggestions
 WHERE profile_id = ?1
@@ -28,8 +59,48 @@ func (q *Queries) CountPendingAutomationSuggestions(ctx context.Context, arg Cou
 	return count, err
 }
 
+const deleteHiddenAutomationStarter = `-- name: DeleteHiddenAutomationStarter :execrows
+DELETE FROM automation_suggestions
+WHERE automation_suggestions.profile_id = ?1 AND automation_suggestions.workspace_id IS ?2
+  AND automation_suggestions.id = ?3 AND dedup_key = ?4
+  AND source = 'catalog' AND status = 'pending' AND resolved_at IS NULL
+  AND json_array_length(evidence_json) = 0
+  AND EXISTS (
+    SELECT 1 FROM automation_jobs
+      WHERE automation_jobs.profile_id = ?1 AND automation_jobs.workspace_id IS ?2
+    UNION ALL
+    SELECT 1 FROM automation_triggers
+      WHERE automation_triggers.profile_id = ?1 AND automation_triggers.workspace_id IS ?2
+    UNION ALL
+    SELECT 1 FROM resource_records
+      WHERE kind IN ('automation.job', 'automation.trigger')
+        AND json_extract(spec_json, '$.profile_id') = ?1
+        AND json_extract(spec_json, '$.workspace_id') IS ?2
+  )
+`
+
+type DeleteHiddenAutomationStarterParams struct {
+	ProfileID   string         `json:"profile_id"`
+	WorkspaceID sql.NullString `json:"workspace_id"`
+	ID          string         `json:"id"`
+	DedupKey    string         `json:"dedup_key"`
+}
+
+func (q *Queries) DeleteHiddenAutomationStarter(ctx context.Context, arg DeleteHiddenAutomationStarterParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteHiddenAutomationStarter,
+		arg.ProfileID,
+		arg.WorkspaceID,
+		arg.ID,
+		arg.DedupKey,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getAutomationSuggestion = `-- name: GetAutomationSuggestion :one
-SELECT id, profile_id, workspace_id, source, dedup_key, status, payload, created_at, resolved_at
+SELECT id, profile_id, workspace_id, source, dedup_key, status, payload, created_at, resolved_at, evidence_json
 FROM automation_suggestions
 WHERE profile_id = ?1
   AND workspace_id IS ?2 AND id = ?3
@@ -54,12 +125,13 @@ func (q *Queries) GetAutomationSuggestion(ctx context.Context, arg GetAutomation
 		&i.Payload,
 		&i.CreatedAt,
 		&i.ResolvedAt,
+		&i.EvidenceJson,
 	)
 	return i, err
 }
 
 const getAutomationSuggestionByDedupKey = `-- name: GetAutomationSuggestionByDedupKey :one
-SELECT id, profile_id, workspace_id, source, dedup_key, status, payload, created_at, resolved_at
+SELECT id, profile_id, workspace_id, source, dedup_key, status, payload, created_at, resolved_at, evidence_json
 FROM automation_suggestions
 WHERE profile_id = ?1
   AND workspace_id IS ?2 AND dedup_key = ?3
@@ -84,6 +156,7 @@ func (q *Queries) GetAutomationSuggestionByDedupKey(ctx context.Context, arg Get
 		&i.Payload,
 		&i.CreatedAt,
 		&i.ResolvedAt,
+		&i.EvidenceJson,
 	)
 	return i, err
 }
@@ -91,24 +164,25 @@ func (q *Queries) GetAutomationSuggestionByDedupKey(ctx context.Context, arg Get
 const insertAutomationSuggestion = `-- name: InsertAutomationSuggestion :exec
 INSERT INTO automation_suggestions (
   profile_id,
-  id, workspace_id, source, dedup_key, status, payload, created_at, resolved_at
+  id, workspace_id, source, dedup_key, status, payload, created_at, resolved_at, evidence_json
 ) VALUES (
   ?1,
   ?2, ?3, ?4, ?5,
-  ?6, ?7, ?8, ?9
+  ?6, ?7, ?8, ?9, ?10
 )
 `
 
 type InsertAutomationSuggestionParams struct {
-	ProfileID   string         `json:"profile_id"`
-	ID          string         `json:"id"`
-	WorkspaceID sql.NullString `json:"workspace_id"`
-	Source      string         `json:"source"`
-	DedupKey    string         `json:"dedup_key"`
-	Status      string         `json:"status"`
-	Payload     string         `json:"payload"`
-	CreatedAt   string         `json:"created_at"`
-	ResolvedAt  sql.NullString `json:"resolved_at"`
+	ProfileID    string         `json:"profile_id"`
+	ID           string         `json:"id"`
+	WorkspaceID  sql.NullString `json:"workspace_id"`
+	Source       string         `json:"source"`
+	DedupKey     string         `json:"dedup_key"`
+	Status       string         `json:"status"`
+	Payload      string         `json:"payload"`
+	CreatedAt    string         `json:"created_at"`
+	ResolvedAt   sql.NullString `json:"resolved_at"`
+	EvidenceJson string         `json:"evidence_json"`
 }
 
 func (q *Queries) InsertAutomationSuggestion(ctx context.Context, arg InsertAutomationSuggestionParams) error {
@@ -122,12 +196,13 @@ func (q *Queries) InsertAutomationSuggestion(ctx context.Context, arg InsertAuto
 		arg.Payload,
 		arg.CreatedAt,
 		arg.ResolvedAt,
+		arg.EvidenceJson,
 	)
 	return err
 }
 
 const listAcceptedAutomationSuggestionsAllProfiles = `-- name: ListAcceptedAutomationSuggestionsAllProfiles :many
-SELECT id, profile_id, workspace_id, source, dedup_key, status, payload, created_at, resolved_at
+SELECT id, profile_id, workspace_id, source, dedup_key, status, payload, created_at, resolved_at, evidence_json
 FROM automation_suggestions
 WHERE status = 'accepted'
 ORDER BY created_at ASC, id ASC
@@ -152,6 +227,7 @@ func (q *Queries) ListAcceptedAutomationSuggestionsAllProfiles(ctx context.Conte
 			&i.Payload,
 			&i.CreatedAt,
 			&i.ResolvedAt,
+			&i.EvidenceJson,
 		); err != nil {
 			return nil, err
 		}
@@ -167,7 +243,7 @@ func (q *Queries) ListAcceptedAutomationSuggestionsAllProfiles(ctx context.Conte
 }
 
 const listAutomationSuggestions = `-- name: ListAutomationSuggestions :many
-SELECT id, profile_id, workspace_id, source, dedup_key, status, payload, created_at, resolved_at
+SELECT id, profile_id, workspace_id, source, dedup_key, status, payload, created_at, resolved_at, evidence_json
 FROM automation_suggestions
 WHERE profile_id = ?1
   AND workspace_id IS ?2
@@ -200,6 +276,7 @@ func (q *Queries) ListAutomationSuggestions(ctx context.Context, arg ListAutomat
 			&i.Payload,
 			&i.CreatedAt,
 			&i.ResolvedAt,
+			&i.EvidenceJson,
 		); err != nil {
 			return nil, err
 		}
@@ -215,7 +292,7 @@ func (q *Queries) ListAutomationSuggestions(ctx context.Context, arg ListAutomat
 }
 
 const listAutomationSuggestionsAggregate = `-- name: ListAutomationSuggestionsAggregate :many
-SELECT id, profile_id, workspace_id, source, dedup_key, status, payload, created_at, resolved_at
+SELECT id, profile_id, workspace_id, source, dedup_key, status, payload, created_at, resolved_at, evidence_json
 FROM automation_suggestions
 WHERE (?1 OR profile_id = ?2)
 AND (CAST(?3 AS TEXT) = '' OR status = CAST(?3 AS TEXT))
@@ -247,6 +324,7 @@ func (q *Queries) ListAutomationSuggestionsAggregate(ctx context.Context, arg Li
 			&i.Payload,
 			&i.CreatedAt,
 			&i.ResolvedAt,
+			&i.EvidenceJson,
 		); err != nil {
 			return nil, err
 		}
@@ -262,7 +340,7 @@ func (q *Queries) ListAutomationSuggestionsAggregate(ctx context.Context, arg Li
 }
 
 const listAutomationSuggestionsAllProfiles = `-- name: ListAutomationSuggestionsAllProfiles :many
-SELECT id, profile_id, workspace_id, source, dedup_key, status, payload, created_at, resolved_at
+SELECT id, profile_id, workspace_id, source, dedup_key, status, payload, created_at, resolved_at, evidence_json
 FROM automation_suggestions
 WHERE workspace_id IS ?1
   AND (CAST(?2 AS TEXT) = '' OR status = CAST(?2 AS TEXT))
@@ -293,6 +371,7 @@ func (q *Queries) ListAutomationSuggestionsAllProfiles(ctx context.Context, arg 
 			&i.Payload,
 			&i.CreatedAt,
 			&i.ResolvedAt,
+			&i.EvidenceJson,
 		); err != nil {
 			return nil, err
 		}
@@ -305,6 +384,102 @@ func (q *Queries) ListAutomationSuggestionsAllProfiles(ctx context.Context, arg 
 		return nil, err
 	}
 	return items, nil
+}
+
+const listSuggestionSchedulePrompts = `-- name: ListSuggestionSchedulePrompts :many
+SELECT prompt FROM automation_jobs
+WHERE profile_id = ?1 AND workspace_id IS ?2
+  AND schedule IS NOT NULL
+UNION ALL
+SELECT CAST(json_extract(spec_json, '$.prompt') AS TEXT) FROM resource_records
+WHERE kind = 'automation.job' AND json_extract(spec_json, '$.profile_id') = ?1
+  AND json_extract(spec_json, '$.workspace_id') IS ?2
+  AND json_extract(spec_json, '$.schedule') IS NOT NULL
+`
+
+type ListSuggestionSchedulePromptsParams struct {
+	ProfileID   string         `json:"profile_id"`
+	WorkspaceID sql.NullString `json:"workspace_id"`
+}
+
+func (q *Queries) ListSuggestionSchedulePrompts(ctx context.Context, arg ListSuggestionSchedulePromptsParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listSuggestionSchedulePrompts, arg.ProfileID, arg.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var prompt string
+		if err := rows.Scan(&prompt); err != nil {
+			return nil, err
+		}
+		items = append(items, prompt)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const markSuggestionRecovered = `-- name: MarkSuggestionRecovered :exec
+UPDATE automation_suggestions SET payload = ?1
+WHERE profile_id = ?2 AND workspace_id IS ?3
+  AND id = ?4 AND created_at = ?5 AND status = 'accepted'
+`
+
+type MarkSuggestionRecoveredParams struct {
+	Payload     string         `json:"payload"`
+	ProfileID   string         `json:"profile_id"`
+	WorkspaceID sql.NullString `json:"workspace_id"`
+	ID          string         `json:"id"`
+	CreatedAt   string         `json:"created_at"`
+}
+
+func (q *Queries) MarkSuggestionRecovered(ctx context.Context, arg MarkSuggestionRecoveredParams) error {
+	_, err := q.db.ExecContext(ctx, markSuggestionRecovered,
+		arg.Payload,
+		arg.ProfileID,
+		arg.WorkspaceID,
+		arg.ID,
+		arg.CreatedAt,
+	)
+	return err
+}
+
+const reopenAutomationSuggestion = `-- name: ReopenAutomationSuggestion :execrows
+UPDATE automation_suggestions
+SET status = 'pending', created_at = ?1, resolved_at = NULL,
+    payload = ?2, evidence_json = ?3
+WHERE profile_id = ?4 AND workspace_id IS ?5
+  AND id = ?6 AND source = 'usage' AND status = 'dismissed'
+`
+
+type ReopenAutomationSuggestionParams struct {
+	CreatedAt    string         `json:"created_at"`
+	Payload      string         `json:"payload"`
+	EvidenceJson string         `json:"evidence_json"`
+	ProfileID    string         `json:"profile_id"`
+	WorkspaceID  sql.NullString `json:"workspace_id"`
+	ID           string         `json:"id"`
+}
+
+func (q *Queries) ReopenAutomationSuggestion(ctx context.Context, arg ReopenAutomationSuggestionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, reopenAutomationSuggestion,
+		arg.CreatedAt,
+		arg.Payload,
+		arg.EvidenceJson,
+		arg.ProfileID,
+		arg.WorkspaceID,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const resolveAutomationSuggestion = `-- name: ResolveAutomationSuggestion :execrows

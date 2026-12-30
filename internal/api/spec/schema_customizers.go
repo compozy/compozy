@@ -20,6 +20,13 @@ const (
 )
 
 var schemaCustomizers = map[reflect.Type]func(*openapi3.Schema){
+	reflect.TypeFor[contract.SuspiciousContentReleaseRequest](): func(schema *openapi3.Schema) {
+		customizeClosedObjectSchema(schema)
+		setStringEnum(schema.Properties["decision"].Value, []string{"release", "dismiss"})
+	},
+	reflect.TypeFor[contract.SuspiciousContentItem](): func(schema *openapi3.Schema) {
+		setStringEnum(schema.Properties["state"].Value, []string{"held", "released", "dismissed"})
+	},
 	reflect.TypeFor[contract.SessionMessagePayload](): func(schema *openapi3.Schema) {
 		schema.Properties["id"].Value.Pattern = "^rcpt_[0-9a-f]{32}$"
 		setStringEnum(schema.Properties["kind"].Value, []string{"message", "answer", "file"})
@@ -97,8 +104,9 @@ var schemaCustomizers = map[reflect.Type]func(*openapi3.Schema){
 	reflect.TypeFor[contract.TriageRemediation](): func(schema *openapi3.Schema) {
 		setStringEnum(schema.Properties["code"].Value, []string{"triage_unsupported", "triage_config_unavailable"})
 	},
-	reflect.TypeFor[contract.AgentInstanceDailyBudgetInput](): customizeAgentInstanceDailyBudgetInputSchema,
-	reflect.TypeFor[contract.PromptOriginMeta]():              customizePromptOriginSchema,
+	reflect.TypeFor[contract.AgentInstanceMonthlyBudgetInput](): customizeAgentInstanceDailyBudgetInputSchema,
+	reflect.TypeFor[contract.AgentInstanceDailyBudgetInput]():   customizeAgentInstanceDailyBudgetInputSchema,
+	reflect.TypeFor[contract.PromptOriginMeta]():                customizePromptOriginSchema,
 	reflect.TypeFor[contract.PromptStreamChunk](): func(schema *openapi3.Schema) {
 		schema.WithAnyAdditionalProperties()
 	},

@@ -2,6 +2,8 @@ import type { RolesStatusResponse, SettingsRolesSection } from "../types";
 
 /** Editable `[roles]` section — defaults preserving current runtime behavior. */
 export const settingsRolesConfigFixture: SettingsRolesSection["config"] = {
+  action_review: { enabled: true, provider: "", model: "", reasoning_effort: "" },
+  background: { enabled: true, provider: "", model: "", reasoning_effort: "" },
   auto_title: {
     acp_options: [],
     agent: "",
@@ -40,6 +42,20 @@ export const rolesStatusFixture: RolesStatusResponse = {
       provenance: { enabled: "default", fallback_chain: "default" },
       diagnostics: [],
     },
+    ...["action_review", "background"].map(role => ({
+      role,
+      enabled: true,
+      resolution_mode: "inherit" as const,
+      agent: null,
+      provider: "openai",
+      model: "gpt-5",
+      reasoning_effort: null,
+      speed: null,
+      acp_options: [],
+      fallback_chain: [],
+      provenance: { enabled: "default" },
+      diagnostics: [],
+    })),
   ],
 };
 

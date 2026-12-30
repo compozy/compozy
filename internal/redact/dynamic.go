@@ -454,7 +454,9 @@ func (r *dynamicSecretRegistry) withCurrentSnapshot(check func(*SecretSnapshot))
 }
 
 // SecretFingerprint identifies the current continuous registrations without exposing their values.
-func SecretFingerprint() [sha256.Size]byte { return RegisteredSecretSnapshot().fingerprint }
+func SecretFingerprint() [sha256.Size]byte {
+	return RegisteredSecretSnapshot().RegistrationFingerprint()
+}
 
 // RegistrationFingerprint identifies the continuous registrations of this snapshot.
 func (s *SecretSnapshot) RegistrationFingerprint() [sha256.Size]byte { return s.fingerprint }

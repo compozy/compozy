@@ -62,6 +62,7 @@ func (s *Scheduler) claimScheduledJob(
 		nextRun = nextRunAfter(job, scheduledAt, s.location)
 	}
 	claim := SchedulerClaim{
+		ActRevision:         actRevision(job),
 		WorkspaceID:         job.WorkspaceID,
 		ProfileID:           job.ProfileID,
 		JobID:               job.ID,

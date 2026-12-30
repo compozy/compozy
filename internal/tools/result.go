@@ -43,6 +43,7 @@ const (
 
 // ToolResult is the canonical result envelope for all backends.
 type ToolResult struct {
+	CachedOperation    bool                       `json:"-"`
 	EffectiveToolID    ToolID                     `json:"-"`
 	RequiresStructured bool                       `json:"-"`
 	Component          *ToolComponentBinding      `json:"-"`

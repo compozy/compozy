@@ -24,6 +24,7 @@ export type RequestRouteParams = {
   workspace: string;
   session: string;
   request: string;
+  edit?: string;
 };
 
 export default function RequestRoute() {
@@ -38,11 +39,12 @@ export default function RequestRoute() {
       workspace={workspace}
       session={session}
       request={request}
+      edit={params.edit}
     />
   );
 }
 
-function InteractionRoute({ computer, workspace, session, request }: RequestRouteParams) {
+function InteractionRoute({ computer, workspace, session, request, edit }: RequestRouteParams) {
   const router = useRouter();
   const { decide, answer, setDraft } = useAnswerActions();
   const { lookup, retry } = useRequest({
@@ -54,6 +56,7 @@ function InteractionRoute({ computer, workspace, session, request }: RequestRout
   return (
     <RequestScreen
       lookup={lookup}
+      startEditing={edit === "1"}
       onRetry={retry}
       onDecide={(entry, decision) => void decide(entry, decision)}
       onAnswer={(entry, value) => void answer(entry, value)}

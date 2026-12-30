@@ -2,7 +2,6 @@ package globaldb
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
@@ -97,25 +96,24 @@ func admitOwnedDailyBudgetTurn(
 		(row.PauseReason == dailyBudgetPauseReason || row.PauseReason == dailyBudgetRecoveryPauseReason) {
 		return false, nil, nil
 	}
+	if allowed, err := assessMonthlyBudgets(ctx, q, row, now); err != nil || !allowed {
+		return false, nil, err
+	}
 	latched, err := q.CountLatchedAgentInstanceBudgetPauses(ctx, owner.InstanceID)
 	if err != nil || latched > 0 {
 		return false, nil, err
 	}
-	limitsRow, err := q.GetAgentInstanceDailyBudgetLimits(ctx, owner.InstanceID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return true, nil, nil
+	limits, configured, err := turnBudgetLimits(ctx, q, row.ID)
+	if err != nil || !configured {
+		return err == nil, nil, err
 	}
-	if err != nil {
-		return false, nil, fmt.Errorf("store: read daily budget admission limits: %w", err)
+	allowed, trip, err := admitConfiguredDailyBudgetTurn(ctx, q, row, limits, now)
+	if err != nil || !allowed {
+		return allowed, trip, err
 	}
-	limits, err := decodeInstanceDailyBudgetLimits(limitsRow)
-	if err != nil {
-		return false, nil, err
-	}
-	if limits.Tokens == nil && limits.USD == nil {
-		return true, nil, nil
-	}
-	return admitConfiguredDailyBudgetTurn(ctx, q, row, limits, now)
+	// A peer's uncertain spend must not latch a daily pause on this agent.
+	uncertain, err := uncertainMonthlySpend(ctx, q, row.ProfileID, row.ID, now)
+	return !uncertain && err == nil, nil, err
 }
 
 func admitConfiguredDailyBudgetTurn(
@@ -130,7 +128,7 @@ func admitConfiguredDailyBudgetTurn(
 		return false, nil, err
 	}
 	if generation != 0 {
-		if row.State == "active" {
+		if row.State == instanceStateActive {
 			return pauseDailyBudgetTurn(ctx, q, row.ID, dailyBudgetRecoveryPauseReason, now)
 		}
 		if row.State == goalStatusPaused {
@@ -146,6 +144,9 @@ func admitConfiguredDailyBudgetTurn(
 		return holdDailyBudgetTurn(ctx, q, row, now)
 	}
 
+	if limits.Tokens == nil && limits.USD == nil {
+		return true, nil, nil
+	}
 	usage, err := readDailyBudgetUsage(ctx, q, row.ProfileID, row.ID, store.LocalDay(now))
 	if err != nil {
 		return false, nil, err
@@ -167,7 +168,7 @@ func holdDailyBudgetTurn(
 	// exemption. When their budget is exhausted, the budget pause must also
 	// latch durably; otherwise that exemption dispatches again after midnight
 	// without the required operator action.
-	if row.State != "active" && row.State != goalStatusPaused {
+	if row.State != instanceStateActive && row.State != goalStatusPaused {
 		return false, nil, nil
 	}
 	if row.State == goalStatusPaused {

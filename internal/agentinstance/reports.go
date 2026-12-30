@@ -109,12 +109,14 @@ func (r ReportInput) Validate() error {
 	switch r.Kind {
 	case ReportKindProposal:
 		return validateReportProposals(fields)
-	case "failure", "activity":
+	case "repeat_stopped":
+		required = []string{sessionIDKey, "turn_id", reasonKey, "detail"}
+	case "failure", "activity", "delivery_unchecked":
 		required = []string{reasonKey, "detail"}
 	case "approval_expired":
-		required = []string{"session_id", "tool", "expired_by"}
+		required = []string{sessionIDKey, "tool", "expired_by"}
 	case "interrupted":
-		required = []string{"session_id", "cause"}
+		required = []string{sessionIDKey, "cause"}
 	case "rotation_failed", "rotation_deferred":
 		required = []string{reasonKey, "since"}
 	default:
@@ -166,4 +168,7 @@ func validateReportProposals(fields map[string]jsontext.Value) error {
 }
 
 // reasonKey is the "reason" field of a report payload and of a skill log record.
-const reasonKey = "reason"
+const (
+	reasonKey    = "reason"
+	sessionIDKey = "session_id"
+)

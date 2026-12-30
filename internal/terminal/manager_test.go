@@ -7322,3 +7322,367 @@ func TestCredentialProcessDelivery(t *testing.T) {
 		}
 	})
 }
+
+func TestInspectionCatalog(t *testing.T) {
+	t.Parallel()
+	t.Run("Should accept each read shape and reject unknown flags", func(t *testing.T) {
+		t.Parallel()
+		commands := []string{
+			"ls -lah",
+			"pwd",
+			"cat -n README.md",
+			"head -n 20",
+			"head --lines=20 file",
+			"tail --lines=20 file",
+			"rg --max-count=5 needle",
+			"git log --max-count=5",
+			"git diff --unified=3",
+			"tail -10",
+			"wc -l",
+			"stat README.md",
+			"file README.md",
+			"which git",
+			"tree -L 2",
+			"rg -n needle src",
+			"rg --glob=*.go -tgo -e -foo src",
+			"find . -mtime -7",
+			"cut -d: -f1",
+			"sort -k2 -t:",
+			"git blame -L1,10 main.go",
+			"gh pr view https://github.com/team/repo/pull/2 --json=number,title",
+			"gh pr view 2 --json title --jq .title",
+			"go version",
+			"grep -ri needle src",
+			"find . -type f -name *.go",
+			"jq -r .name package.json",
+			"sort -u",
+			"uniq -c",
+			"cut -d , -f 1",
+			"git status --short",
+			"git diff --cached",
+			"git log --oneline -n 3",
+			"git show HEAD",
+			"git branch --list",
+			"git rev-parse --show-toplevel",
+			"git blame README.md",
+			"git ls-files --cached",
+			"git --version",
+			"node --version",
+		}
+		for _, noun := range []string{"pr", "issue", "run"} {
+			for _, verb := range []string{"view", "list", "status"} {
+				commands = append(commands, "gh "+noun+" "+verb)
+			}
+		}
+		for _, command := range commands {
+			argv := strings.Fields(command)
+			if !inspectionShape(argv[0], argv, nil) || inspectionShape(argv[0], append(argv, "--unrecognized"), nil) {
+				t.Errorf("unexpected flag policy for %q", command)
+			}
+		}
+	})
+	t.Run("Should reject actions and match only one exact project pattern", func(t *testing.T) {
+		t.Parallel()
+		patterns := [][]string{{"make", "-n", "*"}}
+		if !inspectionShape("make", []string{"make", "-n", "docs"}, patterns) {
+			t.Fatal("project pattern did not match")
+		}
+		for _, command := range []string{
+			"make docs", "make -n docs extra", "make -n --eval=run", "rg --pre run needle", "rg -g -- --pre run",
+			"sort -rt / file", "head --lines=", "tail --lines=abc", "git log --max-count=5x", "git diff --unified=-2",
+			"rg --glob", "grep -e", "cut -d", "sort -k", "find . -mtime -7 -delete", "git blame -L", "gh issue list --repo", "go version -m file",
+			"find . -delete", "find . -exec run", "find . -- -delete", "jq -f script", "sort -o target", "uniq src dst", "tree -o file",
+			"git branch new", "git branch --list -D main", "git diff --output=file", "git -c diff.external=run diff", "gh pr merge", "gh issue view --web", "gh pr view --jq",
+		} {
+			argv := strings.Fields(command)
+			if inspectionShape(argv[0], argv, patterns) {
+				t.Errorf("accepted %q", command)
+			}
+		}
+	})
+	t.Run("Should accept specific operator commands without expanding their verbs", func(t *testing.T) {
+		t.Parallel()
+		patterns := [][]string{
+			{"git", "stash", "list"}, {"gh", "repo", "view", "*"}, {"git", "*"}, {"gh", "pr", "*"},
+		}
+		for _, command := range []string{"git stash list", "gh repo view org/project"} {
+			argv := strings.Fields(command)
+			if inspectionShape(argv[0], argv, nil) || !inspectionShape(argv[0], argv, patterns) {
+				t.Errorf("operator pattern did not enable %q", command)
+			}
+		}
+		for _, command := range []string{
+			"git push", "git stash drop", "git stash list --bad", "gh pr merge", "gh repo view --web",
+		} {
+			argv := strings.Fields(command)
+			if inspectionShape(argv[0], argv, patterns) {
+				t.Errorf("operator pattern enabled %q", command)
+			}
+		}
+	})
+	t.Run("Should keep only documented aliases for installed binaries", func(t *testing.T) {
+		t.Parallel()
+		if !inspectionBinaryName("python3", "python3.13") || !inspectionBinaryName("which", "which.debianutils") ||
+			inspectionBinaryName("python3", "python3.sh") ||
+			inspectionBinaryName("cat", "sh") {
+			t.Fatal("Unexpected binary alias")
+		}
+	})
+	t.Run("Should distinguish literal search patterns from file operands", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		roots := []string{root}
+		for _, command := range []string{`grep "foo|bar" src`, `grep 'func \w+' internal`, "git diff HEAD~1"} {
+			if ok, reason := ClassifyInspection(command, root, roots, nil); !ok {
+				t.Errorf("rejected %q: %s", command, reason)
+			}
+		}
+		request := ExecRequest{Command: "grep", Cwd: root, Args: []string{"-E", "foo|bar", "src"}}
+		if got := ClassifyExec(request, roots, nil); got.Reason != ApprovalInspection {
+			t.Fatalf("structured search: %+v", got)
+		}
+		for _, argv := range [][]string{
+			{"rg", "--glob=*.go", "-tgo", "-e", "-foo", "src"},
+			{"rg", "https://example.com", "src"},
+			{"grep", "-e", "-needle", "src"},
+			{"find", ".", "-mtime", "-7", "-name", "*.go"},
+			{"cut", "-d", " ", "-f1", "file"},
+			{"jq", ".. | .foo?", "data.json"},
+			{"gh", "pr", "view", "https://github.com/team/repo/pull/2", "--json=number,title"},
+		} {
+			if !inspectionShape(argv[0], argv, nil) {
+				t.Fatalf("unexpected shape: %q", argv)
+			}
+			operands := inspectionOperands(argv[0], argv)
+			if ClassifyArgv(operands, nil).Reason != commandReasonApprovalRequired {
+				t.Fatalf("unexpected classification: %q", argv)
+			}
+			for _, arg := range operands[1:] {
+				if !inspectionPath(arg, root, roots) {
+					t.Fatalf("unexpected path %q from %q", arg, argv)
+				}
+			}
+		}
+		for _, argv := range [][]string{
+			{"rg", "--files", "../outside"}, {"rg", "--regexp=foo", "../outside"}, {"grep", "-e", "-foo", "../outside"},
+			{"jq", ".. | .foo?", "../outside"}, {"cut", "-d", " ", "-f1", "../outside"}, {"find", "../outside", "-mtime", "-7"},
+		} {
+			if !slices.Contains(inspectionOperands(argv[0], argv), "../outside") {
+				t.Fatalf("lost path for %q", argv)
+			}
+		}
+		for _, argv := range [][]string{
+			{"rg", "foo|bar", "src"}, {"rg", `func \w+`, "internal"}, {"rg", "-g", "*.go", "-e", "a|b", "src"},
+		} {
+			operands := inspectionOperands("rg", argv)
+			if !inspectionShape("rg", argv, nil) ||
+				ClassifyArgv(operands, nil).Reason != commandReasonApprovalRequired ||
+				operands[len(operands)-1] != argv[len(argv)-1] {
+				t.Fatalf("search operands: %q became %q", argv, operands)
+			}
+		}
+		for _, command := range []string{
+			`grep "foo|bar" ../outside`, `grep -e 'func \w+' .env`, "grep /etc/passwd -e foo",
+			"grep needle $(pwd)", "grep needle | bash", "git diff ~/outside",
+		} {
+			if ok, _ := ClassifyInspection(command, root, roots, nil); ok {
+				t.Errorf("accepted %q", command)
+			}
+		}
+	})
+	t.Run("Should require a contained read at every stage", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		roots := []string{root}
+		for _, command := range []string{"git log | head", "git status && git diff", "git status 2>&1", "ls 2>/dev/null", "cat 'a file' | wc -l", "git --version"} {
+			if ok, reason := ClassifyInspection(command, root, roots, nil); !ok {
+				t.Errorf("rejected %q: %s", command, reason)
+			}
+		}
+		for _, command := range []string{
+			"git status && rm -r build", "git status;", "ls; pwd", "ls > file", "ls 2>file", "ls 2>&2", "ls &", "ls || pwd", "ls |& head",
+			"cat $(pwd)", "ls `pwd`", "cat <(ls)", "ls $HOME", "PATH=bin git status", "ls\npwd", "cat *", "ls --bad", "cat .ssh/id_ed25519", "git show HEAD:.env",
+			"cat ../file", "cat /etc/passwd", "./git status", "git status | bash", "pwd && (ls)", "cat '.env'", "ls # comment",
+		} {
+			if ok, reason := ClassifyInspection(command, root, roots, nil); ok || reason == "" {
+				t.Errorf("unexpected verdict for %q: %v, %s", command, ok, reason)
+			}
+		}
+		if ok, reason := ClassifyInspection(
+			"rm -rf /",
+			root,
+			roots,
+			[][]string{{"rm", "-rf", "*"}},
+		); ok ||
+			reason != commandReasonIrreversible {
+			t.Fatalf("irreversible verdict = %v, %s", ok, reason)
+		}
+		if ok, _ := ClassifyInspection("ls", t.TempDir(), roots, nil); ok {
+			t.Fatal("accepted cwd outside the workspace")
+		}
+	})
+	t.Run("Should inspect siblings only within the active workspace or worktree", func(t *testing.T) {
+		t.Parallel()
+		project, additional, worktree := t.TempDir(), t.TempDir(), t.TempDir()
+		for _, root := range []string{project, worktree} {
+			if err := os.MkdirAll(filepath.Join(root, "src", "nested"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		manager, _, _ := newTestManager(t, DefaultSettings(),
+			WithWorkspaceResolver(&staticWorkspaceResolver{workspace: workspacepkg.ResolvedWorkspace{
+				ID: "workspace-a", RootDir: project, AdditionalDirs: []string{additional},
+			}}),
+			WithExecutionRootResolver(func(_ context.Context, _ string, actor Actor) (string, error) {
+				if actor.SessionID == "bound" {
+					return worktree, nil
+				}
+				return "", nil
+			}),
+		)
+		request := ExecRequest{
+			Actor: testAgentActor(), WS: "workspace-a", Command: "cat", Cwd: filepath.Join("src", "nested"),
+		}
+		for _, tc := range []struct {
+			path           string
+			project, bound bool
+		}{
+			{"../sibling", true, true},
+			{"../../README.md", true, true},
+			{"../../../outside", false, false},
+			{"../../.ssh/id_ed25519", false, false},
+			{"../link/../outside", false, false},
+			{filepath.Join(project, "notes"), true, false},
+			{filepath.Join(additional, "notes"), true, false},
+			{filepath.Join(worktree, "notes"), false, true},
+		} {
+			request.Args = []string{tc.path}
+			for sessionID, want := range map[string]bool{"project": tc.project, "bound": tc.bound} {
+				request.Actor.SessionID = sessionID
+				if got := manager.InspectExec(t.Context(), request); got != want {
+					t.Errorf("InspectExec(%s, %q) = %v, want %v", sessionID, tc.path, got, want)
+				}
+			}
+		}
+		request.Command, request.Args = "rm", []string{"-rf", "/"}
+		if manager.InspectExec(t.Context(), request) {
+			t.Fatal("inspection accepted an irreversible command")
+		}
+	})
+	t.Run("Should reject symlinks to sensitive files and other roots", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		for name, path := range map[string]string{"private": filepath.Join(root, "id_rsa"), "outside": filepath.Join(t.TempDir(), "data")} {
+			if err := os.WriteFile(path, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(path, filepath.Join(root, name)); err != nil {
+				t.Fatal(err)
+			}
+			if ok, reason := ClassifyInspection(
+				"cat "+name,
+				root,
+				[]string{root},
+				nil,
+			); ok ||
+				reason != "inspection_path" {
+				t.Errorf("symlink %s = %v, %s", name, ok, reason)
+			}
+		}
+	})
+	t.Run("Should refuse Git programs in local and included config", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		dir := filepath.Join(root, ".git")
+		for _, sub := range []string{"objects", "refs"} {
+			if err := os.MkdirAll(filepath.Join(dir, sub), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.WriteFile(filepath.Join(dir, "HEAD"), []byte("ref: refs/heads/main\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(
+			filepath.Join(dir, "config"),
+			[]byte("[include]\npath = settings\n"),
+			0o600,
+		); err != nil {
+			t.Fatal(err)
+		}
+		for _, setting := range []string{"[diff]\nexternal", "[core]\nfsmonitor", "[filter \"x\"]\nprocess", "[diff \"x\"]\ncommand", "[diff \"x\"]\ntextconv"} {
+			if err := os.WriteFile(filepath.Join(dir, "settings"), []byte(setting+" = run\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if ok, reason := ClassifyInspection(
+				"git diff",
+				root,
+				[]string{root},
+				nil,
+			); ok ||
+				reason != "inspection_git_config" {
+				t.Errorf("Git setting %q = %v, %s", setting, ok, reason)
+			}
+		}
+	})
+	t.Run("Should pin Git and remove launch overrides", func(t *testing.T) {
+		t.Parallel()
+		spec := ProcSpec{
+			Argv: []string{"git", "status"},
+			Cwd:  t.TempDir(),
+			Env: map[string]string{
+				"PATH":                  ".",
+				"GIT_EXTERNAL_DIFF":     "run",
+				"GIT_CONFIG_PARAMETERS": "run",
+				"RIPGREP_CONFIG_PATH":   "run",
+				"GIT_CONFIG_COUNT":      "55",
+			},
+		}
+		ApplyInspectionEnvironment(&spec)
+		if !filepath.IsAbs(spec.Argv[0]) || spec.Env["PATH"] != os.Getenv("PATH") ||
+			spec.Env["GIT_CONFIG_COUNT"] != "4" ||
+			spec.Env["GIT_CONFIG_VALUE_0"] != "false" ||
+			spec.Env["GIT_CONFIG_VALUE_1"] != os.DevNull {
+			t.Fatal("inspection did not pin Git and its configuration")
+		}
+		for _, key := range []string{"GIT_EXTERNAL_DIFF", "GIT_CONFIG_PARAMETERS", "RIPGREP_CONFIG_PATH"} {
+			if _, present := spec.Env[key]; present {
+				t.Errorf("retained %s", key)
+			}
+		}
+	})
+}
+
+func TestInspectionExecutable(t *testing.T) {
+	t.Run("Should restrict the Linux rust-coreutils directory to known inspection applets", func(t *testing.T) {
+		const dir = "/usr/lib/cargo/bin/coreutils"
+		for _, name := range []string{"ls", "pwd", "cat", "head", "tail", "wc", "stat", "sort", "uniq", "cut"} {
+			if inspectionInstallDir(filepath.Join(dir, name)) != (runtime.GOOS == "linux") {
+				t.Errorf("unexpected installation policy for %s on %s", name, runtime.GOOS)
+			}
+		}
+		for _, path := range []string{
+			"/usr/lib/cargo/bin/cat", dir + "-local/cat", dir + "/nested/cat",
+			dir + "/git", dir + "/coreutils", dir + "/rm", dir + "/env",
+		} {
+			if inspectionInstallDir(path) {
+				t.Errorf("trusted unexpected executable %q", path)
+			}
+		}
+	})
+	t.Run("Should reject a workspace executable before reading Git configuration", func(t *testing.T) {
+		root := t.TempDir()
+		if err := os.WriteFile(filepath.Join(root, "git"), []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", root+string(os.PathListSeparator)+os.Getenv("PATH"))
+		if ok, reason := ClassifyInspection(
+			"git status",
+			root,
+			[]string{root},
+			nil,
+		); ok ||
+			reason != "inspection_executable" {
+			t.Fatalf("workspace git = %v, %s", ok, reason)
+		}
+	})
+}

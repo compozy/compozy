@@ -9,6 +9,15 @@ SELECT w.* FROM agent_instance_wake_state w JOIN agent_instances i ON i.id=w.ins
 WHERE i.state='active' AND i.archived_at IS NULL AND i.checks_enabled=1
 AND w.occurrence_id='' AND w.next_wake_at<=sqlc.arg(now)
 AND NOT EXISTS (SELECT 1 FROM agent_instance_check_previews p WHERE p.instance_id=w.instance_id AND p.state='running')
+AND NOT EXISTS (
+    SELECT 1 FROM monthly_budget_state blocked
+    WHERE blocked.profile_id=i.profile_id AND blocked.paused_at IS NOT NULL AND blocked.resumed_at IS NULL
+      AND (blocked.scope=i.id OR (blocked.scope='global' AND NOT EXISTS (
+         SELECT 1 FROM monthly_budget_state exception
+         WHERE exception.profile_id=i.profile_id AND exception.scope=i.id
+           AND exception.month=CAST(sqlc.arg(month) AS TEXT) AND exception.global_resumed_at>=blocked.paused_at
+      )))
+)
 ORDER BY w.next_wake_at,w.instance_id LIMIT sqlc.arg(page_limit);
 
 -- name: ListInflightInstanceWakes :many
@@ -33,6 +42,9 @@ UPDATE agent_instance_wake_state SET next_wake_at=CASE
 WHEN EXISTS (
   SELECT 1 FROM agent_instance_events e
   WHERE e.instance_id=agent_instance_wake_state.instance_id AND e.consumed_at IS NULL
+) OR EXISTS (
+  SELECT 1 FROM suspicious_content c
+  WHERE c.instance_id=agent_instance_wake_state.instance_id AND c.state='released' AND c.cleared_at IS NULL
 )
 THEN CAST(sqlc.arg(event_wake_at) AS TEXT) ELSE CAST(sqlc.arg(next_wake_at) AS TEXT) END
 WHERE agent_instance_wake_state.instance_id=sqlc.arg(instance_id) AND agent_instance_wake_state.occurrence_id='' AND next_wake_at=sqlc.arg(expected_due)
@@ -55,6 +67,14 @@ last_digest_at=CASE WHEN sqlc.arg(completed)=1 THEN sqlc.arg(now) ELSE last_dige
 automation_cursor=CASE WHEN sqlc.arg(completed)=1 THEN sqlc.arg(automation_cursor) ELSE automation_cursor END,
 quiet_streak=sqlc.arg(quiet_streak),failure_streak=sqlc.arg(failure_streak),
 next_wake_at=CASE WHEN sqlc.arg(next_wake_at)='' THEN next_wake_at
+-- A release can arrive after admission. A successful check can also leave another release pending.
+-- Keep the retry interval after a failed attempt unless a new release advanced the deadline.
+WHEN sqlc.arg(hold_for_events)=1 AND (sqlc.arg(completed)=1 OR next_wake_at<=sqlc.arg(now))
+AND EXISTS (
+    SELECT 1 FROM suspicious_content c
+    WHERE c.instance_id=agent_instance_wake_state.instance_id AND c.state='released' AND c.cleared_at IS NULL
+)
+THEN sqlc.arg(now)
 WHEN sqlc.arg(hold_for_events)=1 AND next_wake_at<>'' AND next_wake_at<sqlc.arg(next_wake_at)
 AND EXISTS (SELECT 1 FROM agent_instance_events e WHERE e.instance_id=agent_instance_wake_state.instance_id AND e.consumed_at IS NULL)
 THEN next_wake_at ELSE sqlc.arg(next_wake_at) END

@@ -415,6 +415,7 @@ type stubClient struct {
 		context.Context,
 		string,
 		string,
+		*AutomationJobCreateRequest,
 	) (AutomationSuggestionAcceptanceRecord, error)
 	dismissAutomationSuggestionFn func(
 		context.Context,
@@ -3010,9 +3011,10 @@ func (s *stubClient) AcceptAutomationSuggestion(
 	ctx context.Context,
 	workspaceID string,
 	suggestionID string,
+	job *AutomationJobCreateRequest,
 ) (AutomationSuggestionAcceptanceRecord, error) {
 	if s.acceptAutomationSuggestionFn != nil {
-		return s.acceptAutomationSuggestionFn(ctx, workspaceID, suggestionID)
+		return s.acceptAutomationSuggestionFn(ctx, workspaceID, suggestionID, job)
 	}
 	return AutomationSuggestionAcceptanceRecord{}, errors.New("unexpected AcceptAutomationSuggestion call")
 }

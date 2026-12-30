@@ -3,7 +3,9 @@ package config
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
+	"sync"
 
 	automationpkg "github.com/compozy/compozy/internal/automation/model"
 	"github.com/compozy/compozy/internal/vault"
@@ -45,6 +47,7 @@ type AutomationJob struct {
 
 // AutomationTrigger holds a config-defined trigger before workspace resolution.
 type AutomationTrigger struct {
+	DeliveryMode        string                        `toml:"delivery_mode,omitempty"`
 	TargetInstanceScope string                        `toml:"target_instance_scope,omitempty"`
 	Scope               automationpkg.Scope           `toml:"scope"`
 	Name                string                        `toml:"name"`
@@ -95,6 +98,7 @@ type parsedAutomationJob struct {
 }
 
 type parsedAutomationTrigger struct {
+	DeliveryMode        string                         `toml:"delivery_mode,omitempty"`
 	TargetInstanceScope string                         `toml:"target_instance_scope,omitempty"`
 	Scope               automationpkg.Scope            `toml:"scope"`
 	Name                string                         `toml:"name"`
@@ -191,6 +195,7 @@ func (j AutomationJob) validateTarget(path string) error {
 		return err
 	}
 	options := automationpkg.Job{
+		Prompt:              j.Prompt,
 		Scope:               j.Scope,
 		WorkspaceID:         strings.TrimSpace(j.Workspace),
 		TargetKind:          targetKind,
@@ -242,6 +247,9 @@ func (t AutomationTrigger) Validate(path string) error {
 }
 
 func (t AutomationTrigger) validateWithEnv(path string, _ envLookup) error {
+	if err := automationpkg.ValidateTriggerDeliveryMode(t.DeliveryMode); err != nil {
+		return err
+	}
 	if strings.TrimSpace(t.Name) == "" {
 		return errors.New(path + ".name is required")
 	}
@@ -278,33 +286,6 @@ func (t AutomationTrigger) validateWithEnv(path string, _ envLookup) error {
 	}
 
 	return t.validateWebhookFields(path)
-}
-
-func (t AutomationTrigger) validateTarget(path string) (automationpkg.TargetKind, error) {
-	targetKind := normalizeConfigAutomationTargetKind(t.TargetKind, t.LoopTarget)
-	if err := targetKind.Validate(path + ".target_kind"); err != nil {
-		return "", err
-	}
-	if err := t.validateInstanceScope(targetKind, path); err != nil {
-		return "", err
-	}
-	if targetKind == automationpkg.TargetKindAgent || targetKind == automationpkg.TargetKindAgentInstance {
-		return targetKind, t.validateAgentTarget(path)
-	}
-	return targetKind, t.validateLoopTarget(path)
-}
-
-func (t AutomationTrigger) validateLoopTarget(path string) error {
-	if t.LoopTarget == nil {
-		return errors.New(path + ".loop_target is required when target_kind is \"loop\"")
-	}
-	if strings.TrimSpace(t.AgentName) != "" {
-		return fmt.Errorf("%s.agent must be empty when target_kind is %q", path, automationpkg.TargetKindLoop)
-	}
-	if strings.TrimSpace(t.Prompt) != "" {
-		return fmt.Errorf("%s.prompt must be empty when target_kind is %q", path, automationpkg.TargetKindLoop)
-	}
-	return validateConfigLoopTarget(t.LoopTarget, path+".loop_target", false)
 }
 
 func (t AutomationTrigger) validateWebhookFields(path string) error {
@@ -360,7 +341,20 @@ func (o automationOverlay) Apply(dst *AutomationConfig) error {
 	return nil
 }
 
+// Remove this warning with automation-delivery-mode-default in v0.10.0.
+var warnedDeliveryDefaults sync.Map
+
 func (j parsedAutomationJob) toAutomationJob(defaultFireLimit automationpkg.FireLimitConfig) AutomationJob {
+	if j.TargetKind.Normalize() == automationpkg.TargetKindAgentInstance && j.DeliveryMode == "" {
+		key := [3]string{string(j.Scope), j.Workspace, j.Name}
+		if _, warned := warnedDeliveryDefaults.LoadOrStore(key, struct{}{}); !warned {
+			slog.Warn(
+				`The default changes to "act" in v0.10.0. Set delivery_mode = "check" in config.toml to keep "check".`,
+				"job",
+				j.Name,
+			)
+		}
+	}
 	job := AutomationJob{
 		TargetInstanceScope: j.TargetInstanceScope,
 		ExpiresAt:           j.ExpiresAt,
@@ -466,6 +460,7 @@ func validateConfigLoopTarget(target *automationpkg.LoopTarget, path string, sch
 
 func (t parsedAutomationTrigger) toAutomationTrigger(defaultFireLimit automationpkg.FireLimitConfig) AutomationTrigger {
 	trigger := AutomationTrigger{
+		DeliveryMode:        t.DeliveryMode,
 		TargetInstanceScope: t.TargetInstanceScope,
 		Scope:               t.Scope,
 		Name:                t.Name,

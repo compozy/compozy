@@ -1,6 +1,11 @@
 package tools
 
 const (
+	ToolIDOperationList       ToolID = "compozy__operation_list"
+	ToolIDOperationResolve    ToolID = "compozy__operation_resolve"
+	ToolIDFollowUpList        ToolID = "compozy__follow_up_list"
+	ToolIDFollowUpAdd         ToolID = "compozy__follow_up_add"
+	ToolIDFollowUpUpdate      ToolID = "compozy__follow_up_update"
 	ToolIDAgentSkillPropose   ToolID = "compozy__agent_skill_propose"
 	ToolIDAgentSkillReviews   ToolID = "compozy__agent_skill_reviews"
 	ToolIDAgentInstanceCheck  ToolID = "compozy__agent_instance_check"
@@ -22,6 +27,9 @@ const (
 	ToolIDAgentInstanceEnsureMain       ToolID = "compozy__agent_instance_ensure_main"
 	ToolIDAgentInstanceClearMain        ToolID = "compozy__agent_instance_clear_main"
 	ToolIDAgentInstanceProposalDismiss  ToolID = "compozy__agent_instance_proposal_dismiss"
+	ToolIDAgentInstanceDecisions        ToolID = "compozy__agent_instance_decisions"
+	ToolIDAgentInstanceAlwaysAsk        ToolID = "compozy__agent_instance_always_ask"
+	ToolIDAgentInstanceProposalKinds    ToolID = "compozy__agent_instance_proposal_kinds"
 	ToolIDAgentInstanceProposalPick     ToolID = "compozy__agent_instance_proposal_pick"
 	ToolIDAgentInstanceProposalSnooze   ToolID = "compozy__agent_instance_proposal_snooze"
 	ToolIDAgentInstanceProposalUnsnooze ToolID = "compozy__agent_instance_proposal_unsnooze"

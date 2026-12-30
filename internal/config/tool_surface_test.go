@@ -33,6 +33,16 @@ func TestToolConfigPathPolicy(t *testing.T) {
 			path: "providers.claude.auto_compact_window",
 			kind: ConfigValueInt,
 		},
+		{
+			name:   "Should keep monthly USD limits under operator control",
+			path:   "agents.always_on.monthly_usd_limit",
+			denial: ConfigPathForbidden,
+		},
+		{
+			name:   "Should keep monthly token limits under operator control",
+			path:   "agents.always_on.monthly_token_limit",
+			denial: ConfigPathForbidden,
+		},
 		{name: "Should allow rotation threshold", path: "agents.always_on.rotation_threshold", kind: ConfigValueFloat},
 		{name: "Should allow unattended limit", path: "agents.always_on.unattended_turn_limit", kind: ConfigValueInt},
 		{name: "Should allow instance limit", path: "agents.always_on.max_active_instances", kind: ConfigValueInt},
@@ -46,6 +56,8 @@ func TestToolConfigPathPolicy(t *testing.T) {
 			path: "provider_usage.enabled", kind: ConfigValueBool},
 		{name: "Should allow the adapter update policy",
 			path: "provider_adapters.auto_update", kind: ConfigValueBool},
+		{name: "Should allow the reminder schedule", path: "remote.push.reminder_delays", kind: ConfigValueStringSlice},
+		{name: "Should allow quiet hours", path: "remote.push.quiet_hours", kind: ConfigValueString},
 		{name: "Should allow phone notification enablement", path: "remote.push.enabled", kind: ConfigValueBool},
 		{name: "Should allow the phone notification preview", path: "remote.push.preview", kind: ConfigValueString},
 		{name: "Should reject agent mutation of the remote listener",
@@ -259,6 +271,16 @@ func TestToolConfigPathPolicy(t *testing.T) {
 			name: "Should allow full roles section mutation",
 			path: "roles",
 			kind: ConfigValueTable,
+		},
+		{
+			name: "Should allow review role effort selection",
+			path: "roles.action_review.reasoning_effort",
+			kind: ConfigValueString,
+		},
+		{
+			name: "Should allow background role activation",
+			path: "roles.background.enabled",
+			kind: ConfigValueBool,
 		},
 		{
 			name: "Should allow auto-title role model mutation",

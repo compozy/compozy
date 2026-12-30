@@ -62,7 +62,7 @@ func (m *Service) Exec(ctx context.Context, request ExecRequest) (*ExecResult, e
 	if err := m.commandPace.wait(ctx, request.Actor); err != nil {
 		return nil, err
 	}
-	cwd, workspaceID, releaseWorktree, err := m.resolveOpenWorkspace(
+	cwd, workspaceID, roots, releaseWorktree, err := m.resolveOpenWorkspace(
 		ctx, request.WS, strings.TrimSpace(request.Worktree), request.Cwd, request.Actor.ProfileID, &request.Actor,
 	)
 	if err != nil {
@@ -82,7 +82,11 @@ func (m *Service) Exec(ctx context.Context, request ExecRequest) (*ExecResult, e
 	if err := m.admit(ctx, workspaceID, request.Actor); err != nil {
 		return nil, err
 	}
-	request, err = m.authorizeExec(ctx, request, argv)
+	settings, err := m.execSettings(ctx, &request)
+	if err != nil {
+		return nil, err
+	}
+	request, err = m.authorizeExec(ctx, request, roots, settings.Inspection)
 	if err != nil {
 		return nil, err
 	}
@@ -92,10 +96,6 @@ func (m *Service) Exec(ctx context.Context, request ExecRequest) (*ExecResult, e
 	}
 	releaseMove = sync.OnceFunc(releaseMove)
 	defer releaseMove()
-	settings, err := m.execSettings(ctx, &request)
-	if err != nil {
-		return nil, err
-	}
 	releaseAdmission, err := m.admitExec(ctx, request, settings)
 	if err != nil {
 		return nil, err
@@ -186,11 +186,13 @@ func (m *Service) startExecLifecycle(run *execRun, request ExecRequest, argv []s
 	run.item.start()
 }
 
-func (m *Service) authorizeExec(ctx context.Context, request ExecRequest, argv []string) (ExecRequest, error) {
+func (m *Service) authorizeExec(
+	ctx context.Context, request ExecRequest, roots []string, patterns [][]string,
+) (ExecRequest, error) {
 	if !request.Actor.IsAgent() {
 		return request, nil
 	}
-	classification := ClassifyArgv(argv, nil)
+	classification := ClassifyExec(request, roots, patterns)
 	if classification.Verdict == CommandVerdictDenied {
 		return ExecRequest{}, fmt.Errorf(
 			"terminal command is blocked by the irreversible-operation policy: %w",
@@ -198,7 +200,12 @@ func (m *Service) authorizeExec(ctx context.Context, request ExecRequest, argv [
 		)
 	}
 	switch strings.TrimSpace(request.Approval) {
-	case "approved_once", "approved_always", "allowlisted":
+	case ApprovalInspection:
+		if classification.Reason == ApprovalInspection {
+			return request, nil
+		}
+		request.Approval = ""
+	case "approved_once", "approved_always", string(CommandVerdictAllowlisted):
 		return request, nil
 	case ApprovalOnSource:
 		if request.Actor.Kind == ActorKindRemoteAgent && request.Actor.SenderKey != "" {
@@ -214,7 +221,7 @@ func (m *Service) authorizeExec(ctx context.Context, request ExecRequest, argv [
 		return ExecRequest{}, err
 	}
 	request.Approval = strings.TrimSpace(approval)
-	if request.Approval == "" {
+	if request.Approval == "" || request.Approval == ApprovalInspection && classification.Reason != ApprovalInspection {
 		return ExecRequest{}, fmt.Errorf("agent terminal execution requires approval: %w", ErrApprovalRequired)
 	}
 	return request, nil
@@ -267,30 +274,25 @@ func (m *Service) startExec(
 ) (*execRun, error) {
 	var startedProc Proc
 	defer func() { m.releaseWorktreeAfterExit(startedProc, releaseWorktree) }()
-	workspaceID := request.WS
 	id, err := newTerminalID(m.entropy)
 	if err != nil {
 		return nil, err
 	}
-	commandID, err := m.journal.ReserveCommandID(ctx, JournalWorkspaceID(workspaceID, request.Actor.ProfileID))
+	commandID, err := m.journal.ReserveCommandID(ctx, JournalWorkspaceID(request.WS, request.Actor.ProfileID))
 	if err != nil {
 		return nil, fmt.Errorf("terminal: reserve exec command id: %w", err)
 	}
 	releaseCommandID := true
 	defer func() {
 		if releaseCommandID {
-			m.journal.ReleaseCommandID(JournalWorkspaceID(workspaceID, request.Actor.ProfileID), commandID)
+			m.journal.ReleaseCommandID(JournalWorkspaceID(request.WS, request.Actor.ProfileID), commandID)
 		}
 	}()
-	nonce, err := newMarkerNonce(m.entropy)
+	spec, mode, err := m.execProcessSpec(request, argv)
 	if err != nil {
 		return nil, err
 	}
-	spec, mode, err := execProcessSpec(request, argv, nonce)
-	if err != nil {
-		return nil, err
-	}
-	release, err := m.prepareEnvironment(ctx, workspaceID, request.Actor, settings, &spec)
+	release, err := m.prepareEnvironment(ctx, request.WS, request.Actor, settings, &spec)
 	if err != nil {
 		return nil, err
 	}
@@ -300,6 +302,9 @@ func (m *Service) startExec(
 			release()
 		}
 	}()
+	if request.Approval == ApprovalInspection {
+		ApplyInspectionEnvironment(&spec)
+	}
 	delivery, err := m.prepareCredentials(ctx, request, id, &spec)
 	if err != nil {
 		return nil, err
@@ -323,7 +328,7 @@ func (m *Service) startExec(
 	}
 	info := m.execInfo(id, mode, request, argv)
 	profileName := m.eventProfileName(ctx, request.Actor.ProfileID)
-	item := newSession(ctx, m, proc, info, request.Actor, settings, nonce, profileName, 80, 24, true)
+	item := newSession(ctx, m, proc, info, request.Actor, settings, spec.MarkerNonce, profileName, 80, 24, true)
 	if delivery != nil {
 		item.secrets.Store(delivery.filter)
 	}
@@ -363,7 +368,11 @@ func (r *execRun) finishCaptureRead() {
 	}
 }
 
-func execProcessSpec(request ExecRequest, argv []string, nonce string) (ProcSpec, Mode, error) {
+func (m *Service) execProcessSpec(request ExecRequest, argv []string) (ProcSpec, Mode, error) {
+	nonce, err := newMarkerNonce(m.entropy)
+	if err != nil {
+		return ProcSpec{}, "", err
+	}
 	mode, ptyMode, err := execModes(request.Visible, request.Capabilities)
 	if err != nil {
 		return ProcSpec{}, "", err
@@ -469,15 +478,6 @@ func (m *Service) recordExecRow(
 		row.TerminalID = &id
 	}
 	return m.journal.RecordQueued(ctx, info, row)
-}
-
-func terminalApprovalLabel(value string) string {
-	switch strings.TrimSpace(value) {
-	case "approved_once", "approved_always", "allowlisted", ApprovalOnSource:
-		return strings.TrimSpace(value)
-	default:
-		return "none"
-	}
 }
 
 func (r *execRun) settlePublication() {

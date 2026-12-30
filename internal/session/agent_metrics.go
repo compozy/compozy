@@ -50,7 +50,7 @@ func (m *Manager) AggregateSessionsByAgent(
 		ReadScope:         readScope,
 		WorkspaceID:       workspaceID,
 		ExcludeIDs:        activeIDs,
-		ExcludeSpawnRoles: []string{SpawnRoleAutoTitle},
+		ExcludeSpawnRoles: store.InternalSpawnRoles(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("session: aggregate durable sessions by agent: %w", err)

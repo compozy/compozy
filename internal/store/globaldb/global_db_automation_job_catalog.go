@@ -211,8 +211,8 @@ func hydrateAutomationJobCatalogPage(
 	if err != nil {
 		return nil, fmt.Errorf("store: hydrate automation job catalog page: %w", err)
 	}
-	for _, row := range rows {
-		job, scanErr := automationJobFromHydrated(row)
+	for i := range rows {
+		job, scanErr := automationJobFromHydrated(&rows[i])
 		if scanErr != nil {
 			return nil, scanErr
 		}

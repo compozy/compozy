@@ -135,6 +135,9 @@ A timeout returns `wait_timed_out: true`, keeps the subagent, and enables a norm
 If waiting parents occupy every slot, the last caller receives `queued` with a normal wake. End the turn to release capacity.
 Use wait only for short tasks; some providers abort long tool calls.
 
+For a [held child action](native-tools-always-on.md#when-an-action-needs-approval), use `compozy__session_approve` with `approval_id` as the only identifier.
+Set `decision` to `allow-once` or `reject-once`. Only an eligible main session can decide.
+
 Statuses are `queued`, `running`, `waiting` (the child needs approval or input), `completed`, `failed`,
 `canceled`, and `interrupted`. A clean daemon restart is not a cancel: the subagent resumes and wakes you
 when it settles, or settles `interrupted` (still waking you) when it cannot resume. A daemon crash

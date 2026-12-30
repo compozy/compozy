@@ -1,0 +1,4 @@
+{
+    "title": "Follow Ups",
+    "pages": ["index", "add", "dismiss", "done", "list", "off", "on", "reschedule", "snooze"]
+}

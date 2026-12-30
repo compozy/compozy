@@ -78,14 +78,14 @@ DELETE FROM automation_trigger_overlays WHERE trigger_id = sqlc.arg(trigger_id);
 -- name: InsertAutomationJob :exec
 INSERT INTO automation_jobs (
  target_instance_scope, expires_at, delivery_mode, respect_quiet_window, required_reads,
- failure_limit, grant_ceiling,
+ authored_by, author_level, author_words_json, author_instance_id, failure_limit, grant_ceiling,
   profile_id,
   id, scope, name, agent_name, workspace_id, prompt, schedule, task,
   enabled, retry, fire_limit, source, target_kind, loop_workspace_id,
 	loop_name, loop_inputs, loop_input_mapping, loop_input_command, created_at, updated_at
 ) VALUES (
  sqlc.arg(target_instance_scope), sqlc.narg(expires_at), sqlc.arg(delivery_mode), sqlc.arg(respect_quiet_window), sqlc.arg(required_reads),
- sqlc.arg(failure_limit), sqlc.arg(grant_ceiling),
+ sqlc.arg(authored_by), sqlc.arg(author_level), sqlc.arg(author_words_json), sqlc.arg(author_instance_id), sqlc.arg(failure_limit), sqlc.arg(grant_ceiling),
   sqlc.arg(profile_id),
   sqlc.arg(id), sqlc.arg(scope), sqlc.arg(name), sqlc.arg(agent_name),
   sqlc.narg(workspace_id), sqlc.arg(prompt), sqlc.narg(schedule), sqlc.narg(task),
@@ -97,6 +97,7 @@ INSERT INTO automation_jobs (
 -- name: UpdateAutomationJob :execrows
 UPDATE automation_jobs SET
  target_instance_scope=sqlc.arg(target_instance_scope), expires_at=sqlc.narg(expires_at), delivery_mode=sqlc.arg(delivery_mode), respect_quiet_window=sqlc.arg(respect_quiet_window), required_reads=sqlc.arg(required_reads),
+ authored_by = sqlc.arg(authored_by), author_level = sqlc.arg(author_level), author_words_json = sqlc.arg(author_words_json), author_instance_id = sqlc.arg(author_instance_id),
  failure_limit = sqlc.arg(failure_limit),
  grant_ceiling = CASE WHEN CAST(sqlc.arg(operator) AS BOOLEAN) THEN sqlc.arg(grant_ceiling) WHEN grant_ceiling = 'unrestricted' AND sqlc.arg(grant_ceiling) = 'unrestricted' THEN 'unrestricted' ELSE '' END,
   scope = sqlc.arg(scope), name = sqlc.arg(name), agent_name = sqlc.arg(agent_name),

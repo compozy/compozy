@@ -561,7 +561,9 @@ func registerSettingsRoutes(engine *gin.Engine, handlers *core.BaseHandlers) {
 	settings.PATCH("/roles", handlers.UpdateSettingsRoles)
 	settings.GET("/skills", handlers.GetSettingsSkills)
 	settings.PATCH("/skills", handlers.UpdateSettingsSkills)
+	settings.GET("/always-on", handlers.GetSettingsAlwaysOn)
 	settings.GET("/automation", handlers.GetSettingsAutomation)
+	settings.PATCH("/always-on", handlers.UpdateSettingsAlwaysOn)
 	settings.PATCH("/automation", handlers.UpdateSettingsAutomation)
 
 	settings.GET("/window-manager", handlers.GetSettingsWindowManager)
@@ -3083,6 +3085,9 @@ func TestUpdateSettingsSectionHandlersDelegateValidPayloads(t *testing.T) {
 			assert: func(t *testing.T, req settingspkg.SectionUpdateRequest) {
 				t.Helper()
 				if req.Roles == nil ||
+					req.Roles.ActionReview == nil || req.Roles.ActionReview.Model != "review-model" ||
+					req.Roles.ActionReview.ReasoningEffort != "high" || !req.Roles.ActionReview.Enabled ||
+					req.Roles.Background == nil || req.Roles.Background.Enabled || req.Roles.Background.Provider != "codex" ||
 					len(req.Roles.AutoTitle.FallbackChain) != 1 ||
 					req.Roles.AutoTitle.FallbackChain[0].Model != "gpt-5-mini" {
 					t.Fatalf("req.Roles = %#v, want complete role settings", req.Roles)
@@ -3380,6 +3385,12 @@ func validSettingsRolesConfigPayload() contract.SettingsRolesConfigPayload {
 	}
 	return contract.SettingsRolesConfigPayload{
 		AutoTitle: role("claude-haiku"),
+		ActionReview: &contract.SettingsBackgroundRolePayload{
+			Enabled:         true,
+			Model:           " review-model ",
+			ReasoningEffort: "high",
+		},
+		Background: &contract.SettingsBackgroundRolePayload{Enabled: false, Provider: " codex "},
 	}
 }
 
@@ -4087,6 +4098,8 @@ func TestSettingsRemainingReadAndDeleteHandlers(t *testing.T) {
 	var roles contract.SettingsRolesResponse
 	decodeJSON(t, rolesResp.Body.Bytes(), &roles)
 	if rolesResp.Code != http.StatusOK || roles.Section != contract.SettingsSectionRoles ||
+		roles.Config.ActionReview == nil || !roles.Config.ActionReview.Enabled ||
+		roles.Config.Background == nil || !roles.Config.Background.Enabled ||
 		len(roles.Config.AutoTitle.FallbackChain) != 1 ||
 		roles.Config.AutoTitle.FallbackChain[0].Model != "gpt-5-mini" {
 		t.Fatalf("GET settings roles = status %d payload %#v", rolesResp.Code, roles)
@@ -5837,6 +5850,91 @@ func TestSettingsProjectDeclarations(t *testing.T) {
 						t.Fatalf("response %+v", result)
 					}
 				}
+			}
+		})
+	}
+}
+
+func TestRoleSettingsAuthority(t *testing.T) {
+	t.Parallel()
+	fixture := newSettingsHandlerFixture(t, "api-core-http", &stubSettingsService{}, nil)
+	for _, tc := range []struct{ method, path, header string }{
+		{http.MethodPatch, "/api/settings/roles", "X-Compozy-Shell-Session"},
+		{http.MethodPost, "/api/settings/reload", "X-Compozy-Shell-Session"},
+		{http.MethodPost, "/api/settings/reload", "X-Compozy-Session-ID"},
+	} {
+		req := httptest.NewRequestWithContext(t.Context(), tc.method, tc.path, nil)
+		req.Header.Set(tc.header, "caller")
+		response := httptest.NewRecorder()
+		fixture.Engine.ServeHTTP(response, req)
+		if response.Code != http.StatusForbidden || !strings.Contains(response.Body.String(), "person_only") {
+			t.Fatalf("agent request %s with %s: %d %s", tc.path, tc.header, response.Code, response.Body)
+		}
+	}
+}
+
+func TestAlwaysOnSettingsAuthority(t *testing.T) {
+	t.Parallel()
+	const path = "/api/settings/always-on"
+	for _, tc := range []struct {
+		name, method, header, body string
+		status                     int
+		want                       string
+	}{
+		{"Should deny agent reads", http.MethodGet, "X-Compozy-Session-ID", "", 403, "person_only"},
+		{"Should deny shell writes", http.MethodPatch, "X-Compozy-Shell-Session", "{}", 403, "person_only"},
+		{"Should deny agent writes before decoding", http.MethodPatch, "X-Compozy-Session-ID", "{", 403, "person_only"},
+		{"Should reject an empty patch", http.MethodPatch, "", "{}", 400, "Specify at least one"},
+		{"Should reject a malformed duration", http.MethodPatch, "", `{"config":{"approval_timeout":"never"}}`, 400, "approval_timeout"},
+		{"Should expose inspection commands", http.MethodGet, "", "", 200, `"git branch --list"`},
+		{"Should reject changes to inspection builtins", http.MethodPatch, "", `{"config":{"inspection_builtins":[]}}`, 400, "inspection_builtins"},
+		{"Should read the user configuration", http.MethodGet, "", "", 200, `"inspection":[]`},
+		{"Should pass explicit zero and an empty list", http.MethodPatch, "", `{"expected_revision":"v1","config":{"auto_accept_per_day":0,"inspection":[],"reminder_delays":[],"quiet_hours":""}}`, 200, `"revision":"v2"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			svc := &stubSettingsService{
+				GetSectionFn: func(_ context.Context, req settingspkg.SectionRequest) (settingspkg.SectionEnvelope, error) {
+					if req.Section != settingspkg.SectionAlwaysOn || tc.status != 200 {
+						t.Fatalf("unexpected read %+v", req)
+					}
+					return settingspkg.SectionEnvelope{
+						Section:  req.Section,
+						Scope:    settingspkg.ScopeUser,
+						Revision: "v1",
+						AlwaysOn: &settingspkg.AlwaysOnSection{Config: compozyconfig.DefaultAlwaysOnConfig()},
+					}, nil
+				},
+				ApplySectionFn: func(_ context.Context, req settingspkg.SectionUpdateRequest) (settingspkg.ApplyResult, error) {
+					if req.Section != settingspkg.SectionAlwaysOn || tc.status != 200 || req.ExpectedRevision != "v1" ||
+						req.AlwaysOn == nil ||
+						req.AlwaysOn.ReminderDelays == nil || len(*req.AlwaysOn.ReminderDelays) != 0 ||
+						req.AlwaysOn.QuietHours == nil || *req.AlwaysOn.QuietHours != "" ||
+						req.AlwaysOn.Config.AutoAcceptPerDay == nil ||
+						*req.AlwaysOn.Config.AutoAcceptPerDay != 0 ||
+						req.AlwaysOn.Config.MaxProposals != nil ||
+						req.AlwaysOn.Inspection == nil ||
+						len(req.AlwaysOn.Inspection) != 0 {
+						t.Fatalf("unexpected patch %+v", req)
+					}
+					return settingspkg.ApplyResult{
+						Section:  req.Section,
+						Scope:    settingspkg.ScopeUser,
+						Applied:  true,
+						Revision: "v2",
+					}, nil
+				},
+			}
+			fixture := newSettingsHandlerFixture(t, "api-core-http", svc, nil)
+			req := httptest.NewRequestWithContext(t.Context(), tc.method, path, strings.NewReader(tc.body))
+			req.Header.Set("Content-Type", "application/json")
+			if tc.header != "" {
+				req.Header.Set(tc.header, "fixture")
+			}
+			res := httptest.NewRecorder()
+			fixture.Engine.ServeHTTP(res, req)
+			if res.Code != tc.status || !strings.Contains(res.Body.String(), tc.want) {
+				t.Fatalf("status %d body %s", res.Code, res.Body.String())
 			}
 		})
 	}

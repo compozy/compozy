@@ -122,7 +122,7 @@ func projectProposalPick(p map[string]jsontext.Value, autoPicked bool, actions [
 		}
 	}
 	if autoPicked {
-		status = "picked"
+		status = outcomePicked
 	}
 	p["auto_accept_status"], err = json.Marshal(status)
 	if err != nil {

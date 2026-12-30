@@ -32,7 +32,7 @@ func (m *Manager) admitSpawn(ctx context.Context, opts *SpawnOpts) (admittedSpaw
 	defer unlock()
 
 	admitCtx := ctx
-	if opts != nil && (opts.SpawnRole == store.SubagentSpawnRole || opts.SpawnRole == SpawnRoleAutoTitle) {
+	if opts != nil && (opts.SpawnRole == store.SubagentSpawnRole || IsInternalSpawnRole(opts.SpawnRole)) {
 		locked, release, err := m.lockConversationOperations(ctx, []string{opts.ParentSessionID})
 		if err != nil {
 			return admittedSpawn{}, err

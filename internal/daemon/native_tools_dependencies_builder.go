@@ -16,6 +16,14 @@ func (d *Daemon) nativeToolsDeps(
 ) daemonNativeToolsDeps {
 	agentCatalog := nativeAgentCatalogDependency(state)
 	deps := daemonNativeToolsDeps{
+		HeldApprovals: func() toolspkg.HeldApprovalCoordinator {
+			c, ok := state.approvalCoordinator.(toolspkg.HeldApprovalCoordinator)
+			if !ok {
+				return nil
+			}
+			return c
+		},
+		actionAuthors:           &state.actionAuthors,
 		SchemaMaxBytes:          state.hostedSchemaMaxBytes,
 		AgentInstances:          func() *core.AgentInstanceAPI { return state.agentInstances },
 		CaseLedger:              nativeCaseLedger(state),

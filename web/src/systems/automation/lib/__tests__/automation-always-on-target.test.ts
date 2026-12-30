@@ -95,6 +95,34 @@ describe("alwaysOnTargetModel", () => {
 });
 
 describe("always-on trigger request", () => {
+  it("Should reserve Act for scheduled work on an always-on target", () => {
+    const schedule = setAutomationFormDoes(
+      {
+        ...createAutomationFormDraft("ws_alpha"),
+        agent_name: "triage",
+        prompt: "Send the report.",
+      },
+      "always-on",
+      "ws_alpha"
+    );
+    const job = buildAutomationFormRequest(schedule);
+    expect(job.create).toMatchObject({ delivery_mode: "act", target_kind: "agent_instance" });
+    expect(job.update).toMatchObject({ delivery_mode: "act" });
+    for (const start of ["event", "webhook"] as const) {
+      const trigger = setAutomationFormStart(schedule, start);
+      expect(trigger.delivery_mode).toBeUndefined();
+      const request = buildAutomationFormRequest(trigger);
+      expect(request.create).not.toHaveProperty("delivery_mode");
+      expect(request.update).not.toHaveProperty("delivery_mode");
+    }
+    for (const target of ["agent", "loop"] as const) {
+      const request = buildAutomationFormRequest(
+        setAutomationFormDoes(schedule, target, "ws_alpha")
+      );
+      expect(request.create).not.toHaveProperty("delivery_mode");
+      expect(request.update).not.toHaveProperty("delivery_mode");
+    }
+  });
   it("saves an event trigger with the agent_instance target and its scope", () => {
     const draft = setAutomationFormDoes(
       { ...createAutomationFormDraft("ws_alpha", { start: "event" }), agent_name: "triage" },

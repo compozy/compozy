@@ -4,6 +4,7 @@ import { FIXTURE_NOW } from "@/data/fixtures";
 import { fixtureRequests } from "@/data/needs-you-fixtures";
 import { TabScreenFrame } from "@/gallery/screen-frames";
 
+import { heldMailEntry, uncertainMail } from "./held-story-entries";
 import type { RequestLookup } from "./needs-you-store";
 import { RequestScreen } from "./request-screen";
 import { OTHER_DEVICE, answeredBy, storyEntry, waitingCount } from "./story-entries";
@@ -61,3 +62,34 @@ export const NoLongerAvailable: Story = {
 };
 
 export const CannotLoad: Story = { args: { lookup: { status: "unreachable" } } };
+
+export const HeldEmail: Story = { args: { lookup: { status: "found", entry: heldMailEntry() } } };
+export const EditEmail: Story = { args: { ...HeldEmail.args, startEditing: true } };
+export const SentEmail: Story = {
+  args: {
+    lookup: {
+      status: "found",
+      entry: heldMailEntry({
+        approval_status: "approved",
+        execution_status: "completed",
+        result: "mail-442",
+        expires_at: null,
+      }),
+    },
+  },
+};
+export const TerminalCommand: Story = {
+  args: {
+    lookup: {
+      status: "found",
+      entry: heldMailEntry({
+        editable: [],
+        tool_id: "compozy__terminal_exec",
+        title: "Publish the branch",
+        reason: "This command changes a remote branch.",
+        input: { command: "git push origin changes" },
+      }),
+    },
+  },
+};
+export const UnknownResult: Story = { args: { lookup: { status: "found", entry: uncertainMail } } };

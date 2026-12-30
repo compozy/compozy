@@ -5,7 +5,7 @@ import type { NotificationTarget, VisibleSession } from "@/data/notifications";
 /** The transcript screen of S5. Its parameters are the parts of a `SessionRef`. */
 const SESSION_PATH = "/session";
 /** The card screen of S6. */
-const REQUEST_PATH = "/needs-you/request";
+export const REQUEST_PATH = "/needs-you/request";
 
 /** These screens show before the app knows its account, or while it is not usable. */
 const START_PATHS = new Set(["/", "/sign-in", "/paywall"]);

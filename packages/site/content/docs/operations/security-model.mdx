@@ -14,13 +14,13 @@ Run untrusted work in a separate virtual machine or container with its own netwo
 
 ## Choose session permissions
 
-| Mode            | Effect within the session's authority                                                                           |
-| --------------- | --------------------------------------------------------------------------------------------------------------- |
-| `deny-all`      | No automatic tool approvals. The daemon rejects ACP permission requests.                                        |
-| `approve-reads` | Reads can proceed. Edits and commands require approval.                                                         |
-| `approve-edits` | Workspace edits and coordination can proceed. Commands, destructive actions and settings changes need approval. |
-| `auto`          | Request the provider reviewer. CompozyOS retains the `approve-edits` boundary.                                  |
-| `approve-all`   | Approve operations within the existing grants.                                                                  |
+| Mode            | Effect within the session's authority                                                                                                     |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `deny-all`      | No automatic tool approvals. The daemon rejects ACP permission requests.                                                                  |
+| `approve-reads` | Reads can proceed. Edits and commands require approval.                                                                                   |
+| `approve-edits` | Allows workspace edits, coordination, web reads and inspection commands. Other commands, deletions and settings changes require approval. |
+| `auto`          | Adds automatic review for eligible actions. CompozyOS reviews the tools it hosts.                                                         |
+| `approve-all`   | Approve operations within the existing grants.                                                                                            |
 
 Review [session permissions](/docs/sessions/permissions) before you allow access across projects.
 Read hooks, project agents, environment files and MCP server declarations before you trust a project.

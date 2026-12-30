@@ -366,6 +366,7 @@ func runtimeDescriptorForTool(
 		}
 		descriptor := descriptors[i]
 		descriptor.Capabilities = slices.Clone(descriptors[i].Capabilities)
+		descriptor.Approval = cloneToolApproval(descriptors[i].Approval)
 		descriptor.Command = cloneExtensionCommandSpec(descriptors[i].Command)
 		found = &descriptor
 	}

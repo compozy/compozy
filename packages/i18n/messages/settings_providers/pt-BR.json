@@ -1,4 +1,10 @@
 {
+    "settings_providers_action_review": "Revisão de ações",
+    "settings_providers_background_work": "Trabalho em segundo plano",
+    "settings_providers_action_review_help": "Revisa as ações antes da execução.",
+    "settings_providers_background_work_help": "Executa tarefas dos agentes em segundo plano.",
+    "settings_providers_automatic": "Automático",
+    "settings_providers_pinned_model": "Modelo selecionado",
     "settings_providers_failed_to_load_provider_usage_settings": "Não foi possível carregar as configurações de uso dos provedores",
     "settings_providers_failed_to_update_provider_usage_settings": "Não foi possível atualizar as configurações de uso dos provedores",
     "settings_providers_failed_to_load_roles": "Não foi possível carregar as funções",

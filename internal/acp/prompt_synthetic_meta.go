@@ -4,6 +4,8 @@ import (
 	"strings"
 )
 
+const PromptSyntheticKindAutomationAct = "automation_act"
+
 const PromptSyntheticKindSessionReply = "session_reply"
 
 // PromptSyntheticKindMonitor attributes daemon wakes emitted by fired session monitors.
@@ -32,6 +34,8 @@ type PromptSyntheticMeta struct {
 	Badge                string          `json:"badge,omitempty"`
 	Reason               string          `json:"reason,omitempty"`
 	Summary              string          `json:"summary,omitempty"`
+	OriginSessionID      string          `json:"origin_session_id,omitempty"`
+	RequestID            string          `json:"request_id,omitempty"`
 	WakeEventID          string          `json:"wake_event_id,omitempty"`
 	PolicySnapshotID     string          `json:"policy_snapshot_id,omitempty"`
 	PolicyDigest         string          `json:"policy_digest,omitempty"`
@@ -72,6 +76,8 @@ func (m PromptSyntheticMeta) Normalize() PromptSyntheticMeta {
 		Badge:                strings.TrimSpace(m.Badge),
 		Reason:               strings.TrimSpace(m.Reason),
 		Summary:              strings.TrimSpace(m.Summary),
+		OriginSessionID:      strings.TrimSpace(m.OriginSessionID),
+		RequestID:            strings.TrimSpace(m.RequestID),
 		WakeEventID:          strings.TrimSpace(m.WakeEventID),
 		PolicySnapshotID:     strings.TrimSpace(m.PolicySnapshotID),
 		PolicyDigest:         strings.TrimSpace(m.PolicyDigest),
@@ -87,7 +93,7 @@ func (m PromptSyntheticMeta) IsZero() bool {
 		n.ChildWorkspaceID, n.Kind, n.TaskID, n.TaskRunID, n.WorkflowID, n.ClaimTokenHash,
 		n.CoordinatorSessionID, n.ChildSessionID, n.ChildComputerID, n.ChildComputerName, n.ChildTitle,
 		n.ChildAgentName, n.Badge, n.Reason, n.Summary, n.WakeEventID, n.PolicySnapshotID, n.PolicyDigest,
-		n.ConfigDigest,
+		n.OriginSessionID, n.RequestID, n.ConfigDigest,
 	}, "")
 	return text == "" && !n.ReplyTruncated && n.Hop == 0 && len(n.SubagentIDs) == 0 && n.Goal == nil
 }

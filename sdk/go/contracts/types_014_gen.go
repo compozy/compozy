@@ -4,6 +4,54 @@ package contracts
 
 import "time"
 
+// Job is the canonical scheduled automation definition used by runtime and storage layers.
+type Job struct {
+	AuthoredBy          string             `json:"authored_by,omitempty"`
+	AuthorLevel         string             `json:"author_level,omitempty"`
+	Warning             string             `json:"warning,omitempty"`
+	TargetInstanceScope string             `json:"target_instance_scope,omitempty"`
+	ExpiresAt           *time.Time         `json:"expires_at,omitempty"`
+	DeliveryMode        string             `json:"delivery_mode,omitempty"`
+	RequiredReads       []RequiredReadSpec `json:"required_reads,omitempty"`
+	RespectQuietWindow  *bool              `json:"respect_quiet_window,omitempty"`
+	GrantCeiling        string             `json:"grant_ceiling"`
+	ID                  string             `json:"id"`
+	ProfileID           string             `json:"profile_id"`
+	Scope               Scope              `json:"scope"`
+	Name                string             `json:"name"`
+	TargetKind          TargetKind         `json:"target_kind"`
+	AgentName           string             `json:"agent_name"`
+	WorkspaceID         string             `json:"workspace_id,omitempty"`
+	Prompt              string             `json:"prompt"`
+	Schedule            *ScheduleSpec      `json:"schedule,omitempty"`
+	Task                *JobTaskConfig     `json:"task,omitempty"`
+	RetiredTarget       bool               `json:"retired_target,omitempty"`
+	LoopTarget          *LoopTarget        `json:"loop_target,omitempty"`
+	Enabled             bool               `json:"enabled"`
+	Retry               RetryConfig        `json:"retry"`
+	FireLimit           FireLimitConfig    `json:"fire_limit"`
+	FailureLimit        int                `json:"failure_limit,omitempty"`
+	Source              JobSource          `json:"source"`
+	CreatedAt           time.Time          `json:"created_at"`
+	UpdatedAt           time.Time          `json:"updated_at"`
+}
+
+// JobSource identifies where a job or trigger definition originated.
+type JobSource string
+
+// JobTaskConfig preserves historical direct automation-to-task config for load-time retirement decoding.
+type JobTaskConfig struct {
+	Title       string            `json:"title,omitempty"`
+	Description string            `json:"description,omitempty"`
+	Owner       *JobTaskOwnership `json:"owner,omitempty"`
+}
+
+// JobTaskOwnership preserves historical job.task owner metadata on decode without importing internal/task.
+type JobTaskOwnership struct {
+	Kind string `json:"kind,omitempty"`
+	Ref  string `json:"ref,omitempty"`
+}
+
 type JournalDetail struct {
 	Action     string `json:"action,omitempty"`
 	TargetRole string `json:"target_role,omitempty"`
@@ -277,82 +325,4 @@ type LoopExecutionParams struct {
 	WorkspaceID string `json:"workspace_id,omitempty"`
 	RunID       string `json:"run_id"`
 	ExecutionID string `json:"execution_id"`
-}
-
-// LoopExecutionPreClaimPatch denies or monotonically narrows Loop execution claim criteria.
-type LoopExecutionPreClaimPatch struct {
-	Deny                    bool     `json:"deny,omitempty"`
-	DenyReason              string   `json:"deny_reason,omitempty"`
-	AddRequiredCapabilities []string `json:"add_required_capabilities,omitempty"`
-	PriorityMin             *int     `json:"priority_min,omitzero"`
-}
-
-// LoopExecutionPreClaimPayload is delivered before a Loop execution claim transaction begins.
-type LoopExecutionPreClaimPayload struct {
-	Event       HookEvent                  `json:"event"`
-	Timestamp   time.Time                  `json:"timestamp"`
-	ProfileID   string                     `json:"profile_id"`
-	WorkspaceID string                     `json:"workspace_id"`
-	ExecutionID string                     `json:"execution_id"`
-	LoopRunID   string                     `json:"loop_run_id"`
-	LoopName    string                     `json:"loop_name"`
-	NodeID      string                     `json:"node_id"`
-	Kind        string                     `json:"kind"`
-	Attempt     int64                      `json:"attempt"`
-	SessionID   string                     `json:"session_id,omitempty"`
-	AgentName   string                     `json:"agent_name,omitempty"`
-	ActorKind   string                     `json:"actor_kind"`
-	ActorID     string                     `json:"actor_id"`
-	OriginKind  string                     `json:"origin_kind"`
-	OriginRef   string                     `json:"origin_ref"`
-	Criteria    LoopExecutionClaimCriteria `json:"criteria"`
-	Denied      bool                       `json:"denied,omitzero"`
-	DenyReason  string                     `json:"deny_reason,omitempty"`
-}
-
-// LoopExecutionRecord is the public list projection of one Loop execution.
-type LoopExecutionRecord struct {
-	ProfileID           string              `json:"profile_id"`
-	WorkspaceID         string              `json:"workspace_id"`
-	ID                  string              `json:"id"`
-	LoopRunID           string              `json:"loop_run_id"`
-	Kind                LoopExecutionKind   `json:"kind"`
-	Generation          *int64              `json:"generation"`
-	NodeID              *string             `json:"node_id"`
-	ItemIndex           *int64              `json:"item_index"`
-	Attempt             int64               `json:"attempt"`
-	Status              LoopExecutionStatus `json:"status"`
-	SessionID           *string             `json:"session_id"`
-	TokensUsed          int64               `json:"tokens_used"`
-	QueuedAt            time.Time           `json:"queued_at"`
-	StartedAt           *time.Time          `json:"started_at"`
-	EndedAt             *time.Time          `json:"ended_at"`
-	FailureKind         string              `json:"failure_kind"`
-	Error               *string             `json:"error"`
-	HasResult           bool                `json:"has_result"`
-	PreviousExecutionID *string             `json:"previous_execution_id"`
-}
-
-// LoopExecutionReleasedPayload is delivered after a Loop execution lease is released.
-type LoopExecutionReleasedPayload struct {
-	Event              HookEvent `json:"event"`
-	Timestamp          time.Time `json:"timestamp"`
-	ProfileID          string    `json:"profile_id"`
-	WorkspaceID        string    `json:"workspace_id"`
-	ExecutionID        string    `json:"execution_id"`
-	LoopRunID          string    `json:"loop_run_id"`
-	LoopName           string    `json:"loop_name"`
-	NodeID             string    `json:"node_id"`
-	Kind               string    `json:"kind"`
-	Attempt            int64     `json:"attempt"`
-	SessionID          string    `json:"session_id,omitempty"`
-	AgentName          string    `json:"agent_name,omitempty"`
-	ActorKind          string    `json:"actor_kind"`
-	ActorID            string    `json:"actor_id"`
-	OriginKind         string    `json:"origin_kind"`
-	OriginRef          string    `json:"origin_ref"`
-	Status             string    `json:"status"`
-	PreviousStatus     string    `json:"previous_status"`
-	PreviousLeaseUntil time.Time `json:"previous_lease_until"`
-	Reason             string    `json:"reason,omitempty"`
 }
