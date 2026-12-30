@@ -431,6 +431,35 @@ func TestSessionMessageOriginRateBudget(t *testing.T) {
 // Owning layer: session message policy; canonical suite: session_message_policy_test.go.
 func TestSessionMessageReplyAuthority(t *testing.T) {
 	t.Parallel()
+	t.Run("UT-007 Should omit an unproved queue ID when an agent answers a pending request", func(t *testing.T) {
+		t.Parallel()
+		f := newSessionMessageFixture(t)
+		ctx := WithActingSession(t.Context(), f.peer.ID)
+		input, err := f.h.manager.prepareInteractionContinuation(ctx, store.PendingInteraction{
+			SessionID: f.sender.ID, Title: "Continue?",
+		}, "yes")
+		if err != nil {
+			t.Fatal(err)
+		}
+		entry, _, err := f.db.EnqueueSessionInput(ctx, *input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req, err := f.h.manager.newQueuedInputPromptRequest(f.sender.ID, queuedInputFromEntry(&entry))
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.deliverQueuedMessage(t, entry.ID)
+		header := promptOriginMessage(req.meta.Origin, req.message)
+		want := fmt.Sprintf("To reply, call compozy__session_prompt with session_id %q.]\n\n%s", f.peer.ID, input.Text)
+		if !strings.HasSuffix(header, want) {
+			t.Fatalf("answer = %q, want suffix %q", header, want)
+		}
+		if ok, err := f.h.manager.CanReplyToSession(ctx, f.sender.ID, f.peer.ID, entry.ID); err != nil || ok {
+			t.Fatalf("reply with queue ID = %t, %v, want false", ok, err)
+		}
+	})
+
 	f := newSessionMessageFixture(t)
 	f.admit(t, f.sender, "peer-question", f.origin(f.peer, 1), f.h.manager.now())
 	for _, tc := range []struct {
