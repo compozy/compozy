@@ -796,6 +796,85 @@ describe("app update consumer", () => {
     consumer.stop();
   });
 
+  // Invariant: a quit during an elevated package install waits for the command to exit and for
+  // its real outcome to be journaled; a success during the quit skips the restart.
+  // Owner: desktop app-update consumer. Canonical suite: app-update-consumer.test.ts.
+  it.each([
+    ["refused", false],
+    ["installed", true],
+  ])("Should hold a quit until a %s package install is journaled", async (_case, succeeds) => {
+    let current = stagedOperation();
+    const journal: string[] = [];
+    const started = Promise.withResolvers<void>();
+    const exit = Promise.withResolvers<void>();
+    const confirmRestart = vi.fn(async () => true);
+    const quitAndInstall = vi.fn(async () => {});
+    const consumer = new AppUpdateConsumer({
+      currentVersion: "1.0.0",
+      transitions: {
+        acquire: async () => (current = nextOperation(current)),
+        recover: async () => (current = nextOperation(current)),
+        renew: async () => current,
+        fence: async () => current,
+        async phase(transition) {
+          journal.push(transition.phase);
+          return (current = nextOperation(current, transition.phase, transition.percent));
+        },
+        progress: async () => current,
+        verifyArtifact: async () => current,
+      },
+      installer: {
+        download: async () => ({ artifactPath: "/tmp/app.deb", version: "1.1.0" }),
+        prepareInstall: async () => {},
+        async installPackage() {
+          started.resolve();
+          await exit.promise;
+          if (!succeeds) {
+            throw new PackageInstallError(new Error("Command pkexec dpkg exited with code 126"));
+          }
+        },
+        quitAndInstall,
+      },
+      confirmRestart,
+      onError: () => journal.push("error reported"),
+    });
+
+    const handling = consumer.handle(current);
+    await started.promise;
+    let quitDone = false;
+    const quitting = consumer.whenPackageInstallSettled().then(() => {
+      quitDone = true;
+      return [...journal];
+    });
+    expect(quitDone).toBe(false);
+    expect(journal).toEqual(["applying", "installer-handoff"]);
+
+    exit.resolve();
+    const journalAtQuit = await quitting;
+    await handling;
+    if (succeeds) {
+      // The installed package is verified by the next launch; nothing asks to restart now.
+      expect(journalAtQuit).toEqual(["applying", "installer-handoff"]);
+      expect(confirmRestart).not.toHaveBeenCalled();
+      expect(quitAndInstall).not.toHaveBeenCalled();
+    } else {
+      expect(journalAtQuit).toEqual(["applying", "installer-handoff", "failed", "error reported"]);
+    }
+    // Nothing remains for a later quit to wait on.
+    await consumer.whenPackageInstallSettled();
+    consumer.stop();
+  });
+
+  it("Should not hold a quit for an install without a package step", async () => {
+    const consumer = new AppUpdateConsumer({
+      currentVersion: "1.0.0",
+      transitions: {} as AppUpdateTransitions,
+      installer: {} as AppUpdateInstaller,
+      onError: () => {},
+    });
+    await expect(consumer.whenPackageInstallSettled()).resolves.toBeUndefined();
+  });
+
   // Invariant: a refused install is journaled even when its lease lapsed during the prompt, and an
   // unjournaled refusal keeps its classification so the shell never quits for it.
   // Owner: desktop app-update consumer. Canonical suite: app-update-consumer.test.ts.

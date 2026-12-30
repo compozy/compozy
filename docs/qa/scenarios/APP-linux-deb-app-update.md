@@ -40,7 +40,12 @@ publishes the `.deb`, the AppImage and `checksums.txt`.
    `dpkg -s compozyos` already reports N+1, and the update status shows "Restart deferred" without
    counting a failure. Quit and open the app: it starts on N+1 and the update status reports the
    app current.
-7. Repeat with an AppImage install of N: the plan still names the AppImage (regression guard).
+7. Quit during the prompt: from N again, click **Update** and, while the password prompt is
+   open, quit the app (Ctrl+Q or the tray). The window closes but the app process stays until the
+   prompt is answered. Enter the password: the process exits without restarting, and the next
+   launch starts N+1 and reports `updated`. Repeat and dismiss the prompt instead: the process
+   exits only after the update status records the failed attempt.
+8. Repeat with an AppImage install of N: the plan still names the AppImage (regression guard).
 
 Edge: a release without the `.deb` fails the plan with "does not publish
 CompozyOS-<N+1>-linux-x64.deb" and never falls back to the AppImage.

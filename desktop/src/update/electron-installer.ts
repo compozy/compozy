@@ -16,6 +16,7 @@ import {
   PackageInstallError,
   recordedUpdateAsset,
 } from "./electron-installer-policy";
+import { readPackageType } from "../state/app-state";
 import { installLinuxPackage, isLinuxPackage, type LinuxPackageType } from "./package-install";
 import { recordedReleaseFeed } from "./recorded-release-provider";
 
@@ -50,7 +51,10 @@ interface ElectronUpdateInstallerOptions {
   readonly prepareForRestart: (signal: AbortSignal) => Promise<void>;
   /** Reports a channel feed failure that the recorded release download replaced. */
   readonly onFeedFallback?: (error: Error) => void;
-  /** How the app was installed; deb and pacman install through a privileged package command. */
+  /**
+   * How the app was installed; deb and pacman install through a privileged package command.
+   * Read from electron-builder's `package-type` resource when omitted.
+   */
   readonly packageType?: string | undefined;
   readonly runPackageInstall?: typeof installLinuxPackage;
 }
@@ -60,7 +64,7 @@ export class ElectronUpdateInstaller implements AppUpdateInstaller {
   readonly #nativeUpdater: NativeUpdater | null;
   readonly #prepareForRestart: (signal: AbortSignal) => Promise<void>;
   readonly #onFeedFallback: (error: Error) => void;
-  readonly #packageType: LinuxPackageType | null;
+  readonly #packageType: Promise<LinuxPackageType | null>;
   readonly #runPackageInstall: typeof installLinuxPackage;
   #prepared = false;
   #artifactPath: string | null = null;
@@ -77,7 +81,14 @@ export class ElectronUpdateInstaller implements AppUpdateInstaller {
         : options.nativeUpdater;
     this.#prepareForRestart = options.prepareForRestart;
     this.#onFeedFallback = options.onFeedFallback ?? (() => {});
-    this.#packageType = isLinuxPackage(options.packageType) ? options.packageType : null;
+    const packageType =
+      "packageType" in options
+        ? Promise.resolve(options.packageType)
+        : readPackageType(process.resourcesPath);
+    this.#packageType = packageType.then(
+      type => (isLinuxPackage(type) ? type : null),
+      () => null
+    );
     this.#runPackageInstall = options.runPackageInstall ?? installLinuxPackage;
     this.#updater.autoDownload = false;
     this.#updater.autoInstallOnAppQuit = false;
@@ -262,7 +273,7 @@ export class ElectronUpdateInstaller implements AppUpdateInstaller {
    */
   async installPackage(signal: AbortSignal): Promise<void> {
     signal.throwIfAborted();
-    const packageType = this.#packageType;
+    const packageType = await this.#packageType;
     if (!packageType) return;
     if (!this.#prepared || !this.#artifactPath) {
       throw new Error("The app installer is not ready to restart.");
@@ -283,12 +294,13 @@ export class ElectronUpdateInstaller implements AppUpdateInstaller {
   async quitAndInstall(signal: AbortSignal): Promise<void> {
     signal.throwIfAborted();
     if (!this.#prepared) throw new Error("The app installer is not ready to restart.");
-    if (this.#packageType && !this.#packageInstalled) {
+    const packageType = await this.#packageType;
+    if (packageType && !this.#packageInstalled) {
       throw new Error("The app package is not installed.");
     }
     await this.#prepareForRestart(signal);
     signal.throwIfAborted();
-    if (this.#packageType) {
+    if (packageType) {
       // The package already replaced the app on disk; the relaunch starts the new version.
       app.relaunch();
       app.quit();

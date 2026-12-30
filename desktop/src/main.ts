@@ -57,7 +57,6 @@ import { ProductBridgeController } from "./product/product-bridge-controller";
 import { desktopShortcuts } from "./shortcuts/electron-global-shortcut";
 import { AppUpdateConsumer } from "./update/app-update-consumer";
 import { ElectronUpdateInstaller } from "./update/electron-installer";
-import { isPackageInstallRefusal } from "./update/electron-installer-policy";
 import { OperationWatcher } from "./update/operation-watcher";
 import { UpdateTransitionClient } from "./update/transition-client";
 import { TrayStatus } from "./window/tray-status";
@@ -141,7 +140,7 @@ async function cleanup(): Promise<void> {
       await steps.run("window state", async () => await product?.flushState());
       await steps.run("product bridge", () => productBridge?.unregister());
       await steps.run("operation watcher", () => operationWatcher?.stop());
-      await steps.run("update consumer", () => updateConsumer?.stop());
+      await steps.run("update consumer", async () => await updateConsumer?.quit());
       await steps.run("runtime monitor", () => runtimeMonitor?.stop());
       await steps.run("control server", async () => {
         if (controlServer) await controlServer.close();
@@ -237,12 +236,11 @@ async function start(): Promise<void> {
     productTarget: () => product?.current() ?? null,
   });
   productBridge.register();
-  const packageType = await readPackageType(process.resourcesPath);
   const statePublisher = await AppStatePublisher.create({
     path: paths.appRecord,
     appVersion: app.getVersion(),
     channel: __COMPOZY_RELEASE_CHANNEL__,
-    packageType,
+    packageType: await readPackageType(process.resourcesPath),
     startedAt: processStartedAt,
     bootId,
     startupMarker: paths.startupMarker,
@@ -437,14 +435,10 @@ async function start(): Promise<void> {
       installer: new ElectronUpdateInstaller({
         prepareForRestart: restart.prepareForRestart,
         onFeedFallback: error => logger.error("read app update feed", error),
-        packageType,
       }),
       onError: error => {
         logger.error("consume app update operation", error);
-        const accepted = restart.releaseAfterError();
-        // A refused package install ran before the restart was confirmed; the app keeps running.
-        const keepRunning = isPackageInstallRefusal(error);
-        if ((accepted && !keepRunning) || cleanupPromise) void quitCleanly();
+        if (restart.releaseAfterError(error) || cleanupPromise) void quitCleanly();
       },
     });
     operationWatcher = new OperationWatcher({

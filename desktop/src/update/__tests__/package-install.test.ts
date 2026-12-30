@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -28,6 +29,15 @@ async function fakeSystem(scripts: Record<string, string>) {
       .filter(Boolean)
       .map(line => line.replaceAll(`${directory}/`, ""));
   return { options: { directories: [directory] }, calls };
+}
+
+/** A named pipe the test and a fake command use to signal each other without timing. */
+async function fifo(): Promise<string> {
+  const directory = await mkdtemp(join(tmpdir(), "compozy-package-fifo-"));
+  directories.push(directory);
+  const path = join(directory, "pipe");
+  execFileSync("mkfifo", [path]);
+  return path;
 }
 
 /** Stands in for pkexec after authentication: drops its own flag and runs the program. */
@@ -113,18 +123,24 @@ describe.skipIf(process.platform !== "linux")("installLinuxPackage", () => {
   });
 
   it("Should stop a prompt that is still waiting when the deadline passes", async () => {
-    const { options } = await fakeSystem({ pkexec: "exec /bin/sleep 30", dpkg: "exit 0" });
+    const ready = await fifo();
+    const { options } = await fakeSystem({
+      pkexec: `echo ready > "${ready}"; exec /bin/sleep 30`,
+      dpkg: "exit 0",
+    });
     const controller = new AbortController();
     const installing = installLinuxPackage("deb", "/tmp/a.deb", controller.signal, options);
-    await new Promise(resolve => setTimeout(resolve, 100));
+    await readFile(ready, "utf8");
     controller.abort(new Error("deadline"));
     await expect(installing).rejects.toThrow("Command pkexec dpkg stopped by SIGTERM");
   });
 
   it("Should wait for an authenticated install that outlives the deadline", async () => {
     // A root process ignores the desktop's signal; its real exit decides the outcome.
-    const { options } = await fakeSystem({
-      pkexec: `trap "" TERM; /bin/sleep 1; ${PKEXEC_RUNS}`,
+    const ready = await fifo();
+    const release = await fifo();
+    const { options, calls } = await fakeSystem({
+      pkexec: `trap "" TERM; echo ready > "${ready}"; read line < "${release}"; ${PKEXEC_RUNS}`,
       dpkg: "exit 0",
     });
     const controller = new AbortController();
@@ -134,10 +150,12 @@ describe.skipIf(process.platform !== "linux")("installLinuxPackage", () => {
         settled = true;
       }
     );
-    await new Promise(resolve => setTimeout(resolve, 200));
+    await readFile(ready, "utf8");
     controller.abort(new Error("deadline"));
-    await new Promise(resolve => setTimeout(resolve, 200));
+    // The command blocks on the release pipe, so nothing can have settled yet.
     expect(settled).toBe(false);
+    await writeFile(release, "go\n");
     await expect(installing).resolves.toBeUndefined();
+    expect(await calls()).toContain("dpkg -i /tmp/a.deb");
   });
 });

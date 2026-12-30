@@ -35,6 +35,8 @@ export class AppUpdateConsumer {
   readonly #executorGeneration = randomUUID();
   #activeOperation = "";
   #deadlineTimer: NodeJS.Timeout | null = null;
+  #packageInstall: Promise<void> | null = null;
+  #quitting = false;
 
   constructor(options: {
     currentVersion: string;
@@ -91,6 +93,25 @@ export class AppUpdateConsumer {
     this.#clearDeadline();
   }
 
+  /** Stops the consumer for a quit, after a running package install settles. */
+  async quit(): Promise<void> {
+    await this.whenPackageInstallSettled();
+    this.stop();
+  }
+
+  /**
+   * Holds a quit while a package install runs. Once authenticated the command runs as root and
+   * outlives the app, so the quit waits for its exit, keeps the lease renewed meanwhile, and
+   * resolves after the real outcome is journaled. An install that succeeds during the quit skips
+   * the restart; the next launch verifies the installed version.
+   */
+  async whenPackageInstallSettled(): Promise<void> {
+    const settled = this.#packageInstall;
+    if (!settled) return;
+    this.#quitting = true;
+    await settled;
+  }
+
   async #install(operation: UpdateOperation, recover: boolean): Promise<void> {
     const appOperation = operation.app;
     if (!appOperation) return;
@@ -121,6 +142,7 @@ export class AppUpdateConsumer {
       ).catch(error => this.#onError(error instanceof Error ? error : new Error(String(error))));
     }, LEASE_RENEWAL_MS);
     renewal.unref();
+    let packageSettled: (() => void) | null = null;
     try {
       let lastProgress = 0;
       const reportDue = progressReports(() => this.#now().getTime());
@@ -183,6 +205,14 @@ export class AppUpdateConsumer {
       // keeps renewing while it is open. The deadline signals the command but waits for its exit:
       // once authenticated it runs as root, and only its real outcome is journaled. A later
       // deferral keeps the installed package for the next launch.
+      if (this.#installer.installPackage) {
+        const settled = Promise.withResolvers<void>();
+        packageSettled = () => {
+          this.#packageInstall = null;
+          settled.resolve();
+        };
+        this.#packageInstall = settled.promise;
+      }
       await withInstallerDeadline(
         INSTALLER_WATCHDOG_MS,
         m.desktop_update_installer_timeout({}, { locale: "en" }),
@@ -190,6 +220,14 @@ export class AppUpdateConsumer {
         undefined,
         "wait-for-exit"
       );
+      if (this.#quitting) {
+        // The shell is quitting: the installed package starts on the next launch, which verifies
+        // the operation. The lease stays until the renewals in flight settle.
+        clearInterval(renewal);
+        await transitionQueue;
+        return;
+      }
+      packageSettled?.();
       // Keep the lease while the operator decides. Only the installer runs under the quit deadline.
       if (this.#confirmRestart) {
         await updateCurrent(
@@ -234,6 +272,8 @@ export class AppUpdateConsumer {
       this.#onError(error instanceof Error ? error : new Error(String(error)));
     } finally {
       clearInterval(renewal);
+      // A quit waiting on the package install resumes only after its outcome was journaled.
+      packageSettled?.();
     }
   }
 
