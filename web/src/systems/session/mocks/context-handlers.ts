@@ -12,7 +12,10 @@ export function sessionContextHandlers(
       ({ params }) => {
         const session = sessions.get(String(params.session_id));
         if (!session || session.workspace_id !== params.workspace_id)
-          return HttpResponse.json({ error: "Session not found" }, { status: 404 });
+          return HttpResponse.json(
+            { error: "Session not found", code: "session_not_found" },
+            { status: 404 }
+          );
         return HttpResponse.json({ usage: sessionContextUsageFixture });
       }
     ),
@@ -21,7 +24,10 @@ export function sessionContextHandlers(
       ({ params }) => {
         const session = sessions.get(String(params.session_id));
         if (!session || session.workspace_id !== params.workspace_id)
-          return HttpResponse.json({ error: "Session not found" }, { status: 404 });
+          return HttpResponse.json(
+            { error: "Session not found", code: "session_not_found" },
+            { status: 404 }
+          );
         return HttpResponse.json(sessionContextTurnsFixture);
       }
     ),

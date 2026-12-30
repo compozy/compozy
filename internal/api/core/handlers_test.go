@@ -1119,7 +1119,13 @@ func TestBaseHandlersSessionEndpoints(t *testing.T) {
 			var payload contract.ErrorPayload
 			testutil.DecodeJSONResponse(t, response, &payload)
 			if response.Code != http.StatusNotFound || payload.Code != "session_not_found" {
-				t.Fatalf("%s %s = %d %s, want 404 session_not_found", route.method, route.path, response.Code, response.Body)
+				t.Fatalf(
+					"%s %s = %d %s, want 404 session_not_found",
+					route.method,
+					route.path,
+					response.Code,
+					response.Body,
+				)
 			}
 		}
 	})

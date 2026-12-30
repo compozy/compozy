@@ -36,7 +36,9 @@ function wrapper({ children }: PropsWithChildren) {
 
 describe("useSessionPresence", () => {
   it("Should stop acquiring a lease after the session is removed", async () => {
-    vi.mocked(acquireSessionPresence).mockRejectedValue(new SessionApiError("gone", 404));
+    vi.mocked(acquireSessionPresence).mockRejectedValue(
+      new SessionApiError("gone", 404, undefined, { code: "session_not_found" })
+    );
     renderHook(() => useSessionPresence("ws-alpha", "sess-alpha", true), { wrapper });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(30000);
@@ -58,6 +60,25 @@ describe("useSessionPresence", () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it.each([
+    new SessionApiError("Starting", 503, undefined, { code: "daemon_starting" }),
+    new SessionApiError("404 page not found", 404),
+  ])("Should resume remote presence after a temporary refusal %s", async error => {
+    vi.mocked(acquireSessionPresence).mockRejectedValueOnce(error);
+    renderHook(() => useSessionPresence("ws-alpha", "sess-alpha", true, "cmp_remote"), { wrapper });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(PRESENCE_RENEW_INTERVAL_MS * 2);
+    });
+    expect(acquireSessionPresence).toHaveBeenCalledTimes(2);
+    expect(renewSessionPresence).toHaveBeenCalledExactlyOnceWith(
+      "ws-alpha",
+      "sess-alpha",
+      "lease-alpha",
+      expect.any(AbortSignal),
+      "cmp_remote"
+    );
   });
 
   it("Should pause presence during deletion and recover after a rejected deletion", async () => {

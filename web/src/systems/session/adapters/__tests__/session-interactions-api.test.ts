@@ -63,7 +63,7 @@ describe("fetchSessionInteractions", () => {
   });
 
   it("throws a not-found error for an unknown session", async () => {
-    vi.mocked(globalThis.fetch).mockResolvedValue(new Response(null, { status: 404 }));
+    mockJsonResponse({ error: "Session not found", code: "session_not_found" }, { status: 404 });
 
     await expect(
       fetchSessionInteractions(WORKSPACE_ID, "unknown", { status: "canceled" })

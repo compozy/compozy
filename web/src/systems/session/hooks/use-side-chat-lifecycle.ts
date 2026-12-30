@@ -2,7 +2,7 @@ import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import type { ComputerId } from "@/lib/computer-scope";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
-import { SessionApiError } from "../adapters/session-api-errors";
+import { isSessionNotFound, SessionApiError } from "../adapters/session-api-errors";
 import { unarchiveSession } from "../adapters/session-archive-api";
 import { renameSession, stopSession } from "../adapters/session-lifecycle-api";
 import {
@@ -44,7 +44,8 @@ function deleteOutcome(error: unknown): SideChatDeleteOutcome | null {
   }
   if (error instanceof SessionApiError) {
     if (error.code === "session_side_family_changed") return null;
-    if (error.code === "session_not_side" || error.status === 404) return { kind: "gone" };
+    if (error.code === "session_not_side" || isSessionNotFound(error.status, error.code))
+      return { kind: "gone" };
   }
   return { kind: "failed", message: null };
 }
