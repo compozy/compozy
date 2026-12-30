@@ -237,7 +237,7 @@ func writeCasePullRequest(
 			CaseID: link.CaseID, Url: link.Url, At: stamp,
 		})
 		if err != nil {
-			return err
+			return fmt.Errorf("check for later pull request facts: %w", err)
 		}
 		detail, err := json.Marshal(casePullRequestDetail{
 			Artifact: &cases.Artifact{
