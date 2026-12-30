@@ -1,16 +1,19 @@
 // Suite: the layout of the fleet map
-// Invariant: a session that starts or ends moves no other session, two sessions never share a
-// seat, a session that needs the owner or failed never folds into a group, and an always-on agent
-// keeps its home.
+// Invariant: one leader and everyone below it take one place. A session that starts or ends moves no
+// other place, two places never overlap, a session that needs the owner never folds into a group,
+// quiet work folds into one group for each computer, and an always-on agent keeps its home. The
+// room of a team shows each of its sessions.
 // Owning layer: pure layout, without the stage and its drawings.
 import { describe, expect, it } from "vitest";
 
 import type { FleetSession, FleetSnapshot, PlacePlan, Seat, WorldPlan } from "../../contract";
+import { teamGroupId } from "../../layout/ids";
 import { planWorld } from "../../layout/world";
 import { DEVBOX, MACBOOK, ready, session, STUDIO } from "../../mocks/build";
 import { fleetScenario } from "../../mocks/scenarios";
 import { plainStyle } from "../../mocks/plain-style";
 import { homeThingsOf } from "../../offices/home-things";
+import { leadsTeam, roomsAbove, roomSnapshot, type MapRoom } from "../rooms";
 
 const { metrics } = plainStyle;
 const ASPECT = 1.6;
@@ -36,8 +39,22 @@ function standing(world: WorldPlan) {
   );
 }
 
-const without = (world: WorldPlan, sessionId: string) =>
-  new Map([...standing(world)].filter(([id]) => id !== sessionId));
+const without = (world: WorldPlan, ...sessionIds: readonly string[]) =>
+  new Map([...standing(world)].filter(([id]) => !sessionIds.includes(id)));
+
+const seatsOf = (world: WorldPlan) => world.places.flatMap(({ seats }) => seats);
+
+/** The sessions of each group. */
+const groupsOf = (world: WorldPlan) =>
+  seatsOf(world).flatMap(({ kind, sessionIds }) =>
+    kind === "group" ? [[...sessionIds].sort()] : []
+  );
+
+/** The sessions that have a seat of their own. */
+const aloneIn = (world: WorldPlan) =>
+  seatsOf(world)
+    .flatMap(({ kind, sessionIds }) => (kind === "group" ? [] : sessionIds))
+    .sort();
 
 const withSessions = (snapshot: FleetSnapshot, sessions: readonly FleetSession[]) => ({
   ...snapshot,
@@ -85,18 +102,22 @@ describe("fleet layout", () => {
       const before = plan(day);
       const left = day.sessions.filter(({ id }) => id !== endedId);
       const after = plan(withSessions(day, left), before);
-      expect(standing(after)).toEqual(without(before, endedId));
+      // The sessions in the crowd of a leader that ended get a seat of their own.
+      const crowd = seatsOf(before).find(({ id }) => id === teamGroupId(endedId))?.sessionIds ?? [];
+      expect(without(after, ...crowd)).toEqual(without(before, endedId, ...crowd));
+      expect([...standing(after).keys()].sort()).toEqual(left.map(({ id }) => id).sort());
     }
   );
 
   it.each(["done", "failed", "needs_you"] as const)(
-    "Should keep every session in its place when one becomes %s",
+    "Should keep the others in their places when one becomes %s",
     state => {
       const before = plan(day);
       const changed = day.sessions.map(item =>
         item.id === "write-tests" ? { ...item, state } : item
       );
-      expect(standing(plan(withSessions(day, changed), before))).toEqual(standing(before));
+      const after = plan(withSessions(day, changed), before);
+      expect(without(after, "write-tests")).toEqual(without(before, "write-tests"));
     }
   );
 
@@ -112,8 +133,7 @@ describe("fleet layout", () => {
     const before = plan(ready(day.computers, [...others, agent("first-session")]));
     const after = plan(ready(day.computers, [...others, agent("next-session")]), before);
 
-    const home = (world: WorldPlan) =>
-      world.places.flatMap(({ seats }) => seats).find(seat => seat.home);
+    const home = (world: WorldPlan) => seatsOf(world).find(seat => seat.home);
     expect(home(after)).toEqual({ ...home(before), sessionIds: ["next-session"] });
     expect(standing(after).get("next-session")).toEqual(standing(before).get("first-session"));
     // The desk and the personal object of the agent stay with it.
@@ -165,21 +185,102 @@ describe("fleet layout", () => {
   });
 
   it.each(["extreme", "big-family", "many-need-you"] as const)(
-    "Should give each session that needs you or failed its own seat in %s",
+    "Should give each session that needs you its own seat in %s",
     scenario => {
       const snapshot = fleetScenario(scenario);
-      const alone = new Set(
-        plan(snapshot).places.flatMap(({ seats }) =>
-          seats.flatMap(({ kind, sessionIds }) => (kind === "group" ? [] : sessionIds))
-        )
-      );
-      const urgent = snapshot.sessions.filter(
-        ({ state }) => state === "needs_you" || state === "failed"
-      );
-      expect(urgent.length).toBeGreaterThan(0);
-      expect(urgent.filter(({ id }) => !alone.has(id))).toEqual([]);
+      const alone = new Set(aloneIn(plan(snapshot)));
+      const asking = snapshot.sessions.filter(({ state }) => state === "needs_you");
+      expect(asking.length).toBeGreaterThan(0);
+      expect(asking.filter(({ id }) => !alone.has(id))).toEqual([]);
     }
   );
+
+  it.each([
+    { asks: 0, failed: 5, alone: ["broke-0", "broke-1", "broke-2"] },
+    { asks: 1, failed: 5, alone: ["asks-0", "broke-0", "broke-1"] },
+    { asks: 4, failed: 2, alone: ["asks-0", "asks-1", "asks-2", "asks-3"] },
+  ])(
+    "Should put $asks that ask and few of $failed that failed beside the leader",
+    ({ asks, failed, alone }) => {
+      const below = (name: string, state: FleetSession["state"], count: number) =>
+        Array.from({ length: count }, (_, index) =>
+          session({ ...startSeed(`${name}-${index}`), on: MACBOOK, parent: "lead", state })
+        );
+      const team = [...below("asks", "needs_you", asks), ...below("broke", "failed", failed)];
+      const lead = session({ ...startSeed("lead"), on: MACBOOK });
+      const world = plan(ready([MACBOOK], [lead, ...team]));
+      expect(aloneIn(world)).toEqual([...alone, "lead"]);
+      expect(groupsOf(world)).toEqual([team.map(({ id }) => id).filter(id => !alone.includes(id))]);
+    }
+  );
+
+  it("Should fold quiet work and agents at rest, and keep the place of recent work", () => {
+    const finished = (id: string) => session({ ...startSeed(id), on: MACBOOK, state: "done" });
+    const agent = (title: string) =>
+      session({
+        ...startSeed(title),
+        title,
+        on: MACBOOK,
+        state: "idle",
+        alwaysOn: { nextCheck: "15:00" },
+      });
+    const quiet = [
+      finished("old-solo"),
+      finished("old-lead"),
+      session({ ...startSeed("old-child"), on: MACBOOK, parent: "old-lead", state: "idle" }),
+    ];
+    const open = [
+      session({ ...startSeed("busy"), on: MACBOOK }),
+      { ...finished("recent"), recent: true },
+      // A finished leader keeps its place while a session below it works.
+      finished("live-lead"),
+      session({ ...startSeed("live-child"), on: MACBOOK, parent: "live-lead" }),
+    ];
+    const agents = [agent("Merge gate"), agent("Release watch")];
+    const world = plan(ready([MACBOOK], [...quiet, ...open, ...agents]));
+    expect(aloneIn(world)).toEqual(["busy", "live-lead", "recent"]);
+    expect(groupsOf(world)).toEqual([
+      ["live-child"],
+      ["old-child", "old-lead", "old-solo"],
+      ["Merge gate", "Release watch"],
+    ]);
+  });
+
+  it("Should show each session of a team in its room, on every computer", () => {
+    const words = { finished: "Finished work", resting: "Agents at rest" };
+    const seed = (id: string, parent?: string) =>
+      session({ ...startSeed(id), on: MACBOOK, parent });
+    const snapshot = ready(
+      [MACBOOK, STUDIO],
+      [
+        seed("lead"),
+        seed("child", "lead"),
+        seed("part", "lead"),
+        seed("part-one", "part"),
+        seed("part-two", "part"),
+        session({ ...startSeed("far"), on: STUDIO, parent: "lead" }),
+        seed("other"),
+        seed("other-child", "other"),
+      ]
+    );
+    const planRoom = (room: MapRoom) =>
+      planWorld(roomSnapshot(snapshot, room, words), { ...metrics, show: "room" }, ASPECT);
+    const lead: MapRoom = { kind: "team", sessionId: "lead" };
+    const part: MapRoom = { kind: "team", sessionId: "part" };
+
+    expect(aloneIn(planRoom(lead))).toEqual(["child", "far", "lead", "part"]);
+    expect(groupsOf(planRoom(lead))).toEqual([["part-one", "part-two"]]);
+    expect(aloneIn(planRoom(part))).toEqual(["part", "part-one", "part-two"]);
+    expect(groupsOf(planRoom(part))).toEqual([]);
+
+    // A press opens a team only where the team stands as one place.
+    const opens = (room: MapRoom | null) =>
+      snapshot.sessions.filter(({ id }) => leadsTeam(snapshot, room, id)).map(({ id }) => id);
+    expect(opens(null)).toEqual(["lead", "other"]);
+    expect(opens(lead)).toEqual(["part"]);
+    expect(opens(part)).toEqual([]);
+    expect(roomsAbove(snapshot, part)).toEqual([lead]);
+  });
 
   it("Should take a session out of its group when it needs you", () => {
     const done = (id: string) =>

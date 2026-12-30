@@ -483,3 +483,20 @@
   animation: none !important;
   transition: none !important;
 }
+
+/* One room gives way to the next one. Nothing moves, so the controls keep their places. */
+.fv-room {
+  animation: fv-room-enters 200ms var(--ease-out, ease-out) both;
+}
+
+@keyframes fv-room-enters {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fv-room {
+    animation: none;
+  }
+}

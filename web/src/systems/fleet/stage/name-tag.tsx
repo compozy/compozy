@@ -5,6 +5,7 @@ import type { Detail } from "../contract";
 import type { NameSpot } from "./name-plan";
 import { logoOf, secondLine, type SceneSeat } from "./scene";
 import { stateMark } from "./state-mark";
+import { TeamCounts } from "./team-counts-line";
 
 export interface NameTagProps {
   seat: SceneSeat;
@@ -19,6 +20,7 @@ export function NameTag({ seat, detail, selected, spot, over }: NameTagProps) {
   const glyph = stateMark(seat);
   const logo = spot.logo ? logoOf(seat) : null;
   const second = secondLine(seat, detail, over);
+  const { counts } = seat;
   return (
     <div
       aria-hidden="true"
@@ -52,6 +54,7 @@ export function NameTag({ seat, detail, selected, spot, over }: NameTagProps) {
       {second ? (
         <span className="max-w-full min-w-0 truncate text-muted-foreground">{second}</span>
       ) : null}
+      {counts ? <TeamCounts counts={counts} /> : null}
     </div>
   );
 }

@@ -12,7 +12,6 @@ export const plainStyle: StagedPlaceStyle = {
     familyGap: 0.6,
     margin: 0.5,
     minPlace: { width: 5.4, depth: 5.4 },
-    maxChildren: 12,
     placeGap: 36,
     project,
     overflow: { top: 56, right: 8, bottom: 22, left: 8 },

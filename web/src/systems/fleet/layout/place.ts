@@ -18,8 +18,9 @@ import { cellPoint, placeBounds, type Ground, type Region } from "./ground";
 import { cellsAt, homeBlock, withHomes } from "./homes";
 import { settle } from "./keep";
 import { bestSpot, rectsTouch, type Rect } from "./pack";
-import { flatten, poolId, rosterOf, type Roster } from "./roster";
+import { flatten, poolId, type Roster } from "./roster";
 import { seatView, Standing, type SeatView } from "./shade";
+import { teamRosterOf } from "./teams";
 
 /** A family steps this part of a seat pitch aside when a leader would cover a seat. */
 const NUDGE_SHARE = 0.5;
@@ -207,9 +208,9 @@ export function planPlace(
   const seated = new Set(
     previous?.seats.flatMap(seat => (seat.kind === "group" ? [] : seat.sessionIds))
   );
-  const roster = rosterOf(snapshot, computer.id, {
-    maxChildren: metrics.maxChildren,
+  const roster = teamRosterOf(snapshot, computer.id, {
     homeLevel: metrics.homeLevel,
+    show: metrics.show ?? "teams",
     expanded: expandedGroupIds,
     seated,
   });

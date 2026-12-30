@@ -17,14 +17,17 @@ import {
   originOf,
   rootOf,
   sessionById,
+  tally,
   wearsCrown,
 } from "../lib/selectors";
 import { placeLinks, seatPoint } from "../layout/links";
+import { groupKindOf } from "../layout/ids";
 import { restMark } from "../layout/rest";
 import type { Point } from "../layout/curve";
 import { checkWords } from "./always-on";
 import type { Rect } from "./camera";
-import { groupName } from "./describe";
+import { groupCount, groupName } from "./describe";
+import { teamOf } from "../lib/rooms";
 import { mergeRoutes } from "./link-routes";
 import { routeLinks } from "./route-links";
 import type { Scene, SceneSeat } from "./scene";
@@ -71,6 +74,11 @@ export function buildScene(
     const online = computerById(snapshot, plan.computerId)?.link === "online";
     const rest = restMark(plan, snapshot, style.metrics);
     const joined = new Set(rest?.seatIds);
+    const led = new Set(
+      plan.seats.flatMap(({ id, parentSeatId }) =>
+        groupKindOf(id) === "team" && parentSeatId ? [parentSeatId] : []
+      )
+    );
     const seats = plan.seats.flatMap(seat => {
       const session = sessionById(snapshot, seat.sessionIds[0] ?? "");
       if (!session) return [];
@@ -94,7 +102,12 @@ export function buildScene(
         agent,
         shape: shapeOf(session, online),
         joined: joined.has(seat.id),
-        name: seat.kind === "group" ? groupName(seat, locale) : session.title,
+        name:
+          seat.kind === "group"
+            ? groupName(seat, locale, groupCount(snapshot, seat))
+            : session.title,
+        counts: led.has(seat.id) ? tally(teamOf(snapshot, session.id)) : null,
+        quiet: groupKindOf(seat.id) === "team",
         note:
           seat.kind !== "group" && originOf(snapshot, session).kind === "unknown"
             ? m.fleet_stage_started_elsewhere({}, { locale })

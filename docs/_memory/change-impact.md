@@ -1,3 +1,15 @@
+## One place for each team on the sessions map — 2026-12-30
+
+- **Behavior.** On Web, a leader and the sessions below it take one place, with counts by state. A child that asks stands beside its leader.
+  Up to three children stand there when some failed. A press on the team opens its room. Escape returns.
+  Work without a live state keeps its place for 10 minutes. Then two or more quiet teams on one computer fold into one group.
+  Two or more always-on agents at rest fold into another group. This applies to Offices, City and Islands.
+- **State.** The room of a window lives in the page, like the camera. No saved layout, preference, SQLite or `config.toml` change.
+- **Public surfaces.** No change to native tools, CLI, HTTP, UDS, SDKs, hooks or extensions. The map reads the same session catalog.
+- **Isolation.** The filters, profile and workspace of the window select the sessions before the map groups them.
+- **Skill and docs.** The official skill does not describe the map. Both site locales and `docs/qa/scenarios/ET-web-sessions-map.md` cover the change.
+  CI owns automated evidence. No manual walk for this change.
+
 ## Always-on autonomy (spec `always-on-autonomy`, #2652) — 2026-12-29
 
 - **Behavior.** New always-on agents start at Auto-review. Existing agents keep their level. Independent work continues while an action waits.

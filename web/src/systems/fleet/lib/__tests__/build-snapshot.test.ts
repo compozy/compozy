@@ -270,6 +270,56 @@ describe("fleet snapshot", () => {
     });
   });
 
+  describe("recent work", () => {
+    const minutesAgo = (minutes: number) => isoBefore(minutes * 60);
+    const released = { ...sessionRuntime("claude"), status: "unbound" as const };
+
+    it.each<[string, boolean, Partial<SessionPayload>]>([
+      ["finished 9 minutes ago", true, { badge: "done", attention_changed_at: minutesAgo(9) }],
+      [
+        "finished 11 minutes ago and changed now",
+        false,
+        { badge: "done", attention_changed_at: minutesAgo(11), updated_at: minutesAgo(0) },
+      ],
+      ["idle for 9 minutes", true, { badge: "idle", updated_at: minutesAgo(9) }],
+      ["idle for 11 minutes", false, { badge: "idle", updated_at: minutesAgo(11) }],
+      [
+        "whose process stopped now after a long rest",
+        false,
+        {
+          badge: "idle",
+          runtime: released,
+          created_at: minutesAgo(90),
+          updated_at: minutesAgo(0),
+        },
+      ],
+      [
+        "that is new and has no process",
+        true,
+        { badge: "idle", runtime: released, created_at: minutesAgo(1), updated_at: minutesAgo(1) },
+      ],
+      // The state says enough.
+      ["at work", false, { badge: "running", updated_at: minutesAgo(0) }],
+    ])("Should mark a session %s: %s", (_name, recent, overrides) => {
+      const shown = sessionOf(build([row("work", { state: "active", ...overrides })]), "work");
+      expect(shown.recent ?? false).toBe(recent);
+    });
+
+    it("Should keep the work of an offline computer that it did not finish", () => {
+      const offline = makeComputerFixture({ ...studioComputer, status: "offline" });
+      const old = { updated_at: minutesAgo(300) };
+      const snapshot = build(
+        [
+          onStudio("open", { badge: "running", ...old }),
+          onStudio("ended", { badge: "done", ...old }),
+        ],
+        [read(), studio({ computer: offline })]
+      );
+      expect(sessionOf(snapshot, `${STUDIO_ID}/open`).recent).toBe(true);
+      expect(sessionOf(snapshot, `${STUDIO_ID}/ended`).recent).toBeUndefined();
+    });
+  });
+
   describe("questions", () => {
     it.each([
       [1, ["Continue"]],

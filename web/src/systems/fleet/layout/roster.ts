@@ -1,8 +1,8 @@
 /**
- * Which seats a place needs, before any position: the family tree of one computer with its finished
- * and overflow children folded into groups.
+ * The parts of a roster, before any position: the family tree of one computer, and children with
+ * their finished and overflow ones folded into groups. `teams.ts` decides who has a seat.
  */
-import type { FleetSession, FleetSnapshot, Seat } from "../contract";
+import type { FleetSession, FleetSnapshot, PlaceMetrics, Seat } from "../contract";
 import { originOf, sessionsOn } from "../lib/selectors";
 import { doneGroupId, moreGroupId, ownerIdOf, seatId } from "./ids";
 
@@ -22,7 +22,7 @@ export interface SeatNeed {
 }
 
 export interface Roster {
-  /** Always-on agents, each with its children. They never fold and never wait for a seat. */
+  /** Always-on agents that have a home of their own now. They never wait for a seat. */
   homes: readonly SeatNeed[];
   /** Leaders that nobody on this computer started, each with its children. */
   families: readonly SeatNeed[];
@@ -31,7 +31,7 @@ export interface Roster {
 }
 
 export interface RosterRules {
-  maxChildren: number;
+  show: NonNullable<PlaceMetrics["show"]>;
   /** The height of a home, with or without work. */
   homeLevel?: number;
   expanded: ReadonlySet<string>;
@@ -39,7 +39,7 @@ export interface RosterRules {
   seated: ReadonlySet<string>;
 }
 
-interface Member {
+export interface Member {
   session: FleetSession;
   children: readonly Member[];
   twoLines: boolean;
@@ -49,14 +49,16 @@ interface Member {
   pinned: boolean;
 }
 
-/** A pool shows more than one family does, because it has no other place to point to. */
-const POOL_SHARE = 3;
+/** A room exists to show everyone, so only a very large team folds. */
+const MOST_CHILDREN = 60;
 /** One folded session is not a group: it keeps its own seat. */
 const SMALLEST_GROUP = 2;
 /** Each generation of leaders stands at this part of the height of the one above it. */
 export const UNDER_PARENT = 0.9;
 /** The height of a home when a style sets none. */
 const HOME_LEVEL = 1;
+
+export const homeLevelOf = ({ homeLevel = HOME_LEVEL }: RosterRules): number => homeLevel;
 
 /** The seats of a computer whose sessions have an unknown parent. */
 export function twoLineSeats(snapshot: FleetSnapshot, computerId: string): ReadonlySet<string> {
@@ -67,7 +69,7 @@ export function twoLineSeats(snapshot: FleetSnapshot, computerId: string): Reado
 const isLost = (snapshot: FleetSnapshot, session: FleetSession) =>
   originOf(snapshot, session).kind === "unknown";
 
-function membersOf(snapshot: FleetSnapshot, computerId: string): readonly Member[] {
+export function membersOf(snapshot: FleetSnapshot, computerId: string): readonly Member[] {
   const sessions = sessionsOn(snapshot, computerId);
   const here = new Set(sessions.map(session => session.id));
   const children = new Map<string, FleetSession[]>();
@@ -108,7 +110,7 @@ function idsBelow(member: Member): string[] {
   return [member.session.id, ...member.children.flatMap(idsBelow)];
 }
 
-function groupNeed(
+export function groupNeed(
   id: string,
   members: readonly Member[],
   ownerId: string,
@@ -128,23 +130,18 @@ function groupNeed(
 }
 
 /** The members that keep a seat: pinned ones, then drawn ones, then the oldest. */
-function drawnMembers(
-  open: readonly Member[],
-  limit: number,
-  seated: ReadonlySet<string>
-): ReadonlySet<Member> {
+function drawnMembers(open: readonly Member[], seated: ReadonlySet<string>): ReadonlySet<Member> {
   const rank = (member: Member) => (member.pinned ? 0 : seated.has(member.session.id) ? 1 : 2);
   const ranked = [...open].sort((a, b) => rank(a) - rank(b));
   const pinned = open.filter(member => member.pinned).length;
-  return new Set(ranked.slice(0, Math.max(limit, pinned)));
+  return new Set(ranked.slice(0, Math.max(MOST_CHILDREN, pinned)));
 }
 
-function needsOf(
+export function needsOf(
   members: readonly Member[],
   ownerId: string,
   parentSeatId: string | null,
   level: number,
-  limit: number,
   rules: RosterRules
 ): readonly SeatNeed[] {
   const doneId = doneGroupId(ownerId);
@@ -153,7 +150,7 @@ function needsOf(
   const folds = settled.length >= SMALLEST_GROUP;
   const unfolded = folds && rules.expanded.has(doneId) ? new Set(settled) : new Set<Member>();
   const open = folds ? members.filter(member => !member.settled) : members;
-  const drawn = drawnMembers(open, limit, rules.seated);
+  const drawn = drawnMembers(open, rules.seated);
   const rest = open.filter(member => !drawn.has(member));
   const folded = new Set(rest);
   const overflow = rest.length >= SMALLEST_GROUP && !rules.expanded.has(moreId);
@@ -196,34 +193,13 @@ function sessionNeed(
       seatOwnerId,
       seatId(seatOwnerId),
       level * UNDER_PARENT,
-      rules.maxChildren,
       rules
     ),
   };
 }
 
-/** A home is a leader also when nobody works below it, so it keeps its height. */
-function homeNeed(member: Member, rules: RosterRules): SeatNeed {
-  const { homeLevel = HOME_LEVEL } = rules;
-  const need = sessionNeed(member, ownerIdOf(member.session), null, homeLevel, rules);
-  return { ...need, kind: "leader", level: homeLevel, home: true };
-}
-
 export function poolId(computerId: string): string {
   return `pool:${computerId}`;
-}
-
-export function rosterOf(snapshot: FleetSnapshot, computerId: string, rules: RosterRules): Roster {
-  const everyone = membersOf(snapshot, computerId);
-  const members = everyone.filter(member => !member.session.alwaysOn);
-  const leaders = members.filter(member => member.children.length > 0);
-  const alone = members.filter(member => member.children.length === 0);
-  const pool = poolId(computerId);
-  return {
-    homes: everyone.flatMap(member => (member.session.alwaysOn ? [homeNeed(member, rules)] : [])),
-    families: leaders.map(member => sessionNeed(member, member.session.id, null, 1, rules)),
-    pool: needsOf(alone, pool, null, 1, rules.maxChildren * POOL_SHARE, rules),
-  };
 }
 
 /** Every seat of a need, the leader before its children. */

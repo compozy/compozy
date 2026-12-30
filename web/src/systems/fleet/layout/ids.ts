@@ -1,7 +1,8 @@
 /** Seat ids. A session keeps one seat id for its whole life, so a view can use it as a key. */
 import type { FleetSession } from "../contract";
 
-export type GroupKind = "done" | "more";
+/** `team`: everyone below one leader. `rest`: the agents of a computer that do nothing now. */
+export type GroupKind = "done" | "more" | "team" | "rest";
 
 const SEAT = "seat:";
 const GROUP = "group:";
@@ -33,8 +34,18 @@ export function moreGroupId(ownerId: string): string {
   return `${GROUP}more:${ownerId}`;
 }
 
+/** Everyone below a leader, on a map that shows teams. */
+export function teamGroupId(ownerId: string): string {
+  return `${GROUP}team:${ownerId}`;
+}
+
+/** The agents at rest of a place. */
+export function restGroupId(ownerId: string): string {
+  return `${GROUP}rest:${ownerId}`;
+}
+
+const KINDS: readonly GroupKind[] = ["done", "more", "team", "rest"];
+
 export function groupKindOf(id: string): GroupKind | null {
-  if (id.startsWith(`${GROUP}done:`)) return "done";
-  if (id.startsWith(`${GROUP}more:`)) return "more";
-  return null;
+  return KINDS.find(kind => id.startsWith(`${GROUP}${kind}:`)) ?? null;
 }

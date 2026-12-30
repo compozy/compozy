@@ -4,11 +4,13 @@
 // first. The map leaves the drawer open while the composer holds text. An answer goes to the
 // computer of the session, and a refusal comes back to the card. The button of a computer does what
 // its link needs. A line shows a message between two computers, and a computer without the message
-// list shows no error. The style of the map is one preference for all windows, and a reload keeps it.
+// list shows no error. A window keeps the room that it shows while the room has a session, and
+// Previous and Next stay in it. The style of the map is one preference for all windows, and a reload
+// keeps it.
 // Owning layer: the OS session app's map window. The map itself is owned by the fleet suites, the
 // drawer gestures by `session-board-window.test.tsx`, and the read by `query-options.test.ts`.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -116,6 +118,7 @@ vi.mock("@/systems/fleet", async importOriginal => ({
   },
 }));
 
+import { keepWindowMapRoom } from "../hooks/use-session-map-memory";
 import { MAP_STYLE_STORAGE_KEY, mapStyleStore, useMapStyle } from "../hooks/use-map-style";
 import { useSessionWindowRuntime } from "../hooks/use-session-window-runtime";
 import { SessionMapBody } from "../session-map-body";
@@ -222,13 +225,13 @@ function MapHost({ catalog }: { catalog: AllComputersSessionCatalog }) {
 
 function renderMap(catalog: AllComputersSessionCatalog) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const ui = () => (
+  const ui = (shown: AllComputersSessionCatalog) => (
     <QueryClientProvider client={client}>
-      <MapHost catalog={catalog} />
+      <MapHost catalog={shown} />
     </QueryClientProvider>
   );
-  const view = render(ui());
-  return () => view.rerender(ui());
+  const view = render(ui(catalog));
+  return (next = catalog) => view.rerender(ui(next));
 }
 
 const lastRoute = () => harness.userRetarget.mock.calls.at(-1)?.[1].route;
@@ -258,6 +261,7 @@ afterEach(() => {
     mock.mockReset();
   }
   sessionStore.trigger.composerDraftChanged({ sessionId: "one", text: "" });
+  keepWindowMapRoom(WINDOW_ID, null);
 });
 
 describe("SessionMapBody", () => {
@@ -420,6 +424,32 @@ describe("SessionMapBody", () => {
       pathname: "/agents/claude/sessions/one",
       search: { drawer: "open" },
     });
+  });
+
+  it("Should stay in the room of a team until its last session goes away", async () => {
+    const room = { kind: "team", sessionId: "one" } as const;
+    const other = session("other");
+    const catalog = catalogOf(
+      [place(LOCAL_COMPUTER)],
+      [session("one"), session("two", { tree_parent_session_id: "one" }), other]
+    );
+    setRoute("two", true);
+    renderMap(catalog);
+    expect(mapProps().room).toBeNull();
+    act(() => mapProps().onOpenRoom(room));
+    expect(mapProps().room).toEqual(room);
+
+    // The third session is not in the room, so the step goes from the last one to the first.
+    await userEvent.click(screen.getByRole("button", { name: "Next session" }));
+    expect(lastRoute().pathname).toBe("/agents/claude/sessions/one");
+
+    // List and Kanban take the map off the window.
+    cleanup();
+    const rerender = renderMap(catalog);
+    expect(mapProps().room).toEqual(room);
+
+    rerender(catalogOf([place(LOCAL_COMPUTER)], [other]));
+    expect(mapProps().room).toBeNull();
   });
 
   it("Should answer on the computer of the session and give the card the reason of a refusal", async () => {
