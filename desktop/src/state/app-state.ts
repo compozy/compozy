@@ -210,7 +210,7 @@ export class AppStatePublisher {
     path: string;
     appVersion: string;
     channel: string;
-    packageType?: PackageType;
+    packageType?: PackageType | undefined;
     startedAt: Date;
     bootId?: string;
     startupMarker?: string;
@@ -237,7 +237,7 @@ export class AppStatePublisher {
     path: string;
     appVersion: string;
     channel: string;
-    packageType?: PackageType;
+    packageType?: PackageType | undefined;
     startedAt: Date;
     bootId?: string;
     startupMarker: string;
