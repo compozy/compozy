@@ -56,12 +56,24 @@ describe("public security headers", () => {
       expect(csp.get("script-src")).toEqual(["'self'", "'unsafe-inline'"]);
       expect(csp.get("style-src")).toEqual(["'self'", "'unsafe-inline'"]);
 
+      expect(headers.get("Strict-Transport-Security")).toBe("max-age=63072000");
+      expect(headers.get("Content-Language")).toBe(path.startsWith("/pt-BR/") ? "pt-BR" : "en");
+      expect(headers.get("X-Robots-Tag")).toBe(path === "/install.sh" ? "noindex" : null);
       expect(headers.get("Referrer-Policy")).toBe("strict-origin-when-cross-origin");
       expect(headers.get("X-Content-Type-Options")).toBe("nosniff");
       expect(headers.get("X-Frame-Options")).toBe("DENY");
       expect(headers.get("Permissions-Policy")).toBe(
         "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
       );
+    }
+  );
+
+  it.each(["/api/search", "/api/changelog-search", "/api/github-stars"])(
+    "blocks indexing of internal API route %s",
+    async path => {
+      const headers = await headersOf(path);
+      expect(headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
+      expect(headers.get("Strict-Transport-Security")).toBe("max-age=63072000");
     }
   );
 });
