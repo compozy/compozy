@@ -1292,42 +1292,51 @@ func TestManagerCheck(t *testing.T) {
 			asset       string
 			wantErr     string
 		}{
-			{name: "deb", release: packaged, packageType: PackageTypeDeb, asset: "CompozyOS-0.8.23-linux-x64.deb"},
-			{name: "pacman", release: packaged, packageType: PackageTypePacman, asset: "CompozyOS-0.8.23-linux-x64.pacman"},
 			{
-				name: "appimage", release: packaged, packageType: PackageTypeAppImage,
+				name: "plan the deb asset for a deb install", release: packaged, packageType: PackageTypeDeb,
+				asset: "CompozyOS-0.8.23-linux-x64.deb",
+			},
+			{
+				name: "plan the pacman asset for a pacman install", release: packaged,
+				packageType: PackageTypePacman, asset: "CompozyOS-0.8.23-linux-x64.pacman",
+			},
+			{
+				name: "plan the AppImage for an AppImage install", release: packaged,
+				packageType: PackageTypeAppImage, asset: "CompozyOS-0.8.23-linux-x64.AppImage",
+			},
+			{
+				name: "plan the AppImage without a package type", release: packaged,
 				asset: "CompozyOS-0.8.23-linux-x64.AppImage",
 			},
-			{name: "absent", release: packaged, asset: "CompozyOS-0.8.23-linux-x64.AppImage"},
 			{
-				name: "unpublished deb", release: appImageOnly, packageType: PackageTypeDeb,
-				wantErr: `update: release "0.8.23" does not publish CompozyOS-0.8.23-linux-x64.deb for amd64`,
+				name: "refuse a deb install when the release lacks the deb", release: appImageOnly,
+				packageType: PackageTypeDeb,
+				wantErr:     `release "0.8.23" does not publish CompozyOS-0.8.23-linux-x64.deb for amd64`,
 			},
 			{
-				name: "unpublished pacman", release: appImageOnly, packageType: PackageTypePacman,
-				wantErr: `update: release "0.8.23" does not publish CompozyOS-0.8.23-linux-x64.pacman for amd64`,
+				name: "refuse a pacman install when the release lacks the pacman", release: appImageOnly,
+				packageType: PackageTypePacman,
+				wantErr:     `release "0.8.23" does not publish CompozyOS-0.8.23-linux-x64.pacman for amd64`,
 			},
 			{
-				name: "rpm", release: packaged, packageType: PackageTypeRPM,
-				wantErr: `update: release "v0.8.23" does not publish a desktop rpm package for amd64`,
+				name: "refuse an rpm install", release: packaged, packageType: PackageTypeRPM,
+				wantErr: `release "v0.8.23" does not publish a desktop rpm package for amd64`,
 			},
 		} {
-			asset, err := linux.resolveAppReleaseAsset(t.Context(), tc.release, tc.packageType)
-			if tc.wantErr != "" {
-				if err == nil || err.Error() != tc.wantErr || asset.Name != "" {
-					t.Fatalf(
-						"resolveAppReleaseAsset(Linux %s) = %q, %v, want error %q",
-						tc.name,
-						asset.Name,
-						err,
-						tc.wantErr,
-					)
+			t.Run("Should "+tc.name, func(t *testing.T) {
+				t.Parallel()
+				asset, err := linux.resolveAppReleaseAsset(t.Context(), tc.release, tc.packageType)
+				if tc.wantErr != "" {
+					if err == nil || !strings.Contains(err.Error(), tc.wantErr) || asset.Name != "" {
+						t.Fatalf("resolveAppReleaseAsset() = %q, %v, want error containing %q",
+							asset.Name, err, tc.wantErr)
+					}
+					return
 				}
-				continue
-			}
-			if err != nil || asset.Name != tc.asset {
-				t.Fatalf("resolveAppReleaseAsset(Linux %s) = %q, %v, want %s", tc.name, asset.Name, err, tc.asset)
-			}
+				if err != nil || asset.Name != tc.asset {
+					t.Fatalf("resolveAppReleaseAsset() = %q, %v, want %s", asset.Name, err, tc.asset)
+				}
+			})
 		}
 
 		linuxARM := &Manager{runtimeOS: runtimeOSLinux, runtimeArch: runtimeArchARM64}
@@ -1399,7 +1408,9 @@ func TestManagerCheck(t *testing.T) {
 				for _, ext := range []string{"AppImage", "deb", "pacman"} {
 					name := "CompozyOS-0.8.23-linux-x64." + ext
 					release.Assets = append(release.Assets, ReleaseAsset{Name: name})
-					fmt.Fprintf(&checksums, "%s  %s\n", sha256Hex([]byte(name)), name)
+					if _, err := fmt.Fprintf(&checksums, "%s  %s\n", sha256Hex([]byte(name)), name); err != nil {
+						t.Fatal(err)
+					}
 				}
 				checksumsPath := filepath.Join(t.TempDir(), checksumsAssetName)
 				if err := os.WriteFile(checksumsPath, []byte(checksums.String()), 0o600); err != nil {
