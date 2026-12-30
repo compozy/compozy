@@ -7,6 +7,7 @@ import { Fragment, type ReactNode } from "react";
 import { Button } from "@compozy/ui";
 
 import { SessionLoadOlderButton } from "@/systems/session/components/session-load-older-button";
+import type { SessionMessageOpen } from "@/systems/session/components/session-messages/session-message-party";
 import { useSessionMessageOpen } from "@/systems/session/components/session-messages/use-session-message-open";
 import type { MessagesDrawerTarget } from "@/systems/session/contexts/session-window-drawer-store";
 import {
@@ -14,13 +15,20 @@ import {
   resolveAgentMessageContent,
   resolveAgentMomentContent,
 } from "@/systems/session/lib/agent-message-content";
-import type { AgentMessageIndex } from "@/systems/session/lib/agent-message-types";
-import { sessionMessageReplyIndex } from "@/systems/session/lib/session-message-replies";
+import type {
+  AgentMessageIndex,
+  AgentMessageSourceMessage,
+} from "@/systems/session/lib/agent-message-types";
+import {
+  sessionMessageReplyIndex,
+  type SessionMessageReplyIndex,
+} from "@/systems/session/lib/session-message-replies";
+import type { SteerProvenanceIndex } from "@/systems/session/lib/steer-provenance";
 import { steerProvenanceForMessages } from "@/systems/session/lib/steer-provenance-cache";
 
-import { AgentMessageBubble } from "./agent-message-bubble";
+import { AgentMessageBubble, type AgentMessageSelfInfo } from "./agent-message-bubble";
 import { AgentMessageMoment } from "./agent-message-moment";
-import { buildAgentMessageDrawerRows } from "./agent-message-rows";
+import { buildAgentMessageDrawerRows, type AgentMessageDrawerRow } from "./agent-message-rows";
 import { useAgentMessageList } from "./hooks/use-agent-message-list";
 import { useAgentMessageSelf } from "./hooks/use-agent-message-peer";
 
@@ -63,6 +71,78 @@ function AgentMessageOlderRow({
     );
   }
   return <SessionLoadOlderButton isLoading={loading} onClick={onLoad} />;
+}
+
+function AgentMessageVirtualRow({
+  row,
+  rowIndex,
+  measureVirtualElement,
+  older,
+  onLoadOlder,
+  self,
+  messagesById,
+  replyIndex,
+  steerProvenance,
+  target,
+  onTarget,
+  onOpen,
+}: {
+  row: AgentMessageDrawerRow;
+  rowIndex: number;
+  measureVirtualElement: (element: HTMLDivElement | null) => void;
+  older: AgentMessageListProps["older"];
+  onLoadOlder: () => void;
+  self: AgentMessageSelfInfo;
+  messagesById: ReadonlyMap<string, AgentMessageSourceMessage>;
+  replyIndex: SessionMessageReplyIndex;
+  steerProvenance: SteerProvenanceIndex;
+  target: MessagesDrawerTarget;
+  onTarget: (target: MessagesDrawerTarget) => void;
+  onOpen?: SessionMessageOpen;
+}) {
+  if (row.kind === "older") {
+    return (
+      <div ref={measureVirtualElement} data-index={rowIndex} className="w-full">
+        <AgentMessageOlderRow loading={older.loading} error={older.error} onLoad={onLoadOlder} />
+      </div>
+    );
+  }
+
+  if (row.kind === "moment") {
+    const momentContent = resolveAgentMomentContent(row.moment, messagesById);
+    return (
+      <div ref={measureVirtualElement} data-index={rowIndex} className="sticky top-0 z-10 w-full">
+        <AgentMessageMoment
+          writer={row.moment.writer}
+          agentLabel={self.label}
+          text={momentContent.text}
+          timestampMs={momentContent.timestampMs}
+        />
+      </div>
+    );
+  }
+
+  const content = resolveAgentMessageContent(row.item, messagesById, replyIndex, steerProvenance);
+  const quotePreview = row.quote
+    ? resolveAgentMessageContent(row.quote.item, messagesById, replyIndex, steerProvenance)
+        .plainText
+    : "";
+
+  return (
+    <div ref={measureVirtualElement} data-index={rowIndex} className="w-full">
+      <AgentMessageBubble
+        item={row.item}
+        content={content}
+        self={self}
+        quote={row.quote}
+        quotePreview={quotePreview}
+        continues={row.continues}
+        rung={target.itemKey === row.item.key && target.ring}
+        onTarget={onTarget}
+        onOpen={onOpen}
+      />
+    </div>
+  );
 }
 
 /**
@@ -117,85 +197,36 @@ export function AgentMessageList({
         {virtualItems.map((virtualItem, itemIndex) => {
           const row = rows[virtualItem.index];
           if (!row) return null;
-
           const previousItem = itemIndex > 0 ? virtualItems[itemIndex - 1] : undefined;
           const gap =
             previousItem && virtualItem.index > previousItem.index + 1
               ? Math.max(0, virtualItem.start - previousItem.end)
               : 0;
-          const spacer =
-            gap > 0 ? (
-              <div
-                aria-hidden="true"
-                data-testid="agent-message-virtual-gap"
-                className="w-full"
-                style={{ height: gap }}
-              />
-            ) : null;
-
-          if (row.kind === "older") {
-            return (
-              <Fragment key={virtualItem.key}>
-                {spacer}
-                <div ref={measureVirtualElement} data-index={virtualItem.index} className="w-full">
-                  <AgentMessageOlderRow
-                    loading={older.loading}
-                    error={older.error}
-                    onLoad={handleLoadOlder}
-                  />
-                </div>
-              </Fragment>
-            );
-          }
-
-          if (row.kind === "moment") {
-            const momentContent = resolveAgentMomentContent(row.moment, messagesById);
-            return (
-              <Fragment key={virtualItem.key}>
-                {spacer}
-                <div
-                  ref={measureVirtualElement}
-                  data-index={virtualItem.index}
-                  className="sticky top-0 z-10 w-full"
-                >
-                  <AgentMessageMoment
-                    writer={row.moment.writer}
-                    agentLabel={self.label}
-                    text={momentContent.text}
-                    timestampMs={momentContent.timestampMs}
-                  />
-                </div>
-              </Fragment>
-            );
-          }
-
-          const content = resolveAgentMessageContent(
-            row.item,
-            messagesById,
-            replyIndex,
-            steerProvenance
-          );
-          const quotePreview = row.quote
-            ? resolveAgentMessageContent(row.quote.item, messagesById, replyIndex, steerProvenance)
-                .plainText
-            : "";
 
           return (
             <Fragment key={virtualItem.key}>
-              {spacer}
-              <div ref={measureVirtualElement} data-index={virtualItem.index} className="w-full">
-                <AgentMessageBubble
-                  item={row.item}
-                  content={content}
-                  self={self}
-                  quote={row.quote}
-                  quotePreview={quotePreview}
-                  continues={row.continues}
-                  rung={target.itemKey === row.item.key && target.ring}
-                  onTarget={onTarget}
-                  onOpen={onOpen}
+              {gap > 0 ? (
+                <div
+                  aria-hidden="true"
+                  data-testid="agent-message-virtual-gap"
+                  className="w-full"
+                  style={{ height: gap }}
                 />
-              </div>
+              ) : null}
+              <AgentMessageVirtualRow
+                row={row}
+                rowIndex={virtualItem.index}
+                measureVirtualElement={measureVirtualElement}
+                older={older}
+                onLoadOlder={handleLoadOlder}
+                self={self}
+                messagesById={messagesById}
+                replyIndex={replyIndex}
+                steerProvenance={steerProvenance}
+                target={target}
+                onTarget={onTarget}
+                onOpen={onOpen}
+              />
             </Fragment>
           );
         })}

@@ -1,10 +1,9 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_messages";
 import { useLocale } from "@compozy/i18n/react";
-import { Scissors } from "@compozy/ui/icons";
 import { useReducedMotionConfig } from "motion/react";
 
-import { Avatar, AvatarFallback, Button, KindIcon, cn } from "@compozy/ui";
+import { Avatar, AvatarFallback, KindIcon, cn } from "@compozy/ui";
 
 import { MessageClampToggle } from "@/components/assistant-ui/message-clamp-toggle";
 import {
@@ -19,10 +18,8 @@ import {
   SessionMessageTime,
 } from "@/systems/session/components/session-messages/session-message-frame";
 import {
-  canOpenSessionParty,
   getDeletedSessionLabel,
   sessionPartyFace,
-  sessionPartyNoReply,
   type SessionMessageOpen,
   type SessionMessageParty,
 } from "@/systems/session/components/session-messages/session-message-party";
@@ -39,7 +36,12 @@ import { userMessageAttachmentItems } from "@/systems/session/lib/session-attach
 
 import { AgentMessageQuote } from "./agent-message-quote";
 import type { AgentMessageQuoteSpec } from "./agent-message-rows";
-import { AgentMessageBodyContent, AgentMessageStatusChips } from "./agent-message-status";
+import {
+  AgentMessageBodyContent,
+  AgentMessageNoReplyNote,
+  AgentMessageStatusChips,
+  AgentMessageTruncatedFooter,
+} from "./agent-message-status";
 import { useAgentMessagePeer, type AgentMessagePeerView } from "./hooks/use-agent-message-peer";
 
 const EMPTY_PEER: AgentMessagePeer = {
@@ -234,6 +236,45 @@ function AgentMessageHeader({
   );
 }
 
+function bubbleAttachments(
+  item: AgentMessageItem,
+  content: AgentMessageContent,
+  workspaceId: string,
+  sessionId: string,
+  computerId: string,
+  locale: Locale
+) {
+  if (item.source !== "received" || !content.sourceMessage) return [];
+  return userMessageAttachmentItems(
+    content.sourceMessage.content,
+    content.sourceMessage.metadata,
+    workspaceId,
+    sessionId,
+    computerId,
+    locale
+  );
+}
+
+function isBubbleHeld(item: AgentMessageItem, primaryPeer: AgentMessagePeerView | null): boolean {
+  if (!item.held || item.send === "failed" || !primaryPeer?.paused) return false;
+  return item.wait === null || item.wait === "open";
+}
+
+function bubbleSurfaceClass(
+  outgoing: boolean,
+  continues: boolean,
+  rung: boolean,
+  reduced: boolean
+): string {
+  return cn(
+    "max-w-full rounded-xl px-3.5 py-2.5 text-small-body leading-relaxed text-fg",
+    outgoing ? "bg-surface-2" : "bg-surface-2/50",
+    !continues && (outgoing ? "rounded-tr-xs" : "rounded-tl-xs"),
+    rung && "ring-2 ring-line-focus",
+    !reduced && "transition-shadow duration-slow"
+  );
+}
+
 function AgentMessageBubbleBody({
   item,
   content,
@@ -252,21 +293,14 @@ function AgentMessageBubbleBody({
   const renderContext = useSessionRuntimeRenderContext();
   const computerId = useCurrentComputerId();
 
-  const attachments =
-    item.source === "received" && content.sourceMessage
-      ? userMessageAttachmentItems(
-          content.sourceMessage.content,
-          content.sourceMessage.metadata,
-          renderContext?.workspaceId ?? "",
-          renderContext?.sessionId ?? "",
-          computerId,
-          locale
-        )
-      : [];
-  const noReply =
-    item.source === "received" && primaryPeer
-      ? sessionPartyNoReply(primaryPeer.party, locale)
-      : null;
+  const attachments = bubbleAttachments(
+    item,
+    content,
+    renderContext?.workspaceId ?? "",
+    renderContext?.sessionId ?? "",
+    computerId,
+    locale
+  );
   const subdued = content.delivery === "superseded";
   const showTruncated = item.source === "reply" && content.truncated;
 
@@ -279,8 +313,8 @@ function AgentMessageBubbleBody({
         data-clamped={clamped || undefined}
         className={cn(
           "min-w-0 [overflow-wrap:anywhere]",
-          subdued ? "text-subtle [&_*]:text-subtle" : null,
-          clamped ? MESSAGE_CLAMPED_CLASS : null
+          subdued && "text-subtle [&_*]:text-subtle",
+          clamped && MESSAGE_CLAMPED_CLASS
         )}
       >
         <AgentMessageBodyContent item={item} content={content} />
@@ -295,39 +329,9 @@ function AgentMessageBubbleBody({
       {attachments.length > 0 ? (
         <SessionAttachmentGallery items={attachments} className="mt-1.5 mb-0 self-start" />
       ) : null}
-      {noReply ? (
-        <p
-          className="mt-1 text-transcript-caption text-subtle [overflow-wrap:anywhere]"
-          data-testid="session-message-no-reply"
-        >
-          {noReply}
-        </p>
-      ) : null}
+      <AgentMessageNoReplyNote item={item} primaryPeer={primaryPeer} />
       {showTruncated ? (
-        <span
-          className="mt-1.5 flex items-center gap-1.5 border-t border-line-soft pt-1.5 text-transcript-caption text-subtle"
-          data-testid="session-reply-truncated"
-        >
-          <Scissors aria-hidden="true" className="size-3 text-faint" />
-          {m.transcript_messages_reply_truncated({}, { locale })}
-          {primaryPeer && canOpenSessionParty(primaryPeer.party) && onOpen ? (
-            <>
-              <span aria-hidden="true">·</span>
-              <Button
-                type="button"
-                variant="link"
-                size="xs"
-                onClick={event =>
-                  onOpen(primaryPeer.party, { newWindow: event.metaKey || event.ctrlKey })
-                }
-                className="h-auto px-0 text-transcript-caption text-fg-2"
-                data-testid="session-reply-read-full"
-              >
-                {m.transcript_messages_read_the_full_turn({}, { locale })}
-              </Button>
-            </>
-          ) : null}
-        </span>
+        <AgentMessageTruncatedFooter primaryPeer={primaryPeer} onOpen={onOpen} />
       ) : null}
     </>
   );
@@ -384,11 +388,7 @@ export function AgentMessageBubble({
   const primaryPeer = firstPeer ? peerView : null;
   const extraPeers = item.peers.slice(1);
   const outgoing = item.direction === "out";
-  const showHeld =
-    item.held &&
-    item.send !== "failed" &&
-    (primaryPeer?.paused ?? false) &&
-    (item.wait === null || item.wait === "open");
+  const showHeld = isBubbleHeld(item, primaryPeer);
 
   return (
     <article
@@ -420,15 +420,7 @@ export function AgentMessageBubble({
             onOpen={onOpen}
           />
         )}
-        <div
-          className={cn(
-            "max-w-full rounded-xl px-3.5 py-2.5 text-small-body leading-relaxed text-fg",
-            outgoing ? "bg-surface-2" : "bg-surface-2/50",
-            !continues && (outgoing ? "rounded-tr-xs" : "rounded-tl-xs"),
-            rung && "ring-2 ring-line-focus",
-            !reduced && "transition-shadow duration-slow"
-          )}
-        >
+        <div className={bubbleSurfaceClass(outgoing, continues, rung, reduced)}>
           {quote ? (
             <AgentMessageQuote
               quote={quote}
