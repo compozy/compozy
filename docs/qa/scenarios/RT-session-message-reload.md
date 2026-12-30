@@ -6,13 +6,13 @@ persona: Théo
 journey: J-11
 expected: Live updates and a cold reload preserve authored text, mark counts, message order and recorded replies without duplication.
 entry_points: Web session transcript; messages drawer; POST session prompt; transcript REST and SSE
-qa_status: untested
+qa_status: partial
 bug_ids: BUG-20260713-session-user-message-reorders-or-disappears; BUG-20260801-web-prompt-missing-message-id
 fix_status: fixed
 retest_status: pending
 fix_commits: 8eeb8a38; a73b6587
-evidence:
-last_report:
+evidence: docs/qa/reports/2026-12-30-agent-messages.md
+last_report: docs/qa/reports/2026-12-30-agent-messages.md
 overlaps: RT-045; RT-058; TA-089; ET-web-session-message-card; RT-session-message-reply
 ---
 
