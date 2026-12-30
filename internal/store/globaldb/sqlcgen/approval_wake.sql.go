@@ -141,6 +141,29 @@ func (q *Queries) ListApprovalWakeIDs(ctx context.Context) ([]string, error) {
 	return items, nil
 }
 
+const retryRefusedApprovalWake = `-- name: RetryRefusedApprovalWake :execrows
+UPDATE tool_approval_pending SET wake_state='due',wake_session_id=NULL,
+ grant_state=CASE WHEN grant_state='ready' THEN 'waiting' ELSE grant_state END,
+ grant_expires_at=CASE WHEN grant_state='ready' THEN NULL ELSE grant_expires_at END
+WHERE approval_id=?1 AND wake_state IN ('queued','done')
+ AND wake_session_id=?2 AND origin IN ('hosted_tool','provider_request')
+ AND COALESCE(grant_state,'') <> 'used'
+ AND EXISTS (SELECT 1 FROM agent_instances i WHERE i.id=tool_approval_pending.instance_id AND i.archived_at IS NULL)
+`
+
+type RetryRefusedApprovalWakeParams struct {
+	ApprovalID string         `json:"approval_id"`
+	SessionID  sql.NullString `json:"session_id"`
+}
+
+func (q *Queries) RetryRefusedApprovalWake(ctx context.Context, arg RetryRefusedApprovalWakeParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, retryRefusedApprovalWake, arg.ApprovalID, arg.SessionID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const settleEndedProviderApprovals = `-- name: SettleEndedProviderApprovals :exec
 UPDATE tool_approval_pending SET
  approval_status=CASE WHEN approval_status='pending' THEN 'canceled' ELSE approval_status END,

@@ -164,6 +164,47 @@ func (q *Queries) ListMemoryOrigins(ctx context.Context, arg ListMemoryOriginsPa
 	return items, nil
 }
 
+const listPrunableMemoryRemovals = `-- name: ListPrunableMemoryRemovals :many
+SELECT DISTINCT profile_id, origin, agent_name, entry_digest FROM agent_memory_removed
+WHERE state = 'applied' AND removed_at < ?
+AND NOT EXISTS (SELECT 1 FROM sessions WHERE sessions.id = agent_memory_removed.session_id)
+`
+
+type ListPrunableMemoryRemovalsRow struct {
+	ProfileID   string `json:"profile_id"`
+	Origin      string `json:"origin"`
+	AgentName   string `json:"agent_name"`
+	EntryDigest string `json:"entry_digest"`
+}
+
+func (q *Queries) ListPrunableMemoryRemovals(ctx context.Context, removedAt int64) ([]ListPrunableMemoryRemovalsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPrunableMemoryRemovals, removedAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPrunableMemoryRemovalsRow{}
+	for rows.Next() {
+		var i ListPrunableMemoryRemovalsRow
+		if err := rows.Scan(
+			&i.ProfileID,
+			&i.Origin,
+			&i.AgentName,
+			&i.EntryDigest,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRemovedMemoryDigests = `-- name: ListRemovedMemoryDigests :many
 SELECT DISTINCT entry_digest FROM agent_memory_removed
 WHERE profile_id = ? AND origin = ? AND agent_name = ? AND state = 'applied'
@@ -226,12 +267,27 @@ func (q *Queries) MemoryTurnRemoved(ctx context.Context, arg MemoryTurnRemovedPa
 
 const pruneMemoryRemovals = `-- name: PruneMemoryRemovals :exec
 DELETE FROM agent_memory_removed
-WHERE state = 'applied' AND removed_at < ?
+WHERE agent_memory_removed.profile_id = ? AND agent_memory_removed.origin = ? AND agent_memory_removed.agent_name = ? AND entry_digest = ?
+AND agent_memory_removed.state = 'applied' AND removed_at < ?
 AND NOT EXISTS (SELECT 1 FROM sessions WHERE sessions.id = agent_memory_removed.session_id)
 `
 
-func (q *Queries) PruneMemoryRemovals(ctx context.Context, removedAt int64) error {
-	_, err := q.db.ExecContext(ctx, pruneMemoryRemovals, removedAt)
+type PruneMemoryRemovalsParams struct {
+	ProfileID   string `json:"profile_id"`
+	Origin      string `json:"origin"`
+	AgentName   string `json:"agent_name"`
+	EntryDigest string `json:"entry_digest"`
+	RemovedAt   int64  `json:"removed_at"`
+}
+
+func (q *Queries) PruneMemoryRemovals(ctx context.Context, arg PruneMemoryRemovalsParams) error {
+	_, err := q.db.ExecContext(ctx, pruneMemoryRemovals,
+		arg.ProfileID,
+		arg.Origin,
+		arg.AgentName,
+		arg.EntryDigest,
+		arg.RemovedAt,
+	)
 	return err
 }
 

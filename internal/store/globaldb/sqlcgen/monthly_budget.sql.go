@@ -11,14 +11,22 @@ import (
 )
 
 const clearGlobalMonthlyResumes = `-- name: ClearGlobalMonthlyResumes :exec
-UPDATE monthly_budget_state SET global_resumed_at=NULL,
- paused_at=CASE WHEN scope='global' AND resumed_at IS NOT NULL THEN NULL ELSE paused_at END,
- resumed_at=CASE WHEN scope='global' THEN NULL ELSE resumed_at END
-WHERE month=? AND (scope='global' OR global_resumed_at IS NOT NULL)
+UPDATE monthly_budget_state SET paused_at=NULL, resumed_at=NULL
+WHERE month=? AND scope='global' AND resumed_at IS NOT NULL
 `
 
 func (q *Queries) ClearGlobalMonthlyResumes(ctx context.Context, month string) error {
 	_, err := q.db.ExecContext(ctx, clearGlobalMonthlyResumes, month)
+	return err
+}
+
+const clearMonthlyAgentExceptions = `-- name: ClearMonthlyAgentExceptions :exec
+UPDATE monthly_budget_state SET global_resumed_at=NULL
+WHERE month=? AND global_resumed_at IS NOT NULL
+`
+
+func (q *Queries) ClearMonthlyAgentExceptions(ctx context.Context, month string) error {
+	_, err := q.db.ExecContext(ctx, clearMonthlyAgentExceptions, month)
 	return err
 }
 
@@ -48,6 +56,35 @@ SELECT CAST(EXISTS(SELECT 1 FROM agent_instances i WHERE i.id=? AND
 
 func (q *Queries) HasInstanceMonthlyLimits(ctx context.Context, id string) (int64, error) {
 	row := q.db.QueryRowContext(ctx, hasInstanceMonthlyLimits, id)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const hasUncertainMonthlySpend = `-- name: HasUncertainMonthlySpend :one
+SELECT CAST(EXISTS (
+  SELECT 1 FROM agent_instance_daily_budget_uncertain_days d
+  JOIN agent_instances i ON i.id=d.instance_id
+  WHERE i.profile_id=?1 AND d.day>=?2 AND d.day<?3
+    AND (EXISTS (SELECT 1 FROM app_metadata WHERE key='always_on.monthly_limits')
+      OR (i.id=?4 AND (i.monthly_limit_tokens>0 OR CAST(i.monthly_limit_usd AS REAL)>0)))
+) AS INTEGER)
+`
+
+type HasUncertainMonthlySpendParams struct {
+	ProfileID string `json:"profile_id"`
+	StartDay  string `json:"start_day"`
+	EndDay    string `json:"end_day"`
+	Target    string `json:"target"`
+}
+
+func (q *Queries) HasUncertainMonthlySpend(ctx context.Context, arg HasUncertainMonthlySpendParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, hasUncertainMonthlySpend,
+		arg.ProfileID,
+		arg.StartDay,
+		arg.EndDay,
+		arg.Target,
+	)
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err

@@ -2799,6 +2799,8 @@ type RequestReminder struct {
 	DueAt             int64         `json:"due_at"`
 	EventID           string        `json:"event_id"`
 	DeliveryRequestID string        `json:"delivery_request_id"`
+	ClaimedAt         sql.NullInt64 `json:"claimed_at"`
+	Silent            int64         `json:"silent"`
 	State             string        `json:"state"`
 }
 

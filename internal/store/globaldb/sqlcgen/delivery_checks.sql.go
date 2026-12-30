@@ -17,7 +17,8 @@ WHERE s.id=?1 AND i.archived_at IS NULL AND i.main_session_id IS NOT NULL
 UNION ALL
 SELECT i.id, r.session_id, i.profile_id, i.workspace_id, i.state
 FROM sessions child JOIN automation_runs r ON r.session_id=child.id AND r.profile_id=child.profile_id
-JOIN agent_instances i ON i.main_session_id=child.parent_session_id AND i.profile_id=child.profile_id
+JOIN sessions parent ON parent.id=child.parent_session_id AND parent.profile_id=child.profile_id
+JOIN agent_instances i ON i.id=parent.instance_id AND i.profile_id=child.profile_id
 WHERE child.id=?1 AND child.instance_id IS NULL AND i.archived_at IS NULL
  AND child.archived_at IS NULL AND child.workspace_id=i.workspace_id
  AND r.queue_message_id='job:' || r.id AND child.parent_session_id=json_extract(r.metadata_json,'$.act_main_session')
@@ -47,23 +48,25 @@ func (q *Queries) DeliveryMain(ctx context.Context, sessionID string) (DeliveryM
 const deliverySuperseded = `-- name: DeliverySuperseded :one
 SELECT EXISTS (
  SELECT 1 FROM session_prompt_admissions a JOIN sessions s ON a.session_id=s.id
- WHERE s.instance_id=?1 AND a.human_ingress=1
+ JOIN sessions origin ON origin.id=?1
+ WHERE (s.id=origin.id OR s.instance_id=origin.instance_id) AND a.human_ingress=1
  AND a.created_at>?2 AND a.turn_id<>?3
  UNION ALL
  SELECT 1 FROM session_input_queue q JOIN sessions s ON q.session_id=s.id
- WHERE s.instance_id=?1 AND q.human_ingress=1
+ JOIN sessions origin ON origin.id=?1
+ WHERE (s.id=origin.id OR s.instance_id=origin.instance_id) AND q.human_ingress=1
  AND q.enqueued_at>?2 AND q.turn_id<>?3
 )
 `
 
 type DeliverySupersededParams struct {
-	InstanceID sql.NullString `json:"instance_id"`
-	Since      string         `json:"since"`
-	TurnID     string         `json:"turn_id"`
+	OriginSessionID string `json:"origin_session_id"`
+	Since           string `json:"since"`
+	TurnID          string `json:"turn_id"`
 }
 
 func (q *Queries) DeliverySuperseded(ctx context.Context, arg DeliverySupersededParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, deliverySuperseded, arg.InstanceID, arg.Since, arg.TurnID)
+	row := q.db.QueryRowContext(ctx, deliverySuperseded, arg.OriginSessionID, arg.Since, arg.TurnID)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err

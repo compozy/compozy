@@ -12,25 +12,30 @@ import (
 
 const claimReminderStep = `-- name: ClaimReminderStep :execrows
 UPDATE request_reminders SET state='sending',event_id=?1,
- delivery_request_id=?2
-WHERE request_kind=?3 AND request_id=?4
- AND step=?5 AND profile_id=?6
- AND (state='waiting' OR (state='sending' AND event_id=?1))
+ delivery_request_id=?2,silent=?3,
+ claimed_at=CASE WHEN state='waiting' THEN ?4 ELSE claimed_at END
+WHERE request_kind=?5 AND request_id=?6
+ AND step=?7 AND profile_id=?8
+ AND (state='waiting' OR (state='sending' AND event_id=?1 AND silent=?3))
 `
 
 type ClaimReminderStepParams struct {
-	EventID           string `json:"event_id"`
-	DeliveryRequestID string `json:"delivery_request_id"`
-	RequestKind       string `json:"request_kind"`
-	RequestID         string `json:"request_id"`
-	Step              int64  `json:"step"`
-	ProfileID         string `json:"profile_id"`
+	EventID           string        `json:"event_id"`
+	DeliveryRequestID string        `json:"delivery_request_id"`
+	Silent            int64         `json:"silent"`
+	ClaimedAt         sql.NullInt64 `json:"claimed_at"`
+	RequestKind       string        `json:"request_kind"`
+	RequestID         string        `json:"request_id"`
+	Step              int64         `json:"step"`
+	ProfileID         string        `json:"profile_id"`
 }
 
 func (q *Queries) ClaimReminderStep(ctx context.Context, arg ClaimReminderStepParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, claimReminderStep,
 		arg.EventID,
 		arg.DeliveryRequestID,
+		arg.Silent,
+		arg.ClaimedAt,
 		arg.RequestKind,
 		arg.RequestID,
 		arg.Step,
@@ -74,7 +79,7 @@ func (q *Queries) HasExpiredReminderHistory(ctx context.Context, cutoff sql.Null
 
 const listReminderCandidates = `-- name: ListReminderCandidates :many
 SELECT r.profile_id,r.request_kind,r.request_id,r.session_id,r.workspace_id,r.step,
- r.due_at,r.event_id,r.delivery_request_id,r.state,COALESCE(s.name,'') AS session_name,COALESCE(s.agent_name,'') AS agent_name,
+ r.due_at,r.event_id,r.delivery_request_id,r.silent,r.claimed_at,r.state,COALESCE(s.name,'') AS session_name,COALESCE(s.agent_name,'') AS agent_name,
  CAST(COALESCE(NULLIF(json_extract(a.target_json,'$.title'),''),a.tool_id,NULLIF(q.title,''),
   json_extract(q.payload_json,'$.questions[0].question'),'') AS TEXT) AS request_title
 FROM request_reminders r
@@ -109,19 +114,21 @@ type ListReminderCandidatesParams struct {
 }
 
 type ListReminderCandidatesRow struct {
-	ProfileID         string `json:"profile_id"`
-	RequestKind       string `json:"request_kind"`
-	RequestID         string `json:"request_id"`
-	SessionID         string `json:"session_id"`
-	WorkspaceID       string `json:"workspace_id"`
-	Step              int64  `json:"step"`
-	DueAt             int64  `json:"due_at"`
-	EventID           string `json:"event_id"`
-	DeliveryRequestID string `json:"delivery_request_id"`
-	State             string `json:"state"`
-	SessionName       string `json:"session_name"`
-	AgentName         string `json:"agent_name"`
-	RequestTitle      string `json:"request_title"`
+	ProfileID         string        `json:"profile_id"`
+	RequestKind       string        `json:"request_kind"`
+	RequestID         string        `json:"request_id"`
+	SessionID         string        `json:"session_id"`
+	WorkspaceID       string        `json:"workspace_id"`
+	Step              int64         `json:"step"`
+	DueAt             int64         `json:"due_at"`
+	EventID           string        `json:"event_id"`
+	DeliveryRequestID string        `json:"delivery_request_id"`
+	Silent            int64         `json:"silent"`
+	ClaimedAt         sql.NullInt64 `json:"claimed_at"`
+	State             string        `json:"state"`
+	SessionName       string        `json:"session_name"`
+	AgentName         string        `json:"agent_name"`
+	RequestTitle      string        `json:"request_title"`
 }
 
 func (q *Queries) ListReminderCandidates(ctx context.Context, arg ListReminderCandidatesParams) ([]ListReminderCandidatesRow, error) {
@@ -150,6 +157,8 @@ func (q *Queries) ListReminderCandidates(ctx context.Context, arg ListReminderCa
 			&i.DueAt,
 			&i.EventID,
 			&i.DeliveryRequestID,
+			&i.Silent,
+			&i.ClaimedAt,
 			&i.State,
 			&i.SessionName,
 			&i.AgentName,

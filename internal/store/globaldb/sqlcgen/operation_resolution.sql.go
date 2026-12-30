@@ -307,6 +307,27 @@ func (q *Queries) ResolveUncertainOperation(ctx context.Context, arg ResolveUnce
 	return result.RowsAffected()
 }
 
+const retryRefusedOperationWake = `-- name: RetryRefusedOperationWake :execrows
+UPDATE external_operations SET receipt_json=json_remove(
+ json_set(receipt_json,'$.resolution.wake_state','due'),'$.resolution.wake_session_id')
+WHERE external_operations.id=?1 AND external_operations.state='resolved' AND json_extract(receipt_json,'$.resolution.wake_state') IN ('queued','done')
+ AND json_extract(receipt_json,'$.resolution.wake_session_id')=CAST(?2 AS TEXT)
+ AND EXISTS (SELECT 1 FROM agent_instances i WHERE i.id=external_operations.instance_id AND i.archived_at IS NULL)
+`
+
+type RetryRefusedOperationWakeParams struct {
+	ID        string `json:"id"`
+	SessionID string `json:"session_id"`
+}
+
+func (q *Queries) RetryRefusedOperationWake(ctx context.Context, arg RetryRefusedOperationWakeParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, retryRefusedOperationWake, arg.ID, arg.SessionID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const saveOperationProof = `-- name: SaveOperationProof :execrows
 UPDATE external_operations SET receipt_json=?1
 WHERE id=?2 AND state='uncertain' AND sent_at=?3
