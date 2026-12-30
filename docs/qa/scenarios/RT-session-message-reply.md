@@ -184,7 +184,7 @@ B still cannot read A's status/history without ordinary workspace authorization.
 
 Open the mark in B. Check A's current title and workspace in the drawer.
 Repeat with an older failed send without `target_workspace_id`. Check **1 not sent** on the mark.
-Check the original permission error in the drawer. The earlier report covers the previous card labels only.
+Check the original permission error and the unsent text in the drawer. The earlier report covers the previous card labels only.
 
 QA verification 2026-10-31 (#1102): the targeted isolated project ping/pong, five authorization denials, and live From/Sent/error labels after reload passed. See [scoped report](../reports/2026-10-31-issue-1102-cross-workspace-reply.md) for evidence and coverage limits.
 
@@ -199,4 +199,10 @@ QA verification 2026-10-31 (#1102): the targeted isolated project ping/pong, fiv
    Only the question for `wake_event_id` still waits. Check one answer in B's drawer with A and C as recipients.
 6. Finish B's monitor turn. Send an unrelated message from C before reconciliation.
 7. Verify A's follow-up contains the monitor answer and excludes C's answer.
-8. Check that neither question still waits after reload. For a single watch, check that the wake omits `reply_watch_ids`.
+8. Check that neither question still waits after reload. For one local watch, check that the wake omits `reply_watch_ids`.
+9. Send a watched question to another computer. Record the watch ID from the send receipt.
+   Have the recipient give an interim reply and then a final reply.
+10. Compare both wakes in history and events. Each `synthetic.reply_watch_ids` list must contain only the original watch ID.
+    Check that each revision has a different `wake_event_id`. Only the interim wake has `reply_interim: true`.
+11. Check the same question in the sender's drawer. The interim reply keeps the wait open.
+    The final reply ends that wait. Reload and check that both replies still identify the original question.

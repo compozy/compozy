@@ -59,12 +59,16 @@ Capture the transcript and drawer at 390, 1396 and 2084 px after integration.
 8. Repeat with a subagent. Check for one drawer at a time. Switch sessions and check that the messages drawer closes.
 9. Check a side chat, a subagent transcript and the inherited conversation of a fork.
    Each transcript without a drawer keeps message cards. Check that none inherits the window's marks.
+10. Open a session with a successor. Repeat with a session that moved to another computer.
+    Check that each read-only window shows message cards and offers no messages drawer.
 
 ## Find a message
 
-1. Put the same search term in a message behind a mark and in visible text. Search with Find.
-2. Select the hidden result. Check that the drawer highlights the match and the transcript indicates the corresponding mark.
-   Keep keyboard focus in Find. Navigate to a match in visible text and check that the transcript reaches it.
+1. Put the search term beyond the preview of a long message behind a mark. Repeat it in visible transcript text.
+2. Select the hidden result in Find. Check that the drawer expands the message and scrolls to the highlighted match.
+   Check the corresponding mark. At desktop width, check that focus stays in Find.
+   At 390 px, check that the sheet takes focus. Press Escape. Check that focus returns to Find.
+   Navigate to the visible result. Check that the transcript reaches it and the earlier highlight disappears.
 3. Repeat with a message in unloaded history. Check that the history loads before the drawer selects the message.
 4. Open the same result from global search. Check the session, message and highlight.
 
@@ -111,7 +115,9 @@ Use **SessionThreadMessages / Sent Replies** for the interim and final visual st
 ## Attribution and message identity
 
 1. Open both sessions side by side. Send a multiline question, then have the recipient send a
-   progress note with `in_reply_to` before the watched turn finishes. Check the full question,
+   progress note with `in_reply_to` before the watched turn finishes.
+   Check that the explicit answer links to the question while the sender still waits for the automatic reply.
+   Check the full question,
    linked sender, reply status and final answer at desktop and narrow widths. Expand a long
    question with **Show more**, then collapse it. Verify each message is readable after reload.
 2. Have both sessions send a message with ID `plan`. Answer each direction. Insert an unrelated message before each answer.
@@ -154,7 +160,7 @@ Use **SessionThreadMessages / Sent Replies** for the interim and final visual st
    Resume the recipient. Check one delivery and no stale hold.
 7. Trigger a refused send at the hop limit. Check **1 not sent** or **1 não enviada** on the mark.
    Repeat in the same mark. Check **2 not sent** or **2 não enviadas**.
-   Read the failure and actual error in the drawer. Check that the message has no waiting state.
+   Compare the unsent text and error in the drawer with the failed send. Check that the failed send starts no wait.
 8. Check a failed turn, cancellation, dropped request, unknown outcome and expiry. Each outcome has a text label.
    Check **No reply** for expiry and **No reply text.** for an empty answer.
    Select **Read the full turn** for a truncated answer.
@@ -196,6 +202,7 @@ reads left to right. Check that the target link and time remain usable.
 
 The [earlier walk](../reports/2026-11-03-stays-on-hardening-qa.md) and its [artifacts](../reports/artifacts/2026-11-03-stays-on-hardening-qa/) cover the previous UI.
 The marks and messages drawer still require an integrated walk.
+The card steps below describe the earlier UI. They do not apply to writable session windows with a messages drawer.
 
 Use the SessionThreadMessages stories **Swarm and Operator** and **Interleaved Exchanges** for
 the visual states. Repeat on a running session for the delivery and reload checks.
