@@ -7,13 +7,10 @@ import { DOCS_PROSE, textOf } from "@/components/docs/docs-classes";
 import { DocsHome } from "@/components/docs/docs-home";
 import { DocsMasthead, DocsPager } from "@/components/docs/docs-masthead";
 import { DocsPageFrame, DocsTocDisclosure, type DocsTocItem } from "@/components/docs/docs-toc";
-import {
-  BreadcrumbListJsonLd,
-  TechArticleJsonLd,
-  type BreadcrumbItem,
-} from "@/components/seo/structured-data";
+import { DocsPageJsonLd } from "@/components/seo/structured-data";
 import { apiOperationCount } from "@/lib/api-reference";
 import { cliToc, readCliDoc, type CliDoc } from "@/lib/cli-doc";
+import { buildBreadcrumbs, searchSummary, searchTitle } from "@/lib/docs-metadata";
 import { getDocsPageSource } from "@/lib/get-llm-text";
 import { getDocsShell, neighboursOf } from "@/lib/docs-shell";
 import { normalizeDocsUrl } from "@/lib/docs-navigation";
@@ -44,68 +41,6 @@ function sourceUrlOf(template: DocTemplate, relativePath: string, locale: Locale
   if (template.kind === "api") return `${blob}/openapi/compozy.json`;
   if (template.kind === "sdk") return `${blob}/packages/site/scripts/generate-sdk-reference.ts`;
   return docsSourceUrl(relativePath, locale);
-}
-
-type DocsPage = NonNullable<ReturnType<ReturnType<typeof docsFor>["getPage"]>>;
-
-/** A guide, its API page and its SDK page have one name: the two references add their section. */
-function searchTitle(page: DocsPage, locale: Locale): string {
-  const { title } = page.data;
-  const [section = "", resource] = page.slugs;
-  if (!resource || (section !== "api" && section !== "sdk")) return title;
-  const reference = docsFor(locale).getPage([section])?.data.title;
-  return reference ? `${title} — ${reference}` : title;
-}
-
-/** A generated reference page has a summary of a few words, too short to choose a search result. */
-function searchSummary(page: DocsPage, locale: Locale): string | undefined {
-  const { title, description } = page.data;
-  if (!description) return undefined;
-  const summary = description.replace(/\.$/, "");
-  const [section, resource] = page.slugs;
-  if (section === "api" && resource) return m.site_meta_api_resource({ summary }, { locale });
-  if (sdkResourceForUrl(normalizeDocsUrl(page.url))) {
-    return m.site_meta_sdk_resource({ summary }, { locale });
-  }
-  const cli =
-    section === "cli"
-      ? readCliDoc(page.slugs.join("/"), getDocsPageSource(page), description)
-      : null;
-  if (!cli) return description;
-  return cli.subcommands.length > 0
-    ? m.site_meta_cli_group({ summary, command: title }, { locale })
-    : m.site_meta_cli_command({ summary, command: title }, { locale });
-}
-
-function humanize(segment: string): string {
-  const words: string[] = [];
-  for (const part of segment.split("-")) {
-    if (part.length > 0) {
-      words.push(part[0].toUpperCase() + part.slice(1));
-    }
-  }
-  return words.join(" ");
-}
-
-function buildBreadcrumbs(slug: string[], pageTitle: string, locale: Locale): BreadcrumbItem[] {
-  const items: BreadcrumbItem[] = [
-    { name: m.site_meta_home_crumb({}, { locale }), path: sitePath("/", locale) },
-    { name: m.site_meta_docs({}, { locale }), path: sitePath("/docs/", locale) },
-  ];
-  let cumulative = "/docs";
-  for (let i = 0; i < slug.length; i += 1) {
-    cumulative += `/${slug[i]}`;
-    const isLast = i === slug.length - 1;
-    items.push({
-      name: isLast
-        ? pageTitle
-        : locale === "en"
-          ? humanize(slug[i])
-          : (getDocsShell(locale).byUrl.get(cumulative)?.title ?? humanize(slug[i])),
-      path: sitePath(`${cumulative}/`, locale),
-    });
-  }
-  return items;
 }
 
 function resolvedDocSlug(pageUrl: string): string[] {
@@ -205,6 +140,8 @@ export default async function Page(props: PageProps) {
   const place = shell.byUrl.get(url);
   const MDX = page.data.body;
   const resolvedSlug = resolvedDocSlug(page.url);
+  const resolvedTitle = searchTitle(page, locale);
+  const resolvedSummary = searchSummary(page, locale);
   const breadcrumbs = buildBreadcrumbs(resolvedSlug, page.data.title, locale);
   const ogImagePath = `/og/docs/${resolvedSlug.length ? `${resolvedSlug.join("/")}/` : ""}image.png`;
   const openapiPreload =
@@ -212,16 +149,16 @@ export default async function Page(props: PageProps) {
       ? await (locale === "pt-BR" ? portugueseOpenapi : openapi).preloadOpenAPIPage(page)
       : undefined;
   const seo = (
-    <>
-      <TechArticleJsonLd
-        title={page.data.title}
-        description={searchSummary(page, locale)}
-        locale={locale}
-        path={sitePath(page.url, locale)}
-        imageUrl={sitePath(ogImagePath, locale)}
-      />
-      <BreadcrumbListJsonLd items={breadcrumbs} />
-    </>
+    <DocsPageJsonLd
+      locale={locale}
+      path={url}
+      title={resolvedTitle}
+      description={resolvedSummary}
+      imageUrl={sitePath(ogImagePath, locale)}
+      breadcrumbs={breadcrumbs}
+      isHome={url === "/docs"}
+      articleSection={place?.section?.label}
+    />
   );
   if (url === "/docs" || !place) {
     return (
@@ -292,11 +229,23 @@ export async function generateMetadata(props: PageProps): Promise<Metadata> {
   const page = docsFor(locale).getPage(params.slug ?? []);
   if (!page) notFound();
 
+  const url = normalizeDocsUrl(page.url);
   const metadata = createPageMetadata({
     title: searchTitle(page, locale),
     description: searchSummary(page, locale),
     path: page.url,
     locale,
+    type: url === "/docs" ? "website" : "article",
+    robots: {
+      index: true,
+      follow: true,
+      googleBot: {
+        index: true,
+        follow: true,
+        "max-image-preview": "large",
+        "max-snippet": -1,
+      },
+    },
   });
   return {
     ...metadata,
