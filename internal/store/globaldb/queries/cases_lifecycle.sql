@@ -107,16 +107,19 @@ FROM sessions s WHERE s.id IN (
 -- name: ListCaseRecentAdmissions :many
 -- Use the same explicit and whole-session turn ownership as ListCaseCallerAttempts.
 -- Seek explicit turns by identity and rank only unresolved whole-session case pairs.
+-- The join order and the indexes are fixed, because missing statistics must not cause a scan of all attempts of
+-- a session or a case. LIMIT -1 reads the recent admissions once, because sqlc cannot parse AS MATERIALIZED.
 WITH RECURSIVE recent AS (
  SELECT p.id, p.session_id, p.idempotency_key, p.state,
  CAST(COALESCE(json_extract(CASE WHEN json_valid(p.origin_json) THEN p.origin_json ELSE '{}' END, '$.session_id'), '') AS TEXT) AS sender_id,
  CAST(COALESCE(json_extract(CASE WHEN json_valid(p.origin_json) THEN p.origin_json ELSE '{}' END, '$.sender_turn_id'), '') AS TEXT) AS sender_turn
- FROM session_prompt_admissions p
+ FROM session_prompt_admissions p INDEXED BY idx_session_prompt_admissions_case_recovery
  WHERE p.created_at >= sqlc.arg(created_at) AND p.id > sqlc.arg(after_id)
  AND p.state <> 'reserved' AND (p.origin_json IS NOT NULL OR p.human_ingress = 1)
  AND (p.origin_json IS NULL OR json_valid(p.origin_json))
  AND (p.human_ingress = 1 OR json_extract(CASE WHEN json_valid(p.origin_json) THEN p.origin_json ELSE '{}' END, '$.kind') IN ('session', 'operator'))
  AND COALESCE(json_extract(CASE WHEN json_valid(p.origin_json) THEN p.origin_json ELSE '{}' END, '$.session_id'), '') <> p.session_id
+ LIMIT -1
 ), message_turns AS (
  SELECT p.id, p.sender_id AS session_id, p.sender_turn AS turn_id, 0 AS recipient FROM recent p WHERE p.sender_id <> ''
  UNION
@@ -127,21 +130,21 @@ WITH RECURSIVE recent AS (
 ), explicit_turns AS (
  SELECT a.case_id, a.session_id, a.whole_session, a.ended_at, t.turn_id
  FROM contexts c CROSS JOIN case_attempt_turns t ON t.turn_id = c.turn_id
- JOIN case_attempts a ON a.id = t.attempt_id AND a.session_id = c.session_id
+ CROSS JOIN case_attempts a ON a.id = t.attempt_id AND a.session_id = c.session_id
  UNION
  SELECT a.case_id, a.session_id, a.whole_session, a.ended_at, q.turn_id
  FROM contexts c CROSS JOIN session_input_queue q ON q.turn_id = c.turn_id
- JOIN case_attempts a ON a.admission_id = q.id AND a.session_id = c.session_id
+ CROSS JOIN case_attempts a ON a.admission_id = q.id AND a.session_id = c.session_id
  WHERE q.turn_id <> ''
  UNION
  SELECT a.case_id, a.session_id, a.whole_session, a.ended_at, q.turn_id
  FROM contexts c CROSS JOIN session_input_queue q ON q.turn_id = c.turn_id
- JOIN case_attempts a ON a.admission_id = q.prompt_admission_id AND a.session_id = c.session_id
+ CROSS JOIN case_attempts a ON a.admission_id = q.prompt_admission_id AND a.session_id = c.session_id
  WHERE q.turn_id <> ''
  UNION
  SELECT a.case_id, a.session_id, a.whole_session, a.ended_at, p.turn_id
  FROM contexts c CROSS JOIN session_prompt_admissions p ON p.turn_id = c.turn_id
- JOIN case_attempts a ON a.admission_id = p.id AND a.session_id = c.session_id
+ CROSS JOIN case_attempts a ON a.admission_id = p.id AND a.session_id = c.session_id
  WHERE p.turn_id <> ''
 ), whole_membership(session_id, case_id) AS (
  SELECT s.session_id AS session_id, CAST((
@@ -171,7 +174,7 @@ WITH RECURSIVE recent AS (
    THEN COALESCE((SELECT MIN(t.started_at) FROM case_attempt_turns t WHERE t.attempt_id = a.id), a.started_at)
    ELSE a.started_at END DESC, a.started_at DESC, a.id DESC
  ) AS work_rank
- FROM case_attempts a
+ FROM case_attempts a INDEXED BY idx_case_attempts_session_case
  WHERE (a.session_id, a.case_id) IN (SELECT DISTINCT session_id, case_id FROM pending_whole)
  AND NOT EXISTS (SELECT 1 FROM session_input_queue q
   WHERE (q.id = a.admission_id OR q.prompt_admission_id = a.admission_id) AND q.status <> 'sent')
