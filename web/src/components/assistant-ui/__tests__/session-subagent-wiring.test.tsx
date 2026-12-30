@@ -2152,20 +2152,19 @@ describe("agent messages drawer", () => {
 
     let drawerRenders = 0;
     const store = sessionWindowDrawerLogic.createStore();
-    let pushMessages: ((next: readonly ThreadMessage[]) => void) | null = null;
 
     function LiveTranscriptHarness({ children }: { children: ReactNode }) {
       const [client] = useState(
         () => new QueryClient({ defaultOptions: { queries: { retry: false } } })
       );
-      const [liveMessages, setLiveMessages] = useState<readonly ThreadMessage[]>(() => [
-        msg1,
-        makeStreamMsg("delta 1"),
-      ]);
-      pushMessages = setLiveMessages;
+      const [deltaSeq, setDeltaSeq] = useState(1);
+      const liveMessages: readonly ThreadMessage[] = [msg1, makeStreamMsg(`delta ${deltaSeq}`)];
       return (
         <QueryClientProvider client={client}>
           <UIProvider>
+            <button type="button" onClick={() => setDeltaSeq(seq => seq + 1)}>
+              Push delta
+            </button>
             <SessionTranscriptThreadProvider
               messages={liveMessages}
               status="success"
@@ -2201,14 +2200,13 @@ describe("agent messages drawer", () => {
       </LiveTranscriptHarness>
     );
 
+    const pushDeltaButton = screen.getByRole("button", { name: "Push delta" });
     drawerRenders = 0;
     agentMessageMocks.indexReads = 0;
 
     // Push live text deltas while the drawer is closed: zero extra drawer renders or index reads.
-    for (const text of ["delta 2", "delta 3", "delta 4"]) {
-      act(() => {
-        pushMessages?.([msg1, makeStreamMsg(text)]);
-      });
+    for (let step = 0; step < 3; step += 1) {
+      fireEvent.click(pushDeltaButton);
     }
     expect(agentMessageMocks.indexReads).toBe(0);
     expect(drawerRenders).toBe(0);
@@ -2223,9 +2221,7 @@ describe("agent messages drawer", () => {
     expect(firstSources?.get("msg-1")).toBe(msg1);
     expect(firstSources?.has("msg-stream")).toBe(false);
 
-    act(() => {
-      pushMessages?.([msg1, makeStreamMsg("delta 5")]);
-    });
+    fireEvent.click(pushDeltaButton);
     expect(agentMessageMocks.lastSourcesById).toBe(firstSources);
   });
 
