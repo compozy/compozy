@@ -71,7 +71,7 @@ function precedingAssistantTurnId(
   return null;
 }
 
-function clarifyRequestTurnIds(
+function durableClarifyTurnIds(
   messages: readonly AgentMessageSourceMessage[],
   requestId: string
 ): readonly string[] {
@@ -95,24 +95,42 @@ function clarifyRequestTurnIds(
       return ids;
     }
   }
-  // While the question is live before its durable clarify event lands in `messages`, look for a
-  // `compozy__clarify` tool call in the trailing assistant turn only.
+  return [];
+}
+
+function isClarifyToolPart(part: unknown): part is Record<string, unknown> {
+  if (!isRecord(part)) return false;
+  const type = stringField(part, "type");
+  return (
+    (type === "tool-call" && stringField(part, "toolName") === CLARIFY_TOOL_NAME) ||
+    type === `tool-${CLARIFY_TOOL_NAME}`
+  );
+}
+
+/**
+ * While the question is live before its durable clarify event lands in `messages`, look for a
+ * `compozy__clarify` tool call in the trailing assistant turn only.
+ */
+function liveClarifyTurnIds(messages: readonly AgentMessageSourceMessage[]): readonly string[] {
   for (let i = messages.length - 1; i >= 0; i -= 1) {
     const message = messages[i];
     if (!message || message.role !== "assistant") break;
     if (!Array.isArray(message.content)) continue;
     for (const part of message.content) {
-      if (!isRecord(part)) continue;
-      const type = stringField(part, "type");
-      const isClarifyTool =
-        (type === "tool-call" && stringField(part, "toolName") === CLARIFY_TOOL_NAME) ||
-        type === `tool-${CLARIFY_TOOL_NAME}`;
-      if (!isClarifyTool) continue;
+      if (!isClarifyToolPart(part)) continue;
       const turnId = partTurnId(part, undefined) ?? messageTurnId(message);
       return turnId ? [turnId] : [];
     }
   }
   return [];
+}
+
+function clarifyRequestTurnIds(
+  messages: readonly AgentMessageSourceMessage[],
+  requestId: string
+): readonly string[] {
+  const durable = durableClarifyTurnIds(messages, requestId);
+  return durable.length > 0 ? durable : liveClarifyTurnIds(messages);
 }
 
 /**
