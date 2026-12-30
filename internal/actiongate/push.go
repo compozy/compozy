@@ -2,9 +2,59 @@ package actiongate
 
 import (
 	"net/http"
+	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/compozy/compozy/internal/fileutil"
 )
+
+// A Git directory option changes the repository for this stage only.
+func boundGitCommand(c *Call, args []string) []string {
+	command := gitSubcommand(args)
+	options := args[:len(args)-len(command)]
+	for len(options) > 0 {
+		option := options[0]
+		options = options[1:]
+		switch {
+		case option == "--no-pager":
+			continue
+		case option == "-C" && len(options) > 0:
+			if !bindGitDirectory(c, options[0]) {
+				clearLocation(c)
+				return command
+			}
+			options = options[1:]
+		default:
+			clearLocation(c)
+			return command
+		}
+	}
+	return command
+}
+
+func bindGitDirectory(c *Call, path string) bool {
+	if c.Cwd == "" || strings.ContainsAny(path, "$*?[]{}~") || slices.Contains(strings.Split(filepath.ToSlash(path), "/"), "..") {
+		return false
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(c.Cwd, path)
+	}
+	resolved, err := fileutil.CanonicalExistingDirectoryExact(path)
+	if err != nil || fileutil.Sensitive(resolved) {
+		return false
+	}
+	for _, root := range c.Roots {
+		if !filepath.IsAbs(root) {
+			continue
+		}
+		if _, err := fileutil.ResolvePathWithinRoot(root, resolved); err == nil {
+			c.Cwd, c.TaskBranch, c.DefaultBranch = resolved, "", ""
+			return true
+		}
+	}
+	return false
+}
 
 type pushRequest struct {
 	remote   string
@@ -100,12 +150,12 @@ func pushClass(c Call, args []string) (Class, string) {
 func (p *pushRequest) resolve(c *Call) string {
 	target := ""
 	if c.PushDefaults != nil && c.Cwd != "" && len(p.branches) == 0 && !p.multiple {
-		target, c.TaskBranch, c.DefaultBranch = c.PushDefaults(p.remote)
+		target, c.TaskBranch, c.DefaultBranch = c.PushDefaults(c.Cwd, p.remote)
 		if c.TaskBranch != "" {
 			p.branches = []string{c.TaskBranch}
 		}
 	} else if c.Repository != nil && c.Cwd != "" && p.remote != "" {
-		target, c.TaskBranch, c.DefaultBranch = c.Repository(p.remote)
+		target, c.TaskBranch, c.DefaultBranch = c.Repository(c.Cwd, p.remote)
 	}
 	return target
 }

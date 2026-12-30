@@ -189,10 +189,7 @@ func classifyStage(c Call, result Classification, argv []string, depth int) Clas
 		return classifyScript(c, result, script, depth+1)
 	}
 	if exe == gitExecutable {
-		args = gitSubcommand(args)
-		if len(args) != len(argv)-1 {
-			clearLocation(&c)
-		}
+		args = boundGitCommand(&c, args)
 	}
 	verb := ""
 	if len(args) > 0 {
@@ -269,7 +266,7 @@ func mergeNeedsPerson(c Call) bool {
 	// HEAD is the destination. The argument names the source of the merge.
 	branch, base := c.TaskBranch, c.DefaultBranch
 	if c.Repository != nil && c.Cwd != "" {
-		_, branch, base = c.Repository("")
+		_, branch, base = c.Repository(c.Cwd, "")
 	}
 	onDefault := branch != "" && (branch == base || base == "" && (branch == "main" || branch == "master"))
 	return onDefault || !c.MergeAllowed && (branch == "" || c.Outside)

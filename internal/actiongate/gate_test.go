@@ -71,7 +71,7 @@ func TestClassification(t *testing.T) {
 			Kind:    "execute",
 			Command: command,
 			Cwd:     root,
-			Repository: func(remote string) (string, string, string) {
+			Repository: func(_, remote string) (string, string, string) {
 				if remote != "" {
 					return "example.org/team/repo", "", ""
 				}
@@ -144,6 +144,7 @@ func TestClassification(t *testing.T) {
 		{"Should review an approved API merge", Call{Command: "gh api -X PUT repos/o/r/pulls/12/merge", MergeAllowed: true}, ClassOutward, true},
 		{"Should ask for a merge into the default checkout", ordinary("git merge feature", "trunk", "trunk"), ClassPersonOnly, false},
 		{"Should ask before forcing an ordinary checkout branch", ordinary("git push --force-with-lease origin HEAD", "feature", "main"), ClassPersonOnly, true},
+		{"Should retain repository facts for a pager option", ordinary("git --no-pager merge origin/main", "feature", "main"), ClassChange, false},
 		{"Should not infer the branch in a different working directory", ordinary("git -C other merge origin/main", "feature", "main"), ClassPersonOnly, false},
 		{"Should ask for a merge into the default branch", Call{Command: "git merge task", TaskBranch: "main", DefaultBranch: "main"}, ClassPersonOnly, false},
 		{"Should permit an authorized pull request merge", Call{Command: "gh pr merge 42", MergeAllowed: true}, ClassOutward, true},
@@ -172,6 +173,34 @@ func TestClassification(t *testing.T) {
 
 func TestTerminalActions(t *testing.T) {
 	t.Parallel()
+	t.Run("Should read the branch at the directory selected by Git", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		if err := os.Mkdir(filepath.Join(root, "task"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			command string
+			want    Class
+		}{
+			{"git --no-pager -C task merge main", ClassChange},
+			{"git -C task -C . merge main", ClassChange},
+			{"git -C . merge task", ClassPersonOnly},
+			{"git -C task -c core.worktree=other merge main", ClassPersonOnly},
+			{"git -C missing merge main", ClassPersonOnly},
+		} {
+			got := Classify(Call{Kind: "execute", Command: tc.command, Cwd: root, Roots: []string{root}, Repository: func(cwd, _ string) (string, string, string) {
+				if filepath.Base(cwd) == "task" {
+					return "", "task", "main"
+				}
+				return "", "main", "main"
+			}})
+			if got.Class != tc.want {
+				t.Errorf("%s = %v, want %s", tc.command, got, tc.want)
+			}
+		}
+	})
+
 	root := t.TempDir()
 	for _, tc := range []struct {
 		cmd    string
