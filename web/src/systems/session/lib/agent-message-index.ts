@@ -18,7 +18,11 @@
 
 import { getLocale } from "@compozy/i18n";
 
-import { sameAgentMessageIndex } from "./agent-message-equality";
+import {
+  hasIdenticalPrefix,
+  isPlainAssistantTailDelta,
+  sameAgentMessageIndex,
+} from "./agent-message-equality";
 import {
   messageIndexFacts,
   peerFromOrigin,
@@ -29,7 +33,9 @@ import {
 } from "./agent-message-facts";
 import {
   isSessionSteerSender,
+  remoteTargetsByWatch,
   resolveAgentMessageLinks,
+  scopedWatchKey,
   type PendingAgentMessageItem,
 } from "./agent-message-links";
 import {
@@ -45,12 +51,17 @@ import {
   type AgentMessageVerb,
   type TranscriptRowKey,
 } from "./agent-message-types";
-import { sessionMessageReplyIndex, sessionReplyKey } from "./session-message-replies";
+import {
+  sessionMessageReplyIndex,
+  sessionReplyKey,
+  sessionSentPeer,
+} from "./session-message-replies";
 import { replyRecipientKey, type ReplyRecipient } from "./session-sent-replies";
 import { deriveTurnOutcomes } from "./session-turn-outcomes";
 import { steerProvenanceForMessages } from "./steer-provenance-cache";
 import { createThreadStableValue } from "./thread-stable-value";
 
+export { agentMessageSourcesById } from "./agent-message-equality";
 export { contextOf, itemOfRow, talkOfTurn } from "./agent-message-queries";
 export { parseTranscriptRowKey, transcriptRowKey } from "./agent-message-types";
 export type {
@@ -81,6 +92,17 @@ export const EMPTY_AGENT_MESSAGE_INDEX: AgentMessageIndex = {
 };
 
 const stableIndex = createThreadStableValue<AgentMessageIndex>(sameAgentMessageIndex);
+
+interface ThreadProjectionSnapshot {
+  messages: readonly AgentMessageSourceMessage[];
+  startLoaded: boolean;
+  running: boolean;
+  tailFacts: MessageIndexFacts;
+  tailRows: readonly AgentMessageRow[];
+  index: AgentMessageIndex;
+}
+
+const lastProjectionByThread = new WeakMap<object, ThreadProjectionSnapshot>();
 
 function uniqueItemKey(baseKey: string, messageId: string, used: Set<string>): string {
   if (!used.has(baseKey)) {
@@ -129,10 +151,43 @@ export function agentMessageIndex(
 ): AgentMessageIndex {
   if (messages.length === 0) return EMPTY_AGENT_MESSAGE_INDEX;
 
+  const running = options.running === true;
+  const firstMessage = messages[0]!;
+  const prev = lastProjectionByThread.get(firstMessage);
+  if (
+    prev &&
+    prev.startLoaded === options.startLoaded &&
+    prev.running === running &&
+    hasIdenticalPrefix(prev.messages, messages)
+  ) {
+    const prevTail = prev.messages[prev.messages.length - 1]!;
+    const nextTail = messages[messages.length - 1]!;
+    if (nextTail !== prevTail) {
+      const nextTailFacts = messageIndexFacts(nextTail);
+      const nextTailRows = options.rowsOf(nextTail);
+      if (
+        isPlainAssistantTailDelta(
+          prevTail,
+          nextTail,
+          prev.tailFacts,
+          nextTailFacts,
+          prev.tailRows,
+          nextTailRows
+        )
+      ) {
+        prev.messages = messages;
+        prev.tailFacts = nextTailFacts;
+        prev.tailRows = nextTailRows;
+        return prev.index;
+      }
+    }
+  }
+
   const replyIndex = sessionMessageReplyIndex(messages);
   const steerIndex = steerProvenanceForMessages(messages, getLocale());
   const turnOutcomes = deriveTurnOutcomes(messages);
   const allFacts = messages.map(messageIndexFacts);
+  const remoteTargets = remoteTargetsByWatch(allFacts);
 
   const usedKeys = new Set<string>();
   const pendingItems: PendingAgentMessageItem[] = [];
@@ -142,6 +197,7 @@ export function agentMessageIndex(
   const markOfItem = new Map<string, AgentMessageMark>();
   const itemByKey = new Map<string, AgentMessageItem>();
   const sections: { moment: AgentMessageMoment | null; items: AgentMessageItem[] }[] = [];
+  let lastRows: readonly AgentMessageRow[] = [];
 
   let currentMark: { anchor: TranscriptRowKey; itemKeys: string[] } | null = null;
   let pendingMoment: AgentMessageMoment | null = null;
@@ -207,6 +263,7 @@ export function agentMessageIndex(
     const message = messages[messageIndex]!;
     const facts = allFacts[messageIndex]!;
     const rows = options.rowsOf(message);
+    if (messageIndex === messages.length - 1) lastRows = rows;
     const hasAnswer = message.role === "assistant" && facts.sentReplies.length > 0;
     const answerRowIndex = hasAnswer ? lastOwnTextRowIndex(rows) : -1;
 
@@ -309,7 +366,9 @@ export function agentMessageIndex(
             : undefined;
           if (owner !== undefined && owner.messageId !== message.id) continue;
           const remoteTarget = sentFact.part.replyWatchId
-            ? replyIndex.remoteTargets.get(sentFact.part.replyWatchId)
+            ? remoteTargets.get(
+                scopedWatchKey(sessionSentPeer(sentFact.part), sentFact.part.replyWatchId)
+              )
             : undefined;
           const key = uniqueItemKey(sentFact.sendKey, message.id, usedKeys);
           const item: AgentMessageItem = {
@@ -401,15 +460,9 @@ export function agentMessageIndex(
     }
   }
 
-  resolveAgentMessageLinks(
-    pendingItems,
-    messages,
-    allFacts,
-    turnOutcomes,
-    options.running === true
-  );
+  resolveAgentMessageLinks(pendingItems, messages, allFacts, turnOutcomes, running);
 
-  return stableIndex(messages, {
+  const result = stableIndex(messages, {
     marks,
     sections,
     markByAnchor,
@@ -417,4 +470,13 @@ export function agentMessageIndex(
     markOfItem,
     itemByKey,
   });
+  lastProjectionByThread.set(firstMessage, {
+    messages,
+    startLoaded: options.startLoaded,
+    running,
+    tailFacts: allFacts[allFacts.length - 1]!,
+    tailRows: lastRows,
+    index: result,
+  });
+  return result;
 }

@@ -42,8 +42,14 @@ import {
 } from "@/systems/session/lib/timeline-message-parts";
 
 import type { ExpiredInteractionsMap } from "./session-assistant-message.logic";
-import { isCompozyPermissionData } from "./session-timeline-permissions";
-import { deriveSessionRows, type SessionDataRow, type SessionRow } from "./session-timeline.logic";
+import { isAutomaticApproval, isCompozyPermissionData } from "./session-timeline-permissions";
+import {
+  deriveSessionRowsForIndex,
+  type SessionDataRow,
+  type SessionRow,
+  type SessionRowsForIndex,
+  type SessionWorkRow,
+} from "./session-timeline.logic";
 
 export interface AgentMessageRowsContext {
   locale?: Locale;
@@ -56,20 +62,37 @@ const WHOLE_ENDS_MARK_ROW: readonly AgentMessageRow[] = [{ rowId: null, class: "
 const NO_ROWS: readonly AgentMessageRow[] = [];
 const MESSAGE_ERROR_ROW: AgentMessageRow = { rowId: "message-error", class: "ends-mark" };
 
+const TRAILING_PERMISSION_BOUNDARY_ROW: AgentMessageRow = {
+  rowId: "permission-boundary:end",
+  class: "ends-mark",
+};
+
 // Settled assistant messages keep their object identity across stream deltas, so their derived
 // `SessionRow[]` list is computed once per message and locale.
-const derivedRowsByMessage = new WeakMap<object, { locale: Locale; rows: readonly SessionRow[] }>();
+const derivedRowsByMessage = new WeakMap<
+  object,
+  { locale: Locale; derived: SessionRowsForIndex }
+>();
 
 function derivedAssistantRows(
   message: AgentMessageSourceMessage,
   locale: Locale
-): readonly SessionRow[] {
+): SessionRowsForIndex {
   const cached = derivedRowsByMessage.get(message);
-  if (cached && cached.locale === locale) return cached.rows;
+  if (cached && cached.locale === locale) return cached.derived;
   // Never pass live/settled fold options: a row class never changes when a turn settles.
-  const rows = deriveSessionRows(toTimelineParts(message), {}, locale);
-  derivedRowsByMessage.set(message, { locale, rows });
-  return rows;
+  const derived = deriveSessionRowsForIndex(toTimelineParts(message), locale);
+  derivedRowsByMessage.set(message, { locale, derived });
+  return derived;
+}
+
+function hasOperatorGroupPermission(row: SessionWorkRow): boolean {
+  return row.entries.some(
+    entry =>
+      entry.kind === "data" &&
+      entry.name === "data-compozy-permission" &&
+      !isAutomaticApproval(entry)
+  );
 }
 
 function messageFailed(message: AgentMessageSourceMessage): boolean {
@@ -173,7 +196,10 @@ function classifySessionRow(
     case "work":
       return {
         rowId: row.id,
-        class: row.components && row.components.size > 0 ? "ends-mark" : "neutral",
+        class:
+          (row.components && row.components.size > 0) || hasOperatorGroupPermission(row)
+            ? "ends-mark"
+            : "neutral",
       };
     case "data":
       return classifyDataRow(row, provenance);
@@ -214,10 +240,27 @@ export function createAgentMessageRows(
     }
     if (message.role !== "assistant") return NO_ROWS;
 
-    const derived = derivedAssistantRows(message, locale);
+    const {
+      rows: derived,
+      operatorBoundaryBeforeRowIds,
+      trailingOperatorBoundary,
+    } = derivedAssistantRows(message, locale);
     const failed = messageFailed(message);
-    if (derived.length === 0) return failed ? [MESSAGE_ERROR_ROW] : NO_ROWS;
-    const rows = derived.map(row => classifySessionRow(message, row, replyIndex, provenance));
+    if (derived.length === 0) {
+      if (trailingOperatorBoundary && failed) {
+        return [TRAILING_PERMISSION_BOUNDARY_ROW, MESSAGE_ERROR_ROW];
+      }
+      if (trailingOperatorBoundary) return [TRAILING_PERMISSION_BOUNDARY_ROW];
+      return failed ? [MESSAGE_ERROR_ROW] : NO_ROWS;
+    }
+    const rows: AgentMessageRow[] = [];
+    for (const row of derived) {
+      if (operatorBoundaryBeforeRowIds.has(row.id)) {
+        rows.push({ rowId: `permission-boundary:${row.id}`, class: "ends-mark" });
+      }
+      rows.push(classifySessionRow(message, row, replyIndex, provenance));
+    }
+    if (trailingOperatorBoundary) rows.push(TRAILING_PERMISSION_BOUNDARY_ROW);
     if (failed) rows.push(MESSAGE_ERROR_ROW);
     return rows;
   };

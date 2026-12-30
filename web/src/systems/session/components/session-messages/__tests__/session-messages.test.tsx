@@ -34,6 +34,7 @@ import type { SessionPeerAddress } from "@/systems/session/lib/session-peer-comp
 import { SubagentNavigationContext } from "@/systems/session/contexts/session-subagents-context-value";
 import {
   agentMessageIndex,
+  agentMessageSourcesById,
   contextOf,
   itemOfRow,
   parseTranscriptRowKey,
@@ -747,6 +748,9 @@ describe("agent message index", () => {
       interim?: boolean;
       watchIds?: readonly string[];
       summary?: string;
+      computerId?: string;
+      computerName?: string;
+      title?: string;
     }
   ): AgentMessageSourceMessage {
     return {
@@ -762,7 +766,9 @@ describe("agent message index", () => {
             child_session_id: opts.sessionId ?? target.sessionId,
             child_workspace_id: WS,
             child_agent_name: "codex",
-            child_title: target.title,
+            child_title: opts.title ?? target.title,
+            ...(opts.computerId ? { child_computer_id: opts.computerId } : {}),
+            ...(opts.computerName ? { child_computer_name: opts.computerName } : {}),
             reason: opts.reason ?? "completed",
             summary: opts.summary ?? "Per job.",
             ...(opts.interim ? { reply_interim: true } : {}),
@@ -776,6 +782,8 @@ describe("agent message index", () => {
   function sentPart(opts: {
     toolCallId: string;
     targetSessionId?: string;
+    targetComputerId?: string;
+    targetComputerName?: string;
     messageId?: string;
     replyWatchId?: string;
     inReplyTo?: string;
@@ -795,6 +803,8 @@ describe("agent message index", () => {
         tool_call_id: opts.toolCallId,
         target_session_id: opts.targetSessionId ?? target.sessionId,
         target_workspace_id: WS,
+        ...(opts.targetComputerId ? { target_computer_id: opts.targetComputerId } : {}),
+        ...(opts.targetComputerName ? { target_computer_name: opts.targetComputerName } : {}),
         ...(opts.messageId ? { message_id: opts.messageId } : {}),
         ...(opts.replyWatchId ? { reply_watch_id: opts.replyWatchId } : {}),
         ...(opts.inReplyTo ? { in_reply_to: opts.inReplyTo } : {}),
@@ -2065,6 +2075,531 @@ describe("agent message index", () => {
     expect(parseTranscriptRowKey(JSON.stringify(["only-one"]) as never)).toBeNull();
     expect(parseTranscriptRowKey(JSON.stringify(["", "row"]) as never)).toBeNull();
     expect(parseTranscriptRowKey(JSON.stringify(["msg-1", 42]) as never)).toBeNull();
+  });
+
+  it("AM-04 matches remote interim and final reply wakes via reply_watch_ids scoped by computer", () => {
+    const base: AgentMessageSourceMessage[] = [
+      operatorMsg("op-am04", "Ask three peers", 0, "turn-am04"),
+      {
+        id: "asst-am04",
+        role: "assistant",
+        content: [
+          sentPart({
+            toolCallId: "send-cmp-a",
+            targetSessionId: target.sessionId,
+            targetComputerId: STUDIO_ID,
+            targetComputerName: "Mac Studio",
+            replyWatchId: "rw-shared",
+            offsetMs: 100,
+            turnId: "turn-am04",
+          }),
+          sentPart({
+            toolCallId: "send-cmp-b",
+            targetSessionId: target.sessionId,
+            targetComputerId: "cmp_other",
+            targetComputerName: "Linux Box",
+            replyWatchId: "rw-shared",
+            offsetMs: 200,
+            turnId: "turn-am04",
+          }),
+          sentPart({
+            toolCallId: "send-local",
+            targetSessionId: target.sessionId,
+            replyWatchId: "rw-shared",
+            offsetMs: 300,
+            turnId: "turn-am04",
+          }),
+        ],
+      },
+    ];
+
+    const interimWake = replyWakeMsg("wake-remote-rev1", {
+      watchId: "remote-rev:1",
+      watchIds: ["rw-shared"],
+      interim: true,
+      computerId: STUDIO_ID,
+      computerName: "Mac Studio",
+      title: "Studio worker",
+      reason: "completed",
+      summary: "Working on it",
+      offsetMs: 400,
+    });
+
+    const afterInterim = buildIndex([...base, interimWake]);
+    const sendAInterim = itemOfRow(
+      afterInterim,
+      transcriptRowKey("asst-am04", "session-message:send-cmp-a")
+    )!;
+    const sendBInterim = itemOfRow(
+      afterInterim,
+      transcriptRowKey("asst-am04", "session-message:send-cmp-b")
+    )!;
+    const sendLocalInterim = itemOfRow(
+      afterInterim,
+      transcriptRowKey("asst-am04", "session-message:send-local")
+    )!;
+    const interimItem = itemOfRow(afterInterim, transcriptRowKey("wake-remote-rev1", null))!;
+
+    expect(interimItem.interim).toBe(true);
+    expect(interimItem.answers).toEqual([sendAInterim.key]);
+    expect(sendAInterim.wait).toBe("open");
+    expect(sendBInterim.wait).toBe("open");
+    expect(sendLocalInterim.wait).toBe("open");
+    expect(sendAInterim.peers[0]!.titleAtSend).toBe("Studio worker");
+
+    const finalWake = replyWakeMsg("wake-remote-rev2", {
+      watchId: "remote-rev:2",
+      watchIds: ["rw-shared"],
+      computerId: STUDIO_ID,
+      computerName: "Mac Studio",
+      title: "Studio worker",
+      reason: "completed",
+      summary: "Done.",
+      offsetMs: 500,
+    });
+
+    const afterFinal = buildIndex([...base, interimWake, finalWake]);
+    const sendAFinal = itemOfRow(
+      afterFinal,
+      transcriptRowKey("asst-am04", "session-message:send-cmp-a")
+    )!;
+    const sendBFinal = itemOfRow(
+      afterFinal,
+      transcriptRowKey("asst-am04", "session-message:send-cmp-b")
+    )!;
+    const sendLocalFinal = itemOfRow(
+      afterFinal,
+      transcriptRowKey("asst-am04", "session-message:send-local")
+    )!;
+    const finalItem = itemOfRow(afterFinal, transcriptRowKey("wake-remote-rev2", null))!;
+
+    expect(finalItem.answers).toEqual([sendAFinal.key]);
+    expect(sendAFinal.wait).toBe("completed");
+    expect(sendBFinal.wait).toBe("open");
+    expect(sendLocalFinal.wait).toBe("open");
+  });
+
+  it("AM-05 counts only successful owning sends for explicit answer resolution while keeping failed reply links", () => {
+    const incoming = receivedMsg("q-am05", {
+      authoredId: "q-am05",
+      notifyOnComplete: true,
+      replyWatchId: "rw-am05",
+      turnId: "turn-am05",
+      offsetMs: 0,
+    });
+
+    // Running explicit reply: received question stays open, attempted reply keeps its link.
+    const runningIndex = buildIndex([
+      incoming,
+      {
+        id: "asst-am05",
+        role: "assistant",
+        status: { type: "running" },
+        metadata: { custom: { turn_id: "turn-am05" } },
+        content: [
+          sentPart({
+            toolCallId: "reply-1",
+            targetSessionId: SENDER_ID,
+            inReplyTo: "q-am05",
+            state: "running",
+            offsetMs: 100,
+            turnId: "turn-am05",
+          }),
+        ],
+      },
+    ]);
+    const qRunning = itemOfRow(runningIndex, transcriptRowKey("q-am05", null))!;
+    const ansRunning = itemOfRow(
+      runningIndex,
+      transcriptRowKey("asst-am05", "session-message:reply-1")
+    )!;
+    expect(qRunning.wait).toBe("open");
+    expect(ansRunning.send).toBe("sending");
+    expect(ansRunning.answers).toEqual([qRunning.key]);
+
+    // Failed explicit reply: received question stays open, failed reply keeps its link and state.
+    const failedIndex = buildIndex([
+      incoming,
+      {
+        id: "asst-am05",
+        role: "assistant",
+        status: { type: "running" },
+        metadata: { custom: { turn_id: "turn-am05" } },
+        content: [
+          sentPart({
+            toolCallId: "reply-1",
+            targetSessionId: SENDER_ID,
+            inReplyTo: "q-am05",
+            state: "error",
+            offsetMs: 100,
+            turnId: "turn-am05",
+          }),
+        ],
+      },
+    ]);
+    const qFailed = itemOfRow(failedIndex, transcriptRowKey("q-am05", null))!;
+    const ansFailed = itemOfRow(
+      failedIndex,
+      transcriptRowKey("asst-am05", "session-message:reply-1")
+    )!;
+    expect(qFailed.wait).toBe("open");
+    expect(ansFailed.send).toBe("failed");
+    expect(ansFailed.answers).toEqual([qFailed.key]);
+
+    // Non-owner duplicate part from a split call must not resolve the received request when the owner failed.
+    const splitFailedIndex = buildIndex([
+      incoming,
+      {
+        id: "asst-am05-part1",
+        role: "assistant",
+        metadata: { custom: { turn_id: "turn-am05" } },
+        content: [
+          sentPart({
+            toolCallId: "reply-split",
+            targetSessionId: SENDER_ID,
+            inReplyTo: "q-am05",
+            state: "done",
+            offsetMs: 100,
+            turnId: "turn-am05",
+          }),
+        ],
+      },
+      {
+        id: "asst-am05-part2",
+        role: "assistant",
+        status: { type: "running" },
+        metadata: { custom: { turn_id: "turn-am05" } },
+        content: [
+          sentPart({
+            toolCallId: "reply-split",
+            targetSessionId: SENDER_ID,
+            inReplyTo: "q-am05",
+            state: "error",
+            offsetMs: 150,
+            turnId: "turn-am05",
+          }),
+        ],
+      },
+    ]);
+    expect(itemOfRow(splitFailedIndex, transcriptRowKey("q-am05", null))!.wait).toBe("open");
+
+    // Subsequent successful explicit reply resolves the received request before the incoming turn ends.
+    const succeededIndex = buildIndex([
+      incoming,
+      {
+        id: "asst-am05",
+        role: "assistant",
+        status: { type: "running" },
+        metadata: { custom: { turn_id: "turn-am05" } },
+        content: [
+          sentPart({
+            toolCallId: "reply-1",
+            targetSessionId: SENDER_ID,
+            inReplyTo: "q-am05",
+            state: "error",
+            offsetMs: 100,
+            turnId: "turn-am05",
+          }),
+          sentPart({
+            toolCallId: "reply-2",
+            targetSessionId: SENDER_ID,
+            inReplyTo: "q-am05",
+            state: "done",
+            offsetMs: 200,
+            turnId: "turn-am05",
+          }),
+        ],
+      },
+    ]);
+    const qSucceeded = itemOfRow(succeededIndex, transcriptRowKey("q-am05", null))!;
+    const ansSucceeded = itemOfRow(
+      succeededIndex,
+      transcriptRowKey("asst-am05", "session-message:reply-2")
+    )!;
+    expect(qSucceeded.wait).toBeNull();
+    expect(ansSucceeded.send).toBe("sent");
+    expect(ansSucceeded.answers).toEqual([qSucceeded.key]);
+  });
+
+  it("AM-08 keeps two sends split across an operator permission before approval, after approval, and after reload while automatic approvals stay neutral", () => {
+    const makeTranscript = (opts: {
+      decision?: string;
+      resolvedBy?: string;
+      toolState: "input-available" | "output-available";
+    }): AgentMessageSourceMessage[] => [
+      operatorMsg("op-am08", "Run and notify", 0, "turn-am08"),
+      {
+        id: "asst-am08",
+        role: "assistant",
+        content: [
+          sentPart({
+            toolCallId: "send-before",
+            messageId: "m-before",
+            offsetMs: 100,
+            turnId: "turn-am08",
+          }),
+          {
+            type: "tool-call",
+            id: "bash-am08",
+            toolCallId: "bash-am08",
+            toolName: "Bash",
+            args: { command: "rm -rf tmp" },
+            state: opts.toolState,
+            ...(opts.toolState === "output-available" ? { result: { ok: true } } : {}),
+            turnId: "turn-am08",
+          },
+          {
+            type: "data-compozy-permission",
+            id: "perm-am08",
+            turnId: "turn-am08",
+            data: {
+              type: "permission_request",
+              request_id: "req-am08",
+              tool_name: "Bash",
+              tool_call_id: "bash-am08",
+              turn_id: "turn-am08",
+              ...(opts.decision ? { decision: opts.decision } : {}),
+              ...(opts.resolvedBy ? { resolved_by: opts.resolvedBy } : {}),
+            },
+          },
+          sentPart({
+            toolCallId: "send-after",
+            messageId: "m-after",
+            offsetMs: 300,
+            turnId: "turn-am08",
+          }),
+        ],
+      },
+    ];
+
+    const pending = buildIndex(makeTranscript({ toolState: "input-available" }));
+    const approved = buildIndex(
+      makeTranscript({
+        decision: "allow-once",
+        resolvedBy: "operator",
+        toolState: "input-available",
+      })
+    );
+    const reloaded = buildIndex(
+      makeTranscript({
+        decision: "allow-once",
+        resolvedBy: "operator",
+        toolState: "output-available",
+      })
+    );
+    const automatic = buildIndex(
+      makeTranscript({
+        decision: "allow-always",
+        resolvedBy: "policy",
+        toolState: "output-available",
+      })
+    );
+
+    for (const [label, index] of [
+      ["pending", pending],
+      ["approved", approved],
+      ["reloaded", reloaded],
+    ] as const) {
+      expect(index.marks, label).toHaveLength(2);
+      expect(index.marks[0]!.anchor, label).toBe(
+        transcriptRowKey("asst-am08", "session-message:send-before")
+      );
+      expect(index.marks[1]!.anchor, label).toBe(
+        transcriptRowKey("asst-am08", "session-message:send-after")
+      );
+    }
+
+    expect(automatic.marks).toHaveLength(1);
+    expect(automatic.marks[0]!.itemKeys).toHaveLength(2);
+  });
+
+  it("AM-15 skips settled-prefix row rebuilds on live text deltas and keeps agentMessageSourcesById stable across streaming", () => {
+    const settledPrefix: AgentMessageSourceMessage[] = [
+      operatorMsg("op-am15-1", "Check peers", 0, "turn-1"),
+      receivedMsg("in-am15", { offsetMs: 100, turnId: "turn-1" }),
+      {
+        id: "asst-am15-settled",
+        role: "assistant",
+        content: [
+          sentPart({
+            toolCallId: "send-am15",
+            messageId: "m-am15",
+            replyWatchId: "rw-am15",
+            offsetMs: 200,
+            turnId: "turn-1",
+          }),
+          {
+            type: "text",
+            id: "prose-am15",
+            text: "Waiting on peer.",
+            timestamp: isoAt(300),
+            turnId: "turn-1",
+          },
+        ],
+      },
+      replyWakeMsg("wake-am15", { watchId: "rw-am15", offsetMs: 400 }),
+      operatorMsg("op-am15-2", "Summarize", 500, "turn-2"),
+    ];
+    const makeLive = (text: string): AgentMessageSourceMessage => ({
+      id: "asst-am15-live",
+      role: "assistant",
+      status: { type: "running" },
+      content: [{ type: "text", id: "live-am15", text, state: "streaming", turnId: "turn-2" }],
+    });
+
+    const settledIds = new Set(settledPrefix.map(message => message.id));
+    let settledRowCalls = 0;
+    const runWithSpy = (messages: readonly AgentMessageSourceMessage[]) => {
+      const inner = createAgentMessageRows(messages, {
+        provenance: steerProvenanceForMessages(messages),
+      });
+      return agentMessageIndex(messages, {
+        startLoaded: true,
+        rowsOf: message => {
+          if (settledIds.has(message.id)) settledRowCalls += 1;
+          return inner(message);
+        },
+      });
+    };
+
+    const firstMessages = [...settledPrefix, makeLive("tok-0")];
+    const firstIndex = runWithSpy(firstMessages);
+    expect(settledRowCalls).toBe(settledPrefix.length);
+
+    const firstSources = agentMessageSourcesById(firstMessages, firstIndex);
+    expect(firstSources.has("asst-am15-live")).toBe(false);
+    expect(firstSources.has("in-am15")).toBe(true);
+    expect(firstSources.has("asst-am15-settled")).toBe(true);
+    expect(firstSources.has("wake-am15")).toBe(true);
+    expect(firstSources.has("op-am15-1")).toBe(true);
+
+    let heldSources = firstSources;
+    for (let step = 1; step <= 100; step += 1) {
+      const nextMessages = [...settledPrefix, makeLive(`tok-${step}`)];
+      const nextIndex = runWithSpy(nextMessages);
+      expect(nextIndex).toBe(firstIndex);
+      const nextSources = agentMessageSourcesById(nextMessages, nextIndex, heldSources);
+      expect(nextSources).toBe(firstSources);
+      heldSources = nextSources;
+    }
+
+    // Settled prefix rows were never recomputed across the 100 streaming deltas.
+    expect(settledRowCalls).toBe(settledPrefix.length);
+
+    // Updating a referenced message yields a new Map with the updated object.
+    const updatedOp = operatorMsg("op-am15-1", "Check peers (edited)", 0, "turn-1");
+    const updatedMessages = [updatedOp, ...settledPrefix.slice(1), makeLive("tok-101")];
+    const updatedSources = agentMessageSourcesById(updatedMessages, firstIndex, heldSources);
+    expect(updatedSources).not.toBe(firstSources);
+    expect(updatedSources.get("op-am15-1")).toBe(updatedOp);
+  });
+
+  it("AM-17 keeps a watched question open across an explicit answer and interim wake until the final watch outcome, and completes unwatched questions on explicit answer", () => {
+    const watchedAsk: AgentMessageSourceMessage[] = [
+      operatorMsg("op-am17", "Ask peer", 0, "turn-am17"),
+      {
+        id: "asst-am17",
+        role: "assistant",
+        content: [
+          sentPart({
+            toolCallId: "ask-watched",
+            targetSessionId: SENDER_ID,
+            messageId: "q-watched",
+            replyWatchId: "rw-watched",
+            state: "done",
+            offsetMs: 100,
+            turnId: "turn-am17",
+          }),
+        ],
+      },
+      receivedMsg("ans-watched", {
+        sessionId: SENDER_ID,
+        inReplyTo: "q-watched",
+        offsetMs: 200,
+      }),
+      replyWakeMsg("wake-interim-watched", {
+        watchId: "rw-watched",
+        sessionId: SENDER_ID,
+        interim: true,
+        offsetMs: 300,
+      }),
+    ];
+
+    const withExplicitAndInterim = buildIndex(watchedAsk);
+    const askOpen = itemOfRow(
+      withExplicitAndInterim,
+      transcriptRowKey("asst-am17", "session-message:ask-watched")
+    )!;
+    const explicitAns = itemOfRow(withExplicitAndInterim, transcriptRowKey("ans-watched", null))!;
+    expect(explicitAns.answers).toEqual([askOpen.key]);
+    expect(askOpen.wait).toBe("open");
+
+    const withExpired = buildIndex([
+      ...watchedAsk,
+      replyWakeMsg("wake-expired-watched", {
+        watchId: "rw-watched",
+        sessionId: SENDER_ID,
+        reason: "expired",
+        offsetMs: 400,
+      }),
+    ]);
+    expect(
+      itemOfRow(withExpired, transcriptRowKey("asst-am17", "session-message:ask-watched"))!.wait
+    ).toBe("expired");
+
+    const withFailed = buildIndex([
+      ...watchedAsk,
+      replyWakeMsg("wake-failed-watched", {
+        watchId: "rw-watched",
+        sessionId: SENDER_ID,
+        reason: "failed",
+        offsetMs: 400,
+      }),
+    ]);
+    expect(
+      itemOfRow(withFailed, transcriptRowKey("asst-am17", "session-message:ask-watched"))!.wait
+    ).toBe("failed");
+
+    // Without a watch, a successful explicit answer completes the question.
+    const unwatched = buildIndex([
+      operatorMsg("op-am17-nw", "Ask without watch", 0, "turn-nw"),
+      {
+        id: "asst-am17-nw",
+        role: "assistant",
+        content: [
+          {
+            type: "tool-call",
+            id: "ask-unwatched",
+            toolCallId: "ask-unwatched",
+            toolName: "compozy__session_prompt",
+            args: { session_id: SENDER_ID, message: "Ping?", notify_on_complete: true },
+            state: "output-available",
+            result: { ok: true },
+            turnId: "turn-nw",
+          },
+          sentPart({
+            toolCallId: "ask-unwatched",
+            targetSessionId: SENDER_ID,
+            messageId: "q-unwatched",
+            state: "done",
+            offsetMs: 100,
+            turnId: "turn-nw",
+          }),
+        ],
+      },
+      receivedMsg("ans-unwatched", {
+        sessionId: SENDER_ID,
+        inReplyTo: "q-unwatched",
+        offsetMs: 200,
+      }),
+    ]);
+    const askUnwatched = itemOfRow(
+      unwatched,
+      transcriptRowKey("asst-am17-nw", "session-message:ask-unwatched")
+    )!;
+    const ansUnwatched = itemOfRow(unwatched, transcriptRowKey("ans-unwatched", null))!;
+    expect(ansUnwatched.answers).toEqual([askUnwatched.key]);
+    expect(askUnwatched.wait).toBe("completed");
   });
 });
 
