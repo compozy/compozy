@@ -9,6 +9,7 @@ import { Popover, PopoverContent, PopoverTitle } from "@compozy/ui";
 import { PanelSurface } from "@/storybook/story-layout";
 
 import type { ProviderProxyConnection } from "../../hooks/use-provider-proxy";
+import { withProxyStatus } from "../../lib/proxy-state";
 import { buildProviderUsageViewModel } from "../../lib/view-model";
 import {
   balanceTarget,
@@ -20,6 +21,7 @@ import {
   mixedUsageEnvelope,
   offlineUsageEnvelope,
   pooledUsageEnvelope,
+  proxyStatus,
   statusTargets,
   usageEnvelope,
   usageTarget,
@@ -138,6 +140,7 @@ const meta: Meta<typeof ProviderUsagePanel> = {
     onOpenUsage: fn(),
     onOpenSettings: fn(),
     onOpenProxySettings: fn(),
+    onAddManagementKey: fn(),
   },
   parameters: { layout: "fullscreen" },
 };
@@ -401,9 +404,16 @@ export const PooledResetWindows: Story = {
 /** The proxy does not answer: its last accounts without color, and **Check again**. */
 export const ProxyOffline: Story = { args: PROXY_OFFLINE };
 
-/** **Check again** is in flight. */
+/** A check is in flight: the last numbers stay, and nothing says that the proxy is offline. */
 export const ProxyChecking: Story = {
-  args: { ...PROXY_OFFLINE, connection: proxyConnection({ connected: false, checking: true }) },
+  args: {
+    viewModel: withProxyStatus(buildProviderUsageViewModel(offlineUsageEnvelope(NOW)), {
+      status: proxyStatus({ state: "checking" }),
+      reading: false,
+      checking: true,
+    }),
+    connection: proxyConnection({ connected: false, checking: true }),
+  },
 };
 
 /** Sessions use the proxy and there is no management key; the direct sign-ins stay. */

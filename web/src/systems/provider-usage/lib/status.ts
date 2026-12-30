@@ -3,6 +3,7 @@ import * as m from "@compozy/i18n/messages/web_core";
 import { ProviderUsageApiError } from "../adapters/provider-usage-error";
 import type { ProviderUsageTarget } from "../types";
 
+import { providerUsageReason } from "./error-reason";
 import { formatWait, parseTime } from "./format";
 
 export function providerUsageErrorMessage(error: Error, locale: Locale): string {
@@ -57,10 +58,6 @@ function presentation(
   return { warn: false, action: null, note: null, ...options, text };
 }
 
-function errorMessage(target: ProviderUsageTarget): string {
-  return target.error?.message.trim() ?? "";
-}
-
 function describeNeedsConsent(
   target: ProviderUsageTarget,
   options: DescribeStatusOptions,
@@ -73,7 +70,8 @@ function describeNeedsConsent(
       : null;
   if (code === "keychain_token_expired" || code === "keychain_read_timeout") {
     return presentation(
-      errorMessage(target) || m.web_core_refresh_to_reload_your_claude_login({}, { locale }),
+      providerUsageReason(target.error, locale) ||
+        m.web_core_refresh_to_reload_your_claude_login({}, { locale }),
       { warn: true, action: refresh(locale), note }
     );
   }
@@ -83,7 +81,8 @@ function describeNeedsConsent(
   const keyring = !options.isMacHost && target.provider_id === "agy";
   const text = denied
     ? m.web_core_keychain_access_denied({}, { locale })
-    : (keyring && errorMessage(target)) || m.web_core_usage_needs_keychain_login({}, { locale });
+    : (keyring && providerUsageReason(target.error, locale)) ||
+      m.web_core_usage_needs_keychain_login({}, { locale });
   if (!options.isMacHost && !keyring) return presentation(text, { warn: true });
   return presentation(text, {
     warn: true,
@@ -111,7 +110,7 @@ function describeError(
   target: ProviderUsageTarget,
   locale: Locale
 ): ProviderUsageStatusPresentation {
-  const message = errorMessage(target);
+  const message = providerUsageReason(target.error, locale);
   const text = m.web_core_couldnt_load_usage({}, { locale });
   const keyring = target.provider_id === "agy" && target.error?.code === "provider_unavailable";
   if (keyring && message) return presentation(message, { warn: true, action: tryAgain(locale) });
@@ -128,7 +127,7 @@ function describeQuiet(
   fallback: string,
   locale: Locale
 ): ProviderUsageStatusPresentation {
-  return presentation(errorMessage(target) || fallback, {
+  return presentation(providerUsageReason(target.error, locale) || fallback, {
     action:
       target.error?.action === "configure"
         ? { kind: "configure", label: m.web_core_open_settings({}, { locale }) }
@@ -155,10 +154,10 @@ export function describeProviderUsageStatus(
       return presentation(m.web_core_usage_last_reading_failed({}, { locale }), {
         warn: true,
         action: refresh(locale),
-        note: errorMessage(target) || null,
+        note: providerUsageReason(target.error, locale) || null,
       });
     case "signed_out": {
-      const message = errorMessage(target);
+      const message = providerUsageReason(target.error, locale);
       return presentation(
         message
           ? m.web_core_usage_signed_out_message({ message }, { locale })

@@ -5,6 +5,7 @@
 // Explicit refresh feedback follows unfinished collections through those reads, within its original profile/lifetime.
 // Complete names of proxy accounts are read apart, only for a local operator who shows them.
 // The state of the provider proxy is read only while a provider uses it, and a check reads its accounts again.
+// No surface calls the proxy offline while a check runs, and every surface knows that it runs.
 // Each profile keeps its own saved view choice, and a saved choice that is damaged loses only the damaged parts.
 // Boundary IN: hooks + adapter over a stubbed `fetch` and a fake event source; the preferences store
 // over the browser storage of jsdom.
@@ -39,6 +40,7 @@ import {
   poolAccount,
   pooledTarget,
   pooledUsageEnvelope,
+  proxyProblem,
   proxyStatus,
 } from "../../mocks/proxy-fixtures";
 import {
@@ -766,7 +768,10 @@ describe("provider usage hooks", () => {
         { wrapper }
       );
       expect(globalThis.fetch).not.toHaveBeenCalled();
-      expect(result.current).toMatchObject({ connected: false, hasManagementKey: null });
+      expect(result.current).toMatchObject({
+        connection: { connected: false, hasManagementKey: null },
+        viewModel: direct,
+      });
     });
 
     it.each([
@@ -786,12 +791,109 @@ describe("provider usage hooks", () => {
         const { result } = renderHook(() => useProviderProxy("default", pooled, { remoteClient }), {
           wrapper,
         });
-        await waitFor(() => expect(result.current.connected).toBe(true));
-        expect(result.current).toMatchObject({ hasManagementKey: true, pageUrl });
+        await waitFor(() => expect(result.current.connection.connected).toBe(true));
+        expect(result.current.connection).toMatchObject({ hasManagementKey: true, pageUrl });
         // Only the local operator can ask the daemon to contact the proxy.
-        expect(result.current.check === null).toBe(remoteClient);
+        expect(result.current.connection.check === null).toBe(remoteClient);
       }
     );
+
+    describe("while a check runs", () => {
+      const offline = buildProviderUsageViewModel(
+        usageEnvelope(pooledUsageEnvelope().targets.map(offlinePool))
+      );
+      const unreachable = proxyStatus(
+        proxyProblem("unreachable", "The provider proxy does not answer.")
+      );
+      const stateOf = ({ current }: { current: ReturnType<typeof useProviderProxy> }) =>
+        current.viewModel?.proxy?.state;
+      afterEach(() => vi.useRealTimers());
+
+      it("Should follow the first check of the daemon until the proxy has a state", async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        let status = proxyStatus({ state: "checking" });
+        serve({ "GET /api/provider-proxy": () => jsonResponse(status) });
+        const { wrapper } = setup();
+        const { result } = renderHook(
+          () => useProviderProxy("default", offline, { remoteClient: false }),
+          { wrapper }
+        );
+        // Before the state is known there is nothing to warn about either.
+        expect(stateOf(result)).toBe("checking");
+        await waitFor(() => expect(result.current.connection.hasManagementKey).toBe(true));
+        expect(stateOf(result)).toBe("checking");
+        status = unreachable;
+        await act(() => vi.advanceTimersByTimeAsync(2_000));
+        await waitFor(() => expect(stateOf(result)).toBe("offline"));
+        const reads = pathsOf().length;
+        await act(() => vi.advanceTimersByTimeAsync(10_000));
+        expect(pathsOf()).toHaveLength(reads);
+      });
+
+      it("Should show the operator's check on every surface, then its reason by code", async () => {
+        const answer = createDeferred<Response>();
+        const { wrapper } = setup();
+        vi.mocked(globalThis.fetch).mockImplementation(async input => {
+          const { method, url } = input as Request;
+          if (url.endsWith("/check")) return answer.promise;
+          return jsonResponse(method === "GET" ? unreachable : pooledUsageEnvelope());
+        });
+        const surface = () =>
+          renderHook(() => useProviderProxy("default", offline, { remoteClient: false }), {
+            wrapper,
+          }).result;
+        const [popover, usageWindow] = [surface(), surface()];
+        await waitFor(() => expect(stateOf(usageWindow)).toBe("offline"));
+
+        act(() => popover.current.connection.check?.());
+        await waitFor(() => expect(stateOf(usageWindow)).toBe("checking"));
+        expect(stateOf(popover)).toBe("checking");
+        expect(usageWindow.current.connection.checking).toBe(true);
+
+        const previous = getLocalePreference();
+        try {
+          act(() => {
+            setLocalePreference("pt-BR");
+          });
+          answer.resolve(
+            jsonResponse(
+              {
+                error: "The provider proxy at http://127.0.0.1:8317 does not answer.",
+                code: "provider_proxy_unreachable",
+              },
+              400
+            )
+          );
+          await waitFor(() =>
+            expect(toast.error).toHaveBeenCalledWith("O proxy dos provedores não responde.")
+          );
+          await waitFor(() => expect(stateOf(usageWindow)).toBe("offline"));
+        } finally {
+          act(() => {
+            setLocalePreference(previous);
+          });
+        }
+      });
+
+      it("Should keep the warning of the usage read when this client cannot read the state", async () => {
+        serve({
+          "GET /api/provider-proxy": () =>
+            jsonResponse(
+              {
+                error: "Only the operator can change the provider proxy.",
+                code: "provider_proxy_operator_only",
+              },
+              403
+            ),
+        });
+        const { wrapper } = setup();
+        const { result } = renderHook(
+          () => useProviderProxy("default", offline, { remoteClient: true }),
+          { wrapper }
+        );
+        await waitFor(() => expect(stateOf(result)).toBe("offline"));
+      });
+    });
 
     it("Should read the accounts again after a check, and say why a check failed", async () => {
       const { wrapper } = setup();
@@ -812,9 +914,9 @@ describe("provider usage hooks", () => {
         () => useProviderProxy("default", offline, { remoteClient: false }),
         { wrapper }
       );
-      await waitFor(() => expect(result.current.hasManagementKey).toBe(true));
+      await waitFor(() => expect(result.current.viewModel?.proxy?.state).toBe("offline"));
 
-      act(() => result.current.check?.());
+      act(() => result.current.connection.check?.());
       await waitFor(() =>
         expect(toast.error).toHaveBeenCalledWith("The provider proxy does not answer.")
       );
@@ -826,7 +928,7 @@ describe("provider usage hooks", () => {
       });
 
       answers = true;
-      act(() => result.current.check?.());
+      act(() => result.current.connection.check?.());
       await waitFor(() => expect(refreshCalls()).toHaveLength(2));
       expect(await requestBody(refreshCalls()[1] ?? -1)).toEqual({
         profile: "default",
@@ -834,7 +936,7 @@ describe("provider usage hooks", () => {
         provider_ids: ["claude", "codex"],
       });
       await waitFor(() =>
-        expect(result.current).toMatchObject({ connected: true, checking: false })
+        expect(result.current.connection).toMatchObject({ connected: true, checking: false })
       );
       expect(pathsOf().filter(path => path === "POST /api/provider-proxy/check")).toHaveLength(2);
     });

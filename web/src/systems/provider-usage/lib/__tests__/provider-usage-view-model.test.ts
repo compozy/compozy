@@ -32,10 +32,12 @@ import {
   poolAccount,
   pooledTarget,
   pooledUsageEnvelope,
+  proxyStatus,
   unreadPool,
 } from "../../mocks/proxy-fixtures";
 import type { ProviderUsageTarget } from "../../types";
 import { describeProviderUsageRow } from "../account-status";
+import { providerUsageReason } from "../error-reason";
 import {
   formatAmount,
   formatAmountLeft,
@@ -57,6 +59,7 @@ import {
   tightestLimit,
   toProviderUsageLimit,
 } from "../limits";
+import { withProxyStatus } from "../proxy-state";
 import { axisShare, buildResetAxis, resetWindowsOnAxis } from "../reset-axis";
 import { describeProviderUsageStatus } from "../status";
 import { selectTrayCount, selectTrayReading, unreadablePinId, warnsInTray } from "../tray";
@@ -795,6 +798,32 @@ describe("accounts of the provider proxy (UT-025)", () => {
     expect(countProviderUsageAttention(pooled.rows)).toBe(2);
   });
 
+  it("Should give the reason of a failed account by its code, and keep another text", () => {
+    const noteOf = (error: { code: string; message: string }, locale: "en" | "pt-BR") => {
+      const pool = claudePoolTarget(NOW);
+      const accounts = pool.accounts?.map(entry =>
+        entry.id === "acc_ines"
+          ? { ...entry, error: { ...error, action: "retry" as const, retry_after: null } }
+          : entry
+      );
+      const row = accountOf(viewModelOf([{ ...pool, accounts }]), "acc_ines");
+      return describeProviderUsageRow(row, { now: NOW, isMacHost: true, locale })?.note;
+    };
+    // The command of a direct sign-in does not repair an account of the proxy.
+    const expired = { code: "auth_expired", message: "Run claude /login to sign in again" };
+    expect(noteOf(expired, "en")).toBe(
+      "Claude refused the sign-in of this account. Sign in again in the proxy."
+    );
+    expect(noteOf(expired, "pt-BR")).toBe(
+      "Claude recusou o login desta conta. Entre novamente no proxy."
+    );
+    const down = { code: "provider_unavailable", message: "Claude usage service is unavailable" };
+    expect(noteOf(down, "en")).toBe(down.message);
+    expect(noteOf(down, "pt-BR")).toBe("O serviço de uso de Claude está indisponível");
+    const external = { code: "provider_unavailable", message: "Maintenance until 18:00 UTC" };
+    expect(noteOf(external, "pt-BR")).toBe(external.message);
+  });
+
   it("Should describe an account in the operator's language", () => {
     const describeIn = (id: string) =>
       describeProviderUsageRow(accountOf(pooled, id), {
@@ -826,6 +855,49 @@ describe("accounts of the provider proxy (UT-025)", () => {
     expect(groupsOf(offline)[0]).toMatchObject({ available: 3, total: 4 });
   });
 
+  it("Should call the proxy offline only when the proxy's own state says so", () => {
+    const settled = { status: null, reading: false, checking: false };
+    const unreachable = proxyStatus({ state: "unreachable" });
+    const stateOf = (reading: Partial<Parameters<typeof withProxyStatus>[1]>, usage = offline) =>
+      withProxyStatus(usage, { ...settled, ...reading }).proxy?.state;
+    expect(stateOf({ status: unreachable })).toBe("offline");
+    // The usage read has the same code for a proxy that the daemon did not contact yet.
+    expect(stateOf({ status: proxyStatus({ state: "checking" }) })).toBe("checking");
+    expect(stateOf({ reading: true })).toBe("checking");
+    expect(stateOf({ status: unreachable, checking: true })).toBe("checking");
+    // The proxy answers again, and the usage of its accounts is on its way.
+    expect(stateOf({ status: proxyStatus() })).toBe("checking");
+    // A client that cannot read the state has only the usage read.
+    expect(stateOf({})).toBe("offline");
+    // A read behind numbers that are current does not take them away.
+    expect(stateOf({ reading: true, checking: true }, mixed)).toBe("connected");
+  });
+
+  it("Should keep the numbers of a check without a warning or a failed reading", () => {
+    const checking = withProxyStatus(offline, {
+      status: proxyStatus({ state: "checking" }),
+      reading: false,
+      checking: false,
+    });
+    expect(checking.rows).toEqual(offline.rows);
+    expect(countProviderUsageAttention(checking.rows)).toBe(0);
+    expect(selectTrayCount(checking.proxy)).toEqual({ available: 3, total: 6 });
+    expect(warnsInTray(checking, null)).toBe(false);
+  });
+
+  it("Should call a proxy without a management key offline when it does not answer", () => {
+    const hidden = buildProviderUsageViewModel(hiddenUsageEnvelope("no-key", NOW));
+    const stateWith = (state: "connected" | "checking" | "unreachable") =>
+      withProxyStatus(hidden, {
+        status: proxyStatus({ state, has_management_key: false }),
+        reading: false,
+        checking: false,
+      }).proxy?.state;
+    expect(stateWith("connected")).toBe("hidden");
+    expect(stateWith("checking")).toBe("hidden");
+    expect(stateWith("unreachable")).toBe("offline");
+  });
+
   it("Should claim nothing about a proxy that it never read", () => {
     const targets = [claudePoolTarget(NOW), codexPoolTarget(NOW)];
     const unread = viewModelOf(targets.map(target => unreadPool(target, "offline")));
@@ -849,7 +921,10 @@ describe("accounts of the provider proxy (UT-025)", () => {
           { id: "codex", name: "Codex" },
         ],
       });
-      expect(hidden.proxy?.message).toMatch(/management key/);
+      expect(hidden.proxy?.reason).toMatchObject({
+        code: null,
+        message: expect.stringMatching(/management key/),
+      });
       expect(hidden.rows.map(row => row.id)).toEqual(["claude-work", "openrouter"]);
       expect(selectTrayCount(hidden.proxy)).toBeNull();
       expect(warnsInTray(hidden, null)).toBe(false);
@@ -1007,6 +1082,42 @@ describe("describeProviderUsageStatus (UT-037, UT-063)", () => {
       "Couldn't reach chatgpt.com"
     );
   });
+
+  it.each([
+    ["network_error", "Couldn't reach chatgpt.com", "Não foi possível acessar chatgpt.com"],
+    ["parse_error", "Unexpected response from Cursor", "Resposta inesperada de Cursor"],
+    [
+      "provider_rate_limited",
+      "Rate limited by Codex · retry after 15:04",
+      "Codex limitou as leituras · tente novamente após 15:04",
+    ],
+    ["auth_expired", "Run Codex to refresh your login", "Execute Codex para renovar o login"],
+    [
+      "auth_missing",
+      "Sign in to the Antigravity CLI to read usage",
+      "Entre com Antigravity CLI para ler o uso",
+    ],
+    [
+      "auth_scope",
+      "This Claude login can't read usage. Run claude /login to sign in again.",
+      "Este login de Claude não pode ler o uso. Entre com claude /login para permitir a leitura.",
+    ],
+    ["no_plan", "No coding plan on this key", "Esta chave não tem um plano de programação"],
+    [
+      "network_error",
+      "The provider proxy at http://127.0.0.1:8317 does not answer.",
+      "O proxy dos provedores não responde.",
+    ],
+    // The code is known, but the sentence is not the daemon's own one.
+    ["parse_error", "quota field missing", "quota field missing"],
+    ["new_code", "Couldn't reach chatgpt.com", "Couldn't reach chatgpt.com"],
+  ])(
+    "Should give the reason of %s in the operator's language (%s)",
+    (code, message, translated) => {
+      expect(providerUsageReason({ code, message }, "en")).toBe(message);
+      expect(providerUsageReason({ code, message }, "pt-BR")).toBe(translated);
+    }
+  );
 
   it("Should describe a status in the operator's language", () => {
     const text = (target: ProviderUsageTarget) =>

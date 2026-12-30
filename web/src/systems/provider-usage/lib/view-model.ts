@@ -8,6 +8,7 @@ import type {
   ProviderUsageTraySignal,
 } from "../types";
 
+import type { ProviderProxyReason } from "./error-reason";
 import { formatAmount, formatAmountLeft, formatPlan, isOlderThan, parseTime } from "./format";
 import {
   limitForPeriod,
@@ -24,9 +25,8 @@ export interface ProviderUsageProxyAccount {
   state: ProviderUsagePoolAccountState;
   /** When a waiting account returns; `null` when the proxy gives no time. */
   returnsAt: number | null;
-  /** Why the last reading of this account failed, in the provider's words or empty; `null` while
-   * it did not fail. */
-  failure: string | null;
+  /** The last reading of this account failed. Its target has the daemon's reason, if there is one. */
+  failed: boolean;
 }
 
 /** One sign-in: a provider, a configured second login of it, or one account of the proxy. */
@@ -71,10 +71,11 @@ export interface ProviderUsagePoolCount {
 }
 
 export interface ProviderUsageProxyModel {
-  /** `hidden`: sessions use the proxy, but CompozyOS cannot read its accounts. */
-  state: "connected" | "offline" | "hidden";
-  /** The daemon's reason, while the proxy is not connected. */
-  message: string | null;
+  /** `hidden`: sessions use the proxy, but CompozyOS cannot read its accounts. `checking`: the
+   * daemon has no answer from the proxy yet, which says nothing about the proxy. */
+  state: "connected" | "checking" | "offline" | "hidden";
+  /** Why the accounts are hidden. */
+  reason: ProviderProxyReason | null;
   /** The oldest reading behind the numbers of its accounts. */
   readAt: number | null;
   pools: ProviderUsagePoolCount[];
@@ -146,7 +147,7 @@ function toAccountRow(
     spend_caps: account.spend_caps,
     measured_at: account.measured_at,
     refreshing: pool.refreshing && read,
-    error: account.error,
+    error: account.error ?? (failed ? pool.error : null),
   };
   const limits = targetLimits(target);
   return {
@@ -161,7 +162,7 @@ function toAccountRow(
     account: {
       state: account.state,
       returnsAt: account.state === "waiting" ? parseTime(account.available_at) : null,
-      failure: failed ? ((account.error ?? pool.error)?.message.trim() ?? "") : null,
+      failed,
     },
     proxied: true,
     readable: true,
@@ -173,7 +174,10 @@ function toAccountRow(
 
 type ProxyState = ProviderUsageProxyModel["state"];
 
-/** The daemon gives one reason to every provider of a proxy that it cannot read. */
+/**
+ * The daemon gives one reason to every provider of a proxy that it cannot read. `offline` also
+ * covers a proxy that it did not contact yet: `withProxyStatus` tells them apart.
+ */
 function proxyState(targets: readonly ProviderUsageTarget[]): ProxyState {
   if (targets.some(({ error }) => error?.action === "configure")) return "hidden";
   return targets.some(({ error }) => error?.code === "network_error") ? "offline" : "connected";
@@ -224,12 +228,13 @@ function toProxyModel(
   rows: readonly ProviderUsageRowModel[]
 ): ProviderUsageProxyModel | null {
   if (targets.length === 0) return null;
-  const failed = targets.find(({ error }) =>
-    state === "hidden" ? error?.action === "configure" : error?.code === "network_error"
-  );
+  const message =
+    state === "hidden"
+      ? targets.find(({ error }) => error?.action === "configure")?.error?.message.trim()
+      : undefined;
   return {
     state,
-    message: state === "connected" ? null : failed?.error?.message.trim() || null,
+    reason: message ? { code: null, message } : null,
     // Every account is old while the proxy is offline: only its own error makes one a failed one.
     readAt: oldestReading(
       rows.filter(row => row.proxied),
@@ -366,7 +371,7 @@ export function rowMoney(row: ProviderUsageRowModel, locale: Locale = getLocale(
 export function countProviderUsageAttention(rows: readonly ProviderUsageRowModel[]): number {
   return rows.filter(({ account, target }) =>
     account
-      ? account.state === "needs_sign_in" || account.failure !== null
+      ? account.state === "needs_sign_in" || account.failed
       : needsProviderUsageAttention(target)
   ).length;
 }
