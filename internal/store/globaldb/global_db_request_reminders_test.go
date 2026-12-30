@@ -131,10 +131,8 @@ func testNewerReminder(t *testing.T, anchorStep int, delivered bool) {
 	ctx := t.Context()
 	db, now := newReminderPair(t)
 	row := func(id string, step int) store.RequestReminder {
-		return store.RequestReminder{
-			ReminderMember: store.ReminderMember{Kind: "question", ProfileID: store.DefaultProfileID, RequestID: id},
-			Step:           step,
-		}
+		member := store.ReminderMember{Kind: "question", ProfileID: store.DefaultProfileID, RequestID: id}
+		return store.RequestReminder{ReminderMember: member, Step: step}
 	}
 	if err := db.SkipReminders(ctx, []store.RequestReminder{row("first", 0), row("second", 0)}); err != nil {
 		t.Fatal(err)

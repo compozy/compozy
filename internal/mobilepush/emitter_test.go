@@ -403,12 +403,10 @@ func TestEmitterTransitions(t *testing.T) {
 			f.reminders = q
 			emitter := f.emitter()
 			open := func(id string) {
-				q.rows = append(q.rows, store.RequestReminder{
-					DueAt: time.Now(),
-					ReminderMember: store.ReminderMember{
-						Kind: "approval", ProfileID: store.DefaultProfileID, SessionID: pushSession, RequestID: id,
-					},
-				})
+				member := store.ReminderMember{
+					Kind: "approval", ProfileID: store.DefaultProfileID, SessionID: pushSession, RequestID: id,
+				}
+				q.rows = append(q.rows, store.RequestReminder{ReminderMember: member, DueAt: time.Now()})
 			}
 			open("a")
 			if err := emitter.DispatchReminders(t.Context()); err != nil {
