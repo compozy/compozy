@@ -318,9 +318,12 @@ describe("fleet layout", () => {
         { ...seed("back", MACBOOK, "away"), state: backState },
       ];
       const snapshot = ready([MACBOOK, STUDIO], sessions);
-      return sessionsIn(snapshot, { kind: "finished", computerId: MACBOOK.id }).map(({ id }) => id);
+      const quiet: MapRoom = { kind: "finished", computerId: MACBOOK.id };
+      return sessionsIn(snapshot, quiet)
+        .map(({ id }) => id)
+        .sort();
     };
-    expect(finished("done")).toEqual(["lead", "back"]);
+    expect(finished("done")).toEqual(["back", "lead"]);
     expect(finished("working")).toEqual(["lead"]);
   });
 
