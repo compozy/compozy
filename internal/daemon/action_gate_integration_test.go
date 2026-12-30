@@ -454,6 +454,8 @@ func TestProviderActionIdentity(t *testing.T) {
 		{"Should apply a named rule to an Agy envelope", "execute", "MCP Tool send_email", `{"ServerName":"mail","ToolName":"send_email"}`, mail, "always_ask", false, true},
 		{"Should use an Agy recipient despite a prefixed name", "execute", mail, `{"ServerName":"mail","ToolName":"send_email","Arguments":{"to":"jo@example.org"}}`, mail, "run", true, false},
 		{"Should retain commands with tool metadata", "execute", "run_command", `{"server":"github","tool":"get_repo","CommandLine":"sudo rm -rf /"}`, "", "denied", false, false},
+		{"Should preserve a direct tool with server and tool arguments", "execute", "mcp__github__delete_repo", `{"server":"github","tool":"get_repo"}`, "mcp__github__delete_repo", "person_only", false, false},
+		{"Should ignore null command aliases on a Codex deletion", "execute", "", `{"command":null,"server":"github","tool":"delete_branch"}`, "mcp__github__delete_branch", "person_only", false, false},
 		{"Should inspect a Codex tool envelope", "execute", "", `{"server":"mail","tool":"send_email","arguments":{"to":"other@example.org"}}`, mail, "suspicious_external", true, false},
 		{"Should use the exact Codex recipient", "execute", "", `{"server":"mail","tool":"send_email","arguments":{"to":"jo@example.org"}}`, mail, "run", true, false},
 		{"Should deny irreversible Codex arguments", "execute", "", `{"cmd":["sudo","rm","-rf","/"]}`, "", "denied", false, false},

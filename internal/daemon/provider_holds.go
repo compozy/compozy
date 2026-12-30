@@ -233,14 +233,20 @@ func providerGateCall(input acp.ProviderAction) (actiongate.Call, json.RawMessag
 	}
 	name := strings.TrimSpace(input.ToolName)
 	var args json.RawMessage
-	if remote, arguments, ok := providerMCPEnvelope(input); ok {
-		name, args = remote, arguments
-	} else if rest, ok := strings.CutPrefix(name, "mcp__"); ok {
+	if rest, ok := strings.CutPrefix(name, "mcp__"); ok {
 		if server, tool, ok := strings.Cut(rest, "__"); ok {
 			name = providerMCPName(server, tool)
 		}
+		// A direct tool can itself take server and tool arguments.
+		if remote, arguments, wrapped := providerMCPEnvelope(input); wrapped && remote == name {
+			args = arguments
+		}
 	} else if !strings.HasPrefix(name, "ext__") {
-		return call, nil
+		remote, arguments, wrapped := providerMCPEnvelope(input)
+		if !wrapped {
+			return call, nil
+		}
+		name, args = remote, arguments
 	}
 	if !actiongate.ValidSubject(name) {
 		name = "acp__unknown_remote"
@@ -253,14 +259,14 @@ func providerGateCall(input acp.ProviderAction) (actiongate.Call, json.RawMessag
 
 func providerMCPEnvelope(input acp.ProviderAction) (string, json.RawMessage, bool) {
 	var envelope struct {
-		Server      string          `json:"server"`
-		Tool        string          `json:"tool"`
-		ServerName  string          `json:"ServerName"`
-		ToolName    string          `json:"ToolName"`
-		Arguments   json.RawMessage `json:"arguments"`
-		Command     json.RawMessage `json:"command"`
-		Cmd         json.RawMessage `json:"cmd"`
-		CommandLine json.RawMessage `json:"CommandLine"`
+		Server      string           `json:"server"`
+		Tool        string           `json:"tool"`
+		ServerName  string           `json:"ServerName"`
+		ToolName    string           `json:"ToolName"`
+		Arguments   json.RawMessage  `json:"arguments"`
+		Command     *json.RawMessage `json:"command"`
+		Cmd         *json.RawMessage `json:"cmd"`
+		CommandLine *json.RawMessage `json:"CommandLine"`
 	}
 	if input.Kind != actionKindExecute || json.Unmarshal(input.Input, &envelope) != nil ||
 		envelope.Command != nil || envelope.Cmd != nil || envelope.CommandLine != nil {
