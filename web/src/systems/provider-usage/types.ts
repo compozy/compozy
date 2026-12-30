@@ -110,6 +110,14 @@ export type ProviderUsageTarget = Narrowed<
 /** The state of the provider proxy itself: its address and whether it has a management key. */
 export type ProviderProxyStatus = Schemas["ProviderProxyStatus"];
 
+/** The route and the accounts of one provider that can use the proxy. */
+export type ProviderProxyProviderStatus = Schemas["ProviderProxyProviderStatus"];
+
+/** The address and the keys of a connection. Keep it in the form that sends it, never in a store. */
+export type ProviderProxyConnectRequest = Schemas["ProviderProxyConnectRequest"];
+
+export type ProviderProxyPatch = Schemas["ProviderProxyPatch"];
+
 export type ProviderUsageTraySignal = Narrowed<
   Schemas["ProviderUsageTraySignal"],
   { severity: ProviderUsageSeverity }

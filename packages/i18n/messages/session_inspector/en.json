@@ -179,5 +179,7 @@
     "session_inspector_audit_stopping": "stopping",
     "session_inspector_audit_stopped": "stopped",
     "session_inspector_started_by": "Started by",
-    "session_inspector_another_session": "Another session"
+    "session_inspector_another_session": "Another session",
+    "session_inspector_account": "Account",
+    "session_inspector_account_provider_proxy": "Through the provider proxy"
 }

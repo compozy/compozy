@@ -202,6 +202,7 @@ export {
   DisabledProvidersGroup,
   ProviderCard,
   ProviderCardGrid,
+  ProviderProxyGroup,
   ProviderEditForm,
   ProviderDetailDialog,
   ProviderInspectView,
@@ -441,3 +442,9 @@ export {
   type HookRetirementInfo,
 } from "./lib/retired-hooks";
 export { RuntimeRestartNoticeHost } from "./components/runtime-restart-notice-host";
+export {
+  providerProxySettingsSearch,
+  providerProxyTargetFromSearch,
+  withoutProviderProxyTarget,
+  type ProviderProxyTarget,
+} from "./lib/provider-proxy-target";

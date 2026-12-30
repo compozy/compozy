@@ -1,4 +1,7 @@
 export type {
+  ProviderProxyConnectRequest,
+  ProviderProxyPatch,
+  ProviderProxyProviderStatus,
   ProviderProxyStatus,
   ProviderUsageAccount,
   ProviderUsageAmount,
@@ -19,14 +22,20 @@ export type {
   ProviderUsageWindow,
 } from "./types";
 export {
+  checkProviderProxy,
+  connectProviderProxy,
+  disconnectProviderProxy,
+  getProviderProxy,
   getProviderUsage,
   getProviderUsageProvider,
   providerUsageStreamPath,
   refreshProviderUsage,
+  updateProviderProxy,
 } from "./adapters/provider-usage-api";
 export { ProviderUsageApiError } from "./adapters/provider-usage-error";
 export { providerUsageKeys } from "./lib/query-keys";
 export { providerProxyOptions, providerUsageOptions } from "./lib/query-options";
+export { formatWait, parseTime } from "./lib/format";
 export type { ProviderUsageRowAction } from "./lib/status";
 export {
   buildProviderUsageViewModel,
