@@ -98,20 +98,33 @@ func (n *daemonNativeTools) followUpCall(
 }
 
 func nativeFollowUpResult(toolID toolspkg.ToolID, item followups.Item, err error) (toolspkg.ToolResult, error) {
-	if errors.Is(err, followups.ErrEvidenceRequired) {
-		missing := toolspkg.NewToolError("follow_up_evidence_required", toolID, followups.EvidenceRequiredMessage, err)
-		missing.HTTPStatus, missing.PublicMessage = 400, missing.Message
-		return toolspkg.ToolResult{}, missing
-	}
-	if errors.Is(err, followups.ErrForbidden) {
-		denied := toolspkg.NewToolError("person_only", toolID, "Only the operator can dismiss a follow-up.", err)
-		denied.HTTPStatus, denied.PublicMessage = 403, denied.Message
-		return toolspkg.ToolResult{}, denied
-	}
 	if err != nil {
-		return toolspkg.ToolResult{}, err
+		return toolspkg.ToolResult{}, nativeFollowUpError(toolID, err)
 	}
 	return structuredResult(contract.FollowUpResponse{FollowUp: item}, "Follow-up")
+}
+
+func nativeFollowUpError(toolID toolspkg.ToolID, err error) error {
+	var code toolspkg.ErrorCode
+	var status int
+	var message string
+	switch {
+	case errors.Is(err, followups.ErrEvidenceRequired):
+		code, status, message = "follow_up_evidence_required", 400, followups.EvidenceRequiredMessage
+	case errors.Is(err, followups.ErrForbidden):
+		code, status, message = "person_only", 403, "Only the operator can dismiss a follow-up."
+	case errors.Is(err, followups.ErrInvalid):
+		code, status, message = toolspkg.ErrorCodeInvalidInput, 400, "The follow-up is invalid."
+	case errors.Is(err, followups.ErrConflict):
+		code, status, message = toolspkg.ErrorCodeConflict, 409, "The follow-up changed."
+	case errors.Is(err, followups.ErrNotFound):
+		code, status, message = toolspkg.ErrorCodeNotFound, 404, "The follow-up was not found."
+	default:
+		return err
+	}
+	failure := toolspkg.NewToolError(code, toolID, message, err)
+	failure.HTTPStatus, failure.PublicMessage = status, message
+	return failure
 }
 
 func listNativeFollowUps(
@@ -119,7 +132,7 @@ func listNativeFollowUps(
 ) (toolspkg.ToolResult, error) {
 	rows, err := api.FollowUps.List(ctx, followups.Filter{InstanceID: instanceID, State: state})
 	if err != nil {
-		return toolspkg.ToolResult{}, err
+		return toolspkg.ToolResult{}, nativeFollowUpError(toolspkg.ToolIDFollowUpList, err)
 	}
 	if rows == nil {
 		rows = []followups.Item{}

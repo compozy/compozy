@@ -164,6 +164,21 @@ func TestInstanceSkillAutoApproveIntegration(t *testing.T) {
 			if readErr != nil || !bytes.Contains(read.Structured, []byte(created.FollowUp.ID)) {
 				t.Fatalf("native list %s %v", read.Structured, readErr)
 			}
+			assertUpdateError := func(id, fields string, code toolspkg.ErrorCode, wantStatus int) {
+				t.Helper()
+				input := fmt.Sprintf(`{"instance_id":%q,"follow_up_id":%q,%s}`, instance.ID, id, fields)
+				_, err := d.toolRegistry.Call(t.Context(), scope, toolspkg.CallRequest{
+					ToolID: toolspkg.ToolIDFollowUpUpdate, ApprovalGranted: true,
+					Input: []byte(input), ToolCallID: "update-follow-up-" + string(code),
+				})
+				failure, ok := errors.AsType[*toolspkg.ToolError](err)
+				if !ok || failure.Code != code || failure.HTTPStatus != wantStatus {
+					t.Fatalf("follow-up update returned %+v, want %s (%d)", failure, code, wantStatus)
+				}
+			}
+			assertUpdateError(created.FollowUp.ID, `"state":"snoozed","snoozed_until":"2000-01-01T00:00:00Z"`,
+				toolspkg.ErrorCodeInvalidInput, http.StatusBadRequest)
+			assertUpdateError("missing", `"state":"open"`, toolspkg.ErrorCodeNotFound, http.StatusNotFound)
 			_, denied := d.toolRegistry.Call(
 				t.Context(),
 				scope,
@@ -189,6 +204,7 @@ func TestInstanceSkillAutoApproveIntegration(t *testing.T) {
 			if status != http.StatusOK || !bytes.Contains(raw, []byte(`"state":"done"`)) {
 				t.Fatalf("complete follow-up = %d %s", status, raw)
 			}
+			assertUpdateError(created.FollowUp.ID, `"state":"open"`, toolspkg.ErrorCodeConflict, http.StatusConflict)
 		})
 		// IT-007: off by default; the proposal stays pending and nothing is installed or logged.
 		off := propose("off-checklist", "Off checklist")
