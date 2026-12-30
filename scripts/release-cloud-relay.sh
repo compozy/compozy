@@ -17,7 +17,7 @@ for ((attempt = 0; attempt < 20; attempt++)); do
   reply=$(curl --silent --show-error --max-time 10 --output "$body" \
     --write-out '%{http_code}:%header{x-compozy-cloud-instance}:%header{x-compozy-cloud-revision}' \
     https://cloud.compozy.com/healthz) || fail "Production Cloud did not respond."
-  [[ "$reply" == 200:* ]] && jq -e '.status == "ok"' "$body" >/dev/null 2>&1 ||
+  [[ "$reply" == 200:* ]] && jq -se 'length == 1 and .[0].status == "ok"' "$body" >/dev/null 2>&1 ||
     fail "Production Cloud is not ready."
   # The deploy job appends the run ID and attempt to the full commit SHA.
   [[ "$reply" =~ ^200:(cloud-[01]):([0-9a-f]{40})(\.[0-9]+\.[0-9]+)?$ ]] ||

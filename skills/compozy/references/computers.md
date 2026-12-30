@@ -197,9 +197,8 @@ When the request closes, a silent `resolved` event clears the alert on linked ph
 
 `compozy remote status --json`, `GET /api/remote`, and `compozy__remote_status` return a `push` object: `enabled`, `preview`, `recipients` (phones notified now), `unattested` (phones without a valid push key attestation; they get the generic text), `backlog` (events held for retry), `last_event_at`, and `last_error` (`null` or `{code, message, at}`; `cloud_unreachable` means the computer retries for up to 10 minutes).
 
-If `push.last_error.code` is `invalid_request`, check whether the Cloud relay supports `expires_at`.
-A test push omits this field. Its success does not clear the refusal.
-Check `push.last_error` again after the relay accepts a real notification.
+For `invalid_request`, check Cloud support for `expires_at`. Test pushes omit this field.
+Check `push.last_error` after a real notification.
 
 Config keys, global only, applied live: `remote.push.enabled` (default `true`) and `remote.push.preview` (`full`, `title`, or `none`; default `full`). Use `compozy__config_set` to change these keys. Only the operator can use `compozy config set remote.push.enabled false` in the CLI. An invalid preview returns a validation error on `remote.push.preview`.
 

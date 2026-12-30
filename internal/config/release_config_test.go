@@ -2191,17 +2191,20 @@ func TestReleaseCloudRelayContract(t *testing.T) {
 	const newer = "f40c5ab8d309bf34278246f8f6ad30d427731bba"
 	const first = "200:cloud-0:" + required + ".123.1"
 	const second = "200:cloud-1:" + newer + ".456.2"
+	const healthy = `{"status":"ok"}`
 
 	for _, tc := range []struct {
-		name, next, wantError string
+		name, next, body, wantError string
 	}{
-		{"Should accept both replicas with the required commit or a descendant", second, ""},
-		{"Should reject a replica without the required commit", "200:cloud-1:" + strings.Repeat("a", 40), "cloud-1 at revision"},
-		{"Should fail closed on a missing revision", "200:cloud-1:", "X-Compozy-Cloud-Revision"},
-		{"Should reject a malformed deployment suffix", second + ".bad", "X-Compozy-Cloud-Revision"},
-		{"Should require both replicas", first, "Only cloud-0"},
-		{"Should reject an unhealthy replica", "503:cloud-1:" + newer, "not ready"},
-		{"Should stop when production is unreachable", "", "did not respond"},
+		{"Should accept both replicas with the required commit or a descendant", second, healthy, ""},
+		{"Should reject an older replica", "200:cloud-1:" + strings.Repeat("a", 40), healthy, "cloud-1 at revision"},
+		{"Should fail closed on a missing revision", "200:cloud-1:", healthy, "X-Compozy-Cloud-Revision"},
+		{"Should reject a malformed deployment suffix", second + ".bad", healthy, "X-Compozy-Cloud-Revision"},
+		{"Should require both replicas", first, healthy, "Only cloud-0"},
+		{"Should reject an unhealthy replica", "503:cloud-1:" + newer, healthy, "not ready"},
+		{"Should reject an empty health response", second, "", "not ready"},
+		{"Should reject conflicting health responses", second, `{"status":"down"}` + healthy, "not ready"},
+		{"Should stop when production is unreachable", "", healthy, "did not respond"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -2210,12 +2213,13 @@ func TestReleaseCloudRelayContract(t *testing.T) {
 set -eu
 [[ "${!#}" == https://cloud.compozy.com/healthz ]]
 while [[ "$1" != --output ]]; do shift; done
-echo '{"status":"ok"}' >"$2"
 if [[ ! -f requested ]]; then
   touch requested
+  echo '{"status":"ok"}' >"$2"
   echo "$FIRST"
 else
   [[ -n "$NEXT" ]]
+  printf '%s' "$BODY" >"$2"
   echo "$NEXT"
 fi
 `
@@ -2232,7 +2236,7 @@ set -eu
 			cmd := exec.CommandContext(t.Context(), "bash", script)
 			cmd.Dir = dir
 			cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"),
-				"FIRST="+first, "NEXT="+tc.next, "REQUIRED="+required, "NEWER="+newer)
+				"FIRST="+first, "NEXT="+tc.next, "BODY="+tc.body, "REQUIRED="+required, "NEWER="+newer)
 			out, err := cmd.CombinedOutput()
 			if (err != nil) != (tc.wantError != "") {
 				t.Fatalf("relay check: %v, output: %s", err, out)
