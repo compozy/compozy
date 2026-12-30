@@ -70,6 +70,10 @@ func sessionPromptBundle(record SessionPromptRecord) outputBundle {
 		},
 		toon: func() (string, error) {
 			fields, values := sessionPromptFields(), sessionPromptValues(record.Prompt)
+			if record.Prompt.WaitingForOperator {
+				fields = append(fields, "waiting_for_operator", "stop_reason")
+				values = append(values, "true", record.Prompt.StopReason)
+			}
 			if record.TargetMessageID != "" {
 				fields = append(fields, "target_message_id", "target_idempotency_key")
 				values = append(values, record.TargetMessageID, record.TargetIdempotencyKey)
@@ -158,6 +162,12 @@ func sessionPromptRows(result SessionPromptResultRecord) []keyValue {
 	}
 	if result.Disposition != "" {
 		rows = append(rows, keyValue{Label: "Disposition", Value: humanLabel(string(result.Disposition))})
+	}
+	if result.WaitingForOperator {
+		rows = append(rows,
+			keyValue{Label: "Waiting for operator", Value: humanBool(result.WaitingForOperator)},
+			keyValue{Label: sessionStopReason, Value: humanLabel(result.StopReason)},
+		)
 	}
 	if result.SteerDelivery != "" {
 		rows = append(rows, keyValue{Label: "Steer Delivery", Value: humanLabel(string(result.SteerDelivery))})

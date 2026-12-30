@@ -124,6 +124,8 @@ type SessionCreateResult struct {
 
 // SessionPromptResult reports an immediate or deferred prompt admission.
 type SessionPromptResult struct {
+	WaitingForOperator    bool                       `json:"waiting_for_operator,omitempty"`
+	StopReason            string                     `json:"stop_reason,omitempty"`
 	Disposition           session.Disposition        `json:"disposition,omitempty"`
 	SteerDelivery         store.SteerDeliveryMode    `json:"steer_delivery,omitempty"`
 	EntryID               string                     `json:"entry_id,omitempty"`

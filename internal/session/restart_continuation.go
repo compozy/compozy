@@ -106,46 +106,22 @@ func (m *Manager) resumeRestartWaitingSession(ctx context.Context, id string) er
 	if err := m.requireSettledRestartTurn(ctx, &meta); err != nil {
 		return err
 	}
-	// A later command can persist a checkpoint and fail before activity starts.
-	// Its interruption checks still apply. Only the earlier alarm can use the settled binding.
-	boundary := meta.RestartBoundary
-	if retry := meta.EarlyStopRetry; retry.Boundary != nil {
-		info, err := m.StoredStatus(ctx, id)
-		if err != nil {
-			return err
-		}
-		if earlyStopRetryMatches(info, retry) {
-			boundary = retry.Boundary
-		}
-	}
-	var checkpoint store.SessionRestartCheckpoint
-	if boundary != nil {
-		checkpoint = *boundary
+	boundary, err := m.restartWaitingBoundary(ctx, &meta)
+	if err != nil {
+		return err
 	}
 	err = m.reopenRestartWaitingSession(ctx, &meta, boundary)
 	if err == nil {
 		m.logger.InfoContext(ctx, "session: waiting session reopened after restart", "session_id", id)
 		return nil
 	}
-	checkpoint.Reason = "resume_failed"
+	reason := "resume_failed"
 	if refusal, ok := errors.AsType[*MonitorOwnerIneligibleError](err); ok {
-		checkpoint.Reason = refusal.Reason
+		reason = refusal.Reason
 	} else if errors.Is(err, ErrMonitorOwnerStopped) {
-		checkpoint.Reason = "stop_not_shutdown"
+		reason = "stop_not_shutdown"
 	}
-	if checkpoint.TurnID == "" {
-		stops, readErr := m.Events(ctx, id, store.EventQuery{Type: EventTypeSessionStopped, Limit: 1})
-		if readErr != nil {
-			return errors.Join(err, readErr)
-		}
-		if len(stops) > 0 {
-			checkpoint.TurnID = stops[0].TurnID
-		} else {
-			checkpoint.TurnID = "turn-" + restartEventID(id, meta.UpdatedAt.UTC().Format(time.RFC3339Nano))
-		}
-	}
-	return errors.Join(err, m.appendRestartEvent(ctx, &meta, restartSkippedEvent, checkpoint,
-		"Session remains stopped after daemon restart: "+strings.ReplaceAll(checkpoint.Reason, "_", " ")+"."))
+	return errors.Join(err, m.recordRestartRefusal(ctx, &meta, boundary, reason))
 }
 
 // ResumeIdleSessionAfterRestart reopens a qualified settled binding for waiting work.
@@ -175,19 +151,32 @@ func (m *Manager) ResumeIdleSessionAfterRestart(ctx context.Context, id string) 
 }
 
 func (m *Manager) requireSettledRestartTurn(ctx context.Context, meta *store.SessionMeta) error {
-	checkpoint := meta.RestartBoundary
-	if checkpoint == nil {
-		return nil
-	}
-	interrupted, err := m.restartEventExists(ctx, meta.ID, checkpoint.TurnID, restartInterruptedEvent)
+	blocked, _, err := m.restartInterruptionHold(ctx, meta)
 	if err != nil {
 		return err
 	}
-	if interrupted {
-		// A previously skipped interruption must retain its operator review requirement.
+	if blocked {
 		return fmt.Errorf("%w: interrupted turn already settled", ErrRestartContinuationSkipped)
 	}
 	return nil
+}
+
+func (m *Manager) restartWaitingBoundary(
+	ctx context.Context, meta *store.SessionMeta,
+) (*store.SessionRestartCheckpoint, error) {
+	// A later command can persist a checkpoint and fail before activity starts.
+	// Its interruption checks still apply. Only the earlier alarm can use the settled binding.
+	boundary := meta.RestartBoundary
+	if retry := meta.EarlyStopRetry; retry.Boundary != nil {
+		info, err := m.StoredStatus(ctx, meta.ID)
+		if err != nil {
+			return nil, err
+		}
+		if earlyStopRetryMatches(info, retry) {
+			boundary = retry.Boundary
+		}
+	}
+	return boundary, nil
 }
 
 func (m *Manager) restartWaitingInstance(ctx context.Context, meta *store.SessionMeta) (*InstanceCeiling, error) {
@@ -217,32 +206,15 @@ func (m *Manager) reopenRestartWaitingSession(
 	if instance == nil || !instance.ActiveMain {
 		return &MonitorOwnerIneligibleError{Reason: restartBindingUnknownReason}
 	}
-	return m.resumeUnboundMainAfterRestart(ctx, meta)
+	return m.resumeUnboundInstanceAfterRestart(ctx, meta, resumeIdleInstanceMain)
 }
 
-// An unbound main has no accepted provider route. Reopen its logical session and let the first prompt bind it.
-func (m *Manager) resumeUnboundMainAfterRestart(ctx context.Context, meta *store.SessionMeta) (err error) {
-	if err := requireUnboundShutdownResume(meta); err != nil {
+// The first prompt binds the provider for an instance session with no accepted route.
+func (m *Manager) resumeUnboundInstanceAfterRestart(
+	ctx context.Context, meta *store.SessionMeta, purpose restartOwnerResume,
+) (err error) {
+	if err := m.requireUnboundInstanceRestart(ctx, meta); err != nil {
 		return err
-	}
-	if err := m.requireSessionUnarchived(ctx, meta.WorkspaceID, meta.ID); err != nil {
-		return &MonitorOwnerIneligibleError{Reason: "archived"}
-	}
-	workspace, err := m.resolveResumeWorkspace(ctx, meta)
-	if err != nil {
-		return &MonitorOwnerIneligibleError{Reason: "workspace_unavailable"}
-	}
-	if !workspace.Config.Session.Restart.AutoContinue {
-		return &MonitorOwnerIneligibleError{Reason: restartDisabledReason}
-	}
-	rows, err := m.Events(ctx, meta.ID, store.EventQuery{Types: []string{
-		acp.EventTypeUserMessage, acp.EventTypeSyntheticReentry,
-	}, Limit: 1})
-	if err != nil {
-		return err
-	}
-	if len(rows) != 0 {
-		return &MonitorOwnerIneligibleError{Reason: restartBindingUnknownReason}
 	}
 	if _, held := m.restartInputsHeld.LoadOrStore(meta.ID, true); held {
 		return fmt.Errorf("%w: restart recovery already running", ErrPromptInProgress)
@@ -256,7 +228,37 @@ func (m *Manager) resumeUnboundMainAfterRestart(ctx context.Context, meta *store
 	if _, err := m.resume(ctx, meta.ID, resumeUnboundAfterShutdown); err != nil {
 		return err
 	}
-	return m.checkReopenedInstanceMain(ctx, meta.ID)
+	return m.checkReopenedInstance(ctx, meta.ID, purpose)
+}
+
+func (m *Manager) requireUnboundInstanceRestart(ctx context.Context, meta *store.SessionMeta) error {
+	if err := requireUnboundShutdownResume(meta); err != nil {
+		return err
+	}
+	if err := m.requireSessionUnarchived(ctx, meta.WorkspaceID, meta.ID); err != nil {
+		return &MonitorOwnerIneligibleError{Reason: "archived"}
+	}
+	workspace, err := m.resolveResumeWorkspace(ctx, meta)
+	if err != nil {
+		return &MonitorOwnerIneligibleError{Reason: "workspace_unavailable"}
+	}
+	if !workspace.Config.Session.Restart.AutoContinue {
+		return &MonitorOwnerIneligibleError{Reason: restartDisabledReason}
+	}
+	return m.requireNoPreviousPrompt(ctx, meta.ID)
+}
+
+func (m *Manager) requireNoPreviousPrompt(ctx context.Context, id string) error {
+	rows, err := m.Events(ctx, id, store.EventQuery{Types: []string{
+		acp.EventTypeUserMessage, acp.EventTypeSyntheticReentry,
+	}, Limit: 1})
+	if err != nil {
+		return err
+	}
+	if len(rows) != 0 {
+		return &MonitorOwnerIneligibleError{Reason: restartBindingUnknownReason}
+	}
+	return nil
 }
 
 func requireUnboundShutdownResume(meta *store.SessionMeta) error {
@@ -270,23 +272,6 @@ func requireUnboundShutdownResume(meta *store.SessionMeta) error {
 		return &MonitorOwnerIneligibleError{Reason: "agent_failure"}
 	}
 	return nil
-}
-
-// Check again before dispatch so an instance transition during activation wins over recovery.
-func (m *Manager) checkReopenedInstanceMain(ctx context.Context, id string) error {
-	instance, err := m.instanceCeiling(ctx, id, "")
-	if err == nil && instance != nil && instance.ActiveMain {
-		return nil
-	}
-	if err == nil {
-		err = &MonitorOwnerIneligibleError{Reason: restartInstanceInactiveReason}
-	}
-	cleanupCtx, cancel := m.lifecycleCleanupContext()
-	defer cancel()
-	return errors.Join(
-		err,
-		m.StopWithCause(cleanupCtx, id, CauseShutdown, "Instance main is unavailable after restart."),
-	)
 }
 
 // ResumeInterruptedSession consumes a durable interruption through the existing prompt admission owner.

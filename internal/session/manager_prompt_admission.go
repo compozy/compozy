@@ -130,6 +130,18 @@ func (m *Manager) submitAdmittedPromptByTarget(
 	if err != nil {
 		return SendPromptResult{}, err
 	}
+	result, err := m.admitTargetPrompt(ctx, &target, preparation, admissionReq, parked, queuedInstance)
+	if err != nil || !queuedInstance || preparation.request.meta.Synthetic != nil ||
+		result.Status != store.SessionPromptResultStatusQueued {
+		return result, err
+	}
+	return m.instanceQueueReceipt(ctx, &target, result), nil
+}
+
+func (m *Manager) admitTargetPrompt(
+	ctx context.Context, target *promptAdmissionTarget, preparation sendPromptPreparation,
+	admissionReq store.SessionPromptAdmissionRequest, parked, queuedInstance bool,
+) (SendPromptResult, error) {
 	queueOnly := parked || queuedInstance
 	if queueOnly {
 		// The fingerprint keeps the requested mode so a retry matches across a
@@ -157,23 +169,23 @@ func (m *Manager) submitAdmittedPromptByTarget(
 		replayed.TargetInLater = parked && replayed.Status == store.SessionPromptResultStatusQueued
 		return *replayed, nil
 	}
-	if err := m.checkPromptAdmissionGuards(ctx, &target, preparation.request.target, sender, found); err != nil {
+	if err := m.checkPromptAdmissionGuards(ctx, target, preparation.request.target, sender, found); err != nil {
 		return SendPromptResult{}, err
 	}
 
-	if err := m.preparePromptAdmissionDelivery(ctx, &target, &preparation.request, &admissionReq, found); err != nil {
+	if err := m.preparePromptAdmissionDelivery(ctx, target, &preparation.request, &admissionReq, found); err != nil {
 		return SendPromptResult{}, err
 	}
-	if parked {
+	if parked || (queuedInstance && target.session == nil) {
 		return m.enqueueAdmittedOfflinePrompt(
 			ctx,
 			preparation.request.target,
 			admissionReq,
-			true,
+			parked,
 			preparation.request.supersede,
 		)
 	}
-	return m.dispatchAdmittedPrompt(ctx, &target, preparation, admissionReq, queuedInstance)
+	return m.dispatchAdmittedPrompt(ctx, target, preparation, admissionReq, queuedInstance)
 }
 
 func (m *Manager) lockMessageBudget(workspaceID, target, sender string) func() {
@@ -197,15 +209,6 @@ func (m *Manager) dispatchAdmittedPrompt(
 	admissionReq store.SessionPromptAdmissionRequest,
 	queuedInstance bool,
 ) (SendPromptResult, error) {
-	if queuedInstance && target.session == nil {
-		return m.enqueueAdmittedOfflinePrompt(
-			ctx,
-			preparation.request.target,
-			admissionReq,
-			false,
-			preparation.request.supersede,
-		)
-	}
 	var err error
 	session := target.session
 	if session == nil {

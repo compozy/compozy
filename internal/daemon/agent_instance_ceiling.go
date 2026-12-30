@@ -58,13 +58,17 @@ func instanceCeilingReader(repo *globaldb.InstanceRepo) session.InstanceCeilingR
 			ceiling = agentinstance.IntersectPermissions(ceiling, caller.PermissionPolicy)
 			grant = workspaceaccess.NarrowGrant(grant, caller.Grant)
 		}
+		var activeMainID string
+		if instance.State == nativeFilterActiveValue && instance.ArchivedAt == nil {
+			activeMainID = instance.MainSessionID
+		}
 		return &session.InstanceCeiling{
 			CreatorLevel: level,
 			Policy:       ceiling,
 			Grant:        grant,
 			Main:         starting || sessionID == instance.MainSessionID,
-			ActiveMain: sessionID == instance.MainSessionID && instance.State == nativeFilterActiveValue &&
-				instance.ArchivedAt == nil,
+			ActiveMain:   activeMainID != "" && sessionID == activeMainID,
+			ActiveMainID: activeMainID,
 		}, nil
 	}
 }

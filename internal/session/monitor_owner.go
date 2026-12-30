@@ -59,6 +59,7 @@ const (
 	resumeForMonitor restartOwnerResume = iota
 	resumeIdleOwner
 	resumeIdleInstanceMain
+	resumeIdleInstanceChild
 )
 
 // ResumeMonitorOwner readmits an ordinary session the daemon interrupted with a restart, so a
@@ -145,8 +146,8 @@ func (m *Manager) resumeMonitorOwnerBinding(
 	if err := monitorOwnerBindingMatches(active, checkpoint); err != nil {
 		return errors.Join(err, m.StopWithCause(ctx, id, CauseShutdown, "Monitor owner needs review."))
 	}
-	if purpose == resumeIdleInstanceMain {
-		if err := m.checkReopenedInstanceMain(ctx, id); err != nil {
+	if purpose == resumeIdleInstanceMain || purpose == resumeIdleInstanceChild {
+		if err := m.checkReopenedInstance(ctx, id, purpose); err != nil {
 			return err
 		}
 	}

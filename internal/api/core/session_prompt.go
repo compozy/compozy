@@ -51,6 +51,7 @@ func RespondPromptResult(c *gin.Context, result session.SendPromptResult, maskIn
 func PromptResultPayloadFromSession(result session.SendPromptResult) (contract.SendPromptResultPayload, error) {
 	outcome := result.Outcome()
 	payload := contract.SendPromptResultPayload{
+		WaitingForOperator: outcome.WaitingForOperator, StopReason: outcome.StopReason,
 		ToolGrant:  result.ToolGrant,
 		HeldReason: result.HeldReason, HeldInstanceID: result.HeldInstanceID,
 		TargetSessionID:       result.TargetSessionID,

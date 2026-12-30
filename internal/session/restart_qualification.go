@@ -16,6 +16,8 @@ const (
 	restartDisabledReason         = "disabled"
 	restartInstanceInactiveReason = "instance_inactive"
 	restartParentStoppedReason    = "parent_stopped"
+	restartSpawnBudgetReason      = "spawn_budget"
+	restartAttemptLimitReason     = "restart_limit"
 )
 
 // QualifyRestartContinuation shares restart safety checks with Loop recovery, whose durable node transition owns retry.
@@ -73,6 +75,10 @@ func (m *Manager) restartSkipReason(
 	return m.restartSpawnSkipReason(ctx, meta)
 }
 
+func (m *Manager) restartWorkerExpired(lineage *store.SessionLineage) bool {
+	return lineage.TTLExpiresAt == nil || !lineage.TTLExpiresAt.After(m.now())
+}
+
 func (m *Manager) restartSpawnSkipReason(ctx context.Context, meta *store.SessionMeta) (string, error) {
 	if normalizeSessionType(Type(meta.SessionType)) != SessionTypeSpawned {
 		return "", nil
@@ -83,7 +89,7 @@ func (m *Manager) restartSpawnSkipReason(ctx context.Context, meta *store.Sessio
 		return "", nil
 	}
 	lineage := meta.Lineage
-	if lineage.TTLExpiresAt == nil || !lineage.TTLExpiresAt.After(m.now()) {
+	if m.restartWorkerExpired(lineage) {
 		return sessionStateExpired, nil
 	}
 	parent, err := m.Status(ctx, lineage.ParentSessionID)
@@ -104,11 +110,11 @@ func (m *Manager) restartSpawnSkipReason(ctx context.Context, meta *store.Sessio
 	}
 	budget := m.effectiveSpawnBudget(store.NormalizeSessionLineage(parent.ID, parent.Lineage).SpawnBudget)
 	if governance.depth+1 > budget.MaxDepth {
-		return "spawn_budget", nil
+		return restartSpawnBudgetReason, nil
 	}
 	if err := m.validateSpawnCaps(ctx, parent, governance, budget, meta.WorkspaceID); err != nil {
 		if errors.Is(err, ErrSpawnLimitExceeded) {
-			return "spawn_budget", nil
+			return restartSpawnBudgetReason, nil
 		}
 		return "", err
 	}
@@ -192,7 +198,7 @@ func (m *Manager) restartLimitReason(
 		return "", fmt.Errorf("session: read restart attempts: %w", err)
 	}
 	if len(attempts) >= cfg.MaxAttempts {
-		return "restart_limit", nil
+		return restartAttemptLimitReason, nil
 	}
 	return "", nil
 }

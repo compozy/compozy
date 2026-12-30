@@ -253,5 +253,9 @@ func (n *daemonNativeTools) nativeSessionPromptResult(
 			"idempotency_key":         retry.idempotencyKey,
 		}
 	}
-	return structuredResult(output, payload.Status)
+	preview := payload.Status
+	if payload.WaitingForOperator {
+		preview = fmt.Sprintf("Queued. Delivery requires the operator (stop_reason=%s).", payload.StopReason)
+	}
+	return structuredResult(output, preview)
 }

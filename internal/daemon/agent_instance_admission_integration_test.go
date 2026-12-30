@@ -44,6 +44,31 @@ import (
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
+func newInstanceQueueManager(
+	t *testing.T, home compozyconfig.HomePaths, dependencies SessionManagerDeps,
+	resolved workspacepkg.ResolvedWorkspace, d *Daemon,
+) *session.Manager {
+	t.Helper()
+	registry := d.registry.(*globaldb.GlobalDB)
+	manager := newHarnessIntegrationManager(
+		t,
+		home,
+		dependencies,
+		resolved,
+		session.NewACPDriverAdapter(acp.New(acp.WithProviderPreStarter(d.providerPreStarter))),
+		session.WithHostedMCPLauncher(dependencies.HostedMCP),
+		session.WithSessionCatalog(registry),
+		session.WithSessionInputQueueStore(registry),
+		session.WithEventLedger(registry),
+	)
+	t.Cleanup(func() {
+		if err := manager.Shutdown(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	return manager
+}
+
 // Invariant (IT-005, IT-016): pause, counters and held inputs survive a daemon restart;
 // a real ACP process receives the retained row once after resume. Owning layer: daemon admission.
 func TestInstancePausedRuntimeIntegration(t *testing.T) {
@@ -58,27 +83,7 @@ func TestInstancePausedRuntimeIntegration(t *testing.T) {
 			RootDir: resolved.RootDir, CreatedAt: now, UpdatedAt: now}); err != nil {
 			t.Fatal(err)
 		}
-		newManager := func(d *Daemon, dependencies SessionManagerDeps) *session.Manager {
-			registry := d.registry.(*globaldb.GlobalDB)
-			manager := newHarnessIntegrationManager(
-				t,
-				home,
-				dependencies,
-				resolved,
-				session.NewACPDriverAdapter(acp.New(acp.WithProviderPreStarter(d.providerPreStarter))),
-				session.WithHostedMCPLauncher(dependencies.HostedMCP),
-				session.WithSessionCatalog(registry),
-				session.WithSessionInputQueueStore(registry),
-				session.WithEventLedger(registry),
-			)
-			t.Cleanup(func() {
-				if err := manager.Shutdown(context.Background()); err != nil {
-					t.Error(err)
-				}
-			})
-			return manager
-		}
-		manager := newManager(daemon, deps)
+		manager := newInstanceQueueManager(t, home, deps, resolved, daemon)
 		main, err := manager.Create(
 			t.Context(),
 			&session.CreateOpts{AgentName: "rebuild-agent", Workspace: resolved.ID},
@@ -152,7 +157,7 @@ func TestInstancePausedRuntimeIntegration(t *testing.T) {
 			}
 		})
 		db = restarted.registry.(*globaldb.GlobalDB)
-		manager = newManager(restarted, restartedDeps)
+		manager = newInstanceQueueManager(t, home, restartedDeps, resolved, restarted)
 		wake, err := db.Instances().WakeState(t.Context(), instance.ID)
 		if err != nil || wake.UnattendedTurns != 50 {
 			t.Fatalf("counter after restart=%+v %v", wake, err)
@@ -1564,10 +1569,151 @@ func TestInstancePermissionExpiryIntegration(t *testing.T) {
 	}
 }
 
+// A maintenance pass must deliver each retained child message to ACP only once, even after a daemon restart.
+func testShutdownChildDelivery(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	home, deps, resolved, diagnostics, daemon := newBoundedRebuildFixture(t, true, false)
+	db := daemon.registry.(*globaldb.GlobalDB)
+	now := time.Now().UTC()
+	if err := db.InsertWorkspace(ctx, workspacepkg.Workspace{ID: resolved.ID, Name: resolved.Name,
+		RootDir: resolved.RootDir, CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	manager := newInstanceQueueManager(t, home, deps, resolved, daemon)
+	manager.SetInstanceCeilingReader(instanceCeilingReader(db.Instances()))
+	main, err := manager.Create(ctx, &session.CreateOpts{AgentName: "rebuild-agent", Workspace: resolved.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	instance, err := db.Instances().Adopt(ctx, agentinstance.Instance{
+		ProfileID: main.ProfileID, AgentName: main.AgentName, WorkspaceID: resolved.ID,
+		PermissionCeiling: string(mustWorkLogCeiling(t, main.Info().Workspace)), CreatedByKind: "human",
+	}, main.ID, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, err := manager.Create(ctx, &session.CreateOpts{AgentName: main.AgentName, Workspace: resolved.ID,
+		Lineage: &store.SessionLineage{ParentSessionID: main.ID, RootSessionID: main.ID,
+			SpawnDepth: 1, Kind: store.LineageKindProvenance},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	promptBoundedRebuild(t, manager, child.ID, "bind before shutdown")
+	peer := &acp.PromptOriginMeta{
+		Kind:        acp.PromptOriginKindSession,
+		SessionID:   main.ID,
+		WorkspaceID: resolved.ID,
+		Hop:         1,
+	}
+	send := func(cause session.StopCause, key string, origin *acp.PromptOriginMeta) session.SendPromptResult {
+		t.Helper()
+		if err := manager.StopWithCause(ctx, child.ID, cause, "child stopped"); err != nil {
+			t.Fatal(err)
+		}
+		result, err := manager.SendPrompt(ctx, child.ID, session.SendPromptOpts{
+			Message: key, MessageID: key, IdempotencyKey: key, Origin: origin,
+		})
+		if err != nil || result.Status != store.SessionPromptResultStatusQueued || result.QueueEntryID == "" {
+			t.Fatalf("child receipt = %+v, %v", result, err)
+		}
+		return result
+	}
+	held := send(session.CauseShutdown, "before-restart", peer)
+	if _, err := db.Instances().Pause(ctx, instance.ID, "manual"); err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.Shutdown(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := daemon.Shutdown(ctx); err != nil {
+		t.Fatal(err)
+	}
+	restarted, restartedDeps := bootHarnessPolicyDaemon(t, home, &resolved.Config)
+	t.Cleanup(func() {
+		if err := restarted.Shutdown(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	db = restarted.registry.(*globaldb.GlobalDB)
+	manager = newInstanceQueueManager(t, home, restartedDeps, resolved, restarted)
+	manager.SetInstanceCeilingReader(instanceCeilingReader(db.Instances()))
+	release := func() {
+		t.Helper()
+		current, err := db.Instances().Get(ctx, instance.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := releaseInstanceInputs(ctx, &bootState{sessions: manager}, db.Instances(), current); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := manager.ResumeInterruptedSessions(ctx, session.CheckpointResumeFilter{}); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	if info, err := manager.Status(ctx, child.ID); err != nil || info.State != session.StateStopped {
+		t.Fatalf("paused child = %+v, %v", info, err)
+	}
+	if _, err := db.Instances().Resume(ctx, instance.ID, 10, true); err != nil {
+		t.Fatal(err)
+	}
+	// An unavailable child must not make the committed instance resume fail.
+	unavailable := errors.New("child authority unavailable")
+	manager.SetInstanceCeilingReader(func(context.Context, string, string) (*session.InstanceCeiling, error) {
+		return nil, unavailable
+	})
+	release()
+	if info, err := manager.Status(ctx, child.ID); err != nil || info.State != session.StateStopped {
+		t.Fatalf("child without authority = %+v, %v", info, err)
+	}
+	manager.SetInstanceCeilingReader(instanceCeilingReader(db.Instances()))
+	deliver := func(result session.SendPromptResult, count int) {
+		t.Helper()
+		if result.Outcome().WaitingForOperator {
+			t.Fatalf("shutdown receipt = %+v", result)
+		}
+		release()
+		waitForConditionWithin(t, "child message delivered", 15*time.Second, func() bool {
+			row, err := db.GetSessionInputQueueEntry(ctx, child.ID, result.QueueEntryID)
+			return err == nil && row.Status == store.SessionInputQueueStatusSent && !manager.IsPrompting(child.ID)
+		})
+		release()
+		records, err := acpmock.ReadDiagnostics(diagnostics)
+		if err != nil {
+			t.Fatal(err)
+		}
+		prompts := acpmock.PromptDiagnostics(records)
+		if len(prompts) != count || !strings.Contains(prompts[count-1].Prompt, result.MessageID) {
+			t.Fatalf("ACP prompts after %s = %+v", result.MessageID, prompts)
+		}
+	}
+	deliver(held, 2)
+	deliver(send(session.CauseShutdown, "new-agent-message", peer), 3)
+	deliver(send(session.CauseShutdown, "new-extension-message", acp.ExtensionPromptOrigin("swarm")), 4)
+	stopped := send(session.CauseUserRequested, "requires-operator", peer)
+	release()
+	receipt, err := (&daemonNativeTools{}).nativeSessionPromptResult(&stopped, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireSessionPromptOutputSchemaAccepts(t, receipt.Structured)
+	if !strings.Contains(receipt.Preview, "operator") || !strings.Contains(receipt.Preview, "user_canceled") ||
+		!bytes.Contains(receipt.Structured, []byte(`"waiting_for_operator":true`)) {
+		t.Fatalf("native operator receipt = %+v", receipt)
+	}
+	if row, err := db.GetSessionInputQueueEntry(ctx, child.ID, stopped.QueueEntryID); err != nil ||
+		row.Status != store.SessionInputQueueStatusQueued {
+		t.Fatalf("user-stopped child queue = %+v, %v", row, err)
+	}
+}
+
 // Invariant (UT-083, IT-001): pause permits an in-flight turn to finish. A child first
 // prompt from a human turn runs without counting; the same spawn from an autonomous turn is held.
 func TestInstancePausedChildRuntimeIntegration(t *testing.T) {
 	t.Parallel()
+	t.Run("Should recover shutdown children once and retain canceled child messages", testShutdownChildDelivery)
 	// Invariant: a definition pause releases dispatched child wakes; safety holds remain visible and resumable.
 	t.Run("Should release child monitor work after a definition pause and explain safety holds", func(t *testing.T) {
 		t.Parallel()

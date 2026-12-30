@@ -172,14 +172,93 @@ func (m *Manager) queueInstancePrompt(ctx context.Context, req promptRequest) (b
 	if req.meta.Synthetic == nil && !origin.IsSessionMessage() && !origin.IsExtension() {
 		return false, nil
 	}
+	return m.inInstanceLineage(ctx, req.target)
+}
+
+func (m *Manager) inInstanceLineage(ctx context.Context, sessionID string) (bool, error) {
 	reader, ok := m.promptAdmissionStore.(interface {
 		SessionLineageInstanceID(context.Context, string) (string, error)
 	})
 	if !ok {
 		return false, nil
 	}
-	id, err := reader.SessionLineageInstanceID(ctx, req.target)
+	id, err := reader.SessionLineageInstanceID(ctx, sessionID)
 	return id != "", err
+}
+
+// Admission has committed. A failed receipt lookup must never turn a queued message into a failed send.
+func (m *Manager) instanceQueueReceipt(
+	ctx context.Context, target *promptAdmissionTarget, result SendPromptResult,
+) SendPromptResult {
+	if target.meta.Lineage == nil || target.meta.Lineage.ParentSessionID == "" {
+		return result
+	}
+	meta := m.stoppedReceiptTarget(ctx, target)
+	if meta == nil {
+		return result
+	}
+	// A nested instance main also has a parent, but owns its own restart policy.
+	if m.sessionCatalog != nil {
+		direct, err := m.sessionCatalog.SessionInstanceID(ctx, meta.ID)
+		if err != nil {
+			m.sessionLogger(nil).WarnContext(ctx, "session: read instance binding for prompt receipt",
+				"session_id", meta.ID, "error", err)
+		} else if direct != "" {
+			return result
+		}
+	}
+	if sessionMetaStopReason(meta) == store.StopShutdown && !m.childShutdownRequiresOperator(ctx, meta) {
+		return result
+	}
+	if m.receiptEntryQueued(ctx, meta.ID, result.QueueEntryID) {
+		result.OperatorWaitReason = cmp.Or(string(sessionMetaStopReason(meta)), "unknown")
+	}
+	return result
+}
+
+// Dispatch can win the race with the first receipt. Confirm the row even if the sender disconnected.
+func (m *Manager) receiptEntryQueued(ctx context.Context, id, entryID string) bool {
+	if m.inputQueueStore == nil {
+		return false
+	}
+	entry, err := m.inputQueueStore.GetSessionInputQueueEntry(ctx, id, entryID)
+	if err != nil && !errors.Is(err, store.ErrSessionInputQueueEntryNotFound) {
+		m.sessionLogger(nil).WarnContext(ctx, "session: retry queued input lookup for prompt receipt",
+			"session_id", id, "entry_id", entryID, "error", err)
+		retryCtx, cancel := m.lifecycleCleanupContext()
+		defer cancel()
+		entry, err = m.inputQueueStore.GetSessionInputQueueEntry(retryCtx, id, entryID)
+		if err != nil && !errors.Is(err, store.ErrSessionInputQueueEntryNotFound) {
+			m.sessionLogger(nil).WarnContext(retryCtx, "session: cannot confirm queued input for prompt receipt",
+				"session_id", id, "entry_id", entryID, "error", err)
+		}
+	}
+	return err == nil && entry.Status == store.SessionInputQueueStatusQueued
+}
+
+// A user stop can start while a live target accepts the message. Prefer the latest stop intent.
+func (m *Manager) stoppedReceiptTarget(ctx context.Context, target *promptAdmissionTarget) *store.SessionMeta {
+	id := target.meta.ID
+	if active, live := m.Get(id); live {
+		if state := active.currentState(); state != StateStopping && state != StateStopped {
+			return nil
+		}
+		meta := active.Meta()
+		return &meta
+	}
+	meta, err := m.readMetaWithContext(ctx, id)
+	if err != nil {
+		m.sessionLogger(nil).WarnContext(ctx, "session: read stop reason for prompt receipt",
+			"session_id", id, "error", err)
+		meta = target.meta
+		if target.session != nil {
+			meta = target.session.Meta()
+		}
+	}
+	if State(meta.State) != StateStopped && State(meta.State) != StateStopping {
+		return nil
+	}
+	return &meta
 }
 
 func (m *Manager) checkPromptAdmissionGuards(

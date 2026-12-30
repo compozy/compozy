@@ -25,8 +25,8 @@ func (m *Manager) notifyActTurnSettled(ctx context.Context, identity PromptRunId
 	}
 }
 
-// CheckActBudget applies the same spend fence before a schedule creates its child.
-func (m *Manager) CheckActBudget(ctx context.Context, id string) error {
+// CheckInstanceBudget checks the main session spend limit before a child starts.
+func (m *Manager) CheckInstanceBudget(ctx context.Context, id string) error {
 	guard, ok := m.promptAdmissionStore.(interface {
 		AdmitDailyBudgetTurn(context.Context, string) (bool, *store.InstancePauseTrip, error)
 	})

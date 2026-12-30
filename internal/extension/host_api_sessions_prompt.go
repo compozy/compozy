@@ -376,13 +376,15 @@ func hostAPISessionPromptResultFromSubmission(
 	submission hostAPIPromptSubmission,
 ) hostAPISessionPromptResult {
 	admission := submission.Admission
+	outcome := admission.Outcome()
 	turnID := strings.TrimSpace(submission.TurnID)
 	if turnID == "" {
-		turnID = admission.Outcome().TurnID
+		turnID = outcome.TurnID
 	}
 
 	result := hostAPISessionPromptResult{
-		Disposition:           admission.Outcome().Disposition,
+		WaitingForOperator: outcome.WaitingForOperator, StopReason: outcome.StopReason,
+		Disposition:           outcome.Disposition,
 		SteerDelivery:         admission.SteerDelivery,
 		EntryID:               admission.QueueEntryID,
 		Status:                strings.TrimSpace(admission.Status),

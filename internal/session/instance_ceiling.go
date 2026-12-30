@@ -25,6 +25,8 @@ type InstanceCeiling struct {
 	Main bool
 	// ActiveMain requires a published binding to a running, unarchived instance.
 	ActiveMain bool
+	// ActiveMainID identifies the published main whose budget governs child restarts.
+	ActiveMainID string
 }
 
 // InstanceCeilingReader resolves the ceiling for a session, or nil outside an instance lineage.

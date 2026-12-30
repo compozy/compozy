@@ -5766,6 +5766,8 @@ export interface SessionPreStopPayload {
 export type Disposition = "direct" | "steering" | "queued" | "interrupting" | "later";
 
 export interface SessionPromptResult {
+  waiting_for_operator?: boolean;
+  stop_reason?: string;
   disposition?: Disposition;
   steer_delivery?: SteerDeliveryMode;
   entry_id?: string;
