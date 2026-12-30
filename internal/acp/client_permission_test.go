@@ -851,6 +851,10 @@ func TestEditLevelPermissionRequests(t *testing.T) {
 			input string
 			allow bool
 		}{
+			{"Should inspect a filtered web search", acpsdk.ToolKindFetch, `{"query":"ACP","allowed_domains":["example.org"],"blocked_domains":["example.net"]}`, true},
+			{"Should inspect a provider shell read", acpsdk.ToolKindExecute, `{"command":["bash","-lc","git status"]}`, true},
+			{"Should ask for a shell command with a write", acpsdk.ToolKindExecute, `{"command":["bash","-lc","pwd && rm file"]}`, false},
+			{"Should ask for nested shell commands", acpsdk.ToolKindExecute, `{"command":["bash","-lc","bash -c pwd"]}`, false},
 			{"Should inspect a query-only web search", acpsdk.ToolKindFetch, `{"query":"ACP docs"}`, true},
 			{"Should check a destination even with a query", acpsdk.ToolKindFetch, `{"url":"http://127.0.0.1","query":"docs"}`, false},
 			{"Should inspect an empty body", acpsdk.ToolKindFetch, `{"url":"https://1.1.1.1/","body":null,"data":""}`, true},

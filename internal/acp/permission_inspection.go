@@ -33,15 +33,17 @@ func (p permissionPolicy) inspection(ctx context.Context, call *acpsdk.ToolCallU
 
 func inspectionFetch(ctx context.Context, raw json.RawMessage) bool {
 	var input struct {
-		URL       string `json:"url"`
-		Method    string `json:"method"`
-		Prompt    string `json:"prompt"`
-		Query     string `json:"query"`
-		Body      string `json:"body"`
-		Data      string `json:"data"`
-		Format    string `json:"format"`
-		Timeout   int64  `json:"timeout"`
-		MaxLength int64  `json:"max_length"`
+		URL            string   `json:"url"`
+		Method         string   `json:"method"`
+		Prompt         string   `json:"prompt"`
+		Query          string   `json:"query"`
+		AllowedDomains []string `json:"allowed_domains"`
+		BlockedDomains []string `json:"blocked_domains"`
+		Body           string   `json:"body"`
+		Data           string   `json:"data"`
+		Format         string   `json:"format"`
+		Timeout        int64    `json:"timeout"`
+		MaxLength      int64    `json:"max_length"`
 	}
 	if jsonv2.Unmarshal(raw, &input, jsonv2.RejectUnknownMembers(true)) != nil ||
 		input.Body != "" || input.Data != "" {

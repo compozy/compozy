@@ -7345,6 +7345,7 @@ func TestInspectionCatalog(t *testing.T) {
 			"sort -k2 -t:",
 			"git blame -L1,10 main.go",
 			"gh pr view https://github.com/team/repo/pull/2 --json=number,title",
+			"gh pr view 2 --json title --jq .title",
 			"go version",
 			"grep -ri needle src",
 			"find . -type f -name *.go",
@@ -7385,7 +7386,7 @@ func TestInspectionCatalog(t *testing.T) {
 			"make docs", "make -n docs extra", "make -n --eval=run", "rg --pre run needle", "rg -g -- --pre run",
 			"rg --glob", "grep -e", "cut -d", "sort -k", "find . -mtime -7 -delete", "git blame -L", "gh issue list --repo", "go version -m file",
 			"find . -delete", "find . -exec run", "find . -- -delete", "jq -f script", "sort -o target", "uniq src dst", "tree -o file",
-			"git branch new", "git branch --list -D main", "git diff --output=file", "git -c diff.external=run diff", "gh pr merge", "gh issue view --web",
+			"git branch new", "git branch --list -D main", "git diff --output=file", "git -c diff.external=run diff", "gh pr merge", "gh issue view --web", "gh pr view --jq",
 		} {
 			argv := strings.Fields(command)
 			if inspectionShape(argv[0], argv, patterns) {

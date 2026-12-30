@@ -325,7 +325,7 @@ var inspectionValueFlags = map[string][]string{
 	cutExecutable:   {"-b", "-c", "-d", "-f", "--bytes", "--characters", "--delimiter", "--fields"},
 	gitBlameCommand: {"-L"},
 	githubExecutable: {
-		"--json", "--state", "--author", "--assignee", "--label", "--search", "--repo",
+		"--json", "--jq", "--state", "--author", "--assignee", "--label", "--search", "--repo",
 		"--status", "--branch", "--workflow", "-R", "-s", "-a", "-l", "-S",
 	},
 }
