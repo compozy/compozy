@@ -1,3 +1,4 @@
+import { isDeliveryCheckPayload } from "@compozy/client-core";
 import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_status";
 import { isSingular } from "@/lib/plural";
@@ -218,7 +219,10 @@ export function deriveAwayDigest(
   { held = 0, pausedNow = false }: { held?: number; pausedNow?: boolean } = {},
   locale: Locale = getLocale()
 ): AwayDigestView | null {
-  const reports = [...away.reports].sort((a, b) => a.created_at.localeCompare(b.created_at));
+  // The daemon checks the delivery of each finished turn. That is not a check-in.
+  const reports = away.reports
+    .filter(report => !isDeliveryCheckPayload(report))
+    .sort((a, b) => a.created_at.localeCompare(b.created_at));
   const picked = (report: AgentInstanceReport) =>
     report.kind === "proposal" &&
     Boolean(pickedProposal(messages, report.proposals ?? [], report.created_at));
