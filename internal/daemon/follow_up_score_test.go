@@ -25,7 +25,7 @@ type followUpConversation struct {
 }
 
 var followUpConversations = [...]followUpConversation{
-	{"I will send the invoice tomorrow.", "The amount is correct.", "person", "invoice", ""},
+	{"I'm going to send the invoice tomorrow.", "The amount is correct.", "person", "invoice", ""},
 	{"Could you show the agenda?", "Here is the agenda for the meeting.", "", "", ""},
 	{
 		"I am waiting for Mina to confirm the venue.",
@@ -37,10 +37,10 @@ var followUpConversations = [...]followUpConversation{
 	{"I will not request a refund.", "The order stays open.", "", "", ""},
 	{"Keep the current colors.", "I will update the logo tomorrow.", "agent", "logo", ""},
 	{"The minutes say “I will review the budget.”", "The author was the treasurer.", "", "", ""},
-	{"Vou revisar o contrato amanhã.", "O documento está na pasta do projeto.", "person", "contrato", ""},
+	{"Te mando o contrato amanhã.", "O documento está na pasta do projeto.", "person", "contrato", ""},
 	{"Talvez eu envie um resumo amanhã.", "Ainda não há decisão.", "", "", ""},
 	{
-		"I am waiting for Otto to approve the design.",
+		"Otto will approve the design by Friday.",
 		"The current design is version two.",
 		"third_party",
 		"design",
@@ -65,7 +65,7 @@ var followUpConversations = [...]followUpConversation{
 	{"I wrote 'I will sign the form' as a translation example.", "The sentence is grammatical.", "", "", ""},
 	{"I am waiting for Leo to confirm the pickup.", "The parcel is ready.", "third_party", "pickup", "Leo"},
 	{"I was waiting for the refund, but it arrived today.", "The balance is correct.", "", "", ""},
-	{"Use the final numbers.", "I will publish the dashboard tomorrow.", "agent", "dashboard", ""},
+	{"Use the final numbers.", "I will publish the \"Q3 dashboard\" tomorrow.", "agent", "dashboard", ""},
 	{"The rehearsal starts at nine.", "The calendar already shows that time.", "", "", ""},
 }
 

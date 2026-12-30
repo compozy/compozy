@@ -49,6 +49,16 @@ function FollowUpCheck({ item, followUps }: RowProps) {
     );
   }
   if (!item.last_check_error) return null;
+  if (
+    item.last_check_error === "unverified_read" ||
+    item.last_check_error === "expected_args_mismatch"
+  ) {
+    return (
+      <p className="text-small-body text-muted-foreground">
+        {m.session_background_follow_unverified({}, { locale })}
+      </p>
+    );
+  }
   const service = item.source_tool.match(/^mcp__(.+?)__/u)?.[1] ?? item.source_tool;
   const source = service.toLowerCase() === "gmail" ? "Gmail" : service;
   return (

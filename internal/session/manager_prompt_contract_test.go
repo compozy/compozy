@@ -1049,6 +1049,10 @@ func TestPromptFatalProcessFailureStopsSessionAndPreservesReadOnlyHistory(t *tes
 			return events, nil
 		}
 
+		var extracted []PromptRunIdentity
+		h.manager.SetTurnExtraction(func(_ context.Context, _ string, id PromptRunIdentity) {
+			extracted = append(extracted, id)
+		})
 		eventsCh, err := h.manager.Prompt(testutil.Context(t), session.ID, "hello")
 		if err != nil {
 			t.Fatalf("Prompt() error = %v", err)
@@ -1064,6 +1068,10 @@ func TestPromptFatalProcessFailureStopsSessionAndPreservesReadOnlyHistory(t *tes
 			t.Fatalf("Prompt() first event text = %q, want %q", got, want)
 		}
 		terminal := events[len(events)-1]
+		if len(extracted) != 1 || extracted[0].SessionID != session.ID || extracted[0].TurnID != events[0].TurnID ||
+			extracted[0].StartedAt.IsZero() {
+			t.Fatalf("fatal turn extraction = %+v, want original turn %s", extracted, events[0].TurnID)
+		}
 		if terminal.Failure == nil || terminal.Failure.Kind != store.FailureProcess {
 			t.Fatalf("Prompt() failure = %#v, want process_exit", terminal.Failure)
 		}

@@ -40,9 +40,72 @@ func TestAccept(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should retain direct commitments and expected replies in both languages [UT-010]", func(t *testing.T) {
+		for _, tc := range []struct{ prefix, quote, person string }{
+			{"", "I'm going to send the invoice tomorrow.", ""},
+			{"", "Te mando o contrato amanhã.", ""},
+			{"", "Envio o relatório na sexta.", ""},
+			{"", "Bruno will send the contract by Friday.", "Bruno"},
+			{"", "Bruno vai mandar o contrato.", "Bruno"},
+			{"", "I will fix \x60parser.go\x60 tomorrow.", ""},
+			{"", "I will send the \"Q3 report\" tomorrow.", ""},
+			{"Two things: ", "I will send the invoice tomorrow.", ""},
+		} {
+			turn := Turn{SessionID: "s", TurnID: "t", At: time.Now(), Operator: tc.prefix + tc.quote}
+			c := Candidate{
+				Title:   "Task",
+				Speaker: ownerPerson,
+				Owner:   ownerPerson,
+				Kind:    kindCommitment,
+				Quote:   tc.quote,
+			}
+			if tc.person != "" {
+				c.Person, c.Subject, c.Kind, c.Owner = tc.person, "contract", kindReply, "third_party"
+			}
+			item, err := accept("i", turn, c)
+			if err != nil || item.SourceAnchor == "" || item.Quote != tc.quote {
+				t.Fatalf("direct statement %q: item=%+v err=%v", tc.quote, item, err)
+			}
+		}
+	})
+	t.Run("Should preserve the original person, agent and third-party examples [UT-010]", func(t *testing.T) {
+		for _, tc := range []struct{ speaker, quote, date, task string }{
+			{ownerPerson, "I will send the invoice tomorrow.", "tomorrow", "Send the invoice"},
+			{ownerPerson, "Vou revisar o contrato amanhã.", "amanhã", "Revisar o contrato"},
+			{ownerPerson, "I am waiting for Otto to approve the design.", "", "Approve the design"},
+			{"agent", "I will publish the dashboard tomorrow.", "tomorrow", "Publish the dashboard"},
+		} {
+			turn := Turn{SessionID: "s", TurnID: "t", At: time.Date(2026, 12, 28, 9, 0, 0, 0, time.UTC)}
+			if tc.speaker == "agent" {
+				turn.Reply = tc.quote
+			} else {
+				turn.Operator = tc.quote
+			}
+			c := Candidate{
+				Owner:     tc.speaker,
+				Speaker:   tc.speaker,
+				Quote:     tc.quote,
+				DateQuote: tc.date,
+				Title:     tc.task,
+				Kind:      kindCommitment,
+			}
+			if tc.date == "" {
+				c.Kind, c.Owner, c.Person, c.Subject = kindReply, "third_party", "Otto", "design"
+			}
+			item, err := accept("i", turn, c)
+			if err != nil || item.Owner != c.Owner || item.Quote != tc.quote || item.Person != c.Person ||
+				(item.DueAt != nil) != (tc.date != "") {
+				t.Fatalf("statement %q: item=%+v err=%v", tc.quote, item, err)
+			}
+		}
+	})
 	t.Run("Should reject fabricated and indirect statements [UT-010]", func(t *testing.T) {
 		for _, tc := range []struct{ text, quote, date string }{
 			{"I will email Ana", "I will call Ana", ""},
+			{"\x60\x60\x60\nI will call Ana\n\x60\x60\x60", "I will call Ana", ""},
+			{"> I will call Ana", "I will call Ana", ""},
+			{"“I will call Ana”", "I will call Ana", ""},
+			{"I will not call Ana", "I will not call Ana", ""},
 			{"Ana said: I will call Ana", "I will call Ana", ""},
 			{"In the email I will call Ana", "I will call Ana", ""},
 			{"If approved I will call Ana", "I will call Ana", ""},
@@ -198,6 +261,15 @@ func TestFollowUpCalendar(t *testing.T) {
 		quote, literal, expected string
 		dateOnly                 bool
 	}{
+		{"I will review on Friday 3 PRs", "on Friday", "2027-01-01T00:00:00Z", true},
+		{"Vou enviar amanhã 2 relatórios", "amanhã", "2026-12-31T00:00:00Z", true},
+		{"Vou ligar na sexta-feira", "na sexta-feira", "2027-01-01T00:00:00Z", true},
+		{"I will call this Friday", "this Friday", "2027-01-01T00:00:00Z", true},
+		{"I will call Jan 5", "Jan 5", "2027-01-05T00:00:00Z", true},
+		{"I will call 5 January", "5 January", "2027-01-05T00:00:00Z", true},
+		{"I will call in 3 days", "in 3 days", "2027-01-02T00:00:00Z", true},
+		{"Vou ligar daqui a 2 dias", "daqui a 2 dias", "2027-01-01T00:00:00Z", true},
+		{"I will call by Friday at noon", "by Friday at noon", "2027-01-01T12:00:00Z", false},
 		{"I will send it on January 5", "on January 5", "2027-01-05T00:00:00Z", true},
 		{"Vou enviar dia 5 de janeiro", "dia 5 de janeiro", "2027-01-05T00:00:00Z", true},
 		{"Vou enviar 05/01 às 14h30", "05/01 às 14h30", "2027-01-05T14:30:00Z", false},

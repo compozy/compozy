@@ -10863,6 +10863,8 @@ func (s *doctorInstanceStore) ListFollowUps(_ context.Context, f followups.Filte
 		return nil, errors.New("unexpected follow-up owner")
 	}
 	rows := []followups.Item{
+		{InstanceID: s.owner.ID, State: "open", LastCheckError: followups.UnverifiedRead},
+		{InstanceID: s.owner.ID, State: "snoozed", LastCheckError: "expected_args_mismatch"},
 		{InstanceID: s.owner.ID, State: "done", LastCheckError: "private history"},
 		{InstanceID: "another", State: "open", LastCheckError: "private source"},
 	}

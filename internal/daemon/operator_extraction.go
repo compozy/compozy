@@ -37,6 +37,19 @@ func (w *memoryUpkeep) warn(ctx context.Context, message, instanceID string, err
 func (w *memoryUpkeep) queue(
 	ctx context.Context, owner memoryOwner, turn operatorTurn, memory, followUp bool,
 ) error {
+	if err := persistExtraction(ctx, w.repo, owner, turn, memory, followUp); err != nil {
+		return err
+	}
+	select {
+	case w.wake <- struct{}{}:
+	default:
+	}
+	return nil
+}
+
+func persistExtraction(
+	ctx context.Context, repo *globaldb.InstanceRepo, owner memoryOwner, turn operatorTurn, memory, followUp bool,
+) error {
 	var extractors []string
 	if memory {
 		extractors = append(extractors, globaldb.ExtractMemory)
@@ -47,17 +60,10 @@ func (w *memoryUpkeep) queue(
 	if len(extractors) == 0 {
 		return nil
 	}
-	if err := w.repo.EnqueueExtraction(ctx, globaldb.ExtractionTurn{
+	return repo.EnqueueExtraction(ctx, globaldb.ExtractionTurn{
 		InstanceID: owner.id, SessionID: turn.SessionID, TurnID: turn.TurnID,
 		At: turn.At, Key: owner.key,
-	}, extractors...); err != nil {
-		return err
-	}
-	select {
-	case w.wake <- struct{}{}:
-	default:
-	}
-	return nil
+	}, extractors...)
 }
 
 // The wake signal only shortens the wait. Boot and timer ticks read the same durable state.
@@ -193,9 +199,9 @@ func (w *memoryUpkeep) extractBatch(ctx context.Context, batch *globaldb.Extract
 		if batch.Extractor == globaldb.ExtractFollowUp {
 			return w.followUp(ctx, ref.InstanceID, turn)
 		}
-		text := []rune(diagnostics.Redact(turn.Operator))
+		text := diagnostics.Redact(turn.Operator)
 		turns = append(turns, memoryTurn{
-			ID: ref.TurnID, sessionID: ref.SessionID, Operator: string(text[:min(len(text), 4000)]),
+			ID: ref.TurnID, sessionID: ref.SessionID, Operator: text,
 		})
 	}
 	if len(turns) == 0 {
@@ -213,4 +219,18 @@ func (w *memoryUpkeep) extractBatch(ctx context.Context, batch *globaldb.Extract
 		first.Key = key
 	}
 	return w.extract(ctx, memoryOwner{first.InstanceID, first.Key}, now, turns)
+}
+
+// Redact before truncation. The unabridged text remains the only valid source for a quote.
+func memoryExcerpt(text string) string {
+	const limit = 4000
+	const gap = "\n[… omitted …]\n"
+	chars := []rune(text)
+	if len(chars) <= limit {
+		return text
+	}
+	kept := limit - len([]rune(gap))
+	head := kept / 2
+	tail := kept - head
+	return string(chars[:head]) + gap + string(chars[len(chars)-tail:])
 }

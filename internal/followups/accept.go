@@ -30,10 +30,13 @@ type Candidate struct {
 
 var (
 	promise = regexp.MustCompile(
-		`(?i)\b(i will|i['’]ll|we will|we['’]ll|i promise|i commit to|vou|vamos|prometo|enviarei|farei)\s+\S+`,
+		`(?i)\b(i will|i['’]ll|we will|we['’]ll|i promise|i commit to|i(?: am|[’']m) going to|te mando|envio|vou|vamos|prometo|enviarei|farei)\s+\S+`,
 	)
 	waiting = regexp.MustCompile(
 		`(?i)\b((waiting|wait|looking) for|expect(ing)?|await(ing)?|aguard(o|ando)|esper(o|ando))\s+\S+`,
+	)
+	nonPromise = regexp.MustCompile(
+		`(?i)\b(will not|won['’]t|not going to|não vou|nao vou|would like|hope|want to|queria)\b`,
 	)
 	wish     = regexp.MustCompile(`(?i)\b(maybe|wish|might|perhaps|talvez|gostaria|quem sabe|if|se)\b`)
 	reported = regexp.MustCompile(`(?i)\b(said|wrote|says|quoted|disse|escreveu)\b`)
@@ -102,18 +105,19 @@ func (c Candidate) sourceAnchor(text, quote string) string {
 		pattern = waiting
 	}
 	start := pattern.FindStringIndex(quote)
-	if start == nil {
-		return ""
+	offset := strings.Index(text, quote)
+	if start != nil {
+		offset += start[0]
 	}
-	return c.Speaker + ":" + strconv.Itoa(strings.Index(text, quote)+start[0])
+	return c.Speaker + ":" + strconv.Itoa(offset)
 }
 
 func (c Candidate) matchesQuote(quote string) bool {
 	switch c.Kind {
 	case kindCommitment:
-		return c.Owner == c.Speaker && promise.MatchString(quote)
+		return c.Owner == c.Speaker && (promise.MatchString(quote) || !waiting.MatchString(quote))
 	case kindReply:
-		return c.Owner == "third_party" && waiting.MatchString(quote) && strings.TrimSpace(c.Person) != "" &&
+		return c.Owner == "third_party" && strings.TrimSpace(c.Person) != "" &&
 			strings.TrimSpace(c.Subject) != ""
 	default:
 		return false
@@ -123,22 +127,32 @@ func (c Candidate) matchesQuote(quote string) bool {
 func directStatement(text, quote string) bool {
 	before, _, _ := strings.Cut(text, quote)
 	prefix := strings.TrimSpace(before[strings.LastIndexAny(before, "\n.!?")+1:])
-	if !isDirectClause(prefix) || emailSource.MatchString(prefix) || strings.ContainsAny(prefix, ">:\"“”\x60") {
+	if !isDirectClause(prefix) || emailSource.MatchString(prefix) ||
+		strings.Contains(quote, "\n") || strings.HasSuffix(strings.TrimSpace(quote), "?") {
 		return false
 	}
-	if strings.ContainsAny(quote, "\n\"“”\x60") || strings.HasPrefix(quote, ">") ||
-		strings.Count(before, "\x60\x60\x60")%2 != 0 {
+	line := strings.TrimSpace(before[strings.LastIndex(before, "\n")+1:])
+	if strings.HasPrefix(line+quote, ">") || strings.HasPrefix(line+quote, "~~~") ||
+		strings.Count(before, "~~~")%2 != 0 || strings.Count(before, "\x60\x60\x60")%2 != 0 {
+		return false
+	}
+	// Inline titles and file names are valid. Reject a quotation of the entire statement.
+	if quotedStatement(line, quote) {
 		return false
 	}
 	if at := purpose.FindStringIndex(quote); at != nil {
-		main := quote[:at[0]]
-		if promise.MatchString(main) || waiting.MatchString(main) {
-			return isDirectClause(main)
-		}
+		return isDirectClause(quote[:at[0]])
 	}
 	return isDirectClause(quote)
 }
 
+func quotedStatement(line, quote string) bool {
+	return strings.ContainsAny(quote[:1], ">\x60\"'") || strings.HasPrefix(quote, "“") ||
+		strings.HasPrefix(quote, "‘") || strings.HasSuffix(line, "'") ||
+		strings.Count(line, "\"")%2 != 0 || strings.Count(line, "\x60")%2 != 0 ||
+		strings.Count(line, "“") > strings.Count(line, "”") || strings.HasSuffix(line, "‘")
+}
+
 func isDirectClause(text string) bool {
-	return !wish.MatchString(text) && !reported.MatchString(text)
+	return !wish.MatchString(text) && !reported.MatchString(text) && !nonPromise.MatchString(text)
 }

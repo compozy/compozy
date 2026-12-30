@@ -1164,6 +1164,30 @@ describe("Companion follow-ups (UT-024)", () => {
     });
   });
 
+  it.each([
+    ["en", "unverified_read", "I could not verify this automatically."],
+    ["pt-BR", "expected_args_mismatch", "Não consegui verificar este item automaticamente."],
+  ] as const)(
+    "Should distinguish missing proof from a failed source in %s",
+    (locale, error, message) => {
+      const item = { ...companionFollowUpsFixture.items[0]!, last_check_error: error };
+      render(
+        <LocaleProvider locale={locale}>
+          <UIProvider reducedMotion="never" skipAnimations>
+            <CompanionFollowUpsSection
+              readOnly
+              followUps={{ ...companionFollowUpsFixture, items: [item] }}
+            />
+          </UIProvider>
+        </LocaleProvider>
+      );
+      expect(screen.getByText(message)).toBeVisible();
+      expect(
+        screen.queryByText(/I could not read Gmail|Não consegui ler Gmail/u)
+      ).not.toBeInTheDocument();
+    }
+  );
+
   it("Should show the source failure, a local date without a time, and the quoted message", async () => {
     const user = userEvent.setup();
     show();
