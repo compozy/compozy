@@ -307,6 +307,42 @@ func TestFollowUpCalendar(t *testing.T) {
 }
 
 func TestFollowUpLocalDeadline(t *testing.T) {
+	for _, zone := range []string{"Asia/Tokyo", "America/Sao_Paulo"} {
+		t.Run("Should distinguish this Friday from next Friday in "+zone+" [UT-010]", func(t *testing.T) {
+			loc, err := time.LoadLocation(zone)
+			if err != nil {
+				t.Fatal(err)
+			}
+			morning := time.Date(2027, time.January, 1, 8, 0, 0, 0, loc)
+			for _, tc := range []struct {
+				literal   string
+				day, hour int
+				dateOnly  bool
+			}{
+				{"this Friday at 5pm", 1, 17, false},
+				{"this Friday", 1, 0, true},
+				{"next Friday at 5pm", 8, 17, false},
+				{"next Friday", 8, 0, true},
+			} {
+				quote := "I will call Ana " + tc.literal
+				turn := Turn{SessionID: "s", TurnID: "t", At: morning, Operator: quote}
+				candidate := Candidate{Quote: quote, Title: "Call Ana", Kind: kindCommitment,
+					Owner: ownerPerson, Speaker: ownerPerson, DateQuote: tc.literal}
+				item, err := accept("i", turn, candidate)
+				want := time.Date(2027, time.January, tc.day, tc.hour, 0, 0, 0, loc)
+				if err != nil || item.DueAt == nil || !item.DueAt.Equal(want) || item.DueDateOnly != tc.dateOnly {
+					t.Fatalf("%s: item=%+v err=%v, want %v", tc.literal, item, err, want)
+				}
+			}
+			quote := "I will call Ana this Friday at 7am"
+			_, err = accept("i", Turn{SessionID: "s", TurnID: "t", At: morning, Operator: quote},
+				Candidate{Quote: quote, Title: "Call Ana", Kind: kindCommitment,
+					Owner: ownerPerson, Speaker: ownerPerson, DateQuote: "this Friday at 7am"})
+			if !errors.Is(err, ErrInvalid) {
+				t.Fatalf("past deadline: %v", err)
+			}
+		})
+	}
 	t.Run("Should name the host zone after queue recovery [UT-010]", func(t *testing.T) {
 		t.Setenv("TZ", "America/Sao_Paulo")
 		at := time.UnixMilli(time.Date(2026, 12, 31, 2, 30, 0, 0, time.UTC).UnixMilli()).In(time.FixedZone("Local", 0))

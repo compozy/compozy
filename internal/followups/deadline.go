@@ -122,7 +122,8 @@ func deadlineDate(now time.Time, day string, dayFirst bool) (time.Time, error) {
 		}
 		return date, nil
 	}
-	for _, prefix := range []string{"this ", "next ", "próxima ", "próximo "} {
+	day, thisWeek := strings.CutPrefix(day, "this ")
+	for _, prefix := range []string{"next ", "próxima ", "próximo "} {
 		day = strings.TrimPrefix(day, prefix)
 	}
 	day = strings.TrimSuffix(day, "-feira")
@@ -134,6 +135,9 @@ func deadlineDate(now time.Time, day string, dayFirst bool) (time.Time, error) {
 	}
 	for n, name := range []string{"domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"} {
 		if day == name || strings.EqualFold(day, time.Weekday(n).String()) {
+			if thisWeek && time.Weekday(n) == now.Weekday() {
+				return now, nil
+			}
 			return now.AddDate(0, 0, 1+(n-int(now.Weekday())+6)%7), nil
 		}
 	}
