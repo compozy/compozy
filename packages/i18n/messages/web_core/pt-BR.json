@@ -330,7 +330,6 @@
     "web_core_usage_direct_sign_in": "Login direto",
     "web_core_usage_back_in": "Volta em {wait}",
     "web_core_usage_no_return_time": "Sem horário de volta",
-    "web_core_usage_manual_resets": "Redefinições manuais",
     "web_core_usage_accounts_available": "Contas disponíveis",
     "web_core_usage_count_of_total": "{available} de {total}",
     "web_core_usage_tray_accounts_available": "{available} de {total} contas disponíveis",

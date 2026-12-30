@@ -12,26 +12,29 @@ import { ProviderUsageApiError } from "./provider-usage-error";
 // Every request of this system lives in this file. Reads and refresh go
 // through the typed client; the stream path feeds the ticketed EventSource.
 
-/**
- * The names of proxy accounts, complete. Only a local operator gets them: the daemon masks them
- * for every other reader. "Hide account names" is a choice of the view, not of this read.
- */
-const ACCOUNT_NAMES = "full";
-
 export const PROVIDER_USAGE_PATH = "/api/provider-usage";
 
 export function providerUsageStreamPath(profile: string): string {
   return `${PROVIDER_USAGE_PATH}/stream?${new URLSearchParams({ profile }).toString()}`;
 }
 
-/** The profile-scoped usage envelope. Reads the daemon cache; never contacts providers. */
+/** The complete names of proxy accounts. Only a local operator gets them from the daemon. */
+export interface ProviderUsageReadOptions {
+  accountNames?: "full";
+}
+
+/**
+ * The profile-scoped usage envelope. Reads the daemon cache; never contacts providers. The daemon
+ * masks the names of proxy accounts unless the read asks for them.
+ */
 export async function getProviderUsage(
   profile: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  { accountNames }: ProviderUsageReadOptions = {}
 ): Promise<ProviderUsageEnvelope> {
   return settle(
     apiClient.GET("/api/provider-usage", {
-      params: { query: { profile, account_names: ACCOUNT_NAMES } },
+      params: { query: { profile, account_names: accountNames } },
       signal,
     }),
     isEnvelope,
@@ -52,7 +55,7 @@ export async function getProviderUsageProvider(
   }
   return settle(
     apiClient.GET("/api/provider-usage/providers/{provider_id}", {
-      params: { path: { provider_id: id }, query: { profile, account_names: ACCOUNT_NAMES } },
+      params: { path: { provider_id: id }, query: { profile } },
       signal,
     }),
     isEnvelope,

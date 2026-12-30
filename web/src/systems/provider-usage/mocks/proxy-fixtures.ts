@@ -113,14 +113,6 @@ export function claudePoolTarget(now = PROVIDER_USAGE_FIXTURE_NOW): ProviderUsag
               resets_at: at(now, 3 * DAY),
             }),
           ],
-          balances: [
-            {
-              id: "manual_resets",
-              label: "Manual resets",
-              remaining: { value: "1", unit: "" },
-              expires_at: null,
-            },
-          ],
           spend_caps: [
             {
               id: "extra_usage",

@@ -272,6 +272,20 @@ export function buildProviderUsageViewModel(
   };
 }
 
+/** The view with the complete names of its proxy accounts, where they are known. */
+export function withAccountNames(
+  viewModel: ProviderUsageViewModel,
+  names: Readonly<Record<string, string>>
+): ProviderUsageViewModel {
+  return {
+    ...viewModel,
+    rows: viewModel.rows.map(row => {
+      const login = row.account ? names[row.id]?.trim() : undefined;
+      return login ? { ...row, login } : row;
+    }),
+  };
+}
+
 /**
  * Splits rows, each half in catalog order: those with usage data or a status
  * to act on, and the quiet ones the panel folds into one trailing group.
@@ -325,9 +339,6 @@ export function providerUsageRowNames(
   );
 }
 
-/** The balance that counts the resets an account can still ask for: a number, not money. */
-export const MANUAL_RESETS_BALANCE_ID = "manual_resets";
-
 /**
  * The limit a row shows for a period. A direct sign-in without that period shows its own one; an
  * account of the proxy says that it has none, so its group stays comparable.
@@ -344,7 +355,7 @@ export function rowLimit(
 /** The money of a row without a percent: its first balance, or what it spent. */
 export function rowMoney(row: ProviderUsageRowModel, locale: Locale = getLocale()): string | null {
   if (!row.readable) return null;
-  const balance = row.target.balances.find(({ id }) => id !== MANUAL_RESETS_BALANCE_ID);
+  const [balance] = row.target.balances;
   if (balance) return formatAmountLeft(balance.remaining, locale);
   const [cap] = row.target.spend_caps;
   return cap

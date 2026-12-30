@@ -22,24 +22,25 @@ export interface ProviderProxyConnection {
   hasManagementKey: boolean | null;
   /** The proxy's own page; `null` when this client cannot open it. */
   pageUrl: string | null;
-  /** Asks the daemon to contact the proxy now, then to read its accounts again. */
-  check: () => void;
+  /** Asks the daemon to contact the proxy now, then to read its accounts again. Only a local
+   * operator can ask, so it is `null` for a remote client. */
+  check: (() => void) | null;
   checking: boolean;
   /** Reads the address and the key state again: another surface can have changed them. */
   reread: () => void;
 }
 
 export interface UseProviderProxyOptions {
-  /** The address of the proxy is an address on the daemon's network, not on this client's. */
+  /** This client is not the local operator, and the address is on the daemon's network. */
   remoteClient: boolean;
 }
 
-/** The management page of the proxy, on its own address and without any credential in it. */
+/** The management page of the proxy: its origin and one fixed path, never a credential or query. */
 function proxyPageUrl(status: ProviderProxyStatus | undefined): string | null {
   if (!status?.base_url || !URL.canParse(status.base_url)) return null;
-  const { origin, pathname, protocol } = new URL(status.base_url);
+  const { origin, protocol } = new URL(status.base_url);
   if (protocol !== "http:" && protocol !== "https:") return null;
-  return `${origin}${pathname.replace(/\/+$/, "")}/management.html`;
+  return `${origin}/management.html`;
 }
 
 /** The proxy behind the accounts of a usage read. Nothing is read while no provider uses one. */
@@ -74,7 +75,7 @@ export function useProviderProxy(
     connected: status?.state === "connected",
     hasManagementKey: status?.has_management_key ?? null,
     pageUrl: remoteClient ? null : proxyPageUrl(status),
-    check: () => check.mutate(),
+    check: remoteClient ? null : () => check.mutate(),
     checking: check.isPending,
     reread,
   };

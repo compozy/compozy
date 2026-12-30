@@ -807,11 +807,10 @@ describe("accounts of the provider proxy (UT-025)", () => {
     expect(describeIn("acc_lena")).toBe("Desativada no proxy");
   });
 
-  it("Should count manual resets apart from money", () => {
+  it("Should show what an account spent, and no balance that the daemon did not send", () => {
     const mira = accountOf(pooled, "acc_mira");
     expect(rowMoney(mira, "en")).toBe("$12.40 spent");
-    const [balance] = mira.target.balances;
-    expect(balance).toMatchObject({ id: "manual_resets", remaining: { value: "1" } });
+    expect(mira.target.balances).toEqual([]);
   });
 
   it("Should say once that the proxy is offline, and keep the last numbers and counts", () => {

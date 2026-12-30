@@ -177,7 +177,8 @@ function HiddenAccounts({
         {props.daemonUnavailable ? <ProviderUsageUnavailableNotice /> : null}
         <ProviderProxyAccountsHidden
           connection={props.connection}
-          onOpenSettings={props.onOpenProxySettings}
+          // The proxy accepts a change only from the local operator.
+          onOpenSettings={props.remoteClient ? undefined : props.onOpenProxySettings}
           proxy={proxy}
         />
         {children}

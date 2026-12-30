@@ -26,7 +26,7 @@ export {
 } from "./adapters/provider-usage-api";
 export { ProviderUsageApiError } from "./adapters/provider-usage-error";
 export { providerUsageKeys } from "./lib/query-keys";
-export { providerUsageOptions } from "./lib/query-options";
+export { providerProxyOptions, providerUsageOptions } from "./lib/query-options";
 export type { ProviderUsageRowAction } from "./lib/status";
 export {
   buildProviderUsageViewModel,

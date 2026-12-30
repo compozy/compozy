@@ -384,7 +384,7 @@ export const PooledAccounts: Story = {
 /** Accounts of the proxy, then the sign-ins that do not use it, each marked as direct. */
 export const MixedSignIns: Story = { args: MIXED };
 
-/** An account of the proxy open: its limits, manual resets, extra usage and last reading. */
+/** An account of the proxy open: its limits, extra usage and last reading. */
 export const PooledAccountOpen: Story = {
   args: MIXED,
   tags: ["play-fn"],

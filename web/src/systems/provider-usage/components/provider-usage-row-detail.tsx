@@ -14,7 +14,7 @@ import {
   formatShortDate,
   parseTime,
 } from "../lib/format";
-import { MANUAL_RESETS_BALANCE_ID, type ProviderUsageRowModel } from "../lib/view-model";
+import type { ProviderUsageRowModel } from "../lib/view-model";
 import type { ProviderUsageBalance, ProviderUsageSpendCap } from "../types";
 
 import { ProviderUsageWindowLine } from "./provider-usage-window-line";
@@ -87,21 +87,13 @@ function RowFacts({ row, name, now }: { row: ProviderUsageRowModel; name: string
       {target.spend_caps.map(cap => (
         <Fact key={`cap-${cap.id}`} label={cap.label} value={spendCapText(cap, now, locale)} />
       ))}
-      {target.balances.map(balance =>
-        balance.id === MANUAL_RESETS_BALANCE_ID ? (
-          <Fact
-            key={`balance-${balance.id}`}
-            label={m.web_core_usage_manual_resets({}, { locale })}
-            value={formatAmount({ ...balance.remaining, unit: "" }, locale)}
-          />
-        ) : (
-          <Fact
-            key={`balance-${balance.id}`}
-            label={balance.label}
-            value={balanceText(balance, locale)}
-          />
-        )
-      )}
+      {target.balances.map(balance => (
+        <Fact
+          key={`balance-${balance.id}`}
+          label={balance.label}
+          value={balanceText(balance, locale)}
+        />
+      ))}
       {row.account ? null : <SignInFacts name={name} row={row} />}
       <Fact
         label={m.web_core_usage_last_reading({}, { locale })}

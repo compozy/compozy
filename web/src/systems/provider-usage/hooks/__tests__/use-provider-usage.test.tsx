@@ -3,6 +3,7 @@
 // background refresh for rows older than 60 s; operator actions are the only explicit
 // refreshes; an unreachable daemon keeps the cached view model; reads cover every stream frame.
 // Explicit refresh feedback follows unfinished collections through those reads, within its original profile/lifetime.
+// Complete names of proxy accounts are read apart, only for a local operator who shows them.
 // The state of the provider proxy is read only while a provider uses it, and a check reads its accounts again.
 // Each profile keeps its own saved view choice, and a saved choice that is damaged loses only the damaged parts.
 // Boundary IN: hooks + adapter over a stubbed `fetch` and a fake event source; the preferences store
@@ -17,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { toast } from "@compozy/ui";
 
+import { setHostedBrowserMode } from "@/lib/hosted-browser-auth";
 import type { StreamEventSource } from "@/lib/ticketed-event-source";
 import { createDeferred } from "@/test/event-recorder";
 import { fetchRequest } from "@/test/fetch-test-utils";
@@ -98,7 +100,7 @@ describe("provider usage hooks", () => {
       vi.mocked(globalThis.fetch).mockResolvedValue(jsonResponse(defaultUsageEnvelope()));
       const envelope = await getProviderUsage("work");
       expect(envelope.revision).toBe(14);
-      expect(new URL(fetchRequest().url).search).toBe("?profile=work&account_names=full");
+      expect(new URL(fetchRequest().url).search).toBe("?profile=work");
     });
 
     it("Should surface flat and profile error codes", async () => {
@@ -641,44 +643,104 @@ describe("provider usage hooks", () => {
     expect(refreshCalls()).toHaveLength(0);
   });
 
-  it("Should keep each profile's accounts apart, also after the page loads again", async () => {
-    vi.mocked(globalThis.fetch).mockImplementation(async input => {
-      const { searchParams } = new URL((input as Request).url);
-      const profile = searchParams.get("profile") ?? "";
-      return jsonResponse(
-        usageEnvelope(
-          [
-            pooledTarget({
-              provider_id: "claude",
-              provider_name: "Claude",
-              pool: { state: "open", accounts_total: 1, accounts_available: 1, reopens_at: null },
-              accounts: [poolAccount({ id: `acc_${profile}`, label: `${profile}@studio.example` })],
-            }),
-          ],
-          { profile_id: profile }
-        )
-      );
-    });
-    // A page that loads again starts with an empty cache.
-    for (const { wrapper } of [setup(), setup()]) {
-      const { result, rerender, unmount } = renderHook(({ profile }) => useProviderUsage(profile), {
-        wrapper,
-        initialProps: { profile: "work" },
-      });
-      for (const profile of ["work", "personal", "work"]) {
-        rerender({ profile });
-        // Between two profiles the view has no row at all, never one of the other profile.
-        expect(
-          result.current.viewModel?.rows.every(row => row.id === `acc_${profile}`) ?? true
-        ).toBe(true);
-        await waitFor(() =>
-          expect(result.current.viewModel?.rows.map(row => row.login)).toEqual([
-            `${profile}@studio.example`,
-          ])
+  describe("names of proxy accounts", () => {
+    const namesRead = () =>
+      vi
+        .mocked(globalThis.fetch)
+        .mock.calls.map(([input]) => new URL((input as Request).url).searchParams)
+        .filter(params => params.get("account_names") === "full")
+        .map(params => params.get("profile"));
+    const logins = (state: { viewModel: ReturnType<typeof useProviderUsage>["viewModel"] }) =>
+      state.viewModel?.rows.map(row => row.login);
+    const hideNames = (namesHidden: boolean) =>
+      providerUsagePreferencesStore.trigger.changed({ profile: "work", patch: { namesHidden } });
+
+    beforeEach(() => {
+      // As the daemon does: complete names only for a read that asks for them.
+      vi.mocked(globalThis.fetch).mockImplementation(async input => {
+        const { searchParams } = new URL((input as Request).url);
+        const profile = searchParams.get("profile") ?? "";
+        const label =
+          searchParams.get("account_names") === "full"
+            ? `${profile}@studio.example`
+            : `${profile.slice(0, 2)}***@***.example`;
+        return jsonResponse(
+          usageEnvelope(
+            [
+              pooledTarget({
+                provider_id: "claude",
+                provider_name: "Claude",
+                pool: { state: "open", accounts_total: 1, accounts_available: 1, reopens_at: null },
+                accounts: [poolAccount({ id: `acc_${profile}`, label })],
+              }),
+            ],
+            { profile_id: profile }
+          )
         );
+      });
+    });
+    afterEach(() => {
+      hideNames(false);
+      setHostedBrowserMode(undefined);
+    });
+
+    it("Should keep the accounts of each profile apart, also after the page loads again", async () => {
+      // A page that loads again starts with an empty cache.
+      for (const { wrapper } of [setup(), setup()]) {
+        const { result, rerender, unmount } = renderHook(
+          ({ profile }) => useProviderUsage(profile),
+          { wrapper, initialProps: { profile: "work" } }
+        );
+        for (const profile of ["work", "personal", "work"]) {
+          rerender({ profile });
+          // Between two profiles the view has no row at all, never one of the other profile.
+          expect(
+            result.current.viewModel?.rows.every(row => row.id === `acc_${profile}`) ?? true
+          ).toBe(true);
+          await waitFor(() =>
+            expect(logins(result.current)).toEqual([`${profile}@studio.example`])
+          );
+        }
+        unmount();
       }
-      unmount();
-    }
+    });
+
+    it("Should read complete names only while they are shown", async () => {
+      const { queryClient, wrapper } = setup();
+      hideNames(true);
+      const { result } = renderHook(() => useProviderUsage("work"), { wrapper });
+      await waitFor(() => expect(logins(result.current)).toEqual(["wo***@***.example"]));
+      expect(namesRead()).toEqual([]);
+
+      act(() => hideNames(false));
+      await waitFor(() => expect(logins(result.current)).toEqual(["work@studio.example"]));
+      expect(namesRead()).toEqual(["work"]);
+      // The shared envelope never has them.
+      expect(
+        JSON.stringify(queryClient.getQueryData(providerUsageKeys.envelope("work")))
+      ).not.toContain("work@");
+
+      act(() => hideNames(true));
+      expect(logins(result.current)).toEqual(["wo***@***.example"]);
+    });
+
+    it("Should keep the masked names for a remote client", async () => {
+      const { wrapper } = setup();
+      setHostedBrowserMode(true);
+      const { result } = renderHook(() => useProviderUsage("work"), { wrapper });
+      await waitFor(() => expect(logins(result.current)).toEqual(["wo***@***.example"]));
+      expect(namesRead()).toEqual([]);
+    });
+
+    it("Should read no names without a proxy account", async () => {
+      const { wrapper } = setup();
+      vi.mocked(globalThis.fetch).mockImplementation(async () =>
+        jsonResponse(defaultUsageEnvelope())
+      );
+      const { result } = renderHook(() => useProviderUsage("work"), { wrapper });
+      await waitFor(() => expect(result.current.viewModel?.rows).toHaveLength(2));
+      expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe("useProviderProxy", () => {
@@ -710,12 +772,7 @@ describe("provider usage hooks", () => {
     it.each([
       ["http://127.0.0.1:8317", false, "http://127.0.0.1:8317/management.html"],
       [
-        "https://proxy.studio.example/team/",
-        false,
-        "https://proxy.studio.example/team/management.html",
-      ],
-      [
-        "https://user:secret@proxy.studio.example",
+        "https://user:secret@proxy.studio.example/team?key=secret#secret",
         false,
         "https://proxy.studio.example/management.html",
       ],
@@ -731,6 +788,8 @@ describe("provider usage hooks", () => {
         });
         await waitFor(() => expect(result.current.connected).toBe(true));
         expect(result.current).toMatchObject({ hasManagementKey: true, pageUrl });
+        // Only the local operator can ask the daemon to contact the proxy.
+        expect(result.current.check === null).toBe(remoteClient);
       }
     );
 
@@ -755,7 +814,7 @@ describe("provider usage hooks", () => {
       );
       await waitFor(() => expect(result.current.hasManagementKey).toBe(true));
 
-      act(() => result.current.check());
+      act(() => result.current.check?.());
       await waitFor(() =>
         expect(toast.error).toHaveBeenCalledWith("The provider proxy does not answer.")
       );
@@ -767,7 +826,7 @@ describe("provider usage hooks", () => {
       });
 
       answers = true;
-      act(() => result.current.check());
+      act(() => result.current.check?.());
       await waitFor(() => expect(refreshCalls()).toHaveLength(2));
       expect(await requestBody(refreshCalls()[1] ?? -1)).toEqual({
         profile: "default",

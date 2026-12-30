@@ -328,7 +328,7 @@ describe("Provider usage components", () => {
       expect(screen.getByRole("status")).toHaveTextContent("2 need attention");
     });
 
-    it("Should open an account with its limits, money, manual resets and last reading", async () => {
+    it("Should open an account with its limits, money and last reading", async () => {
       const user = setup();
       const { onAction } = renderPanel({ viewModel: mixed });
       await user.click(accountTrigger("acc_mira"));
@@ -339,7 +339,6 @@ describe("Provider usage components", () => {
         .map(term => `${term.textContent}: ${term.nextElementSibling?.textContent}`);
       expect(facts).toEqual([
         "Extra usage: $12.40 of $50.00",
-        "Manual resets: 1",
         expect.stringMatching(/^Last reading: \d{2}:\d{2}$/),
       ]);
       await user.click(detail.getByRole("button", { name: "Refresh, mira@studio.example" }));
@@ -418,6 +417,21 @@ describe("Provider usage components", () => {
       ).toHaveAttribute("aria-disabled", "true");
       await user.click(screen.getByRole("menuitem", { name: "Provider proxy settings" }));
       expect(onOpenProxySettings).toHaveBeenCalledTimes(2);
+    });
+
+    it("Should give a remote client the reasons without the steps of the local operator", () => {
+      const remote = {
+        connection: proxyConnection({ check: null, hasManagementKey: false, pageUrl: null }),
+        onOpenProxySettings: vi.fn(),
+        remoteClient: true,
+      };
+      const { update } = renderPanel({ ...remote, viewModel: offline });
+      expect(screen.getByRole("alert")).toHaveTextContent("The proxy does not answer");
+      expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
+      expect(screen.queryByRole("link", { name: "Open proxy" })).toBeNull();
+      update({ viewModel: buildProviderUsageViewModel(hiddenUsageEnvelope("no-key", NOW)) });
+      expect(screen.getByText("Accounts are not visible")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Add management key" })).toBeNull();
     });
 
     it("Should give the daemon's reason when the key is there but the accounts are not", () => {

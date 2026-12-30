@@ -52,7 +52,7 @@ export function ProviderProxyOfflineNotice({
               { locale }
             )}
       </AlertDescription>
-      {connection ? (
+      {connection?.check ? (
         <AlertAction>
           <Button
             aria-busy={connection.checking || undefined}
