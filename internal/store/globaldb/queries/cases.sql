@@ -168,6 +168,23 @@ WHERE a.session_id = sqlc.arg(session_id) AND a.case_id = sqlc.arg(case_id)
  AND a.started_at <= sqlc.arg(through_time)
 ORDER BY a.started_at DESC, a.id DESC LIMIT 1;
 
+-- name: GetPendingCasePullRequestAttempt :one
+-- A long interruption can leave many later attempts before this one in start order. Search on the reader.
+SELECT id FROM case_attempts INDEXED BY idx_case_attempts_session_case
+WHERE session_id = sqlc.arg(session_id) AND case_id = sqlc.arg(case_id)
+ AND started_at <= sqlc.arg(through_time) AND session_seq <= sqlc.arg(through_seq)
+ORDER BY started_at DESC, id DESC LIMIT 1;
+
+-- name: GetPendingCasePullRequestMember :one
+-- Recheck the representative by primary key and seek the last membership at the saved boundary.
+SELECT a.id, a.started_at, CAST((
+ SELECT MAX(m.session_seq) FROM case_attempts m INDEXED BY idx_case_attempts_membership
+ WHERE m.session_id = a.session_id AND m.case_id = a.case_id AND m.session_seq <= sqlc.arg(through_seq)
+) AS INTEGER) AS through_seq
+FROM case_attempts a
+WHERE a.id = sqlc.arg(attempt_id) AND a.session_id = sqlc.arg(session_id) AND a.case_id = sqlc.arg(case_id)
+ AND a.started_at <= sqlc.arg(through_time) AND a.session_seq <= sqlc.arg(through_seq);
+
 -- name: GetCasePullRequestSession :one
 SELECT CASE WHEN l.session_id IS NOT NULL THEN 'recorded' ELSE 'derived' END AS evidence,
  CAST(COALESCE(l.pr_number, 0) AS INTEGER) AS linked_number
@@ -373,8 +390,8 @@ LIMIT 1;
 
 -- name: QueueCasePullRequest :exec
 INSERT INTO case_pull_request_pending (
- workspace_id, repo_key, branch, origin_only, canonical_origin, pr_number, url, title, state, observed_at, recorded_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+ workspace_id, repo_key, branch, origin_only, canonical_origin, pr_number, url, title, state, observed_at, recorded_at, through_seq
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT last_seq FROM case_attempt_clock WHERE id = 1));
 
 -- name: ListPendingCasePullRequests :many
 SELECT * FROM case_pull_request_pending

@@ -145,6 +145,39 @@ SELECT 'old_'||id,case_id,id,'outcome',?,'forge','pull_request','Original',?,2,
 			strings.Contains(plan, "SCAN ") {
 			t.Fatalf("membership requires a scan or sort: %s", plan)
 		}
+		// The other 2,047 attempts arrived after the queued observation with the same start time.
+		original, err := q.GetCaseAttempt(ctx, "attempt-0001")
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, err := q.GetPendingCasePullRequestAttempt(ctx, sqlcgen.GetPendingCasePullRequestAttemptParams{
+			CaseID: first, SessionID: session, ThroughTime: store.FormatTimestamp(at), ThroughSeq: original.SessionSeq,
+		})
+		if err != nil || id != original.ID {
+			t.Fatalf("pending attempt = %q, want %q, error = %v", id, original.ID, err)
+		}
+		member, err := q.GetPendingCasePullRequestMember(ctx, sqlcgen.GetPendingCasePullRequestMemberParams{
+			CaseID: first, SessionID: session, ThroughTime: store.FormatTimestamp(at),
+			ThroughSeq: original.SessionSeq, AttemptID: id,
+		})
+		if err != nil || member.ID != id || member.ThroughSeq != original.SessionSeq {
+			t.Fatalf("pending member = %+v, error = %v", member, err)
+		}
+		plan = explainQueryPlan(
+			t,
+			db.readDB,
+			recorder.query,
+			original.SessionSeq,
+			id,
+			session,
+			first,
+			store.FormatTimestamp(at),
+		)
+		if !strings.Contains(plan, "SEARCH a USING INDEX sqlite_autoindex_case_attempts_1") ||
+			!strings.Contains(plan, "idx_case_attempts_membership") ||
+			strings.Contains(plan, "TEMP B-TREE") || strings.Contains(plan, "SCAN ") {
+			t.Fatalf("pending membership requires a scan or sort: %s", plan)
+		}
 		observed := at.Add(time.Hour)
 		entry := worktree.PullRequestEntry{
 			Key: worktree.PullRequestKey{

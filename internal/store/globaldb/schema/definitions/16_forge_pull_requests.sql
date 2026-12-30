@@ -43,6 +43,7 @@ CREATE TABLE case_pull_request_pending (
     state TEXT NOT NULL,
     observed_at TEXT,
     recorded_at TEXT NOT NULL,
+    through_seq INTEGER NOT NULL DEFAULT 9223372036854775807,
     FOREIGN KEY (workspace_id, repo_key, branch)
         REFERENCES forge_pull_requests(workspace_id, repo_key, branch) ON DELETE CASCADE
 );

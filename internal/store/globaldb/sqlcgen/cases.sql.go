@@ -641,7 +641,7 @@ func (q *Queries) GetCaseSignal(ctx context.Context, arg GetCaseSignalParams) (C
 }
 
 const getFirstPendingCasePullRequest = `-- name: GetFirstPendingCasePullRequest :one
-SELECT seq, workspace_id, repo_key, branch, origin_only, canonical_origin, pr_number, url, title, state, observed_at, recorded_at FROM case_pull_request_pending
+SELECT seq, workspace_id, repo_key, branch, origin_only, canonical_origin, pr_number, url, title, state, observed_at, recorded_at, through_seq FROM case_pull_request_pending
 WHERE workspace_id = ? AND repo_key = ? AND branch = ? AND origin_only = ?
 ORDER BY seq LIMIT 1
 `
@@ -675,6 +675,7 @@ func (q *Queries) GetFirstPendingCasePullRequest(ctx context.Context, arg GetFir
 		&i.State,
 		&i.ObservedAt,
 		&i.RecordedAt,
+		&i.ThroughSeq,
 	)
 	return i, err
 }
@@ -734,6 +735,71 @@ func (q *Queries) GetOpenCaseMissingFact(ctx context.Context, id string) (CaseFa
 		&i.RequestKey,
 		&i.Detail,
 	)
+	return i, err
+}
+
+const getPendingCasePullRequestAttempt = `-- name: GetPendingCasePullRequestAttempt :one
+SELECT id FROM case_attempts INDEXED BY idx_case_attempts_session_case
+WHERE session_id = ?1 AND case_id = ?2
+ AND started_at <= ?3 AND session_seq <= ?4
+ORDER BY started_at DESC, id DESC LIMIT 1
+`
+
+type GetPendingCasePullRequestAttemptParams struct {
+	SessionID   string `json:"session_id"`
+	CaseID      string `json:"case_id"`
+	ThroughTime string `json:"through_time"`
+	ThroughSeq  int64  `json:"through_seq"`
+}
+
+// A long interruption can leave many later attempts before this one in start order. Search on the reader.
+func (q *Queries) GetPendingCasePullRequestAttempt(ctx context.Context, arg GetPendingCasePullRequestAttemptParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, getPendingCasePullRequestAttempt,
+		arg.SessionID,
+		arg.CaseID,
+		arg.ThroughTime,
+		arg.ThroughSeq,
+	)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
+const getPendingCasePullRequestMember = `-- name: GetPendingCasePullRequestMember :one
+SELECT a.id, a.started_at, CAST((
+ SELECT MAX(m.session_seq) FROM case_attempts m INDEXED BY idx_case_attempts_membership
+ WHERE m.session_id = a.session_id AND m.case_id = a.case_id AND m.session_seq <= ?1
+) AS INTEGER) AS through_seq
+FROM case_attempts a
+WHERE a.id = ?2 AND a.session_id = ?3 AND a.case_id = ?4
+ AND a.started_at <= ?5 AND a.session_seq <= ?1
+`
+
+type GetPendingCasePullRequestMemberParams struct {
+	ThroughSeq  int64  `json:"through_seq"`
+	AttemptID   string `json:"attempt_id"`
+	SessionID   string `json:"session_id"`
+	CaseID      string `json:"case_id"`
+	ThroughTime string `json:"through_time"`
+}
+
+type GetPendingCasePullRequestMemberRow struct {
+	ID         string `json:"id"`
+	StartedAt  string `json:"started_at"`
+	ThroughSeq int64  `json:"through_seq"`
+}
+
+// Recheck the representative by primary key and seek the last membership at the saved boundary.
+func (q *Queries) GetPendingCasePullRequestMember(ctx context.Context, arg GetPendingCasePullRequestMemberParams) (GetPendingCasePullRequestMemberRow, error) {
+	row := q.db.QueryRowContext(ctx, getPendingCasePullRequestMember,
+		arg.ThroughSeq,
+		arg.AttemptID,
+		arg.SessionID,
+		arg.CaseID,
+		arg.ThroughTime,
+	)
+	var i GetPendingCasePullRequestMemberRow
+	err := row.Scan(&i.ID, &i.StartedAt, &i.ThroughSeq)
 	return i, err
 }
 
@@ -2505,7 +2571,7 @@ func (q *Queries) ListDirtyCases(ctx context.Context, limit int64) ([]string, er
 }
 
 const listPendingCasePullRequests = `-- name: ListPendingCasePullRequests :many
-SELECT seq, workspace_id, repo_key, branch, origin_only, canonical_origin, pr_number, url, title, state, observed_at, recorded_at FROM case_pull_request_pending
+SELECT seq, workspace_id, repo_key, branch, origin_only, canonical_origin, pr_number, url, title, state, observed_at, recorded_at, through_seq FROM case_pull_request_pending
 WHERE workspace_id = ? AND repo_key = ? AND branch = ? ORDER BY seq
 `
 
@@ -2537,6 +2603,7 @@ func (q *Queries) ListPendingCasePullRequests(ctx context.Context, arg ListPendi
 			&i.State,
 			&i.ObservedAt,
 			&i.RecordedAt,
+			&i.ThroughSeq,
 		); err != nil {
 			return nil, err
 		}
@@ -2590,8 +2657,8 @@ func (q *Queries) MarkOneCaseSignalsAbsent(ctx context.Context, arg MarkOneCaseS
 
 const queueCasePullRequest = `-- name: QueueCasePullRequest :exec
 INSERT INTO case_pull_request_pending (
- workspace_id, repo_key, branch, origin_only, canonical_origin, pr_number, url, title, state, observed_at, recorded_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ workspace_id, repo_key, branch, origin_only, canonical_origin, pr_number, url, title, state, observed_at, recorded_at, through_seq
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT last_seq FROM case_attempt_clock WHERE id = 1))
 `
 
 type QueueCasePullRequestParams struct {

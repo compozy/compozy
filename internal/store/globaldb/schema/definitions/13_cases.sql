@@ -125,21 +125,24 @@ CREATE INDEX idx_case_attempts_by_subagent ON case_attempts(subagent_id);
 CREATE INDEX idx_case_attempts_membership ON case_attempts(session_id, case_id, session_seq);
 CREATE INDEX idx_case_attempts_stalled ON case_attempts(session_id, case_id, started_at, id) WHERE ended_at = '' AND last_status = 'stalled';
 
--- A backdated attempt must not inherit an observation that preceded its membership.
+-- A forge save reads this single counter before it releases the writer. Case deletion cannot reuse a sequence.
+CREATE TABLE case_attempt_clock (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    last_seq INTEGER NOT NULL
+);
+
 CREATE TRIGGER case_attempt_session_insert AFTER INSERT ON case_attempts
 WHEN NEW.session_id <> ''
 BEGIN
-    UPDATE case_attempts SET session_seq = (
-        SELECT MAX(session_seq) + 1 FROM case_attempts WHERE session_id = NEW.session_id AND case_id = NEW.case_id
-    ) WHERE id = NEW.id;
+    UPDATE case_attempt_clock SET last_seq = last_seq + 1 WHERE id = 1;
+    UPDATE case_attempts SET session_seq = (SELECT last_seq FROM case_attempt_clock WHERE id = 1) WHERE id = NEW.id;
 END;
 
 CREATE TRIGGER case_attempt_session_link AFTER UPDATE OF session_id ON case_attempts
 WHEN NEW.session_id <> '' AND OLD.session_id <> NEW.session_id
 BEGIN
-    UPDATE case_attempts SET session_seq = (
-        SELECT MAX(session_seq) + 1 FROM case_attempts WHERE session_id = NEW.session_id AND case_id = NEW.case_id
-    ) WHERE id = NEW.id;
+    UPDATE case_attempt_clock SET last_seq = last_seq + 1 WHERE id = 1;
+    UPDATE case_attempts SET session_seq = (SELECT last_seq FROM case_attempt_clock WHERE id = 1) WHERE id = NEW.id;
 END;
 
 CREATE TABLE case_attempt_turns (

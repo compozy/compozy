@@ -1169,6 +1169,11 @@ type CaseAttempt struct {
 	SessionSeq       int64          `json:"session_seq"`
 }
 
+type CaseAttemptClock struct {
+	ID      int64 `json:"id"`
+	LastSeq int64 `json:"last_seq"`
+}
+
 type CaseAttemptSignal struct {
 	AttemptID string `json:"attempt_id"`
 	SignalID  string `json:"signal_id"`
@@ -1244,6 +1249,7 @@ type CasePullRequestPending struct {
 	State           string         `json:"state"`
 	ObservedAt      sql.NullString `json:"observed_at"`
 	RecordedAt      string         `json:"recorded_at"`
+	ThroughSeq      int64          `json:"through_seq"`
 }
 
 type CaseSignal struct {

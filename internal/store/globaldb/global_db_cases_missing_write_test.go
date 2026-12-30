@@ -61,6 +61,16 @@ func TestCaseMissingWrites(t *testing.T) {
 		return total
 	}
 
+	// Only attempts that joined before the forge commit belong to the interrupted observation.
+	joinLate := func(t *testing.T, db *GlobalDB, id, session string, at time.Time) {
+		t.Helper()
+		if err := db.Cases().queries.InsertCaseAttempt(t.Context(), sqlcgen.InsertCaseAttemptParams{
+			ID: "late", CaseID: id, Kind: "pick", SessionID: session, ProfileID: store.DefaultProfileID,
+			StartedAt: store.FormatTimestamp(at.Add(time.Minute)),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, resume := range []string{"maintenance", "next save"} {
 		t.Run("Should retain the observation after an interrupted projection and "+resume, func(t *testing.T) {
 			t.Parallel()
@@ -99,6 +109,7 @@ func TestCaseMissingWrites(t *testing.T) {
 				t.Fatal(err)
 			}
 			db = openGlobalDBForTest(t, path)
+			joinLate(t, db, id, session, at)
 			if resume == "maintenance" {
 				maintainCaseLedger(t, db)
 				if count(t, db, id, globalDBOutcomeKey) != 1 {
@@ -112,12 +123,17 @@ func TestCaseMissingWrites(t *testing.T) {
 			}
 			maintainCaseLedger(t, db)
 			snapshot, err := db.Cases().Load(ctx, id)
-			if err != nil || len(snapshot.Outcomes) != 2 {
+			if err != nil || len(snapshot.Outcomes) != 3 || count(t, db, id, globalDBOutcomeKey) != 2 {
 				t.Fatalf("outcomes = %+v, error = %v", snapshot.Outcomes, err)
 			}
-			for i, state := range []string{"open", "merged"} {
-				if o := snapshot.Outcomes[i]; o.Artifact == nil || o.Artifact.State != state ||
-					o.At != store.FormatTimestamp(seen.Add(time.Duration(i)*time.Hour)) {
+			for i, attempt := range []string{"lifecycle-pick", "lifecycle-pick", "late"} {
+				state, stamp := "merged", merged
+				if i == 0 {
+					state, stamp = "open", seen
+				}
+				if o := snapshot.Outcomes[i]; o.AttemptID != attempt || o.Artifact == nil ||
+					o.Artifact.State != state ||
+					o.At != store.FormatTimestamp(stamp) {
 					t.Fatalf("unexpected recovered observation %+v", o)
 				}
 			}
@@ -173,6 +189,8 @@ func TestCaseMissingWrites(t *testing.T) {
 			}
 		}
 		save("In review", "open", seen)
+		joinLate(t, db, id, "", at)
+		exec(t, db, "UPDATE case_attempts SET session_id='parent' WHERE id='late'")
 		save("Done", "merged", merged)
 		pending(2)
 		if count(t, db, id, caseFactWriteMissing) != 1 || count(t, db, id, globalDBOutcomeKey) != 0 {
@@ -184,19 +202,25 @@ func TestCaseMissingWrites(t *testing.T) {
 		if err != nil || len(snapshot.Gaps) != 0 || len(snapshot.Outcomes) != 1 {
 			t.Fatalf("outcomes = %+v, gaps = %+v, error = %v", snapshot.Outcomes, snapshot.Gaps, err)
 		}
-		if o := snapshot.Outcomes[0]; o.Label != "In review" || o.At != store.FormatTimestamp(seen) ||
-			o.Artifact == nil || o.Artifact.State != "open" {
+		if o := snapshot.Outcomes[0]; o.AttemptID != "lifecycle-pick" || o.Label != "In review" ||
+			o.At != store.FormatTimestamp(seen) ||
+			o.Artifact == nil ||
+			o.Artifact.State != "open" {
 			t.Fatalf("repair lost the failed observation: %+v", o)
 		}
 		maintainCaseLedger(t, db)
 		pending(0)
 		snapshot, err = db.Cases().Load(ctx, id)
-		if err != nil || len(snapshot.Outcomes) != 2 || count(t, db, id, globalDBOutcomeKey) != 2 {
+		if err != nil || len(snapshot.Outcomes) != 3 || count(t, db, id, globalDBOutcomeKey) != 2 {
 			t.Fatalf("outcomes = %+v, error = %v", snapshot.Outcomes, err)
 		}
-		if o := snapshot.Outcomes[1]; o.Label != "Done" || o.At != store.FormatTimestamp(merged) ||
-			o.Artifact == nil || o.Artifact.State != "merged" {
-			t.Fatalf("maintenance lost the later observation: %+v", o)
+		for i, attempt := range []string{"lifecycle-pick", "late"} {
+			if o := snapshot.Outcomes[i+1]; o.AttemptID != attempt || o.Label != "Done" ||
+				o.At != store.FormatTimestamp(merged) ||
+				o.Artifact == nil ||
+				o.Artifact.State != "merged" {
+				t.Fatalf("maintenance lost the later observation: %+v", o)
+			}
 		}
 	})
 

@@ -159,6 +159,71 @@ func TestGlobalDBCaseLedgerMigration(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+	t.Run("Should retain the pending observation and its members across the sequence upgrade", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00289_schema.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		stamp := store.FormatTimestamp(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+		workspace := registerPrefixWorkspace(t, prior, "pending-history", filepath.Join(t.TempDir(), "workspace"))
+		key := worktree.PullRequestKey{WorkspaceID: workspace, RepoKey: "github.com/example/project", Branch: "topic"}
+		const url = "https://github.com/example/project/pull/42"
+		insertPrefixRow(t, prior, "sessions", map[string]any{
+			"id": "sender", "profile_id": store.DefaultProfileID, "workspace_id": workspace,
+			"agent_name": "coder", "provider": "claude", "branch": key.Branch, "state": "stopped",
+			"created_at": stamp, "updated_at": stamp,
+		})
+		insertPrefixRow(t, prior, "cases", map[string]any{
+			"id": "pending", "profile_id": store.DefaultProfileID, "workspace_id": workspace,
+			"origin_kind": "synthetic", "opened_at": stamp, "updated_at": stamp,
+		})
+		addAttempt := func(db *sql.DB, id string) {
+			t.Helper()
+			insertPrefixRow(t, db, "case_attempts", map[string]any{
+				"id": id, "case_id": "pending", "kind": "prompted", "session_id": "sender",
+				"profile_id": store.DefaultProfileID, "workspace_id": workspace, "started_at": stamp,
+			})
+		}
+		addAttempt(prior, "a")
+		addAttempt(prior, "b")
+		insertPrefixRow(t, prior, "forge_pull_requests", map[string]any{
+			"workspace_id": workspace, "repo_key": key.RepoKey, "branch": key.Branch, "pr_url": url,
+		})
+		insertPrefixRow(t, prior, "case_pull_request_pending", map[string]any{
+			"workspace_id": workspace, "repo_key": key.RepoKey, "branch": key.Branch, "origin_only": 0,
+			"canonical_origin": "", "url": url, "title": "Review", "state": "open",
+			"observed_at": stamp, "recorded_at": stamp,
+		})
+		if err := bindGlobalMigrationFixtureTelemetry(globalMigrationTestContext(t), prior, path); err != nil {
+			t.Fatal(err)
+		}
+		if err := prior.Close(); err != nil {
+			t.Fatal(err)
+		}
+		db, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		addAttempt(db.DB(), "late")
+		if err := db.Worktrees.projectPendingCasePullRequests(ctx, key); err != nil {
+			t.Fatal(err)
+		}
+		snapshot, err := db.Cases().Load(ctx, "pending")
+		if err != nil || len(snapshot.Outcomes) != 2 {
+			t.Fatalf("pending outcomes = %+v, error = %v", snapshot.Outcomes, err)
+		}
+		for i, id := range []string{"a", "b"} {
+			if o := snapshot.Outcomes[i]; o.AttemptID != id || o.URL != url || o.Label != "Review" || o.At != stamp {
+				t.Fatalf("unexpected migrated outcome %+v", o)
+			}
+		}
+		if err := db.Close(ctx); err != nil {
+			t.Fatal(err)
+		}
+	})
 	t.Run("Should preserve individual pull request events across upgrade and reopen", func(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), GlobalDatabaseName)

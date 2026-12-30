@@ -50,10 +50,31 @@ func casePullRequestRef(facts *worktree.ForgeStatus) string {
 	return fmt.Sprintf("#%d", number)
 }
 
+// The branch slot has no time cutoff. Both slots use the same indexed upper bound.
+const caseBranchThroughTime = "\uffff"
+
 // A session can contribute thousands of attempts to the same case.
 type casePullRequestTarget struct {
 	caseID, sessionID string
+	attemptID         string
+	pending           *sqlcgen.CasePullRequestPending
 	repair            bool
+}
+
+func (target casePullRequestTarget) member(
+	ctx context.Context, q *sqlcgen.Queries, through string,
+) (sqlcgen.GetCasePullRequestMemberRow, error) {
+	if target.pending == nil {
+		return q.GetCasePullRequestMember(ctx, sqlcgen.GetCasePullRequestMemberParams{
+			CaseID: target.caseID, SessionID: target.sessionID, ThroughTime: through,
+		})
+	}
+	// Only the selected attempt and the last sequence at the cutoff require a writer-side lookup.
+	member, err := q.GetPendingCasePullRequestMember(ctx, sqlcgen.GetPendingCasePullRequestMemberParams{
+		CaseID: target.caseID, SessionID: target.sessionID, ThroughTime: through,
+		AttemptID: target.attemptID, ThroughSeq: target.pending.ThroughSeq,
+	})
+	return sqlcgen.GetCasePullRequestMemberRow(member), err
 }
 
 func casePullRequestTargets(
@@ -89,7 +110,7 @@ func (target casePullRequestTarget) record(
 	q := sqlcgen.New(exec)
 	if target.repair {
 		var err error
-		entry, now, err = casePullRequestRepairEntry(ctx, q, entry, now)
+		entry, now, err = target.repairEntry(ctx, q, entry, now)
 		if err != nil {
 			return casePullRequestLookupFailure(ctx, err)
 		}
@@ -115,22 +136,14 @@ func (target casePullRequestTarget) record(
 	if facts.FetchedAt != nil {
 		at = *facts.FetchedAt
 	}
-	// The branch slot has no time cutoff. Keep the upper bound in the index lookup for both slots.
-	through := "\uffff"
+	through := caseBranchThroughTime
 	if entry.Key.OriginOnly {
 		if facts.FetchedAt == nil || !matchesLinkedOrigin(entry, session.LinkedNumber) {
 			return caseWriteKey{}, false
 		}
 		through = store.FormatTimestamp(at)
 	}
-	member, err := q.GetCasePullRequestMember(
-		ctx,
-		sqlcgen.GetCasePullRequestMemberParams{
-			CaseID:      target.caseID,
-			SessionID:   target.sessionID,
-			ThroughTime: through,
-		},
-	)
+	member, err := target.member(ctx, q, through)
 	if err != nil {
 		return casePullRequestLookupFailure(ctx, err)
 	}
@@ -336,7 +349,7 @@ func (r *caseRepair) pullRequest(ctx context.Context, fact *sqlcgen.CaseFact, ke
 	if err != nil {
 		return false, caseRepairSourceError(ctx, err)
 	}
-	target := casePullRequestTarget{caseID: key.caseID, repair: true}
+	target := casePullRequestTarget{caseID: key.caseID, attemptID: key.attemptID, repair: true}
 	var attempt sqlcgen.CaseAttempt
 	if key.attemptID != "" {
 		attempt, err = r.q.GetCaseAttempt(ctx, key.attemptID)

@@ -93,7 +93,7 @@ func pendingCasePullRequestEntry(row *sqlcgen.CasePullRequestPending) (worktree.
 }
 
 // A missing-write repair covers one target. Only the full projection can remove the observation.
-func casePullRequestRepairEntry(
+func (target *casePullRequestTarget) repairEntry(
 	ctx context.Context, q *sqlcgen.Queries, entry worktree.PullRequestEntry, now time.Time,
 ) (worktree.PullRequestEntry, time.Time, error) {
 	key := entry.Key
@@ -106,13 +106,43 @@ func casePullRequestRepairEntry(
 	if err != nil {
 		return worktree.PullRequestEntry{}, time.Time{}, err
 	}
+	target.pending = &row
 	return pendingCasePullRequestEntry(&row)
+}
+
+// A late attempt can have an earlier start time. Search past these arrivals before writer admission.
+func (r *repoBase) pendingCaseTargets(
+	ctx context.Context, row *sqlcgen.CasePullRequestPending, targets []casePullRequestTarget,
+) ([]casePullRequestTarget, error) {
+	through := caseBranchThroughTime
+	if row.OriginOnly != 0 {
+		through = row.ObservedAt.String
+	}
+	var eligible []casePullRequestTarget
+	for _, target := range targets {
+		id, err := r.readQueries.GetPendingCasePullRequestAttempt(ctx, sqlcgen.GetPendingCasePullRequestAttemptParams{
+			CaseID: target.caseID, SessionID: target.sessionID, ThroughTime: through, ThroughSeq: row.ThroughSeq,
+		})
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		target.attemptID, target.pending = id, row
+		eligible = append(eligible, target)
+	}
+	return eligible, nil
 }
 
 func (r *repoBase) projectCasePullRequest(
 	ctx context.Context, row *sqlcgen.CasePullRequestPending, targets []casePullRequestTarget,
 ) (bool, error) {
 	entry, now, err := pendingCasePullRequestEntry(row)
+	if err != nil {
+		return false, err
+	}
+	eligible, err := r.pendingCaseTargets(ctx, row, targets)
 	if err != nil {
 		return false, err
 	}
@@ -142,8 +172,8 @@ func (r *repoBase) projectCasePullRequest(
 			},
 		)
 	}
-	err = writeCaseBatches(ctx, len(targets), write, func(ctx context.Context, tx *store.WriteTx, i int) error {
-		targets[i].record(ctx, tx, entry, now)
+	err = writeCaseBatches(ctx, len(eligible), write, func(ctx context.Context, tx *store.WriteTx, i int) error {
+		eligible[i].record(ctx, tx, entry, now)
 		return nil
 	})
 	return retry(), err
