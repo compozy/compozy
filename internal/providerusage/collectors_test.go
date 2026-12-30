@@ -1073,6 +1073,7 @@ func TestProxyCollectorPoolCountsAndLimits(t *testing.T) {
 		pool        ProxyPool
 		accounts    []ProxyAccount
 		wantErr     bool
+		wantCode    ErrorCode
 		wantAction  string
 		wantState   PoolState
 		wantWindows int
@@ -1204,6 +1205,116 @@ func TestProxyCollectorPoolCountsAndLimits(t *testing.T) {
 			},
 			pool:       ProxyPool{State: PoolStateUnknown},
 			wantErr:    true,
+			wantCode:   ErrorCodeProviderProxyManagementKeyMissing,
+			wantAction: string(ActionConfigure),
+			wantState:  PoolStateUnknown,
+		},
+		{
+			name: "checking takes priority over missing management key",
+			status: ProxyStatus{
+				Enabled:          true,
+				BaseURL:          "http://127.0.0.1:8317",
+				State:            "checking",
+				HasManagementKey: false,
+			},
+			pool:       ProxyPool{State: PoolStateUnknown},
+			wantErr:    true,
+			wantCode:   ErrorCodeProviderProxyChecking,
+			wantAction: string(ActionRetry),
+			wantState:  PoolStateUnknown,
+		},
+		{
+			name: "unreachable takes priority over missing management key and hides address",
+			status: ProxyStatus{
+				Enabled:          true,
+				BaseURL:          "http://127.0.0.1:8317",
+				State:            "unreachable",
+				HasManagementKey: false,
+				ErrorCode:        "provider_proxy_unreachable",
+				ErrorMessage:     "The provider proxy at http://127.0.0.1:8317 does not answer.",
+			},
+			pool:       ProxyPool{State: PoolStateUnknown},
+			wantErr:    true,
+			wantCode:   ErrorCodeProviderProxyUnreachable,
+			wantAction: string(ActionRetry),
+			wantState:  PoolStateUnknown,
+		},
+		{
+			name: "client key refused takes priority over missing management key",
+			status: ProxyStatus{
+				Enabled:          true,
+				BaseURL:          "http://127.0.0.1:8317",
+				State:            "client_key_refused",
+				HasManagementKey: false,
+				ErrorCode:        "provider_proxy_client_key_refused",
+				ErrorMessage:     "The provider proxy refused the client key.",
+			},
+			pool:       ProxyPool{State: PoolStateUnknown},
+			wantErr:    true,
+			wantCode:   ErrorCodeProviderProxyClientKeyRefused,
+			wantAction: string(ActionConfigure),
+			wantState:  PoolStateUnknown,
+		},
+		{
+			name: "management key refused maps to S1 problem code",
+			status: ProxyStatus{
+				Enabled:          true,
+				BaseURL:          "http://127.0.0.1:8317",
+				State:            "management_key_refused",
+				HasManagementKey: true,
+				ErrorCode:        "provider_proxy_management_key_refused",
+				ErrorMessage:     "The provider proxy refused the management key.",
+			},
+			pool:       ProxyPool{State: PoolStateUnknown},
+			wantErr:    true,
+			wantCode:   ErrorCodeProviderProxyManagementKeyRefused,
+			wantAction: string(ActionConfigure),
+			wantState:  PoolStateUnknown,
+		},
+		{
+			name: "update required takes priority over missing management key",
+			status: ProxyStatus{
+				Enabled:          true,
+				BaseURL:          "http://127.0.0.1:8317",
+				State:            "update_required",
+				HasManagementKey: false,
+				ErrorCode:        "provider_proxy_update_required",
+				ErrorMessage:     "This CLIProxyAPI version has no v8 management API.",
+			},
+			pool:       ProxyPool{State: PoolStateUnknown},
+			wantErr:    true,
+			wantCode:   ErrorCodeProviderProxyUpdateRequired,
+			wantAction: string(ActionConfigure),
+			wantState:  PoolStateUnknown,
+		},
+		{
+			name: "address not allowed state takes priority over missing management key",
+			status: ProxyStatus{
+				Enabled:          true,
+				BaseURL:          "http://127.0.0.1:8317",
+				State:            "address_not_allowed",
+				HasManagementKey: false,
+				ErrorCode:        "provider_proxy_address_not_allowed",
+			},
+			pool:       ProxyPool{State: PoolStateUnknown},
+			wantErr:    true,
+			wantCode:   ErrorCodeProviderProxyAddressNotAllowed,
+			wantAction: string(ActionConfigure),
+			wantState:  PoolStateUnknown,
+		},
+		{
+			name: "address not allowed error code maps when state is unreachable",
+			status: ProxyStatus{
+				Enabled:          true,
+				BaseURL:          "http://127.0.0.1:8317",
+				State:            "unreachable",
+				HasManagementKey: false,
+				ErrorCode:        "provider_proxy_address_not_allowed",
+				ErrorMessage:     "http://127.0.0.1:8317 is not allowed",
+			},
+			pool:       ProxyPool{State: PoolStateUnknown},
+			wantErr:    true,
+			wantCode:   ErrorCodeProviderProxyAddressNotAllowed,
 			wantAction: string(ActionConfigure),
 			wantState:  PoolStateUnknown,
 		},
@@ -1236,7 +1347,11 @@ func TestProxyCollectorPoolCountsAndLimits(t *testing.T) {
 					t.Fatal("expected error, got nil")
 				}
 				usage := AsUsageError(err, "Claude Code")
+				requireEqual(t, tc.wantCode, usage.Code)
+				requireEqual(t, StatusError, snap.Status)
 				requireEqual(t, tc.wantAction, usage.Action)
+				requireEqual(t, false, strings.Contains(usage.Message, "127.0.0.1"))
+				requireEqual(t, false, strings.Contains(usage.Message, "8317"))
 				requireEqual(t, 0, len(snap.Accounts))
 				requireEqual(t, 0, len(snap.Windows))
 				return
@@ -1392,7 +1507,8 @@ func TestProxyCollectorPoolCountsAndLimits(t *testing.T) {
 
 		src.mu.Lock()
 		src.status.State = "unreachable"
-		src.status.ErrorMessage = "The provider proxy does not answer."
+		src.status.ErrorCode = "provider_proxy_unreachable"
+		src.status.ErrorMessage = "The provider proxy at http://127.0.0.1:8317 does not answer."
 		src.mu.Unlock()
 		clock.Advance(time.Minute)
 
@@ -1401,7 +1517,14 @@ func TestProxyCollectorPoolCountsAndLimits(t *testing.T) {
 		})
 		requireNoError(t, err)
 		requireEqual(t, StatusStale, env.Targets[0].Status)
+		requireEqual(t, true, env.Targets[0].Error != nil)
+		requireEqual(t, ErrorCodeProviderProxyUnreachable, env.Targets[0].Error.Code)
+		requireEqual(t, string(ActionRetry), env.Targets[0].Error.Action)
+		requireEqual(t, false, strings.Contains(env.Targets[0].Error.Message, "127.0.0.1"))
+		requireEqual(t, false, strings.Contains(env.Targets[0].Error.Message, "8317"))
 		requireEqual(t, 1, len(env.Targets[0].Accounts))
+		requireEqual(t, 1, len(env.Targets[0].Windows))
+		requireEqual(t, 0.0, *env.Targets[0].Windows[0].UsedPercent)
 		requireEqual(t, true, env.Targets[0].MeasuredAt != nil)
 	})
 }

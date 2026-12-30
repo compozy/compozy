@@ -201,37 +201,60 @@ func proxyConnectionKey(status ProxyStatus) string {
 }
 
 func proxyStatusError(status ProxyStatus) *UsageError {
-	if !status.HasManagementKey {
-		return &UsageError{
-			Code:    ErrorCodeProviderUnavailable,
-			Message: "Add the management key to read account usage.",
-			Action:  string(ActionConfigure),
-		}
-	}
 	switch status.State {
 	case "connected":
+		if !status.HasManagementKey {
+			return &UsageError{
+				Code:    ErrorCodeProviderProxyManagementKeyMissing,
+				Message: "Add the management key to read account usage.",
+				Action:  string(ActionConfigure),
+			}
+		}
 		return nil
-	case "management_key_refused":
+	case "checking":
 		return &UsageError{
-			Code: ErrorCodeProviderUnavailable,
-			Message: cmp.Or(
-				status.ErrorMessage,
-				"The provider proxy refused the management key. CompozyOS will not try again until you change it.",
-			),
-			Action: string(ActionConfigure),
-		}
-	case "client_key_refused", "update_required", "address_not_allowed":
-		return &UsageError{
-			Code:    ErrorCodeProviderUnavailable,
-			Message: cmp.Or(status.ErrorMessage, "The provider proxy is unavailable."),
-			Action:  string(ActionConfigure),
-		}
-	default:
-		return &UsageError{
-			Code:    ErrorCodeNetworkError,
-			Message: cmp.Or(status.ErrorMessage, "The provider proxy does not answer."),
+			Code:    ErrorCodeProviderProxyChecking,
+			Message: "Checking the provider proxy.",
 			Action:  string(ActionRetry),
 		}
+	case "client_key_refused":
+		return &UsageError{
+			Code:    ErrorCodeProviderProxyClientKeyRefused,
+			Message: "The provider proxy refused the client key.",
+			Action:  string(ActionConfigure),
+		}
+	case "management_key_refused":
+		return &UsageError{
+			Code: ErrorCodeProviderProxyManagementKeyRefused,
+			Message: "The provider proxy refused the management key. " +
+				"CompozyOS will not try again until you change it.",
+			Action: string(ActionConfigure),
+		}
+	case "update_required":
+		return &UsageError{
+			Code:    ErrorCodeProviderProxyUpdateRequired,
+			Message: "This CLIProxyAPI version has no v8 management API.",
+			Action:  string(ActionConfigure),
+		}
+	case "address_not_allowed":
+		return proxyAddressNotAllowedError()
+	default:
+		if status.ErrorCode == string(ErrorCodeProviderProxyAddressNotAllowed) {
+			return proxyAddressNotAllowedError()
+		}
+		return &UsageError{
+			Code:    ErrorCodeProviderProxyUnreachable,
+			Message: "The provider proxy does not answer.",
+			Action:  string(ActionRetry),
+		}
+	}
+}
+
+func proxyAddressNotAllowedError() *UsageError {
+	return &UsageError{
+		Code:    ErrorCodeProviderProxyAddressNotAllowed,
+		Message: "Use https, or http to an address on this computer or your private network.",
+		Action:  string(ActionConfigure),
 	}
 }
 
