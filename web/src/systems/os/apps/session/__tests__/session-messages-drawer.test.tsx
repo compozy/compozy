@@ -2039,6 +2039,114 @@ describe("SessionMessagesDrawer real-path behavior", () => {
           switchedBubble!.querySelector<HTMLElement>('[data-testid="agent-message-body"]')
         ).toHaveAttribute("data-clamped", "true");
       });
+
+      // Review #194/#195: while staying inline at the end of a short list, dragging the divider
+      // changes only the drawer width. Opening "Show more" via pointer press or keyboard Enter
+      // must accept the new width so atEnd recalculates to false and a live append does not yank
+      // the reader to the bottom.
+      const runInlineWidthExpandFlow = async (activation: "pointer" | "keyboard") => {
+        act(() => {
+          store.trigger.messagesHidden();
+        });
+        await waitFor(() => {
+          expect(screen.queryByTestId("agent-message-list")).toBeNull();
+        });
+
+        hostWidth = 1200;
+        listWidthOverride = 540;
+        longRowIndex = 1;
+        totalItems = 2;
+        const shortInlineMessages = [
+          operatorPrompt(`op-short-${activation}`, "Short inline talk", 0),
+          incomingSessionMessage(
+            `m-short-long-${activation}`,
+            "Long report start\n".repeat(35) + "Tail line below fold",
+            1_000
+          ),
+          incomingSessionMessage(`m-short-tail-${activation}`, "Short follow note", 2_000),
+        ];
+        const shortLongKey = `in:["","","sess-billing","m-short-long-${activation}"]`;
+        rerender(
+          <RealDrawerHarness
+            messages={shortInlineMessages}
+            store={store}
+            sessionId={`sess-inline-${activation}`}
+          />
+        );
+        act(() => {
+          store.trigger.messagesShown({ itemKey: shortLongKey, ring: false });
+        });
+
+        const inlineList = await screen.findByTestId("agent-message-list");
+        await waitFor(() => {
+          expect(
+            document.querySelector('[data-slot="resizable-drawer"][data-mode="inline"]')
+          ).not.toBeNull();
+          const longBubble = Array.from(
+            inlineList.querySelectorAll<HTMLElement>('[data-testid="agent-message-bubble"]')
+          ).find(el => el.dataset.itemKey === shortLongKey);
+          expect(longBubble).not.toBeUndefined();
+          expect(
+            longBubble!.querySelector<HTMLElement>('[data-testid="agent-message-body"]')
+          ).toHaveAttribute("data-clamped", "true");
+        });
+        expect(inlineList.scrollTop).toBe(0);
+
+        // Change only the inline drawer width (simulating dragging the divider without crossing 960 px).
+        listWidthOverride = activation === "pointer" ? 420 : 460;
+        act(() => {
+          observers.forEach(notify => notify());
+        });
+        expect(screen.getByTestId("agent-message-list")).toBe(inlineList);
+
+        const toggleBtn = Array.from(
+          inlineList.querySelectorAll<HTMLElement>('[data-testid="agent-message-bubble"]')
+        )
+          .find(el => el.dataset.itemKey === shortLongKey)!
+          .querySelector<HTMLElement>('[data-testid="agent-message-clamp-toggle"]')!;
+
+        if (activation === "pointer") {
+          fireEvent.pointerDown(toggleBtn);
+          fireEvent.click(toggleBtn);
+        } else {
+          toggleBtn.focus();
+          fireEvent.keyDown(toggleBtn, { key: "Enter" });
+          fireEvent.click(toggleBtn);
+        }
+
+        await waitFor(() => {
+          const longBubble = Array.from(
+            inlineList.querySelectorAll<HTMLElement>('[data-testid="agent-message-bubble"]')
+          ).find(el => el.dataset.itemKey === shortLongKey)!;
+          expect(
+            longBubble.querySelector<HTMLElement>('[data-testid="agent-message-body"]')
+          ).not.toHaveAttribute("data-clamped");
+        });
+        act(() => {
+          observers.forEach(notify => notify());
+        });
+        await flushFrames(2);
+        expect(inlineList.scrollTop).toBe(0);
+
+        const liveArrival = incomingSessionMessage(
+          `m-short-live-${activation}`,
+          "New arrival while reading expanded message",
+          3_000
+        );
+        totalItems = 3;
+        rerender(
+          <RealDrawerHarness
+            messages={[...shortInlineMessages, liveArrival]}
+            store={store}
+            sessionId={`sess-inline-${activation}`}
+          />
+        );
+        await flushFrames(2);
+        expect(inlineList.scrollTop).toBe(0);
+      };
+
+      await runInlineWidthExpandFlow("pointer");
+      await runInlineWidthExpandFlow("keyboard");
     } finally {
       if (origScrollTopDesc) {
         Object.defineProperty(HTMLElement.prototype, "scrollTop", origScrollTopDesc);

@@ -326,7 +326,8 @@ export function claimReaderScrollGesture(state: DrawerScrollGestureState): boole
  */
 export function attachDrawerScrollGestures(
   viewport: HTMLElement,
-  state: DrawerScrollGestureState
+  state: DrawerScrollGestureState,
+  onReaderAction?: () => void
 ): () => void {
   const controller = new AbortController();
   const passiveCapture = { capture: true, passive: true, signal: controller.signal };
@@ -337,6 +338,7 @@ export function attachDrawerScrollGestures(
     state.pointerHeld = false;
   };
   const onPointerDown = (event: PointerEvent) => {
+    onReaderAction?.();
     if (event.target instanceof Element && event.target.closest(NON_SCROLL_POINTER_SELECTOR)) {
       return;
     }
@@ -347,6 +349,7 @@ export function attachDrawerScrollGestures(
     if (state.pointerHeld && event.buttons === 0) state.pointerHeld = false;
   };
   const onKeyDown = (event: KeyboardEvent) => {
+    onReaderAction?.();
     if (event.defaultPrevented) return;
     if (event.key === "Tab" && !event.altKey && !event.ctrlKey && !event.metaKey) {
       arm();
