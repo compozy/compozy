@@ -6,13 +6,13 @@ persona: Ada
 journey: J-15-operate-session-via-cli-api
 expected: The provider receives a usable message ID with the sender header while stored text and origin survive delivery and restart.
 entry_points: Web messages drawer; compozy session prompt; compozy__session_prompt; session input list/replace/promote/cancel; session events; HTTP and UDS prompt/queue and events
-qa_status: untested
+qa_status: partial
 bug_ids: none
 fix_status: not-applicable
 retest_status: pending
 fix_commits: pending
-evidence:
-last_report:
+evidence: docs/qa/reports/2026-12-30-agent-messages.md
+last_report: docs/qa/reports/2026-12-30-agent-messages.md
 overlaps: RT-session-message-reply; ET-web-session-message-card
 ---
 

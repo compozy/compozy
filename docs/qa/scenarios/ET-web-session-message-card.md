@@ -6,13 +6,13 @@ persona: Bruno
 journey: J-13-follow-a-live-run
 expected: Each mark opens the correct exchange in the messages drawer while the transcript retains the conversation and every operator request.
 entry_points: Web session window; messages drawer; queue strip; Find; global search; question dock and Questions panel
-qa_status: untested
+qa_status: partial
 bug_ids: compozy/compozy#742; compozy/compozy#1097
 fix_status: fixed
 retest_status: pending
 fix_commits: branch fix/issue-742-session-message-cards
-evidence:
-last_report:
+evidence: docs/qa/reports/2026-12-30-agent-messages.md
+last_report: docs/qa/reports/2026-12-30-agent-messages.md
 overlaps: RT-session-message-origin; RT-session-message-reply; RT-session-message-reload; ET-web-session-transcript-calm-grammar; ET-web-subagent-card
 ---
 

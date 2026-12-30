@@ -6,13 +6,13 @@ persona: Dora
 journey: J-session-collaboration
 expected: The sender receives the consuming turn reply and one follow-up if work is still pending. Both survive restart without duplicate delivery.
 entry_points: Web messages drawer; compozy__session_prompt; compozy__session_status; compozy session status; session input queue; session history
-qa_status: untested
+qa_status: partial
 bug_ids:
 fix_status:
 retest_status: pending
 fix_commits:
-evidence:
-last_report:
+evidence: docs/qa/reports/2026-12-30-agent-messages.md
+last_report: docs/qa/reports/2026-12-30-agent-messages.md
 overlaps: RT-session-prompt-cancel; RT-session-spawn-wake
 ---
 
