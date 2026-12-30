@@ -41,8 +41,9 @@ publishes the `.deb`, the AppImage and `checksums.txt`.
    counting a failure. Quit and open the app: it starts on N+1 and the update status reports the
    app current.
 7. Quit during the prompt: from N again, click **Update** and, while the password prompt is
-   open, quit the app (Ctrl+Q or the tray). The window closes but the app process stays until the
-   prompt is answered. Enter the password: the process exits without restarting, and the next
+   open, quit the app (Ctrl+Q or the tray). Quit asks the page to close first, so the window closes
+   at once (after the unsaved-edits question, if any); the password prompt stays open and the app
+   process waits for its answer. Enter the password: the process exits without restarting, and the next
    launch starts N+1 and reports `updated`. Repeat and dismiss the prompt instead: the process
    exits only after the update status records the failed attempt.
 8. Repeat with an AppImage install of N: the plan still names the AppImage (regression guard).

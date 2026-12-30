@@ -1,4 +1,5 @@
 import { type Locale, getLocale } from "@compozy/i18n";
+import * as desktopUpdate from "@compozy/i18n/messages/desktop_update";
 import * as m from "@compozy/i18n/messages/settings_forms";
 import type { PillTone } from "@compozy/ui";
 
@@ -105,6 +106,11 @@ function manualRecommendation(snapshot: SettingsUpdateStatus): string | null {
 function manualAppInstall(snapshot: SettingsUpdateStatus): SettingsManualAppInstall | null {
   const app = snapshot.app;
   if (app?.status !== "failed") return null;
+  // A deferred restart already installed the package; it needs a restart, not a command. The
+  // journal carries the English catalog text.
+  if (app.last_error === desktopUpdate.desktop_update_restart_deferred({}, { locale: "en" })) {
+    return null;
+  }
   const version = text(app.latest_version)?.replace(/^v/u, "");
   const releases = text(app.release_url)?.replace(/\/releases\/tag\/[^/]+$/u, "/releases/download");
   if (!version || !releases?.endsWith("/releases/download")) return null;

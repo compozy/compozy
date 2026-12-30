@@ -360,6 +360,62 @@ describe("settingsUpdateTracks", () => {
     }
   );
 
+  // Invariant: a deferred restart already installed the package, so Settings offers the restart
+  // retry with the deferral text and no manual install command.
+  // Owner: settings update presentation. Canonical suite: update-presentation.test.ts.
+  it.each([
+    ["en", "Restart deferred. Save or discard your edits, then retry the update."],
+    [
+      "pt-BR",
+      "Reinicialização adiada. Salve ou descarte suas alterações e tente atualizar novamente.",
+    ],
+  ] as const)(
+    "Should offer only the restart after a deferred deb restart (%s)",
+    (locale, deferred) => {
+      const product = settingsProductUpdate(
+        {
+          ...settingsUpdateAppAvailableFixture,
+          aggregate: "failed",
+          app: {
+            ...settingsUpdateAppAvailableFixture.app!,
+            status: "failed",
+            latest_version: "0.8.23",
+            release_url: "https://github.com/compozy/compozy/releases/tag/v0.8.23",
+            package_type: "deb",
+            last_error: "Restart deferred. Save or discard your edits, then retry the update.",
+          },
+        },
+        locale
+      );
+      expect(product).toMatchObject({
+        status: "failed",
+        targets: ["app"],
+        appInstall: null,
+        lastError: deferred,
+        description: locale === "en" ? "The update didn't finish." : "A atualização não terminou.",
+      });
+    }
+  );
+
+  it("Should keep the manual command after a quit skipped the package install", () => {
+    const product = settingsProductUpdate(
+      {
+        ...settingsUpdateAppAvailableFixture,
+        aggregate: "failed",
+        app: {
+          ...settingsUpdateAppAvailableFixture.app!,
+          status: "failed",
+          latest_version: "0.8.23",
+          release_url: "https://github.com/compozy/compozy/releases/tag/v0.8.23",
+          package_type: "deb",
+          last_error: "The previous app install did not complete.",
+        },
+      },
+      "en"
+    );
+    expect(product.appInstall?.command).toBe("sudo apt install ./CompozyOS-0.8.23-linux-x64.deb");
+  });
+
   it("Should show a failed deb install's command beside a managed runtime's upgrade", () => {
     const product = settingsProductUpdate(
       {
