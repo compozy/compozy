@@ -118,7 +118,9 @@ export function useAgentMessageList({
   useEffect(() => {
     const viewport = viewportRef.current;
     const detachGestures = viewport
-      ? attachDrawerScrollGestures(viewport, scrollGestureRef.current)
+      ? attachDrawerScrollGestures(viewport, scrollGestureRef.current, () => {
+          anchorCaptureWidthRef.current = viewport.clientWidth;
+        })
       : undefined;
     return () => {
       detachGestures?.();
