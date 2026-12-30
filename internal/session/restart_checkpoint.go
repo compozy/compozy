@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -115,6 +116,41 @@ func (m *Manager) appendRestartEvent(
 	return nil
 }
 
+func (m *Manager) recordRestartRefusal(
+	ctx context.Context, meta *store.SessionMeta, boundary *store.SessionRestartCheckpoint, reason string,
+) error {
+	var checkpoint store.SessionRestartCheckpoint
+	if boundary != nil {
+		checkpoint = *boundary
+	}
+	if checkpoint.TurnID == "" {
+		turnID, err := m.idleRestartTurnID(ctx, meta)
+		if err != nil {
+			return err
+		}
+		checkpoint.TurnID = turnID
+	}
+	checkpoint.Reason = reason
+	return m.appendRestartEvent(ctx, meta, restartSkippedEvent, checkpoint,
+		"Session remains stopped after daemon restart: "+strings.ReplaceAll(reason, "_", " ")+".")
+}
+
+// Reuse the stop identity on each reconciliation. Never attach idle recovery to a completed prompt.
+func (m *Manager) idleRestartTurnID(ctx context.Context, meta *store.SessionMeta) (string, error) {
+	stops, err := m.Events(ctx, meta.ID, store.EventQuery{Type: EventTypeSessionStopped, Limit: 1})
+	if err != nil {
+		return "", err
+	}
+	if len(stops) > 0 {
+		turnID := stops[0].TurnID
+		if turnID != "" && (meta.RestartBoundary == nil || turnID != meta.RestartBoundary.TurnID) {
+			return turnID, nil
+		}
+		return "turn-" + stops[0].ID, nil
+	}
+	return "turn-" + restartEventID(meta.ID, meta.UpdatedAt.UTC().Format(time.RFC3339Nano)), nil
+}
+
 func decodeRestartCheckpoint(event store.SessionEvent) (store.SessionRestartCheckpoint, error) {
 	agent, err := transcript.UnmarshalAgentEvent(event.Content)
 	if err != nil {
@@ -164,6 +200,31 @@ func (m *Manager) restartTurnTerminal(ctx context.Context, id, turnID string) (b
 func (m *Manager) restartEventExists(ctx context.Context, id, turnID, eventType string) (bool, error) {
 	rows, err := m.Events(ctx, id, store.EventQuery{ID: restartEventID(turnID, eventType), Limit: 1})
 	return len(rows) > 0, err
+}
+
+// An instance continuation can be admitted to the queue before a second shutdown.
+// Only the selector can dispatch it. A skipped interruption still requires review.
+func (m *Manager) restartInterruptionHold(
+	ctx context.Context, meta *store.SessionMeta,
+) (blocked, needsReview bool, err error) {
+	if meta.RestartBoundary == nil {
+		return false, false, nil
+	}
+	turnID := meta.RestartBoundary.TurnID
+	interrupted, err := m.restartEventExists(ctx, meta.ID, turnID, restartInterruptedEvent)
+	if err != nil || !interrupted {
+		return false, false, err
+	}
+	skipped, err := m.restartEventExists(ctx, meta.ID, turnID, restartSkippedEvent)
+	if err != nil || skipped {
+		return true, skipped, err
+	}
+	resumed, err := m.restartEventExists(ctx, meta.ID, turnID, restartResumedEvent)
+	if err != nil || !resumed {
+		return true, false, err
+	}
+	instance, err := m.inInstanceLineage(ctx, meta.ID)
+	return !instance, false, err
 }
 
 func (m *Manager) restartTurnCanceled(ctx context.Context, id, turnID string) (bool, error) {

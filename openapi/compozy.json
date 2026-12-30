@@ -41743,6 +41743,9 @@
             ],
             "type": "string"
           },
+          "stop_reason": {
+            "type": "string"
+          },
           "target_session_id": {
             "type": "string"
           },
@@ -41764,6 +41767,9 @@
           },
           "turn_id": {
             "type": "string"
+          },
+          "waiting_for_operator": {
+            "type": "boolean"
           }
         },
         "required": [

@@ -23124,10 +23124,12 @@ export interface components {
         | "pending_boundary"
         | "after_turn"
         | "interrupt_fallback";
+      stop_reason?: string;
       target_session_id?: string;
       target_workspace_id?: string;
       tool_grant?: components["schemas"]["SessionToolGrantResult"] | null;
       turn_id?: string;
+      waiting_for_operator?: boolean;
     };
     SendPromptResultResponse: {
       prompt: components["schemas"]["SendPromptResultPayload"];

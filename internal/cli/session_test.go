@@ -493,6 +493,32 @@ func TestSessionRuntimeCommandsPersistSelection(t *testing.T) {
 }
 
 func TestSessionPromptOriginLanguage(t *testing.T) {
+	t.Run("Should report operator waits in both languages and preserve the TOON reason", func(t *testing.T) {
+		bundle := sessionPromptBundle(SessionPromptRecord{Prompt: SessionPromptResultRecord{
+			Status: "queued", WaitingForOperator: true, StopReason: "user_canceled",
+		}})
+		t.Setenv("COMPOZY_LANG", "en")
+		english, err := bundle.human()
+		english = strings.Join(strings.Fields(english), " ")
+		if err != nil || !strings.Contains(english, "Waiting for operator: true") ||
+			!strings.Contains(english, "Stop Reason: user_canceled") {
+			t.Fatalf("English operator wait = %q, %v", english, err)
+		}
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		portuguese, err := bundle.human()
+		portuguese = strings.Join(strings.Fields(portuguese), " ")
+		if err != nil || !strings.Contains(portuguese, "Aguardando o operador: sim") ||
+			!strings.Contains(portuguese, "Motivo da interrupção: cancelada pelo usuário") {
+			t.Fatalf("Portuguese operator wait = %q, %v", portuguese, err)
+		}
+		toon, err := bundle.toon()
+		header, values, ok := strings.Cut(toon, "\n")
+		if err != nil || !ok || !strings.HasSuffix(header, ",waiting_for_operator,stop_reason}:") ||
+			!strings.HasSuffix(values, ",true,user_canceled") {
+			t.Fatalf("TOON operator wait = %q, %v", toon, err)
+		}
+	})
+
 	t.Run("Should localize the operator warning only for human output", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
 		deps := newWorkspaceTestDeps(t, &stubClient{})

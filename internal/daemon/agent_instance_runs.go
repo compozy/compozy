@@ -101,6 +101,7 @@ func releaseInstanceInputs(
 	}
 	releaser, ok := state.sessions.(interface {
 		ReleaseInstanceInputs(context.Context, string) error
+		ReleaseInstanceChildInputs(context.Context, string) error
 	})
 	if !ok {
 		return errors.New("instance input release unavailable")
@@ -114,8 +115,21 @@ func releaseInstanceInputs(
 		}
 		for _, id := range sessions {
 			after = id
-			if err := releaser.ReleaseInstanceInputs(ctx, id); err != nil {
-				failures = append(failures, err)
+			if id == instance.MainSessionID {
+				if err := releaser.ReleaseInstanceInputs(ctx, id); err != nil {
+					failures = append(failures, err)
+				}
+				continue
+			}
+			// Maintenance retries the durable row. One broken child must not block main rotation or definition checks.
+			if err := releaser.ReleaseInstanceChildInputs(ctx, id); err != nil {
+				if ctx.Err() != nil {
+					return errors.Join(append(failures, ctx.Err())...)
+				}
+				if state.logger != nil {
+					state.logger.WarnContext(ctx, "daemon: cannot release queued child input",
+						"instance_id", instance.ID, "session_id", id, "error", err)
+				}
 			}
 		}
 		if len(sessions) < 100 {

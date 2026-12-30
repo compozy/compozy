@@ -6729,8 +6729,9 @@ describe("SessionList breadth and Group by", () => {
       expect.objectContaining({ id: "a1" }),
       expect.objectContaining({ id: "b1" }),
     ]);
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
     await user.click(screen.getByTestId("session-sidebar-selection-more"));
-    await user.click(await screen.findByTestId("session-sidebar-selection-move"));
+    await openSubmenu(user, await screen.findByTestId("session-sidebar-selection-move"));
     expect(await screen.findByTestId("session-sidebar-selection-move-blocked")).toHaveTextContent(
       "Select sessions from one project and profile to move them."
     );

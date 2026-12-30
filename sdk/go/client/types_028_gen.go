@@ -59,6 +59,8 @@ type Selection struct {
 
 // SendPromptResultPayload is a daemon API value.
 type SendPromptResultPayload struct {
+	WaitingForOperator    bool                      `json:"waiting_for_operator,omitempty"`
+	StopReason            string                    `json:"stop_reason,omitempty"`
 	HeldReason            string                    `json:"held_reason,omitempty"`
 	HeldInstanceID        string                    `json:"held_instance_id,omitempty"`
 	TargetSessionID       string                    `json:"target_session_id,omitempty"`

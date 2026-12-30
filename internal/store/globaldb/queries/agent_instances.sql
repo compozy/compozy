@@ -199,9 +199,20 @@ WITH RECURSIVE releasable_instance(id, profile_id, budget_held) AS (
 SELECT s.id FROM sessions s
 WHERE s.id > sqlc.arg(after_id) AND s.archived_at IS NULL
 AND (s.id IN (SELECT id FROM instance_sessions) OR s.id IN (SELECT id FROM budget_sessions))
-AND (s.state <> 'stopped' OR s.id = (SELECT agent_instances.main_session_id FROM agent_instances WHERE agent_instances.id = sqlc.arg(instance_id)))
 AND EXISTS (SELECT 1 FROM session_input_queue q WHERE q.session_id = s.id
  AND q.status = 'queued' AND q.session_generation = s.input_generation
+ AND (s.state <> 'stopped'
+   OR s.id = (SELECT i.main_session_id FROM agent_instances i WHERE i.id = sqlc.arg(instance_id))
+   OR (s.stop_reason = 'shutdown' AND s.parked_at IS NULL AND s.instance_id IS NULL
+     AND s.id IN (SELECT id FROM instance_sessions)
+     AND EXISTS (SELECT 1 FROM agent_instances i WHERE i.id = sqlc.arg(instance_id)
+       AND i.state = 'active' AND i.main_session_id IS NOT NULL)
+     AND NOT EXISTS (SELECT 1 FROM releasable_instance WHERE budget_held)
+     AND q.dispatchable = 1 AND q.owner_kind IS NULL
+     AND (q.origin_class = 'agent' OR (q.origin_class = 'synthetic'
+       AND json_valid(q.origin_json) AND json_extract(q.origin_json, '$.kind') = 'extension'))
+   )
+ )
  AND (s.id NOT IN (SELECT id FROM held_budget_sessions) OR (
    q.human_ingress = 1 AND q.app_ingress = 0 AND q.dispatchable = 1
    AND (q.owner_kind IS NULL OR q.owner_kind = 'synthetic')

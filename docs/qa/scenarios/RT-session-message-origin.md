@@ -198,8 +198,24 @@ Busy-target policy regression (#760)
    no "does not match the tool's output schema" error and no failed send in the drawer (#1186). Validate
    the `structuredContent` against the descriptor contract obtained through tool info for direct, queued and held receipts.
 
+## Stopped children of always-on agents
+
+1. Create a child from an active main. Finish one turn and stop the daemon.
+2. After restart, send an agent message to the child with `stop_reason: shutdown`.
+3. Verify one new turn and one delivery. Repeat the request with the same IDs and verify no duplicate.
+4. Repeat with an extension notice and with a message in the queue before the update.
+5. Repeat with a paused instance, an exhausted budget and missing authority, one condition at a time.
+6. Verify that the child stays stopped and the message stays queued until the condition clears.
+7. Stop the child manually. Send a message and verify `status: queued`, `waiting_for_operator: true` and `stop_reason: user_canceled`.
+8. Repeat after a failure. Verify the recorded stop reason and no automatic restart in either case.
+9. Repeat with the CLI as the sender. Check the wait and reason in JSON, TOON and both human output languages.
+10. Spawn a worker without an initial prompt. Repeat the shutdown and verify one delivery of its first message.
+11. Repeat with automatic restart disabled, then with an expired worker. Verify the operator wait and one refusal per stop.
+12. Interrupt a child with a pending interaction during shutdown. Verify the operator wait after boot skips that turn.
+13. Simulate provider setup failure before dispatch. Match the dropped prompt's `queue_entry_id` and `queue_status: failed` in session events.
+
 Automated backend owners: `TestAgentInstancePeers`, `TestGlobalDBSessionPromptAdmission`,
-`TestInstanceContextExhaustionIntegration` and `TestInstancePausedRuntimeIntegration`.
+`TestResumeInterruptedSession`, `TestInstanceContextExhaustionIntegration`, `TestInstancePausedRuntimeIntegration` and `TestInstancePausedChildRuntimeIntegration`.
 The real ACP journeys cover successor delivery and restart retention.
 
 QA verification 2026-11-03 (always-on peer addressing, soh/qa 583415ef5, isolated acpmock lab): Partial. `agent instance list --peers` returned name/description/scope/state rows. A native `compozy__session_prompt` with `agent: release-watch`, sent while it was paused, returned `delivery: held`. The queue row was `held: true` and stayed held with `unattended_turns` unchanged across a daemon restart. An operator resume delivered it in one turn (`turn-2b4a49e90d7d9360`), and a second resume added no prompt (`restart-retention.txt`). A human prompt on a paused main ran without resuming autonomy. A missing name returned code `agent_instance_not_found`, but the message is "Internal Server Error" (paper cut). Not walked: delivery to a rotated peer's successor, the denied-workspace peer filter, and a check calling the message tool.

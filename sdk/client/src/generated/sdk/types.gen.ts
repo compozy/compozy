@@ -11448,10 +11448,12 @@ export type SendPromptResultPayload = {
     | "pending_boundary"
     | "after_turn"
     | "interrupt_fallback";
+  stop_reason?: string;
   target_session_id?: string;
   target_workspace_id?: string;
   tool_grant?: SessionToolGrantResult | null;
   turn_id?: string;
+  waiting_for_operator?: boolean;
 };
 
 export type SendPromptResultResponse = {

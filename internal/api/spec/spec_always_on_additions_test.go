@@ -517,7 +517,7 @@ func (w approvedAdditionWalker) copy(oldValue, nextValue any, pointer string) {
 		oldProperties, hasOld := expected["properties"].(map[string]any)
 		newProperties, hasNew := actual["properties"].(map[string]any)
 		if hasOld && hasNew {
-			addApprovedSessionDeriveFields(childPointer, oldProperties)
+			addApprovedSessionFields(childPointer, oldProperties)
 			component := strings.TrimPrefix(childPointer, "#/components/schemas/")
 			for _, field := range agentReachFields[component] {
 				approved[field] = true
@@ -551,10 +551,15 @@ func (w approvedAdditionWalker) copy(oldValue, nextValue any, pointer string) {
 	}
 }
 
-// #1892 adds these optional fields to the two session derivation schemas.
-func addApprovedSessionDeriveFields(schema string, properties map[string]any) {
+// Pin the types of optional session fields without changing the historical required members.
+func addApprovedSessionFields(schema string, properties map[string]any) {
 	switch schema {
+	case "#/components/schemas/SendPromptResultPayload":
+		// #2663 reports queued child messages that need operator action.
+		properties["waiting_for_operator"] = map[string]any{"type": "boolean"}
+		properties["stop_reason"] = map[string]any{"type": "string"}
 	case "#/components/schemas/SessionDerivationPayload":
+		// #1892 adds these optional fields to the session derivation response.
 		for _, field := range []string{"inherited_message_count", "replay_message_count", "replay_omitted_count"} {
 			properties[field] = map[string]any{"type": "integer", "nullable": true}
 		}

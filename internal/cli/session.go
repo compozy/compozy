@@ -27,6 +27,7 @@ const (
 	sessionSessionValue   = "Session"
 	sessionStateValue     = "State"
 	sessionStatusValue    = "Status"
+	sessionStopReason     = "Stop Reason"
 	sessionTimestampValue = "Timestamp"
 	sessionUpdatedValue   = "Updated"
 	sessionWorkspaceValue = "Workspace"
