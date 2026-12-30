@@ -215,16 +215,22 @@ func detectLinuxPackageInstall(
 		}
 	}
 
-	if _, err := lookPath("pacman"); err == nil {
+	return detectPacmanInstall(ctx, normalizedPath, lookPath, runCommand)
+}
+
+func detectPacmanInstall(
+	ctx context.Context,
+	normalizedPath string,
+	lookPath func(string) (string, error),
+	runCommand func(context.Context, string, ...string) (string, error),
+) (string, error) {
+	if _, lookErr := lookPath("pacman"); lookErr == nil {
 		output, cmdErr := runCommand(ctx, "pacman", "-Qqo", normalizedPath)
 		if cmdErr == nil && strings.TrimSpace(output) != "" {
 			return string(InstallMethodPacman), nil
 		}
-		if err := installDetectionContextError(ctx, cmdErr); err != nil {
-			return "", err
-		}
+		return "", installDetectionContextError(ctx, cmdErr)
 	}
-
 	return "", nil
 }
 
