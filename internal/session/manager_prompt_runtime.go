@@ -54,14 +54,19 @@ func (m *Manager) ensurePromptRuntime(
 	if mcpChanged {
 		return m.reloadActivationRuntime(ctx, session, &snapshot, *selection, reloadReason)
 	}
-	if canReusePromptRuntime(&snapshot, *selection, mcpChanged) {
+	desiredProxyRouteID, err := m.desiredProviderProxyRouteID(ctx, selection.Provider)
+	if err != nil {
+		return nil, err
+	}
+	routeChanged := snapshot.process != nil && snapshot.process.ProviderRouteIdentity() != desiredProxyRouteID
+	if canReusePromptRuntime(&snapshot, *selection, mcpChanged || routeChanged) {
 		return snapshot.process, nil
 	}
 	plan, err := m.preparePromptRuntimePlanForRoute(ctx, session, *selection, "", nil)
 	if err != nil {
 		return nil, err
 	}
-	if canReusePromptRuntime(&snapshot, plan.selection, mcpChanged) {
+	if canReusePromptRuntime(&snapshot, plan.selection, mcpChanged || routeChanged) {
 		return snapshot.process, nil
 	}
 	if err := m.validateExplicitStartModel(ctx, &plan.runtime, &plan.spec); err != nil {
@@ -72,7 +77,7 @@ func (m *Manager) ensurePromptRuntime(
 			return proc, err
 		}
 	}
-	if snapshot.process != nil &&
+	if !routeChanged && snapshot.process != nil &&
 		strings.TrimSpace(snapshot.selection.Provider) == strings.TrimSpace(plan.selection.Provider) {
 		runtimeProvider := firstTrimmedNonEmpty(plan.runtime.agent.RuntimeProvider, plan.runtime.agent.Provider)
 		if RuntimeStrategyForProvider(runtimeProvider) == acp.RuntimeApplicationSessionConfig {
@@ -81,7 +86,7 @@ func (m *Manager) ensurePromptRuntime(
 			}
 		}
 	}
-
+	prepareProviderProxyRouteReplacement(&snapshot, plan, routeChanged)
 	return m.replacePromptRuntime(ctx, session, &snapshot, plan)
 }
 

@@ -4,6 +4,46 @@ package client
 
 import "time"
 
+// SettingsWindowManagerConfigPayload is a daemon API value.
+type SettingsWindowManagerConfigPayload struct {
+	NewWindowPolicy     SettingsWindowNewPolicy           `json:"new_window_policy"`
+	SmallViewportPolicy SettingsWindowSmallViewportPolicy `json:"small_viewport_policy"`
+	FocusPolicy         SettingsWindowFocusPolicy         `json:"focus_policy"`
+	FocusWrap           bool                              `json:"focus_wrap"`
+	FocusFollowsPointer bool                              `json:"focus_follows_pointer"`
+	SwapModifier        SettingsWindowDragModifier        `json:"swap_modifier"`
+	HistoryLimit        int                               `json:"history_limit"`
+	NavStackLimit       int                               `json:"nav_stack_limit"`
+	ClosedEntryLimit    int                               `json:"closed_entry_limit"`
+	DesktopTransition   SettingsWindowDesktopTransition   `json:"desktop_transition"`
+	Gaps                SettingsWindowManagerGapsPayload  `json:"gaps"`
+	Shortcuts           map[string][]string               `json:"shortcuts"`
+	GlobalShortcuts     map[string]string                 `json:"global_shortcuts"`
+}
+
+// SettingsWindowManagerDefaultPayload is a daemon API value.
+type SettingsWindowManagerDefaultPayload struct {
+	CommandID    string   `json:"command"`
+	Binding      []string `json:"binding"`
+	Dormant      bool     `json:"dormant"`
+	ConflictWith string   `json:"conflict_with,omitempty"`
+}
+
+// SettingsWindowManagerDiagnosticPayload is a daemon API value.
+type SettingsWindowManagerDiagnosticPayload struct {
+	CommandID string `json:"command_id"`
+	Message   string `json:"message"`
+}
+
+// SettingsWindowManagerGapsPayload is a daemon API value.
+type SettingsWindowManagerGapsPayload struct {
+	Inner  int `json:"inner"`
+	Top    int `json:"top"`
+	Right  int `json:"right"`
+	Bottom int `json:"bottom"`
+	Left   int `json:"left"`
+}
+
 // SettingsWindowManagerMutationResponse is a daemon API value.
 type SettingsWindowManagerMutationResponse struct {
 	Section            SettingsSectionName                      `json:"section"`
@@ -396,52 +436,4 @@ type StartKind string
 type State string
 
 // Status is a daemon API value.
-type Status struct {
-	Enabled          bool             `json:"enabled"`
-	Kind             string           `json:"kind"`
-	BaseURL          string           `json:"base_url,omitempty"`
-	State            string           `json:"state"`
-	Version          string           `json:"version"`
-	CheckedAt        *time.Time       `json:"checked_at"`
-	HasClientKey     bool             `json:"has_client_key"`
-	HasManagementKey bool             `json:"has_management_key"`
-	Recheck          RecheckStatus    `json:"recheck"`
-	ResumeSessions   bool             `json:"resume_sessions"`
-	Warnings         []string         `json:"warnings"`
-	Providers        []ProviderStatus `json:"providers"`
-	Error            *Problem         `json:"error"`
-}
-
-// StatusPayload is a daemon API value.
-type StatusPayload struct {
-	SchemaVersion    string                           `json:"schema_version"`
-	GeneratedAt      time.Time                        `json:"generated_at"`
-	Daemon           DaemonStatusPayload              `json:"daemon"`
-	Sessions         SessionAggregatePayload          `json:"sessions"`
-	SubprocessHealth SubprocessHealthAggregatePayload `json:"subprocess_health"`
-	Health           ObserveHealthPayload             `json:"health"`
-	Automation       AutomationHealthPayload          `json:"automation"`
-	LoopExecutions   LoopExecutionHealthPayload       `json:"loop_executions"`
-	SchedulerPause   SchedulerPauseHealthPayload      `json:"scheduler_pause"`
-	Providers        []ProviderStatusPayload          `json:"providers,omitempty"`
-	MCPServers       []MCPServerStatusPayload         `json:"mcp_servers,omitempty"`
-	Skills           SkillRuntimeStatusPayload        `json:"skills"`
-	Config           ConfigRuntimeStatusPayload       `json:"config"`
-	LogTail          LogTailStatusPayload             `json:"log_tail"`
-	OTel             *OTelStatusPayload               `json:"otel,omitzero"`
-}
-
-// StatusResult is a daemon API value.
-type StatusResult struct {
-	Awake         int                 `json:"awake"`
-	Asleep        int                 `json:"asleep"`
-	Limit         int                 `json:"limit"`
-	Engine        EngineStatus        `json:"engine"`
-	DesktopBridge bool                `json:"desktop_bridge"`
-	ActiveTabs    int                 `json:"active_tabs"`
-	DevServers    []DevServerInfo     `json:"dev_servers"`
-	LoginImport   *LoginImportSummary `json:"login_import,omitempty"`
-}
-
-// SteerCapability is a daemon API value.
-type SteerCapability string
+type Status string

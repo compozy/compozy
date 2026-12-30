@@ -1,8 +1,9 @@
 import { HttpResponse, http, type HttpHandler } from "msw";
 
-import type { ProviderUsageEnvelope } from "../types";
+import type { ProviderProxyStatus, ProviderUsageEnvelope } from "../types";
 
 import { defaultUsageEnvelope } from "./fixtures";
+import { proxyStatus } from "./proxy-fixtures";
 
 // Plain `http` handlers: the stream is a raw SSE response and story overrides
 // swap one envelope across every read, which the typed mock cannot express.
@@ -28,11 +29,17 @@ export function providerUsageStreamResponse(revision = 14, bootId = "b_storybook
   });
 }
 
-/** Handlers serving one envelope for every read and refresh (story overrides swap it). */
+/**
+ * Handlers serving one envelope for every read and refresh, and one state of the provider proxy
+ * (story overrides swap them).
+ */
 export function providerUsageHandlers(
-  envelope: () => ProviderUsageEnvelope = () => defaultUsageEnvelope(Date.now())
+  envelope: () => ProviderUsageEnvelope = () => defaultUsageEnvelope(Date.now()),
+  proxy: () => ProviderProxyStatus = proxyStatus
 ): HttpHandler[] {
   return [
+    http.get("*/api/provider-proxy", () => HttpResponse.json(proxy())),
+    http.post("*/api/provider-proxy/check", () => HttpResponse.json(proxy())),
     http.get("*/api/provider-usage/stream", () => providerUsageStreamResponse()),
     http.get("*/api/provider-usage/providers/:providerId", ({ params }) => {
       const current = envelope();

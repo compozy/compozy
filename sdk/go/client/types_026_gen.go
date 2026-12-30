@@ -7,6 +7,17 @@ import (
 	"time"
 )
 
+// RemotePushTestRequest is a daemon API value.
+type RemotePushTestRequest struct {
+	DeviceID DeviceID `json:"device_id,omitempty"`
+}
+
+// RemotePushTestResponse is a daemon API value.
+type RemotePushTestResponse struct {
+	EventID string            `json:"event_id"`
+	Results []PushTestOutcome `json:"results"`
+}
+
 // RemoteReply is a daemon API value.
 type RemoteReply struct {
 	Hop       int         `json:"hop"`
@@ -436,15 +447,3 @@ type ResultPage struct {
 
 // ResultTrust is a daemon API value.
 type ResultTrust string
-
-// ResultViewContract is a daemon API value.
-type ResultViewContract struct {
-	Schema json.RawMessage `json:"schema"`
-	Digest string          `json:"digest,omitempty"`
-}
-
-// ResultViews is a daemon API value.
-type ResultViews struct {
-	Compact ResultViewContract `json:"compact"`
-	Full    ResultViewContract `json:"full"`
-}

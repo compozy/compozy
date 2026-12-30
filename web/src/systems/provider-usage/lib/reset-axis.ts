@@ -56,24 +56,40 @@ export interface ProviderUsageResetWindow {
   phase: ProviderUsageWindowPhase;
 }
 
-/** The windows of one limit on this axis, cut at its ends. None without a known reset. */
+/** More windows than this on one axis are too narrow to tell apart. */
+const MAX_DRAWN_WINDOWS = 60;
+
+/**
+ * The windows of one limit on this axis, cut at its ends. None without a known reset. When they are
+ * too many to draw, the past and the next ones join into one span each; the current one keeps its
+ * own reset times.
+ */
 export function resetWindowsOnAxis(
   axis: ProviderUsageResetAxis,
   limit: Pick<ProviderUsageLimit, "resetsAt" | "durationMs">,
   now: number
 ): ProviderUsageResetWindow[] {
-  if (limit.resetsAt === null) return [];
-  const length = Math.max(limit.durationMs ?? axis.periodMs, HOUR_MS);
-  const windows: ProviderUsageResetWindow[] = [];
-  const first = Math.floor((axis.start - limit.resetsAt) / length);
-  for (let end = limit.resetsAt + (first + 1) * length; end - length < axis.end; end += length) {
-    const start = end - length;
-    if (end <= axis.start) continue;
-    windows.push({
-      start: Math.max(start, axis.start),
-      end: Math.min(end, axis.end),
-      phase: end <= now ? "past" : start <= now ? "current" : "next",
-    });
+  const { resetsAt, durationMs } = limit;
+  if (resetsAt === null) return [];
+  const length = durationMs !== null && durationMs > 0 ? durationMs : axis.periodMs;
+  /** The end of the window that holds a time; a window does not hold its own end. */
+  const endAfter = (at: number) => resetsAt + (Math.floor((at - resetsAt) / length) + 1) * length;
+  const currentEnd = endAfter(now);
+  const currentStart = currentEnd - length;
+  const spans: Array<[start: number, end: number]> = [];
+  if ((axis.end - axis.start) / length > MAX_DRAWN_WINDOWS) {
+    spans.push([axis.start, currentStart], [currentStart, currentEnd], [currentEnd, axis.end]);
+  } else {
+    for (let end = endAfter(axis.start); end - length < axis.end; end += length) {
+      spans.push([end - length, end]);
+    }
   }
-  return windows;
+  return spans.flatMap(([from, to]) => {
+    const start = Math.max(from, axis.start);
+    const end = Math.min(to, axis.end);
+    if (end <= start) return [];
+    const phase: ProviderUsageWindowPhase =
+      to <= currentStart ? "past" : from < currentEnd ? "current" : "next";
+    return [{ start, end, phase }];
+  });
 }

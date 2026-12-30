@@ -31,6 +31,7 @@ type PreStarter struct {
 	cacheKey            preStartCacheHMACKey
 	cacheReady          bool
 	profileAvailability ProfileAvailabilityChecker
+	providerProxy       ProviderProxyChecker
 	verdicts            *AuthVerdicts
 }
 
@@ -96,6 +97,13 @@ func (s *PreStarter) PreStart(
 	normalized := env.Normalize()
 	if err := s.checkProfileAvailability(ctx, &normalized); err != nil {
 		return preStartErrorReport(&normalized, err)
+	}
+	if checker := s.providerProxyChecker(); checker != nil &&
+		provider.EffectiveAuthMode() != compozyconfig.ProviderAuthModeNone &&
+		strings.TrimSpace(normalized.ProviderName) != "" {
+		if check := checker.CheckProviderProxy(ctx, normalized.ProviderName); check.Routed {
+			return runRoutedPreStart(ctx, provider, &normalized, check)
+		}
 	}
 	if s == nil || !preStartContextCacheable(ctx) {
 		return runPreStart(ctx, provider, &normalized, s.authVerdicts())

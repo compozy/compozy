@@ -2,10 +2,12 @@ import * as m from "@compozy/i18n/messages/web_core";
 import { useLocale } from "@compozy/i18n/react";
 import { Unplug } from "@compozy/ui/icons";
 
-import { cn, Icon, KindIcon, providerKindIconRegistry } from "@compozy/ui";
+import { cn, Icon, KindIcon, providerKindIconRegistry, Spinner } from "@compozy/ui";
 
 import { formatClock } from "../lib/format";
 import { formatRemaining, limitInk, limitName } from "../lib/limits";
+import { isProxySilent } from "../lib/proxy-state";
+import type { ProviderUsageTrayReading } from "../lib/tray";
 import {
   partitionProviderUsageRows,
   rowMoney,
@@ -15,6 +17,7 @@ import {
 } from "../lib/view-model";
 
 import { ProviderUsageQuotaBar } from "./provider-usage-quota-bar";
+import { ProviderUsageTrayPools } from "./provider-usage-tray-pools";
 
 function SignInLine({ row, unavailable }: { row: ProviderUsageRowModel; unavailable: boolean }) {
   const locale = useLocale();
@@ -53,52 +56,117 @@ function SignInLine({ row, unavailable }: { row: ProviderUsageRowModel; unavaila
   );
 }
 
+/** What does not answer, or is checked now, and when the numbers under it were read. */
+function StaleLine({
+  text,
+  readAt,
+  checking = false,
+}: {
+  text: string;
+  readAt: number | null;
+  checking?: boolean;
+}) {
+  const locale = useLocale();
+  return (
+    <p className="flex items-center gap-2 border-b border-line px-3.5 py-2.5">
+      {checking ? (
+        <Spinner aria-hidden="true" className="size-3.5 shrink-0" />
+      ) : (
+        <Icon as={Unplug} className="size-3.5 shrink-0 text-warning" />
+      )}
+      <span className="min-w-0 flex-1 truncate text-fg">{text}</span>
+      {readAt === null ? null : (
+        <span className="text-meta text-muted-foreground">
+          {m.web_core_usage_read_at({ time: formatClock(readAt, locale) }, { locale })}
+        </span>
+      )}
+    </p>
+  );
+}
+
+function SignInLines({
+  viewModel,
+  unavailable,
+}: {
+  viewModel: ProviderUsageViewModel;
+  unavailable: boolean;
+}) {
+  const locale = useLocale();
+  const { measured } = partitionProviderUsageRows(viewModel.rows);
+  if (measured.length === 0) {
+    return <p className="px-3.5 py-2.5">{m.web_core_usage_no_reading({}, { locale })}</p>;
+  }
+  return (
+    <div className="flex flex-col gap-2.5 px-3.5 py-3">
+      <p className="text-meta text-muted-foreground">
+        {m.web_core_usage_lowest_limit_of_each_provider({}, { locale })}
+      </p>
+      <ul className="grid grid-cols-[auto_minmax(0,1fr)_auto_4rem_auto] gap-x-2.5 gap-y-2.5">
+        {measured.map(row => (
+          <SignInLine key={row.id} row={row} unavailable={unavailable} />
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export interface ProviderUsageTrayCardProps {
   viewModel: ProviderUsageViewModel | null;
+  /** The sign-in the item shows; with a proxy, the pinned one, explained above the accounts. */
+  reading: ProviderUsageTrayReading | null;
+  /** What that sign-in is called. */
+  name: string;
+  /** The management key is the one thing that is missing to see the accounts of the proxy. */
+  noKey: boolean;
   unavailable: boolean;
 }
 
-/** What the menu bar item says on hover: for each sign-in, the limit that ends first. */
-export function ProviderUsageTrayCard({ viewModel, unavailable }: ProviderUsageTrayCardProps) {
+/**
+ * What the menu bar item says on hover: for each sign-in, the limit that ends first or, with a
+ * proxy, how many accounts of each provider can work now.
+ */
+export function ProviderUsageTrayCard({
+  viewModel,
+  reading,
+  name,
+  noKey,
+  unavailable,
+}: ProviderUsageTrayCardProps) {
   const locale = useLocale();
   if (!viewModel) {
     return <p className="px-3.5 py-2.5">{m.web_core_usage_reading({}, { locale })}</p>;
   }
-  const { measured } = partitionProviderUsageRows(viewModel.rows);
+  const { proxy, readAt } = viewModel;
+  const checking = proxy?.state === "checking";
   return (
     <div
       className="flex w-80 max-w-full flex-col tabular-nums"
       data-slot="provider-usage-tray-card"
     >
       {unavailable ? (
-        <p className="flex items-center gap-2 border-b border-line px-3.5 py-2.5">
-          <Icon as={Unplug} className="size-3.5 shrink-0 text-warning" />
-          <span className="min-w-0 flex-1 truncate text-fg">
-            {m.web_core_daemon_unavailable({}, { locale })}
-          </span>
-          {viewModel.readAt === null ? null : (
-            <span className="text-meta text-muted-foreground">
-              {m.web_core_usage_read_at(
-                { time: formatClock(viewModel.readAt, locale) },
-                { locale }
-              )}
-            </span>
-          )}
-        </p>
+        <StaleLine readAt={readAt} text={m.web_core_daemon_unavailable({}, { locale })} />
       ) : null}
-      {measured.length === 0 ? (
-        <p className="px-3.5 py-2.5">{m.web_core_usage_no_reading({}, { locale })}</p>
+      {proxy && isProxySilent(proxy) && !unavailable ? (
+        <StaleLine
+          checking={checking}
+          readAt={proxy.readAt}
+          text={
+            checking
+              ? m.web_core_usage_proxy_checking({}, { locale })
+              : m.web_core_usage_proxy_does_not_answer({}, { locale })
+          }
+        />
+      ) : null}
+      {proxy ? (
+        <ProviderUsageTrayPools
+          noKey={noKey}
+          name={name}
+          pinned={reading}
+          proxy={proxy}
+          unavailable={unavailable}
+        />
       ) : (
-        <div className="flex flex-col gap-2.5 px-3.5 py-3">
-          <p className="text-meta text-muted-foreground">
-            {m.web_core_usage_lowest_limit_of_each_provider({}, { locale })}
-          </p>
-          <ul className="grid grid-cols-[auto_minmax(0,1fr)_auto_4rem_auto] gap-x-2.5 gap-y-2.5">
-            {measured.map(row => (
-              <SignInLine key={row.id} row={row} unavailable={unavailable} />
-            ))}
-          </ul>
-        </div>
+        <SignInLines unavailable={unavailable} viewModel={viewModel} />
       )}
     </div>
   );

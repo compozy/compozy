@@ -2,7 +2,31 @@
 
 package client
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
+
+// SessionLabelCatalog is a daemon API value.
+type SessionLabelCatalog struct {
+	Revision string              `json:"revision"`
+	Groups   []SessionLabelGroup `json:"groups"`
+	Labels   []SessionLabel      `json:"labels"`
+	Page     *SessionLabelPage   `json:"page,omitzero"`
+}
+
+// SessionLabelEdit is a daemon API value.
+// SessionLabelEdit preserves its custom JSON wire representation.
+type SessionLabelEdit = json.RawMessage
+
+// SessionLabelGroup is a daemon API value.
+type SessionLabelGroup struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	NameKey  string `json:"name_key"`
+	Mode     string `json:"mode"`
+	Position int    `json:"position"`
+}
 
 // SessionLabelPage is a daemon API value.
 type SessionLabelPage struct {
@@ -412,33 +436,3 @@ type SessionProcessKind string
 
 // SessionProcessOutcome is a daemon API value.
 type SessionProcessOutcome string
-
-// SessionProcessPayload is a daemon API value.
-type SessionProcessPayload struct {
-	Attribution SessionProcessAttribution `json:"attribution"`
-	PID         int                       `json:"pid"`
-	PGID        int                       `json:"pgid"`
-	StartedAt   time.Time                 `json:"started_at"`
-	Kind        SessionProcessKind        `json:"kind"`
-	Command     string                    `json:"command"`
-	Argv0       string                    `json:"argv0"`
-	CWD         string                    `json:"cwd"`
-	Ports       []int                     `json:"ports"`
-	AgeSeconds  float64                   `json:"age_seconds"`
-	CPUPercent  *float64                  `json:"cpu_percent,omitempty"`
-	RSSKB       *int64                    `json:"rss_kb,omitempty"`
-	ParentAlive bool                      `json:"parent_alive"`
-	TerminalID  string                    `json:"terminal_id,omitempty"`
-	TreeID      string                    `json:"tree_id,omitempty"`
-}
-
-// SessionProcessPolicy is a daemon API value.
-type SessionProcessPolicy string
-
-// SessionProcessResult is a daemon API value.
-type SessionProcessResult struct {
-	PID       int                   `json:"pid"`
-	StartedAt time.Time             `json:"started_at"`
-	Outcome   SessionProcessOutcome `json:"outcome"`
-	Error     string                `json:"error,omitempty"`
-}

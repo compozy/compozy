@@ -6,8 +6,11 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"time"
 )
+
+const maxSwapSecretAttempts = 4
 
 // Service resolves env-backed and vault-backed secret references.
 type Service struct {
@@ -15,6 +18,14 @@ type Service struct {
 	keys      KeyProvider
 	lookupEnv func(string) (string, bool)
 	now       func() time.Time
+	writeMu   sync.Mutex
+}
+
+// SecretRollback captures one atomic secret mutation so rollback only reverts the exact stored ciphertext.
+type SecretRollback struct {
+	ref     string
+	prior   *Record
+	written *Record
 }
 
 // Option customizes the vault service.
@@ -75,6 +86,8 @@ func (s *Service) PutSecret(ctx context.Context, ref string, kind string, plaint
 	if err := ValidateSecretRef(normalized); err != nil {
 		return Metadata{}, err
 	}
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
 	normalizedKind := strings.TrimSpace(kind)
 	if normalizedKind == "" {
 		existing, err := s.store.GetVaultSecret(ctx, normalized)
@@ -214,7 +227,156 @@ func (s *Service) DeleteSecret(ctx context.Context, ref string) error {
 	if err := ValidateSecretRef(normalized); err != nil {
 		return err
 	}
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
 	return s.store.DeleteVaultSecret(ctx, normalized)
+}
+
+// SwapSecret atomically updates or deletes ref when its plaintext differs from value and returns a rollback token.
+func (s *Service) SwapSecret(
+	ctx context.Context,
+	ref string,
+	kind string,
+	value string,
+) (*SecretRollback, bool, error) {
+	if ctx == nil {
+		return nil, false, errors.New("vault: swap secret context is required")
+	}
+	normalized := NormalizeRef(ref)
+	if err := ValidateSecretRef(normalized); err != nil {
+		return nil, false, err
+	}
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	for range maxSwapSecretAttempts {
+		if err := ctx.Err(); err != nil {
+			return nil, false, err
+		}
+		prior, priorPlain, err := s.readPriorRecord(ctx, normalized)
+		if err != nil {
+			return nil, false, err
+		}
+		if (prior == nil && value == "") || (prior != nil && priorPlain == value) {
+			return nil, false, nil
+		}
+		next, err := s.buildReplacementRecord(normalized, kind, value, prior)
+		if err != nil {
+			return nil, false, err
+		}
+		swapped, err := s.compareAndSwapRecord(ctx, normalized, prior, next)
+		if err != nil {
+			return nil, false, err
+		}
+		if swapped {
+			return &SecretRollback{ref: normalized, prior: prior, written: next}, true, nil
+		}
+	}
+	return nil, false, errors.New("vault: concurrent secret modification")
+}
+
+// RevertSecret atomically restores a prior secret only when the stored ciphertext still matches rb.written.
+func (s *Service) RevertSecret(ctx context.Context, rb *SecretRollback) (bool, error) {
+	if rb == nil {
+		return false, nil
+	}
+	if ctx == nil {
+		return false, errors.New("vault: revert secret context is required")
+	}
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	return s.compareAndSwapRecord(ctx, rb.ref, rb.written, rb.prior)
+}
+
+func (s *Service) readPriorRecord(ctx context.Context, normalized string) (*Record, string, error) {
+	record, err := s.store.GetVaultSecret(ctx, normalized)
+	if errors.Is(err, ErrSecretNotFound) {
+		return nil, "", nil
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	identity, err := newCiphertextIdentity(normalized, record.Kind)
+	if err != nil {
+		return nil, "", err
+	}
+	key, err := s.keys.Key()
+	if err != nil {
+		return nil, "", err
+	}
+	plain, err := decryptValue(key, record.EncryptedValue, identity)
+	if err != nil {
+		return nil, "", err
+	}
+	return &record, plain, nil
+}
+
+func (s *Service) buildReplacementRecord(
+	normalized string,
+	kind string,
+	value string,
+	prior *Record,
+) (*Record, error) {
+	if value == "" {
+		return nil, nil
+	}
+	normalizedKind := strings.TrimSpace(kind)
+	if normalizedKind == "" && prior != nil {
+		normalizedKind = prior.Kind
+	}
+	key, err := s.keys.Key()
+	if err != nil {
+		return nil, err
+	}
+	identity, err := newCiphertextIdentity(normalized, normalizedKind)
+	if err != nil {
+		return nil, err
+	}
+	encrypted, err := encryptValue(key, value, identity)
+	if err != nil {
+		return nil, err
+	}
+	now := s.now()
+	return &Record{
+		Ref:            normalized,
+		Kind:           normalizedKind,
+		EncryptedValue: encrypted,
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}, nil
+}
+
+func (s *Service) compareAndSwapRecord(
+	ctx context.Context,
+	normalized string,
+	expected *Record,
+	replacement *Record,
+) (bool, error) {
+	if cs, ok := s.store.(ConditionalStore); ok {
+		return cs.CompareAndSwapVaultSecret(ctx, normalized, expected, replacement)
+	}
+	current, err := s.store.GetVaultSecret(ctx, normalized)
+	switch {
+	case errors.Is(err, ErrSecretNotFound):
+		if expected != nil {
+			return false, nil
+		}
+	case err != nil:
+		return false, err
+	default:
+		if expected == nil || current.EncryptedValue != expected.EncryptedValue {
+			return false, nil
+		}
+	}
+	if replacement == nil {
+		if err := s.store.DeleteVaultSecret(ctx, normalized); err != nil && !errors.Is(err, ErrSecretNotFound) {
+			return false, err
+		}
+		return true, nil
+	}
+	if err := s.store.PutVaultSecret(ctx, *replacement); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func metadataForRecord(record Record) Metadata {

@@ -35,10 +35,11 @@ const (
 // providerLimitRoute identifies the account and the model that a provider limits. Another model or
 // another credential of the same provider can still accept work.
 type providerLimitRoute struct {
-	profileID string
-	provider  string
-	launch    string
-	model     string
+	profileID  string
+	provider   string
+	launch     string
+	proxyRoute string
+	model      string
 }
 
 type providerLimit struct {
@@ -63,9 +64,13 @@ func (s *Session) turnProviderRoute(turnID string) providerLimitRoute {
 	runtime := s.promptRuntimeForEventTurn(turnID)
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	proxyRoute := s.providerProxyRouteID
+	if s.process != nil {
+		proxyRoute = s.process.ProviderRouteIdentity()
+	}
 	return providerLimitRoute{
 		profileID: s.ProfileID, provider: runtime.Provider,
-		launch: s.providerRoute.LaunchFingerprint(), model: runtime.Model,
+		launch: s.providerRoute.LaunchFingerprint(), proxyRoute: proxyRoute, model: runtime.Model,
 	}
 }
 
@@ -268,7 +273,7 @@ func (m *Manager) sessionProviderLimit(session *Session) (time.Time, bool) {
 	if session.isInternalRole() {
 		return time.Time{}, false
 	}
-	route, known := session.nextProviderRoute()
+	route, known := m.nextProviderRouteForSession(session)
 	if !known {
 		return time.Time{}, false
 	}
@@ -285,7 +290,7 @@ func (m *Manager) sessionProviderLimit(session *Session) (time.Time, bool) {
 // awaitProviderReset registers a session whose wakes wait for the provider. It returns false when the
 // route opened in the meantime, so the caller must select again.
 func (m *Manager) awaitProviderReset(session *Session) bool {
-	route, known := session.nextProviderRoute()
+	route, known := m.nextProviderRouteForSession(session)
 	if !known {
 		return false
 	}
@@ -298,6 +303,17 @@ func (m *Manager) awaitProviderReset(session *Session) bool {
 	}
 	limit.waiting[session.ID] = struct{}{}
 	return true
+}
+
+func (m *Manager) nextProviderRouteForSession(session *Session) (providerLimitRoute, bool) {
+	route, known := session.nextProviderRoute()
+	if !known {
+		return providerLimitRoute{}, false
+	}
+	if m != nil && m.providerProxy != nil {
+		route.proxyRoute = m.currentProviderProxyRouteID(route.provider)
+	}
+	return route, true
 }
 
 // wakeReadInterval returns the longest pause between two reads of a queued wake.

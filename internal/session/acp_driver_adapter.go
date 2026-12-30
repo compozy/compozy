@@ -176,3 +176,48 @@ func (a *ACPDriverAdapter) Kill(ctx context.Context, proc *AgentProcess) error {
 	}
 	return a.driver.Kill(ctx, native)
 }
+
+func wrapACPProcess(proc *acp.AgentProcess) *AgentProcess {
+	if proc == nil {
+		return nil
+	}
+
+	return &AgentProcess{
+		PID:                 proc.PID,
+		AgentName:           proc.AgentName,
+		Command:             proc.Command,
+		Args:                append([]string(nil), proc.Args...),
+		Cwd:                 proc.Cwd,
+		SessionID:           proc.SessionID,
+		caps:                proc.CapsSnapshot(),
+		StartedAt:           proc.StartedAt,
+		KernelToken:         proc.KernelToken,
+		providerRouteID:     proc.ProviderRouteIdentity(),
+		done:                proc.Done(),
+		waitFn:              proc.Wait,
+		stderrFn:            proc.Stderr,
+		exitStatusFn:        proc.ExitStatus,
+		healthStateFn:       proc.HealthState,
+		capsSnapshotFn:      proc.CapsSnapshot,
+		capsSnapshotOwned:   true,
+		commandsSnapshotFn:  proc.LatestAdvertisedCommands,
+		pendingPermissionFn: proc.HasPendingPermission,
+		approvePermissionFn: func(ctx context.Context, req acp.ApproveRequest) error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			return proc.ResolvePermission(req)
+		},
+		requestPermissionFn: func(
+			ctx context.Context,
+			req acp.RequestPermissionRequest,
+		) (acp.RequestPermissionResponse, error) {
+			if err := ctx.Err(); err != nil {
+				return acp.RequestPermissionResponse{}, err
+			}
+			return proc.RequestPermission(ctx, req)
+		},
+		toolHostFn: proc.ToolHost,
+		native:     proc,
+	}
+}

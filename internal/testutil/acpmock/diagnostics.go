@@ -25,6 +25,10 @@ type DiagnosticsRecord struct {
 	LifecycleEvent    string             `json:"lifecycle_event,omitempty"`
 	MCPServers        []acpsdk.McpServer `json:"mcp_servers,omitempty"`
 	StrictMCPConfig   *bool              `json:"strict_mcp_config,omitzero"`
+	ProviderRouteID   string             `json:"provider_route_id,omitempty"`
+	ProviderRouteType string             `json:"provider_route_type,omitempty"`
+	ProviderRouteURL  string             `json:"provider_route_url,omitempty"`
+	ProviderHeaders   []string           `json:"provider_headers,omitempty"`
 
 	PromptTextDigests []string          `json:"prompt_text_digests,omitempty"`
 	PromptIndex       int               `json:"prompt_index"`

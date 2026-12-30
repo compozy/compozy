@@ -1,9 +1,11 @@
+import * as m from "@compozy/i18n/messages/web_core";
 import { useLocale } from "@compozy/i18n/react";
-import { TriangleAlert } from "@compozy/ui/icons";
+import { Pin, TriangleAlert } from "@compozy/ui/icons";
 
-import { Button, cn, KindIcon, providerKindIconRegistry, Spinner } from "@compozy/ui";
+import { Button, cn, Icon, KindIcon, providerKindIconRegistry, Spinner } from "@compozy/ui";
 
-import { describeProviderUsageStatus, type ProviderUsageRowAction } from "../lib/status";
+import { describeProviderUsageRow } from "../lib/account-status";
+import type { ProviderUsageRowAction } from "../lib/status";
 import { signInName, type ProviderUsageRowModel } from "../lib/view-model";
 
 export interface ProviderUsageBlockedRowProps {
@@ -15,6 +17,8 @@ export interface ProviderUsageBlockedRowProps {
   /** Absent while nothing can act: the reason stays and its button goes. */
   onAction?: (providerId: string, action: ProviderUsageRowAction) => void;
   pending?: boolean;
+  /** Only says so: the options menu of the panel has the action. */
+  pinned?: boolean;
   className?: string;
 }
 
@@ -27,11 +31,12 @@ export function ProviderUsageBlockedRow({
   remoteClient,
   onAction,
   pending = false,
+  pinned = false,
   className,
 }: ProviderUsageBlockedRowProps) {
   const locale = useLocale();
   const { target } = row;
-  const status = describeProviderUsageStatus(target, { now, isMacHost, remoteClient }, locale);
+  const status = describeProviderUsageRow(row, { now, isMacHost, remoteClient }, locale);
   if (!status) return null;
   const { action, note, text, warn } = status;
   const shownName = name ?? signInName(row);
@@ -51,7 +56,20 @@ export function ProviderUsageBlockedRow({
         tone="default"
       />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="truncate text-body font-medium text-fg">{shownName}</span>
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className="truncate text-body font-medium text-fg">{shownName}</span>
+          {pinned ? (
+            <>
+              <Icon
+                aria-hidden="true"
+                as={Pin}
+                className="size-3 text-muted-foreground"
+                data-slot="provider-usage-pin"
+              />
+              <span className="sr-only">{m.web_core_usage_pinned({}, { locale })}</span>
+            </>
+          ) : null}
+        </span>
         <span className="flex min-w-0 items-start gap-1 text-meta text-pretty text-muted-foreground">
           {warn ? (
             <TriangleAlert aria-hidden="true" className="mt-0.5 size-3 shrink-0 text-warning" />

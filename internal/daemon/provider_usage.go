@@ -34,7 +34,9 @@ type providerUsageRuntime struct {
 }
 
 func (d *Daemon) bootProviderUsage(ctx context.Context, state *bootState, cleanup *bootCleanup) error {
-	state.providerProxy = d.newProviderProxy(state)
+	if state.providerProxy == nil {
+		state.providerProxy = d.newProviderProxy(state)
+	}
 	registry := providerUsageCollectors(d.now, state.providerProxy, state.cfg.ProviderUsage.RefreshInterval)
 	resolver := &providerUsageResolver{
 		cfg: config.CloneConfig(&state.cfg), home: d.homePaths, baseEnv: os.Environ(),

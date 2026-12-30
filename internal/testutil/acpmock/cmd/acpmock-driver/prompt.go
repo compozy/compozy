@@ -44,6 +44,9 @@ func (a *mockAgent) Prompt(ctx context.Context, params acpsdk.PromptRequest) (ac
 	if err := a.writeProtocolDiagnostics(acpsdk.AgentMethodSessionPrompt, sessionID, "", ""); err != nil {
 		return acpsdk.PromptResponse{}, err
 	}
+	if err := a.verifyProviderRoute(ctx); err != nil {
+		return acpsdk.PromptResponse{}, err
+	}
 
 	promptMeta, err := decodePromptMeta(params.Meta)
 	if err != nil {

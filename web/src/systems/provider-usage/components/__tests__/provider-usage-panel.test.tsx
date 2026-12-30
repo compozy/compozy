@@ -11,7 +11,9 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { ProviderProxyConnection } from "../../hooks/use-provider-proxy";
 import { PROVIDER_USAGE_CLOCK_INTERVAL_MS } from "../../hooks/use-usage-clock";
+import { withProxyStatus } from "../../lib/proxy-state";
 import { buildProviderUsageViewModel } from "../../lib/view-model";
 import {
   PROVIDER_USAGE_FIXTURE_NOW as NOW,
@@ -28,10 +30,23 @@ import {
   usageWindow,
 } from "../../mocks/fixtures";
 import {
+  claudePoolTarget,
+  hiddenUsageEnvelope,
+  mixedUsageEnvelope,
+  offlinePool,
+  offlineUsageEnvelope,
+  poolAccount,
+  pooledTarget,
+  pooledUsageEnvelope,
+  proxyProblem,
+  proxyStatus,
+  unreadPool,
+} from "../../mocks/proxy-fixtures";
+import {
   DEFAULT_PROVIDER_USAGE_PREFERENCES,
   providerUsagePreferencesStore,
 } from "../../stores/provider-usage-preferences-store";
-import type { ProviderUsageTarget } from "../../types";
+import type { ProviderProxyStatus, ProviderUsageTarget } from "../../types";
 import { ProviderUsagePanel, type ProviderUsagePanelProps } from "../provider-usage-panel";
 import { ProviderUsageTrayItem } from "../provider-usage-tray-item";
 
@@ -41,6 +56,19 @@ const iso = (offsetMs: number) => new Date(NOW + offsetMs).toISOString();
 
 function viewModelOf(targets: ProviderUsageTarget[]) {
   return buildProviderUsageViewModel(usageEnvelope(targets, {}, NOW));
+}
+
+/** A usage read with what the daemon says of the proxy itself. */
+function viewModelWith(
+  envelope: Parameters<typeof buildProviderUsageViewModel>[0],
+  status: Partial<ProviderProxyStatus>,
+  checking = false
+) {
+  return withProxyStatus(buildProviderUsageViewModel(envelope), {
+    status: proxyStatus(status),
+    reading: false,
+    checking,
+  });
 }
 
 function trayViewModel(target: ProviderUsageTarget, used_percent: number) {
@@ -94,6 +122,33 @@ function rowOrder(): Array<string | null> {
   return [...document.querySelectorAll("[data-slot=provider-usage-row]")].map(element =>
     element.getAttribute("data-provider")
   );
+}
+
+/** The row of one account of the proxy: its provider has more than one. */
+function account(id: string): HTMLElement {
+  const element = document.querySelector<HTMLElement>(`[data-row="${id}"]`);
+  if (!element) throw new Error(`no row for ${id}`);
+  return element;
+}
+
+function accountTrigger(id: string): HTMLElement {
+  const [button] = within(account(id)).getAllByRole("button");
+  if (!button) throw new Error(`${id} does not open`);
+  return button;
+}
+
+function proxyConnection(
+  overrides: Partial<ProviderProxyConnection> = {}
+): ProviderProxyConnection {
+  return {
+    connected: true,
+    hasManagementKey: true,
+    pageUrl: "http://127.0.0.1:8317/management.html",
+    check: vi.fn(),
+    checking: false,
+    reread: vi.fn(),
+    ...overrides,
+  };
 }
 
 const setup = () => userEvent.setup();
@@ -194,6 +249,371 @@ describe("Provider usage components", () => {
       expect(lines[1]).toHaveTextContent(/OpenRouter.*\$8\.10 left/);
       rerender(<ProviderUsageTrayItem panelOpen viewModel={viewModel} />);
       await waitFor(() => expect(screen.queryByText("Lowest limit of each provider")).toBeNull());
+    });
+
+    it("Should count the accounts of the proxy, and name the provider behind the warning", () => {
+      render(
+        <ProviderUsageTrayItem
+          panelOpen={false}
+          viewModel={buildProviderUsageViewModel(pooledUsageEnvelope({}, NOW))}
+        />
+      );
+      const button = screen.getByRole("button", {
+        name: "Usage, 3 of 6 accounts available, Codex, None available · first returns in 1h 13m",
+      });
+      expect(button).toHaveTextContent("3/6");
+      expect(button.querySelector("[data-slot=provider-usage-tray-warning]")).not.toBeNull();
+    });
+
+    it("Should say that the proxy is offline, or that its accounts are not visible", () => {
+      const { rerender } = render(
+        <ProviderUsageTrayItem
+          panelOpen={false}
+          viewModel={buildProviderUsageViewModel(offlineUsageEnvelope(NOW))}
+        />
+      );
+      const offline = screen.getByRole("button", {
+        name: "Usage, proxy offline, 3 of 6 accounts available",
+      });
+      expect(offline).toHaveAttribute("data-stale", "true");
+      rerender(
+        <ProviderUsageTrayItem
+          panelOpen={false}
+          viewModel={buildProviderUsageViewModel(hiddenUsageEnvelope("no-key", NOW))}
+        />
+      );
+      expect(
+        screen.getByRole("button", { name: "Usage, accounts are not visible" })
+      ).not.toHaveTextContent(/\d/);
+    });
+
+    it("Should say that the proxy is checked, without the warning of an offline one", async () => {
+      const user = setup();
+      providerUsagePreferencesStore.trigger.changed({
+        profile: "default",
+        patch: { pinnedId: "acc_mira", namesHidden: true },
+      });
+      const viewModel = viewModelWith(offlineUsageEnvelope(NOW), { state: "checking" });
+      const item = (locale: "en" | "pt-BR") => (
+        <LocaleProvider locale={locale}>
+          <ProviderUsageTrayItem panelOpen={false} viewModel={viewModel} />
+        </LocaleProvider>
+      );
+      const { rerender } = render(item("en"));
+      const button = screen.getByRole("button", {
+        name: "Usage, checking the proxy, Claude 1, Weekly 39% left",
+      });
+      expect(button.querySelector("[data-slot=provider-usage-tray-warning]")).toBeNull();
+      await user.tab();
+      expect(await screen.findByText("Checking the proxy")).toBeInTheDocument();
+      expect(screen.queryByText("The proxy does not answer")).toBeNull();
+      rerender(item("pt-BR"));
+      expect(screen.getByRole("button")).toHaveAccessibleName(/^Uso, verificando o proxy, /);
+    });
+
+    it("Should explain the pinned account, then the accounts of each provider, on focus", async () => {
+      const user = setup();
+      providerUsagePreferencesStore.trigger.changed({
+        profile: "default",
+        patch: { pinnedId: "acc_mira", namesHidden: true },
+      });
+      render(
+        <ProviderUsageTrayItem
+          panelOpen={false}
+          viewModel={buildProviderUsageViewModel(mixedUsageEnvelope(NOW))}
+        />
+      );
+      // The item never shows a login that the operator hid.
+      expect(screen.getByRole("button")).toHaveAccessibleName(/^Usage, Claude 1, Weekly 39% left/);
+      await user.tab();
+      const title = await screen.findByText("Accounts available");
+      const card = title.closest<HTMLElement>("[data-slot=provider-usage-tray-card]");
+      if (!card) throw new Error("no card");
+      expect(card).toHaveTextContent(/Claude 1.*39%.*Weekly.*Resets in 3d/);
+      expect(card).toHaveTextContent("Accounts available3 of 6");
+      const lines = within(card).getAllByRole("listitem");
+      expect(lines.map(line => line.textContent)).toEqual(["Claude3 of 4", "CodexBack in 1h 13m"]);
+      expect(
+        lines[0]?.querySelectorAll("[data-slot=provider-usage-account-mark].bg-success")
+      ).toHaveLength(3);
+    });
+  });
+
+  describe("ProviderUsagePanel with the provider proxy (UT-025)", () => {
+    const mixed = buildProviderUsageViewModel(mixedUsageEnvelope(NOW));
+    const offline = buildProviderUsageViewModel(offlineUsageEnvelope(NOW));
+
+    it("Should list each account under its provider, with the direct sign-ins last", () => {
+      renderPanel({ viewModel: mixed });
+      expect(
+        screen.getAllByRole("heading", { level: 3 }).map(heading => heading.textContent)
+      ).toEqual([
+        "Claude·3 of 4 available",
+        "Codex·None available · first returns in 1h 13m",
+        "Claude·Direct sign-in",
+        "OpenRouter·Direct sign-in",
+      ]);
+      expect(screen.getByRole("tab", { name: /^Claude/ })).toHaveTextContent("7");
+      expect(accountTrigger("acc_mira")).toHaveAccessibleName(
+        "mira@studio.example, Claude, Max 20x, Weekly 39% left, resets in 3d"
+      );
+      expect(within(account("acc_noor")).getByText("<1%")).toBeInTheDocument();
+      expect(within(account("acc_theo")).getByText("Back in 41m")).toBeInTheDocument();
+      expect(within(account("acc_june")).getByText("No weekly window")).toBeInTheDocument();
+      // The state of an account without numbers is the only thing its row says.
+      expect(accountTrigger("acc_omar")).toHaveAccessibleName(
+        "omar@studio.example, Claude, Sign in again in the proxy"
+      );
+      expect(within(account("acc_omar")).queryByText("No reading")).toBeNull();
+      expect(screen.getByRole("status")).toHaveTextContent("2 need attention");
+    });
+
+    it("Should open an account with its limits, money and last reading", async () => {
+      const user = setup();
+      const { onAction } = renderPanel({ viewModel: mixed });
+      await user.click(accountTrigger("acc_mira"));
+      const detail = within(account("acc_mira"));
+      expect(within(detail.getByRole("list")).getAllByRole("listitem")).toHaveLength(3);
+      const facts = detail
+        .getAllByRole("term")
+        .map(term => `${term.textContent}: ${term.nextElementSibling?.textContent}`);
+      expect(facts).toEqual([
+        "Extra usage: $12.40 of $50.00",
+        expect.stringMatching(/^Last reading: \d{2}:\d{2}$/),
+      ]);
+      await user.click(detail.getByRole("button", { name: "Refresh, mira@studio.example" }));
+      expect(onAction).toHaveBeenCalledWith("claude", "refresh");
+
+      await user.click(accountTrigger("acc_omar"));
+      expect(
+        within(account("acc_omar")).getByText(
+          "The proxy lost the sign-in of this account. Sign in again there to use it."
+        )
+      ).toBeInTheDocument();
+      expect(within(account("acc_omar")).getByText("Never")).toBeInTheDocument();
+    });
+
+    it("Should keep the last numbers of an offline proxy, and the direct actions", async () => {
+      const user = setup();
+      const connection = proxyConnection({ connected: false });
+      const { onAction, update } = renderPanel({ connection, viewModel: offline });
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        /^The proxy does not answerNew sessions cannot start with its providers\. These numbers are from \d{2}:\d{2}\.Check again$/
+      );
+      expect(screen.getByRole("status")).toHaveTextContent("Offline · last known data");
+      expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
+      expect(account("acc_mira")).toHaveAttribute("data-stale", "true");
+      expect(account("claude-work")).not.toHaveAttribute("data-stale");
+
+      await user.click(accountTrigger("acc_mira"));
+      expect(within(account("acc_mira")).queryByRole("button", { name: /^Refresh/ })).toBeNull();
+      await user.click(accountTrigger("claude-work"));
+      await user.click(
+        within(account("claude-work")).getByRole("button", { name: /^Refresh, team@/ })
+      );
+      expect(onAction).toHaveBeenCalledWith("claude-work", "refresh");
+
+      await user.click(screen.getByRole("button", { name: "Check again" }));
+      expect(connection.check).toHaveBeenCalledTimes(1);
+      // Without the daemon there is no news of the proxy.
+      update({ daemonUnavailable: true });
+      expect(screen.getByRole("alert")).toHaveTextContent("CompozyOS unavailable");
+    });
+
+    it("Should show a check apart from an offline proxy, and keep the numbers", async () => {
+      const user = setup();
+      const connection = proxyConnection({ connected: false });
+      const checking = viewModelWith(offlineUsageEnvelope(NOW), { state: "checking" });
+      const { update } = renderPanel({ connection, viewModel: checking });
+      const notice = () => screen.getByText("Checking the proxy").closest("[role=status]");
+      expect(notice()).toHaveTextContent(
+        /^Checking the proxyThese numbers are from \d{2}:\d{2}\.Check again$/
+      );
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.queryByText("Offline · last known data")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
+      expect(account("acc_mira")).toHaveTextContent("39%");
+      await user.click(screen.getByRole("button", { name: "Check again" }));
+      expect(connection.check).toHaveBeenCalledTimes(1);
+
+      // The check that the operator started keeps the button in its place, and it cannot run twice.
+      update({
+        connection: { ...connection, checking: true },
+        viewModel: viewModelWith(offlineUsageEnvelope(NOW), { state: "unreachable" }, true),
+      });
+      expect(notice()).not.toBeNull();
+      expect(screen.getByRole("button", { name: "Check again" })).toBeDisabled();
+
+      update({
+        connection,
+        viewModel: viewModelWith(offlineUsageEnvelope(NOW), { state: "unreachable" }),
+      });
+      expect(screen.getByRole("alert")).toHaveTextContent(/^The proxy does not answer/);
+    });
+
+    it("Should claim no time for an offline proxy that was never read", () => {
+      renderPanel({ viewModel: viewModelOf([unreadPool(claudePoolTarget(NOW), "offline")]) });
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        /New sessions cannot start with its providers\.$/
+      );
+      expect(screen.queryByRole("tablist")).toBeNull();
+      expect(screen.queryByText("Offline · last known data")).toBeNull();
+    });
+
+    it("Should ask for the management key and keep the direct sign-ins", async () => {
+      const user = setup();
+      const onOpenProxySettings = vi.fn();
+      const onAddManagementKey = vi.fn();
+      renderPanel({
+        connection: proxyConnection({ hasManagementKey: false }),
+        onAddManagementKey,
+        onOpenProxySettings,
+        viewModel: buildProviderUsageViewModel(hiddenUsageEnvelope("no-key", NOW)),
+      });
+      expect(screen.getByText("Accounts are not visible")).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          "Sessions already use the proxy. CompozyOS needs its management key to show accounts and limits."
+        )
+      ).toBeInTheDocument();
+      expect(rowOrder()).toEqual(["claude-work", "openrouter"]);
+      expect(screen.queryByRole("tablist")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Search accounts" })).toBeNull();
+      expect(screen.getByRole("status")).toHaveTextContent("Proxy connected");
+      await user.click(screen.getByRole("button", { name: "Add management key" }));
+      expect(onAddManagementKey).toHaveBeenCalledTimes(1);
+      expect(onOpenProxySettings).not.toHaveBeenCalled();
+      await user.click(screen.getByRole("button", { name: "Usage options" }));
+      expect(
+        await screen.findByRole("menuitemcheckbox", { name: "Hide account names" })
+      ).toHaveAttribute("aria-disabled", "true");
+      await user.click(screen.getByRole("menuitem", { name: "Provider proxy settings" }));
+      expect(onOpenProxySettings).toHaveBeenCalledTimes(1);
+    });
+
+    it("Should give a remote client the reasons without the steps of the local operator", () => {
+      const remote = {
+        connection: proxyConnection({ check: null, hasManagementKey: false, pageUrl: null }),
+        onOpenProxySettings: vi.fn(),
+        onAddManagementKey: vi.fn(),
+        remoteClient: true,
+      };
+      const { update } = renderPanel({ ...remote, viewModel: offline });
+      expect(screen.getByRole("alert")).toHaveTextContent("The proxy does not answer");
+      expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
+      expect(screen.queryByRole("link", { name: "Open proxy" })).toBeNull();
+      update({ viewModel: buildProviderUsageViewModel(hiddenUsageEnvelope("no-key", NOW)) });
+      expect(screen.getByText("Accounts are not visible")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Add management key" })).toBeNull();
+    });
+
+    it("Should give the daemon's reason when the key is there but the accounts are not", () => {
+      renderPanel({
+        connection: proxyConnection({ connected: false }),
+        onOpenProxySettings: vi.fn(),
+        viewModel: buildProviderUsageViewModel(hiddenUsageEnvelope("key-refused", NOW)),
+      });
+      expect(screen.getByText(/^The provider proxy refused the management key\./)).toBeVisible();
+      expect(screen.getByRole("button", { name: "Provider proxy settings" })).toBeInTheDocument();
+      expect(screen.queryByText("Proxy connected")).toBeNull();
+    });
+
+    it.each([
+      [
+        "management_key_refused",
+        "The provider proxy refused the management key. CompozyOS will not try again until you change it.",
+        "O proxy dos provedores recusou a chave de gerenciamento. O CompozyOS só tentará novamente quando você mudar a chave.",
+      ],
+      [
+        "client_key_refused",
+        "The provider proxy refused the client key.",
+        "O proxy dos provedores recusou a chave do cliente.",
+      ],
+      [
+        "update_required",
+        "This CLIProxyAPI version has no v8 management API.",
+        "Esta versão do CLIProxyAPI não tem a API de gerenciamento v8.",
+      ],
+    ] as const)(
+      "Should say why the accounts are hidden in the operator's language (%s)",
+      (state, english, portuguese) => {
+        // The key can be missing too, but it is not what stops the proxy.
+        const connection = proxyConnection({ connected: false, hasManagementKey: false });
+        const panel = (locale: "en" | "pt-BR", message = english as string) => (
+          <LocaleProvider locale={locale}>
+            <ProviderUsagePanel
+              connection={connection}
+              isMacHost
+              title="Usage"
+              viewModel={viewModelWith(
+                hiddenUsageEnvelope("key-refused", NOW),
+                proxyProblem(state, message)
+              )}
+            />
+          </LocaleProvider>
+        );
+        const { rerender } = render(panel("en"));
+        expect(screen.getByText(english)).toBeInTheDocument();
+        // The code decides, so the sentence stays the operator's when the daemon changes its own.
+        rerender(panel("pt-BR", "Reworded by a later daemon."));
+        expect(screen.getByText(portuguese)).toBeInTheDocument();
+      }
+    );
+
+    it("Should link to the page of the proxy only when this client can open it", () => {
+      const { update } = renderPanel({ connection: proxyConnection(), viewModel: mixed });
+      const link = screen.getByRole("link", { name: "Open proxy" });
+      expect(link).toHaveAttribute("href", "http://127.0.0.1:8317/management.html");
+      expect(link).toHaveAttribute("target", "_blank");
+      update({ connection: proxyConnection({ pageUrl: null }) });
+      expect(screen.queryByRole("link", { name: "Open proxy" })).toBeNull();
+      update({ viewModel: viewModelOf([codexOkTarget(NOW)]) });
+      expect(screen.queryByRole("link", { name: "Open proxy" })).toBeNull();
+    });
+
+    it("Should keep 50 accounts in one list that a search can narrow", async () => {
+      const user = setup();
+      renderPanel({
+        viewModel: viewModelOf([
+          offlinePool(
+            pooledTarget({
+              provider_id: "claude",
+              provider_name: "Claude",
+              pool: {
+                state: "open",
+                accounts_total: 50,
+                accounts_available: 50,
+                reopens_at: null,
+              },
+              accounts: Array.from({ length: 50 }, (_, index) =>
+                poolAccount({ id: `acc_${index}`, label: `person-${index}@studio.example` })
+              ),
+            })
+          ),
+        ]),
+      });
+      expect(rowOrder()).toHaveLength(50);
+      await user.click(screen.getByRole("button", { name: "Search accounts" }));
+      await user.type(screen.getByRole("textbox", { name: "Search accounts" }), "person-37");
+      expect(rowOrder()).toHaveLength(1);
+      expect(screen.getByRole("heading", { level: 3 })).toHaveTextContent("50 of 50 available");
+    });
+
+    it("Should speak the operator's language about the proxy", () => {
+      render(
+        <LocaleProvider locale="pt-BR">
+          <ProviderUsagePanel
+            connection={proxyConnection()}
+            isMacHost
+            title="Uso"
+            viewModel={offline}
+          />
+        </LocaleProvider>
+      );
+      expect(screen.getByRole("alert")).toHaveTextContent(/^O proxy não responde/);
+      expect(screen.getByRole("button", { name: "Verificar de novo" })).toBeInTheDocument();
+      expect(screen.getByRole("status")).toHaveTextContent("Offline · últimos dados conhecidos");
+      expect(screen.getAllByText("Login direto")).toHaveLength(2);
     });
   });
 
@@ -639,6 +1059,30 @@ describe("Provider usage components", () => {
       );
     });
 
+    it("Should keep an open search and give the reason when its last row leaves", async () => {
+      const user = setup();
+      const { unsupported } = statusTargets(NOW);
+      const { update } = renderPanel({ viewModel: viewModelOf([codexOkTarget(NOW), unsupported]) });
+      await user.click(screen.getByRole("button", { name: "Search accounts" }));
+      await user.type(screen.getByRole("textbox", { name: "Search accounts" }), "codex");
+      expect(screen.queryByRole("button", { name: "1 provider without usage data" })).toBeNull();
+
+      const codex = { ...unsupported, provider_id: "codex", provider_name: "Codex" };
+      update({ viewModel: viewModelOf([codex, unsupported]) });
+      const field = screen.getByRole("textbox", { name: "Search accounts" });
+      expect(field).toHaveValue("codex");
+      expect(field).toHaveFocus();
+      expect(
+        screen.getByRole("button", { name: "2 providers without usage data" })
+      ).toBeInTheDocument();
+
+      await user.keyboard("{Escape}");
+      expect(screen.queryByRole("textbox")).toBeNull();
+      await waitFor(() => expect(screen.getByRole("button", { name: "Refresh" })).toHaveFocus());
+      update({ viewModel: viewModelOf([codexOkTarget(NOW), claudeOkTarget(NOW)]) });
+      expect(rowOrder()).toEqual(["codex", "claude"]);
+    });
+
     it("Should change the period of every row", async () => {
       const user = setup();
       renderPanel();
@@ -664,6 +1108,39 @@ describe("Provider usage components", () => {
       await user.click(screen.getByRole("button", { name: "Unpin" }));
       expect(rowOrder()).toEqual(["claude", "claude-work"]);
       expect(screen.getByRole("button", { name: "Usage, no numbers" })).toBeInTheDocument();
+    });
+
+    it("Should unpin a sign-in that cannot be read from the menu, not from its row", async () => {
+      const user = setup();
+      const { needsConsent } = statusTargets(NOW);
+      providerUsagePreferencesStore.trigger.changed({
+        profile: "default",
+        patch: { pinnedId: needsConsent.provider_id },
+      });
+      const openMenu = async () => {
+        await user.click(screen.getByRole("button", { name: "Usage options" }));
+        await screen.findByRole("menuitemcheckbox", { name: "Hide account names" });
+      };
+      const { update } = renderPanel({
+        viewModel: viewModelOf([{ ...claudeOkTarget(NOW), provider_id: needsConsent.provider_id }]),
+      });
+      await openMenu();
+      // A row that opens has its own Unpin.
+      expect(screen.queryByRole("menuitem", { name: /^Unpin/ })).toBeNull();
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+
+      update({ viewModel: viewModelOf([needsConsent]) });
+      const blocked = row(needsConsent.provider_id);
+      expect(within(blocked).getByText("Pinned")).toBeInTheDocument();
+      expect(within(blocked).getAllByRole("button")).toHaveLength(1);
+      await openMenu();
+      await user.click(screen.getByRole("menuitem", { name: "Unpin, Claude" }));
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      expect(within(row(needsConsent.provider_id)).queryByText("Pinned")).toBeNull();
+      expect(
+        providerUsagePreferencesStore.getSnapshot().context.byProfile.default?.pinnedId
+      ).toBeNull();
     });
 
     it("Should hide every login and sort by the next reset from the menu", async () => {
@@ -697,7 +1174,14 @@ describe("Provider usage components", () => {
       await user.keyboard("{Meta>}r{/Meta}");
       expect(onRefresh).toHaveBeenCalledTimes(1);
       await user.keyboard("{Control>}f{/Control}");
-      expect(screen.getByRole("textbox", { name: "Search accounts" })).toHaveFocus();
+      const field = screen.getByRole("textbox", { name: "Search accounts" });
+      expect(field).toHaveFocus();
+      await user.type(field, "codex");
+      await user.click(trigger("codex"));
+      expect(field).not.toHaveFocus();
+      await user.keyboard("{Control>}f{/Control}");
+      expect(field).toHaveFocus();
+      expect(field).toHaveValue("codex");
     });
   });
 

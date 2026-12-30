@@ -4,43 +4,6 @@ package client
 
 import "time"
 
-// PromptOriginMeta is a daemon API value.
-type PromptOriginMeta struct {
-	ComputerID       string `json:"computer_id,omitempty"`
-	ComputerName     string `json:"computer_name,omitempty"`
-	ProfileID        string `json:"profile_id,omitempty"`
-	Provenance       string `json:"provenance,omitempty"`
-	Kind             string `json:"kind"`
-	SessionID        string `json:"session_id"`
-	WorkspaceID      string `json:"workspace_id"`
-	AgentName        string `json:"agent_name,omitempty"`
-	TitleAtSend      string `json:"title_at_send,omitempty"`
-	Hop              int    `json:"hop"`
-	NotifyOnComplete bool   `json:"notify_on_complete,omitempty"`
-	ReplyWatchID     string `json:"reply_watch_id,omitempty"`
-	InReplyTo        string `json:"in_reply_to,omitempty"`
-}
-
-// PromptRuntimeSelectionPayload is a daemon API value.
-type PromptRuntimeSelectionPayload struct {
-	Provider        string                    `json:"provider"`
-	Model           string                    `json:"model,omitempty"`
-	ReasoningEffort Effort                    `json:"reasoning_effort,omitempty"`
-	Speed           Speed                     `json:"speed,omitempty"`
-	ACPOptions      []AgentACPOptionSelection `json:"acp_options,omitempty"`
-}
-
-// ProposalDisposition is a daemon API value.
-type ProposalDisposition struct {
-	InstanceID    string                   `json:"instance_id"`
-	ReportID      string                   `json:"report_id"`
-	ProposalIndex int                      `json:"proposal_index"`
-	State         ProposalDispositionState `json:"state"`
-	SnoozedUntil  *time.Time               `json:"snoozed_until,omitempty"`
-	Actor         string                   `json:"actor"`
-	UpdatedAt     time.Time                `json:"updated_at"`
-}
-
 // ProposalDispositionState is a daemon API value.
 type ProposalDispositionState string
 
@@ -250,6 +213,73 @@ type ProviderModelStatusResponse struct {
 	Sources []ModelCatalogSourceStatusPayload `json:"sources"`
 }
 
+// ProviderProxyConnectRequest is a daemon API value.
+type ProviderProxyConnectRequest struct {
+	BaseURL       string            `json:"base_url"`
+	ClientKey     string            `json:"client_key,omitempty"`
+	ManagementKey string            `json:"management_key,omitempty"`
+	KeysFromVault bool              `json:"keys_from_vault,omitempty"`
+	Providers     map[string]string `json:"providers,omitempty"`
+}
+
+// ProviderProxyPatch is a daemon API value.
+type ProviderProxyPatch struct {
+	Enabled         *bool             `json:"enabled,omitempty"`
+	Providers       map[string]string `json:"providers,omitempty"`
+	RecheckAccounts *bool             `json:"recheck_accounts,omitempty"`
+	ResumeSessions  *bool             `json:"resume_sessions,omitempty"`
+}
+
+// ProviderProxyPool is a daemon API value.
+type ProviderProxyPool struct {
+	Status    ProviderProxyPoolStatus `json:"state"`
+	Total     int                     `json:"accounts_total"`
+	Available int                     `json:"accounts_available"`
+	ReopensAt *time.Time              `json:"reopens_at"`
+}
+
+// ProviderProxyPoolStatus is a daemon API value.
+type ProviderProxyPoolStatus string
+
+// ProviderProxyProblem is a daemon API value.
+type ProviderProxyProblem struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	Action  string `json:"action"`
+}
+
+// ProviderProxyProviderStatus is a daemon API value.
+type ProviderProxyProviderStatus struct {
+	ProviderID      string            `json:"provider_id"`
+	Route           string            `json:"route"`
+	ActiveRoute     string            `json:"active_route"`
+	Pool            ProviderProxyPool `json:"pool"`
+	CommandOverride bool              `json:"command_override"`
+}
+
+// ProviderProxyRecheckStatus is a daemon API value.
+type ProviderProxyRecheckStatus struct {
+	Enabled   bool `json:"enabled"`
+	Available bool `json:"available"`
+}
+
+// ProviderProxyStatus is a daemon API value.
+type ProviderProxyStatus struct {
+	Enabled          bool                          `json:"enabled"`
+	Kind             string                        `json:"kind"`
+	BaseURL          string                        `json:"base_url,omitempty"`
+	State            string                        `json:"state"`
+	Version          string                        `json:"version"`
+	CheckedAt        *time.Time                    `json:"checked_at"`
+	HasClientKey     bool                          `json:"has_client_key"`
+	HasManagementKey bool                          `json:"has_management_key"`
+	Recheck          ProviderProxyRecheckStatus    `json:"recheck"`
+	ResumeSessions   bool                          `json:"resume_sessions"`
+	Warnings         []string                      `json:"warnings"`
+	Providers        []ProviderProxyProviderStatus `json:"providers"`
+	Error            *ProviderProxyProblem         `json:"error"`
+}
+
 // ProviderRecommendedAction is a daemon API value.
 type ProviderRecommendedAction string
 
@@ -258,15 +288,6 @@ type ProviderRuntimeLiveApply string
 
 // ProviderRuntimeStrategy is a daemon API value.
 type ProviderRuntimeStrategy string
-
-// ProviderStatus is a daemon API value.
-type ProviderStatus struct {
-	ProviderID      string `json:"provider_id"`
-	Route           string `json:"route"`
-	ActiveRoute     string `json:"active_route"`
-	Pool            Pool   `json:"pool"`
-	CommandOverride bool   `json:"command_override"`
-}
 
 // ProviderStatusPayload is a daemon API value.
 type ProviderStatusPayload struct {
@@ -424,27 +445,4 @@ type ProviderUsageTraySignal struct {
 	ResetsAt    *time.Time `json:"resets_at"`
 	Severity    string     `json:"severity"`
 	Stale       bool       `json:"stale"`
-}
-
-// ProviderUsageWindow is a daemon API value.
-type ProviderUsageWindow struct {
-	ID              string               `json:"id"`
-	Label           string               `json:"label"`
-	Kind            string               `json:"kind"`
-	DurationSeconds *int64               `json:"duration_seconds"`
-	UsedPercent     *float64             `json:"used_percent"`
-	Used            *ProviderUsageAmount `json:"used"`
-	Limit           *ProviderUsageAmount `json:"limit"`
-	ResetsAt        *time.Time           `json:"resets_at"`
-	ResetText       string               `json:"reset_text"`
-}
-
-// PullRequestState is a daemon API value.
-type PullRequestState string
-
-// PushError is a daemon API value.
-type PushError struct {
-	Code    string    `json:"code"`
-	Message string    `json:"message"`
-	At      time.Time `json:"at"`
 }

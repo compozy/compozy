@@ -138,7 +138,7 @@ func (s *LiveProviderSource) ProfileDiscoveryPreflight(ctx context.Context, prof
 			return err
 		}
 		// Native Codex discovery runs the resolved CLI directly and never starts the ACP launcher.
-		if s.usesNativeCodexDiscovery(provider) {
+		if s.activeProviderRouteIdentity() == "" && s.usesNativeCodexDiscovery(provider) {
 			return nil
 		}
 		return s.resolveDiscoveryExecutable(target.command, env)

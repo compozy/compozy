@@ -7,6 +7,31 @@ import (
 	"time"
 )
 
+// SessionDerivePreviewResponse is a daemon API value.
+type SessionDerivePreviewResponse struct {
+	Branch                  string                   `json:"branch,omitempty"`
+	CodeSource              string                   `json:"code_source,omitempty"`
+	ForkedFromMoved         bool                     `json:"forked_from_moved,omitzero"`
+	UncommittedUnavailable  *bool                    `json:"uncommitted_unavailable,omitzero"`
+	MoveNote                string                   `json:"move_note,omitempty"`
+	MessageCount            int                      `json:"message_count"`
+	SourceMessageCount      int                      `json:"source_message_count"`
+	ReplayBytes             int                      `json:"replay_bytes"`
+	Truncated               bool                     `json:"truncated"`
+	OmittedCount            int                      `json:"omitted_count"`
+	SourceTurnInProgress    bool                     `json:"source_turn_in_progress"`
+	NativeForkPossible      bool                     `json:"native_fork_possible"`
+	NativeForkRefusalReason string                   `json:"native_fork_refusal_reason,omitempty"`
+	Cut                     *SessionDeriveCutPayload `json:"cut,omitzero"`
+	Transcript              SessionTranscriptFences  `json:"transcript"`
+}
+
+// SessionDeriveResponse is a daemon API value.
+type SessionDeriveResponse struct {
+	Session *SessionPayload       `json:"session,omitzero"`
+	Derived SessionDerivedPayload `json:"derived"`
+}
+
 // SessionDerivedPayload is a daemon API value.
 type SessionDerivedPayload struct {
 	Branch                 string `json:"branch,omitempty"`
@@ -420,25 +445,4 @@ type SessionLabelBucket struct {
 	LabelID       *string       `json:"label_id"`
 	Total         int           `json:"total"`
 	ArchivedLabel *SessionLabel `json:"archived_label,omitzero"`
-}
-
-// SessionLabelCatalog is a daemon API value.
-type SessionLabelCatalog struct {
-	Revision string              `json:"revision"`
-	Groups   []SessionLabelGroup `json:"groups"`
-	Labels   []SessionLabel      `json:"labels"`
-	Page     *SessionLabelPage   `json:"page,omitzero"`
-}
-
-// SessionLabelEdit is a daemon API value.
-// SessionLabelEdit preserves its custom JSON wire representation.
-type SessionLabelEdit = json.RawMessage
-
-// SessionLabelGroup is a daemon API value.
-type SessionLabelGroup struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	NameKey  string `json:"name_key"`
-	Mode     string `json:"mode"`
-	Position int    `json:"position"`
 }

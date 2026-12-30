@@ -7,6 +7,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/modelcatalog"
 )
@@ -85,9 +86,13 @@ func (d *Daemon) modelCatalogLiveSources(
 	providers map[string]compozyconfig.ProviderConfig,
 	timeout time.Duration,
 ) ([]modelcatalog.Source, error) {
+	var proxyRoute acp.ProviderRouteSource
+	if state != nil {
+		proxyRoute = daemonProviderRouteSource(state.providerProxy)
+	}
 	return modelcatalog.NewLiveProviderSources(&modelcatalog.LiveProviderSourcesConfig{
 		Providers: providers, HomePaths: d.homePaths, BaseEnv: os.Environ(),
 		SecretResolver: d.modelCatalogSecretResolver(state), DefaultTimeout: timeout,
-		CredentialSlots: newModelCatalogCredentialSlots(state),
+		CredentialSlots: newModelCatalogCredentialSlots(state), ProviderRouteSource: proxyRoute,
 	})
 }

@@ -6,7 +6,8 @@ import type { ProviderUsageAmount, ProviderUsageTarget, ProviderUsageWindow } fr
 
 import { formatDuration, parseTime } from "./format";
 
-const MINUTE_MS = 60_000;
+const SECOND_MS = 1_000;
+const MINUTE_MS = 60 * SECOND_MS;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
 const SESSION_HOURS = 5;
@@ -39,8 +40,18 @@ export interface KnownProviderUsageLimit extends ProviderUsageLimit {
   remaining: number;
 }
 
-/** The daemon's names for a period; the rest of a label names the model or group. */
-const PERIOD_LABELS = new Set(["Session", "Daily", "Weekly", "Monthly"]);
+/**
+ * The daemon's names for a limit of the whole sign-in: a period, the rolling hours of OpenCode, or
+ * "Usage" for another duration. The rest of a label names the model or group.
+ */
+const WHOLE_SIGN_IN_LABELS = new Set([
+  "Session",
+  "Daily",
+  "Weekly",
+  "Monthly",
+  "Rolling (5 hours)",
+  "Usage",
+]);
 
 function periodOfDuration(durationMs: number): ProviderUsageLimitPeriod | null {
   if (durationMs < 20 * HOUR_MS) return "session";
@@ -76,7 +87,7 @@ export function remainingPercent(usedPercent: number | null): number | null {
 export function toProviderUsageLimit(window: ProviderUsageWindow): ProviderUsageLimit {
   const period = limitPeriod(window);
   const words = window.label.split(" · ");
-  const scope = words.filter(word => !PERIOD_LABELS.has(word)).join(" · ");
+  const scope = words.filter(word => !WHOLE_SIGN_IN_LABELS.has(word)).join(" · ");
   return {
     id: window.id,
     scope,
@@ -145,6 +156,11 @@ const longHours = localeFormatter(Intl.NumberFormat, {
   unit: "hour",
   unitDisplay: "long",
 });
+const longSeconds = localeFormatter(Intl.NumberFormat, {
+  style: "unit",
+  unit: "second",
+  unitDisplay: "long",
+});
 
 /** "28%", "<1%" for a rest that is not zero, "Unknown" without a number. */
 export function formatRemaining(remaining: number | null, locale: Locale = getLocale()): string {
@@ -173,6 +189,7 @@ export function sessionPeriodName(locale: Locale): string {
 function sessionName(durationMs: number | null, locale: Locale): string {
   if (durationMs === null) return m.web_core_usage_session({}, { locale });
   if (durationMs % HOUR_MS === 0) return longHours(locale).format(durationMs / HOUR_MS);
+  if (durationMs < MINUTE_MS) return longSeconds(locale).format(durationMs / SECOND_MS);
   return formatDuration(Math.round(durationMs / MINUTE_MS), locale);
 }
 
@@ -189,6 +206,18 @@ function periodName(limit: ProviderUsageLimit, locale: Locale): string {
     case null:
       return limit.label;
   }
+}
+
+/** What stands in place of a limit that the sign-in does not have. */
+export function noLimitText(
+  limits: readonly ProviderUsageLimit[],
+  period: ProviderUsagePeriod,
+  locale: Locale
+): string {
+  if (limits.length === 0) return m.web_core_usage_no_reading({}, { locale });
+  return period === "week"
+    ? m.web_core_usage_no_weekly_window({}, { locale })
+    : m.web_core_usage_no_session_window({}, { locale });
 }
 
 /** "Weekly", "5 hours", or the model or group that has its own limit ("Opus"). */

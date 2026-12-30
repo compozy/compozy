@@ -43,6 +43,8 @@ type promptTurnDispatchState struct {
 	// It only frees a goroutine blocked on a full channel; normal completion has
 	// already drained the terminal event by the time the pump exits.
 	abandonEventSink func()
+	// releaseProviderProxyActive decrements active routed-turn tracking on exit.
+	releaseProviderProxyActive func()
 }
 
 type promptRecoveryState struct {

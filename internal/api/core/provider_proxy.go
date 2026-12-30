@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 
@@ -12,6 +13,15 @@ import (
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/gin-gonic/gin"
 )
+
+const defaultProviderProxyMaxBodyBytes int64 = 64 << 10
+
+func (h *BaseHandlers) providerProxyMaxBodyBytes() int64 {
+	if h.ProviderProxyMaxBodyBytes > 0 {
+		return h.ProviderProxyMaxBodyBytes
+	}
+	return defaultProviderProxyMaxBodyBytes
+}
 
 type ProviderProxyService interface {
 	Status() providerproxy.Status
@@ -45,7 +55,7 @@ func (h *BaseHandlers) ProviderProxyRequest(c *gin.Context) {
 	var v providerproxy.Status
 	var err error
 	decode := func(dst any) bool {
-		d := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10))
+		d := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, h.providerProxyMaxBodyBytes()))
 		d.DisallowUnknownFields()
 		if d.Decode(dst) != nil || d.Decode(new(any)) != io.EOF {
 			c.JSON(
@@ -77,7 +87,8 @@ func (h *BaseHandlers) ProviderProxyRequest(c *gin.Context) {
 		v = h.ProviderProxy.Status()
 	}
 	if err != nil {
-		if p, ok := err.(*providerproxy.Problem); ok {
+		var p *providerproxy.Problem
+		if errors.As(err, &p) {
 			c.JSON(http.StatusBadRequest, contract.ErrorPayload{Code: p.Code, Error: p.Message})
 			return
 		}

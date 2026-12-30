@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -173,6 +174,13 @@ func (d *Driver) newAgentProcess(
 		reviewerMode = strings.TrimSpace(normalized.ProviderConfig.ReviewerMode)
 		modeProvider = normalized.ProviderConfig.RuntimeProviderName(normalized.ProviderName)
 	}
+	modelFilterProvider := strings.TrimSpace(normalized.ModelFilterProvider)
+	if modelFilterProvider == "" {
+		modelFilterProvider = strings.TrimSpace(modeProvider)
+	}
+	if modelFilterProvider == "" {
+		modelFilterProvider = strings.TrimSpace(normalized.ProviderName)
+	}
 	return &AgentProcess{
 		logger:                   d.logger,
 		discardedProbe:           newAgyProbeFiles(normalized),
@@ -180,6 +188,9 @@ func (d *Driver) newAgentProcess(
 		PID:                      handle.PID(),
 		AgentName:                normalized.AgentName,
 		providerName:             normalized.ProviderName,
+		modelFilterProvider:      modelFilterProvider,
+		providerRouteActive:      normalized.ProviderRoute != nil,
+		modelOwners:              maps.Clone(normalized.ModelOwners),
 		reviewerMode:             reviewerMode,
 		modeProviderName:         modeProvider,
 		permissionDenials:        denials,
@@ -321,6 +332,7 @@ func (d *Driver) initializeConnection(
 			process.CapsSnapshot().SteerCapability,
 		),
 		SupportsHTTPMCP:               initializeResponse.AgentCapabilities.McpCapabilities.Http,
+		SupportsProviders:             initializeResponse.AgentCapabilities.Providers != nil,
 		SupportsLoadSession:           initializeResponse.AgentCapabilities.LoadSession,
 		SupportsCloseSession:          initializeResponse.AgentCapabilities.SessionCapabilities.Close != nil,
 		SupportsForkSession:           initializeResponse.AgentCapabilities.SessionCapabilities.Fork != nil,

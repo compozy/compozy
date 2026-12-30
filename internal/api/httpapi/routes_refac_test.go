@@ -53,25 +53,66 @@ func TestRemoteOperatorRoutes(t *testing.T) {
 		settings := apitestutil.RemoteRequestContext(t, remoteproto.ScopeSettings)
 		restricted := apitestutil.RemoteRequestContext(t, remoteproto.ScopeSessions)
 		for _, tc := range []struct {
+			name           string
 			ctx            context.Context
 			method, suffix string
 			want           int
+			wantCode       string
 		}{
-			{settings, http.MethodGet, "", http.StatusOK},
-			{restricted, http.MethodGet, "", http.StatusForbidden},
-			{settings, http.MethodPut, "", http.StatusForbidden},
-			{settings, http.MethodPatch, "", http.StatusForbidden},
-			{settings, http.MethodDelete, "", http.StatusForbidden},
-			{settings, http.MethodPost, "/check", http.StatusForbidden},
+			{"Should allow settings token GET", settings, http.MethodGet, "", http.StatusOK, ""},
+			{"Should deny sessions token GET", restricted, http.MethodGet, "", http.StatusForbidden, "remote_scope_denied"},
+			{
+				"Should deny remote PUT",
+				settings,
+				http.MethodPut,
+				"",
+				http.StatusForbidden,
+				providerproxy.ProblemCodeOperatorOnly,
+			},
+			{
+				"Should deny remote PATCH",
+				settings,
+				http.MethodPatch,
+				"",
+				http.StatusForbidden,
+				providerproxy.ProblemCodeOperatorOnly,
+			},
+			{
+				"Should deny remote DELETE",
+				settings,
+				http.MethodDelete,
+				"",
+				http.StatusForbidden,
+				providerproxy.ProblemCodeOperatorOnly,
+			},
+			{
+				"Should deny remote POST check",
+				settings,
+				http.MethodPost,
+				"/check",
+				http.StatusForbidden,
+				providerproxy.ProblemCodeOperatorOnly,
+			},
 		} {
-			reply := httptest.NewRecorder()
-			handler.ServeHTTP(
-				reply,
-				httptest.NewRequestWithContext(tc.ctx, tc.method, "/api/provider-proxy"+tc.suffix, http.NoBody),
-			)
-			if reply.Code != tc.want {
-				t.Fatalf("%s%s returned %d, want %d", tc.method, tc.suffix, reply.Code, tc.want)
-			}
+			t.Run(tc.name, func(t *testing.T) {
+				reply := httptest.NewRecorder()
+				handler.ServeHTTP(
+					reply,
+					httptest.NewRequestWithContext(tc.ctx, tc.method, "/api/provider-proxy"+tc.suffix, http.NoBody),
+				)
+				if reply.Code != tc.want {
+					t.Fatalf("%s%s returned %d, want %d", tc.method, tc.suffix, reply.Code, tc.want)
+				}
+				if tc.wantCode != "" {
+					var payload contract.ErrorPayload
+					if err := json.Unmarshal(reply.Body.Bytes(), &payload); err != nil {
+						t.Fatalf("decode error payload: %v", err)
+					}
+					if payload.Code != tc.wantCode {
+						t.Fatalf("error code = %q, want %q", payload.Code, tc.wantCode)
+					}
+				}
+			})
 		}
 	})
 	t.Run("Should require a declared scope on every mounted operator route", func(t *testing.T) {

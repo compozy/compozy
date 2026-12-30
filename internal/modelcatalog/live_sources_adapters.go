@@ -269,7 +269,8 @@ func (s *LiveProviderSource) CatalogExecutionFingerprint() (string, error) {
 			command = strings.Join(append([]string{bin}, args...), "\x1f")
 		}
 	}
-	if target.kind == liveDiscoveryACP && s.usesNativeCodexDiscovery(provider) {
+	routeIdentity := s.activeProviderRouteIdentity()
+	if target.kind == liveDiscoveryACP && routeIdentity == "" && s.usesNativeCodexDiscovery(provider) {
 		command += "\x1fnative-model/list-v1"
 	}
 	credentialShape := make([]string, 0, len(provider.EffectiveCredentialSlots()))
@@ -322,7 +323,23 @@ func (s *LiveProviderSource) CatalogExecutionFingerprint() (string, error) {
 		origin,
 		assignments,
 		invocationIdentity,
+		routeIdentity,
 	), nil
+}
+
+type activeProviderRouteIdentityReader interface {
+	ActiveRouteIdentity(providerID string) string
+}
+
+func (s *LiveProviderSource) activeProviderRouteIdentity() string {
+	if s == nil || s.providerRouteSource == nil {
+		return ""
+	}
+	reader, ok := s.providerRouteSource.(activeProviderRouteIdentityReader)
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(reader.ActiveRouteIdentity(s.providerID))
 }
 
 func providerModelMappingFingerprint(models compozyconfig.ProviderModelsConfig) string {

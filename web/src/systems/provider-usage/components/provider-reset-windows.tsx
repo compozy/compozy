@@ -1,4 +1,3 @@
-import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_core";
 import { useLocale } from "@compozy/i18n/react";
 import { ChevronLeft, ChevronRight } from "@compozy/ui/icons";
@@ -12,6 +11,7 @@ import {
   formatRemaining,
   limitInk,
   limitTone,
+  noLimitText,
   type ProviderUsageLimit,
   type ProviderUsageLimitTone,
   type ProviderUsagePeriod,
@@ -62,7 +62,8 @@ function WindowTrack({ limit, axis, now, stale }: TrackProps) {
             key={start}
             style={{
               insetInlineStart: `${from}%`,
-              width: `calc(${axisShare(axis, end) - from}% - 1px)`,
+              // A window too short for the axis still shows.
+              width: `max(2px, ${axisShare(axis, end) - from}% - 1px)`,
             }}
           />
         );
@@ -75,13 +76,6 @@ function WindowTrack({ limit, axis, now, stale }: TrackProps) {
       ) : null}
     </span>
   );
-}
-
-function noWindowText(row: ProviderUsageRowModel, period: ProviderUsagePeriod, locale: Locale) {
-  if (row.limits.length === 0) return m.web_core_usage_no_reading({}, { locale });
-  return period === "week"
-    ? m.web_core_usage_no_weekly_window({}, { locale })
-    : m.web_core_usage_no_session_window({}, { locale });
 }
 
 function RowWindows({
@@ -121,7 +115,7 @@ function RowWindows({
         </button>
         {limits.length === 0 ? (
           <span className="ms-auto shrink-0 text-meta text-muted-foreground">
-            {noWindowText(row, period, locale)}
+            {noLimitText(row.limits, period, locale)}
           </span>
         ) : null}
       </span>
