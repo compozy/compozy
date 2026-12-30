@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/agentinstance"
@@ -135,7 +136,10 @@ func selectBackgroundModel(
 	}
 	// Only the isolated roles require deny-all. Triage has its own tool policy.
 	if config.IsNativeAgyACPCommand(base.Command) {
-		return backgroundmodel.Choice{}, acp.ErrNativeAgyToolPolicyUnsupported
+		return backgroundmodel.Choice{}, fmt.Errorf(
+			"daemon: tool-free roles require a compatible provider or a host-mediated ACP command: %w",
+			acp.ErrNativeAgyToolPolicyUnsupported,
+		)
 	}
 	return backgroundmodel.Select(backgroundmodel.Selection{
 		Role:     role,

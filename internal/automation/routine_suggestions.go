@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/automation/model"
 	"github.com/compozy/compozy/internal/backgroundmodel"
 	"github.com/compozy/compozy/internal/redact"
@@ -96,12 +97,21 @@ func SuggestRoutines(ctx context.Context, in RoutineInput) (int, error) {
 		return 0, nil
 	}
 	var failures error
+	unsupported := make(map[string]bool)
 	created := 0
 	for _, group := range routineCandidates(groups, blocked, in.Now) {
 		if created >= min(available, maxRoutineSuggestions) {
 			break
 		}
-		suggestion, err := confirmRoutine(ctx, &in, &group)
+		_, instanceID := in.routineAgent(&group, nil)
+		if unsupported[instanceID] {
+			continue
+		}
+		suggestion, err := confirmRoutine(ctx, &in, &group, instanceID)
+		if errors.Is(err, acp.ErrNativeAgyToolPolicyUnsupported) {
+			unsupported[instanceID] = true
+			continue
+		}
 		if err != nil {
 			failures = errors.Join(failures, err)
 			if ctx.Err() != nil || errors.Is(err, backgroundmodel.ErrDisabled) ||
@@ -215,13 +225,17 @@ func (in *RoutineInput) routineAgent(group *routineGroup, sessions []string) (st
 	return agent, in.Agents[agent]
 }
 
-func confirmRoutine(ctx context.Context, in *RoutineInput, group *routineGroup) (*Suggestion, error) {
+func confirmRoutine(
+	ctx context.Context,
+	in *RoutineInput,
+	group *routineGroup,
+	instanceID string,
+) (*Suggestion, error) {
 	examples := group.examples
 	data, err := json.Marshal(examples)
 	if err != nil {
 		return nil, err
 	}
-	_, instanceID := in.routineAgent(group, nil)
 	reply, err := in.Runner.Run(ctx, backgroundmodel.Request{
 		Role: backgroundmodel.RoleBackground, InstanceID: instanceID, Schema: json.RawMessage(routineSchema),
 		Prompt: routineInstruction + string(data), Timeout: 30 * time.Second,
