@@ -14,6 +14,7 @@ import {
   GET as pricingMarkdownGET,
 } from "@/app/[locale]/pricing.md/route";
 import { BUILTIN_PROVIDER_COUNT } from "@/components/landing/provider-data";
+import { postBySlug } from "@/lib/blog";
 import type { ChangelogRelease, ChangelogReleasesResult } from "@/lib/changelog/types";
 import { expandMdxComponents, hasDynamicReleaseTags } from "@/lib/mdx-llm-expand";
 import { buildPricingMarkdown } from "@/lib/pricing-markdown";
@@ -254,7 +255,7 @@ describe("pricing.md route and generator", () => {
     expect(enResponse.headers.get("Link")).toBe('<https://compozy.com/pricing/>; rel="canonical"');
 
     const enBody = await enResponse.text();
-    expect(enBody).toContain("# CompozyOS Pricing");
+    expect(enBody).toContain("# CompozyOS pricing");
     expect(enBody).toContain("USD 0 forever");
     expect(enBody).toContain("USD 6.67/month, billed yearly");
     expect(enBody).toContain("USD 79.99/year");
@@ -284,8 +285,9 @@ describe("llms.txt, llms-full.txt, and llms.mdx AI-SEO contracts", () => {
 
     const body = await response.text();
     expect(body).toContain("# CompozyOS Documentation");
-    expect(body).toContain(`${BUILTIN_PROVIDER_COUNT} built-in integrations`);
-    expect(body).toContain("Claude Code, Codex, Cursor");
+    expect(body).toContain(
+      `${BUILTIN_PROVIDER_COUNT} built-in integrations, including Claude Code, Codex, and Cursor`
+    );
     expect(body).toContain("[Migration guide](https://compozy.com/llms.mdx/docs/migration/)");
     expect(body).not.toContain("Migrate from CompozyOS v0.2.15 to CompozyOS v0.3");
     expect(body).toContain("https://compozy.com/llms-full.txt");
@@ -335,7 +337,7 @@ describe("llms.txt, llms-full.txt, and llms.mdx AI-SEO contracts", () => {
     const body = await response.text();
 
     const overviewPos = body.indexOf("# CompozyOS\nURL: https://compozy.com/");
-    const pricingPos = body.indexOf("## CompozyOS Pricing");
+    const pricingPos = body.indexOf("## CompozyOS pricing");
     const installPos = body.indexOf(
       "# Installation\nURL: https://compozy.com/docs/getting-started/installation/"
     );
@@ -382,7 +384,9 @@ describe("llms.txt, llms-full.txt, and llms.mdx AI-SEO contracts", () => {
       `<${absoluteUrl("/blog/compozy-0-8-remote-computers/")}>; rel="canonical"`
     );
     const enBlogText = await enBlog.text();
-    expect(enBlogText).toContain("# CompozyOS 0.8: your agents on all your computers");
+    const expectedPost = postBySlug("compozy-0-8-remote-computers", "en");
+    expect(expectedPost).toBeDefined();
+    expect(enBlogText).toContain(`# ${expectedPost!.title}`);
     expect(enBlogText).toContain("Author: Pedro Nauck");
     expect(enBlogText).not.toContain("---\ntitle:");
 
