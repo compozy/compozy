@@ -1,5 +1,7 @@
 import { renderLandingOG } from "@/lib/og/templates/landing";
 
+export const alt = "CompozyOS: the autonomous control plane for your agents";
+
 export const size = {
   width: 1200,
   height: 630,

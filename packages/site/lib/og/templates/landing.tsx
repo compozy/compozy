@@ -4,7 +4,7 @@ import { ImageResponse } from "next/og";
 import type { CSSProperties } from "react";
 import { loadOGFonts } from "../fonts";
 import { LogoLockup, SymbolGlyph } from "../logo";
-import { BEAM, COLORS, FONTS, SIZE, GLOW } from "../tokens";
+import { BEAM, COLORS, FONTS, GLOW, OG_RESPONSE_HEADERS, SIZE } from "../tokens";
 
 const EYEBROW = "COMPOZYOS";
 
@@ -154,6 +154,7 @@ export async function renderLandingOG(locale: Locale = "en"): Promise<ImageRespo
     </div>,
     {
       ...SIZE,
+      headers: OG_RESPONSE_HEADERS,
       fonts: fonts.map(font => ({
         name: font.name,
         data: font.data,
