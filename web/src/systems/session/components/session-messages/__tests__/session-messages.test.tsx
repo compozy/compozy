@@ -7247,7 +7247,7 @@ describe("agent messages list", () => {
             messages={listMessages}
             {...listIndexes(listMessages)}
             agentName="harbor-lead"
-            target={{ itemKey: "v1-in-1", ring: true }}
+            target={{ itemKey: "v1-in-1", ring: true, seq: 1 }}
             older={idleOlder}
             onTarget={vi.fn()}
             onView={vi.fn()}
