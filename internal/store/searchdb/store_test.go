@@ -1055,6 +1055,8 @@ func TestSearchDatabaseMemory(t *testing.T) {
 				{Digest: "two", Text: "pnpm two"},
 				{Digest: "three", Text: "pnpm three"},
 				{Digest: "four", Text: "pnpm four"},
+				{Digest: "reviewer", Text: "Ana will be the reviewer"},
+				{Digest: "review", Text: "Vou explicar quando a revisão foi concluída"},
 				{
 					Digest: "dated",
 					Text:   "- 2026-12-01 · Global · Use the report, not the logs. Não mais. · until 2027-01-01",
@@ -1083,6 +1085,17 @@ func TestSearchDatabaseMemory(t *testing.T) {
 			); len(got) != 3 || got[0].Digest != "one" || got[1].Digest != "two" ||
 				got[2].Digest != "three" {
 				t.Fatalf("recall = %v", got)
+			}
+			for _, query := range []string{"When will the build finish?", "Quando foi o deploy?", "Vou publicar o site"} {
+				if got := find(query, true); len(got) != 0 {
+					t.Fatalf("unrelated recall %q = %v", query, got)
+				}
+			}
+			if got := find("Who will be the reviewer?", true); len(got) != 1 || got[0].Digest != "reviewer" {
+				t.Fatalf("single topic recall = %v", got)
+			}
+			if got := find("will", false); len(got) != 1 || got[0].Digest != "reviewer" {
+				t.Fatalf("explicit search for a common word = %v", got)
 			}
 			if got := find("weather", true); len(got) != 0 {
 				t.Fatalf("unrelated = %v", got)
