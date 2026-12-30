@@ -106,10 +106,10 @@ export class AppUpdateConsumer {
    * the restart; the next launch verifies the installed version.
    */
   async whenPackageInstallSettled(): Promise<void> {
-    const settled = this.#packageInstall;
-    if (!settled) return;
+    // A package step that has not started yet never starts after the quit.
     this.#quitting = true;
-    await settled;
+    const settled = this.#packageInstall;
+    if (settled) await settled;
   }
 
   async #install(operation: UpdateOperation, recover: boolean): Promise<void> {
@@ -205,6 +205,21 @@ export class AppUpdateConsumer {
       // keeps renewing while it is open. The deadline signals the command but waits for its exit:
       // once authenticated it runs as root, and only its real outcome is journaled. A later
       // deferral keeps the installed package for the next launch.
+      if (this.#installer.installPackage && this.#quitting) {
+        // The shell is quitting: no password prompt without a window and no unsupervised root
+        // command. The quit is not an installer failure, so it consumes none of the budget.
+        clearInterval(renewal);
+        await transitionQueue;
+        await this.#transitions.phase({
+          ...identity(current, this.#executorGeneration),
+          phase: "failed",
+          percent: -1,
+          lastError: m.desktop_update_previous_install_incomplete({}, { locale: "en" }),
+          outcome: "failed",
+          watchdogDeadline: "clear",
+        });
+        return;
+      }
       if (this.#installer.installPackage) {
         const settled = Promise.withResolvers<void>();
         packageSettled = () => {

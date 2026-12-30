@@ -156,8 +156,8 @@ export class ElectronUpdateInstaller implements AppUpdateInstaller {
   }
 
   /**
-   * Reads the channel feed, or the recorded release when the feed is unreachable or names
-   * another version.
+   * Reads the channel feed, or the recorded release when the feed is unreachable, names another
+   * version, or does not list the recorded asset.
    *
    * The channel manifest is served from raw.githubusercontent.com, a host the daemon never
    * contacts and that some networks block. It is also published minutes after the GitHub
@@ -175,12 +175,17 @@ export class ElectronUpdateInstaller implements AppUpdateInstaller {
       const checked = await this.#checkChannelFeed();
       signal.throwIfAborted();
       const feedVersion = checked?.updateInfo.version;
-      if (feedVersion === undefined || isRecordedVersion(feedVersion, operation)) {
+      if (feedVersion !== undefined && !isRecordedVersion(feedVersion, operation)) {
+        feedError = new Error(
+          `The update feed names version ${feedVersion}, not the recorded ${operation.to_version}.`
+        );
+      } else if (checked && !listsRecordedAsset(checked.updateInfo, operation)) {
+        // The Linux channel manifest lists only the AppImage; deb and pacman installs read the
+        // recorded release, which carries their package.
+        feedError = new Error(`The update feed does not list ${operation.asset.trim()}.`);
+      } else {
         return { checked, feedError: null };
       }
-      feedError = new Error(
-        `The update feed names version ${feedVersion}, not the recorded ${operation.to_version}.`
-      );
     } catch (error) {
       signal.throwIfAborted();
       feedError = asError(error);
@@ -308,6 +313,13 @@ export class ElectronUpdateInstaller implements AppUpdateInstaller {
     }
     this.#updater.quitAndInstall(process.platform === "win32", true);
   }
+}
+
+function listsRecordedAsset(
+  updateInfo: { readonly files: readonly { readonly url: string }[] },
+  operation: AppOperationState
+): boolean {
+  return updateInfo.files.some(file => basename(file.url) === operation.asset.trim());
 }
 
 /** Keeps both causes; the release failure stays last because it ended the update. */

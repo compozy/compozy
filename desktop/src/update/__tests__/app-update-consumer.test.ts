@@ -865,6 +865,59 @@ describe("app update consumer", () => {
     consumer.stop();
   });
 
+  // Invariant: a quit before the package step starts never runs the privileged command later;
+  // the attempt ends as an interrupted install that consumes no failure budget.
+  // Owner: desktop app-update consumer. Canonical suite: app-update-consumer.test.ts.
+  it("Should never start a package install after a quit during the download", async () => {
+    let current = stagedOperation();
+    const failures: Parameters<AppUpdateTransitions["phase"]>[0][] = [];
+    const downloading = Promise.withResolvers<void>();
+    const finishDownload = Promise.withResolvers<void>();
+    const installPackage = vi.fn(async () => {});
+    const consumer = new AppUpdateConsumer({
+      currentVersion: "1.0.0",
+      transitions: {
+        acquire: async () => (current = nextOperation(current)),
+        recover: async () => (current = nextOperation(current)),
+        renew: async () => current,
+        fence: async () => current,
+        async phase(transition) {
+          if (transition.phase === "failed") failures.push(transition);
+          return (current = nextOperation(current, transition.phase, transition.percent));
+        },
+        progress: async () => current,
+        verifyArtifact: async () => current,
+      },
+      installer: {
+        async download() {
+          downloading.resolve();
+          await finishDownload.promise;
+          return { artifactPath: "/tmp/app.deb", version: "1.1.0" };
+        },
+        prepareInstall: async () => {},
+        installPackage,
+        quitAndInstall: async () => {},
+      },
+      confirmRestart: async () => true,
+      onError: () => {},
+    });
+
+    const handling = consumer.handle(current);
+    await downloading.promise;
+    await consumer.quit();
+    finishDownload.resolve();
+    await handling;
+
+    expect(installPackage).not.toHaveBeenCalled();
+    expect(failures).toEqual([
+      expect.objectContaining({
+        lastError: "The previous app install did not complete.",
+        watchdogDeadline: "clear",
+      }),
+    ]);
+    expect(failures[0]?.incrementFailures).not.toBe(true);
+  });
+
   it("Should not hold a quit for an install without a package step", async () => {
     const consumer = new AppUpdateConsumer({
       currentVersion: "1.0.0",

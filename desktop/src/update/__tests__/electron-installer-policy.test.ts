@@ -447,6 +447,39 @@ describe("electron installer feed policy", () => {
     expect(updater.disableDifferentialDownload).toBe(true);
   });
 
+  // Invariant: a deb or pacman install reads its package from the recorded release when the
+  // channel feed names the recorded version but lists only another format (the AppImage).
+  // Owner: Electron installer adapter. Canonical suite: electron-installer-policy.test.ts.
+  it("Should install the recorded package when the current feed does not list it", async () => {
+    const sha256 = "aa".repeat(32);
+    const recorded = {
+      ...operation,
+      asset: "CompozyOS-1.1.0-linux-x64.deb",
+      digest: `sha256:${sha256}`,
+    };
+    const updater = new FeedUpdater({ channel: { version: "1.1.0" }, payloadSha256: sha256 }, [
+      `/tmp/${recorded.asset}`,
+    ]);
+    const feedFailures: Error[] = [];
+    const installer = new ElectronUpdateInstaller({
+      updater: updater as unknown as AppUpdater,
+      nativeUpdater: null,
+      prepareForRestart: async () => {},
+      onFeedFallback: error => feedFailures.push(error),
+      packageType: "deb",
+    });
+
+    await expect(
+      installer.download(recorded, async () => {}, new AbortController().signal)
+    ).resolves.toEqual({ artifactPath: `/tmp/${recorded.asset}`, version: "1.1.0" });
+    expect(feedFailures.map(error => error.message)).toEqual([
+      "The update feed does not list CompozyOS-1.1.0-linux-x64.deb.",
+    ]);
+    expect(updater.resolved.map(file => file.url.href)).toEqual([
+      "https://github.com/compozy/compozy/releases/download/v1.1.0/CompozyOS-1.1.0-linux-x64.deb",
+    ]);
+  });
+
   it("Should fail the stale-feed fallback when the release payload digest differs", async () => {
     const recorded = { ...operation, digest: `sha256:${"ef".repeat(32)}` };
     const updater = new FeedUpdater(
