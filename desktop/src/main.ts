@@ -48,7 +48,7 @@ import { DesktopLogger } from "./logging/desktop-logger";
 import { logProcessErrors } from "./logging/process-errors";
 import { ShutdownSteps } from "./logging/shutdown-steps";
 import { resolveDesktopResourcePaths } from "./resources";
-import { AppStatePublisher, watchSessionEnd } from "./state/app-state";
+import { AppStatePublisher, readPackageType, watchSessionEnd } from "./state/app-state";
 import { bootstrapFailure, startFailure } from "./boot/desktop-failure";
 import { AttentionBadge } from "./product/attention-badge";
 import { electronDirectoryDialog } from "./product/directory-dialog";
@@ -240,6 +240,7 @@ async function start(): Promise<void> {
     path: paths.appRecord,
     appVersion: app.getVersion(),
     channel: __COMPOZY_RELEASE_CHANNEL__,
+    packageType: await readPackageType(process.resourcesPath),
     startedAt: processStartedAt,
     bootId,
     startupMarker: paths.startupMarker,

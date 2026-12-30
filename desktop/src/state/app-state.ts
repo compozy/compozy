@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 
 import { writeFileAtomic } from "../files/atomic-write";
 import type { UpdateOperation } from "../update/operation-contract";
@@ -162,11 +163,35 @@ export function projectAppUpdateState(operation: UpdateOperation | null): AppUpd
   };
 }
 
+/** How the desktop was installed; the daemon picks the matching release asset from it. */
+export type PackageType = "appimage" | "deb" | "pacman" | "rpm";
+
+const PACKAGE_TYPES: readonly string[] = ["appimage", "deb", "pacman", "rpm"];
+
+/**
+ * Reads electron-builder's `package-type` resource like electron-updater does: the file wins,
+ * then a set `APPIMAGE` means AppImage. Unknown or unreadable values are omitted.
+ */
+export async function readPackageType(
+  resourcesPath: string,
+  env: NodeJS.ProcessEnv = process.env
+): Promise<PackageType | undefined> {
+  const recorded = await readFile(join(resourcesPath, "package-type"), "utf8").then(
+    text => text.trim(),
+    () => undefined
+  );
+  if (recorded !== undefined) {
+    return PACKAGE_TYPES.includes(recorded) ? (recorded as PackageType) : undefined;
+  }
+  return env.APPIMAGE ? "appimage" : undefined;
+}
+
 export class AppStatePublisher {
   readonly #path: string;
   readonly #readProcessToken: () => Promise<string | undefined>;
   readonly #appVersion: string;
   readonly #channel: string;
+  readonly #packageType: PackageType | undefined;
   readonly #startedAt: string;
   readonly #bootId: string;
   readonly #startupMarker: string | null;
@@ -185,6 +210,7 @@ export class AppStatePublisher {
     path: string;
     appVersion: string;
     channel: string;
+    packageType?: PackageType;
     startedAt: Date;
     bootId?: string;
     startupMarker?: string;
@@ -198,6 +224,7 @@ export class AppStatePublisher {
     this.#readProcessToken = options.readProcessToken ?? readProcessToken;
     this.#appVersion = options.appVersion;
     this.#channel = options.channel;
+    this.#packageType = options.packageType;
     this.#startedAt = options.startedAt.toISOString();
     this.#bootId = options.bootId ?? randomUUID();
     this.#startupMarker = options.startupMarker ?? null;
@@ -210,6 +237,7 @@ export class AppStatePublisher {
     path: string;
     appVersion: string;
     channel: string;
+    packageType?: PackageType;
     startedAt: Date;
     bootId?: string;
     startupMarker: string;
@@ -291,6 +319,7 @@ export class AppStatePublisher {
       started_at: this.#startedAt,
       app_version: this.#appVersion,
       channel: this.#channel,
+      ...(this.#packageType ? { package_type: this.#packageType } : {}),
       diagnostic_report: this.diagnosticReport(),
       ...persistedSnapshot(snapshot),
       update: projectAppUpdateState(this.#operation),
