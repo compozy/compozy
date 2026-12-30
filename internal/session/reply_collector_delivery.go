@@ -313,12 +313,17 @@ func (s *replyWatchService) remoteWake(
 	if r.Revision > 1 {
 		w.FollowUpAfter = 1
 	}
+	// The wake ID changes with each revision. Only a bound collector has the original watch ID.
+	facts := &acp.PromptReplyMeta{ReplyInterim: r.Interim}
+	if c.RemoteWatchID != "" {
+		facts.ReplyWatchIDs = []string{c.RemoteWatchID}
+	}
 	meta, err := json.Marshal(acp.PromptSyntheticMeta{
 		Kind: acp.PromptSyntheticKindSessionReply, WakeEventID: w.ID, ChildSessionID: r.From.SessionID,
 		ChildComputerID: c.TargetComputerID, ChildComputerName: name, ChildTitle: r.From.Title,
 		ChildWorkspaceID: r.From.WorkspaceID, ChildAgentName: r.From.AgentName, Reason: r.Outcome,
 		Summary: replySummary(w), Hop: replyWakeHop(w), ReplyTruncated: r.Truncated,
-		PromptReplyMeta: replyWakeFacts(&w, nil),
+		PromptReplyMeta: facts,
 	})
 	if err != nil {
 		return store.SessionInputQueueInsert{}, err

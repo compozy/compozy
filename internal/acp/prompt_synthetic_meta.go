@@ -15,7 +15,7 @@ const PromptSyntheticKindMonitor = "monitor"
 // PromptSyntheticKindSessionChild attributes the result notifications of child sessions to their creator.
 const PromptSyntheticKindSessionChild = "session_child"
 
-// PromptReplyMeta records which watches a reply answers and whether WakeEventID still waits.
+// PromptReplyMeta records which watches a reply answers and whether a follow-up is pending.
 type PromptReplyMeta struct {
 	ReplyInterim  bool     `json:"reply_interim,omitzero"`
 	ReplyWatchIDs []string `json:"reply_watch_ids,omitempty"`
@@ -93,11 +93,16 @@ func (m PromptSyntheticMeta) Normalize() PromptSyntheticMeta {
 		ConfigDigest:         strings.TrimSpace(m.ConfigDigest),
 		Goal:                 CloneGoalPromptMeta(m.Goal),
 	}
-	if normalized.Kind == PromptSyntheticKindSessionReply && m.PromptReplyMeta != nil &&
-		(m.ReplyInterim || len(m.ReplyWatchIDs) > 1) {
-		normalized.PromptReplyMeta = &PromptReplyMeta{ReplyInterim: m.ReplyInterim}
-		if len(m.ReplyWatchIDs) > 1 {
-			normalized.ReplyWatchIDs = slices.Clone(m.ReplyWatchIDs)
+	if normalized.Kind == PromptSyntheticKindSessionReply && m.PromptReplyMeta != nil {
+		ids := m.ReplyWatchIDs
+		if len(ids) == 1 && ids[0] == normalized.WakeEventID {
+			ids = nil
+		}
+		if m.ReplyInterim || len(ids) > 0 {
+			normalized.PromptReplyMeta = &PromptReplyMeta{
+				ReplyInterim:  m.ReplyInterim,
+				ReplyWatchIDs: slices.Clone(ids),
+			}
 		}
 	}
 	return normalized
