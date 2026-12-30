@@ -1,8 +1,15 @@
-import { useVirtualizer, type VirtualItem } from "@tanstack/react-virtual";
-import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
+import {
+  defaultRangeExtractor,
+  useVirtualizer,
+  type Range,
+  type VirtualItem,
+  type Virtualizer,
+} from "@tanstack/react-virtual";
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { useSessionFindHighlights } from "@/components/assistant-ui/hooks/use-session-find-highlights";
 import { measureVirtualRow } from "@/components/assistant-ui/hooks/use-thread-scroll-controller";
+import { isRenderedElement } from "@/lib/scroll-owner";
 import type { MessagesDrawerTarget } from "@/systems/session/contexts/session-window-drawer-store";
 
 import type { AgentMessageDrawerRow } from "../agent-message-rows";
@@ -29,6 +36,49 @@ function estimateDrawerRow(row: AgentMessageDrawerRow | undefined): number {
   return row.continues ? ESTIMATE_CONTINUED_BUBBLE_PX : ESTIMATE_BUBBLE_PX;
 }
 
+/** Index of the sticky moment governing `startIndex` (the last moment at or before it), or -1. */
+export function activeMomentIndexFor(
+  rows: readonly AgentMessageDrawerRow[],
+  startIndex: number
+): number {
+  if (rows.length === 0 || startIndex < 0) return -1;
+  const upper = Math.min(startIndex, rows.length - 1);
+  for (let index = upper; index >= 0; index -= 1) {
+    if (rows[index]?.kind === "moment") return index;
+  }
+  return -1;
+}
+
+/** Keeps the active section's sticky moment mounted even when the section outgrows overscan. */
+export function extractDrawerRange(rows: readonly AgentMessageDrawerRow[], range: Range): number[] {
+  const base = defaultRangeExtractor(range);
+  const momentIndex = activeMomentIndexFor(rows, range.startIndex);
+  if (momentIndex < 0) return base;
+  const firstWindowIndex = base[0];
+  if (firstWindowIndex !== undefined && firstWindowIndex <= momentIndex) return base;
+  return [momentIndex, ...base];
+}
+
+function observeDrawerViewportRect(
+  virtualizer: Virtualizer<HTMLDivElement, HTMLDivElement>,
+  publish: (rect: { width: number; height: number }) => void
+): (() => void) | undefined {
+  const viewport = virtualizer.scrollElement;
+  if (!viewport) return undefined;
+  const measure = () => {
+    if (!isRenderedElement(viewport)) return;
+    publish({
+      width: viewport.clientWidth || INITIAL_VIEWPORT_RECT.width,
+      height: viewport.clientHeight || INITIAL_VIEWPORT_RECT.height,
+    });
+  };
+  measure();
+  if (typeof ResizeObserver === "undefined") return undefined;
+  const observer = new ResizeObserver(measure);
+  observer.observe(viewport);
+  return () => observer.disconnect();
+}
+
 function distanceFromEnd(viewport: HTMLElement): number {
   return viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
 }
@@ -38,13 +88,30 @@ function isNearEnd(viewport: HTMLElement): boolean {
   return distanceFromEnd(viewport) <= FOLLOW_END_BAND_PX;
 }
 
+function activeStickyInset(viewport: HTMLElement, content: HTMLElement): number {
+  const viewportRect = viewport.getBoundingClientRect();
+  if (viewportRect.height <= 0) return 0;
+  let inset = 0;
+  const moments = content.querySelectorAll<HTMLElement>('[data-testid="agent-message-moment"]');
+  for (const moment of moments) {
+    const rect = moment.getBoundingClientRect();
+    if (rect.height <= 0) continue;
+    if (rect.top <= viewportRect.top + 1 && rect.bottom > viewportRect.top) {
+      inset = Math.max(inset, rect.bottom - viewportRect.top);
+    }
+  }
+  return Math.min(inset, viewportRect.height);
+}
+
 function findMiddleBubbleKey(viewport: HTMLElement, content: HTMLElement): string | null {
   const bubbles = content.querySelectorAll<HTMLElement>('[data-testid="agent-message-bubble"]');
   if (bubbles.length === 0) return null;
   const viewportRect = viewport.getBoundingClientRect();
   const hasLayoutRect = viewportRect.height > 0;
+  const stickyInset = hasLayoutRect ? activeStickyInset(viewport, content) : 0;
+  const visibleTop = hasLayoutRect ? viewportRect.top + stickyInset : viewport.scrollTop;
   const midpoint = hasLayoutRect
-    ? viewportRect.top + viewportRect.height / 2
+    ? visibleTop + (viewportRect.bottom - visibleTop) / 2
     : viewport.scrollTop + viewport.clientHeight / 2;
 
   let closestKey: string | null = null;
@@ -55,8 +122,10 @@ function findMiddleBubbleKey(viewport: HTMLElement, content: HTMLElement): strin
     const rect = bubble.getBoundingClientRect();
     const top = hasLayoutRect ? rect.top : bubble.offsetTop;
     const bottom = hasLayoutRect ? rect.bottom : bubble.offsetTop + bubble.offsetHeight;
-    if (top <= midpoint && bottom >= midpoint) return key;
-    const distance = Math.min(Math.abs(top - midpoint), Math.abs(bottom - midpoint));
+    if (hasLayoutRect && bottom <= visibleTop) continue;
+    const visibleBubbleTop = hasLayoutRect ? Math.max(top, visibleTop) : top;
+    if (visibleBubbleTop <= midpoint && bottom >= midpoint) return key;
+    const distance = Math.min(Math.abs(visibleBubbleTop - midpoint), Math.abs(bottom - midpoint));
     if (distance < closestDistance) {
       closestDistance = distance;
       closestKey = key;
@@ -71,11 +140,13 @@ function captureFirstVisibleAnchor(
 ): PrependAnchor | null {
   const bubbles = content.querySelectorAll<HTMLElement>('[data-testid="agent-message-bubble"]');
   const viewportRect = viewport.getBoundingClientRect();
+  const stickyInset = activeStickyInset(viewport, content);
+  const visibleTop = viewportRect.top + stickyInset;
   for (const bubble of bubbles) {
     const itemKey = bubble.dataset.itemKey;
     if (!itemKey) continue;
     const rect = bubble.getBoundingClientRect();
-    if (rect.bottom >= viewportRect.top || viewportRect.height === 0) {
+    if (rect.bottom > visibleTop || viewportRect.height === 0) {
       return { itemKey, offsetTop: rect.top - viewportRect.top };
     }
   }
@@ -115,8 +186,8 @@ export interface UseAgentMessageListResult {
 }
 
 /**
- * Virtualization, target landing, follow-at-end, older-history anchoring, find highlights and
- * imperative middle-of-screen reporting for `AgentMessageList`.
+ * Virtualization, sticky moment retention, target landing, follow-at-end, older-history anchoring,
+ * find highlights and imperative middle-of-screen reporting for `AgentMessageList`.
  */
 export function useAgentMessageList({
   rows,
@@ -135,14 +206,34 @@ export function useAgentMessageList({
   const previousFirstKeyRef = useRef<string | null>(null);
   const previousLastKeyRef = useRef<string | null>(null);
   const prependAnchorRef = useRef<PrependAnchor | null>(null);
+  const [momentHeight, setMomentHeight] = useState(ESTIMATE_MOMENT_PX);
+
+  const firstItemKey = firstItemKeyOf(rows);
+  const lastItemKey = lastItemKeyOf(rows);
+  const targetIndex = rows.findIndex(row => row.kind === "item" && row.key === target.itemKey);
+  const targetMomentIndex = targetIndex >= 0 ? activeMomentIndexFor(rows, targetIndex) : -1;
+  const targetHasMoment = targetMomentIndex >= 0;
+  const targetStickyHeight = targetHasMoment ? momentHeight : 0;
 
   // oxlint-disable-next-line react/incompatible-library -- TanStack Virtual owns imperative callbacks; this hook is an explicit React Compiler boundary.
-  const virtualizer = useVirtualizer({
+  const virtualizer = useVirtualizer<HTMLDivElement, HTMLDivElement>({
     count: rows.length,
     getScrollElement: () => viewportRef.current,
+    observeElementRect: observeDrawerViewportRect,
     getItemKey: index => rows[index]?.key ?? index,
     estimateSize: index => estimateDrawerRow(rows[index]),
-    measureElement: measureVirtualRow,
+    rangeExtractor: range => extractDrawerRange(rows, range),
+    measureElement: (element, entry, instance) => {
+      const size = measureVirtualRow(element, entry, instance);
+      if (entry !== undefined && size > 0) {
+        const index = instance.indexFromElement(element);
+        if (rows[index]?.kind === "moment") {
+          setMomentHeight(previous => (previous === size ? previous : size));
+        }
+      }
+      return size;
+    },
+    scrollPaddingStart: targetStickyHeight,
     overscan: VIRTUAL_OVERSCAN,
     initialRect: INITIAL_VIEWPORT_RECT,
     useFlushSync: false,
@@ -150,24 +241,28 @@ export function useAgentMessageList({
 
   useSessionFindHighlights(contentRef, target.needles ?? EMPTY_NEEDLES, target.itemKey);
 
-  const firstItemKey = firstItemKeyOf(rows);
-  const lastItemKey = lastItemKeyOf(rows);
-  const targetIndex = rows.findIndex(row => row.kind === "item" && row.key === target.itemKey);
-
   // Land on the target item whenever `target` changes (mark open, face click, quote jump, find).
+  // A target in a section with a sticky moment never lands underneath the sticky line.
   useEffect(() => {
     if (targetIndex < 0) return;
     if (lastJumpedTargetRef.current === target) return;
     lastJumpedTargetRef.current = target;
     lastReportedViewRef.current = target.itemKey;
-    virtualizer.scrollToIndex(targetIndex, {
-      align: target.ring ? "center" : "start",
-    });
+
     const viewport = viewportRef.current;
+    const viewportHeight = viewport?.clientHeight || INITIAL_VIEWPORT_RECT.height;
+    const itemSize =
+      virtualizer.measurementsCache[targetIndex]?.size ?? estimateDrawerRow(rows[targetIndex]);
+    const align =
+      target.ring && itemSize <= Math.max(0, viewportHeight - targetStickyHeight)
+        ? "center"
+        : "start";
+
+    virtualizer.scrollToIndex(targetIndex, { align });
     if (viewport) {
       atEndRef.current = isNearEnd(viewport);
     }
-  }, [target, targetIndex, viewportRef, virtualizer]);
+  }, [rows, target, targetIndex, targetStickyHeight, viewportRef, virtualizer]);
 
   // Keep the visible message steady when older history prepends above it.
   useLayoutEffect(() => {
@@ -202,8 +297,18 @@ export function useAgentMessageList({
         return;
       }
     }
+
+    const anchorHasMoment = activeMomentIndexFor(rows, anchorIndex) >= 0;
+    const anchorMeasurement = virtualizer.measurementsCache[anchorIndex];
+    if (anchorHasMoment !== targetHasMoment && anchorMeasurement) {
+      virtualizer.scrollToOffset(
+        Math.max(0, anchorMeasurement.start - (anchorHasMoment ? momentHeight : 0)),
+        { align: "start" }
+      );
+      return;
+    }
     virtualizer.scrollToIndex(anchorIndex, { align: "start" });
-  }, [contentRef, firstItemKey, rows, viewportRef, virtualizer]);
+  }, [contentRef, firstItemKey, momentHeight, rows, targetHasMoment, viewportRef, virtualizer]);
 
   // Follow newly appended items when the reader is already at the end (<= 40 px); never move
   // when reading above (UT-026).

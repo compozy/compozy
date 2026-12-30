@@ -143,8 +143,9 @@ function extractAssistantText(
   rowId: string | null
 ): { text: string; timestampMs: number | null } {
   const parts = toTimelineParts(message);
-  if (rowId !== null) {
-    const start = parts.findIndex(part => part.kind === "text" && part.id === rowId);
+  const targetPartId = rowId !== null && rowId.startsWith("text:") ? rowId.slice(5) : rowId;
+  if (targetPartId !== null) {
+    const start = parts.findIndex(part => part.kind === "text" && part.id === targetPartId);
     if (start >= 0) {
       const first = parts[start]!;
       const pieces: string[] = [];
@@ -319,10 +320,11 @@ function resolveSteerProvenance(
   steerProvenance: SteerProvenanceIndex
 ): { provenance: SteerProvenance | null; fallbackText: string } {
   const parts = toTimelineParts(message);
+  const targetPartId = rowId !== null && rowId.startsWith("data:") ? rowId.slice(5) : rowId;
   let fallbackText = "";
   for (const part of parts) {
     if (part.kind !== "data") continue;
-    if (rowId !== null && part.id !== rowId) continue;
+    if (targetPartId !== null && part.id !== targetPartId) continue;
     const info = markerMessageIdFromPart(part.data);
     if (!info) continue;
     if (info.authoredText && fallbackText === "") fallbackText = info.authoredText;

@@ -2,7 +2,7 @@ import type { ThreadMessage } from "@assistant-ui/react";
 import * as mt from "@compozy/i18n/messages/transcript";
 import * as m from "@compozy/i18n/messages/transcript_messages";
 import { useLocale } from "@compozy/i18n/react";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 
 import { Button } from "@compozy/ui";
 
@@ -16,7 +16,7 @@ import {
 } from "@/systems/session/lib/agent-message-content";
 import type { AgentMessageIndex } from "@/systems/session/lib/agent-message-types";
 import { sessionMessageReplyIndex } from "@/systems/session/lib/session-message-replies";
-import { deriveSteerProvenance } from "@/systems/session/lib/steer-provenance";
+import { steerProvenanceForMessages } from "@/systems/session/lib/steer-provenance-cache";
 
 import { AgentMessageBubble } from "./agent-message-bubble";
 import { AgentMessageMoment } from "./agent-message-moment";
@@ -86,7 +86,7 @@ export function AgentMessageList({
   const rows = buildAgentMessageDrawerRows(index, showOlder);
   const messagesById = indexMessagesById(messages);
   const replyIndex = sessionMessageReplyIndex(messages);
-  const steerProvenance = deriveSteerProvenance(messages, locale);
+  const steerProvenance = steerProvenanceForMessages(messages, locale);
 
   const {
     viewportRef,
@@ -114,43 +114,58 @@ export function AgentMessageList({
       className="h-full min-h-0 flex-1 overflow-y-auto pb-6"
     >
       <div ref={contentRef} className="w-full" style={{ paddingTop, paddingBottom }}>
-        {virtualItems.map(virtualItem => {
+        {virtualItems.map((virtualItem, itemIndex) => {
           const row = rows[virtualItem.index];
           if (!row) return null;
 
+          const previousItem = itemIndex > 0 ? virtualItems[itemIndex - 1] : undefined;
+          const gap =
+            previousItem && virtualItem.index > previousItem.index + 1
+              ? Math.max(0, virtualItem.start - previousItem.end)
+              : 0;
+          const spacer =
+            gap > 0 ? (
+              <div
+                aria-hidden="true"
+                data-testid="agent-message-virtual-gap"
+                className="w-full"
+                style={{ height: gap }}
+              />
+            ) : null;
+
           if (row.kind === "older") {
             return (
-              <div
-                key={virtualItem.key}
-                ref={measureVirtualElement}
-                data-index={virtualItem.index}
-                className="w-full"
-              >
-                <AgentMessageOlderRow
-                  loading={older.loading}
-                  error={older.error}
-                  onLoad={handleLoadOlder}
-                />
-              </div>
+              <Fragment key={virtualItem.key}>
+                {spacer}
+                <div ref={measureVirtualElement} data-index={virtualItem.index} className="w-full">
+                  <AgentMessageOlderRow
+                    loading={older.loading}
+                    error={older.error}
+                    onLoad={handleLoadOlder}
+                  />
+                </div>
+              </Fragment>
             );
           }
 
           if (row.kind === "moment") {
             const momentContent = resolveAgentMomentContent(row.moment, messagesById);
             return (
-              <div
-                key={virtualItem.key}
-                ref={measureVirtualElement}
-                data-index={virtualItem.index}
-                className="sticky top-0 z-10 w-full"
-              >
-                <AgentMessageMoment
-                  writer={row.moment.writer}
-                  agentLabel={self.label}
-                  text={momentContent.text}
-                  timestampMs={momentContent.timestampMs}
-                />
-              </div>
+              <Fragment key={virtualItem.key}>
+                {spacer}
+                <div
+                  ref={measureVirtualElement}
+                  data-index={virtualItem.index}
+                  className="sticky top-0 z-10 w-full"
+                >
+                  <AgentMessageMoment
+                    writer={row.moment.writer}
+                    agentLabel={self.label}
+                    text={momentContent.text}
+                    timestampMs={momentContent.timestampMs}
+                  />
+                </div>
+              </Fragment>
             );
           }
 
@@ -166,24 +181,22 @@ export function AgentMessageList({
             : "";
 
           return (
-            <div
-              key={virtualItem.key}
-              ref={measureVirtualElement}
-              data-index={virtualItem.index}
-              className="w-full"
-            >
-              <AgentMessageBubble
-                item={row.item}
-                content={content}
-                self={self}
-                quote={row.quote}
-                quotePreview={quotePreview}
-                continues={row.continues}
-                rung={target.itemKey === row.item.key && target.ring}
-                onTarget={onTarget}
-                onOpen={onOpen}
-              />
-            </div>
+            <Fragment key={virtualItem.key}>
+              {spacer}
+              <div ref={measureVirtualElement} data-index={virtualItem.index} className="w-full">
+                <AgentMessageBubble
+                  item={row.item}
+                  content={content}
+                  self={self}
+                  quote={row.quote}
+                  quotePreview={quotePreview}
+                  continues={row.continues}
+                  rung={target.itemKey === row.item.key && target.ring}
+                  onTarget={onTarget}
+                  onOpen={onOpen}
+                />
+              </div>
+            </Fragment>
           );
         })}
       </div>
