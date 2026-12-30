@@ -68,6 +68,37 @@ func TestAccept(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should preserve the original person, agent and third-party examples [UT-010]", func(t *testing.T) {
+		for _, tc := range []struct{ speaker, quote, date, task string }{
+			{ownerPerson, "I will send the invoice tomorrow.", "tomorrow", "Send the invoice"},
+			{ownerPerson, "Vou revisar o contrato amanhã.", "amanhã", "Revisar o contrato"},
+			{ownerPerson, "I am waiting for Otto to approve the design.", "", "Approve the design"},
+			{"agent", "I will publish the dashboard tomorrow.", "tomorrow", "Publish the dashboard"},
+		} {
+			turn := Turn{SessionID: "s", TurnID: "t", At: time.Date(2026, 12, 28, 9, 0, 0, 0, time.UTC)}
+			if tc.speaker == "agent" {
+				turn.Reply = tc.quote
+			} else {
+				turn.Operator = tc.quote
+			}
+			c := Candidate{
+				Owner:     tc.speaker,
+				Speaker:   tc.speaker,
+				Quote:     tc.quote,
+				DateQuote: tc.date,
+				Title:     tc.task,
+				Kind:      kindCommitment,
+			}
+			if tc.date == "" {
+				c.Kind, c.Owner, c.Person, c.Subject = kindReply, "third_party", "Otto", "design"
+			}
+			item, err := accept("i", turn, c)
+			if err != nil || item.Owner != c.Owner || item.Quote != tc.quote || item.Person != c.Person ||
+				(item.DueAt != nil) != (tc.date != "") {
+				t.Fatalf("statement %q: item=%+v err=%v", tc.quote, item, err)
+			}
+		}
+	})
 	t.Run("Should reject fabricated and indirect statements [UT-010]", func(t *testing.T) {
 		for _, tc := range []struct{ text, quote, date string }{
 			{"I will email Ana", "I will call Ana", ""},
