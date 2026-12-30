@@ -282,7 +282,8 @@ func (s *Manager) envelopeLocked(profile string) Envelope {
 		}
 		snapshot := cloneSnapshot(row.snapshot)
 		snapshot.Refreshing = row.flight != nil && row.target.Status == ""
-		if collector := row.target.Collector(); collector != snapshot.ProviderID {
+		if collector := row.target.Collector(); collector != snapshot.ProviderID &&
+			collector != ProviderProxyCollectorID {
 			snapshot.CollectorID = collector
 		}
 		result.Targets = append(result.Targets, snapshot)

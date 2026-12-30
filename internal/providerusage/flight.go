@@ -59,7 +59,9 @@ func (s *Manager) runFlight(ctx context.Context, profile, id string, state *targ
 	defer s.wg.Done()
 	defer func() { s.mu.Lock(); defer s.mu.Unlock(); s.finishFlightLocked(profile, state, f) }()
 	timeout := 30 * time.Second
-	if family := s.targetFamily(state); family == codexProviderID || family == claudeProviderID {
+	if family := s.targetFamily(state); family == codexProviderID ||
+		family == claudeProviderID ||
+		family == ProviderProxyCollectorID {
 		timeout = 60 * time.Second
 	}
 	defer f.cancel()

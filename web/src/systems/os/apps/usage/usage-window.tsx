@@ -5,30 +5,37 @@ import { Gauge } from "@compozy/ui/icons";
 import { useTopbarSlot } from "@compozy/ui";
 import { ProviderUsagePanel } from "@/systems/provider-usage";
 
+import { useCurrentWindowFocused } from "../../hooks/use-focused-session-id";
 import { useProviderUsageSurface } from "../../hooks/use-provider-usage-surface";
 import { USAGE_WINDOW_FRAME } from "./usage-window-frame";
 
 /**
- * The Usage app: every target as a collapsed row, live from the same profile
- * stream as the tray, under a slim freshness + Refresh row (the window chrome
- * carries the title), with a link to the provider usage settings.
- * Feature-off renders the panel's turned-off state with that same link.
+ * The Usage app: the menu bar popover's panel, live from the same profile
+ * stream, with the sign-ins and their reset windows side by side when the
+ * window has the room. Search and refresh answer the keyboard here only.
  */
 export function UsageWindow() {
   const locale = useLocale();
   const surface = useProviderUsageSurface();
+  const focused = useCurrentWindowFocused();
   const { usage, actions } = surface;
   useTopbarSlot({ glyph: <Gauge />, crumb: m.shell_apps_usage({}, { locale }) });
 
   return (
     <div data-testid="os-usage-app" className={USAGE_WINDOW_FRAME}>
       <ProviderUsagePanel
-        chrome="window"
-        title={m.shell_apps_usage({}, { locale })}
+        title={
+          <h1 className="text-item-title font-medium text-fg-strong">
+            {m.shell_apps_usage({}, { locale })}
+          </h1>
+        }
+        wide
+        shortcuts={focused}
         viewModel={usage.viewModel}
         loading={usage.loading}
         daemonUnavailable={usage.daemonUnavailable}
         errorMessage={usage.errorMessage}
+        onRetry={usage.retry}
         onRefresh={actions.refreshAll}
         refreshing={actions.refreshing}
         onAction={actions.runAction}

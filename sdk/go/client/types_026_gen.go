@@ -7,6 +7,37 @@ import (
 	"time"
 )
 
+// RemotePushTestRequest is a daemon API value.
+type RemotePushTestRequest struct {
+	DeviceID DeviceID `json:"device_id,omitempty"`
+}
+
+// RemotePushTestResponse is a daemon API value.
+type RemotePushTestResponse struct {
+	EventID string            `json:"event_id"`
+	Results []PushTestOutcome `json:"results"`
+}
+
+// RemoteReply is a daemon API value.
+type RemoteReply struct {
+	Hop       int         `json:"hop"`
+	From      ReplySource `json:"from"`
+	WatchID   string      `json:"watch_id"`
+	Revision  int64       `json:"revision"`
+	Final     bool        `json:"final"`
+	Outcome   string      `json:"outcome"`
+	Text      string      `json:"text"`
+	Truncated bool        `json:"truncated"`
+	Interim   bool        `json:"interim"`
+}
+
+// RemoteReplyAckInput is a daemon API value.
+type RemoteReplyAckInput struct {
+	Nonce    string `json:"nonce"`
+	WatchID  string `json:"watch_id"`
+	Revision int64  `json:"revision"`
+}
+
 // RemoteReplyAckRequest is a daemon API value.
 type RemoteReplyAckRequest struct {
 	Request       RemoteReplyAckInput `json:"request"`
@@ -416,35 +447,3 @@ type ResultPage struct {
 
 // ResultTrust is a daemon API value.
 type ResultTrust string
-
-// ResultViewContract is a daemon API value.
-type ResultViewContract struct {
-	Schema json.RawMessage `json:"schema"`
-	Digest string          `json:"digest,omitempty"`
-}
-
-// ResultViews is a daemon API value.
-type ResultViews struct {
-	Compact ResultViewContract `json:"compact"`
-	Full    ResultViewContract `json:"full"`
-}
-
-// ResumeSessionFromLaterRequest is a daemon API value.
-type ResumeSessionFromLaterRequest struct {
-	WithChildren bool `json:"with_children,omitempty"`
-}
-
-// RetryConfig is a daemon API value.
-type RetryConfig struct {
-	Strategy   RetryStrategy `json:"strategy"`
-	MaxRetries int           `json:"max_retries"`
-	BaseDelay  string        `json:"base_delay"`
-}
-
-// RetrySpec is a daemon API value.
-type RetrySpec struct {
-	MaxAttempts  int          `json:"max_attempts,omitzero"`
-	OnFailure    string       `json:"on_failure,omitempty"`
-	Backoff      *BackoffSpec `json:"backoff,omitzero"`
-	NonRetryable []string     `json:"non_retryable,omitempty"`
-}

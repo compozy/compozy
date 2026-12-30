@@ -15,18 +15,23 @@ import (
 func (n *daemonNativeTools) providerUsageToolBindings() map[toolspkg.ToolID]nativeToolBinding {
 	available := n.dependencyAvailability(func() bool { return n.deps.ProviderUsage != nil })
 	return map[toolspkg.ToolID]nativeToolBinding{
-		toolspkg.ToolIDProviderProxyStatus: {availability: n.dependencyAvailability(func() bool { return n.deps.ProviderProxy != nil }), call: func(_ context.Context, _ toolspkg.Scope, req toolspkg.CallRequest) (toolspkg.ToolResult, error) {
-			if err := decodeNativeInput(req, &struct{}{}); err != nil {
-				return toolspkg.ToolResult{}, err
-			}
-			v := n.deps.ProviderProxy.Status()
-			v.BaseURL = ""
-			v.Error = nil
-			if v.State != "connected" && v.State != "off" && v.State != "checking" {
-				v.Error = providerproxy.Failure(v.State, "")
-			}
-			return structuredResult(v, v.State)
-		}},
+		toolspkg.ToolIDProviderProxyStatus: {
+			availability: n.dependencyAvailability(func() bool { return n.deps.ProviderProxy != nil }),
+			call: func(_ context.Context, _ toolspkg.Scope, req toolspkg.CallRequest) (toolspkg.ToolResult, error) {
+				if err := decodeNativeInput(req, &struct{}{}); err != nil {
+					return toolspkg.ToolResult{}, err
+				}
+				v := n.deps.ProviderProxy.Status()
+				v.BaseURL = ""
+				v.Error = nil
+				if v.State != providerproxy.StateConnected &&
+					v.State != providerproxy.StateOff &&
+					v.State != providerproxy.StateChecking {
+					v.Error = providerproxy.ProblemForState(v.State, "")
+				}
+				return structuredResult(v, v.State)
+			},
+		},
 		toolspkg.ToolIDProviderUsageList:    {call: n.providerUsageList, availability: available},
 		toolspkg.ToolIDProviderUsageRefresh: {call: n.providerUsageRefresh, availability: available},
 	}
@@ -86,6 +91,9 @@ func providerUsageToolResult(
 		usage := providerusage.AsUsageError(err, "provider")
 		return toolspkg.ToolResult{}, toolspkg.NewToolError(toolspkg.ErrorCode(usage.Code), id, usage.Message, err)
 	}
-	payload := core.ProviderUsageEnvelopePayload(envelope)
+	payload := core.ProviderUsageEnvelopePayloadWithOptions(
+		envelope,
+		core.ProviderUsagePayloadOptions{MaskDirectEmails: true},
+	)
 	return structuredResult(payload, fmt.Sprintf("%d provider usage targets", len(payload.Targets)))
 }

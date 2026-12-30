@@ -20,6 +20,7 @@ import (
 	apispec "github.com/compozy/compozy/internal/api/spec"
 	apitestutil "github.com/compozy/compozy/internal/api/testutil"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/providerproxy"
 	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/transcript"
@@ -41,6 +42,38 @@ func TestHandlerBoundHostReachesCore(t *testing.T) {
 // UT-039. Safety Invariants 5, 11 and 20.
 // The HTTP route table owns scope enforcement and remote rejection before the SPA.
 func TestRemoteOperatorRoutes(t *testing.T) {
+	t.Run("Should allow a settings token to read but not change the provider proxy", func(t *testing.T) {
+		t.Parallel()
+		handler := NewRemoteOperatorHandler(
+			false,
+			WithProviderProxyService(
+				providerproxy.New(providerproxy.Options{Config: compozyconfig.DefaultProviderProxyConfig()}),
+			),
+		)
+		settings := apitestutil.RemoteRequestContext(t, remoteproto.ScopeSettings)
+		restricted := apitestutil.RemoteRequestContext(t, remoteproto.ScopeSessions)
+		for _, tc := range []struct {
+			ctx            context.Context
+			method, suffix string
+			want           int
+		}{
+			{settings, http.MethodGet, "", http.StatusOK},
+			{restricted, http.MethodGet, "", http.StatusForbidden},
+			{settings, http.MethodPut, "", http.StatusForbidden},
+			{settings, http.MethodPatch, "", http.StatusForbidden},
+			{settings, http.MethodDelete, "", http.StatusForbidden},
+			{settings, http.MethodPost, "/check", http.StatusForbidden},
+		} {
+			reply := httptest.NewRecorder()
+			handler.ServeHTTP(
+				reply,
+				httptest.NewRequestWithContext(tc.ctx, tc.method, "/api/provider-proxy"+tc.suffix, http.NoBody),
+			)
+			if reply.Code != tc.want {
+				t.Fatalf("%s%s returned %d, want %d", tc.method, tc.suffix, reply.Code, tc.want)
+			}
+		}
+	})
 	t.Run("Should require a declared scope on every mounted operator route", func(t *testing.T) {
 		t.Parallel()
 		router := newRemoteOperatorRouter(newHandlers(nil), false)

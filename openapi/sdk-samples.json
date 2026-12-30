@@ -1081,7 +1081,7 @@
         },
         "connectProviderProxy": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.providers.connectProviderProxy({ body: { /* request fields */ } });",
-            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ConnectProviderProxy(ctx, client.ConnectRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ConnectProviderProxy(ctx, client.ProviderProxyConnectRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "providers",
             "app_access": "denied"
@@ -4420,7 +4420,7 @@
         },
         "refreshProviderUsage": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.providers.refreshProviderUsage({ body: { /* request fields */ } });",
-            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.RefreshProviderUsage(ctx, client.ProviderUsageRefreshRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.RefreshProviderUsage(ctx, client.RefreshProviderUsageParams{}, client.ProviderUsageRefreshRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "providers",
             "app_access": "denied"
@@ -5547,7 +5547,7 @@
         },
         "updateProviderProxy": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.providers.updateProviderProxy({ body: { /* request fields */ } });",
-            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.UpdateProviderProxy(ctx, client.Patch{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.UpdateProviderProxy(ctx, client.ProviderProxyPatch{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "providers",
             "app_access": "denied"

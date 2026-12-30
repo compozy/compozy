@@ -353,6 +353,55 @@ func TestProviderUsageCLIRequest(t *testing.T) {
 			}
 		}
 	})
+	// UT-031: --accounts and --show-accounts wire account_names query and table output.
+	t.Run("Should pass account_names=full only with --show-accounts and render account rows", func(t *testing.T) {
+		t.Parallel()
+		var queries []string
+		client := &daemonClient{
+			target: LocalClientTarget("/tmp/compozy.sock"),
+			httpClient: &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+				queries = append(queries, req.URL.RawQuery)
+				label := "pe***@***.com"
+				if req.URL.Query().Get("account_names") == "full" {
+					label = "pedro@example.com"
+				}
+				body := fmt.Sprintf(
+					`{"profile_id":"default","enabled":true,"targets":[{"provider_id":"claude","provider_name":"Claude Code","status":"ok","pool":{"state":"open","accounts_total":1,"accounts_available":1},"windows":[{"id":"pool","label":"1 of 1 available","kind":"other","used_percent":0}],"accounts":[{"id":"a1","label":%q,"plan":"max_20x","state":"available","windows":[{"id":"session","label":"Session","kind":"session","used_percent":25}]}]}]}`,
+					label,
+				)
+				return newHTTPResponse(http.StatusOK, body), nil
+			})},
+		}
+		maskedOut, _, err := executeRootCommand(t, newTestDeps(t, client), "provider", "usage", "list", "--accounts")
+		if err != nil {
+			t.Fatalf("usage list --accounts error = %v", err)
+		}
+		if !strings.Contains(maskedOut, "pe***@***.com") ||
+			!strings.Contains(maskedOut, "Names are hidden. Use --show-accounts to show them.") {
+			t.Fatalf("masked output = %s", maskedOut)
+		}
+		fullOut, _, err := executeRootCommand(
+			t, newTestDeps(t, client), "provider", "usage", "list", "--accounts", "--show-accounts",
+		)
+		if err != nil {
+			t.Fatalf("usage list --accounts --show-accounts error = %v", err)
+		}
+		if !strings.Contains(fullOut, "pedro@example.com") || strings.Contains(fullOut, "Names are hidden.") {
+			t.Fatalf("full output = %s", fullOut)
+		}
+		jsonOut, _, err := executeRootCommand(
+			t, newTestDeps(t, client), "provider", "usage", "list", "--show-accounts", "-o", "json",
+		)
+		if err != nil {
+			t.Fatalf("usage list --show-accounts -o json error = %v", err)
+		}
+		if !strings.Contains(jsonOut, `"pedro@example.com"`) {
+			t.Fatalf("full json output = %s", jsonOut)
+		}
+		if !slices.Equal(queries, []string{"", "account_names=full", "account_names=full"}) {
+			t.Fatalf("queries = %v, want ['', 'account_names=full', 'account_names=full']", queries)
+		}
+	})
 }
 
 func TestProviderAdapterCLI(t *testing.T) {

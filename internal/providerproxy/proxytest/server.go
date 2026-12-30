@@ -4,6 +4,7 @@ package proxytest
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -24,6 +25,7 @@ type Server struct {
 	ClientKey, ManagementKey string
 	mu                       sync.Mutex
 	responses                map[string]Response
+	usageURL                 string
 	hits                     map[string]int
 }
 
@@ -32,8 +34,12 @@ func value() string                        { b := make([]byte, 20); _, _ = rand.
 func New(t testing.TB) *Server {
 	t.Helper()
 	s := &Server{ClientKey: value(), ManagementKey: value(), hits: map[string]int{}, responses: map[string]Response{
-		"/v1/models":                 {200, `{"data":[{"id":"model","owned_by":"openai"}]}`, ""},
-		"/v8/management/credentials": {200, `{"files":[{"provider":"codex","name":"example","auth_index":"fixture-index","id_token":{"chatgpt_account_id":"fixture-private"}}]}`, ""},
+		"/v1/models": {200, `{"data":[{"id":"model","owned_by":"openai"}]}`, ""},
+		"/v8/management/credentials": {
+			200,
+			`{"files":[{"provider":"codex","name":"example","auth_index":"fixture-index","id_token":{"chatgpt_account_id":"fixture-private"}}]}`,
+			"",
+		},
 	}}
 	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
 	t.Cleanup(s.Close)
@@ -47,19 +53,37 @@ func (s *Server) Set(path string, r Response) {
 }
 
 func (s *Server) Hits(path string) int { s.mu.Lock(); defer s.mu.Unlock(); return s.hits[path] }
+
+// ExpectUsage restricts the next API calls to a fixed POST destination.
+func (s *Server) ExpectUsage(url string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.usageURL = url
+}
+
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Path
 	s.mu.Lock()
 	s.hits[path]++
 	response, ok := s.responses[path]
+	expected := s.usageURL
 	s.mu.Unlock()
 	key := s.ManagementKey
 	if !strings.HasPrefix(path, "/v8/management/") {
 		key = s.ClientKey
 	}
-	if r.Header.Get("Authorization") != "Bearer "+key && (path != "/v1/messages" || r.Header.Get("X-Api-Key") != s.ClientKey) {
+	if r.Header.Get("Authorization") != "Bearer "+key &&
+		(path != "/v1/messages" || r.Header.Get("X-Api-Key") != s.ClientKey) {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
+	}
+	if path == "/v8/management/requests/api-call" && expected != "" {
+		var input struct{ URL, Method, Data string }
+		if json.NewDecoder(r.Body).Decode(&input) != nil || input.URL != expected || input.Method != "POST" ||
+			input.Data != "{}" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
 	}
 	if !ok {
 		w.WriteHeader(http.StatusNotFound)
@@ -71,5 +95,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Location", response.Location)
 	}
 	w.WriteHeader(response.Status)
-	_, _ = io.WriteString(w, response.Body)
+	if _, err := io.WriteString(w, response.Body); err != nil {
+		return
+	}
 }

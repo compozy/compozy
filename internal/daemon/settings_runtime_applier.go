@@ -116,8 +116,13 @@ func (a daemonSettingsRuntimeApplier) logLevelForApply(previous, next string) (s
 func (a daemonSettingsRuntimeApplier) refreshProviderSettings(
 	ctx context.Context, previous, next *compozyconfig.Config,
 ) {
-	if a.state.providerProxy != nil && (!reflect.DeepEqual(previous.ProviderProxy, next.ProviderProxy) || !reflect.DeepEqual(previous.Providers, next.Providers)) {
+	proxyChanged := !reflect.DeepEqual(previous.ProviderProxy, next.ProviderProxy) ||
+		!reflect.DeepEqual(previous.Providers, next.Providers)
+	if a.state.providerProxy != nil && proxyChanged {
 		a.state.providerProxy.Apply(ctx, next, !reflect.DeepEqual(previous.ProviderProxy, next.ProviderProxy))
+		if a.state.providerUsage != nil {
+			a.state.providerUsage.NotifyProxyChanged(ctx)
+		}
 	}
 	a.daemon.providerAuthVerdicts.Forget(changedProviderNames(previous, next)...)
 	if a.state.providerUsage != nil {

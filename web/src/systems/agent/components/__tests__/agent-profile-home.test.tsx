@@ -1,13 +1,22 @@
 // Suite: the agent's home
 // Invariant: an on-demand agent shows no Always-on sections (UT-074), no route behind activity
 //   reads as unknown, never as no activity, and the Model row is the runtime selector itself.
-// Boundary IN: `AgentProfileHome` from its view model. Boundary OUT: the side panels, the plan
-//   card and the cases link, which read their own daemon routes.
+//   The plan card is the Usage row of the agent's own provider, and only of that one.
+// Boundary IN: `AgentProfileHome` from its view model. Boundary OUT: the side panels and the cases
+//   link, which read their own daemon routes; the plan card's usage read is stubbed.
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { TooltipProvider, UIProvider } from "@compozy/ui";
+
+import { buildProviderUsageViewModel, type ProviderUsageViewModel } from "@/systems/provider-usage";
+import {
+  PROVIDER_USAGE_FIXTURE_NOW,
+  defaultUsageEnvelope,
+  statusTargets,
+  usageEnvelope,
+} from "@/systems/provider-usage/mocks";
 
 import type { UseAgentProfile } from "../../hooks/use-agent-profile";
 import type { UseAgentRuntimeEditorResult } from "../../hooks/use-agent-runtime-editor";
@@ -27,10 +36,11 @@ vi.mock("@/systems/dashboard", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/dashboard")>()),
   HomePulseHeatmap: () => null,
 }));
-vi.mock("@/systems/provider-usage", () => ({
-  ProviderUsageRow: () => null,
-  useProviderUsage: () => ({ viewModel: null }),
-  useUsageClock: () => 0,
+const usage = vi.hoisted(() => ({ viewModel: null as ProviderUsageViewModel | null }));
+vi.mock("@/systems/provider-usage", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/systems/provider-usage")>()),
+  useProviderUsage: () => usage,
+  useUsageClock: () => PROVIDER_USAGE_FIXTURE_NOW,
 }));
 vi.mock("@/systems/profiles", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/profiles")>()),
@@ -162,6 +172,35 @@ function setupTitles() {
 }
 
 describe("AgentProfileHome", () => {
+  afterEach(() => {
+    usage.viewModel = null;
+  });
+
+  it("Should show what is left of the agent's own provider and open its limits", async () => {
+    const user = userEvent.setup();
+    usage.viewModel = buildProviderUsageViewModel(defaultUsageEnvelope());
+    renderHome(pageFixture());
+    const plan = screen.getByRole("button", { name: /Claude, Max 20x, Weekly 39% left/ });
+    expect(screen.queryByRole("button", { name: /Codex, Pro/ })).not.toBeInTheDocument();
+    await user.click(plan);
+    expect(screen.getByRole("progressbar", { name: "Opus" })).toHaveAttribute(
+      "aria-valuetext",
+      "12% left"
+    );
+    // The profile page reads only: Usage owns the refresh and the pin.
+    expect(screen.queryByRole("button", { name: /^Refresh/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Pin to menu bar" })).not.toBeInTheDocument();
+  });
+
+  it("Should give the reason when the agent's provider can't be read", () => {
+    usage.viewModel = buildProviderUsageViewModel(
+      usageEnvelope([statusTargets().needsConsent], { keychain_supported: true })
+    );
+    renderHome(pageFixture());
+    expect(screen.getByText("Needs access to its login in Keychain")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Allow/ })).not.toBeInTheDocument();
+  });
+
   it("Should hide Where it's working when places.length <= 1, showing hero scope badge and Add to another project in Setup", () => {
     const userPlace = agentPlaceFromInstance(
       agentInstanceFixture({ workspace_id: "", scope: "@user" }),

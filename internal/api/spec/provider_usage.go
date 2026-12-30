@@ -14,6 +14,11 @@ func providerUsageOperations() []OperationSpec {
 		Transports:  []Transport{TransportHTTP, TransportUDS},
 		Parameters: []ParameterSpec{
 			queryParam("profile", "Profile name; defaults to the caller session profile or default", false),
+			queryParam(
+				"account_names",
+				"Account label visibility: masked (default) or full (local operator only)",
+				false,
+			),
 		},
 		Responses: providerUsageResponses(),
 	}
@@ -27,11 +32,16 @@ func providerUsageOperations() []OperationSpec {
 	refresh.OperationID = "refreshProviderUsage"
 	refresh.Summary = "Refresh provider usage (experimental)"
 	refresh.AppAccess = AppAccessDenied
-	refresh.Parameters = nil
+	refresh.Parameters = []ParameterSpec{
+		queryParam("account_names", "Account label visibility: masked (default) or full (local operator only)", false),
+	}
 	refresh.RequestBody, refresh.RequestBodyOptional = contract.ProviderUsageRefreshRequest{}, true
 	stream := list
 	stream.Path, stream.OperationID = "/api/provider-usage/stream", "streamProviderUsage"
 	stream.Summary = "Stream provider usage invalidations (experimental)"
+	stream.Parameters = []ParameterSpec{
+		queryParam("profile", "Profile name; defaults to the caller session profile or default", false),
+	}
 	stream.Responses = providerUsageResponses()
 	stream.Responses[0] = ResponseSpec{
 		Status:      200,

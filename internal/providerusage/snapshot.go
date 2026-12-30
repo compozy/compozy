@@ -12,41 +12,86 @@ func clonePointer[T any](p *T) *T {
 func cloneSnapshot(s Snapshot) Snapshot {
 	s.Source = clonePointer(s.Source)
 	s.Account = clonePointer(s.Account)
+	s.Pool = clonePoolSummary(s.Pool)
+	s.Accounts = clonePoolAccounts(s.Accounts)
 	s.MeasuredAt = clonePointer(s.MeasuredAt)
 	s.CheckedAt = clonePointer(s.CheckedAt)
 	s.NextRefreshAt = clonePointer(s.NextRefreshAt)
-	s.Error = clonePointer(s.Error)
-	if s.Error != nil {
-		s.Error.RetryAfter = clonePointer(s.Error.RetryAfter)
+	s.Error = cloneUsageError(s.Error)
+	s.Windows = cloneWindows(s.Windows)
+	s.Balances = cloneBalances(s.Balances)
+	s.SpendCaps = cloneSpendCaps(s.SpendCaps)
+	return s
+}
+
+func cloneUsageError(err *UsageError) *UsageError {
+	cloned := clonePointer(err)
+	if cloned != nil {
+		cloned.RetryAfter = clonePointer(cloned.RetryAfter)
 	}
-	windows := make([]Window, len(s.Windows))
-	copy(windows, s.Windows)
-	s.Windows = windows
-	for i := range s.Windows {
-		w := &s.Windows[i]
+	return cloned
+}
+
+func clonePoolSummary(pool *PoolSummary) *PoolSummary {
+	cloned := clonePointer(pool)
+	if cloned != nil {
+		cloned.ReopensAt = clonePointer(cloned.ReopensAt)
+	}
+	return cloned
+}
+
+func clonePoolAccounts(accounts []PoolAccount) []PoolAccount {
+	if accounts == nil {
+		return nil
+	}
+	cloned := make([]PoolAccount, len(accounts))
+	copy(cloned, accounts)
+	for i := range cloned {
+		a := &cloned[i]
+		a.AvailableAt = clonePointer(a.AvailableAt)
+		a.MeasuredAt = clonePointer(a.MeasuredAt)
+		a.Error = cloneUsageError(a.Error)
+		a.Windows = cloneWindows(a.Windows)
+		a.Balances = cloneBalances(a.Balances)
+		a.SpendCaps = cloneSpendCaps(a.SpendCaps)
+	}
+	return cloned
+}
+
+func cloneWindows(items []Window) []Window {
+	windows := make([]Window, len(items))
+	copy(windows, items)
+	for i := range windows {
+		w := &windows[i]
 		w.DurationSeconds = clonePointer(w.DurationSeconds)
 		w.UsedPercent = clonePointer(w.UsedPercent)
 		w.Used = clonePointer(w.Used)
 		w.Limit = clonePointer(w.Limit)
 		w.ResetsAt = clonePointer(w.ResetsAt)
 	}
-	balances := make([]Balance, len(s.Balances))
-	copy(balances, s.Balances)
-	s.Balances = balances
-	for i := range s.Balances {
-		s.Balances[i].ExpiresAt = clonePointer(s.Balances[i].ExpiresAt)
+	return windows
+}
+
+func cloneBalances(items []Balance) []Balance {
+	balances := make([]Balance, len(items))
+	copy(balances, items)
+	for i := range balances {
+		balances[i].ExpiresAt = clonePointer(balances[i].ExpiresAt)
 	}
-	caps := make([]SpendCap, len(s.SpendCaps))
-	copy(caps, s.SpendCaps)
-	s.SpendCaps = caps
-	for i := range s.SpendCaps {
-		c := &s.SpendCaps[i]
+	return balances
+}
+
+func cloneSpendCaps(items []SpendCap) []SpendCap {
+	caps := make([]SpendCap, len(items))
+	copy(caps, items)
+	for i := range caps {
+		c := &caps[i]
 		c.Limit = clonePointer(c.Limit)
 		c.UsedPercent = clonePointer(c.UsedPercent)
 		c.ResetsAt = clonePointer(c.ResetsAt)
 		c.Enabled = clonePointer(c.Enabled)
 	}
-	return s
+	return caps
 }
 
 func SelectTray(targets []Snapshot) *TraySignal {

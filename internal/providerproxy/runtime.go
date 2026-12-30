@@ -5,7 +5,9 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
+	"reflect"
 	"slices"
 	"sync"
 	"time"
@@ -18,6 +20,34 @@ const (
 	routeCheckDeadline   = 3 * time.Second
 )
 
+func normalizeOptions(opt Options) Options {
+	if opt.Logger == nil {
+		opt.Logger = slog.Default()
+	}
+	if opt.Now == nil {
+		opt.Now = time.Now
+	}
+	if opt.RequestTimeout <= 0 {
+		opt.RequestTimeout = defaultRequestTimeout
+	}
+	if opt.VerifyTimeout <= 0 {
+		opt.VerifyTimeout = defaultVerifyTimeout
+	}
+	if opt.IdlePollInterval <= 0 {
+		opt.IdlePollInterval = defaultIdlePollInterval
+	}
+	if opt.ActivePollInterval <= 0 {
+		opt.ActivePollInterval = defaultActivePoll
+	}
+	if opt.FailureThreshold <= 0 {
+		opt.FailureThreshold = defaultFailureThreshold
+	}
+	if opt.MaxResponseBytes <= 0 {
+		opt.MaxResponseBytes = defaultMaxResponseBytes
+	}
+	return opt
+}
+
 func (s *Service) now() time.Time {
 	if s != nil && s.opt.Now != nil {
 		return s.opt.Now()
@@ -25,30 +55,56 @@ func (s *Service) now() time.Time {
 	return time.Now()
 }
 
-func (s *Service) lockOpBlocking() {
-	s.op <- struct{}{}
-}
-
-func (s *Service) lockOp(ctx context.Context) error {
-	if ctx == nil {
-		s.op <- struct{}{}
-		return nil
-	}
-	select {
-	case s.op <- struct{}{}:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
-
-func (s *Service) unlockOp() {
-	<-s.op
-}
-
 func isManagementKeyRefused(err error) bool {
 	p, ok := errors.AsType[*Problem](err)
-	return ok && p != nil && p.Code == "provider_proxy_management_key_refused"
+	return ok && p != nil && p.Code == ProblemCodeManagementKeyRefused
+}
+
+func (s *Service) newClient(origin string, keys credentials) *client {
+	return &client{
+		origin:         origin,
+		keys:           keys,
+		gate:           &s.gate,
+		requestTimeout: s.opt.RequestTimeout,
+		verifyTimeout:  s.opt.VerifyTimeout,
+		maxBody:        s.opt.MaxResponseBytes,
+	}
+}
+
+func (s *Service) applySavedConfig(cfg config.ProviderProxyConfig) {
+	s.mu.Lock()
+	before := s.status
+	wasEnabled := s.cfg.Enabled
+	if !cfg.Enabled || cfg.BaseURL != s.cfg.BaseURL || cfg.ClientKeyRef != s.cfg.ClientKeyRef {
+		s.routeCheckedAt = time.Time{}
+	}
+	s.cfg = cfg
+	var prevErr error
+	if before.Error != nil {
+		e := *before.Error
+		prevErr = &e
+	}
+	after := s.project(before.CheckedAt, prevErr)
+	if cfg.Enabled && !wasEnabled {
+		after.State = StateChecking
+	}
+	for i, p := range after.Providers {
+		if i >= len(before.Providers) || !reflect.DeepEqual(before.Providers[i].Pool, p.Pool) {
+			s.changes++
+		}
+	}
+	s.status = after
+	subs := maps.Clone(s.subs)
+	s.mu.Unlock()
+	for i, p := range after.Providers {
+		if i < len(before.Providers) && reflect.DeepEqual(before.Providers[i], p) && before.BaseURL == after.BaseURL &&
+			before.State == after.State {
+			continue
+		}
+		for _, fn := range subs {
+			fn(p.ProviderID)
+		}
+	}
 }
 
 func (s *Service) applyPublishedStateLocked(
@@ -94,7 +150,7 @@ func (s *Service) applyPublishedStateLocked(
 }
 
 func (s *Service) pool(id, model string) Pool {
-	if !s.cfg.Enabled || s.failures >= 3 || s.info.Accounts == nil {
+	if !s.cfg.Enabled || s.failures >= s.opt.FailureThreshold || s.info.Accounts == nil {
 		return Pool{Status: Unknown}
 	}
 	return ComputePool(s.info.Accounts, id, model, s.now())
@@ -103,7 +159,7 @@ func (s *Service) pool(id, model string) Pool {
 func (s *Service) routed(id string) bool {
 	return slices.ContainsFunc(
 		s.status.Providers,
-		func(p ProviderStatus) bool { return p.ProviderID == id && p.ActiveRoute == "proxy" },
+		func(p ProviderStatus) bool { return p.ProviderID == id && p.ActiveRoute == ActiveRouteProxy },
 	)
 }
 
@@ -168,16 +224,19 @@ func (s *Service) Route(ctx context.Context, id string) (*Route, error) {
 	}
 	checkCtx, cancel := context.WithTimeout(ctx, routeCheckDeadline)
 	defer cancel()
-	if err := s.lockOp(checkCtx); err != nil {
-		return nil, Failure("unreachable", s.currentBaseURL())
+	if err := s.op.LockContext(checkCtx); err != nil {
+		return nil, ProblemForState(StateUnreachable, s.currentBaseURL())
 	}
-	defer s.unlockOp()
+	defer s.op.Unlock()
 
 	if route, fresh, routed, err := s.cachedRoute(id); !routed || fresh || err != nil {
 		return route, err
 	}
 	_, pollErr := s.poll(checkCtx, s.cfg)
 	if pollErr != nil && !isManagementKeyRefused(pollErr) {
+		if errors.Is(pollErr, context.DeadlineExceeded) || errors.Is(pollErr, context.Canceled) {
+			return nil, ProblemForState(StateUnreachable, s.currentBaseURL())
+		}
 		return nil, pollErr
 	}
 	route, _, routed, err := s.cachedRoute(id)
@@ -188,7 +247,7 @@ func (s *Service) Route(ctx context.Context, id string) (*Route, error) {
 		return nil, err
 	}
 	if route == nil {
-		return nil, Failure("unreachable", s.currentBaseURL())
+		return nil, ProblemForState(StateUnreachable, s.currentBaseURL())
 	}
 	return route, nil
 }
@@ -205,7 +264,7 @@ func (s *Service) cachedRoute(id string) (*Route, bool, bool, error) {
 	if !s.routed(id) {
 		return nil, false, false, nil
 	}
-	if s.status.Error != nil && s.status.State != "management_key_refused" {
+	if s.status.Error != nil && s.status.State != StateManagementKeyRefused {
 		if s.routeCheckedAt.IsZero() {
 			return nil, false, true, nil
 		}
@@ -225,13 +284,13 @@ func (s *Service) cachedRoute(id string) (*Route, bool, bool, error) {
 func buildRoute(id, baseURL, clientKey string) *Route {
 	sum := sha256.Sum256([]byte(baseURL + "\x00" + id + "\x00" + clientKey))
 	r := &Route{ID: fmt.Sprintf("%x", sum), BaseURL: baseURL}
-	if id == "claude" {
+	if id == ProviderClaude {
 		r.ACPProviderID = "main"
-		r.APIType = "anthropic"
+		r.APIType = apiTypeAnthropic
 		r.headers = map[string]string{"X-Api-Key": clientKey}
 	} else {
-		r.ACPProviderID = "openai"
-		r.APIType = "openai"
+		r.ACPProviderID = apiTypeOpenAI
+		r.APIType = apiTypeOpenAI
 		r.BaseURL += "/v1"
 		r.headers = map[string]string{"Authorization": "Bearer " + clientKey}
 	}
@@ -246,7 +305,7 @@ func (s *Service) account(id string) (*client, Account, error) {
 			return s.client, a, nil
 		}
 	}
-	return nil, Account{}, Failure("management_key_refused", "")
+	return nil, Account{}, ProblemForState(StateManagementKeyRefused, "")
 }
 
 func (s *Service) ReadUsage(ctx context.Context, a Account) (UpstreamResponse, error) {
@@ -263,7 +322,7 @@ func (s *Service) Recheck(ctx context.Context, id string) error {
 		return err
 	}
 	err = cl.Verify(ctx, a)
-	if p, ok := err.(*Problem); ok && p.Code == "provider_proxy_update_required" {
+	if p, ok := errors.AsType[*Problem](err); ok && p.Code == ProblemCodeUpdateRequired {
 		s.mu.Lock()
 		if s.cfg.BaseURL == cl.origin {
 			s.verifyMissing = true
@@ -308,25 +367,99 @@ func (s *Service) Interval() time.Duration {
 	if s.activity > 0 ||
 		slices.ContainsFunc(
 			s.info.Accounts,
-			func(a Account) bool { return a.State == "waiting" || len(a.Blocks) > 0 },
+			func(a Account) bool { return a.State == AccountStateWaiting || len(a.Blocks) > 0 },
 		) {
-		return 30 * time.Second
+		return s.opt.ActivePollInterval
 	}
-	return 5 * time.Minute
+	return s.opt.IdlePollInterval
+}
+
+func (s *Service) logPollError(err error) {
+	if err == nil {
+		return
+	}
+	code := ProblemCodeUnreachable
+	if p, ok := errors.AsType[*Problem](err); ok && p.Code != "" {
+		code = p.Code
+	}
+	s.opt.Logger.Debug("provider_proxy.poll_failed", "code", code)
+}
+
+func resetTimer(timer *time.Timer, d time.Duration) {
+	if !timer.Stop() {
+		select {
+		case <-timer.C:
+		default:
+		}
+	}
+	timer.Reset(d)
 }
 
 func (s *Service) Run(ctx context.Context) {
-	_, _ = s.Poll(ctx)
-	timer := time.NewTimer(s.Interval())
+	if _, err := s.Poll(ctx); err != nil {
+		s.logPollError(err)
+	}
+	lastPoll := time.Now()
+	nextPoll := lastPoll.Add(s.Interval())
+	timer := time.NewTimer(max(time.Until(nextPoll), 0))
 	defer timer.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-s.wake:
+			candidate := lastPoll.Add(s.Interval())
+			if !candidate.Before(nextPoll) {
+				continue
+			}
+			nextPoll = candidate
+			resetTimer(timer, max(time.Until(nextPoll), 0))
 		case <-timer.C:
-			_, _ = s.Poll(ctx)
+			if _, err := s.Poll(ctx); err != nil {
+				s.logPollError(err)
+			}
+			lastPoll = time.Now()
+			nextPoll = lastPoll.Add(s.Interval())
+			resetTimer(timer, max(time.Until(nextPoll), 0))
 		}
-		timer.Reset(s.Interval())
 	}
+}
+
+// Apply refreshes routing facts when operator settings change.
+func (s *Service) Apply(ctx context.Context, next *config.Config, connectionChanged bool) {
+	if err := s.op.LockContext(ctx); err != nil {
+		return
+	}
+	defer s.op.Unlock()
+	cfg := s.cfg
+	clone := config.CloneConfig(next)
+	s.opt.Providers = clone.Providers
+	if connectionChanged {
+		cfg = clone.ProviderProxy
+	}
+	if cfg.Enabled {
+		if _, err := s.poll(ctx, cfg); err != nil {
+			if ctx.Err() != nil {
+				s.applySavedConfig(cfg)
+				return
+			}
+			s.logPollError(err)
+		}
+	} else {
+		s.publish(cfg, nil, ServerInfo{}, nil)
+	}
+	s.signal()
+}
+
+func (s *Service) Metrics() (map[string]map[AccountState]int, uint64) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	counts := map[string]map[AccountState]int{}
+	for _, a := range s.info.Accounts {
+		if counts[a.Family] == nil {
+			counts[a.Family] = map[AccountState]int{}
+		}
+		counts[a.Family][a.State]++
+	}
+	return counts, s.changes
 }

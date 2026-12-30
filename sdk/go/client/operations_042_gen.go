@@ -415,9 +415,21 @@ func (c *Client) RefreshProviderModelsByProvider(ctx context.Context, params Ref
 	return &out, nil
 }
 
+// RefreshProviderUsageParams carries the path, query, and header parameters.
+type RefreshProviderUsageParams struct {
+	AccountNames *string `url:"account_names"`
+}
+
 // RefreshProviderUsage Refresh provider usage (experimental) Experimental: pin the exact SDK version.
-func (c *Client) RefreshProviderUsage(ctx context.Context, body ProviderUsageRefreshRequest) (*ProviderUsageEnvelope, error) {
+func (c *Client) RefreshProviderUsage(ctx context.Context, params RefreshProviderUsageParams, body ProviderUsageRefreshRequest) (*ProviderUsageEnvelope, error) {
 	path := "/api/provider-usage/refresh"
+	query := url.Values{}
+	if params.AccountNames != nil {
+		query.Set("account_names", *params.AccountNames)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
 	var out ProviderUsageEnvelope
 	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
@@ -429,22 +441,4 @@ func (c *Client) RefreshProviderUsage(ctx context.Context, body ProviderUsageRef
 type RefreshSessionPullRequestParams struct {
 	SessionID string  `url:"session_id"`
 	Profile   *string `url:"profile"`
-}
-
-// RefreshSessionPullRequest Refresh a session pull request
-func (c *Client) RefreshSessionPullRequest(ctx context.Context, params RefreshSessionPullRequestParams) (*SessionPullRequestResponse, error) {
-	path := "/api/sessions/{session_id}/pull-request/refresh"
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionPullRequestResponse
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

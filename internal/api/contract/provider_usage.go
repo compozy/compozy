@@ -23,21 +23,43 @@ type ProviderUsageTraySignal struct {
 }
 
 type ProviderUsageTarget struct {
-	ProviderID    string                  `json:"provider_id"`
-	CollectorID   string                  `json:"collector_id,omitempty"`
-	ProviderName  string                  `json:"provider_name"`
-	Status        string                  `json:"status"`
-	Source        *ProviderUsageSource    `json:"source"`
-	Account       *ProviderUsageAccount   `json:"account"`
-	Windows       []ProviderUsageWindow   `json:"windows"`
-	Balances      []ProviderUsageBalance  `json:"balances"`
-	SpendCaps     []ProviderUsageSpendCap `json:"spend_caps"`
-	Confidence    string                  `json:"confidence"`
-	MeasuredAt    *time.Time              `json:"measured_at"`
-	CheckedAt     *time.Time              `json:"checked_at"`
-	NextRefreshAt *time.Time              `json:"next_refresh_at"`
-	Refreshing    bool                    `json:"refreshing"`
-	Error         *ProviderUsageError     `json:"error"`
+	ProviderID    string                     `json:"provider_id"`
+	CollectorID   string                     `json:"collector_id,omitempty"`
+	ProviderName  string                     `json:"provider_name"`
+	Status        string                     `json:"status"`
+	Source        *ProviderUsageSource       `json:"source"`
+	Account       *ProviderUsageAccount      `json:"account"`
+	Pool          *ProviderUsagePool         `json:"pool,omitzero"`
+	Accounts      []ProviderUsagePoolAccount `json:"accounts,omitzero"`
+	Windows       []ProviderUsageWindow      `json:"windows"`
+	Balances      []ProviderUsageBalance     `json:"balances"`
+	SpendCaps     []ProviderUsageSpendCap    `json:"spend_caps"`
+	Confidence    string                     `json:"confidence"`
+	MeasuredAt    *time.Time                 `json:"measured_at"`
+	CheckedAt     *time.Time                 `json:"checked_at"`
+	NextRefreshAt *time.Time                 `json:"next_refresh_at"`
+	Refreshing    bool                       `json:"refreshing"`
+	Error         *ProviderUsageError        `json:"error"`
+}
+
+type ProviderUsagePool struct {
+	State             string     `json:"state"`
+	AccountsTotal     int        `json:"accounts_total"`
+	AccountsAvailable int        `json:"accounts_available"`
+	ReopensAt         *time.Time `json:"reopens_at"`
+}
+
+type ProviderUsagePoolAccount struct {
+	ID          string                  `json:"id"`
+	Label       string                  `json:"label"`
+	Plan        string                  `json:"plan"`
+	State       string                  `json:"state"`
+	AvailableAt *time.Time              `json:"available_at"`
+	Windows     []ProviderUsageWindow   `json:"windows"`
+	Balances    []ProviderUsageBalance  `json:"balances"`
+	SpendCaps   []ProviderUsageSpendCap `json:"spend_caps"`
+	MeasuredAt  *time.Time              `json:"measured_at"`
+	Error       *ProviderUsageError     `json:"error"`
 }
 
 type ProviderUsageSource struct {

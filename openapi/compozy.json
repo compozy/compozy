@@ -37361,6 +37361,101 @@
         ],
         "type": "object"
       },
+      "ProviderUsagePool": {
+        "properties": {
+          "accounts_available": {
+            "type": "integer"
+          },
+          "accounts_total": {
+            "type": "integer"
+          },
+          "reopens_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "accounts_available",
+          "accounts_total",
+          "reopens_at",
+          "state"
+        ],
+        "type": "object"
+      },
+      "ProviderUsagePoolAccount": {
+        "properties": {
+          "available_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "balances": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderUsageBalance"
+            },
+            "type": "array"
+          },
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProviderUsageError"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "measured_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "plan": {
+            "type": "string"
+          },
+          "spend_caps": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderUsageSpendCap"
+            },
+            "type": "array"
+          },
+          "state": {
+            "type": "string"
+          },
+          "windows": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderUsageWindow"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "available_at",
+          "balances",
+          "error",
+          "id",
+          "label",
+          "measured_at",
+          "plan",
+          "spend_caps",
+          "state",
+          "windows"
+        ],
+        "type": "object"
+      },
       "ProviderUsageRefreshRequest": {
         "properties": {
           "intent": {
@@ -37484,6 +37579,12 @@
               }
             ]
           },
+          "accounts": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderUsagePoolAccount"
+            },
+            "type": "array"
+          },
           "balances": {
             "items": {
               "$ref": "#/components/schemas/ProviderUsageBalance"
@@ -37523,6 +37624,19 @@
             "format": "date-time",
             "nullable": true,
             "type": "string"
+          },
+          "pool": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProviderUsagePool"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "provider_id": {
             "type": "string"
@@ -104741,6 +104855,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Account label visibility: masked (default) or full (local operator only)",
+            "in": "query",
+            "name": "account_names",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -104861,6 +104983,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Account label visibility: masked (default) or full (local operator only)",
+            "in": "query",
+            "name": "account_names",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -104964,6 +105094,16 @@
     "/api/provider-usage/refresh": {
       "post": {
         "operationId": "refreshProviderUsage",
+        "parameters": [
+          {
+            "description": "Account label visibility: masked (default) or full (local operator only)",
+            "in": "query",
+            "name": "account_names",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {

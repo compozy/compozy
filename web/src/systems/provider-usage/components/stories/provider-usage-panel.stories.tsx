@@ -1,16 +1,19 @@
+import * as m from "@compozy/i18n/messages/web_core";
+import { useLocale } from "@compozy/i18n/react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useRef, type ComponentProps } from "react";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
-import { Popover, PopoverContent } from "@compozy/ui";
+import { Popover, PopoverContent, PopoverTitle } from "@compozy/ui";
 
 import { PanelSurface } from "@/storybook/story-layout";
 
 import { buildProviderUsageViewModel } from "../../lib/view-model";
 import {
+  balanceTarget,
+  claudeAliasTarget,
   claudeOkTarget,
   codexOkTarget,
-  defaultUsageEnvelope,
   edgeCaseTarget,
   statusTargets,
   usageEnvelope,
@@ -21,17 +24,33 @@ import type { ProviderUsageTarget } from "../../types";
 import { ProviderUsagePanel } from "../provider-usage-panel";
 
 const NOW = Date.now();
+
+function UsageTitle() {
+  return m.web_core_usage({}, { locale: useLocale() });
+}
 const STATUS = statusTargets(NOW);
 
 type PanelArgs = ComponentProps<typeof ProviderUsagePanel>;
 
-/** Rows start collapsed; detail stories open the named rows the way a person would. */
-function expandRows(...providerNames: string[]): NonNullable<Story["play"]> {
+const row = (canvasElement: HTMLElement, provider: string) =>
+  canvasElement.ownerDocument.querySelector<HTMLElement>(
+    `[data-slot=provider-usage-row][data-provider="${provider}"] button`
+  );
+
+/** Rows start closed; detail stories open one the way a person would. */
+function openRow(provider: string): NonNullable<Story["play"]> {
+  return async ({ canvasElement }) => {
+    await waitFor(() => expect(row(canvasElement, provider)).not.toBeNull());
+    const trigger = row(canvasElement, provider);
+    if (trigger) await userEvent.click(trigger);
+  };
+}
+
+/** The button of a control in the panel, by its name. */
+function press(name: string): NonNullable<Story["play"]> {
   return async ({ canvasElement }) => {
     const body = within(canvasElement.ownerDocument.body);
-    for (const name of providerNames) {
-      await userEvent.click(await body.findByRole("button", { name: new RegExp(`^${name}`) }));
-    }
+    await userEvent.click(await body.findByRole("button", { name }));
   };
 }
 
@@ -53,10 +72,13 @@ function PopoverStage(args: PanelArgs) {
         <PopoverContent
           anchor={anchor}
           align="end"
-          aria-label="Provider usage"
-          className="w-80 max-w-[calc(100vw-16px)] p-2"
+          className="max-h-[min(42rem,calc(100dvh-4rem))] w-110 max-w-[calc(100vw-1rem)] gap-0 overflow-hidden p-0"
         >
-          <ProviderUsagePanel {...args} />
+          <ProviderUsagePanel
+            {...args}
+            className="flex-1"
+            title={<PopoverTitle>{args.title}</PopoverTitle>}
+          />
         </PopoverContent>
       </Popover>
     </div>
@@ -68,7 +90,15 @@ const meta: Meta<typeof ProviderUsagePanel> = {
   title: "systems/provider-usage/components/ProviderUsagePanel",
   render: args => <PopoverStage {...args} />,
   args: {
-    viewModel: buildProviderUsageViewModel(defaultUsageEnvelope(NOW)),
+    title: <UsageTitle />,
+    viewModel: rowsOf([
+      claudeOkTarget(NOW),
+      claudeAliasTarget(NOW),
+      codexOkTarget(NOW),
+      balanceTarget(NOW),
+      STATUS.unsupported,
+      STATUS.disabled,
+    ]),
     isMacHost: true,
     onRefresh: fn(),
     onAction: fn(),
@@ -81,16 +111,16 @@ const meta: Meta<typeof ProviderUsagePanel> = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** US-002.AC-1/AC-2: header, freshness, one row per target with its tightest window. */
+/** Every sign-in under its provider: what is left, its reset, a second login and a balance. */
 export const Default: Story = {};
 
 /**
- * US-006.EC-1: first read in flight. The rows hold their place, one collapsed row each, and the
- * header holds the freshness line, so the popover is the size it will be.
+ * US-006.EC-1: first read in flight. The tabs and rows hold their place, so the popover is the
+ * size it will be.
  */
 export const Loading: Story = { args: { viewModel: null, loading: true } };
 
-/** US-005.AC-1: explicit refresh in flight; rows keep their data. */
+/** US-005.AC-1: explicit refresh in flight; rows keep their data and the foot counts what is left. */
 export const Refreshing: Story = {
   args: {
     refreshing: true,
@@ -98,7 +128,7 @@ export const Refreshing: Story = {
   },
 };
 
-/** US-006.AC-1: last-good numbers dimmed, ring marker, original measured time, Retry. */
+/** US-006.AC-1: last-good numbers without color, the reason, and Refresh in the open row. */
 export const StaleRow: Story = {
   args: { viewModel: rowsOf([claudeOkTarget(NOW), STATUS.stale]) },
 };
@@ -140,71 +170,78 @@ export const LoginReplacedReloading: Story = {
   args: { viewModel: rowsOf([claudeOkTarget(NOW), STATUS.refreshing]) },
 };
 
-/** US-005.EC-2: provider 429 with its cooldown, Retry bypasses it once. */
+/** US-005.EC-2: provider 429 with the time of its next reading. */
 export const RateLimited: Story = {
   args: { viewModel: rowsOf([STATUS.rateLimited, codexOkTarget(NOW)]) },
 };
 
-/** US-007.AC-3/EC-3: a failed read with Retry; the message is in the detail. */
+/** US-007.AC-3/EC-3: a failed read with its cause and **Try again**. */
 export const ErrorRow: Story = {
   args: { viewModel: rowsOf([claudeOkTarget(NOW), STATUS.error]) },
 };
 
-/** US-002.EC-2, US-007.AC-4/EC-4: unsupported and disabled rows are text only. */
+/** US-002.EC-2, US-007.AC-4/EC-4: unsupported and disabled providers, in the open last group. */
 export const Unsupported: Story = {
   args: {
     viewModel: rowsOf([codexOkTarget(NOW), STATUS.unsupported, STATUS.noPlan, STATUS.disabled]),
   },
+  tags: ["play-fn"],
+  play: press("3 providers without usage data"),
 };
 
 /**
  * US-003.EC-1–EC-4 and US-004: unknown percent, no cap reported, two
- * currencies, reset text only, "Resetting…", a date beyond a week, above 100 %.
+ * currencies, reset text only, "Resetting…", a limit with nothing left.
  */
 export const EdgeCasesExpanded: Story = {
   args: { viewModel: rowsOf([edgeCaseTarget(NOW)]) },
   tags: ["play-fn"],
-  play: expandRows("OpenRouter"),
+  play: openRow("openrouter"),
 };
 
-/** US-003.AC-1–AC-4: Claude expanded — three bars, extra usage, plan and source. */
+/** US-003.AC-1–AC-4: Claude open — three bars, extra usage, account, plan, source, last reading. */
 export const DetailExpanded: Story = {
   args: { viewModel: rowsOf([claudeOkTarget(NOW), codexOkTarget(NOW)]) },
   tags: ["play-fn"],
-  play: expandRows("Claude"),
+  play: openRow("claude"),
 };
 
 /** English numeric runs retain their reading order while the layout mirrors. */
 export const DetailExpandedRtl: Story = {
-  args: { ...DetailExpanded.args, chrome: "window" },
+  args: DetailExpanded.args,
   tags: ["play-fn"],
   render: args => (
-    <div dir="rtl" className="mx-auto flex h-dvh w-full max-w-sm flex-col bg-canvas p-3">
-      <ProviderUsagePanel {...args} />
+    <div dir="rtl" className="mx-auto flex h-dvh w-full max-w-md flex-col bg-canvas">
+      <ProviderUsagePanel {...args} className="flex-1" />
     </div>
   ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const trigger = canvas.getByRole("button", { name: /^Claude/ });
-    await userEvent.click(trigger);
+  play: async context => {
+    await openRow("claude")(context);
+    const canvas = within(context.canvasElement);
+    const trigger = canvas.getByRole("button", { name: /Claude, Max 20x/ });
     await expect(getComputedStyle(trigger).direction).toBe("rtl");
-    const values = [
-      canvas.getByText("88% used"),
-      canvas.getByText(/^88% used ·/),
-      canvas.getByText("$12.40 of $50.00"),
-      canvas.getByText(/^\d+ (?:min|hours?|days?) ago$/),
-    ];
-    for (const value of values) {
+    for (const value of [canvas.getByText("12%"), ...canvas.getAllByText("39%")]) {
       await expect(getComputedStyle(value).direction).toBe("ltr");
     }
+    await expect(canvas.getByText("$12.40 of $50.00")).toBeVisible();
   },
 };
 
-/** A signed-out row opened: the reason sits under the row, never in it. */
-export const SignedOutExpanded: Story = {
-  args: SignedOut.args,
+/** US-010: every limit of the week on one axis. Solid is in use, dashed is next, the line is now. */
+export const ResetWindows: Story = {
   tags: ["play-fn"],
-  play: expandRows("Cursor"),
+  play: press("Show reset windows"),
+};
+
+/** US-009: the search has no result; the count of a provider is not the count of the result. */
+export const SearchWithoutResult: Story = {
+  tags: ["play-fn"],
+  play: async context => {
+    await press("Search accounts")(context);
+    const body = within(context.canvasElement.ownerDocument.body);
+    await userEvent.type(await body.findByRole("textbox", { name: "Search accounts" }), "zzz");
+    await expect(await body.findByText("No account matches “zzz”")).toBeVisible();
+  },
 };
 
 /** An unavailable provider reports one reason and keeps its recovery action visible. */
@@ -224,16 +261,14 @@ export const ProviderUnavailable: Story = {
       }),
     ]),
   },
-  tags: ["play-fn"],
-  play: expandRows("Antigravity"),
 };
 
-/** US-005.EC-3: daemon unreachable — cached rows under a banner, Refresh absent. */
+/** US-005.EC-3: daemon unreachable — cached rows without color under a notice, no action. */
 export const DaemonUnavailable: Story = { args: { daemonUnavailable: true } };
 
 /**
- * US-002.EC-1: ten or more targets scroll under a fixed header. The overlay
- * bar shows on hover or scroll, over a gutter that keeps it off the rows.
+ * US-002.EC-1: ten or more providers scroll under the fixed head, tabs and control line, and the
+ * tabs scroll in their own line.
  */
 export const ManyTargets: Story = {
   args: {
@@ -272,22 +307,33 @@ export const TurnedOff: Story = {
   },
 };
 
-/** S3 / US-010.AC-2: the Usage app — window chrome, every target a collapsed row. */
+/** The profile has no provider that Usage can list. */
+export const NoProviders: Story = { args: { viewModel: rowsOf([]) } };
+
+/** The first read failed: its cause, and one way to read again. */
+export const LoadFailed: Story = {
+  args: { viewModel: null, errorMessage: "The usage reader did not start", onRetry: fn() },
+};
+
+/** The Usage app: the sign-ins and their reset windows side by side when the window has the room. */
 export const UsageAppWindow: Story = {
   render: args => (
-    <PanelSurface className="p-4">
-      <ProviderUsagePanel {...args} className="w-full max-w-2xl" />
+    <PanelSurface className="flex h-dvh flex-col p-0">
+      <ProviderUsagePanel {...args} className="mx-auto w-full max-w-352 flex-1" />
     </PanelSurface>
   ),
   args: {
-    chrome: "window",
-    title: "Usage",
+    title: (
+      <h1 className="text-item-title font-medium text-fg-strong">
+        <UsageTitle />
+      </h1>
+    ),
+    wide: true,
     onOpenUsage: undefined,
-    viewModel: rowsOf([claudeOkTarget(NOW), codexOkTarget(NOW), STATUS.unsupported]),
   },
 };
 
-/** The Usage app before its first read arrives: the same rows' shape in the window chrome. */
+/** The Usage app before its first read arrives: the same rows' shape in the window. */
 export const UsageAppWindowLoading: Story = {
   render: UsageAppWindow.render,
   args: { ...UsageAppWindow.args, viewModel: null, loading: true },

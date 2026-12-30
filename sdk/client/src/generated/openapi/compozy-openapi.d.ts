@@ -21949,6 +21949,27 @@ export interface components {
       /** Format: date-time */
       retry_after: string | null;
     };
+    ProviderUsagePool: {
+      accounts_available: number;
+      accounts_total: number;
+      /** Format: date-time */
+      reopens_at: string | null;
+      state: string;
+    };
+    ProviderUsagePoolAccount: {
+      /** Format: date-time */
+      available_at: string | null;
+      balances: components["schemas"]["ProviderUsageBalance"][];
+      error: components["schemas"]["ProviderUsageError"] | null;
+      id: string;
+      label: string;
+      /** Format: date-time */
+      measured_at: string | null;
+      plan: string;
+      spend_caps: components["schemas"]["ProviderUsageSpendCap"][];
+      state: string;
+      windows: components["schemas"]["ProviderUsageWindow"][];
+    };
     ProviderUsageRefreshRequest: {
       intent?: string;
       /** Format: int64 */
@@ -21980,6 +22001,7 @@ export interface components {
     };
     ProviderUsageTarget: {
       account: components["schemas"]["ProviderUsageAccount"] | null;
+      accounts?: components["schemas"]["ProviderUsagePoolAccount"][];
       balances: components["schemas"]["ProviderUsageBalance"][];
       /** Format: date-time */
       checked_at: string | null;
@@ -21990,6 +22012,7 @@ export interface components {
       measured_at: string | null;
       /** Format: date-time */
       next_refresh_at: string | null;
+      pool?: components["schemas"]["ProviderUsagePool"] | null;
       provider_id: string;
       provider_name: string;
       refreshing: boolean;
@@ -56832,6 +56855,8 @@ export interface operations {
       query?: {
         /** @description Profile name; defaults to the caller session profile or default */
         profile?: string;
+        /** @description Account label visibility: masked (default) or full (local operator only) */
+        account_names?: string;
       };
       header?: never;
       path?: never;
@@ -56913,6 +56938,8 @@ export interface operations {
       query?: {
         /** @description Profile name; defaults to the caller session profile or default */
         profile?: string;
+        /** @description Account label visibility: masked (default) or full (local operator only) */
+        account_names?: string;
       };
       header?: never;
       path: {
@@ -56994,7 +57021,10 @@ export interface operations {
   };
   refreshProviderUsage: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Account label visibility: masked (default) or full (local operator only) */
+        account_names?: string;
+      };
       header?: never;
       path?: never;
       cookie?: never;

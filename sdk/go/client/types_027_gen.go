@@ -7,6 +7,38 @@ import (
 	"time"
 )
 
+// ResultViewContract is a daemon API value.
+type ResultViewContract struct {
+	Schema json.RawMessage `json:"schema"`
+	Digest string          `json:"digest,omitempty"`
+}
+
+// ResultViews is a daemon API value.
+type ResultViews struct {
+	Compact ResultViewContract `json:"compact"`
+	Full    ResultViewContract `json:"full"`
+}
+
+// ResumeSessionFromLaterRequest is a daemon API value.
+type ResumeSessionFromLaterRequest struct {
+	WithChildren bool `json:"with_children,omitempty"`
+}
+
+// RetryConfig is a daemon API value.
+type RetryConfig struct {
+	Strategy   RetryStrategy `json:"strategy"`
+	MaxRetries int           `json:"max_retries"`
+	BaseDelay  string        `json:"base_delay"`
+}
+
+// RetrySpec is a daemon API value.
+type RetrySpec struct {
+	MaxAttempts  int          `json:"max_attempts,omitzero"`
+	OnFailure    string       `json:"on_failure,omitempty"`
+	Backoff      *BackoffSpec `json:"backoff,omitzero"`
+	NonRetryable []string     `json:"non_retryable,omitempty"`
+}
+
 // RetryStrategy is a daemon API value.
 type RetryStrategy string
 
@@ -117,7 +149,7 @@ type RosterNode struct {
 type RosterPage struct {
 	RunID         RunID          `json:"run_id"`
 	LoopName      string         `json:"loop_name"`
-	RunStatus     LoopStatus     `json:"run_status"`
+	RunStatus     Status         `json:"run_status"`
 	Nodes         []RosterNode   `json:"nodes"`
 	FanoutRollups []FanoutRollup `json:"fanout_rollups"`
 	NextCursor    string         `json:"next_cursor,omitempty"`
@@ -205,14 +237,14 @@ type RunLoopResponse struct {
 
 // RunOutcome is a daemon API value.
 type RunOutcome struct {
-	Status     LoopStatus `json:"status"`
-	Cause      string     `json:"cause"`
-	ActorKind  string     `json:"actor_kind,omitempty"`
-	ActorRef   string     `json:"actor_ref,omitempty"`
-	ReasonCode string     `json:"reason_code,omitempty"`
-	NodeID     NodeID     `json:"node_id,omitempty"`
-	Message    string     `json:"message,omitempty"`
-	At         time.Time  `json:"at"`
+	Status     Status    `json:"status"`
+	Cause      string    `json:"cause"`
+	ActorKind  string    `json:"actor_kind,omitempty"`
+	ActorRef   string    `json:"actor_ref,omitempty"`
+	ReasonCode string    `json:"reason_code,omitempty"`
+	NodeID     NodeID    `json:"node_id,omitempty"`
+	Message    string    `json:"message,omitempty"`
+	At         time.Time `json:"at"`
 }
 
 // RunPayload is a daemon API value.
@@ -412,36 +444,3 @@ type SaveScreenshotResult struct {
 
 // ScheduleMode is a daemon API value.
 type ScheduleMode string
-
-// ScheduleSpec is a daemon API value.
-type ScheduleSpec struct {
-	Timezone            string                 `json:"timezone,omitempty"`
-	Mode                ScheduleMode           `json:"mode"`
-	Expr                string                 `json:"expr,omitempty"`
-	Interval            string                 `json:"interval,omitempty"`
-	Time                string                 `json:"time,omitempty"`
-	CatchUpPolicy       SchedulerCatchUpPolicy `json:"catch_up_policy,omitempty"`
-	MisfireGraceSeconds int                    `json:"misfire_grace_seconds,omitempty"`
-}
-
-// SchedulerCatchUpPolicy is a daemon API value.
-type SchedulerCatchUpPolicy string
-
-// SchedulerCountersPayload is a daemon API value.
-type SchedulerCountersPayload struct {
-	Cycles              int        `json:"cycles"`
-	WakeAttempts        int        `json:"wake_attempts"`
-	WakeSkipped         int        `json:"wake_skipped"`
-	WakeSucceeded       int        `json:"wake_succeeded"`
-	WakeFailed          int        `json:"wake_failed"`
-	CapacityWaitingRuns int        `json:"capacity_waiting_runs"`
-	SpawnRequested      int        `json:"spawn_requested"`
-	NeedsAttention      int        `json:"needs_attention"`
-	LastCycleAt         *time.Time `json:"last_cycle_at,omitempty"`
-}
-
-// SchedulerDrainRequest is a daemon API value.
-type SchedulerDrainRequest struct {
-	Reason         string `json:"reason,omitempty"`
-	TimeoutSeconds *int64 `json:"timeout_seconds,omitzero"`
-}

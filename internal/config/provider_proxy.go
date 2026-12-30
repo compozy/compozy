@@ -34,7 +34,11 @@ func DefaultProviderProxyConfig() ProviderProxyConfig {
 
 func (o providerProxyOverlay) config() ProviderProxyConfig {
 	c := DefaultProviderProxyConfig()
-	c.Enabled, c.BaseURL, c.ClientKeyRef, c.ManagementKeyRef, c.Providers = o.Enabled, o.BaseURL, o.ClientKeyRef, o.ManagementKeyRef, o.Providers
+	c.Enabled = o.Enabled
+	c.BaseURL = o.BaseURL
+	c.ClientKeyRef = o.ClientKeyRef
+	c.ManagementKeyRef = o.ManagementKeyRef
+	c.Providers = o.Providers
 	if o.Kind != nil {
 		c.Kind = *o.Kind
 	}
@@ -50,18 +54,28 @@ func (o providerProxyOverlay) config() ProviderProxyConfig {
 // ProviderProxyOrigin permits cleartext only for literal private addresses and loopback.
 func ProviderProxyOrigin(raw string) (private, valid bool) {
 	u, err := url.Parse(raw)
-	if err != nil || len(raw) > 2048 || u.Hostname() == "" || u.User != nil || u.Path != "" || u.ForceQuery || u.RawQuery != "" || strings.ContainsAny(raw, "#%") || raw != u.Scheme+"://"+u.Host {
+	if err != nil || len(raw) > 2048 || u.Hostname() == "" || u.User != nil || u.Path != "" || u.ForceQuery ||
+		u.RawQuery != "" ||
+		strings.ContainsAny(raw, "#%") ||
+		raw != u.Scheme+"://"+u.Host {
 		return false, false
 	}
-	if u.Scheme == "https" {
+	if u.Scheme == urlSchemeHTTPS {
 		return false, true
 	}
-	if u.Scheme != "http" {
+	if u.Scheme != marketplaceSchemeHTTP {
 		return false, false
 	}
-	ip, _ := netip.ParseAddr(u.Hostname())
+	host := u.Hostname()
+	if host == "localhost" {
+		return false, true
+	}
+	ip, err := netip.ParseAddr(host)
+	if err != nil {
+		return false, false
+	}
 	ip = ip.Unmap()
-	return ip.IsPrivate(), ip.IsPrivate() || ip.IsLoopback() || u.Hostname() == "localhost"
+	return ip.IsPrivate(), ip.IsPrivate() || ip.IsLoopback()
 }
 
 func (c ProviderProxyConfig) Validate() error {
@@ -81,7 +95,7 @@ func (c ProviderProxyConfig) Validate() error {
 		return invalid("management_key_ref")
 	}
 	for id, route := range c.Providers {
-		if (id != "claude" && id != "codex" && id != "agy") || (route != "automatic" && route != "direct") {
+		if (id != providerClaudeKey && id != "codex" && id != "agy") || (route != "automatic" && route != "direct") {
 			return invalid("providers." + id)
 		}
 	}

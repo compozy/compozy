@@ -8,6 +8,8 @@ import (
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/providerproxy"
+	"github.com/compozy/compozy/internal/remotehost"
+	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/gin-gonic/gin"
 )
 
@@ -21,13 +23,22 @@ type ProviderProxyService interface {
 }
 
 func (h *BaseHandlers) ProviderProxyRequest(c *gin.Context) {
-	if !projectOperator(c) {
-		p := providerproxy.Failure("operator_only", "")
+	principal, remote := remotehost.PrincipalFromContext(c.Request.Context())
+	allowed := projectOperator(c)
+	if remote {
+		allowed = c.Request.Method == http.MethodGet &&
+			remotehost.CheckScope(principal, remoteproto.ScopeSettings) == nil
+	}
+	if !allowed {
+		p := providerproxy.ProblemForState(providerproxy.ReasonOperatorOnly, "")
 		c.JSON(http.StatusForbidden, contract.ErrorPayload{Code: p.Code, Error: p.Message})
 		return
 	}
 	if h.ProviderProxy == nil {
-		c.JSON(http.StatusServiceUnavailable, contract.ErrorPayload{Error: "The provider proxy service is unavailable."})
+		c.JSON(
+			http.StatusServiceUnavailable,
+			contract.ErrorPayload{Error: "The provider proxy service is unavailable."},
+		)
 		return
 	}
 	ctx := c.Request.Context()
@@ -37,7 +48,10 @@ func (h *BaseHandlers) ProviderProxyRequest(c *gin.Context) {
 		d := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10))
 		d.DisallowUnknownFields()
 		if d.Decode(dst) != nil || d.Decode(new(any)) != io.EOF {
-			c.JSON(http.StatusBadRequest, contract.ErrorPayload{Code: "invalid_request", Error: "Invalid provider proxy request."})
+			c.JSON(
+				http.StatusBadRequest,
+				contract.ErrorPayload{Code: cmdPaletteInvalidRequestError, Error: "Invalid provider proxy request."},
+			)
 			return false
 		}
 		return true

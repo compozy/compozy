@@ -27,7 +27,33 @@ type Pool struct {
 	ReopensAt *time.Time `json:"reopens_at"`
 }
 
+const (
+	ProviderClaude = "claude"
+	ProviderCodex  = "codex"
+	ProviderAgy    = "agy"
+)
+
+const (
+	RouteAutomatic           = "automatic"
+	RouteDirect              = "direct"
+	ActiveRouteProxy         = "proxy"
+	ActiveRouteCustomCommand = "custom_command"
+)
+
+const (
+	apiTypeAnthropic = "anthropic"
+	apiTypeOpenAI    = "openai"
+)
+
 type AccountState string
+
+const (
+	AccountStateAvailable   AccountState = "available"
+	AccountStateWaiting     AccountState = "waiting"
+	AccountStateOff         AccountState = "off"
+	AccountStateNeedsSignIn AccountState = "needs_sign_in"
+)
+
 type Account struct {
 	ID                          string
 	Family                      string
@@ -48,34 +74,57 @@ type Block struct {
 	RetryAt *time.Time
 }
 
+func accountBlockState(blocks []Block, model string, now time.Time) (bool, bool, *time.Time) {
+	blocked := false
+	nonQuota := false
+	unknownRetry := false
+	var reopensAt *time.Time
+	for _, b := range blocks {
+		if b.Model != "" && b.Model != model {
+			continue
+		}
+		if !b.Quota && b.RetryAt != nil && !b.RetryAt.After(now) {
+			continue
+		}
+		blocked = true
+		if !b.Quota {
+			nonQuota = true
+		}
+		if b.RetryAt == nil || !b.RetryAt.After(now) {
+			unknownRetry = true
+			continue
+		}
+		if reopensAt == nil || b.RetryAt.After(*reopensAt) {
+			t := *b.RetryAt
+			reopensAt = &t
+		}
+	}
+	if unknownRetry {
+		reopensAt = nil
+	}
+	return blocked, nonQuota, reopensAt
+}
+
 func ComputePool(accounts []Account, family, model string, now time.Time) Pool {
 	p := Pool{Status: NoAccount}
 	mixed := false
 	var first *time.Time
 	for _, a := range accounts {
-		if a.Family != family || a.State == "off" || a.State == "needs_sign_in" {
+		if a.Family != family || a.State == AccountStateOff || a.State == AccountStateNeedsSignIn {
 			continue
 		}
 		p.Total++
-		blocked := false
-		for _, b := range a.Blocks {
-			if b.Model != "" && b.Model != model {
-				continue
-			}
-			if !b.Quota && b.RetryAt != nil && !b.RetryAt.After(now) {
-				continue
-			}
-			blocked = true
-			if !b.Quota {
-				mixed = true
-			}
-			if b.RetryAt != nil && b.RetryAt.After(now) && (first == nil || b.RetryAt.Before(*first)) {
-				t := *b.RetryAt
-				first = &t
-			}
-		}
+		blocked, nonQuota, reopensAt := accountBlockState(a.Blocks, model, now)
 		if !blocked {
 			p.Available++
+			continue
+		}
+		if nonQuota {
+			mixed = true
+		}
+		if reopensAt != nil && (first == nil || reopensAt.Before(*first)) {
+			t := *reopensAt
+			first = &t
 		}
 	}
 	switch {
@@ -130,6 +179,32 @@ type ProviderStatus struct {
 	CommandOverride bool   `json:"command_override"`
 }
 
+const (
+	StateOff                  = "off"
+	StateChecking             = "checking"
+	StateConnected            = "connected"
+	StateUnreachable          = "unreachable"
+	StateClientKeyRefused     = "client_key_refused"
+	StateManagementKeyRefused = "management_key_refused"
+	StateUpdateRequired       = "update_required"
+)
+
+const (
+	ReasonAddressNotAllowed   = "address_not_allowed"
+	ReasonOperatorOnly        = "operator_only"
+	ReasonProviderUnsupported = "provider_unsupported"
+)
+
+const (
+	ProblemCodeAddressNotAllowed    = "provider_proxy_address_not_allowed"
+	ProblemCodeClientKeyRefused     = "provider_proxy_client_key_refused"
+	ProblemCodeManagementKeyRefused = "provider_proxy_management_key_refused"
+	ProblemCodeUpdateRequired       = "provider_proxy_update_required"
+	ProblemCodeOperatorOnly         = "provider_proxy_operator_only"
+	ProblemCodeProviderUnsupported  = "provider_proxy_provider_unsupported"
+	ProblemCodeUnreachable          = "provider_proxy_unreachable"
+)
+
 type Problem struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
@@ -137,35 +212,37 @@ type Problem struct {
 }
 
 func (p Problem) Error() string { return p.Message }
-func Failure(state, address string) *Problem {
+
+// ProblemForState maps an internal proxy state or request failure reason to a public problem.
+func ProblemForState(state, address string) *Problem {
 	p := &Problem{}
 	switch state {
-	case "address_not_allowed":
-		p.Code = "provider_proxy_address_not_allowed"
+	case ReasonAddressNotAllowed:
+		p.Code = ProblemCodeAddressNotAllowed
 		p.Message = "Use https, or http to an address on this computer or your private network."
 		p.Action = "Correct the address."
-	case "client_key_refused":
-		p.Code = "provider_proxy_client_key_refused"
+	case StateClientKeyRefused:
+		p.Code = ProblemCodeClientKeyRefused
 		p.Message = "The provider proxy refused the client key."
 		p.Action = "Run compozy provider proxy connect with a valid key."
-	case "management_key_refused":
-		p.Code = "provider_proxy_management_key_refused"
+	case StateManagementKeyRefused:
+		p.Code = ProblemCodeManagementKeyRefused
 		p.Message = "The provider proxy refused the management key. CompozyOS will not try again until you change it."
 		p.Action = "Enter the key again."
-	case "update_required":
-		p.Code = "provider_proxy_update_required"
+	case StateUpdateRequired:
+		p.Code = ProblemCodeUpdateRequired
 		p.Message = "This CLIProxyAPI version has no v8 management API."
 		p.Action = "Update CLIProxyAPI."
-	case "operator_only":
-		p.Code = "provider_proxy_operator_only"
+	case ReasonOperatorOnly:
+		p.Code = ProblemCodeOperatorOnly
 		p.Message = "Only the operator can change the provider proxy."
 		p.Action = "Ask the operator."
-	case "provider_unsupported":
-		p.Code = "provider_proxy_provider_unsupported"
+	case ReasonProviderUnsupported:
+		p.Code = ProblemCodeProviderUnsupported
 		p.Message = "This provider cannot use the provider proxy."
 		p.Action = "Remove it from provider_proxy.providers."
 	default:
-		p.Code = "provider_proxy_unreachable"
+		p.Code = ProblemCodeUnreachable
 		p.Message = "The provider proxy does not answer."
 		if _, valid := config.ProviderProxyOrigin(address); valid {
 			p.Message = "The provider proxy at " + address + " does not answer."
@@ -173,6 +250,28 @@ func Failure(state, address string) *Problem {
 		p.Action = "Start the proxy, or run compozy provider proxy off."
 	}
 	return p
+}
+
+func stateForProblem(p *Problem) string {
+	if p == nil {
+		return StateUnreachable
+	}
+	switch p.Code {
+	case ProblemCodeClientKeyRefused:
+		return StateClientKeyRefused
+	case ProblemCodeManagementKeyRefused:
+		return StateManagementKeyRefused
+	case ProblemCodeUpdateRequired:
+		return StateUpdateRequired
+	case ProblemCodeAddressNotAllowed:
+		return ReasonAddressNotAllowed
+	case ProblemCodeOperatorOnly:
+		return ReasonOperatorOnly
+	case ProblemCodeProviderUnsupported:
+		return ReasonProviderUnsupported
+	default:
+		return StateUnreachable
+	}
 }
 
 type ServerInfo struct {
@@ -184,7 +283,7 @@ type ServerInfo struct {
 
 type UpstreamResponse struct {
 	StatusCode int    `json:"status_code"`
-	Body       string `json:"-" yaml:"-" toml:"-"`
+	Body       string `json:"-"           yaml:"-" toml:"-"`
 }
 
 func (u UpstreamResponse) LogValue() slog.Value       { return slog.IntValue(u.StatusCode) }

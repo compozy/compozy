@@ -1,12 +1,13 @@
 // Suite: Provider usage components
-// Invariant: The tray control, popover panel, rows, detail, and status line render only what
-// the envelope backs — named meters with text values, no bar for unknown or unsupported data,
-// money in native units, countdowns from absolute times on one shared ticker, actions the host
-// can honor, and a daemon-unavailable banner that withdraws Refresh but keeps cached rows.
+// Invariant: The menu bar item, panel, rows, reset windows and row detail render only what the
+// envelope backs — quota that is left with text values, no bar for unknown or unsupported data,
+// money in native units, countdowns from absolute times on one shared ticker, actions the host can
+// honor, preferences shared by every surface, and a CompozyOS-unavailable notice that withdraws the
+// actions but keeps cached rows.
 // Boundary IN: domain components fed view models built from `_dx.md` fixtures.
 // Boundary OUT: request wiring (hooks suite), popover/overlay placement (os desktop-menubar).
 import { LocaleProvider } from "@compozy/i18n/react";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -14,6 +15,8 @@ import { PROVIDER_USAGE_CLOCK_INTERVAL_MS } from "../../hooks/use-usage-clock";
 import { buildProviderUsageViewModel } from "../../lib/view-model";
 import {
   PROVIDER_USAGE_FIXTURE_NOW as NOW,
+  balanceTarget,
+  claudeAliasTarget,
   claudeOkTarget,
   codexOkTarget,
   defaultUsageEnvelope,
@@ -24,158 +27,225 @@ import {
   usageTray,
   usageWindow,
 } from "../../mocks/fixtures";
+import {
+  DEFAULT_PROVIDER_USAGE_PREFERENCES,
+  providerUsagePreferencesStore,
+} from "../../stores/provider-usage-preferences-store";
 import type { ProviderUsageTarget } from "../../types";
 import { ProviderUsagePanel, type ProviderUsagePanelProps } from "../provider-usage-panel";
-import { ProviderUsageTrayMeter } from "../provider-usage-tray-meter";
+import { ProviderUsageTrayItem } from "../provider-usage-tray-item";
 
 const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
 const iso = (offsetMs: number) => new Date(NOW + offsetMs).toISOString();
 
 function viewModelOf(targets: ProviderUsageTarget[]) {
   return buildProviderUsageViewModel(usageEnvelope(targets, {}, NOW));
 }
 
+function trayViewModel(target: ProviderUsageTarget, used_percent: number) {
+  const windows = target.windows.map(window =>
+    window.id === "weekly" ? { ...window, used_percent } : window
+  );
+  return buildProviderUsageViewModel(
+    usageEnvelope([{ ...target, windows }], { tray: usageTray({ used_percent }, NOW) }, NOW)
+  );
+}
+
 function renderPanel(props: Partial<ProviderUsagePanelProps> = {}) {
   const onRefresh = vi.fn();
   const onAction = vi.fn();
-  const utils = render(
+  const panel = (next: Partial<ProviderUsagePanelProps> = {}) => (
     <ProviderUsagePanel
-      chrome="window"
+      title="Usage"
       viewModel={buildProviderUsageViewModel(defaultUsageEnvelope(NOW))}
       isMacHost
       onRefresh={onRefresh}
       onAction={onAction}
       {...props}
+      {...next}
     />
   );
-  return { ...utils, onAction, onRefresh };
+  const utils = render(panel());
+  return {
+    ...utils,
+    onAction,
+    onRefresh,
+    update: (next: Partial<ProviderUsagePanelProps>) => utils.rerender(panel(next)),
+  };
 }
 
-function row(providerName: string): HTMLElement {
-  const trigger = screen.getByRole("button", { name: new RegExp(`^${providerName}`) });
-  const element = trigger.closest<HTMLElement>("[data-slot=provider-usage-row]");
-  if (!element) throw new Error(`no row for ${providerName}`);
+function row(providerId: string): HTMLElement {
+  const element = document.querySelector<HTMLElement>(
+    `[data-slot=provider-usage-row][data-provider="${providerId}"]`
+  );
+  if (!element) throw new Error(`no row for ${providerId}`);
   return element;
 }
 
+/** The button that opens a row; a row without numbers has none. */
+function trigger(providerId: string): HTMLElement {
+  const [button] = within(row(providerId)).getAllByRole("button");
+  if (!button) throw new Error(`${providerId} does not open`);
+  return button;
+}
+
+function rowOrder(): Array<string | null> {
+  return [...document.querySelectorAll("[data-slot=provider-usage-row]")].map(element =>
+    element.getAttribute("data-provider")
+  );
+}
+
+const setup = () => userEvent.setup();
+
 describe("Provider usage components", () => {
   beforeEach(() => {
-    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["Date", "setInterval", "clearInterval"] });
+    // Only the date: jsdom drives its animation frames with an interval, and menus and focus wait
+    // for a frame.
+    vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(NOW);
+    providerUsagePreferencesStore.trigger.changed({
+      profile: "default",
+      patch: DEFAULT_PROVIDER_USAGE_PREFERENCES,
+    });
   });
   afterEach(() => {
     vi.useRealTimers();
   });
 
-  describe("ProviderUsageTrayMeter", () => {
-    it("Should name the tightest window, percent, and reset (UT-050)", () => {
-      render(<ProviderUsageTrayMeter tray={usageTray({}, NOW)} />);
-      const button = screen.getByRole("button", {
-        name: "Codex · Weekly 72% used · resets in 2d 4h",
-      });
+  describe("ProviderUsageTrayItem", () => {
+    it("Should name the sign-in, its limit and what is left (UT-050)", () => {
+      render(
+        <ProviderUsageTrayItem
+          panelOpen={false}
+          viewModel={trayViewModel(codexOkTarget(NOW), 72)}
+        />
+      );
+      const button = screen.getByRole("button", { name: "Usage, Codex, Weekly 28% left" });
       expect(button).toHaveAttribute("aria-haspopup", "dialog");
-      expect(button.querySelector("[data-slot=progress]")).toHaveAttribute("data-tone", "neutral");
+      expect(button).toHaveTextContent("28%");
     });
 
-    it("Should hold the meter's shape, unmeasured, while the first read is pending", () => {
-      render(<ProviderUsageTrayMeter tray={null} loading />);
-      const button = screen.getByRole("button", { name: "Provider usage" });
-
+    it("Should hold the item's shape, unmeasured, while the first read is pending", () => {
+      render(<ProviderUsageTrayItem loading panelOpen={false} viewModel={null} />);
+      const button = screen.getByRole("button", { name: "Usage, reading" });
       expect(button).toHaveAttribute("data-loading", "true");
       expect(button.querySelector("[data-slot=skeleton]")).not.toBeNull();
-      expect(within(button).queryByRole("progressbar")).toBeNull();
+      expect(button).not.toHaveTextContent(/\d/);
     });
 
-    it("Should map warning and exhausted to their tones and say limit reached", () => {
-      const { rerender } = render(
-        <ProviderUsageTrayMeter tray={usageTray({ used_percent: 88, severity: "warning" }, NOW)} />
-      );
-      expect(screen.getByRole("button").querySelector("[data-slot=progress]")).toHaveAttribute(
-        "data-tone",
-        "warning"
-      );
-      rerender(
-        <ProviderUsageTrayMeter
-          tray={usageTray({ used_percent: 112, severity: "exhausted" }, NOW)}
+    it("Should warn when the limit is almost at its end and never go below zero", () => {
+      const item = (used: number) => (
+        <ProviderUsageTrayItem
+          panelOpen={false}
+          viewModel={trayViewModel(codexOkTarget(NOW), used)}
         />
       );
-      const button = screen.getByRole("button", { name: /Codex · Weekly limit reached/ });
-      expect(button.querySelector("[data-slot=progress]")).toHaveAttribute(
-        "data-tone",
-        "destructive"
-      );
-      expect(button).not.toHaveAccessibleName(/112/);
+      const { rerender } = render(item(72));
+      const warning = () => screen.getByRole("button").querySelector(".text-warning");
+      expect(warning()).toBeNull();
+      rerender(item(96));
+      expect(screen.getByRole("button", { name: /Weekly 4% left$/ })).toBeInTheDocument();
+      expect(warning()).not.toBeNull();
+      rerender(item(112));
+      expect(screen.getByRole("button", { name: /Weekly 0% left$/ })).toBeInTheDocument();
     });
 
-    it("Should render the glyph without a meter when no window is known (UT-051)", () => {
-      render(<ProviderUsageTrayMeter tray={null} />);
-      const button = screen.getByRole("button", { name: "Provider usage" });
-      expect(button.querySelector("[data-slot=progress]")).toBeNull();
-    });
-
-    it("Should mark stale data by shape and words, not hue alone", () => {
+    it("Should render the glyph without a number when no window is known (UT-051)", () => {
       render(
-        <ProviderUsageTrayMeter
-          tray={usageTray({ stale: true }, NOW)}
-          measuredAt={iso(-25 * MINUTE)}
+        <ProviderUsageTrayItem panelOpen={false} viewModel={viewModelOf([balanceTarget(NOW)])} />
+      );
+      expect(screen.getByRole("button", { name: "Usage, no numbers" })).not.toHaveTextContent(/\d/);
+    });
+
+    it("Should say in words that the numbers are old or CompozyOS does not answer", () => {
+      const { stale } = statusTargets(NOW);
+      const { rerender } = render(
+        <ProviderUsageTrayItem panelOpen={false} viewModel={trayViewModel(stale, 72)} />
+      );
+      expect(
+        screen.getByRole("button", { name: "Usage, Codex, Weekly 28% left, Last reading failed" })
+      ).toHaveAttribute("data-stale", "true");
+      rerender(
+        <ProviderUsageTrayItem
+          daemonUnavailable
+          panelOpen={false}
+          viewModel={trayViewModel(codexOkTarget(NOW), 72)}
         />
       );
-      const button = screen.getByRole("button", { name: /updated 25 min ago$/ });
-      expect(button).toHaveAttribute("data-stale", "true");
-      expect(button.querySelector("[data-slot=status-dot]")).toHaveAttribute(
-        "data-variant",
-        "ring"
+      expect(
+        screen.getByRole("button", {
+          name: "Usage, CompozyOS unavailable, Codex, Weekly 28% left",
+        })
+      ).toHaveAttribute("data-stale", "true");
+    });
+
+    it("Should explain the lowest limit of each provider on focus, away from an open popover", async () => {
+      const user = setup();
+      const viewModel = viewModelOf([claudeOkTarget(NOW), balanceTarget(NOW)]);
+      const { rerender } = render(
+        <ProviderUsageTrayItem panelOpen={false} viewModel={viewModel} />
       );
+      await user.tab();
+      const title = await screen.findByText("Lowest limit of each provider");
+      const lines = within(title.parentElement ?? document.body).getAllByRole("listitem");
+      expect(lines).toHaveLength(2);
+      expect(lines[0]).toHaveTextContent(/Claude.*Opus.*12%/);
+      expect(lines[1]).toHaveTextContent(/OpenRouter.*\$8\.10 left/);
+      rerender(<ProviderUsageTrayItem panelOpen viewModel={viewModel} />);
+      await waitFor(() => expect(screen.queryByText("Lowest limit of each provider")).toBeNull());
     });
   });
 
   describe("ProviderUsagePanel", () => {
-    it("Should list rows in daemon order with header freshness", () => {
+    it("Should group sign-ins in daemon order with what is left, its reset and the read time", () => {
       renderPanel();
-      const list = screen.getByRole("list", { name: "Providers" });
-      const [first, second] = within(list).getAllByRole("button");
-      expect(first).toHaveAccessibleName(
-        "Claude, Max 20x, Weekly · Opus 88% used, resets in 3d 2h"
+      expect(rowOrder()).toEqual(["claude", "codex"]);
+      // The caption names the limit that is worse than the one of the period.
+      expect(trigger("claude")).toHaveAccessibleName(
+        "alex@studio.example, Claude, Max 20x, Weekly 39% left, resets in 3d 2h, Opus at 12%"
       );
-      expect(second).toHaveAccessibleName("Codex, Pro, Weekly 72% used, resets in 2d 4h");
-      expect(screen.getByText("Updated 2 min ago")).toBeInTheDocument();
-      expect(within(row("Claude")).getByText("88% used")).toBeInTheDocument();
+      expect(trigger("codex")).toHaveAccessibleName(
+        "alex@studio.example, Codex, Pro, Weekly 28% left, resets in 2d 4h"
+      );
+      expect(screen.getByRole("heading", { name: /^Claude/ })).toHaveTextContent(
+        "Claude·1 of 1 available"
+      );
+      expect(within(row("codex")).getByRole("progressbar", { name: "Weekly" })).toHaveAttribute(
+        "aria-valuetext",
+        "28% left"
+      );
+      expect(screen.getByRole("status")).toHaveTextContent(/^Updated \d{2}:\d{2}$/);
     });
 
-    it("Should collapse every row, signed-out ones included, to one line with a status cue", async () => {
-      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    it("Should give the reason of a sign-in without numbers in the row, which does not open (UT-037)", () => {
       const status = statusTargets(NOW);
-      renderPanel({ viewModel: viewModelOf([codexOkTarget(NOW), status.signedOut]) });
-
-      const measured = screen.getByRole("button", { name: /^Codex/ });
-      const signedOut = screen.getByRole("button", { name: "Cursor, Signed out" });
-      for (const trigger of [measured, signedOut]) {
-        expect(trigger).toHaveAttribute("aria-expanded", "false");
-      }
-      expect(within(row("Codex")).getByText("72% used")).toBeInTheDocument();
-      expect(within(row("Cursor")).getByText("Signed out")).toBeInTheDocument();
-      expect(document.querySelector("[data-slot=provider-usage-status-line]")).toBeNull();
-      expect(document.querySelector("[data-slot=provider-usage-detail]")).toBeNull();
-      expect(screen.queryByText(/Sign in with cursor-agent/)).toBeNull();
-
-      await user.click(signedOut);
-      expect(signedOut).toHaveAttribute("aria-expanded", "true");
+      renderPanel({
+        viewModel: viewModelOf([codexOkTarget(NOW), status.signedOut, status.rateLimited]),
+      });
+      expect(trigger("codex")).toHaveAttribute("aria-expanded", "false");
       expect(
-        within(row("Cursor")).getByText("Signed out · Sign in with cursor-agent to read usage")
+        within(row("cursor")).getByText("Signed out. Sign in with cursor-agent to read usage")
       ).toBeInTheDocument();
-      await user.click(measured);
-      expect(screen.getByRole("list", { name: "Codex limits" })).toBeInTheDocument();
+      expect(
+        within(row("claude")).getByText("The provider limits these readings. Next one in 4m")
+      ).toBeInTheDocument();
+      for (const provider of ["cursor", "claude"]) {
+        expect(within(row(provider)).queryByRole("button")).toBeNull();
+        expect(within(row(provider)).queryByRole("progressbar")).toBeNull();
+      }
+      // A provider that cannot be read claims no count.
+      expect(screen.getByRole("heading", { name: "Cursor" })).toBeInTheDocument();
     });
 
     it("Should fold unsupported rows into one closed trailing group, text only (UT-056)", async () => {
-      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      const user = setup();
       const status = statusTargets(NOW);
-      renderPanel({
+      const { onAction } = renderPanel({
         viewModel: viewModelOf([status.unsupported, codexOkTarget(NOW), status.noPlan]),
       });
 
-      const providers = screen.getByRole("list", { name: "Providers" });
-      expect(within(providers).getAllByRole("listitem")).toHaveLength(1);
+      expect(rowOrder()).toEqual(["codex"]);
       const toggle = screen.getByRole("button", { name: "2 providers without usage data" });
       expect(toggle).toHaveAttribute("aria-expanded", "false");
       expect(screen.queryByText("Usage not available for this provider")).toBeNull();
@@ -187,33 +257,36 @@ describe("Provider usage components", () => {
         .map(item => item.getAttribute("data-provider"));
       expect(names).toEqual(["pi", "zai"]);
       expect(within(quiet).getByText("Usage not available for this provider")).toBeInTheDocument();
-      expect(quiet.querySelector("[data-slot=progress]")).toBeNull();
-      expect(quiet.querySelector("[data-slot=status-dot]")).toBeNull();
-      expect(within(quiet).getByRole("button", { name: "Open settings" })).toBeInTheDocument();
+      expect(within(quiet).queryByRole("progressbar")).toBeNull();
+      await user.click(within(quiet).getByRole("button", { name: "Open settings, Z.ai" }));
+      expect(onAction).toHaveBeenCalledWith("zai", "configure");
+
+      // The group belongs to the whole list, not to one provider.
+      await user.click(screen.getByRole("tab", { name: /Codex/ }));
+      expect(screen.queryByRole("button", { name: /without usage data/ })).toBeNull();
     });
 
-    it("Should draw an alias row with its family logo but keep the alias ID (UT-013)", async () => {
-      const alias = {
-        ...claudeOkTarget(NOW),
-        provider_id: "claude-mm1",
-        provider_name: "Claude (mm1)",
-      };
-      await act(async () => {
-        renderPanel({ viewModel: viewModelOf([{ ...alias, collector_id: "claude" }]) });
-      });
+    it("Should list a profile without any reading as the quiet group alone", () => {
+      renderPanel({ viewModel: viewModelOf([statusTargets(NOW).unsupported]) });
+      expect(screen.getByRole("button", { name: "1 provider without usage data" })).toBeVisible();
+      expect(screen.queryByRole("tablist")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Search accounts" })).toBeNull();
+    });
 
-      const aliasRow = row("Claude \\(mm1\\)");
-      expect(aliasRow).toHaveAttribute("data-provider", "claude-mm1");
-      expect(aliasRow.querySelector("[data-slot=kind-icon]")).toHaveAttribute(
-        "data-kind",
-        "claude"
+    it("Should draw a second login with its family logo but keep its own ID (UT-013)", () => {
+      renderPanel({ viewModel: viewModelOf([claudeOkTarget(NOW), claudeAliasTarget(NOW)]) });
+      const alias = row("claude-work");
+      expect(alias.querySelector("[data-slot=kind-icon]")).toHaveAttribute("data-kind", "claude");
+      expect(within(alias).getByText("Claude Work · Pro")).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: /^Claude/ })).toHaveTextContent(
+        "2 of 2 available"
       );
     });
 
     // Disabled rows never reach the panel; an alias lands in the quiet group when its family cannot
     // collect for it, such as a Codex alias whose login lives in the system keyring.
     it("Should draw the family logo for an unsupported alias in the quiet group (UT-014)", async () => {
-      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      const user = setup();
       const { disabled } = statusTargets(NOW);
       const alias = {
         ...disabled,
@@ -238,77 +311,94 @@ describe("Provider usage components", () => {
       if (!item) throw new Error("no quiet row for codex-work");
       expect(item.querySelector("[data-slot=kind-icon]")).toHaveAttribute("data-kind", "codex");
       await user.click(within(item).getByRole("button"));
-      expect(onAction).toHaveBeenCalledWith("codex-work", expect.anything());
+      expect(onAction).toHaveBeenCalledWith("codex-work", "configure");
     });
 
-    it("Should keep a row expanded while new revisions arrive (UT-055)", async () => {
-      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-      const { rerender } = renderPanel();
-      await user.click(screen.getByRole("button", { name: /^Codex/ }));
-      expect(screen.getByRole("list", { name: "Codex limits" })).toBeInTheDocument();
+    it("Should keep a row open while new revisions arrive, and only one row (UT-055)", async () => {
+      const user = setup();
+      const { update } = renderPanel();
+      await user.click(trigger("codex"));
+      const limits = () => within(row("codex")).getByRole("list");
+      expect(within(limits()).getByText("28%")).toBeInTheDocument();
 
       const next = codexOkTarget(NOW);
       next.windows = next.windows.map(window =>
         window.id === "weekly" ? { ...window, used_percent: 75 } : window
       );
-      rerender(
-        <ProviderUsagePanel
-          chrome="window"
-          viewModel={buildProviderUsageViewModel(
-            usageEnvelope([claudeOkTarget(NOW), next], { revision: 15 }, NOW)
-          )}
-          isMacHost
-        />
-      );
-      const limits = screen.getByRole("list", { name: "Codex limits" });
-      expect(within(limits).getByText(/75% used/)).toBeInTheDocument();
+      update({
+        viewModel: buildProviderUsageViewModel(
+          usageEnvelope([claudeOkTarget(NOW), next], { revision: 15 }, NOW)
+        ),
+      });
+      expect(within(limits()).getByText("25%")).toBeInTheDocument();
+
+      await user.click(trigger("claude"));
+      expect(trigger("claude")).toHaveAttribute("aria-expanded", "true");
+      expect(trigger("codex")).toHaveAttribute("aria-expanded", "false");
     });
 
-    it("Should label every window and keep money in its units (UT-057)", async () => {
-      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-      renderPanel({ viewModel: viewModelOf([claudeOkTarget(NOW), codexOkTarget(NOW)]) });
-      await user.click(screen.getByRole("button", { name: /^Claude/ }));
-      await user.click(screen.getByRole("button", { name: /^Codex/ }));
-      const claudeLimits = screen.getByRole("list", { name: "Claude limits" });
-      expect(within(claudeLimits).getAllByRole("progressbar")).toHaveLength(3);
-      expect(
-        within(claudeLimits).getByRole("progressbar", { name: "Weekly · Opus" })
-      ).toHaveAttribute("aria-valuetext", "88% used");
-      expect(screen.getByText("$12.40 of $50.00")).toBeInTheDocument();
-      expect(screen.getByText("120 credits")).toBeInTheDocument();
-      const detail = within(
-        row("Claude").querySelector<HTMLElement>("[data-slot=provider-usage-detail]") ??
-          document.body
+    it("Should label every limit and fact, and keep money in its units (UT-057)", async () => {
+      const user = setup();
+      renderPanel();
+      await user.click(trigger("claude"));
+      const detail = within(row("claude"));
+      const limits = within(detail.getByRole("list"));
+      expect(limits.getAllByRole("progressbar")).toHaveLength(3);
+      expect(limits.getByRole("progressbar", { name: "Opus" })).toHaveAttribute(
+        "aria-valuetext",
+        "12% left"
       );
+      expect(limits.getByText("5 hours")).toBeInTheDocument();
+      expect(detail.getByText("$12.40 of $50.00")).toBeInTheDocument();
       expect(detail.getByText("Claude Code OAuth")).toBeInTheDocument();
-      expect(detail.getByText("Max 20x")).toBeInTheDocument();
-      expect(detail.getByText("pedro@example.com")).toBeInTheDocument();
+      expect(detail.getByText("Max 20x", { selector: "dd *" })).toBeInTheDocument();
+      expect(detail.getByText("alex@studio.example", { selector: "dd *" })).toBeInTheDocument();
+
+      await user.click(trigger("codex"));
+      expect(within(row("codex")).getByText("120 credits left")).toBeInTheDocument();
     });
 
     it.each([
       ["en", /· off$/],
       ["pt-BR", /· desativado$/],
     ] as const)("Should say in %s that a spend cap is off", async (locale, state) => {
-      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      const user = setup();
       const target = claudeOkTarget(NOW);
       const spend_caps = target.spend_caps.map(cap => ({ ...cap, enabled: false }));
       render(
         <LocaleProvider locale={locale}>
           <ProviderUsagePanel
-            chrome="window"
+            title="Usage"
             viewModel={viewModelOf([{ ...target, spend_caps }])}
             isMacHost
-            onRefresh={vi.fn()}
-            onAction={vi.fn()}
           />
         </LocaleProvider>
       );
-      await user.click(screen.getByRole("button", { name: /^Claude/ }));
+      await user.click(trigger("claude"));
       expect(screen.getByText(state)).toBeInTheDocument();
     });
 
-    it("Should read the provider error once and keep the retry action reachable by keyboard", async () => {
-      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    it("Should read the panel in the operator's language", () => {
+      render(
+        <LocaleProvider locale="pt-BR">
+          <ProviderUsagePanel
+            title="Uso"
+            viewModel={buildProviderUsageViewModel(defaultUsageEnvelope(NOW))}
+            isMacHost
+          />
+        </LocaleProvider>
+      );
+      expect(trigger("claude")).toHaveAccessibleName(
+        "alex@studio.example, Claude, Max 20x, Semanal 39% restantes, redefine em 3 d 2 h, Opus em 12%"
+      );
+      expect(screen.getByRole("group", { name: "Período do limite" })).toHaveTextContent(
+        "Semanal5 horas"
+      );
+      expect(screen.getByRole("status")).toHaveTextContent(/^Atualizado às \d{2}:\d{2}$/);
+    });
+
+    it("Should read the provider error once and keep its action reachable by keyboard", async () => {
+      const user = setup();
       const message = "The provider is temporarily unavailable";
       const target = usageTarget({
         provider_id: "agy",
@@ -317,37 +407,71 @@ describe("Provider usage components", () => {
         error: { code: "provider_unavailable", message, action: "retry", retry_after: null },
       });
       const { onAction } = renderPanel({ viewModel: viewModelOf([target]) });
-      screen.getByRole("button", { name: /^Antigravity/ }).focus();
-      await user.keyboard("{Enter}");
-      expect(screen.getByText(message)).toBeVisible();
+      expect(screen.getAllByText(message)).toHaveLength(1);
+      screen.getByRole("button", { name: "Show reset windows" }).focus();
       await user.tab();
-      expect(screen.getByRole("button", { name: "Retry" })).toHaveFocus();
+      expect(screen.getByRole("button", { name: "Try again, Antigravity" })).toHaveFocus();
       await user.keyboard("{Enter}");
       expect(onAction).toHaveBeenCalledWith("agy", "retry");
     });
 
     it("Should draw no bar for unknown percent and never call a missing cap unlimited (UT-058, UT-059)", async () => {
-      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      const user = setup();
       renderPanel({ viewModel: viewModelOf([edgeCaseTarget(NOW)]) });
-      await user.click(screen.getByRole("button", { name: /^OpenRouter/ }));
-      const limits = screen.getByRole("list", { name: "OpenRouter limits" });
-      const daily = within(limits).getByText("Daily").closest("li");
-      expect(daily).toHaveTextContent("Usage unknown · resets in 3h");
+      await user.click(trigger("openrouter"));
+      const detail = within(row("openrouter"));
+      const limits = within(detail.getByRole("list"));
+      const daily = limits.getByText("Daily").closest("li");
+      expect(daily).toHaveTextContent("Unknown");
       expect(daily?.querySelector("[data-slot=progress]")).toBeNull();
-      expect(screen.getByText("$8.10 spent")).toBeInTheDocument();
+      expect(detail.getByText("$8.10 spent")).toBeInTheDocument();
       expect(screen.queryByText(/unlimited/i)).toBeNull();
       // Two currencies, two lines, no total.
-      expect(screen.getByText("$8.10")).toBeInTheDocument();
-      expect(screen.getByText("CN¥30.00")).toBeInTheDocument();
-      // Reset text verbatim, no countdown; >100 % only in the detail.
-      expect(
-        within(limits).getByText(/112% used · limit reached · Resets with your next billing cycle/)
-      ).toBeInTheDocument();
-      expect(within(limits).getByText(/Resetting…/)).toBeInTheDocument();
-      expect(within(limits).getByText(/Resets Oct 28/)).toBeInTheDocument();
+      expect(detail.getByText("$8.10 left")).toBeInTheDocument();
+      expect(detail.getByText("CN¥30.00 left")).toBeInTheDocument();
+      // Reset text verbatim, no countdown; a limit above 100 % has nothing left.
+      const plan = limits.getByText("Plan").closest("li");
+      expect(plan).toHaveTextContent("0%");
+      expect(plan).toHaveTextContent("Resets with your next billing cycle");
+      expect(limits.getByText("Resetting…")).toBeInTheDocument();
+      expect(limits.getByText(/^Oct 28 at/)).toBeInTheDocument();
+    });
+
+    it("Should show a balance without a bar and offer no pin for it", async () => {
+      const user = setup();
+      renderPanel({ viewModel: viewModelOf([balanceTarget(NOW)]) });
+      expect(trigger("openrouter")).toHaveAccessibleName("OpenRouter, $8.10 left");
+      expect(within(row("openrouter")).queryByRole("progressbar")).toBeNull();
+      await user.click(trigger("openrouter"));
+      expect(screen.queryByRole("button", { name: "Pin to menu bar" })).toBeNull();
+    });
+
+    it("Should say what is left of raw counts", async () => {
+      const user = setup();
+      const target = usageTarget({
+        provider_id: "cursor",
+        provider_name: "Cursor",
+        windows: [
+          usageWindow({
+            id: "monthly",
+            label: "Monthly",
+            kind: "monthly",
+            used_percent: 24,
+            used: { value: "120", unit: "requests" },
+            limit: { value: "500", unit: "requests" },
+          }),
+        ],
+      });
+      renderPanel({ viewModel: viewModelOf([target]) });
+      // The provider has no weekly limit: its row names the one it shows.
+      expect(within(row("cursor")).getByText("Monthly")).toBeInTheDocument();
+      await user.click(trigger("cursor"));
+      expect(screen.getByText("380 requests of 500 requests left")).toBeInTheDocument();
     });
 
     it("Should update countdowns on the shared ticker without fetching (UT-060)", () => {
+      vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+      vi.setSystemTime(NOW);
       const fetchSpy = vi.spyOn(globalThis, "fetch");
       const soon = usageTarget({
         provider_id: "codex",
@@ -357,98 +481,370 @@ describe("Provider usage components", () => {
           usageWindow({
             id: "session",
             label: "Session",
+            kind: "session",
             used_percent: 10,
             resets_at: iso(2 * MINUTE),
           }),
         ],
       });
-      renderPanel({ viewModel: viewModelOf([soon]) });
-      const trigger = screen.getByRole("button", { name: /^Codex/ });
-      expect(trigger).toHaveAccessibleName("Codex, Session 10% used, resets in 2m");
+      const { unmount } = renderPanel({ viewModel: viewModelOf([soon]) });
+      expect(trigger("codex")).toHaveAccessibleName("Codex, Session 90% left, resets in 2m");
       act(() => {
         vi.advanceTimersByTime(PROVIDER_USAGE_CLOCK_INTERVAL_MS);
       });
-      expect(trigger).toHaveAccessibleName("Codex, Session 10% used, resets in 1m");
+      expect(trigger("codex")).toHaveAccessibleName("Codex, Session 90% left, resets in 1m");
       act(() => {
         vi.advanceTimersByTime(4 * PROVIDER_USAGE_CLOCK_INTERVAL_MS);
       });
-      expect(trigger).toHaveAccessibleName("Codex, Session 10% used, Resetting…");
+      expect(trigger("codex")).toHaveAccessibleName("Codex, Session 90% left, Resetting…");
       expect(fetchSpy).not.toHaveBeenCalled();
+      // A frame left on the fake interval would stop every later frame of this file.
+      unmount();
+      vi.advanceTimersByTime(MINUTE);
     });
 
-    it("Should keep cached rows under a banner and withdraw actions when the daemon is gone (UT-062)", async () => {
-      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    it("Should keep an old reading, say that the last one failed, and offer a refresh", async () => {
+      const user = setup();
+      const { onAction } = renderPanel({ viewModel: viewModelOf([statusTargets(NOW).stale]) });
+      expect(row("codex")).toHaveAttribute("data-stale", "true");
+      expect(within(row("codex")).getByText("28%")).toBeInTheDocument();
+      expect(within(row("codex")).getByText("Last reading failed")).toBeInTheDocument();
+      expect(screen.getByRole("status")).toHaveTextContent("1 needs attention");
+      await user.click(trigger("codex"));
+      expect(within(row("codex")).getByText("Couldn't reach chatgpt.com")).toBeInTheDocument();
+      await user.click(within(row("codex")).getByRole("button", { name: /^Refresh, alex@/ }));
+      expect(onAction).toHaveBeenCalledWith("codex", "refresh");
+    });
+
+    it("Should keep cached rows under a notice and withdraw actions when CompozyOS is gone (UT-062)", async () => {
+      const user = setup();
       renderPanel({
         daemonUnavailable: true,
         viewModel: viewModelOf([codexOkTarget(NOW), statusTargets(NOW).error]),
       });
-      await user.click(screen.getByRole("button", { name: /^Cursor/ }));
-      expect(within(row("Cursor")).getByText("Couldn't load usage")).toBeInTheDocument();
-      expect(screen.getByRole("alert")).toHaveTextContent("CompozyOS unavailable");
-      expect(screen.queryByRole("button", { name: /Refresh provider usage/ })).toBeNull();
-      expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
-      expect(within(row("Codex")).getByText("72% used")).toBeInTheDocument();
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "CompozyOS unavailableShowing the last usage this window received."
+      );
+      expect(within(row("cursor")).getByText("Couldn't load usage")).toBeInTheDocument();
+      expect(within(row("codex")).getByText("28%")).toBeInTheDocument();
+      await user.click(trigger("codex"));
+      expect(screen.queryByRole("button", { name: /^Refresh/ })).toBeNull();
+      expect(screen.queryByRole("button", { name: /^Try again/ })).toBeNull();
     });
 
-    it("Should offer status actions and Allow only on a macOS host (UT-063)", async () => {
-      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    it("Should offer one direct action per status, and Allow only on a macOS host (UT-063)", async () => {
+      const user = setup();
       const status = statusTargets(NOW);
-      const { onAction, onRefresh, rerender } = renderPanel({
-        viewModel: viewModelOf([status.needsConsent, status.error]),
-      });
-      await user.click(screen.getByRole("button", { name: "Claude, Needs access" }));
-      await user.click(screen.getByRole("button", { name: "Cursor, Couldn't load" }));
-      await user.click(within(row("Claude")).getByRole("button", { name: "Allow" }));
+      const viewModel = viewModelOf([status.needsConsent, status.error]);
+      const { onAction, onRefresh, update } = renderPanel({ viewModel });
+      await user.click(screen.getByRole("button", { name: "Allow, Claude" }));
       expect(onAction).toHaveBeenCalledWith("claude", "allow_keychain");
-      await user.click(within(row("Cursor")).getByRole("button", { name: "Retry" }));
+      await user.click(screen.getByRole("button", { name: "Try again, Cursor" }));
       expect(onAction).toHaveBeenCalledWith("cursor", "retry");
-      await user.click(screen.getByRole("button", { name: "Refresh provider usage" }));
+      expect(screen.getByRole("status")).toHaveTextContent("2 need attention");
+      await user.click(screen.getByRole("button", { name: "Refresh" }));
       expect(onRefresh).toHaveBeenCalledTimes(1);
 
-      rerender(
-        <ProviderUsagePanel
-          chrome="window"
-          viewModel={viewModelOf([status.needsConsent])}
-          isMacHost={false}
-          onAction={onAction}
-        />
-      );
-      expect(within(row("Claude")).getByText("Needs Keychain access")).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
+      update({ pendingProviderIds: new Set(["cursor"]) });
+      const busy = screen.getByRole("button", { name: "Try again, Cursor" });
+      expect(busy).toBeDisabled();
+      expect(busy).toHaveAttribute("aria-busy", "true");
+
+      update({ isMacHost: false });
+      expect(
+        within(row("claude")).getByText("Needs access to its login in Keychain")
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /^Allow/ })).toBeNull();
     });
 
-    it("Should show a busy header Refresh while an explicit refresh runs", () => {
-      renderPanel({ refreshing: true });
-      const button = screen.getByRole("button", { name: "Refreshing provider usage" });
+    it("Should show how many readings are left while an explicit refresh runs", () => {
+      const reading = { ...codexOkTarget(NOW), refreshing: true };
+      const { update } = renderPanel({
+        refreshing: true,
+        viewModel: viewModelOf([claudeOkTarget(NOW), reading]),
+      });
+      const button = screen.getByRole("button", { name: "Refresh" });
       expect(button).toHaveAttribute("aria-busy", "true");
       expect(button).toBeDisabled();
+      expect(screen.getByRole("status")).toHaveTextContent("1 left");
+      update({ refreshing: false });
+      // A background reading is not the operator's: the foot keeps the time.
+      expect(screen.getByRole("status")).toHaveTextContent(/^Updated/);
     });
 
-    it("Should hold the rows' place on the first read and show the turned-off state", () => {
-      const { rerender } = renderPanel({ viewModel: null, loading: true });
+    it("Should hold the rows' place on the first read", () => {
+      renderPanel({ viewModel: null, loading: true });
       // One named loading area in the rows' own shape, claiming nothing about the providers.
       const region = screen.getByRole("status");
       expect(region).toHaveAttribute("aria-busy", "true");
       expect(region).toHaveTextContent("Loading provider usage");
-      expect(region.querySelectorAll("li")).toHaveLength(3);
+      expect(screen.getByRole("button", { name: "Refresh" })).toBeDisabled();
       expect(screen.queryByText("No providers to show")).toBeNull();
       expect(screen.queryByText("Provider usage is turned off")).toBeNull();
-      const onOpenSettings = vi.fn();
-      rerender(
-        <ProviderUsagePanel
-          chrome="window"
-          viewModel={buildProviderUsageViewModel(usageEnvelope([], { enabled: false }, NOW))}
-          isMacHost
-          onRefresh={vi.fn()}
-          onOpenSettings={onOpenSettings}
-        />
-      );
-      expect(screen.queryByRole("status")).toBeNull();
-      expect(screen.getByText("Provider usage is turned off")).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: /Refresh provider usage/ })).toBeNull();
-      // One way to the settings: the body's action replaces the footer link.
+    });
+
+    it.each([
+      ["turned off", { enabled: false }, "Provider usage is turned off"],
+      ["without a provider", {}, "No providers to show"],
+    ])(
+      "Should leave one way to the settings while usage is %s",
+      async (_state, overrides, title) => {
+        const user = setup();
+        const onOpenSettings = vi.fn();
+        renderPanel({
+          onOpenSettings,
+          viewModel: buildProviderUsageViewModel(usageEnvelope([], overrides, NOW)),
+        });
+        expect(screen.queryByRole("status")).toBeNull();
+        expect(screen.getByText(title)).toBeInTheDocument();
+        expect(screen.getAllByRole("button")).toHaveLength(1);
+        await user.click(screen.getByRole("button", { name: "Open settings" }));
+        expect(onOpenSettings).toHaveBeenCalledTimes(1);
+      }
+    );
+
+    it("Should give the cause of a failed first read and read again on request", async () => {
+      const user = setup();
+      const onRetry = vi.fn();
+      renderPanel({ viewModel: null, errorMessage: "unknown profile", onRetry });
+      expect(screen.getByText("Couldn't load provider usage")).toBeInTheDocument();
+      expect(screen.getByText("unknown profile")).toBeInTheDocument();
       expect(screen.getAllByRole("button")).toHaveLength(1);
-      expect(screen.getByRole("button", { name: "Open settings" })).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Try again" }));
+      expect(onRetry).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("Filters and preferences", () => {
+    it("Should keep one provider per tab and reach the rows by search", async () => {
+      const user = setup();
+      renderPanel({
+        viewModel: viewModelOf([claudeOkTarget(NOW), codexOkTarget(NOW), claudeAliasTarget(NOW)]),
+      });
+      await user.click(screen.getByRole("tab", { name: /Codex/ }));
+      expect(rowOrder()).toEqual(["codex"]);
+      await user.click(screen.getByRole("tab", { name: /^All/ }));
+      await user.click(screen.getByRole("button", { name: "Search accounts" }));
+      const field = screen.getByRole("textbox", { name: "Search accounts" });
+      expect(field).toHaveFocus();
+      await user.type(field, "team@");
+      expect(rowOrder()).toEqual(["claude-work"]);
+      await user.clear(field);
+      await user.type(field, "zzz");
+      expect(screen.getByText("No account matches “zzz”")).toBeInTheDocument();
+      await user.keyboard("{Escape}");
+      expect(rowOrder()).toHaveLength(3);
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Search accounts" })).toHaveFocus()
+      );
+    });
+
+    it("Should keep an open search and give the reason when its last row leaves", async () => {
+      const user = setup();
+      const { unsupported } = statusTargets(NOW);
+      const { update } = renderPanel({ viewModel: viewModelOf([codexOkTarget(NOW), unsupported]) });
+      await user.click(screen.getByRole("button", { name: "Search accounts" }));
+      await user.type(screen.getByRole("textbox", { name: "Search accounts" }), "codex");
+      expect(screen.queryByRole("button", { name: "1 provider without usage data" })).toBeNull();
+
+      const codex = { ...unsupported, provider_id: "codex", provider_name: "Codex" };
+      update({ viewModel: viewModelOf([codex, unsupported]) });
+      const field = screen.getByRole("textbox", { name: "Search accounts" });
+      expect(field).toHaveValue("codex");
+      expect(field).toHaveFocus();
+      expect(
+        screen.getByRole("button", { name: "2 providers without usage data" })
+      ).toBeInTheDocument();
+
+      await user.keyboard("{Escape}");
+      expect(screen.queryByRole("textbox")).toBeNull();
+      await waitFor(() => expect(screen.getByRole("button", { name: "Refresh" })).toHaveFocus());
+      update({ viewModel: viewModelOf([codexOkTarget(NOW), claudeOkTarget(NOW)]) });
+      expect(rowOrder()).toEqual(["codex", "claude"]);
+    });
+
+    it("Should change the period of every row", async () => {
+      const user = setup();
+      renderPanel();
+      await user.click(screen.getByRole("button", { name: "5 hours" }));
+      expect(trigger("codex")).toHaveAccessibleName(
+        /5 hours 77% left, resets in 3h, Weekly at 28%$/
+      );
+      expect(trigger("claude")).toHaveAccessibleName(/5 hours 66% left/);
+    });
+
+    it("Should share the pin with the menu bar item and lead the group with it", async () => {
+      const user = setup();
+      const viewModel = viewModelOf([claudeOkTarget(NOW), claudeAliasTarget(NOW)]);
+      render(<ProviderUsageTrayItem panelOpen={false} viewModel={viewModel} />);
+      renderPanel({ viewModel });
+      await user.click(trigger("claude-work"));
+      await user.click(screen.getByRole("button", { name: "Pin to menu bar" }));
+      expect(rowOrder()).toEqual(["claude-work", "claude"]);
+      expect(trigger("claude-work")).toHaveAccessibleName(/, Pinned$/);
+      expect(
+        screen.getByRole("button", { name: "Usage, Claude Work, Weekly 70% left" })
+      ).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Unpin" }));
+      expect(rowOrder()).toEqual(["claude", "claude-work"]);
+      expect(screen.getByRole("button", { name: "Usage, no numbers" })).toBeInTheDocument();
+    });
+
+    it("Should unpin a sign-in that cannot be read from the menu, not from its row", async () => {
+      const user = setup();
+      const { needsConsent } = statusTargets(NOW);
+      providerUsagePreferencesStore.trigger.changed({
+        profile: "default",
+        patch: { pinnedId: needsConsent.provider_id },
+      });
+      const openMenu = async () => {
+        await user.click(screen.getByRole("button", { name: "Usage options" }));
+        await screen.findByRole("menuitemcheckbox", { name: "Hide account names" });
+      };
+      const { update } = renderPanel({
+        viewModel: viewModelOf([{ ...claudeOkTarget(NOW), provider_id: needsConsent.provider_id }]),
+      });
+      await openMenu();
+      // A row that opens has its own Unpin.
+      expect(screen.queryByRole("menuitem", { name: /^Unpin/ })).toBeNull();
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+
+      update({ viewModel: viewModelOf([needsConsent]) });
+      const blocked = row(needsConsent.provider_id);
+      expect(within(blocked).getByText("Pinned")).toBeInTheDocument();
+      expect(within(blocked).getAllByRole("button")).toHaveLength(1);
+      await openMenu();
+      await user.click(screen.getByRole("menuitem", { name: "Unpin, Claude" }));
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      expect(within(row(needsConsent.provider_id)).queryByText("Pinned")).toBeNull();
+      expect(
+        providerUsagePreferencesStore.getSnapshot().context.byProfile.default?.pinnedId
+      ).toBeNull();
+    });
+
+    it("Should hide every login and sort by the next reset from the menu", async () => {
+      const user = setup();
+      const viewModel = viewModelOf([claudeOkTarget(NOW), claudeAliasTarget(NOW)]);
+      const onOpenSettings = vi.fn();
+      const { container } = renderPanel({ onOpenSettings, viewModel });
+      await user.click(trigger("claude"));
+      const choose = async (role: "menuitem" | "menuitemcheckbox", name: string) => {
+        await user.click(screen.getByRole("button", { name: "Usage options" }));
+        await user.click(await screen.findByRole(role, { name }));
+        if (role === "menuitemcheckbox") await user.keyboard("{Escape}");
+        await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      };
+      await choose("menuitemcheckbox", "Hide account names");
+      expect(trigger("claude")).toHaveAccessibleName(/^Claude 1, Max 20x/);
+      expect(container.innerHTML).not.toContain("@studio.example");
+      await choose("menuitemcheckbox", "Sort by next reset");
+      expect(rowOrder()).toEqual(["claude-work", "claude"]);
+      await choose("menuitem", "Usage settings");
+      expect(onOpenSettings).toHaveBeenCalledTimes(1);
+    });
+
+    it("Should answer the search and refresh keys only where the panel owns them", async () => {
+      const user = setup();
+      const { onRefresh, update } = renderPanel();
+      await user.keyboard("{Meta>}r{/Meta}{Meta>}f{/Meta}");
+      expect(onRefresh).not.toHaveBeenCalled();
+      expect(screen.queryByRole("textbox")).toBeNull();
+      update({ shortcuts: true });
+      await user.keyboard("{Meta>}r{/Meta}");
+      expect(onRefresh).toHaveBeenCalledTimes(1);
+      await user.keyboard("{Control>}f{/Control}");
+      const field = screen.getByRole("textbox", { name: "Search accounts" });
+      expect(field).toHaveFocus();
+      await user.type(field, "codex");
+      await user.click(trigger("codex"));
+      expect(field).not.toHaveFocus();
+      await user.keyboard("{Control>}f{/Control}");
+      expect(field).toHaveFocus();
+      expect(field).toHaveValue("codex");
+    });
+  });
+
+  describe("Reset windows", () => {
+    it("Should date every reset in words, draw none that is unknown, and open the row of a name", async () => {
+      const user = setup();
+      const noReset = usageTarget({
+        provider_id: "cursor",
+        provider_name: "Cursor",
+        windows: [usageWindow({ id: "weekly", label: "Weekly", kind: "weekly", used_percent: 20 })],
+      });
+      renderPanel({
+        viewModel: viewModelOf([codexOkTarget(NOW), noReset, balanceTarget(NOW)]),
+      });
+      await user.click(screen.getByRole("button", { name: "Show reset windows" }));
+      const windows = within(screen.getByRole("list", { name: "Reset windows" }));
+      const item = (name: string) => {
+        const entry = windows.getByRole("button", { name }).closest("li");
+        if (!entry) throw new Error(`no reset windows for ${name}`);
+        return entry;
+      };
+      const codex = item("alex@studio.example");
+      expect(codex).toHaveTextContent(/Weekly28%Oct 2\d at \d{2}:\d{2}/);
+      expect(codex.querySelectorAll('[data-window="current"]')).toHaveLength(1);
+      expect(item("Cursor")).toHaveTextContent("No reset time");
+      expect(item("Cursor").querySelector("[data-window]")).toBeNull();
+      expect(item("OpenRouter")).toHaveTextContent("No reading");
+
+      await user.click(windows.getByRole("button", { name: "alex@studio.example" }));
+      expect(trigger("codex")).toHaveAttribute("aria-expanded", "true");
+      expect(trigger("codex")).toHaveFocus();
+    });
+
+    it("Should page through the periods and return to today", async () => {
+      const user = setup();
+      renderPanel();
+      await user.click(screen.getByRole("button", { name: "Show reset windows" }));
+      const today = screen.getByRole("button", { name: "Today" });
+      expect(today).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Previous week" })).toBeDisabled();
+      await user.click(screen.getByRole("button", { name: "Next week" }));
+      expect(today).toBeEnabled();
+      await user.click(today);
+      expect(today).toBeDisabled();
+      await user.click(screen.getByRole("button", { name: "5 hours" }));
+      expect(screen.getByRole("button", { name: "Next 5 hours" })).toBeInTheDocument();
+    });
+
+    it("Should return to the list when the last row with numbers leaves", async () => {
+      const user = setup();
+      const { unsupported } = statusTargets(NOW);
+      const { update } = renderPanel({ viewModel: viewModelOf([codexOkTarget(NOW), unsupported]) });
+      // jsdom reads no stylesheet, so the class that hides the list stands for its visibility.
+      const hiddenList = () =>
+        screen.getByRole("button", { name: "1 provider without usage data" }).closest(".hidden");
+      await user.click(screen.getByRole("button", { name: "Show reset windows" }));
+      expect(hiddenList()).not.toBeNull();
+
+      update({ viewModel: viewModelOf([unsupported]) });
+      expect(hiddenList()).toBeNull();
+      expect(screen.queryByRole("list", { name: "Reset windows" })).toBeNull();
+    });
+
+    it("Should say that no provider reports a window of the period", async () => {
+      const user = setup();
+      const monthly = usageTarget({
+        provider_id: "cursor",
+        provider_name: "Cursor",
+        windows: [
+          usageWindow({
+            id: "monthly",
+            label: "Monthly",
+            kind: "monthly",
+            used_percent: 20,
+            resets_at: iso(8 * 24 * HOUR),
+          }),
+        ],
+      });
+      renderPanel({ viewModel: viewModelOf([monthly]) });
+      await user.click(screen.getByRole("button", { name: "Show reset windows" }));
+      expect(screen.getByText("No provider reports a reset window")).toBeInTheDocument();
+      expect(screen.getByText("No weekly window")).toBeInTheDocument();
+      expect(document.querySelector("[data-window]")).toBeNull();
     });
   });
 });

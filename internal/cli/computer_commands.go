@@ -59,6 +59,7 @@ provider adapter
 provider auth status
 provider list
 provider models
+provider proxy status
 provider usage
 resource
 roles
@@ -121,6 +122,11 @@ install
 open
 provider auth login
 provider inspect
+provider proxy check
+provider proxy connect
+provider proxy disconnect
+provider proxy off
+provider proxy on
 remote
 service
 skill create
