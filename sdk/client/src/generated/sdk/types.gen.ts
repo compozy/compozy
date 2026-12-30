@@ -21376,6 +21376,10 @@ export type ListAgentInstanceOperationsErrors = {
    */
   400: ProfileErrorPayload;
   /**
+   * Caller identity is missing or stale
+   */
+  401: ErrorPayload;
+  /**
    * Request failed
    */
   403: ErrorPayload;
@@ -21447,6 +21451,10 @@ export type ResolveAgentInstanceOperationErrors = {
    * Invalid profile selection
    */
   400: ProfileErrorPayload;
+  /**
+   * Caller identity is missing or stale
+   */
+  401: ErrorPayload;
   /**
    * Request failed
    */
@@ -46850,6 +46858,14 @@ export type ListPendingToolApprovalsErrors = {
    */
   400: CmdPaletteError;
   /**
+   * Caller identity is missing or stale
+   */
+  401: ErrorPayload;
+  /**
+   * The caller cannot access approvals in this profile
+   */
+  403: ErrorPayload;
+  /**
    * Tool approval unavailable
    */
   503: CmdPaletteError;
@@ -46886,6 +46902,14 @@ export type GetPendingToolApprovalData = {
 };
 
 export type GetPendingToolApprovalErrors = {
+  /**
+   * Caller identity is missing or stale
+   */
+  401: ErrorPayload;
+  /**
+   * The caller cannot access approvals in this profile
+   */
+  403: ErrorPayload;
   /**
    * Approval not found
    */
@@ -46931,6 +46955,14 @@ export type CancelPendingToolApprovalData = {
 };
 
 export type CancelPendingToolApprovalErrors = {
+  /**
+   * Caller identity is missing or stale
+   */
+  401: ErrorPayload;
+  /**
+   * The caller cannot access approvals in this profile
+   */
+  403: ErrorPayload;
   /**
    * Approval not found
    */
@@ -46983,6 +47015,10 @@ export type ResolvePendingToolApprovalErrors = {
    * The request is invalid. The fields map identifies any declared field with an invalid edit.
    */
   400: CmdPaletteError;
+  /**
+   * Caller identity is missing or stale
+   */
+  401: ErrorPayload;
   /**
    * Only the operator can approve a request. A held action returns person_only in the error field.
    */

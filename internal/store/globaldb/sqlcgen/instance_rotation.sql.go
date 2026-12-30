@@ -120,6 +120,10 @@ UNION ALL SELECT 'reply_watch' WHERE EXISTS(SELECT 1 FROM session_prompt_reply_w
 UNION ALL SELECT 'child_wake' WHERE EXISTS(SELECT 1 FROM session_subagent_wakes WHERE parent_session_id=?1 AND state IN ('open','dispatched'))
 UNION ALL SELECT 'child_delivery' WHERE EXISTS(SELECT 1 FROM session_subagents WHERE parent_session_id=?1 AND origin='delegated' AND delivery NOT IN ('delivered','acknowledged','disposed'))
 UNION ALL SELECT 'live_descendant' WHERE EXISTS(SELECT 1 FROM descendants WHERE state NOT IN ('stopped','failed','crashed'))
+ OR EXISTS(SELECT 1 FROM descendants d JOIN sessions child ON child.id=d.id
+ JOIN automation_runs r ON r.session_id=child.id AND r.profile_id=child.profile_id
+ WHERE child.state='stopped' AND child.stop_reason='shutdown' AND r.status='running'
+ AND r.queue_message_id='job:' || r.id AND child.parent_session_id=json_extract(r.metadata_json,'$.act_main_session'))
 `
 
 func (q *Queries) InstanceRotationBlockers(ctx context.Context, sessionID sql.NullString) ([]string, error) {
@@ -154,6 +158,10 @@ SELECT EXISTS(SELECT 1 FROM sessions s WHERE s.id=?1
  AND s.state='active' AND s.pending_credential_count=0
  AND trim(COALESCE(json_extract(CASE WHEN json_valid(s.activity_json) THEN s.activity_json ELSE '{}' END, '$.turn_id'), ''))='' AND s.archived_at IS NULL)
 AND NOT EXISTS(SELECT 1 FROM descendants d CROSS JOIN sessions s INDEXED BY sqlite_autoindex_sessions_1 ON s.id=d.id WHERE s.state NOT IN ('stopped','failed','crashed'))
+AND NOT EXISTS(SELECT 1 FROM descendants d JOIN sessions child ON child.id=d.id
+ JOIN automation_runs r ON r.session_id=child.id AND r.profile_id=child.profile_id
+ WHERE child.state='stopped' AND child.stop_reason='shutdown' AND r.status='running'
+ AND r.queue_message_id='job:' || r.id AND child.parent_session_id=json_extract(r.metadata_json,'$.act_main_session'))
 AND NOT EXISTS(SELECT 1 FROM session_subagents WHERE parent_session_id=?1
  AND origin='delegated' AND delivery NOT IN ('delivered','acknowledged','disposed'))
 AND NOT EXISTS(SELECT 1 FROM session_subagent_wakes WHERE parent_session_id=?1 AND state IN ('open','dispatched'))

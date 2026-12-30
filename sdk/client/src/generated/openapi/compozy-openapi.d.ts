@@ -34923,6 +34923,15 @@ export interface operations {
           "application/json": components["schemas"]["ProfileErrorPayload"];
         };
       };
+      /** @description Caller identity is missing or stale */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
       /** @description Request failed */
       403: {
         headers: {
@@ -35026,6 +35035,15 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ProfileErrorPayload"];
+        };
+      };
+      /** @description Caller identity is missing or stale */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
         };
       };
       /** @description Request failed */
@@ -70332,6 +70350,24 @@ export interface operations {
           "application/json": components["schemas"]["CmdPaletteError"];
         };
       };
+      /** @description Caller identity is missing or stale */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description The caller cannot access approvals in this profile */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
       /** @description Tool approval unavailable */
       503: {
         headers: {
@@ -70365,6 +70401,24 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ToolApprovalStatusResponse"];
+        };
+      };
+      /** @description Caller identity is missing or stale */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description The caller cannot access approvals in this profile */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
         };
       };
       /** @description Approval not found */
@@ -70418,6 +70472,24 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ToolApprovalStatusResponse"];
+        };
+      };
+      /** @description Caller identity is missing or stale */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description The caller cannot access approvals in this profile */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
         };
       };
       /** @description Approval not found */
@@ -70485,6 +70557,15 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["CmdPaletteError"];
+        };
+      };
+      /** @description Caller identity is missing or stale */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
         };
       };
       /** @description Only the operator can approve a request. A held action returns person_only in the error field. */

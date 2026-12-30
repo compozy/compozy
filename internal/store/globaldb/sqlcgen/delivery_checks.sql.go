@@ -11,16 +11,16 @@ import (
 )
 
 const deliveryMain = `-- name: DeliveryMain :one
-SELECT i.id, i.main_session_id, i.profile_id, i.workspace_id, i.state
+SELECT i.id, i.main_session_id, i.profile_id, i.workspace_id, i.state, s.instance_id, s.archived_at
 FROM sessions s JOIN agent_instances i ON i.id=s.instance_id
 WHERE s.id=?1 AND i.archived_at IS NULL AND i.main_session_id IS NOT NULL
 UNION ALL
-SELECT i.id, r.session_id, i.profile_id, i.workspace_id, i.state
+SELECT i.id, r.session_id, i.profile_id, i.workspace_id, i.state, child.instance_id, child.archived_at
 FROM sessions child JOIN automation_runs r ON r.session_id=child.id AND r.profile_id=child.profile_id
 JOIN sessions parent ON parent.id=child.parent_session_id AND parent.profile_id=child.profile_id
 JOIN agent_instances i ON i.id=parent.instance_id AND i.profile_id=child.profile_id
 WHERE child.id=?1 AND child.instance_id IS NULL AND i.archived_at IS NULL
- AND child.archived_at IS NULL AND child.workspace_id=i.workspace_id
+ AND child.workspace_id=i.workspace_id
  AND r.queue_message_id='job:' || r.id AND child.parent_session_id=json_extract(r.metadata_json,'$.act_main_session')
 `
 
@@ -30,6 +30,8 @@ type DeliveryMainRow struct {
 	ProfileID     string         `json:"profile_id"`
 	WorkspaceID   string         `json:"workspace_id"`
 	State         string         `json:"state"`
+	InstanceID    sql.NullString `json:"instance_id"`
+	ArchivedAt    sql.NullString `json:"archived_at"`
 }
 
 func (q *Queries) DeliveryMain(ctx context.Context, sessionID string) (DeliveryMainRow, error) {
@@ -41,6 +43,8 @@ func (q *Queries) DeliveryMain(ctx context.Context, sessionID string) (DeliveryM
 		&i.ProfileID,
 		&i.WorkspaceID,
 		&i.State,
+		&i.InstanceID,
+		&i.ArchivedAt,
 	)
 	return i, err
 }
