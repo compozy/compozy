@@ -99,8 +99,9 @@ or run `compozy update` again. A stalled transfer is canceled and recorded as fa
 staging failure leaves the app open. The retry rechecks the release and verifies its artifact.
 
 A Linux `.deb` or `.pacman` update installs the package through your system password prompt
-(`pkexec`, or `sudo` when no graphical prompt exists) before the app closes. When the prompt is
-dismissed, no polkit agent answers, or `sudo` needs a terminal, the attempt is recorded as failed
+(`pkexec`) before it asks to restart, so the window and your edits stay open while the prompt is
+up. Without `pkexec`, the app runs `sudo -n`, which works only with passwordless sudo. When the
+prompt is dismissed, no polkit agent answers, or `sudo` needs a password, the attempt is recorded as failed
 with the installer error, the app stays open on its current version, and Settings shows the manual
 install command for your package type. The failure counts as a failed install attempt, and the
 app does not retry it by itself.
