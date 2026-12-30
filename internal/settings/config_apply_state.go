@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 
 	"fmt"
+	"maps"
 
 	"slices"
 	"strings"
@@ -66,6 +67,47 @@ func (s *service) advanceActiveConfig(cfg *compozyconfig.Config, hash string, ge
 	s.activeConfig.config = cloneActiveConfig(cfg)
 	s.activeConfig.hash = hash
 	s.activeConfig.generation = generation
+}
+
+// SyncActiveProviderProxy advances the active provider_proxy baseline after a direct
+// proxy mutation without re-entering runtime reconciliation or absorbing unrelated edits.
+func (s *service) SyncActiveProviderProxy(
+	ctx context.Context,
+	cfg compozyconfig.ProviderProxyConfig,
+) error {
+	s.applyMu.Lock()
+	defer s.applyMu.Unlock()
+
+	s.activeConfig.mu.Lock()
+	initialized := s.activeConfig.initialized
+	s.activeConfig.mu.Unlock()
+	if !initialized {
+		return nil
+	}
+	state, err := s.ensureActiveConfigState(ctx)
+	if err != nil {
+		return err
+	}
+	next := state.config
+	if cfg.BaseURL == "" {
+		next.ProviderProxy = compozyconfig.DefaultProviderProxyConfig()
+	} else {
+		next.ProviderProxy = cfg
+		if cfg.Providers == nil {
+			next.ProviderProxy.Providers = map[string]string{}
+		} else {
+			next.ProviderProxy.Providers = maps.Clone(cfg.Providers)
+		}
+	}
+	nextHash, err := hashConfigSnapshot(&next)
+	if err != nil {
+		return err
+	}
+	if nextHash == state.hash {
+		return nil
+	}
+	s.advanceActiveConfig(&next, nextHash, state.generation)
+	return nil
 }
 
 func (s *service) currentDesiredConfigHash() (string, compozyconfig.Config, error) {
