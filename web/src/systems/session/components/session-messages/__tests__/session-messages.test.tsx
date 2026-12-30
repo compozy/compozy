@@ -1250,14 +1250,14 @@ describe("agent message index", () => {
     expect(after.marks[0]!.itemKeys.slice(0, 2)).toEqual(before.marks[0]!.itemKeys);
     expect(after.marks[0]!.itemKeys).toHaveLength(3);
 
-    // Two marks in one assistant message separated by prose, plus a reused toolCallId in a later turn.
-    const multi = buildIndex([
-      operatorMsg("op-a", "Check two peers", 0, "turn-a"),
+    // Two marks in one assistant message separated by prose keep separate anchors, keys and moments.
+    const multiInOne = buildIndex([
+      operatorMsg("op-a", "Check two peers", 0, "turn-1"),
       {
         id: "asst-multi",
         role: "assistant",
         content: [
-          sentPart({ toolCallId: "call-dup", messageId: "m1", offsetMs: 100, turnId: "turn-1" }),
+          sentPart({ toolCallId: "call-1", messageId: "m1", offsetMs: 100, turnId: "turn-1" }),
           {
             type: "text",
             id: "mid-prose",
@@ -1265,17 +1265,63 @@ describe("agent message index", () => {
             timestamp: isoAt(200),
             turnId: "turn-1",
           },
+          sentPart({ toolCallId: "call-2", messageId: "m2", offsetMs: 300, turnId: "turn-1" }),
+        ],
+      },
+    ]);
+    expect(multiInOne.marks).toHaveLength(2);
+    expect(multiInOne.marks[0]!.anchor).toBe(
+      transcriptRowKey("asst-multi", "session-message:call-1")
+    );
+    expect(multiInOne.marks[1]!.anchor).toBe(
+      transcriptRowKey("asst-multi", "session-message:call-2")
+    );
+    expect(multiInOne.marks[0]!.itemKeys[0]).not.toBe(multiInOne.marks[1]!.itemKeys[0]);
+    expect(multiInOne.sections).toHaveLength(2);
+    expect(multiInOne.sections[0]!.moment).toEqual({
+      row: transcriptRowKey("op-a", null),
+      writer: "operator",
+    });
+    expect(multiInOne.sections[1]!.moment).toEqual({
+      row: transcriptRowKey("asst-multi", "text:mid-prose"),
+      writer: "agent",
+    });
+
+    // The same toolCallId reused in a later assistant message of another turn keeps separate anchors, keys and moments.
+    const reusedCallId = buildIndex([
+      operatorMsg("op-t1", "First turn", 0, "turn-1"),
+      {
+        id: "asst-turn-1",
+        role: "assistant",
+        content: [
+          sentPart({ toolCallId: "call-dup", messageId: "m1", offsetMs: 100, turnId: "turn-1" }),
+        ],
+      },
+      operatorMsg("op-t2", "Second turn", 200, "turn-2"),
+      {
+        id: "asst-turn-2",
+        role: "assistant",
+        content: [
           sentPart({ toolCallId: "call-dup", messageId: "m2", offsetMs: 300, turnId: "turn-2" }),
         ],
       },
     ]);
-    expect(multi.marks).toHaveLength(2);
-    expect(multi.marks[0]!.anchor).not.toBe(multi.marks[1]!.anchor);
-    expect(multi.marks[0]!.itemKeys[0]).not.toBe(multi.marks[1]!.itemKeys[0]);
-    expect(multi.sections).toHaveLength(2);
-    expect(multi.sections[1]!.moment).toEqual({
-      row: transcriptRowKey("asst-multi", "text:mid-prose"),
-      writer: "agent",
+    expect(reusedCallId.marks).toHaveLength(2);
+    expect(reusedCallId.marks[0]!.anchor).toBe(
+      transcriptRowKey("asst-turn-1", "session-message:call-dup")
+    );
+    expect(reusedCallId.marks[1]!.anchor).toBe(
+      transcriptRowKey("asst-turn-2", "session-message:call-dup")
+    );
+    expect(reusedCallId.marks[0]!.itemKeys[0]).not.toBe(reusedCallId.marks[1]!.itemKeys[0]);
+    expect(reusedCallId.sections).toHaveLength(2);
+    expect(reusedCallId.sections[0]!.moment).toEqual({
+      row: transcriptRowKey("op-t1", null),
+      writer: "operator",
+    });
+    expect(reusedCallId.sections[1]!.moment).toEqual({
+      row: transcriptRowKey("op-t2", null),
+      writer: "operator",
     });
 
     // A steer receipt and its real user message have the exact same item key.
@@ -1450,8 +1496,8 @@ describe("agent message index", () => {
             turnId: "t-w",
           }),
           sentPart({
-            toolCallId: "c-failed",
-            replyWatchId: "w-failed",
+            toolCallId: "c-send-failed",
+            replyWatchId: "w-send-failed",
             delivery: "held",
             state: "error",
             offsetMs: 500,
@@ -1490,7 +1536,7 @@ describe("agent message index", () => {
     expect(byCall("c-held-open")).toMatchObject({ send: "sent", wait: "open", held: true });
     expect(byCall("c-held-done")).toMatchObject({ send: "sent", wait: "completed", held: false });
     expect(byCall("c-sending")).toMatchObject({ send: "sending", wait: null, held: false });
-    expect(byCall("c-failed")).toMatchObject({ send: "failed", wait: null, held: false });
+    expect(byCall("c-send-failed")).toMatchObject({ send: "failed", wait: null, held: false });
 
     for (const [idx, reason] of reasons.entries()) {
       expect(byCall(`c-${reason}`).wait).toBe(expectedOutcomes[idx]);
