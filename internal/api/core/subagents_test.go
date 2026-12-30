@@ -461,7 +461,7 @@ func TestUserScopeSubagentRoutesAndPolicy(t *testing.T) {
 		for _, verb := range []string{"archive", "unarchive"} {
 			engine, subagents := newFixture(nil)
 			ctx, cancel := context.WithCancel(t.Context())
-			defer cancel()
+			t.Cleanup(cancel)
 			calls := 0
 			var changeErr error
 			subagents.onArchive = func(ctx context.Context) {
