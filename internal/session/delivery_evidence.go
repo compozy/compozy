@@ -13,6 +13,7 @@ import (
 	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/terminal"
+	"github.com/compozy/compozy/internal/toolmeta"
 	"github.com/compozy/compozy/internal/transcript"
 )
 
@@ -140,15 +141,24 @@ type deliveryStep struct {
 }
 
 type deliveryEvidence struct {
-	Request  string         `json:"request"`
-	Reply    string         `json:"reply"`
-	Steps    []deliveryStep `json:"steps"`
-	changed  bool
-	operator bool
+	Request        string         `json:"request"`
+	Reply          string         `json:"reply"`
+	Steps          []deliveryStep `json:"steps"`
+	changed        bool
+	inspectionOnly bool
+	operator       bool
 }
 
 var deliveryClaim = regexp.MustCompile(
 	`(?i)(?:^|[.!?]\s+|\n)\s*[*#>-]*\s*(?:(?:i|we)(?:['’]ve| have)? |eu )?(done|completed|implemented|fixed|delivered|created|updated|deployed|published|sent|saved|wrote|applied|removed|added|shipped|finished|resolved|changed|fe[ií]to|pronto|conclu[ií]do|terminei|corrigi|atualizei|entreguei|enviei|alterei|criei|implementei)\b`,
+)
+var deliveryCompletion = regexp.MustCompile(
+	`(?i)^\s*[*#>-]*\s*(?:all done|it(?: is|['’]s) done|tudo (?:pronto|feito|conclu[ií]do))\b`,
+)
+var deliveryPassive = regexp.MustCompile(
+	`(?i)^[^.!?\n]{1,120}\s+(?:(?:is|are|was|were|has been|have been)\s+(?:successfully\s+)?` +
+		`(?:done|completed|implemented|delivered|created|updated|deployed|published|sent|saved|shipped)|` +
+		`(?:foi|foram|está|estão)\s+(?:(?:enviad|publicad|atualizad|criad|concluíd|salv)[oa]s?|entregues?))\b`,
 )
 var deliveryWait = regexp.MustCompile(`(?i)^(i('m| am) )?(waiting|aguardando|estou aguardando)\b`)
 
@@ -157,7 +167,25 @@ func (e deliveryEvidence) eligible() bool {
 	if strings.HasSuffix(answer, "?") || deliveryWait.MatchString(answer) {
 		return false
 	}
-	return e.changed || deliveryClaim.MatchString(answer)
+	return e.changed || deliveryClaim.MatchString(answer) || deliveryCompletion.MatchString(answer) ||
+		!e.inspectionOnly && deliveryPassive.MatchString(answer)
+}
+
+func (m *Manager) deliveryToolEffect(workspaceID string, event acp.AgentEvent) (changed, inspection bool) {
+	identity := event.ToolIdentity()
+	if id := toolmeta.ResolveRegistryToolID(identity); id != "" {
+		if descriptor, ok := m.lookupToolMetadata(workspaceID, id); ok {
+			completed := event.Type == acp.EventTypeToolResult && !event.ToolError() && event.Error == "" &&
+				identity.Outcome == toolmeta.OutcomeCompleted
+			return completed && !descriptor.ReadOnly, descriptor.ReadOnly
+		}
+	}
+	changed = deliveryChanged(event)
+	switch toolmeta.ToolCategory(strings.ToLower(event.ToolKind())) {
+	case toolmeta.CategoryExecute, toolmeta.CategoryRead, toolmeta.CategorySearch, toolmeta.CategoryFetch:
+		return changed, !changed
+	}
+	return changed, false
 }
 
 func deliveryChanged(event acp.AgentEvent) bool {
@@ -214,12 +242,15 @@ func (m *Manager) deliveryEvidence(
 	if err != nil {
 		return e, err
 	}
+	e.inspectionOnly = len(rows) > 0
 	for _, row := range rows {
 		event, err := transcript.UnmarshalAgentEvent(row.Content)
 		if err != nil {
 			return e, err
 		}
-		e.changed = e.changed || deliveryChanged(event)
+		changed, inspection := m.deliveryToolEffect(identity.WorkspaceID, event)
+		e.changed = e.changed || changed
+		e.inspectionOnly = e.inspectionOnly && inspection
 		e.Steps = append(
 			e.Steps,
 			deliveryStep{

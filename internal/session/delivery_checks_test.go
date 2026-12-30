@@ -13,6 +13,7 @@ import (
 	"github.com/compozy/compozy/internal/backgroundmodel"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/toolmeta"
 )
 
 type deliveryRunner func(context.Context, backgroundmodel.Request) (backgroundmodel.Response, error)
@@ -119,6 +120,55 @@ func TestDeliveryChecks(t *testing.T) {
 		}
 	})
 	t.Parallel()
+	t.Run(
+		"Should recognize completion claims without evidence and exclude passive inspection results",
+		func(t *testing.T) {
+			t.Parallel()
+			for _, reply := range []string{
+				"All done! The config is updated.", "It is done.", "Tudo pronto.",
+				"The report was sent to Ana.", "O relatório foi enviado para Ana.",
+			} {
+				if !(deliveryEvidence{Reply: reply}).eligible() {
+					t.Errorf("missed delivery claim %q", reply)
+				}
+			}
+			for _, reply := range []string{
+				"The report was sent to Ana.", "The config is updated.",
+				"Was the report sent?", "Waiting for confirmation.",
+			} {
+				if (deliveryEvidence{Reply: reply, inspectionOnly: true}).eligible() {
+					t.Errorf("checked an inspection %q", reply)
+				}
+			}
+		},
+	)
+	t.Run("Should count only successful hosted writes as changes", func(t *testing.T) {
+		t.Parallel()
+		for _, id := range []string{"mcp__mail__send", "ext__mail__send", "compozy__notify"} {
+			descriptor := &toolmeta.DescriptorMetadata{ID: id}
+			manager := &Manager{}
+			manager.SetMCPReader(&identityReader{descriptor: descriptor})
+			event := acp.AgentEvent{
+				Type: acp.EventTypeToolResult,
+			}.WithTool(id, nil, false).
+				WithToolIdentity(toolmeta.ToolIdentity{CanonicalToolID: id, Outcome: toolmeta.OutcomeCompleted}, nil)
+			if changed, inspection := manager.deliveryToolEffect("workspace", event); !changed || inspection {
+				t.Errorf("missed successful write %s", id)
+			}
+			event.Type = acp.EventTypeToolCall
+			if changed, _ := manager.deliveryToolEffect("workspace", event); changed {
+				t.Errorf("counted an attempt %s", id)
+			}
+			event.Type = acp.EventTypeToolResult
+			if changed, _ := manager.deliveryToolEffect("workspace", event.WithTool(id, nil, true)); changed {
+				t.Errorf("counted a failed write %s", id)
+			}
+			descriptor.ReadOnly = true
+			if changed, inspection := manager.deliveryToolEffect("workspace", event); changed || !inspection {
+				t.Errorf("counted a read %s", id)
+			}
+		}
+	})
 	t.Run("Should recover one correction for each origin with the same request ID", func(t *testing.T) {
 		t.Parallel()
 		var calls atomic.Int32
