@@ -15,12 +15,12 @@ import type { SessionTranscriptData } from "@/systems/session/lib/session-transc
 import type { SessionTranscriptSearchMatch } from "@/systems/session/types";
 
 import type { SessionNavigationReveal } from "./hooks/session-navigation-target-context";
+import { locateMarkAnchor } from "./hooks/thread-scroll-landing";
 import type { SessionNavigationHostOptions } from "./hooks/use-session-navigation-host";
 import { locateFindTarget } from "./session-find-ranges";
 import {
   clearDrawerFindNeedles,
   findHiddenAgentMessage,
-  locateAgentMessageMark,
 } from "./session-navigation-agent-messages";
 
 /*
@@ -184,7 +184,7 @@ export async function landNavigationSequence(
         await latest.current.scrollToMessage(
           agentTarget.anchorMessageId,
           NAVIGATION_LANDING_OFFSET_PX,
-          row => locateAgentMessageMark(row, agentTarget.mark.anchor)
+          row => locateMarkAnchor(row, agentTarget.mark.anchor)
         );
       }
       return;
