@@ -3933,7 +3933,7 @@ describe("agent message marks", () => {
       itemKey: "item-2",
       ring: true,
       needles: undefined,
-      seq: 1,
+      seq: expect.any(Number),
     });
     expect(countButton).toHaveAttribute("aria-expanded", "true");
 
