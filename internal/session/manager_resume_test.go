@@ -61,6 +61,7 @@ func TestResumeInterruptedSession(t *testing.T) {
 		{name: "Should deliver the first queued prompt once after a worker shutdown"},
 		{name: "Should explain a disabled worker restart once", refusal: restartDisabledReason},
 		{name: "Should preserve a completed prompt after a restart refusal", refusal: restartDisabledReason, prior: true},
+		{name: "Should report a policy refusal on replay for an idle worker", refusal: "permissions_changed", prior: true},
 		{name: "Should keep an expired worker stopped before its first prompt", refusal: sessionStateExpired},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1473,18 +1474,30 @@ func testQueuedWorkerPrompt(t *testing.T, refusal string, prior bool) {
 		h.resolver.byRef[h.workspaceID] = workspace
 		h.resolver.mu.Unlock()
 	}
-	result, err := h.manager.SendPrompt(ctx, child.ID, SendPromptOpts{
+	opts := SendPromptOpts{
 		Message: "first task", MessageID: "first-task", IdempotencyKey: "first-task",
 		Origin: &acp.PromptOriginMeta{
 			Kind: acp.PromptOriginKindSession, SessionID: parent.ID, WorkspaceID: h.workspaceID, Hop: 1,
 		},
-	})
+	}
+	result, err := h.manager.SendPrompt(ctx, child.ID, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
+	policyChanges := refusal == "permissions_changed"
+	wait := refusal != "" && !policyChanges
 	if outcome := result.Outcome(); outcome.Disposition != DispositionQueued ||
-		outcome.WaitingForOperator != (refusal != "") || (refusal != "" && outcome.StopReason != string(store.StopShutdown)) {
+		outcome.WaitingForOperator != wait || (wait && outcome.StopReason != string(store.StopShutdown)) {
 		t.Fatalf("worker receipt = %+v", outcome)
+	}
+	if policyChanges {
+		h.resolver.mu.Lock()
+		workspace := h.resolver.byRef[h.workspaceID]
+		for i := range workspace.Agents {
+			workspace.Agents[i].DenyTools = []string{"compozy__terminal_exec"}
+		}
+		h.resolver.byRef[h.workspaceID] = workspace
+		h.resolver.mu.Unlock()
 	}
 	for range 2 {
 		if err := h.manager.ReleaseInstanceChildInputs(ctx, child.ID); err != nil {
@@ -1500,6 +1513,11 @@ func testQueuedWorkerPrompt(t *testing.T, refusal string, prior bool) {
 			t.Fatalf("provider prompts = %+v", calls)
 		}
 		return
+	}
+	replay, err := h.manager.SendPrompt(ctx, child.ID, opts)
+	if err != nil || !replay.Replayed || replay.QueueEntryID != result.QueueEntryID ||
+		!replay.Outcome().WaitingForOperator || replay.Outcome().StopReason != string(store.StopShutdown) {
+		t.Fatalf("worker receipt after refusal = %+v, %v", replay, err)
 	}
 	if prior {
 		status, err := h.manager.PromptAdmissionStatus(ctx, h.workspaceID, child.ID, "completed")

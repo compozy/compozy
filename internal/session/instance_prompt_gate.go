@@ -182,29 +182,37 @@ func (m *Manager) childShutdownRequiresOperator(ctx context.Context, meta *store
 	if kind == SessionTypeSpawned && (m.restartWorkerExpired(meta.Lineage) || meta.AcceptedRoute == nil) {
 		return true
 	}
-	if boundary := meta.RestartBoundary; boundary != nil {
-		if !sameRestartBinding(*boundary, meta) || m.childInterruptionSkipped(ctx, meta.ID, boundary.TurnID) {
-			return true
-		}
+	if boundary := meta.RestartBoundary; boundary != nil && !sameRestartBinding(*boundary, meta) {
+		return true
 	}
 	config, err := m.resolveStoredSessionConfig(ctx, meta)
-	return err == nil && !config.Config.Session.Restart.AutoContinue
+	if err == nil && !config.Config.Session.Restart.AutoContinue {
+		return true
+	}
+	skipped, err := m.childRestartSkipped(ctx, meta)
+	if err != nil {
+		m.sessionLogger(nil).WarnContext(ctx, "session: read restart status for prompt receipt",
+			"session_id", meta.ID, "error", err)
+	}
+	return skipped
 }
 
-// Boot can still recover an interruption until it records a refusal for that same turn.
-func (m *Manager) childInterruptionSkipped(ctx context.Context, id, turnID string) bool {
-	for _, kind := range []string{restartSkippedEvent, restartInterruptedEvent} {
-		found, err := m.restartEventExists(ctx, id, turnID, kind)
+// Boot records a skipped interruption on the turn. Idle recovery records it on the current stop.
+func (m *Manager) childRestartSkipped(ctx context.Context, meta *store.SessionMeta) (bool, error) {
+	if boundary := meta.RestartBoundary; boundary != nil {
+		interrupted, err := m.restartEventExists(ctx, meta.ID, boundary.TurnID, restartInterruptedEvent)
 		if err != nil {
-			m.sessionLogger(nil).WarnContext(ctx, "session: read restart status for prompt receipt",
-				"session_id", id, "turn_id", turnID, "error", err)
-			return false
+			return false, err
 		}
-		if !found {
-			return false
+		if interrupted {
+			return m.restartEventExists(ctx, meta.ID, boundary.TurnID, restartSkippedEvent)
 		}
 	}
-	return true
+	turnID, err := m.idleRestartTurnID(ctx, meta)
+	if err != nil {
+		return false, err
+	}
+	return m.restartEventExists(ctx, meta.ID, turnID, restartSkippedEvent)
 }
 
 func (m *Manager) checkInstanceChildRestart(ctx context.Context, id string) error {
