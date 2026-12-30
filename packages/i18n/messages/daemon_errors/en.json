@@ -1157,5 +1157,7 @@
     "daemon_errors_approval_no_longer_valid": "The current rules no longer permit this action.",
     "daemon_errors_operation_proof_required": "Read the matching result from the same account or ask the operator.",
     "daemon_errors_operation_not_uncertain": "Only uncertain operations can be resolved.",
-    "daemon_errors_operation_uncertain": "The action might have completed. Check its result before you try again."
+    "daemon_errors_operation_uncertain": "The action might have completed. Check its result before you try again.",
+    "daemon_errors_provider_proxy_agent_unsupported": "This provider adapter cannot use the provider proxy. Update the adapter.",
+    "daemon_errors_provider_proxy_no_account": "No account for this provider in the proxy is signed in. Sign in again in CLIProxyAPI."
 }

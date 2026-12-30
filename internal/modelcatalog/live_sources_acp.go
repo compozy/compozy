@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -22,11 +23,13 @@ type ACPModelProbe interface {
 
 // ACPModelProbeRequest captures one provider ACP discovery invocation.
 type ACPModelProbeRequest struct {
-	ProviderID string
-	Command    string
-	Cwd        string
-	Env        []string
-	Timeout    time.Duration
+	ProviderID    string
+	Command       string
+	Cwd           string
+	Env           []string
+	Timeout       time.Duration
+	ProviderRoute acp.ProviderRoute
+	ModelOwners   map[string]string
 }
 
 // SessionACPModelProbe reads advertised model options through ACP.
@@ -41,11 +44,13 @@ func (SessionACPModelProbe) InspectModels(
 ) (acp.SessionModelInspection, error) {
 	providerID := strings.TrimSpace(req.ProviderID)
 	inspection, err := acp.InspectSessionModels(ctx, acp.SessionInspectionRequest{
-		AgentName: providerID,
-		Command:   strings.TrimSpace(req.Command),
-		Cwd:       strings.TrimSpace(req.Cwd),
-		Env:       slices.Clone(req.Env),
-
+		AgentName:         providerID,
+		ProviderName:      providerID,
+		Command:           strings.TrimSpace(req.Command),
+		Cwd:               strings.TrimSpace(req.Cwd),
+		Env:               slices.Clone(req.Env),
+		ProviderRoute:     req.ProviderRoute,
+		ModelOwners:       maps.Clone(req.ModelOwners),
 		TelemetryProvider: providerID,
 	})
 	if err != nil {
@@ -74,15 +79,29 @@ func (s *LiveProviderSource) listACP(
 	if err != nil {
 		return nil, err
 	}
-	if s.usesNativeCodexDiscovery(provider) {
+	var route acp.ProviderRoute
+	var owners map[string]string
+	if s.providerRouteSource != nil {
+		resolved, routeErr := s.providerRouteSource.Route(ctx, s.providerID)
+		if routeErr != nil {
+			return nil, fmt.Errorf("model catalog: resolve provider proxy route for %s: %w", s.providerID, routeErr)
+		}
+		route = resolved
+		if route != nil {
+			owners = maps.Clone(s.providerRouteSource.ModelOwners())
+		}
+	}
+	if route == nil && s.usesNativeCodexDiscovery(provider) {
 		return s.listCodex(ctx, env, timeout, now)
 	}
 	inspection, err := s.acpProbe.InspectModels(ctx, ACPModelProbeRequest{
-		ProviderID: s.providerID,
-		Command:    strings.TrimSpace(provider.Command),
-		Cwd:        cwd,
-		Env:        slices.Clone(env),
-		Timeout:    timeout,
+		ProviderID:    s.providerID,
+		Command:       strings.TrimSpace(provider.Command),
+		Cwd:           cwd,
+		Env:           slices.Clone(env),
+		Timeout:       timeout,
+		ProviderRoute: route,
+		ModelOwners:   owners,
 	})
 	if err != nil {
 		return nil, err
@@ -93,6 +112,9 @@ func (s *LiveProviderSource) listACP(
 			"model catalog: %s ACP session did not advertise a model select option",
 			s.providerID,
 		)
+	}
+	if route != nil && strings.EqualFold(s.providerID, liveSourcesCodexKey) && len(owners) > 0 {
+		modelOption = filterRoutedCodexCatalogOption(modelOption, owners)
 	}
 	rows := acpModelRows(
 		s.providerID,
@@ -183,6 +205,31 @@ func acpModelRows(
 func (s *LiveProviderSource) usesNativeCodexDiscovery(provider compozyconfig.ProviderConfig) bool {
 	return s.providerID == liveSourcesCodexKey && strings.TrimSpace(provider.Models.Discovery.Command) == "" &&
 		providerexec.StrategyFor(provider).NativeCLI.Command == "codex"
+}
+
+func filterRoutedCodexCatalogOption(
+	option acp.SessionConfigOption,
+	owners map[string]string,
+) acp.SessionConfigOption {
+	filtered := option
+	kept := make([]acp.SessionConfigOptionValue, 0, len(option.Values))
+	current := strings.TrimSpace(option.CurrentValueID)
+	for _, value := range option.Values {
+		id := strings.TrimSpace(value.Value)
+		if id == "" {
+			continue
+		}
+		if id == current {
+			kept = append(kept, value)
+			continue
+		}
+		owner := strings.TrimSpace(owners[id])
+		if owner == "" || strings.EqualFold(owner, "openai") {
+			kept = append(kept, value)
+		}
+	}
+	filtered.Values = kept
+	return filtered
 }
 
 // liveModelMappings preserves configured identities and adds provider-owned defaults for discovery.

@@ -108,7 +108,9 @@ func (c *client) request(ctx context.Context, path string, input, out any) (http
 }
 
 func (c *client) clean(s string, n int) string {
-	if len(s) > n || strings.IndexFunc(s, unicode.IsControl) >= 0 || c.keys.client != "" && strings.Contains(s, c.keys.client) || c.keys.management != "" && strings.Contains(s, c.keys.management) {
+	if len(s) > n || strings.IndexFunc(s, unicode.IsControl) >= 0 ||
+		c.keys.client != "" && strings.Contains(s, c.keys.client) ||
+		c.keys.management != "" && strings.Contains(s, c.keys.management) {
 		return ""
 	}
 	return s
@@ -204,7 +206,12 @@ func (c *client) ReadUsage(ctx context.Context, a Account) (UpstreamResponse, er
 		StatusCode int    `json:"status_code"`
 		Body       string `json:"body"`
 	}
-	_, err := c.request(ctx, management+"requests/api-call", map[string]any{"auth_index": a.authIndex, "method": method, "url": url, "header": header, "data": data}, &result)
+	_, err := c.request(
+		ctx,
+		management+"requests/api-call",
+		map[string]any{"auth_index": a.authIndex, "method": method, "url": url, "header": header, "data": data},
+		&result,
+	)
 	if err != nil {
 		return UpstreamResponse{}, err
 	}

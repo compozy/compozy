@@ -173,6 +173,7 @@ type Manager struct {
 	automaticProviderResolver     func(context.Context, *compozyconfig.Config) string
 	automaticProviderProbeTimeout time.Duration
 	providerAuthVerdicts          *authproviders.AuthVerdicts
+	providerProxy                 ProviderProxyRouter
 	repeatPolicy                  atomic.Pointer[repeatPolicy]
 	mcpAuthority                  atomic.Pointer[MCPAuthorityResolver]
 	instanceCeiling               InstanceCeilingReader

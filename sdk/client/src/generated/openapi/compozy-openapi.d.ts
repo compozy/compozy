@@ -24968,6 +24968,7 @@ export interface components {
       /** Format: int64 */
       generation?: number;
       last_known?: components["schemas"]["RuntimeSelectionPayload"] | null;
+      provider_route?: string;
       recovery?: components["schemas"]["SessionRuntimeRecoveryPayload"] | null;
       requested?: components["schemas"]["PromptRuntimeSelectionPayload"] | null;
       selected?: components["schemas"]["PromptRuntimeSelectionPayload"] | null;

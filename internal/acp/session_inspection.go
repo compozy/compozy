@@ -1,9 +1,11 @@
 package acp
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -19,6 +21,12 @@ type SessionInspectionRequest struct {
 	// TelemetryProvider labels the inspection's acp.process.spawn span without setting a provider name, which would
 	// also run the provider pre-start.
 	TelemetryProvider string
+	// ProviderName optionally identifies the provider for proxy route resolution and model filtering
+	// without running the provider pre-start probe during inspection.
+	ProviderName        string
+	ProviderRoute       ProviderRoute
+	ModelOwners         map[string]string
+	ProviderRouteSource ProviderRouteSource
 }
 
 // SessionModelInspection retains options for each independently selected transport model.
@@ -113,13 +121,29 @@ func inspectSession(
 	if ctx == nil {
 		return errors.New("acp: session inspection context is required"), nil
 	}
+	route := req.ProviderRoute
+	owners := maps.Clone(req.ModelOwners)
+	providerID := strings.TrimSpace(cmp.Or(req.ProviderName, req.TelemetryProvider))
+	if route == nil && req.ProviderRouteSource != nil && providerID != "" {
+		resolved, err := req.ProviderRouteSource.Route(ctx, providerID)
+		if err != nil {
+			return fmt.Errorf("acp: resolve provider proxy route for inspection: %w", err), nil
+		}
+		route = resolved
+		if route != nil && len(owners) == 0 {
+			owners = maps.Clone(req.ProviderRouteSource.ModelOwners())
+		}
+	}
 	driver := New(WithLogger(inspectionLogger()))
 	proc, err := driver.Start(withSpawnProvider(ctx, req.TelemetryProvider), StartOpts{
-		AgentName:  strings.TrimSpace(req.AgentName),
-		Command:    strings.TrimSpace(req.Command),
-		Cwd:        strings.TrimSpace(req.Cwd),
-		Env:        slices.Clone(req.Env),
-		Inspection: true,
+		AgentName:           strings.TrimSpace(req.AgentName),
+		Command:             strings.TrimSpace(req.Command),
+		Cwd:                 strings.TrimSpace(req.Cwd),
+		Env:                 slices.Clone(req.Env),
+		ProviderRoute:       route,
+		ModelOwners:         owners,
+		ModelFilterProvider: providerID,
+		Inspection:          true,
 	})
 	if err != nil {
 		return fmt.Errorf("acp: inspect session config options: %w", err), nil

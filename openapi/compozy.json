@@ -48718,6 +48718,9 @@
               }
             ]
           },
+          "provider_route": {
+            "type": "string"
+          },
           "recovery": {
             "oneOf": [
               {

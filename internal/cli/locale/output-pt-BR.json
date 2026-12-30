@@ -6049,5 +6049,9 @@
     "%s sessions are still working. This does not stop them.": "%s sessões ainda estão trabalhando. Isto não as interrompe.",
     "Withdrawn: %s. The case reads %s.\n": "Retirado: %s. O caso passa a constar como %s.\n",
     "Source status is unavailable: %s\n": "O estado das origens está indisponível: %s\n",
-    "Instance": "Instância"
+    "Instance": "Instância",
+    "provider_message.route not checked": "rota não verificada",
+    "provider_message.Routed through the provider proxy.": "Encaminhado pelo proxy de provedores.",
+    "provider_message.No claude account in the proxy is signed in.": "Nenhuma conta de claude no proxy está conectada.",
+    "provider_message.No codex account in the proxy is signed in.": "Nenhuma conta de codex no proxy está conectada."
 }

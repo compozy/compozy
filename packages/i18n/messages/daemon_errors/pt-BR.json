@@ -1157,5 +1157,7 @@
     "daemon_errors_approval_no_longer_valid": "As regras atuais não permitem mais esta ação.",
     "daemon_errors_operation_proof_required": "Leia o resultado correspondente na mesma conta ou consulte o operador.",
     "daemon_errors_operation_not_uncertain": "Só é possível resolver operações incertas.",
-    "daemon_errors_operation_uncertain": "A ação pode ter sido concluída. Confira o resultado antes de tentar novamente."
+    "daemon_errors_operation_uncertain": "A ação pode ter sido concluída. Confira o resultado antes de tentar novamente.",
+    "daemon_errors_provider_proxy_agent_unsupported": "Este adaptador de provedor não pode usar o proxy de provedores. Atualize o adaptador.",
+    "daemon_errors_provider_proxy_no_account": "Nenhuma conta deste provedor no proxy está conectada. Entre novamente no CLIProxyAPI."
 }

@@ -12,7 +12,12 @@ import (
 
 func (d *Daemon) newProviderProxy(state *bootState) *providerproxy.Service {
 	v := state.providerVault
-	opt := providerproxy.Options{Config: state.cfg.ProviderProxy, Providers: config.CloneConfig(&state.cfg).Providers, Logger: state.logger}
+	opt := providerproxy.Options{
+		Config:    state.cfg.ProviderProxy,
+		Providers: config.CloneConfig(&state.cfg).Providers,
+		Logger:    state.logger,
+		Now:       d.now,
+	}
 	if v != nil {
 		opt.Resolve = func(ctx context.Context, ref string) (string, error) {
 			value, err := v.ResolveRef(ctx, ref)

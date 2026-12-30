@@ -371,7 +371,7 @@ func (r managerSubagentRuntime) providerOption(
 	option.DisplayName = provider.DisplayName
 	probeCtx, cancel := context.WithTimeout(ctx, defaultLifecycleTimeout)
 	defer cancel()
-	probe := providers.NewPreStarter().
+	probe := r.m.providerProxyPreStarter().
 		PreStart(probeCtx, provider, &providers.ProbeEnv{ProviderName: name, HomePaths: r.m.homePaths})
 	if probe.Item != nil {
 		option.CanDelegate = false

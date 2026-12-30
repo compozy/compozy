@@ -5162,7 +5162,9 @@ func TestNativeProviderProxyStatus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bytes.Contains(result.Structured, []byte("example.org")) || bytes.Contains(result.Structured, []byte("base_url")) || !bytes.Contains(result.Structured, []byte("client_key_refused")) {
+	if bytes.Contains(result.Structured, []byte("example.org")) ||
+		bytes.Contains(result.Structured, []byte("base_url")) ||
+		!bytes.Contains(result.Structured, []byte("client_key_refused")) {
 		t.Fatal("unsafe or incomplete status")
 	}
 }

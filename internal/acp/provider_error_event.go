@@ -109,6 +109,11 @@ func CloneProviderErrorDiagnostic(diagnostic *ProviderErrorDiagnostic) *Provider
 }
 
 func (p *AgentProcess) providerAuthRecovery(diagnostic ProviderFailureDiagnostic) ProviderFailureDiagnostic {
+	if p.providerRouteActive {
+		diagnostic.Action = ProviderFailureActionInspect
+		diagnostic.Guidance = "Sign in again in CLIProxyAPI."
+		return diagnostic
+	}
 	switch p.providerAuthMode {
 	case compozyconfig.ProviderAuthModeBoundSecret:
 		diagnostic.Action = ProviderFailureActionBindSecret

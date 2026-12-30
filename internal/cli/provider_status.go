@@ -92,6 +92,9 @@ func buildProviderAuthStatus(
 	if err != nil || !nativeReady {
 		return record, err
 	}
+	if isConfiguredForProviderProxy(runtime.Config, providerName, provider) {
+		return probeRoutedProviderAuthStatus(ctx, providerName, record, options)
+	}
 	return probeProviderAuthStatus(ctx, deps, providerName, provider, &probeEnv, record, options)
 }
 
