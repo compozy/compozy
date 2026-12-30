@@ -225,6 +225,10 @@ describe("settingsUpdateTracks", () => {
       "A instalação anterior do aplicativo não foi concluída.",
     ],
     [
+      "The system package install did not complete: Command pkexec exited with code 126. Retry the update or install the package manually.",
+      "A instalação do pacote do sistema não foi concluída: Command pkexec exited with code 126. Tente atualizar novamente ou instale o pacote manualmente.",
+    ],
+    [
       "app attempt id does not match the operation",
       "o ID da tentativa de atualização do aplicativo não corresponde à operação",
     ],
@@ -307,6 +311,73 @@ describe("settingsUpdateTracks", () => {
     expect(
       settingsProductUpdate({ ...failed, app: { ...failed.app, latest_version: "" } }).targets
     ).toBeNull();
+  });
+
+  // Invariant: a failed deb/pacman install shows its verbatim package command and keeps Retry;
+  // rpm and unknown installs keep the release link alone.
+  // Owner: settings update presentation. Canonical suite: update-presentation.test.ts.
+  it.each([
+    [
+      "deb",
+      "sudo apt install ./CompozyOS-0.8.23-linux-x64.deb",
+      {
+        asset: "CompozyOS-0.8.23-linux-x64.deb",
+        url: "https://github.com/compozy/compozy/releases/download/v0.8.23/CompozyOS-0.8.23-linux-x64.deb",
+      },
+    ],
+    [
+      "pacman",
+      "sudo pacman -U https://github.com/compozy/compozy/releases/download/v0.8.23/CompozyOS-0.8.23-linux-x64.pacman",
+      null,
+    ],
+  ])(
+    "Should show the manual %s install command after a failed install",
+    (type, command, download) => {
+      const failed = {
+        ...settingsUpdateAppAvailableFixture,
+        aggregate: "failed" as const,
+        app: {
+          ...settingsUpdateAppAvailableFixture.app!,
+          status: "failed" as const,
+          latest_version: "0.8.23",
+          release_url: "https://github.com/compozy/compozy/releases/tag/v0.8.23",
+          package_type: type,
+          last_error: "Command pkexec exited with code 126",
+        },
+      };
+      expect(settingsProductUpdate(failed, "en")).toMatchObject({
+        status: "failed",
+        targets: ["app"],
+        description: "The update didn't finish. Install the update manually:",
+        recommendation: command,
+        download,
+        releaseUrl: "https://github.com/compozy/compozy/releases/tag/v0.8.23",
+      });
+      expect(settingsProductUpdate(failed, "pt-BR")).toMatchObject({
+        description: "A atualização não terminou. Instale a atualização manualmente:",
+        recommendation: command,
+      });
+    }
+  );
+
+  it.each(["rpm", undefined])("Should keep only the release link for a %s install", type => {
+    const failed = {
+      ...settingsUpdateAppAvailableFixture,
+      aggregate: "failed" as const,
+      app: {
+        ...settingsUpdateAppAvailableFixture.app!,
+        status: "failed" as const,
+        ...(type ? { package_type: type } : {}),
+      },
+    };
+    for (const locale of ["en", "pt-BR"] as const) {
+      const product = settingsProductUpdate(failed, locale);
+      expect(product).toMatchObject({ recommendation: null, download: null, targets: ["app"] });
+      expect(product.releaseUrl).not.toBeNull();
+      expect(product.description).toBe(
+        locale === "en" ? "The update didn't finish." : "A atualização não terminou."
+      );
+    }
   });
 
   it("Should render unsupported as a neutral state with no mutation", () => {

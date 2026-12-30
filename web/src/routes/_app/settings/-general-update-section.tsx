@@ -1,10 +1,12 @@
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_routes";
 import { useLocale } from "@compozy/i18n/react";
-import { ExternalLink, RefreshCw } from "@compozy/ui/icons";
+import { Download, ExternalLink, RefreshCw } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
 import {
   Button,
+  CopyIconButton,
   formatAbsoluteTime,
   Pill,
   SkeletonRegion,
@@ -219,18 +221,42 @@ function ProductProgress({ product }: { product: SettingsProductUpdateView }) {
   );
 }
 
-function productDescription(product: SettingsProductUpdateView): ReactNode {
+function productDescription(product: SettingsProductUpdateView, locale: Locale): ReactNode {
   if (!product.description && !product.recommendation) return undefined;
   return (
     <>
       {product.description}
       {product.recommendation ? (
-        <code
-          className="mt-1 block w-fit max-w-full font-mono wrap-anywhere whitespace-pre-wrap text-fg"
-          data-testid="settings-page-general-update-recommendation"
-        >
-          {product.recommendation}
-        </code>
+        <span className="mt-1 flex max-w-full items-center gap-1">
+          <code
+            className="block w-fit max-w-full font-mono wrap-anywhere whitespace-pre-wrap text-fg"
+            data-testid="settings-page-general-update-recommendation"
+          >
+            {product.recommendation}
+          </code>
+          <CopyIconButton className="text-subtle" value={product.recommendation} />
+          {product.download ? (
+            <Button
+              nativeButton={false}
+              render={
+                <a
+                  aria-label={m.web_routes_download_update_package(
+                    { asset: product.download.asset },
+                    { locale }
+                  )}
+                  data-testid="settings-page-general-update-download"
+                  href={product.download.url}
+                  rel="noreferrer"
+                  target="_blank"
+                />
+              }
+              size="icon-xs"
+              variant="ghost"
+            >
+              <Download aria-hidden="true" className="text-subtle" />
+            </Button>
+          ) : null}
+        </span>
       ) : null}
     </>
   );
@@ -252,7 +278,7 @@ function ProductUpdateRow({
     <SettingRow
       className="@max-xl/updates:flex-col @max-xl/updates:items-start [&>div:last-child]:max-w-full"
       data-testid="settings-page-general-update-status"
-      description={productDescription(product)}
+      description={productDescription(product, locale)}
       label="CompozyOS"
       control={
         <div className="flex min-w-0 flex-wrap items-center gap-2">
