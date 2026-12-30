@@ -229,6 +229,21 @@ func TestMonthlyAdmissionIntegration(t *testing.T) {
 				t.Fatalf("monthly notices after limit changes = %d, error %v", notices, err)
 			}
 			if scope == agentinstance.GlobalBudgetScope {
+				if err := db.Instances().ResumeMonthlyBudget(ctx, profile, id); err != nil {
+					t.Fatal(err)
+				}
+				setLimit(200)
+				admit(true)
+				if shared, err := db.Instances().MonthlyBudget(ctx, profile, scope); err != nil || !shared.Paused {
+					t.Fatalf("global pause after raising the limit = %+v, error %v", shared, err)
+				}
+				if localStatus, err := db.Instances().
+					MonthlyBudget(ctx, profile, id); err != nil ||
+					!localStatus.Resumed {
+					t.Fatalf("individual exception after raising the limit = %+v, error %v", localStatus, err)
+				}
+				setLimit(120)
+				admit(false)
 				global = 0
 				publish()
 				admit(false)
