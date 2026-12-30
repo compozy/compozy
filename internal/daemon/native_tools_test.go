@@ -723,7 +723,7 @@ func TestNativeTerminalBodiesShouldEnforceScopeAndUntrustedResults(
 		Input: json.RawMessage(`{"command":"bun","args":["test"],"worktree":"wt-ready"}`),
 	}))
 	if err != nil || manager.execCalls != 1 || manager.execRequest.Approval != "approved_once" ||
-		manager.execRequest.Worktree != "wt-ready" ||
+		manager.execRequest.Worktree != "wt-ready" || manager.execRequest.Actor.TurnID != "turn-exec" ||
 		manager.execRequest.Actor.RunID != "run-a" || manager.execRequest.Actor.Generation != 4 {
 		t.Fatalf("terminalExec(approved) error/calls/request = %v/%d/%#v", err, manager.execCalls, manager.execRequest)
 	}
@@ -15440,12 +15440,26 @@ func TestNativeSubagentHostedCaller(t *testing.T) {
 		name       string
 		run        string
 		generation int64
-		allowed    bool
+		captured   string
+		approved   bool
+		wantTurn   string
 	}{
-		{name: "Should resolve the current turn from the bound hosted run", run: "run", generation: 2, allowed: true},
+		{name: "Should resolve the current turn from the bound hosted run", run: "run", generation: 2, wantTurn: "active-turn"},
 		{name: "Should reject a stale hosted run", run: "old-run", generation: 2},
 		{name: "Should reject a stale hosted generation", run: "run", generation: 1},
 		{name: "Should reject an unbound hosted call"},
+		{
+			name: "Should reject a captured cancel from a replaced run",
+			run:  "old-run", generation: 2, captured: "old-turn",
+		},
+		{
+			name: "Should reject a captured cancel from a stale generation",
+			run:  "run", generation: 1, captured: "old-turn",
+		},
+		{
+			name: "Should preserve the held turn for an approved cancel",
+			run:  "old-run", generation: 1, captured: "old-turn", approved: true, wantTurn: "old-turn",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -15457,6 +15471,7 @@ func TestNativeSubagentHostedCaller(t *testing.T) {
 							ID:          "parent",
 							ProfileID:   store.DefaultProfileID,
 							WorkspaceID: "ws",
+							AgentName:   "caller-agent",
 							State:       session.StateActive,
 							Liveness: &store.SessionLivenessMeta{
 								Activity: &store.SessionActivityMeta{TurnID: "active-turn"},
@@ -15473,15 +15488,28 @@ func TestNativeSubagentHostedCaller(t *testing.T) {
 					},
 				},
 			}}
-			caller, err := adapter.subagentCaller(t.Context(), toolspkg.Scope{
+			scope := toolspkg.Scope{
 				SessionID:   "parent",
 				WorkspaceID: "ws",
 				ProfileID:   store.DefaultProfileID,
+				AgentName:   "caller-agent",
 				RunID:       tc.run,
 				Generation:  tc.generation,
-			}, toolspkg.CallRequest{ToolID: toolspkg.ToolIDSubagentDelegate, ToolCallID: "hosted-call"})
-			if tc.allowed {
-				if err != nil || caller.TurnID != "active-turn" || caller.ToolCallID != "hosted-call" {
+			}
+			req := toolspkg.CallRequest{ToolID: toolspkg.ToolIDSubagentDelegate, ToolCallID: "hosted-call"}
+			if tc.captured != "" {
+				req.ToolID = toolspkg.ToolIDSubagentCancel
+				req.TurnID = tc.captured
+				req.Input = json.RawMessage(`{"subagent_id":"sub"}`)
+			}
+			if tc.approved {
+				req.CorrelationID = "apr_1"
+				requireHeldSubagentCancel(t, adapter.deps, scope, &req, tc.wantTurn)
+				return
+			}
+			caller, err := adapter.subagentCaller(t.Context(), scope, req)
+			if tc.wantTurn != "" {
+				if err != nil || caller.TurnID != tc.wantTurn || caller.ToolCallID != "hosted-call" {
 					t.Fatalf("hosted caller = %#v, error = %v", caller, err)
 				}
 			} else if !errors.Is(err, session.ErrSubagentParentNotActive) {
@@ -15489,6 +15517,35 @@ func TestNativeSubagentHostedCaller(t *testing.T) {
 			}
 		})
 	}
+}
+
+func requireHeldSubagentCancel(
+	t *testing.T,
+	deps *daemonNativeToolsDeps,
+	scope toolspkg.Scope,
+	req *toolspkg.CallRequest,
+	wantTurn string,
+) {
+	t.Helper()
+	svc := &nativeSubagentServiceStub{}
+	svc.cancel = func(_ context.Context, actor session.SubagentActor, id, _ string) (session.SubagentCancelOutcome, error) {
+		if actor.Caller == nil || actor.Caller.TurnID != wantTurn || actor.Caller.ToolCallID != req.ToolCallID {
+			t.Fatalf("approved cancel caller = %#v, want held turn %q", actor.Caller, wantTurn)
+		}
+		return session.SubagentCancelOutcome{ID: id, Status: "cancel_requested"}, nil
+	}
+	deps.Subagents = func() session.SubagentService { return svc }
+	registry := newDaemonNativeRegistryWithPolicyResolverAndWorkspaceAccess(
+		t, deps, toolspkg.NewStaticPolicyInputResolver(nativeApproveAllPolicyInputs()), nil,
+		toolspkg.WithApprovalBridge(&terminalApprovalCapture{}),
+	)
+	ctx := withHeldNativeRun(t.Context(), scope, *req)
+	result, err := toolspkg.DispatchApproved(ctx, registry, scope, *req,
+		func(context.Context, func() error) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireNativeStructuredContains(t, result, []byte(`"status":"cancel_requested"`))
 }
 
 // originNativeSessionManager models the session manager's message-origin contract: self-target and the

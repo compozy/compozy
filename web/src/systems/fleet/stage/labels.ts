@@ -250,7 +250,7 @@ function attempt(input: LabelInput, base: Base, order: Order): Attempt {
   const toSide = (seat: SceneSeat) => Math.min(seat.ground.x - start, end - seat.ground.x);
   const shows = (seat: SceneSeat) =>
     seat.id === selectedId ||
-    detail !== "far" ||
+    (detail !== "far" && !seat.quiet) ||
     (seat.seat.kind === "leader" && !seat.joined && zoom >= CALM_ZOOM);
   const others = seats.filter(seat => seat.session.state !== "needs_you" && shows(seat));
   const first = (seat: SceneSeat) => (seat.id === selectedId ? -1 : rank(seat));

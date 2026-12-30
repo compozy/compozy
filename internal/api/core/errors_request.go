@@ -2,7 +2,9 @@ package core
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
+	"log/slog"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -57,6 +59,17 @@ func isAdmissionPause(err error) bool {
 func setAdmissionRetryAfter(c *gin.Context, refusal normalizedErrorStatus) {
 	if refusal.status == http.StatusServiceUnavailable && isAdmissionPause(refusal.err) {
 		c.Header("Retry-After", admissionRetryAfterSeconds)
+	}
+}
+
+// WriteDaemonStarting returns the admission refusal before the API router is ready.
+func WriteDaemonStarting(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", admissionRetryAfterSeconds)
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusServiceUnavailable)
+	if err := json.MarshalWrite(w, workAdmissionErrorPayload(admission.ErrStarting)); err != nil {
+		slog.Debug("Could not write the daemon startup response", "error", err)
 	}
 }
 

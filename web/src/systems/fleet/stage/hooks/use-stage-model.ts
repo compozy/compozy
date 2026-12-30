@@ -22,6 +22,8 @@ import { useStageView } from "./use-stage-view";
 const LIVE_CHARACTERS = 70;
 
 export interface StageModelInput {
+  /** The owner can see the window of the map. */
+  visible: boolean;
   scene: Scene;
   snapshot: FleetSnapshot;
   camera: Camera;
@@ -40,8 +42,9 @@ export function useStageModel({
   selectedId,
   visit,
   controls,
+  visible,
 }: StageModelInput) {
-  const { awake, calm } = useStageMotion();
+  const { awake, calm } = useStageMotion(visible);
   const { stageRef, layerRef, readout, hovered, rest } = useStageView({
     camera,
     controls,

@@ -10,11 +10,13 @@ import {
   AWAY_FIXTURE,
   AWAY_NOW,
   REPORT_CHOICES,
+  REPORT_DELIVERY_CHECK,
   REPORT_ENGINEER,
   REPORT_TRIAGE,
 } from "../../../mocks/report-fixtures";
 import { SessionReportSendContext } from "../../../lib/session-report-send";
 import { AwayDigest } from "./away-digest";
+import { DeliveryReport } from "./delivery-report";
 import {
   ContextBlockedReport,
   ContextFullReport,
@@ -56,6 +58,8 @@ export const meta = definePrototype({
     { id: "context-full", label: "Context full" },
     { id: "context-blocked", label: "Context full, can't move yet" },
     { id: "context-rotated", label: "Context full, new conversation" },
+    { id: "delivery-needs-you", label: "Delivery check · Needs you" },
+    { id: "delivery-blocked", label: "Delivery check · Blocked" },
   ],
 });
 
@@ -174,6 +178,12 @@ const HARDENING_STATES: Readonly<Record<string, () => ReactNode>> = {
       blockers={["live_descendant", "queued_input"]}
       when="05:48"
     />
+  ),
+  "delivery-needs-you": () => (
+    <DeliveryReport agent={REPORT_TRIAGE} alert="needs_you" data={REPORT_DELIVERY_CHECK} />
+  ),
+  "delivery-blocked": () => (
+    <DeliveryReport agent={REPORT_TRIAGE} alert="blocked" data={REPORT_DELIVERY_CHECK} />
   ),
   "context-rotated": () => (
     <>

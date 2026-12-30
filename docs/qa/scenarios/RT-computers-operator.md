@@ -157,6 +157,17 @@ Move the Sidecar session with its uncommitted prefix-search change. Confirm the 
 7. Disconnect SSE. Verify that the app retries WebSocket and resumes the durable stream from the last event ID.
 8. Repeat with an older computer. Check that each hosted attempt uses a fresh ticket and SSE resumes after another rejected upgrade.
 
+### Open sessions during a restart
+
+1. Open a session and its panel on a linked computer through the controller.
+2. Restart the target daemon. Before the operator routes are ready, inspect a session request.
+3. Expect HTTP 503 with `code: daemon_starting`, `retryable: true` and `Retry-After: 2`.
+4. Confirm that the window stays open and the panel does not mark the session as deleted.
+5. After startup, send a message on the target. Check that the controller shows it without a page reload.
+6. Repeat with an older target that returns plain HTTP 404 during startup. Expect the same recovery.
+7. Delete the test session on the target. Check that the controller receives HTTP 404 with `code: session_not_found`.
+8. Confirm that the controller reports the missing session and stops presence requests.
+
 ## Permission switches (2026-12-30)
 
 1. In **Settings → Computers**, turn on two permissions of one computer, one right after the other.

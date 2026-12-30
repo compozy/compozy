@@ -37,7 +37,7 @@ export function useMarkSessionSeen() {
         sessionIds: [id],
         parentId:
           confirmed.lineage?.parent_session_id ?? confirmed.tree_parent_session_id ?? undefined,
-        confirmed,
+        confirmed: [confirmed],
       }),
     onError: (_error, { id, workspace_id, computerId }) => {
       void invalidateSessionAttention(queryClient, {

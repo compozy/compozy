@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -56,6 +57,7 @@ type SavedCatalogs struct {
 	held    *redact.SecretHold
 	mu      sync.Mutex
 	refused map[string]bool
+	warned  map[string]catalogRefusal
 	closed  bool
 	stop    chan struct{}
 	done    chan struct{}
@@ -85,6 +87,7 @@ func NewSavedCatalogs(home string, logger *slog.Logger) (*SavedCatalogs, error) 
 		dir:     dir,
 		logger:  logger,
 		refused: make(map[string]bool),
+		warned:  make(map[string]catalogRefusal),
 		remove:  os.Remove,
 		rename:  os.Rename,
 		decode:  decodeCatalog,
@@ -148,23 +151,76 @@ func (c *SavedCatalogs) Close(_ context.Context) error {
 	return os.WriteFile(filepath.Join(c.dir, "clean"), nil, 0600)
 }
 
-func (c *SavedCatalogs) ignore(reason string) {
-	c.logger.Warn("mcp_catalog.cache_ignored", "reason", reason)
+type catalogRefusal struct {
+	reason string
+	rule   string
+	list   [sha256.Size]byte
 }
 
-func (c *SavedCatalogs) delete(path string) {
+func (c *SavedCatalogs) ignore(path, server, reason string, data []byte) {
+	c.warn(path, server, data, c.held.Snapshot(), catalogRefusal{reason: reason, rule: reason})
+}
+
+// Only the tool list identifies a repeat. Each save generates a new salt and timestamp.
+func (c *SavedCatalogs) warn(
+	path, server string,
+	data []byte,
+	snapshot *redact.SecretSnapshot,
+	refusal catalogRefusal,
+) {
+	var entry struct {
+		Identity catalogIdentity   `json:"identity"`
+		Tools    []json.RawMessage `json:"tools"`
+	}
+	if len(data) > 0 && json.Unmarshal(data, &entry) == nil && entry.Tools != nil {
+		if server == "" && path == c.path(entry.Identity) {
+			server = entry.Identity.Server
+		}
+		// Compare complete entries only on refusal. Equal names can have different metadata.
+		slices.SortFunc(entry.Tools, func(a, b json.RawMessage) int { return bytes.Compare(a, b) })
+		if ordered, err := json.Marshal(entry.Tools); err == nil {
+			data = ordered
+		}
+	}
+	// The first rule and the digest must use the same order. Keep the original rule for an unsafe binding.
+	if refusal.reason == "secret" && len(entry.Tools) > 1 {
+		if rule, err := snapshot.MCPMetadataRule(data); err == nil && rule != "" {
+			refusal.rule = rule
+		}
+	}
+	refusal.list = sha256.Sum256(data)
+	if c.warned[path] == refusal {
+		return
+	}
+	c.warned[path] = refusal
+	switch {
+	case server == "":
+		server = "unknown"
+	case snapshot.MCPMetadataString(server) != server || snapshot.ExactBinaryString(server) != server ||
+		redactMCPDiagnosticString(server) != server:
+		server = redact.Marker
+	}
+	c.logger.Warn("mcp_catalog.cache_ignored", "server", server, "reason", refusal.reason, "rule", refusal.rule)
+}
+
+func (c *SavedCatalogs) delete(path, server string) {
 	if err := c.remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if !c.refused[path] {
+			c.ignore(path, server, "delete_failed", nil)
+		}
 		c.refused[path] = true
-		c.ignore("delete_failed")
 	} else {
 		delete(c.refused, path)
+		if c.warned[path].reason == "delete_failed" {
+			delete(c.warned, path)
+		}
 	}
 }
 
 func (c *SavedCatalogs) sweep(discard, final bool) bool {
 	files, err := os.ReadDir(c.dir)
 	if err != nil {
-		c.ignore("read_directory")
+		c.ignore(c.dir, "", "read_directory", nil)
 		if final {
 			c.held.Sweep(true)
 		}
@@ -174,34 +230,36 @@ func (c *SavedCatalogs) sweep(discard, final bool) bool {
 	}
 	discard = discard || c.refused[c.dir]
 	delete(c.refused, c.dir)
+	delete(c.warned, c.dir)
 	snapshot := c.held.Sweep(final)
 	for _, file := range files {
 		path := filepath.Join(c.dir, file.Name())
 		if discard || c.refused[path] || !strings.HasSuffix(file.Name(), ".json") {
-			c.delete(path)
+			c.delete(path, "")
 			continue
 		}
 		data, reason := readCatalogBytes(path)
-		if reason == "" {
-			reason = unsafeCatalog(snapshot, data)
-		}
 		if reason != "" {
-			c.ignore(reason)
-			c.delete(path)
+			c.ignore(path, "", reason, data)
+			c.delete(path, "")
+		} else if c.unsafeCatalog(path, "", snapshot, data) {
+			c.delete(path, "")
 		}
 	}
 	return len(c.refused) == 0
 }
 
-func unsafeCatalog(snapshot *redact.SecretSnapshot, data []byte) string {
-	match, err := snapshot.NeedsBinaryJSONRedaction(data)
+func (c *SavedCatalogs) unsafeCatalog(path, server string, snapshot *redact.SecretSnapshot, data []byte) bool {
+	rule, err := snapshot.MCPMetadataRule(data)
 	if err != nil {
-		return "invalid_json"
+		c.ignore(path, server, "invalid_json", data)
+		return true
 	}
-	if match {
-		return "secret"
+	if rule == "" {
+		return false
 	}
-	return ""
+	c.warn(path, server, data, snapshot, catalogRefusal{reason: "secret", rule: rule})
+	return true
 }
 
 func (c *SavedCatalogs) deleteTarget(target mcpauth.Target) {
@@ -213,7 +271,7 @@ func (c *SavedCatalogs) deleteTarget(target mcpauth.Target) {
 	files, err := os.ReadDir(c.dir)
 	if err != nil {
 		c.refused[c.dir] = true
-		c.ignore("read_directory")
+		c.ignore(c.dir, "", "read_directory", nil)
 		return
 	}
 	for _, file := range files {
@@ -223,7 +281,7 @@ func (c *SavedCatalogs) deleteTarget(target mcpauth.Target) {
 			Identity catalogIdentity `json:"identity"`
 		}
 		if reason != "" || json.Unmarshal(data, &entry) != nil || entry.Identity.Target == target {
-			c.delete(path)
+			c.delete(path, "")
 		}
 	}
 }
@@ -245,6 +303,7 @@ func (b catalogBinding) digest(salt []byte) string {
 
 func (c *SavedCatalogs) save(binding catalogBinding, protocol string, raw []*mcpsdk.Tool) {
 	path := c.path(binding.identity)
+	server := binding.identity.Server
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed || c.refused[path] || c.refused[c.dir] {
@@ -252,7 +311,7 @@ func (c *SavedCatalogs) save(binding catalogBinding, protocol string, raw []*mcp
 	}
 	var salt [32]byte
 	if _, err := rand.Read(salt[:]); err != nil {
-		c.ignore("salt")
+		c.ignore(path, server, "salt", nil)
 		return
 	}
 	if raw == nil {
@@ -272,29 +331,29 @@ func (c *SavedCatalogs) save(binding catalogBinding, protocol string, raw []*mcp
 	}
 	data, err := json.Marshal(entry)
 	if err != nil || len(data) > int(mcpTransportResponseBodySize) {
-		c.ignore("encode")
+		c.ignore(path, server, "encode", data)
 		return
 	}
-	if reason := unsafeCatalog(c.held.Snapshot(), data); reason != "" {
-		c.ignore(reason)
-		c.delete(path)
+	if c.unsafeCatalog(path, server, c.held.Snapshot(), data) {
+		c.delete(path, server)
 		return
 	}
 	tmp, err := os.CreateTemp(c.dir, ".listing-*")
 	if err != nil {
-		c.ignore("create")
+		c.ignore(path, server, "create", data)
 		return
 	}
 	_, err = tmp.Write(data)
 	if errors.Join(err, tmp.Close()) != nil || c.rename(tmp.Name(), path) != nil {
-		c.ignore("write")
-		c.delete(tmp.Name())
+		c.ignore(path, server, "write", data)
+		c.delete(tmp.Name(), server)
 		return
 	}
-	if reason := unsafeCatalog(c.held.Snapshot(), data); reason != "" {
-		c.ignore(reason)
-		c.delete(path)
+	if c.unsafeCatalog(path, server, c.held.Snapshot(), data) {
+		c.delete(path, server)
+		return
 	}
+	delete(c.warned, path)
 }
 
 func readCatalogBytes(path string) ([]byte, string) {
@@ -352,6 +411,7 @@ func (c *SavedCatalogs) load(
 	publish func(*savedCatalog) bool,
 ) bool {
 	path := c.path(binding.identity)
+	server := binding.identity.Server
 	data, reason := readCatalogBytes(path)
 	if reason == "missing" {
 		return false
@@ -376,18 +436,18 @@ func (c *SavedCatalogs) load(
 		return false
 	}
 	if reason != "" {
-		c.ignore(reason)
-		c.delete(path)
+		c.ignore(path, server, reason, data)
+		c.delete(path, server)
 		return false
 	}
-	if reason := unsafeCatalog(c.held.Snapshot(), data); reason != "" {
-		c.ignore(reason)
+	if c.unsafeCatalog(path, server, c.held.Snapshot(), data) {
 		return false
 	}
 	if !publish(entry) {
-		c.ignore("invalid_tools")
-		c.delete(path)
+		c.ignore(path, server, "invalid_tools", data)
+		c.delete(path, server)
 		return false
 	}
+	delete(c.warned, path)
 	return true
 }

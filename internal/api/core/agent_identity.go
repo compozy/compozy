@@ -183,10 +183,13 @@ func (h *BaseHandlers) instanceActor(c *gin.Context) (workspaceaccess.ActorRef, 
 		}
 		snapshot = *caller.Session
 	} else if marker := strings.TrimSpace(c.GetHeader(agentidentity.HeaderShellSession)); marker != "" {
-		var ok bool
-		snapshot, ok = h.instanceShellSession(c, marker)
+		var active, ok bool
+		snapshot, active, ok = h.instanceShellSession(c, marker)
 		if !ok {
 			return workspaceaccess.ActorRef{}, false
+		}
+		if !active {
+			return workspaceaccess.ActorRef{Kind: workspaceaccess.ActorHuman, Operator: true}, true
 		}
 	} else {
 		return workspaceaccess.ActorRef{Kind: workspaceaccess.ActorHuman, Operator: true}, true
@@ -208,23 +211,37 @@ func (h *BaseHandlers) instanceActor(c *gin.Context) (workspaceaccess.ActorRef, 
 }
 
 // A shell can narrow access to its active session. It cannot grant instance control.
-func (h *BaseHandlers) instanceShellSession(c *gin.Context, marker string) (agentidentity.SessionSnapshot, bool) {
+//
+// A local shell marker that names no session, such as the agent name of a check-in source script, can only
+// read. It reads as a terminal without the variables does. Each other method stays refused, so the marker
+// never gives a script a state change or an operator decision. A marker of a session that has ended stays
+// refused for reads too, so it cannot read wider than that session could. The CLI sends a session ID as an
+// identity, so the ID of a deleted session does not arrive here as a marker alone. A direct client that sends
+// only such a marker gets no more than a request without the marker. The second result is false for such a
+// read.
+func (h *BaseHandlers) instanceShellSession(
+	c *gin.Context, marker string,
+) (agentidentity.SessionSnapshot, bool, bool) {
 	ctx := c.Request.Context()
 	_, remote := remotehost.PrincipalFromContext(ctx)
 	if !remote && session.ActingRemoteCaller(ctx) == nil && h.Sessions != nil {
 		snapshot, err := agentidentity.ResolveShell(ctx, h.agentSessionLookup, marker)
 		if err == nil {
-			return snapshot, true
+			return snapshot, true, true
 		}
 		if !errors.Is(err, agentidentity.ErrIdentityStale) {
 			h.respondError(c, StatusForAgentIdentityError(err), err)
-			return agentidentity.SessionSnapshot{}, false
+			return agentidentity.SessionSnapshot{}, false, false
+		}
+		if method := c.Request.Method; errors.Is(err, session.ErrSessionNotFound) &&
+			(method == http.MethodGet || method == http.MethodHead) {
+			return agentidentity.SessionSnapshot{}, false, true
 		}
 	}
 	c.JSON(http.StatusForbidden, contract.ErrorPayload{
 		Code: personOnlyErrorCode, Error: "Use an active agent session or an operator terminal.",
 	})
-	return agentidentity.SessionSnapshot{}, false
+	return agentidentity.SessionSnapshot{}, false, false
 }
 
 func agentCallerCredentialsFromRequest(c *gin.Context) agentidentity.Credentials {

@@ -33,6 +33,7 @@ import (
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
+	"github.com/compozy/compozy/internal/transcript"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
@@ -225,6 +226,73 @@ func TestManagerIntegrationSupervisionAfterFailedACPTool(t *testing.T) {
 
 // TestManagerIntegrationPermissionLifetime verifies settlement after a closed prompt or verified runtime exit.
 func TestManagerIntegrationPermissionLifetime(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		known bool
+	}{
+		{name: "Should persist an approval on the completed turn", known: true},
+		{name: "Should persist an approval separately when its turn is unknown"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			catalog := openManagerInputQueueStore(t)
+			h := newRealACPIntegrationHarness(t, sessionStopHelperCommand(t), WithSessionCatalog(catalog))
+			registerManagerInputQueueWorkspace(t, catalog, h)
+			cleanupTestManager(t, h.manager)
+			target, err := h.manager.Create(ctx, &CreateOpts{
+				AgentName: "coder", Workspace: h.workspaceID, Permissions: compozyconfig.PermissionModeApproveAll,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			stream, err := h.manager.Prompt(ctx, target.ID, "complete the turn")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var ended string
+			for event := range stream {
+				if event.Type == acp.EventTypeDone {
+					ended = event.TurnID
+				}
+			}
+			if ended == "" || target.CurrentTurnID() != "" {
+				t.Fatalf("completed turn = %q, active turn = %q", ended, target.CurrentTurnID())
+			}
+			origin := ""
+			if tc.known {
+				origin = ended
+			}
+			meta, err := acpsdk.NewMeta(map[string]any{
+				acp.PermissionTurnIDMetaKey: origin, acp.PermissionRequestIDMetaKey: "late-call",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			response, err := h.manager.RequestPermission(ctx, target.ID, acp.RequestPermissionRequest{
+				SessionId: acpsdk.SessionId(target.ID), Meta: meta,
+				ToolCall: acpsdk.ToolCallUpdate{ToolCallId: "late-call", Kind: acpsdk.PatchSet(acpsdk.ToolKindExecute)},
+				Options: []acpsdk.PermissionOption{
+					{OptionId: "allow", Name: "Allow", Kind: acpsdk.PermissionOptionKindAllowOnce},
+					{OptionId: "reject", Name: "Reject", Kind: acpsdk.PermissionOptionKindRejectOnce},
+				},
+			})
+			if err != nil || response.Outcome.Selected == nil || response.Outcome.Selected.OptionId != "allow" {
+				t.Fatalf("late approval = %+v, %v", response, err)
+			}
+			if err := h.manager.Stop(ctx, target.ID); err != nil {
+				t.Fatal(err)
+			}
+			rows, err := h.manager.Events(ctx, target.ID, store.EventQuery{Type: acp.EventTypePermission})
+			if err != nil || len(rows) != 1 || rows[0].TurnID == "" || (rows[0].TurnID == ended) != tc.known {
+				t.Fatalf("permission history after stop = %+v, %v", rows, err)
+			}
+			got, err := transcript.UnmarshalAgentEvent(rows[0].Content)
+			if err != nil || got.Decision != "allow-once" || got.RequestIDValue() != "late-call" {
+				t.Fatalf("stored decision = %+v, %v", got, err)
+			}
+		})
+	}
 	for _, source := range []string{"daemon", "provider"} {
 		for _, mode := range []string{"expiry", "stop", "forced stop", "crash"} {
 			t.Run("Should settle a "+source+" permission on "+mode, func(t *testing.T) {
@@ -402,6 +470,7 @@ func TestManagerIntegrationPermissionLifetime(t *testing.T) {
 						if !errors.Is(err, acp.ErrPermissionExpired) {
 							t.Fatalf("daemon expiry error = %v, want ErrPermissionExpired", err)
 						}
+						assertExpiredPermissionHistory(t, h.manager, target.ID, "permission-lifetime")
 					} else if err != nil {
 						t.Fatal(err)
 					}
@@ -447,6 +516,24 @@ func TestManagerIntegrationPermissionLifetime(t *testing.T) {
 					t.Fatalf("late response = %v", err)
 				}
 			})
+		}
+	}
+}
+
+func assertExpiredPermissionHistory(t *testing.T, manager *Manager, sessionID, requestID string) {
+	t.Helper()
+	events, err := manager.Events(
+		t.Context(),
+		sessionID,
+		store.EventQuery{Type: acp.EventTypePermission, Forward: true},
+	)
+	if err != nil || len(events) != 2 || events[0].TurnID == "" || events[0].TurnID != events[1].TurnID {
+		t.Fatalf("permission history after expiry = %+v, %v", events, err)
+	}
+	for index, decision := range []string{"", string(acp.PermissionDecisionRejectOnce)} {
+		event, err := transcript.UnmarshalAgentEvent(events[index].Content)
+		if err != nil || event.RequestIDValue() != requestID || event.Decision != decision {
+			t.Fatalf("permission event %d = %+v, %v", index, event, err)
 		}
 	}
 }

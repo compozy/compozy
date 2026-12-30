@@ -15,7 +15,7 @@ import { bestSpot, rectsTouch, type Rect } from "./pack";
 import { poolId, UNDER_PARENT, type SeatNeed } from "./roster";
 import { clash, covers, seatView, type RaisedCell, type SeatView } from "./shade";
 
-/** Above this share of new seats the snapshot is another one, and a compact plan reads better. */
+/** Above this share of new work the snapshot is another one, and a compact plan reads better. */
 const NEW_SHARE = 0.5;
 /** A small place accepts this many new sessions without a new plan. */
 const NEW_ALWAYS = 3;
@@ -81,6 +81,7 @@ class Keeper {
     this.taken.add(this.key(region, cell));
     this.seats.set(need.id, {
       ...(need.home ? { home: true } : {}),
+      ...(need.team ? { team: true } : {}),
       id: need.id,
       kind: need.kind,
       at,
@@ -440,7 +441,9 @@ export function settle(
   }
   // A home that has its seat holds this ground: the place grows, and no compact plan replaces it.
   const holds = needs.some(need => need.home && old.has(need.id));
-  const isOther = homeless.length > Math.max(NEW_ALWAYS, needs.length * NEW_SHARE);
+  // A crowd that lost its leader needs many seats, but its sessions were on this map before.
+  const isNew = ({ sessionIds }: SeatNeed) => !sessionIds.some(id => bySession.has(id));
+  const isOther = homeless.filter(isNew).length > Math.max(NEW_ALWAYS, needs.length * NEW_SHARE);
   if (!inPlace && !holds && isOther) return null;
   for (const need of homeless) {
     const spot = need.home ? keeper.findHome(need) : keeper.find(need, holds || !inPlace);

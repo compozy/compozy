@@ -32,7 +32,7 @@ export function transientSessionReadError(error: unknown): boolean {
 }
 
 /**
- * A 404 or 410 means the session no longer exists. A session of another workspace, or a read
+ * A 404 with session_not_found or a 410 means the session is gone. A session of another workspace, or a read
  * that the daemon refuses, is unavailable. A read that never starts is a session the operator
  * deleted, because `useSession` turns its read off then.
  */

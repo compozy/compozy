@@ -145,6 +145,21 @@ const PROPOSAL: SessionReportData = {
   },
 };
 
+function deliveryCheck(state: string): SessionReportData {
+  return {
+    ...PROPOSAL,
+    kind: "activity",
+    payload: {
+      reason: "delivery_check",
+      delivery_state: state,
+      detail: `Delivery state: ${state}.`,
+      request_id: "req-1",
+      origin_session_id: "sess-1",
+      picks_tracked: true,
+    },
+  };
+}
+
 describe("SessionReportPart", () => {
   it("Should link a rotated conversation to its persisted predecessor", async () => {
     render(
@@ -1613,6 +1628,40 @@ describe("check-in picks and tool calls", () => {
     expect(screen.getByText("notify")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Unblock/ })).toBeNull();
   });
+
+  it.each([
+    ["en", "needs_you", "Triage Lead needs you", "This request needs your answer"],
+    ["en", "blocked", "Triage Lead couldn't finish this request", "Something stopped the work"],
+    ["pt-BR", "needs_you", "Triage Lead precisa de você", "Esta solicitação precisa"],
+    ["pt-BR", "blocked", "Triage Lead não conseguiu concluir", "Algo impediu o trabalho"],
+  ] as const)(
+    "Should say in %s that a delivery check found %s, not that a check-in changed something",
+    async (locale, state, title, body) => {
+      const previous = getLocalePreference();
+      setLocalePreference(locale);
+      try {
+        render(<SessionReportPart data={deliveryCheck(state)} />, { wrapper: harness(vi.fn()) });
+
+        const card = await screen.findByRole("article", { name: new RegExp(title) });
+        expect(card).toHaveTextContent(body);
+        expect(screen.getAllByRole("article")).toHaveLength(1);
+      } finally {
+        cleanup();
+        setLocalePreference(previous);
+      }
+    }
+  );
+
+  it.each(["done", "waiting", "unchecked"])(
+    "Should leave a delivery check that found %s out of the conversation",
+    async state => {
+      render(<SessionReportPart data={deliveryCheck(state)} />, { wrapper: harness(vi.fn()) });
+
+      await waitFor(() => expect(reads.projected).toHaveBeenCalled());
+      expect(screen.queryByRole("article")).toBeNull();
+      expect(screen.queryByTestId(/^session-report-/)).toBeNull();
+    }
+  );
 
   it("Should support Snooze, Dismiss, and Unsnooze on pick-tracked proposals and omit them on legacy untracked reports [IT-007]", async () => {
     const user = userEvent.setup();

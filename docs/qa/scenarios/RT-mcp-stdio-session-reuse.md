@@ -77,8 +77,14 @@ invariant. Lab walk pending.
 
 ### Saved MCP lists after a restart
 
+Use two tool descriptions for this check.
+
+- `element_token: AX action path`
+- `instead of carrying a token: role (button, textfield, link, checkbox)`
+
 1. List a stdio server that records process starts and tool calls. Stop the daemon.
 2. Start the daemon with the same home. Confirm that the list appears without a process start.
+   Check both descriptions in the hosted MCP client. Each must retain its original text.
 3. Call a tool. Confirm one process start and the expected result.
 4. Repeat with a destructive replacement for the same tool. Confirm the new approval text before any call reaches the server.
 5. Change the input schema. Confirm the daemon rejects old input. Remove the tool and confirm the unknown tool error.

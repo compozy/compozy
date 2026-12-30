@@ -19,7 +19,7 @@ import { USER_SCOPE_SELECTOR } from "@/systems/workspace";
 import { createDeferred } from "@/test/event-recorder";
 
 import { SessionLabelApiError } from "../../adapters/session-labels-api";
-import { SessionApiError } from "../../adapters/session-api-errors";
+import { SessionApiError, SessionNotFoundError } from "../../adapters/session-api-errors";
 import { primarySessionFixture } from "../../mocks/fixtures";
 import type {
   NormalizedSessionTranscriptEntry,
@@ -119,10 +119,10 @@ describe("sessionDetailOptions", () => {
       sessionScopedDetailOptions("sess_1", { profile: "default" }),
     ]) {
       if (typeof options.refetchInterval !== "function") throw new Error("expected interval");
-      for (const status of [404, 410]) {
+      for (const error of [new SessionNotFoundError("sess_1"), new SessionApiError("gone", 410)]) {
         expect(
           options.refetchInterval({
-            state: { data: { state: "active" }, error: new SessionApiError("gone", status) },
+            state: { data: { state: "active" }, error },
           } as never)
         ).toBe(false);
       }
@@ -131,6 +131,47 @@ describe("sessionDetailOptions", () => {
           state: { data: { state: "active" }, error: new SessionApiError("temporary", 503) },
         } as never)
       ).toBe(5000);
+    }
+  });
+
+  it.each([
+    new SessionApiError("Starting", 503, "sess_1", { code: "daemon_starting" }),
+    new SessionApiError("404 page not found", 404, "sess_1"),
+  ])("Should recover remote reads after %s without a remount", async error => {
+    const computerId = "cmp_remote";
+    for (const options of [
+      sessionDetailOptions("ws_alpha", "sess_1", computerId),
+      sessionTranscriptOutlineOptions("ws_alpha", "sess_1", true, computerId),
+      sessionInputsOptions("ws_alpha", "sess_1", { sessionState: "active", computerId }),
+    ]) {
+      if (typeof options.retry !== "function") throw new Error("expected a retry policy");
+      expect(options.retry(0, error)).toBe(true);
+      expect(options.retry(1, error)).toBe(false);
+      expect(options.retry(0, new SessionNotFoundError("sess_1"))).toBe(false);
+    }
+
+    vi.useFakeTimers();
+    const client = new QueryClient();
+    const read = vi.fn(async () => primarySessionFixture).mockRejectedValueOnce(error);
+    const observer = new QueryObserver(client, {
+      ...sessionScopedDetailOptions(
+        primarySessionFixture.id,
+        { all_profiles: true },
+        { computerId }
+      ),
+      queryFn: read,
+    });
+    const unsubscribe = observer.subscribe(() => {});
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(observer.getCurrentResult().error).toBe(error);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(observer.getCurrentResult().data).toEqual(primarySessionFixture);
+      expect(read).toHaveBeenCalledTimes(2);
+    } finally {
+      unsubscribe();
+      client.clear();
+      vi.useRealTimers();
     }
   });
 
@@ -267,7 +308,9 @@ describe("sessionScopedDetailOptions", () => {
         queryFn: () => {
           calls.set(label, (calls.get(label) ?? 0) + 1);
           return fail
-            ? Promise.reject(new SessionApiError("not found", 404))
+            ? Promise.reject(
+                new SessionApiError("not found", 404, undefined, { code: "session_not_found" })
+              )
             : Promise.resolve({ profile_name: owner });
         },
       });
@@ -297,7 +340,7 @@ describe("sessionScopedDetailOptions", () => {
     await client
       .fetchQuery({
         queryKey: sessionKeys.byId("sess_1", PROFILE_AGGREGATE),
-        queryFn: () => Promise.reject(new SessionApiError("not found", 404)),
+        queryFn: () => Promise.reject(new SessionNotFoundError("sess_1")),
         staleTime: 0,
       })
       .catch(() => undefined);
@@ -317,7 +360,7 @@ describe("sessionScopedDetailOptions", () => {
       queryFn: () => {
         lensCalls += 1;
         return lensCalls === 1
-          ? Promise.reject(new SessionApiError("not found", 404))
+          ? Promise.reject(new SessionNotFoundError("sess_1"))
           : Promise.resolve({ profile_name: "b" });
       },
     });
@@ -454,7 +497,7 @@ describe("sessionInputsOptions", () => {
       throw new Error("expected bounded error policy");
     }
     for (const error of [
-      new SessionApiError("gone", 404),
+      new SessionNotFoundError("sess_1"),
       new SessionApiError("gone", 410),
       new SessionApiError("stopped", 400, "sess_1", { code: "session_not_promptable" }),
     ]) {

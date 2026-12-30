@@ -11,6 +11,7 @@ import { deleteSubagent, renameSubagent } from "../adapters/subagent-api";
 import type { SubagentView } from "../components/subagents/types";
 import { SubagentDrawerContext } from "../contexts/subagent-drawer-context";
 import type { SessionBatchResult } from "../lib/session-batch";
+import type { SessionPayload } from "../types";
 import { settleSessionsSeen } from "../lib/session-seen-settle";
 import {
   subagentActionErrorMessage,
@@ -320,7 +321,7 @@ export function useSessionSubagentActions(
                 workspaceId: scope.workspaceId,
                 sessionIds: childSessionIds([entry]),
                 parentId: scope.sessionId,
-                confirmed: confirmed ?? undefined,
+                confirmed: confirmed ? [confirmed] : [],
               })
             )
           : // An archived subagent leaves its parent's fold, like an archived child session.
@@ -348,7 +349,11 @@ export function useSessionSubagentActions(
         return;
       }
       store.trigger.batchStarted();
-      void runSubagentBatch({ verb, entries: eligible }, locale)
+      const confirmed: SessionPayload[] = [];
+      void runSubagentBatch(
+        { verb, entries: eligible, onSeen: session => confirmed.push(session) },
+        locale
+      )
         .then(results => {
           const doneKeys = new Set(
             results.flatMap(result => (result.status === "done" ? [result.id] : []))
@@ -365,6 +370,7 @@ export function useSessionSubagentActions(
                 sessionIds: childSessionIds(here),
                 // More than one session rereads every parent.
                 parentId: here.length === 1 ? here[0]!.scope.sessionId : undefined,
+                confirmed,
               });
             }
           } else refreshSubagentParents(queryClient, eligible);

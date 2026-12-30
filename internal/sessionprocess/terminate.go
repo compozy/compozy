@@ -85,11 +85,11 @@ func (s *Service) terminate(
 		return []Result{}, nil
 	}
 	// Serialize signaling and the durable audit against periodic observation publication.
-	if err := s.lockScan(ctx); err != nil {
+	if err := s.lockPublication(ctx); err != nil {
 		return nil, err
 	}
 	results, err := s.terminateTargets(ctx, targets, indexed)
-	s.scanGate.Release(1)
+	s.publicationGate.Release(1)
 	known := authorizedProcesses(previous, allowed)
 	for i, result := range results {
 		_, seen := known[result.Identity]

@@ -158,6 +158,26 @@ func testSavedCatalogSecrets(t *testing.T) {
 		}
 		absent(t, c.path(binding.identity))
 	})
+	t.Run("Should report another deletion failure after a successful retry", func(t *testing.T) {
+		var logs bytes.Buffer
+		c := openTestSavedCatalogs(t, t.TempDir(), &logs)
+		path := c.path(binding.identity)
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		fail := func(string) error { return os.ErrPermission }
+		c.remove = fail
+		c.delete(path, "fixture")
+		c.delete(path, "fixture")
+		c.remove = os.Remove
+		c.delete(path, "fixture")
+		c.remove = fail
+		c.delete(path, "fixture")
+		c.remove = os.Remove
+		c.delete(path, "fixture")
+		if strings.Count(logs.String(), `"reason":"delete_failed"`) != 2 || len(c.warned) != 0 {
+			t.Fatal("a successful deletion did not reset the warning")
+		}
+	})
 	t.Run("Should retain a refusal until deletion succeeds after restart", func(t *testing.T) {
 		var logs bytes.Buffer
 		home := t.TempDir()
@@ -390,5 +410,175 @@ func testSavedCatalogStdioRestart(t *testing.T) {
 	})
 	if err != nil || f.launches() != 2 {
 		t.Fatalf("first call = %v, starts = %d", err, f.launches())
+	}
+}
+
+func testSavedCatalogDescriptions(t *testing.T) {
+	t.Parallel()
+	const path = "element_token: AX action path"
+	const role = "instead of carrying a token: role (button, textfield, link, checkbox)"
+	upstream := newFakeSDKServerWithSchemas(nil,
+		json.RawMessage(`{"type":"object","description":"`+role+`"}`), nil, path, "", nil)
+	const schema = `{"type":"object","properties":{"fal_request_id":{"type":"string"},"hf_transformers":{"type":"string"}}}`
+	upstream.AddTool(&sdk.Tool{Name: "exa_findsimilar", Description: role, InputSchema: json.RawMessage(schema)},
+		func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+			return &sdk.CallToolResult{}, nil
+		})
+	server := newTestMCPHTTPServer(upstream)
+	t.Cleanup(server.Close)
+	var logs bytes.Buffer
+	home := t.TempDir()
+	source := tools.SourceRef{Kind: tools.SourceMCP, Owner: "fixture", RawServerName: "fixture"}
+	open := func() (*SavedCatalogs, *CallExecutor) {
+		t.Helper()
+		cache := openTestSavedCatalogs(t, home, &logs)
+		executor := newTestMCPExecutor(t,
+			config.MCPServer{Name: "fixture", URL: server.URL, Transport: config.MCPServerTransportHTTP},
+			WithSavedCatalogs(cache), WithAuthMutationGeneration(mcpauth.NewMutationGeneration()))
+		return cache, executor
+	}
+	cache, executor := open()
+	list, err := executor.ListTools(t.Context(), source)
+	if err != nil || len(list) != 2 || list[0].Description != path || list[1].Description != role ||
+		!bytes.Contains(list[0].InputSchema, []byte(role)) || list[1].RawName != "exa_findsimilar" ||
+		!bytes.Contains(list[1].InputSchema, []byte("fal_request_id")) ||
+		!bytes.Contains(list[1].InputSchema, []byte("hf_transformers")) {
+		t.Fatalf("live list = %+v, %v", list, err)
+	}
+	server.Close()
+	if err := cache.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	_, restarted := open()
+	_, registry := savedCatalogRegistry(t, restarted, source)
+	if !registry.RestoreHostedCatalog(t.Context(), tools.Scope{SessionID: "sess-budget"}) {
+		t.Fatalf("no saved list after a clean restart: %s", logs.String())
+	}
+	client := savedCatalogHostedClient(t, registry)
+	restored, err := client.ListTools(t.Context(), nil)
+	if err != nil || len(restored.Tools) != 2 {
+		t.Fatalf("hosted list = %+v, %v", restored, err)
+	}
+	want := map[string]string{"mcp__fixture__echo": path, "mcp__fixture__exa_findsimilar": role}
+	for _, tool := range restored.Tools {
+		if want[tool.Name] == "" || !strings.Contains(tool.Description, want[tool.Name]) ||
+			strings.Contains(tool.Description, redact.Marker) {
+			t.Fatalf("hosted description for %q = %q", tool.Name, tool.Description)
+		}
+		delete(want, tool.Name)
+	}
+	if logs.Len() != 0 {
+		t.Fatalf("safe catalog produced warnings: %s", logs.String())
+	}
+}
+
+func testSavedCatalogMetadata(t *testing.T) {
+	const registered = "fixtureword"
+	const segmented = "SG.firsttestpart.secondtestpart"
+	t.Cleanup(redact.RegisterRequiredSecret(registered))
+	t.Cleanup(redact.RegisterRequiredSecret(segmented))
+	for _, tc := range []struct{ name, value, rule string }{
+		{"Should protect a registered word", registered, "registered_secret"},
+		{"Should protect all segments of a registered key", segmented, "registered_secret"},
+		{"Should protect an API key", "sk-proj-1234567890sample", "provider_token"},
+		{"Should protect a GitHub token", "ghp_0123456789sample", "provider_token"},
+		{"Should protect a bearer token", "Bearer shortfixture", "credential"},
+		{"Should protect a JWT", "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.fixture", "jwt"},
+		{"Should protect a private key", "-----BEGIN PRIVATE KEY-----\nZml4dHVyZQ==\n-----END PRIVATE KEY-----", "private_key"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var logs bytes.Buffer
+			cache := openTestSavedCatalogs(t, t.TempDir(), &logs)
+			binding := savedTestBinding()
+			raw := savedTestTools("example token: " + tc.value)
+			raw[0].Annotations = &sdk.ToolAnnotations{Title: tc.value}
+			schema := map[string]string{"type": "object", "description": tc.value}
+			raw[0].InputSchema, raw[0].OutputSchema = schema, schema
+			source := tools.SourceRef{Kind: tools.SourceMCP, Owner: "fixture", RawServerName: "fixture"}
+			resolved := &ResolvedServer{Server: config.MCPServer{Name: "fixture"}}
+			executor := newTestMCPExecutor(t, resolved.Server)
+			for range 2 {
+				list, err := executor.normalizeToolListing("fixture", source, resolved, protocolVersionModern, raw)
+				if err != nil || len(list.Descriptors) != 1 {
+					t.Fatalf("normalized list size = %d, %v", len(list.Descriptors), err)
+				}
+				d := list.Descriptors[0]
+				if !strings.HasPrefix(d.Description, "example token: ") ||
+					!strings.HasSuffix(d.Description, redact.Marker) ||
+					d.Title != redact.Marker && d.Title != "Bearer "+redact.Marker {
+					t.Fatal("a live or cached descriptor exposed a credential")
+				}
+				requireSecretAbsentFromJSON(t, "descriptor", d, tc.value)
+				for _, encoded := range []json.RawMessage{d.InputSchema, d.OutputSchema} {
+					if !bytes.Contains(encoded, []byte(redact.Marker)) {
+						t.Fatal("a schema retained the credential")
+					}
+				}
+				cache.save(binding, "v1", raw)
+			}
+			files, err := os.ReadDir(cache.dir)
+			if err != nil || len(files) != 0 {
+				t.Fatalf("unsafe catalog produced files: %v, %v", files, err)
+			}
+			var warning map[string]string
+			if err := json.Unmarshal(logs.Bytes(), &warning); err != nil {
+				t.Fatalf("expected one warning: %v", err)
+			}
+			if warning["msg"] != "mcp_catalog.cache_ignored" || warning["server"] != "fixture" ||
+				warning["reason"] != "secret" || warning["rule"] != tc.rule || len(warning) != 6 ||
+				strings.Contains(logs.String(), "example token") || strings.Contains(logs.String(), tc.value) {
+				t.Fatal("expected only the server and rule in the catalog warning")
+			}
+		})
+	}
+}
+
+func testSavedCatalogWarnings(t *testing.T) {
+	t.Parallel()
+	var logs bytes.Buffer
+	cache := openTestSavedCatalogs(t, t.TempDir(), &logs)
+	binding := savedTestBinding()
+	const value = "catalog-warning-fixture-value"
+	raw := savedTestTools(value)
+	cache.save(binding, "v1", raw)
+	redact.RegisterRequiredSecret(value)()
+	for range 2 {
+		if savedTestRead(cache, binding) {
+			t.Fatal("a held secret reached the reader")
+		}
+	}
+	cache.CredentialsLoaded()
+	if strings.Count(logs.String(), "mcp_catalog.cache_ignored") != 1 {
+		t.Fatal("repeated reads or the sweep repeated the same warning")
+	}
+	first := savedTestTools("Bearer sample")[0]
+	second := savedTestTools("ghp_0123456789sample")[0]
+	lookup := savedTestTools("safe")[0]
+	lookup.Name = "lookup"
+	cache.save(binding, "v1", []*sdk.Tool{first, second, lookup})
+	reordered := []*sdk.Tool{lookup, second, first}
+	cache.save(binding, "v1", reordered)
+	cache.save(binding, "v1", []*sdk.Tool{second, first, lookup})
+	if reordered[0] != lookup || reordered[1] != second || reordered[2] != first ||
+		strings.Count(logs.String(), "mcp_catalog.cache_ignored") != 2 {
+		t.Fatal("reordering tools changed the input or repeated the refusal")
+	}
+	cache.save(binding, "v1", savedTestTools("Bearer different"))
+	other := binding
+	other.identity.Workspace = "other"
+	cache.save(other, "v1", savedTestTools("Bearer different"))
+	cache.save(binding, "v1", savedTestTools("safe"))
+	cache.save(binding, "v1", savedTestTools("Bearer different"))
+	if strings.Count(logs.String(), "mcp_catalog.cache_ignored") != 5 ||
+		strings.Contains(logs.String(), value) || strings.Contains(logs.String(), "different") {
+		t.Fatal("a changed list, binding or successful save did not reset the warning")
+	}
+	const hidden = "catalog-hidden-server"
+	other.identity.Server = hidden
+	redact.RegisterRequiredSecret(hidden)()
+	cache.save(other, "v1", savedTestTools("safe"))
+	if strings.Contains(logs.String(), hidden) || !strings.Contains(logs.String(), `"server":"[REDACTED]"`) {
+		t.Fatal("the warning did not protect a transient server credential")
 	}
 }

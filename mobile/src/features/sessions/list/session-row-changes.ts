@@ -4,9 +4,9 @@ import type { SessionChange } from "./session-changes-store";
 
 /** A session that still stops can still work, so its row keeps the badge until a read. */
 function stoppedRow(row: SessionSummary, state: SessionStopState): SessionSummary {
-  return state === "stopped"
-    ? { ...row, state, badge: "stopped", turn_running: false }
-    : { ...row, state };
+  if (state !== "stopped") return { ...row, state };
+  const board_column = row.board_column === "working" ? "done" : row.board_column;
+  return { ...row, state, badge: "stopped", turn_running: false, board_column };
 }
 
 const canMarkSeen = (row: SessionSummary) =>
@@ -17,9 +17,12 @@ function seenRow(row: SessionSummary): SessionSummary {
   if (!canMarkSeen(row)) return row;
   const open = row.attention_acknowledgeable === true;
   const badge = row.state === "stopped" ? "stopped" : open ? "running" : "idle";
+  const column = badge === "running" ? "working" : "done";
   return {
     ...row,
     badge,
+    // A pull request or a check keeps the row in another column.
+    board_column: row.board_column === "needs_you" ? column : row.board_column,
     attention: undefined,
     attention_dismissible: false,
     attention_acknowledgeable: false,

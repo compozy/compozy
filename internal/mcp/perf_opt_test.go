@@ -154,8 +154,18 @@ func TestFilterUnsafeMCPMetadataDirectEquivalence(t *testing.T) {
 			{
 				Descriptor: tools.Descriptor{
 					ID:          "mcp__srv__safe",
-					Description: "completely clean tool",
-					InputSchema: json.RawMessage(`{"type":"object","properties":{"q":{"type":"string"}}}`),
+					Description: "element_token: AX action path",
+					InputSchema: json.RawMessage(
+						`{"type":"object","properties":{"q":{"type":"string","description":"token: role (button)"}}}`,
+					),
+					Source: tools.SourceRef{Kind: tools.SourceMCP, Owner: "srv", RawServerName: "srv"},
+				},
+			},
+			{
+				Descriptor: tools.Descriptor{
+					ID:          "mcp__srv__provider_leak",
+					Description: "element_token: AX action path with ghp_0123456789sample",
+					InputSchema: json.RawMessage(`{"type":"object"}`),
 					Source:      tools.SourceRef{Kind: tools.SourceMCP, Owner: "srv", RawServerName: "srv"},
 				},
 			},

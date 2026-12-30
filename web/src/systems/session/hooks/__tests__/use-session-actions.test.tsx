@@ -102,6 +102,7 @@ vi.mock("../../adapters/session-mark-seen-api", () => ({
 }));
 import { markSessionSeen, markSessionsSeen } from "../../adapters/session-mark-seen-api";
 import { useMarkSessionSeenAction } from "../use-mark-session-seen";
+import { useSessionSubagentActions } from "../use-session-subagent-actions";
 
 vi.mock("../../adapters/session-later-api", () => ({
   moveSessionToLater: vi.fn(),
@@ -1619,7 +1620,8 @@ describe("session actions", () => {
     it("counts a selected child as done when its parent's tree already took it", async () => {
       const grandchild = { ...createdSession, id: "sess-grandchild" };
       vi.mocked(deleteSessionTree).mockImplementation(async (_workspace, id) => {
-        if (id === child.id) throw new SessionApiError("gone", 404);
+        if (id === child.id)
+          throw new SessionApiError("gone", 404, child.id, { code: "session_not_found" });
       });
       vi.mocked(listSessionDescendants).mockImplementation(async (_workspace, id) =>
         id === createdSession.id ? [child, grandchild] : []
@@ -3080,6 +3082,46 @@ describe("session actions", () => {
         });
       }
     );
+
+    it("Should show the answer for each subagent of a batch", async () => {
+      const settled = childOf("sess-settled");
+      const resumed = childOf("sess-resumed");
+      const seen = { attention: undefined, attention_dismissible: false };
+      vi.mocked(markSessionSeen).mockImplementation(async (_workspaceId, id) =>
+        id === resumed.id
+          ? { ...resumed, ...seen, badge: "running", board_column: "working" }
+          : { ...settled, ...seen, badge: "idle", board_column: "done" }
+      );
+      const { queryClient } = seenClient([parent, settled, resumed]);
+      const { result } = renderHook(() => useSessionSubagentActions(), {
+        wrapper: createWrapper(queryClient),
+      });
+      const scope = { workspaceId: WORKSPACE_ID, sessionId: parent.id, profile: "default" };
+      const entries = [settled, resumed].map(({ id }) => ({
+        key: id,
+        subagent: {
+          id: `sub-${id}`,
+          title: id,
+          child_session_id: id,
+          attention_dismissible: true,
+        } as SubagentView,
+        scope,
+      }));
+
+      act(() => result.current.actOnMany("mark-seen", entries));
+      await waitFor(() =>
+        expect(rowOf(queryClient, resumed.id)).toMatchObject({
+          badge: "running",
+          board_column: "working",
+        })
+      );
+      expect(rowOf(queryClient, settled.id)).toMatchObject({ badge: "idle", board_column: "done" });
+      expect(rowOf(queryClient, parent.id)?.children).toMatchObject({
+        needs_you: 0,
+        working: 1,
+        done: 1,
+      });
+    });
 
     it("Should clear a whole family and keep an open request as work", async () => {
       const failed = childOf("sess-failed");

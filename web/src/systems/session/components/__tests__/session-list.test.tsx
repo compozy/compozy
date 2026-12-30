@@ -1870,7 +1870,7 @@ describe("SessionList subagents", () => {
         ? new Response(JSON.stringify({ session }), {
             headers: { "Content-Type": "application/json" },
           })
-        : new Response(JSON.stringify({ error: "not found" }), { status: 404 });
+        : Response.json({ error: "Session not found", code: "session_not_found" }, { status: 404 });
     });
 
   // m19 / S9: the backend pages search matches only; a matched subagent whose parent did not

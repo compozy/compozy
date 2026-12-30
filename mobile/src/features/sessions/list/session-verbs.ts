@@ -148,7 +148,11 @@ export async function unarchiveSessions(
 /** Brings a session back from Later, with the child sessions that went there with it. */
 export async function resumeSession(api: SessionsApi, ref: SessionRef): Promise<void> {
   await api.resumeFromLater(ref, { withChildren: true });
-  await settleSessions(api, [ref], changedTo({ later: undefined }));
+  const parked = sessionsListStoreFor(api)
+    .descendantsOf(ref)
+    .filter(child => child.later);
+  const below = parked.map(child => refOf(ref, child));
+  await settleSessions(api, [ref, ...below], changedTo({ later: undefined }));
 }
 
 export interface VerbOptions {

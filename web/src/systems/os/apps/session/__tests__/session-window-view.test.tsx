@@ -16,7 +16,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
 import { sessionRowKey } from "@/systems/session/lib/session-row-ref";
-import { SessionApiError } from "@/systems/session/adapters/session-api-errors";
+import {
+  SessionApiError,
+  SessionNotFoundError,
+} from "@/systems/session/adapters/session-api-errors";
 
 import { SessionWindowView } from "../session-window-view";
 
@@ -207,7 +210,7 @@ describe("SessionWindowView", () => {
 
   it("Should say the session is missing only for a not-found read", () => {
     renderView(undefined, false, {
-      error: new SessionApiError("session not found", 404, "sess-1"),
+      error: new SessionNotFoundError("sess-1"),
       onRetry: vi.fn(),
     });
 

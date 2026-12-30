@@ -75,6 +75,29 @@ export function isSessionReportData(value: unknown): value is SessionReportData 
   );
 }
 
+/** The verdicts of a delivery check that ask the operator to look. */
+export type DeliveryCheckAlert = "needs_you" | "blocked";
+
+/**
+ * True for the daemon's check of a finished turn (`internal/daemon/boot_delivery_checks.go`). It
+ * shares the `activity` kind with a check-in that changed something, so the reason tells them apart.
+ */
+export function isDeliveryCheckPayload(payload: unknown): boolean {
+  return isRecord(payload) && payload.reason === "delivery_check";
+}
+
+/** Null for every other verdict: the reply already in the conversation says enough. */
+export function deliveryCheckAlert(payload: unknown): DeliveryCheckAlert | null {
+  if (!isRecord(payload) || !isDeliveryCheckPayload(payload)) return null;
+  const state = payload.delivery_state;
+  return state === "needs_you" || state === "blocked" ? state : null;
+}
+
+/** True for a delivery check that a conversation does not show. */
+export function isSilentDeliveryCheck(payload: unknown): boolean {
+  return isDeliveryCheckPayload(payload) && deliveryCheckAlert(payload) === null;
+}
+
 function artifactRefFromValue(value: unknown): ToolArtifactRef | null {
   if (!isRecord(value) || typeof value.uri !== "string") return null;
   return {

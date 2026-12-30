@@ -887,7 +887,9 @@ describe("SessionInspector — origin", () => {
   });
 
   it("Should keep the record of a deleted creator without a link", async () => {
-    const read = vi.fn(async () => Response.json({ error: "Not found" }, { status: 404 }));
+    const read = vi.fn(async () =>
+      Response.json({ error: "Session not found", code: "session_not_found" }, { status: 404 })
+    );
     vi.stubGlobal("fetch", read);
     renderOrigin(
       <SessionInspector

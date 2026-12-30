@@ -195,6 +195,7 @@ export function runSubagentBatch(
     covered,
     goneIsDone,
     processes,
+    onSeen,
   }: {
     verb: SubagentVerb;
     entries: readonly SubagentSelectionEntry[];
@@ -204,6 +205,8 @@ export function runSubagentBatch(
     goneIsDone?: (entry: SubagentSelectionEntry) => boolean;
     /** A delete's confirmed process answer. */
     processes?: SessionProcessPolicy;
+    /** Takes each child session as the daemon left it after its mark. */
+    onSeen?: (session: SessionPayload) => void;
   },
   locale: Locale
 ): Promise<SessionBatchResult[]> {
@@ -217,7 +220,10 @@ export function runSubagentBatch(
       const entry = byKey.get(key)!;
       if (covered?.(entry)) return;
       try {
-        await runSubagentVerb(verb, entry, processes);
+        if (verb === "mark-seen") {
+          const session = await markSubagentSeen(entry);
+          if (session) onSeen?.(session);
+        } else await runSubagentVerb(verb, entry, processes);
       } catch (error) {
         if (goneIsDone?.(entry) && isSubagentRowGone(error)) return;
         throw new Error(

@@ -225,12 +225,17 @@ describe("useSessionActions", () => {
       badge: "needs-attention",
       turn_running: true,
       attention_dismissible: true,
+      board_column: "needs_you",
     });
     const parked = session({ later: { parked_at: minutesAgo(1), pending_messages: 0 } });
     const archived = session({ archived_at: minutesAgo(1) });
     const verbs = [
       { verb: "stop", row: waiting, shown: { state: "stopping", turn_running: true } },
-      { verb: "mark-seen", row: waiting, shown: { badge: "idle", attention_dismissible: false } },
+      {
+        verb: "mark-seen",
+        row: waiting,
+        shown: { badge: "idle", attention_dismissible: false, board_column: "done" },
+      },
       { verb: "resume", row: parked, shown: { later: undefined } },
       { verb: "unarchive", row: archived, shown: { archived_at: null } },
     ] as const;
@@ -239,9 +244,11 @@ describe("useSessionActions", () => {
       markSeen: jest.fn(async () => undefined),
       resumeFromLater: jest.fn(async () => session()),
     });
-    jest
-      .spyOn(sessionsListStoreFor(api as unknown as SessionsApi), "refreshComputer")
-      .mockReturnValue(read);
+    const list = sessionsListStoreFor(api as unknown as SessionsApi);
+    jest.spyOn(list, "refreshComputer").mockReturnValue(read);
+    // The computer brings the parked child back with its parent.
+    const parkedChild = { ...child, later: parked.later };
+    jest.spyOn(list, "descendantsOf").mockReturnValue([parkedChild]);
     const targets = verbs.map(({ verb, row }) => ({
       ref: { ...ref, sessionId: `ses_${verb}` },
       session: { ...row, id: `ses_${verb}` },
@@ -252,6 +259,9 @@ describe("useSessionActions", () => {
     verbs.forEach(({ shown }, index) => {
       expect(drawn(changes(), [targets[index]!.session])).toEqual([expect.objectContaining(shown)]);
     });
+    expect(drawn(changes(), [parkedChild])).toEqual([
+      expect.objectContaining({ later: undefined }),
+    ]);
     // A child can keep its archived parent on the screen. The parent comes back to the list.
     expect(drawn(changes(), [], [targets[3]!.session])).toHaveLength(1);
     answerRead();
@@ -272,7 +282,7 @@ describe("useSessionActions", () => {
     jest
       .spyOn(sessionsListStoreFor(api as unknown as SessionsApi), "refreshComputer")
       .mockImplementation(() => new Promise<void>(resolve => answers.push(resolve)));
-    const working = session({ state: "active", turn_running: true });
+    const working = session({ state: "active", turn_running: true, board_column: "working" });
     const stopped = run("stop", { ref, session: working });
     await act(async () => undefined);
     const pinned = run("pin", { ref, session: working });
@@ -281,6 +291,7 @@ describe("useSessionActions", () => {
       state: "stopped",
       badge: "stopped",
       turn_running: false,
+      board_column: "done",
       pinned_at: expect.any(String),
     };
     expect(drawn(changes(), [working])).toEqual([expect.objectContaining(both)]);

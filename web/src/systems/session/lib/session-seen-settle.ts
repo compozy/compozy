@@ -30,8 +30,8 @@ export interface SeenSessions {
   /** Every session below this one is seen too. */
   familyOf?: string;
   parentId?: string;
-  /** The answer for a single session. */
-  confirmed?: SessionPayload;
+  /** The answers that name their session. A batch has only counts. */
+  confirmed?: readonly SessionPayload[];
   /** The sessions of the request that the daemon did not mark. */
   failedIds?: ReadonlySet<string>;
 }
@@ -179,7 +179,7 @@ function seenDelegations(
   subagents: readonly CachedSubagent[],
   rows: ReadonlyMap<string, SessionPayload>,
   ids: ReadonlySet<string>,
-  { parentId, confirmed }: SeenSessions
+  { parentId, confirmed = [] }: SeenSessions
 ): Map<string, SeenDelegations> {
   const delegations = new Map<string, SeenDelegations>();
   const counted = new Set<string>();
@@ -198,8 +198,14 @@ function seenDelegations(
     if (row && isSubagentSession(row) && canMarkSeen(row))
       count(id, sessionListParentId(row), row.attention_acknowledgeable === true);
   }
-  if (confirmed && ids.has(confirmed.id) && isSubagentSession(confirmed))
-    count(confirmed.id, parentId, confirmed.attention_acknowledged === true);
+  for (const answer of confirmed) {
+    if (ids.has(answer.id) && isSubagentSession(answer))
+      count(
+        answer.id,
+        parentId ?? sessionListParentId(answer),
+        answer.attention_acknowledged === true
+      );
+  }
   return delegations;
 }
 
@@ -229,8 +235,11 @@ function recordSeen(
  * the change and does not wait for the reread, so the action does not stay busy.
  */
 export function settleSessionsSeen(client: QueryClient, seen: SeenSessions): Promise<void> {
-  const { confirmed } = seen;
-  return settleSeen(client, seen, row => (confirmed ? confirmedRow(row, confirmed) : seenRow(row)));
+  const answers = new Map(seen.confirmed?.map(answer => [answer.id, answer]));
+  return settleSeen(client, seen, row => {
+    const answer = answers.get(row.id);
+    return answer ? confirmedRow(row, answer) : seenRow(row);
+  });
 }
 
 async function settleSeen(
@@ -248,8 +257,9 @@ async function settleSeen(
 
   const subagents = cachedSubagents(client, computerId);
   const known = knownSubagents(subagents);
-  // The answer can still need the user, for example after a new failure. Then nothing was seen.
-  const cleared: ReadonlySet<string> = confirmed && canMarkSeen(confirmed) ? new Set() : ids;
+  // An answer can still need the user, for example after a new failure.
+  const cleared = new Set(ids);
+  for (const answer of confirmed ?? []) if (canMarkSeen(answer)) cleared.delete(answer.id);
   const delegations = seenDelegations(subagents, rows, cleared, seen);
   const movedChildren = new Map<string, BoardColumn[]>();
   for (const id of ids) {
