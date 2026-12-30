@@ -1,9 +1,12 @@
 export type {
+  ProviderProxyStatus,
   ProviderUsageAccount,
   ProviderUsageAmount,
   ProviderUsageBalance,
   ProviderUsageEnvelope,
   ProviderUsageError,
+  ProviderUsagePool,
+  ProviderUsagePoolAccount,
   ProviderUsageRefreshIntent,
   ProviderUsageRefreshRequest,
   ProviderUsageSeverity,
@@ -33,6 +36,7 @@ export {
   type ProviderUsageViewModel,
 } from "./lib/view-model";
 export { useProviderUsage, type ProviderUsageState } from "./hooks/use-provider-usage";
+export { useProviderProxy, type ProviderProxyConnection } from "./hooks/use-provider-proxy";
 export { useProviderUsagePreferences } from "./hooks/use-provider-usage-preferences";
 export {
   useProviderUsageStream,

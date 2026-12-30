@@ -1,6 +1,7 @@
 // Suite: Provider usage view model
 // Invariant: The daemon envelope maps to truthful presentation — quota that is left with its tone,
-// the limit of the period per row, groups with their available count, the menu bar reading,
+// the limit of the period per row, groups with their available count, the menu bar reading, one row
+// for each account of the provider proxy with the daemon's own counts and the state of the proxy,
 // native-unit money, client-derived reset text, reset windows on one axis, status reasons with only
 // the actions the host can honor, and the popover-open refresh set.
 // Boundary IN: pure lib, fed `_dx.md`-shaped fixtures.
@@ -22,7 +23,19 @@ import {
   usageTray,
   usageWindow,
 } from "../../mocks/fixtures";
+import {
+  claudePoolTarget,
+  codexPoolTarget,
+  hiddenUsageEnvelope,
+  mixedUsageEnvelope,
+  offlineUsageEnvelope,
+  poolAccount,
+  pooledTarget,
+  pooledUsageEnvelope,
+  unreadPool,
+} from "../../mocks/proxy-fixtures";
 import type { ProviderUsageTarget } from "../../types";
+import { describeProviderUsageRow } from "../account-status";
 import {
   formatAmount,
   formatAmountLeft,
@@ -32,6 +45,7 @@ import {
   formatResetWait,
   formatResetsIn,
 } from "../format";
+import { buildProviderUsageGroups, filterProviderUsageGroups, providerUsageTabs } from "../groups";
 import {
   distinctLimitName,
   formatRemaining,
@@ -45,15 +59,14 @@ import {
 } from "../limits";
 import { axisShare, buildResetAxis, resetWindowsOnAxis } from "../reset-axis";
 import { describeProviderUsageStatus } from "../status";
+import { selectTrayCount, selectTrayReading, unreadablePinId, warnsInTray } from "../tray";
 import {
-  buildProviderUsageGroups,
   buildProviderUsageViewModel,
   countProviderUsageAttention,
-  filterProviderUsageGroups,
   hasProviderUsageTargets,
   providerUsageRowNames,
+  rowLimit,
   rowMoney,
-  selectTrayReading,
   targetsNeedingOpenRefresh,
 } from "../view-model";
 
@@ -616,6 +629,301 @@ describe("menu bar reading (UT-026)", () => {
 
   it("Should show no number when no window is known (UT-051)", () => {
     expect(selectTrayReading(viewModelOf([balanceTarget(NOW)]), null)).toBeNull();
+  });
+});
+
+describe("accounts of the provider proxy (UT-025)", () => {
+  const pooled = buildProviderUsageViewModel(pooledUsageEnvelope({}, NOW));
+  const mixed = buildProviderUsageViewModel(mixedUsageEnvelope(NOW));
+  const offline = buildProviderUsageViewModel(offlineUsageEnvelope(NOW));
+  const groupsOf = (
+    viewModel: typeof mixed,
+    options: Partial<Parameters<typeof buildProviderUsageGroups>[1]> = {}
+  ) =>
+    buildProviderUsageGroups(viewModel.rows, {
+      ...BY_WEEK,
+      beside: viewModel.proxy !== null,
+      ...options,
+    });
+  const accountOf = (viewModel: typeof mixed, id: string) => {
+    const row = viewModel.rows.find(entry => entry.id === id);
+    if (!row) throw new Error(`no row for ${id}`);
+    return row;
+  };
+  const words = (viewModel: typeof mixed, id: string) =>
+    describeProviderUsageRow(accountOf(viewModel, id), { now: NOW, isMacHost: true, locale: "en" });
+
+  it("Should show one row for each account, with its own numbers and never the window of the pool", () => {
+    expect(pooled.rows.map(row => row.id)).toEqual([
+      "acc_mira",
+      "acc_noor",
+      "acc_theo",
+      "acc_ines",
+      "acc_omar",
+      "acc_lena",
+      "acc_ravi",
+      "acc_june",
+    ]);
+    expect(accountOf(pooled, "acc_mira")).toMatchObject({
+      providerId: "claude",
+      login: "mira@studio.example",
+      plan: "Max 20x",
+      tightest: { id: "weekly_opus", remaining: 8 },
+    });
+    expect(pooled.rows.flatMap(row => row.limits.map(limit => limit.id))).not.toContain("pool");
+  });
+
+  it("Should keep the fraction of an almost empty account and an unknown number apart", () => {
+    const week = rowLimit(accountOf(pooled, "acc_noor"), "week");
+    expect(week && formatRemaining(week.remaining, "en")).toBe("<1%");
+    const unknown = pooledTarget({
+      provider_id: "claude",
+      provider_name: "Claude",
+      pool: { state: "open", accounts_total: 1, accounts_available: 1, reopens_at: null },
+      accounts: [
+        poolAccount({
+          id: "acc_unknown",
+          label: "sana@studio.example",
+          windows: [usageWindow({ id: "weekly", label: "Weekly", kind: "weekly" })],
+        }),
+      ],
+    });
+    const limit = rowLimit(accountOf(viewModelOf([unknown]), "acc_unknown"), "week");
+    expect(limit?.remaining).toBeNull();
+    expect(selectTrayReading(viewModelOf([unknown]), "acc_unknown")).toBeNull();
+  });
+
+  it("Should not lend an account the limit of another period, as a direct sign-in does", () => {
+    const june = accountOf(pooled, "acc_june");
+    expect(rowLimit(june, "session")).toMatchObject({ id: "session" });
+    expect(rowLimit(june, "week")).toBeNull();
+    const direct = codexOkTarget(NOW);
+    direct.windows = direct.windows.filter(window => window.id === "session");
+    const [row] = viewModelOf([direct]).rows;
+    expect(row && rowLimit(row, "week")).toMatchObject({ id: "session" });
+  });
+
+  it("Should count the accounts as the daemon does, and give its next return", () => {
+    expect(groupsOf(pooled)).toMatchObject([
+      { family: "claude", available: 3, total: 4, returnsAt: null, direct: false },
+      { family: "codex", available: 0, total: 2, returnsAt: NOW + 73 * MINUTE },
+    ]);
+  });
+
+  it("Should list the accounts first, mark the direct sign-ins, and give a provider one tab", () => {
+    const groups = groupsOf(mixed);
+    expect(groups.map(({ name, direct, rows }) => [name, direct, rows.length])).toEqual([
+      ["Claude", false, 6],
+      ["Codex", false, 2],
+      ["Claude", true, 1],
+      ["OpenRouter", true, 1],
+    ]);
+    expect(new Set(groups.map(group => group.key)).size).toBe(groups.length);
+    expect(providerUsageTabs(groups)).toEqual([
+      { family: "claude", name: "Claude", count: 7 },
+      { family: "codex", name: "Codex", count: 2 },
+      { family: "openrouter", name: "OpenRouter", count: 1 },
+    ]);
+    const direct = viewModelOf([claudeOkTarget(NOW)]);
+    expect(direct.proxy).toBeNull();
+    expect(groupsOf(direct)).toMatchObject([{ direct: false, available: 1, total: 1 }]);
+  });
+
+  it("Should filter, search and order accounts, and keep the daemon's count of the group", () => {
+    const ids = (options: { tab?: string; query?: string; hidden?: boolean }) =>
+      filterProviderUsageGroups(groupsOf(mixed), {
+        tab: options.tab ?? "all",
+        query: options.query ?? "",
+        names: providerUsageRowNames(mixed.rows, options.hidden ?? false),
+      }).flatMap(group => group.rows.map(row => row.id));
+    expect(ids({ tab: "codex" })).toEqual(["acc_ravi", "acc_june"]);
+    expect(ids({ query: "NOOR@" })).toEqual(["acc_noor"]);
+    expect(ids({ query: "noor@", hidden: true })).toEqual([]);
+    expect(ids({ query: "claude 2", hidden: true })).toEqual(["acc_noor"]);
+    const [found] = filterProviderUsageGroups(groupsOf(mixed), {
+      tab: "all",
+      query: "noor@",
+      names: providerUsageRowNames(mixed.rows, false),
+    });
+    expect(found).toMatchObject({ available: 3, total: 4 });
+
+    const [sorted] = groupsOf(pooled, { byNextReset: true, pinnedId: "acc_lena" });
+    // The pinned account leads; the ones without a weekly reset come last.
+    expect(sorted?.rows.map(row => row.id)).toEqual([
+      "acc_lena",
+      "acc_noor",
+      "acc_theo",
+      "acc_mira",
+      "acc_ines",
+      "acc_omar",
+    ]);
+  });
+
+  it("Should number every account of a provider while names are hidden", () => {
+    const names = providerUsageRowNames(mixed.rows, true);
+    expect([...names.values()]).toEqual([
+      "Claude 1",
+      "Claude 2",
+      "Claude 3",
+      "Claude 4",
+      "Claude 5",
+      "Claude 6",
+      "Claude 7",
+      "Codex 1",
+      "Codex 2",
+      "OpenRouter",
+    ]);
+  });
+
+  it("Should say what the proxy says about each account", () => {
+    expect(words(pooled, "acc_mira")).toBeNull();
+    expect(words(pooled, "acc_theo")).toMatchObject({ warn: false, text: "Back in 41m" });
+    expect(words(pooled, "acc_june")).toMatchObject({ warn: false, text: "No return time" });
+    expect(words(pooled, "acc_ines")).toMatchObject({
+      warn: true,
+      text: "Last reading failed",
+      note: "Claude did not answer the usage request",
+    });
+    expect(words(pooled, "acc_omar")).toMatchObject({
+      warn: true,
+      text: "Sign in again in the proxy",
+    });
+    expect(words(pooled, "acc_lena")).toMatchObject({ warn: false, text: "Off in the proxy" });
+    // One account that fails keeps its last numbers, and the others keep their color.
+    expect(accountOf(pooled, "acc_ines").stale).toBe(true);
+    expect(accountOf(pooled, "acc_mira").stale).toBe(false);
+    expect(countProviderUsageAttention(pooled.rows)).toBe(2);
+  });
+
+  it("Should describe an account in the operator's language", () => {
+    const describeIn = (id: string) =>
+      describeProviderUsageRow(accountOf(pooled, id), {
+        now: NOW,
+        isMacHost: true,
+        locale: "pt-BR",
+      })?.text;
+    expect(describeIn("acc_theo")).toBe("Volta em 41 min");
+    expect(describeIn("acc_omar")).toBe("Entre novamente no proxy");
+    expect(describeIn("acc_lena")).toBe("Desativada no proxy");
+  });
+
+  it("Should count manual resets apart from money", () => {
+    const mira = accountOf(pooled, "acc_mira");
+    expect(rowMoney(mira, "en")).toBe("$12.40 spent");
+    const [balance] = mira.target.balances;
+    expect(balance).toMatchObject({ id: "manual_resets", remaining: { value: "1" } });
+  });
+
+  it("Should say once that the proxy is offline, and keep the last numbers and counts", () => {
+    expect(offline.proxy).toMatchObject({ state: "offline", readAt: NOW - 3 * MINUTE });
+    expect(offline.rows.map(row => row.id)).toEqual(mixed.rows.map(row => row.id));
+    expect(accountOf(offline, "acc_mira")).toMatchObject({
+      stale: true,
+      tightest: { remaining: 8 },
+    });
+    // The notice has the reason, so no account repeats it. A direct sign-in is not affected.
+    expect(words(offline, "acc_ines")).toBeNull();
+    expect(accountOf(offline, "claude-work").stale).toBe(false);
+    expect(groupsOf(offline)[0]).toMatchObject({ available: 3, total: 4 });
+  });
+
+  it("Should claim nothing about a proxy that it never read", () => {
+    const targets = [claudePoolTarget(NOW), codexPoolTarget(NOW)];
+    const unread = viewModelOf(targets.map(target => unreadPool(target, "offline")));
+    expect(unread).toMatchObject({
+      rows: [],
+      proxy: { state: "offline", pools: [], readAt: null },
+    });
+    expect(selectTrayCount(unread.proxy)).toBeNull();
+    expect(hasProviderUsageTargets(unread)).toBe(true);
+  });
+
+  it.each(["no-key", "key-refused"] as const)(
+    "Should hide the accounts, and only them, while the daemon cannot read them (%s)",
+    kind => {
+      const hidden = buildProviderUsageViewModel(hiddenUsageEnvelope(kind, NOW));
+      expect(hidden.proxy).toMatchObject({
+        state: "hidden",
+        pools: [],
+        providers: [
+          { id: "claude", name: "Claude" },
+          { id: "codex", name: "Codex" },
+        ],
+      });
+      expect(hidden.proxy?.message).toMatch(/management key/);
+      expect(hidden.rows.map(row => row.id)).toEqual(["claude-work", "openrouter"]);
+      expect(selectTrayCount(hidden.proxy)).toBeNull();
+      expect(warnsInTray(hidden, null)).toBe(false);
+    }
+  );
+
+  it("Should say that the proxy has no account of a provider", () => {
+    const viewModel = viewModelOf([
+      pooledTarget({
+        provider_id: "codex",
+        provider_name: "Codex",
+        pool: { state: "no_account", accounts_total: 0, accounts_available: 0, reopens_at: null },
+        accounts: [],
+      }),
+    ]);
+    expect(viewModel.rows).toMatchObject([{ id: "codex", readable: false }]);
+    expect(words(viewModel, "codex")).toMatchObject({ text: "No account in the proxy" });
+  });
+
+  it("Should count 1 and 50 accounts", () => {
+    const many = (total: number) =>
+      viewModelOf([
+        pooledTarget({
+          provider_id: "claude",
+          provider_name: "Claude",
+          pool: {
+            state: "open",
+            accounts_total: total,
+            accounts_available: total,
+            reopens_at: null,
+          },
+          accounts: Array.from({ length: total }, (_, index) =>
+            poolAccount({ id: `acc_${index}`, label: `person-${index}@studio.example` })
+          ),
+        }),
+      ]);
+    for (const total of [1, 50]) {
+      const viewModel = many(total);
+      expect(viewModel.rows).toHaveLength(total);
+      expect(selectTrayCount(viewModel.proxy)).toEqual({ available: total, total });
+      expect(groupsOf(viewModel)).toHaveLength(1);
+    }
+  });
+});
+
+describe("menu bar count (UT-025)", () => {
+  const pooled = buildProviderUsageViewModel(
+    pooledUsageEnvelope({ tray: usageTray({ provider_id: "claude", window_id: "pool" }, NOW) }, NOW)
+  );
+
+  it("Should count the accounts of every pool in place of the lowest limit", () => {
+    expect(selectTrayReading(pooled, null)).toBeNull();
+    expect(selectTrayCount(pooled.proxy)).toEqual({ available: 3, total: 6 });
+    expect(selectTrayCount(viewModelOf([codexOkTarget(NOW)]).proxy)).toBeNull();
+  });
+
+  it("Should warn for a provider without an available account or a proxy that is offline", () => {
+    expect(warnsInTray(pooled, null)).toBe(true);
+    expect(warnsInTray(viewModelOf([claudePoolTarget(NOW)]), null)).toBe(false);
+    expect(warnsInTray(buildProviderUsageViewModel(offlineUsageEnvelope(NOW)), null)).toBe(true);
+  });
+
+  it("Should show the pinned account, and the count again when the account leaves", () => {
+    expect(selectTrayReading(pooled, "acc_mira")).toMatchObject({
+      row: { id: "acc_mira" },
+      limit: { id: "weekly", remaining: 39 },
+      pinned: true,
+    });
+    // An account without a weekly limit shows its lowest one.
+    expect(selectTrayReading(pooled, "acc_june")).toMatchObject({ limit: { id: "session" } });
+    expect(selectTrayReading(pooled, "acc_gone")).toBeNull();
+    // An account always opens, so its pin leaves from there and not from the options menu.
+    expect(unreadablePinId(pooled.rows, "acc_omar")).toBeNull();
   });
 });
 

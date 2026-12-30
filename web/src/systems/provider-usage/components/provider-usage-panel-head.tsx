@@ -31,8 +31,8 @@ import {
 } from "@compozy/ui";
 
 import type { ProviderUsagePanelModel } from "../hooks/use-provider-usage-panel-model";
+import { PROVIDER_USAGE_ALL_TAB } from "../lib/groups";
 import { sessionPeriodName, type ProviderUsagePeriod } from "../lib/limits";
-import { PROVIDER_USAGE_ALL_TAB } from "../lib/view-model";
 
 function HeadButton({
   label,
@@ -108,7 +108,9 @@ function PanelMenu({
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={onOpenSettings}>
               <Icon as={Settings} />
-              {m.web_core_usage_settings({}, { locale })}
+              {model.proxy
+                ? m.web_core_usage_proxy_settings({}, { locale })
+                : m.web_core_usage_settings({}, { locale })}
             </DropdownMenuItem>
           </>
         ) : null}
@@ -267,16 +269,16 @@ export function ProviderUsageTabs({ model }: { model: ProviderUsagePanelModel })
         <TabsTrigger count={model.total} value={PROVIDER_USAGE_ALL_TAB}>
           {m.web_core_usage_all({}, { locale })}
         </TabsTrigger>
-        {model.groups.map(group => (
-          <TabsTrigger count={group.rows.length} key={group.family} value={group.family}>
+        {model.tabs.map(({ family, name, count }) => (
+          <TabsTrigger count={count} key={family} value={family}>
             <span className="flex items-center gap-1.5">
               <KindIcon
                 aria-hidden="true"
-                kind={group.family}
+                kind={family}
                 registry={providerKindIconRegistry}
                 tone="default"
               />
-              {group.name}
+              {name}
             </span>
           </TabsTrigger>
         ))}

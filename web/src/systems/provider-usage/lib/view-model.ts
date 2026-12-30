@@ -1,12 +1,16 @@
 import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_core";
-import type { ProviderUsageEnvelope, ProviderUsageTarget, ProviderUsageTraySignal } from "../types";
+import type {
+  ProviderUsageEnvelope,
+  ProviderUsagePoolAccount,
+  ProviderUsagePoolAccountState,
+  ProviderUsageTarget,
+  ProviderUsageTraySignal,
+} from "../types";
 
 import { formatAmount, formatAmountLeft, formatPlan, isOlderThan, parseTime } from "./format";
 import {
-  hasKnownRemaining,
   limitForPeriod,
-  remainingPercent,
   targetLimits,
   tightestLimit,
   type KnownProviderUsageLimit,
@@ -15,9 +19,19 @@ import {
 } from "./limits";
 import { needsProviderUsageAttention, showsUsageData } from "./status";
 
-/** One sign-in: a provider, or a configured second login of it. */
+/** What the proxy says about one of its accounts. */
+export interface ProviderUsageProxyAccount {
+  state: ProviderUsagePoolAccountState;
+  /** When a waiting account returns; `null` when the proxy gives no time. */
+  returnsAt: number | null;
+  /** Why the last reading of this account failed, in the provider's words or empty; `null` while
+   * it did not fail. */
+  failure: string | null;
+}
+
+/** One sign-in: a provider, a configured second login of it, or one account of the proxy. */
 export interface ProviderUsageRowModel {
-  /** Stable across reads. A direct sign-in is its provider; an alias keeps its own ID. */
+  /** Stable across reads. A direct sign-in is its provider; an alias or account has its own ID. */
   id: string;
   providerId: string;
   /** The provider whose usage this sign-in reads: its group, tab and mark. */
@@ -28,13 +42,44 @@ export interface ProviderUsageRowModel {
   /** The configured name of a second login, such as "Claude Work". */
   alias: string | null;
   plan: string;
+  /** The reading behind the row. An account of the proxy has the target of its provider here, with
+   * the numbers of that account. */
   target: ProviderUsageTarget;
+  /** Set for an account of the proxy; `null` for a direct sign-in. */
+  account: ProviderUsageProxyAccount | null;
+  /** The provider uses the proxy, not its own sign-in. */
+  proxied: boolean;
+  /** The row has content to open: numbers, or the state of an account. */
+  readable: boolean;
   /** Every limit, while the target has numbers to show. */
   limits: ProviderUsageLimit[];
   /** The limit that ends first. */
   tightest: KnownProviderUsageLimit | null;
   /** The last reading failed; the numbers are from an earlier one. */
   stale: boolean;
+}
+
+/** How many accounts of one provider can work now, as the daemon counts them. */
+export interface ProviderUsagePoolCount {
+  family: string;
+  name: string;
+  available: number;
+  /** The accounts that are signed in and on. */
+  total: number;
+  /** The next return, while no account is available. */
+  returnsAt: number | null;
+}
+
+export interface ProviderUsageProxyModel {
+  /** `hidden`: sessions use the proxy, but CompozyOS cannot read its accounts. */
+  state: "connected" | "offline" | "hidden";
+  /** The daemon's reason, while the proxy is not connected. */
+  message: string | null;
+  /** The oldest reading behind the numbers of its accounts. */
+  readAt: number | null;
+  pools: ProviderUsagePoolCount[];
+  /** The providers that use it, also while their accounts are hidden. */
+  providers: Array<{ id: string; name: string }>;
 }
 
 export interface ProviderUsageViewModel {
@@ -44,17 +89,26 @@ export interface ProviderUsageViewModel {
   /** The daemon runs on macOS, where Claude Keychain consent exists. */
   keychainSupported: boolean;
   tray: ProviderUsageTraySignal | null;
-  /** Ordered as the daemon returns them (provider catalog order). */
+  /** Ordered as the daemon returns them: provider catalog order, then the order of the proxy. */
   rows: ProviderUsageRowModel[];
+  /** `null` while no provider uses the proxy. */
+  proxy: ProviderUsageProxyModel | null;
   /** The oldest reading behind the numbers on screen: what "Updated 11:21" claims. */
   readAt: number | null;
+}
+
+function isProxied(target: ProviderUsageTarget): boolean {
+  return Boolean(target.pool) || target.source?.kind === "provider_proxy";
 }
 
 export function toProviderUsageRow(
   target: ProviderUsageTarget,
   familyName: string = target.provider_name
 ): ProviderUsageRowModel {
-  const limits = showsUsageData(target) ? targetLimits(target) : [];
+  const proxied = isProxied(target);
+  // The one window of a pool counts accounts; it is not a limit of a sign-in.
+  const readable = showsUsageData(target) && !proxied;
+  const limits = readable ? targetLimits(target) : [];
   const family = target.collector_id || target.provider_id;
   return {
     id: target.provider_id,
@@ -65,37 +119,156 @@ export function toProviderUsageRow(
     alias: family === target.provider_id ? null : target.provider_name,
     plan: target.account?.plan ? formatPlan(target.account.plan) : "",
     target,
+    account: null,
+    proxied,
+    readable,
     limits,
     tightest: tightestLimit(limits),
     stale: target.status === "stale",
   };
 }
 
-function oldestReading(targets: readonly ProviderUsageTarget[]): number | null {
-  const of = (status: ProviderUsageTarget["status"]) =>
-    targets.flatMap(target =>
-      target.status === status ? (parseTime(target.measured_at) ?? []) : []
+/** One account of a pool, as the reading of its provider with the numbers of the account. */
+function toAccountRow(
+  pool: ProviderUsageTarget,
+  account: ProviderUsagePoolAccount,
+  proxyAnswers: boolean
+): ProviderUsageRowModel {
+  const read = account.state === "available" || account.state === "waiting";
+  // While the proxy is offline its notice says so once, for every account.
+  const failed = proxyAnswers && read && (account.error !== null || pool.status === "stale");
+  const target: ProviderUsageTarget = {
+    ...pool,
+    status: pool.status === "stale" || account.error ? "stale" : "ok",
+    account: { label: account.label, plan: account.plan },
+    windows: account.windows,
+    balances: account.balances,
+    spend_caps: account.spend_caps,
+    measured_at: account.measured_at,
+    refreshing: pool.refreshing && read,
+    error: account.error,
+  };
+  const limits = targetLimits(target);
+  return {
+    id: account.id,
+    providerId: pool.provider_id,
+    family: pool.provider_id,
+    familyName: pool.provider_name,
+    login: account.label.trim() || null,
+    alias: null,
+    plan: account.plan ? formatPlan(account.plan) : "",
+    target,
+    account: {
+      state: account.state,
+      returnsAt: account.state === "waiting" ? parseTime(account.available_at) : null,
+      failure: failed ? ((account.error ?? pool.error)?.message.trim() ?? "") : null,
+    },
+    proxied: true,
+    readable: true,
+    limits,
+    tightest: tightestLimit(limits),
+    stale: target.status === "stale",
+  };
+}
+
+type ProxyState = ProviderUsageProxyModel["state"];
+
+/** The daemon gives one reason to every provider of a proxy that it cannot read. */
+function proxyState(targets: readonly ProviderUsageTarget[]): ProxyState {
+  if (targets.some(({ error }) => error?.action === "configure")) return "hidden";
+  return targets.some(({ error }) => error?.code === "network_error") ? "offline" : "connected";
+}
+
+/** The daemon's own count of the accounts of one provider. */
+export function poolCount({
+  provider_id,
+  provider_name,
+  pool,
+}: ProviderUsageTarget): ProviderUsagePoolCount {
+  const available = pool?.accounts_available ?? 0;
+  return {
+    family: provider_id,
+    name: provider_name,
+    available,
+    total: pool?.accounts_total ?? 0,
+    returnsAt: available === 0 ? parseTime(pool?.reopens_at) : null,
+  };
+}
+
+function poolRows(target: ProviderUsageTarget, state: ProxyState): ProviderUsageRowModel[] {
+  if (state === "hidden") return [];
+  const accounts = target.accounts ?? [];
+  if (accounts.length > 0) {
+    return accounts.map(account => toAccountRow(target, account, state === "connected"));
+  }
+  return state === "offline" ? [] : [toProviderUsageRow(target)];
+}
+
+function oldestReading(
+  rows: readonly ProviderUsageRowModel[],
+  failed: (row: ProviderUsageRowModel) => boolean = row => row.stale
+): number | null {
+  const of = (wanted: boolean) =>
+    rows.flatMap(row =>
+      row.readable && failed(row) === wanted ? (parseTime(row.target.measured_at) ?? []) : []
     );
   // A failed reading says so in its own row; it does not make the others look old.
-  const fresh = of("ok");
-  const times = fresh.length > 0 ? fresh : of("stale");
+  const fresh = of(false);
+  const times = fresh.length > 0 ? fresh : of(true);
   return times.length > 0 ? Math.min(...times) : null;
+}
+
+function toProxyModel(
+  targets: readonly ProviderUsageTarget[],
+  state: ProxyState,
+  rows: readonly ProviderUsageRowModel[]
+): ProviderUsageProxyModel | null {
+  if (targets.length === 0) return null;
+  const failed = targets.find(({ error }) =>
+    state === "hidden" ? error?.action === "configure" : error?.code === "network_error"
+  );
+  return {
+    state,
+    message: state === "connected" ? null : failed?.error?.message.trim() || null,
+    // Every account is old while the proxy is offline: only its own error makes one a failed one.
+    readAt: oldestReading(
+      rows.filter(row => row.proxied),
+      row => row.target.error !== null
+    ),
+    // Without a reading there is no count to claim.
+    pools:
+      state === "hidden"
+        ? []
+        : targets.flatMap(target =>
+            target.pool && target.pool.state !== "unknown" ? [poolCount(target)] : []
+          ),
+    providers: targets.map(({ provider_id, provider_name }) => ({
+      id: provider_id,
+      name: provider_name,
+    })),
+  };
 }
 
 export function buildProviderUsageViewModel(
   envelope: ProviderUsageEnvelope
 ): ProviderUsageViewModel {
   const names = new Map(envelope.targets.map(target => [target.provider_id, target.provider_name]));
+  const proxied = envelope.targets.filter(isProxied);
+  const state = proxyState(proxied);
+  const rows = envelope.targets.flatMap(target =>
+    isProxied(target)
+      ? poolRows(target, state)
+      : [toProviderUsageRow(target, names.get(target.collector_id || target.provider_id))]
+  );
   return {
     profileId: envelope.profile_id,
     revision: envelope.revision,
     enabled: envelope.enabled,
     keychainSupported: envelope.keychain_supported,
     tray: envelope.tray,
-    rows: envelope.targets.map(target =>
-      toProviderUsageRow(target, names.get(target.collector_id || target.provider_id))
-    ),
-    readAt: oldestReading(envelope.targets),
+    rows,
+    proxy: toProxyModel(proxied, state, rows),
+    readAt: oldestReading(rows),
   };
 }
 
@@ -118,9 +291,14 @@ export function quietGroupLabel(count: number, locale: Locale = getLocale()): st
     : m.web_core_no_usage_many({ count: count.toLocaleString(locale) }, { locale });
 }
 
+/** The profile has a provider that Usage can speak about, also while its accounts are hidden. */
+export function listsProviderUsage({ rows, proxy }: ProviderUsageViewModel): boolean {
+  return rows.length > 0 || proxy !== null;
+}
+
 /** The tray control exists only while the feature is on and the profile has a target. */
 export function hasProviderUsageTargets(viewModel: ProviderUsageViewModel | null): boolean {
-  return viewModel !== null && viewModel.enabled && viewModel.rows.length > 0;
+  return viewModel !== null && viewModel.enabled && listsProviderUsage(viewModel);
 }
 
 /** What a sign-in is called where its login does not fit. */
@@ -138,17 +316,35 @@ export function providerUsageRowNames(
     rows.map(row => {
       const index = (seen.get(row.family) ?? 0) + 1;
       seen.set(row.family, index);
-      // Without a login the name is already the configured one: there is nothing to hide.
-      if (row.login === null) return [row.id, signInName(row)];
-      return [row.id, hidden ? `${row.familyName} ${index}` : row.login];
+      const numbered = `${row.familyName} ${index}`;
+      // Without a login the name is already the configured one: there is nothing to hide. Accounts
+      // of the proxy have no configured name, so their number tells them apart.
+      if (row.login === null) return [row.id, row.account ? numbered : signInName(row)];
+      return [row.id, hidden ? numbered : row.login];
     })
   );
 }
 
+/** The balance that counts the resets an account can still ask for: a number, not money. */
+export const MANUAL_RESETS_BALANCE_ID = "manual_resets";
+
+/**
+ * The limit a row shows for a period. A direct sign-in without that period shows its own one; an
+ * account of the proxy says that it has none, so its group stays comparable.
+ */
+export function rowLimit(
+  { account, limits }: ProviderUsageRowModel,
+  period: ProviderUsagePeriod
+): ProviderUsageLimit | null {
+  return account
+    ? (limits.find(limit => limit.period === period) ?? null)
+    : limitForPeriod(limits, period);
+}
+
 /** The money of a row without a percent: its first balance, or what it spent. */
 export function rowMoney(row: ProviderUsageRowModel, locale: Locale = getLocale()): string | null {
-  if (!showsUsageData(row.target)) return null;
-  const [balance] = row.target.balances;
+  if (!row.readable) return null;
+  const balance = row.target.balances.find(({ id }) => id !== MANUAL_RESETS_BALANCE_ID);
   if (balance) return formatAmountLeft(balance.remaining, locale);
   const [cap] = row.target.spend_caps;
   return cap
@@ -156,157 +352,12 @@ export function rowMoney(row: ProviderUsageRowModel, locale: Locale = getLocale(
     : null;
 }
 
-/** When limits that apply together let work continue: undefined now, null at an unknown time. */
-function limitsReturnAt(limits: readonly ProviderUsageLimit[]): number | null | undefined {
-  const empty = limits.filter(limit => limit.remaining === 0);
-  if (empty.length === 0) return undefined;
-  const resets = empty.map(limit => limit.resetsAt);
-  return resets.includes(null) ? null : Math.max(...resets.flatMap(at => at ?? []));
-}
-
-/**
- * A sign-in works until a limit of the whole sign-in is empty; one model's limit does not stop it.
- * A sign-in that has limits only for models works while one model works, and returns with the first.
- */
-function returnsAt(row: ProviderUsageRowModel): number | null | undefined {
-  const whole = row.limits.filter(limit => limit.scope === "");
-  if (whole.length > 0) return limitsReturnAt(whole);
-  const waits = [...new Set(row.limits.map(limit => limit.scope))].map(scope =>
-    limitsReturnAt(row.limits.filter(limit => limit.scope === scope))
-  );
-  if (waits.length === 0 || waits.includes(undefined)) return undefined;
-  const known = waits.flatMap(wait => wait ?? []);
-  return known.length > 0 ? Math.min(...known) : null;
-}
-
-export interface ProviderUsageGroup {
-  family: string;
-  name: string;
-  rows: ProviderUsageRowModel[];
-  /** No row of the group can be read, so there is no count to claim. */
-  unreadable: boolean;
-  available: number;
-  total: number;
-  /** The earliest known return, while no sign-in is available. */
-  returnsAt: number | null;
-}
-
-export interface ProviderUsageGroupOptions {
-  period: ProviderUsagePeriod;
-  byNextReset: boolean;
-  pinnedId: string | null;
-}
-
-/** Groups in daemon order; in a group the pinned row leads, then daemon order or the next reset. */
-export function buildProviderUsageGroups(
-  rows: readonly ProviderUsageRowModel[],
-  { period, byNextReset, pinnedId }: ProviderUsageGroupOptions
-): ProviderUsageGroup[] {
-  const resetOf = (row: ProviderUsageRowModel) =>
-    limitForPeriod(row.limits, period)?.resetsAt ?? Number.POSITIVE_INFINITY;
-  const families = new Map<string, ProviderUsageRowModel[]>();
-  for (const row of rows) {
-    const group = families.get(row.family);
-    if (group) group.push(row);
-    else families.set(row.family, [row]);
-  }
-  return [...families].map(([family, group]) => {
-    const readable = group.filter(row => showsUsageData(row.target));
-    const waits = readable.map(returnsAt);
-    const available = waits.filter(wait => wait === undefined).length;
-    const known = waits.flatMap(wait => wait ?? []);
-    return {
-      family,
-      name: group[0]?.familyName ?? family,
-      rows: [...group].sort((left, right) => {
-        if (left.id === pinnedId) return -1;
-        if (right.id === pinnedId) return 1;
-        if (!byNextReset) return 0;
-        const a = resetOf(left);
-        const b = resetOf(right);
-        return a === b ? 0 : a - b;
-      }),
-      unreadable: readable.length === 0,
-      available,
-      total: group.length,
-      returnsAt: available === 0 && known.length > 0 ? Math.min(...known) : null,
-    };
-  });
-}
-
-/** Search over what a row shows: its name, configured name, plan and provider. */
-export function matchesProviderUsageQuery(
-  row: ProviderUsageRowModel,
-  name: string,
-  query: string
-): boolean {
-  const needle = query.trim().toLowerCase();
-  if (needle === "") return true;
-  return [name, row.alias ?? "", row.plan, row.familyName].some(text =>
-    text.toLowerCase().includes(needle)
-  );
-}
-
-/** Keeps the rows of one tab and search; a group keeps its own count, not the count of the result. */
-export function filterProviderUsageGroups(
-  groups: readonly ProviderUsageGroup[],
-  { tab, query, names }: { tab: string; query: string; names: ReadonlyMap<string, string> }
-): ProviderUsageGroup[] {
-  return groups.flatMap(group => {
-    if (tab !== PROVIDER_USAGE_ALL_TAB && group.family !== tab) return [];
-    const rows = group.rows.filter(row =>
-      matchesProviderUsageQuery(row, names.get(row.id) ?? "", query)
-    );
-    return rows.length > 0 ? [{ ...group, rows }] : [];
-  });
-}
-
-export const PROVIDER_USAGE_ALL_TAB = "all";
-
 export function countProviderUsageAttention(rows: readonly ProviderUsageRowModel[]): number {
-  return rows.filter(row => needsProviderUsageAttention(row.target)).length;
-}
-
-/** The sign-in and limit the menu bar item shows. */
-export interface ProviderUsageTrayReading {
-  row: ProviderUsageRowModel;
-  limit: KnownProviderUsageLimit;
-  pinned: boolean;
-}
-
-/** The pinned sign-in while its row cannot open, so its detail cannot offer Unpin. */
-export function unreadablePinId(
-  rows: readonly ProviderUsageRowModel[],
-  pinnedId: string | null
-): string | null {
-  const pinned = rows.find(row => row.id === pinnedId);
-  return pinned && !showsUsageData(pinned.target) ? pinned.id : null;
-}
-
-function pinnedLimit(row: ProviderUsageRowModel): KnownProviderUsageLimit | null {
-  const weekly = row.limits.find(limit => limit.period === "week");
-  return weekly && hasKnownRemaining(weekly) ? weekly : row.tightest;
-}
-
-/**
- * The pinned sign-in's weekly limit (its tightest one when it has none), else the limit the daemon
- * says ends first. A pin whose row is gone, or has no number, does not hold the item.
- */
-export function selectTrayReading(
-  viewModel: ProviderUsageViewModel,
-  pinnedId: string | null
-): ProviderUsageTrayReading | null {
-  const pinned = viewModel.rows.find(row => row.id === pinnedId);
-  const limit = pinned ? pinnedLimit(pinned) : null;
-  if (pinned && limit) return { row: pinned, limit, pinned: true };
-  const { tray } = viewModel;
-  const row = tray && viewModel.rows.find(entry => entry.providerId === tray.provider_id);
-  if (!row) return null;
-  const signalled = row.limits.find(entry => entry.id === tray.window_id);
-  const remaining = remainingPercent(tray.used_percent);
-  return signalled && remaining !== null
-    ? { row, limit: { ...signalled, remaining }, pinned: false }
-    : null;
+  return rows.filter(({ account, target }) =>
+    account
+      ? account.state === "needs_sign_in" || account.failure !== null
+      : needsProviderUsageAttention(target)
+  ).length;
 }
 
 export const PROVIDER_USAGE_OPEN_MAX_AGE_SECONDS = 60;

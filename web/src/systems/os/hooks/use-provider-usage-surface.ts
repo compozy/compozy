@@ -1,10 +1,12 @@
 import { useProfileReadScope } from "@/systems/profiles";
 import {
   hasProviderUsageTargets,
+  useProviderProxy,
   useProviderUsage,
   useProviderUsageActions,
   useProviderUsageOpenRefresh,
   useProviderUsageStream,
+  type ProviderProxyConnection,
   type ProviderUsageActions,
   type ProviderUsageState,
 } from "@/systems/provider-usage";
@@ -25,10 +27,13 @@ export interface ProviderUsageSurfaceModel extends ProviderUsageHost {
    */
   trayVisible: boolean;
   actions: ProviderUsageActions;
+  /** The provider proxy behind the pooled accounts. */
+  connection: ProviderProxyConnection;
   /** Popover open: a background refresh for rows older than 60 s. */
   openRefresh: () => void;
   openUsage: () => void;
   openSettings: () => void;
+  openProxySettings: () => void;
 }
 
 /**
@@ -49,7 +54,10 @@ export function useProviderUsageSurface(): ProviderUsageSurfaceModel {
     allowKeychain,
     configure: openSettings,
   });
-  const openRefresh = useProviderUsageOpenRefresh(profile);
+  const refreshOld = useProviderUsageOpenRefresh(profile);
+  const connection = useProviderProxy(profile, usage.viewModel, {
+    remoteClient: host.remoteClient,
+  });
   return {
     ...host,
     profile,
@@ -57,8 +65,13 @@ export function useProviderUsageSurface(): ProviderUsageSurfaceModel {
     trayVisible:
       hasProviderUsageTargets(usage.viewModel) || (profile.trim() !== "" && usage.loading),
     actions,
-    openRefresh,
+    connection,
+    openRefresh: () => {
+      refreshOld();
+      connection.reread();
+    },
     openUsage: launcher.openUsage,
     openSettings,
+    openProxySettings: () => launcher.openSettingsSection("providers"),
   };
 }

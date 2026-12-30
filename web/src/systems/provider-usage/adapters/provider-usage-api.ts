@@ -2,11 +2,21 @@ import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_core";
 import { apiClient, apiErrorCode, defaultApiErrorMessage } from "@/lib/api-client";
 
-import type { ProviderUsageEnvelope, ProviderUsageRefreshRequest } from "../types";
+import type {
+  ProviderProxyStatus,
+  ProviderUsageEnvelope,
+  ProviderUsageRefreshRequest,
+} from "../types";
 import { ProviderUsageApiError } from "./provider-usage-error";
 
 // Every request of this system lives in this file. Reads and refresh go
 // through the typed client; the stream path feeds the ticketed EventSource.
+
+/**
+ * The names of proxy accounts, complete. Only a local operator gets them: the daemon masks them
+ * for every other reader. "Hide account names" is a choice of the view, not of this read.
+ */
+const ACCOUNT_NAMES = "full";
 
 export const PROVIDER_USAGE_PATH = "/api/provider-usage";
 
@@ -20,7 +30,11 @@ export async function getProviderUsage(
   signal?: AbortSignal
 ): Promise<ProviderUsageEnvelope> {
   return settle(
-    apiClient.GET("/api/provider-usage", { params: { query: { profile } }, signal }),
+    apiClient.GET("/api/provider-usage", {
+      params: { query: { profile, account_names: ACCOUNT_NAMES } },
+      signal,
+    }),
+    isEnvelope,
     signal,
     m.web_core_failed_to_load_provider_usage({}, { locale: getLocale() })
   );
@@ -38,9 +52,10 @@ export async function getProviderUsageProvider(
   }
   return settle(
     apiClient.GET("/api/provider-usage/providers/{provider_id}", {
-      params: { path: { provider_id: id }, query: { profile } },
+      params: { path: { provider_id: id }, query: { profile, account_names: ACCOUNT_NAMES } },
       signal,
     }),
+    isEnvelope,
     signal,
     m.web_core_failed_to_load_usage_for_id({ id }, { locale: getLocale() })
   );
@@ -53,8 +68,29 @@ export async function refreshProviderUsage(
 ): Promise<ProviderUsageEnvelope> {
   return settle(
     apiClient.POST("/api/provider-usage/refresh", { body, signal }),
+    isEnvelope,
     signal,
     m.web_core_couldnt_refresh_provider_usage({}, { locale: getLocale() })
+  );
+}
+
+/** What the daemon knows about the provider proxy. It does not contact the proxy. */
+export async function getProviderProxy(signal?: AbortSignal): Promise<ProviderProxyStatus> {
+  return settle(
+    apiClient.GET("/api/provider-proxy", { signal }),
+    isProxyStatus,
+    signal,
+    m.web_core_usage_proxy_read_failed({}, { locale: getLocale() })
+  );
+}
+
+/** Asks the daemon to contact the provider proxy now. It fails while the proxy does not answer. */
+export async function checkProviderProxy(signal?: AbortSignal): Promise<ProviderProxyStatus> {
+  return settle(
+    apiClient.POST("/api/provider-proxy/check", { signal }),
+    isProxyStatus,
+    signal,
+    m.web_core_usage_proxy_does_not_answer({}, { locale: getLocale() })
   );
 }
 
@@ -64,12 +100,13 @@ interface ClientResult {
   response: Response;
 }
 
-/** Maps a client call to the envelope or a typed error; no answer at all is "unreachable". */
-async function settle(
+/** Maps a client call to its answer or a typed error; no answer at all is "unreachable". */
+async function settle<Answer>(
   request: Promise<ClientResult>,
+  isAnswer: (data: unknown) => data is Answer,
   signal: AbortSignal | undefined,
   fallback: string
-): Promise<ProviderUsageEnvelope> {
+): Promise<Answer> {
   let result: ClientResult;
   try {
     result = await request;
@@ -85,7 +122,7 @@ async function settle(
       errorCode(error)
     );
   }
-  if (!isEnvelope(data)) {
+  if (!isAnswer(data)) {
     throw new ProviderUsageApiError(
       m.web_core_fallback_unexpected_response({ fallback }, { locale: getLocale() }),
       response.status
@@ -114,5 +151,14 @@ function isEnvelope(payload: unknown): payload is ProviderUsageEnvelope {
     typeof payload === "object" &&
     Array.isArray(Reflect.get(payload, "targets")) &&
     typeof Reflect.get(payload, "revision") === "number"
+  );
+}
+
+function isProxyStatus(payload: unknown): payload is ProviderProxyStatus {
+  return (
+    payload != null &&
+    typeof payload === "object" &&
+    typeof Reflect.get(payload, "state") === "string" &&
+    typeof Reflect.get(payload, "has_management_key") === "boolean"
   );
 }

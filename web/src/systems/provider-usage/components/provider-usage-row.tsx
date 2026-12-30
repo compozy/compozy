@@ -13,24 +13,20 @@ import {
   providerKindIconRegistry,
 } from "@compozy/ui";
 
+import { describeProviderUsageRow } from "../lib/account-status";
 import { formatResetWait, formatResetsIn } from "../lib/format";
 import {
   formatRemaining,
   formatRemainingLeft,
-  limitForPeriod,
   limitInk,
   limitName,
   limitTone,
+  noLimitText,
   type ProviderUsageLimit,
   type ProviderUsagePeriod,
 } from "../lib/limits";
-import {
-  describeProviderUsageStatus,
-  showsUsageData,
-  type ProviderUsageRowAction,
-  type ProviderUsageStatusPresentation,
-} from "../lib/status";
-import { rowMoney, signInName, type ProviderUsageRowModel } from "../lib/view-model";
+import type { ProviderUsageRowAction, ProviderUsageStatusPresentation } from "../lib/status";
+import { rowLimit, rowMoney, signInName, type ProviderUsageRowModel } from "../lib/view-model";
 
 import { ProviderUsageBlockedRow } from "./provider-usage-blocked-row";
 import { ProviderUsageQuotaBar } from "./provider-usage-quota-bar";
@@ -60,25 +56,30 @@ export interface ProviderUsageRowProps {
 function RowMeter({
   limit,
   money,
+  missing,
   now,
   stale,
 }: {
   limit: ProviderUsageLimit | null;
   money: string | null;
+  /** What to say without a limit and without money; nothing when the caption says why. */
+  missing: string | null;
   now: number;
   stale: boolean;
 }) {
   const locale = useLocale();
   if (!limit || (limit.remaining === null && money)) {
-    return (
+    const text = money ?? missing;
+    return text === null ? null : (
       <bdi
         className={cn(
-          "shrink-0 text-end text-meta font-medium tabular-nums",
+          "shrink-0 text-end text-meta tabular-nums",
+          money && "font-medium",
           stale || !money ? "text-muted-foreground" : "text-fg"
         )}
-        dir="ltr"
+        dir="auto"
       >
-        {money ?? m.web_core_usage_no_reading({}, { locale })}
+        {text}
       </bdi>
     );
   }
@@ -103,11 +104,13 @@ function RowMeter({
 
 /** "Fable 5 at 12%", when the limit that ends first is worse than the one this row shows. */
 function tighterWords(
-  { tightest }: ProviderUsageRowModel,
+  { account, tightest }: ProviderUsageRowModel,
   limit: ProviderUsageLimit | null,
   locale: Locale
 ): string | null {
-  if (!tightest || !limit || limit.remaining === null || tightest.id === limit.id) return null;
+  // With a proxy the menu bar counts accounts, so no limit of theirs needs an explanation here.
+  if (account || !tightest || !limit || limit.remaining === null || tightest.id === limit.id)
+    return null;
   if (limitTone(tightest.remaining) === limitTone(limit.remaining)) return null;
   return m.web_core_usage_limit_at(
     { limit: limitName(tightest, locale), percent: formatRemaining(tightest.remaining, locale) },
@@ -115,24 +118,24 @@ function tighterWords(
   );
 }
 
-/** The second line. A problem takes it for itself. */
+/** The second line, after the state of the sign-in. A problem takes the line for itself. */
 function rowCaption(
   {
     row,
     name,
     limit,
     period,
-    problem,
+    status,
   }: {
     row: ProviderUsageRowModel;
     name: string;
     limit: ProviderUsageLimit | null;
     period: ProviderUsagePeriod;
-    problem: string | null;
+    status: ProviderUsageStatusPresentation | null;
   },
   locale: Locale
 ): string {
-  if (problem) return problem;
+  if (status?.warn) return "";
   const otherPeriod = limit !== null && limit.remaining !== null && limit.period !== period;
   return [
     tighterWords(row, limit, locale),
@@ -151,16 +154,17 @@ function accessibleName(
     name: string;
     limit: ProviderUsageLimit | null;
     money: string | null;
+    missing: string | null;
     words: Array<string | null>;
     now: number;
   },
   locale: Locale
 ): string {
-  const { row, name, limit, money, words, now } = parts;
+  const { row, name, limit, money, missing, words, now } = parts;
   const reading =
     limit && (limit.remaining !== null || !money)
       ? `${limitName(limit, locale)} ${formatRemainingLeft(limit.remaining, locale)}`
-      : (money ?? m.web_core_usage_no_reading({}, { locale }));
+      : (money ?? missing);
   return [
     name,
     name.startsWith(row.familyName) ? null : row.familyName,
@@ -177,19 +181,29 @@ function accessibleName(
 /** The name and, under it, the caption. */
 function RowWords({
   name,
+  status,
   caption,
-  warn,
+  muted,
   pinned,
 }: {
   name: string;
+  status: ProviderUsageStatusPresentation | null;
   caption: string;
-  warn: boolean;
+  /** Sessions do not use this account. */
+  muted: boolean;
   pinned: boolean;
 }) {
   return (
     <span className="flex min-w-0 flex-1 flex-col gap-0.5">
       <span className="flex min-w-0 items-center gap-1.5">
-        <span className="truncate text-body font-medium text-fg">{name}</span>
+        <span
+          className={cn(
+            "truncate text-body font-medium",
+            muted ? "text-muted-foreground" : "text-fg"
+          )}
+        >
+          {name}
+        </span>
         {pinned ? (
           <Icon
             aria-hidden="true"
@@ -199,12 +213,16 @@ function RowWords({
           />
         ) : null}
       </span>
-      {caption ? (
+      {status || caption ? (
         <span className="flex min-w-0 items-center gap-1 text-meta text-muted-foreground">
-          {warn ? (
+          {status?.warn ? (
             <TriangleAlert aria-hidden="true" className="size-3 shrink-0 text-warning" />
           ) : null}
-          <span className={cn("truncate", warn && "text-fg-2")}>{caption}</span>
+          <span className="truncate">
+            {status ? <span className="text-fg-2">{status.text}</span> : null}
+            {status && caption ? " · " : null}
+            {caption}
+          </span>
         </span>
       ) : null}
     </span>
@@ -230,17 +248,20 @@ function RowTrigger({
   stale: boolean;
 }) {
   const locale = useLocale();
-  const limit = limitForPeriod(row.limits, period);
+  const limit = rowLimit(row, period);
   const money = rowMoney(row, locale);
-  const problem = status?.text ?? null;
+  const off = row.account?.state === "off";
+  // The state of an account already says why it has no numbers.
+  const missing =
+    status && row.limits.length === 0 ? null : noLimitText(row.limits, period, locale);
   const words = [
     tighterWords(row, limit, locale),
-    problem,
+    status?.text ?? null,
     pinned ? m.web_core_usage_pinned({}, { locale }) : null,
   ];
   return (
     <CollapsibleTrigger
-      aria-label={accessibleName({ row, name, limit, money, now, words }, locale)}
+      aria-label={accessibleName({ row, name, limit, money, missing, now, words }, locale)}
       className={cn(
         "group/account flex w-full min-w-0 items-center gap-3 px-4 py-3 text-start transition-colors duration-fast",
         "hover:bg-surface-2 focus-visible:shadow-focus-inset focus-visible:outline-none"
@@ -248,18 +269,19 @@ function RowTrigger({
     >
       <KindIcon
         aria-hidden="true"
-        className="size-5.5"
+        className={cn("size-5.5", off && "opacity-50")}
         kind={row.family}
         registry={providerKindIconRegistry}
         tone="default"
       />
       <RowWords
-        caption={rowCaption({ row, name, limit, period, problem }, locale)}
+        caption={rowCaption({ row, name, limit, period, status }, locale)}
+        muted={off}
         name={name}
         pinned={pinned}
-        warn={status?.warn ?? false}
+        status={status}
       />
-      <RowMeter limit={limit} money={money} now={now} stale={stale} />
+      <RowMeter limit={limit} missing={missing} money={money} now={now} stale={stale} />
       <ChevronRight
         aria-hidden="true"
         className="size-3.5 shrink-0 text-subtle duration-base ease-out group-data-panel-open/account:rotate-90 app-motion-safe:transition-transform"
@@ -287,7 +309,7 @@ function MeasuredRow({
 }: ProviderUsageRowProps & { name: string }) {
   const locale = useLocale();
   const { target } = row;
-  const status = describeProviderUsageStatus(target, { now, isMacHost, remoteClient }, locale);
+  const status = describeProviderUsageRow(row, { now, isMacHost, remoteClient }, locale);
   const stale = unavailable || row.stale;
   return (
     <Collapsible
@@ -334,7 +356,7 @@ function MeasuredRow({
 export function ProviderUsageRow(props: ProviderUsageRowProps) {
   const { row } = props;
   const name = props.name ?? row.login ?? signInName(row);
-  if (showsUsageData(row.target)) return <MeasuredRow {...props} name={name} />;
+  if (row.readable) return <MeasuredRow {...props} name={name} />;
   return (
     <ProviderUsageBlockedRow
       className={props.className}

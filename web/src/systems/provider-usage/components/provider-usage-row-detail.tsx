@@ -14,7 +14,7 @@ import {
   formatShortDate,
   parseTime,
 } from "../lib/format";
-import type { ProviderUsageRowModel } from "../lib/view-model";
+import { MANUAL_RESETS_BALANCE_ID, type ProviderUsageRowModel } from "../lib/view-model";
 import type { ProviderUsageBalance, ProviderUsageSpendCap } from "../types";
 
 import { ProviderUsageWindowLine } from "./provider-usage-window-line";
@@ -65,6 +65,19 @@ function Fact({ label, value }: { label: string; value: string }) {
   );
 }
 
+/** Who a direct sign-in is and where its numbers come from. The proxy is the source of a pool. */
+function SignInFacts({ row, name }: { row: ProviderUsageRowModel; name: string }) {
+  const locale = useLocale();
+  const { source } = row.target;
+  return (
+    <>
+      {row.login === name ? <Fact label={m.web_core_account({}, { locale })} value={name} /> : null}
+      {row.plan ? <Fact label={m.web_core_plan({}, { locale })} value={row.plan} /> : null}
+      {source ? <Fact label={m.web_core_source({}, { locale })} value={source.label} /> : null}
+    </>
+  );
+}
+
 /** Money in its own units, then who and where the numbers come from, and when they were read. */
 function RowFacts({ row, name, now }: { row: ProviderUsageRowModel; name: string; now: number }) {
   const locale = useLocale();
@@ -74,18 +87,22 @@ function RowFacts({ row, name, now }: { row: ProviderUsageRowModel; name: string
       {target.spend_caps.map(cap => (
         <Fact key={`cap-${cap.id}`} label={cap.label} value={spendCapText(cap, now, locale)} />
       ))}
-      {target.balances.map(balance => (
-        <Fact
-          key={`balance-${balance.id}`}
-          label={balance.label}
-          value={balanceText(balance, locale)}
-        />
-      ))}
-      {row.login === name ? <Fact label={m.web_core_account({}, { locale })} value={name} /> : null}
-      {row.plan ? <Fact label={m.web_core_plan({}, { locale })} value={row.plan} /> : null}
-      {target.source ? (
-        <Fact label={m.web_core_source({}, { locale })} value={target.source.label} />
-      ) : null}
+      {target.balances.map(balance =>
+        balance.id === MANUAL_RESETS_BALANCE_ID ? (
+          <Fact
+            key={`balance-${balance.id}`}
+            label={m.web_core_usage_manual_resets({}, { locale })}
+            value={formatAmount({ ...balance.remaining, unit: "" }, locale)}
+          />
+        ) : (
+          <Fact
+            key={`balance-${balance.id}`}
+            label={balance.label}
+            value={balanceText(balance, locale)}
+          />
+        )
+      )}
+      {row.account ? null : <SignInFacts name={name} row={row} />}
       <Fact
         label={m.web_core_usage_last_reading({}, { locale })}
         value={lastReading(row, now, locale)}

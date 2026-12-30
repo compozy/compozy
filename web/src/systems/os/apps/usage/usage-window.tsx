@@ -43,6 +43,8 @@ export function UsageWindow() {
         isMacHost={surface.isMacHost}
         remoteClient={surface.remoteClient}
         onOpenSettings={surface.openSettings}
+        connection={surface.connection}
+        onOpenProxySettings={surface.openProxySettings}
         className="flex-1"
       />
     </div>
