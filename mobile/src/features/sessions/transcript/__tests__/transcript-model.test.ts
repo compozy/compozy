@@ -309,6 +309,36 @@ describe("transcriptRows", () => {
     expect(only(rows, "user").at(-1)?.text).toBe("Run the full suite here.");
   });
 
+  it("reports the check of a finished turn only when it asks something of the user", () => {
+    const check = (state: string, locale: "en" | "pt-BR" = "en") =>
+      only(
+        transcriptRows(
+          fixtureTranscript([
+            agentMessage("msg_1", [
+              {
+                type: "data-compozy-report",
+                data: {
+                  report_id: "rep_1",
+                  payload: {
+                    reason: "delivery_check",
+                    delivery_state: state,
+                    detail: `Delivery state: ${state}.`,
+                  },
+                },
+              },
+            ]),
+          ]),
+          false,
+          locale
+        ),
+        "report"
+      ).map(({ title }) => title);
+
+    expect(["done", "waiting", "unchecked"].flatMap(state => check(state))).toEqual([]);
+    expect(check("needs_you")).toEqual(["The agent needs you"]);
+    expect(check("blocked", "pt-BR")).toEqual(["O agente não conseguiu concluir esta solicitação"]);
+  });
+
   it("changes the line of a compaction in place of a new turn", () => {
     const rows = only(transcriptRows(fixtureCompactionTranscript, false, "en"), "divider");
 

@@ -126,8 +126,10 @@ its name saves.
 3. Restart with the correction in the queue. Restart again after delivery. Verify one correction in the transcript.
 4. Repeat the message ID in another main session. Verify that each session has its own delivery result.
 5. Send a new operator message during the background check. Verify that the late result adds no correction.
-6. Disconnect the background model. Verify that the original reply remains visible and the report says “Delivery not checked.”
-7. Disable `delivery_check`. Verify that the next turn starts no check. Restore the original setting.
+6. Disconnect the background model. Verify that the original reply remains visible and the Activity panel says “Delivery not checked.”
+7. Ask for work that the agent completes. Verify that the conversation shows no card for the check.
+8. Ask for work that needs your answer. Verify one "<agent> needs you" card below the reply.
+9. Disable `delivery_check`. Verify that the next turn starts no check. Restore the original setting.
 
 ## Approval results after a restart
 

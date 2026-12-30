@@ -1,4 +1,8 @@
-import type { SessionReportData } from "@compozy/client-core";
+import {
+  deliveryCheckAlert,
+  isSilentDeliveryCheck,
+  type SessionReportData,
+} from "@compozy/client-core";
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_background";
 import { useLocale } from "@compozy/i18n/react";
@@ -29,6 +33,7 @@ import { useSessionReportPart } from "../../../hooks/use-session-report-part";
 import { isLostWake, isScheduledBriefingReport, reportPayload } from "../../../lib/session-report";
 import { CheckTicks } from "../always-on-hover-card";
 import { AwayDigest } from "./away-digest";
+import { DeliveryReport } from "./delivery-report";
 import type { ReportAgent } from "../../../lib/session-report-identity";
 import {
   ContextBlockedReport,
@@ -322,6 +327,8 @@ function ReportBody({
 }) {
   const locale = useLocale();
 
+  const alert = deliveryCheckAlert(data.payload);
+  if (alert) return <DeliveryReport agent={agent} alert={alert} data={data} />;
   switch (data.kind) {
     case "proposal": {
       const { skillReviewId } = reportPayload(data, locale);
@@ -396,7 +403,7 @@ export function SessionReportPart({ data: published }: { data: SessionReportData
   const showDigest = Boolean(leads && digest);
   const showBody = !digest?.foldedIds.has(data.report_id);
   const showUnsure = Boolean(unsure && data.kind !== "proposal");
-  if (!showDigest && !showBody && !showUnsure) {
+  if (isSilentDeliveryCheck(data.payload) || (!showDigest && !showBody && !showUnsure)) {
     return null;
   }
   return (
