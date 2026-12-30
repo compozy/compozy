@@ -37,7 +37,7 @@ func (d *Daemon) bootAgentInstances(ctx context.Context, state *bootState) error
 	if !ok {
 		return errors.New("daemon: instance repositories unavailable")
 	}
-	if err := d.configureInstanceLimits(ctx, state, provider); err != nil {
+	if err := provider.SetUnattendedTurnLimit(state.cfg.Agents.AlwaysOn.UnattendedTurnLimit); err != nil {
 		return err
 	}
 	repo := provider.Instances()
@@ -100,35 +100,6 @@ func (d *Daemon) bootAgentInstances(ctx context.Context, state *bootState) error
 	// Interrupted skill installs are recovered from disk before any API route serves.
 	reconcileSkillInstalls(ctx, state, definitions)
 	state.deps.AgentInstances = state.agentInstances
-	return nil
-}
-
-func (d *Daemon) configureInstanceLimits(
-	ctx context.Context,
-	state *bootState,
-	provider instanceRepositoryProvider,
-) error {
-	if err := provider.SetUnattendedTurnLimit(state.cfg.Agents.AlwaysOn.UnattendedTurnLimit); err != nil {
-		return err
-	}
-	if global, ok := state.registry.(interface {
-		SetGlobalMonthlyBudget(context.Context, agentinstance.MonthlyBudgetLimits) error
-	}); ok {
-		cfg := state.currentConfig().Agents.AlwaysOn
-		limits := agentinstance.MonthlyBudgetLimits{Tokens: cfg.MonthlyTokenLimit, USD: cfg.MonthlyUSDLimit}
-		month := agentinstance.BudgetMonth(d.currentTime())
-		if err := global.SetGlobalMonthlyBudget(ctx, limits); err != nil {
-			if errors.Is(err, agentinstance.ErrBudgetHistoryUncertain) {
-				state.pendingMonthlyBudget.Store(&deferredMonthlyLimit{month: month, limits: limits})
-				state.logger.WarnContext(
-					ctx,
-					"Usage history is incomplete. The daemon kept the previous shared monthly limits.",
-				)
-				return nil
-			}
-			return err
-		}
-	}
 	return nil
 }
 

@@ -39,6 +39,39 @@ func (a daemonSettingsRuntimeApplier) applyGlobalMonthlyBudget(
 	return nil
 }
 
+func (d *Daemon) configureBootMonthlyBudget(ctx context.Context, state *bootState) error {
+	db, ok := state.registry.(interface {
+		Instances() *globaldb.InstanceRepo
+		SetGlobalMonthlyBudget(context.Context, agentinstance.MonthlyBudgetLimits) error
+	})
+	if !ok {
+		return nil
+	}
+	cfg := state.currentConfig().Agents.AlwaysOn
+	limits := agentinstance.MonthlyBudgetLimits{Tokens: cfg.MonthlyTokenLimit, USD: cfg.MonthlyUSDLimit}
+	month := agentinstance.BudgetMonth(d.currentTime())
+	// Boot recovery already scanned every owner if the shared limit was active.
+	// On first activation, reconcile the other ledgers before the store assesses usage.
+	active, err := db.Instances().SharedMonthlyLimitEnabled(ctx)
+	if err != nil {
+		return err
+	}
+	if limits.Enabled() && !active {
+		err = state.publishMonthlyBudget(ctx, limits, nil)
+	} else {
+		err = db.SetGlobalMonthlyBudget(ctx, limits)
+	}
+	if errors.Is(err, agentinstance.ErrBudgetHistoryUncertain) {
+		state.pendingMonthlyBudget.Store(&deferredMonthlyLimit{month: month, limits: limits})
+		state.logger.WarnContext(
+			ctx,
+			"Usage history is incomplete. The daemon kept the previous shared monthly limits.",
+		)
+		return nil
+	}
+	return err
+}
+
 type deferredMonthlyLimit struct {
 	month  string
 	limits agentinstance.MonthlyBudgetLimits

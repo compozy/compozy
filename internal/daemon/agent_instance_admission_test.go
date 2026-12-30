@@ -1528,7 +1528,7 @@ func testPendingMonthlyLimit(t *testing.T) {
 	}
 	d := &Daemon{now: clock}
 	state.cfg.Agents.AlwaysOn.MonthlyTokenLimit = 100
-	if err := d.configureInstanceLimits(ctx, state, db); err != nil {
+	if err := d.configureBootMonthlyBudget(ctx, state); err != nil {
 		t.Fatal(err)
 	}
 	pending := state.pendingMonthlyBudget.Load()
@@ -1539,7 +1539,7 @@ func testPendingMonthlyLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	status, err := db.Instances().MonthlyBudget(ctx, store.DefaultProfileID, agentinstance.GlobalBudgetScope)
-	if err != nil || status.Limits.Enabled() || len(observer.reconciled) != 0 {
+	if err != nil || status.Limits.Enabled() || !slices.Equal(observer.reconciled, []string{instance.ID}) {
 		t.Fatalf("premature publish=%+v reconciled=%v error=%v", status, observer.reconciled, err)
 	}
 	now = now.AddDate(0, 1, 0)
@@ -1548,7 +1548,7 @@ func testPendingMonthlyLimit(t *testing.T) {
 	}
 	status, err = db.Instances().MonthlyBudget(ctx, store.DefaultProfileID, agentinstance.GlobalBudgetScope)
 	if err != nil || status.Limits.Tokens != 100 || state.pendingMonthlyBudget.Load() != nil ||
-		!slices.Equal(observer.reconciled, []string{instance.ID}) {
+		!slices.Equal(observer.reconciled, []string{instance.ID, instance.ID}) {
 		t.Fatalf("rollover=%+v reconciled=%v error=%v", status, observer.reconciled, err)
 	}
 	if err := state.publishMonthlyBudget(ctx, agentinstance.MonthlyBudgetLimits{}, nil); err != nil {
@@ -1562,7 +1562,7 @@ func testPendingMonthlyLimit(t *testing.T) {
 		t.Fatalf("stale retry=%+v error=%v", status, err)
 	}
 	state.cfg.Agents.AlwaysOn.MonthlyTokenLimit = -1
-	if err := d.configureInstanceLimits(ctx, state, db); err == nil {
+	if err := d.configureBootMonthlyBudget(ctx, state); err == nil {
 		t.Fatal("boot accepted invalid limits")
 	}
 }

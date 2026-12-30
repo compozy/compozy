@@ -106,7 +106,10 @@ func (d *Daemon) servingBootSteps(
 			return d.prepareBootSessionWorkSources(ctx, state)
 		}},
 		{name: "reconcileBootDailyBudgetReceipts", run: func() error {
-			return reconcileBootDailyBudgetReceipts(ctx, state)
+			if err := reconcileBootDailyBudgetReceipts(ctx, state); err != nil {
+				return err
+			}
+			return d.configureBootMonthlyBudget(ctx, state)
 		}},
 		{name: "recoverCheckpointRewinds", run: func() error {
 			return state.admitBootWork(ctx, func(ctx context.Context) error {

@@ -17,7 +17,16 @@ import (
 
 const monthlyConfigKey = "always_on.monthly_limits"
 
-// Every dispatch transaction reads this projection. The daemon refreshes it before receipt recovery.
+// SharedMonthlyLimitEnabled reports whether boot recovery already includes all owners.
+func (r *InstanceRepo) SharedMonthlyLimitEnabled(ctx context.Context) (bool, error) {
+	if err := r.checkReady(ctx, "read shared monthly limits"); err != nil {
+		return false, err
+	}
+	limits, err := globalMonthlyLimits(ctx, r.readQueries)
+	return limits.Enabled(), err
+}
+
+// Every dispatch transaction reads this projection. The daemon refreshes it after receipt recovery.
 func (g *GlobalDB) SetGlobalMonthlyBudget(ctx context.Context, limits agentinstance.MonthlyBudgetLimits) error {
 	if err := limits.Validate(); err != nil {
 		return err

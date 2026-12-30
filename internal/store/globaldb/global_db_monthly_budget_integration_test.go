@@ -244,6 +244,17 @@ func TestMonthlyAdmissionIntegration(t *testing.T) {
 				}
 				setLimit(120)
 				admit(false)
+				if err := db.Instances().ResumeMonthlyBudget(ctx, profile, id); err != nil {
+					t.Fatal(err)
+				}
+				global = 0
+				publish()
+				admit(true)
+				if shared, err := db.Instances().MonthlyBudget(ctx, profile, scope); err != nil || !shared.Paused {
+					t.Fatalf("global pause after disabling the limit = %+v, error %v", shared, err)
+				}
+				setLimit(120)
+				admit(false)
 				global = 0
 				publish()
 				admit(false)
