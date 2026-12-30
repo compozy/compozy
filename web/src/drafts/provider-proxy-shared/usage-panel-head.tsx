@@ -1,4 +1,5 @@
 import { ChartGantt, List, RefreshCw, Search, Settings, X } from "@compozy/ui/icons";
+import { useRef } from "react";
 
 import {
   Button,
@@ -81,7 +82,7 @@ function PanelMenu({ model }: { model: UsageAccountsModel }) {
   );
 }
 
-function SearchField({ model }: { model: UsageAccountsModel }) {
+function SearchField({ model, onClose }: { model: UsageAccountsModel; onClose: () => void }) {
   return (
     <InputGroup className="flex-1">
       <InputGroupAddon>
@@ -95,17 +96,13 @@ function SearchField({ model }: { model: UsageAccountsModel }) {
           if (event.key !== "Escape") return;
           // Esc closes the search only, not the popover around it.
           event.stopPropagation();
-          model.setQuery(null);
+          onClose();
         }}
         placeholder="Search accounts"
         value={model.query ?? ""}
       />
       <InputGroupAddon align="inline-end">
-        <InputGroupButton
-          aria-label="Close search"
-          onClick={() => model.setQuery(null)}
-          size="icon-xs"
-        >
+        <InputGroupButton aria-label="Close search" onClick={onClose} size="icon-xs">
           <X />
         </InputGroupButton>
       </InputGroupAddon>
@@ -122,16 +119,28 @@ export function UsagePanelHead({
   title: React.ReactNode;
   hasAccounts: boolean;
 }) {
+  const headRef = useRef<HTMLElement>(null);
   const searching = model.query !== null;
+  const closeSearch = () => {
+    model.setQuery(null);
+    // The field leaves with the focus in it: hand the focus back to the button that opened it.
+    requestAnimationFrame(() =>
+      headRef.current?.querySelector<HTMLElement>('[data-slot="usage-search"]')?.focus()
+    );
+  };
   return (
-    <header className="flex min-h-12 shrink-0 items-center gap-1 px-4 pt-2 pb-1">
+    <header className="flex min-h-12 shrink-0 items-center gap-1 px-4 pt-2 pb-1" ref={headRef}>
       {searching ? (
-        <SearchField model={model} />
+        <SearchField model={model} onClose={closeSearch} />
       ) : (
         <>
           <span className="min-w-0 flex-1">{title}</span>
           {hasAccounts ? (
-            <HeadButton label="Search accounts" onClick={() => model.setQuery("")}>
+            <HeadButton
+              data-slot="usage-search"
+              label="Search accounts"
+              onClick={() => model.setQuery("")}
+            >
               <Icon as={Search} className="size-4" />
             </HeadButton>
           ) : null}
