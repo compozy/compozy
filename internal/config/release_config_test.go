@@ -1655,8 +1655,8 @@ printf 'compozy %s\n' "${FAKE_COMPOZY_VERSION:?}"
 			"--channel \"${RELEASE_CHANNEL}\"",
 			".operation == \"publish\"",
 			".audit_commit == .channel_ref_after",
-			"expected_inventory=9",
-			"expected_inventory=7",
+			"expected_inventory=10",
+			"expected_inventory=8",
 			".verified_inventory | length == $expected",
 			"already_completed",
 		} {

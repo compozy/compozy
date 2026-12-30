@@ -579,6 +579,8 @@ func TestChannelAuthority(t *testing.T) {
 		delete(legacy.Files, path.Join(ChannelDirectory, ManifestWindows))
 		delete(backend.releases[version], "CompozyOS-"+version+"-win-x64.exe")
 		delete(backend.releases[version], "CompozyOS-"+version+"-win-x64.exe.blockmap")
+		// The Arch Linux package is newer than the Windows installer, so this release has no pacman file either.
+		delete(backend.releases[version], "CompozyOS-"+version+"-linux-x64.pacman")
 		authority := mustAuthority(t, backend)
 		result, err := authority.Publish(t.Context(), PublishRequest{
 			OperationID: legacy.Generation.OperationID, Channel: ChannelBeta, Version: version, PublishedAt: testTime(),

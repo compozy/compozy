@@ -18,9 +18,10 @@ func TestDetectInstallMethods(t *testing.T) {
 		t.Parallel()
 
 		tests := []struct {
-			name string
-			cfg  Config
-			want string
+			name      string
+			cfg       Config
+			want      string
+			unmanaged bool
 		}{
 			{
 				name: "Should detect Homebrew installs from the executable path",
@@ -167,7 +168,8 @@ func TestDetectInstallMethods(t *testing.T) {
 						return "", errors.New("error: No package owns /usr/local/bin/compozy")
 					},
 				},
-				want: string(InstallMethodDirectBinary),
+				want:      string(InstallMethodDirectBinary),
+				unmanaged: true,
 			},
 		}
 
@@ -180,8 +182,8 @@ func TestDetectInstallMethods(t *testing.T) {
 				if err != nil {
 					t.Fatalf("detectInstall() error = %v", err)
 				}
-				if !info.Managed {
-					t.Fatal("detectInstall() managed = false, want true")
+				if info.Managed == tc.unmanaged {
+					t.Fatalf("detectInstall() managed = %v, want %v", info.Managed, !tc.unmanaged)
 				}
 				if info.Method != tc.want {
 					t.Fatalf("detectInstall() method = %q, want %q", info.Method, tc.want)

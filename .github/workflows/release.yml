@@ -1983,10 +1983,10 @@ jobs:
         run: |
           set -euo pipefail
           without_windows=true
-          expected_inventory=7
+          expected_inventory=8
           if [[ "${WINDOWS_DESKTOP_RELEASE}" == "true" ]]; then
             without_windows=false
-            expected_inventory=9
+            expected_inventory=10
           fi
           go run ./cmd/compozy-desktop-release publish \
             --operation-id "desktop-release-${RELEASE_VERSION}-publish" \

@@ -40,9 +40,6 @@ func (a *Authority) verifyRemoteInventory(ctx context.Context, commit ChannelCom
 	if err != nil {
 		return nil, errorWithCode(ErrorVerificationFailed, err)
 	}
-	_, hasWindows := commit.Files[path.Join(ChannelDirectory, ManifestWindows)]
-	required := DesktopArtifactNames(version, !hasWindows)
-	required = append(required, CompatibilityFile)
 	byName := make(map[string]Artifact, len(remote))
 	for _, artifact := range remote {
 		if artifact.Size <= 0 {
@@ -53,6 +50,14 @@ func (a *Authority) verifyRemoteInventory(ctx context.Context, commit ChannelCom
 		}
 		byName[artifact.Name] = artifact
 	}
+	_, hasWindows := commit.Files[path.Join(ChannelDirectory, ManifestWindows)]
+	required := DesktopArtifactNames(version, !hasWindows)
+	// Releases before the Arch Linux package published no pacman file. A new generation already
+	// verified its exact local inventory, pacman file included, before its channel commit.
+	if pacman := linuxPacmanArtifactName(version); byName[pacman].Name == "" {
+		required = slices.DeleteFunc(required, func(name string) bool { return name == pacman })
+	}
+	required = append(required, CompatibilityFile)
 	artifacts := make([]Artifact, 0, len(required))
 	for _, name := range required {
 		artifact, ok := byName[name]
