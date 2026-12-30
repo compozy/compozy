@@ -202,7 +202,8 @@ func enrichOperationError(payload *contract.ErrorPayload, err error) {
 	}
 	enrichShellConfigValidationError(payload, err)
 	switch queueCode := sessionQueueErrorCode(err); {
-	case errors.Is(err, session.ErrSessionNotFound), errors.Is(err, store.ErrSessionNotFound):
+	case errors.Is(err, session.ErrSessionNotFound), errors.Is(err, store.ErrSessionNotFound),
+		errors.Is(err, errWorkspaceScopedResourceNotFound):
 		payload.Code = sessionNotFoundCode
 	case errors.Is(err, workspace.ErrWorkspaceReserved), errors.Is(err, session.ErrWorkspaceSelectionReserved):
 		payload.Code = "workspace_reserved"

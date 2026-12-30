@@ -1106,16 +1106,21 @@ func TestBaseHandlersSessionEndpoints(t *testing.T) {
 		assertAPIErrorResponse(t, ownerResp, http.StatusNotFound, "session not found")
 	})
 
-	t.Run("Should return not found for missing sessions", func(t *testing.T) {
-		notFoundResp := performRequest(
-			t,
-			fixture.Engine,
-			http.MethodGet,
-			"/workspaces/ws-workspace/sessions/missing",
-			nil,
-		)
-		if notFoundResp.Code != http.StatusNotFound {
-			t.Fatalf("get missing status = %d, want %d", notFoundResp.Code, http.StatusNotFound)
+	t.Run("Should identify missing and out-of-scope sessions on operator reads", func(t *testing.T) {
+		for _, route := range []struct{ method, path, body string }{
+			{http.MethodGet, "/sessions/missing?all_profiles=true", ""},
+			{http.MethodGet, "/sessions/missing/owner", ""},
+			{http.MethodGet, "/sessions/sess-marketing?profile=default", ""},
+			{http.MethodGet, "/workspaces/ws-workspace/sessions/missing", ""},
+			{http.MethodGet, "/workspaces/ws-workspace/sessions/missing/transcript", ""},
+			{http.MethodPost, "/workspaces/ws-workspace/sessions/missing/presence", `{"visible":true}`},
+		} {
+			response := performRequest(t, fixture.Engine, route.method, route.path, []byte(route.body))
+			var payload contract.ErrorPayload
+			testutil.DecodeJSONResponse(t, response, &payload)
+			if response.Code != http.StatusNotFound || payload.Code != "session_not_found" {
+				t.Fatalf("%s %s = %d %s, want 404 session_not_found", route.method, route.path, response.Code, response.Body)
+			}
 		}
 	})
 
