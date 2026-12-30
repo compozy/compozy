@@ -394,6 +394,42 @@ func TestEmitterTransitions(t *testing.T) {
 		})
 	})
 
+	t.Run("Should preserve the sound decision for held actions after a relay failure and restart", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			f := newPushFixture()
+			q := new(scheduledRequests)
+			f.settings.Enabled = true
+			f.reminders = q
+			emitter := f.emitter()
+			open := func(id string) {
+				q.rows = append(q.rows, store.RequestReminder{
+					DueAt: time.Now(),
+					ReminderMember: store.ReminderMember{
+						Kind: "approval", ProfileID: store.DefaultProfileID, SessionID: pushSession, RequestID: id,
+					},
+				})
+			}
+			open("a")
+			if err := emitter.DispatchReminders(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			open("b")
+			f.relay.fail(&mobilepush.RelayError{Status: http.StatusServiceUnavailable})
+			if err := emitter.DispatchReminders(t.Context()); err == nil {
+				t.Fatal("missing relay error")
+			}
+			f.relay.fail(nil)
+			if err := f.emitter().DispatchReminders(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			sent := f.relay.requests()
+			if len(sent) != 3 || sent[0].Silent || !sent[1].Silent || !sent[2].Silent ||
+				sent[0].EventID == sent[1].EventID || sent[1].EventID != sent[2].EventID {
+				t.Fatalf("held actions and retries: %+v", sent)
+			}
+		})
+	})
 	t.Run("Should mute a second alert of the session inside 30 seconds only", func(t *testing.T) {
 		t.Parallel()
 		// UT-072.

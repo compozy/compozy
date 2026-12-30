@@ -93,6 +93,11 @@ func (e *Emitter) dispatchReminders(ctx context.Context, sweep *reminderSweep) e
 		}
 		now = now.In(location)
 	}
+	sweep.stampFirst = func(event *Event, at time.Time) {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		e.stampSilentLocked(event, at)
+	}
 	return sweep.send(pass, e.reminders, now, computer, cfg, func(delivery context.Context, event Event) error {
 		event.ComputerID = computer
 		event.durable = true

@@ -56,6 +56,7 @@ func (q *scheduledRequests) ClaimReminders(
 		for _, claim := range rows {
 			if r.Step == claim.Step && r.RequestID == claim.RequestID {
 				q.rows[i].EventID = event
+				q.rows[i].Silent = claim.Silent
 			}
 		}
 	}
@@ -110,6 +111,17 @@ func TestRequestReminderSchedule(t *testing.T) {
 		q.sweep(t, start, cfg, 1)
 		if q.events[0].Body != "Which branch?" {
 			t.Fatalf("first alert body = %q", q.events[0].Body)
+		}
+	})
+	t.Run("Should transfer a shared link silently and keep a new reminder audible", func(t *testing.T) {
+		q := new(scheduledRequests)
+		q.open("transfer", start)
+		q.open("new", start)
+		q.rows[1].Silent = true
+		q.sweep(t, start.Add(15*time.Minute), cfg, 2)
+		if q.events[0].RequestID != "new" || q.events[0].Silent ||
+			q.events[1].RequestID != "transfer" || !q.events[1].Silent {
+			t.Fatalf("mixed transfer and new reminder = %+v", q.events)
 		}
 	})
 	t.Run("quiet hours release mixed steps together", func(t *testing.T) {

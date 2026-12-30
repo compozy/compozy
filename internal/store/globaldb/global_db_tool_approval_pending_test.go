@@ -186,11 +186,12 @@ func TestGlobalDBHeldApprovals(t *testing.T) {
 		t.Parallel()
 		ctx, db, request := newHeldApprovalTest(t)
 		dispatcher := &heldTestDispatcher{db: db}
-		var wakes, held atomic.Int32
+		var wakes, held, withdrawals atomic.Int32
 		coordinator, err := toolspkg.NewApprovalCoordinator(
 			db,
 			dispatcher,
 			toolspkg.WithApprovalWakeChanged(func() { wakes.Add(1) }),
+			toolspkg.WithHeldApprovalResolved(func() { withdrawals.Add(1) }),
 			toolspkg.WithApprovalObserver(func(_ context.Context, status toolspkg.ApprovalStatus) {
 				if status.ApprovalStatus == toolspkg.ApprovalPending {
 					held.Add(1)
@@ -256,6 +257,9 @@ func TestGlobalDBHeldApprovals(t *testing.T) {
 			errs[1] == nil && errors.Is(errs[0], toolspkg.ErrApprovalTerminal)
 		if !oneWinner {
 			t.Fatalf("concurrent decisions %v", errs)
+		}
+		if withdrawals.Load() != 1 {
+			t.Fatalf("withdrawal notifications = %d, want one committed refusal", withdrawals.Load())
 		}
 		for _, ticket := range tickets {
 			select {

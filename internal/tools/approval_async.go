@@ -19,6 +19,7 @@ const approvalExecutionTimeout = 10 * time.Minute
 type asyncApprovalCoordinator struct {
 	validateEdit func(context.Context, *ApprovalStatus, json.RawMessage) error
 	wakeChanged  func()
+	heldResolved func()
 	observer     func(context.Context, ApprovalStatus)
 	authorize    func(context.Context, *ApprovalStatus, ApprovalResolution) error
 	store        ApprovalPendingStore
@@ -180,6 +181,9 @@ func (c *asyncApprovalCoordinator) commitResolution(
 		return ErrApprovalNotFound
 	}
 	c.stopExpiry(id)
+	if current.Origin.Held() && c.heldResolved != nil {
+		c.heldResolved()
+	}
 	if status.ApprovalStatus == ApprovalApproved && status.Origin != ApprovalOriginProviderRequest {
 		c.dispatch(&status)
 	} else {
