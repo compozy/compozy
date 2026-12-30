@@ -25,6 +25,8 @@ overlaps: ET-web-sessions-board-toggle; RT-agent-reach-two-computers
    its team have one place in each style, with a count for each state. Select the leader. Confirm that its room
    shows every child, also the one on B, and that the child that leads is one team. Enter that team. Press Escape
    two times. Confirm that the map returns through the room of the first leader, with its earlier zoom.
+   Do this again with one computer in focus after you move the map. In a room, make the window 320 px wide.
+   Confirm that the path of the room and the attention button do not cover each other.
    Make one child ask and four children fail. Confirm that the one that asks and two that failed stand beside the
    leader. Open a session in the room and select Next session. Confirm that it stays in the room.
    Start three more children on B. Confirm that B shows them in one place with the name of the leader, and that a
