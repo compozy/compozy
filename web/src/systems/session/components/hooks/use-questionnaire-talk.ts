@@ -58,15 +58,162 @@ function messageTurnId(message: AgentMessageSourceMessage): string | null {
   return message.id || null;
 }
 
-function precedingAssistantTurnId(
-  messages: readonly AgentMessageSourceMessage[],
-  beforeIndex: number
+function nonClarifyTurnId(
+  part: Record<string, unknown> | null,
+  message: AgentMessageSourceMessage
 ): string | null {
-  for (let i = beforeIndex - 1; i >= 0; i -= 1) {
-    const candidate = messages[i];
-    if (!candidate || candidate.role !== "assistant") return null;
-    const turnId = messageTurnId(candidate);
-    if (turnId && !turnId.startsWith(CLARIFY_TURN_PREFIX)) return turnId;
+  const fromPart = part ? partTurnId(part, undefined) : undefined;
+  if (fromPart && !fromPart.startsWith(CLARIFY_TURN_PREFIX)) return fromPart;
+  const fromMessage = messageTurnId(message);
+  return fromMessage && !fromMessage.startsWith(CLARIFY_TURN_PREFIX) ? fromMessage : null;
+}
+
+function isClarifyToolPart(part: unknown): part is Record<string, unknown> {
+  if (!isRecord(part)) return false;
+  const type = stringField(part, "type");
+  return (
+    (type === "tool-call" && stringField(part, "toolName") === CLARIFY_TOOL_NAME) ||
+    type === `tool-${CLARIFY_TOOL_NAME}`
+  );
+}
+
+const REQUEST_ID_WRAPPER_KEYS = [
+  "result",
+  "output",
+  "raw",
+  "structuredContent",
+  "data",
+  "content",
+  "text",
+] as const;
+
+function extractRequestIdFromValue(value: unknown, depth = 0): string | null {
+  if (depth > 5 || value == null) return null;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed.startsWith("{")) return null;
+    try {
+      return extractRequestIdFromValue(JSON.parse(trimmed) as unknown, depth + 1);
+    } catch {
+      return null;
+    }
+  }
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      const found = extractRequestIdFromValue(entry, depth + 1);
+      if (found) return found;
+    }
+    return null;
+  }
+  if (!isRecord(value)) return null;
+  const direct =
+    stringField(value, "pending_request_id") ??
+    stringField(value, "pendingRequestId") ??
+    stringField(value, "request_id") ??
+    stringField(value, "requestId");
+  if (direct) return direct;
+  for (const key of REQUEST_ID_WRAPPER_KEYS) {
+    if (key in value) {
+      const nested = extractRequestIdFromValue(value[key], depth + 1);
+      if (nested) return nested;
+    }
+  }
+  return null;
+}
+
+function clarifyToolPartRequestId(part: Record<string, unknown>): string | null {
+  return extractRequestIdFromValue(part);
+}
+
+function hasMatchingOrUntiedClarifyTool(
+  message: AgentMessageSourceMessage,
+  requestId: string
+): boolean {
+  if (!Array.isArray(message.content)) return false;
+  for (const part of message.content) {
+    if (!isClarifyToolPart(part)) continue;
+    const partRequestId = clarifyToolPartRequestId(part);
+    if (partRequestId === null || partRequestId === requestId) return true;
+  }
+  return false;
+}
+
+function hasConflictingClarifyTool(message: AgentMessageSourceMessage, requestId: string): boolean {
+  if (!Array.isArray(message.content)) return false;
+  let sawClarifyTool = false;
+  for (const part of message.content) {
+    if (!isClarifyToolPart(part)) continue;
+    sawClarifyTool = true;
+    const partRequestId = clarifyToolPartRequestId(part);
+    if (partRequestId === null || partRequestId === requestId) return false;
+  }
+  return sawClarifyTool;
+}
+
+/**
+ * Scan every assistant message (newest first, in any transcript position) for a `compozy__clarify`
+ * tool call whose output/result ties directly to `requestId`.
+ */
+function tiedClarifyToolTurnIds(
+  messages: readonly AgentMessageSourceMessage[],
+  requestId: string
+): readonly string[] {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const message = messages[i];
+    if (!message || message.role !== "assistant" || !Array.isArray(message.content)) continue;
+    for (const part of message.content) {
+      if (!isClarifyToolPart(part)) continue;
+      if (clarifyToolPartRequestId(part) !== requestId) continue;
+      const turnId = nonClarifyTurnId(part, message);
+      if (turnId) return [turnId];
+    }
+  }
+  return [];
+}
+
+function contiguousAssistantIndices(
+  messages: readonly AgentMessageSourceMessage[],
+  anchorIndex: number
+): readonly number[] {
+  let runStart = anchorIndex;
+  while (runStart > 0 && messages[runStart - 1]?.role === "assistant") {
+    runStart -= 1;
+  }
+  let runEnd = anchorIndex;
+  while (runEnd + 1 < messages.length && messages[runEnd + 1]?.role === "assistant") {
+    runEnd += 1;
+  }
+  const indices: number[] = [];
+  const maxOffset = Math.max(anchorIndex - runStart, runEnd - anchorIndex);
+  for (let offset = 0; offset <= maxOffset; offset += 1) {
+    if (offset === 0) {
+      indices.push(anchorIndex);
+      continue;
+    }
+    if (anchorIndex - offset >= runStart) indices.push(anchorIndex - offset);
+    if (anchorIndex + offset <= runEnd) indices.push(anchorIndex + offset);
+  }
+  return indices;
+}
+
+function enclosingAssistantTurnId(
+  messages: readonly AgentMessageSourceMessage[],
+  anchorIndex: number,
+  requestId: string
+): string | null {
+  const candidates = contiguousAssistantIndices(messages, anchorIndex);
+  for (const idx of candidates) {
+    const candidate = messages[idx];
+    if (!candidate || candidate.role !== "assistant") continue;
+    const turnId = nonClarifyTurnId(null, candidate);
+    if (turnId && hasMatchingOrUntiedClarifyTool(candidate, requestId)) return turnId;
+  }
+  for (const idx of candidates) {
+    const candidate = messages[idx];
+    if (!candidate || candidate.role !== "assistant") continue;
+    if (hasConflictingClarifyTool(candidate, requestId)) continue;
+    const turnId = nonClarifyTurnId(null, candidate);
+    if (turnId) return turnId;
   }
   return null;
 }
@@ -84,41 +231,15 @@ function durableClarifyTurnIds(
       const partRequestId = view?.requestId ?? part.data.request_id;
       if (partRequestId !== requestId) continue;
       const ownTurnId = partTurnId(part, undefined) ?? messageTurnId(message);
-      // Durable clarify events live on synthetic `clarify:<request_id>` assistant messages.
-      // Resolve the enclosing assistant turn first; when one exists, do not fall back to the
-      // synthetic ID so an operator start or unloaded prompt vetoes "See the talk".
+      // Durable clarify events live on synthetic `clarify:<request_id>` assistant messages that
+      // can land before, after, or ahead of the assistant turn holding `compozy__clarify`.
+      // Resolve the enclosing non-clarify turn first; only fall back to `clarify:<request_id>`
+      // when no enclosing assistant turn has landed yet.
       if (!ownTurnId || ownTurnId.startsWith(CLARIFY_TURN_PREFIX)) {
-        const enclosing = precedingAssistantTurnId(messages, i);
+        const enclosing = enclosingAssistantTurnId(messages, i, requestId);
         if (enclosing) return [enclosing];
       }
       return ownTurnId ? [ownTurnId] : [];
-    }
-  }
-  return [];
-}
-
-function isClarifyToolPart(part: unknown): part is Record<string, unknown> {
-  if (!isRecord(part)) return false;
-  const type = stringField(part, "type");
-  return (
-    (type === "tool-call" && stringField(part, "toolName") === CLARIFY_TOOL_NAME) ||
-    type === `tool-${CLARIFY_TOOL_NAME}`
-  );
-}
-
-/**
- * While the question is live before its durable clarify event lands in `messages`, look for a
- * `compozy__clarify` tool call in the trailing assistant turn only.
- */
-function liveClarifyTurnIds(messages: readonly AgentMessageSourceMessage[]): readonly string[] {
-  for (let i = messages.length - 1; i >= 0; i -= 1) {
-    const message = messages[i];
-    if (!message || message.role !== "assistant") break;
-    if (!Array.isArray(message.content)) continue;
-    for (const part of message.content) {
-      if (!isClarifyToolPart(part)) continue;
-      const turnId = partTurnId(part, undefined) ?? messageTurnId(message);
-      return turnId ? [turnId] : [];
     }
   }
   return [];
@@ -128,8 +249,8 @@ function clarifyRequestTurnIds(
   messages: readonly AgentMessageSourceMessage[],
   requestId: string
 ): readonly string[] {
-  const durable = durableClarifyTurnIds(messages, requestId);
-  return durable.length > 0 ? durable : liveClarifyTurnIds(messages);
+  const tied = tiedClarifyToolTurnIds(messages, requestId);
+  return tied.length > 0 ? tied : durableClarifyTurnIds(messages, requestId);
 }
 
 /**

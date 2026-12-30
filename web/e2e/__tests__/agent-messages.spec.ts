@@ -543,8 +543,8 @@ async function assertSeeTheTalkOpensInitiatingMessage(
   await expect(drawer).toHaveCount(0);
 
   await clarify.card.getByTestId("clarification-dock-open-panel").click();
-  await expect(receiverWindow.getByTestId("session-questions-panel")).toBeVisible();
-  const panelSeeTheTalk = receiverWindow.getByTestId("clarification-see-the-talk");
+  await expect(clarify.panelSlot).toBeVisible();
+  const panelSeeTheTalk = clarify.panelSlot.getByTestId("clarification-see-the-talk");
   await expect(panelSeeTheTalk).toBeVisible();
   await panelSeeTheTalk.click();
 
