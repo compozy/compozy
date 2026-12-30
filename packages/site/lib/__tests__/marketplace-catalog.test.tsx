@@ -874,6 +874,128 @@ describe("marketplace page metadata", () => {
     const lengths = descriptions.map(desc => desc.length);
     expect(titles.filter((_, index) => lengths[index] < 50 || lengths[index] > 160)).toEqual([]);
   });
+
+  it("keeps untranslated preset plugins English-only in hreflang and noindex in pt-BR while keeping curated pages bilingual", async () => {
+    const plugin = marketplacePlugins[0]!;
+    const pluginPath = `/marketplace/${encodeURIComponent(plugin.id)}/`;
+    const enPluginMeta = await marketplaceEntryMetadata({
+      params: Promise.resolve({ locale: "en", entryId: plugin.id }),
+    });
+    expect(enPluginMeta.alternates).toEqual({
+      canonical: pluginPath,
+      languages: { en: pluginPath, "x-default": pluginPath },
+    });
+    expect(enPluginMeta.robots).toBeUndefined();
+    expect(enPluginMeta.openGraph?.alternateLocale).toBeUndefined();
+
+    const ptPluginMeta = await marketplaceEntryMetadata({
+      params: Promise.resolve({ locale: "pt-BR", entryId: plugin.id }),
+    });
+    expect(ptPluginMeta.alternates).toEqual({ canonical: `/pt-BR${pluginPath}` });
+    expect(ptPluginMeta.robots).toEqual({ index: false, follow: true });
+    expect(ptPluginMeta.openGraph?.alternateLocale).toBeUndefined();
+
+    for (const entry of extensionEntries) {
+      const path = `${marketplaceEntryPath(entry)}/`;
+      for (const locale of siteLocales) {
+        const meta = await marketplaceEntryMetadata({
+          params: Promise.resolve({ locale, entryId: entry.entry_id }),
+        });
+        expect(meta.robots).toBeUndefined();
+        expect(meta.alternates).toEqual({
+          canonical: locale === "en" ? path : `/pt-BR${path}`,
+          languages: { en: path, "pt-BR": `/pt-BR${path}`, "x-default": path },
+        });
+      }
+    }
+
+    for (const extension of bundledExtensions) {
+      const path = `${extension.path}/`;
+      for (const locale of siteLocales) {
+        const meta = await bundledExtensionMetadata({
+          params: Promise.resolve({ locale, name: extension.name }),
+        });
+        expect(meta.robots).toBeUndefined();
+        expect(meta.alternates).toEqual({
+          canonical: locale === "en" ? path : `/pt-BR${path}`,
+          languages: { en: path, "pt-BR": `/pt-BR${path}`, "x-default": path },
+        });
+      }
+    }
+
+    for (const category of MARKETPLACE_CATEGORY_IDS) {
+      const path = `${marketplaceCategoryPath(category)}/`;
+      for (const locale of siteLocales) {
+        const meta = await marketplaceCategoryMetadata({
+          params: Promise.resolve({ locale, category }),
+        });
+        expect(meta.robots).toBeUndefined();
+        expect(meta.alternates).toEqual({
+          canonical: locale === "en" ? path : `/pt-BR${path}`,
+          languages: { en: path, "pt-BR": `/pt-BR${path}`, "x-default": path },
+        });
+      }
+    }
+  });
+
+  it("emits JSON-LD @graph structured data on index, category, extension, plugin, and built-in pages", async () => {
+    const readGraph = (container: HTMLElement) => {
+      const scripts = container.querySelectorAll('script[type="application/ld+json"]');
+      expect(scripts).toHaveLength(1);
+      return JSON.parse(scripts[0]!.textContent ?? "{}") as {
+        "@context": string;
+        "@graph": Array<Record<string, unknown>>;
+      };
+    };
+
+    const indexView = render(await MarketplacePage({ params: Promise.resolve({ locale: "en" }) }));
+    const indexGraph = readGraph(indexView.container);
+    expect(indexGraph["@context"]).toBe("https://schema.org");
+    expect(indexGraph["@graph"].some(node => node["@type"] === "CollectionPage")).toBe(true);
+    const indexList = indexGraph["@graph"].find(node => node["@type"] === "ItemList");
+    expect(indexList?.numberOfItems).toBe(marketplaceCards.length + bundledExtensions.length);
+    expect((indexList?.itemListElement as unknown[]).length).toBeLessThanOrEqual(24);
+    expect(indexGraph["@graph"].some(node => node["@type"] === "BreadcrumbList")).toBe(true);
+    indexView.unmount();
+
+    const categoryView = render(
+      await MarketplaceCategoryPage({ params: Promise.resolve({ locale: "en", category: "data" }) })
+    );
+    const categoryGraph = readGraph(categoryView.container);
+    expect(categoryGraph["@graph"].some(node => node["@type"] === "CollectionPage")).toBe(true);
+    const categoryList = categoryGraph["@graph"].find(node => node["@type"] === "ItemList");
+    expect(categoryList?.numberOfItems).toBe(
+      marketplaceCards.filter(card => card.category === "data").length
+    );
+    expect(categoryGraph["@graph"].some(node => node["@type"] === "BreadcrumbList")).toBe(true);
+    categoryView.unmount();
+
+    const extView = render(
+      await MarketplaceEntryPage({ params: Promise.resolve({ locale: "en", entryId: "github" }) })
+    );
+    const extGraph = readGraph(extView.container);
+    expect(extGraph["@graph"].some(node => node["@type"] === "SoftwareApplication")).toBe(true);
+    expect(extGraph["@graph"].some(node => node["@type"] === "BreadcrumbList")).toBe(true);
+    extView.unmount();
+
+    const plugin = marketplacePlugins[0]!;
+    const pluginView = render(
+      await MarketplaceEntryPage({ params: Promise.resolve({ locale: "en", entryId: plugin.id }) })
+    );
+    const pluginGraph = readGraph(pluginView.container);
+    expect(pluginGraph["@graph"].some(node => node["@type"] === "SoftwareApplication")).toBe(true);
+    expect(pluginGraph["@graph"].some(node => node["@type"] === "BreadcrumbList")).toBe(true);
+    pluginView.unmount();
+
+    const bundledView = render(
+      await BundledExtensionPage({ params: Promise.resolve({ locale: "en", name: "spec-cycle" }) })
+    );
+    const bundledGraph = readGraph(bundledView.container);
+    const sourceNode = bundledGraph["@graph"].find(node => node["@type"] === "SoftwareSourceCode");
+    expect(sourceNode).toMatchObject({ name: "Spec Cycle", license: "MIT" });
+    expect(bundledGraph["@graph"].some(node => node["@type"] === "BreadcrumbList")).toBe(true);
+    bundledView.unmount();
+  });
 });
 
 // Invariant: the plugin snapshot is projected as the daemon projects preset marketplaces: category
