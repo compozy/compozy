@@ -241,7 +241,23 @@ describe("structured data JSON-LD", () => {
         const graph = renderGraph(<PricingPageJsonLd locale={locale} faqItems={faqItems} />);
         const software = nodeByType(graph, "SoftwareApplication");
         const faq = nodeByType(graph, "FAQPage");
+        const crumbs = nodeByType(graph, "BreadcrumbList");
         const offers = software.offers as JsonLdNode[];
+
+        expect(crumbs.itemListElement).toEqual([
+          {
+            "@type": "ListItem",
+            position: 1,
+            name: locale === "pt-BR" ? "Início" : "Home",
+            item: canonicalSiteUrl("/", locale),
+          },
+          {
+            "@type": "ListItem",
+            position: 2,
+            name: locale === "pt-BR" ? "Preços" : "Pricing",
+            item: canonicalSiteUrl("/pricing/", locale),
+          },
+        ]);
 
         expect(offers.map(offer => offer.price)).toEqual(["0", "9.99", "79.99"]);
         expect(offers.map(offer => offer.priceCurrency)).toEqual(["USD", "USD", "USD"]);
@@ -427,6 +443,22 @@ describe("structured data JSON-LD", () => {
         />
       );
       expect(nodeByType(releaseGraph, "WebPage").url).toBe("https://compozy.com/changelog/v0.8.21");
+      expect(nodeByType(releaseGraph, "TechArticle").articleSection).toBe("Changelog");
+      expect(nodeByType(releaseGraph, "BreadcrumbList").itemListElement).toEqual([
+        { "@type": "ListItem", position: 1, name: "Home", item: "https://compozy.com/" },
+        {
+          "@type": "ListItem",
+          position: 2,
+          name: "Changelog",
+          item: "https://compozy.com/changelog/",
+        },
+        {
+          "@type": "ListItem",
+          position: 3,
+          name: "v0.8.21",
+          item: "https://compozy.com/changelog/v0.8.21",
+        },
+      ]);
       expect(nodeByType(releaseGraph, "SoftwareSourceCode")).toMatchObject({
         name: "CompozyOS v0.8.21",
         version: "v0.8.21",
