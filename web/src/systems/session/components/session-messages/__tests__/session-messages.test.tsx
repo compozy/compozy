@@ -3933,6 +3933,7 @@ describe("agent message marks", () => {
       itemKey: "item-2",
       ring: true,
       needles: undefined,
+      seq: 1,
     });
     expect(countButton).toHaveAttribute("aria-expanded", "true");
 
@@ -5142,7 +5143,7 @@ describe("agent messages list", () => {
             messages={listMessages}
             {...listIndexes(listMessages)}
             agentName="general"
-            target={{ itemKey: "out-1", ring: false }}
+            target={{ itemKey: "out-1", ring: false, seq: 1 }}
             older={idleOlder}
             onTarget={vi.fn()}
             onView={vi.fn()}
@@ -5261,7 +5262,7 @@ describe("agent messages list", () => {
         messages={messages}
         {...indexes}
         agentName="general"
-        target={{ itemKey: "a-1", ring: false }}
+        target={{ itemKey: "a-1", ring: false, seq: 1 }}
         older={idleOlder}
         onTarget={onTarget}
         onView={vi.fn()}
@@ -5294,7 +5295,7 @@ describe("agent messages list", () => {
         messages={messages}
         {...indexes}
         agentName="general"
-        target={{ itemKey: "q-1", ring: true }}
+        target={{ itemKey: "q-1", ring: true, seq: 1 }}
         older={idleOlder}
         onTarget={onTarget}
         onView={vi.fn()}
@@ -5327,7 +5328,7 @@ describe("agent messages list", () => {
     };
 
     const initial = buildState(4);
-    const stableTarget: MessagesDrawerTarget = { itemKey: "item-3", ring: false };
+    const stableTarget: MessagesDrawerTarget = { itemKey: "item-3", ring: false, seq: 1 };
     const { rerender } = render(
       <AgentMessageList
         index={initial.index}
@@ -5444,7 +5445,7 @@ describe("agent messages list", () => {
           messages={messages}
           {...indexes}
           agentName="general"
-          target={{ itemKey: "s1-0", ring: false }}
+          target={{ itemKey: "s1-0", ring: false, seq: 1 }}
           older={idleOlder}
           onTarget={vi.fn()}
           onView={onView}
@@ -5494,7 +5495,7 @@ describe("agent messages list", () => {
           messages={messages}
           {...indexes}
           agentName="general"
-          target={{ itemKey: "s1-12", ring: false }}
+          target={{ itemKey: "s1-12", ring: false, seq: 2 }}
           older={idleOlder}
           onTarget={vi.fn()}
           onView={onView}
@@ -5659,7 +5660,7 @@ describe("agent messages list", () => {
             messages={statusMessages}
             {...listIndexes(statusMessages)}
             agentName="general"
-            target={{ itemKey: "wait-held", ring: false }}
+            target={{ itemKey: "wait-held", ring: false, seq: 1 }}
             older={idleOlder}
             onTarget={vi.fn()}
             onView={vi.fn()}
@@ -5776,7 +5777,7 @@ describe("agent messages list", () => {
         messages={outcomeMessages}
         {...listIndexes(outcomeMessages)}
         agentName="general"
-        target={{ itemKey: "r-fail", ring: false }}
+        target={{ itemKey: "r-fail", ring: false, seq: 1 }}
         older={idleOlder}
         onTarget={vi.fn()}
         onView={vi.fn()}
@@ -6071,7 +6072,7 @@ describe("agent messages list", () => {
         messages={[failedSendMsg]}
         {...listIndexes([failedSendMsg])}
         agentName="general"
-        target={{ itemKey: "failed-body", ring: false, needles: ["canary"] }}
+        target={{ itemKey: "failed-body", ring: false, needles: ["canary"], seq: 1 }}
         older={idleOlder}
         onTarget={vi.fn()}
         onView={vi.fn()}
@@ -6118,7 +6119,7 @@ describe("agent messages list", () => {
         messages={messages}
         {...indexes}
         agentName="general"
-        target={{ itemKey: "am09-2", ring: false }}
+        target={{ itemKey: "am09-2", ring: false, seq: 1 }}
         older={idleOlder}
         onTarget={vi.fn()}
         onView={onView}
@@ -6141,7 +6142,7 @@ describe("agent messages list", () => {
         messages={messages}
         {...indexes}
         agentName="general"
-        target={{ itemKey: "am09-14", ring: true }}
+        target={{ itemKey: "am09-14", ring: true, seq: 2 }}
         older={idleOlder}
         onTarget={vi.fn()}
         onView={onView}
@@ -6208,7 +6209,7 @@ describe("agent messages list", () => {
           messages={[longMsg]}
           {...longIndexes}
           agentName="general"
-          target={{ itemKey: "am11-long", ring: false }}
+          target={{ itemKey: "am11-long", ring: false, seq: 1 }}
           older={idleOlder}
           onTarget={vi.fn()}
           onView={vi.fn()}
@@ -6239,7 +6240,7 @@ describe("agent messages list", () => {
           messages={[longMsg]}
           {...longIndexes}
           agentName="general"
-          target={{ itemKey: "am11-long", ring: true, needles: ["needle-at-bottom"] }}
+          target={{ itemKey: "am11-long", ring: true, needles: ["needle-at-bottom"], seq: 2 }}
           older={idleOlder}
           onTarget={vi.fn()}
           onView={vi.fn()}
@@ -6256,7 +6257,7 @@ describe("agent messages list", () => {
           messages={[longMsg]}
           {...longIndexes}
           agentName="general"
-          target={{ itemKey: "am11-long", ring: false }}
+          target={{ itemKey: "am11-long", ring: false, seq: 2 }}
           older={idleOlder}
           onTarget={vi.fn()}
           onView={vi.fn()}
@@ -6298,7 +6299,7 @@ describe("agent messages list", () => {
     };
 
     const initial = makeBatch(20, 32);
-    const stableTarget: MessagesDrawerTarget = { itemKey: "am12-20", ring: false };
+    const stableTarget: MessagesDrawerTarget = { itemKey: "am12-20", ring: false, seq: 1 };
     const origRect = HTMLElement.prototype.getBoundingClientRect;
     let viewportEl: HTMLElement | null = null;
 
@@ -6412,7 +6413,7 @@ describe("agent messages list", () => {
     };
 
     const initial = buildState(2);
-    const stableTarget: MessagesDrawerTarget = { itemKey: "am13-0", ring: false };
+    const stableTarget: MessagesDrawerTarget = { itemKey: "am13-0", ring: false, seq: 1 };
     const { rerender } = render(
       <AgentMessageList
         index={initial.index}
@@ -6470,7 +6471,7 @@ describe("agent messages list", () => {
     ]);
     const sourcesById: ReadonlyMap<string, AgentMessageSourceMessage> = new Map([[msg.id, msg]]);
     const stableIndexes = listIndexes([msg]);
-    const stableTarget: MessagesDrawerTarget = { itemKey: "am15-1", ring: false };
+    const stableTarget: MessagesDrawerTarget = { itemKey: "am15-1", ring: false, seq: 1 };
     const stableOnTarget = vi.fn();
     const stableOnView = vi.fn();
     const resolveSpy = vi.spyOn(agentMessageContentModule, "resolveAgentMessageContent");
