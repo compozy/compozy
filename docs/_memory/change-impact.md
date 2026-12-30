@@ -28,8 +28,6 @@
 - **QA.** [Web messages](../qa/scenarios/ET-web-session-message-card.md), [origin](../qa/scenarios/RT-session-message-origin.md),
   [replies](../qa/scenarios/RT-session-message-reply.md) and [reload](../qa/scenarios/RT-session-message-reload.md).
 
-||||||| 0a60a189fb
-
 ## One place for each team on the sessions map — 2026-12-30
 
 - **Behavior.** On Web, a leader and the sessions below it take one place, with counts by state. A child that asks stands beside its leader.
