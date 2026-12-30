@@ -12,18 +12,32 @@ function stoppedRow(row: SessionSummary, state: SessionStopState): SessionSummar
 const canMarkSeen = (row: SessionSummary) =>
   row.attention_dismissible === true || row.attention_acknowledgeable === true;
 
-/** What a session shows after its signal is seen. A silenced request stays open. */
+/** The place of a session that has nothing new to see. A silenced request stays open. */
+function seenPlace(row: SessionSummary): Pick<SessionSummary, "badge" | "board_column"> {
+  const { instance_summary: agent, state, turn_running: working } = row;
+  if (agent) {
+    // The computer places an always-on agent by its work, checks and schedules, also when stopped.
+    if (working) return { badge: "running", board_column: "working" };
+    return agent.state === "active" && (agent.checks_enabled || agent.active_schedules_count > 0)
+      ? { badge: "waiting", board_column: "waiting" }
+      : { badge: "idle", board_column: "done" };
+  }
+  if (state === "stopped") return { badge: "stopped", board_column: "done" };
+  return row.attention_acknowledgeable
+    ? { badge: "running", board_column: "working" }
+    : { badge: "idle", board_column: "done" };
+}
+
+/** What a session shows after its signal is seen. */
 function seenRow(row: SessionSummary): SessionSummary {
   if (!canMarkSeen(row)) return row;
   const open = row.attention_acknowledgeable === true;
-  const badge = row.state === "stopped" ? "stopped" : open ? "running" : "idle";
-  const column = badge === "running" ? "working" : "done";
-  // A pull request or a check keeps the row in another column.
-  const board_column = row.board_column === "needs_you" ? column : row.board_column;
+  const { badge, board_column } = seenPlace(row);
   return {
     ...row,
-    // The checks and the schedules of an always-on agent decide its place, so the next read has it.
-    ...(row.instance_summary ? {} : { badge, board_column }),
+    badge,
+    // A pull request or a check keeps the row in another column.
+    board_column: row.board_column === "needs_you" ? board_column : row.board_column,
     attention: undefined,
     attention_dismissible: false,
     attention_acknowledgeable: false,

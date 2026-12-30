@@ -3189,41 +3189,47 @@ describe("session actions", () => {
       expect(cachedIds(queryClient, needsYouKey)).toEqual([waiting.id]);
     });
 
-    it("Should show the place of an always-on agent after a family mark", async () => {
-      const main: SessionPayload = {
-        ...waiting,
-        state: "stopped",
-        instance_summary: {
-          state: "active",
-          pending_proposals_count: 0,
-          pending_skill_reviews_count: 0,
-          unread_failures_count: 1,
-          checks_enabled: true,
-          active_schedules_count: 0,
-        } as SessionPayload["instance_summary"],
-      };
-      vi.mocked(markSessionsSeen).mockResolvedValue({
-        dry_run: false,
-        matched: 1,
-        marked: 1,
-        acknowledged: 0,
-        unchanged: 0,
-        skipped: 0,
-        skip_counts: {},
-        failures: [],
-      });
-      const { queryClient, result } = seenClient([main]);
+    it.each([
+      { state: "active", place: { badge: "waiting", board_column: "waiting" } },
+      { state: "paused", place: { badge: "idle", board_column: "done" } },
+    ])(
+      "Should show the place of an $state always-on agent after a family mark",
+      async ({ state, place }) => {
+        const main: SessionPayload = {
+          ...waiting,
+          state: "stopped",
+          instance_summary: {
+            state,
+            // The proposals stay open, but the mark of the main session clears their alert.
+            pending_proposals_count: 2,
+            pending_skill_reviews_count: 1,
+            unread_failures_count: 1,
+            checks_enabled: true,
+            active_schedules_count: 0,
+          } as SessionPayload["instance_summary"],
+        };
+        vi.mocked(markSessionsSeen).mockResolvedValue({
+          dry_run: false,
+          matched: 1,
+          marked: 1,
+          acknowledged: 0,
+          unchanged: 0,
+          skipped: 0,
+          skip_counts: {},
+          failures: [],
+        });
+        const { queryClient, result } = seenClient([main]);
 
-      act(() => result.current.onMarkFamilySeen(main));
-      await waitFor(() =>
-        expect(rowOf(queryClient, main.id)).toMatchObject({
-          badge: "waiting",
-          board_column: "waiting",
-          attention_dismissible: false,
-          instance_summary: { unread_failures_count: 0 },
-        })
-      );
-    });
+        act(() => result.current.onMarkFamilySeen(main));
+        await waitFor(() =>
+          expect(rowOf(queryClient, main.id)).toMatchObject({
+            ...place,
+            attention_dismissible: false,
+            instance_summary: { unread_failures_count: 0, pending_proposals_count: 2 },
+          })
+        );
+      }
+    );
 
     it("Should keep the sessions that the daemon refused", async () => {
       const changed = childOf("sess-changed");

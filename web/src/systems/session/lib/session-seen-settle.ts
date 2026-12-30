@@ -75,7 +75,7 @@ function seenRow(row: SessionPayload): SessionPayload {
     returned_from_later_at: null,
   };
   if (row.board_column !== "needs_you") return seen;
-  if (row.instance_summary) return seenInstanceRow(seen);
+  if (row.instance_summary) return restingInstanceRow(seen, row.instance_summary);
   if (row.state === "stopped") return { ...seen, badge: "stopped", board_column: "done" };
   // A silenced request stays open, so its session still works.
   return open
@@ -312,9 +312,22 @@ async function settleSeen(
 /** The daemon takes the badge of an always-on agent from its column, also when it is stopped. */
 const INSTANCE_BADGES = { working: "running", waiting: "waiting", done: "idle" } as const;
 
+/** The place of an always-on agent that has nothing new to see. */
+function restingInstanceRow(
+  row: SessionPayload,
+  summary: NonNullable<SessionPayload["instance_summary"]>
+): SessionPayload {
+  const waits =
+    summary.state === "active" && (summary.checks_enabled || summary.active_schedules_count > 0);
+  let column: keyof typeof INSTANCE_BADGES = waits ? "waiting" : "done";
+  if (hasActivePrompt(row)) column = "working";
+  return { ...row, badge: INSTANCE_BADGES[column], board_column: column };
+}
+
 /**
  * The mark of an always-on agent clears its failures only. Unanswered proposals, skill reviews,
- * requests and a pause keep the row in Needs you until the operator acts on them.
+ * requests and a pause keep the row in Needs you until the operator acts on them. The mark of its
+ * main session clears all of them, so `seenRow` does not use this rule.
  */
 function seenInstanceRow(row: SessionPayload): SessionPayload {
   const { instance_summary: summary } = row;
@@ -329,16 +342,10 @@ function seenInstanceRow(row: SessionPayload): SessionPayload {
   ) {
     return next;
   }
-  const waits = summary.checks_enabled || summary.active_schedules_count > 0;
-  let column: keyof typeof INSTANCE_BADGES = waits ? "waiting" : "done";
-  if (hasActivePrompt(row)) column = "working";
-  return {
-    ...next,
-    badge: INSTANCE_BADGES[column],
-    attention: undefined,
-    attention_dismissible: false,
-    board_column: column,
-  };
+  return restingInstanceRow(
+    { ...next, attention: undefined, attention_dismissible: false },
+    summary
+  );
 }
 
 /** Settles the mark of an always-on agent on its main session. */

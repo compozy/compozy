@@ -296,7 +296,10 @@ describe("useSessionActions", () => {
       board_column: "needs_you",
       attention_dismissible: true,
       attention_changed_at: minutesAgo(5),
-      instance_summary: {} as SessionSummary["instance_summary"],
+      instance_summary: {
+        state: "active",
+        checks_enabled: true,
+      } as SessionSummary["instance_summary"],
       subagent_summary: {
         total: 2,
         live: 1,
@@ -310,8 +313,8 @@ describe("useSessionActions", () => {
     await act(async () => undefined);
     expect(drawn(changes(), [main])).toEqual([
       expect.objectContaining({
-        badge: "needs-attention",
-        board_column: "needs_you",
+        badge: "waiting",
+        board_column: "waiting",
         attention_dismissible: false,
         subagent_summary: expect.objectContaining({ attention: 1, unseen: 0 }),
       }),
