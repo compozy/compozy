@@ -1,6 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { revealTargetInNestedScrollers } from "../hooks/thread-scroll-landing";
+import { transcriptRowKey } from "@/systems/session/lib/agent-message-types";
+import {
+  landMessageRow,
+  locateMarkAnchor,
+  revealTargetInNestedScrollers,
+} from "../hooks/thread-scroll-landing";
 import { measureVirtualRow } from "../hooks/use-thread-scroll-controller";
 
 import {
@@ -470,6 +475,47 @@ describe("nested scroller reveal", () => {
     // Only the box moved: the outer alignment owns the viewport and the row.
     expect(viewport.scrollTop).toBe(0);
     expect(row.scrollTop).toBe(0);
+  });
+
+  // AM-10: two agent-message marks inside one tall assistant message land on the requested
+  // TranscriptRowKey's mark rather than the parent message's top edge.
+  it("Should land on the second mark inside a tall assistant message via locateMarkAnchor (AM-10)", async () => {
+    const viewport = document.createElement("div");
+    const row = document.createElement("div");
+    row.dataset.messageId = "msg-tall";
+    const anchor1 = transcriptRowKey("msg-tall", "send:1");
+    const anchor2 = transcriptRowKey("msg-tall", "send:2");
+    const mark1 = document.createElement("div");
+    mark1.dataset.testid = "agent-message-mark";
+    mark1.dataset.anchor = anchor1;
+    const mark2 = document.createElement("div");
+    mark2.dataset.testid = "agent-message-mark";
+    mark2.dataset.anchor = anchor2;
+    row.append(mark1, mark2);
+    viewport.append(row);
+
+    const viewportTop = 100;
+    viewport.scrollTop = 0;
+    viewport.getBoundingClientRect = () => new DOMRect(0, viewportTop, 600, 400);
+    row.getBoundingClientRect = () => new DOMRect(0, viewportTop - viewport.scrollTop, 600, 2000);
+    mark1.getBoundingClientRect = () =>
+      new DOMRect(0, viewportTop + 80 - viewport.scrollTop, 600, 32);
+    mark2.getBoundingClientRect = () =>
+      new DOMRect(0, viewportTop + 1200 - viewport.scrollTop, 600, 32);
+
+    const onScrolled = vi.fn();
+    const landed = await landMessageRow({
+      viewport,
+      messageId: "msg-tall",
+      offsetTop: 16,
+      locate: messageRow => locateMarkAnchor(messageRow, anchor2),
+      estimateOffset: () => 0,
+      onScrolled,
+    });
+
+    expect(landed).toBe(true);
+    expect(viewport.scrollTop).toBe(1184);
+    expect(onScrolled).toHaveBeenCalledWith(1184);
   });
 });
 

@@ -33,6 +33,7 @@ import {
   type PendingAgentMessageItem,
 } from "./agent-message-links";
 import {
+  parseTranscriptRowKey,
   transcriptRowKey,
   type AgentMessageIndex,
   type AgentMessageIndexOptions,
@@ -52,7 +53,7 @@ import { steerProvenanceForMessages } from "./steer-provenance-cache";
 import { createThreadStableValue } from "./thread-stable-value";
 
 export { contextOf, itemOfRow, talkOfTurn } from "./agent-message-queries";
-export { transcriptRowKey } from "./agent-message-types";
+export { parseTranscriptRowKey, transcriptRowKey } from "./agent-message-types";
 export type {
   AgentMessageIndex,
   AgentMessageIndexOptions,
@@ -65,6 +66,7 @@ export type {
   AgentMessageSource,
   AgentMessageSourceMessage,
   AgentMessageVerb,
+  ParsedTranscriptRowKey,
   TranscriptRowKey,
 } from "./agent-message-types";
 
@@ -399,4 +401,48 @@ export function agentMessageIndex(
     markOfItem,
     itemByKey,
   });
+}
+
+const EMPTY_SOURCES_BY_ID: ReadonlyMap<string, AgentMessageSourceMessage> = new Map();
+
+/**
+ * Returns a map keyed by thread message ID for only the messages referenced by `index` (items and
+ * moments). Preserves `previous` when every referenced message resolves to the same object.
+ */
+export function agentMessageSourcesById(
+  messages: readonly AgentMessageSourceMessage[],
+  index: AgentMessageIndex,
+  previous?: ReadonlyMap<string, AgentMessageSourceMessage>
+): ReadonlyMap<string, AgentMessageSourceMessage> {
+  const needed = new Set<string>();
+  for (const section of index.sections) {
+    if (section.moment) {
+      const parsed = parseTranscriptRowKey(section.moment.row);
+      if (parsed) needed.add(parsed.messageId);
+    }
+    for (const item of section.items) {
+      const parsed = parseTranscriptRowKey(item.row);
+      if (parsed) needed.add(parsed.messageId);
+    }
+  }
+  if (needed.size === 0) {
+    return previous && previous.size === 0 ? previous : EMPTY_SOURCES_BY_ID;
+  }
+  const next = new Map<string, AgentMessageSourceMessage>();
+  for (const message of messages) {
+    if (message.id && needed.has(message.id)) {
+      next.set(message.id, message);
+    }
+  }
+  if (previous && previous.size === next.size) {
+    let unchanged = true;
+    for (const [id, message] of next) {
+      if (previous.get(id) !== message) {
+        unchanged = false;
+        break;
+      }
+    }
+    if (unchanged) return previous;
+  }
+  return next;
 }

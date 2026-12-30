@@ -34,7 +34,8 @@ import { useAgentMessageSelf } from "./hooks/use-agent-message-peer";
 
 export interface AgentMessageListProps {
   index: AgentMessageIndex;
-  messages: readonly ThreadMessage[];
+  sourcesById?: ReadonlyMap<string, AgentMessageSourceMessage>;
+  messages?: readonly ThreadMessage[];
   /** The agent name of this session. */
   agentName: string;
   target: MessagesDrawerTarget;
@@ -151,7 +152,8 @@ function AgentMessageVirtualRow({
  */
 export function AgentMessageList({
   index,
-  messages,
+  sourcesById,
+  messages = [],
   agentName,
   target,
   older,
@@ -164,9 +166,10 @@ export function AgentMessageList({
 
   const showOlder = older.available || older.loading || older.error !== null;
   const rows = buildAgentMessageDrawerRows(index, showOlder);
-  const messagesById = indexMessagesById(messages);
-  const replyIndex = sessionMessageReplyIndex(messages);
-  const steerProvenance = steerProvenanceForMessages(messages, locale);
+  const messagesById = sourcesById ?? indexMessagesById(messages);
+  const sourceList = sourcesById ? Array.from(sourcesById.values()) : messages;
+  const replyIndex = sessionMessageReplyIndex(sourceList);
+  const steerProvenance = steerProvenanceForMessages(sourceList, locale);
 
   const {
     viewportRef,
