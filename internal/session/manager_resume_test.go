@@ -68,6 +68,7 @@ func TestResumeInterruptedSession(t *testing.T) {
 		{name: "Should report an idle worker refusal until the policy is restored", refusal: "permissions_changed", prior: true},
 		{name: "Should keep an expired worker stopped before its first prompt", refusal: sessionStateExpired},
 		{name: "Should report a required parent refusal until the parent resumes", refusal: "maintenance_command", prior: true},
+		{name: "Should report a user stop until the required parent resumes", refusal: restartParentStoppedReason},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -1581,6 +1582,10 @@ func testQueuedWorkerPrompt(t *testing.T, refusal string, prior bool) {
 		t.Fatalf("worker receipt = %+v", outcome)
 	}
 	switch refusal {
+	case restartParentStoppedReason:
+		if err := h.manager.Stop(ctx, parent.ID); err != nil {
+			t.Fatal(err)
+		}
 	case "maintenance_command":
 		stream, err := h.manager.PromptWithOpts(ctx, parent.ID, PromptOpts{
 			Message: "maintenance", Delivery: PromptDeliveryMaintenance,
@@ -1647,17 +1652,26 @@ func testQueuedWorkerPrompt(t *testing.T, refusal string, prior bool) {
 		t.Fatalf("worker message after refusal = %+v, %v", entry, err)
 	}
 	rows, err := h.manager.Events(ctx, child.ID, store.EventQuery{Type: restartSkippedEvent})
-	if err != nil || len(rows) != 1 {
-		t.Fatalf("worker restart refusal events = %d, %v", len(rows), err)
+	if err != nil {
+		t.Fatal(err)
 	}
-	checkpoint, err := decodeRestartCheckpoint(rows[0])
-	if err != nil || checkpoint.Reason != refusal {
-		t.Fatalf("worker restart refusal = %+v, %v", checkpoint, err)
+	if refusal == restartParentStoppedReason {
+		if len(rows) != 0 {
+			t.Fatalf("parent stop recorded a worker restart refusal: %+v", rows)
+		}
+	} else {
+		if len(rows) != 1 {
+			t.Fatalf("worker restart refusal events = %d", len(rows))
+		}
+		checkpoint, err := decodeRestartCheckpoint(rows[0])
+		if err != nil || checkpoint.Reason != refusal {
+			t.Fatalf("worker restart refusal = %+v, %v", checkpoint, err)
+		}
 	}
 	if refusal == sessionStateExpired {
 		return
 	}
-	if refusal == "maintenance_command" {
+	if refusal == "maintenance_command" || refusal == restartParentStoppedReason {
 		if _, live := h.manager.Get(parent.ID); live {
 			t.Fatal("receipt resumed the required parent")
 		}

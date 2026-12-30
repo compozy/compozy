@@ -261,8 +261,11 @@ func (m *Manager) requiredParentWait(ctx context.Context, meta *store.SessionMet
 		}
 		seen[id] = true
 		parent, err := m.readSessionMetaReadOnly(ctx, id)
-		if err != nil || State(parent.State) != StateStopped || sessionMetaStopReason(&parent) != store.StopShutdown {
+		if err != nil || State(parent.State) != StateStopped {
 			return false, err
+		}
+		if sessionMetaStopReason(&parent) != store.StopShutdown {
+			return true, nil
 		}
 		blocked, review, err := m.restartInterruptionHold(ctx, &parent)
 		if err != nil || blocked {
