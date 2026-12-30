@@ -9,6 +9,7 @@ export { usePlaceStyle, type PlaceStyleLoad } from "./hooks/use-place-style";
 export { Camera } from "./stage/camera";
 export { loadedPlaceStyle, loadPlaceStyle, PLACE_STYLE_IDS } from "./styles";
 export { buildFleetSnapshot } from "./lib/build-snapshot";
+export { sessionsIn, type MapRoom } from "./lib/rooms";
 export { MESSAGE_WINDOW_SECONDS, sessionsOn } from "./lib/selectors";
 export { fleetSessionKey, parseFleetKey, type FleetRef } from "./lib/fleet-keys";
 export type {

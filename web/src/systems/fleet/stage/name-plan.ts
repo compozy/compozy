@@ -17,6 +17,7 @@ import {
 } from "./scene";
 import { stateMark } from "./state-mark";
 import { textWidth } from "./text-width";
+import { teamCountsWidth } from "./team-counts";
 
 export interface NameSpot {
   /** Screen pixels from the place under the feet. */
@@ -70,15 +71,21 @@ export function markRect(seat: SceneSeat, zoom: number): Rect {
 }
 
 function tagHeight(seat: SceneSeat, detail: Detail, over: boolean): number {
-  return secondLine(seat, detail, over) ? NAME_HEIGHT_NEAR : NAME_HEIGHT;
+  return secondLine(seat, detail, over) || seat.counts ? NAME_HEIGHT_NEAR : NAME_HEIGHT;
 }
+
+/** The counts of a team never get shorter, only its name does. */
+const countsWidth = ({ counts }: SceneSeat): number =>
+  counts ? Math.ceil(teamCountsWidth(counts)) + NAME_PADDING : 0;
 
 function nameWidth(seat: SceneSeat, detail: Detail, over: boolean, logo: boolean): number {
   const glyph = (stateMark(seat) ? GLYPH_WIDTH : 0) + (logo ? LOGO_WIDTH : 0);
   const title = textWidth(seat.name, FONT_SIZE) + glyph;
   const second = secondLine(seat, detail, over);
-  const text = second ? Math.max(title, textWidth(second, FONT_SIZE)) : title;
-  return Math.min(second ? NAME_MAX_NEAR : NAME_MAX, Math.ceil(text) + NAME_PADDING);
+  const { counts } = seat;
+  const text = Math.max(title, second ? textWidth(second, FONT_SIZE) : 0);
+  const most = second || counts ? NAME_MAX_NEAR : NAME_MAX;
+  return Math.max(Math.min(most, Math.ceil(text) + NAME_PADDING), countsWidth(seat));
 }
 
 /** The tag under the feet, in screen pixels. */
@@ -167,9 +174,11 @@ interface Plate {
 /** The plates that a name tries, best first. */
 function platesOf(seat: SceneSeat, { zoom, detail, logos }: NameField): readonly Plate[] {
   const full = tagRect(seat, zoom, detail);
-  const shorter = SHORTER.flatMap((most, step) =>
-    most < full.width ? [{ tag: tagRect(seat, zoom, detail, most), logo: false, step }] : []
-  );
+  const least = countsWidth(seat);
+  const shorter = SHORTER.flatMap((width, step) => {
+    const most = Math.max(width, least);
+    return most < full.width ? [{ tag: tagRect(seat, zoom, detail, most), logo: false, step }] : [];
+  });
   const plain = [{ tag: full, logo: false, step: 0 }, ...shorter];
   if (!logos || logoOf(seat) === null) return plain;
   return [

@@ -36,7 +36,6 @@ export const placeStyle: StagedPlaceStyle = {
     familyGap: 0.7,
     margin: MARGIN,
     minPlace: { width: MIN_SIDE, depth: MIN_SIDE },
-    maxChildren: 12,
     homeLevel: HOME_LEVEL,
     placeGap: PLACE_GAP,
     project,

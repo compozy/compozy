@@ -12,11 +12,12 @@ import {
 import { useSessionWindowViewState } from "@/systems/session";
 import type { AllComputersSessionCatalog } from "@/systems/session/catalog";
 
+import { useCurrentWindowVisible } from "../../hooks/use-focused-session-id";
 import { useSessionListLifecycleActions } from "../../hooks/use-session-list-lifecycle-actions";
 import { useSessionMapActions } from "./hooks/use-session-map-actions";
 import { useSessionMapDrawer } from "./hooks/use-session-map-drawer";
 import { windowMapCamera } from "./hooks/use-session-map-memory";
-import { useSessionMapSnapshot } from "./hooks/use-session-map-snapshot";
+import { useSessionMapRoom } from "./hooks/use-session-map-room";
 import { SessionBoardDrawer } from "./session-board-drawer";
 import { SessionLifecycleDialogs } from "./session-lifecycle-dialogs";
 import { SessionMapSkeleton } from "./session-map-skeleton";
@@ -53,7 +54,7 @@ export function SessionMapBody({
   onNewSession,
 }: SessionMapBodyProps) {
   const { drawerWidth, setDrawerWidth } = useSessionWindowViewState();
-  const snapshot = useSessionMapSnapshot(catalog);
+  const { snapshot, room, onOpenRoom } = useSessionMapRoom(windowId, catalog);
   // Apart, because a read of an object that holds a ref counts as a read of the ref.
   const {
     mapRef,
@@ -70,6 +71,7 @@ export function SessionMapBody({
     computerId,
     open: drawerOpen,
     snapshot,
+    room,
     catalog,
   });
   const lifecycle = useSessionListLifecycleActions({ onRemoved: onSessionRemoved });
@@ -99,8 +101,10 @@ export function SessionMapBody({
           <StyledMap
             {...mapActions}
             onNewSession={onNewSession}
+            onOpenRoom={onOpenRoom}
             onOpenSession={onOpenSession}
             onRetry={() => catalog.retry()}
+            room={room}
             selectedSessionId={selectedKey}
             snapshot={snapshot}
             styleId={styleId}
@@ -116,7 +120,7 @@ export function SessionMapBody({
 
 interface StyledMapProps extends Omit<
   FleetMapProps,
-  "style" | "camera" | "focusedComputerId" | "onFocusComputer"
+  "style" | "visible" | "camera" | "focusedComputerId" | "onFocusComputer"
 > {
   windowId: string;
   styleId: PlaceStyleId;
@@ -124,6 +128,7 @@ interface StyledMapProps extends Omit<
 
 /** The map in the style of the window. The style before it stays until the new one is here. */
 function StyledMap({ windowId, styleId, ...map }: StyledMapProps) {
+  const visible = useCurrentWindowVisible();
   const { style, failed, retry } = usePlaceStyle(styleId);
   const [camera] = useState(() => windowMapCamera(windowId, () => new Camera()));
   const [focusedComputerId, setFocusedComputerId] = useState<string | null>(null);
@@ -142,6 +147,7 @@ function StyledMap({ windowId, styleId, ...map }: StyledMapProps) {
       focusedComputerId={focusedComputerId}
       onFocusComputer={setFocusedComputerId}
       style={style}
+      visible={visible}
     />
   );
 }

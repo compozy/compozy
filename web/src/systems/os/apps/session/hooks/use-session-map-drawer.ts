@@ -9,8 +9,10 @@ import {
   fleetSessionKey,
   mapFocusTarget,
   parseFleetKey,
+  sessionsIn,
   sessionsOn,
   type FleetSnapshot,
+  type MapRoom,
 } from "@/systems/fleet";
 import {
   sessionHasUnsentInput,
@@ -36,6 +38,8 @@ export interface SessionMapDrawerInput {
   computerId: ComputerId;
   open: boolean;
   snapshot: FleetSnapshot;
+  /** The room that the map shows. Previous and Next stay in it. */
+  room: MapRoom | null;
   catalog: Pick<AllComputersSessionCatalog, "computers" | "sessions">;
 }
 
@@ -48,13 +52,15 @@ const mainOf = (
 /** The key that Previous or Next goes to. The order is the one of the map: place, then start. */
 function steppedKey(
   snapshot: FleetSnapshot,
+  room: MapRoom | null,
   current: string | null,
   direction: SessionBoardDrawerCycleDirection
 ): string | null {
+  const inRoom = room && new Set(sessionsIn(snapshot, room).map(({ id }) => id));
   // An agent without a session has nothing to show in the drawer.
   const keys = snapshot.computers.flatMap(({ id }) =>
     sessionsOn(snapshot, id).flatMap(({ id: key }) =>
-      parseFleetKey(key).kind === "session" ? [key] : []
+      parseFleetKey(key).kind === "session" && (!inRoom || inRoom.has(key)) ? [key] : []
     )
   );
   const at = current === null ? -1 : keys.indexOf(current);
@@ -74,6 +80,7 @@ export function useSessionMapDrawer({
   computerId,
   open,
   snapshot,
+  room,
   catalog,
 }: SessionMapDrawerInput) {
   const locale = useLocale();
@@ -133,7 +140,7 @@ export function useSessionMapDrawer({
   };
 
   const step = (direction: SessionBoardDrawerCycleDirection) => {
-    const next = steppedKey(snapshot, key, direction);
+    const next = steppedKey(snapshot, room, key, direction);
     if (next === null) {
       notifyUser({ message: m.shell_apps_no_other_visible_session({}, { locale }), tone: "info" });
       return;

@@ -17,14 +17,17 @@ import {
   originOf,
   rootOf,
   sessionById,
+  tally,
   wearsCrown,
 } from "../lib/selectors";
 import { placeLinks, seatPoint } from "../layout/links";
+import { groupKindOf } from "../layout/ids";
 import { restMark } from "../layout/rest";
 import type { Point } from "../layout/curve";
 import { checkWords } from "./always-on";
 import type { Rect } from "./camera";
-import { groupName } from "./describe";
+import { groupCount, groupName, teamLeaderOf } from "./describe";
+import { crewsOn, teamOf } from "../lib/rooms";
 import { mergeRoutes } from "./link-routes";
 import { routeLinks } from "./route-links";
 import type { Scene, SceneSeat } from "./scene";
@@ -71,6 +74,7 @@ export function buildScene(
     const online = computerById(snapshot, plan.computerId)?.link === "online";
     const rest = restMark(plan, snapshot, style.metrics);
     const joined = new Set(rest?.seatIds);
+    const crews = crewsOn(snapshot, plan.computerId);
     const seats = plan.seats.flatMap(seat => {
       const session = sessionById(snapshot, seat.sessionIds[0] ?? "");
       if (!session) return [];
@@ -82,6 +86,15 @@ export function buildScene(
         seat.kind === "group"
           ? seat.sessionIds.slice(0, CROWD).flatMap(id => sessionById(snapshot, id) ?? [])
           : [];
+      const isTeam = groupKindOf(seat.id) === "team";
+      // A crew has no leader beside it, so it has the name and the counts itself.
+      const isCrew = isTeam && seat.parentSeatId === null;
+      const leader = isCrew ? teamLeaderOf(snapshot, seat, session) : null;
+      const members = isCrew
+        ? (crews.get(session.parentId ?? "") ?? [])
+        : seat.team
+          ? teamOf(snapshot, session.id)
+          : null;
       const item: SceneSeat = {
         id: seat.id,
         seat,
@@ -94,7 +107,12 @@ export function buildScene(
         agent,
         shape: shapeOf(session, online),
         joined: joined.has(seat.id),
-        name: seat.kind === "group" ? groupName(seat, locale) : session.title,
+        name:
+          seat.kind === "group"
+            ? (leader?.title ?? groupName(seat, locale, groupCount(snapshot, seat)))
+            : session.title,
+        counts: members && tally(members),
+        quiet: isTeam && !isCrew,
         note:
           seat.kind !== "group" && originOf(snapshot, session).kind === "unknown"
             ? m.fleet_stage_started_elsewhere({}, { locale })
