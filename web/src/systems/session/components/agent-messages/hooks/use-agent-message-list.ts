@@ -103,7 +103,10 @@ export function useAgentMessageList({
   const anchorCaptureRef = useRef<{ scrollTop: number; width: number } | null>(null);
   const viewportRestoreRef = useRef<PendingViewportRestore | null>(null);
   const rowsRef = useRef(rows);
-  rowsRef.current = rows;
+  // Declared before every other layout effect, so a restore frame always reads the latest rows.
+  useLayoutEffect(() => {
+    rowsRef.current = rows;
+  }, [rows]);
   const [momentHeight, setMomentHeight] = useState(ESTIMATE_MOMENT_PX);
 
   const cancelFindAlign = () => {
