@@ -277,6 +277,7 @@ type SessionRuntimePayload struct {
 	Requested         *PromptRuntimeSelectionPayload `json:"requested,omitempty"`
 	LastKnown         *RuntimeSelectionPayload       `json:"last_known,omitempty"`
 	ACPSessionID      string                         `json:"acp_session_id,omitempty"`
+	ProviderRoute     string                         `json:"provider_route,omitempty"`
 	ACPCaps           *ACPCapsPayload                `json:"acp_caps,omitempty"`
 }
 

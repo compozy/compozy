@@ -1157,6 +1157,9 @@ func (d *fakeDriver) Start(ctx context.Context, opts acp.StartOpts) (*AgentProce
 	if err != nil && proc == nil {
 		return nil, err
 	}
+	if err == nil && copied.ProviderRoute != nil && proc.handle.providerRouteID == "" {
+		proc.handle.providerRouteID = copied.ProviderRoute.Identity()
+	}
 	// A hook may return a process together with a refusal: the process is registered
 	// so the caller can stop it, and the refusal is returned alongside its handle.
 

@@ -79,7 +79,13 @@ type AgentProcess struct {
 	// Set during startup and immutable after Start returns.
 	unadvertisedStartupMode string
 	providerName            string
+	modelFilterProvider     string
 	providerAuthMode        compozyconfig.ProviderAuthMode
+	providerRouteActive     bool
+	modelOwners             map[string]string
+	providerRouteMu         sync.RWMutex
+	providerRouteID         string
+	providerRouteSecrets    []string
 	providerFailureMu       sync.Mutex
 	providerFailures        map[string]ProviderErrorDiagnostic
 
@@ -176,7 +182,45 @@ func (p *AgentProcess) Stderr() string {
 	case p.stderr != nil:
 		output = p.stderr.String()
 	}
-	return p.redactSessionMCPSecrets(output)
+	return p.redactProviderRouteSecrets(p.redactSessionMCPSecrets(output))
+}
+
+// ProviderRouteIdentity returns the opaque identity of the active provider proxy route, or empty for direct.
+func (p *AgentProcess) ProviderRouteIdentity() string {
+	if p == nil {
+		return ""
+	}
+	p.providerRouteMu.RLock()
+	defer p.providerRouteMu.RUnlock()
+	return p.providerRouteID
+}
+
+func (p *AgentProcess) setProviderRouteIdentity(id string) {
+	if p == nil {
+		return
+	}
+	p.providerRouteMu.Lock()
+	p.providerRouteID = id
+	p.providerRouteMu.Unlock()
+}
+
+func (p *AgentProcess) setProviderRouteSecrets(secrets []string) {
+	if p == nil || len(secrets) == 0 {
+		return
+	}
+	p.providerRouteMu.Lock()
+	p.providerRouteSecrets = append([]string(nil), secrets...)
+	p.providerRouteMu.Unlock()
+}
+
+func (p *AgentProcess) redactProviderRouteSecrets(text string) string {
+	if p == nil || text == "" {
+		return text
+	}
+	p.providerRouteMu.RLock()
+	secrets := p.providerRouteSecrets
+	p.providerRouteMu.RUnlock()
+	return scrubProviderRouteText(text, secrets)
 }
 
 // ExitStatus returns the OS exit facts exposed by the underlying process handle.
@@ -251,7 +295,15 @@ func (p *AgentProcess) setCaps(caps Caps) {
 	}
 	p.capsMu.Lock()
 	defer p.capsMu.Unlock()
-	p.caps = CloneCaps(caps)
+	cloned := CloneCaps(caps)
+	if p.providerRouteActive {
+		cloned.ConfigOptions = filterRoutedCodexConfigOptions(
+			cloned.ConfigOptions,
+			p.modelFilterProvider,
+			p.modelOwners,
+		)
+	}
+	p.caps = cloned
 	p.configRevision++
 	p.notifyConfigChangedLocked()
 }
@@ -268,6 +320,9 @@ func (p *AgentProcess) setConfigOptions(options []SessionConfigOption) {
 func (p *AgentProcess) setConfigOptionsLocked(options []SessionConfigOption) {
 	p.configRevision++
 	p.notifyConfigChangedLocked()
+	if p.providerRouteActive {
+		options = filterRoutedCodexConfigOptions(options, p.modelFilterProvider, p.modelOwners)
+	}
 	p.caps.ConfigOptions = preserveSyntheticModelConfigOption(p.caps.ConfigOptions, options)
 	if resolution := p.caps.SpeedResolution; resolution != nil {
 		p.caps.SpeedResolution = ResolveCurrentSpeed(resolution.Requested, p.caps.ConfigOptions)

@@ -124,6 +124,7 @@ type Info struct {
 	StopDetail             string
 	Failure                *store.SessionFailure
 	ACPSessionID           string
+	ProviderRoute          string
 	ACPCaps                acp.Caps
 	ACPCapsKnown           bool
 	AdvertisedCommands     []store.SessionAdvertisedCommand
@@ -227,6 +228,7 @@ type Session struct {
 	replacementReserved        bool
 	sideDeleteReserved         bool
 	replacedBySessionID        string
+	providerProxyRouteID       string
 
 	ID                string
 	ProfileID         string

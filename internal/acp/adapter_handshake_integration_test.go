@@ -126,7 +126,13 @@ func TestACPIntegrationAdapterHandshakes(t *testing.T) {
 			}
 			t.Logf("%s@%s completed launch and initialize in %s", id, lease.Version, time.Since(started))
 			caps := capturedAdapterMCP(t, output.String())
-			t.Logf("%s@%s mcpCapabilities acp=%t http=%t sse=%t", id, lease.Version, caps.Acp, caps.Http, caps.Sse)
+			t.Logf("%s@%s mcpCapabilities acp=%t http=%t sse=%t providers=%t",
+				id, lease.Version, caps.Acp, caps.Http, caps.Sse, process.CapsSnapshot().SupportsProviders)
+			if id != "pi-acp" && process.CapsSnapshot().SupportsProviders {
+				ctx, stopProbe := context.WithTimeout(t.Context(), 15*time.Second)
+				probeAdapterProvidersSet(ctx, t, id, process, []string{home, tmp, opts.Cwd}, &logs, &output, &stderr)
+				stopProbe()
+			}
 			if id != "pi-acp" && caps.Acp {
 				probeAdapterMCPOverACP(t, id, shellquote.Join(node, lease.Entry), env)
 			}
@@ -215,6 +221,61 @@ func (s *adapterCanaryEndpoint) ServeHTTP(w http.ResponseWriter, r *http.Request
 }
 
 func (*adapterCanaryEndpoint) Close() error { return nil }
+
+func probeAdapterProvidersSet(
+	ctx context.Context,
+	t *testing.T,
+	adapterID string,
+	process *AgentProcess,
+	roots []string,
+	logs ...*adapterTrace,
+) {
+	t.Helper()
+	const canary = "compozy-adapter-provider-proxy-canary-header"
+	req := acpsdk.UnstableSetProviderRequest{
+		ProviderId: acpsdk.UnstableProviderId("openai"),
+		ApiType:    acpsdk.UnstableLlmProtocol("openai"),
+		BaseUrl:    "http://127.0.0.1:1/v1",
+		Headers:    map[string]string{"Authorization": "Bearer " + canary},
+	}
+	if adapterID == "claude-agent-acp" {
+		req = acpsdk.UnstableSetProviderRequest{
+			ProviderId: acpsdk.UnstableProviderId("main"),
+			ApiType:    acpsdk.UnstableLlmProtocol("anthropic"),
+			BaseUrl:    "http://127.0.0.1:1",
+			Headers:    map[string]string{"X-Api-Key": canary},
+		}
+	}
+	done := make(chan struct{})
+	var observed adapterArgvObservations
+	var monitor sync.WaitGroup
+	monitor.Go(func() {
+		observed = observeAdapterArgv(ctx, process.PID, canary, done)
+	})
+	_, err := process.sendControlRequest[acpsdk.UnstableSetProviderResponse](
+		ctx,
+		acpsdk.AgentMethodProvidersSet,
+		req,
+	)
+	close(done)
+	monitor.Wait()
+	if err != nil {
+		t.Errorf("%s rejected providers/set: %v", adapterID, err)
+	}
+	if observed.leaked {
+		t.Errorf("%s exposed providers/set header in process arguments", adapterID)
+	}
+	t.Cleanup(func() {
+		if countAdapterFiles(t, roots, canary) > 0 {
+			t.Errorf("%s wrote providers/set header to disk", adapterID)
+		}
+		for _, log := range logs {
+			if strings.Contains(log.String(), canary) {
+				t.Errorf("%s exposed providers/set header in output", adapterID)
+			}
+		}
+	})
+}
 
 func probeAdapterBearer(
 	ctx context.Context,

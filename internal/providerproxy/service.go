@@ -52,6 +52,7 @@ type Options struct {
 	Resolve            func(context.Context, string) (string, error)
 	Save               func(context.Context, config.ProviderProxyConfig, map[string]string) error
 	Logger             *slog.Logger
+	Now                func() time.Time
 	RequestTimeout     time.Duration
 	VerifyTimeout      time.Duration
 	IdlePollInterval   time.Duration
@@ -61,21 +62,22 @@ type Options struct {
 }
 
 type Service struct {
-	op            ctxlock.Mutex
-	mu            sync.RWMutex
-	opt           Options
-	cfg           config.ProviderProxyConfig
-	client        *client
-	gate          gate
-	info          ServerInfo
-	status        Status
-	verifyMissing bool
-	changes       uint64
-	failures      int
-	subs          map[int]func(string)
-	next          int
-	activity      int
-	wake          chan struct{}
+	op             ctxlock.Mutex
+	mu             sync.RWMutex
+	opt            Options
+	cfg            config.ProviderProxyConfig
+	client         *client
+	gate           gate
+	info           ServerInfo
+	status         Status
+	routeCheckedAt time.Time
+	verifyMissing  bool
+	changes        uint64
+	failures       int
+	subs           map[int]func(string)
+	next           int
+	activity       int
+	wake           chan struct{}
 }
 
 func New(opt Options) *Service {
@@ -123,7 +125,7 @@ func (s *Service) resolve(ctx context.Context, cfg config.ProviderProxyConfig) (
 				if ctx.Err() != nil {
 					return credentials{}, ctx.Err()
 				}
-				return credentials{}, ProblemForState(StateManagementKeyRefused, "")
+				return k, ProblemForState(StateManagementKeyRefused, "")
 			}
 		}
 	}
@@ -330,7 +332,20 @@ func (s *Service) poll(ctx context.Context, cfg config.ProviderProxyConfig) (Sta
 		if ctx.Err() != nil {
 			return s.Status(), ctx.Err()
 		}
-		s.publish(cfg, s.newClient(cfg.BaseURL, k), ServerInfo{}, err)
+		cl := s.newClient(cfg.BaseURL, k)
+		if isManagementKeyRefused(err) && k.client != "" {
+			owners, modelErr := cl.ModelOwners(ctx)
+			if modelErr != nil {
+				if ctx.Err() != nil {
+					return s.Status(), ctx.Err()
+				}
+				s.publishResult(cfg, cl, ServerInfo{}, modelErr, false)
+				return s.Status(), modelErr
+			}
+			s.publishResult(cfg, cl, ServerInfo{Owners: owners}, err, true)
+			return s.Status(), err
+		}
+		s.publishResult(cfg, cl, ServerInfo{}, err, false)
 		return s.Status(), err
 	}
 	cl := s.newClient(cfg.BaseURL, k)
@@ -338,33 +353,37 @@ func (s *Service) poll(ctx context.Context, cfg config.ProviderProxyConfig) (Sta
 	if err != nil && ctx.Err() != nil {
 		return s.Status(), ctx.Err()
 	}
-	s.publish(cfg, cl, info, err)
+	clientChecked := err == nil || isManagementKeyRefused(err)
+	if clientChecked && isManagementKeyRefused(err) && len(info.Owners) == 0 {
+		owners, modelErr := cl.ModelOwners(ctx)
+		if modelErr != nil && ctx.Err() != nil {
+			return s.Status(), ctx.Err()
+		}
+		if modelErr == nil {
+			info.Owners = owners
+		}
+	}
+	s.publishResult(cfg, cl, info, err, clientChecked)
 	return s.Status(), err
 }
 
 func (s *Service) publish(cfg config.ProviderProxyConfig, cl *client, info ServerInfo, err error) {
+	clientChecked := cfg.Enabled && cl != nil && cl.keys.client != "" && (err == nil || isManagementKeyRefused(err))
+	s.publishResult(cfg, cl, info, err, clientChecked)
+}
+
+func (s *Service) publishResult(
+	cfg config.ProviderProxyConfig,
+	cl *client,
+	info ServerInfo,
+	err error,
+	clientChecked bool,
+) {
 	s.mu.Lock()
 	before := s.status
-	if cfg.BaseURL != s.cfg.BaseURL || info.Version != "" && info.Version != s.info.Version {
-		s.verifyMissing = false
-	}
-	if cfg.BaseURL != s.cfg.BaseURL || cfg.ManagementKeyRef != s.cfg.ManagementKeyRef ||
-		cfg.ClientKeyRef != s.cfg.ClientKeyRef {
-		s.info = ServerInfo{}
-		s.failures = 0
-	}
-	if s.verifyMissing {
-		info.Recheck = false
-	}
 	oldAccounts := s.info.Accounts
-	s.cfg, s.client = cfg, cl
-	if err == nil {
-		s.info = info
-		s.failures = 0
-	} else {
-		s.failures++
-	}
-	now := time.Now().UTC()
+	now := s.now().UTC()
+	s.applyPublishedStateLocked(cfg, cl, info, err, clientChecked, now)
 	after := s.project(&now, err)
 	for i, p := range after.Providers {
 		if i >= len(before.Providers) || !reflect.DeepEqual(before.Providers[i].Pool, p.Pool) {
@@ -420,8 +439,7 @@ func (s *Service) project(now *time.Time, err error) Status {
 	if cfg.Enabled {
 		v.State = StateConnected
 	}
-	var e *Problem
-	if errors.As(err, &e) {
+	if e, ok := errors.AsType[*Problem](err); ok {
 		v.Error = e
 		v.State = stateForProblem(e)
 	}

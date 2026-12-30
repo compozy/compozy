@@ -13222,6 +13222,7 @@ export type SessionRuntimePayload = {
   failure?: string;
   generation?: number;
   last_known?: RuntimeSelectionPayload | null;
+  provider_route?: string;
   recovery?: SessionRuntimeRecoveryPayload | null;
   requested?: PromptRuntimeSelectionPayload | null;
   selected?: PromptRuntimeSelectionPayload | null;

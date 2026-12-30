@@ -283,16 +283,196 @@ func TestComputePool(t *testing.T) {
 		})
 	}
 }
-
 func assertProblemCode(t *testing.T, err error, want string) {
 	t.Helper()
-	var prob *Problem
-	if !errors.As(err, &prob) {
+	prob, ok := errors.AsType[*Problem](err)
+	if !ok {
 		t.Fatalf("expected *Problem(%s), got %v", want, err)
 	}
 	if prob.Code != want {
 		t.Fatalf("problem code = %q, want %q", prob.Code, want)
 	}
+}
+
+func TestRouteFreshnessAndSelection(t *testing.T) {
+	t.Parallel()
+	t.Run("Should reuse fresh check within 30s and recheck once stale", func(t *testing.T) {
+		srv := proxytest.New(t)
+		now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+		var clockMu sync.Mutex
+		refs := map[string]string{}
+		s := New(Options{
+			Config: config.DefaultProviderProxyConfig(),
+			Now: func() time.Time {
+				clockMu.Lock()
+				defer clockMu.Unlock()
+				return now
+			},
+			Resolve: func(_ context.Context, ref string) (string, error) { return refs[ref], nil },
+			Save: func(_ context.Context, _ config.ProviderProxyConfig, v map[string]string) error {
+				maps.Copy(refs, v)
+				return nil
+			},
+		})
+		if _, err := s.Connect(t.Context(), ConnectRequest{
+			BaseURL: srv.URL, ClientKey: srv.ClientKey, ManagementKey: srv.ManagementKey,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		hitsBefore := srv.Hits("/v1/models")
+		route, err := s.Route(t.Context(), ProviderCodex)
+		if err != nil || route == nil {
+			t.Fatalf("Route(fresh) = %v, %v", route, err)
+		}
+		if srv.Hits("/v1/models") != hitsBefore {
+			t.Fatalf("fresh route unexpectedly queried /v1/models")
+		}
+		for _, directID := range []string{ProviderClaude, ProviderAgy, "codex-custom-alias"} {
+			r, err := s.Route(t.Context(), directID)
+			if err != nil || r != nil {
+				t.Fatalf("Route(%q) = %v, %v; want nil, nil", directID, r, err)
+			}
+		}
+
+		clockMu.Lock()
+		now = now.Add(30 * time.Second)
+		clockMu.Unlock()
+		route2, err := s.Route(t.Context(), ProviderCodex)
+		if err != nil || route2 == nil || route2.ID != route.ID {
+			t.Fatalf("Route(stale) = %v, %v", route2, err)
+		}
+		if srv.Hits("/v1/models") != hitsBefore+1 {
+			t.Fatalf("stale route hits = %d, want %d", srv.Hits("/v1/models"), hitsBefore+1)
+		}
+
+		srv.Set("/v1/models", proxytest.Response{Status: 401})
+		clockMu.Lock()
+		now = now.Add(30 * time.Second)
+		clockMu.Unlock()
+		route3, err := s.Route(t.Context(), ProviderCodex)
+		if route3 != nil || err == nil {
+			t.Fatalf("Route(refused) = %v, %v; want error", route3, err)
+		}
+		assertProblemCode(t, err, ProblemCodeClientKeyRefused)
+	})
+
+	t.Run("Should keep management refusal guard closed during automatic route checks", func(t *testing.T) {
+		srv := proxytest.New(t)
+		now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+		var clockMu sync.Mutex
+		refs := map[string]string{}
+		s := New(Options{
+			Config: config.DefaultProviderProxyConfig(),
+			Now: func() time.Time {
+				clockMu.Lock()
+				defer clockMu.Unlock()
+				return now
+			},
+			Resolve: func(_ context.Context, ref string) (string, error) { return refs[ref], nil },
+			Save: func(_ context.Context, _ config.ProviderProxyConfig, v map[string]string) error {
+				maps.Copy(refs, v)
+				return nil
+			},
+		})
+		if _, err := s.Connect(t.Context(), ConnectRequest{
+			BaseURL: srv.URL, ClientKey: srv.ClientKey, ManagementKey: srv.ManagementKey,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		srv.Set(credentialsPath, proxytest.Response{Status: 401})
+		if _, err := s.Poll(t.Context()); err == nil {
+			t.Fatal("expected management_key_refused from Poll")
+		}
+		mgmtHits := srv.Hits(credentialsPath)
+
+		clockMu.Lock()
+		now = now.Add(31 * time.Second)
+		clockMu.Unlock()
+		route, err := s.Route(t.Context(), ProviderCodex)
+		if err != nil || route == nil {
+			t.Fatalf("Route(management refused) = %v, %v; want valid route", route, err)
+		}
+		if srv.Hits(credentialsPath) != mgmtHits {
+			t.Fatalf("automatic route check bypassed management refusal guard")
+		}
+	})
+
+	t.Run("Should retain client credential on management-only resolve failure", func(t *testing.T) {
+		srv := proxytest.New(t)
+		srv.Set("/v1/models", proxytest.Response{Status: 200, Body: `{"data":[{"id":"gpt-5","owned_by":"openai"}]}`})
+		var failMgmt atomic.Bool
+		refs := map[string]string{}
+		s := New(Options{
+			Config: config.DefaultProviderProxyConfig(),
+			Resolve: func(_ context.Context, ref string) (string, error) {
+				if ref == ManagementRef && failMgmt.Load() {
+					return "", errors.New("management secret unreadable")
+				}
+				return refs[ref], nil
+			},
+			Save: func(_ context.Context, _ config.ProviderProxyConfig, v map[string]string) error {
+				maps.Copy(refs, v)
+				return nil
+			},
+		})
+		if _, err := s.Connect(t.Context(), ConnectRequest{
+			BaseURL: srv.URL, ClientKey: srv.ClientKey, ManagementKey: srv.ManagementKey,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		failMgmt.Store(true)
+		status, err := s.Poll(t.Context())
+		assertProblemCode(t, err, ProblemCodeManagementKeyRefused)
+		if status.State != StateManagementKeyRefused {
+			t.Fatalf("status.State = %q, want %q", status.State, StateManagementKeyRefused)
+		}
+		route, err := s.Route(t.Context(), ProviderCodex)
+		if err != nil || route == nil {
+			t.Fatalf("Route after management resolve failure = %v, %v; want retained client route", route, err)
+		}
+		if owners := s.ModelOwners(); owners["gpt-5"] != "openai" {
+			t.Fatalf("ModelOwners = %v, want gpt-5 owned by openai", owners)
+		}
+	})
+
+	t.Run("Should bound lock wait within route check deadline", func(t *testing.T) {
+		s, _, _ := fixture(t)
+		s.mu.Lock()
+		s.routeCheckedAt = time.Time{}
+		s.mu.Unlock()
+		s.op.Lock()
+		defer s.op.Unlock()
+
+		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+		defer cancel()
+		route, err := s.Route(ctx, ProviderCodex)
+		if route != nil || err == nil {
+			t.Fatalf("Route(locked) = %v, %v; want unreachable error", route, err)
+		}
+		assertProblemCode(t, err, ProblemCodeUnreachable)
+	})
+
+	t.Run("Should change route identity when client key rotates", func(t *testing.T) {
+		s, srv, _ := fixture(t)
+		first, err := s.Route(t.Context(), ProviderCodex)
+		if err != nil || first == nil {
+			t.Fatalf("first Route = %v, %v", first, err)
+		}
+		other := proxytest.New(t)
+		other.ClientKey = srv.ClientKey + "-rotated"
+		if _, err := s.Connect(t.Context(), ConnectRequest{
+			BaseURL: other.URL, ClientKey: other.ClientKey, ManagementKey: other.ManagementKey,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		second, err := s.Route(t.Context(), ProviderCodex)
+		if err != nil || second == nil {
+			t.Fatalf("second Route = %v, %v", second, err)
+		}
+		if first.ID == second.ID {
+			t.Fatalf("route identity did not change across connection/key update")
+		}
+	})
 }
 
 func TestCredentialCooldownsAndAgyQuota(t *testing.T) {

@@ -380,5 +380,6 @@ func sessionRuntimePayloadFromInfo(info *session.Info) contract.SessionRuntimePa
 		Selected:          contract.PromptRuntimeSelectionPayloadFromSelection(info.SelectedRuntime),
 		SelectionRevision: info.RuntimeSelectionRevision,
 		ACPSessionID:      info.ACPSessionID,
+		ProviderRoute:     info.ProviderRoute,
 	}
 }

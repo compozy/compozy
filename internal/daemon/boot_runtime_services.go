@@ -40,6 +40,7 @@ func (d *Daemon) bootRuntimeServices(
 	state.providerVault = providerVault
 	// Model probes and sessions both launch adapters.
 	d.bootProviderAdapters(state, cleanup)
+	d.bootProviderProxy(ctx, state, cleanup)
 	if err := d.bootModelCatalog(ctx, state, cleanup); err != nil {
 		return err
 	}
@@ -63,6 +64,7 @@ func (d *Daemon) bootRuntimeServices(
 	if err := d.bootSessionRuntime(ctx, state, cleanup); err != nil {
 		return err
 	}
+	d.bindProviderProxySubscribers(state, cleanup)
 	state.runtimeWorkers.runtimeMemory.bindSessionMemory(state.sessions, state.hostedMCP)
 	// Login recovery publishes attention changes through the session manager.
 	d.reconcileBrowserTabs(ctx, state)

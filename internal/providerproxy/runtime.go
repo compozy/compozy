@@ -15,9 +15,17 @@ import (
 	"github.com/compozy/compozy/internal/config"
 )
 
+const (
+	routeFreshnessWindow = 30 * time.Second
+	routeCheckDeadline   = 3 * time.Second
+)
+
 func normalizeOptions(opt Options) Options {
 	if opt.Logger == nil {
 		opt.Logger = slog.Default()
+	}
+	if opt.Now == nil {
+		opt.Now = time.Now
 	}
 	if opt.RequestTimeout <= 0 {
 		opt.RequestTimeout = defaultRequestTimeout
@@ -40,6 +48,18 @@ func normalizeOptions(opt Options) Options {
 	return opt
 }
 
+func (s *Service) now() time.Time {
+	if s != nil && s.opt.Now != nil {
+		return s.opt.Now()
+	}
+	return time.Now()
+}
+
+func isManagementKeyRefused(err error) bool {
+	p, ok := errors.AsType[*Problem](err)
+	return ok && p != nil && p.Code == ProblemCodeManagementKeyRefused
+}
+
 func (s *Service) newClient(origin string, keys credentials) *client {
 	return &client{
 		origin:         origin,
@@ -55,6 +75,9 @@ func (s *Service) applySavedConfig(cfg config.ProviderProxyConfig) {
 	s.mu.Lock()
 	before := s.status
 	wasEnabled := s.cfg.Enabled
+	if !cfg.Enabled || cfg.BaseURL != s.cfg.BaseURL || cfg.ClientKeyRef != s.cfg.ClientKeyRef {
+		s.routeCheckedAt = time.Time{}
+	}
 	s.cfg = cfg
 	var prevErr error
 	if before.Error != nil {
@@ -84,11 +107,53 @@ func (s *Service) applySavedConfig(cfg config.ProviderProxyConfig) {
 	}
 }
 
+func (s *Service) applyPublishedStateLocked(
+	cfg config.ProviderProxyConfig,
+	cl *client,
+	info ServerInfo,
+	err error,
+	clientChecked bool,
+	now time.Time,
+) {
+	if cfg.BaseURL != s.cfg.BaseURL || info.Version != "" && info.Version != s.info.Version {
+		s.verifyMissing = false
+	}
+	if cfg.BaseURL != s.cfg.BaseURL || cfg.ManagementKeyRef != s.cfg.ManagementKeyRef ||
+		cfg.ClientKeyRef != s.cfg.ClientKeyRef {
+		s.info = ServerInfo{}
+		s.failures = 0
+		s.routeCheckedAt = time.Time{}
+	}
+	if s.verifyMissing {
+		info.Recheck = false
+	}
+	s.cfg, s.client = cfg, cl
+	if err == nil {
+		s.info = info
+		s.failures = 0
+		if cfg.Enabled && cl != nil && cl.keys.client != "" {
+			s.routeCheckedAt = now
+		} else {
+			s.routeCheckedAt = time.Time{}
+		}
+		return
+	}
+	s.failures++
+	if clientChecked && isManagementKeyRefused(err) && cfg.Enabled && cl != nil && cl.keys.client != "" {
+		if len(info.Owners) > 0 {
+			s.info.Owners = info.Owners
+		}
+		s.routeCheckedAt = now
+		return
+	}
+	s.routeCheckedAt = time.Time{}
+}
+
 func (s *Service) pool(id, model string) Pool {
 	if !s.cfg.Enabled || s.failures >= s.opt.FailureThreshold || s.info.Accounts == nil {
 		return Pool{Status: Unknown}
 	}
-	return ComputePool(s.info.Accounts, id, model, time.Now())
+	return ComputePool(s.info.Accounts, id, model, s.now())
 }
 
 func (s *Service) routed(id string) bool {
@@ -135,31 +200,101 @@ func (s *Service) ModelOwners() map[string]string {
 	return maps.Clone(s.info.Owners)
 }
 
-func (s *Service) Route(_ context.Context, id string) (*Route, error) {
+func (s *Service) ActiveRouteID(id string) string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if !s.routed(id) {
+		return ""
+	}
+	if s.client != nil && s.client.keys.client != "" {
+		return buildRoute(id, s.cfg.BaseURL, s.client.keys.client).ID
+	}
+	if s.cfg.BaseURL == "" {
+		return ""
+	}
+	return buildRoute(id, s.cfg.BaseURL, "").ID
+}
+
+func (s *Service) Route(ctx context.Context, id string) (*Route, error) {
+	if route, fresh, routed, err := s.cachedRoute(id); !routed || fresh || err != nil {
+		return route, err
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	checkCtx, cancel := context.WithTimeout(ctx, routeCheckDeadline)
+	defer cancel()
+	if err := s.op.LockContext(checkCtx); err != nil {
+		return nil, ProblemForState(StateUnreachable, s.currentBaseURL())
+	}
+	defer s.op.Unlock()
+
+	if route, fresh, routed, err := s.cachedRoute(id); !routed || fresh || err != nil {
+		return route, err
+	}
+	_, pollErr := s.poll(checkCtx, s.cfg)
+	if pollErr != nil && !isManagementKeyRefused(pollErr) {
+		if errors.Is(pollErr, context.DeadlineExceeded) || errors.Is(pollErr, context.Canceled) {
+			return nil, ProblemForState(StateUnreachable, s.currentBaseURL())
+		}
+		return nil, pollErr
+	}
+	route, _, routed, err := s.cachedRoute(id)
+	if !routed {
 		return nil, nil
 	}
+	if err != nil {
+		return nil, err
+	}
+	if route == nil {
+		return nil, ProblemForState(StateUnreachable, s.currentBaseURL())
+	}
+	return route, nil
+}
+
+func (s *Service) currentBaseURL() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.cfg.BaseURL
+}
+
+func (s *Service) cachedRoute(id string) (*Route, bool, bool, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if !s.routed(id) {
+		return nil, false, false, nil
+	}
 	if s.status.Error != nil && s.status.State != StateManagementKeyRefused {
+		if s.routeCheckedAt.IsZero() {
+			return nil, false, true, nil
+		}
 		problem := *s.status.Error
-		return nil, &problem
+		return nil, true, true, &problem
 	}
-	if s.client == nil || s.client.keys.client == "" {
-		return nil, ProblemForState(StateUnreachable, s.cfg.BaseURL)
+	if s.client == nil || s.client.keys.client == "" || s.routeCheckedAt.IsZero() {
+		return nil, false, true, nil
 	}
-	r := &Route{ID: fmt.Sprintf("%x", sha256.Sum256([]byte(s.cfg.BaseURL))), BaseURL: s.cfg.BaseURL}
+	elapsed := s.now().UTC().Sub(s.routeCheckedAt)
+	if elapsed < 0 || elapsed >= routeFreshnessWindow {
+		return nil, false, true, nil
+	}
+	return buildRoute(id, s.cfg.BaseURL, s.client.keys.client), true, true, nil
+}
+
+func buildRoute(id, baseURL, clientKey string) *Route {
+	sum := sha256.Sum256([]byte(baseURL + "\x00" + id + "\x00" + clientKey))
+	r := &Route{ID: fmt.Sprintf("%x", sum), BaseURL: baseURL}
 	if id == ProviderClaude {
 		r.ACPProviderID = "main"
 		r.APIType = apiTypeAnthropic
-		r.headers = map[string]string{"X-Api-Key": s.client.keys.client}
+		r.headers = map[string]string{"X-Api-Key": clientKey}
 	} else {
 		r.ACPProviderID = apiTypeOpenAI
 		r.APIType = apiTypeOpenAI
 		r.BaseURL += "/v1"
-		r.headers = map[string]string{"Authorization": "Bearer " + s.client.keys.client}
+		r.headers = map[string]string{"Authorization": "Bearer " + clientKey}
 	}
-	return r, nil
+	return r
 }
 
 func (s *Service) account(id string) (*client, Account, error) {
@@ -187,8 +322,7 @@ func (s *Service) Recheck(ctx context.Context, id string) error {
 		return err
 	}
 	err = cl.Verify(ctx, a)
-	var p *Problem
-	if errors.As(err, &p) && p.Code == ProblemCodeUpdateRequired {
+	if p, ok := errors.AsType[*Problem](err); ok && p.Code == ProblemCodeUpdateRequired {
 		s.mu.Lock()
 		if s.cfg.BaseURL == cl.origin {
 			s.verifyMissing = true
@@ -245,8 +379,7 @@ func (s *Service) logPollError(err error) {
 		return
 	}
 	code := ProblemCodeUnreachable
-	var p *Problem
-	if errors.As(err, &p) && p.Code != "" {
+	if p, ok := errors.AsType[*Problem](err); ok && p.Code != "" {
 		code = p.Code
 	}
 	s.opt.Logger.Debug("provider_proxy.poll_failed", "code", code)

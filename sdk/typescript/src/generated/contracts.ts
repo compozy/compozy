@@ -5327,6 +5327,7 @@ export interface SessionRuntimePayload {
   requested?: PromptRuntimeSelectionPayload;
   last_known?: RuntimeSelectionPayload;
   acp_session_id?: string;
+  provider_route?: string;
   acp_caps?: ACPCapsPayload;
 }
 

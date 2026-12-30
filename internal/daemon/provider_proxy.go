@@ -18,6 +18,7 @@ func (d *Daemon) newProviderProxy(state *bootState) *providerproxy.Service {
 		Config:    state.cfg.ProviderProxy,
 		Providers: config.CloneConfig(&state.cfg).Providers,
 		Logger:    state.logger,
+		Now:       d.now,
 		Save: func(ctx context.Context, cfg config.ProviderProxyConfig, writes map[string]string) error {
 			return d.saveProviderProxy(ctx, v, cfg, writes)
 		},
@@ -30,7 +31,7 @@ func (d *Daemon) newProviderProxy(state *bootState) *providerproxy.Service {
 	return providerproxy.New(opt)
 }
 
-func resolveProviderProxySecret(ctx context.Context, v *vault.Vault, ref string) (string, error) {
+func resolveProviderProxySecret(ctx context.Context, v *vault.Service, ref string) (string, error) {
 	value, err := v.ResolveRef(ctx, ref)
 	if ref == providerproxy.ManagementRef && errors.Is(err, vault.ErrSecretNotFound) {
 		return "", nil
@@ -40,7 +41,7 @@ func resolveProviderProxySecret(ctx context.Context, v *vault.Vault, ref string)
 
 func (d *Daemon) saveProviderProxy(
 	ctx context.Context,
-	v *vault.Vault,
+	v *vault.Service,
 	cfg config.ProviderProxyConfig,
 	writes map[string]string,
 ) error {
@@ -60,7 +61,7 @@ func (d *Daemon) saveProviderProxy(
 
 func syncProviderProxySecrets(
 	ctx context.Context,
-	v *vault.Vault,
+	v *vault.Service,
 	writes map[string]string,
 ) (func(error) error, error) {
 	if v == nil && len(writes) > 0 {
@@ -93,7 +94,7 @@ func syncProviderProxySecrets(
 	return rollback, nil
 }
 
-func applyProviderProxySecret(ctx context.Context, v *vault.Vault, ref, value string) error {
+func applyProviderProxySecret(ctx context.Context, v *vault.Service, ref, value string) error {
 	if value != "" {
 		_, err := v.PutSecret(ctx, ref, "", value)
 		return err
