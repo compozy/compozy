@@ -10,7 +10,8 @@
 //   - Settings shows the managed provider adapter and its automatic update switch in each language
 //     and theme, and keeps a capture of each for the review;
 //   - Usage fits its popover and its window from 320 px to 2560 px in each language and theme, and
-//     keeps a capture of each for the review.
+//     keeps a capture of each for the review; the menu bar item keeps its mark, percent and warning
+//     at 390 px and 320 px.
 // Boundary IN: Web Storybook dev server, preview iframe, Service Worker/MSW, and real Chromium layout.
 // Boundary OUT: daemon/API behavior and app shell routes, owned by daemon-backed E2E and unit suites.
 import { expect, test, type Locator, type Page } from "@playwright/test";
@@ -686,6 +687,29 @@ test.describe("Web Storybook", () => {
         await expect(control).toContainText("4%");
         await expect(control).toHaveAccessibleName(copy.tray);
         await capture("menu-bar");
+        // The mark, the percent and the warning all stay in the narrowest bar.
+        for (const width of [390, 320]) {
+          await page.setViewportSize({ width, height: 844 });
+          await openStory(USAGE_MENUBAR_STORY);
+          for (const part of [
+            control.locator('[data-slot="kind-icon"]'),
+            control.getByText("4%", { exact: true }),
+            control.locator('[data-slot="provider-usage-tray-warning"]'),
+          ]) {
+            await expect(part).toBeVisible();
+            await expect(part).toBeInViewport({ ratio: 1 });
+          }
+          await expect(control).toHaveAccessibleName(copy.tray);
+          await page.evaluate(() => document.fonts.ready);
+          await expect
+            .poll(async () => (await measureMenubar(page)).activeIndicatorVisible)
+            .toBe(true);
+          const metrics = await measureMenubar(page);
+          expect(metrics.docScrollWidth).toBeLessThanOrEqual(width);
+          expect(metrics.rowScrollWidth).toBeLessThanOrEqual(metrics.rowClientWidth + 1);
+          expect(metrics.commandRight).toBeLessThanOrEqual(width);
+          await capture(`menu-bar-${width}`);
+        }
       });
     }
   });

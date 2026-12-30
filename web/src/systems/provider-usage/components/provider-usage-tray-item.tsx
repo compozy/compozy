@@ -47,7 +47,7 @@ function trayLabel(
   return parts.join(", ");
 }
 
-/** The mark, the percent and the warning. A narrow bar keeps the percent only. */
+/** The mark, the percent and the warning, closer together in a narrow bar. */
 function TrayFace({
   reading,
   loading,
@@ -65,7 +65,7 @@ function TrayFace({
       {reading ? (
         <KindIcon
           aria-hidden="true"
-          className="@max-[26rem]/bar:hidden"
+          className="@max-[26rem]/bar:size-3.5"
           kind={reading.row.family}
           registry={providerKindIconRegistry}
           tone="default"
@@ -75,21 +75,15 @@ function TrayFace({
       )}
       {loading ? <Skeleton className="h-3 w-7" /> : null}
       {reading ? (
-        <bdi
-          className={cn(
-            "text-fg-2",
-            stale && "opacity-60",
-            warn && "@max-[26rem]/bar:text-warning"
-          )}
-          dir="ltr"
-        >
+        <bdi className={cn("text-fg-2", stale && "opacity-60")} dir="ltr">
           {formatRemaining(reading.limit.remaining, locale)}
         </bdi>
       ) : null}
       {warn ? (
         <TriangleAlert
           aria-hidden="true"
-          className={cn("size-3.5 text-warning", reading && "@max-[26rem]/bar:hidden")}
+          className="size-3.5 text-warning @max-[26rem]/bar:size-3"
+          data-slot="provider-usage-tray-warning"
         />
       ) : null}
     </>
@@ -113,10 +107,9 @@ export interface ProviderUsageTrayItemProps extends Omit<
 
 /**
  * The menu bar item: what is left of the pinned sign-in, else of the limit that ends first. A
- * warning mark joins it when that limit is almost at its end or CompozyOS does not answer. In a
- * narrow bar only the percent stays, in the warning ink, so the item takes no more room than an
- * icon button. The menu bar owns the footprint through `className`; hand the item to a popover
- * trigger's `render`.
+ * warning mark joins it when that limit is almost at its end or CompozyOS does not answer. A
+ * narrow bar keeps all three and tightens the space around them. The menu bar owns the footprint
+ * through `className`; hand the item to a popover trigger's `render`.
  */
 export function ProviderUsageTrayItem({
   viewModel,
@@ -145,7 +138,7 @@ export function ProviderUsageTrayItem({
             className={cn(
               className,
               "flex w-auto items-center gap-1.5 px-2.5 text-small-body font-medium tabular-nums",
-              "@max-[26rem]/bar:px-0.5 @max-[23rem]/bar:w-auto",
+              "@max-[26rem]/bar:min-w-7.5 @max-[26rem]/bar:gap-0.5 @max-[26rem]/bar:px-0.5 @max-[23rem]/bar:w-auto",
               loading && "animate-skeleton-reveal"
             )}
             data-loading={loading || undefined}
