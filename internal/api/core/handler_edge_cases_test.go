@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1978,6 +1979,57 @@ func TestBaseHandlersStreamSessionCatalog(t *testing.T) {
 		if response.Code != 200 || strings.Count(body, "event: agent_instance.updated\n") != 1 ||
 			!strings.Contains(body, instance.ID) {
 			t.Fatalf("stream %d: %s", response.Code, body)
+		}
+	})
+
+	// Invariant: catalog events that arrive together cause one instance payload read for each instance.
+	t.Run("Should write one instance update for catalog events that arrive together", func(t *testing.T) {
+		t.Parallel()
+		db, err := globaldb.OpenGlobalDB(t.Context(), filepath.Join(t.TempDir(), "stream.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		instance, _, err := db.Instances().AdmitCreate(t.Context(), agentinstance.Instance{
+			AgentName: "coder", ProfileID: store.DefaultProfileID, CreatedByKind: "human", PermissionCeiling: "{}",
+		}, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		events := make(chan session.CatalogEvent, 4)
+		for sequence, sessionID := range []string{"child-a", "child-b", "child-a"} {
+			events <- session.CatalogEvent{
+				Sequence: int64(sequence + 1), SessionID: sessionID, ProfileID: store.DefaultProfileID,
+			}
+		}
+		events <- session.CatalogEvent{Sequence: 4, InstanceID: instance.ID, ProfileID: store.DefaultProfileID}
+		close(events)
+		fixture := newHandlerFixture(t, &testutil.StubSessionManager{
+			SubscribeCatalogFn: func(context.Context, session.CatalogScope) (<-chan session.CatalogEvent, func(), error) {
+				return events, func() {}, nil
+			},
+		}, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+		var heldReads atomic.Int32
+		fixture.Handlers.AgentInstances = &core.AgentInstanceAPI{
+			Store:     db.Instances(),
+			Authority: agentinstance.Authority{Callers: lineageOnlyCallers{instanceID: instance.ID}},
+			HeldWakes: func(context.Context, string) (int64, error) {
+				heldReads.Add(1)
+				return 0, nil
+			},
+		}
+		response := httptest.NewRecorder()
+		fixture.Engine.ServeHTTP(response, httptest.NewRequestWithContext(
+			t.Context(), "GET", "/sessions/catalog-stream?all_workspaces=true", nil,
+		))
+		body := response.Body.String()
+		if response.Code != 200 || strings.Count(body, "event: agent_instance.updated\n") != 1 ||
+			strings.Count(body, "event: session_catalog_changed\n") != 3 || heldReads.Load() != 1 {
+			t.Fatalf("stream %d with %d held reads: %s", response.Code, heldReads.Load(), body)
 		}
 	})
 

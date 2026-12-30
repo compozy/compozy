@@ -11,6 +11,10 @@ CREATE TABLE deleted_session_budget_lineage (
 CREATE INDEX idx_deleted_session_budget_lineage_parent
     ON deleted_session_budget_lineage(parent_session_id, profile_id);
 
+CREATE INDEX idx_deleted_session_budget_lineage_instance
+    ON deleted_session_budget_lineage(instance_id, profile_id)
+    WHERE instance_id IS NOT NULL;
+
 CREATE TRIGGER preserve_deleted_session_budget_lineage
 BEFORE DELETE ON sessions
 WHEN EXISTS (
