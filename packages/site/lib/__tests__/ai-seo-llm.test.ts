@@ -284,7 +284,7 @@ describe("llms.txt, llms-full.txt, and llms.mdx AI-SEO contracts", () => {
     expect(response.headers.get("Cache-Control")).toBe("public, max-age=3600, must-revalidate");
 
     const body = await response.text();
-    expect(body).toContain("# CompozyOS Documentation");
+    expect(body).toContain("# CompozyOS documentation");
     expect(body).toContain(
       `${BUILTIN_PROVIDER_COUNT} built-in integrations, including Claude Code, Codex, and Cursor`
     );
@@ -344,7 +344,7 @@ describe("llms.txt, llms-full.txt, and llms.mdx AI-SEO contracts", () => {
     const cliLeafPos = body.indexOf(
       "# compozy session list\nURL: https://compozy.com/docs/cli/session/list/"
     );
-    const releasePos = body.indexOf("# Changelog v0.8.21");
+    const releasePos = body.indexOf("# Changelog and release notes v0.8.21");
 
     expect(overviewPos).toBe(0);
     expect(pricingPos).toBeGreaterThan(overviewPos);
