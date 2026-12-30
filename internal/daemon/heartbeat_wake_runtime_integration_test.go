@@ -1418,11 +1418,23 @@ func TestHeartbeatSourceRecovery(t *testing.T) {
 	})
 
 	for _, mode := range []string{
-		"config", "agent", "live", "other_workspace", "other_profile", "stale", "unknown", "other_model",
+		"config", "agent", "live", "role_provider", "other_workspace", "other_profile", "stale", "unknown", "other_model",
 	} {
 		t.Run("Should recover rejected configuration through "+mode, func(t *testing.T) {
 			t.Parallel()
 			h := newHeartbeatSourceRuntime(t, true, false)
+			if mode == "role_provider" {
+				original := h.env.definitions.agents
+				h.env.definitions.agents = stubSessionCommandAgentResolver(
+					func(name string, workspace *workspacepkg.ResolvedWorkspace) (compozyconfig.AgentDef, error) {
+						workspace.Config.Roles.Background = compozyconfig.RoleConfig{Enabled: true, Provider: "codex"}
+						workspace.Config.Agents.Heartbeat.TriageModels = map[string]string{
+							"codex": "role-triage", acpmock.ProviderName: "agent-triage",
+						}
+						return original.ResolveAgent(name, workspace)
+					},
+				)
+			}
 			repo, now := h.db.Instances(), h.now()
 			if admitted, err := repo.Admit(t.Context(), heartbeat.AdmitRequest{
 				InstanceID: h.instance.ID, OccurrenceID: "config-rejected", ManualCheck: true,
@@ -1460,6 +1472,10 @@ func TestHeartbeatSourceRecovery(t *testing.T) {
 				target, err := h.env.ResolveCheck(t.Context(), h.instance.ID)
 				if err != nil {
 					t.Fatal(err)
+				}
+				if mode == "role_provider" &&
+					(target.TriageProvider != "codex" || target.TriageModel != "role-triage") {
+					t.Fatalf("recovery route = %s/%s", target.TriageProvider, target.TriageModel)
 				}
 				model := modelcatalog.Model{ProviderID: target.TriageProvider, ModelID: target.TriageModel,
 					AvailabilityState: modelcatalog.AvailabilityStateAvailableLive}
@@ -1513,7 +1529,7 @@ func TestHeartbeatSourceRecovery(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			wantRecovery := mode == "config" || mode == "agent" || mode == "live"
+			wantRecovery := mode == "config" || mode == "agent" || mode == "live" || mode == "role_provider"
 			if !wantRecovery {
 				if after.NextWakeAt != before.NextWakeAt {
 					t.Fatalf("unmatched recovery changed deadline: before=%+v after=%+v", before, after)
