@@ -149,18 +149,20 @@ func runtimeMarkerUIMessage(decoded *decodedStoredEvent) UIMessage {
 }
 
 type inputUISyntheticMeta struct {
-	Kind              string `json:"kind"`
-	WakeEventID       string `json:"wake_event_id,omitempty"`
-	ChildSessionID    string `json:"child_session_id,omitempty"`
-	ChildWorkspaceID  string `json:"child_workspace_id,omitempty"`
-	ChildComputerID   string `json:"child_computer_id,omitempty"`
-	ChildComputerName string `json:"child_computer_name,omitempty"`
-	ChildTitle        string `json:"child_title,omitempty"`
-	ChildAgentName    string `json:"child_agent_name,omitempty"`
-	Reason            string `json:"reason,omitempty"`
-	ReplyTruncated    bool   `json:"reply_truncated,omitzero"`
-	Hop               int    `json:"hop,omitzero"`
-	Summary           string `json:"summary,omitempty"`
+	Kind              string   `json:"kind"`
+	WakeEventID       string   `json:"wake_event_id,omitempty"`
+	ChildSessionID    string   `json:"child_session_id,omitempty"`
+	ChildWorkspaceID  string   `json:"child_workspace_id,omitempty"`
+	ChildComputerID   string   `json:"child_computer_id,omitempty"`
+	ChildComputerName string   `json:"child_computer_name,omitempty"`
+	ChildTitle        string   `json:"child_title,omitempty"`
+	ChildAgentName    string   `json:"child_agent_name,omitempty"`
+	Reason            string   `json:"reason,omitempty"`
+	ReplyTruncated    bool     `json:"reply_truncated,omitzero"`
+	ReplyInterim      bool     `json:"reply_interim,omitzero"`
+	ReplyWatchIDs     []string `json:"reply_watch_ids,omitempty"`
+	Hop               int      `json:"hop,omitzero"`
+	Summary           string   `json:"summary,omitempty"`
 }
 
 func inputUISynthetic(meta *acp.PromptSyntheticMeta) *inputUISyntheticMeta {
@@ -179,6 +181,8 @@ func inputUISynthetic(meta *acp.PromptSyntheticMeta) *inputUISyntheticMeta {
 		ChildAgentName:    normalized.ChildAgentName,
 		Reason:            normalized.Reason,
 		ReplyTruncated:    normalized.ReplyTruncated,
+		ReplyInterim:      normalized.ReplyInterim,
+		ReplyWatchIDs:     normalized.ReplyWatchIDs,
 		Hop:               normalized.Hop,
 	}
 	if normalized.Kind == acp.PromptSyntheticKindSessionReply || normalized.Kind == acp.PromptSyntheticKindMonitor {

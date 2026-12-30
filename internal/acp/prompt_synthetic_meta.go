@@ -1,6 +1,7 @@
 package acp
 
 import (
+	"slices"
 	"strings"
 )
 
@@ -19,6 +20,8 @@ type PromptSyntheticMeta struct {
 	Hop                  int             `json:"hop,omitzero"`
 	ChildWorkspaceID     string          `json:"child_workspace_id,omitempty"`
 	ReplyTruncated       bool            `json:"reply_truncated,omitzero"`
+	ReplyInterim         bool            `json:"reply_interim,omitzero"`
+	ReplyWatchIDs        []string        `json:"reply_watch_ids,omitempty"`
 	Kind                 string          `json:"kind,omitempty"`
 	SubagentIDs          []string        `json:"subagent_ids,omitempty"`
 	TaskID               string          `json:"task_id,omitempty"`
@@ -57,7 +60,7 @@ func (m *PromptSyntheticMeta) InputKind() string {
 
 // Normalize returns a trimmed copy of the synthetic metadata.
 func (m PromptSyntheticMeta) Normalize() PromptSyntheticMeta {
-	return PromptSyntheticMeta{
+	normalized := PromptSyntheticMeta{
 		Hop:                  m.Hop,
 		ChildWorkspaceID:     strings.TrimSpace(m.ChildWorkspaceID),
 		ReplyTruncated:       m.ReplyTruncated,
@@ -84,6 +87,13 @@ func (m PromptSyntheticMeta) Normalize() PromptSyntheticMeta {
 		ConfigDigest:         strings.TrimSpace(m.ConfigDigest),
 		Goal:                 CloneGoalPromptMeta(m.Goal),
 	}
+	if normalized.Kind == PromptSyntheticKindSessionReply {
+		normalized.ReplyInterim = m.ReplyInterim
+		if len(m.ReplyWatchIDs) > 1 {
+			normalized.ReplyWatchIDs = slices.Clone(m.ReplyWatchIDs)
+		}
+	}
+	return normalized
 }
 
 // IsZero reports whether the synthetic metadata carries any fields.
