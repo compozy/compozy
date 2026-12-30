@@ -1169,11 +1169,18 @@ describe("SessionMessagesDrawer real-path behavior", () => {
     const VIEWPORT_H = 640;
     let hostWidth = 600;
     let lastRowExtraHeight = 0;
+    let shortMode = false;
     let rowCount = 21; // 3 marks * (1 moment + 6 items)
-    const heightOf = (index: number) =>
-      index === rowCount - 1 ? ROW_H + lastRowExtraHeight : ROW_H;
-    const startOf = (index: number) => index * ROW_H;
-    const totalHeight = () => rowCount * ROW_H + lastRowExtraHeight;
+    const heightOf = (index: number) => {
+      if (shortMode) return hostWidth < 960 ? 320 : 100;
+      return index === rowCount - 1 ? ROW_H + lastRowExtraHeight : ROW_H;
+    };
+    const startOf = (index: number) => {
+      let y = 0;
+      for (let i = 0; i < index; i += 1) y += heightOf(i);
+      return y;
+    };
+    const totalHeight = () => startOf(rowCount);
 
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => hostWidth);
     vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (
@@ -1366,6 +1373,60 @@ describe("SessionMessagesDrawer real-path behavior", () => {
       await waitFor(() => {
         expect(overlayList2.scrollTop).toBeGreaterThanOrEqual(totalHeight() - VIEWPORT_H - 40);
       });
+
+      // Review #166 (3): when a live message arrives after a jump while everything still fits
+      // (scrollTop stays 0), live follow did not move the list, so narrowing into overflow must
+      // replay the jump to A instead of opening at the bottom and losing A.
+      act(() => {
+        store.trigger.messagesHidden();
+      });
+      await waitFor(() => {
+        expect(screen.queryByTestId("agent-message-list")).toBeNull();
+      });
+
+      shortMode = true;
+      hostWidth = 1200;
+      const shortMessages = [
+        operatorPrompt("op-s", "Short talk", 0),
+        incomingSessionMessage("m-s-0", "Target message A", 1_000),
+        incomingSessionMessage("m-s-1", "Second short note", 2_000),
+      ];
+      rowCount = 3; // moment + 2 items = 300 px <= 640 px
+      rerender(<RealDrawerHarness messages={shortMessages} store={store} />);
+      const targetKeyA = 'in:["","","sess-billing","m-s-0"]';
+      act(() => {
+        store.trigger.messagesShown({ itemKey: targetKeyA, ring: true });
+      });
+      const inlineShort = await screen.findByTestId("agent-message-list");
+      expect(inlineShort.scrollTop).toBe(0);
+
+      // Append a message that still fits without overflow (400 px <= 640 px; scrollTop stays 0).
+      const shortLive = incomingSessionMessage("m-s-live", "Still fits", 3_000);
+      rowCount = 4;
+      rerender(<RealDrawerHarness messages={[...shortMessages, shortLive]} store={store} />);
+      await flushFrames(3);
+      expect(inlineShort.scrollTop).toBe(0);
+
+      // Narrow 1200 px -> 600 px so rows wrap taller and create overflow (1280 px > 640 px):
+      // the jump to A must replay instead of jumping to the bottom (640 px) and losing A.
+      hostWidth = 600;
+      act(() => {
+        observers.forEach(notify => notify());
+      });
+      await waitFor(() => {
+        expect(screen.getAllByTestId("session-messages-drawer")).toHaveLength(1);
+        expect(
+          document.querySelector('[data-slot="resizable-drawer"][data-mode="overlay"]')
+        ).not.toBeNull();
+      });
+      const overlayShort = screen.getByTestId("agent-message-list");
+      await flushFrames(4);
+      const bubbleA = Array.from(
+        overlayShort.querySelectorAll<HTMLElement>('[data-testid="agent-message-bubble"]')
+      ).find(el => el.dataset.itemKey === targetKeyA);
+      expect(bubbleA).not.toBeUndefined();
+      expect(bubbleA!.getBoundingClientRect().top).toBeGreaterThanOrEqual(0);
+      expect(overlayShort.scrollTop).toBeLessThanOrEqual(360);
     } finally {
       vi.unstubAllGlobals();
     }
@@ -1381,10 +1442,23 @@ describe("SessionMessagesDrawer real-path behavior", () => {
     let hostWidth = 1200;
 
     const STICKY_MOMENT_H = 36;
+    const CLAMPED_H = 176;
     const shortHeight = () => (hostWidth < 960 ? 140 : 120);
     const longHeight = () => (hostWidth < 960 ? 2600 : 1600);
+    const isLongRowClamped = () => {
+      const body = document.querySelector<HTMLElement>(
+        `[data-index="${LONG_ROW_INDEX}"] [data-testid="agent-message-body"]`
+      );
+      return body ? body.hasAttribute("data-clamped") : true;
+    };
     const rowHeight = (index: number) =>
-      index === 0 ? STICKY_MOMENT_H : index === LONG_ROW_INDEX ? longHeight() : shortHeight();
+      index === 0
+        ? STICKY_MOMENT_H
+        : index === LONG_ROW_INDEX
+          ? isLongRowClamped()
+            ? CLAMPED_H
+            : longHeight()
+          : shortHeight();
     const rowStart = (index: number) => {
       let y = 0;
       for (let i = 0; i < index; i += 1) y += rowHeight(i);
@@ -1401,7 +1475,12 @@ describe("SessionMessagesDrawer real-path behavior", () => {
     vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (
       this: HTMLElement
     ) {
-      return this.getAttribute("data-testid") === "agent-message-list" ? totalHeight() : 0;
+      if (this.getAttribute("data-testid") === "agent-message-list") return totalHeight();
+      if (this.getAttribute("data-testid") === "agent-message-body") {
+        const rowEl = this.closest<HTMLElement>("[data-index]");
+        if (rowEl && Number(rowEl.dataset.index) === LONG_ROW_INDEX) return longHeight();
+      }
+      return 0;
     });
     vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (
       this: HTMLElement
@@ -1526,12 +1605,12 @@ describe("SessionMessagesDrawer real-path behavior", () => {
     const store = sessionWindowDrawerLogic.createStore();
 
     try {
-      render(<RealDrawerHarness messages={messages} store={store} />);
+      const { rerender } = render(<RealDrawerHarness messages={messages} store={store} />);
       const mark0Button = screen.getAllByTestId("agent-message-count")[0]!;
       fireEvent.click(mark0Button);
       const inlineList1 = await screen.findByTestId("agent-message-list");
 
-      // First bring the long message into view so the virtualizer mounts and measures it at 1600 px.
+      // First bring the long message into view without Find: it starts clamped at 176 px.
       inlineList1.scrollTop = 1700;
       fireEvent.scroll(inlineList1);
       let longItemKey = "";
@@ -1541,9 +1620,30 @@ describe("SessionMessagesDrawer real-path behavior", () => {
         ).find(el => el.dataset.itemKey?.includes(`m-long-${LONG_ROW_INDEX - 1}`));
         expect(longBubble).not.toBeUndefined();
         longItemKey = longBubble!.dataset.itemKey!;
+        const body = longBubble!.querySelector<HTMLElement>('[data-testid="agent-message-body"]');
+        expect(body).toHaveAttribute("data-clamped", "true");
       });
 
-      // Now scroll to 80% down the 1600 px message so its top sits at -1280 px above the viewport.
+      // Review #166 (1): open "Show more" without Find so the bubble expands to 1600 px.
+      const expandButton = Array.from(
+        inlineList1.querySelectorAll<HTMLElement>('[data-testid="agent-message-bubble"]')
+      )
+        .find(el => el.dataset.itemKey === longItemKey)!
+        .querySelector<HTMLElement>('[data-testid="agent-message-clamp-toggle"]')!;
+      fireEvent.click(expandButton);
+      await waitFor(() => {
+        const longBubble = Array.from(
+          inlineList1.querySelectorAll<HTMLElement>('[data-testid="agent-message-bubble"]')
+        ).find(el => el.dataset.itemKey === longItemKey)!;
+        expect(
+          longBubble.querySelector<HTMLElement>('[data-testid="agent-message-body"]')
+        ).not.toHaveAttribute("data-clamped");
+      });
+      act(() => {
+        observers.forEach(notify => notify());
+      });
+
+      // Now scroll to 80% down the expanded 1600 px message so its top sits at -1280 px.
       const deepScrollTop = rowStart(LONG_ROW_INDEX) + 1280;
       inlineList1.scrollTop = deepScrollTop;
       fireEvent.scroll(inlineList1);
@@ -1556,8 +1656,8 @@ describe("SessionMessagesDrawer real-path behavior", () => {
         expect(longBubble!.getBoundingClientRect().top).toBe(-1280);
       });
 
-      // Narrow 1200 px -> 600 px (inline -> overlay, height 1600 -> 2600): mount row first and
-      // restore the 0.80 fraction at -2080 px instead of overshooting or keeping stale -1280 px.
+      // Narrow 1200 px -> 600 px (inline -> overlay, height 1600 -> 2600): the bubble must stay
+      // expanded (not re-clamped to 176 px) and restore the 0.80 fraction at -2080 px.
       hostWidth = 600;
       act(() => {
         observers.forEach(notify => notify());
@@ -1575,10 +1675,13 @@ describe("SessionMessagesDrawer real-path behavior", () => {
           overlayList.querySelectorAll<HTMLElement>('[data-testid="agent-message-bubble"]')
         ).find(el => el.dataset.itemKey === longItemKey);
         expect(restored).not.toBeUndefined();
+        expect(
+          restored!.querySelector<HTMLElement>('[data-testid="agent-message-body"]')
+        ).not.toHaveAttribute("data-clamped");
         expect(Math.abs(restored!.getBoundingClientRect().top - -2080)).toBeLessThanOrEqual(2);
       });
 
-      // Widen 600 px -> 1200 px (overlay -> inline, height 2600 -> 1600): restore 0.80 -> -1280 px.
+      // Widen 600 px -> 1200 px (overlay -> inline, height 2600 -> 1600): stays open, 0.80 -> -1280.
       hostWidth = 1200;
       act(() => {
         observers.forEach(notify => notify());
@@ -1596,6 +1699,9 @@ describe("SessionMessagesDrawer real-path behavior", () => {
           inlineList2.querySelectorAll<HTMLElement>('[data-testid="agent-message-bubble"]')
         ).find(el => el.dataset.itemKey === longItemKey);
         expect(restored).not.toBeUndefined();
+        expect(
+          restored!.querySelector<HTMLElement>('[data-testid="agent-message-body"]')
+        ).not.toHaveAttribute("data-clamped");
         expect(Math.abs(restored!.getBoundingClientRect().top - -1280)).toBeLessThanOrEqual(2);
       });
 
@@ -1630,6 +1736,61 @@ describe("SessionMessagesDrawer real-path behavior", () => {
         expect(restored).not.toBeUndefined();
         expect(Math.abs(restored!.getBoundingClientRect().top - 24)).toBeLessThanOrEqual(2);
       });
+
+      // Closing the drawer resets its disclosure choices so reopening starts clamped again.
+      act(() => {
+        store.trigger.messagesHidden();
+      });
+      await waitFor(() => {
+        expect(screen.queryByTestId("agent-message-list")).toBeNull();
+      });
+      act(() => {
+        store.trigger.messagesShown({ itemKey: longItemKey, ring: false });
+      });
+      const reopenedList = await screen.findByTestId("agent-message-list");
+      await waitFor(() => {
+        expect(reopenedList.scrollTop).toBeGreaterThan(0);
+      });
+      fireEvent.scroll(reopenedList);
+      await waitFor(() => {
+        const reopenedBubble = Array.from(
+          reopenedList.querySelectorAll<HTMLElement>('[data-testid="agent-message-bubble"]')
+        ).find(el => el.dataset.itemKey === longItemKey);
+        expect(reopenedBubble).not.toBeUndefined();
+        expect(
+          reopenedBubble!.querySelector<HTMLElement>('[data-testid="agent-message-body"]')
+        ).toHaveAttribute("data-clamped", "true");
+      });
+
+      // Expand again and switch session: switching session also resets drawer disclosure choices.
+      fireEvent.click(
+        Array.from(
+          reopenedList.querySelectorAll<HTMLElement>('[data-testid="agent-message-bubble"]')
+        )
+          .find(el => el.dataset.itemKey === longItemKey)!
+          .querySelector<HTMLElement>('[data-testid="agent-message-clamp-toggle"]')!
+      );
+      rerender(<RealDrawerHarness messages={messages} store={store} sessionId="sess-other" />);
+      await waitFor(() => {
+        expect(screen.queryByTestId("agent-message-list")).toBeNull();
+      });
+      act(() => {
+        store.trigger.messagesShown({ itemKey: longItemKey, ring: false });
+      });
+      const switchedList = await screen.findByTestId("agent-message-list");
+      await waitFor(() => {
+        expect(switchedList.scrollTop).toBeGreaterThan(0);
+      });
+      fireEvent.scroll(switchedList);
+      await waitFor(() => {
+        const switchedBubble = Array.from(
+          switchedList.querySelectorAll<HTMLElement>('[data-testid="agent-message-bubble"]')
+        ).find(el => el.dataset.itemKey === longItemKey);
+        expect(switchedBubble).not.toBeUndefined();
+        expect(
+          switchedBubble!.querySelector<HTMLElement>('[data-testid="agent-message-body"]')
+        ).toHaveAttribute("data-clamped", "true");
+      });
     } finally {
       vi.unstubAllGlobals();
     }
@@ -1640,6 +1801,7 @@ describe("SessionMessagesDrawer real-path behavior", () => {
   // at both widths; once the reader scrolls, remount preserves their scrolled position instead.
   it("Should replay pending or finished Find across resizes until the reader scrolls (#158-3/#161)", async () => {
     const SHORT_H = 120;
+    const CLAMPED_H = 176;
     const VIEWPORT_H = 640;
     const TARGET_ROW_INDEX = 2; // moment (0), item 0 (1), long target item 1 (2)
     let hostWidth = 600;
@@ -1647,13 +1809,20 @@ describe("SessionMessagesDrawer real-path behavior", () => {
 
     const longHeight = () => (hostWidth < 960 ? 2600 : 1600);
     const matchAbsTop = () => SHORT_H + SHORT_H + (hostWidth < 960 ? 2200 : 1300);
-    const rowHeight = (index: number) => (index === TARGET_ROW_INDEX ? longHeight() : SHORT_H);
+    const isTargetRowClamped = () => {
+      const body = document.querySelector<HTMLElement>(
+        `[data-index="${TARGET_ROW_INDEX}"] [data-testid="agent-message-body"]`
+      );
+      return body ? body.hasAttribute("data-clamped") : false;
+    };
+    const rowHeight = (index: number) =>
+      index === TARGET_ROW_INDEX ? (isTargetRowClamped() ? CLAMPED_H : longHeight()) : SHORT_H;
     const rowStart = (index: number) => {
       let y = 0;
       for (let i = 0; i < index; i += 1) y += rowHeight(i);
       return y;
     };
-    const totalHeight = () => rowStart(10);
+    const totalHeight = () => rowStart(15);
 
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => hostWidth);
     vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (
@@ -1664,7 +1833,12 @@ describe("SessionMessagesDrawer real-path behavior", () => {
     vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (
       this: HTMLElement
     ) {
-      return this.getAttribute("data-testid") === "agent-message-list" ? totalHeight() : 0;
+      if (this.getAttribute("data-testid") === "agent-message-list") return totalHeight();
+      if (this.getAttribute("data-testid") === "agent-message-body") {
+        const rowEl = this.closest<HTMLElement>("[data-index]");
+        if (rowEl && Number(rowEl.dataset.index) === TARGET_ROW_INDEX) return longHeight();
+      }
+      return 0;
     });
     vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (
       this: HTMLElement
@@ -1809,7 +1983,7 @@ describe("SessionMessagesDrawer real-path behavior", () => {
         "Intro line\n".repeat(30) + "Verify quasarbudget threshold",
         2_000
       ),
-      ...Array.from({ length: 7 }, (_, idx) =>
+      ...Array.from({ length: 12 }, (_, idx) =>
         incomingSessionMessage(`m-fr-tail-${idx}`, `Trailing note ${idx}`, (idx + 3) * 1_000)
       ),
     ];
@@ -1914,6 +2088,45 @@ describe("SessionMessagesDrawer real-path behavior", () => {
       const overlayList2 = screen.getByTestId("agent-message-list");
       await flushFrames(5);
       expect(Math.abs(overlayList2.scrollTop - 180)).toBeLessThanOrEqual(2);
+
+      // Review #166 (2): scroll manually to the middle of m-fr-1 while Find is still open,
+      // then close Find at the same width so m-fr-1 collapses to 176 px and m-fr-tail-2 moves
+      // to the top without changing scrollTop. The next resize must keep m-fr-tail-2 instead
+      // of jumping back to the stale m-fr-1 anchor.
+      overlayList2.scrollTop = 700;
+      fireEvent.scroll(overlayList2);
+      act(() => {
+        store.trigger.messagesHighlighted({ needles: null });
+      });
+      await waitFor(() => {
+        const body = document.querySelector<HTMLElement>(
+          `[data-index="${TARGET_ROW_INDEX}"] [data-testid="agent-message-body"]`
+        );
+        expect(body).toHaveAttribute("data-clamped", "true");
+      });
+      act(() => {
+        observers.forEach(notify => notify());
+      });
+      await flushFrames(3);
+      expect(overlayList2.scrollTop).toBe(700);
+
+      hostWidth = 1200;
+      act(() => {
+        observers.forEach(notify => notify());
+      });
+      await waitFor(() => {
+        expect(screen.getAllByTestId("session-messages-drawer")).toHaveLength(1);
+        expect(
+          document.querySelector('[data-slot="resizable-drawer"][data-mode="inline"]')
+        ).not.toBeNull();
+      });
+      const inlineList3 = screen.getByTestId("agent-message-list");
+      await flushFrames(4);
+      const tail2Bubble = Array.from(
+        inlineList3.querySelectorAll<HTMLElement>('[data-testid="agent-message-bubble"]')
+      ).find(el => el.dataset.itemKey?.includes("m-fr-tail-2"));
+      expect(tail2Bubble).not.toBeUndefined();
+      expect(Math.abs(inlineList3.scrollTop - 700)).toBeLessThanOrEqual(5);
     } finally {
       vi.unstubAllGlobals();
     }

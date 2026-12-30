@@ -3,7 +3,15 @@ import * as m from "@compozy/i18n/messages/transcript_messages";
 import { useLocale } from "@compozy/i18n/react";
 import { useOverlayContainer, type ResizableDrawerProps } from "@compozy/ui";
 import { useSelector } from "@xstate/store-react";
-import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { useAgentMessageIndex } from "@/components/assistant-ui/hooks/use-agent-message-index";
 import {
@@ -30,6 +38,7 @@ import type {
 } from "@/systems/session/lib/agent-message-types";
 import { sessionMessageReplyIndex } from "@/systems/session/lib/session-message-replies";
 import { steerProvenanceForMessages } from "@/systems/session/lib/steer-provenance-cache";
+import type { TranscriptDisclosures } from "@/systems/session/lib/transcript-disclosures";
 
 export const MESSAGES_DRAWER_MIN_WIDTH = 420;
 export const MESSAGES_DRAWER_MAX_WIDTH = 760;
@@ -234,6 +243,19 @@ export function sectionTimeRange(
   return m.transcript_messages_agent_time_range({ from, to }, { locale });
 }
 
+function createDrawerDisclosures(): TranscriptDisclosures {
+  return {
+    choices: new Map(),
+    messages: new Map(),
+    inboundGroups: new Set(),
+  };
+}
+
+function resetDrawerDisclosures(disclosures: TranscriptDisclosures): void {
+  disclosures.choices.clear();
+  disclosures.messages.clear();
+}
+
 export interface UseSessionMessagesDrawerShellOptions {
   sessionId: string;
   readOnly: boolean;
@@ -262,14 +284,16 @@ export function useSessionMessagesDrawerShell({
   const lastFocusRef = useRef<MessagesReturnFocus | null>(null);
   const previousSessionIdRef = useRef(sessionId);
   const readingPositionRef = useRef<AgentMessageListReadingPosition | null>(null);
+  const [disclosures] = useState<TranscriptDisclosures>(createDrawerDisclosures);
 
-  // Clear host-owned reading position whenever the drawer closes or the session changes so a
-  // future open always starts fresh while breakpoint body remounts keep the active anchor.
+  // Clear host-owned reading position and disclosure choices whenever the drawer closes or the
+  // session changes so a future open starts fresh while breakpoint body remounts keep both.
   useLayoutEffect(() => {
     if (!open || previousSessionIdRef.current !== sessionId) {
       readingPositionRef.current = null;
+      resetDrawerDisclosures(disclosures);
     }
-  }, [open, sessionId]);
+  }, [disclosures, open, sessionId]);
 
   // Switching sessions in place without remounting starts with no messages drawer (US-005.EC-3).
   useEffect(() => {
@@ -277,17 +301,19 @@ export function useSessionMessagesDrawerShell({
       previousSessionIdRef.current = sessionId;
       lastFocusRef.current = null;
       readingPositionRef.current = null;
+      resetDrawerDisclosures(disclosures);
       store.trigger.messagesHidden();
     }
-  }, [sessionId, store]);
+  }, [disclosures, sessionId, store]);
 
   // Read-only windows render cards and have no messages drawer; clear any open target in place.
   useEffect(() => {
     if (!readOnly) return;
     lastFocusRef.current = null;
     readingPositionRef.current = null;
+    resetDrawerDisclosures(disclosures);
     store.trigger.messagesHidden();
-  }, [readOnly, store]);
+  }, [disclosures, readOnly, store]);
 
   // `finalFocus` runs after `messagesHidden()` clears the store, so keep the opening control.
   useEffect(() => {
@@ -359,6 +385,7 @@ export function useSessionMessagesDrawerShell({
     initialFocus,
     returnFocus,
     readingPositionRef,
+    disclosures,
   };
 }
 
