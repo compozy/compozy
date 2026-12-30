@@ -28,7 +28,7 @@ func (d *Daemon) runtimeDeps(
 		soul:      state.soulCatalog,
 		heartbeat: state.heartbeatCatalog,
 	})
-	return *withProjectFileServices(withAuthoredContextRuntimeDeps(&RuntimeDeps{
+	return *withProjectFileServices(withProviderRuntimeDeps(withAuthoredContextRuntimeDeps(&RuntimeDeps{
 		AgentInstances:     state.agentInstances,
 		Config:             state.cfg,
 		AgentProbeConfig:   state.agentProbeConfig,
@@ -47,50 +47,54 @@ func (d *Daemon) runtimeDeps(
 		Scheduler: newDaemonSchedulerService(state.registry, d.now, func(resumeCtx context.Context) {
 			activateQueuedLoopExecutions(resumeCtx, state)
 		}),
-		FinishedSessions:      newDaemonFinishedSessionSummarizer(state.registry),
-		TaskArchive:           taskArchiveForState(state),
-		Registry:              state.registry,
-		Profiles:              state.profiles,
-		SchemaStreams:         newDaemonSchemaStreamStatusReader(state.registry),
-		RuntimeMemory:         state.runtimeWorkers.runtimeMemory,
-		HostLoad:              d.hostLoadSnapshotSource(state.runtimeWorkers.hostLoad),
-		DeadEntities:          state.deadEntities,
-		WorkspaceResolver:     state.workspaceResolver,
-		WorkspaceService:      state.workspaceResolver,
-		Worktrees:             worktrees,
-		WorkspaceAccess:       state.accessPolicy,
-		WindowManagers:        state.windowManagers,
-		Browser:               state.browserService(),
-		BrowserLogins:         state.browserLoginService(),
-		Terminals:             state.terminals,
-		ModelCatalog:          state.modelCatalog,
-		Account:               accountRuntimeService(state),
-		ProviderProxy:         state.providerProxy,
-		ProviderUsage:         state.providerUsage,
-		ProviderAdapters:      providerAdapterAPI(state.providerAdapters),
-		MarketplaceCatalog:    state.marketplace,
-		AgentCatalog:          agentCatalog,
-		AgentResolver:         agentCatalog,
-		AgentContext:          state.situationContext,
-		AgentDefinitionSync:   state.agentSkillResources,
-		AgentMemory:           state.agentMemory,
-		Roles:                 roles,
-		SkillsRegistry:        skillsRegistryAPI(state.skillsRegistry),
-		ToolRegistry:          state.toolRegistry,
-		Toolsets:              state.toolsets,
-		ToolApprovals:         state.toolApprovals,
-		ApprovalCoordinator:   state.approvalCoordinator,
-		CmdPalette:            state.cmdPalette,
-		ApprovalGrants:        state.deps.ApprovalGrants,
-		Clarify:               state.clarify,
-		HostedMCP:             state.hostedMCP,
-		MCPHostAPI:            newMCPHostAPIRuntimeInvoker(state.currentExtensionRuntime),
-		Vault:                 state.providerVault,
-		StartedAt:             state.startedAt,
-		Now:                   d.now,
-		OnProviderAuthSuccess: d.providerPreStarter.Clear,
-		ProviderAuthVerdicts:  d.providerAuthVerdicts,
-	}, authoredContext))
+		FinishedSessions:    newDaemonFinishedSessionSummarizer(state.registry),
+		TaskArchive:         taskArchiveForState(state),
+		Registry:            state.registry,
+		Profiles:            state.profiles,
+		SchemaStreams:       newDaemonSchemaStreamStatusReader(state.registry),
+		RuntimeMemory:       state.runtimeWorkers.runtimeMemory,
+		HostLoad:            d.hostLoadSnapshotSource(state.runtimeWorkers.hostLoad),
+		DeadEntities:        state.deadEntities,
+		WorkspaceResolver:   state.workspaceResolver,
+		WorkspaceService:    state.workspaceResolver,
+		Worktrees:           worktrees,
+		WorkspaceAccess:     state.accessPolicy,
+		WindowManagers:      state.windowManagers,
+		Browser:             state.browserService(),
+		BrowserLogins:       state.browserLoginService(),
+		Terminals:           state.terminals,
+		ModelCatalog:        state.modelCatalog,
+		AgentCatalog:        agentCatalog,
+		AgentResolver:       agentCatalog,
+		AgentContext:        state.situationContext,
+		AgentDefinitionSync: state.agentSkillResources,
+		AgentMemory:         state.agentMemory,
+		Roles:               roles,
+		SkillsRegistry:      skillsRegistryAPI(state.skillsRegistry),
+		ToolRegistry:        state.toolRegistry,
+		Toolsets:            state.toolsets,
+		ToolApprovals:       state.toolApprovals,
+		ApprovalCoordinator: state.approvalCoordinator,
+		CmdPalette:          state.cmdPalette,
+		ApprovalGrants:      state.deps.ApprovalGrants,
+		Clarify:             state.clarify,
+		HostedMCP:           state.hostedMCP,
+		MCPHostAPI:          newMCPHostAPIRuntimeInvoker(state.currentExtensionRuntime),
+		StartedAt:           state.startedAt,
+		Now:                 d.now,
+	}, authoredContext), d, state))
+}
+
+func withProviderRuntimeDeps(deps *RuntimeDeps, d *Daemon, state *bootState) *RuntimeDeps {
+	deps.Account = accountRuntimeService(state)
+	deps.ProviderProxy = state.providerProxy
+	deps.ProviderUsage = state.providerUsage
+	deps.ProviderAdapters = providerAdapterAPI(state.providerAdapters)
+	deps.MarketplaceCatalog = state.marketplace
+	deps.Vault = state.providerVault
+	deps.OnProviderAuthSuccess = d.providerPreStarter.Clear
+	deps.ProviderAuthVerdicts = d.providerAuthVerdicts
+	return deps
 }
 
 func withAuthoredContextRuntimeDeps(deps *RuntimeDeps, authored authoredContextDeps) *RuntimeDeps {

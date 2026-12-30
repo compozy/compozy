@@ -27,7 +27,33 @@ type Pool struct {
 	ReopensAt *time.Time `json:"reopens_at"`
 }
 
+const (
+	ProviderClaude = "claude"
+	ProviderCodex  = "codex"
+	ProviderAgy    = "agy"
+)
+
+const (
+	RouteAutomatic           = "automatic"
+	RouteDirect              = "direct"
+	ActiveRouteProxy         = "proxy"
+	ActiveRouteCustomCommand = "custom_command"
+)
+
+const (
+	apiTypeAnthropic = "anthropic"
+	apiTypeOpenAI    = "openai"
+)
+
 type AccountState string
+
+const (
+	AccountStateAvailable   AccountState = "available"
+	AccountStateWaiting     AccountState = "waiting"
+	AccountStateOff         AccountState = "off"
+	AccountStateNeedsSignIn AccountState = "needs_sign_in"
+)
+
 type Account struct {
 	ID                          string
 	Family                      string
@@ -53,7 +79,7 @@ func ComputePool(accounts []Account, family, model string, now time.Time) Pool {
 	mixed := false
 	var first *time.Time
 	for _, a := range accounts {
-		if a.Family != family || a.State == "off" || a.State == "needs_sign_in" {
+		if a.Family != family || a.State == AccountStateOff || a.State == AccountStateNeedsSignIn {
 			continue
 		}
 		p.Total++

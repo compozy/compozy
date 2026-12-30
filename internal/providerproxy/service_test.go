@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"strings"
 	"sync"
 	"testing"
@@ -28,9 +29,7 @@ func fixture(t *testing.T) (*Service, *proxytest.Server, *bytes.Buffer) {
 			Logger:  slog.New(slog.NewJSONHandler(&logs, nil)),
 			Resolve: func(_ context.Context, ref string) (string, error) { return refs[ref], nil },
 			Save: func(_ context.Context, _ config.ProviderProxyConfig, v map[string]string) error {
-				for k, x := range v {
-					refs[k] = x
-				}
+				maps.Copy(refs, v)
 				return nil
 			},
 		},

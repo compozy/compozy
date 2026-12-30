@@ -60,15 +60,22 @@ func ProviderProxyOrigin(raw string) (private, valid bool) {
 		raw != u.Scheme+"://"+u.Host {
 		return false, false
 	}
-	if u.Scheme == "https" {
+	if u.Scheme == urlSchemeHTTPS {
 		return false, true
 	}
-	if u.Scheme != "http" {
+	if u.Scheme != marketplaceSchemeHTTP {
 		return false, false
 	}
-	ip, _ := netip.ParseAddr(u.Hostname())
+	host := u.Hostname()
+	if host == "localhost" {
+		return false, true
+	}
+	ip, err := netip.ParseAddr(host)
+	if err != nil {
+		return false, false
+	}
 	ip = ip.Unmap()
-	return ip.IsPrivate(), ip.IsPrivate() || ip.IsLoopback() || u.Hostname() == "localhost"
+	return ip.IsPrivate(), ip.IsPrivate() || ip.IsLoopback()
 }
 
 func (c ProviderProxyConfig) Validate() error {
@@ -88,7 +95,7 @@ func (c ProviderProxyConfig) Validate() error {
 		return invalid("management_key_ref")
 	}
 	for id, route := range c.Providers {
-		if (id != "claude" && id != "codex" && id != "agy") || (route != "automatic" && route != "direct") {
+		if (id != providerClaudeKey && id != "codex" && id != "agy") || (route != "automatic" && route != "direct") {
 			return invalid("providers." + id)
 		}
 	}

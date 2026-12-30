@@ -20,7 +20,7 @@ func (s *Service) pool(id, model string) Pool {
 func (s *Service) routed(id string) bool {
 	return slices.ContainsFunc(
 		s.status.Providers,
-		func(p ProviderStatus) bool { return p.ProviderID == id && p.ActiveRoute == "proxy" },
+		func(p ProviderStatus) bool { return p.ProviderID == id && p.ActiveRoute == ActiveRouteProxy },
 	)
 }
 
@@ -75,13 +75,13 @@ func (s *Service) Route(_ context.Context, id string) (*Route, error) {
 		return nil, ProblemForState(StateUnreachable, s.cfg.BaseURL)
 	}
 	r := &Route{ID: fmt.Sprintf("%x", sha256.Sum256([]byte(s.cfg.BaseURL))), BaseURL: s.cfg.BaseURL}
-	if id == "claude" {
+	if id == ProviderClaude {
 		r.ACPProviderID = "main"
-		r.APIType = "anthropic"
+		r.APIType = apiTypeAnthropic
 		r.headers = map[string]string{"X-Api-Key": s.client.keys.client}
 	} else {
-		r.ACPProviderID = "openai"
-		r.APIType = "openai"
+		r.ACPProviderID = apiTypeOpenAI
+		r.APIType = apiTypeOpenAI
 		r.BaseURL += "/v1"
 		r.headers = map[string]string{"Authorization": "Bearer " + s.client.keys.client}
 	}
@@ -158,15 +158,28 @@ func (s *Service) Interval() time.Duration {
 	if s.activity > 0 ||
 		slices.ContainsFunc(
 			s.info.Accounts,
-			func(a Account) bool { return a.State == "waiting" || len(a.Blocks) > 0 },
+			func(a Account) bool { return a.State == AccountStateWaiting || len(a.Blocks) > 0 },
 		) {
 		return 30 * time.Second
 	}
 	return 5 * time.Minute
 }
 
+func (s *Service) logPollError(err error) {
+	if err == nil {
+		return
+	}
+	code := ProblemCodeUnreachable
+	if p, ok := err.(*Problem); ok && p.Code != "" {
+		code = p.Code
+	}
+	s.opt.Logger.Debug("provider_proxy.poll_failed", "code", code)
+}
+
 func (s *Service) Run(ctx context.Context) {
-	_, _ = s.Poll(ctx)
+	if _, err := s.Poll(ctx); err != nil {
+		s.logPollError(err)
+	}
 	timer := time.NewTimer(s.Interval())
 	defer timer.Stop()
 	for {
@@ -175,7 +188,9 @@ func (s *Service) Run(ctx context.Context) {
 			return
 		case <-s.wake:
 		case <-timer.C:
-			_, _ = s.Poll(ctx)
+			if _, err := s.Poll(ctx); err != nil {
+				s.logPollError(err)
+			}
 		}
 		timer.Reset(s.Interval())
 	}

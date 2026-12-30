@@ -43,11 +43,29 @@ var schemaCustomizers = map[reflect.Type]func(*openapi3.Schema){
 		)
 	},
 	reflect.TypeFor[providerproxy.ProviderStatus](): func(schema *openapi3.Schema) {
-		setStringEnum(schema.Properties["active_route"].Value, []string{"proxy", "direct", "custom_command"})
-		setStringEnum(schema.Properties["route"].Value, []string{"automatic", "direct"})
+		setStringEnum(
+			schema.Properties["active_route"].Value,
+			[]string{
+				providerproxy.ActiveRouteProxy,
+				providerproxy.RouteDirect,
+				providerproxy.ActiveRouteCustomCommand,
+			},
+		)
+		setStringEnum(
+			schema.Properties["route"].Value,
+			[]string{providerproxy.RouteAutomatic, providerproxy.RouteDirect},
+		)
 	},
 	reflect.TypeFor[providerproxy.Pool](): func(schema *openapi3.Schema) {
-		setStringEnum(schema.Properties["state"].Value, []string{"open", "waiting", "no_account", "unknown"})
+		setStringEnum(
+			schema.Properties["state"].Value,
+			[]string{
+				string(providerproxy.Open),
+				string(providerproxy.Waiting),
+				string(providerproxy.NoAccount),
+				string(providerproxy.Unknown),
+			},
+		)
 	},
 	reflect.TypeFor[contract.SuspiciousContentReleaseRequest](): func(schema *openapi3.Schema) {
 		customizeClosedObjectSchema(schema)

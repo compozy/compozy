@@ -50,7 +50,7 @@ func (h *BaseHandlers) ProviderProxyRequest(c *gin.Context) {
 		if d.Decode(dst) != nil || d.Decode(new(any)) != io.EOF {
 			c.JSON(
 				http.StatusBadRequest,
-				contract.ErrorPayload{Code: "invalid_request", Error: "Invalid provider proxy request."},
+				contract.ErrorPayload{Code: cmdPaletteInvalidRequestError, Error: "Invalid provider proxy request."},
 			)
 			return false
 		}
