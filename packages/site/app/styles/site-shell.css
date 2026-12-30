@@ -71,25 +71,47 @@ html:has(.site-marketing) {
 }
 
 /*
- * Above-the-fold entrance (`Entrance`, `WordsIn`). A CSS animation runs from the first paint,
- * so the served HTML is the settled content: it shows without JavaScript and before hydration,
- * and hydration does not restart it. Per element: --site-enter-y, -scale, -blur, -duration, -delay.
+ * Above-the-fold entrance (`Entrance`, `WordsIn`). Uses compositor-only transform and non-zero
+ * starting opacity without `filter: blur()`, so LCP text and hero cards paint immediately on
+ * frame 0 without blocking LCP or triggering offscreen blur repaints.
+ * Per element: --site-enter-y, --site-enter-scale, --site-enter-alpha, --site-enter-duration,
+ * --site-enter-delay.
  */
 @keyframes site-enter {
   from {
-    opacity: 0;
-    transform: translateY(var(--site-enter-y, 28px)) scale(var(--site-enter-scale, 1));
-    filter: blur(var(--site-enter-blur, 8px));
+    opacity: var(--site-enter-alpha, 0.85);
+    transform: translateY(var(--site-enter-y, 12px)) scale(var(--site-enter-scale, 1));
   }
 }
 
 .site-enter {
-  animation: site-enter var(--site-enter-duration, 0.9s) cubic-bezier(0.16, 1, 0.3, 1)
+  animation: site-enter var(--site-enter-duration, 0.55s) cubic-bezier(0.16, 1, 0.3, 1)
     var(--site-enter-delay, 0s) both;
 }
 
+/*
+ * Compositor-only vertical drift for ambient decorative tiles (e.g. Marketplace hero logos),
+ * avoiding continuous JS animation loops. Per element: --site-float-y, --site-float-duration,
+ * --site-float-delay.
+ */
+@keyframes site-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(var(--site-float-y, -9px));
+  }
+}
+
+.site-float {
+  animation: site-float var(--site-float-duration, 6s) ease-in-out var(--site-float-delay, 0s)
+    infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .site-enter {
+  .site-enter,
+  .site-float {
     animation: none;
   }
 }

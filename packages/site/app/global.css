@@ -193,6 +193,10 @@ body {
   line-height: 1.55;
   letter-spacing: -0.006em;
   font-feature-settings: normal;
+}
+
+h1,
+h2 {
   text-rendering: optimizeLegibility;
 }
 
