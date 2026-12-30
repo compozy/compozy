@@ -16,6 +16,8 @@
     "site_marketplace_catalog_grafana": "Consulte painéis, métricas, logs, traces e alertas do Grafana com as ferramentas de escrita desativadas. Requer uvx.",
     "site_marketplace_catalog_calcom": "Gerencie agendamentos pelo servidor MCP hospedado pelo Cal.com.",
     "site_marketplace_catalog_cloudflare": "Use o servidor MCP Code Mode da Cloudflare para descobrir e chamar as APIs da Cloudflare conforme a necessidade.",
+    "site_marketplace_catalog_herdr_bridge": "Acompanhe agentes e Loops do CompozyOS no herdr com status em tempo real, mensagens legíveis e limpeza automática de painéis.",
+    "site_marketplace_catalog_compozy_upgrader": "Monitor de versões do CompozyOS sem consumo de tokens e agente de atualização segura com aprovação.",
     "site_marketplace_catalog_input_context7_api_key": "Chave de API do Context7 (opcional)",
     "site_marketplace_catalog_input_docker_host": "Host do Docker",
     "site_marketplace_catalog_input_github_personal_access_token": "Token de acesso pessoal do GitHub",

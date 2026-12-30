@@ -4,7 +4,18 @@ import { ImageResponse } from "next/og";
 import type { CSSProperties } from "react";
 import { loadOGFonts } from "../fonts";
 import { LogoLockup } from "../logo";
-import { BEAM, COLORS, FONTS, SIZE, truncate, GLOW } from "../tokens";
+import {
+  BEAM,
+  COLORS,
+  DOCS_TITLE_SIZES,
+  FONTS,
+  GLOW,
+  OG_RESPONSE_HEADERS,
+  SIZE,
+  titleFontSize,
+  truncate,
+  truncatePath,
+} from "../tokens";
 import { Chip } from "./chip";
 
 export type DocsOGVariant = "docs";
@@ -46,7 +57,6 @@ const metaStyle: CSSProperties = {
 
 const titleStyle: CSSProperties = {
   fontFamily: FONTS.display,
-  fontSize: "72px",
   lineHeight: 1.0,
   letterSpacing: "-0.03em",
   color: COLORS.textPrimary,
@@ -64,6 +74,8 @@ export async function renderDocsOG({
   const fonts = await loadOGFonts();
   const safeTitle = truncate(title, 120);
   const safeDescription = truncate(description, 165);
+  const safePath = truncatePath(path, locale === "pt-BR" ? 32 : 44);
+  const headingFontSize = titleFontSize(safeTitle, DOCS_TITLE_SIZES);
 
   return new ImageResponse(
     <div style={canvasStyle}>
@@ -85,7 +97,7 @@ export async function renderDocsOG({
           <span
             style={{ width: "48px", height: "2px", borderRadius: "2px", backgroundImage: BEAM }}
           />
-          <span style={{ color: COLORS.textTertiary }}>{path}</span>
+          <span style={{ color: COLORS.textTertiary }}>{safePath}</span>
         </div>
       </div>
 
@@ -100,7 +112,7 @@ export async function renderDocsOG({
           paddingBottom: "40px",
         }}
       >
-        <div style={titleStyle}>{safeTitle}</div>
+        <div style={{ ...titleStyle, fontSize: headingFontSize }}>{safeTitle}</div>
         {safeDescription ? (
           <div
             style={{
@@ -154,6 +166,7 @@ export async function renderDocsOG({
     </div>,
     {
       ...SIZE,
+      headers: OG_RESPONSE_HEADERS,
       fonts: fonts.map(font => ({
         name: font.name,
         data: font.data,

@@ -14,6 +14,8 @@ export interface LegalDocument {
   readonly id: LegalDocId;
   readonly navLabel: string;
   readonly title: string;
+  readonly metaTitle: string;
+  readonly metaDescription: string;
   readonly route: string;
   readonly summary: string;
   readonly lastUpdated: string;
@@ -28,6 +30,8 @@ export function legalDocuments(locale: Locale): Record<LegalDocId, LegalDocument
       id: "terms",
       navLabel: m.site_legal_terms_tab({}, { locale }),
       title: m.site_legal_terms({}, { locale }),
+      metaTitle: m.site_legal_terms_meta_title({}, { locale }),
+      metaDescription: m.site_legal_terms_meta_desc({}, { locale }),
       route: "/legal/terms",
       summary: m.site_legal_terms_summary({}, { locale }),
       lastUpdated: m.site_legal_date({}, { locale }),
@@ -79,6 +83,8 @@ export function legalDocuments(locale: Locale): Record<LegalDocId, LegalDocument
       id: "privacy",
       navLabel: m.site_legal_privacy_tab({}, { locale }),
       title: m.site_legal_privacy({}, { locale }),
+      metaTitle: m.site_legal_privacy_meta_title({}, { locale }),
+      metaDescription: m.site_legal_privacy_meta_desc({}, { locale }),
       route: "/legal/privacy",
       summary: m.site_legal_privacy_summary({}, { locale }),
       lastUpdated: m.site_legal_date({}, { locale }),
@@ -135,6 +141,8 @@ export function legalDocuments(locale: Locale): Record<LegalDocId, LegalDocument
       id: "refunds",
       navLabel: m.site_legal_refunds_tab({}, { locale }),
       title: m.site_legal_refunds({}, { locale }),
+      metaTitle: m.site_legal_refunds_meta_title({}, { locale }),
+      metaDescription: m.site_legal_refunds_meta_desc({}, { locale }),
       route: "/legal/refunds",
       summary: m.site_legal_refunds_summary({}, { locale }),
       lastUpdated: m.site_legal_refunds_date({}, { locale }),

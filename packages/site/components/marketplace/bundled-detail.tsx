@@ -1,7 +1,7 @@
 import * as m from "@compozy/i18n/messages/site_marketplace_detail";
 import { localizedBundle } from "@/lib/marketplace-locales";
 import type { Locale } from "@compozy/i18n";
-/** A bundled extension on the entry detail layout: what it contains instead of what it asks for. */
+/** A built-in extension on the entry detail layout: what it contains instead of what it asks for. */
 import { Pill, cn } from "@compozy/ui";
 import Link from "@/components/site/site-link";
 
@@ -21,6 +21,11 @@ import type { MarketplaceCard } from "@/lib/marketplace-cards";
 
 const BUNDLED_AUTHOR = "CompozyOS";
 
+const BUNDLED_DOCS: Readonly<Record<string, string>> = {
+  "open-design": "/docs/extensions/open-design",
+  swarm: "/docs/extensions/swarm",
+};
+
 const risk = {
   read: m.site_marketplace_detail_risk_read,
   mutating: m.site_marketplace_detail_risk_mutating,
@@ -31,9 +36,6 @@ const visibility = {
   operator: m.site_marketplace_detail_operator,
   hidden: m.site_marketplace_detail_hidden,
 };
-function plural(count: number, noun: string, locale: Locale) {
-  return `${count.toLocaleString(locale)} ${count === 1 ? noun : `${noun}s`}`;
-}
 
 function bundledCard(extension: BundledExtension): MarketplaceCard {
   return {
@@ -73,14 +75,28 @@ export function BundledDetail({
   /** Loop name → docs walkthrough URL, when the docs have one. */
   walkthroughs: ReadonlyMap<string, string>;
 }) {
-  const { loops, skills, agents, tools } = extension;
+  const { provides, loops, skills, agents, tools } = extension;
   const related: MarketplaceCard[] = [];
   for (const item of bundledExtensions) {
     if (item.name !== extension.name) related.push(bundledCard(localizedBundle(item, locale)));
   }
+  const dedicatedDocs = BUNDLED_DOCS[extension.name];
+
   return (
     <DetailFrame
-      logo={<EntryLogo entry={{ name: extension.displayName, icon: null }} size="xl" />}
+      locale={locale}
+      breadcrumbs={[
+        {
+          label: m.site_marketplace_detail_marketplace_label({}, { locale }),
+          href: "/marketplace",
+        },
+        {
+          label: m.site_marketplace_detail_included({}, { locale }),
+          href: "/marketplace#included",
+        },
+        { label: extension.displayName },
+      ]}
+      logo={<EntryLogo entry={{ name: extension.displayName, icon: null }} size="xl" priority />}
       name={extension.displayName}
       byline={
         <>
@@ -127,8 +143,39 @@ export function BundledDetail({
       relatedTitle={m.site_marketplace_detail_more({}, { locale })}
       related={related}
     >
+      {provides.length > 0 ? (
+        <ContentsBlock title={m.site_marketplace_detail_provides({}, { locale })}>
+          <Muted className="mb-4">{m.site_marketplace_detail_provides_note({}, { locale })}</Muted>
+          <Names names={provides} />
+          <div
+            className={cn(
+              "mt-5 flex flex-wrap gap-x-6 gap-y-2 border-t pt-4 text-[14px]",
+              HAIRLINE
+            )}
+          >
+            {dedicatedDocs ? (
+              <Link href={dedicatedDocs} className="text-fg underline-offset-4 hover:underline">
+                {m.site_marketplace_detail_docs_extension(
+                  { name: extension.displayName },
+                  { locale }
+                )}
+              </Link>
+            ) : null}
+            <Link href="/docs/extensions" className="text-fg underline-offset-4 hover:underline">
+              {m.site_marketplace_detail_docs_overview({}, { locale })}
+            </Link>
+          </div>
+        </ContentsBlock>
+      ) : null}
       {loops.length > 0 ? (
-        <ContentsBlock title={plural(loops.length, "loop", locale)}>
+        <ContentsBlock
+          title={(loops.length === 1
+            ? m.site_marketplace_detail_loop
+            : m.site_marketplace_detail_loops)(
+            { count: loops.length.toLocaleString(locale) },
+            { locale }
+          )}
+        >
           <ul className="m-0 list-none p-0">
             {loops.map(loop => {
               const walkthrough = walkthroughs.get(loop.name);
@@ -156,7 +203,7 @@ export function BundledDetail({
                       href={walkthrough}
                       className="mt-2 inline-flex text-[14px] text-fg underline-offset-4 hover:underline"
                     >
-                      {m.site_marketplace_detail_walk({}, { locale })}
+                      {m.site_marketplace_detail_walk({ name: loop.name }, { locale })}
                     </Link>
                   ) : null}
                 </li>
@@ -166,7 +213,14 @@ export function BundledDetail({
         </ContentsBlock>
       ) : null}
       {skills.length > 0 ? (
-        <ContentsBlock title={plural(skills.length, "skill", locale)}>
+        <ContentsBlock
+          title={(skills.length === 1
+            ? m.site_marketplace_detail_skill
+            : m.site_marketplace_detail_skills)(
+            { count: skills.length.toLocaleString(locale) },
+            { locale }
+          )}
+        >
           <Names names={skills} />
         </ContentsBlock>
       ) : null}

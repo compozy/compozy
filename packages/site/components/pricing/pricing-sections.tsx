@@ -21,6 +21,7 @@ import {
   Small,
   TextLink,
 } from "@/components/site/primitives";
+import Link from "@/components/site/site-link";
 import { VERIFIED_INSTALLER_COMMAND } from "@/lib/release/install-commands";
 import {
   comparisonGroups,
@@ -180,6 +181,9 @@ export function PricingHero({
                     <p className="m-0 mt-2.5 font-mono text-[13px] text-brand-strong tabular-nums">
                       {m.site_pricing_price_year({}, { locale })}
                     </p>
+                    <p className="m-0 mt-1 text-[13px] text-subtle">
+                      {m.site_pricing_or_monthly({}, { locale })}
+                    </p>
                   </>
                 ) : (
                   <>
@@ -253,76 +257,98 @@ export function PricingComparison() {
         </div>
 
         <div className="mt-8 overflow-hidden rounded-[22px] border border-site-light-100 bg-[#0c0c0c] md:mt-10">
-          <div
-            className={cn(
-              "hidden grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)] items-center gap-6 border-b bg-[#101010] px-7 py-4 md:grid",
-              HAIRLINE
-            )}
-          >
-            <span className="font-mono text-[12px] text-subtle">
-              {m.site_pricing_capability({}, { locale })}
-            </span>
-            <span className="text-[14.5px] font-medium text-fg">Free</span>
-            <span className="text-[14.5px] font-medium text-brand-strong">Pro</span>
-          </div>
-
-          <div className="divide-y divide-site-light-080">
+          <table className="w-full border-collapse text-left">
+            <thead className={cn("hidden border-b bg-[#101010] md:table-header-group", HAIRLINE)}>
+              <tr>
+                <th
+                  scope="col"
+                  className="w-[46%] px-7 py-4 font-mono text-[12px] font-normal text-subtle"
+                >
+                  {m.site_pricing_capability({}, { locale })}
+                </th>
+                <th scope="col" className="w-[27%] px-7 py-4 text-[14.5px] font-medium text-fg">
+                  Free
+                </th>
+                <th
+                  scope="col"
+                  className="w-[27%] px-7 py-4 text-[14.5px] font-medium text-brand-strong"
+                >
+                  Pro
+                </th>
+              </tr>
+            </thead>
             {comparisonGroups(locale).map(group => (
-              <div key={group.id} className="px-5 py-7 sm:px-7">
-                <Eyebrow className="mb-5 block text-subtle" variant="caps">
-                  {group.title}
-                </Eyebrow>
-                <ul className="m-0 list-none divide-y divide-site-light-060 p-0">
-                  {group.rows.map(row => (
-                    <li
-                      key={row.label}
-                      className="grid gap-3 py-4 first:pt-0 last:pb-0 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)] md:items-center md:gap-6"
+              <tbody
+                key={group.id}
+                className="divide-y divide-site-light-060 border-t border-site-light-080 first:border-t-0"
+              >
+                <tr className="border-b-0">
+                  <th scope="colgroup" colSpan={3} className="px-5 pt-7 pb-3 text-left sm:px-7">
+                    <Eyebrow className="block text-subtle" variant="caps">
+                      {group.title}
+                    </Eyebrow>
+                  </th>
+                </tr>
+                {group.rows.map(row => (
+                  <tr
+                    key={row.label}
+                    className="grid grid-cols-2 gap-x-4 gap-y-3 px-5 py-4 sm:px-7 md:table-row md:p-0"
+                  >
+                    <th
+                      scope="row"
+                      className="col-span-2 min-w-0 text-left font-normal md:px-7 md:py-4 md:align-middle"
                     >
-                      <div className="min-w-0">
-                        <p className="m-0 text-[15px]/[1.4] text-fg">{row.label}</p>
-                        {row.detail ? (
-                          <p className="m-0 mt-1 text-[13.5px]/[1.45] text-subtle">{row.detail}</p>
-                        ) : null}
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-4 md:contents">
-                        <div className="flex items-center gap-2 text-[14px]">
-                          <span className="font-mono text-[11.5px] text-subtle md:sr-only">
-                            Free:
-                          </span>
-                          {row.free === null ? (
-                            <span className="inline-flex items-center gap-1.5 text-subtle">
-                              <Minus aria-hidden className="size-3.5" />
-                              {m.site_pricing_excluded({}, { locale })}
-                            </span>
-                          ) : (
-                            <span className="text-muted-foreground">{row.free}</span>
-                          )}
-                        </div>
-
-                        <div className="flex items-center gap-2 text-[14px]">
-                          <span className="font-mono text-[11.5px] text-brand-strong md:sr-only">
-                            Pro:
-                          </span>
-                          <span
+                      <p className="m-0 text-[15px]/[1.4] text-fg">
+                        {row.href ? (
+                          <Link
+                            href={row.href}
                             className={cn(
-                              "inline-flex items-center gap-1.5",
-                              row.proEmphasis ? "font-medium text-fg" : "text-fg/85"
+                              "underline decoration-site-light-250 underline-offset-4 transition-colors hover:decoration-fg",
+                              FOCUS
                             )}
                           >
-                            {row.proEmphasis ? (
-                              <Check aria-hidden className="size-3.5 shrink-0 text-brand-strong" />
-                            ) : null}
-                            {row.pro}
-                          </span>
-                        </div>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              </div>
+                            {row.label}
+                          </Link>
+                        ) : (
+                          row.label
+                        )}
+                      </p>
+                      {row.detail ? (
+                        <p className="m-0 mt-1 text-[13.5px]/[1.45] text-subtle">{row.detail}</p>
+                      ) : null}
+                    </th>
+                    <td className="flex items-center gap-2 text-[14px] md:table-cell md:px-7 md:py-4 md:align-middle">
+                      <span className="font-mono text-[11.5px] text-subtle md:sr-only">Free:</span>
+                      {row.free === null ? (
+                        <span className="inline-flex items-center gap-1.5 text-subtle">
+                          <Minus aria-hidden className="size-3.5" />
+                          {m.site_pricing_excluded({}, { locale })}
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground">{row.free}</span>
+                      )}
+                    </td>
+                    <td className="flex items-center gap-2 text-[14px] md:table-cell md:px-7 md:py-4 md:align-middle">
+                      <span className="font-mono text-[11.5px] text-brand-strong md:sr-only">
+                        Pro:
+                      </span>
+                      <span
+                        className={cn(
+                          "inline-flex items-center gap-1.5",
+                          row.proEmphasis ? "font-medium text-fg" : "text-fg/85"
+                        )}
+                      >
+                        {row.proEmphasis ? (
+                          <Check aria-hidden className="size-3.5 shrink-0 text-brand-strong" />
+                        ) : null}
+                        {row.pro}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
             ))}
-          </div>
+          </table>
         </div>
       </div>
     </section>

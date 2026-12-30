@@ -6,6 +6,8 @@ export function abuseReport(locale: Locale): Omit<LegalDocument, "id"> {
   return {
     navLabel: m.site_legal_abuse_tab({}, { locale }),
     title: m.site_legal_abuse({}, { locale }),
+    metaTitle: m.site_legal_abuse_meta_title({}, { locale }),
+    metaDescription: m.site_legal_abuse_meta_desc({}, { locale }),
     route: "/abuse",
     summary: m.site_legal_abuse_summary({}, { locale }),
     lastUpdated: m.site_legal_abuse_date({}, { locale }),

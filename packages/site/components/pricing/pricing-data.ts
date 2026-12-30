@@ -1,6 +1,7 @@
 import * as m from "@compozy/i18n/messages/site_pricing";
 import type { Locale } from "@compozy/i18n";
 /** Copy and structured data for `/pricing` (ADR-014 §1, `_uiux.md` U11). */
+import { BUILTIN_PROVIDER_COUNT } from "@/components/landing/provider-data";
 
 export type BillingInterval = "year" | "month";
 
@@ -28,6 +29,7 @@ export const proFeatures = (locale: Locale): readonly string[] => [
 export interface ComparisonRow {
   readonly label: string;
   readonly detail?: string;
+  readonly href?: string;
   readonly free: string | null;
   readonly pro: string;
   readonly proEmphasis?: boolean;
@@ -80,6 +82,7 @@ export const comparisonGroups = (locale: Locale): readonly ComparisonGroup[] => 
       {
         label: m.site_pricing_route({}, { locale }),
         detail: m.site_pricing_network({}, { locale }),
+        href: "/docs/computers",
         free: null,
         pro: m.site_pricing_ten({}, { locale }),
         proEmphasis: true,
@@ -127,6 +130,7 @@ export const comparisonGroups = (locale: Locale): readonly ComparisonGroup[] => 
       },
       {
         label: m.site_pricing_billing({}, { locale }),
+        href: "/docs/account/billing",
         free: m.site_pricing_no_card({}, { locale }),
         pro: m.site_pricing_full_refund({}, { locale }),
       },
@@ -188,5 +192,29 @@ export const pricingFaq = (locale: Locale): readonly PricingFaqItem[] => [
       m.site_pricing_privacy_data({}, { locale }),
       m.site_pricing_privacy_cloud({}, { locale }),
     ],
+  },
+  {
+    id: "agent-subscriptions",
+    question: m.site_pricing_agents_question({}, { locale }),
+    answer: [
+      m.site_pricing_agents_own(
+        { count: BUILTIN_PROVIDER_COUNT.toLocaleString(locale) },
+        { locale }
+      ),
+      m.site_pricing_agents_stay({}, { locale }),
+    ],
+    link: {
+      label: m.site_pricing_agents_link({}, { locale }),
+      href: "/docs/agents/providers",
+    },
+  },
+  {
+    id: "billing-options",
+    question: m.site_pricing_store_question({}, { locale }),
+    answer: [m.site_pricing_store_web({}, { locale }), m.site_pricing_store_mobile({}, { locale })],
+    link: {
+      label: m.site_pricing_store_link({}, { locale }),
+      href: "/docs/account/billing",
+    },
   },
 ];

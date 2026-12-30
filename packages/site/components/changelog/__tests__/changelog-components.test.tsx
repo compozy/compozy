@@ -37,8 +37,9 @@ vi.mock("next/link", () => ({
   default: ({
     href,
     children,
+    scroll: _scroll,
     ...props
-  }: { href: string; children: ReactNode } & Omit<
+  }: { href: string; children: ReactNode; scroll?: boolean } & Omit<
     AnchorHTMLAttributes<HTMLAnchorElement>,
     "href"
   >) => (
@@ -210,8 +211,17 @@ describe("changelog release page", () => {
       "https://github.com/octocat"
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /Every merged change · 2/ }));
-    const changes = screen.getByRole("button", { name: /Every merged change/ }).parentElement!;
+    const toggle = screen.getByRole("button", { name: /Every merged change · 2/ });
+    const panelId = toggle.getAttribute("aria-controls")!;
+    const panel = document.getElementById(panelId)!;
+    // Crawlers and non-JS readers receive the complete commit and asset record in initial SSR HTML.
+    expect(panel.hidden).toBe(true);
+    expect(panel.textContent).toContain("Keep permission receipts with their tool");
+    expect(panel.querySelector(`a[href="${current.assets[0]!.url}"]`)).not.toBeNull();
+
+    fireEvent.click(toggle);
+    expect(panel.hidden).toBe(false);
+    const changes = toggle.parentElement!;
     for (const pr of ["1158", "1152", "1200"]) {
       expect(
         within(changes)
@@ -310,6 +320,34 @@ describe("changelog release page", () => {
     expect(screen.getByRole("link", { name: "Compare with v1.4.0" }).getAttribute("href")).toBe(
       "https://github.com/compozy/compozy/compare/v1.4.0...v1.5.0"
     );
+  });
+
+  it("marks upstream English notes with lang=en and exposes prev/next release links in Portuguese", async () => {
+    const newer = release("v0.5.1", { prerelease: false, channel: "stable" });
+    const current = release("v0.5.0", {
+      body: PUBLISHED_BODY,
+      prerelease: false,
+      channel: "stable",
+    });
+    const older = release("v0.4.0", { prerelease: false, channel: "stable" });
+    changelogClient.loadChangelogReleases.mockResolvedValueOnce({
+      status: "ready",
+      releases: [newer, current, older],
+    });
+    changelogClient.loadReleasePullRequests.mockResolvedValueOnce(NO_EVIDENCE);
+
+    const { container } = render(
+      await ChangelogReleasePage({
+        params: Promise.resolve({ version: "v0.5.0", locale: "pt-BR" }),
+      })
+    );
+
+    expect(container.querySelector("article")).not.toBeNull();
+    expect(container.querySelector('[lang="en"]')).not.toBeNull();
+    const prevLink = screen.getByRole("link", { name: "Versão anterior: v0.4.0" });
+    const nextLink = screen.getByRole("link", { name: "Próxima versão: v0.5.1" });
+    expect(prevLink.getAttribute("rel")).toBe("prev");
+    expect(nextLink.getAttribute("rel")).toBe("next");
   });
 
   it("does not compare the oldest release with a newer version published earlier", async () => {
@@ -473,9 +511,13 @@ describe("changelog index", () => {
     const written = () => new URL(String(replaceState.mock.lastCall?.[2])).search;
     render(await ChangelogPage({ params: Promise.resolve({ locale: "en" }) }));
 
-    fireEvent.click(screen.getByRole("button", { name: "Include betas" }));
+    const betasLink = screen.getByRole("link", { name: "Include betas" });
+    expect(betasLink.getAttribute("href")).toBe("/changelog/?betas=1");
+    fireEvent.click(betasLink);
     expect(written()).toBe("?betas=1");
-    fireEvent.click(screen.getByRole("button", { name: "Older releases" }));
+    const olderLink = screen.getByRole("link", { name: "Older releases" });
+    expect(olderLink.getAttribute("href")).toBe("/changelog/?page=2");
+    fireEvent.click(olderLink);
     expect(written()).toBe("?page=2");
     fireEvent.change(screen.getByRole("searchbox", { name: "Search releases" }), {
       target: { value: "0.5" },

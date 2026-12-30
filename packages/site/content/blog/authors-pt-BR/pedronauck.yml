@@ -1,6 +1,6 @@
 handle: pedronauck
 name: Pedro Nauck
-role: Mantenedor do CompozyOS
-bio: Desenvolvo o CompozyOS.
+role: Criador e mantenedor do CompozyOS
+bio: Criador e mantenedor do CompozyOS. Desenvolve o runtime local em Go, a arquitetura de sessões ACP, as automações com Loops e ferramentas para executar Claude Code, Codex e Cursor continuamente.
 avatar: P
 github: https://github.com/pedronauck

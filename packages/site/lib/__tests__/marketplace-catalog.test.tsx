@@ -25,9 +25,22 @@ vi.mock("next/navigation", async importOriginal => ({
   useSearchParams: () => urlSearch.current,
 }));
 
+vi.mock("@/components/marketplace/assets/app-marketplace.jpg", () => ({
+  default: { src: "/images/app-marketplace.jpg", width: 1600, height: 1000 },
+}));
+
 vi.mock("next/link", () => ({
-  default: ({ href, children }: { href: string; children: React.ReactNode }) => (
-    <a href={href}>{children}</a>
+  default: ({
+    href,
+    children,
+    ...props
+  }: {
+    href: string;
+    children: React.ReactNode;
+  } & React.AnchorHTMLAttributes<HTMLAnchorElement>) => (
+    <a href={href} {...props}>
+      {children}
+    </a>
   ),
 }));
 
@@ -40,7 +53,13 @@ import {
   MarketplaceBrowse,
   MarketplaceBrowseFromUrl,
 } from "@/components/marketplace/marketplace-browse";
-import { generateMetadata as marketplaceMetadata } from "@/app/[locale]/marketplace/page";
+import MarketplacePage, {
+  generateMetadata as marketplaceMetadata,
+} from "@/app/[locale]/marketplace/page";
+import MarketplaceCategoryPage, {
+  generateMetadata as marketplaceCategoryMetadata,
+  generateStaticParams as generateMarketplaceCategoryParams,
+} from "@/app/[locale]/marketplace/categories/[category]/page";
 import BundledExtensionPage, {
   generateMetadata as bundledExtensionMetadata,
   generateStaticParams as generateBundledExtensionParams,
@@ -54,11 +73,13 @@ import { bundledExtensions, parseBundledSkillFrontmatter } from "../marketplace-
 import { localizedBundle } from "../marketplace-locales";
 import {
   extensionEntries,
+  extensionManifest,
   findEntry,
   marketplaceEntryPath,
   installCommand,
   marketplaceSearchCommand,
 } from "../marketplace-catalog";
+import { MARKETPLACE_CATEGORY_IDS, marketplaceCategoryPath } from "../marketplace-cards";
 import {
   extensionEntrySchema,
   extensionFeedSchema,
@@ -90,25 +111,42 @@ import {
 // Invariant: only the current extension feed reaches rendering, with validated identity, inputs and icons.
 // Owner: site catalog boundary. Canonical suite: marketplace-catalog.test.tsx.
 describe("marketplace catalog", () => {
-  it("localizes only official catalog prose and keeps installation identifiers", async () => {
+  it("localizes curated catalog prose and keeps installation identifiers", async () => {
     const cards = marketplaceCardsFor("pt-BR");
     for (const card of marketplaceCards) {
       const translated = cards.find(item => item.id === card.id)!;
       expect(translated.href).toBe(card.href);
-      const official = card.kind === "extension" && findEntry(card.id)?.tier === "official";
-      if (official) expect(translated.description).not.toBe(card.description);
+      if (card.kind === "extension") expect(translated.description).not.toBe(card.description);
       else expect(translated).toEqual(card);
     }
     expect(cards.some(card => card.id === "github" && matchesCard(card, "repositórios"))).toBe(
       true
     );
-    render(
+    expect(cards.some(card => card.id === "herdr-bridge" && matchesCard(card, "painéis"))).toBe(
+      true
+    );
+    expect(
+      cards.some(card => card.id === "compozy-upgrader" && matchesCard(card, "atualização"))
+    ).toBe(true);
+    const entryView = render(
       await MarketplaceEntryPage({
         params: Promise.resolve({ locale: "pt-BR", entryId: "github" }),
       })
     );
     expect(screen.getByText("Token de acesso pessoal do GitHub")).toBeDefined();
     expect(screen.getByText(installCommand(findEntry("github")!))).toBeDefined();
+    entryView.unmount();
+
+    const plugin = marketplacePlugins[0]!;
+    const pluginView = render(
+      await MarketplaceEntryPage({
+        params: Promise.resolve({ locale: "pt-BR", entryId: plugin.id }),
+      })
+    );
+    expect(pluginView.container.querySelector('p[lang="en"]')?.textContent).toBe(
+      plugin.plugin.description?.trim()
+    );
+    pluginView.unmount();
   });
   const feed = () => ({
     manifest_version: 3,
@@ -437,6 +475,12 @@ describe("marketplace bundled resources", () => {
         await BundledExtensionPage({ params: Promise.resolve({ name: extension.name }) })
       );
       expect(screen.getByRole("heading", { level: 1, name: extension.displayName })).toBeDefined();
+      expect(screen.getByRole("heading", { level: 2, name: "Provides" })).toBeDefined();
+      for (const provide of extension.provides) {
+        expect(screen.getByText(provide)).toBeDefined();
+      }
+      expect(detail.container.textContent).not.toMatch(/\bBundled\b/);
+      expect(detail.container.textContent).not.toMatch(/\bdaemon\b/i);
       detail.unmount();
     }
   });
@@ -527,28 +571,31 @@ describe("marketplace rendering boundary", () => {
     expect(ids).toContain("linear");
   });
 
-  // Invariant: catalog search filters current entries and recovers from an empty result.
+  // Invariant: catalog search filters current entries and recovers from an empty result, while
+  // the category rail exposes crawlable links to dedicated category hubs.
   // Owner: public catalog browser. Canonical suite: marketplace-catalog.test.tsx.
   it("Should filter the current catalog and restore browsing when search is cleared", () => {
     const { onCategory } = renderBrowser();
+    const nav = screen.getByRole("navigation", { name: "Categories" });
+    const cardLinks = () => screen.queryAllByRole("link").filter(link => !nav.contains(link));
     const search = screen.getByRole("searchbox", { name: "Search the catalog" });
     fireEvent.change(search, { target: { value: "  CONTEXT7  " } });
     expect(screen.getByRole("link", { name: "Context7" }).getAttribute("href")).toBe(
       "/marketplace/context7"
     );
-    expect(screen.getAllByRole("link")).toHaveLength(
+    expect(cardLinks()).toHaveLength(
       marketplaceCards.filter(card => matchesCard(card, "context7")).length
     );
     fireEvent.change(search, { target: { value: "no-such-package" } });
-    expect(screen.queryAllByRole("link")).toHaveLength(0);
+    expect(cardLinks()).toHaveLength(0);
     expect(screen.getByText(/Nothing matches/)).toBeTruthy();
     fireEvent.change(search, { target: { value: "" } });
     expect(screen.getByRole("heading", { name: `All ${marketplaceCards.length}` })).toBeDefined();
-    const nav = screen.getByRole("navigation", { name: "Categories" });
-    expect(within(nav).getAllByRole("button")).toHaveLength(
-      categoriesWithEntries(marketplaceCards).length + 1
-    );
-    fireEvent.click(within(nav).getByRole("button", { name: /Data & Analytics/ }));
+    const navLinks = within(nav).getAllByRole("link");
+    expect(navLinks).toHaveLength(categoriesWithEntries(marketplaceCards).length + 1);
+    const dataLink = within(nav).getByRole("link", { name: /Data & Analytics/ });
+    expect(dataLink.getAttribute("href")).toBe(marketplaceCategoryPath("data"));
+    fireEvent.click(dataLink);
     expect(onCategory).toHaveBeenCalledWith("data");
   });
 
@@ -557,7 +604,7 @@ describe("marketplace rendering boundary", () => {
     renderBrowser("data");
     const expected = marketplaceCards.filter(card => card.category === "data");
     const rail = screen.getByRole("navigation", { name: "Categories" });
-    expect(within(rail).getByRole("button", { name: /Data & Analytics/ }).textContent).toContain(
+    expect(within(rail).getByRole("link", { name: /Data & Analytics/ }).textContent).toContain(
       String(expected.length)
     );
     expect(
@@ -568,9 +615,12 @@ describe("marketplace rendering boundary", () => {
       fireEvent.click(more);
       more = screen.queryByRole("button", { name: "Load more" });
     }
-    expect(screen.getAllByRole("link").map(link => link.getAttribute("href"))).toEqual(
-      expected.map(card => card.href)
-    );
+    expect(
+      screen
+        .getAllByRole("link")
+        .filter(link => !rail.contains(link))
+        .map(link => link.getAttribute("href"))
+    ).toEqual(expected.map(card => card.href));
   });
 
   it("Should link cards to their detail page without invented trust signals", () => {
@@ -601,13 +651,13 @@ describe("marketplace rendering boundary", () => {
     const rail = () => screen.getByRole("navigation", { name: "Categories" });
     const current = () =>
       within(rail())
-        .getAllByRole("button")
-        .find(button => button.getAttribute("aria-current") === "true")?.textContent;
+        .getAllByRole("link")
+        .find(link => link.getAttribute("aria-current") === "true")?.textContent;
     urlSearch.current = new URLSearchParams("category=data");
     const view = render(<MarketplaceBrowseFromUrl entries={marketplaceCards} />);
     expect(current()).toMatch(/^Data & Analytics/);
 
-    fireEvent.click(within(rail()).getByRole("button", { name: /^Design/ }));
+    fireEvent.click(within(rail()).getByRole("link", { name: /^Design/ }));
     expect(String(replaceState.mock.lastCall?.[2])).toMatch(/\?category=design$/);
 
     urlSearch.current = new URLSearchParams();
@@ -633,7 +683,7 @@ describe("marketplace rendering boundary", () => {
     const view = render(<MarketplaceBrowseFromUrl entries={marketplaceCards} />);
     const rail = screen.getByRole("navigation", { name: "Categories" });
 
-    fireEvent.click(within(rail).getByRole("button", { name: /^Design/ }));
+    fireEvent.click(within(rail).getByRole("link", { name: /^Design/ }));
     // The category reaches the view through the URL; jumping before would aim at the old layout.
     expect(scrollIntoView).not.toHaveBeenCalled();
     urlSearch.current = new URLSearchParams("category=design");
@@ -645,6 +695,95 @@ describe("marketplace rendering boundary", () => {
     replaceState.mockRestore();
     Reflect.deleteProperty(Element.prototype, "scrollIntoView");
     urlSearch.current = new URLSearchParams();
+  });
+
+  it("Should keep every marketplace entry reachable through related links and category hubs", async () => {
+    const reachable = new Set<string>();
+    for (const card of marketplaceCards.filter(item => item.featured)) reachable.add(card.id);
+    for (const id of MARKETPLACE_CATEGORY_IDS) {
+      for (const card of marketplaceCards
+        .filter(item => item.category === id && !item.featured)
+        .slice(0, 6)) {
+        reachable.add(card.id);
+      }
+    }
+    const queue = Array.from(reachable);
+    while (queue.length > 0) {
+      const current = marketplaceCards.find(item => item.id === queue.shift());
+      if (!current) continue;
+      for (const neighbor of relatedCards(current, 6)) {
+        if (reachable.has(neighbor.id)) continue;
+        reachable.add(neighbor.id);
+        queue.push(neighbor.id);
+      }
+    }
+    expect(reachable.size).toBe(marketplaceCards.length);
+
+    expect(generateMarketplaceCategoryParams()).toEqual(
+      MARKETPLACE_CATEGORY_IDS.map(category => ({ category }))
+    );
+    const dataView = render(
+      await MarketplaceCategoryPage({
+        params: Promise.resolve({ locale: "en", category: "data" }),
+      })
+    );
+    expect(screen.getByRole("heading", { level: 1, name: "Data & Analytics" })).toBeDefined();
+    expect(screen.getByRole("navigation", { name: "Breadcrumb" })).toBeDefined();
+    const expectedData = marketplaceCards.filter(card => card.category === "data");
+    for (const card of expectedData) {
+      expect(dataView.container.querySelector(`a[href="${card.href}"]`)).not.toBeNull();
+    }
+    const levels = Array.from(dataView.container.querySelectorAll("h1, h2, h3, h4, h5, h6")).map(
+      heading => Number(heading.tagName.slice(1))
+    );
+    expect(levels.filter((level, index) => index > 0 && level - levels[index - 1]! > 1)).toEqual(
+      []
+    );
+    dataView.unmount();
+
+    const indexView = render(await MarketplacePage({ params: Promise.resolve({ locale: "en" }) }));
+    const indexLevels = Array.from(
+      indexView.container.querySelectorAll("h1, h2, h3, h4, h5, h6")
+    ).map(heading => Number(heading.tagName.slice(1)));
+    expect(indexLevels.filter(level => level === 1)).toHaveLength(1);
+    expect(
+      indexLevels.filter((level, index) => index > 0 && level - indexLevels[index - 1]! > 1)
+    ).toEqual([]);
+    indexView.unmount();
+
+    const filteredView = render(<MarketplaceBrowse entries={marketplaceCards} category="data" />);
+    const filteredLevels = Array.from(
+      filteredView.container.querySelectorAll("h1, h2, h3, h4, h5, h6")
+    ).map(heading => Number(heading.tagName.slice(1)));
+    expect(filteredLevels.filter(level => level === 1)).toHaveLength(1);
+    expect(
+      filteredLevels.filter((level, index) => index > 0 && level - filteredLevels[index - 1]! > 1)
+    ).toEqual([]);
+    filteredView.unmount();
+  });
+
+  it("Should read verified manifest metadata from extension.toml with graceful fallback", () => {
+    expect(extensionManifest("linear")).toMatchObject({
+      minCompozyVersion: "0.3.0-beta.25",
+      mcpServers: [{ name: "linear", transport: "http", authMethod: "oauth" }],
+    });
+    expect(extensionManifest("github")).toMatchObject({
+      mcpServers: [{ name: "github", transport: "stdio", authMethod: null }],
+    });
+    expect(extensionManifest("compozy-upgrader")).toMatchObject({
+      minCompozyVersion: "0.8.2",
+      provides: ["heartbeat.source"],
+      agents: ["compozy-upgrader"],
+    });
+    expect(extensionManifest("herdr-bridge")?.hookEvents.length).toBeGreaterThan(0);
+    expect(extensionManifest("missing-extension")).toBeNull();
+
+    const view = render(<EntryDetail entry={findEntry("linear")!} />);
+    expect(screen.getByRole("heading", { level: 2, name: "Integration details" })).toBeDefined();
+    expect(screen.getByText("Hosted HTTP")).toBeDefined();
+    expect(screen.getByText("OAuth")).toBeDefined();
+    expect(screen.getByRole("navigation", { name: "Breadcrumb" })).toBeDefined();
+    view.unmount();
   });
 
   it("Should show declared extension inputs with the owning install command", () => {
@@ -717,6 +856,9 @@ describe("marketplace page metadata", () => {
   it.each(siteLocales)("Should name and describe each page in %s", async locale => {
     const pages = await Promise.all([
       marketplaceMetadata({ params: Promise.resolve({ locale }) }),
+      ...generateMarketplaceCategoryParams().map(({ category }) =>
+        marketplaceCategoryMetadata({ params: Promise.resolve({ locale, category }) })
+      ),
       ...generateMarketplaceEntryParams().map(({ entryId }) =>
         marketplaceEntryMetadata({ params: Promise.resolve({ locale, entryId }) })
       ),
@@ -727,8 +869,10 @@ describe("marketplace page metadata", () => {
 
     const titles = pages.map(page => String(page.title));
     expect(titles.filter((title, index) => titles.indexOf(title) !== index)).toEqual([]);
-    const lengths = pages.map(page => page.description?.length ?? 0);
-    expect(titles.filter((_, index) => lengths[index] < 50 || lengths[index] > 165)).toEqual([]);
+    const descriptions = pages.map(page => String(page.description ?? ""));
+    expect(descriptions.filter((desc, index) => descriptions.indexOf(desc) !== index)).toEqual([]);
+    const lengths = descriptions.map(desc => desc.length);
+    expect(titles.filter((_, index) => lengths[index] < 50 || lengths[index] > 160)).toEqual([]);
   });
 });
 

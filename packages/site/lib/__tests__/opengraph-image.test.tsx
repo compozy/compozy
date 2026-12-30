@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { LogoLockup, SymbolGlyph } from "../og/logo";
+import { OG_CACHE_CONTROL } from "../og/tokens";
 
 const nextOg = vi.hoisted(() => ({
   ImageResponse: class MockImageResponse {
@@ -85,24 +86,40 @@ const PALETTE_VALUES = ["#0a0a0a", "#ececec", "#989898", "rgba(255, 255, 255, 0.
 const RETIRED_HEXES = ["#E8572A", "#141312", "#1b1b1b", "#383838"];
 
 describe("Landing OpenGraph image (root)", () => {
-  it("publishes a static 1200x630 PNG response with embedded fonts", async () => {
-    const { contentType, default: Image, dynamic, size } = await import("@/app/opengraph-image");
+  it("publishes a static 1200x630 PNG response with alt metadata, cache headers, and embedded fonts", async () => {
+    const {
+      alt,
+      contentType,
+      default: Image,
+      dynamic,
+      size,
+    } = await import("@/app/opengraph-image");
     const response = asMockImageResponse(await Image());
 
+    expect(alt).toBe("CompozyOS: the autonomous control plane for your agents");
     expect(contentType).toBe("image/png");
     expect(dynamic).toBe("force-static");
     expect(size).toEqual({ width: 1200, height: 630 });
-    expect(response.init).toMatchObject({ width: 1200, height: 630 });
+    expect(response.init).toMatchObject({
+      width: 1200,
+      height: 630,
+      headers: { "Cache-Control": OG_CACHE_CONTROL },
+    });
     expect((response.init as { fonts: unknown[] }).fonts.length).toBeGreaterThan(0);
   });
 
-  it("renders the Portuguese footer in the localized landing image", async () => {
+  it("renders the Portuguese footer and cache headers in the localized landing image", async () => {
     const { GET } = await import("@/app/[locale]/opengraph-image/route");
     const response = asMockImageResponse(
       await GET(new Request("https://compozy.com/pt-BR/opengraph-image"), {
         params: Promise.resolve({ locale: "pt-BR" }),
       })
     );
+    expect(response.init).toMatchObject({
+      width: 1200,
+      height: 630,
+      headers: { "Cache-Control": OG_CACHE_CONTROL },
+    });
     expect(textContent(response.element)).toContain(
       "SISTEMA OPERACIONAL PARA AGENTES DE IA compozy.com MANTENHA SEUS AGENTES EM EXECUÇÃO"
     );
@@ -191,6 +208,29 @@ describe("Docs OpenGraph template", () => {
     expect(styleValues).toContain("#0a0a0a");
     expect(styleValues).toContain("Figtree");
     expect(styleValues).toContain("Instrument Sans");
+    expect(response.init).toMatchObject({
+      width: 1200,
+      height: 630,
+      headers: { "Cache-Control": OG_CACHE_CONTROL },
+    });
+  });
+
+  it("scales long docs titles and truncates deep pt-BR paths to prevent header overflow", async () => {
+    const { renderDocsOG } = await import("@/lib/og/templates/docs");
+    const response = asMockImageResponse(
+      await renderDocsOG({
+        locale: "pt-BR",
+        variant: "docs",
+        title: "Divida o trabalho em pull requests com subagentes isolados",
+        path: "pt-BR/docs/cli/agent/instance/skill-auto-approve/off",
+      })
+    );
+    const copy = textContent(response.element);
+    const styleValues = styleStrings(response.element);
+
+    expect(copy).toContain("pt-BR/.../skill-auto-approve/off");
+    expect(copy).not.toContain("pt-BR/docs/cli/agent/instance/skill-auto-approve/off");
+    expect(styleValues).toContain("56px");
   });
 });
 
@@ -250,5 +290,96 @@ describe("Blog OpenGraph template", () => {
     expect(copy).toContain("COMPOZYOS BLOG");
     expect(copy).not.toContain("BY ");
     expect(copy).toContain("compozy.com/blog/draft-without-date");
+    expect(response.init).toMatchObject({
+      width: 1200,
+      height: 630,
+      headers: { "Cache-Control": OG_CACHE_CONTROL },
+    });
+  });
+
+  it("scales down long blog titles so multi-line headlines stay inside 1200x630", async () => {
+    const { renderBlogOG } = await import("@/lib/og/templates/blog");
+    const medium = asMockImageResponse(
+      await renderBlogOG({
+        locale: "pt-BR",
+        title: "Como evitar ações duplicadas nas novas tentativas de agentes de IA",
+        slug: "ai-agent-retries-idempotency",
+      })
+    );
+    const compact = asMockImageResponse(
+      await renderBlogOG({
+        locale: "en",
+        title:
+          "How CompozyOS's Graph/Loop Editor and Local Gateway Triggers Beat Cloud-Only Agent Orchestration",
+        slug: "graph-loop-editor-local-gateway",
+      })
+    );
+
+    expect(styleStrings(medium.element)).toContain("56px");
+    expect(styleStrings(compact.element)).toContain("46px");
+  });
+});
+
+describe("Page OpenGraph template", () => {
+  it("renders a branded 1200x630 PNG card with cache headers, metadata, and chips", async () => {
+    const { renderPageOG } = await import("@/lib/og/templates/page");
+    const response = asMockImageResponse(
+      await renderPageOG({
+        locale: "en",
+        eyebrow: "Marketplace",
+        title: "Slack",
+        description: "Search messages, read threads, and follow team discussions from sessions.",
+        path: "/marketplace/slack/",
+        meta: "Communication",
+        chips: ["Official", "MCP", "Extra ignored chip"],
+      })
+    );
+    const copy = textContent(response.element);
+    const styleValues = styleStrings(response.element);
+    const types = componentTypes(response.element);
+
+    expect(response.init).toMatchObject({
+      width: 1200,
+      height: 630,
+      headers: { "Cache-Control": OG_CACHE_CONTROL },
+    });
+    expect((response.init as { fonts: unknown[] }).fonts.length).toBeGreaterThan(0);
+
+    expect(copy).toContain("Marketplace");
+    expect(copy).toContain("Communication");
+    expect(copy).toContain("Slack");
+    expect(copy).toContain("Search messages, read threads");
+    expect(copy).toContain("compozy.com/marketplace/slack/");
+    expect(copy).toContain("Official");
+    expect(copy).toContain("MCP");
+    expect(copy).not.toContain("Extra ignored chip");
+    expect(copy).toContain("COMPOZYOS");
+
+    expect(types).toContain(LogoLockup);
+    expect(styleValues).toContain(BEAM);
+    expect(styleValues).toContain("#0a0a0a");
+    expect(styleValues).toContain("Instrument Sans");
+    expect(styleValues).toContain("Figtree");
+    expect(styleValues).toContain("Geist Mono");
+    expect(styleValues).toContain("72px");
+  });
+
+  it("localizes pt-BR footer URLs and scales down long section titles", async () => {
+    const { renderPageOG } = await import("@/lib/og/templates/page");
+    const response = asMockImageResponse(
+      await renderPageOG({
+        locale: "pt-BR",
+        eyebrow: "Integrações",
+        title: "Execute o Claude Code, o Codex e o Cursor no centro de controle autônomo",
+        path: "/integrations/",
+      })
+    );
+    const copy = textContent(response.element);
+    const styleValues = styleStrings(response.element);
+
+    expect(copy).toContain("Integrações");
+    expect(copy).toContain("compozy.com/pt-BR/integrations/");
+    expect(copy).toContain("COMPOZYOS");
+    expect(styleValues).toContain("46px");
   });
 });

@@ -108,3 +108,9 @@ An unknown session’s environment marker needs matching daemon-home and profile
 ownership. A legacy process with only a session ID and no retained observation cannot be safely
 assigned to a deleted session’s profile. Windows reports `supported: false` and does not show the
 process control. Explicit lifecycle termination is unavailable there, and CLI process termination exits with an error.
+
+## Related
+
+- [Session lifecycle](/docs/sessions/lifecycle/) for session startup, stop, and recovery states.
+- [Terminal](/docs/terminal/) for managed PTY sessions and terminal input controls.
+- [Daemon operations](/docs/operations/daemon/) for restart behavior and supervision.

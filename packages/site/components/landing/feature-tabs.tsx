@@ -78,7 +78,8 @@ export function FeatureTabs() {
           <TabsContent
             key={feature.tab}
             value={feature.tab}
-            className="mx-auto max-w-[720px] text-center"
+            keepMounted
+            className={cn("mx-auto max-w-[720px] text-center", feature.tab !== active && "hidden")}
           >
             <H3 className="md:text-[36px]/[1.1]">{feature.title}</H3>
             <Muted className="mt-3 text-[18px]/[1.5]">{feature.body}</Muted>

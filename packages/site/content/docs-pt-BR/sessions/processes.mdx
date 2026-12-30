@@ -52,3 +52,9 @@ O mecanismo de inspeção compartilha um único snapshot, normalmente a cada cin
 O macOS restringe a inspeção do ambiente de binários protegidos da plataforma. Se um processo protegido se desvincular e mudar de grupo antes da primeira observação de sua ascendência, o sistema não conseguirá atribuí-lo à sessão. A [implementação de `sysctl_procargsx` no XNU da Apple](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/kern_sysctl.c) contém essa restrição de ambiente. Um processo protegido já observado continua identificável após mudar de processo pai e após uma reinicialização. Não desative as proteções do sistema para torná-lo visível.
 
 Para confirmar o vínculo com uma sessão desconhecida, o marcador de ambiente precisa de marcadores correspondentes do diretório do daemon e do perfil. Um processo antigo que tem apenas um ID de sessão e nenhuma observação preservada não pode ser associado com segurança ao perfil de uma sessão excluída. No Windows, o sistema informa `supported: false` e oculta o controle de processos. O encerramento explícito pelo ciclo de vida fica indisponível nessa plataforma e a CLI retorna um erro ao tentar encerrar processos.
+
+## Veja também
+
+- [Ciclo de vida da sessão](/docs/sessions/lifecycle/) para estados de início, parada e recuperação.
+- [Terminal](/docs/terminal/) para sessões PTY gerenciadas e controle de entrada no terminal.
+- [Operações do daemon](/docs/operations/daemon/) para comportamento em reinicializações e supervisão.

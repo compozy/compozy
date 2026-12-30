@@ -5,6 +5,7 @@ import * as m from "@compozy/i18n/messages/site_blog";
 
 export interface BlogEntryCover {
   src: string;
+  alt: string;
   width: number;
   height: number;
   blurDataURL?: string;
@@ -17,6 +18,7 @@ export interface BlogEntry {
   title: string;
   description: string;
   date: string;
+  updated?: string;
   category: string;
   tags: string[];
   featured: boolean;
@@ -89,8 +91,14 @@ export function topicLabel(tag: string, locale: Locale = "en"): string {
       return m.site_blog_topic_agent_orchestration({}, { locale });
     case "automation":
       return m.site_blog_topic_automation({}, { locale });
+    case "beta":
+      return m.site_blog_topic_beta({}, { locale });
     case "code-review":
       return m.site_blog_topic_code_review({}, { locale });
+    case "coding-agents":
+      return m.site_blog_topic_coding_agents({}, { locale });
+    case "compozy-pro":
+      return "Compozy Pro";
     case "developer-workflow":
       return m.site_blog_topic_developer_workflow({}, { locale });
     case "durable-execution":
@@ -101,8 +109,14 @@ export function topicLabel(tag: string, locale: Locale = "en"): string {
       return m.site_blog_topic_evaluation({}, { locale });
     case "extensibility":
       return m.site_blog_topic_extensibility({}, { locale });
+    case "git":
+      return "Git";
     case "graph-editor":
       return m.site_blog_topic_graph_editor({}, { locale });
+    case "langchain":
+      return "LangChain";
+    case "langgraph":
+      return "LangGraph";
     case "launch":
       return m.site_blog_topic_launch({}, { locale });
     case "local-gateway":
@@ -111,6 +125,8 @@ export function topicLabel(tag: string, locale: Locale = "en"): string {
       return m.site_blog_topic_loop_editor({}, { locale });
     case "permissions":
       return m.site_blog_topic_permissions({}, { locale });
+    case "python":
+      return "Python";
     case "recovery":
       return m.site_blog_topic_recovery({}, { locale });
     case "release":
@@ -119,10 +135,16 @@ export function topicLabel(tag: string, locale: Locale = "en"): string {
       return m.site_blog_topic_reliability({}, { locale });
     case "remote-computers":
       return m.site_blog_topic_remote_computers({}, { locale });
+    case "runtime":
+      return m.site_blog_topic_runtime({}, { locale });
     case "sessions":
       return m.site_blog_topic_sessions({}, { locale });
+    case "ssh":
+      return "SSH";
     case "technical-writing":
       return m.site_blog_topic_technical_writing({}, { locale });
+    case "webhooks":
+      return m.site_blog_topic_webhooks({}, { locale });
     default:
       return tag.replace(/-/g, " ");
   }

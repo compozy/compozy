@@ -8,6 +8,7 @@ import remarkGfm from "remark-gfm";
 import { DOCS_PROSE } from "@/components/docs/docs-classes";
 import { DocsH2, DocsInlineCode, DocsLink, DocsTable } from "@/components/docs/docs-prose";
 import { CONTAINER, FOCUS, HAIRLINE } from "@/components/site/layout";
+import { H1 } from "@/components/site/primitives";
 import { abuseReport } from "./abuse-content";
 import { LEGAL_DOC_IDS, legalDocuments, type LegalDocId } from "./legal-content";
 import { LegalDesktopToc, LegalMobileToc } from "./legal-toc";
@@ -46,13 +47,30 @@ export function LegalPage({
             <div className="flex flex-wrap items-center justify-between gap-4">
               <nav
                 aria-label={m.site_legal_crumb({}, { locale })}
-                className="flex items-center gap-2 text-[13.5px] text-muted-foreground"
+                className="text-[13.5px] text-muted-foreground"
               >
-                <span>{m.site_legal_legal({}, { locale })}</span>
-                <span aria-hidden className="text-subtle">
-                  /
-                </span>
-                <span className="text-fg">{doc.title}</span>
+                <ol className="m-0 flex list-none flex-wrap items-center gap-2 p-0">
+                  <li>
+                    <Link
+                      href="/"
+                      className={cn("rounded-[4px] transition-colors hover:text-fg", FOCUS)}
+                    >
+                      {m.site_legal_home({}, { locale })}
+                    </Link>
+                  </li>
+                  <li aria-hidden className="text-subtle">
+                    /
+                  </li>
+                  <li>
+                    <span>{m.site_legal_legal({}, { locale })}</span>
+                  </li>
+                  <li aria-hidden className="text-subtle">
+                    /
+                  </li>
+                  <li aria-current="page" className="text-fg">
+                    {doc.title}
+                  </li>
+                </ol>
               </nav>
 
               <nav
@@ -82,9 +100,9 @@ export function LegalPage({
               </nav>
             </div>
 
-            <h1 className="m-0 mt-6 font-display text-[36px]/[1.08] font-normal tracking-[-0.03em] text-balance text-fg md:text-[50px]/[1.05]">
-              {doc.title}
-            </h1>
+            <div className="mt-6 [&_h1]:text-[36px]/[1.08] [&_h1]:md:text-[50px]/[1.05]">
+              <H1>{doc.title}</H1>
+            </div>
             <p className="m-0 mt-4 max-w-[660px] text-[17.5px]/[1.55] text-pretty text-muted-foreground md:text-[18.5px]">
               {doc.summary}
             </p>

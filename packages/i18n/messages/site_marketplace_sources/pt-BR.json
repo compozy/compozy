@@ -26,5 +26,6 @@
     "site_marketplace_sources_nothing": "Não requer instalação. Os itens são atualizados com o CompozyOS.",
     "site_marketplace_sources_publish": "Publique seu trabalho",
     "site_marketplace_sources_validate": "Crie o pacote, valide o conteúdo e abra um pull request no catálogo.",
-    "site_marketplace_sources_guide": "Ler o guia de contribuição"
+    "site_marketplace_sources_guide": "Ler o guia de contribuição",
+    "site_marketplace_sources_experimental": "Experimental"
 }

@@ -39,6 +39,10 @@ function description(entry: ExtensionEntry, locale: Locale) {
       return m.site_marketplace_catalog_calcom({}, { locale });
     case "cloudflare":
       return m.site_marketplace_catalog_cloudflare({}, { locale });
+    case "herdr-bridge":
+      return m.site_marketplace_catalog_herdr_bridge({}, { locale });
+    case "compozy-upgrader":
+      return m.site_marketplace_catalog_compozy_upgrader({}, { locale });
     default:
       return entry.description;
   }
@@ -67,9 +71,9 @@ function prompt(input: NonNullable<ExtensionEntry["inputs"]>[number], locale: Lo
   }
 }
 
-// The feed owns package names, identifiers and install syntax. Only translate first-party prose.
+// The feed owns package names, identifiers and install syntax. Translate curated catalog prose.
 export function localizedEntry(entry: ExtensionEntry, locale: Locale): ExtensionEntry {
-  if (locale === "en" || entry.tier !== "official") return entry;
+  if (locale === "en") return entry;
   return {
     ...entry,
     description: description(entry, locale),

@@ -3,13 +3,12 @@ import * as m from "@compozy/i18n/messages/site_download";
 import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 
 /** After the hero: the first few minutes, the terminal route, and every package in the release. */
-import { Button, Tabs, TabsContent, TabsList, TabsTrigger, cn } from "@compozy/ui";
+import { Tabs, TabsContent, TabsList, TabsTrigger, buttonVariants, cn } from "@compozy/ui";
 import { ArrowUpRight, ChevronDown, Download } from "@compozy/ui/icons";
-import { useState } from "react";
 
-import { CONTAINER, HAIRLINE } from "@/components/site/layout";
+import { CONTAINER, FOCUS, HAIRLINE } from "@/components/site/layout";
 import { Entrance, Reveal } from "@/components/site/motion";
-import { H2, H3, InstallCommand, Lead, Muted, Small } from "@/components/site/primitives";
+import { H2, InstallCommand, Lead, Muted, Small, TextLink } from "@/components/site/primitives";
 import type { DesktopRelease } from "@/lib/release/desktop-downloads";
 import {
   commandGroups,
@@ -19,26 +18,39 @@ import {
   type Platform,
 } from "@/lib/release/download-offer";
 import type { Locale } from "@compozy/i18n";
-import { installMethods, firstRunSteps } from "./content";
+import { downloadNextSteps, firstRunSteps, installMethods } from "./content";
 
 export function FirstRun({ platform }: { platform: Platform }) {
   const locale = useSiteLocale();
   return (
     <section className={cn("border-t", HAIRLINE)}>
       <div className={cn(CONTAINER, "py-20 md:py-24")}>
-        <H3>{m.site_download_after({}, { locale })}</H3>
+        <H2 size="sm">{m.site_download_after({}, { locale })}</H2>
         <ol className="m-0 mt-8 grid list-none gap-8 p-0 md:grid-cols-3">
           {firstRunSteps(locale)[platform].map((step, index) => (
             <li key={step.title} className="flex gap-4">
               <span className="font-mono text-[14px] text-subtle tabular-nums">{index + 1}</span>
               <div>
-                <p className="m-0 text-[16px] font-medium text-fg">{step.title}</p>
+                <h3 className="m-0 text-[16px] font-medium text-fg">{step.title}</h3>
                 <Muted className="mt-1.5">{step.body}</Muted>
               </div>
             </li>
           ))}
         </ol>
         <Muted className="mt-10">{m.site_download_agent({}, { locale })}</Muted>
+        <nav
+          aria-label={m.site_download_next_steps({}, { locale })}
+          className={cn(
+            "mt-10 flex flex-wrap items-center gap-x-7 gap-y-3 border-t pt-8",
+            HAIRLINE
+          )}
+        >
+          {downloadNextSteps(locale).map(step => (
+            <TextLink key={step.href} href={step.href}>
+              {step.label}
+            </TextLink>
+          ))}
+        </nav>
       </div>
     </section>
   );
@@ -74,7 +86,12 @@ export function FromTheTerminal() {
                 ))}
               </TabsList>
               {methods.map(item => (
-                <TabsContent key={item.id} value={item.id} className="min-w-0 p-5 pt-6">
+                <TabsContent
+                  key={item.id}
+                  value={item.id}
+                  keepMounted
+                  className="min-w-0 p-5 pt-6 data-[hidden]:hidden"
+                >
                   {/* Long commands scroll inside the box instead of breaking mid-URL. */}
                   <InstallCommand
                     command={item.command}
@@ -120,7 +137,7 @@ function Group({ label, note, items }: { label: string; note: string; items: Dow
   return (
     <div className="grid gap-3 py-7 md:grid-cols-[220px_minmax(0,1fr)] md:gap-10">
       <div>
-        <p className="m-0 text-[17px] font-medium text-fg">{label}</p>
+        <h3 className="m-0 text-[17px] font-medium text-fg">{label}</h3>
         <Small className="mt-1">{note}</Small>
       </div>
       <ul className="m-0 list-none p-0 [&>li:first-child]:border-t-0 [&>li:first-child>a]:pt-0.5">
@@ -151,11 +168,8 @@ export function AllDownloads({
   releaseDate: string | null;
 }) {
   const locale = useSiteLocale();
-  const [more, setMore] = useState(false);
-  const groups = [
-    ...desktopGroups(release, locale),
-    ...(more ? commandGroups(release, locale) : []),
-  ];
+  const desktop = desktopGroups(release, locale).filter(group => group.items.length > 0);
+  const cli = commandGroups(release, locale).filter(group => group.items.length > 0);
   return (
     <section id="all-downloads">
       <div className={cn(CONTAINER, "pb-20 md:pb-24")}>
@@ -170,36 +184,60 @@ export function AllDownloads({
           </div>
         </Entrance>
         <div className="mt-10 divide-y divide-site-light-080 border-y border-site-light-080">
-          {groups.map(group =>
-            group.items.length > 0 ? (
-              <Group
-                key={`${group.label}-${group.note}`}
-                label={group.label}
-                note={group.note}
-                items={group.items}
-              />
-            ) : null
-          )}
+          {desktop.map(group => (
+            <Group
+              key={`${group.label}-${group.note}`}
+              label={group.label}
+              note={group.note}
+              items={group.items}
+            />
+          ))}
         </div>
-        <div className="mt-8 flex flex-wrap items-center justify-between gap-5">
-          <Button variant="outline" onClick={() => setMore(value => !value)} aria-expanded={more}>
-            {more ? m.site_download_less({}, { locale }) : m.site_download_packages({}, { locale })}
-            <ChevronDown className={cn("transition-transform", more && "rotate-180")} />
-          </Button>
-          <nav
-            aria-label={m.site_download_files({}, { locale })}
-            className="flex flex-wrap gap-x-6 gap-y-2"
-          >
-            {releaseLinks(release, locale).map(([label, href]) => (
-              <a
-                key={label}
-                href={href}
-                className="inline-flex items-center gap-1 text-[14px] text-muted-foreground transition-colors hover:text-fg"
-              >
-                {label} <ArrowUpRight aria-hidden className="size-3.5" />
-              </a>
-            ))}
-          </nav>
+        <div className="mt-8 flex flex-col gap-6">
+          <div className="flex flex-wrap items-center justify-between gap-5">
+            {cli.length > 0 ? (
+              // Native disclosure keeps every command-line archive crawlable in the initial HTML.
+              <details className="group/cli w-full">
+                <summary
+                  className={cn(
+                    buttonVariants({ variant: "outline" }),
+                    "w-fit cursor-pointer list-none [&::-webkit-details-marker]:hidden",
+                    FOCUS
+                  )}
+                >
+                  {m.site_download_packages({}, { locale })}
+                  <ChevronDown
+                    aria-hidden
+                    className="transition-transform group-open/cli:rotate-180"
+                  />
+                </summary>
+                <div className="mt-6 divide-y divide-site-light-080 border-y border-site-light-080">
+                  {cli.map(group => (
+                    <Group
+                      key={`${group.label}-${group.note}`}
+                      label={group.label}
+                      note={group.note}
+                      items={group.items}
+                    />
+                  ))}
+                </div>
+              </details>
+            ) : null}
+            <nav
+              aria-label={m.site_download_files({}, { locale })}
+              className="flex flex-wrap gap-x-6 gap-y-2"
+            >
+              {releaseLinks(release, locale).map(([label, href]) => (
+                <a
+                  key={label}
+                  href={href}
+                  className="inline-flex items-center gap-1 text-[14px] text-muted-foreground transition-colors hover:text-fg"
+                >
+                  {label} <ArrowUpRight aria-hidden className="size-3.5" />
+                </a>
+              ))}
+            </nav>
+          </div>
         </div>
       </div>
     </section>

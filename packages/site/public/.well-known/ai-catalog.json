@@ -1,0 +1,78 @@
+{
+    "schema_version": "0.1",
+    "name": "CompozyOS",
+    "description": "CompozyOS is the autonomous control plane for your agents: it keeps every agent session visible and steerable and lets always-on agents check in on their own, without anyone watching each terminal.",
+    "url": "https://compozy.com/",
+    "repository": "https://github.com/compozy/compozy",
+    "license": "MIT",
+    "resources": [
+        {
+            "type": "llms",
+            "title": "CompozyOS documentation index (English)",
+            "url": "https://compozy.com/llms.txt",
+            "media_type": "text/plain",
+            "language": "en"
+        },
+        {
+            "type": "llms",
+            "title": "CompozyOS documentation index (Portuguese)",
+            "url": "https://compozy.com/pt-BR/llms.txt",
+            "media_type": "text/plain",
+            "language": "pt-BR"
+        },
+        {
+            "type": "llms-full",
+            "title": "CompozyOS full documentation corpus (English)",
+            "url": "https://compozy.com/llms-full.txt",
+            "media_type": "text/plain",
+            "language": "en"
+        },
+        {
+            "type": "llms-full",
+            "title": "CompozyOS full documentation corpus (Portuguese)",
+            "url": "https://compozy.com/pt-BR/llms-full.txt",
+            "media_type": "text/plain",
+            "language": "pt-BR"
+        },
+        {
+            "type": "pricing",
+            "title": "CompozyOS pricing specification (English)",
+            "url": "https://compozy.com/pricing.md",
+            "media_type": "text/markdown",
+            "language": "en"
+        },
+        {
+            "type": "pricing",
+            "title": "CompozyOS pricing specification (Portuguese)",
+            "url": "https://compozy.com/pt-BR/pricing.md",
+            "media_type": "text/markdown",
+            "language": "pt-BR"
+        },
+        {
+            "type": "documentation",
+            "title": "CompozyOS documentation",
+            "url": "https://compozy.com/docs/",
+            "markdown_url": "https://compozy.com/llms.mdx/docs/",
+            "media_type": "text/html",
+            "language": "en"
+        },
+        {
+            "type": "openapi",
+            "title": "CompozyOS local HTTP and UDS OpenAPI 3.0.3 schema",
+            "url": "https://github.com/compozy/compozy/blob/main/openapi/compozy.json",
+            "media_type": "application/json"
+        },
+        {
+            "type": "skill",
+            "title": "Official CompozyOS agent skill (SKILL.md)",
+            "url": "https://github.com/compozy/compozy/blob/main/skills/compozy/SKILL.md",
+            "media_type": "text/markdown"
+        },
+        {
+            "type": "mcp-client",
+            "title": "CompozyOS OAuth MCP client metadata",
+            "url": "https://compozy.com/.well-known/mcp-client.json",
+            "media_type": "application/json"
+        }
+    ]
+}

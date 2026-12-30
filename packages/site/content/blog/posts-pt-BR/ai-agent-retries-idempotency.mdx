@@ -1,5 +1,5 @@
 ---
-title: "Como evitar ações duplicadas nas novas tentativas de agentes de IA"
+title: "Novas tentativas de agentes: evite duplicatas"
 description: "Implemente a idempotência no serviço de destino. Reproduza comentários duplicados em um laboratório Python e teste a recuperação após uma gravação externa."
 date: 2026-09-11
 updated: 2026-09-11
@@ -11,6 +11,7 @@ tags:
   - reliability
   - agent-orchestration
 cover: ../covers/ai-agent-retries-idempotency.webp
+coverAlt: "Arte de capa abstrata em fundo escuro para o guia e laboratório Python de idempotência em agentes de IA"
 author: pedronauck
 ---
 
@@ -133,7 +134,7 @@ Entregue ao grafo uma proposta já salva para revisão. Deixe o nó de aprovaç�
 
 Se o grafo atende aos outros requisitos da aplicação, essa falha por si só não justifica substituí-lo. Outro orquestrador também precisaria de uma política de recuperação para essa chamada de API. Investigue a responsabilidade de cada camada antes de investir em uma migração.
 
-O [guia de decisões sobre arquitetura de agentes](/blog/agent-framework-architecture/) analisa essa escolha com base em um registro de aprovação e entrega. Depois, explica quando um mecanismo de workflows pode ajudar.
+O [guia de decisões sobre arquitetura de agentes](/blog/agent-framework-architecture/) analisa essa escolha com base em um registro de aprovação e entrega. Depois, explica quando um mecanismo de workflows pode ajudar. Para coding agents em um repositório local, o CompozyOS aplica [permissões e aprovações de sessão](/docs/sessions/permissions/) explícitas antes de executar ações governadas; você pode [instalar o runtime](/download/) para testar esse fluxo localmente.
 
 ## Quando o serviço de destino não oferece suporte
 

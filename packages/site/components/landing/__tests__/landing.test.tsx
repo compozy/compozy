@@ -8,7 +8,9 @@ import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DownloadHero } from "@/components/download/download-hero";
-import { AllDownloads } from "@/components/download/sections";
+import { downloadFaq } from "@/components/download/content";
+import { DownloadFaq } from "@/components/download/download-faq";
+import { AllDownloads, FirstRun, FromTheTerminal } from "@/components/download/sections";
 import { ASSET } from "@/components/landing/assets";
 import {
   comparedValue,
@@ -20,6 +22,8 @@ import {
   installSteps,
 } from "@/components/landing/content";
 import { FeatureTabs } from "@/components/landing/feature-tabs";
+import { landingFaq } from "@/components/landing/landing-faq-data";
+import { BUILTIN_PROVIDER_COUNT } from "@/components/landing/provider-data";
 import { LocaleProvider } from "@compozy/i18n/react";
 import { SiteMotionProvider } from "@/components/site/motion-provider";
 import { InstallCommand } from "@/components/site/primitives";
@@ -31,7 +35,11 @@ import {
   FinalCta,
   Hero,
   Install,
+  LandingFaq,
+  Orchestrate,
   SessionLabels,
+  Supervise,
+  UseCases,
 } from "@/components/landing";
 import { DESKTOP_TARGETS, type DesktopRelease } from "@/lib/release/desktop-downloads";
 import { siteConfig } from "@/lib/site-config";
@@ -346,6 +354,75 @@ describe("Comparison", () => {
     for (const [name, href] of Object.entries(COMPARE_SOURCES)) {
       expect(screen.getByRole("link", { name }).getAttribute("href")).toBe(href);
     }
+    expect(
+      screen.getByRole("link", { name: /Compare the operating models/ }).getAttribute("href")
+    ).toBe("/compare");
+    const firstCheckRow = rows[0]!;
+    expect(within(firstCheckRow).getAllByRole("cell")[0]?.textContent).toContain("Yes");
+  });
+});
+
+describe("LandingFaq and SSR crawlability", () => {
+  it.each(["en", "pt-BR"] as const)(
+    "serves every %s homepage FAQ answer, provider count, and link in the HTML",
+    locale => {
+      const container = served(
+        <LocaleProvider locale={locale}>
+          <LandingFaq locale={locale} />
+        </LocaleProvider>
+      );
+      expect(container.textContent).toContain(BUILTIN_PROVIDER_COUNT.toLocaleString(locale));
+      for (const item of landingFaq(locale)) {
+        const entry = container.querySelector<HTMLElement>(`#landing-faq-${item.id}`);
+        if (!entry) throw new Error(`The page has no #landing-faq-${item.id}`);
+        for (const text of [item.question, ...item.answer]) {
+          expect(entry.textContent).toContain(text);
+        }
+        if (item.link) {
+          expect(within(entry).getByText(item.link.label).closest("a")?.getAttribute("href")).toBe(
+            locale === "en" ? item.link.href : `/${locale}${item.link.href}`
+          );
+        }
+      }
+    }
+  );
+
+  it("serves all FeatureTabs descriptions and Install commands in initial SSR HTML", () => {
+    const tabsHtml = served(<FeatureTabs />).textContent ?? "";
+    for (const feature of featuresFor("en")) {
+      expect(tabsHtml).toContain(feature.title);
+      expect(tabsHtml).toContain(feature.body);
+    }
+
+    const installHtml = served(<Install />).textContent ?? "";
+    expect(installHtml).toContain(VERIFIED_INSTALLER_COMMAND);
+    expect(installHtml).toContain(HOMEBREW_INSTALL_COMMAND);
+    expect(installHtml).toContain(NPM_INSTALL_COMMAND);
+  });
+
+  it("links landing sections to their owning docs and changelog hubs", () => {
+    const { rerender } = render(<UseCases />);
+    expect(screen.getByRole("link", { name: /Explore use cases/ }).getAttribute("href")).toBe(
+      "/docs/use-cases"
+    );
+
+    rerender(<Community releases={12} />);
+    expect(screen.getByRole("link", { name: /releases/ }).getAttribute("href")).toBe("/changelog");
+
+    rerender(<Supervise />);
+    expect(screen.getByRole("link", { name: /Read the Sessions docs/ }).getAttribute("href")).toBe(
+      "/docs/sessions"
+    );
+
+    rerender(<Orchestrate />);
+    expect(screen.getByRole("link", { name: /Read the Worktrees docs/ }).getAttribute("href")).toBe(
+      "/docs/worktrees"
+    );
+
+    rerender(<Automations />);
+    expect(
+      screen.getByRole("link", { name: /Read the Automations docs/ }).getAttribute("href")
+    ).toBe("/docs/automation");
   });
 });
 
@@ -602,5 +679,66 @@ describe("DownloadHero", () => {
     expect(screen.getByRole("link", { name: "Get the Windows ZIP" }).getAttribute("href")).toBe(
       zip
     );
+  });
+
+  it("keeps Download sections, CLI packages, terminal commands, and FAQs crawlable in SSR HTML", () => {
+    const withCli: DesktopRelease = {
+      ...ready,
+      commandPackages: [
+        {
+          target: {
+            os: "Linux",
+            arch: "x64",
+            format: "tar.gz",
+            pattern: "compozy_linux_x86_64.tar.gz",
+          },
+          file: {
+            fileName: "compozy_linux_x86_64.tar.gz",
+            url: `${releaseUrl}/compozy_linux_x86_64.tar.gz`,
+            size: 1048576,
+          },
+        },
+      ],
+    };
+    const downloads = served(<AllDownloads release={withCli} releaseDate="Nov 6, 2026" />);
+    expect(downloads.textContent).toContain("compozy_linux_x86_64.tar.gz");
+    expect(downloads.querySelector("details")).not.toBeNull();
+
+    const terminal = served(<FromTheTerminal />).textContent ?? "";
+    expect(terminal).toContain(VERIFIED_INSTALLER_COMMAND);
+    expect(terminal).toContain(HOMEBREW_INSTALL_COMMAND);
+    expect(terminal).toContain(NPM_INSTALL_COMMAND);
+
+    render(<FirstRun platform="macos" />);
+    expect(screen.getByRole("heading", { level: 2, name: "After you download" })).toBeDefined();
+    expect(screen.getAllByRole("heading", { level: 3 })).toHaveLength(3);
+    expect(screen.getByRole("link", { name: /Installation guide/ }).getAttribute("href")).toBe(
+      "/docs/getting-started/installation"
+    );
+    expect(screen.getByRole("link", { name: /Quick start/ }).getAttribute("href")).toBe(
+      "/docs/getting-started/quick-start"
+    );
+    expect(screen.getByRole("link", { name: /Compare Free and Pro/ }).getAttribute("href")).toBe(
+      "/pricing"
+    );
+    expect(screen.getByRole("link", { name: /Release history/ }).getAttribute("href")).toBe(
+      "/changelog"
+    );
+    cleanup();
+
+    for (const locale of ["en", "pt-BR"] as const) {
+      const faqHtml = served(
+        <LocaleProvider locale={locale}>
+          <DownloadFaq />
+        </LocaleProvider>
+      );
+      for (const item of downloadFaq(locale)) {
+        const entry = faqHtml.querySelector<HTMLElement>(`#download-faq-${item.id}`);
+        if (!entry) throw new Error(`The download page has no #download-faq-${item.id}`);
+        for (const text of [item.question, ...item.answer]) {
+          expect(entry.textContent).toContain(text);
+        }
+      }
+    }
   });
 });

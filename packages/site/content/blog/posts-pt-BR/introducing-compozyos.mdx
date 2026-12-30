@@ -1,5 +1,5 @@
 ---
-title: "Conheça o CompozyOS"
+title: "Lançamento da v0.3: runtime local para agentes"
 description: "O CompozyOS v0.3 reúne sessões, trabalho, memória, permissões, automação, coordenação e uma interface de sistema operacional em um runtime local e extensível."
 date: 2026-07-27
 category: runtime
@@ -12,13 +12,14 @@ tags:
 author: pedronauck
 featured: true
 cover: ../covers/introducing-compozyos.webp
+coverAlt: "Arte de capa editorial em fundo escuro para o anúncio da primeira versão beta v0.3 do CompozyOS"
 ---
 
 > **Artigo histórico (julho de 2026)** — Este artigo registra o lançamento da v0.3.0-beta.1.
 > Versões posteriores removeram Networks, Bridges, o Sandbox, o recurso original de memória, Tasks e o Loop `review-and-fix`.
 > Goal, HEARTBEAT.md e SOUL.md continuam disponíveis. O CompozyOS é estável desde a v0.4.0.
-> Para instalar, consulte o [guia de instalação](/docs/getting-started/installation).
-> O [histórico de versões](/changelog) e o [guia de migração](/docs/migration) descrevem o que mudou.
+> Para instalar, consulte o [guia de instalação](/docs/getting-started/installation/).
+> O [histórico de versões](/changelog/) e o [guia de migração](/docs/migration/) descrevem o que mudou.
 
 Foi na v0.3 que o CompozyOS ganhou sua forma atual. Um único sistema executa o trabalho dos agentes, preserva o estado e controla as permissões. Ele também conecta esse trabalho às pessoas e aos agentes que dão continuidade a ele.
 
@@ -40,7 +41,7 @@ A série v0.3 substitui os antigos limites do produto sem acrescentar camadas de
 - Os parâmetros dos Loops podem vir da execução, do workspace, da configuração global ou dos valores padrão da definição. As mesmas interfaces de controle mostram a origem de cada valor.
 - O ciclo de desenvolvimento incluso é uma extensão com skills que você pode inspecionar. Ele usa os mesmos recursos disponíveis a outras extensões.
 
-Esta versão também remove interfaces que já não se encaixam no produto. Se você usa a v0.2, apontar a instalação para o diretório de estado da v0.3 não faz uma atualização automática. O [guia completo de migração para a v0.3](/docs/migration) relaciona comandos e configurações, lista as interfaces removidas e explica como começar com um estado limpo.
+Esta versão também remove interfaces que já não se encaixam no produto. Se você usa a v0.2, apontar a instalação para o diretório de estado da v0.3 não faz uma atualização automática. O [guia completo de migração para a v0.3](/docs/migration/) relaciona comandos e configurações, lista as interfaces removidas e explica como começar com um estado limpo.
 
 ## Uma base para criar novos recursos
 
@@ -83,6 +84,6 @@ $ compozy workspace add "$PWD" --name current
 $ compozy session new --workspace current --agent general --name first-run
 ```
 
-Continue pelo [guia de início rápido](/docs/getting-started/quick-start) e consulte a [documentação do runtime](/docs).
+Continue pelo [guia de início rápido](/docs/getting-started/quick-start/) e consulte a [documentação do runtime](/docs/).
 
-Se você já usa a v0.2, comece pelo [guia de migração](/docs/migration). Ele documenta as mudanças incompatíveis, o procedimento para iniciar com um estado limpo e o destino de cada interface antiga. Também identifica as interfaces que ficaram sem substituto na v0.3.
+Se você já usa a v0.2, comece pelo [guia de migração](/docs/migration/). Ele documenta as mudanças incompatíveis, o procedimento para iniciar com um estado limpo e o destino de cada interface antiga. Também identifica as interfaces que ficaram sem substituto na v0.3.

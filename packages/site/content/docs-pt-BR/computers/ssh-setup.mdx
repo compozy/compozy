@@ -46,3 +46,9 @@ O controlador reconecta um computador sem pedir a senha. Depois que a conexão t
 O HTTP local e o UDS oferecem `GET /api/computers/ssh-hosts`, `POST /api/computers` com `kind: "ssh"` e `POST /api/computers/{id}/update`. Use o ID de configuração retornado com `GET /api/computers/setups/{setup_id}?wait_ms=30000` para acompanhar o progresso. Para cancelar, use `DELETE /api/computers/setups/{setup_id}`. O fluxo de eventos do controlador emite eventos `computer.setup`. Envie as respostas para `POST /api/computers/setups/{setup_id}/answer`.
 
 Ao enviar um prompt de sessão pela ponte `/c/{computer_id}` do controlador, defina `Accept: application/json`. Assim, você recebe o resultado da admissão pelo host e o turno continua de forma independente.
+
+## Veja também
+
+- [Computadores](/docs/computers/) para gerenciar computadores vinculados e seu status de conexão.
+- [Host remoto](/docs/computers/remote-host/) para escopos remotos, dispositivos e roteamento.
+- [Modelo de segurança](/docs/operations/security-model/) para limites de confiança entre hosts locais e remotos.

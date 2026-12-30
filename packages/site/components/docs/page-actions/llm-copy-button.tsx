@@ -88,6 +88,8 @@ export function LLMCopyButton({ markdownUrl }: LLMCopyButtonProps) {
 
   return (
     <Button
+      type="button"
+      aria-live="polite"
       className={cn("h-8 gap-2 rounded-[10px] px-3 text-[13px]", failed && "text-destructive")}
       data-copy-state={dataState}
       disabled={copyPending}

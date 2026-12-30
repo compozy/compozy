@@ -3,6 +3,8 @@ import { sitePath } from "@/lib/site-locale";
 import { docsFor } from "@/lib/localized-source";
 import type { InferPageType } from "fumadocs-core/source";
 import { expandApiOperations } from "@/lib/api-reference-markdown";
+import { expandMdxComponents, hasDynamicReleaseTags } from "@/lib/mdx-llm-expand";
+import { getCurrentRelease } from "@/lib/release/current-release";
 import { SDK_GUIDE_PAGES } from "@/lib/sdk-reference-build";
 import {
   expandSdkLanguages,
@@ -14,6 +16,10 @@ import type { docsSource } from "@/lib/source";
 import { absoluteUrl, canonicalPath } from "@/lib/site-config";
 
 type DocsPage = InferPageType<typeof docsSource>;
+
+export interface GetLLMTextOptions {
+  releaseTag?: string;
+}
 
 /**
  * Both texts below are compiled into the page module by Fumadocs, so a revalidating route
@@ -47,7 +53,11 @@ function sdkGuides(locale: Locale): SdkGuideLink[] {
   });
 }
 
-export async function getLLMText(page: DocsPage, locale: Locale = "en"): Promise<string> {
+export async function getLLMText(
+  page: DocsPage,
+  locale: Locale = "en",
+  options?: GetLLMTextOptions
+): Promise<string> {
   // The authored Markdown with its includes embedded and its imports and exports dropped.
   const processed = await page.data.getText("processed");
   const description = page.data.description ?? "";
@@ -57,16 +67,23 @@ export async function getLLMText(page: DocsPage, locale: Locale = "en"): Promise
       ? expandApiOperations(processed, getDocsPageSource(page), locale)
       : processed;
 
+  // SDK pages hold components; their Markdown lists what they render.
+  const sdkExpanded = expandSdkLanguages(
+    expandSdkOverview(expandSdkResources(value, locale), () => sdkGuides(locale), locale),
+    locale
+  );
+
+  const releaseTag =
+    options?.releaseTag ??
+    (hasDynamicReleaseTags(sdkExpanded) ? (await getCurrentRelease()).tag : undefined);
+  const body = expandMdxComponents(sdkExpanded, { locale, releaseTag });
+
   return [
     `# ${page.data.title}`,
     `URL: ${absoluteUrl(sitePath(canonicalPath(page.url), locale))}`,
     "",
     description,
     "",
-    // SDK pages hold components; their Markdown lists what they render.
-    expandSdkLanguages(
-      expandSdkOverview(expandSdkResources(value, locale), () => sdkGuides(locale), locale),
-      locale
-    ),
+    body,
   ].join("\n");
 }

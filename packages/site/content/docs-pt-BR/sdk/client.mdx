@@ -1,6 +1,6 @@
 ---
 title: Cliente
-description: Localize o daemon, confira a identidade dele e obtenha um cliente conectado.
+description: Localize o daemon local do CompozyOS, valide sua identidade e versão e inicialize um cliente TypeScript ou Go conectado.
 ---
 
 <SdkLangBar />
@@ -187,3 +187,9 @@ await compozy.close({ stopDaemon: true });
 
 Para esperar por um estado no Node, use `sessions.waitForSession` com `timeout_ms: 240000`.
 Se o tempo acabar, use o `resume_id` retornado na próxima chamada.
+
+## Veja também
+
+- [Referência do SDK](/docs/sdk/) para instalação e todos os clientes gerados por recurso.
+- [Prompt](/docs/sdk/prompt/) para enviar turnos e receber respostas por streaming.
+- [Erros](/docs/sdk/errors/) para tratar falhas do daemon, de transporte e de stream.

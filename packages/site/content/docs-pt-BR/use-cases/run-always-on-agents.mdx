@@ -1,0 +1,89 @@
+---
+title: Executar agentes sempre ativos com check-ins
+description: Configure um agente sempre ativo com fontes de check-in no HEARTBEAT.md, limites diários de gasto, testes simulados e aprovações antes de agir.
+---
+
+Este fluxo atende operadores técnicos que desejam um agente monitorando sinais do repositório em
+intervalos regulares sem gastar tokens em checagens vazias nem fazer edições sem aprovação. O
+CompozyOS consulta primeiro as fontes declaradas, pula intervalos sem novidades com zero turnos de
+modelo e publica propostas para sua escolha.
+
+## Preparação
+
+Crie uma definição de agente com `kind: always_on` em `.compozy/agents/triage/AGENT.md` (ou em
+**Agentes → Novo agente** no aplicativo desktop), confirme que o workspace está registrado e crie a
+instância do workspace:
+
+```bash
+compozy agent instance create triage --workspace project
+compozy agent instance show triage --workspace project -o json
+```
+
+Mantenha o modo de permissão da sessão principal restrito até validar os primeiros check-ins. As
+checagens herdam o teto de permissão da sessão principal e nunca podem ampliá-lo.
+
+## Fluxo
+
+<Workflow>
+  <WorkflowStep title="Validar e gravar o HEARTBEAT.md">
+    Declare o horário ativo e uma fonte de check-in, como novas issues do GitHub, e valide o arquivo
+    antes de gravá-lo pela autoria gerenciada.
+  </WorkflowStep>
+  <WorkflowStep title="Pré-visualizar com teste simulado">
+    Consulte o que há de novo na fonte sem mover cursores, enviar prompts ao modelo nem gastar
+    tokens.
+  </WorkflowStep>
+  <WorkflowStep title="Definir limites diários de gasto e ativar checagens">
+    Configure o teto diário de tokens e custo estimado em USD antes de ligar os check-ins agendados.
+  </WorkflowStep>
+  <WorkflowStep title="Revisar relatórios e escolher propostas">
+    Leia os relatórios em Enquanto você estava fora ou pela CLI e selecione apenas o trabalho que
+    deseja colocar na fila da sessão principal.
+  </WorkflowStep>
+</Workflow>
+
+Valide e grave o `HEARTBEAT.md`:
+
+```bash
+compozy agent heartbeat validate triage --workspace project --file HEARTBEAT.md
+compozy agent heartbeat inspect triage --workspace project
+compozy agent heartbeat write triage --workspace project --file HEARTBEAT.md
+```
+
+Execute um teste simulado, aplique o teto diário de orçamento e ative os check-ins agendados:
+
+```bash
+compozy agent instance check triage --workspace project --dry-run
+compozy agent instance budget triage --workspace project --tokens 100000 --usd 5
+compozy agent instance checks on triage --workspace project
+```
+
+Inspecione o histórico de check-ins e as propostas publicadas:
+
+```bash
+compozy agent instance check-ins triage --workspace project -o json
+compozy agent instance reports triage --workspace project -o json
+```
+
+## Evidências a guardar
+
+| Evidências           | Comando                                                               | Por que importa                                                                |
+| -------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Instância e fontes   | `compozy agent instance show triage --workspace project -o json`      | Informa estado dos check-ins, status da fonte e limites de orçamento ativos.   |
+| Decisões de check-in | `compozy agent instance check-ins triage --workspace project -o json` | Confirma intervalos pulados (`digest_empty`, `digest_unchanged`) vs execuções. |
+| Propostas e citações | `compozy agent instance reports triage --workspace project -o json`   | Preserva chaves de itens e URLs de origem por trás de cada ação proposta.      |
+
+## Diagnóstico de falhas
+
+| Sintoma                                     | Primeira verificação                                                | Próxima página                                                           |
+| ------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Fonte permanece em falha                    | `compozy agent instance show triage --workspace project -o json`    | [Monitorar novas issues do GitHub](/docs/guides/watch-new-github-issues) |
+| Check-in bloqueado por permissão            | `compozy agent instance reports triage --workspace project -o json` | [Permissões](/docs/sessions/permissions)                                 |
+| Agente pausado após mudança de configuração | `compozy agent heartbeat inspect triage --workspace project`        | [Agentes sempre ativos](/docs/agents/always-on)                          |
+
+## Quando usar uma automação
+
+Use um [agente sempre ativo](/docs/agents/always-on) e [Heartbeat](/docs/agents/heartbeat) quando o
+agente precisar manter uma sessão principal, checar fontes externas e propor ações para revisão. Use
+[Automações](/docs/automation) quando um evento interno do runtime ou um webhook assinado precisar
+iniciar uma nova execução ou um Loop imediatamente.

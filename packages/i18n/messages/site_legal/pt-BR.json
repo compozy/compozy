@@ -1,7 +1,7 @@
 {
     "site_legal_terms_tab": "Termos",
     "site_legal_terms": "Termos de Serviço",
-    "site_legal_terms_summary": "Estes termos regem sua conta do CompozyOS, o plano de controle do Compozy Cloud e as assinaturas do Compozy Pro.",
+    "site_legal_terms_summary": "Estes termos regem sua conta do CompozyOS, o centro de controle do Compozy Cloud e as assinaturas do Compozy Pro.",
     "site_legal_date": "25 de dezembro de 2026",
     "site_legal_jurisdiction": "Empresa e legislação aplicável",
     "site_legal_jurisdiction_body": "Estes Termos de Serviço constituem um acordo vinculante entre você e a **Compozy, LLC**, sociedade de responsabilidade limitada constituída em Delaware, sob o número de registro 10308898, com endereço comercial em 2261 Market Street, San Francisco, CA 94114, Estados Unidos. Eles regem seu acesso ao Compozy Cloud, sua conta do CompozyOS e suas assinaturas do Compozy Pro.\n\nAplicam-se a estes termos as leis do estado de Delaware, Estados Unidos, sem considerar os princípios de conflito de leis. Os tribunais estaduais ou federais de Delaware resolverão as disputas decorrentes destes termos, salvo quando as leis obrigatórias de proteção ao consumidor do seu país de residência exigirem outra solução.",
@@ -67,5 +67,14 @@
     "site_legal_updated": "Última atualização em",
     "site_legal_report_hint": "se você identificar uso indevido de um endereço",
     "site_legal_address": ".",
-    "site_legal_refunds_date": "22 de dezembro de 2026"
+    "site_legal_refunds_date": "22 de dezembro de 2026",
+    "site_legal_home": "Início",
+    "site_legal_terms_meta_title": "Termos de Serviço do CompozyOS: conta, Cloud e Pro",
+    "site_legal_terms_meta_desc": "Leia os Termos de Serviço do CompozyOS sobre contas, software de código aberto MIT, rotas hospedadas do Compozy Cloud, uso aceitável e cobrança do Pro.",
+    "site_legal_privacy_meta_title": "Política de Privacidade do CompozyOS: dados locais e nuvem",
+    "site_legal_privacy_meta_desc": "Saiba o que o Compozy Cloud armazena, por que código, prompts e chaves de API ficam no seu computador, prazos de retenção, suboperadores e direitos LGPD.",
+    "site_legal_refunds_meta_title": "Política de Reembolso do CompozyOS: 14 dias no Compozy Pro",
+    "site_legal_refunds_meta_desc": "Solicite reembolso integral em até 14 dias após o primeiro pagamento ou renovação anual do Compozy Pro em compozy.com. Veja regras de cancelamento e exclusão.",
+    "site_legal_abuse_meta_title": "Denunciar abuso em rotas CompozyOS (*.compozy.run)",
+    "site_legal_abuse_meta_desc": "Denuncie phishing, conteúdo ilegal ou uso indevido de uma rota hospedada *.compozy.run para abuse@compozy.com com a URL, data, horário e detalhes do caso."
 }
