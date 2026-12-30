@@ -26,7 +26,7 @@ import { restMark } from "../layout/rest";
 import type { Point } from "../layout/curve";
 import { checkWords } from "./always-on";
 import type { Rect } from "./camera";
-import { groupCount, groupName } from "./describe";
+import { groupCount, groupName, teamLeaderOf } from "./describe";
 import { teamOf } from "../lib/rooms";
 import { mergeRoutes } from "./link-routes";
 import { routeLinks } from "./route-links";
@@ -93,7 +93,7 @@ export function buildScene(
       const isTeam = groupKindOf(seat.id) === "team";
       // A crew has no leader beside it, so it has the name and the counts itself.
       const isCrew = isTeam && seat.parentSeatId === null;
-      const leader = isCrew ? sessionById(snapshot, session.parentId ?? "") : null;
+      const leader = isCrew ? teamLeaderOf(snapshot, seat, session) : null;
       const members = isCrew
         ? seat.sessionIds.flatMap(id => sessionById(snapshot, id) ?? [])
         : led.has(seat.id)

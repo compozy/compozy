@@ -5,7 +5,7 @@ import * as m from "@compozy/i18n/messages/fleet_stage";
 import { isSingular } from "@/lib/plural";
 
 import type { FleetSession, FleetSessionState, FleetSnapshot, Seat, Species } from "../contract";
-import { groupKindOf } from "../layout/ids";
+import { groupKindOf, ownerIdOf, seatOwnerOf } from "../layout/ids";
 import { childrenOf, computerById, originOf, sessionById, tally } from "../lib/selectors";
 import { checkWords, nextCheckWords, restWord } from "./always-on";
 import type { SceneSeat } from "./scene";
@@ -73,6 +73,20 @@ export function groupCount(snapshot: FleetSnapshot, { id, sessionIds }: Seat): n
   return done || sessionIds.length;
 }
 
+/** Who leads the crowd that `session` stands in, on this computer or on another one. */
+export function teamLeaderOf(
+  snapshot: FleetSnapshot,
+  { parentSeatId }: Seat,
+  session: FleetSession
+): FleetSession | null {
+  const ownerId = parentSeatId === null ? null : seatOwnerOf(parentSeatId);
+  let leader = sessionById(snapshot, session.parentId ?? "");
+  while (leader && ownerId !== null && ownerIdOf(leader) !== ownerId) {
+    leader = sessionById(snapshot, leader.parentId ?? "");
+  }
+  return leader;
+}
+
 /** The name under a group of folded sessions. */
 export function groupName(seat: Seat, locale: Locale, count: number): string {
   const one = isSingular(count, locale);
@@ -100,9 +114,21 @@ export function moreFinishedWords(count: number, locale: Locale): string {
     : m.fleet_stage_more_finished_other({ count }, { locale });
 }
 
-function groupLabel(seat: Seat, count: number, computer: string, locale: Locale): string {
+interface GroupWords {
+  count: number;
+  computer: string;
+  /** The title of the leader of a team, when the map has it. */
+  title?: string;
+}
+
+function groupLabel(seat: Seat, { count, computer, title }: GroupWords, locale: Locale): string {
   const one = isSingular(count, locale);
   const kind = groupKindOf(seat.id);
+  if (kind === "team" && title) {
+    return one
+      ? m.fleet_stage_show_team_of_one({ title, count, computer }, { locale })
+      : m.fleet_stage_show_team_of_other({ title, count, computer }, { locale });
+  }
   if (kind === "team") {
     return one
       ? m.fleet_stage_show_team_one({ count, computer }, { locale })
@@ -130,7 +156,12 @@ function leadsWords(count: number, locale: Locale): string | null {
 export function seatLabel(snapshot: FleetSnapshot, seat: SceneSeat, locale: Locale): string {
   const computer = computerById(snapshot, seat.computerId)?.name ?? seat.computerId;
   if (seat.seat.kind === "group") {
-    return groupLabel(seat.seat, groupCount(snapshot, seat.seat), computer, locale);
+    const title = teamLeaderOf(snapshot, seat.seat, seat.session)?.title;
+    return groupLabel(
+      seat.seat,
+      { count: groupCount(snapshot, seat.seat), computer, title },
+      locale
+    );
   }
   const { session } = seat;
   const parts = [

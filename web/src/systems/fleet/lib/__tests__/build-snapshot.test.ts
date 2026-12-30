@@ -599,6 +599,31 @@ describe("fleet snapshot", () => {
     it("Should announce the provider only for a session without an agent name", () => {
       expect(nameOf({ agent_name: "", runtime: codex })).toMatch(/^Build\. Codex\. /);
     });
+
+    it("Should name the leader on the group of a team, here and on another computer", () => {
+      const below = { started_by: { kind: "session" as const, session_id: "lead" } };
+      const far = {
+        started_by: {
+          kind: "computer" as const,
+          computer_id: LOCAL_ACCOUNT_ID,
+          computer_name: "MacBook Pro",
+          session_id: "lead",
+        },
+      };
+      const snapshot = build([
+        row("lead", { name: "Ship refunds" }),
+        row("one", below),
+        row("two", { started_by: { kind: "session", session_id: "one" } }),
+        onStudio("far-one", far),
+        onStudio("far-two", far),
+      ]);
+      const world = planWorld(snapshot, plainStyle.metrics, 1.6);
+      const { seatOf } = buildScene(world, snapshot, plainStyle, "en");
+      const labelOf = (id: string) => seatLabel(snapshot, seatOf.get(id)!, "en");
+      const team = /^Show the team of Ship refunds: 2 sessions on /;
+      expect(labelOf("two")).toMatch(team);
+      expect(labelOf(`${STUDIO_ID}/far-two`)).toMatch(team);
+    });
   });
 
   it("Should map each provider to its character", () => {
