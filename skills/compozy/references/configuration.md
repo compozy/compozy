@@ -49,6 +49,7 @@ Settings changes surface lifecycle status, not just file writes. The public cont
 Only the operator can use `compozy config edit` and `compozy config reload`.
 An agent shell cannot change `roles.*`, `agents.always_on.*`, `remote.push.*` or `tools.terminal.inspection`.
 If a local write returns `applied: false`, read `next_action`. An agent shell cannot reload other pending changes.
+If another live change awaits a reload, `compozy__config_set` and `compozy__config_unset` save the user setting without activating it.
 The operator can use `compozy config reload -o json` to apply changes. Use `compozy config apply-history -o json` or `GET /api/settings/apply` to inspect persisted apply records. A settings write is incomplete until you can see whether it applied live, requires a daemon restart, affects only new sessions, or failed with retryable diagnostics.
 
 A source that does not load never stops the daemon or the other projects. This applies to a project with an

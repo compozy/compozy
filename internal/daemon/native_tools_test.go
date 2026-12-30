@@ -7460,6 +7460,77 @@ func TestDaemonNativeTools(t *testing.T) {
 		}
 	})
 
+	t.Run("Should keep unrelated role edits pending after native config writes", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		home := testHomePaths(t)
+		db := openDaemonTestGlobalDB(t)
+		profiles, err := profilepkg.NewManager(profilepkg.WithStore(db), profilepkg.WithHomePaths(home))
+		if err != nil {
+			t.Fatal(err)
+		}
+		svc, err := settingspkg.NewService(home, settingspkg.Dependencies{
+			ProfileResolver: profiles, AttentionWorkspaceMutes: db,
+			ApplyRecords: settingspkg.NewConfigApplyRecordRepository(db.DB(), time.Now),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
+			HomePaths: home, Settings: func() core.SettingsService { return svc },
+		}, nativeApproveAllPolicyInputs())
+		active := func() compozyconfig.Config {
+			t.Helper()
+			cfg, err := svc.ActiveConfig(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return cfg
+		}
+		initial := active()
+		if !initial.Roles.ActionReview.Enabled {
+			t.Fatal("expected action review to start enabled")
+		}
+		if err := os.WriteFile(home.ConfigFile, []byte("[roles.action_review]\nenabled = false\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		set := toolspkg.CallRequest{ToolID: toolspkg.ToolIDConfigSet,
+			Input: json.RawMessage(`{"path":"cases.retention","scope":"user","value":"1000h"}`)}
+		unset := toolspkg.CallRequest{ToolID: toolspkg.ToolIDConfigUnset,
+			Input: json.RawMessage(`{"path":"cases.retention","scope":"user"}`)}
+		for _, req := range []*toolspkg.CallRequest{&set, &unset} {
+			result, err := registry.Call(ctx, toolspkg.Scope{Operator: true}, *req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			requireNativeStructuredContains(t, result, []byte(`"applied":false`))
+			requireNativeStructuredContains(
+				t,
+				result,
+				[]byte(`"next_action":"Ask the operator to run compozy config reload."`),
+			)
+			want := initial.Cases.Retention
+			if req.ToolID == toolspkg.ToolIDConfigSet {
+				want = 1000 * time.Hour
+			}
+			saved, err := compozyconfig.LoadGlobalConfig(home)
+			if err != nil || saved.Roles.ActionReview.Enabled || saved.Cases.Retention != want {
+				t.Fatalf("missing saved changes after %s: %v", req.ToolID, err)
+			}
+			if cfg := active(); !cfg.Roles.ActionReview.Enabled || cfg.Cases.Retention != initial.Cases.Retention {
+				t.Fatalf("%s applied pending settings", req.ToolID)
+			}
+		}
+		if _, err := svc.Reload(ctx); err != nil || active().Roles.ActionReview.Enabled {
+			t.Fatalf("operator reload failed: %v", err)
+		}
+		result, err := registry.Call(ctx, toolspkg.Scope{Operator: true}, set)
+		if err != nil || active().Cases.Retention != 1000*time.Hour {
+			t.Fatalf("isolated live write failed: %v", err)
+		}
+		requireNativeStructuredContains(t, result, []byte(`"applied":true`))
+	})
+
 	t.Run("Should let an agent set and unset the case retention", func(t *testing.T) {
 		t.Parallel()
 
