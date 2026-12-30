@@ -67,6 +67,9 @@ export function providerUsageAccountNamesOptions(
   });
 }
 
+/** The daemon says nothing when a check ends without a change of the usage. */
+const PROXY_CHECK_INTERVAL_MS = 2_000;
+
 /** The proxy's address and key state, for the actions of a panel that shows its accounts. */
 export function providerProxyOptions(state: string) {
   return queryOptions({
@@ -75,5 +78,7 @@ export function providerProxyOptions(state: string) {
     staleTime: 0,
     // Without an answer the panel only loses the link to the proxy.
     retry: false,
+    refetchInterval: ({ state: read }) =>
+      read.data?.state === "checking" ? PROXY_CHECK_INTERVAL_MS : false,
   });
 }

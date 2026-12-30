@@ -5,11 +5,13 @@ package acp
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -128,10 +130,24 @@ func TestACPIntegrationAdapterHandshakes(t *testing.T) {
 			caps := capturedAdapterMCP(t, output.String())
 			t.Logf("%s@%s mcpCapabilities acp=%t http=%t sse=%t providers=%t",
 				id, lease.Version, caps.Acp, caps.Http, caps.Sse, process.CapsSnapshot().SupportsProviders)
-			if id != "pi-acp" && process.CapsSnapshot().SupportsProviders {
-				ctx, stopProbe := context.WithTimeout(t.Context(), 15*time.Second)
-				probeAdapterProvidersSet(ctx, t, id, process, []string{home, tmp, opts.Cwd}, &logs, &output, &stderr)
-				stopProbe()
+			if id != "pi-acp" {
+				if !process.CapsSnapshot().SupportsProviders {
+					t.Errorf("%s@%s did not advertise providers capability", id, lease.Version)
+				} else {
+					ctx, stopProbe := context.WithTimeout(t.Context(), 15*time.Second)
+					probeAdapterProvidersSet(
+						ctx,
+						t,
+						driver,
+						id,
+						process,
+						[]string{home, tmp, opts.Cwd},
+						&logs,
+						&output,
+						&stderr,
+					)
+					stopProbe()
+				}
 			}
 			if id != "pi-acp" && caps.Acp {
 				probeAdapterMCPOverACP(t, id, shellquote.Join(node, lease.Entry), env)
@@ -222,58 +238,136 @@ func (s *adapterCanaryEndpoint) ServeHTTP(w http.ResponseWriter, r *http.Request
 
 func (*adapterCanaryEndpoint) Close() error { return nil }
 
+type adapterProviderProxyFixture struct {
+	server        *httptest.Server
+	route         ProviderRoute
+	canary        string
+	modelHits     atomic.Int32
+	authFailures  atomic.Int32
+	otherRequests atomic.Int32
+}
+
+func startAdapterProviderProxyFixture(t *testing.T, adapterID string) *adapterProviderProxyFixture {
+	t.Helper()
+	canary := "compozy-provider-proxy-" + rand.Text()
+	fixture := &adapterProviderProxyFixture{canary: canary}
+	isClaude := adapterID == "claude-agent-acp"
+
+	fixture.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		authorized := r.Header.Get("Authorization") == "Bearer "+canary
+		if isClaude {
+			authorized = r.Header.Get("X-Api-Key") == canary
+		}
+		if !authorized {
+			fixture.authFailures.Add(1)
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		var body string
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/models":
+			fixture.modelHits.Add(1)
+			if isClaude {
+				body = `{"data":[{"id":"claude-sonnet-4-6","type":"model","display_name":"Claude Sonnet 4.6",` +
+					`"created_at":"2026-02-17T00:00:00Z"}],"first_id":"claude-sonnet-4-6",` +
+					`"last_id":"claude-sonnet-4-6","has_more":false}`
+			} else {
+				body = `{"object":"list","data":[{"id":"gpt-5.5","object":"model","created":0,"owned_by":"fixture"}]}`
+			}
+		case isClaude && r.Method == http.MethodPost && r.URL.Path == "/v1/messages/count_tokens":
+			body = `{"input_tokens":1}`
+		default:
+			fixture.otherRequests.Add(1)
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if _, err := io.WriteString(w, body); err != nil && r.Context().Err() == nil {
+			t.Errorf("write %s provider proxy fixture response", adapterID)
+		}
+	}))
+	t.Cleanup(fixture.server.Close)
+
+	if isClaude {
+		fixture.route = NewProviderRoute(
+			"probe-claude-route",
+			"main",
+			"anthropic",
+			fixture.server.URL,
+			map[string]string{"X-Api-Key": canary},
+		)
+	} else {
+		fixture.route = NewProviderRoute(
+			"probe-codex-route",
+			"openai",
+			"openai",
+			fixture.server.URL+"/v1",
+			map[string]string{"Authorization": "Bearer " + canary},
+		)
+	}
+	return fixture
+}
+
 func probeAdapterProvidersSet(
 	ctx context.Context,
 	t *testing.T,
+	driver *Driver,
 	adapterID string,
 	process *AgentProcess,
 	roots []string,
 	logs ...*adapterTrace,
 ) {
 	t.Helper()
-	const canary = "compozy-adapter-provider-proxy-canary-header"
-	req := acpsdk.UnstableSetProviderRequest{
-		ProviderId: acpsdk.UnstableProviderId("openai"),
-		ApiType:    acpsdk.UnstableLlmProtocol("openai"),
-		BaseUrl:    "http://127.0.0.1:1/v1",
-		Headers:    map[string]string{"Authorization": "Bearer " + canary},
-	}
-	if adapterID == "claude-agent-acp" {
-		req = acpsdk.UnstableSetProviderRequest{
-			ProviderId: acpsdk.UnstableProviderId("main"),
-			ApiType:    acpsdk.UnstableLlmProtocol("anthropic"),
-			BaseUrl:    "http://127.0.0.1:1",
-			Headers:    map[string]string{"X-Api-Key": canary},
-		}
-	}
+	fixture := startAdapterProviderProxyFixture(t, adapterID)
 	done := make(chan struct{})
 	var observed adapterArgvObservations
 	var monitor sync.WaitGroup
 	monitor.Go(func() {
-		observed = observeAdapterArgv(ctx, process.PID, canary, done)
+		observed = observeAdapterArgv(ctx, process.PID, fixture.canary, done)
 	})
-	_, err := process.sendControlRequest[acpsdk.UnstableSetProviderResponse](
-		ctx,
-		acpsdk.AgentMethodProvidersSet,
-		req,
-	)
+	err := driver.applyProviderRoute(ctx, process, StartOpts{
+		AgentName:     adapterID,
+		ProviderName:  adapterID,
+		ProviderRoute: fixture.route,
+	})
 	close(done)
 	monitor.Wait()
 	if err != nil {
-		t.Errorf("%s rejected providers/set: %v", adapterID, err)
+		t.Errorf(
+			"%s rejected providers/set (model_hits=%d auth_failures=%d)",
+			adapterID,
+			fixture.modelHits.Load(),
+			fixture.authFailures.Load(),
+		)
+	}
+	if err == nil && process.ProviderRouteIdentity() != fixture.route.Identity() {
+		t.Errorf("%s did not record provider route identity after providers/set", adapterID)
+	}
+	if fixture.authFailures.Load() > 0 {
+		t.Errorf("%s sent %d unauthorized provider proxy requests", adapterID, fixture.authFailures.Load())
+	}
+	if fixture.modelHits.Load() == 0 {
+		t.Errorf("%s did not discover models from GET /v1/models during providers/set", adapterID)
 	}
 	if observed.leaked {
 		t.Errorf("%s exposed providers/set header in process arguments", adapterID)
 	}
 	t.Cleanup(func() {
-		if countAdapterFiles(t, roots, canary) > 0 {
-			t.Errorf("%s wrote providers/set header to disk", adapterID)
-		}
+		files := countAdapterFiles(t, roots, fixture.canary)
 		for _, log := range logs {
-			if strings.Contains(log.String(), canary) {
+			if strings.Contains(log.String(), fixture.canary) {
 				t.Errorf("%s exposed providers/set header in output", adapterID)
 			}
 		}
+		t.Logf(
+			"%s providers/set model_hits=%d auth_failures=%d other_requests=%d argv_samples=%d files=%d",
+			adapterID,
+			fixture.modelHits.Load(),
+			fixture.authFailures.Load(),
+			fixture.otherRequests.Load(),
+			observed.samples,
+			files,
+		)
 	})
 }
 

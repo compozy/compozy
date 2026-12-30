@@ -60,7 +60,7 @@ func TestProviderAuthStatusProxyRoute(t *testing.T) {
 						State:   string(authproviders.ProviderAuthStateAuthenticated),
 						Message: "Routed through the provider proxy.",
 						Login: contract.ProviderLoginDescriptorPayload{
-							RecommendedAction: string(authproviders.ProviderFailureActionNone),
+							RecommendedAction: contract.ProviderRecommendedActionNone,
 						},
 					},
 				}, nil

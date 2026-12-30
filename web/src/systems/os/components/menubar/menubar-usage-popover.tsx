@@ -80,6 +80,7 @@ export function MenubarUsagePopover({
           onOpenSettings={close(surface.openSettings)}
           connection={surface.connection}
           onOpenProxySettings={close(surface.openProxySettings)}
+          onAddManagementKey={close(surface.addManagementKey)}
           className="flex-1"
         />
       </PopoverContent>

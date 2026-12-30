@@ -34,6 +34,8 @@ export interface ProviderUsageSurfaceModel extends ProviderUsageHost {
   openUsage: () => void;
   openSettings: () => void;
   openProxySettings: () => void;
+  /** Opens the proxy settings at the management key. */
+  addManagementKey: () => void;
 }
 
 /**
@@ -44,9 +46,9 @@ export interface ProviderUsageSurfaceModel extends ProviderUsageHost {
  */
 export function useProviderUsageSurface(): ProviderUsageSurfaceModel {
   const profile = useProfileReadScope().destination;
-  const usage = useProviderUsage(profile);
+  const read = useProviderUsage(profile);
   useProviderUsageStream(profile);
-  const host = useProviderUsageHost(usage.viewModel);
+  const host = useProviderUsageHost(read.viewModel);
   const launcher = useOsAppLauncher();
   const openSettings = () => launcher.openSettingsSection("provider-usage");
   const allowKeychain = useAllowProviderUsageKeychain(profile);
@@ -55,9 +57,10 @@ export function useProviderUsageSurface(): ProviderUsageSurfaceModel {
     configure: openSettings,
   });
   const refreshOld = useProviderUsageOpenRefresh(profile);
-  const connection = useProviderProxy(profile, usage.viewModel, {
+  const { connection, viewModel } = useProviderProxy(profile, read.viewModel, {
     remoteClient: host.remoteClient,
   });
+  const usage = { ...read, viewModel };
   return {
     ...host,
     profile,
@@ -73,5 +76,6 @@ export function useProviderUsageSurface(): ProviderUsageSurfaceModel {
     openUsage: launcher.openUsage,
     openSettings,
     openProxySettings: () => launcher.openSettingsSection("providers"),
+    addManagementKey: () => launcher.openSettingsSection("providers"),
   };
 }
