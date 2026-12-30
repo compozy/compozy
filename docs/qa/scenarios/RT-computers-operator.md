@@ -156,3 +156,13 @@ Move the Sidecar session with its uncommitted prefix-search change. Confirm the 
 6. Interrupt the initial WebSocket upgrade. Keep SSE healthy for 90 seconds. Verify that the app keeps one SSE connection.
 7. Disconnect SSE. Verify that the app retries WebSocket and resumes the durable stream from the last event ID.
 8. Repeat with an older computer. Check that each hosted attempt uses a fresh ticket and SSE resumes after another rejected upgrade.
+
+## Permission switches (2026-12-30)
+
+1. In **Settings → Computers**, turn on two permissions of one computer, one right after the other.
+   Both switches move at once and both stay on after the reread.
+2. Repeat with a device that can open this computer.
+3. Make the second change fail. Its switch goes back, the first one stays on, and a message gives the
+   reason.
+
+Automated owner: `-computers-settings-page.test.tsx`. Not walked.

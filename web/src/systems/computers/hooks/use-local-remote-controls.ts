@@ -32,7 +32,9 @@ import type {
   PendingApprovalFixture,
   RemoteScope,
 } from "../lib/remote-computers-types";
+import type { RemoteDevicesResponse } from "../types";
 import { useRemoteLink } from "./use-remote-link";
+import { useScopeChanges } from "./use-scope-changes";
 
 const HOSTED_ROUTE_POLL_INTERVAL_MS = 1_500;
 
@@ -169,23 +171,19 @@ export function useLocalRemoteControls({
     },
   });
 
-  const localDevicePatchMutation = useMutation({
-    mutationFn: ({
-      deviceId,
-      body,
-    }: {
-      deviceId: string;
-      body: Parameters<typeof patchRemoteDevice>[1];
-    }) => patchRemoteDevice(deviceId, body),
-    onSuccess: () => {
+  const deviceScopes = useScopeChanges<RemoteDevicesResponse>({
+    queryKey: computerRegistryKeys.remoteDevices(),
+    rowsOf: ({ devices }) => devices,
+    withScopes: (data, id, scopes) => ({
+      ...data,
+      devices: data.devices.map(device => (device.id === id ? { ...device, scopes } : device)),
+    }),
+    send: (id, scopes) => patchRemoteDevice(id, { scopes }),
+    onSaved: () => {
       void queryClient.invalidateQueries({ queryKey: computerRegistryKeys.remoteDevices() });
       void queryClient.invalidateQueries({ queryKey: accountKeys.approvals() });
     },
-    onError: err => {
-      toast.error(
-        err instanceof Error ? err.message : m.computers_failed_to_update_device({}, { locale })
-      );
-    },
+    onError: err => toast.error(err.message || m.computers_failed_to_update_device({}, { locale })),
   });
 
   const decideApprovalMutation = useMutation({
@@ -302,10 +300,8 @@ export function useLocalRemoteControls({
   const handleToggleLocalDeviceScope = (deviceId: string, scope: RemoteScope, next: boolean) => {
     const target = localDevices.find(item => item.id === deviceId);
     if (!target) return;
-    const set = new Set<RemoteScope>(target.scopesOnLocal);
-    if (next) set.add(scope);
-    else set.delete(scope);
-    localDevicePatchMutation.mutate({ deviceId, body: { scopes: [...set] } });
+    const { name, scopesOnLocal: scopes } = target;
+    deviceScopes.changeScope({ id: deviceId, name, scope, next, scopes });
   };
 
   return {
@@ -315,7 +311,10 @@ export function useLocalRemoteControls({
     cancelRemoteLink: remoteLink.cancel,
     remoteToggleDisabled:
       !remoteStatusQuery.data || remoteLink.pending || remotePatchMutation.isPending,
-    localDevices,
+    localDevices: localDevices.map(device => ({
+      ...device,
+      scopesOnLocal: deviceScopes.shownScopes(device.id, device.scopesOnLocal),
+    })),
     localPendingApprovals,
     revokeTarget,
     setRevokeTarget,

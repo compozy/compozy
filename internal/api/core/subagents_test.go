@@ -28,6 +28,7 @@ type stubUserScopeSubagentService struct {
 	deleteActor  *session.SubagentActor
 	archiveActor *session.SubagentActor
 	renameActor  *session.SubagentActor
+	onArchive    func(context.Context)
 }
 
 func (s *stubUserScopeSubagentService) findRow(id string) (store.SessionSubagent, bool) {
@@ -110,12 +111,15 @@ func (s *stubUserScopeSubagentService) Delete(
 }
 
 func (s *stubUserScopeSubagentService) SetArchived(
-	_ context.Context,
+	ctx context.Context,
 	actor session.SubagentActor,
 	workspaceID, id string,
 	archived bool,
 ) (session.Subagent, error) {
 	s.archiveActor = &actor
+	if s.onArchive != nil {
+		s.onArchive(ctx)
+	}
 	row, err := s.authorizeMutation(actor, workspaceID, id)
 	if err != nil {
 		return session.Subagent{}, err
@@ -448,6 +452,28 @@ func TestUserScopeSubagentRoutesAndPolicy(t *testing.T) {
 						errPayload.Code,
 					)
 				}
+			}
+		}
+	})
+
+	t.Run("Should finish an archive change after the caller disconnects", func(t *testing.T) {
+		t.Parallel()
+		for _, verb := range []string{"archive", "unarchive"} {
+			engine, subagents := newFixture(nil)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			calls := 0
+			var changeErr error
+			subagents.onArchive = func(ctx context.Context) {
+				cancel()
+				calls++
+				changeErr = ctx.Err()
+			}
+			engine.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(
+				ctx, http.MethodPost, "/api/workspaces/@user/subagents/sub-user-1/"+verb, http.NoBody,
+			))
+			if calls != 1 || changeErr != nil {
+				t.Fatalf("%s calls=%d ctxErr=%v", verb, calls, changeErr)
 			}
 		}
 	})

@@ -9,6 +9,7 @@ import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { SessionApiError } from "../adapters/session-api-errors";
 import { setSessionPinned } from "../adapters/session-pin-api";
 import { useSessionTitleOf } from "./use-session-display-title";
+import { settleSessionChange } from "../lib/session-change-settle";
 import { invalidateSessionMutationQueries } from "../lib/session-query-invalidation";
 import { sessionComputerOf, sessionRowKeyFor } from "../lib/session-row-ref";
 import type { SessionPayload } from "../types";
@@ -66,8 +67,15 @@ export function useSessionPinActions(
             pinned
           ),
     onSuccess: async (_data, { session, pinned, computerId }) => {
-      const workspace = requireWorkspace(session.workspace_id ?? "", locale);
-      await invalidateSessionMutationQueries(queryClient, workspace, session.id, computerId);
+      const workspaceId = requireWorkspace(session.workspace_id ?? "", locale);
+      const pinnedAt = pinned ? new Date().toISOString() : undefined;
+      const { reread } = await settleSessionChange(
+        queryClient,
+        { workspaceId, sessionIds: [session.id], computerId },
+        row => ({ ...row, pinned_at: pinned ? (row.pinned_at ?? pinnedAt) : undefined })
+      );
+      // Only a read that started after the change has the row in its new place.
+      await reread;
       const title = titleOf(session);
       setAnnouncement(
         pinned

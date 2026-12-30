@@ -244,3 +244,11 @@ With touch input, check that Stop is visible for a running child and absent for 
 4. Confirm the parent count and the open roster update together. Answer the request in the child.
 5. Repeat with a failure. Confirm the transcript keeps the failure after the alert clears.
 6. Open a provider-native card. Confirm the menu offers no **Mark seen** action.
+
+## Subagent changes settle once (2026-12-30)
+
+1. In a project whose list takes seconds to read, archive, unarchive, rename and delete a settled
+   subagent. The roster shows each result when the daemon answers and keeps it after the reread.
+2. Close the window during an archive. Open the parent again. The subagent is archived.
+
+Not walked.

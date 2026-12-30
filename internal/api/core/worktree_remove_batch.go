@@ -6,11 +6,15 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/worktree"
 	"github.com/gin-gonic/gin"
 )
+
+// worktreeBatchTimeout bounds an accepted batch. Each of its 100 targets can delete a large tree.
+const worktreeBatchTimeout = 30 * time.Minute
 
 type WorktreeRemovalPreviewer interface {
 	PreviewRemoval(
@@ -193,10 +197,12 @@ func (h *BaseHandlers) RemoveWorktrees(c *gin.Context) {
 		h.logServerError(c, status, err)
 		return ErrorPayloadForStatus(status, err, h.MaskInternalErrors).Error
 	}
+	ctx, cancel := acceptedChangeContext(c, worktreeBatchTimeout)
+	defer cancel()
 	c.JSON(
 		http.StatusOK,
 		RemoveWorktreeBatch(
-			c.Request.Context(), h.Worktrees, scope.RegistryID, profileID, request, authorize, formatError,
+			ctx, h.Worktrees, scope.RegistryID, profileID, request, authorize, formatError,
 		),
 	)
 }

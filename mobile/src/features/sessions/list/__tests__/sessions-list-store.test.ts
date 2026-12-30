@@ -508,6 +508,31 @@ describe("SessionsListStore", () => {
     stop();
   });
 
+  it("Should keep a confirmed change when the computer does not answer the next read", async () => {
+    const { store, stop, computer } = setup();
+    store.setComputers(ready(online));
+    await advance(0);
+    const removed = sessionsOf(store)[0]!;
+    const ref = {
+      computerId: online.computer.id,
+      workspaceId: removed.workspace_id,
+      sessionId: removed.id,
+    };
+    const listed = () => sessionsOf(store).some(({ id }) => id === removed.id);
+
+    computer.reachable = false;
+    await expect(store.refreshComputer(ref.computerId)).resolves.toBe(false);
+    expect(listed()).toBe(true);
+    store.keep([ref], { kind: "deleted" });
+    expect(listed()).toBe(false);
+
+    // The rows of the computer replace the kept change as soon as it answers.
+    computer.reachable = true;
+    await expect(store.refreshComputer(ref.computerId)).resolves.toBe(true);
+    expect(listed()).toBe(true);
+    stop();
+  });
+
   it("Should show a pinned session that is older than the loaded pages", async () => {
     const { store, stop, list } = setup();
     const [first, second] = fixtureStudioSessions;

@@ -1066,6 +1066,32 @@ func TestUnregisterFinalizationRecovery(t *testing.T) {
 		}
 	})
 
+	t.Run("Should finish a staged deletion after the caller leaves", func(t *testing.T) {
+		t.Parallel()
+
+		workspace := Workspace{ID: "ws_caller_left", RootDir: t.TempDir(), Name: "caller-left"}
+		store := newMockWorkspaceStore(workspace)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		preparation := &recordingUnregisterPreparation{onCommit: func(ctx context.Context) error {
+			cancel()
+			return ctx.Err()
+		}}
+		resolver := newTestResolver(t, store)
+		resolver.SetUnregisterPreparer(func(context.Context, Workspace) (UnregisterPreparation, error) {
+			return preparation, nil
+		})
+
+		if err := resolver.Unregister(ctx, workspace.ID); err != nil {
+			t.Fatalf("Unregister() error = %v, want the staged deletion finished", err)
+		}
+		if _, err := store.GetWorkspaceDeletionIntent(
+			t.Context(), workspace.ID,
+		); !errors.Is(err, ErrWorkspaceDeletionIntentNotFound) {
+			t.Fatalf("GetWorkspaceDeletionIntent() error = %v, want intent removed", err)
+		}
+	})
+
 	t.Run("Should resume finalization from the durable workspace snapshot after restart", func(t *testing.T) {
 		t.Parallel()
 

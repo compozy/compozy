@@ -170,3 +170,12 @@ side is in `internal/api/httpapi/handlers_test.go`.
    not offer **Stop** again.
 5. Make the daemon refuse an archive or a delete. The row comes back once and a message gives the
    reason.
+6. In a project whose list takes seconds to read, rename, pin, unarchive and label a session. Change
+   its parent, and move it to another profile. The list shows each result when the daemon answers,
+   and keeps it after the reread. The next action does not wait for the reread.
+7. Choose **Stop** and include the child sessions. The children show the new state together with the
+   parent.
+8. Choose **Archive stopped**. Every archived row leaves at once and does not come back.
+9. Reorder the pinned sessions twice in a row. The second order stays.
+
+Not walked.

@@ -692,7 +692,7 @@ describe("instance routes and the selected profile", () => {
   });
 });
 
-describe("resume and the cached lists", () => {
+describe("pause, resume and the cached lists", () => {
   afterEach(() => server.resetHandlers());
 
   function wrapper({ children }: { children: ReactNode }) {
@@ -738,6 +738,37 @@ describe("resume and the cached lists", () => {
 
     await waitFor(() => expect(result.current.instances[0]?.state).toBe("active"));
     expect(result.current.instances[0]?.needs_attention).toBe(false);
+  });
+
+  it("Should show a paused agent before the lists reread", async () => {
+    resetProfileViews();
+    const active = agentInstanceFixture({ id: "ops", state: "active" });
+    let reads = 0;
+    server.use(
+      http.get("*/api/agent-instances", async () => {
+        reads += 1;
+        if (reads > 1) await delay("infinite");
+        return HttpResponse.json({
+          instances: [active],
+          next_cursor: "",
+          max_active_instances: 10,
+          active_count: 1,
+        });
+      }),
+      http.post("*/api/agent-instances/:id/pause", () => {
+        const { profile_name: _, ...wire } = active;
+        return HttpResponse.json({ instance: { ...wire, state: "paused" } });
+      })
+    );
+    const { result } = renderHook(
+      () => ({ instances: useAgentInstances(), actions: useAgentInstanceActions() }),
+      { wrapper }
+    );
+    await waitFor(() => expect(result.current.instances[0]?.state).toBe("active"));
+
+    act(() => result.current.actions.pause(result.current.instances[0]!));
+
+    await waitFor(() => expect(result.current.instances[0]?.state).toBe("paused"));
   });
 });
 

@@ -1,7 +1,7 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 interface Deferred {
   promise: Promise<void>;
@@ -55,6 +55,7 @@ vi.mock("@/systems/notifications/adapters/attention-api", async importOriginal =
   };
 });
 import { acknowledgeAttentionNotifications } from "@/systems/notifications/adapters/attention-api";
+import { sessionKeys } from "@/systems/session";
 import { toast } from "@compozy/ui";
 
 import { createHomeAttentionActionsLogic } from "../hooks/home-attention-actions-store";
@@ -230,6 +231,29 @@ describe("useHomeAttentionActions", () => {
     await waitFor(() => {
       expect(toast.error).toHaveBeenCalledWith("Retry failed after leaving Home");
     });
+  });
+
+  it("Should end an acknowledgement while the session lists are read again", async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const observer = new QueryObserver(queryClient, {
+      queryKey: [...sessionKeys.lists(), "slow"],
+      queryFn: () => new Promise<never>(() => undefined),
+    });
+    onTestFinished(observer.subscribe(() => undefined));
+    const scope = { profile: "default", receipt_profile: "default", surface: "bell" as const };
+    const { result } = renderHook(
+      () => useHomeAttentionActions({ snapshot: "snapshot-a", scope }),
+      {
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+        ),
+      }
+    );
+    act(() => result.current.onAcknowledge("occurrence-a"));
+    await waitFor(() => expect(result.current.acknowledgementPending).toBe(true));
+    deferreds.get("acknowledgement")?.resolve();
+    await waitFor(() => expect(result.current.acknowledgementPending).toBe(false));
+    expect(result.current.acknowledgementError).toBeNull();
   });
 
   it("Should preserve the clicked snapshot and scope through a switch and report failure", async () => {

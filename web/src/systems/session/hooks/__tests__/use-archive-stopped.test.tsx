@@ -15,6 +15,7 @@ import { toast } from "@compozy/ui";
 
 import type { SessionArchiveStoppedResponse } from "../../adapters/session-archive-api";
 import { primarySessionFixture } from "../../mocks/fixtures";
+import { sessionKeys } from "../../lib/query-keys";
 import { useArchiveStopped } from "../use-archive-stopped";
 
 vi.mock("@compozy/ui", async importOriginal => ({
@@ -101,10 +102,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderArchiveStopped() {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
+const newClient = () =>
+  new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+
+function renderArchiveStopped(queryClient = newClient()) {
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   );
@@ -151,6 +152,20 @@ describe("useArchiveStopped", () => {
     expect(call?.[0]).toBe("Archived 2 threads");
     expect(call?.[1]).toMatchObject({ description: "3 skipped: 2 waiting on you, 1 running" });
     undoAction(call);
+  });
+
+  it("Should take the archived sessions out of the lists before a new read", async () => {
+    const queryClient = newClient();
+    const listKey = sessionKeys.list({ workspace_id: "ws-alpha" });
+    const rows = ["root-a", "child-a1", "root-c"].map(id => ({ ...primarySessionFixture, id }));
+    queryClient.setQueryData(listKey, { pages: [{ sessions: rows }], pageParams: [undefined] });
+    const { result } = renderArchiveStopped(queryClient);
+
+    act(() => result.current.archiveStopped({ kind: "all" }));
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    const list = queryClient.getQueryData<{ pages: { sessions: { id: string }[] }[] }>(listKey);
+    expect(list?.pages[0]?.sessions.map(({ id }) => id)).toEqual(["root-c"]);
   });
 
   it("Should say nothing was eligible without Undo", async () => {

@@ -153,11 +153,13 @@ export function useSessionSubagentActions(
 
   /** Rows that left the rail: out of the roster cache too. */
   const settleRemoved = useCallback(
-    (entries: readonly SubagentSelectionEntry[], removed: boolean) => {
+    (entries: readonly SubagentSelectionEntry[], verb: "archive" | "unarchive" | "delete") => {
       refreshSubagentParents(
         queryClient,
         entries,
-        removed ? new Set(entries.map(entry => entry.subagent.id)) : undefined
+        verb === "delete"
+          ? { removedIds: new Set(entries.map(entry => entry.subagent.id)) }
+          : { archivedAt: verb === "archive" ? new Date().toISOString() : null }
       );
       forgetRows(entries);
     },
@@ -171,7 +173,7 @@ export function useSessionSubagentActions(
         : deleteSubagent(scope.workspaceId, subagent.id, scope.profile),
     onSuccess: (_data, { subagent, scope }) => {
       const entries = [entryOf(subagent, scope)];
-      refreshSubagentParents(queryClient, entries, new Set([subagent.id]));
+      refreshSubagentParents(queryClient, entries, { removedIds: new Set([subagent.id]) });
       forgetRows(entries);
       store.trigger.deleteClosed();
     },
@@ -193,8 +195,8 @@ export function useSessionSubagentActions(
         title,
         isRemoteComputerId(scope.computerId) ? scope.computerId : undefined
       ),
-    onSuccess: (_data, { subagent, scope }) => {
-      refreshSubagentParents(queryClient, [entryOf(subagent, scope)]);
+    onSuccess: (_data, { subagent, scope, title }) => {
+      refreshSubagentParents(queryClient, [entryOf(subagent, scope)], { title });
       store.trigger.renameClosed();
     },
     onError: error => {
@@ -264,7 +266,7 @@ export function useSessionSubagentActions(
         );
         settleRemoved(
           targets.filter(entry => doneKeys.has(entry.key)),
-          true
+          "delete"
         );
         const remaining = results.flatMap(result =>
           result.status === "failed" ? [result.id] : []
@@ -319,7 +321,7 @@ export function useSessionSubagentActions(
                 sessionIds: childSessionIds([entry]),
                 parentId: scope.sessionId,
               })
-            : settleRemoved([entry], false)
+            : settleRemoved([entry], verb)
         )
         .catch(error => {
           const fallback = SINGLE_FAILED[verb]({}, { locale });
@@ -350,9 +352,8 @@ export function useSessionSubagentActions(
             results.flatMap(result => (result.status === "done" ? [result.id] : []))
           );
           const done = eligible.filter(entry => doneKeys.has(entry.key));
-          const leaves = verb === "archive" || verb === "unarchive";
-          if (leaves) {
-            settleRemoved(done, false);
+          if (verb === "archive" || verb === "unarchive") {
+            settleRemoved(done, verb);
             onRemoved?.(done.map(entry => entry.key));
           } else if (verb === "mark-seen") {
             for (const computerId of new Set(eligible.map(entry => entry.scope.computerId)))

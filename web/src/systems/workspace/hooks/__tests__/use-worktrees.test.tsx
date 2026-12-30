@@ -1,9 +1,9 @@
 // Invariant: worktree creation forwards the active destination, and only aggregate creation
 // reports the daemon-returned owner. Owning layer: useCreateWorktree; no prior suite owns it.
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query";
 import { act, renderHook, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   aggregate: true,
@@ -40,7 +40,9 @@ vi.mock("@/systems/profiles", async importOriginal => ({
   }),
 }));
 
+import { workspaceKeys } from "../../lib/query-keys";
 import { buildWorktreeFixture } from "../../mocks/worktree-fixtures";
+import type { WorktreesResponse } from "../../types";
 import { useCreateWorktree, useDismissWorktree, useRemoveWorktree } from "../use-worktrees";
 
 function createWrapper(queryClient: QueryClient) {
@@ -100,6 +102,28 @@ describe("useCreateWorktree", () => {
       "marketing"
     );
     expect(mocks.notifyUser).not.toHaveBeenCalled();
+  });
+
+  it("Should end with the new row in the list while the list is read again", async () => {
+    const worktree = buildWorktreeFixture({ id: "wt_new" });
+    mocks.createWorktree.mockResolvedValue(worktree);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const queryKey = workspaceKeys.worktrees("ws_alpha");
+    queryClient.setQueryData<WorktreesResponse>(queryKey, { worktrees: [], discovered: [] });
+    const observer = new QueryObserver(queryClient, {
+      queryKey,
+      queryFn: () => new Promise<WorktreesResponse>(() => undefined),
+    });
+    onTestFinished(observer.subscribe(() => undefined));
+    const { result } = renderHook(() => useCreateWorktree("ws_alpha"), {
+      wrapper: createWrapper(queryClient),
+    });
+
+    await act(async () => {
+      await result.current.mutateAsync({ name: "campaign-review" });
+    });
+
+    expect(queryClient.getQueryData<WorktreesResponse>(queryKey)?.worktrees).toEqual([worktree]);
   });
 });
 

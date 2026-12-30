@@ -54,6 +54,8 @@ export interface ComputerEntry {
   loading: Promise<void> | null;
   /** The list needs a complete read after the current one, which may have missed a change. */
   dirty: boolean;
+  /** Complete reads that the computer answered. */
+  answers: number;
   /** Start of the last complete read, in milliseconds. */
   readAt: number;
   pending: PendingChanges;
@@ -94,6 +96,7 @@ export function computerEntry(
     failed: false,
     loading: null,
     dirty: false,
+    answers: 0,
     readAt: 0,
     pending: nothingPending(),
     watch: null,

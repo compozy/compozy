@@ -1,24 +1,30 @@
 import type { QueryClient } from "@tanstack/react-query";
 
-import type { SessionPayload, SessionStopResult } from "../types";
-import { patchCatalogRows, patchSessionReads } from "./session-catalog-patch";
+import type { SessionStopResult } from "../types";
+import { cachedCatalogRows, cachedFamilyIds } from "./session-catalog-patch";
+import { settleSessionChange } from "./session-change-settle";
 import type { SettledSessionChange } from "./session-departure-settle";
-import { cancelCatalogReads, rereadSessionMutationQueries } from "./session-query-invalidation";
 
 /**
  * Shows the state that the daemon answered to a stop, then rereads. Without it, a list that takes
- * seconds to read offers Stop again for a session that already stops.
+ * seconds to read offers Stop again for a session that already stops. A stop with children shows
+ * the same state on each child that still ran.
  */
 export async function settleStoppedSession(
   queryClient: QueryClient,
-  { workspaceId, sessionIds, computerId }: SettledSessionChange,
-  { state }: SessionStopResult
+  { sessionIds, ...owner }: SettledSessionChange,
+  { state }: SessionStopResult,
+  includeChildren = false
 ): Promise<void> {
-  await cancelCatalogReads(queryClient, workspaceId, computerId);
+  const roots = new Set(sessionIds);
   const ids = new Set(sessionIds);
-  const change = (session: SessionPayload): SessionPayload =>
-    ids.has(session.id) && session.state !== state ? { ...session, state } : session;
-  patchCatalogRows(queryClient, computerId, change);
-  patchSessionReads(queryClient, computerId, change);
-  void rereadSessionMutationQueries(queryClient, workspaceId, sessionIds, computerId);
+  if (includeChildren) {
+    const rows = cachedCatalogRows(queryClient, owner.computerId);
+    for (const root of roots) for (const id of cachedFamilyIds(rows, root)) ids.add(id);
+  }
+  await settleSessionChange(queryClient, { ...owner, sessionIds: [...ids] }, session => {
+    if (session.state === state) return session;
+    if (session.state === "stopped" && !roots.has(session.id)) return session;
+    return { ...session, state };
+  });
 }

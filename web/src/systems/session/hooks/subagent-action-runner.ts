@@ -17,8 +17,13 @@ import {
 } from "../adapters/subagent-api";
 import { sessionKeys } from "../lib/query-keys";
 import { runSessionBatch, type SessionBatchResult } from "../lib/session-batch";
-import { invalidateWorkspaceSessionCatalog } from "../lib/session-query-invalidation";
+import { patchCatalogRows } from "../lib/session-catalog-patch";
+import {
+  cancelCatalogReads,
+  invalidateWorkspaceSessionCatalog,
+} from "../lib/session-query-invalidation";
 import { withdrawSessionSearches } from "../lib/session-search-removal";
+import { patchSubagentReads } from "../lib/subagent-cache-patch";
 import { applySubagentRemoved, type SubagentRoster } from "../lib/subagent-roster";
 import {
   getSubagentParentArchivedSkip,
@@ -66,12 +71,61 @@ export function runSubagentVerb(
   }
 }
 
+/** What a confirmed verb changed. The cache shows it before the rereads end. */
+export interface SettledSubagents {
+  /** The rows that the daemon deleted. */
+  removedIds?: ReadonlySet<string>;
+  /** The new archive time, or null after an unarchive. The child sessions leave their catalogs. */
+  archivedAt?: string | null;
+  title?: string;
+}
+
+function showSettledSubagents(
+  queryClient: QueryClient,
+  entries: readonly SubagentSelectionEntry[],
+  { removedIds, archivedAt, title }: SettledSubagents
+): void {
+  if (!removedIds?.size && archivedAt === undefined && title === undefined) return;
+  for (const computerId of new Set(entries.map(({ scope }) => scope.computerId))) {
+    const ids = new Set(
+      entries.flatMap(({ scope, subagent }) => (scope.computerId === computerId ? subagent.id : []))
+    );
+    patchSubagentReads(queryClient, computerId, row => {
+      if (!ids.has(row.id)) return row;
+      if (removedIds?.has(row.id)) return null;
+      return {
+        ...row,
+        ...(archivedAt === undefined ? {} : { archived_at: archivedAt }),
+        ...(title === undefined ? {} : { title }),
+      };
+    });
+  }
+}
+
+/** Takes the child sessions of archived, restored or deleted subagents out of the catalogs. */
+async function dropSubagentSessions(
+  queryClient: QueryClient,
+  entries: readonly SubagentSelectionEntry[],
+  computerId: SubagentActionScope["computerId"]
+): Promise<void> {
+  const ids = new Set(
+    entries.flatMap(({ scope, subagent }) =>
+      scope.computerId === computerId ? (subagent.child_session_id ?? []) : []
+    )
+  );
+  if (ids.size === 0) return;
+  await cancelCatalogReads(queryClient, undefined, computerId);
+  patchCatalogRows(queryClient, computerId, row => (ids.has(row.id) ? null : row));
+}
+
 /** Rereads every parent the entries belong to: its roster pages, branch, the catalogs and Needs you. */
 export function refreshSubagentParents(
   queryClient: QueryClient,
   entries: readonly SubagentSelectionEntry[],
-  removedIds: ReadonlySet<string> = new Set()
+  settled: SettledSubagents = {}
 ): void {
+  const { removedIds = new Set<string>(), archivedAt } = settled;
+  const leaves = removedIds.size > 0 || archivedAt !== undefined;
   const parents = new Map<string, SubagentActionScope>();
   for (const { scope } of entries) {
     parents.set(
@@ -96,9 +150,15 @@ export function refreshSubagentParents(
     }
     // The branch's pages share the list prefix, so one invalidation rereads both.
     void queryClient.invalidateQueries({ queryKey: keys.subagents(workspaceId, sessionId) });
-    void invalidateWorkspaceSessionCatalog(queryClient, workspaceId, computerId);
+    const dropped = leaves
+      ? dropSubagentSessions(queryClient, entries, computerId)
+      : Promise.resolve();
+    void dropped.then(() =>
+      invalidateWorkspaceSessionCatalog(queryClient, workspaceId, computerId)
+    );
     void queryClient.invalidateQueries({ queryKey: keys.attentionSummary() });
   }
+  showSettledSubagents(queryClient, entries, settled);
 }
 
 /**

@@ -44,11 +44,17 @@ export class SessionListReader {
     return this.start(entry, () => this.read(entry));
   }
 
-  /** Reads the whole list after the current read, which may have missed a change. */
-  async reload(entry: ComputerEntry): Promise<void> {
+  /**
+   * Reads the whole list after the current read, which may have missed a change. False when the
+   * computer did not answer, so the rows are still the old ones.
+   */
+  async reload(entry: ComputerEntry): Promise<boolean> {
     entry.labelsDue = true;
     await entry.loading;
-    if (this.host.has(entry)) await this.load(entry);
+    if (!this.host.has(entry)) return true;
+    const { answers } = entry;
+    await this.load(entry);
+    return entry.answers > answers;
   }
 
   /** Adds the page after the loaded ones. The changes of the loaded rows come by themselves. */
@@ -128,6 +134,7 @@ export class SessionListReader {
     entry.nextCursor = found.nextCursor;
     entry.moreActive = found.moreActive;
     entry.savedAt = new Date().toISOString();
+    entry.answers += 1;
     entry.failed = false;
     entry.settled = true;
     this.host.publish();

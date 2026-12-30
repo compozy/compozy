@@ -5747,6 +5747,7 @@ func TestSessionProcessHandlers(t *testing.T) {
 		{"Should finish an archive with stop after the caller disconnects", http.MethodPost, "/archive?stop=true"},
 		{"Should finish a restore after the caller disconnects", http.MethodPost, "/unarchive"},
 		{"Should finish a delete after the caller disconnects", http.MethodDelete, ""},
+		{"Should finish a clear after the caller disconnects", http.MethodPost, "/clear"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
@@ -5768,6 +5769,9 @@ func TestSessionProcessHandlers(t *testing.T) {
 			manager := &stubSessionManager{
 				ArchiveFn: changed, ArchiveWithStopFn: changed, UnarchiveFn: changed,
 				DeleteFn: func(ctx context.Context, _ string) error { return change(ctx) },
+				ClearFn: func(ctx context.Context, id string) (*session.Session, error) {
+					return newSession(id), change(ctx)
+				},
 			}
 			handlers := newTestHandlers(t, manager, stubObserver{}, newTestHomePaths(t))
 			request := httptest.NewRequestWithContext(

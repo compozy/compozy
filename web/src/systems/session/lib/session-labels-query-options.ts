@@ -17,8 +17,15 @@ import {
 } from "../adapters/session-labels-api";
 import { sessionKeys } from "./query-keys";
 import { REMOTE_SESSION_REFETCH_MS } from "./session-catalog-options";
-import type { SessionLabelCatalogResponse, SessionLabelPayload } from "./session-labels-types";
-import { invalidateWorkspaceSessionCatalog } from "./session-query-invalidation";
+import type {
+  SessionLabelCatalogResponse,
+  SessionLabelPayload,
+  SessionRootLabelsResponse,
+} from "./session-labels-types";
+import {
+  cancelCatalogReads,
+  invalidateWorkspaceSessionCatalog,
+} from "./session-query-invalidation";
 import { queryKeyHasScope } from "./session-query-policy";
 import { remoteCatalogRefetchInterval } from "./session-remote-catalog-live";
 
@@ -363,18 +370,24 @@ export async function invalidateSessionLabelCatalog(
   ]);
 }
 
-/** Invalidates root label reads and affected workspace/aggregate lists after a root label edit. */
-export async function invalidateSessionRootLabels(
+/**
+ * Puts the answer of a root label edit in the label reads, then rereads the workspace and aggregate
+ * lists. It does not wait for the lists, so the next edit does not wait either.
+ */
+export async function settleSessionRootLabels(
   queryClient: QueryClient,
   scope: SessionRootLabelsScope,
-  computerId: ComputerId = LOCAL_COMPUTER_ID
+  computerId: ComputerId,
+  confirmed: SessionRootLabelsResponse
 ): Promise<void> {
-  const keys = sessionKeys.forComputer(computerId);
-  await Promise.all([
-    queryClient.invalidateQueries(
-      { queryKey: keys.rootLabelsRoot(scope.workspaceId, scope.sessionId) },
-      { cancelRefetch: false }
-    ),
-    invalidateWorkspaceSessionCatalog(queryClient, scope.workspaceId, computerId),
-  ]);
+  const reads = {
+    queryKey: sessionKeys
+      .forComputer(computerId)
+      .rootLabelsRoot(scope.workspaceId, scope.sessionId),
+  };
+  await queryClient.cancelQueries(reads);
+  queryClient.setQueriesData(reads, confirmed);
+  void queryClient.invalidateQueries(reads);
+  await cancelCatalogReads(queryClient, scope.workspaceId, computerId);
+  void invalidateWorkspaceSessionCatalog(queryClient, scope.workspaceId, computerId);
 }

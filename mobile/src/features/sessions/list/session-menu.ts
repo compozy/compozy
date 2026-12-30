@@ -61,11 +61,13 @@ function changesOf(session: SessionSummary): ReadonlySet<SessionAction> {
   );
   allow(
     "mark-family-seen",
-    Boolean(
-      session.children?.needs_you ||
-      session.annotated?.needs_you ||
-      session.subagent_summary?.unseen
-    )
+    // The computer refuses the mark of an archived family.
+    !archived &&
+      Boolean(
+        session.children?.needs_you ||
+        session.annotated?.needs_you ||
+        session.subagent_summary?.unseen
+      )
   );
   // Only a top-level session has labels.
   allow("labels", listParentId(session) === null);

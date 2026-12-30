@@ -11,10 +11,12 @@ export function canMarkSeen(row: {
 }
 
 /**
- * Whether a session below this one has something to see. A family that is all seen offers no verb.
+ * Whether a session below this one has something to see. A family that is all seen offers no verb,
+ * and the daemon marks no family below an archived session.
  * `unseen` leaves out the provider's own subagents, because no mark can clear them.
  */
 export function familyNeedsYou(session: SessionPayload) {
+  if (session.archived_at) return false;
   return Boolean(
     session.children?.needs_you || session.annotated?.needs_you || session.subagent_summary?.unseen
   );

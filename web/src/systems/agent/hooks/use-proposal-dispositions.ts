@@ -70,24 +70,21 @@ export function proposalDispositionFailure(error: unknown, locale: Locale = getL
   return { code, words };
 }
 
+/** Waits for the reports, which show the new state. The slower lists reread behind them. */
 function invalidateDispositionQueries(
   queryClient: QueryClient,
   instanceId: string,
   computerId: ComputerId
 ) {
-  invalidateAgentInstanceReads(queryClient, instanceId, computerId);
-  return Promise.all([
-    invalidateAgentInstances(queryClient, computerId),
-    queryClient.invalidateQueries({
-      queryKey: agentKeys.forComputer(computerId).instanceAway(instanceId),
-    }),
-    queryClient.invalidateQueries({
-      queryKey: computerQueryKey(computerId, "sessions", "list"),
-    }),
-    queryClient.invalidateQueries({
-      queryKey: computerQueryKey(computerId, "sessions", "attention-summary"),
-    }),
-  ]);
+  void invalidateAgentInstances(queryClient, computerId);
+  for (const queryKey of [
+    agentKeys.forComputer(computerId).instanceAway(instanceId),
+    computerQueryKey(computerId, "sessions", "list"),
+    computerQueryKey(computerId, "sessions", "attention-summary"),
+  ]) {
+    void queryClient.invalidateQueries({ queryKey });
+  }
+  return invalidateAgentInstanceReads(queryClient, instanceId, computerId);
 }
 
 /** Operator dismiss, snooze, and unsnooze mutations for pick-tracked action proposals. */

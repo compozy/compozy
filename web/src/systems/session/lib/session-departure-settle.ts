@@ -2,8 +2,9 @@ import type { QueryClient } from "@tanstack/react-query";
 
 import type { ComputerId } from "@/lib/computer-scope";
 
+import type { SessionPayload } from "../types";
 import { sessionDeparturesStore, sessionIsLeaving } from "../stores/session-departures-store";
-import { patchCatalogRows } from "./session-catalog-patch";
+import { patchCatalogRows, patchSessionReads } from "./session-catalog-patch";
 import {
   cancelCatalogReads,
   invalidateSessionMutationQueries,
@@ -18,13 +19,18 @@ export interface SettledSessionChange {
   computerId?: ComputerId;
 }
 
+interface SettledDeparture extends SettledSessionChange {
+  /** The answer for a single session. An open window shows it before the reread ends. */
+  confirmed?: SessionPayload;
+}
+
 /**
  * Ends a departure with the daemon's answer. A failure puts the rows back at once. After a success
  * the rows wait for a reread that started after the change, so no row flashes back.
  */
 export function settleSessionDeparture(
   queryClient: QueryClient,
-  { workspaceId, sessionIds, computerId }: SettledSessionChange,
+  { workspaceId, sessionIds, computerId, confirmed }: SettledDeparture,
   error: unknown,
   release: (() => void) | undefined
 ): void {
@@ -34,6 +40,13 @@ export function settleSessionDeparture(
       void invalidateSessionMutationQueries(queryClient, workspaceId, sessionId, computerId);
     }
     return;
+  }
+  if (confirmed) {
+    patchSessionReads(queryClient, computerId, session =>
+      session.id === confirmed.id && session.archived_at !== confirmed.archived_at
+        ? { ...session, archived_at: confirmed.archived_at }
+        : session
+    );
   }
   void rereadSessionMutationQueries(queryClient, workspaceId, sessionIds, computerId).finally(
     () => {

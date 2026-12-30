@@ -92,3 +92,13 @@ QA impact 2026-12-26 (#2595). Not walked.
 6. Use an earlier computer that refuses the roster. Confirm the transcript stays visible without errors or repeated requests.
 7. Select **Mark all seen** on a parent. Check the marked and pending counts.
 8. Repeat in Portuguese. Confirm the list, open session and desktop agree.
+
+### Confirmed changes stay
+
+1. On a computer with many sessions, stop, mark as seen, unarchive, rename and move a session to
+   Later. The row shows each result when the computer answers and does not go back to the old state.
+2. Repeat, and turn off the network of the computer after its answer. The row keeps the result until
+   the next good read.
+3. Open the menu of an archived session. It does not offer **Mark all seen**.
+
+Automated owners: `session-actions.test.tsx` and `sessions-list-store.test.ts`. Not walked.

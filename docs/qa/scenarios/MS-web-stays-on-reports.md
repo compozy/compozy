@@ -572,3 +572,9 @@ Focused automation: `agent-check-in-tool-calls.test.ts` (UT-011), `use-proposal-
 QA impact 2026-12-25 (visual polish): **Schedules & watches** on the Heartbeat page shows placeholders
 while the list loads, and "No schedules yet" only after an empty answer. An empty list has one
 **Add schedule** action, in its body. A list with schedules has it in the head. Not walked.
+
+QA impact 2026-12-30: the actions of an always-on agent show the answer of the daemon at once. While
+the session list takes seconds to read, dismiss and snooze a proposal, pause the agent, change its
+checks, its daily budget and its skill approval. Each control shows the new state and does not go
+back. Automated owners: `use-proposal-dispositions.test.tsx` and `use-agent-instances.test.tsx`.
+Not walked.

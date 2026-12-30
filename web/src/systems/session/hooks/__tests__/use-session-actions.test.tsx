@@ -2664,6 +2664,81 @@ describe("session actions", () => {
     await waitFor(() => expect(cachedRows(queryClient, listKey)[0]?.state).toBe("stopped"));
   });
 
+  // Invariant: a confirmed change shows in the cached lists before their slow reread ends.
+  // Owner: the mutation of each change.
+  describe("a list that takes long to read", () => {
+    const listKey = sessionKeys.list({ workspace_id: WORKSPACE_ID });
+    const parent: SessionPayload = { ...createdSession, id: "sess-parent", name: "Parent" };
+    const child: SessionPayload = {
+      ...createdSession,
+      id: "sess-child",
+      name: "Child",
+      tree_parent_session_id: parent.id,
+    };
+    /** The list has its rows. Each later read stays open. */
+    const slowList = (rows: SessionPayload[]) => {
+      const queryClient = actionClient();
+      queryClient.setQueryData(listKey, sessionListCache(rows));
+      const observer = new QueryObserver(queryClient, {
+        queryKey: listKey,
+        queryFn: () => new Promise<InfiniteData<SessionsResponse, unknown>>(() => undefined),
+      });
+      onTestFinished(observer.subscribe(() => undefined));
+      return queryClient;
+    };
+    const rowOf = (queryClient: QueryClient, id: string) =>
+      cachedRows(queryClient, listKey).find(row => row.id === id);
+
+    it("Should show the new name", async () => {
+      vi.mocked(renameSession).mockResolvedValue({ ...child, name: "Release review" });
+      const queryClient = slowList([parent, child]);
+      const { result } = renderHook(() => useRenameSession(), {
+        wrapper: createWrapper(queryClient),
+      });
+      await act(async () => {
+        await result.current.mutateAsync({ ...child, name: "Release review" });
+      });
+      expect(rowOf(queryClient, child.id)?.name).toBe("Release review");
+      expect(rowOf(queryClient, parent.id)?.name).toBe("Parent");
+    });
+
+    it("Should show the stop of the children only when the stop included them", async () => {
+      vi.mocked(stopSession).mockResolvedValue({
+        session_id: parent.id,
+        status: "stopped",
+        state: "stopped",
+        verified: true,
+        escalated: false,
+      });
+      const queryClient = slowList([parent, child]);
+      const { result } = renderHook(() => useStopSession(), {
+        wrapper: createWrapper(queryClient),
+      });
+      await act(async () => {
+        await result.current.mutateAsync(parent);
+      });
+      expect(rowOf(queryClient, parent.id)?.state).toBe("stopped");
+      expect(rowOf(queryClient, child.id)?.state).toBe("active");
+      await act(async () => {
+        await result.current.mutateAsync({ ...parent, includeChildren: true });
+      });
+      expect(rowOf(queryClient, child.id)?.state).toBe("stopped");
+    });
+
+    it("Should show a move under a parent and accept the next move", async () => {
+      vi.mocked(setSessionParent).mockResolvedValue(child);
+      const queryClient = slowList([parent, { ...child, tree_parent_session_id: undefined }]);
+      const { result } = renderHook(() => useSessionReparent(), {
+        wrapper: createWrapper(queryClient),
+      });
+      act(() => result.current.adopt(child, parent));
+      await waitFor(() =>
+        expect(rowOf(queryClient, child.id)?.tree_parent_session_id).toBe(parent.id)
+      );
+      await waitFor(() => expect(result.current.pending).toBe(false));
+    });
+  });
+
   // Invariant: a confirmed mark leaves nothing to mark in any cached read, before a slow reread
   // ends. Owner: the mark-seen mutations.
   describe("mark seen", () => {

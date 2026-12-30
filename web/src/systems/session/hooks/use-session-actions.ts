@@ -30,6 +30,7 @@ import {
   invalidateSessionMutationQueries,
   invalidateWorkspaceSessionCatalog,
 } from "../lib/session-query-invalidation";
+import { settleSessionChange } from "../lib/session-change-settle";
 import { settleSessionDeparture } from "../lib/session-departure-settle";
 import { settleStoppedSession } from "../lib/session-stop-settle";
 import { startSessionDeparture } from "../stores/session-departures-store";
@@ -83,19 +84,25 @@ export function useRenameSession() {
             computerId
           )
         : renameSession(sessionOwnerWorkspace(workspace_id, locale), id, profile_name, { name }),
-    onSuccess: (session, { computerId }) => {
-      const successWorkspaceId = sessionOwnerWorkspace(session.workspace_id, locale);
+    onSuccess: async (renamed, { id, workspace_id, computerId }) => {
       queryClient.setQueryData(
-        sessionKeys.forComputer(computerId).detail(successWorkspaceId, session.id),
-        withSessionComputer(session, computerId)
+        sessionKeys
+          .forComputer(computerId)
+          .detail(sessionOwnerWorkspace(renamed.workspace_id, locale), renamed.id),
+        withSessionComputer(renamed, computerId)
+      );
+      await settleSessionChange(
+        queryClient,
+        { workspaceId: sessionOwnerWorkspace(workspace_id, locale), sessionIds: [id], computerId },
+        session => ({ ...session, name: renamed.name })
       );
     },
-    onSettled: (_data, _error, variables) => {
+    onError: (_error, { id, workspace_id, computerId }) => {
       void invalidateSessionMutationQueries(
         queryClient,
-        sessionOwnerWorkspace(variables.workspace_id, locale),
-        variables.id,
-        variables.computerId
+        sessionOwnerWorkspace(workspace_id, locale),
+        id,
+        computerId
       );
     },
   });
@@ -207,11 +214,12 @@ export function useStopSession() {
           )
         : stopSession(sessionOwnerWorkspace(workspace_id, locale), id, profile_name, options);
     },
-    onSuccess: (result, { id, workspace_id, computerId }) =>
+    onSuccess: (result, { id, workspace_id, computerId, includeChildren }) =>
       settleStoppedSession(
         queryClient,
         { workspaceId: sessionOwnerWorkspace(workspace_id, locale), sessionIds: [id], computerId },
-        result
+        result,
+        includeChildren
       ),
     onError: (_error, { id, workspace_id, computerId }) => {
       void invalidateSessionMutationQueries(
@@ -310,10 +318,15 @@ export function useUnarchiveSession() {
           )
         : unarchiveSession(sessionOwnerWorkspace(workspace_id, locale), id, profile_name),
     onMutate: ({ id, computerId }) => startSessionDeparture("unarchive", [{ id }], computerId),
-    onSettled: (_data, error, { id, workspace_id, computerId }, release) =>
+    onSettled: (confirmed, error, { id, workspace_id, computerId }, release) =>
       settleSessionDeparture(
         queryClient,
-        { workspaceId: sessionOwnerWorkspace(workspace_id, locale), sessionIds: [id], computerId },
+        {
+          workspaceId: sessionOwnerWorkspace(workspace_id, locale),
+          sessionIds: [id],
+          computerId,
+          confirmed,
+        },
         error,
         release
       ),

@@ -2,7 +2,7 @@
  * Shows the result of Mark seen in the cache as soon as the daemon confirms it. The reads that
  * follow can take seconds. Until they end, a row must not ask for attention again.
  */
-import type { Query, QueryClient } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 
 import type { ComputerId } from "@/lib/computer-scope";
 
@@ -11,7 +11,7 @@ import { sessionKeys } from "./query-keys";
 import { recordCatalogChanges, recordCatalogSessions } from "./session-catalog-changes";
 import {
   cachedCatalogRows,
-  patchCachedQuery,
+  cachedFamilyIds,
   patchCatalogRows,
   patchSessionReads,
 } from "./session-catalog-patch";
@@ -19,6 +19,7 @@ import { sessionListParentId } from "./session-hierarchy";
 import { cancelCatalogReads, sessionCatalogScopes } from "./session-query-invalidation";
 import { canMarkSeen } from "./session-seen";
 import { invalidateSessionAttention } from "./session-seen-invalidation";
+import { patchSubagentReads, type CachedSubagent } from "./subagent-cache-patch";
 
 export interface SeenSessions {
   computerId?: ComputerId;
@@ -36,16 +37,6 @@ export interface SeenSessions {
 
 type ColumnCounts = NonNullable<SessionPayload["children"]>;
 type SubagentSummary = NonNullable<SessionPayload["subagent_summary"]>;
-
-function familyIds(rows: readonly SessionPayload[], rootId: string): Set<string> {
-  const ids = new Set([rootId]);
-  let known = 0;
-  while (known < ids.size) {
-    known = ids.size;
-    for (const row of rows) if (ids.has(sessionListParentId(row))) ids.add(row.id);
-  }
-  return ids;
-}
 
 /** The daemon answers a batch with counts only, so the row shows what a seen signal leaves. */
 function seenRow(row: SessionPayload): SessionPayload {
@@ -105,16 +96,7 @@ function withFewerPending(row: SessionPayload, seenChildren: number): SessionPay
   return { ...row, children };
 }
 
-interface SubagentRow {
-  child_session_id?: string | null;
-  status?: string;
-  failure_seen?: boolean;
-  attention_dismissible?: boolean;
-  attention_acknowledgeable?: boolean;
-  attention_acknowledged?: boolean;
-}
-
-function seenSubagent<T extends SubagentRow>(row: T, ids: ReadonlySet<string>): T {
+function seenSubagent(row: CachedSubagent, ids: ReadonlySet<string>): CachedSubagent {
   if (!row.child_session_id || !ids.has(row.child_session_id) || !canMarkSeen(row)) return row;
   return {
     ...row,
@@ -125,51 +107,17 @@ function seenSubagent<T extends SubagentRow>(row: T, ids: ReadonlySet<string>): 
   };
 }
 
-/** The roster has `rows`, its poll has `subagents`, and the paged lists have pages of them. */
-function seenSubagentData(data: unknown, ids: ReadonlySet<string>): unknown {
-  if (typeof data !== "object" || data === null) return data;
-  for (const field of ["rows", "subagents"] as const) {
-    const rows = (data as Record<string, unknown>)[field];
-    if (!Array.isArray(rows)) continue;
-    const next = (rows as SubagentRow[]).map(row => seenSubagent(row, ids));
-    return next.some((row, index) => row !== rows[index]) ? { ...data, [field]: next } : data;
-  }
-  const { pages } = data as { pages?: unknown };
-  if (!Array.isArray(pages)) return data;
-  const next = pages.map(page => seenSubagentData(page, ids));
-  return next.some((page, index) => page !== pages[index]) ? { ...data, pages: next } : data;
-}
-
-const SUBAGENT_READS: ReadonlySet<unknown> = new Set([
-  "subagents",
-  "subagent-roster",
-  "subagent-roster-poll",
-]);
-
-function patchSubagentReads(
-  client: QueryClient,
-  computerId: ComputerId | undefined,
-  ids: ReadonlySet<string>
-): void {
-  const { all } = sessionKeys.forComputer(computerId);
-  // The resource name follows the four segments of the session.
-  const isSubagentRead = (query: Query) => SUBAGENT_READS.has(query.queryKey[all.length + 4]);
-  for (const query of client.getQueryCache().findAll({ queryKey: all })) {
-    if (isSubagentRead(query)) patchCachedQuery(client, query, data => seenSubagentData(data, ids));
-  }
-}
-
 /** Without the names of the sessions, only a read of the whole catalog finds the change. */
 function recordSeen(
   client: QueryClient,
-  { computerId, workspaceId, familyOf }: SeenSessions,
+  { computerId, workspaceId, familyOf, sessionIds }: SeenSessions,
   ids: ReadonlySet<string>
 ): void {
   const scopes =
     workspaceId === undefined
       ? [sessionKeys.forComputer(computerId).lists()]
       : sessionCatalogScopes(workspaceId, computerId);
-  if (familyOf === undefined) {
+  if (familyOf === undefined && sessionIds.length > 0) {
     recordCatalogSessions(client, scopes, [...ids]);
     return;
   }
@@ -189,7 +137,8 @@ export async function settleSessionsSeen(client: QueryClient, seen: SeenSessions
   await cancelCatalogReads(client, workspaceId, computerId);
   const rows = new Map(cachedCatalogRows(client, computerId).map(row => [row.id, row]));
   const ids = new Set(seen.sessionIds);
-  if (familyOf !== undefined) for (const id of familyIds([...rows.values()], familyOf)) ids.add(id);
+  if (familyOf !== undefined)
+    for (const id of cachedFamilyIds([...rows.values()], familyOf)) ids.add(id);
   for (const id of failedIds ?? []) ids.delete(id);
 
   const seenChildren = new Map<string, number>();
@@ -208,7 +157,7 @@ export async function settleSessionsSeen(client: QueryClient, seen: SeenSessions
   };
   patchCatalogRows(client, computerId, change);
   patchSessionReads(client, computerId, change);
-  patchSubagentReads(client, computerId, ids);
+  patchSubagentReads(client, computerId, row => seenSubagent(row, ids));
 
   recordSeen(
     client,

@@ -6,7 +6,10 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 )
+
+const unregisterFinishTimeout = 5 * time.Minute
 
 var errUnregisterCoordinatorClosed = errors.New("workspace: unregister coordinator is closed")
 
@@ -112,7 +115,10 @@ func (r *Resolver) unregisterWorkspace(ctx context.Context, workspaceID string) 
 	}
 	r.clearMissingRoot(workspaceID, false, "")
 	r.Invalidate(workspaceID)
-	return r.finishUnregister(ctx, finalization)
+	// The staged deletion is durable. A caller that leaves now must not strand it.
+	finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), unregisterFinishTimeout)
+	defer cancel()
+	return r.finishUnregister(finishCtx, finalization)
 }
 
 func (r *Resolver) recoverUnregister(

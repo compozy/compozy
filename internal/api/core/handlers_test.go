@@ -1509,6 +1509,21 @@ func TestBaseHandlersSessionEndpoints(t *testing.T) {
 		if response.Code != http.StatusOK || batch.writes != 2 {
 			t.Fatalf("single opt-in: %d %s writes %d", response.Code, response.Body, batch.writes)
 		}
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		var markErrs []error
+		batch.onMark = func(ctx context.Context) {
+			cancel()
+			markErrs = append(markErrs, ctx.Err())
+		}
+		fixture.Engine.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(
+			ctx, http.MethodPost, "/sessions/mark-seen",
+			strings.NewReader(`{"all_workspaces":true,"acknowledge_blockers":true}`),
+		))
+		if len(markErrs) == 0 || errors.Join(markErrs...) != nil || batch.writes != 3 {
+			t.Fatalf("disconnected batch marks = %v writes %d", markErrs, batch.writes)
+		}
 	})
 	t.Run("Should mark Needs you as seen and refuse a session waiting on an answer", func(t *testing.T) {
 		previous := fixture.Handlers.Sessions
@@ -9403,6 +9418,7 @@ func (s sessionProfileServiceStub) ListIdentities(ctx context.Context) ([]profil
 type batchSeenManager struct {
 	laterHandlerSessionManager
 	writes int
+	onMark func(context.Context)
 }
 
 func (s *batchSeenManager) AttentionTargets(
@@ -9424,6 +9440,9 @@ func (s *batchSeenManager) MarkAttentionSeenWithOptions(
 	id string,
 	opts session.AttentionSeenOptions,
 ) (*session.Info, error) {
+	if s.onMark != nil {
+		s.onMark(ctx)
+	}
 	if !opts.AcknowledgeBlockers || opts.Expected != nil && opts.Expected.ID != id {
 		return nil, errors.New("unexpected attention options")
 	}

@@ -16,10 +16,14 @@ import (
 // stops a complete tree first, so it can take minutes on a busy computer.
 const sessionChangeTimeout = 5 * time.Minute
 
-// sessionChangeContext keeps an accepted archive, restore or delete running after its
-// client disconnects. A closed window must not leave the session half changed.
+// sessionChangeContext keeps an accepted session or agent change running after its client
+// disconnects. A closed window must not leave the change half done.
 func sessionChangeContext(c *gin.Context) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.WithoutCancel(c.Request.Context()), sessionChangeTimeout)
+	return acceptedChangeContext(c, sessionChangeTimeout)
+}
+
+func acceptedChangeContext(c *gin.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(c.Request.Context()), timeout)
 }
 
 // ArchiveSession removes one session from default catalog listings. A live

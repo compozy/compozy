@@ -24,6 +24,7 @@ import { formatReturnTime, laterPresetTime } from "../session-later-times";
 import { sessionMenu, sessionSwipes } from "../session-menu";
 import { sessionNoticeStoreFor } from "../session-notice-store";
 import { sessionKey } from "../session-threads";
+import { sessionsListStoreFor } from "../sessions-list-store";
 import { useSessionActions } from "../use-session-actions";
 
 const mockLock = { available: true, confirm: jest.fn(async () => true) };
@@ -115,6 +116,7 @@ describe("sessionMenu", () => {
     expect(actions(item, false)).not.toContain("mark-family-seen");
     const seen = { ...item, children: { ...item.children!, needs_you: 0 } };
     expect(actions(seen)).not.toContain("mark-family-seen");
+    expect(actions({ ...item, archived_at: minutesAgo(1) })).not.toContain("mark-family-seen");
   });
   it("Should leave only the verbs of the phone while the computer is offline", () => {
     const [refund] = fixtureStudioSessions;
@@ -201,6 +203,47 @@ describe("useSessionActions", () => {
     await expect(done).resolves.toBe(false);
     expect(changes().size).toBe(0);
     expect(alert).toHaveBeenCalledWith("Couldn't pin the session", "The disk is full.");
+  });
+
+  it("Should show the confirmed state until the computer answers a read", async () => {
+    let answerRead: () => void = () => undefined;
+    const read = new Promise<boolean>(resolve => {
+      answerRead = () => resolve(true);
+    });
+    const waiting = session({
+      state: "active",
+      badge: "needs-attention",
+      turn_running: true,
+      attention_dismissible: true,
+    });
+    const verbs = [
+      { verb: "stop", shown: { state: "stopped", badge: "stopped", turn_running: false } },
+      { verb: "mark-seen", shown: { badge: "idle", attention_dismissible: false } },
+      { verb: "resume", shown: { later: undefined } },
+      { verb: "unarchive", shown: { archived_at: undefined } },
+    ] as const;
+    const { api, run, changes } = await setup({
+      stop: jest.fn(async () => undefined),
+      markSeen: jest.fn(async () => undefined),
+      resumeFromLater: jest.fn(async () => session()),
+    });
+    jest
+      .spyOn(sessionsListStoreFor(api as unknown as SessionsApi), "refreshComputer")
+      .mockReturnValue(read);
+    const targets = verbs.map(({ verb }) => ({ ...ref, sessionId: `ses_${verb}` }));
+    const done = verbs.map(({ verb }, index) =>
+      run(verb, { ref: targets[index]!, session: waiting })
+    );
+    await act(async () => undefined);
+
+    verbs.forEach(({ shown }, index) => {
+      const change = changes().get(sessionKey(targets[index]!));
+      if (change?.kind !== "changed") throw new Error("The row does not show the change.");
+      expect(change.draw(waiting)).toMatchObject(shown);
+    });
+    answerRead();
+    await expect(Promise.all(done)).resolves.toEqual([true, true, true, true]);
+    expect(changes().size).toBe(0);
   });
 
   it("Should keep the reason of the computer, and ask for another try without one", () => {

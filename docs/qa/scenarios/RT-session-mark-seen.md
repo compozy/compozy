@@ -104,3 +104,13 @@ Repeat mark-seen and require no duplicate event/hook or creator wake, including 
 notify_creator enabled and a return from Later. The existing Manager dismissal/ordering suite
 executes these SQLite schedules with an injected store read failure. The response still reports
 the read error; CI owns the broader transport/extension journey.
+
+## Always-on agents (2026-12-30)
+
+1. Leave a proposal without an answer, or pause an always-on agent. Its row, avatar and card stay in
+   **Needs you** and do not offer **Mark seen**, because the mark does not clear these causes.
+2. Make a check-in fail. **Mark seen** shows and clears the failure.
+3. Archive a session that has a child in **Needs you**. The menu of the archived session does not
+   offer **Mark all seen**.
+
+Automated owner: `internal/store/globaldb/global_db_instances_test.go`. Not walked.

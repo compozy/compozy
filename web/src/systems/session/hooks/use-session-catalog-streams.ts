@@ -243,7 +243,7 @@ function openSessionCatalogStream(
     const payload = parseNamedEvent<AgentInstanceWirePayload>(event, ["id", "agent_name", "state"]);
     if (payload) {
       applyAgentInstanceUpdate(queryClient, payload);
-      invalidateAgentInstanceReads(queryClient, payload.id);
+      void invalidateAgentInstanceReads(queryClient, payload.id);
       reconciler.wake(payload.workspace_id || undefined, instanceCatalogChange(payload));
     } else {
       void invalidateAgentInstances(queryClient);

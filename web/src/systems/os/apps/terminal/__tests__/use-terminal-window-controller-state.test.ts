@@ -12,7 +12,7 @@
 // when another window's read is still fresh; a window that names its terminal forces no read.
 
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query";
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -367,6 +367,44 @@ describe("terminal creation scope", () => {
       }
     }
   );
+
+  // Invariant: a slow read of the terminal list does not hold back the terminal of the window.
+  it("Should list the new terminal and end while the list is read again", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const scope = terminalScope("ws-atlas", "work");
+    const catalogKey = terminalKeys.catalog(scope.key);
+    client.setQueryData(catalogKey, []);
+    const observer = new QueryObserver(client, {
+      queryKey: catalogKey,
+      queryFn: () => new Promise<never>(() => undefined),
+    });
+    const stop = observer.subscribe(() => undefined);
+    vi.mocked(createTerminal).mockResolvedValue(DEV_SERVER_TERMINAL);
+    const { result, unmount } = renderHook(
+      () =>
+        useTerminalWindowCreation({
+          windowId: "w-slow-list",
+          workspaceId: "ws-atlas",
+          catalogScope: scope,
+          destinationScope: scope,
+          coordinator: { userRetarget: vi.fn() } as unknown as RoutingCoordinator,
+        }),
+      {
+        wrapper: ({ children }: { children: ReactNode }) =>
+          createElement(QueryClientProvider, { client }, children),
+      }
+    );
+    try {
+      await act(async () => {
+        await result.current.mutateAsync({ id: "client:web", attachmentToken: "viewer-token" });
+      });
+      expect(client.getQueryData(catalogKey)).toEqual([DEV_SERVER_TERMINAL]);
+    } finally {
+      unmount();
+      stop();
+      client.clear();
+    }
+  });
 
   // Invariant (#1606): the tab New opens for a worktree creates its terminal in that worktree,
   // and a worktree the daemon refused falls back to the project root on the next create.

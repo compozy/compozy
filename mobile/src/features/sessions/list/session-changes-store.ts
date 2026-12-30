@@ -8,7 +8,9 @@ export type SessionChange =
   | { kind: "pinned"; at: string | null }
   /** The row leaves, but a listed child keeps its parent, as the computer reports it. */
   | { kind: "archived"; at: string }
-  | { kind: "deleted" };
+  | { kind: "deleted" }
+  /** The row stays and shows other values. */
+  | { kind: "changed"; draw: (session: SessionSummary) => SessionSummary };
 
 export type SessionChanges = ReadonlyMap<string, SessionChange>;
 
@@ -45,6 +47,33 @@ export class SessionChangesStore {
   }
 }
 
+/** The rows of one computer. A parent that only gives context to its children is an ancestor. */
+interface ComputerRows {
+  sessions: SessionSummary[];
+  ancestors: SessionSummary[];
+}
+
+/** The rows with their changes. Null when no row changes. */
+export function changedRows(
+  { sessions, ancestors }: ComputerRows,
+  changeOf: (session: SessionSummary) => SessionChange | undefined
+): ComputerRows | null {
+  if (![...sessions, ...ancestors].some(changeOf)) return null;
+  const drawn = (session: SessionSummary) => {
+    const change = changeOf(session);
+    return change?.kind === "changed" ? change.draw(session) : session;
+  };
+  const listed: SessionSummary[] = [];
+  const parents = ancestors.filter(session => changeOf(session)?.kind !== "deleted").map(drawn);
+  for (const session of sessions) {
+    const change = changeOf(session);
+    if (change?.kind === "pinned") listed.push({ ...session, pinned_at: change.at });
+    else if (change?.kind === "archived") parents.push({ ...session, archived_at: change.at });
+    else if (change?.kind !== "deleted") listed.push(drawn(session));
+  }
+  return { sessions: listed, ancestors: parents };
+}
+
 /** Draws the open changes over the sessions that the computers sent. */
 export function withChanges(
   computers: readonly ComputerSessions[],
@@ -53,18 +82,11 @@ export function withChanges(
   if (changes.size === 0) return computers;
   return computers.map(entry => {
     const computerId = entry.computer.computer.id;
-    const changeOf = ({ id }: SessionSummary) => changes.get(`${computerId}:${id}`);
     const { sessions, ancestors = [] } = entry;
-    if (![...sessions, ...ancestors].some(changeOf)) return entry;
-    const listed: SessionSummary[] = [];
-    const parents = ancestors.filter(session => changeOf(session)?.kind !== "deleted");
-    for (const session of sessions) {
-      const change = changeOf(session);
-      if (!change) listed.push(session);
-      else if (change.kind === "pinned") listed.push({ ...session, pinned_at: change.at });
-      else if (change.kind === "archived") parents.push({ ...session, archived_at: change.at });
-    }
-    return { ...entry, sessions: listed, ancestors: parents };
+    const rows = changedRows({ sessions, ancestors }, ({ id }) =>
+      changes.get(`${computerId}:${id}`)
+    );
+    return rows ? { ...entry, ...rows } : entry;
   });
 }
 

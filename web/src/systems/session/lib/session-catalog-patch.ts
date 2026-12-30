@@ -9,6 +9,7 @@ import type { ComputerId } from "@/lib/computer-scope";
 import type { SessionListFilters, SessionPayload } from "../types";
 import { sessionKeys } from "./query-keys";
 import { catalogRows, mapCatalogRows } from "./session-catalog-sharing";
+import { sessionListParentId } from "./session-hierarchy";
 import { queryKeyHasScope } from "./session-query-policy";
 
 /** The filters of a query that holds session rows. */
@@ -40,6 +41,17 @@ function catalogQueries(client: QueryClient, computerId?: ComputerId): Query[] {
 /** Every session row that the catalogs of one computer hold. */
 export function cachedCatalogRows(client: QueryClient, computerId?: ComputerId): SessionPayload[] {
   return catalogQueries(client, computerId).flatMap(query => catalogRows(query.state.data));
+}
+
+/** The root and every session below it in the cached rows. */
+export function cachedFamilyIds(rows: readonly SessionPayload[], rootId: string): Set<string> {
+  const ids = new Set([rootId]);
+  let known = 0;
+  while (known < ids.size) {
+    known = ids.size;
+    for (const row of rows) if (ids.has(sessionListParentId(row))) ids.add(row.id);
+  }
+  return ids;
 }
 
 /**
