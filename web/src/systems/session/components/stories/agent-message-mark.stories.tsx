@@ -168,10 +168,10 @@ export const AllStates: Story = {
   render: () => <MarkStatesGallery />,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    expect(canvas.getByText("1 message")).toBeInTheDocument();
-    expect(canvas.getByText("+2 · 12 messages")).toBeInTheDocument();
-    expect(canvas.getByText("1 not sent")).toBeInTheDocument();
-    expect(
+    await expect(canvas.getByText("1 message")).toBeInTheDocument();
+    await expect(canvas.getByText("+2 · 12 messages")).toBeInTheDocument();
+    await expect(canvas.getByText("1 not sent")).toBeInTheDocument();
+    await expect(
       canvas.getByRole("button", { name: "a deleted session, 2 messages" })
     ).toBeInTheDocument();
   },
@@ -215,11 +215,11 @@ export const InteractiveToggle: Story = {
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
     const countButton = canvas.getByTestId("agent-message-count");
-    expect(countButton).toHaveAttribute("aria-expanded", "false");
+    await expect(countButton).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(countButton);
-    expect(countButton).toHaveAttribute("aria-expanded", "true");
-    expect(args.onToggle).toHaveBeenCalledTimes(1);
+    await expect(countButton).toHaveAttribute("aria-expanded", "true");
+    await expect(args.onToggle).toHaveBeenCalledTimes(1);
     await userEvent.click(canvas.getByRole("button", { name: "Billing reviewer, 2 messages" }));
-    expect(args.onSelectFace).toHaveBeenCalledWith("item-2");
+    await expect(args.onSelectFace).toHaveBeenCalledWith("item-2");
   },
 };
