@@ -144,8 +144,10 @@ On Windows, the app verifies the installer signature before installation. The ap
 automatically after installation.
 Windows standalone CLI archives retain their existing manual replacement path.
 
-On Linux, the AppImage, `.deb` and Arch `.pacman` installs update in the app. Each install receives
-the package of its own type from the release. A `.deb` or `.pacman` update asks for your system
+On Linux, the AppImage and `.deb` installs update in the app, and Arch `.pacman` installs will
+once the release publishes the `.pacman` package
+([#2685](https://github.com/compozy/compozy/pull/2685)). Each install receives the package of its
+own type from the release. A `.deb` or `.pacman` update asks for your system
 password before it installs the package, then restarts the app. If you dismiss the prompt, or no
 password prompt can open, the app stays open on its current version and Settings shows the command
 to install the update manually (`sudo apt install ./CompozyOS-<version>-linux-x64.deb` or

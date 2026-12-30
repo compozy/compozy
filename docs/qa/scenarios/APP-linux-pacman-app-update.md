@@ -16,7 +16,9 @@ last_report:
 overlaps: APP-linux-deb-app-update; APP-linux-package-update-denied-prompt
 ---
 
-Pending compozy/compozy#2685, which publishes `CompozyOS-<version>-linux-x64.pacman`.
+Pending compozy/compozy#2685: no release publishes `CompozyOS-<version>-linux-x64.pacman` yet
+(the desktop build targets are the AppImage and the `.deb`). Do not walk this scenario until a
+release built after #2685 carries that asset.
 Until a release carries that asset, a pacman install fails the plan with "does not publish
 CompozyOS-<version>-linux-x64.pacman" by design (US-002.EC-1).
 
