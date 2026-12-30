@@ -718,6 +718,7 @@ func TestToolApprovalBridgeRoutesAllowAndRejectOutcomes(t *testing.T) {
 			new(toolspkg.CallRequest{
 				ToolID:      view.Descriptor.ID,
 				ToolCallID:  "call-1",
+				TurnID:      "turn-origin",
 				SessionID:   "sess-1",
 				WorkspaceID: "ws-1",
 				AgentName:   "codex",
@@ -734,6 +735,9 @@ func TestToolApprovalBridgeRoutesAllowAndRejectOutcomes(t *testing.T) {
 		}
 		if got := approvalMetaString(t, request.Meta, acp.PermissionRequestIDMetaKey); got != "call-1" {
 			t.Fatalf("permission request ID metadata = %#v, want call-1", got)
+		}
+		if got := approvalMetaString(t, request.Meta, acp.PermissionTurnIDMetaKey); got != "turn-origin" {
+			t.Fatalf("permission turn = %q, want turn-origin", got)
 		}
 		if got, want := len(request.Options), 4; got != want {
 			t.Fatalf("permission options = %#v, want %d options", request.Options, want)

@@ -204,8 +204,9 @@ func newPermissionEvent(
 }
 
 func (p *AgentProcess) deliverPermissionEvent(event AgentEvent) {
-	// Prompt delivery owns transcript ordering while its channel remains open.
-	delivered := p.emitPromptEvent(event)
+	// A replacement prompt must never receive a previous turn's decision.
+	active := p.currentPrompt()
+	delivered := active != nil && active.turnID == event.TurnID && p.emitToPrompt(active, event)
 	if p.permissionEventHandler != nil {
 		p.permissionEventHandler(event, delivered)
 	}

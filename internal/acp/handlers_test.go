@@ -1188,6 +1188,54 @@ func TestHandleInboundPermissionRequestHonorsApproveAllWithToolGateway(t *testin
 
 func TestEmitPermissionEvent(t *testing.T) {
 	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		origin   string
+		provider bool
+	}{
+		{name: "Should keep a late approval on the original turn", origin: "turn-ended"},
+		{name: "Should isolate an approval without a known origin"},
+		{name: "Should ignore a turn ID from provider metadata", origin: "turn-forged", provider: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
+			active, err := proc.beginPrompt(t.Context(), "turn-new", 4)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer proc.endPrompt(active)
+			var receipt AgentEvent
+			var delivered bool
+			proc.permissionEventHandler = func(event AgentEvent, accepted bool) {
+				receipt, delivered = event, accepted
+			}
+			request := RequestPermissionRequest{
+				SessionId: "sess-direct",
+				Meta:      mustSDKMeta(t, map[string]any{PermissionTurnIDMetaKey: tc.origin}),
+				ToolCall:  acpsdk.ToolCallUpdate{ToolCallId: "call", Kind: acpsdk.PatchSet(acpsdk.ToolKindEdit)},
+				Options: []acpsdk.PermissionOption{
+					{OptionId: "allow", Name: "Allow", Kind: acpsdk.PermissionOptionKindAllowOnce},
+				},
+			}
+			if tc.provider {
+				_, err = proc.handleRequestPermission(t.Context(), request)
+			} else {
+				_, err = proc.RequestPermission(t.Context(), request)
+			}
+			if err != nil || receipt.Decision != string(decisionAllowOnce) || delivered != tc.provider {
+				t.Fatalf("receipt = %+v, delivered = %v, error = %v", receipt, delivered, err)
+			}
+			if tc.provider {
+				if receipt.TurnID != active.turnID {
+					t.Fatalf("provider receipt turn = %q", receipt.TurnID)
+				}
+			} else if receipt.TurnID == "" || receipt.TurnID == active.turnID ||
+				(tc.origin != "" && receipt.TurnID != tc.origin) {
+				t.Fatalf("late receipt turn = %q, original turn = %q", receipt.TurnID, tc.origin)
+			}
+		})
+	}
 	t.Run("Should report whether the prompt accepted a permission event", func(t *testing.T) {
 		t.Parallel()
 		proc := newDirectProcess(t, compozyconfig.PermissionModeDenyAll)

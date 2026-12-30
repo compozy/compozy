@@ -8,7 +8,6 @@ import (
 
 	commandpkg "github.com/compozy/compozy/internal/command"
 	"github.com/compozy/compozy/internal/store"
-	"github.com/compozy/compozy/internal/transcript"
 )
 
 func (m *Manager) submitAdmittedSteerCommand(
@@ -370,17 +369,12 @@ func (m *Manager) enqueueAdmittedBusyPrompt(
 	if err != nil {
 		return SendPromptResult{}, err
 	}
+	turnID := session.CurrentTurnID()
 	admission, entry, position, created, err := m.inputQueue.EnqueueAdmitted(
-		ctx, admissionReq, generation, session.CurrentTurnID(), supersede,
+		ctx, admissionReq, generation, turnID, supersede,
 	)
 	if err != nil {
-		if errors.Is(err, store.ErrSessionInputQueueFull) {
-			m.emitTranscriptMarker(
-				ctx, session, session.CurrentTurnID(), transcript.MarkerPromptDropped,
-				"Queued input rejected because the session input queue is full.",
-				map[string]any{promptEvidenceQueueGenerationKey: generation, "queue_cap": m.busyInput.QueueCap},
-			)
-		}
+		m.emitQueueFullMarker(ctx, session, turnID, generation, err)
 		return SendPromptResult{}, err
 	}
 	m.onMoveDurableInput(ctx, admission, created)
@@ -388,11 +382,7 @@ func (m *Manager) enqueueAdmittedBusyPrompt(
 		m.observeQueuedToolGrants(ctx, session, &admission, admissionReq.ToolGrantPlan)
 		m.queuedTurnLinks.remember(ctx, entry.ID)
 		m.settleSupersededQueuedInputs(ctx, session, &entry)
-		m.emitTranscriptMarker(
-			ctx, session, session.CurrentTurnID(), transcript.MarkerPromptQueued,
-			"Input queued while the session is busy.",
-			queueEntryEvidence(entry.ID, entry.SessionGeneration, entry.Status, entry.Mode, position),
-		)
+		m.emitQueuedMarker(ctx, session, entry, position)
 	}
 	result, err := sendPromptResultFromAdmission(admission)
 	if err != nil {

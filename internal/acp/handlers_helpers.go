@@ -2,6 +2,7 @@ package acp
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -162,6 +163,27 @@ func (p *AgentProcess) activeTraceContext() (string, trace.SpanContext) {
 		return "", trace.SpanContext{}
 	}
 	return active.turnID, active.traceCtx
+}
+
+func (p *AgentProcess) permissionTraceContext(
+	request RequestPermissionRequest,
+	actor string,
+) (string, trace.SpanContext) {
+	turnID, span := p.activeTraceContext()
+	if _, bound := request.Meta[PermissionTurnIDMetaKey]; bound && actor == permissionActorSystem {
+		var origin string
+		if request.Meta.Get(PermissionTurnIDMetaKey, &origin) != nil {
+			origin = ""
+		}
+		if origin = strings.TrimSpace(origin); origin != turnID {
+			turnID, span = origin, trace.SpanContext{}
+		}
+	}
+	if turnID == "" {
+		// Keep both permission events together without borrowing a prompt's identity.
+		return "permission:" + rand.Text(), trace.SpanContext{}
+	}
+	return turnID, span
 }
 
 func (p *AgentProcess) activeRunIdentity() (string, int64) {
