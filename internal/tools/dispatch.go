@@ -32,7 +32,7 @@ func (r *RuntimeRegistry) dispatch(
 	if callErr != nil {
 		return ToolResult{}, callErr
 	}
-	ctx, _ = withCallScopeAccess(ctx)
+	ctx = withCallScopeAccess(ctx)
 	handlerCtx := ctx
 	ctx = r.ReadContext(EnsureProjectionListings(ctx))
 	if r.useCachedMCPForDispatch(req.ToolID) {

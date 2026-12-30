@@ -287,9 +287,10 @@ func (n *daemonNativeTools) heldBrowserActor(
 		return browser.Actor{}, browserSessionDenied()
 	}
 	run, err := held.identity(info)
-	if err != nil {
+	generation := run.Generation
+	if err != nil || generation <= 0 {
 		return browser.Actor{}, browserSessionDenied()
 	}
-	a.Kind, a.ID, a.RunID, a.RunGeneration = browser.ActorAgent, run.SessionID, run.RunID, uint64(run.Generation)
+	a.Kind, a.ID, a.RunID, a.RunGeneration = browser.ActorAgent, run.SessionID, run.RunID, uint64(generation)
 	return a, nil
 }

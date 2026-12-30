@@ -22,7 +22,7 @@ func (r *RuntimeRegistry) AuthorizeHeldInput(
 	d Descriptor,
 	call *CallRequest,
 ) (context.Context, error) {
-	ctx, _ = withCallScopeAccess(ctx)
+	ctx = withCallScopeAccess(ctx)
 	req, err := splitComputerInput(*call)
 	if err != nil {
 		return ctx, err

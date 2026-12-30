@@ -24,8 +24,8 @@ func withHeldNativeRun(ctx context.Context, scope tools.Scope, call tools.CallRe
 }
 
 func heldRunFor(ctx context.Context, req *tools.CallRequest) *heldNativeRun {
-	held, _ := ctx.Value(heldRunKey{}).(*heldNativeRun)
-	if held == nil || held.approval == "" || held.tool != req.ToolID || held.approval != req.CorrelationID ||
+	held, ok := ctx.Value(heldRunKey{}).(*heldNativeRun)
+	if !ok || held == nil || held.approval == "" || held.tool != req.ToolID || held.approval != req.CorrelationID ||
 		held.sessionID != req.SessionID || held.turn != req.TurnID || held.run != req.RunID ||
 		held.generation != req.Generation || held.agent != req.AgentName {
 		return nil
