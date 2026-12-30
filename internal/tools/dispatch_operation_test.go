@@ -78,10 +78,14 @@ func TestOperationResponse(t *testing.T) {
 	}{
 		{"confirmed", `{"receipt":"442"}`, false, nil, operations.Confirmed},
 		{"error answer", `{"error":"rejected"}`, true, nil, operations.Failed},
+		{"echoed resource", `{"id":"T-12","error":"invalid status"}`, true, nil, operations.Failed},
+		{"created resource", `{"id":"T-13","error":"invalid status"}`, true, nil, operations.Uncertain},
 		{"failed archive", `{"message_id":"442","archive":false}`, true, nil, operations.Uncertain},
 		{"successful send", `{"sent":true}`, true, nil, operations.Uncertain},
 		{"lost connection", "", false, io.ErrUnexpectedEOF, operations.Uncertain},
 		{"timeout", "", false, ErrToolTimedOut, operations.Uncertain},
+		{"upstream timeout", "", false, NewToolError(ErrorCodeTimedOut, "send", "timeout", ErrToolTimedOut), operations.Uncertain},
+		{"upstream cancellation", "", false, NewToolError(ErrorCodeCanceled, "send", "canceled", ErrToolCanceled).WithPartialResult(ToolResult{Preview: "No response."}), operations.Uncertain},
 		{"before connection", "", false, DefiniteToolFailure(io.ErrClosedPipe), operations.Failed},
 		{"busy stdio slots", "", false, DefiniteToolFailure(ErrToolTimedOut), operations.Failed},
 		{"typed invalid input", "", false, invalid, operations.Failed},
@@ -91,7 +95,12 @@ func TestOperationResponse(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			recorder := &operationRecorderProbe{}
-			op := operationCall{op: operations.Operation{ID: "op", ToolID: "send"}, store: recorder, effect: true}
+			op := operationCall{
+				input:  json.RawMessage(`{"ticket":{"id":"T-12"}}`),
+				op:     operations.Operation{ID: "op", ToolID: "send"},
+				store:  recorder,
+				effect: true,
+			}
 			answer := ToolResult{Structured: json.RawMessage(tc.structured)}
 			if tc.semantic {
 				answer.Metadata = map[string]json.RawMessage{"is_error": []byte("true")}
@@ -193,6 +202,35 @@ func TestApprovedOperationResponse(t *testing.T) {
 				t.Fatalf("partial result %s", result.Structured)
 			}
 		})
+	}
+}
+
+func TestOperationCanceledAfterAnswer(t *testing.T) {
+	t.Parallel()
+	for _, semantic := range []bool{false, true} {
+		recorder := &operationRecorderProbe{}
+		op := operationCall{effect: true, store: recorder, op: operations.Operation{ID: "op"}}
+		answer := ToolResult{Structured: json.RawMessage(`{"message_id":"442","password":"secret-value"}`)}
+		want := operations.Confirmed
+		if semantic {
+			answer.Metadata = map[string]json.RawMessage{"is_error": []byte("true")}
+			want = operations.Uncertain
+		}
+		op.observeBackend(answer, nil)
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		target := &dispatchTarget{descriptor: validDescriptor()}
+		req := CallRequest{ToolID: target.descriptor.ID, operation: &op}
+		registry := &RuntimeRegistry{}
+		result, err := registry.completeDispatch(ctx, Scope{}, target, req, time.Now(), answer)
+		if err == nil {
+			t.Fatal("expected cancellation")
+		}
+		_, err = op.finish(ctx, result, err)
+		if err == nil || recorder.receipt.State != want || !bytes.Contains(recorder.receipt.Result, []byte("442")) ||
+			bytes.Contains(recorder.receipt.Result, []byte("secret-value")) {
+			t.Fatalf("receipt=%+v error=%v", recorder.receipt, err)
+		}
 	}
 }
 

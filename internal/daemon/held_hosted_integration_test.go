@@ -124,7 +124,7 @@ func (r *unavailableMailRegistry) Call(
 	req tools.CallRequest,
 ) (tools.ToolResult, error) {
 	r.calls++
-	if r.calls == 1 {
+	if r.calls <= 4 {
 		return tools.ToolResult{}, tools.NewToolError(
 			tools.ErrorCodeUnavailable,
 			req.ToolID,
@@ -176,7 +176,7 @@ func TestHostedApprovalPreClaimIntegration(t *testing.T) {
 		registry := &unavailableMailRegistry{Registry: h.state.toolRegistry}
 		state := &bootState{registry: h.state.registry, toolRegistry: registry}
 		result, err := (hostedApprovalDispatcher{state: state}).DispatchApproval(ctx, &status)
-		if err != nil || registry.calls != 2 || h.mailbox.attempts.Load() != 1 ||
+		if err != nil || registry.calls != 5 || h.mailbox.attempts.Load() != 1 ||
 			!bytes.Contains(result, []byte("mail-442")) {
 			t.Fatalf("calls %d receipt %s error %v", registry.calls, result, err)
 		}

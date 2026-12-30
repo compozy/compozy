@@ -23,7 +23,7 @@ type operationCall struct {
 	computer           string
 	scope              Scope
 	started            time.Time
-	proof              json.RawMessage
+	proof, input       json.RawMessage
 	answer             *ToolResult
 	answered, semantic bool
 	backendErr         error
@@ -158,6 +158,7 @@ func (c *operationCall) begin(ctx context.Context, req *CallRequest, d Descripto
 			return nil, err
 		}
 	}
+	c.input = bytes.Clone(req.Input)
 	mark := func() error {
 		if prior.State == operations.Uncertain {
 			original.ID = prior.ID
@@ -259,6 +260,9 @@ func (c *operationCall) observeBackend(result ToolResult, err error) {
 	c.semantic = bytes.Equal(result.Metadata["is_error"], []byte("true"))
 }
 
+// Preserve a backend answer until the dispatcher records a sanitized receipt.
+func (c *operationCall) hasAnswer() bool { return c != nil && c.answered }
+
 func definiteOperationFailure(err error) bool {
 	if _, ok := errors.AsType[*definiteToolFailure](err); ok {
 		return true
@@ -267,6 +271,9 @@ func definiteOperationFailure(err error) bool {
 		return true
 	}
 	if toolErr, ok := errors.AsType[*ToolError](err); ok {
+		if toolErr.Code == ErrorCodeTimedOut || toolErr.Code == ErrorCodeCanceled {
+			return false
+		}
 		if toolErr.PartialResult != nil {
 			return true
 		}
@@ -287,6 +294,10 @@ func (c *operationCall) finishEffect(
 	}
 	data, encodeErr := json.Marshal(receipt)
 	state := c.effectState(semantic, callErr, data)
+	// A rejected retry must not replace the original proof with an echoed ID.
+	if state == operations.Uncertain && operations.PartialEffect(data) && !operations.PartialEffectFor(data, c.input) {
+		data = c.op.Receipt
+	}
 	if encodeErr != nil {
 		data = nil
 		callErr = errors.Join(callErr, encodeErr)
@@ -342,10 +353,12 @@ func (e *approvalOutcomeError) Unwrap() error { return e.error }
 
 func (c *operationCall) effectState(semantic bool, err error, data json.RawMessage) operations.State {
 	switch {
+	case c.answered && semantic && c.answer == nil:
+		return operations.Uncertain
 	case semantic, !c.answered && definiteOperationFailure(cmp.Or(c.backendErr, err)):
 		// A definite retry failure says nothing about the first send. Keep its
 		// operation and repeat key until a receipt or the person settles it.
-		if c.op.State == operations.Uncertain || operations.PartialEffect(data) {
+		if c.op.State == operations.Uncertain || operations.PartialEffectFor(data, c.input) {
 			return operations.Uncertain
 		}
 		return operations.Failed

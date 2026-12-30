@@ -177,6 +177,70 @@ func TestApprovalWakeReceipt(t *testing.T) {
 			t.Fatalf("attempts=%d err=%v", rows, err)
 		}
 	})
+	t.Run("Should bind a new receipt to the same approval after a provider refusal", func(t *testing.T) {
+		t.Parallel()
+		h, s, db, _ := pendingWakeFixture(t)
+		ctx := t.Context()
+		h.manager.restartInputsHeld.Store(s.ID, true)
+		defer h.manager.restartInputsHeld.Delete(s.ID)
+		recoverWakeFixture(t, h)
+		first, ok, err := db.ClaimNextSessionInput(ctx, s.ID, h.manager.now())
+		if err != nil || !ok {
+			t.Fatalf("claim=%+v err=%v", first, err)
+		}
+		if err := db.MarkSessionInputSent(ctx, s.ID, first.ID, h.manager.now()); err != nil {
+			t.Fatal(err)
+		}
+		recoverWakeFixture(t, h)
+		assertWakeState(t, db, "done", s.ID)
+		for range 2 {
+			h.manager.requeueRefusedWakes(s, s.ID, queuedInputFromEntry(&first))
+			drainDelivery(t, h.manager)
+		}
+		assertWakeState(t, db, "queued", s.ID)
+		_, retry, err := db.ApprovalWake(ctx, "apr_wake")
+		if err != nil || retry.ID == first.ID || retry.MessageID != first.MessageID || retry.TurnID == first.TurnID {
+			t.Fatalf("retry=%+v err=%v", retry, err)
+		}
+		var rows int
+		if err := db.DB().
+			QueryRowContext(ctx, `SELECT count(*) FROM session_input_queue WHERE message_id LIKE 'approval:apr_wake%'`).
+			Scan(&rows); err != nil ||
+			rows != 2 {
+			t.Fatalf("attempts=%d err=%v", rows, err)
+		}
+	})
+	t.Run("Should return a refused operation result to its original receipt owner", func(t *testing.T) {
+		t.Parallel()
+		h, s, db, instance := pendingWakeFixture(t)
+		ctx := t.Context()
+		h.manager.restartInputsHeld.Store(s.ID, true)
+		defer h.manager.restartInputsHeld.Delete(s.ID)
+		if _, err := db.DB().
+			ExecContext(ctx, `UPDATE tool_approval_pending SET wake_state='done',wake_session_id=? WHERE approval_id='apr_wake'`, s.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.DB().ExecContext(ctx, `INSERT INTO external_operations
+ (id,session_id,instance_id,tool_id,effect_digest,request_key,state,receipt_json,created_at)
+ VALUES('op',?,?,'mail','digest','key','resolved','{"resolution":{"by":"human","sent":true,"wake_state":"due"}}',1)`, s.ID, instance); err != nil {
+			t.Fatal(err)
+		}
+		recoverWakeFixture(t, h)
+		first, ok, err := db.ClaimNextSessionInput(ctx, s.ID, h.manager.now())
+		if err != nil || !ok || first.MessageID != "operation:op" {
+			t.Fatalf("claim=%+v err=%v", first, err)
+		}
+		if err := db.MarkSessionInputSent(ctx, s.ID, first.ID, h.manager.now()); err != nil {
+			t.Fatal(err)
+		}
+		h.manager.requeueRefusedWakes(s, s.ID, queuedInputFromEntry(&first))
+		drainDelivery(t, h.manager)
+		wake, retry, err := db.ApprovalWake(ctx, first.MessageID)
+		if err != nil || retry.ID == first.ID || retry.MessageID != first.MessageID || wake.State != "queued" ||
+			wake.Decision != "sent" {
+			t.Fatalf("retry=%+v wake=%+v err=%v", retry, wake, err)
+		}
+	})
 	t.Run("Should cancel open approvals and queued results on archive", func(t *testing.T) {
 		t.Parallel()
 		h, s, db, instance := pendingWakeFixture(t)
@@ -273,6 +337,10 @@ func TestProviderWakeGrant(t *testing.T) {
 		}
 		recoverWakeFixture(t, h)
 		assertWakeState(t, db, "queued", s.ID)
+		_, initial, err := db.ApprovalWake(ctx, "apr_wake")
+		if err != nil {
+			t.Fatal(err)
+		}
 		grant := func() (string, int64, error) {
 			var state string
 			var deadline int64
@@ -310,6 +378,20 @@ func TestProviderWakeGrant(t *testing.T) {
 			}
 		default:
 			t.Fatal("missing provider prompt")
+		}
+		h.manager.restartInputsHeld.Store(s.ID, true)
+		defer h.manager.restartInputsHeld.Delete(s.ID)
+		h.manager.requeueRefusedWakes(s, s.ID, queuedInputFromEntry(&initial))
+		drainDelivery(t, h.manager)
+		assertWakeState(t, db, "queued", s.ID)
+		if state, deadline, err := grant(); err != nil || state != "waiting" || deadline != 0 {
+			t.Fatalf("refused grant=%s deadline=%d err=%v", state, deadline, err)
+		}
+		h.manager.restartInputsHeld.Delete(s.ID)
+		recoverWakeFixture(t, h)
+		assertWakeState(t, db, "done", s.ID)
+		if state, deadline, err := grant(); err != nil || state != "ready" || deadline == 0 {
+			t.Fatalf("resumed grant=%s deadline=%d err=%v", state, deadline, err)
 		}
 	})
 }

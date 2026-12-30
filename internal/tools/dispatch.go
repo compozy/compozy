@@ -360,7 +360,7 @@ func (r *RuntimeRegistry) invokeDispatchTarget(
 	if target.audit != nil {
 		target.audit.semanticError = bytes.Equal(providerResult.Metadata["is_error"], []byte("true"))
 	}
-	if contextError := contextErr(ctx, target.descriptor.ID); contextError != nil {
+	if contextError := contextErr(ctx, target.descriptor.ID); contextError != nil && !patchedReq.operation.hasAnswer() {
 		err = contextError
 	}
 	if err != nil {

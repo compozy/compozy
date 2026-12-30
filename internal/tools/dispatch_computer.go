@@ -310,7 +310,7 @@ func (r *RuntimeRegistry) invokeComputerCall(
 	id := remoteproto.ComputerID(req.ForwardComputer)
 	result, err := target.computer.Send(ctx, req)
 	req.operation.observeBackend(result, err)
-	if contextError := contextErr(ctx, req.ToolID); contextError != nil {
+	if contextError := contextErr(ctx, req.ToolID); contextError != nil && !req.operation.hasAnswer() {
 		err = contextError
 	}
 	if target.audit != nil {
@@ -336,6 +336,16 @@ func (r *RuntimeRegistry) invokeComputerCall(
 	}
 	if err := req.operation.recordResult(result, bytes.Equal(result.Metadata["is_error"], []byte("true"))); err != nil {
 		return ToolResult{}, err
+	}
+	if err := contextErr(ctx, req.ToolID); err != nil {
+		return ToolResult{}, r.failDispatch(
+			ctx,
+			target,
+			req,
+			started,
+			r.runPostErrorHook(ctx, scope, target, req, err),
+			ToolCallFailed,
+		)
 	}
 	if err := r.emit(
 		ctx,

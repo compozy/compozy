@@ -13,7 +13,6 @@ import (
 	"github.com/compozy/compozy/internal/actiongate"
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/session"
-	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/tools"
 
 	"uuid"
@@ -64,20 +63,32 @@ type providerRequest struct {
 func actionSession(
 	ctx context.Context, status func(context.Context, string) (*session.Info, error), info *session.Info,
 ) (*session.Info, error) {
-	if info.InstanceID != "" || info.Lineage == nil || info.Lineage.Kind != store.LineageKindSpawn ||
-		info.Lineage.ParentSessionID == "" || session.IsInternalSpawnRole(info.Lineage.SpawnRole) {
+	current := info
+	seen := map[string]bool{info.ID: true}
+	for current.InstanceID == "" {
+		if current.Lineage == nil || current.Lineage.ParentSessionID == "" ||
+			current.StartedBy.ComputerID != "" || session.IsInternalSpawnRole(current.Lineage.SpawnRole) {
+			return info, nil
+		}
+		parentID := current.Lineage.ParentSessionID
+		if seen[parentID] {
+			return nil, session.ErrSessionNotActive
+		}
+		seen[parentID] = true
+		parent, err := status(ctx, parentID)
+		if err != nil {
+			return nil, err
+		}
+		if parent == nil || parent.ID != parentID || parent.ProfileID != info.ProfileID {
+			return nil, session.ErrSessionNotActive
+		}
+		current = parent
+	}
+	if current == info {
 		return info, nil
 	}
-	parentID := cmp.Or(info.Lineage.RootSessionID, info.Lineage.ParentSessionID)
-	parent, err := status(ctx, parentID)
-	if err != nil {
-		return nil, err
-	}
-	if parent == nil || parent.ID != parentID || parent.ProfileID != info.ProfileID {
-		return nil, session.ErrSessionNotActive
-	}
 	child := *info
-	child.InstanceID = parent.InstanceID
+	child.InstanceID = current.InstanceID
 	return &child, nil
 }
 

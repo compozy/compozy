@@ -14,6 +14,8 @@ import (
 	"github.com/compozy/compozy/internal/tools"
 )
 
+type delegatedReachCheck struct{}
+
 type heldAuthority struct {
 	recheck  func(context.Context, acp.ProviderAction, []string) (acp.ProviderAction, error)
 	actions  *daemonActionGate
@@ -116,6 +118,15 @@ func (a heldAuthority) action(
 		AgentName:   info.AgentName,
 		WorkspaceID: info.WorkspaceID,
 		ProfileID:   info.ProfileID,
+	}
+	registry, ok := a.bridge.registry.(*tools.RuntimeRegistry)
+	if !ok {
+		return boundAction{}, tools.ErrApprovalUnauthorized
+	}
+	ctx = context.WithValue(ctx, delegatedReachCheck{}, true)
+	ctx, err = registry.AuthorizeHeldInput(ctx, scope, view.Descriptor, &call)
+	if err != nil {
+		return boundAction{}, tools.ErrApprovalUnauthorized
 	}
 	prompt, err := terminalApprovalPromptPolicy(call, status.Target.ToolID)
 	if err != nil {

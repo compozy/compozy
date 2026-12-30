@@ -10912,6 +10912,77 @@ func newComputerCallFixture(info *session.Info, link *agentLinkFixture) *nativeC
 	}
 }
 
+func TestHeldNativeActorAfterTurn(t *testing.T) {
+	t.Parallel()
+	info := &session.Info{
+		ID:                "session",
+		ProfileID:         "profile",
+		WorkspaceID:       "workspace",
+		AgentName:         "agent",
+		State:             session.StateActive,
+		RuntimeGeneration: 7,
+	}
+	sessions := &apitest.StubSessionManager{
+		StatusFn: func(context.Context, string) (*session.Info, error) { return info, nil },
+		ActivePromptRunFn: func(context.Context, string) (session.PromptRunIdentity, error) {
+			return session.PromptRunIdentity{}, session.ErrPromptNotActive
+		},
+	}
+	n := &daemonNativeTools{deps: &daemonNativeToolsDeps{Sessions: sessions}}
+	scope := toolspkg.Scope{
+		SessionID:   info.ID,
+		ProfileID:   info.ProfileID,
+		WorkspaceID: info.WorkspaceID,
+		AgentName:   info.AgentName,
+		RunID:       "ended",
+		Generation:  2,
+	}
+	req := toolspkg.CallRequest{
+		ToolID:        toolspkg.ToolIDTerminalExec,
+		SessionID:     info.ID,
+		ProfileID:     info.ProfileID,
+		WorkspaceID:   info.WorkspaceID,
+		AgentName:     info.AgentName,
+		RunID:         scope.RunID,
+		Generation:    scope.Generation,
+		TurnID:        "turn",
+		CorrelationID: "apr_1",
+	}
+	if _, err := n.terminalCaller(t.Context(), scope, req); err == nil {
+		t.Fatal("an unapproved terminal call ran without a prompt")
+	}
+	ctx := withHeldNativeRun(t.Context(), scope, req)
+	actor, err := n.terminalCaller(ctx, scope, req)
+	if err != nil || actor.RunID != "approval:apr_1" || actor.Generation != info.RuntimeGeneration {
+		t.Fatalf("terminal actor=%+v err=%v", actor, err)
+	}
+	req.ToolID = toolspkg.ToolIDBrowserOpen
+	if _, err := n.browserActor(ctx, scope, req); err == nil {
+		t.Fatal("terminal approval authorized a browser call")
+	}
+	ctx = withHeldNativeRun(t.Context(), scope, req)
+	browserActor, err := n.browserActor(ctx, scope, req)
+	if err != nil || browserActor.RunID != actor.RunID || browserActor.ID != info.ID {
+		t.Fatalf("browser actor=%+v err=%v", browserActor, err)
+	}
+	remote := &nativeComputerCall{
+		scope:  scope,
+		source: &nativeComputerForwarder{sessions: sessions},
+		held:   heldRunFor(ctx, &req),
+	}
+	run, ok := remote.activeCallerRun(ctx, info)
+	if !ok || run.RunID != actor.RunID || run.TurnID != req.TurnID {
+		t.Fatalf("forwarded run=%+v ok=%v", run, ok)
+	}
+	info.ProfileID = "different"
+	if _, ok := remote.activeCallerRun(ctx, info); ok {
+		t.Fatal("remote call crossed profiles")
+	}
+	if _, err := n.browserActor(ctx, scope, req); err == nil {
+		t.Fatal("browser call crossed profiles")
+	}
+}
+
 func TestRemoteAgentApprovalLimits(t *testing.T) {
 	t.Parallel()
 	scope := toolspkg.Scope{Operator: true, RemoteCaller: &toolspkg.RemoteCaller{

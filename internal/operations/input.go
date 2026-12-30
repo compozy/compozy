@@ -176,15 +176,45 @@ func operationEvidence(raw json.RawMessage) any {
 
 // PartialEffect recognizes a completed step in a tool error answer.
 func PartialEffect(result json.RawMessage) bool {
-	return partialValue(operationEvidence(result))
+	return PartialEffectFor(result, nil)
 }
 
-func partialValue(value any) bool {
+// PartialEffectFor excludes generic IDs that identify the requested resource.
+func PartialEffectFor(result, input json.RawMessage) bool {
+	var args any
+	if len(input) > 0 && json.Unmarshal(input, &args) != nil {
+		return false
+	}
+	return partialValue(operationEvidence(result), args)
+}
+
+func repeatsArgument(args, id any) bool {
+	switch v := args.(type) {
+	case []any:
+		return slices.ContainsFunc(v, func(value any) bool { return repeatsArgument(value, id) })
+	case map[string]any:
+		for _, value := range v {
+			if repeatsArgument(value, id) {
+				return true
+			}
+		}
+	case string:
+		return strings.TrimSpace(v) == id
+	case float64:
+		return v == id
+	}
+	return false
+}
+
+func partialValue(value, args any) bool {
 	switch obj := value.(type) {
 	case []any:
-		return slices.ContainsFunc(obj, partialValue)
+		return slices.ContainsFunc(obj, func(v any) bool { return partialValue(v, args) })
 	case map[string]any:
 		for field, item := range obj {
+			if strings.EqualFold(field, "id") && repeatsArgument(args, item) {
+				continue
+			}
 			switch strings.ToLower(field) {
 			case "id",
 				"message_id",
@@ -215,7 +245,7 @@ func partialValue(value any) bool {
 					}
 				}
 			}
-			if partialValue(item) {
+			if partialValue(item, args) {
 				return true
 			}
 		}

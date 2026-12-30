@@ -120,13 +120,23 @@ func (m *Manager) CallToolForInstance(
 	var response toolspkg.ExtensionToolCallResponse
 	sent = true
 	if err := process.Call(ctx, string(extensionprotocol.ExtensionServiceMethodToolsCall), req, &response); err != nil {
-		failure := extensionToolCallError(req.ToolID, err)
-		if _, answered := errors.AsType[*subprocess.RPCError](err); answered {
-			failure = toolspkg.DefiniteToolFailure(failure)
-		}
+		failure := extensionDispatchFailure(req.ToolID, err)
 		return toolspkg.ToolResult{}, fmt.Errorf("extension: call tool via %q: %w", name, failure)
 	}
 	return response.Result, nil
+}
+
+func extensionDispatchFailure(id toolspkg.ToolID, err error) error {
+	failure := extensionToolCallError(id, err)
+	if _, answered := errors.AsType[*subprocess.RPCError](err); !answered {
+		return failure
+	}
+	// An extension can lose the upstream response after it sends the request.
+	if toolErr, ok := errors.AsType[*toolspkg.ToolError](failure); ok &&
+		(toolErr.Code == toolspkg.ErrorCodeTimedOut || toolErr.Code == toolspkg.ErrorCodeCanceled) {
+		return failure
+	}
+	return toolspkg.DefiniteToolFailure(failure)
 }
 
 func extensionToolCallError(id toolspkg.ToolID, err error) error {

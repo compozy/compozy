@@ -18,6 +18,38 @@ func allowHeldProviderCheck(_ context.Context, input acp.ProviderAction, _ []str
 
 func TestHeldApprovalAuthority(t *testing.T) {
 	t.Parallel()
+	t.Run("Should check the main session's reach and classify the exact remote target", func(t *testing.T) {
+		t.Parallel()
+		info := &session.Info{
+			ID:                   "sess-1",
+			State:                session.StateActive,
+			ProfileID:            store.DefaultProfileID,
+			AgentName:            "coder",
+			EffectivePermissions: "approve-reads",
+		}
+		link := &agentLinkFixture{current: true}
+		call := newComputerCallFixture(info, link)
+		authorized := false
+		forwarder := monitorApprovalFixture{call, func() { authorized = true }}
+		registry := newDaemonNativeRegistryWithPolicyResolverAndWorkspaceAccess(t, &daemonNativeToolsDeps{
+			Sessions: nativeTestSessionManager(""), Workspaces: &nativeUserWorkspaceService{},
+		}, tools.NewStaticPolicyInputResolver(nativeApproveAllPolicyInputs()), nil, tools.WithComputerForwarder(forwarder))
+		authority := heldAuthority{bridge: &toolApprovalBridge{registry: registry}}
+		status := tools.ApprovalStatus{
+			Origin: tools.ApprovalOriginHostedTool, ExecutorKey: tools.ToolIDSessionPrompt.String(),
+			Target: tools.ApprovalTarget{Kind: tools.ApprovalTargetTool, ToolID: tools.ToolIDSessionPrompt},
+			Args:   []byte(`{"computer":"cmp_fixture","session_id":"peer","message":"hello"}`),
+		}
+		action, err := authority.action(t.Context(), info, &status)
+		if err != nil || !authorized || !action.call.Outside || string(action.call.Input) != string(status.Args) {
+			t.Fatalf("authorization=%v action=%+v err=%v", authorized, action.call, err)
+		}
+		link.current = false
+		if _, err := authority.action(t.Context(), info, &status); !errors.Is(err, tools.ErrApprovalUnauthorized) {
+			t.Fatalf("changed link: %v", err)
+		}
+	})
+
 	for _, tc := range []struct {
 		name, caller, target, level string
 		outcome                     tools.ApprovalOutcome

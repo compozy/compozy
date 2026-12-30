@@ -207,7 +207,8 @@ func (b *nativeWorkspaceInputBinder) authorizeAccessTarget(
 	if strings.HasPrefix(label, nativeAccessPromptSessionPrefix) {
 		label = "this place"
 	}
-	if !decision.PromptEligible || b.prompter == nil {
+	delegated, _ := ctx.Value(delegatedReachCheck{}).(bool)
+	if delegated || !decision.PromptEligible || b.prompter == nil {
 		return false, toolspkg.NewWorkspaceAccessDeniedError(
 			descriptor.ID,
 			workspaceaccess.DenialMessageFor(decision, label),

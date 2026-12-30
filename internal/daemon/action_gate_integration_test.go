@@ -430,6 +430,19 @@ func TestDelegatedActionGate(t *testing.T) {
 			decisions[0].SessionID != child.ID || decisions[0].InstanceID != "owner" || child.InstanceID != "" {
 			t.Fatalf("child policy: %+v err=%v", decisions, err)
 		}
+		child.Lineage.Kind = store.LineageKindProvenance
+		child.Lineage.SpawnRole = ""
+		result, err = gate.decide(t.Context(), action)
+		if err != nil || result.record.Reason != "always_ask" || result.record.Verdict != "ask" ||
+			len(reviewer.calls) != 0 ||
+			len(decisions) != 2 ||
+			decisions[1].SessionID != child.ID ||
+			decisions[1].InstanceID != "owner" ||
+			child.InstanceID != "" {
+			t.Fatalf("provenance policy: %+v err=%v", decisions, err)
+		}
+		child.Lineage.Kind = store.LineageKindSpawn
+		child.Lineage.SpawnRole = "worker"
 		ask = false
 		result, err = gate.decide(t.Context(), action)
 		if err != nil || result.record.Verdict != "run" || len(reviewer.calls) != 1 ||

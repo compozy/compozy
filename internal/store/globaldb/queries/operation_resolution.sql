@@ -71,3 +71,10 @@ WHERE i.profile_id = sqlc.arg(profile_id) AND i.archived_at IS NULL
       AND h.profile_id = i.profile_id AND h.instance_id = i.id AND h.session_id = source.id
   ))
 ORDER BY external_operations.created_at DESC, external_operations.id DESC;
+
+-- name: RetryRefusedOperationWake :execrows
+UPDATE external_operations SET receipt_json=json_remove(
+ json_set(receipt_json,'$.resolution.wake_state','due'),'$.resolution.wake_session_id')
+WHERE id=sqlc.arg(id) AND state='resolved' AND json_extract(receipt_json,'$.resolution.wake_state') IN ('queued','done')
+ AND json_extract(receipt_json,'$.resolution.wake_session_id')=CAST(sqlc.arg(session_id) AS TEXT)
+ AND EXISTS (SELECT 1 FROM agent_instances i WHERE i.id=external_operations.instance_id AND i.archived_at IS NULL);
