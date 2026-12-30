@@ -50,7 +50,7 @@ const EMPTY_PEER: AgentMessagePeer = {
 };
 
 const INLINE_PARTY_CLASS =
-  "inline-flex min-w-0 max-w-full items-baseline [&_[data-slot=session-message-party]]:inline-flex [&_[data-slot=session-message-party]]:flex-none [&_[data-slot=session-message-party]]:items-baseline [&_[data-slot=session-message-party]]:gap-1 [&_[data-slot=session-message-party]>span:first-child]:hidden";
+  "inline-flex min-w-0 max-w-full flex-[0_2_auto] items-baseline [&_[data-slot=session-message-party]]:inline-flex [&_[data-slot=session-message-party]]:min-w-0 [&_[data-slot=session-message-party]]:max-w-full [&_[data-slot=session-message-party]]:flex-1 [&_[data-slot=session-message-party]]:items-baseline [&_[data-slot=session-message-party]]:gap-1 [&_[data-slot=session-message-party]>span:first-child]:hidden [&_[data-testid=session-message-party-link]]:shrink";
 
 const WRITER_PARTY_CLASS = `${INLINE_PARTY_CLASS} [&_[data-testid=session-message-party-link]]:text-current [&_[data-slot=session-message-party]>span[title]]:text-current`;
 
@@ -194,14 +194,14 @@ function AgentMessageHeader({
     <div
       data-testid="agent-message-header"
       className={cn(
-        "mb-1 flex min-h-6 max-w-full flex-wrap items-baseline gap-x-1 gap-y-0.5 text-transcript-meta text-subtle",
+        "mb-1 flex min-h-6 max-w-full flex-nowrap items-baseline gap-x-1 text-transcript-meta text-subtle",
         outgoing ? "justify-end" : "justify-start"
       )}
     >
       {outgoing ? (
         <>
           <span
-            className="min-w-0 truncate font-medium"
+            className="min-w-0 shrink truncate font-medium"
             style={{ color: self.writerInk }}
             dir="auto"
           >
@@ -210,7 +210,7 @@ function AgentMessageHeader({
           {primaryPeer ? (
             <SessionMessagePartyLabel verb={verb} party={primaryPeer.party} onOpen={onOpen} />
           ) : (
-            <span>{verb}</span>
+            <span className="shrink-0 whitespace-nowrap">{verb}</span>
           )}
           {extraPeers.map(peer => (
             <AgentMessageExtraPeer key={peerKey(peer)} peer={peer} onOpen={onOpen} />
@@ -223,8 +223,8 @@ function AgentMessageHeader({
               <SessionMessagePartyLabel verb="" party={primaryPeer.party} onOpen={onOpen} />
             </span>
           ) : null}
-          <span>{verb}</span>
-          <span className="min-w-0 truncate font-medium text-fg-strong" dir="auto">
+          <span className="shrink-0 whitespace-nowrap">{verb}</span>
+          <span className="min-w-0 shrink truncate font-medium text-fg-strong" dir="auto">
             {self.label}
           </span>
         </>

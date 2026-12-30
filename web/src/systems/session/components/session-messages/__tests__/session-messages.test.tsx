@@ -3444,6 +3444,122 @@ describe("agent messages list", () => {
     expect(viewport.scrollTop).toBe(620);
   });
 
+  it("UT-026: keeps the active sticky moment mounted past overscan, preserves row offsets, and lands targets below it", () => {
+    const moment1Msg = makeThreadMessage("m-op-1", "user", [
+      { type: "text", text: "First milestone" },
+    ]);
+    const moment2Msg = makeThreadMessage("m-op-2", "user", [
+      { type: "text", text: "Second milestone" },
+    ]);
+    const s1Messages = Array.from({ length: 24 }, (_, idx) =>
+      makeThreadMessage(`m-s1-${idx}`, "user", [{ type: "text", text: `Section 1 note ${idx}` }])
+    );
+    const s2Messages = Array.from({ length: 15 }, (_, idx) =>
+      makeThreadMessage(`m-s2-${idx}`, "user", [{ type: "text", text: `Section 2 note ${idx}` }])
+    );
+    const s1Items = s1Messages.map((msg, idx) =>
+      makeDrawerItem({
+        key: `s1-${idx}`,
+        source: "received",
+        direction: "in",
+        verb: "tells",
+        peers: [peerBilling],
+        timestampMs: AT + (idx + 1) * 5 * 60_000,
+        row: transcriptRowKey(msg.id, null),
+      })
+    );
+    const s2Items = s2Messages.map((msg, idx) =>
+      makeDrawerItem({
+        key: `s2-${idx}`,
+        source: "received",
+        direction: "in",
+        verb: "tells",
+        peers: [peerReviewer],
+        timestampMs: AT + (idx + 30) * 5 * 60_000,
+        row: transcriptRowKey(msg.id, null),
+      })
+    );
+    const index = makeDrawerIndex([
+      {
+        moment: { row: transcriptRowKey(moment1Msg.id, null), writer: "operator" },
+        items: s1Items,
+      },
+      {
+        moment: { row: transcriptRowKey(moment2Msg.id, null), writer: "operator" },
+        items: s2Items,
+      },
+    ]);
+    const messages = [moment1Msg, ...s1Messages, moment2Msg, ...s2Messages];
+    const onView = vi.fn();
+    const scrollToSpy = vi.spyOn(Element.prototype, "scrollTo");
+
+    try {
+      const { rerender } = render(
+        <AgentMessageList
+          index={index}
+          messages={messages}
+          agentName="general"
+          target={{ itemKey: "s1-0", ring: false }}
+          older={idleOlder}
+          onTarget={vi.fn()}
+          onView={onView}
+        />,
+        { wrapper }
+      );
+
+      const viewport = screen.getByTestId("agent-message-list");
+      const content = viewport.firstElementChild as HTMLElement;
+      Object.defineProperty(viewport, "clientHeight", { configurable: true, value: 640 });
+      Object.defineProperty(viewport, "scrollHeight", { configurable: true, value: 4440 });
+
+      // Scroll deep into section 1 (row 13 visible, overscan starts at row 7): row 0 stays mounted
+      // with a 672 px spacer (6 unmounted rows * 112 px) so row 7 stays at 708 px.
+      viewport.scrollTop = 1400;
+      fireEvent.scroll(viewport);
+
+      const section1Moments = screen.getAllByTestId("agent-message-moment");
+      expect(section1Moments).toHaveLength(1);
+      expect(section1Moments[0]).toHaveTextContent("First milestone");
+      expect(content.style.paddingTop).toBe("0px");
+      expect(screen.getByTestId("agent-message-virtual-gap")).toHaveStyle({ height: "672px" });
+      expect(viewport.querySelector('[data-item-key="s1-0"]')).toBeNull();
+      expect(viewport.querySelector('[data-item-key="s1-12"]')).not.toBeNull();
+
+      // Scroll deep into section 2 (row 34 visible, overscan starts at row 28): moment 1 unmounts
+      // and moment 2 (row 25, start 2724) stays mounted with a 224 px spacer (2 rows * 112 px).
+      viewport.scrollTop = 3700;
+      fireEvent.scroll(viewport);
+
+      const section2Moments = screen.getAllByTestId("agent-message-moment");
+      expect(section2Moments).toHaveLength(1);
+      expect(section2Moments[0]).toHaveTextContent("Second milestone");
+      expect(content.style.paddingTop).toBe("2724px");
+      expect(screen.getByTestId("agent-message-virtual-gap")).toHaveStyle({ height: "224px" });
+      expect(onView).toHaveBeenCalled();
+      for (const [key] of onView.mock.calls) {
+        expect(String(key)).toMatch(/^s[12]-/);
+      }
+
+      // Landing on a target inside section 1 offsets by the 36 px sticky moment height
+      // (row 13 start = 1380 -> scroll target = 1344) so the bubble never sits under the moment.
+      scrollToSpy.mockClear();
+      rerender(
+        <AgentMessageList
+          index={index}
+          messages={messages}
+          agentName="general"
+          target={{ itemKey: "s1-12", ring: false }}
+          older={idleOlder}
+          onTarget={vi.fn()}
+          onView={onView}
+        />
+      );
+      expect(scrollToSpy).toHaveBeenLastCalledWith(expect.objectContaining({ top: 1344 }));
+    } finally {
+      scrollToSpy.mockRestore();
+    }
+  });
+
   it("UT-018: renders words and actions for waiting, held, sending, failed send, interim and cut replies", async () => {
     const user = userEvent.setup();
     const openSession = vi.fn();
