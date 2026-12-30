@@ -54,7 +54,8 @@ the transcript is checked in `MS-web-stays-on-reports`.
 8. CLI reads from a script (#2688). Approve a script that runs
    `compozy agent instance list --agent issue-watch -o json` and prints one item from its output. The
    next check reads `ok`, and the item reaches the agent. Change the script to run
-   `compozy agent instance pause issue-watch --global`. The next check reads `failing` with
+   `compozy agent instance pause issue-watch --global`, then approve the new bytes with
+   `compozy agent heartbeat sources approve issue-watch <script>`. The next check reads `failing` with
    `source_exit_nonzero`, the stderr tail shows `person_only`, and the instance stays active. Run
    `compozy agent instance list` from a managed agent session: it still uses the identity of that
    session.
