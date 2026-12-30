@@ -110,7 +110,11 @@ func registerActChild(t *testing.T, h *harness, parent *Session, db *globaldb.Gl
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { reportSessionStop(t, h, child.ID) })
+	t.Cleanup(func() {
+		if _, live := h.manager.Get(child.ID); live {
+			reportSessionStop(t, h, child.ID)
+		}
+	})
 	if err := db.RegisterSession(ctx, &store.SessionInfo{
 		ID: child.ID, ProfileID: store.DefaultProfileID, WorkspaceID: h.workspaceID,
 		AgentName: child.AgentName, SessionType: string(SessionTypeSpawned), State: string(StateActive),
@@ -131,7 +135,80 @@ func registerActChild(t *testing.T, h *harness, parent *Session, db *globaldb.Gl
 	return child
 }
 
+func testActChildDeliveryRecovery(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		state string
+		cause StopCause
+		want  string
+	}{
+		{deliveryChecking, CauseShutdown, deliveryDone},
+		{receiptDue, CauseShutdown, deliveryDone},
+		{receiptQueued, CauseShutdown, deliveryDone},
+		{receiptQueued, CauseCompleted, deliveryBlocked},
+	} {
+		t.Run(tc.state+"-"+tc.want, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			var enabled atomic.Bool
+			h, parent, db, reports := newDeliveryHarness(t,
+				func(context.Context, backgroundmodel.Request) (backgroundmodel.Response, error) {
+					return backgroundmodel.Response{JSON: []byte(`{"state":"done"}`)}, nil
+				})
+			m := h.manager
+			m.deliveryChecks.Enabled = enabled.Load
+			child := registerActChild(t, h, parent, db)
+			entry, err := m.EnqueueAutomationAct(ctx, child.ID, "run", "Update the file")
+			if err != nil {
+				t.Fatal(err)
+			}
+			drainDelivery(t, m)
+			enabled.Store(true)
+			row := store.DeliveryCheck{OriginSessionID: child.ID, RequestID: entry.MessageID,
+				CheckedTurnID: entry.TurnID, State: tc.state, UpdatedAt: m.now().UnixMilli()}
+			if tc.state == receiptQueued {
+				row.State = receiptDue
+			}
+			if saved, err := db.TransitionDelivery(ctx, store.DeliveryTransition{After: row}); err != nil || !saved {
+				t.Fatalf("save delivery=%t err=%v", saved, err)
+			}
+			if tc.state == receiptQueued {
+				m.restartInputsHeld.Store(child.ID, true)
+				if err := m.deliveryChecks.reconcile(ctx, row); err != nil {
+					t.Fatal(err)
+				}
+				m.restartInputsHeld.Delete(child.ID)
+			}
+			if err := m.StopWithCause(ctx, child.ID, tc.cause, "stop between turns"); err != nil {
+				t.Fatal(err)
+			}
+			before, err := db.DeliveryCheck(ctx, child.ID, entry.MessageID)
+			if err != nil || before.State != tc.state {
+				t.Fatalf("pending child verdict=%+v err=%v", before, err)
+			}
+			for range 2 {
+				m.RecoverDeliveryChecks()
+				drainDelivery(t, m)
+			}
+			after, err := db.DeliveryCheck(ctx, child.ID, entry.MessageID)
+			if err != nil || after.State != tc.want || after.PublishedAt == 0 || len(reports) != 1 {
+				t.Fatalf("child verdict=%+v reports=%d err=%v", after, len(reports), err)
+			}
+			calls := managerPromptCalls(h)
+			if tc.cause == CauseShutdown && tc.state != deliveryChecking {
+				if len(calls) != 2 || after.CorrectionSessionID != child.ID || calls[1].Meta.Synthetic == nil ||
+					calls[1].Meta.Synthetic.Kind != deliveryCorrection {
+					t.Fatalf("correction escaped the Act child: calls=%v row=%+v", calls, after)
+				}
+			} else if len(calls) != 1 {
+				t.Fatalf("unexpected delivery replay: %v", calls)
+			}
+		})
+	}
+}
+
 func TestDeliveryChecks(t *testing.T) {
+	t.Run("Should recover checks only in the original Act child after shutdown", testActChildDeliveryRecovery)
 	t.Run("Should distinguish delivery from an inspection or a status description", func(t *testing.T) {
 		t.Parallel()
 		for _, tc := range []struct {

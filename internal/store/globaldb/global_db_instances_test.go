@@ -5851,7 +5851,7 @@ func TestInstanceRotationPublication(t *testing.T) {
 		})
 	}
 
-	for _, scenario := range []string{"publish", "indeterminate admission", "stale pointer", "new admission", "placement failure", "busy predecessor", "busy successor", "pending interaction", "pending password request", "live descendant", "pending child delivery", "open child wake", "armed reply watch", "fired reply watch"} {
+	for _, scenario := range []string{"publish", "indeterminate admission", "stale pointer", "new admission", "placement failure", "busy predecessor", "busy successor", "pending interaction", "pending password request", "live descendant", "shutdown Act child", "pending child delivery", "open child wake", "armed reply watch", "fired reply watch"} {
 		t.Run("Should fence rotation publication for "+scenario, func(t *testing.T) {
 			t.Parallel()
 			db := openTestGlobalDB(t)
@@ -5974,6 +5974,27 @@ func TestInstanceRotationPublication(t *testing.T) {
 				_, err = db.DB().ExecContext(t.Context(), `INSERT INTO session_subagent_wakes
                     (wake_message_id,workspace_id,parent_session_id,state,route,created_at,updated_at)
                     VALUES ('late-wake',?,?,'open','queue','2026-11-01T00:00:00Z','2026-11-01T00:00:00Z')`, workspace, main)
+			case "shutdown Act child":
+				ctx := t.Context()
+				_, child := registerHeartbeatWorkspaceAndSession(t, db, "rotation-child", "sess-rotation-child")
+				if _, err := db.DB().ExecContext(ctx,
+					"UPDATE sessions SET workspace_id=?,parent_session_id=?,state='stopped',stop_reason='shutdown' WHERE id=?",
+					workspace, main, child); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := db.DB().ExecContext(ctx, `INSERT INTO automation_runs
+					(id,job_id,profile_id,workspace_id,status,session_id,queue_session_id,queue_message_id,turn_id,metadata_json)
+					VALUES('act','job',?,?,'running',?,?,'job:act','turn',json_object('act_main_session',?))`,
+					instance.ProfileID, workspace, child, child, main); err != nil {
+					t.Fatal(err)
+				}
+				reasons, err := repo.RotationBlockers(ctx, main)
+				if err != nil || !slices.Contains(reasons, "live_descendant") {
+					t.Fatalf("blocked Act child: %v err=%v", reasons, err)
+				}
+				if ready, err := repo.RotationPersistenceReady(ctx, main); err != nil || ready {
+					t.Fatalf("rotation ready=%t err=%v", ready, err)
+				}
 			case "live descendant":
 				_, child := registerHeartbeatWorkspaceAndSession(t, db, "rotation-child", "sess-rotation-child")
 				_, err = db.DB().

@@ -17,11 +17,13 @@ func (g *SessionRepo) DeliveryMain(ctx context.Context, id string) (store.Delive
 		return store.DeliveryMain{}, nil
 	}
 	return store.DeliveryMain{
-		InstanceID:  row.ID,
-		SessionID:   row.MainSessionID.String,
-		WorkspaceID: row.WorkspaceID,
-		ProfileID:   row.ProfileID,
-		Active:      row.State == instanceStateActive,
+		InstanceID:    row.ID,
+		SessionID:     row.MainSessionID.String,
+		WorkspaceID:   row.WorkspaceID,
+		ProfileID:     row.ProfileID,
+		Active:        row.State == instanceStateActive,
+		ActChild:      !row.InstanceID.Valid,
+		ChildArchived: !row.InstanceID.Valid && row.ArchivedAt.Valid,
 	}, err
 }
 
@@ -162,7 +164,8 @@ func (g *SessionRepo) TransitionDelivery(ctx context.Context, t store.DeliveryTr
 			}
 		}
 		if next.State != globalDBStatusSuperseded && t.Input != nil {
-			if main.MainSessionID.String != t.Input.SessionID || main.State != instanceStateActive {
+			if main.MainSessionID.String != t.Input.SessionID || main.State != instanceStateActive ||
+				(!main.InstanceID.Valid && main.ArchivedAt.Valid) {
 				return errors.New("store: delivery destination changed")
 			}
 			entry, err = enqueueCorrection(ctx, exec, t)

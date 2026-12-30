@@ -244,8 +244,7 @@ func (c *deliveryChecks) reconcile(ctx context.Context, row store.DeliveryCheck)
 		WorkspaceID: main.WorkspaceID,
 	}
 	if row.State == deliveryChecking {
-		c.launch(id, false, true)
-		return nil
+		return c.recoverChecking(ctx, main, id, row)
 	}
 	if row.State != receiptDue && row.State != receiptQueued {
 		return c.publishVerdict(ctx, main, id, row)
@@ -270,6 +269,15 @@ func (c *deliveryChecks) reconcile(ctx context.Context, row store.DeliveryCheck)
 		}
 		c.launch(id, false, true)
 		return nil
+	}
+	if main.ActChild {
+		ended, resumeErr := c.prepareDeliveryChild(ctx, main, true)
+		if resumeErr != nil {
+			return resumeErr
+		}
+		if ended {
+			return c.blockEndedChild(ctx, main, id, row, &entry)
+		}
 	}
 	if status == receiptQueued &&
 		(entry.SessionID == main.SessionID || entry.Status == store.SessionInputQueueStatusDispatching) {
