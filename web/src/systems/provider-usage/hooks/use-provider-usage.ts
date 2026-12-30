@@ -27,6 +27,8 @@ export interface ProviderUsageState {
   daemonUnavailable: boolean;
   /** A read failure other than reachability (unknown profile, …). */
   errorMessage: string | null;
+  /** Reads again after a failure. The stream does not repeat a first read that failed. */
+  retry: () => void;
 }
 
 /** The one view model behind the tray, the popover, and the Usage app. */
@@ -51,5 +53,6 @@ export function useProviderUsage(
       error instanceof Error && !daemonUnavailable
         ? providerUsageErrorMessage(error, locale)
         : null,
+    retry: () => void query.refetch(),
   };
 }

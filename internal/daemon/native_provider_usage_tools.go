@@ -24,8 +24,10 @@ func (n *daemonNativeTools) providerUsageToolBindings() map[toolspkg.ToolID]nati
 				v := n.deps.ProviderProxy.Status()
 				v.BaseURL = ""
 				v.Error = nil
-				if v.State != "connected" && v.State != "off" && v.State != "checking" {
-					v.Error = providerproxy.Failure(v.State, "")
+				if v.State != providerproxy.StateConnected &&
+					v.State != providerproxy.StateOff &&
+					v.State != providerproxy.StateChecking {
+					v.Error = providerproxy.ProblemForState(v.State, "")
 				}
 				return structuredResult(v, v.State)
 			},

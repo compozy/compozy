@@ -4282,7 +4282,8 @@ codex = "direct"
 		t.Fatal(err)
 	}
 	p := cfg.ProviderProxy
-	if err = p.Validate(); err != nil || !p.ResumeSessions || !p.RecheckAccounts || p.Kind != "cliproxyapi" || p.Providers["codex"] != "direct" {
+	if err = p.Validate(); err != nil || !p.ResumeSessions || !p.RecheckAccounts || p.Kind != "cliproxyapi" ||
+		p.Providers["codex"] != "direct" {
 		t.Fatalf("invalid defaults: %v", err)
 	}
 	for _, field := range []string{"kind", "base_url", "client_key_ref", "management_key_ref", "providers.unknown", "providers.pi", "providers.codex"} {

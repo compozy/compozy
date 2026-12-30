@@ -70,7 +70,7 @@ export function codexOkTarget(now = PROVIDER_USAGE_FIXTURE_NOW): ProviderUsageTa
     provider_id: "codex",
     provider_name: "Codex",
     source: { kind: "cli_rpc", label: "Codex app-server" },
-    account: { label: "pedro@example.com", plan: "pro" },
+    account: { label: "alex@studio.example", plan: "pro" },
     windows: [
       usageWindow({
         id: "session",
@@ -108,13 +108,14 @@ export function claudeOkTarget(now = PROVIDER_USAGE_FIXTURE_NOW): ProviderUsageT
     provider_id: "claude",
     provider_name: "Claude",
     source: { kind: "oauth_http", label: "Claude Code OAuth" },
-    account: { label: "pedro@example.com", plan: "max_20x" },
+    account: { label: "alex@studio.example", plan: "max_20x" },
     confidence: "exact",
     windows: [
       usageWindow({
         id: "session",
         label: "Session",
         kind: "session",
+        duration_seconds: 18_000,
         used_percent: 34,
         resets_at: at(now, 2 * HOUR + 12 * MINUTE),
       }),
@@ -122,6 +123,7 @@ export function claudeOkTarget(now = PROVIDER_USAGE_FIXTURE_NOW): ProviderUsageT
         id: "weekly",
         label: "Weekly",
         kind: "weekly",
+        duration_seconds: 604_800,
         used_percent: 61,
         resets_at: at(now, 3 * DAY + 2 * HOUR),
       }),
@@ -129,6 +131,7 @@ export function claudeOkTarget(now = PROVIDER_USAGE_FIXTURE_NOW): ProviderUsageT
         id: "weekly_opus",
         label: "Weekly · Opus",
         kind: "model",
+        duration_seconds: 604_800,
         used_percent: 88,
         resets_at: at(now, 3 * DAY + 2 * HOUR),
       }),
@@ -146,6 +149,54 @@ export function claudeOkTarget(now = PROVIDER_USAGE_FIXTURE_NOW): ProviderUsageT
     ],
     measured_at: at(now, -1 * MINUTE),
     checked_at: at(now, -1 * MINUTE),
+  });
+}
+
+/** A configured second login of Claude, with its own plan and account. */
+export function claudeAliasTarget(now = PROVIDER_USAGE_FIXTURE_NOW): ProviderUsageTarget {
+  return {
+    ...claudeOkTarget(now),
+    provider_id: "claude-work",
+    provider_name: "Claude Work",
+    collector_id: "claude",
+    account: { label: "team@studio.example", plan: "pro" },
+    windows: [
+      usageWindow({
+        id: "session",
+        label: "Session",
+        kind: "session",
+        duration_seconds: 18_000,
+        used_percent: 6,
+        resets_at: at(now, 4 * HOUR),
+      }),
+      usageWindow({
+        id: "weekly",
+        label: "Weekly",
+        kind: "weekly",
+        duration_seconds: 604_800,
+        used_percent: 30,
+        resets_at: at(now, DAY + 3 * HOUR),
+      }),
+    ],
+    spend_caps: [],
+  };
+}
+
+/** A provider that sells credit: a balance, and no quota with a percent. */
+export function balanceTarget(now = PROVIDER_USAGE_FIXTURE_NOW): ProviderUsageTarget {
+  return usageTarget({
+    provider_id: "openrouter",
+    provider_name: "OpenRouter",
+    source: { kind: "api_key_http", label: "OpenRouter API key" },
+    balances: [
+      {
+        id: "account",
+        label: "Account balance",
+        remaining: { value: "8.10", unit: "USD" },
+        expires_at: null,
+      },
+    ],
+    measured_at: at(now, -3 * MINUTE),
   });
 }
 

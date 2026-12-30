@@ -1,58 +1,51 @@
 import * as m from "@compozy/i18n/messages/web_core";
 import { useLocale } from "@compozy/i18n/react";
-import { PopoverHeader, Skeleton, SkeletonRegion, SkeletonText, cn } from "@compozy/ui";
+import { Skeleton, SkeletonRegion, SkeletonText, cn } from "@compozy/ui";
 
-import {
-  PROVIDER_USAGE_FOOTER_FRAME,
-  PROVIDER_USAGE_HEADER_FRAME,
-  PROVIDER_USAGE_HEADING_FRAME,
-  PROVIDER_USAGE_PANEL_FRAME,
-} from "./provider-usage-panel-frame";
-import {
-  PROVIDER_USAGE_LIST_FRAME,
-  PROVIDER_USAGE_ROW_FRAME,
-  PROVIDER_USAGE_ROW_TRIGGER_FRAME,
-} from "./provider-usage-row-frame";
-
-// How many providers there are is unknown until the envelope arrives; three collapsed rows are
-// what a profile with its usual set of providers shows.
-const ROW_POSITIONS = [0, 1, 2] as const;
-const NAME_WIDTHS = ["w-20", "w-16", "w-24"] as const;
-const PLAN_WIDTHS = ["w-10", "w-12", "w-8"] as const;
-const CUE_WIDTHS = ["w-16", "w-20", "w-14"] as const;
+// How many sign-ins there are is unknown until the envelope arrives; four rows are what a profile
+// with its usual set of providers shows.
+const ROWS = [
+  { id: "first", name: "w-40" },
+  { id: "second", name: "w-32" },
+  { id: "third", name: "w-44" },
+  { id: "fourth", name: "w-36" },
+] as const;
+const TAB_WIDTHS = ["w-10", "w-18", "w-24", "w-16"] as const;
 
 /**
- * The provider rows before the envelope arrives, in the live row's own frames: the chevron and
- * provider mark, the name, plan and trailing cue on one line. Hidden from assistive technology
- * inside the one status region of the area, so the tray popover and the Usage app hold the same
+ * The tabs and rows before the envelope arrives, in the live row's own size. Hidden from assistive
+ * technology inside the one status region of the area, so the popover and the Usage window hold the
  * place the rows will take.
  */
-export function ProviderUsageRowsSkeleton({ className }: { className?: string }) {
+export function ProviderUsageRowsSkeleton({
+  wide = false,
+  className,
+}: {
+  /** The Usage window: the rows take one of the two columns when it has the room. */
+  wide?: boolean;
+  className?: string;
+}) {
   const locale = useLocale();
-
   return (
     <SkeletonRegion
-      label={m.web_core_loading_provider_usage({}, { locale })}
+      className={cn("min-h-0 flex-1 pt-3", wide && "@4xl/usage:max-w-1/2", className)}
       data-testid="provider-usage-loading"
-      className={className}
+      label={m.web_core_loading_provider_usage({}, { locale })}
     >
-      <ul aria-hidden="true" className={PROVIDER_USAGE_LIST_FRAME}>
-        {ROW_POSITIONS.map(position => (
-          <li key={position}>
-            <div className={PROVIDER_USAGE_ROW_FRAME}>
-              <div className={PROVIDER_USAGE_ROW_TRIGGER_FRAME}>
-                <span className="flex shrink-0 items-center gap-1">
-                  <Skeleton className="size-3 rounded-sm" />
-                  <Skeleton className="size-4 rounded-sm" />
-                </span>
-                <SkeletonText
-                  className={cn("text-small-body font-medium", NAME_WIDTHS[position])}
-                />
-                <SkeletonText className={cn("text-meta", PLAN_WIDTHS[position])} />
-                <span className="flex-1" />
-                <SkeletonText className={cn("shrink-0 text-meta", CUE_WIDTHS[position])} />
-              </div>
-            </div>
+      <div aria-hidden="true" className="flex gap-4 border-b border-line px-4 pb-3">
+        {TAB_WIDTHS.map(width => (
+          <Skeleton className={cn("h-4", width)} key={width} />
+        ))}
+      </div>
+      <ul aria-hidden="true">
+        {ROWS.map(({ id, name }) => (
+          <li className="flex items-center gap-3 px-4 py-3" key={id}>
+            <Skeleton className="size-5.5 shrink-0 rounded-pill" />
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <SkeletonText className={cn("max-w-full text-body", name)} />
+              <SkeletonText className="w-20 text-meta" />
+            </span>
+            <Skeleton className="h-3.5 w-34 shrink-0 @max-[26rem]/usage:w-24" />
           </li>
         ))}
       </ul>
@@ -61,29 +54,29 @@ export function ProviderUsageRowsSkeleton({ className }: { className?: string })
 }
 
 /**
- * The Usage app's panel before its first read, with the window chrome the app mounts it in: the
- * freshness line and the Refresh control in the header, the provider rows, and the footer's
- * Settings link, each held in the live panel's own frames. Nothing in it is a control, and it
- * reads no hook or store, so the Usage window can show it before its code has loaded.
+ * The Usage window before its first read: title, head actions, rows and foot, each in the live
+ * panel's own size. Nothing in it is a control, and it reads no store or query, so the window can
+ * show it before its code has loaded.
  */
 export function ProviderUsageWindowSkeleton({ className }: { className?: string }) {
   return (
     <div
+      className={cn("@container/usage flex min-h-0 min-w-0 flex-col", className)}
       data-slot="provider-usage-panel-skeleton"
-      className={cn(PROVIDER_USAGE_PANEL_FRAME, className)}
     >
-      <div aria-hidden="true" className={PROVIDER_USAGE_HEADER_FRAME}>
-        <PopoverHeader className={PROVIDER_USAGE_HEADING_FRAME}>
-          <p className="text-meta">
-            <SkeletonText className="w-28" />
-          </p>
-        </PopoverHeader>
+      <div aria-hidden="true" className="flex min-h-12 shrink-0 items-center gap-1 px-4 pt-2 pb-1">
+        <span className="min-w-0 flex-1">
+          <SkeletonText className="w-12 text-item-title" />
+        </span>
+        <Skeleton className="size-button-icon-sm shrink-0 rounded-pill" />
         <Skeleton className="size-button-icon-sm shrink-0 rounded-pill" />
       </div>
-      <ProviderUsageRowsSkeleton />
-      <div aria-hidden="true" className={PROVIDER_USAGE_FOOTER_FRAME}>
-        <span />
-        <Skeleton className="h-button-sm w-16 rounded-pill" />
+      <ProviderUsageRowsSkeleton wide />
+      <div
+        aria-hidden="true"
+        className="flex min-h-11 shrink-0 items-center border-t border-line ps-4 pe-2"
+      >
+        <SkeletonText className="w-28 text-meta" />
       </div>
     </div>
   );

@@ -322,6 +322,12 @@ func TestProviderProxyTransportAndPrivacy(t *testing.T) {
 	); err == nil {
 		t.Fatal("disconnect retained Vault keys")
 	}
+	events, err := querySQLiteText(h.HomePaths.DatabaseFile+".telemetry.db",
+		"SELECT COALESCE(summary, '') || char(10) || content_json FROM event_summaries ORDER BY seq")
+	if err != nil {
+		t.Fatal(err)
+	}
+	safe([]byte(events))
 	for _, secret := range private {
 		assertNoSecretInTree(t, h.HomePaths.LogsDir, secret, "proxy")
 	}

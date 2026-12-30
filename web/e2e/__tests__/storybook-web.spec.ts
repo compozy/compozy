@@ -8,7 +8,10 @@
 //   - Marketplace displays the warning for an input available only in the daemon;
 //   - worktree removal requires consent to the risk of concurrent writes in each language and theme.
 //   - Settings shows the managed provider adapter and its automatic update switch in each language
-//     and theme, and keeps a capture of each for the review.
+//     and theme, and keeps a capture of each for the review;
+//   - Usage fits its popover and its window from 320 px to 2560 px in each language and theme, and
+//     keeps a capture of each for the review; the menu bar item keeps its mark, percent and warning
+//     at 390 px and 320 px.
 // Boundary IN: Web Storybook dev server, preview iframe, Service Worker/MSW, and real Chromium layout.
 // Boundary OUT: daemon/API behavior and app shell routes, owned by daemon-backed E2E and unit suites.
 import { expect, test, type Locator, type Page } from "@playwright/test";
@@ -67,6 +70,28 @@ const ADAPTER_VIEWS = [
     autoUpdate: "Atualizar adaptadores automaticamente",
   },
 ] as const;
+const USAGE_STORY_MODULE_PATH =
+  "/src/systems/provider-usage/components/stories/provider-usage-panel.stories.tsx";
+const USAGE_STORY = (name: string) =>
+  `systems-provider-usage-components-providerusagepanel--${name}`;
+const USAGE_MENUBAR_STORY = "systems-os-components-osmenubar--usage-tray-ending";
+const USAGE_COPY = {
+  en: {
+    weekly: "Weekly",
+    showWindows: "Show reset windows",
+    windows: "Reset windows",
+    tray: "Usage, Codex, Weekly 4% left",
+  },
+  "pt-BR": {
+    weekly: "Semanal",
+    showWindows: "Mostrar janelas de redefinição",
+    windows: "Janelas de redefinição",
+    tray: "Uso, Codex, Semanal 4% restantes",
+  },
+} as const;
+const USAGE_VIEWS = (["en", "pt-BR"] as const).flatMap(locale =>
+  (["dark", "light"] as const).map(theme => ({ locale, theme }))
+);
 const LONG_PROJECT = "customer-support-workflows-platform";
 const LONG_WORKTREE = "feature/customer-support-workflows";
 
@@ -571,6 +596,120 @@ test.describe("Web Storybook", () => {
         await automatic.scrollIntoViewIfNeeded();
         await expect(automatic).toBeInViewport({ ratio: 1 });
         await capture("automatic-updates");
+      });
+    }
+  });
+
+  test.describe("Usage", () => {
+    for (const { locale, theme } of USAGE_VIEWS) {
+      test(`fits its popover and its window in ${locale}, ${theme}`, async ({ page }, testInfo) => {
+        const server = requireStorybook(storybook);
+        const copy = USAGE_COPY[locale];
+        const panel = page.locator('[data-slot="provider-usage-panel"]');
+        const claude = panel.locator('[data-provider="claude"]').getByRole("button").first();
+        const windows = panel.getByRole("list", { name: copy.windows, exact: true });
+        const openStory = async (id: string) => {
+          await page.goto(`${storyURL(server.baseURL, id)}&globals=theme:${theme}`, {
+            waitUntil: "domcontentloaded",
+          });
+        };
+        const capture = async (view: string) => {
+          await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+          await page.evaluate(() => document.fonts.ready);
+          // CI uploads every `language-*.png` of this lane.
+          await page.screenshot({
+            animations: "disabled",
+            path: testInfo.outputPath(`language-provider-usage-${view}-${locale}-${theme}.png`),
+          });
+        };
+        /** The panel stays in the viewport, and its content stays in the panel. */
+        const expectFits = async (width: number) => {
+          await expect
+            .poll(() =>
+              panel.evaluate(node => {
+                const { left, right } = node.getBoundingClientRect();
+                return left >= -1 && right <= window.innerWidth + 1
+                  ? node.scrollWidth - node.clientWidth <= 1
+                  : false;
+              })
+            )
+            .toBe(true);
+          expect(page.viewportSize()?.width).toBe(width);
+        };
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await page.addInitScript(value => {
+          window.localStorage.setItem("compozy.locale", value);
+        }, locale);
+        await waitForStoryModule(server, USAGE_STORY_MODULE_PATH, "UsageAppWindow");
+
+        for (const width of [320, 1440]) {
+          await page.setViewportSize({ width, height: 900 });
+          await openStory(USAGE_STORY("default"));
+          await expect(claude).toBeVisible();
+          await expect(panel.getByText(copy.weekly, { exact: true }).first()).toBeVisible();
+          await expectFits(width);
+          await capture(`popover-${width}`);
+          await claude.click();
+          await expect(panel.locator('[data-slot="provider-usage-detail"]').first()).toBeVisible();
+          await expectFits(width);
+          await capture(`popover-open-row-${width}`);
+          await panel.getByRole("button", { name: copy.showWindows, exact: true }).click();
+          await expect(windows).toBeVisible();
+          await expectFits(width);
+          await capture(`popover-reset-windows-${width}`);
+        }
+
+        await openStory(USAGE_STORY("usage-app-window"));
+        for (const width of [390, 1440, 2560]) {
+          await page.setViewportSize({ width, height: 900 });
+          await expect(claude).toBeVisible();
+          // Sign-ins and reset windows are side by side only with the room for both.
+          await expect(windows).toBeVisible({ visible: width > 390 });
+          await expectFits(width);
+          await capture(`window-${width}`);
+        }
+
+        await page.setViewportSize({ width: 1440, height: 900 });
+        for (const [story, state] of [
+          ["needs-consent", "ready"],
+          ["error-row", "ready"],
+          ["turned-off", "off"],
+          ["no-providers", "no-providers"],
+          ["load-failed", "failed"],
+        ] as const) {
+          await openStory(USAGE_STORY(story));
+          await expect(panel).toHaveAttribute("data-state", state);
+          await capture(story);
+        }
+
+        await openStory(USAGE_MENUBAR_STORY);
+        const control = page.locator('[data-slot="os-menubar-usage"]').getByRole("button");
+        await expect(control).toContainText("4%");
+        await expect(control).toHaveAccessibleName(copy.tray);
+        await capture("menu-bar");
+        // The mark, the percent and the warning all stay in the narrowest bar.
+        for (const width of [390, 320]) {
+          await page.setViewportSize({ width, height: 844 });
+          await openStory(USAGE_MENUBAR_STORY);
+          for (const part of [
+            control.locator('[data-slot="kind-icon"]'),
+            control.getByText("4%", { exact: true }),
+            control.locator('[data-slot="provider-usage-tray-warning"]'),
+          ]) {
+            await expect(part).toBeVisible();
+            await expect(part).toBeInViewport({ ratio: 1 });
+          }
+          await expect(control).toHaveAccessibleName(copy.tray);
+          await page.evaluate(() => document.fonts.ready);
+          await expect
+            .poll(async () => (await measureMenubar(page)).activeIndicatorVisible)
+            .toBe(true);
+          const metrics = await measureMenubar(page);
+          expect(metrics.docScrollWidth).toBeLessThanOrEqual(width);
+          expect(metrics.rowScrollWidth).toBeLessThanOrEqual(metrics.rowClientWidth + 1);
+          expect(metrics.commandRight).toBeLessThanOrEqual(width);
+          await capture(`menu-bar-${width}`);
+        }
       });
     }
   });

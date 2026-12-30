@@ -3,11 +3,14 @@
 // background refresh for rows older than 60 s; operator actions are the only explicit
 // refreshes; an unreachable daemon keeps the cached view model; reads cover every stream frame.
 // Explicit refresh feedback follows unfinished collections through those reads, within its original profile/lifetime.
-// Boundary IN: hooks + adapter over a stubbed `fetch` and a fake event source.
+// Each profile keeps its own saved view choice, and a saved choice that is damaged loses only the damaged parts.
+// Boundary IN: hooks + adapter over a stubbed `fetch` and a fake event source; the preferences store
+// over the browser storage of jsdom.
 // Boundary OUT: rendering (components suite), daemon refresh semantics (Go service suite).
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
+import { rehydrateStore } from "@xstate/store/persist";
 import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -27,6 +30,12 @@ import {
   usageEnvelope,
   usageTarget,
 } from "../../mocks/fixtures";
+import {
+  DEFAULT_PROVIDER_USAGE_PREFERENCES,
+  PROVIDER_USAGE_PREFERENCES_STORAGE_KEY,
+  mergeProviderUsagePreferences,
+  providerUsagePreferencesStore,
+} from "../../stores/provider-usage-preferences-store";
 import { useProviderUsage } from "../use-provider-usage";
 import { useProviderUsageStream } from "../use-provider-usage-stream";
 import {
@@ -129,6 +138,21 @@ describe("provider usage hooks", () => {
     expect(result.current.loading).toBe(true);
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.viewModel?.rows).toHaveLength(2);
+  });
+
+  it("Should read again on retry after the first read failed", async () => {
+    const { wrapper } = setup();
+    vi.mocked(globalThis.fetch).mockResolvedValue(
+      jsonResponse({ error: { code: "profile_not_found", message: "no such profile" } }, 404)
+    );
+    const { result } = renderHook(() => useProviderUsage("default"), { wrapper });
+    await waitFor(() => expect(result.current.errorMessage).toBe("no such profile"));
+    expect(result.current.viewModel).toBeNull();
+
+    vi.mocked(globalThis.fetch).mockResolvedValue(jsonResponse(defaultUsageEnvelope()));
+    act(() => result.current.retry());
+    await waitFor(() => expect(result.current.viewModel?.rows).toHaveLength(2));
+    expect(result.current.errorMessage).toBeNull();
   });
 
   it("Should translate a cached unavailable response without treating HTTP 503 as a network failure", async () => {
@@ -826,6 +850,62 @@ describe("provider usage hooks", () => {
       expect(source.closed).toBe(true);
       source.emit("provider_usage_changed");
       expect(invalidate).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe("saved preferences", () => {
+    const savedEnvelope = () =>
+      JSON.parse(localStorage.getItem(PROVIDER_USAGE_PREFERENCES_STORAGE_KEY) ?? "{}");
+
+    it("Should save each profile's choice on its own", () => {
+      const { trigger } = providerUsagePreferencesStore;
+      trigger.changed({ profile: "suite-work", patch: { pinnedId: "codex", namesHidden: true } });
+      trigger.changed({ profile: "suite-home", patch: { period: "session" } });
+      const { byProfile } = providerUsagePreferencesStore.getSnapshot().context;
+      expect(byProfile["suite-work"]).toEqual({
+        ...DEFAULT_PROVIDER_USAGE_PREFERENCES,
+        pinnedId: "codex",
+        namesHidden: true,
+      });
+      expect(byProfile["suite-home"]).toEqual({
+        ...DEFAULT_PROVIDER_USAGE_PREFERENCES,
+        period: "session",
+      });
+      expect(savedEnvelope().context.byProfile["suite-work"].pinnedId).toBe("codex");
+    });
+
+    it("Should ignore the parts of a saved choice that it cannot read", () => {
+      const saved: unknown = {
+        byProfile: { work: { period: "year", pinnedId: 4, byNextReset: true }, broken: "x" },
+      };
+      expect(
+        mergeProviderUsagePreferences(
+          saved as Parameters<typeof mergeProviderUsagePreferences>[0],
+          { byProfile: {} }
+        )
+      ).toEqual({
+        byProfile: { work: { ...DEFAULT_PROVIDER_USAGE_PREFERENCES, byNextReset: true } },
+      });
+    });
+
+    it("Should load the saved choices again, without the parts that it cannot read", async () => {
+      providerUsagePreferencesStore.trigger.changed({
+        profile: "suite-reload",
+        patch: { period: "session" },
+      });
+      const envelope = savedEnvelope();
+      envelope.context.byProfile["suite-reload"] = { period: "year", pinnedId: "codex" };
+      envelope.context.byProfile["suite-broken"] = "x";
+      localStorage.setItem(PROVIDER_USAGE_PREFERENCES_STORAGE_KEY, JSON.stringify(envelope));
+
+      await rehydrateStore(providerUsagePreferencesStore);
+
+      const { byProfile } = providerUsagePreferencesStore.getSnapshot().context;
+      expect(byProfile["suite-reload"]).toEqual({
+        ...DEFAULT_PROVIDER_USAGE_PREFERENCES,
+        pinnedId: "codex",
+      });
+      expect(byProfile).not.toHaveProperty("suite-broken");
     });
   });
 });

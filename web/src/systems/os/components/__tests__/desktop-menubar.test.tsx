@@ -628,13 +628,10 @@ describe("DesktopMenubar provider usage control", () => {
   it("Should sit right before the bell while the profile has targets", () => {
     const { container } = renderMenubar({ usage: codexWeekly });
 
-    expect(
-      screen.getByRole("button", { name: /^Codex · Weekly 72% used · resets in/ })
-    ).toHaveAttribute("aria-haspopup", "dialog");
-    // The menubar hands the control its icon-button footprint: same as All desktops.
-    const footprint = screen.getByRole("button", { name: "All desktops" }).classList;
-    const usageButton = screen.getByRole("button", { name: /^Codex · Weekly/ });
-    expect([...footprint].filter(token => !usageButton.classList.contains(token))).toEqual([]);
+    expect(screen.getByRole("button", { name: "Usage, Codex, Weekly 28% left" })).toHaveAttribute(
+      "aria-haspopup",
+      "dialog"
+    );
     expect(trayOrder(container)).toEqual([
       "os-menubar-desktops",
       "os-menubar-usage",
@@ -663,7 +660,7 @@ describe("DesktopMenubar provider usage control", () => {
     const { container } = renderMenubar();
 
     await waitFor(() => expect(answer()).toBeTypeOf("function"));
-    const pending = screen.getByRole("button", { name: "Provider usage" });
+    const pending = screen.getByRole("button", { name: "Usage, reading" });
     expect(pending).toHaveAttribute("data-loading", "true");
     expect(trayOrder(container)).toEqual([
       "os-menubar-desktops",
@@ -673,7 +670,7 @@ describe("DesktopMenubar provider usage control", () => {
     ]);
 
     answer()?.(jsonResponse(codexWeekly));
-    const settled = await screen.findByRole("button", { name: /^Codex · Weekly/ });
+    const settled = await screen.findByRole("button", { name: /^Usage, Codex, Weekly/ });
     expect(settled).not.toHaveAttribute("data-loading");
     expect(trayOrder(container)).toEqual([
       "os-menubar-desktops",
@@ -715,14 +712,14 @@ describe("DesktopMenubar provider usage control", () => {
     ]);
   });
 
-  it("Should show the glyph without a meter when no window is known (UT-051)", () => {
+  it("Should show the glyph without a number when no window is known (UT-051)", () => {
     const { container } = renderMenubar({
       usage: usageEnvelope([statusTargets(NOW).unsupported], {}, NOW),
     });
 
-    const control = screen.getByRole("button", { name: "Provider usage" });
+    const control = screen.getByRole("button", { name: "Usage, no numbers" });
     expect(control.closest('[data-slot="os-menubar-usage"]')).not.toBeNull();
-    expect(within(control).queryByRole("progressbar")).toBeNull();
+    expect(control).not.toHaveTextContent(/\d/);
     expect(container.querySelector('[data-slot="os-menubar-usage"] [role="menubar"]')).toBeNull();
   });
 
@@ -740,7 +737,7 @@ describe("DesktopMenubar provider usage control", () => {
       usage: usageEnvelope([fresh, old], { tray: usageTray({}, NOW) }, NOW),
     });
 
-    await user.click(screen.getByRole("button", { name: /^Codex · Weekly/ }));
+    await user.click(screen.getByRole("button", { name: /^Usage, Codex, Weekly/ }));
 
     expect(onOverlayOpenChange).toHaveBeenLastCalledWith("usage", true);
     await waitFor(() =>
@@ -779,7 +776,7 @@ describe("DesktopMenubar provider usage control", () => {
     expect(shell.coordinator.userNavigate).toHaveBeenCalledWith({ pathname: "/usage", search: {} });
   });
 
-  it("Should open Settings at Provider usage from the footer and from a configure row", async () => {
+  it("Should open Settings at Provider usage from the menu and from a configure row", async () => {
     const user = userEvent.setup();
     const onOverlayOpenChange = vi.fn();
     renderMenubar({
@@ -793,16 +790,17 @@ describe("DesktopMenubar provider usage control", () => {
     };
 
     const popover = await screen.findByTestId("os-usage-popover");
-    await user.click(within(popover).getByRole("button", { name: "Settings" }));
+    await user.click(within(popover).getByRole("button", { name: "Usage options" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Usage settings" }));
     expect(shell.coordinator.userOpen).toHaveBeenLastCalledWith(settings);
     expect(onOverlayOpenChange).toHaveBeenLastCalledWith("usage", false);
 
     shell.coordinator.userOpen.mockClear();
     onOverlayOpenChange.mockClear();
     await user.click(
-      within(popover).getByRole("button", { name: "1 provider without usage data" })
+      await within(popover).findByRole("button", { name: "1 provider without usage data" })
     );
-    await user.click(within(popover).getByRole("button", { name: "Open settings" }));
+    await user.click(within(popover).getByRole("button", { name: "Open settings, Z.ai" }));
     expect(shell.coordinator.userOpen).toHaveBeenLastCalledWith(settings);
     expect(onOverlayOpenChange).toHaveBeenLastCalledWith("usage", false);
     expect(usageRequests().filter(request => request.method === "POST")).toHaveLength(0);
@@ -814,7 +812,6 @@ describe("DesktopMenubar provider usage control", () => {
   ])(
     "Should offer Allow only when the daemon supports Keychain consent (%s)",
     async (keychain_supported, allowCount) => {
-      const user = userEvent.setup();
       renderMenubar({
         activeOverlay: "usage",
         usage: usageEnvelope(
@@ -825,9 +822,12 @@ describe("DesktopMenubar provider usage control", () => {
       });
 
       const popover = await screen.findByTestId("os-usage-popover");
-      await user.click(within(popover).getByRole("button", { name: "Claude, Needs access" }));
-      expect(within(popover).getByText("Needs Keychain access")).toBeInTheDocument();
-      expect(within(popover).queryAllByRole("button", { name: "Allow" })).toHaveLength(allowCount);
+      expect(
+        within(popover).getByText("Needs access to its login in Keychain")
+      ).toBeInTheDocument();
+      expect(within(popover).queryAllByRole("button", { name: "Allow, Claude" })).toHaveLength(
+        allowCount
+      );
     }
   );
 
@@ -900,8 +900,7 @@ describe("DesktopMenubar provider usage control", () => {
     );
 
     const popover = await screen.findByTestId("os-usage-popover");
-    await user.click(await within(popover).findByRole("button", { name: "Claude, Needs access" }));
-    await user.click(await within(popover).findByRole("button", { name: "Allow" }));
+    await user.click(await within(popover).findByRole("button", { name: "Allow, Claude" }));
 
     // Reads that pass a URL string carry their method in `init`; only writes count here.
     const requests = () =>
@@ -968,13 +967,10 @@ describe("DesktopMenubar provider usage control", () => {
     const wasOnline = onlineManager.isOnline();
     onTestFinished(() => onlineManager.setOnline(wasOnline));
     onlineManager.setOnline(false);
-    await user.click(popover.getByRole("button", { name: "Claude, Needs access" }));
-    await user.click(popover.getByRole("button", { name: "Allow" }));
+    await user.click(popover.getByRole("button", { name: "Allow, Claude" }));
     try {
       await waitFor(() => expect(saves).toHaveLength(1));
-      await user.click(popover.getByRole("button", { name: "Claude, Needs access" }));
-      await user.click(popover.getByRole("button", { name: "Antigravity, Needs access" }));
-      await user.click(popover.getByRole("button", { name: "Allow" }));
+      await user.click(popover.getByRole("button", { name: "Allow, Antigravity" }));
     } finally {
       firstSave.resolve();
     }
