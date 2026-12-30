@@ -4131,9 +4131,26 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 					t.Fatalf("outline entry %d = %+v, origin = %+v, want %+v", i, entry, entry.Origin, want[i])
 				}
 			}
-			search, err := db.TranscriptSearch(ctx, transcript.SearchQuery{Query: "Updates for the lead"})
-			if err != nil || len(search.Matches) != len(input) {
-				t.Fatalf("search = %+v, %v", search, err)
+			for _, mode := range []transcript.SearchMatchMode{transcript.SearchMatchLiteral, transcript.SearchMatchWords} {
+				search, err := db.TranscriptSearch(
+					ctx,
+					transcript.SearchQuery{Query: "Updates for the lead", Match: mode},
+				)
+				if err != nil || len(search.Matches) != len(input) {
+					t.Fatalf("%s search = %+v, %v", mode, search, err)
+				}
+				wantPeer := transcript.OutlineOrigin{
+					Kind:        "session",
+					SessionID:   "peer",
+					AgentName:   "coder",
+					TitleAtSend: "Child",
+				}
+				if got := search.Matches[2].Origin; got == nil || *got != wantPeer {
+					t.Fatalf("%s search origin = %+v, want %+v", mode, got, wantPeer)
+				}
+				if got := search.Matches[0].Origin; got != nil {
+					t.Fatalf("%s search attributed operator text to %+v", mode, got)
+				}
 			}
 		},
 	)
