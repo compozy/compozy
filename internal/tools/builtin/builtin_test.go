@@ -610,7 +610,7 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 		assertSessionInputSchemas(t, descriptors)
 	})
 
-	t.Run("AM-22 Should tell agents when to omit in_reply_to", func(t *testing.T) {
+	t.Run("Should tell agents when to omit in_reply_to AM-22", func(t *testing.T) {
 		t.Parallel()
 		d := descriptors[toolspkg.ToolIDSessionPrompt]
 		input := decodeRawNativeObjectSchema(t, "prompt input", d.InputSchema)

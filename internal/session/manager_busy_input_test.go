@@ -5788,7 +5788,7 @@ func TestManagerPromptOriginDelivery(t *testing.T) {
 		}
 	})
 	for _, mode := range []BusyInputMode{"", BusyInputModeQueue, BusyInputModeInterrupt, BusyInputModeSteer} {
-		t.Run("UT-001 Should preserve origin through "+string(mode)+" delivery", func(t *testing.T) {
+		t.Run("Should preserve origin through "+string(mode)+" delivery UT-001", func(t *testing.T) {
 			t.Parallel()
 			db := openManagerInputQueueStore(t)
 			attachmentID := "att_" + strings.Repeat("d", 64)
@@ -5933,7 +5933,7 @@ func TestManagerPromptOriginHopFence(t *testing.T) {
 	t.Parallel()
 	for _, failed := range []bool{false, true} {
 		t.Run(
-			fmt.Sprintf("UT-003 Should retain the message ID and pre-provider floor with failed injection %t", failed),
+			fmt.Sprintf("Should retain the message ID and pre-provider floor with failed injection %t UT-003", failed),
 			func(t *testing.T) {
 				t.Parallel()
 				db := openManagerInputQueueStore(t)
@@ -6561,14 +6561,14 @@ func TestPromptOriginHeader(t *testing.T) {
 		notify   bool
 		want     string
 	}{
-		{"UT-001 Should name the message for a manual reply", "question", false, direct + ` Set in_reply_to to "question".`},
-		{"UT-001 Should name the message for an automatic reply", "question", true, `Message ID "question". ` + automatic},
-		{"UT-004 Should omit an ID of 201 bytes", strings.Repeat("é", 100) + "x", false, direct},
-		{"UT-004 Should omit a leading space", " question", false, direct},
-		{"UT-004 Should omit an internal space", "a b", false, direct},
-		{"UT-004 Should omit a trailing space", "question ", false, direct},
-		{"UT-004 Should omit a control character", "a\x00b", false, direct},
-		{"UT-004 Should preserve the automatic reply instruction", "a b", true, automatic},
+		{"Should name the message for a manual reply UT-001", "question", false, direct + ` Set in_reply_to to "question".`},
+		{"Should name the message for an automatic reply UT-001", "question", true, `Message ID "question". ` + automatic},
+		{"Should omit an ID of 201 bytes UT-004", strings.Repeat("é", 100) + "x", false, direct},
+		{"Should omit a leading space UT-004", " question", false, direct},
+		{"Should omit an internal space UT-004", "a b", false, direct},
+		{"Should omit a trailing space UT-004", "question ", false, direct},
+		{"Should omit a control character UT-004", "a\x00b", false, direct},
+		{"Should preserve the automatic reply instruction UT-004", "a b", true, automatic},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -6716,7 +6716,7 @@ func TestManagerAgentQueueDelivery(t *testing.T) {
 		}
 	}
 
-	t.Run("UT-002 Should keep each queued message ID with its own text in one prompt", func(t *testing.T) {
+	t.Run("Should keep each queued message ID with its own text in one prompt UT-002", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, compozyconfig.SessionMessagingConfig{})
 		ids := []string{"a", "b"}
