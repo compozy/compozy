@@ -25,6 +25,7 @@ import {
   isProgrammaticScrollMatch,
   reportVisibleBubble,
   restoreMountedPrependAnchor,
+  sameFindNeedles,
   type FindRangeAlignment,
   type PrependAnchor,
 } from "./agent-message-list-dom";
@@ -146,6 +147,7 @@ export function useAgentMessageList({
   const previousLastKeyRef = useRef<string | null>(null);
   const findAlignFrameRef = useRef<number | null>(null);
   const findAlignOwnsScrollRef = useRef(false);
+  const findAlignNeedlesRef = useRef<readonly string[] | null>(null);
   const pendingFollowViewRef = useRef(false);
   const visibleAnchorRef = useRef<PrependAnchor | null>(null);
   const pendingPrependAnchorRef = useRef<PendingPrependAnchor | null>(null);
@@ -155,6 +157,7 @@ export function useAgentMessageList({
   // scroll by the reader and unmount end it.
   const cancelFindAlign = () => {
     findAlignOwnsScrollRef.current = false;
+    findAlignNeedlesRef.current = null;
     if (findAlignFrameRef.current === null) return;
     cancelAnimationFrame(findAlignFrameRef.current);
     findAlignFrameRef.current = null;
@@ -219,12 +222,13 @@ export function useAgentMessageList({
   // Land on the target item ONLY on an intentional jump (`seq` changes; highlight-only
   // updates preserve `seq` and leave reader scroll untouched).
   useEffect(() => {
+    const needlesChanged = !sameFindNeedles(findAlignNeedlesRef.current, target.needles);
     if (targetIndex < 0) {
-      if (lastJumpedSeqRef.current !== target.seq) cancelFindAlign();
+      if (lastJumpedSeqRef.current !== target.seq || needlesChanged) cancelFindAlign();
       return undefined;
     }
     if (lastJumpedSeqRef.current === target.seq) {
-      if (!target.needles || target.needles.length === 0) cancelFindAlign();
+      if (needlesChanged) cancelFindAlign();
       return undefined;
     }
     lastJumpedSeqRef.current = target.seq;
@@ -293,8 +297,10 @@ export function useAgentMessageList({
         findAlignFrameRef.current = requestAnimationFrame(alignRange);
       } else {
         findAlignOwnsScrollRef.current = false;
+        findAlignNeedlesRef.current = null;
       }
     };
+    findAlignNeedlesRef.current = needles;
     alignRange();
     return undefined;
   }, [rows, target, targetIndex, targetStickyHeight, viewportRef, virtualizer]);
