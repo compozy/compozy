@@ -234,6 +234,21 @@ func AuthenticationRouteFingerprint(providerName string, provider compozyconfig.
 	}, "\x00"))
 }
 
+// AuthenticationRouteFingerprintForProxy fences recovery proofs to both the launch policy and
+// the active provider proxy route identity without altering ResolvedAgent.LaunchFingerprint.
+func AuthenticationRouteFingerprintForProxy(
+	providerName string,
+	provider compozyconfig.ProviderConfig,
+	proxyRouteID string,
+) string {
+	base := AuthenticationRouteFingerprint(providerName, provider)
+	trimmed := strings.TrimSpace(proxyRouteID)
+	if trimmed == "" {
+		return base
+	}
+	return compozyconfig.CommandFingerprint(base + "\x00proxy\x00" + trimmed)
+}
+
 // authVerdictHomeKeys are the environment variables that choose where a native CLI keeps its
 // sign-in state.
 var authVerdictHomeKeys = []string{

@@ -56,6 +56,17 @@ type ProviderCredentialSlotResolver interface {
 	) ([]compozyconfig.ProviderCredentialSlot, error)
 }
 
+// ProfileProviderConfigResolver applies profile-specific provider config overrides
+// (such as auth_mode = "bound_secret") without mutating the shared base config.
+type ProfileProviderConfigResolver interface {
+	ResolveProviderConfig(
+		ctx context.Context,
+		providerID string,
+		profileID string,
+		base compozyconfig.ProviderConfig,
+	) (compozyconfig.ProviderConfig, error)
+}
+
 // EnvSecretResolver resolves env: secret refs from an environment lookup.
 type EnvSecretResolver struct {
 	LookupEnv func(string) (string, bool)
@@ -125,6 +136,7 @@ type LiveProviderSourcesConfig struct {
 	SecretResolver ProviderSecretResolver
 	// CredentialSlots applies the credentials of the profile. Nil keeps the configured ones.
 	CredentialSlots     ProviderCredentialSlotResolver
+	ProfileProviders    ProfileProviderConfigResolver
 	HTTPClient          *http.Client
 	CommandExecutor     DiscoveryCommandExecutor
 	ACPProbe            ACPModelProbe
@@ -228,6 +240,7 @@ func NewLiveProviderSource(
 		baseEnv:             slices.Clone(cfg.BaseEnv),
 		secretResolver:      secretResolver,
 		credentialSlots:     cfg.CredentialSlots,
+		profileProviders:    cfg.ProfileProviders,
 		httpClient:          cfg.HTTPClient,
 		commandExecutor:     executor,
 		acpProbe:            acpProbe,
@@ -253,6 +266,7 @@ type LiveProviderSource struct {
 	baseEnv             []string
 	secretResolver      ProviderSecretResolver
 	credentialSlots     ProviderCredentialSlotResolver
+	profileProviders    ProfileProviderConfigResolver
 	httpClient          *http.Client
 	commandExecutor     DiscoveryCommandExecutor
 	acpProbe            ACPModelProbe
@@ -345,6 +359,7 @@ func (s *LiveProviderSource) CloneWithProvider(
 		BaseEnv:             s.baseEnv,
 		SecretResolver:      s.secretResolver,
 		CredentialSlots:     s.credentialSlots,
+		ProfileProviders:    s.profileProviders,
 		HTTPClient:          s.httpClient,
 		CommandExecutor:     s.commandExecutor,
 		ACPProbe:            s.acpProbe,
@@ -414,7 +429,10 @@ func (s *LiveProviderSource) discover(
 	executionContext CatalogExecutionContext,
 	now time.Time,
 ) ([]ModelRow, error) {
-	provider := s.providerSnapshot()
+	provider, err := s.resolveProfileProvider(ctx, executionContext.ProfileID, s.providerSnapshot())
+	if err != nil {
+		return nil, err
+	}
 	target, err := s.discoveryTarget(provider)
 	if err != nil {
 		return nil, err
@@ -454,8 +472,15 @@ func (s *LiveProviderSource) discover(
 		}
 		return rows, nil
 	case liveDiscoveryACP:
-		provider.Command = target.command
-		rows, err := s.listACP(runCtx, provider, env, timeout, now)
+		rows, err := s.listACP(
+			runCtx,
+			provider,
+			target.command,
+			env,
+			executionContext.CommandFingerprint,
+			timeout,
+			now,
+		)
 		if err != nil {
 			return nil, err
 		}

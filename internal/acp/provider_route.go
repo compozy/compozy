@@ -96,9 +96,11 @@ func (r *staticProviderRoute) SetRequest() acpsdk.UnstableSetProviderRequest {
 
 func (r *staticProviderRoute) Format(w fmt.State, _ rune) {
 	if r == nil {
+		// fmt.Formatter.Format cannot return a write error.
 		_, _ = fmt.Fprint(w, "<nil>")
 		return
 	}
+	// fmt.Formatter.Format cannot return a write error.
 	_, _ = fmt.Fprint(w, r.id)
 }
 

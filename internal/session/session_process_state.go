@@ -70,6 +70,7 @@ func (s *Session) updateFromProcessLocked(proc *AgentProcess, now time.Time, ado
 	s.attachCommandsHandlerLocked()
 	if proc != nil {
 		s.providerProxyRouteID = proc.ProviderRouteIdentity()
+		s.providerRouteKnown = true
 		if commands, exists := proc.LatestAdvertisedCommands(); exists {
 			s.AdvertisedCommands = normalizeAdvertisedCommands(commands)
 			s.advertisedCommandsGen++

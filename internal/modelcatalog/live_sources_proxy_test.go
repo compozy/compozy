@@ -3,9 +3,10 @@ package modelcatalog
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
+	"net/http"
 	"slices"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -13,23 +14,33 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 )
 
-func installFakeCatalogBinary(t *testing.T, dir, name string) {
-	t.Helper()
-	path := filepath.Join(dir, name)
-	if err := os.WriteFile(path, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
-		t.Fatalf("WriteFile(%s) error = %v", path, err)
-	}
-}
-
 type stubCatalogRouteSource struct {
-	route    acp.ProviderRoute
-	err      error
-	owners   map[string]string
-	activeID string
+	route      acp.ProviderRoute
+	err        error
+	owners     map[string]string
+	activeID   string
+	routeCalls *atomic.Int32
 }
 
 func (s stubCatalogRouteSource) Route(_ context.Context, _ string) (acp.ProviderRoute, error) {
+	if s.routeCalls != nil {
+		s.routeCalls.Add(1)
+	}
 	return s.route, s.err
+}
+
+type stubProfileProviderConfigs map[string]compozyconfig.ProviderConfig
+
+func (s stubProfileProviderConfigs) ResolveProviderConfig(
+	_ context.Context,
+	_ string,
+	profileID string,
+	base compozyconfig.ProviderConfig,
+) (compozyconfig.ProviderConfig, error) {
+	if override, ok := s[profileID]; ok {
+		return override, nil
+	}
+	return base, nil
 }
 
 func (s stubCatalogRouteSource) ModelOwners() map[string]string {
@@ -103,8 +114,7 @@ func TestLiveProviderSourceProviderProxyRouting(t *testing.T) {
 				}},
 			},
 		}
-		binDir := t.TempDir()
-		installFakeCatalogBinary(t, binDir, "codex")
+		binDir := writeCatalogBinaryFixture(t, "codex")
 		homePaths, err := compozyconfig.ResolveHomePathsFrom(t.TempDir())
 		if err != nil {
 			t.Fatalf("ResolveHomePathsFrom() error = %v", err)
@@ -152,8 +162,7 @@ func TestLiveProviderSourceProviderProxyRouting(t *testing.T) {
 
 	t.Run("Should fail routed discovery on proxy error without falling back to direct", func(t *testing.T) {
 		t.Parallel()
-		binDir := t.TempDir()
-		installFakeCatalogBinary(t, binDir, "codex")
+		binDir := writeCatalogBinaryFixture(t, "codex")
 		homePaths, err := compozyconfig.ResolveHomePathsFrom(t.TempDir())
 		if err != nil {
 			t.Fatalf("ResolveHomePathsFrom() error = %v", err)
@@ -205,6 +214,140 @@ func TestLiveProviderSourceProviderProxyRouting(t *testing.T) {
 		}
 		if directFP == routedFP {
 			t.Fatalf("direct and routed fingerprints collided: %q", directFP)
+		}
+	})
+
+	t.Run("Should abort refresh when provider route toggles between planning and discovery", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name      string
+			plannedID string
+			liveRoute acp.ProviderRoute
+		}{
+			{
+				name:      "routed to direct",
+				plannedID: "proxy-route-1",
+				liveRoute: nil,
+			},
+			{
+				name:      "direct to routed",
+				plannedID: "",
+				liveRoute: acp.NewProviderRoute(
+					"proxy-route-1",
+					"openai",
+					"openai",
+					"http://127.0.0.1:8317/v1",
+					nil,
+				),
+			},
+		} {
+			binDir := writeCatalogBinaryFixture(t, "codex")
+			homePaths, err := compozyconfig.ResolveHomePathsFrom(t.TempDir())
+			if err != nil {
+				t.Fatalf("ResolveHomePathsFrom() error = %v", err)
+			}
+			acpProbe := &recordingACPModelProbe{}
+			codexProbe := &failingCodexModelProbe{}
+			source, err := NewLiveProviderSource("codex", codexProvider, &LiveProviderSourcesConfig{
+				HomePaths:  homePaths,
+				BaseEnv:    []string{"PATH=" + binDir, "HOME=" + t.TempDir()},
+				ACPProbe:   acpProbe,
+				CodexProbe: codexProbe,
+				ProviderRouteSource: stubCatalogRouteSource{
+					route:    tc.liveRoute,
+					activeID: tc.plannedID,
+				},
+				WorkingDir: t.TempDir(),
+			})
+			if err != nil {
+				t.Fatalf("%s: NewLiveProviderSource() error = %v", tc.name, err)
+			}
+			plannedFP, err := source.CatalogExecutionFingerprint()
+			if err != nil {
+				t.Fatalf("%s: CatalogExecutionFingerprint() error = %v", tc.name, err)
+			}
+			_, err = source.ListModels(t.Context(), ListOptions{
+				ProviderID: "codex",
+				Now:        time.Now(),
+				ExecutionContext: CatalogExecutionContext{
+					Scope:              ExecutionScopeGlobal,
+					CommandFingerprint: plannedFP,
+				},
+			})
+			if err == nil || !strings.Contains(err.Error(), "provider route changed") {
+				t.Fatalf("%s: ListModels() error = %v, want route changed rejection", tc.name, err)
+			}
+			if acpProbe.called != 0 || codexProbe.called != 0 {
+				t.Fatalf(
+					"%s: probes ran after route toggle: acp=%d codex=%d",
+					tc.name,
+					acpProbe.called,
+					codexProbe.called,
+				)
+			}
+		}
+	})
+
+	t.Run("Should keep profile bound_secret discovery direct even when global proxy is active", func(t *testing.T) {
+		t.Parallel()
+		var sawAuth atomic.Bool
+		server := liveJSONServer(t, func(r *http.Request) string {
+			if r.Header.Get("Authorization") == "Bearer sk-profile-bound" {
+				sawAuth.Store(true)
+			}
+			return `{"data":[{"id":"gpt-5.4","name":"GPT-5.4"}]}`
+		})
+		boundOverride := boundSecretProvider("OPENAI_API_KEY", "env:OPENAI_API_KEY")
+		boundOverride.Models.Discovery.Endpoint = server.URL
+
+		var routeCalls atomic.Int32
+		route := acp.NewProviderRoute("proxy-route-1", "openai", "openai", "http://127.0.0.1:8317/v1", nil)
+		acpProbe := &recordingACPModelProbe{}
+		source, err := NewLiveProviderSource("codex", codexProvider, &LiveProviderSourcesConfig{
+			BaseEnv:        []string{"PATH=/bin"},
+			SecretResolver: mapSecretResolver{"env:OPENAI_API_KEY": "sk-profile-bound"},
+			ACPProbe:       acpProbe,
+			ProviderRouteSource: stubCatalogRouteSource{
+				route:      route,
+				activeID:   "proxy-route-1",
+				routeCalls: &routeCalls,
+			},
+			ProfileProviders: stubProfileProviderConfigs{
+				"profile-bound": boundOverride,
+			},
+			WorkingDir: t.TempDir(),
+		})
+		if err != nil {
+			t.Fatalf("NewLiveProviderSource() error = %v", err)
+		}
+		routedFP, err := source.CatalogExecutionFingerprintForProfile(t.Context(), "profile-routed")
+		if err != nil {
+			t.Fatalf("CatalogExecutionFingerprintForProfile(routed) error = %v", err)
+		}
+		boundFP, err := source.CatalogExecutionFingerprintForProfile(t.Context(), "profile-bound")
+		if err != nil {
+			t.Fatalf("CatalogExecutionFingerprintForProfile(bound) error = %v", err)
+		}
+		if routedFP == boundFP {
+			t.Fatalf("profile bound_secret and routed fingerprints collided: %q", boundFP)
+		}
+		rows, err := source.ListModels(t.Context(), ListOptions{
+			ProviderID: "codex",
+			Now:        time.Now(),
+			ExecutionContext: CatalogExecutionContext{
+				Scope:              ExecutionScopeProfile,
+				ProfileID:          "profile-bound",
+				CommandFingerprint: boundFP,
+			},
+		})
+		if err != nil {
+			t.Fatalf("ListModels(profile-bound) error = %v", err)
+		}
+		if !sawAuth.Load() || len(rows) != 1 || rows[0].ModelID != "gpt-5.4" {
+			t.Fatalf("bound_secret profile discovery failed: sawAuth=%v rows=%#v", sawAuth.Load(), rows)
+		}
+		if routeCalls.Load() != 0 || acpProbe.called != 0 {
+			t.Fatalf("proxy/ACP ran for bound_secret profile: routes=%d acp=%d", routeCalls.Load(), acpProbe.called)
 		}
 	})
 }

@@ -129,11 +129,12 @@ func TestProviderProxyRouteHandshakeAndPrivacy(t *testing.T) {
 			t.Fatalf("suggested_command = %q", structured.Item.SuggestedCommand)
 		}
 		raw, readErr := os.ReadFile(traceFile)
-		if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
+		if readErr != nil {
 			t.Fatalf("ReadFile(traceFile) error = %v", readErr)
 		}
-		if strings.Contains(string(raw), "session/new") {
-			t.Fatalf("session/new ran despite unsupported providers capability: %q", string(raw))
+		lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+		if !slices.Equal(lines, []string{"initialize"}) {
+			t.Fatalf("trace lines = %#v, want [initialize]", lines)
 		}
 	})
 

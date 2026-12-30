@@ -54,11 +54,10 @@ func (m *Manager) ensurePromptRuntime(
 	if mcpChanged {
 		return m.reloadActivationRuntime(ctx, session, &snapshot, *selection, reloadReason)
 	}
-	desiredProxyRouteID, err := m.desiredProviderProxyRouteID(ctx, selection.Provider)
+	routeChanged, err := m.providerProxyRouteChanged(ctx, session, &snapshot, *selection)
 	if err != nil {
 		return nil, err
 	}
-	routeChanged := snapshot.process != nil && snapshot.process.ProviderRouteIdentity() != desiredProxyRouteID
 	if canReusePromptRuntime(&snapshot, *selection, mcpChanged || routeChanged) {
 		return snapshot.process, nil
 	}
@@ -86,7 +85,10 @@ func (m *Manager) ensurePromptRuntime(
 			}
 		}
 	}
-	prepareProviderProxyRouteReplacement(&snapshot, plan, routeChanged)
+	if routeChanged && snapshot.process != nil &&
+		strings.TrimSpace(snapshot.selection.Provider) == strings.TrimSpace(plan.selection.Provider) {
+		return m.replaceProviderProxyRouteRuntime(ctx, session, plan)
+	}
 	return m.replacePromptRuntime(ctx, session, &snapshot, plan)
 }
 
@@ -263,7 +265,7 @@ func (m *Manager) replacePromptRuntime(
 
 	// A fork child's first bind loads its pending native clone instead of replaying.
 	native := m.prepareNativeBootstrapBind(session, snapshot, plan)
-	if native == nil && plan.reloadACPSessionID != "" {
+	if native == nil && snapshot.process == nil && plan.reloadACPSessionID != "" {
 		plan.spec.acpSessionID = plan.reloadACPSessionID
 		plan.spec.resumeReplay = false
 	}

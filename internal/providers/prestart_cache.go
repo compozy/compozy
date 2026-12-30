@@ -100,6 +100,7 @@ func (s *PreStarter) PreStart(
 	}
 	if checker := s.providerProxyChecker(); checker != nil &&
 		provider.EffectiveAuthMode() != compozyconfig.ProviderAuthModeNone &&
+		provider.EffectiveAuthMode() != compozyconfig.ProviderAuthModeBoundSecret &&
 		strings.TrimSpace(normalized.ProviderName) != "" {
 		if check := checker.CheckProviderProxy(ctx, normalized.ProviderName); check.Routed {
 			return runRoutedPreStart(ctx, provider, &normalized, check)

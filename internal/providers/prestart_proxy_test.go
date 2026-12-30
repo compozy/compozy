@@ -14,9 +14,11 @@ import (
 
 type stubProviderProxyChecker struct {
 	check ProviderProxyCheck
+	calls int
 }
 
-func (s stubProviderProxyChecker) CheckProviderProxy(_ context.Context, _ string) ProviderProxyCheck {
+func (s *stubProviderProxyChecker) CheckProviderProxy(_ context.Context, _ string) ProviderProxyCheck {
+	s.calls++
 	return s.check
 }
 
@@ -32,7 +34,7 @@ func TestPreStarterProviderProxyReadiness(t *testing.T) {
 
 	t.Run("Should keep installed CLI check when provider is routed", func(t *testing.T) {
 		t.Parallel()
-		starter := NewPreStarter(WithProviderProxy(stubProviderProxyChecker{
+		starter := NewPreStarter(WithProviderProxy(&stubProviderProxyChecker{
 			check: ProviderProxyCheck{Routed: true},
 		}))
 		authCalls := 0
@@ -54,7 +56,7 @@ func TestPreStarterProviderProxyReadiness(t *testing.T) {
 
 	t.Run("Should skip local sign-in probe and allow open waiting and unknown pools", func(t *testing.T) {
 		t.Parallel()
-		starter := NewPreStarter(WithProviderProxy(stubProviderProxyChecker{
+		starter := NewPreStarter(WithProviderProxy(&stubProviderProxyChecker{
 			check: ProviderProxyCheck{Routed: true},
 		}))
 		authCalls := 0
@@ -76,7 +78,7 @@ func TestPreStarterProviderProxyReadiness(t *testing.T) {
 
 	t.Run("Should fail with provider_proxy_no_account without redirecting to direct login", func(t *testing.T) {
 		t.Parallel()
-		starter := NewPreStarter(WithProviderProxy(stubProviderProxyChecker{
+		starter := NewPreStarter(WithProviderProxy(&stubProviderProxyChecker{
 			check: ProviderProxyCheck{Routed: true, NoAccount: true},
 		}))
 		authCalls := 0
@@ -113,7 +115,7 @@ func TestPreStarterProviderProxyReadiness(t *testing.T) {
 
 	t.Run("Should report proxy route failure without redirecting to direct sign-in", func(t *testing.T) {
 		t.Parallel()
-		starter := NewPreStarter(WithProviderProxy(stubProviderProxyChecker{
+		starter := NewPreStarter(WithProviderProxy(&stubProviderProxyChecker{
 			check: ProviderProxyCheck{
 				Routed:       true,
 				ErrorCode:    diagcontract.CodeProviderProxyUnreachable,
@@ -134,6 +136,39 @@ func TestPreStarterProviderProxyReadiness(t *testing.T) {
 		}
 		if report.Item.Evidence["action"] == string(ProviderFailureActionLogin) {
 			t.Fatalf("proxy failure redirected to direct login")
+		}
+	})
+
+	t.Run("Should bypass proxy readiness for bound_secret and none auth modes", func(t *testing.T) {
+		t.Parallel()
+		for _, mode := range []compozyconfig.ProviderAuthMode{
+			compozyconfig.ProviderAuthModeBoundSecret,
+			compozyconfig.ProviderAuthModeNone,
+		} {
+			checker := &stubProviderProxyChecker{
+				check: ProviderProxyCheck{Routed: true, NoAccount: true},
+			}
+			starter := NewPreStarter(WithProviderProxy(checker))
+			provider := baseProvider
+			provider.AuthMode = mode
+			if mode == compozyconfig.ProviderAuthModeBoundSecret {
+				provider.CredentialSlots = []compozyconfig.ProviderCredentialSlot{{
+					Env:      "OPENAI_API_KEY",
+					Ref:      "env:OPENAI_API_KEY",
+					Required: true,
+				}}
+			}
+			report := starter.PreStart(testutil.Context(t), provider, &ProbeEnv{
+				ProviderName: "codex",
+				LookPath:     func(string) (string, error) { return "/usr/local/bin/codex-acp", nil },
+				Env:          []string{"OPENAI_API_KEY=sk-bound-secret"},
+			})
+			if report.Item != nil || report.Cause != nil {
+				t.Fatalf("mode %s: PreStart() = %+v, want ready without proxy check", mode, report)
+			}
+			if checker.calls != 0 {
+				t.Fatalf("mode %s: CheckProviderProxy calls = %d, want 0", mode, checker.calls)
+			}
 		}
 	})
 }
