@@ -1,6 +1,5 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_messages";
-import { useLocale } from "@compozy/i18n/react";
 import type { ResizableDrawerProps } from "@compozy/ui";
 import { useSelector } from "@xstate/store-react";
 import { type RefObject, useEffect, useRef } from "react";
@@ -14,29 +13,32 @@ import {
 } from "@/systems/session";
 import type {
   MessagesDrawerTarget,
+  MessagesReturnFocus,
   SessionWindowDrawerStore,
 } from "@/systems/session/contexts/session-window-drawer-store";
+import { agentMessageSourcesById } from "@/systems/session/lib/agent-message-index";
 import type {
   AgentMessageIndex,
   AgentMessageItem,
   AgentMessageMark,
+  AgentMessageSourceMessage,
   TranscriptRowKey,
 } from "@/systems/session/lib/agent-message-types";
 
-interface ReturnFocusRecord {
-  itemKey: string;
-  preferFace: boolean;
-  markFirstKey: string | null;
-}
+const stableSourcesByIndex = new WeakMap<
+  AgentMessageIndex,
+  ReadonlyMap<string, AgentMessageSourceMessage>
+>();
 
-/** Extracts the thread message ID from a serialized `TranscriptRowKey`. */
-function threadMessageIdOfRow(row: TranscriptRowKey): string | null {
-  try {
-    const parsed: unknown = JSON.parse(row);
-    return Array.isArray(parsed) && typeof parsed[0] === "string" ? parsed[0] : null;
-  } catch {
-    return null;
-  }
+/** Keeps the `sourcesById` map identity stable across unrelated streaming deltas for the same index. */
+function stableAgentMessageSources(
+  messages: readonly AgentMessageSourceMessage[],
+  index: AgentMessageIndex
+): ReadonlyMap<string, AgentMessageSourceMessage> {
+  const previous = stableSourcesByIndex.get(index);
+  const next = agentMessageSourcesById(messages, index, previous);
+  if (next !== previous) stableSourcesByIndex.set(index, next);
+  return next;
 }
 
 /** Finds a transcript button carrying `data-item-key`, preferring face or count when both match. */
@@ -75,16 +77,17 @@ function isElementVisibleInViewport(element: HTMLElement, root: ParentNode | nul
 }
 
 /** Scrolls the transcript to `mark` when it is outside view or unmounted in the virtual list. */
-function scrollTranscriptToMark(
+export function scrollTranscriptToMark(
   host: HTMLElement | null,
   mark: AgentMessageMark,
   store: SessionWindowDrawerStore
 ): void {
   const markElement = findMarkElement(host, mark.anchor);
   if (markElement && isElementVisibleInViewport(markElement, host)) return;
-  if (markElement) markElement.scrollIntoView?.({ block: "center" });
-  const messageId = threadMessageIdOfRow(mark.anchor);
-  if (messageId) store.trigger.messagesTranscriptRevealed({ messageId });
+  if (markElement && !host?.querySelector("[data-thread-root]")) {
+    markElement.scrollIntoView?.({ block: "center" });
+  }
+  store.trigger.messagesTranscriptRevealed({ row: mark.anchor });
 }
 
 /** Finds the item in `index` closest in time to `referenceTimestampMs`, or the first loaded item. */
@@ -114,8 +117,19 @@ export function nearestAgentMessageItem(
   return bestItem ?? firstItem;
 }
 
+/** Active item driving header range and mark navigation (visible item when loaded, else target). */
+export function resolveActiveItemKey(
+  index: AgentMessageIndex,
+  target: MessagesDrawerTarget | null,
+  visibleKey: string | null
+): string | null {
+  if (visibleKey && index.itemByKey.has(visibleKey)) return visibleKey;
+  if (target && index.itemByKey.has(target.itemKey)) return target.itemKey;
+  return null;
+}
+
 /** Previous and next marks relative to `activeItemKey`, including items outside a mark (R4/R5). */
-function resolveMarkNavigation(
+export function resolveMarkNavigation(
   index: AgentMessageIndex,
   activeItemKey: string | null
 ): { previousMark: AgentMessageMark | null; nextMark: AgentMessageMark | null } {
@@ -156,7 +170,7 @@ function resolveMarkNavigation(
 }
 
 /** Formats the time span of the section holding `activeItemKey`. */
-function sectionTimeRange(
+export function sectionTimeRange(
   index: AgentMessageIndex,
   activeItemKey: string | null,
   locale: Locale
@@ -183,60 +197,135 @@ function sectionTimeRange(
   return m.transcript_messages_agent_time_range({ from, to }, { locale });
 }
 
-export interface UseSessionMessagesDrawerOptions {
-  agentName: string;
+export interface UseSessionMessagesDrawerShellOptions {
   sessionId: string;
+  readOnly: boolean;
   store: SessionWindowDrawerStore;
-  openSession: SubagentNavigation["openSession"];
   hostRef: RefObject<HTMLDivElement | null>;
 }
 
 /**
- * Behavior of the session window's agent messages drawer (`_uiux.md` S2, US-005, US-008):
- * reads the shared index and transcript pagination, reconciles missing targets to the nearest
- * item in time (closing when none remain), tracks previous/next marks with transcript reveal,
- * and returns focus to the triggering item button or the composer on close.
+ * Closed-safe drawer shell state: subscribes only to the drawer store (never to transcript
+ * messages), clears open targets on session switch or read-only transitions, preserves the
+ * opening control for Escape focus return, and keeps focus in Find while inline.
  */
-export function useSessionMessagesDrawer({
-  agentName,
+export function useSessionMessagesDrawerShell({
   sessionId,
+  readOnly,
   store,
-  openSession,
   hostRef,
-}: UseSessionMessagesDrawerOptions) {
-  const locale = useLocale();
-  const index = useAgentMessageIndex();
-  const transcript = useSessionTranscriptThreadState();
-  const target = useSelector(store, snapshot => snapshot.context.messages.target);
-  const visibleKey = useSelector(store, snapshot => snapshot.context.messages.visibleKey);
+}: UseSessionMessagesDrawerShellOptions) {
+  const hasTarget = useSelector(store, snapshot => snapshot.context.messages.target !== null);
   const width = useSelector(store, snapshot => snapshot.context.messages.width);
+  const keepFocus = useSelector(store, snapshot => snapshot.context.messages.keepFocus);
+  const storeReturnFocus = useSelector(store, snapshot => snapshot.context.messages.returnFocus);
 
-  const knownTimestampsRef = useRef(new Map<string, number | null>());
-  const lastFocusRef = useRef<ReturnFocusRecord | null>(null);
+  const lastFocusRef = useRef<MessagesReturnFocus | null>(null);
+  const previousSessionIdRef = useRef(sessionId);
 
   // Switching sessions in place without remounting starts with no messages drawer (US-005.EC-3).
-  const previousSessionIdRef = useRef(sessionId);
   useEffect(() => {
     if (previousSessionIdRef.current !== sessionId) {
       previousSessionIdRef.current = sessionId;
-      knownTimestampsRef.current.clear();
       lastFocusRef.current = null;
       store.trigger.messagesHidden();
     }
   }, [sessionId, store]);
 
+  // Read-only windows render cards and have no messages drawer; clear any open target in place.
   useEffect(() => {
-    for (const [key, item] of index.itemByKey) {
-      knownTimestampsRef.current.set(key, item.timestampMs);
+    if (!readOnly) return;
+    lastFocusRef.current = null;
+    store.trigger.messagesHidden();
+  }, [readOnly, store]);
+
+  // `finalFocus` runs after `messagesHidden()` clears the store, so keep the opening control.
+  useEffect(() => {
+    if (storeReturnFocus) lastFocusRef.current = storeReturnFocus;
+  }, [storeReturnFocus]);
+
+  const onOpenChange: ResizableDrawerProps["onOpenChange"] = nextOpen => {
+    if (nextOpen) return;
+    lastFocusRef.current = store.getSnapshot().context.messages.returnFocus ?? lastFocusRef.current;
+    store.trigger.messagesHidden();
+  };
+
+  const returnFocus = (): HTMLElement | null => {
+    const host = hostRef.current;
+    const record = lastFocusRef.current;
+    if (record) {
+      if (record.element?.isConnected) return record.element;
+      const preferred = record.preferFace ? "agent-message-face" : "agent-message-count";
+      const direct = findItemButton(host, record.itemKey, preferred);
+      if (direct) return direct;
     }
-  }, [index]);
+    return findSessionFocusTarget(host, "composer");
+  };
+
+  // When Find opens the drawer inline (>= 960 px), keep focus in Find; narrow overlay takes focus.
+  const initialFocus: ResizableDrawerProps["initialFocus"] = keepFocus
+    ? () => {
+        const container = hostRef.current?.parentElement?.parentElement ?? null;
+        if (container?.querySelector('[data-slot="resizable-drawer"][data-mode="inline"]')) {
+          return false;
+        }
+        return (
+          document.querySelector<HTMLElement>(
+            '[data-slot="resizable-drawer"][data-mode="overlay"]'
+          ) ?? true
+        );
+      }
+    : undefined;
+
+  return {
+    open: !readOnly && hasTarget,
+    width,
+    onOpenChange,
+    onWidthChange: (nextWidth: number) => store.trigger.messagesResized({ width: nextWidth }),
+    initialFocus,
+    returnFocus,
+  };
+}
+
+export interface UseSessionMessagesDrawerBodyOptions {
+  store: SessionWindowDrawerStore;
+  openSession: SubagentNavigation["openSession"];
+}
+
+/**
+ * Open-only drawer state: reads the shared index and transcript pagination, retains only the
+ * current target's last timestamp for nearest-in-time recovery (released on unmount), and
+ * derives the referentially stable `sourcesById` map for `AgentMessageList`.
+ */
+export function useSessionMessagesDrawerBody({
+  store,
+  openSession,
+}: UseSessionMessagesDrawerBodyOptions) {
+  const index = useAgentMessageIndex();
+  const transcript = useSessionTranscriptThreadState();
+  const target = useSelector(store, snapshot => snapshot.context.messages.target);
+  const targetTimestampRef = useRef<{ itemKey: string; timestampMs: number | null } | null>(null);
+
+  useEffect(() => {
+    if (!target) {
+      targetTimestampRef.current = null;
+      return;
+    }
+    const item = index.itemByKey.get(target.itemKey);
+    if (item) {
+      targetTimestampRef.current = { itemKey: target.itemKey, timestampMs: item.timestampMs };
+    }
+  }, [index, target]);
 
   // When the target item leaves the index, move to the nearest item in time; close if none remain.
   useEffect(() => {
     if (!target || transcript.status === "pending") return;
     const currentTarget = store.getSnapshot().context.messages.target;
     if (!currentTarget || index.itemByKey.has(currentTarget.itemKey)) return;
-    const referenceMs = knownTimestampsRef.current.get(currentTarget.itemKey) ?? null;
+    const referenceMs =
+      targetTimestampRef.current?.itemKey === currentTarget.itemKey
+        ? targetTimestampRef.current.timestampMs
+        : null;
     const nearest = nearestAgentMessageItem(index, referenceMs);
     if (nearest) {
       store.trigger.messagesShown({ itemKey: nearest.key, ring: false });
@@ -246,77 +335,12 @@ export function useSessionMessagesDrawer({
   }, [index, store, target, transcript.status]);
 
   const resolvedTarget = target && index.itemByKey.has(target.itemKey) ? target : null;
-  const activeItemKey =
-    visibleKey && index.itemByKey.has(visibleKey) ? visibleKey : (resolvedTarget?.itemKey ?? null);
-  const open = target !== null && (resolvedTarget !== null || index.itemByKey.size > 0);
-
-  // `finalFocus` runs after `messagesHidden()` clears the store, so keep the last open focus item.
-  useEffect(() => {
-    if (!activeItemKey || !target) return;
-    const currentTarget = store.getSnapshot().context.messages.target;
-    if (!currentTarget) return;
-    const mark = index.markOfItem.get(activeItemKey) ?? null;
-    lastFocusRef.current = {
-      itemKey: activeItemKey,
-      preferFace: currentTarget.ring && activeItemKey === currentTarget.itemKey,
-      markFirstKey: mark?.itemKeys[0] ?? null,
-    };
-  }, [activeItemKey, index, store, target]);
-
-  const onOpenChange: ResizableDrawerProps["onOpenChange"] = nextOpen => {
-    if (nextOpen) return;
-    if (activeItemKey && target) {
-      const mark = index.markOfItem.get(activeItemKey) ?? null;
-      lastFocusRef.current = {
-        itemKey: activeItemKey,
-        preferFace: target.ring && activeItemKey === target.itemKey,
-        markFirstKey: mark?.itemKeys[0] ?? null,
-      };
-    }
-    store.trigger.messagesHidden();
-  };
-
-  const returnFocus = (): HTMLElement | null => {
-    const host = hostRef.current;
-    const record = lastFocusRef.current;
-    if (record) {
-      const preferred = record.preferFace ? "agent-message-face" : "agent-message-count";
-      const direct = findItemButton(host, record.itemKey, preferred);
-      if (direct) return direct;
-      if (record.markFirstKey && record.markFirstKey !== record.itemKey) {
-        const markButton = findItemButton(host, record.markFirstKey, "agent-message-count");
-        if (markButton) return markButton;
-      }
-    }
-    return findSessionFocusTarget(host, "composer");
-  };
-
-  const { previousMark, nextMark } = resolveMarkNavigation(index, activeItemKey);
-  const goToMark = (mark: AgentMessageMark | null) => {
-    const itemKey = mark?.itemKeys[0];
-    if (!mark || !itemKey) return;
-    store.trigger.messagesShown({ itemKey, ring: false });
-    scrollTranscriptToMark(hostRef.current, mark, store);
-  };
-
-  const titleText = m.transcript_messages_agent_drawer_title({ agent: agentName }, { locale });
-  const timeRange = sectionTimeRange(index, activeItemKey, locale);
+  const sourcesById = stableAgentMessageSources(transcript.messages, index);
 
   return {
     index,
-    messages: transcript.messages,
-    open,
-    width,
+    sourcesById,
     target: resolvedTarget,
-    titleText,
-    timeRange,
-    canGoPrevious: previousMark !== null,
-    canGoNext: nextMark !== null,
-    onPreviousMark: () => goToMark(previousMark),
-    onNextMark: () => goToMark(nextMark),
-    onOpenChange,
-    onWidthChange: (nextWidth: number) => store.trigger.messagesResized({ width: nextWidth }),
-    returnFocus,
     older: {
       available: transcript.hasOlder,
       loading: transcript.isFetchingOlder,

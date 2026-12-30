@@ -3,6 +3,7 @@ import { createStoreLogic } from "@xstate/store";
 
 import type { SessionSideItem } from "../adapters/session-side-api";
 import type { SubagentView } from "../components/subagents/types";
+import type { TranscriptRowKey } from "../lib/agent-message-types";
 import {
   closeSide,
   confirmSideClose,
@@ -65,10 +66,23 @@ export interface MessagesDrawerTarget {
   needles?: readonly string[];
 }
 
+export interface MessagesDrawerOpenEvent extends MessagesDrawerTarget {
+  /** The control that opened the drawer; defaults to the focused element outside the drawer. */
+  trigger?: HTMLElement | null;
+  /** Keep focus in the opener when the drawer opens inline (e.g. Find). */
+  keepFocus?: boolean;
+}
+
 /** A transcript scroll request issued by Previous/Next mark for virtualized rows far away. */
 export interface MessagesTranscriptReveal {
-  messageId: string;
+  row: TranscriptRowKey;
   seq: number;
+}
+
+export interface MessagesReturnFocus {
+  element: HTMLElement | null;
+  itemKey: string;
+  preferFace: boolean;
 }
 
 interface MessagesDrawerState {
@@ -77,6 +91,10 @@ interface MessagesDrawerState {
   visibleKey: string | null;
   width: number;
   transcriptReveal: MessagesTranscriptReveal | null;
+  /** The control that opened the drawer; preserved across scroll sync and in-drawer jumps. */
+  returnFocus: MessagesReturnFocus | null;
+  /** When true, an inline drawer leaves focus in its opener; narrow overlay still takes focus. */
+  keepFocus: boolean;
 }
 
 type Context = {
@@ -87,10 +105,27 @@ type Context = {
   returnFocus: HTMLElement | null;
 };
 
+function captureDrawerTrigger(explicit?: HTMLElement | null): HTMLElement | null {
+  if (explicit !== undefined) return explicit;
+  if (typeof document === "undefined") return null;
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement)) return null;
+  if (active === document.body || active === document.documentElement) return null;
+  if (active.closest('[data-slot="resizable-drawer"]')) return null;
+  return active;
+}
+
 const withoutMessages = (messages: MessagesDrawerState): MessagesDrawerState =>
   messages.target === null
     ? messages
-    : { ...messages, target: null, visibleKey: null, transcriptReveal: null };
+    : {
+        ...messages,
+        target: null,
+        visibleKey: null,
+        transcriptReveal: null,
+        returnFocus: null,
+        keepFocus: false,
+      };
 
 const withSide = (context: Context, side: SessionSidePanelState): Context =>
   side === context.side ? context : { ...context, side };
@@ -104,7 +139,14 @@ const withSide = (context: Context, side: SessionSidePanelState): Context =>
 export const sessionWindowDrawerLogic = createStoreLogic({
   context: {
     selected: null,
-    messages: { target: null, visibleKey: null, width: 540, transcriptReveal: null },
+    messages: {
+      target: null,
+      visibleKey: null,
+      width: 540,
+      transcriptReveal: null,
+      returnFocus: null,
+      keepFocus: false,
+    },
     side: SESSION_SIDE_PANEL_INITIAL,
     width: 480,
     returnFocus: null,
@@ -130,16 +172,39 @@ export const sessionWindowDrawerLogic = createStoreLogic({
       ...context,
       width: Math.max(360, Math.min(800, event.width)),
     }),
-    messagesShown: (context, event: MessagesDrawerTarget) => ({
-      ...context,
-      selected: null,
-      side: { ...context.side, open: false, renamingId: null },
-      messages: {
-        ...context.messages,
-        target: { itemKey: event.itemKey, ring: event.ring, needles: event.needles },
-        visibleKey: event.itemKey,
-      },
-    }),
+    messagesShown: (context, event: MessagesDrawerOpenEvent) => {
+      const alreadyOpen = context.messages.target !== null;
+      const capturedTrigger = captureDrawerTrigger(event.trigger);
+      const isFindTrigger = Boolean(capturedTrigger?.closest('[data-testid="session-find-input"]'));
+      const isMarkButtonTrigger = Boolean(capturedTrigger?.closest("button[data-item-key]"));
+      const nextKeepFocus =
+        event.keepFocus ?? (Boolean(event.needles && event.needles.length > 0) || isFindTrigger);
+      const preserveReturnFocus =
+        alreadyOpen && event.trigger === undefined && !isMarkButtonTrigger;
+      const nextReturnFocus: MessagesReturnFocus = preserveReturnFocus
+        ? (context.messages.returnFocus ?? {
+            element: null,
+            itemKey: event.itemKey,
+            preferFace: event.ring,
+          })
+        : {
+            element: capturedTrigger,
+            itemKey: event.itemKey,
+            preferFace: event.ring,
+          };
+      return {
+        ...context,
+        selected: null,
+        side: { ...context.side, open: false, renamingId: null },
+        messages: {
+          ...context.messages,
+          target: { itemKey: event.itemKey, ring: event.ring, needles: event.needles },
+          visibleKey: event.itemKey,
+          returnFocus: nextReturnFocus,
+          keepFocus: nextKeepFocus,
+        },
+      };
+    },
     /** The reader scrolled the open drawer to `itemKey`. */
     messagesViewed: (context, event: { itemKey: string }) =>
       context.messages.target === null || context.messages.visibleKey === event.itemKey
@@ -149,12 +214,12 @@ export const sessionWindowDrawerLogic = createStoreLogic({
       context.messages.target === null
         ? context
         : { ...context, messages: withoutMessages(context.messages) },
-    messagesTranscriptRevealed: (context, event: { messageId: string }) => ({
+    messagesTranscriptRevealed: (context, event: { row: TranscriptRowKey }) => ({
       ...context,
       messages: {
         ...context.messages,
         transcriptReveal: {
-          messageId: event.messageId,
+          row: event.row,
           seq: (context.messages.transcriptReveal?.seq ?? 0) + 1,
         },
       },

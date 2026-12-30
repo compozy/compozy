@@ -9,6 +9,7 @@
  */
 
 import { scrollsVertically } from "@/lib/scroll-owner";
+import type { TranscriptRowKey } from "@/systems/session/lib/agent-message-types";
 
 import type { NavigationKeyTarget } from "../timeline-scroll-anchoring";
 
@@ -69,10 +70,24 @@ function targetElement(target: Range): Element | null {
   return container instanceof Element ? container : (container.parentElement ?? null);
 }
 
+/** Locates the agent-message mark matching `anchor` inside a mounted transcript message row. */
+export function locateMarkAnchor(row: HTMLElement, anchor: TranscriptRowKey): Range | null {
+  for (const element of row.querySelectorAll<HTMLElement>('[data-testid="agent-message-mark"]')) {
+    if (element.dataset.anchor !== anchor) continue;
+    const range = row.ownerDocument.createRange();
+    range.selectNodeContents(element);
+    return range;
+  }
+  return null;
+}
+
 /** The located content's box when the platform can measure a range, else its element's. */
 function targetRect(row: HTMLElement, target: Range | null): DOMRect {
   if (target && typeof target.getBoundingClientRect === "function") {
-    return target.getBoundingClientRect();
+    const rect = target.getBoundingClientRect();
+    if (rect.width > 0 || rect.height > 0 || rect.top !== 0 || rect.left !== 0) {
+      return rect;
+    }
   }
   return ((target && targetElement(target)) ?? row).getBoundingClientRect();
 }
