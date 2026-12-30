@@ -1380,6 +1380,35 @@ func (p *checkoutProbe) checkoutDirectories(
 func TestCheckoutSnapshot(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should retain a verified detached writer omitted by a pending refresh", func(t *testing.T) {
+		t.Parallel()
+		service, probe, _ := newGatedRefresh(t.TempDir())
+		probe.row.SessionID, probe.row.KernelToken = "", "original"
+		id := identity(probe.row)
+		committed := Observation{Identity: id, KernelToken: "original", Owner: Owner{SessionID: "waiting"}}
+		service.observations = map[Identity]Observation{id: committed}
+		other := Identity{PID: id.PID + 1, StartedAt: id.StartedAt}
+		service.pending = map[Identity]Observation{other: {Identity: other, Owner: Owner{SessionID: "other"}}}
+
+		checkOwner := func(want string) {
+			t.Helper()
+			snapshot, err := service.CheckoutSnapshot(t.Context())
+			if err != nil || snapshot.Incomplete || len(snapshot.Processes) != 1 ||
+				snapshot.Processes[0].Owner.SessionID != want {
+				t.Fatalf("checkout = %+v, error = %v, want session %q", snapshot, err, want)
+			}
+		}
+		checkOwner("waiting")
+		probe.row.KernelToken = "reused"
+		checkOwner("")
+		probe.row.KernelToken = "original"
+		service.pending[id] = Observation{Identity: id, KernelToken: "original", Owner: Owner{SessionID: "new"}}
+		checkOwner("new")
+		if len(service.observations) != 1 || service.observations[id] != committed {
+			t.Fatal("checkout modified the committed observations")
+		}
+	})
+
 	for _, step := range []string{"owners", "lockScan", "process table", "working directories", "terminal owners", "attribution"} {
 		t.Run("Should identify the deadline and cancellation during "+step, func(t *testing.T) {
 			t.Parallel()

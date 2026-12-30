@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -59,13 +60,17 @@ func (s *Service) checkoutInputs(
 	}
 	// Keep the immutable ownership evidence for this table across later publications.
 	s.mu.RLock()
-	observations := s.observations
-	if s.pending != nil {
-		observations = s.pending
-	}
+	observations, pending := s.observations, s.pending
 	// An earlier table can still contain the only link to a newly detached child.
 	incomplete = incomplete || !raw.Complete || s.attributing
 	s.mu.RUnlock()
+	// A partial refresh can omit a live writer. Attribution verifies both sets against this table.
+	if len(observations) == 0 {
+		observations = pending
+	} else if len(pending) > 0 {
+		observations = maps.Clone(observations)
+		maps.Copy(observations, pending)
+	}
 	return raw, observations, incomplete, nil
 }
 
