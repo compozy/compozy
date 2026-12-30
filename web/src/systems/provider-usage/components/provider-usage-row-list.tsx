@@ -9,6 +9,7 @@ import { Button, Empty } from "@compozy/ui";
 import type { ProviderUsagePanelModel } from "../hooks/use-provider-usage-panel-model";
 import { formatWait } from "../lib/format";
 import { PROVIDER_USAGE_ALL_TAB, type ProviderUsageGroup } from "../lib/groups";
+import { isProxySilent } from "../lib/proxy-state";
 import type { ProviderUsageRowAction } from "../lib/status";
 
 import { ProviderUsageQuietProviders } from "./provider-usage-quiet-providers";
@@ -99,7 +100,7 @@ export function ProviderUsageRowList({
 }: ProviderUsageRowListProps) {
   const locale = useLocale();
   const listRef = useRef<HTMLDivElement>(null);
-  const proxyOffline = model.proxy?.state === "offline";
+  const proxySilent = isProxySilent(model.proxy);
   const { revealedId, settleReveal } = model;
   // A reset window opened a row: the focus follows, once the row is on screen.
   useEffect(() => {
@@ -122,7 +123,7 @@ export function ProviderUsageRowList({
                   isMacHost={isMacHost}
                   name={model.names.get(row.id)}
                   now={now}
-                  onAction={row.proxied && proxyOffline ? undefined : onAction}
+                  onAction={row.proxied && proxySilent ? undefined : onAction}
                   onOpenChange={open => model.setRowOpen(row.id, open)}
                   onTogglePin={() => model.togglePin(row.id)}
                   open={model.openId === row.id}

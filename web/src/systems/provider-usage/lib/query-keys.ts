@@ -9,5 +9,7 @@ export const providerUsageKeys = {
   proxies: () => [...providerUsageKeys.all, "proxy"] as const,
   /** What the daemon knows about the proxy, read again when its state in the envelope changes. */
   proxy: (state: string) => [...providerUsageKeys.all, "proxy", state] as const,
+  /** The check that an operator asked for: every surface shows that it runs. */
+  proxyCheck: () => [...providerUsageKeys.all, "proxy-check"] as const,
   refresh: (profile: string) => [...providerUsageKeys.all, "refresh", profile] as const,
 };

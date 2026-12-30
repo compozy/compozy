@@ -1,13 +1,14 @@
 import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_core";
 
+import { proxyAccountReason } from "./error-reason";
 import { formatWait } from "./format";
 import {
   describeProviderUsageStatus,
   type DescribeStatusOptions,
   type ProviderUsageStatusPresentation,
 } from "./status";
-import type { ProviderUsageProxyAccount, ProviderUsageRowModel } from "./view-model";
+import type { ProviderUsageRowModel } from "./view-model";
 
 /** "Back in 41m", "Resetting…" once that time has passed, or that the proxy gives no time. */
 export function formatReturn(
@@ -23,10 +24,12 @@ export function formatReturn(
 }
 
 function describeAccount(
-  { state, returnsAt, failure }: ProviderUsageProxyAccount,
+  { account, target, familyName }: ProviderUsageRowModel,
   now: number,
   locale: Locale
 ): ProviderUsageStatusPresentation | null {
+  if (!account) return null;
+  const { state, returnsAt, failed } = account;
   if (state === "needs_sign_in") {
     return {
       warn: true,
@@ -44,7 +47,7 @@ function describeAccount(
     };
   }
   const waiting = state === "waiting" ? formatReturn(returnsAt, now, locale) : null;
-  if (failure === null) {
+  if (!failed) {
     return waiting === null ? null : { warn: false, text: waiting, action: null, note: null };
   }
   return {
@@ -53,7 +56,7 @@ function describeAccount(
       .filter(Boolean)
       .join(" · "),
     action: null,
-    note: failure || null,
+    note: proxyAccountReason(target.error, familyName, locale) || null,
   };
 }
 
@@ -66,7 +69,7 @@ export function describeProviderUsageRow(
   options: DescribeStatusOptions,
   locale: Locale = options.locale ?? getLocale()
 ): ProviderUsageStatusPresentation | null {
-  if (row.account) return describeAccount(row.account, options.now, locale);
+  if (row.account) return describeAccount(row, options.now, locale);
   if (row.proxied && row.target.status === "ok") {
     return {
       warn: false,
