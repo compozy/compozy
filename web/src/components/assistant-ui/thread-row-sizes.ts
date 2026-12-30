@@ -64,6 +64,10 @@ function assistantPartsMarkState(
   return partStates === "" ? "marks" : `marks${partStates}`;
 }
 
+// The virtualizer asks for every unmeasured row on each render, and the index keeps its identity
+// while plain text streams, so one classification serves all those reads.
+const markStates = new WeakMap<AgentMessageIndex, WeakMap<object, string>>();
+
 /**
  * The row's resolved mark/hidden state under `agentMessages`, including assistant-message data
  * parts. Loading older history can demote an anchor into a hidden row without replacing its
@@ -72,7 +76,19 @@ function assistantPartsMarkState(
 function rowMarkState(message: object, agentMessages: AgentMessageIndex | null): string {
   if (agentMessages === null) return "";
   if (agentMessages.markByAnchor.size === 0 && agentMessages.hidden.size === 0) return "marks";
-  const sized = message as SizedMessage;
+  let states = markStates.get(agentMessages);
+  if (states === undefined) {
+    states = new WeakMap();
+    markStates.set(agentMessages, states);
+  }
+  const known = states.get(message);
+  if (known !== undefined) return known;
+  const state = resolveRowMarkState(message as SizedMessage, agentMessages);
+  states.set(message, state);
+  return state;
+}
+
+function resolveRowMarkState(sized: SizedMessage, agentMessages: AgentMessageIndex): string {
   if (typeof sized.id !== "string" || sized.id === "") return "marks";
   const topKey = transcriptRowKey(sized.id, null);
   if (agentMessages.hidden.has(topKey)) return "hidden";
