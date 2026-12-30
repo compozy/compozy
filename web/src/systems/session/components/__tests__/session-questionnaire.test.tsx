@@ -927,4 +927,100 @@ describe("SessionQuestionnaire", () => {
     await screen.findByTestId("clarification-dock");
     expect(screen.queryByTestId("clarification-see-the-talk")).not.toBeInTheDocument();
   });
+
+  // Invariant (AM-14 / US-012.EC-1): An operator-started turn that receives an intervening
+  // session steer before a synthetic clarify message never offers "See the talk", and a turn whose
+  // starting prompt is outside loaded history also omits it.
+  it("AM-14: Should hide See the talk when an operator turn gets an intervening session steer or its starting prompt is unloaded", async () => {
+    const user = userEvent.setup();
+    const drawerStore = sessionWindowDrawerLogic.createStore();
+
+    const assistantSegment = (id: string, turnId: string, text: string): ThreadMessage =>
+      ({
+        id,
+        role: "assistant",
+        content: [{ type: "text", id: `${id}-text`, text, turnId }],
+        metadata: { custom: { turn_id: turnId } },
+      }) as unknown as ThreadMessage;
+
+    const steeredOperatorMessages: ThreadMessage[] = [
+      operatorPromptMessage("msg-op-start", "Run the rollout check."),
+      assistantSegment("msg-asst-1", "turn-op-steered", "Starting rollout check..."),
+      agentPromptMessage("msg-steer-in", "sess-peer", "Also check the canary flag."),
+      ...clarifyTurnMessages(
+        "turn-op-steered",
+        releasePathPending.request_id,
+        releasePathPending.question
+      ),
+    ];
+    const steeredOperatorIndex = agentMessageIndex(steeredOperatorMessages, {
+      startLoaded: true,
+      rowsOf: rowsOfForTalk,
+    });
+
+    const first = renderQuestionnaire([releasePathPending], {
+      agentIndex: steeredOperatorIndex,
+      drawerStore,
+      messages: steeredOperatorMessages,
+    });
+    await screen.findByTestId("clarification-dock");
+    expect(screen.queryByTestId("clarification-see-the-talk")).not.toBeInTheDocument();
+    await user.click(screen.getByTestId("clarification-dock-open-panel"));
+    await screen.findByTestId("session-questions-panel");
+    expect(screen.queryByTestId("clarification-see-the-talk")).not.toBeInTheDocument();
+    first.unmount();
+    sessionRightRegionStore.trigger.closed({ sessionId: SESSION_ID });
+
+    // Starting prompt is outside loaded history, with an intervening steer inside the loaded tail.
+    const unloadedStartMessages: ThreadMessage[] = [
+      assistantSegment("msg-unloaded-asst-1", "turn-unloaded-steered", "Continuing turn..."),
+      agentPromptMessage("msg-unloaded-steer", "sess-peer", "Steer mid-turn."),
+      ...clarifyTurnMessages(
+        "turn-unloaded-steered",
+        releasePathPending.request_id,
+        releasePathPending.question
+      ),
+    ];
+    const unloadedStartIndex = agentMessageIndex(unloadedStartMessages, {
+      startLoaded: false,
+      rowsOf: rowsOfForTalk,
+    });
+
+    const second = renderQuestionnaire([releasePathPending], {
+      agentIndex: unloadedStartIndex,
+      drawerStore,
+      messages: unloadedStartMessages,
+    });
+    await screen.findByTestId("clarification-dock");
+    expect(screen.queryByTestId("clarification-see-the-talk")).not.toBeInTheDocument();
+    second.unmount();
+
+    // Positive control: an agent-started turn with a later steer still opens the starting message.
+    const agentSteeredMessages: ThreadMessage[] = [
+      agentPromptMessage("msg-agent-start", "sess-lead", "Kick off the rollout."),
+      assistantSegment("msg-agent-asst-1", "turn-agent-steered", "Starting..."),
+      agentPromptMessage("msg-agent-steer", "sess-helper", "Steer mid-turn."),
+      ...clarifyTurnMessages(
+        "turn-agent-steered",
+        releasePathPending.request_id,
+        releasePathPending.question
+      ),
+    ];
+    const agentSteeredIndex = agentMessageIndex(agentSteeredMessages, {
+      startLoaded: true,
+      rowsOf: rowsOfForTalk,
+    });
+    const startingItem = itemOfRow(agentSteeredIndex, transcriptRowKey("msg-agent-start", null))!;
+    renderQuestionnaire([releasePathPending], {
+      agentIndex: agentSteeredIndex,
+      drawerStore,
+      messages: agentSteeredMessages,
+    });
+    const talkButton = await screen.findByTestId("clarification-see-the-talk");
+    await user.click(talkButton);
+    expect(drawerStore.getSnapshot().context.messages.target).toMatchObject({
+      itemKey: startingItem.key,
+      ring: true,
+    });
+  });
 });

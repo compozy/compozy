@@ -1198,7 +1198,37 @@ describe("SessionThread navigation host", () => {
     expect(input).toHaveFocus();
     expect(screen.queryByTestId("session-find-jump-error")).not.toBeInTheDocument();
 
-    // Stepping to the next result in visible text lands in the transcript and leaves the drawer open.
+    // AM-11: Editing Find live updates the open drawer's search words, then restoring handshake
+    // keeps the drawer target aligned before stepping away.
+    await user.clear(input);
+    await user.type(input, "hidden");
+    await waitFor(() =>
+      expect(drawerStore.getSnapshot().context.messages.target).toEqual({
+        itemKey: loadedItemKey,
+        needles: ["hidden"],
+        ring: false,
+      })
+    );
+    await user.clear(input);
+    await user.type(input, "handshake");
+    await waitFor(() =>
+      expect(drawerStore.getSnapshot().context.messages.target).toEqual({
+        itemKey: loadedItemKey,
+        needles: ["handshake"],
+        ring: false,
+      })
+    );
+    await user.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(drawerStore.getSnapshot().context.messages.target).toEqual({
+        itemKey: loadedItemKey,
+        needles: ["handshake"],
+        ring: true,
+      })
+    );
+
+    // Stepping to the next result in visible text lands in the transcript, leaves the drawer open,
+    // and clears the drawer's Find highlights (AM-11).
     land.mockClear();
     await user.keyboard("{Enter}");
     await waitFor(() =>
@@ -1206,8 +1236,8 @@ describe("SessionThread navigation host", () => {
     );
     expect(drawerStore.getSnapshot().context.messages.target).toEqual({
       itemKey: loadedItemKey,
-      needles: ["handshake"],
-      ring: true,
+      needles: undefined,
+      ring: false,
     });
 
     // Unloaded hidden agent message loads older history first, then opens the drawer.
@@ -1238,8 +1268,18 @@ describe("SessionThread navigation host", () => {
         ring: true,
       })
     );
-    expect(drawerStore.getSnapshot().context.messages.target!.itemKey).not.toBe(loadedItemKey);
+    const unloadedItemKey = drawerStore.getSnapshot().context.messages.target!.itemKey;
+    expect(unloadedItemKey).not.toBe(loadedItemKey);
     expect(input).toHaveFocus();
+
+    // AM-11: Closing Find with Escape keeps the drawer open and clears its Find highlights.
+    await user.keyboard("{Escape}");
+    expect(screen.queryByTestId("session-find-bar")).not.toBeInTheDocument();
+    expect(drawerStore.getSnapshot().context.messages.target).toEqual({
+      itemKey: unloadedItemKey,
+      needles: undefined,
+      ring: false,
+    });
     unmount();
 
     // Global search jumps through the same path and opens the drawer on the unloaded agent message.
@@ -1259,5 +1299,158 @@ describe("SessionThread navigation host", () => {
       })
     );
     expect(sessionFindRequestStore.getSnapshot().context.request).toBeNull();
+  });
+
+  // Invariant (AM-10): When Find lands on the second mark inside a single tall assistant message,
+  // scrollToMessage receives a locator targeting that mark's anchor so the viewport scrolls past
+  // the message start to the second mark.
+  it("AM-10: Should locate the specific agent message mark inside a tall assistant message when Find lands on the second mark", async () => {
+    const user = userEvent.setup();
+    const land = vi.spyOn(landing, "landMessageRow");
+    onTestFinished(() => {
+      land.mockRestore();
+    });
+
+    const tallAssistant = {
+      id: "msg-tall",
+      metadata: { turn_id: "turn-tall" },
+      parts: [
+        {
+          input: { message: "First mark note", session_id: "sess-peer-a" },
+          output: { raw: { message_id: "sent-1", status: "sent" }, type: "tool_result" },
+          state: "output-available",
+          timestamp: "2026-09-06T12:00:01Z",
+          toolCallId: "send-1",
+          turn_id: "turn-tall",
+          type: "tool-compozy__session_prompt",
+        },
+        {
+          data: {
+            message_id: "sent-1",
+            mode: "queue",
+            state: "sent",
+            target_session_id: "sess-peer-a",
+            target_workspace_id: WORKSPACE_ID,
+            tool_call_id: "send-1",
+          },
+          id: "part-sent-1",
+          timestamp: "2026-09-06T12:00:01Z",
+          turn_id: "turn-tall",
+          type: "data-compozy-session-message",
+        },
+        {
+          state: "done",
+          text: "Separating prose between the two marks.",
+          timestamp: "2026-09-06T12:00:02Z",
+          turn_id: "turn-tall",
+          type: "text",
+        },
+        {
+          input: { message: "Second mark payload deep below", session_id: "sess-peer-b" },
+          output: { raw: { message_id: "sent-2", status: "sent" }, type: "tool_result" },
+          state: "output-available",
+          timestamp: "2026-09-06T12:00:03Z",
+          toolCallId: "send-2",
+          turn_id: "turn-tall",
+          type: "tool-compozy__session_prompt",
+        },
+        {
+          data: {
+            message_id: "sent-2",
+            mode: "queue",
+            state: "sent",
+            target_session_id: "sess-peer-b",
+            target_workspace_id: WORKSPACE_ID,
+            tool_call_id: "send-2",
+          },
+          id: "part-sent-2",
+          timestamp: "2026-09-06T12:00:03Z",
+          turn_id: "turn-tall",
+          type: "data-compozy-session-message",
+        },
+      ] as unknown as SessionMessage["parts"],
+      role: "assistant",
+    } as SessionMessage;
+
+    const tallPage: Page = {
+      cursor: 101,
+      entries: [
+        entry(100, userMessage("msg-100", "Start tall turn.", "turn-tall")),
+        entry(101, tallAssistant),
+      ],
+      epoch: 1,
+      generation: 1,
+      has_older: false,
+      limit: 200,
+      max_sequence: 101,
+    };
+
+    const baseFetch = createFetchMock(log, () => searchResponse, OLDER_PAGE);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(
+          typeof input === "string" ? input : input instanceof URL ? input : input.url,
+          "http://localhost"
+        );
+        if (
+          url.pathname === `${SESSION_PATH}/transcript` &&
+          url.searchParams.get("before_sequence") === null
+        ) {
+          return jsonResponse(tallPage);
+        }
+        if (
+          url.pathname.startsWith(`/api/workspaces/${WORKSPACE_ID}/sessions/`) &&
+          url.pathname !== SESSION_PATH &&
+          !url.pathname.startsWith(`${SESSION_PATH}/`)
+        ) {
+          const peerId = url.pathname.split("/").at(-1) ?? "sess-peer";
+          return jsonResponse({
+            session: { ...primarySessionFixture, id: peerId, name: peerId },
+          });
+        }
+        return baseFetch(input);
+      })
+    );
+
+    searchResponse = {
+      matches: [
+        {
+          field: "input",
+          part_index: 3,
+          role: "assistant",
+          sequence: 101,
+          snippet: "Second mark payload deep below",
+          turn_id: "turn-tall",
+        },
+      ],
+      truncated: false,
+    };
+
+    const drawerStore = sessionWindowDrawerLogic.createStore();
+    renderNavigationThread({ agentMessages: drawerStore, page: tallPage });
+    await screen.findByText("Separating prose between the two marks.");
+
+    const marks = screen.getAllByTestId("agent-message-mark");
+    expect(marks).toHaveLength(2);
+    const secondAnchor = JSON.stringify(["msg-tall", "session-message:send-2"]);
+    expect(marks[1]).toHaveAttribute("data-anchor", secondAnchor);
+
+    pressFindShortcut();
+    const input = await screen.findByTestId("session-find-input");
+    await user.type(input, "payload");
+    await screen.findAllByTestId("session-find-match");
+    await user.keyboard("{Enter}");
+
+    await waitFor(() =>
+      expect(land).toHaveBeenCalledWith(expect.objectContaining({ messageId: "msg-tall" }))
+    );
+    const call = land.mock.calls.find(args => args[0].messageId === "msg-tall")?.[0];
+    expect(call?.locate).toBeTypeOf("function");
+
+    const row = document.querySelector<HTMLElement>('[data-message-id="msg-tall"]')!;
+    const range = call!.locate!(row);
+    expect(range).not.toBeNull();
+    expect(range!.commonAncestorContainer).toBe(marks[1]);
   });
 });
