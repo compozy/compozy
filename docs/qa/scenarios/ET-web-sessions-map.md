@@ -27,6 +27,8 @@ overlaps: ET-web-sessions-board-toggle; RT-agent-reach-two-computers
    two times. Confirm that the map returns through the room of the first leader, with its earlier zoom.
    Make one child ask and four children fail. Confirm that the one that asks and two that failed stand beside the
    leader. Open a session in the room and select Next session. Confirm that it stays in the room.
+   Start three more children on B. Confirm that B shows them in one place with the name of the leader, and that a
+   press opens the room of the whole team. Archive the leader. Confirm that no place moves on A or on B.
    Finish two teams. Confirm that they keep their places for 10 minutes and then join the finished group.
    Confirm that two always-on agents without work are one group. Open each group and return to the map.
 6. Request an approval on B. Use the attention counter and select Allow once. Verify B clears the request.

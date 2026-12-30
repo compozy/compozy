@@ -1,5 +1,5 @@
 // Suite: the layout of the fleet map
-// Invariant: one leader and everyone below it take one place. A session that starts or ends moves no
+// Invariant: one leader and everyone below it take one place, also without the leader. A session that starts or ends moves no
 // other place, two places never overlap, a session that needs the owner never folds into a group,
 // quiet work folds into one group for each computer, and an always-on agent keeps its home. The
 // room of a team shows each of its sessions.
@@ -7,13 +7,12 @@
 import { describe, expect, it } from "vitest";
 
 import type { FleetSession, FleetSnapshot, PlacePlan, Seat, WorldPlan } from "../../contract";
-import { teamGroupId } from "../../layout/ids";
 import { planWorld } from "../../layout/world";
 import { DEVBOX, MACBOOK, ready, session, STUDIO } from "../../mocks/build";
 import { fleetScenario } from "../../mocks/scenarios";
 import { plainStyle } from "../../mocks/plain-style";
 import { homeThingsOf } from "../../offices/home-things";
-import { leadsTeam, roomsAbove, roomSnapshot, type MapRoom } from "../rooms";
+import { leadsTeam, roomsAbove, roomSnapshot, sessionsIn, type MapRoom } from "../rooms";
 
 const { metrics } = plainStyle;
 const ASPECT = 1.6;
@@ -39,8 +38,8 @@ function standing(world: WorldPlan) {
   );
 }
 
-const without = (world: WorldPlan, ...sessionIds: readonly string[]) =>
-  new Map([...standing(world)].filter(([id]) => !sessionIds.includes(id)));
+const without = (world: WorldPlan, sessionId: string) =>
+  new Map([...standing(world)].filter(([id]) => id !== sessionId));
 
 const seatsOf = (world: WorldPlan) => world.places.flatMap(({ seats }) => seats);
 
@@ -102,10 +101,7 @@ describe("fleet layout", () => {
       const before = plan(day);
       const left = day.sessions.filter(({ id }) => id !== endedId);
       const after = plan(withSessions(day, left), before);
-      // The sessions in the crowd of a leader that ended get a seat of their own.
-      const crowd = seatsOf(before).find(({ id }) => id === teamGroupId(endedId))?.sessionIds ?? [];
-      expect(without(after, ...crowd)).toEqual(without(before, endedId, ...crowd));
-      expect([...standing(after).keys()].sort()).toEqual(left.map(({ id }) => id).sort());
+      expect(standing(after)).toEqual(without(before, endedId));
     }
   );
 
@@ -247,7 +243,7 @@ describe("fleet layout", () => {
   });
 
   it("Should show each session of a team in its room, on every computer", () => {
-    const words = { finished: "Finished work", resting: "Agents at rest" };
+    const words = { finished: "Finished work", resting: "Agents at rest", leaderless: "Team" };
     const seed = (id: string, parent?: string) =>
       session({ ...startSeed(id), on: MACBOOK, parent });
     const snapshot = ready(
@@ -281,6 +277,35 @@ describe("fleet layout", () => {
     expect(opens(part)).toEqual([]);
     expect(roomsAbove(snapshot, part)).toEqual([lead]);
   });
+
+  it.each(["on another computer", "that the map does not have"])(
+    "Should give one place to the sessions of a leader %s",
+    where => {
+      const far = (id: string, state: FleetSession["state"] = "working", parent = "lead") =>
+        session({ ...startSeed(id), on: STUDIO, parent, state });
+      const lead = session({ ...startSeed("lead"), on: MACBOOK });
+      const crew = [far("one"), far("two"), far("ended", "done"), far("asks", "needs_you")];
+      // A session of the crew that leads others is a team. A single session keeps its seat.
+      const others = [far("part"), far("below", "working", "part"), far("single", "working", "x")];
+      const snapshot = ready(
+        [MACBOOK, STUDIO],
+        [...(where === "on another computer" ? [lead] : []), ...crew, ...others]
+      );
+      const world = plan(snapshot);
+      expect(groupsOf(world)).toEqual([["below"], ["ended", "one", "two"]]);
+      expect(aloneIn(world).filter(id => id !== "lead")).toEqual(["asks", "part", "single"]);
+
+      const inside = sessionsIn(snapshot, { kind: "team", sessionId: "lead" });
+      expect(inside.map(({ id }) => id).filter(id => id !== "lead")).toEqual([
+        "asks",
+        "ended",
+        "one",
+        "part",
+        "two",
+        "below",
+      ]);
+    }
+  );
 
   it("Should take a session out of its group when it needs you", () => {
     const done = (id: string) =>

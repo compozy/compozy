@@ -2,6 +2,7 @@
 
 - **Behavior.** On Web, a leader and the sessions below it take one place, with counts by state. A child that asks stands beside its leader.
   Up to three children stand there when some failed. A press on the team opens its room. Escape returns.
+  Two or more live children of a leader on another computer, or of one that the map does not have, take one place too.
   Work without a live state keeps its place for 10 minutes. Then two or more quiet teams on one computer fold into one group.
   Two or more always-on agents at rest fold into another group. This applies to Offices, City and Islands.
 - **State.** The room of a window lives in the page, like the camera. No saved layout, preference, SQLite or `config.toml` change.

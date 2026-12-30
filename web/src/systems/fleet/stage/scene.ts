@@ -27,9 +27,9 @@ export interface SceneSeat {
   /** Far away this home is part of the rest mark of its place. */
   joined: boolean;
   name: string;
-  /** The team by state, the leader included, on a map of teams. */
+  /** The team by state, the leader included. For a crew, only its sessions in this place. */
   counts: StateCounts | null;
-  /** The crowd of a team. Its leader has the name and the counts for both. */
+  /** The crowd beside a leader. The leader has the name and the counts for both. */
   quiet: boolean;
   /** A second line that always shows, for a session whose parent is not known. */
   note: string | null;

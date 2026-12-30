@@ -332,6 +332,20 @@ export const MANY_TEAMS = ready(
   ]
 );
 
+/** Sessions on the cloud server that the large team on the Mac Studio started. */
+const FAR_CREW = team({
+  ...BATCH,
+  id: "batch-far",
+  noun: "load",
+  on: HETZNER,
+  leads: {},
+  mix: [
+    ["working", 9],
+    ["waiting", 2],
+    ["done", 4],
+  ],
+}).slice(1);
+
 export const COMPUTERS: FleetSnapshot = ready(
   [MAC_STUDIO, { ...MACBOOK, id: "macbook", local: false }, HETZNER],
   [
@@ -341,6 +355,7 @@ export const COMPUTERS: FleetSnapshot = ready(
       failed: 0,
     }),
     ...volumeSessions([{ on: HETZNER, families: [18, 7, 4], solo: 2 }], { needsYou: 0, failed: 1 }),
+    ...FAR_CREW.map(item => ({ ...item, parentId: BATCH.id })),
   ],
   NOW
 );

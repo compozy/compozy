@@ -39,6 +39,11 @@ export function teamGroupId(ownerId: string): string {
   return `${GROUP}team:${ownerId}`;
 }
 
+/** The sessions on one computer of a leader that is not there. Each computer has its own crew. */
+export function crewGroupId(leaderId: string, computerId: string): string {
+  return teamGroupId(`${leaderId}@${computerId}`);
+}
+
 /** The agents at rest of a place. */
 export function restGroupId(ownerId: string): string {
   return `${GROUP}rest:${ownerId}`;

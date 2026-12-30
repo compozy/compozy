@@ -58,6 +58,7 @@ function Room({ room, onOpenRoom, takesFocus, snapshot, camera, style, ...map }:
   const words = {
     finished: m.fleet_room_finished({}, { locale }),
     resting: m.fleet_room_resting({}, { locale }),
+    leaderless: m.fleet_room_leaderless({}, { locale }),
   };
   const shown = room ? roomSnapshot(snapshot, room, words) : snapshot;
   const show = room === null ? "teams" : room.kind === "team" ? "room" : "list";
@@ -77,7 +78,9 @@ function Room({ room, onOpenRoom, takesFocus, snapshot, camera, style, ...map }:
   const onPickGroup = (group: SceneSeat, leader: SceneSeat | null) => {
     const kind = groupKindOf(group.id);
     const { computerId } = group;
-    if (kind === "team" && leader) onOpenRoom({ kind: "team", sessionId: leader.session.id });
+    // The leader of a crew is on another computer, or the map does not have it.
+    const leaderId = leader?.session.id ?? group.session.parentId;
+    if (kind === "team" && leaderId) onOpenRoom({ kind: "team", sessionId: leaderId });
     else if (kind === "rest") onOpenRoom({ kind: "resting", computerId });
     else if (kind === "done" && !leader) onOpenRoom({ kind: "finished", computerId });
     else return false;

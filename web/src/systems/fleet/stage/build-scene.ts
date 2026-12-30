@@ -90,6 +90,15 @@ export function buildScene(
         seat.kind === "group"
           ? seat.sessionIds.slice(0, CROWD).flatMap(id => sessionById(snapshot, id) ?? [])
           : [];
+      const isTeam = groupKindOf(seat.id) === "team";
+      // A crew has no leader beside it, so it has the name and the counts itself.
+      const isCrew = isTeam && seat.parentSeatId === null;
+      const leader = isCrew ? sessionById(snapshot, session.parentId ?? "") : null;
+      const members = isCrew
+        ? seat.sessionIds.flatMap(id => sessionById(snapshot, id) ?? [])
+        : led.has(seat.id)
+          ? teamOf(snapshot, session.id)
+          : null;
       const item: SceneSeat = {
         id: seat.id,
         seat,
@@ -104,10 +113,10 @@ export function buildScene(
         joined: joined.has(seat.id),
         name:
           seat.kind === "group"
-            ? groupName(seat, locale, groupCount(snapshot, seat))
+            ? (leader?.title ?? groupName(seat, locale, groupCount(snapshot, seat)))
             : session.title,
-        counts: led.has(seat.id) ? tally(teamOf(snapshot, session.id)) : null,
-        quiet: groupKindOf(seat.id) === "team",
+        counts: members && tally(members),
+        quiet: isTeam && !isCrew,
         note:
           seat.kind !== "group" && originOf(snapshot, session).kind === "unknown"
             ? m.fleet_stage_started_elsewhere({}, { locale })

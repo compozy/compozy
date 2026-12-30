@@ -2,14 +2,15 @@
  * The seats of a map where one place on the floor is one piece of work, not one session.
  *
  * `teams`: a leader has one seat and the sessions below it are one crowd beside it. A session that
- * needs the owner never stands in the crowd, and the first ones that failed leave it too. Finished
- * work and agents at rest are one group each.
+ * needs the owner never stands in the crowd, and the first ones that failed leave it too. The
+ * sessions of a leader that is not on this computer are one crowd as well. Finished work and agents
+ * at rest are one group each.
  * `room`: the inside of one team, where every session has a seat and a child that leads is a team.
  * `list`: every root has its own place, for the rooms behind the two groups.
  */
 import type { FleetSession, FleetSessionState, FleetSnapshot } from "../contract";
-import { isLiveSession } from "../lib/rooms";
-import { ownerIdOf, restGroupId, seatId, doneGroupId, teamGroupId } from "./ids";
+import { crewsOn, isLiveSession } from "../lib/rooms";
+import { crewGroupId, doneGroupId, ownerIdOf, restGroupId, seatId, teamGroupId } from "./ids";
 import {
   groupNeed,
   homeLevelOf,
@@ -67,6 +68,26 @@ function aloneNeed(member: Member, ownerId: string, parentSeatId: string | null)
   };
 }
 
+/** The sessions that leave the crowd: all that ask, and the first ones that failed. */
+function besideIn(members: readonly Member[]): ReadonlySet<Member> {
+  const asks = members.filter(({ session }) => session.state === "needs_you");
+  const failed = members.filter(({ session }) => session.state === "failed");
+  return new Set([...asks, ...failed.slice(0, Math.max(0, MOST_BESIDE - asks.length))]);
+}
+
+/** Sessions that one leader started from elsewhere. One crowd, without a seat for the leader. */
+function crewNeeds(leaderId: string, crew: readonly Member[], pool: string): readonly SeatNeed[] {
+  const beside = besideIn(crew);
+  const crowd = crew.filter(item => !beside.has(item));
+  const folds = crowd.length >= SMALLEST_GROUP;
+  const alone = crew.filter(item => !folds || beside.has(item));
+  const id = crewGroupId(leaderId, crew[0]!.session.computerId);
+  return [
+    ...(folds ? [{ ...crowdNeed(id, crowd, pool, null), twoLines: true }] : []),
+    ...alone.map(item => aloneNeed(item, pool, null)),
+  ];
+}
+
 interface Standing {
   parentSeatId: string | null;
   level: number;
@@ -78,9 +99,7 @@ function teamNeed(member: Member, { parentSeatId, level, home = false }: Standin
   const ownerId = ownerIdOf(member.session);
   const id = seatId(ownerId);
   const below = everyoneBelow(member);
-  const asks = below.filter(({ session }) => session.state === "needs_you");
-  const failed = below.filter(({ session }) => session.state === "failed");
-  const beside = new Set([...asks, ...failed.slice(0, Math.max(0, MOST_BESIDE - asks.length))]);
+  const beside = besideIn(below);
   const crowd = below.filter(item => !beside.has(item));
   return {
     id,
@@ -137,12 +156,18 @@ function roomNeed(member: Member, rules: RosterRules): SeatNeed {
   };
 }
 
-function teamsOf(everyone: readonly Member[], rules: RosterRules, pool: string): Roster {
+function teamsOf(
+  everyone: readonly Member[],
+  rules: RosterRules,
+  pool: string,
+  crews: ReadonlyMap<string, readonly FleetSession[]>
+): Roster {
   const agents = everyone.filter(({ session }) => session.alwaysOn);
   const resting = agents.filter(agent => !isLive(agent));
   const restFolds = resting.length >= SMALLEST_GROUP;
   const atHome = restFolds ? agents.filter(isLive) : agents;
-  const work = everyone.filter(({ session }) => !session.alwaysOn);
+  const inCrew = new Set([...crews.values()].flat());
+  const work = everyone.filter(({ session }) => !session.alwaysOn && !inCrew.has(session));
   const quiet = work.filter(member => !isLive(member));
   const doneFolds = quiet.length >= SMALLEST_GROUP;
   const shown = split(doneFolds ? work.filter(isLive) : work, pool);
@@ -152,6 +177,14 @@ function teamsOf(everyone: readonly Member[], rules: RosterRules, pool: string):
     families: shown.families,
     pool: [
       ...shown.pool,
+      ...[...crews].flatMap(([leaderId, crew]) => {
+        const members = new Set(crew);
+        return crewNeeds(
+          leaderId,
+          everyone.filter(({ session }) => members.has(session)),
+          pool
+        );
+      }),
       ...(doneFolds ? [groupNeed(doneGroupId(pool), quiet, pool, null)] : []),
       ...(restFolds ? [groupNeed(restGroupId(pool), resting, pool, null)] : []),
     ],
@@ -178,7 +211,9 @@ export function teamRosterOf(
 ): Roster {
   const everyone = membersOf(snapshot, computerId);
   const pool = poolId(computerId);
-  if (rules.show === "teams") return teamsOf(everyone, rules, pool);
+  if (rules.show === "teams") {
+    return teamsOf(everyone, rules, pool, crewsOn(snapshot, computerId));
+  }
   if (rules.show === "room") return roomOf(everyone, rules, pool);
   const level = homeLevelOf(rules);
   const agents = everyone.filter(({ session }) => session.alwaysOn);

@@ -10,6 +10,7 @@
     "fleet_room_path": "Onde você está",
     "fleet_room_finished": "Trabalho concluído",
     "fleet_room_resting": "Agentes em repouso",
+    "fleet_room_leaderless": "Equipe sem o líder",
     "fleet_computers": "Computadores",
     "fleet_previous_computer": "Computador anterior",
     "fleet_next_computer": "Próximo computador",

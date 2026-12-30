@@ -22,12 +22,17 @@ export const isLiveSession = ({ state, recent, alwaysOn }: FleetSession): boolea
 export const roomKey = (room: MapRoom | null): string =>
   room === null ? "map" : room.kind === "team" ? room.sessionId : `${room.kind}:${room.computerId}`;
 
-/** A session and everyone below it, on every computer. */
+/** One session of a crew keeps its own place. */
+const SMALLEST_CREW = 2;
+
+/**
+ * A session and everyone below it, on every computer. When the map does not have the leader, the
+ * team is the sessions that it started.
+ */
 export function teamOf(snapshot: FleetSnapshot, sessionId: string): readonly FleetSession[] {
   const root = sessionById(snapshot, sessionId);
-  if (!root) return [];
-  const team = [root];
-  const seen = new Set([root.id]);
+  const team = root ? [root] : [...childrenOf(snapshot, sessionId)];
+  const seen = new Set(team.map(({ id }) => id));
   for (const session of team) {
     for (const child of childrenOf(snapshot, session.id)) {
       if (seen.has(child.id)) continue;
@@ -44,6 +49,31 @@ function isRoot(snapshot: FleetSnapshot, { parentId, computerId, alwaysOn }: Fle
   return sessionById(snapshot, parentId)?.computerId !== computerId;
 }
 
+/**
+ * The crews of a computer, by the id of their leader. A crew works here for a leader on another
+ * computer, or for one that the map does not have. It has one place, as below a leader. A session
+ * that leads others here is a team of its own.
+ */
+export function crewsOn(
+  snapshot: FleetSnapshot,
+  computerId: string
+): ReadonlyMap<string, readonly FleetSession[]> {
+  const isHere = (session: FleetSession) => session.computerId === computerId && !session.alwaysOn;
+  const crews = new Map<string, FleetSession[]>();
+  for (const session of sessionsOn(snapshot, computerId)) {
+    const { id, parentId } = session;
+    if (session.alwaysOn || parentId === null || !isRoot(snapshot, session)) continue;
+    if (childrenOf(snapshot, id).some(isHere)) continue;
+    const crew = crews.get(parentId);
+    if (crew) crew.push(session);
+    else crews.set(parentId, [session]);
+  }
+  for (const [leaderId, crew] of crews) {
+    if (crew.length < SMALLEST_CREW || !crew.some(isLiveSession)) crews.delete(leaderId);
+  }
+  return crews;
+}
+
 /** The part of a team that stands on the computer of its leader. */
 const teamHere = (snapshot: FleetSnapshot, root: FleetSession) =>
   teamOf(snapshot, root.id).filter(
@@ -55,9 +85,10 @@ function quietOn(
   snapshot: FleetSnapshot,
   { kind, computerId }: Exclude<MapRoom, { kind: "team" }>
 ) {
+  const inCrew = new Set([...crewsOn(snapshot, computerId).values()].flat());
   return sessionsOn(snapshot, computerId).flatMap(session => {
     const isKind = Boolean(session.alwaysOn) === (kind === "resting");
-    if (!isKind || !isRoot(snapshot, session)) return [];
+    if (!isKind || !isRoot(snapshot, session) || inCrew.has(session)) return [];
     const team = teamHere(snapshot, session);
     return team.some(isLiveSession) ? [] : team;
   });
@@ -93,9 +124,12 @@ export function leadsTeam(snapshot: FleetSnapshot, room: MapRoom | null, id: str
 /** The sessions of a room. A room that lost its team or its last quiet work has none. */
 export function sessionsIn(snapshot: FleetSnapshot, room: MapRoom): readonly FleetSession[] {
   if (room.kind === "team") {
-    const [root, ...rest] = teamOf(snapshot, room.sessionId);
     // The room has no leader above this one, so its own leader is the first.
-    return root ? [{ ...root, parentId: null, parentHidden: undefined }, ...rest] : [];
+    return teamOf(snapshot, room.sessionId).map(session =>
+      session.id === room.sessionId
+        ? { ...session, parentId: null, parentHidden: undefined }
+        : session
+    );
   }
   return quietOn(snapshot, room);
 }
@@ -104,11 +138,13 @@ export function sessionsIn(snapshot: FleetSnapshot, room: MapRoom): readonly Fle
 export interface RoomWords {
   finished: string;
   resting: string;
+  /** A team whose leader is not on the map. */
+  leaderless: string;
 }
 
 export function roomTitle(snapshot: FleetSnapshot, room: MapRoom, words: RoomWords): string {
   if (room.kind !== "team") return words[room.kind];
-  return sessionById(snapshot, room.sessionId)?.title ?? "";
+  return sessionById(snapshot, room.sessionId)?.title ?? words.leaderless;
 }
 
 /** The part of the snapshot in a room. The sign of the main place has the name of the room. */
