@@ -162,7 +162,7 @@ export function buildPools(
     rowLimit(account, period)?.resetsAt ?? Number.POSITIVE_INFINITY;
   return [...groups.values()]
     .map(group => {
-      const sorted = group.toSorted((left, right) => {
+      const sorted = [...group].sort((left, right) => {
         if (left.id === pinnedId) return -1;
         if (right.id === pinnedId) return 1;
         if (!byNextReset) return 0;
@@ -180,9 +180,7 @@ export function buildPools(
         returnsAt: available === 0 && returns.length > 0 ? Math.min(...returns) : null,
       } satisfies AccountPool;
     })
-    .toSorted(
-      (left, right) => Number(left.source === "direct") - Number(right.source === "direct")
-    );
+    .sort((left, right) => Number(left.source === "direct") - Number(right.source === "direct"));
 }
 
 export function matchesQuery(account: UsageAccount, label: string, query: string): boolean {
