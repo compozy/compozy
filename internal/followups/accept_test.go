@@ -191,6 +191,40 @@ func TestFollowUpEvidence(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should prove each promise in a shared thread separately [UT-011]", func(t *testing.T) {
+		contract := i
+		contract.Kind, contract.Title = kindCommitment, "Send the contract"
+		proposal := contract
+		proposal.ID, proposal.Title, proposal.Subject = "b", "Send the proposal", "Proposal"
+		sent := proof
+		sent.Sent, sent.Received = true, false
+		open := []Item{contract, proposal}
+		for _, item := range open {
+			got, nudge := (Check{Item: item, Messages: []Proof{sent}}).Settle(now, open)
+			if got.State != stateOpen || !nudge {
+				t.Fatalf("unrelated message closed %s: %+v", item.ID, got)
+			}
+		}
+		sent.Attachments = []byte(`[{"filename":"contract.pdf"}]`)
+		if got, nudge := (Check{Item: contract, Messages: []Proof{sent}}).Settle(now, open); nudge ||
+			got.ClosedReason != "message:m" {
+			t.Fatal(got)
+		}
+		review := contract
+		review.Title = "Review the contract"
+		for _, item := range []Item{proposal, review} {
+			if got, nudge := (Check{Item: item, Messages: []Proof{sent}}).Settle(now, open); !nudge ||
+				got.State != stateOpen {
+				t.Fatal(got)
+			}
+		}
+		other := contract
+		other.ID, other.State, other.Subject = "c", stateSnoozed, "Contract.pdf"
+		got, nudge := (Check{Item: contract, Messages: []Proof{sent}}).Settle(now, []Item{contract, other})
+		if got.State != stateOpen || !nudge {
+			t.Fatalf("ambiguous attachment: %+v", got)
+		}
+	})
 	t.Run("Should require one exact subject without a thread [UT-011]", func(t *testing.T) {
 		item := i
 		item.SourceRef = ""

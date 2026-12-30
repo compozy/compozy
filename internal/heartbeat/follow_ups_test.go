@@ -73,7 +73,8 @@ func TestFollowUpReads(t *testing.T) {
 		}
 		result := tools.ToolResult{
 			Structured: []byte(
-				`{"messages":[{"id":"proof","timestamp":"2026-12-29T15:30:00Z","account":"work","thread_id":"thread","person":"Bruno","received":true}]}`,
+				`{"messages":[{"id":"proof","timestamp":"2026-12-29T15:30:00Z","account":"work",` +
+					`"thread_id":"thread","person":"Bruno","received":true,"attachments":["unrelated.png"]}]}`,
 			),
 		}
 		reads.Observe(2, result)
@@ -88,6 +89,19 @@ func TestFollowUpReads(t *testing.T) {
 		if got, nudge := reads.check(item, calls, evidence).
 			Settle(now, nil); nudge ||
 			got.ClosedReason != "message:proof" {
+			t.Fatal(got)
+		}
+		promise := item
+		promise.Kind, promise.Title, promise.Subject = "commitment", "Enviar o contrato", "Contrato"
+		const sent = `{"id":"sent","timestamp":"2026-12-29T15:30:00Z","account":"work",` +
+			`"thread_id":"thread","person":"Bruno","sent":true,"subject":"Contrato",`
+		reads.Observe(1, tools.ToolResult{Structured: []byte(sent + `"body":"Thanks!"}`)})
+		if got, nudge := reads.check(promise, calls, evidence).Settle(now, nil); !nudge || got.State != "open" {
+			t.Fatal(got)
+		}
+		reads.Observe(1, tools.ToolResult{Structured: []byte(sent + `"attachments":[{"filename":"contrato.pdf"}]}`)})
+		if got, nudge := reads.check(promise, calls, evidence).Settle(now, nil); nudge ||
+			got.ClosedReason != "message:sent" {
 			t.Fatal(got)
 		}
 		calls[0].Outcome = "error"

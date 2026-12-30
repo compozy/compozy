@@ -514,6 +514,9 @@ Capture the item ID, deadline, source read and nudge count for each step.
 13. Select **Done** as the operator. Compare the `open` and `done` filters with the IDs in the panel.
 14. Dismiss another automatic item. Replay its source turn after a restart. The dismissed item must stay closed.
 15. Disable **Follow-ups on**. Confirm that existing items remain available and automatic memory keeps its previous setting.
+16. Enable follow-ups. On Friday morning, promise to send a contract this Friday at 5pm. Expect today at 17:00 local time.
+17. Promise to send a proposal in the same thread. Send “Thanks” with the same subject. Both promises must remain open.
+18. Return a sent message with `attachments: [{"filename": "contract.pdf"}]`. Only the contract should close. Check its message ID.
 
 ```sh
 compozy agent instance follow-ups list issue-watch --workspace . --state open -o json

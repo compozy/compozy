@@ -1,6 +1,10 @@
 package followups
 
 import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"path"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -25,15 +29,20 @@ func (i Item) Due(now time.Time) bool {
 	return i.deadlineReached(now) && (i.Bound() || i.NudgedGeneration < i.DeadlineGeneration)
 }
 
+type attachment struct {
+	Filename string `json:"filename"`
+}
+
 type Proof struct {
-	Timestamp time.Time `json:"timestamp"`
-	ID        string    `json:"id"`
-	Account   string    `json:"account"`
-	Person    string    `json:"person"`
-	Subject   string    `json:"subject"`
-	ThreadID  string    `json:"thread_id"`
-	Sent      bool      `json:"sent"`
-	Received  bool      `json:"received"`
+	Attachments jsontext.Value `json:"attachments,omitempty"`
+	Timestamp   time.Time      `json:"timestamp"`
+	ID          string         `json:"id"`
+	Account     string         `json:"account"`
+	Person      string         `json:"person"`
+	Subject     string         `json:"subject"`
+	ThreadID    string         `json:"thread_id"`
+	Sent        bool           `json:"sent"`
+	Received    bool           `json:"received"`
 }
 
 const UnverifiedRead = "unverified_read"
@@ -61,9 +70,19 @@ func (i Item) matches(p Proof, open []Item) bool {
 		return false
 	}
 	if i.SourceRef != "" {
-		return p.ThreadID == i.SourceRef
+		if p.ThreadID != i.SourceRef {
+			return false
+		}
+		if i.Kind == kindReply {
+			return true
+		}
+		return i.sentPromisedFile(p, open)
 	}
-	if !strings.EqualFold(p.Subject, i.Subject) {
+	return i.uniqueSubject(p.Subject, open)
+}
+
+func (i Item) uniqueSubject(subject string, open []Item) bool {
+	if !strings.EqualFold(subject, i.Subject) {
 		return false
 	}
 	for _, o := range open {
@@ -73,6 +92,49 @@ func (i Item) matches(p Proof, open []Item) bool {
 		}
 	}
 	return true
+}
+
+var fileDelivery = regexp.MustCompile(
+	`(?i)^(send|email|attach|forward|share|enviar|envio|enviarei|mandar|mando|anexar|encaminhar|compartilhar)\b`,
+)
+
+// A thread can contain unrelated messages with the same subject. Only a
+// delivered file can prove a promise to send that file in an existing thread.
+func (i Item) sentPromisedFile(p Proof, open []Item) bool {
+	if strings.TrimSpace(i.Subject) == "" || !fileDelivery.MatchString(i.Title) {
+		return false
+	}
+	// Unknown attachment formats must not invalidate a reply in the same read.
+	var files []attachment
+	if json.Unmarshal(p.Attachments, &files) != nil {
+		return false
+	}
+	for _, file := range files {
+		if file.matches(i.Subject) && !i.ambiguousFile(file, open) {
+			return true
+		}
+	}
+	return false
+}
+
+func (file attachment) matches(subject string) bool {
+	name := strings.TrimSpace(file.Filename)
+	return name != "" && (strings.EqualFold(name, subject) ||
+		strings.EqualFold(strings.TrimSuffix(name, path.Ext(name)), subject))
+}
+
+func (i Item) ambiguousFile(file attachment, open []Item) bool {
+	for _, other := range open {
+		if other.ID == i.ID || other.InstanceID != i.InstanceID || other.Kind != kindCommitment ||
+			(other.State != stateOpen && other.State != stateSnoozed) {
+			continue
+		}
+		if other.SourceAccount == i.SourceAccount && other.SourceRef == i.SourceRef &&
+			strings.EqualFold(other.Person, i.Person) && file.matches(other.Subject) {
+			return true
+		}
+	}
+	return false
 }
 
 // Settle returns the new state and whether the same transaction must persist a nudge.
