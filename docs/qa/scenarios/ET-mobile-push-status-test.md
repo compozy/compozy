@@ -54,6 +54,17 @@ Walk (E2E-009, US-024):
    send a test. Then reopen the app so that it registers again. The payload has `event_id`, `kind`,
    `session_id`, `device_count`, and `state`, and no title or body.
 
+### Relay contract refusal
+
+1. Configure a test relay to reject requests with `expires_at` with HTTP 400 and `invalid_request`.
+2. Trigger a permission request. Run `compozy remote status` in English and Brazilian Portuguese.
+3. Check that both messages identify the format refusal and recommend a check for `expires_at` support.
+4. Compare `push.last_error` across the JSON, HTTP and native tool responses from step 1 of the main walk.
+   Check for code `invalid_request`, a timestamp and guidance without request content.
+5. Run `compozy remote push test`. Confirm that the successful test leaves the error visible.
+6. Restore relay support for `expires_at`. Trigger a new permission request.
+7. Confirm that the relay accepts the notification and `push.last_error` returns to `null`.
+
 QA impact 2026-12-21: authored by the CompozyOS Mobile App spec (slice S11). Not walked. The walk
 needs a TestFlight build and a Play internal testing build from the release candidate, the staging
 or production cloud with real APNs and FCM credentials, and the always-on demo computer. Record the

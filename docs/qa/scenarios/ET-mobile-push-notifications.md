@@ -145,7 +145,8 @@ starts the app in the background opens no connection. Not walked. They need a ne
 
 1. Confirm a linked phone for password approvals. Configure a test relay to return HTTP 400 with `invalid_request`.
 2. Request a test password. Confirm that the relay receives one POST with `expires_at`.
-3. Check that the daemon reports `invalid_request` and sends no second POST for this alert.
+3. Run `compozy remote status`. Check for `invalid_request` and guidance to verify Cloud support for `expires_at`.
+   Confirm that the daemon sends no second POST for this alert.
 4. Repeat with a new request. Return HTTP 503 once, then accept the next POST.
 5. Check that the retry preserves the event ID and `expires_at`. The phone must alert once.
 6. Repeat step 4. Remove the approval key before the retry. Keep the phone linked.

@@ -1557,6 +1557,7 @@
     "%s of %s phones: the push service accepted the test notification.": "%s de %s celulares: o serviço de push aceitou a notificação de teste.",
     "no push service accepted the test notification": "nenhum serviço de push aceitou a notificação de teste",
     "Can't reach Compozy Cloud. Retrying.": "Não foi possível acessar o Compozy Cloud. Tentando novamente.",
+    "Compozy Cloud rejected the notification format. Check that the Cloud relay supports expires_at.": "O Compozy Cloud recusou o formato da notificação. Verifique se o relay do Cloud aceita expires_at.",
     "Compozy Cloud refused the notification.": "O Compozy Cloud recusou a notificação.",
     "The notification could not be sent.": "Não foi possível enviar a notificação.",
     "--device requires a device ID": "--device exige um ID de dispositivo",

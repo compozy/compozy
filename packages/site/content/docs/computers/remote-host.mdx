@@ -314,6 +314,10 @@ again. Compozy Cloud drops the repeated events.
 When the computer retries a reminder after a restart, it uses the same event ID.
 Retries stop when the request closes, the relay accepts or permanently refuses the reminder, or no phone qualifies.
 
+If `compozy remote status` reports `invalid_request` for a notification, check whether the Cloud relay supports `expires_at`.
+A successful test push omits this field and leaves the error visible.
+After the relay update, trigger a new permission request. Check that `push.last_error` returns to `null`.
+
 ### Send a test notification
 
 `compozy remote push test` sends a test notification to every phone that receives notifications.
