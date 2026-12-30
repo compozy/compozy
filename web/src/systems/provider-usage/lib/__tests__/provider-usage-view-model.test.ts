@@ -146,6 +146,26 @@ describe("limits", () => {
     const [, , , plan] = targetLimits(edgeCaseTarget(NOW));
     expect(plan && limitName(plan, "en")).toBe("Plan");
   });
+
+  it("Should read the rolling hours and other durations as limits of the whole sign-in", () => {
+    const [rolling, minute, seconds] = [
+      usageWindow({
+        id: "rolling",
+        label: "Rolling (5 hours)",
+        kind: "session",
+        duration_seconds: 18_000,
+      }),
+      usageWindow({ id: "window:60", label: "Usage", kind: "other", duration_seconds: 60 }),
+      usageWindow({ id: "window:30", label: "Usage", kind: "other", duration_seconds: 30 }),
+    ].map(toProviderUsageLimit);
+    if (!rolling || !minute || !seconds) throw new Error("the test gives three limits");
+    expect([rolling, minute, seconds].map(limit => limit.scope)).toEqual(["", "", ""]);
+    expect([rolling, minute, seconds].map(limit => limitName(limit, "en"))).toEqual([
+      "5 hours",
+      "1m",
+      "30 seconds",
+    ]);
+  });
 });
 
 describe("format", () => {
@@ -219,6 +239,33 @@ describe("reset axis", () => {
     expect(windows.map(window => window.phase)).toEqual(["current", "next", "next"]);
     expect(windows[0]).toMatchObject({ start: axis.start, end: NOW + 2 * DAY });
     expect(windows.at(-1)?.end).toBe(axis.end);
+  });
+
+  it.each([60 * MINUTE, 10 * MINUTE, 5 * MINUTE, MINUTE, 1_000])(
+    "Should keep the reset times of a period of %d ms with a bounded number of windows",
+    durationMs => {
+      const axis = buildResetAxis("session", 0, NOW);
+      const resetsAt = NOW + durationMs / 2;
+      const windows = resetWindowsOnAxis(axis, { resetsAt, durationMs }, NOW);
+      expect(windows.filter(window => window.phase === "current")).toEqual([
+        { start: resetsAt - durationMs, end: resetsAt, phase: "current" },
+      ]);
+      expect(windows.length).toBeLessThanOrEqual(62);
+      // The windows cover the axis without a gap, and each limit between two of them is a reset.
+      expect(windows[0]?.start).toBe(axis.start);
+      expect(windows.at(-1)?.end).toBe(axis.end);
+      for (const [index, window] of windows.slice(1).entries()) {
+        expect(window.start).toBe(windows[index]?.end);
+        expect(Math.abs(window.start - resetsAt) % durationMs).toBe(0);
+      }
+    }
+  );
+
+  it("Should show only next windows of a short period on a later page", () => {
+    const axis = buildResetAxis("session", 1, NOW);
+    expect(resetWindowsOnAxis(axis, { resetsAt: NOW, durationMs: MINUTE }, NOW)).toEqual([
+      { start: axis.start, end: axis.end, phase: "next" },
+    ]);
   });
 
   it("Should draw no window without a reset time", () => {
@@ -330,6 +377,117 @@ describe("groups (UT-025)", () => {
       window.id === "weekly_opus" ? { ...window, used_percent: 100 } : window
     );
     expect(groupsOf([opusEmpty])[0]).toMatchObject({ available: 1, total: 1 });
+  });
+
+  it("Should stop a sign-in whose rolling hours are empty", () => {
+    const [group] = groupsOf([
+      usageTarget({
+        provider_id: "opencode",
+        provider_name: "OpenCode",
+        windows: [
+          usageWindow({
+            id: "rolling",
+            label: "Rolling (5 hours)",
+            kind: "session",
+            used_percent: 100,
+            resets_at: iso(HOUR),
+          }),
+          usageWindow({ id: "weekly", label: "Weekly", kind: "weekly", used_percent: 20 }),
+        ],
+      }),
+    ]);
+    expect(group).toMatchObject({ available: 0, total: 1, returnsAt: NOW + HOUR });
+  });
+
+  it.each<[string, Array<[number | null, number | null]>, number, number | null]>([
+    [
+      "one model has quota",
+      [
+        [100, HOUR],
+        [40, 2 * HOUR],
+      ],
+      1,
+      null,
+    ],
+    [
+      "the quota of one model is unknown",
+      [
+        [100, HOUR],
+        [null, null],
+      ],
+      1,
+      null,
+    ],
+    [
+      "every model is empty",
+      [
+        [100, 3 * HOUR],
+        [100, 2 * HOUR],
+      ],
+      0,
+      NOW + 2 * HOUR,
+    ],
+    [
+      "one return is unknown",
+      [
+        [100, null],
+        [100, 2 * HOUR],
+      ],
+      0,
+      NOW + 2 * HOUR,
+    ],
+    [
+      "no return is known",
+      [
+        [100, null],
+        [100, null],
+      ],
+      0,
+      null,
+    ],
+  ])(
+    "Should count a sign-in with limits only for models when %s",
+    (_when, models, available, returnsAt) => {
+      const [group] = groupsOf([
+        usageTarget({
+          provider_id: "gemini",
+          provider_name: "Gemini",
+          windows: models.map(([used_percent, resets], index) =>
+            usageWindow({
+              id: `model:gemini-${index}`,
+              label: `gemini-${index}`,
+              kind: "model",
+              used_percent,
+              resets_at: resets === null ? null : iso(resets),
+            })
+          ),
+        }),
+      ]);
+      expect(group).toMatchObject({ available, total: 1, returnsAt });
+    }
+  );
+
+  it("Should wait for every empty limit of a model before it is usable again", () => {
+    const limit = (model: string, period: "Session" | "Weekly", resets: number) =>
+      usageWindow({
+        id: `bucket:${model}-${period}`,
+        label: `${model} · ${period}`,
+        kind: period === "Session" ? "session" : "weekly",
+        used_percent: 100,
+        resets_at: iso(resets),
+      });
+    const [group] = groupsOf([
+      usageTarget({
+        provider_id: "agy",
+        provider_name: "Antigravity",
+        windows: [
+          limit("Gemini", "Session", HOUR),
+          limit("Gemini", "Weekly", 3 * DAY),
+          limit("Claude", "Weekly", 2 * DAY),
+        ],
+      }),
+    ]);
+    expect(group).toMatchObject({ available: 0, returnsAt: NOW + 2 * DAY });
   });
 
   it("Should claim no count for a provider that cannot be read", () => {

@@ -62,7 +62,8 @@ function WindowTrack({ limit, axis, now, stale }: TrackProps) {
             key={start}
             style={{
               insetInlineStart: `${from}%`,
-              width: `calc(${axisShare(axis, end) - from}% - 1px)`,
+              // A window too short for the axis still shows.
+              width: `max(2px, ${axisShare(axis, end) - from}% - 1px)`,
             }}
           />
         );

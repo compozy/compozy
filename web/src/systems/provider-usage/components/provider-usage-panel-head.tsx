@@ -1,6 +1,6 @@
 import * as m from "@compozy/i18n/messages/web_core";
 import { useLocale } from "@compozy/i18n/react";
-import { ChartGantt, List, RefreshCw, Search, Settings, X } from "@compozy/ui/icons";
+import { ChartGantt, List, PinOff, RefreshCw, Search, Settings, X } from "@compozy/ui/icons";
 import { useRef } from "react";
 
 import {
@@ -63,6 +63,8 @@ function PanelMenu({
   onOpenSettings?: () => void;
 }) {
   const locale = useLocale();
+  const pinId = model.unreadablePinId;
+  const unpin = m.web_core_usage_unpin({}, { locale });
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -91,6 +93,16 @@ function PanelMenu({
         >
           {m.web_core_usage_sort_by_next_reset({}, { locale })}
         </DropdownMenuCheckboxItem>
+        {/* A row that cannot be read does not open, so its pin leaves from here. */}
+        {pinId === null ? null : (
+          <DropdownMenuItem
+            aria-label={`${unpin}, ${model.names.get(pinId) ?? pinId}`}
+            onClick={() => model.togglePin(pinId)}
+          >
+            <Icon as={PinOff} />
+            {unpin}
+          </DropdownMenuItem>
+        )}
         {onOpenSettings ? (
           <>
             <DropdownMenuSeparator />
@@ -105,7 +117,15 @@ function PanelMenu({
   );
 }
 
-function SearchField({ model, onClose }: { model: ProviderUsagePanelModel; onClose: () => void }) {
+function SearchField({
+  model,
+  inputRef,
+  onClose,
+}: {
+  model: ProviderUsagePanelModel;
+  inputRef: React.Ref<HTMLInputElement>;
+  onClose: () => void;
+}) {
   const locale = useLocale();
   const label = m.web_core_usage_search_accounts({}, { locale });
   return (
@@ -124,6 +144,7 @@ function SearchField({ model, onClose }: { model: ProviderUsagePanelModel; onClo
           onClose();
         }}
         placeholder={label}
+        ref={inputRef}
         value={model.query ?? ""}
       />
       <InputGroupAddon align="inline-end">
@@ -139,9 +160,37 @@ function SearchField({ model, onClose }: { model: ProviderUsagePanelModel; onClo
   );
 }
 
+function RefreshButton({
+  onRefresh,
+  refreshing,
+  loading,
+}: {
+  onRefresh: () => void;
+  refreshing: boolean;
+  loading: boolean;
+}) {
+  const locale = useLocale();
+  return (
+    <HeadButton
+      aria-busy={refreshing || undefined}
+      disabled={refreshing || loading}
+      label={m.web_core_refresh({}, { locale })}
+      onClick={onRefresh}
+    >
+      {refreshing ? (
+        <Spinner aria-hidden="true" className="size-4" />
+      ) : (
+        <Icon as={RefreshCw} className="size-4" />
+      )}
+    </HeadButton>
+  );
+}
+
 export interface ProviderUsagePanelHeadProps {
   model: ProviderUsagePanelModel;
   title: React.ReactNode;
+  /** The search field, for the shortcut that returns the focus to it. */
+  searchRef: React.Ref<HTMLInputElement>;
   /** There are rows to search and sort. */
   hasRows: boolean;
   /** Nothing to list: only the title stays. */
@@ -158,6 +207,7 @@ export interface ProviderUsagePanelHeadProps {
 export function ProviderUsagePanelHead({
   model,
   title,
+  searchRef,
   hasRows,
   bare,
   onRefresh,
@@ -170,15 +220,19 @@ export function ProviderUsagePanelHead({
   const searchLabel = m.web_core_usage_search_accounts({}, { locale });
   const closeSearch = () => {
     model.setQuery(null);
-    // The field leaves with the focus in it: hand the focus back to the button that opened it.
-    requestAnimationFrame(() =>
-      headRef.current?.querySelector<HTMLElement>('[data-slot="provider-usage-search"]')?.focus()
-    );
+    // The field leaves with the focus in it: hand the focus back to the button that opened it, or
+    // to the next one when there is nothing left to search.
+    requestAnimationFrame(() => {
+      const head = headRef.current;
+      const opener = head?.querySelector<HTMLElement>('[data-slot="provider-usage-search"]');
+      (opener ?? head?.querySelector<HTMLElement>("button:enabled"))?.focus();
+    });
   };
   return (
     <header className="flex min-h-12 shrink-0 items-center gap-1 px-4 pt-2 pb-1" ref={headRef}>
-      {hasRows && model.query !== null ? (
-        <SearchField model={model} onClose={closeSearch} />
+      {/* An open search stays until it is closed, also when its last row leaves. */}
+      {!bare && !loading && model.query !== null ? (
+        <SearchField inputRef={searchRef} model={model} onClose={closeSearch} />
       ) : (
         <>
           <span className="min-w-0 flex-1">{title}</span>
@@ -186,7 +240,7 @@ export function ProviderUsagePanelHead({
             <HeadButton
               data-slot="provider-usage-search"
               label={searchLabel}
-              onClick={() => model.setQuery("")}
+              onClick={model.openSearch}
             >
               <Icon as={Search} className="size-4" />
             </HeadButton>
@@ -194,18 +248,7 @@ export function ProviderUsagePanelHead({
         </>
       )}
       {bare || !onRefresh ? null : (
-        <HeadButton
-          aria-busy={refreshing || undefined}
-          disabled={refreshing || loading}
-          label={m.web_core_refresh({}, { locale })}
-          onClick={onRefresh}
-        >
-          {refreshing ? (
-            <Spinner aria-hidden="true" className="size-4" />
-          ) : (
-            <Icon as={RefreshCw} className="size-4" />
-          )}
-        </HeadButton>
+        <RefreshButton loading={loading} onRefresh={onRefresh} refreshing={refreshing} />
       )}
       {bare ? null : <PanelMenu hasRows={hasRows} model={model} onOpenSettings={onOpenSettings} />}
     </header>
