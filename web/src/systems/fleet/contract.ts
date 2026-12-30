@@ -182,6 +182,8 @@ export interface Seat {
   familyId: string;
   /** The home of an always-on agent. It has this seat with or without work. */
   home?: boolean;
+  /** This leader stands for its whole team, so its name has the counts of the team. */
+  team?: boolean;
 }
 
 export interface FamilyPlan {

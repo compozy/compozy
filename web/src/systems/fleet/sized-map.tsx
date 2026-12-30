@@ -109,7 +109,7 @@ export function SizedMap({
       visit={visits.visited}
       waiting={<FleetLoading />}
     >
-      <div className="absolute top-3 left-3 flex items-center gap-2">
+      <div className="pointer-events-none absolute inset-x-3 top-3 flex flex-wrap items-center gap-2 *:pointer-events-auto">
         {trail}
         <AttentionPill count={visits.asks} onNext={map.goToNextAsk} position={visits.position} />
         {map.hasOpenGroups ? (

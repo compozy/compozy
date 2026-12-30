@@ -61,6 +61,7 @@ export function useMapControl({
     scene.places.findIndex(({ plan }) => plan.computerId === computerId);
   // Another style is another world. The camera shows the same computer in it.
   const showFocused = useEffectEvent(() => {
+    if (!camera.enterPlace(focusedComputerId, worldKey)) return;
     const index = placeOf(focusedComputerId);
     if (index >= 0) visits.goToPlace(index);
   });

@@ -74,14 +74,18 @@ function tagHeight(seat: SceneSeat, detail: Detail, over: boolean): number {
   return secondLine(seat, detail, over) || seat.counts ? NAME_HEIGHT_NEAR : NAME_HEIGHT;
 }
 
+/** The counts of a team never get shorter, only its name does. */
+const countsWidth = ({ counts }: SceneSeat): number =>
+  counts ? Math.ceil(teamCountsWidth(counts)) + NAME_PADDING : 0;
+
 function nameWidth(seat: SceneSeat, detail: Detail, over: boolean, logo: boolean): number {
   const glyph = (stateMark(seat) ? GLYPH_WIDTH : 0) + (logo ? LOGO_WIDTH : 0);
   const title = textWidth(seat.name, FONT_SIZE) + glyph;
   const second = secondLine(seat, detail, over);
   const { counts } = seat;
-  const below = second ? textWidth(second, FONT_SIZE) : counts ? teamCountsWidth(counts) : 0;
-  const text = Math.max(title, below);
-  return Math.min(second || counts ? NAME_MAX_NEAR : NAME_MAX, Math.ceil(text) + NAME_PADDING);
+  const text = Math.max(title, second ? textWidth(second, FONT_SIZE) : 0);
+  const most = second || counts ? NAME_MAX_NEAR : NAME_MAX;
+  return Math.max(Math.min(most, Math.ceil(text) + NAME_PADDING), countsWidth(seat));
 }
 
 /** The tag under the feet, in screen pixels. */
@@ -170,8 +174,7 @@ interface Plate {
 /** The plates that a name tries, best first. */
 function platesOf(seat: SceneSeat, { zoom, detail, logos }: NameField): readonly Plate[] {
   const full = tagRect(seat, zoom, detail);
-  // The counts of a team never get shorter, only its name does.
-  const least = seat.counts ? Math.ceil(teamCountsWidth(seat.counts)) + NAME_PADDING : 0;
+  const least = countsWidth(seat);
   const shorter = SHORTER.flatMap((width, step) => {
     const most = Math.max(width, least);
     return most < full.width ? [{ tag: tagRect(seat, zoom, detail, most), logo: false, step }] : [];

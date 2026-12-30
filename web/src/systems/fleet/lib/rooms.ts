@@ -27,15 +27,19 @@ const SMALLEST_CREW = 2;
 
 /**
  * A session and everyone below it, on every computer. When the map does not have the leader, the
- * team is the sessions that it started.
+ * team is the sessions that it started. The team ends above a session that is not `isIn`.
  */
-export function teamOf(snapshot: FleetSnapshot, sessionId: string): readonly FleetSession[] {
+export function teamOf(
+  snapshot: FleetSnapshot,
+  sessionId: string,
+  isIn: (session: FleetSession) => boolean = () => true
+): readonly FleetSession[] {
   const root = sessionById(snapshot, sessionId);
   const team = root ? [root] : [...childrenOf(snapshot, sessionId)];
   const seen = new Set(team.map(({ id }) => id));
   for (const session of team) {
     for (const child of childrenOf(snapshot, session.id)) {
-      if (seen.has(child.id)) continue;
+      if (seen.has(child.id) || !isIn(child)) continue;
       seen.add(child.id);
       team.push(child);
     }
@@ -74,11 +78,9 @@ export function crewsOn(
   return crews;
 }
 
-/** The part of a team that stands on the computer of its leader. */
+/** The part of a team that the map draws with its leader. A session below another root is not in it. */
 const teamHere = (snapshot: FleetSnapshot, root: FleetSession) =>
-  teamOf(snapshot, root.id).filter(
-    session => session === root || (session.computerId === root.computerId && !session.alwaysOn)
-  );
+  teamOf(snapshot, root.id, child => child.computerId === root.computerId && !child.alwaysOn);
 
 /** The teams of a computer where no session does anything now: agents at rest, or finished work. */
 function quietOn(
@@ -118,7 +120,10 @@ export function leadsTeam(snapshot: FleetSnapshot, room: MapRoom | null, id: str
   const session = sessionById(snapshot, id);
   if (!session || childrenOf(snapshot, id).length === 0) return false;
   if (room?.kind !== "team") return isRoot(snapshot, session);
-  return session.parentId === room.sessionId;
+  if (session.parentId === room.sessionId) return true;
+  // On another computer the room draws the first leader open, and the teams below it closed.
+  const parent = sessionById(snapshot, session.parentId ?? "");
+  return parent !== null && isRoot(snapshot, parent) && !isRoot(snapshot, session);
 }
 
 /** The sessions of a room. A room that lost its team or its last quiet work has none. */

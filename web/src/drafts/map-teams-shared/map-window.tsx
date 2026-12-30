@@ -14,6 +14,7 @@ import { SessionViewToggle } from "@/systems/session/components/session-board/se
 
 import { DraftShell } from "../always-on-agents-shared/draft-shell";
 import { useMediaQuery } from "../always-on-agents-shared/hooks/use-media-query";
+import { useMapView } from "./hooks/use-map-view";
 import { SessionPanel } from "./session-panel";
 
 const NARROW = "(max-width: 879.98px)";
@@ -30,8 +31,8 @@ export function MapWindow({ scenario }: { scenario: MapScenario }) {
   const { snapshot } = scenario;
   const narrow = useMediaQuery(NARROW);
   const [styleId, setStyleId] = useState<PlaceStyleId>(scenario.styleId ?? "offices");
-  const [room, setRoom] = useState<MapRoom | null>(scenario.room ?? null);
-  const [sessionId, setSessionId] = useState<string | null>(scenario.sessionId ?? null);
+  const { room, setRoom, sessionId, setSessionId, computerId, setComputerId } =
+    useMapView(scenario);
   const { style } = usePlaceStyle(styleId);
   const open = sessionId ? sessionById(snapshot, sessionId) : null;
   return (
@@ -61,7 +62,9 @@ export function MapWindow({ scenario }: { scenario: MapScenario }) {
       <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
         {style ? (
           <FleetMap
+            focusedComputerId={computerId}
             onAnswer={() => Promise.resolve({ outcome: "answered" })}
+            onFocusComputer={setComputerId}
             onNewSession={ignore}
             onOpenRoom={setRoom}
             onOpenSession={setSessionId}

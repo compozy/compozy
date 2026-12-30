@@ -24,7 +24,12 @@ export function useSessionMapRoom(
   // An archive, a delete or a filter can take the last session of the room away.
   const isEmpty =
     room !== null && snapshot.status === "ready" && sessionsIn(snapshot, room).length === 0;
-  if (isEmpty) onOpenRoom(null);
+  // After a new filter each computer answers on its own. Until then the room only waits.
+  const waits = catalog.computers.some(
+    ({ computer, catalog: read }) =>
+      read === "loading" && (room?.kind === "team" || room?.computerId === computer.id)
+  );
+  if (isEmpty && !waits) onOpenRoom(null);
   useEffect(() => keepWindowMapRoom(windowId, room), [windowId, room]);
-  return { snapshot, room, onOpenRoom };
+  return { snapshot, room: isEmpty ? null : room, onOpenRoom };
 }

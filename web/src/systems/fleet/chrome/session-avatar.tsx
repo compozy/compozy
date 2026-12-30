@@ -5,7 +5,7 @@
 import { KindIcon, cn, providerKindIconRegistry, type AgentAvatarState } from "@compozy/ui";
 import { LookAvatar } from "@compozy/ui/agent-looks";
 
-import { profileSpriteUrl } from "@/systems/profiles/lib/profile-identity";
+import { profileSpriteUrl } from "@/systems/profiles/identity";
 
 import type { FleetSession, FleetSessionState } from "../contract";
 

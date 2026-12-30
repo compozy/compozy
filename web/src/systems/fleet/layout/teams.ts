@@ -108,6 +108,7 @@ function teamNeed(member: Member, { parentSeatId, level, home = false }: Standin
     parentSeatId,
     level,
     twoLines: below.length > 0,
+    team: below.length > 0,
     home,
     ownerId,
     children: [

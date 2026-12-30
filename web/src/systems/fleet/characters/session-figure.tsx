@@ -3,7 +3,7 @@ import type { CSSProperties } from "react";
 
 import { BodyFigure, bodyOf } from "@compozy/ui/agent-bodies";
 
-import { profileSpriteUrl } from "@/systems/profiles/lib/profile-identity";
+import { profileSpriteUrl } from "@/systems/profiles/identity";
 
 import type { FleetSession } from "../contract";
 import { Character } from "./character";

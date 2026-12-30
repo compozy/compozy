@@ -74,11 +74,6 @@ export function buildScene(
     const online = computerById(snapshot, plan.computerId)?.link === "online";
     const rest = restMark(plan, snapshot, style.metrics);
     const joined = new Set(rest?.seatIds);
-    const led = new Set(
-      plan.seats.flatMap(({ id, parentSeatId }) =>
-        groupKindOf(id) === "team" && parentSeatId ? [parentSeatId] : []
-      )
-    );
     const seats = plan.seats.flatMap(seat => {
       const session = sessionById(snapshot, seat.sessionIds[0] ?? "");
       if (!session) return [];
@@ -96,7 +91,7 @@ export function buildScene(
       const leader = isCrew ? teamLeaderOf(snapshot, seat, session) : null;
       const members = isCrew
         ? seat.sessionIds.flatMap(id => sessionById(snapshot, id) ?? [])
-        : led.has(seat.id)
+        : seat.team
           ? teamOf(snapshot, session.id)
           : null;
       const item: SceneSeat = {

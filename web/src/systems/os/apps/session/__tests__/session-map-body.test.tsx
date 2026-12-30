@@ -448,7 +448,19 @@ describe("SessionMapBody", () => {
     const rerender = renderMap(catalog);
     expect(mapProps().room).toEqual(room);
 
-    rerender(catalogOf([place(LOCAL_COMPUTER)], [other]));
+    // A new filter reads every computer again, and the team can be on a slow one.
+    const reads = (state: ComputerSessionCatalog["catalog"]) => [
+      place(LOCAL_COMPUTER),
+      place(studio(), { catalog: state }),
+    ];
+    rerender(catalogOf(reads("loading"), [other]));
+    expect(mapProps().room).toBeNull();
+    rerender(catalogOf(reads("ready"), [...catalog.sessions]));
+    expect(mapProps().room).toEqual(room);
+
+    rerender(catalogOf(reads("ready"), [other]));
+    expect(mapProps().room).toBeNull();
+    rerender(catalog);
     expect(mapProps().room).toBeNull();
   });
 

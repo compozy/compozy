@@ -59,6 +59,8 @@ export class Camera {
 
   /** The world that the pose belongs to: the style and the shape of the view. */
   private shownWorld: string | null = null;
+  /** The computer that filled the view last, in its world. */
+  private shownPlace: string | null = null;
   private layer: HTMLElement | null = null;
   private stage: HTMLElement | null = null;
   private listeners = new Set<() => void>();
@@ -114,6 +116,17 @@ export class Camera {
   enterWorld(key: string): boolean {
     const isNew = this.shownWorld !== key;
     this.shownWorld = key;
+    return isNew;
+  }
+
+  /**
+   * True when the owner chose another computer, or another world shows it. A room that closes gives
+   * the map its old camera, and then the pose of the owner stays.
+   */
+  enterPlace(computerId: string | null, worldKey: string): boolean {
+    const key = JSON.stringify([computerId, worldKey]);
+    const isNew = this.shownPlace !== key;
+    this.shownPlace = key;
     return isNew;
   }
 

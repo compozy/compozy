@@ -624,6 +624,17 @@ describe("fleet snapshot", () => {
       expect(labelOf("two")).toMatch(team);
       expect(labelOf(`${STUDIO_ID}/far-two`)).toMatch(team);
     });
+
+    it("Should count the team at its leader when every child has its own seat", () => {
+      const snapshot = build([
+        row("lead"),
+        asking({}, { started_by: { kind: "session", session_id: "lead" } }),
+      ]);
+      const world = planWorld(snapshot, plainStyle.metrics, 1.6);
+      const { seatOf } = buildScene(world, snapshot, plainStyle, "en");
+      expect(seatOf.get("asks")?.seat.kind).toBe("child");
+      expect(seatOf.get("lead")?.counts).toMatchObject({ working: 1, needs_you: 1 });
+    });
   });
 
   it("Should map each provider to its character", () => {

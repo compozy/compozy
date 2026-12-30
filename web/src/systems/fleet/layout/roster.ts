@@ -16,6 +16,8 @@ export interface SeatNeed {
   twoLines: boolean;
   /** The home of an always-on agent. */
   home: boolean;
+  /** A leader that stands for its whole team. */
+  team?: boolean;
   /** The groups of this leader, or the group itself, belong to this owner. */
   ownerId: string;
   children: readonly SeatNeed[];

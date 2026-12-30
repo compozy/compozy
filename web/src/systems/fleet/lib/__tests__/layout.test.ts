@@ -105,6 +105,21 @@ describe("fleet layout", () => {
     }
   );
 
+  it("Should keep the others in their places when a crowd of teams loses its leader", () => {
+    const seed = (id: string, parent?: string) =>
+      session({ ...startSeed(id), on: MACBOOK, parent });
+    const teams = ["a", "b", "c", "d", "e"].flatMap(id => [
+      seed(id, "lead"),
+      seed(`${id}-below`, id),
+    ]);
+    const others = [seed("alone"), seed("other"), seed("other-child", "other")];
+    const before = plan(ready([MACBOOK], [seed("lead"), ...teams, ...others]));
+    const after = plan(ready([MACBOOK], [...teams, ...others]), before);
+    const placesOf = (world: WorldPlan) => others.map(({ id }) => standing(world).get(id));
+    expect(placesOf(after)).toEqual(placesOf(before));
+    expect(aloneIn(after)).toEqual(["a", "alone", "b", "c", "d", "e", "other"]);
+  });
+
   it.each(["done", "failed", "needs_you"] as const)(
     "Should keep the others in their places when one becomes %s",
     state => {
@@ -276,6 +291,37 @@ describe("fleet layout", () => {
     expect(opens(lead)).toEqual(["part"]);
     expect(opens(part)).toEqual([]);
     expect(roomsAbove(snapshot, part)).toEqual([lead]);
+  });
+
+  it("Should start a new team where the leader is on another computer", () => {
+    const seed = (id: string, on: typeof MACBOOK, parent?: string) =>
+      session({ ...startSeed(id), on, parent });
+    const team = ready(
+      [MACBOOK, STUDIO],
+      [
+        seed("lead", MACBOOK),
+        seed("far", STUDIO, "lead"),
+        seed("far-part", STUDIO, "far"),
+        seed("far-below", STUDIO, "far-part"),
+      ]
+    );
+    // The room draws `far` open and `far-part` closed, so a press on `far-part` opens its room.
+    const room: MapRoom = { kind: "team", sessionId: "lead" };
+    expect(leadsTeam(team, room, "far-part")).toBe(true);
+    expect(leadsTeam(team, room, "far-below")).toBe(false);
+
+    // `back` is on the computer of `lead` again, but no leader is above it there.
+    const finished = (backState: FleetSession["state"]) => {
+      const sessions = [
+        { ...seed("lead", MACBOOK), state: "done" as const },
+        { ...seed("away", STUDIO, "lead"), state: "done" as const },
+        { ...seed("back", MACBOOK, "away"), state: backState },
+      ];
+      const snapshot = ready([MACBOOK, STUDIO], sessions);
+      return sessionsIn(snapshot, { kind: "finished", computerId: MACBOOK.id }).map(({ id }) => id);
+    };
+    expect(finished("done")).toEqual(["lead", "back"]);
+    expect(finished("working")).toEqual(["lead"]);
   });
 
   it.each(["on another computer", "that the map does not have"])(

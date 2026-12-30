@@ -23,7 +23,7 @@ export function RoomTrail({ snapshot, room, title, asksOutside, onOpen }: RoomTr
   return (
     <nav
       aria-label={m.fleet_room_path({}, { locale })}
-      className="flex h-8 min-w-0 items-center gap-0.5 rounded-lg bg-elevated pr-3 pl-0.5 shadow-overlay"
+      className="flex min-h-8 max-w-full min-w-0 flex-wrap items-center gap-0.5 rounded-lg bg-elevated pr-3 pl-0.5 shadow-overlay"
       data-fv-chrome=""
     >
       <Button
@@ -51,9 +51,14 @@ export function RoomTrail({ snapshot, room, title, asksOutside, onOpen }: RoomTr
           </Button>
         </span>
       ))}
-      <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-faint" />
-      <span aria-current="page" className="max-w-56 truncate pl-1.5 text-body font-medium text-fg">
-        {roomTitle(snapshot, room, title)}
+      <span className="flex min-h-7 max-w-full min-w-0 items-center gap-0.5">
+        <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-faint" />
+        <span
+          aria-current="page"
+          className="max-w-56 truncate pl-1.5 text-body font-medium text-fg"
+        >
+          {roomTitle(snapshot, room, title)}
+        </span>
       </span>
     </nav>
   );

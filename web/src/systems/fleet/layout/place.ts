@@ -145,6 +145,7 @@ function freshGround(roster: Roster, computerId: string, metrics: PlaceMetrics):
     for (const { need, ...cell } of block.seats) {
       seats.set(need.id, {
         ...(need.home ? { home: true } : {}),
+        ...(need.team ? { team: true } : {}),
         id: need.id,
         kind: need.kind,
         at: { ...cellPoint(region, cell, metrics), level: need.level },

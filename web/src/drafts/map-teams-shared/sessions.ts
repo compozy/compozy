@@ -314,6 +314,14 @@ export const JUST_FINISHED = ready(
   )
 );
 
+/** The same team later. It is in the room of the finished work. */
+export const FINISHED_LATER = ready(
+  [MAC_STUDIO],
+  JUST_FINISHED.sessions.map(item =>
+    item.recent ? { ...item, activity: "Finished", recent: undefined } : item
+  )
+);
+
 /** Thirty-two teams that work at the same time. */
 export const MANY_TEAMS = ready(
   [MAC_STUDIO],
