@@ -1,5 +1,6 @@
 import { baseLocale, isLocale, locales, type Locale } from "@compozy/i18n";
 
+export const defaultLocale: Locale = baseLocale;
 export const siteLocales = locales;
 
 export function basePath(href: string): string {
@@ -11,13 +12,18 @@ export function basePath(href: string): string {
 
 // Only public routes have translations. Leave API calls, assets, commands and external URLs intact.
 const PUBLIC_ROUTE =
-  /^\/(?:docs|blog|changelog|legal|marketplace|download|pricing|abuse|llms(?:-full)?\.txt|llms\.mdx|og|opengraph-image)?(?=\/|[?#]|$)/;
+  /^\/(?:docs|blog|changelog|legal|marketplace|download|pricing(?:\.md)?|abuse|integrations|glossary|compare|llms(?:-full)?\.txt|llms\.mdx|og|opengraph-image)?(?=\/|[?#]|$)/;
+
+export function isPublicRoute(href: string): boolean {
+  if (!href.startsWith("/") || href.startsWith("//")) return false;
+  return PUBLIC_ROUTE.test(basePath(href));
+}
 
 export function sitePath(href: string, locale: Locale): string {
   if (!href.startsWith("/") || href.startsWith("//")) return href;
   const path = basePath(href);
   if (!PUBLIC_ROUTE.test(path)) return href;
-  return locale === baseLocale ? path : `/${locale}${path}`;
+  return locale === defaultLocale ? path : `/${locale}${path}`;
 }
 
 export type SitePageProps = { params: Promise<{ locale: string }> };
