@@ -2,22 +2,27 @@ package redact
 
 import (
 	"encoding/json"
+	"errors"
 	"regexp"
 	"strings"
 )
 
+const mcpNameWord = `(?:[a-z]{1,16}|[a-z]{1,7}[0-9]{1,2}[a-z]{1,7})`
+
 var (
 	// Only these documentation labels can introduce a short word or acronym.
 	mcpTokenLabel = regexp.MustCompile(
-		`^(?i:(?:element[_-])?token)[ \t]*:[ \t]+(?:[A-Za-z][a-z]{0,15}|[A-Z]{2,6})[.)]?$`,
+		`^(?i:(?:element[_-])?token)[ \t]*:[ \t]+(?:[A-Za-z][a-z]{0,15}|[A-Z]{2,6})\)?[.!?]?$`,
 	)
 	// Some providers also use their key prefix for tool and schema names. Accept lowercase
-	// words and separate version numbers, but keep opaque, mixed-case and long segments masked.
+	// words and short version numbers, but keep opaque, mixed-case and long segments masked.
 	mcpProviderName = regexp.MustCompile(
-		`^(?:(?:fal|exa|hf|am|npm|r8|mem0|retaindb|ntn)_|(?:pypi|fc|tvly|pplx)-)[a-z]{1,16}(?:[_-](?:[a-z]{1,16}|v?[0-9]{1,2}))*$`,
+		`^(?:(?:fal|exa|hf|am|npm|r8|mem0|retaindb|ntn)_|(?:pypi|fc|tvly|pplx)-)` +
+			mcpNameWord + `(?:[_-](?:` + mcpNameWord + `|v?[0-9]{1,2}))*$`,
 	)
-	mcpJWT         = regexp.MustCompile(`\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*\.[A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+){0,2}`)
-	mcpSendGridKey = regexp.MustCompile(`\bSG\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+`)
+	mcpSurrogateKey = regexp.MustCompile(`^sk_(?:[a-z]{1,16}_)+(?:id|key)$`)
+	mcpJWT          = regexp.MustCompile(`\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*\.[A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+){0,2}`)
+	mcpSendGridKey  = regexp.MustCompile(`\bSG\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+`)
 )
 
 // NewMCPMetadataCorpusBuilder applies the same rules to cached and freshly listed tools.
@@ -25,9 +30,18 @@ func NewMCPMetadataCorpusBuilder() BinaryCorpusBuilder {
 	return BinaryCorpusBuilder{mcpMetadata: true}
 }
 
+// ErrMCPProviderSchemaKey prevents a provider match from renaming a tool argument.
+var ErrMCPProviderSchemaKey = errors.New("a schema key matches a provider credential")
+
 // MCPMetadataJSON protects schema keys and string values.
 func (s *SecretSnapshot) MCPMetadataJSON(raw json.RawMessage) (json.RawMessage, error) {
-	return exactJSON(raw, s.MCPMetadataString)
+	return exactJSON(raw, s.MCPMetadataString, func(key string) error {
+		// Preserve the strict path for registered secrets, including its collision errors.
+		if s.ExactBinaryString(key) == key {
+			return ErrMCPProviderSchemaKey
+		}
+		return nil
+	})
 }
 
 // MCPMetadataRule returns only the class of the first match, never the matched value.
@@ -92,11 +106,16 @@ func maskMCPCredentials(value string) (string, string) {
 		if mcpProviderName.MatchString(token) {
 			return token
 		}
+		// A warehouse column can use sk_ for a surrogate key. Never exempt a Stripe key.
+		if token == value && mcpSurrogateKey.MatchString(token) &&
+			!strings.HasPrefix(token, "sk_live_") && !strings.HasPrefix(token, "sk_test_") {
+			return token
+		}
 		return Marker
 	})
 	if rule == "" && text != value {
 		rule = "provider_token"
-		if strings.Contains(value, privateKeyBlockEnd) {
+		if strings.Contains(value, privateKeyBlockEnd) && privateKeyBlockPattern.MatchString(value) {
 			rule = "private_key"
 		}
 	}
@@ -115,7 +134,7 @@ func replaceMCPAssignments(value string) string {
 		}
 		// A label must not consume the key of a second assignment or an authentication scheme.
 		_, word, _ := strings.Cut(match, ":")
-		word = strings.Trim(word, " .)\t")
+		word = strings.Trim(word, " .!?)\t")
 		if isSensitiveAssignmentKey(word) || strings.EqualFold(word, "Basic") {
 			unsafeLabel = true
 		}

@@ -324,16 +324,20 @@ func TestStringUsesDynamicSecretsAndRemainsIdempotent(t *testing.T) {
 		}
 		for _, assignment := range []string{
 			"api_token: AbCdEfGhIjKlMnOpQrStUvWx", "session_token: abcdefghijklmnopq", "token: aBcDef",
+			"token: aBcDef.", "token: abc.def.", "token: abcdefghijklmnopq.",
 		} {
 			key, _, _ := strings.Cut(assignment, ":")
 			if got := view.MCPMetadataString(assignment); got != key+": "+Marker {
 				t.Fatalf("opaque token assignment = %q", got)
 			}
 		}
-		for _, label := range []string{"(token: name)", "element_token: AX."} {
-			if got := view.MCPMetadataString(label); got != label {
+		for _, label := range []string{"(token: name)", "element_token: AX.", "token: role.", "token: role?", "token: role!"} {
+			if got := emptySecretSnapshot.MCPMetadataString(label); got != label {
 				t.Fatalf("punctuated label = %q", got)
 			}
+		}
+		if got := view.MCPMetadataString("token: role."); got != "token: "+Marker+"." {
+			t.Fatal("punctuation exposed a registered word")
 		}
 		for _, nested := range []string{"token: password = hidden", "token: Basic dXNlcjpwYXNz"} {
 			if got := view.MCPMetadataString(nested); got != Marker {
@@ -355,6 +359,24 @@ func TestStringUsesDynamicSecretsAndRemainsIdempotent(t *testing.T) {
 		} {
 			if rule, err := view.MCPMetadataRule([]byte(raw)); err != nil || rule != "registered_secret" {
 				t.Fatalf("metadata scan %q = %q, %v", raw, rule, err)
+			}
+		}
+	})
+
+	t.Run("Should classify a private key only when the full block matches", func(t *testing.T) {
+		t.Parallel()
+		const header = "-----BEGIN PRIVATE KEY-----"
+		const token = "ghp_0123456789sample"
+		for _, prefix := range []string{"", header + " "} {
+			raw, err := json.Marshal(prefix + token)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if rule, err := emptySecretSnapshot.MCPMetadataRule(raw); err != nil || rule != "provider_token" {
+				t.Fatalf("provider rule = %q, %v", rule, err)
+			}
+			if got := emptySecretSnapshot.MCPMetadataString(prefix + token); got != prefix+Marker {
+				t.Fatal("the provider mask changed the public header")
 			}
 		}
 	})
@@ -381,7 +403,10 @@ func TestStringUsesDynamicSecretsAndRemainsIdempotent(t *testing.T) {
 				t.Fatalf("overlap rule = %q, %v", rule, err)
 			}
 		}
-		for _, value := range []string{sendGrid, jwe, "hf_abc1234567", "exa_abcDefghijk", "fal_abcdefghijklmnopq"} {
+		for _, value := range []string{
+			sendGrid, jwe, "hf_abc1234567", "exa_abcDefghijk", "fal_abcdefghijklmnopq",
+			"sk_live_customer_id", "sk_test_campaign_key", "sk_abcdefghijklm",
+		} {
 			if emptySecretSnapshot.MCPMetadataString(value) != Marker {
 				t.Fatal("an unregistered provider credential was only partly masked")
 			}

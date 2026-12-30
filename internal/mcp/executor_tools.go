@@ -87,13 +87,8 @@ func (e *CallExecutor) descriptorsFromToolsTracked(
 		if err != nil {
 			masked := snapshot.MCPMetadataString(tool.Name)
 			name := mcpDiagnosticToolName(masked)
-			validation, ok := errors.AsType[*toolspkg.ValidationError](err)
-			// A provider-shaped name must not block unrelated tools. Preserve strict identity
-			// errors for registered secrets, shared bindings and single-tool listings.
-			refusedName := ok && validation.Reason == toolspkg.ReasonSecretMetadata && len(tools) > 1 &&
-				masked != tool.Name && snapshot.ExactBinaryString(tool.Name) == tool.Name
-			if !ok ||
-				(!refusedName && validation.Field != "mcp.tool" && validation.Reason != toolspkg.ReasonIDTooLong) {
+			detail, skip := mcpToolSkipDetail(err, len(tools), tool.Name, masked, snapshot)
+			if !skip {
 				return ToolDiscovery{}, nil, false, fmt.Errorf(
 					"mcp: normalize tool %s: %w", name, err,
 				)
@@ -101,7 +96,7 @@ func (e *CallExecutor) descriptorsFromToolsTracked(
 			skipped++
 			if len(examples) < maxDiscoveryDiagnosticExamples {
 				examples = append(examples, fmt.Sprintf(
-					"Entry %d (%s): %s", index+1, name, validation.Detail,
+					"Entry %d (%s): %s", index+1, name, detail,
 				))
 			}
 			continue
@@ -131,6 +126,24 @@ func (e *CallExecutor) descriptorsFromToolsTracked(
 		))
 	}
 	return result, preRedaction, anyRedacted, nil
+}
+
+// Keep provider matches local to one tool in mixed lists. Strict identity and schema errors
+// still reject the listing when a registered secret or a shared binding is involved.
+func mcpToolSkipDetail(
+	err error, count int, name, masked string, snapshot *redact.SecretSnapshot,
+) (string, bool) {
+	if count > 1 && errors.Is(err, redact.ErrMCPProviderSchemaKey) {
+		return redact.ErrMCPProviderSchemaKey.Error(), true
+	}
+	validation, ok := errors.AsType[*toolspkg.ValidationError](err)
+	if !ok {
+		return "", false
+	}
+	refusedName := count > 1 && validation.Reason == toolspkg.ReasonSecretMetadata &&
+		masked != name && snapshot.ExactBinaryString(name) == name
+	return validation.Detail, refusedName || validation.Field == "mcp.tool" ||
+		validation.Reason == toolspkg.ReasonIDTooLong
 }
 
 func finalizeMCPToolDiscoveryCounts(

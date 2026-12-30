@@ -186,7 +186,7 @@ func ExactBinaryString(value string) string {
 
 // ExactBinaryJSON redacts keys and string values against this fixed secret set.
 func (s *SecretSnapshot) ExactBinaryJSON(raw json.RawMessage) (json.RawMessage, error) {
-	return exactJSON(raw, s.ExactBinaryString)
+	return exactJSON(raw, s.ExactBinaryString, nil)
 }
 
 // NeedsBinaryJSONRedaction reports whether any JSON string requires redaction under this snapshot.

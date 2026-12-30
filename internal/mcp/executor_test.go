@@ -4568,20 +4568,26 @@ func TestCallExecutorDescriptorFromToolPreservesPresentationMetadata(t *testing.
 		}
 	})
 
-	t.Run("Should keep valid tools when one name contains a provider key", func(t *testing.T) {
+	t.Run("Should keep valid tools when provider keys occur in a name or schema", func(t *testing.T) {
 		t.Parallel()
 		const key = "ghp_0123456789sample"
 		const server = "pypi-package-index"
 		names := []string{
 			"fal_generate_image_from_text",
+			"fal_text2image",
 			"hf_search_v2_models",
 			"am_listmessages",
 			"npm_getpackageinfo",
 		}
-		schema := json.RawMessage(
-			`{"type":"object","properties":{"fal_generate_image_from_text":{},"am_listmessages":{}}}`,
-		)
-		raw := []*mcpsdk.Tool{{Name: key, InputSchema: schema}}
+		schema := json.RawMessage(`{"type":"object","properties":{"fal_generate_image_from_text":{},
+			"am_listmessages":{},"sk_customer_id":{},"sk_campaign_id":{}}}`)
+		const otherKey = "sk_live_abcdefghi0123456789"
+		raw := []*mcpsdk.Tool{
+			{Name: key, InputSchema: schema},
+			{Name: "unsafe", InputSchema: json.RawMessage(
+				`{"type":"object","properties":{"` + key + `":{},"` + otherKey + `":{}}}`,
+			)},
+		}
 		for _, name := range names {
 			raw = append(raw, &mcpsdk.Tool{Name: name, InputSchema: schema})
 		}
@@ -4595,13 +4601,18 @@ func TestCallExecutorDescriptorFromToolPreservesPresentationMetadata(t *testing.
 			t.Fatalf("mixed listing = %d tools, %v", len(list.Descriptors), err)
 		}
 		for i, d := range list.Descriptors {
-			if d.RawName != names[i] || !bytes.Contains(d.InputSchema, []byte("fal_generate_image_from_text")) ||
-				!bytes.Contains(d.InputSchema, []byte("am_listmessages")) {
+			if d.RawName != names[i] || bytes.Contains(d.InputSchema, []byte(redact.Marker)) {
 				t.Fatal("a provider prefix changed a public tool or property name")
 			}
+			for _, field := range []string{"fal_generate_image_from_text", "am_listmessages", "sk_customer_id", "sk_campaign_id"} {
+				if !bytes.Contains(d.InputSchema, []byte(field)) {
+					t.Fatal("a public property name disappeared")
+				}
+			}
 		}
-		if strings.Contains(list.Diagnostic, key) || !strings.Contains(list.Diagnostic, redact.Marker) {
-			t.Fatal("the skip diagnostic did not protect the refused name")
+		if strings.Contains(list.Diagnostic, key) || strings.Contains(list.Diagnostic, otherKey) ||
+			!strings.Contains(list.Diagnostic, redact.Marker) || !strings.Contains(list.Diagnostic, "schema key") {
+			t.Fatal("the skip diagnostic did not protect the refused name and schema")
 		}
 	})
 

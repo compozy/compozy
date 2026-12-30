@@ -1697,6 +1697,7 @@ Mudanças na conta, nos escopos, na definição do servidor ou nos segredos conf
 
 As descrições das ferramentas mantêm rótulos como `element_token: AX action path`.
 O daemon ainda mascara bearer tokens e valores atribuídos a outros campos de credenciais, como `page_token`.
+Se o nome de uma ferramenta ou uma chave do schema corresponder a uma credencial de provedor, o daemon pode omitir a ferramenta. Isso inclui alguns nomes com letras maiúsculas e minúsculas.
 O daemon mascara segredos registrados e tokens reconhecíveis de provedores nos metadados. Ele recusa a gravação de listas que contêm essas credenciais.
 O daemon aplica essas verificações de MCP mesmo quando `redact.enabled` é `false`.
 O aviso `mcp_catalog.cache_ignored` identifica o servidor e a regra. Ele omite o texto que acionou a regra.
