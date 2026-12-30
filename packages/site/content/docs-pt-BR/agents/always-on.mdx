@@ -102,6 +102,15 @@ Se um alerta configurado contiver esse texto, o agente recebe o nome, o horário
 Confira a fonte e o motivo em **Precisa de você**. Selecione **Entregar ao agente** para ler o texto sem executar seu conteúdo.
 Confirme apenas se quiser que o agente leia o item. Selecione **Descartar** para removê-lo.
 
+Liste os itens retidos. Use o ID do item para liberá-lo na próxima verificação ou descartá-lo.
+Somente o operador pode liberar ou descartar um item.
+
+```sh
+compozy agent instance suspicious-content assistant --workspace site
+compozy agent instance suspicious-content release assistant item_12 --workspace site
+compozy agent instance suspicious-content dismiss assistant item_18 --workspace site
+```
+
 ## Confira o que o agente fez
 
 Abra **Atividade → Sem pergunta** para consultar a ação, o horário, a regra ou o revisor e o motivo.

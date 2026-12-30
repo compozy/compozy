@@ -46,6 +46,17 @@ If `show` returns this error, use `compozy approvals list --state all -o json`.
 Find the original `approval_id` to inspect the failed action.
 A hosted action can still fail after approval. Check its receipt before reporting success.
 
+## Review suspicious content
+
+List the held items. Use the item ID to release an item for the next check-in or discard it.
+Only the operator can release or discard an item.
+
+```sh
+compozy agent instance suspicious-content assistant --workspace site
+compozy agent instance suspicious-content release assistant item_12 --workspace site
+compozy agent instance suspicious-content dismiss assistant item_18 --workspace site
+```
+
 ## Resolve uncertain delivery
 
 ```sh

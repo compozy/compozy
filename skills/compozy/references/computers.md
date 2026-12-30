@@ -197,7 +197,7 @@ When the request closes, a silent `resolved` event clears the alert on linked ph
 
 `compozy remote status --json`, `GET /api/remote`, and `compozy__remote_status` return a `push` object: `enabled`, `preview`, `recipients` (phones notified now), `unattested` (phones without a valid push key attestation; they get the generic text), `backlog` (events held for retry), `last_event_at`, and `last_error` (`null` or `{code, message, at}`; `cloud_unreachable` means the computer retries for up to 10 minutes).
 
-Config keys, global only, applied live: `remote.push.enabled` (default `true`) and `remote.push.preview` (`full`, `title`, or `none`; default `full`). Change them with `compozy config set remote.push.enabled false` or `compozy__config_set`. An invalid preview returns a validation error on `remote.push.preview`.
+Config keys, global only, applied live: `remote.push.enabled` (default `true`) and `remote.push.preview` (`full`, `title`, or `none`; default `full`). Use `compozy__config_set` to change these keys. Only the operator can use `compozy config set remote.push.enabled false` in the CLI. An invalid preview returns a validation error on `remote.push.preview`.
 
 ### Test push
 
@@ -213,7 +213,7 @@ Run `compozy remote push test [--device <id>] [--json]`, `POST /api/remote/push/
 | Error                | Status | Action                                                          |
 | -------------------- | ------ | --------------------------------------------------------------- |
 | `push_no_recipients` | 409    | Ask the operator to sign in on a phone and allow notifications. |
-| `push_disabled`      | 409    | `compozy config set remote.push.enabled true`                   |
+| `push_disabled`      | 409    | Operator command `compozy config set remote.push.enabled true`                   |
 | `push_route_off`     | 409    | `compozy remote cloud-route enable`                             |
 | `access_unconfirmed` | 503    | Retry. Read `control_link` in `compozy remote status --json`.   |
 | `device_not_found`   | 404    | List phones with `compozy remote devices list --json`.          |

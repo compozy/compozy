@@ -91,7 +91,7 @@ Escolha `--delivery-mode` para agendamentos com `agent_instance`. No app, seleci
 | `report_always` | **Sempre enviar um relatório** | Envia um resumo somente leitura mesmo sem resultados. A verificação não seleciona ações automaticamente.            |
 
 Se você omitir o modo na criação, o CompozyOS usa `check` e avisa. O padrão muda para `act` na v0.10.0.
-Defina o modo em scripts, chamadas de API e ferramentas de agente para manter o comportamento desejado.
+Defina o modo em `config.toml`, scripts, chamadas de API e ferramentas de agente para manter o comportamento desejado.
 
 Um job `act` dispensa a triagem. O daemon registra o autor em `authored_by`.
 Um agente que agenda trabalho só pode conceder o acesso que tem.

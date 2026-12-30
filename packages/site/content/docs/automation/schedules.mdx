@@ -118,7 +118,7 @@ Choose `--delivery-mode` for an `agent_instance` schedule. In the app, select th
 | `report_always` | **Always send a report** | Send a read-only briefing even when nothing matches. The check cannot select actions automatically. |
 
 If you omit the mode on creation, CompozyOS uses `check` and warns you. The default changes to `act` in v0.10.0.
-Set the mode explicitly in scripts, API requests and agent tools to preserve your intent.
+Set the mode explicitly in `config.toml`, scripts, API requests and agent tools to preserve your intent.
 
 An `act` job skips triage. The daemon records its author in `authored_by`.
 An agent that schedules work cannot grant more access than it has.
