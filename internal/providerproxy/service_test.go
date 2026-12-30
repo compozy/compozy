@@ -196,3 +196,47 @@ func TestComputePool(t *testing.T) {
 		})
 	}
 }
+
+func TestCredentialCooldownsAndAgyQuota(t *testing.T) {
+	t.Parallel()
+	s, srv, _ := fixture(t)
+	// CLIProxyAPI v8.1.36 projects credentials with CooldownSnapshotForAuth.
+	srv.Set(credentialsPath, proxytest.Response{Status: 200, Body: `{"files":[
+ {"provider":"antigravity","auth_index":"a","quota_blocked":true,"cooldowns":[{"scope":"model","model_key":"m1","reason":"quota","retry_at":"2099-01-01T10:00:00Z"}]},
+ {"provider":"codex","auth_index":"b","cooldowns":[{"scope":"credential","reason":"credential_quota","retry_at":"2099-01-02T10:00:00Z"}]},
+ {"provider":"codex","auth_index":"c","requires_sign_in":true,"cooldowns":null}
+ ]}`})
+	if _, err := s.Poll(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		family, model string
+		status        PoolStatus
+		day           int
+	}{
+		{"agy", "m1", Waiting, 1}, {"agy", "m2", Open, 0}, {"agy", "", Open, 0}, {"codex", "other", Waiting, 2},
+	} {
+		p, _ := s.Pool(tc.family, tc.model)
+		if p.Status != tc.status || p.Total != 1 || tc.day > 0 && (p.ReopensAt == nil || p.ReopensAt.Day() != tc.day) {
+			t.Fatalf("wrong cooldown for %s %s", tc.family, tc.model)
+		}
+	}
+	const path = management + "requests/api-call"
+	srv.Set(path, proxytest.Response{Status: 200, Body: `{"status_code":200,"body":"{}"}`})
+	a := s.Accounts("agy")[0]
+	srv.ExpectUsage("https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary")
+	if _, err := s.ReadUsage(t.Context(), a); err != nil {
+		t.Fatal(err)
+	}
+	srv.ExpectUsage("https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels")
+	if _, err := s.ReadAgyModels(t.Context(), a); err != nil {
+		t.Fatal(err)
+	}
+	srv.Set(path, proxytest.Response{Status: 403})
+	if _, err := s.ReadAgyModels(t.Context(), a); err == nil {
+		t.Fatal("expected refusal")
+	}
+	if _, err := s.ReadUsage(t.Context(), a); err == nil || srv.Hits(path) != 3 {
+		t.Fatal("management guard bypass")
+	}
+}

@@ -181,6 +181,10 @@ func (c *client) Verify(ctx context.Context, a Account) error {
 }
 
 func (c *client) ReadUsage(ctx context.Context, a Account) (UpstreamResponse, error) {
+	return c.usage(ctx, a, false)
+}
+
+func (c *client) usage(ctx context.Context, a Account, models bool) (UpstreamResponse, error) {
 	header := map[string]string{"Authorization": "Bearer $TOKEN$"}
 	method, url, data := "GET", "", ""
 	switch a.Family {
@@ -194,7 +198,11 @@ func (c *client) ReadUsage(ctx context.Context, a Account) (UpstreamResponse, er
 		}
 	case "agy":
 		method = "POST"
-		url = "https://cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels"
+		url = "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary"
+		if models {
+			url = "https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels"
+		}
+		header["User-Agent"] = "antigravity compozy-provider-usage"
 		data = "{}"
 		header["Content-Type"] = "application/json"
 	default:

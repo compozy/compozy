@@ -13,22 +13,21 @@ import (
 var safePlan = regexp.MustCompile(`^[a-zA-Z0-9_. -]{1,48}$`)
 
 type wireBlock struct {
-	Model   string
-	Reason  string
-	Quota   bool
+	Scope   string     `json:"scope"`
+	Model   string     `json:"model_key"`
+	Reason  string     `json:"reason"`
 	RetryAt *time.Time `json:"retry_at"`
-	ResetAt *time.Time `json:"reset_at"`
 }
 
 type credential struct {
 	AuthIndex                           string `json:"auth_index"`
 	Name, Email, Provider, Plan, Status string
 	Disabled, Unavailable               bool
-	QuotaBlocked                        bool       `json:"quota_blocked"`
-	NeedsLogin                          bool       `json:"requires_sign_in"`
-	RecoveryStage                       string     `json:"recovery_stage"`
-	NextRetry                           *time.Time `json:"next_retry_after"`
-	Blocks                              []wireBlock
+	QuotaBlocked                        bool        `json:"quota_blocked"`
+	NeedsLogin                          bool        `json:"requires_sign_in"`
+	RecoveryStage                       string      `json:"recovery_stage"`
+	NextRetry                           *time.Time  `json:"next_retry_after"`
+	Blocks                              []wireBlock `json:"cooldowns"`
 	IDToken                             struct {
 		AccountID string `json:"chatgpt_account_id"`
 		Plan      string `json:"plan_type"`
@@ -98,14 +97,11 @@ func (c *client) accounts(ctx context.Context) ([]Account, http.Header, error) {
 		default:
 			for _, b := range f.Blocks {
 				model := c.clean(b.Model, 200)
-				if model != b.Model {
-					continue
+				// Never widen a malformed model cooldown to the whole credential.
+				if model != b.Model || (b.Scope != "model" && b.Scope != "credential") || (b.Scope == "model") != (model != "") {
+					return nil, nil, Failure("unreachable", c.origin)
 				}
-				retry := b.RetryAt
-				if retry == nil {
-					retry = b.ResetAt
-				}
-				a.Blocks = append(a.Blocks, Block{model, b.Quota || b.Reason == "quota" || b.Reason == "credential_quota", retry})
+				a.Blocks = append(a.Blocks, Block{Model: model, Quota: b.Reason == "quota" || b.Reason == "credential_quota", RetryAt: b.RetryAt})
 			}
 			if len(a.Blocks) == 0 && (f.QuotaBlocked || f.Unavailable || f.Status == "error") {
 				a.Blocks = append(a.Blocks, Block{"", f.QuotaBlocked, f.NextRetry})

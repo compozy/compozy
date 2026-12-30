@@ -104,6 +104,18 @@ func (s *Service) ReadUsage(ctx context.Context, a Account) (UpstreamResponse, e
 	return cl.ReadUsage(ctx, current)
 }
 
+// ReadAgyModels gets the model windows separately from the account quota summary.
+func (s *Service) ReadAgyModels(ctx context.Context, a Account) (UpstreamResponse, error) {
+	cl, current, err := s.account(a.ID)
+	if err != nil {
+		return UpstreamResponse{}, err
+	}
+	if current.Family != "agy" {
+		return UpstreamResponse{}, Failure("provider_unsupported", "")
+	}
+	return cl.usage(ctx, current, true)
+}
+
 func (s *Service) Recheck(ctx context.Context, id string) error {
 	cl, a, err := s.account(id)
 	if err != nil {
