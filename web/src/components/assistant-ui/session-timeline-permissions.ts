@@ -202,7 +202,6 @@ function rowContainsAnyPart(row: SessionRow, targets: ReadonlySet<SessionTimelin
     case "live-tool":
       return row.entries.some(entry => targets.has(entry));
     case "text":
-    case "reasoning":
     case "data":
     case "reasoning":
     case "subagents":
