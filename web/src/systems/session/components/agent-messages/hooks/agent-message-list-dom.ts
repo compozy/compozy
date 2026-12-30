@@ -14,6 +14,8 @@ const ESTIMATE_SECTION_END_PX = 20;
 export interface PrependAnchor {
   itemKey: string;
   offsetTop: number;
+  /** Fraction of the bubble height above the viewport top when `offsetTop < 0`. */
+  offsetFraction?: number;
 }
 
 export type PrependRestoreState = "missing" | "adjusted" | "settled";
@@ -145,7 +147,14 @@ export function captureFirstVisibleAnchor(
     if (!itemKey) continue;
     const rect = bubble.getBoundingClientRect();
     if (rect.bottom > visibleTop || viewportRect.height === 0) {
-      return { itemKey, offsetTop: rect.top - viewportRect.top };
+      const offsetTop = rect.top - viewportRect.top;
+      const offsetFraction =
+        offsetTop < 0 && rect.height > 0
+          ? Math.min(1, Math.max(0, -offsetTop / rect.height))
+          : undefined;
+      return offsetFraction !== undefined
+        ? { itemKey, offsetTop, offsetFraction }
+        : { itemKey, offsetTop };
     }
   }
   return null;
@@ -169,8 +178,14 @@ export function restoreMountedPrependAnchor(
   if (!viewport || !content || !anchor) return "missing";
   const bubble = findBubbleByKey(content, anchor.itemKey);
   if (!bubble) return "missing";
-  const currentOffset = bubble.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
-  const delta = currentOffset - anchor.offsetTop;
+  const viewportRect = viewport.getBoundingClientRect();
+  const bubbleRect = bubble.getBoundingClientRect();
+  const targetOffset =
+    anchor.offsetFraction !== undefined && bubbleRect.height > 0
+      ? -anchor.offsetFraction * bubbleRect.height
+      : anchor.offsetTop;
+  const currentOffset = bubbleRect.top - viewportRect.top;
+  const delta = currentOffset - targetOffset;
   if (Math.abs(delta) <= 0.5) return "settled";
   runProgrammatic(() => {
     viewport.scrollTop = Math.max(0, viewport.scrollTop + delta);

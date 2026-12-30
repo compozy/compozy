@@ -1161,4 +1161,761 @@ describe("SessionMessagesDrawer real-path behavior", () => {
       expect(overlayA!.contains(document.activeElement)).toBe(false);
     });
   });
+
+  // Review #158/#159 (1): after resizing at the end and settling, expanding a message must not
+  // yank the viewport back to the bottom, while a newly appended message still follows.
+  it("Should stop end restore after layout settles so expanding a message does not yank to the bottom (#158-1)", async () => {
+    const ROW_H = 120;
+    const VIEWPORT_H = 640;
+    let hostWidth = 600;
+    let lastRowExtraHeight = 0;
+    let rowCount = 21; // 3 marks * (1 moment + 6 items)
+    const heightOf = (index: number) =>
+      index === rowCount - 1 ? ROW_H + lastRowExtraHeight : ROW_H;
+    const startOf = (index: number) => index * ROW_H;
+    const totalHeight = () => rowCount * ROW_H + lastRowExtraHeight;
+
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => hostWidth);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (
+      this: HTMLElement
+    ) {
+      return this.getAttribute("data-testid") === "agent-message-list" ? VIEWPORT_H : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (
+      this: HTMLElement
+    ) {
+      return this.getAttribute("data-testid") === "agent-message-list" ? totalHeight() : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (
+      this: HTMLElement
+    ) {
+      if (this.hasAttribute("data-index")) {
+        const index = Number(this.dataset.index);
+        if (Number.isFinite(index)) return heightOf(index);
+      }
+      return 0;
+    });
+    vi.spyOn(HTMLElement.prototype, "scrollTo").mockImplementation(function (
+      this: HTMLElement,
+      optionsOrX?: ScrollToOptions | number,
+      y?: number
+    ) {
+      const nextTop =
+        typeof optionsOrX === "number" ? (y ?? 0) : (optionsOrX?.top ?? this.scrollTop);
+      this.scrollTop = Math.max(0, nextTop);
+    });
+    const origRect = HTMLElement.prototype.getBoundingClientRect;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: HTMLElement
+    ) {
+      if (this.getAttribute("data-testid") === "agent-message-list") {
+        return {
+          top: 0,
+          bottom: VIEWPORT_H,
+          left: 0,
+          right: 540,
+          width: 540,
+          height: VIEWPORT_H,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        } as DOMRect;
+      }
+      const vp = this.closest<HTMLElement>('[data-testid="agent-message-list"]');
+      const rowEl = this.closest<HTMLElement>("[data-index]");
+      if (vp && rowEl) {
+        const index = Number(rowEl.dataset.index);
+        if (Number.isFinite(index)) {
+          const h = heightOf(index);
+          const top = startOf(index) - vp.scrollTop;
+          return {
+            top,
+            bottom: top + h,
+            left: 0,
+            right: 540,
+            width: 540,
+            height: h,
+            x: 0,
+            y: top,
+            toJSON: () => ({}),
+          } as DOMRect;
+        }
+      }
+      return origRect.call(this);
+    });
+
+    const observers = new Set<(entries?: ResizeObserverEntry[]) => void>();
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        private readonly callback: ResizeObserverCallback;
+        private readonly elements = new Set<Element>();
+        private readonly notify: () => void;
+        constructor(callback: ResizeObserverCallback) {
+          this.callback = callback;
+          this.notify = () => {
+            const entries = Array.from(this.elements).map(
+              target =>
+                ({
+                  target,
+                  contentRect: target.getBoundingClientRect(),
+                  borderBoxSize: [
+                    {
+                      blockSize: target.getBoundingClientRect().height,
+                      inlineSize: target.getBoundingClientRect().width,
+                    },
+                  ],
+                }) as unknown as ResizeObserverEntry
+            );
+            this.callback(entries, this as unknown as ResizeObserver);
+          };
+        }
+        observe(target: Element) {
+          this.elements.add(target);
+          observers.add(this.notify);
+        }
+        unobserve(target: Element) {
+          this.elements.delete(target);
+        }
+        disconnect() {
+          this.elements.clear();
+          observers.delete(this.notify);
+        }
+      }
+    );
+
+    const messages = [0, 1, 2].flatMap(mark => [
+      operatorPrompt(`op-e1-${mark}`, `Question ${mark}`, mark * 60_000),
+      ...Array.from({ length: 6 }, (_, idx) =>
+        incomingSessionMessage(
+          `m-e1-${mark}-${idx}`,
+          `Peer note ${mark}-${idx}`,
+          mark * 60_000 + (idx + 1) * 1_000
+        )
+      ),
+    ]);
+    const store = sessionWindowDrawerLogic.createStore();
+
+    try {
+      const { rerender } = render(<RealDrawerHarness messages={messages} store={store} />);
+      fireEvent.click(screen.getAllByTestId("agent-message-count")[0]!);
+      const overlayList = await screen.findByTestId("agent-message-list");
+
+      // Scroll to the bottom, then widen across 960 px so end restore runs.
+      const bottomBefore = totalHeight() - VIEWPORT_H;
+      overlayList.scrollTop = bottomBefore;
+      fireEvent.scroll(overlayList);
+
+      hostWidth = 1200;
+      act(() => {
+        observers.forEach(notify => notify());
+      });
+      await waitFor(() => {
+        expect(screen.getAllByTestId("session-messages-drawer")).toHaveLength(1);
+        expect(
+          document.querySelector('[data-slot="resizable-drawer"][data-mode="inline"]')
+        ).not.toBeNull();
+      });
+
+      const inlineList = screen.getByTestId("agent-message-list");
+      await waitFor(() => {
+        expect(inlineList.scrollTop).toBeGreaterThanOrEqual(bottomBefore - 40);
+      });
+      const flushFrames = async (count: number) => {
+        for (let frame = 0; frame < count; frame += 1) {
+          await new Promise<number>(resolve => requestAnimationFrame(resolve));
+        }
+      };
+      // Advance past the bounded end-restore settle frames while layout is stable at the bottom.
+      await flushFrames(6);
+      const settledScrollTop = inlineList.scrollTop;
+
+      // Expand the last message by +300 px (simulating clicking "Show more").
+      lastRowExtraHeight = 300;
+      act(() => {
+        observers.forEach(notify => notify());
+      });
+      await flushFrames(3);
+
+      // The viewport must stay where the reader was instead of yanking +300 px to the bottom.
+      expect(Math.abs(inlineList.scrollTop - settledScrollTop)).toBeLessThanOrEqual(1);
+
+      // Scroll back to the bottom, resize back to overlay, wait for end restore to settle,
+      // and confirm a newly appended message still follows to the end.
+      inlineList.scrollTop = totalHeight() - VIEWPORT_H;
+      fireEvent.scroll(inlineList);
+      hostWidth = 600;
+      act(() => {
+        observers.forEach(notify => notify());
+      });
+      await waitFor(() => {
+        expect(screen.getAllByTestId("session-messages-drawer")).toHaveLength(1);
+        expect(
+          document.querySelector('[data-slot="resizable-drawer"][data-mode="overlay"]')
+        ).not.toBeNull();
+      });
+      const overlayList2 = screen.getByTestId("agent-message-list");
+      await waitFor(() => {
+        expect(overlayList2.scrollTop).toBeGreaterThanOrEqual(totalHeight() - VIEWPORT_H - 40);
+      });
+      await flushFrames(6);
+
+      const appended = incomingSessionMessage("m-e1-live", "New live arrival", 300_000);
+      rowCount = 22;
+      rerender(<RealDrawerHarness messages={[...messages, appended]} store={store} />);
+      await waitFor(() => {
+        expect(overlayList2.scrollTop).toBeGreaterThanOrEqual(totalHeight() - VIEWPORT_H - 40);
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  // Review #158/#161: restoring an anchor deep inside a long message whose height wraps across
+  // widths must mount the row first, preserve its height fraction when top < 0, and preserve
+  // exact pixel offset when top >= 0.
+  it("Should mount long anchors first and preserve height fraction across width changes (#158-2/#161)", async () => {
+    const VIEWPORT_H = 640;
+    const LONG_ROW_INDEX = 25; // past initial scrollTop=0 overscan window so remount hits the unmounted path
+    const TOTAL_ITEMS = 60; // enough following rows so naive offset restore overshoots past overscan
+    let hostWidth = 1200;
+
+    const STICKY_MOMENT_H = 36;
+    const shortHeight = () => (hostWidth < 960 ? 140 : 120);
+    const longHeight = () => (hostWidth < 960 ? 2600 : 1600);
+    const rowHeight = (index: number) =>
+      index === 0 ? STICKY_MOMENT_H : index === LONG_ROW_INDEX ? longHeight() : shortHeight();
+    const rowStart = (index: number) => {
+      let y = 0;
+      for (let i = 0; i < index; i += 1) y += rowHeight(i);
+      return y;
+    };
+    const totalHeight = () => rowStart(TOTAL_ITEMS + 1);
+
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => hostWidth);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (
+      this: HTMLElement
+    ) {
+      return this.getAttribute("data-testid") === "agent-message-list" ? VIEWPORT_H : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (
+      this: HTMLElement
+    ) {
+      return this.getAttribute("data-testid") === "agent-message-list" ? totalHeight() : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (
+      this: HTMLElement
+    ) {
+      if (this.hasAttribute("data-index")) {
+        const index = Number(this.dataset.index);
+        if (Number.isFinite(index)) return rowHeight(index);
+      }
+      return 0;
+    });
+    vi.spyOn(HTMLElement.prototype, "scrollTo").mockImplementation(function (
+      this: HTMLElement,
+      optionsOrX?: ScrollToOptions | number,
+      y?: number
+    ) {
+      const nextTop =
+        typeof optionsOrX === "number" ? (y ?? 0) : (optionsOrX?.top ?? this.scrollTop);
+      this.scrollTop = Math.max(0, nextTop);
+    });
+    const origRect = HTMLElement.prototype.getBoundingClientRect;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: HTMLElement
+    ) {
+      if (this.getAttribute("data-testid") === "agent-message-list") {
+        return {
+          top: 0,
+          bottom: VIEWPORT_H,
+          left: 0,
+          right: 540,
+          width: 540,
+          height: VIEWPORT_H,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        } as DOMRect;
+      }
+      const vp = this.closest<HTMLElement>('[data-testid="agent-message-list"]');
+      const rowEl = this.closest<HTMLElement>("[data-index]");
+      if (vp && rowEl) {
+        const index = Number(rowEl.dataset.index);
+        if (Number.isFinite(index)) {
+          const h = rowHeight(index);
+          const rawTop = rowStart(index) - vp.scrollTop;
+          const top = index === 0 ? Math.max(0, rawTop) : rawTop;
+          return {
+            top,
+            bottom: top + h,
+            left: 0,
+            right: 540,
+            width: 540,
+            height: h,
+            x: 0,
+            y: top,
+            toJSON: () => ({}),
+          } as DOMRect;
+        }
+      }
+      return origRect.call(this);
+    });
+
+    const observers = new Set<() => void>();
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        private readonly callback: ResizeObserverCallback;
+        private readonly elements = new Set<Element>();
+        private readonly notify: () => void;
+        constructor(callback: ResizeObserverCallback) {
+          this.callback = callback;
+          this.notify = () => {
+            const entries = Array.from(this.elements).map(target => {
+              const rect = target.getBoundingClientRect();
+              return {
+                target,
+                contentRect: rect,
+                borderBoxSize: [{ blockSize: rect.height, inlineSize: rect.width }],
+              } as unknown as ResizeObserverEntry;
+            });
+            this.callback(entries, this as unknown as ResizeObserver);
+          };
+        }
+        observe(target: Element) {
+          this.elements.add(target);
+          observers.add(this.notify);
+          queueMicrotask(() => {
+            if (!this.elements.has(target)) return;
+            const rect = target.getBoundingClientRect();
+            this.callback(
+              [
+                {
+                  target,
+                  contentRect: rect,
+                  borderBoxSize: [{ blockSize: rect.height, inlineSize: rect.width }],
+                } as unknown as ResizeObserverEntry,
+              ],
+              this as unknown as ResizeObserver
+            );
+          });
+        }
+        unobserve(target: Element) {
+          this.elements.delete(target);
+        }
+        disconnect() {
+          this.elements.clear();
+          observers.delete(this.notify);
+        }
+      }
+    );
+
+    const messages = [
+      operatorPrompt("op-long", "Inspect long note", 0),
+      ...Array.from({ length: TOTAL_ITEMS }, (_, idx) =>
+        incomingSessionMessage(
+          `m-long-${idx}`,
+          idx === LONG_ROW_INDEX - 1
+            ? "Long report start\n".repeat(35) + "Deep match line near bottom"
+            : `Short follow note ${idx}`,
+          (idx + 1) * 1_000
+        )
+      ),
+    ];
+    const store = sessionWindowDrawerLogic.createStore();
+
+    try {
+      render(<RealDrawerHarness messages={messages} store={store} />);
+      const mark0Button = screen.getAllByTestId("agent-message-count")[0]!;
+      fireEvent.click(mark0Button);
+      const inlineList1 = await screen.findByTestId("agent-message-list");
+
+      // First bring the long message into view so the virtualizer mounts and measures it at 1600 px.
+      inlineList1.scrollTop = 1700;
+      fireEvent.scroll(inlineList1);
+      let longItemKey = "";
+      await waitFor(() => {
+        const longBubble = Array.from(
+          inlineList1.querySelectorAll<HTMLElement>('[data-testid="agent-message-bubble"]')
+        ).find(el => el.dataset.itemKey?.includes(`m-long-${LONG_ROW_INDEX - 1}`));
+        expect(longBubble).not.toBeUndefined();
+        longItemKey = longBubble!.dataset.itemKey!;
+      });
+
+      // Now scroll to 80% down the 1600 px message so its top sits at -1280 px above the viewport.
+      const deepScrollTop = rowStart(LONG_ROW_INDEX) + 1280;
+      inlineList1.scrollTop = deepScrollTop;
+      fireEvent.scroll(inlineList1);
+
+      await waitFor(() => {
+        const longBubble = Array.from(
+          inlineList1.querySelectorAll<HTMLElement>('[data-testid="agent-message-bubble"]')
+        ).find(el => el.dataset.itemKey === longItemKey);
+        expect(longBubble).not.toBeUndefined();
+        expect(longBubble!.getBoundingClientRect().top).toBe(-1280);
+      });
+
+      // Narrow 1200 px -> 600 px (inline -> overlay, height 1600 -> 2600): mount row first and
+      // restore the 0.80 fraction at -2080 px instead of overshooting or keeping stale -1280 px.
+      hostWidth = 600;
+      act(() => {
+        observers.forEach(notify => notify());
+      });
+      await waitFor(() => {
+        expect(screen.getAllByTestId("session-messages-drawer")).toHaveLength(1);
+        expect(
+          document.querySelector('[data-slot="resizable-drawer"][data-mode="overlay"]')
+        ).not.toBeNull();
+      });
+
+      const overlayList = screen.getByTestId("agent-message-list");
+      await waitFor(() => {
+        const restored = Array.from(
+          overlayList.querySelectorAll<HTMLElement>('[data-testid="agent-message-bubble"]')
+        ).find(el => el.dataset.itemKey === longItemKey);
+        expect(restored).not.toBeUndefined();
+        expect(Math.abs(restored!.getBoundingClientRect().top - -2080)).toBeLessThanOrEqual(2);
+      });
+
+      // Widen 600 px -> 1200 px (overlay -> inline, height 2600 -> 1600): restore 0.80 -> -1280 px.
+      hostWidth = 1200;
+      act(() => {
+        observers.forEach(notify => notify());
+      });
+      await waitFor(() => {
+        expect(screen.getAllByTestId("session-messages-drawer")).toHaveLength(1);
+        expect(
+          document.querySelector('[data-slot="resizable-drawer"][data-mode="inline"]')
+        ).not.toBeNull();
+      });
+
+      const inlineList2 = screen.getByTestId("agent-message-list");
+      await waitFor(() => {
+        const restored = Array.from(
+          inlineList2.querySelectorAll<HTMLElement>('[data-testid="agent-message-bubble"]')
+        ).find(el => el.dataset.itemKey === longItemKey);
+        expect(restored).not.toBeUndefined();
+        expect(Math.abs(restored!.getBoundingClientRect().top - -1280)).toBeLessThanOrEqual(2);
+      });
+
+      // When the first visible anchor top sits at or below the viewport top (>= 0, here +24 px
+      // under the 36 px sticky moment so row 24 is hidden behind it), keep the exact pixel offset.
+      inlineList2.scrollTop = rowStart(LONG_ROW_INDEX) - 24;
+      fireEvent.scroll(inlineList2);
+      await waitFor(() => {
+        const longBubble = Array.from(
+          inlineList2.querySelectorAll<HTMLElement>('[data-testid="agent-message-bubble"]')
+        ).find(el => el.dataset.itemKey === longItemKey);
+        expect(longBubble).not.toBeUndefined();
+        expect(longBubble!.getBoundingClientRect().top).toBe(24);
+      });
+
+      hostWidth = 600;
+      act(() => {
+        observers.forEach(notify => notify());
+      });
+      await waitFor(() => {
+        expect(screen.getAllByTestId("session-messages-drawer")).toHaveLength(1);
+        expect(
+          document.querySelector('[data-slot="resizable-drawer"][data-mode="overlay"]')
+        ).not.toBeNull();
+      });
+
+      const overlayList2 = screen.getByTestId("agent-message-list");
+      await waitFor(() => {
+        const restored = Array.from(
+          overlayList2.querySelectorAll<HTMLElement>('[data-testid="agent-message-bubble"]')
+        ).find(el => el.dataset.itemKey === longItemKey);
+        expect(restored).not.toBeUndefined();
+        expect(Math.abs(restored!.getBoundingClientRect().top - 24)).toBeLessThanOrEqual(2);
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  // Review #161/#163: when the reader has not moved after a jump, remounting across the
+  // breakpoint replays Find alignment (whether pending or finished) so the match stays in view
+  // at both widths; once the reader scrolls, remount preserves their scrolled position instead.
+  it("Should replay pending or finished Find across resizes until the reader scrolls (#158-3/#161)", async () => {
+    const SHORT_H = 120;
+    const VIEWPORT_H = 640;
+    const TARGET_ROW_INDEX = 2; // moment (0), item 0 (1), long target item 1 (2)
+    let hostWidth = 600;
+    let rangeReady = false;
+
+    const longHeight = () => (hostWidth < 960 ? 2600 : 1600);
+    const matchAbsTop = () => SHORT_H + SHORT_H + (hostWidth < 960 ? 2200 : 1300);
+    const rowHeight = (index: number) => (index === TARGET_ROW_INDEX ? longHeight() : SHORT_H);
+    const rowStart = (index: number) => {
+      let y = 0;
+      for (let i = 0; i < index; i += 1) y += rowHeight(i);
+      return y;
+    };
+    const totalHeight = () => rowStart(10);
+
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => hostWidth);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (
+      this: HTMLElement
+    ) {
+      return this.getAttribute("data-testid") === "agent-message-list" ? VIEWPORT_H : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (
+      this: HTMLElement
+    ) {
+      return this.getAttribute("data-testid") === "agent-message-list" ? totalHeight() : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (
+      this: HTMLElement
+    ) {
+      if (this.hasAttribute("data-index")) {
+        const index = Number(this.dataset.index);
+        if (Number.isFinite(index)) return rowHeight(index);
+      }
+      return 0;
+    });
+    vi.spyOn(HTMLElement.prototype, "scrollTo").mockImplementation(function (
+      this: HTMLElement,
+      optionsOrX?: ScrollToOptions | number,
+      y?: number
+    ) {
+      const nextTop =
+        typeof optionsOrX === "number" ? (y ?? 0) : (optionsOrX?.top ?? this.scrollTop);
+      this.scrollTop = Math.max(0, nextTop);
+    });
+    const origRect = HTMLElement.prototype.getBoundingClientRect;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: HTMLElement
+    ) {
+      if (this.getAttribute("data-testid") === "agent-message-list") {
+        return {
+          top: 0,
+          bottom: VIEWPORT_H,
+          left: 0,
+          right: 540,
+          width: 540,
+          height: VIEWPORT_H,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        } as DOMRect;
+      }
+      const vp = this.closest<HTMLElement>('[data-testid="agent-message-list"]');
+      const rowEl = this.closest<HTMLElement>("[data-index]");
+      if (vp && rowEl) {
+        const index = Number(rowEl.dataset.index);
+        if (Number.isFinite(index)) {
+          const h = rowHeight(index);
+          const top = rowStart(index) - vp.scrollTop;
+          return {
+            top,
+            bottom: top + h,
+            left: 0,
+            right: 540,
+            width: 540,
+            height: h,
+            x: 0,
+            y: top,
+            toJSON: () => ({}),
+          } as DOMRect;
+        }
+      }
+      return origRect.call(this);
+    });
+    vi.spyOn(Range.prototype, "getBoundingClientRect").mockImplementation(() => {
+      if (!rangeReady) {
+        return {
+          top: 0,
+          bottom: 0,
+          left: 0,
+          right: 0,
+          width: 0,
+          height: 0,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        } as DOMRect;
+      }
+      const list = document.querySelector<HTMLElement>('[data-testid="agent-message-list"]');
+      const top = matchAbsTop() - (list?.scrollTop ?? 0);
+      return {
+        top,
+        bottom: top + 16,
+        left: 20,
+        right: 180,
+        width: 160,
+        height: 16,
+        x: 20,
+        y: top,
+        toJSON: () => ({}),
+      } as DOMRect;
+    });
+
+    const observers = new Set<() => void>();
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        private readonly callback: ResizeObserverCallback;
+        private readonly elements = new Set<Element>();
+        private readonly notify: () => void;
+        constructor(callback: ResizeObserverCallback) {
+          this.callback = callback;
+          this.notify = () => {
+            const entries = Array.from(this.elements).map(target => {
+              const rect = target.getBoundingClientRect();
+              return {
+                target,
+                contentRect: rect,
+                borderBoxSize: [{ blockSize: rect.height, inlineSize: rect.width }],
+              } as unknown as ResizeObserverEntry;
+            });
+            this.callback(entries, this as unknown as ResizeObserver);
+          };
+        }
+        observe(target: Element) {
+          this.elements.add(target);
+          observers.add(this.notify);
+          queueMicrotask(() => {
+            if (!this.elements.has(target)) return;
+            const rect = target.getBoundingClientRect();
+            this.callback(
+              [
+                {
+                  target,
+                  contentRect: rect,
+                  borderBoxSize: [{ blockSize: rect.height, inlineSize: rect.width }],
+                } as unknown as ResizeObserverEntry,
+              ],
+              this as unknown as ResizeObserver
+            );
+          });
+        }
+        unobserve(target: Element) {
+          this.elements.delete(target);
+        }
+        disconnect() {
+          this.elements.clear();
+          observers.delete(this.notify);
+        }
+      }
+    );
+
+    const messages = [
+      operatorPrompt("op-find-remount", "Find across resize", 0),
+      incomingSessionMessage("m-fr-0", "Leading note", 1_000),
+      incomingSessionMessage(
+        "m-fr-1",
+        "Intro line\n".repeat(30) + "Verify quasarbudget threshold",
+        2_000
+      ),
+      ...Array.from({ length: 7 }, (_, idx) =>
+        incomingSessionMessage(`m-fr-tail-${idx}`, `Trailing note ${idx}`, (idx + 3) * 1_000)
+      ),
+    ];
+    const store = sessionWindowDrawerLogic.createStore();
+
+    try {
+      render(<RealDrawerHarness messages={messages} store={store} />);
+      const targetItemKey = 'in:["","","sess-billing","m-fr-1"]';
+
+      // Open Find on m-fr-1 while range measurements are not ready yet (height 0).
+      act(() => {
+        store.trigger.messagesShown({
+          itemKey: targetItemKey,
+          ring: true,
+          needles: ["quasarbudget"],
+        });
+      });
+      await screen.findByTestId("agent-message-list");
+
+      // Resize 600 px -> 1200 px before the first valid Find measurement completes.
+      hostWidth = 1200;
+      act(() => {
+        observers.forEach(notify => notify());
+      });
+      await waitFor(() => {
+        expect(screen.getAllByTestId("session-messages-drawer")).toHaveLength(1);
+        expect(
+          document.querySelector('[data-slot="resizable-drawer"][data-mode="inline"]')
+        ).not.toBeNull();
+      });
+
+      // Now range geometry becomes ready: the remounted body replays pending Find into view.
+      rangeReady = true;
+      const inlineList1 = screen.getByTestId("agent-message-list");
+      await waitFor(() => {
+        const matchTop = matchAbsTop() - inlineList1.scrollTop;
+        expect(matchTop).toBeGreaterThanOrEqual(0);
+        expect(matchTop + 16).toBeLessThanOrEqual(VIEWPORT_H);
+      });
+
+      const flushFrames = async (count: number) => {
+        for (let frame = 0; frame < count; frame += 1) {
+          await new Promise<number>(resolve => requestAnimationFrame(resolve));
+        }
+      };
+      // Let Find alignment finish without any reader scroll.
+      await flushFrames(8);
+
+      // Resize 1200 px -> 600 px: bubble wraps taller (match moves to 2440 px), finished Find
+      // must replay on the remounted overlay so the match lands back inside the viewport.
+      hostWidth = 600;
+      act(() => {
+        observers.forEach(notify => notify());
+      });
+      await waitFor(() => {
+        expect(screen.getAllByTestId("session-messages-drawer")).toHaveLength(1);
+        expect(
+          document.querySelector('[data-slot="resizable-drawer"][data-mode="overlay"]')
+        ).not.toBeNull();
+      });
+      const overlayList1 = screen.getByTestId("agent-message-list");
+      await waitFor(() => {
+        const matchTop = matchAbsTop() - overlayList1.scrollTop;
+        expect(matchTop).toBeGreaterThanOrEqual(0);
+        expect(matchTop + 16).toBeLessThanOrEqual(VIEWPORT_H);
+      });
+      await flushFrames(8);
+
+      // Resize back 600 px -> 1200 px: finished Find replays again and keeps the match in view.
+      hostWidth = 1200;
+      act(() => {
+        observers.forEach(notify => notify());
+      });
+      await waitFor(() => {
+        expect(screen.getAllByTestId("session-messages-drawer")).toHaveLength(1);
+        expect(
+          document.querySelector('[data-slot="resizable-drawer"][data-mode="inline"]')
+        ).not.toBeNull();
+      });
+      const inlineList2 = screen.getByTestId("agent-message-list");
+      await waitFor(() => {
+        const matchTop = matchAbsTop() - inlineList2.scrollTop;
+        expect(matchTop).toBeGreaterThanOrEqual(0);
+        expect(matchTop + 16).toBeLessThanOrEqual(VIEWPORT_H);
+      });
+      await flushFrames(8);
+
+      // Once the reader scrolls away, resizing back 1200 px -> 600 px must NOT replay Find.
+      inlineList2.scrollTop = 180;
+      fireEvent.scroll(inlineList2);
+      hostWidth = 600;
+      act(() => {
+        observers.forEach(notify => notify());
+      });
+      await waitFor(() => {
+        expect(screen.getAllByTestId("session-messages-drawer")).toHaveLength(1);
+        expect(
+          document.querySelector('[data-slot="resizable-drawer"][data-mode="overlay"]')
+        ).not.toBeNull();
+      });
+
+      const overlayList2 = screen.getByTestId("agent-message-list");
+      await flushFrames(5);
+      expect(Math.abs(overlayList2.scrollTop - 180)).toBeLessThanOrEqual(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
