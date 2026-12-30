@@ -42,6 +42,23 @@ function isSessionSteerPart(data: AgentEventPayload, provenance?: SteerProvenanc
   return sessionMessageOrigin(data.marker?.evidence) !== null;
 }
 
+/**
+ * True when an agent event renders a session-origin steer receipt row (not an operator steer,
+ * and not a receipt bound to a loaded user message or superseded by a later marker).
+ */
+export function isSessionSteerReceiptEvent(
+  data: AgentEventPayload,
+  provenance?: SteerProvenanceIndex
+): boolean {
+  const kind = data.marker?.kind ?? "";
+  if (!STEER_MARKER_KINDS.has(kind)) return false;
+  if (provenance) {
+    const render = provenance.renderFor(data);
+    return render?.kind === "receipt" && isSessionSender(render.provenance.sender);
+  }
+  return sessionMessageOrigin(data.marker?.evidence) !== null;
+}
+
 export function markerClusterKey(
   part: SessionTimelineDataPart,
   provenance?: SteerProvenanceIndex

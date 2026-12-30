@@ -431,7 +431,7 @@ func TestSessionMessageOriginRateBudget(t *testing.T) {
 // Owning layer: session message policy; canonical suite: session_message_policy_test.go.
 func TestSessionMessageReplyAuthority(t *testing.T) {
 	t.Parallel()
-	t.Run("UT-007 Should omit an unproved queue ID when an agent answers a pending request", func(t *testing.T) {
+	t.Run("Should omit an unproved queue ID when an agent answers a pending request UT-007", func(t *testing.T) {
 		t.Parallel()
 		f := newSessionMessageFixture(t)
 		ctx := WithActingSession(t.Context(), f.peer.ID)

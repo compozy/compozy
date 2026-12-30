@@ -139,6 +139,8 @@ export interface AgentMessageIndex {
   itemByKey: ReadonlyMap<string, AgentMessageItem>;
   /** Derived text and timestamp for each answer item and agent moment row. */
   textByRow: ReadonlyMap<TranscriptRowKey, AgentMessageDerivedText>;
+  /** True when the first loaded message is the first message of the session. */
+  startLoaded?: boolean;
 }
 
 export interface AgentMessageIndexOptions {

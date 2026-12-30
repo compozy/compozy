@@ -35,14 +35,12 @@ function senderId(message: SearchableMessage): string {
   return `search-sender-${message.sequence}`;
 }
 
-function sender({ session }: SearchableSession, message: SearchableMessage) {
+function sender(message: SearchableMessage) {
   return message.senderTitle === undefined
     ? undefined
     : {
         kind: "session",
         session_id: senderId(message),
-        workspace_id: session.workspace_id ?? "",
-        hop: 1,
         title_at_send: message.senderTitle,
       };
 }
@@ -66,6 +64,7 @@ function transcriptMessage(
   message: SearchableMessage
 ): TranscriptMessage {
   const id = `message-${message.sequence}`;
+  const origin = sender(message);
   const part: TextUIPart & PartMetadata = {
     type: "text",
     text: message.text,
@@ -80,7 +79,7 @@ function transcriptMessage(
       turn_id: turnId(message),
       message_id: id,
       timestamp: message.at,
-      origin: sender(entry, message),
+      origin: origin && { ...origin, workspace_id: entry.session.workspace_id ?? "", hop: 1 },
     },
     parts: [part],
   };
@@ -105,6 +104,7 @@ function searchConversation(
       return [
         {
           role: message.author === "agent" ? "assistant" : "user",
+          origin: sender(message),
           sequence: message.sequence,
           snippet,
           turn_id: turnId(message),
@@ -123,12 +123,11 @@ function outlineConversation(entry: SearchableSession): SessionTranscriptOutline
   const { messages } = entry;
   return {
     entries: messages.flatMap((message, position) => {
-      if (message.author === "agent") return [];
+      if (message.author !== "operator") return [];
       const reply = messages[position + 1];
       return [
         {
           at: message.at,
-          origin: sender(entry, message),
           preview: message.text,
           reply_preview: reply?.author === "agent" ? reply.text : "",
           sequence: message.sequence,

@@ -1801,7 +1801,7 @@ func TestSessionMessageUIProjection(t *testing.T) {
 			t.Fatalf("failure card = %+v, %v", p, ok)
 		}
 	})
-	t.Run("UT-006 Should preserve typed synthetic reply metadata UT-013", func(t *testing.T) {
+	t.Run("Should preserve typed synthetic reply metadata UT-013 UT-006", func(t *testing.T) {
 		t.Parallel()
 		event := acp.AgentEvent{
 			Type:   acp.EventTypeSyntheticReentry,
@@ -2129,7 +2129,7 @@ func TestPromptOriginUIProjection(t *testing.T) {
 
 // UT-013: the transcript exposes only typed UI metadata; reply bodies remain available.
 func TestSyntheticUIMetadataBoundary(t *testing.T) {
-	t.Run("UT-006 Should preserve an earlier reply without interim or group fields", func(t *testing.T) {
+	t.Run("Should preserve an earlier reply without interim or group fields UT-006", func(t *testing.T) {
 		t.Parallel()
 		event, err := UnmarshalAgentEvent(`{"type":"synthetic_reentry","text":"reply","synthetic":{
 			"kind":"session_reply","wake_event_id":"rw-1","child_session_id":"target","reason":"completed"}}`)
@@ -2148,7 +2148,7 @@ func TestSyntheticUIMetadataBoundary(t *testing.T) {
 		}
 	})
 	for _, kind := range []string{"session_reply", "task_wake", "subagent_wake"} {
-		t.Run("UT-006 Should project only UI fields for "+kind, func(t *testing.T) {
+		t.Run("Should project only UI fields for "+kind+" UT-006", func(t *testing.T) {
 			t.Parallel()
 			event := acp.AgentEvent{Synthetic: &acp.PromptSyntheticMeta{
 				Kind:             kind,
