@@ -256,7 +256,9 @@ export function ProposalReport({
   const inferred = useAuiState(state =>
     picksTracked ? undefined : pickedProposal(state.thread.messages, proposals, data.created_at)
   );
-  const { computerId, pick, dispositions, recordImpression } = useProposalReportActions(data.report_id);
+  const { computerId, pick, dispositions, recordImpression } = useProposalReportActions(
+    data.report_id
+  );
   const {
     picking,
     justPicked,
