@@ -169,14 +169,56 @@ test("AM-E2E-003: scrolling up keeps the transcript and old drawer mark still as
 
   const receiver = await openNamedSession(scene, receiverAgent, receiverId);
   const ui = sessionWindowSelectors(receiver.window, appPage);
-  const marks = receiver.window.getByTestId("agent-message-mark");
-  await expect(marks).toHaveCount(2);
-  const oldMarkCount = marks.nth(0).getByTestId("agent-message-count");
-  const lastMarkCount = marks.nth(1).getByTestId("agent-message-count");
+
+  // The virtualized transcript opens at the end, so assert the last mark while it is mounted and
+  // capture its stable `data-anchor` before scrolling up.
+  const initialLastMark = receiver.window.getByTestId("agent-message-mark").filter({
+    has: appPage.getByTestId("agent-message-count").filter({ hasText: "5 messages" }),
+  });
+  await expect(initialLastMark).toHaveCount(1);
+  await expect(initialLastMark).toBeVisible();
+  const lastMarkAnchor = await initialLastMark.getAttribute("data-anchor");
+  expect(lastMarkAnchor).toBeTruthy();
+  const markByAnchor = (anchor: string) =>
+    receiver.window.locator(
+      `[data-testid="agent-message-mark"][data-anchor=${JSON.stringify(anchor)}]`
+    );
+  const lastMark = markByAnchor(lastMarkAnchor!);
+  const lastMarkCount = lastMark.getByTestId("agent-message-count");
   await expect(lastMarkCount).toContainText("5 messages");
 
-  // Scroll up to Mark 1 so the transcript is detached from the bottom pin.
-  await oldMarkCount.scrollIntoViewIfNeeded();
+  // Scroll up with real wheel input until the old mark mounts inside the visible transcript
+  // viewport and the transcript is detached from the bottom pin (the last mark may unmount).
+  const otherMark = receiver.window.locator(
+    `[data-testid="agent-message-mark"]:not([data-anchor=${JSON.stringify(lastMarkAnchor!)}])`
+  );
+  await ui.chatView.hover();
+  await expect
+    .poll(
+      async () => {
+        if ((await otherMark.count()) > 0) {
+          const inView = await otherMark.first().evaluate(element => {
+            const viewport = element.closest<HTMLElement>('[data-testid="chat-view"]');
+            if (!viewport) return false;
+            const viewportRect = viewport.getBoundingClientRect();
+            const rect = element.getBoundingClientRect();
+            const gap = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
+            return rect.top >= viewportRect.top && rect.bottom <= viewportRect.bottom && gap > 50;
+          });
+          if (inView) return true;
+        }
+        await appPage.mouse.wheel(0, -400);
+        return false;
+      },
+      { intervals: [150], timeout: 15_000 }
+    )
+    .toBe(true);
+  const oldMarkAnchor = await otherMark.first().getAttribute("data-anchor");
+  expect(oldMarkAnchor).toBeTruthy();
+  const oldMark = markByAnchor(oldMarkAnchor!);
+  const oldMarkCount = oldMark.getByTestId("agent-message-count");
+  await expect(oldMarkCount).toBeVisible();
+
   let readingTop = -1;
   await expect
     .poll(async () => {
@@ -192,7 +234,17 @@ test("AM-E2E-003: scrolling up keeps the transcript and old drawer mark still as
 
   // A new message grows the last mark without moving the reader's transcript position.
   await promptSession(scene, senderId, "send live scroll note 1");
-  await expect(lastMarkCount).toContainText("6 messages");
+  await waitForSessionEventText(
+    scene,
+    receiverId,
+    "Live arrival one: transcript stays still while scrolled up."
+  );
+  await appPage.evaluate(
+    () =>
+      new Promise<void>(resolve =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+      )
+  );
   const afterArrivalTop = await ui.chatView.evaluate(view => view.scrollTop);
   expect(Math.abs(afterArrivalTop - readingTop)).toBeLessThanOrEqual(1);
 
@@ -202,7 +254,6 @@ test("AM-E2E-003: scrolling up keeps the transcript and old drawer mark still as
   const drawer = messagesDrawer(receiver.window);
   await expect(drawer).toBeVisible();
   await expect(oldMarkCount).toHaveAttribute("aria-expanded", "true");
-  await expect(lastMarkCount).toHaveAttribute("aria-expanded", "false");
 
   const list = drawer.getByTestId("agent-message-list");
   await expect(list).toBeVisible();
@@ -214,6 +265,7 @@ test("AM-E2E-003: scrolling up keeps the transcript and old drawer mark still as
           : (element.closest<HTMLElement>('[data-testid="session-messages-drawer"]') ?? element);
       return {
         top: scroller.scrollTop,
+        height: scroller.scrollHeight,
         gap: scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop,
       };
     });
@@ -222,17 +274,27 @@ test("AM-E2E-003: scrolling up keeps the transcript and old drawer mark still as
 
   // Another new message arrives at the end; reading an old mark does not move the drawer.
   await promptSession(scene, senderId, "send live scroll note 2");
-  await expect(lastMarkCount).toContainText("7 messages");
+  await waitForSessionEventText(
+    scene,
+    receiverId,
+    "Live arrival two: drawer stays still at the old mark."
+  );
+  await expect.poll(async () => (await listMetrics()).height).toBeGreaterThan(drawerBefore.height);
   const drawerAfter = await listMetrics();
   expect(Math.abs(drawerAfter.top - drawerBefore.top)).toBeLessThanOrEqual(2);
   await expect(oldMarkCount).toHaveAttribute("aria-expanded", "true");
 
-  // Pressing Next mark moves the drawer to the last mark and lights it in the transcript.
+  // Pressing Next mark moves the drawer to the last mark, reveals and lights it in the transcript,
+  // and disables Next mark.
   const nextButton = drawerDialog.getByRole("button", { name: "Next mark" });
   await expect(nextButton).toBeEnabled();
   await nextButton.click();
+  await expect(lastMarkCount).toBeVisible();
+  await expect(lastMarkCount).toContainText("7 messages");
   await expect(lastMarkCount).toHaveAttribute("aria-expanded", "true");
-  await expect(oldMarkCount).toHaveAttribute("aria-expanded", "false");
+  await expect(
+    oldMark.locator('[data-testid="agent-message-count"][aria-expanded="true"]')
+  ).toHaveCount(0);
   await expect(nextButton).toBeDisabled();
 });
 
