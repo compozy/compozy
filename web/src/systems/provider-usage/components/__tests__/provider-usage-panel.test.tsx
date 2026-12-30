@@ -7,7 +7,7 @@
 // Boundary IN: domain components fed view models built from `_dx.md` fixtures.
 // Boundary OUT: request wiring (hooks suite), popover/overlay placement (os desktop-menubar).
 import { LocaleProvider } from "@compozy/i18n/react";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -1165,6 +1165,35 @@ describe("Provider usage components", () => {
       await user.keyboard("{Control>}f{/Control}");
       expect(field).toHaveFocus();
       expect(field).toHaveValue("codex");
+    });
+
+    it("Should return to an open search without rows and leave the find key alone after it closes", async () => {
+      const user = setup();
+      const { unsupported } = statusTargets(NOW);
+      const { update } = renderPanel({
+        shortcuts: true,
+        viewModel: viewModelOf([codexOkTarget(NOW), unsupported]),
+      });
+      await user.keyboard("{Control>}f{/Control}");
+      await user.type(screen.getByRole("textbox", { name: "Search accounts" }), "codex");
+      const codex = { ...unsupported, provider_id: "codex", provider_name: "Codex" };
+      update({ viewModel: viewModelOf([codex, unsupported]) });
+      const field = screen.getByRole("textbox", { name: "Search accounts" });
+
+      for (const modifier of [{ metaKey: true }, { ctrlKey: true }]) {
+        await user.click(screen.getByRole("button", { name: "2 providers without usage data" }));
+        expect(field).not.toHaveFocus();
+        // `fireEvent` returns false when the panel took the key from the browser.
+        expect(fireEvent.keyDown(document.body, { key: "f", ...modifier })).toBe(false);
+        expect(field).toHaveFocus();
+        expect(field).toHaveValue("codex");
+      }
+
+      await user.keyboard("{Escape}");
+      expect(screen.queryByRole("textbox")).toBeNull();
+      expect(fireEvent.keyDown(document.body, { key: "f", metaKey: true })).toBe(true);
+      expect(fireEvent.keyDown(document.body, { key: "f", ctrlKey: true })).toBe(true);
+      expect(screen.queryByRole("textbox")).toBeNull();
     });
   });
 
