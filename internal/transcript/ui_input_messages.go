@@ -181,9 +181,11 @@ func inputUISynthetic(meta *acp.PromptSyntheticMeta) *inputUISyntheticMeta {
 		ChildAgentName:    normalized.ChildAgentName,
 		Reason:            normalized.Reason,
 		ReplyTruncated:    normalized.ReplyTruncated,
-		ReplyInterim:      normalized.ReplyInterim,
-		ReplyWatchIDs:     normalized.ReplyWatchIDs,
 		Hop:               normalized.Hop,
+	}
+	if normalized.PromptReplyMeta != nil {
+		result.ReplyInterim = normalized.ReplyInterim
+		result.ReplyWatchIDs = normalized.ReplyWatchIDs
 	}
 	if normalized.Kind == acp.PromptSyntheticKindSessionReply || normalized.Kind == acp.PromptSyntheticKindMonitor {
 		result.Summary = normalized.Summary

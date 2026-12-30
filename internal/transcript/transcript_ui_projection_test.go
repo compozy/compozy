@@ -1816,8 +1816,9 @@ func TestSessionMessageUIProjection(t *testing.T) {
 				Reason:           "completed",
 				Hop:              2,
 				ReplyTruncated:   true,
-				ReplyInterim:     true,
-				ReplyWatchIDs:    []string{"rw-1", "rw-2"},
+				PromptReplyMeta: &acp.PromptReplyMeta{
+					ReplyInterim: true, ReplyWatchIDs: []string{"rw-1", "rw-2"},
+				},
 			},
 		}
 		content, err := MarshalAgentEvent(event)
@@ -1846,7 +1847,7 @@ func TestSessionMessageUIProjection(t *testing.T) {
 			t.Fatal(err)
 		}
 		if messages[0].Role != UIRoleSystem || meta.Synthetic == nil || meta.Synthetic.Hop != 2 ||
-			meta.Synthetic.WakeEventID != "rw-1" || !meta.Synthetic.ReplyInterim ||
+			meta.Synthetic.WakeEventID != "rw-1" || meta.Synthetic.PromptReplyMeta == nil || !meta.Synthetic.ReplyInterim ||
 			!slices.Equal(meta.Synthetic.ReplyWatchIDs, []string{"rw-1", "rw-2"}) ||
 			meta.Synthetic.ChildWorkspaceID != "workspace" ||
 			!meta.Synthetic.ReplyTruncated {
@@ -2150,15 +2151,16 @@ func TestSyntheticUIMetadataBoundary(t *testing.T) {
 		t.Run("UT-006 Should project only UI fields for "+kind, func(t *testing.T) {
 			t.Parallel()
 			event := acp.AgentEvent{Synthetic: &acp.PromptSyntheticMeta{
-				Kind:                 kind,
-				WakeEventID:          "wake",
-				ChildSessionID:       "child",
-				ChildWorkspaceID:     "ws",
-				ChildAgentName:       "coder",
-				Reason:               "completed",
-				ReplyTruncated:       true,
-				ReplyInterim:         true,
-				ReplyWatchIDs:        []string{"wake", "other"},
+				Kind:             kind,
+				WakeEventID:      "wake",
+				ChildSessionID:   "child",
+				ChildWorkspaceID: "ws",
+				ChildAgentName:   "coder",
+				Reason:           "completed",
+				ReplyTruncated:   true,
+				PromptReplyMeta: &acp.PromptReplyMeta{
+					ReplyInterim: true, ReplyWatchIDs: []string{"wake", "other"},
+				},
 				Hop:                  2,
 				Summary:              "answer",
 				TaskID:               "task",
