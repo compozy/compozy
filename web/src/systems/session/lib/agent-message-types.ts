@@ -1,0 +1,96 @@
+// The shared contract of the agent message index, the marks in the transcript and the messages drawer.
+// `agent-message-index.ts` builds these values. The row classes and the item keys are in its header.
+
+import type { SessionReplyOutcome } from "./session-message-payload";
+import type { SessionReplyPeer } from "./session-message-replies";
+
+export type AgentMessageVerb = "asks" | "answers" | "tells";
+
+/** `answer` is text of this session that the daemon sent back to a waiting session. */
+export type AgentMessageSource = "received" | "sent" | "reply" | "answer" | "steer";
+
+/** The part of a thread message that the index reads. */
+export interface AgentMessageSourceMessage {
+  id: string;
+  role?: string;
+  content?: unknown;
+  metadata?: unknown;
+}
+
+/** One row of the transcript: thread message ID and row ID. Row IDs alone can repeat in a session. */
+export type TranscriptRowKey = string & { readonly __brand: "TranscriptRowKey" };
+export function transcriptRowKey(threadMessageId: string, rowId: string | null): TranscriptRowKey;
+
+/** What the index needs to know about a row. The table in "Row classes" gives the class of each row. */
+export type AgentMessageRow =
+  | { rowId: string | null; class: "message" }
+  | { rowId: string | null; class: "own-text" }
+  | { rowId: string | null; class: "ends-mark" }
+  | { rowId: string | null; class: "neutral" };
+
+export interface AgentMessageItem {
+  /** From the authored message ID, the peer and the direction. See "Item keys". */
+  key: string;
+  source: AgentMessageSource;
+  /** `in`: the other side wrote it. `out`: this session wrote it. */
+  direction: "in" | "out";
+  verb: AgentMessageVerb;
+  /** One peer, or several when one answer went to several sessions. */
+  peers: readonly AgentMessagePeer[];
+  timestampMs: number | null;
+  row: TranscriptRowKey;
+  /** Recorded questions, by item key. Empty when none is recorded or loaded. */
+  answers: readonly string[];
+  /** Null when nothing is recorded about a reply. */
+  wait: "open" | SessionReplyOutcome | null;
+  /** This reply or answer is not the last one for its question. */
+  interim: boolean;
+  /** The receiving agent is paused and has not answered. */
+  held: boolean;
+  send: "sending" | "sent" | "failed" | null;
+}
+
+export interface AgentMessagePeer extends SessionReplyPeer {
+  workspaceId: string;
+  agentName: string | null;
+  titleAtSend: string | null;
+}
+
+/** A line of the main conversation. */
+export interface AgentMessageMoment {
+  row: TranscriptRowKey;
+  writer: "operator" | "agent";
+}
+
+/** What the transcript draws. */
+export interface AgentMessageMark {
+  anchor: TranscriptRowKey;
+  /** The messages behind the mark, one or more. The number counts them. */
+  itemKeys: readonly string[];
+}
+
+/** What the drawer draws, in order. */
+export interface AgentMessageSection {
+  /** Null for the first section when no line of the conversation comes before it. */
+  moment: AgentMessageMoment | null;
+  /** Hidden messages, the opening message and the answers of this session. */
+  items: readonly AgentMessageItem[];
+}
+
+export interface AgentMessageIndex {
+  marks: readonly AgentMessageMark[];
+  sections: readonly AgentMessageSection[];
+  markByAnchor: ReadonlyMap<TranscriptRowKey, AgentMessageMark>;
+  /** Rows that draw nothing. The anchor of a mark is not in this set. */
+  hidden: ReadonlySet<TranscriptRowKey>;
+  /** Absent for the opening message and for answers, because no mark hides them. */
+  markOfItem: ReadonlyMap<string, AgentMessageMark>;
+  itemByKey: ReadonlyMap<string, AgentMessageItem>;
+}
+
+export interface AgentMessageIndexOptions {
+  /** The first loaded message is the first message of the session. */
+  startLoaded: boolean;
+  /** The rows that the transcript draws for a message, in order. The transcript supplies it. */
+  rowsOf: (message: AgentMessageSourceMessage) => readonly AgentMessageRow[];
+}

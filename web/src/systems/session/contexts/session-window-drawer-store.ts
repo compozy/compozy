@@ -55,25 +55,45 @@ interface SubagentDrawerSelection {
   computerId?: ComputerId;
 }
 
+/** Where the messages drawer opens. */
+export interface MessagesDrawerTarget {
+  /** An item, never a mark: marks change when older history loads. */
+  itemKey: string;
+  /** Set by a press on a face, a quote, a find result or "See the talk". */
+  ring: boolean;
+}
+
+interface MessagesDrawerState {
+  target: MessagesDrawerTarget | null;
+  /** The item on screen, which lights its mark. The target until the reader scrolls. */
+  visibleKey: string | null;
+  width: number;
+}
+
 type Context = {
   selected: SubagentDrawerSelection | null;
+  messages: MessagesDrawerState;
   side: SessionSidePanelState;
   width: number;
   returnFocus: HTMLElement | null;
 };
 
+const withoutMessages = (messages: MessagesDrawerState): MessagesDrawerState =>
+  messages.target === null ? messages : { ...messages, target: null, visibleKey: null };
+
 const withSide = (context: Context, side: SessionSidePanelState): Context =>
   side === context.side ? context : { ...context, side };
 
 /**
- * The session window's one drawer (`_uiux.md` Component plan): a subagent transcript or the side
- * chat panel, never both. Exclusivity lives in these transitions only — opening one closes the
- * other — so neither drawer coordinates the other. A subagent of a side chat opens inside the side
+ * The session window's one drawer (`_uiux.md` Component plan): a subagent transcript, the side
+ * chat panel or the agent messages, never two. Exclusivity lives in these transitions only —
+ * opening one closes the others — so no drawer coordinates another. A subagent of a side chat opens inside the side
  * panel instead (`sideDrillIn`, S5), so the side panel stays open.
  */
 export const sessionWindowDrawerLogic = createStoreLogic({
   context: {
     selected: null,
+    messages: { target: null, visibleKey: null, width: 540 },
     side: SESSION_SIDE_PANEL_INITIAL,
     width: 480,
     returnFocus: null,
@@ -90,6 +110,7 @@ export const sessionWindowDrawerLogic = createStoreLogic({
     ) => ({
       ...context,
       selected: computerId ? { subagent, workspaceId, computerId } : { subagent, workspaceId },
+      messages: withoutMessages(context.messages),
       side: { ...context.side, open: false },
       returnFocus: context.selected ? context.returnFocus : trigger,
     }),
@@ -98,10 +119,34 @@ export const sessionWindowDrawerLogic = createStoreLogic({
       ...context,
       width: Math.max(360, Math.min(800, event.width)),
     }),
+    messagesShown: (context, event: MessagesDrawerTarget) => ({
+      ...context,
+      selected: null,
+      side: { ...context.side, open: false, renamingId: null },
+      messages: {
+        ...context.messages,
+        target: { itemKey: event.itemKey, ring: event.ring },
+        visibleKey: event.itemKey,
+      },
+    }),
+    /** The reader scrolled the open drawer to `itemKey`. */
+    messagesViewed: (context, event: { itemKey: string }) =>
+      context.messages.target === null || context.messages.visibleKey === event.itemKey
+        ? context
+        : { ...context, messages: { ...context.messages, visibleKey: event.itemKey } },
+    messagesHidden: context => ({ ...context, messages: withoutMessages(context.messages) }),
+    messagesResized: (context, event: { width: number }) => ({
+      ...context,
+      messages: {
+        ...context.messages,
+        width: Math.max(420, Math.min(760, event.width)),
+      },
+    }),
     /** Shows the side panel on `view`, or on the view it kept while hidden. */
     sideShown: (context, event: { view?: SessionSideView; seenRevision?: number }) => ({
       ...context,
       selected: null,
+      messages: withoutMessages(context.messages),
       side: event.view
         ? showSideView(context.side, event.view, event.seenRevision)
         : { ...context.side, open: true },
@@ -114,13 +159,18 @@ export const sessionWindowDrawerLogic = createStoreLogic({
     sideDraftOpened: (context, event: { draftId: string; text?: string }) => ({
       ...context,
       selected: null,
+      messages: withoutMessages(context.messages),
       side: openSideDraft(context.side, event.draftId, event.text),
     }),
     /** A draft whose open failed after its window closed: shown unless a drawer is in use. */
     sideDraftRestored: (context, event: { draft: SessionSideDraft }) =>
       withSide(
         context,
-        restoreSideDraft(context.side, event.draft, context.selected === null && !context.side.open)
+        restoreSideDraft(
+          context.side,
+          event.draft,
+          context.selected === null && context.messages.target === null && !context.side.open
+        )
       ),
     sideDraftEdited: (
       context,
@@ -202,6 +252,7 @@ export const sessionWindowDrawerLogic = createStoreLogic({
     sideDrillInOpened: (context, event: { sideId: string; subagent: SubagentView }) => ({
       ...context,
       selected: null,
+      messages: withoutMessages(context.messages),
       side: { ...context.side, open: true, drillIn: { ...event } },
     }),
     sideDrillInClosed: context => withSide(context, { ...context.side, drillIn: null }),
@@ -234,7 +285,8 @@ export type SessionWindowDrawerContext = ReturnType<
 /** Which drawer the window shows: at most one. */
 export function sessionWindowDrawerKind(
   context: SessionWindowDrawerContext
-): "subagent" | "side" | "none" {
+): "subagent" | "side" | "messages" | "none" {
   if (context.selected !== null) return "subagent";
+  if (context.messages.target !== null) return "messages";
   return context.side.open ? "side" : "none";
 }
