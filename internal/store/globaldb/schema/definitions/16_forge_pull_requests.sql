@@ -28,3 +28,22 @@ CREATE TABLE forge_pull_requests (
  origin_observation TEXT CHECK (origin_observation IS NULL OR json_valid(origin_observation)),
  PRIMARY KEY (workspace_id, repo_key, branch)
 );
+
+-- Keep the observation until the last case batch commits. A later refresh can replace the forge row.
+CREATE TABLE case_pull_request_pending (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    workspace_id TEXT NOT NULL,
+    repo_key TEXT NOT NULL,
+    branch TEXT NOT NULL,
+    origin_only INTEGER NOT NULL,
+    canonical_origin TEXT NOT NULL,
+    pr_number INTEGER,
+    url TEXT NOT NULL,
+    title TEXT NOT NULL,
+    state TEXT NOT NULL,
+    observed_at TEXT,
+    recorded_at TEXT NOT NULL,
+    FOREIGN KEY (workspace_id, repo_key, branch)
+        REFERENCES forge_pull_requests(workspace_id, repo_key, branch) ON DELETE CASCADE
+);
+CREATE INDEX idx_case_pull_request_pending_source ON case_pull_request_pending(workspace_id, repo_key, branch);

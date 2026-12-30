@@ -69,22 +69,24 @@ func (q *Queries) CaseFactCount(ctx context.Context, id string) (int64, error) {
 	return count, err
 }
 
-const casePullRequestAttemptCovered = `-- name: CasePullRequestAttemptCovered :one
-SELECT EXISTS (SELECT 1 FROM case_facts INDEXED BY idx_case_facts_attempt WHERE attempt_id = ? AND url = ? AND at = ?
- AND kind = 'outcome' AND outcome_kind = 'pull_request')
+const casePullRequestPending = `-- name: CasePullRequestPending :one
+SELECT EXISTS (SELECT 1 FROM case_pull_request_pending WHERE seq = ?)
 `
 
-type CasePullRequestAttemptCoveredParams struct {
-	AttemptID sql.NullString `json:"attempt_id"`
-	Url       string         `json:"url"`
-	At        string         `json:"at"`
-}
-
-func (q *Queries) CasePullRequestAttemptCovered(ctx context.Context, arg CasePullRequestAttemptCoveredParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, casePullRequestAttemptCovered, arg.AttemptID, arg.Url, arg.At)
+func (q *Queries) CasePullRequestPending(ctx context.Context, seq int64) (bool, error) {
+	row := q.db.QueryRowContext(ctx, casePullRequestPending, seq)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const completeCasePullRequest = `-- name: CompleteCasePullRequest :exec
+DELETE FROM case_pull_request_pending WHERE seq = ?
+`
+
+func (q *Queries) CompleteCasePullRequest(ctx context.Context, seq int64) error {
+	_, err := q.db.ExecContext(ctx, completeCasePullRequest, seq)
+	return err
 }
 
 const deleteCasesByWorkspace = `-- name: DeleteCasesByWorkspace :exec
@@ -415,9 +417,58 @@ func (q *Queries) GetCasePullRequest(ctx context.Context, arg GetCasePullRequest
 	return i, err
 }
 
+const getCasePullRequestForReplay = `-- name: GetCasePullRequestForReplay :one
+SELECT f.workspace_id, f.repo_key, f.branch, f.provider, f.pr_number, f.title, f.pr_url, f.pr_state, f.merged, f.draft, f.head_sha, f.base_ref, f.checks_state, f.checks_passed, f.checks_failed, f.checks_pending, f.checks_failed_names, f.review_decision, f.mergeable, f.pr_updated_at, f.observed_at, f.lookup_state, f.lookup_cause, f.attempt_at, f.failure_count, f.retry_after, f.origin_observation FROM forge_pull_requests f WHERE f.workspace_id = ? AND f.repo_key = ? AND f.branch = ?
+ AND NOT EXISTS (SELECT 1 FROM case_pull_request_pending p
+  WHERE p.workspace_id = f.workspace_id AND p.repo_key = f.repo_key AND p.branch = f.branch)
+`
+
+type GetCasePullRequestForReplayParams struct {
+	WorkspaceID string `json:"workspace_id"`
+	RepoKey     string `json:"repo_key"`
+	Branch      string `json:"branch"`
+}
+
+// A concurrent save must project its earlier pending observations first.
+func (q *Queries) GetCasePullRequestForReplay(ctx context.Context, arg GetCasePullRequestForReplayParams) (ForgePullRequest, error) {
+	row := q.db.QueryRowContext(ctx, getCasePullRequestForReplay, arg.WorkspaceID, arg.RepoKey, arg.Branch)
+	var i ForgePullRequest
+	err := row.Scan(
+		&i.WorkspaceID,
+		&i.RepoKey,
+		&i.Branch,
+		&i.Provider,
+		&i.PrNumber,
+		&i.Title,
+		&i.PrUrl,
+		&i.PrState,
+		&i.Merged,
+		&i.Draft,
+		&i.HeadSha,
+		&i.BaseRef,
+		&i.ChecksState,
+		&i.ChecksPassed,
+		&i.ChecksFailed,
+		&i.ChecksPending,
+		&i.ChecksFailedNames,
+		&i.ReviewDecision,
+		&i.Mergeable,
+		&i.PrUpdatedAt,
+		&i.ObservedAt,
+		&i.LookupState,
+		&i.LookupCause,
+		&i.AttemptAt,
+		&i.FailureCount,
+		&i.RetryAfter,
+		&i.OriginObservation,
+	)
+	return i, err
+}
+
 const getCasePullRequestMember = `-- name: GetCasePullRequestMember :one
 SELECT a.id, a.started_at, CAST((
- SELECT MAX(m.session_seq) FROM case_attempts m WHERE m.session_id = a.session_id AND m.case_id = a.case_id
+ SELECT MAX(m.session_seq) FROM case_attempts m INDEXED BY idx_case_attempts_membership
+ WHERE m.session_id = a.session_id AND m.case_id = a.case_id
 ) AS INTEGER) AS through_seq
 FROM case_attempts a INDEXED BY idx_case_attempts_session_case
 WHERE a.session_id = ?1 AND a.case_id = ?2
@@ -441,6 +492,41 @@ func (q *Queries) GetCasePullRequestMember(ctx context.Context, arg GetCasePullR
 	row := q.db.QueryRowContext(ctx, getCasePullRequestMember, arg.SessionID, arg.CaseID, arg.ThroughTime)
 	var i GetCasePullRequestMemberRow
 	err := row.Scan(&i.ID, &i.StartedAt, &i.ThroughSeq)
+	return i, err
+}
+
+const getCasePullRequestObservation = `-- name: GetCasePullRequestObservation :one
+SELECT id, case_id, attempt_id, signal_id, kind, at, stated_by, outcome_kind, label, url, strength, note, author_session_id, request_key, detail FROM case_facts INDEXED BY idx_case_facts_pull_request
+WHERE case_id = ? AND kind = 'outcome' AND outcome_kind = 'pull_request' AND url = ? AND at = ?
+ORDER BY rowid DESC LIMIT 1
+`
+
+type GetCasePullRequestObservationParams struct {
+	CaseID string `json:"case_id"`
+	Url    string `json:"url"`
+	At     string `json:"at"`
+}
+
+func (q *Queries) GetCasePullRequestObservation(ctx context.Context, arg GetCasePullRequestObservationParams) (CaseFact, error) {
+	row := q.db.QueryRowContext(ctx, getCasePullRequestObservation, arg.CaseID, arg.Url, arg.At)
+	var i CaseFact
+	err := row.Scan(
+		&i.ID,
+		&i.CaseID,
+		&i.AttemptID,
+		&i.SignalID,
+		&i.Kind,
+		&i.At,
+		&i.StatedBy,
+		&i.OutcomeKind,
+		&i.Label,
+		&i.Url,
+		&i.Strength,
+		&i.Note,
+		&i.AuthorSessionID,
+		&i.RequestKey,
+		&i.Detail,
+	)
 	return i, err
 }
 
@@ -535,19 +621,20 @@ func (q *Queries) GetCaseSignal(ctx context.Context, arg GetCaseSignalParams) (C
 	return i, err
 }
 
-const getLatestCasePullRequestFact = `-- name: GetLatestCasePullRequestFact :one
-SELECT id, case_id, attempt_id, signal_id, kind, at, stated_by, outcome_kind, label, url, strength, note, author_session_id, request_key, detail FROM case_facts INDEXED BY idx_case_facts_pull_request
-WHERE case_id = ? AND kind = 'outcome' AND outcome_kind = 'pull_request' AND url = ?
-ORDER BY at DESC, rowid DESC LIMIT 1
+const getIndividualCasePullRequestFact = `-- name: GetIndividualCasePullRequestFact :one
+SELECT id, case_id, attempt_id, signal_id, kind, at, stated_by, outcome_kind, label, url, strength, note, author_session_id, request_key, detail FROM case_facts INDEXED BY idx_case_facts_attempt
+WHERE attempt_id = ? AND url = ? AND kind = 'outcome' AND outcome_kind = 'pull_request'
+ORDER BY rowid DESC LIMIT 1
 `
 
-type GetLatestCasePullRequestFactParams struct {
-	CaseID string `json:"case_id"`
-	Url    string `json:"url"`
+type GetIndividualCasePullRequestFactParams struct {
+	AttemptID sql.NullString `json:"attempt_id"`
+	Url       string         `json:"url"`
 }
 
-func (q *Queries) GetLatestCasePullRequestFact(ctx context.Context, arg GetLatestCasePullRequestFactParams) (CaseFact, error) {
-	row := q.db.QueryRowContext(ctx, getLatestCasePullRequestFact, arg.CaseID, arg.Url)
+// Before the link table, each attempt had its own history.
+func (q *Queries) GetIndividualCasePullRequestFact(ctx context.Context, arg GetIndividualCasePullRequestFactParams) (CaseFact, error) {
+	row := q.db.QueryRowContext(ctx, getIndividualCasePullRequestFact, arg.AttemptID, arg.Url)
 	var i CaseFact
 	err := row.Scan(
 		&i.ID,
@@ -570,7 +657,7 @@ func (q *Queries) GetLatestCasePullRequestFact(ctx context.Context, arg GetLates
 }
 
 const getLatestCasePullRequestLink = `-- name: GetLatestCasePullRequestLink :one
-SELECT l.fact_id, l.session_id, l.case_id, l.url, l.attempt_id, l.evidence, l.through_seq, l.origin_only FROM case_pull_request_links l
+SELECT l.fact_id, l.session_id, l.case_id, l.url, l.attempt_id, l.evidence, l.through_seq, l.origin_only FROM case_pull_request_links l INDEXED BY idx_case_pull_request_links_latest
 WHERE l.case_id = ? AND l.url = ? AND l.session_id = ?
 ORDER BY l.rowid DESC LIMIT 1
 `
@@ -856,8 +943,7 @@ func (q *Queries) InsertCaseFact(ctx context.Context, arg InsertCaseFactParams) 
 const insertCasePullRequestLink = `-- name: InsertCasePullRequestLink :exec
 INSERT INTO case_pull_request_links(fact_id, session_id, case_id, url, attempt_id, evidence, through_seq, origin_only)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT(fact_id, session_id) DO UPDATE SET through_seq = MAX(through_seq, excluded.through_seq),
- attempt_id = excluded.attempt_id, origin_only = MIN(origin_only, excluded.origin_only)
+ON CONFLICT(fact_id, session_id) DO NOTHING
 `
 
 type InsertCasePullRequestLinkParams struct {
@@ -2395,6 +2481,53 @@ func (q *Queries) ListDirtyCases(ctx context.Context, limit int64) ([]string, er
 	return items, nil
 }
 
+const listPendingCasePullRequests = `-- name: ListPendingCasePullRequests :many
+SELECT seq, workspace_id, repo_key, branch, origin_only, canonical_origin, pr_number, url, title, state, observed_at, recorded_at FROM case_pull_request_pending
+WHERE workspace_id = ? AND repo_key = ? AND branch = ? ORDER BY seq
+`
+
+type ListPendingCasePullRequestsParams struct {
+	WorkspaceID string `json:"workspace_id"`
+	RepoKey     string `json:"repo_key"`
+	Branch      string `json:"branch"`
+}
+
+func (q *Queries) ListPendingCasePullRequests(ctx context.Context, arg ListPendingCasePullRequestsParams) ([]CasePullRequestPending, error) {
+	rows, err := q.db.QueryContext(ctx, listPendingCasePullRequests, arg.WorkspaceID, arg.RepoKey, arg.Branch)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CasePullRequestPending{}
+	for rows.Next() {
+		var i CasePullRequestPending
+		if err := rows.Scan(
+			&i.Seq,
+			&i.WorkspaceID,
+			&i.RepoKey,
+			&i.Branch,
+			&i.OriginOnly,
+			&i.CanonicalOrigin,
+			&i.PrNumber,
+			&i.Url,
+			&i.Title,
+			&i.State,
+			&i.ObservedAt,
+			&i.RecordedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markCaseBackfilled = `-- name: MarkCaseBackfilled :exec
 UPDATE cases SET backfilled = 1 WHERE id = ?
 `
@@ -2429,6 +2562,43 @@ type MarkOneCaseSignalsAbsentParams struct {
 
 func (q *Queries) MarkOneCaseSignalsAbsent(ctx context.Context, arg MarkOneCaseSignalsAbsentParams) error {
 	_, err := q.db.ExecContext(ctx, markOneCaseSignalsAbsent, arg.CaseID, arg.PresentKeys)
+	return err
+}
+
+const queueCasePullRequest = `-- name: QueueCasePullRequest :exec
+INSERT INTO case_pull_request_pending (
+ workspace_id, repo_key, branch, origin_only, canonical_origin, pr_number, url, title, state, observed_at, recorded_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+`
+
+type QueueCasePullRequestParams struct {
+	WorkspaceID     string         `json:"workspace_id"`
+	RepoKey         string         `json:"repo_key"`
+	Branch          string         `json:"branch"`
+	OriginOnly      int64          `json:"origin_only"`
+	CanonicalOrigin string         `json:"canonical_origin"`
+	PrNumber        sql.NullInt64  `json:"pr_number"`
+	Url             string         `json:"url"`
+	Title           string         `json:"title"`
+	State           string         `json:"state"`
+	ObservedAt      sql.NullString `json:"observed_at"`
+	RecordedAt      string         `json:"recorded_at"`
+}
+
+func (q *Queries) QueueCasePullRequest(ctx context.Context, arg QueueCasePullRequestParams) error {
+	_, err := q.db.ExecContext(ctx, queueCasePullRequest,
+		arg.WorkspaceID,
+		arg.RepoKey,
+		arg.Branch,
+		arg.OriginOnly,
+		arg.CanonicalOrigin,
+		arg.PrNumber,
+		arg.Url,
+		arg.Title,
+		arg.State,
+		arg.ObservedAt,
+		arg.RecordedAt,
+	)
 	return err
 }
 

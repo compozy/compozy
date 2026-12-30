@@ -28,10 +28,10 @@ SELECT * FROM case_attempts WHERE case_id = ? ORDER BY started_at, id;
 -- name: ListCaseFacts :many
 SELECT * FROM case_facts WHERE case_id = ? ORDER BY at, id;
 
--- name: GetLatestCasePullRequestFact :one
+-- name: GetCasePullRequestObservation :one
 SELECT * FROM case_facts INDEXED BY idx_case_facts_pull_request
-WHERE case_id = ? AND kind = 'outcome' AND outcome_kind = 'pull_request' AND url = ?
-ORDER BY at DESC, rowid DESC LIMIT 1;
+WHERE case_id = ? AND kind = 'outcome' AND outcome_kind = 'pull_request' AND url = ? AND at = ?
+ORDER BY rowid DESC LIMIT 1;
 
 -- name: InsertCaseAttempt :exec
 INSERT INTO case_attempts (id, case_id, kind, caller_attempt_id, caller_session_id, session_id, workspace_id, profile_id, whole_session, subagent_id, report_id, proposal_index, admission_id, agent_name, role, title, prior_attempt_id, shared, last_status, started_at, ended_at)
@@ -160,7 +160,8 @@ SELECT CAST(m.case_id AS TEXT) AS case_id FROM membership m WHERE m.case_id IS N
 
 -- name: GetCasePullRequestMember :one
 SELECT a.id, a.started_at, CAST((
- SELECT MAX(m.session_seq) FROM case_attempts m WHERE m.session_id = a.session_id AND m.case_id = a.case_id
+ SELECT MAX(m.session_seq) FROM case_attempts m INDEXED BY idx_case_attempts_membership
+ WHERE m.session_id = a.session_id AND m.case_id = a.case_id
 ) AS INTEGER) AS through_seq
 FROM case_attempts a INDEXED BY idx_case_attempts_session_case
 WHERE a.session_id = sqlc.arg(session_id) AND a.case_id = sqlc.arg(case_id)
@@ -338,15 +339,14 @@ SELECT r.session_id, r.turn_id, r.created_at FROM attempt_turns t
 JOIN token_usage_receipts r ON r.session_id = t.session_id AND r.turn_id = t.turn_id;
 
 -- name: GetLatestCasePullRequestLink :one
-SELECT l.* FROM case_pull_request_links l
+SELECT l.* FROM case_pull_request_links l INDEXED BY idx_case_pull_request_links_latest
 WHERE l.case_id = ? AND l.url = ? AND l.session_id = ?
 ORDER BY l.rowid DESC LIMIT 1;
 
 -- name: InsertCasePullRequestLink :exec
 INSERT INTO case_pull_request_links(fact_id, session_id, case_id, url, attempt_id, evidence, through_seq, origin_only)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT(fact_id, session_id) DO UPDATE SET through_seq = MAX(through_seq, excluded.through_seq),
- attempt_id = excluded.attempt_id, origin_only = MIN(origin_only, excluded.origin_only);
+ON CONFLICT(fact_id, session_id) DO NOTHING;
 
 -- name: ListCasePullRequestLinks :many
 SELECT * FROM case_pull_request_links WHERE case_id = ? ORDER BY fact_id, session_id;
@@ -354,9 +354,11 @@ SELECT * FROM case_pull_request_links WHERE case_id = ? ORDER BY fact_id, sessio
 -- name: GetCaseFact :one
 SELECT * FROM case_facts WHERE id = ?;
 
--- name: CasePullRequestAttemptCovered :one
-SELECT EXISTS (SELECT 1 FROM case_facts INDEXED BY idx_case_facts_attempt WHERE attempt_id = ? AND url = ? AND at = ?
- AND kind = 'outcome' AND outcome_kind = 'pull_request');
+-- name: GetIndividualCasePullRequestFact :one
+-- Before the link table, each attempt had its own history.
+SELECT * FROM case_facts INDEXED BY idx_case_facts_attempt
+WHERE attempt_id = ? AND url = ? AND kind = 'outcome' AND outcome_kind = 'pull_request'
+ORDER BY rowid DESC LIMIT 1;
 
 -- name: GetCaseBranchSession :one
 -- An old gap names the branch and the case but has no attempt.
@@ -369,3 +371,24 @@ WHERE s.workspace_id = sqlc.arg(workspace_id) AND l.pr_number IS NULL AND (l.ses
  )
 )) AND EXISTS (SELECT 1 FROM case_attempts a WHERE a.session_id = s.id AND a.case_id = sqlc.arg(case_id))
 LIMIT 1;
+
+-- name: QueueCasePullRequest :exec
+INSERT INTO case_pull_request_pending (
+ workspace_id, repo_key, branch, origin_only, canonical_origin, pr_number, url, title, state, observed_at, recorded_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- name: ListPendingCasePullRequests :many
+SELECT * FROM case_pull_request_pending
+WHERE workspace_id = ? AND repo_key = ? AND branch = ? ORDER BY seq;
+
+-- name: CasePullRequestPending :one
+SELECT EXISTS (SELECT 1 FROM case_pull_request_pending WHERE seq = ?);
+
+-- name: CompleteCasePullRequest :exec
+DELETE FROM case_pull_request_pending WHERE seq = ?;
+
+-- name: GetCasePullRequestForReplay :one
+-- A concurrent save must project its earlier pending observations first.
+SELECT f.* FROM forge_pull_requests f WHERE f.workspace_id = ? AND f.repo_key = ? AND f.branch = ?
+ AND NOT EXISTS (SELECT 1 FROM case_pull_request_pending p
+  WHERE p.workspace_id = f.workspace_id AND p.repo_key = f.repo_key AND p.branch = f.branch);

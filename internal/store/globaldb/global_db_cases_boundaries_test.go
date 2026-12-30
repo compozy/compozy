@@ -247,6 +247,69 @@ func TestCaseLedgerBoundaries(t *testing.T) {
 		})
 	}
 
+	t.Run("Should keep independent observation times for branch and origin sessions", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, workspace, parent, at := subagentFixture(t)
+		id := seedCaseLifecycleAttempt(t, db, workspace, parent, at, true)
+		registerSubagentSession(t, db, workspace, "numbered", "", "", at)
+		if err := db.Cases().queries.InsertCaseAttempt(ctx, sqlcgen.InsertCaseAttemptParams{
+			ID: "origin", CaseID: id, Kind: "pick", SessionID: "numbered", ProfileID: store.DefaultProfileID,
+			WorkspaceID: workspace, StartedAt: store.FormatTimestamp(at),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		const repo = "github.com/example/project"
+		if err := db.SaveSessionWorkLink(ctx, store.SessionWorkLink{
+			WorkspaceID: workspace, SessionID: "numbered", Repository: repo, Branch: "delivery",
+			PRNumber: 42, Provenance: "user",
+		}, false); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.DB().ExecContext(ctx, "UPDATE sessions SET branch='delivery' WHERE id=?", parent); err != nil {
+			t.Fatal(err)
+		}
+		save := func(origin bool, state string, observed time.Time) {
+			t.Helper()
+			if err := db.Worktrees.SavePullRequest(ctx, worktree.PullRequestEntry{
+				Key: worktree.PullRequestKey{
+					WorkspaceID: workspace, RepoKey: repo, Branch: "delivery", OriginOnly: origin,
+				},
+				LookupState: "ok", Facts: &worktree.ForgeStatus{
+					PRURL: "https://github.com/example/project/pull/42", PRNumber: new(42), PRState: &state,
+					FetchedAt: &observed,
+				},
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		early, late := at.Add(time.Hour), at.Add(2*time.Hour)
+		save(false, "merged", late)
+		save(true, "open", early)
+		maintainCaseLedger(t, db)
+		snapshot, err := db.Cases().Load(ctx, id)
+		if err != nil || len(snapshot.Outcomes) != 2 {
+			t.Fatalf("independent observations = %+v, error = %v", snapshot.Outcomes, err)
+		}
+		first, second := snapshot.Outcomes[0], snapshot.Outcomes[1]
+		if first.AttemptID != "origin" || first.At != store.FormatTimestamp(early) || first.Artifact == nil ||
+			first.Artifact.State != "open" || second.AttemptID == "origin" || second.At != store.FormatTimestamp(late) ||
+			second.Artifact == nil || second.Artifact.State != "merged" {
+			t.Fatalf("unexpected observations %+v", snapshot.Outcomes)
+		}
+		save(true, "merged", late)
+		maintainCaseLedger(t, db)
+		snapshot, err = db.Cases().Load(ctx, id)
+		if err != nil || len(snapshot.Outcomes) != 3 {
+			t.Fatalf("shared observations = %+v, error = %v", snapshot.Outcomes, err)
+		}
+		var count int
+		if err := db.readDB.QueryRowContext(ctx,
+			"SELECT COUNT(*) FROM case_facts WHERE outcome_kind='pull_request'",
+		).Scan(&count); err != nil || count != 2 {
+			t.Fatalf("fact count = %d, error = %v", count, err)
+		}
+	})
 	t.Run("Should share a pull request fact without changing which attempts saw it", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -285,6 +348,7 @@ func TestCaseLedgerBoundaries(t *testing.T) {
 		}
 		// The attempt arrived late with a start time that precedes the first observation.
 		add("backdated", parent)
+		maintainCaseLedger(t, db)
 		snapshot, err := db.Cases().Load(ctx, id)
 		if err != nil || len(snapshot.Outcomes) != 2 {
 			t.Fatalf("initial outcomes = %+v, error = %v", snapshot.Outcomes, err)

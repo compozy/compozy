@@ -142,8 +142,19 @@ func applyCaseFacts(
 	if err != nil {
 		return err
 	}
+	// Individual events precede a repair of the same observation, irrespective of their random IDs.
+	var grouped []cases.OutcomeRecord
+	flush := func() {
+		for _, outcome := range grouped {
+			history.append(snapshot, outcome)
+		}
+		grouped = grouped[:0]
+	}
 	for index := range facts {
 		fact := &facts[index]
+		if len(grouped) > 0 && grouped[0].At != fact.At {
+			flush()
+		}
 		switch fact.Kind {
 		case caseFactJournalCleared:
 			applyCaseJournalGap(snapshot, fact)
@@ -160,7 +171,11 @@ func applyCaseFacts(
 				return err
 			}
 			outcome.Retired = retired[fact.ID]
-			history.append(snapshot, outcome)
+			if len(history.links[fact.ID]) > 0 {
+				grouped = append(grouped, outcome)
+			} else {
+				history.append(snapshot, outcome)
+			}
 		case caseFactSignalSeen:
 			snapshot.Sightings = append(
 				snapshot.Sightings,
@@ -172,6 +187,7 @@ func applyCaseFacts(
 			}
 		}
 	}
+	flush()
 	return nil
 }
 

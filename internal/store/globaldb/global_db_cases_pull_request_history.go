@@ -1,33 +1,43 @@
 package globaldb
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json/v2"
+	"slices"
+	"sort"
 
 	"github.com/compozy/compozy/internal/cases"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
 type casePullRequestHistory struct {
-	links   map[string][]sqlcgen.CasePullRequestLink
-	members map[string][]*sqlcgen.CaseAttempt
-	details map[string]casePullRequestDetail
-	last    map[casePullRequestAttempt]casePullRequestVersion
+	links    map[string][]sqlcgen.CasePullRequestLink
+	members  map[string][]*sqlcgen.CaseAttempt
+	details  map[string]casePullRequestDetail
+	last     map[casePullRequestAttempt]casePullRequestVersion
+	previous map[casePullRequestSession]casePullRequestCoverage
 }
 
 type casePullRequestAttempt struct{ url, attemptID string }
 type casePullRequestVersion struct{ title, state string }
+type casePullRequestSession struct{ url, sessionID string }
+type casePullRequestCoverage struct {
+	version casePullRequestVersion
+	through int64
+}
 
 func newCasePullRequestHistory(
 	attempts []sqlcgen.CaseAttempt,
 	links []sqlcgen.CasePullRequestLink,
 ) *casePullRequestHistory {
 	h := &casePullRequestHistory{
-		links:   make(map[string][]sqlcgen.CasePullRequestLink),
-		members: make(map[string][]*sqlcgen.CaseAttempt),
-		details: make(map[string]casePullRequestDetail),
-		last:    make(map[casePullRequestAttempt]casePullRequestVersion),
+		links:    make(map[string][]sqlcgen.CasePullRequestLink),
+		members:  make(map[string][]*sqlcgen.CaseAttempt),
+		details:  make(map[string]casePullRequestDetail),
+		last:     make(map[casePullRequestAttempt]casePullRequestVersion),
+		previous: make(map[casePullRequestSession]casePullRequestCoverage),
 	}
 	for _, link := range links {
 		h.links[link.FactID] = append(h.links[link.FactID], link)
@@ -36,6 +46,11 @@ func newCasePullRequestHistory(
 		for i := range attempts {
 			a := &attempts[i]
 			h.members[a.SessionID] = append(h.members[a.SessionID], a)
+		}
+		for _, members := range h.members {
+			slices.SortStableFunc(members, func(a, b *sqlcgen.CaseAttempt) int {
+				return cmp.Compare(a.SessionSeq, b.SessionSeq)
+			})
 		}
 	}
 	return h
@@ -69,7 +84,7 @@ func caseOutcomeRecord(
 
 // Expand only the attempts that belonged to each session when the fact was recorded.
 func (h *casePullRequestHistory) append(snapshot *cases.Snapshot, o cases.OutcomeRecord) {
-	if o.Kind != caseKindPullRequest || o.Artifact == nil {
+	if len(h.links) == 0 || o.Kind != caseKindPullRequest || o.Artifact == nil {
 		snapshot.Outcomes = append(snapshot.Outcomes, o)
 		return
 	}
@@ -81,7 +96,23 @@ func (h *casePullRequestHistory) append(snapshot *cases.Snapshot, o cases.Outcom
 		return
 	}
 	for _, link := range links {
-		for _, a := range h.members[link.SessionID] {
+		members := h.members[link.SessionID]
+		session := casePullRequestSession{o.URL, link.SessionID}
+		// A repeated branch state only adds the attempts since the previous observation.
+		// A numbered observation also has a start-time cutoff, so its prefix can be incomplete.
+		if prior, ok := h.previous[session]; ok && prior.version == version {
+			start := sort.Search(len(members), func(i int) bool { return members[i].SessionSeq > prior.through })
+			members = members[start:]
+		}
+		if link.OriginOnly == 0 {
+			h.previous[session] = casePullRequestCoverage{version, link.ThroughSeq}
+		} else {
+			delete(h.previous, session)
+		}
+		for _, a := range members {
+			if a.SessionSeq > link.ThroughSeq {
+				break
+			}
 			if !coversCaseAttempt(&link, a, o.At) {
 				continue
 			}

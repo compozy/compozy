@@ -288,15 +288,17 @@ func (b *caseBackfill) pullRequests(ctx context.Context) error {
 		return fmt.Errorf("list pull requests for case backfill: %w", err)
 	}
 	for _, key := range rows {
-		targets, err := casePullRequestTargets(ctx, b.repo.readQueries, worktree.PullRequestKey{
-			WorkspaceID: key.WorkspaceID, RepoKey: key.RepoKey, Branch: key.Branch,
-		})
+		source := worktree.PullRequestKey{WorkspaceID: key.WorkspaceID, RepoKey: key.RepoKey, Branch: key.Branch}
+		if err := b.repo.projectPendingCasePullRequests(ctx, source); err != nil {
+			return err
+		}
+		targets, err := casePullRequestTargets(ctx, b.repo.readQueries, source)
 		if err != nil {
 			return err
 		}
 		after := key.WorkspaceID + "\n" + key.RepoKey + "\n" + key.Branch
 		if err := b.writeTargets(ctx, after, len(targets), func(ctx context.Context, tx *store.WriteTx, i int) error {
-			row, err := sqlcgen.New(tx).GetCasePullRequest(ctx, sqlcgen.GetCasePullRequestParams(key))
+			row, err := sqlcgen.New(tx).GetCasePullRequestForReplay(ctx, sqlcgen.GetCasePullRequestForReplayParams(key))
 			if errors.Is(err, sql.ErrNoRows) {
 				return nil
 			}

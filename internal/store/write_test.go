@@ -216,6 +216,46 @@ func TestBackgroundWrites(t *testing.T) {
 		}
 	})
 
+	t.Run("Should pass a reserved grant to the next waiter when cancellation wins", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		canceled, cancel := context.WithCancel(ctx)
+		defer cancel()
+		admission := &writeAdmission{busy: true}
+		result := make(chan error, 1)
+		go func() {
+			release, err := admission.acquire(canceled, false)
+			if err == nil {
+				release()
+			}
+			result <- err
+		}()
+		waitForWriteCondition(t, func() bool {
+			admission.mu.Lock()
+			defer admission.mu.Unlock()
+			return len(admission.interactive) == 1
+		})
+		// Hold the lock so the canceled waiter cannot remove itself before the owner grants it the slot.
+		admission.mu.Lock()
+		next := make(chan struct{})
+		admission.interactive = append(admission.interactive, next)
+		cancel()
+		admission.grantNext()
+		admission.mu.Unlock()
+		if err := <-result; !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled grant = %v", err)
+		}
+		select {
+		case <-next:
+			admission.release()
+		default:
+			t.Fatal("the canceled owner stranded the next waiter")
+		}
+		if admission.busy {
+			t.Fatal("the last release left the writer reserved")
+		}
+	})
+
 	for _, priority := range []string{"maintenance", "interactive", "background"} {
 		t.Run("Should admit "+priority+" writers in arrival order across cancellation", func(t *testing.T) {
 			t.Parallel()

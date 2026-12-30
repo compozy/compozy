@@ -88,11 +88,11 @@ func (g *WorktreeRepo) saveOriginObservation(ctx context.Context, entry worktree
 					entry.Facts = prior[0].Facts
 				}
 			}
-			return writeOriginObservation(ctx, tx, entry)
+			return writeOriginObservation(ctx, tx, entry, g.now())
 		},
 	)
 	if err == nil {
-		g.recordCasePullRequest(ctx, entry)
+		g.recordCasePullRequest(ctx, entry.Key)
 	}
 	return err
 }
@@ -101,6 +101,7 @@ func writeOriginObservation(
 	ctx context.Context,
 	tx *store.WriteTx,
 	entry worktree.PullRequestEntry,
+	now time.Time,
 ) error {
 	o := originObservation{
 		LookupState: entry.LookupState, LookupCause: entry.LookupCause, AttemptAt: entry.AttemptAt,
@@ -128,7 +129,7 @@ func writeOriginObservation(
 	}); err != nil {
 		return fmt.Errorf("store: upsert origin observation: %w", err)
 	}
-	return nil
+	return queueCasePullRequest(ctx, sqlcgen.New(tx), entry, now)
 }
 
 func pullRequestKeyInput(key worktree.PullRequestKey) map[string]string {
@@ -194,7 +195,8 @@ func preserveLinkedOrigin(
 	ctx context.Context,
 	tx *store.WriteTx,
 	key worktree.PullRequestKey,
-) (worktree.PullRequestEntry, error) {
+	now time.Time,
+) error {
 	candidates, err := linkedOriginCandidates(
 		ctx,
 		sqlcgen.New(tx),
@@ -202,7 +204,7 @@ func preserveLinkedOrigin(
 		false,
 	)
 	if err != nil || len(candidates) == 0 {
-		return worktree.PullRequestEntry{}, err
+		return err
 	}
-	return candidates[0], writeOriginObservation(ctx, tx, candidates[0])
+	return writeOriginObservation(ctx, tx, candidates[0], now)
 }

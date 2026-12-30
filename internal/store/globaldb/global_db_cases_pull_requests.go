@@ -1,6 +1,7 @@
 package globaldb
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json/v2"
@@ -53,6 +54,7 @@ func casePullRequestRef(facts *worktree.ForgeStatus) string {
 // A session can contribute thousands of attempts to the same case.
 type casePullRequestTarget struct {
 	caseID, sessionID string
+	repairAttemptID   string
 }
 
 func casePullRequestTargets(
@@ -77,39 +79,6 @@ func casePullRequestTargets(
 		}
 	}
 	return targets, nil
-}
-
-// The forge row commits first. Recovery can repeat an interrupted projection.
-func (g *WorktreeRepo) recordCasePullRequest(ctx context.Context, entry worktree.PullRequestEntry) {
-	if entry.Facts == nil || entry.Facts.PRURL == "" {
-		return
-	}
-	now := g.now()
-	targets, err := casePullRequestTargets(ctx, g.readQueries, entry.Key)
-	if err == nil && len(targets) > 0 {
-		err = writeCaseBatches(
-			ctx,
-			len(targets),
-			func(ctx context.Context, batch func(context.Context, *store.WriteTx) (bool, error)) error {
-				return store.ExecuteWriteOperation(
-					ctx,
-					g.db,
-					"record case pull request",
-					func(ctx context.Context, tx *store.WriteTx) error {
-						_, err := batch(ctx, tx)
-						return err
-					},
-				)
-			},
-			func(ctx context.Context, tx *store.WriteTx, i int) error {
-				targets[i].record(ctx, tx, entry, now)
-				return nil
-			},
-		)
-	}
-	if err != nil {
-		warnCaseRead(ctx, "case ledger write failed", "transition", caseKindPullRequest, "error", err)
-	}
 }
 
 func (target casePullRequestTarget) record(
@@ -175,7 +144,7 @@ func (target casePullRequestTarget) record(
 		Evidence: session.Evidence, ThroughSeq: member.ThroughSeq, OriginOnly: boolInt64(entry.Key.OriginOnly),
 	}
 	return key, key.savepoint(ctx, exec, &target.caseID, at, func() error {
-		return writeCasePullRequest(ctx, q, link, facts, at)
+		return writeCasePullRequest(ctx, q, link, facts, at, target.repairAttemptID)
 	})
 }
 
@@ -233,32 +202,28 @@ func writeCasePullRequest(
 	link sqlcgen.InsertCasePullRequestLinkParams,
 	facts *worktree.ForgeStatus,
 	at time.Time,
+	repairAttemptID string,
 ) error {
 	state, strength := casePullRequestState(facts)
 	stamp := store.FormatTimestamp(at)
-	previous, err := q.GetLatestCasePullRequestFact(
-		ctx,
-		sqlcgen.GetLatestCasePullRequestFactParams{CaseID: link.CaseID, Url: link.Url},
-	)
+	seen, err := casePullRequestSeen(ctx, q, link, facts, state, stamp, repairAttemptID)
+	if err != nil || seen {
+		return err
+	}
+	// Branch and origin observations can reach different sessions of one case in either order.
+	observation, err := q.GetCasePullRequestObservation(ctx, sqlcgen.GetCasePullRequestObservationParams{
+		CaseID: link.CaseID, Url: link.Url, At: stamp,
+	})
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	if err == nil {
-		if facts.FetchedAt != nil && previous.At > stamp {
-			return nil
-		}
-		var prior casePullRequestDetail
-		if err := json.Unmarshal([]byte(previous.Detail), &prior); err != nil {
+	if err == nil && observation.Label == facts.Title {
+		var detail casePullRequestDetail
+		if err := json.Unmarshal([]byte(observation.Detail), &detail); err != nil {
 			return err
 		}
-		if previous.Label == facts.Title && prior.Artifact != nil && prior.Artifact.State == state {
-			seen, err := casePullRequestSeen(ctx, q, link, previous, prior)
-			if err != nil || seen {
-				return err
-			}
-			if previous.At == stamp && prior.Grouped {
-				link.FactID = previous.ID
-			}
+		if detail.Grouped && detail.Artifact != nil && detail.Artifact.State == state {
+			link.FactID = observation.ID
 		}
 	}
 	if link.FactID == "" {
@@ -301,41 +266,55 @@ func writeCasePullRequest(
 	return q.MarkCaseDirty(ctx, sqlcgen.MarkCaseDirtyParams{ID: link.CaseID, UpdatedAt: stamp})
 }
 
+// Only an observation that reached this session can suppress its next update.
 func casePullRequestSeen(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	link sqlcgen.InsertCasePullRequestLinkParams,
-	previous sqlcgen.CaseFact,
-	current casePullRequestDetail,
+	facts *worktree.ForgeStatus,
+	state, stamp, repairAttemptID string,
 ) (bool, error) {
 	last, err := q.GetLatestCasePullRequestLink(
 		ctx,
 		sqlcgen.GetLatestCasePullRequestLinkParams{CaseID: link.CaseID, SessionID: link.SessionID, Url: link.Url},
 	)
-	if errors.Is(err, sql.ErrNoRows) {
-		if current.Grouped {
+	var prior sqlcgen.CaseFact
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		// A legacy marker can belong to an older attempt whose sibling was written successfully.
+		id := cmp.Or(repairAttemptID, link.AttemptID)
+		prior, err = q.GetIndividualCasePullRequestFact(ctx, sqlcgen.GetIndividualCasePullRequestFactParams{
+			AttemptID: sql.NullString{String: id, Valid: true}, Url: link.Url,
+		})
+		if errors.Is(err, sql.ErrNoRows) {
 			return false, nil
 		}
-		return q.CasePullRequestAttemptCovered(ctx, sqlcgen.CasePullRequestAttemptCoveredParams{
-			AttemptID: sql.NullString{String: link.AttemptID, Valid: true}, Url: link.Url, At: previous.At,
-		})
-	}
-	if err != nil || last.ThroughSeq != link.ThroughSeq || last.AttemptID != link.AttemptID ||
-		last.OriginOnly > link.OriginOnly {
+	case err != nil:
 		return false, err
+	default:
+		prior, err = q.GetCaseFact(ctx, last.FactID)
 	}
-	if last.FactID == previous.ID {
-		return true, nil
-	}
-	prior, err := q.GetCaseFact(ctx, last.FactID)
 	if err != nil {
 		return false, err
 	}
-	var old casePullRequestDetail
-	if err := json.Unmarshal([]byte(prior.Detail), &old); err != nil {
+	if facts.FetchedAt != nil && prior.At > stamp {
+		return true, nil
+	}
+	if prior.Label != facts.Title {
+		return false, nil
+	}
+	// A replay must never extend a committed observation to a late, backdated attempt.
+	if last.FactID == "" || prior.At != stamp {
+		if last.ThroughSeq != link.ThroughSeq ||
+			last.FactID != "" && (last.AttemptID != link.AttemptID || last.OriginOnly > link.OriginOnly) {
+			return false, nil
+		}
+	}
+	var detail casePullRequestDetail
+	if err := json.Unmarshal([]byte(prior.Detail), &detail); err != nil {
 		return false, err
 	}
-	return prior.Label == previous.Label && old.Artifact != nil && old.Artifact.State == current.Artifact.State, nil
+	return detail.Artifact != nil && detail.Artifact.State == state, nil
 }
 
 func (r *caseRepair) pullRequest(ctx context.Context, fact *sqlcgen.CaseFact, key caseWriteKey) (bool, error) {
@@ -343,14 +322,14 @@ func (r *caseRepair) pullRequest(ctx context.Context, fact *sqlcgen.CaseFact, ke
 	if len(parts) != 3 {
 		return false, nil
 	}
-	row, err := r.q.GetCasePullRequest(
+	row, err := r.q.GetCasePullRequestForReplay(
 		ctx,
-		sqlcgen.GetCasePullRequestParams{WorkspaceID: parts[0], RepoKey: parts[1], Branch: parts[2]},
+		sqlcgen.GetCasePullRequestForReplayParams{WorkspaceID: parts[0], RepoKey: parts[1], Branch: parts[2]},
 	)
 	if err != nil {
 		return false, caseRepairSourceError(ctx, err)
 	}
-	target := casePullRequestTarget{caseID: key.caseID}
+	target := casePullRequestTarget{caseID: key.caseID, repairAttemptID: key.attemptID}
 	var attempt sqlcgen.CaseAttempt
 	if key.attemptID != "" {
 		attempt, err = r.q.GetCaseAttempt(ctx, key.attemptID)
@@ -383,9 +362,10 @@ func (r *caseRepair) pullRequest(ctx context.Context, fact *sqlcgen.CaseFact, ke
 			if id == "" {
 				id = written.attemptID
 			}
-			return r.q.CasePullRequestAttemptCovered(ctx, sqlcgen.CasePullRequestAttemptCoveredParams{
-				AttemptID: sql.NullString{String: id, Valid: true}, Url: written.prURL, At: fact.At,
+			prior, err := r.q.GetIndividualCasePullRequestFact(ctx, sqlcgen.GetIndividualCasePullRequestFactParams{
+				AttemptID: sql.NullString{String: id, Valid: true}, Url: written.prURL,
 			})
+			return prior.CaseID == key.caseID && prior.At >= fact.At, err
 		}
 		if err != nil {
 			return false, err

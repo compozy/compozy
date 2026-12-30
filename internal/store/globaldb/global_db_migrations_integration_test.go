@@ -90,9 +90,11 @@ func TestGlobalDBCaseLedgerMigration(t *testing.T) {
 			}
 			for i, id := range ids {
 				o := snapshot.Outcomes[i]
-				if o.ID != "event_"+id || o.AttemptID != id || o.At != stamp || o.URL != url || o.Label != "Delivered" ||
-					o.Evidence != "derived" || o.Artifact == nil || o.Artifact.Ref != "#42" ||
-					o.Artifact.State != "merged" {
+				if o.ID != "event_"+id || o.AttemptID != id || o.At != stamp || o.URL != url ||
+					o.Label != "Delivered" || o.Evidence != "derived" {
+					t.Fatalf("unexpected migrated event %+v", o)
+				}
+				if o.Artifact == nil || o.Artifact.Ref != "#42" || o.Artifact.State != "merged" {
 					t.Fatalf("unexpected migrated outcome %+v", o)
 				}
 			}

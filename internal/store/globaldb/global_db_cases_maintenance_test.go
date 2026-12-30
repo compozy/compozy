@@ -59,15 +59,15 @@ SELECT 'old_'||id,case_id,id,'outcome',?,'forge','pull_request','Original',?,2,
 		}
 		recorder := &statementRecorder{DBTX: db.readDB}
 		q := sqlcgen.New(recorder)
-		if _, err := q.GetLatestCasePullRequestFact(ctx, sqlcgen.GetLatestCasePullRequestFactParams{
-			CaseID: first, Url: url,
+		if _, err := q.GetCasePullRequestObservation(ctx, sqlcgen.GetCasePullRequestObservationParams{
+			CaseID: first, Url: url, At: store.FormatTimestamp(at),
 		}); err != nil {
 			t.Fatal(err)
 		}
-		plan := explainQueryPlan(t, db.readDB, recorder.query, first, url)
+		plan := explainQueryPlan(t, db.readDB, recorder.query, first, url, store.FormatTimestamp(at))
 		if !strings.Contains(plan, "SEARCH case_facts USING INDEX idx_case_facts_pull_request") ||
 			strings.Contains(plan, "TEMP B-TREE") {
-			t.Fatalf("latest observation requires a scan or sort: %s", plan)
+			t.Fatalf("observation lookup requires a scan or sort: %s", plan)
 		}
 		if _, err := q.GetCasePullRequestMember(ctx, sqlcgen.GetCasePullRequestMemberParams{
 			CaseID: first, SessionID: session, ThroughTime: store.FormatTimestamp(at),
@@ -157,6 +157,18 @@ FROM case_facts WHERE outcome_kind='pull_request'`).Scan(&facts, &links); err !=
 				len(page.OtherOutcomes),
 				err,
 			)
+		}
+		results := map[string]bool{}
+		for _, node := range page.Graph.Nodes {
+			if o := node.Outcome; o != nil {
+				if o.URL != url || o.Label != "Merged" || counts[o.AttemptID] != 3 {
+					t.Fatalf("unexpected result node %+v", node)
+				}
+				results[o.AttemptID] = true
+			}
+		}
+		if len(results) != attempts {
+			t.Fatalf("graph links %d attempts, want %d", len(results), attempts)
 		}
 		events, err := service.Events(ctx, first, cases.EventsQuery{Kinds: []string{"outcome"}, Limit: 20}, access)
 		if err != nil || events.Total != 3*attempts || events.NextCursor == "" || len(events.Events) != 20 ||

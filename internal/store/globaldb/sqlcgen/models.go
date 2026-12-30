@@ -1231,6 +1231,21 @@ type CasePullRequestLink struct {
 	OriginOnly int64  `json:"origin_only"`
 }
 
+type CasePullRequestPending struct {
+	Seq             int64          `json:"seq"`
+	WorkspaceID     string         `json:"workspace_id"`
+	RepoKey         string         `json:"repo_key"`
+	Branch          string         `json:"branch"`
+	OriginOnly      int64          `json:"origin_only"`
+	CanonicalOrigin string         `json:"canonical_origin"`
+	PrNumber        sql.NullInt64  `json:"pr_number"`
+	Url             string         `json:"url"`
+	Title           string         `json:"title"`
+	State           string         `json:"state"`
+	ObservedAt      sql.NullString `json:"observed_at"`
+	RecordedAt      string         `json:"recorded_at"`
+}
+
 type CaseSignal struct {
 	ID          string `json:"id"`
 	CaseID      string `json:"case_id"`

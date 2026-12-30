@@ -61,6 +61,117 @@ func TestCaseMissingWrites(t *testing.T) {
 		return total
 	}
 
+	for _, resume := range []string{"maintenance", "next save"} {
+		t.Run("Should retain the observation after an interrupted projection and "+resume, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			db, workspace, session, at := subagentFixture(t)
+			id := seedCaseLifecycleAttempt(t, db, workspace, session, at, true)
+			exec(t, db, "UPDATE sessions SET branch='delivery' WHERE id='parent'")
+			seen := at.Add(time.Hour)
+			entry := worktree.PullRequestEntry{
+				Key: worktree.PullRequestKey{
+					WorkspaceID: workspace,
+					RepoKey:     "github.com/example/project",
+					Branch:      "delivery",
+				},
+				LookupState: "ok",
+				Facts: &worktree.ForgeStatus{
+					PRURL: "https://github.com/example/project/pull/42", PRState: new("open"), FetchedAt: &seen,
+				},
+			}
+			commits := 0
+			fenced := store.ContextWithMutationCommitFence(ctx, func(context.Context) error {
+				commits++
+				if commits > 1 {
+					return errors.New("interrupted case projection")
+				}
+				return nil
+			})
+			if err := db.Worktrees.SavePullRequest(fenced, entry); err != nil {
+				t.Fatal(err)
+			}
+			if commits < 2 || count(t, db, id, globalDBOutcomeKey) != 0 {
+				t.Fatal("the forge row and the case observation did not commit independently")
+			}
+			path := db.Path()
+			if err := db.Close(ctx); err != nil {
+				t.Fatal(err)
+			}
+			db = openGlobalDBForTest(t, path)
+			if resume == "maintenance" {
+				maintainCaseLedger(t, db)
+				if count(t, db, id, globalDBOutcomeKey) != 1 {
+					t.Fatal("maintenance did not recover the interrupted observation")
+				}
+			}
+			merged := seen.Add(time.Hour)
+			entry.Facts.FetchedAt, entry.Facts.PRState = &merged, new("merged")
+			if err := db.Worktrees.SavePullRequest(ctx, entry); err != nil {
+				t.Fatal(err)
+			}
+			maintainCaseLedger(t, db)
+			snapshot, err := db.Cases().Load(ctx, id)
+			if err != nil || len(snapshot.Outcomes) != 2 {
+				t.Fatalf("outcomes = %+v, error = %v", snapshot.Outcomes, err)
+			}
+			for i, state := range []string{"open", "merged"} {
+				if o := snapshot.Outcomes[i]; o.Artifact == nil || o.Artifact.State != state ||
+					o.At != store.FormatTimestamp(seen.Add(time.Duration(i)*time.Hour)) {
+					t.Fatalf("unexpected recovered observation %+v", o)
+				}
+			}
+			var pending int
+			if err := db.readDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM case_pull_request_pending").
+				Scan(&pending); err != nil ||
+				pending != 0 {
+				t.Fatalf("pending = %d, error = %v", pending, err)
+			}
+		})
+	}
+
+	t.Run("Should repair an older attempt when only its sibling has a legacy fact", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, workspace, session, at := subagentFixture(t)
+		id := seedCaseLifecycleAttempt(t, db, workspace, session, at, true)
+		const url = "https://github.com/example/project/pull/42"
+		const repo = "github.com/example/project"
+		stamp := store.FormatTimestamp(at.Add(time.Hour))
+		exec(t, db, "UPDATE sessions SET branch='delivery' WHERE id='parent'")
+		// Pre-upgrade attempts have sequence zero. Only the newer one received the observation.
+		if err := db.Cases().queries.InsertCaseAttempt(ctx, sqlcgen.InsertCaseAttemptParams{
+			ID: "newer", CaseID: id, Kind: "pick", SessionID: session, ProfileID: store.DefaultProfileID,
+			StartedAt: store.FormatTimestamp(at.Add(time.Minute)),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		exec(t, db, "UPDATE case_attempts SET session_seq=0")
+		if _, err := db.DB().ExecContext(ctx, `INSERT INTO forge_pull_requests
+(workspace_id,repo_key,branch,pr_url,pr_state,title,observed_at,lookup_state)
+VALUES (?,?,'delivery',?,'merged','Done',?,'ok')`, workspace, repo, url, stamp); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.DB().ExecContext(ctx, `INSERT INTO case_facts
+(id,case_id,attempt_id,kind,at,stated_by,outcome_kind,label,url,strength,detail)
+VALUES ('old_sibling',?,'newer','outcome',?,'forge','pull_request','Done',?,2,
+'{"artifact":{"ref":"#42","state":"merged"},"evidence":"derived","rule":"session_branch"}')`, id, stamp, url); err != nil {
+			t.Fatal(err)
+		}
+		key := caseWriteKey{
+			caseID: id, transition: caseKindPullRequest, sourceID: workspace + "\n" + repo + "\ndelivery",
+			attemptID: "lifecycle-pick", prURL: url,
+		}
+		if err := recordCaseMissingWrite(ctx, db.Cases().queries, key, at.Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		maintainCaseLedger(t, db)
+		snapshot, err := db.Cases().Load(ctx, id)
+		if err != nil || len(snapshot.Gaps) != 0 || len(snapshot.Outcomes) != 2 ||
+			snapshot.Outcomes[0].ID != "old_sibling" || snapshot.Outcomes[1].AttemptID != key.attemptID {
+			t.Fatalf("outcomes = %+v, gaps = %+v, error = %v", snapshot.Outcomes, snapshot.Gaps, err)
+		}
+	})
 	t.Run("Should repair a numbered origin outcome even after a parent refresh", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
