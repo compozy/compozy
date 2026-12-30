@@ -236,9 +236,18 @@ function clarifyToolWireMessage(
   } as unknown as SessionMessage;
 }
 
-function clarifyEventWireMessage(requestId: string, question: string): SessionMessage {
+function clarifyEventWireMessage(
+  requestId: string,
+  question: string,
+  options: {
+    status?: "pending" | "resolved" | "canceled" | "timed_out";
+    id?: string;
+    answer?: Record<string, unknown>;
+  } = {}
+): SessionMessage {
+  const status = options.status ?? "pending";
   return {
-    id: `clarify:${requestId}`,
+    id: options.id ?? `clarify:${requestId}`,
     role: "assistant",
     parts: [
       {
@@ -250,7 +259,7 @@ function clarifyEventWireMessage(requestId: string, question: string): SessionMe
           request_id: requestId,
           timestamp: "2026-12-30T16:18:20.577262Z",
           raw: {
-            status: "pending",
+            status,
             at: "2026-12-30T16:18:20.577262Z",
             request: {
               request_id: requestId,
@@ -263,6 +272,7 @@ function clarifyEventWireMessage(requestId: string, question: string): SessionMe
               asked_at: "2026-12-30T16:18:20.577255Z",
               deadline: null,
             },
+            ...(options.answer ? { answer: options.answer } : {}),
           },
         },
       },
@@ -1276,5 +1286,195 @@ describe("SessionQuestionnaire", () => {
     expect(head!.className).not.toMatch(/(?:^|\s)(?:@xs:)?flex-nowrap(?:\s|$)/);
     expect(actionsGroup!.className).toContain("flex-wrap");
     expect(actionsGroup!.className).not.toMatch(/(?:^|\s)shrink-0(?:\s|$)/);
+  });
+
+  // Invariant (R4-01): Only the initial `pending` clarify event may resolve a turn by adjacency.
+  // A late terminal event (`resolved`, `canceled`, `timed_out`) for an unloaded operator question
+  // that lands beside a different agent turn must never link that agent turn.
+  it("Should hide See the talk when only a terminal clarify event for an unloaded question lands beside another agent turn (R4-01)", async () => {
+    const drawerStore = sessionWindowDrawerLogic.createStore();
+    const closedQuestionA = questionnairePendingFixture({
+      requestId: "clarify-late-a",
+      questions: [{ question: "Keep legacy retention?", choices: ["Yes", "No"] }],
+    });
+
+    for (const status of ["resolved", "canceled", "timed_out"] as const) {
+      sessionQuestionnaireStore.trigger.closed({
+        clarification: closedQuestionA,
+        closure:
+          status === "resolved"
+            ? { kind: "answered-elsewhere", answer: "Yes" }
+            : { kind: "closed" },
+        requestId: closedQuestionA.request_id,
+        sessionId: SESSION_ID,
+      });
+
+      const lateClosure = buildTalkTranscript(
+        [
+          {
+            id: "turn-prev",
+            role: "assistant",
+            parts: [{ type: "text", id: "turn-prev-text", text: "Earlier turn.", state: "done" }],
+          } as unknown as SessionMessage,
+          agentPromptWireMessage("msg-agent-b", "sess-lead", "Start turn B.", "turn-b"),
+          clarifyEventWireMessage(closedQuestionA.request_id, closedQuestionA.question, {
+            status,
+            ...(status === "resolved"
+              ? { answer: { choice: 0, choice_indices: [], text: "" } }
+              : {}),
+          }),
+          {
+            id: "turn-b",
+            role: "assistant",
+            parts: [{ type: "text", id: "turn-b-text", text: "Working on B.", state: "done" }],
+          } as unknown as SessionMessage,
+        ],
+        { startLoaded: false }
+      );
+
+      const view = renderQuestionnaire([], {
+        agentIndex: lateClosure.agentIndex,
+        drawerStore,
+        messages: lateClosure.messages,
+      });
+      await screen.findByTestId("clarification-dock");
+      expect(screen.getByTestId("clarification-dock-question")).toHaveTextContent(
+        "Keep legacy retention?"
+      );
+      expect(screen.queryByTestId("clarification-see-the-talk")).not.toBeInTheDocument();
+      view.unmount();
+    }
+  });
+
+  // Invariant (R4-02): Replayed nonblocking `compozy__clarify` tool results store the provider
+  // payload under `raw.raw_output.result.structuredContent.pending_request_id` alongside a plain
+  // text preview. The lookup must decode that stored envelope even without a synthetic clarify row.
+  it("Should match a replayed nonblocking clarify tool call through its stored structuredContent envelope with a plain preview (R4-02)", async () => {
+    const user = userEvent.setup();
+    const drawerStore = sessionWindowDrawerLogic.createStore();
+    const replayedQuestion = questionnairePendingFixture({
+      requestId: "clarify-replayed-b",
+      questions: [{ question: "Which region launches next?", choices: ["US", "EU"] }],
+    });
+
+    const preview =
+      "Question submitted. Continue independent work. If the user answers, you will receive a follow-up.";
+    const replayed = buildTalkTranscript([
+      agentPromptWireMessage("msg-agent-b", "sess-lead", "Kick off region launch B.", "turn-b"),
+      clarifyToolWireMessage("turn-b", replayedQuestion.question, {
+        state: "output-available",
+        output: {
+          type: "tool_result",
+          turn_id: "turn-b",
+          raw: {
+            content: preview,
+            raw_output: {
+              error: null,
+              result: {
+                content: [{ type: "text", text: preview }],
+                structuredContent: {
+                  choice: null,
+                  choice_indices: [],
+                  text: "",
+                  fallback: false,
+                  pending: true,
+                  pending_request_id: replayedQuestion.request_id,
+                },
+              },
+            },
+          },
+        },
+      }),
+      operatorPromptWireMessage("msg-op-later", "Also check the dashboard.", "turn-later"),
+      {
+        id: "turn-later",
+        role: "assistant",
+        parts: [{ type: "text", id: "turn-later-text", text: "Checked.", state: "done" }],
+      } as unknown as SessionMessage,
+    ]);
+    const itemB = itemOfRow(replayed.agentIndex, transcriptRowKey("msg-agent-b", null))!;
+
+    renderQuestionnaire([replayedQuestion], {
+      agentIndex: replayed.agentIndex,
+      drawerStore,
+      messages: replayed.messages,
+    });
+    const talkButton = await screen.findByTestId("clarification-see-the-talk");
+    await user.click(talkButton);
+    expect(drawerStore.getSnapshot().context.messages.target).toMatchObject({
+      itemKey: itemB.key,
+      ring: true,
+    });
+  });
+
+  // Invariant (R4-02): Free-text answer payloads in another blocking `compozy__clarify` result are
+  // opaque user text and must never match `requestId` or hijack an operator-started question.
+  it("Should ignore request IDs quoted inside a blocking clarify answer text (R4-02)", async () => {
+    const drawerStore = sessionWindowDrawerLogic.createStore();
+    const operatorQuestion = questionnairePendingFixture({
+      requestId: "clarify-op-a",
+      questions: [{ question: "Confirm production cutover?", choices: ["Yes", "No"] }],
+    });
+
+    const quotedPayload = JSON.stringify({
+      request_id: operatorQuestion.request_id,
+      pending_request_id: operatorQuestion.request_id,
+    });
+
+    for (const answerOutput of [
+      {
+        choice: null,
+        choice_indices: [],
+        text: quotedPayload,
+        fallback: false,
+      },
+      {
+        type: "tool_result",
+        turn_id: "turn-agent-c",
+        raw: {
+          content: quotedPayload,
+          raw_output: {
+            error: null,
+            result: {
+              content: [{ type: "text", text: "Clarification answered." }],
+              structuredContent: {
+                choice: null,
+                choice_indices: [],
+                text: quotedPayload,
+                fallback: false,
+              },
+            },
+          },
+        },
+      },
+    ]) {
+      const hijacked = buildTalkTranscript([
+        operatorPromptWireMessage("msg-op-a", "Run the cutover checklist.", "turn-op-a"),
+        ...clarifyTurnWireMessages(
+          "turn-op-a",
+          operatorQuestion.request_id,
+          operatorQuestion.question
+        ),
+        agentPromptWireMessage(
+          "msg-agent-c",
+          "sess-lead",
+          "Ask about a separate topic.",
+          "turn-agent-c"
+        ),
+        clarifyToolWireMessage("turn-agent-c", "Paste JSON note", {
+          state: "output-available",
+          output: answerOutput,
+        }),
+      ]);
+
+      const view = renderQuestionnaire([operatorQuestion], {
+        agentIndex: hijacked.agentIndex,
+        drawerStore,
+        messages: hijacked.messages,
+      });
+      await screen.findByTestId("clarification-dock");
+      expect(screen.queryByTestId("clarification-see-the-talk")).not.toBeInTheDocument();
+      view.unmount();
+    }
   });
 });
