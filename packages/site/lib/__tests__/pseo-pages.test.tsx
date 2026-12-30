@@ -23,6 +23,7 @@ import {
   BUILTIN_PROVIDER_INTEGRATIONS,
 } from "@/components/landing/provider-data";
 import { contentRoot } from "@/lib/content-test-utils";
+import { SOFTWARE_ID } from "@/lib/seo/schema-ids";
 import { canonicalPath } from "@/lib/site-config";
 import { siteLocales, sitePath } from "@/lib/site-locale";
 
@@ -60,6 +61,8 @@ const NEW_USE_CASE_SLUGS = [
   "multi-machine-remote-agents",
 ] as const;
 
+type GraphNode = Record<string, unknown>;
+
 function expectSingleH1AndOrderedHeadings(): void {
   const h1s = screen.getAllByRole("heading", { level: 1 });
   expect(h1s).toHaveLength(1);
@@ -70,6 +73,22 @@ function expectSingleH1AndOrderedHeadings(): void {
   );
   const jumps = levels.filter((level, index) => index > 0 && level - levels[index - 1]! > 1);
   expect(jumps).toEqual([]);
+}
+
+function parseJsonLdGraph(container: HTMLElement): GraphNode[] {
+  const scripts = Array.from(container.querySelectorAll('script[type="application/ld+json"]'));
+  expect(scripts).toHaveLength(1);
+  const parsed = JSON.parse(scripts[0]?.textContent ?? "{}") as {
+    "@context"?: string;
+    "@graph"?: GraphNode[];
+  };
+  expect(parsed["@context"]).toBe("https://schema.org");
+  expect(Array.isArray(parsed["@graph"])).toBe(true);
+  return parsed["@graph"] ?? [];
+}
+
+function findNode(graph: readonly GraphNode[], type: string): GraphNode | undefined {
+  return graph.find(node => node["@type"] === type);
 }
 
 function titleText(title: unknown): string {
@@ -115,32 +134,45 @@ describe("pSEO hub and spoke pages", () => {
     );
   });
 
-  it.each(siteLocales)("renders Integrations hub cleanly in %s", async (locale: Locale) => {
-    const metadata = await generateIntegrationsMetadata({
-      params: Promise.resolve({ locale }),
-    });
-    const resolvedTitle = titleText(metadata.title);
-    expect(resolvedTitle.length).toBeGreaterThan(20);
-    expect(resolvedTitle.length).toBeLessThanOrEqual(60);
-    expect(resolvedTitle.match(/CompozyOS/g)?.length ?? 0).toBeLessThanOrEqual(1);
-    expect(metadata.description?.length).toBeGreaterThanOrEqual(90);
-    expect(metadata.description?.length).toBeLessThanOrEqual(160);
-    expect(metadata.alternates?.canonical).toBe(sitePath(canonicalPath("/integrations"), locale));
-    expect(metadata.alternates?.languages).toMatchObject({
-      en: "/integrations/",
-      "x-default": "/integrations/",
-    });
+  it.each(siteLocales)(
+    "renders Integrations hub and JSON-LD cleanly in %s",
+    async (locale: Locale) => {
+      const metadata = await generateIntegrationsMetadata({
+        params: Promise.resolve({ locale }),
+      });
+      const resolvedTitle = titleText(metadata.title);
+      expect(resolvedTitle.length).toBeGreaterThan(20);
+      expect(resolvedTitle.length).toBeLessThanOrEqual(60);
+      expect(resolvedTitle.match(/CompozyOS/g)?.length ?? 0).toBeLessThanOrEqual(1);
+      expect(metadata.description?.length).toBeGreaterThanOrEqual(90);
+      expect(metadata.description?.length).toBeLessThanOrEqual(160);
+      expect(metadata.alternates?.canonical).toBe(sitePath(canonicalPath("/integrations"), locale));
+      expect(metadata.alternates?.languages).toEqual({
+        en: "/integrations/",
+        "pt-BR": "/pt-BR/integrations/",
+        "x-default": "/integrations/",
+      });
 
-    const { container } = render(await IntegrationsPage({ params: Promise.resolve({ locale }) }));
-    expectSingleH1AndOrderedHeadings();
-    expect(container.textContent).not.toMatch(RETIRED_OR_BANNED_PATTERN);
-    for (const provider of BUILTIN_PROVIDER_INTEGRATIONS) {
-      expect(container.textContent).toContain(provider.name);
+      const { container } = render(await IntegrationsPage({ params: Promise.resolve({ locale }) }));
+      expectSingleH1AndOrderedHeadings();
+      expect(container.textContent).not.toMatch(RETIRED_OR_BANNED_PATTERN);
+      for (const provider of BUILTIN_PROVIDER_INTEGRATIONS) {
+        expect(container.textContent).toContain(provider.name);
+      }
+
+      const graph = parseJsonLdGraph(container);
+      const collection = findNode(graph, "CollectionPage");
+      const itemList = findNode(graph, "ItemList");
+      const breadcrumbs = findNode(graph, "BreadcrumbList");
+      expect(collection?.inLanguage).toBe(locale);
+      expect(itemList?.numberOfItems).toBe(INTEGRATION_SLUGS.length);
+      expect(Array.isArray(breadcrumbs?.itemListElement)).toBe(true);
+      expect(breadcrumbs?.itemListElement).toHaveLength(2);
     }
-  });
+  );
 
   it.each(INTEGRATION_SLUGS)(
-    "renders integration spoke %s in en and pt-BR without heading or copy defects",
+    "renders integration spoke %s and JSON-LD in en and pt-BR",
     async slug => {
       const titles: Record<Locale, string> = { en: "", "pt-BR": "" };
       const descriptions: Record<Locale, string> = { en: "", "pt-BR": "" };
@@ -160,6 +192,11 @@ describe("pSEO hub and spoke pages", () => {
         expect(metadata.alternates?.canonical).toBe(
           sitePath(canonicalPath(`/integrations/${slug}`), locale)
         );
+        expect(metadata.alternates?.languages).toEqual({
+          en: `/integrations/${slug}/`,
+          "pt-BR": `/pt-BR/integrations/${slug}/`,
+          "x-default": `/integrations/${slug}/`,
+        });
 
         const { container } = render(
           await IntegrationDetailPage({
@@ -168,6 +205,17 @@ describe("pSEO hub and spoke pages", () => {
         );
         expectSingleH1AndOrderedHeadings();
         expect(container.textContent).not.toMatch(RETIRED_OR_BANNED_PATTERN);
+
+        const graph = parseJsonLdGraph(container);
+        const page = findNode(graph, "WebPage");
+        const software = findNode(graph, "SoftwareApplication");
+        const howTo = findNode(graph, "HowTo");
+        const breadcrumbs = findNode(graph, "BreadcrumbList");
+        expect(page?.inLanguage).toBe(locale);
+        expect(software?.["@id"]).toBe(SOFTWARE_ID);
+        expect(Array.isArray(howTo?.step)).toBe(true);
+        expect(howTo?.step).toHaveLength(3);
+        expect(breadcrumbs?.itemListElement).toHaveLength(3);
         cleanup();
       }
 
@@ -190,25 +238,45 @@ describe("pSEO hub and spoke pages", () => {
     ).rejects.toThrow("NEXT_HTTP_ERROR_FALLBACK;404");
   });
 
-  it.each(siteLocales)("renders Glossary hub cleanly in %s", async (locale: Locale) => {
-    const metadata = await generateGlossaryMetadata({ params: Promise.resolve({ locale }) });
-    const resolvedTitle = titleText(metadata.title);
-    expect(resolvedTitle.length).toBeGreaterThan(20);
-    expect(resolvedTitle.length).toBeLessThanOrEqual(60);
-    expect(metadata.description?.length).toBeGreaterThanOrEqual(90);
-    expect(metadata.description?.length).toBeLessThanOrEqual(160);
-    expect(metadata.alternates?.canonical).toBe(sitePath(canonicalPath("/glossary"), locale));
+  it.each(siteLocales)(
+    "renders Glossary hub and DefinedTermSet JSON-LD in %s",
+    async (locale: Locale) => {
+      const metadata = await generateGlossaryMetadata({ params: Promise.resolve({ locale }) });
+      const resolvedTitle = titleText(metadata.title);
+      expect(resolvedTitle.length).toBeGreaterThan(20);
+      expect(resolvedTitle.length).toBeLessThanOrEqual(60);
+      expect(metadata.description?.length).toBeGreaterThanOrEqual(90);
+      expect(metadata.description?.length).toBeLessThanOrEqual(160);
+      expect(metadata.alternates?.canonical).toBe(sitePath(canonicalPath("/glossary"), locale));
+      expect(metadata.alternates?.languages).toEqual({
+        en: "/glossary/",
+        "pt-BR": "/pt-BR/glossary/",
+        "x-default": "/glossary/",
+      });
 
-    const { container } = render(await GlossaryPage({ params: Promise.resolve({ locale }) }));
-    expectSingleH1AndOrderedHeadings();
-    expect(container.textContent).not.toMatch(RETIRED_OR_BANNED_PATTERN);
-    expect(container.querySelector("#agent-client-protocol")).not.toBeNull();
-    expect(container.querySelector("#agent-md")).not.toBeNull();
-    expect(container.querySelector("#loop")).not.toBeNull();
-    expect(container.querySelector("#worktree")).not.toBeNull();
-  });
+      const { container } = render(await GlossaryPage({ params: Promise.resolve({ locale }) }));
+      expectSingleH1AndOrderedHeadings();
+      expect(container.textContent).not.toMatch(RETIRED_OR_BANNED_PATTERN);
+      expect(container.querySelector("#agent-client-protocol")).not.toBeNull();
+      expect(container.querySelector("#agent-md")).not.toBeNull();
+      expect(container.querySelector("#loop")).not.toBeNull();
+      expect(container.querySelector("#worktree")).not.toBeNull();
 
-  it.each(siteLocales)("renders Compare hub cleanly in %s", async (locale: Locale) => {
+      const graph = parseJsonLdGraph(container);
+      const termSet = findNode(graph, "DefinedTermSet");
+      const breadcrumbs = findNode(graph, "BreadcrumbList");
+      const terms = (termSet?.hasDefinedTerm as GraphNode[] | undefined) ?? [];
+      expect(termSet?.inLanguage).toBe(locale);
+      expect(terms).toHaveLength(18);
+      expect(breadcrumbs?.itemListElement).toHaveLength(2);
+      for (const term of terms) {
+        const fragment = String(term.url ?? "").split("#")[1] ?? "";
+        expect(container.querySelector(`#${fragment}`), fragment).not.toBeNull();
+      }
+    }
+  );
+
+  it.each(siteLocales)("renders Compare hub and JSON-LD cleanly in %s", async (locale: Locale) => {
     const metadata = await generateCompareMetadata({ params: Promise.resolve({ locale }) });
     const resolvedTitle = titleText(metadata.title);
     expect(resolvedTitle.length).toBeGreaterThan(20);
@@ -216,11 +284,24 @@ describe("pSEO hub and spoke pages", () => {
     expect(metadata.description?.length).toBeGreaterThanOrEqual(90);
     expect(metadata.description?.length).toBeLessThanOrEqual(160);
     expect(metadata.alternates?.canonical).toBe(sitePath(canonicalPath("/compare"), locale));
+    expect(metadata.alternates?.languages).toEqual({
+      en: "/compare/",
+      "pt-BR": "/pt-BR/compare/",
+      "x-default": "/compare/",
+    });
 
     const { container } = render(await ComparePage({ params: Promise.resolve({ locale }) }));
     expectSingleH1AndOrderedHeadings();
     expect(container.textContent).not.toMatch(RETIRED_OR_BANNED_PATTERN);
     expect(container.querySelectorAll("table").length).toBe(3);
+
+    const graph = parseJsonLdGraph(container);
+    const page = findNode(graph, "WebPage");
+    const breadcrumbs = findNode(graph, "BreadcrumbList");
+    expect(page?.inLanguage).toBe(locale);
+    expect(page?.about).toEqual({ "@id": SOFTWARE_ID });
+    expect(breadcrumbs?.itemListElement).toHaveLength(2);
+    expect(findNode(graph, "FAQPage")).toBeUndefined();
   });
 });
 

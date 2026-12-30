@@ -2,6 +2,7 @@ import * as m from "@compozy/i18n/messages/site_compare";
 import type { Metadata } from "next";
 
 import { ComparePageContent } from "@/components/compare/compare-page";
+import { ComparePageJsonLd } from "@/components/seo/structured-data";
 import { createPageMetadata } from "@/lib/site-config";
 import { type SitePageProps } from "@/lib/site-locale";
 import { siteLocale } from "@/lib/site-route";
@@ -36,5 +37,15 @@ export async function generateMetadata({ params }: SitePageProps): Promise<Metad
 
 export default async function ComparePage({ params }: SitePageProps) {
   const locale = siteLocale((await params).locale);
-  return <ComparePageContent locale={locale} />;
+  return (
+    <>
+      <ComparePageJsonLd
+        locale={locale}
+        path="/compare/"
+        title={m.site_compare_meta_title({}, { locale })}
+        description={m.site_compare_meta_description({}, { locale })}
+      />
+      <ComparePageContent locale={locale} />
+    </>
+  );
 }

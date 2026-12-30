@@ -1,7 +1,9 @@
 import * as m from "@compozy/i18n/messages/site_glossary";
 import type { Metadata } from "next";
 
+import { glossaryCategories } from "@/components/glossary/glossary-data";
 import { GlossaryPageContent } from "@/components/glossary/glossary-page";
+import { GlossaryPageJsonLd } from "@/components/seo/structured-data";
 import { createPageMetadata } from "@/lib/site-config";
 import { type SitePageProps } from "@/lib/site-locale";
 import { siteLocale } from "@/lib/site-route";
@@ -40,5 +42,24 @@ export async function generateMetadata({ params }: SitePageProps): Promise<Metad
 
 export default async function GlossaryPage({ params }: SitePageProps) {
   const locale = siteLocale((await params).locale);
-  return <GlossaryPageContent locale={locale} />;
+  const terms = glossaryCategories(locale).flatMap(category =>
+    category.entries.map(entry => ({
+      id: entry.id,
+      name: entry.term,
+      description: entry.definition,
+    }))
+  );
+
+  return (
+    <>
+      <GlossaryPageJsonLd
+        locale={locale}
+        path="/glossary/"
+        title={m.site_glossary_meta_title({}, { locale })}
+        description={m.site_glossary_meta_description({}, { locale })}
+        terms={terms}
+      />
+      <GlossaryPageContent locale={locale} />
+    </>
+  );
 }

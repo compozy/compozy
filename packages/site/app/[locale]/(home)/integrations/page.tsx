@@ -1,7 +1,9 @@
 import * as m from "@compozy/i18n/messages/site_integrations";
 import type { Metadata } from "next";
 
+import { featuredProviderSummaries } from "@/components/integrations/integrations-data";
 import { IntegrationsHub } from "@/components/integrations/integrations-hub";
+import { IntegrationsHubJsonLd } from "@/components/seo/structured-data";
 import { createPageMetadata } from "@/lib/site-config";
 import { type SitePageProps } from "@/lib/site-locale";
 import { siteLocale } from "@/lib/site-route";
@@ -40,5 +42,22 @@ export async function generateMetadata({ params }: SitePageProps): Promise<Metad
 
 export default async function IntegrationsPage({ params }: SitePageProps) {
   const locale = siteLocale((await params).locale);
-  return <IntegrationsHub locale={locale} />;
+  const integrations = featuredProviderSummaries(locale).map(item => ({
+    name: item.name,
+    path: `/integrations/${item.slug}/`,
+    description: item.lead,
+  }));
+
+  return (
+    <>
+      <IntegrationsHubJsonLd
+        locale={locale}
+        path="/integrations/"
+        title={m.site_integrations_meta_title({}, { locale })}
+        description={m.site_integrations_meta_description({}, { locale })}
+        integrations={integrations}
+      />
+      <IntegrationsHub locale={locale} />
+    </>
+  );
 }
