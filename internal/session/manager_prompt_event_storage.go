@@ -66,13 +66,22 @@ func (m *Manager) normalizeEvent(session *Session, turnID string, event acp.Agen
 	}
 	if session != nil {
 		if normalized.GoalPromptMeta() == nil {
-			normalized = normalized.WithGoalPromptMeta(goalPromptMetaFromPromptMeta(session.CurrentPromptMeta()))
+			normalized = normalized.WithGoalPromptMeta(goalPromptMetaFromPromptMeta(session.promptMetaForEvent(normalized)))
 		}
 		if strings.TrimSpace(normalized.SessionID) == "" {
 			normalized.SessionID = session.currentACPSessionID()
 		}
 	}
 	return normalized
+}
+
+func (s *Session) promptMetaForEvent(event acp.AgentEvent) acp.PromptMeta {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if event.Type == acp.EventTypePermission && event.TurnID != s.currentTurnID {
+		return acp.PromptMeta{}
+	}
+	return s.currentPromptMeta.Normalize()
 }
 
 func promptRuntimeFallbackForEvent(session *Session, event acp.AgentEvent) acp.AgentEvent {
@@ -436,13 +445,15 @@ func (m *Manager) enrichRecordedAgentEvent(session *Session, event acp.AgentEven
 	}
 
 	enriched := promptRuntimeFallbackForEvent(session, event)
+	meta := session.promptMetaForEvent(enriched)
 	if enriched.GoalPromptMeta() == nil {
-		enriched = enriched.WithGoalPromptMeta(goalPromptMetaFromPromptMeta(session.CurrentPromptMeta()))
+		enriched = enriched.WithGoalPromptMeta(goalPromptMetaFromPromptMeta(meta))
 	} else {
 		enriched = enriched.WithGoalPromptMeta(enriched.GoalPromptMeta())
 	}
 	correlation := enriched.Normalize()
-	if identity, ok := m.activePromptRunSnapshot(session.ID); ok {
+	if identity, ok := m.activePromptRunSnapshot(session.ID); ok &&
+		(event.Type != acp.EventTypePermission || event.TurnID == identity.TurnID) {
 		if correlation.RunID == "" {
 			correlation.RunID = identity.RunID
 		}
@@ -450,7 +461,6 @@ func (m *Manager) enrichRecordedAgentEvent(session *Session, event acp.AgentEven
 			correlation.Generation = identity.Generation
 		}
 	}
-	meta := session.CurrentPromptMeta().Normalize()
 	if meta.Synthetic != nil {
 		synthetic := meta.Synthetic.Normalize()
 		if correlation.TaskID == "" {

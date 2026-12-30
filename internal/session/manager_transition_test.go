@@ -983,6 +983,46 @@ func TestManagerLifecycleCatalogTransitions(t *testing.T) {
 		unblock()
 		drainPromptEvents(t, output)
 	})
+	t.Run("Should keep a late permission independent of the replacement prompt", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		catalog := openManagerInputQueueStore(t)
+		h := newHarness(t, WithSessionCatalog(catalog))
+		registerManagerInputQueueWorkspace(t, catalog, h)
+		cleanupTestManager(t, h.manager)
+		target := createSession(t, h)
+		source := make(chan acp.AgentEvent, 1)
+		h.driver.promptHook = func(*fakeProcess, acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			return source, nil
+		}
+		output, err := h.manager.Prompt(ctx, target.ID, "new prompt")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			emitDonePromptEvents(source, target.ID, target.CurrentTurnID())
+			close(source)
+			drainPromptEvents(t, output)
+		}()
+		target.setCurrentPromptMeta(acp.PromptMeta{Synthetic: &acp.PromptSyntheticMeta{
+			TaskID: "new-task", Goal: &acp.GoalPromptMeta{
+				Kind: acp.GoalPromptKindCompaction, RunID: "new-run", NodeID: "node", Generation: 1, PromptID: "prompt",
+			},
+		}})
+		decision := acp.AgentEvent{
+			Type: acp.EventTypePermission, TurnID: "ended-turn", Decision: "allow-once",
+		}.WithRequestID("late-call").WithEventID("late-decision")
+		h.manager.permissionEventHandler(target)(decision, false)
+		rows, err := target.recorderHandle().Query(ctx, store.EventQuery{Type: acp.EventTypePermission})
+		if err != nil || len(rows) != 1 || rows[0].TurnID != decision.TurnID {
+			t.Fatalf("late permission rows = %+v, %v", rows, err)
+		}
+		got, err := transcript.UnmarshalAgentEvent(rows[0].Content)
+		if err != nil || got.Decision != decision.Decision || got.RunID != "" || got.Generation != 0 ||
+			got.TaskID != "" || got.GoalPromptMeta() != nil {
+			t.Fatalf("late decision = %+v, %v", got, err)
+		}
+	})
 	t.Run("Should retry a failed terminal permission write and record each callback event once", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)

@@ -71,3 +71,11 @@ transcript read still contained one authored message and one provider response.
 QA impact 2026-10-19 (GH-815): a dispatch that fails after the at-most-once boundary still answers `prompt_dispatch_indeterminate` and is never resent. It now also records a `transcript_marker.prompt_dropped` marker (evidence `code=prompt_dispatch_indeterminate`, `message_id`, `operation`) and a daemon WARN log line, so the refusal is visible even when the HTTP answer is lost. Skill invocations admitted before a registry reload keep expanding at dispatch, because skill command identity no longer embeds the registry generation. Walked in `RT-session-first-prompt-refusal-recovery`.
 
 QA impact 2026-12-24 (prompt intake): a refusal before the dispatch commit keeps the admission reserved. `409 command_unavailable` and `409 provider_start_failed` therefore accept the exact retry with the same `message_id` and `idempotency_key`, and the agent receives the message once. A failure after the commit still answers `prompt_dispatch_indeterminate`. Its transcript marker now says whether the message reached the agent, and the evidence key `reason` holds the cause. Re-walk both sides of the commit.
+
+## Check queue notices for an always-on session
+
+1. Pause an idle instance and send a message from another session.
+2. Repeat the message with the same identifiers. Check for one queue entry and no busy notice.
+3. Fill the queue. Confirm that the sender receives a queue error and the transcript contains no rejection notice.
+4. Repeat with an active turn. Check for one queue notice per new entry and one rejection notice per overflow.
+5. Check the daemon logs for both cases. No queue notice should cause a transcript marker warning.
