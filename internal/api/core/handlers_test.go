@@ -10824,7 +10824,7 @@ func TestSessionTranscriptToolDetails(t *testing.T) {
 				http.StatusNotFound,
 				"tool_call_not_found",
 			)
-			refused(second+"&profile=marketing", http.StatusNotFound, "")
+			refused(second+"&profile=marketing", http.StatusNotFound, "session_not_found")
 			if _, err := manager.db.RewindConversation(t.Context(), store.ConversationRewindRequest{
 				MessageID:           "prompt-beta",
 				IdempotencyKey:      "rewind",
