@@ -19,6 +19,7 @@ import { SessionPanelLinksContext } from "@/systems/session-panels";
 import { useSessionWindowDerivedSessions } from "./hooks/use-session-window-derived-sessions";
 import { useSessionWindowPage } from "./hooks/use-session-window-page";
 import { useSessionWindowReplacements } from "./hooks/use-session-window-replacements";
+import { SessionMessagesDrawer } from "./session-messages-drawer";
 import { SessionSideDrawer } from "./session-side-drawer";
 import { SessionSubagentDrawer } from "./session-subagent-drawer";
 import { SessionWindowCompanionSlot, SessionWindowDialogs } from "./session-window-content-slots";
@@ -196,6 +197,10 @@ export function SessionWindowContent({
   const companionReadOnly = Boolean(
     threadAccess.readOnly || remoteOfflineComputerName || remoteEntitlementPausedComputerName
   );
+  const activeTurnId =
+    !liveDataEnabled || session.state === "stopped"
+      ? undefined
+      : (session.activity?.turn_id ?? undefined);
 
   return (
     <SessionDeriveHost
@@ -221,85 +226,95 @@ export function SessionWindowContent({
               session={session}
               workspaceId={workspaceId}
             >
-              <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
-                <SessionPanelLinksContext value={panelLinks}>
-                  <SessionWindowRightRegion
-                    companion={companion}
-                    companionPanel={
-                      showCompanion ? (
-                        <SessionWindowCompanionSlot
+              <SessionMessagesDrawer
+                activeTurnId={activeTurnId}
+                agentName={agentName}
+                openSession={sidebar.openSession}
+                running={controls.isSessionRunning}
+                sessionId={sessionId}
+                store={sideChat.store}
+              >
+                <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+                  <SessionPanelLinksContext value={panelLinks}>
+                    <SessionWindowRightRegion
+                      companion={companion}
+                      companionPanel={
+                        showCompanion ? (
+                          <SessionWindowCompanionSlot
+                            agentName={agentName}
+                            alwaysOnInstance={alwaysOnInstance}
+                            alwaysOnInstanceKnown={alwaysOnInstanceKnown}
+                            computerId={computerId}
+                            onClose={companion?.close}
+                            readOnly={companionReadOnly}
+                            session={session}
+                          />
+                        ) : null
+                      }
+                      focused={focused}
+                      sessionId={sessionId}
+                      workspaceId={workspaceId}
+                      review={review}
+                      inspector={inspector}
+                      extensionPanel={panels.extensionPanel}
+                      inspectorProps={buildSessionInspectorProps({
+                        session,
+                        liveDataEnabled,
+                        page,
+                        onOpenSubagent: openSubagent,
+                        onOpenSession: sidebar.openSession,
+                      })}
+                    >
+                      <SessionWindowRailLayout
+                        sidebar={
+                          <SessionWindowSidebarRail
+                            windowId={windowId}
+                            sidebar={sidebar}
+                            currentSessionId={sessionRowKeyFor({ id: sessionId, computerId })}
+                            revealedSession={session}
+                          />
+                        }
+                      >
+                        <SessionWindowThreadPane
+                          agentMessages={sideChat.store}
                           agentName={agentName}
-                          alwaysOnInstance={alwaysOnInstance}
-                          alwaysOnInstanceKnown={alwaysOnInstanceKnown}
+                          agentSwitch={agentSwitch}
+                          commandCatalog={effectiveCommandCatalog}
                           computerId={computerId}
-                          onClose={companion?.close}
-                          readOnly={companionReadOnly}
+                          deadSession={deadSession}
+                          derive={derive}
+                          environmentControl={environmentControl}
+                          onCommandAction={token => {
+                            if (token === "/rewind") return rewind.onCommandAction(token);
+                            if (token !== "/worktree") return sideChat.onCommandAction(token);
+                            environmentControl.current?.openFork();
+                            return true;
+                          }}
+                          openSubagent={openSubagent}
+                          page={page}
+                          requestRewind={rewind.requestRewind}
                           session={session}
+                          sessionId={sessionId}
+                          sessionTitle={sessionTitle}
+                          submitInterceptor={submitInterceptor}
+                          threadAccess={threadAccess}
+                          workspaceId={workspaceId}
+                          workspaceName={workspaceName}
                         />
-                      ) : null
-                    }
+                      </SessionWindowRailLayout>
+                    </SessionWindowRightRegion>
+                  </SessionPanelLinksContext>
+                  <SessionWindowDialogs
                     focused={focused}
+                    page={page}
+                    session={session}
                     sessionId={sessionId}
                     workspaceId={workspaceId}
-                    review={review}
-                    inspector={inspector}
-                    extensionPanel={panels.extensionPanel}
-                    inspectorProps={buildSessionInspectorProps({
-                      session,
-                      liveDataEnabled,
-                      page,
-                      onOpenSubagent: openSubagent,
-                      onOpenSession: sidebar.openSession,
-                    })}
-                  >
-                    <SessionWindowRailLayout
-                      sidebar={
-                        <SessionWindowSidebarRail
-                          windowId={windowId}
-                          sidebar={sidebar}
-                          currentSessionId={sessionRowKeyFor({ id: sessionId, computerId })}
-                          revealedSession={session}
-                        />
-                      }
-                    >
-                      <SessionWindowThreadPane
-                        agentName={agentName}
-                        agentSwitch={agentSwitch}
-                        commandCatalog={effectiveCommandCatalog}
-                        computerId={computerId}
-                        deadSession={deadSession}
-                        derive={derive}
-                        environmentControl={environmentControl}
-                        onCommandAction={token => {
-                          if (token === "/rewind") return rewind.onCommandAction(token);
-                          if (token !== "/worktree") return sideChat.onCommandAction(token);
-                          environmentControl.current?.openFork();
-                          return true;
-                        }}
-                        openSubagent={openSubagent}
-                        page={page}
-                        requestRewind={rewind.requestRewind}
-                        session={session}
-                        sessionId={sessionId}
-                        sessionTitle={sessionTitle}
-                        submitInterceptor={submitInterceptor}
-                        threadAccess={threadAccess}
-                        workspaceId={workspaceId}
-                        workspaceName={workspaceName}
-                      />
-                    </SessionWindowRailLayout>
-                  </SessionWindowRightRegion>
-                </SessionPanelLinksContext>
-                <SessionWindowDialogs
-                  focused={focused}
-                  page={page}
-                  session={session}
-                  sessionId={sessionId}
-                  workspaceId={workspaceId}
-                  workspaceName={workspaceName}
-                />
-                {rewind.dialogs}
-              </div>
+                    workspaceName={workspaceName}
+                  />
+                  {rewind.dialogs}
+                </div>
+              </SessionMessagesDrawer>
             </SessionSideDrawer>
           </SessionSubagentDrawer>
         </SessionClearContext>

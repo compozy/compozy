@@ -4,15 +4,61 @@ import {
   MessageByIndexProvider,
   useExternalStoreRuntime,
   fromThreadMessageLike,
+  type ThreadMessage,
   type ThreadMessageLike,
 } from "@assistant-ui/react";
 import { fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
-import { act, createElement, Profiler, use, type ReactNode } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { act, createElement, Profiler, use, useState, type ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { UIProvider } from "@compozy/ui";
-import { SubagentDrawerContext, sessionWindowDrawerLogic } from "@/systems/session";
+import {
+  formatMessageTimestamp,
+  SESSION_FOCUS_TARGET,
+  SubagentDrawerContext,
+  sessionWindowDrawerLogic,
+  TRANSCRIPT_KEEP_PAGES,
+} from "@/systems/session";
+
+const agentMessageMocks = vi.hoisted(() => ({
+  index: null as AgentMessageIndex | null,
+}));
+
+vi.mock("@/components/assistant-ui/hooks/use-agent-message-index", () => ({
+  useAgentMessageIndex: () => {
+    if (!agentMessageMocks.index) throw new Error("mock agent message index not set");
+    return agentMessageMocks.index;
+  },
+}));
+vi.mock("@/systems/session/components/agent-messages/agent-message-list", () => ({
+  AgentMessageList: (props: {
+    index: AgentMessageIndex;
+    messages: readonly ThreadMessage[];
+    agentName: string;
+    target: MessagesDrawerTarget;
+    older: { available: boolean; loading: boolean; error: Error | null; onLoad: () => void };
+    onTarget: (target: MessagesDrawerTarget) => void;
+    onView: (itemKey: string) => void;
+  }) => (
+    <div data-testid="mock-agent-message-list" data-target-key={props.target.itemKey}>
+      <span data-testid="mock-target-ring">{String(props.target.ring)}</span>
+      {props.older.available ? (
+        <button type="button" onClick={props.older.onLoad}>
+          Load older
+        </button>
+      ) : null}
+      {props.index.sections.flatMap(section =>
+        section.items.map(item => (
+          <button key={item.key} type="button" onClick={() => props.onView(item.key)}>
+            View {item.key}
+          </button>
+        ))
+      )}
+    </div>
+  ),
+}));
 
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 vi.mock("@/systems/session/adapters/subagent-api", () => ({
@@ -64,7 +110,23 @@ import type { SubagentRoster } from "@/systems/session/lib/subagent-roster";
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 import type { SessionMessage, SessionPayload } from "@/systems/session/types";
 
+import { SessionMessagesDrawer } from "@/systems/os/apps/session/session-messages-drawer";
 import { SessionSubagentDrawer } from "@/systems/os/apps/session/session-subagent-drawer";
+import { AgentMessagesDrawerContext } from "@/systems/session/contexts/agent-messages-context-value";
+import {
+  sessionWindowDrawerKind,
+  type MessagesDrawerTarget,
+  type SessionWindowDrawerStore,
+} from "@/systems/session/contexts/session-window-drawer-store";
+import { useTranscriptPageWindow } from "@/systems/session/hooks/use-transcript-page-window";
+import {
+  transcriptRowKey,
+  type AgentMessageIndex,
+  type AgentMessageItem,
+  type AgentMessageMark,
+  type AgentMessageSection,
+} from "@/systems/session/lib/agent-message-types";
+import type { SessionTranscriptData } from "@/systems/session/lib/session-transcript-query";
 import { SessionNativeSubagentActivity } from "../session-native-subagent-activity";
 import { SessionTranscriptThreadProvider } from "@/systems/session/lib/session-transcript-thread-context";
 import { subagentViewFromPayload } from "@/systems/session/lib/subagent-payload";
@@ -1261,4 +1323,561 @@ it("Should include deep native descendants and exclude unrelated activity", () =
   expect(screen.getByText("Deep inspection completed")).toBeVisible();
   expect(screen.queryByText("Sibling private activity")).not.toBeInTheDocument();
   expect(screen.queryByText("Cyclic unrelated activity")).not.toBeInTheDocument();
+});
+
+function buildAgentItem(
+  key: string,
+  threadMessageId: string,
+  timestampMs: number,
+  overrides: Partial<AgentMessageItem> = {}
+): AgentMessageItem {
+  return {
+    key,
+    source: "received",
+    direction: "in",
+    verb: "asks",
+    peers: [
+      {
+        sessionId: `sess-${key}`,
+        workspaceId: WORKSPACE_ID,
+        agentName: "Coder",
+        titleAtSend: "Coder",
+      },
+    ],
+    timestampMs,
+    row: transcriptRowKey(threadMessageId, null),
+    answers: [],
+    wait: null,
+    interim: false,
+    held: false,
+    send: null,
+    ...overrides,
+  };
+}
+
+function buildAgentIndex(
+  sections: readonly AgentMessageSection[],
+  marks: readonly AgentMessageMark[]
+): AgentMessageIndex {
+  const itemByKey = new Map<string, AgentMessageItem>();
+  for (const section of sections) {
+    for (const item of section.items) {
+      itemByKey.set(item.key, item);
+    }
+  }
+  const markByAnchor = new Map<AgentMessageMark["anchor"], AgentMessageMark>();
+  const markOfItem = new Map<string, AgentMessageMark>();
+  const hidden = new Set<AgentMessageMark["anchor"]>();
+  for (const mark of marks) {
+    markByAnchor.set(mark.anchor, mark);
+    for (const itemKey of mark.itemKeys) {
+      markOfItem.set(itemKey, mark);
+      const item = itemByKey.get(itemKey);
+      if (item && item.row !== mark.anchor) hidden.add(item.row);
+    }
+  }
+  return { marks, sections, markByAnchor, hidden, markOfItem, itemByKey };
+}
+
+function buildTranscriptPages(pageCount: number, size = 10): SessionTranscriptData {
+  return {
+    pages: Array.from({ length: pageCount }, (_, index) => {
+      const base = 10_000 - index * size;
+      return {
+        cursor: base,
+        entries: Array.from({ length: size }, (_, offset) => {
+          const sequence = base - offset;
+          return {
+            message: {
+              id: `msg-${index}-${offset}`,
+              role: "assistant",
+              parts: [{ type: "text", text: `entry ${sequence}` }],
+            } as SessionMessage,
+            sequence,
+            start_sequence: sequence,
+          };
+        }),
+        epoch: 1,
+        generation: 1,
+        has_older: true,
+        limit: size,
+        max_sequence: base,
+        next_before_sequence: base - size,
+      };
+    }),
+    pageParams: Array.from({ length: pageCount }, (_, index) =>
+      index === 0 ? undefined : { beforeSequence: 10_000 - index * size, epoch: 1, generation: 1 }
+    ),
+  };
+}
+
+const noopCallback = () => {};
+
+function MessagesDrawerTestHost({
+  agentName = "General",
+  sessionId = SESSION_ID,
+  store,
+  hasOlder = false,
+  loadOlder = noopCallback,
+  status = "success",
+  children,
+}: {
+  agentName?: string;
+  sessionId?: string;
+  store: SessionWindowDrawerStore;
+  hasOlder?: boolean;
+  loadOlder?: () => void;
+  status?: "pending" | "error" | "success";
+  children: ReactNode;
+}) {
+  const [client] = useState(
+    () => new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  );
+  return (
+    <QueryClientProvider client={client}>
+      <UIProvider>
+        <SessionTranscriptThreadProvider
+          messages={[]}
+          status={status}
+          error={null}
+          hasOlder={hasOlder}
+          loadOlder={loadOlder}
+          retry={noopCallback}
+        >
+          <SessionMessagesDrawer
+            agentName={agentName}
+            openSession={noopCallback}
+            sessionId={sessionId}
+            store={store}
+          >
+            {children}
+          </SessionMessagesDrawer>
+        </SessionTranscriptThreadProvider>
+      </UIProvider>
+    </QueryClientProvider>
+  );
+}
+
+describe("agent messages drawer", () => {
+  beforeEach(() => {
+    agentMessageMocks.index = null;
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  // UT-020: Face opens the first message of that session with the ring; Escape closes the drawer
+  // and returns focus to that face, or to the composer when the row scrolled away. Below 960 px
+  // the drawer covers the window as an overlay.
+  it("Should open from a face with the ring, return focus on Escape or fall back to composer, and overlay below 960px (UT-020)", async () => {
+    const widthSpy = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1200);
+    const t1 = Date.parse("2026-10-08T10:00:00.000Z");
+    const item1 = buildAgentItem("item-1", "msg-1", t1);
+    const mark1: AgentMessageMark = { anchor: item1.row, itemKeys: [item1.key] };
+    agentMessageMocks.index = buildAgentIndex([{ moment: null, items: [item1] }], [mark1]);
+
+    const store = sessionWindowDrawerLogic.createStore();
+    const user = userEvent.setup();
+    const renderHost = (showMarkRow: boolean) => (
+      <MessagesDrawerTestHost store={store}>
+        <div data-session-transcript="">
+          {showMarkRow ? (
+            <div data-testid="agent-message-mark" data-anchor={mark1.anchor}>
+              <button
+                type="button"
+                data-testid="agent-message-face"
+                data-item-key={item1.key}
+                onClick={() => store.trigger.messagesShown({ itemKey: item1.key, ring: true })}
+              >
+                Coder face
+              </button>
+            </div>
+          ) : null}
+          <div data-focus-target={SESSION_FOCUS_TARGET.composer} tabIndex={0}>
+            Composer
+          </div>
+        </div>
+      </MessagesDrawerTestHost>
+    );
+
+    const { rerender, unmount } = render(renderHost(true));
+    const face = screen.getByTestId("agent-message-face");
+    await user.click(face);
+
+    const dialog = await screen.findByRole("dialog", { name: /General and agents/ });
+    expect(dialog).toHaveAttribute("data-mode", "inline");
+    expect(screen.getByTestId("mock-agent-message-list")).toHaveAttribute(
+      "data-target-key",
+      item1.key
+    );
+    expect(screen.getByTestId("mock-target-ring")).toHaveTextContent("true");
+
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(face).toHaveFocus());
+
+    // When the mark row scrolled away before Escape, focus falls back to the composer.
+    await user.click(face);
+    await screen.findByRole("dialog", { name: /General and agents/ });
+    rerender(renderHost(false));
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Composer")).toHaveFocus());
+    unmount();
+
+    // Narrow host (< 960 px) opens as an edge-to-edge overlay.
+    widthSpy.mockReturnValue(390);
+    const narrowStore = sessionWindowDrawerLogic.createStore();
+    render(
+      <MessagesDrawerTestHost store={narrowStore}>
+        <button
+          type="button"
+          onClick={() => narrowStore.trigger.messagesShown({ itemKey: item1.key, ring: true })}
+        >
+          Open narrow
+        </button>
+      </MessagesDrawerTestHost>
+    );
+    await user.click(screen.getByRole("button", { name: "Open narrow" }));
+    const overlay = await screen.findByRole("dialog", { name: /General and agents/ });
+    expect(overlay).toHaveAttribute("data-mode", "overlay");
+    expect(overlay.style.width).toBe("100%");
+  });
+
+  // UT-021: One drawer per window; opening messages closes subagent and hides side chat without
+  // stopping it; opening either hides messages; switching sessions starts with no drawer.
+  it("Should keep one drawer open per window, preserve side chat state, and close on session switch (UT-021)", async () => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1200);
+    const store = sessionWindowDrawerLogic.createStore();
+    const subagent = view("sub-1");
+
+    store.trigger.opened({ subagent, workspaceId: WORKSPACE_ID, trigger: null });
+    expect(sessionWindowDrawerKind(store.getSnapshot().context)).toBe("subagent");
+
+    store.trigger.messagesShown({ itemKey: "item-1", ring: false });
+    expect(sessionWindowDrawerKind(store.getSnapshot().context)).toBe("messages");
+    expect(store.getSnapshot().context.selected).toBeNull();
+    expect(store.getSnapshot().context.side.open).toBe(false);
+
+    store.trigger.sideShown({ view: { kind: "side", id: "side-1" } });
+    expect(sessionWindowDrawerKind(store.getSnapshot().context)).toBe("side");
+    expect(store.getSnapshot().context.messages.target).toBeNull();
+    expect(store.getSnapshot().context.side.view).toEqual({ kind: "side", id: "side-1" });
+
+    // Showing messages hides the side panel while keeping its running side-chat view intact.
+    store.trigger.messagesShown({ itemKey: "item-1", ring: true });
+    expect(sessionWindowDrawerKind(store.getSnapshot().context)).toBe("messages");
+    expect(store.getSnapshot().context.side.open).toBe(false);
+    expect(store.getSnapshot().context.side.view).toEqual({ kind: "side", id: "side-1" });
+
+    // Restoring a failed side draft never steals the drawer from open agent messages.
+    store.trigger.sideDraftRestored({
+      draft: {
+        id: "draft-1",
+        text: "unsent question",
+        agentName: "codex",
+        runtime: {},
+        attachments: [],
+      },
+    });
+    expect(sessionWindowDrawerKind(store.getSnapshot().context)).toBe("messages");
+    expect(store.getSnapshot().context.side.open).toBe(false);
+
+    store.trigger.opened({ subagent, workspaceId: WORKSPACE_ID, trigger: null });
+    expect(sessionWindowDrawerKind(store.getSnapshot().context)).toBe("subagent");
+    expect(store.getSnapshot().context.messages.target).toBeNull();
+
+    // Switching sessions starts with no messages drawer.
+    const item1 = buildAgentItem("item-1", "msg-1", Date.parse("2026-10-08T10:00:00.000Z"));
+    const mark1: AgentMessageMark = { anchor: item1.row, itemKeys: [item1.key] };
+    agentMessageMocks.index = buildAgentIndex([{ moment: null, items: [item1] }], [mark1]);
+    store.trigger.messagesShown({ itemKey: item1.key, ring: false });
+
+    const { rerender } = render(
+      <MessagesDrawerTestHost sessionId="sess-1" store={store}>
+        <div>Host pane</div>
+      </MessagesDrawerTestHost>
+    );
+    expect(await screen.findByRole("dialog", { name: /General and agents/ })).toBeVisible();
+
+    rerender(
+      <MessagesDrawerTestHost sessionId="sess-2" store={store}>
+        <div>Host pane</div>
+      </MessagesDrawerTestHost>
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(sessionWindowDrawerKind(store.getSnapshot().context)).toBe("none");
+  });
+
+  // UT-024: Target survives older messages joining its mark, startLoaded flipping true, and a
+  // steer receipt becoming a received message; moves to nearest in time when gone; closes if empty.
+  it("Should keep target across index updates, move to nearest in time when removed, and close when empty (UT-024)", async () => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1200);
+    const t0 = Date.parse("2026-10-08T09:55:00.000Z");
+    const t1 = Date.parse("2026-10-08T10:00:00.000Z");
+    const t2 = Date.parse("2026-10-08T10:02:00.000Z");
+    const t3 = Date.parse("2026-10-08T10:02:10.000Z");
+    const item0 = buildAgentItem("item-0", "msg-0", t0);
+    const item1 = buildAgentItem("item-1", "msg-1", t1);
+    const item2Steer = buildAgentItem("item-2", "msg-2", t2, { source: "steer" });
+    const item2Received = buildAgentItem("item-2", "msg-2", t2, { source: "received" });
+    const item3 = buildAgentItem("item-3", "msg-3", t3);
+
+    const store = sessionWindowDrawerLogic.createStore();
+    agentMessageMocks.index = buildAgentIndex(
+      [{ moment: null, items: [item1, item2Steer, item3] }],
+      [{ anchor: item1.row, itemKeys: [item1.key, item2Steer.key, item3.key] }]
+    );
+    store.trigger.messagesShown({ itemKey: item2Steer.key, ring: true });
+
+    const { rerender } = render(
+      <MessagesDrawerTestHost store={store}>
+        <div>Host pane</div>
+      </MessagesDrawerTestHost>
+    );
+    expect(await screen.findByTestId("mock-agent-message-list")).toHaveAttribute(
+      "data-target-key",
+      "item-2"
+    );
+    expect(screen.getByTestId("mock-target-ring")).toHaveTextContent("true");
+
+    // Older message joins the same mark (anchor shifts to item0): target stays on item-2.
+    agentMessageMocks.index = buildAgentIndex(
+      [{ moment: null, items: [item0, item1, item2Steer, item3] }],
+      [{ anchor: item0.row, itemKeys: [item0.key, item1.key, item2Steer.key, item3.key] }]
+    );
+    rerender(
+      <MessagesDrawerTestHost store={store}>
+        <div>Host pane</div>
+      </MessagesDrawerTestHost>
+    );
+    expect(screen.getByTestId("mock-agent-message-list")).toHaveAttribute(
+      "data-target-key",
+      "item-2"
+    );
+
+    // startLoaded becomes true (item0 leaves the mark) and steer receipt becomes received (same key).
+    agentMessageMocks.index = buildAgentIndex(
+      [{ moment: null, items: [item0, item1, item2Received, item3] }],
+      [{ anchor: item1.row, itemKeys: [item1.key, item2Received.key, item3.key] }]
+    );
+    rerender(
+      <MessagesDrawerTestHost store={store}>
+        <div>Host pane</div>
+      </MessagesDrawerTestHost>
+    );
+    expect(screen.getByTestId("mock-agent-message-list")).toHaveAttribute(
+      "data-target-key",
+      "item-2"
+    );
+    expect(screen.getByTestId("mock-target-ring")).toHaveTextContent("true");
+
+    // Target item leaves the index: reconcile to item-3 (10s away vs item-1 120s away) without ring.
+    agentMessageMocks.index = buildAgentIndex(
+      [{ moment: null, items: [item1, item3] }],
+      [{ anchor: item1.row, itemKeys: [item1.key, item3.key] }]
+    );
+    rerender(
+      <MessagesDrawerTestHost store={store}>
+        <div>Host pane</div>
+      </MessagesDrawerTestHost>
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("mock-agent-message-list")).toHaveAttribute(
+        "data-target-key",
+        "item-3"
+      )
+    );
+    expect(screen.getByTestId("mock-target-ring")).toHaveTextContent("false");
+
+    // Empty index closes the drawer cleanly.
+    agentMessageMocks.index = buildAgentIndex([], []);
+    rerender(
+      <MessagesDrawerTestHost store={store}>
+        <div>Host pane</div>
+      </MessagesDrawerTestHost>
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(store.getSnapshot().context.messages.target).toBeNull();
+  });
+
+  // UT-025: Previous/Next mark disable at the ends, scroll the transcript when out of view, move
+  // across marks (including from an answer item outside marks), and honor locale switches.
+  it("Should navigate marks, scroll off-screen marks into view, and localize drawer copy (UT-025)", async () => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1200);
+    const t1 = Date.parse("2026-10-08T10:00:00.000Z");
+    const t2 = Date.parse("2026-10-08T10:05:00.000Z");
+    const tAns = Date.parse("2026-10-08T10:06:00.000Z");
+    const t3 = Date.parse("2026-10-08T10:12:00.000Z");
+    const item1 = buildAgentItem("item-1", "msg-1", t1);
+    const item2 = buildAgentItem("item-2", "msg-2", t2);
+    const itemAns = buildAgentItem("item-ans", "msg-ans", tAns, {
+      source: "answer",
+      direction: "out",
+      verb: "answers",
+    });
+    const item3 = buildAgentItem("item-3", "msg-3", t3);
+    const mark1: AgentMessageMark = { anchor: item1.row, itemKeys: [item1.key, item2.key] };
+    const mark2: AgentMessageMark = { anchor: item3.row, itemKeys: [item3.key] };
+    agentMessageMocks.index = buildAgentIndex(
+      [
+        { moment: null, items: [item1, item2, itemAns] },
+        { moment: { row: transcriptRowKey("msg-turn", null), writer: "agent" }, items: [item3] },
+      ],
+      [mark1, mark2]
+    );
+
+    const store = sessionWindowDrawerLogic.createStore();
+    store.trigger.messagesShown({ itemKey: item1.key, ring: false });
+
+    const { container } = render(
+      <MessagesDrawerTestHost store={store}>
+        <div data-session-transcript="">
+          <div data-testid="agent-message-mark" data-anchor={mark1.anchor} />
+          <div data-testid="agent-message-mark" data-anchor={mark2.anchor} />
+        </div>
+      </MessagesDrawerTestHost>
+    );
+
+    const dialog = await screen.findByRole("dialog", { name: /General and agents/ });
+    const expectedEnRange = `${formatMessageTimestamp(t1, "en")} to ${formatMessageTimestamp(tAns, "en")}`;
+    expect(dialog).toHaveTextContent(expectedEnRange);
+
+    const prevButton = within(dialog).getByRole("button", { name: "Previous mark" });
+    const nextButton = within(dialog).getByRole("button", { name: "Next mark" });
+    expect(prevButton).toBeDisabled();
+    expect(nextButton).toBeEnabled();
+
+    // Mark 2 sits below the transcript viewport, so Next mark scrolls it into view and emits reveal.
+    const viewport = container.querySelector<HTMLElement>("[data-session-transcript]")!;
+    const markNodes = container.querySelectorAll<HTMLElement>('[data-testid="agent-message-mark"]');
+    const mark2Node = markNodes[1]!;
+    vi.spyOn(viewport, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 600, 400));
+    vi.spyOn(mark2Node, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 900, 600, 32));
+    const scrollIntoView = vi.spyOn(mark2Node, "scrollIntoView").mockImplementation(() => {});
+
+    fireEvent.click(nextButton);
+    expect(screen.getByTestId("mock-agent-message-list")).toHaveAttribute(
+      "data-target-key",
+      item3.key
+    );
+    expect(scrollIntoView).toHaveBeenCalledOnce();
+    expect(store.getSnapshot().context.messages.transcriptReveal?.messageId).toBe("msg-3");
+    expect(prevButton).toBeEnabled();
+    expect(nextButton).toBeDisabled();
+
+    // Scrolling onto an answer item outside any mark still resolves surrounding marks.
+    fireEvent.click(screen.getByRole("button", { name: "View item-ans" }));
+    expect(store.getSnapshot().context.messages.visibleKey).toBe(itemAns.key);
+    expect(prevButton).toBeEnabled();
+    expect(nextButton).toBeEnabled();
+
+    fireEvent.click(prevButton);
+    expect(screen.getByTestId("mock-agent-message-list")).toHaveAttribute(
+      "data-target-key",
+      item1.key
+    );
+
+    const previousLocale = getLocalePreference();
+    try {
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      const expectedPtRange = `${formatMessageTimestamp(t1, "pt-BR")} a ${formatMessageTimestamp(tAns, "pt-BR")}`;
+      expect(dialog).toHaveTextContent("General e agentes");
+      expect(dialog).toHaveTextContent(expectedPtRange);
+      expect(within(dialog).getByRole("button", { name: "Marca anterior" })).toBeDisabled();
+      expect(within(dialog).getByRole("button", { name: "Próxima marca" })).toBeEnabled();
+    } finally {
+      act(() => {
+        setLocalePreference(previousLocale);
+      });
+    }
+  });
+
+  // UT-027: Page release pauses while the messages drawer is open and resumes when it closes;
+  // Load older loads one page and keeps the active message.
+  it("Should pause transcript page release while open, resume on close, and keep active item on Load older (UT-027)", async () => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1200);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const queryKey = sessionKeys.forComputer("local").transcript(WORKSPACE_ID, SESSION_ID);
+    queryClient.setQueryData<SessionTranscriptData>(queryKey, buildTranscriptPages(10));
+
+    const store = sessionWindowDrawerLogic.createStore();
+    store.trigger.messagesShown({ itemKey: "item-2", ring: true });
+
+    const viewportElement = document.createElement("div");
+    const viewportRef = { current: viewportElement };
+    const onBeforeRelease = vi.fn();
+
+    renderHook(
+      () =>
+        useTranscriptPageWindow({
+          workspaceId: WORKSPACE_ID,
+          sessionId: SESSION_ID,
+          viewport: viewportRef,
+          readVisibleMessageId: () => "msg-0-0",
+          onBeforeRelease,
+          paused: false,
+        }),
+      {
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <QueryClientProvider client={queryClient}>
+            <AgentMessagesDrawerContext value={store}>{children}</AgentMessagesDrawerContext>
+          </QueryClientProvider>
+        ),
+      }
+    );
+
+    fireEvent.scroll(viewportElement);
+    expect(queryClient.getQueryData<SessionTranscriptData>(queryKey)?.pages).toHaveLength(10);
+    expect(onBeforeRelease).not.toHaveBeenCalled();
+
+    act(() => {
+      store.trigger.messagesHidden();
+    });
+    await waitFor(() =>
+      expect(queryClient.getQueryData<SessionTranscriptData>(queryKey)?.pages).toHaveLength(
+        TRANSCRIPT_KEEP_PAGES
+      )
+    );
+    expect(onBeforeRelease).toHaveBeenCalledOnce();
+    queryClient.clear();
+
+    // Load older invokes transcript pagination and keeps the active message when older items arrive.
+    const t0 = Date.parse("2026-10-08T09:50:00.000Z");
+    const t2 = Date.parse("2026-10-08T10:00:00.000Z");
+    const item0 = buildAgentItem("item-0", "msg-0", t0);
+    const item2 = buildAgentItem("item-2", "msg-2", t2);
+    const loadOlder = vi.fn();
+    agentMessageMocks.index = buildAgentIndex(
+      [{ moment: null, items: [item2] }],
+      [{ anchor: item2.row, itemKeys: [item2.key] }]
+    );
+    store.trigger.messagesShown({ itemKey: item2.key, ring: true });
+
+    const { rerender } = render(
+      <MessagesDrawerTestHost hasOlder loadOlder={loadOlder} store={store}>
+        <div>Host pane</div>
+      </MessagesDrawerTestHost>
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Load older" }));
+    expect(loadOlder).toHaveBeenCalledOnce();
+
+    agentMessageMocks.index = buildAgentIndex(
+      [{ moment: null, items: [item0, item2] }],
+      [{ anchor: item0.row, itemKeys: [item0.key, item2.key] }]
+    );
+    rerender(
+      <MessagesDrawerTestHost hasOlder={false} loadOlder={loadOlder} store={store}>
+        <div>Host pane</div>
+      </MessagesDrawerTestHost>
+    );
+    expect(screen.getByTestId("mock-agent-message-list")).toHaveAttribute(
+      "data-target-key",
+      item2.key
+    );
+    expect(store.getSnapshot().context.messages.target?.itemKey).toBe(item2.key);
+  });
 });
