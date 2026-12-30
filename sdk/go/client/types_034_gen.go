@@ -4,6 +4,29 @@ package client
 
 import "time"
 
+// SettingsAutomationRuntimePayload is a daemon API value.
+type SettingsAutomationRuntimePayload struct {
+	HostTimezone      string     `json:"host_timezone,omitempty"`
+	InheritedTimezone string     `json:"inherited_timezone,omitempty"`
+	Available         bool       `json:"available"`
+	Running           bool       `json:"running"`
+	SchedulerRunning  bool       `json:"scheduler_running"`
+	JobTotal          int        `json:"job_total"`
+	JobEnabled        int        `json:"job_enabled"`
+	TriggerTotal      int        `json:"trigger_total"`
+	TriggerEnabled    int        `json:"trigger_enabled"`
+	NextFire          *time.Time `json:"next_fire,omitempty"`
+	LastSyncedAt      *time.Time `json:"last_synced_at,omitempty"`
+}
+
+// SettingsBackgroundRolePayload is a daemon API value.
+type SettingsBackgroundRolePayload struct {
+	Enabled         bool   `json:"enabled"`
+	Provider        string `json:"provider"`
+	Model           string `json:"model"`
+	ReasoningEffort string `json:"reasoning_effort"`
+}
+
 // SettingsBrowserPayload is a daemon API value.
 type SettingsBrowserPayload struct {
 	IdleTabTimeout       *string                      `json:"idle_tab_timeout,omitempty"`
@@ -403,47 +426,4 @@ type SettingsMCPAuthRefreshFailurePayload struct {
 	GrantRejected bool      `json:"grant_rejected"`
 	Attempts      int       `json:"attempts"`
 	OccurredAt    time.Time `json:"occurred_at"`
-}
-
-// SettingsMCPAuthStatusPayload is a daemon API value.
-type SettingsMCPAuthStatusPayload struct {
-	ServerName         string                                `json:"server_name"`
-	Owner              string                                `json:"owner"`
-	Scope              string                                `json:"scope"`
-	WorkspaceID        string                                `json:"workspace_id,omitempty"`
-	Profile            string                                `json:"profile,omitempty"`
-	Status             string                                `json:"status"`
-	RemoteURL          string                                `json:"remote_url,omitempty"`
-	AuthType           string                                `json:"auth_type,omitempty"`
-	ClientID           string                                `json:"client_id,omitempty"`
-	Issuer             string                                `json:"issuer,omitempty"`
-	Scopes             []string                              `json:"scopes,omitempty"`
-	ExpiresAt          *time.Time                            `json:"expires_at,omitempty"`
-	UpdatedAt          *time.Time                            `json:"updated_at,omitempty"`
-	Refreshable        bool                                  `json:"refreshable"`
-	TokenPresent       bool                                  `json:"token_present"`
-	Diagnostic         string                                `json:"diagnostic,omitempty"`
-	LastRefreshFailure *SettingsMCPAuthRefreshFailurePayload `json:"last_refresh_failure,omitempty"`
-	Inherited          bool                                  `json:"inherited,omitempty"`
-}
-
-// SettingsMCPExtensionOverridePayload is a daemon API value.
-type SettingsMCPExtensionOverridePayload struct {
-	Env     map[string]string `json:"env,omitempty"`
-	Headers map[string]string `json:"headers,omitempty"`
-	URL     string            `json:"url,omitempty"`
-}
-
-// SettingsMCPLaunchPayload is a daemon API value.
-type SettingsMCPLaunchPayload struct {
-	Folder      string `json:"folder,omitempty"`
-	FolderError string `json:"folder_error,omitempty"`
-	Home        string `json:"home"`
-	HomeFolder  string `json:"home_folder,omitempty"`
-}
-
-// SettingsMCPSecretPreservationPayload is a daemon API value.
-type SettingsMCPSecretPreservationPayload struct {
-	SecretEnv         []string `json:"secret_env,omitempty"`
-	OAuthClientSecret bool     `json:"oauth_client_secret,omitzero"`
 }

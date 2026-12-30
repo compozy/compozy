@@ -129,9 +129,9 @@ func (c *Client) CheckProviderAdapter(ctx context.Context, params CheckProviderA
 }
 
 // CheckProviderProxy Check the provider proxy (experimental) Experimental: pin the exact SDK version.
-func (c *Client) CheckProviderProxy(ctx context.Context) (*Status, error) {
+func (c *Client) CheckProviderProxy(ctx context.Context) (*ProviderProxyStatus, error) {
 	path := "/api/provider-proxy/check"
-	var out Status
+	var out ProviderProxyStatus
 	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}

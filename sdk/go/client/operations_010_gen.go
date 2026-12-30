@@ -59,9 +59,9 @@ func (c *Client) ConfirmCredentialApprover(ctx context.Context, params ConfirmCr
 }
 
 // ConnectProviderProxy Check and save the provider proxy (experimental) Experimental: pin the exact SDK version.
-func (c *Client) ConnectProviderProxy(ctx context.Context, body ConnectRequest) (*Status, error) {
+func (c *Client) ConnectProviderProxy(ctx context.Context, body ProviderProxyConnectRequest) (*ProviderProxyStatus, error) {
 	path := "/api/provider-proxy"
-	var out Status
+	var out ProviderProxyStatus
 	if err := c.doContent(ctx, "PUT", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
 	}

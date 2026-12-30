@@ -4,6 +4,20 @@ package client
 
 import "time"
 
+// ScheduleSpec is a daemon API value.
+type ScheduleSpec struct {
+	Timezone            string                 `json:"timezone,omitempty"`
+	Mode                ScheduleMode           `json:"mode"`
+	Expr                string                 `json:"expr,omitempty"`
+	Interval            string                 `json:"interval,omitempty"`
+	Time                string                 `json:"time,omitempty"`
+	CatchUpPolicy       SchedulerCatchUpPolicy `json:"catch_up_policy,omitempty"`
+	MisfireGraceSeconds int                    `json:"misfire_grace_seconds,omitempty"`
+}
+
+// SchedulerCatchUpPolicy is a daemon API value.
+type SchedulerCatchUpPolicy string
+
 // SchedulerCountersPayload is a daemon API value.
 type SchedulerCountersPayload struct {
 	Cycles              int        `json:"cycles"`
@@ -426,24 +440,3 @@ type SessionCatalogFacetsResponse struct {
 
 // SessionCatalogInstanceThreads is a daemon API value.
 type SessionCatalogInstanceThreads string
-
-// SessionCatalogPagePayload is a daemon API value.
-type SessionCatalogPagePayload struct {
-	Unit       string `json:"unit,omitempty"`
-	NextCursor string `json:"next_cursor,omitempty"`
-	HasMore    bool   `json:"has_more"`
-	Total      *int   `json:"total,omitzero"`
-	Working    *int   `json:"working,omitzero"`
-	NeedsYou   *int   `json:"needs_you,omitzero"`
-	Limit      int    `json:"limit"`
-}
-
-// SessionCatalogResponse is a daemon API value.
-type SessionCatalogResponse struct {
-	LabelBuckets         []SessionLabelBucket          `json:"label_buckets,omitempty"`
-	LabelCatalogRevision string                        `json:"label_catalog_revision,omitempty"`
-	Sessions             []SessionPayload              `json:"sessions"`
-	Page                 SessionCatalogPagePayload     `json:"page"`
-	Ancestors            []SessionPayload              `json:"ancestors,omitempty"`
-	InstanceThreads      SessionCatalogInstanceThreads `json:"instance_threads,omitempty"`
-}
