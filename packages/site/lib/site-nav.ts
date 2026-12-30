@@ -87,12 +87,18 @@ export function isCurrentSection(pathname: string, href: string): boolean {
 /**
  * Canonical equivalent route in `targetLocale` for a native `<a href>` locale switcher.
  * Unknown or non-public paths (such as 404 boundaries) fall back to the target locale's home.
+ * Optional query/fragment `suffix` is preserved only on public routes, appended after canonicalization.
  */
-export function localizedRouteHref(pathname: string | null, targetLocale: Locale): string {
+export function localizedRouteHref(
+  pathname: string | null,
+  targetLocale: Locale,
+  suffix = ""
+): string {
   if (!pathname) return sitePath("/", targetLocale);
   const canonical = canonicalPath(basePath(pathname));
   if (sitePath(canonical, "pt-BR") === canonical) {
     return sitePath("/", targetLocale);
   }
-  return sitePath(canonical, targetLocale);
+  const safeSuffix = suffix.startsWith("?") || suffix.startsWith("#") ? suffix : "";
+  return `${sitePath(canonical, targetLocale)}${safeSuffix}`;
 }

@@ -1,59 +1,10 @@
 /** Categorized SSR grid of every generated API reference resource page for `/docs/api/`. */
 import type { Locale } from "@compozy/i18n";
-import * as docsUi from "@compozy/i18n/messages/docs_ui";
-import * as siteMeta from "@compozy/i18n/messages/site_meta";
 import { cn } from "@compozy/ui";
 import Link from "@/components/site/site-link";
 
 import { FOCUS } from "@/components/docs/docs-classes";
-import { apiOperationCount } from "@/lib/api-reference";
-import { API_SECTIONS } from "@/lib/docs-navigation";
-import { getDocsPageSource } from "@/lib/get-llm-text";
-import { docsFor } from "@/lib/localized-source";
-import { referenceLabel } from "@/lib/reference-locales";
-
-interface ApiResourceCard {
-  slug: string;
-  url: string;
-  title: string;
-  endpoints: number;
-}
-
-interface ApiResourceGroup {
-  id: string;
-  heading: string;
-  items: ApiResourceCard[];
-}
-
-function apiResourceGroups(locale: Locale): ApiResourceGroup[] {
-  const bySlug = new Map<string, ApiResourceCard>();
-  for (const page of docsFor(locale).getPages()) {
-    const [section, slug, nested] = page.slugs;
-    if (section !== "api" || !slug || nested) continue;
-    const endpoints = apiOperationCount(getDocsPageSource(page));
-    if (endpoints > 0) bySlug.set(slug, { slug, url: page.url, title: page.data.title, endpoints });
-  }
-  const placed = new Set<string>();
-  const groups: ApiResourceGroup[] = [];
-  for (const section of API_SECTIONS) {
-    const items = section.ids.flatMap(id => {
-      const card = bySlug.get(id);
-      if (!card) return [];
-      placed.add(id);
-      return [card];
-    });
-    if (items.length === 0) continue;
-    const heading = locale === "pt-BR" ? referenceLabel(section.label) : section.label;
-    groups.push({ id: section.label, heading, items });
-  }
-  const trailing = [...bySlug.values()]
-    .filter(card => !placed.has(card.slug))
-    .toSorted((left, right) => left.slug.localeCompare(right.slug));
-  if (trailing.length > 0) {
-    groups.push({ id: "More", heading: docsUi.docs_ui_api_more({}, { locale }), items: trailing });
-  }
-  return groups;
-}
+import { apiResourceGroups, formatApiEndpointCount } from "@/lib/api-resource-groups";
 
 export function ApiResourceGrid({ locale = "en" }: { locale?: Locale } = {}) {
   const groups = apiResourceGroups(locale);
@@ -68,10 +19,7 @@ export function ApiResourceGrid({ locale = "en" }: { locale?: Locale } = {}) {
           <ul className="m-0 grid list-none gap-3 p-0 sm:grid-cols-2 lg:grid-cols-3">
             {group.items.map(item => {
               const count = item.endpoints.toLocaleString(locale);
-              const summary =
-                item.endpoints === 1
-                  ? siteMeta.site_meta_endpoints_one({}, { locale })
-                  : siteMeta.site_meta_endpoints({ count }, { locale });
+              const summary = formatApiEndpointCount(item.endpoints, locale);
               return (
                 <li key={item.slug}>
                   <Link

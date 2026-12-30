@@ -163,4 +163,15 @@ describe("language links", () => {
       expect(localizedRouteHref(pathname, target)).toBe(expected);
     }
   );
+
+  it("appends query and fragment suffixes only to public routes after canonicalization", () => {
+    expect(localizedRouteHref("/docs/cli/agent", "pt-BR", "?view=all#flags")).toBe(
+      "/pt-BR/docs/cli/agent/?view=all#flags"
+    );
+    expect(localizedRouteHref("/pt-BR/blog/", "en", "?topic=automation")).toBe(
+      "/blog/?topic=automation"
+    );
+    expect(localizedRouteHref("/missing", "pt-BR", "?view=all#flags")).toBe("/pt-BR/");
+    expect(localizedRouteHref(null, "en", "#top")).toBe("/");
+  });
 });

@@ -273,6 +273,47 @@ describe("releaseSummary", () => {
     expect(ptFallback).toContain("v0.5.0");
     expect(ptFallback).not.toContain("Published release notes");
   });
+
+  it("pairs the selected paragraph with its own enclosing headline instead of an earlier bullet-only note", () => {
+    const summary = releaseSummary(
+      [
+        "### Release Notes",
+        "",
+        "#### Breaking Changes",
+        "",
+        "##### Removed legacy tools",
+        "- Removed old command.",
+        "",
+        "#### Highlights",
+        "",
+        "##### Always-on agents",
+        "Agents keep watch.",
+      ].join("\n"),
+      null,
+      "v0.5.0",
+      "en"
+    );
+    expect(summary).toBe("CompozyOS v0.5.0: Always-on agents. Agents keep watch.");
+
+    const acrossSection = releaseSummary(
+      [
+        "### Release Notes",
+        "",
+        "#### Breaking Changes",
+        "",
+        "##### Removed legacy tools",
+        "- Removed old command.",
+        "",
+        "### Verification",
+        "",
+        "Checksums are signed.",
+      ].join("\n"),
+      null,
+      "v0.5.0",
+      "en"
+    );
+    expect(acrossSection).toBe("CompozyOS v0.5.0: Checksums are signed.");
+  });
 });
 
 describe("pulseSlots", () => {

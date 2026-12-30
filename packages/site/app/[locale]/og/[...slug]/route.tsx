@@ -34,6 +34,14 @@ export async function GET(_req: Request, { params }: { params: Promise<RoutePara
   const [tree, ...rest] = slug.slice(0, -1);
   const resolved = await resolveOGRoute(tree, rest, locale);
   if (!resolved) notFound();
+  if (resolved.kind === "missing-release") {
+    // Return a normal 404 Response instead of throwing notFound() so Next.js finalizes the
+    // response and collects the release fetch's bounded revalidation interval.
+    return new Response("Not found", {
+      status: 404,
+      headers: { "Cache-Control": "public, max-age=60, s-maxage=60" },
+    });
+  }
 
   if (resolved.kind === "doc") {
     return renderDocsOG({

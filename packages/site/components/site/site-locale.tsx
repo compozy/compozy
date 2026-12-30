@@ -12,6 +12,7 @@ import {
 import { Check } from "@compozy/ui/icons";
 import { Languages } from "lucide-react";
 import { usePathname } from "next/navigation";
+import { useState } from "react";
 
 import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 import { localizedRouteHref } from "@/lib/site-nav";
@@ -19,9 +20,16 @@ import { localizedRouteHref } from "@/lib/site-nav";
 export function SiteLanguageSwitch() {
   const locale = useSiteLocale();
   const pathname = usePathname();
+  const [urlSuffix, setUrlSuffix] = useState("");
   const label = m.site_switch({}, { locale });
   return (
-    <DropdownMenu>
+    <DropdownMenu
+      onOpenChange={open => {
+        if (open) {
+          setUrlSuffix(`${window.location.search}${window.location.hash}`);
+        }
+      }}
+    >
       <DropdownMenuTrigger
         aria-label={label}
         title={label}
@@ -46,7 +54,7 @@ export function SiteLanguageSwitch() {
               className="cursor-pointer justify-between"
               render={
                 <a
-                  href={localizedRouteHref(pathname, option)}
+                  href={localizedRouteHref(pathname, option, urlSuffix)}
                   hrefLang={option}
                   lang={option}
                   aria-label={localeNames[option]}

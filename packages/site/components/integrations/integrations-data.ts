@@ -166,7 +166,7 @@ export function providerGuide(slug: IntegrationSlug, locale: Locale): ProviderGu
         lead: m.site_integrations_cursor_lead({}, { locale }),
         agentMd: `---\nname: cursor-reviewer\nprovider: cursor\n---\nInspect the active branch diff and list concrete findings with file paths.`,
         configToml: `[defaults]\nprovider = "cursor"\n\n[providers.cursor]\ncommand = "cursor-agent acp"`,
-        cliCommands: `compozy provider inspect cursor -o json\ncompozy provider models --provider cursor\ncompozy session new --workspace . --agent cursor-reviewer --name diff-review`,
+        cliCommands: `compozy provider inspect cursor -o json\ncompozy provider models list cursor\ncompozy session new --workspace . --agent cursor-reviewer --name diff-review`,
         highlights: [
           {
             id: "discovery",
@@ -285,7 +285,7 @@ export function providerGuide(slug: IntegrationSlug, locale: Locale): ProviderGu
         lead: m.site_integrations_opencode_lead({}, { locale }),
         agentMd: `---\nname: opencode-worker\nprovider: opencode\n---\nWork inside the assigned Git worktree and leave a clean summary for review.`,
         configToml: `[providers.opencode]\ncommand = "opencode acp"`,
-        cliCommands: `compozy provider auth login opencode\ncompozy provider models --provider opencode\ncompozy session new --workspace . --agent opencode-worker --new-worktree`,
+        cliCommands: `compozy provider auth login opencode\ncompozy provider models list opencode\ncompozy session new --workspace . --agent opencode-worker --new-worktree`,
         highlights: [
           {
             id: "discovery",
@@ -328,7 +328,7 @@ export function providerGuide(slug: IntegrationSlug, locale: Locale): ProviderGu
         ...base,
         metaDescription: m.site_integrations_antigravity_meta({}, { locale }),
         lead: m.site_integrations_antigravity_lead({}, { locale }),
-        agentMd: `---\nname: antigravity-worker\nprovider: agy\npermissions:\n  mode: approve-all\n---\nComplete the assigned implementation slice and report changed files and test status.`,
+        agentMd: `---\nname: antigravity-worker\nprovider: agy\npermissions: approve-all\n---\nComplete the assigned implementation slice and report changed files and test status.`,
         configToml: `[providers.agy]\ncommand = "agy acp"\nauth_acp_method = "oauth-personal"`,
         cliCommands: `compozy provider auth login agy --timeout 5m -o json\ncompozy provider inspect agy -o json\ncompozy session new --workspace . --agent antigravity-worker --name agy-run`,
         highlights: [

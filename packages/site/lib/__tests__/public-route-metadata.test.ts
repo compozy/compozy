@@ -121,6 +121,7 @@ const changelogClient = vi.hoisted(() => ({
     status: "ready",
     releases: [firstRelease],
   })),
+  loadChangelogReleaseByTag: vi.fn(async () => ({ status: "missing" as const })),
 }));
 
 vi.mock("@/lib/changelog/github-client", () => changelogClient);

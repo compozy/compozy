@@ -15,7 +15,7 @@ import { INTEGRATION_SLUGS, isIntegrationSlug } from "@/components/integrations/
 import { abuseReport } from "@/components/legal/abuse-content";
 import { LEGAL_DOC_IDS, legalDocuments, type LegalDocId } from "@/components/legal/legal-content";
 import { allPosts, authorByHandle, BLOG_CATEGORIES, type BlogCategory } from "@/lib/blog";
-import { loadChangelogReleases } from "@/lib/changelog/github-client";
+import { loadChangelogReleaseByTag, loadChangelogReleases } from "@/lib/changelog/github-client";
 import { releaseSummary } from "@/lib/changelog/release-markdown";
 import { toReleaseView } from "@/lib/changelog/timeline";
 import { searchSummary, searchTitle } from "@/lib/docs-metadata";
@@ -53,7 +53,8 @@ import { formatBlogDate } from "./tokens";
 export type ResolvedOGRoute =
   | ({ kind: "doc" } & RenderDocsOGInput)
   | ({ kind: "blog" } & RenderBlogOGInput)
-  | ({ kind: "page" } & RenderPageOGInput);
+  | ({ kind: "page" } & RenderPageOGInput)
+  | { kind: "missing-release" };
 
 const STATIC_HUB_SLUGS: ReadonlyArray<readonly string[]> = [
   ["download"],
@@ -237,9 +238,18 @@ async function resolveChangelog(rest: string[], locale: Locale): Promise<Resolve
   if (!version) return null;
 
   const result = await loadChangelogReleases();
-  if (result.status !== "ready") return null;
-  const release = result.releases.find(candidate => candidate.version === version);
-  if (!release) return null;
+  if (result.status === "unavailable") {
+    throw new Error(`GitHub changelog is unavailable: ${result.error.message}`);
+  }
+  let release = result.releases.find(candidate => candidate.version === version);
+  if (!release) {
+    const lookup = await loadChangelogReleaseByTag(version);
+    if (lookup.status === "unavailable") {
+      throw new Error(`GitHub changelog is unavailable: ${lookup.error.message}`);
+    }
+    if (lookup.status === "missing") return { kind: "missing-release" };
+    release = lookup.release;
+  }
 
   const view = toReleaseView(release);
   const title =

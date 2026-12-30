@@ -2,7 +2,7 @@ import type { Locale } from "@compozy/i18n";
 import { sitePath } from "@/lib/site-locale";
 import { docsFor } from "@/lib/localized-source";
 import type { InferPageType } from "fumadocs-core/source";
-import { expandApiOperations } from "@/lib/api-reference-markdown";
+import { expandApiOperations, expandApiResourceGrid } from "@/lib/api-reference-markdown";
 import { expandMdxComponents, hasDynamicReleaseTags } from "@/lib/mdx-llm-expand";
 import { getCurrentRelease } from "@/lib/release/current-release";
 import { SDK_GUIDE_PAGES } from "@/lib/sdk-reference-build";
@@ -61,10 +61,14 @@ export async function getLLMText(
   // The authored Markdown with its includes embedded and its imports and exports dropped.
   const processed = await page.data.getText("processed");
   const description = page.data.description ?? "";
-  // A generated API page keeps its operations in the export the processed text drops.
+  // A generated API page keeps its operations in the export the processed text drops, and the API
+  // overview renders its categorized resource links via `<ApiResourceGrid />`.
   const value =
     page.slugs[0] === "api"
-      ? expandApiOperations(processed, getDocsPageSource(page), locale)
+      ? expandApiResourceGrid(
+          expandApiOperations(processed, getDocsPageSource(page), locale),
+          locale
+        )
       : processed;
 
   // SDK pages hold components; their Markdown lists what they render.

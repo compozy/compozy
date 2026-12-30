@@ -1,6 +1,6 @@
 import type { Locale } from "@compozy/i18n";
 import { describe, expect, it, vi } from "vitest";
-import type { ChangelogReleasesResult } from "../changelog/types";
+import type { ChangelogReleaseLookup, ChangelogReleasesResult } from "../changelog/types";
 import { marketplacePlugins, pluginTitleName } from "../marketplace-plugins";
 import { LogoLockup, SymbolGlyph } from "../og/logo";
 import { OG_CACHE_CONTROL } from "../og/tokens";
@@ -83,7 +83,7 @@ const mockedDocs = vi.hoisted(() => {
 
 vi.mock("@/lib/source", () => mockedDocs);
 
-vi.mock("@/lib/changelog/github-client", () => ({
+const changelogClient = vi.hoisted(() => ({
   loadChangelogReleases: vi.fn(async (): Promise<ChangelogReleasesResult> => ({
     status: "ready",
     releases: [
@@ -104,7 +104,12 @@ vi.mock("@/lib/changelog/github-client", () => ({
       },
     ],
   })),
+  loadChangelogReleaseByTag: vi.fn(async (): Promise<ChangelogReleaseLookup> => ({
+    status: "missing",
+  })),
 }));
+
+vi.mock("@/lib/changelog/github-client", () => changelogClient);
 
 type ElementLike = {
   type?: unknown;
@@ -625,5 +630,57 @@ describe("OG catch-all route (/og/[...slug]/image.png)", () => {
     ]) {
       await expect(requestOG(badSlug)).rejects.toThrow("NEXT_HTTP_ERROR_FALLBACK;404");
     }
+  });
+
+  it("falls back to loadChangelogReleaseByTag, bounds 404 cache for missing releases, and throws when unavailable", async () => {
+    const { GET } = await import("@/app/[locale]/og/[...slug]/route");
+
+    const freshRelease = {
+      version: "v0.9.0",
+      name: null,
+      summary: "Fresh release.",
+      body: "### Release Notes\n\n#### Highlights\n\n##### Fresh release\n\nAvailable right away.",
+      publishedAt: "2026-12-30T10:00:00Z",
+      channel: "stable" as const,
+      prerelease: false,
+      url: "https://github.com/compozy/compozy/releases/tag/v0.9.0",
+      assets: [],
+      sourceArchiveUrl: "https://example.invalid/tarball",
+      sourceZipUrl: "https://example.invalid/zipball",
+      headings: [],
+      pullRequestNumbers: [],
+    };
+    changelogClient.loadChangelogReleaseByTag.mockResolvedValueOnce({
+      status: "found",
+      release: freshRelease,
+      releases: [freshRelease],
+    });
+    const freshResponse = await requestOG(["changelog", "v0.9.0", "image.png"], "en");
+    expect(textContent(freshResponse.element)).toContain("Fresh release");
+    expect(textContent(freshResponse.element)).toContain("compozy.com/changelog/v0.9.0");
+
+    const missingResponse = await GET(
+      new Request("https://compozy.com/og/changelog/v9.9.9/image.png"),
+      { params: Promise.resolve({ locale: "en", slug: ["changelog", "v9.9.9", "image.png"] }) }
+    );
+    expect(missingResponse).toBeInstanceOf(Response);
+    expect(missingResponse.status).toBe(404);
+    expect(missingResponse.headers.get("Cache-Control")).toBe("public, max-age=60, s-maxage=60");
+
+    changelogClient.loadChangelogReleases.mockResolvedValueOnce({
+      status: "unavailable",
+      error: { kind: "network", message: "GitHub could not be reached" },
+    });
+    await expect(requestOG(["changelog", "v0.4.0", "image.png"], "en")).rejects.toThrow(
+      "GitHub changelog is unavailable: GitHub could not be reached"
+    );
+
+    changelogClient.loadChangelogReleaseByTag.mockResolvedValueOnce({
+      status: "unavailable",
+      error: { kind: "network", message: "Tag lookup timed out" },
+    });
+    await expect(requestOG(["changelog", "v0.9.1", "image.png"], "en")).rejects.toThrow(
+      "GitHub changelog is unavailable: Tag lookup timed out"
+    );
   });
 });

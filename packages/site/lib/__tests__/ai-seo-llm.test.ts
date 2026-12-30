@@ -15,6 +15,7 @@ import {
 } from "@/app/[locale]/pricing.md/route";
 import { BUILTIN_PROVIDER_COUNT } from "@/components/landing/provider-data";
 import { postBySlug } from "@/lib/blog";
+import { localizeMarkdownLinks } from "@/lib/blog-markdown";
 import type { ChangelogRelease, ChangelogReleasesResult } from "@/lib/changelog/types";
 import { expandMdxComponents, hasDynamicReleaseTags } from "@/lib/mdx-llm-expand";
 import { buildPricingMarkdown } from "@/lib/pricing-markdown";
@@ -263,6 +264,7 @@ describe("pricing.md route and generator", () => {
     expect(enBody).toContain("14-day full refund");
     expect(enBody).toContain("| Capability | Free | Pro |");
     expect(enBody).toContain("### What stays free?");
+    expect(enBody).toContain("coming soon");
 
     const ptBody = buildPricingMarkdown("pt-BR");
     expect(ptBody).toContain("# Preços do CompozyOS");
@@ -272,6 +274,7 @@ describe("pricing.md route and generator", () => {
     expect(ptBody).toContain("US$ 79,99/ano");
     expect(ptBody).toContain("US$ 9,99/mês");
     expect(ptBody).toContain("### O que continua gratuito?");
+    expect(ptBody).toContain("em breve");
   });
 });
 
@@ -410,6 +413,74 @@ describe("llms.txt, llms-full.txt, and llms.mdx AI-SEO contracts", () => {
         params: Promise.resolve({ locale: "en", slug: ["blog", "missing-post"] }),
       })
     ).rejects.toThrow("NEXT_HTTP_ERROR_FALLBACK;404");
+  });
+
+  it("localizes internal public links in Portuguese blog Markdown while preserving assets and code", async () => {
+    const ptIntro = await llmsMarkdownGET(
+      new NextRequest("https://compozy.com/pt-BR/llms.mdx/blog/introducing-compozyos/"),
+      { params: Promise.resolve({ locale: "pt-BR", slug: ["blog", "introducing-compozyos"] }) }
+    );
+    const ptIntroText = await ptIntro.text();
+    expect(ptIntroText).toContain("(/pt-BR/docs/getting-started/installation/)");
+    expect(ptIntroText).not.toContain("(/docs/getting-started/installation/)");
+
+    const sample = [
+      "Leia o [guia](/docs/sessions/#lifecycle) e [`compozy` CLI](/docs/cli).",
+      "Baixe o [script](/blog-examples/repo-briefing/collect-briefing.py) ou veja [Cloud](https://cloud.compozy.com).",
+      "Literal inline `[não mudar](/docs/sessions/)` e imagem ![logo](/images/logo.png).",
+      "```markdown",
+      "[exemplo](/docs/sessions/)",
+      "```",
+    ].join("\n");
+    const localized = localizeMarkdownLinks(sample, "pt-BR");
+    expect(localized).toContain("[guia](/pt-BR/docs/sessions/#lifecycle)");
+    expect(localized).toContain("[`compozy` CLI](/pt-BR/docs/cli/)");
+    expect(localized).toContain("[script](/blog-examples/repo-briefing/collect-briefing.py)");
+    expect(localized).toContain("[Cloud](https://cloud.compozy.com)");
+    expect(localized).toContain("`[não mudar](/docs/sessions/)`");
+    expect(localized).toContain("![logo](/images/logo.png)");
+    expect(localized).toContain("```markdown\n[exemplo](/docs/sessions/)\n```");
+  });
+
+  it("expands ApiResourceGrid into categorized Markdown resource links in en and pt-BR", async () => {
+    const apiPages: MockDoc[] = [
+      {
+        slugs: ["api"],
+        url: "/docs/api",
+        title: "API Reference",
+        description: "HTTP endpoints.",
+        body: "## All API resources\n\n<ApiResourceGrid />",
+      },
+      {
+        slugs: ["api", "sessions"],
+        url: "/docs/api/sessions",
+        title: "Sessions",
+        description: "Sessions HTTP endpoints.",
+        body: '<OpenAPIPage document="compozy" operations={[{"path":"/api/sessions","method":"get"},{"path":"/api/sessions","method":"post"}]} />',
+      },
+    ];
+    mockedPages.push(...apiPages);
+    try {
+      const enResponse = await llmsMarkdownGET(
+        new NextRequest("https://compozy.com/llms.mdx/docs/api/"),
+        { params: Promise.resolve({ locale: "en", slug: ["docs", "api"] }) }
+      );
+      const enMarkdown = await enResponse.text();
+      expect(enMarkdown).not.toContain("<ApiResourceGrid");
+      expect(enMarkdown).toContain("### Workspace");
+      expect(enMarkdown).toContain("- [Sessions](/docs/api/sessions/): 2 endpoints");
+
+      const ptResponse = await llmsMarkdownGET(
+        new NextRequest("https://compozy.com/pt-BR/llms.mdx/docs/api/"),
+        { params: Promise.resolve({ locale: "pt-BR", slug: ["docs", "api"] }) }
+      );
+      const ptMarkdown = await ptResponse.text();
+      expect(ptMarkdown).not.toContain("<ApiResourceGrid");
+      expect(ptMarkdown).toContain("### Projeto");
+      expect(ptMarkdown).toContain("- [Sessions](/pt-BR/docs/api/sessions/): 2 endpoints");
+    } finally {
+      mockedPages.splice(-apiPages.length);
+    }
   });
 
   it("ships a valid /.well-known/ai-catalog.json manifest without retired product naming", () => {

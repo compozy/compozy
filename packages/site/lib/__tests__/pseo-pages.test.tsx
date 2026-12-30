@@ -17,6 +17,7 @@ import IntegrationDetailPage, {
 import IntegrationsPage, {
   generateMetadata as generateIntegrationsMetadata,
 } from "@/app/[locale]/(home)/integrations/page";
+import { providerGuide } from "@/components/integrations/integrations-data";
 import { INTEGRATION_SLUGS, allProviderRows } from "@/components/integrations/provider-specs";
 import {
   BUILTIN_PROVIDER_COUNT,
@@ -132,6 +133,14 @@ describe("pSEO hub and spoke pages", () => {
     expect(generateIntegrationStaticParams()).toEqual(
       INTEGRATION_SLUGS.map(provider => ({ provider }))
     );
+    expect(providerGuide("cursor", "en").cliCommands).toContain(
+      "compozy provider models list cursor"
+    );
+    expect(providerGuide("opencode", "en").cliCommands).toContain(
+      "compozy provider models list opencode"
+    );
+    expect(providerGuide("antigravity", "en").agentMd).toContain("permissions: approve-all");
+    expect(providerGuide("antigravity", "en").agentMd).not.toContain("permissions:\n  mode:");
   });
 
   it.each(siteLocales)(

@@ -119,11 +119,18 @@ function firstParagraph(
   return null;
 }
 
-function firstNoteHeadline(lines: string[], startIndex: number, endIndex: number): string | null {
-  for (let index = startIndex; index < endIndex; index += 1) {
+function enclosingNoteHeadline(
+  lines: string[],
+  startIndex: number,
+  paragraphLineIndex: number
+): string | null {
+  for (let index = paragraphLineIndex - 1; index >= startIndex; index -= 1) {
     const line = lines[index]?.trim() ?? "";
-    const match = NOTE_HEADLINE_PATTERN.exec(line);
-    if (match?.[1]) return plainMarkdownText(match[1]);
+    if (!line) continue;
+    const noteMatch = NOTE_HEADLINE_PATTERN.exec(line);
+    if (noteMatch?.[1]) return plainMarkdownText(noteMatch[1]);
+    const headingMatch = HEADING_PATTERN.exec(line);
+    if (headingMatch && (headingMatch[1]?.length ?? 0) < 5) return null;
   }
   return null;
 }
@@ -155,7 +162,7 @@ export function releaseSummary(
   const detailed = firstParagraph(lines, startIndex);
   if (detailed) {
     const headline =
-      releaseNotesIndex >= 0 ? firstNoteHeadline(lines, startIndex, detailed.lineIndex) : null;
+      releaseNotesIndex >= 0 ? enclosingNoteHeadline(lines, startIndex, detailed.lineIndex) : null;
     const combined =
       headline && !detailed.text.toLowerCase().startsWith(headline.toLowerCase())
         ? `${headline}${TERMINAL_PUNCTUATION_PATTERN.test(headline) ? "" : "."} ${detailed.text}`

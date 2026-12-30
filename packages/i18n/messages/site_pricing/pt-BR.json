@@ -92,6 +92,6 @@
     "site_pricing_agents_link": "Ver agentes compatíveis",
     "site_pricing_store_question": "Como funciona a cobrança do Compozy Pro na web e no aplicativo para celular?",
     "site_pricing_store_web": "Em compozy.com, a cobrança do Compozy Pro é feita em dólares americanos pelo Stripe Managed Payments por US$ 9,99/mês ou US$ 79,99/ano (US$ 6,67/mês, com cobrança anual), mais impostos aplicáveis calculados no pagamento.",
-    "site_pricing_store_mobile": "Você também pode assinar pelo aplicativo para celular na App Store ou no Google Play. A loja define o preço local e os impostos e gerencia cancelamentos e reembolsos segundo os próprios termos.",
+    "site_pricing_store_mobile": "As assinaturas pelo app para celular na App Store e no Google Play chegam em breve. O app para celular ainda não está disponível nas lojas; até o lançamento, assine o Pro pelo navegador. Após o lançamento, cada loja definirá o preço local e os impostos e cuidará de cancelamentos e reembolsos segundo os próprios termos.",
     "site_pricing_store_link": "Ler o guia de cobrança"
 }

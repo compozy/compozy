@@ -226,4 +226,27 @@ describe("SiteHeader", () => {
     expect(ptItem.getAttribute("lang")).toBe("pt-BR");
     expect(ptItem.getAttribute("aria-current")).toBe("page");
   });
+
+  it("preserves the current query string and hash fragment when switching languages", async () => {
+    const previous = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    window.history.replaceState({}, "", "/docs/cli/agent/?view=all#flags");
+    try {
+      mocks.pathname = "/docs/cli/agent/";
+      render(
+        <LocaleProvider locale="en">
+          <SiteHeader />
+        </LocaleProvider>
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "Change language" }));
+
+      const ptItem = await screen.findByRole("menuitem", { name: "Português (Brasil)" });
+      const enItem = await screen.findByRole("menuitem", { name: "English" });
+
+      expect(ptItem.getAttribute("href")).toBe("/pt-BR/docs/cli/agent/?view=all#flags");
+      expect(enItem.getAttribute("href")).toBe("/docs/cli/agent/?view=all#flags");
+    } finally {
+      window.history.replaceState({}, "", previous || "/");
+    }
+  });
 });

@@ -92,6 +92,6 @@
     "site_pricing_agents_link": "See supported agents",
     "site_pricing_store_question": "How is Compozy Pro billed on the web and in the phone app?",
     "site_pricing_store_web": "On compozy.com, Compozy Pro is billed in USD via Stripe Managed Payments at USD 9.99/month or USD 79.99/year (USD 6.67/month, billed yearly), plus applicable taxes calculated at checkout.",
-    "site_pricing_store_mobile": "You can also subscribe in the phone app through the App Store or Google Play. The store sets local pricing and taxes and handles cancellation and refunds under its own terms.",
+    "site_pricing_store_mobile": "Phone-app subscriptions through the App Store and Google Play are coming soon. The phone app is not available in either store yet; until its release, buy Pro in the browser. Once released, each store will set local pricing and taxes and handle cancellation and refunds under its own terms.",
     "site_pricing_store_link": "Read the billing guide"
 }
