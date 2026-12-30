@@ -272,6 +272,20 @@ FROM case_attempts WHERE admission_id=?`, req.ID).Scan(&running); err != nil || 
 				t.Fatalf("case %s missing prompted attempt: %v", id, err)
 			}
 		}
+		// The sender reaches the second case only through its whole-session attempt.
+		missing := "prompted_" + req.ID + "_" + second
+		if _, err := db.DB().ExecContext(t.Context(), "DELETE FROM case_attempts WHERE id = ?", missing); err != nil {
+			t.Fatal(err)
+		}
+		cutoff := store.FormatTimestamp(at.Add(-48 * time.Hour))
+		candidates, err := db.Cases().listCaseRecoveryAdmissions(t.Context(), cutoff, "", 100)
+		if err != nil || len(candidates) != 1 || candidates[0] != req.ID {
+			t.Fatalf("whole-session candidates = %v, error = %v", candidates, err)
+		}
+		maintainCaseLedger(t, db)
+		if _, err := q.GetCaseAttempt(t.Context(), missing); err != nil {
+			t.Fatalf("whole-session attribution did not recover: %v", err)
+		}
 		// Bypass the normal case write to simulate a missed indeterminate transition.
 		if _, err := db.DB().
 			ExecContext(t.Context(), "UPDATE session_prompt_admissions SET state='indeterminate', indeterminate_reason='fixture' WHERE id=?", req.ID); err != nil {
