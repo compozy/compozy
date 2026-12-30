@@ -26,6 +26,7 @@ const (
 	cutExecutable        = "cut"
 	whichExecutable      = "which"
 	bashExecutable       = "bash"
+	zshExecutable        = "zsh"
 )
 
 // Only switches with no operand can form a short option group.

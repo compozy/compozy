@@ -28,7 +28,7 @@ func isUnclassifiableArgv(argv []string) bool {
 
 func shellOptionExecutesCommandString(executable string, args []string) bool {
 	switch executable {
-	case "sh", bashExecutable, "dash", "zsh":
+	case "sh", bashExecutable, "dash", zshExecutable:
 		return posixShellOptionExecutesCommandString(args)
 	case "fish":
 		return fishOptionExecutesCommandString(args)

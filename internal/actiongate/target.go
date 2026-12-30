@@ -27,7 +27,7 @@ func boundTarget(input map[string]json.RawMessage) string {
 		"channel_id", "repository", repoResource, "account", "account_id", "target", "destination",
 	} {
 		raw, ok := input[key]
-		if !ok || string(raw) == "null" {
+		if !ok || string(raw) == jsonNull {
 			continue
 		}
 		var value string

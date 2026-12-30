@@ -7,6 +7,8 @@ import (
 	"strings"
 )
 
+const jsonNull = "null"
+
 // Call combines the final input with facts from the caller's policy and ownership records.
 type Call struct {
 	Tool, Kind, Command            string
@@ -144,7 +146,7 @@ func classifyFetch(c Call, input map[string]json.RawMessage) Class {
 
 func hasFetchContent(value json.RawMessage) bool {
 	switch string(value) {
-	case "", "null", `""`:
+	case "", jsonNull, `""`:
 		return false
 	default:
 		return true

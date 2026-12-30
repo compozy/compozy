@@ -135,7 +135,7 @@ func inspectionLiteral(word *syntax.Word) (string, bool) {
 func ClassifyInspectionArgv(argv []string, cwd string, roots []string, extra [][]string) (bool, string) {
 	// Providers can wrap a literal command in a shell. Inspect the inner stages once.
 	if len(argv) == 3 && (argv[1] == "-c" || argv[1] == "-lc") && slices.Contains(
-		[]string{bashExecutable, "sh", "zsh", "dash"}, filepath.Base(argv[0])) {
+		[]string{bashExecutable, "sh", zshExecutable, "dash"}, filepath.Base(argv[0])) {
 		if _, ok := inspectionExecutable(argv[0], cwd, roots); !ok {
 			return false, "inspection_executable"
 		}
