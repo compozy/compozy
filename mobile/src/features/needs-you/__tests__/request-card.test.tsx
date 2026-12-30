@@ -22,10 +22,11 @@ import { RequestScreen } from "../request-screen";
 import { RequestCard, RequestDock, type RequestCardProps } from "../request-card";
 import { answeredHere, storyEntry } from "../story-entries";
 
-jest.mock("react-native-keyboard-controller", () => ({
-  KeyboardAvoidingView:
-    jest.requireActual<typeof import("react-native")>("react-native").KeyboardAvoidingView,
-}));
+jest.mock("react-native-keyboard-controller", () => {
+  const { KeyboardAvoidingView, ScrollView } =
+    jest.requireActual<typeof import("react-native")>("react-native");
+  return { KeyboardAvoidingView, KeyboardAwareScrollView: ScrollView };
+});
 
 /** A card with the text field that its owner keeps. */
 function EditableCard({
