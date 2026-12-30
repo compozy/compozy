@@ -12,7 +12,7 @@ import type {
   SessionReplyMeta,
   SessionReplyOutcome,
 } from "./session-message-payload";
-import { sessionReplyKey, sessionSentPeer } from "./session-message-replies";
+import { sessionReplyKey, sessionSentPeer, type SessionReplyPeer } from "./session-message-replies";
 import type { ReplyRecipient } from "./session-sent-replies";
 import type { SessionTurnOutcomes } from "./session-turn-outcomes";
 import type { SteerProvenance } from "./steer-provenance";
@@ -35,9 +35,44 @@ export function isSessionSteerSender(
   return sender !== undefined && !("source" in sender);
 }
 
-function replyWatchList(reply: SessionReplyMeta): readonly string[] {
+/** Scopes a reply watch ID by peer computer so identical IDs on two computers never collide. */
+export function scopedWatchKey(
+  peer: Pick<SessionReplyPeer, "computerId" | "computerName">,
+  watchId: string
+): string {
+  const device = peer.computerId ? "" : (peer.computerName ?? "");
+  return JSON.stringify([peer.computerId ?? "", device, watchId]);
+}
+
+export function replyWatchList(reply: SessionReplyMeta): readonly string[] {
   if (!reply.watchIds || reply.watchIds.length === 0) return [reply.watchId];
   return [...new Set<string>([reply.watchId, ...reply.watchIds])];
+}
+
+/** Remote reply metadata indexed by computer-scoped watch ID (covering both wake ID and `watchIds`). */
+export function remoteTargetsByWatch(
+  allFacts: readonly MessageIndexFacts[]
+): ReadonlyMap<string, SessionReplyMeta> {
+  const targets = new Map<string, SessionReplyMeta>();
+  for (const facts of allFacts) {
+    if (!facts.reply?.computerId) continue;
+    for (const watchId of replyWatchList(facts.reply)) {
+      targets.set(scopedWatchKey(facts.reply, watchId), facts.reply);
+    }
+  }
+  return targets;
+}
+
+function isInterimOpenWatch(reply: SessionReplyMeta, watchId: string): boolean {
+  if (reply.interim !== true) return false;
+  if (watchId === reply.watchId) return true;
+  // Remote replies carry revision-specific `wake_event_id` plus the stable primary watch in `watchIds[0]`.
+  return (
+    reply.watchIds !== undefined &&
+    reply.watchIds.length > 0 &&
+    !reply.watchIds.includes(reply.watchId) &&
+    watchId === reply.watchIds[0]
+  );
 }
 
 interface WatchResolution {
@@ -48,7 +83,10 @@ interface WatchResolution {
   finalAnswerReplyKeys: Set<string>;
 }
 
-function collectWatchResolution(allFacts: readonly MessageIndexFacts[]): WatchResolution {
+function collectWatchResolution(
+  allFacts: readonly MessageIndexFacts[],
+  pendingItems: readonly PendingAgentMessageItem[]
+): WatchResolution {
   const finalOutcomes = new Map<string, SessionReplyOutcome>();
   const incomingInReplyToKeys = new Set<string>();
   const outgoingInReplyToKeys = new Set<string>();
@@ -58,30 +96,31 @@ function collectWatchResolution(allFacts: readonly MessageIndexFacts[]): WatchRe
   for (const facts of allFacts) {
     if (facts.reply) {
       for (const watchId of replyWatchList(facts.reply)) {
-        // An interim reply wake leaves its own watch open while closing any other watch in `watchIds`.
-        if (facts.reply.interim === true && watchId === facts.reply.watchId) continue;
-        finalOutcomes.set(watchId, facts.reply.outcome);
+        // An interim reply wake leaves its own primary watch open while closing any peer watch in `watchIds`.
+        if (isInterimOpenWatch(facts.reply, watchId)) continue;
+        finalOutcomes.set(scopedWatchKey(facts.reply, watchId), facts.reply.outcome);
       }
     }
     if (facts.origin?.inReplyTo) {
       incomingInReplyToKeys.add(sessionReplyKey(facts.origin, facts.origin.inReplyTo));
     }
-    for (const sentFact of facts.sentByRowId.values()) {
-      if (sentFact.part.inReplyTo) {
-        outgoingInReplyToKeys.add(
-          sessionReplyKey(sessionSentPeer(sentFact.part), sentFact.part.inReplyTo)
-        );
-      }
-    }
     for (const entry of facts.sentReplies) {
       if (entry.interim) continue;
+      const peer = peerFromRecipient(entry);
       const watchId = entry.watch_id?.trim();
-      if (watchId) finalAnswerWatchIds.add(watchId);
+      if (watchId) finalAnswerWatchIds.add(scopedWatchKey(peer, watchId));
       const messageId = entry.message_id?.trim();
       if (messageId) {
-        finalAnswerReplyKeys.add(sessionReplyKey(peerFromRecipient(entry), messageId));
+        finalAnswerReplyKeys.add(sessionReplyKey(peer, messageId));
       }
     }
+  }
+
+  for (const pending of pendingItems) {
+    if (!pending.sent || pending.item.send !== "sent" || !pending.sent.part.inReplyTo) continue;
+    outgoingInReplyToKeys.add(
+      sessionReplyKey(sessionSentPeer(pending.sent.part), pending.sent.part.inReplyTo)
+    );
   }
 
   return {
@@ -155,7 +194,7 @@ export function resolveAgentMessageLinks(
   turnOutcomes: SessionTurnOutcomes,
   sessionRunning: boolean
 ): void {
-  const resolution = collectWatchResolution(allFacts);
+  const resolution = collectWatchResolution(allFacts, pendingItems);
   const { runningTurns, runningAssistantIndices } = collectRunningTurns(
     messages,
     allFacts,
@@ -170,20 +209,23 @@ export function resolveAgentMessageLinks(
   for (const pending of pendingItems) {
     if (pending.sent) {
       const part = pending.sent.part;
+      const peer = sessionSentPeer(part);
       if (part.messageId) {
-        sentKeyByReplyKey.set(
-          sessionReplyKey(sessionSentPeer(part), part.messageId),
-          pending.item.key
-        );
+        sentKeyByReplyKey.set(sessionReplyKey(peer, part.messageId), pending.item.key);
       }
-      if (part.replyWatchId) sentKeyByWatchId.set(part.replyWatchId, pending.item.key);
+      if (part.replyWatchId) {
+        sentKeyByWatchId.set(scopedWatchKey(peer, part.replyWatchId), pending.item.key);
+      }
     } else if (pending.origin) {
       receivedKeyByReplyKey.set(
         sessionReplyKey(pending.origin, pending.authoredId),
         pending.item.key
       );
       if (pending.origin.replyWatchId) {
-        receivedKeyByWatchId.set(pending.origin.replyWatchId, pending.item.key);
+        receivedKeyByWatchId.set(
+          scopedWatchKey(pending.origin, pending.origin.replyWatchId),
+          pending.item.key
+        );
       }
     }
   }
@@ -197,22 +239,19 @@ export function resolveAgentMessageLinks(
 
     if (pending.sent) {
       const part = pending.sent.part;
+      const peer = sessionSentPeer(part);
       if (part.inReplyTo) {
-        link(receivedKeyByReplyKey.get(sessionReplyKey(sessionSentPeer(part), part.inReplyTo)));
+        link(receivedKeyByReplyKey.get(sessionReplyKey(peer, part.inReplyTo)));
       }
-      const replyKey =
-        part.messageId === null ? null : sessionReplyKey(sessionSentPeer(part), part.messageId);
+      const replyKey = part.messageId === null ? null : sessionReplyKey(peer, part.messageId);
       const explicitAnswered = replyKey !== null && resolution.incomingInReplyToKeys.has(replyKey);
 
       let wait: AgentMessageItem["wait"] = null;
-      if (item.send === "sent" && part.replyWatchId !== null) {
-        const outcome = resolution.finalOutcomes.get(part.replyWatchId);
-        if (outcome && !(outcome === "expired" && explicitAnswered)) {
-          wait = outcome;
-        } else if (explicitAnswered) {
+      if (item.send === "sent") {
+        if (part.replyWatchId !== null) {
+          wait = resolution.finalOutcomes.get(scopedWatchKey(peer, part.replyWatchId)) ?? "open";
+        } else if (pending.sent.requestedReply && explicitAnswered) {
           wait = "completed";
-        } else {
-          wait = "open";
         }
       }
       const hasAnswer = (wait !== null && wait !== "open") || explicitAnswered;
@@ -220,15 +259,18 @@ export function resolveAgentMessageLinks(
       item.held = part.held && item.send !== "failed" && !hasAnswer;
     } else if (pending.reply) {
       for (const watchId of replyWatchList(pending.reply)) {
-        link(sentKeyByWatchId.get(watchId));
+        link(sentKeyByWatchId.get(scopedWatchKey(pending.reply, watchId)));
       }
     } else if (pending.answerRecords) {
       for (const entry of pending.answerRecords) {
+        const peer = peerFromRecipient(entry);
         const watchId = entry.watch_id?.trim();
         const messageId = entry.message_id?.trim();
-        const byWatch = watchId ? receivedKeyByWatchId.get(watchId) : undefined;
+        const byWatch = watchId
+          ? receivedKeyByWatchId.get(scopedWatchKey(peer, watchId))
+          : undefined;
         const byMessage = messageId
-          ? receivedKeyByReplyKey.get(sessionReplyKey(peerFromRecipient(entry), messageId))
+          ? receivedKeyByReplyKey.get(sessionReplyKey(peer, messageId))
           : undefined;
         link(byWatch ?? byMessage);
       }
@@ -241,7 +283,9 @@ export function resolveAgentMessageLinks(
         const replyKey = sessionReplyKey(pending.origin, pending.authoredId);
         const answered =
           (pending.origin.replyWatchId !== null &&
-            resolution.finalAnswerWatchIds.has(pending.origin.replyWatchId)) ||
+            resolution.finalAnswerWatchIds.has(
+              scopedWatchKey(pending.origin, pending.origin.replyWatchId)
+            )) ||
           resolution.finalAnswerReplyKeys.has(replyKey) ||
           resolution.outgoingInReplyToKeys.has(replyKey);
         if (

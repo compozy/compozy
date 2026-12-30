@@ -3,6 +3,7 @@
 
 import type { SessionReplyOutcome } from "./session-message-payload";
 import type { SessionReplyPeer } from "./session-message-replies";
+import type { SteerProvenance } from "./steer-provenance";
 
 export type AgentMessageVerb = "asks" | "answers" | "tells";
 
@@ -36,7 +37,11 @@ export function parseTranscriptRowKey(row: TranscriptRowKey): ParsedTranscriptRo
     const parsed: unknown = JSON.parse(row);
     if (!Array.isArray(parsed) || parsed.length !== 2) return null;
     const [messageId, rowId] = parsed;
-    if (typeof messageId !== "string" || (typeof rowId !== "string" && rowId !== null)) {
+    if (
+      typeof messageId !== "string" ||
+      messageId.length === 0 ||
+      (typeof rowId !== "string" && rowId !== null)
+    ) {
       return null;
     }
     return { messageId, rowId };
@@ -45,9 +50,23 @@ export function parseTranscriptRowKey(row: TranscriptRowKey): ParsedTranscriptRo
   }
 }
 
+/** Identity of the steer receipt part that produced a `source: "steer"` item. */
+export interface AgentMessageSteerReceiptRef {
+  messageId: string | null;
+  partId: string;
+}
+
+/** One session-origin steer receipt extracted from the transcript's derived data row. */
+export interface AgentMessageSteerReceipt {
+  partId: string;
+  timestampMs: number | null;
+  turnId: string | undefined;
+  provenance: SteerProvenance;
+}
+
 /** What the index needs to know about a row. The table in "Row classes" gives the class of each row. */
 export type AgentMessageRow =
-  | { rowId: string | null; class: "message" }
+  | { rowId: string | null; class: "message"; receipts?: readonly AgentMessageSteerReceipt[] }
   | { rowId: string | null; class: "own-text" }
   | { rowId: string | null; class: "ends-mark" }
   | { rowId: string | null; class: "neutral" };
@@ -72,8 +91,8 @@ export interface AgentMessageItem {
   /** The receiving agent is paused and has not answered. */
   held: boolean;
   send: "sending" | "sent" | "failed" | null;
-  /** Exact steer receipt identity when `source === "steer"`; `null` otherwise. */
-  receipt?: { messageId: string | null; partId: string } | null;
+  /** Steer receipt identity; non-null only when `source === "steer"`. */
+  receipt: AgentMessageSteerReceiptRef | null;
 }
 
 export interface AgentMessagePeer extends SessionReplyPeer {

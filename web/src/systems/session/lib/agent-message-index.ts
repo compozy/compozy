@@ -18,7 +18,11 @@
 
 import { getLocale } from "@compozy/i18n";
 
-import { sameAgentMessageIndex } from "./agent-message-equality";
+import {
+  hasIdenticalPrefix,
+  isPlainAssistantTailDelta,
+  sameAgentMessageIndex,
+} from "./agent-message-equality";
 import {
   messageIndexFacts,
   peerFromOrigin,
@@ -29,7 +33,9 @@ import {
 } from "./agent-message-facts";
 import {
   isSessionSteerSender,
+  remoteTargetsByWatch,
   resolveAgentMessageLinks,
+  scopedWatchKey,
   type PendingAgentMessageItem,
 } from "./agent-message-links";
 import {
@@ -46,12 +52,17 @@ import {
   type AgentMessageVerb,
   type TranscriptRowKey,
 } from "./agent-message-types";
-import { sessionMessageReplyIndex, sessionReplyKey } from "./session-message-replies";
+import {
+  sessionMessageReplyIndex,
+  sessionReplyKey,
+  sessionSentPeer,
+} from "./session-message-replies";
 import { replyRecipientKey, type ReplyRecipient } from "./session-sent-replies";
 import { deriveTurnOutcomes } from "./session-turn-outcomes";
 import { steerProvenanceForMessages } from "./steer-provenance-cache";
 import { createThreadStableValue } from "./thread-stable-value";
 
+export { agentMessageSourcesById } from "./agent-message-equality";
 export { contextOf, itemOfRow, talkOfTurn } from "./agent-message-queries";
 export { parseTranscriptRowKey, transcriptRowKey } from "./agent-message-types";
 export type {
@@ -65,6 +76,8 @@ export type {
   AgentMessageSection,
   AgentMessageSource,
   AgentMessageSourceMessage,
+  AgentMessageSteerReceipt,
+  AgentMessageSteerReceiptRef,
   AgentMessageVerb,
   ParsedTranscriptRowKey,
   TranscriptRowKey,
@@ -80,6 +93,17 @@ export const EMPTY_AGENT_MESSAGE_INDEX: AgentMessageIndex = {
 };
 
 const stableIndex = createThreadStableValue<AgentMessageIndex>(sameAgentMessageIndex);
+
+interface ThreadProjectionSnapshot {
+  messages: readonly AgentMessageSourceMessage[];
+  startLoaded: boolean;
+  running: boolean;
+  tailFacts: MessageIndexFacts;
+  tailRows: readonly AgentMessageRow[];
+  index: AgentMessageIndex;
+}
+
+const lastProjectionByThread = new WeakMap<object, ThreadProjectionSnapshot>();
 
 function uniqueItemKey(baseKey: string, messageId: string, used: Set<string>): string {
   if (!used.has(baseKey)) {
@@ -128,10 +152,43 @@ export function agentMessageIndex(
 ): AgentMessageIndex {
   if (messages.length === 0) return EMPTY_AGENT_MESSAGE_INDEX;
 
+  const running = options.running === true;
+  const firstMessage = messages[0]!;
+  const prev = lastProjectionByThread.get(firstMessage);
+  if (
+    prev &&
+    prev.startLoaded === options.startLoaded &&
+    prev.running === running &&
+    hasIdenticalPrefix(prev.messages, messages)
+  ) {
+    const prevTail = prev.messages[prev.messages.length - 1]!;
+    const nextTail = messages[messages.length - 1]!;
+    if (nextTail !== prevTail) {
+      const nextTailFacts = messageIndexFacts(nextTail);
+      const nextTailRows = options.rowsOf(nextTail);
+      if (
+        isPlainAssistantTailDelta(
+          prevTail,
+          nextTail,
+          prev.tailFacts,
+          nextTailFacts,
+          prev.tailRows,
+          nextTailRows
+        )
+      ) {
+        prev.messages = messages;
+        prev.tailFacts = nextTailFacts;
+        prev.tailRows = nextTailRows;
+        return prev.index;
+      }
+    }
+  }
+
   const replyIndex = sessionMessageReplyIndex(messages);
   const steerIndex = steerProvenanceForMessages(messages, getLocale());
   const turnOutcomes = deriveTurnOutcomes(messages);
   const allFacts = messages.map(messageIndexFacts);
+  const remoteTargets = remoteTargetsByWatch(allFacts);
 
   const usedKeys = new Set<string>();
   const pendingItems: PendingAgentMessageItem[] = [];
@@ -141,6 +198,7 @@ export function agentMessageIndex(
   const markOfItem = new Map<string, AgentMessageMark>();
   const itemByKey = new Map<string, AgentMessageItem>();
   const sections: { moment: AgentMessageMoment | null; items: AgentMessageItem[] }[] = [];
+  let lastRows: readonly AgentMessageRow[] = [];
 
   let currentMark: { anchor: TranscriptRowKey; itemKeys: string[] } | null = null;
   let pendingMoment: AgentMessageMoment | null = null;
@@ -190,6 +248,7 @@ export function agentMessageIndex(
       interim: facts.sentReplies.some(entry => entry.interim),
       held: false,
       send: null,
+      receipt: null,
     };
     pushToSection(item);
     pendingItems.push({
@@ -205,6 +264,7 @@ export function agentMessageIndex(
     const message = messages[messageIndex]!;
     const facts = allFacts[messageIndex]!;
     const rows = options.rowsOf(message);
+    if (messageIndex === messages.length - 1) lastRows = rows;
     const hasAnswer = message.role === "assistant" && facts.sentReplies.length > 0;
     const answerRowIndex = hasAnswer ? lastOwnTextRowIndex(rows) : -1;
 
@@ -249,6 +309,7 @@ export function agentMessageIndex(
           interim: facts.reply.interim === true,
           held: false,
           send: null,
+          receipt: null,
         };
         seenNonNeutralRow = true;
         pushToSection(item);
@@ -283,6 +344,7 @@ export function agentMessageIndex(
           interim: false,
           held: false,
           send: null,
+          receipt: null,
         };
         seenNonNeutralRow = true;
         pushToSection(item);
@@ -305,7 +367,9 @@ export function agentMessageIndex(
             : undefined;
           if (owner !== undefined && owner.messageId !== message.id) continue;
           const remoteTarget = sentFact.part.replyWatchId
-            ? replyIndex.remoteTargets.get(sentFact.part.replyWatchId)
+            ? remoteTargets.get(
+                scopedWatchKey(sessionSentPeer(sentFact.part), sentFact.part.replyWatchId)
+              )
             : undefined;
           const key = uniqueItemKey(sentFact.sendKey, message.id, usedKeys);
           const item: AgentMessageItem = {
@@ -321,6 +385,7 @@ export function agentMessageIndex(
             interim: false,
             held: false,
             send: sentFact.state,
+            receipt: null,
           };
           seenNonNeutralRow = true;
           pushToSection(item);
@@ -335,45 +400,56 @@ export function agentMessageIndex(
           continue;
         }
 
-        const steerCluster = facts.steerByRowId.get(row.rowId);
-        if (steerCluster) {
-          for (const receipt of steerIndex.receiptsForCluster(
-            steerCluster.firstData,
-            steerCluster.count
-          )) {
-            if (!isSessionSteerSender(receipt.sender)) continue;
-            const origin = receipt.sender;
-            const baseKey = `in:${sessionReplyKey(origin, receipt.messageId)}`;
-            const key = uniqueItemKey(baseKey, message.id, usedKeys);
-            const item: AgentMessageItem = {
-              key,
-              source: "steer",
-              direction: "in",
-              verb: verbForMessage(
-                origin.inReplyTo,
-                origin.notifyOnComplete || origin.replyWatchId !== null
-              ),
-              peers: [peerFromOrigin(origin)],
-              timestampMs: steerCluster.timestampMs ?? facts.timestampMs,
-              row: rowKey,
-              answers: [],
-              wait: null,
-              interim: false,
-              held: false,
-              send: null,
-            };
-            seenNonNeutralRow = true;
-            pushToSection(item);
-            addMarkedItem(item, rowKey);
-            pendingItems.push({
-              item,
-              messageIndex,
-              messageTurnId: steerCluster.turnId ?? facts.turnId,
-              authoredId: receipt.messageId,
-              origin,
-              steer: receipt,
-            });
-          }
+        const derivedReceipts =
+          row.receipts ??
+          (() => {
+            const steerCluster = facts.steerByRowId.get(row.rowId);
+            if (!steerCluster) return [];
+            const fallbackPartId = row.rowId.startsWith("data:") ? row.rowId.slice(5) : row.rowId;
+            return steerIndex
+              .receiptsForCluster(steerCluster.firstData, steerCluster.count)
+              .map(provenance => ({
+                partId: fallbackPartId,
+                timestampMs: steerCluster.timestampMs,
+                turnId: steerCluster.turnId,
+                provenance,
+              }));
+          })();
+        for (const entry of derivedReceipts) {
+          const receipt = entry.provenance;
+          if (!isSessionSteerSender(receipt.sender)) continue;
+          const origin = receipt.sender;
+          const baseKey = `in:${sessionReplyKey(origin, receipt.messageId)}`;
+          const key = uniqueItemKey(baseKey, message.id, usedKeys);
+          const item: AgentMessageItem = {
+            key,
+            source: "steer",
+            direction: "in",
+            verb: verbForMessage(
+              origin.inReplyTo,
+              origin.notifyOnComplete || origin.replyWatchId !== null
+            ),
+            peers: [peerFromOrigin(origin)],
+            timestampMs: entry.timestampMs ?? facts.timestampMs,
+            row: rowKey,
+            answers: [],
+            wait: null,
+            interim: false,
+            held: false,
+            send: null,
+            receipt: { messageId: receipt.messageId || null, partId: entry.partId },
+          };
+          seenNonNeutralRow = true;
+          pushToSection(item);
+          addMarkedItem(item, rowKey);
+          pendingItems.push({
+            item,
+            messageIndex,
+            messageTurnId: entry.turnId ?? facts.turnId,
+            authoredId: receipt.messageId,
+            origin,
+            steer: receipt,
+          });
         }
       }
     }
@@ -385,15 +461,9 @@ export function agentMessageIndex(
     }
   }
 
-  resolveAgentMessageLinks(
-    pendingItems,
-    messages,
-    allFacts,
-    turnOutcomes,
-    options.running === true
-  );
+  resolveAgentMessageLinks(pendingItems, messages, allFacts, turnOutcomes, running);
 
-  return stableIndex(messages, {
+  const result = stableIndex(messages, {
     marks,
     sections,
     markByAnchor,
@@ -401,6 +471,15 @@ export function agentMessageIndex(
     markOfItem,
     itemByKey,
   });
+  lastProjectionByThread.set(firstMessage, {
+    messages,
+    startLoaded: options.startLoaded,
+    running,
+    tailFacts: allFacts[allFacts.length - 1]!,
+    tailRows: lastRows,
+    index: result,
+  });
+  return result;
 }
 
 const EMPTY_SOURCES_BY_ID: ReadonlyMap<string, AgentMessageSourceMessage> = new Map();

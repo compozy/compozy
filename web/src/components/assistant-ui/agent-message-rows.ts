@@ -13,6 +13,7 @@ import { getLocale, type Locale } from "@compozy/i18n";
 import type {
   AgentMessageRow,
   AgentMessageSourceMessage,
+  AgentMessageSteerReceipt,
 } from "@/systems/session/lib/agent-message-types";
 import {
   isFileMutationUnverifiedEvent,
@@ -34,11 +35,21 @@ import {
   emptySteerProvenance,
   type SteerProvenanceIndex,
 } from "@/systems/session/lib/steer-provenance";
-import { isRecord, toTimelineParts } from "@/systems/session/lib/timeline-message-parts";
+import {
+  isRecord,
+  stringField,
+  toTimelineParts,
+} from "@/systems/session/lib/timeline-message-parts";
 
 import type { ExpiredInteractionsMap } from "./session-assistant-message.logic";
-import { isCompozyPermissionData } from "./session-timeline-permissions";
-import { deriveSessionRows, type SessionDataRow, type SessionRow } from "./session-timeline.logic";
+import { isAutomaticApproval, isCompozyPermissionData } from "./session-timeline-permissions";
+import {
+  deriveSessionRowsForIndex,
+  type SessionDataRow,
+  type SessionRow,
+  type SessionRowsForIndex,
+  type SessionWorkRow,
+} from "./session-timeline.logic";
 
 export interface AgentMessageRowsContext {
   locale?: Locale;
@@ -51,20 +62,37 @@ const WHOLE_ENDS_MARK_ROW: readonly AgentMessageRow[] = [{ rowId: null, class: "
 const NO_ROWS: readonly AgentMessageRow[] = [];
 const MESSAGE_ERROR_ROW: AgentMessageRow = { rowId: "message-error", class: "ends-mark" };
 
+const TRAILING_PERMISSION_BOUNDARY_ROW: AgentMessageRow = {
+  rowId: "permission-boundary:end",
+  class: "ends-mark",
+};
+
 // Settled assistant messages keep their object identity across stream deltas, so their derived
 // `SessionRow[]` list is computed once per message and locale.
-const derivedRowsByMessage = new WeakMap<object, { locale: Locale; rows: readonly SessionRow[] }>();
+const derivedRowsByMessage = new WeakMap<
+  object,
+  { locale: Locale; derived: SessionRowsForIndex }
+>();
 
 function derivedAssistantRows(
   message: AgentMessageSourceMessage,
   locale: Locale
-): readonly SessionRow[] {
+): SessionRowsForIndex {
   const cached = derivedRowsByMessage.get(message);
-  if (cached && cached.locale === locale) return cached.rows;
+  if (cached && cached.locale === locale) return cached.derived;
   // Never pass live/settled fold options: a row class never changes when a turn settles.
-  const rows = deriveSessionRows(toTimelineParts(message), {}, locale);
-  derivedRowsByMessage.set(message, { locale, rows });
-  return rows;
+  const derived = deriveSessionRowsForIndex(toTimelineParts(message), locale);
+  derivedRowsByMessage.set(message, { locale, derived });
+  return derived;
+}
+
+function hasOperatorGroupPermission(row: SessionWorkRow): boolean {
+  return row.entries.some(
+    entry =>
+      entry.kind === "data" &&
+      entry.name === "data-compozy-permission" &&
+      !isAutomaticApproval(entry)
+  );
 }
 
 function messageFailed(message: AgentMessageSourceMessage): boolean {
@@ -72,31 +100,55 @@ function messageFailed(message: AgentMessageSourceMessage): boolean {
   return isRecord(status) && status.type === "incomplete" && status.reason === "error";
 }
 
-function classifyDataRow(
-  row: SessionDataRow,
-  provenance: SteerProvenanceIndex
-): AgentMessageRow["class"] {
+function parseTimestampMs(raw: string | undefined): number | null {
+  if (!raw) return null;
+  const parsed = Date.parse(raw);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function steerPartTimestampMs(part: SessionDataRow["parts"][number]): number | null {
+  if (isRecord(part.data) && isRecord(part.data.marker)) {
+    const occurred = parseTimestampMs(stringField(part.data.marker, "occurred_at"));
+    if (occurred !== null) return occurred;
+  }
+  return parseTimestampMs(part.timestamp);
+}
+
+function classifyDataRow(row: SessionDataRow, provenance: SteerProvenanceIndex): AgentMessageRow {
   if (row.part.name === "data-compozy-permission" && isCompozyPermissionData(row.part.data)) {
-    return "ends-mark";
+    return { rowId: row.id, class: "ends-mark" };
   }
   if (row.part.name === "data-compozy-report" && isSessionReportData(row.part.data)) {
-    return "ends-mark";
+    return { rowId: row.id, class: "ends-mark" };
   }
   if (row.part.name === "data-compozy-compaction" && isCompactionItemData(row.part.data)) {
-    return "ends-mark";
+    return { rowId: row.id, class: "ends-mark" };
   }
-  if (row.part.name !== "data-compozy-event") return "neutral";
-  if (isClarifyEventData(row.part.data)) return "ends-mark";
+  if (row.part.name !== "data-compozy-event") return { rowId: row.id, class: "neutral" };
+  if (isClarifyEventData(row.part.data)) return { rowId: row.id, class: "ends-mark" };
 
   if (isAgentEventPayload(row.part.data)) {
     const steerRender = provenance.renderFor(row.part.data);
     if (steerRender !== null) {
-      const receipts = provenance.receiptsForCluster(row.part.data, row.count);
-      if (receipts.length === 0) return "neutral";
+      const receipts: AgentMessageSteerReceipt[] = [];
+      for (const part of row.parts) {
+        if (!isAgentEventPayload(part.data)) continue;
+        const render = provenance.renderFor(part.data);
+        if (render?.kind !== "receipt") continue;
+        receipts.push({
+          partId: part.id,
+          timestampMs: steerPartTimestampMs(part),
+          turnId: part.turnId,
+          provenance: render.provenance,
+        });
+      }
+      if (receipts.length === 0) return { rowId: row.id, class: "neutral" };
       const allSessionSenders = receipts.every(
-        receipt => receipt.sender !== undefined && !("source" in receipt.sender)
+        entry => entry.provenance.sender !== undefined && !("source" in entry.provenance.sender)
       );
-      return allSessionSenders ? "message" : "ends-mark";
+      return allSessionSenders
+        ? { rowId: row.id, class: "message", receipts }
+        : { rowId: row.id, class: "ends-mark" };
     }
     const endsMark = row.parts.some(part => {
       const data = part.data;
@@ -108,10 +160,10 @@ function classifyDataRow(
         isFileMutationUnverifiedEvent(data)
       );
     });
-    if (endsMark) return "ends-mark";
+    if (endsMark) return { rowId: row.id, class: "ends-mark" };
   }
 
-  return "neutral";
+  return { rowId: row.id, class: "neutral" };
 }
 
 function classifySessionRow(
@@ -144,10 +196,13 @@ function classifySessionRow(
     case "work":
       return {
         rowId: row.id,
-        class: row.components && row.components.size > 0 ? "ends-mark" : "neutral",
+        class:
+          (row.components && row.components.size > 0) || hasOperatorGroupPermission(row)
+            ? "ends-mark"
+            : "neutral",
       };
     case "data":
-      return { rowId: row.id, class: classifyDataRow(row, provenance) };
+      return classifyDataRow(row, provenance);
     case "reasoning":
     case "live-tool":
     case "turn-fold":
@@ -185,10 +240,27 @@ export function createAgentMessageRows(
     }
     if (message.role !== "assistant") return NO_ROWS;
 
-    const derived = derivedAssistantRows(message, locale);
+    const {
+      rows: derived,
+      operatorBoundaryBeforeRowIds,
+      trailingOperatorBoundary,
+    } = derivedAssistantRows(message, locale);
     const failed = messageFailed(message);
-    if (derived.length === 0) return failed ? [MESSAGE_ERROR_ROW] : NO_ROWS;
-    const rows = derived.map(row => classifySessionRow(message, row, replyIndex, provenance));
+    if (derived.length === 0) {
+      if (trailingOperatorBoundary && failed) {
+        return [TRAILING_PERMISSION_BOUNDARY_ROW, MESSAGE_ERROR_ROW];
+      }
+      if (trailingOperatorBoundary) return [TRAILING_PERMISSION_BOUNDARY_ROW];
+      return failed ? [MESSAGE_ERROR_ROW] : NO_ROWS;
+    }
+    const rows: AgentMessageRow[] = [];
+    for (const row of derived) {
+      if (operatorBoundaryBeforeRowIds.has(row.id)) {
+        rows.push({ rowId: `permission-boundary:${row.id}`, class: "ends-mark" });
+      }
+      rows.push(classifySessionRow(message, row, replyIndex, provenance));
+    }
+    if (trailingOperatorBoundary) rows.push(TRAILING_PERMISSION_BOUNDARY_ROW);
     if (failed) rows.push(MESSAGE_ERROR_ROW);
     return rows;
   };

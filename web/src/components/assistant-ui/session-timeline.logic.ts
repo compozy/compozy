@@ -35,6 +35,7 @@ import { markerClusterKey } from "./session-timeline-markers";
 import {
   attachApprovals,
   isGroupReceipt,
+  operatorPermissionBoundaryPositions,
   partitionAllowedPermissions,
 } from "./session-timeline-permissions";
 import {
@@ -127,11 +128,11 @@ export function isStreamingState(state: string | undefined): boolean {
   return state === "running" || state === "streaming";
 }
 
-export function deriveSessionRows(
+function deriveSessionRowsCore(
   parts: readonly SessionTimelinePart[],
-  options: DeriveSessionRowsOptions = {},
-  locale: Locale = getLocale()
-): SessionRow[] {
+  options: DeriveSessionRowsOptions,
+  locale: Locale
+) {
   // Child-owned work leaves first, so a send made inside a provider-native subagent stays in its card;
   // the card's own rows derive the "Sent to" row from the nested parts.
   const owned = partitionSubagentParts(
@@ -153,6 +154,43 @@ export function deriveSessionRows(
     ),
     cards.components
   );
+  return { rows, allowed, cards };
+}
+
+export interface SessionRowsForIndex {
+  rows: readonly SessionRow[];
+  operatorBoundaryBeforeRowIds: ReadonlySet<string>;
+  trailingOperatorBoundary: boolean;
+}
+
+/**
+ * Single row derivation for `agentMessageIndex`: returns the unfolded rows together with the
+ * original positions of operator-approved permissions that moved onto tool work rows.
+ */
+export function deriveSessionRowsForIndex(
+  parts: readonly SessionTimelinePart[],
+  locale: Locale = getLocale()
+): SessionRowsForIndex {
+  const { rows, allowed, cards } = deriveSessionRowsCore(parts, {}, locale);
+  const positions = operatorPermissionBoundaryPositions(
+    rows,
+    allowed,
+    cards.flow,
+    part => part.kind === "data" && isProgressTick(part, locale)
+  );
+  return {
+    rows,
+    operatorBoundaryBeforeRowIds: positions.beforeRowIds,
+    trailingOperatorBoundary: positions.trailing,
+  };
+}
+
+export function deriveSessionRows(
+  parts: readonly SessionTimelinePart[],
+  options: DeriveSessionRowsOptions = {},
+  locale: Locale = getLocale()
+): SessionRow[] {
+  const { rows } = deriveSessionRowsCore(parts, options, locale);
   return options.foldSettledTurns
     ? foldSettledTurns(rows, options, turnRecordedTimes(parts), locale)
     : rows;

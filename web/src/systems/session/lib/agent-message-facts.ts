@@ -123,7 +123,8 @@ function steerClusterKey(part: SessionTimelineDataPart): string | null {
   ) {
     return null;
   }
-  return `${part.data.type}:${kind}`;
+  const lane = sessionMessageOrigin(part.data.marker?.evidence) !== null ? "session" : "other";
+  return `${part.data.type}:${kind}:${lane}`;
 }
 
 function steerTimestampMs(part: SessionTimelineDataPart): number | null {
@@ -219,16 +220,15 @@ function extractAssistantPartFacts(
     let cursor = index + 1;
     while (cursor < parts.length) {
       const next = parts[cursor]!;
-      if (next.kind === "data" && !next.parentToolCallId && isInvisibleEventPart(next)) {
+      if (next.parentToolCallId) {
         cursor += 1;
         continue;
       }
-      if (
-        next.kind === "data" &&
-        !next.parentToolCallId &&
-        next.turnId === part.turnId &&
-        steerClusterKey(next) === key
-      ) {
+      if (next.kind === "data" && isInvisibleEventPart(next)) {
+        cursor += 1;
+        continue;
+      }
+      if (next.kind === "data" && next.turnId === part.turnId && steerClusterKey(next) === key) {
         count += 1;
         cursor += 1;
         continue;
