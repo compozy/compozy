@@ -16,14 +16,17 @@ func (s *Service) pool(id, model string) Pool {
 	}
 	return ComputePool(s.info.Accounts, id, model, time.Now())
 }
+
 func (s *Service) routed(id string) bool {
 	return slices.ContainsFunc(s.status.Providers, func(p ProviderStatus) bool { return p.ProviderID == id && p.ActiveRoute == "proxy" })
 }
+
 func (s *Service) Pool(id, model string) (Pool, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.pool(id, model), s.routed(id)
 }
+
 func copyTime(t *time.Time) *time.Time {
 	if t == nil {
 		return nil
@@ -48,11 +51,13 @@ func (s *Service) Accounts(id string) []Account {
 	}
 	return result
 }
+
 func (s *Service) ModelOwners() map[string]string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return maps.Clone(s.info.Owners)
 }
+
 func (s *Service) Route(_ context.Context, id string) (*Route, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -79,6 +84,7 @@ func (s *Service) Route(_ context.Context, id string) (*Route, error) {
 	}
 	return r, nil
 }
+
 func (s *Service) account(id string) (*client, Account, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -89,6 +95,7 @@ func (s *Service) account(id string) (*client, Account, error) {
 	}
 	return nil, Account{}, Failure("management_key_refused", "")
 }
+
 func (s *Service) ReadUsage(ctx context.Context, a Account) (UpstreamResponse, error) {
 	cl, current, err := s.account(a.ID)
 	if err != nil {
@@ -96,6 +103,7 @@ func (s *Service) ReadUsage(ctx context.Context, a Account) (UpstreamResponse, e
 	}
 	return cl.ReadUsage(ctx, current)
 }
+
 func (s *Service) Recheck(ctx context.Context, id string) error {
 	cl, a, err := s.account(id)
 	if err != nil {
@@ -113,6 +121,7 @@ func (s *Service) Recheck(ctx context.Context, id string) error {
 	}
 	return err
 }
+
 func (s *Service) Subscribe(fn func(string)) func() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -121,12 +130,14 @@ func (s *Service) Subscribe(fn func(string)) func() {
 	s.subs[id] = fn
 	return func() { s.mu.Lock(); delete(s.subs, id); s.mu.Unlock() }
 }
+
 func (s *Service) signal() {
 	select {
 	case s.wake <- struct{}{}:
 	default:
 	}
 }
+
 func (s *Service) Active() func() {
 	s.mu.Lock()
 	s.activity++
@@ -137,6 +148,7 @@ func (s *Service) Active() func() {
 	}
 	return sync.OnceFunc(func() { s.mu.Lock(); s.activity--; s.mu.Unlock() })
 }
+
 func (s *Service) Interval() time.Duration {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -145,6 +157,7 @@ func (s *Service) Interval() time.Duration {
 	}
 	return 5 * time.Minute
 }
+
 func (s *Service) Run(ctx context.Context) {
 	_, _ = s.Poll(ctx)
 	timer := time.NewTimer(s.Interval())

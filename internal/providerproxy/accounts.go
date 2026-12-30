@@ -5,9 +5,12 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 )
+
+var safePlan = regexp.MustCompile(`^[a-zA-Z0-9_. -]{1,48}$`)
 
 type wireBlock struct {
 	Model   string
@@ -16,6 +19,7 @@ type wireBlock struct {
 	RetryAt *time.Time `json:"retry_at"`
 	ResetAt *time.Time `json:"reset_at"`
 }
+
 type credential struct {
 	AuthIndex                           string `json:"auth_index"`
 	Name, Email, Provider, Plan, Status string
@@ -42,6 +46,7 @@ func family(owner string) string {
 	}
 	return ""
 }
+
 func (c *client) accounts(ctx context.Context) ([]Account, http.Header, error) {
 	var result struct {
 		Files       []credential
@@ -78,6 +83,12 @@ func (c *client) accounts(ctx context.Context) ([]Account, http.Header, error) {
 		a := Account{ID: fmt.Sprintf("acc_%x", digest[:8]), Family: id, authIndex: idx, name: c.clean(f.Name, 255), upstreamID: c.clean(f.IDToken.AccountID, 128), Label: c.clean(f.Email, 254), Plan: c.clean(f.Plan, 48), State: "available"}
 		if a.Plan == "" {
 			a.Plan = c.clean(f.IDToken.Plan, 48)
+		}
+		if !safePlan.MatchString(a.Plan) || a.Plan == a.upstreamID || a.Plan == idx {
+			a.Plan = ""
+		}
+		if a.Label == a.upstreamID || a.Label == idx {
+			a.Label = ""
 		}
 		switch {
 		case f.Disabled || f.Status == "disabled" || f.Status == "off":

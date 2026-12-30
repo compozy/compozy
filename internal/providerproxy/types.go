@@ -4,10 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/compozy/compozy/internal/config"
 	"log/slog"
 	"maps"
 	"time"
+
+	"github.com/compozy/compozy/internal/config"
 )
 
 type PoolStatus string
@@ -25,14 +26,15 @@ type Pool struct {
 	Available int        `json:"accounts_available"`
 	ReopensAt *time.Time `json:"reopens_at"`
 }
+
 type AccountState string
 type Account struct {
 	ID                          string
 	Family                      string
-	Label                       string `json:"-"`
-	Plan                        string `json:"-"`
+	Label                       string `json:"-" yaml:"-" toml:"-"`
+	Plan                        string `json:"-" yaml:"-" toml:"-"`
 	State                       AccountState
-	Blocks                      []Block `json:"-"`
+	Blocks                      []Block `json:"-" yaml:"-" toml:"-"`
 	AvailableAt                 *time.Time
 	authIndex, upstreamID, name string
 }
@@ -114,10 +116,12 @@ type Status struct {
 	Providers        []ProviderStatus `json:"providers"`
 	Error            *Problem         `json:"error"`
 }
+
 type RecheckStatus struct {
 	Enabled   bool `json:"enabled"`
 	Available bool `json:"available"`
 }
+
 type ProviderStatus struct {
 	ProviderID      string `json:"provider_id"`
 	Route           string `json:"route"`
@@ -125,6 +129,7 @@ type ProviderStatus struct {
 	Pool            Pool   `json:"pool"`
 	CommandOverride bool   `json:"command_override"`
 }
+
 type Problem struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
@@ -176,9 +181,10 @@ type ServerInfo struct {
 	Owners   map[string]string
 	Accounts []Account
 }
+
 type UpstreamResponse struct {
 	StatusCode int    `json:"status_code"`
-	Body       string `json:"-"`
+	Body       string `json:"-" yaml:"-" toml:"-"`
 }
 
 func (u UpstreamResponse) LogValue() slog.Value       { return slog.IntValue(u.StatusCode) }

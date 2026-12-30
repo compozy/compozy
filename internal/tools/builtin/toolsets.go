@@ -16,7 +16,7 @@ var builtinToolsets = []toolspkg.Toolset{
 	},
 	{
 		ID:    toolspkg.ToolsetIDProviderUsage,
-		Tools: []string{toolspkg.ToolIDProviderUsageList.String(), toolspkg.ToolIDProviderUsageRefresh.String()},
+		Tools: []string{toolspkg.ToolIDProviderProxyStatus.String(), toolspkg.ToolIDProviderUsageList.String(), toolspkg.ToolIDProviderUsageRefresh.String()},
 	},
 	{
 		ID: toolspkg.ToolsetIDBootstrap,

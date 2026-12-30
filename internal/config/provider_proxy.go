@@ -16,6 +16,7 @@ type ProviderProxyConfig struct {
 	ResumeSessions   bool              `toml:"resume_sessions"`
 	Providers        map[string]string `toml:"providers"`
 }
+
 type providerProxyOverlay struct {
 	Enabled          bool              `toml:"enabled"`
 	Kind             *string           `toml:"kind"`
@@ -30,6 +31,7 @@ type providerProxyOverlay struct {
 func DefaultProviderProxyConfig() ProviderProxyConfig {
 	return ProviderProxyConfig{Kind: "cliproxyapi", RecheckAccounts: true, ResumeSessions: true}
 }
+
 func (o providerProxyOverlay) config() ProviderProxyConfig {
 	c := DefaultProviderProxyConfig()
 	c.Enabled, c.BaseURL, c.ClientKeyRef, c.ManagementKeyRef, c.Providers = o.Enabled, o.BaseURL, o.ClientKeyRef, o.ManagementKeyRef, o.Providers
@@ -61,6 +63,7 @@ func ProviderProxyOrigin(raw string) (private, valid bool) {
 	ip = ip.Unmap()
 	return ip.IsPrivate(), ip.IsPrivate() || ip.IsLoopback() || u.Hostname() == "localhost"
 }
+
 func (c ProviderProxyConfig) Validate() error {
 	invalid := func(field string) error {
 		return ValidationError{Path: "provider_proxy." + field, Message: "Invalid provider proxy setting."}

@@ -9,6 +9,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/extensioninput"
 	"github.com/compozy/compozy/internal/loop/dsl"
+	"github.com/compozy/compozy/internal/providerproxy"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	"github.com/compozy/compozy/internal/windowmanager"
 	"github.com/getkin/kin-openapi/openapi3"
@@ -20,6 +21,23 @@ const (
 )
 
 var schemaCustomizers = map[reflect.Type]func(*openapi3.Schema){
+	reflect.TypeFor[providerproxy.ConnectRequest](): func(schema *openapi3.Schema) {
+		customizeClosedObjectSchema(schema)
+		for _, field := range []string{"client_key", "management_key"} {
+			schema.Properties[field].Value.WriteOnly = true
+		}
+	},
+	reflect.TypeFor[providerproxy.Patch](): customizeClosedObjectSchema,
+	reflect.TypeFor[providerproxy.Status](): func(schema *openapi3.Schema) {
+		setStringEnum(schema.Properties["state"].Value, []string{"off", "checking", "connected", "unreachable", "client_key_refused", "management_key_refused", "update_required"})
+	},
+	reflect.TypeFor[providerproxy.ProviderStatus](): func(schema *openapi3.Schema) {
+		setStringEnum(schema.Properties["active_route"].Value, []string{"proxy", "direct", "custom_command"})
+		setStringEnum(schema.Properties["route"].Value, []string{"automatic", "direct"})
+	},
+	reflect.TypeFor[providerproxy.Pool](): func(schema *openapi3.Schema) {
+		setStringEnum(schema.Properties["state"].Value, []string{"open", "waiting", "no_account", "unknown"})
+	},
 	reflect.TypeFor[contract.SuspiciousContentReleaseRequest](): func(schema *openapi3.Schema) {
 		customizeClosedObjectSchema(schema)
 		setStringEnum(schema.Properties["decision"].Value, []string{"release", "dismiss"})

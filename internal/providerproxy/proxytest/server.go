@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -17,6 +18,7 @@ type Response struct {
 	Body     string
 	Location string
 }
+
 type Server struct {
 	*httptest.Server
 	ClientKey, ManagementKey string
@@ -26,7 +28,7 @@ type Server struct {
 }
 
 func (*Server) Format(w fmt.State, _ rune) { _, _ = fmt.Fprint(w, "proxytest.Server") }
-func value() string                        { b := make([]byte, 20); rand.Read(b); return hex.EncodeToString(b) }
+func value() string                        { b := make([]byte, 20); _, _ = rand.Read(b); return hex.EncodeToString(b) }
 func New(t testing.TB) *Server {
 	t.Helper()
 	s := &Server{ClientKey: value(), ManagementKey: value(), hits: map[string]int{}, responses: map[string]Response{
@@ -37,11 +39,13 @@ func New(t testing.TB) *Server {
 	t.Cleanup(s.Close)
 	return s
 }
+
 func (s *Server) Set(path string, r Response) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.responses[path] = r
 }
+
 func (s *Server) Hits(path string) int { s.mu.Lock(); defer s.mu.Unlock(); return s.hits[path] }
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Path
@@ -50,10 +54,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	response, ok := s.responses[path]
 	s.mu.Unlock()
 	key := s.ManagementKey
-	if path == "/v1/models" {
+	if !strings.HasPrefix(path, "/v8/management/") {
 		key = s.ClientKey
 	}
-	if r.Header.Get("Authorization") != "Bearer "+key {
+	if r.Header.Get("Authorization") != "Bearer "+key && (path != "/v1/messages" || r.Header.Get("X-Api-Key") != s.ClientKey) {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}

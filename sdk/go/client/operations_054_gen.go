@@ -10,6 +10,12 @@ import (
 	"strings"
 )
 
+// UpdateWindowManagerMigrationParams carries the path, query, and header parameters.
+type UpdateWindowManagerMigrationParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	Profile     *string `url:"profile"`
+}
+
 // UpdateWindowManagerMigration Acknowledge or retry window layout migration
 func (c *Client) UpdateWindowManagerMigration(ctx context.Context, params UpdateWindowManagerMigrationParams, body WindowManagerMigrationRequest) (*MigrationStatus, error) {
 	path := "/api/workspaces/{workspace_id}/window-manager/migration"

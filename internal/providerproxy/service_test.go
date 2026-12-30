@@ -34,6 +34,7 @@ func fixture(t *testing.T) (*Service, *proxytest.Server, *bytes.Buffer) {
 	}
 	return s, srv, &logs
 }
+
 func TestConnection(t *testing.T) {
 	t.Parallel()
 	t.Run("Should preserve the connection after a refused or obsolete candidate", func(t *testing.T) {
@@ -135,6 +136,34 @@ func TestConnection(t *testing.T) {
 		}
 	})
 }
+
+func TestRouteDiscovery(t *testing.T) {
+	t.Parallel()
+	s, srv, _ := fixture(t)
+	srv.Set(credentialsPath, proxytest.Response{Status: 200, Body: `{"files":[{"provider":"claude","auth_index":"a"},{"provider":"antigravity","auth_index":"b"}]}`})
+	if _, err := s.Poll(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if p, routed := s.Pool("codex", ""); !routed || p.Status != NoAccount {
+		t.Fatal("lost configured route")
+	}
+	if _, routed := s.Pool("claude", ""); routed {
+		t.Fatal("adopted a new provider without consent")
+	}
+	cfg := config.Config{Providers: map[string]config.ProviderConfig{"claude": {Command: "custom"}, "agy": {Command: "custom"}}}
+	s.Apply(t.Context(), &cfg, false)
+	v, err := s.Connect(t.Context(), ConnectRequest{BaseURL: srv.URL, ClientKey: srv.ClientKey, ManagementKey: srv.ManagementKey})
+	if err != nil || v.Providers[0].ActiveRoute != "proxy" || !v.Providers[0].CommandOverride || v.Providers[2].ActiveRoute != "custom_command" {
+		t.Fatal("lost command facts")
+	}
+	before := srv.Hits(credentialsPath)
+	srv.Set("/v1/models", proxytest.Response{Status: 200, Body: `{"data":[{"id":"chat","owned_by":"openai"}]}`})
+	v, err = s.Connect(t.Context(), ConnectRequest{BaseURL: srv.URL, ClientKey: srv.ClientKey})
+	if err != nil || v.HasManagementKey || v.Recheck.Available || v.Providers[1].ActiveRoute != "proxy" || srv.Hits(credentialsPath) != before {
+		t.Fatal("model discovery failed")
+	}
+}
+
 func TestComputePool(t *testing.T) {
 	t.Parallel()
 	now := time.Now()

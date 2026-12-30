@@ -15,6 +15,7 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/cases"
 	"github.com/compozy/compozy/internal/loop/execution"
+	"github.com/compozy/compozy/internal/providerproxy"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/getkin/kin-openapi/openapi3"
 )
@@ -200,6 +201,9 @@ func componentizeSchema(
 }
 
 func fixedSchemaComponentName(typeOf reflect.Type) string {
+	if typeOf.PkgPath() == reflect.TypeFor[providerproxy.Status]().PkgPath() {
+		return "ProviderProxy" + typeOf.Name()
+	}
 	if typeOf == reflect.TypeFor[actor.Identity]() {
 		return "ActorIdentity"
 	}

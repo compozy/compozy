@@ -415,6 +415,9 @@ import type {
   CheckProviderAdapterData,
   CheckProviderAdapterErrors,
   CheckProviderAdapterResponses,
+  CheckProviderProxyData,
+  CheckProviderProxyErrors,
+  CheckProviderProxyResponses,
   CheckSessionMCPData,
   CheckSessionMCPErrors,
   CheckSessionMCPResponses,
@@ -460,6 +463,9 @@ import type {
   ConfirmCredentialApproverData,
   ConfirmCredentialApproverErrors,
   ConfirmCredentialApproverResponses,
+  ConnectProviderProxyData,
+  ConnectProviderProxyErrors,
+  ConnectProviderProxyResponses,
   ContinueSessionData,
   ContinueSessionErrors,
   ContinueSessionResponses,
@@ -631,6 +637,9 @@ import type {
   DisableSkillData,
   DisableSkillErrors,
   DisableSkillResponses,
+  DisconnectProviderProxyData,
+  DisconnectProviderProxyErrors,
+  DisconnectProviderProxyResponses,
   DismissAccountSignInNoticesData,
   DismissAccountSignInNoticesErrors,
   DismissAccountSignInNoticesResponses,
@@ -971,6 +980,9 @@ import type {
   GetProviderModelStatusData,
   GetProviderModelStatusErrors,
   GetProviderModelStatusResponses,
+  GetProviderProxyData,
+  GetProviderProxyErrors,
+  GetProviderProxyResponses,
   GetProviderResponses,
   GetProviderUsageData,
   GetProviderUsageErrors,
@@ -2296,6 +2308,9 @@ import type {
   UpdateProviderAdapterData,
   UpdateProviderAdapterErrors,
   UpdateProviderAdapterResponses,
+  UpdateProviderProxyData,
+  UpdateProviderProxyErrors,
+  UpdateProviderProxyResponses,
   UpdateSessionLabelsData,
   UpdateSessionLabelsErrors,
   UpdateSessionLabelsResponses,
@@ -17779,6 +17794,124 @@ export class providers extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/model-catalog/sources/status",
+      ...options,
+    });
+  }
+
+  /**
+   * Delete the provider proxy connection (experimental)
+   *
+   * @stability experimental
+   */
+  public disconnectProviderProxy<ThrowOnError extends boolean = true>(
+    options?: Options<DisconnectProviderProxyData, ThrowOnError>
+  ): RequestResult<
+    DisconnectProviderProxyResponses,
+    DisconnectProviderProxyErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).delete<
+      DisconnectProviderProxyResponses,
+      DisconnectProviderProxyErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/provider-proxy",
+      ...options,
+    });
+  }
+
+  /**
+   * Read the provider proxy state (experimental)
+   *
+   * @stability experimental
+   */
+  public getProviderProxy<ThrowOnError extends boolean = true>(
+    options?: Options<GetProviderProxyData, ThrowOnError>
+  ): RequestResult<GetProviderProxyResponses, GetProviderProxyErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      GetProviderProxyResponses,
+      GetProviderProxyErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/provider-proxy",
+      ...options,
+    });
+  }
+
+  /**
+   * Change the provider proxy settings (experimental)
+   *
+   * @stability experimental
+   */
+  public updateProviderProxy<ThrowOnError extends boolean = true>(
+    options: Options<UpdateProviderProxyData, ThrowOnError>
+  ): RequestResult<UpdateProviderProxyResponses, UpdateProviderProxyErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).patch<
+      UpdateProviderProxyResponses,
+      UpdateProviderProxyErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/provider-proxy",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Check and save the provider proxy (experimental)
+   *
+   * @stability experimental
+   */
+  public connectProviderProxy<ThrowOnError extends boolean = true>(
+    options: Options<ConnectProviderProxyData, ThrowOnError>
+  ): RequestResult<
+    ConnectProviderProxyResponses,
+    ConnectProviderProxyErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).put<
+      ConnectProviderProxyResponses,
+      ConnectProviderProxyErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/provider-proxy",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Check the provider proxy (experimental)
+   *
+   * @stability experimental
+   */
+  public checkProviderProxy<ThrowOnError extends boolean = true>(
+    options?: Options<CheckProviderProxyData, ThrowOnError>
+  ): RequestResult<CheckProviderProxyResponses, CheckProviderProxyErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).post<
+      CheckProviderProxyResponses,
+      CheckProviderProxyErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/provider-proxy/check",
       ...options,
     });
   }

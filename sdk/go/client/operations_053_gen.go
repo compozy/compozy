@@ -120,6 +120,16 @@ func (c *Client) UpdateProviderAdapter(ctx context.Context, params UpdateProvide
 	return &out, nil
 }
 
+// UpdateProviderProxy Change the provider proxy settings (experimental) Experimental: pin the exact SDK version.
+func (c *Client) UpdateProviderProxy(ctx context.Context, body Patch) (*Status, error) {
+	path := "/api/provider-proxy"
+	var out Status
+	if err := c.doContent(ctx, "PATCH", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // UpdateSessionLabelsParams carries the path, query, and header parameters.
 type UpdateSessionLabelsParams struct {
 	WorkspaceID string  `url:"workspace_id"`
@@ -436,10 +446,4 @@ func (c *Client) UpdateSettingsWindowManager(ctx context.Context, params UpdateS
 		return nil, err
 	}
 	return &out, nil
-}
-
-// UpdateWindowManagerMigrationParams carries the path, query, and header parameters.
-type UpdateWindowManagerMigrationParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	Profile     *string `url:"profile"`
 }

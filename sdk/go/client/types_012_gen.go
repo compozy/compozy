@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+// ExtensionDependencyConsent is a daemon API value.
+type ExtensionDependencyConsent struct {
+	ExpectedDigest  string `json:"expected_digest,omitempty"`
+	AllowUnverified bool   `json:"allow_unverified,omitzero"`
+}
+
 // ExtensionDependencyPayload is a daemon API value.
 type ExtensionDependencyPayload struct {
 	Name             string   `json:"name"`

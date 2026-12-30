@@ -228,6 +228,7 @@ var nativeEntries = map[string]Entry{
 	"compozy__provider_adapter_status":                nativeEntry("Reading", " ", false, "🤖", "auto"),
 	"compozy__provider_adapter_manage":                nativeEntry("Updating", " ", false, "🤖", "auto"),
 	"compozy__provider_models_curate":                 nativeEntry("Curating", " ", false, "🤖", "auto"),
+	"compozy__provider_proxy_status":                  nativeEntry("Reading", " ", false, "🤖", "auto"),
 	"compozy__provider_usage_list":                    nativeEntry("Reading", " ", false, "🤖", "auto"),
 	"compozy__provider_usage_refresh":                 nativeEntry("Refreshing", " ", false, "🤖", "auto"),
 	"compozy__provider_models_list":                   nativeEntry("Reading", " ", false, "🤖", "auto"),

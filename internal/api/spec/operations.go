@@ -29,6 +29,7 @@ func Operations() []OperationSpec {
 	ops = append(ops, append(loopsOperations(), goalOperations()...)...)
 	ops = applyLoopAutomationContract(ops)
 	ops = append(ops, modelCatalogOperations()...)
+	ops = append(ops, providerProxyOperations()...)
 	ops = append(ops, providerUsageOperations()...)
 	ops = append(ops, marketplaceOperations()...)
 	ops = append(ops, settingsMCPAuthOperations()...)

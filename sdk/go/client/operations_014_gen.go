@@ -10,6 +10,11 @@ import (
 	"strings"
 )
 
+// EndBrowserSessionParams carries the path, query, and header parameters.
+type EndBrowserSessionParams struct {
+	DPoP string `url:"DPoP"`
+}
+
 // EndBrowserSession Revoke the current browser session
 func (c *Client) EndBrowserSession(ctx context.Context, params EndBrowserSessionParams) error {
 	path := "/remote/v1/browser/session"

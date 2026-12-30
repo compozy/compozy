@@ -1,0 +1,74 @@
+package core
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+
+	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/providerproxy"
+	"github.com/gin-gonic/gin"
+)
+
+type ProviderProxyService interface {
+	Status() providerproxy.Status
+	Active() func()
+	Connect(context.Context, providerproxy.ConnectRequest) (providerproxy.Status, error)
+	Update(context.Context, providerproxy.Patch) (providerproxy.Status, error)
+	Disconnect(context.Context) (providerproxy.Status, error)
+	Check(context.Context) (providerproxy.Status, error)
+}
+
+func (h *BaseHandlers) ProviderProxyRequest(c *gin.Context) {
+	if !projectOperator(c) {
+		p := providerproxy.Failure("operator_only", "")
+		c.JSON(http.StatusForbidden, contract.ErrorPayload{Code: p.Code, Error: p.Message})
+		return
+	}
+	if h.ProviderProxy == nil {
+		c.JSON(http.StatusServiceUnavailable, contract.ErrorPayload{Error: "The provider proxy service is unavailable."})
+		return
+	}
+	ctx := c.Request.Context()
+	var v providerproxy.Status
+	var err error
+	decode := func(dst any) bool {
+		d := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10))
+		d.DisallowUnknownFields()
+		if d.Decode(dst) != nil || d.Decode(new(any)) != io.EOF {
+			c.JSON(http.StatusBadRequest, contract.ErrorPayload{Code: "invalid_request", Error: "Invalid provider proxy request."})
+			return false
+		}
+		return true
+	}
+	switch c.Request.Method {
+	case http.MethodPut:
+		var r providerproxy.ConnectRequest
+		if !decode(&r) {
+			return
+		}
+		v, err = h.ProviderProxy.Connect(ctx, r)
+	case http.MethodPatch:
+		var p providerproxy.Patch
+		if !decode(&p) {
+			return
+		}
+		v, err = h.ProviderProxy.Update(ctx, p)
+	case http.MethodDelete:
+		v, err = h.ProviderProxy.Disconnect(ctx)
+	case http.MethodPost:
+		v, err = h.ProviderProxy.Check(ctx)
+	default:
+		v = h.ProviderProxy.Status()
+	}
+	if err != nil {
+		if p, ok := err.(*providerproxy.Problem); ok {
+			c.JSON(http.StatusBadRequest, contract.ErrorPayload{Code: p.Code, Error: p.Message})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, contract.ErrorPayload{Error: "Cannot save the provider proxy settings."})
+		return
+	}
+	c.JSON(http.StatusOK, v)
+}

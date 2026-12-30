@@ -15,6 +15,7 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/core"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/providerproxy"
 	authproviders "github.com/compozy/compozy/internal/providers"
 	"github.com/gin-gonic/gin"
 )
@@ -1386,4 +1387,29 @@ func TestProviderLoginLanguage(t *testing.T) {
 			t.Fatal("unexpected replacement of provider failure")
 		}
 	})
+}
+
+func TestProviderProxyOutput(t *testing.T) {
+	v := providerproxy.Status{State: "connected", Version: "8.1.36", Providers: []providerproxy.ProviderStatus{{ProviderID: "codex", ActiveRoute: "proxy", CommandOverride: true, Pool: providerproxy.Pool{Status: providerproxy.Open, Total: 3, Available: 2}}}}
+	for _, locale := range []string{"en", cliPortuguese} {
+		t.Setenv("COMPOZY_LANG", locale)
+		for _, action := range []string{"connect", "status", "check", "off", "on", "disconnect"} {
+			got := renderProxy(action, v)
+			if action == "disconnect" {
+				if !strings.Contains(got, map[string]string{"en": "Disconnected", cliPortuguese: "Desconectado"}[locale]) {
+					t.Fatal(got)
+				}
+				continue
+			}
+			if !strings.Contains(got, "compozy config unset providers.codex.command") || !strings.Contains(got, map[string]string{"en": "2 of 3 available", cliPortuguese: "2 de 3 disponíveis"}[locale]) {
+				t.Fatal(got)
+			}
+		}
+		for _, state := range []string{"address_not_allowed", "client_key_refused", "management_key_refused", "unreachable", "operator_only", "update_required", "provider_unsupported"} {
+			v.Error = providerproxy.Failure(state, "https://example.org")
+			if !strings.Contains(renderProxy("status", v), humanLabel(v.Error.Action)) {
+				t.Fatal(state)
+			}
+		}
+	}
 }

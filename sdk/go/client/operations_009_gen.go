@@ -128,6 +128,16 @@ func (c *Client) CheckProviderAdapter(ctx context.Context, params CheckProviderA
 	return &out, nil
 }
 
+// CheckProviderProxy Check the provider proxy (experimental) Experimental: pin the exact SDK version.
+func (c *Client) CheckProviderProxy(ctx context.Context) (*Status, error) {
+	path := "/api/provider-proxy/check"
+	var out Status
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // CheckSessionMCPParams carries the path, query, and header parameters.
 type CheckSessionMCPParams struct {
 	WorkspaceID string  `url:"workspace_id"`
@@ -436,9 +446,4 @@ func (c *Client) CompleteOnboarding(ctx context.Context) (*OnboardingStatusRespo
 		return nil, err
 	}
 	return &out, nil
-}
-
-// CompletePeerComputerMoveParams carries the path, query, and header parameters.
-type CompletePeerComputerMoveParams struct {
-	MoveID string `url:"move_id"`
 }

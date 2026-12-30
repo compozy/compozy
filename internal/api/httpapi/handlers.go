@@ -88,6 +88,7 @@ type handlerConfig struct {
 	credentials           *credential.Engine
 	credentialSources     credential.Connections
 	moveCoordinator       *sessionmove.Coordinator
+	providerProxy         core.ProviderProxyService
 	providerUsage         core.ProviderUsageService
 	providerAdapters      core.ProviderAdapterService
 	marketplaceCatalog    core.MarketplaceCatalogService
@@ -260,6 +261,7 @@ func coreHandlerDependencies(cfg *handlerConfig) *core.BaseHandlerConfig {
 		Credentials:            cfg.credentials,
 		CredentialSources:      cfg.credentialSources,
 		MoveCoordinator:        cfg.moveCoordinator,
+		ProviderProxy:          cfg.providerProxy,
 		ProviderUsage:          cfg.providerUsage,
 		MarketplaceCatalog:     cfg.marketplaceCatalog,
 		VoiceModels:            cfg.voiceModels,

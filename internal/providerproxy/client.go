@@ -8,9 +8,11 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/compozy/compozy/internal/config"
 )
@@ -23,6 +25,7 @@ type gate struct {
 	mu      sync.Mutex
 	refused map[[32]byte]bool
 }
+
 type client struct {
 	origin string
 	keys   credentials
@@ -103,12 +106,14 @@ func (c *client) request(ctx context.Context, path string, input, out any) (http
 	}
 	return res.Header, nil
 }
+
 func (c *client) clean(s string, n int) string {
-	if len(s) > n || strings.ContainsAny(s, "\r\n\t\x00") || c.keys.client != "" && strings.Contains(s, c.keys.client) || c.keys.management != "" && strings.Contains(s, c.keys.management) {
+	if len(s) > n || strings.IndexFunc(s, unicode.IsControl) >= 0 || c.keys.client != "" && strings.Contains(s, c.keys.client) || c.keys.management != "" && strings.Contains(s, c.keys.management) {
 		return ""
 	}
 	return s
 }
+
 func (c *client) models(ctx context.Context) (map[string]string, http.Header, error) {
 	var result struct {
 		Data []struct {
@@ -131,10 +136,12 @@ func (c *client) models(ctx context.Context) (map[string]string, http.Header, er
 	}
 	return owners, h, nil
 }
+
 func (c *client) ModelOwners(ctx context.Context) (map[string]string, error) {
 	m, _, err := c.models(ctx)
 	return m, err
 }
+
 func (c *client) Check(ctx context.Context) (ServerInfo, error) {
 	owners, h, err := c.models(ctx)
 	if err != nil {
@@ -150,16 +157,20 @@ func (c *client) Check(ctx context.Context) (ServerInfo, error) {
 	}
 	if v := c.clean(h.Get("X-CPA-VERSION"), 24); serverVersion.MatchString(v) {
 		info.Version = v
-		if strings.TrimPrefix(v, "v")[0] < '8' && strings.IndexByte(strings.TrimPrefix(v, "v"), '.') == 1 {
+		major, _, _ := strings.Cut(strings.TrimPrefix(v, "v"), ".")
+		n, _ := strconv.Atoi(major)
+		if n < 8 {
 			return ServerInfo{}, Failure("update_required", "")
 		}
 	}
 	return info, nil
 }
+
 func (c *client) Accounts(ctx context.Context) ([]Account, error) {
 	a, _, err := c.accounts(ctx)
 	return a, err
 }
+
 func (c *client) Verify(ctx context.Context, a Account) error {
 	var result struct{ Success *bool }
 	_, err := c.request(ctx, management+"credentials/verify", map[string]string{"name": a.name}, &result)
@@ -168,6 +179,7 @@ func (c *client) Verify(ctx context.Context, a Account) error {
 	}
 	return err
 }
+
 func (c *client) ReadUsage(ctx context.Context, a Account) (UpstreamResponse, error) {
 	header := map[string]string{"Authorization": "Bearer $TOKEN$"}
 	method, url, data := "GET", "", ""
