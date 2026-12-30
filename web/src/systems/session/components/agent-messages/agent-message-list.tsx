@@ -164,6 +164,7 @@ function AgentMessageVirtualRow({
         quote={row.quote}
         quotePreview={quotePreview}
         continues={row.continues}
+        endsSection={row.endsSection}
         rung={target.itemKey === row.item.key && target.ring}
         revealForFind={revealForFind}
         onTarget={onTarget}

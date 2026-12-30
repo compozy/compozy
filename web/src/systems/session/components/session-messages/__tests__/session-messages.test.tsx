@@ -88,6 +88,7 @@ import {
   sessionReplyTargetMessageId,
 } from "@/systems/session/lib/session-message-replies";
 
+import { agentMessageWriterInk } from "../../agent-messages/agent-message-ink";
 import { AgentMessageList } from "../../agent-messages/agent-message-list";
 import { AgentMessageMark, AgentMessageMarkView } from "../../agent-messages/agent-message-mark";
 import { buildAgentMessageDrawerRows } from "../../agent-messages/agent-message-rows";
@@ -4883,14 +4884,15 @@ describe("agent messages list", () => {
       expect(viewport.querySelector('[data-item-key="s1-12"]')).not.toBeNull();
 
       // Scroll deep into section 2 (row 34 visible, overscan starts at row 28): moment 1 unmounts
-      // and moment 2 (row 25, start 2724) stays mounted with a 224 px spacer (2 rows * 112 px).
+      // and moment 2 (row 25, start 2744 including section 1's 20 px end padding) stays mounted
+      // with a 224 px spacer (2 rows * 112 px).
       viewport.scrollTop = 3700;
       fireEvent.scroll(viewport);
 
       const section2Moments = screen.getAllByTestId("agent-message-moment");
       expect(section2Moments).toHaveLength(1);
       expect(section2Moments[0]).toHaveTextContent("Second milestone");
-      expect(content.style.paddingTop).toBe("2724px");
+      expect(content.style.paddingTop).toBe("2744px");
       expect(screen.getByTestId("agent-message-virtual-gap")).toHaveStyle({ height: "224px" });
       expect(onView).toHaveBeenCalled();
       for (const [key] of onView.mock.calls) {
@@ -6532,6 +6534,168 @@ describe("agent messages list", () => {
         Reflect.deleteProperty(HTMLElement.prototype, "offsetHeight");
       }
     }
+  });
+
+  it("V1/V2/V3: derives writer ink from generated and character faces, keeps readers quiet, and pads section ends", () => {
+    const ledgerInk = agentMessageWriterInk({
+      avatar: "generated",
+      seed: "ledger-queue",
+      generation: 1,
+    });
+    const harborInk = agentMessageWriterInk({
+      avatar: "generated",
+      seed: "harbor-lead",
+      generation: 1,
+    });
+    expect(ledgerInk).toMatch(/^color-mix\(in oklab, #[0-9a-f]{6} 66%, var\(--color-fg\)\)$/i);
+    expect(harborInk).toMatch(/^color-mix\(in oklab, #[0-9a-f]{6} 66%, var\(--color-fg\)\)$/i);
+    expect(ledgerInk).not.toBe(harborInk);
+    expect(agentMessageWriterInk({ avatar: "character", character: "robots/bolt" })).toBe(
+      "color-mix(in oklab, #4f8fe0 66%, var(--color-fg))"
+    );
+    expect(
+      agentMessageWriterInk({
+        avatar: "icon",
+        icon: "sparkles",
+        color: "#8a8f98",
+        background: "none",
+      })
+    ).toBe("var(--color-fg)");
+    expect(agentMessageWriterInk(null)).toBe("var(--color-fg)");
+
+    const peerLedger: AgentMessagePeer = {
+      sessionId: "sess-ledger",
+      workspaceId: WS,
+      agentName: "ledger-queue",
+      titleAtSend: "Ledger queue",
+    };
+    const mMoment1 = makeThreadMessage("m-v1-m1", "user", [
+      { type: "text", text: "Kick off audit" },
+    ]);
+    const mIn1 = makeThreadMessage("m-v1-in1", "user", [
+      { type: "text", text: "First batch is clean." },
+    ]);
+    const mIn2 = makeThreadMessage("m-v1-in2", "user", [
+      { type: "text", text: "Ready for sign-off." },
+    ]);
+    const mMoment2 = makeThreadMessage("m-v1-m2", "user", [
+      { type: "text", text: "Follow up on billing" },
+    ]);
+    const mOut1 = makeThreadMessage("m-v1-out1", "assistant", [
+      {
+        type: "tool-call",
+        toolCallId: "call-v1-out1",
+        toolName: "compozy__session_prompt",
+        args: { message: "Hold invoice 42 until ledger settles." },
+      },
+      {
+        type: "data-compozy-session-message",
+        data: {
+          tool_call_id: "call-v1-out1",
+          target_session_id: peerLedger.sessionId,
+          target_workspace_id: WS,
+          state: "done",
+        },
+      },
+    ]);
+
+    stubDetailReads({
+      [peerLedger.sessionId]: {
+        ...sessionDetail(peerLedger.sessionId, "Ledger queue", "ledger-queue"),
+        session: {
+          ...sessionDetail(peerLedger.sessionId, "Ledger queue", "ledger-queue").session,
+          profile_name: "default",
+        },
+      },
+    });
+
+    const index = makeDrawerIndex([
+      {
+        moment: { row: transcriptRowKey(mMoment1.id, null), writer: "operator" },
+        items: [
+          makeDrawerItem({
+            key: "v1-in-1",
+            source: "received",
+            direction: "in",
+            verb: "tells",
+            peers: [peerLedger],
+            timestampMs: AT,
+            row: transcriptRowKey(mIn1.id, null),
+          }),
+          makeDrawerItem({
+            key: "v1-in-2",
+            source: "received",
+            direction: "in",
+            verb: "tells",
+            peers: [peerLedger],
+            timestampMs: AT + 10 * 60_000,
+            row: transcriptRowKey(mIn2.id, null),
+          }),
+        ],
+      },
+      {
+        moment: { row: transcriptRowKey(mMoment2.id, null), writer: "operator" },
+        items: [
+          makeDrawerItem({
+            key: "v1-out-1",
+            source: "sent",
+            direction: "out",
+            verb: "asks",
+            peers: [peerLedger],
+            timestampMs: AT + 20 * 60_000,
+            row: transcriptRowKey(mOut1.id, "call-v1-out1"),
+          }),
+        ],
+      },
+    ]);
+    const listMessages = [mMoment1, mIn1, mIn2, mMoment2, mOut1];
+    render(
+      <SubagentNavigationContext.Provider value={{ openSession: vi.fn() }}>
+        <SessionRuntimeRenderContext.Provider value={renderContextValue}>
+          <AgentMessageList
+            index={index}
+            messages={listMessages}
+            {...listIndexes(listMessages)}
+            agentName="harbor-lead"
+            target={{ itemKey: "v1-in-1", ring: true }}
+            older={idleOlder}
+            onTarget={vi.fn()}
+            onView={vi.fn()}
+          />
+        </SessionRuntimeRenderContext.Provider>
+      </SubagentNavigationContext.Provider>,
+      { wrapper }
+    );
+
+    const bubbles = screen.getAllByTestId("agent-message-bubble");
+    expect(bubbles).toHaveLength(3);
+
+    // V2/V3: only the last bubble of each section gets `pb-5` matching the `pt-5` start.
+    expect(bubbles[0]).not.toHaveAttribute("data-ends-section");
+    expect(bubbles[0]).not.toHaveClass("pb-5");
+    expect(bubbles[1]).toHaveAttribute("data-ends-section", "true");
+    expect(bubbles[1]).toHaveClass("pb-5");
+    expect(bubbles[2]).toHaveAttribute("data-ends-section", "true");
+    expect(bubbles[2]).toHaveClass("pb-5");
+
+    // V1 incoming: writer uses `--writer-ink` custom property (not `text-current`) tinted from
+    // its generated face; reader sits in quiet `text-fg-2`.
+    const inHeader = within(bubbles[0]!).getByTestId("agent-message-header");
+    const inWriterWrap = inHeader.firstElementChild as HTMLElement;
+    expect(inWriterWrap.style.getPropertyValue("--writer-ink")).toBe(ledgerInk);
+    expect(inWriterWrap.className).toContain("[color:var(--writer-ink)]");
+    expect(inWriterWrap.className).not.toContain("text-current");
+    const inReader = within(inHeader).getByText("Harbor Lead");
+    expect(inReader).toHaveClass("text-fg-2");
+    expect(inReader).not.toHaveClass("text-fg-strong");
+
+    // V1 outgoing: writer wears its generated face's ink; reader stays in `text-fg-2`.
+    const outHeader = within(bubbles[2]!).getByTestId("agent-message-header");
+    const outWriter = within(outHeader).getByText("Harbor Lead");
+    expect(outWriter.style.color).toBe(harborInk);
+    const outReaderWrap = outHeader.querySelector("[data-slot='session-message-party']")
+      ?.parentElement as HTMLElement;
+    expect(outReaderWrap.className).toContain("text-fg-2");
   });
 });
 

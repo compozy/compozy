@@ -32,6 +32,7 @@ const ESTIMATE_OLDER_PX = 48;
 const ESTIMATE_MOMENT_PX = 36;
 const ESTIMATE_CONTINUED_BUBBLE_PX = 64;
 const ESTIMATE_BUBBLE_PX = 112;
+const ESTIMATE_SECTION_END_PX = 20;
 
 interface PendingPrependAnchor extends PrependAnchor {
   passes: number;
@@ -41,7 +42,8 @@ function estimateDrawerRow(row: AgentMessageDrawerRow | undefined): number {
   if (!row) return ESTIMATE_BUBBLE_PX;
   if (row.kind === "older") return ESTIMATE_OLDER_PX;
   if (row.kind === "moment") return ESTIMATE_MOMENT_PX;
-  return row.continues ? ESTIMATE_CONTINUED_BUBBLE_PX : ESTIMATE_BUBBLE_PX;
+  const base = row.continues ? ESTIMATE_CONTINUED_BUBBLE_PX : ESTIMATE_BUBBLE_PX;
+  return row.endsSection ? base + ESTIMATE_SECTION_END_PX : base;
 }
 
 /** Index of the sticky moment governing `startIndex` (the last moment at or before it), or -1. */
