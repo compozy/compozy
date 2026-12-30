@@ -58,15 +58,15 @@ O uso local de `--steer` mantém a entrada do operador. As opções `--in-reply-
 O agente de destino recebe um cabeçalho com o remetente antes de cada mensagem. O CompozyOS armazena o texto original sem o cabeçalho.
 No mesmo computador, o cabeçalho inclui o ID da mensagem quando o agente pode usá-lo para responder.
 Sem acompanhamento de resposta, o cabeçalho também explica como responder.
-Cada mensagem tem seu próprio ID, mesmo quando várias mensagens compartilham um turno.
+Cada mensagem tem seu próprio cabeçalho, mesmo quando várias mensagens compartilham um turno.
 
 Para responder a uma mensagem específica, chame `compozy__session_prompt` com o ID da sessão remetente em `session_id`.
-Informe em `in_reply_to` o ID da mensagem que aparece no cabeçalho. Na CLI, use `--in-reply-to`.
-O CompozyOS registra o vínculo em `origin` para que você veja a qual mensagem a resposta se refere.
+Se o cabeçalho incluir o ID da mensagem, use-o em `in_reply_to` ou na opção `--in-reply-to` da CLI.
+O CompozyOS registra esse vínculo em `origin`. Se o cabeçalho não incluir o ID da mensagem, omita `in_reply_to` ou a opção da CLI.
 
 Defina `notify_on_complete: true` para solicitar uma resposta automática de uma sessão de agente.
 Sem essa opção, o fim do turno não reativa o remetente.
-Uma resposta explícita mantém o acompanhamento ativo. Por exemplo, uma confirmação de recebimento não cancela a resposta automática.
+Uma resposta explícita mostra o vínculo com a pergunta de imediato. Enquanto o acompanhamento estiver ativo, o remetente ainda aguarda a resposta automática. Por exemplo, uma confirmação de recebimento não cancela a resposta automática.
 O acompanhamento expira com o resultado `expired` após `session.messaging.reply_watch_ttl` (24 horas por padrão) e deixa de contar como trabalho.
 Esse limite vale para a primeira resposta e para o complemento. Defina o TTL como `"0s"` para desativar a expiração.
 
@@ -87,7 +87,7 @@ Mensagens de outras sessões nunca cancelam o trabalho do destinatário. O Compo
 
 Usar a própria sessão como destino na ferramenta nativa retorna `invalid_request`. Para continuar o trabalho na mesma sessão, encerre o turno. Para agendar trabalho, use um subagente ou envie `compozy__session_prompt` a outra sessão. Essa exceção de compatibilidade já está em vigor. O sistema ainda reproduz os comprovantes de aceitação existentes da v4 sem origem e sem um novo acompanhamento de resposta. A remoção da camada de compatibilidade na interface está prevista para a v0.10.0.
 
-A origem remota pode incluir `computer_id`, `computer_name` e `profile_id`. Para responder diretamente, selecione o computador vinculado e a sessão de origem. Informe o ID da mensagem recebida em `in_reply_to`.
+A origem remota pode incluir `computer_id`, `computer_name` e `profile_id`. Para responder diretamente, selecione o computador vinculado e a sessão de origem. Use `in_reply_to` somente se o cabeçalho incluir o ID da mensagem.
 Um dispositivo sem endereço de computador não recebe respostas diretas. A resposta automática requer apenas o vínculo original.
 
 ## Avisos de sessões filhas com limites e permissões
@@ -138,10 +138,13 @@ As decisões de aprovação e os esclarecimentos persistem após a reinicializa�
 
 ## Como pedir uma resposta a outra sessão
 
-Um agente pode chamar `compozy__session_prompt` com `notify_on_complete: true` para receber uma resposta de uma sessão existente. A ferramenta retorna `reply_watch: { id, state }` com o estado persistido atual (`armed`, `fired`, `delivered` ou `abandoned`). Se houver uma falha antes do envio, repetir a chamada com a mesma mensagem e chave de idempotência reativa o mesmo acompanhamento. O remetente pode encerrar o turno. O CompozyOS envia um aviso sintético de resposta quando termina o turno que processou a mensagem. O aviso identifica a resposta como provisória e informa o trabalho pendente se o destinatário ainda tiver um monitor, um subagente ou uma sessão filha em espera, uma espera agendada ou uma resposta pendente de outra sessão que não seja a remetente. Avisos desse trabalho na fila, em envio ou em execução também contam. Se um aviso for processado após o turno que consumiu a mensagem, ainda poderá gerar um complemento mesmo que termine antes do envio da primeira resposta. Se o daemon não conseguir consultar o trabalho restante, ele envia a resposta disponível como provisória e tenta consultar novamente. O acompanhamento mantém o TTL original. Quando não houver mais trabalho em espera, o complemento trará a resposta mais recente de um aviso ou de um turno do operador. Uma mensagem de outra sessão sem relação com o pedido não encerra essa espera. Se nenhum desses turnos tiver terminado, a resposta provisória continua válida. A parada, falha ou exclusão do destinatário também gera um complemento. Quando o daemon aceita uma mensagem mais recente com acompanhamento do mesmo remetente para o mesmo destino, ela substitui o complemento pendente. Se um turno responder a várias mensagens do mesmo remetente, ele receberá um único aviso. O aviso lista os IDs das mensagens e dos acompanhamentos de resposta e inclui a resposta uma única vez.
+Um agente pode chamar `compozy__session_prompt` com `notify_on_complete: true` para receber uma resposta de uma sessão existente. A ferramenta retorna `reply_watch: { id, state }` com o estado persistido atual (`armed`, `fired`, `delivered` ou `abandoned`). Se houver uma falha antes do envio, repetir a chamada com a mesma mensagem e chave de idempotência reativa o mesmo acompanhamento. O remetente pode encerrar o turno. O CompozyOS envia um aviso sintético de resposta quando termina o turno que processou a mensagem. O aviso identifica a resposta como provisória e informa o trabalho pendente se o destinatário ainda tiver um monitor, um subagente ou uma sessão filha em espera, uma espera agendada ou uma resposta pendente de outra sessão que não seja a remetente. Avisos desse trabalho na fila, em envio ou em execução também contam. Se um aviso for processado após o turno que consumiu a mensagem, ainda poderá gerar um complemento mesmo que termine antes do envio da primeira resposta. Se o daemon não conseguir consultar o trabalho restante, ele envia a resposta disponível como provisória e tenta consultar novamente. O acompanhamento mantém o TTL original. Quando não houver mais trabalho em espera, o complemento trará a resposta mais recente de um aviso ou de um turno do operador. Uma mensagem de outra sessão sem relação com o pedido não encerra essa espera. Se nenhum desses turnos tiver terminado, a resposta provisória continua válida. A parada, falha ou exclusão do destinatário também gera um complemento. Quando o daemon aceita uma mensagem mais recente com acompanhamento do mesmo remetente para o mesmo destino, ela substitui o complemento pendente. No mesmo computador, o remetente recebe um único aviso quando um turno responde a várias mensagens dele. O aviso lista os IDs das mensagens e dos acompanhamentos de resposta e inclui a resposta uma única vez.
 
-No histórico e nos eventos, `synthetic.reply_watch_ids` lista os acompanhamentos quando uma resposta atende a vários pedidos.
-Se `synthetic.reply_interim` for verdadeiro, apenas o acompanhamento em `wake_event_id` aguarda outra resposta.
+No histórico e nos eventos, uma resposta local a vários pedidos lista todos os acompanhamentos em `synthetic.reply_watch_ids`.
+Uma resposta local com um único acompanhamento omite a lista. Em uma resposta parcial local, apenas o acompanhamento em `wake_event_id` aguarda outra resposta.
+
+Em uma resposta de outro computador, `synthetic.reply_watch_ids` contém apenas o ID estável do acompanhamento.
+Cada `wake_event_id` identifica uma versão da resposta. Quando `synthetic.reply_interim` é verdadeiro, o mesmo acompanhamento aguarda outra resposta.
 
 No histórico do destinatário, **Enviada para** vincula a resposta a cada sessão remetente.
 Uma **Resposta parcial** mantém seu marcador quando chega o complemento. O complemento tem seu próprio marcador.
@@ -163,7 +166,7 @@ Arquivar ou excluir a sessão remetente abandona os acompanhamentos pendentes. C
 
 ## O que aparece na interface Web
 
-Na janela da sessão, uma **marca** indica onde os agentes trocaram mensagens.
+Na janela de uma sessão que aceita mensagens, uma **marca** indica onde os agentes trocaram mensagens.
 Cada rosto representa uma sessão. O número indica quantas mensagens a marca reúne.
 Sua conversa, as perguntas e os pedidos de permissão continuam na transcrição.
 
@@ -178,14 +181,19 @@ Selecione o título de uma sessão para abri-la. Em telas estreitas, o painel co
 Quando o CompozyOS registra um vínculo, a resposta pode citar a pergunta original em um quadro.
 Selecione o quadro para ver a pergunta.
 Sem um vínculo registrado, uma linha pode mostrar a última mensagem da outra parte nos dez minutos anteriores.
-Essa linha serve apenas de contexto. A marca indica quantas mensagens o agente não enviou. Se o acompanhamento expirar, o painel mostra **Sem resposta**.
+Essa linha serve apenas de contexto. A marca indica quantas mensagens o agente não enviou. O painel mostra o erro e o texto que o agente não enviou.
+Se o acompanhamento expirar, o painel mostra **Sem resposta**.
 
-A busca abre no painel a mensagem de agente que contém o texto procurado.
+A busca abre a mensagem do agente no painel e rola até o trecho em destaque, mesmo fora da prévia.
+Quando o painel abre ao lado da transcrição, o foco continua na busca. Em telas estreitas, o painel recebe o foco.
+Pressione Escape para devolver o foco à busca.
+
 Se uma mensagem de agente iniciou um turno com uma pergunta para você, **Ver a conversa** abre essa mensagem.
 A opção só aparece quando a transcrição inclui a mensagem.
 
 Se outra sessão iniciou esta sessão, a mensagem inicial continua em um cartão e aparece primeiro no painel.
-Transcrições sem painel próprio mantêm os cartões de mensagens.
+Transcrições sem painel próprio mantêm os cartões de mensagens. Janelas de sessão somente leitura não têm painel de mensagens.
+Isso vale para sessões com uma sucessora ou que mudaram para outro computador.
 
 Na lista de sessões, **Requer atenção** mostra um motivo como “Parada não confirmada” ou “Sem atualização de execução de Loop”.
 Passe o cursor sobre o indicador para ver todas as causas.
