@@ -492,6 +492,20 @@ describe("llms.txt, llms-full.txt, and llms.mdx AI-SEO contracts", () => {
       body: [
         "Consulte os [Guias](/docs/guides) e a [CLI](/docs/cli#flags).",
         "Veja também [GitHub](https://github.com/compozy/compozy) e literal `[Guias](/docs/guides)`.",
+        "",
+        '<OperatorNote label="O que o formulário de execução não oferece">',
+        "  Não há teto de custo. O custo serve [apenas para",
+        "  consulta](/docs/loops/guardrails#cost-is-a-meter-not-a-cap). Para remover o limite,",
+        "  defina o [máximo de iterações do",
+        "  Loop](/docs/loops/configure#how-it-stores-and-merges) como `0`.",
+        "</OperatorNote>",
+        "",
+        "> ```markdown",
+        "> [não localizar](/docs/loops/guardrails)",
+        "> ```",
+        "",
+        "Literal multilinha `[apenas para",
+        "consulta](/docs/loops/guardrails)` permanece igual.",
       ].join("\n"),
     };
     mockedPages.push(localizedDoc);
@@ -505,6 +519,14 @@ describe("llms.txt, llms-full.txt, and llms.mdx AI-SEO contracts", () => {
       expect(ptMarkdown).toContain("[CLI](/pt-BR/docs/cli/#flags)");
       expect(ptMarkdown).toContain("[GitHub](https://github.com/compozy/compozy)");
       expect(ptMarkdown).toContain("`[Guias](/docs/guides)`");
+      expect(ptMarkdown).toContain(
+        "[apenas para\n> consulta](/pt-BR/docs/loops/guardrails/#cost-is-a-meter-not-a-cap)"
+      );
+      expect(ptMarkdown).toContain(
+        "[máximo de iterações do\n> Loop](/pt-BR/docs/loops/configure/#how-it-stores-and-merges)"
+      );
+      expect(ptMarkdown).toContain("> [não localizar](/docs/loops/guardrails)");
+      expect(ptMarkdown).toContain("`[apenas para\nconsulta](/docs/loops/guardrails)`");
     } finally {
       mockedPages.pop();
     }
