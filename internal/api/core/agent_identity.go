@@ -215,8 +215,10 @@ func (h *BaseHandlers) instanceActor(c *gin.Context) (workspaceaccess.ActorRef, 
 // A local shell marker that names no session, such as the agent name of a check-in source script, can only
 // read. It reads as a terminal without the variables does. Each other method stays refused, so the marker
 // never gives a script a state change or an operator decision. A marker of a session that has ended stays
-// refused for reads too, so it cannot read wider than that session could. The second result is false for
-// such a read.
+// refused for reads too, so it cannot read wider than that session could. The CLI sends a session ID as an
+// identity, so the ID of a deleted session does not arrive here as a marker alone. A direct client that sends
+// only such a marker gets no more than a request without the marker. The second result is false for such a
+// read.
 func (h *BaseHandlers) instanceShellSession(
 	c *gin.Context, marker string,
 ) (agentidentity.SessionSnapshot, bool, bool) {

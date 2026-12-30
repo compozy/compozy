@@ -11,13 +11,14 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// bindInstanceCaller marks an agent shell and sends the caller identity only when it is complete. A check-in
-// source script has COMPOZY_AGENT without COMPOZY_SESSION_ID. It keeps the shell marker, so the daemon lets
-// it read and refuses its changes and operator decisions.
+// bindInstanceCaller marks an agent shell and sends the caller identity. A check-in source script has
+// COMPOZY_AGENT without COMPOZY_SESSION_ID. It sends only the shell marker, so the daemon lets it read and
+// refuses its changes and operator decisions. A session ID is always sent as an identity, so the daemon
+// validates it and refuses the ID of a deleted or ended session.
 func bindInstanceCaller(cmd *cobra.Command, deps commandDeps) {
 	ctx := withClientAgentShell(cmd.Context(), deps)
 	credentials := agentCredentialsFromEnv(deps)
-	if credentials.SessionID == "" || credentials.AgentName == "" {
+	if credentials.SessionID == "" {
 		credentials = agentidentity.Credentials{}
 	}
 	cmd.SetContext(withClientAgentCredentials(ctx, credentials))

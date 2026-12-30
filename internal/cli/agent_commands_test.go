@@ -1495,10 +1495,12 @@ func TestAgentInstanceCommands(t *testing.T) {
 					switch {
 					case req.Method == http.MethodGet && req.URL.Path == "/api/agent-instances":
 						requested = requested || tc.method == http.MethodGet
+						// bytes.Buffer.WriteString always returns a nil error.
 						res.Body.WriteString(`{"instances":[{"id":"ainst-test","agent_name":"triage"}]}`)
 					case req.Method == tc.method && req.URL.Path == tc.path:
 						requested = true
 						res.WriteHeader(http.StatusForbidden)
+						// bytes.Buffer.WriteString always returns a nil error.
 						res.Body.WriteString(
 							`{"code":"person_only","error":"Use an active agent session or an operator terminal."}`,
 						)
@@ -1527,6 +1529,32 @@ func TestAgentInstanceCommands(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("Should send a session ID without an agent name as an identity", func(t *testing.T) {
+		t.Parallel()
+		var sent atomic.Bool
+		client := &daemonClient{
+			target: LocalClientTarget("/tmp/compozy.sock"),
+			httpClient: &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+				sent.Store(req.Header.Get(agentidentity.HeaderSessionID) == "sess-ended" &&
+					req.Header.Get(agentidentity.HeaderShellSession) == "sess-ended")
+				res := httptest.NewRecorder()
+				res.Header().Set("Content-Type", "application/json")
+				res.WriteHeader(http.StatusUnauthorized)
+				// bytes.Buffer.WriteString always returns a nil error.
+				res.Body.WriteString(`{"code":"identity_required","error":"COMPOZY_AGENT is required"}`)
+				return res.Result(), nil
+			})},
+		}
+		deps := newWorkspaceTestDeps(t, client)
+		env := map[string]string{agentidentity.EnvSessionID: "sess-ended"}
+		deps.getenv = func(key string) string { return env[key] }
+		_, _, err := executeRootCommand(t, deps, strings.Fields("agent instance list --global -o json")...)
+		apiErr, ok := errors.AsType[*daemonAPIError](err)
+		if !sent.Load() || !ok || apiErr.errorPayload().Code != "identity_required" {
+			t.Fatalf("sent=%t error=%v", sent.Load(), err)
+		}
+	})
 
 	t.Run("Should send the item ID and a local snooze date without looking through instances", func(t *testing.T) {
 		t.Parallel()
