@@ -52,7 +52,7 @@ type memoryUpkeep struct {
 	workers *ownedWorkerGroup
 	store   *agentmemory.Store
 	runner  backgroundmodel.Runner
-	prune   func(context.Context, time.Time) error
+	prune   func(context.Context, time.Time, *agentmemory.Store) error
 	resolve func(context.Context, string) (agentmemory.Key, bool, error)
 
 	repo     *globaldb.InstanceRepo
@@ -137,7 +137,7 @@ func (w *memoryUpkeep) run(ctx context.Context) {
 					w.warn(ctx, "daemon: could not update all memory files", "", err)
 				}
 			}
-			if err := w.prune(ctx, now); err != nil && ctx.Err() == nil {
+			if err := w.prune(ctx, now, w.store); err != nil && ctx.Err() == nil {
 				w.warn(ctx, "daemon: could not prune memory removals", "", err)
 			}
 			sweep = now.Add(24 * time.Hour)

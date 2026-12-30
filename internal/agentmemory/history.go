@@ -1,6 +1,7 @@
 package agentmemory
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -91,6 +92,38 @@ func (s *Store) History(key Key) ([]Revision, error) {
 		return nil, err
 	}
 	return revisions(dir)
+}
+
+// PruneOutsideHistory keeps deletion records while an agent can still select the old revision.
+// Read each revision once before the database transaction. Hold the document lock through pruning.
+func (s *Store) PruneOutsideHistory(
+	ctx context.Context, key Key, candidates map[string]bool, prune func(map[string]bool) error,
+) error {
+	defer s.lock(key)()
+	dir, err := s.directory(key)
+	if err != nil {
+		return err
+	}
+	history, err := revisions(dir)
+	if err != nil {
+		return err
+	}
+	for _, revision := range history {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		content, err := readFile(filepath.Join(dir, "revisions", revision.ID))
+		if err != nil {
+			return err
+		}
+		for _, line := range lines(content) {
+			delete(candidates, digest(line))
+		}
+		if len(candidates) == 0 {
+			return nil
+		}
+	}
+	return prune(candidates)
 }
 
 func (s *Store) Rollback(key Key, revision string) (Document, error) {
