@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"strings"
+
+	"github.com/compozy/compozy/internal/store"
 )
 
 type instanceManagedRunKey struct{}
@@ -35,4 +37,91 @@ func (m *Manager) ReleaseInstanceInputs(ctx context.Context, sessionID string) e
 	}
 	m.startNextQueuedInputPrompt(sessionID)
 	return nil
+}
+
+// ReleaseInstanceChildInputs never uses a general prompt resume for an unattended child.
+func (m *Manager) ReleaseInstanceChildInputs(ctx context.Context, id string) error {
+	if _, live := m.Get(id); live {
+		m.startNextQueuedInputPromptWithContext(ctx, id)
+		return nil
+	}
+	meta, err := m.readMetaWithContext(ctx, id)
+	if err != nil {
+		return err
+	}
+	if acceptedWithoutProcess(&meta) {
+		_, err := m.restoreAcceptedPromptSession(ctx, id)
+		return err
+	}
+	if State(meta.State) != StateStopped || sessionMetaStopReason(&meta) != store.StopShutdown {
+		return nil
+	}
+	if filter := m.actRestartFilter.Load(); filter != nil {
+		ctx = filter.WithContext(ctx)
+	}
+	if RestartResumeBlocked(ctx, id) || m.restartAncestorBlocked(ctx, meta.Lineage) {
+		return nil
+	}
+	err = m.resumeQueuedInstanceChild(ctx, &meta)
+	if _, refused := errors.AsType[*MonitorOwnerIneligibleError](err); refused ||
+		errors.Is(err, ErrMonitorOwnerStopped) || errors.Is(err, ErrRestartContinuationSkipped) ||
+		errors.Is(err, ErrSessionInLater) || errors.Is(err, store.ErrDailyBudgetTurnBlocked) ||
+		errors.Is(err, store.ErrDailyBudgetRecoveryPending) {
+		return nil
+	}
+	return err
+}
+
+func (m *Manager) resumeQueuedInstanceChild(ctx context.Context, meta *store.SessionMeta) error {
+	if err := m.checkPromptAdmissionSuperseded(ctx, meta.ID); err != nil {
+		return err
+	}
+	if err := m.requireSettledRestartTurn(ctx, meta); err != nil {
+		return err
+	}
+	if err := m.checkInstanceChildRestart(ctx, meta.ID); err != nil {
+		return err
+	}
+	if meta.RestartBoundary == nil {
+		if normalizeSessionType(Type(meta.SessionType)) != SessionTypeUser {
+			return &MonitorOwnerIneligibleError{Reason: restartBindingUnknownReason}
+		}
+		return m.resumeUnboundInstanceAfterRestart(ctx, meta, resumeIdleInstanceChild)
+	}
+	return m.resumeMonitorOwnerBinding(ctx, meta.ID, *meta.RestartBoundary, resumeIdleInstanceChild)
+}
+
+func (m *Manager) checkInstanceChildRestart(ctx context.Context, id string) error {
+	if m.instanceCeiling == nil {
+		return &MonitorOwnerIneligibleError{Reason: restartInstanceInactiveReason}
+	}
+	instance, err := m.instanceCeiling(ctx, id, "")
+	if err != nil {
+		return err
+	}
+	if instance == nil || instance.Main || instance.ActiveMainID == "" {
+		return &MonitorOwnerIneligibleError{Reason: restartInstanceInactiveReason}
+	}
+	// Provenance children do not inherit spend ownership. Check the main before automatic recovery.
+	return m.CheckInstanceBudget(ctx, instance.ActiveMainID)
+}
+
+// Recheck before dispatch so a pause or authority change during activation wins.
+func (m *Manager) checkReopenedInstance(ctx context.Context, id string, purpose restartOwnerResume) error {
+	var err error
+	if purpose == resumeIdleInstanceChild {
+		err = m.checkInstanceChildRestart(ctx, id)
+	} else {
+		var instance *InstanceCeiling
+		instance, err = m.instanceCeiling(ctx, id, "")
+		if err == nil && (instance == nil || !instance.ActiveMain) {
+			err = &MonitorOwnerIneligibleError{Reason: restartInstanceInactiveReason}
+		}
+	}
+	if err == nil {
+		return nil
+	}
+	cleanupCtx, cancel := m.lifecycleCleanupContext()
+	defer cancel()
+	return errors.Join(err, m.StopWithCause(cleanupCtx, id, CauseShutdown, "Instance is unavailable after restart."))
 }

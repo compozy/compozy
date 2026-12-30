@@ -101,6 +101,7 @@ func releaseInstanceInputs(
 	}
 	releaser, ok := state.sessions.(interface {
 		ReleaseInstanceInputs(context.Context, string) error
+		ReleaseInstanceChildInputs(context.Context, string) error
 	})
 	if !ok {
 		return errors.New("instance input release unavailable")
@@ -114,7 +115,11 @@ func releaseInstanceInputs(
 		}
 		for _, id := range sessions {
 			after = id
-			if err := releaser.ReleaseInstanceInputs(ctx, id); err != nil {
+			release := releaser.ReleaseInstanceChildInputs
+			if id == instance.MainSessionID {
+				release = releaser.ReleaseInstanceInputs
+			}
+			if err := release(ctx, id); err != nil {
 				failures = append(failures, err)
 			}
 		}

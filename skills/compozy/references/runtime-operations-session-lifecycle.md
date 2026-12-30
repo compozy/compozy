@@ -52,8 +52,11 @@ restart.
 
 Outside an instance lineage, `compozy__session_prompt` with an omitted `mode` deliberately reopens
 an eligible stopped session. Explicit `queue`, `steer`, or `interrupt` returns `session_not_promptable`.
-Instance messages can instead be queued or held; that disposition alone does not confirm runtime recovery.
-Inspect `stop_reason` first; a daemon interruption and an explicit user stop are different decisions.
+For a stopped child of an always-on instance, inspect the prompt receipt.
+With `stop_reason: shutdown`, CompozyOS restarts the eligible child and delivers queued agent and extension messages once.
+This includes messages in the queue before the update. The same pause, budget and authority checks apply as for the main session.
+For any other stop reason, the child stays stopped. The receipt includes `waiting_for_operator: true` and `stop_reason`.
+The message stays in the queue until the operator resumes the child.
 
 After a restart, eligible `session_spawn` workers with interrupted turns continue automatically,
 after their parents. Expired, archived, explicitly stopped workers, exhausted spawn budgets, and

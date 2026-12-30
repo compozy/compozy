@@ -34,6 +34,12 @@ reply with `compozy__session_prompt` targeting the sender. A continuation turn w
 follow-up also receives provider-only delivery guidance. `notify_on_complete: true` requests the
 reply watch, requires an agent session, and is part of the admission identity.
 
+For a stopped child of an always-on instance, `queued` confirms that CompozyOS stored the message.
+After a `shutdown` stop, CompozyOS restarts the eligible child and delivers each queued agent or extension message once.
+The main session's pause, budget and authority checks apply to new and existing messages.
+For any other stop, `prompt.waiting_for_operator: true` means that CompozyOS will not restart the child automatically.
+Read `prompt.stop_reason` and wait for the operator to resume the child. Do not resend the message.
+
 A finite batch of queued session messages and reply wakes precedes a prepared Goal prompt at an
 idle turn boundary; later admissions wait until after that Goal prompt. An active turn still runs
 to its boundary; queue mode does not interrupt it. See

@@ -26,18 +26,21 @@ func DispositionValues() []string {
 
 // SendOutcome is the immutable acceptance shared by all prompt transports.
 type SendOutcome struct {
-	Disposition    Disposition
-	Delivery       store.SteerDeliveryMode
-	TurnID         string
-	EntryID        string
-	MessageID      string
-	IdempotencyKey string
-	QueuePosition  int
-	Replayed       bool
+	WaitingForOperator bool
+	StopReason         string
+	Disposition        Disposition
+	Delivery           store.SteerDeliveryMode
+	TurnID             string
+	EntryID            string
+	MessageID          string
+	IdempotencyKey     string
+	QueuePosition      int
+	Replayed           bool
 }
 
 func (r SendPromptResult) Outcome() SendOutcome {
 	outcome := SendOutcome{
+		WaitingForOperator: r.OperatorWaitReason != "", StopReason: r.OperatorWaitReason,
 		Delivery: r.SteerDelivery, TurnID: r.PreviousTurnID, EntryID: r.QueueEntryID,
 		MessageID: r.MessageID, IdempotencyKey: r.IdempotencyKey,
 		QueuePosition: r.QueuePosition, Replayed: r.Replayed,

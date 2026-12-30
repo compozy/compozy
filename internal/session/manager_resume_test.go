@@ -225,9 +225,10 @@ func TestResumeInterruptedSession(t *testing.T) {
 		if err := h.manager.Stop(t.Context(), main.ID); err != nil {
 			t.Fatal(err)
 		}
-		if err := h.manager.resumeUnboundMainAfterRestart(
+		if err := h.manager.resumeUnboundInstanceAfterRestart(
 			t.Context(),
 			&shutdown,
+			resumeIdleInstanceMain,
 		); !errors.Is(
 			err,
 			ErrMonitorOwnerStopped,

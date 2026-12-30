@@ -217,11 +217,13 @@ func (m *Manager) reopenRestartWaitingSession(
 	if instance == nil || !instance.ActiveMain {
 		return &MonitorOwnerIneligibleError{Reason: restartBindingUnknownReason}
 	}
-	return m.resumeUnboundMainAfterRestart(ctx, meta)
+	return m.resumeUnboundInstanceAfterRestart(ctx, meta, resumeIdleInstanceMain)
 }
 
-// An unbound main has no accepted provider route. Reopen its logical session and let the first prompt bind it.
-func (m *Manager) resumeUnboundMainAfterRestart(ctx context.Context, meta *store.SessionMeta) (err error) {
+// The first prompt binds the provider for an instance session with no accepted route.
+func (m *Manager) resumeUnboundInstanceAfterRestart(
+	ctx context.Context, meta *store.SessionMeta, purpose restartOwnerResume,
+) (err error) {
 	if err := requireUnboundShutdownResume(meta); err != nil {
 		return err
 	}
@@ -256,7 +258,7 @@ func (m *Manager) resumeUnboundMainAfterRestart(ctx context.Context, meta *store
 	if _, err := m.resume(ctx, meta.ID, resumeUnboundAfterShutdown); err != nil {
 		return err
 	}
-	return m.checkReopenedInstanceMain(ctx, meta.ID)
+	return m.checkReopenedInstance(ctx, meta.ID, purpose)
 }
 
 func requireUnboundShutdownResume(meta *store.SessionMeta) error {
@@ -270,23 +272,6 @@ func requireUnboundShutdownResume(meta *store.SessionMeta) error {
 		return &MonitorOwnerIneligibleError{Reason: "agent_failure"}
 	}
 	return nil
-}
-
-// Check again before dispatch so an instance transition during activation wins over recovery.
-func (m *Manager) checkReopenedInstanceMain(ctx context.Context, id string) error {
-	instance, err := m.instanceCeiling(ctx, id, "")
-	if err == nil && instance != nil && instance.ActiveMain {
-		return nil
-	}
-	if err == nil {
-		err = &MonitorOwnerIneligibleError{Reason: restartInstanceInactiveReason}
-	}
-	cleanupCtx, cancel := m.lifecycleCleanupContext()
-	defer cancel()
-	return errors.Join(
-		err,
-		m.StopWithCause(cleanupCtx, id, CauseShutdown, "Instance main is unavailable after restart."),
-	)
 }
 
 // ResumeInterruptedSession consumes a durable interruption through the existing prompt admission owner.

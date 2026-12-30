@@ -150,7 +150,7 @@ func (r *automationActRuntime) SelectActSession(
 	if err != nil {
 		return "", "", err
 	}
-	if err := r.CheckActBudget(ctx, main.ID); err != nil {
+	if err := r.CheckInstanceBudget(ctx, main.ID); err != nil {
 		return "", "", err
 	}
 	limits, err := actChildLimits(job, main)

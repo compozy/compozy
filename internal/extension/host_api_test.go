@@ -1592,6 +1592,17 @@ func TestHostAPISessionRuntimePayloadFromInfoCapabilities(t *testing.T) {
 
 func TestHostAPIHandlerSessionsPromptReturnsInterruptRuntimeAdmission(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve the operator wait and the original stop reason in extension receipts", func(t *testing.T) {
+		t.Parallel()
+		result := hostAPISessionPromptResultFromAdmission(session.SendPromptResult{
+			Status: store.SessionPromptResultStatusQueued, Delivery: "queued", QueueEntryID: "pending",
+			OperatorWaitReason: "failure",
+		})
+		if !result.WaitingForOperator || result.StopReason != "failure" ||
+			result.Disposition != session.DispositionQueued || result.QueueEntryID != "pending" {
+			t.Fatalf("extension receipt = %+v", result)
+		}
+	})
 	t.Run("Should preserve the busy-input mode and expected turn in prompt admission", func(t *testing.T) {
 		t.Parallel()
 

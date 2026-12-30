@@ -17,6 +17,8 @@ const promptOutputEnd = `
 			"required":["status","delivery","message_id","idempotency_key","replayed"],
 			"properties":{
 				"status":{"type":"string"},
+				"waiting_for_operator":{"type":"boolean"},
+				"stop_reason":{"type":"string"},
 				"disposition":{"type":"string","enum":["direct","steering","queued","interrupting","later"]},
 				"steer_delivery":{"type":"string","enum":[
  "injected","pending_injection","pending_boundary","after_turn","interrupt_fallback"

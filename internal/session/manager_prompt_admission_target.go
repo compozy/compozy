@@ -12,10 +12,11 @@ import (
 )
 
 type promptAdmissionTarget struct {
-	session     *Session
-	workspaceID string
-	runtime     *RuntimeSelection
-	meta        store.SessionMeta
+	operatorWaitReason string
+	session            *Session
+	workspaceID        string
+	runtime            *RuntimeSelection
+	meta               store.SessionMeta
 }
 
 func (m *Manager) canonicalizeAdmissionPromptAttachments(
@@ -180,6 +181,45 @@ func (m *Manager) queueInstancePrompt(ctx context.Context, req promptRequest) (b
 	}
 	id, err := reader.SessionLineageInstanceID(ctx, req.target)
 	return id != "", err
+}
+
+func (m *Manager) instanceChildOperatorWait(ctx context.Context, meta *store.SessionMeta) (string, error) {
+	if State(meta.State) != StateStopped || sessionMetaStopReason(meta) == store.StopShutdown ||
+		meta.Lineage == nil || meta.Lineage.ParentSessionID == "" {
+		return "", nil
+	}
+	// A nested instance main also has a parent, but owns its own restart policy.
+	if m.sessionCatalog != nil {
+		direct, err := m.sessionCatalog.SessionInstanceID(ctx, meta.ID)
+		if err != nil || direct != "" {
+			return "", err
+		}
+	}
+	return cmp.Or(string(sessionMetaStopReason(meta)), "unknown"), nil
+}
+
+func (m *Manager) replayTargetPrompt(
+	ctx context.Context, result *SendPromptResult, target *promptAdmissionTarget, parked bool,
+) (SendPromptResult, error) {
+	if result.Status != store.SessionPromptResultStatusQueued {
+		return *result, nil
+	}
+	result.TargetInLater = parked
+	if target.operatorWaitReason == "" || m.inputQueueStore == nil {
+		return *result, nil
+	}
+	// The receipt outlives its queue entry. Only pending messages need operator action.
+	entry, err := m.inputQueueStore.GetSessionInputQueueEntry(ctx, target.meta.ID, result.QueueEntryID)
+	if errors.Is(err, store.ErrSessionInputQueueEntryNotFound) {
+		return *result, nil
+	}
+	if err != nil {
+		return SendPromptResult{}, err
+	}
+	if entry.Status == store.SessionInputQueueStatusQueued {
+		result.OperatorWaitReason = target.operatorWaitReason
+	}
+	return *result, nil
 }
 
 func (m *Manager) checkPromptAdmissionGuards(

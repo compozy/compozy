@@ -1039,6 +1039,60 @@ func (r recoveryReportAckFailure) MarkIndeterminateReportNoted(context.Context, 
 
 // IT-002: an idle paused instance holds unattended input but allows operator prompts.
 func TestPausedInstancePromptAdmission(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		cause     StopCause
+		reason    store.StopReason
+		extension bool
+	}{
+		{name: "Should report an operator wait for a canceled child", cause: CauseUserRequested, reason: store.StopUserCanceled},
+		{name: "Should report an operator wait for a failed child", cause: CauseFailed, reason: store.StopError},
+		{name: "Should hold an extension notice for a failed child", cause: CauseFailed, reason: store.StopError, extension: true},
+		{name: "Should retain a shutdown message without restart authority", cause: CauseShutdown, reason: store.StopShutdown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			h, parent, _ := newAlwaysOnWakeHarness(t)
+			child := createAlwaysOnWakeChild(t, h, parent.ID)
+			if err := h.manager.StopWithCause(ctx, child.ID, tc.cause, "child stopped"); err != nil {
+				t.Fatal(err)
+			}
+			opts := SendPromptOpts{
+				Message: "retained child input", MessageID: "child-message", IdempotencyKey: "child-key",
+				Origin: &acp.PromptOriginMeta{Kind: acp.PromptOriginKindSession, SessionID: parent.ID, WorkspaceID: h.workspaceID, Hop: 1},
+			}
+			if tc.extension {
+				opts.Origin = acp.ExtensionPromptOrigin("swarm")
+			}
+			wait := tc.reason != store.StopShutdown
+			var entryID string
+			for attempt := range 2 {
+				result, err := h.manager.SendPrompt(ctx, child.ID, opts)
+				if err != nil {
+					t.Fatal(err)
+				}
+				outcome := result.Outcome()
+				if outcome.Disposition != DispositionQueued || outcome.WaitingForOperator != wait ||
+					(wait && outcome.StopReason != string(tc.reason)) || (!wait && outcome.StopReason != "") ||
+					result.Replayed != (attempt == 1) || (attempt == 1 && entryID != result.QueueEntryID) {
+					t.Fatalf("unexpected receipt on attempt %d: %+v", attempt, outcome)
+				}
+				entryID = result.QueueEntryID
+				if err := h.manager.ReleaseInstanceChildInputs(ctx, child.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			info, err := h.manager.Status(ctx, child.ID)
+			if err != nil || info.State != StateStopped || info.StopReason != tc.reason {
+				t.Fatalf("child after reconciliation = %+v, %v", info, err)
+			}
+			entries, err := h.manager.ListPendingInputs(ctx, child.ID)
+			if err != nil || len(entries) != 1 || entries[0].ID != entryID || entries[0].Status != store.SessionInputQueueStatusQueued {
+				t.Fatalf("retained child input = %+v, %v", entries, err)
+			}
+		})
+	}
 	for _, mode := range []BusyInputMode{BusyInputModeQueue, BusyInputModeSteer, BusyInputModeInterrupt} {
 		t.Run("Should queue paused instance input requested as "+string(mode), func(t *testing.T) {
 			t.Parallel()
