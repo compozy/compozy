@@ -1,6 +1,7 @@
 package store
 
 import (
+	"container/list"
 	"context"
 	"database/sql"
 	"fmt"
@@ -9,10 +10,10 @@ import (
 
 type writeAdmission struct {
 	mu          sync.Mutex
-	changed     chan struct{}
+	background  list.List
 	busy        bool
-	interactive int
-	maintenance int
+	interactive list.List
+	maintenance list.List
 	users       int
 }
 
@@ -36,7 +37,7 @@ func registerWriteAdmission(db *sql.DB) (*writeAdmission, func()) {
 		}
 	}
 	if admission == nil {
-		admission = &writeAdmission{changed: make(chan struct{})}
+		admission = &writeAdmission{}
 		writeAdmissions.byDB[key] = admission
 	}
 	admission.users++
@@ -63,51 +64,64 @@ func (a *writeAdmission) acquireMaintenance(ctx context.Context) (func(), error)
 
 func (a *writeAdmission) acquirePriority(ctx context.Context, background, maintenance bool) (func(), error) {
 	a.mu.Lock()
-	defer a.mu.Unlock()
-	if maintenance {
-		a.maintenance++
-		defer func() {
-			a.maintenance--
-			a.notify()
-		}()
-	}
-	if !background {
-		a.interactive++
-		defer func() {
-			a.interactive--
-			a.notify()
-		}()
-	}
-	for {
-		if err := ctx.Err(); err != nil {
-			return nil, fmt.Errorf("store: wait for local sqlite writer admission: %w", err)
-		}
-		if !a.busy && (!background || a.interactive == 0) && (maintenance || a.maintenance == 0) {
-			a.busy = true
-			return func() {
-				a.mu.Lock()
-				defer a.mu.Unlock()
-				a.busy = false
-				a.notify()
-			}, nil
-		}
-		changed := a.changed
+	if err := ctx.Err(); err != nil {
 		a.mu.Unlock()
-		select {
-		case <-changed:
-		case <-ctx.Done():
-		}
-		a.mu.Lock()
+		return nil, fmt.Errorf("store: wait for local sqlite writer admission: %w", err)
 	}
+	if !a.busy {
+		a.busy = true
+		a.mu.Unlock()
+		return a.release, nil
+	}
+	queue := &a.interactive
+	switch {
+	case maintenance:
+		queue = &a.maintenance
+	case background:
+		queue = &a.background
+	}
+	ready := make(chan struct{})
+	waiter := queue.PushBack(ready)
+	a.mu.Unlock()
+
+	select {
+	case <-ready:
+	case <-ctx.Done():
+	}
+	if err := ctx.Err(); err != nil {
+		a.mu.Lock()
+		select {
+		case <-ready:
+			// Cancellation raced with a grant. Pass the reserved slot to the next waiter.
+			a.grantNext()
+		default:
+			queue.Remove(waiter)
+		}
+		a.mu.Unlock()
+		return nil, fmt.Errorf("store: wait for local sqlite writer admission: %w", err)
+	}
+	return a.release, nil
 }
 
-func (a *writeAdmission) notify() {
-	close(a.changed)
-	a.changed = make(chan struct{})
+func (a *writeAdmission) release() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.grantNext()
+}
+
+// Reserve the writer before waking its owner so that a new arrival cannot take its place.
+func (a *writeAdmission) grantNext() {
+	for _, queue := range []*list.List{&a.maintenance, &a.interactive, &a.background} {
+		if waiter := queue.Front(); waiter != nil {
+			close(queue.Remove(waiter).(chan struct{}))
+			return
+		}
+	}
+	a.busy = false
 }
 
 func (a *writeAdmission) interactiveWaiting() bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.interactive > 0
+	return a.interactive.Len() > 0 || a.maintenance.Len() > 0
 }

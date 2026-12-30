@@ -216,6 +216,57 @@ func TestBackgroundWrites(t *testing.T) {
 		}
 	})
 
+	for _, priority := range []string{"maintenance", "interactive", "background"} {
+		t.Run("Should admit "+priority+" writers in arrival order across cancellation", func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			admission := &writeAdmission{}
+			release, err := admission.acquire(ctx, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			release = sync.OnceFunc(release)
+			defer release()
+			const count = 8
+			order := make(chan int, count)
+			results := make(chan error, count)
+			canceled, cancel := context.WithCancel(ctx)
+			defer cancel()
+			for index := range count {
+				waitCtx := ctx
+				if index == 2 {
+					waitCtx = canceled
+				}
+				go func() {
+					end, err := admission.acquirePriority(waitCtx, priority == "background", priority == "maintenance")
+					if err == nil {
+						order <- index
+						end()
+					}
+					results <- err
+				}()
+				waitForWriteCondition(t, func() bool {
+					admission.mu.Lock()
+					defer admission.mu.Unlock()
+					return admission.maintenance.Len()+admission.interactive.Len()+admission.background.Len() == index+1
+				})
+			}
+			cancel()
+			if err := <-results; !errors.Is(err, context.Canceled) {
+				t.Fatalf("canceled waiter = %v", err)
+			}
+			release()
+			for _, want := range []int{0, 1, 3, 4, 5, 6, 7} {
+				if err := <-results; err != nil {
+					t.Fatal(err)
+				}
+				if got := <-order; got != want {
+					t.Fatalf("admitted writer %d, want %d", got, want)
+				}
+			}
+		})
+	}
+
 	// Invariant: overdue maintenance receives the next writer slot and cancellation
 	// releases its reservation. Owner: local writer admission; suite: TestBackgroundWrites.
 	for _, cancelMaintenance := range []bool{false, true} {
@@ -258,7 +309,7 @@ func TestBackgroundWrites(t *testing.T) {
 			waitForWriteCondition(t, func() bool {
 				admission.mu.Lock()
 				defer admission.mu.Unlock()
-				return admission.maintenance > 0
+				return admission.maintenance.Len() > 0
 			})
 			if cancelMaintenance {
 				cancel()
