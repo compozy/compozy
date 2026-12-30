@@ -26,6 +26,7 @@ import {
   agentMessagePartsOf,
   assistantDataPartMarkRole,
 } from "@/components/assistant-ui/session-agent-message-parts";
+import { assistantMessagePlacement } from "@/components/assistant-ui/session-assistant-message.logic";
 import { SessionSteerReceipt } from "@/components/assistant-ui/session-steer-receipt";
 import { SessionThread } from "@/components/assistant-ui/session-thread";
 import { deriveSessionRows } from "@/components/assistant-ui/session-timeline.logic";
@@ -2001,6 +2002,56 @@ describe("agent message index", () => {
     const unloadedIndex = buildIndex(unloadedStart, { startLoaded: false });
     expect(talkOfTurn(unloadedIndex, unloadedStart, "turn-unloaded-start")).toBeNull();
     expect(talkOfTurn(unloadedIndex, unloadedStart, "clarify:req-unloaded")).toBeNull();
+  });
+
+  it("Should return null from talkOfTurn when an unloaded window begins with an inbound steer without a turn boundary", () => {
+    const windowStartsAtSteer: AgentMessageSourceMessage[] = [
+      receivedMsg("steer-unloaded", { offsetMs: 100 }),
+      {
+        id: "asst-unloaded-2",
+        role: "assistant",
+        metadata: { custom: { turn_id: "turn-unloaded-start" } },
+        content: [{ type: "text", id: "t-u2", text: "Checking...", turnId: "turn-unloaded-start" }],
+      },
+      {
+        id: "clarify:req-unloaded",
+        role: "assistant",
+        metadata: { custom: { turn_id: "clarify:req-unloaded" } },
+        content: [
+          {
+            type: "data-compozy-event",
+            id: "cl-unloaded",
+            turnId: "clarify:req-unloaded",
+            data: { type: CLARIFY_EVENT_TYPE, request_id: "req-unloaded", status: "pending" },
+          },
+        ],
+      },
+    ];
+    const unloadedIndex = buildIndex(windowStartsAtSteer, { startLoaded: false });
+    expect(talkOfTurn(unloadedIndex, windowStartsAtSteer, "turn-unloaded-start")).toBeNull();
+    expect(talkOfTurn(unloadedIndex, windowStartsAtSteer, "clarify:req-unloaded")).toBeNull();
+
+    // Positive control: once a prior turn boundary is loaded inside an unloaded window, the
+    // following agent-started turn still resolves to its opening agent message.
+    const boundedAfterPrevTurn: AgentMessageSourceMessage[] = [
+      {
+        id: "asst-prev",
+        role: "assistant",
+        metadata: { custom: { turn_id: "turn-prev" } },
+        content: [{ type: "text", id: "t-prev", text: "Earlier done.", turnId: "turn-prev" }],
+      },
+      receivedMsg("agent-start", { offsetMs: 200, turnId: "turn-curr" }),
+      {
+        id: "asst-curr",
+        role: "assistant",
+        metadata: { custom: { turn_id: "turn-curr" } },
+        content: [{ type: "text", id: "t-curr", text: "Working...", turnId: "turn-curr" }],
+      },
+    ];
+    const boundedIndex = buildIndex(boundedAfterPrevTurn, { startLoaded: false });
+    const startingItem = itemOfRow(boundedIndex, transcriptRowKey("agent-start", null));
+    expect(startingItem).not.toBeNull();
+    expect(talkOfTurn(boundedIndex, boundedAfterPrevTurn, "turn-curr")).toBe(startingItem);
   });
 
   it("AM-16: Should compute inferred context in one chronological pass with multi-peer transcript order", () => {
@@ -4298,6 +4349,116 @@ describe("agent message marks", () => {
         realKeyIndex
       )
     ).toBe("hidden");
+  });
+
+  it("Should hide clustered session steer receipts across skipped progress ticks and partitioned parts without leaving an empty assistant shell", () => {
+    const makeSteerPart = (id: string, authoredId: string, text: string, offsetMs: number) => ({
+      id,
+      type: "data-compozy-event",
+      turnId: "turn-clustered",
+      timestamp: new Date(AT + offsetMs).toISOString(),
+      data: {
+        type: "transcript_marker.created",
+        turn_id: "turn-clustered",
+        timestamp: new Date(AT + offsetMs).toISOString(),
+        marker: {
+          kind: PROMPT_STEERED_MARKER,
+          summary: "Steered into live turn.",
+          occurred_at: new Date(AT + offsetMs).toISOString(),
+          evidence: {
+            message_id: authoredId,
+            authored_text: text,
+            steer_delivery: "pending_injection",
+            origin: {
+              kind: "session",
+              session_id: SENDER_ID,
+              workspace_id: WS,
+              agent_name: "claude",
+              title_at_send: "Refactor billing",
+              hop: 1,
+              notify_on_complete: false,
+            },
+          },
+        },
+      },
+    });
+
+    const steerFirst = makeSteerPart("steer-1", "msg-steer-1", "First steer note", 1_000);
+    const progressTick = {
+      id: "tick-1",
+      type: "data-compozy-event",
+      turnId: "turn-clustered",
+      timestamp: new Date(AT + 1_500).toISOString(),
+      data: { type: "runtime_progress", turn_id: "turn-clustered" },
+    };
+    const steerSecond = makeSteerPart("steer-2", "msg-steer-2", "Second steer note", 2_000);
+    const nestedChildTick = {
+      id: "nested-1",
+      type: "data-compozy-event",
+      turnId: "turn-clustered",
+      parentToolCallId: "sub-call-1",
+      timestamp: new Date(AT + 2_500).toISOString(),
+      data: { type: "tool_call", parent_tool_call_id: "sub-call-1" },
+    };
+    const steerThird = makeSteerPart("steer-3", "msg-steer-3", "Third steer note", 3_000);
+
+    const messages = [
+      {
+        id: "op-open",
+        role: "user" as const,
+        content: [{ type: "text", text: "Kick off" }],
+        metadata: { custom: { message_id: "op-open", origin: { kind: "operator" } } },
+      },
+      {
+        id: "recv-anchor",
+        role: "user" as const,
+        content: [{ type: "text", text: "Initial peer note" }],
+        metadata: {
+          custom: {
+            message_id: "recv-anchor",
+            origin: {
+              kind: "session",
+              session_id: SENDER_ID,
+              workspace_id: WS,
+              agent_name: "claude",
+              title_at_send: "Refactor billing",
+              hop: 1,
+              notify_on_complete: false,
+            },
+          },
+        },
+      },
+      {
+        id: "asst-clustered-steers",
+        role: "assistant" as const,
+        metadata: { custom: { turn_id: "turn-clustered" } },
+        content: [steerFirst, progressTick, steerSecond, nestedChildTick, steerThird],
+      },
+    ];
+
+    const provenance = steerProvenanceForMessages(messages, "en");
+    const rowsOf = createAgentMessageRows(messages, { locale: "en", provenance });
+    const index = agentMessageIndex(messages, { startLoaded: true, rowsOf });
+    const assistantMsg = messages[2]!;
+
+    // Row derivation merges all three receipts into one `data:steer-1` row hidden under `recv-anchor`.
+    expect(index.hidden.has(transcriptRowKey(assistantMsg.id, "data:steer-1"))).toBe(true);
+
+    const parts = agentMessagePartsOf(assistantMsg, provenance, index);
+    expect(parts.hiddenParts.has(steerFirst)).toBe(true);
+    expect(parts.hiddenParts.has(steerSecond)).toBe(true);
+    expect(parts.hiddenParts.has(steerThird)).toBe(true);
+
+    const placement = assistantMessagePlacement(
+      messages,
+      assistantMsg.id,
+      provenance,
+      undefined,
+      undefined,
+      index
+    );
+    expect(placement.hasRenderableContent).toBe(false);
+    expect(placement.renders).toBe(false);
   });
 });
 

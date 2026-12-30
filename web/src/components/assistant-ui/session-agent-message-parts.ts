@@ -2,6 +2,7 @@
 // shared by placement (`session-assistant-message.logic.ts`), row height estimates
 // (`timeline-row-estimates.ts`), and the transcript row views.
 
+import { getLocale, type Locale } from "@compozy/i18n";
 import { createContext } from "react";
 
 import type { SessionWindowDrawerStore } from "@/systems/session/contexts/session-window-drawer-store";
@@ -21,7 +22,13 @@ import {
   PROMPT_SUPERSEDED_MARKER,
 } from "@/systems/session/lib/steer-marker";
 import type { SteerProvenanceIndex } from "@/systems/session/lib/steer-provenance";
-import { isRecord, stringField } from "@/systems/session/lib/timeline-message-parts";
+import {
+  isRecord,
+  stringField,
+  toTimelineParts,
+} from "@/systems/session/lib/timeline-message-parts";
+
+import { deriveSessionRowsForIndex, type SessionRowsForIndex } from "./session-timeline.logic";
 
 /**
  * The thread message id that owns the rows inside `AssistantMessageTimeline`, so row views
@@ -76,30 +83,96 @@ const NO_AGENT_MESSAGE_PARTS: AgentMessagePartSets = {
   anchorSendIds: new Set(),
 };
 
+const derivedRowsByContent = new WeakMap<
+  readonly unknown[],
+  {
+    messageId: string;
+    locale: Locale;
+    provenance: SteerProvenanceIndex;
+    derived: SessionRowsForIndex;
+  }
+>();
+
+function derivedRowsForMessage(
+  message: { id: string; content: readonly unknown[] },
+  locale: Locale,
+  provenance: SteerProvenanceIndex
+): SessionRowsForIndex {
+  const cached = derivedRowsByContent.get(message.content);
+  if (
+    cached &&
+    cached.messageId === message.id &&
+    cached.locale === locale &&
+    cached.provenance === provenance
+  ) {
+    return cached.derived;
+  }
+  const derived = deriveSessionRowsForIndex(toTimelineParts(message), locale, provenance);
+  derivedRowsByContent.set(message.content, {
+    messageId: message.id,
+    locale,
+    provenance,
+    derived,
+  });
+  return derived;
+}
+
+type SteerPartRoleMap = ReadonlyMap<string, ReadonlyMap<unknown, "hidden" | "anchor">>;
+
+function buildSteerPartRoles(
+  message: { id: string; content: readonly unknown[] },
+  provenance: SteerProvenanceIndex,
+  agentMessages: AgentMessageIndex
+): SteerPartRoleMap {
+  const roles = new Map<string, Map<unknown, "hidden" | "anchor">>();
+  const { rows } = derivedRowsForMessage(message, getLocale(), provenance);
+  for (const row of rows) {
+    if (row.kind !== "data") continue;
+    const key = transcriptRowKey(message.id, row.id);
+    const role = agentMessages.hidden.has(key)
+      ? "hidden"
+      : agentMessages.markByAnchor.has(key)
+        ? "anchor"
+        : null;
+    if (role === null) continue;
+    for (const member of row.parts) {
+      let byData = roles.get(member.id);
+      if (!byData) {
+        byData = new Map();
+        roles.set(member.id, byData);
+      }
+      byData.set(member.data, role);
+    }
+  }
+  return roles;
+}
+
 /** Partitions an assistant message's raw parts into hidden vs anchor agent-message rows. */
 export function agentMessagePartsOf(
   message: { id: string; content?: unknown },
   provenance: SteerProvenanceIndex,
   agentMessages: AgentMessageIndex | null | undefined
 ): AgentMessagePartSets {
-  if (!agentMessages || !Array.isArray(message.content)) return NO_AGENT_MESSAGE_PARTS;
+  if (
+    !agentMessages ||
+    !Array.isArray(message.content) ||
+    (agentMessages.hidden.size === 0 && agentMessages.markByAnchor.size === 0)
+  ) {
+    return NO_AGENT_MESSAGE_PARTS;
+  }
   let hiddenParts: Set<unknown> | null = null;
   let hiddenSendIds: Set<string> | null = null;
   let anchorParts: Set<unknown> | null = null;
   let anchorSendIds: Set<string> | null = null;
-  let activeSteerClusterRole: "hidden" | "anchor" | null = null;
+  let steerRoles: SteerPartRoleMap | null = null;
   for (let index = 0; index < message.content.length; index += 1) {
     const part = message.content[index];
-    if (!isRecord(part) || typeof part.type !== "string") {
-      activeSteerClusterRole = null;
-      continue;
-    }
+    if (!isRecord(part) || typeof part.type !== "string") continue;
     const partId =
       stringField(part, "id") ?? stringField(part, "toolCallId") ?? `${message.id}:${index}`;
     const name = part.type === "data" ? `data-${stringField(part, "name") ?? ""}` : part.type;
     const sent = sessionSentMessagePart(name, part.data);
     if (sent) {
-      activeSteerClusterRole = null;
       const key = transcriptRowKey(message.id, `session-message:${sent.toolCallId || partId}`);
       if (agentMessages.hidden.has(key)) {
         (hiddenParts ??= new Set()).add(part);
@@ -111,29 +184,24 @@ export function agentMessagePartsOf(
       continue;
     }
     const steer = steerMarkerData(part);
-    if (steer === null) {
-      activeSteerClusterRole = null;
-      continue;
-    }
+    if (steer === null) continue;
     const render = provenance.renderFor(steer);
     if (
       render?.kind !== "receipt" ||
       !render.provenance.sender ||
       "source" in render.provenance.sender
     ) {
-      activeSteerClusterRole = null;
       continue;
     }
-    const key = transcriptRowKey(message.id, `data:${partId}`);
-    if (agentMessages.hidden.has(key)) {
-      activeSteerClusterRole = "hidden";
+    steerRoles ??= buildSteerPartRoles(
+      { id: message.id, content: message.content },
+      provenance,
+      agentMessages
+    );
+    const role = steerRoles.get(partId)?.get(part.data);
+    if (role === "hidden") {
       (hiddenParts ??= new Set()).add(part);
-    } else if (agentMessages.markByAnchor.has(key)) {
-      activeSteerClusterRole = "anchor";
-      (anchorParts ??= new Set()).add(part);
-    } else if (activeSteerClusterRole === "hidden") {
-      (hiddenParts ??= new Set()).add(part);
-    } else if (activeSteerClusterRole === "anchor") {
+    } else if (role === "anchor") {
       (anchorParts ??= new Set()).add(part);
     }
   }
