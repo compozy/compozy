@@ -258,7 +258,7 @@ func (p *AgentProcess) resolvePermissionRequest(
 	if p.executionPolicy == ExecutionPolicyTriage {
 		return p.triagePermission(ctx, request)
 	}
-	turnID, turnSpan := p.activeTraceContext()
+	turnID, turnSpan := p.permissionTraceContext(request, cancellationActor)
 	display, approvedCall := p.attributedPermission(request, cancellationActor)
 	resource, title := permissionRequestDisplay(display)
 	sessionID := string(request.SessionId)

@@ -342,9 +342,9 @@ func (s *HostedService) callRecord(
 		CorrelationID:     strings.TrimSpace(req.CorrelationID),
 		Input:             input,
 	}
-	var turnID string
-	if s.componentRenderer != nil && s.activeTurnID != nil && strings.HasPrefix(toolID.String(), "ext__") {
-		turnID = s.activeTurnID(ctx, record.sessionID, record.runID, record.generation)
+	// Approval can outlive the bound run.
+	if s.activeTurnID != nil {
+		call.TurnID = s.activeTurnID(ctx, record.sessionID, record.runID, record.generation)
 	}
 	var (
 		result        tools.ToolResult
@@ -365,7 +365,7 @@ func (s *HostedService) callRecord(
 	response := HostedCallResponse{
 		EffectiveToolID: result.EffectiveToolID, RequiresStructured: result.RequiresStructured,
 		Result:        result,
-		afterResponse: s.componentAfterResponse(ctx, record.scope(), call, result, hostedCallID, turnID),
+		afterResponse: s.componentAfterResponse(ctx, record.scope(), call, result, hostedCallID),
 	}
 	if readDiscovery != nil {
 		response.DiscoveredToolIDs = readDiscovery()

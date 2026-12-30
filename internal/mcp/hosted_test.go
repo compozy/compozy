@@ -4554,6 +4554,12 @@ func TestHostedServiceCallUsesRegistryApprovalBridge(t *testing.T) {
 			registry,
 			func() time.Time { return time.Date(2026, 4, 30, 12, 30, 0, 0, time.UTC) },
 		)
+		service.activeTurnID = func(_ context.Context, session, run string, generation int64) string {
+			if session != "sess-approval" || run != "run-approval" || generation != 19 {
+				t.Fatalf("unexpected approval origin = %q, %q, %d", session, run, generation)
+			}
+			return "turn-approval"
+		}
 		peer := hostedTestPeer(executable)
 		launch, err := service.Launch(t.Context(), HostedLaunchRequest{
 			SessionID:   "sess-approval",
@@ -4595,7 +4601,7 @@ func TestHostedServiceCallUsesRegistryApprovalBridge(t *testing.T) {
 			t.Fatalf("approval scope = %#v, want hosted session scope", scope)
 		}
 		if call.ToolID != mutateID || call.ApprovalToken != "" ||
-			call.RunID != "run-approval" || call.Generation != 19 {
+			call.TurnID != "turn-approval" || call.RunID != "run-approval" || call.Generation != 19 {
 			t.Fatalf("approval call = %#v, want hosted call without approval token", call)
 		}
 		if view == nil || view.Descriptor.ID != mutateID || !view.Decision.ApprovalRequired {

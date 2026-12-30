@@ -82,7 +82,7 @@ func TestToolApprovalBridgeDeterministicErrors(t *testing.T) {
 		terminalApproval.bind(approval)
 		actor := terminalpkg.Actor{
 			Kind: terminalpkg.ActorKindAgent, ID: "codex", ProfileID: "profile-a",
-			SessionID: "sess-a", RunID: "run-a", Generation: 7,
+			SessionID: "sess-a", RunID: "run-a", TurnID: "turn-a", Generation: 7,
 		}
 		_, err := terminalApproval.AuthorizeTerminalExec(t.Context(), terminalpkg.ExecRequest{
 			WS: "workspace-a", Command: "printf", Actor: actor,
@@ -91,6 +91,10 @@ func TestToolApprovalBridgeDeterministicErrors(t *testing.T) {
 		if !execTyped || execErr.Code != terminalpkg.ErrorCodeApprovalRejected ||
 			!errors.Is(err, terminalpkg.ErrApprovalRejected) {
 			t.Fatalf("AuthorizeTerminalExec(rejected) error = %v, want approval_rejected", err)
+		}
+		request := requester.lastRequest(t)
+		if got := approvalMetaString(t, request.Meta, acp.PermissionTurnIDMetaKey); got != actor.TurnID {
+			t.Fatalf("terminal permission turn = %q, want %q", got, actor.TurnID)
 		}
 	})
 
@@ -386,6 +390,7 @@ func TestWorkspaceAccessPromptBridgeSessionConsent(t *testing.T) {
 
 	descriptor := toolApprovalTestView().Descriptor
 	call := toolApprovalTestCall(descriptor.ID, "ws-a")
+	call.TurnID = "turn-origin"
 	scope := toolspkg.Scope{SessionID: "sess-1", WorkspaceID: "ws-a", AgentName: "codex"}
 
 	t.Run("Should allow once without caching and prompt again", func(t *testing.T) {
@@ -459,6 +464,9 @@ func TestWorkspaceAccessPromptBridgeSessionConsent(t *testing.T) {
 				t.Fatalf("consent = %q, %v, want %q", consent, ok, test.wantConsent)
 			}
 			request := requester.lastRequest(t)
+			if got := approvalMetaString(t, request.Meta, acp.PermissionTurnIDMetaKey); got != call.TurnID {
+				t.Fatalf("workspace consent turn = %q, want %q", got, call.TurnID)
+			}
 			if !request.ToolCall.Kind.IsUnset() {
 				t.Fatal("workspace permission must omit the tool kind to require an interactive decision")
 			}
@@ -718,6 +726,7 @@ func TestToolApprovalBridgeRoutesAllowAndRejectOutcomes(t *testing.T) {
 			new(toolspkg.CallRequest{
 				ToolID:      view.Descriptor.ID,
 				ToolCallID:  "call-1",
+				TurnID:      "turn-origin",
 				SessionID:   "sess-1",
 				WorkspaceID: "ws-1",
 				AgentName:   "codex",
@@ -734,6 +743,9 @@ func TestToolApprovalBridgeRoutesAllowAndRejectOutcomes(t *testing.T) {
 		}
 		if got := approvalMetaString(t, request.Meta, acp.PermissionRequestIDMetaKey); got != "call-1" {
 			t.Fatalf("permission request ID metadata = %#v, want call-1", got)
+		}
+		if got := approvalMetaString(t, request.Meta, acp.PermissionTurnIDMetaKey); got != "turn-origin" {
+			t.Fatalf("permission turn = %q, want turn-origin", got)
 		}
 		if got, want := len(request.Options), 4; got != want {
 			t.Fatalf("permission options = %#v, want %d options", request.Options, want)

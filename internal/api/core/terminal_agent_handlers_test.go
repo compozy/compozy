@@ -668,6 +668,7 @@ func TestTerminalCredentialCallers(t *testing.T) {
 						ProfileID:   store.DefaultProfileID,
 						SessionID:   id,
 						RunID:       "run-a",
+						TurnID:      "turn-a",
 						Generation:  1,
 					}, nil
 				},
@@ -731,7 +732,7 @@ func TestTerminalCredentialCallers(t *testing.T) {
 			)
 			if exec.Code != http.StatusAccepted || len(manager.exec.Credentials) != 1 ||
 				manager.exec.Credentials[0].Env != "KEY" ||
-				manager.exec.Actor.SessionID != "session-a" {
+				manager.exec.Actor.SessionID != "session-a" || manager.exec.Actor.TurnID != "turn-a" {
 				t.Fatalf("session exec: %d %s", exec.Code, exec.Body)
 			}
 			res := post(ctx, answer, "{\"credential\":{\"ref\":\"op://a/b/c\"}}", true)

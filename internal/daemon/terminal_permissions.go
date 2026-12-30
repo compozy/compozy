@@ -97,7 +97,7 @@ func (b *terminalPermissionBridge) AuthorizeTerminalExec(
 	call := toolspkg.CallRequest{
 		ToolID: toolspkg.ToolIDTerminalExec, ProfileID: request.Actor.ProfileID,
 		WorkspaceID: request.WS, SessionID: request.Actor.SessionID,
-		RunID: request.Actor.RunID, Generation: request.Actor.Generation,
+		RunID: request.Actor.RunID, TurnID: request.Actor.TurnID, Generation: request.Actor.Generation,
 		AgentName: request.Actor.ID, ActorKind: string(request.Actor.Kind), Input: input,
 	}
 	label, err := b.ApproveTerminalExec(ctx, scope, call)

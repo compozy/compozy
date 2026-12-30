@@ -108,3 +108,12 @@ Use a provider with one-time approval and refusal. Compare command output, marke
 10. Delay a separate repeat beyond 30 minutes from the approval wake turn's start. Confirm that the permission expires.
 11. With no one-time approval option, check that the prompt remains live. Without one-time refusal, check cancellation during deferral.
 12. Compare the operations list. Provider approval alone must never create a hosted delivery record.
+
+## Check a late terminal approval
+
+1. Start a native terminal call and record its turn ID.
+2. Delay the approval request until the turn ends.
+3. Start another turn before you approve the call once.
+4. Open session history again. Check that the decision appears once under the original turn.
+5. Repeat without a known origin. Check for a separate permission record outside both prompt turns.
+6. Confirm that the daemon logs contain no permission persistence error for either decision.

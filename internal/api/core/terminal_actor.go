@@ -72,7 +72,7 @@ func (h *BaseHandlers) terminalActor(
 	}
 	return terminalpkg.Actor{
 		Kind: terminalpkg.ActorKindAgent, ID: caller.Session.AgentName, ProfileID: profileID,
-		SessionID: caller.Session.ID, RunID: run.RunID, Generation: run.Generation,
+		SessionID: caller.Session.ID, RunID: run.RunID, TurnID: run.TurnID, Generation: run.Generation,
 	}, true
 }
 
