@@ -57,7 +57,7 @@ import { ProductBridgeController } from "./product/product-bridge-controller";
 import { desktopShortcuts } from "./shortcuts/electron-global-shortcut";
 import { AppUpdateConsumer } from "./update/app-update-consumer";
 import { ElectronUpdateInstaller } from "./update/electron-installer";
-import { PackageInstallError } from "./update/electron-installer-policy";
+import { isPackageInstallRefusal } from "./update/electron-installer-policy";
 import { OperationWatcher } from "./update/operation-watcher";
 import { UpdateTransitionClient } from "./update/transition-client";
 import { TrayStatus } from "./window/tray-status";
@@ -442,8 +442,8 @@ async function start(): Promise<void> {
       onError: error => {
         logger.error("consume app update operation", error);
         const accepted = restart.releaseAfterError();
-        // A refused package install ran before shutdown, so the app keeps running.
-        const keepRunning = error instanceof PackageInstallError;
+        // A refused package install ran before the restart was confirmed; the app keeps running.
+        const keepRunning = isPackageInstallRefusal(error);
         if ((accepted && !keepRunning) || cleanupPromise) void quitCleanly();
       },
     });

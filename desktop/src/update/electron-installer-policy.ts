@@ -42,3 +42,16 @@ export class PackageInstallError extends Error {
 export function withoutHostPaths(message: string): string {
   return message.replace(/(?<![\w:/.~])\/[^\s'"]+/gu, path => basename(path));
 }
+
+/**
+ * Reports whether an update error, or any error it aggregates or wraps, is a refused package
+ * install. A refusal whose outcome could not be journaled must still keep the app running.
+ */
+export function isPackageInstallRefusal(error: unknown, depth = 0): boolean {
+  if (error instanceof PackageInstallError) return true;
+  if (!(error instanceof Error) || depth > 4) return false;
+  if (error instanceof AggregateError) {
+    return error.errors.some(inner => isPackageInstallRefusal(inner, depth + 1));
+  }
+  return isPackageInstallRefusal(error.cause, depth + 1);
+}

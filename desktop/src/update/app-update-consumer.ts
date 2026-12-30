@@ -178,6 +178,15 @@ export class AppUpdateConsumer {
         m.desktop_update_installer_timeout({}, { locale: "en" }),
         async signal => await this.#installer.prepareInstall(signal)
       );
+      // A deb or pacman package installs through the system password prompt before the restart
+      // is confirmed: the window and its edits stay open if the prompt is refused, and the lease
+      // keeps renewing while it is open. A later deferral keeps the installed package for the
+      // next launch.
+      await withInstallerDeadline(
+        INSTALLER_WATCHDOG_MS,
+        m.desktop_update_installer_timeout({}, { locale: "en" }),
+        async signal => await this.#installer.installPackage?.(signal)
+      );
       // Keep the lease while the operator decides. Only the installer runs under the quit deadline.
       if (this.#confirmRestart) {
         await updateCurrent(
@@ -209,12 +218,6 @@ export class AppUpdateConsumer {
         );
       }
       await this.#transitions.fence(identity(current, this.#executorGeneration));
-      // The password prompt waits for the operator, so it runs before the quit deadline.
-      await withInstallerDeadline(
-        INSTALLER_WATCHDOG_MS,
-        m.desktop_update_installer_timeout({}, { locale: "en" }),
-        async signal => await this.#installer.installPackage?.(signal)
-      );
       await withInstallerDeadline(
         QUIT_WATCHDOG_MS,
         m.desktop_update_restart_failed({}, { locale: "en" }),
@@ -232,9 +235,9 @@ export class AppUpdateConsumer {
   }
 
   async #recordInstallFailure(operation: UpdateOperation, cause: unknown): Promise<void> {
-    try {
+    const fail = async (value: UpdateOperation) =>
       await this.#transitions.phase({
-        ...identity(operation, this.#executorGeneration),
+        ...identity(value, this.#executorGeneration),
         phase: "failed",
         percent: -1,
         lastError: installFailureMessage(cause),
@@ -242,11 +245,19 @@ export class AppUpdateConsumer {
         watchdogDeadline: "clear",
         incrementFailures: true,
       });
+    try {
+      await fail(operation);
     } catch (transitionError) {
-      throw new AggregateError(
-        [cause, transitionError],
-        "The app update failed and its outcome could not be journaled."
-      );
+      // The lease can lapse while an installer waits on the operator. Take the operation back
+      // so the attempt is still journaled and leaves the installer handoff.
+      try {
+        await fail(await this.#transitions.recover(identity(operation, this.#executorGeneration)));
+      } catch (recoveryError) {
+        throw new AggregateError(
+          [cause, transitionError, recoveryError],
+          "The app update failed and its outcome could not be journaled."
+        );
+      }
     }
   }
 

@@ -16,6 +16,7 @@ import {
   PackageInstallError,
   recordedUpdateAsset,
 } from "./electron-installer-policy";
+import { installLinuxPackage, isLinuxPackage, type LinuxPackageType } from "./package-install";
 import { recordedReleaseFeed } from "./recorded-release-provider";
 
 export interface DownloadedAppUpdate {
@@ -31,8 +32,8 @@ export interface AppUpdateInstaller {
   ): Promise<DownloadedAppUpdate>;
   prepareInstall(signal: AbortSignal): Promise<void>;
   /**
-   * Runs a Linux package install before the shell is torn down, so a refused password prompt
-   * leaves the app running. Other installers install while quitting.
+   * Runs a Linux package install before the restart is confirmed, so a refused password prompt
+   * leaves the window and its edits open. Other installers install while quitting.
    */
   installPackage?(signal: AbortSignal): Promise<void>;
   quitAndInstall(signal: AbortSignal): Promise<void>;
@@ -49,19 +50,20 @@ interface ElectronUpdateInstallerOptions {
   readonly prepareForRestart: (signal: AbortSignal) => Promise<void>;
   /** Reports a channel feed failure that the recorded release download replaced. */
   readonly onFeedFallback?: (error: Error) => void;
-  /** How the app was installed; deb, pacman and rpm install through a privileged package command. */
+  /** How the app was installed; deb and pacman install through a privileged package command. */
   readonly packageType?: string | undefined;
+  readonly runPackageInstall?: typeof installLinuxPackage;
 }
-
-const PACKAGE_INSTALLS: readonly string[] = ["deb", "pacman", "rpm"];
 
 export class ElectronUpdateInstaller implements AppUpdateInstaller {
   readonly #updater: AppUpdater;
   readonly #nativeUpdater: NativeUpdater | null;
   readonly #prepareForRestart: (signal: AbortSignal) => Promise<void>;
   readonly #onFeedFallback: (error: Error) => void;
-  readonly #packageInstall: boolean;
+  readonly #packageType: LinuxPackageType | null;
+  readonly #runPackageInstall: typeof installLinuxPackage;
   #prepared = false;
+  #artifactPath: string | null = null;
   #packageInstalled = false;
 
   constructor(options: ElectronUpdateInstallerOptions) {
@@ -74,7 +76,8 @@ export class ElectronUpdateInstaller implements AppUpdateInstaller {
         : options.nativeUpdater;
     this.#prepareForRestart = options.prepareForRestart;
     this.#onFeedFallback = options.onFeedFallback ?? (() => {});
-    this.#packageInstall = PACKAGE_INSTALLS.includes(options.packageType ?? "");
+    this.#packageType = isLinuxPackage(options.packageType) ? options.packageType : null;
+    this.#runPackageInstall = options.runPackageInstall ?? installLinuxPackage;
     this.#updater.autoDownload = false;
     this.#updater.autoInstallOnAppQuit = false;
     this.#updater.disableDifferentialDownload = app.runningUnderARM64Translation;
@@ -87,6 +90,7 @@ export class ElectronUpdateInstaller implements AppUpdateInstaller {
   ): Promise<DownloadedAppUpdate> {
     signal.throwIfAborted();
     this.#prepared = false;
+    this.#artifactPath = null;
     this.#packageInstalled = false;
     const { checked, feedError } = await this.#checkRecordedRelease(operation, signal);
     if (!checked?.isUpdateAvailable) {
@@ -135,6 +139,7 @@ export class ElectronUpdateInstaller implements AppUpdateInstaller {
     if (!artifactPath) {
       throw new Error("The downloaded update does not match the recorded app asset.");
     }
+    this.#artifactPath = artifactPath;
     return { artifactPath, version: checked.updateInfo.version };
   }
 
@@ -250,42 +255,37 @@ export class ElectronUpdateInstaller implements AppUpdateInstaller {
   }
 
   /**
-   * electron-updater runs the privileged deb/pacman/rpm command synchronously inside
-   * `quitAndInstall`, reports a refusal through `error`, and schedules its quit only after a
-   * successful install. The shell's before-quit guard holds that quit until the restart runs.
-   * Nothing async runs after the command, so a slow password prompt cannot outlive a deadline
-   * after the package was installed.
+   * Installs a deb or pacman update through the system password prompt while the shell, its
+   * window and its edits are still intact. A refusal throws {@link PackageInstallError} and
+   * leaves the app as it was; only a zero exit of the package command marks it installed.
    */
   async installPackage(signal: AbortSignal): Promise<void> {
     signal.throwIfAborted();
-    if (!this.#packageInstall) return;
-    if (!this.#prepared) throw new Error("The app installer is not ready to restart.");
-    let failure: unknown;
-    const failed = (error: unknown) => {
-      failure ??= error;
-    };
-    this.#updater.on("error", failed);
-    try {
-      // Relaunch is registered with the install and runs when the restart quits the app.
-      this.#updater.quitAndInstall(true, true);
-    } catch (error) {
-      failed(error);
-    } finally {
-      this.#updater.off("error", failed);
+    const packageType = this.#packageType;
+    if (!packageType) return;
+    if (!this.#prepared || !this.#artifactPath) {
+      throw new Error("The app installer is not ready to restart.");
     }
-    if (failure !== undefined) throw new PackageInstallError(failure);
+    try {
+      await this.#runPackageInstall(packageType, this.#artifactPath, signal);
+    } catch (error) {
+      signal.throwIfAborted();
+      throw new PackageInstallError(error);
+    }
     this.#packageInstalled = true;
   }
 
   async quitAndInstall(signal: AbortSignal): Promise<void> {
     signal.throwIfAborted();
     if (!this.#prepared) throw new Error("The app installer is not ready to restart.");
-    if (this.#packageInstall && !this.#packageInstalled) {
+    if (this.#packageType && !this.#packageInstalled) {
       throw new Error("The app package is not installed.");
     }
     await this.#prepareForRestart(signal);
     signal.throwIfAborted();
-    if (this.#packageInstall) {
+    if (this.#packageType) {
+      // The package already replaced the app on disk; the relaunch starts the new version.
+      app.relaunch();
       app.quit();
       return;
     }

@@ -15,7 +15,7 @@ import type { AppOperationState } from "../operation-contract";
 import type { RecordedReleaseFeed } from "../recorded-release-provider";
 
 const architecture = vi.hoisted(() => ({ translated: false }));
-const electronApp = vi.hoisted(() => ({ quit: vi.fn() }));
+const electronApp = vi.hoisted(() => ({ quit: vi.fn(), relaunch: vi.fn() }));
 vi.mock("electron", () => ({
   autoUpdater: {},
   app: {
@@ -23,6 +23,7 @@ vi.mock("electron", () => ({
       return architecture.translated;
     },
     quit: electronApp.quit,
+    relaunch: electronApp.relaunch,
   },
 }));
 vi.mock("electron-updater", async () => {
@@ -199,60 +200,87 @@ describe("electron installer feed policy", () => {
     }
   );
 
-  // Invariant: a refused deb/pacman privileged install never tears the shell down, journals the
-  // updater error without host paths, and can be retried in the same session.
+  // Invariant: a refused deb/pacman install never tears the shell down, journals the command's
+  // error without host paths, counts only a zero exit as installed, and can be retried.
   // Owner: Electron installer adapter. Canonical suite: electron-installer-policy.test.ts.
   it.each([
     [
-      "install() returning false",
-      "Neither dpkg nor apt command found. Cannot install .deb package.",
-      "Neither dpkg nor apt command found. Cannot install .deb package.",
-    ],
-    [
       "a dismissed pkexec prompt",
-      "Command /usr/bin/pkexec exited with code 126",
-      "Command pkexec exited with code 126",
+      "Command pkexec dpkg exited with code 126: Error executing command as another user: Request dismissed",
+      "Command pkexec dpkg exited with code 126: Error executing command as another user: Request dismissed",
     ],
     [
-      "sudo without a terminal",
-      "sudo: a terminal is required to read the password; see /home/ana/.cache/x.deb",
-      "sudo: a terminal is required to read the password; see x.deb",
+      "pkexec without a polkit agent",
+      "Command pkexec dpkg exited with code 127: Error executing command as another user: No authentication agent found.",
+      "Command pkexec dpkg exited with code 127: Error executing command as another user: No authentication agent found.",
+    ],
+    [
+      "sudo without a password prompt",
+      "Command sudo dpkg exited with code 1: sudo: a password is required",
+      "Command sudo dpkg exited with code 1: sudo: a password is required",
+    ],
+    [
+      "a package that does not install",
+      "Command pkexec dpkg exited with code 1: dpkg: error processing archive /home/ana/.cache/compozyos-updater/pending/CompozyOS-1.1.0-arm64.zip (--install):",
+      "Command pkexec dpkg exited with code 1: dpkg: error processing archive CompozyOS-1.1.0-arm64.zip (--install):",
     ],
   ])("Should keep the app running after %s", async (_case, reason, journaled) => {
     electronApp.quit.mockClear();
-    const prepareForRestart = vi.fn(async () => {});
-    let refusal: Error | null = new Error(reason);
-    // Mirrors BaseUpdater.quitAndInstall: a failed install dispatches `error` synchronously and
-    // schedules no quit.
-    const updater = Object.assign(new EventEmitter(), {
-      quitAndInstall: vi.fn(() => {
-        if (refusal) updater.emit("error", refusal);
-      }),
+    electronApp.relaunch.mockClear();
+    const artifact = `/tmp/${operation.asset}`;
+    const updater = Object.assign(new FeedUpdater({ channel: { version: "1.1.0" } }, [artifact]), {
+      quitAndInstall: vi.fn(),
     });
+    const prepareForRestart = vi.fn(async () => {});
+    const runPackageInstall = vi
+      .fn<(type: string, path: string, signal: AbortSignal) => Promise<void>>()
+      .mockRejectedValueOnce(new Error(reason))
+      .mockResolvedValueOnce(undefined);
     const installer = new ElectronUpdateInstaller({
       updater: updater as unknown as AppUpdater,
       nativeUpdater: null,
       prepareForRestart,
       packageType: "deb",
+      runPackageInstall,
     });
     const signal = new AbortController().signal;
+    await installer.download(operation, async () => {}, signal);
     await installer.prepareInstall(signal);
 
     const failed = installer.installPackage(signal);
     await expect(failed).rejects.toBeInstanceOf(PackageInstallError);
     await expect(failed).rejects.toThrow(journaled);
+    expect(runPackageInstall).toHaveBeenLastCalledWith("deb", artifact, signal);
     await expect(installer.quitAndInstall(signal)).rejects.toThrow("not installed");
     expect(prepareForRestart).not.toHaveBeenCalled();
     expect(electronApp.quit).not.toHaveBeenCalled();
-    expect(updater.listenerCount("error")).toBe(0);
 
-    refusal = null;
     await installer.installPackage(signal);
     await installer.quitAndInstall(signal);
-    expect(updater.quitAndInstall).toHaveBeenCalledTimes(2);
-    expect(updater.quitAndInstall).toHaveBeenLastCalledWith(true, true);
+    expect(runPackageInstall).toHaveBeenCalledTimes(2);
     expect(prepareForRestart).toHaveBeenCalledOnce();
+    expect(electronApp.relaunch).toHaveBeenCalledOnce();
     expect(electronApp.quit).toHaveBeenCalledOnce();
+    // electron-updater's synchronous install, with its silent retry guard and apt-get fallback,
+    // never runs for a package install.
+    expect(updater.quitAndInstall).not.toHaveBeenCalled();
+  });
+
+  it("Should refuse to install a package before a verified download", async () => {
+    const runPackageInstall = vi.fn(async () => {});
+    const installer = new ElectronUpdateInstaller({
+      updater: Object.assign(new EventEmitter(), {
+        quitAndInstall: vi.fn(),
+      }) as unknown as AppUpdater,
+      nativeUpdater: null,
+      prepareForRestart: async () => {},
+      packageType: "pacman",
+      runPackageInstall,
+    });
+    const signal = new AbortController().signal;
+    await installer.prepareInstall(signal);
+    await expect(installer.installPackage(signal)).rejects.toThrow("not ready");
+    expect(runPackageInstall).not.toHaveBeenCalled();
   });
 
   it("Should install AppImage updates only while quitting", async () => {
