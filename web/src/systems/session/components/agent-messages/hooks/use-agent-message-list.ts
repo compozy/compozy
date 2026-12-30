@@ -323,6 +323,14 @@ export function useAgentMessageList({
       return;
     }
 
+    if (viewportRestoreRef.current?.kind === "end") {
+      scrollGestureRef.current.armedUntil = 0;
+      if (viewport) {
+        beginViewportRestore(viewport, { kind: "end" }, virtualizer, readingPositionRef);
+      }
+      return;
+    }
+
     const resolved = resolvePrependAnchor(
       rows,
       viewportRestoreRef.current,
@@ -412,11 +420,8 @@ export function useAgentMessageList({
     const moved = Math.abs(viewport.scrollTop - scrollTopBefore) > 0.5;
     if (moved) {
       local.movedAfterJump = true;
+      local.atEnd = true;
       captureAnchorOrWidth(viewport, content);
-    }
-    local.atEnd = true;
-    local.nearEndNow = true;
-    if (moved) {
       if (content && findBubbleByKey(content, lastItemKey)) {
         pendingFollowViewRef.current = false;
         reportVisibleBubble(viewport, content, lastItemKey, lastReportedViewRef, onView);
@@ -424,6 +429,7 @@ export function useAgentMessageList({
         pendingFollowViewRef.current = true;
       }
     }
+    local.nearEndNow = true;
     commitReadingPosition(readingPositionRef, local, lastReportedViewRef.current);
   }, [
     lastItemKey,
