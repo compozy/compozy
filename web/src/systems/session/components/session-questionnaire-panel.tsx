@@ -1,4 +1,5 @@
 import * as m from "@compozy/i18n/messages/composer";
+import * as transcriptMessages from "@compozy/i18n/messages/transcript_messages";
 import { useLocale } from "@compozy/i18n/react";
 import { useLayoutEffect, useRef } from "react";
 import { Check, ChevronRight } from "@compozy/ui/icons";
@@ -16,6 +17,7 @@ import {
   QuestionnaireSteps,
 } from "@/systems/session/components/session-questionnaire-parts";
 import { QuestionnaireQuestion } from "@/systems/session/components/session-questionnaire-question";
+import { useQuestionnaireTalk } from "@/systems/session/components/session-questionnaire-talk";
 
 export interface SessionQuestionnairePanelViewProps {
   model: SessionQuestionnaireModel;
@@ -28,6 +30,7 @@ export interface SessionQuestionnairePanelViewProps {
  */
 export function SessionQuestionnairePanelView({ model }: SessionQuestionnairePanelViewProps) {
   const locale = useLocale();
+  const talk = useQuestionnaireTalk(model.questionnaire.requestId);
 
   const active = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -51,6 +54,17 @@ export function SessionQuestionnairePanelView({ model }: SessionQuestionnairePan
         <div className="flex items-center gap-4 px-4 py-2.5">
           <QuestionnaireRequestStatus model={model} />
           <QuestionnaireSteps model={model} />
+          {talk ? (
+            <Button
+              className="ms-auto shrink-0"
+              data-testid="clarification-see-the-talk"
+              onClick={talk.open}
+              size="sm"
+              variant="quiet"
+            >
+              {transcriptMessages.transcript_messages_agent_see_the_talk({}, { locale })}
+            </Button>
+          ) : null}
         </div>
       }
       icon="list-checks"
