@@ -67,12 +67,12 @@ func (s *Service) Route(_ context.Context, id string) (*Route, error) {
 	if !s.routed(id) {
 		return nil, nil
 	}
-	if s.status.Error != nil && s.status.State != "management_key_refused" {
+	if s.status.Error != nil && s.status.State != StateManagementKeyRefused {
 		problem := *s.status.Error
 		return nil, &problem
 	}
 	if s.client == nil || s.client.keys.client == "" {
-		return nil, Failure("unreachable", s.cfg.BaseURL)
+		return nil, ProblemForState(StateUnreachable, s.cfg.BaseURL)
 	}
 	r := &Route{ID: fmt.Sprintf("%x", sha256.Sum256([]byte(s.cfg.BaseURL))), BaseURL: s.cfg.BaseURL}
 	if id == "claude" {
@@ -96,7 +96,7 @@ func (s *Service) account(id string) (*client, Account, error) {
 			return s.client, a, nil
 		}
 	}
-	return nil, Account{}, Failure("management_key_refused", "")
+	return nil, Account{}, ProblemForState(StateManagementKeyRefused, "")
 }
 
 func (s *Service) ReadUsage(ctx context.Context, a Account) (UpstreamResponse, error) {
@@ -113,7 +113,7 @@ func (s *Service) Recheck(ctx context.Context, id string) error {
 		return err
 	}
 	err = cl.Verify(ctx, a)
-	if p, ok := err.(*Problem); ok && p.Code == "provider_proxy_update_required" {
+	if p, ok := err.(*Problem); ok && p.Code == ProblemCodeUpdateRequired {
 		s.mu.Lock()
 		if s.cfg.BaseURL == cl.origin {
 			s.verifyMissing = true

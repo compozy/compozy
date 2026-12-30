@@ -1423,8 +1423,16 @@ func TestProviderProxyOutput(t *testing.T) {
 				t.Fatal(got)
 			}
 		}
-		for _, state := range []string{"address_not_allowed", "client_key_refused", "management_key_refused", "unreachable", "operator_only", "update_required", "provider_unsupported"} {
-			v.Error = providerproxy.Failure(state, "https://example.org")
+		for _, state := range []string{
+			providerproxy.ReasonAddressNotAllowed,
+			providerproxy.StateClientKeyRefused,
+			providerproxy.StateManagementKeyRefused,
+			providerproxy.StateUnreachable,
+			providerproxy.ReasonOperatorOnly,
+			providerproxy.StateUpdateRequired,
+			providerproxy.ReasonProviderUnsupported,
+		} {
+			v.Error = providerproxy.ProblemForState(state, "https://example.org")
 			if !strings.Contains(renderProxy("status", v), humanLabel(v.Error.Action)) {
 				t.Fatal(state)
 			}

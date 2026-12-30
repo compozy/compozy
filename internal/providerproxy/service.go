@@ -70,7 +70,7 @@ func New(opt Options) *Service {
 	s := &Service{opt: opt, cfg: opt.Config, subs: map[int]func(string){}, wake: make(chan struct{}, 1)}
 	s.status = s.project(nil, nil)
 	if s.cfg.Enabled {
-		s.status.State = "checking"
+		s.status.State = StateChecking
 	}
 	return s
 }
@@ -99,20 +99,20 @@ func (s *Service) resolve(ctx context.Context, cfg config.ProviderProxyConfig) (
 		var err error
 		k.client, err = s.opt.Resolve(ctx, cfg.ClientKeyRef)
 		if err != nil {
-			return credentials{}, Failure("client_key_refused", "")
+			return credentials{}, ProblemForState(StateClientKeyRefused, "")
 		}
 		if cfg.ManagementKeyRef != "" {
 			k.management, err = s.opt.Resolve(ctx, cfg.ManagementKeyRef)
 			if err != nil {
-				return credentials{}, Failure("management_key_refused", "")
+				return credentials{}, ProblemForState(StateManagementKeyRefused, "")
 			}
 		}
 	}
 	if k.client == "" {
-		return k, Failure("client_key_refused", "")
+		return k, ProblemForState(StateClientKeyRefused, "")
 	}
 	if cfg.ManagementKeyRef != "" && k.management == "" {
-		return k, Failure("management_key_refused", "")
+		return k, ProblemForState(StateManagementKeyRefused, "")
 	}
 	return k, nil
 }
@@ -121,7 +121,7 @@ func (s *Service) Connect(ctx context.Context, r ConnectRequest) (Status, error)
 	s.op.Lock()
 	defer s.op.Unlock()
 	if s.opt.Save == nil {
-		return Status{}, Failure("operator_only", "")
+		return Status{}, ProblemForState(ReasonOperatorOnly, "")
 	}
 	cfg := config.DefaultProviderProxyConfig()
 	cfg.Enabled = true
@@ -129,10 +129,10 @@ func (s *Service) Connect(ctx context.Context, r ConnectRequest) (Status, error)
 	cfg.ClientKeyRef = ClientRef
 	cfg.Providers = maps.Clone(r.Providers)
 	if _, ok := config.ProviderProxyOrigin(cfg.BaseURL); !ok {
-		return Status{}, Failure("address_not_allowed", "")
+		return Status{}, ProblemForState(ReasonAddressNotAllowed, "")
 	}
 	if cfg.Validate() != nil {
-		return Status{}, Failure("provider_unsupported", "")
+		return Status{}, ProblemForState(ReasonProviderUnsupported, "")
 	}
 	keys := credentials{r.ClientKey, r.ManagementKey}
 	writes := map[string]string{ClientRef: r.ClientKey, ManagementRef: r.ManagementKey}
@@ -144,13 +144,13 @@ func (s *Service) Connect(ctx context.Context, r ConnectRequest) (Status, error)
 		}
 		keys.management, err = s.opt.Resolve(ctx, ManagementRef)
 		if err != nil {
-			return Status{}, Failure("management_key_refused", "")
+			return Status{}, ProblemForState(StateManagementKeyRefused, "")
 		}
 		writes = nil
 	}
 	if keys.client != "" && strings.Contains(cfg.BaseURL, keys.client) ||
 		keys.management != "" && strings.Contains(cfg.BaseURL, keys.management) {
-		return Status{}, Failure("address_not_allowed", "")
+		return Status{}, ProblemForState(ReasonAddressNotAllowed, "")
 	}
 	if keys.management != "" {
 		cfg.ManagementKeyRef = ManagementRef
@@ -195,7 +195,7 @@ func (s *Service) Update(ctx context.Context, p Patch) (Status, error) {
 	defer s.op.Unlock()
 	cfg := s.cfg
 	if cfg.BaseURL == "" {
-		return Status{}, Failure("address_not_allowed", "")
+		return Status{}, ProblemForState(ReasonAddressNotAllowed, "")
 	}
 	if p.Enabled != nil {
 		cfg.Enabled = *p.Enabled
@@ -212,15 +212,15 @@ func (s *Service) Update(ctx context.Context, p Patch) (Status, error) {
 	}
 	for id, route := range p.Providers {
 		if s.bound(id) && route == "automatic" {
-			return Status{}, Failure("provider_unsupported", "")
+			return Status{}, ProblemForState(ReasonProviderUnsupported, "")
 		}
 		cfg.Providers[id] = route
 	}
 	if cfg.Validate() != nil {
-		return Status{}, Failure("provider_unsupported", "")
+		return Status{}, ProblemForState(ReasonProviderUnsupported, "")
 	}
 	if s.opt.Save == nil {
-		return Status{}, Failure("operator_only", "")
+		return Status{}, ProblemForState(ReasonOperatorOnly, "")
 	}
 	if err := s.opt.Save(ctx, cfg, nil); err != nil {
 		return Status{}, err
@@ -238,7 +238,7 @@ func (s *Service) Disconnect(ctx context.Context) (Status, error) {
 	defer s.op.Unlock()
 	cfg := config.DefaultProviderProxyConfig()
 	if s.opt.Save == nil {
-		return Status{}, Failure("operator_only", "")
+		return Status{}, ProblemForState(ReasonOperatorOnly, "")
 	}
 	if err := s.opt.Save(ctx, cfg, map[string]string{ClientRef: "", ManagementRef: ""}); err != nil {
 		return Status{}, err
@@ -342,7 +342,7 @@ func (s *Service) project(now *time.Time, err error) Status {
 		Kind:             "cliproxyapi",
 		BaseURL:          cfg.BaseURL,
 		Enabled:          cfg.Enabled,
-		State:            "off",
+		State:            StateOff,
 		Version:          s.info.Version,
 		CheckedAt:        now,
 		HasClientKey:     cfg.ClientKeyRef != "",
@@ -352,11 +352,11 @@ func (s *Service) project(now *time.Time, err error) Status {
 		Warnings:         []string{},
 	}
 	if cfg.Enabled {
-		v.State = "connected"
+		v.State = StateConnected
 	}
 	if e, ok := err.(*Problem); ok {
 		v.Error = e
-		v.State = strings.TrimPrefix(e.Code, "provider_proxy_")
+		v.State = stateForProblem(e)
 	}
 	if private, _ := config.ProviderProxyOrigin(cfg.BaseURL); private {
 		v.Warnings = append(v.Warnings, "private_http")

@@ -32,13 +32,13 @@ var schemaCustomizers = map[reflect.Type]func(*openapi3.Schema){
 		setStringEnum(
 			schema.Properties["state"].Value,
 			[]string{
-				"off",
-				"checking",
-				"connected",
-				"unreachable",
-				"client_key_refused",
-				"management_key_refused",
-				"update_required",
+				providerproxy.StateOff,
+				providerproxy.StateChecking,
+				providerproxy.StateConnected,
+				providerproxy.StateUnreachable,
+				providerproxy.StateClientKeyRefused,
+				providerproxy.StateManagementKeyRefused,
+				providerproxy.StateUpdateRequired,
 			},
 		)
 	},

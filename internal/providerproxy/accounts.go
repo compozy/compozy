@@ -60,7 +60,7 @@ func (c *client) accounts(ctx context.Context) ([]Account, http.Header, error) {
 		files = result.Credentials
 	}
 	if files == nil {
-		return nil, nil, Failure("unreachable", c.origin)
+		return nil, nil, ProblemForState(StateUnreachable, c.origin)
 	}
 	server := c.clean(h.Get("X-CPA-SERVER-ID"), 128)
 	if server == "" {
@@ -75,7 +75,7 @@ func (c *client) accounts(ctx context.Context) ([]Account, http.Header, error) {
 		}
 		idx := c.clean(f.AuthIndex, 128)
 		if idx == "" || seen[idx] {
-			return nil, nil, Failure("unreachable", c.origin)
+			return nil, nil, ProblemForState(StateUnreachable, c.origin)
 		}
 		seen[idx] = true
 		digest := sha256.Sum256([]byte(server + "\x00" + idx))
@@ -109,7 +109,7 @@ func (c *client) accounts(ctx context.Context) ([]Account, http.Header, error) {
 				// Never widen a malformed model cooldown to the whole credential.
 				if model != b.Model || (b.Scope != "model" && b.Scope != "credential") ||
 					(b.Scope == "model") != (model != "") {
-					return nil, nil, Failure("unreachable", c.origin)
+					return nil, nil, ProblemForState(StateUnreachable, c.origin)
 				}
 				a.Blocks = append(
 					a.Blocks,

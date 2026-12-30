@@ -37,7 +37,7 @@ var serverVersion = regexp.MustCompile(`^v?[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$`)
 
 func (c *client) request(ctx context.Context, path string, input, out any) (http.Header, error) {
 	if _, ok := config.ProviderProxyOrigin(c.origin); !ok {
-		return nil, Failure("address_not_allowed", "")
+		return nil, ProblemForState(ReasonAddressNotAllowed, "")
 	}
 	key := c.keys.client
 	admin := strings.HasPrefix(path, management)
@@ -47,17 +47,17 @@ func (c *client) request(ctx context.Context, path string, input, out any) (http
 		defer c.gate.mu.Unlock()
 		key = c.keys.management
 		if key == "" || c.gate.refused[sha256.Sum256([]byte(key))] {
-			return nil, Failure("management_key_refused", "")
+			return nil, ProblemForState(StateManagementKeyRefused, "")
 		}
 	} else if key == "" {
-		return nil, Failure("client_key_refused", "")
+		return nil, ProblemForState(StateClientKeyRefused, "")
 	}
 	method := http.MethodGet
 	var body io.Reader
 	if input != nil {
 		data, err := json.Marshal(input)
 		if err != nil {
-			return nil, Failure("unreachable", c.origin)
+			return nil, ProblemForState(StateUnreachable, c.origin)
 		}
 		body = bytes.NewReader(data)
 		method = http.MethodPost
@@ -70,7 +70,7 @@ func (c *client) request(ctx context.Context, path string, input, out any) (http
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, method, c.origin+path, body)
 	if err != nil || req.URL.Scheme+"://"+req.URL.Host != c.origin {
-		return nil, Failure("address_not_allowed", "")
+		return nil, ProblemForState(ReasonAddressNotAllowed, "")
 	}
 	req.Header.Set("Authorization", "Bearer "+key)
 	if input != nil {
@@ -79,7 +79,7 @@ func (c *client) request(ctx context.Context, path string, input, out any) (http
 	// RoundTrip never follows a Location header.
 	res, err := transport.RoundTrip(req)
 	if err != nil {
-		return nil, Failure("unreachable", c.origin)
+		return nil, ProblemForState(StateUnreachable, c.origin)
 	}
 	defer res.Body.Close()
 	switch res.StatusCode {
@@ -89,20 +89,20 @@ func (c *client) request(ctx context.Context, path string, input, out any) (http
 				c.gate.refused = make(map[[32]byte]bool)
 			}
 			c.gate.refused[sha256.Sum256([]byte(key))] = true
-			return nil, Failure("management_key_refused", "")
+			return nil, ProblemForState(StateManagementKeyRefused, "")
 		}
-		return nil, Failure("client_key_refused", "")
+		return nil, ProblemForState(StateClientKeyRefused, "")
 	case 404, 405:
 		if admin {
-			return nil, Failure("update_required", "")
+			return nil, ProblemForState(StateUpdateRequired, "")
 		}
 	}
 	if res.StatusCode != 200 {
-		return nil, Failure("unreachable", c.origin)
+		return nil, ProblemForState(StateUnreachable, c.origin)
 	}
 	data, err := io.ReadAll(io.LimitReader(res.Body, maxBody+1))
 	if err != nil || len(data) > maxBody || json.Unmarshal(data, out) != nil {
-		return nil, Failure("unreachable", c.origin)
+		return nil, ProblemForState(StateUnreachable, c.origin)
 	}
 	return res.Header, nil
 }
@@ -128,7 +128,7 @@ func (c *client) models(ctx context.Context) (map[string]string, http.Header, er
 		return nil, nil, err
 	}
 	if result.Data == nil {
-		return nil, nil, Failure("unreachable", c.origin)
+		return nil, nil, ProblemForState(StateUnreachable, c.origin)
 	}
 	owners := map[string]string{}
 	for _, m := range result.Data {
@@ -162,7 +162,7 @@ func (c *client) Check(ctx context.Context) (ServerInfo, error) {
 		major, _, _ := strings.Cut(strings.TrimPrefix(v, "v"), ".")
 		n, _ := strconv.Atoi(major)
 		if n < 8 {
-			return ServerInfo{}, Failure("update_required", "")
+			return ServerInfo{}, ProblemForState(StateUpdateRequired, "")
 		}
 	}
 	return info, nil
@@ -177,7 +177,7 @@ func (c *client) Verify(ctx context.Context, a Account) error {
 	var result struct{ Success *bool }
 	_, err := c.request(ctx, management+"credentials/verify", map[string]string{"name": a.name}, &result)
 	if err == nil && result.Success != nil && !*result.Success {
-		return Failure("unreachable", c.origin)
+		return ProblemForState(StateUnreachable, c.origin)
 	}
 	return err
 }
@@ -208,7 +208,7 @@ func (c *client) usage(ctx context.Context, a Account, models bool) (UpstreamRes
 		data = "{}"
 		header["Content-Type"] = "application/json"
 	default:
-		return UpstreamResponse{}, Failure("provider_unsupported", "")
+		return UpstreamResponse{}, ProblemForState(ReasonProviderUnsupported, "")
 	}
 	var result struct {
 		StatusCode int    `json:"status_code"`
@@ -224,7 +224,7 @@ func (c *client) usage(ctx context.Context, a Account, models bool) (UpstreamRes
 		return UpstreamResponse{}, err
 	}
 	if strings.Contains(result.Body, c.keys.client) || strings.Contains(result.Body, c.keys.management) {
-		return UpstreamResponse{}, Failure("unreachable", c.origin)
+		return UpstreamResponse{}, ProblemForState(StateUnreachable, c.origin)
 	}
 	return UpstreamResponse{StatusCode: result.StatusCode, Body: result.Body}, nil
 }
@@ -236,7 +236,7 @@ func (s *Service) ReadAgyModels(ctx context.Context, a Account) (UpstreamRespons
 		return UpstreamResponse{}, err
 	}
 	if current.Family != "agy" {
-		return UpstreamResponse{}, Failure("provider_unsupported", "")
+		return UpstreamResponse{}, ProblemForState(ReasonProviderUnsupported, "")
 	}
 	return cl.usage(ctx, current, true)
 }

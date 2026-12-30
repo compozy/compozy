@@ -30,7 +30,7 @@ func (h *BaseHandlers) ProviderProxyRequest(c *gin.Context) {
 			remotehost.CheckScope(principal, remoteproto.ScopeSettings) == nil
 	}
 	if !allowed {
-		p := providerproxy.Failure("operator_only", "")
+		p := providerproxy.ProblemForState(providerproxy.ReasonOperatorOnly, "")
 		c.JSON(http.StatusForbidden, contract.ErrorPayload{Code: p.Code, Error: p.Message})
 		return
 	}
