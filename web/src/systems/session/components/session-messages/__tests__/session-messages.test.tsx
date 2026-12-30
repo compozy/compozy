@@ -8011,6 +8011,19 @@ describe("agent messages list", () => {
           toJSON: () => ({}),
         };
       }
+      if (this instanceof HTMLElement && this.dataset.itemKey === "narrow-0") {
+        return {
+          x: viewportLeft,
+          y: 200,
+          top: 200,
+          left: viewportLeft,
+          right: viewportLeft + 390,
+          bottom: 600,
+          width: 390,
+          height: 400,
+          toJSON: () => ({}),
+        };
+      }
       return {
         x: 0,
         y: 0,
@@ -8061,8 +8074,10 @@ describe("agent messages list", () => {
       this.scrollTop = Math.max(0, nextTop);
     });
 
+    const onView = vi.fn();
+
     try {
-      render(
+      const { rerender } = render(
         <AgentMessageList
           index={index}
           messages={messages}
@@ -8076,7 +8091,7 @@ describe("agent messages list", () => {
           }}
           older={idleOlder}
           onTarget={vi.fn()}
-          onView={vi.fn()}
+          onView={onView}
         />,
         { wrapper }
       );
@@ -8142,6 +8157,40 @@ describe("agent messages list", () => {
       matchAbsTop = 2100;
       flushOneFrame();
       expect(viewportEl.scrollTop).toBe(settledScrollTop);
+
+      // Start a fresh Find alignment so programmaticScrollTopRef holds our written offset and the
+      // alignment loop is active, then simulate a slow reader scrolling 1 px per event: the
+      // reference must stay at the written offset so the 2nd pixel cancels alignment and reports
+      // `onView`.
+      matchAbsTop = 1600;
+      onView.mockClear();
+      rerender(
+        <AgentMessageList
+          index={index}
+          messages={messages}
+          {...listIndexes(messages)}
+          agentName="general"
+          target={{
+            itemKey: "narrow-target",
+            ring: true,
+            needles: ["quasarbudget"],
+            seq: 2,
+          }}
+          older={idleOlder}
+          onTarget={vi.fn()}
+          onView={onView}
+        />
+      );
+      const writtenTop = viewportEl.scrollTop;
+      expect(writtenTop).toBeGreaterThan(10);
+      for (const delta of [1, 2, 3]) {
+        viewportEl.scrollTop = writtenTop - delta;
+        fireEvent.scroll(viewportEl);
+      }
+      expect(onView).toHaveBeenCalledWith("narrow-0");
+      matchAbsTop = 2300;
+      flushOneFrame();
+      expect(viewportEl.scrollTop).toBe(writtenTop - 3);
     } finally {
       vi.restoreAllMocks();
     }

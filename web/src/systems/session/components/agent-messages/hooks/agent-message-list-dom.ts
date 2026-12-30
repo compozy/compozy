@@ -177,10 +177,6 @@ export function findRangeLayoutChanged(
   );
 }
 
-/**
- * Whether `viewport.scrollTop` still reflects our last programmatic scroll write (either at the
- * exact written offset or clamped to the bottom edge after a layout height shrink).
- */
 export function reportVisibleBubble(
   viewport: HTMLElement | null,
   content: HTMLElement | null,
@@ -196,6 +192,10 @@ export function reportVisibleBubble(
   }
 }
 
+/**
+ * Whether `viewport.scrollTop` still reflects our last programmatic scroll write (either at the
+ * exact written offset or clamped to the bottom edge after a layout height shrink).
+ */
 export function isProgrammaticScrollMatch(
   viewport: HTMLElement,
   expectedTop: number | null

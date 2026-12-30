@@ -452,7 +452,6 @@ export function useAgentMessageList({
     if (programmaticDepthRef.current > 0) return;
 
     if (isProgrammaticScrollMatch(viewport, programmaticScrollTopRef.current)) {
-      programmaticScrollTopRef.current = viewport.scrollTop;
       atEndRef.current = isNearEnd(viewport);
       if (!pendingPrependAnchorRef.current) {
         visibleAnchorRef.current = captureFirstVisibleAnchor(viewport, content);
