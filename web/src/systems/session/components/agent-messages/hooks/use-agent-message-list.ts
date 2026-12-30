@@ -146,7 +146,6 @@ export function useAgentMessageList({
   const previousLeadingKeyRef = useRef<string | null>(null);
   const previousLastKeyRef = useRef<string | null>(null);
   const findAlignFrameRef = useRef<number | null>(null);
-  const findAlignOwnsScrollRef = useRef(false);
   const findAlignNeedlesRef = useRef<readonly string[] | null>(null);
   const pendingFollowViewRef = useRef(false);
   const visibleAnchorRef = useRef<PrependAnchor | null>(null);
@@ -156,7 +155,6 @@ export function useAgentMessageList({
   // Rows re-render while they are measured, so the frame outlives one effect run. A new jump, a
   // scroll by the reader and unmount end it.
   const cancelFindAlign = () => {
-    findAlignOwnsScrollRef.current = false;
     findAlignNeedlesRef.current = null;
     if (findAlignFrameRef.current === null) return;
     cancelAnimationFrame(findAlignFrameRef.current);
@@ -189,10 +187,9 @@ export function useAgentMessageList({
     count: rows.length,
     getScrollElement: () => viewportRef.current,
     observeElementRect: observeViewportRect,
-    // Route virtualizer-driven writes through `runProgrammaticScroll` so measurement adjustments
-    // never look like reader scrolls; suppress stale reconciles while Find owns the viewport.
+    // Route virtualizer-driven writes through `runProgrammaticScroll` so size compensations and
+    // scroll commands never look like reader scrolls.
     scrollToFn: (offset, options, instance) => {
-      if (findAlignOwnsScrollRef.current) return;
       runProgrammaticScroll(viewportRef.current, () => elementScroll(offset, options, instance));
     },
     getItemKey: index => rows[index]?.key ?? index,
@@ -256,11 +253,11 @@ export function useAgentMessageList({
     const needles = target.needles;
     if (!viewport || !needles || needles.length === 0) return undefined;
 
-    // The index command keeps correcting the offset while rows are measured, which would undo the
-    // alignment. Each pass replaces that command until the match is on screen on a settled layout.
+    // Cancel the initial index command once the range takes control so stale reconciles cannot
+    // undo alignment while size compensations keep DOM and virtualizer offsets in lockstep.
     let frames = 0;
     let stableFrames = 0;
-    let replacedIndexCommand = false;
+    let cancelledIndexCommand = false;
     let previousLayout: FindRangeAlignment | null = null;
     const alignRange = () => {
       findAlignFrameRef.current = null;
@@ -269,19 +266,19 @@ export function useAgentMessageList({
         ? findRangeScrollTop(viewport, content, target.itemKey, needles)
         : null;
       if (alignment === null) {
-        findAlignOwnsScrollRef.current = false;
         stableFrames = 0;
         previousLayout = null;
       } else {
-        findAlignOwnsScrollRef.current = true;
         const moved = Math.abs(alignment.top - viewport.scrollTop) > 0.5;
         const layoutChanged = findRangeLayoutChanged(previousLayout, alignment);
-        if (moved || !replacedIndexCommand) {
-          const replaceIndex = !replacedIndexCommand;
-          replacedIndexCommand = true;
+        if (!cancelledIndexCommand) {
+          cancelledIndexCommand = true;
+          virtualizer.cancelScroll();
+        }
+        if (moved || virtualizer.scrollOffset !== viewport.scrollTop) {
           runProgrammaticScroll(viewport, () => {
-            if (replaceIndex) virtualizer.scrollToOffset(alignment.top, { align: "start" });
-            viewport.scrollTop = alignment.top;
+            if (moved) viewport.scrollTop = alignment.top;
+            viewport.dispatchEvent(new Event("scroll"));
           });
           atEndRef.current = isNearEnd(viewport);
         }
@@ -296,7 +293,6 @@ export function useAgentMessageList({
       if (stableFrames < FIND_ALIGN_STABLE_FRAMES && frames < FIND_ALIGN_MAX_FRAMES) {
         findAlignFrameRef.current = requestAnimationFrame(alignRange);
       } else {
-        findAlignOwnsScrollRef.current = false;
         findAlignNeedlesRef.current = null;
       }
     };

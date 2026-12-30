@@ -8111,6 +8111,7 @@ describe("agent messages list", () => {
       "Please verify the quasarbudget threshold before release.";
     const messages: ThreadMessage[] = [
       makeThreadMessage("m-long-0", "user", [{ type: "text", text: "Earlier note" }]),
+      makeThreadMessage("m-long-1", "user", [{ type: "text", text: "Second earlier note" }]),
       makeThreadMessage("m-long-target", "user", [{ type: "text", text: longBody }]),
     ];
     const items: AgentMessageItem[] = [
@@ -8124,16 +8125,62 @@ describe("agent messages list", () => {
         timestampMs: AT,
       }),
       makeDrawerItem({
+        key: "narrow-1",
+        source: "received",
+        direction: "in",
+        verb: "tells",
+        peers: [peerBilling],
+        row: transcriptRowKey("m-long-1", null),
+        timestampMs: AT + 5 * 60_000,
+      }),
+      makeDrawerItem({
         key: "narrow-target",
         source: "received",
         direction: "in",
         verb: "tells",
         peers: [peerBilling],
         row: transcriptRowKey("m-long-target", null),
-        timestampMs: AT + 60_000,
+        timestampMs: AT + 10 * 60_000,
       }),
     ];
     const index = makeDrawerIndex([{ moment: null, items }]);
+
+    const originalResizeObserver = window.ResizeObserver;
+    const resizeCallbacks = new Map<
+      Element,
+      { cb: ResizeObserverCallback; observer: ResizeObserver }
+    >();
+    class TestResizeObserver implements ResizeObserver {
+      private cb: ResizeObserverCallback;
+      constructor(cb: ResizeObserverCallback) {
+        this.cb = cb;
+      }
+      observe(target: Element) {
+        resizeCallbacks.set(target, { cb: this.cb, observer: this });
+      }
+      unobserve(target: Element) {
+        resizeCallbacks.delete(target);
+      }
+      disconnect() {
+        for (const [el, entry] of resizeCallbacks) {
+          if (entry.observer === this) resizeCallbacks.delete(el);
+        }
+      }
+    }
+    window.ResizeObserver = TestResizeObserver;
+    const triggerRowResize = (rowEl: Element, blockSize: number) => {
+      const entry = resizeCallbacks.get(rowEl);
+      expect(entry).toBeDefined();
+      entry!.cb(
+        [
+          {
+            target: rowEl,
+            borderBoxSize: [{ blockSize, inlineSize: 390 }],
+          } as unknown as ResizeObserverEntry,
+        ],
+        entry!.observer
+      );
+    };
 
     // Manual RAF queue so we control each frame of sheet opening and row measurement.
     let nextFrameId = 1;
@@ -8358,7 +8405,69 @@ describe("agent messages list", () => {
       matchAbsTop = 2300;
       flushOneFrame();
       expect(viewportEl.scrollTop).toBe(writtenTop - 3);
+
+      // R4-06: start a Find alignment on a visible match with both DOM and virtualizer at the
+      // same offset, then grow a row above during alignment (+120 px) and another row above
+      // after alignment settles (+10 px). The DOM and virtualizer offsets must stay in lockstep
+      // so the second resize moves by 10 px rather than 130 px.
+      matchAbsTop = 1300;
+      rerender(
+        <AgentMessageList
+          index={index}
+          messages={messages}
+          {...listIndexes(messages)}
+          agentName="general"
+          target={{
+            itemKey: "narrow-target",
+            ring: true,
+            needles: ["quasarbudget"],
+            seq: 3,
+          }}
+          older={idleOlder}
+          onTarget={vi.fn()}
+          onView={onView}
+        />
+      );
+      // Sync virtualizer's scrollOffset to the programmatic write (matches programmaticScrollTopRef,
+      // so Find alignment stays active).
+      fireEvent.scroll(viewportEl);
+      expect(queuedFrames.size).toBeGreaterThanOrEqual(1);
+
+      const row0 = contentEl
+        .querySelector('[data-item-key="narrow-0"]')
+        ?.closest<HTMLElement>("[data-index]");
+      const row1 = contentEl
+        .querySelector('[data-item-key="narrow-1"]')
+        ?.closest<HTMLElement>("[data-index]");
+      expect(row0).not.toBeNull();
+      expect(row1).not.toBeNull();
+
+      const beforeDuringTop = viewportEl.scrollTop;
+      const matchTopBeforeDuring = 164 + matchAbsTop - beforeDuringTop;
+      // Row 0 above the fold grows by +120 px (112 -> 232) during active Find alignment.
+      matchAbsTop += 120;
+      triggerRowResize(row0!, 232);
+      expect(viewportEl.scrollTop - beforeDuringTop).toBeCloseTo(120, 1);
+      expect(
+        Math.abs(164 + matchAbsTop - viewportEl.scrollTop - matchTopBeforeDuring)
+      ).toBeLessThanOrEqual(1);
+
+      // Let Find alignment settle cleanly.
+      for (let i = 0; i < 6; i += 1) {
+        flushOneFrame();
+      }
+      const afterSettleTop = viewportEl.scrollTop;
+      const matchTopAfterSettle = 164 + matchAbsTop - afterSettleTop;
+
+      // Row 1 above the fold grows by +10 px (112 -> 122) after Find alignment settles.
+      matchAbsTop += 10;
+      triggerRowResize(row1!, 122);
+      expect(viewportEl.scrollTop - afterSettleTop).toBeCloseTo(10, 1);
+      expect(
+        Math.abs(164 + matchAbsTop - viewportEl.scrollTop - matchTopAfterSettle)
+      ).toBeLessThanOrEqual(10);
     } finally {
+      window.ResizeObserver = originalResizeObserver;
       vi.restoreAllMocks();
     }
   });
