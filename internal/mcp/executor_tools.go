@@ -85,16 +85,17 @@ func (e *CallExecutor) descriptorsFromToolsTracked(
 			descriptor, rawDescriptor, redacted, err = e.descriptorFromToolTracked(source, server, *tool, snapshot)
 		}
 		if err != nil {
+			name := mcpDiagnosticToolName(snapshot.MCPMetadataString(tool.Name))
 			validation, ok := errors.AsType[*toolspkg.ValidationError](err)
 			if !ok || (validation.Field != "mcp.tool" && validation.Reason != toolspkg.ReasonIDTooLong) {
 				return ToolDiscovery{}, nil, false, fmt.Errorf(
-					"mcp: normalize tool %s: %w", mcpDiagnosticToolName(tool.Name), err,
+					"mcp: normalize tool %s: %w", name, err,
 				)
 			}
 			skipped++
 			if len(examples) < maxDiscoveryDiagnosticExamples {
 				examples = append(examples, fmt.Sprintf(
-					"Entry %d (%s): %s", index+1, mcpDiagnosticToolName(tool.Name), validation.Detail,
+					"Entry %d (%s): %s", index+1, name, validation.Detail,
 				))
 			}
 			continue

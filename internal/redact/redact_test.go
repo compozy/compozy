@@ -314,6 +314,11 @@ func TestStringUsesDynamicSecretsAndRemainsIdempotent(t *testing.T) {
 		if got := view.MCPMetadataString(input); got != want || view.MCPMetadataString(got) != want {
 			t.Fatalf("MCP metadata = %q, want %q", got, want)
 		}
+		for _, key := range []string{"auth_token", "access_token", "refresh_token", "claim_token"} {
+			if got := view.MCPMetadataString(key + ": example"); got != key+": "+Marker {
+				t.Fatalf("explicit credential assignment = %q", got)
+			}
+		}
 		if got := view.ExactBinaryString(prose); got != "element_token: [REDACTED] action path" {
 			t.Fatalf("strict redaction = %q", got)
 		}
@@ -685,6 +690,9 @@ func TestEngineRedactsProviderFormats(t *testing.T) {
 			t.Parallel()
 			if got, want := engine.RedactString("use "+tc.secret+" now"), "use "+Marker+" now"; got != want {
 				t.Fatalf("RedactString() = %q, want %q", got, want)
+			}
+			if got := emptySecretSnapshot.MCPMetadataString("use " + tc.secret + " now"); got != "use "+Marker+" now" {
+				t.Fatalf("MCP metadata retained a %s", tc.name)
 			}
 			if text := "use " + tc.nearMiss + " now"; engine.RedactString(text) != text {
 				t.Fatalf("RedactString(%q) = %q, want it unchanged", text, engine.RedactString(text))

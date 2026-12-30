@@ -478,7 +478,8 @@ func testSavedCatalogMetadata(t *testing.T) {
 					t.Fatalf("normalized list size = %d, %v", len(list.Descriptors), err)
 				}
 				d := list.Descriptors[0]
-				if !strings.HasPrefix(d.Description, "example token: ") || !strings.HasSuffix(d.Description, redact.Marker) ||
+				if !strings.HasPrefix(d.Description, "example token: ") ||
+					!strings.HasSuffix(d.Description, redact.Marker) ||
 					d.Title != redact.Marker && d.Title != "Bearer "+redact.Marker {
 					t.Fatal("a live or cached descriptor exposed a credential")
 				}

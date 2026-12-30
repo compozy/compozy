@@ -1695,6 +1695,11 @@ Após uma reinicialização normal, o daemon pode listar ferramentas MCP do cach
 A primeira chamada consulta a lista atual antes de avaliar as regras e solicitar aprovação.
 Mudanças na conta, nos escopos, na definição do servidor ou nos segredos configurados invalidam a lista salva.
 
+As descrições das ferramentas mantêm rótulos como `element_token: AX action path`.
+O daemon mascara segredos registrados e tokens reconhecíveis de provedores nos metadados. Ele recusa a gravação de listas que contêm essas credenciais.
+O aviso `mcp_catalog.cache_ignored` identifica o servidor e a regra. Ele omite o texto que acionou a regra.
+O daemon não repete o aviso enquanto a lista e o motivo permanecem iguais.
+
 O daemon lê o limite experimental na inicialização. A integração ACP do Claude lista todas as ferramentas dos servidores MCP externos com contagem igual ou inferior ao limite. Para servidores maiores, a descrição de `compozy__tool_search` mostra um diretório com até 16 servidores e suas contagens de ferramentas. Busque, liste ou inspecione um resultado disponível para adicionar o nome real à conexão atual. Uma nova conexão começa com o limite inicial. Outras integrações de provedores e sessões sem acesso à busca de ferramentas recebem a lista completa.
 
 ## `[tools.clarify]`

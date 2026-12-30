@@ -161,7 +161,12 @@ func (c *SavedCatalogs) ignore(path, server, reason string, data []byte) {
 }
 
 // Only the tool list identifies a repeat. Each save generates a new salt and timestamp.
-func (c *SavedCatalogs) warn(path, server string, data []byte, snapshot *redact.SecretSnapshot, refusal catalogRefusal) {
+func (c *SavedCatalogs) warn(
+	path, server string,
+	data []byte,
+	snapshot *redact.SecretSnapshot,
+	refusal catalogRefusal,
+) {
 	var entry struct {
 		Identity catalogIdentity `json:"identity"`
 		Tools    json.RawMessage `json:"tools"`

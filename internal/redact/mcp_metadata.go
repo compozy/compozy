@@ -78,7 +78,10 @@ func (s *SecretSnapshot) mcpMetadata(value string) (string, string) {
 func replaceMCPAssignments(value string) string {
 	return replaceAtCandidates(value, assignmentPattern, nextAssignmentCandidate, func(match string) string {
 		if mcpTokenLabel.MatchString(match) {
-			return match
+			key, _, _ := strings.Cut(match, ":")
+			if !hasSensitiveKeyFragment(compactSensitiveKey(strings.TrimSpace(key))) {
+				return match
+			}
 		}
 		return redactAssignment(match)
 	})

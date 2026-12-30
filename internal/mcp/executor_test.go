@@ -2996,6 +2996,8 @@ func TestMCPToolListCache(t *testing.T) {
 			}}
 			if tc.related {
 				raw[0].Description = secret
+			} else {
+				raw[0].Description = "element_token: AX action path"
 			}
 			listing, err := executor.normalizeToolListing("fixture", source, resolved, protocolVersionModern, raw)
 			if err != nil || len(listing.Descriptors) != 1 {
@@ -3003,6 +3005,8 @@ func TestMCPToolListCache(t *testing.T) {
 			}
 			if got := listing.Descriptors[0].Description; strings.Contains(got, secret) {
 				t.Fatal("newly registered credential appears in a descriptor")
+			} else if !tc.related && got != raw[0].Description {
+				t.Fatalf("unrelated registration changed the description to %q", got)
 			}
 			if encodes != tc.wantCount {
 				t.Fatalf("schema encodes = %d, want %d", encodes, tc.wantCount)
@@ -4545,6 +4549,22 @@ func TestCallExecutorDescriptorFromToolPreservesPresentationMetadata(t *testing.
 				err,
 				descriptor.Source.RawToolName,
 			)
+		}
+	})
+
+	t.Run("Should omit a JWT from tool identity diagnostics", func(t *testing.T) {
+		t.Parallel()
+		const token = "eyJhbGciOiJIUzI1NiJ9.payload.sig"
+		executor := &CallExecutor{}
+		resolved := &ResolvedServer{Server: compozyconfig.MCPServer{Name: "fixture"}}
+		_, err := executor.descriptorsFromTools(
+			toolspkg.SourceRef{Kind: toolspkg.SourceMCP, Owner: "fixture"}, resolved, protocolVersionModern,
+			[]*mcpsdk.Tool{{Name: token, InputSchema: json.RawMessage(`{"type":"object"}`)}},
+			redact.RegisteredSecretSnapshot(),
+		)
+		requireReason(t, err, toolspkg.ReasonSecretMetadata)
+		if strings.Contains(err.Error(), token) || !strings.Contains(err.Error(), redact.Marker) {
+			t.Fatal("the tool identity diagnostic did not mask the JWT")
 		}
 	})
 
