@@ -134,9 +134,35 @@ export async function waitForSessionEventText(
 }
 
 /**
- * The open messages drawer. Inline mode portals into the session window; narrow viewports (<960 px)
- * render inside a Sheet portal on `document.body`, so `scope` accepts either the window or `page`.
+ * The open messages drawer content body. Inline mode portals into the session window; narrow
+ * viewports (<960 px) render inside a Sheet portal on `document.body`, so `scope` accepts either
+ * the window or `page`.
  */
 export function messagesDrawer(scope: Locator | Page): Locator {
   return scope.getByTestId("session-messages-drawer");
+}
+
+/**
+ * The resizable drawer dialog hosting the open messages content, including its header actions
+ * (`Previous mark`, `Next mark`, close). Keep scroll/list queries on `messagesDrawer`.
+ */
+export function messagesDrawerDialog(scope: Locator | Page): Locator {
+  const root = "page" in scope ? scope.page() : scope;
+  return scope.getByRole("dialog").filter({ has: root.getByTestId("session-messages-drawer") });
+}
+
+/**
+ * Selects drawer bubble(s) by direction matching `bodyText` inside their own `agent-message-body`,
+ * never matching a quoted preview inside `agent-message-question`.
+ */
+export function drawerBubbleByBody(
+  drawer: Locator,
+  direction: "in" | "out",
+  bodyText: string
+): Locator {
+  return drawer
+    .locator(`[data-testid="agent-message-bubble"][data-direction="${direction}"]`)
+    .filter({
+      has: drawer.page().getByTestId("agent-message-body").filter({ hasText: bodyText }),
+    });
 }
