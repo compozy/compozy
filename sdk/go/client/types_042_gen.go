@@ -7,6 +7,49 @@ import (
 	"time"
 )
 
+// Value is a daemon API value.
+type Value struct {
+	Value    json.RawMessage `json:"value,omitempty"`
+	VaultRef *string         `json:"vault_ref,omitzero"`
+}
+
+// VaultBrowserPolicy is a daemon API value.
+type VaultBrowserPolicy struct {
+	ProfileID      string   `json:"profile_id"`
+	WorkspaceID    string   `json:"workspace_id"`
+	Ref            string   `json:"ref"`
+	AllowedOrigins []string `json:"allowed_origins"`
+}
+
+// VaultSecretPayload is a daemon API value.
+type VaultSecretPayload struct {
+	Ref       string    `json:"ref"`
+	Namespace string    `json:"namespace"`
+	Kind      string    `json:"kind,omitempty"`
+	Present   bool      `json:"present"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// VaultSecretResponse is a daemon API value.
+type VaultSecretResponse struct {
+	Secret VaultSecretPayload `json:"secret"`
+}
+
+// VaultSecretsResponse is a daemon API value.
+type VaultSecretsResponse struct {
+	Secrets []VaultSecretPayload `json:"secrets"`
+}
+
+// VerdictPolicy is a daemon API value.
+type VerdictPolicy string
+
+// ViewBadge is a daemon API value.
+type ViewBadge struct {
+	Label string `json:"label"`
+	Tone  string `json:"tone"`
+}
+
 // ViewChrome is a daemon API value.
 type ViewChrome struct {
 	IsLoading   bool        `json:"is_loading,omitempty"`
@@ -403,47 +446,3 @@ type WindowManagerWindow struct {
 
 // WindowmanagerClientID is a daemon API value.
 type WindowmanagerClientID string
-
-// WindowmanagerNodeID is a daemon API value.
-type WindowmanagerNodeID string
-
-// WindowmanagerWorkspaceID is a daemon API value.
-type WindowmanagerWorkspaceID string
-
-// WorkCandidate is a daemon API value.
-type WorkCandidate struct {
-	Repository     string `json:"repository"`
-	HeadRepository string `json:"head_repository,omitempty"`
-	Branch         string `json:"branch"`
-	PRNumber       int    `json:"pr_number,omitempty"`
-	Title          string `json:"title,omitempty"`
-	URL            string `json:"url,omitempty"`
-	State          string `json:"state,omitempty"`
-}
-
-// WorkCandidates is a daemon API value.
-type WorkCandidates struct {
-	Items               []WorkCandidate `json:"items"`
-	HasMore             bool            `json:"has_more"`
-	SupportsPRDiscovery bool            `json:"supports_pr_discovery"`
-	Repository          string          `json:"repository,omitempty"`
-}
-
-// WorkSignal is a daemon API value.
-type WorkSignal struct {
-	HeldReason     string         `json:"held_reason,omitempty"`
-	HeldInstanceID string         `json:"held_instance_id,omitempty"`
-	Kind           WorkSignalKind `json:"kind"`
-	Since          time.Time      `json:"since"`
-	Ref            string         `json:"ref,omitempty"`
-}
-
-// WorkSignalKind is a daemon API value.
-type WorkSignalKind string
-
-// WorkspaceArchiveBlocker is a daemon API value.
-type WorkspaceArchiveBlocker struct {
-	Kind string `json:"kind"`
-	ID   string `json:"id"`
-	Name string `json:"name"`
-}

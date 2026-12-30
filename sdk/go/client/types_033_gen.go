@@ -4,6 +4,41 @@ package client
 
 import "time"
 
+// SessionSkillInvocationPayload is a daemon API value.
+type SessionSkillInvocationPayload struct {
+	CommandID string               `json:"command_id"`
+	Token     string               `json:"token"`
+	Name      string               `json:"name"`
+	Source    SessionCommandSource `json:"source"`
+	Start     int                  `json:"start"`
+	End       int                  `json:"end"`
+}
+
+// SessionSoulRefreshRequest is a daemon API value.
+type SessionSoulRefreshRequest struct {
+	ExpectedDigest string `json:"expected_digest"`
+	IdempotencyKey string `json:"idempotency_key,omitempty"`
+}
+
+// SessionSpec is a daemon API value.
+type SessionSpec struct {
+	Handle   string `json:"handle,omitempty"`
+	Isolated bool   `json:"isolated,omitzero"`
+	Mode     string `json:"mode,omitempty"`
+}
+
+// SessionStartedBy is a daemon API value.
+type SessionStartedBy struct {
+	Kind         string `json:"kind,omitempty"`
+	Hidden       bool   `json:"hidden,omitempty"`
+	ComputerID   string `json:"computer_id,omitempty"`
+	ComputerName string `json:"computer_name,omitempty"`
+	SessionID    string `json:"session_id,omitempty"`
+	WorkspaceID  string `json:"workspace_id,omitempty"`
+	ProfileID    string `json:"profile_id,omitempty"`
+	Title        string `json:"title,omitempty"`
+}
+
 // SessionState is a daemon API value.
 type SessionState string
 
@@ -399,50 +434,3 @@ type SettingsBackgroundRolePayload struct {
 	Model           string `json:"model"`
 	ReasoningEffort string `json:"reasoning_effort"`
 }
-
-// SettingsBrowserPayload is a daemon API value.
-type SettingsBrowserPayload struct {
-	IdleTabTimeout       *string                      `json:"idle_tab_timeout,omitempty"`
-	FinishedTabTimeout   *string                      `json:"finished_tab_timeout,omitempty"`
-	HumanControlTimeout  *string                      `json:"human_control_timeout,omitempty"`
-	DefaultRuntime       string                       `json:"default_runtime"`
-	LinkTarget           string                       `json:"link_target"`
-	TerminalOpen         bool                         `json:"terminal_open"`
-	SearchEngine         string                       `json:"search_engine"`
-	CustomSearchURL      string                       `json:"custom_search_url"`
-	DefaultViewport      string                       `json:"default_viewport"`
-	DefaultZoom          float64                      `json:"default_zoom"`
-	DefaultAppearance    string                       `json:"default_appearance"`
-	JournalRetentionDays int                          `json:"journal_retention_days"`
-	CookieImportEnabled  bool                         `json:"cookie_import_enabled"`
-	Remote               SettingsBrowserRemotePayload `json:"remote"`
-}
-
-// SettingsBrowserRemotePayload is a daemon API value.
-type SettingsBrowserRemotePayload struct {
-	Enabled    bool `json:"enabled"`
-	MaxFPS     int  `json:"max_fps"`
-	MaxQuality int  `json:"max_quality"`
-	MaxWidth   int  `json:"max_width"`
-}
-
-// SettingsBusyInputPayload is a daemon API value.
-type SettingsBusyInputPayload struct {
-	DefaultMode string `json:"default_mode"`
-}
-
-// SettingsCmdPaletteResponse is a daemon API value.
-type SettingsCmdPaletteResponse struct {
-	Section              SettingsSectionName        `json:"section"`
-	Scope                SettingsLayeredScopeKind   `json:"scope"`
-	Revision             string                     `json:"revision,omitempty"`
-	WorkspaceID          string                     `json:"workspace_id,omitempty"`
-	Profile              string                     `json:"profile,omitempty"`
-	AvailableScopes      []SettingsLayeredScopeKind `json:"available_scopes"`
-	FallbackAgentEnabled bool                       `json:"fallback_agent_enabled"`
-	Personalization      bool                       `json:"personalization"`
-	Aliases              map[string]string          `json:"aliases"`
-}
-
-// SettingsCollectionName is a daemon API value.
-type SettingsCollectionName string

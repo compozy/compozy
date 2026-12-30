@@ -4,6 +4,40 @@ package client
 
 import "time"
 
+// SessionLabelPage is a daemon API value.
+type SessionLabelPage struct {
+	Limit      int    `json:"limit"`
+	HasMore    bool   `json:"has_more"`
+	NextCursor string `json:"next_cursor,omitzero"`
+}
+
+// SessionLabelResult is a daemon API value.
+type SessionLabelResult struct {
+	Revision  string             `json:"revision"`
+	Label     *SessionLabel      `json:"label,omitzero"`
+	Group     *SessionLabelGroup `json:"group,omitzero"`
+	LabelIDs  []string           `json:"label_ids,omitzero"`
+	GroupIDs  []string           `json:"group_ids,omitzero"`
+	Ungrouped *int               `json:"ungrouped,omitzero"`
+}
+
+// SessionLabelSortKey is a daemon API value.
+type SessionLabelSortKey struct {
+	RootID    string    `json:"root_id"`
+	CreatedAt time.Time `json:"created_at"`
+	ValueID   *string   `json:"value_id"`
+	Archived  bool      `json:"archived"`
+	Position  *int      `json:"position"`
+}
+
+// SessionLaterPayload is a daemon API value.
+type SessionLaterPayload struct {
+	ParkedAt        time.Time  `json:"parked_at"`
+	Reason          string     `json:"reason,omitempty"`
+	ReturnAt        *time.Time `json:"return_at,omitempty"`
+	PendingMessages int        `json:"pending_messages"`
+}
+
 // SessionLineagePayload is a daemon API value.
 type SessionLineagePayload struct {
 	ParentSessionID  string                       `json:"parent_session_id,omitempty"`
@@ -407,39 +441,4 @@ type SessionProcessResult struct {
 	StartedAt time.Time             `json:"started_at"`
 	Outcome   SessionProcessOutcome `json:"outcome"`
 	Error     string                `json:"error,omitempty"`
-}
-
-// SessionProcessSummaryPayload is a daemon API value.
-type SessionProcessSummaryPayload struct {
-	Supported  bool  `json:"supported"`
-	Background int   `json:"background"`
-	Terminals  int   `json:"terminals"`
-	Total      int   `json:"total"`
-	Ports      []int `json:"ports"`
-	Trees      int   `json:"trees,omitempty"`
-}
-
-// SessionProcessTarget is a daemon API value.
-type SessionProcessTarget struct {
-	PID       int       `json:"pid"`
-	StartedAt time.Time `json:"started_at"`
-}
-
-// SessionProcessTreePayload is a daemon API value.
-type SessionProcessTreePayload struct {
-	ID       string                 `json:"id"`
-	Kind     SessionProcessKind     `json:"kind"`
-	Root     SessionProcessTarget   `json:"root"`
-	Lead     SessionProcessTarget   `json:"lead"`
-	Wrappers []SessionProcessTarget `json:"wrappers"`
-	Members  []SessionProcessTarget `json:"members"`
-	Ports    []int                  `json:"ports"`
-}
-
-// SessionProcessesResponse is a daemon API value.
-type SessionProcessesResponse struct {
-	Supported bool                        `json:"supported"`
-	ScannedAt time.Time                   `json:"scanned_at"`
-	Items     []SessionProcessPayload     `json:"items"`
-	Trees     []SessionProcessTreePayload `json:"trees,omitempty"`
 }

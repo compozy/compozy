@@ -7,6 +7,50 @@ import (
 	"time"
 )
 
+// RetryStrategy is a daemon API value.
+type RetryStrategy string
+
+// ReviewDecision is a daemon API value.
+type ReviewDecision string
+
+// ReviewSpec is a daemon API value.
+type ReviewSpec struct {
+	Decisions  []ReviewDecision `json:"decisions,omitempty"`
+	When       string           `json:"when,omitempty"`
+	Prompt     string           `json:"prompt,omitempty"`
+	Responders *ResponderSpec   `json:"responders,omitzero"`
+	OnReject   *RejectPolicy    `json:"on_reject,omitzero"`
+	Expires    *WaitExpiry      `json:"expires,omitzero"`
+}
+
+// Revision is a daemon API value.
+type Revision uint64
+
+// RiskClass is a daemon API value.
+type RiskClass string
+
+// RoleDiagnostic is a daemon API value.
+type RoleDiagnostic struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	Agent   string `json:"agent,omitempty"`
+}
+
+// RoleFallbackStatus is a daemon API value.
+type RoleFallbackStatus struct {
+	SessionEnv         map[string]SessionEnvBindingPayload `json:"session_env,omitempty"`
+	Provider           string                              `json:"provider"`
+	Model              string                              `json:"model"`
+	ReasoningEffort    string                              `json:"reasoning_effort,omitempty"`
+	Speed              Speed                               `json:"speed,omitempty"`
+	ACPOptions         []AgentACPOptionSelection           `json:"acp_options,omitempty"`
+	Command            string                              `json:"command,omitempty"`
+	CommandFingerprint string                              `json:"command_fingerprint,omitempty"`
+}
+
+// RoleResolutionMode is a daemon API value.
+type RoleResolutionMode string
+
 // RoleStatus is a daemon API value.
 type RoleStatus struct {
 	Role            string                    `json:"role"`
@@ -73,7 +117,7 @@ type RosterNode struct {
 type RosterPage struct {
 	RunID         RunID          `json:"run_id"`
 	LoopName      string         `json:"loop_name"`
-	RunStatus     Status         `json:"run_status"`
+	RunStatus     LoopStatus     `json:"run_status"`
 	Nodes         []RosterNode   `json:"nodes"`
 	FanoutRollups []FanoutRollup `json:"fanout_rollups"`
 	NextCursor    string         `json:"next_cursor,omitempty"`
@@ -161,14 +205,14 @@ type RunLoopResponse struct {
 
 // RunOutcome is a daemon API value.
 type RunOutcome struct {
-	Status     Status    `json:"status"`
-	Cause      string    `json:"cause"`
-	ActorKind  string    `json:"actor_kind,omitempty"`
-	ActorRef   string    `json:"actor_ref,omitempty"`
-	ReasonCode string    `json:"reason_code,omitempty"`
-	NodeID     NodeID    `json:"node_id,omitempty"`
-	Message    string    `json:"message,omitempty"`
-	At         time.Time `json:"at"`
+	Status     LoopStatus `json:"status"`
+	Cause      string     `json:"cause"`
+	ActorKind  string     `json:"actor_kind,omitempty"`
+	ActorRef   string     `json:"actor_ref,omitempty"`
+	ReasonCode string     `json:"reason_code,omitempty"`
+	NodeID     NodeID     `json:"node_id,omitempty"`
+	Message    string     `json:"message,omitempty"`
+	At         time.Time  `json:"at"`
 }
 
 // RunPayload is a daemon API value.
@@ -400,49 +444,4 @@ type SchedulerCountersPayload struct {
 type SchedulerDrainRequest struct {
 	Reason         string `json:"reason,omitempty"`
 	TimeoutSeconds *int64 `json:"timeout_seconds,omitzero"`
-}
-
-// SchedulerDrainResponse is a daemon API value.
-type SchedulerDrainResponse struct {
-	Scheduler       SchedulerStatusPayload `json:"scheduler"`
-	Completed       bool                   `json:"completed"`
-	TimedOut        bool                   `json:"timed_out,omitzero"`
-	RemainingClaims int                    `json:"remaining_claims"`
-	StartedAt       time.Time              `json:"started_at"`
-	CompletedAt     time.Time              `json:"completed_at"`
-}
-
-// SchedulerPauseHealthPayload is a daemon API value.
-type SchedulerPauseHealthPayload struct {
-	Paused    bool       `json:"paused"`
-	PausedBy  string     `json:"paused_by,omitempty"`
-	PausedAt  *time.Time `json:"paused_at,omitempty"`
-	Reason    string     `json:"reason,omitempty"`
-	UpdatedAt *time.Time `json:"updated_at,omitempty"`
-}
-
-// SchedulerPauseRequest is a daemon API value.
-type SchedulerPauseRequest struct {
-	Reason string `json:"reason,omitempty"`
-}
-
-// SchedulerResumeRequest is a daemon API value.
-type SchedulerResumeRequest struct {
-	Reason string `json:"reason,omitempty"`
-}
-
-// SchedulerSkipReason is a daemon API value.
-type SchedulerSkipReason string
-
-// SchedulerStatusPayload is a daemon API value.
-type SchedulerStatusPayload struct {
-	Counters               *SchedulerCountersPayload `json:"counters,omitzero"`
-	Paused                 bool                      `json:"paused"`
-	PausedBy               string                    `json:"paused_by,omitempty"`
-	PausedAt               *time.Time                `json:"paused_at,omitempty"`
-	PausedReason           string                    `json:"paused_reason,omitempty"`
-	ActiveClaimCount       int                       `json:"active_claim_count"`
-	QueuedRunCount         int                       `json:"queued_run_count"`
-	NeedsAttentionRunCount int                       `json:"needs_attention_run_count"`
-	AsOf                   time.Time                 `json:"as_of"`
 }

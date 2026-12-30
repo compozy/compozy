@@ -7,6 +7,19 @@ import (
 	"time"
 )
 
+// ManagedExtensionUpdatePayload is a daemon API value.
+type ManagedExtensionUpdatePayload struct {
+	Name           string           `json:"name"`
+	Slug           string           `json:"slug"`
+	Registry       string           `json:"registry"`
+	CurrentVersion string           `json:"current_version,omitempty"`
+	LatestVersion  string           `json:"latest_version,omitempty"`
+	Path           string           `json:"path"`
+	Status         string           `json:"status"`
+	Warnings       []DiagnosticItem `json:"warnings,omitempty"`
+	Error          *DiagnosticItem  `json:"error,omitzero"`
+}
+
 // MarketplaceCategoryCount is a daemon API value.
 type MarketplaceCategoryCount struct {
 	ID    string `json:"id"`
@@ -433,12 +446,3 @@ type ModelCatalogSourceStatusPayload struct {
 
 // ModelScope is a daemon API value.
 type ModelScope string
-
-// MoveActivationReceipt is a daemon API value.
-type MoveActivationReceipt struct {
-	MoveID                string `json:"move_id"`
-	ComputerID            string `json:"computer_id"`
-	SessionID             string `json:"session_id"`
-	Attempt               int64  `json:"attempt"`
-	PreparedReceiptDigest string `json:"prepared_receipt_digest"`
-}

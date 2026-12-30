@@ -104,6 +104,7 @@ type Server struct {
 	credentials           *credential.Engine
 	credentialSources     credential.Connections
 	moveCoordinator       *sessionmove.Coordinator
+	providerProxy         core.ProviderProxyService
 	providerUsage         core.ProviderUsageService
 	providerAdapters      core.ProviderAdapterService
 	marketplaceCatalog    core.MarketplaceCatalogService

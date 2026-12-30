@@ -109,6 +109,7 @@ const (
 	CodeProviderDefaultDisableRejected = diagnosticcontract.CodeProviderDefaultDisableRejected
 	CodeProviderDisabled               = diagnosticcontract.CodeProviderDisabled
 	CodeProviderLoginRequiresLocalTTY  = diagnosticcontract.CodeProviderLoginRequiresLocalTTY
+	CodeProviderProxyStatus            = diagnosticcontract.CodeProviderProxyStatus
 	CodeProviderAuthenticated          = diagnosticcontract.CodeProviderAuthenticated
 	CodeProviderNotAuthenticated       = diagnosticcontract.CodeProviderNotAuthenticated
 	CodeProviderNotInstalled           = diagnosticcontract.CodeProviderNotInstalled

@@ -1,0 +1,45 @@
+---
+title: "compozy provider proxy"
+description: "Gerenciar o proxy dos providers (experimental)"
+---
+
+## compozy provider proxy
+
+Gerenciar o proxy dos providers (experimental)
+
+### Opções
+
+```
+  -h, --help   ajuda para proxy
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                                  | Descrição                                   |
+| ------------------------------------------------------------------------ | ------------------------------------------- |
+| [compozy provider proxy check](/docs/cli/provider/proxy/check)           | Verificar o proxy dos providers             |
+| [compozy provider proxy connect](/docs/cli/provider/proxy/connect)       | Verificar e salvar o proxy dos providers    |
+| [compozy provider proxy disconnect](/docs/cli/provider/proxy/disconnect) | Excluir a conexão com o proxy dos providers |
+| [compozy provider proxy off](/docs/cli/provider/proxy/off)               | Desativar o proxy dos providers             |
+| [compozy provider proxy on](/docs/cli/provider/proxy/on)                 | Ativar o proxy dos providers                |
+| [compozy provider proxy status](/docs/cli/provider/proxy/status)         | Mostrar o estado do proxy dos providers     |

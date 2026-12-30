@@ -63,6 +63,7 @@ func udsCoreHandlerConfig(cfg *handlerConfig) *core.BaseHandlerConfig {
 		ModelCatalog:                 cfg.modelCatalog,
 		Account:                      cfg.account,
 		Remote:                       cfg.remote,
+		ProviderProxy:                cfg.providerProxy,
 		ProviderUsage:                cfg.providerUsage,
 		ProviderAdapters:             cfg.providerAdapters,
 		MarketplaceCatalog:           cfg.marketplaceCatalog,

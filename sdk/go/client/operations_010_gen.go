@@ -10,6 +10,11 @@ import (
 	"strings"
 )
 
+// CompletePeerComputerMoveParams carries the path, query, and header parameters.
+type CompletePeerComputerMoveParams struct {
+	MoveID string `url:"move_id"`
+}
+
 // CompletePeerComputerMove Computer move peer operation. Required scopes: sessions:operate, files:write Experimental: pin the exact SDK version.
 func (c *Client) CompletePeerComputerMove(ctx context.Context, params CompletePeerComputerMoveParams, body CompleteRequest) (*AbortPeerComputerMoveResponse, error) {
 	path := "/api/session-moves/peer/{move_id}/complete"
@@ -48,6 +53,16 @@ func (c *Client) ConfirmCredentialApprover(ctx context.Context, params ConfirmCr
 	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
 	var out CredentialApproverResponse
 	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ConnectProviderProxy Check and save the provider proxy (experimental) Experimental: pin the exact SDK version.
+func (c *Client) ConnectProviderProxy(ctx context.Context, body ConnectRequest) (*Status, error) {
+	path := "/api/provider-proxy"
+	var out Status
+	if err := c.doContent(ctx, "PUT", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -426,19 +441,4 @@ func (c *Client) CreateToolApproval(ctx context.Context, params CreateToolApprov
 		return nil, err
 	}
 	return &out, nil
-}
-
-// CreateWorkspace Register a workspace
-func (c *Client) CreateWorkspace(ctx context.Context, body CreateWorkspaceRequest) (*WorkspaceResponse, error) {
-	path := "/api/workspaces"
-	var out WorkspaceResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CreateWorkspaceFolderParams carries the path, query, and header parameters.
-type CreateWorkspaceFolderParams struct {
-	Profile *string `url:"profile"`
 }

@@ -1,0 +1,199 @@
+package providerproxy
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"maps"
+	"time"
+
+	"github.com/compozy/compozy/internal/config"
+)
+
+type PoolStatus string
+
+const (
+	Open      PoolStatus = "open"
+	Waiting   PoolStatus = "waiting"
+	Unknown   PoolStatus = "unknown"
+	NoAccount PoolStatus = "no_account"
+)
+
+type Pool struct {
+	Status    PoolStatus `json:"state"`
+	Total     int        `json:"accounts_total"`
+	Available int        `json:"accounts_available"`
+	ReopensAt *time.Time `json:"reopens_at"`
+}
+
+type AccountState string
+type Account struct {
+	ID                          string
+	Family                      string
+	Label                       string `json:"-" yaml:"-" toml:"-"`
+	Plan                        string `json:"-" yaml:"-" toml:"-"`
+	State                       AccountState
+	Blocks                      []Block `json:"-" yaml:"-" toml:"-"`
+	AvailableAt                 *time.Time
+	authIndex, upstreamID, name string
+}
+
+func (a Account) Format(w fmt.State, _ rune) { _, _ = fmt.Fprint(w, a.ID) }
+func (a Account) LogValue() slog.Value       { return slog.StringValue(a.ID) }
+
+type Block struct {
+	Model   string
+	Quota   bool
+	RetryAt *time.Time
+}
+
+func ComputePool(accounts []Account, family, model string, now time.Time) Pool {
+	p := Pool{Status: NoAccount}
+	mixed := false
+	var first *time.Time
+	for _, a := range accounts {
+		if a.Family != family || a.State == "off" || a.State == "needs_sign_in" {
+			continue
+		}
+		p.Total++
+		blocked := false
+		for _, b := range a.Blocks {
+			if b.Model != "" && b.Model != model {
+				continue
+			}
+			if !b.Quota && b.RetryAt != nil && !b.RetryAt.After(now) {
+				continue
+			}
+			blocked = true
+			if !b.Quota {
+				mixed = true
+			}
+			if b.RetryAt != nil && b.RetryAt.After(now) && (first == nil || b.RetryAt.Before(*first)) {
+				t := *b.RetryAt
+				first = &t
+			}
+		}
+		if !blocked {
+			p.Available++
+		}
+	}
+	switch {
+	case p.Available > 0:
+		p.Status = Open
+	case mixed:
+		p.Status = Unknown
+	case p.Total > 0:
+		p.Status = Waiting
+		p.ReopensAt = first
+	}
+	return p
+}
+
+type Route struct {
+	ID, ACPProviderID, APIType, BaseURL string
+	headers                             map[string]string
+}
+
+func (r Route) Format(w fmt.State, _ rune)   { _, _ = fmt.Fprint(w, r.ID) }
+func (r Route) LogValue() slog.Value         { return slog.StringValue(r.ID) }
+func (r Route) MarshalJSON() ([]byte, error) { type public Route; return json.Marshal(public(r)) }
+func (r Route) Headers() map[string]string   { return maps.Clone(r.headers) }
+func (r Route) Identity() string             { return r.ID }
+
+type Status struct {
+	Enabled          bool             `json:"enabled"`
+	Kind             string           `json:"kind"`
+	BaseURL          string           `json:"base_url,omitempty"`
+	State            string           `json:"state"`
+	Version          string           `json:"version"`
+	CheckedAt        *time.Time       `json:"checked_at"`
+	HasClientKey     bool             `json:"has_client_key"`
+	HasManagementKey bool             `json:"has_management_key"`
+	Recheck          RecheckStatus    `json:"recheck"`
+	ResumeSessions   bool             `json:"resume_sessions"`
+	Warnings         []string         `json:"warnings"`
+	Providers        []ProviderStatus `json:"providers"`
+	Error            *Problem         `json:"error"`
+}
+
+type RecheckStatus struct {
+	Enabled   bool `json:"enabled"`
+	Available bool `json:"available"`
+}
+
+type ProviderStatus struct {
+	ProviderID      string `json:"provider_id"`
+	Route           string `json:"route"`
+	ActiveRoute     string `json:"active_route"`
+	Pool            Pool   `json:"pool"`
+	CommandOverride bool   `json:"command_override"`
+}
+
+type Problem struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	Action  string `json:"action"`
+}
+
+func (p Problem) Error() string { return p.Message }
+func Failure(state, address string) *Problem {
+	p := &Problem{}
+	switch state {
+	case "address_not_allowed":
+		p.Code = "provider_proxy_address_not_allowed"
+		p.Message = "Use https, or http to an address on this computer or your private network."
+		p.Action = "Correct the address."
+	case "client_key_refused":
+		p.Code = "provider_proxy_client_key_refused"
+		p.Message = "The provider proxy refused the client key."
+		p.Action = "Run compozy provider proxy connect with a valid key."
+	case "management_key_refused":
+		p.Code = "provider_proxy_management_key_refused"
+		p.Message = "The provider proxy refused the management key. CompozyOS will not try again until you change it."
+		p.Action = "Enter the key again."
+	case "update_required":
+		p.Code = "provider_proxy_update_required"
+		p.Message = "This CLIProxyAPI version has no v8 management API."
+		p.Action = "Update CLIProxyAPI."
+	case "operator_only":
+		p.Code = "provider_proxy_operator_only"
+		p.Message = "Only the operator can change the provider proxy."
+		p.Action = "Ask the operator."
+	case "provider_unsupported":
+		p.Code = "provider_proxy_provider_unsupported"
+		p.Message = "This provider cannot use the provider proxy."
+		p.Action = "Remove it from provider_proxy.providers."
+	default:
+		p.Code = "provider_proxy_unreachable"
+		p.Message = "The provider proxy does not answer."
+		if _, valid := config.ProviderProxyOrigin(address); valid {
+			p.Message = "The provider proxy at " + address + " does not answer."
+		}
+		p.Action = "Start the proxy, or run compozy provider proxy off."
+	}
+	return p
+}
+
+type ServerInfo struct {
+	Version  string
+	Recheck  bool
+	Owners   map[string]string
+	Accounts []Account
+}
+
+type UpstreamResponse struct {
+	StatusCode int    `json:"status_code"`
+	Body       string `json:"-" yaml:"-" toml:"-"`
+}
+
+func (u UpstreamResponse) LogValue() slog.Value       { return slog.IntValue(u.StatusCode) }
+func (u UpstreamResponse) Format(w fmt.State, _ rune) { _, _ = fmt.Fprint(w, u.StatusCode) }
+
+type Client interface {
+	Check(context.Context) (ServerInfo, error)
+	Accounts(context.Context) ([]Account, error)
+	ModelOwners(context.Context) (map[string]string, error)
+	ReadUsage(context.Context, Account) (UpstreamResponse, error)
+	Verify(context.Context, Account) error
+}

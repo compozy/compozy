@@ -131,6 +131,7 @@ const (
 	CodeProviderDefaultDisableRejected     = "provider_default_disable_rejected"
 	CodeProviderDisabled                   = "provider_disabled"
 	CodeProviderLoginRequiresLocalTTY      = "provider_login_requires_local_tty"
+	CodeProviderProxyStatus                = "provider_proxy_status"
 	CodeProviderAuthenticated              = "provider_authenticated"
 	CodeProviderNotAuthenticated           = "provider_not_authenticated"
 	CodeProviderNotInstalled               = "provider_not_installed"
@@ -314,6 +315,7 @@ var diagnosticCodeSpecs = []DiagnosticCodeSpec{
 	{Code: CodeProviderDefaultDisableRejected, Category: CategoryProvider},
 	{Code: CodeProviderDisabled, Category: CategoryProvider},
 	{Code: CodeProviderLoginRequiresLocalTTY, Category: CategoryProvider},
+	{Code: CodeProviderProxyStatus, Category: CategoryProvider},
 	{Code: CodeProviderAuthenticated, Category: CategoryProvider},
 	{Code: CodeProviderNotAuthenticated, Category: CategoryProvider},
 	{Code: CodeProviderNotInstalled, Category: CategoryProvider},

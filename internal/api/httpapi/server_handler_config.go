@@ -64,6 +64,7 @@ func (s *Server) handlerDependencies() handlerConfig {
 		credentials:           s.credentials,
 		credentialSources:     s.credentialSources,
 		moveCoordinator:       s.moveCoordinator,
+		providerProxy:         s.providerProxy,
 		providerUsage:         s.providerUsage,
 		providerAdapters:      s.providerAdapters,
 		marketplaceCatalog:    s.marketplaceCatalog,

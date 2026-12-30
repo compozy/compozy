@@ -15,6 +15,11 @@ func (r *providerUsageRuntime) startProfileWorker(logger *slog.Logger) {
 	r.profileDone = make(chan struct{})
 	go func() {
 		defer close(r.profileDone)
+		if r.proxy != nil {
+			done := make(chan struct{})
+			go func() { defer close(done); r.proxy.Run(ctx) }()
+			defer func() { <-done }()
+		}
 		for {
 			select {
 			case <-ctx.Done():

@@ -305,6 +305,7 @@ func expectedNativeEntries() map[string]toolmeta.Entry {
 		"compozy__provider_adapter_status":       expectedNativeEntry("Reading", " ", false, "🤖", "auto"),
 		"compozy__provider_adapter_manage":       expectedNativeEntry("Updating", " ", false, "🤖", "auto"),
 		"compozy__provider_models_curate":        expectedNativeEntry("Curating", " ", false, "🤖", "auto"),
+		"compozy__provider_proxy_status":         expectedNativeEntry("Reading", " ", false, "🤖", "auto"),
 		"compozy__provider_usage_list":           expectedNativeEntry("Reading", " ", false, "🤖", "auto"),
 		"compozy__provider_usage_refresh":        expectedNativeEntry("Refreshing", " ", false, "🤖", "auto"),
 		"compozy__provider_models_list":          expectedNativeEntry("Reading", " ", false, "🤖", "auto"),

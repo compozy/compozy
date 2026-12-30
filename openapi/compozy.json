@@ -36866,6 +36866,245 @@
         ],
         "type": "object"
       },
+      "ProviderProxyConnectRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "base_url": {
+            "type": "string"
+          },
+          "client_key": {
+            "type": "string",
+            "writeOnly": true
+          },
+          "keys_from_vault": {
+            "type": "boolean"
+          },
+          "management_key": {
+            "type": "string",
+            "writeOnly": true
+          },
+          "providers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "base_url"
+        ],
+        "type": "object"
+      },
+      "ProviderProxyPatch": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "nullable": true,
+            "type": "boolean"
+          },
+          "providers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "recheck_accounts": {
+            "nullable": true,
+            "type": "boolean"
+          },
+          "resume_sessions": {
+            "nullable": true,
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "ProviderProxyPool": {
+        "properties": {
+          "accounts_available": {
+            "type": "integer"
+          },
+          "accounts_total": {
+            "type": "integer"
+          },
+          "reopens_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "open",
+              "waiting",
+              "no_account",
+              "unknown"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "accounts_available",
+          "accounts_total",
+          "reopens_at",
+          "state"
+        ],
+        "type": "object"
+      },
+      "ProviderProxyProblem": {
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
+      "ProviderProxyProviderStatus": {
+        "properties": {
+          "active_route": {
+            "enum": [
+              "proxy",
+              "direct",
+              "custom_command"
+            ],
+            "type": "string"
+          },
+          "command_override": {
+            "type": "boolean"
+          },
+          "pool": {
+            "$ref": "#/components/schemas/ProviderProxyPool"
+          },
+          "provider_id": {
+            "type": "string"
+          },
+          "route": {
+            "enum": [
+              "automatic",
+              "direct"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "active_route",
+          "command_override",
+          "pool",
+          "provider_id",
+          "route"
+        ],
+        "type": "object"
+      },
+      "ProviderProxyRecheckStatus": {
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "available",
+          "enabled"
+        ],
+        "type": "object"
+      },
+      "ProviderProxyStatus": {
+        "properties": {
+          "base_url": {
+            "type": "string"
+          },
+          "checked_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProviderProxyProblem"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "has_client_key": {
+            "type": "boolean"
+          },
+          "has_management_key": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderProxyProviderStatus"
+            },
+            "type": "array"
+          },
+          "recheck": {
+            "$ref": "#/components/schemas/ProviderProxyRecheckStatus"
+          },
+          "resume_sessions": {
+            "type": "boolean"
+          },
+          "state": {
+            "enum": [
+              "off",
+              "checking",
+              "connected",
+              "unreachable",
+              "client_key_refused",
+              "management_key_refused",
+              "update_required"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "checked_at",
+          "enabled",
+          "error",
+          "has_client_key",
+          "has_management_key",
+          "kind",
+          "providers",
+          "recheck",
+          "resume_sessions",
+          "state",
+          "version",
+          "warnings"
+        ],
+        "type": "object"
+      },
       "ProviderStatusPayload": {
         "properties": {
           "code": {
@@ -104135,6 +104374,357 @@
           "http",
           "uds"
         ]
+      }
+    },
+    "/api/provider-proxy": {
+      "delete": {
+        "operationId": "disconnectProviderProxy",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderProxyStatus"
+                }
+              }
+            },
+            "description": "Provider proxy state"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid connection"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Operator required"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Cannot save the connection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Delete the provider proxy connection (experimental)",
+        "tags": [
+          "providers"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ],
+        "x-stability": "experimental"
+      },
+      "get": {
+        "operationId": "getProviderProxy",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderProxyStatus"
+                }
+              }
+            },
+            "description": "Provider proxy state"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid connection"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Operator required"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Cannot save the connection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Read the provider proxy state (experimental)",
+        "tags": [
+          "providers"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ],
+        "x-stability": "experimental"
+      },
+      "patch": {
+        "operationId": "updateProviderProxy",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderProxyPatch"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderProxyStatus"
+                }
+              }
+            },
+            "description": "Provider proxy state"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid connection"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Operator required"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Cannot save the connection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Change the provider proxy settings (experimental)",
+        "tags": [
+          "providers"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ],
+        "x-stability": "experimental"
+      },
+      "put": {
+        "operationId": "connectProviderProxy",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderProxyConnectRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderProxyStatus"
+                }
+              }
+            },
+            "description": "Provider proxy state"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid connection"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Operator required"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Cannot save the connection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Check and save the provider proxy (experimental)",
+        "tags": [
+          "providers"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ],
+        "x-stability": "experimental"
+      }
+    },
+    "/api/provider-proxy/check": {
+      "post": {
+        "operationId": "checkProviderProxy",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderProxyStatus"
+                }
+              }
+            },
+            "description": "Provider proxy state"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid connection"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Operator required"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Cannot save the connection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Check the provider proxy (experimental)",
+        "tags": [
+          "providers"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ],
+        "x-stability": "experimental"
       }
     },
     "/api/provider-usage": {

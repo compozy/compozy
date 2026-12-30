@@ -207,7 +207,7 @@ type BoardColumn string
 // Briefing is a daemon API value.
 type Briefing struct {
 	RunID     RunID         `json:"run_id"`
-	Status    Status        `json:"status"`
+	Status    LoopStatus    `json:"status"`
 	Tone      BriefingTone  `json:"tone"`
 	Headline  string        `json:"headline"`
 	Detail    string        `json:"detail,omitempty"`

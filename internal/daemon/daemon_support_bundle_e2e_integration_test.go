@@ -4,17 +4,22 @@ package daemon
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/agentidentity"
 	compozycontract "github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/providerproxy"
+	"github.com/compozy/compozy/internal/providerproxy/proxytest"
 	"github.com/compozy/compozy/internal/support"
 	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
 )
@@ -178,4 +183,134 @@ func readSupportBundleE2EManifest(t *testing.T, path string) support.Manifest {
 	}
 	t.Fatalf("support bundle %q is missing manifest.json", path)
 	return support.Manifest{}
+}
+
+func TestProviderProxyTransportAndPrivacy(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+	h := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{HomePaths: e2etest.NewHomePaths(t)})
+	upstream := proxytest.New(t)
+	const path = "/api/provider-proxy"
+	input := providerproxy.ConnectRequest{BaseURL: upstream.URL, ClientKey: upstream.ClientKey, ManagementKey: upstream.ManagementKey}
+	private := []string{upstream.ClientKey, upstream.ManagementKey, "fixture-private", "fixture-index"}
+	safe := func(data []byte) {
+		t.Helper()
+		for _, needle := range private {
+			if bytes.Contains(data, []byte(needle)) {
+				t.Fatal("private proxy data in public output")
+			}
+		}
+	}
+	for _, call := range []func(context.Context, string, string, any, any) error{h.HTTPJSON, h.UDSJSON} {
+		var raw json.RawMessage
+		if err := call(ctx, http.MethodPut, path, input, &raw); err != nil {
+			t.Fatal("connect failed")
+		}
+		safe(raw)
+		var status providerproxy.Status
+		if json.Unmarshal(raw, &status) != nil || status.State != "connected" || status.Version != "8.1.36" {
+			t.Fatal("unexpected status")
+		}
+		saved, err := os.ReadFile(h.HomePaths.ConfigFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		safe(saved)
+		for _, bad := range []providerproxy.ConnectRequest{{BaseURL: upstream.URL, ClientKey: upstream.ManagementKey}, {BaseURL: upstream.URL, ClientKey: upstream.ClientKey, ManagementKey: upstream.ClientKey}, {BaseURL: "http://127.0.0.1:1", ClientKey: upstream.ClientKey}} {
+			if err := call(ctx, http.MethodPut, path, bad, &raw); err == nil {
+				t.Fatal("accepted invalid connection")
+			} else {
+				safe([]byte(err.Error()))
+			}
+			after, err := os.ReadFile(h.HomePaths.ConfigFile)
+			if err != nil || !bytes.Equal(after, saved) {
+				t.Fatal("failed check changed settings")
+			}
+		}
+		upstream.Set("/v1/models", proxytest.Response{Status: 503})
+		if call(ctx, http.MethodPost, path+"/check", nil, &raw) == nil {
+			t.Fatal("accepted offline proxy")
+		}
+		if err := call(ctx, http.MethodGet, path, nil, &status); err != nil || status.State != "unreachable" {
+			t.Fatal("missing offline state")
+		}
+		upstream.Set("/v1/models", proxytest.Response{Status: 200, Body: `{"data":[]}`})
+		if err := call(ctx, http.MethodPost, path+"/check", nil, &status); err != nil || status.State != "connected" {
+			t.Fatal("failed to recover with stored credentials")
+		}
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, h.HTTPURL(path), http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set(agentidentity.HeaderShellSession, "fixture")
+	res, err := h.HTTPClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusForbidden && res.StatusCode != http.StatusUnauthorized {
+		t.Fatal("agent write allowed")
+	}
+	var bundle supportBundleE2EResult
+	if err := h.CLI.RunJSON(ctx, &bundle, "support", "bundle", "--yes", "--json"); err != nil {
+		t.Fatal("bundle failed")
+	}
+	f, err := os.Open(bundle.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gz.Close()
+	tr := tar.NewReader(gz)
+	found := false
+	for {
+		hdr, e := tr.Next()
+		if errors.Is(e, io.EOF) {
+			break
+		}
+		if e != nil {
+			t.Fatal(e)
+		}
+		data, e := io.ReadAll(tr)
+		if e != nil {
+			t.Fatal(e)
+		}
+		safe(data)
+		if hdr.Name == "provider-proxy.json" && bytes.Contains(data, []byte("connected")) {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("missing proxy status")
+	}
+	for _, args := range [][]string{{"status"}, {"off"}, {"on"}, {"check"}, {"connect", upstream.URL, "--keys-from-vault", "--except", "codex"}, {"disconnect", "--yes"}} {
+		var data json.RawMessage
+		command := append([]string{"provider", "proxy"}, args...)
+		if err := h.CLI.RunJSON(ctx, &data, append(command, "--json")...); err != nil {
+			t.Fatalf("proxy %s failed", args[0])
+		}
+		safe(data)
+		var result providerproxy.Status
+		if err := json.Unmarshal(data, &result); err != nil {
+			t.Fatal(err)
+		}
+		if want := args[0] != "off" && args[0] != "disconnect"; result.Enabled != want {
+			t.Fatalf("proxy %s enabled=%v", args[0], result.Enabled)
+		}
+		if args[0] == "disconnect" && (result.HasClientKey || result.HasManagementKey || result.BaseURL != "") {
+			t.Fatal("connection remains")
+		}
+	}
+	if err := h.UDSJSON(ctx, http.MethodPut, path, providerproxy.ConnectRequest{BaseURL: upstream.URL, KeysFromVault: true}, nil); err == nil {
+		t.Fatal("disconnect retained Vault keys")
+	}
+	for _, secret := range private {
+		assertNoSecretInTree(t, h.HomePaths.LogsDir, secret, "proxy")
+	}
 }

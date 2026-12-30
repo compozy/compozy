@@ -960,6 +960,13 @@
             "resource": "providers",
             "app_access": "denied"
         },
+        "checkProviderProxy": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.providers.checkProviderProxy();",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.CheckProviderProxy(ctx)\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "providers",
+            "app_access": "denied"
+        },
         "checkSessionMCP": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.checkSessionMCP({ path: { \"workspace_id\": \"workspace_id\", \"session_id\": \"session_id\", \"name\": \"name\" } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.CheckSessionMCP(ctx, client.CheckSessionMCPParams{WorkspaceID: \"workspace_id\", SessionID: \"session_id\", Name: \"name\"})\nif err != nil { return err }\nfmt.Println(result)",
@@ -1070,6 +1077,13 @@
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ConfirmCredentialApprover(ctx, client.ConfirmCredentialApproverParams{ID: \"id\"}, client.ConfirmCredentialApproverRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "credentials",
+            "app_access": "denied"
+        },
+        "connectProviderProxy": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.providers.connectProviderProxy({ body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ConnectProviderProxy(ctx, client.ConnectRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "providers",
             "app_access": "denied"
         },
         "continueSession": {
@@ -1469,6 +1483,13 @@
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.DisableSkill(ctx, client.DisableSkillParams{Name: \"name\"})\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "skills",
+            "app_access": "denied"
+        },
+        "disconnectProviderProxy": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.providers.disconnectProviderProxy();",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.DisconnectProviderProxy(ctx)\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "providers",
             "app_access": "denied"
         },
         "dismissAccountSignInNotices": {
@@ -2265,6 +2286,13 @@
         "getProviderModelStatusByProvider": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.providers.getProviderModelStatusByProvider({ path: { \"provider_id\": \"provider_id\" } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.GetProviderModelStatusByProvider(ctx, client.GetProviderModelStatusByProviderParams{ProviderID: \"provider_id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "providers",
+            "app_access": "denied"
+        },
+        "getProviderProxy": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.providers.getProviderProxy();",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.GetProviderProxy(ctx)\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "providers",
             "app_access": "denied"
@@ -5513,6 +5541,13 @@
         "updateProviderAdapter": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.providers.updateProviderAdapter({ path: { \"provider_id\": \"provider_id\" } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.UpdateProviderAdapter(ctx, client.UpdateProviderAdapterParams{ProviderID: \"provider_id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "providers",
+            "app_access": "denied"
+        },
+        "updateProviderProxy": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.providers.updateProviderProxy({ body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.UpdateProviderProxy(ctx, client.Patch{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "providers",
             "app_access": "denied"

@@ -72,6 +72,16 @@ func (c *Client) DisableSkill(ctx context.Context, params DisableSkillParams) (*
 	return &out, nil
 }
 
+// DisconnectProviderProxy Delete the provider proxy connection (experimental) Experimental: pin the exact SDK version.
+func (c *Client) DisconnectProviderProxy(ctx context.Context) (*Status, error) {
+	path := "/api/provider-proxy"
+	var out Status
+	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // DismissAccountSignInNotices Dismiss sign-in notices on this installation
 func (c *Client) DismissAccountSignInNotices(ctx context.Context) error {
 	path := "/api/account/sign-in-notices/dismiss"
@@ -434,9 +444,4 @@ func (c *Client) EnableSkill(ctx context.Context, params EnableSkillParams) (*Sk
 		return nil, err
 	}
 	return &out, nil
-}
-
-// EndBrowserSessionParams carries the path, query, and header parameters.
-type EndBrowserSessionParams struct {
-	DPoP string `url:"DPoP"`
 }

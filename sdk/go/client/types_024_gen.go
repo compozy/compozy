@@ -2,10 +2,44 @@
 
 package client
 
-import (
-	"encoding/json"
-	"time"
-)
+import "time"
+
+// PromptOriginMeta is a daemon API value.
+type PromptOriginMeta struct {
+	ComputerID       string `json:"computer_id,omitempty"`
+	ComputerName     string `json:"computer_name,omitempty"`
+	ProfileID        string `json:"profile_id,omitempty"`
+	Provenance       string `json:"provenance,omitempty"`
+	Kind             string `json:"kind"`
+	SessionID        string `json:"session_id"`
+	WorkspaceID      string `json:"workspace_id"`
+	AgentName        string `json:"agent_name,omitempty"`
+	TitleAtSend      string `json:"title_at_send,omitempty"`
+	Hop              int    `json:"hop"`
+	NotifyOnComplete bool   `json:"notify_on_complete,omitempty"`
+	ReplyWatchID     string `json:"reply_watch_id,omitempty"`
+	InReplyTo        string `json:"in_reply_to,omitempty"`
+}
+
+// PromptRuntimeSelectionPayload is a daemon API value.
+type PromptRuntimeSelectionPayload struct {
+	Provider        string                    `json:"provider"`
+	Model           string                    `json:"model,omitempty"`
+	ReasoningEffort Effort                    `json:"reasoning_effort,omitempty"`
+	Speed           Speed                     `json:"speed,omitempty"`
+	ACPOptions      []AgentACPOptionSelection `json:"acp_options,omitempty"`
+}
+
+// ProposalDisposition is a daemon API value.
+type ProposalDisposition struct {
+	InstanceID    string                   `json:"instance_id"`
+	ReportID      string                   `json:"report_id"`
+	ProposalIndex int                      `json:"proposal_index"`
+	State         ProposalDispositionState `json:"state"`
+	SnoozedUntil  *time.Time               `json:"snoozed_until,omitempty"`
+	Actor         string                   `json:"actor"`
+	UpdatedAt     time.Time                `json:"updated_at"`
+}
 
 // ProposalDispositionState is a daemon API value.
 type ProposalDispositionState string
@@ -225,6 +259,15 @@ type ProviderRuntimeLiveApply string
 // ProviderRuntimeStrategy is a daemon API value.
 type ProviderRuntimeStrategy string
 
+// ProviderStatus is a daemon API value.
+type ProviderStatus struct {
+	ProviderID      string `json:"provider_id"`
+	Route           string `json:"route"`
+	ActiveRoute     string `json:"active_route"`
+	Pool            Pool   `json:"pool"`
+	CommandOverride bool   `json:"command_override"`
+}
+
 // ProviderStatusPayload is a daemon API value.
 type ProviderStatusPayload struct {
 	Name          string                         `json:"name"`
@@ -393,57 +436,4 @@ type PushStatus struct {
 	LastError    *PushError `json:"last_error"`
 	LastStage    string     `json:"last_stage,omitempty"`
 	LastPlatform string     `json:"last_platform,omitempty"`
-}
-
-// PushTestOutcome is a daemon API value.
-type PushTestOutcome struct {
-	DeviceID      DeviceID `json:"device_id"`
-	Name          string   `json:"name,omitempty"`
-	Stage         string   `json:"stage"`
-	Reason        string   `json:"reason,omitempty"`
-	ProviderCode  string   `json:"provider_code,omitempty"`
-	Platform      string   `json:"platform,omitempty"`
-	Preview       string   `json:"preview,omitempty"`
-	PreviewReason string   `json:"preview_reason,omitempty"`
-}
-
-// PutCredentialSourceRequest is a daemon API value.
-type PutCredentialSourceRequest struct {
-	Token          string `json:"token"`
-	ResetApprovers bool   `json:"reset_approvers,omitzero"`
-}
-
-// PutCredentialSourceResponse is a daemon API value.
-type PutCredentialSourceResponse struct {
-	Source   CredentialSource `json:"source"`
-	Warnings []string         `json:"warnings"`
-}
-
-// PutLoopAnnotationsRequest is a daemon API value.
-type PutLoopAnnotationsRequest struct {
-	Annotations []LoopAnnotationPayload `json:"annotations"`
-}
-
-// PutLoopConfigRequest is a daemon API value.
-type PutLoopConfigRequest struct {
-	Config LoopConfig `json:"config"`
-}
-
-// PutLoopInputDefaultRequest is a daemon API value.
-type PutLoopInputDefaultRequest struct {
-	Scope LoopInputDefaultsScope `json:"scope"`
-	Value any                    `json:"value"`
-}
-
-// PutLoopInputDefaultsRequest is a daemon API value.
-type PutLoopInputDefaultsRequest struct {
-	Scope  LoopInputDefaultsScope `json:"scope"`
-	Values map[string]any         `json:"values"`
-}
-
-// PutResourceRequest is a daemon API value.
-type PutResourceRequest struct {
-	Scope           ResourceScope   `json:"scope"`
-	ExpectedVersion int64           `json:"expected_version,omitzero"`
-	Spec            json.RawMessage `json:"spec"`
 }
