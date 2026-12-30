@@ -1,6 +1,8 @@
 // The row heights the transcript gives its virtualizer before it measures a row on screen: the
 // height the row had the last time a transcript showed it at the same text layout, or an estimate.
 
+import type { AgentMessageIndex } from "@/systems/session/lib/agent-message-types";
+
 import {
   DEFAULT_TRANSCRIPT_LAYOUT,
   estimateMessageSize,
@@ -39,10 +41,24 @@ function layoutOf(viewport: HTMLElement): TranscriptLayout {
 // session, and drops them with its cache.
 const measuredHeights = new WeakMap<object, { layout: string; height: number }>();
 
+function rowLayoutKey(viewport: HTMLElement, marks: boolean): string {
+  const base = textLayoutOf(viewport);
+  return marks ? `${base}|marks` : base;
+}
+
 export interface ThreadRowSizes {
   /** `viewport` is `null` before the transcript mounts, and has no width while its pane is hidden. */
-  estimate: (message: unknown, viewport: HTMLElement | null) => number;
-  measured: (message: unknown, viewport: HTMLElement | null, height: number) => void;
+  estimate: (
+    message: unknown,
+    viewport: HTMLElement | null,
+    agentMessages?: AgentMessageIndex | null
+  ) => number;
+  measured: (
+    message: unknown,
+    viewport: HTMLElement | null,
+    height: number,
+    marks?: boolean
+  ) => void;
 }
 
 /**
@@ -51,27 +67,32 @@ export interface ThreadRowSizes {
  * that measured it) would move the text in view, because no scroll correction covers it.
  */
 export function createThreadRowSizes(): ThreadRowSizes {
-  const given = new WeakMap<object, { height: number; laidOut: boolean }>();
+  const given = new WeakMap<object, { height: number; laidOut: boolean; marks: boolean }>();
   return {
-    estimate: (message, viewport) => {
+    estimate: (message, viewport, agentMessages = null) => {
       if (message === null || typeof message !== "object") return VIRTUAL_MESSAGE_ESTIMATE;
+      const marks = agentMessages !== null;
       const known = given.get(message);
       // Before the width: the virtualizer asks for each unmeasured row on every render.
-      if (known?.laidOut) return known.height;
+      if (known?.laidOut && known.marks === marks) return known.height;
       const laidOut = viewport !== null && viewport.clientWidth > 0;
-      if (known && !laidOut) return known.height;
+      if (known && !laidOut && known.marks === marks) return known.height;
       const measured = laidOut ? measuredHeights.get(message) : undefined;
       const height =
-        measured !== undefined && laidOut && measured.layout === textLayoutOf(viewport)
+        measured !== undefined && laidOut && measured.layout === rowLayoutKey(viewport, marks)
           ? measured.height
-          : estimateMessageSize(message, laidOut ? layoutOf(viewport) : DEFAULT_TRANSCRIPT_LAYOUT);
-      given.set(message, { height, laidOut });
+          : estimateMessageSize(
+              message,
+              laidOut ? layoutOf(viewport) : DEFAULT_TRANSCRIPT_LAYOUT,
+              agentMessages
+            );
+      given.set(message, { height, laidOut, marks });
       return height;
     },
-    measured: (message, viewport, height) => {
+    measured: (message, viewport, height, marks = false) => {
       if (message === null || typeof message !== "object") return;
       if (viewport === null || viewport.clientWidth === 0) return;
-      measuredHeights.set(message, { layout: textLayoutOf(viewport), height });
+      measuredHeights.set(message, { layout: rowLayoutKey(viewport, marks), height });
     },
   };
 }

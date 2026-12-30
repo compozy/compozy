@@ -68,6 +68,15 @@ import {
   SessionReportPart,
   ThinkingBlock,
 } from "@/systems/session";
+import {
+  AgentMessageMark,
+  WithoutAgentMessages,
+} from "@/systems/session/components/agent-messages/agent-message-mark";
+import { TimelineMessageIdContext, resolveAgentMessageRow } from "./session-agent-message-parts";
+import {
+  AgentMessageIndexContext,
+  AgentMessagesDrawerContext,
+} from "@/systems/session/contexts/agent-messages-context-value";
 import { DisclosureOwner } from "@/systems/session/contexts/disclosure-owner";
 import { FilePathLinksContext } from "@/systems/session/lib/file-path-links-context";
 
@@ -115,6 +124,12 @@ function SessionReasoningRowView({ row }: { row: SessionReasoningRow }) {
 }
 
 function SessionDataRowView({ row }: { row: SessionDataRow }) {
+  const messageId = use(TimelineMessageIdContext);
+  const drawer = use(AgentMessagesDrawerContext);
+  const agentMessages = use(AgentMessageIndexContext);
+  const rowMark = resolveAgentMessageRow(drawer, agentMessages, messageId, row.id);
+  if (rowMark?.kind === "mark") return <AgentMessageMark mark={rowMark.mark} />;
+  if (rowMark?.kind === "hidden") return null;
   if (row.part.name === "data-compozy-event" && isClarifyEventData(row.part.data)) {
     return <ClarificationDataPart data={row.part.data} />;
   }
@@ -235,7 +250,11 @@ function SessionSubagentRowContent({ row }: { row: SessionSubagentRow }) {
       row={row}
       renderNested={subagentId => {
         const inner = row.nested.get(subagentId);
-        return inner ? renderTimelineRows(deriveSessionRows(inner, undefined, locale)) : null;
+        return inner ? (
+          <WithoutAgentMessages>
+            {renderTimelineRows(deriveSessionRows(inner, undefined, locale))}
+          </WithoutAgentMessages>
+        ) : null;
       }}
       onGroupOpenChange={() => {
         notifyDisclosureToggled(scrollStore);
@@ -407,23 +426,26 @@ export function AssistantMessageTimeline({
   queueTraceCount?: number | null;
 }) {
   const { goal, openUI, rows, timelineStore } = useAssistantMessageTimeline();
+  const messageId = useAuiState(state => state.message.id);
   const isLast = useAuiState(state => state.message.isLast);
 
   return (
-    <TimelineRowContext.Provider value={timelineStore}>
-      <SessionOpenUIMessageContext value={openUI}>
-        {goal ? <GoalPromptNotice goal={goal} /> : null}
-        {renderTimelineRows(
-          queueTraceCount === null
-            ? rows
-            : rows.map(row => (row.kind === "data" ? { ...row, count: queueTraceCount } : row))
-        )}
-        {isLast && betweenGroupedCalls(rows) ? <SessionLiveToolSpace /> : null}
-      </SessionOpenUIMessageContext>
-    </TimelineRowContext.Provider>
+    <TimelineMessageIdContext value={messageId}>
+      <TimelineRowContext.Provider value={timelineStore}>
+        <SessionOpenUIMessageContext value={openUI}>
+          {goal ? <GoalPromptNotice goal={goal} /> : null}
+          {renderTimelineRows(
+            queueTraceCount === null
+              ? rows
+              : rows.map(row => (row.kind === "data" ? { ...row, count: queueTraceCount } : row))
+          )}
+          {isLast && betweenGroupedCalls(rows) ? <SessionLiveToolSpace /> : null}
+        </SessionOpenUIMessageContext>
+      </TimelineRowContext.Provider>
+    </TimelineMessageIdContext>
   );
 }
 
 export function SessionTimelineRows({ rows }: { rows: readonly SessionRow[] }) {
-  return <>{renderTimelineRows(rows)}</>;
+  return <WithoutAgentMessages>{renderTimelineRows(rows)}</WithoutAgentMessages>;
 }

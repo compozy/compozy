@@ -22,6 +22,15 @@ import {
   sessionMessageOrigin,
 } from "@/systems/session/lib/session-message-payload";
 import { sessionMessageWake } from "@/systems/session/lib/session-message-wakes";
+import {
+  AgentMessageIndexContext,
+  AgentMessagesDrawerContext,
+} from "@/systems/session/contexts/agent-messages-context-value";
+import {
+  AgentMessageMark,
+  WithoutAgentMessages,
+} from "@/systems/session/components/agent-messages/agent-message-mark";
+import { resolveAgentMessageRow } from "./session-agent-message-parts";
 import { SubagentOriginContext } from "@/systems/session/contexts/session-subagents-context-value";
 import { DisclosureOwner } from "@/systems/session/contexts/disclosure-owner";
 import { useDisclosureChoice } from "@/systems/session/hooks/use-disclosure-choice";
@@ -88,6 +97,13 @@ function SessionThreadMessageContent() {
 
 function SessionThreadMessage() {
   const messageId = useAuiState(state => state.message.id);
+  const drawer = use(AgentMessagesDrawerContext);
+  const agentMessages = use(AgentMessageIndexContext);
+  const rowMark = resolveAgentMessageRow(drawer, agentMessages, messageId, null);
+  if (rowMark?.kind === "mark") {
+    return <AgentMessageMark className="pt-1 pb-transcript-turn-gap" mark={rowMark.mark} />;
+  }
+  if (rowMark?.kind === "hidden") return null;
   return (
     <DisclosureOwner id={messageId}>
       <SessionThreadMessageContent />
@@ -114,14 +130,16 @@ function InheritedBlock({
 }) {
   if (!origin.inherited) return null;
   return (
-    <SessionInheritedConversation
-      expanded={inherited.expanded}
-      inherited={origin.inherited}
-      messageComponents={MESSAGE_COMPONENTS}
-      onToggle={inherited.toggle}
-      // A moved copy reads its earlier conversation from itself.
-      sourceSessionId={origin.origin?.parentSessionId ?? origin.inherited.sessionId}
-    />
+    <WithoutAgentMessages>
+      <SessionInheritedConversation
+        expanded={inherited.expanded}
+        inherited={origin.inherited}
+        messageComponents={MESSAGE_COMPONENTS}
+        onToggle={inherited.toggle}
+        // A moved copy reads its earlier conversation from itself.
+        sourceSessionId={origin.origin?.parentSessionId ?? origin.inherited.sessionId}
+      />
+    </WithoutAgentMessages>
   );
 }
 

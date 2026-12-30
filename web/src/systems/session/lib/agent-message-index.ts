@@ -41,7 +41,6 @@ import {
   type AgentMessageMoment,
   type AgentMessagePeer,
   type AgentMessageRow,
-  type AgentMessageSection,
   type AgentMessageSourceMessage,
   type AgentMessageVerb,
   type TranscriptRowKey,

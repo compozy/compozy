@@ -1577,8 +1577,10 @@ describe("agent messages drawer", () => {
         id: "draft-1",
         text: "unsent question",
         agentName: "codex",
-        runtime: {},
+        runtime: null,
         attachments: [],
+        opening: null,
+        returned: null,
       },
     });
     expect(sessionWindowDrawerKind(store.getSnapshot().context)).toBe("messages");

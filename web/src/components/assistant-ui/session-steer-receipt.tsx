@@ -1,5 +1,13 @@
+import { use } from "react";
+
 import type { SteerProvenance } from "@/systems/session";
 
+import { AgentMessageMark } from "@/systems/session/components/agent-messages/agent-message-mark";
+import { TimelineMessageIdContext, resolveAgentMessageRow } from "./session-agent-message-parts";
+import {
+  AgentMessageIndexContext,
+  AgentMessagesDrawerContext,
+} from "@/systems/session/contexts/agent-messages-context-value";
 import { SessionAutomatedCard } from "@/systems/session/components/session-messages/session-automated-card";
 import { SessionMessageCard } from "@/systems/session/components/session-messages/session-message-card";
 import { SessionMessageReplyTo } from "@/systems/session/components/session-messages/session-message-reply-to";
@@ -54,6 +62,24 @@ export function SessionSteerReceipt({ provenance }: { provenance: SteerProvenanc
 }
 
 function SessionPeerReceipt({
+  provenance,
+  origin,
+}: {
+  provenance: SteerProvenance;
+  origin: SessionMessageOrigin;
+}) {
+  const messageId = use(TimelineMessageIdContext);
+  const drawer = use(AgentMessagesDrawerContext);
+  const agentMessages = use(AgentMessageIndexContext);
+  const rowMark =
+    resolveAgentMessageRow(drawer, agentMessages, messageId, provenance.messageId) ??
+    resolveAgentMessageRow(drawer, agentMessages, messageId, `steer:${provenance.messageId}`);
+  if (rowMark?.kind === "mark") return <AgentMessageMark mark={rowMark.mark} />;
+  if (rowMark?.kind === "hidden") return null;
+  return <SessionPeerReceiptCard provenance={provenance} origin={origin} />;
+}
+
+function SessionPeerReceiptCard({
   provenance,
   origin,
 }: {

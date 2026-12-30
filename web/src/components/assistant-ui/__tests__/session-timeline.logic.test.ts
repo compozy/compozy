@@ -2,7 +2,13 @@ import { deriveToolRowStatus } from "@compozy/client-core";
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { describe, expect, it } from "vitest";
 
+import {
+  transcriptRowKey,
+  type AgentMessageIndex,
+  type AgentMessageMark,
+} from "@/systems/session/lib/agent-message-types";
 import { toThreadMessageLikes } from "@/systems/session/lib/session-thread-repository";
+import { emptySteerProvenance } from "@/systems/session/lib/steer-provenance";
 import { toTimelineParts } from "@/systems/session/lib/timeline-message-parts";
 import { toolMessageFromPart } from "@/components/assistant-ui/session-timeline-tool-message";
 import type { SessionMessage } from "@/systems/session/types";
@@ -18,8 +24,9 @@ import {
 } from "../session-timeline.logic";
 import { betweenGroupedCalls } from "../session-timeline-work";
 import { rowContainsPart } from "../session-timeline-reveal";
+import { assistantMessagePlacement } from "../session-assistant-message.logic";
 import { createThreadRowSizes } from "../thread-row-sizes";
-import { estimateMessageSize } from "../timeline-row-estimates";
+import { AGENT_MESSAGE_MARK_ESTIMATE, estimateMessageSize } from "../timeline-row-estimates";
 
 function tool(
   index: number,
@@ -2815,5 +2822,87 @@ describe("transcript row heights", () => {
 
     expect(createThreadRowSizes().estimate(message, paneOf(1_024))).toBe(731);
     expect(createThreadRowSizes().estimate(message, paneOf(420))).not.toBe(731);
+  });
+
+  it("UT-034 hides empty assistant shells and estimates hidden rows at 0 px and anchors at mark height", () => {
+    const sentPart = (toolCallId: string) => [
+      {
+        type: "tool-call",
+        toolCallId,
+        toolName: "compozy__session_prompt",
+        args: { message: "Check status" },
+        result: { status: "sent" },
+      },
+      {
+        type: "data-compozy-session-message",
+        data: {
+          tool_call_id: toolCallId,
+          target_session_id: "sess-target",
+          target_workspace_id: "ws-alpha",
+          state: "sent",
+          mode: "queue",
+        },
+      },
+    ];
+    const hiddenAssistant = { id: "turn-hidden", role: "assistant", content: sentPart("call-hid") };
+    const anchorAssistant = { id: "turn-anchor", role: "assistant", content: sentPart("call-anc") };
+    const hiddenUser = { id: "msg-hidden", role: "user", content: [prose("Hidden peer message")] };
+    const anchorUser = { id: "msg-anchor", role: "user", content: [prose("Anchor peer message")] };
+
+    const assistantAnchorKey = transcriptRowKey("turn-anchor", "session-message:call-anc");
+    const userAnchorKey = transcriptRowKey("msg-anchor", null);
+    const markFor = (anchor: typeof assistantAnchorKey): AgentMessageMark => ({
+      anchor,
+      itemKeys: ["item-1"],
+    });
+    const agentMessages: AgentMessageIndex = {
+      marks: [markFor(assistantAnchorKey), markFor(userAnchorKey)],
+      sections: [],
+      markByAnchor: new Map([
+        [assistantAnchorKey, markFor(assistantAnchorKey)],
+        [userAnchorKey, markFor(userAnchorKey)],
+      ]),
+      hidden: new Set([
+        transcriptRowKey("turn-hidden", "session-message:call-hid"),
+        transcriptRowKey("msg-hidden", null),
+      ]),
+      markOfItem: new Map(),
+      itemByKey: new Map(),
+    };
+
+    const messages = [hiddenUser, hiddenAssistant, anchorUser, anchorAssistant];
+    const provenance = emptySteerProvenance();
+
+    const hiddenPlacement = assistantMessagePlacement(
+      messages,
+      "turn-hidden",
+      provenance,
+      undefined,
+      undefined,
+      agentMessages
+    );
+    expect(hiddenPlacement.renders).toBe(false);
+    expect(hiddenPlacement.hasRenderableContent).toBe(false);
+
+    const anchorPlacement = assistantMessagePlacement(
+      messages,
+      "turn-anchor",
+      provenance,
+      undefined,
+      undefined,
+      agentMessages
+    );
+    expect(anchorPlacement.renders).toBe(true);
+    expect(anchorPlacement.hasRenderableContent).toBe(true);
+    expect(anchorPlacement.isMarkOnly).toBe(true);
+
+    expect(estimateMessageSize(hiddenAssistant, undefined, agentMessages)).toBe(0);
+    expect(estimateMessageSize(hiddenUser, undefined, agentMessages)).toBe(0);
+    expect(estimateMessageSize(anchorAssistant, undefined, agentMessages)).toBe(
+      AGENT_MESSAGE_MARK_ESTIMATE
+    );
+    expect(estimateMessageSize(anchorUser, undefined, agentMessages)).toBe(
+      AGENT_MESSAGE_MARK_ESTIMATE
+    );
   });
 });
