@@ -186,7 +186,8 @@ export async function fetchComponentToolApproval(
   if (response.status === 409 && error?.error === "approval_no_longer_valid") {
     return {
       approval_id: approvalId,
-      approval_status: "approval_status" in error ? error.approval_status ?? "approved" : "approved",
+      approval_status:
+        "approval_status" in error ? (error.approval_status ?? "approved") : "approved",
       execution_status: "failed",
       error: { code: error.error },
       edited: "edited" in error ? error.edited : undefined,

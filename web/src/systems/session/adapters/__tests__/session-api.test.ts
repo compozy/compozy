@@ -3468,18 +3468,21 @@ describe("searchSessions", () => {
 
 describe("session component live adapter", () => {
   it("preserves the decision on a rule change and rejects identity errors", async () => {
-    const receipt = {approval_status: "approved", edited: true, decided_by: "human"};
-    mockJsonResponse({error: "approval_no_longer_valid", ...receipt}, {status: 409});
+    const receipt = { approval_status: "approved", edited: true, decided_by: "human" };
+    mockJsonResponse({ error: "approval_no_longer_valid", ...receipt }, { status: 409 });
     await expect(fetchComponentToolApproval("appr_1", "default")).resolves.toMatchObject({
-      ...receipt, approval_id: "appr_1", execution_status: "failed", error: {code: "approval_no_longer_valid"},
+      ...receipt,
+      approval_id: "appr_1",
+      execution_status: "failed",
+      error: { code: "approval_no_longer_valid" },
     });
 
-    mockJsonResponse({code: "identity_required", error: "Missing identity"}, {status: 401});
+    mockJsonResponse({ code: "identity_required", error: "Missing identity" }, { status: 401 });
     await expect(fetchComponentToolApproval("appr_1", "default")).rejects.toMatchObject({
-      status: 401, code: "identity_required",
+      status: 401,
+      code: "identity_required",
     });
   });
-
 
   // UT-054
   it("builds the live routes under the session for local and remote sessions", async () => {
