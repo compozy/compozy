@@ -4,18 +4,6 @@ package client
 
 import "time"
 
-// TerminalActivityPayload is a daemon API value.
-type TerminalActivityPayload struct {
-	State    TerminalActivityState    `json:"state"`
-	Reasons  []TerminalActivityReason `json:"reasons"`
-	Revision string                   `json:"revision"`
-	Cwd      string                   `json:"cwd,omitempty"`
-	Command  string                   `json:"command,omitempty"`
-}
-
-// TerminalActivityReason is a daemon API value.
-type TerminalActivityReason string
-
 // TerminalActivityResponse is a daemon API value.
 type TerminalActivityResponse struct {
 	Activity TerminalActivityPayload `json:"activity"`
@@ -444,4 +432,12 @@ type TicketResult struct {
 	Ticket    string    `json:"ticket"`
 	Mode      string    `json:"mode"`
 	ExpiresAt time.Time `json:"expires_at"`
+}
+
+// TimeWindow is a daemon API value.
+type TimeWindow struct {
+	Days     []Weekday `json:"days,omitempty"`
+	Timezone string    `json:"timezone"`
+	Start    string    `json:"start"`
+	End      string    `json:"end"`
 }

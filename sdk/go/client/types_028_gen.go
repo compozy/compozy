@@ -4,6 +4,12 @@ package client
 
 import "time"
 
+// SchedulerDrainRequest is a daemon API value.
+type SchedulerDrainRequest struct {
+	Reason         string `json:"reason,omitempty"`
+	TimeoutSeconds *int64 `json:"timeout_seconds,omitzero"`
+}
+
 // SchedulerDrainResponse is a daemon API value.
 type SchedulerDrainResponse struct {
 	Scheduler       SchedulerStatusPayload `json:"scheduler"`
@@ -435,14 +441,4 @@ type SessionChangeBasesResponse struct {
 	Resolvable bool                   `json:"resolvable"`
 	Refs       []ChangeBaseRefPayload `json:"refs"`
 	Truncated  bool                   `json:"truncated"`
-}
-
-// SessionChangeContentsResponse is a daemon API value.
-type SessionChangeContentsResponse struct {
-	Revision    string             `json:"revision"`
-	Path        string             `json:"path"`
-	OldPath     string             `json:"old_path,omitempty"`
-	Fingerprint string             `json:"fingerprint"`
-	Old         *ChangeSidePayload `json:"old,omitempty"`
-	New         *ChangeSidePayload `json:"new,omitempty"`
 }

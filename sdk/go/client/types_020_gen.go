@@ -7,15 +7,6 @@ import (
 	"time"
 )
 
-// MoveActivationReceipt is a daemon API value.
-type MoveActivationReceipt struct {
-	MoveID                string `json:"move_id"`
-	ComputerID            string `json:"computer_id"`
-	SessionID             string `json:"session_id"`
-	Attempt               int64  `json:"attempt"`
-	PreparedReceiptDigest string `json:"prepared_receipt_digest"`
-}
-
 // MoveAdmission is a daemon API value.
 type MoveAdmission struct {
 	Protocol                    string               `json:"protocol"`

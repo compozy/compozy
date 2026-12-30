@@ -7,12 +7,6 @@ import (
 	"time"
 )
 
-// Value is a daemon API value.
-type Value struct {
-	Value    json.RawMessage `json:"value,omitempty"`
-	VaultRef *string         `json:"vault_ref,omitzero"`
-}
-
 // VaultBrowserPolicy is a daemon API value.
 type VaultBrowserPolicy struct {
 	ProfileID      string   `json:"profile_id"`
@@ -446,3 +440,9 @@ type WindowManagerWindow struct {
 
 // WindowmanagerClientID is a daemon API value.
 type WindowmanagerClientID string
+
+// WindowmanagerNodeID is a daemon API value.
+type WindowmanagerNodeID string
+
+// WindowmanagerWorkspaceID is a daemon API value.
+type WindowmanagerWorkspaceID string

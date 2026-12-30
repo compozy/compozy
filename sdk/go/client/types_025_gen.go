@@ -7,6 +7,19 @@ import (
 	"time"
 )
 
+// PushStatus is a daemon API value.
+type PushStatus struct {
+	Enabled      bool       `json:"enabled"`
+	Preview      string     `json:"preview"`
+	Recipients   int        `json:"recipients"`
+	Unattested   int        `json:"unattested"`
+	Backlog      int        `json:"backlog"`
+	LastEventAt  *time.Time `json:"last_event_at"`
+	LastError    *PushError `json:"last_error"`
+	LastStage    string     `json:"last_stage,omitempty"`
+	LastPlatform string     `json:"last_platform,omitempty"`
+}
+
 // PushTestOutcome is a daemon API value.
 type PushTestOutcome struct {
 	DeviceID      DeviceID `json:"device_id"`
@@ -211,12 +224,6 @@ type RecentVisit struct {
 // RecentVisits is a daemon API value.
 type RecentVisits struct {
 	Visits []RecentVisit `json:"visits"`
-}
-
-// RecheckStatus is a daemon API value.
-type RecheckStatus struct {
-	Enabled   bool `json:"enabled"`
-	Available bool `json:"available"`
 }
 
 // ReconfirmRequest is a daemon API value.
@@ -439,11 +446,4 @@ type RemoteReply struct {
 	Text      string      `json:"text"`
 	Truncated bool        `json:"truncated"`
 	Interim   bool        `json:"interim"`
-}
-
-// RemoteReplyAckInput is a daemon API value.
-type RemoteReplyAckInput struct {
-	Nonce    string `json:"nonce"`
-	WatchID  string `json:"watch_id"`
-	Revision int64  `json:"revision"`
 }

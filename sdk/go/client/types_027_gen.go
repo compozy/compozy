@@ -7,6 +7,14 @@ import (
 	"time"
 )
 
+// RetrySpec is a daemon API value.
+type RetrySpec struct {
+	MaxAttempts  int          `json:"max_attempts,omitzero"`
+	OnFailure    string       `json:"on_failure,omitempty"`
+	Backoff      *BackoffSpec `json:"backoff,omitzero"`
+	NonRetryable []string     `json:"non_retryable,omitempty"`
+}
+
 // RetryStrategy is a daemon API value.
 type RetryStrategy string
 
@@ -117,7 +125,7 @@ type RosterNode struct {
 type RosterPage struct {
 	RunID         RunID          `json:"run_id"`
 	LoopName      string         `json:"loop_name"`
-	RunStatus     LoopStatus     `json:"run_status"`
+	RunStatus     Status         `json:"run_status"`
 	Nodes         []RosterNode   `json:"nodes"`
 	FanoutRollups []FanoutRollup `json:"fanout_rollups"`
 	NextCursor    string         `json:"next_cursor,omitempty"`
@@ -205,14 +213,14 @@ type RunLoopResponse struct {
 
 // RunOutcome is a daemon API value.
 type RunOutcome struct {
-	Status     LoopStatus `json:"status"`
-	Cause      string     `json:"cause"`
-	ActorKind  string     `json:"actor_kind,omitempty"`
-	ActorRef   string     `json:"actor_ref,omitempty"`
-	ReasonCode string     `json:"reason_code,omitempty"`
-	NodeID     NodeID     `json:"node_id,omitempty"`
-	Message    string     `json:"message,omitempty"`
-	At         time.Time  `json:"at"`
+	Status     Status    `json:"status"`
+	Cause      string    `json:"cause"`
+	ActorKind  string    `json:"actor_kind,omitempty"`
+	ActorRef   string    `json:"actor_ref,omitempty"`
+	ReasonCode string    `json:"reason_code,omitempty"`
+	NodeID     NodeID    `json:"node_id,omitempty"`
+	Message    string    `json:"message,omitempty"`
+	At         time.Time `json:"at"`
 }
 
 // RunPayload is a daemon API value.
@@ -438,10 +446,4 @@ type SchedulerCountersPayload struct {
 	SpawnRequested      int        `json:"spawn_requested"`
 	NeedsAttention      int        `json:"needs_attention"`
 	LastCycleAt         *time.Time `json:"last_cycle_at,omitempty"`
-}
-
-// SchedulerDrainRequest is a daemon API value.
-type SchedulerDrainRequest struct {
-	Reason         string `json:"reason,omitempty"`
-	TimeoutSeconds *int64 `json:"timeout_seconds,omitzero"`
 }

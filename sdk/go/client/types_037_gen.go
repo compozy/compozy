@@ -396,21 +396,7 @@ type StartKind string
 type State string
 
 // Status is a daemon API value.
-type Status struct {
-	Enabled          bool             `json:"enabled"`
-	Kind             string           `json:"kind"`
-	BaseURL          string           `json:"base_url,omitempty"`
-	State            string           `json:"state"`
-	Version          string           `json:"version"`
-	CheckedAt        *time.Time       `json:"checked_at"`
-	HasClientKey     bool             `json:"has_client_key"`
-	HasManagementKey bool             `json:"has_management_key"`
-	Recheck          RecheckStatus    `json:"recheck"`
-	ResumeSessions   bool             `json:"resume_sessions"`
-	Warnings         []string         `json:"warnings"`
-	Providers        []ProviderStatus `json:"providers"`
-	Error            *Problem         `json:"error"`
-}
+type Status string
 
 // StatusPayload is a daemon API value.
 type StatusPayload struct {
@@ -445,3 +431,14 @@ type StatusResult struct {
 
 // SteerCapability is a daemon API value.
 type SteerCapability string
+
+// SteerDeliveryMode is a daemon API value.
+type SteerDeliveryMode string
+
+const (
+	SteerDeliveryModeInjected          SteerDeliveryMode = "injected"
+	SteerDeliveryModePendingInjection  SteerDeliveryMode = "pending_injection"
+	SteerDeliveryModePendingBoundary   SteerDeliveryMode = "pending_boundary"
+	SteerDeliveryModeAfterTurn         SteerDeliveryMode = "after_turn"
+	SteerDeliveryModeInterruptFallback SteerDeliveryMode = "interrupt_fallback"
+)

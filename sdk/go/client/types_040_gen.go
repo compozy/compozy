@@ -7,14 +7,6 @@ import (
 	"time"
 )
 
-// TimeWindow is a daemon API value.
-type TimeWindow struct {
-	Days     []Weekday `json:"days,omitempty"`
-	Timezone string    `json:"timezone"`
-	Start    string    `json:"start"`
-	End      string    `json:"end"`
-}
-
 // TimelineEntry is a daemon API value.
 type TimelineEntry struct {
 	Seq        int64        `json:"seq"`
@@ -446,3 +438,6 @@ type ToolsResponse struct {
 	NextOffset int           `json:"next_offset,omitzero"`
 	HasMore    bool          `json:"has_more"`
 }
+
+// ToolsetID is a daemon API value.
+type ToolsetID string

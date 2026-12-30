@@ -7,17 +7,6 @@ import (
 	"time"
 )
 
-// SteerDeliveryMode is a daemon API value.
-type SteerDeliveryMode string
-
-const (
-	SteerDeliveryModeInjected          SteerDeliveryMode = "injected"
-	SteerDeliveryModePendingInjection  SteerDeliveryMode = "pending_injection"
-	SteerDeliveryModePendingBoundary   SteerDeliveryMode = "pending_boundary"
-	SteerDeliveryModeAfterTurn         SteerDeliveryMode = "after_turn"
-	SteerDeliveryModeInterruptFallback SteerDeliveryMode = "interrupt_fallback"
-)
-
 // SteerPromptRequest is a daemon API value.
 type SteerPromptRequest struct {
 	BrowserAnnotations []PromptBrowserAnnotation `json:"browser_annotations,omitempty"`
@@ -446,3 +435,15 @@ type TabViewer struct {
 
 // TargetKind is a daemon API value.
 type TargetKind string
+
+// TerminalActivityPayload is a daemon API value.
+type TerminalActivityPayload struct {
+	State    TerminalActivityState    `json:"state"`
+	Reasons  []TerminalActivityReason `json:"reasons"`
+	Revision string                   `json:"revision"`
+	Cwd      string                   `json:"cwd,omitempty"`
+	Command  string                   `json:"command,omitempty"`
+}
+
+// TerminalActivityReason is a daemon API value.
+type TerminalActivityReason string

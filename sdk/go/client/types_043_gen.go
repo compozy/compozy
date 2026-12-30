@@ -4,12 +4,6 @@ package client
 
 import "time"
 
-// WindowmanagerNodeID is a daemon API value.
-type WindowmanagerNodeID string
-
-// WindowmanagerWorkspaceID is a daemon API value.
-type WindowmanagerWorkspaceID string
-
 // WorkCandidate is a daemon API value.
 type WorkCandidate struct {
 	Repository     string `json:"repository"`

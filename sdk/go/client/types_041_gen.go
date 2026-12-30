@@ -7,9 +7,6 @@ import (
 	"time"
 )
 
-// ToolsetID is a daemon API value.
-type ToolsetID string
-
 // ToolsetPayload is a daemon API value.
 type ToolsetPayload struct {
 	ID            ToolsetID    `json:"id"`
@@ -444,4 +441,10 @@ type UsageSignal struct {
 // ValidateLoopRequest is a daemon API value.
 type ValidateLoopRequest struct {
 	Definition LoopDefinitionDocument `json:"definition"`
+}
+
+// Value is a daemon API value.
+type Value struct {
+	Value    json.RawMessage `json:"value,omitempty"`
+	VaultRef *string         `json:"vault_ref,omitzero"`
 }
