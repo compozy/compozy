@@ -15154,6 +15154,7 @@ export type SettingsUpdateAppPayload = {
   last_error: string;
   latest_version: string;
   message: string;
+  package_type?: string;
   release_url: string;
   running: boolean;
   status:

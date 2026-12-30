@@ -1229,7 +1229,7 @@ func TestManagerCheck(t *testing.T) {
 			},
 		}
 		mac := &Manager{runtimeOS: runtimeOSDarwin, runtimeArch: runtimeArchARM64}
-		macAsset, err := mac.resolveAppReleaseAsset(t.Context(), release)
+		macAsset, err := mac.resolveAppReleaseAsset(t.Context(), release, "")
 		if err != nil {
 			t.Fatalf("resolveAppReleaseAsset(macOS) error = %v", err)
 		}
@@ -1260,7 +1260,7 @@ func TestManagerCheck(t *testing.T) {
 						return tc.output, tc.err
 					},
 				}
-				asset, err := manager.resolveAppReleaseAsset(t.Context(), release)
+				asset, err := manager.resolveAppReleaseAsset(t.Context(), release, "")
 				if err != nil || asset.Name != "CompozyOS-1.2.0-mac-"+tc.asset+".zip" {
 					t.Fatalf("resolveAppReleaseAsset() = %q, %v, want %s app", asset.Name, err, tc.asset)
 				}
@@ -1272,28 +1272,153 @@ func TestManagerCheck(t *testing.T) {
 		}
 
 		linux := &Manager{runtimeOS: runtimeOSLinux, runtimeArch: runtimeArchAMD64}
-		linuxAsset, err := linux.resolveAppReleaseAsset(t.Context(), release)
+		linuxAsset, err := linux.resolveAppReleaseAsset(t.Context(), release, "")
 		if err != nil {
 			t.Fatalf("resolveAppReleaseAsset(Linux) error = %v", err)
 		}
 		if linuxAsset.Name != "CompozyOS-1.2.0-linux-x64.AppImage" {
 			t.Fatalf("resolveAppReleaseAsset(Linux) = %q, want AppImage", linuxAsset.Name)
 		}
+		packaged := &Release{Version: "v0.8.23", Assets: []ReleaseAsset{
+			{Name: "CompozyOS-0.8.23-linux-x64.AppImage"},
+			{Name: "CompozyOS-0.8.23-linux-x64.deb"},
+			{Name: "CompozyOS-0.8.23-linux-x64.pacman"},
+		}}
+		appImageOnly := &Release{Version: "0.8.23", Assets: packaged.Assets[:1]}
+		for _, tc := range []struct {
+			name        string
+			release     *Release
+			packageType PackageType
+			asset       string
+			wantErr     string
+		}{
+			{name: "deb", release: packaged, packageType: PackageTypeDeb, asset: "CompozyOS-0.8.23-linux-x64.deb"},
+			{name: "pacman", release: packaged, packageType: PackageTypePacman, asset: "CompozyOS-0.8.23-linux-x64.pacman"},
+			{
+				name: "appimage", release: packaged, packageType: PackageTypeAppImage,
+				asset: "CompozyOS-0.8.23-linux-x64.AppImage",
+			},
+			{name: "absent", release: packaged, asset: "CompozyOS-0.8.23-linux-x64.AppImage"},
+			{
+				name: "unpublished deb", release: appImageOnly, packageType: PackageTypeDeb,
+				wantErr: `update: release "0.8.23" does not publish CompozyOS-0.8.23-linux-x64.deb for amd64`,
+			},
+			{
+				name: "unpublished pacman", release: appImageOnly, packageType: PackageTypePacman,
+				wantErr: `update: release "0.8.23" does not publish CompozyOS-0.8.23-linux-x64.pacman for amd64`,
+			},
+			{
+				name: "rpm", release: packaged, packageType: PackageTypeRPM,
+				wantErr: `update: release "v0.8.23" does not publish a desktop rpm package for amd64`,
+			},
+		} {
+			asset, err := linux.resolveAppReleaseAsset(t.Context(), tc.release, tc.packageType)
+			if tc.wantErr != "" {
+				if err == nil || err.Error() != tc.wantErr || asset.Name != "" {
+					t.Fatalf(
+						"resolveAppReleaseAsset(Linux %s) = %q, %v, want error %q",
+						tc.name,
+						asset.Name,
+						err,
+						tc.wantErr,
+					)
+				}
+				continue
+			}
+			if err != nil || asset.Name != tc.asset {
+				t.Fatalf("resolveAppReleaseAsset(Linux %s) = %q, %v, want %s", tc.name, asset.Name, err, tc.asset)
+			}
+		}
 
 		linuxARM := &Manager{runtimeOS: runtimeOSLinux, runtimeArch: runtimeArchARM64}
-		if _, err := linuxARM.resolveAppReleaseAsset(t.Context(), release); err == nil ||
+		if _, err := linuxARM.resolveAppReleaseAsset(t.Context(), release, ""); err == nil ||
 			!strings.Contains(err.Error(), "unsupported on linux/arm64") {
 			t.Fatalf("resolveAppReleaseAsset(Linux ARM) error = %v, want unsupported", err)
 		}
 
 		windows := &Manager{runtimeOS: runtimeOSWindows, runtimeArch: runtimeArchAMD64}
-		asset, err := windows.resolveAppReleaseAsset(t.Context(), release)
+		asset, err := windows.resolveAppReleaseAsset(t.Context(), release, "")
 		if err != nil || asset.Name != "CompozyOS-1.2.0-win-x64.exe" {
 			t.Fatalf("resolveAppReleaseAsset(Windows) = %q, %v, want NSIS installer", asset.Name, err)
 		}
 		windowsARM := &Manager{runtimeOS: runtimeOSWindows, runtimeArch: runtimeArchARM64}
-		if _, err := windowsARM.resolveAppReleaseAsset(t.Context(), release); err == nil {
+		if _, err := windowsARM.resolveAppReleaseAsset(t.Context(), release, ""); err == nil {
 			t.Fatal("resolveAppReleaseAsset(Windows arm64) must reject an unpublished native architecture")
+		}
+	})
+
+	t.Run("Should plan the package format the desktop app state reports", func(t *testing.T) {
+		t.Parallel()
+
+		for _, tc := range []struct {
+			raw   string
+			want  PackageType
+			asset string
+		}{
+			{raw: "deb", want: PackageTypeDeb, asset: "CompozyOS-0.8.23-linux-x64.deb"},
+			{raw: "pacman", want: PackageTypePacman, asset: "CompozyOS-0.8.23-linux-x64.pacman"},
+			{raw: "", asset: "CompozyOS-0.8.23-linux-x64.AppImage"},
+			{raw: "snap", asset: "CompozyOS-0.8.23-linux-x64.AppImage"},
+		} {
+			t.Run("Should plan "+tc.asset+" for package type "+strconv.Quote(tc.raw), func(t *testing.T) {
+				t.Parallel()
+				manager, _ := newManagerWithExecutable(
+					t,
+					&Config{RuntimeOS: runtimeOSLinux, RuntimeArch: runtimeArchAMD64},
+				)
+				appState, err := json.Marshal(appStateSnapshot{
+					SchemaVersion: appstatecontract.SchemaVersion, AppVersion: "0.8.22", PackageType: tc.raw,
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.MkdirAll(filepath.Dir(manager.homePaths.AppStateFile), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(manager.homePaths.AppStateFile, appState, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				app, err := manager.readAppTrack("")
+				if err != nil || app == nil || app.PackageType != tc.want {
+					t.Fatalf("readAppTrack() = %+v, %v, want package type %q", app, err, tc.want)
+				}
+				status, err := json.Marshal(app)
+				if err != nil {
+					t.Fatal(err)
+				}
+				wantField, present := `"package_type"`, false
+				if tc.want != "" {
+					wantField, present = `"package_type":"`+string(tc.want)+`"`, true
+				}
+				if strings.Contains(string(status), wantField) != present {
+					t.Fatalf("app status JSON = %s, want package_type %q", status, tc.want)
+				}
+
+				release := &Release{Version: "v0.8.23"}
+				var checksums strings.Builder
+				for _, ext := range []string{"AppImage", "deb", "pacman"} {
+					name := "CompozyOS-0.8.23-linux-x64." + ext
+					release.Assets = append(release.Assets, ReleaseAsset{Name: name})
+					fmt.Fprintf(&checksums, "%s  %s\n", sha256Hex([]byte(name)), name)
+				}
+				checksumsPath := filepath.Join(t.TempDir(), checksumsAssetName)
+				if err := os.WriteFile(checksumsPath, []byte(checksums.String()), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				planned, err := manager.plannedAppState(t.Context(), operationPlan{
+					state:      MultiState{App: app},
+					release:    release,
+					downloaded: downloadedReleaseArtifacts{checksumsPath: checksumsPath},
+				})
+				if err != nil || planned.Asset != tc.asset || planned.Digest != "sha256:"+sha256Hex([]byte(tc.asset)) {
+					t.Fatalf(
+						"plannedAppState() = %+v, %v, want %s with its signed catalog digest",
+						planned,
+						err,
+						tc.asset,
+					)
+				}
+			})
 		}
 	})
 

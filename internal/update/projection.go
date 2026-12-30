@@ -39,6 +39,8 @@ type AppTrackState struct {
 	AttemptID      string `json:"attempt_id,omitempty"`
 	LastError      string `json:"last_error,omitempty"`
 	Message        string `json:"message"`
+	// PackageType tells clients which manual install command applies; absent means AppImage or non-Linux.
+	PackageType PackageType `json:"package_type,omitempty"`
 }
 
 // OperationView is the transport-safe read projection of the durable journal.
