@@ -555,18 +555,33 @@ func TestOriginScopedRefusalAndReconnect(t *testing.T) {
 			ConnectRequest{BaseURL: srvB.URL, ClientKey: srvB.ClientKey, ManagementKey: srvB.ManagementKey},
 		)
 		assertProblemCode(t, err, ProblemCodeManagementKeyRefused)
+		hitsB := srvB.Hits(credentialsPath)
+		if hitsB != 1 {
+			t.Fatalf("origin B management hits = %d, want 1", hitsB)
+		}
 		if _, err := s.Poll(t.Context()); err != nil {
 			t.Fatalf("failed candidate poisoned saved origin: %v", err)
+		}
+		srvB.Set(credentialsPath, proxytest.Response{Status: 200, Body: `{"files":[]}`})
+		_, err = s.Connect(
+			t.Context(),
+			ConnectRequest{BaseURL: srvB.URL, ClientKey: srvB.ClientKey, ManagementKey: srvB.ManagementKey},
+		)
+		assertProblemCode(t, err, ProblemCodeManagementKeyRefused)
+		if srvB.Hits(credentialsPath) != hitsB {
+			t.Fatalf("origin B refusal gate bypassed: hits=%d want=%d", srvB.Hits(credentialsPath), hitsB)
 		}
 		srvA.Set(credentialsPath, proxytest.Response{Status: 401})
 		_, err = s.Poll(t.Context())
 		assertProblemCode(t, err, ProblemCodeManagementKeyRefused)
-		srvB.Set(credentialsPath, proxytest.Response{Status: 200, Body: `{"files":[]}`})
+		srvC := proxytest.New(t)
+		srvC.ManagementKey = srvA.ManagementKey
+		srvC.Set(credentialsPath, proxytest.Response{Status: 200, Body: `{"files":[]}`})
 		if _, err := s.Connect(
 			t.Context(),
-			ConnectRequest{BaseURL: srvB.URL, ClientKey: srvB.ClientKey, ManagementKey: srvB.ManagementKey},
+			ConnectRequest{BaseURL: srvC.URL, ClientKey: srvC.ClientKey, ManagementKey: srvC.ManagementKey},
 		); err != nil {
-			t.Fatalf("refusal on origin A blocked origin B: %v", err)
+			t.Fatalf("refusal on origin A blocked fresh origin C: %v", err)
 		}
 	})
 	t.Run("Should preserve recheck and resume settings across reconnect", func(t *testing.T) {

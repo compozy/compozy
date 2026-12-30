@@ -4268,10 +4268,9 @@ codex = "direct"
 	})
 	t.Run("Should reject provider_proxy in profile config", func(t *testing.T) {
 		_, err := loadProfileConfigOverlayBytes(source, "test.toml")
-		var ve ValidationError
-		if !errors.As(err, &ve) || ve.Code != profileConfigKeyDeniedCode ||
-			!strings.HasPrefix(ve.Path, "provider_proxy.") {
-			t.Fatalf("loadProfileConfigOverlayBytes() error = %v, want profile denial for provider_proxy", err)
+		validationErr, ok := errors.AsType[ValidationError](err)
+		if !ok || validationErr.Code != profileConfigKeyDeniedCode || validationErr.Path != "provider_proxy" {
+			t.Fatalf("loadProfileConfigOverlayBytes() error = %#v, want profile denial for provider_proxy", err)
 		}
 	})
 	for _, key := range []string{
