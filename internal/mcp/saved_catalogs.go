@@ -169,14 +169,24 @@ func (c *SavedCatalogs) warn(
 	refusal catalogRefusal,
 ) {
 	var entry struct {
-		Identity catalogIdentity `json:"identity"`
-		Tools    json.RawMessage `json:"tools"`
+		Identity catalogIdentity   `json:"identity"`
+		Tools    []json.RawMessage `json:"tools"`
 	}
 	if len(data) > 0 && json.Unmarshal(data, &entry) == nil && entry.Tools != nil {
 		if server == "" && path == c.path(entry.Identity) {
 			server = entry.Identity.Server
 		}
-		data = entry.Tools
+		// Compare complete entries only on refusal. Equal names can have different metadata.
+		slices.SortFunc(entry.Tools, func(a, b json.RawMessage) int { return bytes.Compare(a, b) })
+		if ordered, err := json.Marshal(entry.Tools); err == nil {
+			data = ordered
+		}
+	}
+	// The first rule and the digest must use the same order. Keep the original rule for an unsafe binding.
+	if refusal.reason == "secret" && len(entry.Tools) > 1 {
+		if rule, err := snapshot.MCPMetadataRule(data); err == nil && rule != "" {
+			refusal.rule = rule
+		}
 	}
 	refusal.list = sha256.Sum256(data)
 	if c.warned[path] == refusal {
@@ -306,10 +316,6 @@ func (c *SavedCatalogs) save(binding catalogBinding, protocol string, raw []*mcp
 	}
 	if raw == nil {
 		raw = []*mcpsdk.Tool{}
-	} else if !slices.IsSortedFunc(raw, compareMCPToolNames) {
-		// Use the same order as discovery for both rule selection and the refusal digest.
-		raw = slices.Clone(raw)
-		slices.SortStableFunc(raw, compareMCPToolNames)
 	}
 	entry := savedCatalog{
 		Format:     savedCatalogFormat,

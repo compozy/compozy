@@ -8,7 +8,10 @@ import (
 	"strings"
 )
 
-const mcpNameWord = `(?:[a-z]{1,16}|[a-z]{1,7}[0-9]{1,2}[a-z]{1,7})`
+const (
+	mcpRegisteredSecretRule = "registered_secret"
+	mcpNameWord             = `(?:[a-z]{1,16}|[a-z]{1,7}[0-9]{1,2}[a-z]{1,7})`
+)
 
 var (
 	// Only these documentation labels can introduce a short word or acronym.
@@ -66,7 +69,7 @@ func (s *SecretSnapshot) mcpMetadata(value string) (string, string) {
 		return "", ""
 	}
 	if s != nil && len(s.values) != 0 && len(value) >= s.minValueLen && s.matchesDecodedSecret(value) {
-		return Marker, "registered_secret"
+		return Marker, mcpRegisteredSecretRule
 	}
 
 	registered := s.maskMCPRegistrations(value)
@@ -77,9 +80,9 @@ func (s *SecretSnapshot) mcpMetadata(value string) (string, string) {
 	masked, _ := maskMCPCredentials(registered)
 	credentials, _ := maskMCPCredentials(value)
 	if credentials != value && s.maskMCPRegistrations(credentials) != masked {
-		return Marker, "registered_secret"
+		return Marker, mcpRegisteredSecretRule
 	}
-	return masked, "registered_secret"
+	return masked, mcpRegisteredSecretRule
 }
 
 func (s *SecretSnapshot) maskMCPRegistrations(text string) string {

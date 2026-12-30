@@ -554,11 +554,14 @@ func testSavedCatalogWarnings(t *testing.T) {
 	}
 	first := savedTestTools("Bearer sample")[0]
 	second := savedTestTools("ghp_0123456789sample")[0]
-	second.Name = "next"
-	cache.save(binding, "v1", []*sdk.Tool{first, second})
-	reordered := []*sdk.Tool{second, first}
+	lookup := savedTestTools("safe")[0]
+	lookup.Name = "lookup"
+	cache.save(binding, "v1", []*sdk.Tool{first, second, lookup})
+	reordered := []*sdk.Tool{lookup, second, first}
 	cache.save(binding, "v1", reordered)
-	if reordered[0] != second || strings.Count(logs.String(), "mcp_catalog.cache_ignored") != 2 {
+	cache.save(binding, "v1", []*sdk.Tool{second, first, lookup})
+	if reordered[0] != lookup || reordered[1] != second || reordered[2] != first ||
+		strings.Count(logs.String(), "mcp_catalog.cache_ignored") != 2 {
 		t.Fatal("reordering tools changed the input or repeated the refusal")
 	}
 	cache.save(binding, "v1", savedTestTools("Bearer different"))
