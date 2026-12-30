@@ -628,6 +628,25 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 		}
 	})
 
+	t.Run("Should allow a display origin without reply routing in search matches", func(t *testing.T) {
+		t.Parallel()
+		search := descriptors[toolspkg.ToolIDSessionSearch]
+		const match = `{"matches":[{"sequence":1,"turn_id":"turn","role":"user","snippet":"hello"`
+		const end = `}],"truncated":false}`
+		assertNativeOutputSchemaAccepts(t, search, match+end)
+		assertNativeOutputSchemaAccepts(
+			t,
+			search,
+			match+`,"origin":{"kind":"session","session_id":"peer","title_at_send":"Child"}`+end,
+		)
+		assertNativeOutputSchemaRejects(
+			t,
+			search,
+			match+`,"origin":{"kind":"session","in_reply_to":"old"}`+end,
+			validationErrorKindIsAdditionalProperties,
+		)
+	})
+
 	t.Run("Should validate the serialized origins in input and event results", func(t *testing.T) {
 		t.Parallel()
 		assertPromptOriginOutputSchemas(t, descriptors)

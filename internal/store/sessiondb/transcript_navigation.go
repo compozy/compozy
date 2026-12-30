@@ -103,6 +103,9 @@ func queryTranscriptSearch(
 						return nil
 					}
 					match.Sequence, match.TurnID, match.Role = row.StartSequence, row.TurnID, message.Role
+					if message.Role == transcript.UIRoleUser {
+						match.Origin = message.OutlineOrigin()
+					}
 					result.Matches = append(result.Matches, match)
 				}
 				cursor = row.StartSequence

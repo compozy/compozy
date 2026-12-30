@@ -109,7 +109,7 @@ export function ThreadViewport({
           resolveMatchSegments={navigation.resolveMatchSegments}
           resolveMatchSender={match =>
             navigation.resolveMatchSender(match) ??
-            findMatchSender(outline.data?.entries, match.sequence, locale)
+            findMatchSender(outline.data?.entries, match, locale)
           }
           resolveMatchTime={navigation.resolveMatchTime}
         />
