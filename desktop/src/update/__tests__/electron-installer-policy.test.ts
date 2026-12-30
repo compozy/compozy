@@ -320,6 +320,52 @@ describe("electron installer feed policy", () => {
     );
   });
 
+  // Invariant: a failed install of another release voids the cached one, because the attempt may
+  // have changed the installed files.
+  // Owner: Electron installer adapter. Canonical suite: electron-installer-policy.test.ts.
+  it("Should install a release again after another release failed to install", async () => {
+    const other = {
+      ...operation,
+      to_version: "1.2.0",
+      release_tag: "v1.2.0",
+      asset: "CompozyOS-1.2.0-arm64.zip",
+      digest: `sha256:${"cd".repeat(32)}`,
+    };
+    const updater = new FeedUpdater({ channel: { version: "1.1.0" } }, [
+      `/tmp/${operation.asset}`,
+      `/tmp/${other.asset}`,
+    ]);
+    const runPackageInstall = vi
+      .fn<(type: string, path: string, digest: string, signal: AbortSignal) => Promise<void>>()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("Command pkexec dpkg exited with code 1"))
+      .mockResolvedValueOnce(undefined);
+    const installer = new ElectronUpdateInstaller({
+      updater: updater as unknown as AppUpdater,
+      nativeUpdater: null,
+      prepareForRestart: async () => {},
+      packageType: "deb",
+      runPackageInstall,
+    });
+    const signal = new AbortController().signal;
+    const attempt = async (recorded: AppOperationState) => {
+      await installer.download(recorded, async () => {}, signal);
+      await installer.prepareInstall(signal);
+      await installer.installPackage(signal);
+    };
+
+    await attempt(operation);
+    await expect(attempt(other)).rejects.toBeInstanceOf(PackageInstallError);
+    await attempt(operation);
+    expect(runPackageInstall).toHaveBeenCalledTimes(3);
+    expect(runPackageInstall).toHaveBeenLastCalledWith(
+      "deb",
+      `/tmp/${operation.asset}`,
+      operation.digest,
+      signal
+    );
+  });
+
   it("Should refuse to install a package before a verified download", async () => {
     const runPackageInstall = vi.fn(async () => {});
     const installer = new ElectronUpdateInstaller({

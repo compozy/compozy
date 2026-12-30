@@ -297,6 +297,8 @@ export class ElectronUpdateInstaller implements AppUpdateInstaller {
       return;
     }
     this.#installingPackage = true;
+    // Any attempt may change the installed files, so only a completed install can be reused.
+    this.#installedRelease = null;
     try {
       // The command's real exit is the outcome, even after the deadline signaled it.
       await this.#runPackageInstall(packageType, this.#artifactPath, this.#artifactDigest, signal);
