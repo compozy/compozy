@@ -26,7 +26,11 @@ import {
   toast,
 } from "@compozy/ui";
 
-import { automationReadStatusBadge, automationRunBadge, type AutomationJob } from "@/systems/automation/schedule-view";
+import {
+  automationReadStatusBadge,
+  automationRunBadge,
+  type AutomationJob,
+} from "@/systems/automation/schedule-view";
 
 import type { AgentToolChoice } from "../../adapters/agent-heartbeat-api";
 import type { AgentInstanceSchedulesModel } from "../../hooks/use-agent-instance-schedules";

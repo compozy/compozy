@@ -134,7 +134,11 @@ func claudeHostedToolCall(request acpsdk.RequestPermissionRequest) (hostedToolCa
 	if !ok {
 		return hostedToolCall{}, false
 	}
-	toolID, ok := claudeHostedToolID(stringMapValue(server, "name"), stringMapValue(server, "source"), stringMapValue(claude, "toolName"))
+	toolID, ok := claudeHostedToolID(
+		stringMapValue(server, "name"),
+		stringMapValue(server, "source"),
+		stringMapValue(claude, "toolName"),
+	)
 	if !ok {
 		return hostedToolCall{}, false
 	}

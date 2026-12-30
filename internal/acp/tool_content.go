@@ -47,6 +47,10 @@ func (p *AgentProcess) hostedContentEcho(event AgentEvent) bool {
 	if !identity.claude || event.payload == nil {
 		return false
 	}
-	_, hosted := claudeHostedToolID(event.ProviderMCPServer(), event.payload.providerMCPSource, event.ProviderToolName())
+	_, hosted := claudeHostedToolID(
+		event.ProviderMCPServer(),
+		event.payload.providerMCPSource,
+		event.ProviderToolName(),
+	)
 	return hosted
 }

@@ -34,7 +34,8 @@ func boundGitCommand(c *Call, args []string) []string {
 }
 
 func bindGitDirectory(c *Call, path string) bool {
-	if c.Cwd == "" || strings.ContainsAny(path, "$*?[]{}~") || slices.Contains(strings.Split(filepath.ToSlash(path), "/"), "..") {
+	if c.Cwd == "" || strings.ContainsAny(path, "$*?[]{}~") ||
+		slices.Contains(strings.Split(filepath.ToSlash(path), "/"), "..") {
 		return false
 	}
 	if !filepath.IsAbs(path) {

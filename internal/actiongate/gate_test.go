@@ -195,12 +195,20 @@ func TestTerminalActions(t *testing.T) {
 			{"git -C task -c core.worktree=other merge main", ClassPersonOnly},
 			{"git -C missing merge main", ClassPersonOnly},
 		} {
-			got := Classify(Call{Kind: "execute", Command: tc.command, Cwd: root, Roots: []string{root}, Repository: func(cwd, _ string) (string, string, string) {
-				if filepath.Base(cwd) == "task" {
-					return "", "task", "main"
-				}
-				return "", "main", "main"
-			}})
+			got := Classify(
+				Call{
+					Kind:    "execute",
+					Command: tc.command,
+					Cwd:     root,
+					Roots:   []string{root},
+					Repository: func(cwd, _ string) (string, string, string) {
+						if filepath.Base(cwd) == "task" {
+							return "", "task", "main"
+						}
+						return "", "main", "main"
+					},
+				},
+			)
 			if got.Class != tc.want {
 				t.Errorf("%s = %v, want %s", tc.command, got, tc.want)
 			}
