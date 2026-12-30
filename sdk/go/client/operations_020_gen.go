@@ -59,8 +59,9 @@ func (c *Client) GetProviderProxy(ctx context.Context) (*Status, error) {
 
 // GetProviderUsageParams carries the path, query, and header parameters.
 type GetProviderUsageParams struct {
-	ProviderID string  `url:"provider_id"`
-	Profile    *string `url:"profile"`
+	ProviderID   string  `url:"provider_id"`
+	Profile      *string `url:"profile"`
+	AccountNames *string `url:"account_names"`
 }
 
 // GetProviderUsage Read cached provider usage (experimental) Experimental: pin the exact SDK version.
@@ -70,6 +71,9 @@ func (c *Client) GetProviderUsage(ctx context.Context, params GetProviderUsagePa
 	query := url.Values{}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
+	}
+	if params.AccountNames != nil {
+		query.Set("account_names", *params.AccountNames)
 	}
 	if len(query) > 0 {
 		path += "?" + query.Encode()

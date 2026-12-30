@@ -10201,6 +10201,26 @@ export type ProviderUsageError = {
   retry_after: string | null;
 };
 
+export type ProviderUsagePool = {
+  accounts_available: number;
+  accounts_total: number;
+  reopens_at: string | null;
+  state: string;
+};
+
+export type ProviderUsagePoolAccount = {
+  available_at: string | null;
+  balances: Array<ProviderUsageBalance>;
+  error: ProviderUsageError | null;
+  id: string;
+  label: string;
+  measured_at: string | null;
+  plan: string;
+  spend_caps: Array<ProviderUsageSpendCap>;
+  state: string;
+  windows: Array<ProviderUsageWindow>;
+};
+
 export type ProviderUsageRefreshRequest = {
   intent?: string;
   max_age_seconds?: number;
@@ -10226,6 +10246,7 @@ export type ProviderUsageSpendCap = {
 
 export type ProviderUsageTarget = {
   account: ProviderUsageAccount | null;
+  accounts?: Array<ProviderUsagePoolAccount>;
   balances: Array<ProviderUsageBalance>;
   checked_at: string | null;
   collector_id?: string;
@@ -10233,6 +10254,7 @@ export type ProviderUsageTarget = {
   error: ProviderUsageError | null;
   measured_at: string | null;
   next_refresh_at: string | null;
+  pool?: ProviderUsagePool | null;
   provider_id: string;
   provider_name: string;
   refreshing: boolean;
@@ -37057,6 +37079,10 @@ export type ListProviderUsageData = {
      * Profile name; defaults to the caller session profile or default
      */
     profile?: string;
+    /**
+     * Account label visibility: masked (default) or full (local operator only)
+     */
+    account_names?: string;
   };
   url: "/api/provider-usage";
 };
@@ -37113,6 +37139,10 @@ export type GetProviderUsageData = {
      * Profile name; defaults to the caller session profile or default
      */
     profile?: string;
+    /**
+     * Account label visibility: masked (default) or full (local operator only)
+     */
+    account_names?: string;
   };
   url: "/api/provider-usage/providers/{provider_id}";
 };
@@ -37161,7 +37191,12 @@ export type RefreshProviderUsageData = {
    */
   body?: ProviderUsageRefreshRequest;
   path?: never;
-  query?: never;
+  query?: {
+    /**
+     * Account label visibility: masked (default) or full (local operator only)
+     */
+    account_names?: string;
+  };
   url: "/api/provider-usage/refresh";
 };
 

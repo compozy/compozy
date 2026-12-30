@@ -35,11 +35,11 @@ type providerUsageRuntime struct {
 
 func (d *Daemon) bootProviderUsage(ctx context.Context, state *bootState, cleanup *bootCleanup) error {
 	state.providerProxy = d.newProviderProxy(state)
- registry := providerUsageCollectors(d.now)
+	registry := providerUsageCollectors(d.now, state.providerProxy, state.cfg.ProviderUsage.RefreshInterval)
 	resolver := &providerUsageResolver{
 		cfg: config.CloneConfig(&state.cfg), home: d.homePaths, baseEnv: os.Environ(),
 		profiles: state.profiles, secrets: d.modelCatalogSecretResolver(state), collectors: registry,
-		logger: state.logger,
+		proxy: state.providerProxy, logger: state.logger,
 	}
 	if state.providerVault != nil {
 		resolver.metadata = state.providerVault
@@ -65,8 +65,14 @@ func (d *Daemon) bootProviderUsage(ctx context.Context, state *bootState, cleanu
 	return nil
 }
 
-func providerUsageCollectors(now func() time.Time) providerusage.Registry {
-	return providerusage.DefaultRegistry(providerusage.RegistryOptions{Now: now})
+func providerUsageCollectors(
+	now func() time.Time, proxy *providerproxy.Service, refreshInterval time.Duration,
+) providerusage.Registry {
+	return providerusage.DefaultRegistry(providerusage.RegistryOptions{
+		Now:             now,
+		Proxy:           newProviderUsageProxyAdapter(proxy),
+		RefreshInterval: refreshInterval,
+	})
 }
 
 func (r *providerUsageRuntime) syncProfiles(ctx context.Context) error {

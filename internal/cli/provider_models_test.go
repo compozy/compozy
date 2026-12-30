@@ -429,6 +429,65 @@ func TestProviderUsageRendering(t *testing.T) {
 			t.Fatalf("missing %q in %s", message, output)
 		}
 	})
+	// UT-031: pooled rows, per-account table, hidden-names footer, and --show-accounts.
+	t.Run("Should render pooled summary row and masked or full account table", func(t *testing.T) {
+		t.Parallel()
+		now := time.Date(2026, 10, 20, 22, 10, 0, 0, time.UTC)
+		measured := now.Add(-time.Minute)
+		resets := now.Add(2*time.Hour + 10*time.Minute)
+		soon := now.Add(42 * time.Minute)
+		envelope := contract.ProviderUsageEnvelope{
+			Enabled: true,
+			Targets: []contract.ProviderUsageTarget{{
+				ProviderID:   "claude",
+				ProviderName: "Claude Code",
+				Status:       "ok",
+				Source:       &contract.ProviderUsageSource{Kind: "provider_proxy", Label: "Provider proxy"},
+				Pool:         &contract.ProviderUsagePool{State: "open", AccountsTotal: 5, AccountsAvailable: 3},
+				MeasuredAt:   &measured,
+				Windows: []contract.ProviderUsageWindow{{
+					ID: "pool", Label: "3 of 5 available", Kind: "other", UsedPercent: new(40.0), ResetsAt: &resets,
+				}},
+				Accounts: []contract.ProviderUsagePoolAccount{
+					{
+						ID: "a1", Label: "pe***@***.com", Plan: "max_20x", State: "available",
+						Windows: []contract.ProviderUsageWindow{{
+							ID: "session", Label: "Session", Kind: "session", UsedPercent: new(88.0), ResetsAt: &resets,
+						}},
+					},
+					{
+						ID: "a2", Label: "wo***@***.com", Plan: "max_20x", State: "waiting", AvailableAt: &soon,
+						Windows: []contract.ProviderUsageWindow{{
+							ID: "session", Label: "Session", Kind: "session", UsedPercent: new(100.0), ResetsAt: &soon,
+						}},
+					},
+				},
+			}},
+		}
+		summary := renderProviderUsage(envelope, now)
+		for _, want := range []string{"Claude Code", "3 of 5 available", "40%", "2h 10m", "1m ago"} {
+			if !strings.Contains(summary, want) {
+				t.Fatalf("pooled summary missing %q in:\n%s", want, summary)
+			}
+		}
+		if strings.Contains(summary, "pe***@***.com") {
+			t.Fatalf("summary row should not list individual accounts:\n%s", summary)
+		}
+		masked := renderProviderUsageAccounts(envelope, now, false)
+		for _, want := range []string{
+			"PROVIDER", "ACCOUNT", "PLAN", "STATE", "TIGHTEST LIMIT", "USED", "RESETS IN",
+			"pe***@***.com", "wo***@***.com", "max_20x", "available", "waiting", "88%", "100%", "42m",
+			"Names are hidden. Use --show-accounts to show them.",
+		} {
+			if !strings.Contains(masked, want) {
+				t.Fatalf("masked accounts missing %q in:\n%s", want, masked)
+			}
+		}
+		shown := renderProviderUsageAccounts(envelope, now, true)
+		if strings.Contains(shown, "Names are hidden.") {
+			t.Fatalf("--show-accounts should omit hidden-names footer:\n%s", shown)
+		}
+	})
 	t.Run("Should render the disabled feature message", func(t *testing.T) {
 		t.Parallel()
 		now := time.Date(2026, 10, 20, 22, 10, 0, 0, time.UTC)
@@ -591,6 +650,39 @@ func TestProviderUsageLanguage(t *testing.T) {
 		if !strings.Contains(got, "É preciso permitir o acesso às credenciais") ||
 			!strings.Contains(got, "compozy config set provider_usage.providers.agy.keychain_access true") {
 			t.Fatalf("usage consent = %q", got)
+		}
+	})
+	t.Run("Should localize pooled summary and per-account table in Portuguese", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		now := time.Date(2026, 10, 20, 22, 10, 0, 0, time.UTC)
+		resets := now.Add(42 * time.Minute)
+		usage := contract.ProviderUsageEnvelope{
+			Enabled: true,
+			Targets: []contract.ProviderUsageTarget{{
+				ProviderID: "claude", ProviderName: "Claude Code", Status: "ok",
+				Windows: []contract.ProviderUsageWindow{{
+					ID: "pool", Label: "3 of 5 available", Kind: "other", UsedPercent: new(40.0), ResetsAt: &resets,
+				}},
+				Accounts: []contract.ProviderUsagePoolAccount{{
+					ID: "a1", Label: "pe***@***.com", Plan: "max_20x", State: "waiting",
+					Windows: []contract.ProviderUsageWindow{{
+						ID: "session", Label: "Session", Kind: "session", UsedPercent: new(100.0), ResetsAt: &resets,
+					}},
+				}},
+			}},
+		}
+		summary := renderProviderUsage(usage, now)
+		if !strings.Contains(summary, "3 de 5 disponíveis") {
+			t.Fatalf("pt-BR pooled summary = %q", summary)
+		}
+		accounts := renderProviderUsageAccounts(usage, now, false)
+		for _, want := range []string{
+			"CONTA", "LIMITE MAIS PRÓXIMO", "aguardando", "Sessão",
+			"Os nomes estão ocultos. Use --show-accounts para mostrá-los.",
+		} {
+			if !strings.Contains(accounts, want) {
+				t.Fatalf("pt-BR accounts missing %q in:\n%s", want, accounts)
+			}
 		}
 	})
 	t.Run("Should retain the usage error code and original machine payload", func(t *testing.T) {

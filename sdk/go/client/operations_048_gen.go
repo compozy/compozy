@@ -9,6 +9,23 @@ import (
 	"strings"
 )
 
+// SearchTools Search operator-visible registry tools (default 20, maximum 100 per page)
+func (c *Client) SearchTools(ctx context.Context, params SearchToolsParams, body ToolSearchRequest) (*ToolsResponse, error) {
+	path := "/api/tools/search"
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out ToolsResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // SetExtensionEnablementParams carries the path, query, and header parameters.
 type SetExtensionEnablementParams struct {
 	Name    string  `url:"name"`
@@ -422,27 +439,4 @@ func (c *Client) StopSession(ctx context.Context, params StopSessionParams, body
 // StopSessionHistoryCleanupParams carries the path, query, and header parameters.
 type StopSessionHistoryCleanupParams struct {
 	Profile *string `url:"profile"`
-}
-
-// StopSessionHistoryCleanup Stop the selected profile's running cleanup; sessions already deleted stay deleted
-func (c *Client) StopSessionHistoryCleanup(ctx context.Context, params StopSessionHistoryCleanupParams) (*SessionHistoryCleanupRunResponse, error) {
-	path := "/api/sessions/history-cleanup/stop"
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionHistoryCleanupRunResponse
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// StreamAccountParams carries the path, query, and header parameters.
-type StreamAccountParams struct {
-	AfterSequence    *string `url:"after_sequence"`
-	LastEventIDQuery *string `url:"last_event_id"`
 }

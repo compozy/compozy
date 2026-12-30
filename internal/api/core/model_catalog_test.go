@@ -24,6 +24,7 @@ import (
 	settingspkg "github.com/compozy/compozy/internal/settings"
 	speedpkg "github.com/compozy/compozy/internal/speed"
 	"github.com/compozy/compozy/internal/store"
+	toolspkg "github.com/compozy/compozy/internal/tools"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 	"github.com/gin-gonic/gin"
@@ -970,6 +971,170 @@ func TestProviderUsageHostCapability(t *testing.T) {
 		}
 	})
 }
+
+func TestProviderUsageAccountNamesMasking(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 10, 20, 20, 0, 0, 0, time.UTC)
+	env := providerusage.Envelope{
+		ProfileID: store.DefaultProfileID,
+		Enabled:   true,
+		Targets: []providerusage.Snapshot{
+			{
+				ProviderID:   "claude",
+				ProviderName: "Claude Code",
+				Status:       providerusage.StatusOK,
+				Source: &providerusage.Source{
+					Kind:  providerusage.SourceKindProviderProxy,
+					Label: "Provider proxy",
+				},
+				Pool: &providerusage.PoolSummary{
+					State:             providerusage.PoolStateOpen,
+					AccountsTotal:     1,
+					AccountsAvailable: 1,
+				},
+				Accounts: []providerusage.PoolAccount{
+					{
+						ID:         "acc-1",
+						Label:      "pedro@example.test",
+						Plan:       "max_20x",
+						State:      providerusage.PoolAccountAvailable,
+						MeasuredAt: &now,
+					},
+				},
+			},
+			{
+				ProviderID:   "codex",
+				ProviderName: "Codex",
+				Status:       providerusage.StatusError,
+				Source: &providerusage.Source{
+					Kind:  providerusage.SourceKindProviderProxy,
+					Label: "Provider proxy",
+				},
+				Pool:     &providerusage.PoolSummary{State: providerusage.PoolStateUnknown},
+				Accounts: []providerusage.PoolAccount{},
+			},
+			{
+				ProviderID:   "cursor",
+				ProviderName: "Cursor",
+				Status:       providerusage.StatusOK,
+				Account:      &providerusage.Account{Label: "direct@example.test"},
+			},
+		},
+	}
+
+	service := &providerUsageStubService{envelope: env}
+	handler := &BaseHandlers{ProviderUsage: service}
+	engine := gin.New()
+	engine.GET("/api/provider-usage", handler.ListProviderUsage)
+
+	for _, tc := range []struct {
+		name      string
+		query     string
+		setup     func(*http.Request) *http.Request
+		wantCode  int
+		wantLabel string
+	}{
+		{name: "default masked", query: "", wantCode: http.StatusOK, wantLabel: "pe***@***.test"},
+		{name: "explicit masked", query: "?account_names=masked", wantCode: http.StatusOK, wantLabel: "pe***@***.test"},
+		{name: "local operator full", query: "?account_names=full", wantCode: http.StatusOK, wantLabel: "pedro@example.test"},
+		{
+			name: "agent full downgraded to masked", query: "?account_names=full",
+			setup: func(r *http.Request) *http.Request {
+				r.Header.Set(agentidentity.HeaderSessionID, "sess-1")
+				return r
+			},
+			wantCode: http.StatusOK, wantLabel: "pe***@***.test",
+		},
+		{
+			name: "shell session full downgraded to masked", query: "?account_names=full",
+			setup: func(r *http.Request) *http.Request {
+				r.Header.Set(agentidentity.HeaderShellSession, "shell-1")
+				return r
+			},
+			wantCode: http.StatusOK, wantLabel: "pe***@***.test",
+		},
+		{
+			name: "app token full downgraded to masked", query: "?account_names=full",
+			setup: func(r *http.Request) *http.Request {
+				return r.WithContext(ContextWithAppToken(r.Context(), apptoken.Token{}))
+			},
+			wantCode: http.StatusOK, wantLabel: "pe***@***.test",
+		},
+		{
+			name: "remote caller full downgraded to masked", query: "?account_names=full",
+			setup: func(r *http.Request) *http.Request {
+				return r.WithContext(session.WithToolActor(r.Context(), toolspkg.Scope{
+					RemoteCaller: &toolspkg.RemoteCaller{},
+				}))
+			},
+			wantCode: http.StatusOK, wantLabel: "pe***@***.test",
+		},
+		{name: "invalid account_names rejected", query: "?account_names=invalid", wantCode: http.StatusBadRequest},
+	} {
+		t.Run("Should enforce "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			req := httptest.NewRequestWithContext(
+				t.Context(),
+				http.MethodGet,
+				"/api/provider-usage"+tc.query,
+				http.NoBody,
+			)
+			if tc.setup != nil {
+				req = tc.setup(req)
+			}
+			rec := httptest.NewRecorder()
+			engine.ServeHTTP(rec, req)
+			if rec.Code != tc.wantCode {
+				t.Fatalf("status = %d, want %d: %s", rec.Code, tc.wantCode, rec.Body.String())
+			}
+			if tc.wantCode != http.StatusOK {
+				return
+			}
+			var decoded contract.ProviderUsageEnvelope
+			if err := json.Unmarshal(rec.Body.Bytes(), &decoded); err != nil {
+				t.Fatal(err)
+			}
+			if got := decoded.Targets[0].Accounts[0].Label; got != tc.wantLabel {
+				t.Fatalf("account label = %q, want %q", got, tc.wantLabel)
+			}
+			// Verify proxy target with empty accounts serializes "accounts":[] while direct omits it.
+			var raw struct {
+				Targets []map[string]json.RawMessage `json:"targets"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &raw); err != nil {
+				t.Fatal(err)
+			}
+			if string(raw.Targets[1]["accounts"]) != "[]" {
+				t.Fatalf("empty proxy accounts JSON = %s, want []", raw.Targets[1]["accounts"])
+			}
+			if _, present := raw.Targets[2]["accounts"]; present {
+				t.Fatalf("direct target should omit accounts: %s", raw.Targets[2]["accounts"])
+			}
+		})
+	}
+}
+
+type providerUsageStubService struct {
+	envelope providerusage.Envelope
+}
+
+func (s *providerUsageStubService) Envelope(context.Context, string) (providerusage.Envelope, error) {
+	return s.envelope, nil
+}
+
+func (s *providerUsageStubService) Refresh(
+	context.Context,
+	providerusage.RefreshRequest,
+) (providerusage.Envelope, error) {
+	return s.envelope, nil
+}
+
+func (*providerUsageStubService) Subscribe(string) (<-chan providerusage.Revision, func()) {
+	ch := make(chan providerusage.Revision)
+	return ch, func() { close(ch) }
+}
+
+func (*providerUsageStubService) BootID() string { return "b_test" }
 
 func TestGrantedAggregateProfileScope(t *testing.T) {
 	t.Parallel()
