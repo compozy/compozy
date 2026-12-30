@@ -3141,6 +3141,9 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		if addCredentialSchemas(t, baseline) == 0 {
 			t.Fatal("approved credential count: no historical session schemas found")
 		}
+		if addPacmanInstallMethod(baseline) == 0 {
+			t.Fatal("approved pacman install method: no historical install_method enums found")
+		}
 		compareDocumentSchemas(t, baseline["paths"], current["paths"], "#/paths", oldComponents, newComponents)
 		for name, oldSchema := range oldComponents {
 			compareSchemaContract(
