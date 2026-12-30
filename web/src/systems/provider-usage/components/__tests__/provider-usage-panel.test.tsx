@@ -739,6 +739,21 @@ describe("Provider usage components", () => {
       expect(screen.getByRole("button", { name: "Next 5 hours" })).toBeInTheDocument();
     });
 
+    it("Should return to the list when the last row with numbers leaves", async () => {
+      const user = setup();
+      const { unsupported } = statusTargets(NOW);
+      const { update } = renderPanel({ viewModel: viewModelOf([codexOkTarget(NOW), unsupported]) });
+      // jsdom reads no stylesheet, so the class that hides the list stands for its visibility.
+      const hiddenList = () =>
+        screen.getByRole("button", { name: "1 provider without usage data" }).closest(".hidden");
+      await user.click(screen.getByRole("button", { name: "Show reset windows" }));
+      expect(hiddenList()).not.toBeNull();
+
+      update({ viewModel: viewModelOf([unsupported]) });
+      expect(hiddenList()).toBeNull();
+      expect(screen.queryByRole("list", { name: "Reset windows" })).toBeNull();
+    });
+
     it("Should say that no provider reports a window of the period", async () => {
       const user = setup();
       const monthly = usageTarget({
