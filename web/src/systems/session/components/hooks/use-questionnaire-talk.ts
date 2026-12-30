@@ -155,7 +155,8 @@ export function useQuestionnaireTalk(requestId: string): QuestionnaireTalkAction
     if (item) {
       return {
         item,
-        open: () => drawerStore.trigger.messagesShown({ itemKey: item.key, ring: true }),
+        open: () =>
+          drawerStore.trigger.messagesShown({ itemKey: item.key, ring: true, from: "questions" }),
       };
     }
   }
