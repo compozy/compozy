@@ -3,12 +3,14 @@ package cli
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"strings"
 	"text/tabwriter"
 	"time"
 
+	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/providerproxy"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
@@ -18,6 +20,7 @@ const (
 	providerProxyConnectAction    = "connect"
 	providerProxyDisconnectAction = "disconnect"
 	providerProxyOnAction         = "on"
+	privateHTTPWarning            = "Private network HTTP does not encrypt the connection."
 )
 
 type proxyClient interface {
@@ -117,6 +120,11 @@ func providerProxyRequestBody(
 ) (any, error) {
 	switch action {
 	case providerProxyConnectAction:
+		if private, valid := config.ProviderProxyOrigin(args[0]); valid && private {
+			if _, err := fmt.Fprintln(cmd.ErrOrStderr(), humanLabel(privateHTTPWarning)); err != nil {
+				return nil, fmt.Errorf("write private network warning: %w", err)
+			}
+		}
 		r := providerproxy.ConnectRequest{
 			BaseURL:       args[0],
 			KeysFromVault: vault,
@@ -153,16 +161,34 @@ func proxyPrompt(cmd *cobra.Command, label string) (string, error) {
 	if !ok || !term.IsTerminal(int(f.Fd())) {
 		return "", cliErrorf("Use --keys-from-vault without a terminal.")
 	}
-	out := cmd.ErrOrStderr()
-	fmt.Fprintf(out, "%s: ", humanLabel(label))
-	value, err := readHiddenPrompt(
+	return readProxyPrompt(
 		cmd.Context(),
 		f,
-		out,
+		cmd.ErrOrStderr(),
+		label,
 		func() ([]byte, error) { return term.ReadPassword(int(f.Fd())) },
 	)
-	fmt.Fprintln(out)
-	return string(value), err
+}
+
+func readProxyPrompt(
+	ctx context.Context,
+	input *os.File,
+	out io.Writer,
+	label string,
+	readPassword func() ([]byte, error),
+) (string, error) {
+	if _, err := fmt.Fprintf(out, "%s: ", humanLabel(label)); err != nil {
+		return "", fmt.Errorf("write proxy prompt: %w", err)
+	}
+	value, readErr := readHiddenPrompt(ctx, input, out, readPassword)
+	_, nlErr := fmt.Fprintln(out)
+	if readErr != nil {
+		return "", readErr
+	}
+	if nlErr != nil {
+		return "", fmt.Errorf("write proxy prompt newline: %w", nlErr)
+	}
+	return string(value), nil
 }
 
 func renderProxy(action string, v providerproxy.Status) string {
@@ -279,7 +305,7 @@ func writeProxyNotes(b *strings.Builder, v providerproxy.Status, names map[strin
 	for _, warning := range v.Warnings {
 		switch warning {
 		case "private_http":
-			fmt.Fprintln(b, humanLabel("Private network HTTP does not encrypt the connection."))
+			fmt.Fprintln(b, humanLabel(privateHTTPWarning))
 		case "agy_route_unavailable":
 			fmt.Fprintln(b, humanLabel("Google Antigravity cannot use the proxy yet."))
 		default:

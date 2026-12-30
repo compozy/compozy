@@ -204,6 +204,7 @@ type BaseHandlers struct {
 	ContextWindowResolver        ContextWindowResolver
 	ModelCatalog                 ModelCatalogService
 	ProviderProxy                ProviderProxyService
+	ProviderProxyMaxBodyBytes    int64
 	ProviderUsage                ProviderUsageService
 	ProviderAdapters             ProviderAdapterService
 	MarketplaceCatalog           MarketplaceCatalogService

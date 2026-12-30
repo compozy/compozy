@@ -5151,23 +5151,38 @@ func TestProviderUsageKeychainConsentRoutes(t *testing.T) {
 
 func TestNativeProviderProxyStatus(t *testing.T) {
 	t.Parallel()
-	cfg := compozyconfig.DefaultProviderProxyConfig()
-	cfg.BaseURL = "https://example.org"
-	cfg.Enabled = true
-	proxy := providerproxy.New(providerproxy.Options{Config: cfg})
-	_, _ = proxy.Poll(t.Context())
-	native := &daemonNativeTools{deps: &daemonNativeToolsDeps{ProviderProxy: proxy}}
-	id := toolspkg.ToolIDProviderProxyStatus
-	call := native.providerUsageToolBindings()[id].call
-	result, err := call(t.Context(), toolspkg.Scope{}, toolspkg.CallRequest{ToolID: id, Input: json.RawMessage(`{}`)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if bytes.Contains(result.Structured, []byte("example.org")) ||
-		bytes.Contains(result.Structured, []byte("base_url")) ||
-		!bytes.Contains(result.Structured, []byte("client_key_refused")) {
-		t.Fatal("unsafe or incomplete status")
-	}
+	t.Run("Should redact base_url and surface client_key_refused", func(t *testing.T) {
+		t.Parallel()
+		cfg := compozyconfig.DefaultProviderProxyConfig()
+		cfg.BaseURL = "https://example.org"
+		cfg.Enabled = true
+		proxy := providerproxy.New(providerproxy.Options{Config: cfg})
+		_, pollErr := proxy.Poll(t.Context())
+		var prob *providerproxy.Problem
+		if !errors.As(pollErr, &prob) || prob.Code != providerproxy.ProblemCodeClientKeyRefused {
+			t.Fatalf(
+				"Poll() error = %v, want *providerproxy.Problem(%q)",
+				pollErr,
+				providerproxy.ProblemCodeClientKeyRefused,
+			)
+		}
+		native := &daemonNativeTools{deps: &daemonNativeToolsDeps{ProviderProxy: proxy}}
+		id := toolspkg.ToolIDProviderProxyStatus
+		call := native.providerUsageToolBindings()[id].call
+		result, err := call(
+			t.Context(),
+			toolspkg.Scope{},
+			toolspkg.CallRequest{ToolID: id, Input: json.RawMessage(`{}`)},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(result.Structured, []byte("example.org")) ||
+			bytes.Contains(result.Structured, []byte("base_url")) ||
+			!bytes.Contains(result.Structured, []byte("client_key_refused")) {
+			t.Fatal("unsafe or incomplete status")
+		}
+	})
 }
 
 // UT-018: routed providers use provider_proxy without touching direct auth, profile opt-outs stay
