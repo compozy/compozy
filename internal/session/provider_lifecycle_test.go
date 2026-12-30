@@ -1394,6 +1394,8 @@ type lateBindLauncher struct {
 	goalClaimed atomic.Bool
 }
 
+var _ hostedActivationCatalog = (*lateBindLauncher)(nil)
+
 func (l *lateBindLauncher) BoundActivationCatalog(string) (tools.AdvertisedCatalog, bool) {
 	return tools.AdvertisedCatalog{}, false
 }
@@ -1401,7 +1403,7 @@ func (l *lateBindLauncher) BoundActivationCatalog(string) (tools.AdvertisedCatal
 func (l *lateBindLauncher) ActivationCatalog(ctx context.Context, id string) (tools.AdvertisedCatalog, string, error) {
 	info, err := l.manager.StoredStatus(ctx, id)
 	if err != nil {
-		return tools.AdvertisedCatalog{}, "", err
+		return tools.AdvertisedCatalog{}, "", fmt.Errorf("read session %q for the activation catalog: %w", id, err)
 	}
 	var views []tools.ToolView
 	if info.EffectivePermissions == string(compozyconfig.PermissionModeApproveAll) {
@@ -2078,7 +2080,8 @@ func TestPromptMCPActivationLifecycle(t *testing.T) {
 			initial := active.runtimeBindingSnapshot().activation
 			ids, _, _ := tools.NativeToolChanges(nil, initial.boundNativeTools)
 			wantLabels := tc.mode == compozyconfig.PermissionModeApproveAll
-			if initial.boundDigest == "" || slices.Contains(ids, tools.ToolIDSessionLabelManage.String()) != wantLabels {
+			if initial.boundDigest == "" ||
+				slices.Contains(ids, tools.ToolIDSessionLabelManage.String()) != wantLabels {
 				t.Fatalf("initial native tools = %v for mode %s", ids, tc.mode)
 			}
 			active.processHandle().native = threadUseProbe(true)
