@@ -161,11 +161,13 @@ export function useRequestEnded(): (target: RequestTarget) => Promise<boolean> {
     async (target: RequestTarget) => {
       const snapshot = store.getSnapshot();
       const entry = findEntry(snapshot, target);
-      if (entry?.held?.operation) return entry.held.operation.state === "resolved";
+      if (entry?.held?.operation)
+        return ["resolved", "unavailable"].includes(entry.held.operation.state);
       if (entry) return entry.phase.kind === "settled";
       const silent = [...snapshot.offlineComputers, ...snapshot.unreadComputers];
       if (silent.some(({ id }) => id === target.computerId)) return false;
       const lookup = await store.lookUp(target);
+      if (lookup.status === "rule-changed") return true;
       if (lookup.status === "found" && lookup.entry.held?.operation)
         return lookup.entry.held.operation.state === "resolved";
       if (lookup.status === "found" && lookup.entry.held?.approval)
@@ -177,6 +179,31 @@ export function useRequestEnded(): (target: RequestTarget) => Promise<boolean> {
 }
 
 const LOADING: RequestLookup = { status: "loading" };
+
+/** Keep only this open card mounted while its computer is offline. Drafts live in the card. */
+function useListedRequest(
+  store: NeedsYouStore,
+  snapshot: NeedsYouSnapshot,
+  target: RequestTarget,
+  key: string
+) {
+  const listed = findEntry(snapshot, target);
+  const [last, setLast] = useState<{
+    store: NeedsYouStore;
+    key: string;
+    entry: NeedsYouEntry;
+  } | null>(null);
+  if (listed?.held && last?.entry !== listed) setLast({ store, key, entry: listed });
+  if (listed || !last) return listed;
+  if (
+    last.store === store &&
+    last.key === key &&
+    snapshot.offlineComputers.some(({ id }) => id === target.computerId)
+  )
+    return last.entry;
+  setLast(null);
+  return null;
+}
 
 /** One request by its ID. It reads the computer when the queue does not have the request. */
 export function useRequest(target: RequestTarget): { lookup: RequestLookup; retry(): void } {
@@ -190,7 +217,7 @@ export function useRequest(target: RequestTarget): { lookup: RequestLookup; retr
   const key = JSON.stringify([attempt, computerId, workspaceId, sessionId, requestId]);
   const lookup = read.key === key ? read.lookup : LOADING;
   const { loadedAt } = snapshot;
-  const listed = findEntry(snapshot, target);
+  const listed = useListedRequest(store, snapshot, target, key);
   const needsRead = !listed && snapshot.status !== "loading";
   // A notification can open the app before the computer connects. The next load tries again.
   const readAgain = needsRead && lookup.status === "unreachable" && loadedAt > read.loadedAt;

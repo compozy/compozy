@@ -16,6 +16,7 @@ import {
   needsYouComputer,
 } from "@/data/needs-you-fixtures";
 
+import { heldEntry, heldMailEntry, uncertainMail } from "../held-story-entries";
 import {
   MOVED_CARDS_GUARD_MS,
   NeedsYouStore,
@@ -83,7 +84,77 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
+function computerWithHold(entry: NeedsYouEntry): NeedsYouComputer {
+  if (!entry.held) throw new Error("The fixture needs a held action.");
+  return {
+    ...needsYouComputer(fixtureStudio, { interaction: entry.item.interaction }),
+    held: new Map([[entry.item.key, entry.held]]),
+  };
+}
+
 describe("NeedsYouStore", () => {
+  it.each(["local", "remote", "remote before the first list"])(
+    "Should retire the approval after resolution of an uncertain send (%s)",
+    async where => {
+      const approval = heldMailEntry();
+      const source = uncertainMail.held?.operation;
+      if (!source) throw new Error("The fixture needs an operation.");
+      const operation = { ...source, id: "op_mail", approval_id: "apr_mail" };
+      const canonical = heldEntry({ operation });
+      let computer = computerWithHold(approval);
+      const { store } = await loadedStore([], { list: async () => [computer] });
+      computer = { ...needsYouComputer(fixtureStudio), stale: true };
+      store.finishHeld(approval, { operation });
+      await store.refresh();
+      expect(store.getSnapshot().count).toBe(1);
+      if (where !== "remote before the first list") {
+        computer = computerWithHold(canonical);
+        await store.load();
+        expect(store.getSnapshot().entries.map(e => e.item.key)).toEqual([canonical.item.key]);
+      }
+      computer = needsYouComputer(fixtureStudio);
+      if (where === "local")
+        store.finishHeld(canonical, { operation: { ...operation, state: "resolved", sent: true } });
+      await store.refresh();
+      expect(store.getSnapshot().count).toBe(0);
+      expect(store.getSnapshot().entries.map(e => e.held?.operation?.state)).toEqual(
+        where === "local" ? ["resolved"] : []
+      );
+      store.dismissSettled();
+      expect(store.getSnapshot().entries).toHaveLength(0);
+    }
+  );
+
+  it.each([null, "unreachable", "refused"] as const)(
+    "Should keep an uncertain operation when its answer stops (%s)",
+    async problem => {
+      const entry = heldMailEntry();
+      const source = uncertainMail.held?.operation;
+      if (!source) throw new Error("The fixture needs an operation.");
+      const operation = { ...source, id: "op_mail", approval_id: "apr_mail" };
+      let computer = computerWithHold(entry);
+      const { store, wait } = await loadedStore([], { list: async () => [computer] });
+      computer = { ...needsYouComputer(fixtureStudio), stale: true };
+      store.finishHeld(entry, { operation });
+      await store.refresh();
+      wait(MOVED_CARDS_GUARD_MS);
+      const pending = entryAt(store, 0);
+      expect(store.beginHeld(pending)).toBe(true);
+      store.interruptHeld(pending, problem);
+      expect(entryAt(store, 0).held).toEqual({ operation });
+      computer = needsYouComputer({ ...fixtureStudio, online: false });
+      await store.refresh();
+      expect(store.getSnapshot().count).toBe(1);
+      const lookup = await store.lookUp({
+        computerId: fixtureStudio.id,
+        workspaceId: "",
+        sessionId: "sess_flaky",
+        requestId: "op_mail",
+      });
+      expect(lookup).toMatchObject({ status: "found", entry: { held: { operation } } });
+    }
+  );
+
   it("Should check a complete group once and send a single ordered answer", async () => {
     const answer = jest.fn(refuse(503, "access_unconfirmed"));
     const confirm = jest.fn(pass);

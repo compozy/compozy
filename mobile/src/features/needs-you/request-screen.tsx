@@ -1,5 +1,6 @@
 import * as m from "@compozy/i18n/messages/mobile_needs_you";
 import { useLocale } from "@compozy/i18n/react";
+import CircleAlert from "lucide-react-native/icons/circle-alert";
 import CloudOff from "lucide-react-native/icons/cloud-off";
 
 import { Button, EmptyState } from "@/components/ui";
@@ -58,6 +59,16 @@ function RequestBody({
 }: RequestScreenProps) {
   const locale = useLocale();
   if (lookup.status === "loading") return <SkeletonCard />;
+
+  if (lookup.status === "rule-changed") {
+    return (
+      <EmptyState
+        icon={CircleAlert}
+        title={m.mobile_needs_you_held_changed({}, { locale })}
+        className="flex-1"
+      />
+    );
+  }
 
   if (lookup.status === "unreachable") {
     return (

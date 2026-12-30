@@ -1,7 +1,9 @@
+import { View } from "react-native";
+
 import { Dock, Surface, Text } from "@/components/ui";
 
 import { HeldActionCard } from "./held-action-card";
-import { CardHeader } from "./card-parts";
+import { AskCount, CardHeader } from "./card-parts";
 import type { NeedsYouEntry, QuestionAnswer } from "./needs-you-store";
 import { PermissionCard } from "./permission-card";
 import { QuestionCard } from "./question-card";
@@ -72,9 +74,14 @@ export function RequestDock({
       {entry.held ? (
         <>
           {(place || count) && (
-            <Text variant="meta" tone="muted">
-              {[place, count].filter(Boolean).join(" · ")}
-            </Text>
+            <View className="flex-row items-center gap-3">
+              {!!place && (
+                <Text variant="meta" tone="muted" className="min-w-0 flex-1">
+                  {place}
+                </Text>
+              )}
+              {!!count && <AskCount label={count} />}
+            </View>
           )}
           <HeldActionCard key={entry.item.key} entry={entry} action={entry.held} docked />
         </>
