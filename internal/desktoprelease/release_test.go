@@ -579,13 +579,11 @@ func TestChannelAuthority(t *testing.T) {
 		delete(legacy.Files, path.Join(ChannelDirectory, ManifestWindows))
 		delete(backend.releases[version], "CompozyOS-"+version+"-win-x64.exe")
 		delete(backend.releases[version], "CompozyOS-"+version+"-win-x64.exe.blockmap")
-		// The Arch Linux package is newer than the Windows installer, so this release has no pacman file either.
-		delete(backend.releases[version], "CompozyOS-"+version+"-linux-x64.pacman")
 		authority := mustAuthority(t, backend)
 		result, err := authority.Publish(t.Context(), PublishRequest{
 			OperationID: legacy.Generation.OperationID, Channel: ChannelBeta, Version: version, PublishedAt: testTime(),
 		})
-		if err != nil || result.Outcome != "already_completed" || len(result.VerifiedInventory) != 7 {
+		if err != nil || result.Outcome != "already_completed" || len(result.VerifiedInventory) != 8 {
 			t.Fatalf("retry historical Publish() = %#v, %v", result, err)
 		}
 		backend.seedGeneration(t, "1.0.0-beta.2")
@@ -665,6 +663,40 @@ func TestChannelAuthority(t *testing.T) {
 		})
 		if CodeOf(err) != ErrorInventoryIncomplete {
 			t.Fatalf("CodeOf(Repair error) = %q, want %q; error = %v", CodeOf(err), ErrorInventoryIncomplete, err)
+		}
+
+		backend = newFakeAuthorityBackend(t, "1.0.0-beta.1")
+		delete(backend.releases["1.0.0-beta.1"], linuxPacmanArtifactName("1.0.0-beta.1"))
+		backend.seedGeneration(t, "1.0.0-beta.2")
+		authority = mustAuthority(t, backend)
+		_, err = authority.Repair(t.Context(), RepairRequest{
+			OperationID: "repair-missing-pacman",
+			Channel:     ChannelBeta,
+			Version:     "1.0.0-beta.1",
+			PublishedAt: testTime(),
+		})
+		if CodeOf(err) != ErrorInventoryIncomplete {
+			t.Fatalf(
+				"CodeOf(Repair without pacman) = %q, want %q; error = %v",
+				CodeOf(err),
+				ErrorInventoryIncomplete,
+				err,
+			)
+		}
+	})
+
+	t.Run("Should repair a release published before the Arch Linux package", func(t *testing.T) {
+		t.Parallel()
+		backend := newFakeAuthorityBackend(t, lastReleaseWithoutLinuxPacman)
+		delete(backend.releases[lastReleaseWithoutLinuxPacman], linuxPacmanArtifactName(lastReleaseWithoutLinuxPacman))
+		backend.seedGeneration(t, "0.8.23")
+		authority := mustAuthority(t, backend)
+		result, err := authority.Repair(t.Context(), RepairRequest{
+			OperationID: "repair-pre-pacman", Channel: ChannelBeta, Version: lastReleaseWithoutLinuxPacman,
+			PublishedAt: testTime(),
+		})
+		if err != nil || result.Outcome != "repaired" || len(result.VerifiedInventory) != 9 {
+			t.Fatalf("Repair(pre-pacman) = %#v, %v", result, err)
 		}
 	})
 }

@@ -52,9 +52,8 @@ func (a *Authority) verifyRemoteInventory(ctx context.Context, commit ChannelCom
 	}
 	_, hasWindows := commit.Files[path.Join(ChannelDirectory, ManifestWindows)]
 	required := DesktopArtifactNames(version, !hasWindows)
-	// Releases before the Arch Linux package published no pacman file. A new generation already
-	// verified its exact local inventory, pacman file included, before its channel commit.
-	if pacman := linuxPacmanArtifactName(version); byName[pacman].Name == "" {
+	if !publishesLinuxPacman(version) {
+		pacman := linuxPacmanArtifactName(version)
 		required = slices.DeleteFunc(required, func(name string) bool { return name == pacman })
 	}
 	required = append(required, CompatibilityFile)
