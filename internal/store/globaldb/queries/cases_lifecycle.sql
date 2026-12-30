@@ -106,8 +106,8 @@ FROM sessions s WHERE s.id IN (
 
 -- name: ListCaseRecentAdmissions :many
 -- Use the same explicit and whole-session turn ownership as ListCaseCallerAttempts.
--- Resolve eligibility once for relevant sessions, before joining admissions to cases.
-WITH recent AS (
+-- Seek explicit turns by identity and rank only unresolved whole-session case pairs.
+WITH RECURSIVE recent AS (
  SELECT p.id, p.session_id, p.idempotency_key, p.state,
  CAST(COALESCE(json_extract(CASE WHEN json_valid(p.origin_json) THEN p.origin_json ELSE '{}' END, '$.session_id'), '') AS TEXT) AS sender_id,
  CAST(COALESCE(json_extract(CASE WHEN json_valid(p.origin_json) THEN p.origin_json ELSE '{}' END, '$.sender_turn_id'), '') AS TEXT) AS sender_turn
@@ -122,21 +122,47 @@ WITH recent AS (
  UNION
  SELECT p.id, p.session_id, CAST(target.value AS TEXT), 1
  FROM json_each(sqlc.arg(target_turns)) target CROSS JOIN recent p ON target.key = p.session_id
-), attempts AS (
- SELECT DISTINCT a.id, a.case_id, a.session_id, a.whole_session, a.ended_at, a.kind, a.started_at, a.admission_id
- FROM case_attempts a WHERE a.session_id IN (SELECT DISTINCT session_id FROM message_turns)
+), contexts AS (
+ SELECT DISTINCT session_id, turn_id FROM message_turns
 ), explicit_turns AS (
- SELECT a.id, a.case_id, a.session_id, a.whole_session, a.ended_at, t.turn_id
- FROM attempts a JOIN case_attempt_turns t ON t.attempt_id = a.id
+ SELECT a.case_id, a.session_id, a.whole_session, a.ended_at, t.turn_id
+ FROM contexts c CROSS JOIN case_attempt_turns t ON t.turn_id = c.turn_id
+ JOIN case_attempts a ON a.id = t.attempt_id AND a.session_id = c.session_id
  UNION
- SELECT a.id, a.case_id, a.session_id, a.whole_session, a.ended_at, q.turn_id
- FROM attempts a JOIN session_input_queue q ON q.id = a.admission_id WHERE q.turn_id <> ''
+ SELECT a.case_id, a.session_id, a.whole_session, a.ended_at, q.turn_id
+ FROM contexts c CROSS JOIN session_input_queue q ON q.turn_id = c.turn_id
+ JOIN case_attempts a ON a.admission_id = q.id AND a.session_id = c.session_id
+ WHERE q.turn_id <> ''
  UNION
- SELECT a.id, a.case_id, a.session_id, a.whole_session, a.ended_at, q.turn_id
- FROM attempts a JOIN session_input_queue q ON q.prompt_admission_id = a.admission_id WHERE q.turn_id <> ''
+ SELECT a.case_id, a.session_id, a.whole_session, a.ended_at, q.turn_id
+ FROM contexts c CROSS JOIN session_input_queue q ON q.turn_id = c.turn_id
+ JOIN case_attempts a ON a.admission_id = q.prompt_admission_id AND a.session_id = c.session_id
+ WHERE q.turn_id <> ''
  UNION
- SELECT a.id, a.case_id, a.session_id, a.whole_session, a.ended_at, p.turn_id
- FROM attempts a JOIN session_prompt_admissions p ON p.id = a.admission_id WHERE p.turn_id <> ''
+ SELECT a.case_id, a.session_id, a.whole_session, a.ended_at, p.turn_id
+ FROM contexts c CROSS JOIN session_prompt_admissions p ON p.turn_id = c.turn_id
+ JOIN case_attempts a ON a.admission_id = p.id AND a.session_id = c.session_id
+ WHERE p.turn_id <> ''
+), whole_membership(session_id, case_id) AS (
+ SELECT s.session_id AS session_id, CAST((
+  SELECT MIN(a.case_id) FROM case_attempts a WHERE a.session_id = s.session_id AND a.whole_session = 1
+ ) AS TEXT) AS case_id
+ FROM (SELECT DISTINCT session_id FROM contexts) s
+ UNION ALL
+ SELECT w.session_id AS session_id, CAST((
+  SELECT MIN(a.case_id) FROM case_attempts a
+  WHERE a.session_id = w.session_id AND a.whole_session = 1 AND a.case_id > w.case_id
+ ) AS TEXT) AS case_id FROM whole_membership w WHERE w.case_id IS NOT NULL
+), pending_whole AS (
+ SELECT DISTINCT m.id, m.session_id, m.turn_id, w.case_id
+ FROM message_turns m JOIN whole_membership w ON w.session_id = m.session_id
+ JOIN recent p ON p.id = m.id
+ WHERE w.case_id IS NOT NULL
+ AND NOT EXISTS (SELECT 1 FROM case_attempts a WHERE a.id = 'prompted_' || p.id || '_' || w.case_id)
+ AND NOT EXISTS (
+  SELECT 1 FROM case_attempts a WHERE a.case_id = w.case_id AND a.session_id = p.session_id
+  AND a.kind = 'delegated' AND a.subagent_id <> '' AND a.subagent_id = p.idempotency_key
+ )
 ), ranked AS (
  SELECT a.id, a.case_id, a.session_id, a.whole_session,
  ROW_NUMBER() OVER (
@@ -145,8 +171,8 @@ WITH recent AS (
    THEN COALESCE((SELECT MIN(t.started_at) FROM case_attempt_turns t WHERE t.attempt_id = a.id), a.started_at)
    ELSE a.started_at END DESC, a.started_at DESC, a.id DESC
  ) AS work_rank
- FROM attempts a
- WHERE (a.session_id, a.case_id) IN (SELECT DISTINCT session_id, case_id FROM attempts WHERE whole_session = 1)
+ FROM case_attempts a
+ WHERE (a.session_id, a.case_id) IN (SELECT DISTINCT session_id, case_id FROM pending_whole)
  AND NOT EXISTS (SELECT 1 FROM session_input_queue q
   WHERE (q.id = a.admission_id OR q.prompt_admission_id = a.admission_id) AND q.status <> 'sent')
 ), cases_for_message AS (
@@ -154,7 +180,7 @@ WITH recent AS (
  CROSS JOIN explicit_turns e ON e.session_id = m.session_id AND e.turn_id = m.turn_id
  WHERE m.recipient = 0 OR e.whole_session = 1 OR e.ended_at = ''
  UNION
- SELECT m.id, a.case_id FROM message_turns m JOIN ranked a ON a.session_id = m.session_id
+ SELECT m.id, a.case_id FROM pending_whole m JOIN ranked a ON a.session_id = m.session_id AND a.case_id = m.case_id
  WHERE a.work_rank = 1 AND a.whole_session = 1 AND NOT EXISTS (
   SELECT 1 FROM case_attempt_turns own JOIN case_attempts owner ON owner.id = own.attempt_id
   WHERE own.session_id = m.session_id AND own.turn_id = m.turn_id AND owner.case_id = a.case_id AND owner.id <> a.id

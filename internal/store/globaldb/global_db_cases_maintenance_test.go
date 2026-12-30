@@ -90,7 +90,6 @@ func TestCaseLedgerMaintenance(t *testing.T) {
 			t.Fatalf("repaired candidates = %v, error = %v", candidates, err)
 		}
 	})
-
 }
 
 type caseQueryCounter struct {
@@ -126,9 +125,9 @@ SELECT 'admission-' || n, ?, CASE WHEN n <= 3400 THEN 'recipient' ELSE 'unrelate
 	}
 	_, err = db.DB().ExecContext(ctx, `INSERT INTO case_attempts
  (id, case_id, kind, caller_attempt_id, caller_session_id, session_id, workspace_id, profile_id, admission_id,
- last_status, started_at, ended_at)
+ last_status, started_at, ended_at, whole_session)
 SELECT 'prompted_' || id || '_' || ?, ?, 'prompted', 'lifecycle-pick', 'parent', session_id, workspace_id, ?,
- id, 'completed', created_at, created_at FROM session_prompt_admissions WHERE session_id = 'recipient'`,
+ id, 'completed', created_at, created_at, 1 FROM session_prompt_admissions WHERE session_id = 'recipient'`,
 		caseID, caseID, store.DefaultProfileID)
 	if err != nil {
 		t.Fatal(err)

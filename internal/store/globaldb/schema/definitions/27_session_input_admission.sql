@@ -143,3 +143,11 @@ CREATE INDEX idx_session_input_queue_human_turn
 CREATE INDEX idx_session_prompt_admissions_case_recovery
  ON session_prompt_admissions(created_at, id)
  WHERE origin_json IS NOT NULL OR human_ingress = 1;
+
+CREATE INDEX idx_session_prompt_admissions_case_turn
+ ON session_prompt_admissions(turn_id, id)
+ WHERE turn_id <> '';
+
+CREATE INDEX idx_session_input_queue_case_turn
+ ON session_input_queue(turn_id, id, prompt_admission_id)
+ WHERE turn_id <> '';
