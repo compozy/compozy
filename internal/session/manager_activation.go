@@ -243,7 +243,9 @@ func (m *Manager) reloadActivationRuntime(
 		defer cancel()
 		eventErr := m.recordMCPReload(cleanupCtx, s, before, attempted, outcome, reason, selection.Provider)
 		m.sessionLogger(s).Info("session.mcp_reload", append([]any{
-			"reason", reason, "outcome", outcome, "duration_ms", m.now().Sub(started).Milliseconds(),
+			jsonReasonFieldReason, reason,
+			outcomeFieldKey, outcome,
+			"duration_ms", m.now().Sub(started).Milliseconds(),
 		}, nativeToolChangeAttributes(before.boundNativeTools, attempted.boundNativeTools)...)...)
 		if eventErr != nil {
 			m.sessionLogger(s).Warn("session.mcp_reload_event_failed", "outcome", outcome, "error", eventErr)

@@ -9,10 +9,10 @@ import (
 func interruptedToolResultRaw(toolCallID string, toolName string) (json.RawMessage, error) {
 	metadata := map[string]any{
 		"compozy": map[string]any{
-			"repair":   true,
-			"aborted":  true,
-			"outcome":  "unknown",
-			"toolName": strings.TrimSpace(toolName),
+			"repair":        true,
+			"aborted":       true,
+			outcomeFieldKey: "unknown",
+			"toolName":      strings.TrimSpace(toolName),
 		},
 	}
 	payload := map[string]any{

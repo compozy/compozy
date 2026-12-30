@@ -216,9 +216,9 @@ func approvalWakeMessage(w store.ApprovalWake) (string, error) {
 	if w.Origin == approvalOperationOrigin {
 		data, err := json.Marshal(
 			map[string]string{
-				"operation_id": strings.TrimPrefix(w.ID, store.OperationWakePrefix),
-				"tool":         diagnostics.Redact(w.Executor),
-				"outcome":      w.Decision,
+				"operation_id":  strings.TrimPrefix(w.ID, store.OperationWakePrefix),
+				"tool":          diagnostics.Redact(w.Executor),
+				outcomeFieldKey: w.Decision,
 			},
 		)
 		return "[COMPOZY OPERATION RESULT - NOT USER INPUT]\n" +
