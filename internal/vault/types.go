@@ -104,8 +104,9 @@ type ConditionalStore interface {
 		ctx context.Context,
 		ref string,
 		expected *Record,
+		expectedVersion uint64,
 		replacement *Record,
-	) (bool, error)
+	) (uint64, bool, error)
 }
 
 // NormalizeRef returns the trimmed secret ref used by stores and resolvers.

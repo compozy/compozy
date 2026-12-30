@@ -1561,8 +1561,12 @@ func TestProviderProxyPromptAndPrivateHTTPWarning(t *testing.T) {
 				if err != nil {
 					t.Fatalf("providerProxyRequestBody() error = %v", err)
 				}
-				if _, ok := body.(providerproxy.ConnectRequest); !ok {
+				req, ok := body.(providerproxy.ConnectRequest)
+				if !ok {
 					t.Fatalf("unexpected request body %T", body)
+				}
+				if req.AcknowledgePrivateHTTP != tc.wantWarn {
+					t.Fatalf("AcknowledgePrivateHTTP = %v, want %v", req.AcknowledgePrivateHTTP, tc.wantWarn)
 				}
 				gotWarn := strings.Contains(stderr.String(), privateHTTPWarning)
 				if gotWarn != tc.wantWarn {

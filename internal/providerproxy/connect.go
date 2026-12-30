@@ -56,8 +56,12 @@ func (s *Service) Connect(ctx context.Context, r ConnectRequest) (Status, error)
 	candidate.BaseURL = r.BaseURL
 	candidate.ClientKeyRef = ClientRef
 	candidate.Providers = maps.Clone(r.Providers)
-	if _, ok := config.ProviderProxyOrigin(candidate.BaseURL); !ok {
+	private, ok := config.ProviderProxyOrigin(candidate.BaseURL)
+	if !ok {
 		return Status{}, ProblemForState(ReasonAddressNotAllowed, "")
+	}
+	if private && !r.AcknowledgePrivateHTTP {
+		return Status{}, ProblemForState(ReasonPrivateHTTPAcknowledgementRequired, "")
 	}
 	if candidate.Validate() != nil {
 		return Status{}, ProblemForState(ReasonProviderUnsupported, "")
@@ -68,6 +72,9 @@ func (s *Service) Connect(ctx context.Context, r ConnectRequest) (Status, error)
 	}
 	if keys.management != "" {
 		candidate.ManagementKeyRef = ManagementRef
+		if err := s.clearCandidateRefusal(ctx, candidate.BaseURL, keys.management); err != nil {
+			return Status{}, err
+		}
 	}
 	cl := s.newClient(candidate.BaseURL, keys)
 	info, err := cl.Check(ctx)
@@ -99,6 +106,15 @@ func (s *Service) Connect(ctx context.Context, r ConnectRequest) (Status, error)
 		return Status{}, err
 	}
 	return s.Status(), nil
+}
+
+func (s *Service) clearCandidateRefusal(ctx context.Context, origin, managementKey string) error {
+	if err := s.gate.mu.LockContext(ctx); err != nil {
+		return err
+	}
+	delete(s.gate.refused, refusalDigest(origin, managementKey))
+	s.gate.mu.Unlock()
+	return nil
 }
 
 func (s *Service) connectCredentials(

@@ -4,6 +4,7 @@
     "daemon_errors_provider_proxy_management_key_refused": "O proxy dos provedores recusou a chave de gerenciamento. O CompozyOS só tentará novamente quando você mudar a chave.",
     "daemon_errors_provider_proxy_update_required": "Esta versão do CLIProxyAPI não tem a API de gerenciamento v8.",
     "daemon_errors_provider_proxy_address_not_allowed": "Use https ou use http com um endereço deste computador ou da rede privada.",
+    "daemon_errors_provider_proxy_private_http_acknowledgement_required": "Confirme que este endereço HTTP de rede privada envia credenciais sem criptografia antes de conectar.",
     "daemon_errors_provider_proxy_operator_only": "Somente o operador pode alterar o proxy dos provedores.",
     "daemon_errors_provider_proxy_provider_unsupported": "Este provedor não pode usar o proxy dos provedores.",
     "daemon_errors_provider_proxy_unreachable": "O proxy dos provedores não responde.",

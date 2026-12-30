@@ -28,11 +28,12 @@ const (
 )
 
 type ConnectRequest struct {
-	BaseURL       string            `json:"base_url"`
-	ClientKey     string            `json:"client_key,omitempty"`
-	ManagementKey string            `json:"management_key,omitempty"`
-	KeysFromVault bool              `json:"keys_from_vault,omitempty"`
-	Providers     map[string]string `json:"providers,omitempty"`
+	BaseURL                string            `json:"base_url"`
+	ClientKey              string            `json:"client_key,omitempty"`
+	ManagementKey          string            `json:"management_key,omitempty"`
+	KeysFromVault          bool              `json:"keys_from_vault,omitempty"`
+	AcknowledgePrivateHTTP bool              `json:"acknowledge_private_http,omitempty"`
+	Providers              map[string]string `json:"providers,omitempty"`
 }
 
 func (ConnectRequest) LogValue() slog.Value       { return slog.StringValue("[redacted]") }
@@ -46,19 +47,21 @@ type Patch struct {
 }
 
 type Options struct {
-	Config             config.ProviderProxyConfig
-	Providers          map[string]config.ProviderConfig
-	Resolve            func(context.Context, string) (string, error)
-	Save               func(context.Context, config.ProviderProxyConfig, map[string]string) error
-	WithSaveLock       func(context.Context, func(context.Context) error) error
-	Logger             *slog.Logger
-	Now                func() time.Time
-	RequestTimeout     time.Duration
-	VerifyTimeout      time.Duration
-	IdlePollInterval   time.Duration
-	ActivePollInterval time.Duration
-	FailureThreshold   int
-	MaxResponseBytes   int64
+	Config               config.ProviderProxyConfig
+	Providers            map[string]config.ProviderConfig
+	Resolve              func(context.Context, string) (string, error)
+	Save                 func(context.Context, config.ProviderProxyConfig, map[string]string) error
+	WithSaveLock         func(context.Context, func(context.Context) error) error
+	Logger               *slog.Logger
+	Now                  func() time.Time
+	RequestTimeout       time.Duration
+	VerifyTimeout        time.Duration
+	RouteFreshnessWindow time.Duration
+	RouteCheckDeadline   time.Duration
+	IdlePollInterval     time.Duration
+	ActivePollInterval   time.Duration
+	FailureThreshold     int
+	MaxResponseBytes     int64
 }
 
 type Service struct {
@@ -255,6 +258,7 @@ func (s *Service) publishResult(
 ) {
 	s.mu.Lock()
 	before := s.status
+	beforeRouteIDs := s.activeRouteIDsLocked()
 	oldAccounts := s.info.Accounts
 	now := s.now().UTC()
 	s.applyPublishedStateLocked(cfg, cl, info, err, clientChecked, now)
@@ -265,15 +269,19 @@ func (s *Service) publishResult(
 		}
 	}
 	s.status = after
+	afterRouteIDs := s.activeRouteIDsLocked()
+	newAccounts := s.info.Accounts
 	subs := maps.Clone(s.subs)
 	s.mu.Unlock()
 	if before.State != after.State {
 		s.opt.Logger.Info("provider_proxy.state_changed", "state", after.State, "checked_at", now)
 	}
 	for i, p := range after.Providers {
-		if i < len(before.Providers) && reflect.DeepEqual(before.Providers[i], p) && before.BaseURL == after.BaseURL &&
+		if i < len(before.Providers) && reflect.DeepEqual(before.Providers[i], p) &&
+			before.BaseURL == after.BaseURL &&
 			before.State == after.State &&
-			reflect.DeepEqual(oldAccounts, s.info.Accounts) {
+			beforeRouteIDs[p.ProviderID] == afterRouteIDs[p.ProviderID] &&
+			reflect.DeepEqual(oldAccounts, newAccounts) {
 			continue
 		}
 		s.opt.Logger.Info(

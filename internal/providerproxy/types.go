@@ -190,19 +190,21 @@ const (
 )
 
 const (
-	ReasonAddressNotAllowed   = "address_not_allowed"
-	ReasonOperatorOnly        = "operator_only"
-	ReasonProviderUnsupported = "provider_unsupported"
+	ReasonAddressNotAllowed                  = "address_not_allowed"
+	ReasonPrivateHTTPAcknowledgementRequired = "private_http_acknowledgement_required"
+	ReasonOperatorOnly                       = "operator_only"
+	ReasonProviderUnsupported                = "provider_unsupported"
 )
 
 const (
-	ProblemCodeAddressNotAllowed    = "provider_proxy_address_not_allowed"
-	ProblemCodeClientKeyRefused     = "provider_proxy_client_key_refused"
-	ProblemCodeManagementKeyRefused = "provider_proxy_management_key_refused"
-	ProblemCodeUpdateRequired       = "provider_proxy_update_required"
-	ProblemCodeOperatorOnly         = "provider_proxy_operator_only"
-	ProblemCodeProviderUnsupported  = "provider_proxy_provider_unsupported"
-	ProblemCodeUnreachable          = "provider_proxy_unreachable"
+	ProblemCodeAddressNotAllowed                  = "provider_proxy_address_not_allowed"
+	ProblemCodePrivateHTTPAcknowledgementRequired = "provider_proxy_private_http_acknowledgement_required"
+	ProblemCodeClientKeyRefused                   = "provider_proxy_client_key_refused"
+	ProblemCodeManagementKeyRefused               = "provider_proxy_management_key_refused"
+	ProblemCodeUpdateRequired                     = "provider_proxy_update_required"
+	ProblemCodeOperatorOnly                       = "provider_proxy_operator_only"
+	ProblemCodeProviderUnsupported                = "provider_proxy_provider_unsupported"
+	ProblemCodeUnreachable                        = "provider_proxy_unreachable"
 )
 
 type Problem struct {
@@ -221,6 +223,10 @@ func ProblemForState(state, address string) *Problem {
 		p.Code = ProblemCodeAddressNotAllowed
 		p.Message = "Use https, or http to an address on this computer or your private network."
 		p.Action = "Correct the address."
+	case ReasonPrivateHTTPAcknowledgementRequired:
+		p.Code = ProblemCodePrivateHTTPAcknowledgementRequired
+		p.Message = "Confirm that this private network HTTP address sends credentials without encryption before connecting."
+		p.Action = "Confirm private HTTP and try again."
 	case StateClientKeyRefused:
 		p.Code = ProblemCodeClientKeyRefused
 		p.Message = "The provider proxy refused the client key."
@@ -265,6 +271,8 @@ func stateForProblem(p *Problem) string {
 		return StateUpdateRequired
 	case ProblemCodeAddressNotAllowed:
 		return ReasonAddressNotAllowed
+	case ProblemCodePrivateHTTPAcknowledgementRequired:
+		return ReasonPrivateHTTPAcknowledgementRequired
 	case ProblemCodeOperatorOnly:
 		return ReasonOperatorOnly
 	case ProblemCodeProviderUnsupported:

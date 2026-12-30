@@ -4,6 +4,7 @@
     "daemon_errors_provider_proxy_management_key_refused": "The provider proxy refused the management key. CompozyOS will not try again until you change it.",
     "daemon_errors_provider_proxy_update_required": "This CLIProxyAPI version has no v8 management API.",
     "daemon_errors_provider_proxy_address_not_allowed": "Use https, or http to an address on this computer or your private network.",
+    "daemon_errors_provider_proxy_private_http_acknowledgement_required": "Confirm that this private network HTTP address sends credentials without encryption before connecting.",
     "daemon_errors_provider_proxy_operator_only": "Only the operator can change the provider proxy.",
     "daemon_errors_provider_proxy_provider_unsupported": "This provider cannot use the provider proxy.",
     "daemon_errors_provider_proxy_unreachable": "The provider proxy does not answer.",

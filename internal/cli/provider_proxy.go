@@ -120,15 +120,18 @@ func providerProxyRequestBody(
 ) (any, error) {
 	switch action {
 	case providerProxyConnectAction:
+		acknowledgedPrivateHTTP := false
 		if private, valid := config.ProviderProxyOrigin(args[0]); valid && private {
 			if _, err := fmt.Fprintln(cmd.ErrOrStderr(), humanLabel(privateHTTPWarning)); err != nil {
 				return nil, fmt.Errorf("write private network warning: %w", err)
 			}
+			acknowledgedPrivateHTTP = true
 		}
 		r := providerproxy.ConnectRequest{
-			BaseURL:       args[0],
-			KeysFromVault: vault,
-			Providers:     map[string]string{},
+			BaseURL:                args[0],
+			KeysFromVault:          vault,
+			AcknowledgePrivateHTTP: acknowledgedPrivateHTTP,
+			Providers:              map[string]string{},
 		}
 		for _, id := range except {
 			r.Providers[id] = providerproxy.RouteDirect

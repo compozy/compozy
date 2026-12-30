@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -222,4 +223,72 @@ func TestProviderProxyAuthReadiness(t *testing.T) {
 			}
 		},
 	)
+}
+
+func TestProviderProxyPrivateHTTPAcknowledgement(t *testing.T) {
+	t.Parallel()
+	t.Run(
+		"Should reject unacknowledged private HTTP on PUT /api/provider-proxy before vault resolution",
+		func(t *testing.T) {
+			t.Parallel()
+			resolveCalls := 0
+			svc := providerproxy.New(providerproxy.Options{
+				Config: compozyconfig.DefaultProviderProxyConfig(),
+				Resolve: func(_ context.Context, _ string) (string, error) {
+					resolveCalls++
+					return "secret", nil
+				},
+			})
+			handlers := NewBaseHandlers(&BaseHandlerConfig{ProviderProxy: svc})
+			router := gin.New()
+			router.PUT("/api/provider-proxy", handlers.ProviderProxyRequest)
+
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequestWithContext(
+				t.Context(),
+				http.MethodPut,
+				"/api/provider-proxy",
+				strings.NewReader(`{"base_url":"http://192.168.1.20:8317","keys_from_vault":true}`),
+			)
+			req.Header.Set("Content-Type", "application/json")
+			router.ServeHTTP(rec, req)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d body = %s, want 400", rec.Code, rec.Body.String())
+			}
+			var payload contract.ErrorPayload
+			if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+				t.Fatal(err)
+			}
+			if payload.Code != contract.CodeProviderProxyPrivateHTTPAckRequired {
+				t.Fatalf(
+					"code = %q, want %q",
+					payload.Code,
+					contract.CodeProviderProxyPrivateHTTPAckRequired,
+				)
+			}
+			if resolveCalls != 0 {
+				t.Fatalf("resolveCalls = %d, want 0 before acknowledgement", resolveCalls)
+			}
+
+			// With acknowledge_private_http: true, the handler accepts the field and proceeds to key validation.
+			recAck := httptest.NewRecorder()
+			reqAck := httptest.NewRequestWithContext(
+				t.Context(),
+				http.MethodPut,
+				"/api/provider-proxy",
+				strings.NewReader(`{"base_url":"http://192.168.1.20:8317","acknowledge_private_http":true}`),
+			)
+			reqAck.Header.Set("Content-Type", "application/json")
+			router.ServeHTTP(recAck, reqAck)
+			if recAck.Code != http.StatusBadRequest {
+				t.Fatalf("acknowledged status = %d body = %s, want 400", recAck.Code, recAck.Body.String())
+			}
+			var ackPayload contract.ErrorPayload
+			if err := json.Unmarshal(recAck.Body.Bytes(), &ackPayload); err != nil {
+				t.Fatal(err)
+			}
+			if ackPayload.Code != contract.CodeProviderProxyClientKeyRefused {
+				t.Fatalf("acknowledged code = %q, want %q", ackPayload.Code, contract.CodeProviderProxyClientKeyRefused)
+			}
+		})
 }

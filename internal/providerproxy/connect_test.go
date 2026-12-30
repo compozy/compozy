@@ -574,7 +574,9 @@ func TestConnectRoutePreservation(t *testing.T) {
 					ProviderCodex: {AuthMode: config.ProviderAuthModeBoundSecret},
 				},
 			}
-			h.svc.Apply(t.Context(), &boundCfg, false)
+			if err := h.svc.Apply(t.Context(), &boundCfg, false); err != nil {
+				t.Fatalf("Apply(boundCfg) error = %v", err)
+			}
 
 			// First connection discovers claude and agy, while keeping bound-secret codex direct.
 			st, err := h.svc.Connect(t.Context(), ConnectRequest{
@@ -602,7 +604,9 @@ func TestConnectRoutePreservation(t *testing.T) {
 					ProviderAgy:   {Command: "custom-agy"},
 				},
 			}
-			h.svc.Apply(t.Context(), &customAgy, false)
+			if err := h.svc.Apply(t.Context(), &customAgy, false); err != nil {
+				t.Fatalf("Apply(customAgy) error = %v", err)
+			}
 			st, err = h.svc.Connect(t.Context(), ConnectRequest{
 				BaseURL:       srv.URL,
 				KeysFromVault: true,
@@ -622,4 +626,101 @@ func TestConnectRoutePreservation(t *testing.T) {
 			}
 		},
 	)
+}
+
+func TestConnectRouteIdentityChangeAndPrivateHTTP(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should notify subscribers when client key rotation changes active route identity", func(t *testing.T) {
+		t.Parallel()
+		srv := newRotatableProxy(t, "client-v1", "mgmt-v1")
+		h := newConnectHarness(nil)
+		if _, err := h.svc.Connect(t.Context(), ConnectRequest{
+			BaseURL:       srv.URL,
+			ClientKey:     "client-v1",
+			ManagementKey: "mgmt-v1",
+		}); err != nil {
+			t.Fatalf("initial Connect() error = %v", err)
+		}
+		beforeID := h.svc.ActiveRouteID(ProviderCodex)
+		if beforeID == "" {
+			t.Fatalf("ActiveRouteID(codex) before rotation = %q, want non-empty", beforeID)
+		}
+		var mu sync.Mutex
+		var notified []string
+		unsub := h.svc.Subscribe(func(provider string) {
+			mu.Lock()
+			notified = append(notified, provider)
+			mu.Unlock()
+		})
+		defer unsub()
+
+		srv.rotateKeys("client-v2", "mgmt-v1")
+		if _, err := h.svc.Connect(t.Context(), ConnectRequest{
+			BaseURL:       srv.URL,
+			ClientKey:     "client-v2",
+			KeysFromVault: true,
+		}); err != nil {
+			t.Fatalf("client key rotation Connect() error = %v", err)
+		}
+		afterID := h.svc.ActiveRouteID(ProviderCodex)
+		if afterID == "" || afterID == beforeID {
+			t.Fatalf("ActiveRouteID(codex) after rotation = %q (before=%q), want changed", afterID, beforeID)
+		}
+		mu.Lock()
+		gotNotified := slices.Clone(notified)
+		mu.Unlock()
+		if !slices.Contains(gotNotified, ProviderCodex) {
+			t.Fatalf("subscribers notified = %v, want %q on client key rotation", gotNotified, ProviderCodex)
+		}
+	})
+
+	t.Run("Should require private HTTP acknowledgement before vault resolution or transfer", func(t *testing.T) {
+		t.Parallel()
+		h := newConnectHarness(map[string]string{
+			ClientRef:     "saved-client",
+			ManagementRef: "saved-mgmt",
+		})
+		for _, req := range []ConnectRequest{
+			{BaseURL: "http://192.168.1.20:8317", KeysFromVault: true},
+			{BaseURL: "http://10.0.0.5:8317", ClientKey: "inline-client"},
+		} {
+			h.resetLog()
+			_, err := h.svc.Connect(t.Context(), req)
+			var p *Problem
+			if !errors.As(err, &p) || p.Code != ProblemCodePrivateHTTPAcknowledgementRequired {
+				t.Fatalf(
+					"Connect(%q) error = %v, want %s",
+					req.BaseURL,
+					err,
+					ProblemCodePrivateHTTPAcknowledgementRequired,
+				)
+			}
+			if len(h.resolved) != 0 {
+				t.Fatalf("Connect(%q) resolved vault refs %v before acknowledgement", req.BaseURL, h.resolved)
+			}
+			if h.saveCalls != 0 {
+				t.Fatalf("Connect(%q) saved config %d times before acknowledgement", req.BaseURL, h.saveCalls)
+			}
+		}
+		// Setting AcknowledgePrivateHTTP advances past the private-HTTP guard to key validation.
+		h.resetLog()
+		_, err := h.svc.Connect(t.Context(), ConnectRequest{
+			BaseURL:                "http://192.168.1.20:8317",
+			AcknowledgePrivateHTTP: true,
+		})
+		var p *Problem
+		if !errors.As(err, &p) || p.Code != ProblemCodeClientKeyRefused {
+			t.Fatalf("acknowledged Connect without key error = %v, want %s", err, ProblemCodeClientKeyRefused)
+		}
+		// Loopback HTTP does not require AcknowledgePrivateHTTP.
+		srv := newRotatableProxy(t, "client-v1", "mgmt-v1")
+		if _, err := h.svc.Connect(t.Context(), ConnectRequest{
+			BaseURL:       srv.URL,
+			ClientKey:     "client-v1",
+			ManagementKey: "mgmt-v1",
+		}); err != nil {
+			t.Fatalf("loopback Connect() error = %v", err)
+		}
+	})
 }
