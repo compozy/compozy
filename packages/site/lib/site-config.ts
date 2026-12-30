@@ -2,6 +2,14 @@ import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/site";
 import type { Metadata } from "next";
 import { searchDescription } from "./search-description";
+import {
+  buildPageAlternates,
+  canonicalizePath,
+  ogAlternateLocalesFor,
+  ogLocaleFor,
+  type AlternatesOptions,
+  type PageAlternates,
+} from "./seo-alternates";
 import { basePath, siteLocales, sitePath } from "./site-locale";
 
 export const siteConfig = {
@@ -29,48 +37,16 @@ export function absoluteUrl(path = "/") {
   return new URL(path, siteConfig.url).toString();
 }
 
-/** Next.js serves a path without the trailing slash when its last segment has a dot, as in v1.2.3. */
-const DOTTED_SEGMENT_PATTERN = /\.[^/]+$/;
-
 export function canonicalPath(path = "/") {
-  if (!path || path === "/") return "/";
-  const normalized = path.startsWith("/") ? path : `/${path}`;
-  const trimmed = normalized.replace(/\/+$/, "");
-  if (!trimmed) return "/";
-  if (DOTTED_SEGMENT_PATTERN.test(trimmed)) return trimmed;
-  return `${trimmed}/`;
+  return canonicalizePath(path);
 }
 
 export function pageAlternates(
   path: string,
   locale: Locale,
-  options?: { locales?: readonly Locale[] }
-): { canonical: string; languages?: Partial<Record<Locale | "x-default", string>> } {
-  const canonical = canonicalPath(basePath(path));
-  const activeLocales = options?.locales;
-  if (activeLocales !== undefined) {
-    if (!activeLocales.includes(locale)) {
-      return { canonical: sitePath(canonical, locale) };
-    }
-    const languages: Partial<Record<Locale | "x-default", string>> = {};
-    for (const candidate of activeLocales) {
-      languages[candidate] = sitePath(canonical, candidate);
-    }
-    const [fallback] = activeLocales;
-    if (activeLocales.includes("en")) {
-      languages["x-default"] = canonical;
-    } else if (fallback) {
-      languages["x-default"] = sitePath(canonical, fallback);
-    }
-    return {
-      canonical: sitePath(canonical, locale),
-      languages,
-    };
-  }
-  return {
-    canonical: sitePath(canonical, locale),
-    languages: { en: canonical, "pt-BR": sitePath(canonical, "pt-BR"), "x-default": canonical },
-  };
+  options?: Pick<AlternatesOptions, "locales" | "xDefaultLocale">
+): PageAlternates {
+  return buildPageAlternates(path, locale, options);
 }
 
 /** The image with the headline of the site. Some link previews do not follow a redirect to it. */
@@ -93,10 +69,6 @@ function imageMimeType(url: string): string {
   if (pathname.endsWith(".avif")) return "image/avif";
   if (pathname.endsWith(".gif")) return "image/gif";
   return "image/png";
-}
-
-function ogLocaleTag(locale: Locale): string {
-  return locale === "en" ? "en_US" : "pt_BR";
 }
 
 export function createPageMetadata({
@@ -140,16 +112,14 @@ export function createPageMetadata({
       (image || pageImage ? `${title} | ${siteConfig.name}` : m.site_og({}, { locale })),
   };
   const cluster = locales ?? siteLocales;
-  const otherLocales = cluster.includes(locale)
-    ? cluster.filter(candidate => candidate !== locale)
-    : [];
-  const [singleAlternate] = otherLocales;
+  const alternateLocales = cluster.includes(locale) ? ogAlternateLocalesFor(locale, cluster) : [];
+  const [singleAlternate] = alternateLocales;
   const alternateLocale =
-    otherLocales.length === 0
+    alternateLocales.length === 0
       ? undefined
-      : otherLocales.length === 1 && singleAlternate
-        ? ogLocaleTag(singleAlternate)
-        : otherLocales.map(ogLocaleTag);
+      : alternateLocales.length === 1 && singleAlternate
+        ? singleAlternate
+        : alternateLocales;
 
   return {
     title,
@@ -162,7 +132,7 @@ export function createPageMetadata({
       title,
       description: resolvedDescription,
       url: absoluteUrl(alternates.canonical),
-      locale: ogLocaleTag(locale),
+      locale: ogLocaleFor(locale),
       ...(alternateLocale !== undefined ? { alternateLocale } : {}),
       siteName: siteConfig.name,
       images: [socialImage],
