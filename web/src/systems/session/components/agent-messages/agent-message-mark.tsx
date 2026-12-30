@@ -24,8 +24,12 @@ import { useSessionRuntimeRenderContext } from "@/systems/session/hooks/use-sess
 import {
   type AgentMessageIndex,
   type AgentMessageMark as AgentMessageMarkData,
-  type AgentMessagePeer,
 } from "@/systems/session/lib/agent-message-types";
+
+import {
+  summarizeAgentMessageMark,
+  type AgentMessageMarkFaceSummary,
+} from "./agent-message-mark-summary";
 
 import {
   getDeletedSessionLabel,
@@ -36,7 +40,6 @@ import {
 import { useSessionLabel } from "../session-messages/use-session-label";
 import { SubagentAvatar } from "../subagents/subagent-avatar";
 
-const MAX_VISIBLE_FACES = 6;
 const MAX_FACE_DOTS = 4;
 
 /** Resets both contexts for nested transcripts and inherited conversations so they render cards. */
@@ -46,70 +49,6 @@ export function WithoutAgentMessages({ children }: { children: ReactNode }) {
       <AgentMessageIndexContext value={null}>{children}</AgentMessageIndexContext>
     </AgentMessagesDrawerContext>
   );
-}
-
-export interface AgentMessageMarkFaceSummary {
-  peerKey: string;
-  peer: AgentMessagePeer;
-  firstItemKey: string;
-  count: number;
-}
-
-export interface AgentMessageMarkSummary {
-  firstItemKey: string;
-  total: number;
-  failedCount: number;
-  visibleFaces: readonly AgentMessageMarkFaceSummary[];
-  overflowCount: number;
-}
-
-function markPeerKey(peer: AgentMessagePeer): string {
-  const computer = peer.computerId
-    ? `id:${peer.computerId}`
-    : peer.computerName
-      ? `name:${peer.computerName}`
-      : "";
-  return `${computer}\u001f${peer.sessionId}`;
-}
-
-/** Summarizes a mark's messages in first-seen session order (one face per session, max 6). */
-export function summarizeAgentMessageMark(
-  mark: AgentMessageMarkData,
-  index: AgentMessageIndex
-): AgentMessageMarkSummary {
-  const faces: AgentMessageMarkFaceSummary[] = [];
-  const byPeer = new Map<string, AgentMessageMarkFaceSummary>();
-  let total = 0;
-  let failedCount = 0;
-  for (const key of mark.itemKeys) {
-    const item = index.itemByKey.get(key);
-    if (!item) continue;
-    total += 1;
-    if (item.send === "failed") failedCount += 1;
-    for (const peer of item.peers) {
-      const peerKey = markPeerKey(peer);
-      const existing = byPeer.get(peerKey);
-      if (existing) {
-        existing.count += 1;
-      } else {
-        const entry: AgentMessageMarkFaceSummary = {
-          peerKey,
-          peer,
-          firstItemKey: item.key,
-          count: 1,
-        };
-        byPeer.set(peerKey, entry);
-        faces.push(entry);
-      }
-    }
-  }
-  return {
-    firstItemKey: mark.itemKeys[0] ?? "",
-    total,
-    failedCount,
-    visibleFaces: faces.slice(0, MAX_VISIBLE_FACES),
-    overflowCount: Math.max(0, faces.length - MAX_VISIBLE_FACES),
-  };
 }
 
 function appearanceDotColor(appearance: AgentAvatarAppearance | null): string {
@@ -173,6 +112,86 @@ export interface AgentMessageMarkFaceItem {
   firstItemKey: string;
 }
 
+type SessionPartyFace = ReturnType<typeof sessionPartyFace>;
+
+interface MarkFaceTarget {
+  deleted: boolean;
+  agent: string;
+  agentScope: SessionPartyFace["agentScope"];
+  usesAgentMark: boolean;
+  provider: SessionPartyFace["provider"];
+}
+
+function markFaceTarget(party: SessionMessageParty): MarkFaceTarget {
+  if (!party.pending && party.title === null) {
+    return {
+      deleted: true,
+      agent: "",
+      agentScope: undefined,
+      usesAgentMark: false,
+      provider: null,
+    };
+  }
+  const face = sessionPartyFace(party);
+  const agent = face.agent ?? "";
+  return {
+    deleted: false,
+    agent,
+    agentScope: face.agentScope,
+    usesAgentMark: !party.alwaysOn && agent.length > 0,
+    provider: face.provider ?? null,
+  };
+}
+
+function markFaceAppearance(
+  target: MarkFaceTarget,
+  party: SessionMessageParty,
+  identity: ReturnType<typeof useAgentIdentityView>
+): AgentAvatarAppearance | null {
+  if (target.deleted) return null;
+  if (party.alwaysOn) return party.alwaysOn.appearance;
+  return target.usesAgentMark ? identity.appearance : null;
+}
+
+function MarkFaceAvatar({
+  target,
+  party,
+  identity,
+}: {
+  target: MarkFaceTarget;
+  party: SessionMessageParty;
+  identity: ReturnType<typeof useAgentIdentityView>;
+}) {
+  if (target.deleted) {
+    return <SubagentAvatar agent={null} provider={null} size="sm" surface="canvas" />;
+  }
+  if (party.alwaysOn) {
+    return (
+      <AgentMark
+        aria-hidden="true"
+        appearance={party.alwaysOn.appearance}
+        label={party.alwaysOn.label}
+        quietIdle
+        size={20}
+        state="unknown"
+      />
+    );
+  }
+  if (target.usesAgentMark) {
+    return (
+      <AgentMark
+        aria-hidden="true"
+        appearance={identity.appearance}
+        label={identity.label}
+        quietIdle
+        size={20}
+        state="unknown"
+      />
+    );
+  }
+  return <SubagentAvatar agent={null} provider={target.provider} size="sm" surface="canvas" />;
+}
+
 function MarkFaceButton({
   party,
   count,
@@ -185,17 +204,12 @@ function MarkFaceButton({
   onSelect: () => void;
 }) {
   const locale = useLocale();
-  const deleted = !party.pending && party.title === null;
-  const face = deleted ? null : sessionPartyFace(party);
-  const usesAgentMark = !deleted && !party.alwaysOn && Boolean(face?.agent);
-  const identity = useAgentIdentityView(face?.agent ?? "", {
-    ...face?.agentScope,
-    enabled: usesAgentMark && Boolean(face?.agentScope?.enabled),
+  const target = markFaceTarget(party);
+  const identity = useAgentIdentityView(target.agent, {
+    ...target.agentScope,
+    enabled: target.usesAgentMark && Boolean(target.agentScope?.enabled),
   });
-  const appearance = deleted
-    ? null
-    : (party.alwaysOn?.appearance ?? (usesAgentMark ? identity.appearance : null));
-  const dotColor = appearanceDotColor(appearance);
+  const dotColor = appearanceDotColor(markFaceAppearance(target, party, identity));
   const dotCount = Math.min(MAX_FACE_DOTS, Math.max(1, count));
   const label = markFaceLabel(party, count, locale);
 
@@ -215,34 +229,7 @@ function MarkFaceButton({
         }
       >
         <span aria-hidden="true" className="inline-flex size-5 items-center justify-center">
-          {deleted ? (
-            <SubagentAvatar agent={null} provider={null} size="sm" surface="canvas" />
-          ) : party.alwaysOn ? (
-            <AgentMark
-              aria-hidden="true"
-              appearance={party.alwaysOn.appearance}
-              label={party.alwaysOn.label}
-              quietIdle
-              size={20}
-              state="unknown"
-            />
-          ) : usesAgentMark ? (
-            <AgentMark
-              aria-hidden="true"
-              appearance={identity.appearance}
-              label={identity.label}
-              quietIdle
-              size={20}
-              state="unknown"
-            />
-          ) : (
-            <SubagentAvatar
-              agent={null}
-              provider={face?.provider ?? null}
-              size="sm"
-              surface="canvas"
-            />
-          )}
+          <MarkFaceAvatar target={target} party={party} identity={identity} />
         </span>
         <span aria-hidden="true" className="flex h-0.75 items-center gap-0.5">
           {Array.from({ length: dotCount }, (_, dotIndex) => (
