@@ -140,6 +140,9 @@ func (h *BaseHandlers) ResolveAgentInstanceOperation(c *gin.Context) {
 	}
 	// The CLI can name an operation alone. Apply normal instance authorization to its actual owner.
 	if instanceID == "@operation" {
+		if _, ok := h.instanceActor(c); !ok {
+			return
+		}
 		op, err := h.AgentInstances.Operations.Get(ctx, id)
 		if err != nil {
 			h.operationError(c, err)

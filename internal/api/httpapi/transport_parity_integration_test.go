@@ -487,10 +487,10 @@ func TestOperationTransportParity(t *testing.T) {
 			}
 			return row
 		}
-		parity := func(method, path, body string, headers map[string]string, want int, fragments ...string) {
+		parityAt := func(method, path, body string, headers map[string]string, want int, fragments ...string) {
 			t.Helper()
-			a := mustHTTPRequest(t, clients.HTTPClient, method, harness.HTTPURL(base+path), []byte(body), headers)
-			b := mustHTTPRequest(t, clients.UDSClient, method, harness.UDSURL(base+path), []byte(body), headers)
+			a := mustHTTPRequest(t, clients.HTTPClient, method, harness.HTTPURL(path), []byte(body), headers)
+			b := mustHTTPRequest(t, clients.UDSClient, method, harness.UDSURL(path), []byte(body), headers)
 			left, right := readAndCloseHTTPBody(t, a), readAndCloseHTTPBody(t, b)
 			if a.StatusCode != want || b.StatusCode != want || !reflect.DeepEqual(left, right) {
 				t.Fatalf("%s %s HTTP %d %s UDS %d %s", method, path, a.StatusCode, left, b.StatusCode, right)
@@ -502,7 +502,16 @@ func TestOperationTransportParity(t *testing.T) {
 			}
 		}
 
+		parity := func(method, path, body string, headers map[string]string, want int, fragments ...string) {
+			t.Helper()
+			parityAt(method, base+path, body, headers, want, fragments...)
+		}
 		row := create("verify")
+		incomplete := map[string]string{agentidentity.HeaderSessionID: active.ID}
+		for _, id := range []string{row.ID, "op_missing"} {
+			shorthand := "/api/agent-instances/@operation/operations/" + id + "/resolve"
+			parityAt(http.MethodPost, shorthand, `{"sent":false}`, incomplete, http.StatusUnauthorized)
+		}
 		path := "/" + row.ID + "/resolve"
 		parity(http.MethodGet, "?state=uncertain", "", agent, 200, row.ID, "Report")
 		parity(http.MethodGet, "?state=bad", "", nil, 400, "invalid operation state")

@@ -293,7 +293,7 @@ var (
 			Responses: []ResponseSpec{
 				{Status: 200, Description: "Held actions", Body: contract.ToolApprovalListResponse{}},
 				{Status: 400, Description: cmdPaletteInvalidRequestDescription, Body: contract.CmdPaletteError{}},
-				approvalIdentityRequired(),
+				callerIdentityRequired(),
 				approvalAccessDenied(),
 				{Status: 503, Description: cmdPaletteApprovalUnavailableDescription, Body: contract.CmdPaletteError{}},
 			},
@@ -309,7 +309,7 @@ var (
 			},
 			Responses: []ResponseSpec{
 				{Status: 200, Description: "OK", Body: contract.ToolApprovalStatusResponse{}},
-				approvalIdentityRequired(),
+				callerIdentityRequired(),
 				approvalAccessDenied(),
 				{
 					Status:      409,
@@ -341,7 +341,7 @@ var (
 					Description: "The request is invalid. The fields map identifies any declared field with an invalid edit.",
 					Body:        contract.CmdPaletteError{},
 				},
-				approvalIdentityRequired(),
+				callerIdentityRequired(),
 				{
 					Status:      403,
 					Description: "Only the operator can approve a request. A held action returns person_only in the error field.",
@@ -370,7 +370,7 @@ var (
 			},
 			Responses: []ResponseSpec{
 				{Status: 200, Description: "Canceled", Body: contract.ToolApprovalStatusResponse{}},
-				approvalIdentityRequired(),
+				callerIdentityRequired(),
 				approvalAccessDenied(),
 				{Status: 404, Description: cmdPaletteApprovalNotFoundDescription, Body: contract.CmdPaletteError{}},
 				{Status: 409, Description: "Approval already terminal", Body: contract.CmdPaletteError{}},
@@ -380,7 +380,7 @@ var (
 	}
 )
 
-func approvalIdentityRequired() ResponseSpec {
+func callerIdentityRequired() ResponseSpec {
 	return ResponseSpec{Status: 401, Description: "Caller identity is missing or stale", Body: contract.ErrorPayload{}}
 }
 

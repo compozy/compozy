@@ -16,6 +16,7 @@ func externalOperationRoutes() []OperationSpec {
 			Responses: []ResponseSpec{
 				{Status: 200, Description: "External actions", Body: contract.AgentInstanceOperationsResponse{}},
 				{Status: 400, Description: "Invalid state", Body: contract.ErrorPayload{}},
+				callerIdentityRequired(),
 			},
 		},
 		{
@@ -30,6 +31,7 @@ func externalOperationRoutes() []OperationSpec {
 			RequestBody: contract.ResolveOperationRequest{},
 			Responses: []ResponseSpec{{Status: 200, Description: "Resolved action", Body: contract.ExternalOperation{}},
 				{Status: 400, Description: "Missing proof or decision", Body: contract.ErrorPayload{}},
+				callerIdentityRequired(),
 				{Status: 409, Description: "The operation is not uncertain", Body: contract.ErrorPayload{}}},
 		},
 	}
