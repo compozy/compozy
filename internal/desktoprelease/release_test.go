@@ -331,6 +331,12 @@ func TestChannelAuthority(t *testing.T) {
 		if len(result.VerifiedInventory) != 10 {
 			t.Fatalf("Publish() verified inventory = %v, want nine packages and compat.json", result.VerifiedInventory)
 		}
+		backend.mu.Lock()
+		pacmanVerified := slices.Contains(backend.events, "verify:"+linuxPacmanArtifactName("1.0.0-beta.2"))
+		backend.mu.Unlock()
+		if !pacmanVerified {
+			t.Fatal("Publish() did not verify the remote pacman package")
+		}
 		backend.assertAllVerificationPrecedesCAS(t)
 	})
 
@@ -687,12 +693,14 @@ func TestChannelAuthority(t *testing.T) {
 
 	t.Run("Should repair a release published before the Arch Linux package", func(t *testing.T) {
 		t.Parallel()
-		backend := newFakeAuthorityBackend(t, lastReleaseWithoutLinuxPacman)
-		delete(backend.releases[lastReleaseWithoutLinuxPacman], linuxPacmanArtifactName(lastReleaseWithoutLinuxPacman))
+		// v0.8.22 is the last published release without the pacman file, independent of the cutoff constant.
+		const historical = "0.8.22"
+		backend := newFakeAuthorityBackend(t, historical)
+		delete(backend.releases[historical], linuxPacmanArtifactName(historical))
 		backend.seedGeneration(t, "0.8.23")
 		authority := mustAuthority(t, backend)
 		result, err := authority.Repair(t.Context(), RepairRequest{
-			OperationID: "repair-pre-pacman", Channel: ChannelBeta, Version: lastReleaseWithoutLinuxPacman,
+			OperationID: "repair-pre-pacman", Channel: ChannelBeta, Version: historical,
 			PublishedAt: testTime(),
 		})
 		if err != nil || result.Outcome != "repaired" || len(result.VerifiedInventory) != 9 {
