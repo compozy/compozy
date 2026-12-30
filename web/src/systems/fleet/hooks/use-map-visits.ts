@@ -23,8 +23,8 @@ export interface MapVisitsInput {
   scene: Scene;
   snapshot: FleetSnapshot;
   phone: boolean;
-  /** The computer that a phone shows first. */
-  startPage?: number;
+  /** The computer that a phone shows first, when the camera did not show one before. */
+  startComputerId?: string | null;
   selectedId: string | null;
   onSelect: (sessionId: string | null) => void;
 }
@@ -47,15 +47,27 @@ export function useMapVisits({
   scene,
   snapshot,
   phone,
-  startPage = 0,
+  startComputerId = null,
   selectedId,
   onSelect,
 }: MapVisitsInput): MapVisits {
-  const [page, setPage] = useState(startPage);
+  const [page, setPage] = useState(() => {
+    const first = camera.page ?? startComputerId;
+    return Math.max(
+      0,
+      scene.places.findIndex(({ plan }) => plan.computerId === first)
+    );
+  });
   const [asked, setAsked] = useState<Asked | null>(null);
   const [visited, setVisited] = useState<Visit | null>(null);
   const asks = needsYou(snapshot);
   const current = asks.findIndex(session => session.id === asked?.id);
+
+  /** The camera keeps the computer too, because a room takes this map away and gives it back. */
+  const turnTo = (index: number) => {
+    setPage(index);
+    camera.setPage(scene.places[index]?.plan.computerId ?? null);
+  };
 
   const goToSeat = (seat: SceneSeat) => {
     camera.setUntouched(false);
@@ -65,7 +77,7 @@ export function useMapVisits({
     const step = asks.findIndex(session => session.id === seat.session.id);
     if (step >= 0) setAsked({ id: seat.session.id, index: step });
     const index = scene.places.findIndex(place => place.plan.computerId === seat.computerId);
-    if (index >= 0) setPage(index);
+    if (index >= 0) turnTo(index);
   };
 
   /** On a phone the label of each computer has its own height, so each one has its own insets. */
@@ -77,7 +89,7 @@ export function useMapVisits({
   const goToPlace = (index: number) => {
     const bounds = scene.places[index]?.bounds;
     if (!bounds) return;
-    setPage(index);
+    turnTo(index);
     camera.setUntouched(phone);
     fit(bounds);
   };

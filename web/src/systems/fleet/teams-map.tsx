@@ -6,11 +6,11 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { RoomTrail } from "./chrome/room-trail";
 import type { PlaceMetrics } from "./contract";
 import type { FleetMapProps } from "./fleet-map";
+import { useRoomView } from "./hooks/use-room-view";
 import { groupKindOf } from "./layout/ids";
 import { leadsTeam, roomKey, roomsAbove, roomSnapshot, type MapRoom } from "./lib/rooms";
 import { needsYou } from "./lib/selectors";
 import { SizedMap, type SizedMapProps } from "./sized-map";
-import { Camera } from "./stage/camera";
 import type { SceneSeat } from "./stage/scene";
 import type { StagedPlaceStyle } from "./stage/stage-options";
 import "./room.css";
@@ -49,11 +49,10 @@ interface RoomProps extends TeamsMapProps {
   takesFocus: boolean;
 }
 
-function Room({ room, onOpenRoom, takesFocus, snapshot, camera, style, ...map }: RoomProps) {
+function Room({ room, onOpenRoom, takesFocus, snapshot, style, ...map }: RoomProps) {
   const locale = useLocale();
   const ref = useRef<HTMLDivElement>(null);
-  // The map keeps its own view while the owner is in a room.
-  const [roomCamera] = useState(() => new Camera());
+  const roomView = useRoomView(map.focusedComputerId ?? null);
   const { selectedSessionId, onOpenSession } = map;
   const words = {
     finished: m.fleet_room_finished({}, { locale }),
@@ -95,7 +94,7 @@ function Room({ room, onOpenRoom, takesFocus, snapshot, camera, style, ...map }:
     <div className="fv-room absolute inset-0" ref={ref}>
       <SizedMap
         {...map}
-        camera={room ? roomCamera : camera}
+        {...(room ? roomView : null)}
         onLeave={onLeave}
         onPick={onPick}
         onPickGroup={onPickGroup}

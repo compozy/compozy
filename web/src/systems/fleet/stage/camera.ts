@@ -61,6 +61,8 @@ export class Camera {
   private shownWorld: string | null = null;
   /** The computer that filled the view last, in its world. */
   private shownPlace: string | null = null;
+  /** The computer that a phone shows. It stays when the owner looks at one of its sessions. */
+  page: string | null = null;
   private layer: HTMLElement | null = null;
   private stage: HTMLElement | null = null;
   private listeners = new Set<() => void>();
@@ -128,6 +130,10 @@ export class Camera {
     const isNew = this.shownPlace !== key;
     this.shownPlace = key;
     return isNew;
+  }
+
+  setPage(computerId: string | null): void {
+    this.page = computerId;
   }
 
   setUntouched(untouched: boolean): void {

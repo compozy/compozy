@@ -45,7 +45,7 @@ export function useMapControl({
     scene,
     snapshot,
     phone,
-    startPage: Math.max(0, placeOf(focusedComputerId)),
+    startComputerId: focusedComputerId,
     selectedId: selectedSessionId,
     onSelect: onOpenSession,
   });
