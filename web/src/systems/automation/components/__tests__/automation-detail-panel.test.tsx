@@ -856,13 +856,26 @@ describe("AutomationDetailPanel", () => {
     );
 
     it("Should label an Act schedule as work in the rule summary", () => {
-      renderPanel(
-        makeDetailJob({
-          target_kind: "agent_instance",
-          delivery_mode: "act",
-          prompt: "Send the report.",
-        })
+      const job = makeDetailJob({
+        target_kind: "agent_instance",
+        delivery_mode: "act",
+        prompt: "Send the report.",
+        last_run: { id: "run-act", status: "failed" },
+        last_read_status: {
+          occurrence_id: "prior-check",
+          checked_at: "2026-10-07T08:00:00Z",
+          read_status: "ok",
+          unsatisfied_reads: [],
+        },
+      });
+      const view = toAutomationView(job);
+      expect(view.lastReadStatus).toBeUndefined();
+      expect(view.lastRun?.status).toBe("failed");
+      renderPanel(job);
+      expect(screen.getByTestId("automation-rail-schedule")).not.toHaveTextContent(
+        "Verified clean"
       );
+      expect(screen.queryByTestId("automation-detail-read-status")).toBeNull();
       expect(screen.getByTestId("automation-rule-does")).toHaveTextContent("Do the work");
       expect(screen.getByTestId("automation-rule-does")).not.toHaveTextContent("Check with");
     });

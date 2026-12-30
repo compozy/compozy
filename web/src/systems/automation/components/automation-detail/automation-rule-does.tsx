@@ -325,7 +325,7 @@ export function AutomationRuleDoes({
   const templated = view.start !== "schedule";
   const alwaysOn = view.does === "always-on";
   const job = isAutomationTrigger(entity) ? null : entity;
-  const readBadge = job ? automationReadStatusBadge(job.last_read_status, locale) : null;
+  const readBadge = automationReadStatusBadge(view.lastReadStatus, locale);
   const agentScope = { workspace: entity.workspace_id || null, profile: entity.profile_name };
 
   return (

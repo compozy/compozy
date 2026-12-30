@@ -88,10 +88,12 @@ function DetailsSection({
 
 function ScheduleSection({
   job,
+  lastReadStatus,
   sentenceContext,
   lastRanAt,
 }: {
   job: AutomationJob;
+  lastReadStatus: AutomationView["lastReadStatus"];
   sentenceContext: SentenceContext;
   lastRanAt: string | null;
 }) {
@@ -102,7 +104,7 @@ function ScheduleSection({
   const effectiveContext = job.schedule?.timezone?.trim()
     ? { ...sentenceContext, timeZone: effectiveZone }
     : sentenceContext;
-  const readBadge = automationReadStatusBadge(job.last_read_status, locale);
+  const readBadge = automationReadStatusBadge(lastReadStatus, locale);
   return (
     <RailSection
       data-testid="automation-rail-schedule"
@@ -231,7 +233,12 @@ export function AutomationRail({
         ) : null}
         <DetailsSection entity={entity} loopWorkspaceName={loopWorkspaceName} view={view} />
         {isAutomationTrigger(entity) ? null : (
-          <ScheduleSection job={entity} lastRanAt={lastRanAt} sentenceContext={sentenceContext} />
+          <ScheduleSection
+            job={entity}
+            lastReadStatus={view.lastReadStatus}
+            lastRanAt={lastRanAt}
+            sentenceContext={sentenceContext}
+          />
         )}
         <RailSection
           data-testid="automation-rail-reliability"

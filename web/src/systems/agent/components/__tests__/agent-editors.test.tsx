@@ -2201,30 +2201,45 @@ describe("Heartbeat", () => {
       seedAgentInstanceMock([
         agentInstanceFixture({ agent_name: agent.name, last_wake_at: new Date().toISOString() }),
       ]);
+      const reportJob = {
+        id: "job-morning",
+        name: "Morning calendar brief",
+        enabled: true,
+        source: "dynamic",
+        scope: "workspace",
+        workspace_id: "ws-compozy",
+        target_kind: "agent_instance",
+        agent_name: agent.name,
+        schedule: { mode: "cron", expr: "0 8 * * 1-5", timezone: "America/Sao_Paulo" },
+        delivery_mode: "report_always",
+        respect_quiet_window: false,
+        last_read_status: "incomplete_read",
+        prompt: "Summarize today's meetings.",
+        created_at: "2026-10-01T00:00:00Z",
+        updated_at: "2026-10-01T00:00:00Z",
+      };
       const createdJobs: unknown[] = [];
       server.use(
         http.get("*/api/automation/jobs", () =>
           HttpResponse.json({
             jobs: [
+              reportJob,
               {
-                id: "job-morning",
-                name: "Morning calendar brief",
-                enabled: true,
-                source: "dynamic",
-                scope: "workspace",
-                workspace_id: "ws-compozy",
-                target_kind: "agent_instance",
-                agent_name: agent.name,
-                schedule: { mode: "cron", expr: "0 8 * * 1-5", timezone: "America/Sao_Paulo" },
-                delivery_mode: "report_always",
-                respect_quiet_window: false,
-                last_read_status: "incomplete_read",
-                prompt: "Summarize today's meetings.",
-                created_at: "2026-10-01T00:00:00Z",
-                updated_at: "2026-10-01T00:00:00Z",
+                ...reportJob,
+                id: "job-act",
+                name: "Send the report",
+                delivery_mode: "act",
+                last_run: { id: "run-act", status: "failed" },
+              },
+              {
+                ...reportJob,
+                id: "job-new-act",
+                name: "Prepare the report",
+                delivery_mode: "act",
+                last_read_status: null,
               },
             ],
-            page: { has_more: false, limit: 50, total: 1 },
+            page: { has_more: false, limit: 50, total: 3 },
           })
         ),
         http.post("*/api/automation/jobs", async ({ request }) => {
@@ -2253,6 +2268,22 @@ describe("Heartbeat", () => {
       expect(screen.getByTestId("check-in-schedule-status-job-morning")).toHaveTextContent(
         "Incomplete read"
       );
+
+      const actStatus = screen.getByTestId("check-in-schedule-status-job-act");
+      const newStatus = screen.getByTestId("check-in-schedule-status-job-new-act");
+      expect(actStatus).toHaveTextContent("Last run failed");
+      expect(screen.getByTestId("check-in-schedule-row-job-act")).not.toHaveTextContent(
+        "Incomplete read"
+      );
+      expect(newStatus).toHaveTextContent("No runs yet");
+      const previous = getLocalePreference();
+      try {
+        act(() => setLocalePreference("pt-BR"));
+        expect(actStatus).toHaveTextContent("Última execução falhou");
+        expect(newStatus).toHaveTextContent("Nenhuma execução ainda");
+      } finally {
+        act(() => setLocalePreference(previous));
+      }
 
       await user.click(
         within(screen.getByTestId("active-schedules-card")).getByRole("button", {
