@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/compozy/compozy/internal/fileutil"
@@ -16,6 +17,7 @@ const (
 	commandToken  = "command"
 	repoFlag      = "--repo"
 	deleteVerb    = "delete"
+	setVerb       = "set"
 	editVerb      = string(ClassEdit)
 	repoResource  = "repo"
 	mergeVerb     = "merge"
@@ -32,12 +34,13 @@ func classifyTerminal(c Call, input map[string]json.RawMessage) Classification {
 	if len(argv) == 0 && c.Command == "" {
 		c.Command = field(input, commandToken, "cmd", "CommandLine")
 		if c.Command == "" {
-			raw := input[commandToken]
-			if raw == nil {
-				raw = input["cmd"]
-			}
-			if json.Unmarshal(raw, &argv) != nil {
-				argv = nil
+			for _, key := range []string{commandToken, "cmd", "CommandLine"} {
+				if raw := input[key]; len(raw) > 0 && string(raw) != "null" {
+					if json.Unmarshal(raw, &argv) != nil {
+						argv = nil
+					}
+					break
+				}
 			}
 		} else if raw, ok := input["args"]; ok {
 			var args []string
@@ -189,10 +192,7 @@ func classifyStage(c Call, result Classification, argv []string, depth int) Clas
 		return classifyScript(c, result, script, depth+1)
 	}
 	if exe == gitExecutable {
-		args = gitSubcommand(args)
-		if len(args) != len(argv)-1 {
-			clearLocation(&c)
-		}
+		args = boundGitCommand(&c, args)
 	}
 	verb := ""
 	if len(args) > 0 {
@@ -211,9 +211,7 @@ func classifyStage(c Call, result Classification, argv []string, depth int) Clas
 		result.Class = ClassPersonOnly
 		return result
 	}
-	if result.Class == ClassPersonOnly {
-		return result
-	}
+	prior := result.Class
 	if classification.Reason == "irreversible" {
 		if !terminal.GeneratedRemoval(argv, c.Cwd, c.Roots, c.Owned) {
 			result.Class = ClassPersonOnly
@@ -222,6 +220,9 @@ func classifyStage(c Call, result Classification, argv []string, depth int) Clas
 		result = classifyStageEffect(c, result, exe, verb, args)
 	}
 	result.External = result.External || result.Class == ClassOutward
+	if prior == ClassPersonOnly || prior == ClassOutward && result.Class == ClassChange {
+		result.Class = prior
+	}
 	return result
 }
 
@@ -269,7 +270,7 @@ func mergeNeedsPerson(c Call) bool {
 	// HEAD is the destination. The argument names the source of the merge.
 	branch, base := c.TaskBranch, c.DefaultBranch
 	if c.Repository != nil && c.Cwd != "" {
-		_, branch, base = c.Repository("")
+		_, branch, base = c.Repository(c.Cwd, "")
 	}
 	onDefault := branch != "" && (branch == base || base == "" && (branch == "main" || branch == "master"))
 	return onDefault || !c.MergeAllowed && (branch == "" || c.Outside)
@@ -306,7 +307,7 @@ func classifyStageEffect(c Call, result Classification, exe, verb string, args [
 		if !workspaceChmod(c, args) {
 			result.Class, result.External = ClassPersonOnly, true
 		}
-	case changesAccess(exe, verb), exe == "compozy" && configMutation(args):
+	case changesAccess(exe, verb), exe == "compozy" && compozyAccessMutation(args):
 		result.Class = ClassPersonOnly
 	case sendsData(exe, verb, args):
 		result.Class = ClassOutward
@@ -314,24 +315,50 @@ func classifyStageEffect(c Call, result Classification, exe, verb string, args [
 	return result
 }
 
-func configMutation(args []string) bool {
-	config := false
+func compozyAccessMutation(args []string) bool {
+	var group string
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		if strings.HasPrefix(arg, "-") {
 			switch arg {
-			case "--profile", "--workspace", "--computer", "--config", "--home", "--output", "--socket":
+			case "--profile", "--workspace", "--computer", "--config", "--home", "--output", "-o", "--socket":
 				i++
 			}
 			continue
 		}
-		if config {
-			return arg == "set" || arg == "unset" || arg == editVerb
+		if group == "" {
+			group = arg
+			continue
 		}
-		if arg != "config" {
+		switch group {
+		case "config":
+			return arg == setVerb || arg == "unset" || arg == editVerb || arg == "reload"
+		case "mcp":
+			return arg == string(DecisionAllow) || arg == "import" || arg == "enable"
+		case "extension":
+			return extensionAccessMutation(arg, args[i+1:])
+		default:
 			return false
 		}
-		config = true
+	}
+	return false
+}
+
+func extensionAccessMutation(verb string, args []string) bool {
+	switch verb {
+	case "enable":
+		return true
+	case "install":
+		return slices.ContainsFunc(args, func(arg string) bool {
+			value, ok := strings.CutPrefix(arg, "--enable=")
+			if !ok {
+				return arg == "--enable"
+			}
+			enabled, err := strconv.ParseBool(value)
+			return err == nil && enabled
+		})
+	case "secrets":
+		return len(args) > 0 && (args[0] == setVerb || args[0] == "bind")
 	}
 	return false
 }

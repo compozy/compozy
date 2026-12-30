@@ -116,11 +116,10 @@ func collectActionFacts(ctx context.Context, state *bootState, info *session.Inf
 			return
 		}
 		c.OwnsPath = actionTemporaryPath(state.deps.HomePaths.SessionsDir, info.ID)
-		cwd := c.Cwd
-		c.Repository = func(remote string) (string, string, string) {
+		c.Repository = func(cwd, remote string) (string, string, string) {
 			return actionRepository(ctx, state, info, cwd, remote, false)
 		}
-		c.PushDefaults = func(remote string) (string, string, string) {
+		c.PushDefaults = func(cwd, remote string) (string, string, string) {
 			return actionRepository(ctx, state, info, cwd, remote, true)
 		}
 	case c.Kind == "delete":

@@ -12,8 +12,8 @@ type Call struct {
 	Tool, Kind, Command            string
 	Cwd, Agent                     string
 	TaskBranch, DefaultBranch      string
-	PushDefaults                   func(remote string) (target, taskBranch, defaultBranch string)
-	Repository                     func(remote string) (target, taskBranch, defaultBranch string)
+	PushDefaults                   func(cwd, remote string) (target, taskBranch, defaultBranch string)
+	Repository                     func(cwd, remote string) (target, taskBranch, defaultBranch string)
 	OwnsPath                       func(path string) bool
 	Argv, Roots                    []string
 	Input                          json.RawMessage

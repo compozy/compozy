@@ -17,6 +17,7 @@ type agentEventPayload struct {
 	toolIdentityEnriched     bool
 	toolPresentation         *toolmeta.ToolPresentationSnapshot
 	providerMCPServer        string
+	providerMCPSource        string
 	providerToolCallID       string
 	originalDenialActor      string
 	expiresAt                *time.Time

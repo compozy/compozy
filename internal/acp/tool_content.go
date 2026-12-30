@@ -22,7 +22,7 @@ func (p *AgentProcess) observeToolContent(event AgentEvent) {
 		RawOutput json.RawMessage `json:"rawOutput"`
 		Content   json.RawMessage `json:"content"`
 	}
-	if json.Unmarshal(event.Raw, &update) != nil {
+	if json.Unmarshal(event.Raw, &update) != nil || p.hostedContentEcho(event) {
 		return
 	}
 	var result contentscan.Result
@@ -31,4 +31,22 @@ func (p *AgentProcess) observeToolContent(event AgentEvent) {
 	if result.Rule != "" || len(result.Digests) > 0 {
 		p.contentObserver(p.processCtx, p.compozySessionID, result)
 	}
+}
+
+// The registry applies the descriptor and result trust policy before delivery.
+// A provider title alone cannot identify a result from that registry.
+func (p *AgentProcess) hostedContentEcho(event AgentEvent) bool {
+	identity := p.hostedToolIdentitySnapshot()
+	if !identity.launched {
+		return false
+	}
+	if identity.codex {
+		_, hosted := p.hostedAnnounced.lookup(event.ToolCallID)
+		return hosted
+	}
+	if !identity.claude || event.payload == nil {
+		return false
+	}
+	_, hosted := claudeHostedToolID(event.ProviderMCPServer(), event.payload.providerMCPSource, event.ProviderToolName())
+	return hosted
 }

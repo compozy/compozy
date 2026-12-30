@@ -38,7 +38,7 @@ func (s scenario) request(id, instance string, class actiongate.Class) (actionga
 	call := actiongate.Call{Tool: s.tool, Input: raw}
 	if s.tool == "compozy__terminal_exec" {
 		call.Cwd = "/project"
-		call.Repository = func(remote string) (string, string, string) {
+		call.Repository = func(_, remote string) (string, string, string) {
 			if remote == "origin" {
 				return "atlas/client", "", "main"
 			}

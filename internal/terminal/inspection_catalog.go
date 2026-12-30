@@ -74,7 +74,7 @@ var inspectionCatalog = map[string]inspectionFlags{
 		"",
 	},
 	sortExecutable: {
-		"bcdfghinrstuV",
+		"bcdfghinrsuV",
 		"--reverse --numeric-sort --unique --ignore-case --human-numeric-sort",
 		"",
 	},
@@ -289,6 +289,10 @@ func inspectionOptionSize(key string, args []string, flags inspectionFlags) int 
 		}
 		return 2
 	}
+	if option, value, ok := strings.Cut(arg, "="); ok && strings.HasPrefix(option, "--") &&
+		slices.Contains(strings.Fields(flags.numbers), option) && inspectionNumber(value) {
+		return 1
+	}
 	if slices.Contains(strings.Fields(flags.numbers), arg) {
 		if len(args) < 2 || !inspectionNumber(args[1]) {
 			return 0
@@ -325,7 +329,7 @@ var inspectionValueFlags = map[string][]string{
 	cutExecutable:   {"-b", "-c", "-d", "-f", "--bytes", "--characters", "--delimiter", "--fields"},
 	gitBlameCommand: {"-L"},
 	githubExecutable: {
-		"--json", "--state", "--author", "--assignee", "--label", "--search", "--repo",
+		"--json", "--jq", "--state", "--author", "--assignee", "--label", "--search", "--repo",
 		"--status", "--branch", "--workflow", "-R", "-s", "-a", "-l", "-S",
 	},
 }

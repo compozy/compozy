@@ -851,6 +851,10 @@ func TestEditLevelPermissionRequests(t *testing.T) {
 			input string
 			allow bool
 		}{
+			{"Should inspect a filtered web search", acpsdk.ToolKindFetch, `{"query":"ACP","allowed_domains":["example.org"],"blocked_domains":["example.net"]}`, true},
+			{"Should inspect a provider shell read", acpsdk.ToolKindExecute, `{"command":["bash","-lc","git status"]}`, true},
+			{"Should ask for a shell command with a write", acpsdk.ToolKindExecute, `{"command":["bash","-lc","pwd && rm file"]}`, false},
+			{"Should ask for nested shell commands", acpsdk.ToolKindExecute, `{"command":["bash","-lc","bash -c pwd"]}`, false},
 			{"Should inspect a query-only web search", acpsdk.ToolKindFetch, `{"query":"ACP docs"}`, true},
 			{"Should check a destination even with a query", acpsdk.ToolKindFetch, `{"url":"http://127.0.0.1","query":"docs"}`, false},
 			{"Should inspect an empty body", acpsdk.ToolKindFetch, `{"url":"https://1.1.1.1/","body":null,"data":""}`, true},
@@ -865,6 +869,8 @@ func TestEditLevelPermissionRequests(t *testing.T) {
 			{"Should inspect a formatted page", acpsdk.ToolKindFetch, `{"url":"https://1.1.1.1/","format":"text","timeout":10,"max_length":400}`, true},
 			{"Should inspect Claude foreground commands", acpsdk.ToolKindExecute, `{"command":"pwd","dangerouslyDisableSandbox":false}`, true},
 			{"Should inspect Codex commands", acpsdk.ToolKindExecute, `{"cmd":"pwd","workdir":".","parsed_cmd":[],"sandbox_permissions":"use_default"}`, true},
+			{"Should inspect Agy with a notification timeout", acpsdk.ToolKindExecute, `{"command":null,"CommandLine":"pwd","NotificationTimeoutSeconds":10}`, true},
+			{"Should inspect Codex with null aliases", acpsdk.ToolKindExecute, `{"command":null,"cmd":"pwd","CommandLine":null}`, true},
 			{"Should inspect Agy commands", acpsdk.ToolKindExecute, `{"CommandLine":"pwd","Cwd":".","WaitMsBeforeAsync":100,"toolSummary":"Check","BypassSandbox":false,"IsDaemon":false}`, true},
 			{"Should ask for sandbox bypass", acpsdk.ToolKindExecute, `{"CommandLine":"pwd","BypassSandbox":true}`, false},
 			{"Should ask for elevated access", acpsdk.ToolKindExecute, `{"cmd":"pwd","sandbox_permissions":"require_escalated"}`, false},

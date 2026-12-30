@@ -194,10 +194,10 @@ func TestActionPushFacts(t *testing.T) {
 				Kind:    "execute",
 				Command: command,
 				Cwd:     item.Path,
-				PushDefaults: func(remote string) (string, string, string) {
+				PushDefaults: func(_, remote string) (string, string, string) {
 					return actionPushDefaults(t.Context(), read, item, remote)
 				},
-				Repository: func(remote string) (string, string, string) {
+				Repository: func(_, remote string) (string, string, string) {
 					return actionPushFacts(t.Context(), read, item, remote)
 				},
 			},
@@ -233,7 +233,7 @@ func TestActionPushFacts(t *testing.T) {
 				return nil, nil
 			}
 			call := actiongate.Call{Kind: "execute", Cwd: "/workspace/checkout", Command: "git merge origin/main",
-				Repository: func(remote string) (string, string, string) {
+				Repository: func(_, remote string) (string, string, string) {
 					return actionPushFacts(t.Context(), ordinary, nil, remote)
 				},
 			}

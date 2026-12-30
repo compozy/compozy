@@ -7332,6 +7332,11 @@ func TestInspectionCatalog(t *testing.T) {
 			"pwd",
 			"cat -n README.md",
 			"head -n 20",
+			"head --lines=20 file",
+			"tail --lines=20 file",
+			"rg --max-count=5 needle",
+			"git log --max-count=5",
+			"git diff --unified=3",
 			"tail -10",
 			"wc -l",
 			"stat README.md",
@@ -7345,6 +7350,7 @@ func TestInspectionCatalog(t *testing.T) {
 			"sort -k2 -t:",
 			"git blame -L1,10 main.go",
 			"gh pr view https://github.com/team/repo/pull/2 --json=number,title",
+			"gh pr view 2 --json title --jq .title",
 			"go version",
 			"grep -ri needle src",
 			"find . -type f -name *.go",
@@ -7383,9 +7389,10 @@ func TestInspectionCatalog(t *testing.T) {
 		}
 		for _, command := range []string{
 			"make docs", "make -n docs extra", "make -n --eval=run", "rg --pre run needle", "rg -g -- --pre run",
+			"sort -rt / file", "head --lines=", "tail --lines=abc", "git log --max-count=5x", "git diff --unified=-2",
 			"rg --glob", "grep -e", "cut -d", "sort -k", "find . -mtime -7 -delete", "git blame -L", "gh issue list --repo", "go version -m file",
 			"find . -delete", "find . -exec run", "find . -- -delete", "jq -f script", "sort -o target", "uniq src dst", "tree -o file",
-			"git branch new", "git branch --list -D main", "git diff --output=file", "git -c diff.external=run diff", "gh pr merge", "gh issue view --web",
+			"git branch new", "git branch --list -D main", "git diff --output=file", "git -c diff.external=run diff", "gh pr merge", "gh issue view --web", "gh pr view --jq",
 		} {
 			argv := strings.Fields(command)
 			if inspectionShape(argv[0], argv, patterns) {
