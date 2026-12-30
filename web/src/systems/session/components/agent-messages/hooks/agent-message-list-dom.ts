@@ -1,10 +1,17 @@
 import { defaultRangeExtractor, type Range } from "@tanstack/react-virtual";
 
+import { navigationKeyTarget } from "@/components/assistant-ui/hooks/thread-scroll-landing";
 import { firstFindRange } from "@/components/assistant-ui/session-find-ranges";
+import { navigationKeyDirection } from "@/components/assistant-ui/timeline-scroll-anchoring";
 
 import type { AgentMessageDrawerRow } from "../agent-message-rows";
 
 const FOLLOW_END_BAND_PX = 40;
+/** Window in which a wheel, touch, key, or momentum gesture claims an incoming scroll event. */
+const GESTURE_SCROLL_WINDOW_MS = 500;
+/** Interactive controls whose pointer presses are activations, never scroll gestures. */
+const NON_SCROLL_POINTER_SELECTOR =
+  'button, a[href], summary, input, textarea, select, [role="button"], [role="link"]';
 const ESTIMATE_OLDER_PX = 48;
 export const ESTIMATE_MOMENT_PX = 36;
 const ESTIMATE_CONTINUED_BUBBLE_PX = 64;
@@ -18,7 +25,7 @@ export interface PrependAnchor {
   offsetFraction?: number;
 }
 
-export type PrependRestoreState = "missing" | "adjusted" | "settled";
+export type PrependRestoreState = "missing" | "clamped" | "adjusted" | "settled";
 
 export function estimateDrawerRow(row: AgentMessageDrawerRow | undefined): number {
   if (!row) return ESTIMATE_BUBBLE_PX;
@@ -173,11 +180,13 @@ export function restoreMountedPrependAnchor(
   viewport: HTMLElement | null,
   content: HTMLElement | null,
   anchor: PrependAnchor | null,
-  runProgrammatic: (action: () => void) => void
+  runProgrammatic: (action: () => void) => void,
+  cancelScroll?: () => void
 ): PrependRestoreState {
   if (!viewport || !content || !anchor) return "missing";
   const bubble = findBubbleByKey(content, anchor.itemKey);
   if (!bubble) return "missing";
+  cancelScroll?.();
   const viewportRect = viewport.getBoundingClientRect();
   const bubbleRect = bubble.getBoundingClientRect();
   const targetOffset =
@@ -187,11 +196,12 @@ export function restoreMountedPrependAnchor(
   const currentOffset = bubbleRect.top - viewportRect.top;
   const delta = currentOffset - targetOffset;
   if (Math.abs(delta) <= 0.5) return "settled";
+  const targetTop = Math.max(0, Math.round(viewport.scrollTop + delta));
   runProgrammatic(() => {
-    viewport.scrollTop = Math.max(0, viewport.scrollTop + delta);
+    viewport.scrollTop = targetTop;
     viewport.dispatchEvent(new Event("scroll"));
   });
-  return "adjusted";
+  return viewport.scrollTop < targetTop - 0.5 ? "clamped" : "adjusted";
 }
 
 export interface FindRangeAlignment {
@@ -283,4 +293,80 @@ export function sameFindNeedles(
   if (active === null) return true;
   if (!next || active.length !== next.length) return false;
   return active.every((value, index) => value === next[index]);
+}
+
+export interface DrawerScrollGestureState {
+  /** Timestamp until which an armed wheel, touch, key, or momentum gesture claims scroll events. */
+  armedUntil: number;
+  /** Whether a non-interactive pointer press is currently held on the viewport (scrollbar/drag). */
+  pointerHeld: boolean;
+}
+
+export function clearDrawerScrollGesture(state: DrawerScrollGestureState): void {
+  state.armedUntil = 0;
+  state.pointerHeld = false;
+}
+
+/**
+ * Claims an incoming non-programmatic `scroll` event as a reader scroll when a viewport gesture
+ * is active, extending the window so momentum scrolls and scrollbar drags stay recognized until
+ * a jump clears the gesture.
+ */
+export function claimReaderScrollGesture(state: DrawerScrollGestureState): boolean {
+  const now = performance.now();
+  if (!state.pointerHeld && now > state.armedUntil) return false;
+  state.armedUntil = now + GESTURE_SCROLL_WINDOW_MS;
+  return true;
+}
+
+/**
+ * Attaches viewport-only gesture listeners (`wheel`, `touchstart`, `touchmove`, `pointerdown`,
+ * `pointerup`, `pointercancel`, `pointermove`, `keydown`) so browser-driven clamp and measurement
+ * scrolls never look like reader input. A gesture counts only when a scroll follows it.
+ */
+export function attachDrawerScrollGestures(
+  viewport: HTMLElement,
+  state: DrawerScrollGestureState
+): () => void {
+  const controller = new AbortController();
+  const passiveCapture = { capture: true, passive: true, signal: controller.signal };
+  const arm = () => {
+    state.armedUntil = performance.now() + GESTURE_SCROLL_WINDOW_MS;
+  };
+  const releasePointer = () => {
+    state.pointerHeld = false;
+  };
+  const onPointerDown = (event: PointerEvent) => {
+    if (event.target instanceof Element && event.target.closest(NON_SCROLL_POINTER_SELECTOR)) {
+      return;
+    }
+    state.pointerHeld = true;
+    if (event.target === viewport) arm();
+  };
+  const onPointerMove = (event: PointerEvent) => {
+    if (state.pointerHeld && event.buttons === 0) state.pointerHeld = false;
+  };
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.defaultPrevented) return;
+    if (event.key === "Tab" && !event.altKey && !event.ctrlKey && !event.metaKey) {
+      arm();
+      return;
+    }
+    const direction = navigationKeyDirection({
+      key: event.key,
+      shiftKey: event.shiftKey,
+      defaultPrevented: false,
+      target: navigationKeyTarget(event.target),
+    });
+    if (direction !== null) arm();
+  };
+  viewport.addEventListener("wheel", arm, passiveCapture);
+  viewport.addEventListener("touchstart", arm, passiveCapture);
+  viewport.addEventListener("touchmove", arm, passiveCapture);
+  viewport.addEventListener("pointerdown", onPointerDown, passiveCapture);
+  viewport.addEventListener("pointerup", releasePointer, passiveCapture);
+  viewport.addEventListener("pointercancel", releasePointer, passiveCapture);
+  viewport.addEventListener("pointermove", onPointerMove, passiveCapture);
+  viewport.addEventListener("keydown", onKeyDown, { capture: true, signal: controller.signal });
+  return () => controller.abort();
 }
