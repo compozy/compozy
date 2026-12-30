@@ -1,12 +1,10 @@
 import type { AgentMessageDrawerRow } from "../agent-message-rows";
 import {
   captureFirstVisibleAnchor,
-  findBubbleByKey,
   findRangeLayoutChanged,
   findRangeScrollTop,
   isNearEnd,
   restoreMountedPrependAnchor,
-  sameFindNeedles,
   type FindRangeAlignment,
   type PrependAnchor,
 } from "./agent-message-list-dom";
@@ -30,33 +28,33 @@ export interface PendingEndRestore {
 
 /**
  * Reading position owned outside the remounted drawer body so resizing across the inline/overlay
- * breakpoint preserves scroll position, consumed jump sequence, unfinished Find, and live-follow.
+ * breakpoint replays unmoved jumps/Find and preserves reader-scrolled anchors and live-follow.
  */
 export interface AgentMessageListReadingPosition {
   /** Identity token of the mounted list instance currently owning writes. */
   owner: object;
-  /** Latest `target.seq` whose intentional jump has already been consumed. */
+  /** Latest `target.seq` whose intentional jump has been handled. */
   jumpedSeq: number | null;
-  /** First visible bubble and its pixel offset from the viewport top. */
+  /** Whether reader scroll or live follow moved the list since the last jump. */
+  movedAfterJump: boolean;
+  /** First visible bubble and its viewport offset (plus height fraction when scrolled above top). */
   anchor: PrependAnchor | null;
   /** Whether the reader was within the live-follow band at the end of the list. */
   atEnd: boolean;
   /** Last middle-of-screen item key reported through `onView`. */
   reportedViewKey: string | null;
-  /** Active Find needles still awaiting alignment settlement; `null` once settled or cancelled. */
-  pendingFindNeedles: readonly string[] | null;
 }
 
 export interface LocalReadingState {
   owner: object;
   jumpedSeq: number | null;
+  movedAfterJump: boolean;
   anchor: PrependAnchor | null;
   atEnd: boolean;
-  pendingFindNeedles: readonly string[] | null;
 }
 
 export interface AnchorVirtualizerHandle {
-  measurementsCache: readonly { start: number; size: number }[];
+  measurementsCache: readonly { start: number }[];
   scrollOffset: number | null;
   cancelScroll: () => void;
   getTotalSize: () => number;
@@ -64,10 +62,6 @@ export interface AnchorVirtualizerHandle {
     index: number,
     align?: "auto" | "start" | "center" | "end"
   ) => readonly [number, string] | undefined;
-  scrollToOffset: (
-    toOffset: number,
-    options?: { align?: "auto" | "start" | "center" | "end" }
-  ) => void;
   scrollToIndex: (index: number, options?: { align?: "auto" | "start" | "center" | "end" }) => void;
 }
 
@@ -75,7 +69,6 @@ export interface MountReadingRestoreResult {
   reportedViewKey: string | null;
   pendingAnchor: PendingPrependAnchor | null;
   startEndRestore: boolean;
-  resumePendingFind: boolean;
 }
 
 export interface EndRestoreContext {
@@ -101,16 +94,16 @@ export function commitReadingPosition(
   ref.current = {
     owner: local.owner,
     jumpedSeq: local.jumpedSeq,
+    movedAfterJump: local.movedAfterJump,
     anchor: local.anchor,
     atEnd: local.atEnd,
     reportedViewKey,
-    pendingFindNeedles: local.pendingFindNeedles,
   };
 }
 
 /**
  * Scrolls the virtualizer to `anchorIndex` aligned at `"start"` so the anchor row mounts and
- * measures before applying any saved offset (required when a long message has a negative offset).
+ * measures before applying any saved offset (required for long messages scrolled past their top).
  */
 export function scrollAnchorIndexToStart(
   viewport: HTMLElement | null,
@@ -137,24 +130,6 @@ export function scrollAnchorIndexToStart(
 }
 
 /**
- * Whether applying a negative `anchor.offsetTop` right now would scroll past the row's stale
- * virtualizer estimate and unmount it before `ResizeObserver` records its real taller height.
- */
-export function isAnchorAwaitingMeasurement(
-  content: HTMLElement | null,
-  virtualizer: AnchorVirtualizerHandle,
-  anchor: PrependAnchor,
-  anchorIndex: number
-): boolean {
-  if (!content || anchor.offsetTop >= 0 || anchorIndex < 0) return false;
-  const bubble = findBubbleByKey(content, anchor.itemKey);
-  if (!bubble) return false;
-  const bubbleHeight = bubble.getBoundingClientRect().height;
-  const cachedSize = virtualizer.measurementsCache[anchorIndex]?.size ?? 0;
-  return bubbleHeight + anchor.offsetTop > 0 && cachedSize + anchor.offsetTop <= 0;
-}
-
-/**
  * Restores `anchor` inside `viewport`, either adjusting immediately when its bubble is mounted or
  * mounting the anchor row first at `"start"` so follow-up settle passes apply its measured offset.
  */
@@ -166,9 +141,6 @@ export function restoreAnchorInViewport(
   anchorIndex: number,
   runProgrammatic: (action: () => void) => void
 ): PendingPrependAnchor | null {
-  if (isAnchorAwaitingMeasurement(content, virtualizer, anchor, anchorIndex)) {
-    return { ...anchor, passes: 0 };
-  }
   const immediate = restoreMountedPrependAnchor(viewport, content, anchor, runProgrammatic);
   if (immediate === "settled") return null;
   if (immediate === "adjusted") return { ...anchor, passes: 1 };
@@ -196,31 +168,6 @@ export function scrollViewportToEnd(
     viewport.scrollTop = targetTop;
     viewport.dispatchEvent(new Event("scroll"));
   });
-}
-
-export interface PendingFindAlignRefs {
-  frameRef: { current: number | null };
-  needlesRef: { current: readonly string[] | null };
-}
-
-export function stopFindAlignFrame(refs: PendingFindAlignRefs): void {
-  refs.needlesRef.current = null;
-  if (refs.frameRef.current === null) return;
-  cancelAnimationFrame(refs.frameRef.current);
-  refs.frameRef.current = null;
-}
-
-export function cancelFindAlignment(
-  refs: PendingFindAlignRefs,
-  local: LocalReadingState,
-  readingPositionRef: { current: AgentMessageListReadingPosition | null } | undefined,
-  lastReportedViewRef: { current: string | null }
-): void {
-  stopFindAlignFrame(refs);
-  if (local.pendingFindNeedles !== null) {
-    local.pendingFindNeedles = null;
-    commitReadingPosition(readingPositionRef, local, lastReportedViewRef.current);
-  }
 }
 
 export function cancelEndRestore(ref: { current: PendingEndRestore | null }): void {
@@ -303,14 +250,14 @@ export function startEndRestore(
 }
 
 /**
- * Restores a host-owned reading position into `local` on body remount when `targetSeq` matches
- * the already consumed jump sequence; returns `null` when a normal initial/new jump should run.
+ * Restores a host-owned reading position on body remount when the list moved after `targetSeq`.
+ * When the list did not move after the last jump, returns `null` so the jump and its Find
+ * alignment replay cleanly at the new width.
  */
 export function restoreReadingPositionOnMount(options: {
   saved: AgentMessageListReadingPosition | null;
   local: LocalReadingState;
   targetSeq: number;
-  targetNeedles: readonly string[] | undefined;
   rows: readonly AgentMessageDrawerRow[];
   viewport: HTMLElement | null;
   content: HTMLElement | null;
@@ -318,51 +265,20 @@ export function restoreReadingPositionOnMount(options: {
   virtualTotalSize: number;
   runProgrammatic: (action: () => void) => void;
 }): MountReadingRestoreResult | null {
-  const {
-    saved,
-    local,
-    targetSeq,
-    targetNeedles,
-    rows,
-    viewport,
-    content,
-    virtualizer,
-    virtualTotalSize,
-  } = options;
-  if (!saved || saved.jumpedSeq !== targetSeq) return null;
+  const { saved, local, targetSeq, rows, viewport, content, virtualizer, virtualTotalSize } =
+    options;
+  if (!saved || saved.jumpedSeq !== targetSeq || !saved.movedAfterJump) return null;
 
-  const hasPendingFind =
-    saved.pendingFindNeedles !== null &&
-    saved.pendingFindNeedles.length > 0 &&
-    sameFindNeedles(saved.pendingFindNeedles, targetNeedles);
-  if (hasPendingFind) {
-    local.jumpedSeq = saved.jumpedSeq;
-    local.anchor = saved.anchor;
-    local.atEnd = saved.atEnd;
-    local.pendingFindNeedles = saved.pendingFindNeedles;
-    return {
-      reportedViewKey: saved.reportedViewKey,
-      pendingAnchor: null,
-      startEndRestore: false,
-      resumePendingFind: true,
-    };
-  }
+  local.jumpedSeq = saved.jumpedSeq;
+  local.movedAfterJump = true;
 
-  local.pendingFindNeedles = null;
   if (!viewport) {
-    local.jumpedSeq = saved.jumpedSeq;
     local.anchor = saved.anchor;
     local.atEnd = saved.atEnd;
-    return {
-      reportedViewKey: saved.reportedViewKey,
-      pendingAnchor: null,
-      startEndRestore: false,
-      resumePendingFind: false,
-    };
+    return { reportedViewKey: saved.reportedViewKey, pendingAnchor: null, startEndRestore: false };
   }
 
   if (saved.atEnd) {
-    local.jumpedSeq = saved.jumpedSeq;
     local.anchor = saved.anchor;
     local.atEnd = true;
     scrollViewportToEnd(
@@ -372,32 +288,24 @@ export function restoreReadingPositionOnMount(options: {
       virtualTotalSize,
       options.runProgrammatic
     );
-    return {
-      reportedViewKey: saved.reportedViewKey,
-      pendingAnchor: null,
-      startEndRestore: true,
-      resumePendingFind: false,
-    };
+    return { reportedViewKey: saved.reportedViewKey, pendingAnchor: null, startEndRestore: true };
   }
 
   if (!saved.anchor) {
-    local.jumpedSeq = saved.jumpedSeq;
     local.anchor = null;
     local.atEnd = false;
-    return {
-      reportedViewKey: saved.reportedViewKey,
-      pendingAnchor: null,
-      startEndRestore: false,
-      resumePendingFind: false,
-    };
+    return { reportedViewKey: saved.reportedViewKey, pendingAnchor: null, startEndRestore: false };
   }
 
   const anchorIndex = rows.findIndex(
     row => row.kind === "item" && row.key === saved.anchor?.itemKey
   );
-  if (anchorIndex < 0) return null;
+  if (anchorIndex < 0) {
+    local.jumpedSeq = null;
+    local.movedAfterJump = false;
+    return null;
+  }
 
-  local.jumpedSeq = saved.jumpedSeq;
   local.anchor = saved.anchor;
   local.atEnd = false;
   const pendingAnchor = restoreAnchorInViewport(
@@ -408,17 +316,12 @@ export function restoreReadingPositionOnMount(options: {
     anchorIndex,
     options.runProgrammatic
   );
-  return {
-    reportedViewKey: saved.reportedViewKey,
-    pendingAnchor,
-    startEndRestore: false,
-    resumePendingFind: false,
-  };
+  return { reportedViewKey: saved.reportedViewKey, pendingAnchor, startEndRestore: false };
 }
 
 /**
  * Runs the bounded Find range alignment loop until the matched text sits visibly and stably in
- * `viewport`, then calls `onFinish` to clear pending Find state.
+ * `viewport`.
  */
 export function startFindRangeAlignment(options: {
   viewport: HTMLElement;
@@ -432,7 +335,6 @@ export function startFindRangeAlignment(options: {
   frameRef: { current: number | null };
   needlesRef: { current: readonly string[] | null };
   runProgrammatic: (action: () => void) => void;
-  onFinish: () => void;
 }): void {
   const {
     viewport,
@@ -446,7 +348,6 @@ export function startFindRangeAlignment(options: {
     frameRef,
     needlesRef,
     runProgrammatic,
-    onFinish,
   } = options;
 
   let frames = 0;
@@ -490,7 +391,7 @@ export function startFindRangeAlignment(options: {
     if (stableFrames < FIND_ALIGN_STABLE_FRAMES && frames < FIND_ALIGN_MAX_FRAMES) {
       frameRef.current = requestAnimationFrame(alignRange);
     } else {
-      onFinish();
+      needlesRef.current = null;
     }
   };
 

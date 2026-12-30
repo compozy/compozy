@@ -29,9 +29,7 @@ import {
 } from "./agent-message-list-dom";
 import {
   cancelEndRestore,
-  cancelFindAlignment,
   commitReadingPosition,
-  isAnchorAwaitingMeasurement,
   restoreAnchorInViewport,
   restoreReadingPositionOnMount,
   scrollAnchorIndexToStart,
@@ -39,7 +37,6 @@ import {
   startEndRestore,
   startFindRangeAlignment,
   stepEndRestore,
-  stopFindAlignFrame,
   type AgentMessageListReadingPosition,
   type LocalReadingState,
   type PendingEndRestore,
@@ -90,12 +87,11 @@ export function useAgentMessageList({
   const readingStateRef = useRef<LocalReadingState>({
     owner: {},
     jumpedSeq: null,
+    movedAfterJump: false,
     anchor: null,
     atEnd: true,
-    pendingFindNeedles: null,
   });
   const restoredOnMountRef = useRef(false);
-  const resumePendingFindRef = useRef(false);
   const programmaticDepthRef = useRef(0);
   const programmaticScrollTopRef = useRef<number | null>(null);
   const lastReportedViewRef = useRef<string | null>(null);
@@ -106,15 +102,21 @@ export function useAgentMessageList({
   const findAlignNeedlesRef = useRef<readonly string[] | null>(null);
   const pendingFollowViewRef = useRef(false);
   const pendingPrependAnchorRef = useRef<PendingPrependAnchor | null>(null);
+  const anchorScrollTopRef = useRef<number | null>(null);
   const endRestoreRef = useRef<PendingEndRestore | null>(null);
   const rowCountRef = useRef(rows.length);
   rowCountRef.current = rows.length;
   const [momentHeight, setMomentHeight] = useState(ESTIMATE_MOMENT_PX);
 
-  // Unmount stops only the animation frame so host `pendingFindNeedles` survives breakpoint remount.
+  const cancelFindAlign = () => {
+    findAlignNeedlesRef.current = null;
+    if (findAlignFrameRef.current === null) return;
+    cancelAnimationFrame(findAlignFrameRef.current);
+    findAlignFrameRef.current = null;
+  };
   useEffect(
     () => () => {
-      stopFindAlignFrame({ frameRef: findAlignFrameRef, needlesRef: findAlignNeedlesRef });
+      cancelFindAlign();
       cancelEndRestore(endRestoreRef);
     },
     []
@@ -175,7 +177,7 @@ export function useAgentMessageList({
   useSessionFindHighlights(contentRef, target.needles ?? EMPTY_NEEDLES, target.itemKey);
 
   // Restore reading position when the list remounts under another dialog root (e.g. breakpoint
-  // resize) while the same target jump is still active.
+  // resize) and the list moved after the last jump. Unmoved jumps replay in the effect below.
   useLayoutEffect(() => {
     if (restoredOnMountRef.current) return;
     restoredOnMountRef.current = true;
@@ -185,7 +187,6 @@ export function useAgentMessageList({
       saved: readingPositionRef?.current ?? null,
       local: readingStateRef.current,
       targetSeq: target.seq,
-      targetNeedles: target.needles,
       rows,
       viewport,
       content: contentRef.current,
@@ -196,7 +197,6 @@ export function useAgentMessageList({
     if (restored) {
       lastReportedViewRef.current = restored.reportedViewKey;
       pendingPrependAnchorRef.current = restored.pendingAnchor;
-      resumePendingFindRef.current = restored.resumePendingFind;
       if (restored.startEndRestore && viewport) {
         startEndRestore(endRestoreRef, {
           viewport,
@@ -216,29 +216,28 @@ export function useAgentMessageList({
       lastReportedViewRef.current,
       true
     );
-  }, [readingPositionRef, rows, target.needles, target.seq, virtualTotalSize, virtualizer]);
+  }, [readingPositionRef, rows, target.seq, virtualTotalSize, virtualizer]);
 
-  // Land on the target item ONLY on an intentional jump (`seq` changes; highlight-only
-  // updates preserve `seq` and leave reader scroll untouched), or resume an unfinished Find.
+  // Land on the target item on an intentional jump (`seq` changes; highlight-only updates preserve
+  // `seq` and leave reader scroll untouched) or when an unmoved jump replays after remount.
   useEffect(() => {
     const local = readingStateRef.current;
-    const findRefs = { frameRef: findAlignFrameRef, needlesRef: findAlignNeedlesRef };
     const needlesChanged = !sameFindNeedles(findAlignNeedlesRef.current, target.needles);
-    const resumingFind = resumePendingFindRef.current && local.jumpedSeq === target.seq;
     if (targetIndex < 0) {
-      if (local.jumpedSeq !== target.seq || needlesChanged) {
-        resumePendingFindRef.current = false;
-        cancelFindAlignment(findRefs, local, readingPositionRef, lastReportedViewRef);
-      }
+      if (local.jumpedSeq !== target.seq || needlesChanged) cancelFindAlign();
       return undefined;
     }
-    if (local.jumpedSeq === target.seq && !resumingFind) {
-      if (needlesChanged) {
-        cancelFindAlignment(findRefs, local, readingPositionRef, lastReportedViewRef);
-      }
+    if (local.jumpedSeq === target.seq) {
+      if (needlesChanged) cancelFindAlign();
       return undefined;
     }
-    resumePendingFindRef.current = false;
+    local.jumpedSeq = target.seq;
+    local.movedAfterJump = false;
+    cancelFindAlign();
+    cancelEndRestore(endRestoreRef);
+    pendingFollowViewRef.current = false;
+    lastReportedViewRef.current = target.itemKey;
+    pendingPrependAnchorRef.current = null;
 
     const viewport = viewportRef.current;
     const viewportHeight = viewport?.clientHeight || INITIAL_VIEWPORT_RECT.height;
@@ -249,25 +248,9 @@ export function useAgentMessageList({
         ? "center"
         : "start";
 
-    if (!resumingFind) {
-      local.jumpedSeq = target.seq;
-      cancelFindAlignment(findRefs, local, readingPositionRef, lastReportedViewRef);
-      cancelEndRestore(endRestoreRef);
-      pendingFollowViewRef.current = false;
-      lastReportedViewRef.current = target.itemKey;
-      pendingPrependAnchorRef.current = null;
-      runProgrammaticScroll(viewport, () => {
-        virtualizer.scrollToIndex(targetIndex, { align });
-      });
-    } else if (!contentRef.current || !findBubbleByKey(contentRef.current, target.itemKey)) {
-      runProgrammaticScroll(viewport, () => {
-        virtualizer.scrollToIndex(targetIndex, { align });
-      });
-    }
-
-    const needles = target.needles;
-    const hasNeedles = Boolean(viewport && needles && needles.length > 0);
-    local.pendingFindNeedles = hasNeedles ? (needles ?? null) : null;
+    runProgrammaticScroll(viewport, () => {
+      virtualizer.scrollToIndex(targetIndex, { align });
+    });
     if (viewport) {
       local.atEnd = isNearEnd(viewport);
       if (contentRef.current) {
@@ -276,6 +259,7 @@ export function useAgentMessageList({
     }
     commitReadingPosition(readingPositionRef, local, lastReportedViewRef.current);
 
+    const needles = target.needles;
     if (!viewport || !needles || needles.length === 0) return undefined;
 
     startFindRangeAlignment({
@@ -290,13 +274,12 @@ export function useAgentMessageList({
       frameRef: findAlignFrameRef,
       needlesRef: findAlignNeedlesRef,
       runProgrammatic: action => runProgrammaticScroll(viewport, action),
-      onFinish: () => cancelFindAlignment(findRefs, local, readingPositionRef, lastReportedViewRef),
     });
     return undefined;
   }, [readingPositionRef, rows, target, targetIndex, targetStickyHeight, virtualizer]);
 
-  // Detect a change above the first bubble (older items, a moment, the button) using the
-  // latest visible anchor so an older no-item or failed request can never leave a stale anchor.
+  // Detect a change above the first bubble (older items, a moment, the button) using the latest
+  // visible pixel anchor so width-preserving prepends never shift the reader's view.
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
     const content = contentRef.current;
@@ -317,10 +300,12 @@ export function useAgentMessageList({
     if (anchorIndex < 0) return;
 
     const anchorHasMoment = activeMomentIndexFor(rows, anchorIndex) >= 0;
-    const resolvedAnchor: PrependAnchor = anchor ?? {
-      itemKey: anchorKey,
-      offsetTop: anchorHasMoment ? momentHeight : 0,
-    };
+    const resolvedAnchor: PrependAnchor = anchor
+      ? { itemKey: anchor.itemKey, offsetTop: anchor.offsetTop }
+      : {
+          itemKey: anchorKey,
+          offsetTop: anchorHasMoment ? momentHeight : 0,
+        };
 
     pendingPrependAnchorRef.current = restoreAnchorInViewport(
       viewport,
@@ -350,7 +335,10 @@ export function useAgentMessageList({
     const pending = pendingPrependAnchorRef.current;
     if (!pending) {
       if (viewport && content) {
-        local.anchor = captureFirstVisibleAnchor(viewport, content);
+        if (anchorScrollTopRef.current !== viewport.scrollTop || !local.anchor) {
+          local.anchor = captureFirstVisibleAnchor(viewport, content);
+          anchorScrollTopRef.current = viewport.scrollTop;
+        }
         if (pendingFollowViewRef.current && lastItemKey && findBubbleByKey(content, lastItemKey)) {
           pendingFollowViewRef.current = false;
           reportVisibleBubble(viewport, content, lastItemKey, lastReportedViewRef, onView);
@@ -360,15 +348,11 @@ export function useAgentMessageList({
       return;
     }
 
-    const anchorIndex = rows.findIndex(row => row.kind === "item" && row.key === pending.itemKey);
-    if (isAnchorAwaitingMeasurement(content, virtualizer, pending, anchorIndex)) {
-      return;
-    }
-
     const status = restoreMountedPrependAnchor(viewport, content, pending, action =>
       runProgrammaticScroll(viewport, action)
     );
     if (status === "missing") {
+      const anchorIndex = rows.findIndex(row => row.kind === "item" && row.key === pending.itemKey);
       if (pending.passes >= MAX_PREPEND_SETTLE_PASSES || anchorIndex < 0) {
         pendingPrependAnchorRef.current = null;
         return;
@@ -386,6 +370,7 @@ export function useAgentMessageList({
         : { ...pending, passes: pending.passes + 1 };
     if (viewport && content) {
       local.anchor = captureFirstVisibleAnchor(viewport, content);
+      anchorScrollTopRef.current = viewport.scrollTop;
       local.atEnd = isNearEnd(viewport);
       commitReadingPosition(readingPositionRef, local, lastReportedViewRef.current);
     }
@@ -416,6 +401,7 @@ export function useAgentMessageList({
     scrollViewportToEnd(viewport, virtualizer, rows.length - 1, virtualTotalSize, action =>
       runProgrammaticScroll(viewport, action)
     );
+    local.movedAfterJump = true;
     local.atEnd = true;
     if (content && findBubbleByKey(content, lastItemKey)) {
       pendingFollowViewRef.current = false;
@@ -444,7 +430,7 @@ export function useAgentMessageList({
 
     if (isProgrammaticScrollMatch(viewport, programmaticScrollTopRef.current)) {
       if (endRestoreRef.current === null) local.atEnd = isNearEnd(viewport);
-      if (!pendingPrependAnchorRef.current) {
+      if (!pendingPrependAnchorRef.current && !local.anchor) {
         local.anchor = captureFirstVisibleAnchor(viewport, content);
       }
       commitReadingPosition(readingPositionRef, local, lastReportedViewRef.current);
@@ -452,15 +438,12 @@ export function useAgentMessageList({
     }
 
     programmaticScrollTopRef.current = null;
-    cancelFindAlignment(
-      { frameRef: findAlignFrameRef, needlesRef: findAlignNeedlesRef },
-      local,
-      readingPositionRef,
-      lastReportedViewRef
-    );
+    cancelFindAlign();
     cancelEndRestore(endRestoreRef);
     pendingFollowViewRef.current = false;
     pendingPrependAnchorRef.current = null;
+    anchorScrollTopRef.current = null;
+    local.movedAfterJump = true;
     local.atEnd = isNearEnd(viewport);
     local.anchor = captureFirstVisibleAnchor(viewport, content);
 

@@ -1371,17 +1371,20 @@ describe("SessionMessagesDrawer real-path behavior", () => {
     }
   });
 
-  // Review #158/#159 (2): restoring an anchor deep inside a long message (offsetTop = -1344 px)
-  // with many following rows must mount the anchor row first instead of overshooting past it.
-  it("Should restore a negative offset anchor deep inside a long message across breakpoint resizes (#158-2)", async () => {
-    const SHORT_H = 120;
-    const LONG_H = 1600;
+  // Review #158/#161: restoring an anchor deep inside a long message whose height wraps across
+  // widths must mount the row first, preserve its height fraction when top < 0, and preserve
+  // exact pixel offset when top >= 0.
+  it("Should mount long anchors first and preserve height fraction across width changes (#158-2/#161)", async () => {
     const VIEWPORT_H = 640;
     const LONG_ROW_INDEX = 25; // past initial scrollTop=0 overscan window so remount hits the unmounted path
-    const TOTAL_ITEMS = 60; // enough following rows so estimated scrollTop + 1344 overshoots past overscan
+    const TOTAL_ITEMS = 60; // enough following rows so naive offset restore overshoots past overscan
     let hostWidth = 1200;
 
-    const rowHeight = (index: number) => (index === LONG_ROW_INDEX ? LONG_H : SHORT_H);
+    const STICKY_MOMENT_H = 36;
+    const shortHeight = () => (hostWidth < 960 ? 140 : 120);
+    const longHeight = () => (hostWidth < 960 ? 2600 : 1600);
+    const rowHeight = (index: number) =>
+      index === 0 ? STICKY_MOMENT_H : index === LONG_ROW_INDEX ? longHeight() : shortHeight();
     const rowStart = (index: number) => {
       let y = 0;
       for (let i = 0; i < index; i += 1) y += rowHeight(i);
@@ -1441,7 +1444,8 @@ describe("SessionMessagesDrawer real-path behavior", () => {
         const index = Number(rowEl.dataset.index);
         if (Number.isFinite(index)) {
           const h = rowHeight(index);
-          const top = rowStart(index) - vp.scrollTop;
+          const rawTop = rowStart(index) - vp.scrollTop;
+          const top = index === 0 ? Math.max(0, rawTop) : rawTop;
           return {
             top,
             bottom: top + h,
@@ -1539,8 +1543,8 @@ describe("SessionMessagesDrawer real-path behavior", () => {
         longItemKey = longBubble!.dataset.itemKey!;
       });
 
-      // Now scroll deep inside the 1600 px message so its top sits at -1344 px above the viewport.
-      const deepScrollTop = rowStart(LONG_ROW_INDEX) + 1344;
+      // Now scroll to 80% down the 1600 px message so its top sits at -1280 px above the viewport.
+      const deepScrollTop = rowStart(LONG_ROW_INDEX) + 1280;
       inlineList1.scrollTop = deepScrollTop;
       fireEvent.scroll(inlineList1);
 
@@ -1549,10 +1553,11 @@ describe("SessionMessagesDrawer real-path behavior", () => {
           inlineList1.querySelectorAll<HTMLElement>('[data-testid="agent-message-bubble"]')
         ).find(el => el.dataset.itemKey === longItemKey);
         expect(longBubble).not.toBeUndefined();
-        expect(longBubble!.getBoundingClientRect().top).toBe(-1344);
+        expect(longBubble!.getBoundingClientRect().top).toBe(-1280);
       });
 
-      // Narrow 1200 px -> 600 px (inline -> overlay): anchor must mount first and settle at -1344 px.
+      // Narrow 1200 px -> 600 px (inline -> overlay, height 1600 -> 2600): mount row first and
+      // restore the 0.80 fraction at -2080 px instead of overshooting or keeping stale -1280 px.
       hostWidth = 600;
       act(() => {
         observers.forEach(notify => notify());
@@ -1570,10 +1575,10 @@ describe("SessionMessagesDrawer real-path behavior", () => {
           overlayList.querySelectorAll<HTMLElement>('[data-testid="agent-message-bubble"]')
         ).find(el => el.dataset.itemKey === longItemKey);
         expect(restored).not.toBeUndefined();
-        expect(Math.abs(restored!.getBoundingClientRect().top - -1344)).toBeLessThanOrEqual(2);
+        expect(Math.abs(restored!.getBoundingClientRect().top - -2080)).toBeLessThanOrEqual(2);
       });
 
-      // Widen 600 px -> 1200 px (overlay -> inline): anchor must stay at -1344 px.
+      // Widen 600 px -> 1200 px (overlay -> inline, height 2600 -> 1600): restore 0.80 -> -1280 px.
       hostWidth = 1200;
       act(() => {
         observers.forEach(notify => notify());
@@ -1591,25 +1596,58 @@ describe("SessionMessagesDrawer real-path behavior", () => {
           inlineList2.querySelectorAll<HTMLElement>('[data-testid="agent-message-bubble"]')
         ).find(el => el.dataset.itemKey === longItemKey);
         expect(restored).not.toBeUndefined();
-        expect(Math.abs(restored!.getBoundingClientRect().top - -1344)).toBeLessThanOrEqual(2);
+        expect(Math.abs(restored!.getBoundingClientRect().top - -1280)).toBeLessThanOrEqual(2);
+      });
+
+      // When the first visible anchor top sits at or below the viewport top (>= 0, here +24 px
+      // under the 36 px sticky moment so row 24 is hidden behind it), keep the exact pixel offset.
+      inlineList2.scrollTop = rowStart(LONG_ROW_INDEX) - 24;
+      fireEvent.scroll(inlineList2);
+      await waitFor(() => {
+        const longBubble = Array.from(
+          inlineList2.querySelectorAll<HTMLElement>('[data-testid="agent-message-bubble"]')
+        ).find(el => el.dataset.itemKey === longItemKey);
+        expect(longBubble).not.toBeUndefined();
+        expect(longBubble!.getBoundingClientRect().top).toBe(24);
+      });
+
+      hostWidth = 600;
+      act(() => {
+        observers.forEach(notify => notify());
+      });
+      await waitFor(() => {
+        expect(screen.getAllByTestId("session-messages-drawer")).toHaveLength(1);
+        expect(
+          document.querySelector('[data-slot="resizable-drawer"][data-mode="overlay"]')
+        ).not.toBeNull();
+      });
+
+      const overlayList2 = screen.getByTestId("agent-message-list");
+      await waitFor(() => {
+        const restored = Array.from(
+          overlayList2.querySelectorAll<HTMLElement>('[data-testid="agent-message-bubble"]')
+        ).find(el => el.dataset.itemKey === longItemKey);
+        expect(restored).not.toBeUndefined();
+        expect(Math.abs(restored!.getBoundingClientRect().top - 24)).toBeLessThanOrEqual(2);
       });
     } finally {
       vi.unstubAllGlobals();
     }
   });
 
-  // Review #158/#159 (3): resizing before Find gets a valid range measurement must resume Find
-  // alignment in the remounted body, while a finished Find must not re-run after a later resize.
-  it("Should resume unfinished Find alignment across remount and never re-run a finished alignment (#158-3)", async () => {
+  // Review #161/#163: when the reader has not moved after a jump, remounting across the
+  // breakpoint replays Find alignment (whether pending or finished) so the match stays in view
+  // at both widths; once the reader scrolls, remount preserves their scrolled position instead.
+  it("Should replay pending or finished Find across resizes until the reader scrolls (#158-3/#161)", async () => {
     const SHORT_H = 120;
-    const LONG_H = 1600;
     const VIEWPORT_H = 640;
     const TARGET_ROW_INDEX = 2; // moment (0), item 0 (1), long target item 1 (2)
-    const MATCH_ABS_TOP = SHORT_H + SHORT_H + 1300;
     let hostWidth = 600;
     let rangeReady = false;
 
-    const rowHeight = (index: number) => (index === TARGET_ROW_INDEX ? LONG_H : SHORT_H);
+    const longHeight = () => (hostWidth < 960 ? 2600 : 1600);
+    const matchAbsTop = () => SHORT_H + SHORT_H + (hostWidth < 960 ? 2200 : 1300);
+    const rowHeight = (index: number) => (index === TARGET_ROW_INDEX ? longHeight() : SHORT_H);
     const rowStart = (index: number) => {
       let y = 0;
       for (let i = 0; i < index; i += 1) y += rowHeight(i);
@@ -1700,7 +1738,7 @@ describe("SessionMessagesDrawer real-path behavior", () => {
         } as DOMRect;
       }
       const list = document.querySelector<HTMLElement>('[data-testid="agent-message-list"]');
-      const top = MATCH_ABS_TOP - (list?.scrollTop ?? 0);
+      const top = matchAbsTop() - (list?.scrollTop ?? 0);
       return {
         top,
         bottom: top + 16,
@@ -1803,11 +1841,11 @@ describe("SessionMessagesDrawer real-path behavior", () => {
         ).not.toBeNull();
       });
 
-      // Now range geometry becomes ready: the remounted body must resume and align the match into view.
+      // Now range geometry becomes ready: the remounted body replays pending Find into view.
       rangeReady = true;
-      const inlineList = screen.getByTestId("agent-message-list");
+      const inlineList1 = screen.getByTestId("agent-message-list");
       await waitFor(() => {
-        const matchTop = MATCH_ABS_TOP - inlineList.scrollTop;
+        const matchTop = matchAbsTop() - inlineList1.scrollTop;
         expect(matchTop).toBeGreaterThanOrEqual(0);
         expect(matchTop + 16).toBeLessThanOrEqual(VIEWPORT_H);
       });
@@ -1817,12 +1855,51 @@ describe("SessionMessagesDrawer real-path behavior", () => {
           await new Promise<number>(resolve => requestAnimationFrame(resolve));
         }
       };
-      // Advance past Find's stable alignment frames so alignment finishes, then scroll away.
+      // Let Find alignment finish without any reader scroll.
       await flushFrames(8);
-      inlineList.scrollTop = 180;
-      fireEvent.scroll(inlineList);
 
-      // Resize back 1200 px -> 600 px: finished Find must NOT re-run back to MATCH_ABS_TOP.
+      // Resize 1200 px -> 600 px: bubble wraps taller (match moves to 2440 px), finished Find
+      // must replay on the remounted overlay so the match lands back inside the viewport.
+      hostWidth = 600;
+      act(() => {
+        observers.forEach(notify => notify());
+      });
+      await waitFor(() => {
+        expect(screen.getAllByTestId("session-messages-drawer")).toHaveLength(1);
+        expect(
+          document.querySelector('[data-slot="resizable-drawer"][data-mode="overlay"]')
+        ).not.toBeNull();
+      });
+      const overlayList1 = screen.getByTestId("agent-message-list");
+      await waitFor(() => {
+        const matchTop = matchAbsTop() - overlayList1.scrollTop;
+        expect(matchTop).toBeGreaterThanOrEqual(0);
+        expect(matchTop + 16).toBeLessThanOrEqual(VIEWPORT_H);
+      });
+      await flushFrames(8);
+
+      // Resize back 600 px -> 1200 px: finished Find replays again and keeps the match in view.
+      hostWidth = 1200;
+      act(() => {
+        observers.forEach(notify => notify());
+      });
+      await waitFor(() => {
+        expect(screen.getAllByTestId("session-messages-drawer")).toHaveLength(1);
+        expect(
+          document.querySelector('[data-slot="resizable-drawer"][data-mode="inline"]')
+        ).not.toBeNull();
+      });
+      const inlineList2 = screen.getByTestId("agent-message-list");
+      await waitFor(() => {
+        const matchTop = matchAbsTop() - inlineList2.scrollTop;
+        expect(matchTop).toBeGreaterThanOrEqual(0);
+        expect(matchTop + 16).toBeLessThanOrEqual(VIEWPORT_H);
+      });
+      await flushFrames(8);
+
+      // Once the reader scrolls away, resizing back 1200 px -> 600 px must NOT replay Find.
+      inlineList2.scrollTop = 180;
+      fireEvent.scroll(inlineList2);
       hostWidth = 600;
       act(() => {
         observers.forEach(notify => notify());
@@ -1834,9 +1911,9 @@ describe("SessionMessagesDrawer real-path behavior", () => {
         ).not.toBeNull();
       });
 
-      const overlayList = screen.getByTestId("agent-message-list");
+      const overlayList2 = screen.getByTestId("agent-message-list");
       await flushFrames(5);
-      expect(Math.abs(overlayList.scrollTop - 180)).toBeLessThanOrEqual(2);
+      expect(Math.abs(overlayList2.scrollTop - 180)).toBeLessThanOrEqual(2);
     } finally {
       vi.unstubAllGlobals();
     }
