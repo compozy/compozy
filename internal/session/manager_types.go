@@ -193,7 +193,7 @@ type Manager struct {
 	extensionTurnCache            map[string]cachedExtensionTurn
 	extensionTurnCacheOrder       *list.List
 	extensionTurnCacheGen         uint64
-	deferredActSessions           sync.Map // Session IDs waiting for the next maintenance pass.
+	deferredActInputs             sync.Map // Queue entry ID to session ID until maintenance retries Act.
 	automationActAdmission        atomic.Pointer[func(context.Context, string, string) error]
 	restartInputsHeld             sync.Map
 	daemonShutdown                atomic.Pointer[daemonShutdownStop]

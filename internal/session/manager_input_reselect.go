@@ -28,17 +28,23 @@ func (m *Manager) startNextQueuedInputPromptWithContext(ctx context.Context, ses
 	}
 }
 
-// Exclude only blocked alarms and the wakes that wait for a provider reset from this selection. A
-// later kick starts at the queue head again, so cancellation can release the original alarm unchanged.
-// Without a ready input, retry asks for another selection. Wakes that wait for a reset need none,
-// because the reset starts them.
+// Only blocked alarms need another selection. Provider resets and Act maintenance
+// start their own selection when the corresponding input can run.
 func (m *Manager) selectUnblockedInput(
 	ctx context.Context, session *Session, selected *store.SessionInputQueueEntry,
 ) (deferred []string, ready, retry bool) {
 	_, limited := m.sessionProviderLimit(session)
-	for limited && waitsForProviderReset(selected) ||
-		selected.OwnerKind == store.SessionInputOwnerSynthetic &&
-			m.earlyStopWakeBlocked(ctx, session.ID, selected.SyntheticPrompt) {
+	for {
+		_, waiting := m.deferredActInputs.Load(selected.ID)
+		if !waiting {
+			blocked := limited && waitsForProviderReset(selected) ||
+				selected.OwnerKind == store.SessionInputOwnerSynthetic &&
+					m.earlyStopWakeBlocked(ctx, session.ID, selected.SyntheticPrompt)
+			if !blocked {
+				return deferred, true, false
+			}
+			retry = true
+		}
 		deferred = append(deferred, selected.ID)
 		next, found, err := m.inputQueue.PeekNext(ctx, session.ID, deferred...)
 		if err != nil {
@@ -46,11 +52,10 @@ func (m *Manager) selectUnblockedInput(
 			return deferred, false, true
 		}
 		if !found {
-			return deferred, false, !limited || !m.awaitProviderReset(session)
+			return deferred, false, retry && (!limited || !m.awaitProviderReset(session))
 		}
 		*selected = next
 	}
-	return deferred, true, false
 }
 
 // scheduleQueuedInputReselect re-kicks a queue whose selection stopped at its bound. It keeps retrying with

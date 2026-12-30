@@ -62,20 +62,24 @@ func (m *Manager) deferActInput(s *Session, target string, entry *queuedInput, c
 			!errors.Is(cause, store.ErrDailyBudgetRecoveryPending)) {
 		return false
 	}
+	m.deferredActInputs.Store(entry.id, target)
 	if m.releaseQueuedInput(s, target, entry.id, entry.attemptCount) {
-		m.deferredActSessions.Store(target, true)
+		m.startNextQueuedInputPrompt(target)
 	}
 	return true
 }
 
 func (m *Manager) RetryDeferredActs() {
-	m.deferredActSessions.Range(func(key, _ any) bool {
-		if id, ok := key.(string); ok {
-			m.deferredActSessions.Delete(id)
-			m.startNextQueuedInputPrompt(id)
+	targets := make(map[string]bool)
+	m.deferredActInputs.Range(func(key, value any) bool {
+		if id, ok := value.(string); ok && m.deferredActInputs.CompareAndDelete(key, value) {
+			targets[id] = true
 		}
 		return true
 	})
+	for id := range targets {
+		m.startNextQueuedInputPrompt(id)
+	}
 }
 
 func (m *Manager) ResumeQueuedAct(ctx context.Context, sessionID, runID string) error {

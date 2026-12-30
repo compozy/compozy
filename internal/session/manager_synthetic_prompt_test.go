@@ -1160,6 +1160,37 @@ func TestAutomationActQueueReceipt(t *testing.T) {
 		}
 	})
 
+	t.Run("Should deliver an approval result past a deferred Act receipt", func(t *testing.T) {
+		t.Parallel()
+		h, sess, db, _ := pendingWakeFixture(t)
+		ctx := t.Context()
+		seedActRun(t, db)
+		h.manager.restartInputsHeld.Store(sess.ID, true)
+		h.manager.SetAutomationActAdmission(func(context.Context, string, string) error { return ErrActDeferred })
+		entry, err := h.manager.EnqueueAutomationAct(ctx, sess.ID, "run", "Edit the file")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.DB().
+			ExecContext(ctx, "UPDATE session_input_queue SET enqueued_at=1 WHERE id=?", entry.ID); err != nil {
+			t.Fatal(err)
+		}
+		recoverWakeFixture(t, h)
+		h.manager.restartInputsHeld.Delete(sess.ID)
+		h.manager.startNextQueuedInputPrompt(sess.ID)
+		drainDelivery(t, h.manager)
+		recoverWakeFixture(t, h)
+		assertWakeState(t, db, "done", sess.ID)
+		row, err := db.AutomationActInput(ctx, "run")
+		if err != nil || row.Status != store.SessionInputQueueStatusQueued || row.ID != entry.ID ||
+			row.TurnID != entry.TurnID || row.AttemptCount != 1 {
+			t.Fatalf("deferred receipt=%+v err=%v", row, err)
+		}
+		calls := managerPromptCalls(h)
+		if len(calls) != 2 || calls[1].Meta.Synthetic == nil || calls[1].Meta.Synthetic.Kind != approvalResultKind {
+			t.Fatalf("provider calls=%v", calls)
+		}
+	})
 	t.Run("Should retain the same receipt through a temporary admission block", func(t *testing.T) {
 		t.Parallel()
 		h, sess, db := newActQueueHarness(t)
@@ -1210,11 +1241,16 @@ func newActQueueHarness(t *testing.T) (*harness, *Session, *globaldb.GlobalDB) {
 	sess := createSession(t, h)
 	db := enableSyntheticQueue(t, h, sess)
 	t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+	seedActRun(t, db)
+	return h, sess, db
+}
+
+func seedActRun(t *testing.T, db *globaldb.GlobalDB) {
+	t.Helper()
 	if _, err := db.DB().ExecContext(t.Context(), `INSERT INTO automation_runs(id,job_id,profile_id,status)
  VALUES('run','job',?,'running')`, store.DefaultProfileID); err != nil {
 		t.Fatal(err)
 	}
-	return h, sess, db
 }
 
 func TestRepeatStop(t *testing.T) {
