@@ -72,9 +72,6 @@ func (m *Manager) prepareSessionLaunch(
 	startOpts = m.finalizeProviderProbeEnvForStart(session, launchAgent, startOpts)
 	startOpts = m.preparePiBridgeStartup(spec, session, runtime, startOpts)
 	startOpts = m.prepareHostedMCPStartup(session, runtime, startOpts)
-	if err := m.prepareActivationCatalog(ctx, session, runtime); err != nil {
-		return acp.StartOpts{}, err
-	}
 	m.constrainTriageLaunch(spec, runtime, &startOpts)
 	startOpts.MCPServers = m.hostedMCPBudgetedServers(runtime.agent.Harness, startOpts)
 	startOpts.MCPStartup = m.hostedMCPRetryHooks(spec, runtime, run, startOpts)
@@ -85,6 +82,10 @@ func (m *Manager) prepareSessionLaunch(
 		}
 	}
 	if err := m.commitSessionLaunchIdentity(ctx, spec, session, run, startOpts.Permissions); err != nil {
+		return acp.StartOpts{}, err
+	}
+	// Native tool availability reads the effective permissions from the committed launch identity.
+	if err := m.prepareActivationCatalog(ctx, session, runtime); err != nil {
 		return acp.StartOpts{}, err
 	}
 	return startOpts, nil
