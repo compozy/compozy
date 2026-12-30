@@ -59,7 +59,13 @@ func (m *Manager) enqueueBusyPrompt(
 	}, nil
 }
 
-func (m *Manager) emitQueueFullMarker(ctx context.Context, session *Session, turnID string, generation int64, err error) {
+func (m *Manager) emitQueueFullMarker(
+	ctx context.Context,
+	session *Session,
+	turnID string,
+	generation int64,
+	err error,
+) {
 	if !errors.Is(err, store.ErrSessionInputQueueFull) || turnID == "" || session.CurrentTurnID() != turnID {
 		return
 	}
@@ -69,7 +75,12 @@ func (m *Manager) emitQueueFullMarker(ctx context.Context, session *Session, tur
 	)
 }
 
-func (m *Manager) emitQueuedMarker(ctx context.Context, session *Session, entry store.SessionInputQueueEntry, position int) {
+func (m *Manager) emitQueuedMarker(
+	ctx context.Context,
+	session *Session,
+	entry store.SessionInputQueueEntry,
+	position int,
+) {
 	if entry.TargetTurnID == "" || session.CurrentTurnID() != entry.TargetTurnID {
 		return
 	}

@@ -66,7 +66,9 @@ func (m *Manager) normalizeEvent(session *Session, turnID string, event acp.Agen
 	}
 	if session != nil {
 		if normalized.GoalPromptMeta() == nil {
-			normalized = normalized.WithGoalPromptMeta(goalPromptMetaFromPromptMeta(session.promptMetaForEvent(normalized)))
+			normalized = normalized.WithGoalPromptMeta(
+				goalPromptMetaFromPromptMeta(session.promptMetaForEvent(normalized)),
+			)
 		}
 		if strings.TrimSpace(normalized.SessionID) == "" {
 			normalized.SessionID = session.currentACPSessionID()
