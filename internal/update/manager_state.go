@@ -277,7 +277,8 @@ func linuxPackageRecommendation(
 	case string(InstallMethodDNF):
 		return "Use `sudo dnf install " + asset.DownloadURL + "`."
 	case string(InstallMethodPacman):
-		return "Use `sudo pacman -U " + asset.DownloadURL + "`."
+		// pacman requires a signature for a remote package file, and the release packages are unsigned.
+		return "Use `curl -fLO " + asset.DownloadURL + " && sudo pacman -U ./" + asset.Name + "`."
 	default:
 		return "Use `sudo rpm -U " + asset.DownloadURL + "`."
 	}

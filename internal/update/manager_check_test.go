@@ -1049,13 +1049,15 @@ func TestManagerCheck(t *testing.T) {
 				name:  "Should install the .pkg.tar.zst file with pacman on amd64",
 				tools: []string{"pacman"},
 				arch:  runtimeArchAMD64,
-				want:  "Use `sudo pacman -U " + downloads + "compozy-1.1.0-1-x86_64.pkg.tar.zst`.",
+				want: "Use `curl -fLO " + downloads + "compozy-1.1.0-1-x86_64.pkg.tar.zst && " +
+					"sudo pacman -U ./compozy-1.1.0-1-x86_64.pkg.tar.zst`.",
 			},
 			{
 				name:  "Should install the .pkg.tar.zst file with pacman on arm64",
 				tools: []string{"pacman"},
 				arch:  runtimeArchARM64,
-				want:  "Use `sudo pacman -U " + downloads + "compozy-1.1.0-1-aarch64.pkg.tar.zst`.",
+				want: "Use `curl -fLO " + downloads + "compozy-1.1.0-1-aarch64.pkg.tar.zst && " +
+					"sudo pacman -U ./compozy-1.1.0-1-aarch64.pkg.tar.zst`.",
 			},
 			{
 				name:     "Should point a declared pacman install at the release package",

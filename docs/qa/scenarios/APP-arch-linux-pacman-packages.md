@@ -4,7 +4,7 @@ area: APP
 title: Install and update CompozyOS on Arch Linux through pacman
 persona: Lea
 journey: J-desktop-first-run
-expected: On a clean Arch Linux system, `sudo pacman -U` installs the release CLI package `compozy-<version>-1-<x86_64|aarch64>.pkg.tar.zst` and the desktop package `CompozyOS-<version>-linux-x64.pacman`; `compozy version` prints the release and the app opens; the `.desktop` entry and the `compozyos://` handler register; with an older pacman-installed CLI, `compozy update --check` reports `install_method` `pacman`, never writes the binary, and prints `sudo pacman -U <URL>` for the package of the runtime architecture, which upgrades the CLI when run as printed.
+expected: On a clean Arch Linux system, `sudo pacman -U` installs the release CLI package `compozy-<version>-1-<x86_64|aarch64>.pkg.tar.zst` and the desktop package `CompozyOS-<version>-linux-x64.pacman`; `compozy version` prints the release and the app opens; the `.desktop` entry and the `compozyos://` handler register; with an older pacman-installed CLI, `compozy update --check` reports `install_method` `pacman`, never writes the binary, and prints `curl -fLO <URL> && sudo pacman -U ./<package>` for the package of the runtime architecture, which upgrades the CLI when run as printed.
 entry_points: GitHub release assets on Arch Linux (x86_64 and aarch64); sudo pacman -U; compozy version; compozy update --check; compozy update --check -o json; GET /api/settings/update
 qa_status: untested
 bug_ids:
@@ -34,7 +34,7 @@ Walk:
    CompozyOS desktop entry.
 4. Install the CLI package of an older release, then run `compozy update --check` and
    `compozy update --check -o json`. The JSON reports `install_method: "pacman"` and `managed: true`.
-   The human output advises `sudo pacman -U <URL>` with the `.pkg.tar.zst` of the runtime
+   The human output advises `curl -fLO <URL> && sudo pacman -U ./<package>` with the `.pkg.tar.zst` of the runtime
    architecture. Run the printed command without a change and confirm the new version with
    `compozy version`. The binary is not written by `compozy update`.
 5. Run `COMPOZY_LANG=pt-BR compozy update --check`. The command in the advice is the same.
