@@ -95,6 +95,41 @@ func TestReviewerDefaultModel(t *testing.T) {
 	}
 }
 
+func TestToolFreeRoleRoute(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name           string
+		active         config.ResolvedAgent
+		override, want string
+	}{
+		{name: "Should reject the inherited native background command"},
+		{name: "Should reject the active native account under another provider name",
+			active: config.ResolvedAgent{Provider: "custom", Command: "ACCOUNT=work agy acp --gemini-dir account"}},
+		{name: "Should reject an explicit native review provider",
+			active: config.ResolvedAgent{Provider: "codex"}, override: "agy"},
+		{name: "Should preserve a host-mediated account",
+			active: config.ResolvedAgent{Provider: "agy", Command: "mediated-acp"}, want: "agy"},
+		{name: "Should honor the operator's provider override", override: "codex", want: "codex"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := config.DefaultWithHome(testHomePaths(t))
+			def := config.AgentDef{Name: "worker", Provider: "agy", Prompt: "test"}
+			role := config.RoleConfig{Enabled: true, Provider: tc.override}
+			choice, err := selectBackgroundModel(t.Context(), &bootState{}, &cfg, role, &def, tc.active, "p", "ws")
+			if tc.want != "" {
+				if err != nil || choice.Provider != tc.want {
+					t.Fatalf("choice=%+v err=%v", choice, err)
+				}
+				return
+			}
+			if !errors.Is(err, acp.ErrNativeAgyToolPolicyUnsupported) || choice != (backgroundmodel.Choice{}) {
+				t.Fatalf("choice=%+v err=%v", choice, err)
+			}
+		})
+	}
+}
+
 func TestReviewerTimeoutModel(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {

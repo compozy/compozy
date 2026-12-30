@@ -121,6 +121,10 @@ func selectBackgroundModel(
 	if err != nil {
 		return backgroundmodel.Choice{}, err
 	}
+	// Only the isolated roles require deny-all. Triage has its own tool policy.
+	if config.IsNativeAgyACPCommand(base.Command) {
+		return backgroundmodel.Choice{}, acp.ErrNativeAgyToolPolicyUnsupported
+	}
 	return backgroundmodel.Select(backgroundmodel.Selection{
 		Role:     role,
 		Provider: base.Provider,
