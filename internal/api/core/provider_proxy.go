@@ -30,7 +30,7 @@ func (h *BaseHandlers) ProviderProxyRequest(c *gin.Context) {
 			remotehost.CheckScope(principal, remoteproto.ScopeSettings) == nil
 	}
 	if !allowed {
-		p := providerproxy.Failure("operator_only", "")
+		p := providerproxy.ProblemForState(providerproxy.ReasonOperatorOnly, "")
 		c.JSON(http.StatusForbidden, contract.ErrorPayload{Code: p.Code, Error: p.Message})
 		return
 	}
@@ -50,7 +50,7 @@ func (h *BaseHandlers) ProviderProxyRequest(c *gin.Context) {
 		if d.Decode(dst) != nil || d.Decode(new(any)) != io.EOF {
 			c.JSON(
 				http.StatusBadRequest,
-				contract.ErrorPayload{Code: "invalid_request", Error: "Invalid provider proxy request."},
+				contract.ErrorPayload{Code: cmdPaletteInvalidRequestError, Error: "Invalid provider proxy request."},
 			)
 			return false
 		}

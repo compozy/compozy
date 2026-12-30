@@ -95,5 +95,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Location", response.Location)
 	}
 	w.WriteHeader(response.Status)
-	_, _ = io.WriteString(w, response.Body)
+	if _, err := io.WriteString(w, response.Body); err != nil {
+		return
+	}
 }

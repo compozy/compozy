@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"strings"
 	"sync"
 	"testing"
@@ -28,9 +29,7 @@ func fixture(t *testing.T) (*Service, *proxytest.Server, *bytes.Buffer) {
 			Logger:  slog.New(slog.NewJSONHandler(&logs, nil)),
 			Resolve: func(_ context.Context, ref string) (string, error) { return refs[ref], nil },
 			Save: func(_ context.Context, _ config.ProviderProxyConfig, v map[string]string) error {
-				for k, x := range v {
-					refs[k] = x
-				}
+				maps.Copy(refs, v)
 				return nil
 			},
 		},
@@ -52,7 +51,7 @@ func TestConnection(t *testing.T) {
 		for _, tc := range []struct {
 			code        int
 			path, state string
-		}{{401, "/v1/models", "client_key_refused"}, {403, credentialsPath, "management_key_refused"}, {404, credentialsPath, "update_required"}} {
+		}{{401, "/v1/models", StateClientKeyRefused}, {403, credentialsPath, StateManagementKeyRefused}, {404, credentialsPath, StateUpdateRequired}} {
 			srv.Set(tc.path, proxytest.Response{Status: tc.code})
 			_, err := s.Check(t.Context())
 			if err == nil || s.Status().State != tc.state {
@@ -140,7 +139,17 @@ func TestConnection(t *testing.T) {
 			t.Fatal("missing route")
 		}
 		a := s.Accounts("codex")[0]
-		for _, v := range []any{route, *route, a, &a, s.Status(), Failure("unreachable", srv.URL), Failure("client_key_refused", ""), Failure("management_key_refused", ""), Failure("update_required", "")} {
+		for _, v := range []any{
+			route,
+			*route,
+			a,
+			&a,
+			s.Status(),
+			ProblemForState(StateUnreachable, srv.URL),
+			ProblemForState(StateClientKeyRefused, ""),
+			ProblemForState(StateManagementKeyRefused, ""),
+			ProblemForState(StateUpdateRequired, ""),
+		} {
 			data, err := json.Marshal(v)
 			if err != nil {
 				t.Fatal(err)

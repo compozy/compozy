@@ -109,6 +109,23 @@ func validateWorkspaceConfigOverlayTracked(path string, overlay *configOverlay, 
 	if overlay.Client.RequestTimeout != nil {
 		return fmt.Errorf("workspace config %q: client settings are global-only", path)
 	}
+	if err := validateWorkspaceGlobalOnlySections(path, overlay); err != nil {
+		return err
+	}
+	if err := validateWorkspaceObservability(path, &overlay.Observability); err != nil {
+		return err
+	}
+	if overlay.MCP.StatusProbeTimeout != nil || overlay.MCP.ToolCallTimeout != nil ||
+		overlay.MCP.Stdio != (mcpStdioOverlay{}) {
+		return fmt.Errorf(
+			"workspace config %q: mcp.status_probe_timeout, mcp.tool_call_timeout and mcp.stdio settings are global-only",
+			path,
+		)
+	}
+	return nil
+}
+
+func validateWorkspaceGlobalOnlySections(path string, overlay *configOverlay) error {
 	if overlay.Shell != nil {
 		return fmt.Errorf("workspace config %q: shell settings are global-only", path)
 	}
@@ -126,16 +143,6 @@ func validateWorkspaceConfigOverlayTracked(path string, overlay *configOverlay, 
 	}
 	if overlay.Vault != nil {
 		return fmt.Errorf("workspace config %q: vault key settings are global-only", path)
-	}
-	if err := validateWorkspaceObservability(path, &overlay.Observability); err != nil {
-		return err
-	}
-	if overlay.MCP.StatusProbeTimeout != nil || overlay.MCP.ToolCallTimeout != nil ||
-		overlay.MCP.Stdio != (mcpStdioOverlay{}) {
-		return fmt.Errorf(
-			"workspace config %q: mcp.status_probe_timeout, mcp.tool_call_timeout and mcp.stdio settings are global-only",
-			path,
-		)
 	}
 	return nil
 }
