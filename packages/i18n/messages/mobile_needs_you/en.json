@@ -122,6 +122,7 @@
     "mobile_needs_you_held_offline": "Not sent. Try again",
     "mobile_needs_you_held_unconfirmed": "I could not confirm your decision. Check the result before you try again.",
     "mobile_needs_you_held_dismiss_result": "Dismiss result",
+    "mobile_needs_you_held_remove_credentials": "Remove credentials from the request.",
     "mobile_needs_you_held_invalid": "Check this value and try again.",
     "mobile_needs_you_held_unknown": "Was this sent?",
     "mobile_needs_you_held_sent": "It was sent",

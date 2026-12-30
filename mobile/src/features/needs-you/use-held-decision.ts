@@ -11,7 +11,7 @@ import { useHeldContext } from "./needs-you-context";
 import { MOVED_CARDS_GUARD_MS, requestTarget, type NeedsYouEntry } from "./needs-you-store";
 
 type Issue = {
-  kind: "offline" | "invalid" | "unconfirmed" | "problem";
+  kind: "offline" | "credentials" | "invalid" | "unconfirmed" | "problem";
   field?: string | null;
   problem?: AnswerProblem;
 };
@@ -27,6 +27,20 @@ function changedApproval(action: HeldAction): HeldAction {
   };
 }
 
+export async function readHeldResult(
+  api: HeldActionsApi,
+  target: RequestTarget,
+  action: HeldAction
+) {
+  try {
+    return await api.read(target);
+  } catch (cause) {
+    return toComputerApiError(cause).code === "approval_no_longer_valid"
+      ? changedApproval(action)
+      : null;
+  }
+}
+
 async function reconcileDecision(
   cause: unknown,
   action: HeldAction,
@@ -36,9 +50,10 @@ async function reconcileDecision(
   const error = toComputerApiError(cause);
   if (error.code === "approval_no_longer_valid")
     return { action: changedApproval(action), other: false };
+  if (error.code === "cannot_defer_secrets")
+    return { issue: { kind: "credentials", field: error.field } };
   if (
     [400, 422].includes(error.status) &&
-    error.code !== "cannot_defer_secrets" &&
     (error.field || error.code === "approval_edit_not_allowed")
   ) {
     return { issue: { kind: "invalid", field: error.field } };
@@ -46,7 +61,7 @@ async function reconcileDecision(
   if ([0, 404, 409].includes(error.status)) {
     const final =
       action.approval || target.requestId.startsWith("op_")
-        ? await api.read(target).catch(() => null)
+        ? await readHeldResult(api, target, action)
         : null;
     if (!final && error.terminalApproval && action.approval) {
       return {
@@ -56,6 +71,7 @@ async function reconcileDecision(
     }
     if (error.status === 0 && action.operation && final?.operation?.state === "uncertain")
       return { issue: { kind: "offline" } };
+    if (final?.approval?.execution_status === "failed") return { action: final, other: false };
     if (final && final.approval?.approval_status !== "pending") {
       return { action: final, other: error.status === 409 && !final.operation };
     }

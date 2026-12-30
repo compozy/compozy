@@ -7,7 +7,8 @@ import {
   type InteractionReader,
 } from "@compozy/client-core";
 
-import type { RequestTarget, RequestRecord } from "@/data/needs-you";
+import type { HeldAction } from "@/data/held-actions";
+import type { NeedsYouComputer, RequestTarget, RequestRecord } from "@/data/needs-you";
 import type {
   NeedsYouEntry,
   NeedsYouSnapshot,
@@ -111,12 +112,32 @@ export function lookupRecord(
   return { status: "outcome", state, question };
 }
 
-/** A linked uncertain operation takes the place of its approval. */
-export function retainedEntries(
-  touched: Iterable<NeedsYouEntry>,
+export function heldPhase(held: HeldAction, other: boolean): AnswerPhase {
+  const decision = held.approval?.approval_status ?? held.operation?.state ?? "unknown";
+  return {
+    kind: "settled",
+    state: {
+      kind: other ? "already-answered" : "answered",
+      decision,
+      resolvedBy: { kind: "unknown" },
+      resolvedAt: held.approval?.resolved_at ?? null,
+    },
+    answer: other ? null : decision,
+  };
+}
+
+/** The operation replaces its approval permanently. Only a fresh list can retire a missing operation. */
+export function retireReplacedHolds(
+  touched: Map<string, NeedsYouEntry>,
+  phases: Map<string, AnswerPhase>,
   queue: NeedsYouEntry[],
-  listed: Set<string>
+  before: NeedsYouSnapshot,
+  computers: NeedsYouComputer[]
 ) {
+  const online = new Set(
+    computers.filter(c => !c.stale && c.computer.status === "online").map(c => c.computer.id)
+  );
+  const listed = new Set(queue.map(({ item }) => item.key));
   const linked = new Set(
     queue.flatMap(({ item, held }) =>
       held?.operation?.approval_id
@@ -130,5 +151,17 @@ export function retainedEntries(
         : []
     )
   );
-  return [...touched].filter(entry => !listed.has(entry.item.key) && !linked.has(entry.item.key));
+  for (const [key, { item, held }] of touched) {
+    const phase = phases.get(key);
+    if (phase?.kind !== "settled" || listed.has(key) || held?.operation?.state === "resolved")
+      continue;
+    // A response from before the decision cannot confirm its removal.
+    const missing =
+      held?.operation?.state === "uncertain" &&
+      online.has(item.computerId) &&
+      before.phases.get(key) === phase;
+    if (!linked.has(key) && !missing) continue;
+    touched.delete(key);
+    phases.delete(key);
+  }
 }

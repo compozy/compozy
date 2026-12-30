@@ -39,13 +39,7 @@ export function HeldActionCard(props: Props) {
   const receipt = heldReceipt(props, decision, now, locale);
   useAnnouncement(heldAnnouncement(decision, receipt, locale));
   if (!visible) return null;
-  const invalid = issue?.problem
-    ? problemText(issue.problem, entry.item.computerName, locale)
-    : issue?.kind === "unconfirmed"
-      ? m.mobile_needs_you_held_unconfirmed({}, l)
-      : issue?.kind === "invalid"
-        ? m.mobile_needs_you_held_invalid({}, l)
-        : null;
+  const invalid = issueText(issue, entry.item.computerName, locale);
   const content = (
     <View className="gap-3">
       <HeldSummary docked={docked} action={action} now={now} receipt={receipt} />
@@ -100,6 +94,19 @@ export function HeldDockReceipt({ entry, action }: Pick<Props, "entry" | "action
 }
 
 type Decision = ReturnType<typeof useHeldDecision>;
+
+function issueText(
+  issue: Decision["issue"],
+  computer: string,
+  locale: ReturnType<typeof useLocale>
+) {
+  if (issue?.problem) return problemText(issue.problem, computer, locale);
+  if (issue?.kind === "credentials")
+    return m.mobile_needs_you_held_remove_credentials({}, { locale });
+  if (issue?.kind === "unconfirmed") return m.mobile_needs_you_held_unconfirmed({}, { locale });
+  if (issue?.kind === "invalid") return m.mobile_needs_you_held_invalid({}, { locale });
+  return null;
+}
 
 function heldAnnouncement(
   { visible, busy, issue }: Decision,

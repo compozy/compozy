@@ -23,7 +23,8 @@ import {
   byAge,
   withLastKnown,
   lookupRecord,
-  retainedEntries,
+  retireReplacedHolds,
+  heldPhase,
   IDLE,
   requestTarget,
   findEntry,
@@ -92,6 +93,7 @@ export interface NeedsYouSnapshot {
 export type RequestLookup =
   | { status: "loading" }
   | { status: "unreachable" }
+  | { status: "rule-changed" }
   | { status: "found"; entry: NeedsYouEntry }
   /** The request left before this phone read it, so only its outcome is known. */
   | { status: "outcome"; state: InteractionState; question: boolean };
@@ -228,17 +230,7 @@ export class NeedsYouStore {
       return;
     }
     this.touched.set(key, { ...entry, held });
-    const decision = held.approval?.approval_status ?? held.operation?.state ?? "unknown";
-    this.setPhase(key, {
-      kind: "settled",
-      state: {
-        kind: other ? "already-answered" : "answered",
-        decision,
-        resolvedBy: { kind: "unknown" },
-        resolvedAt: held.approval?.resolved_at ?? null,
-      },
-      answer: other ? null : decision,
-    });
+    this.setPhase(key, heldPhase(held, other));
     void this.refresh();
   }
 
@@ -277,6 +269,8 @@ export class NeedsYouStore {
         await this.reader(record.read.resolved_by)
       );
     } catch (error) {
+      if (toComputerApiError(error).code === "approval_no_longer_valid")
+        return { status: "rule-changed" };
       const state = refusedState(error);
       return state ? { status: "outcome", state, question: false } : { status: "unreachable" };
     }
@@ -375,7 +369,7 @@ export class NeedsYouStore {
   }
 
   private async fetchList(): Promise<void> {
-    const { readMissing } = this;
+    const { readMissing, snapshot } = this;
     this.readMissing = false;
     try {
       const computers = await this.deps.api.list({ readMissing });
@@ -397,6 +391,7 @@ export class NeedsYouStore {
       );
       this.queue = withLastKnown(listed, this.queue, this.unreadComputers);
       this.dropGoneProblems();
+      retireReplacedHolds(this.touched, this.phases, this.queue, snapshot, computers);
       // At launch the connections still open. "Nothing needs you" is not known before they do.
       const connecting =
         this.snapshot.status !== "ready" &&
@@ -445,7 +440,7 @@ export class NeedsYouStore {
 
   private publish(patch: Partial<NeedsYouSnapshot> = {}) {
     const listed = new Set(this.queue.map(entry => entry.item.key));
-    const kept = retainedEntries(this.touched.values(), this.queue, listed);
+    const kept = [...this.touched.values()].filter(({ item }) => !listed.has(item.key));
     const entries = [...this.queue, ...kept]
       .filter(entry => !this.dismissed.has(entry.item.key))
       .map(this.withAnswer)

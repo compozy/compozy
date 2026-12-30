@@ -3,7 +3,7 @@ import type { HeldActionsApi } from "@/data/held-actions";
 import { FIXTURE_NOW } from "@/data/fixtures";
 import { uncertainMail, heldMailEntry } from "../held-story-entries";
 import { LocaleProvider } from "@compozy/i18n/react";
-import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, renderHook, screen } from "@testing-library/react-native";
 import { useState } from "react";
 import { AccessibilityInfo, AppState, Dimensions, Text } from "react-native";
 
@@ -16,7 +16,7 @@ import {
 } from "@/data/needs-you-fixtures";
 import { InteractionSlot } from "@/features/sessions/transcript/interaction-slot";
 
-import { NeedsYouStoreProvider } from "../needs-you-context";
+import { NeedsYouStoreProvider, useRequestEnded } from "../needs-you-context";
 import { MOVED_CARDS_GUARD_MS, NeedsYouStore } from "../needs-you-store";
 import { RequestScreen } from "../request-screen";
 import { RequestCard, type RequestCardProps } from "../request-card";
@@ -322,6 +322,7 @@ describe("InteractionSlot", () => {
     const view = await render(slot(requests));
     return {
       store,
+      api,
       approve,
       confirm,
       show: (...open: RequestFixture[]) => view.rerender(slot(open)),
@@ -334,6 +335,21 @@ describe("InteractionSlot", () => {
     jest.spyOn(Date, "now").mockImplementation(() => time);
   });
   afterEach(() => jest.restoreAllMocks());
+
+  it("Should show the remote decision once after a successful list omits the docked approval", async () => {
+    const read = jest.fn(async () => ({ approval: { approval_status: "approved", edited: true } }));
+    const { api, store } = await renderDock([], { list: async () => [], read, resolve: jest.fn() });
+    expect(await screen.findByRole("button", { name: "Approve" })).toBeOnTheScreen();
+    api.list = async () => [{ ...needsYouComputer(fixtureStudio), stale: true }];
+    await act(async () => store.refresh());
+    expect(read).not.toHaveBeenCalled();
+    api.list = async () => [needsYouComputer(fixtureStudio)];
+    await act(async () => store.refresh());
+    expect(await screen.findByText("Approved with changes on another device.")).toBeOnTheScreen();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledWith(expect.objectContaining({ requestId: "apr_mail" }));
+  });
 
   it("Should guard a new held request and keep the failure in the session until dismissal", async () => {
     const resolve = jest.fn(async () => {
@@ -479,13 +495,19 @@ describe("InteractionSlot", () => {
 
 describe("Held actions", () => {
   const press = (name: string) => fireEvent.press(screen.getByRole("button", { name }));
-  async function card(held: HeldActionsApi, confirm = async () => true) {
+  async function card(
+    held: HeldActionsApi,
+    confirm = async () => true,
+    locale: "en" | "pt-BR" = "en"
+  ) {
     const api = createFixtureNeedsYou([], { deviceId: "phone", latencyMs: 0 });
     const store = new NeedsYouStore({ api: { ...api, held }, selfDeviceId: "phone" });
     await render(
-      <NeedsYouStoreProvider store={store} confirm={confirm}>
-        <RequestCard entry={heldMailEntry()} now={FIXTURE_NOW} />
-      </NeedsYouStoreProvider>
+      <LocaleProvider locale={locale}>
+        <NeedsYouStoreProvider store={store} confirm={confirm}>
+          <RequestCard entry={heldMailEntry()} now={FIXTURE_NOW} />
+        </NeedsYouStoreProvider>
+      </LocaleProvider>
     );
   }
   const completed = {
@@ -601,6 +623,86 @@ describe("Held actions", () => {
     );
     expect(await screen.findByText("mail-442")).toBeOnTheScreen();
   });
+  it("Should treat a changed rule as a final result for a link and its notification", async () => {
+    const source = createFixtureNeedsYou([], { deviceId: "phone", latencyMs: 0 });
+    source.read = async () => {
+      throw new ComputerApiError({ status: 409, code: "approval_no_longer_valid" });
+    };
+    const store = new NeedsYouStore({ api: source, selfDeviceId: "phone" });
+    const target = {
+      computerId: "cmp_studio",
+      workspaceId: "",
+      sessionId: "sess_flaky",
+      requestId: "apr_mail",
+    };
+    const lookup = await store.lookUp(target);
+    const { result } = await renderHook(() => useRequestEnded(), {
+      wrapper: ({ children }) => (
+        <NeedsYouStoreProvider store={store} confirm={async () => true}>
+          {children}
+        </NeedsYouStoreProvider>
+      ),
+    });
+    expect(await result.current(target)).toBe(true);
+    await render(<RequestScreen lookup={lookup} onRetry={jest.fn()} />);
+    expect(screen.getByText("A rule changed. This action did not run.")).toBeOnTheScreen();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("Should show a rule change when the read after a conflict returns it", async () => {
+    await card({
+      ...api(async () => {
+        throw new ComputerApiError({
+          status: 409,
+          code: "approval_terminal",
+          terminalApproval: { approval_status: "approved" },
+        });
+      }),
+      read: async () => {
+        throw new ComputerApiError({ status: 409, code: "approval_no_longer_valid" });
+      },
+    });
+    await press("Approve");
+    expect(await screen.findByText("A rule changed. This action did not run.")).toBeOnTheScreen();
+    expect(screen.queryByText(/another device/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+  });
+
+  it.each([
+    {
+      locale: "en" as const,
+      edit: "Edit",
+      approve: "Approve this version",
+      message: "Remove credentials from the request.",
+    },
+    {
+      locale: "pt-BR" as const,
+      edit: "Editar",
+      approve: "Aprovar esta versão",
+      message: "Remova as credenciais do pedido.",
+    },
+  ])(
+    "Should explain a refused credential and keep the draft in $locale",
+    async ({ locale, edit, approve, message }) => {
+      await card(
+        api(async () => {
+          throw new ComputerApiError({ status: 400, code: "cannot_defer_secrets" });
+        }),
+        undefined,
+        locale
+      );
+      await press(edit);
+      await fireEvent.changeText(
+        screen.getByDisplayValue("The release is ready."),
+        "Keep this draft"
+      );
+      await press(approve);
+      expect(await screen.findByText(message)).toBeOnTheScreen();
+      expect(screen.getByDisplayValue("Keep this draft")).toBeOnTheScreen();
+      expect(screen.getByRole("button", { name: approve })).toBeEnabled();
+    }
+  );
+
   it("Should show the winning answer and remove all decisions on conflict", async () => {
     await card(
       api(async () => {

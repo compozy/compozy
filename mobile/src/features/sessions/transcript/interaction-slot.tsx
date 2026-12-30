@@ -13,9 +13,16 @@ import { heldNeedsAttention } from "@/data/held-actions";
 import type { SessionRef } from "@/data/sessions";
 import { HeldDockReceipt } from "@/features/needs-you/held-action-card";
 import { OutcomeReceipt } from "@/features/needs-you/card-parts";
-import { useAnswerActions, useNeedsYouSnapshot } from "@/features/needs-you/needs-you-context";
+import { readHeldResult } from "@/features/needs-you/use-held-decision";
+import {
+  useAnswerActions,
+  useHeldContext,
+  useNeedsYouSnapshot,
+} from "@/features/needs-you/needs-you-context";
 import {
   answerStateOf,
+  findEntry,
+  requestTarget,
   MOVED_CARDS_GUARD_MS,
   type NeedsYouEntry,
   type NeedsYouSnapshot,
@@ -111,6 +118,37 @@ function unseenOutcomes(
   ].filter(({ item }) => !seen.has(item.key));
 }
 
+/** Read a decision only for an approval that the person saw in this dock. */
+function useDepartedApproval(current: NeedsYouEntry | null, snapshot: NeedsYouSnapshot) {
+  const store = useHeldContext()?.store;
+  const previous = useRef<{ entry: NeedsYouEntry | null; store: typeof store } | null>(null);
+  useEffect(() => {
+    const entry = previous.current?.store === store ? previous.current?.entry : null;
+    previous.current = { entry: current, store };
+    const api = store?.heldApi;
+    if (
+      !store ||
+      !api ||
+      entry?.held?.approval?.approval_status !== "pending" ||
+      entry.phase.kind !== "idle"
+    )
+      return;
+    const target = requestTarget(entry.item);
+    if (snapshot.status !== "ready" || snapshot.stale || findEntry(snapshot, target)) return;
+    const silent = [...snapshot.offlineComputers, ...snapshot.unreadComputers];
+    if (silent.some(({ id }) => id === target.computerId)) return;
+    void readHeldResult(api, target, entry.held).then(result => {
+      if (!result || findEntry(store.getSnapshot(), target)) return;
+      if (
+        result.approval?.approval_status === "pending" &&
+        result.approval.execution_status !== "failed"
+      )
+        return;
+      store.finishHeld(entry, result, result.approval?.approval_status === "approved");
+    });
+  }, [current, snapshot, store]);
+}
+
 /** The requests to answer now: the ones that stop the agent first, and then the other ones. */
 function askLine(waiting: readonly NeedsYouEntry[]) {
   const blocking = waiting.filter(
@@ -152,6 +190,7 @@ export function InteractionSlot({
   );
   // A new request never takes the place of the one that the person reads.
   const current = asks.find(({ item }) => item.key === heldKey) ?? asks[0] ?? null;
+  useDepartedApproval(current, snapshot);
   const currentKey = current?.item.key ?? null;
   if (currentKey !== heldKey) setHeldKey(currentKey);
 

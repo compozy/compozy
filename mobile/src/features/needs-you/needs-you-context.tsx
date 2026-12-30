@@ -166,6 +166,7 @@ export function useRequestEnded(): (target: RequestTarget) => Promise<boolean> {
       const silent = [...snapshot.offlineComputers, ...snapshot.unreadComputers];
       if (silent.some(({ id }) => id === target.computerId)) return false;
       const lookup = await store.lookUp(target);
+      if (lookup.status === "rule-changed") return true;
       if (lookup.status === "found" && lookup.entry.held?.operation)
         return lookup.entry.held.operation.state === "resolved";
       if (lookup.status === "found" && lookup.entry.held?.approval)
