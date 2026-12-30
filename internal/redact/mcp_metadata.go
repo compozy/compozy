@@ -8,11 +8,16 @@ import (
 
 var (
 	// Only these documentation labels can introduce a short word or acronym.
-	mcpTokenLabel = regexp.MustCompile(`^(?i:(?:element[_-])?token)[ \t]*:[ \t]+(?:[A-Za-z][a-z]{0,15}|[A-Z]{2,6})$`)
-	// These provider prefixes also introduce ordinary MCP names such as fal_request_id.
-	mcpProviderName = regexp.MustCompile(`^(?:fal|exa|hf)_[a-z][a-z_]{9,15}$`)
-	mcpJWT          = regexp.MustCompile(`\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*\.[A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+){0,2}`)
-	mcpSendGridKey  = regexp.MustCompile(`\bSG\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+`)
+	mcpTokenLabel = regexp.MustCompile(
+		`^(?i:(?:element[_-])?token)[ \t]*:[ \t]+(?:[A-Za-z][a-z]{0,15}|[A-Z]{2,6})[.)]?$`,
+	)
+	// Some providers also use their key prefix for tool and schema names. Accept lowercase
+	// words and separate version numbers, but keep opaque, mixed-case and long segments masked.
+	mcpProviderName = regexp.MustCompile(
+		`^(?:(?:fal|exa|hf|am|npm|r8|mem0|retaindb|ntn)_|(?:pypi|fc|tvly|pplx)-)[a-z]{1,16}(?:[_-](?:[a-z]{1,16}|v?[0-9]{1,2}))*$`,
+	)
+	mcpJWT         = regexp.MustCompile(`\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*\.[A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+){0,2}`)
+	mcpSendGridKey = regexp.MustCompile(`\bSG\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+`)
 )
 
 // NewMCPMetadataCorpusBuilder applies the same rules to cached and freshly listed tools.
@@ -103,10 +108,21 @@ func maskMCPCredentials(value string) (string, string) {
 }
 
 func replaceMCPAssignments(value string) string {
-	return replaceAtCandidates(value, assignmentPattern, nextAssignmentCandidate, func(match string) string {
-		if mcpTokenLabel.MatchString(match) {
-			return match
+	unsafeLabel := false
+	text := replaceAtCandidates(value, assignmentPattern, nextAssignmentCandidate, func(match string) string {
+		if !mcpTokenLabel.MatchString(match) {
+			return redactAssignment(match)
 		}
-		return redactAssignment(match)
+		// A label must not consume the key of a second assignment or an authentication scheme.
+		_, word, _ := strings.Cut(match, ":")
+		word = strings.Trim(word, " .)\t")
+		if isSensitiveAssignmentKey(word) || strings.EqualFold(word, "Basic") {
+			unsafeLabel = true
+		}
+		return match
 	})
+	if unsafeLabel {
+		return Marker
+	}
+	return text
 }

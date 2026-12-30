@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -305,6 +306,10 @@ func (c *SavedCatalogs) save(binding catalogBinding, protocol string, raw []*mcp
 	}
 	if raw == nil {
 		raw = []*mcpsdk.Tool{}
+	} else if !slices.IsSortedFunc(raw, compareMCPToolNames) {
+		// Use the same order as discovery for both rule selection and the refusal digest.
+		raw = slices.Clone(raw)
+		slices.SortStableFunc(raw, compareMCPToolNames)
 	}
 	entry := savedCatalog{
 		Format:     savedCatalogFormat,

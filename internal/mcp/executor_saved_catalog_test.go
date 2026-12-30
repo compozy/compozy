@@ -552,8 +552,15 @@ func testSavedCatalogWarnings(t *testing.T) {
 	if strings.Count(logs.String(), "mcp_catalog.cache_ignored") != 1 {
 		t.Fatal("repeated reads or the sweep repeated the same warning")
 	}
-	cache.save(binding, "v1", savedTestTools("Bearer sample"))
-	cache.save(binding, "v1", savedTestTools("Bearer sample"))
+	first := savedTestTools("Bearer sample")[0]
+	second := savedTestTools("ghp_0123456789sample")[0]
+	second.Name = "next"
+	cache.save(binding, "v1", []*sdk.Tool{first, second})
+	reordered := []*sdk.Tool{second, first}
+	cache.save(binding, "v1", reordered)
+	if reordered[0] != second || strings.Count(logs.String(), "mcp_catalog.cache_ignored") != 2 {
+		t.Fatal("reordering tools changed the input or repeated the refusal")
+	}
 	cache.save(binding, "v1", savedTestTools("Bearer different"))
 	other := binding
 	other.identity.Workspace = "other"

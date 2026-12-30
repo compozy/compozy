@@ -4568,6 +4568,43 @@ func TestCallExecutorDescriptorFromToolPreservesPresentationMetadata(t *testing.
 		}
 	})
 
+	t.Run("Should keep valid tools when one name contains a provider key", func(t *testing.T) {
+		t.Parallel()
+		const key = "ghp_0123456789sample"
+		const server = "pypi-package-index"
+		names := []string{
+			"fal_generate_image_from_text",
+			"hf_search_v2_models",
+			"am_listmessages",
+			"npm_getpackageinfo",
+		}
+		schema := json.RawMessage(
+			`{"type":"object","properties":{"fal_generate_image_from_text":{},"am_listmessages":{}}}`,
+		)
+		raw := []*mcpsdk.Tool{{Name: key, InputSchema: schema}}
+		for _, name := range names {
+			raw = append(raw, &mcpsdk.Tool{Name: name, InputSchema: schema})
+		}
+		executor := &CallExecutor{}
+		resolved := &ResolvedServer{Server: compozyconfig.MCPServer{Name: server}}
+		list, err := executor.descriptorsFromTools(
+			toolspkg.SourceRef{Kind: toolspkg.SourceMCP, Owner: server}, resolved, protocolVersionModern,
+			raw, redact.RegisteredSecretSnapshot(),
+		)
+		if err != nil || len(list.Descriptors) != len(names) || list.ToolCount != len(names) {
+			t.Fatalf("mixed listing = %d tools, %v", len(list.Descriptors), err)
+		}
+		for i, d := range list.Descriptors {
+			if d.RawName != names[i] || !bytes.Contains(d.InputSchema, []byte("fal_generate_image_from_text")) ||
+				!bytes.Contains(d.InputSchema, []byte("am_listmessages")) {
+				t.Fatal("a provider prefix changed a public tool or property name")
+			}
+		}
+		if strings.Contains(list.Diagnostic, key) || !strings.Contains(list.Diagnostic, redact.Marker) {
+			t.Fatal("the skip diagnostic did not protect the refused name")
+		}
+	})
+
 	t.Run("Should reject credential material in descriptor identity fields", func(t *testing.T) {
 		t.Parallel()
 

@@ -85,9 +85,15 @@ func (e *CallExecutor) descriptorsFromToolsTracked(
 			descriptor, rawDescriptor, redacted, err = e.descriptorFromToolTracked(source, server, *tool, snapshot)
 		}
 		if err != nil {
-			name := mcpDiagnosticToolName(snapshot.MCPMetadataString(tool.Name))
+			masked := snapshot.MCPMetadataString(tool.Name)
+			name := mcpDiagnosticToolName(masked)
 			validation, ok := errors.AsType[*toolspkg.ValidationError](err)
-			if !ok || (validation.Field != "mcp.tool" && validation.Reason != toolspkg.ReasonIDTooLong) {
+			// A provider-shaped name must not block unrelated tools. Preserve strict identity
+			// errors for registered secrets, shared bindings and single-tool listings.
+			refusedName := ok && validation.Reason == toolspkg.ReasonSecretMetadata && len(tools) > 1 &&
+				masked != tool.Name && snapshot.ExactBinaryString(tool.Name) == tool.Name
+			if !ok ||
+				(!refusedName && validation.Field != "mcp.tool" && validation.Reason != toolspkg.ReasonIDTooLong) {
 				return ToolDiscovery{}, nil, false, fmt.Errorf(
 					"mcp: normalize tool %s: %w", name, err,
 				)

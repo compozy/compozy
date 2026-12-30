@@ -330,6 +330,23 @@ func TestStringUsesDynamicSecretsAndRemainsIdempotent(t *testing.T) {
 				t.Fatalf("opaque token assignment = %q", got)
 			}
 		}
+		for _, label := range []string{"(token: name)", "element_token: AX."} {
+			if got := view.MCPMetadataString(label); got != label {
+				t.Fatalf("punctuated label = %q", got)
+			}
+		}
+		for _, nested := range []string{"token: password = hidden", "token: Basic dXNlcjpwYXNz"} {
+			if got := view.MCPMetadataString(nested); got != Marker {
+				t.Fatal("a label hid a second credential from the scanner")
+			}
+			raw, err := json.Marshal(nested)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if rule, err := view.MCPMetadataRule(raw); err != nil || rule != "credential" {
+				t.Fatalf("nested credential rule = %q, %v", rule, err)
+			}
+		}
 		if got := view.ExactBinaryString(prose); got != "element_token: [REDACTED] action path" {
 			t.Fatalf("strict redaction = %q", got)
 		}
