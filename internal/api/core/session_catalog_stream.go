@@ -18,7 +18,7 @@ import (
 
 const sessionCatalogChangedEvent = "session_catalog_changed"
 
-// sessionCatalogStreamBatchLimit matches the subscriber buffer, so one drain reads every queued event.
+// sessionCatalogStreamBatchLimit bounds one drain, so a busy stream still reaches its keep-alive and done checks.
 const sessionCatalogStreamBatchLimit = 64
 
 // StreamSessionCatalog emits workspace-identified wake signals for catalog reconciliation.
