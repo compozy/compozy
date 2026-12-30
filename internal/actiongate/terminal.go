@@ -320,7 +320,7 @@ func compozyAccessMutation(args []string) bool {
 		arg := args[i]
 		if strings.HasPrefix(arg, "-") {
 			switch arg {
-			case "--profile", "--workspace", "--computer", "--config", "--home", "--output", "--socket":
+			case "--profile", "--workspace", "--computer", "--config", "--home", "--output", "-o", "--socket":
 				i++
 			}
 			continue
@@ -331,7 +331,7 @@ func compozyAccessMutation(args []string) bool {
 		}
 		switch group {
 		case "config":
-			return arg == setVerb || arg == "unset" || arg == editVerb
+			return arg == setVerb || arg == "unset" || arg == editVerb || arg == "reload"
 		case "mcp":
 			return arg == string(DecisionAllow) || arg == "import" || arg == "enable"
 		case "extension":
