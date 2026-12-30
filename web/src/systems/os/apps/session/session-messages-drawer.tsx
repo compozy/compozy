@@ -27,6 +27,10 @@ import {
   type SubagentNavigation,
 } from "@/systems/session/contexts/session-subagents-context-value";
 import type { SessionWindowDrawerStore } from "@/systems/session/contexts/session-window-drawer-store";
+import {
+  DisclosureOwnerContext,
+  TranscriptDisclosuresContext,
+} from "@/systems/session/contexts/transcript-disclosures-context-value";
 import { EMPTY_AGENT_MESSAGE_INDEX } from "@/systems/session/lib/agent-message-index";
 import type {
   AgentMessageIndex,
@@ -232,13 +236,17 @@ function SessionMessagesDrawerHost({
       }
       content={
         drawer.open ? (
-          <SessionMessagesDrawerBody
-            agentName={agentName}
-            store={store}
-            indexAtom={indexAtom}
-            openSession={openSession}
-            readingPositionRef={drawer.readingPositionRef}
-          />
+          <TranscriptDisclosuresContext value={drawer.disclosures}>
+            <DisclosureOwnerContext value={`messages-drawer/${sessionId}`}>
+              <SessionMessagesDrawerBody
+                agentName={agentName}
+                store={store}
+                indexAtom={indexAtom}
+                openSession={openSession}
+                readingPositionRef={drawer.readingPositionRef}
+              />
+            </DisclosureOwnerContext>
+          </TranscriptDisclosuresContext>
         ) : null
       }
     >
