@@ -4,6 +4,7 @@ package proxytest
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -24,6 +25,7 @@ type Server struct {
 	ClientKey, ManagementKey string
 	mu                       sync.Mutex
 	responses                map[string]Response
+	usageURL                 string
 	hits                     map[string]int
 }
 
@@ -47,11 +49,20 @@ func (s *Server) Set(path string, r Response) {
 }
 
 func (s *Server) Hits(path string) int { s.mu.Lock(); defer s.mu.Unlock(); return s.hits[path] }
+
+// ExpectUsage restricts the next API calls to a fixed POST destination.
+func (s *Server) ExpectUsage(url string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.usageURL = url
+}
+
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Path
 	s.mu.Lock()
 	s.hits[path]++
 	response, ok := s.responses[path]
+	expected := s.usageURL
 	s.mu.Unlock()
 	key := s.ManagementKey
 	if !strings.HasPrefix(path, "/v8/management/") {
@@ -60,6 +71,13 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "Bearer "+key && (path != "/v1/messages" || r.Header.Get("X-Api-Key") != s.ClientKey) {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
+	}
+	if path == "/v8/management/requests/api-call" && expected != "" {
+		var input struct{ URL, Method, Data string }
+		if json.NewDecoder(r.Body).Decode(&input) != nil || input.URL != expected || input.Method != "POST" || input.Data != "{}" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
 	}
 	if !ok {
 		w.WriteHeader(http.StatusNotFound)
