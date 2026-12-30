@@ -1340,9 +1340,9 @@ func TestDaemonRestartResumesOperatorTurnExtraction(t *testing.T) {
 			repo := db.Instances()
 			records = followups.NewService(repo)
 			env := &instanceCheckEnvironment{
-				instanceDigestCollector: instanceDigestCollector{instances: repo},
-				definitions:             instanceDefinitions{workspaces: &workspacepkg.Resolver{}},
+				definitions: instanceDefinitions{workspaces: &workspacepkg.Resolver{}},
 			}
+			env.instances = repo
 			memory.BindLedger(repo)
 			return &memoryUpkeep{
 				store:   memory,
