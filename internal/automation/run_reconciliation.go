@@ -78,30 +78,10 @@ func (m *Manager) CancelRun(ctx context.Context, id string) (Run, error) {
 		return run, nil
 	}
 	// An admission without a session can still be creating its execution.
-	if isActRun(run) && run.QueueSessionID != "" && m.dispatcher != nil && m.dispatcher.act != nil {
-		if runtime, ok := m.dispatcher.act.(interface {
-			CancelQueuedAct(context.Context, string, string, string) (bool, error)
-		}); ok {
-			canceled, err := runtime.CancelQueuedAct(ctx, run.QueueSessionID, run.ID, run.TurnID)
-			if err != nil {
-				return Run{}, err
-			}
-			if canceled {
-				return m.GetRun(ctx, run.ID)
-			}
-		}
-		state, turn, err := m.dispatcher.act.AutomationActReceipt(ctx, run.QueueSessionID, run.ID)
-		if err != nil && !errors.Is(err, session.ErrActDeferred) {
-			return Run{}, err
-		}
-		if state == "skipped" && turn == run.TurnID {
-			if err := m.finishAct(ctx, run, RunCancelled, "operator_canceled", nil); err != nil {
-				return Run{}, err
-			}
-			return m.GetRun(ctx, run.ID)
-		}
+	if isActRun(run) {
+		return m.cancelActRun(ctx, run)
 	}
-	if run.SessionID == "" || isActRun(run) {
+	if run.SessionID == "" {
 		return Run{}, ErrRunActive
 	}
 	live, err := m.runSessionLive(ctx, run)
@@ -112,6 +92,34 @@ func (m *Manager) CancelRun(ctx context.Context, id string) (Run, error) {
 		return Run{}, ErrRunActive
 	}
 	return m.store.SettleRun(ctx, run, RunCancelled, "operator_canceled", m.now())
+}
+
+func (m *Manager) cancelActRun(ctx context.Context, run Run) (Run, error) {
+	if run.QueueSessionID == "" || m.dispatcher == nil || m.dispatcher.act == nil {
+		return Run{}, ErrRunActive
+	}
+	if runtime, ok := m.dispatcher.act.(interface {
+		CancelQueuedAct(context.Context, string, string, string) (bool, error)
+	}); ok {
+		canceled, err := runtime.CancelQueuedAct(ctx, run.QueueSessionID, run.ID, run.TurnID)
+		if err != nil {
+			return Run{}, err
+		}
+		if canceled {
+			return m.GetRun(ctx, run.ID)
+		}
+	}
+	state, turn, err := m.dispatcher.act.AutomationActReceipt(ctx, run.QueueSessionID, run.ID)
+	if err != nil && !errors.Is(err, session.ErrActDeferred) {
+		return Run{}, err
+	}
+	if state == "skipped" && turn == run.TurnID {
+		if err := m.finishAct(ctx, run, RunCancelled, "operator_canceled", nil); err != nil {
+			return Run{}, err
+		}
+		return m.GetRun(ctx, run.ID)
+	}
+	return Run{}, ErrRunActive
 }
 
 func (m *Manager) runSessionLive(ctx context.Context, run Run) (bool, error) {

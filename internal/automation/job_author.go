@@ -50,6 +50,10 @@ func (m *Manager) setJobAuthor(ctx context.Context, job *Job, previous *Job) err
 			return err
 		}
 	}
+	return m.applyJobAuthor(job, origin, newInstruction, words)
+}
+
+func (m *Manager) applyJobAuthor(job *Job, origin workspaceaccess.Origin, newInstruction bool, words []string) error {
 	switch {
 	case job.Source == JobSourcePackage || job.Source == JobSourceConfig:
 		job.AuthoredBy = string(job.Source)
