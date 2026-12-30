@@ -19,11 +19,13 @@ export function sessionBoardDrawerOpen(search: Record<string, unknown> | undefin
 interface SessionFindSearch {
   find?: unknown;
   at?: unknown;
+  turn?: unknown;
 }
 
 /** Where a search result opens its session: Find gets the words, the conversation the message. */
 export interface SessionFindTarget {
   readonly text: string;
+  readonly turnId?: string;
   /** Start sequence of the message. `null` opens Find and leaves the reader in place. */
   readonly sequence: number | null;
 }
@@ -50,8 +52,10 @@ export function takeSessionFindTarget(
   search: object | undefined
 ): { target: SessionFindTarget | null; rest: object } | null {
   if (search === undefined) return null;
-  const { find, at, ...rest }: SessionFindSearch = search;
-  if (find === undefined && at === undefined) return null;
+  const { find, at, turn, ...rest }: SessionFindSearch = search;
+  if (find === undefined && at === undefined && turn === undefined) return null;
+  const turnId = routeText(turn);
+  if (turnId) return { target: { text: "", sequence: null, turnId }, rest };
   const text = routeText(find);
   return { target: text === "" ? null : { text, sequence: routeSequence(at) }, rest };
 }
@@ -78,6 +82,8 @@ export interface SessionDeepLinkSearch {
   find?: string;
   /** The message to open at, read one time with `find`. */
   at?: number;
+  /** Resolve the original operator message after the workspace access check. */
+  turn?: string;
 }
 
 export function validateSessionDeepLinkSearch(
@@ -94,6 +100,7 @@ export function validateSessionDeepLinkSearch(
   const computer = typeof search.computer === "string" ? search.computer.trim() : "";
   const find = routeText(search.find);
   const at = routeSequence(search.at);
+  const turn = routeText(search.turn);
   return {
     ...(typeof workspaceSwitch === "string" &&
     (SESSION_WORKSPACE_SWITCH_STATES as readonly string[]).includes(workspaceSwitch)
@@ -105,6 +112,7 @@ export function validateSessionDeepLinkSearch(
       ? { drawer: SESSION_BOARD_DRAWER_OPEN }
       : {}),
     ...(find !== "" ? { find } : {}),
+    ...(turn ? { turn } : {}),
     ...(at !== null ? { at } : {}),
   };
 }

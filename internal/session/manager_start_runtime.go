@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/backgroundmodel"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 )
 
@@ -49,7 +50,7 @@ func (m *Manager) resolveSessionRuntimeWithDefinition(
 	if err != nil {
 		return sessionStartRuntime{}, fmt.Errorf("session: resolve session agent %q: %w", spec.agentName, err)
 	}
-	if resolved, err = resolveTriageModel(&runtimeConfig, spec, agentDef, resolved); err != nil {
+	if resolved, err = m.resolveTriageModel(ctx, &runtimeConfig, spec, agentDef, resolved); err != nil {
 		return sessionStartRuntime{}, err
 	}
 	if err := requireEnabledRuntimeProvider(
@@ -347,21 +348,42 @@ func (m *Manager) populateStartupInstanceIdentity(ctx context.Context, startupCt
 	return nil
 }
 
-// resolveTriageModel re-resolves a triage session on its provider's configured triage model.
-func resolveTriageModel(
+// Select the first model only at creation. A later turn can select the agent model.
+func (m *Manager) resolveTriageModel(
+	ctx context.Context,
 	runtimeConfig *compozyconfig.Config,
 	spec *sessionStartSpec,
 	agentDef compozyconfig.AgentDef,
 	resolved compozyconfig.ResolvedAgent,
 ) (compozyconfig.ResolvedAgent, error) {
-	if spec.sessionType != SessionTypeTriage {
+	if spec.sessionType != SessionTypeTriage || spec.startAction != sessionStartActionCreate {
 		return resolved, nil
 	}
-	model := runtimeConfig.Agents.Heartbeat.TriageModels[resolved.Provider]
-	if model == "" {
+	route, err := backgroundmodel.RoleAgent(runtimeConfig, runtimeConfig.Roles.Background, &agentDef, resolved,
+		compozyconfig.RuntimeOverrides{Command: spec.command, SessionEnv: spec.sessionEnv})
+	if err != nil {
+		return resolved, fmt.Errorf("session: resolve triage provider: %w", err)
+	}
+	selection := backgroundmodel.Selection{
+		Role: runtimeConfig.Roles.Background, Provider: route.Provider, Model: route.Model,
+		TriageModel: runtimeConfig.Agents.Heartbeat.TriageModels[route.Provider],
+	}
+	if selection.Role.Enabled && selection.Role.Model == "" && selection.TriageModel == "" && m.modelCatalog != nil {
+		selection.Catalog = backgroundmodel.ListForAgent(
+			ctx,
+			m.modelCatalog,
+			runtimeConfig,
+			route,
+			spec.profileID,
+			spec.workspace.ID,
+		)
+	}
+	choice := backgroundmodel.SelectTriage(selection)
+	if choice.Model == resolved.Model && choice.Provider == resolved.Provider && choice.ReasoningEffort == "" {
 		return resolved, nil
 	}
-	spec.model, spec.provider = model, resolved.Provider
+	spec.model, spec.provider = choice.Model, choice.Provider
+	spec.reasoningEffort = choice.ReasoningEffort
 	triage, err := runtimeConfig.ResolveSessionAgentWithRuntime(agentDef, compozyconfig.RuntimeOverrides{
 		Provider:   spec.provider,
 		Model:      spec.model,

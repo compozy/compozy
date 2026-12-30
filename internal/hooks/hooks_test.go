@@ -1782,7 +1782,124 @@ func TestDispatchToolHooksApplyPatches(t *testing.T) {
 
 func TestDispatchPermissionAndContextHooksApplyPatches(t *testing.T) {
 	t.Parallel()
-
+	t.Run("Should deliver held and executed states without arguments", func(t *testing.T) {
+		t.Parallel()
+		for _, event := range []HookEvent{HookApprovalHeld, HookApprovalExecuted} {
+			received := make(chan ApprovalObservationPayload, 1)
+			observer := newTestHooks(t, WithNativeDeclarations([]HookDecl{{
+				Name: "approval-observer", Event: event, Mode: HookModeAsync, ExecutorKind: HookExecutorNative,
+				Matcher: HookMatcher{ToolName: "compozy__terminal_exec"},
+			}}), WithExecutorResolver(testExecutorResolver(map[string]Executor{
+				"approval-observer": NewTypedNativeExecutor(
+					func(_ context.Context, _ RegisteredHook, p ApprovalObservationPayload) (ApprovalObservationPatch, error) {
+						received <- p
+						return ApprovalObservationPatch{}, nil
+					},
+				),
+			})))
+			if err := observer.Rebuild(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			request := ApprovalObservationPayload{
+				Event: event, ApprovalID: "apr_example",
+				ToolID: "compozy__terminal_exec", ApprovalStatus: "pending",
+			}
+			if event == HookApprovalExecuted {
+				request.ApprovalStatus, request.ExecutionStatus = "approved", "completed"
+			}
+			if err := observer.DispatchApprovalObservation(t.Context(), request); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case got := <-received:
+				if got.Event != event || got.ApprovalID != request.ApprovalID ||
+					got.ExecutionStatus != request.ExecutionStatus {
+					t.Fatalf("approval event: %+v", got)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("the observer did not receive the approval event")
+			}
+		}
+	})
+	t.Run("Should observe uncertainty for the matching tool", func(t *testing.T) {
+		t.Parallel()
+		received := make(chan OperationUncertainPayload, 1)
+		observer := newTestHooks(t, WithNativeDeclarations([]HookDecl{
+			{
+				Name:         "operation-observer",
+				Event:        HookOperationUncertain,
+				Mode:         HookModeAsync,
+				ExecutorKind: HookExecutorNative,
+				Matcher:      HookMatcher{ToolName: "compozy__terminal_exec"},
+			},
+		}), WithExecutorResolver(testExecutorResolver(map[string]Executor{
+			"operation-observer": NewTypedNativeExecutor(
+				func(_ context.Context, _ RegisteredHook, p OperationUncertainPayload) (OperationUncertainPatch, error) {
+					received <- p
+					return OperationUncertainPatch{}, nil
+				},
+			),
+		})))
+		if err := observer.Rebuild(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if err := observer.DispatchOperationUncertain(t.Context(), OperationUncertainPayload{
+			Event:       HookOperationUncertain,
+			OperationID: "op-example",
+			ToolID:      "compozy__terminal_exec",
+			ReadTool:    "read",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case got := <-received:
+			if got.OperationID != "op-example" || got.ReadTool != "read" {
+				t.Fatalf("operation: %+v", got)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("observer did not receive the operation")
+		}
+	})
+	t.Run("Should observe a review for the matching tool without a decision patch", func(t *testing.T) {
+		t.Parallel()
+		received := make(chan PermissionReviewedPayload, 1)
+		observer := newTestHooks(t, WithNativeDeclarations([]HookDecl{
+			{
+				Name:         "review-observer",
+				Event:        HookPermissionReviewed,
+				Mode:         HookModeAsync,
+				ExecutorKind: HookExecutorNative,
+				Matcher:      HookMatcher{ToolName: "compozy__terminal_exec"},
+			},
+		}), WithExecutorResolver(testExecutorResolver(map[string]Executor{
+			"review-observer": NewTypedNativeExecutor(
+				func(_ context.Context, _ RegisteredHook, p PermissionReviewedPayload) (PermissionReviewedPatch, error) {
+					received <- p
+					return PermissionReviewedPatch{}, nil
+				},
+			),
+		})))
+		if err := observer.Rebuild(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if err := observer.DispatchPermissionReviewed(t.Context(), PermissionReviewedPayload{
+			Event:      HookPermissionReviewed,
+			DecisionID: "adec-example",
+			ToolID:     "compozy__terminal_exec",
+			Verdict:    "run",
+			Reason:     "Inspection",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case got := <-received:
+			if got.DecisionID != "adec-example" || got.Reason != "Inspection" || got.Verdict != "run" {
+				t.Fatalf("review: %+v", got)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("review observer did not receive the decision")
+		}
+	})
 	resolvedCalled := make(chan struct{}, 1)
 	deniedCalled := make(chan struct{}, 1)
 	hooks := newTestHooks(

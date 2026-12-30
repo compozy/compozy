@@ -33,6 +33,17 @@ const agentInstanceListCompactOutputSchema = `{
  "additionalProperties":false
 }`
 
+const monthlyBudgetCompactSchema = `{
+ "type":"object","additionalProperties":false,
+ "required":["tokens","usd","month","used_tokens","used_usd","has_unpriced_usage","paused","resumed","notified"],
+ "properties":{
+ "tokens":{"type":"integer","minimum":0},"usd":{"type":"number","minimum":0},
+ "month":{"type":"string"},"used_tokens":{"type":"integer","minimum":0},"used_usd":{"type":"number","minimum":0},
+ "has_unpriced_usage":{"type":"boolean"},"paused":{"type":"boolean"},` +
+	`"resumed":{"type":"boolean"},"notified":{"type":"boolean"}
+ }
+}`
+
 const agentInstanceCompactRecordSchema = `{
  "type":"object",
  "required":[
@@ -52,6 +63,8 @@ const agentInstanceCompactRecordSchema = `{
   "authority_status",
   "checks_enabled",
   "skill_auto_approve",
+  "auto_memory_enabled",
+  "follow_ups_enabled",
   "created",
   "held_wakes",
   "failure_streak",
@@ -87,7 +100,11 @@ const agentInstanceCompactRecordSchema = `{
   },
   "checks_enabled":{"type":"boolean"},
   "skill_auto_approve":{"type":"boolean"},
-  "daily_budget":{
+  "auto_memory_enabled":{"type":"boolean"},
+  "follow_ups_enabled":{"type":"boolean"},
+  "monthly_budget":` + monthlyBudgetCompactSchema + `,
+ "global_monthly_budget":` + monthlyBudgetCompactSchema + `,
+"daily_budget":{
    "type":"object",
    "properties":{
     "tokens":{"type":"integer","minimum":0},

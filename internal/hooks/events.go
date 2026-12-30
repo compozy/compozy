@@ -6,12 +6,14 @@ import "fmt"
 type HookEventFamily string
 
 const (
-	HookAgentInstanceProposalPicked HookEvent = "agent.instance.proposal.picked"
-	HookAgentInstanceCreated        HookEvent = "agent.instance.created"
-	HookAgentInstancePaused         HookEvent = "agent.instance.paused"
-	HookAgentInstanceResumed        HookEvent = "agent.instance.resumed"
-	HookAgentInstanceArchived       HookEvent = "agent.instance.archived"
-	HookAgentInstanceAdopted        HookEvent = "agent.instance.adopted"
+	HookAgentInstanceContentHeld     HookEvent = "agent.instance.content.held"
+	HookAgentInstanceFollowUpChanged HookEvent = "agent.instance.follow_up.changed"
+	HookAgentInstanceProposalPicked  HookEvent = "agent.instance.proposal.picked"
+	HookAgentInstanceCreated         HookEvent = "agent.instance.created"
+	HookAgentInstancePaused          HookEvent = "agent.instance.paused"
+	HookAgentInstanceResumed         HookEvent = "agent.instance.resumed"
+	HookAgentInstanceArchived        HookEvent = "agent.instance.archived"
+	HookAgentInstanceAdopted         HookEvent = "agent.instance.adopted"
 
 	HookEventFamilySession       HookEventFamily = "session"
 	HookEventFamilyInput         HookEventFamily = "input"
@@ -106,8 +108,9 @@ const (
 	HookAgentHeartbeatWakeAfter      HookEvent = "agent.heartbeat.wake.after"
 	HookSessionHealthUpdateAfter     HookEvent = "session.health.update.after"
 
-	HookTurnStart HookEvent = "turn.start"
-	HookTurnEnd   HookEvent = "turn.end"
+	HookTurnStart           HookEvent = "turn.start"
+	HookTurnDeliveryChecked HookEvent = "turn.delivery_checked"
+	HookTurnEnd             HookEvent = "turn.end"
 
 	HookMessageStart HookEvent = "message.start"
 	HookMessageDelta HookEvent = "message.delta"
@@ -118,6 +121,10 @@ const (
 	HookToolPostError HookEvent = "tool.post_error"
 
 	HookPermissionRequest  HookEvent = "permission.request"
+	HookApprovalHeld       HookEvent = "approval.held"
+	HookOperationUncertain HookEvent = "operation.uncertain"
+	HookApprovalExecuted   HookEvent = "approval.executed"
+	HookPermissionReviewed HookEvent = "permission.reviewed"
 	HookPermissionResolved HookEvent = "permission.resolved"
 	HookPermissionDenied   HookEvent = "permission.denied"
 
@@ -253,6 +260,7 @@ var baseHookEventDefinitions = []hookEventDefinition{
 		syncEligible: false,
 	},
 	{event: HookTurnStart, family: HookEventFamilyTurn, syncEligible: true},
+	{event: HookTurnDeliveryChecked, family: HookEventFamilyTurn, syncEligible: false},
 	{event: HookTurnEnd, family: HookEventFamilyTurn, syncEligible: true},
 	{event: HookMessageStart, family: HookEventFamilyMessage, syncEligible: true},
 	{event: HookMessageDelta, family: HookEventFamilyMessage, syncEligible: false},
@@ -264,6 +272,10 @@ var baseHookEventDefinitions = []hookEventDefinition{
 		family:       HookEventFamilyPermission,
 		syncEligible: true,
 	},
+	{event: HookApprovalHeld, family: HookEventFamilyPermission},
+	{event: HookOperationUncertain, family: HookEventFamilyPermission},
+	{event: HookApprovalExecuted, family: HookEventFamilyPermission},
+	{event: HookPermissionReviewed, family: HookEventFamilyPermission},
 	{event: HookPermissionResolved,
 		family:       HookEventFamilyPermission,
 		syncEligible: false,

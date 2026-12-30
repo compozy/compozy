@@ -23,6 +23,7 @@ import (
 	"github.com/compozy/compozy/internal/api/testutil"
 	"github.com/compozy/compozy/internal/apptoken"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/contentscan"
 	"github.com/compozy/compozy/internal/heartbeat"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/session"
@@ -33,6 +34,119 @@ import (
 )
 
 func TestAgentInstanceReports(t *testing.T) {
+	t.Run("Should limit agent reads to the source and rule of a held item", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, err := globaldb.OpenGlobalDB(ctx, filepath.Join(t.TempDir(), "content.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		repo := db.Instances()
+		own, _, err := repo.AdmitCreate(ctx, agentinstance.Instance{
+			AgentName: "coder", ProfileID: store.DefaultProfileID, CreatedByKind: "human", PermissionCeiling: "{}",
+		}, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		held, _, err := repo.HoldContent(ctx, contentscan.Item{
+			InstanceID:      own.ID,
+			Source:          "mail",
+			SourceRef:       "private-key",
+			Rule:            "override",
+			ContentRedacted: "private-text",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fixture := newHandlerFixture(
+			t,
+			&testutil.StubSessionManager{StatusFn: func(context.Context, string) (*session.Info, error) {
+				return &session.Info{
+					ID:                       "caller",
+					AgentName:                "coder",
+					ProfileID:                own.ProfileID,
+					State:                    session.StateActive,
+					EffectiveWorkspaceAccess: workspaceaccess.Unrestricted,
+				}, nil
+			}},
+			testutil.StubObserver{},
+			testutil.StubWorkspaceService{},
+		)
+		fixture.Handlers.WorkspaceAccess = testutil.StubWorkspaceAccessPolicy{
+			AuthorizeFn: func(context.Context, workspaceaccess.Request) (workspaceaccess.Decision, error) {
+				return workspaceaccess.Decision{Allowed: true}, nil
+			},
+		}
+		fixture.Handlers.AgentInstances = &core.AgentInstanceAPI{Store: repo, Authority: agentinstance.Authority{
+			Callers: instanceAPIInputs{instance: own},
+		}}
+		fixture.Engine.GET("/instances/:id/suspicious-content", fixture.Handlers.AgentInstanceSuspiciousContent)
+		fixture.Engine.POST(
+			"/instances/:id/suspicious-content/:item_id/release",
+			fixture.Handlers.AgentInstanceSuspiciousContent,
+		)
+		path := "/instances/" + own.ID + "/suspicious-content"
+		req := httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil)
+		req.Header.Set(agentidentity.HeaderSessionID, "caller")
+		req.Header.Set(agentidentity.HeaderAgent, "coder")
+		response := httptest.NewRecorder()
+		fixture.Engine.ServeHTTP(response, req)
+		var list contract.SuspiciousContentListResponse
+		decodeJSON(t, response.Body.Bytes(), &list)
+		if response.Code != http.StatusOK || len(list.Items) != 1 || list.Items[0].ID != held.ID ||
+			list.Items[0].Source != "mail" || list.Items[0].Rule != "override" {
+			t.Fatalf("agent metadata: %d %s", response.Code, response.Body)
+		}
+		for _, field := range []string{"private-", "content_digest", "content_redacted", "source_ref"} {
+			if strings.Contains(response.Body.String(), field) {
+				t.Fatalf("agent response exposed %q", field)
+			}
+		}
+		for _, header := range []string{agentidentity.HeaderShellSession, agentidentity.HeaderSessionID} {
+			req := httptest.NewRequestWithContext(
+				ctx,
+				http.MethodPost,
+				path+"/"+held.ID+"/release",
+				strings.NewReader(`{"decision":"dismiss"}`),
+			)
+			req.Header.Set(header, "caller")
+			resp := httptest.NewRecorder()
+			fixture.Engine.ServeHTTP(resp, req)
+			if resp.Code != http.StatusForbidden || !strings.Contains(resp.Body.String(), "person_only") {
+				t.Fatalf("agent decision = %d %s", resp.Code, resp.Body)
+			}
+		}
+	})
+
+	t.Run("Should refuse agent changes to always-ask rules before target lookup", func(t *testing.T) {
+		t.Parallel()
+		fixture := newHandlerFixture(
+			t,
+			&testutil.StubSessionManager{},
+			testutil.StubObserver{},
+			testutil.StubWorkspaceService{},
+		)
+		for _, method := range []string{http.MethodPut, http.MethodDelete} {
+			fixture.Engine.Handle(method, "/instances/:id/always-ask", fixture.Handlers.AgentInstanceAlwaysAsk)
+			req := httptest.NewRequestWithContext(
+				t.Context(),
+				method,
+				"/instances/missing/always-ask",
+				strings.NewReader(`{"subject":"command:git push"}`),
+			)
+			req.Header.Set(agentidentity.HeaderSessionID, "sess-agent")
+			resp := httptest.NewRecorder()
+			fixture.Engine.ServeHTTP(resp, req)
+			if resp.Code != http.StatusForbidden || !strings.Contains(resp.Body.String(), "person_only") {
+				t.Fatalf("%s: %d %s", method, resp.Code, resp.Body)
+			}
+		}
+	})
 	t.Run("Should page durable reports and reject a cursor from another instance", func(t *testing.T) {
 		t.Parallel()
 		db, err := globaldb.OpenGlobalDB(t.Context(), filepath.Join(t.TempDir(), "compozy.db"))
@@ -98,6 +212,21 @@ func TestAgentInstanceReports(t *testing.T) {
 				}
 			}
 			return response.Code, body
+		}
+		if _, err := db.InstanceReports().AppendReport(t.Context(), other.ID, agentinstance.ReportInput{
+			Kind:      "delivery_unchecked",
+			SourceKey: "turn:delivery:origin:t1",
+			Payload: []byte(
+				`{"reason":"delivery_check","detail":"Delivery not checked","request_id":"request","origin_session_id":"origin","delivery_state":"unchecked"}`,
+			),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		code, delivery := read("/instances/" + other.ID + "/reports")
+		if code != 200 || len(delivery.Reports) != 1 || delivery.Reports[0].RequestID != "request" ||
+			delivery.Reports[0].OriginSessionID != "origin" ||
+			delivery.Reports[0].DeliveryState != "unchecked" {
+			t.Fatalf("delivery: %d %#v", code, delivery)
 		}
 		status, filtered := read("/instances/" + first.ID + "/reports?state=delivered")
 		if status != 200 || len(filtered.Reports) != 0 {
@@ -548,7 +677,7 @@ func TestAgentInstanceCheckSettings(t *testing.T) {
 		if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 			t.Fatal(err)
 		}
-		if response.Code != 422 || !strings.Contains(body.Error, "checks_enabled") {
+		if response.Code != 422 || body.Error != "Specify exactly one instance setting." {
 			t.Fatalf("response=%d %s", response.Code, response.Body.String())
 		}
 	})
@@ -629,6 +758,87 @@ func TestAgentInstanceDailyBudgetSettings(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should replace monthly limits independently and reject invalid edits", func(t *testing.T) {
+		for _, tc := range []struct {
+			body       string
+			status     int
+			wantUSD    float64
+			wantTokens int64
+		}{
+			{`{"monthly_budget":{"tokens":200,"usd":12.3456}}`, 200, 12.3456, 200},
+			{`{"monthly_budget":{"tokens":-1}}`, 422, 12.3456, 200},
+			{`{"monthly_budget":{"token":1}}`, 422, 12.3456, 200},
+			{`{"monthly_budget":{},"daily_budget":{}}`, 422, 12.3456, 200},
+			{`{"monthly_budget":{"usd":5}}`, 200, 5, 0},
+			{`{"monthly_budget":{"tokens":0,"usd":0}}`, 200, 0, 0},
+		} {
+			response := performRequest(t, fixture.Engine, "PATCH", url, []byte(tc.body))
+			if response.Code != tc.status {
+				t.Fatalf("PATCH %s: %d %s", tc.body, response.Code, response.Body)
+			}
+			get := performRequest(t, fixture.Engine, "GET", url, nil)
+			var got contract.AgentInstanceResponse
+			decodeJSON(t, get.Body.Bytes(), &got)
+			if get.Code != 200 || got.Instance.DailyBudget != nil {
+				t.Fatalf("GET %d %s", get.Code, get.Body)
+			}
+			monthly := got.Instance.MonthlyBudget
+			if tc.wantUSD == 0 && monthly != nil ||
+				tc.wantUSD != 0 &&
+					(monthly == nil || monthly.Tokens != tc.wantTokens || monthly.USD != tc.wantUSD || monthly.Month == "") {
+				t.Fatalf("%s returned %+v", tc.body, monthly)
+			}
+		}
+	})
+
+	t.Run("Should wake only the resumed monthly budget scope after commit", func(t *testing.T) {
+		const mainID = "monthly-resume"
+		if err := db.RegisterSession(
+			ctx,
+			&store.SessionInfo{
+				ID:            mainID,
+				ProfileID:     instance.ProfileID,
+				AgentName:     instance.AgentName,
+				Provider:      "codex",
+				State:         "active",
+				RuntimeStatus: store.SessionRuntimeUnbound,
+			},
+		); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Instances().BindMain(ctx, instance.ID, mainID); err != nil {
+			t.Fatal(err)
+		}
+		fixture.Engine.POST("/instances/:id/resume", fixture.Handlers.ResumeAgentInstance)
+		fixture.Engine.POST("/monthly-budget/resume", fixture.Handlers.ResumeGlobalMonthlyBudget)
+		var wakes []string
+		fixture.Handlers.AgentInstances.AfterMonthlyResume = func(ctx context.Context, profile, scope string) error {
+			status, err := db.Instances().MonthlyBudget(ctx, profile, scope)
+			if err != nil || status.Paused || !status.Resumed || profile != instance.ProfileID {
+				t.Fatalf("resume status=%+v error=%v", status, err)
+			}
+			wakes = append(wakes, scope)
+			return nil
+		}
+		for _, scope := range []string{instance.ID, agentinstance.GlobalBudgetScope} {
+			now := time.Now()
+			if _, err := db.DB().
+				ExecContext(ctx, "INSERT INTO monthly_budget_state(profile_id,scope,month,paused_at) VALUES(?,?,?,?)", instance.ProfileID, scope, agentinstance.BudgetMonth(now), now.UnixMicro()); err != nil {
+				t.Fatal(err)
+			}
+			route := url + "/resume"
+			if scope == agentinstance.GlobalBudgetScope {
+				route = "/monthly-budget/resume"
+			}
+			response := performRequest(t, fixture.Engine, "POST", route, nil)
+			if response.Code != http.StatusOK {
+				t.Fatalf("resume=%d %s", response.Code, response.Body)
+			}
+		}
+		if len(wakes) != 2 || wakes[0] != instance.ID || wakes[1] != agentinstance.GlobalBudgetScope {
+			t.Fatalf("wakes=%v", wakes)
+		}
+	})
 	t.Run("Should keep paired app credentials from replacing operator limits", func(t *testing.T) {
 		request := httptest.NewRequestWithContext(t.Context(), "PATCH", url,
 			strings.NewReader(`{"daily_budget":{"tokens":0}}`))
@@ -727,8 +937,7 @@ func TestAgentInstanceDailyBudgetSettings(t *testing.T) {
 	})
 }
 
-// Invariant: PATCH /agent-instances/:id changes exactly one of checks_enabled, daily_budget and
-// skill_auto_approve; only an operator turns skill auto-approve on (an agent gets
+// Invariant: PATCH /agent-instances/:id changes exactly one setting. Only an operator turns skill auto-approve on (an agent gets
 // skill_auto_approve_operator_only, an app token the budget path's agent_instance_forbidden), while the
 // instance's own agent and app tokens may turn it off.
 // Owning layer: api/core instance handler on real SQLite.
@@ -781,6 +990,8 @@ func TestAgentInstanceSkillAutoApproveSettings(t *testing.T) {
 		case "agent":
 			request.Header.Set(agentidentity.HeaderSessionID, "caller")
 			request.Header.Set(agentidentity.HeaderAgent, "coder")
+		case "shell":
+			request.Header.Set(agentidentity.HeaderShellSession, "caller")
 		case "app":
 			request = request.WithContext(core.ContextWithAppToken(request.Context(), apptoken.Token{}))
 		}
@@ -801,6 +1012,31 @@ func TestAgentInstanceSkillAutoApproveSettings(t *testing.T) {
 		return instance
 	}
 
+	t.Run("Should reserve per-instance automation switches for the operator", func(t *testing.T) {
+		if !own.FollowUpsEnabled || !own.AutoMemoryEnabled {
+			t.Fatal("new instance automation was off")
+		}
+		for _, name := range []string{"follow_ups_enabled", "auto_memory_enabled"} {
+			body := fmt.Sprintf(`{%q:false}`, name)
+			for _, actor := range []string{"agent", "shell", "app"} {
+				response, failure := patch(t, own.ID, actor, body)
+				if response.Code != http.StatusForbidden || failure.Code != "person_only" {
+					t.Fatalf("%s %s = %d %s", actor, name, response.Code, response.Body.String())
+				}
+			}
+			response, _ := patch(t, own.ID, "operator", body)
+			if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"`+name+`":false`) {
+				t.Fatalf("%s: %d %s", name, response.Code, response.Body.String())
+			}
+			current := stored(t, own.ID)
+			if current.FollowUpsEnabled || current.AutoMemoryEnabled != (name == "follow_ups_enabled") {
+				t.Fatalf("switches %+v", current)
+			}
+		}
+		if peer := stored(t, other.ID); !peer.AutoMemoryEnabled || !peer.FollowUpsEnabled {
+			t.Fatal("changed another instance")
+		}
+	})
 	t.Run("Should refuse the own agent turning auto-approve on [UT-029]", func(t *testing.T) {
 		response, failure := patch(t, own.ID, "agent", `{"skill_auto_approve":true}`)
 		if response.Code != http.StatusForbidden || failure.Code != "skill_auto_approve_operator_only" ||
@@ -852,10 +1088,11 @@ func TestAgentInstanceSkillAutoApproveSettings(t *testing.T) {
 	})
 
 	t.Run("Should require exactly one field and keep each field on its own setter [UT-087]", func(t *testing.T) {
-		const message = "exactly one of checks_enabled, daily_budget, or skill_auto_approve is required"
+		const message = "Specify exactly one instance setting."
 		for _, body := range []string{
 			`{}`,
 			`{"checks_enabled":false,"skill_auto_approve":true}`,
+			`{"follow_ups_enabled":false,"auto_memory_enabled":true}`,
 			`{"daily_budget":{"tokens":5},"skill_auto_approve":true}`,
 			`{"checks_enabled":false,"daily_budget":{"tokens":5},"skill_auto_approve":true}`,
 		} {
@@ -884,9 +1121,11 @@ func TestAgentInstanceSkillAutoApproveSettings(t *testing.T) {
 			stored(t, own.ID).SkillAutoApprove {
 			t.Fatalf("budget PATCH status=%d body=%s", response.Code, response.Body.String())
 		}
-		response, failure := patch(t, other.ID, "agent", `{"skill_auto_approve":false}`)
-		if response.Code != http.StatusForbidden || failure.Code != "agent_instance_forbidden" {
-			t.Fatalf("other agent off status=%d body=%s", response.Code, response.Body.String())
+		for _, caller := range []string{"agent", "shell"} {
+			response, failure := patch(t, other.ID, caller, `{"skill_auto_approve":false}`)
+			if response.Code != http.StatusForbidden || failure.Code != "agent_instance_forbidden" {
+				t.Fatalf("other instance off from %s status=%d body=%s", caller, response.Code, response.Body.String())
+			}
 		}
 	})
 }
@@ -909,6 +1148,90 @@ func (m *idleMainManager) MarkAttentionSeenWithOptions(
 }
 
 func TestAgentInstanceAway(t *testing.T) {
+	t.Run("Should preserve indices and group unseen held work across a visit", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		now := time.Date(2026, 11, 12, 15, 0, 0, 0, time.UTC)
+		clock := func() time.Time { return now }
+		db, err := globaldb.OpenGlobalDB(ctx, filepath.Join(t.TempDir(), "pace.db"), globaldb.WithClock(clock))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		repo := db.Instances()
+		instance, _, err := repo.AdmitCreate(ctx, agentinstance.Instance{
+			ProfileID: store.DefaultProfileID, AgentName: "coder", PermissionCeiling: "{}", CreatedByKind: "human",
+		}, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		start := instance.CreatedAt.Add(-time.Hour).UnixMicro()
+		if _, err := db.DB().ExecContext(ctx, `INSERT INTO agent_proposal_outcomes
+		(report_id,proposal_index,instance_id,kind,outcome,at) VALUES
+		('first',0,?1,'source/mail','seen',?2), ('first',0,?1,'source/mail','dismissed',?2+1),
+		('second',0,?1,'source/mail','seen',?2+2), ('second',0,?1,'source/mail','dismissed',?2+3)`,
+			instance.ID, start); err != nil {
+			t.Fatal(err)
+		}
+		api := &core.AgentInstanceAPI{Store: repo, Reports: db.InstanceReports(), Clock: clock}
+		appendReport := func(key, body string) agentinstance.Report {
+			t.Helper()
+			row, err := api.Reports.AppendReport(ctx, instance.ID, agentinstance.ReportInput{
+				SourceKey: "occ:" + key, Kind: "proposal", Payload: []byte(body),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return row
+		}
+		first := appendReport("held", `{"proposals":[{"title":"A","body":"A","item_keys":["source:mail:1"]}]}`)
+		now = now.Add(time.Minute)
+		mixed := appendReport("mixed", `{"proposals":[
+		{"title":"B","body":"B","kind":"source/mail"},
+		{"title":"Due","body":"Due","kind":"source/mail","item_keys":["source:follow_ups:due"]}]}`)
+		if muted, err := api.SuppressProposalNotification(ctx, first); err != nil || !muted {
+			t.Fatalf("held notification %t %v", muted, err)
+		}
+		if muted, err := api.SuppressProposalNotification(ctx, mixed); err != nil || muted {
+			t.Fatalf("deadline notification %t %v", muted, err)
+		}
+		for _, kind := range []string{"failure", "approval_expired"} {
+			if muted, err := api.SuppressProposalNotification(ctx, agentinstance.Report{
+				Kind: kind,
+			}); err != nil || muted {
+				t.Fatalf("%s notification %t %v", kind, muted, err)
+			}
+		}
+		away, err := api.Away(ctx, instance.ID)
+		if err != nil || len(away.Reports) != 1 || away.Reports[0].ID != mixed.ID ||
+			len(away.Reports[0].Proposals) != 2 || away.Reports[0].Proposals[0].HeldUntil == nil ||
+			away.Reports[0].Proposals[1].HeldUntil != nil {
+			t.Fatalf("mixed report lost original proposal indices: %+v %v", away, err)
+		}
+		page, err := api.ReportsPage(ctx, agentinstance.ReportQuery{InstanceID: instance.ID, Limit: 10})
+		if err != nil || len(page.Reports) != 2 || page.Reports[0].Proposals[0].HeldUntil == nil {
+			t.Fatalf("history did not preserve held report: %+v %v", page, err)
+		}
+		if _, err := repo.MarkSeen(ctx, instance.ID, agentinstance.LocalOperator, mixed.CreatedAt); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(time.Minute)
+		if err := repo.ReleaseProposalKind(ctx, instance.ID, "source/mail"); err != nil {
+			t.Fatal(err)
+		}
+		away, err = api.Away(ctx, instance.ID)
+		if err != nil || len(away.Reports) != 2 {
+			t.Fatalf("released reports %+v %v", away, err)
+		}
+		key := away.Reports[0].Proposals[0].GroupKey
+		if key == "" || away.Reports[1].Proposals[0].GroupKey != key || away.Reports[1].Proposals[1].GroupKey != "" {
+			t.Fatalf("released group = %+v", away.Reports)
+		}
+	})
 	t.Run("Should require explicit acknowledgement for an approval on a child of an idle main", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -1047,6 +1370,40 @@ func TestAgentInstanceAway(t *testing.T) {
 		}
 		fixture.Engine.GET("/instances/:id/away", fixture.Handlers.GetAgentInstanceAway)
 		fixture.Engine.POST("/instances/:id/away", fixture.Handlers.MarkAgentInstanceSeen)
+		denied := httptest.NewRecorder()
+		request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/instances/"+instance.ID+"/away", nil)
+		request.Header.Set("X-Compozy-Shell-Session", "caller")
+		fixture.Engine.ServeHTTP(denied, request)
+		if denied.Code != http.StatusForbidden || !strings.Contains(denied.Body.String(), "person_only") ||
+			updates != 0 {
+			t.Fatalf("agent mark seen: %d %s, updates=%d", denied.Code, denied.Body, updates)
+		}
+		visible, err := db.InstanceReports().AppendReport(t.Context(), other.ID, agentinstance.ReportInput{
+			SourceKey: "occ:visible",
+			Kind:      "proposal",
+			Payload:   []byte(`{"proposals":[{"title":"Review","body":"Evidence","item_keys":["source:mail:1"]}]}`),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		impression := httptest.NewRecorder()
+		fixture.Engine.ServeHTTP(
+			impression,
+			httptest.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				"/instances/"+other.ID+"/away",
+				strings.NewReader(`{"items":[{"report_id":"`+visible.ID+`","proposal_index":0}]}`),
+			),
+		)
+		seen, err := db.Instances().LastSeen(t.Context(), other.ID, agentinstance.LocalOperator)
+		if err != nil || seen != nil || updates != 0 || impression.Code != http.StatusOK {
+			t.Fatalf("impression=%s seen=%v updates=%d error=%v", impression.Body, seen, updates, err)
+		}
+		kinds, err := db.Instances().ProposalKinds(t.Context(), other.ID)
+		if err != nil || len(kinds) != 1 || kinds[0].Seen != 1 {
+			t.Fatalf("proposal impressions=%+v error=%v", kinds, err)
+		}
 		for _, method := range []string{"GET", "POST", "GET"} {
 			response := httptest.NewRecorder()
 			fixture.Engine.ServeHTTP(

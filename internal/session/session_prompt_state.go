@@ -304,3 +304,18 @@ func (s *Session) setCurrentPromptDelivery(delivery PromptDelivery) {
 	defer s.mu.Unlock()
 	s.currentPromptDelivery = delivery
 }
+
+// CurrentOperatorInstruction reads the active operator message and its origin under one lock.
+func (s *Session) CurrentOperatorInstruction() string {
+	if s == nil {
+		return ""
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	meta := s.currentPromptMeta.Normalize()
+	if s.currentTurnID == "" || s.currentTurnSource != TurnSourceUser || !isOperatorPromptMeta(meta) ||
+		(meta.Origin != nil && meta.Origin.Kind != acp.PromptOriginKindOperator) {
+		return ""
+	}
+	return s.currentPromptMessage
+}

@@ -1,4 +1,3 @@
-import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/automation";
 import { useLocale } from "@compozy/i18n/react";
 import { Plus, Trash2 } from "@compozy/ui/icons";
@@ -12,7 +11,6 @@ import {
   FieldLabel,
   HelpTip,
   Input,
-  PillGroup,
   Switch,
   createDefaultExpiresPresets,
 } from "@compozy/ui";
@@ -32,19 +30,6 @@ import { toRfc3339 } from "../../../lib/cron-engine";
 import type { CreateAutomationJobRequest } from "../../../types";
 
 type RequiredReadItem = NonNullable<CreateAutomationJobRequest["required_reads"]>[number];
-
-const deliveryOptionsForLocale = (locale = getLocale()) => [
-  {
-    value: "check",
-    label: m.automation_quiet_check({}, { locale }),
-    testId: "automation-delivery-check",
-  },
-  {
-    value: "report_always",
-    label: m.automation_always_brief({}, { locale }),
-    testId: "automation-delivery-report-always",
-  },
-];
 
 function parseDateValue(raw: string | null | undefined): Date | null {
   if (!raw) return null;
@@ -295,7 +280,6 @@ function AlwaysOnRequiredReadsEditor({
 export function AlwaysOnScheduleFields({ draft, form }: AlwaysOnScheduleFieldsProps) {
   const locale = useLocale();
 
-  const deliveryMode = draft.delivery_mode === "report_always" ? "report_always" : "check";
   const respectQuiet = draft.respect_quiet_window ?? true;
   const expiresAt = parseDateValue(draft.expires_at);
   const reads = draft.required_reads ?? [];
@@ -306,22 +290,6 @@ export function AlwaysOnScheduleFields({ draft, form }: AlwaysOnScheduleFieldsPr
       data-testid="automation-always-on-schedule-fields"
     >
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex flex-col gap-1.5">
-          <FieldHeader>
-            <FieldLabel>{m.automation_delivery({}, { locale })}</FieldLabel>
-            <HelpTip label={m.automation_about_delivery_modes({}, { locale })}>
-              {m.automation_quiet_check_speaks_only_when_something_needs_you({}, { locale })}
-            </HelpTip>
-          </FieldHeader>
-          <PillGroup
-            aria-label={m.automation_delivery_mode({}, { locale })}
-            items={deliveryOptionsForLocale(locale)}
-            onChange={value => form.onDeliveryMode(value as "check" | "report_always")}
-            size="sm"
-            value={deliveryMode}
-          />
-        </div>
-
         <div className="flex items-center gap-2.5 rounded-md bg-canvas px-3 py-2 text-small-body text-fg">
           <FieldHeader>
             <FieldLabel htmlFor="automation-respect-quiet">

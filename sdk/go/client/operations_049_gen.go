@@ -11,11 +11,9 @@ import (
 	"strings"
 )
 
-// StreamLoopRunEvents Stream Loop run events
-func (c *Client) StreamLoopRunEvents(ctx context.Context, params StreamLoopRunEventsParams) (*Stream[StreamLoopRunEventsFrame], error) {
-	path := "/api/workspaces/{workspace_id}/loop-runs/{run_id}/events"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{run_id}", url.PathEscape(params.RunID))
+// StreamAccount Stream changes for the active account
+func (c *Client) StreamAccount(ctx context.Context, params StreamAccountParams) (*Stream[Event], error) {
+	path := "/api/account/stream"
 	query := url.Values{}
 	if params.AfterSequence != nil {
 		query.Set("after_sequence", *params.AfterSequence)
@@ -23,9 +21,118 @@ func (c *Client) StreamLoopRunEvents(ctx context.Context, params StreamLoopRunEv
 	if params.LastEventIDQuery != nil {
 		query.Set("last_event_id", *params.LastEventIDQuery)
 	}
-	headers := http.Header{}
-	if params.LastEventID != nil {
-		headers.Set("Last-Event-ID", *params.LastEventID)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	return newStream[Event](ctx, c, "GET", path, nil, nil, "streamAccount")
+}
+
+// StreamAccountSignInFrame preserves each response payload; select its variant using the event name or HTTP status.
+type StreamAccountSignInFrame struct {
+	Raw json.RawMessage
+}
+
+var _ json.Unmarshaler = (*StreamAccountSignInFrame)(nil)
+
+var _ json.Marshaler = StreamAccountSignInFrame{}
+
+// UnmarshalJSON retains the complete event payload.
+func (f *StreamAccountSignInFrame) UnmarshalJSON(data []byte) error {
+	return json.Unmarshal(data, &f.Raw)
+}
+
+// MarshalJSON returns the original event payload.
+func (f StreamAccountSignInFrame) MarshalJSON() ([]byte, error) {
+	return json.Marshal(f.Raw)
+}
+
+// AsAccountSignInProgress decodes this payload as AccountSignInProgress.
+func (f StreamAccountSignInFrame) AsAccountSignInProgress() (*AccountSignInProgress, error) {
+	var out AccountSignInProgress
+	if err := json.Unmarshal(f.Raw, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// AsAccountStatePayload decodes this payload as AccountStatePayload.
+func (f StreamAccountSignInFrame) AsAccountStatePayload() (*AccountStatePayload, error) {
+	var out AccountStatePayload
+	if err := json.Unmarshal(f.Raw, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// StreamAccountSignIn Stream anonymous sign-in progress
+func (c *Client) StreamAccountSignIn(ctx context.Context) (*Stream[StreamAccountSignInFrame], error) {
+	path := "/api/account/sign-in/events"
+	return newStream[StreamAccountSignInFrame](ctx, c, "GET", path, nil, nil, "streamAccountSignIn")
+}
+
+// StreamCasesParams carries the path, query, and header parameters.
+type StreamCasesParams struct {
+	Profile *string `url:"profile"`
+}
+
+// StreamCases Stream case revision changes
+func (c *Client) StreamCases(ctx context.Context, params StreamCasesParams) (*Stream[CaseChange], error) {
+	path := "/api/cases/stream"
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	return newStream[CaseChange](ctx, c, "GET", path, nil, nil, "streamCases")
+}
+
+// StreamCmdPaletteParams carries the path, query, and header parameters.
+type StreamCmdPaletteParams struct {
+	Workspace   string  `url:"workspace"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
+// StreamCmdPalette Stream command palette catalog invalidations
+func (c *Client) StreamCmdPalette(ctx context.Context, params StreamCmdPaletteParams) (*Stream[CmdPaletteCatalogChangedEvent], error) {
+	path := "/api/cmd-palette/stream"
+	query := url.Values{}
+	query.Set("workspace", params.Workspace)
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	return newStream[CmdPaletteCatalogChangedEvent](ctx, c, "GET", path, nil, nil, "streamCmdPalette")
+}
+
+// StreamCmdPaletteViewParams carries the path, query, and header parameters.
+type StreamCmdPaletteViewParams struct {
+	ID          string  `url:"id"`
+	Workspace   string  `url:"workspace"`
+	After       *string `url:"after"`
+	StreamEpoch *string `url:"stream_epoch"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
+// StreamCmdPaletteView Stream declarative command palette view patches
+func (c *Client) StreamCmdPaletteView(ctx context.Context, params StreamCmdPaletteViewParams) (*Stream[CmdPaletteViewPatch], error) {
+	path := "/api/cmd-palette/views/{id}/stream"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	query.Set("workspace", params.Workspace)
+	if params.After != nil {
+		query.Set("after", *params.After)
+	}
+	if params.StreamEpoch != nil {
+		query.Set("stream_epoch", *params.StreamEpoch)
 	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -36,30 +143,56 @@ func (c *Client) StreamLoopRunEvents(ctx context.Context, params StreamLoopRunEv
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	return newStream[StreamLoopRunEventsFrame](ctx, c, "GET", path, headers, nil, "streamLoopRunEvents")
+	return newStream[CmdPaletteViewPatch](ctx, c, "GET", path, nil, nil, "streamCmdPaletteView")
 }
 
-// StreamProviderUsageParams carries the path, query, and header parameters.
-type StreamProviderUsageParams struct {
-	Profile *string `url:"profile"`
+// StreamCmdPaletteViewSessionParams carries the path, query, and header parameters.
+type StreamCmdPaletteViewSessionParams struct {
+	Session string `url:"session"`
+	Token   string `url:"token"`
 }
 
-// StreamProviderUsage Stream provider usage invalidations (experimental) Experimental: pin the exact SDK version.
-func (c *Client) StreamProviderUsage(ctx context.Context, params StreamProviderUsageParams) (*Stream[ProviderUsageStreamEvent], error) {
-	path := "/api/provider-usage/stream"
+// StreamCmdPaletteViewSession Stream one programmable command palette view
+func (c *Client) StreamCmdPaletteViewSession(ctx context.Context, params StreamCmdPaletteViewSessionParams) (*Stream[ViewFrame], error) {
+	path := "/api/cmd-palette/view-sessions/{session}/stream"
+	path = strings.ReplaceAll(path, "{session}", url.PathEscape(params.Session))
 	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
+	query.Set("token", params.Token)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	return newStream[ViewFrame](ctx, c, "GET", path, nil, nil, "streamCmdPaletteViewSession")
+}
+
+// StreamComputersParams carries the path, query, and header parameters.
+type StreamComputersParams struct {
+	AfterSequence    *string `url:"after_sequence"`
+	LastEventID      *string `url:"Last-Event-ID"`
+	LastEventIDQuery *string `url:"last_event_id"`
+}
+
+// StreamComputers Stream changes for the active account's computers
+func (c *Client) StreamComputers(ctx context.Context, params StreamComputersParams) (*Stream[ComputerEvent], error) {
+	path := "/api/computers/stream"
+	query := url.Values{}
+	if params.AfterSequence != nil {
+		query.Set("after_sequence", *params.AfterSequence)
+	}
+	headers := http.Header{}
+	if params.LastEventID != nil {
+		headers.Set("Last-Event-ID", *params.LastEventID)
+	}
+	if params.LastEventIDQuery != nil {
+		query.Set("last_event_id", *params.LastEventIDQuery)
 	}
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	return newStream[ProviderUsageStreamEvent](ctx, c, "GET", path, nil, nil, "streamProviderUsage")
+	return newStream[ComputerEvent](ctx, c, "GET", path, headers, nil, "streamComputers")
 }
 
-// StreamSessionParams carries the path, query, and header parameters.
-type StreamSessionParams struct {
-	WorkspaceID      string  `url:"workspace_id"`
+// StreamGlobalSessionParams carries the path, query, and header parameters.
+type StreamGlobalSessionParams struct {
 	SessionID        string  `url:"session_id"`
 	LastEventIDQuery *string `url:"last_event_id"`
 	LastEventID      *string `url:"Last-Event-ID"`
@@ -75,27 +208,27 @@ type StreamSessionParams struct {
 	AllProfiles      *bool   `url:"all_profiles"`
 }
 
-// StreamSessionFrame preserves each response payload; select its variant using the event name or HTTP status.
-type StreamSessionFrame struct {
+// StreamGlobalSessionFrame preserves each response payload; select its variant using the event name or HTTP status.
+type StreamGlobalSessionFrame struct {
 	Raw json.RawMessage
 }
 
-var _ json.Unmarshaler = (*StreamSessionFrame)(nil)
+var _ json.Unmarshaler = (*StreamGlobalSessionFrame)(nil)
 
-var _ json.Marshaler = StreamSessionFrame{}
+var _ json.Marshaler = StreamGlobalSessionFrame{}
 
 // UnmarshalJSON retains the complete event payload.
-func (f *StreamSessionFrame) UnmarshalJSON(data []byte) error {
+func (f *StreamGlobalSessionFrame) UnmarshalJSON(data []byte) error {
 	return json.Unmarshal(data, &f.Raw)
 }
 
 // MarshalJSON returns the original event payload.
-func (f StreamSessionFrame) MarshalJSON() ([]byte, error) {
+func (f StreamGlobalSessionFrame) MarshalJSON() ([]byte, error) {
 	return json.Marshal(f.Raw)
 }
 
 // AsSubagentsSnapshotEvent decodes this payload as SubagentsSnapshotEvent.
-func (f StreamSessionFrame) AsSubagentsSnapshotEvent() (*SubagentsSnapshotEvent, error) {
+func (f StreamGlobalSessionFrame) AsSubagentsSnapshotEvent() (*SubagentsSnapshotEvent, error) {
 	var out SubagentsSnapshotEvent
 	if err := json.Unmarshal(f.Raw, &out); err != nil {
 		return nil, err
@@ -104,7 +237,7 @@ func (f StreamSessionFrame) AsSubagentsSnapshotEvent() (*SubagentsSnapshotEvent,
 }
 
 // AsSubagentUpdatedEvent decodes this payload as SubagentUpdatedEvent.
-func (f StreamSessionFrame) AsSubagentUpdatedEvent() (*SubagentUpdatedEvent, error) {
+func (f StreamGlobalSessionFrame) AsSubagentUpdatedEvent() (*SubagentUpdatedEvent, error) {
 	var out SubagentUpdatedEvent
 	if err := json.Unmarshal(f.Raw, &out); err != nil {
 		return nil, err
@@ -113,7 +246,7 @@ func (f StreamSessionFrame) AsSubagentUpdatedEvent() (*SubagentUpdatedEvent, err
 }
 
 // AsSubagentRemovedEvent decodes this payload as SubagentRemovedEvent.
-func (f StreamSessionFrame) AsSubagentRemovedEvent() (*SubagentRemovedEvent, error) {
+func (f StreamGlobalSessionFrame) AsSubagentRemovedEvent() (*SubagentRemovedEvent, error) {
 	var out SubagentRemovedEvent
 	if err := json.Unmarshal(f.Raw, &out); err != nil {
 		return nil, err
@@ -122,7 +255,7 @@ func (f StreamSessionFrame) AsSubagentRemovedEvent() (*SubagentRemovedEvent, err
 }
 
 // AsSessionUsageChangedPayload decodes this payload as SessionUsageChangedPayload.
-func (f StreamSessionFrame) AsSessionUsageChangedPayload() (*SessionUsageChangedPayload, error) {
+func (f StreamGlobalSessionFrame) AsSessionUsageChangedPayload() (*SessionUsageChangedPayload, error) {
 	var out SessionUsageChangedPayload
 	if err := json.Unmarshal(f.Raw, &out); err != nil {
 		return nil, err
@@ -131,7 +264,7 @@ func (f StreamSessionFrame) AsSessionUsageChangedPayload() (*SessionUsageChanged
 }
 
 // AsSessionConsumerDegradedPayload decodes this payload as SessionConsumerDegradedPayload.
-func (f StreamSessionFrame) AsSessionConsumerDegradedPayload() (*SessionConsumerDegradedPayload, error) {
+func (f StreamGlobalSessionFrame) AsSessionConsumerDegradedPayload() (*SessionConsumerDegradedPayload, error) {
 	var out SessionConsumerDegradedPayload
 	if err := json.Unmarshal(f.Raw, &out); err != nil {
 		return nil, err
@@ -140,7 +273,7 @@ func (f StreamSessionFrame) AsSessionConsumerDegradedPayload() (*SessionConsumer
 }
 
 // AsSessionEventPayload decodes this payload as SessionEventPayload.
-func (f StreamSessionFrame) AsSessionEventPayload() (*SessionEventPayload, error) {
+func (f StreamGlobalSessionFrame) AsSessionEventPayload() (*SessionEventPayload, error) {
 	var out SessionEventPayload
 	if err := json.Unmarshal(f.Raw, &out); err != nil {
 		return nil, err
@@ -149,7 +282,7 @@ func (f StreamSessionFrame) AsSessionEventPayload() (*SessionEventPayload, error
 }
 
 // AsTranscriptSnapshotPayload decodes this payload as TranscriptSnapshotPayload.
-func (f StreamSessionFrame) AsTranscriptSnapshotPayload() (*TranscriptSnapshotPayload, error) {
+func (f StreamGlobalSessionFrame) AsTranscriptSnapshotPayload() (*TranscriptSnapshotPayload, error) {
 	var out TranscriptSnapshotPayload
 	if err := json.Unmarshal(f.Raw, &out); err != nil {
 		return nil, err
@@ -158,7 +291,7 @@ func (f StreamSessionFrame) AsTranscriptSnapshotPayload() (*TranscriptSnapshotPa
 }
 
 // AsTranscriptDeltaPayload decodes this payload as TranscriptDeltaPayload.
-func (f StreamSessionFrame) AsTranscriptDeltaPayload() (*TranscriptDeltaPayload, error) {
+func (f StreamGlobalSessionFrame) AsTranscriptDeltaPayload() (*TranscriptDeltaPayload, error) {
 	var out TranscriptDeltaPayload
 	if err := json.Unmarshal(f.Raw, &out); err != nil {
 		return nil, err
@@ -167,7 +300,7 @@ func (f StreamSessionFrame) AsTranscriptDeltaPayload() (*TranscriptDeltaPayload,
 }
 
 // AsGoalSnapshotChangedPayload decodes this payload as GoalSnapshotChangedPayload.
-func (f StreamSessionFrame) AsGoalSnapshotChangedPayload() (*GoalSnapshotChangedPayload, error) {
+func (f StreamGlobalSessionFrame) AsGoalSnapshotChangedPayload() (*GoalSnapshotChangedPayload, error) {
 	var out GoalSnapshotChangedPayload
 	if err := json.Unmarshal(f.Raw, &out); err != nil {
 		return nil, err
@@ -176,7 +309,7 @@ func (f StreamSessionFrame) AsGoalSnapshotChangedPayload() (*GoalSnapshotChanged
 }
 
 // AsSessionCommandsChangedPayload decodes this payload as SessionCommandsChangedPayload.
-func (f StreamSessionFrame) AsSessionCommandsChangedPayload() (*SessionCommandsChangedPayload, error) {
+func (f StreamGlobalSessionFrame) AsSessionCommandsChangedPayload() (*SessionCommandsChangedPayload, error) {
 	var out SessionCommandsChangedPayload
 	if err := json.Unmarshal(f.Raw, &out); err != nil {
 		return nil, err
@@ -185,7 +318,7 @@ func (f StreamSessionFrame) AsSessionCommandsChangedPayload() (*SessionCommandsC
 }
 
 // AsErrorPayload decodes this payload as ErrorPayload.
-func (f StreamSessionFrame) AsErrorPayload() (*ErrorPayload, error) {
+func (f StreamGlobalSessionFrame) AsErrorPayload() (*ErrorPayload, error) {
 	var out ErrorPayload
 	if err := json.Unmarshal(f.Raw, &out); err != nil {
 		return nil, err
@@ -193,10 +326,9 @@ func (f StreamSessionFrame) AsErrorPayload() (*ErrorPayload, error) {
 	return &out, nil
 }
 
-// StreamSession Stream raw session events or fenced transcript changes
-func (c *Client) StreamSession(ctx context.Context, params StreamSessionParams) (*Stream[StreamSessionFrame], error) {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/stream"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+// StreamGlobalSession Stream raw session events or fenced transcript changes for a Global session
+func (c *Client) StreamGlobalSession(ctx context.Context, params StreamGlobalSessionParams) (*Stream[StreamGlobalSessionFrame], error) {
+	path := "/api/sessions/{session_id}/stream"
 	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
 	query := url.Values{}
 	if params.LastEventIDQuery != nil {
@@ -239,197 +371,29 @@ func (c *Client) StreamSession(ctx context.Context, params StreamSessionParams) 
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	return newStream[StreamSessionFrame](ctx, c, "GET", path, headers, nil, "streamSession")
+	return newStream[StreamGlobalSessionFrame](ctx, c, "GET", path, headers, nil, "streamGlobalSession")
 }
 
-// StreamSessionCatalogParams carries the path, query, and header parameters.
-type StreamSessionCatalogParams struct {
+// StreamLogsParams carries the path, query, and header parameters.
+type StreamLogsParams struct {
 	WorkspaceID      *string `url:"workspace_id"`
-	AllWorkspaces    *bool   `url:"all_workspaces"`
+	SessionID        *string `url:"session_id"`
+	AgentName        *string `url:"agent_name"`
+	Type             *string `url:"type"`
+	Run              *string `url:"run"`
+	Actor            *string `url:"actor"`
+	ActorKind        *string `url:"actor_kind"`
+	ActorID          *string `url:"actor_id"`
+	Provider         *string `url:"provider"`
+	Outcome          *string `url:"outcome"`
+	Component        *string `url:"component"`
+	ErrorOnly        *bool   `url:"error_only"`
+	AfterSeq         *int    `url:"after_seq"`
+	Since            *string `url:"since"`
+	Limit            *int    `url:"limit"`
+	Replay           *bool   `url:"replay"`
 	LastEventID      *string `url:"Last-Event-ID"`
 	LastEventIDQuery *string `url:"last_event_id"`
-	Profile          *string `url:"profile"`
-	AllProfiles      *bool   `url:"all_profiles"`
-}
-
-// StreamSessionCatalogFrame preserves each response payload; select its variant using the event name or HTTP status.
-type StreamSessionCatalogFrame struct {
-	Raw json.RawMessage
-}
-
-var _ json.Unmarshaler = (*StreamSessionCatalogFrame)(nil)
-
-var _ json.Marshaler = StreamSessionCatalogFrame{}
-
-// UnmarshalJSON retains the complete event payload.
-func (f *StreamSessionCatalogFrame) UnmarshalJSON(data []byte) error {
-	return json.Unmarshal(data, &f.Raw)
-}
-
-// MarshalJSON returns the original event payload.
-func (f StreamSessionCatalogFrame) MarshalJSON() ([]byte, error) {
-	return json.Marshal(f.Raw)
-}
-
-// AsSessionCatalogEventPayload decodes this payload as SessionCatalogEventPayload.
-func (f StreamSessionCatalogFrame) AsSessionCatalogEventPayload() (*SessionCatalogEventPayload, error) {
-	var out SessionCatalogEventPayload
-	if err := json.Unmarshal(f.Raw, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// AsSessionAttentionEventPayload decodes this payload as SessionAttentionEventPayload.
-func (f StreamSessionCatalogFrame) AsSessionAttentionEventPayload() (*SessionAttentionEventPayload, error) {
-	var out SessionAttentionEventPayload
-	if err := json.Unmarshal(f.Raw, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// AsOperatorNotificationEventPayload decodes this payload as OperatorNotificationEventPayload.
-func (f StreamSessionCatalogFrame) AsOperatorNotificationEventPayload() (*OperatorNotificationEventPayload, error) {
-	var out OperatorNotificationEventPayload
-	if err := json.Unmarshal(f.Raw, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// AsAgentInstancePayload decodes this payload as AgentInstancePayload.
-func (f StreamSessionCatalogFrame) AsAgentInstancePayload() (*AgentInstancePayload, error) {
-	var out AgentInstancePayload
-	if err := json.Unmarshal(f.Raw, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// AsMCPAuthGrantRejectedEventPayload decodes this payload as MCPAuthGrantRejectedEventPayload.
-func (f StreamSessionCatalogFrame) AsMCPAuthGrantRejectedEventPayload() (*MCPAuthGrantRejectedEventPayload, error) {
-	var out MCPAuthGrantRejectedEventPayload
-	if err := json.Unmarshal(f.Raw, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// AsSessionMessagePayload decodes this payload as SessionMessagePayload.
-func (f StreamSessionCatalogFrame) AsSessionMessagePayload() (*SessionMessagePayload, error) {
-	var out SessionMessagePayload
-	if err := json.Unmarshal(f.Raw, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// StreamSessionCatalog Stream session catalog changes across workspaces
-func (c *Client) StreamSessionCatalog(ctx context.Context, params StreamSessionCatalogParams) (*Stream[StreamSessionCatalogFrame], error) {
-	path := "/api/sessions/catalog-stream"
-	query := url.Values{}
-	if params.WorkspaceID != nil {
-		query.Set("workspace_id", *params.WorkspaceID)
-	}
-	if params.AllWorkspaces != nil {
-		query.Set("all_workspaces", strconv.FormatBool(*params.AllWorkspaces))
-	}
-	headers := http.Header{}
-	if params.LastEventID != nil {
-		headers.Set("Last-Event-ID", *params.LastEventID)
-	}
-	if params.LastEventIDQuery != nil {
-		query.Set("last_event_id", *params.LastEventIDQuery)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	return newStream[StreamSessionCatalogFrame](ctx, c, "GET", path, headers, nil, "streamSessionCatalog")
-}
-
-// StreamSessionComponentLiveParams carries the path, query, and header parameters.
-type StreamSessionComponentLiveParams struct {
-	SessionID   string  `url:"session_id"`
-	BlockID     string  `url:"block_id"`
-	Profile     *string `url:"profile"`
-	ViewSession string  `url:"view_session"`
-	Token       string  `url:"token"`
-}
-
-// StreamSessionComponentLiveFrame preserves each response payload; select its variant using the event name or HTTP status.
-type StreamSessionComponentLiveFrame struct {
-	Raw json.RawMessage
-}
-
-var _ json.Unmarshaler = (*StreamSessionComponentLiveFrame)(nil)
-
-var _ json.Marshaler = StreamSessionComponentLiveFrame{}
-
-// UnmarshalJSON retains the complete event payload.
-func (f *StreamSessionComponentLiveFrame) UnmarshalJSON(data []byte) error {
-	return json.Unmarshal(data, &f.Raw)
-}
-
-// MarshalJSON returns the original event payload.
-func (f StreamSessionComponentLiveFrame) MarshalJSON() ([]byte, error) {
-	return json.Marshal(f.Raw)
-}
-
-// AsSessionComponentLiveFrame decodes this payload as SessionComponentLiveFrame.
-func (f StreamSessionComponentLiveFrame) AsSessionComponentLiveFrame() (*SessionComponentLiveFrame, error) {
-	var out SessionComponentLiveFrame
-	if err := json.Unmarshal(f.Raw, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// AsSessionComponentLiveClosedEvent decodes this payload as SessionComponentLiveClosedEvent.
-func (f StreamSessionComponentLiveFrame) AsSessionComponentLiveClosedEvent() (*SessionComponentLiveClosedEvent, error) {
-	var out SessionComponentLiveClosedEvent
-	if err := json.Unmarshal(f.Raw, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// StreamSessionComponentLive Stream live transcript component frames Experimental: pin the exact SDK version.
-func (c *Client) StreamSessionComponentLive(ctx context.Context, params StreamSessionComponentLiveParams) (*Stream[StreamSessionComponentLiveFrame], error) {
-	path := "/api/sessions/{session_id}/components/{block_id}/live/{view_session}/stream"
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	path = strings.ReplaceAll(path, "{block_id}", url.PathEscape(params.BlockID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	path = strings.ReplaceAll(path, "{view_session}", url.PathEscape(params.ViewSession))
-	query.Set("token", params.Token)
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	return newStream[StreamSessionComponentLiveFrame](ctx, c, "GET", path, nil, nil, "streamSessionComponentLive")
-}
-
-// StreamSettingsObservabilityLogTail Stream daemon log output for the observability settings screen
-func (c *Client) StreamSettingsObservabilityLogTail(ctx context.Context) (*Stream[SettingsLogTailEventPayload], error) {
-	path := "/api/settings/observability/log-tail"
-	return newStream[SettingsLogTailEventPayload](ctx, c, "GET", path, nil, nil, "streamSettingsObservabilityLogTail")
-}
-
-// StreamTerminalCatalogParams carries the path, query, and header parameters.
-type StreamTerminalCatalogParams struct {
-	WorkspaceID      string  `url:"workspace_id"`
-	LastEventID      *string `url:"Last-Event-ID"`
-	LastEventIDQuery *string `url:"last_event_id"`
-	IncludeContext   *bool   `url:"include_context"`
-	IncludeCleanup   *bool   `url:"include_cleanup"`
 	Profile          *string `url:"profile"`
 	AllProfiles      *bool   `url:"all_profiles"`
 }

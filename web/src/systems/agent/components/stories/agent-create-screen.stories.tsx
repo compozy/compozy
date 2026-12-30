@@ -156,7 +156,11 @@ export const Default: Story = {
 /** Always-on: Where it works joins the side panel. */
 export const AlwaysOn: Story = {
   args: {},
-  render: () => <AgentCreateScreenHarness initialDraft={{ ...validDraft, kind: "always_on" }} />,
+  render: () => (
+    <AgentCreateScreenHarness
+      initialDraft={{ ...validDraft, kind: "always_on", permissions: "" }}
+    />
+  ),
 };
 
 /** The limit shows before submitting; the agent is created unstarted. */

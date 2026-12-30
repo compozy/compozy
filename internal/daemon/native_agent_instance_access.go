@@ -48,7 +48,7 @@ func authorizeNativeInstanceApproval(
 	actor workspaceaccess.ActorRef, req toolspkg.CallRequest, input nativeInstanceInput, action string,
 ) error {
 	if !actor.Operator && !actor.InstanceControl && !req.ApprovalGranted &&
-		(action == "create" || action == "archive" || action == nativeInstanceActionUnarchive ||
+		(action == "create" || action == nativeInstanceActionArchive || action == nativeInstanceActionUnarchive ||
 			(action == nativeInstanceActionCheck && input.Mode == heartbeat.CheckModeRun)) {
 		return toolspkg.NewToolError(
 			toolspkg.ErrorCodeApprovalRequired,
@@ -241,14 +241,17 @@ func (n *daemonNativeTools) authorizeNativeInstanceAction(
 
 func nativeInstanceReadOnly(verb, action string) bool {
 	return verb == "check_dry_run" || verb == "occurrence" || action == nativeInstanceActionReports ||
-		action == nativeInstanceActionGet ||
+		action == nativeInstanceActionGet || action == nativeInstanceActionProposalKinds ||
+		action == nativeInstanceActionDecisions || action == nativeInstanceActionAlwaysAsk ||
 		action == nativeInstanceActionCheckIns
 }
 
 // nativeInstanceAuthorityVerb maps a native instance action to the authority verb it must hold.
 func nativeInstanceAuthorityVerb(input nativeInstanceInput, action string) (string, error) {
 	switch {
-	case action == nativeInstanceActionGet || action == nativeInstanceActionCheckIns:
+	case action == nativeInstanceActionGet || action == nativeInstanceActionProposalKinds ||
+		action == nativeInstanceActionDecisions || action == nativeInstanceActionAlwaysAsk ||
+		action == nativeInstanceActionCheckIns:
 		return nativeInstanceActionReports, nil
 	case action == "checks":
 		if input.Enabled == nil {

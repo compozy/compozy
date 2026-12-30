@@ -1,3 +1,4 @@
+import { AlwaysOnAgentSettings } from "@/systems/settings/components/always-on-settings";
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_routes";
 import { useLocale } from "@compozy/i18n/react";
@@ -116,6 +117,7 @@ export function AutomationSettingsPage() {
           setValidationError={setValidationError}
         />
       </SettingsAdvancedFold>
+      <AlwaysOnAgentSettings />
     </SettingsPageFrame>
   );
 }

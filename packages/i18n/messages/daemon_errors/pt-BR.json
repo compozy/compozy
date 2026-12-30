@@ -1136,5 +1136,18 @@
     "daemon_errors_credential_unsupported": "Este computador tem uma versão antiga do CompozyOS. Atualize-a. O CompozyOS não enviou o comando.",
     "daemon_errors_remote_caller_invalid": "O outro computador não conseguiu confirmar o agente que enviou esta solicitação. Conecte os dois computadores novamente.",
     "daemon_errors_remote_caller_stale": "O outro computador reiniciou. Tente novamente.",
-    "daemon_errors_remote_caller_unavailable": "O outro computador não consegue confirmar agentes agora. Tente novamente em instantes."
+    "daemon_errors_remote_caller_unavailable": "O outro computador não consegue confirmar agentes agora. Tente novamente em instantes.",
+    "daemon_errors_person_only": "Apenas uma pessoa pode executar esta ação.",
+    "daemon_errors_act_mode_requires_schedule": "Selecione um agendamento para usar o modo Agir.",
+    "daemon_errors_repeated_without_progress": "O agente repetiu a mesma chamada sem progresso.",
+    "daemon_errors_follow_up_evidence_required": "Forneça uma evidência para marcar o acompanhamento como concluído.",
+    "daemon_errors_follow_up_quote_missing": "A conversa não contém o trecho citado.",
+    "daemon_errors_invalid_content_decision": "Selecione Liberar ou Descartar.",
+    "daemon_errors_suspicious_content_not_found": "A instância ou o item retido não existe.",
+    "daemon_errors_suspicious_content_conflict": "O item não está mais retido.",
+    "daemon_errors_approval_edit_not_allowed": "Esta aprovação não permite as alterações solicitadas.",
+    "daemon_errors_approval_no_longer_valid": "As regras atuais não permitem mais esta ação.",
+    "daemon_errors_operation_proof_required": "Leia o resultado correspondente na mesma conta ou consulte o operador.",
+    "daemon_errors_operation_not_uncertain": "Só é possível resolver operações incertas.",
+    "daemon_errors_operation_uncertain": "A ação pode ter sido concluída. Confira o resultado antes de tentar novamente."
 }

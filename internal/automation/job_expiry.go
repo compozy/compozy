@@ -19,6 +19,7 @@ var ErrInvalidScheduleTimezone = modelpkg.ErrInvalidScheduleTimezone
 // ErrInvalidScheduleTime reports a new one-time schedule whose time is in the past.
 var ErrInvalidScheduleTime = modelpkg.ErrInvalidScheduleTime
 var ErrInvalidExpiresAt = modelpkg.ErrInvalidExpiresAt
+var ErrActRequiresSchedule = modelpkg.ErrActRequiresSchedule
 var ErrJobExpired = modelpkg.ErrJobExpired
 
 func isJobExpired(job Job, now time.Time) bool { return modelpkg.IsJobExpired(job, now) }

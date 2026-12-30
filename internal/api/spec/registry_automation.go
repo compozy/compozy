@@ -327,6 +327,7 @@ func listAutomationTriggersOperationSpec() OperationSpec {
 			workspaceIDsQueryParam("Project IDs or @user; requires all_workspaces=true"),
 			enumQueryParam("source", "Filter by trigger source", automationSourceValues()),
 			automationTriggerTargetParam(),
+			queryParam("agent_name", "Filter by exact agent name", false),
 			boolQueryParam("enabled", "Filter by enabled state"),
 			queryParam("event", "Filter by trigger event", false),
 			queryParam("q", "Search triggers by definition or filter fields", false),

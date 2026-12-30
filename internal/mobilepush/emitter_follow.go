@@ -11,6 +11,9 @@ import (
 func (e *Emitter) Run(ctx context.Context) error {
 	var workers sync.WaitGroup
 	workers.Go(func() { e.deliverLoop(ctx) })
+	if e.reminders != nil {
+		workers.Go(func() { e.followReminders(ctx) })
+	}
 	if e.source != nil {
 		workers.Go(func() { e.followSource(ctx, e.source) })
 	}

@@ -6,13 +6,16 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/compozy/compozy/internal/remoteproto"
 )
 
 const (
-	DefaultRemoteListener = "127.0.0.1:47823"
-	DefaultHostedListener = "127.0.0.1:47824"
+	remoteReminderDelaysPath = "remote.push.reminder_delays"
+	DefaultRemoteListener    = "127.0.0.1:47823"
+	DefaultHostedListener    = "127.0.0.1:47824"
 )
 
 type RemoteConfig struct {
@@ -56,26 +59,58 @@ const (
 )
 
 type RemotePushConfig struct {
-	Enabled bool   `toml:"enabled"`
-	Preview string `toml:"preview"`
+	Enabled        bool     `toml:"enabled"`
+	Preview        string   `toml:"preview"`
+	ReminderDelays []string `toml:"reminder_delays"`
+	QuietHours     string   `toml:"quiet_hours"`
 }
 
 func (p RemotePushConfig) Validate() error {
 	switch p.Preview {
 	case PushPreviewFull, PushPreviewTitle, PushPreviewNone:
-		return nil
 	default:
 		return ValidationError{Path: "remote.push.preview", Message: "must be one of full, title, none"}
 	}
+	if len(p.ReminderDelays) > 2 {
+		return ValidationError{Path: remoteReminderDelaysPath, Message: "must contain at most two delays"}
+	}
+	var previous time.Duration
+	for _, delay := range p.ReminderDelays {
+		duration, err := time.ParseDuration(delay)
+		if err != nil || duration <= previous {
+			return ValidationError{
+				Path:    remoteReminderDelaysPath,
+				Message: "must contain positive durations in increasing order",
+			}
+		}
+		previous = duration
+	}
+	if p.QuietHours != "" {
+		start, end, _ := strings.Cut(p.QuietHours, "-")
+		_, startErr := time.Parse("15:04", start)
+		_, endErr := time.Parse("15:04", end)
+		if startErr != nil || endErr != nil || len(start) != 5 || len(end) != 5 || start == end {
+			return ValidationError{
+				Path:    "remote.push.quiet_hours",
+				Message: "must specify different times in HH:MM-HH:MM format",
+			}
+		}
+	}
+	return nil
 }
 
 func DefaultRemoteConfig() RemoteConfig {
 	return RemoteConfig{Listener: DefaultRemoteListener, HostedListener: DefaultHostedListener,
 		MaxScopes: remoteproto.DefaultScopesFor(remoteproto.DeviceKindDesktop, true),
-		Push:      RemotePushConfig{Enabled: true, Preview: PushPreviewFull}}
+		Push: RemotePushConfig{
+			Enabled: true, Preview: PushPreviewFull,
+			ReminderDelays: []string{"15m", "4h"}, QuietHours: "22:00-08:00",
+		},
+	}
 }
 
 func (r RemoteConfig) Clone() RemoteConfig {
+	r.Push.ReminderDelays = slices.Clone(r.Push.ReminderDelays)
 	r.MaxScopes = slices.Clone(r.MaxScopes)
 	r.Direct.Addresses = slices.Clone(r.Direct.Addresses)
 	return r
@@ -83,7 +118,7 @@ func (r RemoteConfig) Clone() RemoteConfig {
 
 func (r RemoteConfig) Validate() error {
 	// A zero section belongs to a config that never loaded [remote], like the empty listeners below.
-	if r.Push != (RemotePushConfig{}) {
+	if p := r.Push; p.Enabled || p.Preview != "" || p.ReminderDelays != nil || p.QuietHours != "" {
 		if err := r.Push.Validate(); err != nil {
 			return err
 		}
@@ -172,8 +207,10 @@ type remoteOverlay struct {
 		PublicURL *string `toml:"public_url"`
 	} `toml:"ingress"`
 	Push struct {
-		Enabled *bool   `toml:"enabled"`
-		Preview *string `toml:"preview"`
+		Enabled        *bool     `toml:"enabled"`
+		Preview        *string   `toml:"preview"`
+		ReminderDelays *[]string `toml:"reminder_delays"`
+		QuietHours     *string   `toml:"quiet_hours"`
 	} `toml:"push"`
 }
 
@@ -189,4 +226,6 @@ func (o remoteOverlay) Apply(dst *RemoteConfig) {
 	applyOptional(o.Ingress.PublicURL, &dst.Ingress.PublicURL)
 	applyOptional(o.Push.Enabled, &dst.Push.Enabled)
 	applyOptional(o.Push.Preview, &dst.Push.Preview)
+	applyOptional(o.Push.ReminderDelays, &dst.Push.ReminderDelays)
+	applyOptional(o.Push.QuietHours, &dst.Push.QuietHours)
 }

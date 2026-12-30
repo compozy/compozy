@@ -4,6 +4,92 @@ package client
 
 import "time"
 
+// ComputerSSHHost is a daemon API value.
+type ComputerSSHHost struct {
+	Alias    string `json:"alias"`
+	Hostname string `json:"hostname"`
+	User     string `json:"user"`
+	Port     int    `json:"port"`
+	Source   string `json:"source"`
+}
+
+// ComputerSSHHostsResponse is a daemon API value.
+type ComputerSSHHostsResponse struct {
+	Hosts []ComputerSSHHost `json:"hosts"`
+}
+
+// ComputerSetupAnswer is a daemon API value.
+type ComputerSetupAnswer struct {
+	Kind   string `json:"kind"`
+	Accept *bool  `json:"accept,omitempty"`
+	Value  string `json:"value,omitempty"`
+}
+
+// ComputerSetupCanceled is a daemon API value.
+type ComputerSetupCanceled struct {
+	SetupID string `json:"setup_id"`
+	State   string `json:"state"`
+}
+
+// ComputerSetupPrompt is a daemon API value.
+type ComputerSetupPrompt struct {
+	Kind        string `json:"kind"`
+	Host        string `json:"host,omitempty"`
+	Fingerprint string `json:"fingerprint,omitempty"`
+}
+
+// ComputerSetupStarted is a daemon API value.
+type ComputerSetupStarted struct {
+	SetupID    string      `json:"setup_id"`
+	ComputerID *ComputerID `json:"computer_id"`
+}
+
+// ComputerSetupStatus is a daemon API value.
+type ComputerSetupStatus struct {
+	SetupID    string               `json:"setup_id"`
+	Step       string               `json:"step"`
+	State      string               `json:"state"`
+	Prompt     *ComputerSetupPrompt `json:"prompt"`
+	PromptKind string               `json:"prompt_kind,omitempty"`
+	Error      *ErrorPayload        `json:"error"`
+	ComputerID *ComputerID          `json:"computer_id"`
+}
+
+// ComputerUpdateStarted is a daemon API value.
+type ComputerUpdateStarted struct {
+	SetupID string `json:"setup_id"`
+}
+
+// ConcurrencyPolicy is a daemon API value.
+type ConcurrencyPolicy string
+
+// ConfigApplyRecordPayload is a daemon API value.
+type ConfigApplyRecordPayload struct {
+	ID                string                  `json:"id"`
+	DesiredConfigHash string                  `json:"desired_config_hash"`
+	ActiveConfigHash  string                  `json:"active_config_hash"`
+	Generation        int64                   `json:"generation"`
+	Actor             string                  `json:"actor"`
+	WriteTarget       SettingsWriteTargetKind `json:"write_target,omitempty"`
+	WritePath         string                  `json:"write_path,omitempty"`
+	DiffClass         SettingsApplyLifecycle  `json:"diff_class"`
+	Status            ConfigApplyStatus       `json:"status"`
+	Lifecycle         SettingsApplyLifecycle  `json:"lifecycle"`
+	NextAction        SettingsApplyNextAction `json:"next_action"`
+	Diagnostics       []DiagnosticItem        `json:"diagnostics,omitempty"`
+	CreatedAt         time.Time               `json:"created_at"`
+	AppliedAt         *time.Time              `json:"applied_at,omitempty"`
+	UpdatedAt         time.Time               `json:"updated_at"`
+}
+
+// ConfigApplyRecordsResponse is a daemon API value.
+type ConfigApplyRecordsResponse struct {
+	Entries []ConfigApplyRecordPayload `json:"entries"`
+}
+
+// ConfigApplyStatus is a daemon API value.
+type ConfigApplyStatus string
+
 // ConfigLayerDiagnosticPayload is a daemon API value.
 type ConfigLayerDiagnosticPayload struct {
 	Code    string `json:"code"`
@@ -280,6 +366,7 @@ type CreateSupportBundleRequest struct {
 
 // CreateTriggerRequest is a daemon API value.
 type CreateTriggerRequest struct {
+	DeliveryMode        string            `json:"delivery_mode,omitempty"`
 	TargetInstanceScope string            `json:"target_instance_scope,omitempty"`
 	Scope               ModelScope        `json:"scope"`
 	Name                string            `json:"name"`
@@ -358,78 +445,4 @@ type CredentialBinding struct {
 // CredentialChallengeRequest is a daemon API value.
 type CredentialChallengeRequest struct {
 	Kind string `json:"kind"`
-}
-
-// CredentialChallengeResponse is a daemon API value.
-type CredentialChallengeResponse struct {
-	Registration string    `json:"registration"`
-	ExpiresAt    time.Time `json:"expires_at"`
-}
-
-// CredentialDecider is a daemon API value.
-type CredentialDecider struct {
-	Kind     string `json:"kind"`
-	KeyID    string `json:"key_id"`
-	DeviceID string `json:"device_id"`
-	Name     string `json:"name"`
-}
-
-// CredentialField is a daemon API value.
-type CredentialField struct {
-	FieldID   string `json:"field_id"`
-	SectionID string `json:"section_id"`
-	Label     string `json:"label"`
-	Kind      string `json:"kind"`
-	Ref       string `json:"ref"`
-}
-
-// CredentialFieldsResponse is a daemon API value.
-type CredentialFieldsResponse struct {
-	Fields []CredentialField `json:"fields"`
-}
-
-// CredentialGrant is a daemon API value.
-type CredentialGrant struct {
-	GrantID   string                 `json:"grant_id"`
-	RequestID string                 `json:"request_id"`
-	SessionID string                 `json:"session_id"`
-	Profile   string                 `json:"profile"`
-	Scope     string                 `json:"scope"`
-	State     string                 `json:"state"`
-	Fields    []CredentialGrantField `json:"fields"`
-	Uses      int64                  `json:"uses"`
-	CreatedAt time.Time              `json:"created_at"`
-	ExpiresAt time.Time              `json:"expires_at"`
-}
-
-// CredentialGrantField is a daemon API value.
-type CredentialGrantField struct {
-	Item  string `json:"item"`
-	Label string `json:"label"`
-	Kind  string `json:"kind"`
-}
-
-// CredentialGrantsResponse is a daemon API value.
-type CredentialGrantsResponse struct {
-	Grants     []CredentialGrant `json:"grants"`
-	NextCursor string            `json:"next_cursor"`
-}
-
-// CredentialItem is a daemon API value.
-type CredentialItem struct {
-	VaultID string `json:"vault_id"`
-	Vault   string `json:"vault"`
-	ItemID  string `json:"item_id"`
-	Item    string `json:"item"`
-	Ref     string `json:"ref"`
-}
-
-// CredentialItemsResponse is a daemon API value.
-type CredentialItemsResponse struct {
-	Items []CredentialItem `json:"items"`
-}
-
-// CredentialRef is a daemon API value.
-type CredentialRef struct {
-	Ref string `json:"ref"`
 }

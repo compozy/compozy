@@ -7,6 +7,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/heartbeat"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
@@ -38,7 +39,11 @@ func (r *InstanceRepo) Due(ctx context.Context, now time.Time, limit int) ([]hea
 	}
 	rows, err := r.readQueries.ListDueInstanceWakes(
 		ctx,
-		sqlcgen.ListDueInstanceWakesParams{Now: store.FormatTimestamp(now), PageLimit: int64(limit)},
+		sqlcgen.ListDueInstanceWakesParams{
+			Month:     agentinstance.BudgetMonth(now),
+			Now:       store.FormatTimestamp(now),
+			PageLimit: int64(limit),
+		},
 	)
 	if err != nil {
 		return nil, err
@@ -61,25 +66,10 @@ func (r *InstanceRepo) Inflight(ctx context.Context) ([]heartbeat.InstanceWakeSt
 	return result, nil
 }
 func (r *InstanceRepo) Admit(ctx context.Context, req heartbeat.AdmitRequest) (bool, error) {
-	if req.InstanceID == "" || req.OccurrenceID == "" || req.Now.IsZero() || req.MaxConcurrent < 1 ||
-		(!req.ManualCheck && !req.NextWakeAt.After(req.Now)) || len(req.EventIDs) > heartbeat.AutomationEventBatchLimit {
-		return false, errors.New("invalid wake admission")
+	if err := validateWakeAdmission(&req); err != nil {
+		return false, err
 	}
-	manual := 0
-	if req.ManualCheck {
-		manual = 1
-	}
-	params := sqlcgen.AdmitInstanceWakeParams{
-		SourceOutcomesFailed: boolInt64(len(req.Sources) > 0),
-		SourcesAsked:         sql.NullInt64{Int64: int64(max(req.SourcesAsked, len(req.Sources))), Valid: true},
-		ExpectedDue:          req.ExpectedDue,
-		InstanceID:           req.InstanceID,
-		OccurrenceID:         req.OccurrenceID,
-		Now:                  store.FormatTimestamp(req.Now),
-		NextWakeAt:           store.FormatTimestamp(req.NextWakeAt),
-		ManualCheck:          manual,
-		MaxConcurrent:        int64(req.MaxConcurrent),
-	}
+	params := wakeAdmissionParams(&req)
 	ids, err := json.Marshal(req.EventIDs)
 	if err != nil {
 		return false, err
@@ -91,6 +81,20 @@ func (r *InstanceRepo) Admit(ctx context.Context, req heartbeat.AdmitRequest) (b
 		"admit instance wake",
 		func(ctx context.Context, tx *store.WriteTx) error {
 			q := sqlcgen.New(tx)
+			owner, err := q.GetAgentInstance(ctx, req.InstanceID)
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			if ok, err := monthlyAdmission(ctx, q, owner.ProfileID, owner.ID, req.Now); err != nil || !ok {
+				return err
+			}
+			uncertain, err := uncertainMonthlySpend(ctx, q, owner.ProfileID, owner.ID, req.Now)
+			if err != nil || uncertain {
+				return err
+			}
 			valid, err := validateInstanceEventBatch(ctx, q, req)
 			if err != nil || !valid {
 				return err
@@ -247,5 +251,31 @@ func instanceWakeState(row sqlcgen.AgentInstanceWakeState) heartbeat.InstanceWak
 		QuietStreak:         row.QuietStreak,
 		FailureStreak:       row.FailureStreak,
 		Canceled:            row.OccurrenceCancelled != 0,
+	}
+}
+
+func validateWakeAdmission(req *heartbeat.AdmitRequest) error {
+	if req.InstanceID == "" || req.OccurrenceID == "" || req.Now.IsZero() || req.MaxConcurrent < 1 ||
+		(!req.ManualCheck && !req.NextWakeAt.After(req.Now)) || len(req.EventIDs) > heartbeat.AutomationEventBatchLimit {
+		return errors.New("invalid wake admission")
+	}
+	return nil
+}
+
+func wakeAdmissionParams(req *heartbeat.AdmitRequest) sqlcgen.AdmitInstanceWakeParams {
+	manual := 0
+	if req.ManualCheck {
+		manual = 1
+	}
+	return sqlcgen.AdmitInstanceWakeParams{
+		SourceOutcomesFailed: boolInt64(len(req.Sources) > 0),
+		SourcesAsked:         sql.NullInt64{Int64: int64(max(req.SourcesAsked, len(req.Sources))), Valid: true},
+		ExpectedDue:          req.ExpectedDue,
+		InstanceID:           req.InstanceID,
+		OccurrenceID:         req.OccurrenceID,
+		Now:                  store.FormatTimestamp(req.Now),
+		NextWakeAt:           store.FormatTimestamp(req.NextWakeAt),
+		ManualCheck:          manual,
+		MaxConcurrent:        int64(req.MaxConcurrent),
 	}
 }

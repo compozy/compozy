@@ -22,9 +22,10 @@ func AccessOf(d Descriptor) Access {
 }
 
 type CheckInPolicy struct {
+	ObserveRead       func(int, ToolResult) `json:"-"`
 	RequiredReads     []RequiredReadSpec
 	Unbound           bool
-	ReadOnly          bool
+	Mode              string
 	AuthorityApproved bool
 	NoMainSession     bool
 	Disabled          bool
@@ -37,6 +38,10 @@ type CheckInPolicy struct {
 	RunsUnattended    func(context.Context, Descriptor, json.RawMessage) bool `json:"-"`
 }
 
+func (p *CheckInPolicy) AllowsApprovedWrites() bool {
+	return p.Mode == "run" || p.Mode == "check"
+}
+
 func (d Descriptor) CheckInWritable() bool {
 	return AccessOf(d) == AccessWrite && (d.Backend.Kind == BackendMCP || IsCheckInWritable(d.ID))
 }
@@ -46,7 +51,8 @@ func (p *CheckInPolicy) denial(ctx context.Context, d Descriptor, input json.Raw
 	if p.Unbound {
 		return ReasonPolicyDenied
 	}
-	if (p.ReadOnly || strings.HasPrefix(d.ID.String(), "compozy__browser_")) && AccessOf(d) == AccessWrite {
+	if (!p.AllowsApprovedWrites() || strings.HasPrefix(d.ID.String(), "compozy__browser_")) &&
+		AccessOf(d) == AccessWrite {
 		return ReasonCheckInWriteNotAllowed
 	}
 	if p.NoMainSession {
@@ -66,11 +72,15 @@ func (p *CheckInPolicy) denial(ctx context.Context, d Descriptor, input json.Raw
 	if AccessOf(d) == AccessRead {
 		return ""
 	}
+	return p.writeDenial(ctx, d, input)
+}
+
+func (p *CheckInPolicy) writeDenial(ctx context.Context, d Descriptor, input json.RawMessage) ReasonCode {
 	if d.Backend.Kind != BackendMCP && !IsCheckInWritable(d.ID) {
 		return ReasonCheckInToolNotWritable
 	}
 	matched := checkInWriteMatches(d.ID, p.AllowWrites)
-	if !matched {
+	if !p.AuthorityApproved || !matched {
 		return ReasonCheckInWriteNotAllowed
 	}
 	if p.RunsUnattended == nil || !p.RunsUnattended(ctx, d, input) {

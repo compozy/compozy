@@ -9,6 +9,42 @@ import (
 func agentInstanceOperations() []OperationSpec {
 	operations := append(agentInstanceCheckOperations(), agentInstanceCatalogOperations()...)
 	operations = append(operations, agentInstanceProposalOperations()...)
+	operations = append(operations, suspiciousContentOperations()...)
+	operations = append(operations, agentInstanceDecisionOperations()...)
+	operations = append(operations, externalOperationRoutes()...)
+	operations = append(operations, agentInstanceFollowUpOperations()...)
+	operations = append(operations, OperationSpec{
+		Method:      httpMethodGet,
+		Path:        "/api/agent-instances/{id}/proposal-kinds",
+		OperationID: "listAgentInstanceProposalKinds",
+		Summary:     "List pick rates and active holds for each proposal kind",
+		Parameters: []ParameterSpec{
+			pathParam("id", "Instance ID"),
+		},
+		Responses: []ResponseSpec{
+			{Status: 200, Description: "Proposal kinds", Body: contract.AgentInstanceProposalKindsResponse{}},
+		},
+	}, OperationSpec{
+		Method:      httpMethodPost,
+		Path:        "/api/agent-instances/{id}/proposal-kinds/{kind}/release",
+		OperationID: "releaseAgentInstanceProposalKind",
+		Summary:     "End the hold on a proposal kind",
+		Parameters: []ParameterSpec{
+			pathParam("id", "Instance ID"),
+			pathParam("kind", "Proposal kind"),
+		},
+		Responses: []ResponseSpec{
+			{Status: 200, Description: "Proposal kinds", Body: contract.AgentInstanceProposalKindsResponse{}},
+		},
+	}, OperationSpec{
+		Method:      httpMethodPost,
+		Path:        "/api/agent-instances/monthly-budget/resume",
+		OperationID: "resumeGlobalMonthlyBudget",
+		Summary:     "Resume autonomous work after the global monthly limit for this profile",
+		Responses: []ResponseSpec{
+			{Status: 200, Description: "Global monthly budget", Body: contract.GlobalMonthlyBudgetResponse{}},
+		},
+	})
 	operations = append(operations, agentInstanceDetailOperations()...)
 	operations = append(operations, agentInstanceQuietOperation())
 	operations = append(operations, agentSkillReviewOperations()...)
@@ -25,6 +61,18 @@ func agentInstanceOperations() []OperationSpec {
 		})
 		for _, status := range []int{403, 404, 409, 422, 429, 500, 503} {
 			description := "Request failed"
+			if operations[i].OperationID == "releaseAgentInstanceSuspiciousContent" {
+				switch status {
+				case 403:
+					description = "Only the operator can decide (person_only)."
+				case 404:
+					description = "The instance or item does not exist (suspicious_content_not_found)."
+				case 409:
+					description = "The item is no longer on hold (suspicious_content_conflict)."
+				case 422:
+					description = "Specify release or dismiss (invalid_content_decision)."
+				}
+			}
 			if operations[i].OperationID == "unarchiveAgentInstance" && status == 409 {
 				description = "Another live instance occupies the same profile, agent and workspace " +
 					"(agent_instance_conflict), or activation is blocked."
@@ -63,7 +111,7 @@ func agentInstanceCheckOperations() []OperationSpec {
 			Method:      httpMethodPatch,
 			Path:        "/api/agent-instances/{id}",
 			OperationID: "updateAgentInstance",
-			Summary:     "Update instance checks or operator-owned daily spend limits",
+			Summary:     "Update instance checks, budgets, follow-ups, automatic memory or skill approval",
 			Parameters:  []ParameterSpec{pathParam("id", "Instance ID")},
 			RequestBody: contract.AgentInstanceUpdateRequest{},
 			Responses:   []ResponseSpec{{Status: 200, Description: "Updated", Body: contract.AgentInstanceResponse{}}},
@@ -119,7 +167,7 @@ func agentInstanceCatalogOperations() []OperationSpec {
 			Summary:     "Create an always-on agent instance",
 			RequestBody: contract.AgentInstanceCreateRequest{},
 			Responses: []ResponseSpec{
-				{Status: 201, Description: "Created", Body: contract.AgentInstanceResponse{}},
+				{Status: 201, Description: specCreatedDescription, Body: contract.AgentInstanceResponse{}},
 				{Status: 200, Description: "Existing instance", Body: contract.AgentInstanceResponse{}},
 			},
 		},
@@ -151,7 +199,9 @@ func agentInstanceCatalogOperations() []OperationSpec {
 			OperationID: "adoptAgentInstance",
 			Summary:     "Adopt a root session as an instance",
 			RequestBody: contract.AgentInstanceAdoptRequest{},
-			Responses:   []ResponseSpec{{Status: 201, Description: "Created", Body: contract.AgentInstanceResponse{}}},
+			Responses: []ResponseSpec{
+				{Status: 201, Description: specCreatedDescription, Body: contract.AgentInstanceResponse{}},
+			},
 		},
 	}
 }
@@ -227,6 +277,8 @@ func agentInstanceDetailOperations() []OperationSpec {
 		if verb.path == agentInstanceAwaySuffix {
 			var body any = contract.AgentInstanceAwayResponse{}
 			if verb.method == httpMethodPost {
+				operation.RequestBodyOptional = true
+				operation.RequestBody = contract.AgentInstanceSeenRequest{}
 				body = contract.AgentInstanceSeenResponse{}
 			}
 			operation.Responses = []ResponseSpec{{Status: 200, Description: "OK", Body: body}}

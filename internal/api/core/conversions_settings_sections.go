@@ -21,6 +21,8 @@ func SettingsSectionResponseFromEnvelope(envelope settingspkg.SectionEnvelope) (
 		return settingsRolesSectionResponse(envelope)
 	case settingspkg.SectionSkills:
 		return settingsSkillsSectionResponse(envelope)
+	case settingspkg.SectionAlwaysOn:
+		return settingsAlwaysOnResponse(envelope)
 	case settingspkg.SectionAutomation:
 		return settingsAutomationSectionResponse(envelope)
 	case settingspkg.SectionWindowManager:

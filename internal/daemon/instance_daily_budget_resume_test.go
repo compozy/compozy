@@ -9,11 +9,16 @@ import (
 )
 
 type resumeBudgetReaderStub struct {
-	limits agentinstance.DailyBudgetLimits
+	limits  agentinstance.DailyBudgetLimits
+	monthly bool
 }
 
 func (r resumeBudgetReaderStub) DailyBudgetLimits(context.Context, string) (agentinstance.DailyBudgetLimits, error) {
 	return r.limits, nil
+}
+
+func (r resumeBudgetReaderStub) HasMonthlyLimits(context.Context, string) (bool, error) {
+	return r.monthly, nil
 }
 
 var errResumeBudgetLedgerMissing = errors.New("old session ledger missing")
@@ -29,11 +34,13 @@ func (r *resumeBudgetReconcilerStub) ReconcileDailyBudgetInstance(context.Contex
 
 func TestDailyBudgetResumePreflightLeavesUnconfiguredInstancesUnchanged(t *testing.T) {
 	for _, tc := range []struct {
-		name  string
-		caps  agentinstance.DailyBudgetLimits
-		calls int
+		name    string
+		caps    agentinstance.DailyBudgetLimits
+		monthly bool
+		calls   int
 	}{
 		{name: "Should not open unreadable history when daily limits are disabled"},
+		{name: "Should reconcile monthly caps without a daily cap", monthly: true, calls: 1},
 		{name: "Should reconcile active token caps before resuming", caps: agentinstance.DailyBudgetLimits{
 			Tokens: new(int64(100)),
 		}, calls: 1},
@@ -44,7 +51,7 @@ func TestDailyBudgetResumePreflightLeavesUnconfiguredInstancesUnchanged(t *testi
 			err := reconcileInstanceBudgetBeforeResume(
 				t.Context(),
 				"instance",
-				resumeBudgetReaderStub{tc.caps},
+				resumeBudgetReaderStub{limits: tc.caps, monthly: tc.monthly},
 				reconciler,
 			)
 			if tc.calls == 1 && !errors.Is(err, errResumeBudgetLedgerMissing) {

@@ -243,6 +243,21 @@ export type Action = {
   view?: string;
 };
 
+export type ActionDecision = {
+  created_at: string;
+  decided_by: string;
+  id: string;
+  instance_id: string;
+  model?: string;
+  reason: string;
+  risk?: string;
+  session_id: string;
+  subject?: string;
+  summary: string;
+  tool_id: string;
+  verdict: string;
+};
+
 export type ActionDecl = {
   auto_accept: boolean;
   id: string;
@@ -290,6 +305,20 @@ export type AddCredentialApproverRequest = {
   name: string;
   registration: string;
   webauthn?: WebAuthnRegistration | null;
+};
+
+export type AddFollowUpRequest = {
+  due_at?: string | null;
+  due_date_only?: boolean;
+  kind?: string;
+  owner?: string;
+  person?: string;
+  source_account?: string;
+  source_ref?: string;
+  source_tool?: string;
+  subject?: string;
+  timezone?: string;
+  title: string;
 };
 
 export type AddMarketplaceSourceRequest = {
@@ -478,6 +507,14 @@ export type AgentInstanceAdoptRequest = {
   session_id: string;
 };
 
+export type AgentInstanceAlwaysAskRequest = {
+  subject: string;
+};
+
+export type AgentInstanceAlwaysAskResponse = {
+  subjects: Array<string>;
+};
+
 export type AgentInstanceAwayResponse = {
   last_seen_at: string | null;
   quiet_check_ins: number;
@@ -556,6 +593,11 @@ export type AgentInstanceDailyBudgetUsage = {
   tokens: number;
 };
 
+export type AgentInstanceDecisionsResponse = {
+  decisions: Array<ActionDecision>;
+  next_cursor: string;
+};
+
 export type AgentInstanceDispositionResponse = {
   disposition: AgentInstanceProposalDisposition;
 };
@@ -567,6 +609,23 @@ export type AgentInstanceListResponse = {
   next_cursor: string;
   peers?: Array<AgentInstancePeer>;
   peers_note?: string;
+};
+
+export type AgentInstanceMonthlyBudget = {
+  has_unpriced_usage: boolean;
+  month: string;
+  notified: boolean;
+  paused: boolean;
+  resumed: boolean;
+  tokens: number;
+  usd: number;
+  used_tokens: number;
+  used_usd: number;
+};
+
+export type AgentInstanceMonthlyBudgetInput = {
+  tokens?: number;
+  usd?: number;
 };
 
 export type AgentInstanceNextWake = {
@@ -589,11 +648,16 @@ export type AgentInstanceOccurrenceResponse = {
   unsatisfied_reads: Array<UnsatisfiedRead>;
 };
 
+export type AgentInstanceOperationsResponse = {
+  operations: Array<ExternalOperation>;
+};
+
 export type AgentInstancePayload = {
   activity: string;
   agent_name: string;
   attention_dismissible: boolean;
   authority_status: string;
+  auto_memory_enabled: boolean;
   checks_enabled: boolean;
   created: boolean;
   created_at: string;
@@ -601,11 +665,14 @@ export type AgentInstancePayload = {
   daily_budget_usage?: AgentInstanceDailyBudgetUsage | null;
   failure_streak: number;
   fatigue_limit: number;
+  follow_ups_enabled: boolean;
+  global_monthly_budget?: AgentInstanceMonthlyBudget | null;
   held_wakes: number;
   id: string;
   label: string;
   last_wake_at: string;
   main_session_id: string;
+  monthly_budget?: AgentInstanceMonthlyBudget | null;
   needs_attention: boolean;
   next_wake?: AgentInstanceNextWake | null;
   next_wake_at: string;
@@ -652,6 +719,7 @@ export type AgentInstancePickResponse = {
 
 export type AgentInstanceProposal = {
   action?: AgentInstanceProposalAction | null;
+  action_text?: string;
   auto_accept_status:
     | "picked"
     | "limit"
@@ -661,7 +729,13 @@ export type AgentInstanceProposal = {
     | "inactive"
     | "none";
   body: string;
+  confidence?: string;
+  fact?: string;
+  group_key?: string;
+  held_until?: string | null;
   item_keys: Array<string>;
+  kind?: string;
+  next_step?: string;
   sources?: Array<AgentInstanceProposalSource>;
   title: string;
 };
@@ -682,6 +756,11 @@ export type AgentInstanceProposalDisposition = {
   updated_at: string;
 };
 
+export type AgentInstanceProposalKindsResponse = {
+  kinds: Array<ProposalKind>;
+  routine_model?: RoutineModel | null;
+};
+
 export type AgentInstanceProposalSource = {
   event_id: string;
   item_key?: string;
@@ -698,6 +777,7 @@ export type AgentInstanceReportPayload = {
   action?: string;
   cause?: string;
   created_at: string;
+  delivery_state?: string;
   detail?: string;
   diagnostics?: Array<string>;
   dispositions: Array<AgentInstanceProposalDisposition>;
@@ -705,12 +785,14 @@ export type AgentInstanceReportPayload = {
   id: string;
   kind: string;
   occurrence_id?: string;
+  origin_session_id?: string;
   picks: Array<Pick>;
   picks_tracked: boolean;
   proposals?: Array<AgentInstanceProposal>;
   read_evidence: Array<ReadEvidence>;
   read_status?: "ok" | "incomplete_read" | "skipped" | "failed";
   reason?: string;
+  request_id?: string;
   resource?: string;
   session_id?: string;
   since?: string;
@@ -743,6 +825,10 @@ export type AgentInstanceResponse = {
   instance: AgentInstancePayload;
 };
 
+export type AgentInstanceSeenRequest = {
+  items?: Array<ProposalRef>;
+};
+
 export type AgentInstanceSeenResponse = {
   last_seen_at: string;
 };
@@ -758,23 +844,59 @@ export type AgentInstanceUnsnoozeResponse = {
 
 export type AgentInstanceUpdateRequest = (
   | {
+      auto_memory_enabled?: null;
       checks_enabled: boolean;
       daily_budget?: null;
+      follow_ups_enabled?: null;
+      monthly_budget?: null;
       skill_auto_approve?: null;
     }
   | {
+      auto_memory_enabled?: null;
       checks_enabled?: null;
       daily_budget: AgentInstanceDailyBudgetInput;
+      follow_ups_enabled?: null;
+      monthly_budget?: null;
       skill_auto_approve?: null;
     }
   | {
+      auto_memory_enabled?: null;
       checks_enabled?: null;
       daily_budget?: null;
+      follow_ups_enabled?: null;
+      monthly_budget: AgentInstanceMonthlyBudgetInput;
+      skill_auto_approve?: null;
+    }
+  | {
+      auto_memory_enabled?: null;
+      checks_enabled?: null;
+      daily_budget?: null;
+      follow_ups_enabled?: null;
+      monthly_budget?: null;
       skill_auto_approve: boolean;
     }
+  | {
+      auto_memory_enabled?: null;
+      checks_enabled?: null;
+      daily_budget?: null;
+      follow_ups_enabled: boolean;
+      monthly_budget?: null;
+      skill_auto_approve?: null;
+    }
+  | {
+      auto_memory_enabled: boolean;
+      checks_enabled?: null;
+      daily_budget?: null;
+      follow_ups_enabled?: null;
+      monthly_budget?: null;
+      skill_auto_approve?: null;
+    }
 ) & {
+  auto_memory_enabled?: boolean | null;
   checks_enabled?: boolean | null;
   daily_budget?: AgentInstanceDailyBudgetInput | null;
+  follow_ups_enabled?: boolean | null;
+  monthly_budget?: AgentInstanceMonthlyBudgetInput | null;
   skill_auto_approve?: boolean | null;
 };
 
@@ -893,6 +1015,20 @@ export type AgentMemoryDocument = {
   budget: AgentMemoryBudget;
   content: string;
   digest: string;
+  entries?: Array<AgentMemoryEntry>;
+  search_ready?: boolean | null;
+};
+
+export type AgentMemoryEditRequest = {
+  text: string;
+};
+
+export type AgentMemoryEntry = {
+  entry_digest: string;
+  learned: boolean;
+  session_id?: string;
+  text: string;
+  turn_id?: string;
 };
 
 export type AgentMemoryHistoryResponse = {
@@ -1556,6 +1692,10 @@ export type AutomationSchedulerStatePayload = {
   updated_at?: string | null;
 };
 
+export type AutomationSuggestionAcceptRequest = {
+  job?: CreateJobRequest | null;
+};
+
 export type AutomationSuggestionAcceptanceResponse = {
   job: JobPayload;
   suggestion: AutomationSuggestionPayload;
@@ -1564,6 +1704,7 @@ export type AutomationSuggestionAcceptanceResponse = {
 export type AutomationSuggestionPayload = {
   created_at: string;
   dedup_key: string;
+  evidence?: Array<SuggestionEvidence>;
   id: string;
   payload: JobPayload;
   profile_id: string;
@@ -2326,6 +2467,7 @@ export type CheckInSource = {
 
 export type CheckInToolCall = {
   access: string;
+  approval_id?: string;
   args_preview?: string;
   backend: string;
   decision: string;
@@ -2621,7 +2763,10 @@ export type CmdPaletteCommandsResponse = {
 };
 
 export type CmdPaletteError = {
+  approval_status?: string;
   clients?: Array<string>;
+  decided_by?: string;
+  edited?: boolean | null;
   error: string;
   fields?: {
     [key: string]: string;
@@ -3564,6 +3709,7 @@ export type CreateSupportBundleRequest = {
 
 export type CreateTriggerRequest = {
   agent_name: string;
+  delivery_mode?: string;
   enabled?: boolean | null;
   endpoint_slug?: string;
   event: string;
@@ -4089,6 +4235,12 @@ export type DuplicateAgentRequest = {
   overrides?: DuplicateAgentOverrides | null;
   scope?: "workspace" | "global";
   workspace?: string;
+};
+
+export type EditableField = {
+  kind: string;
+  label: string;
+  path: string;
 };
 
 export type Effect = {
@@ -4656,6 +4808,24 @@ export type ExtensionsResponse = {
   extensions: Array<ExtensionPayload>;
 };
 
+export type ExternalOperation = {
+  approval_id?: string;
+  content?: string;
+  created_at: string;
+  finished_at?: string | null;
+  id: string;
+  instance_id: string;
+  read_tool?: string;
+  resolved_by?: string;
+  sent?: boolean | null;
+  sent_at?: string | null;
+  session_id: string;
+  state: string;
+  target?: string;
+  tool_id: string;
+  workspace_id?: string;
+};
+
 export type FSBrowseResponse = {
   entries: Array<FSEntryPayload>;
   home?: string;
@@ -4842,6 +5012,14 @@ export type FireLimitConfig = {
   window: string;
 };
 
+export type FollowUpResponse = {
+  follow_up: Item;
+};
+
+export type FollowUpsResponse = {
+  follow_ups: Array<Item>;
+};
+
 export type ForkLoopRequest = {
   generation: number;
   inputs?: {
@@ -4927,6 +5105,10 @@ export type GatewayRemovalNoticePayload = {
   connection_profiles: number;
   devices: number;
   providers: number;
+};
+
+export type GlobalMonthlyBudgetResponse = {
+  global_monthly_budget: AgentInstanceMonthlyBudget;
 };
 
 export type GlobalShortcut = {
@@ -6186,8 +6368,38 @@ export type Inventory = {
   runtimes: Array<Snapshot>;
 };
 
+export type Item = {
+  closed_at?: string | null;
+  closed_reason?: string;
+  deadline_generation: number;
+  due_at?: string | null;
+  due_date_only: boolean;
+  id: string;
+  instance_id: string;
+  kind: string;
+  last_check_at?: string | null;
+  last_check_error?: string;
+  nudged_generation: number;
+  origin: string;
+  owner: string;
+  person?: string;
+  quote?: string;
+  snoozed_until?: string | null;
+  source_account?: string;
+  source_ref?: string;
+  source_session_id?: string;
+  source_tool?: string;
+  source_turn_id?: string;
+  state: string;
+  subject?: string;
+  timezone?: string;
+  title: string;
+};
+
 export type JobPayload = {
   agent_name: string;
+  author_level?: string;
+  authored_by?: string;
   created_at: string;
   delivery_mode?: string;
   enabled: boolean;
@@ -6216,6 +6428,7 @@ export type JobPayload = {
   target_kind: string;
   task?: JobTaskConfig | null;
   updated_at: string;
+  warning?: string;
   workspace_id?: string;
 };
 
@@ -9684,6 +9897,20 @@ export type PromptRuntimeSelectionPayload = {
   speed?: "normal" | "fast";
 };
 
+export type ProposalKind = {
+  held_until?: string | null;
+  kind: string;
+  pick_rate: number;
+  picked: number;
+  released_at?: string | null;
+  seen: number;
+};
+
+export type ProposalRef = {
+  proposal_index: number;
+  report_id: string;
+};
+
 export type ProtocolRange = {
   max: number;
   min: number;
@@ -10619,6 +10846,10 @@ export type Resolution = {
   status: "applied" | "unsupported" | "rejected";
 };
 
+export type ResolveOperationRequest = {
+  sent: boolean | null;
+};
+
 export type ResolveSessionComponentRequest = {
   component: string;
   entry_key: string;
@@ -10633,6 +10864,10 @@ export type ResolveSessionComponentResponse = {
 
 export type ResolveToolApprovalRequest = {
   decision: "approved" | "denied";
+  edits?: {
+    [key: string]: unknown;
+  };
+  note?: string;
 };
 
 export type ResolveWorkspaceRequest = {
@@ -10832,6 +11067,13 @@ export type RouteIntent = {
   search: {
     [key: string]: unknown;
   };
+};
+
+export type RoutineModel = {
+  agent_model: string;
+  model: string;
+  saving_percent?: number | null;
+  uses_agent_model: boolean;
 };
 
 export type Row = {
@@ -13310,6 +13552,77 @@ export type SettingsActionMetadataPayload = {
   name: string;
 };
 
+export type SettingsAlwaysOnConfigPayload = {
+  approval_timeout: string;
+  auto_accept_per_day: number;
+  check_in_audit_retention: string;
+  check_in_max_tool_calls: number;
+  check_in_max_write_calls: number;
+  check_in_tools: string;
+  delivery_check: boolean;
+  hold_timeout: string;
+  inspection: Array<SettingsInspectionPattern>;
+  inspection_builtins: Array<string>;
+  max_active_instances: number;
+  max_proposals: number;
+  monthly_token_limit: number;
+  monthly_usd_limit: number;
+  push_enabled: boolean;
+  quiet_hours: string;
+  reminder_delays: Array<string>;
+  repeat_limit: number;
+  rotation_threshold: number;
+  routine_suggestions: boolean;
+  triage_timeout: string;
+  unattended_turn_limit: number;
+};
+
+export type SettingsAlwaysOnPatch = {
+  approval_timeout?: string | null;
+  auto_accept_per_day?: number | null;
+  check_in_audit_retention?: string | null;
+  check_in_max_tool_calls?: number | null;
+  check_in_max_write_calls?: number | null;
+  check_in_tools?: string | null;
+  delivery_check?: boolean | null;
+  hold_timeout?: string | null;
+  inspection?: Array<SettingsInspectionPattern> | null;
+  max_active_instances?: number | null;
+  max_proposals?: number | null;
+  monthly_token_limit?: number | null;
+  monthly_usd_limit?: number | null;
+  quiet_hours?: string | null;
+  reminder_delays?: Array<string> | null;
+  repeat_limit?: number | null;
+  rotation_threshold?: number | null;
+  routine_suggestions?: boolean | null;
+  triage_timeout?: string | null;
+  unattended_turn_limit?: number | null;
+};
+
+export type SettingsAlwaysOnResponse = {
+  available_scopes: Array<"user">;
+  config: SettingsAlwaysOnConfigPayload;
+  revision?: string;
+  scope: "user";
+  section:
+    | "general"
+    | "persona"
+    | "roles"
+    | "skills"
+    | "automation"
+    | "window-manager"
+    | "cmd-palette"
+    | "attention"
+    | "shell"
+    | "provider-usage"
+    | "provider-adapters"
+    | "always-on"
+    | "observability"
+    | "hooks-extensions"
+    | "marketplace";
+};
+
 export type SettingsApplyFailurePayload = {
   diagnostic: DiagnosticItem;
   subsystem: string;
@@ -13341,6 +13654,7 @@ export type SettingsApplyResponse = {
     | "shell"
     | "provider-usage"
     | "provider-adapters"
+    | "always-on"
     | "observability"
     | "hooks-extensions"
     | "marketplace"
@@ -13388,6 +13702,7 @@ export type SettingsAttentionResponse = {
     | "shell"
     | "provider-usage"
     | "provider-adapters"
+    | "always-on"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -13421,6 +13736,7 @@ export type SettingsAutomationResponse = {
     | "shell"
     | "provider-usage"
     | "provider-adapters"
+    | "always-on"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -13438,6 +13754,13 @@ export type SettingsAutomationRuntimePayload = {
   scheduler_running: boolean;
   trigger_enabled: number;
   trigger_total: number;
+};
+
+export type SettingsBackgroundRolePayload = {
+  enabled: boolean;
+  model: string;
+  provider: string;
+  reasoning_effort: string;
 };
 
 export type SettingsBrowserPayload = {
@@ -13490,6 +13813,7 @@ export type SettingsCmdPaletteResponse = {
     | "shell"
     | "provider-usage"
     | "provider-adapters"
+    | "always-on"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -13636,6 +13960,7 @@ export type SettingsGeneralResponse = {
     | "shell"
     | "provider-usage"
     | "provider-adapters"
+    | "always-on"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -13701,6 +14026,7 @@ export type SettingsHookDeclarationPayload = {
     | "agent.heartbeat.wake.after"
     | "session.health.update.after"
     | "turn.start"
+    | "turn.delivery_checked"
     | "turn.end"
     | "message.start"
     | "message.delta"
@@ -13709,6 +14035,10 @@ export type SettingsHookDeclarationPayload = {
     | "tool.post_call"
     | "tool.post_error"
     | "permission.request"
+    | "approval.held"
+    | "operation.uncertain"
+    | "approval.executed"
+    | "permission.reviewed"
     | "permission.resolved"
     | "permission.denied"
     | "credential.requested"
@@ -13771,7 +14101,9 @@ export type SettingsHookDeclarationPayload = {
     | "loop.execution.lease_recovered"
     | "loop.execution.released"
     | "loop.execution.completed"
-    | "loop.execution.failed";
+    | "loop.execution.failed"
+    | "agent.instance.follow_up.changed"
+    | "agent.instance.content.held";
   executor_kind?: "native" | "subprocess" | "wasm";
   matcher: HookMatcher;
   metadata?: {
@@ -13812,6 +14144,7 @@ export type SettingsHooksExtensionsResponse = {
     | "shell"
     | "provider-usage"
     | "provider-adapters"
+    | "always-on"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -13825,6 +14158,10 @@ export type SettingsHooksResponse = {
   profile?: string;
   scope: "user" | "profile" | "workspace";
   workspace_id?: string;
+};
+
+export type SettingsInspectionPattern = {
+  argv: Array<string>;
 };
 
 export type SettingsInstalledExtensionPaletteCommandPayload = {
@@ -14100,6 +14437,7 @@ export type SettingsMarketplaceResponse = {
     | "shell"
     | "provider-usage"
     | "provider-adapters"
+    | "always-on"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -14134,6 +14472,7 @@ export type SettingsObservabilityResponse = {
     | "shell"
     | "provider-usage"
     | "provider-adapters"
+    | "always-on"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -14196,6 +14535,7 @@ export type SettingsPersonaResponse = {
     | "shell"
     | "provider-usage"
     | "provider-adapters"
+    | "always-on"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -14223,6 +14563,7 @@ export type SettingsProviderAdaptersResponse = {
     | "shell"
     | "provider-usage"
     | "provider-adapters"
+    | "always-on"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -14392,6 +14733,7 @@ export type SettingsProviderUsageResponse = {
     | "shell"
     | "provider-usage"
     | "provider-adapters"
+    | "always-on"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -14460,7 +14802,9 @@ export type SettingsRoleFallbackPayload = {
 };
 
 export type SettingsRolesConfigPayload = {
+  action_review?: SettingsBackgroundRolePayload | null;
   auto_title: SettingsRoleConfigPayload;
+  background?: SettingsBackgroundRolePayload | null;
 };
 
 export type SettingsRolesResponse = {
@@ -14480,6 +14824,7 @@ export type SettingsRolesResponse = {
     | "shell"
     | "provider-usage"
     | "provider-adapters"
+    | "always-on"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -14527,6 +14872,7 @@ export type SettingsShellMutationResponse = {
     | "shell"
     | "provider-usage"
     | "provider-adapters"
+    | "always-on"
     | "observability"
     | "hooks-extensions"
     | "marketplace"
@@ -14572,6 +14918,7 @@ export type SettingsShellResponse = {
     | "shell"
     | "provider-usage"
     | "provider-adapters"
+    | "always-on"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -14677,6 +15024,7 @@ export type SettingsSkillsMutationResponse = {
     | "shell"
     | "provider-usage"
     | "provider-adapters"
+    | "always-on"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -14727,6 +15075,7 @@ export type SettingsSkillsResponse = {
     | "shell"
     | "provider-usage"
     | "provider-adapters"
+    | "always-on"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -15034,6 +15383,7 @@ export type SettingsWindowManagerMutationResponse = {
     | "shell"
     | "provider-usage"
     | "provider-adapters"
+    | "always-on"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -15070,6 +15420,7 @@ export type SettingsWindowManagerResponse = {
     | "shell"
     | "provider-usage"
     | "provider-adapters"
+    | "always-on"
     | "observability"
     | "hooks-extensions"
     | "marketplace";
@@ -15604,6 +15955,12 @@ export type SubprocessHealthSessionPayload = {
   workspace_id: string;
 };
 
+export type SuggestionEvidence = {
+  message_id: string;
+  occurred_at: string;
+  session_id: string;
+};
+
 export type SupervisionState = {
   quiet_warning: QuietWarning | null;
   sources: Array<SignalSourceState>;
@@ -15647,6 +16004,33 @@ export type SupportBundleOperationPayload = {
 
 export type SupportBundleOperationResponse = {
   operation: SupportBundleOperationPayload;
+};
+
+export type SuspiciousContentItem = {
+  cleared_at?: string | null;
+  content_digest?: string;
+  content_redacted?: string;
+  created_at: string;
+  id: string;
+  instance_id: string;
+  rule: string;
+  session_id?: string;
+  source: string;
+  source_ref?: string;
+  state: "held" | "released" | "dismissed";
+  turn_id?: string;
+};
+
+export type SuspiciousContentListResponse = {
+  items: Array<SuspiciousContentItem>;
+};
+
+export type SuspiciousContentReleaseRequest = {
+  decision: "release" | "dismiss";
+};
+
+export type SuspiciousContentReleaseResponse = {
+  item: SuspiciousContentItem;
 };
 
 export type SwitchRuntimeRequest = {
@@ -16265,6 +16649,10 @@ export type ToolApprovalGrantSetRequest = {
   tool_id: string;
 };
 
+export type ToolApprovalListResponse = {
+  approvals: Array<ToolApprovalStatusResponse>;
+};
+
 export type ToolApprovalPayload = {
   approval_token: string;
   expires_at: string;
@@ -16285,11 +16673,29 @@ export type ToolApprovalResponse = {
 };
 
 export type ToolApprovalStatusResponse = {
+  agent_name?: string;
+  approval_id?: string;
   approval_status: string;
+  decided_by?: string;
+  editable?: Array<EditableField>;
+  edited?: boolean | null;
   error?: unknown;
   execution_status?: string;
   expires_at?: string | null;
+  grant_expires_at?: string | null;
+  grant_state?: string;
+  input?: unknown;
+  instance_id?: string;
+  note?: string;
+  origin?: string;
+  reason?: string;
+  requested_at?: string | null;
+  resolved_at?: string | null;
   result?: unknown;
+  session_id?: string;
+  title?: string;
+  tool_id?: string;
+  workspace_id?: string;
 };
 
 export type ToolArtifactPageResponse = {
@@ -16438,6 +16844,8 @@ export type ToolCallEventPayload = {
     | "message_hop_limit"
     | "message_rate_limited"
     | "model_not_found"
+    | "operation_proof_required"
+    | "operation_uncertain"
     | "profile_archived"
     | "profile_selection_conflict"
     | "profile_session_conflict"
@@ -16492,6 +16900,7 @@ export type ToolCallEventPayload = {
   input_digest?: string;
   kind:
     | "tool.call_started"
+    | "tool_call.held"
     | "tool.call_completed"
     | "tool.call_failed"
     | "tool.call_denied"
@@ -16705,6 +17114,8 @@ export type ToolErrorPayload = {
     | "message_hop_limit"
     | "message_rate_limited"
     | "model_not_found"
+    | "operation_proof_required"
+    | "operation_uncertain"
     | "profile_archived"
     | "profile_selection_conflict"
     | "profile_session_conflict"
@@ -17487,6 +17898,16 @@ export type UpdateExtensionsRequest = {
   workspace_id?: string;
 };
 
+export type UpdateFollowUpRequest = {
+  clear_due?: boolean;
+  due_at?: string | null;
+  due_date_only?: boolean;
+  evidence?: string;
+  snoozed_until?: string | null;
+  state?: string;
+  timezone?: string;
+};
+
 export type UpdateJobRequest = {
   clear_expires_at?: boolean;
   delivery_mode?: string | null;
@@ -17514,6 +17935,11 @@ export type UpdateProfileRequest = {
   color?: string | null;
   emoji?: string | null;
   icon?: string | null;
+};
+
+export type UpdateSettingsAlwaysOnRequest = {
+  config: SettingsAlwaysOnPatch;
+  expected_revision?: string;
 };
 
 export type UpdateSettingsAttentionPayload = {
@@ -17606,6 +18032,7 @@ export type UpdateTabRequest = {
 };
 
 export type UpdateTriggerRequest = {
+  delivery_mode?: string | null;
   enabled?: boolean | null;
   endpoint_slug?: string | null;
   event?: string | null;
@@ -19621,6 +20048,66 @@ export type AdoptAgentInstanceResponses = {
 export type AdoptAgentInstanceResponse =
   AdoptAgentInstanceResponses[keyof AdoptAgentInstanceResponses];
 
+export type ResumeGlobalMonthlyBudgetData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agent-instances/monthly-budget/resume";
+};
+
+export type ResumeGlobalMonthlyBudgetErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Request failed
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type ResumeGlobalMonthlyBudgetError =
+  ResumeGlobalMonthlyBudgetErrors[keyof ResumeGlobalMonthlyBudgetErrors];
+
+export type ResumeGlobalMonthlyBudgetResponses = {
+  /**
+   * Global monthly budget
+   */
+  200: GlobalMonthlyBudgetResponse;
+};
+
+export type ResumeGlobalMonthlyBudgetResponse =
+  ResumeGlobalMonthlyBudgetResponses[keyof ResumeGlobalMonthlyBudgetResponses];
+
 export type ListAgentInstanceQuietCheckInsData = {
   body?: never;
   path?: never;
@@ -19904,6 +20391,211 @@ export type UpdateAgentInstanceResponses = {
 export type UpdateAgentInstanceResponse =
   UpdateAgentInstanceResponses[keyof UpdateAgentInstanceResponses];
 
+export type RemoveAgentInstanceAlwaysAskData = {
+  /**
+   * JSON request body
+   */
+  body: AgentInstanceAlwaysAskRequest;
+  path: {
+    /**
+     * Instance ID
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agent-instances/{id}/always-ask";
+};
+
+export type RemoveAgentInstanceAlwaysAskErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Request failed
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type RemoveAgentInstanceAlwaysAskError =
+  RemoveAgentInstanceAlwaysAskErrors[keyof RemoveAgentInstanceAlwaysAskErrors];
+
+export type RemoveAgentInstanceAlwaysAskResponses = {
+  /**
+   * Current rule subjects
+   */
+  200: AgentInstanceAlwaysAskResponse;
+};
+
+export type RemoveAgentInstanceAlwaysAskResponse =
+  RemoveAgentInstanceAlwaysAskResponses[keyof RemoveAgentInstanceAlwaysAskResponses];
+
+export type ListAgentInstanceAlwaysAskData = {
+  body?: never;
+  path: {
+    /**
+     * Instance ID
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/agent-instances/{id}/always-ask";
+};
+
+export type ListAgentInstanceAlwaysAskErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Request failed
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type ListAgentInstanceAlwaysAskError =
+  ListAgentInstanceAlwaysAskErrors[keyof ListAgentInstanceAlwaysAskErrors];
+
+export type ListAgentInstanceAlwaysAskResponses = {
+  /**
+   * Current rule subjects
+   */
+  200: AgentInstanceAlwaysAskResponse;
+};
+
+export type ListAgentInstanceAlwaysAskResponse =
+  ListAgentInstanceAlwaysAskResponses[keyof ListAgentInstanceAlwaysAskResponses];
+
+export type AddAgentInstanceAlwaysAskData = {
+  /**
+   * JSON request body
+   */
+  body: AgentInstanceAlwaysAskRequest;
+  path: {
+    /**
+     * Instance ID
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agent-instances/{id}/always-ask";
+};
+
+export type AddAgentInstanceAlwaysAskErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Request failed
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type AddAgentInstanceAlwaysAskError =
+  AddAgentInstanceAlwaysAskErrors[keyof AddAgentInstanceAlwaysAskErrors];
+
+export type AddAgentInstanceAlwaysAskResponses = {
+  /**
+   * Current rule subjects
+   */
+  200: AgentInstanceAlwaysAskResponse;
+};
+
+export type AddAgentInstanceAlwaysAskResponse =
+  AddAgentInstanceAlwaysAskResponses[keyof AddAgentInstanceAlwaysAskResponses];
+
 export type GetAgentInstanceAwayData = {
   body?: never;
   path: {
@@ -19974,7 +20666,10 @@ export type GetAgentInstanceAwayResponse =
   GetAgentInstanceAwayResponses[keyof GetAgentInstanceAwayResponses];
 
 export type MarkAgentInstanceSeenData = {
-  body?: never;
+  /**
+   * JSON request body
+   */
+  body?: AgentInstanceSeenRequest;
   path: {
     /**
      * Instance ID
@@ -20214,6 +20909,91 @@ export type ListAgentInstanceCheckInsResponses = {
 export type ListAgentInstanceCheckInsResponse =
   ListAgentInstanceCheckInsResponses[keyof ListAgentInstanceCheckInsResponses];
 
+export type ListAgentInstanceDecisionsData = {
+  body?: never;
+  path: {
+    /**
+     * Instance ID
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Earliest RFC3339 timestamp
+     */
+    since?: string;
+    /**
+     * Next page cursor
+     */
+    cursor?: string;
+    /**
+     * Show only actions that ran without an operator decision
+     */
+    without_question?: boolean;
+    /**
+     * Page size from 1 to 100
+     */
+    limit?: number;
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/agent-instances/{id}/decisions";
+};
+
+export type ListAgentInstanceDecisionsErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Request failed
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type ListAgentInstanceDecisionsError =
+  ListAgentInstanceDecisionsErrors[keyof ListAgentInstanceDecisionsErrors];
+
+export type ListAgentInstanceDecisionsResponses = {
+  /**
+   * Action decisions
+   */
+  200: AgentInstanceDecisionsResponse;
+};
+
+export type ListAgentInstanceDecisionsResponse =
+  ListAgentInstanceDecisionsResponses[keyof ListAgentInstanceDecisionsResponses];
+
 export type EnsureAgentInstanceMainData = {
   body?: never;
   path: {
@@ -20278,6 +21058,219 @@ export type EnsureAgentInstanceMainResponses = {
 
 export type EnsureAgentInstanceMainResponse =
   EnsureAgentInstanceMainResponses[keyof EnsureAgentInstanceMainResponses];
+
+export type ListAgentInstanceFollowUpsData = {
+  body?: never;
+  path: {
+    /**
+     * Instance ID
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Filter by open, snoozed, done or dismissed
+     */
+    state?: string;
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/agent-instances/{id}/follow-ups";
+};
+
+export type ListAgentInstanceFollowUpsErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Request failed
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type ListAgentInstanceFollowUpsError =
+  ListAgentInstanceFollowUpsErrors[keyof ListAgentInstanceFollowUpsErrors];
+
+export type ListAgentInstanceFollowUpsResponses = {
+  /**
+   * Follow-ups
+   */
+  200: FollowUpsResponse;
+};
+
+export type ListAgentInstanceFollowUpsResponse =
+  ListAgentInstanceFollowUpsResponses[keyof ListAgentInstanceFollowUpsResponses];
+
+export type AddAgentInstanceFollowUpData = {
+  /**
+   * JSON request body
+   */
+  body: AddFollowUpRequest;
+  path: {
+    /**
+     * Instance ID
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agent-instances/{id}/follow-ups";
+};
+
+export type AddAgentInstanceFollowUpErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Request failed
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type AddAgentInstanceFollowUpError =
+  AddAgentInstanceFollowUpErrors[keyof AddAgentInstanceFollowUpErrors];
+
+export type AddAgentInstanceFollowUpResponses = {
+  /**
+   * Created
+   */
+  201: FollowUpResponse;
+};
+
+export type AddAgentInstanceFollowUpResponse =
+  AddAgentInstanceFollowUpResponses[keyof AddAgentInstanceFollowUpResponses];
+
+export type UpdateAgentInstanceFollowUpData = {
+  /**
+   * JSON request body
+   */
+  body: UpdateFollowUpRequest;
+  path: {
+    /**
+     * Instance ID or @owner to resolve the instance from the follow-up
+     */
+    id: string;
+    /**
+     * Follow-up ID
+     */
+    follow_up_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agent-instances/{id}/follow-ups/{follow_up_id}";
+};
+
+export type UpdateAgentInstanceFollowUpErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Request failed
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type UpdateAgentInstanceFollowUpError =
+  UpdateAgentInstanceFollowUpErrors[keyof UpdateAgentInstanceFollowUpErrors];
+
+export type UpdateAgentInstanceFollowUpResponses = {
+  /**
+   * Updated
+   */
+  200: FollowUpResponse;
+};
+
+export type UpdateAgentInstanceFollowUpResponse =
+  UpdateAgentInstanceFollowUpResponses[keyof UpdateAgentInstanceFollowUpResponses];
 
 export type GetAgentInstanceOccurrenceData = {
   body?: never;
@@ -20352,6 +21345,159 @@ export type GetAgentInstanceOccurrenceResponses = {
 export type GetAgentInstanceOccurrenceResponse =
   GetAgentInstanceOccurrenceResponses[keyof GetAgentInstanceOccurrenceResponses];
 
+export type ListAgentInstanceOperationsData = {
+  body?: never;
+  path: {
+    /**
+     * Instance ID. Phones can use @all with state=uncertain for the default profile.
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Operation state
+     */
+    state?: string;
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/agent-instances/{id}/operations";
+};
+
+export type ListAgentInstanceOperationsErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Caller identity is missing or stale
+   */
+  401: ErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Request failed
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type ListAgentInstanceOperationsError =
+  ListAgentInstanceOperationsErrors[keyof ListAgentInstanceOperationsErrors];
+
+export type ListAgentInstanceOperationsResponses = {
+  /**
+   * External actions
+   */
+  200: AgentInstanceOperationsResponse;
+};
+
+export type ListAgentInstanceOperationsResponse =
+  ListAgentInstanceOperationsResponses[keyof ListAgentInstanceOperationsResponses];
+
+export type ResolveAgentInstanceOperationData = {
+  /**
+   * JSON request body
+   */
+  body: ResolveOperationRequest;
+  path: {
+    /**
+     * Instance ID or @operation to use the recorded owner
+     */
+    id: string;
+    /**
+     * Operation ID
+     */
+    operation_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agent-instances/{id}/operations/{operation_id}/resolve";
+};
+
+export type ResolveAgentInstanceOperationErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Caller identity is missing or stale
+   */
+  401: ErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Request failed
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type ResolveAgentInstanceOperationError =
+  ResolveAgentInstanceOperationErrors[keyof ResolveAgentInstanceOperationErrors];
+
+export type ResolveAgentInstanceOperationResponses = {
+  /**
+   * Resolved action
+   */
+  200: ExternalOperation;
+};
+
+export type ResolveAgentInstanceOperationResponse =
+  ResolveAgentInstanceOperationResponses[keyof ResolveAgentInstanceOperationResponses];
+
 export type PauseAgentInstanceData = {
   body?: never;
   path: {
@@ -20415,6 +21561,144 @@ export type PauseAgentInstanceResponses = {
 
 export type PauseAgentInstanceResponse =
   PauseAgentInstanceResponses[keyof PauseAgentInstanceResponses];
+
+export type ListAgentInstanceProposalKindsData = {
+  body?: never;
+  path: {
+    /**
+     * Instance ID
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/agent-instances/{id}/proposal-kinds";
+};
+
+export type ListAgentInstanceProposalKindsErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Request failed
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type ListAgentInstanceProposalKindsError =
+  ListAgentInstanceProposalKindsErrors[keyof ListAgentInstanceProposalKindsErrors];
+
+export type ListAgentInstanceProposalKindsResponses = {
+  /**
+   * Proposal kinds
+   */
+  200: AgentInstanceProposalKindsResponse;
+};
+
+export type ListAgentInstanceProposalKindsResponse =
+  ListAgentInstanceProposalKindsResponses[keyof ListAgentInstanceProposalKindsResponses];
+
+export type ReleaseAgentInstanceProposalKindData = {
+  body?: never;
+  path: {
+    /**
+     * Instance ID
+     */
+    id: string;
+    /**
+     * Proposal kind
+     */
+    kind: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agent-instances/{id}/proposal-kinds/{kind}/release";
+};
+
+export type ReleaseAgentInstanceProposalKindErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Request failed
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type ReleaseAgentInstanceProposalKindError =
+  ReleaseAgentInstanceProposalKindErrors[keyof ReleaseAgentInstanceProposalKindErrors];
+
+export type ReleaseAgentInstanceProposalKindResponses = {
+  /**
+   * Proposal kinds
+   */
+  200: AgentInstanceProposalKindsResponse;
+};
+
+export type ReleaseAgentInstanceProposalKindResponse =
+  ReleaseAgentInstanceProposalKindResponses[keyof ReleaseAgentInstanceProposalKindResponses];
 
 export type ListAgentInstanceReportsData = {
   body?: never;
@@ -20848,6 +22132,147 @@ export type ResumeAgentInstanceResponses = {
 
 export type ResumeAgentInstanceResponse =
   ResumeAgentInstanceResponses[keyof ResumeAgentInstanceResponses];
+
+export type ListAgentInstanceSuspiciousContentData = {
+  body?: never;
+  path: {
+    /**
+     * Instance ID
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/agent-instances/{id}/suspicious-content";
+};
+
+export type ListAgentInstanceSuspiciousContentErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Request failed
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type ListAgentInstanceSuspiciousContentError =
+  ListAgentInstanceSuspiciousContentErrors[keyof ListAgentInstanceSuspiciousContentErrors];
+
+export type ListAgentInstanceSuspiciousContentResponses = {
+  /**
+   * Held items
+   */
+  200: SuspiciousContentListResponse;
+};
+
+export type ListAgentInstanceSuspiciousContentResponse =
+  ListAgentInstanceSuspiciousContentResponses[keyof ListAgentInstanceSuspiciousContentResponses];
+
+export type ReleaseAgentInstanceSuspiciousContentData = {
+  /**
+   * JSON request body
+   */
+  body: SuspiciousContentReleaseRequest;
+  path: {
+    /**
+     * Instance ID
+     */
+    id: string;
+    /**
+     * Held item ID
+     */
+    item_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agent-instances/{id}/suspicious-content/{item_id}/release";
+};
+
+export type ReleaseAgentInstanceSuspiciousContentErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Only the operator can decide (person_only).
+   */
+  403: ErrorPayload;
+  /**
+   * The instance or item does not exist (suspicious_content_not_found).
+   */
+  404: ErrorPayload;
+  /**
+   * The item is no longer on hold (suspicious_content_conflict).
+   */
+  409: ErrorPayload;
+  /**
+   * Specify release or dismiss (invalid_content_decision).
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type ReleaseAgentInstanceSuspiciousContentError =
+  ReleaseAgentInstanceSuspiciousContentErrors[keyof ReleaseAgentInstanceSuspiciousContentErrors];
+
+export type ReleaseAgentInstanceSuspiciousContentResponses = {
+  /**
+   * Updated item
+   */
+  200: SuspiciousContentReleaseResponse;
+};
+
+export type ReleaseAgentInstanceSuspiciousContentResponse =
+  ReleaseAgentInstanceSuspiciousContentResponses[keyof ReleaseAgentInstanceSuspiciousContentResponses];
 
 export type UnarchiveAgentInstanceData = {
   body?: never;
@@ -23350,6 +24775,75 @@ export type PutAgentMemoryResponses = {
 
 export type PutAgentMemoryResponse = PutAgentMemoryResponses[keyof PutAgentMemoryResponses];
 
+export type GetAgentMemoryArchiveData = {
+  body?: never;
+  path: {
+    /**
+     * Agent name
+     */
+    name: string;
+  };
+  query?: {
+    /**
+     * Workspace selecting the agent definition
+     */
+    workspace?: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agents/{name}/memory/archive";
+};
+
+export type GetAgentMemoryArchiveErrors = {
+  /**
+   * Invalid request or profile selection
+   */
+  400: ErrorPayload;
+  /**
+   * Caller identity is missing or stale
+   */
+  401: ErrorPayload;
+  /**
+   * Caller cannot access this agent memory
+   */
+  403: ErrorPayload;
+  /**
+   * Agent, workspace or revision not found
+   */
+  404: ErrorPayload;
+  /**
+   * agent_memory_conflict: reload the current digest
+   */
+  409: ErrorPayload;
+  /**
+   * agent_not_always_on, agent_memory_entry_too_large, agent_memory_budget_exceeded or invalid input
+   */
+  422: ErrorPayload;
+  /**
+   * Memory persistence failed
+   */
+  500: ErrorPayload;
+  /**
+   * Memory service unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type GetAgentMemoryArchiveError =
+  GetAgentMemoryArchiveErrors[keyof GetAgentMemoryArchiveErrors];
+
+export type GetAgentMemoryArchiveResponses = {
+  /**
+   * OK
+   */
+  200: AgentMemoryDocument;
+};
+
+export type GetAgentMemoryArchiveResponse =
+  GetAgentMemoryArchiveResponses[keyof GetAgentMemoryArchiveResponses];
+
 export type RemoveAgentMemoryData = {
   /**
    * JSON request body
@@ -23561,6 +25055,155 @@ export type AddAgentMemoryResponses = {
 };
 
 export type AddAgentMemoryResponse = AddAgentMemoryResponses[keyof AddAgentMemoryResponses];
+
+export type ForgetAgentMemoryEntryData = {
+  body?: never;
+  path: {
+    /**
+     * Agent name
+     */
+    name: string;
+    /**
+     * Digest of the current or archived note
+     */
+    entry_digest: string;
+  };
+  query?: {
+    /**
+     * Workspace selecting the agent definition
+     */
+    workspace?: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agents/{name}/memory/entries/{entry_digest}";
+};
+
+export type ForgetAgentMemoryEntryErrors = {
+  /**
+   * Invalid request or profile selection
+   */
+  400: ErrorPayload;
+  /**
+   * Caller identity is missing or stale
+   */
+  401: ErrorPayload;
+  /**
+   * Caller cannot access this agent memory
+   */
+  403: ErrorPayload;
+  /**
+   * Agent, workspace or revision not found
+   */
+  404: ErrorPayload;
+  /**
+   * agent_memory_conflict: reload the current digest
+   */
+  409: ErrorPayload;
+  /**
+   * agent_not_always_on, agent_memory_entry_too_large, agent_memory_budget_exceeded or invalid input
+   */
+  422: ErrorPayload;
+  /**
+   * Memory persistence failed
+   */
+  500: ErrorPayload;
+  /**
+   * Memory service unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ForgetAgentMemoryEntryError =
+  ForgetAgentMemoryEntryErrors[keyof ForgetAgentMemoryEntryErrors];
+
+export type ForgetAgentMemoryEntryResponses = {
+  /**
+   * OK
+   */
+  200: AgentMemoryDocument;
+};
+
+export type ForgetAgentMemoryEntryResponse =
+  ForgetAgentMemoryEntryResponses[keyof ForgetAgentMemoryEntryResponses];
+
+export type EditAgentMemoryEntryData = {
+  /**
+   * JSON request body
+   */
+  body: AgentMemoryEditRequest;
+  path: {
+    /**
+     * Agent name
+     */
+    name: string;
+    /**
+     * Digest of the current or archived note
+     */
+    entry_digest: string;
+  };
+  query?: {
+    /**
+     * Workspace selecting the agent definition
+     */
+    workspace?: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agents/{name}/memory/entries/{entry_digest}";
+};
+
+export type EditAgentMemoryEntryErrors = {
+  /**
+   * Invalid request or profile selection
+   */
+  400: ErrorPayload;
+  /**
+   * Caller identity is missing or stale
+   */
+  401: ErrorPayload;
+  /**
+   * Caller cannot access this agent memory
+   */
+  403: ErrorPayload;
+  /**
+   * Agent, workspace or revision not found
+   */
+  404: ErrorPayload;
+  /**
+   * agent_memory_conflict: reload the current digest
+   */
+  409: ErrorPayload;
+  /**
+   * agent_not_always_on, agent_memory_entry_too_large, agent_memory_budget_exceeded or invalid input
+   */
+  422: ErrorPayload;
+  /**
+   * Memory persistence failed
+   */
+  500: ErrorPayload;
+  /**
+   * Memory service unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type EditAgentMemoryEntryError =
+  EditAgentMemoryEntryErrors[keyof EditAgentMemoryEntryErrors];
+
+export type EditAgentMemoryEntryResponses = {
+  /**
+   * OK
+   */
+  200: AgentMemoryDocument;
+};
+
+export type EditAgentMemoryEntryResponse =
+  EditAgentMemoryEntryResponses[keyof EditAgentMemoryEntryResponses];
 
 export type ListAgentMemoryHistoryData = {
   body?: never;
@@ -25049,6 +26692,10 @@ export type ListAutomationTriggersData = {
      * Filter by target kind; task matches no trigger
      */
     target?: "agent" | "loop" | "task" | "agent_instance";
+    /**
+     * Filter by exact agent name
+     */
+    agent_name?: string;
     /**
      * Filter by enabled state
      */
@@ -31897,6 +33544,7 @@ export type GetHookCatalogData = {
       | "agent.heartbeat.wake.after"
       | "session.health.update.after"
       | "turn.start"
+      | "turn.delivery_checked"
       | "turn.end"
       | "message.start"
       | "message.delta"
@@ -31905,6 +33553,10 @@ export type GetHookCatalogData = {
       | "tool.post_call"
       | "tool.post_error"
       | "permission.request"
+      | "approval.held"
+      | "operation.uncertain"
+      | "approval.executed"
+      | "permission.reviewed"
       | "permission.resolved"
       | "permission.denied"
       | "credential.requested"
@@ -31967,7 +33619,9 @@ export type GetHookCatalogData = {
       | "loop.execution.lease_recovered"
       | "loop.execution.released"
       | "loop.execution.completed"
-      | "loop.execution.failed";
+      | "loop.execution.failed"
+      | "agent.instance.follow_up.changed"
+      | "agent.instance.content.held";
     /**
      * Hook source
      */
@@ -41408,6 +43062,86 @@ export type GetSettingsRestartStatusResponses = {
 export type GetSettingsRestartStatusResponse =
   GetSettingsRestartStatusResponses[keyof GetSettingsRestartStatusResponses];
 
+export type GetSettingsAlwaysOnData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/settings/always-on";
+};
+
+export type GetSettingsAlwaysOnErrors = {
+  /**
+   * Invalid settings scope
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Conflicting settings change
+   */
+  409: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+};
+
+export type GetSettingsAlwaysOnError = GetSettingsAlwaysOnErrors[keyof GetSettingsAlwaysOnErrors];
+
+export type GetSettingsAlwaysOnResponses = {
+  /**
+   * OK
+   */
+  200: SettingsAlwaysOnResponse;
+};
+
+export type GetSettingsAlwaysOnResponse =
+  GetSettingsAlwaysOnResponses[keyof GetSettingsAlwaysOnResponses];
+
+export type UpdateSettingsAlwaysOnData = {
+  /**
+   * JSON request body
+   */
+  body: UpdateSettingsAlwaysOnRequest;
+  path?: never;
+  query?: never;
+  url: "/api/settings/always-on";
+};
+
+export type UpdateSettingsAlwaysOnErrors = {
+  /**
+   * Invalid settings payload
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Conflicting settings change
+   */
+  409: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+};
+
+export type UpdateSettingsAlwaysOnError =
+  UpdateSettingsAlwaysOnErrors[keyof UpdateSettingsAlwaysOnErrors];
+
+export type UpdateSettingsAlwaysOnResponses = {
+  /**
+   * OK
+   */
+  200: SettingsApplyResponse;
+};
+
+export type UpdateSettingsAlwaysOnResponse =
+  UpdateSettingsAlwaysOnResponses[keyof UpdateSettingsAlwaysOnResponses];
+
 export type ListSettingsApplyRecordsData = {
   body?: never;
   path?: never;
@@ -43577,6 +45311,10 @@ export type ReloadSettingsErrors = {
    */
   400: ErrorPayload;
   /**
+   * Only the operator can reload settings.
+   */
+  403: ErrorPayload;
+  /**
    * Conflicting settings change
    */
   409: ErrorPayload;
@@ -45090,6 +46828,62 @@ export type ListToolsResponses = {
 
 export type ListToolsResponse = ListToolsResponses[keyof ListToolsResponses];
 
+export type ListPendingToolApprovalsData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Profile that owns the approvals
+     */
+    profile?: string;
+    /**
+     * Agent instance ID
+     */
+    instance_id?: string;
+    /**
+     * Session ID
+     */
+    session_id?: string;
+    /**
+     * Approval state. The default is pending. Use all for every state.
+     */
+    state?: string;
+  };
+  url: "/api/tools/approvals";
+};
+
+export type ListPendingToolApprovalsErrors = {
+  /**
+   * Invalid request
+   */
+  400: CmdPaletteError;
+  /**
+   * Caller identity is missing or stale
+   */
+  401: ErrorPayload;
+  /**
+   * The caller cannot access approvals in this profile
+   */
+  403: ErrorPayload;
+  /**
+   * Tool approval unavailable
+   */
+  503: CmdPaletteError;
+};
+
+export type ListPendingToolApprovalsError =
+  ListPendingToolApprovalsErrors[keyof ListPendingToolApprovalsErrors];
+
+export type ListPendingToolApprovalsResponses = {
+  /**
+   * Held actions
+   */
+  200: ToolApprovalListResponse;
+};
+
+export type ListPendingToolApprovalsResponse =
+  ListPendingToolApprovalsResponses[keyof ListPendingToolApprovalsResponses];
+
 export type GetPendingToolApprovalData = {
   body?: never;
   path: {
@@ -45109,9 +46903,21 @@ export type GetPendingToolApprovalData = {
 
 export type GetPendingToolApprovalErrors = {
   /**
+   * Caller identity is missing or stale
+   */
+  401: ErrorPayload;
+  /**
+   * The caller cannot access approvals in this profile
+   */
+  403: ErrorPayload;
+  /**
    * Approval not found
    */
   404: CmdPaletteError;
+  /**
+   * The approved action no longer meets the current rules
+   */
+  409: CmdPaletteError;
   /**
    * Tool approval unavailable
    */
@@ -45149,6 +46955,14 @@ export type CancelPendingToolApprovalData = {
 };
 
 export type CancelPendingToolApprovalErrors = {
+  /**
+   * Caller identity is missing or stale
+   */
+  401: ErrorPayload;
+  /**
+   * The caller cannot access approvals in this profile
+   */
+  403: ErrorPayload;
   /**
    * Approval not found
    */
@@ -45198,19 +47012,23 @@ export type ResolvePendingToolApprovalData = {
 
 export type ResolvePendingToolApprovalErrors = {
   /**
-   * Invalid request
+   * The request is invalid. The fields map identifies any declared field with an invalid edit.
    */
   400: CmdPaletteError;
   /**
-   * Local operator surface required
+   * Caller identity is missing or stale
    */
-  403: ErrorPayload;
+  401: ErrorPayload;
+  /**
+   * Only the operator can approve a request. A held action returns person_only in the error field.
+   */
+  403: ErrorPayload | CmdPaletteError;
   /**
    * Approval not found
    */
   404: CmdPaletteError;
   /**
-   * Approval already terminal
+   * The approval is final or the action no longer meets the current rules.
    */
   409: CmdPaletteError;
   /**
@@ -46946,7 +48764,10 @@ export type ListAutomationSuggestionsResponse =
   ListAutomationSuggestionsResponses[keyof ListAutomationSuggestionsResponses];
 
 export type AcceptAutomationSuggestionData = {
-  body?: never;
+  /**
+   * JSON request body
+   */
+  body?: AutomationSuggestionAcceptRequest;
   path: {
     /**
      * Workspace id
@@ -46966,6 +48787,10 @@ export type AcceptAutomationSuggestionErrors = {
    * Invalid suggested Job
    */
   400: ErrorPayload;
+  /**
+   * Only a person can accept a routine or edit a suggestion
+   */
+  403: ErrorPayload;
   /**
    * Workspace or automation suggestion not found
    */
@@ -50917,6 +52742,7 @@ export type GetHookRunsData = {
       | "agent.heartbeat.wake.after"
       | "session.health.update.after"
       | "turn.start"
+      | "turn.delivery_checked"
       | "turn.end"
       | "message.start"
       | "message.delta"
@@ -50925,6 +52751,10 @@ export type GetHookRunsData = {
       | "tool.post_call"
       | "tool.post_error"
       | "permission.request"
+      | "approval.held"
+      | "operation.uncertain"
+      | "approval.executed"
+      | "permission.reviewed"
       | "permission.resolved"
       | "permission.denied"
       | "credential.requested"
@@ -50987,7 +52817,9 @@ export type GetHookRunsData = {
       | "loop.execution.lease_recovered"
       | "loop.execution.released"
       | "loop.execution.completed"
-      | "loop.execution.failed";
+      | "loop.execution.failed"
+      | "agent.instance.follow_up.changed"
+      | "agent.instance.content.held";
     /**
      * Hook execution outcome
      */

@@ -15,6 +15,7 @@ const (
 	descriptorKeywordResume      = "resume"
 	descriptorKeywordArchive     = "archive"
 	descriptorKeywordAgents      = "agents"
+	descriptorKeywordInstances   = "instances"
 	descriptorKeywordCreate      = "create"
 	descriptorKeywordDiagnostics = "diagnostics"
 	descriptorKeywordAudit       = "audit"

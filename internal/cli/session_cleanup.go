@@ -325,7 +325,9 @@ func sessionCleanupRunRows(run contract.SessionHistoryCleanupRun) []keyValue {
 }
 
 func sessionCleanupRunFields() []string {
-	return []string{"id", appTokenStateFlag, "done", listTotalField, cliDeletedKey, cliSkippedKey, "failed_threads"}
+	return []string{
+		"id", appTokenStateFlag, cliDoneKey, listTotalField, cliDeletedKey, cliSkippedKey, "failed_threads",
+	}
 }
 
 func sessionCleanupRunValues(run contract.SessionHistoryCleanupRun) []string {

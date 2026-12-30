@@ -41,8 +41,8 @@ export function useSettingsApplyRecords(filter: SettingsApplyRecordsFilter = {})
   return useWindowQuery(settingsApplyRecordsOptions(filter));
 }
 
-export function useRolesStatus() {
-  return useWindowQuery(settingsRolesStatusOptions());
+export function useRolesStatus(workspace?: string, enabled = true) {
+  return useWindowQuery({ ...settingsRolesStatusOptions(workspace), enabled });
 }
 
 export function useSettingsRoles() {

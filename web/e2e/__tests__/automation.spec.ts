@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
-import type { AutomationJob, AutomationSuggestion } from "@/systems/automation";
+import type { AutomationJob, AutomationRun, AutomationSuggestion } from "@/systems/automation";
 import { automationOperatorSelectors, sessionWindowSelectors } from "../fixtures/selectors";
 import {
   browserAutomationOperatorFlowScenario,
@@ -292,5 +292,119 @@ test("operator manages workspace suggestions and inspects a real automation run 
     );
 
     await browserArtifacts.captureScreenshot("automation-linked-session", appPage);
+  });
+});
+
+test.describe("Always-on schedules", () => {
+  const agent = "retry-reporter";
+
+  test.use({
+    runtimeOptions: {
+      seed: {
+        mockAgents: [
+          {
+            fixturePath: path.join(
+              path.dirname(automationTaskFixture),
+              "browser_session_messages_fixture.json"
+            ),
+            fixtureAgent: "session-message-reporter",
+            agentName: agent,
+            kind: "always_on",
+          },
+        ],
+      },
+    },
+  });
+
+  test("E2E-002: run an instruction now and read its outcome in the companion", async ({
+    appPage,
+    runtime,
+    browserArtifacts,
+  }) => {
+    await ensureProjectWorkspace(appPage, runtime);
+    await completeOnboardingIfPrompted(appPage);
+    const workspace =
+      runtime.seeded.workspace ??
+      (runtime.paths && (await runtime.resolveWorkspace(runtime.paths.workspaceDir)));
+    if (!workspace) throw new Error("The retry reporter needs a project.");
+    const { instance } = await runtime.requestJSON<{ instance: { main_session_id: string } }>(
+      "/api/agent-instances",
+      { method: "POST", body: JSON.stringify({ agent, workspace: workspace.id }) }
+    );
+    expect(instance.main_session_id).toBeTruthy();
+
+    const name = "Retry test report";
+    const prompt = "Report the results of the latest retry test suite.";
+    const job = await test.step("Create a schedule that does the work", async () => {
+      await appPage.goto(runtime.url(`/agents/${agent}`));
+      await appPage.getByTestId("agent-setup-check-ins").click();
+      const editor = appWindow(appPage, "agents");
+      await expect(editor.getByRole("heading", { name: "No schedules yet" })).toBeVisible();
+      await editor.getByRole("button", { name: "Add schedule", exact: true }).click();
+      const modal = appPage.getByTestId("check-in-schedule-modal");
+      await modal.getByLabel("Name", { exact: true }).fill(name);
+      await modal.getByRole("button", { name: "Every", exact: true }).click();
+      await expect(modal.getByRole("radio", { name: /Do the work/ })).toBeChecked();
+      await modal.getByLabel("Instruction", { exact: true }).fill(prompt);
+      await modal.getByRole("switch", { name: "Respect quiet hours" }).click();
+      const created = appPage.waitForResponse(
+        response =>
+          response.request().method() === "POST" &&
+          new URL(response.url()).pathname === "/api/automation/jobs"
+      );
+      await modal.getByRole("button", { name: "Save schedule" }).click();
+      const response = await created;
+      expect(response.ok()).toBeTruthy();
+      const { job } = (await response.json()) as { job: AutomationJob };
+      expect(job).toMatchObject({
+        agent_name: agent,
+        authored_by: "operator",
+        delivery_mode: "act",
+        name,
+        prompt,
+        respect_quiet_window: false,
+        target_kind: "agent_instance",
+        workspace_id: workspace.id,
+      });
+      await expect(appPage.getByTestId(`check-in-schedule-row-${job.id}`)).toContainText(name);
+      return job;
+    });
+
+    await test.step("Run the job once in the existing main session", async () => {
+      await appPage.goto(runtime.url(`/automations/jobs/${job.id}`));
+      const jobs = automationOperatorSelectors(appWindow(appPage, "automations"), appPage);
+      await jobs.detailRunNow.click();
+      const history = () =>
+        runtime.requestJSON<{ runs: AutomationRun[] }>(
+          `/api/automation/jobs/${encodeURIComponent(job.id)}/runs`
+        );
+      await expect
+        .poll(async () => (await history()).runs)
+        .toMatchObject([{ session_id: instance.main_session_id, status: "completed" }]);
+      const { runs } = await history();
+      const [run] = runs;
+      if (!run) throw new Error("The completed run has no history entry.");
+      await expect(jobs.run(run.id)).toContainText(/completed/i);
+      await jobs.run(run.id).click();
+      await expect(jobs.runOpenLink(run.id)).toHaveAttribute(
+        "href",
+        automationSessionPath(instance.main_session_id)
+      );
+      await jobs.runOpenLink(run.id).click();
+    });
+
+    await test.step("Read the report and the last run in the companion", async () => {
+      const win = sessionWindow(appPage, instance.main_session_id);
+      await expect(sessionWindowSelectors(win).chatView).toContainText(
+        "All 12 retry tests passed."
+      );
+      await win.getByTestId("session-actions-trigger").click();
+      await appPage.getByTestId("session-companion-toggle").click();
+      const panel = appPage.getByTestId("always-on-companion-panel");
+      const row = panel.getByTestId(`companion-job-${job.id}`);
+      await expect(row).toContainText(name);
+      await expect(row.getByText("Last run completed")).toBeVisible();
+      await browserArtifacts.captureScreenshot("automation-act-companion", appPage);
+    });
   });
 });

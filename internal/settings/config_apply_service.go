@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -151,6 +152,15 @@ func (s *service) ApplyCollectionDelete(
 	)
 }
 
+type reloadPathKey struct{}
+
+// WithReloadPath limits a native config write to its named key or table.
+func WithReloadPath(ctx context.Context, path string) context.Context {
+	return context.WithValue(ctx, reloadPathKey{}, path)
+}
+
+var ErrOtherLiveChanges = errors.New("settings: other live changes require an operator reload")
+
 // Reload reconciles desired config.toml with the daemon active generation.
 func (s *service) Reload(ctx context.Context) (ApplyResult, error) {
 	s.applyMu.Lock()
@@ -171,6 +181,15 @@ func (s *service) Reload(ctx context.Context) (ApplyResult, error) {
 	projection, err := projectActiveConfig(&state, desiredHash, &desiredConfig)
 	if err != nil {
 		return ApplyResult{}, err
+	}
+	// Check the same snapshot that we apply under applyMu. A separate preflight
+	// could miss edits between the path check and the reload.
+	if path, limited := ctx.Value(reloadPathKey{}).(string); limited {
+		for _, changed := range projection.applied {
+			if changed != path && !strings.HasPrefix(changed, path+".") {
+				return ApplyResult{}, ErrOtherLiveChanges
+			}
+		}
 	}
 	configLifecycle := lifecycle.RestartRequired
 	if len(projection.applied) > 0 || len(projection.pending) == 0 {

@@ -17,6 +17,9 @@ import (
 func (options agentInstanceOptions) updateBudget(
 	cmd *cobra.Command, base any, id string,
 ) error {
+	if monthlyBudgetRequested(cmd) {
+		return options.updateMonthlyBudget(cmd, base, id)
+	}
 	setTokens, setUSD := cmd.Flags().Changed("tokens"), cmd.Flags().Changed("usd")
 	if options.clearBudget && (setTokens || setUSD) {
 		return cliErrorf("cli: cannot combine --clear with --tokens or --usd")
@@ -30,29 +33,19 @@ func (options agentInstanceOptions) updateBudget(
 	}
 	var input contract.AgentInstanceDailyBudgetInput
 	if !options.clearBudget {
-		if setTokens {
-			value := strings.TrimSpace(options.budgetTokens)
-			if strings.EqualFold(value, "off") {
-				input.Tokens = nil
-			} else {
-				limit, err := strconv.ParseInt(value, 10, 64)
-				if err != nil || limit < 0 {
-					return cliErrorf("cli: --tokens must be a non-negative integer or 'off'")
-				}
-				input.Tokens = &limit
+		if value := strings.TrimSpace(options.budgetTokens); !strings.EqualFold(value, cliOffValue) {
+			limit, err := strconv.ParseInt(value, 10, 64)
+			if err != nil || limit < 0 {
+				return cliErrorf("cli: --tokens must be a non-negative integer or 'off'")
 			}
+			input.Tokens = &limit
 		}
-		if setUSD {
-			value := strings.TrimSpace(options.budgetUSD)
-			if strings.EqualFold(value, "off") {
-				input.USD = nil
-			} else {
-				limit, err := strconv.ParseFloat(value, 64)
-				if err != nil || limit < 0 || math.IsNaN(limit) || math.IsInf(limit, 0) {
-					return cliErrorf("cli: invalid USD cap; use a finite non-negative number or 'off'")
-				}
-				input.USD = &limit
+		if value := strings.TrimSpace(options.budgetUSD); !strings.EqualFold(value, cliOffValue) {
+			limit, err := strconv.ParseFloat(value, 64)
+			if err != nil || limit < 0 || math.IsNaN(limit) || math.IsInf(limit, 0) {
+				return cliErrorf("cli: invalid USD cap; use a finite non-negative number or 'off'")
 			}
+			input.USD = &limit
 		}
 	}
 	result, err := budgetClient.SetAgentInstanceDailyBudget(cmd.Context(), id, input)

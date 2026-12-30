@@ -2,7 +2,13 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 
 import { attachPicture, chooseTheme, mapInStyle } from "../fixtures/fleet-map";
-import { appWindow, ensureAppWindow, openAppWindow } from "../fixtures/os-navigation";
+import {
+  appWindow,
+  ensureAppWindow,
+  openAppWindow,
+  sessionWindow,
+} from "../fixtures/os-navigation";
+import type { BrowserRuntime } from "../fixtures/runtime";
 import { sessionLifecycleSelectors } from "../fixtures/selectors";
 import type { Locator, Page } from "@playwright/test";
 
@@ -294,7 +300,10 @@ async function createAlwaysOnAgent(
   {
     level,
     look,
-  }: { level?: "approve-all"; look?: { pick: () => Promise<void>; saved: object } } = {}
+  }: {
+    level?: "approve-all" | "approve-edits";
+    look?: { pick: () => Promise<void>; saved: object };
+  } = {}
 ) {
   await appPage.goto(runtime.url("/agents"), { waitUntil: "domcontentloaded" });
   await completeOnboardingIfPrompted(sessionLifecycleSelectors(appPage));
@@ -336,13 +345,13 @@ async function createAlwaysOnAgent(
   await expect(appPage.getByTestId("agent-create-where")).toContainText("Decide later");
 
   await appPage.getByRole("button", { name: "Advanced", exact: true }).click();
-  const acceptEdits = appPage.getByTestId("agent-create-permissions-approve-edits");
-  await expect(acceptEdits).toContainText("Accept edits");
-  await expect(acceptEdits).toHaveAttribute("aria-checked", "true");
+  const auto = appPage.getByTestId("agent-create-permissions-auto");
+  await expect(auto).toContainText("Auto-review");
+  await expect(auto).toHaveAttribute("aria-checked", "true");
   if (level) {
-    const fullAccess = appPage.getByTestId(`agent-create-permissions-${level}`);
-    await expect(fullAccess).toContainText("Full access");
-    await fullAccess.click();
+    const choice = appPage.getByTestId(`agent-create-permissions-${level}`);
+    await expect(choice).toContainText(level === "approve-all" ? "Full access" : "Accept edits");
+    await choice.click();
   }
 
   const createRequest = appPage.waitForRequest(
@@ -360,13 +369,72 @@ async function createAlwaysOnAgent(
       kind: "always_on",
       provider: mockAgentProvider,
       model: reasoningCatalogModel,
-      ...(level ? { permissions: level } : {}),
+      permissions: level ?? "auto",
       ...(look ? { appearance: look.saved } : {}),
     },
   });
   const response = await createResponse;
   expect(response.ok(), await response.text()).toBe(true);
   await expect.poll(() => new URL(appPage.url()).pathname).toBe(`/agents/${name}`);
+}
+
+interface CompanionInstance {
+  id: string;
+  main_session_id: string;
+}
+
+async function startCompanionInstance(page: Page, runtime: BrowserRuntime, agent: string) {
+  await ensureProjectWorkspace(page, runtime);
+  const workspace =
+    runtime.seeded.workspace ??
+    (runtime.paths && (await runtime.resolveWorkspace(runtime.paths.workspaceDir)));
+  if (!workspace) throw new Error("The companion needs a workspace.");
+  const { instance } = await runtime.requestJSON<{ instance: CompanionInstance }>(
+    "/api/agent-instances",
+    { method: "POST", body: JSON.stringify({ agent, workspace: workspace.id }) }
+  );
+  return instance;
+}
+
+async function openCompanion(
+  page: Page,
+  runtime: BrowserRuntime,
+  agent: string,
+  instance: CompanionInstance
+) {
+  const id = instance.main_session_id;
+  await page.goto(runtime.url(`/agents/${agent}/sessions/${id}`), {
+    waitUntil: "domcontentloaded",
+  });
+  await sessionWindow(page, id).getByTestId("session-actions-trigger").click();
+  await page.getByTestId("session-companion-toggle").click();
+  const panel = page.getByTestId("always-on-companion-panel");
+  await expect(panel).toBeVisible();
+  return panel;
+}
+
+// Seed past activity only. The browser reads the history and changes rules through the daemon.
+async function seedReviewerHistory(runtime: BrowserRuntime, instance: CompanionInstance) {
+  if (runtime.mode !== "launch" || !runtime.paths)
+    throw new Error("Reviewer history requires an isolated browser home.");
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(path.join(runtime.paths.homeDir, "compozy.db"));
+  try {
+    db.prepare(`INSERT INTO action_decisions
+      (id, session_id, instance_id, tool_id, input_digest, verdict, decided_by, risk, reason, model, summary, created_at)
+      VALUES (?, ?, ?, 'compozy__terminal_exec', ?, 'run', 'reviewer', 'medium', ?, ?, ?, ?)`).run(
+      "adec_publish_branch",
+      instance.main_session_id,
+      instance.id,
+      "publish-branch",
+      "You asked to publish this branch.",
+      reasoningCatalogModel,
+      JSON.stringify({ subject: "command:git push", text: "git push" }),
+      Date.now() * 1000
+    );
+  } finally {
+    db.close();
+  }
 }
 
 test.describe("always-on agent vocabulary", () => {
@@ -383,6 +451,108 @@ test.describe("always-on agent vocabulary", () => {
         ],
       },
     },
+  });
+
+  test("autonomy E2E-003: switch an existing agent to Auto-review and require approval for a reviewed command", async ({
+    appPage,
+    runtime,
+  }) => {
+    const agent = "branch-reviewer";
+    await createAlwaysOnAgent(appPage, runtime, agent, { level: "approve-edits" });
+    await expect(appPage.getByTestId("agent-setup-permissions")).toContainText("Accept edits");
+    await appPage.getByTestId("agent-setup-permissions").click();
+    await expect(appPage.getByTestId("agent-permissions-level-approve-edits")).toHaveAttribute(
+      "aria-checked",
+      "true"
+    );
+    const save = appPage.waitForResponse(
+      response =>
+        response.request().method() === "PUT" &&
+        new URL(response.url()).pathname === `/api/agents/${agent}`
+    );
+    await appPage.getByRole("button", { name: "Use Auto-review" }).click();
+    const saved = await save;
+    expect(saved.ok(), await saved.text()).toBe(true);
+    await appPage.reload({ waitUntil: "domcontentloaded" });
+    await expect(appPage.getByTestId("agent-permissions-level-auto")).toHaveAttribute(
+      "aria-checked",
+      "true"
+    );
+    await expect(appPage.getByRole("button", { name: "Use Auto-review" })).toHaveCount(0);
+
+    const instance = await startCompanionInstance(appPage, runtime, agent);
+    await seedReviewerHistory(runtime, instance);
+    const panel = await openCompanion(appPage, runtime, agent, instance);
+    await panel.getByRole("button", { name: "Without a question" }).click();
+    const row = panel
+      .getByRole("listitem")
+      .filter({ has: appPage.getByText("git push", { exact: true }) });
+    await expect(row.getByText("Reviewer", { exact: true })).toBeVisible();
+    await expect(row.getByText("You asked to publish this branch.")).toBeVisible();
+    await expect(row.locator("time")).toBeVisible();
+    const rule = row.getByRole("button", { name: "Rule for git push" });
+    const subjects = async () =>
+      (
+        await runtime.requestJSON<{ subjects: string[] }>(
+          `/api/agent-instances/${instance.id}/always-ask`
+        )
+      ).subjects;
+    expect(await subjects()).toEqual([]);
+    await rule.click();
+    await appPage.getByRole("menuitem", { name: "Always ask for git push" }).click();
+    await expect.poll(subjects).toEqual(["command:git push"]);
+    await rule.click();
+    await appPage.getByRole("menuitem", { name: "Stop asking always" }).click();
+    await expect.poll(subjects).toEqual([]);
+  });
+
+  test("autonomy E2E-004: snooze and complete a follow-up, then disable automatic follow-ups", async ({
+    appPage,
+    runtime,
+  }) => {
+    const agent = "account-coordinator";
+    await createAlwaysOnAgent(appPage, runtime, agent);
+    const instance = await startCompanionInstance(appPage, runtime, agent);
+    const panel = await openCompanion(appPage, runtime, agent, instance);
+    const section = panel.getByTestId("companion-follow-ups");
+    const options = section.getByRole("button", { name: "Follow-up options" });
+    const title = "Send Ana the revised contract";
+    await options.click();
+    await appPage.getByRole("menuitem", { name: "Add", exact: true }).click();
+    const dialog = appPage.getByRole("dialog", { name: "Add follow-up" });
+    await dialog.getByRole("textbox", { name: "Title" }).fill(title);
+    await dialog.getByRole("button", { name: "Add", exact: true }).click();
+    const row = section.getByRole("article", { name: title });
+    await expect(row).toBeVisible();
+    const list = async (state: string) =>
+      (
+        await runtime.requestJSON<{
+          follow_ups: { id: string; title: string; state: string; snoozed_until?: string }[];
+        }>(`/api/agent-instances/${instance.id}/follow-ups?state=${state}`)
+      ).follow_ups;
+    const item = (await list("open")).find(entry => entry.title === title);
+    if (!item) throw new Error("The new follow-up is missing.");
+    expect(item).toMatchObject({ title, state: "open" });
+    await row.getByRole("button", { name: `Snooze ${title}` }).click();
+    await appPage.getByRole("menuitem", { name: "In 1 hour" }).click();
+    await expect(row).toContainText("Snoozed until");
+    const snoozed = (await list("snoozed")).find(entry => entry.id === item.id);
+    expect(snoozed).toMatchObject({ id: item.id, title, state: "snoozed" });
+    expect(Date.parse(snoozed?.snoozed_until ?? "")).toBeGreaterThan(Date.now());
+    await row.getByRole("button", { name: "Done", exact: true }).click();
+    await expect(row).toHaveCount(0);
+    await options.click();
+    const enabled = appPage.getByRole("switch", { name: "Follow-ups on" });
+    await expect(enabled).toBeChecked();
+    await enabled.click();
+    await expect(section).toContainText("Automatic follow-ups are off.");
+    const { instances } = await runtime.requestJSON<{
+      instances: { id: string; follow_ups_enabled: boolean }[];
+    }>("/api/agent-instances?all_workspaces=true");
+    expect(instances.find(entry => entry.id === instance.id)?.follow_ups_enabled).toBe(false);
+    expect(await list("done")).toContainEqual(
+      expect.objectContaining({ id: item.id, title, state: "done" })
+    );
   });
 
   test("E2E-001: an always-on agent created at Full access reads Always-on and Full access", async ({

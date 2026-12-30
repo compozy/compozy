@@ -137,6 +137,7 @@ export type HookEvent =
   | "agent.heartbeat.wake.after"
   | "session.health.update.after"
   | "turn.start"
+  | "turn.delivery_checked"
   | "turn.end"
   | "message.start"
   | "message.delta"
@@ -145,6 +146,10 @@ export type HookEvent =
   | "tool.post_call"
   | "tool.post_error"
   | "permission.request"
+  | "approval.held"
+  | "operation.uncertain"
+  | "approval.executed"
+  | "permission.reviewed"
   | "permission.resolved"
   | "permission.denied"
   | "credential.requested"
@@ -207,7 +212,9 @@ export type HookEvent =
   | "loop.execution.lease_recovered"
   | "loop.execution.released"
   | "loop.execution.completed"
-  | "loop.execution.failed";
+  | "loop.execution.failed"
+  | "agent.instance.follow_up.changed"
+  | "agent.instance.content.held";
 
 export interface AgentCrashedPayload {
   event: HookEvent;
@@ -384,6 +391,8 @@ export interface AgentHeartbeatWakePatch {
 export type AgentInstanceObservationPatch = Record<string, never>;
 
 export interface AgentInstancePayload {
+  content_id?: string;
+  follow_up_id?: string;
   actor?: string;
   action_id?: string;
   report_id?: string;
@@ -764,6 +773,35 @@ export interface AgentStoppedPayload {
   error?: string;
 }
 
+export type ApprovalObservationPatch = Record<string, never>;
+
+export interface ApprovalObservationPayload {
+  event: HookEvent;
+  timestamp: ISODateTime;
+  lineage_kind?: string;
+  parent_session_id?: string;
+  profile_id?: string;
+  session_id?: string;
+  session_name?: string;
+  session_type?: string;
+  agent_name?: string;
+  workspace_id?: string;
+  workspace?: string;
+  worktree_id?: string;
+  acp_session_id?: string;
+  state?: string;
+  soul_snapshot_id?: string;
+  soul_digest?: string;
+  created_at: ISODateTime;
+  updated_at: ISODateTime;
+  approval_id: string;
+  instance_id: string;
+  origin: string;
+  tool_id?: string;
+  approval_status: string;
+  execution_status?: string;
+}
+
 export interface ArtifactRef {
   uri: string;
   name?: string;
@@ -965,6 +1003,9 @@ export interface AutomationJobsParams {
 export type JobSource = string;
 
 export interface Job {
+  authored_by?: string;
+  author_level?: string;
+  warning?: string;
   target_instance_scope?: string;
   expires_at?: ISODateTime;
   delivery_mode?: string;
@@ -1043,6 +1084,7 @@ export interface AutomationTargetParams {
 }
 
 export interface AutomationTriggerCreateParams {
+  delivery_mode?: string;
   target_instance_scope?: string;
   scope: Scope;
   name: string;
@@ -1099,6 +1141,7 @@ export interface AutomationTriggerRunsParams {
 
 export interface AutomationTriggerUpdateParams {
   id: string;
+  delivery_mode?: string;
   target_instance_scope?: string;
   name?: string;
   prompt?: string;
@@ -2169,6 +2212,18 @@ export interface DescribeSubprocess {
   env?: Record<string, string>;
 }
 
+export interface EditableField {
+  path: string;
+  label: string;
+  kind: string;
+}
+
+export interface ExtensionToolApproval {
+  editable?: EditableField[];
+  idempotency_key?: string;
+  payment?: boolean;
+}
+
 export type ToolID = string;
 
 export type RiskClass = string;
@@ -2181,6 +2236,7 @@ export interface ExtensionCommandSpec {
 }
 
 export interface ExtensionToolRuntimeDescriptor {
+  approval?: ExtensionToolApproval;
   profile?: string;
   id: ToolID;
   handler: string;
@@ -4188,6 +4244,34 @@ export interface ObserveHealth {
   version: string;
 }
 
+export type OperationUncertainPatch = Record<string, never>;
+
+export interface OperationUncertainPayload {
+  event: HookEvent;
+  timestamp: ISODateTime;
+  lineage_kind?: string;
+  parent_session_id?: string;
+  profile_id?: string;
+  session_id?: string;
+  session_name?: string;
+  session_type?: string;
+  agent_name?: string;
+  workspace_id?: string;
+  workspace?: string;
+  worktree_id?: string;
+  acp_session_id?: string;
+  state?: string;
+  soul_snapshot_id?: string;
+  soul_digest?: string;
+  created_at: ISODateTime;
+  updated_at: ISODateTime;
+  operation_id: string;
+  instance_id: string;
+  tool_id: string;
+  approval_id?: string;
+  read_tool?: string;
+}
+
 export interface PanelState {
   word: string;
   tone: string;
@@ -4864,6 +4948,37 @@ export interface PermissionResolvedPayload {
   decision_class?: string;
   tool_input?: JSONValue;
   tool_call: PermissionToolCall;
+}
+
+export type PermissionReviewedPatch = Record<string, never>;
+
+export interface PermissionReviewedPayload {
+  event: HookEvent;
+  timestamp: ISODateTime;
+  lineage_kind?: string;
+  parent_session_id?: string;
+  profile_id?: string;
+  session_id?: string;
+  session_name?: string;
+  session_type?: string;
+  agent_name?: string;
+  workspace_id?: string;
+  workspace?: string;
+  worktree_id?: string;
+  acp_session_id?: string;
+  state?: string;
+  soul_snapshot_id?: string;
+  soul_digest?: string;
+  created_at: ISODateTime;
+  updated_at: ISODateTime;
+  decision_id: string;
+  instance_id: string;
+  tool_id: string;
+  verdict: string;
+  risk?: string;
+  reason: string;
+  model?: string;
+  summary: string;
 }
 
 export interface PermissionSet {
@@ -7002,6 +7117,8 @@ export interface Tool {
   display_title?: string;
   friendly_verb?: string;
   preview?: string;
+  editable?: EditableField[];
+  idempotency_key?: string;
   output_views?: ResultViews;
   reserved_workspace_partition?: boolean;
   max_result_bytes?: number;
@@ -7018,6 +7135,7 @@ export interface Tool {
   risk: RiskClass;
   read_only: boolean;
   destructive: boolean;
+  payment?: boolean;
   open_world: boolean;
   requires_interaction: boolean;
   concurrency_safe: boolean;
@@ -7196,6 +7314,33 @@ export interface TriggerResult {
 
 export interface TurnContext {
   turn_id?: string;
+}
+
+export interface TurnDeliveryCheckedPayload {
+  event: HookEvent;
+  timestamp: ISODateTime;
+  lineage_kind?: string;
+  parent_session_id?: string;
+  profile_id?: string;
+  session_id?: string;
+  session_name?: string;
+  session_type?: string;
+  agent_name?: string;
+  workspace_id?: string;
+  workspace?: string;
+  worktree_id?: string;
+  acp_session_id?: string;
+  state?: string;
+  soul_snapshot_id?: string;
+  soul_digest?: string;
+  created_at: ISODateTime;
+  updated_at: ISODateTime;
+  turn_id?: string;
+  input_class?: string;
+  user_message?: string;
+  origin_session_id: string;
+  request_id: string;
+  delivery_state: string;
 }
 
 export interface TurnEndPatch {
@@ -7854,6 +7999,7 @@ export interface HookPayloadByEvent {
   "agent.heartbeat.wake.after": AgentHeartbeatWakeAfterPayload;
   "session.health.update.after": SessionHealthUpdateAfterPayload;
   "turn.start": TurnStartPayload;
+  "turn.delivery_checked": TurnDeliveryCheckedPayload;
   "turn.end": TurnEndPayload;
   "message.start": MessageStartPayload;
   "message.delta": MessageDeltaPayload;
@@ -7862,6 +8008,10 @@ export interface HookPayloadByEvent {
   "tool.post_call": ToolPostCallPayload;
   "tool.post_error": ToolPostErrorPayload;
   "permission.request": PermissionRequestPayload;
+  "approval.held": ApprovalObservationPayload;
+  "operation.uncertain": OperationUncertainPayload;
+  "approval.executed": ApprovalObservationPayload;
+  "permission.reviewed": PermissionReviewedPayload;
   "permission.resolved": PermissionResolvedPayload;
   "permission.denied": PermissionDeniedPayload;
   "credential.requested": CredentialPayload;
@@ -7925,6 +8075,8 @@ export interface HookPayloadByEvent {
   "loop.execution.released": LoopExecutionReleasedPayload;
   "loop.execution.completed": LoopExecutionTerminalPayload;
   "loop.execution.failed": LoopExecutionTerminalPayload;
+  "agent.instance.follow_up.changed": AgentInstancePayload;
+  "agent.instance.content.held": AgentInstancePayload;
 }
 
 export interface HookPatchByEvent {
@@ -7965,6 +8117,7 @@ export interface HookPatchByEvent {
   "agent.heartbeat.wake.after": AuthoredContextObservationPatch;
   "session.health.update.after": AuthoredContextObservationPatch;
   "turn.start": TurnStartPatch;
+  "turn.delivery_checked": AuthoredContextObservationPatch;
   "turn.end": TurnEndPatch;
   "message.start": MessageStartPatch;
   "message.delta": MessageDeltaPatch;
@@ -7973,6 +8126,10 @@ export interface HookPatchByEvent {
   "tool.post_call": ToolResultPatch;
   "tool.post_error": ToolPostErrorPatch;
   "permission.request": PermissionRequestPatch;
+  "approval.held": ApprovalObservationPatch;
+  "operation.uncertain": OperationUncertainPatch;
+  "approval.executed": ApprovalObservationPatch;
+  "permission.reviewed": PermissionReviewedPatch;
   "permission.resolved": PermissionResolvedPatch;
   "permission.denied": PermissionDeniedPatch;
   "credential.requested": CredentialObservationPatch;
@@ -8036,6 +8193,8 @@ export interface HookPatchByEvent {
   "loop.execution.released": LoopObservationPatch;
   "loop.execution.completed": LoopObservationPatch;
   "loop.execution.failed": LoopObservationPatch;
+  "agent.instance.follow_up.changed": AgentInstanceObservationPatch;
+  "agent.instance.content.held": AgentInstanceObservationPatch;
 }
 
 export interface HostAPIMethodMap {

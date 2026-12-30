@@ -41,7 +41,10 @@ func validAttributes() []attribute.KeyValue {
 		telemetry.AttrOutcome.String(telemetry.OutcomeOK),
 		telemetry.AttrMCPProjectionLoop.String(telemetry.MCPProjectionHostedStream),
 		telemetry.AttrMCPProjectionReason.String(telemetry.MCPProjectionReasonRedaction),
+		telemetry.AttrProposalKind.String("source/inbox"),
+		telemetry.AttrProposalResult.String("picked"),
 		telemetry.AttrCaseTransition.String("turn_end"),
+		telemetry.AttrBackgroundRole.String("action_review"),
 		telemetry.AttrTokenType.String(telemetry.TokenInput),
 		telemetry.AttrCostStatus.String(telemetry.CostActual),
 		telemetry.AttrDBOperation.String("sessiondb.flush"),
@@ -225,6 +228,18 @@ var catalogInstruments = []struct {
 		kind: typeHistogram, unit: "s", want: []attribute.Key{attrDBOperation},
 	},
 	{
+		name: "Should omit action details from review duration", instrument: telemetry.MetricActionReview,
+		kind: typeHistogram, unit: "s",
+	},
+	{
+		name: "Should omit action details from review failures", instrument: telemetry.MetricActionReviewFailures,
+		kind: typeCounter, unit: "{failure}",
+	},
+	{
+		name: "Should keep only the background role", instrument: telemetry.MetricBackgroundUsage,
+		kind: typeCounter, unit: "{token}", want: []attribute.Key{telemetry.AttrBackgroundRole},
+	},
+	{
 		name: "Should keep only the token counter dimensions", instrument: telemetry.MetricTokens,
 		kind: typeCounter, unit: "{token}",
 		want: []attribute.Key{attrSystem, attrModel, attrAgent, telemetry.AttrTokenType},
@@ -270,6 +285,13 @@ var catalogInstruments = []struct {
 		kind:       typeCounter,
 		unit:       "{failure}",
 		want:       []attribute.Key{telemetry.AttrCaseTransition},
+	},
+	{
+		name:       "Should export only the proposal kind and result",
+		instrument: telemetry.MetricProposals,
+		kind:       typeCounter,
+		unit:       "{proposal}",
+		want:       []attribute.Key{telemetry.AttrProposalKind, telemetry.AttrProposalResult},
 	},
 	{
 		name: "Should keep no pending case gauge dimensions", instrument: telemetry.MetricCaseSummaryPending,
@@ -628,6 +650,14 @@ func TestSanitizingMetricExporterAppliesValuePolicyToMetricOnlyKeys(t *testing.T
 		{
 			name: "Should omit an unknown cost status", instrument: telemetry.MetricCost,
 			key: telemetry.AttrCostStatus, value: "unknown", omitted: true,
+		},
+		{
+			name: "Should replace free text in a proposal kind", instrument: telemetry.MetricProposals,
+			key: telemetry.AttrProposalKind, value: "source/mail/secret", want: telemetry.ValueOther,
+		},
+		{
+			name: "Should omit an unknown proposal result", instrument: telemetry.MetricProposals,
+			key: telemetry.AttrProposalResult, value: "private text", omitted: true,
 		},
 		{
 			name: "Should export an unknown case transition as other", instrument: telemetry.MetricCaseWriteFailures,

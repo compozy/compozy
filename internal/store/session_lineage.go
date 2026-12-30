@@ -7,6 +7,20 @@ import (
 	"time"
 )
 
+const (
+	SpawnRoleAutoTitle    = "auto-title"
+	SpawnRoleActionReview = "action-review"
+	SpawnRoleBackground   = "background"
+)
+
+func InternalSpawnRoles() []string {
+	return []string{SpawnRoleAutoTitle, SpawnRoleActionReview, SpawnRoleBackground}
+}
+
+func IsInternalSpawnRole(role string) bool {
+	return slices.Contains(InternalSpawnRoles(), strings.ToLower(strings.TrimSpace(role)))
+}
+
 // LineageKind is the typed relation between a session and its parent.
 type LineageKind string
 

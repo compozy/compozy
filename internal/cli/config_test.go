@@ -22,6 +22,8 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	compozydaemon "github.com/compozy/compozy/internal/daemon"
+	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
 	compozyupdate "github.com/compozy/compozy/internal/update"
 	"github.com/compozy/compozy/internal/windowmanager"
 )
@@ -703,6 +705,14 @@ func TestConfigSetAgentOverrideIsOperatorOnly(t *testing.T) {
 			}
 			for _, args := range [][]string{
 				{"set", path, "approve-all"}, {"unset", path},
+				{"edit"}, {"reload"},
+				{"set", "roles.action_review.enabled", "false"}, {"unset", "roles.action_review.enabled"},
+				{"set", "roles", "{}"}, {"unset", "roles"},
+				{"set", "agents.always_on.hold_timeout", "1ms"}, {"unset", "agents.always_on.hold_timeout"},
+				{"set", "agents.always_on.delivery_check", "false"}, {"unset", "agents.always_on.delivery_check"},
+				{"set", "remote.push.enabled", "false"}, {"unset", "remote.push.enabled"},
+				{"set", "agents.always_on.monthly_usd_limit", "0"}, {"unset", "agents.always_on.monthly_usd_limit"},
+				{"set", "agents.always_on.monthly_token_limit", "0"}, {"unset", "agents.always_on.monthly_token_limit"},
 				{"set", "permissions.mode", "approve-all"}, {"unset", "permissions.mode"},
 			} {
 				_, _, err := executeRootCommand(t, deps, append([]string{"config"}, args...)...)
@@ -1377,6 +1387,35 @@ func TestConfigSetWindowManagerWritesOverlayAndReloadsWhenDaemonRuns(t *testing.
 		record.RestartRequired {
 		t.Fatalf("config set window manager record = %#v, want live/applied=true", record)
 	}
+
+	t.Run("Should save a permitted shell edit without a global settings reload", func(t *testing.T) {
+		client.getSessionFn = func(_ context.Context, id string) (SessionRecord, error) {
+			if id != "session" {
+				t.Fatalf("unexpected session lookup %q", id)
+			}
+			return SessionRecord{
+				ID: "session", ProfileID: store.DefaultProfileID, AgentName: "coder",
+				State: session.StateActive,
+			}, nil
+		}
+		deps.getenv = testAgentIdentityEnv("session", "coder")
+		for _, args := range [][]string{
+			{"config", "set", "window_manager.nav_stack_limit", "2", "-o", "json"},
+			{"config", "unset", "window_manager.nav_stack_limit", "-o", "json"},
+		} {
+			output, _, err := executeRootCommand(t, deps, args...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var result configSetRecord
+			if err := json.Unmarshal([]byte(output), &result); err != nil {
+				t.Fatal(err)
+			}
+			if reloadCalls != 1 || result.Applied || !strings.Contains(result.NextAction, "compozy config reload") {
+				t.Fatalf("shell %s: %d reloads, response %s", args[1], reloadCalls, output)
+			}
+		}
+	})
 }
 
 func TestConfigSetAttentionUsesDaemonSettingsWhenRunning(t *testing.T) {

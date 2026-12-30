@@ -306,6 +306,7 @@ describe("Scheduled responsibility draft helpers", () => {
   it("refuses weekdays that the daemon refuses, and keeps an expression that it reads", () => {
     const draft = createBlankScheduleDraft("UTC");
     draft.name = "Weekend review";
+    draft.prompt = "Review this week’s changes.";
     draft.schedule.cronExpr = "0 9 * * 5-7";
     expect(validateScheduleDraft(draft)).not.toBeNull();
 
@@ -347,6 +348,7 @@ describe("Scheduled responsibility draft helpers", () => {
     const draft = scheduleDraftFromJob(existing, "America/Sao_Paulo");
     draft.name = "Hourly alert check";
     const patch = updateJobRequestFromScheduleDraft(draft);
+    expect(patch.delivery_mode).toBe("check");
     expect(patch.schedule).toEqual({
       mode: "every",
       interval: "1h",

@@ -4,6 +4,89 @@ package contracts
 
 import "time"
 
+// SessionAnnotationPayload exposes the extension owner and group membership of a session.
+type SessionAnnotationPayload struct {
+	Namespace string `json:"namespace"`
+	Key       string `json:"key"`
+	Kind      string `json:"kind"`
+	Name      string `json:"name"`
+	Fold      bool   `json:"fold"`
+	Outcome   string `json:"outcome,omitempty"`
+	Left      int    `json:"left,omitempty"`
+}
+
+type SessionAnnotationPending struct {
+	Credentials int `json:"credentials,omitempty"`
+	Questions   int `json:"questions"`
+	Approvals   int `json:"approvals"`
+}
+
+// SessionArchiveParams archives a stopped session and optionally terminates its owned processes.
+type SessionArchiveParams struct {
+	WorkspaceID string `json:"workspace_id"`
+	SessionID   string `json:"session_id"`
+	Processes   string `json:"processes,omitempty"`
+}
+
+// SessionAttentionChangedPayload observes one committed attention badge edge.
+type SessionAttentionChangedPayload struct {
+	Event           HookEvent `json:"event"`
+	Timestamp       time.Time `json:"timestamp"`
+	LineageKind     string    `json:"lineage_kind,omitempty"`
+	ParentSessionID string    `json:"parent_session_id,omitempty"`
+	ProfileID       string    `json:"profile_id,omitempty"`
+	SessionID       string    `json:"session_id,omitempty"`
+	SessionName     string    `json:"session_name,omitempty"`
+	SessionType     string    `json:"session_type,omitempty"`
+	AgentName       string    `json:"agent_name,omitempty"`
+	WorkspaceID     string    `json:"workspace_id,omitempty"`
+	Workspace       string    `json:"workspace,omitempty"`
+	WorktreeID      string    `json:"worktree_id,omitempty"`
+	ACPSessionID    string    `json:"acp_session_id,omitempty"`
+	State           string    `json:"state,omitempty"`
+	SoulSnapshotID  string    `json:"soul_snapshot_id,omitempty"`
+	SoulDigest      string    `json:"soul_digest,omitempty"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
+	From            string    `json:"from"`
+	To              string    `json:"to"`
+	Class           string    `json:"class"`
+	At              time.Time `json:"at"`
+}
+
+// SessionAttentionObservationPatch is the no-op patch surface for attention observations.
+type SessionAttentionObservationPatch struct{}
+
+type SessionChangePending struct {
+	Questions int `json:"questions"`
+	Approvals int `json:"approvals"`
+}
+
+// SessionChangedNotification is the latest committed snapshot for an annotated session.
+type SessionChangedNotification struct {
+	SessionID         string                   `json:"session_id"`
+	WorkspaceID       string                   `json:"workspace_id,omitempty"`
+	Revision          int64                    `json:"revision"`
+	Annotation        SessionAnnotationPayload `json:"annotation"`
+	Runtime           SessionRuntimePayload    `json:"runtime"`
+	Activity          string                   `json:"activity"`
+	Turn              *ExtensionSessionTurn    `json:"turn,omitempty"`
+	StoppedBy         string                   `json:"stopped_by,omitempty"`
+	StopSeq           int64                    `json:"stop_seq"`
+	Released          bool                     `json:"released"`
+	Archived          bool                     `json:"archived"`
+	Deleted           bool                     `json:"deleted"`
+	Pending           SessionChangePending     `json:"pending"`
+	LastProviderError string                   `json:"last_provider_error,omitempty"`
+}
+
+type SessionChildWorktree struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Branch string `json:"branch"`
+	Base   string `json:"base"`
+}
+
 type SessionChildWorktreeInfo struct {
 	ID         string `json:"id"`
 	Path       string `json:"path"`
@@ -172,94 +255,4 @@ type SessionHealthPayload struct {
 // SessionHealthResponse wraps one session health read model.
 type SessionHealthResponse struct {
 	Health SessionHealthPayload `json:"health"`
-}
-
-// SessionHealthState describes daemon-owned runtime state for wake eligibility.
-type SessionHealthState string
-
-// SessionHealthStatus classifies metadata-only session health.
-type SessionHealthStatus string
-
-// SessionHealthUpdateAfterPayload is delivered after metadata-only session health changes.
-type SessionHealthUpdateAfterPayload struct {
-	Event               HookEvent `json:"event"`
-	Timestamp           time.Time `json:"timestamp"`
-	LineageKind         string    `json:"lineage_kind,omitempty"`
-	ParentSessionID     string    `json:"parent_session_id,omitempty"`
-	ProfileID           string    `json:"profile_id,omitempty"`
-	SessionID           string    `json:"session_id,omitempty"`
-	SessionName         string    `json:"session_name,omitempty"`
-	SessionType         string    `json:"session_type,omitempty"`
-	AgentName           string    `json:"agent_name,omitempty"`
-	WorkspaceID         string    `json:"workspace_id,omitempty"`
-	Workspace           string    `json:"workspace,omitempty"`
-	WorktreeID          string    `json:"worktree_id,omitempty"`
-	ACPSessionID        string    `json:"acp_session_id,omitempty"`
-	State               string    `json:"state,omitempty"`
-	SoulSnapshotID      string    `json:"soul_snapshot_id,omitempty"`
-	SoulDigest          string    `json:"soul_digest,omitempty"`
-	CreatedAt           time.Time `json:"created_at"`
-	UpdatedAt           time.Time `json:"updated_at"`
-	Health              string    `json:"health,omitempty"`
-	ActivePrompt        bool      `json:"active_prompt,omitempty"`
-	Attachable          bool      `json:"attachable,omitempty"`
-	EligibleForWake     bool      `json:"eligible_for_wake,omitempty"`
-	IneligibilityReason string    `json:"ineligibility_reason,omitempty"`
-	LastActivityAt      time.Time `json:"last_activity_at"`
-	LastPresenceAt      time.Time `json:"last_presence_at"`
-	LastError           string    `json:"last_error,omitempty"`
-}
-
-// SessionInput is one durable input waiting for session dispatch.
-type SessionInput struct {
-	Origin          *SessionInputOrigin            `json:"origin,omitempty"`
-	OwnerKind       string                         `json:"owner_kind,omitempty"`
-	SyntheticKind   string                         `json:"synthetic_kind,omitempty"`
-	CoalescedWakes  int                            `json:"coalesced_wakes,omitempty"`
-	SteerDelivery   SteerDeliveryMode              `json:"steer_delivery,omitempty"`
-	ID              string                         `json:"id"`
-	SessionID       string                         `json:"session_id"`
-	MessageID       string                         `json:"message_id,omitempty"`
-	IdempotencyKey  string                         `json:"idempotency_key,omitempty"`
-	TargetTurnID    string                         `json:"target_turn_id,omitempty"`
-	Status          string                         `json:"status"`
-	Mode            PromptMode                     `json:"mode"`
-	Delivery        PromptDelivery                 `json:"delivery"`
-	Text            string                         `json:"text"`
-	QueueGeneration int64                          `json:"queue_generation"`
-	EnqueuedAt      time.Time                      `json:"enqueued_at"`
-	Runtime         *PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
-}
-
-// SessionInputListResult returns pending input in daemon dispatch order.
-type SessionInputListResult struct {
-	Inputs []SessionInput `json:"inputs"`
-}
-
-// SessionInputOrigin is the public sender identity without reply routing or installation details.
-type SessionInputOrigin struct {
-	Kind       string `json:"kind"`
-	Provenance string `json:"provenance,omitempty"`
-	SessionID  string `json:"session_id,omitempty"`
-}
-
-// SessionInputPromoteParams atomically promotes one queued input to fenced steering.
-type SessionInputPromoteParams struct {
-	WorkspaceID    string `json:"workspace_id"`
-	SessionID      string `json:"session_id"`
-	QueueEntryID   string `json:"queue_entry_id"`
-	Text           string `json:"text"`
-	MessageID      string `json:"message_id"`
-	IdempotencyKey string `json:"idempotency_key"`
-	ExpectedTurnID string `json:"expected_turn_id"`
-}
-
-// SessionInputReplaceParams atomically replaces one queued input and its durable identity.
-type SessionInputReplaceParams struct {
-	WorkspaceID    string `json:"workspace_id"`
-	SessionID      string `json:"session_id"`
-	QueueEntryID   string `json:"queue_entry_id"`
-	Text           string `json:"text"`
-	MessageID      string `json:"message_id"`
-	IdempotencyKey string `json:"idempotency_key"`
 }

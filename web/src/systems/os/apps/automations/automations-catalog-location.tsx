@@ -20,7 +20,7 @@ import { AutomationListFooter } from "./automations-catalog-parts";
 import {
   AutomationsCatalogBanner,
   AutomationsCatalogToolbar,
-  AutomationsEmptySuggestions,
+  AutomationsCatalogSuggestions,
   AutomationsFirstRunActions,
 } from "./automations-catalog-sections";
 
@@ -68,6 +68,9 @@ export function AutomationsCatalogLocation({ search }: { search: AutomationsRout
         banner={<AutomationsCatalogBanner page={page} />}
         data-testid="automations-shell"
       >
+        {page.items.length > 0 && page.suggestionsSource ? (
+          <AutomationsCatalogSuggestions page={page} />
+        ) : null}
         <AutomationCatalogShell
           firstRunActions={<AutomationsFirstRunActions />}
           hasActiveFilters={page.hasActiveFilters}
@@ -83,7 +86,7 @@ export function AutomationsCatalogLocation({ search }: { search: AutomationsRout
             onLoadMore: page.loadMore,
           }}
           profileScope={page.profileScope}
-          unfilteredEmptyPanel={<AutomationsEmptySuggestions page={page} />}
+          unfilteredEmptyPanel={<AutomationsCatalogSuggestions page={page} />}
           view={page.view}
         >
           {page.items.map(view =>

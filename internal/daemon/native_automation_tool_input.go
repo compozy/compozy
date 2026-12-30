@@ -111,6 +111,7 @@ func (i automationJobUpdateInput) request() contract.UpdateJobRequest {
 }
 
 type automationTriggerCreateInput struct {
+	DeliveryMode        string                         `json:"delivery_mode,omitempty"`
 	TargetKind          automationpkg.TargetKind       `json:"target_kind,omitempty"`
 	TargetInstanceScope string                         `json:"target_instance_scope,omitempty"`
 	Scope               automationpkg.Scope            `json:"scope"`
@@ -130,6 +131,7 @@ type automationTriggerCreateInput struct {
 
 func (i automationTriggerCreateInput) request() contract.CreateTriggerRequest {
 	return contract.CreateTriggerRequest{
+		DeliveryMode:        i.DeliveryMode,
 		TargetKind:          i.TargetKind,
 		TargetInstanceScope: i.TargetInstanceScope,
 		Scope:               i.Scope,
@@ -157,6 +159,7 @@ func (i automationTriggerCreateInput) webhookSecretWrite() automationpkg.Webhook
 }
 
 type automationTriggerUpdateInput struct {
+	DeliveryMode        *string                        `json:"delivery_mode,omitempty"`
 	TargetInstanceScope *string                        `json:"target_instance_scope,omitzero"`
 	TriggerID           string                         `json:"trigger_id"`
 	WorkspaceID         string                         `json:"workspace,omitempty"`
@@ -174,6 +177,7 @@ type automationTriggerUpdateInput struct {
 
 func (i automationTriggerUpdateInput) request() contract.UpdateTriggerRequest {
 	return contract.UpdateTriggerRequest{
+		DeliveryMode:        i.DeliveryMode,
 		TargetInstanceScope: i.TargetInstanceScope,
 		Name:                i.Name,
 		Prompt:              i.Prompt,

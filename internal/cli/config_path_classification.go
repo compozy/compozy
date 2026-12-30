@@ -171,11 +171,23 @@ func isAgentOverrideMutationPath(path []string) bool {
 func requireOperatorForPermissionMutation(deps commandDeps, path []string) error {
 	defaultMode := len(path) == 2 && path[0] == configPermissionsKey && path[1] == "mode"
 	networkAccess := len(path) == 2 && path[0] == "http" && path[1] == configEnabledKey
-	if (!defaultMode && !networkAccess && !isAgentOverrideMutationPath(path)) ||
-		!agentIdentityEnvironmentPresent(deps) {
+	role := len(path) > 0 && path[0] == "roles"
+	alwaysOn := len(path) >= 2 && (path[0] == "agents" && path[1] == "always_on" ||
+		path[0] == "remote" && path[1] == "push")
+	inspection := len(path) >= 3 && path[0] == "tools" && path[1] == "terminal" && path[2] == "inspection"
+	protected := defaultMode || networkAccess || role || alwaysOn || inspection ||
+		isAgentOverrideMutationPath(path)
+	if !protected {
+		return nil
+	}
+	return requireConfigOperator(deps, strings.Join(path, "."))
+}
+
+func requireConfigOperator(deps commandDeps, key string) error {
+	if !agentIdentityEnvironmentPresent(deps) {
 		return nil
 	}
 	return cliErrorf("cli: agent_override_operator_only: only the operator may change %q",
-		strings.Join(path, "."),
+		key,
 	)
 }

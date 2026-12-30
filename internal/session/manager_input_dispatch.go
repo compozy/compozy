@@ -276,20 +276,6 @@ func (m *Manager) dispatchQueuedInput(
 	})
 }
 
-// withoutDroppedQueuedInputs keeps the batched entries the head's turn actually carries.
-func withoutDroppedQueuedInputs(batch []queuedInput, dropped map[string]struct{}) []queuedInput {
-	if len(dropped) == 0 {
-		return batch
-	}
-	kept := make([]queuedInput, 0, len(batch))
-	for index := range batch {
-		if _, gone := dropped[batch[index].id]; !gone {
-			kept = append(kept, batch[index])
-		}
-	}
-	return kept
-}
-
 func (m *Manager) newQueuedInputPromptRequest(
 	target string,
 	entry queuedInput,
@@ -358,6 +344,9 @@ func (m *Manager) handleQueuedInputDispatchError(
 	// Batched entries never started: they return to the queue whatever failed, and a follower that
 	// fails on its own is retried as the next head and settled there.
 	m.releaseQueuedInputBatch(session, target, entry.batch)
+	if m.deferActInput(session, target, &entry, cause) {
+		return
+	}
 	retryLookup := errors.Is(cause, errSpawnWakeLookup) || errors.Is(cause, store.ErrDailyBudgetRecoveryPending)
 	waitForChild := errors.Is(cause, errSpawnWakeInputPending)
 	if errors.Is(cause, ErrPromptInProgress) || errors.Is(cause, ErrSessionNotActive) || retryLookup || waitForChild {
@@ -400,6 +389,9 @@ func (m *Manager) handleQueuedInputDispatchError(
 		}, "stale", nil)
 		marker = "Stale child wake discarded before dispatch."
 	}
+	if entry.syntheticPrompt != nil {
+		m.notifyActTurnSettled(ctx, PromptRunIdentity{SessionID: target, TurnID: entry.turnID}, summary)
+	}
 	m.emitQueuedInputFailure(ctx, session, &entry, req.turnID, marker, cause)
 	m.startNextQueuedInputPrompt(target)
 }
@@ -433,6 +425,10 @@ func (m *Manager) acceptQueuedInputEntry(
 }
 
 func (m *Manager) emitQueuedInputAccepted(session *Session, entry queuedInput, turnID string) {
+	if entry.syntheticPrompt != nil &&
+		(strings.HasPrefix(entry.messageID, "approval:") || strings.HasPrefix(entry.messageID, store.OperationWakePrefix)) {
+		m.NotifyApprovalWake()
+	}
 	evidence := queueEntryEvidence(entry.id, entry.sessionGeneration, entry.status, entry.mode, 0)
 	evidence["message_id"] = entry.messageID
 	evidence["authored_text"] = entry.text

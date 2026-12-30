@@ -1669,6 +1669,12 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 				}
 				assertParameter(t, accept, "workspace_id", openapi3.ParameterInPath, true)
 				assertParameter(t, accept, "suggestion_id", openapi3.ParameterInPath, true)
+				propertySchema(t, jsonRequestSchema(t, accept), "job")
+				if accept.RequestBody.Value.Required {
+					t.Fatal("catalog acceptance must permit an empty body")
+				}
+				propertySchema(t, propertySchema(t, jsonResponseSchema(t, accept, 200), "suggestion"), "evidence")
+				jsonResponseSchema(t, accept, 403)
 				assertRequired(t, jsonResponseSchema(t, accept, 200), "suggestion", "job")
 
 				dismiss := operationFor(
@@ -2306,6 +2312,23 @@ func TestWriteFileAndEnumHelpers(t *testing.T) {
 }
 
 func TestSchemaCustomizerCoversAdditionalEnums(t *testing.T) {
+	t.Run("Should accept only a decision for a held item", func(t *testing.T) {
+		t.Parallel()
+		doc := sharedSpecDocument(t)
+		op := operationFor(t, doc, "/api/agent-instances/{id}/suspicious-content/{item_id}/release", "POST")
+		schema := op.RequestBody.Value.Content.Get("application/json").Schema.Value
+		for _, decision := range []string{"release", "dismiss"} {
+			if err := schema.VisitJSON(map[string]any{"decision": decision}); err != nil {
+				t.Fatalf("%s: %v", decision, err)
+			}
+		}
+		for _, invalid := range []map[string]any{{}, {"decision": "approve"}, {"decision": "release", "text": "replacement"}} {
+			if err := schema.VisitJSON(invalid); err == nil {
+				t.Fatalf("accepted invalid decision: %v", invalid)
+			}
+		}
+	})
+
 	t.Parallel()
 
 	tests := []struct {
@@ -2867,7 +2890,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addProfileRemovalInstanceCounts(t, baseline)
 		addAttentionSummaryFields(t, baseline)
 		correctProviderSettingsCommandAuthorship(t, baseline)
-		addProviderUsageSettingsSection(t, baseline)
+		addProviderAndAlwaysOnSettingsSections(t, baseline)
 		addAlwaysOnHardeningSchemas(t, baseline)
 		addPermanentExtensionRemoveParameter(t, baseline)
 		// #1845: extension error unions overlap because every alternative carries `error`.
@@ -5465,7 +5488,7 @@ func addSettingsGeneralDesktop(baseline map[string]any) int {
 	return walk(baseline)
 }
 
-func addProviderUsageSettingsSection(t *testing.T, baseline map[string]any) {
+func addProviderAndAlwaysOnSettingsSections(t *testing.T, baseline map[string]any) {
 	t.Helper()
 	changes := 0
 	var walk func(any)
@@ -5476,7 +5499,7 @@ func addProviderUsageSettingsSection(t *testing.T, baseline map[string]any) {
 				values[8] == "shell" &&
 				values[9] == "observability" {
 				next := append([]any{}, values[:9]...)
-				next = append(next, "provider-usage", "provider-adapters")
+				next = append(next, "provider-usage", "provider-adapters", "always-on")
 				node["enum"] = append(next, values[9:]...)
 				changes++
 			}
@@ -5491,7 +5514,7 @@ func addProviderUsageSettingsSection(t *testing.T, baseline map[string]any) {
 	}
 	walk(baseline)
 	if changes == 0 {
-		t.Fatal("provider usage addition: historical settings enum not found")
+		t.Fatal("The historical settings enum is missing.")
 	}
 }
 
@@ -6693,6 +6716,14 @@ func TestAgentMemoryOpenAPI(t *testing.T) {
 		}
 		document := jsonResponseSchema(t, operationFor(t, doc, "/api/agents/{name}/memory", "GET"), 200)
 		assertRequired(t, document, "content", "digest", "budget")
+		for _, path := range []string{"/api/agents/{name}/memory", "/api/agents/{name}/memory/archive"} {
+			docSchema := jsonResponseSchema(t, operationFor(t, doc, path, "GET"), 200)
+			entry := docSchema.Properties["entries"].Value.Items.Value
+			assertRequired(t, entry, "entry_digest", "text", "learned")
+			if entry.Properties["session_id"] == nil || entry.Properties["turn_id"] == nil {
+				t.Fatalf("missing memory provenance in %s", path)
+			}
+		}
 		budget := document.Properties["budget"].Value
 		assertRequired(t, budget, "lines", "max_lines", "bytes", "max_bytes")
 		search := jsonResponseSchema(t, operationFor(t, doc, "/api/agents/{name}/memory/search", "POST"), 200)
@@ -6717,6 +6748,17 @@ func addAlwaysOnAdditiveSchemas(value any) {
 					values = slices.Insert(values, slices.Index(values, any("subagent.settled")), any(event))
 				} else {
 					values = insertReasonCode(values, event)
+				}
+			}
+			for _, pair := range [][2]string{
+				{"turn.end", "turn.delivery_checked"},
+				{"permission.resolved", "approval.held"},
+				{"permission.resolved", "operation.uncertain"},
+				{"permission.resolved", "approval.executed"},
+				{"permission.resolved", "permission.reviewed"},
+			} {
+				if index := slices.Index(values, any(pair[0])); index >= 0 {
+					values = slices.Insert(values, index, any(pair[1]))
 				}
 			}
 			node["enum"] = append(values, "agent.instance.proposal.picked")
@@ -7833,6 +7875,8 @@ func addBrowserAndLoopHookEvents(t *testing.T, baseline map[string]any) {
 		string(hooks.HookLoopExecutionReleased),
 		string(hooks.HookLoopExecutionCompleted),
 		string(hooks.HookLoopExecutionFailed),
+		string(hooks.HookAgentInstanceFollowUpChanged),
+		string(hooks.HookAgentInstanceContentHeld),
 	}
 	changes := 0
 	var walk func(any)

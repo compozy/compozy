@@ -107,7 +107,12 @@ func (s *service) recordMutationApply(
 	result MutationResult,
 	liveRoots ...[]string,
 ) (ApplyResult, error) {
-	apply, _, err := s.recordProjectedMutationApply(ctx, result, liveRoots...)
+	apply, pending, err := s.recordProjectedMutationApply(ctx, result, liveRoots...)
+	// A mixed patch can apply live fields and defer others. Report only restarts
+	// requested by this patch. HasPendingConfigRestart tracks daemon-wide changes.
+	if err == nil && result.Section == SectionAlwaysOn && result.RestartRequired && len(pending) > 0 {
+		reportPendingRestart(&apply)
+	}
 	return apply, err
 }
 
@@ -134,6 +139,10 @@ func (s *service) recordProjectedMutationApply(
 		return ApplyResult{}, nil, err
 	}
 	configLifecycle := mutationLifecycle(result)
+	// Apply inspection revocations immediately even when another field needs a restart.
+	if result.Section == SectionAlwaysOn && len(projection.applied) > 0 {
+		configLifecycle = lifecycleForChangedPaths(projection.applied, configLifecycle)
+	}
 	warnings := append([]string(nil), result.Warnings...)
 	if configLifecycle != lifecycle.RestartRequired && len(projection.warnings) > 0 {
 		configLifecycle = lifecycle.RestartRequired

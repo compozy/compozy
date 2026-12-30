@@ -12,6 +12,7 @@ import type {
   DescribeInput,
   ExtensionCommandGroupSpec,
   ExtensionCommandSpec,
+  ExtensionToolApproval,
   RiskClass,
   SourceKind,
   ToolID,
@@ -79,6 +80,7 @@ export interface ToolConfig {
   tags?: string[];
   search_hints?: string[];
   required_capabilities?: string[];
+  approval?: ExtensionToolApproval;
   command?: ExtensionCommandSpec;
 }
 

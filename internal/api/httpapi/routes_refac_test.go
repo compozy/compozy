@@ -115,6 +115,8 @@ func TestRemoteOperatorRoutes(t *testing.T) {
 		phone := apitestutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions)
 		const path = "/api/workspaces/ws/sessions/sess"
 		for _, refused := range []struct{ method, path, body, field string }{
+			{http.MethodPatch, "/api/settings/always-on", `{"config":{"inspection":[]}}`, "config.inspection"},
+			{http.MethodPatch, "/api/settings/always-on", `{"config":{"monthly_token_limit":0}}`, "config.monthly_token_limit"},
 			{http.MethodGet, path + "/changes?reveal=true", "", "reveal"},
 			{http.MethodPut, path + "/runtime", `{"runtime":{"acp_options":[]}}`, "runtime.acp_options"},
 		} {

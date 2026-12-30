@@ -74,12 +74,27 @@ func (h *BaseHandlers) UpdateAgentInstance(c *gin.Context) {
 		h.respondError(c, 422, err)
 		return
 	}
-	if setFields(request.ChecksEnabled != nil, request.DailyBudget != nil, request.SkillAutoApprove != nil) != 1 {
+	if setFields(
+		request.ChecksEnabled != nil,
+		request.DailyBudget != nil,
+		request.MonthlyBudget != nil,
+		request.SkillAutoApprove != nil,
+		request.FollowUpsEnabled != nil,
+		request.AutoMemoryEnabled != nil,
+	) != 1 {
 		h.respondError(
 			c,
 			422,
-			errors.New("exactly one of checks_enabled, daily_budget, or skill_auto_approve is required"),
+			responseMessageError("Specify exactly one instance setting."),
 		)
+		return
+	}
+	if request.FollowUpsEnabled != nil || request.AutoMemoryEnabled != nil {
+		h.updateInstanceAutomation(c, request)
+		return
+	}
+	if request.MonthlyBudget != nil {
+		h.updateAgentInstanceMonthlyBudget(c, *request.MonthlyBudget)
 		return
 	}
 	if request.DailyBudget != nil {

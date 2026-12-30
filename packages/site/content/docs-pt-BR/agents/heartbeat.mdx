@@ -492,6 +492,33 @@ O daemon compara cada argumento esperado com a entrada completa da ferramenta an
 
 Se a última verificação falhou com `triage_unsupported` ou `triage_config_unavailable`, consulte `triage_remediation` na instância. Esse campo mostra o código original, o provedor atual e os provedores sugeridos. Esses erros não aumentam a contagem de falhas consecutivas.
 
+## Como uma verificação escolhe o modelo
+
+Um modelo definido em [`roles.background`](/docs/configuration/config-toml) tem prioridade.
+Em seguida, a verificação procura o provedor de triagem em `[agents.heartbeat.triage_models]`.
+Sem uma escolha explícita, o catálogo atual da conta precisa confirmar um modelo disponível do mesmo provedor com preço de entrada menor.
+Sem essa confirmação, a verificação mantém o modelo configurado do agente.
+O percentual de economia compara apenas os preços de entrada. Desativar a função em segundo plano preserva a configuração de triagem.
+
+Antes de uma gravação, o modelo pode solicitar uma continuação com o modelo do agente, uma única vez.
+A mesma verificação mantém as evidências de leitura, os limites de ferramentas e o registro de uso.
+Uma tentativa de gravação impede que outro modelo repita o trabalho.
+
+### O que uma proposta exige
+
+Cada proposta precisa de título, corpo, `item_keys` desta verificação, um fato observado em `fact`, uma ação em `action` e um `next_step`.
+Use `act` para uma ação concreta. O daemon determina `kind` pelo ID da ação declarada ou por `source/<source_id>`.
+Uma ação em texto livre aparece em `action_text`. Ela não pode selecionar uma ação declarada automaticamente.
+
+Uma resposta `verify` solicita uma única correção para os mesmos itens. Itens sem solução ficam no histórico com o motivo.
+Evidências inválidas não permitem seleção automática nem consomem a cota.
+Até a v0.10.0, o daemon aceita respostas antigas sem `kind`, `fact` e `next_step` e registra um aviso.
+Ele usa a primeira frase de `body` como fato. Uma ação reconhecida implica `act`. As demais respostas exigem verificação.
+
+[Verificações agendadas](/docs/automation/schedules) em modo `check` podem usar `allow_writes` e ações com `auto_accept` após aprovação.
+O modo `report_always` e `--read-preview` só permitem leituras e nunca selecionam propostas automaticamente.
+[Eventos e webhooks](/docs/automation/events) podem solicitar verificações. Eles não podem iniciar um turno agendado `act`.
+
 ## Ações e seleção de propostas
 
 Declare até oito ações em `HEARTBEAT.md`. Cada ação tem um `id` exclusivo em letras minúsculas com hífens (até 40 caracteres), um `title` (até 120 caracteres) e `instructions` (até 1.000 caracteres). O campo `auto_accept` é opcional e assume o valor false por padrão.

@@ -498,6 +498,41 @@ func TestRolesOverlayPreservesLayeredMergeSemantics(t *testing.T) {
 		}
 	})
 
+	t.Run("Should retain independent background choices and their sources across layers", func(t *testing.T) {
+		t.Parallel()
+		cfg := DefaultWithHome(HomePaths{})
+		global := filepath.Join(t.TempDir(), "global.toml")
+		workspace := filepath.Join(t.TempDir(), "workspace.toml")
+		writeFile(t, global, `[roles.action_review]
+provider = "claude"
+enabled = false
+[roles.background]
+model = "selected"
+reasoning_effort = "high"
+`)
+		writeFile(t, workspace, `[roles.action_review]
+model = "review"
+[roles.background]
+enabled = false
+`)
+		if err := ApplyConfigOverlayFile(global, &cfg); err != nil {
+			t.Fatal(err)
+		}
+		if err := applyWorkspaceConfigOverlayFile(workspace, &cfg); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(cfg.Roles.ActionReview, RoleConfig{Provider: "claude", Model: "review"}) ||
+			!reflect.DeepEqual(cfg.Roles.Background, RoleConfig{Model: "selected", ReasoningEffort: "high"}) {
+			t.Fatalf("merged routes = %#v", cfg.Roles)
+		}
+		if cfg.RoleFieldSource(RoleActionReview, RoleFieldProvider) != RoleFieldSourceGlobal ||
+			cfg.RoleFieldSource(RoleActionReview, RoleFieldModel) != RoleFieldSourceWorkspace ||
+			cfg.RoleFieldSource(RoleBackground, RoleFieldReasoning) != RoleFieldSourceGlobal ||
+			cfg.RoleFieldSource(RoleBackground, RoleFieldEnabled) != RoleFieldSourceWorkspace {
+			t.Fatalf("role sources = %#v", cfg.RoleSources)
+		}
+	})
+
 	t.Run("Should leave enabled intact for an empty role table", func(t *testing.T) {
 		t.Parallel()
 

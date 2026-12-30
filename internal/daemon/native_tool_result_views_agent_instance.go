@@ -24,8 +24,12 @@ type compactAgentInstanceRecord struct {
 	NeedsAttention       bool                                     `json:"needs_attention"`
 	AttentionDismissible bool                                     `json:"attention_dismissible"`
 	AuthorityStatus      string                                   `json:"authority_status"`
+	FollowUpsEnabled     bool                                     `json:"follow_ups_enabled"`
+	AutoMemoryEnabled    bool                                     `json:"auto_memory_enabled"`
 	ChecksEnabled        bool                                     `json:"checks_enabled"`
 	SkillAutoApprove     bool                                     `json:"skill_auto_approve"`
+	MonthlyBudget        *contract.AgentInstanceMonthlyBudget     `json:"monthly_budget,omitempty"`
+	GlobalMonthlyBudget  *contract.AgentInstanceMonthlyBudget     `json:"global_monthly_budget,omitempty"`
 	DailyBudget          *contract.AgentInstanceDailyBudgetLimits `json:"daily_budget,omitempty"`
 	DailyBudgetUsage     *contract.AgentInstanceDailyBudgetUsage  `json:"daily_budget_usage,omitempty"`
 	Created              bool                                     `json:"created"`
@@ -56,16 +60,19 @@ func compactAgentInstance(p contract.AgentInstancePayload) compactAgentInstanceR
 		AttentionDismissible: p.AttentionDismissible,
 		AuthorityStatus:      p.AuthorityStatus,
 		ChecksEnabled:        p.ChecksEnabled,
+		AutoMemoryEnabled:    p.AutoMemoryEnabled,
+		FollowUpsEnabled:     p.FollowUpsEnabled,
 		SkillAutoApprove:     p.SkillAutoApprove,
-		DailyBudget:          p.DailyBudget,
-		DailyBudgetUsage:     p.DailyBudgetUsage,
-		Created:              p.Created,
-		NextWake:             p.NextWake,
-		HeldWakes:            p.HeldWakes,
-		FailureStreak:        p.FailureStreak,
-		UnattendedTurns:      p.UnattendedTurns,
-		UnattendedTurnLimit:  p.UnattendedTurnLimit,
-		FatigueLimit:         p.FatigueLimit,
+		MonthlyBudget:        p.MonthlyBudget, GlobalMonthlyBudget: p.GlobalMonthlyBudget,
+		DailyBudget:         p.DailyBudget,
+		DailyBudgetUsage:    p.DailyBudgetUsage,
+		Created:             p.Created,
+		NextWake:            p.NextWake,
+		HeldWakes:           p.HeldWakes,
+		FailureStreak:       p.FailureStreak,
+		UnattendedTurns:     p.UnattendedTurns,
+		UnattendedTurnLimit: p.UnattendedTurnLimit,
+		FatigueLimit:        p.FatigueLimit,
 	}
 	if p.Sources != nil {
 		result.Sources = make([]compactAgentInstanceSource, len(p.Sources))

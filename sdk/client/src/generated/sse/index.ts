@@ -29,6 +29,7 @@ export type {
   Action,
   AgentInstanceDailyBudgetLimits,
   AgentInstanceDailyBudgetUsage,
+  AgentInstanceMonthlyBudget,
   AgentInstanceNextWake,
   AgentInstancePayload,
   ApprovalResult,

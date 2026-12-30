@@ -4,6 +4,67 @@ package contracts
 
 import "time"
 
+// SkillActivationPayload reports whether a skill can activate and why it cannot.
+type SkillActivationPayload struct {
+	Active  bool                           `json:"active"`
+	Reasons []SkillActivationReasonPayload `json:"reasons,omitempty"`
+}
+
+// SkillActivationReasonCode identifies a machine-stable reason a skill cannot activate.
+type SkillActivationReasonCode string
+
+// SkillActivationReasonPayload describes one failed activation gate.
+type SkillActivationReasonPayload struct {
+	Gate    string                    `json:"gate"`
+	Code    SkillActivationReasonCode `json:"code"`
+	Missing []string                  `json:"missing,omitempty"`
+	Message string                    `json:"message"`
+}
+
+// SkillSummary is the lightweight host-visible skill listing shape.
+type SkillSummary struct {
+	Name        string                 `json:"name"`
+	Description string                 `json:"description,omitempty"`
+	Source      string                 `json:"source"`
+	Origin      string                 `json:"origin"`
+	Enabled     bool                   `json:"enabled"`
+	Activation  SkillActivationPayload `json:"activation"`
+}
+
+// SkillsListParams filters skills by workspace scope.
+type SkillsListParams struct {
+	Workspace string `json:"workspace,omitempty"`
+	ForAgent  string `json:"for_agent,omitempty"`
+}
+
+// SourceKind identifies the provenance class for a descriptor.
+type SourceKind string
+
+// SourceRef preserves provenance without creating alternate tool identities.
+type SourceRef struct {
+	Kind            SourceKind `json:"kind"`
+	Owner           string     `json:"owner"`
+	RawServerName   string     `json:"raw_server_name,omitempty"`
+	RawToolName     string     `json:"raw_tool_name,omitempty"`
+	ResourceID      string     `json:"resource_id,omitempty"`
+	ResourceVersion string     `json:"resource_version,omitempty"`
+	ProfileID       string     `json:"profile_id,omitempty"`
+	WorkspaceID     string     `json:"workspace_id,omitempty"`
+	Scope           string     `json:"scope,omitempty"`
+}
+
+/*
+SpawnBudgetPayload is the transport read model for bounded spawn limits. It reports
+the effective budget the daemon enforces for this session's own governed children;
+unset caps resolve to the daemon defaults.
+*/
+type SpawnBudgetPayload struct {
+	MaxChildren           int   `json:"max_children"`
+	MaxDepth              int   `json:"max_depth"`
+	TTLSeconds            int64 `json:"ttl_seconds"`
+	MaxActivePerWorkspace int   `json:"max_active_per_workspace,omitempty"`
+}
+
 // SpawnContext carries spawn identifiers shared across spawn lifecycle hooks.
 type SpawnContext struct {
 	ProfileID        string `json:"profile_id,omitempty"`
@@ -263,77 +324,4 @@ type StuckLoopExecution struct {
 	OriginKind  OriginKind          `json:"origin_kind,omitempty"`
 	SessionID   string              `json:"session_id,omitempty"`
 	AgeMillis   int64               `json:"age_ms"`
-}
-
-// SubagentObservationPatch captures optional labels for committed autonomy lifecycle events.
-type SubagentObservationPatch struct {
-	Labels map[string]string `json:"labels,omitempty"`
-}
-
-type SubagentPullRequestPayload struct {
-	URL    string `json:"url"`
-	Number int    `json:"number"`
-	State  string `json:"state"`
-}
-
-type SubagentRuntimePayload struct {
-	Provider string `json:"provider"`
-	Model    string `json:"model"`
-}
-
-type SubagentSettledPayload struct {
-	Event           HookEvent                `json:"event"`
-	Timestamp       time.Time                `json:"timestamp"`
-	Isolation       string                   `json:"isolation"`
-	Worktree        *SubagentWorktreePayload `json:"worktree,omitempty"`
-	ProfileID       string                   `json:"profile_id,omitempty"`
-	WorkspaceID     string                   `json:"workspace_id"`
-	SubagentID      string                   `json:"subagent_id"`
-	ParentSessionID string                   `json:"parent_session_id"`
-	ChildSessionID  *string                  `json:"child_session_id"`
-	Origin          string                   `json:"origin"`
-	Status          string                   `json:"status"`
-	Runtime         SubagentRuntimePayload   `json:"runtime"`
-	DurationMS      int64                    `json:"duration_ms"`
-	Role            string                   `json:"role"`
-	Depth           int                      `json:"depth"`
-	TaskChars       int                      `json:"task_chars"`
-	ResultTruncated bool                     `json:"result_truncated"`
-	Usage           *SubagentUsagePayload    `json:"usage,omitempty"`
-	Labels          map[string]string        `json:"labels,omitempty"`
-}
-
-type SubagentSpawnPayload struct {
-	Isolation  string `json:"isolation"`
-	WorktreeID string `json:"worktree_id,omitempty"`
-	Title      string `json:"title"`
-	Role       string `json:"role"`
-	TaskChars  int    `json:"task_chars"`
-}
-
-type SubagentUsagePayload struct {
-	TotalTokens *int64 `json:"total_tokens,omitempty"`
-	ToolUses    *int64 `json:"tool_uses,omitempty"`
-}
-
-type SubagentWorktreePayload struct {
-	ID                string                      `json:"id"`
-	Name              string                      `json:"name"`
-	Branch            string                      `json:"branch"`
-	BaseRef           string                      `json:"base_ref"`
-	BaseSHA           string                      `json:"base_sha,omitempty"`
-	Path              string                      `json:"path"`
-	HeadSHA           string                      `json:"head_sha,omitempty"`
-	CommitsAhead      *int                        `json:"commits_ahead,omitempty"`
-	DirtyFiles        *int                        `json:"dirty_files,omitempty"`
-	ObservedAt        *time.Time                  `json:"observed_at,omitempty"`
-	PullRequestStatus string                      `json:"pull_request_status,omitempty"`
-	PullRequest       *SubagentPullRequestPayload `json:"pull_request,omitempty"`
-}
-
-// SupervisionState is the session's last authoritative work inspection.
-type SupervisionState struct {
-	WorkSignals  []WorkSignal        `json:"work_signals"`
-	Sources      []SignalSourceState `json:"sources"`
-	QuietWarning *QuietWarning       `json:"quiet_warning"`
 }

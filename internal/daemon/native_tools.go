@@ -91,6 +91,7 @@ func newDaemonNativeProvider(deps *daemonNativeToolsDeps) (toolspkg.Provider, er
 						Kind:    workspaceaccess.ActorRemoteAgent,
 						ID:      remote.SenderKey(),
 						Ceiling: remote.Ceiling.WorkspaceAccess,
+						Level:   remote.Ceiling.Level,
 					}
 					ctx = session.WithToolActor(ctx, effectiveScope)
 				} else if effectiveScope.HumanOperator() {
@@ -105,6 +106,7 @@ func newDaemonNativeProvider(deps *daemonNativeToolsDeps) (toolspkg.Provider, er
 						Kind:    workspaceaccess.ActorAgentSession,
 						ID:      info.ID,
 						Ceiling: info.EffectiveWorkspaceAccess,
+						Level:   info.EffectivePermissions,
 					}
 				}
 				effectiveScope, req, err = adapter.nativeProfileSelection(ctx, effectiveScope, req, descriptor)

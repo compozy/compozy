@@ -62,6 +62,7 @@ func (d *Daemon) buildHostedMCPService(state *bootState) (*mcppkg.HostedService,
 		ProxyClient:       proxy,
 		Enabled:           true,
 		ComponentRenderer: hostedComponentRenderer{state: state},
+		HeldActions:       state.hostedHeldActions,
 		ActiveTurnID:      state.hostedComponentTurnID,
 		AwaitResume: func(ctx context.Context, sessionID, originRun string) (string, int64, bool) {
 			if manager, ok := state.sessions.(*session.Manager); ok {
@@ -103,6 +104,16 @@ func (d *Daemon) buildHostedMCPService(state *bootState) (*mcppkg.HostedService,
 		ProjectionFailed: state.reportHostedToolsUnavailable,
 		ToolsLost:        state.prepareHostedToolsLost,
 	})
+}
+
+func (state *bootState) hostedHeldActions(ctx context.Context, sessionID string) bool {
+	provider, ok := state.registry.(instanceRepositoryProvider)
+	if !ok {
+		return false
+	}
+	id, err := provider.Instances().OriginatingInstanceID(ctx, sessionID)
+	// If the lookup fails, omit the optional schema until the next bind.
+	return err != nil || id != ""
 }
 
 func (state *bootState) reportHostedToolsUnavailable(ctx context.Context, sessionID string) {

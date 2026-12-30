@@ -20,8 +20,9 @@ const (
 )
 
 type hostedProxyCatalog struct {
-	listMu sync.Mutex
-	mu     sync.Mutex
+	heldActions bool
+	listMu      sync.Mutex
+	mu          sync.Mutex
 
 	threshold               int
 	catalogMode             bool
@@ -141,9 +142,30 @@ func (c *hostedProxyCatalog) middleware(client HostedProxyClient, bindID string)
 			if c.freshness.stale(version) {
 				result = uncachedHostedListResult(result)
 			}
+			if c.heldActions {
+				result = heldListResult(result)
+			}
 			return result, nil
 		}
 	}
+}
+
+// A held call returns an approval ticket instead of the backend result. SDK tools can be shared across binds.
+func heldListResult(result sdkmcp.Result) sdkmcp.Result {
+	list, ok := result.(*sdkmcp.ListToolsResult)
+	if !ok || list == nil {
+		return result
+	}
+	out := *list
+	out.Tools = append([]*sdkmcp.Tool(nil), list.Tools...)
+	for i, tool := range out.Tools {
+		if tool != nil && tool.OutputSchema != nil {
+			copyTool := *tool
+			copyTool.OutputSchema = nil
+			out.Tools[i] = &copyTool
+		}
+	}
+	return &out
 }
 
 func hostedToolFingerprintsChanged(previous, next map[string]string) bool {

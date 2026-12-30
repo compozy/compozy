@@ -9,6 +9,50 @@ import (
 	"strings"
 )
 
+// BrowserProfilesForProfile Browser profiles
+func (c *Client) BrowserProfilesForProfile(ctx context.Context, params BrowserProfilesForProfileParams) (*BrowserProfilesResult, error) {
+	path := "/api/browser-profiles"
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out BrowserProfilesResult
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserRecentVisitsForProfileParams carries the path, query, and header parameters.
+type BrowserRecentVisitsForProfileParams struct {
+	Profile *string `url:"profile"`
+}
+
+// BrowserRecentVisitsForProfile List up to 32 recent visits
+func (c *Client) BrowserRecentVisitsForProfile(ctx context.Context, params BrowserRecentVisitsForProfileParams) (*RecentVisits, error) {
+	path := "/api/browser-journal/recent-visits"
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out RecentVisits
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserRelayTicketParams carries the path, query, and header parameters.
+type BrowserRelayTicketParams struct {
+	Profile *string `url:"profile"`
+}
+
 // BrowserRelayTicket Browser relay ticket
 func (c *Client) BrowserRelayTicket(ctx context.Context, params BrowserRelayTicketParams, body RelayTicketRequest) (*RelayTicketResult, error) {
 	path := "/api/browser/desktop-relay/ticket"
@@ -403,43 +447,4 @@ func (c *Client) BrowserVaultDeleteForProfile(ctx context.Context, params Browse
 // BrowserVaultPoliciesForProfileParams carries the path, query, and header parameters.
 type BrowserVaultPoliciesForProfileParams struct {
 	Profile *string `url:"profile"`
-}
-
-// BrowserVaultPoliciesForProfile Browser vault policies
-func (c *Client) BrowserVaultPoliciesForProfile(ctx context.Context, params BrowserVaultPoliciesForProfileParams) (*BrowserVaultPolicies, error) {
-	path := "/api/browser-vault-policies"
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out BrowserVaultPolicies
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserVaultPutForProfileParams carries the path, query, and header parameters.
-type BrowserVaultPutForProfileParams struct {
-	Profile *string `url:"profile"`
-}
-
-// BrowserVaultPutForProfile Browser vault put
-func (c *Client) BrowserVaultPutForProfile(ctx context.Context, params BrowserVaultPutForProfileParams, body SetVaultPolicyRequest) (*VaultBrowserPolicy, error) {
-	path := "/api/browser-vault-policies"
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out VaultBrowserPolicy
-	if err := c.doContent(ctx, "PUT", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

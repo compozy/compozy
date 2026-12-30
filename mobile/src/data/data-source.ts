@@ -4,6 +4,7 @@ import type { CredentialsApi } from "./credentials";
 import type { KeyValueStore } from "./key-value-store";
 import type { NeedsYouApi } from "./needs-you";
 import type { NotificationsApi } from "./notifications";
+import type { ReminderSettingsApi } from "./reminder-settings";
 import type { SessionsApi } from "./sessions";
 import type {
   AccountSession,
@@ -90,6 +91,7 @@ export interface CompozyDataSource {
   sessions: SessionsApi;
   biometrics: BiometricsApi;
   notifications: NotificationsApi;
+  reminders: ReminderSettingsApi;
   /**
    * Choices of this phone that stay after a sign-out, such as the theme. The store is not
    * encrypted, so it never holds account or session data.

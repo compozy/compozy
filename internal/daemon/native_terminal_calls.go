@@ -36,18 +36,15 @@ func (n *daemonNativeTools) terminalExec(
 		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, credential.ErrRemoteUnsupported)
 	}
 	req.WorkspaceID = workspaceID
-	argv := append([]string{input.Command}, input.Args...)
-	classification := terminalpkg.ClassifyArgv(argv, nil)
+	execution := input.execRequest()
+	execution.WS, execution.Actor = workspaceID, actor
+	classification := terminalpkg.ClassifyExec(execution, nil, nil)
 	approval, err := n.authorizeNativeTerminalExec(ctx, scope, req, classification)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	result, err := manager.Exec(ctx, terminalpkg.ExecRequest{
-		Credentials: input.Credentials, WS: workspaceID, Worktree: strings.TrimSpace(input.Worktree),
-		Command: input.Command, Args: input.Args, Cwd: input.Cwd, Env: input.Env,
-		YieldMs: input.YieldMS, Visible: input.Visible, Output: input.Output,
-		Approval: approval, Actor: actor,
-	})
+	execution.Approval = approval
+	result, err := manager.Exec(ctx, execution)
 	if err != nil {
 		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
 	}
@@ -116,9 +113,6 @@ func (n *daemonNativeTools) authorizeNativeTerminalExec(
 			toolspkg.ReasonPolicyDenied,
 		)
 	}
-	if classification.Verdict == terminalpkg.CommandVerdictAllowlisted {
-		return "allowlisted", nil
-	}
 	if strings.TrimSpace(req.ApprovalLabel) == terminalpkg.ApprovalOnSource &&
 		(scope.RemoteCaller == nil || scope.RemoteCaller.VerifiedAt.IsZero()) {
 		req.ApprovalGranted = false
@@ -153,4 +147,12 @@ func (n *daemonNativeTools) authorizeNativeTerminalExec(
 		toolspkg.ErrToolApprovalRequired,
 		toolspkg.ReasonApprovalRequired,
 	)
+}
+
+func (input terminalExecInput) execRequest() terminalpkg.ExecRequest {
+	return terminalpkg.ExecRequest{
+		Credentials: input.Credentials, Worktree: strings.TrimSpace(input.Worktree),
+		Command: input.Command, Args: input.Args, Cwd: input.Cwd, Env: input.Env,
+		YieldMs: input.YieldMS, Visible: input.Visible, Output: input.Output,
+	}
 }

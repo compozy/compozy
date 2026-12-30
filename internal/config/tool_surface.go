@@ -78,16 +78,22 @@ var (
 		toolSurfaceDefaultsAgentPath:                               ConfigValueString,
 		"user_scope.work_dir":                                      ConfigValueString,
 		"remote.push.enabled":                                      ConfigValueBool,
+		remoteReminderDelaysPath:                                   ConfigValueStringSlice,
+		"remote.push.quiet_hours":                                  ConfigValueString,
 		"remote.push.preview":                                      ConfigValueString,
 		"defaults.provider":                                        ConfigValueString,
 		configDefaultsModelPath:                                    ConfigValueString,
 		configDefaultsReasoningEffortPath:                          ConfigValueString,
 		configDefaultsTimezonePath:                                 ConfigValueString,
+		"agents.always_on.delivery_check":                          ConfigValueBool,
+		"agents.always_on.routine_suggestions":                     ConfigValueBool,
 		"agents.always_on.rotation_threshold":                      ConfigValueFloat,
 		"agents.always_on.unattended_turn_limit":                   ConfigValueInt,
 		"agents.always_on.max_active_instances":                    ConfigValueInt,
+		"agents.always_on.repeat_limit":                            ConfigValueInt,
 		"agents.always_on.max_proposals":                           ConfigValueInt,
 		"agents.always_on.triage_timeout":                          ConfigValueDuration,
+		"agents.always_on.hold_timeout":                            ConfigValueDuration,
 		"agents.always_on.approval_timeout":                        ConfigValueDuration,
 		"agents.soul.enabled":                                      ConfigValueBool,
 		toolSurfaceAgentsSoulMaxBodyBytesPath:                      ConfigValueInt64,
@@ -305,7 +311,7 @@ func ClassifyToolConfigPath(path []string) (PathPolicy, error) {
 		policy.Kind = kind
 		return policy, nil
 	}
-	if len(clean) == 4 && clean[0] == "agents" && clean[1] == "heartbeat" && clean[2] == "triage_models" {
+	if len(clean) == 4 && clean[0] == AgentsDirName && clean[1] == "heartbeat" && clean[2] == "triage_models" {
 		policy.Kind = ConfigValueString
 		return policy, nil
 	}
@@ -316,6 +322,10 @@ func ClassifyToolConfigPath(path []string) (PathPolicy, error) {
 	}
 	if len(clean) == 4 && clean[0] == LoopsConfigKey && clean[1] == LoopInputsConfigKey {
 		policy.Kind = ConfigValueLoopInput
+		return policy, nil
+	}
+	if IsMonthlyBudgetConfigPath(clean) {
+		policy.Denial = ConfigPathForbidden
 		return policy, nil
 	}
 	if configPathIsSecret(clean) {

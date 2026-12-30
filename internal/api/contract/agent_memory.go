@@ -8,10 +8,24 @@ type AgentMemoryBudget struct {
 	MaxBytes int `json:"max_bytes"`
 }
 
+type AgentMemoryEntry struct {
+	EntryDigest string `json:"entry_digest"`
+	Text        string `json:"text"`
+	Learned     bool   `json:"learned"`
+	SessionID   string `json:"session_id,omitempty"`
+	TurnID      string `json:"turn_id,omitempty"`
+}
+
+type AgentMemoryEditRequest struct {
+	Text string `json:"text"`
+}
+
 type AgentMemoryDocument struct {
-	Content string            `json:"content"`
-	Digest  string            `json:"digest"`
-	Budget  AgentMemoryBudget `json:"budget"`
+	SearchReady *bool              `json:"search_ready,omitempty"`
+	Entries     []AgentMemoryEntry `json:"entries,omitzero"`
+	Content     string             `json:"content"`
+	Digest      string             `json:"digest"`
+	Budget      AgentMemoryBudget  `json:"budget"`
 }
 
 type AgentMemoryWriteRequest struct {

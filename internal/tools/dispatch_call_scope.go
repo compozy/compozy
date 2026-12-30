@@ -23,9 +23,9 @@ type callScopeAccessKey struct{}
 
 // withCallScopeAccess attaches a fresh per-call record. Only dispatch creates one, so a
 // handler can trust what it reads back.
-func withCallScopeAccess(ctx context.Context) (context.Context, *callScopeAccess) {
+func withCallScopeAccess(ctx context.Context) context.Context {
 	access := &callScopeAccess{}
-	return context.WithValue(workspaceaccess.WithDispatch(ctx), callScopeAccessKey{}, access), access
+	return context.WithValue(workspaceaccess.WithDispatch(ctx), callScopeAccessKey{}, access)
 }
 
 func callScopeAccessFrom(ctx context.Context) *callScopeAccess {
@@ -159,4 +159,9 @@ func BoundCallProfile(ctx context.Context, name string) string {
 		}
 	}
 	return ""
+}
+
+// OutsideCallerScope reports whether the workspace policy admitted a cross-scope target.
+func OutsideCallerScope(ctx context.Context) bool {
+	return callScopeAccessFrom(ctx).outsideCallerScope()
 }

@@ -48,22 +48,28 @@ export function RoleAdvancedDetails({
       bare
       open={open}
       onOpenChange={onOpenChange}
-      label={m.settings_providers_advanced_fallback_routes({}, { locale })}
+      label={
+        role === "auto_title"
+          ? m.settings_providers_advanced_fallback_routes({}, { locale })
+          : m.settings_providers_config_provenance({}, { locale })
+      }
       data-testid={testId}
     >
       <div className="flex flex-col gap-6 pt-4">
-        <RoleFallbackEditor
-          role={role}
-          entries={vm.fallbackChain}
-          options={options}
-          errors={errors}
-          disabled={disabled}
-          testId={`${testId}-fallback`}
-          onAdd={onAdd}
-          onRemove={onRemove}
-          onUpdate={onUpdate}
-          registerFieldRef={registerFieldRef}
-        />
+        {role === "auto_title" ? (
+          <RoleFallbackEditor
+            role={role}
+            entries={vm.fallbackChain}
+            options={options}
+            errors={errors}
+            disabled={disabled}
+            testId={`${testId}-fallback`}
+            onAdd={onAdd}
+            onRemove={onRemove}
+            onUpdate={onUpdate}
+            registerFieldRef={registerFieldRef}
+          />
+        ) : null}
         {provenanceKeys.length > 0 ? (
           <div className="flex flex-col gap-1.5" data-testid={`${testId}-provenance`}>
             <span className="text-form-label font-medium text-muted-foreground">

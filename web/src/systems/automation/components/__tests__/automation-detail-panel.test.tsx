@@ -855,6 +855,31 @@ describe("AutomationDetailPanel", () => {
       }
     );
 
+    it("Should label an Act schedule as work in the rule summary", () => {
+      const job = makeDetailJob({
+        target_kind: "agent_instance",
+        delivery_mode: "act",
+        prompt: "Send the report.",
+        last_run: { id: "run-act", status: "failed" },
+        last_read_status: {
+          occurrence_id: "prior-check",
+          checked_at: "2026-10-07T08:00:00Z",
+          read_status: "ok",
+          unsatisfied_reads: [],
+        },
+      });
+      const view = toAutomationView(job);
+      expect(view.lastReadStatus).toBeUndefined();
+      expect(view.lastRun?.status).toBe("failed");
+      renderPanel(job);
+      expect(screen.getByTestId("automation-rail-schedule")).not.toHaveTextContent(
+        "Verified clean"
+      );
+      expect(screen.queryByTestId("automation-detail-read-status")).toBeNull();
+      expect(screen.getByTestId("automation-rule-does")).toHaveTextContent("Do the work");
+      expect(screen.getByTestId("automation-rule-does")).not.toHaveTextContent("Check with");
+    });
+
     it("Should surface per-job timezone and last_read_status for scheduled agent_instance jobs [IT-008]", () => {
       renderPanel(
         makeDetailJob({
@@ -877,7 +902,7 @@ describe("AutomationDetailPanel", () => {
       expect(screen.getByTestId("automation-rail-schedule")).toHaveTextContent("America/Sao_Paulo");
       expect(screen.getByTestId("automation-rail-schedule")).toHaveTextContent("Incomplete read");
       expect(screen.getByTestId("automation-rule-does")).toHaveTextContent("Incomplete read");
-      expect(screen.getByTestId("automation-rule-does")).toHaveTextContent("Always brief");
+      expect(screen.getByTestId("automation-rule-does")).toHaveTextContent("Always send a report");
       expect(screen.getByTestId("automation-rule-does")).toHaveTextContent(
         "Runs during quiet hours"
       );

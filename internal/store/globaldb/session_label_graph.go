@@ -69,7 +69,7 @@ func labelEdgesSQL(q store.SessionCatalogPageQuery, filter labelEdgeFilter) (str
  COALESCE((SELECT child_session_id FROM session_replacements WHERE source_session_id=sessions.id),''),
  COALESCE((SELECT revision FROM session_label_state WHERE session_id=sessions.id),0),0,
  session_type='triage' OR NOT (`+sessionSideVisible+`) OR NOT `+sessionCatalogVisibleMove+` OR `+sessionCatalogVerdictOnlyExpression+`
- OR lower(trim(COALESCE(spawn_role,'')))='auto-title', COALESCE(spawn_role,'')='subagent' OR `+sessionCatalogAutomationRunExpression+` FROM sessions`, edgeWhere)
+ OR lower(trim(COALESCE(spawn_role,''))) IN ('auto-title', 'action-review', 'background'), COALESCE(spawn_role,'')='subagent' OR `+sessionCatalogAutomationRunExpression+` FROM sessions`, edgeWhere)
 	receipts := store.AppendWhere(
 		`SELECT child_session_id,workspace_id,profile_id,source_session_id,kind,'',0,1,0,0 FROM session_derivations`,
 		receiptWhere,

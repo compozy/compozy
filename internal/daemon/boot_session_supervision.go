@@ -199,9 +199,12 @@ func (d *Daemon) bootInstanceMaintenance(
 	lastAuditSweep := time.Time{}
 	lastReportSweep := time.Time{}
 	worker := retention.NewPeriodicWorker("instance maintenance", func(ctx context.Context) error {
+		budgetErr := state.retryMonthlyBudget(ctx, d.currentTime())
 		var reconcileErr error
 		if state.agentInstances != nil && d.admission.CheckSignIn() == nil {
 			reconcileErr = state.agentInstances.Service.Reconcile(ctx)
+			state.notifyApprovalWake()
+			reconcileErr = errors.Join(reconcileErr, state.recoverActRuns(ctx))
 		}
 		now := d.currentTime()
 		var retentionErr error
@@ -234,7 +237,7 @@ func (d *Daemon) bootInstanceMaintenance(
 		if backfilled {
 			reportErr = sweepInstanceReports(ctx, state)
 		}
-		return errors.Join(reconcileErr, reportErr, retentionErr, auditErr, caseErr)
+		return errors.Join(budgetErr, reconcileErr, reportErr, retentionErr, auditErr, caseErr)
 	}, interval, func(err error) { state.logger.Error("instance maintenance failed", "error", err) })
 	if err := worker.Start(ctx); err != nil {
 		return fmt.Errorf("daemon: start instance maintenance: %w", err)

@@ -171,6 +171,7 @@ type Session struct {
 	creatorSteerInputs map[string]creatorSteerInput
 
 	checkInToolsStatus           string
+	triageRepair                 atomic.Bool
 	triageCleanupPending         bool // Protected by mu.
 	interactionLifecycleMu       sync.Mutex
 	lifecycleNotifyMu            sync.Mutex // Orders creation and terminal callbacks across activation hooks.
@@ -345,6 +346,7 @@ type Session struct {
 	worktreeTransition         *store.SessionWorktreeTransition
 	promptSetupCount           int
 	promptSetupDone            chan struct{}
+	repeat                     repeatGuard
 	waitRegistry               *sessionWaitRegistry
 	currentTurnID              string
 	lastReleasedTurnID         string
@@ -374,16 +376,6 @@ type Session struct {
 	// promotionDeclined maps a queued entry whose promotion input.pre_submit refused to the turn it was
 	// refused in, so later passes of that turn leave it for ordinary after-turn dispatch.
 	promotionDeclined sync.Map
-}
-
-func (s *Session) processHandle() *AgentProcess {
-	if s == nil {
-		return nil
-	}
-
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.process
 }
 
 func (s *Session) addProviderSecretRedactions(cleanups []func()) {

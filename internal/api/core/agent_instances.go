@@ -12,6 +12,7 @@ import (
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/followups"
 	"github.com/compozy/compozy/internal/heartbeat"
 	"github.com/compozy/compozy/internal/heartbeat/source"
 	profilepkg "github.com/compozy/compozy/internal/profile"
@@ -21,9 +22,14 @@ import (
 )
 
 type AgentInstanceAPI struct {
+	Diagnostics           InstanceDiagnostics
+	Operations            OperationStore
+	RoutineModel          func(context.Context, agentinstance.Instance) *contract.RoutineModel
+	FollowUps             *followups.Service
 	WithDailyBudgetUpdate func(context.Context, string, bool, func(context.Context) error) error
 	Clock                 func() time.Time
 	AfterDisposition      func(agentinstance.Instance)
+	AfterMonthlyResume    func(context.Context, string, string) error
 	AfterSeen             func(context.Context, agentinstance.Instance, []store.SessionAttentionCommit)
 	PickActions           func(context.Context, string) ([]agentinstance.ActionSnapshot, error)
 	ProjectReport         func(context.Context, string, *agentinstance.Report) error
@@ -55,28 +61,6 @@ type AgentInstanceAPI struct {
 	// discovery, also for archived instances. It returns "" with no error when the root is absent or
 	// out of scope; nil falls back to SkillTarget.
 	SkillRecoveryRoot func(context.Context, agentinstance.Instance) (string, error)
-}
-
-func (h *BaseHandlers) instanceActor(c *gin.Context) (workspaceaccess.ActorRef, bool) {
-	credentials := agentCallerCredentialsFromRequest(c)
-	if !hasAgentCallerIdentityCredentials(credentials) {
-		return workspaceaccess.ActorRef{Kind: workspaceaccess.ActorHuman, Operator: true}, true
-	}
-	caller, err := h.resolveAgentCaller(c.Request.Context(), credentials, "agent instances")
-	if err != nil {
-		h.respondError(c, StatusForAgentIdentityError(err), err)
-		return workspaceaccess.ActorRef{}, false
-	}
-	return workspaceaccess.ActorRef{
-		Kind:            workspaceaccess.ActorAgentSession,
-		SessionID:       caller.Session.ID,
-		ProfileID:       caller.Session.ProfileID,
-		Level:           caller.Session.EffectivePermissions,
-		WorkspaceAccess: caller.Session.EffectiveWorkspaceAccess,
-		InstanceControl: caller.Session.EffectivePermissions == string(compozyconfig.PermissionModeApproveAll),
-		WorkspaceID:     caller.Session.WorkspaceID,
-		AgentName:       caller.Session.AgentName,
-	}, true
 }
 
 func (h *BaseHandlers) instanceTarget(c *gin.Context, verb string) (agentinstance.Instance, bool) {
@@ -213,7 +197,7 @@ func (h *BaseHandlers) mutateAgentInstance(c *gin.Context, verb string) {
 		if verb == "unarchive" {
 			instance, err = h.AgentInstances.Service.Unarchive(ctx, instance.ID, actor)
 		} else {
-			instance, err = h.AgentInstances.Service.Resume(ctx, instance.ID, actor)
+			instance, err = h.resumeWithMonthlyBudget(ctx, c, instance, actor)
 		}
 	case "ensure_main":
 		instance, err = h.AgentInstances.Service.EnsureMain(c.Request.Context(), instance.ID)
@@ -296,7 +280,7 @@ func (api *AgentInstanceAPI) Payload(
 	if err != nil {
 		owners = nil
 	}
-	return api.payloadWithOwners(ctx, i, owners)
+	return api.payloadWithOwners(ctx, i, owners, nil)
 }
 
 // payloadWithOwners hydrates one instance with owner labels a page loads once.
@@ -304,6 +288,7 @@ func (api *AgentInstanceAPI) payloadWithOwners(
 	ctx context.Context,
 	i agentinstance.Instance,
 	owners map[string]profileOwnerIdentity,
+	globals map[string]agentinstance.MonthlyBudgetStatus,
 ) (contract.AgentInstancePayload, error) {
 	var payload contract.AgentInstancePayload
 	if api.ReadPayload == nil {
@@ -316,6 +301,9 @@ func (api *AgentInstanceAPI) payloadWithOwners(
 		}
 	}
 	payload.ProfileName = owners[i.ProfileID].Name
+	if err := api.populateMonthlyBudget(ctx, i, &payload, globals); err != nil {
+		return payload, err
+	}
 	if err := api.populateDailyBudget(ctx, i, &payload); err != nil {
 		return payload, err
 	}
@@ -399,7 +387,7 @@ func (api *AgentInstanceAPI) populateDailyBudget(
 func populateNextCheckWake(
 	i agentinstance.Instance, payload *contract.AgentInstancePayload, nextWakeAt, lastReason string,
 ) {
-	if i.ChecksEnabled && i.State == "active" && i.ArchivedAt == nil {
+	if i.ChecksEnabled && i.State == queryFilterActiveValue && i.ArchivedAt == nil {
 		checkAt, err := time.Parse(time.RFC3339Nano, nextWakeAt)
 		if err == nil {
 			current := payload.NextWake
@@ -431,17 +419,19 @@ func fallbackAgentInstancePayload(i agentinstance.Instance) contract.AgentInstan
 func AgentInstancePayload(i agentinstance.Instance) contract.AgentInstancePayload {
 	return contract.AgentInstancePayload{
 		Label: i.AgentName, Activity: "unknown", Scope: i.WorkspaceID,
-		ChecksEnabled:    i.ChecksEnabled,
-		SkillAutoApprove: i.SkillAutoApprove,
-		ID:               i.ID,
-		ProfileID:        i.ProfileID,
-		AgentName:        i.AgentName,
-		WorkspaceID:      i.WorkspaceID,
-		State:            i.State,
-		PauseReason:      i.PauseReason,
-		MainSessionID:    i.MainSessionID,
-		CreatedAt:        i.CreatedAt,
-		UpdatedAt:        i.UpdatedAt,
+		ChecksEnabled:     i.ChecksEnabled,
+		SkillAutoApprove:  i.SkillAutoApprove,
+		AutoMemoryEnabled: i.AutoMemoryEnabled,
+		FollowUpsEnabled:  i.FollowUpsEnabled,
+		ID:                i.ID,
+		ProfileID:         i.ProfileID,
+		AgentName:         i.AgentName,
+		WorkspaceID:       i.WorkspaceID,
+		State:             i.State,
+		PauseReason:       i.PauseReason,
+		MainSessionID:     i.MainSessionID,
+		CreatedAt:         i.CreatedAt,
+		UpdatedAt:         i.UpdatedAt,
 	}
 }
 

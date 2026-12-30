@@ -57,6 +57,12 @@ func (h *BaseHandlers) GetSettingsRoles(c *gin.Context) {
 
 // UpdateSettingsRoles persists the background-role routing settings section.
 func (h *BaseHandlers) UpdateSettingsRoles(c *gin.Context) {
+	if !projectOperator(c) {
+		c.JSON(http.StatusForbidden, contract.ErrorPayload{
+			Code: personOnlyErrorCode, Error: "Only the operator can change role settings.",
+		})
+		return
+	}
 	req, err := parseUpdateSettingsRolesRequest(c)
 	if err != nil {
 		h.respondError(c, StatusForSettingsError(err), err)
@@ -72,6 +78,13 @@ func (h *BaseHandlers) GetSettingsSkills(c *gin.Context) {
 
 // ReloadSettings reconciles desired config.toml with the daemon active generation.
 func (h *BaseHandlers) ReloadSettings(c *gin.Context) {
+	// A reload applies every live section, including operator-only settings.
+	if !projectOperator(c) {
+		c.JSON(http.StatusForbidden, contract.ErrorPayload{
+			Code: personOnlyErrorCode, Error: "Only the operator can reload settings.",
+		})
+		return
+	}
 	if h.Settings == nil {
 		h.respondError(c, http.StatusServiceUnavailable, errSettingsServiceUnavailable)
 		return

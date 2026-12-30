@@ -41,7 +41,13 @@ export function CardHeader({
       title={sessionTitle(entry)}
       place={[project, computerName].filter(Boolean).join(" · ")}
       askedAt={interaction.created_at}
-      waiting={entry.phase.kind !== "settled"}
+      waiting={
+        entry.held
+          ? entry.held.operation?.state === "uncertain" ||
+            (entry.held.approval?.approval_status === "pending" &&
+              entry.held.approval.execution_status !== "failed")
+          : entry.phase.kind !== "settled"
+      }
       now={now}
       onOpenSession={onOpenSession}
     />

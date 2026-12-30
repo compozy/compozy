@@ -2,11 +2,9 @@ import {
   buildNeedsYouQueue,
   interactionAnswerState,
   interactionReadState,
-  needsYouItemKey,
   permissionCardModel,
   permissionDecisionBody,
   type StepAnswer,
-  QUESTION_INTERACTION_KIND,
   type InteractionAnswerResult,
   type InteractionReader,
   type InteractionState,
@@ -15,12 +13,22 @@ import {
 } from "@compozy/client-core";
 import { AppState, type NativeEventSubscription } from "react-native";
 
+import { heldNeedsAttention, type HeldAction } from "@/data/held-actions";
 import { isSuspended, toComputerApiError } from "@/data/api-error";
 import { CONNECTING_COMPUTER_STATUS, type NeedsYouApi, type RequestTarget } from "@/data/needs-you";
 
 import { problemOf, refusedState, type AnswerProblem } from "./answer-refusal";
 import { prepareQuestionAnswer } from "./question-answer";
-import { byAge, withLastKnown } from "./request-queue";
+import {
+  byAge,
+  withLastKnown,
+  lookupRecord,
+  retireReplacedHolds,
+  heldPhase,
+  IDLE,
+  requestTarget,
+  findEntry,
+} from "./request-queue";
 
 /** `watch` reports each change. This slow poll covers a change that it missed. */
 export const NEEDS_YOU_POLL_MS = 30_000;
@@ -47,6 +55,7 @@ export type QuestionAnswer =
 
 /** A request with its transcript details and the state of its answer. */
 export interface NeedsYouEntry {
+  held?: HeldAction;
   item: NeedsYouItem;
   permission: PermissionRequest | null;
   phase: AnswerPhase;
@@ -84,6 +93,7 @@ export interface NeedsYouSnapshot {
 export type RequestLookup =
   | { status: "loading" }
   | { status: "unreachable" }
+  | { status: "rule-changed" }
   | { status: "found"; entry: NeedsYouEntry }
   /** The request left before this phone read it, so only its outcome is known. */
   | { status: "outcome"; state: InteractionState; question: boolean };
@@ -91,36 +101,8 @@ export type RequestLookup =
 /** Runs the biometric check when one is due. False stops the answer. */
 export type ConfirmAnswer = () => Promise<boolean>;
 
-const IDLE: AnswerPhase = { kind: "idle", problem: null };
-/** The computer refused the answer because the request changed first. */
 const HTTP_CONFLICT = 409;
-
-export function requestTarget(item: NeedsYouItem): RequestTarget {
-  return {
-    computerId: item.computerId,
-    workspaceId: item.session?.workspace_id ?? "",
-    sessionId: item.interaction.session_id,
-    requestId: item.interaction.provider_request_id,
-  };
-}
-
-/** What this phone knows about its answer to one request. */
-export function answerStateOf(
-  snapshot: Pick<NeedsYouSnapshot, "phases" | "drafts">,
-  key: string
-): Pick<NeedsYouEntry, "phase" | "draft"> {
-  return { phase: snapshot.phases.get(key) ?? IDLE, draft: snapshot.drafts.get(key) ?? "" };
-}
-
-/** The request in the queue, or the one that this phone answered. */
-export function findEntry(snapshot: NeedsYouSnapshot, target: RequestTarget): NeedsYouEntry | null {
-  const matches = ({ item: { computerId, interaction } }: NeedsYouEntry) =>
-    computerId === target.computerId &&
-    interaction.session_id === target.sessionId &&
-    (interaction.provider_request_id === target.requestId ||
-      interaction.interaction_id === target.requestId);
-  return snapshot.entries.find(matches) ?? snapshot.touched.find(matches) ?? null;
-}
+export { requestTarget, answerStateOf, findEntry } from "./request-queue";
 
 export interface NeedsYouStoreDeps {
   api: NeedsYouApi;
@@ -213,15 +195,50 @@ export class NeedsYouStore {
   };
 
   /** Removes the answered requests from the queue. The screen calls it when it opens and closes. */
-  dismissSettled = () => {
+  dismissSettled = (acknowledged?: string) => {
     let changed = false;
     for (const [key, phase] of this.phases) {
       if (phase.kind !== "settled" || this.dismissed.has(key)) continue;
+      if (acknowledged ? key !== acknowledged : heldNeedsAttention(this.touched.get(key)?.held))
+        continue;
       this.dismissed.add(key);
       changed = true;
     }
     if (changed) this.publish();
   };
+
+  get heldApi() {
+    return this.deps.api.held;
+  }
+
+  beginHeld(entry: NeedsYouEntry): boolean {
+    const { key } = entry.item;
+    const phase = this.phaseOf(key);
+    const uncertain =
+      phase.kind === "settled" && this.touched.get(key)?.held?.operation?.state === "uncertain";
+    if ((phase.kind !== "idle" && !uncertain) || this.now() - this.movedAt < MOVED_CARDS_GUARD_MS)
+      return false;
+    this.touched.set(key, entry);
+    this.setPhase(key, { kind: "checking", choice: "held" });
+    return true;
+  }
+
+  interruptHeld(entry: NeedsYouEntry, problem: AnswerProblem | null = null) {
+    const { key } = entry.item;
+    const held = this.touched.get(key)?.held;
+    const phase =
+      held?.operation?.state === "uncertain"
+        ? heldPhase(held, false)
+        : { kind: "idle" as const, problem };
+    this.setPhase(key, phase);
+  }
+
+  finishHeld(entry: NeedsYouEntry, held: HeldAction, other = false) {
+    const { key } = entry.item;
+    this.touched.set(key, { ...entry, held });
+    this.setPhase(key, heldPhase(held, other));
+    void this.refresh();
+  }
 
   /** Answers with a choice of the card (US-018.AC-2). An incomplete card has no approval to check. */
   decide(entry: NeedsYouEntry, decision: string, confirm: ConfirmAnswer): Promise<AnswerPhase> {
@@ -251,35 +268,15 @@ export class NeedsYouStore {
     if (known?.phase.kind === "settled") return { status: "found", entry: known };
     try {
       const record = await this.deps.api.read(target);
-      const state = interactionReadState(record.read, await this.reader(record.read.resolved_by));
-      if (state.kind === "pending" && record.interaction) {
-        const { interaction, session, computerName, permission } = record;
-        const key = needsYouItemKey(target.computerId, interaction);
-        const item: NeedsYouItem = {
-          key,
-          computerId: target.computerId,
-          computerName,
-          session: {
-            ...session,
-            id: target.sessionId,
-            workspace_id: session?.workspace_id ?? target.workspaceId,
-          },
-          interaction,
-        };
-        const answer = answerStateOf(this.snapshot, key);
-        return {
-          status: "found",
-          entry: {
-            item,
-            permission,
-            ...answer,
-            canAnswerSet: this.deps.api.canAnswerSet?.(target.computerId),
-          },
-        };
-      }
-      const question = record.read.kind === QUESTION_INTERACTION_KIND;
-      return { status: "outcome", state, question };
+      return lookupRecord(
+        this.snapshot,
+        record,
+        target,
+        await this.reader(record.read.resolved_by)
+      );
     } catch (error) {
+      if (toComputerApiError(error).code === "approval_no_longer_valid")
+        return { status: "rule-changed" };
       const state = refusedState(error);
       return state ? { status: "outcome", state, question: false } : { status: "unreachable" };
     }
@@ -378,7 +375,7 @@ export class NeedsYouStore {
   }
 
   private async fetchList(): Promise<void> {
-    const { readMissing } = this;
+    const { readMissing, snapshot } = this;
     this.readMissing = false;
     try {
       const computers = await this.deps.api.list({ readMissing });
@@ -386,7 +383,9 @@ export class NeedsYouStore {
       const permissions = new Map(
         computers.map(({ computer, permissions: requests }) => [computer.id, requests])
       );
+      const held = new Map(computers.flatMap(c => [...(c.held ?? [])]));
       const listed = queue.items.map(item => ({
+        held: held.get(item.key),
         item,
         permission: permissions.get(item.computerId)?.get(item.key) ?? null,
         phase: IDLE,
@@ -398,6 +397,7 @@ export class NeedsYouStore {
       );
       this.queue = withLastKnown(listed, this.queue, this.unreadComputers);
       this.dropGoneProblems();
+      retireReplacedHolds(this.touched, this.phases, this.queue, snapshot, computers);
       // At launch the connections still open. "Nothing needs you" is not known before they do.
       const connecting =
         this.snapshot.status !== "ready" &&
@@ -438,6 +438,7 @@ export class NeedsYouStore {
 
   private withAnswer = (entry: NeedsYouEntry): NeedsYouEntry => ({
     ...entry,
+    held: this.touched.get(entry.item.key)?.held ?? entry.held,
     phase: this.phaseOf(entry.item.key),
     canAnswerSet: this.deps.api.canAnswerSet?.(entry.item.computerId),
     draft: this.drafts.get(entry.item.key) ?? "",
@@ -445,7 +446,7 @@ export class NeedsYouStore {
 
   private publish(patch: Partial<NeedsYouSnapshot> = {}) {
     const listed = new Set(this.queue.map(entry => entry.item.key));
-    const kept = [...this.touched.values()].filter(entry => !listed.has(entry.item.key));
+    const kept = [...this.touched.values()].filter(({ item }) => !listed.has(item.key));
     const entries = [...this.queue, ...kept]
       .filter(entry => !this.dismissed.has(entry.item.key))
       .map(this.withAnswer)
@@ -463,7 +464,7 @@ export class NeedsYouStore {
       drafts: new Map(this.drafts),
       offlineComputers: this.offlineComputers,
       unreadComputers: this.unreadComputers,
-      count: entries.filter(entry => entry.phase.kind !== "settled").length,
+      count: entries.filter(e => e.phase.kind !== "settled" || heldNeedsAttention(e.held)).length,
     };
     for (const listener of this.listeners) listener();
   }

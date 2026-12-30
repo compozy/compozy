@@ -12,6 +12,7 @@ import {
   fetchSessions,
 } from "../adapters/session-api";
 import { isSessionUnavailable, isTerminalInputReadError } from "../adapters/session-api-errors";
+import { fetchHeldActions, type HeldActionScope } from "../adapters/held-actions-api";
 import { fetchSessionAttentionSummary } from "../adapters/session-attention-api";
 import { fetchSessionCommands } from "../adapters/session-command-api";
 import { listSessionDescendants } from "../adapters/session-archive-api";
@@ -199,6 +200,19 @@ export function sessionGoalOptions(workspace: string, id: string, computerId?: C
     queryFn: ({ signal }) => fetchSessionGoal(workspace, id, signal, computerId),
     staleTime: Number.POSITIVE_INFINITY,
     enabled: !!workspace && !!id,
+  });
+}
+
+/** The approval queue has no stream cursor. Reread it on focus and while the session is open. */
+export function sessionHeldActionsOptions(scope: HeldActionScope) {
+  return queryOptions({
+    queryKey: sessionKeys
+      .forComputer(scope.computerId)
+      .heldActions(scope.workspaceId, scope.sessionId, scope.profile),
+    queryFn: ({ signal }) => fetchHeldActions(scope, signal),
+    enabled: Boolean(scope.sessionId && scope.profile),
+    refetchInterval: SESSION_LIVE_REFETCH_INTERVAL_MS,
+    retry: false,
   });
 }
 

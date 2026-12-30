@@ -62,7 +62,16 @@ func (d *Daemon) bootSessionSearch(state *bootState, cleanup *bootCleanup) {
 		sessionSearchTranscripts{manager: manager},
 		sessionSearchEvents{writer: state.registry, logger: state.logger, now: d.now},
 		sessionsearch.WithLogger(state.logger),
+		sessionsearch.WithMemoryRebuild(func(ctx context.Context) error {
+			if state.agentMemory == nil {
+				return nil
+			}
+			return state.agentMemory.Sweep(ctx, time.Now())
+		}),
 	)
+	if state.agentMemory != nil {
+		state.agentMemory.BindIndex(state.sessionSearch.MemoryIndex)
+	}
 	manager.SetSearchIndexNotifier(state.sessionSearch)
 	cleanup.add(state.sessionSearch.Close)
 	state.deps.SessionSearchIndex = state.sessionSearch

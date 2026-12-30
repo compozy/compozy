@@ -7,6 +7,7 @@ import {
   type AgentSettingsDraft,
 } from "../../lib/agent-settings-draft";
 import { AgentSettingsAccessSection } from "../agent-settings-access-section";
+import { permissionsProps, alwaysOnAgent } from "../../mocks/permissions-fixtures";
 import { primaryAgentFixture } from "../../mocks/fixtures";
 import {
   awaitingApprovalCheckInsModelFixture,
@@ -156,32 +157,6 @@ export const MemoryEmpty: Story = {
   render: () => <AgentMemoryView agent={agent} model={blankMemoryModelFixture()} state="idle" />,
 };
 
-const alwaysOnAgent: AgentPayload = { ...agent, kind: "always_on", provider: "claude" };
-
-function permissionsProps(
-  overrides: Partial<AgentPermissionsViewProps> = {}
-): AgentPermissionsViewProps {
-  return {
-    agent: alwaysOnAgent,
-    providerName: "Claude Code",
-    level: "",
-    sessionApproval: "",
-    rules: [],
-    invalidRule: null,
-    reviewer: "available",
-    degraded: false,
-    readOnly: false,
-    changes: 0,
-    saving: false,
-    onLevelChange: fn(),
-    onSessionApprovalChange: fn(),
-    onRulesChange: fn(),
-    onSave: fn(),
-    onDiscard: fn(),
-    ...overrides,
-  };
-}
-
 const permissionRules: AgentPermissionsViewProps["rules"] = [
   { id: "docs", kind: "edit", path: "docs/**", decision: "allow" },
   { id: "infra", kind: "edit", path: "infra/**", decision: "deny" },
@@ -192,11 +167,21 @@ export const PermissionsNothingSet: Story = {
   render: () => <AgentPermissionsView {...permissionsProps()} />,
 };
 
-export const PermissionsReviewerUnavailable: Story = {
+export const PermissionsReviewOffer: Story = {
   render: () => (
     <AgentPermissionsView
-      {...permissionsProps({ level: "auto", providerName: "Cursor", reviewer: "unavailable" })}
+      {...permissionsProps({ level: "approve-edits", offer: { accept: fn(), dismiss: fn() } })}
     />
+  ),
+};
+
+export const PermissionsReviewDismissed: Story = {
+  render: () => <AgentPermissionsView {...permissionsProps({ level: "approve-edits" })} />,
+};
+
+export const PermissionsReviewerUnavailable: Story = {
+  render: () => (
+    <AgentPermissionsView {...permissionsProps({ level: "auto", reviewer: "unavailable" })} />
   ),
 };
 

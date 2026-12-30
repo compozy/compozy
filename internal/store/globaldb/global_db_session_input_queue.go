@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/agentinstance"
 	commandpkg "github.com/compozy/compozy/internal/command"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
@@ -177,6 +178,7 @@ func (g *SessionRepo) PeekNextSessionInput(
 		return store.SessionInputQueueEntry{}, false, err
 	}
 	row, err := g.readQueries.PeekNextSessionInput(ctx, sqlcgen.PeekNextSessionInputParams{
+		Month:           agentinstance.BudgetMonth(g.now()),
 		DeferredWakeIds: deferred,
 		SessionID:       target, QueuedStatus: store.SessionInputQueueStatusQueued,
 	})

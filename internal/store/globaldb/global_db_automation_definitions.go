@@ -130,7 +130,7 @@ func (g *AutomationRepo) GetJob(ctx context.Context, id string) (automation.Job,
 		}
 		return automation.Job{}, err
 	}
-	return automationJobFromGenerated(row)
+	return automationJobFromGenerated(&row)
 }
 
 // CreateTrigger stores a new automation trigger definition.

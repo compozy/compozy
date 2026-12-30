@@ -57,6 +57,30 @@ func TestSearchDatabaseText(t *testing.T) {
 		}
 	})
 
+	t.Run("Should keep memory matches current across edits, archive and deletion", func(t *testing.T) {
+		t.Parallel()
+		database, _ := openTestStore(t)
+		for _, step := range []struct {
+			statement     string
+			before, after int
+		}{
+			{`INSERT INTO memory_notes (profile_id, origin, agent_name, entry_digest, archived, content)
+				VALUES ('one', 'local', 'agent', 'a', 0, 'Café'), ('two', 'local', 'agent', 'a', 0, 'Café')`, 2, 0},
+			{`UPDATE memory_notes SET entry_digest = 'b', content = 'Tea' WHERE profile_id = 'one'`, 1, 1},
+			{`UPDATE memory_notes SET archived = 1 WHERE profile_id = 'one'`, 1, 1},
+			{`DELETE FROM memory_notes WHERE profile_id = 'one'`, 1, 0},
+		} {
+			if _, err := database.db.ExecContext(t.Context(), step.statement); err != nil {
+				t.Fatal(err)
+			}
+			for term, want := range map[string]int{"cafe": step.before, "tea": step.after} {
+				if got := countMatches(t, database, "memory_notes_fts", term); got != want {
+					t.Fatalf("after %q, matches of %q = %d, want %d", step.statement, term, got, want)
+				}
+			}
+		}
+	})
+
 	t.Run("Should keep both tables equal after insert, change and removal", func(t *testing.T) {
 		t.Parallel()
 		database, _ := openTestStore(t)
@@ -1007,4 +1031,110 @@ func checkSearchIndexes(t *testing.T, database *Store) {
 			t.Fatalf("%s: %v", query, err)
 		}
 	}
+}
+
+func TestSearchDatabaseMemory(t *testing.T) {
+	t.Parallel()
+	t.Run(
+		"Should rebuild from files and recall only related active notes outside the startup snapshot",
+		func(t *testing.T) {
+			t.Parallel()
+			db, _ := openTestStore(t)
+			ctx := t.Context()
+			scope := MemoryScope{ProfileID: "profile", Origin: "user", Agent: "triage"}
+			other := scope
+			other.ProfileID = "other"
+			if _, err := db.SyncMemory(ctx, other, []MemoryNote{{Digest: "other", Text: "pnpm secrets"}}); err != nil {
+				t.Fatal(err)
+			}
+			notes := []MemoryNote{
+				{Digest: "startup", Text: "pnpm in startup"},
+				{Digest: "archive", Text: "archived pnpm", Archived: true},
+				{Digest: "rule", Text: "pnpm rule", Rule: true},
+				{Digest: "one", Text: "pnpm one"},
+				{Digest: "two", Text: "pnpm two"},
+				{Digest: "three", Text: "pnpm three"},
+				{Digest: "four", Text: "pnpm four"},
+				{Digest: "reviewer", Text: "Ana will be the reviewer"},
+				{Digest: "review", Text: "Vou explicar quando a revisão foi concluída"},
+				{
+					Digest: "dated",
+					Text:   "- 2026-12-01 · Global · Use the report, not the logs. Não mais. · until 2027-01-01",
+				},
+			}
+			find := func(query string, recall bool) []MemoryNote {
+				t.Helper()
+				got, err := db.FindMemory(ctx, scope, notes, query, recall, map[string]bool{"startup": true})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return got
+			}
+			if ready, err := db.MemoryReady(ctx, scope, notes); err != nil || ready {
+				t.Fatalf("cold index readiness = %v, %v", ready, err)
+			}
+			if got := find("pnpm", true); len(got) != 0 {
+				t.Fatalf("cold recall = %v", got)
+			}
+			if ready, err := db.MemoryReady(ctx, scope, notes); err != nil || !ready {
+				t.Fatalf("rebuilt index readiness = %v, %v", ready, err)
+			}
+			if got := find(
+				"pnpm",
+				true,
+			); len(got) != 3 || got[0].Digest != "one" || got[1].Digest != "two" ||
+				got[2].Digest != "three" {
+				t.Fatalf("recall = %v", got)
+			}
+			for _, query := range []string{"When will the build finish?", "Quando foi o deploy?", "Vou publicar o site"} {
+				if got := find(query, true); len(got) != 0 {
+					t.Fatalf("unrelated recall %q = %v", query, got)
+				}
+			}
+			if got := find("Who will be the reviewer?", true); len(got) != 1 || got[0].Digest != "reviewer" {
+				t.Fatalf("single topic recall = %v", got)
+			}
+			if got := find("will", false); len(got) != 1 || got[0].Digest != "reviewer" {
+				t.Fatalf("explicit search for a common word = %v", got)
+			}
+			if got := find("weather", true); len(got) != 0 {
+				t.Fatalf("unrelated = %v", got)
+			}
+			for _, query := range []string{"Why is the build not passing?", "port", "global", "2026", "2027", "Não há mais nada"} {
+				if got := find(query, true); len(got) != 0 {
+					t.Fatalf("recall %q = %v", query, got)
+				}
+			}
+			if got := find("report", true); len(got) != 1 || got[0].Digest != "dated" {
+				t.Fatalf("report recall = %v", got)
+			}
+			if got := find("port", false); len(got) != 1 || got[0].Digest != "dated" {
+				t.Fatalf("explicit partial search = %v", got)
+			}
+			if got := find("secrets", false); len(got) != 0 {
+				t.Fatalf("other profile = %v", got)
+			}
+			if got := find("archived", false); len(got) != 1 || !got[0].Archived {
+				t.Fatalf("archive = %v", got)
+			}
+			notes = []MemoryNote{
+				{Digest: "first", Text: "pnpm " + strings.Repeat("ó", 745)},
+				{Digest: "second", Text: "pnpm " + strings.Repeat("ó", 744)},
+				{Digest: "third", Text: "pnpm"},
+			}
+			if got := find("pnpm", true); len(got) != 0 {
+				t.Fatalf("stale recall = %v", got)
+			}
+			if got := find("pnpm", true); len(got) != 2 || got[1].Digest != "second" {
+				t.Fatalf("budget = %v", got)
+			}
+			if err := db.DeleteProfileMemoryNotes(ctx, scope.ProfileID); err != nil {
+				t.Error(err)
+			}
+			profiles, err := db.IndexedMemoryProfiles(ctx)
+			if err != nil || len(profiles) != 1 || profiles[0] != other.ProfileID {
+				t.Errorf("indexed profiles=%v err=%v", profiles, err)
+			}
+		},
+	)
 }

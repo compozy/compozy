@@ -2,7 +2,91 @@
 
 package client
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
+
+// CmdPaletteViewSessionAccepted is a daemon API value.
+type CmdPaletteViewSessionAccepted struct {
+	Accepted bool `json:"accepted"`
+}
+
+// CmdPaletteViewSessionClosed is a daemon API value.
+type CmdPaletteViewSessionClosed struct {
+	Closed bool `json:"closed"`
+}
+
+// CmdPaletteViewSessionEventRequest is a daemon API value.
+type CmdPaletteViewSessionEventRequest struct {
+	Handler      string        `json:"handler"`
+	Args         []any         `json:"args,omitempty"`
+	Revision     string        `json:"revision"`
+	Seq          int64         `json:"seq"`
+	AckEffects   []string      `json:"ack_effects,omitempty"`
+	EffectResult *EffectResult `json:"effect_result,omitzero"`
+}
+
+// CmdPaletteViewSessionOpenRequest is a daemon API value.
+type CmdPaletteViewSessionOpenRequest struct {
+	Workspace    string         `json:"workspace"`
+	Args         map[string]any `json:"args,omitempty"`
+	Capabilities []string       `json:"capabilities,omitempty"`
+}
+
+// CmdPaletteViewSessionOpenResponse is a daemon API value.
+type CmdPaletteViewSessionOpenResponse struct {
+	ProfileLens ProfileLens `json:"profile_lens"`
+	ViewSession string      `json:"view_session"`
+	StreamToken string      `json:"stream_token"`
+	FirstFrame  ViewFrame   `json:"first_frame"`
+}
+
+// CmdpaletteActionKind is a daemon API value.
+type CmdpaletteActionKind string
+
+// CommandFlag is a daemon API value.
+type CommandFlag struct {
+	Name       string          `json:"name"`
+	Field      string          `json:"field"`
+	Type       CommandFlagType `json:"type"`
+	Repeatable bool            `json:"repeatable"`
+	Required   bool            `json:"required"`
+	Nullable   bool            `json:"nullable"`
+	Enum       []string        `json:"enum,omitempty"`
+	Default    json.RawMessage `json:"default,omitempty"`
+	Minimum    *float64        `json:"minimum,omitempty"`
+	Maximum    *float64        `json:"maximum,omitempty"`
+}
+
+// CommandFlagType is a daemon API value.
+type CommandFlagType string
+
+const (
+	CommandFlagTypeString  CommandFlagType = "string"
+	CommandFlagTypeBoolean CommandFlagType = "boolean"
+	CommandFlagTypeInteger CommandFlagType = "integer"
+	CommandFlagTypeNumber  CommandFlagType = "number"
+)
+
+// CommandID is a daemon API value.
+type CommandID string
+
+// CompleteRequest is a daemon API value.
+type CompleteRequest struct {
+	Protocol              string `json:"protocol"`
+	ControllerID          string `json:"controller_computer_id"`
+	MoveID                string `json:"move_id"`
+	ComputerID            string `json:"computer_id"`
+	SessionID             string `json:"session_id"`
+	Attempt               int64  `json:"attempt"`
+	PreparedReceiptDigest string `json:"prepared_receipt_digest"`
+}
+
+// ComponentImageRequest is a daemon API value.
+type ComponentImageRequest struct {
+	URL string `json:"url"`
+}
 
 // Computer is a daemon API value.
 type Computer struct {
@@ -356,89 +440,3 @@ type ComputerRouteInUse struct {
 	Kind  RouteKind `json:"kind"`
 	Label string    `json:"label"`
 }
-
-// ComputerSSHHost is a daemon API value.
-type ComputerSSHHost struct {
-	Alias    string `json:"alias"`
-	Hostname string `json:"hostname"`
-	User     string `json:"user"`
-	Port     int    `json:"port"`
-	Source   string `json:"source"`
-}
-
-// ComputerSSHHostsResponse is a daemon API value.
-type ComputerSSHHostsResponse struct {
-	Hosts []ComputerSSHHost `json:"hosts"`
-}
-
-// ComputerSetupAnswer is a daemon API value.
-type ComputerSetupAnswer struct {
-	Kind   string `json:"kind"`
-	Accept *bool  `json:"accept,omitempty"`
-	Value  string `json:"value,omitempty"`
-}
-
-// ComputerSetupCanceled is a daemon API value.
-type ComputerSetupCanceled struct {
-	SetupID string `json:"setup_id"`
-	State   string `json:"state"`
-}
-
-// ComputerSetupPrompt is a daemon API value.
-type ComputerSetupPrompt struct {
-	Kind        string `json:"kind"`
-	Host        string `json:"host,omitempty"`
-	Fingerprint string `json:"fingerprint,omitempty"`
-}
-
-// ComputerSetupStarted is a daemon API value.
-type ComputerSetupStarted struct {
-	SetupID    string      `json:"setup_id"`
-	ComputerID *ComputerID `json:"computer_id"`
-}
-
-// ComputerSetupStatus is a daemon API value.
-type ComputerSetupStatus struct {
-	SetupID    string               `json:"setup_id"`
-	Step       string               `json:"step"`
-	State      string               `json:"state"`
-	Prompt     *ComputerSetupPrompt `json:"prompt"`
-	PromptKind string               `json:"prompt_kind,omitempty"`
-	Error      *ErrorPayload        `json:"error"`
-	ComputerID *ComputerID          `json:"computer_id"`
-}
-
-// ComputerUpdateStarted is a daemon API value.
-type ComputerUpdateStarted struct {
-	SetupID string `json:"setup_id"`
-}
-
-// ConcurrencyPolicy is a daemon API value.
-type ConcurrencyPolicy string
-
-// ConfigApplyRecordPayload is a daemon API value.
-type ConfigApplyRecordPayload struct {
-	ID                string                  `json:"id"`
-	DesiredConfigHash string                  `json:"desired_config_hash"`
-	ActiveConfigHash  string                  `json:"active_config_hash"`
-	Generation        int64                   `json:"generation"`
-	Actor             string                  `json:"actor"`
-	WriteTarget       SettingsWriteTargetKind `json:"write_target,omitempty"`
-	WritePath         string                  `json:"write_path,omitempty"`
-	DiffClass         SettingsApplyLifecycle  `json:"diff_class"`
-	Status            ConfigApplyStatus       `json:"status"`
-	Lifecycle         SettingsApplyLifecycle  `json:"lifecycle"`
-	NextAction        SettingsApplyNextAction `json:"next_action"`
-	Diagnostics       []DiagnosticItem        `json:"diagnostics,omitempty"`
-	CreatedAt         time.Time               `json:"created_at"`
-	AppliedAt         *time.Time              `json:"applied_at,omitempty"`
-	UpdatedAt         time.Time               `json:"updated_at"`
-}
-
-// ConfigApplyRecordsResponse is a daemon API value.
-type ConfigApplyRecordsResponse struct {
-	Entries []ConfigApplyRecordPayload `json:"entries"`
-}
-
-// ConfigApplyStatus is a daemon API value.
-type ConfigApplyStatus string

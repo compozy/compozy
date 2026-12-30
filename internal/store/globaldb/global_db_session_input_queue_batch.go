@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
@@ -39,6 +40,7 @@ func (g *SessionRepo) ClaimSessionInputBatch(
 		claimed, trip = nil, nil
 		queries := sqlcgen.New(exec)
 		rows, listErr := queries.ListDispatchableSessionInputs(ctx, sqlcgen.ListDispatchableSessionInputsParams{
+			Month:     agentinstance.BudgetMonth(now),
 			SessionID: target, RowLimit: int64(limit),
 		})
 		if listErr != nil {

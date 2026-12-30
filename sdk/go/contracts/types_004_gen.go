@@ -4,6 +4,26 @@ package contracts
 
 import "time"
 
+// AutomationJobPreFirePayload is delivered before a job fire dispatches.
+type AutomationJobPreFirePayload struct {
+	ProfileID   string                     `json:"profile_id,omitempty"`
+	JobID       string                     `json:"job_id"`
+	JobName     string                     `json:"job_name,omitempty"`
+	AgentName   string                     `json:"agent_name,omitempty"`
+	WorkspaceID string                     `json:"workspace_id,omitempty"`
+	Prompt      string                     `json:"prompt,omitempty"`
+	Schedule    *AutomationSchedulePayload `json:"schedule,omitempty"`
+	Payload     map[string]any             `json:"payload,omitempty"`
+	Attempt     int                        `json:"attempt,omitempty"`
+}
+
+// AutomationJobRunsParams filters run history for one automation job.
+type AutomationJobRunsParams struct {
+	ID     string    `json:"id"`
+	Status RunStatus `json:"status,omitempty"`
+	Limit  int       `json:"limit,omitempty"`
+}
+
 // AutomationJobTriggerParams forces one immediate automation job run.
 type AutomationJobTriggerParams struct {
 	ID      string         `json:"id"`
@@ -115,6 +135,7 @@ type AutomationTargetParams struct {
 
 // AutomationTriggerCreateParams is the shared automation trigger create payload.
 type AutomationTriggerCreateParams struct {
+	DeliveryMode        string            `json:"delivery_mode,omitempty"`
 	TargetInstanceScope string            `json:"target_instance_scope,omitempty"`
 	Scope               Scope             `json:"scope"`
 	Name                string            `json:"name"`
@@ -176,6 +197,7 @@ type AutomationTriggerRunsParams struct {
 // AutomationTriggerUpdateParams patches one automation trigger definition by id.
 type AutomationTriggerUpdateParams struct {
 	ID                  string            `json:"id"`
+	DeliveryMode        *string           `json:"delivery_mode,omitempty"`
 	TargetInstanceScope *string           `json:"target_instance_scope,omitempty"`
 	Name                *string           `json:"name,omitempty"`
 	Prompt              *string           `json:"prompt,omitempty"`
@@ -230,17 +252,3 @@ type AutonomyObservationPatch struct {
 
 // BackendKind identifies the executable backend class.
 type BackendKind string
-
-// BackendRef binds a descriptor to its executable backend.
-type BackendRef struct {
-	Kind                 BackendKind `json:"kind"`
-	ExtensionID          string      `json:"extension_id,omitempty"`
-	Handler              string      `json:"handler,omitempty"`
-	MCPServer            string      `json:"mcp_server,omitempty"`
-	MCPTool              string      `json:"mcp_tool,omitempty"`
-	NativeName           string      `json:"native_name,omitempty"`
-	RequiresCapabilities []string    `json:"requires_capabilities,omitempty"`
-}
-
-// Badge is the canonical user-facing session status token.
-type Badge string

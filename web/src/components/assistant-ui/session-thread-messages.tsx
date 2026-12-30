@@ -26,6 +26,7 @@ import { SubagentOriginContext } from "@/systems/session/contexts/session-subage
 import { DisclosureOwner } from "@/systems/session/contexts/disclosure-owner";
 import { useDisclosureChoice } from "@/systems/session/hooks/use-disclosure-choice";
 import { SubagentOriginDivider } from "@/systems/session/components/subagents/subagent-origin-divider";
+import { HeldActionTurnReceipt } from "@/systems/session/components/session-held-actions";
 import { AssistantMessage } from "./session-assistant-message";
 import { deriveSessionRows } from "./session-timeline.logic";
 import { ThreadStatePane } from "./session-thread-states";
@@ -57,6 +58,8 @@ function SessionThreadMessageContent() {
 
   const wake = sessionMessageWake(metadata, locale);
   switch (wake?.kind) {
+    case "approval":
+      return <HeldActionTurnReceipt approvalId={wake.approvalId} />;
     case "reply":
       return <SessionReplyMessage reply={wake.reply} />;
     case "monitor":

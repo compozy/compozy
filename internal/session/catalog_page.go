@@ -386,7 +386,7 @@ func sessionCatalogPageQuery(
 		Limit:                normalized.Limit + 1,
 		After:                after,
 		ExcludeIDs:           excludedIDs,
-		ExcludeSpawnRoles:    []string{SpawnRoleAutoTitle},
+		ExcludeSpawnRoles:    store.InternalSpawnRoles(),
 
 		ExcludeFinishedAutomation: normalized.ExcludeFinishedAutomation,
 		ExcludeAutomation:         normalized.ExcludeAutomation,

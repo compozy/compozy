@@ -137,7 +137,7 @@ func configPathIsTrustRoot(path []string) bool {
 		return skillsConfigPathIsTrustRoot(path)
 	case "extensions", vaultConfigKey:
 		return true
-	case "agents":
+	case AgentsDirName:
 		// Per-agent overrides can raise a permission level, so only the operator writes them.
 		return len(path) >= 2 && path[1] == AgentOverridesConfigKey
 	case toolSurfaceMarketplaceKey:

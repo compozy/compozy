@@ -1,7 +1,7 @@
 import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/automation";
 import type { StateGlyphState } from "@compozy/ui";
-import { destinationCopy } from "@/systems/workspace";
+import { destinationCopy } from "@/systems/workspace/labels";
 
 import type {
   AutomationCatchUpPolicy,

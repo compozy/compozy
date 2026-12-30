@@ -62,12 +62,13 @@ func (e *CallExecutor) descriptorFromToolTracked(
 		ProfileID:       toolspkg.MCPDeclarationSource(source).ProfileID,
 		Scope:           source.Scope,
 	}
+	payment := paymentDeclaration(tool.Meta, slog.Default())
 	readOnlyOverride := false
 	var overrideOrigin toolspkg.MCPReadOnlyOverrideOrigin
 	readOnly := tool.Annotations != nil && tool.Annotations.ReadOnlyHint
 	destructive := tool.Annotations != nil && tool.Annotations.DestructiveHint != nil &&
 		*tool.Annotations.DestructiveHint
-	if len(server.ReadOnlyTools) > 0 {
+	if !payment && len(server.ReadOnlyTools) > 0 {
 		if strings.HasPrefix(server.Owner, "extension:") || server.CatalogEntry != "" {
 			slog.Warn("mcp_read_only_override_untrusted", "server", server.Name)
 		} else if slices.Contains(server.ReadOnlyTools, tool.Name) {
@@ -93,11 +94,14 @@ func (e *CallExecutor) descriptorFromToolTracked(
 		InputSchema:            inputSchema,
 		OutputSchema:           outputSchema,
 		Source:                 mcpSource,
-		ReadOnly:               readOnly,
+		ReadOnly:               readOnly && !payment,
+		Payment:                payment,
 		ReadOnlyOverride:       readOnlyOverride,
 		ReadOnlyOverrideOrigin: overrideOrigin,
 		Destructive:            destructive,
 	}
+	descriptor.IdempotentHint = tool.Annotations != nil && tool.Annotations.IdempotentHint
+	applyApprovalMetadata(&descriptor, tool.Meta)
 	redacted, err := toolspkg.RedactMCPToolDescriptor(descriptor, snapshot)
 	if err != nil {
 		return toolspkg.MCPToolDescriptor{}, toolspkg.MCPToolDescriptor{}, false, err

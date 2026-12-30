@@ -145,7 +145,7 @@ func (e *cmdPaletteActionExecutor) beginApproval(
 
 func (e *cmdPaletteActionExecutor) DispatchApproval(
 	ctx context.Context,
-	status toolspkg.ApprovalStatus,
+	status *toolspkg.ApprovalStatus,
 ) (json.RawMessage, error) {
 	var target cmdPaletteDeferredTarget
 	if err := json.Unmarshal(status.Target.Payload, &target); err != nil {

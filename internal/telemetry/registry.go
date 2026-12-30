@@ -63,6 +63,7 @@ const (
 	AttrTool           attribute.Key = "compozy.tool"
 	AttrToolRisk       attribute.Key = "compozy.tool.risk"
 	AttrOutcome        attribute.Key = "compozy.outcome"
+	AttrBackgroundRole attribute.Key = "role"
 	AttrTokenType      attribute.Key = "compozy.token.type" // #nosec G101 -- attribute key, not a credential.
 	AttrCostStatus     attribute.Key = "compozy.cost.status"
 	AttrDBOperation    attribute.Key = "compozy.db.operation"
@@ -157,6 +158,9 @@ const (
 	MetricHTTPServerDuration   = "http.server.request.duration"
 	MetricDBWriteDuration      = "compozy.db.write.duration"
 	MetricDBWriteAdmissionWait = "compozy.db.write.admission_wait"
+	MetricActionReview         = "compozy.action.review"
+	MetricActionReviewFailures = "compozy.action.review.failures"
+	MetricBackgroundUsage      = "compozy.background.tokens"
 	MetricTokens               = "compozy.tokens" // #nosec G101 -- metric name, not a credential.
 	MetricCost                 = "compozy.cost"
 	MetricToolCalls            = "compozy.tool.calls"
@@ -184,6 +188,12 @@ const (
 	AttrClientRoute                 attribute.Key = "compozy.client.route"
 	AttrClientSource                attribute.Key = "compozy.client.source"
 	AttrDesktopProcessType          attribute.Key = "compozy.desktop.process.type"
+)
+
+const (
+	MetricProposals                  = "compozy.proposals"
+	AttrProposalKind   attribute.Key = "kind"
+	AttrProposalResult attribute.Key = "result"
 )
 
 const MetricMCPProjectionObservations = "compozy.mcp.projection.observations"
@@ -253,6 +263,7 @@ var (
 		MCPProjectionReasonInventory,
 	)
 	caseTransitions = newValueSet(caseTransitionNames...)
+	backgroundRoles = newValueSet("action_review", "background")
 	tokenTypes      = newValueSet(TokenInput, TokenOutput, TokenCacheRead, TokenCacheWrite)
 	costStatuses    = newValueSet(CostActual, CostEstimated)
 	// toolRisks mirrors tools.RiskClass; internal/tools is instrumented with this package, so it cannot
@@ -379,6 +390,9 @@ var instruments = map[string]instrument{
 	MetricDesktopProcessCPU:    {kind: kindHistogram, unit: "%", keys: newKeySet(AttrDesktopProcessType)},
 	MetricDesktopProcessMemory: {kind: kindHistogram, unit: "By", keys: newKeySet(AttrDesktopProcessType)},
 
+	MetricActionReview:         {kind: kindHistogram, unit: "s", keys: newKeySet()},
+	MetricActionReviewFailures: {kind: kindCounter, unit: "{failure}", keys: newKeySet()},
+	MetricBackgroundUsage:      {kind: kindCounter, unit: "{token}", keys: newKeySet(AttrBackgroundRole)},
 	MetricTokens: {
 		kind: kindCounter, unit: "{token}",
 		keys: newKeySet(AttrGenAISystem, AttrGenAIModel, AttrAgent, AttrTokenType),
@@ -396,6 +410,11 @@ var instruments = map[string]instrument{
 	MetricMCPProjectionObservations: {
 		kind: kindCounter, unit: "{observation}",
 		keys: newKeySet(AttrMCPProjectionLoop, AttrOutcome, AttrMCPProjectionReason),
+	},
+	MetricProposals: {
+		kind: kindCounter,
+		unit: "{proposal}",
+		keys: newKeySet(AttrProposalKind, AttrProposalResult),
 	},
 	MetricCaseWriteFailures:    {kind: kindCounter, unit: "{failure}", keys: newKeySet(AttrCaseTransition)},
 	MetricCaseSummaryPending:   {kind: kindGauge, unit: "{case}", keys: newKeySet()},

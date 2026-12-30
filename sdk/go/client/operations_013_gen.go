@@ -4,11 +4,49 @@ package client
 
 import (
 	"context"
-	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 )
+
+// DiffLoopRun Compare Loop generations or runs
+func (c *Client) DiffLoopRun(ctx context.Context, params DiffLoopRunParams) (*LoopDiffResponse, error) {
+	path := "/api/workspaces/{workspace_id}/loop-runs/{run_id}/diff"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{run_id}", url.PathEscape(params.RunID))
+	query := url.Values{}
+	if params.Generation != nil {
+		query.Set("generation", strconv.Itoa(*params.Generation))
+	}
+	if params.AgainstGeneration != nil {
+		query.Set("against_generation", strconv.Itoa(*params.AgainstGeneration))
+	}
+	if params.AgainstRun != nil {
+		query.Set("against_run", *params.AgainstRun)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out LoopDiffResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// DisableSkillParams carries the path, query, and header parameters.
+type DisableSkillParams struct {
+	Name      string  `url:"name"`
+	Workspace *string `url:"workspace"`
+	Profile   *string `url:"profile"`
+	ForAgent  *string `url:"for_agent"`
+}
 
 // DisableSkill Disable one skill
 func (c *Client) DisableSkill(ctx context.Context, params DisableSkillParams) (*SkillActionResponse, error) {
@@ -314,6 +352,36 @@ func (c *Client) DuplicateAgent(ctx context.Context, params DuplicateAgentParams
 	return &out, nil
 }
 
+// EditAgentMemoryEntryParams carries the path, query, and header parameters.
+type EditAgentMemoryEntryParams struct {
+	Name        string  `url:"name"`
+	EntryDigest string  `url:"entry_digest"`
+	Workspace   *string `url:"workspace"`
+	Profile     *string `url:"profile"`
+}
+
+// EditAgentMemoryEntry Edit a memory note by digest (operator only) (experimental) Experimental: pin the exact SDK version.
+func (c *Client) EditAgentMemoryEntry(ctx context.Context, params EditAgentMemoryEntryParams, body AgentMemoryEditRequest) (*AgentMemoryDocument, error) {
+	path := "/api/agents/{name}/memory/entries/{entry_digest}"
+	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
+	path = strings.ReplaceAll(path, "{entry_digest}", url.PathEscape(params.EntryDigest))
+	query := url.Values{}
+	if params.Workspace != nil {
+		query.Set("workspace", *params.Workspace)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AgentMemoryDocument
+	if err := c.doContent(ctx, "PATCH", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // EditSessionLabelsParams carries the path, query, and header parameters.
 type EditSessionLabelsParams struct {
 	Profile *string `url:"profile"`
@@ -371,77 +439,4 @@ func (c *Client) EnableSkill(ctx context.Context, params EnableSkillParams) (*Sk
 // EndBrowserSessionParams carries the path, query, and header parameters.
 type EndBrowserSessionParams struct {
 	DPoP string `url:"DPoP"`
-}
-
-// EndBrowserSession Revoke the current browser session
-func (c *Client) EndBrowserSession(ctx context.Context, params EndBrowserSessionParams) error {
-	path := "/remote/v1/browser/session"
-	headers := http.Header{}
-	headers.Set("DPoP", params.DPoP)
-	return c.doContent(ctx, "DELETE", path, headers, nil, nil, "", "")
-}
-
-// EnsureAgentInstanceMainParams carries the path, query, and header parameters.
-type EnsureAgentInstanceMainParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
-}
-
-// EnsureAgentInstanceMain Ensure the main session exists
-func (c *Client) EnsureAgentInstanceMain(ctx context.Context, params EnsureAgentInstanceMainParams) (*AgentInstanceResponse, error) {
-	path := "/api/agent-instances/{id}/ensure-main"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out AgentInstanceResponse
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ExchangeSettingsMCPAuthParams carries the path, query, and header parameters.
-type ExchangeSettingsMCPAuthParams struct {
-	Name        string  `url:"name"`
-	Scope       string  `url:"scope"`
-	WorkspaceID *string `url:"workspace_id"`
-	Profile     *string `url:"profile"`
-	Owner       *string `url:"owner"`
-}
-
-// ExchangeSettingsMCPAuth Complete daemon-mediated OAuth for one MCP server
-func (c *Client) ExchangeSettingsMCPAuth(ctx context.Context, params ExchangeSettingsMCPAuthParams, body SettingsMCPAuthExchangeRequest) (*SettingsMCPAuthStatusPayload, error) {
-	path := "/api/settings/mcp-servers/{name}/auth/exchange"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	query := url.Values{}
-	query.Set("scope", params.Scope)
-	if params.WorkspaceID != nil {
-		query.Set("workspace_id", *params.WorkspaceID)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.Owner != nil {
-		query.Set("owner", *params.Owner)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SettingsMCPAuthStatusPayload
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ExecTerminalParams carries the path, query, and header parameters.
-type ExecTerminalParams struct {
-	WorkspaceID    string  `url:"workspace_id"`
-	IncludeCleanup *bool   `url:"include_cleanup"`
-	Profile        *string `url:"profile"`
 }

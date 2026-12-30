@@ -25,6 +25,15 @@ var _ observe.EventMetrics = eventMetrics{}
 
 func (eventMetrics) RecordUsage(ctx context.Context, usage observe.AcceptedUsage) {
 	meter := telemetry.Meter(telemetry.ScopeObserve)
+	if usage.BackgroundRole == "background" || usage.BackgroundRole == "action_review" {
+		count := usage.TotalTokens
+		if count == 0 {
+			count = usage.InputTokens + usage.OutputTokens
+		}
+		if counter, err := meter.Int64Counter(telemetry.MetricBackgroundUsage); err == nil && count > 0 {
+			counter.Add(ctx, count, metric.WithAttributes(telemetry.AttrBackgroundRole.String(usage.BackgroundRole)))
+		}
+	}
 	tokens, err := meter.Int64Counter(telemetry.MetricTokens)
 	if err == nil && tokens.Enabled(ctx) {
 		for _, point := range []struct {

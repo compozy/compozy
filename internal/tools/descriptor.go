@@ -26,6 +26,7 @@ type Tool struct {
 	Risk                RiskClass       `json:"risk"`
 	ReadOnly            bool            `json:"read_only"`
 	Destructive         bool            `json:"destructive"`
+	Payment             bool            `json:"payment,omitzero"`
 	OpenWorld           bool            `json:"open_world"`
 	RequiresInteraction bool            `json:"requires_interaction"`
 	ConcurrencySafe     bool            `json:"concurrency_safe"`
@@ -52,6 +53,7 @@ type Descriptor struct {
 	mcpReadOnlyOperatorOverride bool
 	ReadOnly                    bool        `json:"read_only"`
 	Destructive                 bool        `json:"destructive"`
+	Payment                     bool        `json:"payment,omitzero"`
 	OpenWorld                   bool        `json:"open_world"`
 	RequiresInteraction         bool        `json:"requires_interaction"`
 	ConcurrencySafe             bool        `json:"concurrency_safe"`
@@ -87,6 +89,7 @@ func descriptorScalarsEqual(a, b *Descriptor) bool {
 		a.mcpReadOnlyOperatorOverride == b.mcpReadOnlyOperatorOverride &&
 		a.ReadOnly == b.ReadOnly &&
 		a.Destructive == b.Destructive &&
+		a.Payment == b.Payment &&
 		a.OpenWorld == b.OpenWorld &&
 		a.RequiresInteraction == b.RequiresInteraction &&
 		a.ConcurrencySafe == b.ConcurrencySafe
@@ -152,6 +155,8 @@ func toolExecutionMetadataEqual(a, b *ToolExecutionMetadata) bool {
 	if a.ReservedWorkspacePartition != b.ReservedWorkspacePartition ||
 		a.MaxResultBytes != b.MaxResultBytes ||
 		a.Idempotent != b.Idempotent ||
+		a.IdempotencyKey != b.IdempotencyKey ||
+		!comparableSlicesEqual(a.Editable, b.Editable) ||
 		a.InputErrorCode != b.InputErrorCode ||
 		a.RemoteScope != b.RemoteScope ||
 		a.ComputerMode != b.ComputerMode {
@@ -183,6 +188,7 @@ func (t Tool) Descriptor() Descriptor {
 		ToolExecutionMetadata: CloneToolExecutionMetadata(t.ToolExecutionMetadata),
 		ReadOnly:              t.ReadOnly,
 		Destructive:           t.Destructive,
+		Payment:               t.Payment,
 		OpenWorld:             t.OpenWorld,
 		RequiresInteraction:   t.RequiresInteraction,
 		ConcurrencySafe:       t.ConcurrencySafe,
@@ -209,6 +215,7 @@ func (d Descriptor) Tool() Tool {
 		Risk:                  d.Risk,
 		ReadOnly:              d.ReadOnly,
 		Destructive:           d.Destructive,
+		Payment:               d.Payment,
 		OpenWorld:             d.OpenWorld,
 		RequiresInteraction:   d.RequiresInteraction,
 		ConcurrencySafe:       d.ConcurrencySafe,
@@ -246,24 +253,17 @@ func (d Descriptor) Validate() error {
 	if err := toolmeta.ValidateDescriptorMetadata(presentation.FriendlyVerb, presentation.Preview); err != nil {
 		return NewValidationError("presentation", ReasonSchemaInvalid, err.Error())
 	}
-	v := schemaValidator{enforceMaxLength: metadata.InputErrorCode != ""}
-	if err := v.validateJSONObject("input_schema", d.InputSchema, true); err != nil {
+	if err := d.validateSchemas(metadata); err != nil {
 		return err
 	}
-	if err := ValidateJSONObject("output_schema", d.OutputSchema, false); err != nil {
-		return err
-	}
-	if err := validateResultViews(d); err != nil {
-		return err
-	}
-	if d.ExecutionMetadata().MaxResultBytes < 0 {
+	if metadata.MaxResultBytes < 0 {
 		return NewValidationError(
 			"max_result_bytes",
 			ReasonResultBudgetExceeded,
 			"must be greater than or equal to zero",
 		)
 	}
-	if d.ReadOnly && (d.Destructive || d.OpenWorld) {
+	if d.ReadOnly && (d.Destructive || d.OpenWorld || d.Payment) {
 		return NewValidationError(
 			"read_only",
 			ReasonPolicyDenied,
@@ -276,6 +276,20 @@ func (d Descriptor) Validate() error {
 		}
 	}
 	return nil
+}
+
+func (d Descriptor) validateSchemas(metadata ToolExecutionMetadata) error {
+	v := schemaValidator{enforceMaxLength: metadata.InputErrorCode != ""}
+	if err := v.validateJSONObject("input_schema", d.InputSchema, true); err != nil {
+		return err
+	}
+	if err := ValidateJSONObject("output_schema", d.OutputSchema, false); err != nil {
+		return err
+	}
+	if err := ValidateApprovalDeclaration(d.InputSchema, metadata.Editable, metadata.IdempotencyKey); err != nil {
+		return err
+	}
+	return validateResultViews(d)
 }
 
 // Validate ensures the cold resource can normalize into a descriptor.

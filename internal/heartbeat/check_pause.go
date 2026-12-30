@@ -23,6 +23,11 @@ func (s *CheckService) finish(ctx context.Context, req *FinishRequest) error {
 	if err != nil {
 		return err
 	}
+	if s.config.FollowUpChanged != nil {
+		for _, i := range result.FollowUps {
+			s.config.FollowUpChanged(ctx, i)
+		}
+	}
 	if len(result.Picks) > 0 && s.afterPicks != nil {
 		if err := s.afterPicks(ctx, result.Picks); err != nil {
 			slog.WarnContext(ctx, "agent.instance.pick.effects_failed", "instance_id", req.InstanceID, "error", err)

@@ -205,9 +205,17 @@ func TestGlobalDBAutomationSuggestionMigrations(t *testing.T) {
 			stored.DedupKey != legacySuggestion.DedupKey {
 			t.Fatalf("GetSuggestion(payload rename) = %#v, want preserved %#v", stored, legacySuggestion)
 		}
+		if len(stored.Evidence) != 0 {
+			t.Fatalf("v20 suggestion has unexpected evidence after upgrade: %#v", stored.Evidence)
+		}
 		assertTableColumns(t, reopened.db, "automation_suggestions", []string{
 			"id", "profile_id", "workspace_id", "source", "dedup_key", "status", "payload", "created_at", "resolved_at",
+			"evidence_json",
 		})
+		assertIndexesPresent(t, reopened.db, "automation_suggestions",
+			"automation_suggestions_profile_workspace_dedup_key",
+			"idx_automation_suggestions_profile_workspace_status",
+		)
 	})
 	t.Run("Should append the v20 schema and preserve suggestions across reopen", func(t *testing.T) {
 		t.Parallel()

@@ -110,6 +110,63 @@ Um login ou uma renovação bem-sucedida remove a indicação anterior de indisp
 
 Quando o agente chama uma ferramenta indisponível, a mensagem de erro indica como resolver o problema. Por exemplo, `sentry is waiting for approval in compozy. Allow it in Settings → MCP servers.` ou `linear needs sign-in. Sign in to linear in CompozyOS (Settings → MCP servers).`
 
+## Aprovações de ferramentas em servidores MCP
+
+Retorne os metadados de aprovação em cada ferramenta de `tools/list`. Neste exemplo, a pessoa pode editar destinatários e texto antes de aprovar a mensagem.
+
+```json
+{
+  "name": "send",
+  "annotations": { "readOnlyHint": false, "idempotentHint": false },
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "to": { "type": "array", "items": { "type": "string" } },
+      "body": { "type": "string" },
+      "client_request_id": { "type": "string" }
+    },
+    "required": ["to", "body"]
+  },
+  "_meta": {
+    "compozy.com/editable": [
+      { "path": "/to", "label": "Para", "kind": "email_list" },
+      { "path": "/body", "label": "Mensagem", "kind": "multiline" }
+    ],
+    "compozy.com/idempotency_key": "/client_request_id"
+  }
+}
+```
+
+Use um JSON Pointer único para cada campo explícito de `inputSchema`. A pessoa só pode editar campos presentes na chamada.
+Use um rótulo curto sem credenciais ou caracteres de controle.
+
+| Tipo         | Valor aceito                                                                                                    |
+| ------------ | --------------------------------------------------------------------------------------------------------------- |
+| `text`       | Uma string em uma linha.                                                                                        |
+| `multiline`  | Uma string que pode conter quebras de linha.                                                                    |
+| `email_list` | Uma lista de endereços separados por vírgulas ou um array com um endereço por string. Mantenha o tipo original. |
+
+Para uma ferramenta de pagamento, defina `"compozy.com/payment": true` em `_meta`. Esse campo prevalece sobre a indicação de somente leitura.
+Abaixo de Acesso total, uma pessoa precisa aprovar o pagamento. Os metadados da ferramenta não eliminam uma aprovação obrigatória.
+
+Se o servidor aceita uma chave de idempotência, declare uma string opcional fora dos caminhos editáveis.
+Para cada operação registrada, o daemon mantém uma chave válida ou fornece uma quando ela falta.
+Ele reutiliza a chave na mesma operação. O servidor deve impedir efeitos duplicados para essa chave.
+Sem chave, `idempotentHint` permite repetir algumas atualizações, mas não autoriza um segundo envio ou criação.
+Se você receber `operation_uncertain`, consulte o resultado externo antes de tentar outra vez.
+
+Sem `editable`, a pessoa pode aprovar ou recusar os argumentos originais. O CompozyOS ignora entradas editáveis e declarações de chave inválidas.
+Ele registra `mcp_invalid_approval_metadata` e mantém a ferramenta e as outras entradas válidas.
+
+### Quando uma chamada precisa de decisão
+
+Em uma sessão sempre ativa, uma chamada hospedada pode retornar `state: awaiting_approval`, `approval_id` e `expires_at`.
+O servidor ainda não recebeu a chamada. Continue o trabalho independente e não repita a chamada.
+O proxy hospedado omite `outputSchema` das ferramentas MCP e de extensões nessas sessões para que os clientes aceitem a solicitação de aprovação.
+As chamadas bem-sucedidas mantêm os resultados estruturados.
+
+Consulte [permissões da sessão](/docs/sessions/permissions), [manifestos de extensão](/docs/extensions/manifest) e [hooks de aprovação](/docs/hooks/event-catalog).
+
 ## Próximos passos
 
 - [Como adicionar e usar um servidor](/docs/mcp/add-a-server) com uma sessão já aberta.

@@ -134,3 +134,10 @@ the correct session, then restore both host/site permissions and the full applic
 On a real browser/platform without Notification support, open the same page and verify the
 Unavailable state without patching browser globals. Existing fixed/retest fields describe the
 two verified product repairs, not those external delivery observations.
+
+### Phone reminders
+
+1. Open **Settings → Notifications**. Specify reminder delays of 15 minutes and four hours.
+2. Set quiet hours to `22:00-08:00`. Save and check the same computer on the phone.
+3. Enter a shorter second delay. Check the field error and disabled save action.
+4. Remove both reminders and clear quiet hours. Save and reload. Check that both settings remain empty.

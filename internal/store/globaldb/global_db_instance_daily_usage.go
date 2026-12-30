@@ -143,21 +143,30 @@ func loadDailyBudgetTotal(
 	if err != nil {
 		return agentinstance.DailyBudgetUsage{}, false, err
 	}
-	if row.Invalid != 0 {
-		return agentinstance.DailyBudgetUsage{}, true, errDailyBudgetTotalsInvalid
+	usage, err := decodeDailyUsage(row.TotalTokens, row.UsdTotal, row.HasUnpricedUsage, row.Invalid)
+	return usage, true, err
+}
+
+func decodeDailyUsage(
+	tokens int64,
+	usd sql.NullString,
+	unpriced, invalid int64,
+) (agentinstance.DailyBudgetUsage, error) {
+	if invalid != 0 {
+		return agentinstance.DailyBudgetUsage{}, errDailyBudgetTotalsInvalid
 	}
-	usage := agentinstance.DailyBudgetUsage{Tokens: row.TotalTokens, HasUnpricedUsage: row.HasUnpricedUsage != 0}
-	if row.UsdTotal.Valid {
+	usage := agentinstance.DailyBudgetUsage{Tokens: tokens, HasUnpricedUsage: unpriced != 0}
+	if usd.Valid {
 		var ok bool
-		usage.USD, ok = new(big.Rat).SetString(row.UsdTotal.String)
-		if !ok || usage.USD.RatString() != row.UsdTotal.String {
-			return agentinstance.DailyBudgetUsage{}, true, errDailyBudgetTotalsInvalid
+		usage.USD, ok = new(big.Rat).SetString(usd.String)
+		if !ok || usage.USD.RatString() != usd.String {
+			return agentinstance.DailyBudgetUsage{}, errDailyBudgetTotalsInvalid
 		}
 	}
 	if err := usage.Validate(); err != nil {
-		return agentinstance.DailyBudgetUsage{}, true, fmt.Errorf("%w: %w", errDailyBudgetTotalsInvalid, err)
+		return agentinstance.DailyBudgetUsage{}, fmt.Errorf("%w: %w", errDailyBudgetTotalsInvalid, err)
 	}
-	return usage, true, nil
+	return usage, nil
 }
 
 func projectDailyBudgetReceipt(

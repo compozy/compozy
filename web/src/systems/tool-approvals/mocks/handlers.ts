@@ -11,6 +11,7 @@ import { toolApprovalGrantsResponseFixture } from "./fixtures";
  * behavioral set/revoke flows use stateful stores in component tests.
  */
 export const handlers: HttpHandler[] = [
+  compozyApiMock.get("/api/tools/approvals", () => HttpResponse.json({ approvals: [] })),
   compozyApiMock.put("/api/tool-approval-grants", () =>
     HttpResponse.json({ grant: toolApprovalGrantsResponseFixture.grants[0]! })
   ),

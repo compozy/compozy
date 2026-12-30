@@ -6,6 +6,7 @@ import (
 )
 
 type toolsOverlay struct {
+	Terminal              ToolsTerminalConfig   `toml:"terminal"`
 	Enabled               *bool                 `toml:"enabled"`
 	HostedMCPEnabled      *bool                 `toml:"hosted_mcp_enabled"`
 	DefaultMaxResultBytes *int64                `toml:"default_max_result_bytes"`
@@ -50,6 +51,9 @@ func (o toolsOverlay) Apply(dst *ToolsConfig) {
 	o.HostedMCP.Apply(&dst.HostedMCP)
 	o.Clarify.Apply(&dst.Clarify)
 	o.Artifacts.Apply(&dst.Artifacts)
+	if o.Terminal.Inspection != nil {
+		dst.Terminal = o.Terminal.Clone()
+	}
 	o.Policy.Apply(&dst.Policy)
 }
 

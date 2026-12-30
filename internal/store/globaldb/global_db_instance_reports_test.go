@@ -17,10 +17,14 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/agentinstance"
+	"github.com/compozy/compozy/internal/agentmemory"
+	automation "github.com/compozy/compozy/internal/automation/model"
 	"github.com/compozy/compozy/internal/heartbeat"
 	"github.com/compozy/compozy/internal/heartbeat/source"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
+	"github.com/compozy/compozy/internal/telemetry"
+	"github.com/compozy/compozy/internal/testutil/otlptest"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
@@ -661,6 +665,83 @@ func TestInstanceSkillReviewLedger(t *testing.T) {
 }
 
 func TestInstanceReports(t *testing.T) {
+	t.Run("Should isolate command rules and page decisions with identical timestamps", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, main := catalogMainFixture(t)
+		repo := db.Instances()
+		now := main.CreatedAt.Add(time.Hour)
+		repo.now = func() time.Time { return now }
+		d := agentinstance.ActionDecision{
+			InstanceID:  main.ID,
+			SessionID:   main.MainSessionID,
+			ToolID:      "compozy__terminal_exec",
+			Subject:     "command:git push",
+			InputDigest: "private-hash",
+			Verdict:     "ask",
+			DecidedBy:   "reviewer",
+			Risk:        "medium",
+			Reason:      "Confirm the destination",
+			Summary:     "git push",
+		}
+		for range 3 {
+			if _, err := repo.RecordActionDecision(ctx, d); err != nil {
+				t.Fatal(err)
+			}
+		}
+		query := agentinstance.DecisionQuery{InstanceID: main.ID, Limit: 2}
+		page, next, err := repo.ActionDecisions(ctx, query)
+		if err != nil || len(page) != 2 || next == "" || page[0].Subject != d.Subject || page[0].InputDigest != "" {
+			t.Fatalf("page %+v %q %v", page, next, err)
+		}
+		query.Cursor = next
+		tail, cursor, err := repo.ActionDecisions(ctx, query)
+		if err != nil || len(tail) != 1 || cursor != "" || tail[0].ID >= page[1].ID {
+			t.Fatalf("tail %+v %q %v", tail, cursor, err)
+		}
+		scoped := query
+		scoped.WithoutQuestion = true
+		if _, _, err := repo.ActionDecisions(ctx, scoped); !errors.Is(err, agentinstance.ErrDecisionQuery) {
+			t.Fatalf("cursor crossed the decision filter: %v", err)
+		}
+		scoped.Cursor = ""
+		d.Verdict = "run"
+		for _, actor := range []string{"reviewer", "policy", "person", "person", "person"} {
+			now = now.Add(time.Second)
+			d.DecidedBy = actor
+			if _, err := repo.RecordActionDecision(ctx, d); err != nil {
+				t.Fatal(err)
+			}
+		}
+		automatic, after, err := repo.ActionDecisions(ctx, scoped)
+		if err != nil || len(automatic) != 2 || after != "" || automatic[0].DecidedBy != "policy" ||
+			automatic[1].DecidedBy != "reviewer" {
+			t.Fatalf("automatic decisions before pagination: %+v, %q, %v", automatic, after, err)
+		}
+		query.InstanceID = "unrelated"
+		if _, _, err := repo.ActionDecisions(ctx, query); !errors.Is(err, agentinstance.ErrDecisionQuery) {
+			t.Fatalf("different scope: %v", err)
+		}
+		for _, enabled := range []bool{true, true, false} {
+			if err := repo.SetAlwaysAsk(ctx, main.ID, d.Subject, enabled); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := repo.AlwaysAsk(ctx, main.ID, d.Subject); err != nil || got != enabled {
+				t.Fatalf("rule = %t, %v", got, err)
+			}
+			if got, err := repo.AlwaysAsk(ctx, main.ID, "command:git status"); err != nil || got {
+				t.Fatalf("status = %t, %v", got, err)
+			}
+		}
+		if _, err := db.InstanceReports().SweepTerminalReports(ctx, now.Add(31*24*time.Hour), 0, 10); err != nil {
+			t.Fatal(err)
+		}
+		query.InstanceID = main.ID
+		query.Cursor = ""
+		if rows, _, err := repo.ActionDecisions(ctx, query); err != nil || len(rows) != 0 {
+			t.Fatalf("retained decisions %v %v", rows, err)
+		}
+	})
 	for _, retention := range []time.Duration{time.Hour, 72 * time.Hour} {
 		t.Run(
 			fmt.Sprintf("Should retain active reports and honor terminal cutoff for %s", retention),
@@ -1657,7 +1738,129 @@ func TestCheckInActivityReports(t *testing.T) {
 }
 
 func TestInstanceProposalPicks(t *testing.T) {
-	for _, mode := range []string{"auto", "operator", "unapproved", "limit", "queue_full", "no_main", "unattended", "canceled"} {
+	t.Run("Should count an operator action before its visibility event once", func(t *testing.T) {
+		ctx := t.Context()
+		db := openTestGlobalDB(t)
+		instance := adoptCheckedInstance(t, db, "early-action")
+		repo := db.Instances()
+		report, err := db.InstanceReports().AppendReport(ctx, instance.ID, agentinstance.ReportInput{
+			Kind: "proposal", SourceKey: "occ:early-action",
+			Payload: []byte(`{"proposals":[
+				{"title":"First","body":"Inspect","kind":"inspect","item_keys":["one"]},
+				{"title":"Second","body":"Inspect","kind":"inspect","item_keys":["two"]},
+				{"title":"Third","body":"Inspect","kind":"inspect","item_keys":["three"]},
+				{"title":"Hidden","body":"Inspect","kind":"inspect","item_keys":["four"]}
+			]}`),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var refs []agentinstance.ProposalRef
+		for index := range 2 {
+			refs = append(refs, agentinstance.ProposalRef{ReportID: report.ID, ProposalIndex: index})
+			if _, err := repo.SetProposalDisposition(ctx, agentinstance.ProposalDispositionRequest{
+				InstanceID: instance.ID, ReportID: report.ID, ProposalIndex: index, Actor: "operator",
+				State: agentinstance.ProposalDispositionDismissed,
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		kinds, err := repo.ProposalKinds(ctx, instance.ID)
+		if err != nil || len(kinds) != 1 || kinds[0].Seen != 2 || kinds[0].HeldUntil == nil {
+			t.Fatalf("early dismissals: %+v, %v", kinds, err)
+		}
+		if _, err := repo.PickProposal(ctx, agentinstance.PickRequest{
+			InstanceID: instance.ID, ReportID: report.ID, ProposalIndex: 2, Actor: "operator", QueueCap: 10,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		refs = append(refs, agentinstance.ProposalRef{ReportID: report.ID, ProposalIndex: 2})
+		if err := repo.SeeProposals(ctx, instance.ID, refs); err != nil {
+			t.Fatal(err)
+		}
+		kinds, err = repo.ProposalKinds(ctx, instance.ID)
+		if err != nil || len(kinds) != 1 || kinds[0].Seen != 3 || kinds[0].Picked != 1 || kinds[0].HeldUntil != nil {
+			t.Fatalf("early pick: %+v, %v", kinds, err)
+		}
+	})
+	// This subtest owns the global telemetry provider and must run serially.
+	t.Run("Should export each committed proposal outcome once", func(t *testing.T) {
+		db := openTestGlobalDB(t)
+		ctx := t.Context()
+		workspace, main := registerHeartbeatWorkspaceAndSession(t, db, "metrics", "sess-proposals")
+		repo := db.Instances()
+		instance, err := repo.Adopt(ctx, agentinstance.Instance{
+			ProfileID: store.DefaultProfileID, AgentName: "coder", WorkspaceID: workspace,
+			PermissionCeiling: "{}", CreatedByKind: "human",
+		}, main, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		report, err := db.InstanceReports().AppendReport(ctx, instance.ID, agentinstance.ReportInput{
+			Kind: "proposal", SourceKey: "occ:metrics",
+			Payload: []byte(`{"proposals":[
+ {"title":"First","body":"Inspect","kind":"inspect","item_keys":["one"]},
+ {"title":"Second","body":"Review","item_keys":["source:inbox:two"]}
+ ]}`),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		collector := otlptest.NewCollector(t)
+		collector.ExportWithMetrics(t, 1, telemetry.Registries{})
+		first := agentinstance.ProposalRef{ReportID: report.ID}
+		second := agentinstance.ProposalRef{ReportID: report.ID, ProposalIndex: 1}
+		invalid := agentinstance.ProposalRef{ReportID: report.ID, ProposalIndex: 2}
+		err = repo.SeeProposals(ctx, instance.ID, []agentinstance.ProposalRef{first, invalid})
+		if !errors.Is(err, agentinstance.ErrProposalRange) {
+			t.Fatalf("failed batch = %v, want proposal range error", err)
+		}
+		for range 2 {
+			if err := repo.SeeProposals(ctx, instance.ID, []agentinstance.ProposalRef{first, second}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := repo.SetProposalDisposition(ctx, agentinstance.ProposalDispositionRequest{
+			InstanceID: instance.ID, ReportID: report.ID, Actor: "operator",
+			State: agentinstance.ProposalDispositionSnoozed, SnoozedUntil: new(time.Now().Add(time.Hour)),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		dismiss := agentinstance.ProposalDispositionRequest{
+			InstanceID: instance.ID, ReportID: report.ID, ProposalIndex: 1, Actor: "operator",
+			State: agentinstance.ProposalDispositionDismissed,
+		}
+		for range 2 {
+			if _, err := repo.SetProposalDisposition(ctx, dismiss); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := repo.PickProposal(ctx, agentinstance.PickRequest{
+			InstanceID: instance.ID, ReportID: report.ID, Actor: "operator", QueueCap: 10,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		metric := collector.FlushMetrics(t)[telemetry.MetricProposals]
+		want := map[string]bool{
+			"inspect:seen": true, "inspect:snoozed": true, "inspect:picked": true,
+			"source/inbox:seen": true, "source/inbox:dismissed": true,
+		}
+		if !metric.Monotonic || metric.Unit != "{proposal}" {
+			t.Fatalf("proposal metric = %+v", metric)
+		}
+		for _, point := range metric.Points {
+			label := fmt.Sprintf("%s:%s", point.Attributes["kind"], point.Attributes["result"])
+			if !want[label] || len(point.Attributes) != 2 || point.Value != 1 {
+				t.Fatalf("unexpected proposal point: %+v", point)
+			}
+			delete(want, label)
+		}
+		if len(want) > 0 {
+			t.Fatalf("missing proposal points: %v", want)
+		}
+	})
+
+	for _, mode := range []string{"auto", "check", "report_always", "unknown_source", "operator", "unapproved", "limit", "queue_full", "no_main", "unattended", "canceled"} {
 		t.Run("Should enforce pick transaction and lifecycle for "+mode+" [IT-003 IT-004]", func(t *testing.T) {
 			db := openTestGlobalDB(t)
 			workspace, main := registerHeartbeatWorkspaceAndSession(t, db, "picks", "sess-picks")
@@ -1697,16 +1900,31 @@ func TestInstanceProposalPicks(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			admitted, err := repo.Admit(
-				t.Context(),
-				heartbeat.AdmitRequest{
-					InstanceID:    instance.ID,
-					OccurrenceID:  "pick-occ",
-					Now:           now,
-					NextWakeAt:    now.Add(time.Hour),
-					MaxConcurrent: 2,
-				},
-			)
+			admission := heartbeat.AdmitRequest{
+				InstanceID: instance.ID, OccurrenceID: "pick-occ", Now: now,
+				NextWakeAt: now.Add(time.Hour), MaxConcurrent: 2,
+			}
+			if mode == "check" || mode == "report_always" {
+				job := automationJobForTest(
+					automation.AutomationScopeWorkspace,
+					"picks",
+					workspace,
+					automation.JobSourceDynamic,
+				)
+				job.TargetKind, job.AgentName, job.DeliveryMode = automation.TargetKindAgentInstance, instance.AgentName, mode
+				job, err = db.CreateJob(t.Context(), job)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := db.DB().ExecContext(t.Context(), `INSERT INTO agent_instance_events
+ (id,instance_id,trigger_id,run_id,summary,received_at,source_kind,job_id,delivery_mode)
+ VALUES ('pick-event',?,'','pick-run','Report',?,'job',?,?)`, instance.ID, store.FormatTimestamp(now), job.ID, mode); err != nil {
+					t.Fatal(err)
+				}
+				admission.Scheduled = true
+				admission.EventIDs = []string{"pick-event"}
+			}
+			admitted, err := repo.Admit(t.Context(), admission)
 			if err != nil || !admitted {
 				t.Fatalf("admit=%v err=%v", admitted, err)
 			}
@@ -1767,11 +1985,12 @@ func TestInstanceProposalPicks(t *testing.T) {
 				}
 			}
 			outcome := heartbeat.TriageReplyOutcome(
-				`{"proposals":[{"title":"Report this","body":"Evidence","item_keys":[],"action":"report"}]}`,
-				heartbeat.CheckDigest{},
+				`{"proposals":[{"title":"Report this","body":"Evidence","item_keys":["task:1"],"action":"report"}]}`,
+				heartbeat.CheckDigest{Items: []heartbeat.DigestItem{{Key: "task:1"}}},
 				2,
 				actions...)
 			req := heartbeat.FinishRequest{
+				DigestItemKeys:      map[string]bool{"task:1": true},
 				InstanceID:          instance.ID,
 				OccurrenceID:        "pick-occ",
 				Source:              "timer",
@@ -1787,12 +2006,15 @@ func TestInstanceProposalPicks(t *testing.T) {
 				QueueCap:            queueCap,
 				UnattendedTurnLimit: unattended,
 			}
+			if mode == "unknown_source" {
+				req.DigestItemKeys = map[string]bool{"task:other": true}
+			}
 			result, err := repo.Finish(t.Context(), &req)
 			if err != nil {
 				t.Fatal(err)
 			}
 			want := 0
-			if mode == "auto" {
+			if mode == "auto" || mode == "check" {
 				want = 1
 			}
 			if len(result.Picks) != want {
@@ -2384,4 +2606,139 @@ func TestInstanceDispositionRetention(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestMemoryRemovalRetention(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db, owner := catalogMainFixture(t)
+	ledger := db.Instances()
+	now := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
+	ledger.now = func() time.Time { return now }
+	memory := agentmemory.NewStore(t.TempDir())
+	memory.BindLedger(ledger)
+	key := agentmemory.Key{ProfileID: owner.ProfileID, Origin: "user", Agent: "coder"}
+	doc, err := memory.Add(key, now, "Global", "Use the release branch", "")
+	if err != nil || len(doc.Entries) != 1 {
+		t.Fatalf("new note = %+v, %v", doc, err)
+	}
+	history, err := memory.History(key)
+	if err != nil || len(history) == 0 {
+		t.Fatalf("history = %v, %v", history, err)
+	}
+	id := doc.Entries[0].EntryDigest
+	if _, err := memory.ForgetEntry(key, id); err != nil {
+		t.Fatal(err)
+	}
+	other := map[string]agentmemory.Source{
+		"expired": {SessionID: "deleted", TurnID: "turn"},
+		"live":    {SessionID: owner.MainSessionID, TurnID: "turn"},
+	}
+	if err := ledger.BeginMemoryRemoval(key, other, ""); err != nil {
+		t.Fatal(err)
+	}
+	for digest := range other {
+		if err := ledger.CommitMemoryOrigin(key, digest, "", agentmemory.Source{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, days := range []int{180, 181} {
+		if err := ledger.PruneMemoryRemovals(ctx, now.AddDate(0, 0, days), memory); err != nil {
+			t.Fatal(err)
+		}
+		removed, err := ledger.RemovedMemoryDigests(key)
+		if err != nil || !slices.Contains(removed, id) || !slices.Contains(removed, "live") ||
+			slices.Contains(removed, "expired") != (days == 180) {
+			t.Fatalf("day %d: removed digests = %v, %v", days, removed, err)
+		}
+	}
+	revision := history[len(history)-1].ID
+	if got, err := memory.AsAgent().Rollback(key, revision); err != nil || len(got.Entries) != 0 {
+		t.Fatalf("agent rollback = %+v, %v", got, err)
+	}
+	if got, err := memory.Rollback(key, revision); err != nil || got.Content != doc.Content {
+		t.Fatalf("operator rollback = %+v, %v", got, err)
+	}
+}
+
+func TestAutonomyHistoryRetention(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db, owner := catalogMainFixture(t)
+	now := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
+	old := now.AddDate(0, 0, -91)
+	threshold := now.AddDate(0, 0, -30)
+	exec := func(stmt string, args ...any) {
+		t.Helper()
+		if _, err := db.DB().ExecContext(ctx, stmt, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO agent_follow_ups(id,instance_id,origin,kind,owner,title,state,closed_at)
+ VALUES ('old',?1,'manual','commitment','agent','old','done',?2),
+ ('current',?1,'manual','commitment','agent','current','dismissed',?3),
+ ('open',?1,'manual','commitment','agent','open','open',NULL)`, owner.ID, old.UnixMilli(), now.AddDate(0, 0, -90).UnixMilli())
+	exec(`INSERT INTO agent_proposal_outcomes(report_id,proposal_index,instance_id,kind,outcome,at)
+ VALUES ('old',0,?1,'work','seen',?2),('current',0,?1,'work','seen',?3)`, owner.ID, old.UnixMicro(), threshold.UnixMicro())
+	exec(`INSERT INTO turn_checks(origin_session_id,request_id,state,checked_turn_id,updated_at,published_at)
+ VALUES (?1,'published','done','t',?2,?2),(?1,'unpublished','done','t',?2,0),
+ (?1,'superseded','superseded','t',?2,0),(?1,'due','due','t',?2,0),(?1,'current','done','t',?3,?3)`,
+		owner.MainSessionID, old.UnixMilli(), threshold.UnixMilli())
+	for _, state := range []string{"confirmed", "failed", "prepared", "sent", "uncertain", "resolved"} {
+		exec(
+			`INSERT INTO external_operations(id,session_id,instance_id,tool_id,effect_digest,request_key,state,created_at)
+ VALUES (?1,?2,?3,'send',?1,?1,?1,?4)`,
+			state,
+			owner.MainSessionID,
+			owner.ID,
+			old.UnixMicro(),
+		)
+	}
+	approvalCtx := toolspkg.WithApprovalProfile(ctx, owner.ProfileID)
+	for _, id := range []string{"apr_pending", "apr_dispatch"} {
+		req := pendingApprovalTestRequest(owner.WorkspaceID, "inv-"+id, now.Add(time.Hour))
+		req.InstanceID, req.SessionID = owner.ID, owner.MainSessionID
+		req.Args = json.RawMessage(fmt.Sprintf(`{"value":%q}`, id))
+		req.Origin, req.ExecutorKey = toolspkg.ApprovalOriginHostedTool, string(req.Target.ToolID)
+		if _, err := db.CreateApproval(approvalCtx, id, req, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.ResolveApproval(approvalCtx, "apr_dispatch", toolspkg.ApprovalApproved, now); err != nil {
+		t.Fatal(err)
+	}
+	exec(
+		`INSERT INTO external_operations(id,session_id,instance_id,tool_id,effect_digest,request_key,state,created_at,approval_id)
+ VALUES ('fresh',?1,?2,'send','fresh','fresh','prepared',?3,NULL),
+ ('pending',?1,?2,'compozy__test','pending','pending','prepared',?4,'apr_pending'),
+ ('dispatch',?1,?2,'compozy__test','dispatch','dispatch','prepared',?4,'apr_dispatch')`,
+		owner.MainSessionID,
+		owner.ID,
+		threshold.UnixMicro(),
+		threshold.Add(-time.Microsecond).UnixMicro(),
+	)
+	exec(`UPDATE external_operations SET receipt_json='{"resolution":{"wake_state":"queued"}}' WHERE id='resolved'`)
+	exec(
+		`INSERT INTO agent_extraction_turns(instance_id,extractor,session_id,turn_id,turn_at,profile_id,origin,agent_name,state)
+ VALUES (?1,'memory',?2,'turn',?3,?4,'local','coder','complete'),(?1,'follow_up',?2,'turn',?3,?4,'local','coder','failed')`,
+		owner.ID,
+		owner.MainSessionID,
+		old.UnixMilli(),
+		owner.ProfileID,
+	)
+	if _, err := db.InstanceReports().SweepTerminalReports(ctx, now, 0, 10); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ query, want string }{
+		{`SELECT group_concat(id) FROM (SELECT id FROM agent_follow_ups ORDER BY id)`, "current,open"},
+		{`SELECT report_id FROM agent_proposal_outcomes ORDER BY at LIMIT 1`, "current"},
+		{`SELECT group_concat(request_id) FROM (SELECT request_id FROM turn_checks ORDER BY request_id)`, "current,due,unpublished"},
+		{`SELECT group_concat(id) FROM (SELECT id FROM external_operations ORDER BY id)`, "dispatch,fresh,pending,resolved,sent,uncertain"},
+		{`SELECT group_concat(extractor) FROM (SELECT extractor FROM agent_extraction_turns ORDER BY extractor)`, "follow_up,memory"},
+	} {
+		var got string
+		if err := db.DB().QueryRowContext(ctx, tc.query).Scan(&got); err != nil || got != tc.want {
+			t.Errorf("%s = %q want %q err=%v", tc.query, got, tc.want, err)
+		}
+	}
 }

@@ -52,3 +52,9 @@ GROUP BY p.read_status;
 SELECT count(*) FROM agent_heartbeat_wake_events e
 JOIN agent_instances i ON i.id=e.instance_id
 WHERE i.profile_id=sqlc.arg(profile_id) AND i.workspace_id=sqlc.arg(workspace_id) AND e.read_status='incomplete_read';
+
+-- name: CountScopedRepeatStops :one
+SELECT count(*) FROM agent_instance_reports r
+JOIN agent_instances i ON i.id=r.instance_id
+WHERE i.profile_id=sqlc.arg(profile_id) AND i.workspace_id=sqlc.arg(workspace_id)
+  AND r.kind='repeat_stopped';

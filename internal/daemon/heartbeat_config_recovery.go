@@ -66,7 +66,8 @@ func (a daemonSettingsRuntimeApplier) recoverHeartbeatConfig(
 	previous, next *compozyconfig.Config,
 ) {
 	// Infrequent config application compares values rather than cloned pointer identities.
-	if previous.Defaults != next.Defaults || !reflect.DeepEqual(previous.Agents, next.Agents) ||
+	if !reflect.DeepEqual(previous.Roles.Background, next.Roles.Background) ||
+		previous.Defaults != next.Defaults || !reflect.DeepEqual(previous.Agents, next.Agents) ||
 		!reflect.DeepEqual(previous.Providers, next.Providers) {
 		if checks := a.state.currentProactiveChecks(); checks != nil {
 			if err := checks.RecoverConfiguration(ctx, nil); err != nil {

@@ -41,6 +41,10 @@ func (g *AutomationRepo) CreateSuggestion(
 		return automation.Suggestion{}, err
 	}
 
+	evidence, err := json.Marshal(append([]automation.SuggestionEvidence{}, normalized.Evidence...))
+	if err != nil {
+		return automation.Suggestion{}, fmt.Errorf("store: encode suggestion evidence: %w", err)
+	}
 	err = store.ExecuteWrite(ctx, g.db, func(ctx context.Context, tx *store.WriteTx) error {
 		queries := sqlcgen.New(tx)
 		existing, lookupErr := queries.GetAutomationSuggestionByDedupKey(
@@ -56,33 +60,35 @@ func (g *AutomationRepo) CreateSuggestion(
 			if mapErr != nil {
 				return mapErr
 			}
-			created = mapped
-			return nil
+			now := g.now().UTC()
+			if !canReopenSuggestion(&mapped, normalized.Source, now) {
+				created = mapped
+				return nil
+			}
+			normalized.ID, normalized.CreatedAt = mapped.ID, now
 		}
-		if !errors.Is(lookupErr, sql.ErrNoRows) {
+		if lookupErr != nil && !errors.Is(lookupErr, sql.ErrNoRows) {
 			return fmt.Errorf("store: find automation suggestion dedup latch: %w", lookupErr)
 		}
 
-		pending, countErr := queries.CountPendingAutomationSuggestions(
+		if normalized.Source == automation.SuggestionSourceUsage {
+			pendingCap = min(pendingCap, automation.DefaultSuggestionPendingCap)
+			if err := checkSuggestionSchedule(ctx, queries, &normalized); err != nil {
+				return err
+			}
+		}
+		if err := checkSuggestionCapacity(ctx, queries, &normalized, pendingCap); err != nil {
+			return err
+		}
+		if err := persistPendingSuggestion(
 			ctx,
-			sqlcgen.CountPendingAutomationSuggestionsParams{
-				ProfileID: normalized.ProfileID, WorkspaceID: nullableAutomationString(normalized.WorkspaceID),
-			},
-		)
-		if countErr != nil {
-			return fmt.Errorf("store: count pending automation suggestions: %w", countErr)
-		}
-		if pending >= int64(pendingCap) {
-			return automation.ErrSuggestionPendingCap
-		}
-		if insertErr := queries.InsertAutomationSuggestion(ctx, sqlcgen.InsertAutomationSuggestionParams{
-			ProfileID: normalized.ProfileID,
-			ID:        normalized.ID, WorkspaceID: nullableAutomationString(normalized.WorkspaceID),
-			Source:   string(normalized.Source),
-			DedupKey: normalized.DedupKey, Status: string(normalized.Status), Payload: payloadJSON,
-			CreatedAt: store.FormatTimestamp(normalized.CreatedAt), ResolvedAt: nullableAutomationTime(nil),
-		}); insertErr != nil {
-			return fmt.Errorf("store: insert automation suggestion %q: %w", normalized.ID, insertErr)
+			queries,
+			&normalized,
+			payloadJSON,
+			evidence,
+			lookupErr == nil,
+		); err != nil {
+			return err
 		}
 		created = normalized
 		return nil
@@ -192,7 +198,7 @@ func (g *AutomationRepo) ResolveSuggestion(
 	resolvedAt := g.now().UTC()
 	var observation store.EventSummary
 	if to == automation.SuggestionStatusDismissed {
-		// Source, dedup key and payload are immutable. Prepare the event before
+		// Source and dedup key are immutable. Prepare the event before
 		// taking the writer; the conditional UPDATE still owns resolution races.
 		current, err := g.GetSuggestion(ctx, profileID, workspaceID, id)
 		if err != nil {
@@ -365,6 +371,12 @@ func automationSuggestionFromGenerated(row sqlcgen.AutomationSuggestion) (automa
 		DedupKey: row.DedupKey, Status: automation.SuggestionStatus(row.Status), Payload: payload,
 		CreatedAt: createdAt, ResolvedAt: resolvedAt,
 	}
+	if err := json.Unmarshal([]byte(row.EvidenceJson), &suggestion.Evidence); err != nil {
+		return automation.Suggestion{}, fmt.Errorf("store: decode suggestion evidence: %w", err)
+	}
+	if len(suggestion.Evidence) == 0 {
+		suggestion.Evidence = nil
+	}
 	if err := suggestion.Validate("suggestion"); err != nil {
 		return automation.Suggestion{}, fmt.Errorf("store: invalid automation suggestion row: %w", err)
 	}
@@ -394,4 +406,68 @@ func requireSuggestionIdentity(profileID string, workspaceID string, id string) 
 		return "", "", "", errors.New("store: automation suggestion id is required")
 	}
 	return profileID, workspaceID, id, nil
+}
+
+func canReopenSuggestion(previous *automation.Suggestion, source automation.SuggestionSource, now time.Time) bool {
+	return previous.Source == automation.SuggestionSourceUsage && source == previous.Source &&
+		previous.Status == automation.SuggestionStatusDismissed && previous.ResolvedAt != nil &&
+		!now.Before(previous.ResolvedAt.Add(30*24*time.Hour))
+}
+
+func persistPendingSuggestion(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	normalized *automation.Suggestion,
+	payloadJSON string,
+	evidence []byte,
+	reopen bool,
+) error {
+	if reopen {
+		n, err := queries.ReopenAutomationSuggestion(ctx, sqlcgen.ReopenAutomationSuggestionParams{
+			ProfileID:    normalized.ProfileID,
+			WorkspaceID:  nullableAutomationString(normalized.WorkspaceID),
+			ID:           normalized.ID,
+			CreatedAt:    store.FormatTimestamp(normalized.CreatedAt),
+			Payload:      payloadJSON,
+			EvidenceJson: string(evidence),
+		})
+		if err != nil {
+			return fmt.Errorf("store: reopen suggestion: %w", err)
+		}
+		if n != 1 {
+			return automation.ErrSuggestionResolved
+		}
+		return nil
+	}
+	if insertErr := queries.InsertAutomationSuggestion(ctx, sqlcgen.InsertAutomationSuggestionParams{
+		ProfileID: normalized.ProfileID,
+		ID:        normalized.ID, WorkspaceID: nullableAutomationString(normalized.WorkspaceID),
+		Source: string(normalized.Source), EvidenceJson: string(evidence),
+		DedupKey: normalized.DedupKey, Status: string(normalized.Status), Payload: payloadJSON,
+		CreatedAt: store.FormatTimestamp(normalized.CreatedAt), ResolvedAt: nullableAutomationTime(nil),
+	}); insertErr != nil {
+		return fmt.Errorf("store: insert automation suggestion %q: %w", normalized.ID, insertErr)
+	}
+	return nil
+}
+
+func checkSuggestionCapacity(
+	ctx context.Context, queries *sqlcgen.Queries, normalized *automation.Suggestion, pendingCap int,
+) error {
+	pending, countErr := queries.CountPendingAutomationSuggestions(
+		ctx,
+		sqlcgen.CountPendingAutomationSuggestionsParams{
+			ProfileID: normalized.ProfileID, WorkspaceID: nullableAutomationString(normalized.WorkspaceID),
+		},
+	)
+	if countErr != nil {
+		return fmt.Errorf("store: count pending automation suggestions: %w", countErr)
+	}
+	if pending < int64(pendingCap) {
+		return nil
+	}
+	if normalized.Source != automation.SuggestionSourceUsage {
+		return automation.ErrSuggestionPendingCap
+	}
+	return replaceHiddenStarters(ctx, queries, normalized, pending-int64(pendingCap)+1)
 }

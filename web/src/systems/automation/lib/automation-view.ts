@@ -22,6 +22,7 @@ import {
 import { isAutomationTrigger, type AutomationEntity } from "./automation-entity";
 import {
   automationLastRunAt,
+  automationLastRunMeta,
   parseAutomationSkipReason,
   type AutomationSkipReason,
   automationScopeLabel,
@@ -108,7 +109,7 @@ function nonEmpty(value: string | null | undefined): string | undefined {
   return value ? value : undefined;
 }
 
-function toLastRun(entity: AutomationEntity): AutomationLastRun | undefined {
+export function automationLastRun(entity: AutomationEntity): AutomationLastRun | undefined {
   const run = entity.last_run;
   if (!run) return undefined;
   const skipReason = parseAutomationSkipReason(run.skip_reason);
@@ -119,6 +120,14 @@ function toLastRun(entity: AutomationEntity): AutomationLastRun | undefined {
     ...(run.ended_at ? { endedAt: run.ended_at } : {}),
     ...(skipReason ? { skipReason } : {}),
   };
+}
+
+export function automationRunBadge(job: AutomationJob, locale = getLocale()) {
+  const run = automationLastRunMeta(automationLastRun(job), locale);
+  return {
+    tone: run?.tone ?? "neutral",
+    label: run?.text ?? m.automation_no_runs_yet({}, { locale }),
+  } as const;
 }
 
 function pausedAfterFailures(entity: AutomationEntity): number | undefined {
@@ -155,7 +164,7 @@ export function toAutomationView(
   const workspaceName = entity.workspace_id
     ? (ctx.workspaceName?.(entity.workspace_id) ?? undefined)
     : undefined;
-  const lastRun = toLastRun(entity);
+  const lastRun = automationLastRun(entity);
   const failedRuns = pausedAfterFailures(entity);
   const nextRunAt =
     retired || isAutomationTrigger(entity)
@@ -183,7 +192,7 @@ export function toAutomationView(
     ...(nextRunAt ? { nextRunAt } : {}),
     ...(lastRun ? { lastRun } : {}),
     ...(failedRuns ? { pausedAfterFailures: failedRuns } : {}),
-    ...(!isAutomationTrigger(entity) && entity.last_read_status
+    ...(!isAutomationTrigger(entity) && entity.delivery_mode !== "act" && entity.last_read_status
       ? { lastReadStatus: entity.last_read_status }
       : {}),
     ...(isAutomationTrigger(entity) && entity.event === "webhook"

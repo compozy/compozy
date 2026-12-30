@@ -66,7 +66,13 @@ func (m *Manager) CallToolForInstance(
 	ctx context.Context,
 	key InstanceKey,
 	req toolspkg.ExtensionToolCallRequest,
-) (toolspkg.ToolResult, error) {
+) (result toolspkg.ToolResult, callErr error) {
+	sent := false
+	defer func() {
+		if !sent {
+			callErr = toolspkg.DefiniteToolFailure(callErr)
+		}
+	}()
 	if err := req.ToolID.Validate(); err != nil {
 		return toolspkg.ToolResult{}, err
 	}
@@ -112,14 +118,25 @@ func (m *Manager) CallToolForInstance(
 	defer finishTracking()
 	defer toolspkg.BeginHostedWaitProgress(ctx)()
 	var response toolspkg.ExtensionToolCallResponse
+	sent = true
 	if err := process.Call(ctx, string(extensionprotocol.ExtensionServiceMethodToolsCall), req, &response); err != nil {
-		return toolspkg.ToolResult{}, fmt.Errorf(
-			"extension: call tool via %q: %w",
-			name,
-			extensionToolCallError(req.ToolID, err),
-		)
+		failure := extensionDispatchFailure(req.ToolID, err)
+		return toolspkg.ToolResult{}, fmt.Errorf("extension: call tool via %q: %w", name, failure)
 	}
 	return response.Result, nil
+}
+
+func extensionDispatchFailure(id toolspkg.ToolID, err error) error {
+	failure := extensionToolCallError(id, err)
+	if _, answered := errors.AsType[*subprocess.RPCError](err); !answered {
+		return failure
+	}
+	// An extension can lose the upstream response after it sends the request.
+	if toolErr, ok := errors.AsType[*toolspkg.ToolError](failure); ok &&
+		(toolErr.Code == toolspkg.ErrorCodeTimedOut || toolErr.Code == toolspkg.ErrorCodeCanceled) {
+		return failure
+	}
+	return toolspkg.DefiniteToolFailure(failure)
 }
 
 func extensionToolCallError(id toolspkg.ToolID, err error) error {
@@ -347,6 +364,7 @@ func cloneRuntimeToolDescriptors(
 	for index := range src {
 		cloned[index] = src[index]
 		cloned[index].Capabilities = slices.Clone(src[index].Capabilities)
+		cloned[index].Approval = cloneToolApproval(src[index].Approval)
 		cloned[index].Command = cloneExtensionCommandSpec(src[index].Command)
 	}
 	return cloned

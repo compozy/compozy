@@ -41,6 +41,7 @@ func toolRiskClassValues() []string {
 func toolCallEventKindValues() []string {
 	return []string{
 		string(tools.ToolCallStarted),
+		string(tools.ToolCallHeld),
 		string(tools.ToolCallCompleted),
 		string(tools.ToolCallFailed),
 		string(tools.ToolCallDenied),

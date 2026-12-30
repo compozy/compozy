@@ -652,6 +652,8 @@ plus reloads one change at a time. There is no daemon-side watcher.
 
 ## Hooks
 
+See [Tool approvals and hooks](extension-authoring.md#tool-approvals-and-hooks) for editable fields, payments, idempotency keys and approval events.
+
 Hooks are typed dispatch at the owning state transition. They are not a generic event bus and must not tail event/log tables to infer work.
 
 For `tool.*` hooks, match the canonical `tool_id` (for example `compozy__workspace_info`) and read

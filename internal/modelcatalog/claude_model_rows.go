@@ -202,7 +202,8 @@ func claudeLabelIdentifiesCandidate(label string, candidate claudeModelCandidate
 func claudeModelFamily(value string) string {
 	tokens := claudeModelTokens(value)
 	for _, token := range tokens {
-		if token == "claude" || token == providerDefaultOption || token == "1m" || isClaudeNumericToken(token) {
+		if token == liveSourcesClaudeKey || token == providerDefaultOption ||
+			token == "1m" || isClaudeNumericToken(token) {
 			continue
 		}
 		return token

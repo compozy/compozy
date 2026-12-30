@@ -7,6 +7,50 @@ import (
 	"time"
 )
 
+// QuietWarning records one quiet episode and its optional inactivity-stop deadline.
+type QuietWarning struct {
+	QuietSince time.Time  `json:"quiet_since"`
+	WarnedAt   time.Time  `json:"warned_at"`
+	StopAt     *time.Time `json:"stop_at"`
+}
+
+// ReasonCode is a deterministic machine-readable reason.
+type ReasonCode string
+
+// ReasoningSource identifies where a selectable reasoning profile came from.
+type ReasoningSource string
+
+// Redaction records a redaction applied before a result crosses surfaces.
+type Redaction struct {
+	Path   string     `json:"path"`
+	Reason ReasonCode `json:"reason"`
+	Bytes  int64      `json:"bytes,omitempty"`
+}
+
+type Ref struct {
+	ID     string          `json:"id"`
+	Kind   string          `json:"kind,omitempty"`
+	Script string          `json:"script,omitempty"`
+	With   json.RawMessage `json:"with,omitempty"`
+}
+
+type RemotePushObservationPatch struct{}
+
+// RemotePushPayload reports one phone notification relay. It never carries session or request text.
+type RemotePushPayload struct {
+	Event       HookEvent `json:"event"`
+	Timestamp   time.Time `json:"timestamp"`
+	EventID     string    `json:"event_id"`
+	Kind        string    `json:"kind"`
+	ProfileID   string    `json:"profile_id,omitempty"`
+	SessionID   string    `json:"session_id"`
+	DeviceCount int       `json:"device_count"`
+	State       string    `json:"state"`
+	Reason      string    `json:"reason,omitempty"`
+}
+
+type RemoteprotoScope string
+
 // SessionPayload is the shared session response payload.
 type ReplyWatchPayload struct {
 	ID              string    `json:"id"`
@@ -100,50 +144,3 @@ type ResourcesListParams struct {
 	Scope *ResourceScope `json:"scope,omitempty"`
 	Limit int            `json:"limit,omitempty"`
 }
-
-// ResourcesSnapshotParams replaces one extension source snapshot.
-type ResourcesSnapshotParams struct {
-	SourceVersion int64                    `json:"source_version"`
-	Records       []ResourceSnapshotRecord `json:"records"`
-}
-
-// ResultTrust classifies how a model must treat a tool result independently of its content.
-type ResultTrust string
-
-type ResultViewContract struct {
-	Schema json.RawMessage `json:"schema"`
-	Digest string          `json:"digest,omitempty"`
-}
-
-type ResultViews struct {
-	Compact ResultViewContract `json:"compact"`
-	Full    ResultViewContract `json:"full"`
-}
-
-// RetentionHealth captures the operator-visible state of observability retention.
-type RetentionHealth struct {
-	Enabled                  bool       `json:"enabled"`
-	RetentionDays            int        `json:"retention_days"`
-	SweepIntervalSeconds     int64      `json:"sweep_interval_seconds"`
-	LastSweepStatus          string     `json:"last_sweep_status"`
-	LastSweepAt              *time.Time `json:"last_sweep_at,omitempty"`
-	LastCutoffAt             *time.Time `json:"last_cutoff_at,omitempty"`
-	LastSweepError           string     `json:"last_sweep_error,omitempty"`
-	DeletedEventSummaries    int64      `json:"deleted_event_summaries"`
-	DeletedTokenStats        int64      `json:"deleted_token_stats"`
-	DeletedTokenUsageDaily   int64      `json:"deleted_token_usage_daily"`
-	DeletedPermissionLogRows int64      `json:"deleted_permission_log_rows"`
-}
-
-// RetryConfig defines retry behavior for a failed automation run.
-type RetryConfig struct {
-	Strategy   RetryStrategy `json:"strategy"`
-	MaxRetries int           `json:"max_retries"`
-	BaseDelay  string        `json:"base_delay"`
-}
-
-// RetryStrategy identifies how failed runs should be retried.
-type RetryStrategy string
-
-// RiskClass classifies the safety posture of a tool.
-type RiskClass string

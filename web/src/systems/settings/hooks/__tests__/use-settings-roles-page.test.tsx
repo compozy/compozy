@@ -97,15 +97,19 @@ describe("useSettingsRolesPage", () => {
     );
 
     expect(renderLengths.length).toBeGreaterThan(0);
-    expect(renderLengths.every(length => length === 1)).toBe(true);
-    expect(result.current.roles).toHaveLength(1);
+    expect(renderLengths.every(length => length === 3)).toBe(true);
+    expect(result.current.roles).toHaveLength(3);
   });
   it("Should build the role view-models in product order once both reads resolve", async () => {
     const { wrapper } = createWrapper();
     const { result } = renderHook(() => useSettingsRolesPage(), { wrapper });
 
-    await waitFor(() => expect(result.current.roles).toHaveLength(1));
-    expect(result.current.roles[0].role).toBe("auto_title");
+    await waitFor(() => expect(result.current.roles).toHaveLength(3));
+    expect(result.current.roles.map(row => row.role)).toEqual([
+      "auto_title",
+      "action_review",
+      "background",
+    ]);
     expect(result.current.isEmpty).toBe(false);
   });
 
@@ -133,7 +137,7 @@ describe("useSettingsRolesPage", () => {
     const { wrapper } = createWrapper();
     const { result } = renderHook(() => useSettingsRolesPage(), { wrapper });
 
-    await waitFor(() => expect(result.current.roles).toHaveLength(1));
+    await waitFor(() => expect(result.current.roles).toHaveLength(3));
 
     act(() => result.current.setRoleField("auto_title", "model", "claude-haiku-4-5"));
     expect(result.current.isDirty).toBe(true);
@@ -149,7 +153,7 @@ describe("useSettingsRolesPage", () => {
     const { wrapper } = createWrapper();
     const { result } = renderHook(() => useSettingsRolesPage(), { wrapper });
 
-    await waitFor(() => expect(result.current.roles).toHaveLength(1));
+    await waitFor(() => expect(result.current.roles).toHaveLength(3));
 
     // Separate events: the edits re-render the draft, then the save submits it.
     act(() => result.current.setRoleField("auto_title", "model", "claude-haiku-4-5"));
@@ -168,7 +172,7 @@ describe("useSettingsRolesPage", () => {
     const { wrapper } = createWrapper();
     const { result } = renderHook(() => useSettingsRolesPage(), { wrapper });
 
-    await waitFor(() => expect(result.current.roles).toHaveLength(1));
+    await waitFor(() => expect(result.current.roles).toHaveLength(3));
     expect(getRolesStatus).toHaveBeenCalledTimes(1);
     expect(getSettingsRoles).toHaveBeenCalledTimes(1);
 
@@ -183,7 +187,7 @@ describe("useSettingsRolesPage", () => {
     const { wrapper } = createWrapper();
     const { result } = renderHook(() => useSettingsRolesPage(), { wrapper });
 
-    await waitFor(() => expect(result.current.roles).toHaveLength(1));
+    await waitFor(() => expect(result.current.roles).toHaveLength(3));
 
     act(() => result.current.addFallback("auto_title"));
     expect(result.current.isInvalid).toBe(true);
@@ -197,7 +201,7 @@ describe("useSettingsRolesPage", () => {
     vi.mocked(updateSettingsRoles).mockResolvedValue(appliedMutation);
     const { wrapper } = createWrapper();
     const { result } = renderHook(() => useSettingsRolesPage(), { wrapper });
-    await waitFor(() => expect(result.current.roles).toHaveLength(1));
+    await waitFor(() => expect(result.current.roles).toHaveLength(3));
 
     const focus = vi.fn();
     act(() => {

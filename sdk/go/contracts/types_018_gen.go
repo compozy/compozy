@@ -4,6 +4,54 @@ package contracts
 
 import "encoding/json"
 
+type PanelField struct {
+	ID       string          `json:"id"`
+	Type     string          `json:"type"`
+	Label    string          `json:"label"`
+	Required bool            `json:"required,omitzero"`
+	Options  []string        `json:"options,omitempty"`
+	Default  json.RawMessage `json:"default,omitempty"`
+}
+
+type PanelFileEdit struct {
+	ColumnID string     `json:"column_id"`
+	Lines    PanelRange `json:"lines"`
+	Summary  string     `json:"summary,omitempty"`
+}
+
+type PanelFileEdits struct {
+	Path       string          `json:"path"`
+	Edits      []PanelFileEdit `json:"edits"`
+	ResolvedBy string          `json:"resolved_by,omitempty"`
+	Recorded   bool            `json:"recorded,omitzero"`
+}
+
+type PanelFilter struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+}
+
+type PanelFinding struct {
+	ID           string `json:"id"`
+	ActorID      string `json:"actor_id"`
+	Severity     string `json:"severity"`
+	Disposition  string `json:"disposition"`
+	Title        string `json:"title"`
+	Summary      string `json:"summary,omitempty"`
+	RepairStatus string `json:"repair_status,omitempty"`
+	Location     string `json:"location,omitempty"`
+	OverlapKey   string `json:"overlap_key,omitempty"`
+	Evidence     string `json:"evidence,omitempty"`
+	Ref          string `json:"ref,omitempty"`
+	TimeLabel    string `json:"time_label,omitempty"`
+}
+
+// PanelFocus moves the host to a numbered feed entry in a root tab.
+type PanelFocus struct {
+	Tab string `json:"tab"`
+	Ref int64  `json:"ref"`
+}
+
 type PanelHostCapabilities struct {
 	ProtocolVersion int      `json:"protocol_version"`
 	Blocks          []string `json:"blocks"`
@@ -205,49 +253,4 @@ type PanelRow struct {
 	Handled        bool             `json:"handled,omitzero"`
 	Code           string           `json:"code,omitempty"`
 	Part           string           `json:"part,omitempty"`
-}
-
-type PanelRowGroup struct {
-	Title     string     `json:"title"`
-	Count     int        `json:"count"`
-	Collapsed bool       `json:"collapsed,omitzero"`
-	Rows      []PanelRow `json:"rows"`
-	ID        string     `json:"id,omitempty"`
-	Kind      string     `json:"kind,omitempty"`
-}
-
-// PanelRowSession is filled by the daemon on headless reads.
-type PanelRowSession struct {
-	Available    bool   `json:"available"`
-	State        string `json:"state,omitempty"`
-	Provider     string `json:"provider,omitempty"`
-	Model        string `json:"model,omitempty"`
-	WorktreeID   string `json:"worktree_id,omitempty"`
-	LastActivity string `json:"last_activity,omitempty"`
-}
-
-type PanelSegment struct {
-	Value     float64 `json:"value"`
-	Tone      string  `json:"tone"`
-	Label     string  `json:"label"`
-	ID        string  `json:"id,omitempty"`
-	Formatted string  `json:"formatted,omitempty"`
-	Secondary string  `json:"secondary,omitempty"`
-}
-
-type PanelSessionContext struct {
-	ID         string          `json:"id"`
-	Workspace  string          `json:"workspace"`
-	ProfileID  string          `json:"profile_id"`
-	Annotation PanelAnnotation `json:"annotation"`
-}
-
-type PanelSource struct {
-	Tool string `json:"tool"`
-}
-
-// PanelSourceResult is the structured result of a session panel source tool.
-type PanelSourceResult struct {
-	Tree *Panel `json:"tree"`
-	More bool   `json:"more"`
 }

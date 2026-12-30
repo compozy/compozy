@@ -128,7 +128,7 @@ skipped fire reads `skipped` (an overlap) or `missed` (the start window expired)
 `canceled`; `skip_reason` in the JSON carries the same distinction. `-o toon` adds `last_run_status` (the
 raw status) and `last_run_started_at`.
 
-Both list commands also take `--target agent|loop` to filter by what the automation does, and
+Both list commands also take `--target agent|agent_instance|loop` to filter by what the automation does, and
 the HTTP routes and `compozy__automation_jobs_list` / `compozy__automation_triggers_list` accept the
 same `target` filter. Pre-v0.8.5 `job.task` schedules remain preserved in lists as disabled
 (`retired_target`) without firing.
@@ -220,10 +220,9 @@ A job or trigger session leaves the session list and the board once it finishes 
 
 ## Tool and CLI parity
 
-Automation lifecycle is agent-manageable. The `compozy__automation` toolset and HTTP/UDS APIs expose
-the complete Agent-or-Loop request union. The `compozy automation` CLI reaches the same validators and
-writers for its supported flags. Create commands author Agent or Loop targets; update commands change
-common fields without replacing the target union. Read and lifecycle verbs operate on either kind:
+The `compozy automation` CLI, HTTP, UDS and the [`compozy__automation` toolset](/docs/tools/reference/automation) support agents, always-on instances and Loops.
+For `agent_instance`, choose a [schedule mode](/docs/automation/schedules) or send an [event](/docs/automation/events) for a check.
+Only a person can accept a [suggestion based on previous requests](/docs/automation/suggestions).
 
 | Surface     | Read tools                                                                                                      | Mutation tools                                                                                                                                                                                                     | CLI coverage                                       |
 | ----------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- |

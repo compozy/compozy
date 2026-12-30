@@ -81,5 +81,6 @@ export function useAutomationsEditor({
     create,
     editorDialogProps: withSeedClose(editor.editorDialogProps, closeSeed),
     openEdit: editor.openEdit,
+    openSuggestion: editor.openSuggestion,
   };
 }

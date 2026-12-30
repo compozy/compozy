@@ -324,6 +324,9 @@ func TestRuntimeRegistryIndexingAndCollisions(t *testing.T) {
 		if !ok {
 			t.Fatal("LookupToolMetadata(initial) ok = false, want true")
 		}
+		if metadata.ReadOnly != second.ReadOnly {
+			t.Fatalf("read-only metadata=%v, descriptor=%v", metadata.ReadOnly, second.ReadOnly)
+		}
 		secondPresentation := second.Presentation()
 		if got, want := metadata.FriendlyVerb, secondPresentation.FriendlyVerb; got != want {
 			t.Fatalf("LookupToolMetadata(initial).FriendlyVerb = %q, want %q", got, want)

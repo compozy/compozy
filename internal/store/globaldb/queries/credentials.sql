@@ -80,7 +80,6 @@ UPDATE credential_requests SET
  reason=CASE WHEN sqlc.arg(now)>=expires_at THEN '' ELSE sqlc.arg(reason) END,
  wake_state=CASE WHEN sqlc.arg(reason)='session_ended' THEN 'none'
  WHEN sqlc.arg(now)>=expires_at OR sqlc.arg(reason)<>'agent' THEN 'due' ELSE 'none' END,
- reminder_state=CASE WHEN reminder_state='due' THEN 'dropped' ELSE reminder_state END,
  decided_at=sqlc.arg(now), decided_by=CASE WHEN sqlc.arg(now)>=expires_at THEN 'system' ELSE sqlc.arg(actor) END,
  decision_jti=CASE WHEN sqlc.arg(now)>=expires_at THEN '' ELSE sqlc.arg(jti) END
  WHERE request_id=sqlc.arg(id) AND status='pending' AND (sqlc.arg(wanted)<>'expired' OR sqlc.arg(now)>=expires_at)

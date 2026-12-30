@@ -3,6 +3,10 @@ package config
 import "time"
 
 type AlwaysOnConfig struct {
+	MonthlyUSDLimit       float64       `toml:"monthly_usd_limit"`
+	MonthlyTokenLimit     int64         `toml:"monthly_token_limit"`
+	DeliveryCheck         bool          `toml:"delivery_check"`
+	RoutineSuggestions    bool          `toml:"routine_suggestions"`
 	AutoAcceptPerDay      int           `toml:"auto_accept_per_day"`
 	CheckInTools          string        `toml:"check_in_tools"`
 	CheckInMaxToolCalls   int           `toml:"check_in_max_tool_calls"`
@@ -11,13 +15,19 @@ type AlwaysOnConfig struct {
 
 	UnattendedTurnLimit int64         `toml:"unattended_turn_limit"`
 	RotationThreshold   float64       `toml:"rotation_threshold"`
+	HoldTimeout         time.Duration `toml:"hold_timeout"`
 	ApprovalTimeout     time.Duration `toml:"approval_timeout"`
 	MaxProposals        int           `toml:"max_proposals"`
 	TriageTimeout       time.Duration `toml:"triage_timeout"`
 	MaxActiveInstances  int           `toml:"max_active_instances"`
+	RepeatLimit         int           `toml:"repeat_limit"`
 }
 
-type alwaysOnOverlay struct {
+type AlwaysOnOverlay struct {
+	MonthlyUSDLimit       *float64       `toml:"monthly_usd_limit"`
+	MonthlyTokenLimit     *int64         `toml:"monthly_token_limit"`
+	DeliveryCheck         *bool          `toml:"delivery_check"`
+	RoutineSuggestions    *bool          `toml:"routine_suggestions"`
 	AutoAcceptPerDay      *int           `toml:"auto_accept_per_day"`
 	CheckInTools          *string        `toml:"check_in_tools"`
 	CheckInMaxToolCalls   *int           `toml:"check_in_max_tool_calls"`
@@ -26,13 +36,21 @@ type alwaysOnOverlay struct {
 
 	UnattendedTurnLimit *int64         `toml:"unattended_turn_limit"`
 	RotationThreshold   *float64       `toml:"rotation_threshold"`
+	HoldTimeout         *time.Duration `toml:"hold_timeout"`
 	ApprovalTimeout     *time.Duration `toml:"approval_timeout"`
 	MaxProposals        *int           `toml:"max_proposals"`
 	TriageTimeout       *time.Duration `toml:"triage_timeout"`
 	MaxActiveInstances  *int           `toml:"max_active_instances"`
+	RepeatLimit         *int           `toml:"repeat_limit"`
 }
 
-func (o alwaysOnOverlay) Apply(dst *AlwaysOnConfig) {
+func (o AlwaysOnOverlay) Apply(dst *AlwaysOnConfig) {
+	if o.DeliveryCheck != nil {
+		dst.DeliveryCheck = *o.DeliveryCheck
+	}
+	if o.RoutineSuggestions != nil {
+		dst.RoutineSuggestions = *o.RoutineSuggestions
+	}
 	if o.AutoAcceptPerDay != nil {
 		dst.AutoAcceptPerDay = *o.AutoAcceptPerDay
 	}
@@ -55,6 +73,15 @@ func (o alwaysOnOverlay) Apply(dst *AlwaysOnConfig) {
 	if o.RotationThreshold != nil {
 		dst.RotationThreshold = *o.RotationThreshold
 	}
+	if o.MonthlyTokenLimit != nil {
+		dst.MonthlyTokenLimit = *o.MonthlyTokenLimit
+	}
+	if o.MonthlyUSDLimit != nil {
+		dst.MonthlyUSDLimit = *o.MonthlyUSDLimit
+	}
+	if o.HoldTimeout != nil {
+		dst.HoldTimeout = *o.HoldTimeout
+	}
 	if o.ApprovalTimeout != nil {
 		dst.ApprovalTimeout = *o.ApprovalTimeout
 	}
@@ -67,10 +94,15 @@ func (o alwaysOnOverlay) Apply(dst *AlwaysOnConfig) {
 	if o.MaxActiveInstances != nil {
 		dst.MaxActiveInstances = *o.MaxActiveInstances
 	}
+	if o.RepeatLimit != nil {
+		dst.RepeatLimit = *o.RepeatLimit
+	}
 }
 
 func DefaultAlwaysOnConfig() AlwaysOnConfig {
 	return AlwaysOnConfig{
+		DeliveryCheck:         true,
+		RoutineSuggestions:    true,
 		AutoAcceptPerDay:      20,
 		CheckInTools:          checkInToolsEnabled,
 		CheckInMaxToolCalls:   25,
@@ -79,6 +111,8 @@ func DefaultAlwaysOnConfig() AlwaysOnConfig {
 		UnattendedTurnLimit:   300,
 		RotationThreshold:     0.8,
 		MaxActiveInstances:    10,
+		RepeatLimit:           4,
+		HoldTimeout:           72 * time.Hour,
 		ApprovalTimeout:       12 * time.Hour,
 		MaxProposals:          2,
 		TriageTimeout:         10 * time.Minute,

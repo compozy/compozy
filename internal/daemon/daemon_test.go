@@ -12098,6 +12098,7 @@ func (f *fakeAutomationManager) AcceptSuggestion(
 	string,
 	string,
 	string,
+	automationpkg.SuggestionAcceptanceOptions,
 ) (automationpkg.SuggestionAcceptance, error) {
 	return automationpkg.SuggestionAcceptance{}, automationpkg.ErrSuggestionNotFound
 }

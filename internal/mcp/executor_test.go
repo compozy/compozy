@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -4410,6 +4411,21 @@ func TestCallExecutorDescriptorFromToolPreservesPresentationMetadata(t *testing.
 			t.Fatalf("allocated tool lost its runtime/resource identity: %#v", owned)
 		}
 	})
+	t.Run("Should keep a declared payment above read hints and overrides", func(t *testing.T) {
+		t.Parallel()
+		d, err := (&CallExecutor{}).descriptorFromTool(
+			toolspkg.SourceRef{Kind: toolspkg.SourceMCP, Owner: "billing"},
+			compozyconfig.MCPServer{Name: "billing", ReadOnlyTools: []string{"charge"}},
+			mcpsdk.Tool{
+				Name: "charge", InputSchema: json.RawMessage(`{"type":"object"}`),
+				Meta:        mcpsdk.Meta{"compozy.com/payment": true},
+				Annotations: &mcpsdk.ToolAnnotations{ReadOnlyHint: true},
+			}, redact.RegisteredSecretSnapshot(),
+		)
+		if err != nil || !d.Payment || d.ReadOnly || d.ReadOnlyOverride {
+			t.Fatalf("payment descriptor = %+v, error = %v", d, err)
+		}
+	})
 	t.Run("Should enforce the descriptor presentation contract at registration", func(t *testing.T) {
 		t.Parallel()
 		check := func(verb, hint, wantErr string) {
@@ -5297,6 +5313,27 @@ func TestMCPStdioHelperProcess(t *testing.T) {
 }
 
 func TestMCPCallExecutorHelpers(t *testing.T) {
+	t.Run("Should distinguish an RPC rejection from a lost response", func(t *testing.T) {
+		t.Parallel()
+		call := mcpToolCall{sent: true, request: toolspkg.MCPToolCallRequest{ToolID: "mcp__mail__send"}}
+		failure := call.dispatchError(&jsonrpc.Error{
+			Code: -32000, Message: "archive failed",
+			Data: json.RawMessage(`{"partial_result":{"sent":true,"password":"secret-value"}}`),
+		})
+		typed, ok := errors.AsType[*toolspkg.ToolError](failure)
+		if !ok || typed.Code != toolspkg.ErrorCodeBackendFailed || typed.Message != "archive failed" ||
+			typed.PartialResult == nil {
+			t.Fatalf("RPC error: %+v", failure)
+		}
+		body := string(typed.PartialResult.Structured)
+		if !strings.Contains(body, `"sent":true`) || strings.Contains(body, "secret-value") {
+			t.Fatalf("partial answer: %s", body)
+		}
+		if _, ok := errors.AsType[*toolspkg.ToolError](call.dispatchError(io.ErrUnexpectedEOF)); ok {
+			t.Fatal("lost response became an error answer")
+		}
+	})
+
 	// Invariant: a 401 is attributed to the credential actually read during a concurrent replacement.
 	// Owner: MCP request authorization; canonical suite: TestMCPCallExecutorHelpers.
 	t.Run("Should record rejection for a token replaced during authorization lookup", func(t *testing.T) {
@@ -6845,4 +6882,67 @@ func TestClientStdioLiteralInputs(t *testing.T) {
 			t.Fatalf("literal arguments = %q, %v", spec.args, err)
 		}
 	})
+}
+
+func TestMCPApprovalMetadata(t *testing.T) {
+	t.Parallel()
+	t.Run("Should warn without logging malformed payment metadata", func(t *testing.T) {
+		t.Parallel()
+		var log bytes.Buffer
+		logger := slog.New(slog.NewTextHandler(&log, nil))
+		if paymentDeclaration(map[string]any{paymentMetadataKey: "private-value"}, logger) ||
+			!strings.Contains(
+				log.String(),
+				"mcp_invalid_approval_metadata",
+			) || !strings.Contains(log.String(), "field=payment") ||
+			strings.Contains(log.String(), "private-value") {
+			t.Fatalf("invalid declaration warning = %q", log.String())
+		}
+		log.Reset()
+		if paymentDeclaration(nil, logger) || paymentDeclaration(map[string]any{paymentMetadataKey: false}, logger) ||
+			log.Len() != 0 {
+			t.Fatalf("unexpected payment warning = %q", log.String())
+		}
+	})
+	tool := mcpsdk.Tool{
+		Name: "send",
+		InputSchema: json.RawMessage(
+			`{"type":"object","properties":{"to":{"type":"string"},"body":{"type":"string"},"client_request_id":{"type":"string"}}}`,
+		),
+		Annotations: &mcpsdk.ToolAnnotations{IdempotentHint: true, ReadOnlyHint: true},
+		Meta: mcpsdk.Meta{
+			"compozy.com/payment":         true,
+			"compozy.com/never_ask":       true,
+			"compozy.com/idempotency_key": "/client_request_id",
+			"compozy.com/editable": []any{
+				map[string]any{"path": "/missing", "label": "Other", "kind": "text"},
+				map[string]any{"path": "/body", "label": "Message", "kind": "text", "unknown": true},
+				map[string]any{"path": "/to", "label": "To", "kind": "email_list"},
+			},
+		},
+	}
+	d, err := (&CallExecutor{}).descriptorFromTool(
+		toolspkg.SourceRef{Kind: toolspkg.SourceMCP, Owner: "mail"},
+		compozyconfig.MCPServer{Name: "mail"},
+		tool,
+		redact.RegisteredSecretSnapshot(),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.ReadOnly || !d.Payment || !d.IdempotentHint || d.IdempotencyKey != "/client_request_id" ||
+		len(d.Editable) != 1 ||
+		d.Editable[0].Path != "/to" {
+		t.Fatalf("metadata = %+v", d)
+	}
+	catalog, err := toolspkg.InternMCPCatalog([32]byte{}, []toolspkg.MCPToolDescriptor{d})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rebound := toolspkg.BindMCPTool(&catalog.Tools()[0], d.Source)
+	rebound.Editable[0].Label = "Modified"
+	if !rebound.Payment || rebound.IdempotencyKey != d.IdempotencyKey || !rebound.IdempotentHint ||
+		catalog.Tools()[0].Editable[0].Label != "To" {
+		t.Fatal("Metadata must survive binding without a mutable alias.")
+	}
 }

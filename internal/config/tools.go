@@ -59,6 +59,7 @@ const (
 
 // ToolsConfig controls registry, hosted MCP, and default tool-policy lifecycle settings.
 type ToolsConfig struct {
+	Terminal              ToolsTerminalConfig  `toml:"terminal"`
 	Enabled               bool                 `toml:"enabled"`
 	HostedMCPEnabled      bool                 `toml:"hosted_mcp_enabled"`
 	DefaultMaxResultBytes int64                `toml:"default_max_result_bytes"`
@@ -134,6 +135,9 @@ func (c ToolsConfig) Validate(mcpServers []MCPServer, providers map[string]Provi
 		return err
 	}
 	if err := c.Artifacts.Validate(); err != nil {
+		return err
+	}
+	if err := c.Terminal.Validate(); err != nil {
 		return err
 	}
 	return c.Policy.Validate(configuredMCPSourceOwners(mcpServers, providers))

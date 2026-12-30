@@ -12,18 +12,15 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
-const credentialReminderDelay = 30 * time.Minute
-
 type CredentialStore interface {
 	// CredentialPushes returns all pending requests, including sent reminders, and recent decisions.
-	CredentialPushes(context.Context, store.CredentialPushWindow) ([]store.CredentialPush, error)
+	CredentialPushes(context.Context, time.Time) ([]store.CredentialPush, error)
 	CredentialPushPhones(
 		ctx context.Context,
 		requestID string,
 		now time.Time,
-		reminder, resolved bool,
+		resolved bool,
 	) ([]string, error)
-	CompleteCredentialReminder(context.Context, string, time.Time) error
 	CompleteCredentialWithdrawal(context.Context, string) error
 }
 
@@ -54,6 +51,7 @@ func NewCredentialSource(db CredentialStore, now func() time.Time, logger *slog.
 
 // NotifyCredentials runs after a credential commit. The emitter owns the source and its lifetime.
 func (e *Emitter) NotifyCredentials() {
+	e.NotifyReminders()
 	if e.credentials != nil {
 		e.credentials.Notify()
 	}
@@ -124,9 +122,7 @@ func (s *CredentialSource) read(ctx context.Context, from time.Time) ([]Event, t
 	s.readMu.Lock()
 	defer s.readMu.Unlock()
 	now := s.now()
-	rows, err := s.store.CredentialPushes(ctx, store.CredentialPushWindow{
-		Now: now, Since: from, FirstCutoff: now.Add(-credentialReminderDelay), RetryCutoff: now.Add(-ReplayWindow),
-	})
+	rows, err := s.store.CredentialPushes(ctx, from)
 	if err != nil {
 		return nil, time.Time{}, err
 	}
@@ -137,49 +133,26 @@ func (s *CredentialSource) read(ctx context.Context, from time.Time) ([]Event, t
 	for _, row := range rows {
 		delete(s.pending, row.RequestID)
 		event := Event{
-			credential: true, Kind: KindNeedsYou, ProfileID: row.ProfileID,
+			credential: true, Kind: KindResolved, ProfileID: row.ProfileID,
 			WorkspaceID: row.WorkspaceID, SessionID: row.SessionID, RequestID: row.RequestID,
 		}
 		if row.Withdrawal {
-			event.Kind, event.Seq, event.Silent, event.withdrawal = KindResolved, now.UnixMilli(), true, true
+			event.Seq, event.Silent, event.withdrawal = now.UnixMilli(), true, true
 			events = append(events, event)
 			continue
 		}
 		if !row.DecidedAt.IsZero() {
 			if !row.DecidedAt.Before(from) {
-				event.Kind, event.Seq, event.Silent = KindResolved, row.DecidedAt.UnixMilli(), true
+				event.Seq, event.Silent = row.DecidedAt.UnixMilli(), true
 				events = append(events, event)
 			}
 			continue
 		}
 		pending[row.RequestID] = event
-		if !now.Before(row.ExpiresAt) {
-			continue
-		}
-		event.Title = sessionTitle(row.SessionName, row.AgentName)
-		if !row.CreatedAt.Before(from) {
-			event.Seq = row.CreatedAt.UnixMilli()
-			events = append(events, event)
-		}
-		switch {
-		case row.AwaitingReminder:
-			if at := row.CreatedAt.Add(credentialReminderDelay); at.Before(next) {
-				next = at
-			}
-		case !row.ReminderAt.IsZero():
-			event.Attempt, event.Seq = 1, row.ReminderAt.UnixMilli()
-			// SQLite stores whole seconds. The last second of the retry window is inclusive.
-			due := row.CreatedAt.Add(credentialReminderDelay)
-			event.retryUntil = due.Add(store.CredentialReminderRetryWindow + time.Second)
-			events = append(events, event)
-			if at := event.deadline(); at.Before(next) {
-				next = at
-			}
-		}
 	}
 	// A slow reader can miss a decision that has left the replay window.
 	for _, event := range s.pending {
-		event.Kind, event.Seq, event.Silent = KindResolved, now.UnixMilli(), true
+		event.Seq, event.Silent = now.UnixMilli(), true
 		events = append(events, event)
 	}
 	s.pending = pending
@@ -188,7 +161,7 @@ func (s *CredentialSource) read(ctx context.Context, from time.Time) ([]Event, t
 }
 
 func (e *Emitter) completeCredentialDelivery(ctx context.Context, event Event, err error) {
-	if !event.withdrawal && !event.credentialReminder() {
+	if !event.withdrawal {
 		return
 	}
 	if errors.Is(err, ErrRouteOff) || errors.Is(err, ErrAccessUnconfirmed) {
@@ -198,24 +171,14 @@ func (e *Emitter) completeCredentialDelivery(ctx context.Context, event Event, e
 		return
 	}
 	// A cancellation after a final result must not leave a withdrawal pending.
-	if event.withdrawal {
-		ackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sendTimeout)
-		defer cancel()
-		if ackErr := e.credentials.store.CompleteCredentialWithdrawal(ackCtx, event.RequestID); ackErr != nil {
-			e.logger.WarnContext(
-				ctx,
-				"mobilepush: could not record credential withdrawal",
-				"request_id",
-				event.RequestID,
-			)
-		}
-		return
-	}
-	if ctx.Err() != nil {
-		return
-	}
-	completeErr := e.credentials.store.CompleteCredentialReminder(ctx, event.RequestID, e.now())
-	if completeErr != nil && ctx.Err() == nil {
-		e.logger.WarnContext(ctx, "mobilepush: could not record credential reminder", "request_id", event.RequestID)
+	ackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sendTimeout)
+	defer cancel()
+	if ackErr := e.credentials.store.CompleteCredentialWithdrawal(ackCtx, event.RequestID); ackErr != nil {
+		e.logger.WarnContext(
+			ctx,
+			"mobilepush: could not record credential withdrawal",
+			"request_id",
+			event.RequestID,
+		)
 	}
 }

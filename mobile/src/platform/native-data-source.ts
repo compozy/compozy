@@ -20,6 +20,7 @@ import { createComputerSessionsApi } from "@/data/computer-sessions";
 import type { CompozyDataSource } from "@/data/data-source";
 import { expoBiometrics } from "@/data/expo-biometrics";
 import { createMemoryStore, type KeyValueStore } from "@/data/key-value-store";
+import { createReminderSettings } from "@/data/reminder-settings";
 import { findInterruptedPick } from "@/features/sessions/composer/interrupted-pick";
 import { forgetOutboxes } from "@/features/sessions/session-outbox";
 
@@ -34,6 +35,7 @@ import { createComputerCredentialsApi } from "./credentials/computer-credentials
 import { createE2EClock } from "./e2e-clock";
 import { createE2EPush } from "./e2e-push";
 import { deleteImageFiles } from "./image-files";
+import { computerHeldActions } from "./needs-you/held-actions";
 import { createComputerNeedsYouApi } from "./needs-you/computer-needs-you";
 import { createNativeNotifications } from "./notifications/native-notifications";
 import { openPreferences } from "./preferences-storage";
@@ -169,6 +171,7 @@ export function createNativeDataSource(): CompozyDataSource {
 
   const calls = createComputerCalls(bridgeFetch, computers.reportFailure);
   const needsYou = createComputerNeedsYouApi({
+    held: computerHeldActions(calls),
     canAnswerSet: computers.canAnswerSet,
     computers,
     sessions,
@@ -231,6 +234,7 @@ export function createNativeDataSource(): CompozyDataSource {
     sessions,
     biometrics: expoBiometrics,
     notifications: notifications.api,
+    reminders: createReminderSettings(calls, store),
     preferences: openPreferences(),
     storage: store,
   };

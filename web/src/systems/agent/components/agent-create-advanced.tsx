@@ -4,6 +4,7 @@ import { useRef } from "react";
 
 import { Disclosure, Field, FieldDescription, FieldError, FieldLabel, Input } from "@compozy/ui";
 
+import { useActionReviewer } from "../hooks/use-permissions-provider";
 import { agentSlugFor, type AgentCreateDialogDraft } from "../lib/agent-create-draft";
 import { AgentCreateOrganizeSection } from "./agent-create-organize-section";
 import { AgentCreatePermissionsSection } from "./agent-create-permissions-section";
@@ -13,11 +14,13 @@ import { AgentCreateToolsSection } from "./agent-create-tools-section";
 /** The one quiet fold: the Short name, and what the agent may use. */
 export function AgentCreateAdvanced({
   draft,
+  duplicate,
   errors,
   open,
   onOpenChange,
   onDraftChange,
 }: {
+  duplicate: boolean;
   draft: AgentCreateDialogDraft;
   errors: Record<string, string | undefined>;
   open: boolean;
@@ -26,6 +29,7 @@ export function AgentCreateAdvanced({
 }) {
   const locale = useLocale();
 
+  const reviewer = useActionReviewer(draft.place, open);
   const fold = useRef<HTMLDivElement>(null);
   return (
     <Disclosure
@@ -57,7 +61,12 @@ export function AgentCreateAdvanced({
           <FieldError data-testid="agent-create-short-name-error">{errors.name}</FieldError>
         </Field>
         <AgentCreateOrganizeSection draft={draft} errors={errors} onDraftChange={onDraftChange} />
-        <AgentCreatePermissionsSection draft={draft} onDraftChange={onDraftChange} />
+        <AgentCreatePermissionsSection
+          noModel={reviewer === "unavailable"}
+          duplicate={duplicate}
+          draft={draft}
+          onDraftChange={onDraftChange}
+        />
         <AgentCreateRuntimeDetailsSection draft={draft} onDraftChange={onDraftChange} />
         <AgentCreateToolsSection draft={draft} errors={errors} onDraftChange={onDraftChange} />
       </div>

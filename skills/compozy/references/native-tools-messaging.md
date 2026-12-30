@@ -136,6 +136,9 @@ refused with an explicit terminal-state message and never execute the operation.
 Read `compozy session interactions` or
 `compozy__session_status` for the durable request IDs instead of matching display text.
 
+For a [held child action](native-tools-always-on.md#when-an-action-needs-approval), use `compozy__session_approve` with `approval_id` as the only identifier.
+Set `decision` to `allow-once` or `reject-once`. Only an eligible main session can decide.
+
 ## Remembered Approvals
 
 Remembered approvals: `compozy__tool_approvals_set`, `compozy__tool_approvals_list`, and

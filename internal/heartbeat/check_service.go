@@ -9,15 +9,20 @@ import (
 
 	"github.com/compozy/compozy/internal/agentinstance"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/contentscan"
 	"github.com/compozy/compozy/internal/diagnostics"
+	"github.com/compozy/compozy/internal/followups"
 	"github.com/compozy/compozy/internal/store"
 )
 
 type CheckTarget struct {
+	FollowUpReads               *FollowUpReads
 	Preview                     bool
 	RequiredReads               []RequiredReadSpec
 	Scheduled                   *ScheduledEvent
 	TriageProvider, TriageModel string
+	AgentProvider, AgentModel   string
+	AgentReasoningEffort        string
 	ReadOnlyTools               map[string][]string
 	DefinitionDir, RootDir      string
 	UntrustedScripts            bool
@@ -32,25 +37,11 @@ type CheckEnvironment interface {
 	BeforeCheck(context.Context, *CheckTarget, string) (string, error)
 	Collect(context.Context, string, CollectorScope, []string, string, string) (CheckDigest, error)
 }
-type TriageOutcome struct {
-	agentinstance.ReadAudit
-	ToolsStatus            string
-	Result, Reason, Detail string
-	DeniedCalls            int64
-	Report                 *agentinstance.ReportInput
-	// NoSession reports that the bound session ID has no session.
-	NoSession bool
-}
 
-// ErrTriageSessionNotFound reports that a bound session ID has no session.
-var ErrTriageSessionNotFound = errors.New("heartbeat: triage session not found")
-
-type TriageDispatcher interface {
-	Dispatch(context.Context, *CheckTarget, CheckDigest, func(string) error) (TriageOutcome, error)
-	// Stop returns ErrTriageSessionNotFound when the ID has no session.
-	Stop(context.Context, string) error
-}
 type CheckConfig struct {
+	FollowUpTools                                          FollowUpToolCatalog
+	ContentHeld                                            func(context.Context, contentscan.Item)
+	FollowUpChanged                                        func(context.Context, followups.Item)
 	WakeSnoozes                                            func(context.Context, time.Time) error
 	AutoAcceptPerDay, QueueCap                             int
 	Sources                                                compozyconfig.HeartbeatSourcesConfig
@@ -318,7 +309,12 @@ func (s *CheckService) collectTarget(
 			batch,
 		)
 	}
-	if len(batch.Sources) > 0 {
+	if !dryRun {
+		if err := s.appendReleasedContent(ctx, state.InstanceID, &digest); err != nil {
+			return CheckResult{}, err
+		}
+	}
+	if len(batch.Sources) > 0 || digest.releaseID != "" {
 		if err := AppendSourceDigest(&digest, batch, s.config.Sources.FailureThreshold); err != nil {
 			return CheckResult{}, err
 		}
@@ -375,6 +371,17 @@ func (s *CheckService) rescheduleCheckFailure(
 	return errors.Join(cause, err)
 }
 
+func (s *CheckService) needsFollowUpRead(items []followups.Item, now time.Time) bool {
+	for _, item := range items {
+		if item.LastCheckAt == nil || item.LastCheckError != "" || item.SnoozedUntil != nil ||
+			(item.DueAt != nil && item.NudgedGeneration < item.DeadlineGeneration) ||
+			now.Sub(*item.LastCheckAt) >= s.config.MaxInterval {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *CheckService) checkDigestGate(
 	target *CheckTarget,
 	digest *CheckDigest,
@@ -386,7 +393,8 @@ func (s *CheckService) checkDigestGate(
 	if len(digest.Items) == 0 && (hasSources || strings.TrimSpace(target.Policy.GuidanceMarkdown) == "") {
 		return "digest_empty"
 	}
-	if (hasSources || !manual) && digest.Fingerprint == state.LastDigest &&
+	if digest.releaseID == "" && !s.needsFollowUpRead(digest.FollowUps, now) && (hasSources || !manual) &&
+		digest.Fingerprint == state.LastDigest &&
 		(hasSources || now.Sub(target.Scope.LastCompletedAt) < s.config.MaxInterval) {
 		return "digest_unchanged"
 	}

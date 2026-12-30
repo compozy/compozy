@@ -33,7 +33,7 @@ const doesChoicesForLocale = (
     value: "always-on",
     icon: Radar,
     title: m.automation_tell_an_always_on_agent_2({}, { locale }),
-    description: m.automation_runs_a_read_only_check_on_the_always({}, { locale }),
+    description: m.automation_jobs_target({}, { locale }),
   },
   {
     value: "loop",

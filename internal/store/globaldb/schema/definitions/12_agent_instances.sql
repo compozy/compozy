@@ -17,7 +17,11 @@ CREATE TABLE agent_instances (
     archived_at TEXT,
     -- Operator-only per-instance skill auto-approve (off by default; agents may only turn it off).
     skill_auto_approve INTEGER NOT NULL DEFAULT 0 CHECK (skill_auto_approve IN (0, 1)),
-    creator_limits TEXT NOT NULL DEFAULT ''
+    creator_limits TEXT NOT NULL DEFAULT '',
+    monthly_limit_tokens INTEGER CHECK (monthly_limit_tokens IS NULL OR monthly_limit_tokens >= 0),
+    monthly_limit_usd TEXT CHECK (monthly_limit_usd IS NULL OR length(trim(monthly_limit_usd)) > 0),
+    follow_ups_enabled INTEGER NOT NULL DEFAULT 1 CHECK (follow_ups_enabled IN (0, 1)),
+    auto_memory_enabled INTEGER NOT NULL DEFAULT 1 CHECK (auto_memory_enabled IN (0, 1))
 );
 
 CREATE UNIQUE INDEX idx_agent_instances_live_identity
@@ -77,7 +81,7 @@ CREATE TABLE agent_instance_reports (
     id TEXT PRIMARY KEY,
     instance_id TEXT NOT NULL REFERENCES agent_instances(id) ON DELETE CASCADE,
     source_key TEXT NOT NULL UNIQUE,
-    kind TEXT NOT NULL CHECK (kind IN ('proposal', 'failure', 'approval_expired', 'interrupted', 'rotation_failed', 'rotation_deferred', 'activity')),
+    kind TEXT NOT NULL CHECK (kind IN ('proposal', 'failure', 'approval_expired', 'interrupted', 'rotation_failed', 'rotation_deferred', 'activity', 'delivery_unchecked', 'repeat_stopped')),
     payload TEXT NOT NULL CHECK (json_valid(payload)),
     fingerprint TEXT NOT NULL DEFAULT '',
     state TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending', 'reserved', 'delivered', 'indeterminate')),

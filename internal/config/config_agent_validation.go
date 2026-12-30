@@ -3,7 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
-
+	"math"
 	"strings"
 	"time"
 )
@@ -45,6 +45,12 @@ func (c AgentsConfig) Validate() error {
 	if err := c.AlwaysOn.validateCheckInTools(); err != nil {
 		return err
 	}
+	if err := c.AlwaysOn.validateMonthlyLimits(); err != nil {
+		return err
+	}
+	if c.AlwaysOn.HoldTimeout < time.Millisecond {
+		return errors.New("agents.always_on.hold_timeout must be at least 1ms")
+	}
 	if c.AlwaysOn.ApprovalTimeout < time.Minute || c.AlwaysOn.ApprovalTimeout > 72*time.Hour {
 		return fmt.Errorf("agents.always_on.approval_timeout must be between 1m and 72h")
 	}
@@ -57,6 +63,9 @@ func (c AgentsConfig) Validate() error {
 	if c.AlwaysOn.UnattendedTurnLimit < 0 {
 		return fmt.Errorf("agents.always_on.unattended_turn_limit must be nonnegative")
 	}
+	if n := c.AlwaysOn.RepeatLimit; n != 0 && (n < 2 || n > 20) {
+		return fmt.Errorf("agents.always_on.repeat_limit must be 0 or between 2 and 20")
+	}
 	if c.AlwaysOn.MaxActiveInstances <= 0 {
 		return fmt.Errorf("agents.always_on.max_active_instances must be positive")
 	}
@@ -67,6 +76,16 @@ func (c AgentsConfig) Validate() error {
 		return err
 	}
 	return c.Heartbeat.Validate()
+}
+
+func (c AlwaysOnConfig) validateMonthlyLimits() error {
+	if c.MonthlyTokenLimit < 0 {
+		return errors.New("agents.always_on.monthly_token_limit must be nonnegative")
+	}
+	if usd := c.MonthlyUSDLimit; usd < 0 || math.IsNaN(usd) || math.IsInf(usd, 0) {
+		return errors.New("agents.always_on.monthly_usd_limit must be finite and nonnegative")
+	}
+	return nil
 }
 
 // Validate ensures SOUL.md limits are internally consistent.

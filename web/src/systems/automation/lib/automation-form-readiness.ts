@@ -12,6 +12,7 @@ import {
   automationFormEvent,
   type AutomationFormDraft,
 } from "./automation-form-draft";
+import { scheduleDeliveryMode } from "./automation-drafts";
 import { humanizeFireWindow } from "./automation-formatters";
 import { scheduleReadout } from "./automation-form-schedule";
 import { localInputToDate } from "./cron-engine";
@@ -127,7 +128,8 @@ function targetValid(draft: AutomationFormDraft, ctx: AutomationFormReadinessCon
   if (does === "always-on") {
     return (
       draft.agent_name.trim() !== "" &&
-      (draft.start === "schedule" || (draft.prompt ?? "").trim() !== "") &&
+      ((draft.start === "schedule" && scheduleDeliveryMode(draft.delivery_mode) !== "act") ||
+        (draft.prompt ?? "").trim() !== "") &&
       requiredReadsValid(draft) &&
       expiresAtValid(draft)
     );

@@ -308,6 +308,14 @@ func maybeReloadConfigAfterLocalWrite(
 	if !running {
 		return nil, nil
 	}
+	// A local write must not activate unrelated operator-only edits.
+	if agentIdentityEnvironmentPresent(deps) {
+		if record.Applied {
+			record.Applied = false
+			record.NextAction = "Ask the operator to run compozy config reload."
+		}
+		return &record, nil
+	}
 	result, err := client.ReloadSettings(ctx)
 	if err != nil {
 		return nil, wrapCLIError("cli: reload config via daemon settings surface", err)

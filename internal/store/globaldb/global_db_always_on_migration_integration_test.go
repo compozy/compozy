@@ -5,12 +5,15 @@ package globaldb
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/agentmemory"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
+	"github.com/compozy/compozy/internal/tools"
 )
 
 // TestGlobalDBAlwaysOnMigration owns IT-001: migration 00186 renames the v0.5.0 stays_on
@@ -207,4 +210,238 @@ func queryString(ctx context.Context, t *testing.T, db *sql.DB, query string, ar
 		t.Fatalf("%s error = %v", query, err)
 	}
 	return value
+}
+
+const noAgentProfile = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+
+func TestGlobalDBAlwaysOnAutonomyMigration(t *testing.T) {
+	t.Parallel()
+	t.Run("Should preserve user data and recover approvals without replay from 00282 [IT-001]", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		path := filepath.Join(home, GlobalDatabaseName)
+		now := time.Date(2099, 1, 2, 12, 0, 0, 0, time.UTC)
+		key := agentmemory.Key{ProfileID: store.DefaultProfileID, Origin: "user", Agent: "coder"}
+		note, err := agentmemory.NewStore(home).Add(key, now, "Global", "Use the release branch", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		seedAlwaysOnPrefix(t, path, now)
+		db, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { closeGlobalDBForTest(t, db) })
+		status, err := store.Status(t.Context(), db.DB(), MigrationStream())
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertCompleteMigrationStream(t, status, MigrationStream())
+		assertGlobalMigrationIntegrity(t.Context(), t, db.DB())
+		assertAlwaysOnRows(t, db.DB())
+		assertLegacyApprovalRecovery(t, db, now.Add(time.Minute))
+		after, err := agentmemory.NewStore(home).Read(key)
+		if err != nil || after.Content != note.Content || after.Digest != note.Digest {
+			t.Fatalf("agent note changed after upgrade, error = %v", err)
+		}
+	})
+}
+
+func seedAlwaysOnPrefix(t *testing.T, path string, now time.Time) {
+	t.Helper()
+	db, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00283_schema.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Errorf("close 00282: %v", err)
+		}
+	}()
+	stamp := store.FormatTimestamp(now)
+	insertPrefixRow(t, db, "profiles", map[string]any{
+		"id": noAgentProfile, "name": "empty", "color": "#5FBF85", "icon": "circle", "created_at": stamp,
+	})
+	workspace := registerPrefixWorkspace(t, db, "always-on", t.TempDir())
+	for _, profile := range []string{store.DefaultProfileID, noAgentProfile} {
+		insertPrefixRow(t, db, "sessions", map[string]any{
+			"id": "session-" + profile, "profile_id": profile, "workspace_id": workspace, "agent_name": "coder",
+			"provider": "claude", "state": "active", "created_at": stamp, "updated_at": stamp,
+		})
+		seedLegacyApprovals(t, db, profile, workspace, now)
+	}
+	insertPrefixRow(t, db, "agent_instances", map[string]any{
+		"id": "instance", "profile_id": store.DefaultProfileID, "workspace_id": workspace, "agent_name": "coder",
+		"state": "active", "main_session_id": "session-" + store.DefaultProfileID,
+		"created_by_kind": "human", "created_by_id": "operator",
+		"permission_ceiling": `{"tools_mode":"list"}`, "created_at": stamp, "updated_at": stamp,
+	})
+	seedLegacyReportsAndJobs(t, db, workspace, stamp)
+	for _, mode := range []string{"nonblocking", "blocking"} {
+		insertPrefixRow(t, db, "session_pending_interactions", map[string]any{
+			"interaction_id": mode, "session_id": "session-" + store.DefaultProfileID,
+			"kind": "clarify", "provider_request_id": mode, "status": "pending",
+			"payload_json": `{"mode":"` + mode + `"}`, "created_at": stamp,
+		})
+	}
+	for _, state := range []string{"due", "sent"} {
+		insertPrefixRow(t, db, "credential_requests", map[string]any{
+			"request_id": "crq_" + state, "profile_id": store.DefaultProfileID, "workspace_id": workspace,
+			"session_id": "session-" + store.DefaultProfileID, "status": "pending", "subject": []byte("{}"),
+			"offered_seconds": "[60]",
+			"subject_digest":  "digest", "fields_json": "[]", "use_digest": state,
+			"created_at": now.Add(-time.Hour).Unix(), "expires_at": now.Add(6 * time.Hour).Unix(),
+			"reminder_state": state, "reminder_at": now.Add(-30 * time.Minute).Unix(),
+		})
+	}
+	// The prefix template copies only compozy.db. Version 00282 requires the relocated telemetry database.
+	if err := bindGlobalMigrationFixtureTelemetry(globalMigrationTestContext(t), db, path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func seedLegacyApprovals(t *testing.T, db *sql.DB, profile, workspace string, now time.Time) {
+	t.Helper()
+	for _, command := range []string{"first", "second", "transcript-component", "running"} {
+		id := "apr_" + profile + "_" + command
+		row := map[string]any{
+			"approval_id": id, "invocation_id": "invoke-" + id, "profile_id": profile, "workspace_id": workspace,
+			"command_id": command, "target_kind": "tool", "tool_id": "compozy__test", "args_json": `{"value":1}`,
+			"approval_status": "pending", "requested_at": now.UnixMilli(), "expires_at": now.Add(time.Hour).UnixMilli(),
+		}
+		switch command {
+		case "transcript-component":
+			row["target_json"] = `{"session_id":"session-` + profile +
+				`","block_id":"block","action_id":"action","input_digest":"digest"}`
+			row["args_json"] = "{}"
+		case "running":
+			row["approval_status"] = "approved"
+			row["execution_status"] = "dispatching"
+			row["resume_fence"] = 1
+			row["resolved_at"] = now.UnixMilli()
+		}
+		insertPrefixRow(t, db, "tool_approval_pending", row)
+	}
+}
+
+func seedLegacyReportsAndJobs(t *testing.T, db *sql.DB, workspace, stamp string) {
+	t.Helper()
+	insertPrefixRow(t, db, "agent_instance_reports", map[string]any{
+		"id": "report", "instance_id": "instance", "source_key": "check:1", "kind": "proposal", "state": "delivered",
+		"payload": `{"proposals":[{"title":"First"},{"title":"Second"}]}`, "picks_tracked": 1, "created_at": stamp,
+	})
+	insertPrefixRow(t, db, "agent_instance_proposal_picks", map[string]any{
+		"report_id": "report", "proposal_index": 0, "instance_id": "instance", "actor": "operator",
+		"target_session_id": "session-" + store.DefaultProfileID, "picked_at": stamp,
+	})
+	insertPrefixRow(t, db, "agent_instance_proposal_dispositions", map[string]any{
+		"report_id": "report", "proposal_index": 1, "instance_id": "instance", "state": "snoozed",
+		"snoozed_until": "2099-01-03T00:00:00Z", "actor": "operator", "updated_at": stamp,
+	})
+	insertPrefixRow(t, db, "agent_instance_proposal_seen", map[string]any{"report_id": "report", "proposal_index": 1})
+	for _, mode := range []string{"check", "report_always"} {
+		insertPrefixRow(t, db, "automation_jobs", map[string]any{
+			"id": mode, "name": mode, "profile_id": store.DefaultProfileID, "workspace_id": workspace,
+			"scope": "workspace", "agent_name": "coder", "prompt": "Review changes", "retry": "{}", "fire_limit": "{}",
+			"target_kind": "agent_instance", "delivery_mode": mode, "created_at": stamp, "updated_at": stamp,
+		})
+	}
+	insertPrefixRow(t, db, "agent_instance_job_read_status", map[string]any{
+		"job_id":           "check",
+		"instance_id":      "instance",
+		"last_read_status": "ok",
+		"last_run_id":      "run",
+		"updated_at":       stamp,
+	})
+	insertPrefixRow(t, db, "automation_suggestions", map[string]any{
+		"id": "suggestion", "profile_id": store.DefaultProfileID, "source": "usage", "dedup_key": "daily",
+		"status": "pending", "payload": `{"name":"Daily"}`, "created_at": stamp,
+	})
+}
+
+func assertAlwaysOnRows(t *testing.T, db *sql.DB) {
+	t.Helper()
+	for _, check := range []struct {
+		query string
+		want  int
+	}{
+		{`SELECT count(*) FROM agent_instances WHERE id='instance' AND main_session_id='session-'||profile_id
+			AND permission_ceiling='{"tools_mode":"list"}' AND grant_ceiling='' AND monthly_limit_tokens IS NULL
+			AND monthly_limit_usd IS NULL AND follow_ups_enabled=1 AND auto_memory_enabled=1`, 1},
+		{`SELECT count(*) FROM agent_instance_reports r
+			JOIN agent_instances i ON i.id=r.instance_id
+			JOIN agent_instance_proposal_picks p ON p.report_id=r.id
+			JOIN agent_instance_proposal_dispositions d ON d.report_id=r.id
+			JOIN agent_instance_proposal_seen s ON s.report_id=r.id
+			WHERE r.id='report' AND r.instance_id='instance' AND r.kind='proposal' AND r.state='delivered'
+			AND r.payload='{"proposals":[{"title":"First"},{"title":"Second"}]}' AND r.picks_tracked=1
+			AND p.proposal_index=0 AND p.target_session_id=i.main_session_id
+			AND d.proposal_index=1 AND d.state='snoozed'
+			AND d.snoozed_until='2099-01-03T00:00:00Z' AND s.proposal_index=1`, 1},
+		{`SELECT count(*) FROM automation_jobs WHERE id IN ('check','report_always') AND delivery_mode=id
+			AND prompt='Review changes' AND authored_by='' AND author_level='' AND grant_ceiling=''`, 2},
+		{`SELECT count(*) FROM agent_instance_job_read_status WHERE job_id='check'
+			AND instance_id='instance' AND last_read_status='ok' AND last_run_id='run'`, 1},
+		{`SELECT count(*) FROM automation_suggestions WHERE id='suggestion' AND status='pending'
+			AND payload='{"name":"Daily"}' AND evidence_json='[]'`, 1},
+		{`SELECT count(*) FROM request_reminders r JOIN sessions s ON s.id=r.session_id
+            AND s.workspace_id=r.workspace_id AND s.profile_id=r.profile_id
+            WHERE r.request_kind='question' AND r.request_id='nonblocking' AND r.ended_at IS NULL`, 3},
+		{`SELECT count(*) FROM request_reminders WHERE request_kind='question' AND request_id='blocking'`, 0},
+		{`SELECT count(*) FROM request_reminders r JOIN credential_requests c
+			ON r.request_id=c.request_id AND r.profile_id=c.profile_id AND r.session_id=c.session_id AND r.workspace_id=c.workspace_id
+			WHERE r.request_kind='credential' AND c.status='pending' AND
+			((r.step=1 AND r.request_id='crq_due' AND r.state='waiting')
+			OR (r.step=1 AND r.request_id='crq_sent' AND r.state='sent')
+			OR (r.step=2 AND r.request_id IN ('crq_due','crq_sent') AND r.state='waiting'))`, 4},
+		{`SELECT count(*) FROM tool_approval_pending WHERE session_id IS NULL AND instance_id IS NULL
+			AND request_digest='' AND wake_state='none'
+			AND (command_id<>'transcript-component' OR json_extract(target_json,'$.session_id')='session-'||profile_id)
+			AND origin=CASE WHEN command_id='transcript-component' THEN 'component' ELSE 'palette' END`, 8},
+	} {
+		var count int
+		if err := db.QueryRowContext(t.Context(), check.query).Scan(&count); err != nil || count != check.want {
+			t.Errorf("%s returned %d, want %d, error = %v", check.query, count, check.want, err)
+		}
+	}
+	for _, query := range []string{
+		`UPDATE automation_jobs SET profile_id=? WHERE id='check' AND profile_id<>?`,
+		`UPDATE tool_approval_pending SET profile_id=? WHERE command_id='first' AND profile_id<>?`,
+	} {
+		_, err := db.ExecContext(t.Context(), query, noAgentProfile, noAgentProfile)
+		requireSQLiteConstraintError(t, err)
+	}
+}
+
+func assertLegacyApprovalRecovery(t *testing.T, db *GlobalDB, now time.Time) {
+	t.Helper()
+	if _, err := db.RecoverDispatchingApprovals(t.Context(), now); err != nil {
+		t.Fatal(err)
+	}
+	again, err := db.RecoverDispatchingApprovals(t.Context(), now)
+	if err != nil || len(again) != 0 {
+		t.Fatalf("second recovery returned %d approvals, error = %v", len(again), err)
+	}
+	for _, profile := range []string{store.DefaultProfileID, noAgentProfile} {
+		ctx := tools.WithApprovalProfile(t.Context(), profile)
+		prefix := "apr_" + profile + "_"
+		running, err := db.GetApproval(ctx, prefix+"running")
+		if err != nil || running.ExecutionStatus != tools.ApprovalUncertain || !running.ResumeFence {
+			t.Fatalf("recovered approval for %s = %#v, error = %v", profile, running, err)
+		}
+		_, err = db.ResolveApproval(ctx, running.ApprovalID, tools.ApprovalApproved, now)
+		if !errors.Is(err, tools.ErrApprovalTerminal) {
+			t.Fatalf("replay for %s returned %v, want terminal approval", profile, err)
+		}
+		for _, command := range []string{"first", "second", "transcript-component"} {
+			id := prefix + command
+			result, err := db.ResolveApproval(ctx, id, tools.ApprovalApproved, now)
+			if err != nil || result.CommandID != command || result.ProfileID != profile ||
+				result.InvocationID != "invoke-"+id || result.Target.Kind != tools.ApprovalTargetTool ||
+				result.ApprovalStatus != tools.ApprovalApproved ||
+				result.ExecutionStatus != tools.ApprovalDispatching || !result.ResumeFence {
+				t.Fatalf("resolve %s = %#v, error = %v", id, result, err)
+			}
+		}
+	}
 }

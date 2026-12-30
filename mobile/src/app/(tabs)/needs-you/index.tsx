@@ -50,6 +50,18 @@ export default function NeedsYouRoute() {
       onDecide={(entry, decision) => void decide(entry, decision)}
       onAnswer={(entry, value) => void answer(entry, value)}
       onDraft={setDraft}
+      onEdit={({ item }) =>
+        router.push({
+          pathname: "/needs-you/request",
+          params: {
+            computer: item.computerId,
+            session: item.interaction.session_id,
+            workspace: item.session?.workspace_id ?? "",
+            request: item.interaction.provider_request_id,
+            edit: "1",
+          },
+        })
+      }
       onOpenSession={entry => router.push(sessionRoute(entry))}
     />
   );

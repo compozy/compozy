@@ -468,6 +468,41 @@ describe("Extension", () => {
     await expect(harness.call("health_check", {})).rejects.toBeInstanceOf(ShutdownInProgressError);
   });
 
+  it("preserves approval metadata in describe and provide_tools", async () => {
+    const harness = new TestHarness();
+    const extension = new Extension({
+      name: "billing",
+      version: "0.1.0",
+      subprocess: { command: "./bin" },
+    });
+    const memo = { path: "/memo", label: "Memo", kind: "text" };
+    const approval = { payment: true, editable: [memo], idempotency_key: "/request_id" };
+    const expected = structuredClone(approval);
+    extension.tool(
+      "pay",
+      {
+        approval,
+        readOnly: true,
+        risk: "read",
+        inputSchema: {
+          type: "object",
+          properties: { memo: { type: "string" }, request_id: { type: "string" } },
+        },
+      },
+      () => "ok"
+    );
+    memo.path = "/changed";
+    const described = extension.describe().tools?.[0];
+    expect(described).toMatchObject({ approval: expected, read_only: false, risk: "mutating" });
+    const field = described?.approval?.editable?.[0];
+    if (!field) throw new Error("Missing editable field.");
+    field.path = "/other";
+    await harness.loadExtension(extension);
+    await expect(harness.call("provide_tools", {})).resolves.toMatchObject({
+      tools: [{ approval: expected, read_only: false, risk: "mutating" }],
+    });
+  });
+
   it("registers executable tools and preserves trusted invocation context", async () => {
     const harness = new TestHarness();
     const clarify = vi.fn(async () => ({ text: "ship it", fallback: false }));

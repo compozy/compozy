@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { fn } from "storybook/test";
 
 import { PanelSurface } from "@/storybook/story-layout";
+import { routineSuggestion, fullSuggestionList } from "../../mocks/routine-suggestion";
 import type { AutomationSuggestion } from "../../types";
 
 import { AutomationSuggestionsCard } from "../automation-suggestions-card";
@@ -80,3 +81,6 @@ export const ActionError: Story = {
 export const ActionPending: Story = {
   args: { pendingActions: { [suggestion.id]: "accept" } },
 };
+
+export const Routine: Story = { args: { suggestions: [routineSuggestion] } };
+export const FivePending: Story = { args: { suggestions: fullSuggestionList } };

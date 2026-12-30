@@ -30,6 +30,7 @@ const reads = vi.hoisted(() => ({
   instances: vi.fn(async () => [] as AgentInstancePayload[]),
   reports: vi.fn(async () => [] as AgentInstanceReport[]),
   projected: vi.fn(async () => [] as AgentInstanceReport[]),
+  seen: vi.fn(async () => undefined),
   pick: vi.fn(async () => ({}) as unknown),
   dismiss: vi.fn(async () => ({ disposition: { state: "dismissed" } }) as unknown),
   snooze: vi.fn(async () => ({ disposition: { state: "snoozed" } }) as unknown),
@@ -44,6 +45,7 @@ vi.mock("@/systems/agent/adapters/agent-instance-api", async importOriginal => (
   fetchAgentInstances: async () => ({ instances: await reads.instances(), capacity: {} }),
   fetchAgentInstanceReports: reads.reports,
   fetchAgentInstanceProjectedReports: reads.projected,
+  markAgentInstanceSeen: reads.seen,
   pickAgentInstanceProposal: reads.pick,
   fetchAgentInstanceOccurrenceCheckIn: reads.occurrence,
   fetchAgentInstanceAway: reads.away,
@@ -1356,6 +1358,65 @@ describe("check-in picks and tool calls", () => {
     reads.snooze.mockReset().mockResolvedValue({ disposition: { state: "snoozed" } });
     reads.unsnooze.mockReset().mockResolvedValue({ cleared: true });
     reads.occurrence.mockReset().mockResolvedValue(null);
+  });
+
+  it("Should skip held proposals and record the visible proposal at its original index", async () => {
+    const visible = new Map<Element, () => void>();
+    class Observer {
+      private callback: (entries: Partial<IntersectionObserverEntry>[]) => void;
+      constructor(callback: (entries: Partial<IntersectionObserverEntry>[]) => void) {
+        this.callback = callback;
+      }
+      observe(node: Element) {
+        visible.set(node, () => this.callback([{ isIntersecting: true, intersectionRatio: 1 }]));
+      }
+      unobserve(node: Element) {
+        visible.delete(node);
+      }
+      disconnect() {}
+    }
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    vi.stubGlobal("IntersectionObserver", Observer);
+    try {
+      reads.seen.mockClear();
+      reads.projected.mockResolvedValue([
+        projected({
+          proposals: [
+            { title: "Hidden", body: "Held", held_until: "2099-01-01T00:00:00Z" },
+            {
+              title: "Inspect mail",
+              body: "One message",
+              fact: "Ana wrote yesterday.",
+              action_text: "Draft a reply",
+            },
+          ],
+        }),
+      ]);
+      render(<SessionReportPart data={TRACKED} />, { wrapper: harness(vi.fn()) });
+      expect(await screen.findByText("Ana wrote yesterday.")).toBeInTheDocument();
+      expect(screen.getByText("Draft a reply")).toBeInTheDocument();
+      expect(screen.queryByText("Hidden")).toBeNull();
+      expect(reads.seen).not.toHaveBeenCalled();
+      act(() => {
+        for (const reveal of visible.values()) reveal();
+      });
+      await waitFor(() =>
+        expect(reads.seen).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ id: "ainst-1" }),
+          expect.anything(),
+          [{ report_id: "arpt-1", proposal_index: 1 }]
+        )
+      );
+      await userEvent.click(screen.getByRole("button", { name: /^2\s*Inspect mail/ }));
+      expect(reads.pick).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ id: "ainst-1" }),
+        "arpt-1",
+        1
+      );
+    } finally {
+      visibility.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("Should show the pick the daemon projects, and reread on the instance event [UT-040]", async () => {

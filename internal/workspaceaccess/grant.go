@@ -9,6 +9,7 @@ const Unrestricted = "unrestricted"
 const ActorApp ActorKind = "app"
 
 type Origin struct {
+	Level   string
 	ID      string
 	Kind    ActorKind
 	Ceiling string

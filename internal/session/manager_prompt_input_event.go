@@ -98,6 +98,46 @@ func (m *Manager) recordPromptInputEvent(
 		}
 	}
 
+	event := m.preparePromptInputEvent(session, req)
+	if session != nil {
+		if inserted, err := m.recordPromptInputWithAuthoredText(
+			ctx,
+			session,
+			event,
+			req.authoredMessage,
+			req.eventID,
+			req.inputIdempotent,
+		); err == nil {
+			if inserted {
+				m.observeOperatorMessage(ctx, req)
+				m.notifyAgentEvent(ctx, session, event)
+			}
+			req.inputRecorded = true
+			m.markSearchPending(ctx, req.target)
+			return nil
+		} else if !errors.Is(err, store.ErrClosed) {
+			return fmt.Errorf("session: persist prompt message for %q: %w", req.target, err)
+		}
+	}
+	inserted, err := m.recordInactivePromptInputEvent(
+		ctx,
+		req.target,
+		event,
+		req.authoredMessage,
+		req.eventID,
+	)
+	if err != nil {
+		return fmt.Errorf("session: persist prompt message for %q: %w", req.target, err)
+	}
+	if inserted {
+		m.observeOperatorMessage(ctx, req)
+	}
+	req.inputRecorded = true
+	m.markSearchPending(ctx, req.target)
+	return nil
+}
+
+func (m *Manager) preparePromptInputEvent(session *Session, req *promptRequest) acp.AgentEvent {
 	event := acp.AgentEvent{
 		Type:      acp.EventTypeUserMessage,
 		TurnID:    req.turnID,
@@ -130,37 +170,7 @@ func (m *Manager) recordPromptInputEvent(
 		}
 		event = *req.inputEvent
 	}
-	if session != nil {
-		if inserted, err := m.recordPromptInputWithAuthoredText(
-			ctx,
-			session,
-			event,
-			req.authoredMessage,
-			req.eventID,
-			req.inputIdempotent,
-		); err == nil {
-			if inserted {
-				m.notifyAgentEvent(ctx, session, event)
-			}
-			req.inputRecorded = true
-			m.markSearchPending(ctx, req.target)
-			return nil
-		} else if !errors.Is(err, store.ErrClosed) {
-			return fmt.Errorf("session: persist prompt message for %q: %w", req.target, err)
-		}
-	}
-	if _, err := m.recordInactivePromptInputEvent(
-		ctx,
-		req.target,
-		event,
-		req.authoredMessage,
-		req.eventID,
-	); err != nil {
-		return fmt.Errorf("session: persist prompt message for %q: %w", req.target, err)
-	}
-	req.inputRecorded = true
-	m.markSearchPending(ctx, req.target)
-	return nil
+	return event
 }
 
 func promptEventAttachments(attachments []AttachmentMeta) []acp.EventAttachment {
@@ -243,4 +253,17 @@ func clonePromptSyntheticMeta(meta *acp.PromptSyntheticMeta) *acp.PromptSyntheti
 		return nil
 	}
 	return &cloned
+}
+
+// WithOperatorMessageObserver observes a new persisted operator message once.
+func WithOperatorMessageObserver(observe func(context.Context, string)) Option {
+	return func(m *Manager) { m.operatorMessageObserver = observe }
+}
+
+func (m *Manager) observeOperatorMessage(ctx context.Context, req *promptRequest) {
+	if m.operatorMessageObserver != nil && req.operatorAuthored() && isOperatorPromptMeta(req.meta) &&
+		!req.appIngress &&
+		(req.meta.Origin == nil || req.meta.Origin.Kind == acp.PromptOriginKindOperator) {
+		m.operatorMessageObserver(ctx, req.target)
+	}
 }

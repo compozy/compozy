@@ -7,6 +7,36 @@ import (
 	"time"
 )
 
+// ExtensionProvideToolsResponse is the extension host runtime descriptor response.
+type ExtensionProvideToolsResponse struct {
+	Tools []ExtensionToolRuntimeDescriptor `json:"tools"`
+}
+
+// ExtensionSessionTurn describes the latest actual prompt turn of a session.
+type ExtensionSessionTurn struct {
+	ID    string `json:"id"`
+	State string `json:"state"`
+}
+
+// ExtensionToolApproval declares optional held-action fields for one extension tool.
+type ExtensionToolApproval struct {
+	Editable       []EditableField `json:"editable,omitempty"`
+	IdempotencyKey string          `json:"idempotency_key,omitempty"`
+	Payment        bool            `json:"payment,omitempty"`
+}
+
+// ExtensionToolCallRequest is the extension host call request.
+type ExtensionToolCallRequest struct {
+	ToolID           ToolID                       `json:"tool_id"`
+	Handler          string                       `json:"handler"`
+	SessionID        string                       `json:"session_id,omitempty"`
+	InvocationID     string                       `json:"invocation_id,omitempty"`
+	Caller           ToolCaller                   `json:"caller,omitzero"`
+	SubjectSessionID string                       `json:"subject_session_id,omitempty"`
+	TrustedWorkspace *ExtensionToolWorkspaceScope `json:"trusted_workspace,omitempty"`
+	Input            json.RawMessage              `json:"input"`
+}
+
 // ExtensionToolCallResponse is the extension host call response.
 type ExtensionToolCallResponse struct {
 	Result ToolResult `json:"result"`
@@ -14,22 +44,23 @@ type ExtensionToolCallResponse struct {
 
 // ExtensionToolRuntimeDescriptor is the runtime reconciliation proof for an extension tool.
 type ExtensionToolRuntimeDescriptor struct {
-	Profile             string                `json:"profile,omitempty"`
-	ID                  ToolID                `json:"id"`
-	Handler             string                `json:"handler"`
-	Description         string                `json:"description,omitempty"`
-	FriendlyVerb        string                `json:"friendly_verb,omitempty"`
-	Preview             string                `json:"preview,omitempty"`
-	InputSchema         json.RawMessage       `json:"input_schema,omitempty"`
-	ResultComponent     string                `json:"result_component,omitempty"`
-	OutputSchema        json.RawMessage       `json:"output_schema,omitempty"`
-	InputSchemaDigest   string                `json:"input_schema_digest"`
-	OutputSchemaDigest  string                `json:"output_schema_digest,omitempty"`
-	ReadOnly            bool                  `json:"read_only"`
-	Risk                RiskClass             `json:"risk"`
-	RequiresInteraction bool                  `json:"requires_interaction"`
-	Capabilities        []string              `json:"capabilities,omitempty"`
-	Command             *ExtensionCommandSpec `json:"command,omitempty"`
+	Approval            *ExtensionToolApproval `json:"approval,omitempty"`
+	Profile             string                 `json:"profile,omitempty"`
+	ID                  ToolID                 `json:"id"`
+	Handler             string                 `json:"handler"`
+	Description         string                 `json:"description,omitempty"`
+	FriendlyVerb        string                 `json:"friendly_verb,omitempty"`
+	Preview             string                 `json:"preview,omitempty"`
+	InputSchema         json.RawMessage        `json:"input_schema,omitempty"`
+	ResultComponent     string                 `json:"result_component,omitempty"`
+	OutputSchema        json.RawMessage        `json:"output_schema,omitempty"`
+	InputSchemaDigest   string                 `json:"input_schema_digest"`
+	OutputSchemaDigest  string                 `json:"output_schema_digest,omitempty"`
+	ReadOnly            bool                   `json:"read_only"`
+	Risk                RiskClass              `json:"risk"`
+	RequiresInteraction bool                   `json:"requires_interaction"`
+	Capabilities        []string               `json:"capabilities,omitempty"`
+	Command             *ExtensionCommandSpec  `json:"command,omitempty"`
 }
 
 // ExtensionToolWorkspaceScope is daemon-authenticated invocation context, separate from tool input.
@@ -176,54 +207,4 @@ type ForgeReview struct {
 	State       string     `json:"state"`
 	SubmittedAt *time.Time `json:"submitted_at,omitempty"`
 	Commit      string     `json:"commit,omitempty"`
-}
-
-/*
-ForgeReviewThread is one unresolved review thread. Commit is the commit the thread was opened on, which
-stays fixed when the head moves; empty means the provider cannot tell.
-*/
-type ForgeReviewThread struct {
-	ID     string `json:"id"`
-	Commit string `json:"commit,omitempty"`
-}
-
-/*
-ForgeReviews is optional review activity. A provider that omits it still
-serves checks; consumers report reviews as not observable.
-*/
-type ForgeReviews struct {
-	Items             []ForgeReview       `json:"items"`
-	Threads           []ForgeReviewThread `json:"threads,omitempty"`
-	UnresolvedThreads int                 `json:"unresolved_threads"`
-	Truncated         bool                `json:"truncated,omitempty"`
-}
-
-type ForgeStatusRequest struct {
-	RemoteURLs []string `json:"remote_urls"`
-	Branch     string   `json:"branch"`
-	Base       string   `json:"base,omitempty"`
-	HeadSHA    string   `json:"head_sha,omitempty"`
-}
-
-type ForgeStatusResponse struct {
-	Title              string        `json:"title,omitempty"`
-	Checks             *ForgeChecks  `json:"checks,omitempty"`
-	Reviews            *ForgeReviews `json:"reviews,omitempty"`
-	ReviewsUnavailable bool          `json:"reviews_unavailable,omitempty"`
-	ReviewDecision     string        `json:"review_decision,omitempty"`
-	Mergeable          string        `json:"mergeable,omitempty"`
-	UpdatedAt          *time.Time    `json:"updated_at,omitempty"`
-	Selection          string        `json:"selection,omitempty"`
-	RetryAfter         *time.Time    `json:"retry_after,omitempty"`
-	Provider           string        `json:"provider"`
-	PRNumber           *int          `json:"pr_number,omitempty"`
-	PRState            *string       `json:"pr_state,omitempty"`
-	PRURL              string        `json:"pr_url,omitempty"`
-	Head               string        `json:"head,omitempty"`
-	Base               string        `json:"base,omitempty"`
-	HeadSHA            string        `json:"head_sha,omitempty"`
-	Draft              *bool         `json:"draft,omitempty"`
-	Merged             *bool         `json:"merged,omitempty"`
-	FetchedAt          time.Time     `json:"fetched_at"`
-	Cause              string        `json:"cause,omitempty"`
 }

@@ -120,6 +120,7 @@ func (session *Session) clearPromptStateLocked(turnID string) bool {
 		session.lastReleasedTurnID = session.currentTurnID
 	}
 	session.currentTurnID = ""
+	session.repeat.reset("")
 	session.creatorSteerTurnID = ""
 	session.creatorSteerInputs = nil
 	session.currentPromptRecovery = nil

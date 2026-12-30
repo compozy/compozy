@@ -9,6 +9,7 @@ import { useLocale } from "@compozy/i18n/react";
  */
 import { useAuiState } from "@assistant-ui/react";
 import { use } from "react";
+import { useRelativeTick } from "@compozy/ui";
 
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import type { ComputerId } from "@/lib/computer-scope";
@@ -19,12 +20,11 @@ import {
   proposalDispositionFailure,
   proposalPickFailure,
   useHeartbeatSourceCatalog,
-  useProposalDispositions,
-  useProposalPick,
   type AgentInstancePayload,
   type AgentInstanceProposalDisposition,
 } from "@/systems/agent";
 
+import { useProposalReportActions } from "../../../hooks/use-proposal-report-actions";
 import { countWord, reportClock } from "../../../lib/session-away";
 import { SessionReportSendContext } from "../../../lib/session-report-send";
 import {
@@ -67,7 +67,13 @@ function proposalChoice(
   const auto =
     picks.some(pick => pick.index === index && pick.actor === "auto_accept") ||
     proposal.autoAcceptStatus === "picked";
-  const choice: ProposalChoice = { title: proposal.title, body: proposal.body };
+  const choice: ProposalChoice = {
+    title: proposal.title,
+    body: proposal.body,
+    proposalIndex: index,
+    fact: proposal.fact,
+    actionText: proposal.actionText,
+  };
   if (auto) {
     return { ...choice, autoAccepted: { action: proposal.action?.title ?? proposal.title } };
   }
@@ -140,8 +146,9 @@ function ProposalFailure({ failure }: { failure: ReturnType<typeof proposalPickF
   );
 }
 
-type ProposalPick = ReturnType<typeof useProposalPick>;
-type ProposalDispositions = ReturnType<typeof useProposalDispositions>;
+type ProposalReportActions = ReturnType<typeof useProposalReportActions>;
+type ProposalPick = ProposalReportActions["pick"];
+type ProposalDispositions = ProposalReportActions["dispositions"];
 
 /** This report's own pick on this computer: its pending index, its success title, or its failure. */
 function reportPickState(
@@ -202,7 +209,7 @@ function buildProposalActionCallbacks({
   instance: AgentInstancePayload | undefined;
   computerId: ComputerId;
   reportId: string;
-  pick: ReturnType<typeof useProposalPick>;
+  pick: ProposalPick;
   dispositions: ProposalDispositions;
 }) {
   if (!live || !instance) {
@@ -249,9 +256,9 @@ export function ProposalReport({
   const inferred = useAuiState(state =>
     picksTracked ? undefined : pickedProposal(state.thread.messages, proposals, data.created_at)
   );
-  const computerId = useCurrentComputerId();
-  const pick = useProposalPick();
-  const dispositions = useProposalDispositions();
+  const { computerId, pick, dispositions, recordImpression } = useProposalReportActions(
+    data.report_id
+  );
   const {
     picking,
     justPicked,
@@ -266,9 +273,22 @@ export function ProposalReport({
   const failure = pickFailure ?? dispositionFailure;
   const operatorPick = picks.find(item => item.actor === "operator");
   const chosen = operatorPick ? proposals[operatorPick.index]?.title : (justPicked ?? inferred);
-  const choices = proposals.map((proposal, index) =>
-    proposalChoice(proposal, index, picks, payload.dispositions, locale)
-  );
+  const now = useRelativeTick(data.report_id);
+  const choices = proposals.flatMap<ProposalChoice>((proposal, index) => {
+    if (proposal.heldUntil && Date.parse(proposal.heldUntil) > now) return [];
+    const choice = proposalChoice(proposal, index, picks, payload.dispositions, locale);
+    if (!live || !instance || !picksTracked) return [choice];
+    return [
+      {
+        ...choice,
+        impression: {
+          id: [computerId, instance.id, data.report_id, index].join(":"),
+          record: () => recordImpression({ owner: instance, index }),
+        },
+      },
+    ];
+  });
+  if (!chosen && choices.length === 0) return null;
   const allDone = choices.length > 0 && choices.every(choice => choice.autoAccepted);
   const callbacks = buildProposalActionCallbacks({
     live,
@@ -282,7 +302,7 @@ export function ProposalReport({
   return (
     <ShoulderTap
       agent={agent}
-      ask={ask(proposals.length, allDone, locale)}
+      ask={ask(choices.length, allDone, locale)}
       choices={choices}
       chosen={chosen}
       disposing={disposing}

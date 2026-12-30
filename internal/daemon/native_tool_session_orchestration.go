@@ -77,6 +77,9 @@ func (n *daemonNativeTools) sessionApprove(
 	if err := decodeNativeInput(req, &input); err != nil {
 		return toolspkg.ToolResult{}, err
 	}
+	if input.ApprovalID != "" {
+		return n.approveHeld(ctx, scope, req.ToolID, input)
+	}
 	target, _, err := n.nativeApprovalTarget(ctx, scope, req.ToolID, input.SessionID)
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeApprovalSelfError(req.ToolID, err)

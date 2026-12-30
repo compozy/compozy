@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"github.com/compozy/compozy/internal/backgroundmodel"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/heartbeat"
 	"github.com/compozy/compozy/internal/managedsidecar"
@@ -20,17 +21,7 @@ func resolveInstanceCheckPolicy(
 	target *heartbeat.CheckTarget,
 ) error {
 	instance := target.Instance
-	var workspace workspacepkg.ResolvedWorkspace
-	var err error
-	if instance.WorkspaceID == "" {
-		workspace, err = definitions.workspaces.ResolveUser(ctx, instance.ProfileID)
-	} else {
-		name, nameErr := definitions.profiles.ProfileName(ctx, instance.ProfileID)
-		if nameErr != nil {
-			return nameErr
-		}
-		workspace, err = definitions.workspaces.ResolveForProfile(ctx, instance.WorkspaceID, name)
-	}
+	workspace, err := definitions.resolveWorkspace(ctx, instance.ProfileID, instance.WorkspaceID)
 	if err != nil {
 		return err
 	}
@@ -68,12 +59,10 @@ func resolveInstanceCheckPolicy(
 		return err
 	}
 	// Runtime validation belongs to triage startup, not policy or report-action reads.
-	triageProvider := compozyconfig.CanonicalProviderName(workspace.Config.Agents.Heartbeat.TriageProvider)
-	if runtime, runtimeErr := workspace.Config.ResolveSessionAgent(agent, triageProvider); runtimeErr == nil {
-		target.TriageProvider, target.TriageModel = runtime.Provider, runtime.Model
-		if model := workspace.Config.Agents.Heartbeat.TriageModels[runtime.Provider]; model != "" {
-			target.TriageModel = model
-		}
+	resolveCheckTriageRoute(&workspace.Config, &agent, target)
+	if runtime, runtimeErr := workspace.Config.ResolveSessionAgent(agent, ""); runtimeErr == nil {
+		target.AgentProvider, target.AgentModel = runtime.Provider, runtime.Model
+		target.AgentReasoningEffort = runtime.ReasoningEffort
 	}
 	target.ReadOnlyTools = heartbeat.AuthorityOverrides(agent.MCPServers)
 	target.DefinitionDir = filepath.Dir(agent.SourcePath)
@@ -94,6 +83,23 @@ func resolveInstanceCheckPolicy(
 	target.Scope.MainSessionID = instance.MainSessionID
 	target.Scope.Unrestricted = instance.GrantCeiling == "unrestricted" && agent.WorkspaceAccess == "unrestricted"
 	return nil
+}
+
+func resolveCheckTriageRoute(cfg *compozyconfig.Config, agent *compozyconfig.AgentDef, target *heartbeat.CheckTarget) {
+	triageProvider := compozyconfig.CanonicalProviderName(cfg.Agents.Heartbeat.TriageProvider)
+	if runtime, runtimeErr := cfg.ResolveSessionAgent(*agent, triageProvider); runtimeErr == nil {
+		// Recovery runs inside the catalog refresh. Only session creation can query the live catalog.
+		if route, routeErr := backgroundmodel.RoleAgent(
+			cfg, cfg.Roles.Background, agent, runtime, compozyconfig.RuntimeOverrides{},
+		); routeErr == nil {
+			runtime = route
+		}
+		choice := backgroundmodel.SelectTriage(backgroundmodel.Selection{
+			Role: cfg.Roles.Background, Provider: runtime.Provider, Model: runtime.Model,
+			TriageModel: cfg.Agents.Heartbeat.TriageModels[runtime.Provider],
+		})
+		target.TriageProvider, target.TriageModel = choice.Provider, choice.Model
+	}
 }
 
 // timerPolicyRoot contains HEARTBEAT.md by the agent's own directory when the

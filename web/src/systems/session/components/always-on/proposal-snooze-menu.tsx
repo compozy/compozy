@@ -36,6 +36,7 @@ export interface ProposalSnoozeMenuProps {
   size?: "xs" | "sm";
   /** Accessible context appended to the trigger when several proposals sit side by side. */
   proposalTitle?: string;
+  followUp?: boolean;
 }
 
 export function ProposalSnoozeMenu({
@@ -44,6 +45,7 @@ export function ProposalSnoozeMenu({
   onSnooze,
   size = "xs",
   proposalTitle,
+  followUp = false,
 }: ProposalSnoozeMenuProps) {
   const locale = useLocale();
 
@@ -129,13 +131,18 @@ export function ProposalSnoozeMenu({
           unframed
         >
           <EntityDialogHeader
-            description={m.session_background_hide_this_proposal_from_needs_you_until_the(
-              {},
-              { locale }
-            )}
+            description={
+              followUp
+                ? proposalTitle
+                : m.session_background_hide_this_proposal_from_needs_you_until_the({}, { locale })
+            }
             icon={CalendarClock}
             onClose={() => setCustomOpen(false)}
-            title={m.session_background_snooze_proposal({}, { locale })}
+            title={
+              followUp
+                ? m.session_background_follow_snooze({}, { locale })
+                : m.session_background_snooze_proposal({}, { locale })
+            }
           />
           <div className="flex flex-col gap-2 px-5 py-4">
             <DateTimePicker

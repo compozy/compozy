@@ -8,6 +8,8 @@ export type AnswerProblem = "queue-full" | "access-unconfirmed" | "unreachable" 
 /** The state that a refusal proves, such as "no longer available". Null for other errors. */
 export function refusedState(error: unknown): InteractionState | null {
   const { status, code } = toComputerApiError(error);
+  if (status === 404 && (code === "approval_not_found" || code === "operation_not_found"))
+    return { kind: "unavailable" };
   return interactionStateForRefusal({ status, code });
 }
 

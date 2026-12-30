@@ -1,3 +1,7 @@
+import { useLocale } from "@compozy/i18n/react";
+import { alwaysOnDraft, alwaysOnPatch, type AlwaysOnPanel } from "../../lib/always-on-settings";
+import { alwaysOnFixture } from "../../mocks/always-on-fixtures";
+import { AlwaysOnSettingsView } from "../always-on-settings-view";
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -337,5 +341,159 @@ describe("readTerminalSettings", () => {
       "scrollback_bytes is missing or invalid"
     );
     expect(screen.getByTestId("settings-terminal-default-shell")).toHaveValue("/bin/zsh");
+  });
+});
+
+function AlwaysOnHarness({
+  panel,
+  config = alwaysOnFixture.config,
+}: {
+  panel: AlwaysOnPanel;
+  config?: Parameters<typeof alwaysOnDraft>[0];
+}) {
+  const locale = useLocale();
+  const [draft, setDraft] = useState(() => alwaysOnDraft(config, locale));
+  return (
+    <UIProvider reducedMotion="never" skipAnimations>
+      <AlwaysOnSettingsView
+        panel={panel}
+        draft={draft}
+        config={config}
+        errors={alwaysOnPatch(panel, draft, locale).errors}
+        onChange={setDraft}
+      />
+    </UIProvider>
+  );
+}
+
+describe("Always-on controls", () => {
+  it("Should keep built-ins read-only and reject invalid wildcards before saving", async () => {
+    const user = userEvent.setup();
+    render(<AlwaysOnHarness panel="inspection" />);
+    await user.click(screen.getByRole("button", { name: /Built-in commands/ }));
+    expect(screen.getByText("git status")).toBeVisible();
+    expect(screen.getAllByRole("textbox")).toHaveLength(1);
+    expect(screen.getByRole("textbox", { name: "Pattern 1" })).toHaveValue("make -n *");
+    expect(screen.getByText("From config.toml")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Add pattern" }));
+    const input = screen.getByRole("textbox", { name: "Pattern 2" });
+    fireEvent.change(input, { target: { value: "tool file*" } });
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("alert")).toHaveTextContent("separate argument");
+    fireEvent.change(input, { target: { value: 'tool "two words" *' } });
+    expect(input).toHaveAttribute("aria-invalid", "false");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+  it("Should retain the editable pattern when an identical earlier row is removed", async () => {
+    const user = userEvent.setup();
+    render(<AlwaysOnHarness panel="inspection" />);
+    await user.click(screen.getByRole("button", { name: "Add pattern" }));
+    const second = screen.getByRole("textbox", { name: "Pattern 2" });
+    await user.type(second, "make -n *");
+    await user.click(screen.getByRole("button", { name: "Remove pattern 1" }));
+    expect(screen.getByRole("textbox", { name: "Pattern 1" })).toBe(second);
+    expect(second).toHaveValue("make -n *");
+    expect(screen.queryByText("From config.toml")).toBeNull();
+  });
+  it("Should keep the file source when an earlier pattern is removed", async () => {
+    const user = userEvent.setup();
+    const config = {
+      ...alwaysOnFixture.config,
+      inspection: [{ argv: ["make", "-n", "*"] }, { argv: ["git", "stash", "list"] }],
+    };
+    render(<AlwaysOnHarness panel="inspection" config={config} />);
+    await user.click(screen.getByRole("button", { name: "Remove pattern 1" }));
+    expect(screen.getByRole("textbox", { name: "Pattern 1" })).toHaveValue("git stash list");
+    expect(screen.getByText("From config.toml")).toBeVisible();
+  });
+  it("Should keep the edited second reminder when it becomes the first reminder", async () => {
+    const user = userEvent.setup();
+    render(<AlwaysOnHarness panel="notifications" />);
+    const second = screen.getByRole("textbox", { name: "Second reminder" });
+    await user.clear(second);
+    await user.type(second, "3h");
+    await user.click(screen.getByRole("button", { name: "Remove reminder 1" }));
+    expect(screen.getByRole("textbox", { name: "First reminder" })).toBe(second);
+    expect(second).toHaveValue("3h");
+  });
+  it("Should translate the settings controls when the locale changes", () => {
+    const previous = getLocalePreference();
+    try {
+      render(<AlwaysOnHarness panel="notifications" />);
+      expect(screen.getByRole("textbox", { name: "Quiet hours" })).toHaveValue("22:00-08:00");
+      act(() => setLocalePreference("pt-BR"));
+      expect(screen.getByRole("textbox", { name: "Horário de silêncio" })).toHaveValue(
+        "22:00-08:00"
+      );
+    } finally {
+      act(() => setLocalePreference(previous));
+    }
+  });
+  it("Should preserve argument boundaries and never submit the built-in commands", () => {
+    const config = alwaysOnFixture.config;
+    const draft = alwaysOnDraft(
+      { ...config, inspection: [{ argv: ["tool", "two words", "*"] }] },
+      "en"
+    );
+    expect(alwaysOnPatch("inspection", draft, "en")).toEqual({
+      config: { inspection: [{ argv: ["tool", "two words", "*"] }] },
+      errors: {},
+    });
+    for (const pattern of ["", "*", "/bin/tool -v", "tool *suffix", 'tool "unfinished']) {
+      expect(
+        alwaysOnPatch(
+          "inspection",
+          { ...draft, patterns: [{ id: "invalid", value: pattern }] },
+          "en"
+        ).errors["pattern-0"]
+      ).toBeTruthy();
+    }
+  });
+  it("Should validate reminder order, quiet hours and monthly limits before save", () => {
+    const draft = alwaysOnDraft(alwaysOnFixture.config, "en");
+    expect(
+      Object.keys(
+        alwaysOnPatch(
+          "notifications",
+          {
+            ...draft,
+            delays: [
+              { id: "first", value: "2h" },
+              { id: "second", value: "10m" },
+            ],
+            quiet: "24:00-09:00",
+          },
+          "en"
+        ).errors
+      )
+    ).toEqual(["delay-1", "quiet"]);
+    expect(
+      alwaysOnPatch("notifications", { ...draft, delays: [], quiet: "" }, "en").config
+    ).toEqual({ reminder_delays: [], quiet_hours: "" });
+    expect(
+      Object.keys(
+        alwaysOnPatch("agents", { ...draft, tokens: "-2", usd: "-1", expiry: "0s" }, "en").errors
+      )
+    ).toEqual(["tokens", "usd", "expiry"]);
+    expect(
+      alwaysOnPatch("agents", { ...draft, usd: "1,25" }, "pt-BR").config.monthly_usd_limit
+    ).toBe(1.25);
+    const localized = alwaysOnDraft(
+      { ...alwaysOnFixture.config, monthly_usd_limit: 1.25 },
+      "pt-BR"
+    );
+    expect(localized.usd).toBe("1,25");
+    expect(alwaysOnPatch("agents", localized, "pt-BR").errors).toEqual({});
+    expect(alwaysOnPatch("agents", localized, "pt-BR").config.monthly_usd_limit).toBe(1.25);
+    expect(alwaysOnPatch("agents", { ...draft, usd: "1.000" }, "pt-BR").errors.usd).toBeTruthy();
+    expect(alwaysOnPatch("agents", { ...draft, usd: "1,25" }, "en").errors.usd).toBeTruthy();
+    expect(alwaysOnPatch("agents", { ...draft, usd: "1.2,5" }, "pt-BR").errors.usd).toBeTruthy();
+    expect(alwaysOnPatch("agents", { ...draft, tokens: "0", usd: "0" }, "en").config).toEqual({
+      monthly_token_limit: 0,
+      monthly_usd_limit: 0,
+      hold_timeout: "72h0m0s",
+      delivery_check: true,
+      routine_suggestions: true,
+    });
   });
 });

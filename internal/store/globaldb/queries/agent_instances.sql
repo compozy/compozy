@@ -433,3 +433,17 @@ SELECT EXISTS (
 -- name: SetInstanceSkillAutoApprove :execrows
 UPDATE agent_instances SET skill_auto_approve = sqlc.arg(enabled), updated_at = sqlc.arg(now)
 WHERE id = sqlc.arg(instance_id) AND archived_at IS NULL AND skill_auto_approve <> sqlc.arg(enabled);
+
+-- name: SetInstanceFollowUps :one
+UPDATE agent_instances SET follow_ups_enabled = sqlc.arg(enabled), updated_at = sqlc.arg(now)
+WHERE id = sqlc.arg(instance_id) AND archived_at IS NULL RETURNING *;
+
+-- name: SetInstanceAutoMemory :one
+UPDATE agent_instances SET auto_memory_enabled = sqlc.arg(enabled), updated_at = sqlc.arg(now)
+WHERE id = sqlc.arg(instance_id) AND archived_at IS NULL RETURNING *;
+
+-- name: SetInstanceMonthlyBudget :one
+UPDATE agent_instances
+SET monthly_limit_tokens = sqlc.narg(monthly_limit_tokens), monthly_limit_usd = sqlc.narg(monthly_limit_usd), updated_at = sqlc.arg(now)
+WHERE id = sqlc.arg(instance_id) AND profile_id = sqlc.arg(profile_id) AND archived_at IS NULL
+RETURNING *;

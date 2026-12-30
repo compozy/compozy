@@ -3,7 +3,11 @@ import type { FormEvent } from "react";
 import { useEffect, useState } from "react";
 
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
-import { loopTargetWorkspaceId, retryDraftForStrategy } from "../lib/automation-drafts";
+import {
+  loopTargetWorkspaceId,
+  retryDraftForStrategy,
+  type AutomationDeliveryMode,
+} from "../lib/automation-drafts";
 import { useAutomationTimeZone } from "./use-automation-time-zone";
 import {
   automationFormDoes,
@@ -304,7 +308,7 @@ export function useAutomationForm({
     onScheduleTimezone: (timezone: string | undefined) =>
       patchSchedule({ timezone: timezone?.trim() || undefined }),
     onExpiresAt: (expiresAt: string | null) => patch({ expires_at: expiresAt }),
-    onDeliveryMode: (deliveryMode: "check" | "report_always") =>
+    onDeliveryMode: (deliveryMode: AutomationDeliveryMode) =>
       patch({ delivery_mode: deliveryMode }),
     onRespectQuietWindow: (respect: boolean) => patch({ respect_quiet_window: respect }),
     onRequiredReadsChange: (reads: NonNullable<CreateAutomationJobRequest["required_reads"]>) =>

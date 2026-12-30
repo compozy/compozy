@@ -225,15 +225,8 @@ func resumePausedInstance(
 func checkDailyBudgetResume(
 	ctx context.Context, q *sqlcgen.Queries, row sqlcgen.AgentInstance, now time.Time,
 ) error {
-	configured, err := q.GetAgentInstanceDailyBudgetLimits(ctx, row.ID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("store: read budget on resume: %w", err)
-	}
-	limits, err := decodeInstanceDailyBudgetLimits(configured)
-	if err != nil || (limits.Tokens == nil && limits.USD == nil) {
+	limits, configured, err := turnBudgetLimits(ctx, q, row.ID)
+	if err != nil || !configured {
 		return err
 	}
 	generation, err := dailyBudgetRecoveryGeneration(ctx, q, row.ID)
@@ -244,11 +237,17 @@ func checkDailyBudgetResume(
 		return fmt.Errorf("%w: instance daily budget ledger recovery is incomplete", agentinstance.ErrPaused)
 	}
 	uncertain, err := countUncertainBudgetDay(ctx, q, row.ID, now)
+	if err == nil && !uncertain {
+		uncertain, err = uncertainMonthlySpend(ctx, q, row.ProfileID, row.ID, now)
+	}
 	if err != nil {
 		return err
 	}
 	if uncertain {
 		return fmt.Errorf("%w: %w", agentinstance.ErrPaused, agentinstance.ErrBudgetHistoryUncertain)
+	}
+	if limits.Tokens == nil && limits.USD == nil {
+		return nil
 	}
 	usage, err := readDailyBudgetUsage(ctx, q, row.ProfileID, row.ID, store.LocalDay(now))
 	if err != nil {
@@ -285,7 +284,16 @@ func (r *InstanceRepo) Archive(ctx context.Context, id string) (agentinstance.In
 			); err != nil {
 				return err
 			}
+			if err := cancelArchivedApprovals(ctx, q, id, r.now()); err != nil {
+				return err
+			}
 			if err := q.CancelInstanceWake(ctx, id); err != nil {
+				return err
+			}
+			if err := q.CancelArchivedActs(
+				ctx,
+				sqlcgen.CancelArchivedActsParams{InstanceID: id, EndedAt: at},
+			); err != nil {
 				return err
 			}
 			if err := q.CancelInstanceLineageInputs(

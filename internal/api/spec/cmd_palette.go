@@ -277,6 +277,28 @@ var (
 			},
 		},
 		{
+			Method:      httpMethodGet,
+			Path:        "/api/tools/approvals",
+			AppAccess:   AppAccessDenied,
+			OperationID: "listPendingToolApprovals",
+			Summary:     "List held actions for the operator or the calling session and its direct children",
+			Tags:        []string{specToolsKey},
+			Transports:  cmdPaletteTransports,
+			Parameters: []ParameterSpec{
+				queryParam("profile", "Profile that owns the approvals", false),
+				queryParam("instance_id", "Agent instance ID", false),
+				queryParam("session_id", "Session ID", false),
+				queryParam("state", "Approval state. The default is pending. Use all for every state.", false),
+			},
+			Responses: []ResponseSpec{
+				{Status: 200, Description: "Held actions", Body: contract.ToolApprovalListResponse{}},
+				{Status: 400, Description: cmdPaletteInvalidRequestDescription, Body: contract.CmdPaletteError{}},
+				callerIdentityRequired(),
+				approvalAccessDenied(),
+				{Status: 503, Description: cmdPaletteApprovalUnavailableDescription, Body: contract.CmdPaletteError{}},
+			},
+		},
+		{
 			Method: httpMethodGet, Path: "/api/tools/approvals/{id}",
 			AppAccess:   AppAccessDenied,
 			OperationID: "getPendingToolApproval", Summary: "Get one pending tool approval lifecycle",
@@ -287,6 +309,13 @@ var (
 			},
 			Responses: []ResponseSpec{
 				{Status: 200, Description: "OK", Body: contract.ToolApprovalStatusResponse{}},
+				callerIdentityRequired(),
+				approvalAccessDenied(),
+				{
+					Status:      409,
+					Description: "The approved action no longer meets the current rules",
+					Body:        contract.CmdPaletteError{},
+				},
 				{Status: 404, Description: cmdPaletteApprovalNotFoundDescription, Body: contract.CmdPaletteError{}},
 				{Status: 503, Description: cmdPaletteApprovalUnavailableDescription, Body: contract.CmdPaletteError{}},
 			},
@@ -307,10 +336,26 @@ var (
 					Description: "Decision recorded; execution may still be running",
 					Body:        contract.ToolApprovalStatusResponse{},
 				},
-				{Status: 400, Description: cmdPaletteInvalidRequestDescription, Body: contract.CmdPaletteError{}},
-				{Status: 403, Description: "Local operator surface required", Body: contract.ErrorPayload{}},
+				{
+					Status:      400,
+					Description: "The request is invalid. The fields map identifies any declared field with an invalid edit.",
+					Body:        contract.CmdPaletteError{},
+				},
+				callerIdentityRequired(),
+				{
+					Status:      403,
+					Description: "Only the operator can approve a request. A held action returns person_only in the error field.",
+					Bodies: overlappingResponseBodiesOf(
+						responseBodyOf[contract.ErrorPayload](),
+						responseBodyOf[contract.CmdPaletteError](),
+					),
+				},
 				{Status: 404, Description: cmdPaletteApprovalNotFoundDescription, Body: contract.CmdPaletteError{}},
-				{Status: 409, Description: "Approval already terminal", Body: contract.CmdPaletteError{}},
+				{
+					Status:      409,
+					Description: "The approval is final or the action no longer meets the current rules.",
+					Body:        contract.CmdPaletteError{},
+				},
 				{Status: 503, Description: cmdPaletteApprovalUnavailableDescription, Body: contract.CmdPaletteError{}},
 			},
 		},
@@ -325,6 +370,8 @@ var (
 			},
 			Responses: []ResponseSpec{
 				{Status: 200, Description: "Canceled", Body: contract.ToolApprovalStatusResponse{}},
+				callerIdentityRequired(),
+				approvalAccessDenied(),
 				{Status: 404, Description: cmdPaletteApprovalNotFoundDescription, Body: contract.CmdPaletteError{}},
 				{Status: 409, Description: "Approval already terminal", Body: contract.CmdPaletteError{}},
 				{Status: 503, Description: cmdPaletteApprovalUnavailableDescription, Body: contract.CmdPaletteError{}},
@@ -332,6 +379,18 @@ var (
 		},
 	}
 )
+
+func callerIdentityRequired() ResponseSpec {
+	return ResponseSpec{Status: 401, Description: "Caller identity is missing or stale", Body: contract.ErrorPayload{}}
+}
+
+func approvalAccessDenied() ResponseSpec {
+	return ResponseSpec{
+		Status:      403,
+		Description: "The caller cannot access approvals in this profile",
+		Body:        contract.ErrorPayload{},
+	}
+}
 
 func cmdPaletteOperations() []OperationSpec {
 	return cloneOperationSpecs(cmdPaletteOperationSpecs)

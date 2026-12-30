@@ -1,3 +1,24 @@
+## Always-on autonomy (spec `always-on-autonomy`, #2652) — 2026-12-29
+
+- **Behavior.** New always-on agents start at Auto-review. Existing agents keep their level. Independent work continues while an action waits.
+  Web and chat start new schedules in Act mode. Check-ins retain their separate permissions and read audit.
+- **Native tools.** List or cancel eligible requests, manage follow-ups, inspect automatic decisions and proposal kinds, and reconcile uncertain operations.
+  A hosted call can return `awaiting_approval`. The agent cannot approve its own action. A main agent retains its bounded child decision path.
+- **API and SDKs.** HTTP and UDS share handlers for approvals, operations, follow-ups, decisions, content, budgets, memory and settings.
+  CLI, Go and TypeScript clients use the same contracts. Extension and MCP tools can declare editable fields, payments and an idempotency key.
+- **Hooks.** Observe reviews, holds, execution, follow-up changes, suspicious content, delivery checks and uncertain outcomes.
+  Existing permission and tool hooks retain their refusal rights.
+- **Isolation.** Bind each action to the instance, session, profile and workspace. Validate the current policy before execution.
+  Memory keeps its profile and agent origin. Extraction queues persist references and maintain separate cursors for each instance and extractor.
+- **Config and state.** The review and background roles, inspection rules, reminders, quiet hours and agent limits apply live.
+  Open approvals retain their expiry. Global migration 00283 and search migration 00005 preserve prior state. Older binaries refuse the upgraded databases.
+- **Compatibility (SD-013).** Through the transition, omitted schedule modes select Check and older triage responses still decode.
+  Both paths warn and have a removal target of v0.10.0 in `internal/retired/shims.go`.
+- **Web and mobile.** The dock and paired phones accept one decision, including permitted edits. The companion groups pending items and shows outcomes.
+  Agent settings include follow-ups, memory and limits. Full access keeps its existing precedence.
+- **Skill and docs.** The official CompozyOS skill and both site locales cover actions, recovery, schedules, memory and settings.
+  See [release notes](../../.release-notes/always-on-autonomy.md) and [the day-away scenario](../qa/scenarios/RT-always-on-day-away.md).
+
 ## Agent reach and the sessions map (spec `agent-reach`, #2611) — 2026-12-28
 
 - **Behavior.** Full access now permits reads and changes across projects, profiles, All projects and linked, enabled computers.

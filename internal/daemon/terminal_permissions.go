@@ -111,7 +111,7 @@ func (b *terminalPermissionBridge) AuthorizeTerminalExec(
 }
 
 func terminalPermissionRisk(classification terminalpkg.CommandClassification) string {
-	if terminalApprovalMustBeForced(classification) {
+	if classification.Reason == terminalpkg.ApprovalInspection || terminalApprovalMustBeForced(classification) {
 		return classification.Reason
 	}
 	return "ordinary"

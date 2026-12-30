@@ -59,6 +59,19 @@ const triggerFixture = {
 };
 
 describe("automation draft helpers", () => {
+  it.each([undefined, "", "act", "check", "report_always"])(
+    "Should preserve the effective mode of a saved %s schedule",
+    mode => {
+      const draft = automationJobToDraft({
+        ...jobFixture,
+        target_kind: "agent_instance",
+        delivery_mode: mode,
+      });
+      expect(draft.delivery_mode).toBe(mode || "check");
+      expect(automationJobUpdateFromDraft(draft).delivery_mode).toBe(mode || "check");
+    }
+  );
+
   it("creates a workspace-scoped job draft when an active workspace exists", () => {
     expect(createAutomationJobDraft("ws_alpha")).toEqual({
       name: "",

@@ -21,7 +21,9 @@ const (
 	// DefaultSpawnRole is used when an agent omits the advisory child role.
 	DefaultSpawnRole = "worker"
 	// SpawnRoleAutoTitle marks daemon-owned title generator children.
-	SpawnRoleAutoTitle = "auto-title"
+	SpawnRoleAutoTitle    = store.SpawnRoleAutoTitle
+	SpawnRoleActionReview = store.SpawnRoleActionReview
+	SpawnRoleBackground   = store.SpawnRoleBackground
 )
 
 var (
@@ -35,6 +37,7 @@ var (
 
 // SpawnOpts defines the safe child-session creation request accepted by the manager.
 type SpawnOpts struct {
+	CreatorLimits   *store.CreatorLimits `json:"-"`
 	ParentTurnID    string
 	Permissions     compozyconfig.PermissionMode
 	Subagent        *hookspkg.SubagentSpawnPayload
@@ -158,6 +161,7 @@ func spawnCreateOptions(
 ) *CreateOpts {
 	workspaceRef, workspacePath := spawnWorkspaceCreateRefs(parent, normalized)
 	return &CreateOpts{
+		Creator: Creator{Limits: normalized.CreatorLimits},
 		Origin: workspaceaccess.Origin{
 			Kind:    workspaceaccess.ActorAgentSession,
 			ID:      parent.ID,

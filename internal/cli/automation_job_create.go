@@ -29,6 +29,7 @@ func runAutomationJobsCreate(
 	if err != nil {
 		return err
 	}
+	bindAutomationAuthor(cmd, deps)
 	scope, workspaceID, err := resolveAutomationScopeWorkspace(
 		cmd,
 		deps,
@@ -80,6 +81,22 @@ func runAutomationJobsCreate(
 		Schedule:    schedule,
 		LoopTarget:  target.LoopTarget,
 	}
+	input.applyOptionalFlags(cmd, &request)
+	if retry != nil {
+		request.Retry = retry
+	}
+
+	created, err := client.CreateAutomationJob(cmd.Context(), request)
+	if err != nil {
+		return err
+	}
+	if request.TargetKind == automationpkg.TargetKindAgentInstance && request.DeliveryMode == "" {
+		cmd.PrintErrln(commandLabel(cmd, automationpkg.DeliveryModeWarning))
+	}
+	return writeCommandOutput(cmd, automationJobBundle(created))
+}
+
+func (input *automationJobCreateInput) applyOptionalFlags(cmd *cobra.Command, request *AutomationJobCreateRequest) {
 	if cmd.Flags().Changed("ignore-quiet-window") {
 		request.RespectQuietWindow = new(!input.IgnoreQuietWindow)
 	}
@@ -89,15 +106,6 @@ func runAutomationJobsCreate(
 	if cmd.Flags().Changed(automationEnabledKey) {
 		request.Enabled = new(input.Enabled)
 	}
-	if retry != nil {
-		request.Retry = retry
-	}
-
-	created, err := client.CreateAutomationJob(cmd.Context(), request)
-	if err != nil {
-		return err
-	}
-	return writeCommandOutput(cmd, automationJobBundle(created))
 }
 
 func (input *automationJobCreateInput) schedule(cmd *cobra.Command) (automationpkg.ScheduleSpec, error) {

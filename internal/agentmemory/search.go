@@ -1,14 +1,17 @@
 package agentmemory
 
 import (
+	"context"
 	"errors"
+	"log/slog"
 	"path/filepath"
-	"slices"
+
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/compozy/compozy/internal/redact"
+	"github.com/compozy/compozy/internal/store/searchdb"
 )
 
 type SearchResult struct {
@@ -20,54 +23,142 @@ type SearchResult struct {
 	Score     float64 `json:"score"`
 }
 
-func (s *Store) Search(key Key, query string) ([]SearchResult, error) {
-	defer s.lock(key)()
-	dir, err := s.directory(key)
-	if err != nil {
-		return nil, err
+type IndexProvider func() *searchdb.Store
+
+func (s *Store) currentIndex() *searchdb.Store {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.index == nil {
+		return nil
 	}
-	terms := strings.Fields(strings.ToLower(query))
-	results := make([]SearchResult, 0)
-	if len(terms) == 0 {
-		return results, nil
-	}
-	for _, file := range []string{"MEMORY.md", "archive.md"} {
+	return s.index()
+}
+
+func memoryNotes(dir string) ([]searchdb.MemoryNote, error) {
+	var notes []searchdb.MemoryNote
+	seen := map[string]bool{}
+	for _, file := range []string{activeFile, archiveFile} {
 		content, err := readFile(filepath.Join(dir, file))
 		if err != nil {
 			return nil, err
 		}
-		for i, line := range lines(redact.String(content)) {
-			text := strings.ToLower(line)
-			matched := 0
-			for _, term := range terms {
-				if strings.Contains(text, term) {
-					matched++
-				}
+		for i, line := range lines(content) {
+			text := redact.String(line)
+			id := digest(text)
+			if seen[id] || strings.TrimSpace(text) == "" {
+				continue
 			}
-			if matched > 0 {
-				results = append(
-					results,
-					SearchResult{
-						Source: "memory",
-						File:   file,
-						Line:   i + 1,
-						Text:   line,
-						Score:  float64(matched) / float64(len(terms)),
-					},
-				)
-			}
+			seen[id] = true
+			notes = append(
+				notes,
+				searchdb.MemoryNote{
+					Digest:   id,
+					Line:     i + 1,
+					Text:     text,
+					Rule:     IsRule(line),
+					Archived: file == archiveFile,
+				},
+			)
 		}
 	}
-	slices.SortStableFunc(results, func(a, b SearchResult) int {
-		if a.Score > b.Score {
-			return -1
+	return notes, nil
+}
+
+func (s *Store) refreshIndex(key Key, dir string) {
+	index := s.currentIndex()
+	if index == nil {
+		return
+	}
+	notes, err := memoryNotes(dir)
+	if err == nil {
+		_, err = index.SyncMemory(context.Background(), searchdb.MemoryScope(key), notes)
+	}
+	if err != nil {
+		slog.Warn("agent memory index needs a rebuild", "profile_id", key.ProfileID)
+	}
+}
+
+// SearchReady reports whether the index matches the current notes and archive.
+func (s *Store) SearchReady(ctx context.Context, key Key) bool {
+	defer s.lock(key)()
+	index := s.currentIndex()
+	if index == nil {
+		return false
+	}
+	dir, err := s.directory(key)
+	if err != nil {
+		return false
+	}
+	notes, err := memoryNotes(dir)
+	if err != nil {
+		return false
+	}
+	ready, err := index.MemoryReady(ctx, searchdb.MemoryScope(key), notes)
+	return err == nil && ready
+}
+
+func (s *Store) Search(key Key, query string) ([]SearchResult, error) {
+	defer s.lock(key)()
+	dir, err := s.prepare(key)
+	if err != nil {
+		return nil, err
+	}
+	notes, err := memoryNotes(dir)
+	if err != nil {
+		return nil, err
+	}
+	index := s.currentIndex()
+	found, err := index.FindMemory(context.Background(), searchdb.MemoryScope(key), notes, query, false, nil)
+	if err != nil {
+		return nil, err
+	}
+	results := make([]SearchResult, 0, len(found))
+	for _, note := range found {
+		file := activeFile
+		if note.Archived {
+			file = archiveFile
 		}
-		if a.Score < b.Score {
-			return 1
-		}
-		return 0
-	})
+		results = append(
+			results,
+			SearchResult{Source: "memory", File: file, Line: note.Line, Text: note.Text, Score: note.Score},
+		)
+	}
 	return results, nil
+}
+
+// Recall excludes startup notes and never sends archived text or rules to the model.
+func (s *Store) Recall(ctx context.Context, key Key, query, startup string, now time.Time) (string, error) {
+	defer s.lock(key)()
+	dir, err := s.prepare(key)
+	if err != nil {
+		return "", err
+	}
+	index := s.currentIndex()
+	if index == nil {
+		return "", nil
+	}
+	notes, err := memoryNotes(dir)
+	if err != nil {
+		return "", err
+	}
+	excluded := map[string]bool{}
+	for _, line := range lines(startup) {
+		excluded[digest(line)] = true
+	}
+	for _, note := range notes {
+		if expiredNote(note.Text, now) {
+			excluded[note.Digest] = true
+		}
+	}
+	found, err := index.FindMemory(ctx, searchdb.MemoryScope(key), notes, query, true, excluded)
+	if err != nil {
+		return "", err
+	}
+	result := make([]string, 0, len(found))
+	for _, note := range found {
+		result = append(result, note.Text)
+	}
+	return strings.Join(result, "\n"), nil
 }
 
 // Replace rewrites every matching line.

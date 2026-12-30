@@ -1,3 +1,4 @@
+import type { HeldAction, HeldActionsApi } from "./held-actions";
 import type {
   ClarificationAnswerRequest,
   InteractionAnswerResult,
@@ -28,6 +29,7 @@ export const CONNECTING_COMPUTER_STATUS = "connecting";
  * phone cannot reach it. The queue then hides its items.
  */
 export interface NeedsYouComputer extends NeedsYouComputerInput {
+  held?: ReadonlyMap<string, HeldAction>;
   /**
    * The permission requests as the session transcript holds them, by `needsYouItemKey`: two
    * sessions can use the same request ID. They carry the exact command or file change, which
@@ -40,6 +42,7 @@ export interface NeedsYouComputer extends NeedsYouComputerInput {
 
 /** One request read by ID, for a card that opens after the request left the queue. */
 export interface RequestRecord {
+  held?: HeldAction;
   /** `kind` tells a question from a permission request. */
   read: InteractionRead & { readonly kind: string };
   /** Empty while the phone does not know the name. */
@@ -62,6 +65,7 @@ export type QuestionAnswerBody = ClarificationAnswerRequest;
 
 /** Pending permission requests and agent questions (US-017 to US-019). Calls reject with `ComputerApiError`. */
 export interface NeedsYouApi {
+  held?: HeldActionsApi;
   canAnswerSet?(computerId: string): boolean;
   /**
    * Every computer the phone can use, with its pending requests. Request details that the computer

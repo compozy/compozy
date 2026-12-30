@@ -11,6 +11,18 @@ type TurnPayload struct {
 	UserMessage string `json:"user_message,omitempty"`
 }
 
+type TurnDeliveryCheckedPayload struct {
+	TurnPayload
+	OriginSessionID string `json:"origin_session_id"`
+	RequestID       string `json:"request_id"`
+	DeliveryState   string `json:"delivery_state"`
+}
+
+func (p TurnDeliveryCheckedPayload) cloneForAsync() TurnDeliveryCheckedPayload {
+	p.TurnPayload = cloneTurnPayload(p.TurnPayload)
+	return p
+}
+
 // TurnStartPayload is delivered at turn start.
 type TurnStartPayload = TurnPayload
 

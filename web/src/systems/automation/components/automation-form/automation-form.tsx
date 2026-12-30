@@ -31,6 +31,7 @@ export interface AutomationFormProps {
   agentsError?: string | null;
   agentsLoading?: boolean;
   draft: AutomationFormDraft;
+  suggestionID?: string;
   isPending: boolean;
   lockedLoop?: string;
   mode: "create" | "edit";
@@ -96,6 +97,7 @@ export function AutomationForm(props: AutomationFormProps) {
             draft={draft}
             mode={mode}
             now={form.now}
+            suggestionID={props.suggestionID}
             sentence={form.sentence}
             timeZone={form.effectiveTimeZone}
           />
@@ -143,7 +145,7 @@ function AutomationFormFields({
   const { draft, mode } = formProps;
   const hasComputerStep = useAutomationComputerStep();
   const hasConditions = draft.start !== "schedule";
-  const showWhere = hasComputerStep && draft.start === "schedule";
+  const showWhere = !formProps.suggestionID && hasComputerStep && draft.start === "schedule";
   return (
     <>
       <AutomationNameSection error={nameError} name={draft.name} onName={form.onName} />
@@ -156,7 +158,13 @@ function AutomationFormFields({
           timeZone={form.timeZone}
         />
       ) : null}
-      <StartsSection draft={draft} form={form} mode={mode} number={showWhere ? 3 : 2} />
+      <StartsSection
+        routine={Boolean(formProps.suggestionID)}
+        draft={draft}
+        form={form}
+        mode={mode}
+        number={showWhere ? 3 : 2}
+      />
       {hasConditions ? <OnlyIfSection conditions={draft.conditions} form={form} /> : null}
       <DoesSection
         agents={formProps.agents ?? EMPTY_AGENTS}
@@ -165,7 +173,7 @@ function AutomationFormFields({
         draft={draft}
         form={form}
         lockedLoop={formProps.lockedLoop}
-        mode={mode}
+        mode={formProps.suggestionID ? "edit" : mode}
         number={hasConditions || showWhere ? 4 : 3}
       />
       <AutomationOptions

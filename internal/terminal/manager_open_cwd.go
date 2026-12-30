@@ -11,8 +11,7 @@ import (
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
-// resolveOpenWorkspace returns the launch cwd, the canonical workspace ID, and the
-// usage release of a requested worktree (nil without one).
+// resolveOpenWorkspace returns the launch cwd, workspace ID, active roots and optional worktree release.
 func (m *Service) resolveOpenWorkspace(
 	ctx context.Context,
 	workspaceID string,
@@ -21,16 +20,16 @@ func (m *Service) resolveOpenWorkspace(
 	profileID string,
 	actor *Actor,
 	additionalRoots ...string,
-) (string, string, func(), error) {
+) (string, string, []string, func(), error) {
 	if strings.TrimSpace(workspaceID) == "" {
-		return "", "", nil, &Error{
+		return "", "", nil, nil, &Error{
 			Code: ErrorCodeRequiresWorkspace, Message: "terminal operations require a workspace",
 			Err: ErrRequiresWorkspace,
 		}
 	}
 	if m.workspaces == nil {
 		if worktreeRef != "" {
-			return "", "", nil, errors.Join(
+			return "", "", nil, nil, errors.Join(
 				ErrUnsupported,
 				errors.New("terminal: worktree terminals require a workspace resolver"),
 			)
@@ -39,11 +38,11 @@ func (m *Service) resolveOpenWorkspace(
 			cwd = "."
 		}
 		resolved, err := filepath.Abs(cwd)
-		return resolved, workspaceID, nil, err
+		return resolved, workspaceID, nil, nil, err
 	}
 	resolved, err := m.resolveWorkspace(ctx, workspaceID, profileID)
 	if errors.Is(err, workspacepkg.ErrWorkspaceRootMissing) {
-		return "", "", nil, &Error{
+		return "", "", nil, nil, &Error{
 			Code: ErrorCodeInvalidCwd,
 			Message: "this project's folder no longer exists; restore the folder or update the project location " +
 				"before opening a terminal",
@@ -51,18 +50,18 @@ func (m *Service) resolveOpenWorkspace(
 		}
 	}
 	if err != nil {
-		return "", "", nil, fmt.Errorf("terminal: resolve workspace %q: %w", workspaceID, err)
+		return "", "", nil, nil, fmt.Errorf("terminal: resolve workspace %q: %w", workspaceID, err)
 	}
 	canonicalID := strings.TrimSpace(resolved.ID)
 	if canonicalID == "" && resolved.Scope != workspacepkg.ScopeUser {
-		return "", "", nil, errors.New("terminal: resolved workspace registration is required")
+		return "", "", nil, nil, errors.New("terminal: resolved workspace registration is required")
 	}
 	resolved.AdditionalDirs = append(resolved.AdditionalDirs, additionalRoots...)
 	var releaseWorktree func()
 	if worktreeRef != "" {
 		releaseWorktree, err = m.applyWorktreeRoot(ctx, &resolved, canonicalID, profileID, worktreeRef)
 		if err != nil {
-			return "", "", nil, err
+			return "", "", nil, nil, err
 		}
 	}
 	validCwd, err := m.resolveLaunchCwd(ctx, &resolved, canonicalID, worktreeRef, cwd, actor)
@@ -70,9 +69,10 @@ func (m *Service) resolveOpenWorkspace(
 		if releaseWorktree != nil {
 			releaseWorktree()
 		}
-		return "", "", nil, err
+		return "", "", nil, nil, err
 	}
-	return validCwd, canonicalID, releaseWorktree, nil
+	roots := append([]string{resolved.RootDir}, resolved.AdditionalDirs...)
+	return validCwd, canonicalID, roots, releaseWorktree, nil
 }
 
 func (m *Service) resolveLaunchCwd(
@@ -182,7 +182,7 @@ func pathWithin(root, path string) bool {
 
 // CredentialCwd resolves an approval destination without retaining worktree usage.
 func (m *Service) CredentialCwd(ctx context.Context, workspace, worktree, cwd string, actor Actor) (string, error) {
-	path, _, release, err := m.resolveOpenWorkspace(
+	path, _, _, release, err := m.resolveOpenWorkspace(
 		ctx,
 		workspace,
 		strings.TrimSpace(worktree),

@@ -3,6 +3,7 @@ package session
 import (
 	"cmp"
 	"context"
+	"errors"
 	"log/slog"
 	"strings"
 	"sync"
@@ -369,8 +370,9 @@ func (m *Manager) requeueRefusedWakes(session *Session, target string, head queu
 		return
 	}
 	for _, entry := range append([]queuedInput{head}, head.batch...) {
+		kind := queuedSyntheticKind(entry.syntheticPrompt)
 		if entry.sessionGeneration != generation || !wakeWaitsForProviderReset(entry.syntheticPrompt) ||
-			queuedSyntheticKind(entry.syntheticPrompt) == subagentWakeKind ||
+			kind == subagentWakeKind || kind == acp.PromptSyntheticKindAutomationAct ||
 			strings.HasPrefix(entry.messageID, pickMessagePrefix) {
 			continue
 		}
@@ -383,6 +385,19 @@ func (m *Manager) requeueRefusedWakes(session *Session, target string, head queu
 }
 
 func (m *Manager) requeueRefusedWake(ctx context.Context, target string, entry queuedInput) error {
+	if queuedSyntheticKind(entry.syntheticPrompt) == approvalResultKind {
+		repo, ok := m.inputQueueStore.(interface {
+			RetryRefusedApprovalWake(context.Context, string, string, string) (bool, error)
+		})
+		if !ok {
+			return errors.New("session: approval wake store is unavailable")
+		}
+		changed, err := repo.RetryRefusedApprovalWake(ctx, target, entry.messageID, entry.id)
+		if changed {
+			m.NotifyApprovalWake()
+		}
+		return err
+	}
 	turnID, err := m.newPromptTurnID()
 	if err != nil {
 		return err

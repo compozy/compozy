@@ -97,6 +97,9 @@ func (g *SessionRepo) UpdateSessionState(ctx context.Context, update store.Sessi
 					recordCaseAttentionChange(ctx, tx, update.ID, updatedAt)
 				}
 			}
+			if execErr == nil && update.State == globalDBSessionStateStopped {
+				return settleEndedProviderApprovals(ctx, sqlcgen.New(tx), update.ID, updatedAt)
+			}
 			return execErr
 		},
 	)

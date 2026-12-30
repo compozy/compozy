@@ -423,6 +423,7 @@ func TestShouldValidateDescriptorAndRefBranches(t *testing.T) {
 			}
 			for _, metadata := range []*ToolExecutionMetadata{nil, {RemoteScope: remoteproto.ScopeTerminal},
 				NewToolExecutionMetadata(true, ErrorCodeInvalidRequest, 4096),
+				{Editable: []EditableField{{Path: "/memo", Label: "Memo", Kind: "text"}}, IdempotencyKey: "/request_id"},
 				NewToolExecutionMetadata(false, "", 0, &ResultViews{Compact: ResultViewContract{Schema: json.RawMessage(`{"type":"object","additionalProperties":false}`)}, Full: ResultViewContract{Schema: json.RawMessage(`{"type":"object"}`)}})} {
 				descriptor := validDescriptor()
 				descriptor.ToolExecutionMetadata = metadata
@@ -434,6 +435,11 @@ func TestShouldValidateDescriptorAndRefBranches(t *testing.T) {
 				var object map[string]json.RawMessage
 				if err := json.Unmarshal(wire, &object); err != nil {
 					t.Fatal(err)
+				}
+				_, hasEditable := object["editable"]
+				_, hasKey := object["idempotency_key"]
+				if hasEditable != (len(want.Editable) > 0) || hasKey != (want.IdempotencyKey != "") {
+					t.Fatalf("top-level approval fields: %s", wire)
 				}
 				_, hasViews := object["output_views"]
 				if hasViews != (want.OutputViews != nil) {
@@ -461,6 +467,12 @@ func TestShouldValidateDescriptorAndRefBranches(t *testing.T) {
 					t.Fatal(decoded.ExecutionMetadata())
 				}
 				safe := descriptor.ExecutionMetadata()
+				if len(safe.Editable) > 0 {
+					safe.Editable[0].Label = "changed"
+					if !reflect.DeepEqual(descriptor.ExecutionMetadata(), want) {
+						t.Fatal("accessor leaked editable fields")
+					}
+				}
 				safeViews := descriptor.ResultViews()
 				coldViews := cold.ResultViews()
 				if safe.OutputViews != nil {
@@ -480,6 +492,10 @@ func TestShouldValidateDescriptorAndRefBranches(t *testing.T) {
 						copied.RemoteScope = ""
 						copied.InputErrorCode = "changed"
 						copied.Idempotent = false
+						copied.IdempotencyKey = "/other"
+						if len(copied.Editable) > 0 {
+							copied.Editable[0].Label = "changed"
+						}
 						if copied.OutputViews != nil {
 							copied.OutputViews.Full.Schema[0] = '!'
 						}

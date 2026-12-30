@@ -4,8 +4,8 @@ area: ET
 title: Set, remember, and revoke native-tool approval decisions
 persona: Théo
 journey: J-answer-agent-requests
-expected: Allow-always and reject-always decisions survive daemon restart only for the exact workspace, agent, tool, and input digest; explicit agent-wide and tool-wide decisions set through Web, CLI, HTTP, UDS, and native tools survive restart without an input digest; every surface lists the same rows; revocation removes each decision everywhere and wider allows never exceed the configured tool-policy ceiling.
-entry_points: Native-tool permission prompt; Web Settings / General; compozy tool approvals set/list/revoke; PUT/GET/DELETE /api/tool-approval-grants; compozy__tool_approvals_set/list/revoke
+expected: Allow-always and reject-always decisions survive daemon restart only for the exact workspace, agent, tool, and input digest; explicit agent-wide and tool-wide decisions set through Web, CLI, HTTP, UDS, and native tools survive restart without an input digest; every surface lists the same rows; revocation removes each decision everywhere and wider allows never exceed the configured tool-policy ceiling. Always ask can override a remembered allow. A held approval executes the stored version once after a fresh policy check.
+entry_points: Native-tool permission prompt; Web Settings / General; compozy tool approvals set/list/revoke; PUT/GET/DELETE /api/tool-approval-grants; compozy__tool_approvals_set/list/revoke; compozy approvals; compozy agent instance decisions; approval and operation native tools
 qa_status: untested
 bug_ids:
 fix_status:
@@ -210,3 +210,65 @@ QA impact 2026-12-24: `compozy tool approvals set` and `revoke` from the shell o
 rule of the native tools. Below `approve-all` the daemon answers 403 `approval_self_denied`, the grant list does not
 change, and `compozy__tool_approvals_set` asks the operator. An `approve-all` session that is not always-on can still
 set and revoke. An always-on lineage still gets `tool_approval_grants_denied` at every level.
+
+## Compare one-time and remembered permissions
+
+Use an on-demand session at Approve reads in a disposable workspace.
+
+1. Call `compozy__tool_approvals_revoke` for a nonexistent grant. Verify that the dock omits Always allow.
+2. Allow the request once. Check the error and verify that the grant list stays empty.
+3. Call `compozy__monitor_cancel` for a nonexistent monitor. Choose Always allow.
+4. Check the error and verify one grant for the exact monitor input. Revoke it in Settings.
+
+## Compare a held action with a remembered grant
+
+Use a disposable workspace named `site` and an always-on agent named `assistant`.
+Configure a hosted mail tool with a declared output schema and a test account. Record the initial grant list.
+
+1. Request two identical sends together at Accept edits. Expect one `awaiting_approval` ID and one expiry.
+2. Change the recipient in another request. Expect another ID. Check zero deliveries and no completed send.
+3. Compare `compozy__approval_list` with `compozy approvals list --agent assistant --workspace site -o json` for the requesting session.
+4. Cancel the second ID with `compozy__approval_cancel`. Verify cancellation without a denial or delivery.
+5. Approve the first ID once. Check one delivery, one result wake and an unchanged grant list after restart.
+6. Submit a second decision for the same ID. Expect `approval_terminal` with the winning state.
+7. Repeat with a field outside the declared edit list. Expect `approval_edit_not_allowed` and an unchanged pending action.
+8. Compare `compozy__agent_instance_decisions` with `compozy agent instance decisions assistant --workspace site --since 24h`.
+9. Check the actor, reason and redacted summary. Verify delivery separately in the destination account.
+
+### Recheck policy before execution
+
+Use a fresh request for each case. Inspect the final receipt, destination count and requesting session after restart.
+
+| Change while pending | Expected result |
+| --- | --- |
+| Add a deny rule or select Deny all | The action does not run. The agent receives the refusal. |
+| Change Auto-review to Accept edits | The pending approval remains usable. |
+| Pause the agent | The result waits for resume. No duplicate delivery occurs. |
+| Archive the agent | The request is canceled. No delivery occurs. |
+| Rotate the main session | The new main receives the result once. |
+
+Add an Always ask rule for a permitted tool below Full access. Inspect `compozy__agent_instance_always_ask`.
+Confirm that the rule requires a decision despite the remembered permission. Remove the rule and confirm the original permission still applies.
+Repeat with a remembered rejection at Full access. Expect refusal.
+Compare a secret-bearing request and a request without an always-on agent. Both retain the live wait.
+
+### Limit decisions to the correct actor
+
+1. Ask the requesting agent to approve and reject its own hold through `compozy__session_approve`. Both attempts must fail.
+2. Start a direct child in the same profile and workspace. Choose an action the main can run without review.
+3. Have the current main use the child's `approval_id` and `allow-once`. Check one execution.
+4. Repeat with `reject-once`. Check zero executions. Neither decision creates a permanent grant.
+5. Repeat when the main also needs review. Both decisions must fail. Check that the request stays pending.
+6. Try an adopted session, a sibling and another profile. Check that none can decide or cancel the child's hold.
+7. Cancel a direct child's pending request from the main. Verify that cancellation does not record an operator rejection.
+
+### Require proof for an agent resolution
+
+Use the [uncertain email case](ET-web-session-permission-dock.md#resolve-an-uncertain-send-once).
+Keep the operator answer pending. Attempt an identical send. Expect `operation_uncertain` and no second delivery.
+
+1. Read the operation with `compozy__operation_list`. Ask the agent to report delivery without a destination read.
+2. Expect `operation_proof_required`. Repeat with an older message, another account and a different recipient.
+3. Confirm that partial matches from separate messages cannot prove delivery.
+4. Read the exact receipt from the original account in the resolving session. Use `compozy__operation_resolve` with `sent:true`.
+5. Check that the linked request closes without another send. Only the operator can record `sent:false`.

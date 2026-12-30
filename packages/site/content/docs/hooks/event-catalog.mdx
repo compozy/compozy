@@ -240,24 +240,29 @@ These payloads carry ids, digests, and redacted actor data. They never contain t
 
 ### Always-on agents
 
-| Event                            | Sync       | Payload                | Patch                           | Fires when                                                                |
-| -------------------------------- | ---------- | ---------------------- | ------------------------------- | ------------------------------------------------------------------------- |
-| `agent.instance.created`         | async only | `AgentInstancePayload` | `AgentInstanceObservationPatch` | After an always-on agent gets its main session.                           |
-| `agent.instance.adopted`         | async only | `AgentInstancePayload` | `AgentInstanceObservationPatch` | After an existing session becomes the main session of an always-on agent. |
-| `agent.instance.paused`          | async only | `AgentInstancePayload` | `AgentInstanceObservationPatch` | After an always-on agent is paused.                                       |
-| `agent.instance.resumed`         | async only | `AgentInstancePayload` | `AgentInstanceObservationPatch` | After a paused always-on agent resumes.                                   |
-| `agent.instance.archived`        | async only | `AgentInstancePayload` | `AgentInstanceObservationPatch` | After an always-on agent is archived.                                     |
-| `agent.instance.proposal.picked` | async only | `AgentInstancePayload` | `AgentInstanceObservationPatch` | After a person picks a proposal from a check-in report.                   |
+| Event                              | Sync       | Payload                | Patch                           | Fires when                                                                |
+| ---------------------------------- | ---------- | ---------------------- | ------------------------------- | ------------------------------------------------------------------------- |
+| `agent.instance.created`           | async only | `AgentInstancePayload` | `AgentInstanceObservationPatch` | After an always-on agent gets its main session.                           |
+| `agent.instance.adopted`           | async only | `AgentInstancePayload` | `AgentInstanceObservationPatch` | After an existing session becomes the main session of an always-on agent. |
+| `agent.instance.paused`            | async only | `AgentInstancePayload` | `AgentInstanceObservationPatch` | After an always-on agent is paused.                                       |
+| `agent.instance.resumed`           | async only | `AgentInstancePayload` | `AgentInstanceObservationPatch` | After a paused always-on agent resumes.                                   |
+| `agent.instance.archived`          | async only | `AgentInstancePayload` | `AgentInstanceObservationPatch` | After an always-on agent is archived.                                     |
+| `agent.instance.proposal.picked`   | async only | `AgentInstancePayload` | `AgentInstanceObservationPatch` | After a person picks a proposal from a check-in report.                   |
+| `agent.instance.follow_up.changed` | async only | `AgentInstancePayload` | `AgentInstanceObservationPatch` | When a follow-up changes state.                                           |
+| `agent.instance.content.held`      | async only | `AgentInstancePayload` | `AgentInstanceObservationPatch` | When the daemon holds suspicious content for an always-on agent.          |
+
+Use `follow_up_id` to identify the follow-up. For held content, use `content_id` and `reason`. The event excludes the suspicious text.
 
 ## Turn And Message Events
 
-| Event           | Sync       | Payload               | Patch               | Fires when                        |
-| --------------- | ---------- | --------------------- | ------------------- | --------------------------------- |
-| `turn.start`    | yes        | `TurnStartPayload`    | `TurnStartPatch`    | When an agent turn starts.        |
-| `turn.end`      | yes        | `TurnEndPayload`      | `TurnEndPatch`      | When an agent turn ends.          |
-| `message.start` | yes        | `MessageStartPayload` | `MessageStartPatch` | When a streamed message begins.   |
-| `message.delta` | async only | `MessageDeltaPayload` | `MessageDeltaPatch` | For streaming message deltas.     |
-| `message.end`   | yes        | `MessageEndPayload`   | `MessageEndPatch`   | When a streamed message finishes. |
+| Event                   | Sync       | Payload                      | Patch                             | Fires when                                                 |
+| ----------------------- | ---------- | ---------------------------- | --------------------------------- | ---------------------------------------------------------- |
+| `turn.start`            | yes        | `TurnStartPayload`           | `TurnStartPatch`                  | When an agent turn starts.                                 |
+| `turn.delivery_checked` | async only | `TurnDeliveryCheckedPayload` | `AuthoredContextObservationPatch` | After the daemon records the delivery check for a request. |
+| `turn.end`              | yes        | `TurnEndPayload`             | `TurnEndPatch`                    | When an agent turn ends.                                   |
+| `message.start`         | yes        | `MessageStartPayload`        | `MessageStartPatch`               | When a streamed message begins.                            |
+| `message.delta`         | async only | `MessageDeltaPayload`        | `MessageDeltaPatch`               | For streaming message deltas.                              |
+| `message.end`           | yes        | `MessageEndPayload`          | `MessageEndPatch`                 | When a streamed message finishes.                          |
 
 Turn patches can set `labels` and include the common deny fields. A turn deny stops the hook chain;
 the current turn events do not return a user-visible denial error. Message patches can replace
@@ -291,16 +296,34 @@ fields on post events stop the hook chain but do not undo an already completed t
 
 ## Permission Events
 
-| Event                 | Sync       | Payload                     | Patch                     | Fires when                             |
-| --------------------- | ---------- | --------------------------- | ------------------------- | -------------------------------------- |
-| `permission.request`  | yes        | `PermissionRequestPayload`  | `PermissionRequestPatch`  | Before a permission decision resolves. |
-| `permission.resolved` | async only | `PermissionResolvedPayload` | `PermissionResolvedPatch` | After a permission decision resolves.  |
-| `permission.denied`   | async only | `PermissionDeniedPayload`   | `PermissionDeniedPatch`   | After a permission denial resolves.    |
+| Event                 | Sync       | Payload                      | Patch                      | Fires when                                                                               |
+| --------------------- | ---------- | ---------------------------- | -------------------------- | ---------------------------------------------------------------------------------------- |
+| `permission.request`  | yes        | `PermissionRequestPayload`   | `PermissionRequestPatch`   | Before a permission decision resolves.                                                   |
+| `approval.held`       | async only | `ApprovalObservationPayload` | `ApprovalObservationPatch` | When the daemon stores a new held action.                                                |
+| `approval.executed`   | async only | `ApprovalObservationPayload` | `ApprovalObservationPatch` | After the daemon stores the result of an approved call.                                  |
+| `operation.uncertain` | async only | `OperationUncertainPayload`  | `OperationUncertainPatch`  | The daemon cannot confirm an external action. The event excludes arguments and receipts. |
+| `permission.reviewed` | async only | `PermissionReviewedPayload`  | `PermissionReviewedPatch`  | After the daemon records the review. The event omits tool arguments.                     |
+| `permission.resolved` | async only | `PermissionResolvedPayload`  | `PermissionResolvedPatch`  | After a permission decision resolves.                                                    |
+| `permission.denied`   | async only | `PermissionDeniedPayload`    | `PermissionDeniedPatch`    | After a permission denial resolves.                                                      |
 
 `permission.request` patches can set `decision`, `decision_class`, and `reason`, or deny the
 request. CompozyOS rejects escalation patches that try to turn a blocked, denied, or rejected decision
 into an allow decision; those hook runs are recorded as `rejected`. Request and resolved payloads
 include `tool_input`; denied payloads omit it so rejected input is not exposed to async hooks.
+
+### Track an approval
+
+Run `compozy hooks events -o json` to list available events. These hooks only observe the outcome.
+
+- `permission.reviewed` identifies the decision with `decision_id` and reports `verdict` and `reason`.
+- `approval.held` means the action awaits a decision. At this point, the daemon does not call the tool or emit `tool.post_call`.
+- Match `approval.executed` to the request by `approval_id`. Read `execution_status` to determine the execution outcome.
+- For an unknown result, use `operation_id` from `operation.uncertain`. When present, `read_tool` identifies a tool that can check the external state.
+- `turn.delivery_checked` identifies the request with `request_id` and reports `delivery_state`.
+
+Synchronous `permission.request` and `tool.pre_call` hooks can still deny the action.
+If a hook changes the arguments after approval, the daemon stops the call.
+See [session permissions](/docs/sessions/permissions).
 
 ## Context Events (experimental)
 

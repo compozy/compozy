@@ -165,6 +165,7 @@ function SessionRuntimeExtensions({
     rewindBlocked,
     sessionRunning,
     profileName,
+    sessionInstanceId,
     sessionArchived,
     sessionResolved,
     transcript,
@@ -204,6 +205,7 @@ function SessionRuntimeExtensions({
         rewindBlocked={rewindBlocked}
         sessionRunning={sessionRunning}
         sessionProfileName={profileName}
+        sessionInstanceId={sessionInstanceId}
         sessionArchived={sessionArchived}
         sessionResolved={sessionResolved}
         sessionId={sessionId}

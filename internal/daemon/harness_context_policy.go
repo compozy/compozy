@@ -68,10 +68,5 @@ func (r *HarnessContextResolver) resolveDetachedRunMode(
 }
 
 func inputOnlyHarnessRole(role string) bool {
-	switch role {
-	case session.SpawnRoleAutoTitle:
-		return true
-	default:
-		return false
-	}
+	return session.IsInternalSpawnRole(role)
 }

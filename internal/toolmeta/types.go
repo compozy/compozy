@@ -23,8 +23,9 @@ type Entry struct {
 	Preview      string
 }
 
-// DescriptorMetadata is the narrow presentation-only view implemented by tool registries.
+// DescriptorMetadata contains presentation hints and the read-only flag for delivery evidence.
 type DescriptorMetadata struct {
+	ReadOnly     bool `json:"-"`
 	ID           string
 	DisplayTitle string
 	FriendlyVerb string
@@ -67,7 +68,7 @@ func validatePresentationText(field string, value string) error {
 	return nil
 }
 
-// DescriptorLookup resolves optional extension or MCP presentation metadata within one workspace.
+// DescriptorLookup resolves registry metadata within one workspace.
 type DescriptorLookup interface {
 	LookupToolMetadata(workspaceID string, toolID string) (DescriptorMetadata, bool)
 }

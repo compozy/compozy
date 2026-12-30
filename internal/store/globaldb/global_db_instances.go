@@ -144,13 +144,15 @@ func instanceFromRow(row sqlcgen.AgentInstance) (agentinstance.Instance, error) 
 		MainSessionID:     row.MainSessionID.String,
 		GrantCeiling:      row.GrantCeiling,
 		PermissionCeiling: row.PermissionCeiling, CreatorLimits: row.CreatorLimits,
-		ChecksEnabled:    row.ChecksEnabled != 0,
-		SkillAutoApprove: row.SkillAutoApprove != 0,
-		Depth:            int(row.Depth),
-		CreatedByKind:    row.CreatedByKind,
-		CreatedByID:      row.CreatedByID,
-		CreatedAt:        created,
-		UpdatedAt:        updated,
+		ChecksEnabled:     row.ChecksEnabled != 0,
+		SkillAutoApprove:  row.SkillAutoApprove != 0,
+		FollowUpsEnabled:  row.FollowUpsEnabled != 0,
+		AutoMemoryEnabled: row.AutoMemoryEnabled != 0,
+		Depth:             int(row.Depth),
+		CreatedByKind:     row.CreatedByKind,
+		CreatedByID:       row.CreatedByID,
+		CreatedAt:         created,
+		UpdatedAt:         updated,
 	}
 	result.PermissionCeiling, err = instanceCeilingIntent(row.PermissionCeiling, result.Depth)
 	if err != nil {

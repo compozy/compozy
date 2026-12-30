@@ -103,3 +103,70 @@ func TestAgentInstanceBudgetCLI(t *testing.T) {
 		})
 	}
 }
+
+func TestAgentInstanceMonthlyBudgetCLI(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name           string
+		args           []string
+		path, fragment string
+	}{
+		{"Should replace monthly limits for an agent", []string{"triage", "--global", "--monthly-usd", "20"}, "/api/agent-instances/ainst-test", "at least $12.4 estimated USD"},
+		{"Should resume all agents in a profile", []string{"resume", "--all-agents"}, "/api/agent-instances/monthly-budget/resume", "Autonomous work resumed"},
+		{"Should refuse mixed limits", []string{"ainst-test", "--usd", "3", "--monthly-usd", "20"}, "", "separate commands"},
+		{"Should refuse a negative limit", []string{"ainst-test", "--monthly-tokens", "-1"}, "", "nonnegative"},
+		{"Should refuse a nonfinite limit before workspace discovery", []string{"triage", "--monthly-usd", "NaN"}, "", "finite and nonnegative"},
+		{"Should refuse mixed limits even with an explicit zero", []string{"triage", "--clear", "--monthly-tokens", "0"}, "", "separate commands"},
+		{"Should refuse a global resume with an agent name", []string{"ainst-test", "--all-agents"}, "", "budget resume"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			mutated := false
+			client := &daemonClient{
+				target: LocalClientTarget("/tmp/compozy.sock"),
+				httpClient: &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+					res := httptest.NewRecorder()
+					res.Header().Set("Content-Type", "application/json")
+					switch r.URL.Path {
+					case "/api/profiles":
+						res.Body.WriteString(`[{"name":"default","state":"active"}]`)
+					case "/api/agent-instances":
+						res.Body.WriteString(`{"instances":[{"id":"ainst-test","agent_name":"triage"}]}`)
+					case tc.path:
+						mutated = true
+						switch r.Method {
+						case http.MethodPatch:
+							var change contract.AgentInstanceUpdateRequest
+							if err := json.NewDecoder(r.Body).
+								Decode(&change); err != nil || change.DailyBudget != nil || change.MonthlyBudget == nil || change.MonthlyBudget.USD != 20 ||
+								change.MonthlyBudget.Tokens != 0 {
+								t.Fatalf("monthly change %+v %v", change, err)
+							}
+							res.Body.WriteString(
+								`{"instance":{"id":"ainst-test","monthly_budget":{"usd":20,"month":"2027-01","used_usd":12.4,"has_unpriced_usage":true}}}`,
+							)
+						case http.MethodPost:
+							res.Body.WriteString(
+								`{"global_monthly_budget":{"usd":100,"month":"2027-01","resumed":true}}`,
+							)
+						default:
+							t.Fatalf("unexpected %s", r.Method)
+						}
+					default:
+						t.Fatalf("unexpected %s %s", r.Method, r.URL.Path)
+					}
+					return res.Result(), nil
+				})},
+			}
+			args := append([]string{"agent", "instance", "budget"}, tc.args...)
+			out, _, err := executeRootCommand(t, newWorkspaceTestDeps(t, client), args...)
+			if tc.path == "" {
+				if err == nil || mutated || !strings.Contains(err.Error(), tc.fragment) {
+					t.Fatalf("invalid monthly request err=%v changed=%t", err, mutated)
+				}
+			} else if err != nil || !mutated || !strings.Contains(out, tc.fragment) {
+				t.Fatalf("monthly output %q err=%v", out, err)
+			}
+		})
+	}
+}

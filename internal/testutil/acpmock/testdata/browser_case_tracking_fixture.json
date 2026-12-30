@@ -38,7 +38,7 @@
                     "steps": [
                         {
                             "kind": "assistant",
-                            "text": "{\"proposals\":[{\"title\":\"Investigate checkout\",\"body\":\"Review the alert\",\"item_keys\":[\"source:incoming:CHECKOUT-1\"]}]}"
+                            "text": "{\"proposals\":[{\"title\":\"Investigate checkout\",\"body\":\"Review the alert\",\"item_keys\":[\"source:incoming:CHECKOUT-1\"],\"kind\":\"source/incoming\",\"fact\":\"Checkout fails\",\"action\":\"Investigate checkout\",\"next_step\":\"act\"}]}"
                         }
                     ]
                 },
@@ -176,7 +176,7 @@
                     "steps": [
                         {
                             "kind": "assistant",
-                            "text": "{\"proposals\":[{\"title\":\"Change checkout config\",\"body\":\"Review the alert\",\"item_keys\":[\"source:incoming:PERMIT-1\"]}]}"
+                            "text": "{\"proposals\":[{\"title\":\"Change checkout config\",\"body\":\"Review the alert\",\"item_keys\":[\"source:incoming:PERMIT-1\"],\"kind\":\"source/incoming\",\"fact\":\"Checkout fails\",\"action\":\"Change checkout config\",\"next_step\":\"act\"}]}"
                         }
                     ]
                 },

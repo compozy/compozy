@@ -1136,5 +1136,18 @@
     "daemon_errors_credential_unsupported": "This computer has an older CompozyOS. Update it. CompozyOS did not send the command.",
     "daemon_errors_remote_caller_invalid": "The other computer could not confirm the agent that sent this request. Connect the two computers again.",
     "daemon_errors_remote_caller_stale": "The other computer restarted. Try again.",
-    "daemon_errors_remote_caller_unavailable": "The other computer cannot confirm agents now. Try again in a moment."
+    "daemon_errors_remote_caller_unavailable": "The other computer cannot confirm agents now. Try again in a moment.",
+    "daemon_errors_person_only": "Only a person can perform this action.",
+    "daemon_errors_act_mode_requires_schedule": "Select a schedule to use Act mode.",
+    "daemon_errors_repeated_without_progress": "The agent repeated the same call without progress.",
+    "daemon_errors_follow_up_evidence_required": "Provide evidence to mark a follow-up as done.",
+    "daemon_errors_follow_up_quote_missing": "The conversation does not contain the quoted text.",
+    "daemon_errors_invalid_content_decision": "Select Release or Dismiss.",
+    "daemon_errors_suspicious_content_not_found": "The instance or held item does not exist.",
+    "daemon_errors_suspicious_content_conflict": "The item is no longer on hold.",
+    "daemon_errors_approval_edit_not_allowed": "This approval does not permit the requested changes.",
+    "daemon_errors_approval_no_longer_valid": "The current rules no longer permit this action.",
+    "daemon_errors_operation_proof_required": "Read the matching result from the same account or ask the operator.",
+    "daemon_errors_operation_not_uncertain": "Only uncertain operations can be resolved.",
+    "daemon_errors_operation_uncertain": "The action might have completed. Check its result before you try again."
 }

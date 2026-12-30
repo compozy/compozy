@@ -7460,6 +7460,77 @@ func TestDaemonNativeTools(t *testing.T) {
 		}
 	})
 
+	t.Run("Should keep unrelated role edits pending after native config writes", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		home := testHomePaths(t)
+		db := openDaemonTestGlobalDB(t)
+		profiles, err := profilepkg.NewManager(profilepkg.WithStore(db), profilepkg.WithHomePaths(home))
+		if err != nil {
+			t.Fatal(err)
+		}
+		svc, err := settingspkg.NewService(home, settingspkg.Dependencies{
+			ProfileResolver: profiles, AttentionWorkspaceMutes: db,
+			ApplyRecords: settingspkg.NewConfigApplyRecordRepository(db.DB(), time.Now),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
+			HomePaths: home, Settings: func() core.SettingsService { return svc },
+		}, nativeApproveAllPolicyInputs())
+		active := func() compozyconfig.Config {
+			t.Helper()
+			cfg, err := svc.ActiveConfig(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return cfg
+		}
+		initial := active()
+		if !initial.Roles.ActionReview.Enabled {
+			t.Fatal("expected action review to start enabled")
+		}
+		if err := os.WriteFile(home.ConfigFile, []byte("[roles.action_review]\nenabled = false\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		set := toolspkg.CallRequest{ToolID: toolspkg.ToolIDConfigSet,
+			Input: json.RawMessage(`{"path":"cases.retention","scope":"user","value":"1000h"}`)}
+		unset := toolspkg.CallRequest{ToolID: toolspkg.ToolIDConfigUnset,
+			Input: json.RawMessage(`{"path":"cases.retention","scope":"user"}`)}
+		for _, req := range []*toolspkg.CallRequest{&set, &unset} {
+			result, err := registry.Call(ctx, toolspkg.Scope{Operator: true}, *req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			requireNativeStructuredContains(t, result, []byte(`"applied":false`))
+			requireNativeStructuredContains(
+				t,
+				result,
+				[]byte(`"next_action":"Ask the operator to run compozy config reload."`),
+			)
+			want := initial.Cases.Retention
+			if req.ToolID == toolspkg.ToolIDConfigSet {
+				want = 1000 * time.Hour
+			}
+			saved, err := compozyconfig.LoadGlobalConfig(home)
+			if err != nil || saved.Roles.ActionReview.Enabled || saved.Cases.Retention != want {
+				t.Fatalf("missing saved changes after %s: %v", req.ToolID, err)
+			}
+			if cfg := active(); !cfg.Roles.ActionReview.Enabled || cfg.Cases.Retention != initial.Cases.Retention {
+				t.Fatalf("%s applied pending settings", req.ToolID)
+			}
+		}
+		if _, err := svc.Reload(ctx); err != nil || active().Roles.ActionReview.Enabled {
+			t.Fatalf("operator reload failed: %v", err)
+		}
+		result, err := registry.Call(ctx, toolspkg.Scope{Operator: true}, set)
+		if err != nil || active().Cases.Retention != 1000*time.Hour {
+			t.Fatalf("isolated live write failed: %v", err)
+		}
+		requireNativeStructuredContains(t, result, []byte(`"applied":true`))
+	})
+
 	t.Run("Should let an agent set and unset the case retention", func(t *testing.T) {
 		t.Parallel()
 
@@ -10909,6 +10980,77 @@ func newComputerCallFixture(info *session.Info, link *agentLinkFixture) *nativeC
 		descriptor: toolspkg.Descriptor{ID: toolspkg.ToolIDSessionWait, ReadOnly: true},
 		link:       link,
 		reach:      remoteproto.AgentReach{Nonce: "first", Protocol: remoteproto.AgentReachProtocol},
+	}
+}
+
+func TestHeldNativeActorAfterTurn(t *testing.T) {
+	t.Parallel()
+	info := &session.Info{
+		ID:                "session",
+		ProfileID:         "profile",
+		WorkspaceID:       "workspace",
+		AgentName:         "agent",
+		State:             session.StateActive,
+		RuntimeGeneration: 7,
+	}
+	sessions := &apitest.StubSessionManager{
+		StatusFn: func(context.Context, string) (*session.Info, error) { return info, nil },
+		ActivePromptRunFn: func(context.Context, string) (session.PromptRunIdentity, error) {
+			return session.PromptRunIdentity{}, session.ErrPromptNotActive
+		},
+	}
+	n := &daemonNativeTools{deps: &daemonNativeToolsDeps{Sessions: sessions}}
+	scope := toolspkg.Scope{
+		SessionID:   info.ID,
+		ProfileID:   info.ProfileID,
+		WorkspaceID: info.WorkspaceID,
+		AgentName:   info.AgentName,
+		RunID:       "ended",
+		Generation:  2,
+	}
+	req := toolspkg.CallRequest{
+		ToolID:        toolspkg.ToolIDTerminalExec,
+		SessionID:     info.ID,
+		ProfileID:     info.ProfileID,
+		WorkspaceID:   info.WorkspaceID,
+		AgentName:     info.AgentName,
+		RunID:         scope.RunID,
+		Generation:    scope.Generation,
+		TurnID:        "turn",
+		CorrelationID: "apr_1",
+	}
+	if _, err := n.terminalCaller(t.Context(), scope, req); err == nil {
+		t.Fatal("an unapproved terminal call ran without a prompt")
+	}
+	ctx := withHeldNativeRun(t.Context(), scope, req)
+	actor, err := n.terminalCaller(ctx, scope, req)
+	if err != nil || actor.RunID != "approval:apr_1" || actor.Generation != info.RuntimeGeneration {
+		t.Fatalf("terminal actor=%+v err=%v", actor, err)
+	}
+	req.ToolID = toolspkg.ToolIDBrowserOpen
+	if _, err := n.browserActor(ctx, scope, req); err == nil {
+		t.Fatal("terminal approval authorized a browser call")
+	}
+	ctx = withHeldNativeRun(t.Context(), scope, req)
+	browserActor, err := n.browserActor(ctx, scope, req)
+	if err != nil || browserActor.RunID != actor.RunID || browserActor.ID != info.ID {
+		t.Fatalf("browser actor=%+v err=%v", browserActor, err)
+	}
+	remote := &nativeComputerCall{
+		scope:  scope,
+		source: &nativeComputerForwarder{sessions: sessions},
+		held:   heldRunFor(ctx, &req),
+	}
+	run, ok := remote.activeCallerRun(ctx, info)
+	if !ok || run.RunID != actor.RunID || run.TurnID != req.TurnID {
+		t.Fatalf("forwarded run=%+v ok=%v", run, ok)
+	}
+	info.ProfileID = "different"
+	if _, ok := remote.activeCallerRun(ctx, info); ok {
+		t.Fatal("remote call crossed profiles")
+	}
+	if _, err := n.browserActor(ctx, scope, req); err == nil {
+		t.Fatal("browser call crossed profiles")
 	}
 }
 
@@ -18143,6 +18285,7 @@ func TestAgentMemoryNativeTools(t *testing.T) {
 			{toolspkg.ToolIDAgentMemoryAdd, `{"text":"remember previews"}`},
 			{toolspkg.ToolIDAgentMemoryReplace, `{"match":"previews","text":"deployments"}`},
 			{toolspkg.ToolIDAgentMemorySearch, `{"query":"deployments"}`},
+			{toolspkg.ToolIDAgentMemorySearch, `{"document":"current"}`},
 			{toolspkg.ToolIDAgentMemoryRemove, `{"match":"deployments"}`},
 		} {
 			result, err := registry.Call(
@@ -18157,10 +18300,20 @@ func TestAgentMemoryNativeTools(t *testing.T) {
 				!strings.Contains(string(result.Structured), "remember deployments") {
 				t.Fatalf("search lost note: %s", result.Structured)
 			}
+			if item.input == `{"document":"current"}` &&
+				!strings.Contains(string(result.Structured), `"entry_digest":`) {
+				t.Fatalf("missing entry digest: %s", result.Structured)
+			}
 			if item.id == toolspkg.ToolIDAgentMemoryRemove &&
 				!strings.Contains(string(result.Structured), `"removed":1`) {
 				t.Fatalf("wrong removal count: %s", result.Structured)
 			}
+		}
+		archived, err := registry.Call(t.Context(), scope, toolspkg.CallRequest{
+			ToolID: toolspkg.ToolIDAgentMemorySearch, Input: json.RawMessage(`{"document":"archive"}`),
+		})
+		if err != nil || !strings.Contains(string(archived.Structured), `"results":[]`) {
+			t.Fatalf("archive = %s, error = %v", archived.Structured, err)
 		}
 		doc, err := memory.Read(agentmemory.Key{ProfileID: store.DefaultProfileID, Origin: "user", Agent: "coder"})
 		if err != nil {
@@ -21023,6 +21176,9 @@ func TestDaemonCredentialPush(t *testing.T) {
 		a, state, relay, _ := setup(t)
 		r := request(t, a, "reminder")
 		a.clock.Add(int64(30 * time.Minute / time.Second))
+		settings := compozyconfig.DefaultRemoteConfig().Push
+		settings.QuietHours = ""
+		state.runtimeWorkers.push.Apply(settings)
 		stop := startCredentialPushTest(t, state)
 		first := relay.receive(t, r.RequestID, remoteproto.PushKindNeedsYou, "phone")
 		stop()
@@ -21044,7 +21200,7 @@ func TestDaemonCredentialPush(t *testing.T) {
 			t.Fatal(err)
 		}
 		d := &Daemon{now: a.now}
-		state.runtimeWorkers.push = d.newMobilePush(state, relay, compozyconfig.DefaultRemoteConfig().Push)
+		state.runtimeWorkers.push = d.newMobilePush(state, relay, settings)
 		startCredentialPushTest(t, state)
 		replay := relay.receive(t, r.RequestID, remoteproto.PushKindNeedsYou, "other")
 		if first.EventID != mobilepush.EventID("cmp_test", mobilepush.KindNeedsYou, r.RequestID+"#1") ||

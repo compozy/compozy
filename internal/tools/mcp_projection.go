@@ -402,7 +402,7 @@ func applyMCPReadAuthority(d *Descriptor, overrides map[string]bool) {
 	approved := overrides[string(d.ID)]
 	if !d.mcpReadOnlyOverride || (!d.mcpReadOnlyOperatorOverride && !approved) ||
 		d.Backend.Kind != BackendMCP ||
-		d.Destructive {
+		d.Destructive || d.Payment {
 		return
 	}
 	d.ReadOnly, d.ConcurrencySafe, d.OpenWorld, d.Risk = true, true, false, RiskRead

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
@@ -55,6 +56,7 @@ func (g *SessionRepo) claimNextSessionInput(
 		row, scanErr := queries.GetNextDispatchableSessionInput(
 			ctx,
 			sqlcgen.GetNextDispatchableSessionInputParams{
+				Month:           agentinstance.BudgetMonth(now),
 				DeferredWakeIds: deferred,
 				SessionID:       target, QueuedStatus: store.SessionInputQueueStatusQueued,
 			},

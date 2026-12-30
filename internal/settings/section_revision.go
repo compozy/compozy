@@ -115,6 +115,8 @@ func sectionRevisionCoreState(envelope SectionEnvelope) (any, bool) {
 
 func sectionRevisionFeatureState(envelope SectionEnvelope) any {
 	switch envelope.Section {
+	case SectionAlwaysOn:
+		return envelope.AlwaysOn
 	case SectionCmdPalette:
 		if envelope.CmdPalette != nil {
 			return struct {

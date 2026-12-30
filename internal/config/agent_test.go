@@ -1473,6 +1473,27 @@ func assertErrorContains(t *testing.T, err error, want string) {
 	}
 }
 
+func TestAlwaysOnCreationPermissions(t *testing.T) {
+	t.Parallel()
+	agent, err := ParseAgentDef([]byte("---\nname: triage\nkind: always_on\n---\nWatch.\n"))
+	if err != nil || agent.Permissions != "" || AlwaysOnDefaultPermissionMode != PermissionModeApproveEdits {
+		t.Fatalf("existing definition = %#v, fallback = %q, error = %v", agent, AlwaysOnDefaultPermissionMode, err)
+	}
+	for _, tc := range []struct {
+		request       string
+		ceiling, want PermissionMode
+	}{
+		{"", "", PermissionModeAuto},
+		{"", PermissionModeApproveEdits, PermissionModeApproveEdits},
+		{"approve-all", PermissionModeApproveEdits, PermissionModeApproveEdits},
+		{"approve-reads", PermissionModeAuto, PermissionModeApproveReads},
+	} {
+		if got := NewAgentPermissions(AgentKindAlwaysOn, tc.request, tc.ceiling); got != tc.want {
+			t.Errorf("new agent with %q under %q: got %q, want %q", tc.request, tc.ceiling, got, tc.want)
+		}
+	}
+}
+
 func TestParseAgentDefAllowsMissingProvider(t *testing.T) {
 	agent, err := ParseAgentDef([]byte(`---
 name: general

@@ -210,7 +210,8 @@ func (g *ObserveRepo) queryFinishedSessionSummary(
 		WHERE sessions.state = 'stopped'
 			AND sessions.updated_at >= ?
 			AND sessions.session_type <> 'triage'
-			AND LOWER(TRIM(COALESCE(sessions.spawn_role, ''))) NOT IN ('auto-title', 'verification')
+			AND LOWER(TRIM(COALESCE(sessions.spawn_role, '')))
+				NOT IN ('auto-title', 'action-review', 'background', 'verification')
 			AND NOT (` + sessionCatalogVerdictOnlyExpression + `)` + extra + `
 		ORDER BY sessions.updated_at ASC`
 	queryArgs := make([]any, 0, len(args)+1)

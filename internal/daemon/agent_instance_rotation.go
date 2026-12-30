@@ -55,7 +55,7 @@ func (r *instanceMainRotator) Eligible(
 	decision = agentinstance.RotationDecision{
 		Publication: agentinstance.RotationPublication{InstanceID: instance.ID, PredecessorID: instance.MainSessionID},
 	}
-	if instance.State != "active" || instance.ArchivedAt != nil || instance.MainSessionID == "" {
+	if instance.State != instanceStateActive || instance.ArchivedAt != nil || instance.MainSessionID == "" {
 		return decision, nil
 	}
 	if r.rotationRetryPending(instance.MainSessionID) {

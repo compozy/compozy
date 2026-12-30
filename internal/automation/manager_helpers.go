@@ -2,8 +2,6 @@ package automation
 
 import (
 	"cmp"
-	"crypto/sha256"
-	"encoding/hex"
 	"maps"
 	"path/filepath"
 	"regexp"
@@ -56,15 +54,7 @@ func configWebhookID(scope Scope, workspaceID string, name string) string {
 }
 
 func stableConfigID(prefix string, parts ...string) string {
-	normalized := make([]string, 0, len(parts))
-	for _, part := range parts {
-		normalized = append(normalized, strings.TrimSpace(part))
-	}
-	sum := sha256.Sum256([]byte(strings.Join(normalized, "\n")))
-	if prefix == "wbh" {
-		return "wbh_" + hex.EncodeToString(sum[:8])
-	}
-	return prefix + "_" + hex.EncodeToString(sum[:8])
+	return prefix + "_" + modelpkg.ConfigIDDigest(parts...)
 }
 
 func isPathLikeWorkspaceRef(ref string) bool {
@@ -86,16 +76,24 @@ func sameJobDefinition(left Job, right Job) bool {
 		left.WorkspaceID == right.WorkspaceID &&
 		left.Prompt == right.Prompt &&
 		sameSchedule(left.Schedule, right.Schedule) &&
-		left.TargetInstanceScope == right.TargetInstanceScope &&
-		left.EffectiveDeliveryMode() == right.EffectiveDeliveryMode() &&
-		left.RespectsQuietWindow() == right.RespectsQuietWindow() && left.SameExpiry(right) &&
-		slices.EqualFunc(left.RequiredReads, right.RequiredReads, sameRequiredRead) &&
+		sameJobDelivery(&left, &right) &&
 		sameJobTaskConfig(left.Task, right.Task) &&
 		left.RetiredTarget == right.RetiredTarget &&
 		sameLoopTarget(left.LoopTarget, right.LoopTarget) &&
 		left.Enabled == right.Enabled &&
 		sameJobLimits(left, right) &&
 		left.Source == right.Source
+}
+
+func sameJobDelivery(left, right *Job) bool {
+	return left.TargetInstanceScope == right.TargetInstanceScope &&
+		left.EffectiveDeliveryMode() == right.EffectiveDeliveryMode() &&
+		left.AuthorInstanceID == right.AuthorInstanceID &&
+		left.AuthoredBy == right.AuthoredBy &&
+		left.AuthorLevel == right.AuthorLevel &&
+		left.AuthorWordsJSON == right.AuthorWordsJSON && left.GrantCeiling == right.GrantCeiling &&
+		left.RespectsQuietWindow() == right.RespectsQuietWindow() && left.SameExpiry(*right) &&
+		slices.EqualFunc(left.RequiredReads, right.RequiredReads, sameRequiredRead)
 }
 
 func sameJobLimits(left Job, right Job) bool {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
@@ -443,13 +444,17 @@ func (o *Observer) recoverBudgetDone(
 	if !receipt.Present {
 		day = store.LocalDay(usageAt)
 	}
-	uncertainToday := sess.UnresolvedOwner && !usageAt.Before(sess.InstanceCreatedAt) && day == store.LocalDay(o.now())
-	if !receipt.Present && (!sess.UnresolvedOwner || event.HasCanonicalUsageProjection() || uncertainToday) {
+	now := o.now()
+	ambiguous := sess.UnresolvedOwner && !usageAt.Before(sess.InstanceCreatedAt)
+	// Preserve the original local day for monthly admission, including first activation.
+	// Only today's ambiguity warrants the existing daily recovery pause.
+	uncertainMonth := ambiguous && strings.HasPrefix(day, agentinstance.BudgetMonth(now)+"-")
+	if !receipt.Present && (!sess.UnresolvedOwner || event.HasCanonicalUsageProjection() || uncertainMonth) {
 		if err := o.backfillBudgetDone(ctx, recovery, sess, snapshot, row, event); err != nil {
 			return err
 		}
 	}
-	if uncertainToday {
+	if ambiguous && day == store.LocalDay(now) {
 		return fmt.Errorf(
 			"%w: unresolved usage ownership for session %q",
 			agentinstance.ErrBudgetHistoryUncertain,

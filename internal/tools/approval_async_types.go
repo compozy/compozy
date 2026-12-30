@@ -28,10 +28,21 @@ var (
 type ApprovalTargetKind string
 
 const (
-	ApprovalTargetTool     ApprovalTargetKind = "tool"
-	ApprovalTargetClientOp ApprovalTargetKind = "client_op"
-	ApprovalTargetNavigate ApprovalTargetKind = "navigate"
-	ApprovalTargetView     ApprovalTargetKind = "view"
+	ApprovalTargetProviderAction ApprovalTargetKind = "provider_action"
+	ApprovalTargetTool           ApprovalTargetKind = "tool"
+	ApprovalTargetClientOp       ApprovalTargetKind = "client_op"
+	ApprovalTargetNavigate       ApprovalTargetKind = "navigate"
+	ApprovalTargetView           ApprovalTargetKind = "view"
+)
+
+// ApprovalOrigin identifies the source of a pending approval.
+type ApprovalOrigin string
+
+const (
+	ApprovalOriginHostedTool      ApprovalOrigin = "hosted_tool"
+	ApprovalOriginProviderRequest ApprovalOrigin = "provider_request"
+	ApprovalOriginPalette         ApprovalOrigin = "palette"
+	ApprovalOriginComponent       ApprovalOrigin = "component"
 )
 
 // ApprovalOutcome is the operator decision for one pending approval.
@@ -64,6 +75,15 @@ type ApprovalTarget struct {
 
 // ApprovalRequest is the durable payload stored while an operator decides.
 type ApprovalRequest struct {
+	SessionID     string          `json:"session_id,omitempty"`
+	InstanceID    string          `json:"instance_id,omitempty"`
+	ExecutorKey   string          `json:"executor_key,omitempty"`
+	RequestDigest string          `json:"request_digest,omitempty"`
+	InputDigest   string          `json:"input_digest,omitempty"`
+	OriginalArgs  json.RawMessage `json:"-"`
+	EditableInput []EditableField `json:"editable_input,omitempty"`
+
+	Origin                  ApprovalOrigin  `json:"-"`
 	ProfileID               string          `json:"profile_id"`
 	WorkspaceID             string          `json:"workspace_id"`
 	InvocationID            string          `json:"invocation_id"`
@@ -76,6 +96,7 @@ type ApprovalRequest struct {
 
 // ApprovalTicket is returned to the caller that started an approval.
 type ApprovalTicket struct {
+	GrantState   string          `json:"grant_state,omitempty"`
 	ApprovalID   string          `json:"approval_id"`
 	InvocationID string          `json:"invocation_id"`
 	ExpiresAt    time.Time       `json:"expires_at"`
@@ -84,6 +105,23 @@ type ApprovalTicket struct {
 
 // ApprovalStatus is the operator-visible lifecycle of one pending approval.
 type ApprovalStatus struct {
+	ExpiredPredecessorID string          `json:"-"`
+	SessionID            string          `json:"session_id,omitempty"`
+	InstanceID           string          `json:"instance_id,omitempty"`
+	ExecutorKey          string          `json:"executor_key,omitempty"`
+	RequestDigest        string          `json:"request_digest,omitempty"`
+	InputDigest          string          `json:"input_digest,omitempty"`
+	OriginalArgs         json.RawMessage `json:"-"`
+	EditableInput        []EditableField `json:"editable_input,omitempty"`
+	DecidedBy            string          `json:"decided_by,omitempty"`
+	DecisionNote         string          `json:"decision_note,omitempty"`
+	GrantState           string          `json:"grant_state,omitempty"`
+	WakeState            string          `json:"wake_state,omitempty"`
+	WakeSessionID        string          `json:"wake_session_id,omitempty"`
+	DispatchStartedAt    *time.Time      `json:"dispatch_started_at,omitempty"`
+	GrantExpiresAt       *time.Time      `json:"grant_expires_at,omitempty"`
+
+	Origin          ApprovalOrigin          `json:"origin,omitempty"`
 	ApprovalID      string                  `json:"approval_id"`
 	ProfileID       string                  `json:"profile_id"`
 	WorkspaceID     string                  `json:"workspace_id"`
@@ -132,14 +170,15 @@ type ApprovalPendingStore interface {
 
 // ApprovalDispatcher executes an approved target.
 type ApprovalDispatcher interface {
-	DispatchApproval(context.Context, ApprovalStatus) (json.RawMessage, error)
+	DispatchApproval(context.Context, *ApprovalStatus) (json.RawMessage, error)
 }
 
 func (request ApprovalRequest) validate(now time.Time) error {
 	if strings.TrimSpace(request.ProfileID) == "" {
 		return fmt.Errorf("%w: profile_id is required", ErrApprovalInvalid)
 	}
-	if strings.TrimSpace(request.WorkspaceID) == "" || strings.TrimSpace(request.InvocationID) == "" {
+	if !request.Origin.Held() && strings.TrimSpace(request.WorkspaceID) == "" ||
+		strings.TrimSpace(request.InvocationID) == "" {
 		return fmt.Errorf("%w: workspace_id and invocation_id are required", ErrApprovalInvalid)
 	}
 	if request.ContainsSecretArguments {
@@ -163,7 +202,7 @@ func (target ApprovalTarget) validate() error {
 		if target.ToolID == "" {
 			return fmt.Errorf("%w: tool target requires tool_id", ErrApprovalInvalid)
 		}
-	case ApprovalTargetClientOp, ApprovalTargetNavigate, ApprovalTargetView:
+	case ApprovalTargetClientOp, ApprovalTargetNavigate, ApprovalTargetView, ApprovalTargetProviderAction:
 	default:
 		return fmt.Errorf("%w: unknown target kind %q", ErrApprovalInvalid, target.Kind)
 	}

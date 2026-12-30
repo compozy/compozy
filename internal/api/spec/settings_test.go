@@ -34,7 +34,9 @@ func TestSettingsRoutesAndSchemas(t *testing.T) {
 			{path: "/api/settings/roles", method: "PATCH", transports: []Transport{TransportHTTP, TransportUDS}},
 			{path: "/api/settings/skills", method: "GET", transports: []Transport{TransportHTTP, TransportUDS}},
 			{path: "/api/settings/skills", method: "PATCH", transports: []Transport{TransportHTTP, TransportUDS}},
+			{path: "/api/settings/always-on", method: "GET", transports: []Transport{TransportHTTP, TransportUDS}},
 			{path: "/api/settings/automation", method: "GET", transports: []Transport{TransportHTTP, TransportUDS}},
+			{path: "/api/settings/always-on", method: "PATCH", transports: []Transport{TransportHTTP, TransportUDS}},
 			{path: "/api/settings/automation", method: "PATCH", transports: []Transport{TransportHTTP, TransportUDS}},
 
 			{
@@ -301,6 +303,11 @@ func TestSettingsRoutesAndSchemas(t *testing.T) {
 			rolesConfig,
 			"auto_title",
 		)
+
+		assertNotRequired(t, rolesConfig, "action_review", "background")
+		for _, name := range []string{"action_review", "background"} {
+			assertRequired(t, propertySchema(t, rolesConfig, name), "enabled", "provider", "model", "reasoning_effort")
+		}
 
 		mutationSchema := jsonResponseSchema(t, updateGeneral, 200)
 		assertRequired(

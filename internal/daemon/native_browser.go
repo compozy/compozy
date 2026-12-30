@@ -217,11 +217,14 @@ func (n *daemonNativeTools) browserActor(
 		a.Kind, a.ID, a.IsOperator = browser.ActorHuman, nativeOperatorActor, true
 		return a, nil
 	}
-	if req.SessionID == "" || req.RunID == "" || n.deps.Sessions == nil {
+	if req.SessionID == "" || n.deps.Sessions == nil {
 		return browser.Actor{}, browserSessionDenied()
 	}
+	if held := heldRunFor(ctx, &req); held != nil {
+		return n.heldBrowserActor(ctx, scope, held, a)
+	}
 	generation := req.Generation
-	if generation <= 0 {
+	if generation <= 0 || req.RunID == "" {
 		return browser.Actor{}, browserSessionDenied()
 	}
 	run, err := n.deps.Sessions.ActivePromptRun(ctx, req.SessionID)
@@ -270,4 +273,24 @@ func browserToolOperation(toolID toolspkg.ToolID, raw []byte) (string, []byte, e
 	delete(params, "action")
 	body, err := json.Marshal(params)
 	return op, body, err
+}
+
+func (n *daemonNativeTools) heldBrowserActor(
+	ctx context.Context,
+	scope toolspkg.Scope,
+	held *heldNativeRun,
+	a browser.Actor,
+) (browser.Actor, error) {
+	info, err := n.deps.Sessions.Status(ctx, held.sessionID)
+	if err != nil || scope.SessionID != held.sessionID || scope.WorkspaceID != held.workspace ||
+		scope.ProfileID != held.profile {
+		return browser.Actor{}, browserSessionDenied()
+	}
+	run, err := held.identity(info)
+	generation := run.Generation
+	if err != nil || generation <= 0 {
+		return browser.Actor{}, browserSessionDenied()
+	}
+	a.Kind, a.ID, a.RunID, a.RunGeneration = browser.ActorAgent, run.SessionID, run.RunID, uint64(generation)
+	return a, nil
 }

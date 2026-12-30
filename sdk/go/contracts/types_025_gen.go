@@ -4,6 +4,113 @@ package contracts
 
 import "time"
 
+// SessionPreResumePayload is shared by post-create, resume, and stop events.
+type SessionPreResumePayload struct {
+	Event           HookEvent `json:"event"`
+	Timestamp       time.Time `json:"timestamp"`
+	LineageKind     string    `json:"lineage_kind,omitempty"`
+	ParentSessionID string    `json:"parent_session_id,omitempty"`
+	ProfileID       string    `json:"profile_id,omitempty"`
+	SessionID       string    `json:"session_id,omitempty"`
+	SessionName     string    `json:"session_name,omitempty"`
+	SessionType     string    `json:"session_type,omitempty"`
+	AgentName       string    `json:"agent_name,omitempty"`
+	WorkspaceID     string    `json:"workspace_id,omitempty"`
+	Workspace       string    `json:"workspace,omitempty"`
+	WorktreeID      string    `json:"worktree_id,omitempty"`
+	ACPSessionID    string    `json:"acp_session_id,omitempty"`
+	State           string    `json:"state,omitempty"`
+	SoulSnapshotID  string    `json:"soul_snapshot_id,omitempty"`
+	SoulDigest      string    `json:"soul_digest,omitempty"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
+}
+
+// SessionPreStopPatch mutates or denies session lifecycle operations.
+type SessionPreStopPatch struct {
+	Deny        bool    `json:"deny,omitempty"`
+	DenyReason  string  `json:"deny_reason,omitempty"`
+	SessionName *string `json:"session_name,omitempty"`
+	SessionType *string `json:"session_type,omitempty"`
+	AgentName   *string `json:"agent_name,omitempty"`
+	WorkspaceID *string `json:"workspace_id,omitempty"`
+	Workspace   *string `json:"workspace,omitempty"`
+}
+
+// SessionPreStopPayload is shared by post-create, resume, and stop events.
+type SessionPreStopPayload struct {
+	Event           HookEvent `json:"event"`
+	Timestamp       time.Time `json:"timestamp"`
+	LineageKind     string    `json:"lineage_kind,omitempty"`
+	ParentSessionID string    `json:"parent_session_id,omitempty"`
+	ProfileID       string    `json:"profile_id,omitempty"`
+	SessionID       string    `json:"session_id,omitempty"`
+	SessionName     string    `json:"session_name,omitempty"`
+	SessionType     string    `json:"session_type,omitempty"`
+	AgentName       string    `json:"agent_name,omitempty"`
+	WorkspaceID     string    `json:"workspace_id,omitempty"`
+	Workspace       string    `json:"workspace,omitempty"`
+	WorktreeID      string    `json:"worktree_id,omitempty"`
+	ACPSessionID    string    `json:"acp_session_id,omitempty"`
+	State           string    `json:"state,omitempty"`
+	SoulSnapshotID  string    `json:"soul_snapshot_id,omitempty"`
+	SoulDigest      string    `json:"soul_digest,omitempty"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
+}
+
+// SessionPromptResult reports an immediate or deferred prompt admission.
+type SessionPromptResult struct {
+	Disposition           Disposition       `json:"disposition,omitempty"`
+	SteerDelivery         SteerDeliveryMode `json:"steer_delivery,omitempty"`
+	EntryID               string            `json:"entry_id,omitempty"`
+	Status                string            `json:"status"`
+	Mode                  PromptMode        `json:"mode,omitempty"`
+	Delivery              PromptDelivery    `json:"delivery"`
+	MessageID             string            `json:"message_id"`
+	IdempotencyKey        string            `json:"idempotency_key"`
+	Replayed              bool              `json:"replayed"`
+	TurnID                string            `json:"turn_id,omitempty"`
+	QueueEntryID          string            `json:"queue_entry_id,omitempty"`
+	QueuePosition         int               `json:"queue_position,omitempty"`
+	QueueGeneration       int64             `json:"queue_generation,omitempty"`
+	EstimatedSendAt       *time.Time        `json:"estimated_send_at,omitempty"`
+	PreviousTurnID        string            `json:"previous_turn_id,omitempty"`
+	CanceledQueuedEntries int               `json:"canceled_queued_entries,omitempty"`
+}
+
+// SessionPromptStatusParams identifies one durable prompt admission.
+type SessionPromptStatusParams struct {
+	WorkspaceID    string `json:"workspace_id"`
+	SessionID      string `json:"session_id"`
+	IdempotencyKey string `json:"idempotency_key"`
+}
+
+// SessionPromptStatusResult reports the state of the prompt identified by the admission.
+type SessionPromptStatusResult struct {
+	ReceiptMissing       bool                 `json:"receipt_missing,omitempty"`
+	ReservationRetryable bool                 `json:"reservation_retryable,omitempty"`
+	State                PromptAdmissionState `json:"state"`
+	TurnID               string               `json:"turn_id,omitempty"`
+	QueueEntryID         string               `json:"queue_entry_id,omitempty"`
+}
+
+/*
+SessionQueueSummaryPayload exposes the daemon's current admission capacity. Entries counts every pending
+row; Cap bounds operator input, whose pool excludes agent messages and daemon wakes.
+*/
+type SessionQueueSummaryPayload struct {
+	Entries int `json:"entries"`
+	Cap     int `json:"cap"`
+}
+
+// SessionReadMessage contains visible text from a user or assistant message.
+type SessionReadMessage struct {
+	Origin *SessionInputOrigin `json:"origin,omitempty"`
+	Role   string              `json:"role"`
+	Text   string              `json:"text"`
+}
+
 // SessionReadParams identifies one session within the extension's workspace.
 type SessionReadParams struct {
 	WorkspaceID string `json:"workspace_id,omitempty"`
@@ -197,93 +304,4 @@ type SessionStatus struct {
 	StopDetail  string                `json:"stop_detail,omitempty"`
 	CreatedAt   time.Time             `json:"created_at"`
 	UpdatedAt   time.Time             `json:"updated_at"`
-}
-
-// SessionStatusGetParams identifies an existing session.
-type SessionStatusGetParams struct {
-	WorkspaceID string `json:"workspace_id"`
-	SessionID   string `json:"session_id"`
-}
-
-// SessionStatusResponse returns compact session status plus wake eligibility.
-type SessionStatusResponse struct {
-	Diagnostics         []DiagnosticItem                 `json:"diagnostics,omitempty"`
-	ReplyWatches        []ReplyWatchPayload              `json:"reply_watches,omitempty"`
-	Queue               *SessionQueueSummaryPayload      `json:"queue,omitempty"`
-	LifecycleState      State                            `json:"lifecycle_state,omitempty"`
-	Verified            *bool                            `json:"verified,omitempty"`
-	Escalated           *bool                            `json:"escalated,omitempty"`
-	Attention           string                           `json:"attention,omitempty"`
-	SessionID           string                           `json:"session_id"`
-	WorkspaceID         string                           `json:"workspace_id"`
-	AgentName           string                           `json:"agent_name"`
-	State               SessionHealthState               `json:"state"`
-	Badge               Badge                            `json:"badge"`
-	Health              SessionHealthStatus              `json:"health"`
-	ActivePrompt        bool                             `json:"active_prompt"`
-	Attachable          bool                             `json:"attachable"`
-	EligibleForWake     bool                             `json:"eligible_for_wake"`
-	IneligibilityReason SessionHealthIneligibilityReason `json:"ineligibility_reason,omitempty"`
-	WakeState           *HeartbeatWakeStatePayload       `json:"wake_state,omitempty"`
-	PendingInteractions []PendingInteractionPayload      `json:"pending_interactions"`
-	Lineage             *SessionLineagePayload           `json:"lineage,omitempty"`
-	Derivation          *SessionDerivationPayload        `json:"derivation,omitempty"`
-	StopReason          StopReason                       `json:"stop_reason,omitempty"`
-	StopDetail          string                           `json:"stop_detail,omitempty"`
-	Failure             *SessionFailurePayload           `json:"failure,omitempty"`
-	Runtime             *SessionRuntimePayload           `json:"runtime,omitempty"`
-	Supervision         *SupervisionState                `json:"supervision,omitempty"`
-	ComputerMove        *ComputerMovePayload             `json:"computer_move,omitempty"`
-	CreatedAt           *time.Time                       `json:"created_at,omitempty"`
-	UpdatedAt           time.Time                        `json:"updated_at"`
-}
-
-type SessionSummary struct {
-	Turn       *ExtensionSessionTurn `json:"turn,omitempty"`
-	StoppedBy  string                `json:"stopped_by,omitempty"`
-	StopSeq    int64                 `json:"stop_seq"`
-	ID         string                `json:"id"`
-	Name       string                `json:"name,omitempty"`
-	Agent      string                `json:"agent"`
-	Runtime    SessionRuntimePayload `json:"runtime"`
-	Workspace  string                `json:"workspace,omitempty"`
-	State      State                 `json:"state"`
-	ArchivedAt *time.Time            `json:"archived_at"`
-	CreatedAt  time.Time             `json:"created_at"`
-}
-
-// SessionTargetParams identifies an existing session.
-type SessionTargetParams struct {
-	WorkspaceID string `json:"workspace_id"`
-	SessionID   string `json:"session_id"`
-}
-
-type SessionTurnUsage struct {
-	SessionID   string `json:"session_id"`
-	TurnID      string `json:"turn_id"`
-	TotalTokens int64  `json:"total_tokens"`
-}
-
-// SessionUsage is the host-visible token aggregate for one session.
-type SessionUsage struct {
-	InputTokens      *int64   `json:"input_tokens,omitempty"`
-	OutputTokens     *int64   `json:"output_tokens,omitempty"`
-	CacheReadTokens  *int64   `json:"cache_read_tokens,omitempty"`
-	CacheWriteTokens *int64   `json:"cache_write_tokens,omitempty"`
-	TotalTokens      *int64   `json:"total_tokens,omitempty"`
-	TotalCost        *float64 `json:"total_cost,omitempty"`
-	CostCurrency     string   `json:"cost_currency,omitempty"`
-	CostStatus       string   `json:"cost_status,omitempty"`
-	CostSource       string   `json:"cost_source,omitempty"`
-	TurnCount        int64    `json:"turn_count"`
-}
-
-type SessionUsageRow struct {
-	SessionID string       `json:"session_id"`
-	Usage     SessionUsage `json:"usage"`
-}
-
-type SessionUsageTurns struct {
-	SessionID string   `json:"session_id"`
-	TurnIDs   []string `json:"turn_ids"`
 }

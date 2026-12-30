@@ -15,8 +15,10 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/agentinstance"
+	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/credential"
 	"github.com/compozy/compozy/internal/listcursor"
+	"github.com/compozy/compozy/internal/mobilepush"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
@@ -6168,34 +6170,50 @@ func TestSessionAttentionReplay(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
-			read := func(at time.Time) store.CredentialPush {
+			cfg := config.RemotePushConfig{Enabled: true, ReminderDelays: []string{"15m"}}
+			var eventID string
+			relayErr := errors.New("lost receipt")
+			read := func(at time.Time, want bool) {
 				t.Helper()
-				rows, err := db.CredentialPushes(ctx, store.CredentialPushWindow{
-					Now: at, Since: at.Add(-10 * time.Minute),
-					FirstCutoff: at.Add(-30 * time.Minute), RetryCutoff: at.Add(-10 * time.Minute),
-				})
+				rows, err := db.CredentialPushes(ctx, at.Add(-10*time.Minute))
 				if err != nil || len(rows) != 1 || rows[0].RequestID != id || !rows[0].DecidedAt.IsZero() {
 					t.Fatalf("expected one open request at %v, got %v, %v", at, rows, err)
 				}
-				return rows[0]
-			}
-			due := created.Add(30 * time.Minute)
-			if row := read(due); !row.ReminderAt.Equal(due) {
-				t.Fatal("missing first reminder")
-			}
-			if tc.renew {
-				last := due.Add(23 * time.Hour)
-				if row := read(last); !row.ReminderAt.Equal(last) {
-					t.Fatal("retry window ended too soon")
+				calls := 0
+				err = mobilepush.SendReminders(
+					ctx,
+					db,
+					at,
+					"computer",
+					cfg,
+					func(_ context.Context, event mobilepush.Event) error {
+						calls++
+						if event.Attempt != 1 || event.RequestID != id || event.EventID == "" ||
+							eventID != "" && eventID != event.EventID || event.Seq != at.UnixMilli() {
+							t.Fatalf("unexpected reminder at %v: %+v", at, event)
+						}
+						eventID = event.EventID
+						return relayErr
+					},
+				)
+				if want && (calls != 1 || !errors.Is(err, relayErr)) || !want && (calls != 0 || err != nil) {
+					t.Fatalf("reminder at %v: %d calls, %v", at, calls, err)
 				}
 			}
-			at := due.Add(tc.offline)
-			if row := read(at); !row.ReminderAt.IsZero() || row.AwaitingReminder {
-				t.Fatalf("unexpected reminder at %v", at)
+			due := created.Add(15 * time.Minute)
+			read(due, true)
+			if tc.renew {
+				read(due.Add(23*time.Hour), true)
 			}
+			read(due.Add(tc.offline), false)
 			row, err := q.CredentialRequestByID(ctx, id)
-			if err != nil || row.Status != credential.RequestPending || row.ReminderState != "dropped" {
-				t.Fatalf("request = %s, reminder = %s, error = %v", row.Status, row.ReminderState, err)
+			if err != nil || row.Status != credential.RequestPending {
+				t.Fatalf("request = %s, error = %v", row.Status, err)
+			}
+			var state string
+			const query = "SELECT state FROM request_reminders WHERE request_id=? AND step=1"
+			if err := db.DB().QueryRowContext(ctx, query, id).Scan(&state); err != nil || state != "canceled" {
+				t.Fatalf("reminder state = %s, error = %v", state, err)
 			}
 		})
 	}
@@ -6206,26 +6224,24 @@ func TestSessionAttentionReplay(t *testing.T) {
 			db, workspace, sessionID, created := subagentFixture(t)
 			ctx := t.Context()
 			q := sqlcgen.New(db.db)
-			read := func(at time.Time, wantWrites int64) []store.CredentialPush {
+			read := func(at time.Time) []store.RequestReminder {
 				t.Helper()
 				account := store.NewTurnWriteAccount()
 				readCtx := store.WithWriteAttribution(ctx, store.WriteAttribution{Turn: account})
-				rows, err := db.CredentialPushes(readCtx, store.CredentialPushWindow{
-					Now:         at,
-					Since:       at.Add(-10 * time.Minute),
-					FirstCutoff: at.Add(-30 * time.Minute),
-					RetryCutoff: at.Add(-10 * time.Minute),
-				})
+				rows, err := db.ReminderCandidates(readCtx, store.ReminderWindow{Now: at, FirstLimit: at.Unix()})
 				writes, _ := account.Close()
-				if err != nil {
-					t.Fatal(err)
-				}
-				if writes != wantWrites {
-					t.Fatalf("writes at %v = %d, want %d", at, writes, wantWrites)
+				if err != nil || writes != 0 {
+					t.Fatalf("read at %v: %d writes, %v", at, writes, err)
 				}
 				return rows
 			}
-			if rows := read(created, 0); len(rows) != 0 {
+			claim := func(event string, rows []store.RequestReminder, at time.Time) {
+				t.Helper()
+				if ok, err := db.ClaimReminders(ctx, event, rows, at); err != nil || !ok {
+					t.Fatalf("claim %s: %v, %v", event, ok, err)
+				}
+			}
+			if rows := read(created); len(rows) != 0 {
 				t.Fatalf("empty window = %+v", rows)
 			}
 			for i, id := range []string{"crq_one", "crq_two"} {
@@ -6238,33 +6254,46 @@ func TestSessionAttentionReplay(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			due := created.Add(30 * time.Minute)
-			if rows := read(due.Add(-time.Second), 0); len(rows) != 2 || !rows[0].AwaitingReminder {
-				t.Fatalf("early reminders = %+v", rows)
+			due := created.Add(15 * time.Minute)
+			initial := read(due.Add(-time.Second))
+			if len(initial) != 2 || initial[0].Step != 0 || initial[1].Step != 0 {
+				t.Fatalf("early reminders = %+v", initial)
 			}
-			rows := read(due, 1)
-			if len(rows) != 2 || rows[0].AwaitingReminder || !rows[0].ReminderAt.Equal(due) ||
-				rows[0].AgentName != "coder" ||
-				!rows[1].AwaitingReminder {
+			claim("first-notices", initial, due.Add(-time.Second))
+			if err := db.ConfirmReminder(ctx, "first-notices"); err != nil {
+				t.Fatal(err)
+			}
+			rows := read(due)
+			if len(rows) != 1 || rows[0].RequestID != "crq_one" || rows[0].Step != 1 ||
+				!rows[0].DueAt.Equal(due) || rows[0].AgentName != "coder" {
 				t.Fatalf("due reminders = %+v", rows)
 			}
+			claim("first", rows, due)
 			second := due.Add(time.Second)
-			rows = read(second, 1)
-			if len(rows) != 2 || rows[1].AwaitingReminder || !rows[1].ReminderAt.Equal(second) {
+			rows = read(second)
+			if len(rows) != 2 || rows[0].EventID != "first" || rows[1].RequestID != "crq_two" ||
+				rows[1].Step != 1 || !rows[1].DueAt.Equal(second) {
 				t.Fatalf("second reminder = %+v", rows)
 			}
-			rows = read(due.Add(9*time.Minute), 0)
-			if len(rows) != 2 || rows[0].AwaitingReminder || !rows[0].ReminderAt.Equal(due) {
+			claim("second", rows[1:], second)
+			rows = read(due.Add(9 * time.Minute))
+			if len(rows) != 2 || rows[0].EventID != "first" || !rows[0].DueAt.Equal(due) ||
+				rows[1].EventID != "second" {
 				t.Fatalf("unchanged reminders = %+v", rows)
 			}
-			if err := db.CompleteCredentialReminder(ctx, "crq_one", due.Add(9*time.Minute)); err != nil {
+			if err := db.ConfirmReminder(ctx, "first"); err != nil {
 				t.Fatal(err)
 			}
 			renewed := second.Add(10 * time.Minute)
-			rows = read(renewed, 1)
-			if len(rows) != 2 || rows[0].RequestID != "crq_one" || rows[0].AwaitingReminder ||
-				!rows[0].ReminderAt.IsZero() || rows[1].RequestID != "crq_two" || !rows[1].ReminderAt.Equal(renewed) {
+			rows = read(renewed)
+			if len(rows) != 1 || rows[0].RequestID != "crq_two" || rows[0].EventID != "second" ||
+				!rows[0].DueAt.Equal(second) {
 				t.Fatalf("renewed reminders = %+v", rows)
+			}
+			claim("second", rows, renewed)
+			retry := read(renewed)
+			if len(retry) != 1 || retry[0].EventID != "second" || !retry[0].ClaimedAt.Equal(second) {
+				t.Fatalf("retry changed the first claim: %+v", retry)
 			}
 			if _, err := q.SettleCredentialRequest(ctx, sqlcgen.SettleCredentialRequestParams{
 				Now: sql.NullInt64{
@@ -6277,18 +6306,21 @@ func TestSessionAttentionReplay(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
-			if err := db.CompleteCredentialReminder(ctx, "crq_two", renewed); err != nil {
+			if err := db.ConfirmReminder(ctx, "second"); err != nil {
 				t.Fatal(err)
 			}
-			rows = read(renewed, 0)
-			if len(rows) != 2 || !rows[0].ReminderAt.IsZero() || !rows[1].ReminderAt.IsZero() ||
-				!rows[1].DecidedAt.Equal(renewed) {
+			if rows := read(renewed); len(rows) != 0 {
 				t.Fatalf("settled reminders = %+v", rows)
 			}
-			for id, want := range map[string]string{"crq_one": "sent", "crq_two": "dropped"} {
-				row, err := q.CredentialRequestByID(ctx, id)
-				if err != nil || row.ReminderState != want {
-					t.Fatalf("stored reminder for %s = %s, %v", id, row.ReminderState, err)
+			decisions, err := db.CredentialPushes(ctx, renewed)
+			if err != nil || len(decisions) != 2 || !decisions[1].DecidedAt.Equal(renewed) {
+				t.Fatalf("late acknowledgement changed settlement: %+v, %v", decisions, err)
+			}
+			for id, want := range map[string]string{"crq_one": "sent", "crq_two": "canceled"} {
+				var state string
+				const query = "SELECT state FROM request_reminders WHERE request_id=? AND step=1"
+				if err := db.DB().QueryRowContext(ctx, query, id).Scan(&state); err != nil || state != want {
+					t.Fatalf("stored reminder for %s = %s, %v", id, state, err)
 				}
 			}
 		},
@@ -6361,7 +6393,7 @@ func TestSessionAttentionReplay(t *testing.T) {
 				decisions[0].Request.Status != credential.RequestCanceled || decisions[0].Request.ProfileID != store.DefaultProfileID {
 				t.Fatalf("session decisions after %s: %+v", transition, decisions)
 			}
-			rows, err := db.CredentialPushes(ctx, store.CredentialPushWindow{Now: time.Now(), Since: now})
+			rows, err := db.CredentialPushes(ctx, now)
 			if err != nil || len(rows) != 1 || rows[0].RequestID != requestID || rows[0].SessionID != id ||
 				rows[0].ProfileID != store.DefaultProfileID || rows[0].WorkspaceID != ws || rows[0].DecidedAt.IsZero() {
 				t.Fatalf("withdrawal after %s = %+v, %v", transition, rows, err)
@@ -6431,18 +6463,18 @@ func TestSessionAttentionReplay(t *testing.T) {
 				}
 			}
 		}
-		check := func(at time.Time, reminder, resolved bool, want ...string) {
+		check := func(at time.Time, resolved bool, want ...string) {
 			t.Helper()
-			phones, err := db.CredentialPushPhones(ctx, "crq_card", at, reminder, resolved)
+			phones, err := db.CredentialPushPhones(ctx, "crq_card", at, resolved)
 			slices.Sort(phones)
 			if err != nil || !slices.Equal(phones, want) {
 				t.Fatalf("phones = %v, %v, want %v", phones, err, want)
 			}
 		}
-		check(now, false, false, credential.ApproverActive)
-		check(now, true, false)
-		check(now.Add(time.Hour), false, false)
-		check(now, false, true, credential.ApproverActive, credential.ApproverPending, credential.ApproverRevoked)
+		check(now, false, credential.ApproverActive)
+		check(now.Add(15*time.Minute), false, credential.ApproverActive)
+		check(now.Add(time.Hour), false)
+		check(now, true, credential.ApproverActive, credential.ApproverPending, credential.ApproverRevoked)
 	})
 	t.Run("Should return unanswered requests of any age and recent resolutions", func(t *testing.T) {
 		t.Parallel()

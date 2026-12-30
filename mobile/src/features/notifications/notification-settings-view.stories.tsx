@@ -1,7 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-native";
 import { useState } from "react";
 
-import { fixtureComputers } from "@/data/fixtures";
+import { createFixtureReminderSettings } from "@/data/fixture-reminder-settings";
+import { fixtureComputers, fixtureComputersByStatus } from "@/data/fixtures";
 import { DEFAULT_NOTIFICATION_PREFS } from "@/data/notifications";
 import { StackScreenFrame } from "@/gallery/screen-frames";
 
@@ -31,7 +32,14 @@ const meta = {
   args: {
     permission: "granted",
     prefs: DEFAULT_NOTIFICATION_PREFS,
-    computers: { status: "ready", computers: fixtureComputers.map(({ computer }) => computer) },
+    computers: {
+      status: "ready",
+      computers: fixtureComputers.map(({ computer, connection }) => ({
+        ...computer,
+        connected: connection.state === "connected",
+      })),
+    },
+    reminders: createFixtureReminderSettings(),
     onAllow: noop,
     onOpenSystemSettings: noop,
     onKindChange: noop,
@@ -80,3 +88,26 @@ export const ComputersUnavailable: Story = { args: { computers: { status: "error
 export const NoComputers: Story = { args: { computers: { status: "ready", computers: [] } } };
 
 export const SaveFailed: Story = { args: { saveFailed: true } };
+
+export const ComputerOffline: Story = {
+  args: {
+    computers: {
+      status: "ready",
+      computers: [{ ...fixtureComputersByStatus.offline.computer, connected: false }],
+    },
+  },
+};
+
+export const PushOff: Story = {
+  args: {
+    computers: {
+      status: "ready",
+      computers: [{ ...fixtureComputersByStatus.online.computer, connected: true }],
+    },
+    reminders: createFixtureReminderSettings({
+      pushEnabled: false,
+      delays: ["15m", "4h"],
+      quietHours: "22:00-08:00",
+    }),
+  },
+};

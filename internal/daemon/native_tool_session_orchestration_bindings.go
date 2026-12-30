@@ -18,6 +18,8 @@ func (n *daemonNativeTools) sessionOrchestrationToolBindings(
 		toolspkg.ToolIDSessionStop: {
 			call: n.sessionStop, availability: sessionAvailability,
 		},
+		toolspkg.ToolIDApprovalList:   {call: n.approvalList, availability: sessionAvailability},
+		toolspkg.ToolIDApprovalCancel: {call: n.approvalCancel, availability: sessionAvailability},
 		toolspkg.ToolIDSessionApprove: {
 			call: n.sessionApprove, availability: sessionAvailability,
 		},

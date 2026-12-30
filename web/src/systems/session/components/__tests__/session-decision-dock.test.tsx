@@ -39,6 +39,8 @@ import { sessionQuestionnaireStore } from "../../stores/session-questionnaire-st
 import { SessionRuntimeRenderProvider } from "../../lib/session-runtime-render-context";
 import { SessionTranscriptThreadProvider } from "../../lib/session-transcript-thread-context";
 import type { ClarificationPending, SessionInteractionRecord } from "../../types";
+import * as heldApi from "../../adapters/held-actions-api";
+import { heldMail } from "../../mocks/held-actions";
 import { SessionDecisionDock } from "../session-decision-dock";
 
 const WORKSPACE_ID = "ws_alpha";
@@ -177,6 +179,64 @@ describe("SessionDecisionDock", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("Should preserve the held draft when a live permission takes priority", async () => {
+    vi.mocked(fetchSessionClarifications).mockResolvedValue([]);
+    vi.spyOn(heldApi, "fetchHeldActions").mockResolvedValue({
+      approvals: [{ ...heldMail, session_id: SESSION_ID }],
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const dock = (messages: readonly ThreadMessage[]) => (
+      <QueryClientProvider client={client}>
+        <input aria-label="Composer" />
+        <SessionRuntimeRenderProvider
+          sessionProfileName="work"
+          sessionId={SESSION_ID}
+          workspaceId={WORKSPACE_ID}
+        >
+          <SessionTranscriptThreadProvider
+            messages={messages}
+            status="success"
+            error={null}
+            retry={vi.fn()}
+          >
+            <SessionDecisionDock sessionId={SESSION_ID} workspaceId={WORKSPACE_ID} />
+          </SessionTranscriptThreadProvider>
+        </SessionRuntimeRenderProvider>
+      </QueryClientProvider>
+    );
+    const { rerender } = render(dock([]));
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    const recipient = screen.getByRole("textbox", { name: "To" });
+    expect(recipient).toHaveFocus();
+    fireEvent.change(recipient, {
+      target: { value: "draft@example.org" },
+    });
+    rerender(dock([permissionMessage("live")]));
+    expect(screen.getByTestId("permission-dock-title")).toBeVisible();
+    expect(screen.queryByRole("textbox", { name: "To" })).toBeNull();
+    expect(fireEvent.keyDown(document.body, { key: "1" })).toBe(true);
+    expect(fireEvent.keyDown(document.body, { key: "2" })).toBe(true);
+    await Promise.resolve();
+    expect(approveSession).not.toHaveBeenCalled();
+    const composer = screen.getByRole("textbox", { name: "Composer" });
+    composer.focus();
+    rerender(dock([]));
+    expect(await screen.findByRole("textbox", { name: "To" })).toHaveValue("draft@example.org");
+    expect(composer).toHaveFocus();
+
+    act(() => recipient.focus());
+    rerender(dock([permissionMessage("another")]));
+    act(() => screen.getByTestId("permission-allow-once").focus());
+    fireEvent.keyDown(document.body, { key: "1" });
+    await waitFor(() =>
+      expect(approveSession).toHaveBeenCalledWith(WORKSPACE_ID, SESSION_ID, {
+        request_id: "another",
+        turn_id: "turn-001",
+        decision: "allow-once",
+      })
+    );
   });
 
   it("Should render nothing when no decision is pending", async () => {

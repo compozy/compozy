@@ -15,23 +15,28 @@ func (m *Manager) recoverAcceptedSuggestionsLocked(ctx context.Context) error {
 	}
 	for i := range accepted {
 		suggestion := &accepted[i]
-		prepared, prepareErr := m.prepareSuggestedJob(ctx, suggestion)
-		if prepareErr != nil {
-			return prepareErr
+		// Atomic acceptance stores the prepared job. Its payload is history,
+		// even when the operator later changes or deletes the definition.
+		if !suggestion.Payload.CreatedAt.IsZero() {
+			m.recordSuggestionTransition(ctx, suggestion, suggestion.Payload.ID)
+			continue
 		}
-		current, lookupErr := m.authoritativeJobDefinition(ctx, prepared.ID)
-		switch {
-		case errors.Is(lookupErr, ErrJobNotFound):
+		id := suggestionJobID(suggestion.ProfileID, suggestion.WorkspaceID, suggestion.DedupKey)
+		current, lookupErr := m.authoritativeJobDefinition(ctx, id)
+		if errors.Is(lookupErr, ErrJobNotFound) {
+			prepared, prepareErr := m.prepareSuggestedJob(ctx, suggestion)
+			if prepareErr != nil {
+				return prepareErr
+			}
 			current, lookupErr = m.persistPreparedJobDefinition(ctx, prepared)
-		case lookupErr == nil && !sameJobDefinition(current, prepared):
-			lookupErr = fmt.Errorf(
-				"automation: accepted suggestion %q conflicts with job %q",
-				suggestion.ID,
-				prepared.ID,
-			)
 		}
 		if lookupErr != nil {
 			return fmt.Errorf("automation: recover accepted suggestion %q: %w", suggestion.ID, lookupErr)
+		}
+		suggestion.Payload.ID = id
+		suggestion.Payload.CreatedAt = current.CreatedAt
+		if err := m.store.MarkSuggestionRecovered(ctx, suggestion); err != nil {
+			return fmt.Errorf("automation: record recovered suggestion %q: %w", suggestion.ID, err)
 		}
 		m.recordSuggestionTransition(ctx, suggestion, current.ID)
 	}

@@ -67,6 +67,9 @@ const (
 	ReasonMCPAuthRefreshFailed ReasonCode = "mcp_auth_refresh_failed"
 	// ReasonSourceDisabled reports a disabled source.
 	ReasonSourceDisabled ReasonCode = "source_disabled"
+	// ReasonRepeatedWithoutProgress identifies consecutive calls with identical results.
+	ReasonRepeatedWithoutProgress ReasonCode = "repeated_without_progress"
+
 	// ReasonPolicyDenied reports a policy denial.
 	ReasonPolicyDenied ReasonCode = "policy_denied"
 	// ReasonVisibilityDenied reports a descriptor hidden from a scoped projection.
@@ -258,6 +261,7 @@ var validReasonCodes = map[ReasonCode]struct{}{
 	ReasonMCPAuthInvalid:                 {},
 	ReasonMCPAuthRefreshFailed:           {},
 	ReasonSourceDisabled:                 {},
+	ReasonRepeatedWithoutProgress:        {},
 	ReasonPolicyDenied:                   {},
 	ReasonVisibilityDenied:               {},
 	ReasonApprovalRequired:               {},

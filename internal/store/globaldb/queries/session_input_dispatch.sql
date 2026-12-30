@@ -18,7 +18,16 @@ WITH RECURSIVE budget_ancestry(id, instance_id, parent_session_id, lineage_kind,
   SELECT 1 FROM budget_owner owner JOIN agent_instances i ON i.id = owner.instance_id
   LEFT JOIN agent_instance_daily_budget_recovery guard ON guard.instance_id = i.id
   WHERE i.archived_at IS NULL
-    AND ((i.state = 'paused' AND i.pause_reason IN ('daily_budget', 'daily_budget_recovery')) OR guard.latched = 1)
+    AND ((i.state = 'paused' AND i.pause_reason IN ('daily_budget', 'daily_budget_recovery')) OR guard.latched = 1
+        OR EXISTS (
+          SELECT 1 FROM monthly_budget_state blocked
+          WHERE blocked.profile_id=i.profile_id AND blocked.paused_at IS NOT NULL AND blocked.resumed_at IS NULL
+            AND (blocked.scope=i.id OR (blocked.scope='global' AND NOT EXISTS (
+              SELECT 1 FROM monthly_budget_state exception
+              WHERE exception.profile_id=i.profile_id AND exception.scope=i.id
+                AND exception.month=CAST(sqlc.arg(month) AS TEXT) AND exception.global_resumed_at>=blocked.paused_at
+            )))
+        ))
 ), prepared_goal AS (
   SELECT CASE WHEN EXISTS (SELECT 1 FROM budget_hold) OR EXISTS (
     SELECT 1 FROM sessions target
@@ -95,7 +104,16 @@ WITH RECURSIVE budget_ancestry(id, instance_id, parent_session_id, lineage_kind,
   SELECT 1 FROM budget_owner owner JOIN agent_instances i ON i.id = owner.instance_id
   LEFT JOIN agent_instance_daily_budget_recovery guard ON guard.instance_id = i.id
   WHERE i.archived_at IS NULL
-    AND ((i.state = 'paused' AND i.pause_reason IN ('daily_budget', 'daily_budget_recovery')) OR guard.latched = 1)
+    AND ((i.state = 'paused' AND i.pause_reason IN ('daily_budget', 'daily_budget_recovery')) OR guard.latched = 1
+        OR EXISTS (
+          SELECT 1 FROM monthly_budget_state blocked
+          WHERE blocked.profile_id=i.profile_id AND blocked.paused_at IS NOT NULL AND blocked.resumed_at IS NULL
+            AND (blocked.scope=i.id OR (blocked.scope='global' AND NOT EXISTS (
+              SELECT 1 FROM monthly_budget_state exception
+              WHERE exception.profile_id=i.profile_id AND exception.scope=i.id
+                AND exception.month=CAST(sqlc.arg(month) AS TEXT) AND exception.global_resumed_at>=blocked.paused_at
+            )))
+        ))
 ), prepared_goal AS (
   SELECT CASE WHEN EXISTS (SELECT 1 FROM budget_hold) OR EXISTS (
     SELECT 1 FROM sessions target
@@ -166,7 +184,16 @@ WITH RECURSIVE budget_ancestry(id, instance_id, parent_session_id, lineage_kind,
   SELECT 1 FROM budget_owner owner JOIN agent_instances i ON i.id = owner.instance_id
   LEFT JOIN agent_instance_daily_budget_recovery guard ON guard.instance_id = i.id
   WHERE i.archived_at IS NULL
-    AND ((i.state = 'paused' AND i.pause_reason IN ('daily_budget', 'daily_budget_recovery')) OR guard.latched = 1)
+    AND ((i.state = 'paused' AND i.pause_reason IN ('daily_budget', 'daily_budget_recovery')) OR guard.latched = 1
+        OR EXISTS (
+          SELECT 1 FROM monthly_budget_state blocked
+          WHERE blocked.profile_id=i.profile_id AND blocked.paused_at IS NOT NULL AND blocked.resumed_at IS NULL
+            AND (blocked.scope=i.id OR (blocked.scope='global' AND NOT EXISTS (
+              SELECT 1 FROM monthly_budget_state exception
+              WHERE exception.profile_id=i.profile_id AND exception.scope=i.id
+                AND exception.month=CAST(sqlc.arg(month) AS TEXT) AND exception.global_resumed_at>=blocked.paused_at
+            )))
+        ))
 ), prepared_goal AS (
   SELECT CASE WHEN EXISTS (SELECT 1 FROM budget_hold) OR EXISTS (
     SELECT 1 FROM sessions target

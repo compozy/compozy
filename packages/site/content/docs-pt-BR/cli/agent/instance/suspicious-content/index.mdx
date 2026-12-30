@@ -1,0 +1,53 @@
+---
+title: "compozy agent instance suspicious-content"
+description: "Mostrar itens de check-in retidos"
+---
+
+## compozy agent instance suspicious-content
+
+Mostrar itens de check-in retidos
+
+```
+compozy agent instance suspicious-content <agent-or-instance> [flags]
+```
+
+### Opções
+
+```
+      --global             Usar o escopo global
+  -h, --help               ajuda para suspicious-content
+      --workspace string   ID, nome ou caminho do workspace
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy agent instance suspicious-content <agent-or-instance> -o json
+```
+
+## Subcomandos
+
+| Comando                                                                                                  | Descrição                                 |
+| -------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| [compozy agent instance suspicious-content dismiss](/docs/cli/agent/instance/suspicious-content/dismiss) | Descartar um item retido                  |
+| [compozy agent instance suspicious-content release](/docs/cli/agent/instance/suspicious-content/release) | Entregar um item retido ao agente uma vez |

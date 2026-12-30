@@ -36,6 +36,7 @@ func (api *AgentInstanceAPI) ListPage(
 	if limit < 1 || limit > 100 {
 		return result, errors.New("limit must be from 1 to 100")
 	}
+	globals := make(map[string]agentinstance.MonthlyBudgetStatus)
 	query.Limit = min(limit+1, 100)
 	for {
 		rows, err := api.Store.List(ctx, query)
@@ -53,7 +54,7 @@ func (api *AgentInstanceAPI) ListPage(
 				result.NextCursor = result.Instances[limit-1].ID
 				return result, nil
 			}
-			payload, err := api.payloadWithOwners(ctx, row, owners)
+			payload, err := api.payloadWithOwners(ctx, row, owners, globals)
 			if err != nil {
 				return result, err
 			}
@@ -84,6 +85,10 @@ func (api *AgentInstanceAPI) ReportsPage(
 	query agentinstance.ReportQuery,
 ) (contract.AgentInstanceReportsResponse, error) {
 	result := contract.AgentInstanceReportsResponse{Reports: []contract.AgentInstanceReportPayload{}}
+	view, err := api.proposalVisibility(ctx, query.InstanceID)
+	if err != nil {
+		return result, err
+	}
 	rows, err := api.Reports.ListReports(ctx, query)
 	if err != nil {
 		return result, err
@@ -104,6 +109,7 @@ func (api *AgentInstanceAPI) ReportsPage(
 		if occurrence, ok := strings.CutPrefix(report.SourceKey, "occ:"); ok {
 			payload.OccurrenceID = occurrence
 		}
+		view.apply(&payload, nil)
 		result.Reports = append(result.Reports, payload)
 	}
 	if len(rows) == query.Limit {

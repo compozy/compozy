@@ -16,6 +16,7 @@ import (
 )
 
 const (
+	daemonRestartedReason   = "daemon_restarted"
 	restartContinuationKind = "restart_continuation"
 	restartInterruptedEvent = events.SessionRestartInterrupted
 	restartAttemptEvent     = events.SessionRestartAttempt

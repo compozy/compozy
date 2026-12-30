@@ -327,6 +327,48 @@ daemon fails with `tool_denied` and the reason `visibility_denied`. A tool that 
 Because both the schema and the handler come from one code declaration, the schema-digest drift that
 a hand-maintained manifest allowed cannot occur.
 
+### `[resources.tools.<handler>.approval]`
+
+Declare approval fields in the tool registration. This payment example uses a string `memo` and an optional string `request_id` in the input schema.
+Pass `approval` in the TypeScript tool options or `Approval: approval` in Go `ToolOptions`.
+
+```ts
+const approval = {
+  payment: true,
+  editable: [{ path: "/memo", label: "Memo", kind: "text" }],
+  idempotency_key: "/request_id",
+};
+```
+
+```go
+approval := &compozysdk.ExtensionToolApproval{
+    Payment: true,
+    Editable: []compozysdk.EditableField{{Path: "/memo", Label: "Memo", Kind: "text"}},
+    IdempotencyKey: "/request_id",
+}
+```
+
+Run `compozy extension build .` from the extension directory. For the `pay` handler, the generated manifest includes these fields.
+
+```toml
+[resources.tools.pay.approval]
+payment = true
+idempotency_key = "/request_id"
+
+[[resources.tools.pay.approval.editable]]
+path = "/memo"
+label = "Memo"
+kind = "text"
+```
+
+The SDK reports the same declaration in `__describe` and `provide_tools`. A mismatch prevents execution.
+An invalid path or kind fails manifest validation. Omit `approval` to keep the usual permission rules without editable fields or a key.
+A payment always requires a person below Full access, even if the registration specifies read-only access.
+
+The [MCP field rules](/docs/mcp) also apply here. Use `text`, `multiline` or `email_list` for existing values.
+The daemon validates the complete input after an edit. Keep credentials and the idempotency key outside editable fields.
+Handle repeated keys in your service so a retry cannot charge the customer twice.
+
 ### `[resources.cmd_palette]`
 
 For subprocess extensions, this table is generated from the SDK definition's `resources.cmd_palette`
@@ -446,6 +488,10 @@ The request contains `version: 1`, `source_id`, the local `kind`, `params`, comm
 Advance it only over returned items; the daemon commits it with the completed check.
 Dry runs must not mutate provider state. Return JSON-RPC error data `{code: "rate_limited"}`
 for rate limiting. Other process failures become `source_extension_failed`.
+
+The daemon scans each item's key, title, summary, URL and attributes before triage.
+It holds suspicious items for review and keeps the source cursor. A dry run excludes these items without saving them.
+Observe new holds with [`agent.instance.content.held`](/docs/hooks/event-catalog).
 
 Kinds resolve within the selected workspace and profile. User scope uses the profile-global
 instance; an extension enabled only in another workspace is unavailable. Discover available

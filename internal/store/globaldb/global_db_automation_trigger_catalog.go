@@ -103,6 +103,10 @@ func automationTriggerCatalogWhere(query automation.TriggerListQuery) (string, [
 		clauses = append(clauses, "c.workspace_id = ?")
 		args = append(args, query.WorkspaceID)
 	}
+	if query.AgentName != "" {
+		clauses = append(clauses, "t.agent_name = ?")
+		args = append(args, query.AgentName)
+	}
 	if query.Event != "" {
 		clauses = append(clauses, "c.event = ?")
 		args = append(args, query.Event)

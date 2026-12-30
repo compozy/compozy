@@ -62,7 +62,12 @@ func providersInUse(cfg *compozyconfig.Config, health *observepkg.Health) map[st
 		}
 	}
 	use(cfg.Defaults.Provider)
-	if role := &cfg.Roles.AutoTitle; role.Enabled {
+	for _, role := range []*compozyconfig.RoleConfig{
+		&cfg.Roles.AutoTitle, &cfg.Roles.ActionReview, &cfg.Roles.Background,
+	} {
+		if !role.Enabled {
+			continue
+		}
 		use(role.Provider)
 		for i := range role.FallbackChain {
 			use(role.FallbackChain[i].Provider)

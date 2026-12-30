@@ -2,6 +2,172 @@
 
 Read `references/native-tools.md` first. It has the safety rules and the list of families.
 
+## When an action needs approval
+
+An always-on session can receive this result before a tool runs.
+
+```json
+{ "state": "awaiting_approval", "approval_id": "apr_7c1e", "expires_at": "2027-01-04T09:12:00Z" }
+```
+
+Keep the ID. Continue independent work. Do not request the same decision in chat.
+Report the pending action once. Report it again when its state changes.
+The default hold lasts 72 hours.
+
+- `compozy__approval_list` with `{}` returns `approvals` for this session and its direct children in this profile.
+- `compozy__approval_cancel` with `{"approval_id":"apr_7c1e"}` withdraws an obsolete request in the same scope.
+- `compozy__session_approve` with `{"approval_id":"apr_child","decision":"allow-once"}` approves one eligible child action. Use `reject-once` to refuse.
+
+A list item identifies the action without exposing its arguments. The `subject` field appears only for a recognized command or tool.
+
+```json
+{
+  "approval_id": "apr_7c1e",
+  "session_id": "sess_12",
+  "tool_id": "compozy__terminal_exec",
+  "title": "Run a command",
+  "subject": "command:git push",
+  "reason": "The command sends changes to the remote repository.",
+  "requested_at": "2027-01-01T09:12:00Z",
+  "expires_at": "2027-01-04T09:12:00Z"
+}
+```
+
+Leave the decision to the operator if the summary does not identify the intended action.
+Use these controls locally. Never approve, reject or edit your own held action.
+Only the current main session of an unarchived instance can decide for a direct child it started.
+Both sessions must share a profile and workspace. Adoption alone gives no authority.
+The parent's action gate must return `run` for either decision.
+Use `approval_id` alone to identify a held request. Ordinary live requests retain `session_id` and `request_id`.
+A held decision cannot include edits or a permanent grant.
+
+Read the wake message before you continue. If `edited` is `true`, report the final arguments instead of the draft.
+
+- **Hosted tool.** The daemon checks the current rules and executes the stored arguments after approval.
+  Never resubmit the call. Approval alone does not prove success. Wait for the result.
+- **Provider tool.** The provider must support one-time approval and refusal.
+  Without a viewer, the daemon holds the action immediately. With a viewer, it waits 15 seconds.
+  After an approval wake, repeat the exact provider action once within 30 minutes of the wake turn's start.
+  Changed arguments require a new decision.
+- **Refusal, cancellation or expiry.** Stop the dependent work. Report the outcome.
+  Secrets, interactive terminals and on-demand sessions retain their live prompts.
+
+## Verify an uncertain operation
+
+On `operation_uncertain`, stop. The daemon blocks an identical effect while the operation is `sent` or `uncertain`.
+Do not change arguments or keys to bypass this protection.
+
+1. Call `compozy__operation_list` with `{"instance_id":"ins_41","state":"uncertain"}`.
+2. Find the operation in `operations`. Compare `target`, `content` and `sent_at`.
+3. Use the indicated `read_tool` in this session on the same instance, server and account.
+4. Call `compozy__operation_resolve` with `{"instance_id":"ins_41","operation_id":"op_9","sent":true}` only after proof.
+
+The daemon records the successful read after dispatch. Do not supply a proof field.
+One result must match the target and distinctive content with a later timestamp, or identify the exact receipt or idempotency key.
+Never combine partial matches. The original session can also use a stored receipt for a completed step.
+For example, if delivery succeeded and archival failed, complete only the archival step.
+
+Only the operator can record `sent:false` or decide without proof.
+On `operation_proof_required`, leave the operation open for the operator.
+Use the local instance for resolution. Resolution closes the linked approval without another send.
+
+## Inspect decisions and proposal pacing
+
+Use an instance `id` or the `agent` and `workspace` pair.
+
+- `compozy__agent_instance_decisions` with `{"id":"ins_41","since":"2026-12-29T00:00:00Z","limit":25}` returns redacted decisions.
+  Each decision includes the verdict, source, risk, summary and reason.
+- `compozy__agent_instance_always_ask` with `{"id":"ins_41"}` returns operator rules in `subjects`, such as `command:git push`.
+- `compozy__agent_instance_proposal_kinds` with `{"id":"ins_41"}` returns proposal kinds, pick rates and `held_until`.
+
+For decisions, pass `next_cursor` as `cursor` with the same filters.
+Use RFC 3339 for `since`. The default page contains 50 entries. Set `limit` from 1 to 100.
+A decision records permission before execution. Check the tool result for completion.
+
+Two consecutive observed dismissals hold that proposal kind for 24 hours.
+Further dismissals double the interval to seven days at most. A pick releases the hold.
+Login failures, approvals and due follow-ups remain visible.
+Only the operator can change Always ask rules or manually release a kind.
+
+## Track a follow-up
+
+Use `instance_id` or the `agent` and `workspace` pair in one profile.
+
+- `compozy__follow_up_list` accepts `{"instance_id":"ins_41","state":"open"}`.
+  Filter by `open`, `snoozed`, `done` or `dismissed`.
+- `compozy__follow_up_add` requires a title. Use the original source when available.
+  Specify `commitment` or `reply` for `kind` and `person`, `agent` or `third_party` for `owner`.
+
+```json
+{
+  "instance_id": "ins_41",
+  "kind": "reply",
+  "owner": "third_party",
+  "title": "Ana's quote",
+  "person": "Ana",
+  "subject": "Quote",
+  "source_tool": "mcp__mail__get_thread",
+  "source_account": "work",
+  "source_ref": "thread-18",
+  "due_at": "2027-01-06T14:00:00Z",
+  "timezone": "UTC"
+}
+```
+
+Call `compozy__follow_up_update` with evidence to mark an item complete.
+
+```json
+{
+  "instance_id": "ins_41",
+  "follow_up_id": "fup_12",
+  "state": "done",
+  "evidence": "Ana replied in message 42."
+}
+```
+
+For `snoozed`, supply a future `snoozed_until`. Use `clear_due:true` separately from `due_at`.
+Only the operator can dismiss an item. Archived instances reject writes.
+See [follow-up sources](agent-memory.md#follow-ups) and [automatic memory](agent-memory.md#automatic-memory).
+
+## Schedule an action or a check
+
+For a new always-on schedule requested in chat, specify `act` unless the operator requests a check or report.
+Use `compozy__automation_jobs_create` with an explicit mode.
+
+```json
+{
+  "target_kind": "agent_instance",
+  "scope": "workspace",
+  "workspace": "site",
+  "agent_name": "assistant",
+  "name": "Weekly report",
+  "prompt": "Prepare the weekly report.",
+  "schedule": { "mode": "cron", "expr": "0 9 * * 1", "timezone": "UTC" },
+  "delivery_mode": "act"
+}
+```
+
+Use `compozy__automation_jobs_update` with `{"job_id":"job_1","delivery_mode":"check"}` to switch to triage.
+Required reads apply in all modes.
+
+- `act` uses normal session permissions in the main session or a restricted child under lower author limits.
+  Only scheduled instance jobs support Act. Events and webhooks return `act_mode_requires_schedule`.
+- `check` uses triage. Writes and automatic acceptance require standing authority.
+- `report_always` and read previews are read-only.
+
+## Review routine suggestions
+
+`compozy__automation_suggestions_list` accepts `{"workspace":"site","status":"pending"}`.
+A `usage` suggestion needs evidence from at least two conversations in 30 days.
+The daily pass proposes at most three routines and keeps at most five pending.
+A suggestion activates only after acceptance.
+
+Use `{"workspace":"site","suggestion_id":"sug_7"}` for either action.
+
+- `compozy__automation_suggestions_accept` accepts an eligible unedited suggestion.
+  Only the operator can accept a routine or submit an edited job. Stop on `person_only`.
+- `compozy__automation_suggestions_dismiss` dismisses the suggestion. A routine can return after 30 days.
+
 ## Heartbeat Tools
 
 Authored context tools: `compozy__agent_heartbeat_status`, `compozy__agent_heartbeat_wake`.
@@ -59,62 +225,52 @@ does not produce a lost-wake report; stopping the main session still reports its
 
 ## Instance proactive checks
 
-For `compozy__agent_instance_check`, select `mode` from `run` (default), `dry_run`, or
-`read_preview`. Legacy `dry_run: true` selects `dry_run`. An agent needs approval for a
-live run. Dry runs and previews require instance ownership and workspace read access.
+Call `compozy__agent_instance_check` with `id` or the `agent` and `workspace` pair. Select a `mode`.
 
-Only `read_preview` accepts `instruction` and `required_reads` on a check. The preview uses
-a model turn and shares the live check slot. It blocks all writes and publishes no report.
-A budget hold returns `gate: "daily_budget_paused"`. A busy slot returns `no_slot`.
+- Agents need approval for `run` (default). This mode shares the timer slot. It returns `occurrence_id` or a stopping `gate`.
+  During a source poll, `source_poll_in_flight` blocks the run.
+- `dry_run` (legacy `dry_run: true`) polls without admission or changes to state or status.
+- Only `read_preview` accepts `instruction` and `required_reads`. It uses a model turn and the live slot.
+  It blocks writes and publishes no report. Budget holds return `gate: "daily_budget_paused"`. Busy slots return `no_slot`.
 
-Poll `compozy__agent_instance_occurrence` until `state` changes from `running` to `finished`.
-Inspect `result`, `reason`, `read_status`, `unsatisfied_reads`, `read_evidence`, and `tool_calls`.
-A preview returns `preview: true`, `preview_proposals`, and an optional `preview_summary`.
+Dry runs and previews require instance ownership and workspace read access.
+With `context.sources`, results include `sources` outcomes (`id`, `result`, `items`, `more`, `duration_ms`, optional `error`)
+and digest keys `source:<id>:<item key>`.
 
-For previews and scheduled `agent_instance` jobs, use a rule such as
-`{"id":"thread","tool":"mcp__mail__get_thread","expected_args":{"threadId":"A"},"require_complete":true}`
-in `required_reads`. Each ID must be unique. A rule requires a successful, allowed read.
-Match `call_seq` to the call with the same tool and `matched_read_ids`. Complete coverage
-is the default. Never infer absence from `incomplete_read`. Inspect `triage_remediation`
-on the instance for a provider rejection. Use `compozy__automation_jobs_create` or
-`compozy__automation_jobs_update` to set the rules. Send an empty array to remove them.
+Poll `compozy__agent_instance_occurrence` with the instance selector and `occurrence_id` until `state` changes from `running` to `finished`.
+Reads stay within the authorized profile and instance.
+Inspect `result`, `reason`, `read_status`, `unsatisfied_reads`, `read_evidence`, `tool_calls` and optional `report_id`.
+Previews add `preview: true`, `preview_proposals` and optional `preview_summary`.
 
-- `compozy__agent_instance_check` accepts `id` or `agent` plus `workspace`, and optional
-  `dry_run`. Dry runs admit nothing; real checks return `occurrence_id` or a stopping `gate`.
-  Agent real checks require approval and share the timer's single occurrence slot.
-  With `context.sources`, results add per-source `sources` outcomes (`id`, `result`, `items`,
-  `more`, `duration_ms`, optional `error`) and source digest items keyed
-  `source:<id>:<item key>`. A dry run polls without committing state or status. A real check
-  while a source poll runs returns gate `source_poll_in_flight` and starts nothing.
-- `compozy__agent_instance_get` includes `sources` by default: per-source `id`, `kind` or
-  `script`, `status` (`pending_first_poll`, `ok`, `failing`, `unavailable`, `disabled`,
-  `unapproved`), `failure_streak`, optional `error`, `next_poll_at`, and `awaiting_approval`.
+For previews and scheduled `agent_instance` jobs, specify `required_reads` rules such as
+`{"id":"thread","tool":"mcp__mail__get_thread","expected_args":{"threadId":"A"},"require_complete":true}`.
+Each rule needs a unique ID and a successful, permitted read. Complete coverage is the default.
+Match `call_seq` to the same tool and `matched_read_ids`. Never infer absence from `incomplete_read`.
+For provider rejection, inspect the instance's `triage_remediation`.
+Set rules with `compozy__automation_jobs_create` or `compozy__automation_jobs_update`. Send an empty array to remove them.
+
+- `compozy__agent_instance_get` returns `sources` by default. Each has `id`, `kind` or `script`,
+  `status` (`pending_first_poll`, `ok`, `failing`, `unavailable`, `disabled`, `unapproved`),
+  `failure_streak`, optional `error`, `next_poll_at` and `awaiting_approval`.
   Request `result_view: "full"` for poll timestamps and `last_item_count`.
-- `compozy__agent_instance_checks` requires `enabled`. Only the operator can enable checks;
-  the instance's own agent can disable them. Enabling schedules one cadence ahead.
-- `compozy__agent_instance_skill_auto_approve` (experimental) requires `enabled` and takes the
-  instance selector. Only an operator can turn skill auto-approve on; an agent gets
-  `skill_auto_approve_operator_only`. The instance's own agent can send `enabled: false`, also
-  under a narrowed tool policy. When on, high-confidence lessons that run nothing automatically
-  (resulting tree) and only change skills this instance installed are approved at once, at most 3
-  per UTC day; see `skill-authoring.md`.
-- `compozy__agent_instance_clear_main` is operator only and takes the instance selector. It
-  discards the main session's conversation and starts a fresh provider thread under the same
-  session ID; queued inputs, agent memory and the instance are kept. It is refused while the
-  main is running a turn, for an instance without a main, and with `dry_run`. A provider
-  account/backend mismatch does not need it: the main rotates its provider thread and replays
-  the transcript on its next wake.
-- `compozy__agent_instance_occurrence` requires `occurrence_id` and the instance selector.
-  Results contain `state` (`running` or `finished`), and completed `result`, `reason`, and
-  optional `report_id`. Reads stay within the authorized profile and instance.
+- `compozy__agent_instance_checks` requires `enabled`. Only the operator can enable checks.
+  The daemon schedules the first check one interval ahead. The instance's agent can disable checks.
+- `compozy__agent_instance_skill_auto_approve` (experimental) requires the instance selector and `enabled`.
+  Only the operator can enable it. Agents that try receive `skill_auto_approve_operator_only`.
+  The instance's agent can send `enabled: false` even under a narrower tool policy.
+  When enabled, the daemon immediately approves up to 3 high-confidence lessons per UTC day.
+  Each must change only skills this instance installed. The resulting tree must run nothing automatically. See `skill-authoring.md`.
+- `compozy__agent_instance_clear_main` requires the operator and instance selector.
+  It discards the main conversation and starts a new provider thread with the same session ID.
+  It preserves queued inputs, agent memory and the instance. It rejects an absent main, an active turn or `dry_run`.
+  A provider account or backend mismatch needs no reset. The next wake rotates the thread and replays the transcript.
 
-Operator CLI: `compozy agent instance check <agent> --workspace <workspace>` waits for the
-result; `--no-wait` returns the occurrence ID, and `--dry-run` inspects gates without admission.
-Use `compozy agent instance occurrence <occurrence-id> -o json` to read it later, or
-`compozy agent instance checks on|off <agent> --workspace <workspace>` to change scheduling.
-An upgrade leaves existing instances' checks off until the operator enables them. A fatigue
-pause requires operator resume. Quiet triage removes its hidden session; proposals publish a
-report and notification without prompting the main session.
+For operators, `compozy agent instance check <agent> --workspace <workspace>` waits for the result.
+`--no-wait` returns the occurrence ID. `--dry-run` inspects gates without admission.
+Read results with `compozy agent instance occurrence <occurrence-id> -o json`.
+Change scheduling with `compozy agent instance checks on|off <agent> --workspace <workspace>`.
+After an upgrade, checks stay off for existing instances until the operator enables them. Only the operator can resume a fatigue pause.
+Quiet triage removes its hidden session. Proposals publish a report and notification without a main prompt.
 
 ## Reports delivered with human prompts
 
@@ -157,7 +313,7 @@ plus the tool summary. `instance check-ins` text has WHEN, OUTCOME, TOOLS and
 PROPOSALS columns, with counts such as `1 auto-accepted, 1 waiting`.
 An otherwise silent check-in with completed or uncertain writes publishes an
 `activity` report. Cancellation retains its outcome and discards pending source state.
-Check-ins never create approval or clarify requests: `compozy__clarify` and other
+Triage cannot create approval or clarification requests. `compozy__clarify` and other
 interaction tools are always denied (`check_in_tool_not_writable`). With no main
 session, every check-in call is denied `check_in_no_main_session`. Only the operator can approve standing
 check-in authority through the heartbeat authority CLI or HTTP/UDS routes; there is
@@ -210,7 +366,10 @@ lineage. Live sessions' requests still need an answer. New failures raise attent
 Reports retain their provider delivery state and history; acknowledgement does not deliver them
 to the provider. The catalog stream updates open avatars without a reload.
 
-## Instance daily budgets
+## Instance budgets
+
+The operator can also cap monthly spending and token usage.
+See [always-on settings](configuration.md#always-on-agents) and [budget recovery](runtime-operations-always-on.md#spending-limits).
 
 The instance list and show results include `daily_budget` and
 `daily_budget_usage` when the operator configured caps. `has_unpriced_usage`
@@ -221,17 +380,16 @@ or the instance PATCH endpoint. Native tools can inspect the caps and usage.
 
 ## Instance list capacity and missing targets
 
-Instance lists return authorized rows after agent, workspace, state and pagination filters.
-The native list defaults to the calling agent and workspace; use `peers: true` for reachable
-always-on agents. An empty list does not establish that the profile has no instances.
-`active_count` measures occupied capacity across all workspaces in the selected profiles,
-independent of row filters and pagination. `max_active_instances` is the cap for each profile,
-including when an all-profiles read sums counts. The CLI list uses the same capacity semantics
-but filters agent names only when `--agent` is provided. These capacity semantics apply only to
-ordinary lists: `peers: true` (CLI `--peers`) leaves both capacity fields at zero to mean
-unavailable, not unused capacity.
+Instance lists filter authorized rows by agent, workspace, state and page.
+Native lists default to the caller's agent and workspace. The CLI filters names only with `--agent`.
+An empty list does not prove the profile has no instances.
 
-Ensure-main requires an existing instance. A missing native target returns
-`agent_instance_not_found`, not a backend health error. Ensure-main does not support
-`dry_run`; the native tool rejects it before starting a main and the CLI offers no such flag.
+Ordinary lists share these capacity rules across native tools and CLI.
+`active_count` totals occupied slots across all workspaces in selected profiles, regardless of filters or pagination.
+`max_active_instances` applies per profile even when a read totals all profiles.
+Use `peers: true` (CLI `--peers`) for reachable always-on agents.
+Both capacity fields then return zero because capacity data is unavailable.
+
+Ensure-main needs an existing instance. A missing native target returns `agent_instance_not_found`, not a backend health error.
+The native tool rejects `dry_run` before startup. The CLI has no such flag.
 Use instance get (CLI `agent instance show`) to inspect without starting a session.

@@ -83,9 +83,14 @@ func (q *Queries) GetTokenUsageReceiptProfile(ctx context.Context, arg GetTokenU
 
 const getTokenUsageReceiptSessionOwner = `-- name: GetTokenUsageReceiptSessionOwner :one
 WITH RECURSIVE ancestry(id, parent_session_id, instance_id, profile_id, lineage_kind, nearest_instance_id) AS (
-    SELECT id, parent_session_id, instance_id, profile_id, lineage_kind,
-        COALESCE(NULLIF(instance_id, ''), '')
-    FROM sessions WHERE id = ?1
+    -- A triage session records its main session as provenance. Rotation keeps the instance on that parent.
+    SELECT leaf.id, leaf.parent_session_id, COALESCE(NULLIF(leaf.instance_id, ''), parent.instance_id),
+        leaf.profile_id, leaf.lineage_kind, COALESCE(NULLIF(leaf.instance_id, ''), parent.instance_id, '')
+    FROM sessions leaf
+    LEFT JOIN sessions parent ON leaf.session_type = 'triage' AND leaf.lineage_kind = 'provenance'
+        AND parent.id = leaf.parent_session_id AND parent.profile_id = leaf.profile_id
+        AND parent.workspace_id = leaf.workspace_id
+    WHERE leaf.id = ?1
     UNION
     SELECT COALESCE(s.id, deleted.id),
         CASE WHEN s.id IS NOT NULL THEN s.parent_session_id ELSE deleted.parent_session_id END,
@@ -196,7 +201,9 @@ WITH RECURSIVE eligible_owners AS (
     SELECT owner.id, owner.profile_id, owner.created_at FROM agent_instances owner
     LEFT JOIN agent_instance_daily_budget_limits limits ON limits.instance_id = owner.id
     WHERE (?1 != '' AND owner.id = ?1)
-       OR (?1 = '' AND (limits.token_cap IS NOT NULL OR limits.usd_cap IS NOT NULL))
+       OR (?1 = '' AND (limits.token_cap IS NOT NULL OR limits.usd_cap IS NOT NULL
+           OR coalesce(owner.monthly_limit_tokens,0)>0 OR coalesce(CAST(owner.monthly_limit_usd AS REAL),0)>0
+           OR EXISTS (SELECT 1 FROM app_metadata WHERE key='always_on.monthly_limits')))
 ), owned_sessions(id, profile_id, instance_id) AS (
     SELECT s.id, s.profile_id, s.instance_id FROM sessions s
     JOIN eligible_owners owner ON owner.id = s.instance_id AND owner.profile_id = s.profile_id
@@ -228,6 +235,14 @@ WITH RECURSIVE eligible_owners AS (
     WHERE NOT EXISTS (SELECT 1 FROM sessions live WHERE live.id = root.id)
 ), candidates AS (
     SELECT owned.id, owned.profile_id, owned.instance_id, 0 AS ancestry_gap FROM owned_sessions owned
+    UNION ALL
+    SELECT child.id, child.profile_id, parent.instance_id, 0
+    FROM eligible_owners instance
+    JOIN sessions parent ON parent.instance_id = instance.id AND parent.profile_id = instance.profile_id
+    JOIN sessions child ON child.parent_session_id = parent.id
+    WHERE child.session_type = 'triage' AND child.lineage_kind = 'provenance'
+      AND child.profile_id = parent.profile_id AND child.workspace_id = parent.workspace_id
+      AND NULLIF(child.instance_id, '') IS NULL
     UNION ALL
     SELECT child.id, child.profile_id, root.instance_id, 1
     FROM owned_roots root
@@ -352,6 +367,8 @@ func (q *Queries) ListSessionUsageReceiptsByTurn(ctx context.Context, arg ListSe
 const listUnresolvedSessionBudgetOwners = `-- name: ListUnresolvedSessionBudgetOwners :many
 SELECT owner.id AS instance_id, owner.created_at AS instance_created_at,
     CAST(owner.archived_at IS NULL AND (limits.token_cap IS NOT NULL OR limits.usd_cap IS NOT NULL
+           OR coalesce(owner.monthly_limit_tokens,0)>0 OR coalesce(CAST(owner.monthly_limit_usd AS REAL),0)>0
+           OR EXISTS (SELECT 1 FROM app_metadata WHERE key='always_on.monthly_limits')
          OR COALESCE(recovery.latched, 0) = 1
          OR (owner.state = 'paused' AND owner.pause_reason IN ('daily_budget', 'daily_budget_recovery')))
          AS INTEGER) AS enforce_budget

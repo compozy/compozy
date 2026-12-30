@@ -2,6 +2,7 @@ package cli
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
 )
@@ -41,9 +42,23 @@ func automationSuggestionListBundle(response AutomationSuggestionListRecord) out
 		response,
 		response.Suggestions,
 		"Automation Suggestions",
-		[]string{"ID", automationNameValue, automationStatusValue, automationScheduleValue, automationAgentValue},
+		[]string{
+			"ID",
+			automationNameValue,
+			automationStatusValue,
+			automationScheduleValue,
+			automationAgentValue,
+			"Evidence",
+		},
 		"automation_suggestions",
-		[]string{"id", automationNameKey, automationStatusKey, automationScheduleKey, automationAgentNameKey},
+		[]string{
+			"id",
+			automationNameKey,
+			automationStatusKey,
+			automationScheduleKey,
+			automationAgentNameKey,
+			cliEvidenceKey,
+		},
 		func(item contract.AutomationSuggestionPayload) []string {
 			return []string{
 				stringOrDash(
@@ -52,13 +67,13 @@ func automationSuggestionListBundle(response AutomationSuggestionListRecord) out
 				stringOrDash(item.Payload.Name),
 				stringOrDash(humanAutomationValue(string(item.Status))),
 				stringOrDash(humanAutomationSchedule(item.Payload.Schedule)),
-				stringOrDash(item.Payload.AgentName),
+				stringOrDash(item.Payload.AgentName), stringOrDash(suggestionEvidence(&item)),
 			}
 		},
 		func(item contract.AutomationSuggestionPayload) []string {
 			return []string{
 				item.ID, item.Payload.Name, string(item.Status),
-				formatAutomationSchedule(item.Payload.Schedule), item.Payload.AgentName,
+				formatAutomationSchedule(item.Payload.Schedule), item.Payload.AgentName, suggestionEvidence(&item),
 			}
 		},
 	)
@@ -90,4 +105,12 @@ func automationSuggestionAcceptanceBundle(response *AutomationSuggestionAcceptan
 			}), nil
 		},
 	}
+}
+
+func suggestionEvidence(item *contract.AutomationSuggestionPayload) string {
+	links := make([]string, 0, len(item.Evidence))
+	for _, e := range item.Evidence {
+		links = append(links, e.SessionID+"/"+e.MessageID)
+	}
+	return strings.Join(links, ", ")
 }

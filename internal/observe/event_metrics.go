@@ -17,6 +17,8 @@ import (
 // AcceptedUsage is the terminal usage aggregateObservedUsage committed to token_stats, with the canonical cost
 // status it computed; metrics never recompute it.
 type AcceptedUsage struct {
+	BackgroundRole                                               string
+	TotalTokens                                                  int64
 	Provider, Model, Agent                                       string
 	InputTokens, OutputTokens, CacheReadTokens, CacheWriteTokens int64
 	CostAmount                                                   float64

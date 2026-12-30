@@ -237,7 +237,7 @@ const listOwnedSideChildren = `-- name: ListOwnedSideChildren :many
 SELECT id, spawn_role FROM sessions
 WHERE workspace_id = ?1 AND profile_id = ?2
   AND parent_session_id = ?3
-  AND lineage_kind = 'spawn' AND (spawn_role = 'subagent' OR LOWER(TRIM(spawn_role)) = 'auto-title')
+  AND lineage_kind = 'spawn' AND (spawn_role = 'subagent' OR LOWER(TRIM(spawn_role)) IN ('auto-title', 'action-review', 'background'))
 ORDER BY id
 `
 

@@ -232,6 +232,7 @@ type AutomationManager interface {
 		profileID string,
 		workspaceRef string,
 		suggestionID string,
+		options automationpkg.SuggestionAcceptanceOptions,
 	) (automationpkg.SuggestionAcceptance, error)
 	DismissSuggestion(
 		ctx context.Context,

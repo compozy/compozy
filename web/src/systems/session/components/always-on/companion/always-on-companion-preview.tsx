@@ -18,7 +18,7 @@ import {
   ReadEvidenceList,
   summarizeToolCalls,
   type AgentInstanceOccurrence,
-} from "@/systems/agent";
+} from "@/systems/agent/companion-view";
 
 import type { CompanionReadPreviewState } from "./always-on-companion-types";
 

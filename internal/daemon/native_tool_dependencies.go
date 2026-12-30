@@ -64,6 +64,7 @@ type nativeProfileReader interface {
 }
 
 type daemonNativeToolsDeps struct {
+	actionAuthors    *actionAuthors
 	SchemaMaxBytes   func() int
 	ComponentActions *components.Service
 	AgentInstances   func() *core.AgentInstanceAPI
@@ -126,6 +127,7 @@ type daemonNativeToolsDeps struct {
 	AgentSkillsRuntime   func() agentSkillPublisher
 	ToolMCP              toolMCPPublisher
 	MCPAuth              func() toolspkg.MCPAuthStatusProvider
+	HeldApprovals        func() toolspkg.HeldApprovalCoordinator
 	ApprovalGrants       toolspkg.ApprovalGrantStore
 	Clarify              func() toolspkg.ClarifyBroker
 	LoopResources        loopResourcePublisher

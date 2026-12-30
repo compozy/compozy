@@ -13,6 +13,9 @@ import (
 
 func (h *BaseHandlers) instanceError(c *gin.Context, err error) {
 	switch {
+	case errors.Is(err, errMonthlyBudgetOperator):
+		c.JSON(http.StatusForbidden, contract.ErrorPayload{Code: personOnlyErrorCode, Error: err.Error()})
+		return
 	case errors.Is(err, session.ErrSessionNotFound):
 		h.respondError(c, http.StatusNotFound, err)
 		return

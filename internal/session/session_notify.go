@@ -33,6 +33,7 @@ const (
 	NotifyOutcomeRateLimited    NotifyOutcome = "rate-limited"
 )
 
+const NotifyKindSuspiciousContent = "suspicious_content"
 const NotifyKindHeartbeatSourceUnapproved = "heartbeat_source_unapproved"
 const NotifyKindHeartbeatAuthorityUnapproved = "heartbeat_authority_unapproved"
 
@@ -162,11 +163,12 @@ func (m *Manager) PublishOperatorNotification(
 	ctx context.Context,
 	req NotifyRequest,
 ) (NotifyResult, error) {
-	// Source notices are already limited to persisted status transitions.
+	// Source and held item notices each follow a durable state change.
 	return m.publishOperatorNotification(
 		ctx,
 		req,
-		req.Kind != NotifyKindHeartbeatSourceUnapproved && req.Kind != NotifyKindHeartbeatAuthorityUnapproved,
+		req.Kind != NotifyKindSuspiciousContent &&
+			req.Kind != NotifyKindHeartbeatSourceUnapproved && req.Kind != NotifyKindHeartbeatAuthorityUnapproved,
 	)
 }
 

@@ -120,7 +120,8 @@ proof from the phone's hardware key.
 A phone is a device of kind `mobile`. It holds only `sessions:operate`, and it is never an admin
 device. This computer admits a phone only for the mobile operation set: session lists and reads,
 transcripts and streams, prompts, stop, new sessions, image attachments, answers to permission
-requests and questions, and session management. Every other remote route returns
+requests and questions, and session management. A phone can also change reminder settings.
+It can review held actions and confirm uncertain results only in the default profile. Every other remote route returns
 `403 operation_not_allowed_for_device_kind`, `POST /api/tools/{id}/invoke` included. A request field
 outside the allowed list returns `403 field_not_allowed_for_device_kind` with the field name. For
 example, a phone cannot set `runtime` on a prompt or a folder path on a new session.
@@ -241,8 +242,8 @@ lease window. Revoking a phone also deletes its push registration.
 This computer sends a notification to the account's phones when a permission request or an agent
 question becomes pending, and when it is answered. When a visible CompozyOS window shows the
 session, the computer waits 30 seconds, and an answer in that time sends nothing. A phone can also
-receive a notification when a turn finishes in a session of the default profile. Requests and
-questions send a notification in every profile. The computer encrypts the text for each phone with a
+receive a notification when a turn finishes in a session of the default profile. Live permission requests and questions send notifications in every profile.
+Only held actions in the default profile send phone notifications. The computer encrypts the text for each phone with a
 push key that the phone's device key signed. Compozy Cloud relays the encrypted message to Apple or
 Google. None of them can read the text. They see the type of the event, the computer name, the push
 token, the time, and IDs of the event, session, project, and request. The phone shows its own words
@@ -255,9 +256,27 @@ shows "CompozyOS: a session needs you". [`[remote.push]`](/docs/configuration/co
 turns notifications off and sets the preview.
 
 For a 1Password request, the computer sends the alert immediately, even when a window shows the session.
-It sends one reminder after 30 minutes if the request remains open.
 At each send, only eligible phones with an active approval key receive the alert.
 When the request closes, the computer sends a silent withdrawal to linked phones with an approval key, including revoked keys.
+
+### Reminders for open requests
+
+The computer schedules up to two reminders for each approval, nonblocking question, or password request.
+Both delays start when the request opens. Use positive values in increasing order in `config.toml`.
+
+```toml
+[remote.push]
+reminder_delays = ["15m", "4h"]
+quiet_hours = "22:00-08:00"
+```
+
+The example shows the defaults. Set `reminder_delays = []` to keep only the first alert.
+Set `quiet_hours = ""` to permit reminders at any time. The computer uses local time.
+Quiet hours delay only the reminders.
+
+The computer can group reminders due within five minutes of each other.
+An answer, snooze, expiration, or deletion cancels the remaining reminders for that request.
+See [Phone notifications](/docs/computers/phone-app#notifications).
 
 ### Push status
 
@@ -292,7 +311,7 @@ compozy remote status --json
 When Compozy Cloud is not reachable, `last_error.code` is `cloud_unreachable` and the computer retries
 for up to 10 minutes. After a daemon restart, the computer sends the events of the last 10 minutes
 again. Compozy Cloud drops the repeated events.
-If a 1Password reminder still needs delivery, the computer starts another 10-minute window with the same event ID.
+When the computer retries a reminder after a restart, it uses the same event ID.
 Retries stop when the request closes, the relay accepts or permanently refuses the reminder, or no phone qualifies.
 
 ### Send a test notification

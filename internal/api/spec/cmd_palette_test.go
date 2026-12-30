@@ -25,6 +25,7 @@ func TestCmdPaletteOperationsSupportHTTPAndUDS(t *testing.T) {
 			"POST /api/cmd-palette/view-sessions/{session}/events": cmdPaletteAdmitViewEventOperationID,
 			"DELETE /api/cmd-palette/view-sessions/{session}":      cmdPaletteCloseViewOperationID,
 			"GET /api/cmd-palette/stream":                          "streamCmdPalette",
+			"GET /api/tools/approvals":                             "listPendingToolApprovals",
 			"GET /api/tools/approvals/{id}":                        "getPendingToolApproval",
 			"POST /api/tools/approvals/{id}/cancel":                "cancelPendingToolApproval",
 			"POST /api/tools/approvals/{id}/resolve":               "resolvePendingToolApproval",
@@ -46,6 +47,41 @@ func TestCmdPaletteOperationsSupportHTTPAndUDS(t *testing.T) {
 			if !slices.Equal(operation.Transports, []Transport{TransportHTTP, TransportUDS}) {
 				t.Fatalf("%s transports = %v, want [http uds] [IT-022]", key, operation.Transports)
 			}
+		}
+	})
+
+	t.Run("Should declare caller identity errors on approval routes", func(t *testing.T) {
+		t.Parallel()
+		for _, route := range []struct{ method, path string }{
+			{"GET", "/api/tools/approvals"},
+			{"GET", "/api/tools/approvals/{id}"},
+			{"POST", "/api/tools/approvals/{id}/cancel"},
+			{"POST", "/api/tools/approvals/{id}/resolve"},
+		} {
+			op := operationFor(t, sharedSpecDocument(t), route.path, route.method)
+			assertRequired(t, jsonResponseSchema(t, op, 401), "error")
+			if op.OperationID != "resolvePendingToolApproval" {
+				assertRequired(t, jsonResponseSchema(t, op, 403), "error")
+			}
+		}
+	})
+
+	t.Run("Should declare the person-only response for held approvals", func(t *testing.T) {
+		t.Parallel()
+		op := operationFor(t, sharedSpecDocument(t), "/api/tools/approvals/{id}/resolve", "POST")
+		schema := jsonResponseSchema(t, op, 403)
+		if len(schema.AnyOf) != 2 {
+			t.Fatalf("approval denial variants = %d, want 2", len(schema.AnyOf))
+		}
+		for i, name := range []string{"ErrorPayload", "CmdPaletteError"} {
+			variant := schema.AnyOf[i]
+			if variant.Ref != "#/components/schemas/"+name {
+				t.Fatalf("approval denial variant %d = %q, want %s", i, variant.Ref, name)
+			}
+			assertRequired(t, variant.Value, "error")
+		}
+		if schema.AnyOf[0].Value.Properties["code"] == nil || schema.AnyOf[1].Value.Properties["message"] == nil {
+			t.Fatal("approval denials must preserve the self-denial code and the held action message")
 		}
 	})
 

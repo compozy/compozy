@@ -77,9 +77,11 @@ same validated persistence path as the settings API. `config.toml` is desired st
 active generation is runtime truth. Every settings write, boot reconcile, and explicit reload is
 recorded in `config_apply_records`.
 
-Use `compozy config reload` after hand edits to reconcile desired state with the active generation. The
-same operation is available through `POST /api/settings/reload`; agents can inspect history through
-`compozy config apply-history` or `GET /api/settings/apply`.
+Only the operator can use `compozy config edit`, `compozy config reload` and `POST /api/settings/reload`.
+An agent shell cannot change `roles.*`, `agents.always_on.*`, `remote.push.*` or `tools.terminal.inspection`.
+An agent shell can save permitted settings without activating other changes. If `applied` is `false`, read `next_action`.
+After a manual edit, use `compozy config reload` to apply changes.
+Agents can inspect the history with `compozy config apply-history` or `GET /api/settings/apply`.
 
 Inspection commands are redacted by default. `compozy config show`, `compozy config list`, and
 `compozy config get <path>` replace MCP and environment map values with `[redacted]` so copied

@@ -60,11 +60,11 @@ func (g *SessionRepo) ProposeSessionMoveRequest(
 		}
 		open, err := q.GetOpenSessionMoveRequest(ctx, proposal.SessionID)
 		if err == nil {
-			if open.Status != "pending" {
+			if open.Status != globalDBStatusPending {
 				return store.ErrSessionMoveConflict
 			}
 			closed, err := q.ResolveSessionMoveRequest(ctx, sqlcgen.ResolveSessionMoveRequestParams{
-				RequestID: open.RequestID, Status: "superseded", SupersededBy: proposal.RequestID,
+				RequestID: open.RequestID, Status: globalDBStatusSuperseded, SupersededBy: proposal.RequestID,
 				ResolvedAt: moveTimestamp(proposal.CreatedAt),
 			})
 			if err != nil {

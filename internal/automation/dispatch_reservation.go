@@ -84,6 +84,9 @@ func (d *Dispatcher) dispatchAttempt(ctx context.Context, req DispatchRequest, a
 		return d.refuseRetiredTarget(ctx, req.Job, scheduledRun)
 	}
 	if req.targetsAgentInstance() {
+		if req.Job != nil && req.Job.EffectiveDeliveryMode() == DeliveryModeAct {
+			return d.dispatchAct(ctx, req, scheduledRun, attempt)
+		}
 		return d.dispatchInstanceEvent(ctx, req, scheduledRun, attempt)
 	}
 	if req.loopTarget() != nil {
@@ -261,6 +264,9 @@ func (d *Dispatcher) reserveRun(ctx context.Context, req DispatchRequest, attemp
 	}
 	if req.Job != nil {
 		run.JobID = req.Job.ID
+		if revision := actRevision(*req.Job); revision != "" {
+			run.Metadata = map[string]any{"act_revision": revision}
+		}
 		run.WorkspaceID = new(req.Job.WorkspaceID)
 	} else {
 		run.TriggerID = req.Trigger.ID

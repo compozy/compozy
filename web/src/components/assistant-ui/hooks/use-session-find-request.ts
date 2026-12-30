@@ -1,13 +1,20 @@
 import { useSelector } from "@xstate/store-react";
 import { useEffect, useEffectEvent } from "react";
 
+import * as m from "@compozy/i18n/messages/session_list";
+import { useLocale } from "@compozy/i18n/react";
+import { toast } from "@compozy/ui";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
-import type { SessionFindModel } from "@/systems/session/hooks/use-session-navigation";
+import {
+  useSessionTranscriptOutline,
+  type SessionFindModel,
+} from "@/systems/session/hooks/use-session-navigation";
 import { sessionFindRequestStore } from "@/systems/session/lib/session-find-request";
 import { normalizeTranscriptSearchQuery } from "@/systems/session/lib/session-navigation";
 import { sessionRowKey } from "@/systems/session/lib/session-row-ref";
 
 interface SessionFindRequestOptions {
+  workspaceId: string;
   sessionId: string;
   /** The transcript has its first page: a jump can measure rows and load older ones. */
   ready: boolean;
@@ -40,6 +47,7 @@ function findRequestStep(find: FindAnswer, sequence: number | null): "jump" | "w
  * Find, by using its shortcut or by typing another text.
  */
 export function useSessionFindRequest({
+  workspaceId,
   sessionId,
   ready,
   find,
@@ -51,9 +59,24 @@ export function useSessionFindRequest({
   const request = useSelector(sessionFindRequestStore, snapshot =>
     snapshot.context.request?.session === session ? snapshot.context.request : null
   );
+  const locale = useLocale();
+  // Resolve a turn only after the session has passed its workspace access checks.
+  const outline = useSessionTranscriptOutline({
+    workspaceId,
+    sessionId,
+    enabled: ready && !!request?.turnId,
+  });
   const begin = useEffectEvent((key: number) => {
     const pending = sessionFindRequestStore.getSnapshot().context.request;
     if (pending?.key !== key || pending.phase !== "requested") return;
+    if (pending.turnId) {
+      const row = outline.data?.entries.find(entry => entry.turn_id === pending.turnId);
+      sessionFindRequestStore.trigger.settled({ key });
+      if (row) find.jumpTo(row.sequence);
+      else
+        toast.error(outline.error?.message ?? m.session_list_search_preview_gone({}, { locale }));
+      return;
+    }
     if (normalizeTranscriptSearchQuery(pending.text) === "") {
       // A file or a command has no words, so Find has nothing to answer. The place is known.
       sessionFindRequestStore.trigger.settled({ key });
@@ -63,7 +86,9 @@ export function useSessionFindRequest({
     openFind(pending.text);
     sessionFindRequestStore.trigger.searching({ key });
   });
-  const requestedKey = ready && request?.phase === "requested" ? request.key : null;
+  const waitingForTurn = request?.turnId && (outline.isPending || outline.isFetching);
+  const requestedKey =
+    ready && !waitingForTurn && request?.phase === "requested" ? request.key : null;
   useEffect(() => {
     if (requestedKey === null) return undefined;
     // The rows of a window that just opened commit first.

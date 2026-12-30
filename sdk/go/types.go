@@ -266,6 +266,7 @@ type ShutdownResponse struct {
 
 // ToolOptions configures one function-backed extension tool.
 type ToolOptions struct {
+	Approval             *ExtensionToolApproval
 	Profile              string
 	ID                   ToolID
 	Description          string
@@ -287,22 +288,23 @@ type ExtensionCommandSpec = contracts.ExtensionCommandSpec
 
 // ExtensionToolRuntimeDescriptor is the runtime proof descriptor returned by provide_tools.
 type ExtensionToolRuntimeDescriptor struct {
-	Profile             string                `json:"profile,omitempty"`
-	ID                  ToolID                `json:"id"`
-	Handler             string                `json:"handler"`
-	Description         string                `json:"description,omitempty"`
-	FriendlyVerb        string                `json:"friendly_verb,omitempty"`
-	Preview             string                `json:"preview,omitempty"`
-	InputSchema         json.RawMessage       `json:"input_schema,omitempty"`
-	ResultComponent     string                `json:"result_component,omitempty"`
-	OutputSchema        json.RawMessage       `json:"output_schema,omitempty"`
-	InputSchemaDigest   string                `json:"input_schema_digest"`
-	OutputSchemaDigest  string                `json:"output_schema_digest,omitempty"`
-	ReadOnly            bool                  `json:"read_only"`
-	Risk                RiskClass             `json:"risk"`
-	RequiresInteraction bool                  `json:"requires_interaction"`
-	Capabilities        []string              `json:"capabilities,omitempty"`
-	Command             *ExtensionCommandSpec `json:"command,omitzero"`
+	Approval            *ExtensionToolApproval `json:"approval,omitempty"`
+	Profile             string                 `json:"profile,omitempty"`
+	ID                  ToolID                 `json:"id"`
+	Handler             string                 `json:"handler"`
+	Description         string                 `json:"description,omitempty"`
+	FriendlyVerb        string                 `json:"friendly_verb,omitempty"`
+	Preview             string                 `json:"preview,omitempty"`
+	InputSchema         json.RawMessage        `json:"input_schema,omitempty"`
+	ResultComponent     string                 `json:"result_component,omitempty"`
+	OutputSchema        json.RawMessage        `json:"output_schema,omitempty"`
+	InputSchemaDigest   string                 `json:"input_schema_digest"`
+	OutputSchemaDigest  string                 `json:"output_schema_digest,omitempty"`
+	ReadOnly            bool                   `json:"read_only"`
+	Risk                RiskClass              `json:"risk"`
+	RequiresInteraction bool                   `json:"requires_interaction"`
+	Capabilities        []string               `json:"capabilities,omitempty"`
+	Command             *ExtensionCommandSpec  `json:"command,omitzero"`
 }
 
 // DescribeSubprocess declares the generated bundle's process entrypoint.

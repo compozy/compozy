@@ -18,6 +18,7 @@
 - Session moves
 - Host load management
 - Agent limit
+- [Always-on agents](#always-on-agents)
 - Stdio MCP server processes
 - Runtime MCP switch and external tool policy
 - Session messaging
@@ -38,13 +39,18 @@
 
 Settings changes surface lifecycle status, not just file writes. The public contract names are:
 
-- `SettingsApplyTargetName`: `general`, `skills`, `automation`, `observability`, `hooks-extensions`, `window-manager`, `shell`, `providers`, `mcp-servers`, and `hooks`.
+- `SettingsApplyTargetName` includes `general`, `persona`, `roles`, `skills`, `always-on`, `automation`, `window-manager`, `cmd-palette`, `attention` and `shell`.
+  Other targets include `provider-usage`, `provider-adapters`, `observability`, `hooks-extensions`, `marketplace`, `providers`, `mcp-servers` and `hooks`.
 - `SettingsMutationBehavior`: `applied_now`, `restart_required`, or `action_trigger`.
 - `SettingsApplyLifecycle`: `live`, `live-add`, `live-remove-if-unused`, `restart-required`, or `session-rebind`.
 - `ConfigApplyStatus`: `pending_apply`, `applied`, `blocked`, or `failed`.
 - `SettingsApplyNextAction`: `none`, `restart-daemon`, `new-session`, or `retry`.
 
-Use `compozy config reload -o json` to reconcile edited desired state with the active generation. Use `compozy config apply-history -o json` or `GET /api/settings/apply` to inspect persisted apply records. A settings write is incomplete until you can see whether it applied live, requires a daemon restart, affects only new sessions, or failed with retryable diagnostics.
+Only the operator can use `compozy config edit` and `compozy config reload`.
+An agent shell cannot change `roles.*`, `agents.always_on.*`, `remote.push.*` or `tools.terminal.inspection`.
+If a local write returns `applied: false`, read `next_action`. An agent shell cannot reload other pending changes.
+If another live change awaits a reload, `compozy__config_set` and `compozy__config_unset` save the user setting without activating it.
+The operator can use `compozy config reload -o json` to apply changes. Use `compozy config apply-history -o json` or `GET /api/settings/apply` to inspect persisted apply records. A settings write is incomplete until you can see whether it applied live, requires a daemon restart, affects only new sessions, or failed with retryable diagnostics.
 
 A source that does not load never stops the daemon or the other projects. This applies to a project with an
 invalid `config.toml`, `mcp.json`, `workspace.toml` or hook, and to one profile, personal agent, skill or Loop.
@@ -428,9 +434,11 @@ overrides them.
 
 ## Automation Schedules
 
-Use `[[automation.jobs]]` with `target_kind = "agent_instance"` and `agent` to schedule a read-only
-check for the matching always-on agent. The prompt is optional. Set `delivery_mode = "report_always"`
-for a briefing. Set `respect_quiet_window = false` only for an explicit exception to active days and hours.
+Use `[[automation.jobs]]` with `target_kind = "agent_instance"` and `agent` for an always-on schedule.
+For requests in chat, use `delivery_mode = "act"` with a prompt unless the operator requests a check or report.
+Set `delivery_mode = "check"` for triage or `delivery_mode = "report_always"` for a read-only briefing.
+An omitted mode retains `check`. See [Schedule an action or a check](native-tools-always-on.md#schedule-an-action-or-a-check).
+Set `respect_quiet_window = false` only for an explicit exception to active days and hours.
 Use an RFC3339 `expires_at` to stop execution at a deadline.
 
 Cron uses the job's `schedule.timezone` first. Otherwise schedules use `automation.timezone`,
@@ -700,6 +708,8 @@ session (`agent_override_operator_only`). `compozy config set` rejects
 is set only by editing `config.toml`; only the operator writes it. See `references/agent-definitions.md`.
 
 ## Retired Memory And Compaction Settings
+
+For automatic learning, use the [instance switch](agent-memory.md#automatic-memory). Keep these retired keys inactive.
 
 A `config.toml` (global, profile, or workspace) that still carries settings of the removed memory and
 CompozyOS-side compaction features loads without failing. On load, CompozyOS archives these settings
@@ -979,84 +989,86 @@ Do not remove retained directories or bypass a migration refusal. Reserved-name 
 with a warning, and a later release removes them. On data selectors, `global` resolves only a migration-created alias;
 on window-manager surfaces it always means the reserved partition. `@user` always means User.
 
-Proactive checks use `[agents.heartbeat]` limits: `max_concurrent_triage = 2` and
-`max_interval = "24h"` (at least `quiet_backoff_cap`). `[agents.always_on]` retains
-`max_proposals = 2` and `triage_timeout = "10m"`.
-`[agents.always_on]` was renamed in v0.5.1. Its old config paths are rejected since v0.5.3 with
-errors naming the replacement; a saved table with the old name migrates on load. See "Identity and kind" in
-`references/agent-definitions.md`. Validation messages name `agents.always_on.*`.
-All must be positive; `max_proposals` cannot exceed 20. Changes take effect after daemon
-restart. Cadence, enabled state and event retention use the existing `[agents.heartbeat]`
-settings. Boot settles interrupted checks before scheduler timer traffic starts.
+## Always-on agents
 
-`cases.retention` (default `"8760h"`) sets how long a case stays after its work ends. `"0s"` keeps
-all cases; any other value must be at least `"48h"`. Set it in the global `config.toml`. A case with
-live work never expires, and a change applies at the next maintenance sweep. Quiet heartbeats follow
-`agents.heartbeat.wake_event_retention` instead.
+Use the home `config.toml` for these settings. Merge keys into existing tables.
+The example shows the defaults and one optional inspection pattern.
+All settings in this example apply live. An open request keeps its original `expires_at`.
 
-Timer checks double the interval after each three consecutive quiet outcomes, capped by
-`agents.heartbeat.quiet_backoff_cap` (default `"4h"`). Failures back off exponentially, capped
-by `agents.heartbeat.max_interval`. `agents.heartbeat.fatigue_limit` (default 10) pauses the
-instance after consecutive failures; both new settings must be positive. A reported outcome resets the delay to the resolved cadence.
-Finalization persists the delay with the outcome; retries do not compound it. Explicit checks
-update outcome streaks but preserve the timer deadline, as do cancelled occurrences.
+```toml
+[roles.action_review]
+enabled = true
 
-Proactive proposals are deduplicated within each instance against reports from the last 24 hours,
-regardless of delivery state. Identity uses sorted unique item keys, or a lowercase title with
-collapsed whitespace when no keys remain. Body edits do not create a new identity. A batch with
-only duplicates records `duplicate_suppressed` without inserting another report; mixed batches
-retain only new proposals. Deduplication and finalization commit in the same transaction.
+[roles.background]
+enabled = true
 
-`agents.heartbeat.triage_provider` optionally overrides the provider used for hidden
-proactive checks while keeping the agent's main session provider unchanged (empty by default).
-`[agents.heartbeat.triage_models]` maps provider names to model IDs for hidden
-proactive checks. It is empty by default. Providers omitted from the map retain
-the agent's model. A more specific configuration layer replaces the map; an empty
-table clears it. Model IDs and provider names must be nonempty and trimmed.
-When the provider rejects the configured model or runtime options, the check finishes
-`failed` with reason `triage_config_unavailable` and a detail naming the rejected value.
-That configuration diagnostic does not advance `failure_streak`, so it never triggers the
-`fatigue_limit` pause. Timer checks retry it only after `max_interval`; fix the model and run
-a manual check, or wait for the next timer check, to resume normally.
+[agents.always_on]
+hold_timeout = "72h"
+delivery_check = true
+repeat_limit = 4
+routine_suggestions = true
+monthly_usd_limit = 0
+monthly_token_limit = 0
 
-HEARTBEAT.md `context.include` selects proactive collectors. Omitting `context`
-uses all six collectors; an explicit `include: []` disables them and remains
-empty after saving, reloading or rolling back the policy.
+[remote.push]
+reminder_delays = ["15m", "4h"]
+quiet_hours = "22:00-08:00"
+
+[[tools.terminal.inspection]]
+argv = ["go", "version"]
+```
+
+Inspect the applied values and the target instance.
+
+```sh
+compozy config reload -o json
+compozy config apply-history -o json
+compozy roles show action_review
+compozy roles show background
+compozy agent instance show assistant --workspace site --json
+```
+
+For built-in tools, use `compozy__config_get` with `{"path":"agents.always_on.hold_timeout"}`.
+Use `compozy__agent_instance_get` with `{"agent":"assistant","workspace":"site"}` to inspect the instance.
+Read `monthly_budget`, `global_monthly_budget`, `follow_ups_enabled` and `auto_memory_enabled`.
+The last two switches start enabled. See [agent memory and follow-ups](agent-memory.md#automatic-memory) for operator commands.
+
+### Roles and controls
+
+Both roles accept only `enabled`, `provider`, `model` and `reasoning_effort`.
+By default, they use the agent's provider. An explicit provider can send data to another provider.
+The daemon selects an available economy model with a lower input price. Otherwise it retains the agent's model.
+
+- `action_review` evaluates eligible actions without tools. If review cannot run, the operator decides.
+- `background` handles extraction, automatic memory, routine suggestions and delivery checks without tools.
+  Check-ins retain their own tool permissions. When the role is disabled, they retain the configured triage route.
+- `hold_timeout` sets the expiry of new held actions. Blocking approvals keep `approval_timeout` (default `"12h"`).
+- `delivery_check` checks whether a main session delivered the requested result.
+- `repeat_limit` stops repeated actions. Set 2–20 or use 0 to disable the limit.
+- `routine_suggestions` enables suggestions from repeated work. The operator decides whether to create a job.
+- `reminder_delays` accepts up to two increasing positive durations from the original request.
+  Use `[]` to keep only the first notice. Quiet hours defer reminders until the local end time.
+  Use `quiet_hours = ""` to disable the interval.
+- Terminal inspection has no custom patterns by default. Specify an executable name first.
+  Use `*` only as a complete argument. Include only commands that inspect data.
+
+### Monthly budgets
+
+Only the operator can change or resume monthly budgets. Set shared limits in the home configuration.
+Workspace and profile files cannot set them. The daemon tracks each profile separately for the local calendar month.
+Zero or an absent value removes that limit. See [spending limits](runtime-operations-always-on.md#spending-limits) for instance settings, warnings and recovery.
+
+### Proactive checks
+
+Read [check settings](runtime-operations-always-on.md#proactive-checks) for cadence, retention, deduplication, triage models and restart requirements.
 
 ### `[agents.heartbeat.sources]`
 
-These settings are daemon-wide and require a restart. Workspace and profile overlays are ignored with a warning.
-
-```toml
-[agents.heartbeat.sources]
-scripts_enabled = true
-timeout = "30s"
-max_concurrent_polls = 4
-max_per_agent = 8
-max_items = 20
-max_output_bytes = 262144
-max_state_bytes = 16384
-failure_threshold = 3
-env_allow = []
-```
-
-`timeout` must be 1s–5m; concurrent polls and sources per agent 1–32; items 1–100; output 4 KiB–4 MiB; state 1 KiB–256 KiB; failure threshold 1–20. Scripts require operator hash approval even when enabled. `env_allow` names daemon variables explicitly passed to scripts.
+See [source settings](runtime-operations-always-on.md#source-settings) for defaults, ranges and script approval.
 
 ### Check-in tool bounds
 
-`[agents.always_on]` accepts `check_in_tools = "enabled"` (`disabled` restores
-no hosted tools in triage), `check_in_max_tool_calls = 25` (1–100),
-`check_in_max_write_calls = 5` (0–50), and `check_in_audit_retention = "720h"`
-(24h–8760h). Attempts count toward the total cap; only allowed writes count toward
-the write cap. Listing never spends budget. Retention removes audit rows daily.
-Operator-authored MCP declarations support `read_only_tools` with raw tool names;
-extension/catalog declarations cannot override classification.
-
-`[agents.always_on].auto_accept_per_day` defaults to 20 and accepts 0–200.
-It limits auto-accepted proposals per instance over a rolling 24 hours. Zero
-disables auto picks. Queue capacity, approved authority, active lifecycle state,
-deduplication, fatigue and unattended limits still apply. A queue-cap miss leaves
-the proposal waiting and does not fail the completed check-in.
+See [check-in tool bounds](runtime-operations-always-on.md#check-in-tool-bounds) for call limits, audit retention and automatic picks.
 
 ## Client request budget
 

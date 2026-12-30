@@ -48,6 +48,10 @@ func (g *ObserveRepo) DailyBudgetInstanceHasLimits(ctx context.Context, instance
 	if err := g.checkReady(ctx, "inspect configured budget limits"); err != nil {
 		return false, err
 	}
+	monthly, err := g.readQueries.HasInstanceMonthlyLimits(ctx, instanceID)
+	if err != nil || monthly != 0 {
+		return monthly != 0, err
+	}
 	row, err := g.readQueries.GetAgentInstanceDailyBudgetLimits(ctx, instanceID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
@@ -72,6 +76,13 @@ func (g *ObserveRepo) MarkUncertainDailyBudgetDay(
 		ctx context.Context, tx *store.WriteTx,
 	) error {
 		q := sqlcgen.New(tx)
+		monthly, err := q.HasInstanceMonthlyLimits(ctx, instanceID)
+		if err != nil {
+			return err
+		}
+		if monthly != 0 {
+			return agentinstance.ErrBudgetHistoryUncertain
+		}
 		row, err := q.GetAgentInstanceDailyBudgetLimits(ctx, instanceID)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err

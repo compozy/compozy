@@ -56,9 +56,7 @@ func TestOpenGlobalDBCreatesAutomationSchemaAndIndexes(t *testing.T) {
 		"automation_trigger_overlays",
 		"automation_suggestions",
 	)
-	// Fresh databases take the column order from schema/definitions/30_automation.sql, where
-	// loop_input_command precedes created_at. Only upgraded databases append it at the end via
-	// ALTER TABLE in migration 00219; assertTableColumns compares sets, not positions.
+	// Fresh databases use the column order in schema/definitions/30_automation.sql.
 	assertTableColumns(t, globalDB.db, "automation_jobs", []string{
 		"id",
 		"profile_id",
@@ -88,11 +86,11 @@ func TestOpenGlobalDBCreatesAutomationSchemaAndIndexes(t *testing.T) {
 		"respect_quiet_window",
 		"required_reads",
 		"failure_limit",
+		"authored_by",
+		"author_level",
+		"author_words_json",
+		"author_instance_id",
 	})
-	// Migration 00181 rebuilds the table with grant_ceiling first and
-	// target_instance_scope after target_kind, on fresh and upgraded databases alike. The fresh
-	// column order comes from schema/definitions/30_automation.sql; loop_input_command is appended
-	// at the end only on upgraded databases, so the comparison is set-based.
 	assertTableColumns(t, globalDB.db, "automation_triggers", []string{
 		"grant_ceiling",
 		"id",
@@ -142,6 +140,9 @@ func TestOpenGlobalDBCreatesAutomationSchemaAndIndexes(t *testing.T) {
 		"delivery_error",
 		"delivery_error_at",
 		"metadata_json",
+		"queue_session_id",
+		"queue_message_id",
+		"turn_id",
 	})
 	assertTableColumns(t, globalDB.db, "automation_scheduler_state", []string{
 		"job_id",
@@ -201,6 +202,7 @@ func TestOpenGlobalDBCreatesAutomationSchemaAndIndexes(t *testing.T) {
 		"payload",
 		"created_at",
 		"resolved_at",
+		"evidence_json",
 	})
 	assertIndexesPresent(
 		t,
@@ -1299,6 +1301,129 @@ func TestGlobalDBAutomationListsSearchPageAndIsolateWorkspaces(t *testing.T) {
 }
 func TestGlobalDBAutomationSuggestionsEnforceConsentInvariants(t *testing.T) {
 	t.Parallel()
+
+	t.Run(
+		"Should reopen only usage after thirty days with current evidence and available capacity",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			db := openTestGlobalDB(t)
+			workspace := registerWorkspaceForGlobalTests(t, db, "routine-reopen", t.TempDir())
+			start := time.Date(2026, 6, 1, 9, 0, 0, 0, time.UTC)
+			now := start
+			db.now = func() time.Time { return now }
+			routine := automationSuggestionForTest("routine", workspace, "usage:v1:report")
+			routine.Source = automation.SuggestionSourceUsage
+			routine.Evidence = []automation.SuggestionEvidence{
+				{SessionID: "a", MessageID: "a1", OccurredAt: start},
+				{SessionID: "b", MessageID: "b1", OccurredAt: start},
+			}
+			if _, err := db.CreateSuggestion(ctx, routine, 5); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.ResolveSuggestion(
+				ctx,
+				routine.ProfileID,
+				workspace,
+				routine.ID,
+				automation.SuggestionStatusDismissed,
+			); err != nil {
+				t.Fatal(err)
+			}
+			now = start.Add(29 * 24 * time.Hour)
+			routine.Evidence[0].MessageID = "new"
+			routine.Payload.Schedule.Expr = "0 9 * * 3"
+			saved, err := db.CreateSuggestion(ctx, routine, 5)
+			if err != nil || saved.Status != automation.SuggestionStatusDismissed || len(saved.Evidence) != 2 ||
+				saved.Evidence[0].MessageID != "a1" {
+				t.Fatalf("early replay = %+v, %v", saved, err)
+			}
+			now = start.Add(31 * 24 * time.Hour)
+			for i := range 5 {
+				id := fmt.Sprintf("catalog-%d", i)
+				if _, err := db.CreateSuggestion(ctx, automationSuggestionForTest(id, workspace, id), 5); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := db.CreateSuggestion(ctx, routine, 6); !errors.Is(err, automation.ErrSuggestionPendingCap) {
+				t.Fatalf("full cap = %v", err)
+			}
+			if _, err := db.ResolveSuggestion(
+				ctx,
+				routine.ProfileID,
+				workspace,
+				"catalog-0",
+				automation.SuggestionStatusDismissed,
+			); err != nil {
+				t.Fatal(err)
+			}
+			job := routine.Payload
+			job.Prompt = " REVIEW  the workspace. "
+			if _, err := db.CreateJob(ctx, job); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.CreateSuggestion(ctx, routine, 5); !errors.Is(err, automation.ErrSuggestionEqualSchedule) {
+				t.Fatalf("equal schedule = %v", err)
+			}
+			paraphrase := *routine
+			paraphrase.Payload.Prompt = "Review the workspace please."
+			if _, err := db.CreateSuggestion(
+				ctx,
+				&paraphrase,
+				5,
+			); !errors.Is(
+				err,
+				automation.ErrSuggestionEqualSchedule,
+			) {
+				t.Fatalf("similar schedule = %v", err)
+			}
+			if err := db.DeleteJob(ctx, job.ID); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.CreateSuggestion(ctx, routine, 5); err != nil {
+				t.Fatal(err)
+			}
+			saved, err = db.GetSuggestion(ctx, routine.ProfileID, workspace, routine.ID)
+			if err != nil || saved.Status != automation.SuggestionStatusPending || saved.ResolvedAt != nil ||
+				!saved.CreatedAt.Equal(now) ||
+				len(saved.Evidence) != 2 ||
+				saved.Evidence[0].MessageID != "new" ||
+				saved.Payload.Schedule.Expr != "0 9 * * 3" {
+				t.Fatalf("reopened = %+v, %v", saved, err)
+			}
+			now = now.Add(31 * 24 * time.Hour)
+			catalog, err := db.CreateSuggestion(
+				ctx,
+				automationSuggestionForTest("catalog-0", workspace, "catalog-0"),
+				5,
+			)
+			if err != nil || catalog.Status != automation.SuggestionStatusDismissed {
+				t.Fatalf("catalog replay = %+v, %v", catalog, err)
+			}
+		},
+	)
+
+	t.Run("Should roll back the new payload when the definition write fails", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		db := openTestGlobalDB(t)
+		workspace := registerWorkspaceForGlobalTests(t, db, "routine-rollback", t.TempDir())
+		s, err := db.CreateSuggestion(ctx, automationSuggestionForTest("edit", workspace, "catalog:edit"), 5)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.Payload.Schedule.Expr = "0 10 * * 2"
+		failed := errors.New("definition write failed")
+		_, err = db.AcceptSuggestionJob(ctx, &s, false, func(context.Context, *store.WriteTx) error { return failed })
+		if !errors.Is(err, failed) {
+			t.Fatalf("accept = %v", err)
+		}
+		stored, err := db.GetSuggestion(ctx, s.ProfileID, workspace, s.ID)
+		if err != nil || stored.Status != automation.SuggestionStatusPending ||
+			stored.Payload.Schedule.Expr != "0 8 * * *" {
+			t.Fatalf("after failure = %+v, %v", stored, err)
+		}
+	})
 
 	t.Run("Should reject a payload bound to another workspace before persistence", func(t *testing.T) {
 		t.Parallel()
@@ -3381,6 +3506,14 @@ func TestGlobalDBAutomationTargetFilter(t *testing.T) {
 		loopTrigger.LoopTarget = &automation.LoopTarget{WorkspaceID: workspaceID, LoopName: "triage"}
 		if _, err := db.CreateTrigger(ctx, loopTrigger); err != nil {
 			t.Fatal(err)
+		}
+		owned, err := db.ListTriggers(
+			ctx,
+			TriggerListQuery{ReadScope: automationAllProfiles, AgentName: trigger.AgentName, Limit: 1},
+		)
+		if err != nil || owned.Total != 1 || owned.HasMore || len(owned.Triggers) != 1 ||
+			owned.Triggers[0].AgentName != trigger.AgentName {
+			t.Fatalf("agent trigger page: %+v, %v", owned, err)
 		}
 		for _, target := range []string{"agent", "task", "loop"} {
 			page, err := db.ListTriggers(ctx, TriggerListQuery{ReadScope: automationAllProfiles, Target: target})

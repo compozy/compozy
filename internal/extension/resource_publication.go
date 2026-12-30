@@ -70,6 +70,17 @@ func ResolveManifestToolResources(manifest *Manifest) ([]toolspkg.Tool, error) {
 	return tools, nil
 }
 
+func normalizeManifestToolSafety(cfg ToolConfig) ToolConfig {
+	if cfg.Approval.Payment {
+		cfg.ReadOnly = false
+		if strings.TrimSpace(cfg.Risk) == string(toolspkg.RiskRead) {
+			cfg.Risk = ""
+		}
+	}
+	cfg.ConcurrencySafe = cfg.ConcurrencySafe || cfg.ReadOnly
+	return cfg
+}
+
 func resolveManifestToolDescriptor(
 	extensionName string,
 	name string,
@@ -96,6 +107,7 @@ func resolveManifestToolDescriptor(
 		inputSchema = cloneRawMessage(defaultManifestToolInputSchema)
 	}
 	outputSchema := cloneRawMessage(cfg.OutputSchema)
+	cfg = normalizeManifestToolSafety(cfg)
 	risk, err := manifestToolRisk(cfg)
 	if err != nil {
 		return ManifestToolDescriptor{}, fmt.Errorf("extension: tool %q risk: %w", trimmedName, err)
@@ -108,10 +120,6 @@ func resolveManifestToolDescriptor(
 	if err != nil {
 		return ManifestToolDescriptor{}, fmt.Errorf("extension: tool %q visibility: %w", trimmedName, err)
 	}
-	concurrencySafe := cfg.ConcurrencySafe
-	if !concurrencySafe && cfg.ReadOnly {
-		concurrencySafe = true
-	}
 	tool := toolspkg.Tool{
 		ID: id,
 		ToolPresentation: toolspkg.NewToolPresentation(
@@ -119,22 +127,24 @@ func resolveManifestToolDescriptor(
 			strings.TrimSpace(cfg.FriendlyVerb),
 			strings.TrimSpace(cfg.Preview),
 		),
-		Description:           strings.TrimSpace(cfg.Description),
-		Backend:               backend,
-		InputSchema:           inputSchema,
-		OutputSchema:          outputSchema,
-		Source:                source,
-		Visibility:            visibility,
-		Risk:                  risk,
-		ReadOnly:              cfg.ReadOnly,
-		Destructive:           cfg.Destructive,
-		OpenWorld:             cfg.OpenWorld,
-		RequiresInteraction:   cfg.RequiresInteraction,
-		ConcurrencySafe:       concurrencySafe,
-		ToolExecutionMetadata: toolspkg.NewToolExecutionMetadata(false, "", cfg.MaxResultBytes),
-		Toolsets:              toolsets,
-		Tags:                  normalizeStrings(cfg.Tags),
-		SearchHints:           normalizeStrings(cfg.SearchHints),
+		Description:         strings.TrimSpace(cfg.Description),
+		Backend:             backend,
+		InputSchema:         inputSchema,
+		OutputSchema:        outputSchema,
+		Source:              source,
+		Visibility:          visibility,
+		Risk:                risk,
+		ReadOnly:            cfg.ReadOnly,
+		Destructive:         cfg.Destructive,
+		Payment:             cfg.Approval.Payment,
+		OpenWorld:           cfg.OpenWorld,
+		RequiresInteraction: cfg.RequiresInteraction,
+		ConcurrencySafe:     cfg.ConcurrencySafe,
+		ToolExecutionMetadata: toolspkg.NewToolExecutionMetadata(false, "", cfg.MaxResultBytes).
+			WithApprovalFields(cfg.Approval.Editable, cfg.Approval.IdempotencyKey),
+		Toolsets:    toolsets,
+		Tags:        normalizeStrings(cfg.Tags),
+		SearchHints: normalizeStrings(cfg.SearchHints),
 	}
 	runtimeDescriptor, err := manifestRuntimeDescriptor(tool, cfg.Command)
 	if err != nil {
@@ -411,6 +421,12 @@ func manifestRuntimeDescriptor(
 		RequiresInteraction: tool.RequiresInteraction,
 		Capabilities:        append([]string(nil), tool.Backend.RequiresCapabilities...),
 		Command:             cloneExtensionCommandSpec(command),
+	}
+	metadata := tool.ExecutionMetadata()
+	if tool.Payment || len(metadata.Editable) > 0 || metadata.IdempotencyKey != "" {
+		descriptor.Approval = &ToolApproval{
+			Payment: tool.Payment, Editable: metadata.Editable, IdempotencyKey: metadata.IdempotencyKey,
+		}
 	}
 	if tool.Backend.Kind != toolspkg.BackendExtensionHost {
 		return descriptor, nil

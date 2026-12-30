@@ -14,6 +14,7 @@ import { PermissionDockView } from "./permission-dock-view";
 
 export interface PermissionDockProps {
   enabled?: boolean;
+  onActivate?: () => void;
   permission: PermissionRequest;
   sessionId: string;
   workspaceId: string;
@@ -37,6 +38,7 @@ export interface PermissionDockProps {
  */
 export function PermissionDock({
   enabled = true,
+  onActivate,
   permission: request,
   sessionId,
   workspaceId,
@@ -74,6 +76,7 @@ export function PermissionDock({
 
   return (
     <PermissionDockView
+      onActivate={onActivate}
       agentName={agentName}
       catalogTitle={catalogTitle}
       countLabel={countLabel}

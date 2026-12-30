@@ -33,7 +33,10 @@ const automationJobCompactRecordSchema = `{
   "workspace_id":{"type":"string"},
   "target_instance_scope":{"type":"string"},
   "expires_at":{"type":"string","format":"date-time"},
-  "delivery_mode":{"type":"string","enum":["check","report_always"]},
+  "delivery_mode":{"type":"string","enum":["check","report_always","act"]},
+  "warning":{"type":"string"},
+  "authored_by":{"type":"string"},
+  "author_level":{"type":"string"},
   "respect_quiet_window":{"type":"boolean"},
   "required_reads":` + requiredReadsSchema + `,
   "last_read_status":{

@@ -53,6 +53,7 @@ func TestNativeAgentCreate(t *testing.T) {
 		}
 		agent, err := compozyconfig.LoadAgentDef("triage", home)
 		if err != nil || agent.Label() != "Triage Lead" || agent.Kind != "always_on" ||
+			agent.Permissions != "auto" ||
 			agent.Appearance["icon"] != "compass" || agent.WorkspaceAccess != "" {
 			t.Fatalf("native identity: %#v %v", agent, err)
 		}
@@ -92,6 +93,32 @@ func TestNativeAgentCreate(t *testing.T) {
 		toolErr, ok := errors.AsType[*toolspkg.ToolError](err)
 		if !ok || !slices.Contains(toolErr.ReasonCodes, toolspkg.ReasonSchemaInvalid) {
 			t.Fatalf("unknown workspace access should fail schema validation: %v", err)
+		}
+	})
+
+	t.Run("Should cap a new agent at the creator level", func(t *testing.T) {
+		t.Parallel()
+		n := &daemonNativeTools{deps: &daemonNativeToolsDeps{
+			Sessions: &apitest.StubSessionManager{StatusFn: func(context.Context, string) (*session.Info, error) {
+				return &session.Info{EffectivePermissions: "approve-edits"}, nil
+			}},
+		}}
+		scope := toolspkg.Scope{SessionID: "creator"}
+		for _, requested := range []string{"", "approve-all"} {
+			req, err := n.agentCreateRequest(toolspkg.ToolIDAgentCreate, scope, agentCreateInput{
+				Kind: "always_on", Permissions: requested,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := n.limitCreatedAgent(
+				t.Context(),
+				scope,
+				&req.Agent,
+			); err != nil ||
+				req.Agent.Permissions != "approve-edits" {
+				t.Fatalf("requested %q, result %q, error %v", requested, req.Agent.Permissions, err)
+			}
 		}
 	})
 

@@ -14,12 +14,18 @@ import { useNotificationPermission } from "./use-notification-permission";
 
 function toComputers(state: ComputersListState): NotificationComputersState {
   if (state.status !== "ready") return state;
-  return { status: "ready", computers: state.snapshots.map(({ computer }) => computer) };
+  return {
+    status: "ready",
+    computers: state.snapshots.map(({ computer, connection }) => ({
+      ...computer,
+      connected: !state.stale && computer.online && connection.state === "connected",
+    })),
+  };
 }
 
 /** Everything that Settings → Notifications shows and does (US-021). */
 export function useNotificationSettings(): NotificationSettingsViewProps {
-  const { notifications } = useDataSource();
+  const { notifications, reminders } = useDataSource();
   const { permission, request } = useNotificationPermission();
   const { state, refresh } = useComputers();
   const [prefs, setPrefs] = useState(() => notifications.prefs());
@@ -45,6 +51,7 @@ export function useNotificationSettings(): NotificationSettingsViewProps {
     permission,
     prefs,
     computers: toComputers(state),
+    reminders,
     saveFailed,
     onAllow: () => void request(),
     onOpenSystemSettings: () => notifications.openSystemSettings(),

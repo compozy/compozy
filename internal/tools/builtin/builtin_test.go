@@ -181,6 +181,38 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 		assertNativeOutputSchemaAccepts(t, descriptors[toolspkg.ToolIDMonitorList], `{"monitors":[`+item+`]}`)
 	})
 
+	t.Run("Should distinguish held actions from live permission requests", func(t *testing.T) {
+		t.Parallel()
+		d := descriptors[toolspkg.ToolIDSessionApprove]
+		schema := compileNativeSchema(t, d, d.InputSchema, "input")
+		for input, valid := range map[string]bool{
+			`{"request_id":"live","session_id":"child","decision":"allow-session"}`: true,
+			`{"request_id":"live","session_id":"child","decision":"allow-always"}`:  true,
+			`{"request_id":"live","session_id":"child","decision":"reject-always"}`: true,
+			`{"session_id":"child","decision":"allow-once"}`:                        false,
+			`{"approval_id":"held","decision":"allow-session"}`:                     false,
+			`{"approval_id":"held"}`:                                                                   false,
+			`{"approval_id":"","decision":"allow-once"}`:                                               false,
+			`{"approval_id":"held","decision":"allow-once"}`:                                           true,
+			`{"approval_id":"held","session_id":"child","decision":"reject-once"}`:                     true,
+			`{"approval_id":"held","decision":"allow-always"}`:                                         false,
+			`{"approval_id":"held","decision":"reject-always"}`:                                        false,
+			`{"approval_id":"held","request_id":"live","session_id":"child","decision":"reject-once"}`: false,
+			`{"approval_id":"held","request_id":"live","decision":"reject-once"}`:                      false,
+			`{"request_id":"live","decision":"allow-once"}`:                                            false,
+		} {
+			value, err := jsonschema.UnmarshalJSON(strings.NewReader(input))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := schema.Validate(value); (err == nil) != valid {
+				t.Errorf("input %s valid=%t, error=%v", input, valid, err)
+			}
+		}
+		assertNativeOutputSchemaAccepts(t, d, `{"approval_id":"held","decision":"allow-once","outcome":"applied"}`)
+		assertNativeOutputSchemaAccepts(t, d, `{"request_id":"live","decision":"allow-session","outcome":"applied"}`)
+	})
+
 	t.Run("Should enforce the session list facet input contract", func(t *testing.T) {
 		t.Parallel()
 		descriptor := descriptors[toolspkg.ToolIDSessionList]
@@ -1663,6 +1695,14 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 		{id: toolspkg.ToolIDAgentInstanceClearMain, risk: toolspkg.RiskMutating, destructive: true},
 		{id: toolspkg.ToolIDAgentInstanceList, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDAgentInstancePause, risk: toolspkg.RiskMutating},
+		{id: toolspkg.ToolIDAgentInstanceDecisions, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDAgentInstanceAlwaysAsk, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDAgentInstanceProposalKinds, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDOperationList, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDOperationResolve, risk: toolspkg.RiskMutating},
+		{id: toolspkg.ToolIDFollowUpList, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDFollowUpAdd, risk: toolspkg.RiskMutating},
+		{id: toolspkg.ToolIDFollowUpUpdate, risk: toolspkg.RiskMutating},
 		{id: toolspkg.ToolIDAgentInstanceReports, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDAgentSkillPropose, risk: toolspkg.RiskMutating},
 		{id: toolspkg.ToolIDAgentSkillReviews, risk: toolspkg.RiskRead, readOnly: true},
@@ -2003,6 +2043,8 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 			readOnly: false, destructive: false, openWorld: false},
 		{id: "compozy__session_archive", risk: toolspkg.RiskMutating,
 			readOnly: false, destructive: false, openWorld: false},
+		{id: "compozy__approval_list", risk: toolspkg.RiskRead, readOnly: true},
+		{id: "compozy__approval_cancel", risk: toolspkg.RiskMutating},
 		{id: "compozy__session_approve", risk: toolspkg.RiskMutating,
 			readOnly: false, destructive: false, openWorld: false},
 		{id: "compozy__session_clarify_answer", risk: toolspkg.RiskMutating,
@@ -3815,6 +3857,8 @@ func TestBuiltinToolsetCatalog(t *testing.T) {
 			!slices.Contains(sessions, toolspkg.ToolIDMonitorCancel) ||
 			!slices.Contains(sessions, toolspkg.ToolIDSessionSpawn) ||
 			!slices.Contains(sessions, toolspkg.ToolIDSessionStop) ||
+			!slices.Contains(sessions, toolspkg.ToolIDApprovalList) ||
+			!slices.Contains(sessions, toolspkg.ToolIDApprovalCancel) ||
 			!slices.Contains(sessions, toolspkg.ToolIDSessionApprove) ||
 			!slices.Contains(sessions, toolspkg.ToolIDSessionClarifyAnswer) ||
 			!slices.Contains(sessions, toolspkg.ToolIDSessionPromptCancel) {
@@ -3835,6 +3879,7 @@ func TestBuiltinToolsetCatalog(t *testing.T) {
 			toolspkg.ToolIDAgentHeartbeatSources,
 			toolspkg.ToolIDAgentHeartbeatStatus,
 			toolspkg.ToolIDAgentHeartbeatWake,
+			toolspkg.ToolIDAgentInstanceAlwaysAsk,
 			toolspkg.ToolIDAgentInstanceArchive,
 			toolspkg.ToolIDAgentInstanceAway,
 			toolspkg.ToolIDAgentInstanceCheck,
@@ -3842,6 +3887,7 @@ func TestBuiltinToolsetCatalog(t *testing.T) {
 			toolspkg.ToolIDAgentInstanceChecks,
 			toolspkg.ToolIDAgentInstanceClearMain,
 			toolspkg.ToolIDAgentInstanceCreate,
+			toolspkg.ToolIDAgentInstanceDecisions,
 			toolspkg.ToolIDAgentInstanceEnsureMain,
 			toolspkg.ToolIDAgentInstanceGet,
 			toolspkg.ToolIDAgentInstanceList,
@@ -3849,6 +3895,7 @@ func TestBuiltinToolsetCatalog(t *testing.T) {
 			toolspkg.ToolIDAgentInstanceOccurrence,
 			toolspkg.ToolIDAgentInstancePause,
 			toolspkg.ToolIDAgentInstanceProposalDismiss,
+			toolspkg.ToolIDAgentInstanceProposalKinds,
 			toolspkg.ToolIDAgentInstanceProposalPick,
 			toolspkg.ToolIDAgentInstanceProposalSnooze,
 			toolspkg.ToolIDAgentInstanceProposalUnsnooze,
@@ -3861,6 +3908,8 @@ func TestBuiltinToolsetCatalog(t *testing.T) {
 			toolspkg.ToolIDCaseEvents,
 			toolspkg.ToolIDCaseGet,
 			toolspkg.ToolIDCaseList,
+			toolspkg.ToolIDFollowUpAdd, toolspkg.ToolIDFollowUpList, toolspkg.ToolIDFollowUpUpdate,
+			toolspkg.ToolIDOperationList, toolspkg.ToolIDOperationResolve,
 			toolspkg.ToolIDSessionHealth,
 		}; !slices.Equal(authoredContext, want) {
 			t.Fatalf("authored context expansion = %#v, want %#v", authoredContext, want)
@@ -4190,15 +4239,17 @@ func TestBuiltinEditLevelAutoApprovals(t *testing.T) {
 			"compozy__agent_heartbeat_wake",
 			"compozy__agent_instance_check",
 			"compozy__agent_instance_checks",
+			"compozy__agent_instance_ensure_main",
 			"compozy__agent_instance_mark_seen",
+			"compozy__agent_instance_pause",
 			"compozy__agent_instance_skill_auto_approve",
 			"compozy__agent_memory_add",
 			"compozy__agent_memory_remove",
 			"compozy__agent_memory_replace",
 			"compozy__agent_skill_propose",
+			"compozy__approval_cancel",
 			"compozy__browser_close",
 			"compozy__browser_control",
-			"compozy__browser_open",
 			"compozy__browser_reopen",
 			"compozy__browser_request_login",
 			"compozy__browser_save_screenshot",
@@ -4209,6 +4260,8 @@ func TestBuiltinEditLevelAutoApprovals(t *testing.T) {
 			"compozy__desktop_reorder",
 			"compozy__desktop_switch",
 			"compozy__desktop_update",
+			"compozy__follow_up_add",
+			"compozy__follow_up_update",
 			"compozy__goal_control",
 			"compozy__goal_report",
 			"compozy__layout_arrange",
@@ -4219,6 +4272,7 @@ func TestBuiltinEditLevelAutoApprovals(t *testing.T) {
 			"compozy__monitor_cancel",
 			"compozy__monitor_create",
 			"compozy__notify",
+			"compozy__operation_resolve",
 			"compozy__session_compact",
 			"compozy__session_computer_move_propose",
 			"compozy__session_continue",
@@ -4290,6 +4344,7 @@ func TestBuiltinEditLevelAutoApprovals(t *testing.T) {
 			t.Fatal(err)
 		}
 		var got []string
+		var inspections []toolspkg.ToolID
 		for _, descriptor := range descriptors {
 			if descriptor.Risk == toolspkg.RiskRead {
 				continue
@@ -4298,9 +4353,23 @@ func TestBuiltinEditLevelAutoApprovals(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			view := toolspkg.ToolView{Descriptor: descriptor, Decision: decision}
+			if view.AllowsInspection(t.Context()) {
+				inspections = append(inspections, descriptor.ID)
+			}
 			if decision.Callable && !decision.ApprovalRequired {
 				got = append(got, descriptor.ID.String())
 			}
+		}
+		// The daemon checks the bound URL or command before it permits an inspection.
+		slices.Sort(inspections)
+		wantInspections := []toolspkg.ToolID{
+			toolspkg.ToolIDBrowserNavigate,
+			toolspkg.ToolIDBrowserOpen,
+			toolspkg.ToolIDTerminalExec,
+		}
+		if !slices.Equal(inspections, wantInspections) {
+			t.Fatalf("inspection candidates = %v, want %v", inspections, wantInspections)
 		}
 		slices.Sort(got)
 		if !slices.Equal(got, want) {
@@ -4375,6 +4444,9 @@ func TestCheckInWritableInventory(t *testing.T) {
 	t.Run("Should confine native check-in writes to operator notifications [UT-005]", func(t *testing.T) {
 		t.Parallel()
 		classified := map[toolspkg.ToolID]bool{
+			toolspkg.ToolIDFollowUpAdd:                        false,
+			toolspkg.ToolIDFollowUpUpdate:                     false,
+			toolspkg.ToolIDOperationResolve:                   false,
 			toolspkg.ToolIDMCPAllow:                           false,
 			toolspkg.ToolIDMCPImport:                          false,
 			"compozy__agent_create":                           false,
@@ -4491,6 +4563,7 @@ func TestCheckInWritableInventory(t *testing.T) {
 			"compozy__provider_models_curate":                 false,
 			"compozy__provider_models_refresh":                false,
 			"compozy__provider_usage_refresh":                 false,
+			"compozy__approval_cancel":                        false,
 			"compozy__session_approve":                        false,
 			"compozy__session_archive":                        false,
 			"compozy__session_clarify_answer":                 false,

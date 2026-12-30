@@ -40,6 +40,7 @@ func (d *Daemon) bootAutomation(ctx context.Context, state *bootState, cleanup *
 	if manager == nil {
 		return errors.New("daemon: automation manager factory returned nil")
 	}
+	d.bindActRuntime(state, manager)
 	if err := manager.Start(ctx); err != nil {
 		return fmt.Errorf("daemon: start automation manager: %w", err)
 	}

@@ -10,12 +10,33 @@ import (
 	"github.com/spf13/cobra"
 )
 
+func bindInstanceCaller(cmd *cobra.Command, deps commandDeps) {
+	ctx := withClientAgentShell(cmd.Context(), deps)
+	cmd.SetContext(withClientAgentCredentials(ctx, agentCredentialsFromEnv(deps)))
+}
+
+func requiresInstanceScopeCheck(cmd *cobra.Command) bool {
+	if !cmd.Flags().Changed(workspaceSkillSource) && !cmd.Flags().Changed("global") {
+		return false
+	}
+	switch cmd.Name() {
+	case agentInstanceUnarchiveAction, proposalPick, proposalDismiss, proposalSnooze, proposalUnsnooze,
+		proposalKindsCommand, "operations", "decisions", "always-ask", suspiciousContentCommand:
+		return true
+	}
+	if parent := cmd.Parent(); parent != nil {
+		switch parent.Name() {
+		case proposalKindsCommand, suspiciousContentCommand, "always-ask", followUpsCommand, autoMemoryCommand:
+			return true
+		}
+	}
+	return false
+}
+
 func resolveInstanceID(cmd *cobra.Command, client agentInstancesClient, target, workspace string) (string, error) {
 	restore := cmd.Name() == agentInstanceUnarchiveAction
 	if strings.HasPrefix(target, "ainst-") {
-		proposal := cmd.Name() == proposalPick || cmd.Name() == proposalDismiss || cmd.Name() == proposalSnooze ||
-			cmd.Name() == proposalUnsnooze
-		if (restore || proposal) && (cmd.Flags().Changed(workspaceSkillSource) || cmd.Flags().Changed("global")) {
+		if requiresInstanceScopeCheck(cmd) {
 			current, err := client.MutateAgentInstance(cmd.Context(), target, configShowKey)
 			if err != nil {
 				return "", err

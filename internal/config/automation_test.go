@@ -1,7 +1,9 @@
 package config
 
 import (
+	"bytes"
 	"errors"
+	"log/slog"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -605,6 +607,49 @@ func prepareAutomationConfigTestEnv(t *testing.T) (string, HomePaths) {
 // Invariant: config preserves instance targets and constrains them to their trigger scope.
 // Owning layer: authored configuration; canonical automation load/validation suite.
 func TestAutomationInstanceTargets(t *testing.T) {
+	t.Run("Should warn once per instance schedule without a delivery mode", func(t *testing.T) {
+		var logs bytes.Buffer
+		original := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+		defer slog.SetDefault(original)
+		raw := parsedAutomationJob{
+			Name:       "review-default",
+			Scope:      "global",
+			TargetKind: automationpkg.TargetKindAgent,
+			Prompt:     "private instruction",
+		}
+		defaults := automationpkg.DefaultFireLimitConfig()
+		raw.toAutomationJob(defaults)
+		raw.TargetKind = automationpkg.TargetKindAgentInstance
+		for _, mode := range []string{"check", "act", "report_always"} {
+			raw.DeliveryMode = mode
+			raw.toAutomationJob(defaults)
+		}
+		if logs.Len() != 0 {
+			t.Fatalf("explicit or non-instance schedule warned: %s", logs.String())
+		}
+		raw.DeliveryMode = ""
+		for _, name := range []string{"review-default", "second-review"} {
+			raw.Name = name
+			key := [3]string{string(raw.Scope), raw.Workspace, name}
+			warnedDeliveryDefaults.Delete(key)
+			t.Cleanup(func() { warnedDeliveryDefaults.Delete(key) })
+			for range 2 {
+				job := raw.toAutomationJob(defaults)
+				model := automationpkg.Job{TargetKind: job.TargetKind, DeliveryMode: job.DeliveryMode}
+				if job.DeliveryMode != "" || model.EffectiveDeliveryMode() != "check" {
+					t.Fatalf("delivery mode changed for %s", name)
+				}
+			}
+			if strings.Count(logs.String(), name) != 1 {
+				t.Fatalf("warnings for %s: %s", name, logs.String())
+			}
+		}
+		if strings.Count(logs.String(), "v0.10.0") != 2 || !strings.Contains(logs.String(), "delivery_mode") ||
+			strings.Contains(logs.String(), raw.Prompt) {
+			t.Fatalf("warnings: %s", logs.String())
+		}
+	})
 	t.Run("Should load a trigger instance target and refuse a cross-scope target", func(t *testing.T) {
 		workspaceRoot, homePaths := prepareAutomationConfigTestEnv(t)
 		writeFile(t, homePaths.ConfigFile, `
@@ -701,6 +746,11 @@ require_complete = true
 				job.Schedule.Timezone != "America/Sao_Paulo" || job.ExpiresAt == "" || job.TargetInstanceScope != "/repo" ||
 				job.FailureLimit != 3 {
 				t.Fatalf("scheduled job: %+v", job)
+			}
+			acting := job
+			acting.Prompt, acting.DeliveryMode = "Write the report.", "act"
+			if err := acting.Validate("job"); err != nil {
+				t.Fatal(err)
 			}
 			for _, change := range []func(*AutomationJob){
 				func(j *AutomationJob) { j.TargetInstanceScope = "other" },

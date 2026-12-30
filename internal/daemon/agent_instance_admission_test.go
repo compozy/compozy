@@ -17,6 +17,7 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/contentscan"
 	"github.com/compozy/compozy/internal/monitor"
 	"github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/resources"
@@ -308,6 +309,96 @@ func (s nativeInstanceTargetStore) List(
 }
 
 func TestNativeInstanceAuthority(t *testing.T) {
+	t.Run("Should read decision history and independent rules through instance authority", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openDaemonTestGlobalDB(t)
+		repo := db.Instances()
+		instance, _, err := repo.AdmitCreate(
+			ctx,
+			agentinstance.Instance{
+				ProfileID:         store.DefaultProfileID,
+				AgentName:         "coder",
+				CreatedByKind:     "human",
+				PermissionCeiling: "{}",
+			},
+			1,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		state := &bootState{registry: db}
+		d := agentinstance.ActionDecision{
+			SessionID:   "sess-review",
+			InstanceID:  instance.ID,
+			ToolID:      "compozy__terminal_exec",
+			Subject:     "command:git push",
+			Verdict:     "ask",
+			DecidedBy:   "reviewer",
+			Reason:      "token=cause-secret",
+			Summary:     "git push password=example-secret",
+			InputDigest: "hidden-hash",
+		}
+		if err := recordActionDecision(ctx, state, d); err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.SetAlwaysAsk(ctx, instance.ID, d.Subject, true); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := alwaysAsk(ctx, state, instance.ID, d.Subject); err != nil || !got {
+			t.Fatalf("rule=%t %v", got, err)
+		}
+		registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
+			AgentInstances: func() *core.AgentInstanceAPI { return &core.AgentInstanceAPI{Store: repo} },
+		}, nativeApproveAllPolicyInputs())
+		for _, id := range []toolspkg.ToolID{toolspkg.ToolIDAgentInstanceDecisions, toolspkg.ToolIDAgentInstanceAlwaysAsk} {
+			result, err := registry.Call(
+				ctx,
+				toolspkg.Scope{ProfileID: instance.ProfileID, Operator: true},
+				toolspkg.CallRequest{
+					ToolID: id, Input: []byte(`{"agent":"coder","workspace":"@user"}`),
+				},
+			)
+			if err != nil || !bytes.Contains(result.Structured, []byte(d.Subject)) ||
+				bytes.Contains(result.Structured, []byte("secret")) ||
+				bytes.Contains(result.Structured, []byte("hidden-hash")) {
+				t.Fatalf("decision projection for %s: %s, %v", id, result.Structured, err)
+			}
+		}
+	})
+	t.Run("Should read proposal kinds through instance report authority", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		repo := openDaemonTestGlobalDB(t).Instances()
+		instance, _, err := repo.AdmitCreate(
+			ctx,
+			agentinstance.Instance{
+				ProfileID:         store.DefaultProfileID,
+				AgentName:         "coder",
+				CreatedByKind:     "human",
+				PermissionCeiling: "{}",
+			},
+			1,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
+			AgentInstances: func() *core.AgentInstanceAPI { return &core.AgentInstanceAPI{Store: repo} },
+		}, nativeApproveAllPolicyInputs())
+		result, err := registry.Call(
+			ctx,
+			toolspkg.Scope{ProfileID: instance.ProfileID, Operator: true},
+			toolspkg.CallRequest{
+				ToolID: toolspkg.ToolIDAgentInstanceProposalKinds,
+				Input:  []byte(`{"agent":"coder","workspace":"@user"}`),
+			},
+		)
+		if err != nil || !bytes.Contains(result.Structured, []byte(`"kinds":[]`)) {
+			t.Fatalf("proposal kinds = %s, %v", result.Structured, err)
+		}
+	})
+
 	t.Run("Should restore the archived User instance by name and report a live replacement", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -454,7 +545,7 @@ func TestNativeInstanceAuthority(t *testing.T) {
 			}
 		})
 	}
-	for _, id := range []toolspkg.ToolID{toolspkg.ToolIDAgentInstancePause, toolspkg.ToolIDAgentInstanceResume, toolspkg.ToolIDAgentInstanceUnarchive, toolspkg.ToolIDAgentInstanceArchive, toolspkg.ToolIDAgentInstanceEnsureMain, toolspkg.ToolIDAgentInstanceClearMain, toolspkg.ToolIDAgentInstanceReports, toolspkg.ToolIDAgentInstanceGet, toolspkg.ToolIDAgentInstanceAway, toolspkg.ToolIDAgentInstanceSeen, toolspkg.ToolIDAgentInstanceCheckIns} {
+	for _, id := range []toolspkg.ToolID{toolspkg.ToolIDAgentInstancePause, toolspkg.ToolIDAgentInstanceResume, toolspkg.ToolIDAgentInstanceUnarchive, toolspkg.ToolIDAgentInstanceArchive, toolspkg.ToolIDAgentInstanceEnsureMain, toolspkg.ToolIDAgentInstanceClearMain, toolspkg.ToolIDAgentInstanceReports, toolspkg.ToolIDAgentInstanceDecisions, toolspkg.ToolIDAgentInstanceAlwaysAsk, toolspkg.ToolIDAgentInstanceProposalKinds, toolspkg.ToolIDAgentInstanceGet, toolspkg.ToolIDAgentInstanceAway, toolspkg.ToolIDAgentInstanceSeen, toolspkg.ToolIDAgentInstanceCheckIns} {
 		t.Run("Should deny another instance through "+id.String(), func(t *testing.T) {
 			t.Parallel()
 			api := &core.AgentInstanceAPI{
@@ -648,7 +739,7 @@ func TestNativeInstanceAggregateQuery(t *testing.T) {
 }
 
 func TestNativeInstanceWorkspaceAuthority(t *testing.T) {
-	for _, id := range []toolspkg.ToolID{toolspkg.ToolIDAgentInstancePause, toolspkg.ToolIDAgentInstanceResume, toolspkg.ToolIDAgentInstanceUnarchive, toolspkg.ToolIDAgentInstanceArchive, toolspkg.ToolIDAgentInstanceEnsureMain, toolspkg.ToolIDAgentInstanceReports, toolspkg.ToolIDAgentInstanceGet, toolspkg.ToolIDAgentInstanceCheckIns} {
+	for _, id := range []toolspkg.ToolID{toolspkg.ToolIDAgentInstancePause, toolspkg.ToolIDAgentInstanceResume, toolspkg.ToolIDAgentInstanceUnarchive, toolspkg.ToolIDAgentInstanceArchive, toolspkg.ToolIDAgentInstanceEnsureMain, toolspkg.ToolIDAgentInstanceReports, toolspkg.ToolIDAgentInstanceDecisions, toolspkg.ToolIDAgentInstanceAlwaysAsk, toolspkg.ToolIDAgentInstanceProposalKinds, toolspkg.ToolIDAgentInstanceGet, toolspkg.ToolIDAgentInstanceCheckIns} {
 		t.Run("Should deny an unreachable owned instance through "+id.String(), func(t *testing.T) {
 			t.Parallel()
 			// This suite owns the workspace boundary. Use an agent-resumable
@@ -1387,7 +1478,97 @@ func (b *blockedInstanceReconciliation) ReconciliationPage(
 	close(b.stopped)
 	return nil, ctx.Err()
 }
+
+type monthlyRetryObserver struct {
+	Observer
+	reconciled []string
+}
+
+func (o *monthlyRetryObserver) WithDailyBudgetMutation(ctx context.Context, commit func(context.Context) error) error {
+	return commit(ctx)
+}
+
+func (o *monthlyRetryObserver) ReconcileDailyBudgetInstance(_ context.Context, id string) error {
+	o.reconciled = append(o.reconciled, id)
+	return nil
+}
+
+func testPendingMonthlyLimit(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), store.GlobalDatabaseName)
+	cloneDaemonTestStoreSeed(t, path)
+	now := time.Date(2026, time.March, 6, 12, 0, 0, 0, time.Local)
+	clock := func() time.Time { return now }
+	db, err := globaldb.OpenGlobalDB(ctx, path, globaldb.WithClock(clock))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(context.WithoutCancel(ctx)); err != nil {
+			t.Error(err)
+		}
+	})
+	instance, _, err := db.Instances().AdmitCreate(ctx, agentinstance.Instance{
+		AgentName: "coder", ProfileID: store.DefaultProfileID, CreatedByKind: "human", PermissionCeiling: "{}",
+	}, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.MarkUncertainDailyBudgetDay(ctx, instance.ID, "missing", now); err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	observer := &monthlyRetryObserver{}
+	state := &bootState{
+		registry: db,
+		observer: observer,
+		cfg:      compozyconfig.DefaultWithHome(testHomePaths(t)),
+		logger:   slog.New(slog.NewTextHandler(&logs, nil)),
+	}
+	d := &Daemon{now: clock}
+	state.cfg.Agents.AlwaysOn.MonthlyTokenLimit = 100
+	if err := d.configureBootMonthlyBudget(ctx, state); err != nil {
+		t.Fatal(err)
+	}
+	pending := state.pendingMonthlyBudget.Load()
+	if pending == nil || !strings.Contains(logs.String(), "Usage history is incomplete") {
+		t.Fatalf("pending=%v logs=%s", pending, logs.String())
+	}
+	if err := state.retryMonthlyBudget(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+	status, err := db.Instances().MonthlyBudget(ctx, store.DefaultProfileID, agentinstance.GlobalBudgetScope)
+	if err != nil || status.Limits.Enabled() || !slices.Equal(observer.reconciled, []string{instance.ID}) {
+		t.Fatalf("premature publish=%+v reconciled=%v error=%v", status, observer.reconciled, err)
+	}
+	now = now.AddDate(0, 1, 0)
+	if err := state.retryMonthlyBudget(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+	status, err = db.Instances().MonthlyBudget(ctx, store.DefaultProfileID, agentinstance.GlobalBudgetScope)
+	if err != nil || status.Limits.Tokens != 100 || state.pendingMonthlyBudget.Load() != nil ||
+		!slices.Equal(observer.reconciled, []string{instance.ID, instance.ID}) {
+		t.Fatalf("rollover=%+v reconciled=%v error=%v", status, observer.reconciled, err)
+	}
+	if err := state.publishMonthlyBudget(ctx, agentinstance.MonthlyBudgetLimits{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.publishMonthlyBudget(ctx, pending.limits, pending); err != nil {
+		t.Fatal(err)
+	}
+	status, err = db.Instances().MonthlyBudget(ctx, store.DefaultProfileID, agentinstance.GlobalBudgetScope)
+	if err != nil || status.Limits.Enabled() {
+		t.Fatalf("stale retry=%+v error=%v", status, err)
+	}
+	state.cfg.Agents.AlwaysOn.MonthlyTokenLimit = -1
+	if err := d.configureBootMonthlyBudget(ctx, state); err == nil {
+		t.Fatal("boot accepted invalid limits")
+	}
+}
+
 func TestInstanceMaintenanceWorker(t *testing.T) {
+	t.Run("Should keep uncertain monthly limits pending at boot and retry next month", testPendingMonthlyLimit)
 	t.Run("Should isolate blocked reconciliation and join it on shutdown", func(t *testing.T) {
 		t.Parallel()
 		boundary := &blockedInstanceReconciliation{started: make(chan struct{}), stopped: make(chan struct{})}
@@ -1481,6 +1662,36 @@ func TestInstanceRotationRetry(t *testing.T) {
 }
 
 func TestBootAgentInstances(t *testing.T) {
+	t.Run("Should notify only the instance owner without forwarding external fields", func(t *testing.T) {
+		t.Parallel()
+		manager := &nativeNotificationSessionManager{}
+		owner := agentinstance.Instance{
+			ID:            "instance",
+			ProfileID:     "profile",
+			WorkspaceID:   "workspace",
+			MainSessionID: "main",
+		}
+		state := &bootState{sessions: manager, agentInstances: &core.AgentInstanceAPI{
+			Store: nativeInstanceTargetStore{target: owner},
+		}}
+		held := contentscan.Item{InstanceID: owner.ID, SessionID: "untrusted", Source: "external", SourceRef: "private",
+			Rule: "override", ContentRedacted: "hidden text", State: "held"}
+		notifyHeldContent(t.Context(), state, held)
+		held.State = "released"
+		notifyHeldContent(t.Context(), state, held)
+		if len(manager.requests) != 1 {
+			t.Fatalf("notices = %d", len(manager.requests))
+		}
+		want := session.NotifyRequest{
+			Kind: session.NotifyKindSuspiciousContent, SessionID: owner.MainSessionID, ProfileID: owner.ProfileID,
+			WorkspaceID: owner.WorkspaceID, Title: "Check-in item needs review",
+			Body: "Review the held item in Needs you before you give it to the agent.",
+		}
+		if manager.requests[0] != want {
+			t.Fatalf("unexpected held item notice: %+v", manager.requests[0])
+		}
+	})
+
 	t.Run("Should keep startup available when a paused instance project folder is missing", func(t *testing.T) {
 		t.Parallel()
 		db := openDaemonTestGlobalDB(t)

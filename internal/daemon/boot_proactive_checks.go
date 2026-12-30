@@ -53,8 +53,12 @@ func (d *Daemon) bootProactiveChecks(ctx context.Context, state *bootState, clea
 		environment.sourceExtensions = poller
 		state.agentInstances.SourceExtensions = poller
 	}
+	records := newFollowUpService(state, provider.Instances())
 	dispatcher := newInstanceTriageDispatcher(state, provider, manager)
 	service, err := heartbeat.NewCheckService(ctx, provider.Instances(), environment, dispatcher, heartbeat.CheckConfig{
+		ContentHeld:      contentHeldObserver(state, provider.Instances()),
+		FollowUpChanged:  records.Changed,
+		FollowUpTools:    state.toolRegistry,
 		WakeSnoozes:      proposalWakeSweep(provider.Instances(), manager),
 		AutoAcceptPerDay: cfg.AutoAcceptPerDay, QueueCap: state.cfg.Session.BusyInput.QueueCap,
 		Sources:             hb.Sources,
@@ -76,6 +80,15 @@ func (d *Daemon) bootProactiveChecks(ctx context.Context, state *bootState, clea
 	}
 	bindInstanceReportActions(state, environment, provider)
 
+	if err := bindProactiveChecks(ctx, state, service); err != nil {
+		return err
+	}
+	cleanup.add(service.Shutdown)
+	startMemoryUpkeep(ctx, state, cleanup, environment, records)
+	return d.startRoutineSuggestions(ctx, state, cleanup, manager, provider)
+}
+
+func bindProactiveChecks(ctx context.Context, state *bootState, service *heartbeat.CheckService) error {
 	service.SetPickHandler(func(ctx context.Context, picks []agentinstance.Pick) error {
 		return state.agentInstances.AfterPicks(ctx, picks[0].InstanceID, picks)
 	})
@@ -91,7 +104,6 @@ func (d *Daemon) bootProactiveChecks(ctx context.Context, state *bootState, clea
 	state.agentInstances.CheckSettings = service
 	bindCheckConfigRecovery(state, service)
 	state.setProactiveChecks(service)
-	cleanup.add(service.Shutdown)
 	return nil
 }
 
@@ -101,6 +113,7 @@ func newInstanceTriageDispatcher(
 	return &session.TriageDispatcher{
 		Manager:      manager,
 		Authority:    provider.Instances(),
+		Audit:        provider.Instances(),
 		Reports:      provider.InstanceReports(),
 		Dispositions: provider.Instances().TriageDispositions,
 		MaxProposals: state.cfg.Agents.AlwaysOn.MaxProposals,

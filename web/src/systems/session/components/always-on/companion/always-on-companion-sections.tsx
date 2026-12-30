@@ -6,6 +6,8 @@ import { useLocale } from "@compozy/i18n/react";
  * - Recent check-ins / Activity (honest `read_status` and expandable tool calls)
  * - Memory & Connected MCP tools
  */
+import { CompanionActivity } from "./companion-activity";
+import type { CompanionActivity as ActivityModel } from "../../../lib/companion-activity";
 import { Brain, CalendarClock, Eye, Plus, TriangleAlert } from "@compozy/ui/icons";
 
 import { Button, Eyebrow, Pill, Switch, useRelativeTick } from "@compozy/ui";
@@ -18,14 +20,33 @@ import {
   formatRelativeClock,
   type AgentInstanceCheckIn,
   type AgentInstancePayload,
-} from "@/systems/agent";
-import type { AutomationJob } from "@/systems/automation";
+} from "@/systems/agent/companion-view";
+import { automationRunBadge, type AutomationJob } from "@/systems/automation/schedule-view";
 
 import {
   formatJobCadence,
   formatJobNextRun,
   type CompanionMcpServerView,
 } from "./always-on-companion-types";
+
+function ScheduleStatus({ job }: { job: AutomationJob }) {
+  const locale = useLocale();
+  if (job.delivery_mode === "act") {
+    const run = automationRunBadge(job, locale);
+    return (
+      <Pill size="xs" tone={run.tone}>
+        {run.label}
+      </Pill>
+    );
+  }
+  return job.last_read_status?.read_status ? (
+    <JobReadStatusPill status={job.last_read_status.read_status} />
+  ) : (
+    <Pill size="xs" tone="neutral">
+      {m.session_background_not_checked_yet({}, { locale })}
+    </Pill>
+  );
+}
 
 export function CompanionSchedulesSection({
   instance,
@@ -101,7 +122,7 @@ export function CompanionSchedulesSection({
         <ul className="flex flex-col divide-y divide-line-soft">
           {jobs.map(job => {
             const nextRun = formatJobNextRun(job, timeZone, locale);
-            const readStatus = job.last_read_status;
+            const readStatus = job.delivery_mode === "act" ? undefined : job.last_read_status;
             const unsatisfied = readStatus?.unsatisfied_reads ?? [];
             return (
               <li
@@ -133,13 +154,7 @@ export function CompanionSchedulesSection({
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {readStatus?.read_status ? (
-                      <JobReadStatusPill status={readStatus.read_status} />
-                    ) : (
-                      <Pill size="xs" tone="neutral">
-                        {m.session_background_not_checked_yet({}, { locale })}
-                      </Pill>
-                    )}
+                    <ScheduleStatus job={job} />
                     {readStatus?.error_code ? (
                       <span className="font-mono text-mono-id text-destructive">
                         {readStatus.error_code}
@@ -198,9 +213,23 @@ export function CompanionSchedulesSection({
 
 export function CompanionActivitySection({
   checkIns,
+  activity,
+  readOnly = false,
 }: {
   checkIns: readonly AgentInstanceCheckIn[];
+  activity?: ActivityModel;
+  readOnly?: boolean;
 }) {
+  const checks = <RecentCompanionChecks checkIns={checkIns} />;
+  if (!activity) return checks;
+  return (
+    <CompanionActivity activity={activity} readOnly={readOnly}>
+      {checks}
+    </CompanionActivity>
+  );
+}
+
+function RecentCompanionChecks({ checkIns }: { checkIns: readonly AgentInstanceCheckIn[] }) {
   const locale = useLocale();
 
   const recent = checkIns.slice(0, 5);
@@ -208,7 +237,7 @@ export function CompanionActivitySection({
   return (
     <section
       aria-label={m.session_background_recent_check_ins({}, { locale })}
-      className="flex flex-col gap-2.5 p-4"
+      className="flex flex-col gap-2.5 px-4 pb-4"
     >
       <Eyebrow className="text-fg">{m.session_background_recent_check_ins({}, { locale })}</Eyebrow>
       {recent.length === 0 ? (

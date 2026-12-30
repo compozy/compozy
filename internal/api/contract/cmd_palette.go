@@ -97,11 +97,14 @@ type CmdPalettePersonalizationResetResponse struct {
 }
 
 type CmdPaletteError struct {
-	Error   string                `json:"error"`
-	Message string                `json:"message,omitempty"`
-	Reason  string                `json:"reason,omitempty"`
-	Fields  map[string]string     `json:"fields,omitempty"`
-	Clients []cmdpalette.ClientID `json:"clients,omitempty"`
+	ApprovalStatus toolspkg.ApprovalOutcome `json:"approval_status,omitempty"`
+	DecidedBy      string                   `json:"decided_by,omitempty"`
+	Edited         *bool                    `json:"edited,omitempty"`
+	Error          string                   `json:"error"`
+	Message        string                   `json:"message,omitempty"`
+	Reason         string                   `json:"reason,omitempty"`
+	Fields         map[string]string        `json:"fields,omitempty"`
+	Clients        []cmdpalette.ClientID    `json:"clients,omitempty"`
 }
 
 type CmdPaletteViewEnvelope struct {
@@ -156,10 +159,34 @@ type CmdPaletteViewSessionClosed struct {
 type ViewFrame = cmdpalette.ViewFrame
 
 type ResolveToolApprovalRequest struct {
-	Decision toolspkg.ApprovalOutcome `json:"decision"`
+	Edits    map[string]json.RawMessage `json:"edits,omitempty"`
+	Note     string                     `json:"note,omitempty"`
+	Decision toolspkg.ApprovalOutcome   `json:"decision"`
+}
+
+type ToolApprovalListResponse struct {
+	Approvals []ToolApprovalStatusResponse `json:"approvals"`
 }
 
 type ToolApprovalStatusResponse struct {
+	WorkspaceID     string                           `json:"workspace_id,omitempty"`
+	AgentName       string                           `json:"agent_name,omitempty"`
+	ApprovalID      string                           `json:"approval_id,omitempty"`
+	InstanceID      string                           `json:"instance_id,omitempty"`
+	SessionID       string                           `json:"session_id,omitempty"`
+	Origin          toolspkg.ApprovalOrigin          `json:"origin,omitempty"`
+	ToolID          toolspkg.ToolID                  `json:"tool_id,omitempty"`
+	Title           string                           `json:"title,omitempty"`
+	Reason          string                           `json:"reason,omitempty"`
+	Input           json.RawMessage                  `json:"input,omitempty"`
+	Editable        []toolspkg.EditableField         `json:"editable,omitempty"`
+	RequestedAt     *time.Time                       `json:"requested_at,omitempty"`
+	ResolvedAt      *time.Time                       `json:"resolved_at,omitempty"`
+	DecidedBy       string                           `json:"decided_by,omitempty"`
+	Note            string                           `json:"note,omitempty"`
+	Edited          *bool                            `json:"edited,omitempty"`
+	GrantState      string                           `json:"grant_state,omitempty"`
+	GrantExpiresAt  *time.Time                       `json:"grant_expires_at,omitempty"`
 	ApprovalStatus  toolspkg.ApprovalOutcome         `json:"approval_status"`
 	ExecutionStatus toolspkg.ApprovalExecutionStatus `json:"execution_status,omitempty"`
 	Result          json.RawMessage                  `json:"result,omitempty"`
@@ -249,12 +276,35 @@ func CmdPaletteViewFromDomain(snapshot cmdpalette.ViewSnapshot) CmdPaletteViewEn
 	}
 }
 
-func ToolApprovalStatusFromDomain(status toolspkg.ApprovalStatus) ToolApprovalStatusResponse {
+func ToolApprovalStatusFromDomain(status *toolspkg.ApprovalStatus) ToolApprovalStatusResponse {
 	response := ToolApprovalStatusResponse{
 		ApprovalStatus: status.ApprovalStatus, ExecutionStatus: status.ExecutionStatus,
 		Result: append(json.RawMessage(nil), status.Result...), Error: append(json.RawMessage(nil), status.Error...),
 	}
-	if status.ApprovalStatus == toolspkg.ApprovalPending {
+	if status.Origin.Held() {
+		// Only expose display fields. The executor payload can contain internal bindings.
+		var display struct {
+			AgentName string `json:"agent_name"`
+			Title     string `json:"title"`
+			Reason    string `json:"reason"`
+		}
+		if json.Unmarshal(status.Target.Payload, &display) == nil {
+			response.AgentName, response.Title, response.Reason = display.AgentName, display.Title, display.Reason
+		}
+		if response.Title == "" {
+			response.Title = string(status.Target.ToolID)
+		}
+		response.ApprovalID, response.InstanceID, response.SessionID = status.ApprovalID, status.InstanceID, status.SessionID
+		response.Origin, response.ToolID = status.Origin, status.Target.ToolID
+		response.WorkspaceID = status.WorkspaceID
+		response.Input, response.Editable = status.Args, status.EditableInput
+		response.RequestedAt, response.ResolvedAt = &status.RequestedAt, status.ResolvedAt
+		response.DecidedBy, response.Note = status.DecidedBy, status.DecisionNote
+		response.GrantState, response.GrantExpiresAt = status.GrantState, status.GrantExpiresAt
+		response.Edited = new(len(status.OriginalArgs) > 0)
+	}
+	if status.ApprovalStatus == toolspkg.ApprovalPending ||
+		(status.Origin.Held() && status.ApprovalStatus == toolspkg.ApprovalTimedOut) {
 		expiresAt := status.ExpiresAt
 		response.ExpiresAt = &expiresAt
 	}

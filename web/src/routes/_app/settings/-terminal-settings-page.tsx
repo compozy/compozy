@@ -1,3 +1,4 @@
+import { AlwaysOnSettings } from "@/systems/settings/components/always-on-settings";
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_routes";
 import { useLocale } from "@compozy/i18n/react";
@@ -144,6 +145,7 @@ function TerminalSettingsLoaded({
           validationErrors={mergedErrors}
         />
       ) : null}
+      <AlwaysOnSettings panel="inspection" />
     </SettingsPageFrame>
   );
 }

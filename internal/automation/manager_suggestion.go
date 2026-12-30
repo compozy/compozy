@@ -19,7 +19,7 @@ type SuggestionAcceptance struct {
 }
 
 // ListSuggestions lists exact-workspace suggestions after idempotently seeding
-// the first-party starter catalog on first touch. The starters need the default agent
+// the first-party starter catalog in an empty project. The starters need the default agent
 // of the workspace folder, so a workspace without its folder lists only the stored ones.
 func (m *Manager) ListSuggestions(
 	ctx context.Context,
@@ -46,7 +46,15 @@ func (m *Manager) ListSuggestions(
 	if err != nil {
 		return nil, err
 	}
-	if starterCatalogPresent(stored) {
+	seed := !starterCatalogPresent(stored)
+	if seed {
+		hasAutomations, err := workspaceHasAutomations(ctx, m, readScope, ws.ID)
+		if err != nil {
+			return nil, err
+		}
+		seed = !hasAutomations
+	}
+	if !seed {
 		return slices.DeleteFunc(stored, func(s Suggestion) bool { return status != "" && s.Status != status }), nil
 	}
 	// Only initial seeding needs the configured default agent. Use the registration ID
@@ -64,6 +72,15 @@ func (m *Manager) ListSuggestions(
 	return m.store.ListSuggestions(ctx, readScope, workspaceID, status)
 }
 
+// ErrSuggestionScope rejects edits that move a job to another owner.
+var ErrSuggestionScope = errors.New("automation: the job must stay in the suggestion workspace and profile")
+
+// SuggestionAcceptanceOptions carries the authenticated caller and optional edit.
+type SuggestionAcceptanceOptions struct {
+	Operator bool
+	Job      *Job
+}
+
 // AcceptSuggestion durably accepts one pending proposal and creates its Job
 // through the same validation and authoritative persistence path as CreateJob.
 func (m *Manager) AcceptSuggestion(
@@ -71,6 +88,7 @@ func (m *Manager) AcceptSuggestion(
 	profileID string,
 	workspaceRef string,
 	suggestionID string,
+	opt SuggestionAcceptanceOptions,
 ) (SuggestionAcceptance, error) {
 	workspaceID, _, err := m.resolveSuggestionWorkspace(ctx, workspaceRef)
 	if err != nil {
@@ -80,12 +98,24 @@ func (m *Manager) AcceptSuggestion(
 	if err != nil {
 		return SuggestionAcceptance{}, err
 	}
+	if err := validateSuggestionAcceptance(&suggestion, opt, profileID, workspaceID); err != nil {
+		return SuggestionAcceptance{}, err
+	}
 	prepared, err := m.prepareSuggestedJob(ctx, &suggestion)
 	if err != nil {
 		return SuggestionAcceptance{}, err
 	}
 	existing, jobExists, err := m.suggestedJobIdentityState(ctx, prepared)
 	if err != nil {
+		if latest, getErr := m.store.GetSuggestion(
+			ctx,
+			profileID,
+			workspaceID,
+			suggestion.ID,
+		); getErr == nil &&
+			latest.Status != SuggestionStatusPending {
+			return SuggestionAcceptance{}, ErrSuggestionResolved
+		}
 		return SuggestionAcceptance{}, err
 	}
 	if !jobExists {
@@ -94,26 +124,80 @@ func (m *Manager) AcceptSuggestion(
 		}
 	}
 
-	accepted, err := m.store.ResolveSuggestion(
-		ctx,
-		profileID,
-		workspaceID,
-		suggestion.ID,
-		SuggestionStatusAccepted,
-	)
+	suggestion.Payload = prepared
+	var putResource func(context.Context, *store.WriteTx) error
+	if jobExists {
+		suggestion.Payload = existing
+	} else if m.resourceDefinitionsEnabled() {
+		putResource = func(ctx context.Context, tx *store.WriteTx) error {
+			_, err := resources.PutInTx(
+				ctx,
+				m.jobResources,
+				tx,
+				m.resourceActorForSource(JobSourceDynamic),
+				resources.Draft[Job]{
+					ID:    prepared.ID,
+					Scope: ResourceScopeForAutomation(prepared.Scope, prepared.WorkspaceID),
+					Spec:  prepared,
+				},
+			)
+			return err
+		}
+	}
+	accepted, err := m.store.AcceptSuggestionJob(ctx, &suggestion, jobExists, putResource)
 	if err != nil {
 		return SuggestionAcceptance{}, err
 	}
+	m.recordSuggestionTransition(ctx, &accepted, accepted.Payload.ID)
 	if jobExists {
-		m.recordSuggestionTransition(ctx, &accepted, existing.ID)
 		return SuggestionAcceptance{Suggestion: accepted, Job: existing}, nil
 	}
-	created, err := m.createPreparedJob(ctx, prepared)
+	created, err := m.applyAcceptedJob(ctx, accepted.Payload)
 	if err != nil {
-		return SuggestionAcceptance{}, m.handleAcceptedJobCreateFailure(ctx, &accepted, prepared, err)
+		return SuggestionAcceptance{}, err
 	}
-	m.recordSuggestionTransition(ctx, &accepted, created.ID)
 	return SuggestionAcceptance{Suggestion: accepted, Job: created}, nil
+}
+
+func validateSuggestionAcceptance(
+	suggestion *Suggestion,
+	opt SuggestionAcceptanceOptions,
+	profileID, workspaceID string,
+) error {
+	if (suggestion.Source == SuggestionSourceUsage || opt.Job != nil) && !opt.Operator {
+		return ErrSuggestionPersonOnly
+	}
+	if suggestion.Status != SuggestionStatusPending {
+		return ErrSuggestionResolved
+	}
+	if opt.Job != nil {
+		if opt.Job.Scope != "" && opt.Job.Scope != AutomationScopeWorkspace ||
+			opt.Job.WorkspaceID != "" && opt.Job.WorkspaceID != workspaceID ||
+			opt.Job.ProfileID != "" && opt.Job.ProfileID != profileID {
+			return ErrSuggestionScope
+		}
+		suggestion.Payload = cloneJob(*opt.Job)
+		suggestion.Payload.ProfileID = suggestion.ProfileID
+	}
+	return nil
+}
+
+// Projection follows commit. Recovery can replay a committed definition if the runtime stops here.
+func (m *Manager) applyAcceptedJob(ctx context.Context, job Job) (Job, error) {
+	if m.resourceDefinitionsEnabled() {
+		if err := m.applyJobResourcesFromStore(ctx); err != nil {
+			return Job{}, err
+		}
+		return m.effectiveJob(ctx, job.ID)
+	}
+	current, err := m.effectiveJobFromStored(ctx, job)
+	if err != nil {
+		return Job{}, err
+	}
+	if err := m.applyJobToRuntime(ctx, current); err != nil {
+		return Job{}, err
+	}
+	return current, nil
 }
 
 // DismissSuggestion durably dismisses one pending proposal without creating a Job.
@@ -222,38 +306,6 @@ func (m *Manager) suggestedJobIdentityState(ctx context.Context, prepared Job) (
 			"automation: suggested job id %q conflicts with another definition",
 			prepared.ID,
 		)
-	}
-}
-
-func (m *Manager) handleAcceptedJobCreateFailure(
-	ctx context.Context,
-	accepted *Suggestion,
-	prepared Job,
-	createErr error,
-) error {
-	current, lookupErr := m.authoritativeJobDefinition(ctx, prepared.ID)
-	switch {
-	case errors.Is(lookupErr, ErrJobNotFound):
-		if accepted.ResolvedAt == nil {
-			return errors.Join(createErr, errors.New("automation: accepted suggestion resolved timestamp is missing"))
-		}
-		rollbackErr := m.store.RollbackSuggestionAcceptance(
-			ctx,
-			accepted.ProfileID,
-			accepted.WorkspaceID,
-			accepted.ID,
-			*accepted.ResolvedAt,
-		)
-		return errors.Join(createErr, rollbackErr)
-	case lookupErr != nil:
-		return errors.Join(createErr, fmt.Errorf("automation: inspect accepted job: %w", lookupErr))
-	case !sameJobDefinition(current, prepared):
-		return errors.Join(
-			createErr,
-			fmt.Errorf("automation: accepted job %q conflicts with another definition", prepared.ID),
-		)
-	default:
-		return createErr
 	}
 }
 

@@ -205,6 +205,9 @@ func (o *Observer) recoverSessionSnapshot(ctx context.Context, sessionID string)
 			info.Lineage,
 		)
 		snapshot.authMode = authMode
+		if info.SessionType == string(session.SessionTypeTriage) {
+			snapshot.backgroundRole = "background"
+		}
 		snapshot.agentCatalogRevision = o.agentCatalogRevision()
 		if strings.TrimSpace(info.State) != string(session.StateStopped) {
 			o.trackSession(id, snapshot)
@@ -301,6 +304,9 @@ func (o *Observer) trackLiveSession(ctx context.Context, info *session.Info) obs
 		info.RuntimeSelectionRevision,
 		info.Lineage,
 	)
+	if info.Type == session.SessionTypeTriage {
+		snapshot.backgroundRole = "background"
+	}
 	o.trackSession(info.ID, snapshot)
 	return snapshot
 }

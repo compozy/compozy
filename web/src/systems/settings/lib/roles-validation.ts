@@ -39,6 +39,7 @@ export function collectRoleValidationErrors(
 ): RoleFieldError[] {
   const errors: RoleFieldError[] = [];
   for (const role of ROLE_ORDER) {
+    if (role !== "auto_title") continue;
     config[role].fallback_chain.forEach((entry, index) => {
       const id = fallbackFieldId(role, index);
       if (entry.provider.trim() === "" || entry.model.trim() === "") {

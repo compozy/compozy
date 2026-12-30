@@ -18,6 +18,7 @@ import type {
 } from "../types";
 import {
   automationJobToDraft,
+  scheduleDeliveryMode,
   automationTargetMode,
   automationTriggerToDraft,
   automationTriggerUpdateFromDraft,
@@ -215,8 +216,8 @@ export function automationFormEvent(draft: Pick<AutomationFormDraft, "start" | "
 
 /**
  * Switches Starts. Conditions that no longer fit the new event are dropped, as
- * the trigger form always did. Always-on target, timezone, expiration, delivery
- * mode, quiet-window override, and required reads stay preserved across switches.
+ * the trigger form always did. Check and report settings survive a switch.
+ * Only a schedule can request Act mode.
  */
 export function setAutomationFormStart(
   draft: AutomationFormDraft,
@@ -224,6 +225,10 @@ export function setAutomationFormStart(
   locale = getLocale()
 ): AutomationFormDraft {
   const next: AutomationFormDraft = { ...draft, start };
+  if (draft.target_kind === AGENT_INSTANCE_TARGET_KIND) {
+    if (start === "schedule") next.delivery_mode = scheduleDeliveryMode(draft.delivery_mode);
+    else if (draft.delivery_mode === "act") delete next.delivery_mode;
+  }
   if (start !== "schedule") {
     const def = getEventDef(
       parseEventSelection(automationFormEvent(next), locale).catalogId,
@@ -262,7 +267,10 @@ export function setAutomationFormDoes(
       ...draft,
       target_kind: AGENT_INSTANCE_TARGET_KIND,
       target_instance_scope: draft.target_instance_scope ?? "",
-      delivery_mode: draft.delivery_mode ?? "check",
+      delivery_mode:
+        draft.start === "schedule"
+          ? scheduleDeliveryMode(draft.delivery_mode)
+          : draft.delivery_mode,
       respect_quiet_window: draft.respect_quiet_window ?? true,
       required_reads: draft.required_reads ?? [],
       loop_target: undefined,
@@ -296,7 +304,7 @@ export function automationFormJobDraft(draft: AutomationFormDraft): CreateAutoma
     ...(isAgentInstance
       ? {
           target_instance_scope: draft.target_instance_scope ?? "",
-          delivery_mode: draft.delivery_mode ?? "check",
+          delivery_mode: scheduleDeliveryMode(draft.delivery_mode),
           respect_quiet_window: draft.respect_quiet_window ?? true,
           required_reads: draft.required_reads,
         }
@@ -377,8 +385,16 @@ export function buildAutomationFormRequest(draft: AutomationFormDraft): Automati
 /** The displayed request (route + redacted-at-render payload) for the preview. */
 export function projectAutomationFormRequest(
   draft: AutomationFormDraft,
-  mode: AutomationEditorMode
+  mode: AutomationEditorMode,
+  suggestionID?: string
 ): AutomationRequestProjection<unknown> {
+  if (suggestionID && draft.workspace_id) {
+    return {
+      method: "POST",
+      path: `/api/workspaces/${encodeURIComponent(draft.workspace_id)}/automation/suggestions/${encodeURIComponent(suggestionID)}/accept`,
+      payload: { job: buildAutomationJobRequest(automationFormJobDraft(draft)) },
+    };
+  }
   return automationFormEntity(draft) === "job"
     ? projectAutomationJobRequest(automationFormJobDraft(draft), mode)
     : projectAutomationTriggerRequest(automationFormTriggerDraft(draft), mode);
@@ -414,6 +430,10 @@ export function automationFormSentenceDraft(
     webhook: { slug: draft.endpoint_slug, webhookId: draft.webhook_id },
     target: {
       kind: does,
+      deliveryMode:
+        does === "always-on" && draft.start === "schedule"
+          ? scheduleDeliveryMode(draft.delivery_mode)
+          : undefined,
       agentName: draft.agent_name,
       prompt: draft.prompt,
       loopName: draft.loop_target?.loop_name,

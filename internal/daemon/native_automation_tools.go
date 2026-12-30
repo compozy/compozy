@@ -68,7 +68,8 @@ func (n *daemonNativeTools) automationJobsCreate(
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeAutomationToolError(req.ToolID, err)
 	}
-	payload := n.automationJobPayloadBestEffort(ctx, created)
+	n.deps.actionAuthors.record(ctx, created)
+	payload := n.automationJobPayloadBestEffort(ctx, automationpkg.WithDeliveryDefault(job, created))
 	return jobRecordViews.result(req.View, payload)
 }
 
@@ -153,6 +154,7 @@ func (n *daemonNativeTools) automationJobsDelete(
 	if err := n.automationManager().DeleteJob(ctx, current.ID); err != nil {
 		return toolspkg.ToolResult{}, nativeAutomationToolError(req.ToolID, err)
 	}
+	n.deps.actionAuthors.forget(current.ID)
 	return structuredResult(
 		map[string]any{daemonPayloadJobIDKey: current.ID, nativeAutomationToolsDeletedKey: true},
 		current.ID,

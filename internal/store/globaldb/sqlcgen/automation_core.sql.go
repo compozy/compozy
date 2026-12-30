@@ -104,7 +104,7 @@ func (q *Queries) ExpireDynamicJob(ctx context.Context, arg ExpireDynamicJobPara
 }
 
 const getAutomationJob = `-- name: GetAutomationJob :one
-SELECT id, profile_id, scope, name, agent_name, workspace_id, prompt, schedule, task, enabled, retry, fire_limit, source, target_kind, loop_workspace_id, loop_name, loop_inputs, loop_input_mapping, loop_input_command, created_at, updated_at, grant_ceiling, target_instance_scope, expires_at, delivery_mode, respect_quiet_window, required_reads, failure_limit FROM automation_jobs WHERE id = ?1
+SELECT id, profile_id, scope, name, agent_name, workspace_id, prompt, schedule, task, enabled, retry, fire_limit, source, target_kind, loop_workspace_id, loop_name, loop_inputs, loop_input_mapping, loop_input_command, created_at, updated_at, grant_ceiling, target_instance_scope, expires_at, delivery_mode, respect_quiet_window, required_reads, failure_limit, authored_by, author_level, author_words_json, author_instance_id FROM automation_jobs WHERE id = ?1
 `
 
 func (q *Queries) GetAutomationJob(ctx context.Context, id string) (AutomationJob, error) {
@@ -139,6 +139,10 @@ func (q *Queries) GetAutomationJob(ctx context.Context, id string) (AutomationJo
 		&i.RespectQuietWindow,
 		&i.RequiredReads,
 		&i.FailureLimit,
+		&i.AuthoredBy,
+		&i.AuthorLevel,
+		&i.AuthorWordsJson,
+		&i.AuthorInstanceID,
 	)
 	return i, err
 }
@@ -308,20 +312,20 @@ func (q *Queries) GetAutomationTriggerOverlay(ctx context.Context, triggerID str
 const insertAutomationJob = `-- name: InsertAutomationJob :exec
 INSERT INTO automation_jobs (
  target_instance_scope, expires_at, delivery_mode, respect_quiet_window, required_reads,
- failure_limit, grant_ceiling,
+ authored_by, author_level, author_words_json, author_instance_id, failure_limit, grant_ceiling,
   profile_id,
   id, scope, name, agent_name, workspace_id, prompt, schedule, task,
   enabled, retry, fire_limit, source, target_kind, loop_workspace_id,
 	loop_name, loop_inputs, loop_input_mapping, loop_input_command, created_at, updated_at
 ) VALUES (
  ?1, ?2, ?3, ?4, ?5,
- ?6, ?7,
-  ?8,
-  ?9, ?10, ?11, ?12,
+ ?6, ?7, ?8, ?9, ?10, ?11,
+  ?12,
   ?13, ?14, ?15, ?16,
   ?17, ?18, ?19, ?20,
-  ?21, ?22, ?23,
-	?24, ?25, ?26, ?27, ?28
+  ?21, ?22, ?23, ?24,
+  ?25, ?26, ?27,
+	?28, ?29, ?30, ?31, ?32
 )
 `
 
@@ -331,6 +335,10 @@ type InsertAutomationJobParams struct {
 	DeliveryMode        string         `json:"delivery_mode"`
 	RespectQuietWindow  int64          `json:"respect_quiet_window"`
 	RequiredReads       string         `json:"required_reads"`
+	AuthoredBy          string         `json:"authored_by"`
+	AuthorLevel         string         `json:"author_level"`
+	AuthorWordsJson     string         `json:"author_words_json"`
+	AuthorInstanceID    string         `json:"author_instance_id"`
 	FailureLimit        int64          `json:"failure_limit"`
 	GrantCeiling        string         `json:"grant_ceiling"`
 	ProfileID           string         `json:"profile_id"`
@@ -363,6 +371,10 @@ func (q *Queries) InsertAutomationJob(ctx context.Context, arg InsertAutomationJ
 		arg.DeliveryMode,
 		arg.RespectQuietWindow,
 		arg.RequiredReads,
+		arg.AuthoredBy,
+		arg.AuthorLevel,
+		arg.AuthorWordsJson,
+		arg.AuthorInstanceID,
 		arg.FailureLimit,
 		arg.GrantCeiling,
 		arg.ProfileID,
@@ -636,17 +648,18 @@ func (q *Queries) SettleAutomationRun(ctx context.Context, arg SettleAutomationR
 const updateAutomationJob = `-- name: UpdateAutomationJob :execrows
 UPDATE automation_jobs SET
  target_instance_scope=?1, expires_at=?2, delivery_mode=?3, respect_quiet_window=?4, required_reads=?5,
- failure_limit = ?6,
- grant_ceiling = CASE WHEN CAST(?7 AS BOOLEAN) THEN ?8 WHEN grant_ceiling = 'unrestricted' AND ?8 = 'unrestricted' THEN 'unrestricted' ELSE '' END,
-  scope = ?9, name = ?10, agent_name = ?11,
-  workspace_id = ?12, prompt = ?13,
-  schedule = ?14, task = ?15, enabled = ?16,
-  retry = ?17, fire_limit = ?18, source = ?19,
-  target_kind = ?20, loop_workspace_id = ?21,
-  loop_name = ?22, loop_inputs = ?23,
-	loop_input_mapping = ?24, loop_input_command = ?25,
-  updated_at = ?26
-WHERE id = ?27
+ authored_by = ?6, author_level = ?7, author_words_json = ?8, author_instance_id = ?9,
+ failure_limit = ?10,
+ grant_ceiling = CASE WHEN CAST(?11 AS BOOLEAN) THEN ?12 WHEN grant_ceiling = 'unrestricted' AND ?12 = 'unrestricted' THEN 'unrestricted' ELSE '' END,
+  scope = ?13, name = ?14, agent_name = ?15,
+  workspace_id = ?16, prompt = ?17,
+  schedule = ?18, task = ?19, enabled = ?20,
+  retry = ?21, fire_limit = ?22, source = ?23,
+  target_kind = ?24, loop_workspace_id = ?25,
+  loop_name = ?26, loop_inputs = ?27,
+	loop_input_mapping = ?28, loop_input_command = ?29,
+  updated_at = ?30
+WHERE id = ?31
 `
 
 type UpdateAutomationJobParams struct {
@@ -655,6 +668,10 @@ type UpdateAutomationJobParams struct {
 	DeliveryMode        string         `json:"delivery_mode"`
 	RespectQuietWindow  int64          `json:"respect_quiet_window"`
 	RequiredReads       string         `json:"required_reads"`
+	AuthoredBy          string         `json:"authored_by"`
+	AuthorLevel         string         `json:"author_level"`
+	AuthorWordsJson     string         `json:"author_words_json"`
+	AuthorInstanceID    string         `json:"author_instance_id"`
 	FailureLimit        int64          `json:"failure_limit"`
 	Operator            bool           `json:"operator"`
 	GrantCeiling        string         `json:"grant_ceiling"`
@@ -686,6 +703,10 @@ func (q *Queries) UpdateAutomationJob(ctx context.Context, arg UpdateAutomationJ
 		arg.DeliveryMode,
 		arg.RespectQuietWindow,
 		arg.RequiredReads,
+		arg.AuthoredBy,
+		arg.AuthorLevel,
+		arg.AuthorWordsJson,
+		arg.AuthorInstanceID,
 		arg.FailureLimit,
 		arg.Operator,
 		arg.GrantCeiling,

@@ -74,7 +74,7 @@ func resolveMoveAdmissionRequest(
 		case remoteproto.MoveCanceledByInputCode:
 			status = "dismissed_by_input"
 		case "move_aborted":
-			status = "dismissed"
+			status = globalDBStatusDismissed
 		default:
 			status, errorCode = moveRequestStatusFailed, row.ErrorCode
 		}

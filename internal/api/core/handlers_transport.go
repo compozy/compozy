@@ -11,6 +11,11 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+const (
+	openState     = "open"
+	dismissAction = "dismiss"
+)
+
 // HTTPPortValue returns the configured HTTP port in a concurrency-safe way.
 func (h *BaseHandlers) HTTPPortValue() int {
 	if h == nil {

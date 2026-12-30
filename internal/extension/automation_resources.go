@@ -13,18 +13,21 @@ import (
 
 // ExtensionJob is one package-authored scheduled automation definition.
 type ExtensionJob struct {
-	Name      string                        `toml:"name"`
-	Agent     string                        `toml:"agent"`
-	Prompt    string                        `toml:"prompt"`
-	Schedule  automationpkg.ScheduleSpec    `toml:"schedule"`
-	Task      *automationpkg.JobTaskConfig  `toml:"task,omitempty"`
-	Enabled   *bool                         `toml:"enabled,omitempty"`
-	Retry     automationpkg.RetryConfig     `toml:"retry,omitempty"`
-	FireLimit automationpkg.FireLimitConfig `toml:"fire_limit,omitempty"`
+	TargetKind   automationpkg.TargetKind      `toml:"target_kind,omitempty"`
+	DeliveryMode string                        `toml:"delivery_mode,omitempty"`
+	Name         string                        `toml:"name"`
+	Agent        string                        `toml:"agent"`
+	Prompt       string                        `toml:"prompt"`
+	Schedule     automationpkg.ScheduleSpec    `toml:"schedule"`
+	Task         *automationpkg.JobTaskConfig  `toml:"task,omitempty"`
+	Enabled      *bool                         `toml:"enabled,omitempty"`
+	Retry        automationpkg.RetryConfig     `toml:"retry,omitempty"`
+	FireLimit    automationpkg.FireLimitConfig `toml:"fire_limit,omitempty"`
 }
 
 // ExtensionTrigger is one package-authored event automation definition.
 type ExtensionTrigger struct {
+	DeliveryMode string                        `toml:"delivery_mode,omitempty"`
 	Name         string                        `toml:"name"`
 	Agent        string                        `toml:"agent"`
 	Prompt       string                        `toml:"prompt"`
@@ -189,6 +192,7 @@ func projectExtensionJob(extensionName string, value ExtensionJob) automationpkg
 	namespace := strings.TrimSpace(extensionName)
 	name := namespace + "/" + value.Name
 	return automationpkg.Job{
+		DeliveryMode: value.DeliveryMode, TargetKind: value.TargetKind,
 		ID:        "extension/" + namespace + "/automation.job/" + value.Name,
 		Scope:     automationpkg.AutomationScopeGlobal,
 		Name:      name,
@@ -207,6 +211,7 @@ func projectExtensionTrigger(extensionName string, value ExtensionTrigger) autom
 	namespace := strings.TrimSpace(extensionName)
 	name := namespace + "/" + value.Name
 	return automationpkg.Trigger{
+		DeliveryMode: value.DeliveryMode,
 		ID:           "extension/" + namespace + "/automation.trigger/" + value.Name,
 		Scope:        automationpkg.AutomationScopeGlobal,
 		Name:         name,

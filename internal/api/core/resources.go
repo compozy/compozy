@@ -2,13 +2,14 @@ package core
 
 import (
 	"context"
-	"encoding/json"
+
 	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	automationpkg "github.com/compozy/compozy/internal/automation"
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/gin-gonic/gin"
 )
@@ -92,6 +93,9 @@ func (s *operatorResourceService) Put(
 	draft resources.RawDraft,
 ) (resources.RawRecord, error) {
 	specJSON := append([]byte(nil), draft.SpecJSON...)
+	if err := automationpkg.ValidatePublicResource(draft.Kind, specJSON); err != nil {
+		return resources.RawRecord{}, err
+	}
 	if s.codecRegistry != nil {
 		canonical, _, err := resources.ValidateAndCanonicalizeIfRegistered(
 			ctx,
@@ -362,7 +366,7 @@ func ResourceRecordPayloadFromRaw(record resources.RawRecord) contract.ResourceR
 		Scope:     record.Scope,
 		Owner:     record.Owner,
 		Source:    record.Source,
-		Spec:      append(json.RawMessage(nil), record.SpecJSON...),
+		Spec:      automationpkg.PublicResourceSpec(record),
 		CreatedAt: record.CreatedAt,
 		UpdatedAt: record.UpdatedAt,
 	}

@@ -26,7 +26,7 @@ func (h *BaseHandlers) DoctorSnapshot(ctx context.Context) (contract.DoctorPaylo
 		Env: doctor.ProbeEnv{
 			Now: h.nowUTC,
 		},
-	})
+	}, true)
 }
 
 // ProviderListSnapshot returns the same provider inventory payload used by /api/providers.

@@ -75,12 +75,15 @@ func (r *nativeToolPolicyResolver) resolveCheckInPolicy(
 	if err := r.applyCheckInAuthority(ctx, policy, info, workspace, cfg, repo); err != nil {
 		return err
 	}
-	if mode == heartbeat.CheckModeScheduledJob || mode == heartbeat.CheckModeReadPreview {
-		policy.ReadOnly = true
+	policy.Mode = mode
+	if mode != heartbeat.CheckModeRun {
 		policy.RequiredReads, err = repo.BoundRequiredReads(ctx, instanceID, occurrence)
 		if err != nil {
 			return err
 		}
+	}
+	r.applyFollowUpReads(policy, info.ID)
+	if !policy.AllowsApprovedWrites() {
 		policy.AllowWrites = nil
 		policy.MaxWriteCalls = 0
 		policy.AuthorityApproved = false
@@ -89,6 +92,17 @@ func (r *nativeToolPolicyResolver) resolveCheckInPolicy(
 		build.mismatch.Store(true)
 	}
 	return r.bindMainCheckInCeiling(ctx, policy, instance.MainSessionID, scope)
+}
+
+func (r *nativeToolPolicyResolver) applyFollowUpReads(policy *toolspkg.CheckInPolicy, sessionID string) {
+	if owner, ok := r.sessions.(interface {
+		FollowUpReads(string) *heartbeat.FollowUpReads
+	}); ok {
+		if reads := owner.FollowUpReads(sessionID); reads != nil {
+			policy.RequiredReads = append(policy.RequiredReads, reads.Rules...)
+			policy.ObserveRead = reads.Observe
+		}
+	}
 }
 
 func (r *nativeToolPolicyResolver) applyCheckInAuthority(
@@ -190,6 +204,10 @@ func (r *nativeToolPolicyResolver) bindMainCheckInCeiling(
 	}
 	policy.Ceiling = func(d toolspkg.Descriptor, input json.RawMessage) bool { return evaluate(ctx, d, input, true) }
 	policy.RunsUnattended = func(callCtx context.Context, d toolspkg.Descriptor, input json.RawMessage) bool {
+		if sessions, ok := r.sessions.(interface{ TriageRepair(string) bool }); ok &&
+			sessions.TriageRepair(scope.SessionID) {
+			return false
+		}
 		return evaluate(callCtx, d, input, false)
 	}
 	return nil

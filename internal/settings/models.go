@@ -86,6 +86,8 @@ const (
 	SectionRoles SectionName = "roles"
 	// SectionSkills exposes global skills-engine settings.
 	SectionSkills SectionName = "skills"
+	// SectionAlwaysOn groups user settings for autonomous work.
+	SectionAlwaysOn SectionName = "always-on"
 	// SectionAutomation exposes automation engine settings.
 	SectionAutomation SectionName = "automation"
 	// SectionWindowManager exposes daemon-owned window behavior defaults.
@@ -210,9 +212,10 @@ type SectionUpdateRequest struct {
 	ExpectedRevision               string
 	General                        *GeneralSettings
 	Persona                        *compozyconfig.DefaultsConfig
-	Roles                          *compozyconfig.RolesConfig
+	Roles                          *RolesUpdate
 	Skills                         *compozyconfig.SkillsConfig
 	SkillSourcesOverride           *SkillSourcesOverride
+	AlwaysOn                       *AlwaysOnPatch
 	Automation                     *AutomationSettings
 	WindowManager                  *compozyconfig.WindowManagerConfig
 	WindowManagerPreserveShortcuts bool
@@ -295,6 +298,7 @@ type SectionEnvelope struct {
 	Persona          *PersonaSection
 	Roles            *RolesSection
 	Skills           *SkillsSection
+	AlwaysOn         *AlwaysOnSection
 	Automation       *AutomationSection
 	WindowManager    *WindowManagerSection
 	CmdPalette       *CmdPaletteSection

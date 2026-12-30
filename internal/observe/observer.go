@@ -67,6 +67,7 @@ type HookStoreOpener func(ctx context.Context, owner store.SessionDBOwner, path 
 type Option func(*Observer)
 
 type observedSession struct {
+	backgroundRole       string
 	profileID            string
 	agentName            string
 	provider             string

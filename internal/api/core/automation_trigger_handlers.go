@@ -87,7 +87,7 @@ func (h *BaseHandlers) CreateAutomationTrigger(c *gin.Context) {
 	if !ok {
 		return
 	}
-	mutationScope, err := h.resolveProfileMutationScope(c)
+	mutationScope, err := h.resolveAutomationAuthorScope(c)
 	if err != nil {
 		h.respondProfileReadScopeError(c, err)
 		return
@@ -113,7 +113,8 @@ func (h *BaseHandlers) CreateAutomationTrigger(c *gin.Context) {
 		validationTrigger.WebhookSecretRef = "vault:automation/triggers/create-validation/webhook-secret"
 	}
 	if err := validationTrigger.Validate("trigger"); err != nil {
-		h.respondError(c, http.StatusBadRequest, NewAutomationValidationError(err))
+		validation := NewAutomationValidationError(err)
+		h.respondError(c, StatusForAutomationError(validation), validation)
 		return
 	}
 	if err := automationpkg.ValidateTriggerAgentName(validationTrigger, "trigger"); err != nil {
@@ -187,18 +188,7 @@ func (h *BaseHandlers) GetAutomationTrigger(c *gin.Context) {
 	c.JSON(http.StatusOK, contract.TriggerResponse{Trigger: payload})
 }
 
-// UpdateAutomationTrigger patches one automation trigger definition.
-func (h *BaseHandlers) UpdateAutomationTrigger(c *gin.Context) {
-	manager, ok := h.requireAutomationManager(c)
-	if !ok {
-		return
-	}
-	mutationScope, err := h.resolveProfileMutationScope(c)
-	if err != nil {
-		h.respondProfileReadScopeError(c, err)
-		return
-	}
-
+func (h *BaseHandlers) decodeTriggerUpdate(c *gin.Context) (contract.UpdateTriggerRequest, bool) {
 	var req contract.UpdateTriggerRequest
 	if err := decodeStrictJSONBody(c, &req); err != nil {
 		h.respondError(
@@ -208,7 +198,7 @@ func (h *BaseHandlers) UpdateAutomationTrigger(c *gin.Context) {
 				fmt.Errorf("%s: decode automation trigger update request: %w", h.transportName(), err),
 			),
 		)
-		return
+		return req, false
 	}
 	if !req.HasChanges() {
 		h.respondError(
@@ -216,9 +206,27 @@ func (h *BaseHandlers) UpdateAutomationTrigger(c *gin.Context) {
 			http.StatusBadRequest,
 			NewAutomationValidationError(errors.New("automation trigger update must include at least one field")),
 		)
+		return req, false
+	}
+	return req, true
+}
+
+// UpdateAutomationTrigger patches one automation trigger definition.
+func (h *BaseHandlers) UpdateAutomationTrigger(c *gin.Context) {
+	manager, ok := h.requireAutomationManager(c)
+	if !ok {
+		return
+	}
+	mutationScope, err := h.resolveAutomationAuthorScope(c)
+	if err != nil {
+		h.respondProfileReadScopeError(c, err)
 		return
 	}
 
+	req, ok := h.decodeTriggerUpdate(c)
+	if !ok {
+		return
+	}
 	current, err := manager.GetTrigger(c.Request.Context(), c.Param("id"))
 	if err != nil {
 		h.respondError(c, StatusForAutomationError(err), err)
@@ -248,7 +256,8 @@ func (h *BaseHandlers) UpdateAutomationTrigger(c *gin.Context) {
 	default:
 		next, patchErr := contract.ApplyAutomationTriggerPatch(current, req)
 		if patchErr != nil {
-			h.respondError(c, http.StatusBadRequest, NewAutomationValidationError(patchErr))
+			validation := NewAutomationValidationError(patchErr)
+			h.respondError(c, StatusForAutomationError(validation), validation)
 			return
 		}
 		if err := automationpkg.ValidateTriggerAgentName(next, "trigger"); err != nil {

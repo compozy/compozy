@@ -21,12 +21,14 @@ func (r *InstanceRepo) PickProposal(ctx context.Context, req agentinstance.PickR
 	if req.Actor != pickActorOperator {
 		return agentinstance.Pick{}, agentinstance.ErrProposalPickOperatorOnly
 	}
+	var metrics proposalMetrics
 	var pick agentinstance.Pick
 	err := store.ExecuteWriteOperation(
 		ctx,
 		r.db,
 		"pick instance proposal",
 		func(ctx context.Context, tx *store.WriteTx) error {
+			metrics = metrics[:0] // A busy write can run this callback again.
 			q := sqlcgen.New(tx)
 			key := sqlcgen.GetProposalDispositionParams{
 				InstanceID:    req.InstanceID,
@@ -45,10 +47,15 @@ func (r *InstanceRepo) PickProposal(ctx context.Context, req agentinstance.PickR
 					return err
 				}
 			}
-			pick, err = insertInstancePick(ctx, tx, req, proposal, r.now())
+			now := r.now()
+			pick, err = insertInstancePick(ctx, tx, req, proposal, now)
+			if err == nil {
+				err = metrics.recordProposalOutcome(ctx, q, key, proposal, outcomePicked, now)
+			}
 			return err
 		},
 	)
+	metrics.publish(ctx, err)
 	return pick, err
 }
 
@@ -138,7 +145,7 @@ func pickQueueState(status string) string {
 	switch status {
 	case inputStatusQueued, "dispatching":
 		return inputStatusQueued
-	case "sent":
+	case store.SessionInputQueueStatusSent:
 		return "delivered"
 	case caseStatusCanceled:
 		return "cancelled" //nolint:misspell // projected wire enum

@@ -16,6 +16,7 @@ func newApprovalsCommand(deps commandDeps) *cobra.Command {
 		Short: "Inspect, decide, or cancel pending tool approvals",
 	}
 	cmd.AddCommand(
+		newApprovalListCommand(deps),
 		newApprovalShowCommand(deps),
 		newApprovalResolveCommand(deps),
 		newApprovalCancelCommand(deps),
@@ -37,7 +38,7 @@ func newApprovalShowCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			status, err := client.GetPendingToolApproval(cmd.Context(), approvalID)
+			status, err := client.GetPendingToolApproval(withClientAgentShell(cmd.Context(), deps), approvalID)
 			if err != nil {
 				return err
 			}
@@ -62,7 +63,7 @@ func newApprovalCancelCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			status, err := client.CancelPendingToolApproval(cmd.Context(), approvalID)
+			status, err := client.CancelPendingToolApproval(withClientAgentShell(cmd.Context(), deps), approvalID)
 			if err != nil {
 				return err
 			}
@@ -74,7 +75,8 @@ func newApprovalCancelCommand(deps commandDeps) *cobra.Command {
 }
 
 func newApprovalResolveCommand(deps commandDeps) *cobra.Command {
-	var decision string
+	var decision, note string
+	var changes []string
 	cmd := &cobra.Command{
 		Use: "resolve <id>", Short: "Approve or deny one pending tool approval", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -90,9 +92,19 @@ func newApprovalResolveCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if note != "" && outcome != toolspkg.ApprovalDenied {
+				return withCommandExitCode(2, cliErrorf("Use --note only with --decision denied."))
+			}
+			edits, err := approvalEdits(changes, outcome)
+			if err != nil {
+				return err
+			}
 			ctx := withClientAgentShell(cmd.Context(), deps)
+			if err := approvalArrayEdits(ctx, client, approvalID, edits); err != nil {
+				return err
+			}
 			status, err := client.ResolvePendingToolApproval(ctx, approvalID,
-				contract.ResolveToolApprovalRequest{Decision: outcome})
+				contract.ResolveToolApprovalRequest{Decision: outcome, Edits: edits, Note: note})
 			if err != nil {
 				return err
 			}
@@ -100,6 +112,8 @@ func newApprovalResolveCommand(deps commandDeps) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&decision, "decision", "", "Decision: approved or denied")
+	cmd.Flags().StringArrayVar(&changes, "set", nil, "Set an editable field with /path=value. Repeat for each field.")
+	cmd.Flags().StringVar(&note, "note", "", "Note for the requesting agent")
 	mustMarkFlagRequired(cmd, "decision")
 	configureProfileMutationCommand(cmd, deps)
 	return cmd

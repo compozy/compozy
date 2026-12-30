@@ -68,7 +68,7 @@ func (m *Manager) updateJobResource(ctx context.Context, job Job) (Job, error) {
 	}
 
 	next := cloneJob(job)
-	next.GrantCeiling, err = updatedJobGrant(ctx, current.Spec, next)
+	err = m.updateJobAuthor(ctx, current.Spec, &next)
 	if err != nil {
 		return Job{}, err
 	}

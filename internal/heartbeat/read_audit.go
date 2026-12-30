@@ -59,7 +59,7 @@ func (s *CheckService) auditReads(
 		out.ReadStatus = observedReadStatus(calls)
 		return out
 	}
-	out = verifyRequiredReads(target.RequiredReads, calls, out)
+	out = VerifyRequiredReads(target.RequiredReads, calls, out)
 	if len(out.UnsatisfiedReads) > 0 {
 		slog.WarnContext(ctx, "instance.check.required_read_failed", "instance_id", target.Instance.ID,
 			"occurrence_id", occurrence, "unsatisfied_reads", len(out.UnsatisfiedReads), "preview", target.Preview)
@@ -88,9 +88,8 @@ func auditFailure(out TriageOutcome) TriageOutcome {
 	return failure
 }
 
-// Only the gateway can attest the input, access class and execution outcome.
-// A model's coverage statement must cite the same successful call.
-func verifyRequiredReads(
+// VerifyRequiredReads checks model evidence against successful gateway calls.
+func VerifyRequiredReads(
 	rules []RequiredReadSpec,
 	calls []agentinstance.CheckInToolCall,
 	out TriageOutcome,
@@ -106,12 +105,25 @@ func verifyRequiredReads(
 		return out
 	}
 	out.Result, out.Reason, out.ReadStatus = string(WakeResultFailed), ReasonIncompleteRead, ReasonIncompleteRead
-	out.Detail = "The check did not verify all required reads."
+	detail := "The check did not verify all required reads."
+	if out.Report != nil && out.Report.Kind == agentinstance.ReportKindProposal {
+		var report struct {
+			Proposals []TriageProposal `json:"proposals"`
+		}
+		if err := json.Unmarshal(out.Report.Payload, &report); err == nil {
+			review := proposalReview{}
+			for _, p := range report.Proposals {
+				review.drop(p, ReasonIncompleteRead)
+			}
+			out.Detail = strings.TrimSpace(out.Detail + "\n" + strings.Join(review.history, "\n"))
+		}
+	}
+	out.Detail = strings.TrimSpace(detail + "\n" + out.Detail)
 	payload, err := json.Marshal(struct {
 		Reason      string                  `json:"reason"`
 		Detail      string                  `json:"detail"`
 		Unsatisfied []model.UnsatisfiedRead `json:"unsatisfied_reads"`
-	}{out.Reason, out.Detail, out.UnsatisfiedReads})
+	}{out.Reason, detail, out.UnsatisfiedReads})
 	if err != nil {
 		return auditFailure(out)
 	}

@@ -1,3 +1,5 @@
+import { useUnavailableEvidenceSessions } from "@/systems/agent";
+import { RoutineEvidenceLinks } from "./automation-routine-evidence";
 import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/automation";
 import { useLocale } from "@compozy/i18n/react";
@@ -27,12 +29,21 @@ function actionErrorMessage(error: unknown, fallback: string): string {
   return message === "" ? fallback : message;
 }
 
+function RoutineEvidence({ sessionIds }: { sessionIds: readonly string[] }) {
+  const unavailable = useUnavailableEvidenceSessions(sessionIds);
+  return <RoutineEvidenceLinks sessionIds={sessionIds} unavailable={unavailable} />;
+}
+
 export function AutomationSuggestionsPanel({
+  onReview,
+  routinesOnly = false,
   className,
   projectBadge,
   source,
   timeZone,
 }: {
+  onReview: (suggestion: AutomationSuggestion) => void;
+  routinesOnly?: boolean;
   className?: string;
   /** All projects: each suggestion names its project. */
   projectBadge?: (suggestion: AutomationSuggestion) => ReactNode;
@@ -45,20 +56,19 @@ export function AutomationSuggestionsPanel({
   const suggestionsQuery = useAutomationSuggestions(source);
   const acceptSuggestion = useAcceptAutomationSuggestion();
   const dismissSuggestion = useDismissAutomationSuggestion();
-  const suggestions = suggestionsQuery.data?.suggestions ?? [];
-  const workspaceOf = (suggestionID: string) =>
-    source.kind === "workspace"
-      ? source.workspaceID
-      : (suggestions.find(suggestion => suggestion.id === suggestionID)?.workspace_id ?? "");
+  const pending = suggestionsQuery.data?.suggestions ?? [];
+  const suggestions = routinesOnly ? pending.filter(item => item.source === "usage") : pending;
+  const findSuggestion = (id: string) => suggestions.find(suggestion => suggestion.id === id);
   const [pendingActions, setPendingActions] = useState<
     Partial<Record<string, AutomationSuggestionPendingAction>>
   >({});
   const [actionErrors, setActionErrors] = useState<Partial<Record<string, string>>>({});
 
   async function runAction(
-    suggestionID: string,
+    suggestion: AutomationSuggestion,
     action: AutomationSuggestionPendingAction
   ): Promise<void> {
+    const { id: suggestionID, workspace_id: workspaceID } = suggestion;
     setPendingActions(current => ({ ...current, [suggestionID]: action }));
     setActionErrors(current => {
       const next = { ...current };
@@ -67,7 +77,6 @@ export function AutomationSuggestionsPanel({
     });
 
     try {
-      const workspaceID = workspaceOf(suggestionID);
       if (action === "accept") {
         await acceptSuggestion.mutateAsync({ workspaceID, suggestionID });
       } else {
@@ -95,9 +104,18 @@ export function AutomationSuggestionsPanel({
       actionErrors={actionErrors}
       className={className}
       errorMessage={suggestionsQuery.isError ? loadErrorForLocale(locale) : null}
-      isLoading={suggestionsQuery.isPending}
-      onAccept={suggestionID => void runAction(suggestionID, "accept")}
-      onDismiss={suggestionID => void runAction(suggestionID, "dismiss")}
+      isLoading={!routinesOnly && suggestionsQuery.isPending}
+      renderEvidence={ids => <RoutineEvidence sessionIds={ids} />}
+      onAccept={suggestionID => {
+        const item = findSuggestion(suggestionID);
+        if (!item) return;
+        if (item.source === "usage") onReview(item);
+        else void runAction(item, "accept");
+      }}
+      onDismiss={suggestionID => {
+        const item = findSuggestion(suggestionID);
+        if (item) void runAction(item, "dismiss");
+      }}
       onRetry={() => void suggestionsQuery.refetch()}
       pendingActions={pendingActions}
       projectBadge={projectBadge}

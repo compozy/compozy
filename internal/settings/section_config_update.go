@@ -22,6 +22,8 @@ func (s *service) updateConfigBackedSection(
 		return s.updatePersonaSection(ctx, req)
 	case SectionRoles:
 		return s.updateRolesSection(ctx, req)
+	case SectionAlwaysOn:
+		return s.updateAlwaysOnSection(ctx, req)
 	case SectionAutomation:
 		return s.updateAutomationSection(ctx, req)
 	case SectionWindowManager:
@@ -62,7 +64,7 @@ func (s *service) updateRolesSection(
 	if req.Roles == nil {
 		return MutationResult{}, validationError(errors.New("settings: roles section payload is required"))
 	}
-	desired := compozyconfig.CloneRolesConfig(req.Roles)
+	desired := req.Roles.merge(&loaded.config.Roles)
 	if err := desired.Validate("roles", &loaded.config); err != nil {
 		return MutationResult{}, validationError(err)
 	}
@@ -76,7 +78,7 @@ func (s *service) updateRolesSection(
 		loaded.workspaceID,
 		loaded.workspaceRoot,
 		func(editor *compozyconfig.OverlayEditor) error {
-			return applyRolesSettings(editor, &desired)
+			return applyRolesSettings(editor, &desired, changed)
 		},
 	)
 	if result.projectWrite != nil {

@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -236,7 +237,16 @@ func applyNativeConfigLifecycle(
 		}
 		return nil
 	}
-	result, err := service.Reload(settingspkg.WithMutationSource(ctx, id.String()))
+	ctx = settingspkg.WithReloadPath(settingspkg.WithMutationSource(ctx, id.String()), path)
+	result, err := service.Reload(ctx)
+	if errors.Is(err, settingspkg.ErrOtherLiveChanges) {
+		if err := addNativeConfigLifecycleFields(payload, path); err != nil {
+			return nativeConfigValidationError(id, err)
+		}
+		payload[nativeAppliedValue] = false
+		payload[nativeConfigHookToolsNextActionKey] = "Ask the operator to run compozy config reload."
+		return nil
+	}
 	if err != nil {
 		return nativeHTTPStatusToolError(id, err, core.StatusForSettingsError(err))
 	}

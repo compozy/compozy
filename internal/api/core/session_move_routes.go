@@ -75,14 +75,14 @@ func (h *BaseHandlers) ListComputerMoves(c *gin.Context) {
 		return
 	}
 	state := c.Query("state")
-	if state != "" && state != "open" {
+	if state != "" && state != openState {
 		respondMoveError(c, invalidMoveBody())
 		return
 	}
 	_, remote := remotehost.PrincipalFromContext(c.Request.Context())
 	_, app := AppTokenFromContext(c.Request.Context())
 	localOnly := remote || app || hasAgentCallerIdentityCredentials(agentCallerCredentialsFromRequest(c))
-	result, err := h.MoveCoordinator.List(c.Request.Context(), state == "open", localOnly)
+	result, err := h.MoveCoordinator.List(c.Request.Context(), state == openState, localOnly)
 	respondMove(c, http.StatusOK, result, err)
 }
 
@@ -109,7 +109,7 @@ func (h *BaseHandlers) ComputerMovePeer(operation string) gin.HandlerFunc {
 			return
 		}
 		ctx, req, id := c.Request.Context(), c.Request, c.Param("move_id")
-		if operation == "dismiss" {
+		if operation == dismissAction {
 			id = c.Param("request_id")
 		}
 		peer := h.MoveCoordinator.Peer()

@@ -1,7 +1,8 @@
 import type { CompozyPermissionData } from "@compozy/client-core";
+import { LocaleProvider } from "@compozy/i18n/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { SessionToolGroupRow } from "@/components/assistant-ui/session-tool-group-row";
 import {
@@ -13,6 +14,8 @@ import { primaryWorkspaceFixture } from "@/systems/workspace/mocks";
 
 import { SessionRuntimeRenderProvider } from "../../lib/session-runtime-render-context";
 import type { SessionInteractionRecord } from "../../types";
+import { approvedMail, heldCommand, heldMail, heldTool } from "../../mocks/held-actions";
+import { HeldActionDock } from "../held-action-dock";
 import { PermissionDataPart } from "../permission-data-part";
 
 const basePermissionData: CompozyPermissionData = {
@@ -564,5 +567,240 @@ describe("allowed receipt inside a work group", () => {
     const [ownStep, nextStep] = document.querySelectorAll(".session-rail-step");
     expect(ownStep).toContainElement(receipt);
     expect(nextStep).not.toContainElement(receipt);
+  });
+});
+
+// UT-023. The dock owns the draft, and the server owns the final version.
+describe("HeldActionDock", () => {
+  it("Should announce a new action and keep the recipient draft when the language changes", () => {
+    const props = { approval: heldMail, decide: vi.fn(), isSubmitting: false, announce: true };
+    const { rerender } = render(
+      <LocaleProvider locale="en">
+        <HeldActionDock {...props} />
+      </LocaleProvider>
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("Send Ana the launch date");
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText("To"), { target: { value: "ana.lima@example.org" } });
+    rerender(
+      <LocaleProvider locale="pt-BR">
+        <HeldActionDock {...props} announce={false} />
+      </LocaleProvider>
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByLabelText("To")).toHaveValue("ana.lima@example.org");
+    fireEvent.click(screen.getByRole("button", { name: "Aprovar esta versão" }));
+    expect(props.decide).toHaveBeenCalledWith({
+      decision: "approved",
+      edits: { "/to": ["ana.lima@example.org"] },
+    });
+  });
+
+  it("Should format simple keys and preserve declared labels and nested paths", () => {
+    const approval = {
+      ...heldMail,
+      input: {
+        ...heldMail.input,
+        replyTo: "support@example.org",
+        sender_name: "Ana",
+        draft: { ...heldMail.input.draft, "ref/id": "A12" },
+      },
+    };
+    render(<HeldActionDock approval={approval} decide={vi.fn()} isSubmitting={false} />);
+    expect(screen.getByText("Subject")).toBeVisible();
+    expect(screen.getByText("Reply to")).toBeVisible();
+    expect(screen.getByText("Sender name")).toBeVisible();
+    expect(screen.getByText("Message")).toBeVisible();
+    expect(screen.getByText("/draft/ref~1id")).toBeVisible();
+  });
+
+  it("Should submit only the declared changes and keep an invalid draft available", () => {
+    const decide = vi.fn();
+    const props = { approval: heldMail, decide, isSubmitting: false };
+    const { rerender } = render(<HeldActionDock {...props} />);
+    expect(screen.getByText("You did not name this recipient.")).toBeVisible();
+    expect(screen.getByText(/Waiting .* · expires in/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const to = screen.getByRole("textbox", { name: "To" });
+    expect(to).toHaveFocus();
+    expect(screen.queryByRole("button", { name: /allow always|always allow/i })).toBeNull();
+    expect(screen.getByText("Launch date")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Approve this version" })).toBeDisabled();
+    fireEvent.change(to, { target: { value: "ana@" } });
+    fireEvent.click(screen.getByRole("button", { name: "Approve this version" }));
+    expect(decide).toHaveBeenCalledWith({ decision: "approved", edits: { "/to": ["ana@"] } });
+    rerender(<HeldActionDock {...props} fieldErrors={{ "/to": "approval_edit_not_allowed" }} />);
+    expect(to).toHaveAccessibleDescription("Check the recipient addresses.");
+    expect(to).toHaveValue("ana@");
+    fireEvent.change(to, { target: { value: "ana.lima@example.org\njo@example.org" } });
+    expect(to).not.toHaveAttribute("aria-invalid", "true");
+    fireEvent.change(screen.getByRole("textbox", { name: "Message" }), {
+      target: { value: "New date" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Approve this version" }));
+    expect(decide).toHaveBeenLastCalledWith({
+      decision: "approved",
+      edits: {
+        "/to": ["ana.lima@example.org", "jo@example.org"],
+        "/draft/body": "New date",
+      },
+    });
+    rerender(<HeldActionDock {...props} isSubmitting />);
+    expect(screen.getByText("Submitting decision…")).toBeVisible();
+    expect(to).toBeDisabled();
+  });
+
+  it("Should ignore blank recipient lines and clear a rejected submission after a correction or discard", () => {
+    const decide = vi.fn();
+    const props = { approval: heldMail, decide, isSubmitting: false };
+    const { rerender } = render(<HeldActionDock {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const to = screen.getByRole("textbox", { name: "To" });
+    const approve = screen.getByRole("button", { name: "Approve this version" });
+    fireEvent.change(to, { target: { value: " ana@example.org \n\n" } });
+    expect(approve).toBeDisabled();
+    fireEvent.change(to, { target: { value: "\n ana@example.org\n  \n jo@example.org\n" } });
+    fireEvent.click(approve);
+    expect(decide).toHaveBeenCalledWith({
+      decision: "approved",
+      edits: { "/to": ["ana@example.org", "jo@example.org"] },
+    });
+    rerender(<HeldActionDock {...props} error="Remove credentials." />);
+    expect(screen.getByText("Remove credentials.")).toBeVisible();
+    fireEvent.change(to, { target: { value: " \n " } });
+    expect(screen.queryByText("Remove credentials.")).toBeNull();
+    fireEvent.click(approve);
+    expect(decide).toHaveBeenLastCalledWith({ decision: "approved", edits: { "/to": [] } });
+    fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+    expect(screen.queryByText("Remove credentials.")).toBeNull();
+  });
+
+  it("Should match escaped pointer tokens without treating sibling paths as editable", () => {
+    const decide = vi.fn();
+    const approval = {
+      ...heldMail,
+      input: { "a/b": { "~title": "Old" }, a: { b: { "~title": "Keep" } } },
+      editable: [{ path: "/a~1b/~0title", kind: "text", label: "Title" }],
+    };
+    render(<HeldActionDock approval={approval} decide={decide} isSubmitting={false} />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.getAllByRole("textbox")).toHaveLength(1);
+    expect(screen.getByLabelText("Title")).toHaveValue("Old");
+    expect(screen.getByText(/Keep/)).toBeVisible();
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "New" } });
+    fireEvent.click(screen.getByRole("button", { name: "Approve this version" }));
+    expect(decide).toHaveBeenCalledWith({
+      decision: "approved",
+      edits: { "/a~1b/~0title": "New" },
+    });
+  });
+
+  it("Should discard local changes and replace a second draft with the other device's receipt", () => {
+    const decide = vi.fn();
+    const open = vi.fn();
+    const props = { approval: heldMail, decide, isSubmitting: false };
+    const { rerender } = render(<HeldActionDock {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText("To"), { target: { value: "draft@example.org" } });
+    fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+    expect(screen.getByRole("button", { name: "Edit" })).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.getByLabelText("To")).toHaveValue("ana@example.org");
+    fireEvent.change(screen.getByLabelText("To"), { target: { value: "draft@example.org" } });
+    rerender(
+      <HeldActionDock {...props} approval={approvedMail} decidedElsewhere onOpenTurn={open} />
+    );
+    const receipt = screen.getByTestId("held-action-receipt");
+    expect(receipt).toHaveTextContent("Approved with changes on another device.");
+    expect(receipt).toHaveTextContent("ana.lima@example.org");
+    expect(receipt).toHaveTextContent("mail-442");
+    expect(receipt).not.toHaveTextContent("draft@example.org");
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: /approve/i })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Open turn" }));
+    expect(open).toHaveBeenCalledOnce();
+    expect(decide).not.toHaveBeenCalled();
+  });
+
+  it("Should show the real expiry, rule change and sending state without decision controls", () => {
+    const expires = "2027-01-05T10:43:00Z";
+    const props = { decide: vi.fn(), isSubmitting: false };
+    const { rerender } = render(
+      <HeldActionDock
+        {...props}
+        approval={{ ...heldMail, approval_status: "timeout", expires_at: expires }}
+      />
+    );
+    expect(screen.getByText("Nobody answered in time. The action did not run.")).toBeVisible();
+    expect(screen.getByText(/^Expired /)).toHaveAttribute("datetime", expires);
+    rerender(
+      <HeldActionDock
+        {...props}
+        approval={{ ...heldMail, approval_status: "approved", execution_status: "dispatching" }}
+      />
+    );
+    expect(screen.getByText("Approved. Sending")).toBeVisible();
+    expect(screen.queryByRole("button")).toBeNull();
+    rerender(
+      <HeldActionDock
+        {...props}
+        approval={{
+          ...heldMail,
+          approval_status: "approved",
+          execution_status: "failed",
+          error: { code: "approval_no_longer_valid" },
+        }}
+      />
+    );
+    expect(screen.getByText("A rule changed. This action did not run.")).toBeVisible();
+  });
+
+  it("Should show the gate reason instead of a missing terminal classification", () => {
+    const props = { decide: vi.fn(), isSubmitting: false };
+    const { rerender } = render(<HeldActionDock {...props} approval={heldCommand} />);
+    expect(screen.getByText("This command affects a shared branch.")).toBeVisible();
+    expect(screen.queryByTestId("terminal-approval-unclassifiable")).toBeNull();
+
+    rerender(<HeldActionDock {...props} approval={{ ...heldCommand, reason: "" }} />);
+    expect(screen.getByTestId("terminal-approval-unclassifiable")).toHaveTextContent(
+      "Couldn't be classified, so it always asks."
+    );
+  });
+
+  it("Should keep the irreversible warning when the gate explains the request", () => {
+    const approval = {
+      ...heldCommand,
+      input: { command: "git", args: ["push", "--force"], risk: "irreversible" },
+    };
+    render(<HeldActionDock approval={approval} decide={vi.fn()} isSubmitting={false} />);
+    expect(screen.getByText("This command affects a shared branch.")).toBeVisible();
+    expect(screen.getByTestId("terminal-approval-irreversible")).toBeVisible();
+  });
+
+  it("Should keep terminal arguments visible and send only a denial with the optional note", () => {
+    const decide = vi.fn();
+    const props = { decide, isSubmitting: false };
+    const { rerender } = render(<HeldActionDock {...props} approval={heldCommand} />);
+    expect(screen.getByTestId("terminal-approval-command")).toHaveTextContent(
+      "git push origin release"
+    );
+    rerender(<HeldActionDock {...props} approval={heldTool} />);
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Deny" }));
+    expect(decide).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("Tell the agent why"), {
+      target: { value: "The meeting moved." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Deny" }));
+    expect(decide).toHaveBeenCalledWith({ decision: "denied", note: "The meeting moved." });
+    rerender(
+      <HeldActionDock
+        {...props}
+        approval={{ ...heldTool, approval_status: "denied", note: "The meeting moved." }}
+      />
+    );
+    expect(screen.getByTestId("held-action-receipt")).toHaveTextContent(
+      "Denied. The meeting moved."
+    );
   });
 });

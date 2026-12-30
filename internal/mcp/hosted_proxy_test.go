@@ -3744,3 +3744,20 @@ func TestHostedCatalogListing(t *testing.T) {
 		}
 	})
 }
+
+func TestHostedApprovalSchemas(t *testing.T) {
+	t.Parallel()
+	t.Run("Should omit backend schemas only from the always-on listing", func(t *testing.T) {
+		t.Parallel()
+		original := &sdkmcp.ListToolsResult{Tools: []*sdkmcp.Tool{
+			{Name: "mcp__mail__send", OutputSchema: json.RawMessage(`{"type":"object"}`)},
+			{Name: "ext__mail__send", OutputSchema: json.RawMessage(`{"type":"object"}`)},
+		}}
+		held := heldListResult(original).(*sdkmcp.ListToolsResult)
+		for i, tool := range original.Tools {
+			if tool.OutputSchema == nil || held.Tools[i].OutputSchema != nil || held.Tools[i].Name != tool.Name {
+				t.Fatalf("unexpected schema for %s", tool.Name)
+			}
+		}
+	})
+}

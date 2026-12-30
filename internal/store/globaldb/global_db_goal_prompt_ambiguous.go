@@ -77,7 +77,7 @@ func markGoalPromptAmbiguousWithExecutor(
 		}
 	}
 	controlRequest := req
-	actorKind, actorID := "system", "goal-recovery"
+	actorKind, actorID := globalDBActorSystem, "goal-recovery"
 	pending, pauseActorKind, pauseActorID, _, err := pendingGoalPauseActor(ctx, exec, req.Key.LoopRunID)
 	if err != nil {
 		return err

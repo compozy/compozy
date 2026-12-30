@@ -4,6 +4,7 @@ import { AccessibilityInfo, Platform } from "react-native";
 export interface AnnouncementOptions {
   /** False when the text can be on the screen from the start, for example in a row of a list. */
   atMount?: boolean;
+  interrupt?: boolean;
 }
 
 /**
@@ -12,7 +13,7 @@ export interface AnnouncementOptions {
  */
 export function useAnnouncement(
   text: string | null | undefined,
-  { atMount = true }: AnnouncementOptions = {}
+  { atMount = true, interrupt = false }: AnnouncementOptions = {}
 ): void {
   const said = useRef(atMount ? null : text);
   useEffect(() => {
@@ -20,6 +21,6 @@ export function useAnnouncement(
     said.current = text;
     if (Platform.OS !== "ios" || !text || text === before) return;
     // The queue lets VoiceOver end what it says, such as the name of the button that the user pressed.
-    AccessibilityInfo.announceForAccessibilityWithOptions(text, { queue: true });
-  }, [text]);
+    AccessibilityInfo.announceForAccessibilityWithOptions(text, { queue: !interrupt });
+  }, [text, interrupt]);
 }

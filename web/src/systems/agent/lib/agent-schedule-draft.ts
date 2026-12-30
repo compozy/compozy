@@ -30,7 +30,7 @@ export interface AgentSchedulePreservedMetadata {
 export interface AgentScheduleDraft {
   name: string;
   schedule: ScheduleValue;
-  deliveryMode: "check" | "report_always";
+  deliveryMode: "act" | "check" | "report_always";
   respectQuietWindow: boolean;
   prompt: string;
   requiredReads: RequiredReadSpec[];
@@ -64,7 +64,7 @@ export function createBlankScheduleDraft(timezone = getLocalTimezone()): AgentSc
       expiresAt: null,
       timezone,
     },
-    deliveryMode: "check",
+    deliveryMode: "act",
     respectQuietWindow: true,
     prompt: "",
     requiredReads: [],
@@ -96,7 +96,10 @@ export function scheduleDraftFromJob(
       expiresAt,
       timezone,
     },
-    deliveryMode: job.delivery_mode === "report_always" ? "report_always" : "check",
+    deliveryMode:
+      job.delivery_mode === "act" || job.delivery_mode === "report_always"
+        ? job.delivery_mode
+        : "check",
     respectQuietWindow: job.respect_quiet_window ?? true,
     prompt: job.prompt ?? "",
     requiredReads: (job.required_reads ?? []).map(item => ({
@@ -195,6 +198,8 @@ export function validateScheduleDraft(
   locale: Locale = getLocale()
 ): string | null {
   if (!draft.name.trim()) return m.agent_editors_enter_a_name_for_this_schedule({}, { locale });
+  if (draft.deliveryMode === "act" && !draft.prompt.trim())
+    return m.agent_editors_routine_required({}, { locale });
   const { schedule } = draft;
   if (schedule.mode === "cron") {
     const expr = schedule.cronExpr.trim() || buildCronExpression(schedule.days, schedule.time);

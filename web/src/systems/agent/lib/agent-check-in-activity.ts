@@ -1,8 +1,15 @@
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent_editors";
+import * as background from "@compozy/i18n/messages/session_background";
 import { localeFormatter } from "@compozy/ui";
 import type { AgentInstanceCheckIn, AgentInstancePayload } from "../types";
 import { summarizeToolCalls, toolsStatusLabel } from "./agent-check-in-tool-calls";
+
+export function proposalKindLabel(kind: string, locale: Locale) {
+  return kind === "stale_sessions"
+    ? background.session_background_needs_stale({}, { locale })
+    : kind.replaceAll(/[_-]/g, " ");
+}
 
 export type DayCell = "quiet" | "told" | "failed" | "next" | "later";
 

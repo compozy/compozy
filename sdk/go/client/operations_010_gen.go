@@ -10,6 +10,38 @@ import (
 	"strings"
 )
 
+// CompletePeerComputerMove Computer move peer operation. Required scopes: sessions:operate, files:write Experimental: pin the exact SDK version.
+func (c *Client) CompletePeerComputerMove(ctx context.Context, params CompletePeerComputerMoveParams, body CompleteRequest) (*AbortPeerComputerMoveResponse, error) {
+	path := "/api/session-moves/peer/{move_id}/complete"
+	path = strings.ReplaceAll(path, "{move_id}", url.PathEscape(params.MoveID))
+	var out AbortPeerComputerMoveResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ConfirmComputerMoveParams carries the path, query, and header parameters.
+type ConfirmComputerMoveParams struct {
+	MoveID string `url:"move_id"`
+}
+
+// ConfirmComputerMove Confirm a changed writer list
+func (c *Client) ConfirmComputerMove(ctx context.Context, params ConfirmComputerMoveParams, body ConfirmComputerMoveRequest) (*ComputerMoveStatusResponse, error) {
+	path := "/api/session-moves/{move_id}/confirm"
+	path = strings.ReplaceAll(path, "{move_id}", url.PathEscape(params.MoveID))
+	var out ComputerMoveStatusResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ConfirmCredentialApproverParams carries the path, query, and header parameters.
+type ConfirmCredentialApproverParams struct {
+	ID string `url:"id"`
+}
+
 // ConfirmCredentialApprover Confirm an approval device
 func (c *Client) ConfirmCredentialApprover(ctx context.Context, params ConfirmCredentialApproverParams, body ConfirmCredentialApproverRequest) (*CredentialApproverResponse, error) {
 	path := "/api/credentials/approvers/{id}/confirm"
@@ -409,27 +441,4 @@ func (c *Client) CreateWorkspace(ctx context.Context, body CreateWorkspaceReques
 // CreateWorkspaceFolderParams carries the path, query, and header parameters.
 type CreateWorkspaceFolderParams struct {
 	Profile *string `url:"profile"`
-}
-
-// CreateWorkspaceFolder Create a root workspace folder
-func (c *Client) CreateWorkspaceFolder(ctx context.Context, params CreateWorkspaceFolderParams, body CreateWorkspaceFolderRequest) (*WorkspaceFolderResponse, error) {
-	path := "/api/workspace-folders"
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out WorkspaceFolderResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CreateWorktreeParams carries the path, query, and header parameters.
-type CreateWorktreeParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	Profile     *string `url:"profile"`
 }

@@ -272,6 +272,9 @@ func (p *AgentProcess) resolvePermissionRequest(
 			providerID = value
 		}
 	}
+	if cancellationActor == permissionActorProvider && p.denyRepeatedCall(turnID, request) {
+		return p.rejectRepeatedCall(turnID, requestID, display), nil
+	}
 	if response, err := p.interceptPermissionResponse(
 		ctx,
 		request, display,
@@ -286,11 +289,11 @@ func (p *AgentProcess) resolvePermissionRequest(
 		return acpsdk.RequestPermissionResponse{}, err
 	}
 
-	host, err := p.toolHostOrDefault()
+	result, interactive, err := p.gatePermission(ctx, request, &display, turnID, cancellationActor)
 	if err != nil {
 		return acpsdk.RequestPermissionResponse{}, err
 	}
-	decision, interactive, resolvedBy := resolveHostPermissionDecision(host, request, cancellationActor)
+	decision, resolvedBy := result.Decision, result.Source
 	if interactive && p.answeredByHostedToolGate(request, cancellationActor, resolvedBy) {
 		// The native tool policy decides this call (or the operator already did),
 		// so no prompt and no second receipt for the same call.
@@ -309,12 +312,17 @@ func (p *AgentProcess) resolvePermissionRequest(
 			resource,
 			appliedDecision,
 			resolvedBy,
-			permissionReceipt(raw, providerID, ""),
+			permissionReceipt(raw, providerID, result.originalDenialActor),
 		)
-		return acpsdk.RequestPermissionResponse{Outcome: outcome}, nil
+		response := acpsdk.RequestPermissionResponse{Outcome: outcome}
+		if result.Reason != "" && decision == decisionRejectOnce {
+			response.Meta, err = acpsdk.NewMeta(map[string]any{"compozy_reason": result.Reason})
+		}
+		return response, err
 	}
 
 	return p.resolveInteractivePermission(ctx, display, permissionResolutionInput{
+		hold: result.Hold, answered: result.Answered,
 		hosted:            approvedCall,
 		turnID:            turnID,
 		turnSpan:          turnSpan,
@@ -325,6 +333,37 @@ func (p *AgentProcess) resolvePermissionRequest(
 		providerID:        providerID,
 		cancellationActor: cancellationActor,
 	})
+}
+
+func (p *AgentProcess) gatePermission(
+	ctx context.Context,
+	request acpsdk.RequestPermissionRequest,
+	display *acpsdk.RequestPermissionRequest,
+	turnID, actor string,
+) (ProviderActionResult, bool, error) {
+	host, err := p.toolHostOrDefault()
+	if err != nil {
+		return ProviderActionResult{}, false, err
+	}
+	decision, interactive, source := resolveHostPermissionDecision(ctx, host, request, actor)
+	switch {
+	case actor == permissionActorProvider && p.hasProviderGate() && !p.defersHostedTool(request):
+		result, err := p.providerAction(ctx, request, turnID, decision, source)
+		if err != nil {
+			return ProviderActionResult{}, false, err
+		}
+		interactive = result.Decision == decisionPending
+		if !interactive || result.OnceOnly && offersAllowOnce(display.Options) {
+			display.Options = onceOptions(display.Options)
+		}
+		return result, interactive, nil
+	case actor == permissionActorSystem && ctx.Value(hostedQuestionKey{}) == true &&
+		decision != decisionRejectOnce && decision != decisionRejectAlways:
+		decision, interactive, source = decisionPending, true, "action_gate"
+	case source == permissionSourceInspection && p.permissionDenials.Contains(permissionRequestDigest(request)):
+		decision, interactive, source = decisionRejectOnce, false, permissionSourceRepeatDenied
+	}
+	return ProviderActionResult{Decision: decision, Source: source}, interactive, nil
 }
 
 // awaitPendingPermission waits for an answer to one registered permission

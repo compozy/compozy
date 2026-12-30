@@ -229,7 +229,7 @@ func extensionSetupBundle(result ExtensionInputsRecord, wrote bool, profile stri
 				})
 			}
 			return renderToonArray(
-				"extension_inputs", []string{"id", "type", "required", "state", "targets"}, rows,
+				"extension_inputs", []string{"id", "type", "required", cliOutputStateKey, "targets"}, rows,
 			), nil
 		},
 	}

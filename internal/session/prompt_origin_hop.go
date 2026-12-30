@@ -175,6 +175,9 @@ func (s *Session) resetTurnHop(turnID, eventID string, pending bool) {
 	defer s.mu.Unlock()
 	if s.currentTurnID == turnID {
 		s.currentTurnHop.resetForOperator(eventID, pending)
+		if !pending {
+			s.repeat.reset(turnID)
+		}
 	}
 }
 
@@ -186,6 +189,12 @@ func (s *Session) settlePendingTurnHopResetLocked(
 	}
 	switch delivery {
 	case store.SteerDeliveryInjected:
+		if slices.ContainsFunc(
+			s.currentTurnHop.pendingResets,
+			func(reset pendingTurnHopReset) bool { return reset.eventID == eventID },
+		) {
+			s.repeat.reset(turnID)
+		}
 		s.currentTurnHop.confirmPendingReset(eventID)
 	case store.SteerDeliveryInterruptFallback:
 		s.currentTurnHop.revertPendingReset(eventID)

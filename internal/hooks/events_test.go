@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-const expectedHookEventCount = 108
+const expectedHookEventCount = 115
 
 func TestAllHookEvents(t *testing.T) {
 	t.Run("Should expose a complete unique event taxonomy", func(t *testing.T) {
@@ -41,12 +41,14 @@ func TestSyncEligibleClassification(t *testing.T) {
 		t.Parallel()
 
 		asyncOnly := map[HookEvent]struct{}{
-			HookAgentInstanceProposalPicked: {},
-			HookAgentInstanceCreated:        {},
-			HookAgentInstancePaused:         {},
-			HookAgentInstanceResumed:        {},
-			HookAgentInstanceArchived:       {},
-			HookAgentInstanceAdopted:        {},
+			HookAgentInstanceFollowUpChanged: {},
+			HookAgentInstanceContentHeld:     {},
+			HookAgentInstanceProposalPicked:  {},
+			HookAgentInstanceCreated:         {},
+			HookAgentInstancePaused:          {},
+			HookAgentInstanceResumed:         {},
+			HookAgentInstanceArchived:        {},
+			HookAgentInstanceAdopted:         {},
 
 			HookSubagentSettled:                 {},
 			HookMessageDelta:                    {},
@@ -59,6 +61,11 @@ func TestSyncEligibleClassification(t *testing.T) {
 			HookCredentialRequested:             {},
 			HookCredentialDecided:               {},
 			HookCredentialUsed:                  {},
+			HookTurnDeliveryChecked:             {},
+			HookApprovalHeld:                    {},
+			HookOperationUncertain:              {},
+			HookApprovalExecuted:                {},
+			HookPermissionReviewed:              {},
 			HookPermissionResolved:              {},
 			HookPermissionDenied:                {},
 			HookAgentSoulSnapshotResolved:       {},

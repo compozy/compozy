@@ -154,6 +154,7 @@ var baseRegistryEntries = []Metadata{
 	info(SessionStreamSubscribed, "transcript_stream", ComponentTranscript),
 	warning(SessionStreamOverflowFallback, "transcript_stream", ComponentTranscript),
 
+	global(info(ToolCallHeld, "tool", ComponentTools)),
 	global(info(ToolCallStarted, "tool", ComponentTools)),
 	global(success(ToolCallCompleted, "tool", ComponentTools)),
 	notify(global(failure(ToolCallFailed, "tool", ComponentTools))),

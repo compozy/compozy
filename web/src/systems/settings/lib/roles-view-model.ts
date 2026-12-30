@@ -107,7 +107,8 @@ function buildRoleViewModel(
     model: String(roleConfig.model ?? ""),
     reasoning_effort: String(roleConfig.reasoning_effort ?? ""),
     speed: roleConfig.speed === "normal" || roleConfig.speed === "fast" ? roleConfig.speed : "",
-    acp_options: normalizeRuntimeACPSelections(config[role].acp_options),
+    acp_options:
+      role === "auto_title" ? normalizeRuntimeACPSelections(config[role].acp_options) : undefined,
   };
   return {
     role,
@@ -124,10 +125,15 @@ function buildRoleViewModel(
       (runtime.acp_options?.length ?? 0) > 0,
     fields,
     values,
-    fallbackChain: config[role].fallback_chain,
+    fallbackChain: role === "auto_title" ? config[role].fallback_chain : [],
     effective: buildEffective(status),
     resolutionMode: status.resolution_mode,
-    resolutionLine: computeResolutionLine(status, locale),
+    resolutionLine:
+      role !== "auto_title" && !roleConfig.model && !roleConfig.provider
+        ? m.settings_providers_automatic({}, { locale })
+        : role !== "auto_title"
+          ? m.settings_providers_pinned_model({}, { locale })
+          : computeResolutionLine(status, locale),
     routeSummary: computeRouteSummary(status),
     hasDiagnostics: status.diagnostics.length > 0,
     status,
@@ -148,7 +154,7 @@ export function buildRolesViewModel(
   const models: RoleViewModel[] = [];
   for (const role of ROLE_ORDER) {
     const status = byRole.get(role);
-    if (status) {
+    if (status && config[role]) {
       models.push(buildRoleViewModel(role, status, config, locale));
     }
   }

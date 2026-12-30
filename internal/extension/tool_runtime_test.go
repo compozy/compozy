@@ -10,6 +10,22 @@ import (
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
+func TestExtensionDispatchFailure(t *testing.T) {
+	t.Parallel()
+	for _, code := range []toolspkg.ErrorCode{toolspkg.ErrorCodeTimedOut, toolspkg.ErrorCodeCanceled} {
+		rpc := subprocess.NewRPCError(
+			-32010,
+			"Tool failed",
+			map[string]any{"code": code, "message": "No upstream response."},
+		)
+		failure := extensionDispatchFailure("ext__mail__send", rpc)
+		typed, ok := errors.AsType[*toolspkg.ToolError](failure)
+		if !ok || failure != typed || typed.Code != code || !errors.Is(typed, rpc) {
+			t.Fatalf("expected an ambiguous %s reply, got %T: %v", code, failure, failure)
+		}
+	}
+}
+
 func TestExtensionToolCallErrorShouldRestoreStructuredOperatorFailure(t *testing.T) {
 	t.Parallel()
 

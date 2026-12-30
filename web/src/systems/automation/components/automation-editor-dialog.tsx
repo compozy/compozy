@@ -13,6 +13,7 @@ import { useAggregateDestination } from "@/systems/profiles";
 
 export interface AutomationEditorDialogState {
   draft: AutomationFormDraft;
+  suggestionID?: string;
   isPending: boolean;
   lockedLoop?: string;
   mode: "create" | "edit";
@@ -104,6 +105,7 @@ export function AutomationEditorDialog({
             agentsError={agentsError}
             agentsLoading={agentsLoading}
             draft={editor.draft}
+            suggestionID={editor.suggestionID}
             isPending={editor.isPending}
             lockedLoop={editor.lockedLoop}
             mode={editor.mode}

@@ -334,13 +334,17 @@ func roleConfig(roles *compozyconfig.RolesConfig, role compozyconfig.RoleName) (
 	switch role {
 	case compozyconfig.RoleAutoTitle:
 		return roles.AutoTitle, nil
+	case compozyconfig.RoleActionReview:
+		return roles.ActionReview, nil
+	case compozyconfig.RoleBackground:
+		return roles.Background, nil
 	default:
 		return compozyconfig.RoleConfig{}, &RoleResolutionError{Code: roleErrorUnknown, Role: role}
 	}
 }
 
 func defaultRoleInherits(role compozyconfig.RoleName) bool {
-	return role == compozyconfig.RoleAutoTitle
+	return knownRole(role)
 }
 
 func roleProvenance(

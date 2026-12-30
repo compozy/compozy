@@ -41,7 +41,8 @@ func nativeAutomationToolError(id toolspkg.ToolID, err error) error {
 			fmt.Errorf("%w: %w", toolspkg.ErrToolDenied, err),
 			toolspkg.ReasonAutomationScopeForbidden,
 		)
-	case errors.Is(err, automationpkg.ErrDaemonLifecycleCommandBlocked),
+	case errors.Is(err, automationpkg.ErrSuggestionScope),
+		errors.Is(err, automationpkg.ErrDaemonLifecycleCommandBlocked),
 		errors.Is(err, automationpkg.ErrInvalidScheduleTime):
 		return toolspkg.NewToolError(
 			toolspkg.ErrorCodeInvalidInput,
@@ -61,7 +62,7 @@ func nativeAutomationToolError(id toolspkg.ToolID, err error) error {
 	case errors.Is(err, automationpkg.ErrRunActive),
 		errors.Is(err, automationpkg.ErrRunReservationConflict),
 		errors.Is(err, automationpkg.ErrFireLimitReached),
-		errors.Is(err, automationpkg.ErrSuggestionResolved),
+		errors.Is(err, automationpkg.ErrSuggestionResolved), errors.Is(err, automationpkg.ErrSuggestionEqualSchedule),
 		errors.Is(err, automationpkg.ErrSuggestionPendingCap),
 		errors.Is(err, automationpkg.ErrConcurrencyLimitReached),
 		errors.Is(err, automationpkg.ErrScheduledFireAlreadyClaimed):

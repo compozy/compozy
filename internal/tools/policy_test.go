@@ -830,8 +830,10 @@ func TestCheckInPolicy(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 		p := CheckInPolicy{
-			AllowWrites:    []string{string(d.ID)},
-			RunsUnattended: func(ctx context.Context, _ Descriptor, _ json.RawMessage) bool { return ctx.Err() == nil },
+			Mode:              "run",
+			AuthorityApproved: true,
+			AllowWrites:       []string{string(d.ID)},
+			RunsUnattended:    func(ctx context.Context, _ Descriptor, _ json.RawMessage) bool { return ctx.Err() == nil },
 		}
 		if reason := p.denial(ctx, d, nil); reason != ReasonCheckInWriteNeedsApproval {
 			t.Fatalf("canceled approval lookup: %s", reason)
@@ -888,8 +890,10 @@ func TestCheckInPolicy(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 				p := CheckInPolicy{
-					AllowWrites:    tc.selectors,
-					RunsUnattended: func(context.Context, Descriptor, json.RawMessage) bool { return tc.unattended },
+					Mode:              "run",
+					AuthorityApproved: true,
+					AllowWrites:       tc.selectors,
+					RunsUnattended:    func(context.Context, Descriptor, json.RawMessage) bool { return tc.unattended },
 				}
 				if reason := p.denial(t.Context(), tc.d, nil); reason != tc.reason {
 					t.Fatalf("reason=%s want=%s", reason, tc.reason)

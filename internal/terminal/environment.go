@@ -9,7 +9,11 @@ import (
 	"sync"
 )
 
-const caseInsensitiveEnvironment = runtime.GOOS == "windows"
+const (
+	terminalWindowsOS          = "windows"
+	homeEnv                    = "HOME"
+	caseInsensitiveEnvironment = runtime.GOOS == terminalWindowsOS
+)
 
 // LaunchEnvironment contains resolved declarations and their redaction lifetime.
 // Release is retained until terminal removal so retained output remains protected.

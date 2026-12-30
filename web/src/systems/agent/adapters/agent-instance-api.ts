@@ -34,7 +34,7 @@ import type {
 const LIST_PAGE_LIMIT = 100;
 
 interface RequestOptions {
-  method?: "GET" | "POST" | "PATCH" | "DELETE";
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
   signal?: AbortSignal;
   fallback: string;
@@ -59,7 +59,7 @@ async function failure(response: Response, fallback: string) {
  * These routes aren't in the generated client yet, so the path and body types come from
  * `../types`. Same headers and base as `apiClient`.
  */
-async function request<T>(path: string, options: RequestOptions): Promise<T> {
+export async function request<T>(path: string, options: RequestOptions): Promise<T> {
   const { method = "GET", body, signal, fallback, computerId } = options;
   const response = await daemonFetch(new URL(computerApiPath(computerId, path), apiBaseUrl), {
     method,
@@ -149,7 +149,7 @@ export async function fetchAgentInstances(
   };
 }
 
-function instancePath(
+export function instancePath(
   { id, profile_name }: AgentInstanceRef,
   suffix = "",
   params: Record<string, string> = {}
@@ -442,9 +442,11 @@ export async function fetchAgentInstanceAway(
 
 export async function markAgentInstanceSeen(
   ref: AgentInstanceRef,
-  computerId?: ComputerId
+  computerId?: ComputerId,
+  items?: { report_id: string; proposal_index: number }[]
 ): Promise<void> {
   await request<void>(instancePath(ref, "/away"), {
+    body: items ? { items } : undefined,
     method: "POST",
     fallback: m.agent_couldnt_mark_the_agent_as_seen({}, { locale: getLocale() }),
     computerId,

@@ -1,6 +1,9 @@
 package extensionpkg
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 func normalizeMCPServers(src map[string]MCPServerConfig) map[string]MCPServerConfig {
 	if len(src) == 0 {
@@ -35,6 +38,15 @@ func normalizeMCPServers(src map[string]MCPServerConfig) map[string]MCPServerCon
 	return dst
 }
 
+func cloneToolApproval(src *ToolApproval) *ToolApproval {
+	if src == nil {
+		return nil
+	}
+	dst := *src
+	dst.Editable = slices.Clone(src.Editable)
+	return &dst
+}
+
 func normalizeTools(src map[string]ToolConfig) map[string]ToolConfig {
 	if len(src) == 0 {
 		return nil
@@ -48,6 +60,7 @@ func normalizeTools(src map[string]ToolConfig) map[string]ToolConfig {
 		}
 
 		tool := src[name]
+		tool.Approval.Editable = slices.Clone(tool.Approval.Editable)
 		dst[trimmedName] = ToolConfig{
 			Profile:      strings.TrimSpace(tool.Profile),
 			ID:           strings.TrimSpace(tool.ID),
@@ -66,6 +79,7 @@ func normalizeTools(src map[string]ToolConfig) map[string]ToolConfig {
 			OutputSchema:         cloneManifestRawMessage(tool.OutputSchema),
 			ResultComponent:      strings.TrimSpace(tool.ResultComponent),
 			Risk:                 strings.TrimSpace(tool.Risk),
+			Approval:             tool.Approval,
 			ReadOnly:             tool.ReadOnly,
 			Destructive:          tool.Destructive,
 			OpenWorld:            tool.OpenWorld,

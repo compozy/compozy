@@ -5,6 +5,8 @@ import (
 	"errors"
 	"log/slog"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -15,7 +17,10 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/testutil"
+	"github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/transcript"
 )
 
 func TestPromptSyntheticPersistsDedicatedEventAndMetadata(t *testing.T) {
@@ -189,6 +194,7 @@ func TestEnqueueSyntheticWakeRunsOnceWithoutADeliveryStream(t *testing.T) {
 }
 
 type providerLimitHarness struct {
+	db *globaldb.GlobalDB
 	*harness
 	// Both sessions use the same provider route.
 	session *Session
@@ -206,7 +212,7 @@ func newProviderLimitHarness(t *testing.T, opts ...Option) *providerLimitHarness
 	f := &providerLimitHarness{clock: newSessionHealthTestClock(start), reset: start.Add(3 * time.Hour)}
 	f.harness = newHarness(t, append(opts, WithNow(f.clock.Now))...)
 	f.session, f.other = createSession(t, f.harness), createSession(t, f.harness)
-	enableSyntheticQueue(t, f.harness, f.session, f.other)
+	f.db = enableSyntheticQueue(t, f.harness, f.session, f.other)
 	t.Cleanup(func() {
 		reportSessionStop(t, f.harness, f.session.ID)
 		reportSessionStop(t, f.harness, f.other.ID)
@@ -314,6 +320,50 @@ func (f *providerLimitHarness) requireMessages(t *testing.T, want ...string) {
 // the meantime and loses none.
 func TestSyntheticWakesWaitForProviderReset(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should never repeat an Act after tool work", func(t *testing.T) {
+		t.Parallel()
+		reset := time.Now().Add(time.Hour)
+		encoded, err := transcript.MarshalAgentEvent(<-refusedPromptEvents("worked", &reset))
+		if err != nil {
+			t.Fatal(err)
+		}
+		events := []store.SessionEvent{{Type: acp.EventTypeToolCall}, {Type: acp.EventTypeError, Content: encoded}}
+		if providerRefusedBeforeWork(events) {
+			t.Fatal("provider refusal after work must not transfer the receipt")
+		}
+	})
+	t.Run("Should transfer an Act receipt after a refusal without work", func(t *testing.T) {
+		t.Parallel()
+		f := newProviderLimitHarness(t)
+		ctx := t.Context()
+		if _, err := f.db.DB().ExecContext(ctx, `INSERT INTO automation_runs(id,job_id,profile_id,status)
+		 VALUES('run','job',?,'running')`, store.DefaultProfileID); err != nil {
+			t.Fatal(err)
+		}
+		f.manager.SetAutomationActAdmission(func(context.Context, string, string) error { return nil })
+		f.refuse.Store(true)
+		entry, err := f.manager.EnqueueAutomationAct(ctx, f.session.ID, "run", "first")
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitForCondition(t, "Act refusal", func() bool {
+			result, err := f.manager.TurnResult(ctx, f.session.ID, entry.TurnID)
+			return err == nil && result.ProviderRefused && !f.session.IsPrompting()
+		})
+		if err := f.manager.RequeueRefusedAct(ctx, f.session.ID, "run", entry.TurnID); err != nil {
+			t.Fatal(err)
+		}
+		f.waitForHeldWakes(t, f.session, f.reset, "first")
+		next, err := f.db.AutomationActInput(ctx, "run")
+		if err != nil || next.TurnID == entry.TurnID || next.MessageID != entry.MessageID {
+			t.Fatalf("Act retry=%+v, error=%v", next, err)
+		}
+		f.refuse.Store(false)
+		f.clock.Set(f.reset)
+		f.manager.checkProviderRoute(f.session.turnProviderRoute(""))
+		f.waitForMessages(t, "first", "first")
+	})
 
 	t.Run("Should keep the wakes until the reset and then run each one", func(t *testing.T) {
 		t.Parallel()
@@ -882,7 +932,7 @@ func completedSyntheticPromptEvents(turnID string) <-chan acp.AgentEvent {
 	return events
 }
 
-func enableSyntheticQueue(t *testing.T, h *harness, sessions ...*Session) {
+func enableSyntheticQueue(t *testing.T, h *harness, sessions ...*Session) *globaldb.GlobalDB {
 	t.Helper()
 	database := openManagerInputQueueStore(t)
 	registerManagerInputQueueWorkspace(t, database, h)
@@ -893,4 +943,628 @@ func enableSyntheticQueue(t *testing.T, h *harness, sessions ...*Session) {
 	if err := h.manager.applyInputQueueDefaults(); err != nil {
 		t.Fatal(err)
 	}
+	return database
+}
+
+func TestAutomationActQueueReceipt(t *testing.T) {
+	t.Parallel()
+	for _, action := range []string{"cancel", "clear", "cancel run"} {
+		t.Run("Should close the queued Act owner on "+action, func(t *testing.T) {
+			t.Parallel()
+			h, sess, db := newActQueueHarness(t)
+			ctx := t.Context()
+			h.manager.restartInputsHeld.Store(sess.ID, true)
+			defer h.manager.restartInputsHeld.Delete(sess.ID)
+			entry, err := h.manager.EnqueueAutomationAct(ctx, sess.ID, "run", "Edit the file")
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch action {
+			case "cancel":
+				_, err = h.manager.CancelQueuedPrompt(ctx, sess.ID, entry.ID)
+			case "clear":
+				caller := PromptCaller{Kind: "operator", ID: "op", Source: "cli"}
+				_, err = h.manager.ClearPendingInputs(ctx, sess.ID, caller, entry.ID)
+			case "cancel run":
+				var canceled bool
+				canceled, err = h.manager.CancelQueuedAct(ctx, sess.ID, "run", entry.TurnID)
+				if !canceled {
+					t.Fatalf("cancel refused: %v", err)
+				}
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			var status, ended, reason string
+			err = db.DB().
+				QueryRowContext(ctx, "SELECT status, ended_at, error FROM automation_runs WHERE id='run'").
+				Scan(&status, &ended, &reason)
+			if err != nil || status != "canceled" || ended == "" || reason != "operator_canceled" {
+				t.Fatalf("owner status=%s ended=%s reason=%s err=%v", status, ended, reason, err)
+			}
+			if _, err := h.manager.EnqueueAutomationAct(ctx, sess.ID, "run", "Edit the file"); err == nil {
+				t.Fatal("canceled run was requeued")
+			}
+		})
+	}
+	t.Run("Should distinguish an absent session from a missing queue receipt", func(t *testing.T) {
+		t.Parallel()
+		h, sess, _ := newActQueueHarness(t)
+		state, _, err := h.manager.AutomationActReceipt(t.Context(), sess.ID, "run")
+		if err != nil || state != receiptDue {
+			t.Fatalf("live session receipt=%s, error=%v", state, err)
+		}
+		_, _, err = h.manager.AutomationActReceipt(t.Context(), "absent", "run")
+		if !errors.Is(err, ErrSessionNotFound) {
+			t.Fatalf("absent session error=%v", err)
+		}
+	})
+	t.Run("Should persist the receipt before admission and give the operator the first turn", func(t *testing.T) {
+		t.Parallel()
+		h, sess, db := newActQueueHarness(t)
+		ctx := t.Context()
+		h.manager.restartInputsHeld.Store(sess.ID, true)
+		h.manager.SetAutomationActAdmission(func(ctx context.Context, sid, runID string) error {
+			entry, err := db.AutomationActInput(ctx, runID)
+			if err != nil {
+				return err
+			}
+			if sid != sess.ID || entry.Status != store.SessionInputQueueStatusDispatching || entry.TurnID == "" {
+				return errors.New("missing Act receipt at admission")
+			}
+			return nil
+		})
+		path := filepath.Join(h.workspace, "act.txt")
+		if err := os.WriteFile(path, []byte("before"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			if req.Meta.Synthetic != nil && req.Meta.Synthetic.Kind == acp.PromptSyntheticKindAutomationAct &&
+				strings.Contains(req.Message, "Edit the file") {
+				file, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+				if err != nil {
+					return nil, err
+				}
+				_, writeErr := file.WriteString(" edited")
+				if err := errors.Join(writeErr, file.Close()); err != nil {
+					return nil, err
+				}
+			}
+			return completedSyntheticPromptEvents(req.TurnID), nil
+		}
+		entry, err := h.manager.EnqueueAutomationAct(ctx, sess.ID, "run", "Edit the file")
+		if err != nil {
+			t.Fatal(err)
+		}
+		again, err := h.manager.EnqueueAutomationAct(ctx, sess.ID, "run", "Edit the file")
+		if err != nil || again.ID != entry.ID || entry.HumanIngress ||
+			entry.OriginClass != store.SessionInputOriginClassSynthetic {
+			t.Fatalf("queued Act retry = %+v, error = %v", again, err)
+		}
+		if _, _, err := db.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
+			ID: "person", SessionID: sess.ID, Text: "Operator", HumanIngress: true, QueueCap: 10, Now: h.manager.now(),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		h.manager.restartInputsHeld.Delete(sess.ID)
+		h.manager.startNextQueuedInputPrompt(sess.ID)
+		waitForCondition(t, "Act delivery", func() bool {
+			state, turnID, err := h.manager.AutomationActReceipt(ctx, sess.ID, "run")
+			return err == nil && state == "done" && turnID == entry.TurnID
+		})
+		replay, err := h.manager.EnqueueAutomationAct(ctx, sess.ID, "run", "Edit the file")
+		if err != nil || replay.ID != entry.ID {
+			t.Fatalf("sent replay = %+v, error = %v", replay, err)
+		}
+		if content, err := os.ReadFile(path); err != nil || string(content) != "before edited" {
+			t.Fatalf("Act file = %q, error = %v", content, err)
+		}
+		h.driver.mu.Lock()
+		calls := slices.Clone(h.driver.promptCalls)
+		h.driver.mu.Unlock()
+		if len(calls) != 2 || calls[0].Meta.TurnSource != acp.PromptTurnSourceUser ||
+			calls[1].Meta.TurnSource != acp.PromptTurnSourceSynthetic || calls[1].TurnID != entry.TurnID ||
+			calls[1].Meta.Synthetic == nil || calls[1].Meta.Synthetic.Kind != acp.PromptSyntheticKindAutomationAct {
+			t.Fatalf("prompt order and attribution = %+v", calls)
+		}
+	})
+
+	t.Run("Should retry a stale claim only when the input event is absent", func(t *testing.T) {
+		t.Parallel()
+		h, sess, db := newActQueueHarness(t)
+		ctx := t.Context()
+		h.manager.restartInputsHeld.Store(sess.ID, true)
+		defer h.manager.restartInputsHeld.Delete(sess.ID)
+		claim := func() store.SessionInputQueueEntry {
+			entry, err := h.manager.EnqueueAutomationAct(ctx, sess.ID, "run", "Edit the file")
+			if err != nil {
+				t.Fatal(err)
+			}
+			claimed, ok, err := db.ClaimNextSessionInput(ctx, sess.ID, h.manager.now())
+			if err != nil || !ok || claimed.ID != entry.ID {
+				t.Fatalf("claim = %+v, error = %v", claimed, err)
+			}
+			return claimed
+		}
+		recoverClaim := func(want string, entry *store.SessionInputQueueEntry) {
+			count, err := db.FailStaleDispatchingSessionInputs(ctx, h.manager.now())
+			if err != nil || count != 1 {
+				t.Fatalf("stale claims = %d, error = %v", count, err)
+			}
+			state, turnID, err := h.manager.AutomationActReceipt(ctx, sess.ID, "run")
+			if err != nil || state != want || turnID != entry.TurnID {
+				t.Fatalf("state = %s, turn = %s, error = %v", state, turnID, err)
+			}
+		}
+		first := claim()
+		recoverClaim("due", &first)
+		second := claim()
+		if second.ID == first.ID || second.TurnID == first.TurnID {
+			t.Fatal("retry reused the failed claim")
+		}
+		req, err := h.manager.newQueuedInputPromptRequest(sess.ID, queuedInputFromEntry(&second))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := h.manager.recordPromptInputEvent(ctx, sess, &req); err != nil {
+			t.Fatal(err)
+		}
+		recoverClaim("done", &second)
+		replay, err := h.manager.EnqueueAutomationAct(ctx, sess.ID, "run", "Edit the file")
+		if err != nil || replay.ID != second.ID {
+			t.Fatalf("stale replay = %+v, error = %v", replay, err)
+		}
+		continued, owned, err := h.manager.resumeAutomationAct(ctx, sess.ID, second.TurnID)
+		if err != nil || !owned || continued.QueueEntryID == second.ID {
+			t.Fatalf("continuation = %+v, error = %v", continued, err)
+		}
+		state, turnID, err := h.manager.AutomationActReceipt(ctx, sess.ID, "run")
+		if err != nil || state != "queued" || turnID != "turn-"+restartEventID(second.TurnID, "continue") {
+			t.Fatalf("continuation receipt = %s, turn = %s, error = %v", state, turnID, err)
+		}
+	})
+
+	t.Run("Should retain the queued Act while its session starts or stops", func(t *testing.T) {
+		t.Parallel()
+		h, sess, db := newActQueueHarness(t)
+		m, ctx := h.manager, t.Context()
+		m.restartInputsHeld.Store(sess.ID, true)
+		entry, err := m.EnqueueAutomationAct(ctx, sess.ID, "run", "Edit the file")
+		m.restartInputsHeld.Delete(sess.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		setState := func(state State) {
+			sess.mu.Lock()
+			sess.State = state
+			sess.mu.Unlock()
+		}
+		defer setState(StateActive)
+		for _, state := range []State{StateStarting, StateStopping} {
+			setState(state)
+			if err := m.ResumeQueuedAct(ctx, sess.ID, "run"); !errors.Is(err, ErrActDeferred) {
+				t.Fatalf("state=%s err=%v", state, err)
+			}
+		}
+		setState(StateActive)
+		row, err := db.AutomationActInput(ctx, "run")
+		if err != nil || row.ID != entry.ID || row.Status != store.SessionInputQueueStatusQueued {
+			t.Fatalf("queued receipt=%+v err=%v", row, err)
+		}
+		m.SetAutomationActAdmission(func(context.Context, string, string) error { return nil })
+		if err := m.ResumeQueuedAct(ctx, sess.ID, "run"); err != nil {
+			t.Fatal(err)
+		}
+		drainDelivery(t, m)
+		if calls := managerPromptCalls(h); len(calls) != 1 || calls[0].TurnID != entry.TurnID {
+			t.Fatalf("resumed calls=%v", calls)
+		}
+	})
+	t.Run("Should discard a queued input after the destination returns to a settled Act run", func(t *testing.T) {
+		t.Parallel()
+		h, sess, db := newActQueueHarness(t)
+		m, ctx := h.manager, t.Context()
+		m.SetAutomationActAdmission(func(context.Context, string, string) error { return nil })
+		m.restartInputsHeld.Store(sess.ID, true)
+		entry, err := m.EnqueueAutomationAct(ctx, sess.ID, "run", "Edit the file")
+		m.restartInputsHeld.Delete(sess.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.DB().
+			ExecContext(ctx, "UPDATE automation_runs SET status='canceled' WHERE id='run'"); err != nil {
+			t.Fatal(err)
+		}
+		m.startNextQueuedInputPrompt(sess.ID)
+		row, err := db.GetSessionInputQueueEntry(ctx, sess.ID, entry.ID)
+		if err != nil || row.Status != store.SessionInputQueueStatusFailed || len(managerPromptCalls(h)) != 0 {
+			t.Fatalf("stale receipt=%+v err=%v", row, err)
+		}
+	})
+	t.Run("Should keep a stopped session queued and move its receipt atomically", func(t *testing.T) {
+		t.Parallel()
+		h, target, db := newActQueueHarness(t)
+		ctx := t.Context()
+		source := createSession(t, h)
+		registerManagerInputQueueSession(t, db, h, source)
+		if err := h.manager.Stop(ctx, source.ID); err != nil {
+			t.Fatal(err)
+		}
+		entry, err := h.manager.EnqueueAutomationAct(ctx, source.ID, "run", "Edit the file")
+		if err != nil {
+			t.Fatal(err)
+		}
+		state, turnID, err := h.manager.AutomationActReceipt(ctx, source.ID, "run")
+		if err != nil || state != "queued" || turnID != entry.TurnID {
+			t.Fatalf("stopped receipt = %s, turn = %s, error = %v", state, turnID, err)
+		}
+		if _, err := h.manager.EnqueueAutomationAct(ctx, "absent", "run", "Edit the file"); err == nil {
+			t.Fatal("moved to a missing session")
+		}
+		preserved, err := db.AutomationActInput(ctx, "run")
+		if err != nil || preserved.ID != entry.ID || preserved.Status != store.SessionInputQueueStatusQueued {
+			t.Fatalf("receipt after rollback = %+v, error = %v", preserved, err)
+		}
+		h.manager.restartInputsHeld.Store(target.ID, true)
+		defer h.manager.restartInputsHeld.Delete(target.ID)
+		moved, err := h.manager.EnqueueAutomationAct(ctx, target.ID, "run", "Edit the file")
+		if err != nil || moved.SessionID != target.ID || moved.MessageID != entry.MessageID || moved.ID == entry.ID {
+			t.Fatalf("moved receipt = %+v, error = %v", moved, err)
+		}
+		old, err := db.GetSessionInputQueueEntry(ctx, source.ID, entry.ID)
+		if err != nil || old.Status != store.SessionInputQueueStatusCanceled {
+			t.Fatalf("prior input = %+v, error = %v", old, err)
+		}
+	})
+
+	t.Run("Should deliver an approval result past a deferred Act receipt", func(t *testing.T) {
+		t.Parallel()
+		h, sess, db, _ := pendingWakeFixture(t)
+		ctx := t.Context()
+		seedActRun(t, db)
+		h.manager.restartInputsHeld.Store(sess.ID, true)
+		h.manager.SetAutomationActAdmission(func(context.Context, string, string) error { return ErrActDeferred })
+		entry, err := h.manager.EnqueueAutomationAct(ctx, sess.ID, "run", "Edit the file")
+		if err != nil {
+			t.Fatal(err)
+		}
+		earlier := store.FormatTimestamp(entry.EnqueuedAt.Add(-time.Second))
+		if _, err := db.DB().
+			ExecContext(ctx, "UPDATE session_input_queue SET enqueued_at=? WHERE id=?", earlier, entry.ID); err != nil {
+			t.Fatal(err)
+		}
+		recoverWakeFixture(t, h)
+		first, found, err := h.manager.inputQueue.PeekNext(ctx, sess.ID)
+		if err != nil || !found || first.ID != entry.ID {
+			t.Fatalf("expected Act before the approval result: first=%q found=%t err=%v", first.ID, found, err)
+		}
+		h.manager.restartInputsHeld.Delete(sess.ID)
+		h.manager.startNextQueuedInputPrompt(sess.ID)
+		drainDelivery(t, h.manager)
+		recoverWakeFixture(t, h)
+		assertWakeState(t, db, "done", sess.ID)
+		row, err := db.AutomationActInput(ctx, "run")
+		if err != nil || row.Status != store.SessionInputQueueStatusQueued || row.ID != entry.ID ||
+			row.TurnID != entry.TurnID || row.AttemptCount != 1 {
+			t.Fatalf("deferred receipt=%+v err=%v", row, err)
+		}
+		calls := managerPromptCalls(h)
+		if len(calls) != 2 || calls[1].Meta.Synthetic == nil || calls[1].Meta.Synthetic.Kind != approvalResultKind {
+			t.Fatalf("provider calls=%v", calls)
+		}
+	})
+	t.Run("Should retain the same receipt through a temporary admission block", func(t *testing.T) {
+		t.Parallel()
+		h, sess, db := newActQueueHarness(t)
+		ctx := t.Context()
+		h.manager.SetAutomationActAdmission(func(context.Context, string, string) error { return ErrActDeferred })
+		entry, err := h.manager.EnqueueAutomationAct(ctx, sess.ID, "run", "Edit the file")
+		if err != nil {
+			t.Fatal(err)
+		}
+		row, err := db.AutomationActInput(ctx, "run")
+		if err != nil || row.Status != store.SessionInputQueueStatusQueued || row.ID != entry.ID {
+			t.Fatalf("waiting entry=%+v, error=%v", row, err)
+		}
+		h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			return completedSyntheticPromptEvents(req.TurnID), nil
+		}
+		h.manager.SetAutomationActAdmission(func(context.Context, string, string) error { return nil })
+		h.manager.RetryDeferredActs()
+		waitForCondition(t, "Act delivery after the gate opens", func() bool {
+			state, turnID, err := h.manager.AutomationActReceipt(ctx, sess.ID, "run")
+			return err == nil && state == receiptDone && turnID == entry.TurnID
+		})
+	})
+	t.Run("Should reject a run denied at dispatch before the provider receives it", func(t *testing.T) {
+		t.Parallel()
+		h, sess, db := newActQueueHarness(t)
+		h.manager.SetAutomationActAdmission(func(context.Context, string, string) error { return errors.New("paused") })
+		entry, err := h.manager.EnqueueAutomationAct(t.Context(), sess.ID, "run", "Edit the file")
+		if err != nil {
+			t.Fatal(err)
+		}
+		row, err := db.GetSessionInputQueueEntry(t.Context(), sess.ID, entry.ID)
+		if err != nil || row.Status != store.SessionInputQueueStatusFailed ||
+			!strings.Contains(row.FailureSummary, "paused") {
+			t.Fatalf("denied entry = %+v, error = %v", row, err)
+		}
+		h.driver.mu.Lock()
+		defer h.driver.mu.Unlock()
+		if len(h.driver.promptCalls) != 0 {
+			t.Fatal("provider received a denied Act prompt")
+		}
+	})
+}
+
+func newActQueueHarness(t *testing.T) (*harness, *Session, *globaldb.GlobalDB) {
+	t.Helper()
+	h := newHarness(t)
+	sess := createSession(t, h)
+	db := enableSyntheticQueue(t, h, sess)
+	t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+	seedActRun(t, db)
+	return h, sess, db
+}
+
+func seedActRun(t *testing.T, db *globaldb.GlobalDB) {
+	t.Helper()
+	if _, err := db.DB().ExecContext(t.Context(), `INSERT INTO automation_runs(id,job_id,profile_id,status)
+ VALUES('run','job',?,'running')`, store.DefaultProfileID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRepeatStop(t *testing.T) {
+	t.Parallel()
+	t.Run("Should refuse a fourth equal call and stop the turn on the fifth [UT-020]", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		s := createSession(t, h)
+		db := enableSyntheticQueue(t, h, s)
+		t.Cleanup(func() { reportSessionStop(t, h, s.ID) })
+		_, err := db.DB().ExecContext(t.Context(), `INSERT INTO agent_instances
+(id,profile_id,agent_name,state,created_by_kind,created_by_id,created_at,updated_at)
+VALUES ('repeat-test',?,'coder','active','human','operator','2026-11-03T00:00:00Z','2026-11-03T00:00:00Z')`, store.DefaultProfileID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.mu.Lock()
+		s.InstanceID = "repeat-test"
+		s.mu.Unlock()
+		m := h.manager
+		m.SetRepeatPolicy(func() int { return 4 }, db.InstanceReports())
+		started := make(chan string, 1)
+		stream := make(chan acp.AgentEvent, 1)
+		finish := sync.OnceFunc(
+			func() { stream <- acp.AgentEvent{Type: acp.EventTypeDone, TurnID: s.CurrentTurnID()}; close(stream) },
+		)
+		t.Cleanup(finish)
+		h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			started <- req.TurnID
+			return stream, nil
+		}
+		h.driver.cancelHook = func(*fakeProcess) error { finish(); return nil }
+		events, err := m.Prompt(testutil.Context(t), s.ID, "Read the file.")
+		if err != nil {
+			t.Fatal(err)
+		}
+		turn := <-started
+		scope := tools.Scope{SessionID: s.ID}
+		req := tools.CallRequest{TurnID: turn, ToolID: "read", Input: []byte(`{"path":"private","offset":1}`)}
+		for i := range 3 {
+			complete, err := m.BeginHostedRepeat(scope, req)
+			if err != nil || complete == nil {
+				t.Fatalf("call %d: %v", i+1, err)
+			}
+			complete(tools.ToolResult{DurationMS: int64(i), Structured: []byte(`{"text":"private"}`)}, nil)
+		}
+		req.Input = []byte(`{"offset":1,"path":"private"}`)
+		for i := range 2 {
+			complete, err := m.BeginHostedRepeat(scope, req)
+			if reason, ok := tools.ReasonOf(
+				err,
+			); !ok || reason != tools.ReasonRepeatedWithoutProgress ||
+				complete != nil {
+				t.Fatalf("call %d: %v", i+4, err)
+			}
+			if m.RepeatBlocked(s.ID, turn) != (i == 1) {
+				t.Fatalf("unexpected block on call %d", i+4)
+			}
+		}
+		_ = collectEvents(t, events)
+		if !m.RepeatBlocked(s.ID, turn) {
+			t.Fatal("missing verdict after turn release")
+		}
+		var payload string
+		err = db.DB().QueryRowContext(t.Context(), `SELECT payload FROM agent_instance_reports
+ WHERE kind='repeat_stopped' AND instance_id='repeat-test'`).Scan(&payload)
+		if err != nil || strings.Contains(payload, "private") || !strings.Contains(payload, repeatReason) {
+			t.Fatalf("report %q: %v", payload, err)
+		}
+		metrics, err := db.Instances().Metrics(t.Context(), store.DefaultProfileID, "")
+		if err != nil || metrics.RepeatStops != 1 {
+			t.Fatalf("stops %d: %v", metrics.RepeatStops, err)
+		}
+		other, err := db.Instances().Metrics(t.Context(), store.DefaultProfileID, "other")
+		if err != nil || other.RepeatStops != 0 {
+			t.Fatalf("other workspace stops %d: %v", other.RepeatStops, err)
+		}
+	})
+
+	t.Run("Should stop repeated provider calls in a restricted Act child", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h, parent, db, _ := newDeliveryHarness(t, nil)
+		child := registerActChild(t, h, parent, db)
+		m := h.manager
+		m.SetRepeatPolicy(func() int { return 2 }, db.InstanceReports())
+		stream := make(chan acp.AgentEvent, 1)
+		finish := sync.OnceFunc(func() {
+			stream <- acp.AgentEvent{Type: acp.EventTypeDone, TurnID: child.CurrentTurnID()}
+			close(stream)
+		})
+		t.Cleanup(finish)
+		h.driver.promptHook = func(_ *fakeProcess, _ acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			return stream, nil
+		}
+		h.driver.cancelHook = func(*fakeProcess) error { finish(); return nil }
+		entry, err := m.EnqueueAutomationAct(ctx, child.ID, "run", "Read the file")
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitForCondition(t, "Act child prompt", func() bool { return child.CurrentTurnID() == entry.TurnID })
+		complete, err := m.BeginHostedRepeat(tools.Scope{SessionID: child.ID},
+			tools.CallRequest{TurnID: entry.TurnID, ToolID: "read", Input: []byte("{}")})
+		if err != nil || complete == nil {
+			t.Fatalf("missing hosted repeat guard: %v", err)
+		}
+		complete(tools.ToolResult{}, nil)
+		for i, callID := range []string{"first", "second", "third"} {
+			call := acp.ProviderRepeatCall{TurnID: entry.TurnID, CallID: callID, ToolID: "Read", Permission: true}
+			if denied := m.providerRepeat(child, call); denied != (i > 0) {
+				t.Fatalf("provider call %s denial=%v", callID, denied)
+			}
+			if i == 0 {
+				call.Permission, call.Completed = false, true
+				m.providerRepeat(child, call)
+			}
+		}
+		if !m.RepeatBlocked(child.ID, entry.TurnID) {
+			t.Fatal("Act child continued after repeat stop")
+		}
+		drainDelivery(t, m)
+		var count int
+		err = db.DB().QueryRowContext(ctx,
+			"SELECT count(*) FROM agent_instance_reports WHERE kind='repeat_stopped' "+
+				"AND instance_id=(SELECT instance_id FROM sessions WHERE id=?) AND json_extract(payload,'$.session_id')=?",
+			parent.ID, child.ID).Scan(&count)
+		if err != nil || count != 1 {
+			t.Fatalf("child repeat reports=%d err=%v", count, err)
+		}
+	})
+	t.Run("Should ignore provider waits even when the result has a generic read type", func(t *testing.T) {
+		t.Parallel()
+		for _, tool := range []string{"TaskOutput", "BashOutput", "wait_agent", "Wait"} {
+			g := repeatGuard{turn: "turn"}
+			for _, id := range []string{"1", "2", "3", "4", "5"} {
+				call := acp.ProviderRepeatCall{CallID: id, Permission: true, Wait: true}
+				if deny, stop := g.observe(
+					call,
+					repeatInput{tool: tool, provider: true},
+					repeatOutput{},
+					4,
+				); deny ||
+					stop {
+					t.Fatalf("refused %s %s", tool, id)
+				}
+				call.Permission, call.Completed, call.Wait = false, true, false
+				g.observe(call, repeatInput{tool: "Read", provider: true}, repeatOutput{}, 4)
+			}
+			if g.count != 0 || g.blockedTurn != "" {
+				t.Fatalf("%s count=%d blocked=%q", tool, g.count, g.blockedTurn)
+			}
+		}
+	})
+	t.Run("Should distinguish permissions from provider calls already in progress", func(t *testing.T) {
+		t.Parallel()
+		for _, permission := range []bool{true, false} {
+			g := repeatGuard{turn: "turn"}
+			input := repeatInput{tool: "Read", provider: true}
+			for _, id := range []string{"1", "2", "3", "4", "5"} {
+				call := acp.ProviderRepeatCall{CallID: id, Pending: true}
+				if deny, stop := g.observe(call, input, repeatOutput{}, 4); deny || stop {
+					t.Fatal("pending update counted")
+				}
+				call.Pending = false
+				call.Permission = permission
+				deny, stop := g.observe(call, input, repeatOutput{}, 4)
+				if id == "4" || id == "5" {
+					if !deny || stop != (!permission && id == "4" || permission && id == "5") {
+						t.Fatalf("permission=%t id=%s denied=%t stop=%t", permission, id, deny, stop)
+					}
+				} else if deny || stop {
+					t.Fatalf("early refusal on %s", id)
+				}
+				call.Permission = false
+				call.Completed = true
+				for range 2 {
+					g.observe(call, repeatInput{}, repeatOutput{}, 4)
+				}
+			}
+			if g.count != 3 || g.blockedTurn != "turn" {
+				t.Fatalf("count=%d stopped=%q", g.count, g.blockedTurn)
+			}
+		}
+	})
+
+	t.Run("Should reset on progress or operator input and ignore waits and monitors", func(t *testing.T) {
+		t.Parallel()
+		s := &Session{ID: "session", InstanceID: "instance", currentTurnID: "turn"}
+		m := &Manager{
+			sessions:         map[string]*Session{s.ID: s},
+			activePromptRuns: map[string]PromptRunIdentity{s.ID: {TurnID: "turn"}},
+		}
+		limit := 4
+		m.SetRepeatPolicy(func() int { return limit }, nil)
+		scope := tools.Scope{SessionID: s.ID}
+		run := func(input, result string) {
+			t.Helper()
+			finish, err := m.BeginHostedRepeat(scope, tools.CallRequest{ToolID: "read", Input: []byte(input)})
+			if err != nil || finish == nil {
+				t.Fatalf("input %s: %v", input, err)
+			}
+			finish(tools.ToolResult{Preview: result}, nil)
+		}
+		for range 2 {
+			run("1", "a")
+		}
+		for range 2 {
+			run("1", "b")
+		}
+		for range 3 {
+			run("2", "b")
+		}
+		for _, id := range []tools.ToolID{tools.ToolIDMonitorCreate, tools.ToolIDMonitorList, tools.ToolIDTerminalWait, tools.ToolIDSessionWait} {
+			if finish, err := m.BeginHostedRepeat(scope, tools.CallRequest{ToolID: id}); err != nil || finish != nil {
+				t.Fatalf("counted %s", id)
+			}
+		}
+		if _, err := m.BeginHostedRepeat(
+			scope,
+			tools.CallRequest{ToolID: "read", Input: []byte("2")},
+		); !errors.Is(
+			err,
+			tools.ErrToolDenied,
+		) {
+			t.Fatalf("fourth call: %v", err)
+		}
+		m.promptMentionInputs(t.Context(), s, &promptRequest{humanIngress: true, turnSource: TurnSourceUser})
+		for range 3 {
+			run("2", "b")
+		}
+		s.resetTurnHop("turn", "operator-steer", false)
+		run("2", "b")
+		limit = 0
+		for range 5 {
+			if finish, err := m.BeginHostedRepeat(
+				scope,
+				tools.CallRequest{ToolID: "read", Input: []byte("2")},
+			); err != nil ||
+				finish != nil {
+				t.Fatal("disabled guard counted a call")
+			}
+		}
+		limit = 2
+		run("2", "b")
+		if _, err := m.BeginHostedRepeat(
+			scope,
+			tools.CallRequest{ToolID: "read", Input: []byte("2")},
+		); !errors.Is(
+			err,
+			tools.ErrToolDenied,
+		) {
+			t.Fatalf("second call: %v", err)
+		}
+	})
 }

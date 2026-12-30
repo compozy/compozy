@@ -120,6 +120,36 @@ type AnnotatedSessionSummary struct {
 	LastProviderError     string                   `json:"last_provider_error,omitempty"`
 }
 
+type ApprovalObservationPatch struct{}
+
+// ApprovalObservationPayload contains identifiers and state only. Observers cannot edit a held call.
+type ApprovalObservationPayload struct {
+	Event           HookEvent `json:"event"`
+	Timestamp       time.Time `json:"timestamp"`
+	LineageKind     string    `json:"lineage_kind,omitempty"`
+	ParentSessionID string    `json:"parent_session_id,omitempty"`
+	ProfileID       string    `json:"profile_id,omitempty"`
+	SessionID       string    `json:"session_id,omitempty"`
+	SessionName     string    `json:"session_name,omitempty"`
+	SessionType     string    `json:"session_type,omitempty"`
+	AgentName       string    `json:"agent_name,omitempty"`
+	WorkspaceID     string    `json:"workspace_id,omitempty"`
+	Workspace       string    `json:"workspace,omitempty"`
+	WorktreeID      string    `json:"worktree_id,omitempty"`
+	ACPSessionID    string    `json:"acp_session_id,omitempty"`
+	State           string    `json:"state,omitempty"`
+	SoulSnapshotID  string    `json:"soul_snapshot_id,omitempty"`
+	SoulDigest      string    `json:"soul_digest,omitempty"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
+	ApprovalID      string    `json:"approval_id"`
+	InstanceID      string    `json:"instance_id"`
+	Origin          string    `json:"origin"`
+	ToolID          string    `json:"tool_id,omitempty"`
+	ApprovalStatus  string    `json:"approval_status"`
+	ExecutionStatus string    `json:"execution_status,omitempty"`
+}
+
 // ArtifactRef points to a durable tool output artifact.
 type ArtifactRef struct {
 	URI      string `json:"uri"`
@@ -237,24 +267,4 @@ type AutomationJobPostFirePayload struct {
 	WorkspaceID string `json:"workspace_id,omitempty"`
 	RunID       string `json:"run_id,omitempty"`
 	SessionID   string `json:"session_id,omitempty"`
-}
-
-// AutomationJobPreFirePayload is delivered before a job fire dispatches.
-type AutomationJobPreFirePayload struct {
-	ProfileID   string                     `json:"profile_id,omitempty"`
-	JobID       string                     `json:"job_id"`
-	JobName     string                     `json:"job_name,omitempty"`
-	AgentName   string                     `json:"agent_name,omitempty"`
-	WorkspaceID string                     `json:"workspace_id,omitempty"`
-	Prompt      string                     `json:"prompt,omitempty"`
-	Schedule    *AutomationSchedulePayload `json:"schedule,omitempty"`
-	Payload     map[string]any             `json:"payload,omitempty"`
-	Attempt     int                        `json:"attempt,omitempty"`
-}
-
-// AutomationJobRunsParams filters run history for one automation job.
-type AutomationJobRunsParams struct {
-	ID     string    `json:"id"`
-	Status RunStatus `json:"status,omitempty"`
-	Limit  int       `json:"limit,omitempty"`
 }

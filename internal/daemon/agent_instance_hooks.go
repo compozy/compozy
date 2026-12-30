@@ -47,10 +47,8 @@ func (h instanceLifecycleHooks) DispatchAgentInstance(
 func proposalPickHook(instance agentinstance.Instance, pick agentinstance.Pick) hookspkg.AgentInstancePayload {
 	return hookspkg.AgentInstancePayload{
 		Event: hookspkg.HookAgentInstanceProposalPicked, Timestamp: pick.PickedAt,
-		ProfileID:     instance.ProfileID,
-		WorkspaceID:   instance.WorkspaceID,
-		SessionID:     pick.TargetSession,
-		AgentName:     instance.AgentName,
+		ProfileID: instance.ProfileID, WorkspaceID: instance.WorkspaceID,
+		SessionID: pick.TargetSession, AgentName: instance.AgentName,
 		InstanceID:    instance.ID,
 		MainSessionID: pick.TargetSession,
 		Actor:         pick.Actor,

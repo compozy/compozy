@@ -4,6 +4,7 @@ import type {
   ClarifyAnswer,
   ClarifyAskParams,
   ExtensionCommandSpec,
+  ExtensionToolApproval,
   ExtensionToolRuntimeDescriptor,
   ExtensionToolWorkspaceScope,
   ToolCaller,
@@ -81,6 +82,7 @@ export interface ExtensionToolOptions {
   requiresInteraction?: boolean;
   capabilities?: string[];
   sensitiveInputFields?: string[];
+  approval?: ExtensionToolApproval;
   command?: ExtensionCommandSpec;
 }
 

@@ -4,6 +4,8 @@ Read `references/tools-and-skills.md` first. It has the safety rules and the lis
 
 ## External MCP Declarations
 
+See [Tool approvals and hooks](extension-authoring.md#tool-approvals-and-hooks) for editable fields, payments, idempotency keys and approval events.
+
 External MCP declarations in user, personal-profile, workspace and workspace-profile config or
 `mcp.json` feed the same hosted catalog. See [MCP Activation And Consent](#mcp-activation-and-consent)
 for which sources are admitted, when open sessions see a change, and how to repair a missing tool.

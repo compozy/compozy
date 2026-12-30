@@ -16,23 +16,6 @@ import (
 
 var ErrRestartContinuationSkipped = errors.New("session: restart continuation requires operator input")
 
-type checkpointResumeFilterKey struct{}
-
-// restartFilter returns the boot filter of ctx. The zero value permits all sessions.
-func restartFilter(ctx context.Context) CheckpointResumeFilter {
-	filter, ok := ctx.Value(checkpointResumeFilterKey{}).(CheckpointResumeFilter)
-	if !ok {
-		return CheckpointResumeFilter{}
-	}
-	return filter
-}
-
-// RestartResumeBlocked checks the boot filter for delegated children and parent wakes.
-func RestartResumeBlocked(ctx context.Context, id string) bool {
-	filter := restartFilter(ctx)
-	return filter.blocks(ctx, id)
-}
-
 // ResumeInterruptedSessions admits ordinary sessions through a bounded pool; delegated and task
 // sessions keep their owning recovery path.
 func (m *Manager) ResumeInterruptedSessions(ctx context.Context, blocked CheckpointResumeFilter) error {
@@ -55,6 +38,9 @@ func (m *Manager) ResumeInterruptedSessionsForBoot(
 		return nil, err
 	}
 	blocked.lookup = m.sessionCheckoutRoot
+	// Maintenance must respect the same checkout exclusions without retaining boot watermarks.
+	filter := blocked.WithSettledRestarts(nil)
+	m.actRestartFilter.Store(&filter)
 	resumable := m.admitRestartResumes(ctx, infos, &blocked)
 	ctx = blocked.WithContext(ctx)
 	waiting := m.restartWaitingSessions(ctx, resumable)
@@ -305,6 +291,10 @@ func (m *Manager) checkReopenedInstanceMain(ctx context.Context, id string) erro
 
 // ResumeInterruptedSession consumes a durable interruption through the existing prompt admission owner.
 func (m *Manager) ResumeInterruptedSession(ctx context.Context, id string) (bool, error) {
+	return m.resumeInterruptedSession(ctx, id, "")
+}
+
+func (m *Manager) resumeInterruptedSession(ctx context.Context, id, expectedTurn string) (bool, error) {
 	ctx, releaseMove, err := m.guardMove(ctx, id, moveRestart)
 	if MoveErrorCode(err) != "" {
 		return false, nil
@@ -332,6 +322,9 @@ func (m *Manager) ResumeInterruptedSession(ctx context.Context, id string) (bool
 	checkpoint, found, err := m.pendingRestartCheckpoint(ctx, &meta)
 	if err != nil || !found {
 		return false, err
+	}
+	if expectedTurn != "" && checkpoint.TurnID != expectedTurn {
+		return false, nil
 	}
 	return m.resumeRestartCheckpoint(ctx, id, &meta, checkpoint)
 }
@@ -453,10 +446,13 @@ func (m *Manager) skipRestartContinuation(
 func (m *Manager) admitRestartContinuation(
 	ctx context.Context, active *Session, checkpoint store.SessionRestartCheckpoint,
 ) (SendPromptResult, error) {
+	if result, owned, err := m.resumeAutomationAct(ctx, active.ID, checkpoint.TurnID); owned || err != nil {
+		return result, err
+	}
 	identity := "restart:" + checkpoint.TurnID
 	opts := SyntheticPromptOpts{
 		Message: restartContinueMessage, TurnID: "turn-" + restartEventID(checkpoint.TurnID, "continue"),
-		Metadata: acp.PromptSyntheticMeta{Kind: restartContinuationKind, Reason: "daemon_restarted",
+		Metadata: acp.PromptSyntheticMeta{Kind: restartContinuationKind, Reason: daemonRestartedReason,
 			WakeEventID: restartEventID(checkpoint.TurnID, restartInterruptedEvent)},
 	}
 	req, err := m.parseSyntheticPromptRequest(ctx, active.ID, opts)

@@ -20,11 +20,15 @@ var _ providerResolver = (*Config)(nil)
 type RoleName string
 
 const (
-	RoleAutoTitle RoleName = "auto_title"
+	RoleAutoTitle    RoleName = "auto_title"
+	RoleActionReview RoleName = "action_review"
+	RoleBackground   RoleName = "background"
 )
 
 var allRoleNames = []RoleName{
 	RoleAutoTitle,
+	RoleActionReview,
+	RoleBackground,
 }
 
 // RoleNames returns the complete closed role roster.
@@ -34,7 +38,9 @@ func RoleNames() []RoleName {
 
 // RolesConfig is the closed [roles] roster.
 type RolesConfig struct {
-	AutoTitle RoleConfig `toml:"auto_title"`
+	AutoTitle    RoleConfig `toml:"auto_title"`
+	ActionReview RoleConfig `toml:"action_review"`
+	Background   RoleConfig `toml:"background"`
 }
 
 // CloneRolesConfig returns an ownership-safe copy of the roles configuration.
@@ -42,10 +48,11 @@ func CloneRolesConfig(source *RolesConfig) RolesConfig {
 	if source == nil {
 		return RolesConfig{}
 	}
-	cloned := *source
-	cloned.AutoTitle.ACPOptions = CloneACPOptionSelections(source.AutoTitle.ACPOptions)
-	cloned.AutoTitle.FallbackChain = cloneRoleFallbacks(source.AutoTitle.FallbackChain)
-	return cloned
+	return RolesConfig{
+		AutoTitle:    source.AutoTitle.clone(),
+		ActionReview: source.ActionReview.clone(),
+		Background:   source.Background.clone(),
+	}
 }
 
 func cloneRoleFallbacks(source []RoleFallback) []RoleFallback {
@@ -75,6 +82,12 @@ type RoleConfig struct {
 	FallbackChain []RoleFallback       `toml:"fallback_chain,omitempty"`
 }
 
+func (c RoleConfig) clone() RoleConfig {
+	c.ACPOptions = CloneACPOptionSelections(c.ACPOptions)
+	c.FallbackChain = cloneRoleFallbacks(c.FallbackChain)
+	return c
+}
+
 // RoleFallback is one ordered invocation fallback route.
 type RoleFallback struct {
 	SessionEnv      SessionEnv           `toml:"session_env,omitempty"      json:"session_env,omitempty"      yaml:"session_env,omitempty"`
@@ -92,7 +105,9 @@ type RoleFallback struct {
 // DefaultRolesConfig returns routing defaults for the closed role roster.
 func DefaultRolesConfig() RolesConfig {
 	return RolesConfig{
-		AutoTitle: RoleConfig{Enabled: true},
+		AutoTitle:    RoleConfig{Enabled: true},
+		ActionReview: RoleConfig{Enabled: true},
+		Background:   RoleConfig{Enabled: true},
 	}
 }
 
@@ -101,7 +116,20 @@ func (c *RolesConfig) Validate(path string, resolver providerResolver) error {
 	if c == nil {
 		return fmt.Errorf("%s is required", path)
 	}
-	return c.AutoTitle.validate(path+"."+string(RoleAutoTitle), resolver)
+	if err := c.AutoTitle.validate(path+"."+string(RoleAutoTitle), resolver); err != nil {
+		return err
+	}
+	if err := c.ActionReview.validateBackground(path+"."+string(RoleActionReview), resolver); err != nil {
+		return err
+	}
+	return c.Background.validateBackground(path+"."+string(RoleBackground), resolver)
+}
+
+func (c RoleConfig) validateBackground(path string, resolver providerResolver) error {
+	if c.Agent != "" || c.Speed != "" || len(c.FallbackChain) != 0 || len(c.ACPOptions) != 0 {
+		return fmt.Errorf("%s supports only enabled, provider, model and reasoning_effort", path)
+	}
+	return c.validate(path, resolver)
 }
 
 func (c RoleConfig) validate(path string, resolver providerResolver) error {

@@ -4486,7 +4486,7 @@ func TestUnixSocketClientAutomationMethods(t *testing.T) {
 			t.Fatalf("ListAutomationSuggestions() = %#v, %v", suggestions, err)
 		}
 
-		accepted, err := client.AcceptAutomationSuggestion(ctx, "ws-alpha", "suggestion-1")
+		accepted, err := client.AcceptAutomationSuggestion(ctx, "ws-alpha", "suggestion-1", nil)
 		if err != nil || accepted.Suggestion.Status != automationpkg.SuggestionStatusAccepted ||
 			accepted.Job.ID != "job-1" {
 			t.Fatalf("AcceptAutomationSuggestion() = %#v, %v", accepted, err)

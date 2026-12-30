@@ -18,6 +18,12 @@ func turnFamilyHookEventDescriptors() map[HookEvent]EventDescriptor {
 		PayloadSchema: "TurnStartPayload",
 		PatchSchema:   "TurnStartPatch",
 	},
+		HookTurnDeliveryChecked: {
+			Event:         HookTurnDeliveryChecked,
+			Family:        HookEventFamilyTurn,
+			PayloadSchema: "TurnDeliveryCheckedPayload",
+			PatchSchema:   introspectionAuthoredContextObservationPatchValue,
+		},
 		HookTurnEnd: {
 			Event:         HookTurnEnd,
 			Family:        HookEventFamilyTurn,
@@ -80,6 +86,24 @@ func permissionFamilyHookEventDescriptors() map[HookEvent]EventDescriptor {
 		PayloadSchema: "PermissionRequestPayload",
 		PatchSchema:   "PermissionRequestPatch",
 	},
+		HookApprovalHeld: {
+			Event: HookApprovalHeld, Family: HookEventFamilyPermission,
+			PayloadSchema: "ApprovalObservationPayload", PatchSchema: "ApprovalObservationPatch",
+		},
+		HookOperationUncertain: {
+			Event: HookOperationUncertain, Family: HookEventFamilyPermission,
+			PayloadSchema: "OperationUncertainPayload", PatchSchema: "OperationUncertainPatch",
+		},
+		HookApprovalExecuted: {
+			Event: HookApprovalExecuted, Family: HookEventFamilyPermission,
+			PayloadSchema: "ApprovalObservationPayload", PatchSchema: "ApprovalObservationPatch",
+		},
+		HookPermissionReviewed: {
+			Event:         HookPermissionReviewed,
+			Family:        HookEventFamilyPermission,
+			PayloadSchema: "PermissionReviewedPayload",
+			PatchSchema:   "PermissionReviewedPatch",
+		},
 		HookPermissionResolved: {
 			Event:         HookPermissionResolved,
 			Family:        HookEventFamilyPermission,

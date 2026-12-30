@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -706,4 +707,275 @@ func (f failingAutomationRuntimeProvider) AutomationRuntimeStatus(
 	context.Context,
 ) (AutomationRuntimeStatus, error) {
 	return AutomationRuntimeStatus{}, f.err
+}
+
+func TestAlwaysOnSettingsRevision(t *testing.T) {
+	t.Parallel()
+	t.Run("Should apply inspection live while a port change waits for restart", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		homePaths := testHomePaths(t)
+		writeFile(t, homePaths.ConfigFile, baseSettingsConfig())
+		svc := testSectionRevisionService(t, homePaths)
+		initial, err := svc.ActiveConfig(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, homePaths.ConfigFile, strings.Replace(baseSettingsConfig(), "port = 9001", "port = 9002", 1))
+		req := SectionRequest{Section: SectionAlwaysOn, Scope: ScopeUser}
+		before, err := svc.GetSection(ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := svc.ApplySection(ctx, SectionUpdateRequest{
+			SectionRequest:   req,
+			ExpectedRevision: before.Revision,
+			AlwaysOn: &AlwaysOnPatch{
+				Inspection: []compozyconfig.InspectionPattern{{Argv: []string{"git", "status", "*"}}},
+			},
+		})
+		if err != nil || !result.Applied || result.RestartRequired || result.NextAction != lifecycle.NextActionNone ||
+			result.Record.Lifecycle != lifecycle.Live || result.Record.DesiredHash == result.Record.ActiveHash {
+			t.Fatalf("live inspection with pending port change: %+v %v", result, err)
+		}
+		active, err := svc.ActiveConfig(ctx)
+		if err != nil || active.HTTP.Port != initial.HTTP.Port || len(active.Tools.Terminal.Inspection) != 1 {
+			t.Fatalf("active port %d, inspection %+v: %v", active.HTTP.Port, active.Tools.Terminal.Inspection, err)
+		}
+		if pending, err := svc.HasPendingConfigRestart(ctx); err != nil || !pending {
+			t.Fatalf("pending port change: %v %v", pending, err)
+		}
+	})
+	t.Run("Should validate reminders and apply the new schedule live", func(t *testing.T) {
+		t.Parallel()
+		svc := testSectionRevisionService(t, testHomePaths(t))
+		req := SectionRequest{Section: SectionAlwaysOn, Scope: ScopeUser}
+		for _, tc := range []struct {
+			delays []string
+			quiet  string
+			valid  bool
+		}{
+			{[]string{"2h", "1h"}, "", false}, {[]string{"1h"}, "25:00-06:00", false},
+			{[]string{"20m"}, "20:00-07:00", true}, {[]string{}, "", true},
+		} {
+			before, err := svc.GetSection(t.Context(), req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := svc.ApplySection(
+				t.Context(),
+				SectionUpdateRequest{
+					SectionRequest:   req,
+					ExpectedRevision: before.Revision,
+					AlwaysOn:         &AlwaysOnPatch{ReminderDelays: &tc.delays, QuietHours: &tc.quiet},
+				},
+			)
+			if !tc.valid {
+				if !errors.Is(err, ErrValidation) {
+					t.Fatalf("invalid schedule: %v", err)
+				}
+				continue
+			}
+			if err != nil || !result.Applied || result.RestartRequired {
+				t.Fatalf("apply reminders: %+v %v", result, err)
+			}
+			active, err := svc.ActiveConfig(t.Context())
+			if err != nil || !slices.Equal(active.Remote.Push.ReminderDelays, tc.delays) ||
+				active.Remote.Push.QuietHours != tc.quiet {
+				t.Fatalf("active schedule: %+v %v", active.Remote.Push, err)
+			}
+		}
+	})
+	t.Run("Should set and remove monthly limits live without changing the approval timeout", func(t *testing.T) {
+		t.Parallel()
+		svc := testSectionRevisionService(t, testHomePaths(t))
+		req := SectionRequest{Section: SectionAlwaysOn, Scope: ScopeUser}
+		for _, tc := range []struct {
+			tokens int64
+			usd    float64
+			valid  bool
+		}{{-1, 1, false}, {100, -1, false}, {20000, 14.25, true}, {0, 0, true}} {
+			section, err := svc.GetSection(t.Context(), req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			saved, err := svc.ApplySection(
+				t.Context(),
+				SectionUpdateRequest{SectionRequest: req, ExpectedRevision: section.Revision, AlwaysOn: &AlwaysOnPatch{
+					Config: compozyconfig.AlwaysOnOverlay{MonthlyTokenLimit: &tc.tokens, MonthlyUSDLimit: &tc.usd},
+				}},
+			)
+			if !tc.valid {
+				if !errors.Is(err, ErrValidation) {
+					t.Fatalf("invalid monthly limits %+v: %v", tc, err)
+				}
+				continue
+			}
+			if err != nil || !saved.Applied || saved.RestartRequired {
+				t.Fatalf("apply %+v: %+v %v", tc, saved, err)
+			}
+			active, err := svc.ActiveConfig(t.Context())
+			value := active.Agents.AlwaysOn
+			if err != nil || value.MonthlyTokenLimit != tc.tokens || value.MonthlyUSDLimit != tc.usd ||
+				value.HoldTimeout != 72*time.Hour {
+				t.Fatalf("active %+v: %v", value, err)
+			}
+		}
+	})
+
+	t.Run("Should disable routine suggestions without a restart", func(t *testing.T) {
+		t.Parallel()
+		svc := testSectionRevisionService(t, testHomePaths(t))
+		req := SectionRequest{Section: SectionAlwaysOn, Scope: ScopeUser}
+		first, err := svc.GetSection(t.Context(), req)
+		if err != nil || first.AlwaysOn == nil || !first.AlwaysOn.Config.RoutineSuggestions {
+			t.Fatalf("initial routines: %+v, %v", first.AlwaysOn, err)
+		}
+		disabled := false
+		saved, err := svc.ApplySection(
+			t.Context(),
+			SectionUpdateRequest{SectionRequest: req, ExpectedRevision: first.Revision, AlwaysOn: &AlwaysOnPatch{
+				Config: compozyconfig.AlwaysOnOverlay{RoutineSuggestions: &disabled},
+			}},
+		)
+		if err != nil || !saved.Applied || saved.RestartRequired {
+			t.Fatalf("save routines: %+v, %v", saved, err)
+		}
+		active, err := svc.ActiveConfig(t.Context())
+		if err != nil || active.Agents.AlwaysOn.RoutineSuggestions ||
+			active.Agents.AlwaysOn.HoldTimeout != 72*time.Hour {
+			t.Fatalf("live settings: %+v, %v", active, err)
+		}
+	})
+	t.Run("Should change only the expiry of new holds without a restart", func(t *testing.T) {
+		t.Parallel()
+		svc := testSectionRevisionService(t, testHomePaths(t))
+		req := SectionRequest{Section: SectionAlwaysOn, Scope: ScopeUser}
+		first, err := svc.GetSection(t.Context(), req)
+		if err != nil || first.AlwaysOn == nil || first.AlwaysOn.Config.HoldTimeout != 72*time.Hour {
+			t.Fatalf("initial hold: %+v, %v", first.AlwaysOn, err)
+		}
+		for _, duration := range []time.Duration{0, -time.Second, 90 * time.Minute} {
+			saved, err := svc.ApplySection(
+				t.Context(),
+				SectionUpdateRequest{SectionRequest: req, ExpectedRevision: first.Revision, AlwaysOn: &AlwaysOnPatch{
+					Config: compozyconfig.AlwaysOnOverlay{HoldTimeout: &duration},
+				}},
+			)
+			if duration <= 0 {
+				if !errors.Is(err, ErrValidation) {
+					t.Fatalf("invalid hold %s returned %v", duration, err)
+				}
+				continue
+			}
+			if err != nil || !saved.Applied || saved.RestartRequired {
+				t.Fatalf("hold %s: %+v, %v", duration, saved, err)
+			}
+			active, err := svc.ActiveConfig(t.Context())
+			if err != nil || active.Agents.AlwaysOn.HoldTimeout != duration ||
+				active.Agents.AlwaysOn.ApprovalTimeout != 12*time.Hour {
+				t.Fatalf("active settings = %+v, %v", active.Agents.AlwaysOn, err)
+			}
+		}
+	})
+	t.Run("Should apply the repeat limit live and preserve zero", func(t *testing.T) {
+		t.Parallel()
+		svc := testSectionRevisionService(t, testHomePaths(t))
+		req := SectionRequest{Section: SectionAlwaysOn, Scope: ScopeUser}
+		first, err := svc.GetSection(t.Context(), req)
+		if err != nil || first.AlwaysOn == nil || first.AlwaysOn.Config.RepeatLimit != 4 {
+			t.Fatalf("repeat default: %+v, %v", first.AlwaysOn, err)
+		}
+		revision := first.Revision
+		for _, limit := range []int{-1, 1, 21, 2, 20, 0} {
+			patch := SectionUpdateRequest{SectionRequest: req, ExpectedRevision: revision, AlwaysOn: &AlwaysOnPatch{
+				Config: compozyconfig.AlwaysOnOverlay{RepeatLimit: &limit},
+			}}
+			saved, err := svc.ApplySection(t.Context(), patch)
+			if limit < 0 || limit == 1 || limit > 20 {
+				if !errors.Is(err, ErrValidation) {
+					t.Fatalf("limit %d returned %v", limit, err)
+				}
+				continue
+			}
+			if err != nil || saved.RestartRequired || !saved.Applied {
+				t.Fatalf("limit %d: %+v, %v", limit, saved, err)
+			}
+			revision = saved.Revision
+			active, err := svc.ActiveConfig(t.Context())
+			if err != nil || active.Agents.AlwaysOn.RepeatLimit != limit {
+				t.Fatalf("live limit %d: %v", limit, err)
+			}
+		}
+	})
+	t.Run("Should validate inspection rules and preserve unrelated fields across partial edits", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		svc := testSectionRevisionService(t, testHomePaths(t))
+		req := SectionRequest{Section: SectionAlwaysOn, Scope: ScopeUser}
+		initial, err := svc.GetSection(ctx, req)
+		if err != nil || initial.Revision == "" || initial.AlwaysOn == nil {
+			t.Fatalf("initial section %+v: %v", initial, err)
+		}
+		patch := SectionUpdateRequest{SectionRequest: req, ExpectedRevision: initial.Revision, AlwaysOn: &AlwaysOnPatch{
+			Inspection: []compozyconfig.InspectionPattern{{Argv: []string{"git", "status", "*"}}},
+		}}
+		saved, err := svc.ApplySection(ctx, patch)
+		if err != nil || !saved.Applied || saved.RestartRequired || saved.Revision == initial.Revision {
+			t.Fatalf("save %+v: %v", saved, err)
+		}
+		live, err := svc.ActiveConfig(ctx)
+		if err != nil || len(live.Tools.Terminal.Inspection) != 1 ||
+			strings.Join(live.Tools.Terminal.Inspection[0].Argv, " ") != "git status *" {
+			t.Fatalf("active inspection %+v: %v", live.Tools.Terminal, err)
+		}
+		live.Tools.Terminal.Inspection[0].Argv[0] = "changed"
+		snapshot, err := svc.ActiveConfig(ctx)
+		if err != nil || snapshot.Tools.Terminal.Inspection[0].Argv[0] != "git" {
+			t.Fatalf("mutable inspection snapshot %+v: %v", snapshot.Tools.Terminal, err)
+		}
+		patch.AlwaysOn.Inspection = []compozyconfig.InspectionPattern{}
+		if _, err := svc.ApplySection(ctx, patch); !errors.Is(err, ErrConflict) {
+			t.Fatalf("stale write: %v", err)
+		}
+		patch.ExpectedRevision = saved.Revision
+		patch.AlwaysOn.Inspection = []compozyconfig.InspectionPattern{{Argv: []string{"*"}}}
+		if _, err := svc.ApplySection(ctx, patch); !errors.Is(err, ErrValidation) {
+			t.Fatalf("invalid pattern: %v", err)
+		}
+		patch.AlwaysOn = &AlwaysOnPatch{
+			Config: compozyconfig.AlwaysOnOverlay{
+				RotationThreshold:     new(0.66),
+				CheckInAuditRetention: new(48 * time.Hour),
+			},
+		}
+		updated, err := svc.ApplySection(ctx, patch)
+		if err != nil || !updated.Applied || updated.RestartRequired {
+			t.Fatalf("partial edit %+v: %v", updated, err)
+		}
+		after, err := svc.GetSection(ctx, req)
+		if err != nil || after.Revision != updated.Revision || after.AlwaysOn.Config.RotationThreshold != 0.66 ||
+			after.AlwaysOn.Config.CheckInAuditRetention != 48*time.Hour || len(after.AlwaysOn.Terminal.Inspection) != 1 ||
+			after.AlwaysOn.Config.MaxProposals != initial.AlwaysOn.Config.MaxProposals {
+			t.Fatalf("saved settings %+v: %v", after.AlwaysOn, err)
+		}
+		patch.ExpectedRevision = updated.Revision
+		patch.AlwaysOn = &AlwaysOnPatch{
+			Inspection: []compozyconfig.InspectionPattern{},
+			Config:     compozyconfig.AlwaysOnOverlay{AutoAcceptPerDay: new(0)},
+		}
+		cleared, err := svc.ApplySection(ctx, patch)
+		if err != nil || !cleared.RestartRequired {
+			t.Fatalf("mixed lifecycle %+v: %v", cleared, err)
+		}
+		live, err = svc.ActiveConfig(ctx)
+		if err != nil || len(live.Tools.Terminal.Inspection) != 0 ||
+			live.Agents.AlwaysOn.AutoAcceptPerDay != initial.AlwaysOn.Config.AutoAcceptPerDay {
+			t.Fatalf("mixed active settings %+v: %v", live.Agents.AlwaysOn, err)
+		}
+		stored, err := svc.GetSection(ctx, req)
+		if err != nil || stored.AlwaysOn.Config.AutoAcceptPerDay != 0 || len(stored.AlwaysOn.Terminal.Inspection) != 0 {
+			t.Fatalf("stored settings %+v: %v", stored.AlwaysOn, err)
+		}
+	})
 }

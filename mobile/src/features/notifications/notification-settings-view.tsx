@@ -21,15 +21,19 @@ import type {
   NotificationPermission,
   NotificationPrefs,
 } from "@/data/notifications";
+import type { ReminderSettingsApi } from "@/data/reminder-settings";
 import type { ComputerPlatform } from "@/data/types";
 import { PLATFORM_ICON } from "@/features/computers/platform";
 import { SettingsRow, SettingsRowSkeleton } from "@/features/settings/settings-row";
 import { SettingsSwitch } from "@/features/settings/settings-switch";
 
+import { ComputerReminders } from "./computer-reminders";
+
 export interface NotificationComputer {
   id: string;
   name: string;
   platform: ComputerPlatform;
+  connected: boolean;
 }
 
 export type NotificationComputersState =
@@ -41,6 +45,7 @@ export interface NotificationSettingsViewProps {
   /** Null until the phone answers. */
   permission: NotificationPermission | null;
   prefs: NotificationPrefs;
+  reminders: ReminderSettingsApi;
   computers: NotificationComputersState;
   /** The cloud did not take the last change, so the switch is back in its old position. */
   saveFailed?: boolean;
@@ -62,6 +67,8 @@ export function NotificationSettingsView(props: NotificationSettingsViewProps) {
     <ScrollView
       className="flex-1 bg-background"
       contentInsetAdjustmentBehavior="automatic"
+      keyboardShouldPersistTaps="handled"
+      automaticallyAdjustKeyboardInsets
       contentContainerClassName="gap-6 px-3.5 pb-8 pt-4"
     >
       <PermissionNotice {...props} />
@@ -171,6 +178,7 @@ function ComputersSection({
   disabled,
   onComputerChange,
   onRetryComputers,
+  reminders,
 }: NotificationSettingsViewProps & { disabled: boolean }) {
   const locale = useLocale();
   if (computers.status === "loading") {
@@ -211,20 +219,25 @@ function ComputersSection({
   return (
     <Section title={m.mobile_notifications_computers({}, { locale })}>
       {computers.computers.map((computer, index) => (
-        <SettingsRow
-          key={computer.id}
-          icon={PLATFORM_ICON[computer.platform]}
-          label={computer.name}
-          last={index === computers.computers.length - 1}
-          trailing={
-            <SettingsSwitch
-              label={m.mobile_notifications_from_computer({ computer: computer.name }, { locale })}
-              value={!muted.has(computer.id)}
-              disabled={disabled}
-              onChange={next => onComputerChange(computer.id, next)}
-            />
-          }
-        />
+        <View key={computer.id} className={index ? "border-t border-line-soft" : undefined}>
+          <SettingsRow
+            icon={PLATFORM_ICON[computer.platform]}
+            label={computer.name}
+            last
+            trailing={
+              <SettingsSwitch
+                label={m.mobile_notifications_from_computer(
+                  { computer: computer.name },
+                  { locale }
+                )}
+                value={!muted.has(computer.id)}
+                disabled={disabled}
+                onChange={next => onComputerChange(computer.id, next)}
+              />
+            }
+          />
+          <ComputerReminders api={reminders} computer={computer} />
+        </View>
       ))}
     </Section>
   );

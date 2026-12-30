@@ -149,6 +149,11 @@ func (s *sanitizer) attributes(attrs []attribute.KeyValue, allowed keySet) []att
 
 // attribute applies the per-key fallback policy: membership misses export "other", identities and
 // enum or numeric values outside their set are omitted, and registered secrets export "invalid".
+func sanitizedHTTPStatus(kv attribute.KeyValue) (attribute.KeyValue, bool) {
+	value := kv.Value.AsInt64()
+	return kv.Key.Int64(value), kv.Value.Type() == attribute.INT64 && value >= 100 && value <= 599
+}
+
 func (s *sanitizer) attribute(kv attribute.KeyValue, provider string) (attribute.KeyValue, bool) {
 	switch kv.Key {
 	case AttrProfileID, AttrWorkspaceID, AttrSessionID, AttrTurnID, AttrRunID, AttrLoopID, AttrAutomationID:
@@ -166,6 +171,10 @@ func (s *sanitizer) attribute(kv attribute.KeyValue, provider string) (attribute
 			kv,
 			func(value string) bool { return interactionSources.has(value) || frameSources.has(value) },
 		)
+	case AttrProposalKind:
+		return s.member(kv, proposalKindPattern.MatchString), true
+	case AttrProposalResult:
+		return s.matching(kv, proposalResults.has)
 	case AttrCaseTransition:
 		return s.member(kv, caseTransitions.has), true
 	case AttrTool:
@@ -178,8 +187,7 @@ func (s *sanitizer) attribute(kv attribute.KeyValue, provider string) (attribute
 		value := kv.Value.AsInt64()
 		return kv.Key.Int64(value), kv.Value.Type() == attribute.INT64 && value >= 0
 	case AttrHTTPStatusCode:
-		value := kv.Value.AsInt64()
-		return kv.Key.Int64(value), kv.Value.Type() == attribute.INT64 && value >= 100 && value <= 599
+		return sanitizedHTTPStatus(kv)
 	case AttrDBKind:
 		return s.member(kv, databaseKinds.has), true
 	case AttrDBOperation:
@@ -199,6 +207,8 @@ func (s *sanitizer) enum(key attribute.Key) valueSet {
 		return mcpProjectionLoops
 	case AttrMCPProjectionReason:
 		return mcpProjectionReasons
+	case AttrBackgroundRole:
+		return backgroundRoles
 	case AttrTokenType:
 		return tokenTypes
 	case AttrCostStatus:

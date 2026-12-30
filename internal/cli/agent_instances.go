@@ -11,7 +11,10 @@ import (
 	"github.com/spf13/cobra"
 )
 
-const agentInstanceBudgetAction = "budget"
+const (
+	agentInstanceBudgetAction = "budget"
+	agentInstanceResumeAction = "resume"
+)
 
 func newAgentInstanceCommand(deps commandDeps) *cobra.Command {
 	parent := &cobra.Command{Use: cliInstanceKey, Short: "Manage always-on agent instances"}
@@ -20,7 +23,7 @@ func newAgentInstanceCommand(deps commandDeps) *cobra.Command {
 		agentListKey,
 		configShowKey,
 		"pause",
-		"resume",
+		agentInstanceResumeAction,
 		workspaceArchiveAction,
 		agentInstanceUnarchiveAction,
 		agentInstanceAdoptAction,
@@ -40,6 +43,10 @@ func newAgentInstanceCommand(deps commandDeps) *cobra.Command {
 		checks.AddCommand(newAgentInstanceAction(deps, action))
 	}
 	parent.AddCommand(
+		newInstanceOperationsCommand(deps), newInstanceDecisionsCommand(deps), newInstanceAlwaysAskCommand(deps),
+		newInstanceSuspiciousContentCommand(deps),
+		newAgentInstanceProposalKindsCommand(deps),
+		newInstanceAutomationCommand(deps, followUpsCommand), newInstanceAutomationCommand(deps, autoMemoryCommand),
 		newAgentInstanceProposalCommand(deps, proposalPick, "Pick a proposal"),
 		newAgentInstanceProposalCommand(deps, proposalDismiss, "Dismiss a proposal"),
 		newAgentInstanceProposalCommand(deps, proposalSnooze, "Snooze a proposal"),
@@ -52,6 +59,10 @@ func newAgentInstanceCommand(deps commandDeps) *cobra.Command {
 		newAgentInstanceQuietCommand(deps),
 	)
 	return parent
+}
+
+func checkInFilterNames() []string {
+	return []string{"quiet-reason", "raw-reason", cliEvidenceKey, "failed-source", cliSinceKey, cliUntilKey}
 }
 
 func newAgentInstanceAction(deps commandDeps, action string) *cobra.Command {
@@ -81,7 +92,7 @@ func newAgentInstanceAction(deps commandDeps, action string) *cobra.Command {
 	}
 	if action == agentInstanceCheckInsAction {
 		cmd.Flags().StringVar(&options.occurrence, cliOccurrenceKey, "", "Read one occurrence and its tool calls")
-		for _, name := range []string{"quiet-reason", "raw-reason", "evidence", "failed-source", cliSinceKey, cliUntilKey} {
+		for _, name := range checkInFilterNames() {
 			cmd.Flags().String(name, "", "Filter recorded check-ins by "+name)
 			cmd.MarkFlagsMutuallyExclusive(cliOccurrenceKey, name)
 		}
@@ -103,6 +114,14 @@ func newAgentInstanceAction(deps commandDeps, action string) *cobra.Command {
 	if action == agentInstanceBudgetAction {
 		cmd.Example = "  # Output example\n" +
 			"  compozy agent instance budget triage --workspace my-project --tokens 100000 --usd off"
+		cmd.Flags().
+			Int64Var(&options.monthly.Tokens, "monthly-tokens", 0,
+				"Replace monthly limits. Set the token limit. Zero or omission removes a limit.")
+		cmd.Flags().
+			Float64Var(&options.monthly.USD, "monthly-usd", 0,
+				"Replace monthly limits. Set the USD limit. Zero or omission removes a limit.")
+		cmd.Flags().
+			BoolVar(&options.resumeAll, "all-agents", false, "Use with budget resume to resume all agents in the profile")
 		cmd.Flags().StringVar(&options.budgetTokens, "tokens", "", "Daily token cap; 'off' removes it")
 		cmd.Flags().StringVar(&options.budgetUSD, "usd", "", "Daily estimated USD cap; 'off' removes it")
 		cmd.Flags().BoolVar(&options.clearBudget, "clear", false, "Remove both daily limits")
@@ -110,6 +129,11 @@ func newAgentInstanceAction(deps commandDeps, action string) *cobra.Command {
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		if action == agentInstanceCheckAction {
 			if err := options.validatePreview(cmd); err != nil {
+				return err
+			}
+		}
+		if action == agentInstanceBudgetAction {
+			if err := options.validateMonthlyBudget(cmd); err != nil {
 				return err
 			}
 		}
@@ -155,7 +179,7 @@ func instanceActionText(instance contract.AgentInstancePayload, action string) s
 		)
 	case "pause":
 		return fmt.Sprintf(humanLabel("%s paused in %s\n"), label, scope)
-	case "resume":
+	case agentInstanceResumeAction:
 		return fmt.Sprintf(humanLabel("%s resumed in %s\n"), label, scope)
 	case agentInstanceUnarchiveAction:
 		return fmt.Sprintf(humanLabel("%s restored in %s\n"), label, scope)
@@ -200,6 +224,8 @@ func instanceText(instance contract.AgentInstancePayload) string {
 		humanState("approval.", onOffState(instance.SkillAutoApprove)),
 	)
 	result += instanceBudgetText(instance.DailyBudget, instance.DailyBudgetUsage)
+	result += monthlyBudgetText(instance.MonthlyBudget, false)
+	result += monthlyBudgetText(instance.GlobalMonthlyBudget, true)
 	return result + instanceSourcesText(instance)
 }
 
@@ -237,6 +263,8 @@ func instanceListText(page contract.AgentInstanceListResponse) string {
 }
 
 type agentInstanceOptions struct {
+	monthly                                         contract.AgentInstanceMonthlyBudgetInput
+	resumeAll                                       bool
 	readPreview                                     bool
 	instruction                                     string
 	reads                                           []string
@@ -249,6 +277,7 @@ type agentInstanceOptions struct {
 }
 
 func (options agentInstanceOptions) run(cmd *cobra.Command, deps commandDeps, action string, args []string) error {
+	bindInstanceCaller(cmd, deps)
 	if err := refuseAgentInstanceClearMain(deps, action); err != nil {
 		return err
 	}
@@ -259,6 +288,9 @@ func (options agentInstanceOptions) run(cmd *cobra.Command, deps commandDeps, ac
 	client, ok := base.(agentInstancesClient)
 	if !ok {
 		return cliErrorf(agentInstancesUnavailable)
+	}
+	if options.resumeAll {
+		return resumeAllAgentBudgets(cmd, base, args[0])
 	}
 	query, err := options.query(cmd, deps, base, action)
 	if err != nil {
@@ -284,24 +316,21 @@ func (options agentInstanceOptions) run(cmd *cobra.Command, deps commandDeps, ac
 		return err
 	}
 
-	if action == agentInstanceCheckAction || action == "on" || action == cliOffValue {
-		return options.check(cmd, base, action, id, target)
-	}
 	if update := agentInstanceUpdates[action]; update != nil {
 		return update(options, cmd, deps, base, id, action)
 	}
-	if action == agentInstanceAwayAction || action == agentInstanceMarkSeenAction ||
-		action == agentInstanceCheckInsAction {
+	switch action {
+	case agentInstanceCheckAction, "on", cliOffValue:
+		return options.check(cmd, base, action, id, target)
+	case agentInstanceAwayAction, agentInstanceMarkSeenAction, agentInstanceCheckInsAction:
 		return writeInstanceRead(cmd, base, action, id, query)
-	}
-	if action == agentInstanceReportsAction {
+	case agentInstanceReportsAction:
 		result, err := client.AgentInstanceReports(cmd.Context(), id, query)
 		if err != nil {
 			return err
 		}
 		return writeInstanceResult(cmd, result, func() string { return instanceReportsText(result) })
-	}
-	if action == agentInstanceClearMainAction {
+	case agentInstanceClearMainAction:
 		return clearAgentInstanceMain(cmd, base, client, id)
 	}
 	return mutateAgentInstance(cmd, client, action, id)
@@ -336,7 +365,7 @@ func (options agentInstanceOptions) query(
 		query.Set(cliCursorKey, options.cursor)
 		if action == agentInstanceCheckInsAction {
 			query.Set(cliOccurrenceKey, options.occurrence)
-			for _, name := range []string{"quiet-reason", "raw-reason", "evidence", "failed-source", cliSinceKey, cliUntilKey} {
+			for _, name := range checkInFilterNames() {
 				value, err := cmd.Flags().GetString(name)
 				if err != nil {
 					return nil, err

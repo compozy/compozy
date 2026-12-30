@@ -15,7 +15,7 @@ type descriptorMetadataIndex struct {
 
 var _ toolmeta.DescriptorLookup = (*RuntimeRegistry)(nil)
 
-// LookupToolMetadata returns presentation metadata discovered by the runtime registry.
+// LookupToolMetadata returns descriptor metadata from the runtime registry.
 func (r *RuntimeRegistry) LookupToolMetadata(
 	workspaceID string,
 	toolID string,
@@ -53,6 +53,7 @@ func (i *descriptorMetadataIndex) rememberIndex(workspaceID string, index *regis
 		presentation := descriptor.Presentation()
 		next[descriptor.ID] = toolmeta.DescriptorMetadata{
 			ID:           descriptor.ID.String(),
+			ReadOnly:     descriptor.ReadOnly,
 			DisplayTitle: presentation.DisplayTitle,
 			FriendlyVerb: presentation.FriendlyVerb,
 			Preview:      presentation.Preview,

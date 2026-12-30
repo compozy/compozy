@@ -118,7 +118,16 @@ type SettingsRedactPayload struct {
 }
 
 type SettingsRolesConfigPayload struct {
-	AutoTitle SettingsRoleConfigPayload `json:"auto_title"`
+	AutoTitle    SettingsRoleConfigPayload      `json:"auto_title"`
+	ActionReview *SettingsBackgroundRolePayload `json:"action_review,omitempty"`
+	Background   *SettingsBackgroundRolePayload `json:"background,omitempty"`
+}
+
+type SettingsBackgroundRolePayload struct {
+	Enabled         bool   `json:"enabled"`
+	Provider        string `json:"provider"`
+	Model           string `json:"model"`
+	ReasoningEffort string `json:"reasoning_effort"`
 }
 
 type SettingsRoleConfigPayload struct {

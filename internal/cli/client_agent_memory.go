@@ -19,6 +19,18 @@ func (c *daemonClient) AgentMemory(
 	if err != nil {
 		return nil, err
 	}
+	if operation == agentMemoryEditOperation || operation == agentMemoryForgetOperation {
+		mutation, ok := body.(agentMemoryEntryMutation)
+		if !ok || mutation.digest == "" || mutation.digest == "." || mutation.digest == ".." ||
+			strings.Contains(mutation.digest, "/") {
+			return nil, cliErrorf("invalid memory entry digest")
+		}
+		path += "/" + url.PathEscape(mutation.digest)
+		body = nil
+		if operation == agentMemoryEditOperation {
+			body = mutation.edit
+		}
+	}
 	var response json.RawMessage
 	path = "/api/agents/" + url.PathEscape(strings.TrimSpace(name)) + "/memory" + path
 	if err := c.doJSON(ctx, method, path, agentValues(query), body, &response); err != nil {
@@ -29,6 +41,12 @@ func (c *daemonClient) AgentMemory(
 
 func agentMemoryRoute(operation string) (string, string, error) {
 	switch operation {
+	case agentMemoryArchiveOperation:
+		return http.MethodGet, "/archive", nil
+	case agentMemoryEditOperation:
+		return http.MethodPatch, agentMemoryEntriesPath, nil
+	case agentMemoryForgetOperation:
+		return http.MethodDelete, agentMemoryEntriesPath, nil
 	case loopInspectKey:
 		return http.MethodGet, "", nil
 	case terminalStreamModeWrite:

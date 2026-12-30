@@ -106,12 +106,14 @@ func BoundAutomationEventSummary(summary string) string {
 // source attribution text (trigger name, event). Durable event, trigger and run
 // IDs are never truncated, and stored metadata is untouched.
 func boundedAutomationEvent(row AutomationEventFact, budget int, shrink bool) (DigestItem, []byte, error) {
+	row, rule := screenAlert(row)
 	summary := BoundAutomationEventSummary(redact.String(row.Summary))
 	instruction := BoundAutomationEventSummary(redact.String(row.Instruction))
 	content := []*string{&summary, &instruction}
 	attribution := []*string{&row.TriggerName, &row.Event}
 	for {
 		item := automationEventItem(row, summary, instruction)
+		item.alertRule = rule
 		encoded, err := json.Marshal(item)
 		if err != nil || !shrink || len(encoded) < budget {
 			return item, encoded, err

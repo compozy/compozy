@@ -42,6 +42,10 @@ Uma versão anterior do CompozyOS recusa um `config.toml` com uma chave que ela 
 | `[window_manager]`                                         | Padrões aplicados em tempo de execução às áreas de trabalho virtuais, abas, foco, layout, transições e atalhos.                    | novas janelas em abas, sem espaços entre janelas, uma divisão visível por vez em telas pequenas e histórico de 50 entradas                                            |
 | `[defaults]`                                               | Resolução do agente padrão e do runtime da sessão, incluindo provedor, modelo e nível de raciocínio.                               | `agent = "general"`, `provider = ""`                                                                                                                                  |
 | `[roles.auto_title]`                                       | Roteamento das sessões que geram títulos automáticos.                                                                              | ativado, herda o agente que fez a chamada                                                                                                                             |
+| `[roles.action_review]`                                    | Analisa ações no modo de revisão automática.                                                                                       | Ativada, modelo automático                                                                                                                                            |
+| `[roles.background]`                                       | Seleciona o modelo para tarefas de rotina.                                                                                         | Ativada, modelo automático                                                                                                                                            |
+| `[agents.always_on]`                                       | Controla verificações, gastos e ações pendentes.                                                                                   | [Verificações proativas](#proactive-checks)                                                                                                                           |
+| `[[tools.terminal.inspection]]`                            | Adiciona padrões de inspeção para comandos do terminal.                                                                            | Nenhum padrão adicional                                                                                                                                               |
 | `[limits]`                                                 | Número de agentes que podem trabalhar ao mesmo tempo antes de as inicializações em segundo plano aguardarem.                       | sem limite                                                                                                                                                            |
 | `[session.limits]`                                         | Obsoleto. `timeout` não tem efeito e será removido na v0.10.0.                                                                     | `timeout = "0s"`                                                                                                                                                      |
 | `[session.supervision]`                                    | Controles de sinal de atividade, progresso, detecção de turnos travados e liberação do runtime ocioso.                             | sinal de atividade a cada 30 segundos, progresso em 10 minutos, silêncio de 30 minutos, tolerância de parada de 10 minutos e liberação após 30 minutos de inatividade |
@@ -281,6 +285,15 @@ reasoning_effort = "high"
 # Your IANA time zone. Agents show times in it and schedules inherit it.
 timezone = "America/Sao_Paulo"
 
+[roles.action_review]
+enabled = true
+# provider = "claude"
+# model = "claude-haiku-5-5"
+# reasoning_effort = "low"
+
+[roles.background]
+enabled = true
+
 [roles.auto_title]
 # Use a small model for the bounded automatic-title pass.
 enabled = true
@@ -388,6 +401,14 @@ enabled = true
 max_body_bytes = 32768
 # Compact /agent/context projection budget. Must be <= max_body_bytes.
 context_projection_bytes = 2048
+
+[agents.always_on]
+hold_timeout = "72h"
+delivery_check = true
+repeat_limit = 4
+monthly_usd_limit = 0
+monthly_token_limit = 0
+routine_suggestions = true
 
 [agents.heartbeat]
 # Disabling pauses wake decisions but keeps managed authoring available for repair.
@@ -1155,15 +1176,40 @@ Em Configurações → Geral → **Padrões de sessão**, edite esta seção do 
 
 ## `[roles.<role>]`
 
-`[roles]` é a lista fixa de funções que o daemon usa para encaminhar o trabalho em segundo plano. Ela não aceita extensões. `[roles.auto_title]` é a função ativa em segundo plano. As antigas tabelas `[roles.coordinator]` foram descontinuadas. O sistema as ignora e preserva o arquivo de configuração.
+A tabela `[roles]` configura três funções. O daemon ignora as antigas tabelas `[roles.coordinator]` e preserva o arquivo.
 
-Os valores globais de `$COMPOZY_HOME/config.toml` se aplicam a todos os workspaces, exceto quando `.compozy/config.toml` do workspace selecionado os substitui.
+Os valores globais de `$COMPOZY_HOME/config.toml` valem até que o arquivo `.compozy/config.toml` do workspace selecionado os substitua.
+A [sobreposição do workspace](/docs/workspaces/config-overlays) substitui apenas os campos que define. Os demais mantêm os valores herdados.
 
-| Função       | Padrão  | Resolução de `agent` vazio | Política adicional definida aqui |
-| ------------ | ------- | -------------------------- | -------------------------------- |
-| `auto_title` | ativada | contexto da chamada        | nenhum                           |
+| Função          | Padrão  | Finalidade                                                                                                                                  |
+| --------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `auto_title`    | Ativada | Gera o título da sessão no contexto da chamada. O prazo é de 60 segundos.                                                                   |
+| `action_review` | Ativada | Analisa ações elegíveis na [revisão automática](/docs/sessions/permissions). Se você desativar essa função, essas ações exigem sua decisão. |
+| `background`    | Ativada | Seleciona modelos para triagem, verificação de entrega, acompanhamentos, memória e sugestões de rotina.                                     |
 
-A geração automática de títulos tem um prazo fixo de 60 segundos, sem opção de ajuste.
+### `[roles.action_review]` e `[roles.background]`
+
+Cada função aceita apenas estes quatro campos.
+
+| Campo              | Padrão | Valor aceito                                                                                          |
+| ------------------ | ------ | ----------------------------------------------------------------------------------------------------- |
+| `enabled`          | `true` | `true` ou `false`                                                                                     |
+| `provider`         | Vazio  | Nome de um provedor configurado. O campo vazio mantém o provedor atual.                               |
+| `model`            | Vazio  | ID exato do modelo. O campo vazio ativa a seleção automática.                                         |
+| `reasoning_effort` | Vazio  | O campo vazio mantém o esforço atual. Use um ID que o modelo oferece, como `low`, `medium` ou `high`. |
+
+No mesmo provedor, o modelo explícito da função tem prioridade. Em seguida, a triagem consulta `[agents.heartbeat.triage_models]`.
+Depois, o daemon busca um modelo econômico disponível no catálogo da conta atual com preço de entrada menor.
+Se não puder confirmar um preço menor, mantém o modelo do agente.
+Se mudar de provedor, defina `model` para o novo provedor ou deixe que ele escolha o modelo padrão.
+
+Desativar `background` interrompe as chamadas de modelo dessa função. A triagem continua com o modelo configurado para ela ou o modelo do agente.
+A função `action_review` permanece independente.
+
+```sh
+compozy roles show action_review -o json
+compozy roles show background -o json
+```
 
 ### Campos de funções executadas em sessões
 
@@ -1212,7 +1258,8 @@ acp_options = [{ id = "thinking", bool_value = true }]
 
 `compozy roles show auto_title` exibe cada rota com seu `command`. `compozy logs --type role.fallback.used` mostra o identificador da rota usada em cada tentativa. Uma tentativa sem êxito de gerar título registra `role.auto_title.failed` com `operation`, `attempt`, `max_attempts`, `retry_on_later_turn` e `error` de tamanho limitado. O sistema tenta gerar o título em um turno posterior, com até três tentativas por sessão.
 
-Alterações de funções recebem a classificação `live` e afetam chamadas posteriores sem reiniciar o daemon. Consulte a lista resolvida e a origem de cada campo com os comandos a seguir.
+As mudanças nas funções têm a classificação `live`. Elas valem para as próximas chamadas sem reiniciar o daemon.
+Use estes comandos para consultar as funções em vigor e a origem de cada campo.
 
 ```bash
 compozy roles list --workspace <workspace> -o json
@@ -2301,33 +2348,33 @@ Alterações em `automation.suggestions.*` exigem reiniciar o daemon. Agentes po
 
 Cada camada acrescenta jobs. Use um nome exclusivo para cada job no respectivo escopo. Consulte [verificações agendadas](/docs/automation/schedules#schedule-a-check-for-an-always-on-agent) para ver um exemplo pela CLI.
 
-| Campo                            | Tipo     | Padrão                                                                     | Valores válidos                                                                               | Descrição                                                                       |
-| -------------------------------- | -------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `scope`                          | string   | obrigatório                                                                | `global` ou `workspace`                                                                       | Escopo do vínculo.                                                              |
-| `name`                           | string   | obrigatório                                                                | Deve conter um valor.                                                                         | Nome do job.                                                                    |
-| `agent`                          | string   | obrigatório para `agent` e `agent_instance` e vazio para um Loop           | Após remover espaços nas extremidades, `^[a-z][a-z0-9_-]{0,105}$` (máximo de 106 caracteres). | Agente que processa o prompt agendado.                                          |
-| `workspace`                      | string   | obrigatório quando `scope = "workspace"` e vazio quando `scope = "global"` | ID ou raiz de workspace aceito pelo mecanismo de resolução de automações.                     | Vínculo com o workspace.                                                        |
-| `target_kind`                    | string   | `agent`                                                                    | `agent`, `agent_instance`, `loop`                                                             | Destino da execução.                                                            |
-| `target_instance_scope`          | string   | herdado                                                                    | `global` ou o workspace do job                                                                | Escopo opcional de uma instância.                                               |
-| `prompt`                         | string   | obrigatório para `agent`                                                   | Texto                                                                                         | Instrução opcional para `agent_instance`.                                       |
-| `delivery_mode`                  | string   | `check`                                                                    | `check` ou `report_always`                                                                    | Use `report_always` para receber um resumo informativo.                         |
-| `respect_quiet_window`           | booleano | `true`                                                                     | `true` ou `false`                                                                             | Defina `false` para ignorar dias da semana inativos e horários de silêncio.     |
-| `expires_at`                     | string   | nenhum                                                                     | RFC3339                                                                                       | Interrompe novos disparos e verificações pendentes nesse horário.               |
-| `schedule.timezone`              | string   | herdado                                                                    | Fuso horário IANA                                                                             | Fuso horário local da expressão cron deste job.                                 |
-| `schedule.mode`                  | string   | obrigatório                                                                | `cron`, `every`, `at`                                                                         | Modo de agendamento.                                                            |
-| `schedule.expr`                  | string   | vazio                                                                      | Obrigatório apenas para `cron`. Expressão cron padrão de cinco campos.                        | Expressão cron.                                                                 |
-| `schedule.interval`              | string   | vazio                                                                      | Obrigatório apenas para `every`. Duração positiva no formato do Go.                           | Intervalo de repetição.                                                         |
-| `schedule.time`                  | string   | vazio                                                                      | Obrigatório apenas para `at`. Data e hora no formato RFC3339.                                 | Horário do disparo único.                                                       |
-| `schedule.catch_up_policy`       | string   | `skip_missed` ou `coalesce` para um Loop com um nó `watch-source`          | `skip_missed`, `coalesce`, `replay`, `run_once_on_catchup`                                    | O que fazer com os disparos perdidos enquanto o daemon estava parado.           |
-| `schedule.misfire_grace_seconds` | inteiro  | `0`                                                                        | Zero ou positivo. Apenas para `cron` e `every`.                                               | Atraso máximo que ainda dispara uma ocorrência perdida.                         |
-| `loop_target`                    | objeto   | vazio                                                                      | `workspace_id`, `loop_name`, `inputs` e `input_command`. Obrigatório para um Loop.            | Loop que o job inicia.                                                          |
-| `required_reads`                 | lista    | vazio                                                                      | Até 64 regras com `id`, `tool`, `expected_args` e `require_complete`.                         | Leituras que precisam funcionar antes de o job informar uma ausência.           |
-| `enabled`                        | booleano | `true`                                                                     | `true` ou `false`                                                                             | Ativa este job.                                                                 |
-| `retry.strategy`                 | string   | `none`                                                                     | `none` ou `backoff`                                                                           | Comportamento das novas tentativas.                                             |
-| `retry.max_retries`              | inteiro  | `0`                                                                        | `0` para `none` e positivo para `backoff`.                                                    | Número máximo de novas tentativas.                                              |
-| `retry.base_delay`               | string   | vazio                                                                      | Vazio para `none` e duração positiva no formato do Go para `backoff`.                         | Intervalo inicial entre tentativas.                                             |
-| `fire_limit`                     | objeto   | `[automation].default_fire_limit`                                          | `max` positivo e `window` com duração positiva no formato do Go.                              | Limite de disparos por job.                                                     |
-| `failure_limit`                  | inteiro  | `0`                                                                        | De `0` a `1000`                                                                               | Falhas seguidas de execuções agendadas que pausam esta tarefa. `0` nunca pausa. |
+| Campo                            | Tipo     | Padrão                                                                     | Valores válidos                                                                               | Descrição                                                                                   |
+| -------------------------------- | -------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `scope`                          | string   | obrigatório                                                                | `global` ou `workspace`                                                                       | Escopo do vínculo.                                                                          |
+| `name`                           | string   | obrigatório                                                                | Deve conter um valor.                                                                         | Nome do job.                                                                                |
+| `agent`                          | string   | obrigatório para `agent` e `agent_instance` e vazio para um Loop           | Após remover espaços nas extremidades, `^[a-z][a-z0-9_-]{0,105}$` (máximo de 106 caracteres). | Agente que processa o prompt agendado.                                                      |
+| `workspace`                      | string   | obrigatório quando `scope = "workspace"` e vazio quando `scope = "global"` | ID ou raiz de workspace aceito pelo mecanismo de resolução de automações.                     | Vínculo com o workspace.                                                                    |
+| `target_kind`                    | string   | `agent`                                                                    | `agent`, `agent_instance`, `loop`                                                             | Destino da execução.                                                                        |
+| `target_instance_scope`          | string   | herdado                                                                    | `global` ou o workspace do job                                                                | Escopo opcional de uma instância.                                                           |
+| `prompt`                         | string   | obrigatório para `agent`                                                   | Texto                                                                                         | Para `agent_instance`, o modo `act` exige uma instrução.                                    |
+| `delivery_mode`                  | string   | `check`                                                                    | `act`, `check` ou `report_always`                                                             | `act` executa a instrução no nível de permissão do agente. `report_always` envia um resumo. |
+| `respect_quiet_window`           | booleano | `true`                                                                     | `true` ou `false`                                                                             | Defina `false` para ignorar dias da semana inativos e horários de silêncio.                 |
+| `expires_at`                     | string   | nenhum                                                                     | RFC3339                                                                                       | Interrompe novos disparos e verificações pendentes nesse horário.                           |
+| `schedule.timezone`              | string   | herdado                                                                    | Fuso horário IANA                                                                             | Fuso horário local da expressão cron deste job.                                             |
+| `schedule.mode`                  | string   | obrigatório                                                                | `cron`, `every`, `at`                                                                         | Modo de agendamento.                                                                        |
+| `schedule.expr`                  | string   | vazio                                                                      | Obrigatório apenas para `cron`. Expressão cron padrão de cinco campos.                        | Expressão cron.                                                                             |
+| `schedule.interval`              | string   | vazio                                                                      | Obrigatório apenas para `every`. Duração positiva no formato do Go.                           | Intervalo de repetição.                                                                     |
+| `schedule.time`                  | string   | vazio                                                                      | Obrigatório apenas para `at`. Data e hora no formato RFC3339.                                 | Horário do disparo único.                                                                   |
+| `schedule.catch_up_policy`       | string   | `skip_missed` ou `coalesce` para um Loop com um nó `watch-source`          | `skip_missed`, `coalesce`, `replay`, `run_once_on_catchup`                                    | O que fazer com os disparos perdidos enquanto o daemon estava parado.                       |
+| `schedule.misfire_grace_seconds` | inteiro  | `0`                                                                        | Zero ou positivo. Apenas para `cron` e `every`.                                               | Atraso máximo que ainda dispara uma ocorrência perdida.                                     |
+| `loop_target`                    | objeto   | vazio                                                                      | `workspace_id`, `loop_name`, `inputs` e `input_command`. Obrigatório para um Loop.            | Loop que o job inicia.                                                                      |
+| `required_reads`                 | lista    | vazio                                                                      | Até 64 regras com `id`, `tool`, `expected_args` e `require_complete`.                         | Leituras que precisam funcionar antes de o job informar uma ausência.                       |
+| `enabled`                        | booleano | `true`                                                                     | `true` ou `false`                                                                             | Ativa este job.                                                                             |
+| `retry.strategy`                 | string   | `none`                                                                     | `none` ou `backoff`                                                                           | Comportamento das novas tentativas.                                                         |
+| `retry.max_retries`              | inteiro  | `0`                                                                        | `0` para `none` e positivo para `backoff`.                                                    | Número máximo de novas tentativas.                                                          |
+| `retry.base_delay`               | string   | vazio                                                                      | Vazio para `none` e duração positiva no formato do Go para `backoff`.                         | Intervalo inicial entre tentativas.                                                         |
+| `fire_limit`                     | objeto   | `[automation].default_fire_limit`                                          | `max` positivo e `window` com duração positiva no formato do Go.                              | Limite de disparos por job.                                                                 |
+| `failure_limit`                  | inteiro  | `0`                                                                        | De `0` a `1000`                                                                               | Falhas seguidas de execuções agendadas que pausam esta tarefa. `0` nunca pausa.             |
 
 ## `[[automation.triggers]]`
 
@@ -2573,13 +2620,17 @@ veem um texto genérico e dados de roteamento, mas não o texto criptografado. C
 ```toml
 [remote.push]
 enabled = true      # false: o computador não envia notificações a nenhum celular
+reminder_delays = ["15m", "4h"]
+quiet_hours = "22:00-08:00"
 preview = "full"    # "full": título da sessão e pedido; "title": só o título da sessão; "none": sem texto
 ```
 
-| Campo     | Tipo   | Padrão   | Validação                 | Ciclo de vida |
-| --------- | ------ | -------- | ------------------------- | ------------- |
-| `enabled` | bool   | `true`   | —                         | Imediato      |
-| `preview` | string | `"full"` | `full`, `title` ou `none` | Imediato      |
+| Campo             | Tipo     | Padrão          | Validação                                                                             | Ciclo de vida |
+| ----------------- | -------- | --------------- | ------------------------------------------------------------------------------------- | ------------- |
+| `enabled`         | bool     | `true`          | —                                                                                     | Imediato      |
+| `preview`         | string   | `"full"`        | `full`, `title` ou `none`                                                             | Imediato      |
+| `reminder_delays` | string[] | `["15m", "4h"]` | Até duas durações positivas em ordem crescente. Use `[]` para desativar os lembretes. | Imediato      |
+| `quiet_hours`     | string   | `"22:00-08:00"` | Horários locais diferentes no formato `HH:MM-HH:MM`. Use `""` para desativar.         | Imediato      |
 
 - `enabled` ativa ou desativa as notificações deste computador para celulares. Com `false`, nenhum
   evento sai do computador e `compozy remote push test` retorna `push_disabled`.
@@ -2587,11 +2638,14 @@ preview = "full"    # "full": título da sessão e pedido; "title": só o títul
   `title` envia só o título da sessão. `none` não envia texto criptografado. O celular então mostra
   "CompozyOS: uma sessão precisa de você", sem o nome do computador.
 
+O prazo de cada lembrete começa quando a solicitação é aberta.
+O horário de silêncio adia os lembretes e permite o primeiro alerta. O intervalo pode atravessar a meia-noite.
+
 Nos alertas e lembretes do 1Password, `full` e `title` incluem apenas o nome do computador e o título da sessão.
 O celular mostra o texto da notificação no idioma do app. O ID do pedido nunca aparece na prévia.
 Nos três modos, o celular usa o ID do pedido nos dados de roteamento para abrir o cartão.
 
-As duas chaves são somente globais, como as outras chaves `remote.*`. Defina-as no `config.toml`
+As quatro chaves são somente globais, como as outras chaves `remote.*`. Defina-as no `config.toml`
 global. Uma mudança entra em vigor sem reiniciar o daemon.
 
 ```sh
@@ -2651,22 +2705,40 @@ O diretório de execução não fornece configurações de workspace nem de perf
 
 ## Verificações proativas
 
-A seção `[agents.always_on]` limita o ciclo de vida da instância e a execução da triagem. Alterações em `rotation_threshold`, `check_in_max_tool_calls`, `check_in_max_write_calls` e `check_in_audit_retention` entram em vigor imediatamente. As outras opções entram em vigor após reiniciar o daemon.
+A seção `[agents.always_on]` limita o ciclo de vida da instância e a execução da triagem. Alterações em `rotation_threshold`, `check_in_max_tool_calls`, `check_in_max_write_calls`, `check_in_audit_retention`, `hold_timeout`, `monthly_token_limit`, `monthly_usd_limit`, `routine_suggestions`, `delivery_check` e `repeat_limit` entram em vigor imediatamente. As outras opções entram em vigor após reiniciar o daemon.
 
 A v0.5.1 mudou o nome desta seção. Quando um `config.toml` ainda contém a tabela antiga, o CompozyOS move os valores para `[agents.always_on]` e mantém a original como comentário inativo. A CLI e as ferramentas nativas recusam os caminhos de configuração antigos, e o erro indica o substituto em `agents.always_on`. Consulte [o guia de migração](/docs/migration#always-on-vocabulary). As mensagens de validação identificam `agents.always_on.*`.
 
-| Chave                      | Padrão      | Restrição                                      |
-| -------------------------- | ----------- | ---------------------------------------------- |
-| `rotation_threshold`       | `0.8`       | Maior que 0 e no máximo 1                      |
-| `max_active_instances`     | `10`        | Positivo                                       |
-| `unattended_turn_limit`    | `300`       | Não negativo. `0` desativa                     |
-| `approval_timeout`         | `"12h"`     | De 1 min a 72 h                                |
-| `max_proposals`            | `2`         | 1–20                                           |
-| `triage_timeout`           | `"10m"`     | Duração positiva                               |
-| `check_in_tools`           | `"enabled"` | `enabled` ou `disabled`                        |
-| `check_in_max_tool_calls`  | `25`        | De 1 a 100 tentativas por verificação          |
-| `check_in_max_write_calls` | `5`         | De 0 a 50 gravações permitidas por verificação |
-| `check_in_audit_retention` | `"720h"`    | De 24 h a 8.760 h                              |
+| Chave                      | Padrão      | Restrição                                                                                                                   |
+| -------------------------- | ----------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `rotation_threshold`       | `0.8`       | Maior que 0 e no máximo 1                                                                                                   |
+| `max_active_instances`     | `10`        | Positivo                                                                                                                    |
+| `unattended_turn_limit`    | `300`       | Não negativo. `0` desativa                                                                                                  |
+| `monthly_token_limit`      | `0`         | Inteiro não negativo. Todos os agentes do perfil compartilham esse limite de tokens. Zero desativa o limite.                |
+| `monthly_usd_limit`        | `0`         | Valor finito e não negativo em USD para todos os agentes do perfil. Zero desativa o limite.                                 |
+| `routine_suggestions`      | `true`      | Sugere agendamentos para pedidos repetidos. O operador decide se cria cada agendamento.                                     |
+| `delivery_check`           | `true`      | Verifica se o turno principal entregou o resultado solicitado.                                                              |
+| `repeat_limit`             | `4`         | Recusa esta chamada consecutiva idêntica se os resultados anteriores forem iguais. Use de 2 a 20 ou `0` para desativar.     |
+| `hold_timeout`             | `"72h"`     | Mínimo de `1ms`. Cada nova ação pendente recebe um prazo. Solicitações abertas mantêm o prazo original.                     |
+| `approval_timeout`         | `"12h"`     | De 1 min a 72 h. Vale para chamadas que aguardam aprovação, inclusive pedidos de segredo ou entrada interativa no terminal. |
+| `max_proposals`            | `2`         | 1–20                                                                                                                        |
+| `triage_timeout`           | `"10m"`     | Duração positiva                                                                                                            |
+| `check_in_tools`           | `"enabled"` | `enabled` ou `disabled`                                                                                                     |
+| `check_in_max_tool_calls`  | `25`        | De 1 a 100 tentativas por verificação                                                                                       |
+| `check_in_max_write_calls` | `5`         | De 0 a 50 gravações permitidas por verificação                                                                              |
+| `check_in_audit_retention` | `"720h"`    | De 24 h a 8.760 h                                                                                                           |
+
+Em **Configurações**, use **Automação** para limites de agentes, **Notificações** para lembretes e **Terminal** para padrões de inspeção.
+Somente o operador pode usar `GET` e `PATCH` em `/api/settings/always-on`.
+A resposta inclui `inspection_builtins` e `push_enabled` para consulta.
+Defina `remote.push.enabled` no arquivo global. Consulte a [matriz de ciclo de vida](/docs/configuration/lifecycle-matrix).
+
+```sh
+compozy config get agents.always_on.hold_timeout
+compozy config set agents.always_on.repeat_limit 4
+```
+
+### Limites de verificação
 
 As verificações usam `[agents.heartbeat]` para `max_concurrent_triage` (padrão 2, positivo) e `max_interval` (padrão `"24h"`, mínimo `quiet_backoff_cap`). Também usam as opções de ativação, intervalo padrão, tamanho do lote e retenção de eventos de ativação. O sistema finaliza ocorrências interrompidas antes de o agendador verificar as instâncias com execução prevista. Pausar uma instância cancela a verificação em andamento. A ocorrência termina como `cancelled`, sem aumentar o contador de fadiga nem gerar relatório de falha. Um turno de trabalho já em andamento termina normalmente. Cada verificação que gera um relatório ou falha conta uma vez para `unattended_turn_limit`. Verificações sem novidades ou canceladas não contam. Reprocessar uma ocorrência concluída não aumenta a contagem nem repete os efeitos de pausa.
 
@@ -2678,7 +2750,11 @@ O sistema omite propostas repetidas na mesma instância durante 24 horas, inclus
 
 `agents.heartbeat.triage_provider` substitui o provedor usado nas verificações proativas ocultas e mantém o provedor da sessão principal do agente. Deixe o campo vazio (padrão) para usar o provedor do agente. Se o provedor principal não aceitar o modo de triagem somente leitura exigido, informe um provedor configurado, como `"claude"` ou `"codex"`.
 
-`[agents.heartbeat.triage_models]` seleciona um modelo por provedor para as verificações proativas ocultas. O mapa vazio padrão usa o modelo do agente. Um provedor ausente do mapa também usa esse modelo. Uma camada mais específica substitui o mapa inteiro. Uma tabela vazia remove as substituições. Nomes de provedores e IDs de modelos devem conter texto sem espaços nas extremidades.
+`[agents.heartbeat.triage_models]` define um modelo por provedor para a triagem.
+Um valor explícito em `roles.background.model` tem prioridade.
+Com os dois campos vazios, a seleção automática tenta um modelo econômico antes do modelo do agente.
+Uma camada mais específica substitui o mapa inteiro. Uma tabela vazia limpa o mapa.
+Nomes de provedores e IDs de modelos devem conter texto sem espaços nas extremidades.
 
 ```toml
 [agents.heartbeat]
@@ -2712,6 +2788,28 @@ env_allow = []
 ### Limite de aceitação automática
 
 `[agents.always_on].auto_accept_per_day` limita o número de propostas de verificação aceitas automaticamente por instância em uma janela móvel de 24 horas. O padrão é `20`. Os valores válidos vão de `0` a `200`. Defina `0` para desativar a seleção automática. Cada ação ainda exige autorização `auto_accept: true` aprovada pelo operador. O limite não concede permissões de ferramentas.
+
+## `[[tools.terminal.inspection]]`
+
+Somente o operador pode adicionar comandos de inspeção. A lista de padrões adicionais começa vazia.
+As mudanças valem imediatamente nos [modos de aceitação de edições e revisão automática](/docs/sessions/permissions).
+Use o arquivo global ou um perfil pessoal. O daemon ignora as entradas do workspace.
+
+```toml
+[[tools.terminal.inspection]]
+argv = ["cksum", "README.md"]
+
+[[tools.terminal.inspection]]
+argv = ["du", "-sh", "*"]
+```
+
+A primeira entrada aceita `cksum README.md`. A segunda aceita `du -sh docs`.
+Use o nome do executável sem o caminho. Cada `*` corresponde a um argumento inteiro.
+Ele não aceita um argumento que comece com `-` ou contenha `=` ou `$`.
+Argumentos adicionais impedem a correspondência.
+
+Adicione apenas comandos de leitura confiáveis. O daemon ainda verifica o executável, o diretório de trabalho, os caminhos e as regras de bloqueio.
+Cada comando de um pipeline deve atender aos requisitos.
 
 ## Páginas relacionadas
 

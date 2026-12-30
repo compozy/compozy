@@ -1009,8 +1009,19 @@ func TestDaemonNativeAutomationTools(t *testing.T) {
 					_ context.Context,
 					profileID string,
 					gotWorkspace string,
-					gotSuggestion string,
+					gotSuggestion string, options automationpkg.SuggestionAcceptanceOptions,
 				) (automationpkg.SuggestionAcceptance, error) {
+					if !options.Operator {
+						t.Fatal("missing operator identity")
+					}
+					if options.Job != nil {
+						if options.Job.Scope != automationpkg.AutomationScopeWorkspace ||
+							options.Job.WorkspaceID != workspaceID ||
+							options.Job.Schedule.Expr != "0 9 * * 3" {
+							t.Fatalf("edit = %+v", options.Job)
+						}
+						return automationpkg.SuggestionAcceptance{Suggestion: suggestion, Job: *options.Job}, nil
+					}
 					if profileID != store.DefaultProfileID ||
 						gotWorkspace != workspaceID ||
 						gotSuggestion != suggestionID {
@@ -1076,6 +1087,34 @@ func TestDaemonNativeAutomationTools(t *testing.T) {
 		}
 		requireNativeStructuredContains(t, acceptResult, []byte(`"accepted"`))
 		requireNativeStructuredContains(t, acceptResult, []byte(`"job-suggestion-1"`))
+
+		edit := toolspkg.CallRequest{
+			ToolID: toolspkg.ToolIDAutomationSuggestionsAccept,
+			Input: json.RawMessage(
+				`{"workspace":"workspace-1","suggestion_id":"suggestion-1","job":{"scope":"workspace","name":"Report","agent_name":"coder","prompt":"Prepare report","schedule":{"mode":"cron","expr":"0 9 * * 3"}}}`,
+			),
+		}
+		edited, err := registry.Call(t.Context(), toolspkg.Scope{Operator: true}, edit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		requireNativeStructuredContains(t, edited, []byte("0 9 * * 3"))
+		edit.Input = json.RawMessage(
+			`{"workspace":"workspace-1","suggestion_id":"suggestion-1","job":{"name":"Report","agent_name":"coder","prompt":"Prepare report","schedule":{"mode":"cron","expr":"0 9 * * 3"}}}`,
+		)
+		withoutScope, err := registry.Call(t.Context(), toolspkg.Scope{Operator: true}, edit)
+		if err != nil {
+			t.Fatalf("edited suggestion without scope: %v", err)
+		}
+		requireNativeStructuredContains(t, withoutScope, []byte("0 9 * * 3"))
+		native := daemonNativeTools{}
+		_, err = native.automationSuggestionsAccept(t.Context(), toolspkg.Scope{Operator: true, AgentShell: true}, edit)
+		if denied, ok := errors.AsType[*toolspkg.ToolError](
+			err,
+		); !ok || denied.Code != "person_only" ||
+			denied.HTTPStatus != 403 {
+			t.Fatalf("shell edit = %v", err)
+		}
 
 		dismissResult, err := registry.Call(
 			t.Context(),

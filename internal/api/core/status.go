@@ -48,7 +48,7 @@ func (h *BaseHandlers) GetDoctor(c *gin.Context) {
 			Now: h.nowUTC,
 		},
 	}
-	payload, err := h.doctorPayload(c.Request.Context(), opts)
+	payload, err := h.doctorPayload(c.Request.Context(), opts, projectOperator(c))
 	if err != nil {
 		status := http.StatusInternalServerError
 		if _, ok := errors.AsType[*doctor.UnknownSelectorError](err); ok {

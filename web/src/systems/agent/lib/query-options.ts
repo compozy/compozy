@@ -1,3 +1,4 @@
+import { fetchProposalKinds } from "../adapters/agent-check-in-controls";
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 
@@ -32,7 +33,11 @@ import {
   fetchAgentSkillReview,
   type AgentSkillReviewRef,
 } from "../adapters/agent-skill-review-api";
-import { fetchAgentMemory, fetchAgentMemoryHistory } from "../adapters/agent-memory-api";
+import {
+  fetchAgentArchive,
+  fetchAgentMemory,
+  fetchAgentMemoryHistory,
+} from "../adapters/agent-memory-api";
 import { fetchAgentSoul, fetchAgentSoulHistory } from "../adapters/agent-soul-api";
 import { agentKeys, agentKeysFor } from "./query-keys";
 import {
@@ -102,6 +107,16 @@ export function agentInstanceCheckInsOptions(ref: AgentInstanceRef, computerId?:
         : fetchAgentInstanceCheckIns(ref, CHECK_INS_SHOWN, signal),
     staleTime: 30_000,
     retry: false,
+  });
+}
+
+export function proposalKindsOptions(ref: AgentInstanceRef, computerId?: ComputerId) {
+  return queryOptions({
+    queryKey: agentKeys.forComputer(computerId).proposalKinds(ref.id, ref.profile_name),
+    queryFn: ({ signal }) => fetchProposalKinds(ref, signal, computerId),
+    retry: false,
+    staleTime: 0,
+    refetchInterval: 60_000,
   });
 }
 
@@ -371,6 +386,14 @@ export function agentMemoryOptions(name: string, workspace?: string | null, prof
   });
 }
 
+export function agentMemoryArchiveOptions(name: string, workspace: string | null, profile: string) {
+  return queryOptions({
+    queryKey: [...agentKeys.memory(name, workspace, profile), "archive"],
+    queryFn: ({ signal }) => fetchAgentArchive(name, workspace, profile, signal),
+    staleTime: 30_000,
+  });
+}
+
 export function agentMemoryHistoryOptions(
   name: string,
   workspace?: string | null,
@@ -463,3 +486,4 @@ export function agentActivityBatchOptions(
     enabled: items.length > 0,
   });
 }
+export { automaticDecisionOptions, agentAskRulesOptions } from "./agent-decision-options";

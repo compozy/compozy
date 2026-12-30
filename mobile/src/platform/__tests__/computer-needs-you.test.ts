@@ -1,3 +1,4 @@
+import { computerHeldActions } from "../needs-you/held-actions";
 import { needsYouItemKey } from "@compozy/client-core";
 
 import { ComputerApiError } from "@/data/api-error";
@@ -70,10 +71,51 @@ function setup(snapshots: ComputerSnapshot[] = [online]) {
       ],
     },
   };
-  return { api: createComputerNeedsYouApi(deps), list, transcript, respond, streams };
+  return { deps, api: createComputerNeedsYouApi(deps), list, transcript, respond, streams };
 }
 
 describe("createComputerNeedsYouApi", () => {
+  it("Should keep a previous approval and its final status when a link opens", async () => {
+    const { deps, respond } = setup();
+    const approval = {
+      approval_id: "apr_mail",
+      session_id: TARGET.sessionId,
+      approval_status: "approved",
+      decided_by: "human",
+      requested_at: "2026-12-28T13:00:00Z",
+    };
+    respond.mockImplementation(async () => json(approval));
+    const api = createComputerNeedsYouApi({ ...deps, held: computerHeldActions(deps.calls) });
+    await expect(api.read({ ...TARGET, requestId: approval.approval_id })).resolves.toMatchObject({
+      held: { approval },
+      read: { status: "approved", resolved_by: "human" },
+    });
+  });
+
+  it("Should open a linked operation only for its original session", async () => {
+    const { deps, respond } = setup();
+    const operation = {
+      id: "op_mail",
+      session_id: TARGET.sessionId,
+      state: "uncertain",
+      created_at: "2026-12-28T13:00:00Z",
+    };
+    respond.mockImplementation(async path => {
+      expect(path).toBe("/api/agent-instances/@all/operations?state=uncertain");
+      return json({ operations: [operation] });
+    });
+    const api = createComputerNeedsYouApi({ ...deps, held: computerHeldActions(deps.calls) });
+    const target = { ...TARGET, requestId: operation.id };
+    await expect(api.read(target)).resolves.toMatchObject({
+      held: { operation },
+      interaction: { kind: "operation" },
+    });
+    await expect(api.read({ ...target, sessionId: "other" })).rejects.toMatchObject({
+      status: 404,
+      code: "operation_not_found",
+    });
+  });
+
   it("Should read each request with its session and its exact tool input (US-017.AC-1)", async () => {
     const { api, list } = setup();
     const [studio] = await api.list();

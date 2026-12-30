@@ -47,6 +47,9 @@ type AutomationHealthPayload struct {
 
 // JobPayload is the shared automation job response payload.
 type JobPayload struct {
+	Warning             string                           `json:"warning,omitempty"`
+	AuthoredBy          string                           `json:"authored_by,omitempty"`
+	AuthorLevel         string                           `json:"author_level,omitempty"`
 	TargetInstanceScope string                           `json:"target_instance_scope,omitempty"`
 	ExpiresAt           *time.Time                       `json:"expires_at,omitempty"`
 	DeliveryMode        string                           `json:"delivery_mode,omitempty"`
@@ -95,17 +98,23 @@ type AutomationLastRunPayload struct {
 	PausedJob bool `json:"paused_job,omitempty"`
 }
 
+// AutomationSuggestionAcceptRequest replaces the proposed job when the operator edits it.
+type AutomationSuggestionAcceptRequest struct {
+	Job *CreateJobRequest `json:"job,omitempty"`
+}
+
 // AutomationSuggestionPayload is a workspace-scoped, consent-first Job proposal.
 type AutomationSuggestionPayload struct {
-	ID          string                         `json:"id"`
-	ProfileID   string                         `json:"profile_id"`
-	WorkspaceID string                         `json:"workspace_id"`
-	Source      automationpkg.SuggestionSource `json:"source"`
-	DedupKey    string                         `json:"dedup_key"`
-	Status      automationpkg.SuggestionStatus `json:"status"`
-	Payload     JobPayload                     `json:"payload"`
-	CreatedAt   time.Time                      `json:"created_at"`
-	ResolvedAt  *time.Time                     `json:"resolved_at,omitempty"`
+	Evidence    []automationpkg.SuggestionEvidence `json:"evidence,omitempty"`
+	ID          string                             `json:"id"`
+	ProfileID   string                             `json:"profile_id"`
+	WorkspaceID string                             `json:"workspace_id"`
+	Source      automationpkg.SuggestionSource     `json:"source"`
+	DedupKey    string                             `json:"dedup_key"`
+	Status      automationpkg.SuggestionStatus     `json:"status"`
+	Payload     JobPayload                         `json:"payload"`
+	CreatedAt   time.Time                          `json:"created_at"`
+	ResolvedAt  *time.Time                         `json:"resolved_at,omitempty"`
 }
 
 // TriggerPayload is the shared automation trigger response payload.
@@ -293,6 +302,7 @@ func (r UpdateJobRequest) HasChanges() bool {
 
 // CreateTriggerRequest is the shared automation trigger create payload.
 type CreateTriggerRequest struct {
+	DeliveryMode        string                   `json:"delivery_mode,omitempty"`
 	TargetInstanceScope string                   `json:"target_instance_scope,omitempty"`
 	Scope               automationpkg.Scope      `json:"scope"`
 	Name                string                   `json:"name"`
@@ -314,6 +324,7 @@ type CreateTriggerRequest struct {
 
 // UpdateTriggerRequest is the shared automation trigger patch payload.
 type UpdateTriggerRequest struct {
+	DeliveryMode        *string                        `json:"delivery_mode,omitempty"`
 	TargetInstanceScope *string                        `json:"target_instance_scope,omitempty"`
 	Name                *string                        `json:"name,omitempty"`
 	Prompt              *string                        `json:"prompt,omitempty"`
@@ -330,7 +341,7 @@ type UpdateTriggerRequest struct {
 
 // HasChanges reports whether the patch includes any mutable field.
 func (r UpdateTriggerRequest) HasChanges() bool {
-	return r.TargetInstanceScope != nil || r.Name != nil ||
+	return r.DeliveryMode != nil || r.TargetInstanceScope != nil || r.Name != nil ||
 		r.Prompt != nil ||
 		r.Event != nil ||
 		r.Filter != nil ||

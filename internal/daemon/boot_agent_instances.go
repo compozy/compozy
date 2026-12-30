@@ -6,12 +6,19 @@ import (
 	"fmt"
 
 	"github.com/compozy/compozy/internal/agentinstance"
+	"github.com/compozy/compozy/internal/agentmemory"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/core"
+	"github.com/compozy/compozy/internal/backgroundmodel"
 	"github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
+)
+
+const (
+	instanceStateActive = "active"
+	instanceStatePaused = "paused"
 )
 
 type instanceRepositoryProvider interface {
@@ -36,44 +43,41 @@ func (d *Daemon) bootAgentInstances(ctx context.Context, state *bootState) error
 	repo := provider.Instances()
 	manager.SetInstanceCeilingReader(instanceCeilingReader(repo))
 	definitions := d.bootInstanceDefinitions(state, manager)
-	admission := instanceServiceAdmission(definitions, repo, manager, state)
-	mainSessions := instanceMainSessions{sessions: manager, attempts: repo, workAdmission: &d.admission}
-	service, err := agentinstance.NewService(
-		agentinstance.WithStore(repo),
-		agentinstance.WithAdmission(admission),
-		agentinstance.WithResumeCommit(instanceBudgetResumeCommit(state, repo)),
-		agentinstance.WithMainSessionRotator(&instanceMainRotator{
-			sessions:   manager,
-			store:      repo,
-			monitors:   state.sessionMonitors,
-			starter:    mainSessions,
-			reports:    provider.InstanceReports(),
-			now:        d.now,
-			retryDelay: state.cfg.Agents.Heartbeat.DefaultInterval,
-			changed: func(instance agentinstance.Instance) {
-				state.standingContext.forgetRosters()
-				manager.PublishInstanceCatalogChanged(instance.ProfileID, instance.WorkspaceID, instance.ID)
-			},
-		}),
-		agentinstance.WithMainSessions(mainSessions),
-		agentinstance.WithActiveLimit(state.cfg.Agents.AlwaysOn.MaxActiveInstances),
-		agentinstance.WithClock(d.now),
-		agentinstance.WithInstanceChanged(func(instance agentinstance.Instance) {
-			state.standingContext.forgetRosters()
-			manager.PublishInstanceMainChanged(instance.ProfileID, instance.WorkspaceID, instance.MainSessionID)
-			manager.PublishInstanceCatalogChanged(instance.ProfileID, instance.WorkspaceID, instance.ID)
-		}),
-		agentinstance.WithLifecycleHooks(newInstanceLifecycleHooks(state.hookDispatcher, definitions)),
-		agentinstance.WithStateEffects(instanceStateEffects(state, repo)),
-	)
+	prepare := backgroundModelPreparation(state, definitions, provider)
+	state.backgroundModel = backgroundmodel.New(prepare)
+	service, err := d.newInstanceService(state, manager, provider, repo, definitions)
 	if err != nil {
 		return fmt.Errorf("daemon: create instance service: %w", err)
 	}
 	manager.SetInstancePauseHandler(service.AfterPause)
 	state.agentInstances = &core.AgentInstanceAPI{
+		Diagnostics: core.InstanceDiagnostics{
+			MonthlyBudgetPending: func() bool { return state.pendingMonthlyBudget.Load() != nil },
+			ReviewerLevel: func(ctx context.Context, id string) (string, error) {
+				info, err := manager.StoredStatusWithoutInstance(ctx, id)
+				if err != nil {
+					return "", err
+				}
+				return info.EffectivePermissions, nil
+			},
+			ReviewerReady: func(ctx context.Context, instance agentinstance.Instance) bool {
+				req := backgroundmodel.Request{Role: backgroundmodel.RoleActionReview, InstanceID: instance.ID}
+				if _, ok := manager.Get(instance.MainSessionID); ok {
+					req.SessionID = instance.MainSessionID
+				}
+				return reviewerAvailable(ctx, prepare, req)
+			},
+			MemoryKey: func(ctx context.Context, instance agentinstance.Instance) (agentmemory.Key, error) {
+				return instanceMemoryKey(ctx, state, definitions, instance)
+			},
+		},
+		Operations:            operationStore(state),
+		RoutineModel:          routineModelReader(definitions, state.deps.ModelCatalog),
+		FollowUps:             newFollowUpService(state, repo),
 		Clock:                 d.now,
 		WithDailyBudgetUpdate: instanceBudgetUpdateCommit(state),
 		AfterSeen:             instanceSeenPublisher(manager),
+		AfterMonthlyResume:    monthlyResumeEffects(state, repo, manager),
 		AfterDisposition:      func(instance agentinstance.Instance) { publishProposalChange(manager, instance) },
 		QueueCap:              state.cfg.Session.BusyInput.QueueCap,
 		AfterPicks:            instancePickEffects(state, repo, manager, definitions),
@@ -91,11 +95,52 @@ func (d *Daemon) bootAgentInstances(ctx context.Context, state *bootState) error
 		Authority: agentinstance.Authority{Callers: repo, Access: state.accessPolicy},
 		Profiles:  instanceProfileOwners(state.profiles),
 	}
+	d.bindDeliveryChecks(state, manager, provider)
 	d.bindInstanceSkillReviews(state, provider, definitions)
 	// Interrupted skill installs are recovered from disk before any API route serves.
 	reconcileSkillInstalls(ctx, state, definitions)
 	state.deps.AgentInstances = state.agentInstances
 	return nil
+}
+
+func (d *Daemon) newInstanceService(
+	state *bootState, manager *session.Manager, provider instanceRepositoryProvider,
+	repo *globaldb.InstanceRepo, definitions instanceDefinitions,
+) (*agentinstance.Service, error) {
+	admission := instanceServiceAdmission(definitions, repo, manager, state)
+	mainSessions := instanceMainSessions{sessions: manager, attempts: repo, workAdmission: &d.admission}
+	return agentinstance.NewService(
+		agentinstance.WithStore(repo),
+		agentinstance.WithAdmission(admission),
+		agentinstance.WithResumeCommit(instanceBudgetResumeCommit(state, repo)),
+		agentinstance.WithMainSessionRotator(&instanceMainRotator{
+			sessions:   manager,
+			store:      repo,
+			monitors:   state.sessionMonitors,
+			starter:    mainSessions,
+			reports:    provider.InstanceReports(),
+			now:        d.now,
+			retryDelay: state.cfg.Agents.Heartbeat.DefaultInterval,
+			changed: func(instance agentinstance.Instance) {
+				manager.RecoverDeliveryChecks()
+				state.notifyApprovalWake()
+				state.standingContext.forgetRosters()
+				manager.PublishInstanceCatalogChanged(instance.ProfileID, instance.WorkspaceID, instance.ID)
+			},
+		}),
+		agentinstance.WithMainSessions(mainSessions),
+		agentinstance.WithActiveLimit(state.cfg.Agents.AlwaysOn.MaxActiveInstances),
+		agentinstance.WithClock(d.now),
+		agentinstance.WithInstanceChanged(func(instance agentinstance.Instance) {
+			manager.RecoverDeliveryChecks()
+			state.notifyApprovalWake()
+			state.standingContext.forgetRosters()
+			manager.PublishInstanceMainChanged(instance.ProfileID, instance.WorkspaceID, instance.MainSessionID)
+			manager.PublishInstanceCatalogChanged(instance.ProfileID, instance.WorkspaceID, instance.ID)
+		}),
+		agentinstance.WithLifecycleHooks(newInstanceLifecycleHooks(state.hookDispatcher, definitions)),
+		agentinstance.WithStateEffects(instanceStateEffects(state, repo)),
+	)
 }
 
 func (d *Daemon) bootInstanceDefinitions(state *bootState, manager *session.Manager) instanceDefinitions {
@@ -116,6 +161,7 @@ func (d *Daemon) bootInstanceDefinitions(state *bootState, manager *session.Mana
 
 func instanceBudgetResumeCommit(state *bootState, repo interface {
 	DailyBudgetLimits(context.Context, string) (agentinstance.DailyBudgetLimits, error)
+	HasMonthlyLimits(context.Context, string) (bool, error)
 }) func(context.Context, string, func(context.Context) error) error {
 	return func(ctx context.Context, instanceID string, commit func(context.Context) error) error {
 		resume := func(ctx context.Context) error {
@@ -158,6 +204,7 @@ func reconcileInstanceBudgetBeforeResume(
 	ctx context.Context, instanceID string,
 	reader interface {
 		DailyBudgetLimits(context.Context, string) (agentinstance.DailyBudgetLimits, error)
+		HasMonthlyLimits(context.Context, string) (bool, error)
 	},
 	observer any,
 ) error {
@@ -166,7 +213,10 @@ func reconcileInstanceBudgetBeforeResume(
 		return fmt.Errorf("daemon: read limits before instance resume: %w", err)
 	}
 	if limits.Tokens == nil && limits.USD == nil {
-		return nil
+		monthly, err := reader.HasMonthlyLimits(ctx, instanceID)
+		if err != nil || !monthly {
+			return err
+		}
 	}
 	if reconciler, ok := observer.(interface {
 		ReconcileDailyBudgetInstance(context.Context, string) error
@@ -234,7 +284,7 @@ func instanceStateEffects(
 ) func(context.Context, agentinstance.Instance) error {
 	return func(ctx context.Context, instance agentinstance.Instance) error {
 		err := reconcileInstanceState(ctx, state, repo, instance)
-		if instance.State == "paused" {
+		if instance.State == instanceStatePaused {
 			return errors.Join(err, publishInstanceReports(ctx, state, "daemon: publish instance reports after pause"))
 		}
 		return err

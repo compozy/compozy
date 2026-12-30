@@ -24,6 +24,9 @@ func sessionSideOpenDescriptor() toolspkg.Descriptor {
 		[]string{sessionsSessionsKey, sessionsSideKey},
 		[]string{"ask side question", "open side chat"},
 	)
+	d.ToolExecutionMetadata = d.WithApprovalFields(
+		[]toolspkg.EditableField{{Path: "/message", Label: "Message", Kind: "multiline"}}, "/idempotency_key",
+	)
 	d.OutputSchema = []byte(
 		`{"type":"object","required":["side_session_id","source_session_id","seed","source_turn_in_progress","replayed"],"properties":{"side_session_id":{"type":"string"},"source_session_id":{"type":"string"},"seed":{"type":"string","enum":["replay","native_fork"]},"source_turn_in_progress":{"type":"boolean"},"replayed":{"type":"boolean"}},"additionalProperties":false}`,
 	)

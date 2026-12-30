@@ -837,6 +837,23 @@ func (r triageTestReports) RecentReports(
 
 func TestTriagePromptStatesProposalLimits(t *testing.T) {
 	t.Parallel()
+	t.Run("Should request the same evidence on the original and repair turns", func(t *testing.T) {
+		for _, target := range []*heartbeat.CheckTarget{
+			{}, {Preview: true}, {RequiredReads: []heartbeat.RequiredReadSpec{{ID: "read"}}},
+		} {
+			first, err := triagePrompt(nil, nil, "", agentinstance.TriageDispositions{}, target)
+			want := target.Preview || len(target.RequiredReads) != 0
+			if err != nil || strings.Contains(first, "read_evidence") != want ||
+				strings.Contains(repairPrompt(target), "read_evidence") != want {
+				t.Fatalf(
+					"repair evidence mismatch: preview=%v reads=%d err=%v",
+					target.Preview,
+					len(target.RequiredReads),
+					err,
+				)
+			}
+		}
+	})
 	t.Run("Should confine dismissed and snoozed proposal summaries to untrusted data", func(t *testing.T) {
 		t.Parallel()
 		d := agentinstance.TriageDispositions{
@@ -996,8 +1013,8 @@ func TestTriagePromptApprovedAction(t *testing.T) {
 			}
 			reply := fmt.Sprintf(`{"proposals":[{"title":"Review","body":"Inspect work","item_keys":[%q]}]}`, itemKey)
 			if hasExample {
-				if !strings.Contains(guidance, `optional "action" field`) {
-					t.Fatal("approved action guidance does not name the optional action field")
+				if !strings.Contains(guidance, `approved action ID in the "action" field`) {
+					t.Fatal("approved action guidance does not explain the approved action ID")
 				}
 				reply, _, _ = strings.Cut(example, "\n")
 			} else if !strings.Contains(guidance, "Approved actions: []\n") || strings.Contains(guidance, action.ID) {
@@ -1060,7 +1077,7 @@ func TestTriageDispatcher(t *testing.T) {
 			}
 			h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
 				events := make(chan acp.AgentEvent, 2)
-				events <- acp.AgentEvent{Type: acp.EventTypeAgentMessage, SessionID: proc.handle.SessionID, TurnID: req.TurnID, Text: `{"proposals":[{"title":"Review","body":"Inspect work","item_keys":[]}]}`}
+				events <- acp.AgentEvent{Type: acp.EventTypeAgentMessage, SessionID: proc.handle.SessionID, TurnID: req.TurnID, Text: `{"proposals":[{"title":"Review","body":"Inspect work","item_keys":["task:1"],"fact":"The task failed.","next_step":"act","action":"Repair the task"}]}`}
 				events <- acp.AgentEvent{Type: acp.EventTypeDone, SessionID: proc.handle.SessionID, TurnID: req.TurnID, StopReason: string(acp.PromptStopReasonEndTurn), PromptStopReason: acp.PromptStopReasonEndTurn}
 				close(events)
 				return events, nil
@@ -1081,7 +1098,7 @@ func TestTriageDispatcher(t *testing.T) {
 			primary := errors.New("occurrence binding failed")
 			outcome, err := dispatcher.Dispatch(t.Context(), &heartbeat.CheckTarget{Instance: agentinstance.Instance{
 				ID: "cleanup-instance", AgentName: "coder", WorkspaceID: h.workspaceID,
-			}}, heartbeat.CheckDigest{}, func(id string) error {
+			}}, heartbeat.CheckDigest{Items: []heartbeat.DigestItem{{Key: "task:1"}}}, func(id string) error {
 				if hidden == "" {
 					// The occurrence owns the tool policy that the first provider catalog uses.
 					hidden = id

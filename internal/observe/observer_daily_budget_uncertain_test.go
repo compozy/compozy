@@ -75,7 +75,7 @@ func TestObserverDailyBudgetRefusesUnresolvedLegacySpend(t *testing.T) {
 		name                                                                        string
 		offset                                                                      time.Duration
 		missingRoot, recordedRoot, crossWorkspace, recovery, uncertain, liveReceipt bool
-		previousReceiptDay                                                          bool
+		previousReceiptDay, monthlyRecovery                                         bool
 	}{
 		{name: "Should refuse current-day usage with a missing parent", uncertain: true},
 		{name: "Should refuse current-day usage with a missing superseded main", missingRoot: true, uncertain: true},
@@ -84,6 +84,7 @@ func TestObserverDailyBudgetRefusesUnresolvedLegacySpend(t *testing.T) {
 		{name: "Should cover incomplete recovery lineage", recovery: true, uncertain: true},
 		{name: "Should keep ordinary totals and retain uncertain spend through deletion", uncertain: true, liveReceipt: true},
 		{name: "Should keep an ambiguous receipt on its original local day", previousReceiptDay: true},
+		{name: "Should recover unresolved spend from an earlier day in the same month", monthlyRecovery: true},
 		{name: "Should allow a cap when unresolved usage predated adoption", offset: -2 * time.Hour},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -179,6 +180,39 @@ func TestObserverDailyBudgetRefusesUnresolvedLegacySpend(t *testing.T) {
 				Usage: &acp.TokenUsage{TurnID: "legacy-unaccounted", TotalTokens: new(int64(120)), Timestamp: usageAt},
 			}
 			writeBudgetRecoveryTestLedger(t, h, child, childWorkspace, &event)
+			if tc.monthlyRecovery {
+				if err := h.registry.SetGlobalMonthlyBudget(
+					ctx,
+					agentinstance.MonthlyBudgetLimits{Tokens: 500},
+				); err != nil {
+					t.Fatal(err)
+				}
+				at = at.AddDate(0, 0, 1)
+				if err := h.observer.ReconcileDailyBudgetReceipts(ctx); err != nil {
+					t.Fatal(err)
+				}
+				receipt, err := h.registry.DailyBudgetReceiptState(ctx, child, event.TurnID, store.DefaultProfileID)
+				if err != nil || !receipt.Present || !receipt.OwnershipUnresolved ||
+					receipt.Day != store.LocalDay(usageAt) {
+					t.Fatalf("receipt=%+v err=%v", receipt, err)
+				}
+				if allowed, trip, err := h.registry.AdmitDailyBudgetTurn(
+					ctx,
+					main,
+				); err != nil || allowed ||
+					trip != nil {
+					t.Fatalf("admission=%v trip=%v err=%v", allowed, trip, err)
+				}
+				at = at.AddDate(0, 1, 0)
+				if allowed, trip, err := h.registry.AdmitDailyBudgetTurn(
+					ctx,
+					main,
+				); err != nil || !allowed ||
+					trip != nil {
+					t.Fatalf("next month admission=%v trip=%v err=%v", allowed, trip, err)
+				}
+				return
+			}
 			if tc.liveReceipt {
 				assertUnresolvedBudgetReceiptSurvivesDeletion(t, h, child, instance.ID, event)
 			}

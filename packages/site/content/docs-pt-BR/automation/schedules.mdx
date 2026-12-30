@@ -62,7 +62,7 @@ Cada job na lista e o job individual retornado por `get` incluem a execução ma
 | `workspace` / `workspace_id` | Apenas jobs de workspace | O TOML usa `workspace`. Os payloads da API e os jobs armazenados usam `workspace_id`. Jobs globais devem deixar esse campo vazio.                                                                                               |
 | `target_kind`                | Não                      | `agent`, `agent_instance` ou `loop`. Se você omitir o destino, o padrão será `agent`, salvo se houver `loop_target`.                                                                                                            |
 | `agent` / `agent_name`       | Destinos de agente       | O TOML usa `agent`. Os payloads da API usam `agent_name`. Para um agente, o nome sem espaços nas extremidades deve corresponder a `^[a-z][a-z0-9_-]{0,105}$` (máximo de 106 caracteres). Deixe em branco para destinos de Loop. |
-| `prompt`                     | Destinos de agente       | Obrigatório para `agent` e opcional para `agent_instance`. Omita para Loops.                                                                                                                                                    |
+| `prompt`                     | Destinos de agente       | Obrigatório para `agent` e para `agent_instance` no modo `act`. Opcional para verificações. Omita para Loops.                                                                                                                   |
 | `loop_target`                | Destinos de Loop         | Seleciona `workspace_id`, `loop_name`, `inputs` estáticas e um `input_command` opcional executado no disparo. Jobs agendados recusam `input_mapping`.                                                                           |
 | `schedule`                   | Sim                      | Um dos modos `cron`, `every` ou `at`. Agendamentos recorrentes podem definir a política de compensação e a tolerância a atrasos.                                                                                                |
 | `enabled`                    | Não                      | O padrão é `true` para definições lidas da configuração. Jobs desativados ficam armazenados, sem registro no agendador.                                                                                                         |
@@ -82,11 +82,29 @@ compozy automation jobs create --name morning-calendar --scope global \
 compozy automation jobs list --target agent_instance --agent assistant --json
 ```
 
-Cada disparo coloca uma verificação somente leitura na fila. Ela é executada separadamente das fontes de contexto e dos demais eventos. O modo padrão `check` pode permanecer em silêncio. Use `report_always` para receber um resumo informativo mesmo sem itens correspondentes. O job respeita a configuração de [Heartbeat](/docs/agents/heartbeat) por padrão. Use `--ignore-quiet-window` apenas se o job também precisar ser executado fora dos dias e horários ativos.
+Escolha `--delivery-mode` para agendamentos com `agent_instance`. No app, selecione a opção correspondente.
+
+| Modo            | Opção                          | Resultado                                                                                                           |
+| --------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| `act`           | **Fazer o trabalho**           | Executa o prompt obrigatório em um turno do agente. A execução termina com o turno.                                 |
+| `check`         | **Verificar em silêncio**      | Informa só o que encontrar. A verificação pode usar gravações aprovadas e ações aprovadas com aceitação automática. |
+| `report_always` | **Sempre enviar um relatório** | Envia um resumo somente leitura mesmo sem resultados. A verificação não seleciona ações automaticamente.            |
+
+Se você omitir o modo na criação, o CompozyOS usa `check` e avisa. O padrão muda para `act` na v0.10.0.
+Defina o modo em `config.toml`, scripts, chamadas de API e ferramentas de agente para manter o comportamento desejado.
+
+Um job `act` dispensa a triagem. O daemon registra o autor em `authored_by`.
+Um agente que agenda trabalho só pode conceder o acesso que tem.
+Quando o autor tem menos permissões, uma sessão filha restrita executa o trabalho e devolve o resultado.
+As [regras de aprovação](/docs/sessions/permissions) continuam válidas. Consulte o histórico de execuções para ver o resultado.
+Após uma reinicialização, o daemon usa o recibo da execução para evitar um segundo envio.
+
+Os agendamentos respeitam pausas, limites de gastos e horários do [Heartbeat](/docs/agents/heartbeat).
+Use `--ignore-quiet-window` apenas se o job precisar rodar fora dos dias e horários ativos.
 
 Use `--expires-at` com um horário RFC3339 posterior à criação e a qualquer disparo único. No prazo indicado, o CompozyOS desativa o job e ignora os eventos pendentes já expirados. Um disparo manual passa a retornar HTTP 409 com `automation_job_expired`. Use `jobs update <id> --clear-expires-at` para remover o prazo de um job dinâmico. Use `--clear-timezone` para voltar a herdar o fuso compartilhado.
 
-Uma execução concluída confirma a entrega. A lista mostra o resultado da verificação em `last_read_status`. HTTP, UDS e ferramentas nativas aplicam `target=agent_instance` e o `agent_name` exato antes da paginação. Cada instância aceita 100 verificações agendadas pendentes. Uma fila cheia recusa o próximo evento com `instance_event_queue_full`. Após três tentativas sem sucesso, o CompozyOS consome o evento e registra uma falha.
+Em `check` e `report_always`, uma execução concluída confirma a entrega. A lista mostra o resultado da verificação em `last_read_status`. HTTP, UDS e ferramentas nativas aplicam `target=agent_instance` e o `agent_name` exato antes da paginação. Cada instância aceita 100 verificações agendadas pendentes. Uma fila cheia recusa o próximo evento com `instance_event_queue_full`. Após três tentativas sem sucesso, o CompozyOS consome o evento e registra uma falha.
 
 ### Exija evidências de uma leitura agendada
 
@@ -422,7 +440,7 @@ Estas regras definem quais execuções contam:
 - Uma execução manual não conta.
 - Uma execução interrompida pela reinicialização do daemon não conta.
 - Para um Loop, só conta a execução em que o Loop não inicia. O resultado do Loop não conta.
-- Para um agente sempre ativo, só conta a verificação que a fila recusa.
+- Em `check` e `report_always`, só conta a entrega que a fila recusa.
 
 ## Exemplo de revisão diária de código
 

@@ -70,6 +70,9 @@ func captureBootRestartInterruptions(
 		}
 		group.Go(func() error {
 			err := recoverer.CaptureRestartInterruptions(ctx, []*session.Info{info})
+			if provider, ok := state.registry.(instanceRepositoryProvider); err == nil && ok && info.InstanceID != "" {
+				err = recoverInterruptedOperatorTurn(ctx, provider.Instances(), info, state.sessions.Events)
+			}
 			if canceled := bootPassCanceled(ctx, err); canceled != nil {
 				return canceled
 			}
@@ -162,12 +165,19 @@ func resumeBootSessionsAndEnableWakes(
 	if recoverChildWakes != nil {
 		childWakeRecovery <- recoverChildWakes
 	}
+	if manager, ok := state.sessions.(*session.Manager); ok {
+		manager.RecoverDeliveryChecks()
+	}
 	// The deferred queue continues after a failed step. Only a successful resume enables wakes.
 	if state.browser != nil {
 		state.browser.sessionRecovery.Store(blocked)
 	}
 	enableCredentialWakes(state, blocked)
-	return nil
+	state.enableApprovalWakes()
+	if err := state.recoverActRuns(ctx); err != nil {
+		state.logger.WarnContext(ctx, "Instance maintenance will retry unresolved Act runs", "error", err)
+	}
+	return ctx.Err()
 }
 
 func resumeBootInterruptedSessions(

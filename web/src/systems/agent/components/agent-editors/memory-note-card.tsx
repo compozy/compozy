@@ -2,7 +2,7 @@ import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent_editors";
 import { useLocale } from "@compozy/i18n/react";
 /** One note as a sheet of paper on the board, its inline editor, and the composer for a new one. */
-import { CalendarClock, Gavel, NotebookPen, Pencil, Trash2, UserRound } from "@compozy/ui/icons";
+import { CalendarClock, UserRound } from "@compozy/ui/icons";
 import { useState, type CSSProperties, type ReactNode } from "react";
 
 import {
@@ -18,6 +18,7 @@ import {
 
 import {
   formatMemoryDate,
+  isLearnedNote,
   isMemoryRule,
   localDate,
   memoryNoteExpired,
@@ -27,6 +28,8 @@ import {
 import { agentEditorMark } from "../../lib/agent-editor-mark";
 import { agentScopeLabel } from "../../lib/agent-instance";
 import type { AgentPayload } from "../../types";
+import type { MemoryEditorModel } from "../../hooks/use-memory-editor";
+import { MemorySourceLink, NoteActions, NoteDeleteDialog } from "./memory-entry-actions";
 import { AgentMark } from "../agent-mark";
 import { InlineCodeText } from "../inline-code-text";
 
@@ -62,18 +65,24 @@ function Source({
 
   return (
     <span className="flex min-w-0 flex-1 items-center gap-1.5 text-eyebrow text-muted-foreground">
-      {note.learnedIn ? (
+      {isLearnedNote(note) ? (
         <AgentMark {...agentEditorMark(agent)} quietIdle size={18} />
       ) : (
         <UserRound aria-hidden="true" className="size-3.5 shrink-0" />
       )}
       <span className="min-w-0 truncate">
-        {note.learnedIn
-          ? m.agent_editors_learned_in_scope_label(
-              { scope_label: String(scopeLabel(note.learnedIn)) },
-              { locale }
-            )
-          : m.agent_editors_you_wrote_this({}, { locale })}
+        {note.entry?.learned ? (
+          <Pill tone="info" size="xs">
+            {m.agent_editors_learned({}, { locale })}
+          </Pill>
+        ) : isLearnedNote(note) && note.learnedIn ? (
+          m.agent_editors_learned_in_scope_label(
+            { scope_label: String(scopeLabel(note.learnedIn)) },
+            { locale }
+          )
+        ) : (
+          m.agent_editors_you_wrote_this({}, { locale })
+        )}
         {note.date ? ` · ${formatMemoryDate(note.date, today)}` : ""}
       </span>
     </span>
@@ -108,6 +117,8 @@ export function NoteComposer({
   initial = "",
   initialKind = "note",
   chooseKind = false,
+  saving = false,
+  keepDate = false,
   action,
   onCancel,
   onDone,
@@ -116,6 +127,8 @@ export function NoteComposer({
   initialKind?: MemoryKind;
   /** Offer Note or Rule; an entry being edited keeps its kind. */
   chooseKind?: boolean;
+  saving?: boolean;
+  keepDate?: boolean;
   action: string;
   onCancel: () => void;
   onDone: (text: string, until?: string, kind?: MemoryKind) => void;
@@ -127,7 +140,7 @@ export function NoteComposer({
   const rule = kind === "rule";
   const [until, setUntil] = useState<Date | null>(null);
   const over = text.length > MAX_NOTE;
-  const ready = text.trim() !== "" && !over;
+  const ready = !saving && text.trim() !== "" && !over;
   const done = () => onDone(text.trim(), !rule && until ? localDate(until) : undefined, kind);
   return (
     <div className="flex flex-col gap-3">
@@ -161,7 +174,7 @@ export function NoteComposer({
         value={text}
       />
       <div className="flex flex-wrap items-center gap-2">
-        {rule ? null : (
+        {rule || keepDate ? null : (
           <div className="w-44">
             <DateTimePicker
               clearLabel={m.agent_editors_keep_it_forever({}, { locale })}
@@ -199,11 +212,12 @@ function tiltOf(id: string) {
 }
 
 /** Yours and learned read as two pads of paper; the same pair the memory meter names. */
-function paper(note: Pick<MemoryNote, "learnedIn">, tilt: number) {
+function paper(note: Pick<MemoryNote, "learnedIn" | "entry">, tilt: number) {
   return {
-    "--note-paper": note.learnedIn
-      ? "color-mix(in srgb, var(--color-fg) 7%, var(--color-card))"
-      : "color-mix(in srgb, var(--color-info) 20%, var(--color-card))",
+    "--note-paper":
+      (note.entry?.learned ?? note.learnedIn)
+        ? "color-mix(in srgb, var(--color-fg) 7%, var(--color-card))"
+        : "color-mix(in srgb, var(--color-info) 20%, var(--color-card))",
     "--note-tilt": `${tilt}deg`,
     backgroundColor: "var(--note-paper)",
   } as CSSProperties;
@@ -217,7 +231,7 @@ export function NoteSheet({
   className,
   children,
 }: {
-  note?: Pick<MemoryNote, "learnedIn">;
+  note?: Pick<MemoryNote, "learnedIn" | "entry">;
   tilt?: number;
   faded?: boolean;
   className?: string;
@@ -275,63 +289,17 @@ function NoteMarks({ rule, pending }: { rule: boolean; pending: boolean }) {
   );
 }
 
-/** The hover actions of one card: switch kind, edit, remove. */
-function NoteActions({
-  rule,
-  onEdit,
-  onKind,
-  onRemove,
-}: {
-  rule: boolean;
-  onEdit: () => void;
-  onKind: () => void;
-  onRemove: () => void;
-}) {
-  const locale = useLocale();
-
-  const name = rule ? "rule" : "note";
-  const kindLabel = rule
-    ? m.agent_editors_make_it_a_note({}, { locale })
-    : m.agent_editors_make_it_a_rule({}, { locale });
-  return (
-    <div
-      className="absolute top-2 right-2 flex gap-0.5 rounded-sm opacity-0 transition-opacity duration-base group-hover/note:opacity-100 group-focus-within/note:opacity-100 motion-reduce:transition-none [@media(hover:none)]:opacity-100"
-      style={{ backgroundColor: "var(--note-paper)" }}
-    >
-      <Button
-        aria-label={kindLabel}
-        onClick={onKind}
-        size="icon-xs"
-        title={kindLabel}
-        type="button"
-        variant="quiet"
-      >
-        {rule ? <NotebookPen aria-hidden="true" /> : <Gavel aria-hidden="true" />}
-      </Button>
-      <Button
-        aria-label={m.agent_editors_edit_name({ name }, { locale })}
-        onClick={onEdit}
-        size="icon-xs"
-        type="button"
-        variant="quiet"
-      >
-        <Pencil aria-hidden="true" />
-      </Button>
-      <Button
-        aria-label={m.agent_editors_remove_name({ name }, { locale })}
-        onClick={onRemove}
-        size="icon-xs"
-        type="button"
-        variant="quiet"
-      >
-        <Trash2 aria-hidden="true" />
-      </Button>
-    </div>
-  );
+function noteActionState(note: MemoryNote, model: MemoryEditorModel) {
+  const { controls, document } = model;
+  const direct = Boolean(note.entry?.learned || controls.archived);
+  const disabled =
+    direct && (!note.entry || controls.savingEntry || document.changes > 0 || document.saving);
+  return { direct, disabled };
 }
 
 export function NoteCard({
   agent,
+  model,
   note,
   today,
   pending,
@@ -343,6 +311,7 @@ export function NoteCard({
   agent: AgentPayload;
   note: MemoryNote;
   today: string;
+  model: MemoryEditorModel;
   /** Notes keep the id they were learned under; the page shows its name. */
   scopeLabel?: (scope: string) => string;
   /** Added or changed here and not saved yet. */
@@ -355,6 +324,9 @@ export function NoteCard({
   const locale = useLocale();
 
   const [editing, setEditing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const { controls } = model;
+  const { direct, disabled } = noteActionState(note, model);
   const expired = memoryNoteExpired(note, today);
   const rule = isMemoryRule(note);
   return (
@@ -362,11 +334,21 @@ export function NoteCard({
       <NoteSheet faded={expired && !editing} note={note} tilt={editing ? 0 : tiltOf(note.id)}>
         {editing ? (
           <NoteComposer
-            action={m.agent_editors_done({}, { locale })}
+            action={
+              direct ? m.agent_editors_save({}, { locale }) : m.agent_editors_done({}, { locale })
+            }
+            keepDate={direct}
+            saving={disabled}
             initial={note.text}
             initialKind={rule ? "rule" : "note"}
             onCancel={() => setEditing(false)}
             onDone={text => {
+              if (direct && note.entry) {
+                void controls.saveEntry(note.entry.entry_digest, text).then(saved => {
+                  if (saved) setEditing(false);
+                });
+                return;
+              }
               onEdit(text);
               setEditing(false);
             }}
@@ -375,6 +357,9 @@ export function NoteCard({
           <>
             <NoteText expired={expired} text={note.text} />
             <div className="mt-auto flex flex-col gap-1.5 pt-1">
+              {note.entry?.learned ? (
+                <MemorySourceLink name={agent.name} entry={note.entry} controls={controls} />
+              ) : null}
               <Forgets note={note} today={today} />
               <div className="flex min-h-6 items-center gap-1 pr-3">
                 <Source
@@ -389,12 +374,23 @@ export function NoteCard({
             <NoteActions
               onEdit={() => setEditing(true)}
               onKind={onKind}
-              onRemove={onRemove}
+              archived={controls.archived}
+              direct={direct}
+              disabled={disabled}
+              onRemove={direct ? () => setDeleting(true) : onRemove}
               rule={rule}
             />
           </>
         )}
       </NoteSheet>
+      {deleting && note.entry ? (
+        <NoteDeleteDialog
+          entry={note.entry}
+          text={note.text}
+          controls={controls}
+          onOpenChange={setDeleting}
+        />
+      ) : null}
     </li>
   );
 }

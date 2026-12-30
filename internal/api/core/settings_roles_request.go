@@ -28,13 +28,13 @@ func parseUpdateSettingsRolesRequest(c *gin.Context) (settingspkg.SectionUpdateR
 	if err != nil {
 		return settingspkg.SectionUpdateRequest{}, err
 	}
-	config, err := rolesConfigFromPayload(body.Config)
-	if err != nil {
-		return settingspkg.SectionUpdateRequest{}, err
-	}
 	return settingspkg.SectionUpdateRequest{
 		SectionRequest:   req,
 		ExpectedRevision: strings.TrimSpace(body.ExpectedRevision),
-		Roles:            &config,
+		Roles: &settingspkg.RolesUpdate{
+			AutoTitle:    roleConfigFromSettingsPayload(body.Config.AutoTitle),
+			ActionReview: backgroundRoleFromPayload(body.Config.ActionReview),
+			Background:   backgroundRoleFromPayload(body.Config.Background),
+		},
 	}, nil
 }
