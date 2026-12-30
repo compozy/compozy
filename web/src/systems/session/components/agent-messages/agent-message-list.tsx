@@ -2,7 +2,7 @@ import type { ThreadMessage } from "@assistant-ui/react";
 import * as mt from "@compozy/i18n/messages/transcript";
 import * as m from "@compozy/i18n/messages/transcript_messages";
 import { useLocale } from "@compozy/i18n/react";
-import { Fragment, type ReactNode } from "react";
+import { Fragment, memo, type ReactNode } from "react";
 
 import { Button } from "@compozy/ui";
 
@@ -32,9 +32,31 @@ import { buildAgentMessageDrawerRows, type AgentMessageDrawerRow } from "./agent
 import { useAgentMessageList } from "./hooks/use-agent-message-list";
 import { useAgentMessageSelf } from "./hooks/use-agent-message-peer";
 
+const EMPTY_MESSAGES: readonly AgentMessageSourceMessage[] = [];
+const sourceListByMap = new WeakMap<
+  ReadonlyMap<string, AgentMessageSourceMessage>,
+  readonly AgentMessageSourceMessage[]
+>();
+
+function sourceListForMap(
+  map: ReadonlyMap<string, AgentMessageSourceMessage>
+): readonly AgentMessageSourceMessage[] {
+  const cached = sourceListByMap.get(map);
+  if (cached) return cached;
+  const list = Array.from(map.values());
+  sourceListByMap.set(map, list);
+  return list;
+}
+
 export interface AgentMessageListProps {
   index: AgentMessageIndex;
-  messages: readonly ThreadMessage[];
+  /**
+   * Stable map of only the messages referenced by `index` (produced by `agentMessageSourcesById`).
+   * Preferred over `messages` so unrelated live prose deltas never re-render the list.
+   */
+  sourcesById?: ReadonlyMap<string, AgentMessageSourceMessage>;
+  /** Fallback message array when `sourcesById` is not supplied (stories and standalone tests). */
+  messages?: readonly ThreadMessage[];
   /** The agent name of this session. */
   agentName: string;
   target: MessagesDrawerTarget;
@@ -128,6 +150,8 @@ function AgentMessageVirtualRow({
         .plainText
     : "";
 
+  const revealForFind = target.itemKey === row.item.key && (target.needles?.length ?? 0) > 0;
+
   return (
     <div ref={measureVirtualElement} data-index={rowIndex} className="w-full">
       <AgentMessageBubble
@@ -138,6 +162,7 @@ function AgentMessageVirtualRow({
         quotePreview={quotePreview}
         continues={row.continues}
         rung={target.itemKey === row.item.key && target.ring}
+        revealForFind={revealForFind}
         onTarget={onTarget}
         onOpen={onOpen}
       />
@@ -149,8 +174,9 @@ function AgentMessageVirtualRow({
  * Virtualized chronological conversation inside the messages drawer: sticky moments from the main
  * conversation, neutral agent message bubbles, older-history loading, find highlights and follow.
  */
-export function AgentMessageList({
+export const AgentMessageList = memo(function AgentMessageList({
   index,
+  sourcesById,
   messages,
   agentName,
   target,
@@ -164,9 +190,10 @@ export function AgentMessageList({
 
   const showOlder = older.available || older.loading || older.error !== null;
   const rows = buildAgentMessageDrawerRows(index, showOlder);
-  const messagesById = indexMessagesById(messages);
-  const replyIndex = sessionMessageReplyIndex(messages);
-  const steerProvenance = steerProvenanceForMessages(messages, locale);
+  const sourceList = sourcesById ? sourceListForMap(sourcesById) : (messages ?? EMPTY_MESSAGES);
+  const messagesById = sourcesById ?? indexMessagesById(sourceList);
+  const replyIndex = sessionMessageReplyIndex(sourceList);
+  const steerProvenance = steerProvenanceForMessages(sourceList, locale);
 
   const {
     viewportRef,
@@ -233,4 +260,4 @@ export function AgentMessageList({
       </div>
     </div>
   );
-}
+});

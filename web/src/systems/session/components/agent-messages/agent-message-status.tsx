@@ -1,4 +1,3 @@
-import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_messages";
 import { useLocale } from "@compozy/i18n/react";
 import { CornerDownRight, Pause, Reply, Scissors } from "@compozy/ui/icons";
@@ -18,53 +17,17 @@ import {
   sessionPartyNoReply,
   type SessionMessageOpen,
 } from "@/systems/session/components/session-messages/session-message-party";
-import { SESSION_REPLY_OUTCOME_WORD } from "@/systems/session/components/session-messages/session-reply-outcome";
+import {
+  resolveSessionReplyBody,
+  SESSION_REPLY_OUTCOME_WORD,
+} from "@/systems/session/components/session-messages/session-reply-outcome";
 import type { AgentMessageContent } from "@/systems/session/lib/agent-message-content";
 import type { AgentMessageItem } from "@/systems/session/lib/agent-message-types";
 import type { SessionReplyOutcome } from "@/systems/session/lib/session-message-payload";
 
 import type { AgentMessagePeerView } from "./hooks/use-agent-message-peer";
 
-type ResolvedReplyBody =
-  | { kind: "fixed"; text: string }
-  | { kind: "failed"; text: string }
-  | { kind: "markdown"; text: string };
-
 type DeliveryChipKind = "interim" | "held" | "steered" | "interrupted" | "superseded";
-
-function resolveReplyBody(
-  outcome: SessionReplyOutcome,
-  text: string,
-  locale: Locale
-): ResolvedReplyBody {
-  if (outcome === "dropped") {
-    return {
-      kind: "fixed",
-      text: m.transcript_messages_the_message_was_removed_from_the_queue_before({}, { locale }),
-    };
-  }
-  if (outcome === "expired") {
-    return {
-      kind: "fixed",
-      text: m.transcript_messages_no_reply_arrived_in_time_the_message_may({}, { locale }),
-    };
-  }
-  if (outcome === "unknown") {
-    return {
-      kind: "fixed",
-      text:
-        text.trim() ||
-        m.transcript_messages_the_message_may_not_have_been_delivered_check({}, { locale }),
-    };
-  }
-  if (text.trim() === "") {
-    return { kind: "fixed", text: m.transcript_messages_no_reply_text({}, { locale }) };
-  }
-  if (outcome === "failed") {
-    return { kind: "failed", text };
-  }
-  return { kind: "markdown", text };
-}
 
 function resolveReplyOutcome(
   item: AgentMessageItem,
@@ -226,14 +189,43 @@ function AgentMessageReplyBody({
   content: AgentMessageContent;
 }) {
   const locale = useLocale();
-  const resolved = resolveReplyBody(resolveReplyOutcome(item, content), content.text, locale);
+  const outcome = resolveReplyOutcome(item, content);
+  const resolved = resolveSessionReplyBody(outcome, content.text, locale);
   if (resolved.kind === "fixed") {
     return <p className="whitespace-pre-wrap text-subtle">{resolved.text}</p>;
   }
-  if (resolved.kind === "failed") {
+  if (outcome === "failed") {
     return <p className="whitespace-pre-wrap text-destructive">{resolved.text}</p>;
   }
   return <MessageMarkdown content={resolved.text} compact />;
+}
+
+function AgentMessageFailedSentBody({ content }: { content: AgentMessageContent }) {
+  const locale = useLocale();
+  const errorText = content.error?.trim() ?? "";
+  const attemptedText =
+    content.text.trim() !== "" && content.text.trim() !== errorText ? content.text : "";
+  if (!errorText && !attemptedText) return null;
+  return (
+    <div className="flex flex-col gap-1.5">
+      {errorText ? (
+        <p className="whitespace-pre-wrap text-destructive" data-testid="agent-message-error">
+          {errorText}
+        </p>
+      ) : null}
+      {attemptedText ? (
+        <div
+          data-testid="agent-message-unsent-body"
+          className={cn("text-subtle", errorText && "border-t border-line-soft pt-1.5")}
+        >
+          <p className="mb-0.5 text-transcript-caption text-faint">
+            {m.transcript_messages_message_not_sent({}, { locale })}
+          </p>
+          <MessageMarkdown content={attemptedText} compact authored />
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 function AgentMessageSentBody({
@@ -244,12 +236,7 @@ function AgentMessageSentBody({
   content: AgentMessageContent;
 }) {
   if (item.send === "failed") {
-    const errorText = content.error ?? content.text;
-    return errorText ? (
-      <p className="whitespace-pre-wrap text-destructive" data-testid="agent-message-error">
-        {errorText}
-      </p>
-    ) : null;
+    return <AgentMessageFailedSentBody content={content} />;
   }
   return content.text ? <MessageMarkdown content={content.text} compact authored /> : null;
 }
