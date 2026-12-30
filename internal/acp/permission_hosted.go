@@ -131,16 +131,23 @@ func claudeHostedToolCall(request acpsdk.RequestPermissionRequest) (hostedToolCa
 		return hostedToolCall{}, false
 	}
 	server, ok := claude["mcpServer"].(map[string]any)
-	if !ok || stringMapValue(server, "name") != toolmeta.HostedServerName ||
-		stringMapValue(server, "source") != claudeDynamicMCPSource {
+	if !ok {
 		return hostedToolCall{}, false
 	}
-	toolID, ok := strings.CutPrefix(stringMapValue(claude, "toolName"), "mcp__"+toolmeta.HostedServerName+"__")
-	if !ok || strings.TrimSpace(toolID) == "" {
+	toolID, ok := claudeHostedToolID(stringMapValue(server, "name"), stringMapValue(server, "source"), stringMapValue(claude, "toolName"))
+	if !ok {
 		return hostedToolCall{}, false
 	}
 	raw, _ := request.ToolCall.RawInput.Value()
 	return newHostedToolCall(toolID, raw)
+}
+
+func claudeHostedToolID(server, source, name string) (string, bool) {
+	if server != toolmeta.HostedServerName || source != claudeDynamicMCPSource {
+		return "", false
+	}
+	id, ok := strings.CutPrefix(name, "mcp__"+toolmeta.HostedServerName+"__")
+	return id, ok && strings.TrimSpace(id) != ""
 }
 
 func codexHostedToolCall(rawInput json.RawMessage) (hostedToolCall, bool) {

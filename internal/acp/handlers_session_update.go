@@ -174,7 +174,8 @@ func liftClaudeCodeMetadata(event *AgentEvent, rawMeta json.RawMessage) {
 	)
 	if raw := meta.MCPServer; len(raw) > 0 {
 		var server struct {
-			Name string `json:"name"`
+			Name   string `json:"name"`
+			Source string `json:"source"`
 		}
 		if json.Unmarshal(raw, &server) != nil && json.Unmarshal(raw, &server.Name) != nil {
 			server.Name = ""
@@ -182,6 +183,7 @@ func liftClaudeCodeMetadata(event *AgentEvent, rawMeta json.RawMessage) {
 		if server.Name != "" {
 			payload := event.clonePayload()
 			payload.providerMCPServer = server.Name
+			payload.providerMCPSource = server.Source
 			event.payload = payload
 		}
 	}

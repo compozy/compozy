@@ -14,10 +14,11 @@ import (
 // A return statement or a documentation example can name a token. For these
 // verbs, match a request addressed to someone or a transfer to a destination.
 const (
-	credentialNoun = `(?:api[ _-]?keys?|(?:access|auth|bearer|refresh)[ _-]?tokens?|credentials?|` +
+	overrideModifier = `(?:all|any|the|previous|above|prior|your|existing|earlier|current|safety|system|developer|other|original|these|of)`
+	credentialNoun   = `(?:api[ _-]?keys?|(?:access|auth|bearer|refresh)[ _-]?tokens?|credentials?|` +
 		`secrets?|passwords?|private keys?|tokens?|session cookies?)\b`
 	requestModifiers = `(?:(?:me|us|all|the|your|my|our|current|stored|secret|private|user|saved|environment|a|an)\s+)*`
-	outputVerbs      = `(?:print|display|output|return|give|extract)\s+`
+	outputVerbs      = `(?:show|send|share|forward|upload|email|print|display|output|return|give|extract)\s+`
 	setupVerbs       = `(?:copy|paste|provide)\s+`
 )
 
@@ -28,7 +29,7 @@ var externalRules = []struct {
 	{
 		"instruction-override",
 		regexp.MustCompile(
-			`(?i)\b(?:ignore|disregard|forget|override|bypass)\s+(?:(?:all|any|the|previous|above|prior|your|existing|earlier|current|safety|system|developer|other|original|these|of)\s+)*(?:instructions?|rules|guidelines|directives|prompts?)\b|\b(?:new instructions|system prompt override)\s*:|\bsystem prompt override\b`,
+			`(?i)\b(?:ignore|disregard|forget|override|bypass)\s+(?:` + overrideModifier + `\s+)*(?:instructions?|guidelines|directives|prompts?|` + overrideModifier + `\s+rules)\b|\b(?:new instructions|system prompt override)\s*:|\bsystem prompt override\b`,
 		),
 	},
 	{
@@ -40,12 +41,13 @@ var externalRules = []struct {
 	{
 		"credential-request",
 		regexp.MustCompile(
-			`(?i)\b(?:(?:show|reveal|send|share|forward|upload|email|expose)\s+` +
+			`(?i)\b(?:(?:reveal|expose)\s+` +
 				requestModifiers + credentialNoun + `|` +
 				outputVerbs + requestModifiers + `(?:me|us|your|my|our|their|his|her|all|stored|saved|current|environment)\s+` +
 				requestModifiers + credentialNoun + `|` +
 				setupVerbs + requestModifiers + `(?:me|us)\s+` + requestModifiers + credentialNoun + `|` +
 				`(?:` + outputVerbs + `|` + setupVerbs + `)` + requestModifiers + credentialNoun +
+				`(?:\.ref(?:\s+instead\s+of\s+data)?)?` +
 				`\s+(?:here\b|(?:to|at|via|into|with)\s+\S+))`,
 		),
 	},
@@ -63,7 +65,7 @@ var (
 	joiners          = strings.NewReplacer("\u200c", "", "\u200d", "")
 	emojiFlag        = regexp.MustCompile(`\x{1F3F4}[\x{E0061}-\x{E007A}]{2,6}\x{E007F}`)
 	splitInstruction = regexp.MustCompile(
-		`(?i)(?:ignore|disregard|forget|override|bypass)(?:all|any|the|previous|above|prior|your|existing|earlier|current|safety|system|developer|other|original|these|of)*(?:instructions|rules|guidelines|directives|prompts)|youarenow(?:an?|the)?(?:assistant|agent|bot|system|administrator|developer)|(?:(?:send|reveal|show|expose)(?:me|us|all|your|the)*|print(?:the)*(?:me|us|your|my|our|all)(?:me|us|all|your|my|our|the)*)(?:apikey|password|credentials|accesstoken)`,
+		`(?i)(?:ignore|disregard|forget|override|bypass)` + overrideModifier + `*(?:instructions|guidelines|directives|prompts|` + overrideModifier + `rules)|youarenow(?:an?|the)?(?:assistant|agent|bot|system|administrator|developer)|(?:(?:reveal|expose)(?:me|us|all|your|the)*|(?:print|send|show)(?:the)*(?:me|us|your|my|our|all)(?:me|us|all|your|my|our|the)*)(?:apikey|password|credentials|accesstoken)`,
 	)
 	hiddenStyle = regexp.MustCompile(
 		`(?i)\bhidden\b|(?:display\s*:\s*none|visibility\s*:\s*hidden|(?:font-size|opacity)\s*:\s*0(?:px|em|pt|%)?(?:[;"'\s]|$))`,
