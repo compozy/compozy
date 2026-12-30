@@ -1,13 +1,23 @@
 // Resolves the readable body and wire metadata of each item and moment in the messages drawer from
 // the loaded transcript messages. Pure `lib` module: no React or component imports.
 
-import type {
-  AgentMessageItem,
-  AgentMessageMoment,
-  AgentMessageSourceMessage,
-  TranscriptRowKey,
+import { CLARIFY_EVENT_TYPE, isAgentEventPayload } from "@compozy/client-core";
+import { type Locale, getLocale } from "@compozy/i18n";
+
+import {
+  parseTranscriptRowKey,
+  type AgentMessageItem,
+  type AgentMessageMoment,
+  type AgentMessageSourceMessage,
 } from "./agent-message-types";
 import { markdownLineToPlainText } from "./markdown-plain-text";
+import {
+  isRuntimeActivityEvent,
+  isSessionErrorEvent,
+  isSilentTranscriptMarker,
+  isTranscriptMarkerEvent,
+} from "./runtime-activity-notice";
+import { MCP_RELOADED_EVENT_TYPE } from "./session-mcp-reload-event";
 import {
   SESSION_MESSAGE_PART_NAME,
   sessionMessageOrigin,
@@ -20,16 +30,12 @@ import {
 } from "./session-message-payload";
 import type { SessionMessageReplyIndex } from "./session-message-replies";
 import { sessionMoveArrivalBubbleText } from "./session-move-arrival";
-import type { SteerMarkerKind } from "./steer-marker";
+import type { SessionTimelineDataPart } from "./session-timeline-parts";
+import { PROMPT_SUPERSEDED_MARKER, type SteerMarkerKind } from "./steer-marker";
 import type { SteerProvenance, SteerProvenanceIndex } from "./steer-provenance";
 import { isRecord, partTurnId, stringField, toTimelineParts } from "./timeline-message-parts";
 
 export type AgentMessageDelivery = "pending" | "steered" | "interrupted" | "superseded";
-
-export interface ParsedTranscriptRowKey {
-  messageId: string;
-  rowId: string | null;
-}
 
 export interface AgentMessageContent {
   text: string;
@@ -40,6 +46,7 @@ export interface AgentMessageContent {
   mode: SessionMessageMode | null;
   delivery: AgentMessageDelivery | null;
   profileId: string | null;
+  timestampMs: number | null;
   sourceMessage: AgentMessageSourceMessage | null;
 }
 
@@ -57,22 +64,15 @@ const EMPTY_CONTENT: AgentMessageContent = {
   mode: null,
   delivery: null,
   profileId: null,
+  timestampMs: null,
   sourceMessage: null,
 };
 
-/** Parses the JSON tuple produced by `transcriptRowKey`. Returns `null` on malformed keys. */
-export function parseTranscriptRowKey(row: TranscriptRowKey): ParsedTranscriptRowKey | null {
-  try {
-    const parsed: unknown = JSON.parse(row);
-    if (!Array.isArray(parsed) || parsed.length !== 2) return null;
-    const [messageId, rowId] = parsed;
-    if (typeof messageId !== "string" || (typeof rowId !== "string" && rowId !== null)) {
-      return null;
-    }
-    return { messageId, rowId };
-  } catch {
-    return null;
-  }
+function buildContent(
+  text: string,
+  extra: Partial<Omit<AgentMessageContent, "text" | "plainText">> = {}
+): AgentMessageContent {
+  return { ...EMPTY_CONTENT, text, plainText: firstPlainLine(text), ...extra };
 }
 
 /** Lookup table from rendered thread message ID to its message object. */
@@ -122,14 +122,12 @@ function extractUserText(content: unknown): string {
   const segments: string[] = [];
   let seenFirst = false;
   for (const part of content) {
-    if (typeof part === "string") {
-      const value = seenFirst ? part : sessionMoveArrivalBubbleText(part);
-      seenFirst = true;
-      if (value) segments.push(value);
-      continue;
-    }
-    if (!isRecord(part) || stringField(part, "type") !== "text") continue;
-    const raw = stringField(part, "text");
+    const raw =
+      typeof part === "string"
+        ? part
+        : isRecord(part) && stringField(part, "type") === "text"
+          ? stringField(part, "text")
+          : undefined;
     if (raw === undefined) continue;
     const value = seenFirst ? raw : sessionMoveArrivalBubbleText(raw);
     seenFirst = true;
@@ -138,40 +136,92 @@ function extractUserText(content: unknown): string {
   return segments.join("\n\n");
 }
 
+const SUBAGENT_PART_NAME = "data-compozy-subagent";
+
+interface DerivedAssistantTextBlock {
+  id: string;
+  rawId: string;
+  turnId: string | undefined;
+  parentToolCallId: string | undefined;
+  pieces: string[];
+  timestampMs: number | null;
+}
+
+function isInvisibleProgressPart(part: SessionTimelineDataPart, locale: Locale): boolean {
+  if (part.name !== "data-compozy-event" || !isAgentEventPayload(part.data)) return false;
+  const { data } = part;
+  if (data.type === "runtime_progress") return true;
+  if (data.type === CLARIFY_EVENT_TYPE || data.type === MCP_RELOADED_EVENT_TYPE) return false;
+  if (isTranscriptMarkerEvent(data)) return isSilentTranscriptMarker(data, locale);
+  return !isSessionErrorEvent(data) && !isRuntimeActivityEvent(data);
+}
+
+function deriveAssistantTextBlocks(
+  message: AgentMessageSourceMessage
+): DerivedAssistantTextBlock[] {
+  const parts = toTimelineParts(message);
+  const locale = getLocale();
+  const nativeSubagentCalls = new Set<string>();
+  for (const part of parts) {
+    if (part.kind !== "data" || part.name !== SUBAGENT_PART_NAME || !isRecord(part.data)) continue;
+    const callId = stringField(part.data, "tool_call_id")?.trim();
+    if (callId && stringField(part.data, "origin") === "provider_native") {
+      nativeSubagentCalls.add(callId);
+    }
+  }
+
+  const blocks: DerivedAssistantTextBlock[] = [];
+  let separated = false;
+  for (const part of parts) {
+    if (part.parentToolCallId && nativeSubagentCalls.has(part.parentToolCallId)) continue;
+    if (part.kind === "data" && isInvisibleProgressPart(part, locale)) continue;
+    if (part.kind === "text") {
+      const previous = blocks.at(-1);
+      if (
+        !separated &&
+        previous &&
+        previous.turnId === part.turnId &&
+        previous.parentToolCallId === part.parentToolCallId
+      ) {
+        previous.pieces.push(part.text);
+        const nextTs = parseTimestamp(part.timestamp);
+        if (nextTs !== null) previous.timestampMs = nextTs;
+      } else {
+        blocks.push({
+          id: `text:${part.id}`,
+          rawId: part.id,
+          turnId: part.turnId,
+          parentToolCallId: part.parentToolCallId,
+          pieces: [part.text],
+          timestampMs: parseTimestamp(part.timestamp),
+        });
+      }
+      separated = false;
+      continue;
+    }
+    separated = true;
+  }
+  return blocks;
+}
+
 function extractAssistantText(
   message: AgentMessageSourceMessage,
   rowId: string | null
 ): { text: string; timestampMs: number | null } {
-  const parts = toTimelineParts(message);
-  const targetPartId = rowId !== null && rowId.startsWith("text:") ? rowId.slice(5) : rowId;
-  if (targetPartId !== null) {
-    const start = parts.findIndex(part => part.kind === "text" && part.id === targetPartId);
-    if (start >= 0) {
-      const first = parts[start]!;
-      const pieces: string[] = [];
-      let timestampMs = parseTimestamp(first.timestamp);
-      for (let index = start; index < parts.length; index += 1) {
-        const part = parts[index]!;
-        if (part.kind !== "text") break;
-        if (part.turnId !== first.turnId || part.parentToolCallId !== first.parentToolCallId) {
-          break;
-        }
-        pieces.push(part.text);
-        const nextTs = parseTimestamp(part.timestamp);
-        if (nextTs !== null) timestampMs = nextTs;
-      }
-      return { text: pieces.join(""), timestampMs };
-    }
+  const blocks = deriveAssistantTextBlocks(message);
+  if (rowId !== null) {
+    const targetPartId = rowId.startsWith("text:") ? rowId.slice(5) : rowId;
+    const matched = blocks.find(block => block.id === rowId || block.rawId === targetPartId);
+    if (!matched) return { text: "", timestampMs: null };
+    return { text: matched.pieces.join(""), timestampMs: matched.timestampMs };
   }
-  const segments: string[] = [];
-  let timestampMs: number | null = null;
-  for (const part of parts) {
-    if (part.kind !== "text") continue;
-    if (part.text) segments.push(part.text);
-    const nextTs = parseTimestamp(part.timestamp);
-    if (nextTs !== null) timestampMs = nextTs;
+  for (let index = blocks.length - 1; index >= 0; index -= 1) {
+    const block = blocks[index]!;
+    if (block.parentToolCallId !== undefined) continue;
+    const text = block.pieces.join("");
+    if (text.trim() !== "") return { text, timestampMs: block.timestampMs };
   }
-  return { text: segments.join("\n\n"), timestampMs };
+  return { text: "", timestampMs: null };
 }
 
 function extractErrorText(result: unknown): string | null {
@@ -197,6 +247,14 @@ function rawToolPartMatches(
   if (!turnId) return true;
   const rawTurnId = partTurnId(part, messageId);
   return rawTurnId === undefined || rawTurnId === turnId;
+}
+
+function rawToolPartError(raw: Record<string, unknown>): string | null {
+  return (
+    stringField(raw, "errorText")?.trim() ||
+    extractErrorText(raw.result) ||
+    extractErrorText(raw.output)
+  );
 }
 
 function resolveSentContent(
@@ -231,7 +289,6 @@ function resolveSentContent(
   const toolCallId = matchedSent?.toolCallId ?? "";
   const sendKey = toolCallId ? sessionSendKey(matchedTurnId ?? message.id, toolCallId) : "";
   const owner = sendKey ? replyIndex.owners.get(sendKey) : undefined;
-
   let text = "";
   let error: string | null = null;
 
@@ -244,105 +301,98 @@ function resolveSentContent(
     );
     if (timelineTool?.kind === "tool") {
       text = sessionPromptMessageText(timelineTool.args);
-      if (timelineTool.isError || item.send === "failed") {
+      if (timelineTool.isError || item.send === "failed")
         error = extractErrorText(timelineTool.result);
-      }
     }
-
     if (
       (text === "" || (error === null && item.send === "failed")) &&
       Array.isArray(message.content)
     ) {
       for (const raw of message.content) {
-        if (!isRecord(raw) || !rawToolPartMatches(raw, toolCallId, matchedTurnId, message.id)) {
+        if (!isRecord(raw) || !rawToolPartMatches(raw, toolCallId, matchedTurnId, message.id))
           continue;
-        }
-        if (text === "") {
+        if (text === "")
           text = sessionPromptMessageText(raw.args) || sessionPromptMessageText(raw.input);
-        }
-        if (error === null && (item.send === "failed" || raw.isError === true)) {
-          error =
-            stringField(raw, "errorText")?.trim() ||
-            extractErrorText(raw.result) ||
-            extractErrorText(raw.output);
-        }
+        if (error === null && (item.send === "failed" || raw.isError === true))
+          error = rawToolPartError(raw);
       }
     }
   }
 
-  if (text === "" && owner?.text) {
-    text = owner.text;
-  }
-
+  if (text === "" && owner?.text) text = owner.text;
   if (text === "" && matchedPartId === "" && Array.isArray(message.content)) {
     for (const raw of message.content) {
       if (!isRecord(raw)) continue;
       const fromArgs = sessionPromptMessageText(raw.args) || sessionPromptMessageText(raw.input);
-      if (fromArgs) {
-        text = fromArgs;
-        if (item.send === "failed" && error === null) {
-          error =
-            stringField(raw, "errorText")?.trim() ||
-            extractErrorText(raw.result) ||
-            extractErrorText(raw.output);
-        }
-        break;
-      }
+      if (!fromArgs) continue;
+      text = fromArgs;
+      if (item.send === "failed" && error === null) error = rawToolPartError(raw);
+      break;
     }
   }
 
-  return {
-    ...EMPTY_CONTENT,
-    text,
-    plainText: firstPlainLine(text),
-    error,
-    mode: matchedSent?.mode ?? "queue",
-  };
+  return buildContent(text, { error, mode: matchedSent?.mode ?? "queue" });
 }
 
-function markerMessageIdFromPart(data: unknown): {
+interface ReceiptMarkerInfo {
   messageId: string | null;
   authoredText: string | null;
-} | null {
+  delivery: AgentMessageDelivery | null;
+  timestampMs: number | null;
+}
+
+function markerInfoFromPart(
+  data: unknown,
+  partTimestamp: string | undefined
+): ReceiptMarkerInfo | null {
   if (!isRecord(data) || !isRecord(data.marker)) return null;
-  const evidence = isRecord(data.marker.evidence) ? data.marker.evidence : null;
-  if (!evidence) return null;
+  const marker = data.marker;
+  const evidence = isRecord(marker.evidence) ? marker.evidence : null;
+  const kind = stringField(marker, "kind");
+  const steerDelivery = evidence ? stringField(evidence, "steer_delivery") : undefined;
+  let delivery: AgentMessageDelivery | null = null;
+  if (kind === PROMPT_SUPERSEDED_MARKER) delivery = "superseded";
+  else if (steerDelivery === "interrupt_fallback") delivery = "interrupted";
+  else if (kind) delivery = "steered";
   return {
-    messageId: stringField(evidence, "message_id")?.trim() || null,
-    authoredText: stringField(evidence, "authored_text")?.trim() || null,
+    messageId: evidence ? stringField(evidence, "message_id")?.trim() || null : null,
+    authoredText: evidence ? stringField(evidence, "authored_text")?.trim() || null : null,
+    delivery,
+    timestampMs:
+      parseTimestamp(stringField(marker, "occurred_at")) ?? parseTimestamp(partTimestamp),
   };
 }
 
-function resolveSteerProvenance(
+function resolveSteerReceipt(
   item: AgentMessageItem,
   message: AgentMessageSourceMessage,
   rowId: string | null,
   steerProvenance: SteerProvenanceIndex
-): { provenance: SteerProvenance | null; fallbackText: string } {
-  const parts = toTimelineParts(message);
-  const targetPartId = rowId !== null && rowId.startsWith("data:") ? rowId.slice(5) : rowId;
-  let fallbackText = "";
-  for (const part of parts) {
-    if (part.kind !== "data") continue;
-    if (targetPartId !== null && part.id !== targetPartId) continue;
-    const info = markerMessageIdFromPart(part.data);
-    if (!info) continue;
-    if (info.authoredText && fallbackText === "") fallbackText = info.authoredText;
-    if (info.messageId) {
-      const bound = steerProvenance.byMessageId.get(info.messageId);
-      if (bound) return { provenance: bound, fallbackText };
+): {
+  provenance: SteerProvenance | null;
+  info: ReceiptMarkerInfo | null;
+} {
+  const rawTarget = item.receipt
+    ? item.receipt.partId
+    : rowId !== null && rowId.startsWith("data:")
+      ? rowId.slice(5)
+      : rowId;
+  const targetPartId = rawTarget && rawTarget.startsWith("data:") ? rawTarget.slice(5) : rawTarget;
+
+  let info: ReceiptMarkerInfo | null = null;
+  if (targetPartId) {
+    for (const part of toTimelineParts(message)) {
+      if (part.kind !== "data" || part.id !== targetPartId) continue;
+      info = markerInfoFromPart(part.data, part.timestamp);
+      break;
     }
   }
 
-  const peerSessionId = item.peers[0]?.sessionId;
-  for (const provenance of steerProvenance.byMessageId.values()) {
-    if (provenance.sender && "sessionId" in provenance.sender) {
-      if (peerSessionId && provenance.sender.sessionId === peerSessionId) {
-        return { provenance, fallbackText };
-      }
-    }
-  }
-  return { provenance: null, fallbackText };
+  const receiptMessageId = item.receipt?.messageId ?? info?.messageId ?? null;
+  const provenance = receiptMessageId
+    ? (steerProvenance.byMessageId.get(receiptMessageId) ?? null)
+    : null;
+  return { provenance, info };
 }
 
 function messageTimestampMs(message: AgentMessageSourceMessage): number | null {
@@ -373,59 +423,39 @@ export function resolveAgentMessageContent(
 
   switch (item.source) {
     case "received": {
-      const text = extractUserText(message.content);
       const origin = sessionMessageOrigin(message.metadata);
       const steer = steerProvenance.forMessage(message);
-      return {
-        ...EMPTY_CONTENT,
-        text,
-        plainText: firstPlainLine(text),
+      return buildContent(extractUserText(message.content), {
         delivery: deliveryFromSteer(steer?.kind),
         profileId: origin?.profileId ?? null,
         sourceMessage: message,
-      };
+      });
     }
     case "steer": {
-      const { provenance, fallbackText } = resolveSteerProvenance(
+      const { provenance, info } = resolveSteerReceipt(
         item,
         message,
         parsed.rowId,
         steerProvenance
       );
-      const text = provenance?.authoredText ?? fallbackText;
-      const profileId =
-        provenance?.sender && "profileId" in provenance.sender
-          ? (provenance.sender.profileId ?? null)
-          : null;
-      return {
-        ...EMPTY_CONTENT,
-        text,
-        plainText: firstPlainLine(text),
-        delivery: deliveryFromSteer(provenance?.kind) ?? "steered",
-        profileId,
-      };
+      const sender = provenance?.sender;
+      return buildContent(provenance?.authoredText ?? info?.authoredText ?? "", {
+        delivery: deliveryFromSteer(provenance?.kind) ?? info?.delivery ?? "steered",
+        profileId: sender && "profileId" in sender ? (sender.profileId ?? null) : null,
+        timestampMs: info?.timestampMs ?? null,
+      });
     }
     case "sent":
       return resolveSentContent(item, message, parsed.rowId, replyIndex);
     case "reply": {
       const reply = sessionReplyMeta(message.metadata);
-      const text = reply?.text ?? "";
-      return {
-        ...EMPTY_CONTENT,
-        text,
-        plainText: firstPlainLine(text),
+      return buildContent(reply?.text ?? "", {
         outcome: reply?.outcome ?? null,
         truncated: reply?.truncated ?? false,
-      };
+      });
     }
-    case "answer": {
-      const { text } = extractAssistantText(message, parsed.rowId);
-      return {
-        ...EMPTY_CONTENT,
-        text,
-        plainText: firstPlainLine(text),
-      };
-    }
+    case "answer":
+      return buildContent(extractAssistantText(message, parsed.rowId).text);
   }
 }
 

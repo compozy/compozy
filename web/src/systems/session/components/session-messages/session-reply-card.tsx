@@ -1,4 +1,3 @@
-import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_messages";
 import { useLocale } from "@compozy/i18n/react";
 import { Scissors } from "@compozy/ui/icons";
@@ -21,7 +20,11 @@ import {
   type SessionMessageOpen,
   type SessionMessageParty,
 } from "./session-message-party";
-import { SESSION_REPLY_OUTCOME_WORD } from "./session-reply-outcome";
+import {
+  resolveSessionReplyBody,
+  SESSION_REPLY_OUTCOME_WORD,
+  type SessionReplyBody,
+} from "./session-reply-outcome";
 
 // The outcome dot mirrors the subagent mapping: success · danger · faint.
 const OUTCOME_DOT: Record<SessionReplyOutcome, SubagentStatus> = {
@@ -32,20 +35,6 @@ const OUTCOME_DOT: Record<SessionReplyOutcome, SubagentStatus> = {
   expired: "canceled",
   unknown: "canceled",
 };
-
-const FIXED_BODY = (locale: Locale): Partial<Record<SessionReplyOutcome, string>> => ({
-  get dropped() {
-    return m.transcript_messages_the_message_was_removed_from_the_queue_before({}, { locale });
-  },
-  get expired() {
-    return m.transcript_messages_no_reply_arrived_in_time_the_message_may({}, { locale });
-  },
-  get unknown() {
-    return m.transcript_messages_the_message_may_not_have_been_delivered_check({}, { locale });
-  },
-});
-
-const getNoReplyText = m.transcript_messages_no_reply_text;
 
 export interface SessionReplyCardProps {
   target: SessionMessageParty;
@@ -58,16 +47,7 @@ export interface SessionReplyCardProps {
   onOpenTarget?: SessionMessageOpen;
 }
 
-type ReplyBody = { kind: "fixed"; text: string } | { kind: "answer"; text: string };
-
-function replyBody(outcome: SessionReplyOutcome, text: string, locale: Locale): ReplyBody {
-  const fixed = FIXED_BODY(locale)[outcome];
-  if (fixed) return { kind: "fixed", text: outcome === "unknown" ? text.trim() || fixed : fixed };
-  if (text.trim() === "") return { kind: "fixed", text: getNoReplyText({}, { locale }) };
-  return { kind: "answer", text };
-}
-
-function bodyTone(outcome: SessionReplyOutcome, body: ReplyBody): SessionMessageBodyTone {
+function bodyTone(outcome: SessionReplyOutcome, body: SessionReplyBody): SessionMessageBodyTone {
   if (body.kind === "fixed") return "quiet";
   return outcome === "failed" ? "destructive" : "default";
 }
@@ -88,7 +68,7 @@ export function SessionReplyCard({
   const locale = useLocale();
 
   const word = SESSION_REPLY_OUTCOME_WORD(locale)[outcome];
-  const body = replyBody(outcome, text, locale);
+  const body = resolveSessionReplyBody(outcome, text, locale);
   const name = `${sessionPartyPhrase("Reply from", target, locale)}, ${word.toLowerCase()}`;
   return (
     <SessionMessageFrame
