@@ -1,3 +1,4 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -1494,5 +1495,170 @@ describe("SessionThread navigation host", () => {
     expect(locateAnchor).toHaveBeenCalledWith(row, secondAnchor);
     expect(range).not.toBeNull();
     expect(range!.commonAncestorContainer).toBe(marks[1]);
+  });
+
+  it("V6: Should show the writing agent's name instead of You in Find results for both locales while keeping operator prompts as You", async () => {
+    const user = userEvent.setup();
+    const previousLocale = getLocalePreference();
+    onTestFinished(() => {
+      act(() => {
+        setLocalePreference(previousLocale);
+      });
+    });
+
+    const queueAgentMessage = {
+      id: "msg-102",
+      metadata: {
+        message_id: "msg-102",
+        origin: {
+          agent_name: "ledger-queue",
+          hop: 1,
+          kind: "session",
+          session_id: "sess-queue",
+          workspace_id: WORKSPACE_ID,
+        },
+        timestamp: "2026-09-06T12:00:03Z",
+        turn_id: "turn-102",
+      },
+      parts: [
+        {
+          state: "done",
+          text: "Queue the amberledger cutoff audit.",
+          timestamp: "2026-09-06T12:00:03Z",
+          turn_id: "turn-102",
+          type: "text",
+        },
+      ] as unknown as SessionMessage["parts"],
+      role: "user",
+    } as SessionMessage;
+
+    const page: Page = {
+      cursor: 102,
+      entries: [
+        entry(
+          100,
+          userMessage("msg-100", "Check amberledger cutoff for the operator.", "turn-100")
+        ),
+        entry(
+          101,
+          receivedAgentMessage(
+            "msg-101",
+            "Include the amberledger cutoff window before Friday night.",
+            "turn-101",
+            "sess-invoice",
+            "Invoice worker"
+          )
+        ),
+        entry(102, queueAgentMessage),
+      ],
+      epoch: 1,
+      generation: 1,
+      has_older: false,
+      limit: 200,
+      max_sequence: 102,
+    };
+
+    const baseFetch = createFetchMock(log, () => searchResponse, OLDER_PAGE);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(
+          typeof input === "string" ? input : input instanceof URL ? input : input.url,
+          "http://localhost"
+        );
+        if (
+          url.pathname === `${SESSION_PATH}/transcript` &&
+          url.searchParams.get("before_sequence") === null
+        ) {
+          return jsonResponse(page);
+        }
+        // Matches real daemon `IsOperatorOutlineMessage`: agent-origin messages are absent from outline.
+        if (url.pathname === `${SESSION_PATH}/transcript/outline`) {
+          return jsonResponse({
+            entries: [
+              {
+                at: "2026-09-06T12:00:00Z",
+                preview: "Check amberledger cutoff for the operator.",
+                reply_preview: "",
+                sequence: 100,
+                turn_id: "turn-100",
+              },
+            ],
+          });
+        }
+        if (url.pathname === `/api/workspaces/${WORKSPACE_ID}/sessions/sess-invoice`) {
+          return jsonResponse({
+            session: { ...primarySessionFixture, id: "sess-invoice", name: "Invoice worker" },
+          });
+        }
+        if (url.pathname === `/api/workspaces/${WORKSPACE_ID}/sessions/sess-queue`) {
+          return jsonResponse({
+            session: { ...primarySessionFixture, id: "sess-queue", name: "sess-queue" },
+          });
+        }
+        return baseFetch(input);
+      })
+    );
+
+    searchResponse = {
+      matches: [
+        {
+          field: "text",
+          part_index: 0,
+          role: "user",
+          sequence: 100,
+          snippet: "Check amberledger cutoff for the operator.",
+          turn_id: "turn-100",
+        },
+        {
+          field: "text",
+          part_index: 0,
+          role: "user",
+          sequence: 101,
+          snippet: "Include the amberledger cutoff window before Friday night.",
+          turn_id: "turn-101",
+        },
+        {
+          field: "text",
+          part_index: 0,
+          role: "user",
+          sequence: 102,
+          snippet: "Queue the amberledger cutoff audit.",
+          turn_id: "turn-102",
+        },
+      ],
+      truncated: false,
+    };
+
+    const drawerStore = sessionWindowDrawerLogic.createStore();
+    renderNavigationThread({ agentMessages: drawerStore, page });
+    await screen.findByText("Check amberledger cutoff for the operator.");
+
+    pressFindShortcut();
+    const input = await screen.findByTestId("session-find-input");
+    await user.type(input, "amberledger");
+    await waitFor(() => expect(screen.getAllByTestId("session-find-match")).toHaveLength(3));
+
+    const enRows = screen.getAllByTestId("session-find-match");
+    expect(within(enRows[0]!).getByText("You")).toBeInTheDocument();
+    expect(within(enRows[1]!).getByText("Invoice worker")).toBeInTheDocument();
+    expect(within(enRows[1]!).queryByText("You")).not.toBeInTheDocument();
+    expect(within(enRows[2]!).getByText("Ledger Queue")).toBeInTheDocument();
+    expect(within(enRows[2]!).queryByText("You")).not.toBeInTheDocument();
+
+    act(() => {
+      setLocalePreference("pt-BR");
+    });
+
+    await waitFor(() =>
+      expect(
+        within(screen.getAllByTestId("session-find-match")[0]!).getByText("Você")
+      ).toBeInTheDocument()
+    );
+    const ptRows = screen.getAllByTestId("session-find-match");
+    expect(within(ptRows[1]!).getByText("Invoice worker")).toBeInTheDocument();
+    expect(within(ptRows[1]!).queryByText("Você")).not.toBeInTheDocument();
+    expect(within(ptRows[2]!).getByText("Ledger Queue")).toBeInTheDocument();
+    expect(within(ptRows[2]!).queryByText("Você")).not.toBeInTheDocument();
   });
 });

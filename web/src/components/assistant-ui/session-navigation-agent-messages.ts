@@ -1,3 +1,9 @@
+import { resolveSessionTitle } from "@compozy/client-core";
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_status";
+import type { QueryClient } from "@tanstack/react-query";
+
+import type { ComputerId } from "@/lib/computer-scope";
 import type { SessionWindowDrawerStore } from "@/systems/session/contexts/session-window-drawer-store";
 import { itemOfRow } from "@/systems/session/lib/agent-message-index";
 import {
@@ -8,8 +14,11 @@ import {
   transcriptRowKey,
   type TranscriptRowKey,
 } from "@/systems/session/lib/agent-message-types";
+import { sessionKeys } from "@/systems/session/lib/query-keys";
 import {
   SESSION_MESSAGE_PART_NAME,
+  sessionMessageOrigin,
+  sessionReplyMeta,
   sessionSendKey,
   sessionSentMessagePart,
 } from "@/systems/session/lib/session-message-payload";
@@ -18,6 +27,7 @@ import type {
   SessionSequenceEntry,
 } from "@/systems/session/lib/session-navigation-transcript";
 import { isRecord, partTurnId, stringField } from "@/systems/session/lib/timeline-message-parts";
+import type { SessionPayload } from "@/systems/session/types";
 
 /** A find match that lives behind a mark in the transcript and opens in the messages drawer. */
 export interface HiddenAgentMessageTarget {
@@ -159,4 +169,128 @@ export function findHiddenAgentMessage(
     if (target) return target;
   }
   return null;
+}
+
+export interface FindMatchSenderPeer {
+  sessionId: string;
+  workspaceId: string;
+  agentName: string | null;
+  titleAtSend: string | null;
+  computerId?: string;
+  computerName?: string;
+}
+
+export interface ResolveFindMatchSenderOptions {
+  agentMessages: AgentMessageIndex | null;
+  entry: SessionSequenceEntry | undefined;
+  source: SessionFindMatchSource | null;
+  locale: Locale;
+  queryClient: QueryClient;
+  workspaceId: string;
+  computerId?: ComputerId;
+  resolveAgentLabel: (agentName: string) => string;
+}
+
+function cachedPeerTitle(
+  peer: FindMatchSenderPeer,
+  {
+    computerId,
+    queryClient,
+    resolveAgentLabel,
+    workspaceId,
+  }: Pick<
+    ResolveFindMatchSenderOptions,
+    "computerId" | "queryClient" | "resolveAgentLabel" | "workspaceId"
+  >
+): string | null {
+  const targetComputer = peer.computerId ?? (peer.computerName ? null : computerId);
+  const sameComputer = !peer.computerId && !peer.computerName;
+  const targetWorkspace = peer.workspaceId || (sameComputer ? workspaceId : "");
+  if (targetComputer === null || !targetWorkspace || !peer.sessionId) return null;
+  const cached = queryClient.getQueryData<SessionPayload>(
+    sessionKeys.forComputer(targetComputer).detail(targetWorkspace, peer.sessionId)
+  );
+  if (!cached) return null;
+  return resolveSessionTitle(cached, resolveAgentLabel);
+}
+
+function peerWriterName(peer: FindMatchSenderPeer, options: ResolveFindMatchSenderOptions): string {
+  const liveTitle = cachedPeerTitle(peer, options)?.trim();
+  if (liveTitle) return liveTitle;
+  const recorded = peer.titleAtSend?.trim();
+  if (recorded) return recorded;
+  const agent = peer.agentName?.trim();
+  if (agent) {
+    const label = options.resolveAgentLabel(agent).trim();
+    if (label) return label;
+  }
+  const sessionId = peer.sessionId.trim();
+  if (sessionId) return sessionId;
+  return m.session_status_from_another_session({}, { locale: options.locale });
+}
+
+function inboundPeerForEntry(
+  agentMessages: AgentMessageIndex | null,
+  entry: SessionSequenceEntry,
+  source: SessionFindMatchSource | null
+): { resolved: true; peer: FindMatchSenderPeer | null } | { resolved: false } {
+  if (!agentMessages) return { resolved: false };
+  const hidden = findHiddenAgentMessage(agentMessages, entry, source);
+  if (hidden) {
+    return {
+      resolved: true,
+      peer: hidden.item.direction === "in" ? (hidden.item.peers[0] ?? null) : null,
+    };
+  }
+  if (entry.role !== "assistant") {
+    const direct = itemOfRow(agentMessages, transcriptRowKey(entry.messageId, null));
+    if (direct) {
+      return {
+        resolved: true,
+        peer: direct.direction === "in" ? (direct.peers[0] ?? null) : null,
+      };
+    }
+  }
+  return { resolved: false };
+}
+
+function metadataPeerForEntry(entry: SessionSequenceEntry): FindMatchSenderPeer | null {
+  const origin = sessionMessageOrigin(entry.metadata);
+  if (origin) {
+    return {
+      agentName: origin.agentName,
+      computerId: origin.computerId,
+      computerName: origin.computerName,
+      sessionId: origin.sessionId,
+      titleAtSend: origin.titleAtSend,
+      workspaceId: origin.workspaceId,
+    };
+  }
+  const reply = sessionReplyMeta(entry.metadata);
+  if (reply) {
+    return {
+      agentName: reply.targetAgentName,
+      computerId: reply.computerId,
+      computerName: reply.computerName,
+      sessionId: reply.targetSessionId,
+      titleAtSend: reply.targetTitle ?? null,
+      workspaceId: reply.targetWorkspaceId,
+    };
+  }
+  return null;
+}
+
+/**
+ * Resolves the writing agent's display name for a Find match from another session, or `null` when
+ * the match belongs to the operator or this session's own agent.
+ */
+export function resolveFindMatchSender(options: ResolveFindMatchSenderOptions): string | null {
+  const { agentMessages, entry, source } = options;
+  if (!entry) return null;
+  const fromIndex = inboundPeerForEntry(agentMessages, entry, source);
+  if (fromIndex.resolved) {
+    return fromIndex.peer ? peerWriterName(fromIndex.peer, options) : null;
+  }
+  const fromMetadata = metadataPeerForEntry(entry);
+  return fromMetadata ? peerWriterName(fromMetadata, options) : null;
 }
