@@ -345,6 +345,7 @@ type Session struct {
 	worktreeTransition         *store.SessionWorktreeTransition
 	promptSetupCount           int
 	promptSetupDone            chan struct{}
+	waitRegistry               *sessionWaitRegistry
 	currentTurnID              string
 	lastReleasedTurnID         string
 	openToolCalls              map[string]bool

@@ -43,7 +43,9 @@ func (s *Session) beginPromptSetup() error {
 	if s.promptSetupCount == 0 {
 		s.promptSetupDone = make(chan struct{})
 	}
+	wasPrompting := s.isPromptingLocked()
 	s.promptSetupCount++
+	s.publishPromptOwnershipEdgeLocked(wasPrompting)
 	return nil
 }
 
@@ -54,7 +56,10 @@ func (s *Session) beginExclusivePromptSetup() (*AgentProcess, error) {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.beginExclusivePromptSetupLocked()
+	wasPrompting := s.isPromptingLocked()
+	proc, err := s.beginExclusivePromptSetupLocked()
+	s.publishPromptOwnershipEdgeLocked(wasPrompting)
+	return proc, err
 }
 
 func (s *Session) beginExclusivePromptSetupLocked() (*AgentProcess, error) {
@@ -140,6 +145,7 @@ func (s *Session) finishPromptSetup() {
 	}
 	s.promptSetupCount--
 	if s.promptSetupCount == 0 {
+		s.publishPromptOwnershipEdgeLocked(true)
 		close(s.promptSetupDone)
 	}
 }

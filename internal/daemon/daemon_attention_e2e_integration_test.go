@@ -366,7 +366,10 @@ func TestDaemonE2EAttentionTruthJourneys(t *testing.T) {
 		assertAttentionCLIExitCode(t, err, 65, stderr)
 
 		hold := startAttentionHoldingPrompt(t, ctx, harness, target.ID)
-		waitForAttentionStatus(t, ctx, harness, target.ID, session.BadgeRunning)
+		status := waitForAttentionStatus(t, ctx, harness, target.ID, session.BadgeRunning)
+		if !status.ActivePrompt {
+			t.Fatalf("CLI session status does not report the active turn: %#v", status)
+		}
 		stdout, stderr, err = harness.CLI.RunInDir(
 			ctx,
 			harness.WorkspaceRoot,
@@ -382,6 +385,31 @@ func TestDaemonE2EAttentionTruthJourneys(t *testing.T) {
 		}
 		cancelAttentionPrompt(t, ctx, harness, target.ID)
 		awaitAttentionPromptTermination(t, ctx, hold)
+		var settled compozycontract.SessionWaitResponse
+		if err := harness.CLI.RunJSONInDir(
+			ctx,
+			harness.WorkspaceRoot,
+			&settled,
+			"session",
+			"wait",
+			target.ID,
+			"--until",
+			"idle",
+			"--timeout",
+			"5s",
+			"-o",
+			"json",
+		); err != nil {
+			t.Fatalf("CLI session wait after cancellation: %v", err)
+		}
+		if settled.Outcome != string(session.WaitResultStateReached) ||
+			(settled.State != string(session.BadgeIdle) && settled.State != string(session.BadgeDone)) {
+			t.Fatalf("CLI session wait after cancellation = %#v, want idle or done", settled)
+		}
+		status = waitForAttentionStatus(t, ctx, harness, target.ID, session.Badge(settled.State))
+		if status.ActivePrompt {
+			t.Fatalf("CLI session status still reports an active turn: %#v", status)
+		}
 
 		deleted := createFixtureBackedSession(t, ctx, harness, "attention-agent", "deleted-wait-target")
 		for _, args := range [][]string{
