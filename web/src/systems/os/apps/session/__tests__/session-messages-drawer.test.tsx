@@ -813,7 +813,7 @@ describe("SessionMessagesDrawer real-path behavior", () => {
 
       hostWidth = 1200;
       act(() => {
-        for (const notify of [...observers]) notify();
+        observers.forEach(notify => notify());
       });
       await waitFor(() => {
         expect(screen.getAllByTestId("session-messages-drawer")).toHaveLength(1);
