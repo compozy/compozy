@@ -10,6 +10,11 @@ import (
 	"github.com/spf13/cobra"
 )
 
+func bindInstanceCaller(cmd *cobra.Command, deps commandDeps) {
+	ctx := withClientAgentShell(cmd.Context(), deps)
+	cmd.SetContext(withClientAgentCredentials(ctx, agentCredentialsFromEnv(deps)))
+}
+
 func requiresInstanceScopeCheck(cmd *cobra.Command) bool {
 	if !cmd.Flags().Changed(workspaceSkillSource) && !cmd.Flags().Changed("global") {
 		return false

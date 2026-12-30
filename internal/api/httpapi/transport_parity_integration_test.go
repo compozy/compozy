@@ -2111,6 +2111,30 @@ func TestAlwaysOnInstanceTransportParity(t *testing.T) {
 	}
 	shell := map[string]string{agentidentity.HeaderShellSession: active.ID}
 
+	t.Run("Should keep daily limits and operator pauses under operator control", func(t *testing.T) {
+		p := autonomyParity{t, h}
+		for _, caller := range []map[string]string{agent, shell} {
+			p.both("PATCH", root, `{"daily_budget":{"tokens":5}}`, caller, 403, "agent_instance_forbidden")
+			p.both("PATCH", root, `{"daily_budget":{}}`, caller, 403, "agent_instance_forbidden")
+		}
+		for _, reason := range []string{"manual", "daily_budget", "daily_budget_recovery"} {
+			paused, err := db.Instances().Pause(ctx, instance.ID, reason)
+			if err != nil || !paused.Changed {
+				t.Fatalf("pause for %s: %+v %v", reason, paused, err)
+			}
+			for _, caller := range []map[string]string{agent, shell} {
+				p.both("POST", root+"/resume", "", caller, 403, "agent_instance_forbidden")
+			}
+			current, err := db.Instances().Get(ctx, instance.ID)
+			if err != nil || current.State != "paused" || current.PauseReason != reason {
+				t.Fatalf("pause for %s changed: %+v %v", reason, current, err)
+			}
+			if _, err := db.Instances().Resume(ctx, instance.ID, 10, true); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+
 	t.Run("Should protect operator settings before a write", func(t *testing.T) {
 		p := autonomyParity{t, h}
 		for _, tc := range []struct{ method, path, body string }{
@@ -2190,6 +2214,7 @@ func TestAlwaysOnInstanceTransportParity(t *testing.T) {
 			}
 			previous = created
 			item := path + "/" + id
+			p.both("GET", path+"?state=open", "", shell, 200, id)
 			p.both("GET", path+"?state=open", "", agent, 200, id)
 			p.both("PATCH", item, `{"state":"dismissed"}`, agent, 403, "person_only")
 			p.both("PATCH", item, `{"state":"dismissed"}`, shell, 403, "person_only")

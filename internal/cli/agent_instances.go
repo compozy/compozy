@@ -277,9 +277,7 @@ type agentInstanceOptions struct {
 }
 
 func (options agentInstanceOptions) run(cmd *cobra.Command, deps commandDeps, action string, args []string) error {
-	if action == agentInstanceBudgetAction || action == agentInstanceResumeAction {
-		cmd.SetContext(withClientAgentShell(cmd.Context(), deps))
-	}
+	bindInstanceCaller(cmd, deps)
 	if err := refuseAgentInstanceClearMain(deps, action); err != nil {
 		return err
 	}

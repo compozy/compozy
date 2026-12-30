@@ -56,11 +56,7 @@ func (h *BaseHandlers) updateAgentInstanceDailyBudget(
 	if !ok {
 		return
 	}
-	actor, ok := h.instanceActor(c)
-	if !ok {
-		return
-	}
-	if _, app := AppTokenFromContext(ctx); !actor.Operator || app {
+	if !projectOperator(c) {
 		h.instanceError(c, agentinstance.ErrForbidden)
 		return
 	}

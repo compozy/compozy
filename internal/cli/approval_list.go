@@ -66,7 +66,7 @@ func newApprovalListCommand(deps commandDeps) *cobra.Command {
 			if !ok {
 				return cliErrorf("cli: command palette client is unavailable")
 			}
-			cmd.SetContext(withClientAgentShell(cmd.Context(), deps))
+			bindInstanceCaller(cmd, deps)
 			query := url.Values{}
 			if agent != "" {
 				instances, ok := base.(agentInstancesClient)

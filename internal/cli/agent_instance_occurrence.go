@@ -77,6 +77,7 @@ func newAgentInstanceOccurrenceCommand(deps commandDeps) *cobra.Command {
 		Short: "Read an instance check occurrence",
 		Args:  exactOneNonBlankArg(),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			bindInstanceCaller(cmd, deps)
 			base, err := clientFromDeps(deps)
 			if err != nil {
 				return err

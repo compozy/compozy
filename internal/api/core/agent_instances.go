@@ -63,28 +63,6 @@ type AgentInstanceAPI struct {
 	SkillRecoveryRoot func(context.Context, agentinstance.Instance) (string, error)
 }
 
-func (h *BaseHandlers) instanceActor(c *gin.Context) (workspaceaccess.ActorRef, bool) {
-	credentials := agentCallerCredentialsFromRequest(c)
-	if !hasAgentCallerIdentityCredentials(credentials) {
-		return workspaceaccess.ActorRef{Kind: workspaceaccess.ActorHuman, Operator: true}, true
-	}
-	caller, err := h.resolveAgentCaller(c.Request.Context(), credentials, "agent instances")
-	if err != nil {
-		h.respondError(c, StatusForAgentIdentityError(err), err)
-		return workspaceaccess.ActorRef{}, false
-	}
-	return workspaceaccess.ActorRef{
-		Kind:            workspaceaccess.ActorAgentSession,
-		SessionID:       caller.Session.ID,
-		ProfileID:       caller.Session.ProfileID,
-		Level:           caller.Session.EffectivePermissions,
-		WorkspaceAccess: caller.Session.EffectiveWorkspaceAccess,
-		InstanceControl: caller.Session.EffectivePermissions == string(compozyconfig.PermissionModeApproveAll),
-		WorkspaceID:     caller.Session.WorkspaceID,
-		AgentName:       caller.Session.AgentName,
-	}, true
-}
-
 func (h *BaseHandlers) instanceTarget(c *gin.Context, verb string) (agentinstance.Instance, bool) {
 	return h.instanceByID(c, c.Param("id"), verb)
 }

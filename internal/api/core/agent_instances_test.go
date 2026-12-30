@@ -1121,9 +1121,11 @@ func TestAgentInstanceSkillAutoApproveSettings(t *testing.T) {
 			stored(t, own.ID).SkillAutoApprove {
 			t.Fatalf("budget PATCH status=%d body=%s", response.Code, response.Body.String())
 		}
-		response, failure := patch(t, other.ID, "agent", `{"skill_auto_approve":false}`)
-		if response.Code != http.StatusForbidden || failure.Code != "agent_instance_forbidden" {
-			t.Fatalf("other agent off status=%d body=%s", response.Code, response.Body.String())
+		for _, caller := range []string{"agent", "shell"} {
+			response, failure := patch(t, other.ID, caller, `{"skill_auto_approve":false}`)
+			if response.Code != http.StatusForbidden || failure.Code != "agent_instance_forbidden" {
+				t.Fatalf("other instance off from %s status=%d body=%s", caller, response.Code, response.Body.String())
+			}
 		}
 	})
 }
