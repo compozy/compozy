@@ -52,7 +52,7 @@ import { steerProvenanceForMessages } from "./steer-provenance-cache";
 import { createThreadStableValue } from "./thread-stable-value";
 
 export { contextOf, itemOfRow, talkOfTurn } from "./agent-message-queries";
-export { transcriptRowKey } from "./agent-message-types";
+export { parseTranscriptRowKey, transcriptRowKey } from "./agent-message-types";
 export type {
   AgentMessageIndex,
   AgentMessageIndexOptions,
@@ -64,7 +64,10 @@ export type {
   AgentMessageSection,
   AgentMessageSource,
   AgentMessageSourceMessage,
+  AgentMessageSteerReceipt,
+  AgentMessageSteerReceiptRef,
   AgentMessageVerb,
+  ParsedTranscriptRowKey,
   TranscriptRowKey,
 } from "./agent-message-types";
 
@@ -188,6 +191,7 @@ export function agentMessageIndex(
       interim: facts.sentReplies.some(entry => entry.interim),
       held: false,
       send: null,
+      receipt: null,
     };
     pushToSection(item);
     pendingItems.push({
@@ -247,6 +251,7 @@ export function agentMessageIndex(
           interim: facts.reply.interim === true,
           held: false,
           send: null,
+          receipt: null,
         };
         seenNonNeutralRow = true;
         pushToSection(item);
@@ -281,6 +286,7 @@ export function agentMessageIndex(
           interim: false,
           held: false,
           send: null,
+          receipt: null,
         };
         seenNonNeutralRow = true;
         pushToSection(item);
@@ -319,6 +325,7 @@ export function agentMessageIndex(
             interim: false,
             held: false,
             send: sentFact.state,
+            receipt: null,
           };
           seenNonNeutralRow = true;
           pushToSection(item);
@@ -333,45 +340,56 @@ export function agentMessageIndex(
           continue;
         }
 
-        const steerCluster = facts.steerByRowId.get(row.rowId);
-        if (steerCluster) {
-          for (const receipt of steerIndex.receiptsForCluster(
-            steerCluster.firstData,
-            steerCluster.count
-          )) {
-            if (!isSessionSteerSender(receipt.sender)) continue;
-            const origin = receipt.sender;
-            const baseKey = `in:${sessionReplyKey(origin, receipt.messageId)}`;
-            const key = uniqueItemKey(baseKey, message.id, usedKeys);
-            const item: AgentMessageItem = {
-              key,
-              source: "steer",
-              direction: "in",
-              verb: verbForMessage(
-                origin.inReplyTo,
-                origin.notifyOnComplete || origin.replyWatchId !== null
-              ),
-              peers: [peerFromOrigin(origin)],
-              timestampMs: steerCluster.timestampMs ?? facts.timestampMs,
-              row: rowKey,
-              answers: [],
-              wait: null,
-              interim: false,
-              held: false,
-              send: null,
-            };
-            seenNonNeutralRow = true;
-            pushToSection(item);
-            addMarkedItem(item, rowKey);
-            pendingItems.push({
-              item,
-              messageIndex,
-              messageTurnId: steerCluster.turnId ?? facts.turnId,
-              authoredId: receipt.messageId,
-              origin,
-              steer: receipt,
-            });
-          }
+        const derivedReceipts =
+          row.receipts ??
+          (() => {
+            const steerCluster = facts.steerByRowId.get(row.rowId);
+            if (!steerCluster) return [];
+            const fallbackPartId = row.rowId.startsWith("data:") ? row.rowId.slice(5) : row.rowId;
+            return steerIndex
+              .receiptsForCluster(steerCluster.firstData, steerCluster.count)
+              .map(provenance => ({
+                partId: fallbackPartId,
+                timestampMs: steerCluster.timestampMs,
+                turnId: steerCluster.turnId,
+                provenance,
+              }));
+          })();
+        for (const entry of derivedReceipts) {
+          const receipt = entry.provenance;
+          if (!isSessionSteerSender(receipt.sender)) continue;
+          const origin = receipt.sender;
+          const baseKey = `in:${sessionReplyKey(origin, receipt.messageId)}`;
+          const key = uniqueItemKey(baseKey, message.id, usedKeys);
+          const item: AgentMessageItem = {
+            key,
+            source: "steer",
+            direction: "in",
+            verb: verbForMessage(
+              origin.inReplyTo,
+              origin.notifyOnComplete || origin.replyWatchId !== null
+            ),
+            peers: [peerFromOrigin(origin)],
+            timestampMs: entry.timestampMs ?? facts.timestampMs,
+            row: rowKey,
+            answers: [],
+            wait: null,
+            interim: false,
+            held: false,
+            send: null,
+            receipt: { messageId: receipt.messageId || null, partId: entry.partId },
+          };
+          seenNonNeutralRow = true;
+          pushToSection(item);
+          addMarkedItem(item, rowKey);
+          pendingItems.push({
+            item,
+            messageIndex,
+            messageTurnId: entry.turnId ?? facts.turnId,
+            authoredId: receipt.messageId,
+            origin,
+            steer: receipt,
+          });
         }
       }
     }

@@ -13,6 +13,7 @@ import { getLocale, type Locale } from "@compozy/i18n";
 import type {
   AgentMessageRow,
   AgentMessageSourceMessage,
+  AgentMessageSteerReceipt,
 } from "@/systems/session/lib/agent-message-types";
 import {
   isFileMutationUnverifiedEvent,
@@ -34,7 +35,11 @@ import {
   emptySteerProvenance,
   type SteerProvenanceIndex,
 } from "@/systems/session/lib/steer-provenance";
-import { isRecord, toTimelineParts } from "@/systems/session/lib/timeline-message-parts";
+import {
+  isRecord,
+  stringField,
+  toTimelineParts,
+} from "@/systems/session/lib/timeline-message-parts";
 
 import type { ExpiredInteractionsMap } from "./session-assistant-message.logic";
 import { isCompozyPermissionData } from "./session-timeline-permissions";
@@ -72,31 +77,55 @@ function messageFailed(message: AgentMessageSourceMessage): boolean {
   return isRecord(status) && status.type === "incomplete" && status.reason === "error";
 }
 
-function classifyDataRow(
-  row: SessionDataRow,
-  provenance: SteerProvenanceIndex
-): AgentMessageRow["class"] {
+function parseTimestampMs(raw: string | undefined): number | null {
+  if (!raw) return null;
+  const parsed = Date.parse(raw);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function steerPartTimestampMs(part: SessionDataRow["parts"][number]): number | null {
+  if (isRecord(part.data) && isRecord(part.data.marker)) {
+    const occurred = parseTimestampMs(stringField(part.data.marker, "occurred_at"));
+    if (occurred !== null) return occurred;
+  }
+  return parseTimestampMs(part.timestamp);
+}
+
+function classifyDataRow(row: SessionDataRow, provenance: SteerProvenanceIndex): AgentMessageRow {
   if (row.part.name === "data-compozy-permission" && isCompozyPermissionData(row.part.data)) {
-    return "ends-mark";
+    return { rowId: row.id, class: "ends-mark" };
   }
   if (row.part.name === "data-compozy-report" && isSessionReportData(row.part.data)) {
-    return "ends-mark";
+    return { rowId: row.id, class: "ends-mark" };
   }
   if (row.part.name === "data-compozy-compaction" && isCompactionItemData(row.part.data)) {
-    return "ends-mark";
+    return { rowId: row.id, class: "ends-mark" };
   }
-  if (row.part.name !== "data-compozy-event") return "neutral";
-  if (isClarifyEventData(row.part.data)) return "ends-mark";
+  if (row.part.name !== "data-compozy-event") return { rowId: row.id, class: "neutral" };
+  if (isClarifyEventData(row.part.data)) return { rowId: row.id, class: "ends-mark" };
 
   if (isAgentEventPayload(row.part.data)) {
     const steerRender = provenance.renderFor(row.part.data);
     if (steerRender !== null) {
-      const receipts = provenance.receiptsForCluster(row.part.data, row.count);
-      if (receipts.length === 0) return "neutral";
+      const receipts: AgentMessageSteerReceipt[] = [];
+      for (const part of row.parts) {
+        if (!isAgentEventPayload(part.data)) continue;
+        const render = provenance.renderFor(part.data);
+        if (render?.kind !== "receipt") continue;
+        receipts.push({
+          partId: part.id,
+          timestampMs: steerPartTimestampMs(part),
+          turnId: part.turnId,
+          provenance: render.provenance,
+        });
+      }
+      if (receipts.length === 0) return { rowId: row.id, class: "neutral" };
       const allSessionSenders = receipts.every(
-        receipt => receipt.sender !== undefined && !("source" in receipt.sender)
+        entry => entry.provenance.sender !== undefined && !("source" in entry.provenance.sender)
       );
-      return allSessionSenders ? "message" : "ends-mark";
+      return allSessionSenders
+        ? { rowId: row.id, class: "message", receipts }
+        : { rowId: row.id, class: "ends-mark" };
     }
     const endsMark = row.parts.some(part => {
       const data = part.data;
@@ -108,10 +137,10 @@ function classifyDataRow(
         isFileMutationUnverifiedEvent(data)
       );
     });
-    if (endsMark) return "ends-mark";
+    if (endsMark) return { rowId: row.id, class: "ends-mark" };
   }
 
-  return "neutral";
+  return { rowId: row.id, class: "neutral" };
 }
 
 function classifySessionRow(
@@ -147,7 +176,7 @@ function classifySessionRow(
         class: row.components && row.components.size > 0 ? "ends-mark" : "neutral",
       };
     case "data":
-      return { rowId: row.id, class: classifyDataRow(row, provenance) };
+      return classifyDataRow(row, provenance);
     case "reasoning":
     case "live-tool":
     case "turn-fold":

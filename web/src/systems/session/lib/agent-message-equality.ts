@@ -25,6 +25,15 @@ function samePeer(left: AgentMessagePeer, right: AgentMessagePeer): boolean {
   );
 }
 
+function sameReceipt(
+  left: AgentMessageItem["receipt"],
+  right: AgentMessageItem["receipt"]
+): boolean {
+  if (left === right) return true;
+  if (!left || !right) return false;
+  return left.messageId === right.messageId && left.partId === right.partId;
+}
+
 function sameItem(left: AgentMessageItem, right: AgentMessageItem): boolean {
   return (
     left.key === right.key &&
@@ -37,6 +46,7 @@ function sameItem(left: AgentMessageItem, right: AgentMessageItem): boolean {
     left.interim === right.interim &&
     left.held === right.held &&
     left.send === right.send &&
+    sameReceipt(left.receipt, right.receipt) &&
     sameStrings(left.answers, right.answers) &&
     left.peers.length === right.peers.length &&
     left.peers.every((peer, index) => samePeer(peer, right.peers[index]!))

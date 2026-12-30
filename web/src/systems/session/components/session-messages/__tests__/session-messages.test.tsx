@@ -36,6 +36,7 @@ import {
   agentMessageIndex,
   contextOf,
   itemOfRow,
+  parseTranscriptRowKey,
   talkOfTurn,
   transcriptRowKey,
   type AgentMessageSourceMessage,
@@ -812,6 +813,49 @@ describe("agent message index", () => {
     targetTurnId?: string;
     notifyOnComplete?: boolean;
     replyWatchId?: string;
+    kind?: string;
+    authoredText?: string;
+  }) {
+    return {
+      type: "data-compozy-event",
+      id: opts.id,
+      timestamp: isoAt(opts.offsetMs ?? 0),
+      ...(opts.turnId ? { turnId: opts.turnId } : {}),
+      data: {
+        type: "transcript_marker.created",
+        turn_id: opts.turnId,
+        timestamp: isoAt(opts.offsetMs ?? 0),
+        marker: {
+          kind: opts.kind ?? "transcript_marker.prompt_steered",
+          summary: "Steered into live turn.",
+          occurred_at: isoAt(opts.offsetMs ?? 0),
+          evidence: {
+            message_id: opts.authoredId,
+            authored_text: opts.authoredText ?? "Check retry budget first.",
+            steer_delivery: "pending_injection",
+            ...(opts.targetTurnId ? { target_turn_id: opts.targetTurnId } : {}),
+            origin: {
+              kind: "session",
+              session_id: opts.sessionId ?? SENDER_ID,
+              workspace_id: WS,
+              agent_name: "claude",
+              title_at_send: "Refactor billing",
+              hop: 1,
+              notify_on_complete: opts.notifyOnComplete ?? false,
+              ...(opts.replyWatchId ? { reply_watch_id: opts.replyWatchId } : {}),
+            },
+          },
+        },
+      },
+    };
+  }
+
+  function operatorSteerPart(opts: {
+    id: string;
+    authoredId: string;
+    offsetMs?: number;
+    turnId?: string;
+    authoredText?: string;
   }) {
     return {
       type: "data-compozy-event",
@@ -828,19 +872,8 @@ describe("agent message index", () => {
           occurred_at: isoAt(opts.offsetMs ?? 0),
           evidence: {
             message_id: opts.authoredId,
-            authored_text: "Check retry budget first.",
+            authored_text: opts.authoredText ?? "Operator guidance.",
             steer_delivery: "pending_injection",
-            ...(opts.targetTurnId ? { target_turn_id: opts.targetTurnId } : {}),
-            origin: {
-              kind: "session",
-              session_id: opts.sessionId ?? SENDER_ID,
-              workspace_id: WS,
-              agent_name: "claude",
-              title_at_send: "Refactor billing",
-              hop: 1,
-              notify_on_complete: opts.notifyOnComplete ?? false,
-              ...(opts.replyWatchId ? { reply_watch_id: opts.replyWatchId } : {}),
-            },
           },
         },
       },
@@ -1855,6 +1888,184 @@ describe("agent message index", () => {
     expect(talkOfTurn(index, messages, "clarify:req-op")).toBeNull();
     expect(talkOfTurn(index, messages, "turn-unloaded")).toBeNull();
   });
+
+  it("AM-01 records exact steer receipt identity per item and null on non-steer items", () => {
+    const messages: AgentMessageSourceMessage[] = [
+      operatorMsg("op-am01", "Work", 0, "turn-am01"),
+      receivedMsg("in-am01", { offsetMs: 100 }),
+      {
+        id: "asst-am01",
+        role: "assistant",
+        content: [
+          sentPart({
+            toolCallId: "call-am01",
+            messageId: "m-sent-am01",
+            replyWatchId: "rw-am01",
+            offsetMs: 200,
+            turnId: "turn-am01",
+          }),
+          steerReceiptPart({
+            id: "steer-part-a",
+            authoredId: "m-steer-a",
+            authoredText: "First steer from same peer",
+            offsetMs: 300,
+            turnId: "turn-am01",
+          }),
+          steerReceiptPart({
+            id: "steer-part-b",
+            authoredId: "m-steer-b",
+            authoredText: "Second steer from same peer",
+            offsetMs: 400,
+            turnId: "turn-am01",
+          }),
+          steerReceiptPart({
+            id: "steer-part-c",
+            authoredId: "m-steer-c",
+            kind: "transcript_marker.prompt_superseded",
+            authoredText: "Superseded steer from same peer",
+            offsetMs: 500,
+            turnId: "turn-am01",
+          }),
+        ],
+      },
+      replyWakeMsg("wake-am01", { watchId: "rw-am01", offsetMs: 600 }),
+    ];
+
+    const index = buildIndex(messages);
+    const items = index.sections[0]!.items;
+    expect(items.map(item => item.source)).toEqual([
+      "received",
+      "sent",
+      "steer",
+      "steer",
+      "steer",
+      "reply",
+    ]);
+    expect(items[0]!.receipt).toBeNull();
+    expect(items[1]!.receipt).toBeNull();
+    expect(items[2]!.receipt).toEqual({ messageId: "m-steer-a", partId: "steer-part-a" });
+    expect(items[3]!.receipt).toEqual({ messageId: "m-steer-b", partId: "steer-part-b" });
+    expect(items[4]!.receipt).toEqual({ messageId: "m-steer-c", partId: "steer-part-c" });
+    expect(items[5]!.receipt).toBeNull();
+  });
+
+  it("AM-02 keeps session steers across nested subagent parts and splits mixed session and operator steer rows", () => {
+    // Nested provider-subagent part between two same-kind session steers: both steers stay indexed.
+    const acrossNested = buildIndex([
+      operatorMsg("op-nested", "Work", 0, "turn-nested"),
+      {
+        id: "asst-nested",
+        role: "assistant",
+        content: [
+          {
+            type: "tool-call",
+            id: "sub-call-am02",
+            toolCallId: "sub-call-am02",
+            toolName: "Agent",
+            args: { prompt: "Inspect" },
+            state: "output-available",
+            result: { ok: true },
+            turnId: "turn-nested",
+          },
+          {
+            type: "data-compozy-subagent",
+            id: "sub-card-am02",
+            turnId: "turn-nested",
+            data: {
+              subagent_id: "sub-am02",
+              tool_call_id: "sub-call-am02",
+              turn_id: "turn-nested",
+              origin: "provider_native",
+            },
+          },
+          steerReceiptPart({
+            id: "st-nested-1",
+            authoredId: "m-nested-1",
+            authoredText: "First steer",
+            offsetMs: 100,
+            turnId: "turn-nested",
+          }),
+          {
+            type: "text",
+            id: "sub-txt-am02",
+            text: "Nested subagent prose",
+            parentToolCallId: "sub-call-am02",
+            turnId: "turn-nested",
+          },
+          steerReceiptPart({
+            id: "st-nested-2",
+            authoredId: "m-nested-2",
+            authoredText: "Second steer after nested part",
+            offsetMs: 200,
+            turnId: "turn-nested",
+          }),
+        ],
+      },
+    ]);
+
+    expect(acrossNested.marks).toHaveLength(1);
+    expect(acrossNested.sections[0]!.items.map(item => item.receipt)).toEqual([
+      { messageId: "m-nested-1", partId: "st-nested-1" },
+      { messageId: "m-nested-2", partId: "st-nested-2" },
+    ]);
+
+    // Mixed sequence of session and operator steers splits into separate rows so the operator
+    // receipt remains visible and ends the mark while both session steers are indexed.
+    const mixed = buildIndex([
+      operatorMsg("op-mixed", "Work", 0, "turn-mixed"),
+      {
+        id: "asst-mixed",
+        role: "assistant",
+        content: [
+          steerReceiptPart({
+            id: "st-sess-1",
+            authoredId: "m-sess-1",
+            authoredText: "Session steer one",
+            offsetMs: 100,
+            turnId: "turn-mixed",
+          }),
+          operatorSteerPart({
+            id: "st-op-1",
+            authoredId: "m-op-1",
+            authoredText: "Operator steer in between",
+            offsetMs: 200,
+            turnId: "turn-mixed",
+          }),
+          steerReceiptPart({
+            id: "st-sess-2",
+            authoredId: "m-sess-2",
+            authoredText: "Session steer two",
+            offsetMs: 300,
+            turnId: "turn-mixed",
+          }),
+        ],
+      },
+    ]);
+
+    expect(mixed.marks).toHaveLength(2);
+    expect(mixed.marks[0]!.anchor).toBe(transcriptRowKey("asst-mixed", "data:st-sess-1"));
+    expect(mixed.marks[1]!.anchor).toBe(transcriptRowKey("asst-mixed", "data:st-sess-2"));
+    expect(mixed.hidden.has(transcriptRowKey("asst-mixed", "data:st-op-1"))).toBe(false);
+    expect([...mixed.itemByKey.values()].map(item => item.receipt)).toEqual([
+      { messageId: "m-sess-1", partId: "st-sess-1" },
+      { messageId: "m-sess-2", partId: "st-sess-2" },
+    ]);
+  });
+
+  it("AM-23 parses valid transcript row keys and rejects malformed keys", () => {
+    expect(parseTranscriptRowKey(transcriptRowKey("msg-1", "text:t1"))).toEqual({
+      messageId: "msg-1",
+      rowId: "text:t1",
+    });
+    expect(parseTranscriptRowKey(transcriptRowKey("msg-2", null))).toEqual({
+      messageId: "msg-2",
+      rowId: null,
+    });
+    expect(parseTranscriptRowKey("not-json" as never)).toBeNull();
+    expect(parseTranscriptRowKey(JSON.stringify(["only-one"]) as never)).toBeNull();
+    expect(parseTranscriptRowKey(JSON.stringify(["", "row"]) as never)).toBeNull();
+    expect(parseTranscriptRowKey(JSON.stringify(["msg-1", 42]) as never)).toBeNull();
+  });
 });
 
 describe("SessionMessageCard", () => {
@@ -2184,6 +2395,7 @@ describe("agent message marks", () => {
       interim: false,
       held: false,
       send: null,
+      receipt: null,
       ...overrides,
     };
   }
@@ -3149,6 +3361,7 @@ describe("agent messages list", () => {
       interim: false,
       held: false,
       send: null,
+      receipt: null,
       ...overrides,
     };
   }
