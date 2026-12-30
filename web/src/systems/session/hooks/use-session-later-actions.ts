@@ -25,7 +25,6 @@ import { settleSessionDeparture } from "../lib/session-departure-settle";
 import { startSessionDeparture } from "../stores/session-departures-store";
 import type { SessionPayload } from "../types";
 import { requireWorkspace } from "./session-action-workspace";
-import { useAbortableMutationRequest } from "./use-abortable-mutation-request";
 import type { SessionActionTarget } from "./use-session-actions";
 import type { SessionRowWork } from "./use-session-row-work";
 import { useSessionTitleOf } from "./use-session-display-title";
@@ -90,7 +89,6 @@ export function useMoveSessionToLater() {
   const locale = useLocale();
 
   const queryClient = useQueryClient();
-  const request = useAbortableMutationRequest();
   return useMutation({
     mutationFn: ({
       id,
@@ -99,18 +97,16 @@ export function useMoveSessionToLater() {
       body,
       computerId,
     }: SessionActionTarget & { body: MoveSessionToLaterRequest }) =>
-      request(signal =>
-        isRemoteComputerId(computerId)
-          ? moveSessionToLater(
-              ownerWorkspace(workspace_id, locale),
-              id,
-              profile_name,
-              body,
-              signal,
-              computerId
-            )
-          : moveSessionToLater(ownerWorkspace(workspace_id, locale), id, profile_name, body, signal)
-      ),
+      isRemoteComputerId(computerId)
+        ? moveSessionToLater(
+            ownerWorkspace(workspace_id, locale),
+            id,
+            profile_name,
+            body,
+            undefined,
+            computerId
+          )
+        : moveSessionToLater(ownerWorkspace(workspace_id, locale), id, profile_name, body),
     onMutate: ({ id, computerId }) => startSessionDeparture("later", [{ id }], computerId),
     onSettled: (_data, error, { id, workspace_id, computerId }, release) =>
       settleSessionDeparture(
@@ -127,27 +123,18 @@ export function useResumeSessionFromLater() {
   const locale = useLocale();
 
   const queryClient = useQueryClient();
-  const request = useAbortableMutationRequest();
   return useMutation({
     mutationFn: ({ id, workspace_id, profile_name, computerId }: SessionActionTarget) =>
-      request(signal =>
-        isRemoteComputerId(computerId)
-          ? resumeSessionFromLater(
-              ownerWorkspace(workspace_id, locale),
-              id,
-              profile_name,
-              {},
-              signal,
-              computerId
-            )
-          : resumeSessionFromLater(
-              ownerWorkspace(workspace_id, locale),
-              id,
-              profile_name,
-              {},
-              signal
-            )
-      ),
+      isRemoteComputerId(computerId)
+        ? resumeSessionFromLater(
+            ownerWorkspace(workspace_id, locale),
+            id,
+            profile_name,
+            {},
+            undefined,
+            computerId
+          )
+        : resumeSessionFromLater(ownerWorkspace(workspace_id, locale), id, profile_name, {}),
     onMutate: ({ id, computerId }) =>
       startSessionDeparture("back-from-later", [{ id }], computerId),
     onSettled: (_data, error, { id, workspace_id, computerId }, release) =>

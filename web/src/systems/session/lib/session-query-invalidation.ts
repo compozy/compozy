@@ -116,7 +116,7 @@ export function invalidateSessionByIdReads(
  * session-scoped reread that skipped the aggregate left those rows to the
  * throttled catalog-stream wake alone.
  */
-function sessionCatalogScopes(workspaceId: string, computerId?: ComputerId): QueryKey[] {
+export function sessionCatalogScopes(workspaceId: string, computerId?: ComputerId): QueryKey[] {
   const keys = sessionKeys.forComputer(computerId);
   const aggregate = keys.workspaceLists("");
   return workspaceId.trim() === "" ? [aggregate] : [keys.workspaceLists(workspaceId), aggregate];
@@ -180,6 +180,45 @@ export function rereadSessionMutationQueries(
     queryClient,
     sessionReadFilter(queryClient, sessionMutationReads(workspaceId, sessionIds, computerId))
   );
+}
+
+/**
+ * Rereads the catalogs after a delete, so no read asks for the detail of a session that is gone. The
+ * delete of a tree can remove sessions that this client does not know, so it reads whole catalogs.
+ */
+export function rereadCatalogsAfterDelete(
+  queryClient: QueryClient,
+  workspaceId: string,
+  deletedIds: readonly string[],
+  computerId?: ComputerId
+): Promise<void> {
+  const reads = sessionReadFilter(queryClient, sessionCatalogScopes(workspaceId, computerId));
+  const changes = { whole: true, sessionIds: new Set(deletedIds) };
+  for (const query of queryClient.getQueryCache().findAll(reads)) {
+    recordCatalogChanges(query, changes);
+  }
+  return rereadWithoutAbort(queryClient, reads);
+}
+
+/**
+ * Stops the catalog reads that started before a confirmed change, because they can still answer
+ * with the old rows. A first load has no rows to keep, so it runs on. The caller must reread the
+ * same catalogs. Without a workspace, it covers every catalog of the computer.
+ */
+export function cancelCatalogReads(
+  queryClient: QueryClient,
+  workspaceId: string | undefined,
+  computerId?: ComputerId
+): Promise<void> {
+  const scopes =
+    workspaceId === undefined
+      ? [sessionKeys.forComputer(computerId).lists()]
+      : sessionCatalogScopes(workspaceId, computerId);
+  return queryClient.cancelQueries({
+    predicate: query =>
+      query.state.data !== undefined &&
+      scopes.some(scope => queryKeyHasScope(query.queryKey, scope)),
+  });
 }
 
 // A Query belongs to one cache and includes the full computer, scope and filter identity.

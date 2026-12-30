@@ -1,4 +1,4 @@
-import { canMarkSeen, hasSessionFamily } from "../lib/session-seen";
+import { canMarkSeen, familyNeedsYou } from "../lib/session-seen";
 import * as m from "@compozy/i18n/messages/composer";
 import { useLocale } from "@compozy/i18n/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -323,7 +323,7 @@ function ActionTrigger(props: SessionActionsMenuProps) {
   const { input, instance } = props;
   const { session, sideChatsControl } = input;
   const attention =
-    (props.canOperate && (canMarkSeen(session) || hasSessionFamily(session))) ||
+    (props.canOperate && (canMarkSeen(session) || familyNeedsYou(session))) ||
     sideChatsControl?.attention ||
     (instance && input.companionAttention);
 
@@ -408,7 +408,7 @@ function SessionItems(props: SessionActionsMenuProps & { onDetails: () => void }
         {m.composer_session_details({}, { locale })}
         {prNumber ? " · #" + prNumber : ""}
       </DropdownMenuItem>
-      {canOperate && (canMarkSeen(session) || hasSessionFamily(session)) && (
+      {canOperate && (canMarkSeen(session) || familyNeedsYou(session)) && (
         <SessionMarkSeenAction session={session} />
       )}
     </DropdownMenuGroup>

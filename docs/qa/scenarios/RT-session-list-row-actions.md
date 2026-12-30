@@ -86,7 +86,7 @@ apply there. Walk in the session window sidebar, the Sessions modal and the Kanb
    session; Copy ▸ (Copy session ID, Copy title, Copy branch name when the session has a branch,
    Copy pull request link, or links with their count, when it has linked PRs); New from this ▸
    (Continue with another agent…, Fork session…, then a separator and New session with same
-   setup; absent for archived, spawned, coordinator and system rows); the linked work submenu; Move ▸; Mark as seen when the Needs you is
+   setup; absent for archived, spawned, coordinator and system rows); the linked work submenu; Move ▸; Mark seen when the Needs you is
    dismissible; Stop session, Move to Later… or Back from Later, Archive or Stop and archive
    session or Unarchive session; then Clear conversation (the window's own session only) and
    Delete session last.
@@ -107,7 +107,7 @@ apply there. Walk in the session window sidebar, the Sessions modal and the Kanb
    same tree minus single-session verbs: Copy ▸ (Copy session IDs, Copy titles, Copy branch
    names with a count), Move ▸ (Folder group with New folder…, or the reason the selection
    cannot move; Move under ▸ with the count that can move and the listed sessions they can move
-   under; Make top-level with its count), Mark as seen, Stop · N active, Move to Later…, Back
+   under; Make top-level with its count), Mark seen, Stop · N active, Move to Later…, Back
    from Later · N in Later, Archive / Stop and archive, Unarchive · N archived, and Delete N
    sessions (⌘⌫ on the bar only). A verb no selected session can take is absent.
 
@@ -154,3 +154,19 @@ from Later and Pin. Archive two rows that both ask about included sessions: the 
 after the other. Refuse one archive: that row returns to its place and the error toast says why. A
 batch, a rename, a delete and Move to Later still lock every row. Automated owners:
 `use-session-actions.test.tsx` and `session-list.test.tsx`. Live walk pending.
+
+## Row actions settle once (2026-12-30)
+
+Automated owner: `web/src/systems/session/hooks/__tests__/use-session-actions.test.tsx`. The daemon
+side is in `internal/api/httpapi/handlers_test.go`.
+
+1. In a project with many sessions, choose **Archive session** on a stopped session. The row leaves
+   at once and does not come back. Open the board and the archived view: only the archived view has it.
+2. Repeat step 1 and close the window, or change the view, before the request ends. Open the list
+   again. The session is archived.
+3. Choose **Delete session** and confirm. The row leaves at once in the list, the board and the
+   sidebar, and does not come back.
+4. Choose **Stop** on a live session. The row shows the new state when the daemon answers, and does
+   not offer **Stop** again.
+5. Make the daemon refuse an archive or a delete. The row comes back once and a message gives the
+   reason.

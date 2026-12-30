@@ -170,7 +170,7 @@ is encrypted on the computer for each phone.
 
 **UI label:** "Needs you" for the tab, the session group, and the badge. **Say:** "a session needs
 you", "answer it from your phone". **Do not say:** "alert", "blocker", "inbox", or "action required".
-"Mark as seen" clears one occurrence and never mutes the session (`COPY.md` §6 "Mark as Seen Terms").
+"Mark seen" clears one occurrence and never mutes the session (`COPY.md` §6 "Mark as Seen Terms").
 
 
 ### Control surface

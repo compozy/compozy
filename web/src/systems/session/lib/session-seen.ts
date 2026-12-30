@@ -10,9 +10,13 @@ export function canMarkSeen(row: {
   return row.attention_dismissible === true || row.attention_acknowledgeable === true;
 }
 
-export function hasSessionFamily(session: SessionPayload) {
+/**
+ * Whether a session below this one has something to see. A family that is all seen offers no verb.
+ * `unseen` leaves out the provider's own subagents, because no mark can clear them.
+ */
+export function familyNeedsYou(session: SessionPayload) {
   return Boolean(
-    session.children?.total || session.subagent_summary?.total || session.annotated?.total
+    session.children?.needs_you || session.annotated?.needs_you || session.subagent_summary?.unseen
   );
 }
 

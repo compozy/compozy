@@ -1,14 +1,26 @@
 package core
 
 import (
+	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/gin-gonic/gin"
 )
+
+// sessionChangeTimeout bounds an accepted change that no client waits for. A delete
+// stops a complete tree first, so it can take minutes on a busy computer.
+const sessionChangeTimeout = 5 * time.Minute
+
+// sessionChangeContext keeps an accepted archive, restore or delete running after its
+// client disconnects. A closed window must not leave the session half changed.
+func sessionChangeContext(c *gin.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(c.Request.Context()), sessionChangeTimeout)
+}
 
 // ArchiveSession removes one session from default catalog listings. A live
 // session is refused unless the request opts into stopping it first.
@@ -54,6 +66,8 @@ func (h *BaseHandlers) setSessionArchived(c *gin.Context, archived bool) {
 		h.archiveSessionTree(c, scope.SessionWorkspaceID(), existing, policy)
 		return
 	}
+	ctx, cancel := sessionChangeContext(c)
+	defer cancel()
 	var info *session.Info
 	if archived {
 		var stop bool
@@ -66,9 +80,9 @@ func (h *BaseHandlers) setSessionArchived(c *gin.Context, archived bool) {
 		if stop || (existing.Lineage != nil && existing.Lineage.SpawnRole == store.SubagentSpawnRole) {
 			archive = archiver.ArchiveWithStop
 		}
-		info, err = archive(c.Request.Context(), scope.SessionWorkspaceID(), sessionID)
+		info, err = archive(ctx, scope.SessionWorkspaceID(), sessionID)
 	} else {
-		info, err = archiver.Unarchive(c.Request.Context(), scope.SessionWorkspaceID(), sessionID)
+		info, err = archiver.Unarchive(ctx, scope.SessionWorkspaceID(), sessionID)
 	}
 	if err != nil {
 		if archived {

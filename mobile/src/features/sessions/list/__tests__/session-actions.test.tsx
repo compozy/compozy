@@ -113,6 +113,8 @@ describe("sessionMenu", () => {
       })
     ).not.toContain("mark-seen");
     expect(actions(item, false)).not.toContain("mark-family-seen");
+    const seen = { ...item, children: { ...item.children!, needs_you: 0 } };
+    expect(actions(seen)).not.toContain("mark-family-seen");
   });
   it("Should leave only the verbs of the phone while the computer is offline", () => {
     const [refund] = fixtureStudioSessions;

@@ -482,6 +482,43 @@ func TestBaseHandlersSessionTree(t *testing.T) {
 		}
 	})
 
+	// Invariant: the daemon finishes an accepted tree change after its client disconnects.
+	for _, tc := range []struct{ name, method, path string }{
+		{"Should finish a tree archive after the caller disconnects", http.MethodPost, "/archive?with_children=true"},
+		{"Should finish a tree delete after the caller disconnects", http.MethodDelete, "?with_children=true"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			calls := 0
+			var changeErr error
+			change := func(ctx context.Context) {
+				cancel()
+				calls++
+				changeErr = ctx.Err()
+			}
+			root := &session.Info{ID: "sess-a", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-workspace"}
+			fixture := treeFixture(t, &treeSessionManager{
+				archive: func(ctx context.Context, _, _ string, _ session.ArchiveTreeOptions) (*session.Tree, error) {
+					change(ctx)
+					return &session.Tree{Root: root}, nil
+				},
+				remove: func(ctx context.Context, _, _ string) ([]string, error) {
+					change(ctx)
+					return []string{"sess-a"}, nil
+				},
+			})
+			request := httptest.NewRequestWithContext(
+				ctx, tc.method, "/workspaces/ws-workspace/sessions/sess-a"+tc.path, http.NoBody,
+			)
+			fixture.Engine.ServeHTTP(httptest.NewRecorder(), request)
+			if calls != 1 || changeErr != nil {
+				t.Fatalf("calls=%d ctxErr=%v", calls, changeErr)
+			}
+		})
+	}
+
 	t.Run("Should report a failed tree stop as the archive stop failure", func(t *testing.T) {
 		t.Parallel()
 		fixture := treeFixture(t, &treeSessionManager{

@@ -7,7 +7,7 @@ import { UIProvider } from "@compozy/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
@@ -19,6 +19,7 @@ import type {
 } from "@/systems/session/types";
 
 import { fetchSessionTrace, type SessionTracePage } from "../adapters/session-trace-api";
+import { TeamHeader } from "../components/team/team-header";
 import { TeamPanel } from "../components/team/team-panel";
 import { MemberSeen } from "../components/team/member-seen";
 import { PanelBlockHostContext, type PanelBlockHost } from "../contexts/panel-block-context";
@@ -156,11 +157,10 @@ function Panel({ run, onSelectTab, firstTab }: PanelProps) {
   );
 }
 
-function renderPanel(run: TeamRun, firstTab: TeamTabId, overrides: Partial<PanelBlockHost> = {}) {
+function renderInHost(children: ReactNode, overrides: Partial<PanelBlockHost> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const parts = teamPartsLogic.createStore(undefined);
   const drafts = panelDraftsLogic.createStore();
-  const selectTab = vi.fn<SelectTab>();
   render(
     <QueryClientProvider client={client}>
       <UIProvider reducedMotion="always" skipAnimations>
@@ -168,15 +168,19 @@ function renderPanel(run: TeamRun, firstTab: TeamTabId, overrides: Partial<Panel
           value={fixtureHost({ workspaceId: primarySessionFixture.workspace_id, ...overrides })}
         >
           <TeamPartsContext value={parts}>
-            <PanelDraftsContext value={drafts}>
-              <Panel firstTab={firstTab} onSelectTab={selectTab} run={run} />
-            </PanelDraftsContext>
+            <PanelDraftsContext value={drafts}>{children}</PanelDraftsContext>
           </TeamPartsContext>
         </PanelBlockHostContext>
       </UIProvider>
     </QueryClientProvider>
   );
-  return { user: userEvent.setup(), parts, selectTab };
+  return { user: userEvent.setup(), parts };
+}
+
+function renderPanel(run: TeamRun, firstTab: TeamTabId, overrides?: Partial<PanelBlockHost>) {
+  const selectTab = vi.fn<SelectTab>();
+  const panel = <Panel firstTab={firstTab} onSelectTab={selectTab} run={run} />;
+  return { ...renderInHost(panel, overrides), selectTab };
 }
 
 function renderTeam(run: TeamRun, overrides?: Partial<PanelBlockHost>) {
@@ -210,7 +214,7 @@ beforeEach(() => {
 });
 
 describe("Team by group [UT-053]", () => {
-  it("Should offer Mark as seen for a member that needs an answer", () => {
+  it("Should offer Mark seen for a member that needs an answer", () => {
     const member = WORKING_RUN.members.find(item => item.name === "s1-stream")!;
     const data = { ...memberSession(member), attention_acknowledgeable: true };
     io.sessions.set(data.id, { data, error: undefined, fetchStatus: "idle" });
@@ -226,8 +230,25 @@ describe("Team by group [UT-053]", () => {
         renderMemberSeen: props => <MemberSeen {...props} />,
       }
     );
-    expect(groups.getByRole("button", { name: "Mark as seen" })).toBeVisible();
+    expect(groups.getByRole("button", { name: "Mark seen" })).toBeVisible();
   });
+
+  it.each([true, false])(
+    "Should offer Mark all seen for the run only while a member needs you: %s",
+    waits => {
+      seedSession(WORKING_RUN, "lead");
+      const lead = memberSession(WORKING_RUN.members.find(member => member.role === "lead")!);
+      const state = waits ? ("needs_you" as const) : ("working" as const);
+      const members = WORKING_RUN.members.map(member => ({ ...member, state }));
+      renderInHost(<TeamHeader run={{ ...WORKING_RUN, members }} />, {
+        memberReadScope: { owner: lead.profile_name, params: { profile: lead.profile_name } },
+        renderMemberSeen: props => <MemberSeen {...props} />,
+      });
+      expect(screen.queryAllByRole("button", { name: "Mark all seen" })).toHaveLength(
+        waits ? 1 : 0
+      );
+    }
+  );
 
   it("Should show the lead first, then the groups in the order of the plan", () => {
     const plan = [...HELPERS_RUN.groups].reverse();

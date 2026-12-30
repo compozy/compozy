@@ -206,7 +206,7 @@ export {
   SessionTransportHistoryResetNotice,
 } from "./components/session-transport-notices";
 export { sessionKeys } from "./lib/query-keys";
-export { invalidateSessionAttention } from "./lib/session-seen-invalidation";
+export { settleSessionsSeen } from "./lib/session-seen-settle";
 export { sessionRowKey } from "./lib/session-row-ref";
 export { sessionLaunchPreviewOptions } from "./lib/session-catalog-options";
 export {

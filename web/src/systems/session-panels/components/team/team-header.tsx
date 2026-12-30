@@ -242,10 +242,12 @@ export function TeamHeader({
         ) : null}
         {run.state === "finished" ? null : (
           <span className="ml-auto flex shrink-0 items-center gap-0.5">
-            <MemberSeenSlot
-              family
-              id={run.members.find(member => member.role === "lead")?.sessionId}
-            />
+            {run.members.some(member => member.state === "needs_you") ? (
+              <MemberSeenSlot
+                family
+                id={run.members.find(member => member.role === "lead")?.sessionId}
+              />
+            ) : null}
             {toggle ? <PauseButton action={toggle} paused={paused} /> : null}
             <MoreMenu
               controls={controls}

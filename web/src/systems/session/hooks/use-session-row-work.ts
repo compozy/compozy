@@ -19,13 +19,6 @@ export interface SessionRowWork {
   ) => void;
 }
 
-/** A host that closes aborts its requests. Nobody waits for that answer, so nothing reports it. */
-function isAbortError(error: unknown): boolean {
-  return (
-    typeof error === "object" && error !== null && "name" in error && error.name === "AbortError"
-  );
-}
-
 /** The single actions of a lifecycle host, each with a lock on its own row. */
 export function useSessionRowWork(): SessionRowWork {
   const admitted = useRef<Set<string> | null>(null);
@@ -42,9 +35,7 @@ export function useSessionRowWork(): SessionRowWork {
       rows.add(key);
       setWorkingIds([...rows]);
       void work()
-        .catch((error: unknown) => {
-          if (!isAbortError(error)) onError(error);
-        })
+        .catch(onError)
         .finally(() => {
           rows.delete(key);
           setWorkingIds([...rows]);

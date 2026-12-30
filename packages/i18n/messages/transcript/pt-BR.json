@@ -5,7 +5,7 @@
     "transcript_queue_failure_input": "Mensagem da fila não enviada. Confira os dados.",
     "transcript_queue_failure_dispatch": "Mensagem da fila não enviada. A sessão não iniciou o turno.",
     "transcript_cancel": "Cancelar",
-    "transcript_mark_as_seen": "Marcar como visto",
+    "transcript_mark_as_seen": "Marcar como vista",
     "transcript_paused": "Em pausa",
     "transcript_hide": "Ocultar",
     "transcript_dismiss": "Dispensar",

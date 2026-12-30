@@ -57906,6 +57906,9 @@
           },
           "total": {
             "type": "integer"
+          },
+          "unseen": {
+            "type": "integer"
           }
         },
         "required": [

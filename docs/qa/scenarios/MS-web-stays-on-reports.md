@@ -514,7 +514,7 @@ Not walked: step 3's `queue_full`/`unapproved`, the all-auto-accepted footer, an
 
 1. Start with an instance showing failure attention and a stopped main or descendant with an
    unanswered permission or orphaned clarification. Keep another instance untouched as a control.
-2. Open the avatar hover card and choose **Mark as seen**. Verify the triangle clears without reload,
+2. Open the avatar hover card and choose **Mark seen**. Verify the triangle clears without reload,
    stopped interactions become canceled, and failure reports remain readable with unchanged
    provider delivery state. Check another open client receives the catalog update.
 3. With a live pending request in the current main or a live child, mark seen again. The request

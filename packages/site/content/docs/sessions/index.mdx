@@ -305,12 +305,14 @@ compozy session list --later                     # what is in Later
 Agents use `compozy__session_later` and `compozy__session_resume_later`; HTTP clients use
 `POST /api/workspaces/{workspace_id}/sessions/{session_id}/later` and `.../resume-later`.
 
-## Mark as seen
+## Mark seen
 
-Choose **Mark as seen** in the session header, row menu or Kanban card menu. This clears the current **Needs you** alert.
+Choose **Mark seen** in the session header, row menu or Kanban card menu. This clears the current **Needs you** alert.
 The next occurrence restores the alert. The action preserves pending requests and never wakes the creator.
 
-For a failed delegation, choose **Mark as seen** in the subagent roster or pass the child session ID.
+A parent shows **Mark all seen** while a session below it needs you. This clears the alerts of the parent and of every session below it.
+
+For a failed delegation, choose **Mark seen** in the subagent roster or pass the child session ID.
 This clears the parent's failure mark while the child is idle or stopped. The transcript and failed count retain the failed result.
 
 ```bash
@@ -868,16 +870,16 @@ every badge into Needs you, Working, In review, and Done.
 
 A turn that ends with a provider error is not a finished result. The session stays active and reads
 `needs-attention` with `attention: "turn_failed"`. The row shows "Turn failed". The next prompt
-clears it. You also clear it when you open the session or choose **Mark as seen**. A turn that you
+clears it. You also clear it when you open the session or choose **Mark seen**. A turn that you
 cancel is not a failure. If the session is open in front of you while the turn fails, it reads
 `idle`. The session that created it still receives the failure.
 
 A child session can settle normally when its creator has an active session monitor that includes `idle`
 (the default includes it) or a reply watch for that turn. The unseen result reads `done`, and
-the row and header offer no **Mark as seen** action. A child that ends a turn without answering
+the row and header offer no **Mark seen** action. A child that ends a turn without answering
 its creator or delivering a linked pull request raises `needs-attention` with
 `attention: "ended_early"` when it has no open work or pending interaction and the creator has
-neither form of coverage. The row and the header's **Mark as seen** tooltip explain that it
+neither form of coverage. The row and the header's **Mark seen** tooltip explain that it
 stopped before delivering. Its parent receives one wake with the child's final answer, even when
 the parent opted out of completion wakes. A session monitor that covers the child's
 `needs-attention` state is the sole wake path for that alarm.

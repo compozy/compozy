@@ -81,7 +81,7 @@ export interface SessionLifecycleActionHandlers {
   ) => void;
   onBackFromLater?: (session: SessionPayload) => void;
   onBackFromLaterMany?: (sessions: readonly SessionPayload[]) => void;
-  /** Clears a dismissible Needs you; absent where the host offers no Mark as seen. */
+  /** Clears a dismissible Needs you; absent where the host offers no Mark seen. */
   onMarkSeen?: (session: SessionPayload) => void;
   onMarkFamilySeen?: (session: SessionPayload) => void;
   onMarkSeenMany?: (sessions: readonly SessionPayload[]) => void;

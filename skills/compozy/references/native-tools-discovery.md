@@ -32,7 +32,7 @@ credentials; bound-secret sessions keep their managed Pi directory.
 | `session_later_instance_main`                  | Later cannot park a live instance main. Pause the instance. Its sessions and monitors stay active.                                         |
 | `session_superseded`                           | The main rotated. Retry pin or unpin with `current_main_session_id`.                                                                       |
 | `agent_instance_conflict`                      | Another live instance occupies that profile, agent name, and workspace. Inspect both instances before you retry.                           |
-| `attention_requires_action`                    | Mark as seen was refused: the session still waits on an answer, a sign-in, a stop, or a work signal. Resolve that instead.                 |
+| `attention_requires_action`                    | Mark seen was refused: the session still waits on an answer, a sign-in, a stop, or a work signal. Resolve that instead.                    |
 | `worktree_name_taken`                          | Inspect the existing worktree or choose another name.                                                                                      |
 | `worktree_session_active`                      | Inspect and release the session binding before removing the worktree.                                                                      |
 | `tool_backend_failed` with `backend_unhealthy` | A backend operation failed. Inspect the sanitized cause before retrying; for example, workspace pruning may be blocked by active sessions. |

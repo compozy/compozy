@@ -27660,6 +27660,7 @@ export interface components {
       live: number;
       most_urgent: string;
       total: number;
+      unseen?: number;
     };
     SubagentUpdatedEvent: {
       session_id: string;

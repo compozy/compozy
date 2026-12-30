@@ -8,7 +8,7 @@ import { sessionOwnerKeyFor } from "../lib/session-row-ref";
 import type { SessionListTarget, SessionPayload } from "../types";
 
 /** A change that takes a row out of the list or board that shows it. */
-export type SessionDepartureKind = "archive" | "unarchive" | "later" | "back-from-later";
+export type SessionDepartureKind = "archive" | "unarchive" | "later" | "back-from-later" | "delete";
 
 /** One object for each request, so that a request releases only its own rows. */
 interface SessionDeparture {
@@ -85,6 +85,8 @@ export function sessionIsLeaving(rows: SessionDepartures, session: SessionPayloa
       return !sessionIsInLater(session);
     case "back-from-later":
       return sessionIsInLater(session);
+    case "delete":
+      return true;
     default:
       return false;
   }
@@ -93,7 +95,7 @@ export function sessionIsLeaving(rows: SessionDepartures, session: SessionPayloa
 /**
  * The child rows that a thread still shows, or `null` when the thread leaves as a whole. Later
  * takes the complete thread. An archive takes the subagents and the children it includes, so the
- * root stays while another child holds it.
+ * root stays while another child holds it. A delete takes only the sessions that it names.
  */
 export function sessionThreadInView(
   rows: SessionDepartures,
@@ -102,11 +104,12 @@ export function sessionThreadInView(
 ): readonly SessionPayload[] | null {
   if (rows.size === 0) return childSessions;
   const rootLeaves = sessionIsLeaving(rows, root);
+  const kind = rows.get(sessionOwnerKeyFor(root))?.kind;
+  const takesSubagents = rootLeaves && kind !== "delete";
   const staying = childSessions.filter(
-    child => !sessionIsLeaving(rows, child) && !(rootLeaves && isSubagentSession(child))
+    child => !sessionIsLeaving(rows, child) && !(takesSubagents && isSubagentSession(child))
   );
   if (rootLeaves) {
-    const kind = rows.get(sessionOwnerKeyFor(root))?.kind;
     if (kind === "later" || kind === "back-from-later" || staying.length === 0) return null;
   }
   return staying.length === childSessions.length ? childSessions : staying;

@@ -58,8 +58,10 @@ func (h *BaseHandlers) archiveSessionTree(
 		h.respondError(c, http.StatusBadRequest, err)
 		return
 	}
+	ctx, cancel := sessionChangeContext(c)
+	defer cancel()
 	archived, err := tree.ArchiveWithChildren(
-		c.Request.Context(), workspaceID, root.ID, session.ArchiveTreeOptions{Stop: stop},
+		ctx, workspaceID, root.ID, session.ArchiveTreeOptions{Stop: stop},
 	)
 	if err != nil {
 		h.continueTreeProcessCleanup(c, tree, root, policy, err)
@@ -108,7 +110,9 @@ func (h *BaseHandlers) deleteSessionTree(
 		h.respondError(c, http.StatusServiceUnavailable, errSessionTreeManagerRequired)
 		return
 	}
-	deleted, deleteErr := tree.DeleteWithChildren(c.Request.Context(), root.WorkspaceID, root.ID)
+	ctx, cancel := sessionChangeContext(c)
+	defer cancel()
+	deleted, deleteErr := tree.DeleteWithChildren(ctx, root.WorkspaceID, root.ID)
 	if errors.Is(deleteErr, session.ErrDeleteStopAccepted) {
 		h.continueTreeProcessCleanup(c, tree, root, policy, deleteErr)
 	}

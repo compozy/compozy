@@ -55,7 +55,7 @@ const ROWS: Row[] = [
       { na: "Columns order the board" },
     ],
   },
-  { group: "Top level", action: "Mark as seen", cells: ["has", "has", "has", "has"] },
+  { group: "Top level", action: "Mark seen", cells: ["has", "has", "has", "has"] },
   {
     group: "Top level",
     action: "Stop · Move to Later… · Back from Later · Archive · Unarchive",

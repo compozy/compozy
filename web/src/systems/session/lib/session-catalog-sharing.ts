@@ -140,18 +140,16 @@ function progressRow(
   return next;
 }
 
-export function updateCatalogRows(
+/** Changes the rows of one catalog read, ancestors included. Null removes a row. */
+export function mapCatalogRows(
   data: unknown,
-  replacements: ReadonlyMap<string, SessionPayload>,
-  health: boolean
+  change: (row: SessionPayload) => SessionPayload | null
 ): unknown {
-  const update = (rows: SessionPayload[]) => {
-    if (!rows.some(row => replacements.has(row.id))) return rows;
-    return rows.map(row => {
-      const fresh = replacements.get(row.id);
-      return fresh ? progressRow(row, fresh, health) : row;
-    });
-  };
+  const update = (rows: SessionPayload[]) =>
+    sharedItems(
+      rows,
+      rows.flatMap(row => change(row) ?? [])
+    );
   const page = (current: CatalogPage) => {
     const sessions = update(current.sessions);
     const ancestors = current.ancestors && update(current.ancestors);
@@ -159,6 +157,27 @@ export function updateCatalogRows(
       ? current
       : { ...current, sessions, ...(ancestors && { ancestors }) };
   };
-  if (isCatalogData(data)) return { ...data, pages: data.pages.map(page) };
+  if (isCatalogData(data)) {
+    const pages = sharedItems(data.pages, data.pages.map(page));
+    return pages === data.pages ? data : { ...data, pages };
+  }
   return isCatalogPage(data) ? page(data) : data;
+}
+
+/** The sessions of one catalog read, ancestors included. */
+export function catalogRows(data: unknown): SessionPayload[] {
+  if (!isCatalogData(data) && !isCatalogPage(data)) return [];
+  const pages = isCatalogData(data) ? data.pages : [data];
+  return pages.flatMap(page => [...page.sessions, ...(page.ancestors ?? [])]);
+}
+
+export function updateCatalogRows(
+  data: unknown,
+  replacements: ReadonlyMap<string, SessionPayload>,
+  health: boolean
+): unknown {
+  return mapCatalogRows(data, row => {
+    const fresh = replacements.get(row.id);
+    return fresh ? progressRow(row, fresh, health) : row;
+  });
 }

@@ -14,7 +14,6 @@ import { sessionComputerOf, sessionRowKeyFor } from "../lib/session-row-ref";
 import type { SessionPayload } from "../types";
 import type { SessionLifecycleActionHandlers } from "./session-lifecycle-types";
 import { requireWorkspace } from "./session-action-workspace";
-import { useAbortableMutationRequest } from "./use-abortable-mutation-request";
 import { useSessionRowWork } from "./use-session-row-work";
 
 export interface SessionPinActions {
@@ -39,7 +38,6 @@ export function useSessionPinActions(
 
   const titleOf = useSessionTitleOf();
   const queryClient = useQueryClient();
-  const request = useAbortableMutationRequest();
   const [announcement, setAnnouncement] = useState("");
   const rowWork = useSessionRowWork();
   const mutation = useMutation({
@@ -52,24 +50,21 @@ export function useSessionPinActions(
       pinned: boolean;
       computerId?: ComputerId;
     }) =>
-      request(signal =>
-        isRemoteComputerId(computerId)
-          ? setSessionPinned(
-              requireWorkspace(session.workspace_id ?? "", locale),
-              session.id,
-              session.profile_name,
-              pinned,
-              signal,
-              computerId
-            )
-          : setSessionPinned(
-              requireWorkspace(session.workspace_id ?? "", locale),
-              session.id,
-              session.profile_name,
-              pinned,
-              signal
-            )
-      ),
+      isRemoteComputerId(computerId)
+        ? setSessionPinned(
+            requireWorkspace(session.workspace_id ?? "", locale),
+            session.id,
+            session.profile_name,
+            pinned,
+            undefined,
+            computerId
+          )
+        : setSessionPinned(
+            requireWorkspace(session.workspace_id ?? "", locale),
+            session.id,
+            session.profile_name,
+            pinned
+          ),
     onSuccess: async (_data, { session, pinned, computerId }) => {
       const workspace = requireWorkspace(session.workspace_id ?? "", locale);
       await invalidateSessionMutationQueries(queryClient, workspace, session.id, computerId);

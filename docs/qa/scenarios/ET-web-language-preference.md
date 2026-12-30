@@ -32,7 +32,7 @@ overlaps: ET-web-theme-toggle-persists; ET-web-session-composer-text-entry; ET-s
     name and then its value, for example "Language English".
 14. Keep Português (Brasil). Compare a count of 1 with a count of 2 on these surfaces. The noun, the adjective and the
     verb agree with the number:
-    - Sessions list: `1 selecionada` and `2 selecionadas`, and the toast after Mark as seen.
+    - Sessions list: `1 selecionada` and `2 selecionadas`, and the toast after Mark seen.
     - Settings: the providers (`Disponível · 1 modelo`), the hooks and the skills in the page head.
     - A session with subagents that wait: `1 precisa de você` and `2 precisam de você`.
 15. Open Marketplace → Installed in Português (Brasil). The state label (`Ativada` or `Desativada`) does not touch the

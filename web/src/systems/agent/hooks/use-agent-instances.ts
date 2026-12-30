@@ -4,7 +4,7 @@ import { useAgentWindowScope } from "./use-agent-window-scope";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { invalidateSessionAttention } from "@/systems/session";
+import { settleSessionsSeen } from "@/systems/session";
 import { caseKeys } from "@/systems/cases";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { notifyUser } from "@/lib/user-feedback";
@@ -467,10 +467,20 @@ export function useMarkAgentInstanceSeen(computerId?: ComputerId) {
     onError: error => notifyUser({ message: error.message, tone: "error" }),
     onSuccess: async (_, instance) => {
       invalidateAgentInstanceReads(queryClient, instance.id, computerId);
-      await invalidateSessionAttention(queryClient, {
+      queryClient.setQueriesData<AgentInstancesRead>(
+        { queryKey: agentKeys.forComputer(computerId).instanceLists() },
+        current =>
+          current && {
+            ...current,
+            instances: current.instances.map(row =>
+              row.id === instance.id ? { ...row, attention_dismissible: false } : row
+            ),
+          }
+      );
+      await settleSessionsSeen(queryClient, {
         computerId,
         workspaceId: instance.workspace_id || "@user",
-        sessionId: instance.main_session_id,
+        sessionIds: instance.main_session_id ? [instance.main_session_id] : [],
       });
     },
   });

@@ -1,4 +1,5 @@
 import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { useSelector } from "@xstate/store-react";
 
 import type { ComputerId } from "@/lib/computer-scope";
 import { agentInstancesOptions, type AgentInstancePayload } from "@/systems/agent";
@@ -21,6 +22,7 @@ import { deriveBoardScopedLabelInputs } from "../lib/session-board-computers-hel
 import { buildLocalFallbackBoardSource } from "../lib/session-board-label-status";
 import { sessionCatalogAllPagesOptions } from "../lib/session-catalog-all-pages";
 import { sourceCatalogKey } from "../lib/session-labels-model";
+import { sessionDeparturesStore, sessionIsLeaving } from "../stores/session-departures-store";
 import type { SessionPayload } from "../types";
 import {
   useComputerSessionsSources,
@@ -156,6 +158,7 @@ export function useAllComputersSessionCatalog({
     combine: instanceResults,
   });
 
+  const departures = useSelector(sessionDeparturesStore, snapshot => snapshot.context.rows);
   const sessions: SessionPayload[] = [];
   const catalogs = sources.map((source, index): ComputerSessionCatalog => {
     const own = results.filter((_, at) => reads[at]?.computerId === source.key);
@@ -169,7 +172,7 @@ export function useAllComputersSessionCatalog({
               : lastKnownSessions(queryClient, known),
             own
           );
-    sessions.push(...shown.sessions);
+    sessions.push(...shown.sessions.filter(session => !sessionIsLeaving(departures, session)));
     return {
       computer: source.computer,
       catalog: scope ? computerCatalogState(source, own, labels?.sources ?? null) : "loading",

@@ -4537,7 +4537,7 @@ func TestGlobalDBSubagentCatalog(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := store.SubagentSummary{Total: 30, Live: 3, Failed: 1, MostUrgent: "failed"}
+		want := store.SubagentSummary{Total: 30, Live: 3, Failed: 1, Unseen: 1, MostUrgent: "failed"}
 		if sums[parent] != want {
 			t.Fatalf("summary=%#v want=%#v", sums[parent], want)
 		}

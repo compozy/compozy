@@ -1,4 +1,3 @@
-import { invalidateSessionAttention } from "../lib/session-seen-invalidation";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useLocale } from "@compozy/i18n/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -12,6 +11,7 @@ import { deleteSubagent, renameSubagent } from "../adapters/subagent-api";
 import type { SubagentView } from "../components/subagents/types";
 import { SubagentDrawerContext } from "../contexts/subagent-drawer-context";
 import type { SessionBatchResult } from "../lib/session-batch";
+import { settleSessionsSeen } from "../lib/session-seen-settle";
 import {
   subagentActionErrorMessage,
   subagentSelectionKey,
@@ -105,8 +105,11 @@ const entryOf = (subagent: SubagentView, scope: SubagentActionScope): SubagentSe
   scope,
 });
 
+const childSessionIds = (entries: readonly SubagentSelectionEntry[]): string[] =>
+  entries.flatMap(({ subagent }) => subagent.child_session_id ?? []);
+
 /**
- * The rail's subagent verbs: Rename, Mark as seen, Stop, Archive, Unarchive and Delete, for one
+ * The rail's subagent verbs: Rename, Mark seen, Stop, Archive, Unarchive and Delete, for one
  * row or a selection. The caller supplies each row's scope, so this owner lives above the threads
  * and outlives the branch whose row opened a dialog. A delete or archive drops the row from the
  * rail registry, then rereads that parent's roster, the catalogs and Needs you. Dialog state lives
@@ -310,10 +313,10 @@ export function useSessionSubagentActions(
         // An archived subagent leaves its parent's fold, like an archived child session.
         .then(() =>
           verb === "mark-seen"
-            ? invalidateSessionAttention(queryClient, {
+            ? settleSessionsSeen(queryClient, {
                 computerId: scope.computerId,
                 workspaceId: scope.workspaceId,
-                sessionId: subagent.child_session_id ?? undefined,
+                sessionIds: childSessionIds([entry]),
                 parentId: scope.sessionId,
               })
             : settleRemoved([entry], false)
@@ -353,7 +356,12 @@ export function useSessionSubagentActions(
             onRemoved?.(done.map(entry => entry.key));
           } else if (verb === "mark-seen") {
             for (const computerId of new Set(eligible.map(entry => entry.scope.computerId)))
-              void invalidateSessionAttention(queryClient, { computerId });
+              void settleSessionsSeen(queryClient, {
+                computerId,
+                sessionIds: childSessionIds(
+                  done.filter(entry => entry.scope.computerId === computerId)
+                ),
+              });
           } else refreshSubagentParents(queryClient, eligible);
           reportSubagentBatch(verb, results, entries, skipped, locale);
         })
