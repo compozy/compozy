@@ -924,7 +924,8 @@ func TestSharedRefresh(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if !slices.Equal(store.committed, []int{101, 102}) || service.observations[identity(probe.row)].PGID != 102 ||
+			if !slices.Equal(store.committed, []int{101, 102}) ||
+				service.observations[identity(probe.row)].PGID != 102 ||
 				len(service.snapshot.Processes) != 1 ||
 				service.snapshot.Processes[0].PGID != 102 {
 				t.Fatalf("commits = %v, snapshot = %+v", store.committed, service.snapshot)
@@ -1320,6 +1321,7 @@ type checkoutProbe struct {
 	timedProcessSource
 	row        procutil.ScannedProcess
 	block      string
+	exited     bool
 	incomplete bool
 }
 
@@ -1358,7 +1360,7 @@ func (p *checkoutProbe) scanTable(
 		return procutil.ProcessSnapshot{}, ctx.Err()
 	}
 	return procutil.ProcessSnapshot{
-		Supported: true, Complete: !p.incomplete, ScannedAt: time.Now(), Processes: []procutil.ScannedProcess{p.row},
+		Supported: true, Complete: !p.exited, ScannedAt: time.Now(), Processes: []procutil.ScannedProcess{p.row},
 	}, nil
 }
 
@@ -1369,7 +1371,7 @@ func (p *checkoutProbe) checkoutDirectories(
 	if p.block == "working directories" {
 		<-ctx.Done()
 	}
-	return rows, false, ctx.Err()
+	return rows, p.incomplete, ctx.Err()
 }
 
 func TestCheckoutSnapshot(t *testing.T) {
@@ -1410,14 +1412,49 @@ func TestCheckoutSnapshot(t *testing.T) {
 		})
 	}
 
-	t.Run("Should retain an incomplete process table after directory inspection succeeds", func(t *testing.T) {
+	t.Run("Should distinguish process exit during enumeration from an unverified live directory", func(t *testing.T) {
 		t.Parallel()
-		probe := &checkoutProbe{incomplete: true}
+		probe := &checkoutProbe{exited: true}
 		service := &Service{source: probe, probe: probe}
-		snapshot, err := service.CheckoutSnapshot(t.Context())
-		if err != nil || !snapshot.Supported || !snapshot.Incomplete {
-			t.Fatalf("partial process table = %+v, error = %v", snapshot, err)
+		for _, incomplete := range []bool{false, true} {
+			probe.incomplete = incomplete
+			snapshot, err := service.CheckoutSnapshot(t.Context())
+			if err != nil || !snapshot.Supported || snapshot.Incomplete != incomplete {
+				t.Fatalf("directory uncertainty = %t, checkout = %+v, error = %v", incomplete, snapshot, err)
+			}
 		}
+	})
+
+	t.Run("Should refuse a safety decision until the earlier scan resolves ownership", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		synctest.Test(t, func(t *testing.T) {
+			service, probe, _ := newGatedRefresh(root)
+			probe.block, probe.row.SessionID = "attribution", "unknown"
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			done := make(chan error, 1)
+			go func() {
+				_, err := service.Refresh(ctx)
+				done <- err
+			}()
+			synctest.Wait()
+			probe.row.SessionID = ""
+			checkoutCtx, stop := context.WithTimeout(t.Context(), time.Second)
+			defer stop()
+			snapshot, err := service.CheckoutSnapshot(checkoutCtx)
+			if err != nil || !snapshot.Supported || !snapshot.Incomplete {
+				t.Fatalf("unresolved attribution = %+v, error = %v", snapshot, err)
+			}
+			cancel()
+			if err := <-done; !errors.Is(err, context.Canceled) {
+				t.Fatalf("refresh error = %v", err)
+			}
+			snapshot, err = service.CheckoutSnapshot(t.Context())
+			if err != nil || !snapshot.Supported || snapshot.Incomplete {
+				t.Fatalf("scan after cancellation = %+v, error = %v", snapshot, err)
+			}
+		})
 	})
 
 	t.Run("Should include only the working directory of an external process in checkout scans", func(t *testing.T) {
@@ -1485,7 +1522,7 @@ func TestCheckoutSnapshot(t *testing.T) {
 			{PID: pid + 2, PGID: pid, PPID: 1, StartedAt: start, CWD: root, Zombie: true},
 		}}
 		service := &Service{source: attributionSource{}}
-		scan, groups, err := service.attribute(t.Context(), raw, []Owner{owner}, nil, true)
+		scan, groups, err := service.attribute(t.Context(), raw, []Owner{owner}, nil, true, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1512,7 +1549,7 @@ func TestCheckoutSnapshot(t *testing.T) {
 			PID: pid, PGID: pid, StartedAt: start, SessionID: owner.SessionID, KernelToken: "reused", CWD: t.TempDir(),
 		}}}
 		service := &Service{source: attributionSource{}}
-		scan, groups, err := service.attribute(t.Context(), raw, []Owner{owner}, nil, true)
+		scan, groups, err := service.attribute(t.Context(), raw, []Owner{owner}, nil, true, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1567,7 +1604,7 @@ func TestCheckoutSnapshot(t *testing.T) {
 				{name: "session descendant", owners: []Owner{owner}, blocked: true},
 				{name: "terminal group member", terminals: []Terminal{terminal}, blocked: true},
 			} {
-				scan, groups, err := service.attribute(ctx, raw, tc.owners, tc.terminals, true)
+				scan, groups, err := service.attribute(ctx, raw, tc.owners, tc.terminals, true, nil)
 				if err != nil {
 					t.Fatal(err)
 				}

@@ -80,9 +80,10 @@ Expect `rewind_fence_conflict` and verify the newer turn continues.
 1. In a test fixture, hold SQLite write admission during a process observation update.
 2. Request a checkout scan. Verify that it finishes before you release the write.
 3. Release the write. Verify that the next refresh preserves the order of the observations.
-4. Repeat with an incomplete scan. Verify that preview reports a hidden conflict.
+4. Simulate an unreadable working directory for a live session process. Verify that preview reports a hidden conflict.
 5. Request file restore. Expect `rewind_shared_workspace` and no changes to the session or files.
-6. Delay each scan step past the deadline. Check the daemon log for the step and the context error.
+6. Let an unrelated process exit during enumeration. Verify that this exit alone does not block file restore.
+7. Delay each scan step past the deadline. Check the daemon log for the step and the context error.
 
 ### Check recovery after a writer close fails
 

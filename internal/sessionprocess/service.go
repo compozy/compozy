@@ -49,6 +49,7 @@ type Service struct {
 	nextScan        *sharedScan // guarded by nextMu
 	observations    map[Identity]Observation
 	pending         map[Identity]Observation
+	attributing     bool
 	mu              sync.RWMutex
 	snapshot        Snapshot
 	summaries       map[string]Summary
@@ -221,6 +222,11 @@ func (s *Service) scan(ctx context.Context, full bool) (Snapshot, []string, erro
 	}
 	probe := s.processProbe()
 	raw, err := probe.scanTable(ctx, owners, terminals, full)
+	if err == nil && raw.Supported {
+		s.mu.Lock()
+		s.attributing = true
+		s.mu.Unlock()
+	}
 	s.scanGate.Release(1)
 	if err != nil {
 		return Snapshot{}, nil, err
@@ -232,29 +238,20 @@ func (s *Service) scan(ctx context.Context, full bool) (Snapshot, []string, erro
 		s.mu.Unlock()
 		return snapshot, nil, nil
 	}
-	if full {
-		terminals, err = s.source.Terminals(ctx)
-		if err != nil {
-			return Snapshot{}, nil, err
-		}
-	}
-	next, rows, err := s.reconcile(ctx, raw, owners, terminals, full)
+	next, rows, err := s.reconcileTable(ctx, raw, owners, terminals, full)
+	// Checkout scans need the new identities before enrichment and persistence.
+	s.mu.Lock()
+	s.attributing, s.pending = false, next
+	before := s.snapshot.Processes
+	s.mu.Unlock()
 	if err != nil {
 		return Snapshot{}, nil, err
 	}
-	// Index the previous immutable snapshot once.
-	s.mu.RLock()
-	before := s.snapshot.Processes
-	s.mu.RUnlock()
 	previous := indexProcesses(before)
 	probe.enrich(ctx, rows, full, previous)
 	assignTrees(rows)
 	updates, deletes := observationChanges(s.observations, next)
 	if len(updates)+len(deletes) > 0 {
-		// Checkout scans must recognize newly detached children while the write waits.
-		s.mu.Lock()
-		s.pending = next
-		s.mu.Unlock()
 		if err := s.store.SaveProcessObservations(ctx, updates, deletes); err != nil {
 			s.mu.Lock()
 			s.pending = nil
@@ -276,6 +273,19 @@ func (s *Service) scan(ctx context.Context, full bool) (Snapshot, []string, erro
 	s.summaries = summaries
 	s.mu.Unlock()
 	return snapshot, changed, nil
+}
+
+func (s *Service) reconcileTable(
+	ctx context.Context, raw procutil.ProcessSnapshot, owners []Owner, terminals []Terminal, full bool,
+) (map[Identity]Observation, []Process, error) {
+	if full {
+		var err error
+		terminals, err = s.source.Terminals(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	return s.reconcile(ctx, raw, owners, terminals, full)
 }
 
 func (s *Service) scanTable(
