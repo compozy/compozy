@@ -247,6 +247,77 @@ func TestCaseLedgerBoundaries(t *testing.T) {
 		})
 	}
 
+	t.Run("Should share a pull request fact without changing which attempts saw it", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, workspace, parent, at := subagentFixture(t)
+		id := seedBoundaryCase(t, db, workspace, "mixed-links")
+		registerSubagentSession(t, db, workspace, "linked", "", "", at)
+		const repo = "github.com/example/project"
+		if err := db.SaveSessionWorkLink(ctx, store.SessionWorkLink{
+			WorkspaceID: workspace, SessionID: "linked", Repository: repo, Branch: "delivery", Provenance: "user",
+		}, false); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.DB().ExecContext(ctx, "UPDATE sessions SET branch='delivery' WHERE id=?", parent); err != nil {
+			t.Fatal(err)
+		}
+		add := func(attempt, session string) {
+			t.Helper()
+			if err := db.Cases().queries.InsertCaseAttempt(ctx, sqlcgen.InsertCaseAttemptParams{
+				ID: attempt, CaseID: id, Kind: "pick", SessionID: session, ProfileID: store.DefaultProfileID,
+				WorkspaceID: workspace, StartedAt: store.FormatTimestamp(at),
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		add("branch", parent)
+		add("explicit", "linked")
+		observed := at.Add(time.Hour)
+		entry := worktree.PullRequestEntry{
+			Key:         worktree.PullRequestKey{WorkspaceID: workspace, RepoKey: repo, Branch: "delivery"},
+			LookupState: "ok", Facts: &worktree.ForgeStatus{
+				PRURL: "https://github.com/example/project/pull/42", PRState: new("open"), FetchedAt: &observed,
+			},
+		}
+		if err := db.Worktrees.SavePullRequest(ctx, entry); err != nil {
+			t.Fatal(err)
+		}
+		// The attempt arrived late with a start time that precedes the first observation.
+		add("backdated", parent)
+		snapshot, err := db.Cases().Load(ctx, id)
+		if err != nil || len(snapshot.Outcomes) != 2 {
+			t.Fatalf("initial outcomes = %+v, error = %v", snapshot.Outcomes, err)
+		}
+		var count int
+		if err := db.readDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM case_facts WHERE outcome_kind='pull_request'").
+			Scan(&count); err != nil ||
+			count != 1 {
+			t.Fatalf("shared fact count = %d, error = %v", count, err)
+		}
+		later := observed.Add(time.Hour)
+		entry.Facts.FetchedAt = &later
+		for range 2 {
+			if err := db.Worktrees.SavePullRequest(ctx, entry); err != nil {
+				t.Fatal(err)
+			}
+		}
+		snapshot, err = db.Cases().Load(ctx, id)
+		if err != nil || len(snapshot.Outcomes) != 3 {
+			t.Fatalf("updated outcomes = %+v, error = %v", snapshot.Outcomes, err)
+		}
+		want := map[string]string{"branch": "derived", "explicit": "recorded", "backdated": "derived"}
+		for _, o := range snapshot.Outcomes {
+			stamp := store.FormatTimestamp(observed)
+			if o.AttemptID == "backdated" {
+				stamp = store.FormatTimestamp(later)
+			}
+			if o.Evidence != want[o.AttemptID] || o.At != stamp || o.URL != entry.Facts.PRURL {
+				t.Fatalf("unexpected attempt history %+v", o)
+			}
+			delete(want, o.AttemptID)
+		}
+	})
 	t.Run("Should retain a recorded pull request after its session disappears", func(t *testing.T) {
 		t.Parallel()
 		db, workspace, parent, at := subagentFixture(t)

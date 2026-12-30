@@ -1166,6 +1166,7 @@ type CaseAttempt struct {
 	EndedAt          string         `json:"ended_at"`
 	Error            string         `json:"error"`
 	SessionDeletedAt sql.NullString `json:"session_deleted_at"`
+	SessionSeq       int64          `json:"session_seq"`
 }
 
 type CaseAttemptSignal struct {
@@ -1217,6 +1218,17 @@ type CaseKey struct {
 	KeyKind     string `json:"key_kind"`
 	Key         string `json:"key"`
 	CaseID      string `json:"case_id"`
+}
+
+type CasePullRequestLink struct {
+	FactID     string `json:"fact_id"`
+	SessionID  string `json:"session_id"`
+	CaseID     string `json:"case_id"`
+	Url        string `json:"url"`
+	AttemptID  string `json:"attempt_id"`
+	Evidence   string `json:"evidence"`
+	ThroughSeq int64  `json:"through_seq"`
+	OriginOnly int64  `json:"origin_only"`
 }
 
 type CaseSignal struct {

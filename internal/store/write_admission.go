@@ -1,19 +1,19 @@
 package store
 
 import (
-	"container/list"
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"sync"
 )
 
 type writeAdmission struct {
 	mu          sync.Mutex
-	background  list.List
+	background  []chan struct{}
 	busy        bool
-	interactive list.List
-	maintenance list.List
+	interactive []chan struct{}
+	maintenance []chan struct{}
 	users       int
 }
 
@@ -81,7 +81,7 @@ func (a *writeAdmission) acquirePriority(ctx context.Context, background, mainte
 		queue = &a.background
 	}
 	ready := make(chan struct{})
-	waiter := queue.PushBack(ready)
+	*queue = append(*queue, ready)
 	a.mu.Unlock()
 
 	select {
@@ -90,12 +90,11 @@ func (a *writeAdmission) acquirePriority(ctx context.Context, background, mainte
 	}
 	if err := ctx.Err(); err != nil {
 		a.mu.Lock()
-		select {
-		case <-ready:
+		if i := slices.Index(*queue, ready); i >= 0 {
+			*queue = slices.Delete(*queue, i, i+1)
+		} else {
 			// Cancellation raced with a grant. Pass the reserved slot to the next waiter.
 			a.grantNext()
-		default:
-			queue.Remove(waiter)
 		}
 		a.mu.Unlock()
 		return nil, fmt.Errorf("store: wait for local sqlite writer admission: %w", err)
@@ -111,9 +110,11 @@ func (a *writeAdmission) release() {
 
 // Reserve the writer before waking its owner so that a new arrival cannot take its place.
 func (a *writeAdmission) grantNext() {
-	for _, queue := range []*list.List{&a.maintenance, &a.interactive, &a.background} {
-		if waiter := queue.Front(); waiter != nil {
-			close(queue.Remove(waiter).(chan struct{}))
+	for _, queue := range []*[]chan struct{}{&a.maintenance, &a.interactive, &a.background} {
+		if len(*queue) > 0 {
+			close((*queue)[0])
+			(*queue)[0] = nil
+			*queue = (*queue)[1:]
 			return
 		}
 	}
@@ -123,5 +124,5 @@ func (a *writeAdmission) grantNext() {
 func (a *writeAdmission) interactiveWaiting() bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.interactive.Len() > 0 || a.maintenance.Len() > 0
+	return len(a.interactive) > 0 || len(a.maintenance) > 0
 }

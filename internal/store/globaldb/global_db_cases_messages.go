@@ -47,8 +47,8 @@ func recordCaseMessage(ctx context.Context, exec globalSQLExecutor, row *sqlcgen
 	}
 	q := sqlcgen.New(exec)
 	message := &caseMessage{row: row, origin: origin}
-	callers, ok := message.callers(ctx, q)
-	if !ok {
+	callers, err := message.callers(ctx, q)
+	if err != nil {
 		return
 	}
 	at, err := time.Parse(time.RFC3339Nano, row.CreatedAt)
@@ -86,7 +86,7 @@ func caseMessageSender(ctx context.Context, row *sqlcgen.SessionPromptAdmission)
 }
 
 // callers lists the attempts this message continues and fills the receiving session.
-func (m *caseMessage) callers(ctx context.Context, q *sqlcgen.Queries) ([]sqlcgen.CaseAttempt, bool) {
+func (m *caseMessage) callers(ctx context.Context, q *sqlcgen.Queries) ([]sqlcgen.CaseAttempt, error) {
 	var callers []sqlcgen.CaseAttempt
 	var err error
 	if m.origin.SessionID != "" {
@@ -96,18 +96,18 @@ func (m *caseMessage) callers(ctx context.Context, q *sqlcgen.Queries) ([]sqlcge
 		)
 		if err != nil {
 			warnCaseRead(ctx, "case message lookup failed", "error", err)
-			return nil, false
+			return nil, err
 		}
 	}
 	m.target, err = q.GetCaseSession(ctx, m.row.SessionID)
 	if err != nil {
 		warnCaseRead(ctx, "case message target failed", "error", err)
-		return nil, false
+		return nil, err
 	}
 	turn, err := caseCurrentTurn(ctx, q, &m.target)
 	if err != nil {
 		warnCaseRead(ctx, "case message turn failed", "error", err)
-		return nil, false
+		return nil, err
 	}
 	recipients, err := q.ListCaseCallerAttempts(
 		ctx,
@@ -115,14 +115,14 @@ func (m *caseMessage) callers(ctx context.Context, q *sqlcgen.Queries) ([]sqlcge
 	)
 	if err != nil {
 		warnCaseRead(ctx, "case message recipient failed", "error", err)
-		return nil, false
+		return nil, err
 	}
 	for index := range recipients {
 		if recipients[index].WholeSession != 0 || recipients[index].EndedAt == "" {
 			callers = append(callers, recipients[index])
 		}
 	}
-	return callers, true
+	return callers, nil
 }
 
 func (m *caseMessage) write(ctx context.Context, q *sqlcgen.Queries, callerID, caseID string) error {
@@ -155,19 +155,6 @@ func (m *caseMessage) write(ctx context.Context, q *sqlcgen.Queries, callerID, c
 		return err
 	}
 	return endUndeliveredCaseMessage(ctx, q, m.row, &inserted)
-}
-
-// replayCaseMessage also recovers a failed delivery when its original turn no longer owns the case.
-func replayCaseMessage(
-	ctx context.Context,
-	exec globalSQLExecutor,
-	row *sqlcgen.SessionPromptAdmission,
-	now time.Time,
-) {
-	if row.State == store.SessionPromptAdmissionIndeterminate {
-		recordCaseAdmissionUndelivered(ctx, exec, row, now)
-	}
-	recordCaseMessage(ctx, exec, row)
 }
 
 // recordCaseMessageUndelivered ends the attempts of a message whose dispatch failed after its admission.

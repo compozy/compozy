@@ -248,7 +248,7 @@ func TestBackgroundWrites(t *testing.T) {
 				waitForWriteCondition(t, func() bool {
 					admission.mu.Lock()
 					defer admission.mu.Unlock()
-					return admission.maintenance.Len()+admission.interactive.Len()+admission.background.Len() == index+1
+					return len(admission.maintenance)+len(admission.interactive)+len(admission.background) == index+1
 				})
 			}
 			cancel()
@@ -309,7 +309,7 @@ func TestBackgroundWrites(t *testing.T) {
 			waitForWriteCondition(t, func() bool {
 				admission.mu.Lock()
 				defer admission.mu.Unlock()
-				return admission.maintenance.Len() > 0
+				return len(admission.maintenance) > 0
 			})
 			if cancelMaintenance {
 				cancel()

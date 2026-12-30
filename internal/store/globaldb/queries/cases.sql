@@ -29,7 +29,9 @@ SELECT * FROM case_attempts WHERE case_id = ? ORDER BY started_at, id;
 SELECT * FROM case_facts WHERE case_id = ? ORDER BY at, id;
 
 -- name: GetLatestCasePullRequestFact :one
-SELECT * FROM case_facts WHERE attempt_id = ? AND kind = 'outcome' AND outcome_kind = 'pull_request' AND url = ? ORDER BY rowid DESC LIMIT 1;
+SELECT * FROM case_facts INDEXED BY idx_case_facts_pull_request
+WHERE case_id = ? AND kind = 'outcome' AND outcome_kind = 'pull_request' AND url = ?
+ORDER BY at DESC, rowid DESC LIMIT 1;
 
 -- name: InsertCaseAttempt :exec
 INSERT INTO case_attempts (id, case_id, kind, caller_attempt_id, caller_session_id, session_id, workspace_id, profile_id, whole_session, subagent_id, report_id, proposal_index, admission_id, agent_name, role, title, prior_attempt_id, shared, last_status, started_at, ended_at)
@@ -57,11 +59,18 @@ VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING;
 -- name: ListCaseCallerAttempts :many
 -- A whole session answers for a turn through the attempt that started last, unless the turn has an owner.
 -- An attempt that still waits in the queue, or never left it, did not start.
-SELECT DISTINCT a.* FROM case_attempts a WHERE a.session_id = sqlc.arg(session_id) AND a.session_id <> '' AND (
- (a.whole_session = 1 AND NOT EXISTS (SELECT 1 FROM session_input_queue w WHERE (w.id = a.admission_id OR w.prompt_admission_id = a.admission_id) AND w.status <> 'sent')
- AND NOT EXISTS (SELECT 1 FROM case_attempts newer WHERE newer.case_id = a.case_id AND newer.session_id = a.session_id AND (CASE WHEN newer.kind IN ('pick', 'prompted') THEN COALESCE((SELECT MIN(ft.started_at) FROM case_attempt_turns ft WHERE ft.attempt_id = newer.id), newer.started_at) ELSE newer.started_at END,
- newer.started_at, newer.id) > (CASE WHEN a.kind IN ('pick', 'prompted') THEN COALESCE((SELECT MIN(ft.started_at) FROM case_attempt_turns ft WHERE ft.attempt_id = a.id), a.started_at) ELSE a.started_at END, a.started_at, a.id)
- AND NOT EXISTS (SELECT 1 FROM session_input_queue w WHERE (w.id = newer.admission_id OR w.prompt_admission_id = newer.admission_id) AND w.status <> 'sent'))
+WITH ranked AS (
+ SELECT a.id, ROW_NUMBER() OVER (PARTITION BY a.case_id ORDER BY
+  CASE WHEN a.kind IN ('pick','prompted') THEN COALESCE(
+   (SELECT MIN(ft.started_at) FROM case_attempt_turns ft WHERE ft.attempt_id = a.id), a.started_at
+  ) ELSE a.started_at END DESC, a.started_at DESC, a.id DESC
+ ) AS work_rank
+ FROM case_attempts a WHERE a.session_id = sqlc.arg(session_id)
+ AND NOT EXISTS (SELECT 1 FROM session_input_queue w
+  WHERE (w.id = a.admission_id OR w.prompt_admission_id = a.admission_id) AND w.status <> 'sent')
+)
+SELECT a.* FROM case_attempts a WHERE a.session_id = sqlc.arg(session_id) AND a.session_id <> '' AND (
+ (a.whole_session = 1 AND a.id IN (SELECT id FROM ranked WHERE work_rank = 1)
  AND NOT EXISTS (SELECT 1 FROM case_attempt_turns own JOIN case_attempts owner ON owner.id = own.attempt_id WHERE own.session_id = a.session_id AND own.turn_id = sqlc.arg(turn_id) AND owner.case_id = a.case_id AND owner.id <> a.id)) OR EXISTS (
  SELECT 1 FROM case_attempt_turns t WHERE t.attempt_id = a.id AND t.turn_id = sqlc.arg(turn_id)
  ) OR EXISTS (
@@ -129,12 +138,41 @@ UPDATE cases SET backfilled = 1 WHERE id = ?;
 -- name: ListCaseAdmitted :many
 SELECT c.* FROM cases c WHERE EXISTS (SELECT 1 FROM case_facts f WHERE f.case_id = c.id AND f.kind IN ('signal_seen', 'signal_changed') AND f.request_key = ?);
 
--- name: ListCasePullRequestAttempts :many
-SELECT DISTINCT a.*, CASE WHEN l.session_id IS NOT NULL THEN 'recorded' ELSE 'derived' END AS evidence,
- CAST(COALESCE(l.pr_number, 0) AS INTEGER) AS linked_number
-FROM case_attempts a JOIN sessions s ON s.id = a.session_id
+-- name: ListCasePullRequestSessions :many
+SELECT s.id FROM sessions s
 LEFT JOIN session_work_links l ON l.session_id = s.id AND l.workspace_id = sqlc.arg(workspace_id) AND l.repo_key = sqlc.arg(repo_key) AND l.branch = sqlc.arg(branch) AND l.unlinked = 0
 WHERE s.workspace_id = sqlc.arg(workspace_id) AND (l.session_id IS NOT NULL OR (
+ s.branch = sqlc.arg(branch) AND NOT EXISTS (
+  SELECT 1 FROM session_work_links other WHERE other.session_id = s.id AND other.branch = sqlc.arg(branch)
+ )
+)) ORDER BY s.id;
+
+-- name: ListCasePullRequestMemberships :many
+-- Seek the next case in the session index instead of visiting every message.
+WITH RECURSIVE membership(case_id) AS (
+ SELECT CAST((SELECT MIN(a.case_id) FROM case_attempts a WHERE a.session_id = sqlc.arg(session_id)) AS TEXT)
+ UNION ALL
+ SELECT CAST((SELECT MIN(a.case_id) FROM case_attempts a
+  WHERE a.session_id = sqlc.arg(session_id) AND a.case_id > m.case_id) AS TEXT)
+ FROM membership m WHERE m.case_id IS NOT NULL
+)
+SELECT CAST(m.case_id AS TEXT) AS case_id FROM membership m WHERE m.case_id IS NOT NULL;
+
+-- name: GetCasePullRequestMember :one
+SELECT a.id, a.started_at, CAST((
+ SELECT MAX(m.session_seq) FROM case_attempts m WHERE m.session_id = a.session_id AND m.case_id = a.case_id
+) AS INTEGER) AS through_seq
+FROM case_attempts a INDEXED BY idx_case_attempts_session_case
+WHERE a.session_id = sqlc.arg(session_id) AND a.case_id = sqlc.arg(case_id)
+ AND a.started_at <= sqlc.arg(through_time)
+ORDER BY a.started_at DESC, a.id DESC LIMIT 1;
+
+-- name: GetCasePullRequestSession :one
+SELECT CASE WHEN l.session_id IS NOT NULL THEN 'recorded' ELSE 'derived' END AS evidence,
+ CAST(COALESCE(l.pr_number, 0) AS INTEGER) AS linked_number
+FROM sessions s
+LEFT JOIN session_work_links l ON l.session_id = s.id AND l.workspace_id = sqlc.arg(workspace_id) AND l.repo_key = sqlc.arg(repo_key) AND l.branch = sqlc.arg(branch) AND l.unlinked = 0
+WHERE s.id = sqlc.arg(session_id) AND s.workspace_id = sqlc.arg(workspace_id) AND (l.session_id IS NOT NULL OR (
  s.branch = sqlc.arg(branch) AND NOT EXISTS (
   SELECT 1 FROM session_work_links other WHERE other.session_id = s.id AND other.branch = sqlc.arg(branch)
  )
@@ -298,3 +336,36 @@ WITH attempt_turns AS (
 )
 SELECT r.session_id, r.turn_id, r.created_at FROM attempt_turns t
 JOIN token_usage_receipts r ON r.session_id = t.session_id AND r.turn_id = t.turn_id;
+
+-- name: GetLatestCasePullRequestLink :one
+SELECT l.* FROM case_pull_request_links l
+WHERE l.case_id = ? AND l.url = ? AND l.session_id = ?
+ORDER BY l.rowid DESC LIMIT 1;
+
+-- name: InsertCasePullRequestLink :exec
+INSERT INTO case_pull_request_links(fact_id, session_id, case_id, url, attempt_id, evidence, through_seq, origin_only)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(fact_id, session_id) DO UPDATE SET through_seq = MAX(through_seq, excluded.through_seq),
+ attempt_id = excluded.attempt_id, origin_only = MIN(origin_only, excluded.origin_only);
+
+-- name: ListCasePullRequestLinks :many
+SELECT * FROM case_pull_request_links WHERE case_id = ? ORDER BY fact_id, session_id;
+
+-- name: GetCaseFact :one
+SELECT * FROM case_facts WHERE id = ?;
+
+-- name: CasePullRequestAttemptCovered :one
+SELECT EXISTS (SELECT 1 FROM case_facts INDEXED BY idx_case_facts_attempt WHERE attempt_id = ? AND url = ? AND at = ?
+ AND kind = 'outcome' AND outcome_kind = 'pull_request');
+
+-- name: GetCaseBranchSession :one
+-- An old gap names the branch and the case but has no attempt.
+SELECT s.id FROM sessions s
+LEFT JOIN session_work_links l ON l.session_id = s.id AND l.workspace_id = sqlc.arg(workspace_id)
+ AND l.repo_key = sqlc.arg(repo_key) AND l.branch = sqlc.arg(branch) AND l.unlinked = 0
+WHERE s.workspace_id = sqlc.arg(workspace_id) AND l.pr_number IS NULL AND (l.session_id IS NOT NULL OR (
+ s.branch = sqlc.arg(branch) AND NOT EXISTS (
+  SELECT 1 FROM session_work_links other WHERE other.session_id = s.id AND other.branch = sqlc.arg(branch)
+ )
+)) AND EXISTS (SELECT 1 FROM case_attempts a WHERE a.session_id = s.id AND a.case_id = sqlc.arg(case_id))
+LIMIT 1;

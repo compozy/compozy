@@ -157,16 +157,19 @@ func (g *WorktreeRepo) SavePullRequest(ctx context.Context, entry worktree.PullR
 	if mergeable == "" {
 		mergeable = forgeFactUnknown
 	}
+	var preserved worktree.PullRequestEntry
 	err = store.ExecuteWriteOperation(
 		ctx,
 		g.db,
 		"globaldb.UpsertForgePullRequest",
 		func(ctx context.Context, tx *store.WriteTx) error {
 			queries := sqlcgen.New(tx)
-			if err := preserveLinkedOrigin(ctx, tx, entry.Key, g.now()); err != nil {
+			var err error
+			preserved, err = preserveLinkedOrigin(ctx, tx, entry.Key)
+			if err != nil {
 				return err
 			}
-			if err := queries.UpsertForgePullRequest(ctx, sqlcgen.UpsertForgePullRequestParams{
+			return queries.UpsertForgePullRequest(ctx, sqlcgen.UpsertForgePullRequestParams{
 				WorkspaceID:       entry.Key.WorkspaceID,
 				RepoKey:           entry.Key.RepoKey,
 				Branch:            entry.Key.Branch,
@@ -193,15 +196,13 @@ func (g *WorktreeRepo) SavePullRequest(ctx context.Context, entry worktree.PullR
 				AttemptAt:         nullableTime(entry.AttemptAt),
 				FailureCount:      int64(entry.FailureCount),
 				RetryAfter:        nullableTime(entry.RetryAfter),
-			}); err != nil {
-				return err
-			}
-			recordCasePullRequest(ctx, tx, entry, g.now())
-			return nil
+			})
 		},
 	)
 	if err != nil {
 		return fmt.Errorf("store: save pull request: %w", err)
 	}
+	g.recordCasePullRequest(ctx, preserved)
+	g.recordCasePullRequest(ctx, entry)
 	return nil
 }

@@ -37,6 +37,72 @@ import (
 
 func TestGlobalDBCaseLedgerMigration(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve individual pull request events across upgrade and reopen", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00286_schema.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		stamp := store.FormatTimestamp(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+		const url = "https://github.com/example/project/pull/42"
+		insertPrefixRow(t, prior, "cases", map[string]any{
+			"id": "history", "profile_id": store.DefaultProfileID, "origin_kind": "synthetic",
+			"opened_at": stamp, "updated_at": stamp,
+		})
+		ids := []string{"first", "retry"}
+		for _, id := range ids {
+			insertPrefixRow(t, prior, "case_attempts", map[string]any{
+				"id": id, "case_id": "history", "kind": "prompted", "session_id": "sender",
+				"profile_id": store.DefaultProfileID, "started_at": stamp, "ended_at": stamp,
+			})
+			insertPrefixRow(t, prior, "case_facts", map[string]any{
+				"id": "event_" + id, "case_id": "history", "attempt_id": id, "kind": "outcome", "at": stamp,
+				"stated_by": "forge", "outcome_kind": "pull_request", "label": "Delivered", "url": url, "strength": 2,
+				"detail": `{"artifact":{"ref":"#42","state":"merged"},"evidence":"derived","rule":"session_branch"}`,
+			})
+		}
+		if err := bindGlobalMigrationFixtureTelemetry(globalMigrationTestContext(t), prior, path); err != nil {
+			t.Fatal(err)
+		}
+		if err := prior.Close(); err != nil {
+			t.Fatal(err)
+		}
+		upgraded, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		status, err := store.Status(t.Context(), upgraded.db, MigrationStream())
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertCompleteMigrationStream(t, status, MigrationStream())
+		assertHistory := func(db *GlobalDB) {
+			t.Helper()
+			snapshot, err := db.Cases().Load(t.Context(), "history")
+			if err != nil || len(snapshot.Attempts) != len(ids) || len(snapshot.Outcomes) != len(ids) {
+				t.Fatalf(
+					"attempts = %d, outcomes = %d, error = %v",
+					len(snapshot.Attempts),
+					len(snapshot.Outcomes),
+					err,
+				)
+			}
+			for i, id := range ids {
+				o := snapshot.Outcomes[i]
+				if o.ID != "event_"+id || o.AttemptID != id || o.At != stamp || o.URL != url || o.Label != "Delivered" ||
+					o.Evidence != "derived" || o.Artifact == nil || o.Artifact.Ref != "#42" ||
+					o.Artifact.State != "merged" {
+					t.Fatalf("unexpected migrated outcome %+v", o)
+				}
+			}
+		}
+		assertHistory(upgraded)
+		if err := upgraded.Close(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		assertHistory(openGlobalDBForTest(t, path))
+	})
 	t.Run(
 		"Should preserve previous-schema reports picks and delegations through upgrade and resumable backfill",
 		func(t *testing.T) {
