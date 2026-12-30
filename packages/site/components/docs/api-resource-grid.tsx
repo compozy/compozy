@@ -4,7 +4,8 @@ import { cn } from "@compozy/ui";
 import Link from "@/components/site/site-link";
 
 import { FOCUS } from "@/components/docs/docs-classes";
-import { apiResourceGroups, formatApiEndpointCount } from "@/lib/api-resource-groups";
+import { formatApiEndpointCount } from "@/lib/api-reference-markdown";
+import { apiResourceGroups } from "@/lib/api-resource-groups";
 
 export function ApiResourceGrid({ locale = "en" }: { locale?: Locale } = {}) {
   const groups = apiResourceGroups(locale);

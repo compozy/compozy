@@ -3,6 +3,8 @@ import { sitePath } from "@/lib/site-locale";
 import { docsFor } from "@/lib/localized-source";
 import type { InferPageType } from "fumadocs-core/source";
 import { expandApiOperations, expandApiResourceGrid } from "@/lib/api-reference-markdown";
+import { apiResourceGroups } from "@/lib/api-resource-groups";
+import { localizeMarkdownLinks } from "@/lib/markdown-links";
 import { expandMdxComponents, hasDynamicReleaseTags } from "@/lib/mdx-llm-expand";
 import { getCurrentRelease } from "@/lib/release/current-release";
 import { SDK_GUIDE_PAGES } from "@/lib/sdk-reference-build";
@@ -67,6 +69,7 @@ export async function getLLMText(
     page.slugs[0] === "api"
       ? expandApiResourceGrid(
           expandApiOperations(processed, getDocsPageSource(page), locale),
+          () => apiResourceGroups(locale),
           locale
         )
       : processed;
@@ -80,7 +83,10 @@ export async function getLLMText(
   const releaseTag =
     options?.releaseTag ??
     (hasDynamicReleaseTags(sdkExpanded) ? (await getCurrentRelease()).tag : undefined);
-  const body = expandMdxComponents(sdkExpanded, { locale, releaseTag });
+  const body = localizeMarkdownLinks(
+    expandMdxComponents(sdkExpanded, { locale, releaseTag }),
+    locale
+  );
 
   return [
     `# ${page.data.title}`,

@@ -1,32 +1,12 @@
 /** Shared categorized inventory of generated API reference pages for HTML and Markdown exports. */
 import type { Locale } from "@compozy/i18n";
 import * as docsUi from "@compozy/i18n/messages/docs_ui";
-import * as siteMeta from "@compozy/i18n/messages/site_meta";
 
 import { apiOperationCount } from "@/lib/api-reference";
+import type { ApiResourceCard, ApiResourceGroup } from "@/lib/api-reference-markdown";
 import { API_SECTIONS } from "@/lib/docs-navigation";
 import { docsFor } from "@/lib/localized-source";
 import { referenceLabel } from "@/lib/reference-locales";
-
-export interface ApiResourceCard {
-  slug: string;
-  url: string;
-  title: string;
-  endpoints: number;
-}
-
-export interface ApiResourceGroup {
-  id: string;
-  heading: string;
-  items: ApiResourceCard[];
-}
-
-export function formatApiEndpointCount(endpoints: number, locale: Locale): string {
-  const count = endpoints.toLocaleString(locale);
-  return endpoints === 1
-    ? siteMeta.site_meta_endpoints_one({}, { locale })
-    : siteMeta.site_meta_endpoints({ count }, { locale });
-}
 
 export function apiResourceGroups(locale: Locale): ApiResourceGroup[] {
   const bySlug = new Map<string, ApiResourceCard>();

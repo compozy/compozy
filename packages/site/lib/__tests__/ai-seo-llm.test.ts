@@ -15,7 +15,7 @@ import {
 } from "@/app/[locale]/pricing.md/route";
 import { BUILTIN_PROVIDER_COUNT } from "@/components/landing/provider-data";
 import { postBySlug } from "@/lib/blog";
-import { localizeMarkdownLinks } from "@/lib/blog-markdown";
+import { localizeMarkdownLinks } from "@/lib/markdown-links";
 import type { ChangelogRelease, ChangelogReleasesResult } from "@/lib/changelog/types";
 import { expandMdxComponents, hasDynamicReleaseTags } from "@/lib/mdx-llm-expand";
 import { buildPricingMarkdown } from "@/lib/pricing-markdown";
@@ -480,6 +480,33 @@ describe("llms.txt, llms-full.txt, and llms.mdx AI-SEO contracts", () => {
       expect(ptMarkdown).toContain("- [Sessions](/pt-BR/docs/api/sessions/): 2 endpoints");
     } finally {
       mockedPages.splice(-apiPages.length);
+    }
+  });
+
+  it("localizes inline public-route links in pt-BR docs Markdown while keeping code and external URLs intact", async () => {
+    const localizedDoc: MockDoc = {
+      slugs: ["guides", "overview"],
+      url: "/docs/guides/overview",
+      title: "Visão geral dos guias",
+      description: "Guias práticos do CompozyOS.",
+      body: [
+        "Consulte os [Guias](/docs/guides) e a [CLI](/docs/cli#flags).",
+        "Veja também [GitHub](https://github.com/compozy/compozy) e literal `[Guias](/docs/guides)`.",
+      ].join("\n"),
+    };
+    mockedPages.push(localizedDoc);
+    try {
+      const ptResponse = await llmsMarkdownGET(
+        new NextRequest("https://compozy.com/pt-BR/llms.mdx/docs/guides/overview/"),
+        { params: Promise.resolve({ locale: "pt-BR", slug: ["docs", "guides", "overview"] }) }
+      );
+      const ptMarkdown = await ptResponse.text();
+      expect(ptMarkdown).toContain("[Guias](/pt-BR/docs/guides/)");
+      expect(ptMarkdown).toContain("[CLI](/pt-BR/docs/cli/#flags)");
+      expect(ptMarkdown).toContain("[GitHub](https://github.com/compozy/compozy)");
+      expect(ptMarkdown).toContain("`[Guias](/docs/guides)`");
+    } finally {
+      mockedPages.pop();
     }
   });
 
