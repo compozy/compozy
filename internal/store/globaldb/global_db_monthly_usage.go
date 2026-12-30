@@ -215,3 +215,16 @@ func checkMonthlyHistory(ctx context.Context, q *sqlcgen.Queries, id string, at 
 	}
 	return nil
 }
+
+// Missing ownership affects every agent that shares the total. Missing prices do not.
+func uncertainMonthlySpend(ctx context.Context, q *sqlcgen.Queries, profile, scope string, at time.Time) (bool, error) {
+	local := at.In(time.Local)
+	first := time.Date(local.Year(), local.Month(), 1, 0, 0, 0, 0, time.Local)
+	uncertain, err := q.HasUncertainMonthlySpend(ctx, sqlcgen.HasUncertainMonthlySpendParams{
+		ProfileID: profile,
+		Target:    scope,
+		StartDay:  first.Format(time.DateOnly),
+		EndDay:    first.AddDate(0, 1, 0).Format(time.DateOnly),
+	})
+	return uncertain != 0, err
+}

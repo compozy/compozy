@@ -51,3 +51,12 @@ WHERE month=? AND global_resumed_at IS NOT NULL;
 SELECT count(*) FROM agent_instance_daily_budget_uncertain_days
 WHERE day>=sqlc.arg(start_day) AND day<sqlc.arg(end_day)
  AND (CAST(sqlc.arg(target) AS TEXT)='' OR instance_id=sqlc.arg(target));
+
+-- name: HasUncertainMonthlySpend :one
+SELECT CAST(EXISTS (
+  SELECT 1 FROM agent_instance_daily_budget_uncertain_days d
+  JOIN agent_instances i ON i.id=d.instance_id
+  WHERE i.profile_id=sqlc.arg(profile_id) AND d.day>=sqlc.arg(start_day) AND d.day<sqlc.arg(end_day)
+    AND (EXISTS (SELECT 1 FROM app_metadata WHERE key='always_on.monthly_limits')
+      OR (i.id=sqlc.arg(target) AND (i.monthly_limit_tokens>0 OR CAST(i.monthly_limit_usd AS REAL)>0)))
+) AS INTEGER);

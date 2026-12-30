@@ -107,7 +107,13 @@ func admitOwnedDailyBudgetTurn(
 	if err != nil || !configured {
 		return err == nil, nil, err
 	}
-	return admitConfiguredDailyBudgetTurn(ctx, q, row, limits, now)
+	allowed, trip, err := admitConfiguredDailyBudgetTurn(ctx, q, row, limits, now)
+	if err != nil || !allowed {
+		return allowed, trip, err
+	}
+	// A peer's uncertain spend must not latch a daily pause on this agent.
+	uncertain, err := uncertainMonthlySpend(ctx, q, row.ProfileID, row.ID, now)
+	return !uncertain && err == nil, nil, err
 }
 
 func admitConfiguredDailyBudgetTurn(
