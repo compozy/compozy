@@ -13,6 +13,7 @@ import { SizedMap, type SizedMapProps } from "./sized-map";
 import { Camera } from "./stage/camera";
 import type { SceneSeat } from "./stage/scene";
 import type { StagedPlaceStyle } from "./stage/stage-options";
+import "./room.css";
 
 type Show = NonNullable<PlaceMetrics["show"]>;
 
