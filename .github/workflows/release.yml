@@ -201,6 +201,7 @@ jobs:
           workflow_tools=(
             render-and-validate-release-body.sh
             release-publication-state.sh
+            release-cloud-relay.sh
             release-preflight.sh
             prepare-desktop-smoke-artifact.sh
             smoke-desktop-release-artifact.sh
@@ -1470,6 +1471,9 @@ jobs:
             )
           ' "$package" >"$package.tmp"
           mv "$package.tmp" "$package"
+
+      - name: Verify the production Cloud push relay contract
+        run: bash "${RUNNER_TEMP}/release-cloud-relay.sh"
 
       - name: Publish prepared tags after signing
         if: steps.publication.outputs.stage_release == 'true'

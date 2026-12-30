@@ -6,6 +6,21 @@ Use the direct Neon URL for the non-superuser role that owns the Compozy Cloud d
 
 After staging succeeds, create and push an immutable `cloud-v<semver>` tag on that exact main commit. The workflow verifies the staging job for that commit before asking the GitHub `production` environment reviewer to approve. Production uses the same migrations, gradual rollout and smoke sequence. Restrict creation of `cloud-v*` tags to release operators and keep the required reviewer enabled on `production`.
 
+## Release order for the push relay
+
+Deploy production Cloud before you publish a CompozyOS release that removes a relay fallback.
+
+1. Verify the new relay contract on staging. Use a real notification with `expires_at`. A test push omits that field.
+2. Obtain production approval and deploy the same commit to production. Wait for the deployment smoke checks to pass.
+3. Run `bash scripts/release-cloud-relay.sh` from a checkout with full history and current tags.
+4. Confirm that production accepts a real notification. Check `compozy remote status` for a push error.
+5. Publish the CompozyOS release only after these checks pass.
+
+Before tag publication, the Release workflow checks both production replicas at `https://cloud.compozy.com/healthz`.
+Each `X-Compozy-Cloud-Revision` must include commit `4178b45a83` in its history. That commit added support for `expires_at`.
+If the check fails, inspect both replicas and the deployment history before you retry the release.
+When another relay change requires a newer Cloud revision, update the required commit in the script with the fallback removal.
+
 ## Release order for the mobile gate
 
 Deploy the cloud to production before you publish the first CompozyOS release that contains the mobile gate (`mobile_gate.v1`). A computer with the gate treats a device without a `kind` as a phone, and an older cloud sends no `kind`, so the opposite order locks out desktop devices.
