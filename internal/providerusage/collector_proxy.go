@@ -308,7 +308,7 @@ func (c *ProxyCollector) runBoundedFetch(
 func (c *ProxyCollector) fetchOne(
 	ctx context.Context, connKey string, t Target, account ProxyAccount, startGlobalGen, startProviderGen uint64,
 ) bool {
-	snap, usageErr, rateLimited := c.readAccountUsage(ctx, t, account)
+	res := c.readAccountUsage(ctx, t, account)
 	if ctx.Err() != nil {
 		return false
 	}
@@ -331,60 +331,78 @@ func (c *ProxyCollector) fetchOne(
 	entry.attemptSeq = c.nextAttemptSeq
 	entry.lastAttempt = now
 	entry.hasRead = true
-	if usageErr == nil {
-		if snap.Account != nil && snap.Account.Plan != "" {
-			entry.plan = snap.Account.Plan
+	if res.usageErr == nil {
+		if res.snapshot.Account != nil && res.snapshot.Account.Plan != "" {
+			entry.plan = res.snapshot.Account.Plan
 		}
-		entry.windows = cloneWindows(snap.Windows)
-		entry.balances = cloneBalances(snap.Balances)
-		entry.spendCaps = cloneSpendCaps(snap.SpendCaps)
+		entry.windows = cloneWindows(res.snapshot.Windows)
+		entry.balances = cloneBalances(res.snapshot.Balances)
+		entry.spendCaps = cloneSpendCaps(res.snapshot.SpendCaps)
 		entry.measuredAt = &now
-		entry.strikes = 0
-		entry.cooldownUntil = time.Time{}
-		entry.cooldownBypassed = false
-		entry.lastErr = nil
-		return true
+		if res.rateLimitErr == nil {
+			entry.strikes = 0
+			entry.cooldownUntil = time.Time{}
+			entry.cooldownBypassed = false
+			entry.lastErr = nil
+			return true
+		}
 	}
-	if rateLimited {
+	if res.rateLimitErr != nil {
+		if entry.cooldownUntil.IsZero() || !now.Before(entry.cooldownUntil) {
+			entry.cooldownBypassed = false
+		}
 		entry.strikes++
-		until := rateLimitUntil(now, usageErr.RetryAfter, entry.strikes)
+		until := rateLimitUntil(now, res.rateLimitErr.RetryAfter, entry.strikes)
 		entry.cooldownUntil = until
-		entry.lastErr = RateLimited(t.ProviderName, until)
+		if res.usageErr != nil {
+			entry.lastErr = RateLimited(t.ProviderName, until)
+		} else {
+			entry.lastErr = nil
+		}
 		return true
 	}
-	entry.lastErr = cloneUsageError(usageErr)
+	entry.lastErr = cloneUsageError(res.usageErr)
 	return true
 }
 
 func (c *ProxyCollector) readAccountUsage(
 	ctx context.Context, t Target, account ProxyAccount,
-) (Snapshot, *UsageError, bool) {
+) proxyReadResult {
 	if t.ProviderID == agyProviderID {
 		return c.readAgyAccountUsage(ctx, t, account)
 	}
 	resp, err := c.source.ReadUsage(ctx, account)
 	if err != nil {
-		return Snapshot{}, AsUsageError(err, t.ProviderName), false
+		usageErr := AsUsageError(err, t.ProviderName)
+		var rateLimitErr *UsageError
+		if usageErr.Code == ErrorCodeProviderRateLimited {
+			rateLimitErr = usageErr
+		}
+		return proxyReadResult{usageErr: usageErr, rateLimitErr: rateLimitErr}
 	}
 	if resp.StatusCode != http.StatusOK {
 		usageErr := classifyProxyStatusCode(resp.StatusCode, t.ProviderName)
-		return Snapshot{}, usageErr, resp.StatusCode == http.StatusTooManyRequests
+		var rateLimitErr *UsageError
+		if resp.StatusCode == http.StatusTooManyRequests {
+			rateLimitErr = usageErr
+		}
+		return proxyReadResult{usageErr: usageErr, rateLimitErr: rateLimitErr}
 	}
 	switch t.ProviderID {
 	case claudeProviderID:
 		snap, err := decodeClaudeUsage(resp.Body)
 		if err != nil {
-			return Snapshot{}, AsUsageError(err, t.ProviderName), false
+			return proxyReadResult{usageErr: AsUsageError(err, t.ProviderName)}
 		}
-		return snap, nil, false
+		return proxyReadResult{snapshot: snap}
 	case codexProviderID:
 		snap, err := decodeCodexHTTP(resp.Body)
 		if err != nil {
-			return Snapshot{}, AsUsageError(err, t.ProviderName), false
+			return proxyReadResult{usageErr: AsUsageError(err, t.ProviderName)}
 		}
-		return snap, nil, false
+		return proxyReadResult{snapshot: snap}
 	default:
-		return Snapshot{}, NewUsageError(ErrorCodeNoCollector, t.ProviderName), false
+		return proxyReadResult{usageErr: NewUsageError(ErrorCodeNoCollector, t.ProviderName)}
 	}
 }
 

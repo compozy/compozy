@@ -1085,18 +1085,18 @@ func TestProviderUsageAccountNamesMasking(t *testing.T) {
 			rec := httptest.NewRecorder()
 			engine.ServeHTTP(rec, req)
 			if rec.Code != tc.wantCode {
-				t.Fatalf("status = %d, want %d: %s", rec.Code, tc.wantCode, rec.Body.String())
+				t.Fatalf("status = %d, want %d (body_bytes=%d)", rec.Code, tc.wantCode, rec.Body.Len())
 			}
 			if tc.wantCode != http.StatusOK {
 				var errPayload contract.ErrorPayload
 				if err := json.Unmarshal(rec.Body.Bytes(), &errPayload); err != nil {
-					t.Fatalf("decode error payload: %v (body=%s)", err, rec.Body.String())
+					t.Fatalf("decode error payload: %v (body_bytes=%d)", err, rec.Body.Len())
 				}
 				if errPayload.Code != string(providerusage.ErrorCodeInvalidRequest) {
 					t.Fatalf("error code = %q, want %q", errPayload.Code, providerusage.ErrorCodeInvalidRequest)
 				}
 				if !strings.Contains(errPayload.Error, "account_names must be masked or full") {
-					t.Fatalf("error message = %q, want account_names validation message", errPayload.Error)
+					t.Fatalf("error message missing account_names validation detail (len=%d)", len(errPayload.Error))
 				}
 				return
 			}
@@ -1105,7 +1105,7 @@ func TestProviderUsageAccountNamesMasking(t *testing.T) {
 				t.Fatal(err)
 			}
 			if got := decoded.Targets[0].Accounts[0].Label; got != tc.wantLabel {
-				t.Fatalf("account label = %q, want %q", got, tc.wantLabel)
+				t.Fatalf("account[0].label mismatch for %s (present=%t)", tc.name, got != "")
 			}
 			// Verify proxy target with empty accounts serializes "accounts":[] while direct omits it.
 			var raw struct {
@@ -1115,10 +1115,16 @@ func TestProviderUsageAccountNamesMasking(t *testing.T) {
 				t.Fatal(err)
 			}
 			if string(raw.Targets[1]["accounts"]) != "[]" {
-				t.Fatalf("empty proxy accounts JSON = %s, want []", raw.Targets[1]["accounts"])
+				t.Fatalf(
+					"empty proxy accounts field mismatch (bytes=%d), want []",
+					len(raw.Targets[1]["accounts"]),
+				)
 			}
 			if _, present := raw.Targets[2]["accounts"]; present {
-				t.Fatalf("direct target should omit accounts: %s", raw.Targets[2]["accounts"])
+				t.Fatalf(
+					"direct target unexpectedly included accounts field (bytes=%d)",
+					len(raw.Targets[2]["accounts"]),
+				)
 			}
 		})
 	}
