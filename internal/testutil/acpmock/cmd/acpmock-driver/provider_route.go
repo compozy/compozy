@@ -62,7 +62,38 @@ func (a *mockAgent) UnstableSetProvider(
 	return acpsdk.UnstableSetProviderResponse{}, nil
 }
 
-func (a *mockAgent) verifyProviderRoute(ctx context.Context) error {
+const defaultProxyVerifyTimeout = 5 * time.Second
+
+func (a *mockAgent) proxyVerifyTimeout() time.Duration {
+	if a.agent.ProxyVerifyTimeoutMS > 0 {
+		return time.Duration(a.agent.ProxyVerifyTimeoutMS) * time.Millisecond
+	}
+	return defaultProxyVerifyTimeout
+}
+
+func scrubProxyVerifyError(ctx context.Context, err error, headers map[string]string) error {
+	if err == nil || len(headers) == 0 {
+		return err
+	}
+	msg := err.Error()
+	redacted := msg
+	for _, raw := range headers {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			continue
+		}
+		redacted = strings.ReplaceAll(redacted, trimmed, "[redacted]")
+		if token := strings.TrimSpace(strings.TrimPrefix(trimmed, "Bearer ")); token != "" && token != trimmed {
+			redacted = strings.ReplaceAll(redacted, token, "[redacted]")
+		}
+	}
+	if redacted == msg {
+		return err
+	}
+	return errors.Join(errors.New(redacted), ctx.Err())
+}
+
+func (a *mockAgent) verifyProviderRoute(ctx context.Context) (retErr error) {
 	path := strings.TrimSpace(a.agent.ProxyVerifyPath)
 	if path == "" {
 		return nil
@@ -79,20 +110,34 @@ func (a *mockAgent) verifyProviderRoute(ctx context.Context) error {
 		return errors.New("acpmock-driver: provider proxy route was not configured via providers/set")
 	}
 	target := strings.TrimRight(route.baseURL, "/") + "/" + strings.TrimLeft(path, "/")
-	reqCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	timeout := a.proxyVerifyTimeout()
+	reqCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, target, http.NoBody)
 	if err != nil {
-		return errors.New("acpmock-driver: invalid provider proxy verify url")
+		return fmt.Errorf(
+			"acpmock-driver: invalid provider proxy verify url: %w",
+			scrubProxyVerifyError(reqCtx, err, route.headers),
+		)
 	}
 	for name, value := range route.headers {
 		req.Header.Set(name, value)
 	}
-	resp, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
+	resp, err := (&http.Client{Timeout: timeout}).Do(req)
 	if err != nil {
-		return errors.New("acpmock-driver: provider proxy upstream unreachable")
+		return fmt.Errorf(
+			"acpmock-driver: provider proxy upstream unreachable: %w",
+			scrubProxyVerifyError(reqCtx, err, route.headers),
+		)
 	}
-	defer func() { _ = resp.Body.Close() }()
+	defer func() {
+		if closeErr := resp.Body.Close(); closeErr != nil {
+			retErr = errors.Join(
+				retErr,
+				fmt.Errorf("acpmock-driver: close provider proxy verify response: %w", closeErr),
+			)
+		}
+	}()
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("acpmock-driver: provider proxy upstream returned status %d", resp.StatusCode)
 	}

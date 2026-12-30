@@ -82,7 +82,7 @@ func (h *BaseHandlers) ProbeProviderAuth(c *gin.Context) {
 		h.respondProviderAuthStatus(c, providerName, provider, classification, nil)
 		return
 	}
-	if h.probeRoutedProviderAuth(c, providerName, provider) {
+	if h.probeRoutedProviderAuth(c, selection, providerName, provider) {
 		return
 	}
 	statusCommand := strings.TrimSpace(provider.AuthStatusCmd)
@@ -347,7 +347,8 @@ func (h *BaseHandlers) providerInventoryEntry(
 	}
 	// Reads never run a status command; they report the last live verdict, if any.
 	classification, checkedAt := h.ProviderAuthVerdicts.Apply(providerName, provider, env.CommandEnv, declared)
-	if declared.State != authproviders.ProviderAuthStateMissingCLI {
+	if declared.State != authproviders.ProviderAuthStateMissingCLI &&
+		h.profileProviderAllowsProxy(ctx, selection, providerName, provider) {
 		if proxyClass, proxyCheckedAt, routed := h.routedProviderInventoryClassification(providerName); routed {
 			classification, checkedAt = proxyClass, proxyCheckedAt
 		}

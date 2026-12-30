@@ -67,7 +67,8 @@ func runRoutedPreStart(
 	if err := ctx.Err(); err != nil {
 		return preStartErrorReport(&normalized, err)
 	}
-	if provider.EffectiveAuthMode() == compozyconfig.ProviderAuthModeNone {
+	if mode := provider.EffectiveAuthMode(); mode == compozyconfig.ProviderAuthModeNone ||
+		mode == compozyconfig.ProviderAuthModeBoundSecret {
 		return PreStartReport{}
 	}
 	// Keep the installed CLI check even when credentials come from the provider proxy.

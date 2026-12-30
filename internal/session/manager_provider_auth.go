@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 
 	authproviders "github.com/compozy/compozy/internal/providers"
@@ -31,9 +32,14 @@ func (m *Manager) RecoverProviderAuthentication(
 		}
 		snapshot := target.runtimeBindingSnapshot()
 		route := target.providerRoutingSnapshot()
-		if authproviders.AuthenticationRouteFingerprint(
+		sessionProxyRouteID := strings.TrimSpace(snapshot.providerProxyRouteID)
+		if snapshot.process != nil {
+			sessionProxyRouteID = strings.TrimSpace(snapshot.process.ProviderRouteIdentity())
+		}
+		if authproviders.AuthenticationRouteFingerprintForProxy(
 			provider,
 			providerConfigFromResolvedAgent(route),
+			sessionProxyRouteID,
 		) != routeFingerprint ||
 			len(route.SessionEnv)+len(snapshot.acceptedSessionEnv) > 0 {
 			continue

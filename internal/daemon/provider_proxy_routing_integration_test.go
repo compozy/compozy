@@ -5,6 +5,7 @@ package daemon
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -265,8 +266,10 @@ func TestProviderProxyRoutingEndToEnd(t *testing.T) {
 
 			// 5. Proxy failure must fail closed without falling back to direct sign-in.
 			upstream.Set("/v1/models", proxytest.Response{Status: 401})
-			if _, checkErr := d.providerUsage.proxy.Check(ctx); checkErr == nil {
-				t.Fatal("Check() succeeded after 401, want client_key_refused")
+			_, checkErr := d.providerUsage.proxy.Check(ctx)
+			checkProblem, ok := errors.AsType[*providerproxy.Problem](checkErr)
+			if !ok || checkProblem.Code != providerproxy.ProblemCodeClientKeyRefused {
+				t.Fatalf("Check() error = %v, want %s", checkErr, providerproxy.ProblemCodeClientKeyRefused)
 			}
 
 			_, createErr := manager.Create(ctx, &session.CreateOpts{
@@ -274,8 +277,9 @@ func TestProviderProxyRoutingEndToEnd(t *testing.T) {
 				Workspace: workspace.ID,
 				Type:      session.SessionTypeUser,
 			})
-			if createErr == nil {
-				t.Fatal("expected Create() to fail when proxy refuses client key")
+			createProblem, ok := errors.AsType[*providerproxy.Problem](createErr)
+			if !ok || createProblem.Code != providerproxy.ProblemCodeClientKeyRefused {
+				t.Fatalf("Create() error = %v, want %s", createErr, providerproxy.ProblemCodeClientKeyRefused)
 			}
 			if strings.Contains(strings.ToLower(createErr.Error()), "auth login") {
 				t.Fatalf("expected proxy error without direct login redirect, got %v", createErr)

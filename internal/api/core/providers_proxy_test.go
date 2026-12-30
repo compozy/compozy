@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -14,6 +16,7 @@ import (
 	"github.com/compozy/compozy/internal/providerproxy"
 	"github.com/compozy/compozy/internal/providerproxy/proxytest"
 	authproviders "github.com/compozy/compozy/internal/providers"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/gin-gonic/gin"
 )
 
@@ -69,6 +72,7 @@ func TestProviderProxyAuthReadiness(t *testing.T) {
 		handlers := NewBaseHandlers(&BaseHandlerConfig{
 			Config:        compozyconfig.CloneConfig(&cfg),
 			HomePaths:     homePaths,
+			Profiles:      providerCredentialProfiles{},
 			ProviderProxy: svc,
 			Now:           func() time.Time { return now },
 			ProviderAuthCommandResolver: func(context.Context, string, []string, string) (string, error) {
@@ -219,6 +223,229 @@ func TestProviderProxyAuthReadiness(t *testing.T) {
 			}
 			if localRuns != 0 || acpRuns != 0 {
 				t.Fatalf("localRuns=%d acpRuns=%d, want 0/0", localRuns, acpRuns)
+			}
+		},
+	)
+
+	t.Run("Should preserve auth_mode none in inventory and probe when proxy is active", func(t *testing.T) {
+		t.Parallel()
+		upstream := proxytest.New(t)
+		upstream.Set("/v8/management/credentials", proxytest.Response{Status: 200, Body: `{"files":[]}`})
+		var localRuns, acpRuns int
+		handlers, _ := newProxyHandlers(t, upstream, true, &localRuns, &acpRuns)
+		noneProvider := handlers.Config.Providers["claude"]
+		noneProvider.AuthMode = compozyconfig.ProviderAuthModeNone
+		handlers.Config.Providers["claude"] = noneProvider
+
+		router := gin.New()
+		router.GET("/providers/:provider_id", handlers.GetProvider)
+		router.POST("/providers/:provider_id/auth/probe", handlers.ProbeProviderAuth)
+
+		getRec := httptest.NewRecorder()
+		router.ServeHTTP(
+			getRec,
+			httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/providers/claude", http.NoBody),
+		)
+		if getRec.Code != http.StatusOK {
+			t.Fatalf("get status = %d body = %s", getRec.Code, getRec.Body.String())
+		}
+		var summary contract.ProviderSummaryPayload
+		if err := json.Unmarshal(getRec.Body.Bytes(), &summary); err != nil {
+			t.Fatal(err)
+		}
+		if summary.AuthStatus.State != string(authproviders.ProviderAuthStateNone) {
+			t.Fatalf("inventory state = %q, want none", summary.AuthStatus.State)
+		}
+
+		probeRec := httptest.NewRecorder()
+		router.ServeHTTP(
+			probeRec,
+			httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/providers/claude/auth/probe", http.NoBody),
+		)
+		if probeRec.Code != http.StatusOK {
+			t.Fatalf("probe status = %d body = %s", probeRec.Code, probeRec.Body.String())
+		}
+		var probeResp contract.ProviderAuthProbeResponse
+		if err := json.Unmarshal(probeRec.Body.Bytes(), &probeResp); err != nil {
+			t.Fatal(err)
+		}
+		if probeResp.AuthStatus.State != string(authproviders.ProviderAuthStateNone) {
+			t.Fatalf("probe state = %q, want none", probeResp.AuthStatus.State)
+		}
+		if localRuns != 0 || acpRuns != 0 {
+			t.Fatalf("localRuns=%d acpRuns=%d, want 0/0", localRuns, acpRuns)
+		}
+	})
+
+	t.Run("Should bypass proxy in inventory and probe for a profile bound_secret overlay", func(t *testing.T) {
+		t.Parallel()
+		upstream := proxytest.New(t)
+		upstream.Set("/v8/management/credentials", proxytest.Response{
+			Status: 200,
+			Body:   `{"files":[{"provider":"claude","name":"acct","auth_index":"idx-1"}]}`,
+		})
+		var localRuns, acpRuns int
+		handlers, _ := newProxyHandlers(t, upstream, true, &localRuns, &acpRuns)
+
+		profileDir := filepath.Join(handlers.HomePaths.ProfilesDir, "work")
+		if err := os.MkdirAll(profileDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		overlay := "[providers.claude]\nauth_mode = \"bound_secret\"\n"
+		if err := os.WriteFile(
+			filepath.Join(profileDir, compozyconfig.ConfigName),
+			[]byte(overlay),
+			0o600,
+		); err != nil {
+			t.Fatal(err)
+		}
+
+		router := gin.New()
+		router.GET("/providers/:provider_id", handlers.GetProvider)
+		router.POST("/providers/:provider_id/auth/probe", handlers.ProbeProviderAuth)
+
+		getRec := httptest.NewRecorder()
+		router.ServeHTTP(
+			getRec,
+			httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/providers/claude?profile=work", http.NoBody),
+		)
+		if getRec.Code != http.StatusOK {
+			t.Fatalf("get status = %d body = %s", getRec.Code, getRec.Body.String())
+		}
+		var summary contract.ProviderSummaryPayload
+		if err := json.Unmarshal(getRec.Body.Bytes(), &summary); err != nil {
+			t.Fatal(err)
+		}
+		if summary.AuthStatus.Message == providerProxyAuthenticatedMessage {
+			t.Fatalf("profile bound_secret inventory falsely reported proxy route: %+v", summary.AuthStatus)
+		}
+
+		probeRec := httptest.NewRecorder()
+		router.ServeHTTP(
+			probeRec,
+			httptest.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				"/providers/claude/auth/probe?profile=work",
+				http.NoBody,
+			),
+		)
+		if probeRec.Code != http.StatusOK {
+			t.Fatalf("probe status = %d body = %s", probeRec.Code, probeRec.Body.String())
+		}
+		var probeResp contract.ProviderAuthProbeResponse
+		if err := json.Unmarshal(probeRec.Body.Bytes(), &probeResp); err != nil {
+			t.Fatal(err)
+		}
+		if probeResp.AuthStatus.Message == providerProxyAuthenticatedMessage {
+			t.Fatalf("profile bound_secret probe falsely reported proxy route: %+v", probeResp.AuthStatus)
+		}
+	})
+
+	t.Run(
+		"Should trigger auth recovery on successful routed probe with proxy route fingerprint only",
+		func(t *testing.T) {
+			t.Parallel()
+			upstream := proxytest.New(t)
+			upstream.Set("/v8/management/credentials", proxytest.Response{
+				Status: 200,
+				Body:   `{"files":[{"provider":"claude","name":"acct","auth_index":"idx-1"}]}`,
+			})
+			var localRuns, acpRuns int
+			handlers, svc := newProxyHandlers(t, upstream, true, &localRuns, &acpRuns)
+
+			var authSuccessCalls int
+			handlers.OnProviderAuthSuccess = func() { authSuccessCalls++ }
+			var recoveredProfile, recoveredProvider, recoveredFingerprint string
+			var recoveryCalls int
+			handlers.Sessions = &providerAuthRecoverySessions{
+				ready: func(profileID, provider, fingerprint string) bool {
+					recoveryCalls++
+					recoveredProfile = profileID
+					recoveredProvider = provider
+					recoveredFingerprint = fingerprint
+					return true
+				},
+			}
+			var catalogRetryCalls int
+			handlers.ModelCatalog = &providerAuthRecoveryCatalog{
+				retry: func(profileID, providerID string, _ time.Time) {
+					if profileID == store.DefaultProfileID && providerID == "claude" {
+						catalogRetryCalls++
+					}
+				},
+			}
+
+			router := gin.New()
+			router.POST("/providers/:provider_id/auth/probe", handlers.ProbeProviderAuth)
+
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(
+				rec,
+				httptest.NewRequestWithContext(
+					t.Context(),
+					http.MethodPost,
+					"/providers/claude/auth/probe",
+					http.NoBody,
+				),
+			)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("probe status = %d body = %s", rec.Code, rec.Body.String())
+			}
+
+			claudeCfg := handlers.Config.Providers["claude"]
+			wantFP := authproviders.AuthenticationRouteFingerprintForProxy(
+				"claude",
+				claudeCfg,
+				svc.ActiveRouteID("claude"),
+			)
+			directFP := authproviders.AuthenticationRouteFingerprint("claude", claudeCfg)
+			if wantFP == directFP {
+				t.Fatalf("routed fingerprint collided with direct fingerprint: %q", wantFP)
+			}
+			if authSuccessCalls != 1 || recoveryCalls != 1 || catalogRetryCalls != 1 {
+				t.Fatalf(
+					"recovery hooks authSuccess=%d sessionRecovery=%d catalogRetry=%d, want 1/1/1",
+					authSuccessCalls,
+					recoveryCalls,
+					catalogRetryCalls,
+				)
+			}
+			if recoveredProfile != store.DefaultProfileID || recoveredProvider != "claude" ||
+				recoveredFingerprint != wantFP {
+				t.Fatalf(
+					"recovery args = (%q, %q, %q), want (%q, %q, %q)",
+					recoveredProfile,
+					recoveredProvider,
+					recoveredFingerprint,
+					store.DefaultProfileID,
+					"claude",
+					wantFP,
+				)
+			}
+
+			// Failed routed probe (no_account) must not trigger recovery hooks.
+			upstream.Set("/v8/management/credentials", proxytest.Response{Status: 200, Body: `{"files":[]}`})
+			if _, err := svc.Poll(t.Context()); err != nil {
+				t.Fatalf("svc.Poll() error = %v", err)
+			}
+			noAcctRec := httptest.NewRecorder()
+			router.ServeHTTP(
+				noAcctRec,
+				httptest.NewRequestWithContext(
+					t.Context(),
+					http.MethodPost,
+					"/providers/claude/auth/probe",
+					http.NoBody,
+				),
+			)
+			if authSuccessCalls != 1 || recoveryCalls != 1 || catalogRetryCalls != 1 {
+				t.Fatalf(
+					"no_account probe triggered recovery hooks: authSuccess=%d sessionRecovery=%d catalogRetry=%d",
+					authSuccessCalls,
+					recoveryCalls,
+					catalogRetryCalls,
+				)
 			}
 		},
 	)

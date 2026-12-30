@@ -10,6 +10,7 @@ import (
 
 	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/providerproxy"
 	authproviders "github.com/compozy/compozy/internal/providers"
 	"github.com/gin-gonic/gin"
@@ -20,6 +21,45 @@ const providerProxyAuthenticatedMessage = "Routed through the provider proxy."
 type providerProxyRouteProber interface {
 	Route(context.Context, string) (*providerproxy.Route, error)
 	Pool(string, string) (providerproxy.Pool, bool)
+}
+
+type providerProxyActiveRouteReader interface {
+	ActiveRouteID(string) string
+}
+
+func providerAuthModeAllowsProxy(mode compozyconfig.ProviderAuthMode) bool {
+	return mode != compozyconfig.ProviderAuthModeBoundSecret && mode != compozyconfig.ProviderAuthModeNone
+}
+
+func (h *BaseHandlers) profileProviderAllowsProxy(
+	ctx context.Context,
+	selection resolvedProfileReadScope,
+	providerName string,
+	provider compozyconfig.ProviderConfig,
+) bool {
+	if !providerAuthModeAllowsProxy(provider.EffectiveAuthMode()) {
+		return false
+	}
+	if selection.Scope.AllProfiles || strings.TrimSpace(selection.ProfileName) == "" {
+		return true
+	}
+	hasOverlay, err := compozyconfig.HasProviderUsageProfileOverlay(h.HomePaths, selection.ProfileName)
+	if err != nil || !hasOverlay {
+		return true
+	}
+	active, err := h.activeConfig(ctx)
+	if err != nil {
+		return true
+	}
+	cfg := compozyconfig.CloneConfig(&active)
+	if err := compozyconfig.ApplyProviderUsageProfile(h.HomePaths, selection.ProfileName, &cfg); err != nil {
+		return true
+	}
+	resolved, err := cfg.ResolveProvider(providerName)
+	if err != nil {
+		return true
+	}
+	return providerAuthModeAllowsProxy(resolved.EffectiveAuthMode())
 }
 
 func providerProxyRoutedProviderStatus(
@@ -90,10 +130,11 @@ func providerProxyPoolClassification(providerName string, pool providerproxy.Poo
 // probeRoutedProviderAuth reports provider proxy readiness without running local sign-in probes.
 func (h *BaseHandlers) probeRoutedProviderAuth(
 	c *gin.Context,
+	selection resolvedProfileReadScope,
 	providerName string,
 	provider compozyconfig.ProviderConfig,
 ) bool {
-	if h.ProviderProxy == nil {
+	if h.ProviderProxy == nil || !h.profileProviderAllowsProxy(c.Request.Context(), selection, providerName, provider) {
 		return false
 	}
 	if _, routed := providerProxyRoutedProviderStatus(h.ProviderProxy.Status(), providerName); !routed {
@@ -113,42 +154,80 @@ func (h *BaseHandlers) probeRoutedProviderAuth(
 		h.respondProviderAuthStatus(c, providerName, provider, declared, &env)
 		return true
 	}
-	id := compozyconfig.CanonicalProviderName(providerName)
-	if prober, ok := h.ProviderProxy.(providerProxyRouteProber); ok {
-		route, routeErr := prober.Route(c.Request.Context(), id)
-		if routeErr != nil {
-			h.respondProviderAuthStatus(
-				c, providerName, provider, providerProxyErrorClassification(routeErr, nil), &env,
-			)
-			return true
-		}
-		if route == nil {
-			return false
-		}
-		pool, stillRouted := prober.Pool(id, "")
-		if !stillRouted {
-			return false
-		}
-		h.respondProviderAuthStatus(
-			c, providerName, provider, providerProxyPoolClassification(providerName, pool), &env,
-		)
-		return true
-	}
-	checked, checkErr := h.ProviderProxy.Check(c.Request.Context())
-	if checkErr != nil && checked.State != "management_key_refused" {
-		h.respondProviderAuthStatus(
-			c, providerName, provider, providerProxyErrorClassification(checkErr, checked.Error), &env,
-		)
-		return true
-	}
-	item, stillRouted := providerProxyRoutedProviderStatus(checked, providerName)
+	startedAt := h.nowUTC()
+	classification, routeID, stillRouted := h.classifyRoutedProviderAuthProbe(c.Request.Context(), providerName)
 	if !stillRouted {
 		return false
 	}
-	h.respondProviderAuthStatus(
-		c, providerName, provider, providerProxyPoolClassification(providerName, item.Pool), &env,
+	h.observeRoutedProviderAuthProbe(
+		c.Request.Context(), selection.Scope, providerName, provider, routeID, classification, startedAt,
 	)
+	h.respondProviderAuthStatus(c, providerName, provider, classification, &env)
 	return true
+}
+
+func (h *BaseHandlers) classifyRoutedProviderAuthProbe(
+	ctx context.Context,
+	providerName string,
+) (authproviders.Classification, string, bool) {
+	id := compozyconfig.CanonicalProviderName(providerName)
+	if prober, ok := h.ProviderProxy.(providerProxyRouteProber); ok {
+		route, routeErr := prober.Route(ctx, id)
+		if routeErr != nil {
+			return providerProxyErrorClassification(routeErr, nil), "", true
+		}
+		if route == nil {
+			return authproviders.Classification{}, "", false
+		}
+		pool, stillRouted := prober.Pool(id, "")
+		if !stillRouted {
+			return authproviders.Classification{}, "", false
+		}
+		return providerProxyPoolClassification(providerName, pool), route.ID, true
+	}
+	checked, checkErr := h.ProviderProxy.Check(ctx)
+	if checkErr != nil && checked.State != "management_key_refused" {
+		return providerProxyErrorClassification(checkErr, checked.Error), "", true
+	}
+	item, stillRouted := providerProxyRoutedProviderStatus(checked, providerName)
+	if !stillRouted {
+		return authproviders.Classification{}, "", false
+	}
+	var routeID string
+	if reader, ok := h.ProviderProxy.(providerProxyActiveRouteReader); ok {
+		routeID = reader.ActiveRouteID(id)
+	}
+	return providerProxyPoolClassification(providerName, item.Pool), routeID, true
+}
+
+func (h *BaseHandlers) observeRoutedProviderAuthProbe(
+	ctx context.Context,
+	scope profile.ReadScope,
+	providerName string,
+	provider compozyconfig.ProviderConfig,
+	proxyRouteID string,
+	classification authproviders.Classification,
+	startedAt time.Time,
+) {
+	if ctx.Err() != nil || classification.State != authproviders.ProviderAuthStateAuthenticated {
+		return
+	}
+	if h.OnProviderAuthSuccess != nil {
+		h.OnProviderAuthSuccess()
+	}
+	if scope.AllProfiles || strings.TrimSpace(proxyRouteID) == "" {
+		return
+	}
+	if recovery, ok := h.Sessions.(ProviderAuthRecoverer); ok {
+		recovery.ProviderAuthenticationReady(
+			scope.ProfileID,
+			providerName,
+			authproviders.AuthenticationRouteFingerprintForProxy(providerName, provider, proxyRouteID),
+		)
+	}
+	if catalog, ok := h.ModelCatalog.(providerLiveAuthRecoverer); ok {
+		catalog.RetryProviderLiveFailures(scope.ProfileID, providerName, startedAt)
+	}
 }
 
 func (h *BaseHandlers) routedProviderInventoryClassification(

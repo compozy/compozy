@@ -1,6 +1,7 @@
 package modelcatalog
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/url"
@@ -258,6 +259,39 @@ func (s *LiveProviderSource) CatalogExecutionFingerprint() (string, error) {
 		return "", fmt.Errorf("model catalog: live provider source is required")
 	}
 	provider := s.providerSnapshot()
+	return s.executionFingerprintForProvider(provider, s.activeProviderRouteIdentityFor(provider)), nil
+}
+
+// CatalogExecutionFingerprintForProfile identifies the effective live discovery invocation for one profile.
+func (s *LiveProviderSource) CatalogExecutionFingerprintForProfile(
+	ctx context.Context,
+	profileID string,
+) (string, error) {
+	if s == nil {
+		return "", fmt.Errorf("model catalog: live provider source is required")
+	}
+	provider, err := s.resolveProfileProvider(ctx, profileID, s.providerSnapshot())
+	if err != nil {
+		return "", err
+	}
+	return s.executionFingerprintForProvider(provider, s.activeProviderRouteIdentityFor(provider)), nil
+}
+
+func (s *LiveProviderSource) resolveProfileProvider(
+	ctx context.Context,
+	profileID string,
+	base compozyconfig.ProviderConfig,
+) (compozyconfig.ProviderConfig, error) {
+	if s == nil || s.profileProviders == nil || strings.TrimSpace(profileID) == "" {
+		return base, nil
+	}
+	return s.profileProviders.ResolveProviderConfig(ctx, s.providerID, strings.TrimSpace(profileID), base)
+}
+
+func (s *LiveProviderSource) executionFingerprintForProvider(
+	provider compozyconfig.ProviderConfig,
+	routeIdentity string,
+) string {
 	target, err := s.discoveryTarget(provider)
 	if err != nil {
 		target = s.discoveryFingerprintTarget(provider, err)
@@ -269,7 +303,7 @@ func (s *LiveProviderSource) CatalogExecutionFingerprint() (string, error) {
 			command = strings.Join(append([]string{bin}, args...), "\x1f")
 		}
 	}
-	routeIdentity := s.activeProviderRouteIdentity()
+	routeIdentity = strings.TrimSpace(routeIdentity)
 	if target.kind == liveDiscoveryACP && routeIdentity == "" && s.usesNativeCodexDiscovery(provider) {
 		command += "\x1fnative-model/list-v1"
 	}
@@ -324,15 +358,20 @@ func (s *LiveProviderSource) CatalogExecutionFingerprint() (string, error) {
 		assignments,
 		invocationIdentity,
 		routeIdentity,
-	), nil
+	)
 }
 
 type activeProviderRouteIdentityReader interface {
 	ActiveRouteIdentity(providerID string) string
 }
 
-func (s *LiveProviderSource) activeProviderRouteIdentity() string {
-	if s == nil || s.providerRouteSource == nil {
+func providerAllowsProxy(provider compozyconfig.ProviderConfig) bool {
+	mode := provider.EffectiveAuthMode()
+	return mode != compozyconfig.ProviderAuthModeBoundSecret && mode != compozyconfig.ProviderAuthModeNone
+}
+
+func (s *LiveProviderSource) activeProviderRouteIdentityFor(provider compozyconfig.ProviderConfig) string {
+	if s == nil || s.providerRouteSource == nil || !providerAllowsProxy(provider) {
 		return ""
 	}
 	reader, ok := s.providerRouteSource.(activeProviderRouteIdentityReader)

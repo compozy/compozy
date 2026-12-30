@@ -46,7 +46,7 @@ func (p *RefreshPlan) Refresh(
 	if source == nil {
 		return nil, errors.New("model catalog: refresh plan source is required")
 	}
-	contexts, err := resolveSourceExecutionContexts([]Source{source}, opts.ExecutionContext)
+	contexts, err := resolveSourceExecutionContexts(ctx, []Source{source}, opts.ExecutionContext)
 	if err != nil {
 		return nil, err
 	}
