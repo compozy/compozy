@@ -1,5 +1,5 @@
 import type { ThreadMessage } from "@assistant-ui/react";
-import type { ReactNode } from "react";
+import { memo, type ReactNode } from "react";
 import { CLARIFY_EVENT_TYPE } from "@compozy/client-core";
 import { LocaleProvider } from "@compozy/i18n/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -19,6 +19,7 @@ import {
 } from "@/components/assistant-ui/session-agent-message-parts";
 import { SessionSteerReceipt } from "@/components/assistant-ui/session-steer-receipt";
 import { SessionThread } from "@/components/assistant-ui/session-thread";
+import { deriveSessionRows } from "@/components/assistant-ui/session-timeline.logic";
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
 import { computersListOptions } from "@/systems/computers";
 import { DEFAULT_COMPUTERS_LIST } from "@/systems/computers/mocks/handlers";
@@ -46,6 +47,7 @@ import {
 } from "@/systems/session/lib/agent-message-content";
 import type { SessionPeerAddress } from "@/systems/session/lib/session-peer-computer";
 import { SubagentNavigationContext } from "@/systems/session/contexts/session-subagents-context-value";
+import { sameAgentMessageIndex } from "@/systems/session/lib/agent-message-equality";
 import {
   agentMessageIndex,
   agentMessageSourcesById,
@@ -62,8 +64,12 @@ import { sentReplies, sentReplyRecipients } from "@/systems/session/lib/session-
 import { toReadonlyThreadMessages } from "@/systems/session/lib/session-thread-repository";
 import { SessionTranscriptThreadProvider } from "@/systems/session/lib/session-transcript-thread-context";
 import { steerProvenanceForMessages } from "@/systems/session/lib/steer-provenance-cache";
-import { PROMPT_STEERED_MARKER } from "@/systems/session/lib/steer-marker";
+import {
+  PROMPT_STEERED_MARKER,
+  PROMPT_SUPERSEDED_MARKER,
+} from "@/systems/session/lib/steer-marker";
 import { SteerProvenanceProvider } from "@/systems/session/lib/steer-provenance-context";
+import { toTimelineParts } from "@/systems/session/lib/timeline-message-parts";
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 import type { SessionMessage } from "@/systems/session/types";
 import {
@@ -882,6 +888,7 @@ describe("agent message index", () => {
     authoredId: string;
     offsetMs?: number;
     turnId?: string;
+    kind?: string;
     authoredText?: string;
   }) {
     return {
@@ -894,7 +901,7 @@ describe("agent message index", () => {
         turn_id: opts.turnId,
         timestamp: isoAt(opts.offsetMs ?? 0),
         marker: {
-          kind: "transcript_marker.prompt_steered",
+          kind: opts.kind ?? "transcript_marker.prompt_steered",
           summary: "Steered into live turn.",
           occurred_at: isoAt(opts.offsetMs ?? 0),
           evidence: {
@@ -2030,6 +2037,7 @@ describe("agent message index", () => {
       hidden: new Set(),
       markOfItem: new Map(),
       itemByKey,
+      textByRow: new Map(),
     };
 
     const rows = buildAgentMessageDrawerRows(oneWayIndex, false);
@@ -2120,6 +2128,7 @@ describe("agent message index", () => {
       hidden: new Set(),
       markOfItem: new Map(),
       itemByKey: new Map(multiItems.map(item => [item.key, item])),
+      textByRow: new Map(),
     };
 
     expect(contextOf(multiIndex, outBoth.key)).toBe(fromB);
@@ -2828,6 +2837,583 @@ describe("agent message index", () => {
     expect(ansUnwatched.answers).toEqual([askUnwatched.key]);
     expect(askUnwatched.wait).toBe("completed");
   });
+
+  it("AM-02 splits inherited-origin session supersession from a following operator supersession with and without the drawer", () => {
+    const asstInitial: AgentMessageSourceMessage = {
+      id: "asst-am02-inh-1",
+      role: "assistant",
+      content: [
+        steerReceiptPart({
+          id: "st-inh-initial",
+          authoredId: "m-inh-sess",
+          authoredText: "Use v2 endpoint",
+          offsetMs: 100,
+          turnId: "turn-inh-1",
+        }),
+      ],
+    };
+    const asstSuperseded: AgentMessageSourceMessage = {
+      id: "asst-am02-inh-2",
+      role: "assistant",
+      content: [
+        {
+          type: "data-compozy-event",
+          id: "st-inh-sup",
+          timestamp: isoAt(200),
+          turnId: "turn-inh-2",
+          data: {
+            type: "transcript_marker.created",
+            turn_id: "turn-inh-2",
+            timestamp: isoAt(200),
+            marker: {
+              kind: PROMPT_SUPERSEDED_MARKER,
+              occurred_at: isoAt(200),
+              evidence: {
+                message_id: "m-inh-sess",
+                target_turn_id: "turn-inh-2",
+              },
+            },
+          },
+        },
+        operatorSteerPart({
+          id: "st-op-sup",
+          authoredId: "m-inh-op",
+          authoredText: "Operator replacement",
+          kind: PROMPT_SUPERSEDED_MARKER,
+          offsetMs: 300,
+          turnId: "turn-inh-2",
+        }),
+      ],
+    };
+    const messages: AgentMessageSourceMessage[] = [
+      operatorMsg("op-am02-inh", "Work", 0, "turn-inh-1"),
+      asstInitial,
+      asstSuperseded,
+    ];
+
+    const provenance = steerProvenanceForMessages(messages, "en");
+    const transcriptRows = deriveSessionRows(
+      toTimelineParts(asstSuperseded),
+      { steerProvenance: provenance },
+      "en"
+    );
+    expect(transcriptRows.map(row => row.id)).toEqual(["data:st-inh-sup", "data:st-op-sup"]);
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result } = renderHook(() => useAgentMessageIndex(), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={queryClient}>
+          <SessionTranscriptThreadProvider
+            messages={messages as unknown as readonly ThreadMessage[]}
+            status="success"
+            error={null}
+            hasOlder={false}
+            retry={() => undefined}
+          >
+            <SteerProvenanceProvider>{children}</SteerProvenanceProvider>
+          </SessionTranscriptThreadProvider>
+        </QueryClientProvider>
+      ),
+    });
+
+    const index = result.current;
+    expect(index.marks).toHaveLength(1);
+    expect(index.marks[0]!.anchor).toBe(transcriptRowKey("asst-am02-inh-2", "data:st-inh-sup"));
+    expect(index.hidden.has(transcriptRowKey("asst-am02-inh-2", "data:st-op-sup"))).toBe(false);
+    expect([...index.itemByKey.values()].map(item => item.receipt)).toEqual([
+      { messageId: "m-inh-sess", partId: "st-inh-sup" },
+    ]);
+  });
+
+  it("AM-08 separates two same-kind session steers across a removed operator permission while automatic approvals stay neutral", () => {
+    const makeSteerTranscript = (opts: {
+      decision?: string;
+      resolvedBy?: string;
+      toolState: "input-available" | "output-available";
+    }): AgentMessageSourceMessage[] => [
+      operatorMsg("op-am08-st", "Run and steer", 0, "turn-am08-st"),
+      {
+        id: "asst-am08-st",
+        role: "assistant",
+        content: [
+          {
+            type: "tool-call",
+            id: "bash-am08-st",
+            toolCallId: "bash-am08-st",
+            toolName: "Bash",
+            args: { command: "rm -rf tmp" },
+            state: opts.toolState,
+            ...(opts.toolState === "output-available" ? { result: { ok: true } } : {}),
+            turnId: "turn-am08-st",
+          },
+          steerReceiptPart({
+            id: "st-before-perm",
+            authoredId: "m-st-before",
+            authoredText: "First session steer",
+            offsetMs: 100,
+            turnId: "turn-am08-st",
+          }),
+          {
+            type: "data-compozy-permission",
+            id: "perm-am08-st",
+            turnId: "turn-am08-st",
+            data: {
+              type: "permission_request",
+              request_id: "req-am08-st",
+              tool_name: "Bash",
+              tool_call_id: "bash-am08-st",
+              turn_id: "turn-am08-st",
+              ...(opts.decision ? { decision: opts.decision } : {}),
+              ...(opts.resolvedBy ? { resolved_by: opts.resolvedBy } : {}),
+            },
+          },
+          {
+            type: "data-compozy-event",
+            id: "tick-am08-st",
+            turnId: "turn-am08-st",
+            data: { type: "runtime_progress" },
+          },
+          steerReceiptPart({
+            id: "st-after-perm",
+            authoredId: "m-st-after",
+            authoredText: "Second session steer",
+            offsetMs: 300,
+            turnId: "turn-am08-st",
+          }),
+        ],
+      },
+    ];
+
+    for (const [label, opts] of [
+      ["pending", { toolState: "input-available" as const }],
+      [
+        "approved",
+        { decision: "allow-once", resolvedBy: "operator", toolState: "input-available" as const },
+      ],
+      [
+        "reloaded",
+        { decision: "allow-once", resolvedBy: "operator", toolState: "output-available" as const },
+      ],
+    ] as const) {
+      const messages = makeSteerTranscript(opts);
+      const provenance = steerProvenanceForMessages(messages, "en");
+      const rows = deriveSessionRows(
+        toTimelineParts(messages[1]!),
+        { steerProvenance: provenance },
+        "en"
+      );
+      const dataRowIds = rows.filter(row => row.kind === "data").map(row => row.id);
+      expect(dataRowIds, label).toContain("data:st-before-perm");
+      expect(dataRowIds, label).toContain("data:st-after-perm");
+
+      const index = buildIndex(messages);
+      expect(index.marks, label).toHaveLength(2);
+      expect(index.marks[0]!.anchor, label).toBe(
+        transcriptRowKey("asst-am08-st", "data:st-before-perm")
+      );
+      expect(index.marks[1]!.anchor, label).toBe(
+        transcriptRowKey("asst-am08-st", "data:st-after-perm")
+      );
+    }
+
+    const automaticMessages = makeSteerTranscript({
+      decision: "allow-always",
+      resolvedBy: "policy",
+      toolState: "output-available",
+    });
+    const automatic = buildIndex(automaticMessages);
+    expect(automatic.marks).toHaveLength(1);
+    expect(automatic.marks[0]!.itemKeys).toHaveLength(2);
+  });
+
+  it("AM-03 exposes derived textByRow for answers joined across a late component and for agent moments using one timestamp rule", () => {
+    const t1 = AT + 100;
+    const t2 = AT + 200;
+    const t3 = AT + 300;
+    const t4 = AT + 400;
+    const messages: AgentMessageSourceMessage[] = [
+      receivedMsg("in-am03", {
+        sessionId: SENDER_ID,
+        authoredId: "q-am03",
+        replyWatchId: "rw-am03",
+        offsetMs: 0,
+      }),
+      {
+        id: "asst-am03",
+        role: "assistant",
+        metadata: {
+          custom: {
+            sent_replies: [
+              {
+                watch_id: "rw-am03",
+                message_id: "q-am03",
+                sender_session_id: SENDER_ID,
+                sender_workspace_id: WS,
+                sender_agent_name: "claude",
+                sender_title: sender.title,
+                interim: false,
+              },
+            ],
+          },
+        },
+        content: [
+          {
+            type: "tool-call",
+            id: "tool-pre-am03",
+            toolCallId: "tool-pre-am03",
+            toolName: "linear_get_issue",
+            args: { id: "ENG-1" },
+            state: "output-available",
+            result: { ok: true },
+            turnId: "turn-am03",
+          },
+          {
+            type: "text",
+            id: "t-mom-1",
+            text: "Checking issue ",
+            timestamp: new Date(t1).toISOString(),
+            turnId: "turn-am03",
+          },
+          {
+            type: "data-compozy-component",
+            id: "comp-pre-am03",
+            turnId: "turn-am03",
+            data: {
+              block_id: "blk-pre-am03",
+              origin: "tool",
+              component_id: "ext.linear.issue",
+              title: "Linear issue",
+              extension: "linear",
+              tool_call_id: "tool-pre-am03",
+              status: "ok",
+              block: { block: "v1", root: { type: "text", value: "ENG-1" } },
+            },
+          },
+          {
+            type: "text",
+            id: "t-mom-2",
+            text: "ENG-1 first.",
+            timestamp: new Date(t2).toISOString(),
+            turnId: "turn-am03",
+          },
+          sentPart({
+            toolCallId: "send-am03",
+            messageId: "m-am03-side",
+            offsetMs: 250,
+            turnId: "turn-am03",
+          }),
+          {
+            type: "tool-call",
+            id: "tool-ans-am03",
+            toolCallId: "tool-ans-am03",
+            toolName: "linear_get_issue",
+            args: { id: "ENG-2" },
+            state: "output-available",
+            result: { ok: true },
+            turnId: "turn-am03",
+          },
+          {
+            type: "text",
+            id: "t-ans-1",
+            text: "First half of answer. ",
+            timestamp: new Date(t3).toISOString(),
+            turnId: "turn-am03",
+          },
+          {
+            type: "data-compozy-component",
+            id: "comp-ans-am03",
+            turnId: "turn-am03",
+            data: {
+              block_id: "blk-ans-am03",
+              origin: "tool",
+              component_id: "ext.linear.issue",
+              title: "Linear issue",
+              extension: "linear",
+              tool_call_id: "tool-ans-am03",
+              status: "ok",
+              block: { block: "v1", root: { type: "text", value: "ENG-2" } },
+            },
+          },
+          {
+            type: "text",
+            id: "t-ans-2",
+            text: "Second half of answer.",
+            timestamp: new Date(t4).toISOString(),
+            turnId: "turn-am03",
+          },
+        ],
+      },
+    ];
+
+    const index = buildIndex(messages);
+    const answerRow = transcriptRowKey("asst-am03", "text:t-ans-1");
+    const momentRow = transcriptRowKey("asst-am03", "text:t-mom-1");
+    const answerItem = itemOfRow(index, answerRow);
+    expect(answerItem?.source).toBe("answer");
+    expect(answerItem?.timestampMs).toBe(t4);
+    expect(index.textByRow.get(answerRow)).toEqual({
+      text: "First half of answer. Second half of answer.",
+      timestampMs: t4,
+    });
+    expect(index.sections.some(section => section.moment?.row === momentRow)).toBe(true);
+    expect(index.textByRow.get(momentRow)).toEqual({
+      text: "Checking issue ENG-1 first.",
+      timestampMs: t2,
+    });
+
+    const editedTextByRow = new Map(index.textByRow);
+    editedTextByRow.set(answerRow, { text: "Changed text", timestampMs: t4 });
+    expect(sameAgentMessageIndex(index, { ...index, textByRow: editedTextByRow })).toBe(false);
+  });
+
+  it("AM-25 invalidates both tail caches when an empty running assistant changes ID or primary turn ID", () => {
+    const question = receivedMsg("in-am25", {
+      sessionId: SENDER_ID,
+      authoredId: "q-am25",
+      replyWatchId: "rw-am25",
+      turnId: "turn-T",
+      offsetMs: 0,
+    });
+    const tailT: AgentMessageSourceMessage = {
+      id: "turn-T",
+      role: "assistant",
+      status: { type: "running" },
+      content: [],
+    };
+    const tailU: AgentMessageSourceMessage = {
+      id: "turn-U",
+      role: "assistant",
+      status: { type: "running" },
+      content: [],
+    };
+
+    const warm1 = buildIndex([question, tailT]);
+    expect(itemOfRow(warm1, transcriptRowKey("in-am25", null))?.wait).toBe("open");
+
+    const warm2 = buildIndex([question, tailU]);
+    const fresh2 = buildIndex([{ ...question }, tailU]);
+    expect(itemOfRow(fresh2, transcriptRowKey("in-am25", null))?.wait).toBeNull();
+    expect(itemOfRow(warm2, transcriptRowKey("in-am25", null))?.wait).toBe(
+      itemOfRow(fresh2, transcriptRowKey("in-am25", null))?.wait
+    );
+
+    // Same invariant through the real useAgentMessageIndex hook cache (and primary turn_id change).
+    const sameIdTurnT: AgentMessageSourceMessage = {
+      id: "asst-am25",
+      role: "assistant",
+      status: { type: "running" },
+      metadata: { custom: { turn_id: "turn-T" } },
+      content: [],
+    };
+    const sameIdTurnU: AgentMessageSourceMessage = {
+      id: "asst-am25",
+      role: "assistant",
+      status: { type: "running" },
+      metadata: { custom: { turn_id: "turn-U" } },
+      content: [],
+    };
+    const hookQuestion = receivedMsg("in-am25-hook", {
+      sessionId: SENDER_ID,
+      authoredId: "q-am25-hook",
+      replyWatchId: "rw-am25-hook",
+      turnId: "turn-T",
+      offsetMs: 0,
+    });
+    let currentMessages = [hookQuestion, tailT] as unknown as readonly ThreadMessage[];
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const hook = renderHook(() => useAgentMessageIndex(), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={queryClient}>
+          <SessionTranscriptThreadProvider
+            messages={currentMessages}
+            status="success"
+            error={null}
+            hasOlder={false}
+            retry={() => undefined}
+          >
+            {children}
+          </SessionTranscriptThreadProvider>
+        </QueryClientProvider>
+      ),
+    });
+    expect(itemOfRow(hook.result.current, transcriptRowKey("in-am25-hook", null))?.wait).toBe(
+      "open"
+    );
+
+    currentMessages = [hookQuestion, tailU] as unknown as readonly ThreadMessage[];
+    hook.rerender();
+    expect(itemOfRow(hook.result.current, transcriptRowKey("in-am25-hook", null))?.wait).toBeNull();
+
+    currentMessages = [hookQuestion, sameIdTurnT] as unknown as readonly ThreadMessage[];
+    hook.rerender();
+    expect(itemOfRow(hook.result.current, transcriptRowKey("in-am25-hook", null))?.wait).toBe(
+      "open"
+    );
+
+    currentMessages = [hookQuestion, sameIdTurnU] as unknown as readonly ThreadMessage[];
+    hook.rerender();
+    expect(itemOfRow(hook.result.current, transcriptRowKey("in-am25-hook", null))?.wait).toBeNull();
+  });
+
+  it("AM-15 keeps index, sourcesById, and mark renders stable when prose streams after an unchanged send in the live tail", () => {
+    const settledPrefix: AgentMessageSourceMessage[] = [
+      operatorMsg("op-am15-mixed", "Ask peer then write", 0, "turn-mixed"),
+    ];
+    const makeMixedLive = (
+      prose: string,
+      opts: { body?: string; sendState?: "running" | "done" | "error"; errorText?: string } = {}
+    ): AgentMessageSourceMessage => ({
+      id: "asst-am15-mixed",
+      role: "assistant",
+      status: { type: "running" },
+      content: [
+        {
+          type: "tool-call",
+          id: "call-am15-mixed",
+          toolCallId: "call-am15-mixed",
+          toolName: "compozy__session_prompt",
+          args: { session_id: target.sessionId, message: opts.body ?? "Check retry budget" },
+          state: opts.sendState === "running" ? "input-available" : "output-available",
+          ...(opts.sendState === "error"
+            ? { isError: true, errorText: opts.errorText ?? "Peer unavailable" }
+            : opts.sendState === "running"
+              ? {}
+              : { result: { message_id: "m-am15-mixed" } }),
+          timestamp: isoAt(100),
+          turnId: "turn-mixed",
+        },
+        sentPart({
+          toolCallId: "call-am15-mixed",
+          messageId: "m-am15-mixed",
+          replyWatchId: "rw-am15-mixed",
+          state: opts.sendState ?? "done",
+          offsetMs: 100,
+          turnId: "turn-mixed",
+        }),
+        {
+          type: "text",
+          id: "live-prose-am15-mixed",
+          text: prose,
+          state: "streaming",
+          timestamp: isoAt(200),
+          turnId: "turn-mixed",
+        },
+      ],
+    });
+
+    let settledRowCalls = 0;
+    const runWithSpy = (messages: readonly AgentMessageSourceMessage[]) => {
+      const inner = createAgentMessageRows(messages, {
+        provenance: steerProvenanceForMessages(messages, "en"),
+      });
+      return agentMessageIndex(messages, {
+        startLoaded: true,
+        rowsOf: message => {
+          if (message.id === "op-am15-mixed") settledRowCalls += 1;
+          return inner(message);
+        },
+      });
+    };
+
+    const firstMessages = [...settledPrefix, makeMixedLive("tok-0")];
+    const firstIndex = runWithSpy(firstMessages);
+    expect(settledRowCalls).toBe(1);
+    const firstSources = agentMessageSourcesById(firstMessages, firstIndex);
+    expect(firstSources.has("asst-am15-mixed")).toBe(true);
+
+    let heldSources = firstSources;
+    for (let step = 1; step <= 20; step += 1) {
+      const nextMessages = [...settledPrefix, makeMixedLive(`tok-${step}`)];
+      const nextIndex = runWithSpy(nextMessages);
+      expect(nextIndex).toBe(firstIndex);
+      const nextSources = agentMessageSourcesById(nextMessages, nextIndex, heldSources);
+      expect(nextSources).toBe(firstSources);
+      heldSources = nextSources;
+    }
+    expect(settledRowCalls).toBe(1);
+
+    // Changing the send's body text invalidates sourcesById so the drawer sees the new text.
+    const editedBodyMessages = [
+      ...settledPrefix,
+      makeMixedLive("tok-21", { body: "Check updated retry budget" }),
+    ];
+    const editedSources = agentMessageSourcesById(editedBodyMessages, firstIndex, heldSources);
+    expect(editedSources).not.toBe(firstSources);
+
+    // Real transcript provider: count mark renders for both plain prose and prose after a send.
+    let markRenders = 0;
+    const MarkProbe = memo(function MarkProbe({ index }: { index: AgentMessageIndex }) {
+      markRenders += 1;
+      const mark = index.marks[0];
+      return mark ? <AgentMessageMark mark={mark} /> : null;
+    });
+    function ProviderProbe() {
+      const index = useAgentMessageIndex();
+      return <MarkProbe index={index} />;
+    }
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const renderProbe = (messages: readonly AgentMessageSourceMessage[]) => (
+      <QueryClientProvider client={queryClient}>
+        <LocaleProvider locale="en">
+          <UIProvider>
+            <TooltipProvider>
+              <SessionTranscriptThreadProvider
+                messages={messages as unknown as readonly ThreadMessage[]}
+                status="success"
+                error={null}
+                hasOlder={false}
+                retry={() => undefined}
+              >
+                <SteerProvenanceProvider>
+                  <ProviderProbe />
+                </SteerProvenanceProvider>
+              </SessionTranscriptThreadProvider>
+            </TooltipProvider>
+          </UIProvider>
+        </LocaleProvider>
+      </QueryClientProvider>
+    );
+
+    const { rerender, unmount } = render(
+      renderProbe([...settledPrefix, makeMixedLive("stream-0")])
+    );
+    const rendersAfterMount = markRenders;
+    for (let step = 1; step <= 5; step += 1) {
+      rerender(renderProbe([...settledPrefix, makeMixedLive(`stream-${step}`)]));
+    }
+    expect(markRenders).toBe(rendersAfterMount);
+    unmount();
+
+    // Plain prose tail after an earlier marked message also triggers zero extra mark renders.
+    const plainPrefix: AgentMessageSourceMessage[] = [
+      operatorMsg("op-am15-plain", "Ask peer", 0, "turn-p1"),
+      receivedMsg("in-am15-plain", { offsetMs: 100, turnId: "turn-p1" }),
+      operatorMsg("op-am15-plain-2", "Answer me", 200, "turn-p2"),
+    ];
+    const makePlainLive = (prose: string): AgentMessageSourceMessage => ({
+      id: "asst-am15-plain-live",
+      role: "assistant",
+      status: { type: "running" },
+      content: [
+        {
+          type: "text",
+          id: "plain-prose-am15",
+          text: prose,
+          state: "streaming",
+          timestamp: isoAt(300),
+          turnId: "turn-p2",
+        },
+      ],
+    });
+    markRenders = 0;
+    const plainView = render(renderProbe([...plainPrefix, makePlainLive("plain-0")]));
+    const plainAfterMount = markRenders;
+    for (let step = 1; step <= 5; step += 1) {
+      plainView.rerender(renderProbe([...plainPrefix, makePlainLive(`plain-${step}`)]));
+    }
+    expect(markRenders).toBe(plainAfterMount);
+  });
 });
 
 describe("SessionMessageCard", () => {
@@ -3178,6 +3764,7 @@ describe("agent message marks", () => {
       hidden,
       markOfItem: new Map(items.map(item => [item.key, mark])),
       itemByKey: new Map(items.map(item => [item.key, item])),
+      textByRow: new Map(),
     };
   }
 
@@ -3487,6 +4074,7 @@ describe("agent message marks", () => {
         ["r-2", markB],
       ]),
       itemByKey: new Map(allItems.map(item => [item.key, item])),
+      textByRow: new Map(),
     };
 
     const renderMarks = (locale: "en" | "pt-BR") => (
@@ -3652,6 +4240,7 @@ describe("agent message marks", () => {
       ]),
       markOfItem: new Map(),
       itemByKey: new Map(),
+      textByRow: new Map(),
     };
 
     const unsupportedParts = agentMessagePartsOf(assistantMsg, provenance, unsupportedOnlyIndex);
@@ -4376,6 +4965,7 @@ describe("agent messages list", () => {
       hidden: new Set(),
       markOfItem: new Map(),
       itemByKey,
+      textByRow: new Map(),
     };
   }
 

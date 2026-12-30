@@ -5,9 +5,14 @@
 // show both lines). The key is the event type plus the marker/failure kind string
 // so only same-kind neighbors merge.
 
-import { CLARIFY_EVENT_TYPE, isAgentEventPayload } from "@compozy/client-core";
+import {
+  CLARIFY_EVENT_TYPE,
+  isAgentEventPayload,
+  type AgentEventPayload,
+} from "@compozy/client-core";
 import { MCP_RELOADED_EVENT_TYPE } from "@/systems/session/lib/session-mcp-reload-event";
 import { sessionMessageOrigin } from "@/systems/session/lib/session-message-payload";
+import type { SteerProvenance, SteerProvenanceIndex } from "@/systems/session/lib/steer-provenance";
 
 import type { SessionTimelineDataPart } from "./session-timeline.logic";
 
@@ -17,7 +22,30 @@ const STEER_MARKER_KINDS = new Set([
   "transcript_marker.prompt_accepted",
 ]);
 
-export function markerClusterKey(part: SessionTimelineDataPart): string | null {
+function isSessionSender(sender: SteerProvenance["sender"]): boolean {
+  return sender !== undefined && !("source" in sender);
+}
+
+function isSessionSteerPart(data: AgentEventPayload, provenance?: SteerProvenanceIndex): boolean {
+  if (provenance) {
+    const render = provenance.renderFor(data);
+    if (render?.kind === "receipt") {
+      return isSessionSender(render.provenance.sender);
+    }
+    const rawId = data.marker?.evidence?.message_id;
+    const messageId = typeof rawId === "string" && rawId.trim().length > 0 ? rawId.trim() : null;
+    if (messageId !== null) {
+      const resolved = provenance.byMessageId.get(messageId);
+      if (resolved) return isSessionSender(resolved.sender);
+    }
+  }
+  return sessionMessageOrigin(data.marker?.evidence) !== null;
+}
+
+export function markerClusterKey(
+  part: SessionTimelineDataPart,
+  provenance?: SteerProvenanceIndex
+): string | null {
   if (part.name !== "data-compozy-event") return null;
   const data = part.data;
   if (!isAgentEventPayload(data)) return null;
@@ -25,7 +53,7 @@ export function markerClusterKey(part: SessionTimelineDataPart): string | null {
   if (data.goal) return null;
   const kind = data.marker?.kind ?? data.failure?.kind ?? "";
   if (STEER_MARKER_KINDS.has(kind)) {
-    const lane = sessionMessageOrigin(data.marker?.evidence) !== null ? "session" : "other";
+    const lane = isSessionSteerPart(data, provenance) ? "session" : "other";
     return `${data.type}:${kind}:${lane}`;
   }
   return `${data.type}:${kind}`;

@@ -19,36 +19,39 @@
 import { getLocale } from "@compozy/i18n";
 
 import {
+  canReuseAssistantTail,
   hasIdenticalPrefix,
-  isPlainAssistantTailDelta,
   sameAgentMessageIndex,
+  type TailDeltaSnapshot,
 } from "./agent-message-equality";
 import {
   messageIndexFacts,
   peerFromOrigin,
-  peerFromRecipient,
   peerFromReply,
   peerFromSent,
   type MessageIndexFacts,
 } from "./agent-message-facts";
 import {
+  answerPeers,
   isSessionSteerSender,
+  lastOwnTextRowIndex,
   remoteTargetsByWatch,
   resolveAgentMessageLinks,
   scopedWatchKey,
+  uniqueItemKey,
+  verbForMessage,
   type PendingAgentMessageItem,
 } from "./agent-message-links";
 import {
   transcriptRowKey,
+  type AgentMessageDerivedText,
   type AgentMessageIndex,
   type AgentMessageIndexOptions,
   type AgentMessageItem,
   type AgentMessageMark,
   type AgentMessageMoment,
-  type AgentMessagePeer,
   type AgentMessageRow,
   type AgentMessageSourceMessage,
-  type AgentMessageVerb,
   type TranscriptRowKey,
 } from "./agent-message-types";
 import {
@@ -56,7 +59,6 @@ import {
   sessionReplyKey,
   sessionSentPeer,
 } from "./session-message-replies";
-import { replyRecipientKey, type ReplyRecipient } from "./session-sent-replies";
 import { deriveTurnOutcomes } from "./session-turn-outcomes";
 import { steerProvenanceForMessages } from "./steer-provenance-cache";
 import { createThreadStableValue } from "./thread-stable-value";
@@ -65,6 +67,7 @@ export { agentMessageSourcesById } from "./agent-message-equality";
 export { contextOf, itemOfRow, talkOfTurn } from "./agent-message-queries";
 export { parseTranscriptRowKey, transcriptRowKey } from "./agent-message-types";
 export type {
+  AgentMessageDerivedText,
   AgentMessageIndex,
   AgentMessageIndexOptions,
   AgentMessageItem,
@@ -89,60 +92,12 @@ export const EMPTY_AGENT_MESSAGE_INDEX: AgentMessageIndex = {
   hidden: new Set(),
   markOfItem: new Map(),
   itemByKey: new Map(),
+  textByRow: new Map(),
 };
 
 const stableIndex = createThreadStableValue<AgentMessageIndex>(sameAgentMessageIndex);
 
-interface ThreadProjectionSnapshot {
-  messages: readonly AgentMessageSourceMessage[];
-  startLoaded: boolean;
-  running: boolean;
-  tailFacts: MessageIndexFacts;
-  tailRows: readonly AgentMessageRow[];
-  index: AgentMessageIndex;
-}
-
-const lastProjectionByThread = new WeakMap<object, ThreadProjectionSnapshot>();
-
-function uniqueItemKey(baseKey: string, messageId: string, used: Set<string>): string {
-  if (!used.has(baseKey)) {
-    used.add(baseKey);
-    return baseKey;
-  }
-  let candidate = `${baseKey}:${messageId}`;
-  let suffix = 2;
-  while (used.has(candidate)) {
-    candidate = `${baseKey}:${messageId}:${suffix}`;
-    suffix += 1;
-  }
-  used.add(candidate);
-  return candidate;
-}
-
-function verbForMessage(inReplyTo: string | undefined, requestedReply: boolean): AgentMessageVerb {
-  if (inReplyTo) return "answers";
-  if (requestedReply) return "asks";
-  return "tells";
-}
-
-function answerPeers(records: readonly ReplyRecipient[]): AgentMessagePeer[] {
-  const seen = new Set<string>();
-  const peers: AgentMessagePeer[] = [];
-  for (const record of records) {
-    const key = replyRecipientKey(record);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    peers.push(peerFromRecipient(record));
-  }
-  return peers;
-}
-
-function lastOwnTextRowIndex(rows: readonly AgentMessageRow[]): number {
-  for (let index = rows.length - 1; index >= 0; index -= 1) {
-    if (rows[index]!.class === "own-text") return index;
-  }
-  return -1;
-}
+const lastProjectionByThread = new WeakMap<object, TailDeltaSnapshot>();
 
 /** Pure single-pass index over loaded transcript messages for marks and drawer sections. */
 export function agentMessageIndex(
@@ -162,24 +117,26 @@ export function agentMessageIndex(
   ) {
     const prevTail = prev.messages[prev.messages.length - 1]!;
     const nextTail = messages[messages.length - 1]!;
-    if (nextTail !== prevTail) {
-      const nextTailFacts = messageIndexFacts(nextTail);
-      const nextTailRows = options.rowsOf(nextTail);
-      if (
-        isPlainAssistantTailDelta(
-          prevTail,
-          nextTail,
-          prev.tailFacts,
-          nextTailFacts,
-          prev.tailRows,
-          nextTailRows
-        )
-      ) {
-        prev.messages = messages;
-        prev.tailFacts = nextTailFacts;
-        prev.tailRows = nextTailRows;
-        return prev.index;
-      }
+    if (nextTail === prevTail) {
+      prev.messages = messages;
+      return prev.index;
+    }
+    const nextTailFacts = messageIndexFacts(nextTail);
+    const nextTailRows = options.rowsOf(nextTail);
+    if (
+      canReuseAssistantTail(
+        prev,
+        messages,
+        options.startLoaded,
+        running,
+        nextTailFacts,
+        nextTailRows
+      )
+    ) {
+      prev.messages = messages;
+      prev.tailFacts = nextTailFacts;
+      prev.tailRows = nextTailRows;
+      return prev.index;
     }
   }
 
@@ -196,17 +153,23 @@ export function agentMessageIndex(
   const hidden = new Set<TranscriptRowKey>();
   const markOfItem = new Map<string, AgentMessageMark>();
   const itemByKey = new Map<string, AgentMessageItem>();
+  const textByRow = new Map<TranscriptRowKey, AgentMessageDerivedText>();
   const sections: { moment: AgentMessageMoment | null; items: AgentMessageItem[] }[] = [];
   let lastRows: readonly AgentMessageRow[] = [];
 
   let currentMark: { anchor: TranscriptRowKey; itemKeys: string[] } | null = null;
   let pendingMoment: AgentMessageMoment | null = null;
+  let pendingMomentText: AgentMessageDerivedText | null = null;
   let seenNonNeutralRow = false;
 
   const pushToSection = (item: AgentMessageItem) => {
     if (sections.length === 0 || pendingMoment !== null) {
+      if (pendingMoment?.writer === "agent" && pendingMomentText !== null) {
+        textByRow.set(pendingMoment.row, pendingMomentText);
+      }
       sections.push({ moment: pendingMoment, items: [item] });
       pendingMoment = null;
+      pendingMomentText = null;
     } else {
       sections.at(-1)!.items.push(item);
     }
@@ -225,22 +188,37 @@ export function agentMessageIndex(
     markOfItem.set(item.key, currentMark);
   };
 
+  const derivedTextForRow = (
+    facts: MessageIndexFacts,
+    row: Extract<AgentMessageRow, { class: "own-text" }> | null
+  ): AgentMessageDerivedText => {
+    const rowId = row?.rowId ?? null;
+    const text = row?.text ?? (rowId !== null ? (facts.textByRowId.get(rowId) ?? "") : "");
+    const timestampMs =
+      row?.timestampMs ??
+      (rowId !== null ? (facts.textTimestampByRowId.get(rowId) ?? null) : null) ??
+      facts.timestampMs;
+    return { text, timestampMs };
+  };
+
   const emitAnswer = (
     message: AgentMessageSourceMessage,
     messageIndex: number,
     facts: MessageIndexFacts,
-    rowId: string | null
+    row: Extract<AgentMessageRow, { class: "own-text" }> | null
   ) => {
+    const rowId = row?.rowId ?? null;
     const rowKey = transcriptRowKey(message.id, rowId);
     const key = uniqueItemKey(`answer:${message.id}`, message.id, usedKeys);
-    const textMs = rowId !== null ? (facts.textTimestampByRowId.get(rowId) ?? null) : null;
+    const derived = derivedTextForRow(facts, row);
+    textByRow.set(rowKey, derived);
     const item: AgentMessageItem = {
       key,
       source: "answer",
       direction: "out",
       verb: "answers",
       peers: answerPeers(facts.sentReplies),
-      timestampMs: textMs ?? facts.timestampMs,
+      timestampMs: derived.timestampMs,
       row: rowKey,
       answers: [],
       wait: null,
@@ -278,6 +256,7 @@ export function agentMessageIndex(
         seenNonNeutralRow = true;
         if (row.rowId === null && facts.operator) {
           pendingMoment = { row: rowKey, writer: "operator" };
+          pendingMomentText = null;
         }
         continue;
       }
@@ -286,9 +265,10 @@ export function agentMessageIndex(
         currentMark = null;
         seenNonNeutralRow = true;
         if (hasAnswer && rowIndex === answerRowIndex) {
-          emitAnswer(message, messageIndex, facts, row.rowId);
+          emitAnswer(message, messageIndex, facts, row);
         } else {
           pendingMoment = { row: rowKey, writer: "agent" };
+          pendingMomentText = derivedTextForRow(facts, row);
         }
         continue;
       }
@@ -469,6 +449,7 @@ export function agentMessageIndex(
     hidden,
     markOfItem,
     itemByKey,
+    textByRow,
   });
   lastProjectionByThread.set(firstMessage, {
     messages,

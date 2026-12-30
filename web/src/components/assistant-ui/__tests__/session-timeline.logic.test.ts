@@ -2868,6 +2868,7 @@ describe("transcript row heights", () => {
       ]),
       markOfItem: new Map(),
       itemByKey: new Map(),
+      textByRow: new Map(),
     };
 
     const messages = [hiddenUser, hiddenAssistant, anchorUser, anchorAssistant];
