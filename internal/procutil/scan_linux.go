@@ -68,8 +68,7 @@ func readLinuxProcesses(
 		}
 		p, err := readLinuxProcessStatByName(proc, name, pid, clock)
 		if err != nil {
-			// A vanished PID can still hide a fork in a group scan.
-			if pgid > 0 || !errors.Is(err, ErrProcessIdentityGone) {
+			if !canSkipLinuxStatError(pgid, err) {
 				complete = false
 			}
 			continue
@@ -101,6 +100,11 @@ func readLinuxProcesses(
 		rows = append(rows, p)
 	}
 	return rows, complete, ctx.Err()
+}
+
+// A vanished PID can still hide a fork in a group scan.
+func canSkipLinuxStatError(pgid int, err error) bool {
+	return pgid == 0 && errors.Is(err, ErrProcessIdentityGone)
 }
 
 type linuxClock struct {
