@@ -250,7 +250,7 @@ func DiffClassForRoot(root string) DiffClass {
 		"provider-adapters",
 		"provider_adapters",
 		"provider-usage",
-		"provider_usage":
+		"provider_proxy", "provider_usage":
 		return DiffClassLive
 	default:
 		return DiffClassRestartRequired
