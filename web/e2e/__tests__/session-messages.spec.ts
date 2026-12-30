@@ -10,6 +10,7 @@ import { sessionWindowSelectors } from "../fixtures/selectors";
 import {
   createNamedSession,
   createTempFixtureHandle,
+  drawerBubbleByBody,
   messagesDrawer,
   openNamedSession,
   prepareSessionMessageScene,
@@ -243,19 +244,24 @@ test("E2E-003: the sender sees its waiting question and then the reply in the me
 
   const drawer = messagesDrawer(sender.window);
   await expect(drawer).toBeVisible();
-  const sent = drawer.getByTestId("agent-message-bubble").filter({
-    hasText: "Is the retry budget per request or per job? Your answer comes back to me.",
-  });
+  const sent = drawerBubbleByBody(
+    drawer,
+    "out",
+    "Is the retry budget per request or per job? Your answer comes back to me."
+  );
+  await expect(sent).toHaveCount(1);
   await expect(sent).toBeVisible();
-  await expect(sent).toHaveAttribute("data-direction", "out");
   await expect(sent).toContainText(`${receiverTitle} has not answered yet`);
 
-  const reply = drawer
-    .getByTestId("agent-message-bubble")
-    .filter({ hasText: "Per job. The retry budget caps attempts across a job's requests." });
-  await expect(reply).toBeVisible({ timeout: 30_000 });
-  await expect(reply).toHaveAttribute("data-direction", "in");
+  const reply = drawerBubbleByBody(
+    drawer,
+    "in",
+    "Per job. The retry budget caps attempts across a job's requests."
+  );
+  await expect(reply).toHaveCount(1, { timeout: 30_000 });
+  await expect(reply).toBeVisible();
   await expect(reply).toContainText(receiverTitle);
+  await expect(sent).toHaveCount(1);
   await expect(sent).not.toContainText(`${receiverTitle} has not answered yet`);
   await expect(sender.window.getByTestId("session-reply-card")).toHaveCount(0);
   // The reply wake started a turn on the sender with the answer.
@@ -320,11 +326,13 @@ interface HeaderGeometry {
 /** Where a bubble's linked title ends relative to the header items after it and the bubble edge. */
 async function headerGeometry(bubble: Locator): Promise<HeaderGeometry> {
   return bubble.evaluate(element => {
-    const link = element.querySelector<HTMLElement>('[data-testid="session-message-party-link"]');
+    const header =
+      element.querySelector<HTMLElement>('[data-testid="agent-message-header"]') ?? element;
+    const link = header.querySelector<HTMLElement>('[data-testid="session-message-party-link"]');
     const text = link?.querySelector<HTMLElement>("span") ?? link;
     if (!link || !text) throw new Error("bubble has no linked party title");
     const trailing = [
-      ...element.querySelectorAll<HTMLElement>(
+      ...header.querySelectorAll<HTMLElement>(
         '[data-testid="session-message-chip"], [data-testid="session-sent-reply-state"], [data-testid="session-reply-outcome"], [data-testid="session-message-time"]'
       ),
     ].map(item => item.getBoundingClientRect());
@@ -422,13 +430,19 @@ test("E2E-004: a long session title ellipsizes in the messages drawer without co
   await sender.window.getByTestId("agent-message-count").first().click();
   const drawer = messagesDrawer(sender.window);
   await expect(drawer).toBeVisible();
-  const sent = drawer.getByTestId("agent-message-bubble").filter({
-    hasText: "Is the retry budget per request or per job? Your answer comes back to me.",
-  });
-  const reply = drawer
-    .getByTestId("agent-message-bubble")
-    .filter({ hasText: "Per job. The retry budget caps attempts across a job's requests." });
+  const sent = drawerBubbleByBody(
+    drawer,
+    "out",
+    "Is the retry budget per request or per job? Your answer comes back to me."
+  );
+  const reply = drawerBubbleByBody(
+    drawer,
+    "in",
+    "Per job. The retry budget caps attempts across a job's requests."
+  );
+  await expect(sent).toHaveCount(1);
   await expect(sent).toBeVisible();
+  await expect(reply).toHaveCount(1);
   await expect(reply).toBeVisible();
 
   // Invariant: the title shrinks first and clips with an ellipsis inside its column; the

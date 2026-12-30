@@ -1,6 +1,7 @@
 import type { ThreadMessage } from "@assistant-ui/react";
 import type { ReactNode } from "react";
 import { CLARIFY_EVENT_TYPE } from "@compozy/client-core";
+import { LocaleProvider } from "@compozy/i18n/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -9,7 +10,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider, UIProvider } from "@compozy/ui";
 
 import { createAgentMessageRows } from "@/components/assistant-ui/agent-message-rows";
+import { firstFindRange } from "@/components/assistant-ui/session-find-ranges";
 import { useAgentMessageIndex } from "@/components/assistant-ui/hooks/use-agent-message-index";
+import {
+  TimelineMessageIdContext,
+  agentMessagePartsOf,
+  assistantDataPartMarkRole,
+} from "@/components/assistant-ui/session-agent-message-parts";
+import { SessionSteerReceipt } from "@/components/assistant-ui/session-steer-receipt";
 import { SessionThread } from "@/components/assistant-ui/session-thread";
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
 import { computersListOptions } from "@/systems/computers";
@@ -24,12 +32,19 @@ import {
   type MessagesDrawerTarget,
 } from "@/systems/session/contexts/session-window-drawer-store";
 import {
+  parseTranscriptRowKey,
   type AgentMessageIndex,
   type AgentMessageItem,
   type AgentMessageMark as AgentMessageMarkModel,
   type AgentMessagePeer,
   type AgentMessageSection,
 } from "@/systems/session/lib/agent-message-types";
+import * as agentMessageContentModule from "@/systems/session/lib/agent-message-content";
+import {
+  indexMessagesById,
+  resolveAgentMessageContent,
+  resolveAgentMomentContent,
+} from "@/systems/session/lib/agent-message-content";
 import type { SessionPeerAddress } from "@/systems/session/lib/session-peer-computer";
 import { SubagentNavigationContext } from "@/systems/session/contexts/session-subagents-context-value";
 import {
@@ -37,7 +52,6 @@ import {
   agentMessageSourcesById,
   contextOf,
   itemOfRow,
-  parseTranscriptRowKey,
   talkOfTurn,
   transcriptRowKey,
   type AgentMessageSourceMessage,
@@ -48,6 +62,7 @@ import { sentReplies, sentReplyRecipients } from "@/systems/session/lib/session-
 import { toReadonlyThreadMessages } from "@/systems/session/lib/session-thread-repository";
 import { SessionTranscriptThreadProvider } from "@/systems/session/lib/session-transcript-thread-context";
 import { steerProvenanceForMessages } from "@/systems/session/lib/steer-provenance-cache";
+import { PROMPT_STEERED_MARKER } from "@/systems/session/lib/steer-marker";
 import { SteerProvenanceProvider } from "@/systems/session/lib/steer-provenance-context";
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 import type { SessionMessage } from "@/systems/session/types";
@@ -72,11 +87,13 @@ import {
 } from "@/systems/session/lib/session-message-replies";
 
 import { AgentMessageList } from "../../agent-messages/agent-message-list";
-import { AgentMessageMark } from "../../agent-messages/agent-message-mark";
+import { AgentMessageMark, AgentMessageMarkView } from "../../agent-messages/agent-message-mark";
+import { buildAgentMessageDrawerRows } from "../../agent-messages/agent-message-rows";
 import { SessionQueueEntryRow } from "../../session-queue-strip-row";
 import { SessionMessageCard } from "../session-message-card";
 import type { SessionMessageParty } from "../session-message-party";
 import { SessionReplyCard } from "../session-reply-card";
+import { resolveSessionReplyBody } from "../session-reply-outcome";
 import { SessionSentCard, type SessionSentCardProps } from "../session-sent-card";
 import { sessionPartyMark } from "../session-message-party";
 import { useSessionLabel } from "../use-session-label";
@@ -2455,9 +2472,9 @@ describe("agent message index", () => {
       });
       return agentMessageIndex(messages, {
         startLoaded: true,
-        rowsOf: message => {
+        rowsOf: (message, index) => {
           if (settledIds.has(message.id)) settledRowCalls += 1;
-          return inner(message);
+          return inner(message, index);
         },
       });
     };
@@ -2600,6 +2617,216 @@ describe("agent message index", () => {
     const ansUnwatched = itemOfRow(unwatched, transcriptRowKey("ans-unwatched", null))!;
     expect(ansUnwatched.answers).toEqual([askUnwatched.key]);
     expect(askUnwatched.wait).toBe("completed");
+  });
+
+  it("AM-14: Should veto synthetic clarify fallback for an operator turn with an intervening steer or an unloaded start", () => {
+    const operatorSteered: AgentMessageSourceMessage[] = [
+      operatorMsg("op-start", "Run the migration", 0, "turn-op-steered"),
+      {
+        id: "asst-op-1",
+        role: "assistant",
+        metadata: { custom: { turn_id: "turn-op-steered" } },
+        content: [{ type: "text", id: "t-1", text: "Working...", turnId: "turn-op-steered" }],
+      },
+      receivedMsg("steer-mid", { offsetMs: 100 }),
+      {
+        id: "asst-op-2",
+        role: "assistant",
+        metadata: { custom: { turn_id: "turn-op-steered" } },
+        content: [{ type: "text", id: "t-2", text: "Need a choice.", turnId: "turn-op-steered" }],
+      },
+      {
+        id: "clarify:req-steered",
+        role: "assistant",
+        metadata: { custom: { turn_id: "clarify:req-steered" } },
+        content: [
+          {
+            type: "data-compozy-event",
+            id: "cl-steered",
+            turnId: "clarify:req-steered",
+            data: { type: CLARIFY_EVENT_TYPE, request_id: "req-steered", status: "pending" },
+          },
+        ],
+      },
+    ];
+    const steeredIndex = buildIndex(operatorSteered, { startLoaded: true });
+    expect(talkOfTurn(steeredIndex, operatorSteered, "turn-op-steered")).toBeNull();
+    expect(talkOfTurn(steeredIndex, operatorSteered, "clarify:req-steered")).toBeNull();
+
+    // Unloaded start: loaded window begins at an assistant message before a steer and clarify.
+    const unloadedStart: AgentMessageSourceMessage[] = [
+      {
+        id: "asst-unloaded-1",
+        role: "assistant",
+        metadata: { custom: { turn_id: "turn-unloaded-start" } },
+        content: [
+          { type: "text", id: "t-u1", text: "Continuing...", turnId: "turn-unloaded-start" },
+        ],
+      },
+      receivedMsg("steer-unloaded", { offsetMs: 100 }),
+      {
+        id: "asst-unloaded-2",
+        role: "assistant",
+        metadata: { custom: { turn_id: "turn-unloaded-start" } },
+        content: [{ type: "text", id: "t-u2", text: "Checking...", turnId: "turn-unloaded-start" }],
+      },
+      {
+        id: "clarify:req-unloaded",
+        role: "assistant",
+        metadata: { custom: { turn_id: "clarify:req-unloaded" } },
+        content: [
+          {
+            type: "data-compozy-event",
+            id: "cl-unloaded",
+            turnId: "clarify:req-unloaded",
+            data: { type: CLARIFY_EVENT_TYPE, request_id: "req-unloaded", status: "pending" },
+          },
+        ],
+      },
+    ];
+    const unloadedIndex = buildIndex(unloadedStart, { startLoaded: false });
+    expect(talkOfTurn(unloadedIndex, unloadedStart, "turn-unloaded-start")).toBeNull();
+    expect(talkOfTurn(unloadedIndex, unloadedStart, "clarify:req-unloaded")).toBeNull();
+  });
+
+  it("AM-16: Should compute inferred context in one chronological pass with multi-peer transcript order", () => {
+    // Part 1: linear scaling on alternating one-way timestamped items from distinct peers.
+    let peerSessionIdReads = 0;
+    const countPeer = (sessionId: string): AgentMessagePeer => ({
+      get sessionId() {
+        peerSessionIdReads += 1;
+        return sessionId;
+      },
+      workspaceId: "ws_1",
+      agentName: "claude",
+      titleAtSend: sessionId,
+    });
+
+    const totalItems = 120;
+    const items: AgentMessageItem[] = [];
+    const itemByKey = new Map<string, AgentMessageItem>();
+    for (let i = 0; i < totalItems; i += 1) {
+      const direction = i % 2 === 0 ? "in" : "out";
+      const key = `item-${i}`;
+      const item: AgentMessageItem = {
+        key,
+        source: direction === "in" ? "received" : "sent",
+        direction,
+        verb: "tells",
+        peers: [countPeer(`${direction}-peer-${i}`)],
+        timestampMs: AT + i * 1_000,
+        row: transcriptRowKey(`m-${i}`, null),
+        answers: [],
+        wait: null,
+        interim: false,
+        held: false,
+        send: direction === "out" ? "sent" : null,
+        receipt: null,
+      };
+      items.push(item);
+      itemByKey.set(key, item);
+    }
+    const oneWayIndex: AgentMessageIndex = {
+      marks: [],
+      sections: [{ moment: null, items }],
+      markByAnchor: new Map(),
+      hidden: new Set(),
+      markOfItem: new Map(),
+      itemByKey,
+    };
+
+    const rows = buildAgentMessageDrawerRows(oneWayIndex, false);
+    expect(rows).toHaveLength(totalItems);
+    for (const row of rows) {
+      expect(row.kind === "item" ? row.quote : null).toBeNull();
+    }
+    // Linear one-pass reads each peer at most twice (lookup + record) plus samePeers continuation
+    // checks; quadratic scans would perform thousands of peer reads.
+    expect(peerSessionIdReads).toBeLessThanOrEqual(totalItems * 5);
+
+    // Part 2: multi-peer context picks the last opposite-direction candidate in transcript order,
+    // and respects a null timestamp on that latest candidate.
+    const peerA: AgentMessagePeer = {
+      sessionId: "sess-a",
+      workspaceId: "ws_1",
+      agentName: "claude",
+      titleAtSend: "Alpha",
+    };
+    const peerB: AgentMessagePeer = {
+      sessionId: "sess-b",
+      workspaceId: "ws_1",
+      agentName: "claude",
+      titleAtSend: "Beta",
+    };
+    const fromA: AgentMessageItem = {
+      key: "in-a",
+      source: "received",
+      direction: "in",
+      verb: "tells",
+      peers: [peerA],
+      timestampMs: AT,
+      row: transcriptRowKey("m-a", null),
+      answers: [],
+      wait: null,
+      interim: false,
+      held: false,
+      send: null,
+      receipt: null,
+    };
+    const fromB: AgentMessageItem = {
+      key: "in-b",
+      source: "received",
+      direction: "in",
+      verb: "tells",
+      peers: [peerB],
+      timestampMs: AT + 1_000,
+      row: transcriptRowKey("m-b", null),
+      answers: [],
+      wait: null,
+      interim: false,
+      held: false,
+      send: null,
+      receipt: null,
+    };
+    const outBoth: AgentMessageItem = {
+      key: "out-both",
+      source: "sent",
+      direction: "out",
+      verb: "tells",
+      peers: [peerA, peerB],
+      timestampMs: AT + 2_000,
+      row: transcriptRowKey("m-out", "session-message:c1"),
+      answers: [],
+      wait: null,
+      interim: false,
+      held: false,
+      send: "sent",
+      receipt: null,
+    };
+    const fromBNoTime: AgentMessageItem = {
+      ...fromB,
+      key: "in-b-null",
+      timestampMs: null,
+      row: transcriptRowKey("m-b-null", null),
+    };
+    const outAfterNull: AgentMessageItem = {
+      ...outBoth,
+      key: "out-after-null",
+      timestampMs: AT + 3_000,
+      row: transcriptRowKey("m-out-2", "session-message:c2"),
+    };
+    const multiItems = [fromA, fromB, outBoth, fromBNoTime, outAfterNull];
+    const multiIndex: AgentMessageIndex = {
+      marks: [],
+      sections: [{ moment: null, items: multiItems }],
+      markByAnchor: new Map(),
+      hidden: new Set(),
+      markOfItem: new Map(),
+      itemByKey: new Map(multiItems.map(item => [item.key, item])),
+    };
+
+    expect(contextOf(multiIndex, outBoth.key)).toBe(fromB);
+    expect(contextOf(multiIndex, outAfterNull.key)).toBeNull();
   });
 });
 
@@ -3200,6 +3427,276 @@ describe("agent message marks", () => {
       ).toBeInTheDocument()
     );
     failedAndDeleted.unmount();
+  });
+
+  it("AM-20 gives mark count buttons and pending faces distinct localized accessible names while keeping compact visible copy", async () => {
+    stubDetailReads({
+      [SENDER_ID]: sessionDetail(SENDER_ID, "Refactor billing", "claude"),
+      [target.sessionId]: sessionDetail(target.sessionId, "Billing reviewer", "codex"),
+    });
+    const drawer = sessionWindowDrawerLogic.createStore();
+    const billingItems = [
+      markItem("b-1", {
+        sessionId: SENDER_ID,
+        workspaceId: WS,
+        agentName: "claude",
+        titleAtSend: "Refactor billing",
+      }),
+      markItem("b-2", {
+        sessionId: SENDER_ID,
+        workspaceId: WS,
+        agentName: "claude",
+        titleAtSend: "Refactor billing",
+      }),
+    ];
+    const reviewerItems = [
+      markItem("r-1", {
+        sessionId: target.sessionId,
+        workspaceId: WS,
+        agentName: "codex",
+        titleAtSend: "Billing reviewer",
+      }),
+      markItem("r-2", {
+        sessionId: target.sessionId,
+        workspaceId: WS,
+        agentName: "codex",
+        titleAtSend: "Billing reviewer",
+      }),
+    ];
+    const markA: AgentMessageMarkModel = {
+      anchor: transcriptRowKey("b-1", null),
+      itemKeys: ["b-1", "b-2"],
+    };
+    const markB: AgentMessageMarkModel = {
+      anchor: transcriptRowKey("r-1", null),
+      itemKeys: ["r-1", "r-2"],
+    };
+    const allItems = [...billingItems, ...reviewerItems];
+    const twoMarkIndex: AgentMessageIndex = {
+      marks: [markA, markB],
+      sections: [{ moment: null, items: allItems }],
+      markByAnchor: new Map([
+        [markA.anchor, markA],
+        [markB.anchor, markB],
+      ]),
+      hidden: new Set([transcriptRowKey("b-2", null), transcriptRowKey("r-2", null)]),
+      markOfItem: new Map([
+        ["b-1", markA],
+        ["b-2", markA],
+        ["r-1", markB],
+        ["r-2", markB],
+      ]),
+      itemByKey: new Map(allItems.map(item => [item.key, item])),
+    };
+
+    const renderMarks = (locale: "en" | "pt-BR") => (
+      <LocaleProvider locale={locale}>
+        <TooltipProvider>
+          <SessionRuntimeRenderContext
+            value={{
+              durableMessageIds: new Set(),
+              expiredInteractions: new Map(),
+              resolvedInteractions: new Map(),
+              sessionId: primarySessionFixture.id,
+              workspaceId: WS,
+            }}
+          >
+            <AgentMessagesDrawerContext value={drawer}>
+              <AgentMessageIndexContext value={twoMarkIndex}>
+                <AgentMessageMark mark={markA} />
+                <AgentMessageMark mark={markB} />
+              </AgentMessageIndexContext>
+            </AgentMessagesDrawerContext>
+          </SessionRuntimeRenderContext>
+        </TooltipProvider>
+      </LocaleProvider>
+    );
+
+    const view = render(renderMarks("en"), { wrapper });
+    const enCountA = screen.getByRole("button", {
+      name: "Agent messages with Refactor billing, 2 messages",
+    });
+    const enCountB = screen.getByRole("button", {
+      name: "Agent messages with Billing reviewer, 2 messages",
+    });
+    expect(enCountA).toHaveTextContent("2 messages");
+    expect(enCountB).toHaveTextContent("2 messages");
+
+    view.rerender(renderMarks("pt-BR"));
+    const ptCountA = screen.getByRole("button", {
+      name: "Mensagens de agentes com Refactor billing, 2 mensagens",
+    });
+    const ptCountB = screen.getByRole("button", {
+      name: "Mensagens de agentes com Billing reviewer, 2 mensagens",
+    });
+    expect(ptCountA).toHaveTextContent("2 mensagens");
+    expect(ptCountB).toHaveTextContent("2 mensagens");
+    view.unmount();
+
+    // Multi-peer, overflow, failure count, and pending fallbacks in both locales.
+    const pendingParty: SessionMessageParty = {
+      sessionId: "sess-pending",
+      workspaceId: WS,
+      title: null,
+      agentName: "claude",
+      pending: true,
+    };
+    const renderViews = (locale: "en" | "pt-BR") => (
+      <LocaleProvider locale={locale}>
+        <TooltipProvider>
+          <AgentMessageMarkView
+            anchor="pending-one"
+            firstItemKey="p-1"
+            faces={[{ key: "p-1", party: pendingParty, count: 1, firstItemKey: "p-1" }]}
+            total={1}
+            open={false}
+            onToggle={vi.fn()}
+            onSelectFace={vi.fn()}
+          />
+          <AgentMessageMarkView
+            anchor="multi-fail"
+            firstItemKey="m-1"
+            faces={[
+              { key: "billing", party: sender, count: 2, firstItemKey: "m-1" },
+              { key: "reviewer", party: target, count: 2, firstItemKey: "m-2" },
+            ]}
+            total={6}
+            overflowCount={2}
+            failedCount={1}
+            open={false}
+            onToggle={vi.fn()}
+            onSelectFace={vi.fn()}
+          />
+        </TooltipProvider>
+      </LocaleProvider>
+    );
+
+    const extra = render(renderViews("en"), { wrapper });
+    expect(screen.getByRole("button", { name: "another session, 1 message" })).toHaveAttribute(
+      "aria-busy",
+      "true"
+    );
+    expect(
+      screen.getByRole("button", { name: "Agent messages with another session, 1 message" })
+    ).toHaveTextContent("1 message");
+    expect(
+      screen.getByRole("button", {
+        name: "Agent messages with Refactor billing, Billing reviewer, and 2 other sessions, 6 messages, 1 not sent",
+      })
+    ).toHaveTextContent("+2 · 6 messages·1 not sent");
+
+    extra.rerender(renderViews("pt-BR"));
+    expect(screen.getByRole("button", { name: "outra sessão, 1 mensagem" })).toHaveAttribute(
+      "aria-busy",
+      "true"
+    );
+    expect(
+      screen.getByRole("button", { name: "Mensagens de agentes com outra sessão, 1 mensagem" })
+    ).toHaveTextContent("1 mensagem");
+    expect(
+      screen.getByRole("button", {
+        name: "Mensagens de agentes com Refactor billing, Billing reviewer e mais 2 sessões, 6 mensagens, 1 não enviada",
+      })
+    ).toHaveTextContent("+2 · 6 mensagens·1 não enviada");
+    extra.unmount();
+  });
+
+  it("AM-23 ignores unsupported authored-id and steer-prefixed keys and matches only data:<partId>", () => {
+    stubDetailReads({ [SENDER_ID]: sessionDetail(SENDER_ID, "Refactor billing", "claude") });
+    const messageId = "asst-steer-collision";
+    const partId = "steer-part-1";
+    const authoredMessageId = "row-collide";
+    const markerData = {
+      type: "transcript_marker.created",
+      turn_id: messageId,
+      timestamp: new Date(AT).toISOString(),
+      marker: {
+        kind: PROMPT_STEERED_MARKER,
+        summary: "Steered into live turn.",
+        occurred_at: new Date(AT).toISOString(),
+        evidence: {
+          message_id: authoredMessageId,
+          authored_text: "Check retry budget before merging",
+          steer_delivery: "pending_injection",
+          origin: {
+            kind: "session",
+            session_id: SENDER_ID,
+            workspace_id: WS,
+            agent_name: "claude",
+            title_at_send: "Refactor billing",
+            hop: 1,
+            notify_on_complete: false,
+          },
+        },
+      },
+    };
+    const steerPart = {
+      id: partId,
+      type: "data-compozy-event",
+      timestamp: new Date(AT).toISOString(),
+      data: markerData,
+    };
+    const assistantMsg = {
+      id: messageId,
+      role: "assistant",
+      content: [steerPart],
+    };
+    const provenance = steerProvenanceForMessages([assistantMsg], "en");
+    const unsupportedOnlyIndex: AgentMessageIndex = {
+      marks: [],
+      sections: [],
+      markByAnchor: new Map(),
+      hidden: new Set([
+        transcriptRowKey(messageId, authoredMessageId),
+        transcriptRowKey(messageId, `steer:${authoredMessageId}`),
+      ]),
+      markOfItem: new Map(),
+      itemByKey: new Map(),
+    };
+
+    const unsupportedParts = agentMessagePartsOf(assistantMsg, provenance, unsupportedOnlyIndex);
+    expect(unsupportedParts.hiddenParts.size).toBe(0);
+    expect(unsupportedParts.anchorParts.size).toBe(0);
+    expect(
+      assistantDataPartMarkRole(
+        { kind: "data", id: partId, name: "data-compozy-event", data: markerData },
+        messageId,
+        unsupportedOnlyIndex
+      )
+    ).toBeNull();
+
+    const drawer = sessionWindowDrawerLogic.createStore();
+    const renderReceipt = provenance.renderFor(markerData);
+    expect(renderReceipt?.kind).toBe("receipt");
+    if (renderReceipt?.kind === "receipt") {
+      const view = render(
+        <TimelineMessageIdContext value={messageId}>
+          <AgentMessagesDrawerContext value={drawer}>
+            <AgentMessageIndexContext value={unsupportedOnlyIndex}>
+              <SessionSteerReceipt provenance={renderReceipt.provenance} />
+            </AgentMessageIndexContext>
+          </AgentMessagesDrawerContext>
+        </TimelineMessageIdContext>,
+        { wrapper }
+      );
+      expect(screen.getByText("Check retry budget before merging")).toBeInTheDocument();
+      view.unmount();
+    }
+
+    const realKeyIndex: AgentMessageIndex = {
+      ...unsupportedOnlyIndex,
+      hidden: new Set([transcriptRowKey(messageId, `data:${partId}`)]),
+    };
+    expect(
+      agentMessagePartsOf(assistantMsg, provenance, realKeyIndex).hiddenParts.has(steerPart)
+    ).toBe(true);
+    expect(
+      assistantDataPartMarkRole(
+        { kind: "data", id: partId, name: "data-compozy-event", data: markerData },
+        messageId,
+        realKeyIndex
+      )
+    ).toBe("hidden");
   });
 });
 
@@ -4643,6 +5140,729 @@ describe("agent messages list", () => {
     expect(
       screen.getByText("The message may not have been delivered; check the target session.")
     ).toBeVisible();
+  });
+
+  it("AM-01: resolves each steer receipt text, delivery and timestamp by receipt identity without sender fallback", () => {
+    const t1 = AT + 60_000;
+    const t2 = AT + 120_000;
+    const t3 = AT + 180_000;
+    const makeSteerPart = (
+      id: string,
+      kind: "transcript_marker.prompt_steered" | "transcript_marker.prompt_superseded",
+      messageId: string,
+      authoredText: string,
+      occurredAt: number
+    ) => ({
+      type: "data-compozy-event",
+      id,
+      timestamp: new Date(occurredAt).toISOString(),
+      data: {
+        type: "transcript_marker",
+        marker: {
+          kind,
+          occurred_at: new Date(occurredAt).toISOString(),
+          evidence: {
+            message_id: messageId,
+            authored_text: authoredText,
+            origin_kind: "session",
+            origin_session_id: peerBilling.sessionId,
+            origin_workspace_id: WS,
+            origin_agent_name: peerBilling.agentName,
+            origin_title_at_send: peerBilling.titleAtSend,
+          },
+        },
+      },
+    });
+
+    const clusteredMsg = makeThreadMessage("m-steer-cluster", "assistant", [
+      makeSteerPart(
+        "p-steer-1",
+        "transcript_marker.prompt_steered",
+        "sm-1",
+        "First steer guidance",
+        t1
+      ),
+      makeSteerPart(
+        "p-steer-2",
+        "transcript_marker.prompt_superseded",
+        "sm-2",
+        "Second steer guidance",
+        t2
+      ),
+    ]);
+    const separateMsg = makeThreadMessage("m-steer-separate", "assistant", [
+      makeSteerPart(
+        "p-steer-3",
+        "transcript_marker.prompt_steered",
+        "sm-3",
+        "Third steer in later row",
+        t3
+      ),
+    ]);
+    const messages = [clusteredMsg, separateMsg];
+    const messagesById = indexMessagesById(messages);
+    const replyIndex = sessionMessageReplyIndex(messages);
+    const provenance = steerProvenanceForMessages(messages, "en");
+
+    const item1 = makeDrawerItem({
+      key: "steer-1",
+      source: "steer",
+      direction: "in",
+      verb: "tells",
+      peers: [peerBilling],
+      timestampMs: t1,
+      row: transcriptRowKey(clusteredMsg.id, "data:p-steer-1"),
+      receipt: { messageId: "sm-1", partId: "p-steer-1" },
+    });
+    const item2 = makeDrawerItem({
+      key: "steer-2",
+      source: "steer",
+      direction: "in",
+      verb: "tells",
+      peers: [peerBilling],
+      timestampMs: t1,
+      row: transcriptRowKey(clusteredMsg.id, "data:p-steer-1"),
+      receipt: { messageId: "sm-2", partId: "p-steer-2" },
+    });
+    const item3 = makeDrawerItem({
+      key: "steer-3",
+      source: "steer",
+      direction: "in",
+      verb: "tells",
+      peers: [peerBilling],
+      timestampMs: t3,
+      row: transcriptRowKey(separateMsg.id, "data:p-steer-3"),
+      receipt: { messageId: "sm-3", partId: "p-steer-3" },
+    });
+    const missingItem = makeDrawerItem({
+      key: "steer-missing",
+      source: "steer",
+      direction: "in",
+      verb: "tells",
+      peers: [peerBilling],
+      timestampMs: null,
+      row: transcriptRowKey(separateMsg.id, "data:p-missing"),
+      receipt: { messageId: "sm-missing", partId: "p-missing" },
+    });
+
+    const content1 = resolveAgentMessageContent(item1, messagesById, replyIndex, provenance);
+    const content2 = resolveAgentMessageContent(item2, messagesById, replyIndex, provenance);
+    const content3 = resolveAgentMessageContent(item3, messagesById, replyIndex, provenance);
+    const contentMissing = resolveAgentMessageContent(
+      missingItem,
+      messagesById,
+      replyIndex,
+      provenance
+    );
+
+    expect(content1.text).toBe("First steer guidance");
+    expect(content1.delivery).toBe("steered");
+    expect(content2.text).toBe("Second steer guidance");
+    expect(content2.delivery).toBe("superseded");
+    expect((content2 as { timestampMs?: number | null }).timestampMs).toBe(t2);
+    expect(content3.text).toBe("Third steer in later row");
+    expect(content3.delivery).toBe("steered");
+    expect(contentMissing.text).toBe("");
+  });
+
+  it("AM-03: resolves exact derived assistant text row and timestamp across tool boundary, invisible events and nested subagent text", () => {
+    const t1 = AT + 60_000;
+    const t2 = AT + 120_000;
+    const t3 = AT + 180_000;
+    const t4 = AT + 240_000;
+    const assistantMsg = makeThreadMessage("m-asst-multi", "assistant", [
+      {
+        type: "text",
+        id: "t-progress",
+        text: "Checking billing first...",
+        timestamp: new Date(t1).toISOString(),
+      },
+      {
+        type: "data-compozy-subagent",
+        id: "d-sub-1",
+        data: { subagent_id: "sub-1", tool_call_id: "task-1", origin: "provider_native" },
+      },
+      {
+        type: "text",
+        id: "t-nested",
+        parentToolCallId: "task-1",
+        text: "Nested subagent draft",
+        timestamp: new Date(t2).toISOString(),
+      },
+      {
+        type: "tool-call",
+        toolCallId: "tool-1",
+        toolName: "read_file",
+        args: { path: "billing.go" },
+      },
+      {
+        type: "text",
+        id: "t-ans-a",
+        text: "Final answer: ",
+        timestamp: new Date(t3).toISOString(),
+      },
+      {
+        type: "data-compozy-event",
+        id: "ev-tick",
+        data: { type: "runtime_progress" },
+      },
+      {
+        type: "text",
+        id: "t-ans-b",
+        text: "budget split is 3/2.",
+        timestamp: new Date(t4).toISOString(),
+      },
+    ]);
+    const messages = [assistantMsg];
+    const messagesById = indexMessagesById(messages);
+    const replyIndex = sessionMessageReplyIndex(messages);
+    const provenance = steerProvenanceForMessages(messages, "en");
+
+    const answerItem = makeDrawerItem({
+      key: "ans-final",
+      source: "answer",
+      direction: "out",
+      verb: "answers",
+      peers: [peerBilling],
+      timestampMs: t4,
+      row: transcriptRowKey(assistantMsg.id, "text:t-ans-a"),
+    });
+    const answerContent = resolveAgentMessageContent(
+      answerItem,
+      messagesById,
+      replyIndex,
+      provenance
+    );
+    expect(answerContent.text).toBe("Final answer: budget split is 3/2.");
+    expect(answerContent.text).not.toContain("Checking billing first");
+    expect(answerContent.text).not.toContain("Nested subagent draft");
+
+    const missingRowItem = makeDrawerItem({
+      key: "ans-missing",
+      source: "answer",
+      direction: "out",
+      verb: "answers",
+      peers: [peerBilling],
+      timestampMs: t4,
+      row: transcriptRowKey(assistantMsg.id, "text:nonexistent"),
+    });
+    expect(
+      resolveAgentMessageContent(missingRowItem, messagesById, replyIndex, provenance).text
+    ).toBe("");
+
+    const moment1 = resolveAgentMomentContent(
+      { row: transcriptRowKey(assistantMsg.id, "text:t-progress"), writer: "agent" },
+      messagesById
+    );
+    const moment2 = resolveAgentMomentContent(
+      { row: transcriptRowKey(assistantMsg.id, "text:t-ans-a"), writer: "agent" },
+      messagesById
+    );
+    expect(moment1).toEqual({ text: "Checking billing first...", timestampMs: t1 });
+    expect(moment2).toEqual({ text: "Final answer: budget split is 3/2.", timestampMs: t4 });
+  });
+
+  it("AM-06: failed send renders error alongside clearly labeled unsent attempted body findable by search", () => {
+    const failedSendMsg = makeThreadMessage("m-failed-body", "assistant", [
+      {
+        type: "tool-call",
+        toolCallId: "call-failed-body",
+        toolName: "compozy__session_prompt",
+        args: { message: "Retry budget split needs canary approval." },
+        isError: true,
+        result: { error: { message: "Target session is closed." } },
+      },
+      {
+        type: "data-compozy-session-message",
+        data: {
+          tool_call_id: "call-failed-body",
+          target_session_id: peerBilling.sessionId,
+          target_workspace_id: WS,
+          state: "error",
+        },
+      },
+    ]);
+    const index = makeDrawerIndex([
+      {
+        moment: null,
+        items: [
+          makeDrawerItem({
+            key: "failed-body",
+            source: "sent",
+            direction: "out",
+            verb: "tells",
+            peers: [peerBilling],
+            timestampMs: AT,
+            row: transcriptRowKey(failedSendMsg.id, "session-message:call-failed-body"),
+            send: "failed",
+          }),
+        ],
+      },
+    ]);
+
+    render(
+      <AgentMessageList
+        index={index}
+        messages={[failedSendMsg]}
+        agentName="general"
+        target={{ itemKey: "failed-body", ring: false, needles: ["canary"] }}
+        older={idleOlder}
+        onTarget={vi.fn()}
+        onView={vi.fn()}
+      />,
+      { wrapper }
+    );
+
+    expect(screen.getByText("Could not send")).toBeVisible();
+    expect(screen.getByTestId("agent-message-error")).toHaveTextContent(
+      "Target session is closed."
+    );
+    const unsent = screen.getByTestId("agent-message-unsent-body");
+    expect(unsent).toHaveTextContent("Message not sent");
+    expect(unsent).toHaveTextContent("Retry budget split needs canary approval.");
+
+    const bubble = screen.getByTestId("agent-message-bubble");
+    const matchRange = firstFindRange(bubble, ["canary"]);
+    expect(matchRange).not.toBeNull();
+    expect(matchRange?.toString()).toBe("canary");
+  });
+
+  it("AM-09: ignores programmatic target positioning scroll events and reports onView only on reader scrolls", () => {
+    const messages = Array.from({ length: 15 }, (_, idx) =>
+      makeThreadMessage(`m-am09-${idx}`, "user", [{ type: "text", text: `Entry ${idx}` }])
+    );
+    const items = messages.map((msg, idx) =>
+      makeDrawerItem({
+        key: `am09-${idx}`,
+        source: "received",
+        direction: "in",
+        verb: "tells",
+        peers: [peerBilling],
+        timestampMs: AT + idx * 5 * 60_000,
+        row: transcriptRowKey(msg.id, null),
+      })
+    );
+    const index = makeDrawerIndex([{ moment: null, items }]);
+    const onView = vi.fn();
+
+    const { rerender } = render(
+      <AgentMessageList
+        index={index}
+        messages={messages}
+        agentName="general"
+        target={{ itemKey: "am09-2", ring: false }}
+        older={idleOlder}
+        onTarget={vi.fn()}
+        onView={onView}
+      />,
+      { wrapper }
+    );
+
+    const viewport = screen.getByTestId("agent-message-list");
+    Object.defineProperty(viewport, "clientHeight", { configurable: true, value: 640 });
+    Object.defineProperty(viewport, "scrollHeight", { configurable: true, value: 1800 });
+
+    // Programmatic scroll event at target landing must not override visible mark.
+    fireEvent.scroll(viewport);
+    expect(onView).not.toHaveBeenCalled();
+
+    // Jumping to the final face and receiving the programmatic scroll event must not call onView.
+    rerender(
+      <AgentMessageList
+        index={index}
+        messages={messages}
+        agentName="general"
+        target={{ itemKey: "am09-14", ring: true }}
+        older={idleOlder}
+        onTarget={vi.fn()}
+        onView={onView}
+      />
+    );
+    fireEvent.scroll(viewport);
+    expect(onView).not.toHaveBeenCalled();
+
+    // A genuine reader scroll away from the landing offset reports the middle bubble.
+    viewport.scrollTop = 700;
+    fireEvent.scroll(viewport);
+    expect(onView).toHaveBeenCalled();
+  });
+
+  it("AM-11: temporarily reveals clamped body for active find target and scrolls matched range into view", async () => {
+    const longMsg = makeThreadMessage("m-am11-long", "user", [
+      { type: "text", text: `${"Long paragraph line.\n".repeat(40)}Found needle-at-bottom here.` },
+    ]);
+    const index = makeDrawerIndex([
+      {
+        moment: null,
+        items: [
+          makeDrawerItem({
+            key: "am11-long",
+            source: "received",
+            direction: "in",
+            verb: "tells",
+            peers: [peerBilling],
+            timestampMs: AT,
+            row: transcriptRowKey(longMsg.id, null),
+          }),
+        ],
+      },
+    ]);
+
+    const scrollHeightDescriptor = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      "scrollHeight"
+    );
+    const rangeRectSpy = vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue({
+      top: 900,
+      bottom: 920,
+      left: 0,
+      right: 100,
+      width: 100,
+      height: 20,
+      x: 0,
+      y: 900,
+      toJSON: () => ({}),
+    });
+
+    try {
+      Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
+        configurable: true,
+        get() {
+          return (this as HTMLElement).dataset?.testid === "agent-message-body" ? 600 : 1200;
+        },
+      });
+
+      const { rerender } = render(
+        <AgentMessageList
+          index={index}
+          messages={[longMsg]}
+          agentName="general"
+          target={{ itemKey: "am11-long", ring: false }}
+          older={idleOlder}
+          onTarget={vi.fn()}
+          onView={vi.fn()}
+        />,
+        { wrapper }
+      );
+
+      const viewport = screen.getByTestId("agent-message-list");
+      vi.spyOn(viewport, "getBoundingClientRect").mockReturnValue({
+        top: 0,
+        bottom: 500,
+        left: 0,
+        right: 540,
+        width: 540,
+        height: 500,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      });
+      Object.defineProperty(viewport, "clientHeight", { configurable: true, value: 500 });
+
+      expect(screen.getByTestId("agent-message-body")).toHaveAttribute("data-clamped", "true");
+
+      // Active find match lifts clamp temporarily and scrolls to the matched range.
+      rerender(
+        <AgentMessageList
+          index={index}
+          messages={[longMsg]}
+          agentName="general"
+          target={{ itemKey: "am11-long", ring: true, needles: ["needle-at-bottom"] }}
+          older={idleOlder}
+          onTarget={vi.fn()}
+          onView={vi.fn()}
+        />
+      );
+
+      expect(screen.getByTestId("agent-message-body")).not.toHaveAttribute("data-clamped");
+      await waitFor(() => expect(viewport.scrollTop).toBeGreaterThan(0));
+
+      // Clearing needles restores the clamp.
+      rerender(
+        <AgentMessageList
+          index={index}
+          messages={[longMsg]}
+          agentName="general"
+          target={{ itemKey: "am11-long", ring: false }}
+          older={idleOlder}
+          onTarget={vi.fn()}
+          onView={vi.fn()}
+        />
+      );
+      expect(screen.getByTestId("agent-message-body")).toHaveAttribute("data-clamped", "true");
+    } finally {
+      rangeRectSpy.mockRestore();
+      if (scrollHeightDescriptor) {
+        Object.defineProperty(HTMLElement.prototype, "scrollHeight", scrollHeightDescriptor);
+      } else {
+        Reflect.deleteProperty(HTMLElement.prototype, "scrollHeight");
+      }
+    }
+  });
+
+  it("AM-12: preserves visible bubble pixel offset on transcript-initiated older load and prepend larger than overscan", async () => {
+    const ROW_H = 112;
+    const makeBatch = (startIdx: number, endIdx: number) => {
+      const messages = Array.from({ length: endIdx - startIdx }, (_, offset) => {
+        const idx = startIdx + offset;
+        return makeThreadMessage(`m-am12-${idx}`, "user", [
+          { type: "text", text: `History message ${idx}` },
+        ]);
+      });
+      const items = messages.map((msg, offset) => {
+        const idx = startIdx + offset;
+        return makeDrawerItem({
+          key: `am12-${idx}`,
+          source: "received",
+          direction: "in",
+          verb: "tells",
+          peers: [peerBilling],
+          timestampMs: AT + idx * 5 * 60_000,
+          row: transcriptRowKey(msg.id, null),
+        });
+      });
+      return { messages, index: makeDrawerIndex([{ moment: null, items }]) };
+    };
+
+    const initial = makeBatch(20, 32);
+    const stableTarget: MessagesDrawerTarget = { itemKey: "am12-20", ring: false };
+    const origRect = HTMLElement.prototype.getBoundingClientRect;
+    let viewportEl: HTMLElement | null = null;
+
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: HTMLElement
+    ) {
+      if (this === viewportEl) {
+        return {
+          top: 0,
+          bottom: 640,
+          left: 0,
+          right: 540,
+          width: 540,
+          height: 640,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        };
+      }
+      if (this.dataset?.testid === "agent-message-bubble") {
+        const wrapperRow = this.parentElement;
+        const rowIndex = Number(wrapperRow?.dataset?.index ?? "0");
+        const top = rowIndex * ROW_H - (viewportEl?.scrollTop ?? 0);
+        return {
+          top,
+          bottom: top + ROW_H,
+          left: 0,
+          right: 540,
+          width: 540,
+          height: ROW_H,
+          x: 0,
+          y: top,
+          toJSON: () => ({}),
+        };
+      }
+      return origRect.call(this);
+    });
+
+    try {
+      const { rerender } = render(
+        <AgentMessageList
+          index={initial.index}
+          messages={initial.messages}
+          agentName="general"
+          target={stableTarget}
+          older={idleOlder}
+          onTarget={vi.fn()}
+          onView={vi.fn()}
+        />,
+        { wrapper }
+      );
+
+      viewportEl = screen.getByTestId("agent-message-list");
+      Object.defineProperty(viewportEl, "clientHeight", { configurable: true, value: 640 });
+      Object.defineProperty(viewportEl, "scrollHeight", { configurable: true, value: 12 * ROW_H });
+
+      // Reader scrolls so am12-24 (row 4, y=448) sits at offsetTop = 48 px (scrollTop = 400).
+      viewportEl.scrollTop = 400;
+      fireEvent.scroll(viewportEl);
+      const beforeBubble = viewportEl.querySelector<HTMLElement>('[data-item-key="am12-24"]')!;
+      expect(beforeBubble).not.toBeNull();
+      const expectedOffset = beforeBubble.getBoundingClientRect().top;
+      expect(expectedOffset).toBe(48);
+
+      // Transcript loads 20 older messages (> overscan=6) without clicking the drawer button.
+      const prepended = makeBatch(0, 32);
+      Object.defineProperty(viewportEl, "scrollHeight", { configurable: true, value: 32 * ROW_H });
+      rerender(
+        <AgentMessageList
+          index={prepended.index}
+          messages={prepended.messages}
+          agentName="general"
+          target={stableTarget}
+          older={idleOlder}
+          onTarget={vi.fn()}
+          onView={vi.fn()}
+        />
+      );
+
+      await waitFor(() => {
+        const afterBubble = viewportEl?.querySelector<HTMLElement>('[data-item-key="am12-24"]');
+        expect(afterBubble).not.toBeNull();
+        expect(
+          Math.abs(afterBubble!.getBoundingClientRect().top - expectedOffset)
+        ).toBeLessThanOrEqual(1);
+      });
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("AM-13: follows the first append that transitions a short list to overflow without any prior scroll event", () => {
+    const buildState = (count: number) => {
+      const messages = Array.from({ length: count }, (_, idx) =>
+        makeThreadMessage(`m-am13-${idx}`, "user", [{ type: "text", text: `Short ${idx}` }])
+      );
+      const items = messages.map((msg, idx) =>
+        makeDrawerItem({
+          key: `am13-${idx}`,
+          source: "received",
+          direction: "in",
+          verb: "tells",
+          peers: [peerBilling],
+          timestampMs: AT + idx * 5 * 60_000,
+          row: transcriptRowKey(msg.id, null),
+        })
+      );
+      return { messages, index: makeDrawerIndex([{ moment: null, items }]) };
+    };
+
+    const initial = buildState(2);
+    const stableTarget: MessagesDrawerTarget = { itemKey: "am13-0", ring: false };
+    const { rerender } = render(
+      <AgentMessageList
+        index={initial.index}
+        messages={initial.messages}
+        agentName="general"
+        target={stableTarget}
+        older={idleOlder}
+        onTarget={vi.fn()}
+        onView={vi.fn()}
+      />,
+      { wrapper }
+    );
+
+    const viewport = screen.getByTestId("agent-message-list");
+    Object.defineProperty(viewport, "clientHeight", { configurable: true, value: 500 });
+    Object.defineProperty(viewport, "scrollHeight", { configurable: true, value: 224 });
+
+    // No scroll event occurs. One append makes the list exceed the viewport by 100 px.
+    const afterOverflow = buildState(3);
+    Object.defineProperty(viewport, "scrollHeight", { configurable: true, value: 600 });
+    rerender(
+      <AgentMessageList
+        index={afterOverflow.index}
+        messages={afterOverflow.messages}
+        agentName="general"
+        target={stableTarget}
+        older={idleOlder}
+        onTarget={vi.fn()}
+        onView={vi.fn()}
+      />
+    );
+
+    expect(viewport.scrollTop).toBeGreaterThanOrEqual(100);
+  });
+
+  it("AM-15: does not re-render AgentMessageList when unrelated live prose deltas leave index and sourcesById unchanged", () => {
+    const msg = makeThreadMessage("m-am15-1", "user", [{ type: "text", text: "Pinned message" }]);
+    const index = makeDrawerIndex([
+      {
+        moment: null,
+        items: [
+          makeDrawerItem({
+            key: "am15-1",
+            source: "received",
+            direction: "in",
+            verb: "tells",
+            peers: [peerBilling],
+            timestampMs: AT,
+            row: transcriptRowKey(msg.id, null),
+          }),
+        ],
+      },
+    ]);
+    const sourcesById: ReadonlyMap<string, AgentMessageSourceMessage> = new Map([[msg.id, msg]]);
+    const stableTarget: MessagesDrawerTarget = { itemKey: "am15-1", ring: false };
+    const stableOnTarget = vi.fn();
+    const stableOnView = vi.fn();
+    const resolveSpy = vi.spyOn(agentMessageContentModule, "resolveAgentMessageContent");
+
+    function Host({ proseDelta }: { proseDelta: number }) {
+      return (
+        <div data-prose-delta={proseDelta}>
+          <AgentMessageList
+            index={index}
+            sourcesById={sourcesById}
+            agentName="general"
+            target={stableTarget}
+            older={idleOlder}
+            onTarget={stableOnTarget}
+            onView={stableOnView}
+          />
+        </div>
+      );
+    }
+
+    try {
+      const { rerender } = render(<Host proseDelta={0} />, { wrapper });
+      expect(screen.getByText("Pinned message")).toBeVisible();
+      const initialCalls = resolveSpy.mock.calls.length;
+      expect(initialCalls).toBeGreaterThan(0);
+
+      for (let delta = 1; delta <= 5; delta += 1) {
+        rerender(<Host proseDelta={delta} />);
+      }
+
+      expect(resolveSpy.mock.calls.length).toBe(initialCalls);
+    } finally {
+      resolveSpy.mockRestore();
+    }
+  });
+
+  it("AM-23: parses transcript row keys from agent-message-types and shares resolveSessionReplyBody", () => {
+    const row = transcriptRowKey("msg-1", "text:part-1");
+    expect(parseTranscriptRowKey(row)).toEqual({ messageId: "msg-1", rowId: "text:part-1" });
+    expect(parseTranscriptRowKey(transcriptRowKey("msg-2", null))).toEqual({
+      messageId: "msg-2",
+      rowId: null,
+    });
+    expect(parseTranscriptRowKey("not-json" as ReturnType<typeof transcriptRowKey>)).toBeNull();
+    expect(parseTranscriptRowKey('["only-one"]' as ReturnType<typeof transcriptRowKey>)).toBeNull();
+
+    expect(resolveSessionReplyBody("completed", "Done.", "en")).toEqual({
+      kind: "answer",
+      text: "Done.",
+    });
+    expect(resolveSessionReplyBody("completed", "  ", "en")).toEqual({
+      kind: "fixed",
+      text: "No reply text.",
+    });
+    expect(resolveSessionReplyBody("dropped", "ignored", "en")).toEqual({
+      kind: "fixed",
+      text: "The message was removed from the queue before it ran.",
+    });
+    expect(resolveSessionReplyBody("expired", "", "pt-BR")).toEqual({
+      kind: "fixed",
+      text: "Nenhuma resposta chegou a tempo. A mensagem pode estar pendente. Confira a sessão de destino.",
+    });
+    expect(resolveSessionReplyBody("unknown", "Custom unknown note", "en")).toEqual({
+      kind: "fixed",
+      text: "Custom unknown note",
+    });
+    expect(resolveSessionReplyBody("unknown", "", "en")).toEqual({
+      kind: "fixed",
+      text: "The message may not have been delivered; check the target session.",
+    });
   });
 });
 

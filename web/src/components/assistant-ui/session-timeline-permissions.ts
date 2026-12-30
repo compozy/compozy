@@ -199,15 +199,15 @@ export function attachApprovals(rows: SessionRow[], partition: PermissionPartiti
 function rowContainsAnyPart(row: SessionRow, targets: ReadonlySet<SessionTimelinePart>): boolean {
   switch (row.kind) {
     case "work":
+    case "live-tool":
       return row.entries.some(entry => targets.has(entry));
     case "text":
+    case "reasoning":
     case "data":
     case "subagents":
       return row.parts.some(part => targets.has(part));
-    case "reasoning":
     case "session-message":
     case "component":
-    case "live-tool":
       return targets.has(row.part);
     case "working":
     case "turn-fold":

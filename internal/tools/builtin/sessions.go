@@ -169,8 +169,9 @@ func sessionPromptDescriptor() toolspkg.Descriptor {
 			"pair has a rate budget (message_rate_limited when exceeded). Set notify_on_complete to wake when "+
 			"the turn that consumes your message settles. If the wake says it is interim, the reply watch "+
 			"stays outstanding and a follow-up wakes you when the target settles. Use monitor_create with "+
-			"kind=session as well when you need an independent lifecycle or timeout wake. To answer a message "+
-			"you received, pass its message id as in_reply_to. notify_on_complete "+
+			"kind=session as well when you need an independent lifecycle or timeout wake. "+
+			"For in_reply_to, use the message ID from the sender header. "+missingReplyIDInstruction+
+			"notify_on_complete "+
 			"and in_reply_to require an agent session; operator-scoped calls are refused with invalid_request. "+
 			"Outside an instance lineage, a stopped session restarts only when mode is omitted; "+
 			"explicit queue, steer, or interrupt returns session_not_promptable. "+
@@ -335,6 +336,8 @@ const sessionListInputSchema = `{
 	"additionalProperties":false
 }`
 
+const missingReplyIDInstruction = "If the header has no message ID, omit in_reply_to. "
+
 const sessionPromptInputSchema = `{
 	"type":"object",
 	"required":["message_id","idempotency_key"],
@@ -368,8 +371,7 @@ const sessionPromptInputSchema = `{
 	`A newer accepted watched message to the same session replaces the pending follow-up. ` +
 	`Use compozy__monitor_create with kind=session for an independent lifecycle or timeout wake."},
 		"in_reply_to":{"type":"string","minLength":1,"maxLength":200,"pattern":"^\\S+$",
- "description":"Message id this message answers (shown on the received message). ` +
-	`The header of each received message gives this id. ` +
+ "description":"Use the message ID from the header of the message you answer. ` + missingReplyIDInstruction +
 	`A reply keeps the hop instead of adding one. It never releases the sender's reply watch: ` +
 	`any automatic reply and follow-up still use the reply watch. Requires an agent session."},
 		"supersede":{"type":"boolean","default":false,

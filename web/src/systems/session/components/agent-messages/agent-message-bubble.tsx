@@ -72,6 +72,8 @@ export interface AgentMessageBubbleProps {
   continues: boolean;
   /** Active ring target (face click, quote press, find jump, "See the talk"). */
   rung: boolean;
+  /** Temporarily lifts the body clamp so an active Find match below 176 px stays visible. */
+  revealForFind?: boolean;
   onTarget: (target: MessagesDrawerTarget) => void;
   onOpen?: SessionMessageOpen;
 }
@@ -177,12 +179,14 @@ function AgentMessageExtraPeer({
 
 function AgentMessageHeader({
   item,
+  timestampMs,
   self,
   primaryPeer,
   extraPeers,
   onOpen,
 }: {
   item: AgentMessageItem;
+  timestampMs: number | null;
   self: AgentMessageSelfInfo;
   primaryPeer: AgentMessagePeerView | null;
   extraPeers: readonly AgentMessagePeer[];
@@ -231,7 +235,7 @@ function AgentMessageHeader({
           </span>
         </>
       )}
-      <SessionMessageTime timestampMs={item.timestampMs} />
+      <SessionMessageTime timestampMs={timestampMs} />
     </div>
   );
 }
@@ -280,12 +284,14 @@ function AgentMessageBubbleBody({
   content,
   primaryPeer,
   showHeld,
+  revealForFind = false,
   onOpen,
 }: {
   item: AgentMessageItem;
   content: AgentMessageContent;
   primaryPeer: AgentMessagePeerView | null;
   showHeld: boolean;
+  revealForFind?: boolean;
   onOpen?: SessionMessageOpen;
 }) {
   const locale = useLocale();
@@ -303,6 +309,8 @@ function AgentMessageBubbleBody({
   );
   const subdued = content.delivery === "superseded";
   const showTruncated = item.source === "reply" && content.truncated;
+  const effectiveClamped = clamped && !revealForFind;
+  const effectiveClampable = clampable && !revealForFind;
 
   return (
     <>
@@ -310,17 +318,17 @@ function AgentMessageBubbleBody({
       <div
         ref={contentRef}
         data-testid="agent-message-body"
-        data-clamped={clamped || undefined}
+        data-clamped={effectiveClamped || undefined}
         className={cn(
           "min-w-0 [overflow-wrap:anywhere]",
           subdued && "text-subtle [&_*]:text-subtle",
-          clamped && MESSAGE_CLAMPED_CLASS
+          effectiveClamped && MESSAGE_CLAMPED_CLASS
         )}
       >
         <AgentMessageBodyContent item={item} content={content} />
       </div>
       <MessageClampToggle
-        clampable={clampable}
+        clampable={effectiveClampable}
         expanded={expanded}
         onToggle={toggle}
         testId="agent-message-clamp-toggle"
@@ -378,6 +386,7 @@ export function AgentMessageBubble({
   quotePreview,
   continues,
   rung,
+  revealForFind = false,
   onTarget,
   onOpen,
 }: AgentMessageBubbleProps) {
@@ -389,6 +398,7 @@ export function AgentMessageBubble({
   const extraPeers = item.peers.slice(1);
   const outgoing = item.direction === "out";
   const showHeld = isBubbleHeld(item, primaryPeer);
+  const headerTimestampMs = content.timestampMs ?? item.timestampMs;
 
   return (
     <article
@@ -414,6 +424,7 @@ export function AgentMessageBubble({
         {continues ? null : (
           <AgentMessageHeader
             item={item}
+            timestampMs={headerTimestampMs}
             self={self}
             primaryPeer={primaryPeer}
             extraPeers={extraPeers}
@@ -435,6 +446,7 @@ export function AgentMessageBubble({
               content={content}
               primaryPeer={primaryPeer}
               showHeld={showHeld}
+              revealForFind={revealForFind}
               onOpen={onOpen}
             />
           </DisclosureOwner>

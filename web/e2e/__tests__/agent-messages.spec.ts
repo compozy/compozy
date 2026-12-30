@@ -6,7 +6,9 @@ import { sessionClarifySelectors, sessionWindowSelectors } from "../fixtures/sel
 import {
   createNamedSession,
   createTempFixtureHandle,
+  drawerBubbleByBody,
   messagesDrawer,
+  messagesDrawerDialog,
   openNamedSession,
   prepareSessionMessageScene,
   promptSession,
@@ -135,14 +137,12 @@ test("AM-E2E-002: a watched message that asks a clarify question keeps the quest
   await receiver.window.getByTestId("agent-message-count").click();
   const drawer = messagesDrawer(receiver.window);
   await expect(drawer).toBeVisible();
-  const incoming = drawer
-    .getByTestId("agent-message-bubble")
-    .filter({ hasText: "Which billing tier should we migrate first?" });
-  const outgoing = drawer
-    .getByTestId("agent-message-bubble")
-    .filter({ hasText: "Migrating the chosen billing tier first." });
-  await expect(incoming).toHaveAttribute("data-direction", "in");
-  await expect(outgoing).toHaveAttribute("data-direction", "out");
+  const incoming = drawerBubbleByBody(drawer, "in", "Which billing tier should we migrate first?");
+  const outgoing = drawerBubbleByBody(drawer, "out", "Migrating the chosen billing tier first.");
+  await expect(incoming).toHaveCount(1);
+  await expect(incoming).toBeVisible();
+  await expect(outgoing).toHaveCount(1);
+  await expect(outgoing).toBeVisible();
 });
 
 test("AM-E2E-003: scrolling up keeps the transcript and old drawer mark still as messages arrive, and Next mark lights the last mark", async ({
@@ -198,6 +198,7 @@ test("AM-E2E-003: scrolling up keeps the transcript and old drawer mark still as
 
   // Open the drawer at the old mark and confirm it starts well above the bottom.
   await oldMarkCount.click();
+  const drawerDialog = messagesDrawerDialog(receiver.window);
   const drawer = messagesDrawer(receiver.window);
   await expect(drawer).toBeVisible();
   await expect(oldMarkCount).toHaveAttribute("aria-expanded", "true");
@@ -227,7 +228,7 @@ test("AM-E2E-003: scrolling up keeps the transcript and old drawer mark still as
   await expect(oldMarkCount).toHaveAttribute("aria-expanded", "true");
 
   // Pressing Next mark moves the drawer to the last mark and lights it in the transcript.
-  const nextButton = drawer.getByRole("button", { name: "Next mark" });
+  const nextButton = drawerDialog.getByRole("button", { name: "Next mark" });
   await expect(nextButton).toBeEnabled();
   await nextButton.click();
   await expect(lastMarkCount).toHaveAttribute("aria-expanded", "true");
@@ -260,9 +261,9 @@ test("AM-E2E-004: at 390 px width, the keyboard opens and closes the drawer from
 
   // Below 960 px ResizableDrawer opens in overlay mode (portaled outside the window).
   const drawer = messagesDrawer(appPage);
+  const overlay = messagesDrawerDialog(appPage);
   await expect(drawer).toBeVisible();
-  const overlay = appPage.locator('[data-slot="resizable-drawer"][data-mode="overlay"]');
-  await expect(overlay).toBeVisible();
+  await expect(overlay).toHaveAttribute("data-mode", "overlay");
   await expect(drawer.getByTestId("agent-message-bubble")).toContainText(
     "Second webhook check: confirm the timeout window."
   );
@@ -297,23 +298,22 @@ test("AM-E2E-005: the receiver answers with the header message ID so the questio
 
   const drawer = messagesDrawer(sender.window);
   await expect(drawer).toBeVisible();
-  const questionBubble = drawer
-    .getByTestId("agent-message-bubble")
-    .filter({ hasText: "Does the retry budget reset per job?" });
+  const questionText = "Does the retry budget reset per job?";
+  const answerText = "Yes, the retry budget resets per job.";
+  const questionBubble = drawerBubbleByBody(drawer, "out", questionText);
+  await expect(questionBubble).toHaveCount(1);
   await expect(questionBubble).toBeVisible();
-  await expect(questionBubble).toHaveAttribute("data-direction", "out");
   await expect(questionBubble).toContainText(`${receiverTitle} has not answered yet`);
 
   // The receiver matched `Message ID "am-retry-question".` in its provider header and answered with
   // `in_reply_to: "am-retry-question"`, then finished its turn to settle the reply watch.
-  const answerBubble = drawer
-    .getByTestId("agent-message-bubble")
-    .filter({ hasText: "Yes, the retry budget resets per job." });
-  await expect(answerBubble).toBeVisible({ timeout: 30_000 });
-  await expect(answerBubble).toHaveAttribute("data-direction", "in");
+  const answerBubble = drawerBubbleByBody(drawer, "in", answerText);
+  await expect(answerBubble).toHaveCount(1, { timeout: 30_000 });
+  await expect(answerBubble).toBeVisible();
   const quote = answerBubble.getByTestId("agent-message-question");
   await expect(quote).toBeVisible();
-  await expect(quote).toContainText("Does the retry budget reset per job?");
+  await expect(quote).toContainText(questionText);
+  await expect(questionBubble).toHaveCount(1);
   await expect(questionBubble).not.toContainText(`${receiverTitle} has not answered yet`, {
     timeout: 30_000,
   });
@@ -322,15 +322,11 @@ test("AM-E2E-005: the receiver answers with the header message ID so the questio
   await appPage.reload();
   await sender.window.getByTestId("agent-message-count").first().click();
   await expect(drawer).toBeVisible();
-  const reloadedAnswer = drawer
-    .getByTestId("agent-message-bubble")
-    .filter({ hasText: "Yes, the retry budget resets per job." });
-  const reloadedQuestion = drawer
-    .getByTestId("agent-message-bubble")
-    .filter({ hasText: "Does the retry budget reset per job?" });
-  await expect(reloadedAnswer.getByTestId("agent-message-question")).toContainText(
-    "Does the retry budget reset per job?"
-  );
+  const reloadedAnswer = drawerBubbleByBody(drawer, "in", answerText);
+  const reloadedQuestion = drawerBubbleByBody(drawer, "out", questionText);
+  await expect(reloadedAnswer).toHaveCount(1);
+  await expect(reloadedAnswer.getByTestId("agent-message-question")).toContainText(questionText);
+  await expect(reloadedQuestion).toHaveCount(1);
   await expect(reloadedQuestion).not.toContainText(`${receiverTitle} has not answered yet`);
 });
 
@@ -366,7 +362,8 @@ test("AM-E2E-006: finding a word only in a hidden agent message opens the drawer
 
   const drawer = messagesDrawer(receiver.window);
   await expect(drawer).toBeVisible();
-  const matchedBubble = drawer.getByTestId("agent-message-bubble").filter({ hasText: hiddenWord });
+  const matchedBubble = drawerBubbleByBody(drawer, "in", hiddenWord);
+  await expect(matchedBubble).toHaveCount(1);
   await expect(matchedBubble).toBeVisible();
   await expect(receiver.window.getByTestId("agent-message-count")).toHaveAttribute(
     "aria-expanded",

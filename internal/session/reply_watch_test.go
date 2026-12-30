@@ -3722,7 +3722,7 @@ func requireReplyWakeFacts(
 	_, hasInterim := fields["reply_interim"]
 	_, hasIDs := fields["reply_watch_ids"]
 	if meta.Kind != acp.PromptSyntheticKindSessionReply || meta.Reason != store.ReplyOutcomeCompleted ||
-		hasInterim != interim || hasIDs != (len(ids) > 1) || (meta.PromptReplyMeta != nil) != (hasInterim || hasIDs) {
+		hasInterim != interim || hasIDs != (len(ids) > 0) || (meta.PromptReplyMeta != nil) != (hasInterim || hasIDs) {
 		t.Fatalf("reply metadata = %s, want interim %t and watches %v", entry.SyntheticPrompt.Metadata, interim, ids)
 	}
 	if meta.PromptReplyMeta == nil {
@@ -4354,7 +4354,7 @@ func TestRemoteReplyWatch(t *testing.T) {
 		}
 	})
 	t.Run(
-		"UT-005 Should recover an admission by request ID and deliver both revisions across a lost final acknowledgement",
+		"UT-005 AM-04 Should recover an admission and link both revisions across a lost final acknowledgement",
 		func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
@@ -4482,7 +4482,8 @@ func TestRemoteReplyWatch(t *testing.T) {
 				if !ok {
 					t.Fatalf("unexpected remote wake %q", meta.WakeEventID)
 				}
-				requireReplyWakeFacts(t, entry, interim)
+				assertRemoteReplyProjection(t, entry, &meta, w.ID, interim)
+				requireReplyWakeFacts(t, entry, interim, w.ID)
 				delete(expected, meta.WakeEventID)
 			}
 			recovered, err := NewReplyWatchService(db, h.manager)
@@ -4710,6 +4711,42 @@ func admitRemoteReplyTest(
 		t.Fatal(err)
 	}
 	return w
+}
+
+func assertRemoteReplyProjection(
+	t *testing.T, entry *store.SessionInputQueueEntry, meta *acp.PromptSyntheticMeta, watch string, interim bool,
+) {
+	t.Helper()
+	event := acp.AgentEvent{
+		Type: acp.EventTypeSyntheticReentry, TurnID: entry.TurnID, Text: entry.Text, Synthetic: meta,
+	}.WithMessageID(entry.MessageID)
+	content, err := transcript.MarshalAgentEvent(event)
+	if err != nil {
+		t.Fatal(err)
+	}
+	messages, err := transcript.ToUIMessages([]store.SessionEvent{{
+		ID: entry.ID, SessionID: entry.SessionID, TurnID: entry.TurnID, Sequence: 1, Type: event.Type, Content: content,
+	}})
+	if err != nil || len(messages) != 1 {
+		t.Fatalf("remote messages = %+v, %v", messages, err)
+	}
+	var projected struct {
+		Synthetic struct {
+			WatchIDs   []string `json:"reply_watch_ids"`
+			WakeID     string   `json:"wake_event_id"`
+			ComputerID string   `json:"child_computer_id"`
+			Interim    bool     `json:"reply_interim"`
+		} `json:"synthetic"`
+	}
+	if err := json.Unmarshal(messages[0].Metadata, &projected); err != nil {
+		t.Fatal(err)
+	}
+	got := projected.Synthetic
+	if !slices.Equal(got.WatchIDs, []string{watch}) || got.WakeID != meta.WakeEventID ||
+		got.ComputerID != meta.ChildComputerID ||
+		got.Interim != interim {
+		t.Errorf("remote projection = %+v, want watch %q, wake %q, interim %t", got, watch, meta.WakeEventID, interim)
+	}
 }
 
 func fireRemoteReplyTest(t *testing.T, db *globaldb.GlobalDB, s *replyWatchService, w store.ReplyWatch, interim bool) {

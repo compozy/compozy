@@ -115,30 +115,38 @@ interface SessionThreadProps extends Omit<
   renderEmptyState?: (actions: { prefillPrompt: (text: string) => void }) => ReactNode;
 }
 
-function EnabledSessionAgentMessagesProvider({
+function WindowSessionAgentMessagesProvider({
   drawer,
+  readOnly,
   children,
 }: {
   drawer: SessionWindowDrawerStore;
+  readOnly: boolean;
   children: ReactNode;
 }) {
   const index = useAgentMessageIndex();
   return (
-    <AgentMessagesDrawerContext value={drawer}>
-      <AgentMessageIndexContext value={index}>{children}</AgentMessageIndexContext>
+    <AgentMessagesDrawerContext value={readOnly ? null : drawer}>
+      <AgentMessageIndexContext value={readOnly ? null : index}>
+        {children}
+      </AgentMessageIndexContext>
     </AgentMessagesDrawerContext>
   );
 }
 
 /**
  * Each `SessionThread` owns its own agent-message drawer context: nested transcripts and side
- * chats pass nothing (`null`) so they reset both contexts and always render cards.
+ * chats pass nothing (`null`) so they reset both contexts and always render cards. Window threads
+ * keep `WindowSessionAgentMessagesProvider` mounted across `readOnly` changes so disabling marks
+ * never remounts the transcript subtree.
  */
 function SessionAgentMessagesProvider({
   drawer,
+  readOnly,
   children,
 }: {
   drawer: SessionWindowDrawerStore | null;
+  readOnly: boolean;
   children: ReactNode;
 }) {
   if (drawer === null) {
@@ -149,9 +157,9 @@ function SessionAgentMessagesProvider({
     );
   }
   return (
-    <EnabledSessionAgentMessagesProvider drawer={drawer}>
+    <WindowSessionAgentMessagesProvider drawer={drawer} readOnly={readOnly}>
       {children}
-    </EnabledSessionAgentMessagesProvider>
+    </WindowSessionAgentMessagesProvider>
   );
 }
 
@@ -311,7 +319,7 @@ export function SessionThread({
       <ThreadScrollStoreContext.Provider value={scrollStore}>
         <SessionTurnOutcomesProvider activeTurnId={activeTurnId} running={thread.runtimeRunning}>
           <SteerProvenanceProvider>
-            <SessionAgentMessagesProvider drawer={agentMessages}>
+            <SessionAgentMessagesProvider drawer={agentMessages} readOnly={readOnly}>
               <SessionThreadReadOnlyProvider readOnly={readOnly}>
                 <SessionThreadLiveDataProvider liveDataEnabled={liveDataEnabled}>
                   <SessionMessageEditContext value={readOnly ? null : messageEdit}>

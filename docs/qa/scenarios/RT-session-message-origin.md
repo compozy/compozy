@@ -29,6 +29,7 @@ overlaps: RT-session-message-reply; ET-web-session-message-card
    Retry the original send with the same keys. Check one delivery with the original ID.
 7. Exercise an ID with a space, a control character or more than 200 bytes in the provider fixture.
    Check that the header omits the unusable ID and retains the reply instruction.
+   Have B answer without `in_reply_to`. Check that the reply has no explicit link to the message.
    For an answer to a pending request, check that the daemon accepts any ID the header supplies.
 8. Compare with a message from a linked computer and a device. Check that their headers retain the existing format.
 

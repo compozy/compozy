@@ -63,7 +63,6 @@ export interface AgentMessageSteerReceipt {
   turnId: string | undefined;
   provenance: SteerProvenance;
 }
-
 /** What the index needs to know about a row. The table in "Row classes" gives the class of each row. */
 export type AgentMessageRow =
   | { rowId: string | null; class: "message"; receipts?: readonly AgentMessageSteerReceipt[] }

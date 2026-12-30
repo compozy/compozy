@@ -11,6 +11,7 @@ import {
   measureVirtualRow,
   observeViewportRect,
 } from "@/components/assistant-ui/hooks/use-thread-scroll-controller";
+import { firstFindRange } from "@/components/assistant-ui/session-find-ranges";
 import type { MessagesDrawerTarget } from "@/systems/session/contexts/session-window-drawer-store";
 
 import type { AgentMessageDrawerRow } from "../agent-message-rows";
@@ -134,23 +135,61 @@ function captureFirstVisibleAnchor(
   return null;
 }
 
+function findBubbleByKey(content: HTMLElement, itemKey: string): HTMLElement | null {
+  for (const bubble of content.querySelectorAll<HTMLElement>(
+    '[data-testid="agent-message-bubble"]'
+  )) {
+    if (bubble.dataset.itemKey === itemKey) return bubble;
+  }
+  return null;
+}
+
 function restoreMountedPrependAnchor(
   viewport: HTMLElement | null,
   content: HTMLElement | null,
-  anchor: PrependAnchor | null
+  anchor: PrependAnchor | null,
+  runProgrammatic: (action: () => void) => void
 ): boolean {
   if (!viewport || !content || !anchor) return false;
-  const bubbles = content.querySelectorAll<HTMLElement>('[data-testid="agent-message-bubble"]');
-  for (const bubble of bubbles) {
-    if (bubble.dataset.itemKey !== anchor.itemKey) continue;
-    const currentOffset = bubble.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
-    const delta = currentOffset - anchor.offsetTop;
-    if (delta !== 0) {
-      viewport.scrollTop += delta;
-    }
-    return true;
+  const bubble = findBubbleByKey(content, anchor.itemKey);
+  if (!bubble) return false;
+  const currentOffset = bubble.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
+  const delta = currentOffset - anchor.offsetTop;
+  if (Math.abs(delta) > 0.5) {
+    runProgrammatic(() => {
+      viewport.scrollTop = Math.max(0, viewport.scrollTop + delta);
+    });
   }
-  return false;
+  return true;
+}
+
+function scrollFindRangeIntoView(
+  viewport: HTMLElement,
+  content: HTMLElement,
+  itemKey: string,
+  needles: readonly string[],
+  runProgrammatic: (action: () => void) => void
+): boolean {
+  const bubble = findBubbleByKey(content, itemKey);
+  if (!bubble) return false;
+  const body = bubble.querySelector<HTMLElement>('[data-testid="agent-message-body"]') ?? bubble;
+  const range = firstFindRange(body, needles) ?? firstFindRange(bubble, needles);
+  if (!range) return true;
+  const viewportRect = viewport.getBoundingClientRect();
+  if (viewportRect.height <= 0) return true;
+  const rangeRect = range.getBoundingClientRect();
+  if (rangeRect.height <= 0 && rangeRect.top === 0 && rangeRect.bottom === 0) return true;
+  const visibleTop = viewportRect.top + activeStickyInset(viewport, content);
+  if (rangeRect.top >= visibleTop && rangeRect.bottom <= viewportRect.bottom) return true;
+  const visibleHeight = Math.max(0, viewportRect.bottom - visibleTop);
+  const desiredTop = visibleTop + Math.max(0, (visibleHeight - rangeRect.height) / 2);
+  const delta = rangeRect.top - desiredTop;
+  if (Math.abs(delta) > 0.5) {
+    runProgrammatic(() => {
+      viewport.scrollTop = Math.max(0, viewport.scrollTop + delta);
+    });
+  }
+  return true;
 }
 
 function firstItemKeyOf(rows: readonly AgentMessageDrawerRow[]): string | null {
@@ -200,13 +239,28 @@ export function useAgentMessageList({
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const atEndRef = useRef(true);
-  const hasScrolledRef = useRef(false);
+  const programmaticDepthRef = useRef(0);
+  const programmaticScrollTopRef = useRef<number | null>(null);
   const lastReportedViewRef = useRef<string | null>(null);
   const lastJumpedTargetRef = useRef<MessagesDrawerTarget | null>(null);
   const previousFirstKeyRef = useRef<string | null>(null);
   const previousLastKeyRef = useRef<string | null>(null);
   const prependAnchorRef = useRef<PrependAnchor | null>(null);
+  const visibleAnchorRef = useRef<PrependAnchor | null>(null);
+  const pendingPrependAnchorRef = useRef<PrependAnchor | null>(null);
   const [momentHeight, setMomentHeight] = useState(ESTIMATE_MOMENT_PX);
+
+  const runProgrammaticScroll = (viewport: HTMLElement | null, action: () => void) => {
+    programmaticDepthRef.current += 1;
+    try {
+      action();
+    } finally {
+      programmaticDepthRef.current -= 1;
+      if (viewport) {
+        programmaticScrollTopRef.current = viewport.scrollTop;
+      }
+    }
+  };
 
   const firstItemKey = firstItemKeyOf(rows);
   const lastItemKey = lastItemKeyOf(rows);
@@ -244,10 +298,11 @@ export function useAgentMessageList({
   // Land on the target item whenever `target` changes (mark open, face click, quote jump, find).
   // A target in a section with a sticky moment never lands underneath the sticky line.
   useEffect(() => {
-    if (targetIndex < 0) return;
-    if (lastJumpedTargetRef.current === target) return;
+    if (targetIndex < 0) return undefined;
+    if (lastJumpedTargetRef.current === target) return undefined;
     lastJumpedTargetRef.current = target;
     lastReportedViewRef.current = target.itemKey;
+    pendingPrependAnchorRef.current = null;
 
     const viewport = viewportRef.current;
     const viewportHeight = viewport?.clientHeight || INITIAL_VIEWPORT_RECT.height;
@@ -258,61 +313,134 @@ export function useAgentMessageList({
         ? "center"
         : "start";
 
-    virtualizer.scrollToIndex(targetIndex, { align });
+    runProgrammaticScroll(viewport, () => {
+      virtualizer.scrollToIndex(targetIndex, { align });
+    });
     if (viewport) {
       atEndRef.current = isNearEnd(viewport);
     }
+
+    const needles = target.needles;
+    if (!viewport || !needles || needles.length === 0) return undefined;
+
+    let cancelled = false;
+    let frameId = 0;
+    let attempts = 0;
+    const alignRange = () => {
+      if (cancelled) return;
+      const content = contentRef.current;
+      if (
+        content &&
+        scrollFindRangeIntoView(viewport, content, target.itemKey, needles, action =>
+          runProgrammaticScroll(viewport, action)
+        )
+      ) {
+        atEndRef.current = isNearEnd(viewport);
+        return;
+      }
+      if (attempts < 4) {
+        attempts += 1;
+        frameId = requestAnimationFrame(alignRange);
+      }
+    };
+    alignRange();
+    return () => {
+      cancelled = true;
+      if (frameId !== 0) cancelAnimationFrame(frameId);
+    };
   }, [rows, target, targetIndex, targetStickyHeight, viewportRef, virtualizer]);
 
-  // Keep the visible message steady when older history prepends above it.
+  // Keep the visible message steady when older history prepends above it (from either the drawer
+  // button or the transcript), including prepends larger than overscan.
   useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    const content = contentRef.current;
     const previousFirst = previousFirstKeyRef.current;
     previousFirstKeyRef.current = firstItemKey;
-    if (!previousFirst || !firstItemKey || firstItemKey === previousFirst) return;
 
-    const anchor = prependAnchorRef.current;
+    if (!previousFirst || !firstItemKey || firstItemKey === previousFirst) {
+      const pending = pendingPrependAnchorRef.current;
+      if (
+        pending &&
+        restoreMountedPrependAnchor(viewport, content, pending, action =>
+          runProgrammaticScroll(viewport, action)
+        )
+      ) {
+        pendingPrependAnchorRef.current = null;
+        if (viewport && content) {
+          visibleAnchorRef.current = captureFirstVisibleAnchor(viewport, content);
+        }
+      } else if (viewport && content && !pending) {
+        visibleAnchorRef.current = captureFirstVisibleAnchor(viewport, content);
+      }
+      return;
+    }
+
+    const anchor = prependAnchorRef.current ?? visibleAnchorRef.current;
     prependAnchorRef.current = null;
     const anchorKey = anchor?.itemKey ?? previousFirst;
     const anchorIndex = rows.findIndex(row => row.kind === "item" && row.key === anchorKey);
     if (anchorIndex < 0) return;
 
-    if (restoreMountedPrependAnchor(viewportRef.current, contentRef.current, anchor)) {
+    if (
+      restoreMountedPrependAnchor(viewport, content, anchor, action =>
+        runProgrammaticScroll(viewport, action)
+      )
+    ) {
+      pendingPrependAnchorRef.current = null;
+      if (viewport && content) {
+        visibleAnchorRef.current = captureFirstVisibleAnchor(viewport, content);
+      }
       return;
     }
 
+    pendingPrependAnchorRef.current = anchor;
     const anchorHasMoment = activeMomentIndexFor(rows, anchorIndex) >= 0;
-    const anchorMeasurement = virtualizer.measurementsCache[anchorIndex];
-    if (anchorHasMoment !== targetHasMoment && anchorMeasurement) {
-      virtualizer.scrollToOffset(
-        Math.max(0, anchorMeasurement.start - (anchorHasMoment ? momentHeight : 0)),
-        { align: "start" }
-      );
+    const anchorStart =
+      virtualizer.measurementsCache[anchorIndex]?.start ??
+      virtualizer.getOffsetForIndex(anchorIndex, "start")?.[0];
+    if (anchorStart !== undefined) {
+      const desiredTop = anchor
+        ? Math.max(0, anchorStart - anchor.offsetTop)
+        : Math.max(0, anchorStart - (anchorHasMoment ? momentHeight : 0));
+      runProgrammaticScroll(viewport, () => {
+        virtualizer.scrollToOffset(desiredTop, { align: "start" });
+        if (viewport) {
+          viewport.scrollTop = desiredTop;
+          viewport.dispatchEvent(new Event("scroll"));
+        }
+      });
       return;
     }
-    virtualizer.scrollToIndex(anchorIndex, { align: "start" });
+    runProgrammaticScroll(viewport, () => {
+      virtualizer.scrollToIndex(anchorIndex, { align: "start" });
+    });
   }, [contentRef, firstItemKey, momentHeight, rows, targetHasMoment, viewportRef, virtualizer]);
 
-  // Follow newly appended items when the reader is already at the end (<= 40 px); never move
-  // when reading above (UT-026).
+  // Follow newly appended items when the reader is already at the end (<= 40 px), including the
+  // first overflow from a short list before any scroll event; never move when reading above.
   useLayoutEffect(() => {
+    const viewport = viewportRef.current;
     const previousLast = previousLastKeyRef.current;
     previousLastKeyRef.current = lastItemKey;
-    if (!previousLast || !lastItemKey || lastItemKey === previousLast) return;
 
-    const viewport = viewportRef.current;
-    if (!viewport) return;
-    const shouldFollow = hasScrolledRef.current ? atEndRef.current : isNearEnd(viewport);
-    if (!shouldFollow) return;
+    if (!previousLast || !lastItemKey || lastItemKey === previousLast) {
+      if (viewport) atEndRef.current = isNearEnd(viewport);
+      return;
+    }
+    if (!viewport || !atEndRef.current) return;
 
     const lastIndex = rows.length - 1;
-    if (lastIndex >= 0) {
-      virtualizer.scrollToIndex(lastIndex, { align: "end" });
-    }
     const targetTop = Math.max(
       0,
       Math.max(viewport.scrollHeight, virtualizer.getTotalSize()) - viewport.clientHeight
     );
-    viewport.scrollTop = targetTop;
+    runProgrammaticScroll(viewport, () => {
+      if (lastIndex >= 0) {
+        virtualizer.scrollToIndex(lastIndex, { align: "end" });
+      }
+      viewport.scrollTop = targetTop;
+    });
     atEndRef.current = true;
   }, [lastItemKey, rows.length, viewportRef, virtualizer]);
 
@@ -320,8 +448,20 @@ export function useAgentMessageList({
     const viewport = viewportRef.current;
     const content = contentRef.current;
     if (!viewport || !content) return;
-    hasScrolledRef.current = true;
+    if (programmaticDepthRef.current > 0) return;
+
+    const expectedTop = programmaticScrollTopRef.current;
+    if (expectedTop !== null && Math.abs(viewport.scrollTop - expectedTop) <= 1) {
+      programmaticScrollTopRef.current = null;
+      atEndRef.current = isNearEnd(viewport);
+      visibleAnchorRef.current = captureFirstVisibleAnchor(viewport, content);
+      return;
+    }
+
+    programmaticScrollTopRef.current = null;
+    pendingPrependAnchorRef.current = null;
     atEndRef.current = isNearEnd(viewport);
+    visibleAnchorRef.current = captureFirstVisibleAnchor(viewport, content);
 
     const middleKey = findMiddleBubbleKey(viewport, content);
     if (middleKey && middleKey !== lastReportedViewRef.current) {

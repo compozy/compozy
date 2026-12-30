@@ -30,6 +30,7 @@ import {
   type UseSessionRightRegionResult,
 } from "@/systems/session-panels/right-region";
 
+import { SessionQuestionsAgentMessagesProvider } from "./session-messages-drawer";
 import { SessionWindowExtensionSlot } from "./session-window-extension-slot";
 import { SessionCaseSection } from "@/systems/cases";
 import { loadSessionInspector } from "./session-window-module-loader";
@@ -274,11 +275,13 @@ function RightSurfaceSlot({
         sessionId={sessionId}
         testId="session-questions-panel-slot"
       >
-        <SessionQuestionnairePanel
-          enabled={focused}
-          sessionId={sessionId}
-          workspaceId={workspaceId}
-        />
+        <SessionQuestionsAgentMessagesProvider>
+          <SessionQuestionnairePanel
+            enabled={focused}
+            sessionId={sessionId}
+            workspaceId={workspaceId}
+          />
+        </SessionQuestionsAgentMessagesProvider>
       </SessionWindowExtensionSlot>
     );
   }

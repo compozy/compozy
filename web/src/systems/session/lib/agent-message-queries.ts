@@ -4,66 +4,77 @@
 import { getLocale } from "@compozy/i18n";
 
 import { messageIndexFacts, peerIdentityKey } from "./agent-message-facts";
-import { isSessionSteerSender } from "./agent-message-links";
 import {
   transcriptRowKey,
   type AgentMessageIndex,
   type AgentMessageItem,
-  type AgentMessagePeer,
   type AgentMessageSourceMessage,
   type TranscriptRowKey,
 } from "./agent-message-types";
+import type { SteerProvenanceIndex } from "./steer-provenance";
 import { steerProvenanceForMessages } from "./steer-provenance-cache";
 
 const MAX_CONTEXT_AGE_MS = 10 * 60 * 1000;
+const CLARIFY_TURN_PREFIX = "clarify:";
 
 const rowLookupByIndex = new WeakMap<
   AgentMessageIndex,
   ReadonlyMap<TranscriptRowKey, AgentMessageItem>
 >();
-const orderedItemsByIndex = new WeakMap<AgentMessageIndex, readonly AgentMessageItem[]>();
+const contextByIndex = new WeakMap<AgentMessageIndex, ReadonlyMap<string, AgentMessageItem>>();
 
-function orderedItems(index: AgentMessageIndex): readonly AgentMessageItem[] {
-  const cached = orderedItemsByIndex.get(index);
-  if (cached) return cached;
-  const items: AgentMessageItem[] = [];
-  for (const section of index.sections) {
-    for (const item of section.items) items.push(item);
-  }
-  orderedItemsByIndex.set(index, items);
-  return items;
+interface PeerCursor {
+  item: AgentMessageItem;
+  order: number;
 }
 
-function sharesPeer(
-  left: readonly AgentMessagePeer[],
-  right: readonly AgentMessagePeer[]
-): boolean {
-  if (left.length === 1 && right.length === 1) {
-    return peerIdentityKey(left[0]!) === peerIdentityKey(right[0]!);
+function buildContextMap(index: AgentMessageIndex): ReadonlyMap<string, AgentMessageItem> {
+  const contexts = new Map<string, AgentMessageItem>();
+  const latestInByPeer = new Map<string, PeerCursor>();
+  const latestOutByPeer = new Map<string, PeerCursor>();
+  let order = 0;
+
+  for (const section of index.sections) {
+    for (const item of section.items) {
+      const ownMap = item.direction === "in" ? latestInByPeer : latestOutByPeer;
+      const oppositeMap = item.direction === "in" ? latestOutByPeer : latestInByPeer;
+      const peerKeys = item.peers.map(peerIdentityKey);
+
+      if (item.answers.length === 0 && item.verb !== "answers" && item.timestampMs !== null) {
+        let best: PeerCursor | null = null;
+        for (const peerKey of peerKeys) {
+          const candidate = oppositeMap.get(peerKey);
+          if (candidate && (best === null || candidate.order > best.order)) {
+            best = candidate;
+          }
+        }
+        if (best && best.item.timestampMs !== null) {
+          const ageMs = item.timestampMs - best.item.timestampMs;
+          if (ageMs >= 0 && ageMs <= MAX_CONTEXT_AGE_MS) {
+            contexts.set(item.key, best.item);
+          }
+        }
+      }
+
+      const entry: PeerCursor = { item, order };
+      order += 1;
+      for (const peerKey of peerKeys) {
+        ownMap.set(peerKey, entry);
+      }
+    }
   }
-  const rightKeys = new Set(right.map(peerIdentityKey));
-  return left.some(peer => rightKeys.has(peerIdentityKey(peer)));
+
+  return contexts;
 }
 
 /** The last message from the other side, at most 10 minutes older. An inference, never a recorded link. */
 export function contextOf(index: AgentMessageIndex, key: string): AgentMessageItem | null {
-  const target = index.itemByKey.get(key);
-  if (!target || target.answers.length > 0 || target.verb === "answers") return null;
-  if (target.timestampMs === null) return null;
-
-  const items = orderedItems(index);
-  const position = items.indexOf(target);
-  if (position <= 0) return null;
-
-  for (let cursor = position - 1; cursor >= 0; cursor -= 1) {
-    const candidate = items[cursor]!;
-    if (candidate.direction === target.direction) continue;
-    if (!sharesPeer(candidate.peers, target.peers)) continue;
-    if (candidate.timestampMs === null) return null;
-    const ageMs = target.timestampMs - candidate.timestampMs;
-    return ageMs >= 0 && ageMs <= MAX_CONTEXT_AGE_MS ? candidate : null;
+  let contexts = contextByIndex.get(index);
+  if (!contexts) {
+    contexts = buildContextMap(index);
+    contextByIndex.set(index, contexts);
   }
-  return null;
+  return contexts.get(key) ?? null;
 }
 
 /** The item that draws a transcript row (or a whole message when rowId is null). Null for a visible row that is no item. */
@@ -83,7 +94,51 @@ export function itemOfRow(
   return lookup.get(row) ?? null;
 }
 
-/** The first agent message that started or joined the turn of a question. Null when an operator started it or it is not loaded. */
+function assistantNonClarifyTurnId(
+  message: AgentMessageSourceMessage,
+  facts: ReturnType<typeof messageIndexFacts>
+): string | null {
+  if (facts.turnId && !facts.turnId.startsWith(CLARIFY_TURN_PREFIX)) return facts.turnId;
+  for (const id of facts.turnIds) {
+    if (!id.startsWith(CLARIFY_TURN_PREFIX)) return id;
+  }
+  return message.id && !message.id.startsWith(CLARIFY_TURN_PREFIX) ? message.id : null;
+}
+
+function enclosingNonClarifyTurnId(
+  messages: readonly AgentMessageSourceMessage[],
+  allFacts: readonly ReturnType<typeof messageIndexFacts>[],
+  steerIndex: SteerProvenanceIndex,
+  beforeIndex: number
+): string | null {
+  for (let cursor = beforeIndex - 1; cursor >= 0; cursor -= 1) {
+    const candidate = messages[cursor]!;
+    if (candidate.role === "assistant") {
+      const turnId = assistantNonClarifyTurnId(candidate, allFacts[cursor]!);
+      if (turnId) return turnId;
+      continue;
+    }
+    const steer = steerIndex.forMessage(candidate);
+    if (steer?.targetTurnId && !steer.targetTurnId.startsWith(CLARIFY_TURN_PREFIX)) {
+      return steer.targetTurnId;
+    }
+    return null;
+  }
+  return null;
+}
+
+function findFirstAssistantIndex(
+  messages: readonly AgentMessageSourceMessage[],
+  allFacts: readonly ReturnType<typeof messageIndexFacts>[],
+  turnId: string
+): number {
+  return messages.findIndex(
+    (message, idx) =>
+      message.role === "assistant" && (message.id === turnId || allFacts[idx]!.turnIds.has(turnId))
+  );
+}
+
+/** The first agent message that started the turn of a question. Null when an operator started it or it is not loaded. */
 export function talkOfTurn(
   index: AgentMessageIndex,
   messages: readonly AgentMessageSourceMessage[],
@@ -95,69 +150,44 @@ export function talkOfTurn(
   const allFacts = messages.map(messageIndexFacts);
   const steerIndex = steerProvenanceForMessages(messages, getLocale());
 
-  const assistantIndex = messages.findIndex(
-    (message, idx) =>
-      message.role === "assistant" &&
-      (message.id === normalizedTurnId || allFacts[idx]!.turnIds.has(normalizedTurnId))
-  );
+  const initialAssistantIndex = findFirstAssistantIndex(messages, allFacts, normalizedTurnId);
+  const enclosingTurnId =
+    normalizedTurnId.startsWith(CLARIFY_TURN_PREFIX) && initialAssistantIndex > 0
+      ? enclosingNonClarifyTurnId(messages, allFacts, steerIndex, initialAssistantIndex)
+      : null;
+  const effectiveTurnId = enclosingTurnId ?? normalizedTurnId;
+  const assistantIndex =
+    effectiveTurnId === normalizedTurnId
+      ? initialAssistantIndex
+      : findFirstAssistantIndex(messages, allFacts, effectiveTurnId);
 
   for (let messageIndex = 0; messageIndex < messages.length; messageIndex += 1) {
     const facts = allFacts[messageIndex]!;
-    if (facts.operator && facts.turnId === normalizedTurnId) return null;
+    if (facts.operator && facts.turnId === effectiveTurnId) return null;
   }
 
-  let fallbackInbound: AgentMessageItem | null = null;
-  if (assistantIndex > 0) {
-    const crossesAssistant = normalizedTurnId.startsWith("clarify:");
-    let seenPrompt = false;
+  if (assistantIndex >= 0) {
+    let startingInbound: AgentMessageItem | null = null;
     for (let cursor = assistantIndex - 1; cursor >= 0; cursor -= 1) {
       const candidate = messages[cursor]!;
       const facts = allFacts[cursor]!;
-      if (candidate.role === "assistant") {
-        if (seenPrompt || !crossesAssistant) break;
-        continue;
-      }
-      seenPrompt = true;
-      if (!crossesAssistant && facts.turnId && facts.turnId !== normalizedTurnId) break;
+      if (candidate.role === "assistant") break;
+      if (facts.turnId && facts.turnId !== effectiveTurnId) break;
       if (facts.operator) return null;
       const item = itemOfRow(index, transcriptRowKey(candidate.id, null));
-      if (item && item.direction === "in") fallbackInbound = item;
+      if (item && item.direction === "in") startingInbound = item;
     }
+    return startingInbound;
   }
 
   for (let messageIndex = 0; messageIndex < messages.length; messageIndex += 1) {
     const message = messages[messageIndex]!;
     const facts = allFacts[messageIndex]!;
-
-    if (facts.turnId === normalizedTurnId) {
+    if (facts.turnId === effectiveTurnId) {
       const item = itemOfRow(index, transcriptRowKey(message.id, null));
       if (item && item.direction === "in") return item;
     }
-
-    if (message.role === "user" && facts.origin) {
-      const steer = steerIndex.forMessage(message);
-      if (steer?.targetTurnId === normalizedTurnId) {
-        const item = itemOfRow(index, transcriptRowKey(message.id, null));
-        if (item && item.direction === "in") return item;
-      }
-    }
-
-    if (message.role === "assistant") {
-      for (const [rowId, cluster] of facts.steerByRowId) {
-        const matched = steerIndex
-          .receiptsForCluster(cluster.firstData, cluster.count)
-          .some(
-            receipt =>
-              isSessionSteerSender(receipt.sender) &&
-              (receipt.targetTurnId === normalizedTurnId || cluster.turnId === normalizedTurnId)
-          );
-        if (matched) {
-          const item = itemOfRow(index, transcriptRowKey(message.id, rowId));
-          if (item && item.direction === "in") return item;
-        }
-      }
-    }
   }
 
-  return fallbackInbound;
+  return null;
 }

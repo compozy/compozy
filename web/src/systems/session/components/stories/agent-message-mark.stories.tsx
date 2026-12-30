@@ -156,7 +156,7 @@ function MarkStatesGallery() {
 }
 
 const meta: Meta<typeof AgentMessageMarkView> = {
-  title: "Session/Agent Message Mark",
+  title: "systems/session/components/AgentMessageMark",
   component: AgentMessageMarkView,
   parameters: { layout: "padded" },
 };

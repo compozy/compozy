@@ -10,10 +10,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { UIProvider } from "@compozy/ui";
 import { act, fireEvent, render as renderUI, screen, waitFor } from "@testing-library/react";
-import { createContext, type ReactNode, Suspense, useState } from "react";
+import { createContext, type ReactNode, Suspense, use, useEffect, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
+import { AgentMessagesDrawerContext } from "@/systems/session/contexts/agent-messages-context-value";
 import { SessionWindowPresentationContext, type SessionPayload } from "@/systems/session";
 
 // The real drawer consumes the application query/UI providers even when closed.
@@ -53,12 +54,18 @@ const mocks = vi.hoisted(() => ({
   selectSession: vi.fn(),
   openOrigin: vi.fn(),
   sessionThreadProps: vi.fn(),
+  sessionThreadMounts: 0,
+  sessionThreadDrawerContext: null as unknown,
   toastError: vi.fn(),
 }));
 
 vi.mock("../session-window-module-loader", () => ({
   loadSessionThread: async () => ({
     SessionThread: (props: Record<string, unknown>) => {
+      mocks.sessionThreadDrawerContext = use(AgentMessagesDrawerContext);
+      useEffect(() => {
+        mocks.sessionThreadMounts += 1;
+      }, []);
       mocks.sessionThreadProps(props);
       // The composer slot the real thread renders: the window's production context control.
       return (props.contextControl as ReactNode) ?? null;
@@ -298,6 +305,8 @@ describe("SessionWindowContent", () => {
     mocks.controls.canRetryStop = true;
     mocks.controls.handleCancelPrompt = mocks.cancelPrompt;
     mocks.controls.handleStop.mockReset();
+    mocks.sessionThreadMounts = 0;
+    mocks.sessionThreadDrawerContext = null;
     mocks.controls.isStopping = false;
     mocks.controls.isStopRetrying = false;
     mocks.controls.stopAttention = null;
@@ -853,5 +862,23 @@ describe("SessionWindowContent", () => {
       section => section.commands.map(cmd => cmd.token)
     );
     expect(ineligibleTokens).not.toContain("/rewind");
+  });
+
+  // AM-07: transitioning a window to read-only disables AgentMessagesDrawerContext without
+  // remounting the thread subtree.
+  it("AM-07: Should disable AgentMessagesDrawerContext without remounting the thread when read-only", async () => {
+    const { rerender } = render(renderContent(quietSession));
+    await waitFor(() => expect(mocks.sessionThreadProps).toHaveBeenCalled());
+    expect(mocks.sessionThreadMounts).toBe(1);
+    expect(mocks.sessionThreadDrawerContext).not.toBeNull();
+
+    rerender(renderContent({ ...quietSession, replaced_by_session_id: "sess-successor" }));
+    await waitFor(() => {
+      expect(mocks.sessionThreadProps).toHaveBeenLastCalledWith(
+        expect.objectContaining({ readOnly: true })
+      );
+    });
+    expect(mocks.sessionThreadDrawerContext).toBeNull();
+    expect(mocks.sessionThreadMounts).toBe(1);
   });
 });

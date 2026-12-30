@@ -84,15 +84,14 @@ function durableClarifyTurnIds(
       const partRequestId = view?.requestId ?? part.data.request_id;
       if (partRequestId !== requestId) continue;
       const ownTurnId = partTurnId(part, undefined) ?? messageTurnId(message);
-      const ids: string[] = [];
-      if (ownTurnId) ids.push(ownTurnId);
-      // Durable clarify events live on synthetic `clarify:<request_id>` assistant messages;
-      // also offer the enclosing assistant turn directly before them.
+      // Durable clarify events live on synthetic `clarify:<request_id>` assistant messages.
+      // Resolve the enclosing assistant turn first; when one exists, do not fall back to the
+      // synthetic ID so an operator start or unloaded prompt vetoes "See the talk".
       if (!ownTurnId || ownTurnId.startsWith(CLARIFY_TURN_PREFIX)) {
         const enclosing = precedingAssistantTurnId(messages, i);
-        if (enclosing && !ids.includes(enclosing)) ids.push(enclosing);
+        if (enclosing) return [enclosing];
       }
-      return ids;
+      return ownTurnId ? [ownTurnId] : [];
     }
   }
   return [];

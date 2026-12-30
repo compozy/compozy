@@ -197,10 +197,6 @@ export function SessionWindowContent({
   const companionReadOnly = Boolean(
     threadAccess.readOnly || remoteOfflineComputerName || remoteEntitlementPausedComputerName
   );
-  const activeTurnId =
-    !liveDataEnabled || session.state === "stopped"
-      ? undefined
-      : (session.activity?.turn_id ?? undefined);
 
   return (
     <SessionDeriveHost
@@ -227,10 +223,9 @@ export function SessionWindowContent({
               workspaceId={workspaceId}
             >
               <SessionMessagesDrawer
-                activeTurnId={activeTurnId}
                 agentName={agentName}
                 openSession={sidebar.openSession}
-                running={controls.isSessionRunning}
+                readOnly={threadAccess.readOnly}
                 sessionId={sessionId}
                 store={sideChat.store}
               >

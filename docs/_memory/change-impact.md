@@ -7,7 +7,9 @@
   The `compozy__session_prompt` description explains where to find it. An explicit answer leaves the automatic reply watch active.
   Agents read history with `compozy__session_history` or `compozy session history` and receipts with `compozy__session_messages`.
 - **History and events.** A `session_reply` wake can include `synthetic.reply_interim` and `synthetic.reply_watch_ids`.
-  The first indicates another reply for `wake_event_id`. The second lists the watches when one reply answers several requests.
+  An interim reply leaves one watch open. For a local reply, `wake_event_id` identifies that watch.
+  A local reply lists the watch IDs only when it answers several requests.
+  A remote reply lists one stable watch ID in `reply_watch_ids`. Its `wake_event_id` identifies one revision of the reply.
   CLI verbs, HTTP and UDS routes, DTOs, OpenAPI and generated clients stay unchanged.
 - **Hooks and extensions.** No changes to hooks, manifests, the Host API, Go or TypeScript SDKs, session panels or MCP.
   Automated extension messages keep their cards.

@@ -57,6 +57,7 @@ import {
   NAVIGATION_LANDING_OFFSET_PX,
   type NavigationLiveState,
 } from "../session-navigation-jump";
+import { useDrawerFindSync } from "./use-drawer-find-sync";
 import { useSessionFindRequest } from "./use-session-find-request";
 import { useSubagentNavigationReveal } from "./use-subagent-navigation-reveal";
 import type {
@@ -73,6 +74,7 @@ const COMPOSER_INPUT_SELECTOR = '[data-testid="composer-input"]';
 const COMPOSER_EDITABLE_SELECTOR = `${COMPOSER_INPUT_SELECTOR} [contenteditable="true"]`;
 const THREAD_ROOT_SELECTOR = "[data-thread-root]";
 const EMPTY_COUNTS: ReadonlyMap<string, number> = new Map();
+const EMPTY_NEEDLES: readonly string[] = [];
 const EMPTY_RELEASED: ReadonlySet<string> = new Set();
 
 interface VisibleRows {
@@ -284,6 +286,7 @@ export function useSessionNavigationHost({
     },
   });
   // Declared after the hook it reads. A closure over a later hook result cannot be memoized.
+  const activeDrawerItemRef = useRef<((itemKey: string | null) => void) | null>(null);
   const jumpToSequence = (sequence: number) => {
     nativeNavigation.clear();
     const request = ++landing.current;
@@ -296,6 +299,7 @@ export function useSessionNavigationHost({
           cursor,
           index
         ),
+      onAgentMessageLanded: itemKey => activeDrawerItemRef.current?.(itemKey),
       readIndex,
       latest,
       setJumpActive,
@@ -318,9 +322,14 @@ export function useSessionNavigationHost({
     workspaceId,
   });
 
-  const needles = findState ? findNeedles(find.matches, find.committedQuery, find.mode) : [];
+  const needles = findState
+    ? findNeedles(find.matches, find.committedQuery, find.mode)
+    : EMPTY_NEEDLES;
+
+  const drawerFind = useDrawerFindSync(latest, findState !== null, needles);
 
   useLayoutEffect(() => {
+    activeDrawerItemRef.current = drawerFind.setActiveItemKey;
     latest.current = {
       agentMessages,
       drawerStore,
@@ -424,6 +433,7 @@ export function useSessionNavigationHost({
     landing.current += 1;
     setJumpActive(false);
     setFindState(null);
+    drawerFind.clear();
     const root = viewportRef.current?.closest(THREAD_ROOT_SELECTOR);
     const editable =
       root?.querySelector<HTMLElement>(COMPOSER_EDITABLE_SELECTOR) ??
