@@ -242,7 +242,7 @@ export function useAgentMessageList({
   const programmaticDepthRef = useRef(0);
   const programmaticScrollTopRef = useRef<number | null>(null);
   const lastReportedViewRef = useRef<string | null>(null);
-  const lastJumpedTargetRef = useRef<MessagesDrawerTarget | null>(null);
+  const lastJumpedSeqRef = useRef<number | null>(null);
   const previousFirstKeyRef = useRef<string | null>(null);
   const previousLastKeyRef = useRef<string | null>(null);
   const prependAnchorRef = useRef<PrependAnchor | null>(null);
@@ -295,12 +295,12 @@ export function useAgentMessageList({
 
   useSessionFindHighlights(contentRef, target.needles ?? EMPTY_NEEDLES, target.itemKey);
 
-  // Land on the target item whenever `target` changes (mark open, face click, quote jump, find).
-  // A target in a section with a sticky moment never lands underneath the sticky line.
+  // Land on the target item whenever `target.seq` changes (mark open, face click, quote jump,
+  // find jump). Highlight-only updates (`messagesHighlighted`) keep `target.seq` and do not scroll.
   useEffect(() => {
     if (targetIndex < 0) return undefined;
-    if (lastJumpedTargetRef.current === target) return undefined;
-    lastJumpedTargetRef.current = target;
+    if (lastJumpedSeqRef.current === target.seq) return undefined;
+    lastJumpedSeqRef.current = target.seq;
     lastReportedViewRef.current = target.itemKey;
     pendingPrependAnchorRef.current = null;
 

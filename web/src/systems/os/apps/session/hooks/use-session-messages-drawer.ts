@@ -1,8 +1,9 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_messages";
+import { useLocale } from "@compozy/i18n/react";
 import type { ResizableDrawerProps } from "@compozy/ui";
 import { useSelector } from "@xstate/store-react";
-import { type RefObject, useEffect, useRef } from "react";
+import { type RefObject, useCallback, useEffect, useMemo, useRef } from "react";
 
 import { useAgentMessageIndex } from "@/components/assistant-ui/hooks/use-agent-message-index";
 import {
@@ -13,6 +14,7 @@ import {
 } from "@/systems/session";
 import type {
   MessagesDrawerTarget,
+  MessagesDrawerTargetRequest,
   MessagesReturnFocus,
   SessionWindowDrawerStore,
 } from "@/systems/session/contexts/session-window-drawer-store";
@@ -24,6 +26,8 @@ import type {
   AgentMessageSourceMessage,
   TranscriptRowKey,
 } from "@/systems/session/lib/agent-message-types";
+import { sessionMessageReplyIndex } from "@/systems/session/lib/session-message-replies";
+import { steerProvenanceForMessages } from "@/systems/session/lib/steer-provenance-cache";
 
 const stableSourcesByIndex = new WeakMap<
   AgentMessageIndex,
@@ -120,11 +124,12 @@ export function nearestAgentMessageItem(
 /** Active item driving header range and mark navigation (visible item when loaded, else target). */
 export function resolveActiveItemKey(
   index: AgentMessageIndex,
-  target: MessagesDrawerTarget | null,
+  target: MessagesDrawerTarget | string | null,
   visibleKey: string | null
 ): string | null {
   if (visibleKey && index.itemByKey.has(visibleKey)) return visibleKey;
-  if (target && index.itemByKey.has(target.itemKey)) return target.itemKey;
+  const targetKey = typeof target === "string" ? target : (target?.itemKey ?? null);
+  if (targetKey && index.itemByKey.has(targetKey)) return targetKey;
   return null;
 }
 
@@ -293,16 +298,18 @@ export interface UseSessionMessagesDrawerBodyOptions {
 }
 
 /**
- * Open-only drawer state: reads the shared index and transcript pagination, retains only the
- * current target's last timestamp for nearest-in-time recovery (released on unmount), and
- * derives the referentially stable `sourcesById` map for `AgentMessageList`.
+ * Open-only drawer state: reads the shared index and complete-thread reply/steer indexes, retains
+ * only the current target's last timestamp for nearest-in-time recovery (released on unmount),
+ * and keeps every list prop referentially stable across unrelated streaming deltas.
  */
 export function useSessionMessagesDrawerBody({
   store,
   openSession,
 }: UseSessionMessagesDrawerBodyOptions) {
+  const locale = useLocale();
   const index = useAgentMessageIndex();
-  const transcript = useSessionTranscriptThreadState();
+  const { messages, status, hasOlder, isFetchingOlder, error, loadOlder } =
+    useSessionTranscriptThreadState();
   const target = useSelector(store, snapshot => snapshot.context.messages.target);
   const targetTimestampRef = useRef<{ itemKey: string; timestampMs: number | null } | null>(null);
 
@@ -319,7 +326,7 @@ export function useSessionMessagesDrawerBody({
 
   // When the target item leaves the index, move to the nearest item in time; close if none remain.
   useEffect(() => {
-    if (!target || transcript.status === "pending") return;
+    if (!target || status === "pending") return;
     const currentTarget = store.getSnapshot().context.messages.target;
     if (!currentTarget || index.itemByKey.has(currentTarget.itemKey)) return;
     const referenceMs =
@@ -332,23 +339,43 @@ export function useSessionMessagesDrawerBody({
     } else {
       store.trigger.messagesHidden();
     }
-  }, [index, store, target, transcript.status]);
+  }, [index, status, store, target]);
 
   const resolvedTarget = target && index.itemByKey.has(target.itemKey) ? target : null;
-  const sourcesById = stableAgentMessageSources(transcript.messages, index);
+  const sourcesById = stableAgentMessageSources(messages, index);
+  // Complete-thread cached indexes keep split-send arguments and earlier steer provenance intact
+  // while preserving object identity across unrelated prose deltas (AM-24, AM-15).
+  const replyIndex = sessionMessageReplyIndex(messages);
+  const steerProvenance = steerProvenanceForMessages(messages, locale);
+
+  const older = useMemo(
+    () => ({
+      available: hasOlder,
+      loading: isFetchingOlder,
+      error,
+      onLoad: loadOlder,
+    }),
+    [error, hasOlder, isFetchingOlder, loadOlder]
+  );
+  const onTarget = useCallback(
+    (nextTarget: MessagesDrawerTargetRequest) => store.trigger.messagesShown(nextTarget),
+    [store]
+  );
+  const onView = useCallback(
+    (itemKey: string) => store.trigger.messagesViewed({ itemKey }),
+    [store]
+  );
+  const navigation = useMemo<SubagentNavigation>(() => ({ openSession }), [openSession]);
 
   return {
     index,
     sourcesById,
+    replyIndex,
+    steerProvenance,
     target: resolvedTarget,
-    older: {
-      available: transcript.hasOlder,
-      loading: transcript.isFetchingOlder,
-      error: transcript.error,
-      onLoad: transcript.loadOlder,
-    },
-    onTarget: (nextTarget: MessagesDrawerTarget) => store.trigger.messagesShown(nextTarget),
-    onView: (itemKey: string) => store.trigger.messagesViewed({ itemKey }),
-    navigation: { openSession } satisfies SubagentNavigation,
+    older,
+    onTarget,
+    onView,
+    navigation,
   };
 }

@@ -517,6 +517,27 @@ describe("nested scroller reveal", () => {
     expect(viewport.scrollTop).toBe(1184);
     expect(onScrolled).toHaveBeenCalledWith(1184);
   });
+
+  // AM-26: locateMarkAnchor is the single mark range locator shared by drawer navigation and Find.
+  it("Should return a Range selecting the matched mark contents and null when absent (AM-26)", () => {
+    const row = document.createElement("div");
+    const anchor = transcriptRowKey("msg-multi", "send:2");
+    const markWithoutAnchor = document.createElement("div");
+    markWithoutAnchor.dataset.testid = "agent-message-mark";
+    const otherMark = document.createElement("div");
+    otherMark.dataset.testid = "agent-message-mark";
+    otherMark.dataset.anchor = transcriptRowKey("msg-multi", "send:1");
+    const targetMark = document.createElement("div");
+    targetMark.dataset.testid = "agent-message-mark";
+    targetMark.dataset.anchor = anchor;
+    targetMark.textContent = "2 messages";
+    row.append(markWithoutAnchor, otherMark, targetMark);
+
+    const range = locateMarkAnchor(row, anchor);
+    expect(range).not.toBeNull();
+    expect(range?.commonAncestorContainer).toBe(targetMark);
+    expect(locateMarkAnchor(row, transcriptRowKey("msg-multi", "send:missing"))).toBeNull();
+  });
 });
 
 // Suite: virtual row measurement (BUG-20260906-promoted-turn-missing-live).

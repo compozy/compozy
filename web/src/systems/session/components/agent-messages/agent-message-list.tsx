@@ -9,7 +9,10 @@ import { Button } from "@compozy/ui";
 import { SessionLoadOlderButton } from "@/systems/session/components/session-load-older-button";
 import type { SessionMessageOpen } from "@/systems/session/components/session-messages/session-message-party";
 import { useSessionMessageOpen } from "@/systems/session/components/session-messages/use-session-message-open";
-import type { MessagesDrawerTarget } from "@/systems/session/contexts/session-window-drawer-store";
+import type {
+  MessagesDrawerTarget,
+  MessagesDrawerTargetRequest,
+} from "@/systems/session/contexts/session-window-drawer-store";
 import {
   indexMessagesById,
   resolveAgentMessageContent,
@@ -55,6 +58,10 @@ export interface AgentMessageListProps {
    * Preferred over `messages` so unrelated live prose deltas never re-render the list.
    */
   sourcesById?: ReadonlyMap<string, AgentMessageSourceMessage>;
+  /** Complete-thread reply index (AM-24); falls back to `sourceList` only for standalone callers. */
+  replyIndex?: SessionMessageReplyIndex;
+  /** Complete-thread steer provenance index (AM-24); falls back to `sourceList` only for standalone callers. */
+  steerProvenance?: SteerProvenanceIndex;
   /** Fallback message array when `sourcesById` is not supplied (stories and standalone tests). */
   messages?: readonly ThreadMessage[];
   /** The agent name of this session. */
@@ -62,7 +69,7 @@ export interface AgentMessageListProps {
   target: MessagesDrawerTarget;
   older: { available: boolean; loading: boolean; error: Error | null; onLoad: () => void };
   /** A press on a quote. */
-  onTarget: (target: MessagesDrawerTarget) => void;
+  onTarget: (target: MessagesDrawerTargetRequest) => void;
   /** The item in the middle of the screen changed. */
   onView: (itemKey: string) => void;
 }
@@ -119,7 +126,7 @@ function AgentMessageVirtualRow({
   replyIndex: SessionMessageReplyIndex;
   steerProvenance: SteerProvenanceIndex;
   target: MessagesDrawerTarget;
-  onTarget: (target: MessagesDrawerTarget) => void;
+  onTarget: (target: MessagesDrawerTargetRequest) => void;
   onOpen?: SessionMessageOpen;
 }) {
   if (row.kind === "older") {
@@ -177,6 +184,8 @@ function AgentMessageVirtualRow({
 export const AgentMessageList = memo(function AgentMessageList({
   index,
   sourcesById,
+  replyIndex: replyIndexProp,
+  steerProvenance: steerProvenanceProp,
   messages,
   agentName,
   target,
@@ -192,8 +201,8 @@ export const AgentMessageList = memo(function AgentMessageList({
   const rows = buildAgentMessageDrawerRows(index, showOlder);
   const sourceList = sourcesById ? sourceListForMap(sourcesById) : (messages ?? EMPTY_MESSAGES);
   const messagesById = sourcesById ?? indexMessagesById(sourceList);
-  const replyIndex = sessionMessageReplyIndex(sourceList);
-  const steerProvenance = steerProvenanceForMessages(sourceList, locale);
+  const replyIndex = replyIndexProp ?? sessionMessageReplyIndex(sourceList);
+  const steerProvenance = steerProvenanceProp ?? steerProvenanceForMessages(sourceList, locale);
 
   const {
     viewportRef,
