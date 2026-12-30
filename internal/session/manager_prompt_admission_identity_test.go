@@ -1039,6 +1039,35 @@ func (r recoveryReportAckFailure) MarkIndeterminateReportNoted(context.Context, 
 
 // IT-002: an idle paused instance holds unattended input but allows operator prompts.
 func TestPausedInstancePromptAdmission(t *testing.T) {
+	t.Run("Should ignore a stale release after the last child message was canceled", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h, parent, _ := newAlwaysOnWakeHarness(t)
+		child := createAlwaysOnWakeChild(t, h, parent.ID)
+		if err := h.manager.StopWithCause(ctx, child.ID, CauseShutdown, "daemon restart"); err != nil {
+			t.Fatal(err)
+		}
+		result, err := h.manager.SendPrompt(ctx, child.ID, SendPromptOpts{
+			Message: "obsolete", MessageID: "obsolete", IdempotencyKey: "obsolete",
+			Origin: acp.ExtensionPromptOrigin("swarm"),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.manager.inputQueue.Cancel(ctx, child.ID, result.QueueEntryID); err != nil {
+			t.Fatal(err)
+		}
+		h.manager.SetInstanceCeilingReader(func(context.Context, string, string) (*InstanceCeiling, error) {
+			return nil, errors.New("canceled input must not start recovery")
+		})
+		if err := h.manager.ReleaseInstanceChildInputs(ctx, child.ID); err != nil {
+			t.Fatal(err)
+		}
+		if info, err := h.manager.Status(ctx, child.ID); err != nil || info.State != StateStopped {
+			t.Fatalf("child after cancellation = %+v, %v", info, err)
+		}
+	})
+
 	for _, tc := range []struct {
 		name      string
 		cause     StopCause
