@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/compozy/compozy/internal/diagnostics"
 )
 
 // SessionInspectionRequest describes a short-lived ACP session used only to read advertised options.
@@ -34,7 +36,7 @@ type SessionModelInspection struct {
 // enrich it, so a rejected model or an exhausted budget never discards the list.
 func InspectSessionModels(ctx context.Context, req SessionInspectionRequest) (SessionModelInspection, error) {
 	var result SessionModelInspection
-	err := inspectSession(ctx, req, func(driver *Driver, proc *AgentProcess) error {
+	inspectErr, cleanupErr := inspectSession(ctx, req, func(driver *Driver, proc *AgentProcess) error {
 		result.Options = CloneSessionConfigOptions(proc.CapsSnapshot().ConfigOptions)
 		model, ok := ModelConfigOption(result.Options)
 		if !ok {
@@ -71,8 +73,13 @@ func InspectSessionModels(ctx context.Context, req SessionInspectionRequest) (Se
 		}
 		return nil
 	})
-	if err != nil {
-		return SessionModelInspection{}, err
+	if inspectErr != nil {
+		return SessionModelInspection{}, errors.Join(inspectErr, cleanupErr)
+	}
+	if cleanupErr != nil {
+		inspectionLogger().WarnContext(ctx, "acp: model inspection cleanup failed",
+			"agent_name", strings.TrimSpace(req.AgentName),
+			"error", diagnostics.RedactAndBound(cleanupErr.Error(), startErrorLogBytes))
 	}
 	return result, nil
 }
@@ -90,11 +97,11 @@ func InspectSessionConfigOptions(
 	req SessionInspectionRequest,
 ) ([]SessionConfigOption, error) {
 	var options []SessionConfigOption
-	err := inspectSession(ctx, req, func(_ *Driver, proc *AgentProcess) error {
+	inspectErr, cleanupErr := inspectSession(ctx, req, func(_ *Driver, proc *AgentProcess) error {
 		options = CloneSessionConfigOptions(proc.CapsSnapshot().ConfigOptions)
 		return nil
 	})
-	return options, err
+	return options, errors.Join(inspectErr, cleanupErr)
 }
 
 // inspectSession owns the disposable process and joins its bounded cleanup on every exit.
@@ -102,9 +109,9 @@ func inspectSession(
 	ctx context.Context,
 	req SessionInspectionRequest,
 	inspect func(*Driver, *AgentProcess) error,
-) (err error) {
+) (inspectErr, cleanupErr error) {
 	if ctx == nil {
-		return errors.New("acp: session inspection context is required")
+		return errors.New("acp: session inspection context is required"), nil
 	}
 	driver := New(WithLogger(inspectionLogger()))
 	proc, err := driver.Start(withSpawnProvider(ctx, req.TelemetryProvider), StartOpts{
@@ -115,7 +122,7 @@ func inspectSession(
 		Inspection: true,
 	})
 	if err != nil {
-		return fmt.Errorf("acp: inspect session config options: %w", err)
+		return fmt.Errorf("acp: inspect session config options: %w", err), nil
 	}
 	defer func() {
 		// Stop uses defaultStopTimeout for cooperative shutdown before signal escalation.
@@ -124,9 +131,9 @@ func inspectSession(
 		stopCtx, cancel := context.WithTimeout(context.Background(), 2*defaultStopTimeout)
 		defer cancel()
 		if stopErr := driver.stop(stopCtx, proc, true); stopErr != nil {
-			err = errors.Join(err, fmt.Errorf("acp: stop inspected session: %w", stopErr))
+			cleanupErr = fmt.Errorf("acp: stop inspected session: %w", stopErr)
 		}
 	}()
 
-	return inspect(driver, proc)
+	return inspect(driver, proc), nil
 }

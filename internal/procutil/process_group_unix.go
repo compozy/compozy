@@ -16,13 +16,19 @@ import (
 )
 
 const (
-	linuxOS = "linux"
+	linuxOS  = "linux"
+	darwinOS = "darwin"
 
 	processGroupPollInterval  = 10 * time.Millisecond
 	processGroupDrainDeadline = 250 * time.Millisecond
 )
 
 var errProcessGroupEnumerationUnavailable = errors.New("process group enumeration unavailable")
+
+type processGroupMember struct {
+	pid   int
+	state string
+}
 
 // ConfigureCommandSession starts the command in a new Unix session.
 func ConfigureCommandSession(cmd *exec.Cmd) {
@@ -144,14 +150,20 @@ func waitForProcessGroupIDExit(pgid int, timeout time.Duration, killed bool) err
 		if err != nil && !errors.Is(err, syscall.EPERM) {
 			return fmt.Errorf("check process group (pid %d): %w", pgid, err)
 		}
-		if err == nil && killed && runtime.GOOS == linuxOS {
-			members, enumerationErr := linuxProcessGroupMembers(pgid, true)
-			if enumerationErr == nil && len(members) == 0 {
+		expired := !time.Now().Before(deadline)
+		checkExited := killed && (runtime.GOOS == darwinOS || (runtime.GOOS == linuxOS && err == nil))
+		if checkExited || expired {
+			member, enumerationErr := liveProcessGroupMember(pgid)
+			if checkExited && enumerationErr == nil && member.pid == 0 {
 				return nil
 			}
-		}
-		if time.Now().After(deadline) {
-			return fmt.Errorf("wait for process group exit (pid %d): deadline exceeded after %s", pgid, timeout)
+			if expired || !time.Now().Before(deadline) {
+				waitErr := fmt.Errorf("wait for process group exit (pid %d): deadline exceeded after %s", pgid, timeout)
+				if member.pid > 0 {
+					return fmt.Errorf("%w: remaining member pid %d, state %s", waitErr, member.pid, member.state)
+				}
+				return errors.Join(waitErr, enumerationErr)
+			}
 		}
 		<-ticker.C
 	}
@@ -168,8 +180,9 @@ func KillCommandProcessGroupAndWait(cmd *exec.Cmd, timeout time.Duration) error 
 // KillProcessGroupIDAndWait forcefully terminates any remaining members of a process group.
 func KillProcessGroupIDAndWait(pgid int, timeout time.Duration) error {
 	signalErr := SignalProcessGroupID(pgid, syscall.SIGKILL)
-	// After successful SIGKILL, remaining zombies cannot fork another member.
-	waitErr := waitForProcessGroupIDExit(pgid, timeout, signalErr == nil)
+	// macOS can return EPERM for a group with only zombies.
+	checkExited := signalErr == nil || (runtime.GOOS == darwinOS && errors.Is(signalErr, syscall.EPERM))
+	waitErr := waitForProcessGroupIDExit(pgid, timeout, checkExited)
 	return joinProcessGroupKillResult(signalErr, waitErr)
 }
 
@@ -193,7 +206,8 @@ func signalProcessGroupMembersLinux(pgid int, sig syscall.Signal, ignoreMissing 
 	}
 
 	signaled := false
-	for _, pid := range members {
+	for _, member := range members {
+		pid := member.pid
 		if pid == pgid {
 			continue
 		}
@@ -250,8 +264,8 @@ func waitForLinuxDescendantsToExit(pgid int, timeout time.Duration) {
 		}
 
 		descendantsRemain := false
-		for _, pid := range members {
-			if pid != pgid {
+		for _, member := range members {
+			if member.pid != pgid {
 				descendantsRemain = true
 				break
 			}
@@ -264,13 +278,13 @@ func waitForLinuxDescendantsToExit(pgid int, timeout time.Duration) {
 	}
 }
 
-func linuxProcessGroupMembers(pgid int, excludeExited bool) ([]int, error) {
+func linuxProcessGroupMembers(pgid int, excludeExited bool) ([]processGroupMember, error) {
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
 		return nil, errProcessGroupEnumerationUnavailable
 	}
 
-	members := make([]int, 0, 4)
+	members := make([]processGroupMember, 0, 4)
 	for _, entry := range entries {
 		if !entry.IsDir() {
 			continue
@@ -294,10 +308,10 @@ func linuxProcessGroupMembers(pgid int, excludeExited bool) ([]int, error) {
 		if excludeExited && (state == "Z" || state == "X") {
 			continue
 		}
-		members = append(members, pid)
+		members = append(members, processGroupMember{pid: pid, state: state})
 	}
 
-	slices.Sort(members)
+	slices.SortFunc(members, func(a, b processGroupMember) int { return a.pid - b.pid })
 	return members, nil
 }
 
