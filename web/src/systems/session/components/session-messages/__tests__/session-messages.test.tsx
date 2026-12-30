@@ -18,7 +18,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider, UIProvider } from "@compozy/ui";
 
 import { createAgentMessageRows } from "@/components/assistant-ui/agent-message-rows";
-import { deriveSessionRowsForIndex } from "@/components/assistant-ui/session-timeline.logic";
+import * as sessionTimelineLogicModule from "@/components/assistant-ui/session-timeline.logic";
+import {
+  deriveSessionRows,
+  deriveSessionRowsForIndex,
+} from "@/components/assistant-ui/session-timeline.logic";
 import { firstFindRange } from "@/components/assistant-ui/session-find-ranges";
 import { useAgentMessageIndex } from "@/components/assistant-ui/hooks/use-agent-message-index";
 import {
@@ -29,7 +33,6 @@ import {
 import { assistantMessagePlacement } from "@/components/assistant-ui/session-assistant-message.logic";
 import { SessionSteerReceipt } from "@/components/assistant-ui/session-steer-receipt";
 import { SessionThread } from "@/components/assistant-ui/session-thread";
-import { deriveSessionRows } from "@/components/assistant-ui/session-timeline.logic";
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
 import { computersListOptions } from "@/systems/computers";
 import { DEFAULT_COMPUTERS_LIST } from "@/systems/computers/mocks/handlers";
@@ -4539,6 +4542,90 @@ describe("agent message marks", () => {
     );
     expect(placement.hasRenderableContent).toBe(false);
     expect(placement.renders).toBe(false);
+  });
+
+  it("Should share one unfolded row cache between row indexing and placement while tracking the current mark index", () => {
+    const steerPart = {
+      id: "steer-shared-1",
+      type: "data-compozy-event",
+      turnId: "turn-shared",
+      timestamp: new Date(AT + 1_000).toISOString(),
+      data: {
+        type: "transcript_marker.created",
+        turn_id: "turn-shared",
+        timestamp: new Date(AT + 1_000).toISOString(),
+        marker: {
+          kind: PROMPT_STEERED_MARKER,
+          summary: "Steered into live turn.",
+          occurred_at: new Date(AT + 1_000).toISOString(),
+          evidence: {
+            message_id: "msg-steer-shared",
+            authored_text: "Reuse the unfolded cache",
+            steer_delivery: "pending_injection",
+            origin: {
+              kind: "session",
+              session_id: SENDER_ID,
+              workspace_id: WS,
+              agent_name: "claude",
+              title_at_send: "Refactor billing",
+              hop: 1,
+              notify_on_complete: false,
+            },
+          },
+        },
+      },
+    };
+    const sharedContent = [steerPart];
+    const messages = [
+      {
+        id: "op-shared",
+        role: "user" as const,
+        content: [{ type: "text", text: "Start" }],
+        metadata: { custom: { message_id: "op-shared", origin: { kind: "operator" } } },
+      },
+      {
+        id: "asst-shared",
+        role: "assistant" as const,
+        metadata: { custom: { turn_id: "turn-shared" } },
+        content: sharedContent,
+      },
+    ];
+    const provenance = steerProvenanceForMessages(messages, "en");
+    const rowsOf = createAgentMessageRows(messages, { locale: "en", provenance });
+    const deriveSpy = vi.spyOn(sessionTimelineLogicModule, "deriveSessionRowsForIndex");
+    try {
+      const index = agentMessageIndex(messages, { startLoaded: true, rowsOf });
+      const assistantMsg = messages[1]!;
+
+      // Placement reuses the exact unfolded rows derived during indexing (no second derivation).
+      const anchorParts = agentMessagePartsOf(assistantMsg, provenance, index);
+      expect(anchorParts.anchorParts.has(steerPart)).toBe(true);
+      expect(anchorParts.hiddenParts.has(steerPart)).toBe(false);
+      expect(deriveSpy).toHaveBeenCalledTimes(1);
+
+      // Re-evaluating with a different mark index still reads the new index without re-deriving rows.
+      const rowKey = transcriptRowKey(assistantMsg.id, "data:steer-shared-1");
+      const hiddenIndex: AgentMessageIndex = {
+        ...index,
+        markByAnchor: new Map(),
+        hidden: new Set([rowKey]),
+      };
+      const hiddenParts = agentMessagePartsOf(
+        { id: assistantMsg.id, content: sharedContent },
+        provenance,
+        hiddenIndex
+      );
+      expect(hiddenParts.hiddenParts.has(steerPart)).toBe(true);
+      expect(hiddenParts.anchorParts.has(steerPart)).toBe(false);
+      expect(deriveSpy).toHaveBeenCalledTimes(1);
+
+      // A new content array (live stream delta) invalidates the cache and derives once more.
+      const nextContent = [steerPart];
+      agentMessagePartsOf({ id: assistantMsg.id, content: nextContent }, provenance, hiddenIndex);
+      expect(deriveSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      deriveSpy.mockRestore();
+    }
   });
 });
 
