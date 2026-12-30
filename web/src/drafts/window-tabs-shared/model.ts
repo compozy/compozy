@@ -13,7 +13,8 @@ export type DraftAppId =
   | "agents"
   | "automations"
   | "browser"
-  | "settings";
+  | "settings"
+  | "usage";
 
 export interface DraftWindow {
   id: string;

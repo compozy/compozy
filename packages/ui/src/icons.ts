@@ -61,6 +61,7 @@ export {
   CalendarPlus,
   CaseSensitive,
   ChartBar,
+  ChartGantt,
   Check,
   CheckCheck,
   CheckCircle2,
