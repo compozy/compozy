@@ -26,8 +26,8 @@ type caseAttemptLoader struct {
 	links        map[string][]sqlcgen.CaseAttemptSignal
 	turns        []sqlcgen.CaseAttemptTurn
 	attemptTurns map[string][]sqlcgen.CaseAttemptTurn
-	admissions   map[string]sqlcgen.SessionPromptAdmission
-	senders      map[string]sqlcgen.Session
+	admissions   map[string]*sqlcgen.SessionPromptAdmission
+	senders      map[string]*sqlcgen.Session
 	receipts     map[caseTurnKey]string
 	attemptsByID map[string]*sqlcgen.CaseAttempt
 	sessionIDs   map[string]bool

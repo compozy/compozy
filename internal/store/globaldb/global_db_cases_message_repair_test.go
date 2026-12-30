@@ -7,6 +7,7 @@ import (
 
 	"github.com/compozy/compozy/internal/cases"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
 // Invariant: a message admission survives a failed ledger write and restart;
@@ -235,6 +236,201 @@ FROM case_attempts WHERE admission_id=?`, req.ID).Scan(&running); err != nil || 
 			}
 		})
 	}
+	t.Run("Should recover a message in another case and a changed delivery state", func(t *testing.T) {
+		t.Parallel()
+		db, workspace, parent, _ := subagentFixture(t)
+		at := db.now()
+		first := seedCaseLifecycleAttempt(t, db, workspace, parent, at, true)
+		registerSubagentSession(t, db, workspace, "recipient", "", "", at)
+		maintainCaseLedger(t, db)
+		req := promptAdmissionRequest(workspace, "recipient", "partial", at.Add(time.Second))
+		req.Origin = []byte(`{"kind":"session","session_id":"parent","sender_turn_id":"picked-turn"}`)
+		if _, created, err := db.ClaimSessionPromptAdmission(t.Context(), req); err != nil || !created {
+			t.Fatalf("created = %v, error = %v", created, err)
+		}
+		if err := db.CommitSessionPromptDispatch(
+			t.Context(),
+			workspace,
+			req.SessionID,
+			req.IdempotencyKey,
+			req.Now,
+		); err != nil {
+			t.Fatal(err)
+		}
+		second := seedBoundaryCase(t, db, workspace, "LIFECYCLE-2")
+		q := sqlcgen.New(db.DB())
+		if err := q.InsertCaseAttempt(t.Context(), sqlcgen.InsertCaseAttemptParams{
+			ID: "second-pick", CaseID: second, Kind: "pick", SessionID: parent, WholeSession: 1,
+			ProfileID: store.DefaultProfileID, WorkspaceID: workspace, LastStatus: "running",
+			StartedAt: store.FormatTimestamp(at),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		maintainCaseLedger(t, db)
+		for _, id := range []string{first, second} {
+			if _, err := q.GetCaseAttempt(t.Context(), "prompted_"+req.ID+"_"+id); err != nil {
+				t.Fatalf("case %s missing prompted attempt: %v", id, err)
+			}
+		}
+		// Bypass the normal case write to simulate a missed indeterminate transition.
+		if _, err := db.DB().
+			ExecContext(t.Context(), "UPDATE session_prompt_admissions SET state='indeterminate', indeterminate_reason='fixture' WHERE id=?", req.ID); err != nil {
+			t.Fatal(err)
+		}
+		maintainCaseLedger(t, db)
+		for _, id := range []string{first, second} {
+			a, err := q.GetCaseAttempt(t.Context(), "prompted_"+req.ID+"_"+id)
+			if err != nil || a.LastStatus != "unknown" || a.EndedAt == "" {
+				t.Fatalf("case %s changed attempt = %+v, error = %v", id, a, err)
+			}
+		}
+	})
+	t.Run("Should skip admissions in sessions with unrelated past case work", func(t *testing.T) {
+		t.Parallel()
+		db, workspace, parent, _ := subagentFixture(t)
+		at := db.now()
+		first := seedCaseLifecycleAttempt(t, db, workspace, parent, at, false)
+		registerSubagentSession(t, db, workspace, "recipient", "", "", at)
+		older := seedBoundaryCase(t, db, workspace, "older-case")
+		q := sqlcgen.New(db.DB())
+		for _, sessionID := range []string{parent, "recipient"} {
+			a := sqlcgen.InsertCaseAttemptParams{
+				ID: "older-" + sessionID, CaseID: older, Kind: "pick", SessionID: sessionID,
+				ProfileID: store.DefaultProfileID, WorkspaceID: workspace, LastStatus: "completed",
+				StartedAt: store.FormatTimestamp(at.Add(-time.Hour)), EndedAt: store.FormatTimestamp(at),
+			}
+			if err := q.InsertCaseAttempt(t.Context(), a); err != nil {
+				t.Fatal(err)
+			}
+			if err := q.InsertCaseAttemptTurn(t.Context(), sqlcgen.InsertCaseAttemptTurnParams{
+				SessionID: sessionID, AttemptID: a.ID, TurnID: "older-turn",
+				Rule: "picked_turn", StartedAt: a.StartedAt, EndedAt: a.EndedAt, Outcome: "completed",
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		maintainCaseLedger(t, db)
+		for suffix, origin := range map[string]string{
+			"handoff":  `{"kind":"session","session_id":"parent","sender_turn_id":"picked-turn"}`,
+			"operator": `{"kind":"operator"}`,
+		} {
+			req := promptAdmissionRequest(workspace, "recipient", suffix, at.Add(time.Minute))
+			req.Origin = []byte(origin)
+			if _, created, err := db.ClaimSessionPromptAdmission(t.Context(), req); err != nil || !created {
+				t.Fatalf("created = %v, error = %v", created, err)
+			}
+			if err := db.CommitSessionPromptDispatch(
+				t.Context(),
+				workspace,
+				req.SessionID,
+				req.IdempotencyKey,
+				req.Now,
+			); err != nil {
+				t.Fatal(err)
+			}
+		}
+		candidates, err := db.Cases().
+			listCaseRecoveryAdmissions(t.Context(), store.FormatTimestamp(at.Add(-48*time.Hour)), "", 100)
+		if err != nil || len(candidates) != 0 {
+			t.Fatalf("unrelated past work caused replay: candidates = %v, error = %v", candidates, err)
+		}
+		if _, err := q.GetCaseAttempt(t.Context(), "prompted_admission-handoff_"+first); err != nil {
+			t.Fatal(err)
+		}
+		snapshot, err := db.Cases().Load(t.Context(), older)
+		if err != nil || len(snapshot.Attempts) != 2 {
+			t.Fatalf("older case attempts = %d, error = %v", len(snapshot.Attempts), err)
+		}
+	})
+	t.Run("Should repair an undelivered message after the receiving turn changes", func(t *testing.T) {
+		t.Parallel()
+		db, workspace, parent, _ := subagentFixture(t)
+		at := db.now()
+		caseID := seedCaseLifecycleAttempt(t, db, workspace, parent, at, false)
+		if _, err := db.DB().
+			ExecContext(t.Context(), `UPDATE sessions SET state='active', activity_json='{"turn_id":"picked-turn"}' WHERE id=?`, parent); err != nil {
+			t.Fatal(err)
+		}
+		maintainCaseLedger(t, db)
+		req := promptAdmissionRequest(workspace, parent, "undelivered", at.Add(time.Minute))
+		req.Origin = []byte(`{"kind":"operator"}`)
+		if _, created, err := db.ClaimSessionPromptAdmission(t.Context(), req); err != nil || !created {
+			t.Fatalf("created = %v, error = %v", created, err)
+		}
+		if err := db.CommitSessionPromptDispatch(
+			t.Context(),
+			workspace,
+			req.SessionID,
+			req.IdempotencyKey,
+			req.Now,
+		); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.DB().
+			ExecContext(t.Context(), `UPDATE sessions SET activity_json='{"turn_id":"unrelated-turn"}' WHERE id=?`, parent); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.DB().
+			ExecContext(t.Context(), "UPDATE session_prompt_admissions SET state='indeterminate', indeterminate_reason='fixture' WHERE id=?", req.ID); err != nil {
+			t.Fatal(err)
+		}
+		maintainCaseLedger(t, db)
+		a, err := db.Cases().readQueries.GetCaseAttempt(t.Context(), "prompted_"+req.ID+"_"+caseID)
+		if err != nil || a.LastStatus != "unknown" || a.EndedAt == "" {
+			t.Fatalf("undelivered attempt = %+v, error = %v", a, err)
+		}
+		candidates, err := db.Cases().
+			listCaseRecoveryAdmissions(t.Context(), store.FormatTimestamp(at.Add(-48*time.Hour)), "", 100)
+		if err != nil || len(candidates) != 0 {
+			t.Fatalf("settled delivery caused replay: candidates = %v, error = %v", candidates, err)
+		}
+	})
+	t.Run("Should recover a later message that becomes eligible in the same maintenance pass", func(t *testing.T) {
+		t.Parallel()
+		db, workspace, parent, _ := subagentFixture(t)
+		at := db.now().Add(-47 * time.Hour)
+		caseID := seedCaseLifecycleAttempt(t, db, workspace, parent, at, false)
+		registerSubagentSession(t, db, workspace, "recipient", "", "", at)
+		registerSubagentSession(t, db, workspace, "leaf", "", "", at)
+		maintainCaseLedger(t, db)
+
+		first := promptAdmissionRequest(workspace, "recipient", "chain-1", at.Add(time.Minute))
+		first.Origin = []byte(`{"kind":"session","session_id":"parent","sender_turn_id":"picked-turn"}`)
+		second := promptAdmissionRequest(workspace, "leaf", "chain-2", at.Add(2*time.Minute))
+		second.Origin = []byte(`{"kind":"session","session_id":"recipient","sender_turn_id":"turn-chain-1"}`)
+		for _, req := range []*store.SessionPromptAdmissionRequest{&first, &second} {
+			if _, created, err := db.ClaimSessionPromptAdmission(t.Context(), *req); err != nil || !created {
+				t.Fatalf("created = %v, error = %v", created, err)
+			}
+			// Simulate a committed admission whose case write was missed.
+			if _, err := db.DB().
+				ExecContext(t.Context(), "UPDATE session_prompt_admissions SET state='dispatch_committed' WHERE id=?", req.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		repo := db.Cases()
+		for range 2 {
+			if err := repo.Maintain(t.Context(), 100); err != nil {
+				t.Fatal(err)
+			}
+		}
+		position, err := loadCaseBackfillPosition(t.Context(), repo.readQueries)
+		if err != nil || position.Phase != "messages" {
+			t.Fatalf("position = %+v, error = %v", position, err)
+		}
+		if err := repo.Maintain(t.Context(), 100); err != nil {
+			t.Fatal(err)
+		}
+		for _, req := range []*store.SessionPromptAdmissionRequest{&first, &second} {
+			if _, err := repo.readQueries.GetCaseAttempt(t.Context(), "prompted_"+req.ID+"_"+caseID); err != nil {
+				t.Fatalf("message %s did not recover in this phase: %v", req.ID, err)
+			}
+		}
+		position, err = loadCaseBackfillPosition(t.Context(), repo.readQueries)
+		if err != nil || position.Phase != "pull_requests" {
+			t.Fatalf("position = %+v, error = %v", position, err)
+		}
+	})
 }
 
 func loadPromptedAttempt(t *testing.T, db *GlobalDB, caseID string) cases.AttemptRecord {

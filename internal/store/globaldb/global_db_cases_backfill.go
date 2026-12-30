@@ -150,7 +150,8 @@ func backfillCaseRows[T any](
 					break
 				}
 			}
-			if after == len(rows) && len(rows) < b.limit {
+			// A message can make a later admission eligible. Only an empty message batch ends that phase.
+			if after == len(rows) && len(rows) < b.limit && b.position.Phase != "messages" {
 				return endOfPhase, nil
 			}
 			return next, nil
@@ -256,30 +257,33 @@ func (r *CaseRepo) listCaseRecoveryAdmissions(ctx context.Context, cutoff, after
 }
 
 func (b *caseBackfill) messages(ctx context.Context) error {
-	ids, err := b.repo.listCaseRecoveryAdmissions(
-		ctx, store.FormatTimestamp(b.now.Add(-48*time.Hour)), b.position.After, b.limit,
-	)
-	if err != nil {
-		return fmt.Errorf("list admissions for case backfill: %w", err)
-	}
-	return backfillCaseRows(
-		ctx,
-		b,
-		ids,
-		"pull_requests",
-		caseBackfillID,
-		func(ctx context.Context, tx *store.WriteTx, id string) error {
-			row, err := sqlcgen.New(tx).GetCaseAdmission(ctx, id)
-			if errors.Is(err, sql.ErrNoRows) {
-				return nil
-			}
-			if err != nil {
-				return err
-			}
-			replayCaseMessage(ctx, tx, &row, b.now)
+	cutoff := store.FormatTimestamp(b.now.Add(-48 * time.Hour))
+	for remaining := b.limit; remaining > 0; {
+		ids, err := b.repo.listCaseRecoveryAdmissions(ctx, cutoff, b.position.After, remaining)
+		if err != nil {
+			return fmt.Errorf("list admissions for case backfill: %w", err)
+		}
+		if err := backfillCaseRows(ctx, b, ids, "pull_requests", caseBackfillID, b.replayMessage); err != nil {
+			return err
+		}
+		if len(ids) == 0 {
 			return nil
-		},
-	)
+		}
+		remaining -= len(ids)
+	}
+	return nil
+}
+
+func (b *caseBackfill) replayMessage(ctx context.Context, tx *store.WriteTx, id string) error {
+	row, err := sqlcgen.New(tx).GetCaseAdmission(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	replayCaseMessage(ctx, tx, &row, b.now)
+	return nil
 }
 
 func (b *caseBackfill) pullRequests(ctx context.Context) error {

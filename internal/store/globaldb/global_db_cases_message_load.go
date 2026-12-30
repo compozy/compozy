@@ -28,12 +28,14 @@ func (l *caseAttemptLoader) readMessages(ctx context.Context, id string) error {
 	if err != nil {
 		return fmt.Errorf("read case turn receipts: %w", err)
 	}
-	l.admissions = make(map[string]sqlcgen.SessionPromptAdmission, len(admissions))
-	for _, admission := range admissions {
+	l.admissions = make(map[string]*sqlcgen.SessionPromptAdmission, len(admissions))
+	for i := range admissions {
+		admission := &admissions[i]
 		l.admissions[admission.ID] = admission
 	}
-	l.senders = make(map[string]sqlcgen.Session, len(senders))
-	for _, sender := range senders {
+	l.senders = make(map[string]*sqlcgen.Session, len(senders))
+	for i := range senders {
+		sender := &senders[i]
 		l.senders[sender.ID] = sender
 	}
 	l.receipts = make(map[caseTurnKey]string, len(receipts))
