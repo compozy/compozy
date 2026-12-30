@@ -20,6 +20,8 @@ type rotatableProxy struct {
 	mu            sync.RWMutex
 	clientKey     string
 	managementKey string
+	modelsBody    string
+	credsBody     string
 	hits          map[string]int
 }
 
@@ -28,6 +30,8 @@ func newRotatableProxy(t *testing.T, clientKey, managementKey string) *rotatable
 	p := &rotatableProxy{
 		clientKey:     clientKey,
 		managementKey: managementKey,
+		modelsBody:    `{"data":[{"id":"m","owned_by":"openai"}]}`,
+		credsBody:     `{"files":[{"provider":"codex","auth_index":"a"}]}`,
 		hits:          map[string]int{},
 	}
 	p.Server = httptest.NewServer(http.HandlerFunc(p.serve))
@@ -42,6 +46,12 @@ func (p *rotatableProxy) setKeys(clientKey, managementKey string) {
 	p.managementKey = managementKey
 }
 
+func (p *rotatableProxy) setCredentialsBody(body string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.credsBody = body
+}
+
 func (p *rotatableProxy) hitCount(path string) int {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
@@ -53,6 +63,8 @@ func (p *rotatableProxy) serve(w http.ResponseWriter, r *http.Request) {
 	p.hits[r.URL.Path]++
 	clientKey := p.clientKey
 	managementKey := p.managementKey
+	modelsBody := p.modelsBody
+	credsBody := p.credsBody
 	p.mu.Unlock()
 
 	if strings.HasPrefix(r.URL.Path, management) {
@@ -62,7 +74,7 @@ func (p *rotatableProxy) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("X-CPA-VERSION", "8.1.36")
 		w.WriteHeader(http.StatusOK)
-		_, _ = io.WriteString(w, `{"files":[{"provider":"codex","auth_index":"a"}]}`)
+		_, _ = io.WriteString(w, credsBody)
 		return
 	}
 	if r.Header.Get("Authorization") != "Bearer "+clientKey {
@@ -71,7 +83,7 @@ func (p *rotatableProxy) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("X-CPA-VERSION", "8.1.36")
 	w.WriteHeader(http.StatusOK)
-	_, _ = io.WriteString(w, `{"data":[{"id":"m","owned_by":"openai"}]}`)
+	_, _ = io.WriteString(w, modelsBody)
 }
 
 type connectHarness struct {
@@ -438,4 +450,176 @@ func TestConnectVaultReuseAndAccess(t *testing.T) {
 				resolveCalls, srv.hitCount("/v1/models"), srv.hitCount(credentialsPath))
 		}
 	})
+}
+
+func TestConnectRoutePreservation(t *testing.T) {
+	t.Parallel()
+	t.Run("Should keep automatic route when last account disappears across Edit and repeat CLI connect [UT-010]",
+		func(t *testing.T) {
+			t.Parallel()
+			srv := newRotatableProxy(t, "client-v1", "mgmt-v1")
+			h := newConnectHarness(nil)
+			// Initial client-only connect discovers codex via /v1/models.
+			st, err := h.svc.Connect(t.Context(), ConnectRequest{BaseURL: srv.URL, ClientKey: "client-v1"})
+			if err != nil || st.Providers[1].Route != RouteAutomatic {
+				t.Fatalf("initial Connect() status=%+v err=%v", st, err)
+			}
+			// All codex accounts disappear before Settings Edit adds the management key.
+			srv.setCredentialsBody(`{"files":[]}`)
+			st, err = h.svc.Connect(t.Context(), ConnectRequest{
+				BaseURL:       srv.URL,
+				ManagementKey: "mgmt-v1",
+				KeysFromVault: true,
+				Providers: map[string]string{
+					ProviderClaude: RouteDirect,
+					ProviderCodex:  RouteAutomatic,
+					ProviderAgy:    RouteDirect,
+				},
+			})
+			if err != nil {
+				t.Fatalf("Edit adding management key error = %v", err)
+			}
+			if st.Providers[1].Route != RouteAutomatic || st.Providers[1].ActiveRoute != ActiveRouteProxy ||
+				st.Providers[1].Pool.Status != NoAccount {
+				t.Fatalf("EC-6 violated on Edit: codex=%+v", st.Providers[1])
+			}
+			// Repeat CLI connection to the same server with omitted Providers must keep codex routed.
+			st, err = h.svc.Connect(t.Context(), ConnectRequest{
+				BaseURL:       srv.URL,
+				KeysFromVault: true,
+			})
+			if err != nil {
+				t.Fatalf("repeat CLI connect error = %v", err)
+			}
+			if st.Providers[1].Route != RouteAutomatic || st.Providers[1].ActiveRoute != ActiveRouteProxy ||
+				st.Providers[1].Pool.Status != NoAccount {
+				t.Fatalf("EC-6 violated on repeat CLI connect: codex=%+v", st.Providers[1])
+			}
+		},
+	)
+
+	t.Run("Should preserve direct exceptions when accounts appear and honor explicit operator changes [UT-010]",
+		func(t *testing.T) {
+			t.Parallel()
+			srv := newRotatableProxy(t, "client-v1", "mgmt-v1")
+			srv.setCredentialsBody(`{"files":[{"provider":"codex","auth_index":"a"}]}`)
+			h := newConnectHarness(nil)
+			st, err := h.svc.Connect(t.Context(), ConnectRequest{
+				BaseURL:       srv.URL,
+				ClientKey:     "client-v1",
+				ManagementKey: "mgmt-v1",
+				Providers:     map[string]string{ProviderCodex: RouteDirect},
+			})
+			if err != nil {
+				t.Fatalf("initial Connect(--except codex) error = %v", err)
+			}
+			if st.Providers[0].Route != RouteDirect || st.Providers[1].Route != RouteDirect {
+				t.Fatalf("expected direct routes on initial connect, got %+v", st.Providers)
+			}
+			// New claude accounts appear later while codex already has accounts.
+			srv.setCredentialsBody(
+				`{"files":[{"provider":"claude","auth_index":"c"},{"provider":"codex","auth_index":"a"}]}`,
+			)
+			// Repeat CLI connect to the same server with omitted Providers keeps both direct.
+			st, err = h.svc.Connect(t.Context(), ConnectRequest{
+				BaseURL:       srv.URL,
+				KeysFromVault: true,
+			})
+			if err != nil {
+				t.Fatalf("repeat CLI connect error = %v", err)
+			}
+			if st.Providers[0].Route != RouteDirect || st.Providers[1].Route != RouteDirect {
+				t.Fatalf("EC-5 violated on repeat CLI connect: providers=%+v", st.Providers)
+			}
+			// Explicit operator change enables claude while leaving codex direct.
+			st, err = h.svc.Connect(t.Context(), ConnectRequest{
+				BaseURL:       srv.URL,
+				KeysFromVault: true,
+				Providers:     map[string]string{ProviderClaude: RouteAutomatic},
+			})
+			if err != nil {
+				t.Fatalf("explicit enable claude error = %v", err)
+			}
+			if st.Providers[0].Route != RouteAutomatic || st.Providers[0].ActiveRoute != ActiveRouteProxy ||
+				st.Providers[1].Route != RouteDirect {
+				t.Fatalf("explicit enable did not apply cleanly: providers=%+v", st.Providers)
+			}
+			// Explicit operator exception switches claude back to direct.
+			st, err = h.svc.Connect(t.Context(), ConnectRequest{
+				BaseURL:       srv.URL,
+				KeysFromVault: true,
+				Providers:     map[string]string{ProviderClaude: RouteDirect},
+			})
+			if err != nil {
+				t.Fatalf("explicit disable claude error = %v", err)
+			}
+			if st.Providers[0].Route != RouteDirect || st.Providers[0].ActiveRoute != RouteDirect {
+				t.Fatalf("explicit disable did not apply cleanly: providers=%+v", st.Providers)
+			}
+		},
+	)
+
+	t.Run("Should keep first-connect discovery and preserve bound-secret and Antigravity eligibility [UT-010]",
+		func(t *testing.T) {
+			t.Parallel()
+			srv := newRotatableProxy(t, "client-v1", "mgmt-v1")
+			srv.setCredentialsBody(
+				`{"files":[{"provider":"claude","auth_index":"c"},` +
+					`{"provider":"codex","auth_index":"a"},` +
+					`{"provider":"antigravity","auth_index":"g"}]}`,
+			)
+			h := newConnectHarness(nil)
+			boundCfg := config.Config{
+				Providers: map[string]config.ProviderConfig{
+					ProviderCodex: {AuthMode: config.ProviderAuthModeBoundSecret},
+				},
+			}
+			h.svc.Apply(t.Context(), &boundCfg, false)
+
+			// First connection discovers claude and agy, while keeping bound-secret codex direct.
+			st, err := h.svc.Connect(t.Context(), ConnectRequest{
+				BaseURL:       srv.URL,
+				ClientKey:     "client-v1",
+				ManagementKey: "mgmt-v1",
+			})
+			if err != nil {
+				t.Fatalf("first Connect() error = %v", err)
+			}
+			if st.Providers[0].Route != RouteAutomatic || st.Providers[0].ActiveRoute != ActiveRouteProxy {
+				t.Fatalf("first connect did not discover claude: %+v", st.Providers[0])
+			}
+			if st.Providers[1].Route != RouteDirect || st.Providers[1].ActiveRoute != RouteDirect {
+				t.Fatalf("bound-secret codex must stay direct: %+v", st.Providers[1])
+			}
+			if st.Providers[2].Route != RouteAutomatic || st.Providers[2].ActiveRoute != RouteDirect ||
+				!slices.Contains(st.Warnings, "agy_route_unavailable") {
+				t.Fatalf("agy without custom command must stay direct with warning: status=%+v", st)
+			}
+			// Explicit automatic request cannot override bound-secret codex; agy custom command stays custom_command.
+			customAgy := config.Config{
+				Providers: map[string]config.ProviderConfig{
+					ProviderCodex: {AuthMode: config.ProviderAuthModeBoundSecret},
+					ProviderAgy:   {Command: "custom-agy"},
+				},
+			}
+			h.svc.Apply(t.Context(), &customAgy, false)
+			st, err = h.svc.Connect(t.Context(), ConnectRequest{
+				BaseURL:       srv.URL,
+				KeysFromVault: true,
+				Providers: map[string]string{
+					ProviderCodex: RouteAutomatic,
+					ProviderAgy:   RouteAutomatic,
+				},
+			})
+			if err != nil {
+				t.Fatalf("repeat Connect() with bound codex error = %v", err)
+			}
+			if st.Providers[1].Route != RouteDirect || st.Providers[1].ActiveRoute != RouteDirect {
+				t.Fatalf("explicit request overrode bound-secret codex: %+v", st.Providers[1])
+			}
+			if st.Providers[2].ActiveRoute != ActiveRouteCustomCommand || !st.Providers[2].CommandOverride {
+				t.Fatalf("agy custom command eligibility lost: %+v", st.Providers[2])
+			}
+		},
+	)
 }

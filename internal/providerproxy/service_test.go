@@ -200,9 +200,28 @@ func TestRouteDiscovery(t *testing.T) {
 			t.Context(),
 			ConnectRequest{BaseURL: srv.URL, ClientKey: srv.ClientKey, ManagementKey: srv.ManagementKey},
 		)
+		if err != nil || v.Providers[0].Route != RouteDirect || v.Providers[1].Route != RouteAutomatic ||
+			v.Providers[2].Route != RouteDirect || !v.Providers[0].CommandOverride {
+			t.Fatalf("repeat connect altered saved routes: err=%v providers=%+v", err, v.Providers)
+		}
+		v, err = s.Connect(
+			t.Context(),
+			ConnectRequest{
+				BaseURL:       srv.URL,
+				KeysFromVault: true,
+				Providers: map[string]string{
+					ProviderClaude: RouteAutomatic,
+					ProviderCodex:  RouteAutomatic,
+					ProviderAgy:    RouteAutomatic,
+				},
+			},
+		)
 		if err != nil || v.Providers[0].ActiveRoute != "proxy" || !v.Providers[0].CommandOverride ||
-			v.Providers[2].ActiveRoute != "custom_command" {
+			v.Providers[1].ActiveRoute != "proxy" || v.Providers[2].ActiveRoute != "custom_command" {
 			t.Fatal("lost command facts")
+		}
+		if _, err := s.Disconnect(t.Context()); err != nil {
+			t.Fatal(err)
 		}
 		before := srv.Hits(credentialsPath)
 		srv.Set("/v1/models", proxytest.Response{Status: 200, Body: `{"data":[{"id":"chat","owned_by":"openai"}]}`})

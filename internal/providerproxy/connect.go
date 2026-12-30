@@ -83,11 +83,12 @@ func (s *Service) Connect(ctx context.Context, r ConnectRequest) (Status, error)
 			return err
 		}
 		cfg := candidate
+		sameServer := s.cfg.BaseURL != "" && strings.EqualFold(s.cfg.BaseURL, candidate.BaseURL)
 		if s.cfg.Kind != "" || s.cfg.BaseURL != "" {
 			cfg.RecheckAccounts = s.cfg.RecheckAccounts
 			cfg.ResumeSessions = s.cfg.ResumeSessions
 		}
-		cfg.Providers = s.discoverRoutes(info, keys.management, r.Providers)
+		cfg.Providers = s.discoverRoutes(info, keys.management, r.Providers, sameServer)
 		if err := s.opt.Save(saveCtx, cfg, writes); err != nil {
 			return err
 		}
@@ -166,25 +167,59 @@ func hasSecretInURL(baseURL string, keys credentials) bool {
 		keys.management != "" && strings.Contains(baseURL, keys.management)
 }
 
-func (s *Service) discoverRoutes(info ServerInfo, managementKey string, requested map[string]string) map[string]string {
+func (s *Service) discoverRoutes(
+	info ServerInfo,
+	managementKey string,
+	requested map[string]string,
+	sameServer bool,
+) map[string]string {
 	providers := map[string]string{}
 	for _, id := range []string{ProviderClaude, ProviderCodex, ProviderAgy} {
-		has := slices.ContainsFunc(info.Accounts, func(a Account) bool { return a.Family == id })
-		if managementKey == "" {
-			for _, owner := range info.Owners {
-				if family(owner) == id {
-					has = true
-					break
-				}
-			}
-		}
-		route := RouteDirect
-		if has && requested[id] != RouteDirect && !s.bound(id) {
-			route = RouteAutomatic
-		}
-		providers[id] = route
+		providers[id] = s.resolveProviderRoute(id, info, managementKey, requested[id], sameServer)
 	}
 	return providers
+}
+
+func (s *Service) resolveProviderRoute(
+	id string,
+	info ServerInfo,
+	managementKey string,
+	requested string,
+	sameServer bool,
+) string {
+	if s.bound(id) {
+		return RouteDirect
+	}
+	if requested == RouteDirect {
+		return RouteDirect
+	}
+	if requested == RouteAutomatic {
+		return RouteAutomatic
+	}
+	if sameServer {
+		if s.cfg.Providers[id] == RouteAutomatic {
+			return RouteAutomatic
+		}
+		return RouteDirect
+	}
+	if providerHasAccounts(id, info, managementKey) {
+		return RouteAutomatic
+	}
+	return RouteDirect
+}
+
+func providerHasAccounts(id string, info ServerInfo, managementKey string) bool {
+	if slices.ContainsFunc(info.Accounts, func(a Account) bool { return a.Family == id }) {
+		return true
+	}
+	if managementKey == "" {
+		for _, owner := range info.Owners {
+			if family(owner) == id {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (s *Service) bound(id string) bool {
