@@ -314,9 +314,20 @@ func TestStringUsesDynamicSecretsAndRemainsIdempotent(t *testing.T) {
 		if got := view.MCPMetadataString(input); got != want || view.MCPMetadataString(got) != want {
 			t.Fatalf("MCP metadata = %q, want %q", got, want)
 		}
-		for _, key := range []string{"auth_token", "access_token", "refresh_token", "claim_token"} {
+		for _, key := range []string{
+			"auth_token", "access_token", "refresh_token", "claim_token", "api_token",
+			"session_token", "secret_token", "github_token", "csrf_token",
+		} {
 			if got := view.MCPMetadataString(key + ": example"); got != key+": "+Marker {
 				t.Fatalf("explicit credential assignment = %q", got)
+			}
+		}
+		for _, assignment := range []string{
+			"api_token: AbCdEfGhIjKlMnOpQrStUvWx", "session_token: abcdefghijklmnopq", "token: aBcDef",
+		} {
+			key, _, _ := strings.Cut(assignment, ":")
+			if got := view.MCPMetadataString(assignment); got != key+": "+Marker {
+				t.Fatalf("opaque token assignment = %q", got)
 			}
 		}
 		if got := view.ExactBinaryString(prose); got != "element_token: [REDACTED] action path" {
@@ -327,6 +338,35 @@ func TestStringUsesDynamicSecretsAndRemainsIdempotent(t *testing.T) {
 		} {
 			if rule, err := view.MCPMetadataRule([]byte(raw)); err != nil || rule != "registered_secret" {
 				t.Fatalf("metadata scan %q = %q, %v", raw, rule, err)
+			}
+		}
+	})
+
+	t.Run("Should mask overlapping registered and provider credentials in MCP metadata", func(t *testing.T) {
+		t.Parallel()
+		const sendGrid = "SG.abcdefghijklm.nopqrstuvwxyz"
+		const dotted = "sk-1234567890sample.privatepart"
+		const jwe = "eyJhbGciOiJkaXIifQ..iv.ciphertext.tag"
+		registry := newDynamicSecretRegistry()
+		for _, secret := range []string{sendGrid, dotted, jwe, "partialfixture", "hf_transformers"} {
+			registry.register(secret)
+		}
+		view := registry.snapshot.Load()
+		for _, value := range []string{sendGrid, dotted, jwe, "ghp_partialfixture0123456", "hf_transformers"} {
+			got := view.MCPMetadataString("use " + value + " now")
+			if got != "use "+Marker+" now" && got != Marker {
+				t.Fatal("an overlapping match exposed part of a credential")
+			}
+			if rule, err := view.MCPMetadataRule(
+				[]byte(`{"note":"` + value + `"}`),
+			); err != nil ||
+				rule != "registered_secret" {
+				t.Fatalf("overlap rule = %q, %v", rule, err)
+			}
+		}
+		for _, value := range []string{sendGrid, jwe, "hf_abc1234567", "exa_abcDefghijk", "fal_abcdefghijklmnopq"} {
+			if emptySecretSnapshot.MCPMetadataString(value) != Marker {
+				t.Fatal("an unregistered provider credential was only partly masked")
 			}
 		}
 	})
@@ -633,6 +673,9 @@ func TestEngineRedactsSeededProviderPrefixes(t *testing.T) {
 			text := "credential=" + secret.value
 			redactedText := engine.RedactString(text)
 			assertRedactionRemovedValue(t, redactedText, secret.value)
+			if emptySecretSnapshot.MCPMetadataString(secret.value) != Marker {
+				t.Fatalf("MCP metadata retained a %s credential", secret.name)
+			}
 
 			raw, err := json.Marshal(map[string]string{
 				redactionMessageFieldKey:   text,

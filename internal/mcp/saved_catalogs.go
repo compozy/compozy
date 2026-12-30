@@ -200,6 +200,9 @@ func (c *SavedCatalogs) delete(path, server string) {
 		c.refused[path] = true
 	} else {
 		delete(c.refused, path)
+		if c.warned[path].reason == "delete_failed" {
+			delete(c.warned, path)
+		}
 	}
 }
 

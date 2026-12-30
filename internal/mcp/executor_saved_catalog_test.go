@@ -158,6 +158,26 @@ func testSavedCatalogSecrets(t *testing.T) {
 		}
 		absent(t, c.path(binding.identity))
 	})
+	t.Run("Should report another deletion failure after a successful retry", func(t *testing.T) {
+		var logs bytes.Buffer
+		c := openTestSavedCatalogs(t, t.TempDir(), &logs)
+		path := c.path(binding.identity)
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		fail := func(string) error { return os.ErrPermission }
+		c.remove = fail
+		c.delete(path, "fixture")
+		c.delete(path, "fixture")
+		c.remove = os.Remove
+		c.delete(path, "fixture")
+		c.remove = fail
+		c.delete(path, "fixture")
+		c.remove = os.Remove
+		c.delete(path, "fixture")
+		if strings.Count(logs.String(), `"reason":"delete_failed"`) != 2 || len(c.warned) != 0 {
+			t.Fatal("a successful deletion did not reset the warning")
+		}
+	})
 	t.Run("Should retain a refusal until deletion succeeds after restart", func(t *testing.T) {
 		var logs bytes.Buffer
 		home := t.TempDir()
@@ -399,7 +419,8 @@ func testSavedCatalogDescriptions(t *testing.T) {
 	const role = "instead of carrying a token: role (button, textfield, link, checkbox)"
 	upstream := newFakeSDKServerWithSchemas(nil,
 		json.RawMessage(`{"type":"object","description":"`+role+`"}`), nil, path, "", nil)
-	upstream.AddTool(&sdk.Tool{Name: "select", Description: role, InputSchema: json.RawMessage(`{"type":"object"}`)},
+	const schema = `{"type":"object","properties":{"fal_request_id":{"type":"string"},"hf_transformers":{"type":"string"}}}`
+	upstream.AddTool(&sdk.Tool{Name: "exa_findsimilar", Description: role, InputSchema: json.RawMessage(schema)},
 		func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 			return &sdk.CallToolResult{}, nil
 		})
@@ -419,7 +440,9 @@ func testSavedCatalogDescriptions(t *testing.T) {
 	cache, executor := open()
 	list, err := executor.ListTools(t.Context(), source)
 	if err != nil || len(list) != 2 || list[0].Description != path || list[1].Description != role ||
-		!bytes.Contains(list[0].InputSchema, []byte(role)) {
+		!bytes.Contains(list[0].InputSchema, []byte(role)) || list[1].RawName != "exa_findsimilar" ||
+		!bytes.Contains(list[1].InputSchema, []byte("fal_request_id")) ||
+		!bytes.Contains(list[1].InputSchema, []byte("hf_transformers")) {
 		t.Fatalf("live list = %+v, %v", list, err)
 	}
 	server.Close()
@@ -436,7 +459,7 @@ func testSavedCatalogDescriptions(t *testing.T) {
 	if err != nil || len(restored.Tools) != 2 {
 		t.Fatalf("hosted list = %+v, %v", restored, err)
 	}
-	want := map[string]string{"mcp__fixture__echo": path, "mcp__fixture__select": role}
+	want := map[string]string{"mcp__fixture__echo": path, "mcp__fixture__exa_findsimilar": role}
 	for _, tool := range restored.Tools {
 		if want[tool.Name] == "" || !strings.Contains(tool.Description, want[tool.Name]) ||
 			strings.Contains(tool.Description, redact.Marker) {
@@ -450,10 +473,13 @@ func testSavedCatalogDescriptions(t *testing.T) {
 }
 
 func testSavedCatalogMetadata(t *testing.T) {
-	const registered = "catalogfixtureword"
+	const registered = "fixtureword"
+	const segmented = "SG.firsttestpart.secondtestpart"
 	t.Cleanup(redact.RegisterRequiredSecret(registered))
+	t.Cleanup(redact.RegisterRequiredSecret(segmented))
 	for _, tc := range []struct{ name, value, rule string }{
 		{"Should protect a registered word", registered, "registered_secret"},
+		{"Should protect all segments of a registered key", segmented, "registered_secret"},
 		{"Should protect an API key", "sk-proj-1234567890sample", "provider_token"},
 		{"Should protect a GitHub token", "ghp_0123456789sample", "provider_token"},
 		{"Should protect a bearer token", "Bearer shortfixture", "credential"},
@@ -517,8 +543,10 @@ func testSavedCatalogWarnings(t *testing.T) {
 	raw := savedTestTools(value)
 	cache.save(binding, "v1", raw)
 	redact.RegisterRequiredSecret(value)()
-	if savedTestRead(cache, binding) || savedTestRead(cache, binding) {
-		t.Fatal("a held secret reached the reader")
+	for range 2 {
+		if savedTestRead(cache, binding) {
+			t.Fatal("a held secret reached the reader")
+		}
 	}
 	cache.CredentialsLoaded()
 	if strings.Count(logs.String(), "mcp_catalog.cache_ignored") != 1 {

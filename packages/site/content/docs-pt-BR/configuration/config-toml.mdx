@@ -1697,6 +1697,7 @@ Mudanças na conta, nos escopos, na definição do servidor ou nos segredos conf
 
 As descrições das ferramentas mantêm rótulos como `element_token: AX action path`.
 O daemon mascara segredos registrados e tokens reconhecíveis de provedores nos metadados. Ele recusa a gravação de listas que contêm essas credenciais.
+O daemon aplica essas verificações de MCP mesmo quando `redact.enabled` é `false`.
 O aviso `mcp_catalog.cache_ignored` identifica o servidor e a regra. Ele omite o texto que acionou a regra.
 O daemon não repete o aviso enquanto a lista e o motivo permanecem iguais.
 

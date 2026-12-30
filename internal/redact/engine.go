@@ -63,6 +63,10 @@ func (e *Engine) applyAdditiveHeuristics(redacted string) string {
 }
 
 func redactProviderCredentials(redacted string) string {
+	return replaceProviderCredentials(redacted, nil)
+}
+
+func replaceProviderCredentials(redacted string, replaceToken func(string) string) string {
 	if strings.Contains(redacted, privateKeyBlockEnd) {
 		redacted = privateKeyBlockPattern.ReplaceAllString(redacted, Marker)
 	}
@@ -73,8 +77,13 @@ func redactProviderCredentials(redacted string) string {
 				if (mask&pattern.kind) == 0 || len(redacted) < pattern.minLen {
 					continue
 				}
-				if pattern.hasPrefix(redacted) {
+				if !pattern.hasPrefix(redacted) {
+					continue
+				}
+				if replaceToken == nil {
 					redacted = pattern.expression.ReplaceAllString(redacted, Marker)
+				} else {
+					redacted = pattern.expression.ReplaceAllStringFunc(redacted, replaceToken)
 				}
 			}
 		}

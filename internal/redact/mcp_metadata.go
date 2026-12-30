@@ -7,8 +7,12 @@ import (
 )
 
 var (
-	mcpTokenLabel = regexp.MustCompile(`(?i)^(?:[a-z0-9_.-]+[_-])?token[ \t]*:[ \t]+[a-z]+$`)
-	mcpJWT        = regexp.MustCompile(`\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*`)
+	// Only these documentation labels can introduce a short word or acronym.
+	mcpTokenLabel = regexp.MustCompile(`^(?i:(?:element[_-])?token)[ \t]*:[ \t]+(?:[A-Za-z][a-z]{0,15}|[A-Z]{2,6})$`)
+	// These provider prefixes also introduce ordinary MCP names such as fal_request_id.
+	mcpProviderName = regexp.MustCompile(`^(?:fal|exa|hf)_[a-z][a-z_]{9,15}$`)
+	mcpJWT          = regexp.MustCompile(`\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*\.[A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+){0,2}`)
+	mcpSendGridKey  = regexp.MustCompile(`\bSG\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+`)
 )
 
 // NewMCPMetadataCorpusBuilder applies the same rules to cached and freshly listed tools.
@@ -45,32 +49,55 @@ func (s *SecretSnapshot) mcpMetadata(value string) (string, string) {
 		return Marker, "registered_secret"
 	}
 
-	// Match complete credentials before an assignment can consume only their first word.
-	text := redactProviderCredentials(value)
-	rule := ""
-	if text != value {
-		rule = "provider_token"
-		if strings.Contains(value, privateKeyBlockEnd) {
-			rule = "private_key"
-		}
+	registered := s.maskMCPRegistrations(value)
+	if registered == value {
+		return maskMCPCredentials(value)
 	}
-	if strings.Contains(text, "eyJ") && mcpJWT.MatchString(text) {
-		text = mcpJWT.ReplaceAllString(text, Marker)
-		rule = "jwt"
+	// Either rule can consume part of the other match. Hide the field if the two orders disagree.
+	masked, _ := maskMCPCredentials(registered)
+	credentials, _ := maskMCPCredentials(value)
+	if credentials != value && s.maskMCPRegistrations(credentials) != masked {
+		return Marker, "registered_secret"
 	}
-	text = redactCanonical(text, replaceMCPAssignments)
-	if rule == "" && text != value {
-		rule = "credential"
-	}
-	before := text
+	return masked, "registered_secret"
+}
+
+func (s *SecretSnapshot) maskMCPRegistrations(text string) string {
 	if s.containsEncodingString(text) {
 		text = replaceRegisteredSecrets(text, s.getEncodings())
 	}
 	if s.containsValueString(text) {
 		text = replaceRegisteredSecrets(text, s.values)
 	}
-	if text != before {
-		rule = "registered_secret"
+	return text
+}
+
+func maskMCPCredentials(value string) (string, string) {
+	// The MCP boundary protects complete credentials even when additive log heuristics are disabled.
+	text := value
+	rule := ""
+	if strings.Contains(text, "eyJ") && mcpJWT.MatchString(text) {
+		text = mcpJWT.ReplaceAllString(text, Marker)
+		rule = "jwt"
+	}
+	if strings.Contains(text, "SG.") {
+		text = mcpSendGridKey.ReplaceAllString(text, Marker)
+	}
+	text = replaceProviderCredentials(text, func(token string) string {
+		if mcpProviderName.MatchString(token) {
+			return token
+		}
+		return Marker
+	})
+	if rule == "" && text != value {
+		rule = "provider_token"
+		if strings.Contains(value, privateKeyBlockEnd) {
+			rule = "private_key"
+		}
+	}
+	text = redactCanonical(text, replaceMCPAssignments)
+	if rule == "" && text != value {
+		rule = "credential"
 	}
 	return text, rule
 }
@@ -78,10 +105,7 @@ func (s *SecretSnapshot) mcpMetadata(value string) (string, string) {
 func replaceMCPAssignments(value string) string {
 	return replaceAtCandidates(value, assignmentPattern, nextAssignmentCandidate, func(match string) string {
 		if mcpTokenLabel.MatchString(match) {
-			key, _, _ := strings.Cut(match, ":")
-			if !hasSensitiveKeyFragment(compactSensitiveKey(strings.TrimSpace(key))) {
-				return match
-			}
+			return match
 		}
 		return redactAssignment(match)
 	})

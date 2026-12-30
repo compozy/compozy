@@ -239,18 +239,15 @@ func IsSensitiveKey(key string) bool {
 		return false
 	}
 
-	// Only the end of a name marks a cookie value. Counts and settings such as cookie_count stay public.
-	return hasSensitiveKeyFragment(compact) || strings.HasSuffix(compact, "token") ||
-		strings.HasSuffix(compact, "secret") || strings.HasSuffix(compact, "cookie")
-}
-
-func hasSensitiveKeyFragment(compact string) bool {
+	// Removing separators from both sides covers the underscored and compact spellings.
 	for _, fragment := range sensitiveKeyFragments {
 		if strings.Contains(compact, fragment) {
 			return true
 		}
 	}
-	return false
+	// Only the end of a name marks a cookie value. Counts and settings such as cookie_count stay public.
+	return strings.HasSuffix(compact, "token") || strings.HasSuffix(compact, "secret") ||
+		strings.HasSuffix(compact, "cookie")
 }
 
 func compactSensitiveKey(value string) string {
