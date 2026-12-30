@@ -289,6 +289,9 @@ func (c *deliveryChecks) judge(ctx context.Context, id string, e deliveryEvidenc
 	var result struct {
 		State string `json:"state"`
 	}
+	if errors.Is(err, store.ErrDailyBudgetTurnBlocked) {
+		return deliveryChecking
+	}
 	if err != nil || json.Unmarshal(response.JSON, &result) != nil {
 		return deliveryUnchecked
 	}

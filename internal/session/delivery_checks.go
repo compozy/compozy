@@ -168,6 +168,10 @@ func (c *deliveryChecks) evaluate(
 	if !blocked {
 		e.operator = r.operator
 		state = c.outcome(ctx, main.InstanceID, e, current.CorrectionMessageID, r.correction)
+		// A budget hold precedes execution. Resume or restart retries the saved check.
+		if state == deliveryChecking {
+			return nil
+		}
 	}
 	next := current
 	next.State, next.UpdatedAt = state, m.now().UnixMilli()

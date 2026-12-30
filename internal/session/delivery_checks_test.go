@@ -323,6 +323,49 @@ func TestDeliveryChecks(t *testing.T) {
 }
 
 func TestMonthlyBudgetDeliveryIntegration(t *testing.T) {
+	t.Run("Should retry a budget-held job check once after resume", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		var calls atomic.Int32
+		h, s, db, reports := newDeliveryHarness(
+			t,
+			func(_ context.Context, req backgroundmodel.Request) (backgroundmodel.Response, error) {
+				if req.OperatorTurn {
+					t.Error("a job check inherited the operator exemption")
+				}
+				if calls.Add(1) == 1 {
+					return backgroundmodel.Response{}, &store.DailyBudgetTurnBlockedError{}
+				}
+				return backgroundmodel.Response{JSON: []byte(`{"state":"done"}`)}, nil
+			},
+		)
+		if _, err := db.DB().ExecContext(ctx, `INSERT INTO automation_runs(id,job_id,profile_id,status)
+ VALUES('run','job',?,'running')`, store.DefaultProfileID); err != nil {
+			t.Fatal(err)
+		}
+		h.manager.SetAutomationActAdmission(func(context.Context, string, string) error { return nil })
+		entry, err := h.manager.EnqueueAutomationAct(ctx, s.ID, "run", "Change the file")
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitForCondition(t, "budget-held delivery check", func() bool { return calls.Load() > 0 })
+		drainDelivery(t, h.manager)
+		row, err := db.DeliveryCheck(ctx, s.ID, "job:run")
+		if err != nil || row.State != deliveryChecking || row.CheckedTurnID != entry.TurnID || row.PublishedAt != 0 ||
+			len(reports) != 0 {
+			t.Fatalf("held check=%+v reports=%d error=%v", row, len(reports), err)
+		}
+		for range 2 {
+			h.manager.RecoverDeliveryChecks()
+			drainDelivery(t, h.manager)
+		}
+		row, err = db.DeliveryCheck(ctx, s.ID, "job:run")
+		if err != nil || row.State != deliveryDone || row.CheckedTurnID != entry.TurnID || row.PublishedAt == 0 ||
+			calls.Load() != 2 ||
+			len(reports) != 1 {
+			t.Fatalf("retried check=%+v reports=%d calls=%d error=%v", row, len(reports), calls.Load(), err)
+		}
+	})
 	t.Run("Should check the operator turn while autonomous work waits [IT-012]", func(t *testing.T) {
 		t.Parallel()
 		var checked atomic.Bool
