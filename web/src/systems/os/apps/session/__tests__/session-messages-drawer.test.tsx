@@ -5,7 +5,7 @@ import { act, memo, Profiler, use, useState, type ComponentProps, type ReactNode
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
-import { UIProvider } from "@compozy/ui";
+import { OverlayContainerContext, UIProvider } from "@compozy/ui";
 import { useAgentMessageIndex } from "@/components/assistant-ui/hooks/use-agent-message-index";
 import type { AgentIdentitySource } from "@/systems/agent/lib/agent-identity";
 import { AgentIdentityCatalogContext } from "@/systems/agent/lib/agent-identity-context";
@@ -828,5 +828,86 @@ describe("SessionMessagesDrawer real-path behavior", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  // CodeRabbit 5099856061: in a multi-window desktop, Find opening a narrow messages drawer
+  // overlay must focus its own window's overlay rather than another window's open overlay.
+  it("Should scope narrow Find initialFocus to the owning window overlay container (5099856061)", async () => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(600);
+    const messagesA = [
+      operatorPrompt("op-win-a", "Window A start", 0),
+      incomingSessionMessage("m-win-a", "Window A alpha note", 1_000),
+    ];
+    const messagesB = [
+      operatorPrompt("op-win-b", "Window B start", 0),
+      incomingSessionMessage("m-win-b", "Window B beta note", 2_000),
+    ];
+    const storeA = sessionWindowDrawerLogic.createStore();
+    const storeB = sessionWindowDrawerLogic.createStore();
+
+    function TwoNarrowWindows() {
+      const [overlayA, setOverlayA] = useState<HTMLDivElement | null>(null);
+      const [overlayB, setOverlayB] = useState<HTMLDivElement | null>(null);
+      return (
+        <>
+          <div data-testid="window-a-overlay" ref={setOverlayA}>
+            <OverlayContainerContext value={overlayA}>
+              <RealDrawerHarness messages={messagesA} store={storeA} />
+            </OverlayContainerContext>
+          </div>
+          <div data-testid="window-b-overlay" ref={setOverlayB}>
+            <OverlayContainerContext value={overlayB}>
+              <RealDrawerHarness messages={messagesB} store={storeB}>
+                <input aria-label="Window B find" />
+              </RealDrawerHarness>
+            </OverlayContainerContext>
+          </div>
+        </>
+      );
+    }
+
+    render(<TwoNarrowWindows />);
+
+    const overlayHostA = screen.getByTestId("window-a-overlay");
+    const overlayHostB = screen.getByTestId("window-b-overlay");
+    const findInputB = screen.getByRole("textbox", { name: "Window B find" });
+    const markButtons = screen.getAllByTestId("agent-message-count");
+    const itemA = markButtons[0]!.getAttribute("data-item-key")!;
+    const itemB = markButtons[1]!.getAttribute("data-item-key")!;
+
+    // Window A opens its narrow overlay first (first in document order).
+    act(() => {
+      storeA.trigger.messagesShown({ itemKey: itemA, ring: false });
+    });
+    await waitFor(() => {
+      expect(
+        overlayHostA.querySelector('[data-slot="resizable-drawer"][data-mode="overlay"]')
+      ).not.toBeNull();
+    });
+
+    // Window B opens a Find result (keepFocus: true) while Window A's overlay remains open.
+    findInputB.focus();
+    act(() => {
+      storeB.trigger.messagesShown({
+        itemKey: itemB,
+        ring: true,
+        needles: ["beta"],
+        trigger: findInputB,
+        keepFocus: true,
+      });
+    });
+
+    await waitFor(() => {
+      const overlayA = overlayHostA.querySelector(
+        '[data-slot="resizable-drawer"][data-mode="overlay"]'
+      );
+      const overlayB = overlayHostB.querySelector(
+        '[data-slot="resizable-drawer"][data-mode="overlay"]'
+      );
+      expect(overlayA).not.toBeNull();
+      expect(overlayB).not.toBeNull();
+      expect(overlayB!.contains(document.activeElement)).toBe(true);
+      expect(overlayA!.contains(document.activeElement)).toBe(false);
+    });
   });
 });
