@@ -50,7 +50,9 @@ describe.skipIf(process.platform !== "linux")("installLinuxPackage", () => {
     ).rejects.toThrow(
       "Command pkexec dpkg exited with code 126: Error executing command as another user: Request dismissed"
     );
-    expect(await readFile(log, "utf8")).not.toContain("dpkg -i");
+    // Each fake logs its own call; only pkexec ran, never the fake dpkg.
+    const calls = (await readFile(log, "utf8")).trim().split("\n");
+    expect(calls).toEqual(["pkexec dpkg -i /tmp/a.deb"]);
   });
 
   it("Should fail when dpkg rejects the file even if a fallback could succeed", async () => {
