@@ -61,6 +61,8 @@ export interface MessagesDrawerTarget {
   itemKey: string;
   /** Set by a press on a face, a quote, a find result or "See the talk". */
   ring: boolean;
+  /** The words of a find result, highlighted in the message. */
+  needles?: readonly string[];
 }
 
 interface MessagesDrawerState {
@@ -125,7 +127,7 @@ export const sessionWindowDrawerLogic = createStoreLogic({
       side: { ...context.side, open: false, renamingId: null },
       messages: {
         ...context.messages,
-        target: { itemKey: event.itemKey, ring: event.ring },
+        target: { itemKey: event.itemKey, ring: event.ring, needles: event.needles },
         visibleKey: event.itemKey,
       },
     }),

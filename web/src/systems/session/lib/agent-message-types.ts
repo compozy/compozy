@@ -19,7 +19,9 @@ export interface AgentMessageSourceMessage {
 
 /** One row of the transcript: thread message ID and row ID. Row IDs alone can repeat in a session. */
 export type TranscriptRowKey = string & { readonly __brand: "TranscriptRowKey" };
-export function transcriptRowKey(threadMessageId: string, rowId: string | null): TranscriptRowKey;
+export function transcriptRowKey(threadMessageId: string, rowId: string | null): TranscriptRowKey {
+  return JSON.stringify([threadMessageId, rowId]) as TranscriptRowKey;
+}
 
 /** What the index needs to know about a row. The table in "Row classes" gives the class of each row. */
 export type AgentMessageRow =
