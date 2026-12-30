@@ -1,3 +1,31 @@
+## Agent messages beside the conversation (spec `agent-messages`) — 2026-12-30
+
+- **Behavior.** A mark replaces consecutive agent messages in a session window. Its number opens the messages drawer at the first message.
+  A face selects the first message for that session at the mark. The drawer follows transcript order.
+  The opening message keeps its card. Operator requests and this session's text stay visible. Transcripts without a drawer keep their cards.
+- **Native tools.** On the same computer, the provider header gives the recipient a message ID when it can use `in_reply_to`.
+  The `compozy__session_prompt` description explains where to find it. An explicit answer leaves the automatic reply watch active.
+  Agents read history with `compozy__session_history` or `compozy session history` and receipts with `compozy__session_messages`.
+- **History and events.** A `session_reply` wake can include `synthetic.reply_interim` and `synthetic.reply_watch_ids`.
+  The first indicates another reply for `wake_event_id`. The second lists the watches when one reply answers several requests.
+  CLI verbs, HTTP and UDS routes, DTOs, OpenAPI and generated clients stay unchanged.
+- **Hooks and extensions.** No changes to hooks, manifests, the Host API, Go or TypeScript SDKs, session panels or MCP.
+  Automated extension messages keep their cards.
+- **Isolation.** The Web app reads only the loaded transcript of the current session.
+  The daemon still verifies the original sender and recipient for a text reply across workspaces. The header grants no new access.
+- **Config and state.** No new key, table or column. The limits remain fixed at six faces, four dots per face and ten minutes of context.
+- **Compatibility (SD-013).** Older versions ignore the optional fields. Earlier transcripts need no migration.
+  The daemon does not rewrite messages or infer missing links. No removal, shim or removal release applies.
+- **Web and mobile.** The transcript and drawer share one index. Hidden rows take no space. The transcript retains loaded pages while the drawer is open.
+  Check scroll position during live updates and older history loads. Only one drawer can open per window.
+  Find and global search can open a message. "See the talk" opens the message that started a question's turn.
+  Narrow Web windows use an overlay. The native mobile transcript stays unchanged.
+- **Skill and docs.** The official CompozyOS skill covers the header and `in_reply_to`.
+  Both site languages cover replies, marks and the drawer in [Session Orchestration](../../packages/site/content/docs/sessions/orchestration.mdx).
+  See [Session Message Terms](../../COPY.md#session-message-terms) and the [glossary](glossary.md#session-message).
+- **QA.** [Web messages](../qa/scenarios/ET-web-session-message-card.md), [origin](../qa/scenarios/RT-session-message-origin.md),
+  [replies](../qa/scenarios/RT-session-message-reply.md) and [reload](../qa/scenarios/RT-session-message-reload.md).
+
 ## Always-on autonomy (spec `always-on-autonomy`, #2652) — 2026-12-29
 
 - **Behavior.** New always-on agents start at Auto-review. Existing agents keep their level. Independent work continues while an action waits.

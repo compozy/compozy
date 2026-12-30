@@ -4,24 +4,55 @@ area: RT
 title: Authored session messages survive reconciliation and reload
 persona: Théo
 journey: J-11
-expected: Ordinary prompts and structured slash commands render exactly once in authoritative server chronology before the work they initiate; live SSE reconciliation and a cold permalink reload preserve the exact authored text without duplication, movement, or loss.
-entry_points: web session thread; POST session prompt; transcript REST and SSE
+expected: Live updates and a cold reload preserve authored text, mark counts, message order and recorded replies without duplication.
+entry_points: Web session transcript; messages drawer; POST session prompt; transcript REST and SSE
 qa_status: untested
 bug_ids: BUG-20260713-session-user-message-reorders-or-disappears; BUG-20260801-web-prompt-missing-message-id
 fix_status: fixed
 retest_status: pending
 fix_commits: 8eeb8a38; a73b6587
-evidence: /Users/pedronauck/dev/qa-labs/compozy-session-prompt-idempotency-current-web-20260801-081126-391752-lab/qa-artifacts/qa/session-prompt-reloaded-centered.png; /Users/pedronauck/dev/qa-labs/compozy-session-prompt-idempotency-current-web-20260801-081126-391752-lab/qa-artifacts/qa/session-prompt-reloaded-deterministic.png; /Users/pedronauck/dev/qa-labs/compozy-session-prompt-idempotency-current-web-20260801-081126-391752-lab/qa-artifacts/qa/cold-reload-dom-counts.json; docs/qa/evidence/2026-08-03-pr-291-remediation/CH-session-prompt-identity-permission.png; docs/qa/evidence/2026-08-03-pr-291-remediation/CH-session-prompt-identity-complete.png; docs/qa/evidence/2026-08-03-pr-291-remediation/CH-session-prompt-identity-reload.png; docs/qa/evidence/2026-08-03-pr-291-remediation/session-thread-folded-turns.png
-last_report: docs/qa/reports/2026-08-03-pr-291-remediation.md
-overlaps: RT-045; RT-058; TA-089
+evidence:
+last_report:
+overlaps: RT-045; RT-058; TA-089; ET-web-session-message-card; RT-session-message-reply
 ---
 
 ## Overlapping deliveries
 
-Record the transcript entry sequences while an agent sends a message, receives a progress note
-and gets a watched reply. Reconnect with an overlapping cursor and reload. Verify one row per
-entry and one sent card per turn and call, with the same parties, full text, links and outcomes.
-Repeat an identical assistant response in a separate turn. Both answers must remain visible.
+1. Send an ordinary operator prompt and a structured slash command. Record the exact text and server sequence for each.
+2. Have the agent send a watched question and receive a progress note and a final answer.
+   Record the parties, text, links and outcomes. Insert another message between the question and answer.
+3. Reconnect the event stream with an overlapping cursor. Check the mark counts against the original records.
+   Open each mark. Check one drawer entry per message, including a send split across two assistant messages.
+4. Repeat identical assistant text in a separate turn. Check that both answers remain visible.
+5. Reload the permalink without cached data. Check each operator input once, before the work it started.
+   Check the same marks and record order. Select the quoted question. Verify the original text, destination and outcome.
+6. Open an earlier release's transcript. Check marks without any change to the stored messages.
+
+## Older history and live updates
+
+1. Open a long transcript with several marks and older pages available. Start the loaded page with an agent message.
+   Check that this message belongs to a mark until the actual start of the session loads.
+2. Open a mark near the top. Record the visible message and its position.
+   Select **Load older messages** in the drawer. Check that both views gain the older history without moving the visible message.
+3. Repeat when older messages extend the first mark. Check that the same message stays visible.
+   Load the actual start. If another agent opened the session, check its card and the first drawer entry.
+   Exclude the opening message from all mark counts.
+4. Scroll through the drawer. Check that the transcript indicates the mark for the messages in view.
+   Use **Previous mark** and **Next mark**. Check that each button disables at its own boundary.
+   Check that all loaded pages remain available while the drawer stays open.
+5. End the transcript with a mark. Scroll both views at least 200 px above the end.
+   Have another agent send a live message before the current session writes more text.
+   Check that neither the transcript nor the drawer moves. Check that the last mark grows without moving existing faces.
+6. Return to the end. Send another message. Check that the drawer follows it once.
+   Reconcile a steer receipt with its stored message. Expect one entry in the same position.
+7. Rewind past the selected message. Check that the drawer selects the nearest remaining message.
+   Clear the test session. Check that the marks disappear and the drawer closes.
+
+## Earlier evidence
+
+The [prompt identity report](../reports/2026-07-31-session-prompt-idempotency-post-review.md) and
+[permission and reload report](../reports/2026-08-03-pr-291-remediation.md) cover earlier builds.
+The marks and messages drawer still require a new walk.
 
 story: As a returning user I can trust that every message I authored remains in its original place when live agent output arrives and when I reload the session later.
 
@@ -45,7 +76,7 @@ QA impact 2026-08-03: settled assistant text on both sides of a permission decis
 visible as transcript content; only reasoning and tool work fold. Reset for a fresh live permission
 flow and cold permalink reload from the current build.
 
-2026-08-03 isolated retest: real Codex session `sess-349f0185279f8457` rendered assistant text at
+2026-08-03 isolated retest: a real Codex session rendered assistant text at
 sequence 8, an interactive permission request and `allow-once` decision at sequences 37–38, and
 the completion text at sequence 48 before ending at sequence 52. A cold reload of the canonical
 permalink retained both text segments around the permission boundary. Independent structured CLI
