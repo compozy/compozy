@@ -109,7 +109,11 @@ describe("useCreateWorktree", () => {
     mocks.createWorktree.mockResolvedValue(worktree);
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const queryKey = workspaceKeys.worktrees("ws_alpha");
-    queryClient.setQueryData<WorktreesResponse>(queryKey, { worktrees: [], discovered: [] });
+    queryClient.setQueryData<WorktreesResponse>(queryKey, {
+      worktrees: [],
+      discovered: [],
+      repo: { git_backed: true, git_available: true },
+    });
     const observer = new QueryObserver(queryClient, {
       queryKey,
       queryFn: () => new Promise<WorktreesResponse>(() => undefined),
