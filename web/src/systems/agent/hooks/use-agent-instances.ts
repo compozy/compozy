@@ -4,7 +4,7 @@ import { useAgentWindowScope } from "./use-agent-window-scope";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { settleSessionsSeen } from "@/systems/session";
+import { settleInstanceSeen } from "@/systems/session";
 import { caseKeys } from "@/systems/cases";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { notifyUser } from "@/lib/user-feedback";
@@ -479,10 +479,10 @@ export function useMarkAgentInstanceSeen(computerId?: ComputerId) {
             ),
           }
       );
-      await settleSessionsSeen(queryClient, {
+      await settleInstanceSeen(queryClient, {
         computerId,
         workspaceId: instance.workspace_id || "@user",
-        sessionIds: instance.main_session_id ? [instance.main_session_id] : [],
+        sessionId: instance.main_session_id,
       });
     },
   });

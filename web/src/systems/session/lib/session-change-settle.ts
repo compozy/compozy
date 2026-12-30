@@ -1,7 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 
 import type { SessionPayload } from "../types";
-import { patchCatalogRows, patchSessionReads } from "./session-catalog-patch";
+import { cancelSessionReads, patchCatalogRows, patchSessionReads } from "./session-catalog-patch";
 import type { SettledSessionChange } from "./session-departure-settle";
 import { cancelCatalogReads, rereadSessionMutationQueries } from "./session-query-invalidation";
 
@@ -14,8 +14,11 @@ export async function settleSessionChange(
   { workspaceId, sessionIds, computerId }: SettledSessionChange,
   change: (session: SessionPayload) => SessionPayload
 ): Promise<{ reread: Promise<void> }> {
-  await cancelCatalogReads(queryClient, workspaceId, computerId);
   const ids = new Set(sessionIds);
+  await Promise.all([
+    cancelCatalogReads(queryClient, workspaceId, computerId),
+    cancelSessionReads(queryClient, computerId, ids),
+  ]);
   const changed = (session: SessionPayload) => (ids.has(session.id) ? change(session) : session);
   patchCatalogRows(queryClient, computerId, changed);
   patchSessionReads(queryClient, computerId, changed);

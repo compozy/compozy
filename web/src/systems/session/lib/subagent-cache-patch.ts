@@ -20,13 +20,27 @@ export interface CachedSubagent {
 
 type SubagentChange = (row: CachedSubagent) => CachedSubagent | null;
 
+/** The daemon's row, as a paged read or a poll holds it, or the view of it. */
+type StoredSubagent = Omit<CachedSubagent, "id"> & { id?: string; subagent_id?: string };
+
+/** The daemon's row has its ID in `subagent_id`. The change reads `id`, and the row keeps its form. */
+function changedRow(row: StoredSubagent, change: SubagentChange): StoredSubagent | null {
+  if (row.id !== undefined || row.subagent_id === undefined) return change(row as CachedSubagent);
+  const current: CachedSubagent = { ...row, id: row.subagent_id };
+  const next = change(current);
+  if (next === null) return null;
+  if (next === current) return row;
+  const { id: _id, ...stored } = next;
+  return stored;
+}
+
 /** The roster has `rows`, its poll has `subagents`, and the paged lists have pages of them. */
 function changedSubagentData(data: unknown, change: SubagentChange): unknown {
   if (typeof data !== "object" || data === null) return data;
   for (const field of ["rows", "subagents"] as const) {
     const rows = (data as Record<string, unknown>)[field];
     if (!Array.isArray(rows)) continue;
-    const next = (rows as CachedSubagent[]).flatMap(row => change(row) ?? []);
+    const next = (rows as StoredSubagent[]).flatMap(row => changedRow(row, change) ?? []);
     return next.length !== rows.length || next.some((row, index) => row !== rows[index])
       ? { ...data, [field]: next }
       : data;

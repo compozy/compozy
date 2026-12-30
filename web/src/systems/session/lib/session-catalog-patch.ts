@@ -10,6 +10,7 @@ import type { SessionListFilters, SessionPayload } from "../types";
 import { sessionKeys } from "./query-keys";
 import { catalogRows, mapCatalogRows } from "./session-catalog-sharing";
 import { sessionListParentId } from "./session-hierarchy";
+import { sessionIsInLater } from "./session-later";
 import { queryKeyHasScope } from "./session-query-policy";
 
 /** The filters of a query that holds session rows. */
@@ -54,9 +55,29 @@ export function cachedFamilyIds(rows: readonly SessionPayload[], rootId: string)
   return ids;
 }
 
+/** A read without this filter excludes the archived sessions, or the ones in Later. */
+const isListed = (filter: "include" | "exclude" | "only" | undefined, member: boolean) =>
+  filter === "include" || member === (filter === "only");
+
+/** Whether the change takes the row out of a read with these filters. */
+function leavesRead(
+  { board_column: columns, archive, later }: SessionListFilters,
+  row: SessionPayload,
+  next: SessionPayload
+): boolean {
+  if (next.board_column !== row.board_column && columns?.length) {
+    if (!columns.includes(next.board_column)) return true;
+  }
+  const archived = Boolean(next.archived_at);
+  if (archived !== Boolean(row.archived_at) && !isListed(archive, archived)) return true;
+  const parked = sessionIsInLater(next);
+  return parked !== sessionIsInLater(row) && !isListed(later, parked);
+}
+
 /**
  * Changes the rows of one computer in each cached catalog, also in the ones that no view shows. A
- * row that moves to a column outside a read leaves that read. Null removes the row.
+ * row leaves a read when the change moves it outside the filters of that read. A search includes
+ * the archive and Later, so its row stays with the change. Null removes the row from every read.
  */
 export function patchCatalogRows(
   client: QueryClient,
@@ -64,17 +85,11 @@ export function patchCatalogRows(
   change: (row: SessionPayload) => SessionPayload | null
 ): void {
   for (const query of catalogQueries(client, computerId)) {
-    const columns = catalogQueryFilters(query.queryKey)?.board_column;
+    const filters = catalogQueryFilters(query.queryKey) ?? {};
     patchCachedQuery(client, query, data =>
       mapCatalogRows(data, row => {
         const next = change(row);
-        const leaves =
-          next !== null &&
-          next.board_column !== row.board_column &&
-          columns !== undefined &&
-          columns.length > 0 &&
-          !columns.includes(next.board_column);
-        return leaves ? null : next;
+        return next !== null && leavesRead(filters, row, next) ? null : next;
       })
     );
   }
@@ -90,6 +105,28 @@ function isSessionRead(queryKey: QueryKey, computerId?: ComputerId): boolean {
   if (typeof workspace !== "string" || typeof id !== "string") return false;
   const detail = keys.detail(workspace, id);
   return queryKey.length === detail.length && queryKeyHasScope(queryKey, detail);
+}
+
+/**
+ * Stops the reads of these sessions that started before a confirmed change, because they can still
+ * answer with the old state. A first load has no state to keep, so it runs on. The caller must
+ * reread the same sessions.
+ */
+export function cancelSessionReads(
+  client: QueryClient,
+  computerId: ComputerId | undefined,
+  sessionIds: ReadonlySet<string>
+): Promise<void> {
+  const { all } = sessionKeys.forComputer(computerId);
+  return client.cancelQueries({
+    queryKey: all,
+    predicate: ({ queryKey, state }) => {
+      const session = state.data as SessionPayload | undefined;
+      return (
+        session !== undefined && isSessionRead(queryKey, computerId) && sessionIds.has(session.id)
+      );
+    },
+  });
 }
 
 /** Changes the session in each cached read of its own. The catalogs have `patchCatalogRows`. */

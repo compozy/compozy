@@ -233,19 +233,23 @@ describe("Team by group [UT-053]", () => {
     expect(groups.getByRole("button", { name: "Mark seen" })).toBeVisible();
   });
 
-  it.each([true, false])(
-    "Should offer Mark all seen for the run only while a member needs you: %s",
-    waits => {
+  it.each([
+    { state: "needs_you", cause: undefined, offered: true },
+    { state: "failed", cause: { code: "crashed" }, offered: true },
+    { state: "failed", cause: { code: "stopped_by_you" }, offered: false },
+    { state: "working", cause: undefined, offered: false },
+  ] as const)(
+    "Should offer Mark all seen for the run only while a member has an alert: $state $cause.code",
+    ({ state, cause, offered }) => {
       seedSession(WORKING_RUN, "lead");
       const lead = memberSession(WORKING_RUN.members.find(member => member.role === "lead")!);
-      const state = waits ? ("needs_you" as const) : ("working" as const);
-      const members = WORKING_RUN.members.map(member => ({ ...member, state }));
+      const members = WORKING_RUN.members.map(member => ({ ...member, state, cause }));
       renderInHost(<TeamHeader run={{ ...WORKING_RUN, members }} />, {
         memberReadScope: { owner: lead.profile_name, params: { profile: lead.profile_name } },
         renderMemberSeen: props => <MemberSeen {...props} />,
       });
       expect(screen.queryAllByRole("button", { name: "Mark all seen" })).toHaveLength(
-        waits ? 1 : 0
+        offered ? 1 : 0
       );
     }
   );

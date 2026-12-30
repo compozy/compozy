@@ -7,6 +7,7 @@ import {
   addRows,
   forgetChanges,
   labelsOf,
+  redrawConfirmed,
   replaceRows,
   rowOf,
   shareRows,
@@ -44,17 +45,11 @@ export class SessionListReader {
     return this.start(entry, () => this.read(entry));
   }
 
-  /**
-   * Reads the whole list after the current read, which may have missed a change. False when the
-   * computer did not answer, so the rows are still the old ones.
-   */
-  async reload(entry: ComputerEntry): Promise<boolean> {
+  /** Reads the whole list after the current read, which may have missed a change. */
+  async reload(entry: ComputerEntry): Promise<void> {
     entry.labelsDue = true;
     await entry.loading;
-    if (!this.host.has(entry)) return true;
-    const { answers } = entry;
-    await this.load(entry);
-    return entry.answers > answers;
+    if (this.host.has(entry)) await this.load(entry);
   }
 
   /** Adds the page after the loaded ones. The changes of the loaded rows come by themselves. */
@@ -104,6 +99,7 @@ export class SessionListReader {
   private async read(entry: ComputerEntry): Promise<void> {
     const order = this.host.order();
     entry.readAt = Date.now();
+    entry.confirmed = [];
     forgetChanges(entry);
     let found: ListRead;
     try {
@@ -130,11 +126,11 @@ export class SessionListReader {
     if (this.host.order() !== order) return;
     entry.sessions = shareRows(entry.sessions, found.sessions);
     entry.ancestors = shareRows(entry.ancestors, found.ancestors);
+    redrawConfirmed(entry);
     entry.projects = shareEqual(entry.projects, found.projects ?? entry.projects);
     entry.nextCursor = found.nextCursor;
     entry.moreActive = found.moreActive;
     entry.savedAt = new Date().toISOString();
-    entry.answers += 1;
     entry.failed = false;
     entry.settled = true;
     this.host.publish();
@@ -144,6 +140,7 @@ export class SessionListReader {
 
   private async readNext(entry: ComputerEntry): Promise<void> {
     const order = this.host.order();
+    entry.confirmed = [];
     try {
       const page = await this.api.list(entry.id, {
         cursor: entry.nextCursor,
@@ -152,6 +149,7 @@ export class SessionListReader {
       if (!this.host.has(entry) || this.host.order() !== order) return;
       entry.sessions = addRows(entry.sessions, page.sessions);
       entry.ancestors = addRows(entry.ancestors, page.ancestors ?? []);
+      redrawConfirmed(entry);
       entry.nextCursor = page.nextCursor;
       entry.moreActive &&= page.nextCursor !== null;
     } catch (error) {
@@ -167,6 +165,7 @@ export class SessionListReader {
     withLabels: boolean
   ): Promise<void> {
     let updated: SessionSummary[];
+    entry.confirmed = [];
     try {
       updated = await Promise.all(rows.map(row => this.readSession(entry, row, withLabels)));
     } catch (error) {
@@ -175,6 +174,7 @@ export class SessionListReader {
     if (!this.host.has(entry)) return;
     const former = entry.sessions;
     if (!replaceRows(entry, updated)) return this.read(entry);
+    redrawConfirmed(entry);
     this.host.publish();
     if (entry.sessions !== former) this.host.saveCache();
   }

@@ -7,6 +7,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 
 import { resetProfileViews, setProfileView } from "@/systems/profiles";
 import { handlers as profileHandlers } from "@/systems/profiles/mocks";
+import { sessionKeys } from "@/systems/session";
+import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 import { workspaceFixtures } from "@/systems/workspace/mocks";
 import { createDeferred } from "@/test/event-recorder";
 
@@ -172,6 +174,50 @@ describe("instance routes and the selected profile", () => {
     await waitFor(() => expect(result.current.instances[0]?.needs_attention).toBe(false));
     expect(profiles).toEqual(["work"]);
   });
+
+  // Invariant: the mark clears failures only, so unanswered proposals keep the main session in
+  // Needs you. Owner: instance mutation hooks.
+  it.each([
+    { proposals: 0, column: "done" },
+    { proposals: 2, column: "needs_you" },
+  ])(
+    "Should show the main session in $column with $proposals unanswered proposals",
+    async ({ proposals, column }) => {
+      server.use(
+        http.post("*/api/agent-instances/:id/away", () =>
+          HttpResponse.json({ last_seen_at: "2026-11-08T00:00:00Z" })
+        )
+      );
+      const client = new QueryClient();
+      const main = {
+        ...primarySessionFixture,
+        state: "active",
+        badge: "needs-attention",
+        board_column: "needs_you",
+        attention_dismissible: true,
+        attention_acknowledgeable: false,
+        instance_summary: {
+          state: "active",
+          pending_proposals_count: proposals,
+          pending_skill_reviews_count: 0,
+        },
+      };
+      const listKey = sessionKeys.list();
+      client.setQueryData(listKey, { pages: [{ sessions: [main] }], pageParams: [undefined] });
+      const { result } = renderHook(() => useMarkAgentInstanceSeen(), {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      });
+      await act(async () => {
+        await result.current.mutateAsync(agentInstanceFixture({ main_session_id: main.id }));
+      });
+      expect(client.getQueryData(listKey)).toMatchObject({
+        pages: [{ sessions: [{ board_column: column }] }],
+      });
+      expect(client.getQueryState(listKey)?.isInvalidated).toBe(true);
+    }
+  );
 
   it("Should reject an explicit acknowledgement when the instance disappeared", async () => {
     server.use(

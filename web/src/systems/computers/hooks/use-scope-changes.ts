@@ -22,14 +22,14 @@ interface ScopeRow {
   scopes: readonly string[];
 }
 
-interface ScopeChangesOptions<TData> {
+interface ScopeChangesOptions<TData, TChange extends ScopeChange> {
   /** The list that has the permissions of every row. */
   queryKey: QueryKey;
   rowsOf: (data: TData) => readonly ScopeRow[];
   withScopes: (data: TData, id: string, scopes: RemoteScope[]) => TData;
   /** Saves the whole set, because the daemon takes no single permission. */
-  send: (id: string, scopes: RemoteScope[]) => Promise<unknown>;
-  onSaved: (change: ScopeChange) => void;
+  send: (change: TChange, scopes: RemoteScope[]) => Promise<unknown>;
+  onSaved: (change: TChange) => void;
   onError: (error: Error) => void;
 }
 
@@ -45,25 +45,25 @@ function withScope(
  * Changes permissions one at a time. Each request replaces the whole set, so it starts from the set
  * that the last one saved. A request from an older read would undo the switch before it.
  */
-export function useScopeChanges<TData>({
+export function useScopeChanges<TData, TChange extends ScopeChange = ScopeChange>({
   queryKey,
   rowsOf,
   withScopes,
   send,
   onSaved,
   onError,
-}: ScopeChangesOptions<TData>) {
+}: ScopeChangesOptions<TData, TChange>) {
   const queryClient = useQueryClient();
   const mutationKey = [...queryKey, "scopes"];
   const { mutate } = useMutation({
     mutationKey,
     // The changes of one scope run in the order of the clicks.
     scope: { id: JSON.stringify(mutationKey) },
-    mutationFn: async (change: ScopeChange) => {
+    mutationFn: async (change: TChange) => {
       const data = queryClient.getQueryData<TData>(queryKey);
       const saved = data && rowsOf(data).find(row => row.id === change.id)?.scopes;
       const scopes = withScope(saved?.filter(isRemoteScope) ?? change.scopes, change);
-      await send(change.id, scopes);
+      await send(change, scopes);
       // A read that started before the save still has the old set.
       await queryClient.cancelQueries({ queryKey, exact: true });
       queryClient.setQueryData<TData>(

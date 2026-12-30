@@ -35,7 +35,7 @@ export interface SeenSessions {
   failedIds?: ReadonlySet<string>;
 }
 
-type ColumnCounts = NonNullable<SessionPayload["children"]>;
+type BoardColumn = SessionPayload["board_column"];
 type SubagentSummary = NonNullable<SessionPayload["subagent_summary"]>;
 
 /** The daemon answers a batch with counts only, so the row shows what a seen signal leaves. */
@@ -87,12 +87,15 @@ function withoutPending(row: SessionPayload): SessionPayload {
   };
 }
 
-function withFewerPending(row: SessionPayload, seenChildren: number): SessionPayload {
-  if (!row.children || seenChildren === 0) return row;
-  const children: ColumnCounts = {
-    ...row.children,
-    needs_you: Math.max(0, row.children.needs_you - seenChildren),
-  };
+/** Counts each seen child in its new column. */
+function withMovedChildren(row: SessionPayload, columns: readonly BoardColumn[]): SessionPayload {
+  if (!row.children || columns.length === 0) return row;
+  const children = { ...row.children };
+  for (const column of columns) {
+    if (children.needs_you === 0) break;
+    children.needs_you -= 1;
+    children[column] += 1;
+  }
   return { ...row, children };
 }
 
@@ -141,19 +144,22 @@ export async function settleSessionsSeen(client: QueryClient, seen: SeenSessions
     for (const id of cachedFamilyIds([...rows.values()], familyOf)) ids.add(id);
   for (const id of failedIds ?? []) ids.delete(id);
 
-  const seenChildren = new Map<string, number>();
+  const marked = (row: SessionPayload) => (confirmed ? confirmedRow(row, confirmed) : seenRow(row));
+  const movedChildren = new Map<string, BoardColumn[]>();
   for (const id of ids) {
     const row = rows.get(id);
     if (row?.board_column !== "needs_you" || !canMarkSeen(row)) continue;
     const parent = sessionListParentId(row);
-    if (parent) seenChildren.set(parent, (seenChildren.get(parent) ?? 0) + 1);
+    const column = marked(row).board_column;
+    if (!parent || column === "needs_you") continue;
+    movedChildren.set(parent, [...(movedChildren.get(parent) ?? []), column]);
   }
   const change = (row: SessionPayload): SessionPayload => {
-    let next = row;
-    if (ids.has(row.id)) next = confirmed ? confirmedRow(row, confirmed) : seenRow(row);
-    // Every descendant of a seen family is seen, also the ones that no cached catalog has.
-    if (familyOf !== undefined && ids.has(row.id) && !failedIds?.size) return withoutPending(next);
-    return withFewerPending(next, seenChildren.get(row.id) ?? 0);
+    const seenHere = ids.has(row.id);
+    const next = withMovedChildren(seenHere ? marked(row) : row, movedChildren.get(row.id) ?? []);
+    // Every descendant of a seen family is seen, also the ones that no cached catalog has. The
+    // reread gives the columns of those.
+    return familyOf !== undefined && seenHere && !failedIds?.size ? withoutPending(next) : next;
   };
   patchCatalogRows(client, computerId, change);
   patchSessionReads(client, computerId, change);
@@ -162,7 +168,7 @@ export async function settleSessionsSeen(client: QueryClient, seen: SeenSessions
   recordSeen(
     client,
     seen,
-    new Set([...ids, ...seenChildren.keys(), ...(parentId ? [parentId] : [])])
+    new Set([...ids, ...movedChildren.keys(), ...(parentId ? [parentId] : [])])
   );
   void invalidateSessionAttention(client, {
     computerId,
@@ -170,4 +176,27 @@ export async function settleSessionsSeen(client: QueryClient, seen: SeenSessions
     sessionId: seen.sessionIds.length === 1 && !familyOf ? seen.sessionIds[0] : undefined,
     parentId,
   });
+}
+
+/**
+ * Settles the mark of an always-on agent on its main session. The mark clears failures only.
+ * Unanswered proposals, skill reviews and a pause keep the row in Needs you until the operator acts
+ * on them, so without proof that nothing else waits, only a reread changes the row.
+ */
+export async function settleInstanceSeen(
+  client: QueryClient,
+  { sessionId, ...owner }: { computerId?: ComputerId; workspaceId: string; sessionId: string }
+): Promise<void> {
+  const row = cachedCatalogRows(client, owner.computerId).find(({ id }) => id === sessionId);
+  const summary = row?.instance_summary;
+  if (
+    !summary ||
+    summary.pending_proposals_count > 0 ||
+    summary.pending_skill_reviews_count > 0 ||
+    summary.state === "paused"
+  ) {
+    void invalidateSessionAttention(client, { ...owner, sessionId });
+    return;
+  }
+  await settleSessionsSeen(client, { ...owner, sessionIds: [sessionId] });
 }

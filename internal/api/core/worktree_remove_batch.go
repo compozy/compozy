@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/worktree"
 	"github.com/gin-gonic/gin"
 )
@@ -162,12 +164,21 @@ func (h *BaseHandlers) RemoveWorktrees(c *gin.Context) {
 		h.respondError(c, http.StatusInternalServerError, err)
 		return
 	}
+	scoped := strings.TrimSpace(c.Query("profile")) != "" || c.Query("all_profiles") != "" ||
+		hasAgentCallerIdentityCredentials(agentCallerCredentialsFromRequest(c))
+	discovered := slices.ContainsFunc(request.Targets, func(target contract.WorktreeRemovalTarget) bool {
+		return target.Path != ""
+	})
+	// Resolve once from the live request. The batch goes on after the caller disconnects.
+	var selection profilepkg.ReadScope
+	var selectionErr error
+	if scoped || discovered {
+		selection, selectionErr = h.resolveProfileMutationScope(c)
+	}
 	authorize := func(item *worktree.Worktree) error {
-		if strings.TrimSpace(c.Query("profile")) != "" || c.Query("all_profiles") != "" ||
-			hasAgentCallerIdentityCredentials(agentCallerCredentialsFromRequest(c)) {
-			selection, err := h.resolveProfileMutationScope(c)
-			if err != nil {
-				return err
+		if scoped {
+			if selectionErr != nil {
+				return selectionErr
 			}
 			if !selection.Matches(item.ProfileID) {
 				return worktree.ErrNotFound
@@ -179,18 +190,14 @@ func (h *BaseHandlers) RemoveWorktrees(c *gin.Context) {
 		}
 		return nil
 	}
-	// Discovered paths have no owner; require the ordinary mutation profile once.
+	// Discovered paths have no owner; require the ordinary mutation profile.
 	profileID := ""
-	for _, target := range request.Targets {
-		if target.Path != "" {
-			selection, err := h.resolveProfileMutationScope(c)
-			if err != nil {
-				h.respondProfileReadScopeError(c, err)
-				return
-			}
-			profileID = selection.ProfileID
-			break
+	if discovered {
+		if selectionErr != nil {
+			h.respondProfileReadScopeError(c, selectionErr)
+			return
 		}
+		profileID = selection.ProfileID
 	}
 	formatError := func(err error) string {
 		status := StatusForWorktreeError(err)

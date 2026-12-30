@@ -108,10 +108,15 @@ export function useMoveSessionToLater() {
           )
         : moveSessionToLater(ownerWorkspace(workspace_id, locale), id, profile_name, body),
     onMutate: ({ id, computerId }) => startSessionDeparture("later", [{ id }], computerId),
-    onSettled: (_data, error, { id, workspace_id, computerId }, release) =>
+    onSettled: (confirmed, error, { id, workspace_id, computerId }, release) =>
       settleSessionDeparture(
         queryClient,
-        { workspaceId: ownerWorkspace(workspace_id, locale), sessionIds: [id], computerId },
+        {
+          workspaceId: ownerWorkspace(workspace_id, locale),
+          sessionIds: [id],
+          computerId,
+          confirmed,
+        },
         error,
         release
       ),
@@ -137,10 +142,15 @@ export function useResumeSessionFromLater() {
         : resumeSessionFromLater(ownerWorkspace(workspace_id, locale), id, profile_name, {}),
     onMutate: ({ id, computerId }) =>
       startSessionDeparture("back-from-later", [{ id }], computerId),
-    onSettled: (_data, error, { id, workspace_id, computerId }, release) =>
+    onSettled: (confirmed, error, { id, workspace_id, computerId }, release) =>
       settleSessionDeparture(
         queryClient,
-        { workspaceId: ownerWorkspace(workspace_id, locale), sessionIds: [id], computerId },
+        {
+          workspaceId: ownerWorkspace(workspace_id, locale),
+          sessionIds: [id],
+          computerId,
+          confirmed,
+        },
         error,
         release
       ),

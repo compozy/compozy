@@ -160,6 +160,7 @@ import { notifyUser } from "@/lib/user-feedback";
 import { withSessionProcessSummary } from "../../mocks/process-fixtures";
 import { useSessionLifecycleActions } from "../use-session-lifecycle-actions";
 import { useSessionReparent } from "../use-session-reparent";
+import { refreshSubagentParents } from "../subagent-action-runner";
 import { computerQueryKey } from "@/lib/computer-scope";
 import { subagentDeleteWithheld } from "../use-session-delete-subagents";
 import { sessionSameSetupRuntimeFailed, useSessionSameSetup } from "../use-session-same-setup";
@@ -2599,6 +2600,35 @@ describe("session actions", () => {
     await waitFor(() => expect(leaving(createdSession)).toBe(false));
   });
 
+  // Invariant: a catalog that the reread skips shows the confirmed state: the active list loses the
+  // row, and a search that includes the archive keeps it. Owner: the settlement of a departure.
+  it("Should keep an archived row in a search that includes the archive", async () => {
+    vi.mocked(archiveSession).mockResolvedValue({ ...createdSession, archived_at: archivedAt });
+    const queryClient = actionClient();
+    const listKey = sessionKeys.list({ workspace_id: WORKSPACE_ID });
+    const searchKey = sessionKeys.list({
+      workspace_id: WORKSPACE_ID,
+      q: "Created",
+      archive: "include",
+      later: "include",
+    });
+    for (const key of [listKey, searchKey]) {
+      queryClient.setQueryData(key, sessionListCache([createdSession, existingSession]));
+    }
+    const { result } = renderHook(() => useArchiveSession(), {
+      wrapper: createWrapper(queryClient),
+    });
+
+    await act(async () => {
+      await result.current.mutateAsync(createdSession);
+    });
+    await waitFor(() => expect(cachedIds(queryClient, listKey)).toEqual([existingSession.id]));
+    expect(cachedRows(queryClient, searchKey)).toEqual([
+      { ...createdSession, archived_at: expect.any(String) },
+      existingSession,
+    ]);
+  });
+
   // Invariant: a delete can take minutes, so the row leaves with the request. A refusal returns it.
   // Owner: the delete mutation.
   it("Should hide a row while its delete runs and return it after a refusal", async () => {
@@ -2651,12 +2681,22 @@ describe("session actions", () => {
     });
     onTestFinished(observer.subscribe(() => undefined));
     await waitFor(() => expect(reads).toHaveLength(1));
+    let readDetail!: () => void;
+    // The detail also started to read before the stop.
+    void queryClient.prefetchQuery({
+      queryKey: detailKey,
+      queryFn: () =>
+        new Promise<SessionPayload>(resolve => {
+          readDetail = () => resolve(createdSession);
+        }),
+    });
     const { result } = renderHook(() => useStopSession(), { wrapper: createWrapper(queryClient) });
 
     await act(async () => {
       await result.current.mutateAsync(createdSession);
     });
     await act(async () => reads[0]!([createdSession]));
+    await act(async () => readDetail());
     expect(cachedRows(queryClient, listKey)[0]?.state).toBe("stopping");
     expect(queryClient.getQueryData<SessionPayload>(detailKey)?.state).toBe("stopping");
     await waitFor(() => expect(reads).toHaveLength(2));
@@ -2722,7 +2762,42 @@ describe("session actions", () => {
       await act(async () => {
         await result.current.mutateAsync({ ...parent, includeChildren: true });
       });
-      expect(rowOf(queryClient, child.id)?.state).toBe("stopped");
+      // The answer covers only the root. The daemon stops the children after it.
+      expect(rowOf(queryClient, parent.id)?.state).toBe("stopped");
+      expect(rowOf(queryClient, child.id)?.state).toBe("stopping");
+    });
+
+    it("Should show an archived subagent in each read and leave other projects alone", async () => {
+      const queryClient = slowList([parent, child]);
+      const searchKey = sessionKeys.list({
+        workspace_id: WORKSPACE_ID,
+        q: "Child",
+        archive: "include",
+      });
+      queryClient.setQueryData(searchKey, sessionListCache([child]));
+      // The daemon's rows have no `id`, and the page keeps their form.
+      const pageKey = sessionKeys.subagents(WORKSPACE_ID, parent.id);
+      const stored = { subagent_id: "sub-1", child_session_id: child.id, archived_at: null };
+      queryClient.setQueryData(pageKey, { pages: [{ subagents: [stored] }], pageParams: [""] });
+      const otherKey = sessionKeys.list({ workspace_id: "ws_beta" });
+      queryClient.setQueryData(otherKey, sessionListCache([otherWorkspaceSession]));
+      void queryClient.prefetchQuery({
+        queryKey: otherKey,
+        queryFn: () => new Promise<InfiniteData<SessionsResponse, unknown>>(() => undefined),
+      });
+      const subagent = { id: "sub-1", child_session_id: child.id } as SubagentView;
+      const scope = { workspaceId: WORKSPACE_ID, sessionId: parent.id, profile: "default" };
+
+      act(() =>
+        refreshSubagentParents(queryClient, [{ key: "sub-1", subagent, scope }], { archivedAt })
+      );
+      await waitFor(() => expect(cachedIds(queryClient, listKey)).toEqual([parent.id]));
+      expect(cachedRows(queryClient, searchKey)).toEqual([{ ...child, archived_at: archivedAt }]);
+      expect(queryClient.getQueryData(pageKey)).toEqual({
+        pages: [{ subagents: [{ ...stored, archived_at: archivedAt }] }],
+        pageParams: [""],
+      });
+      expect(queryClient.getQueryState(otherKey)?.fetchStatus).toBe("fetching");
     });
 
     it("Should show a move under a parent and accept the next move", async () => {
@@ -2803,7 +2878,7 @@ describe("session actions", () => {
       );
       expect(queryClient.getQueryData(detailKey)).toMatchObject({ attention_dismissible: false });
       expect(cachedIds(queryClient, needsYouKey)).toEqual([second.id]);
-      expect(rowOf(queryClient, parent.id)?.children?.needs_you).toBe(1);
+      expect(rowOf(queryClient, parent.id)?.children).toMatchObject({ needs_you: 1, done: 1 });
       expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true);
     });
 
@@ -2829,7 +2904,13 @@ describe("session actions", () => {
       const { queryClient, result } = seenClient([parent, failed, asking, waiting]);
 
       act(() => result.current.onMarkFamilySeen(parent));
-      await waitFor(() => expect(rowOf(queryClient, parent.id)?.children?.needs_you).toBe(0));
+      await waitFor(() =>
+        expect(rowOf(queryClient, parent.id)?.children).toMatchObject({
+          needs_you: 0,
+          working: 1,
+          done: 1,
+        })
+      );
       expect(rowOf(queryClient, failed.id)).toMatchObject({
         badge: "idle",
         attention_dismissible: false,

@@ -11,6 +11,7 @@ import type { ComputerSnapshot } from "@/data/types";
 import type { PacedRuns } from "@/lib/paced-runs";
 
 import { shareEqual } from "../share-equal";
+import { changedRows, type SessionChange } from "./session-changes-store";
 import type { ComputerListAccess, ComputerSessions, SessionsListState } from "./session-list-model";
 import { listParentId } from "./session-threads";
 
@@ -25,6 +26,12 @@ interface PendingChanges {
   sessions: Set<string>;
   /** Listed sessions where a turn only made progress. */
   progress: Set<string>;
+}
+
+/** One change that the computer accepted. */
+interface ConfirmedChange {
+  sessionIds: ReadonlySet<string>;
+  change: SessionChange;
 }
 
 /** What the list store holds of one computer. */
@@ -54,8 +61,8 @@ export interface ComputerEntry {
   loading: Promise<void> | null;
   /** The list needs a complete read after the current one, which may have missed a change. */
   dirty: boolean;
-  /** Complete reads that the computer answered. */
-  answers: number;
+  /** Changes that the computer confirmed during the current read, whose answer can miss them. */
+  confirmed: ConfirmedChange[];
   /** Start of the last complete read, in milliseconds. */
   readAt: number;
   pending: PendingChanges;
@@ -96,7 +103,7 @@ export function computerEntry(
     failed: false,
     loading: null,
     dirty: false,
-    answers: 0,
+    confirmed: [],
     readAt: 0,
     pending: nothingPending(),
     watch: null,
@@ -107,6 +114,22 @@ export function computerEntry(
 /** The row of a session, or its place as a parent of a row. */
 export const rowOf = ({ sessions, ancestors }: ComputerEntry, id: string) =>
   sessions.find(session => session.id === id) ?? ancestors.find(session => session.id === id);
+
+function drawConfirmed(entry: ComputerEntry, { sessionIds, change }: ConfirmedChange): void {
+  const rows = changedRows(entry, ({ id }) => (sessionIds.has(id) ? [change] : undefined));
+  if (rows) Object.assign(entry, rows);
+}
+
+/** Writes a confirmed change into the rows. A read in progress can still answer without it. */
+export function confirmChange(entry: ComputerEntry, confirmed: ConfirmedChange): void {
+  if (entry.loading) entry.confirmed.push(confirmed);
+  drawConfirmed(entry, confirmed);
+}
+
+/** Puts the changes that the answer of a read can miss back in the rows. */
+export function redrawConfirmed(entry: ComputerEntry): void {
+  for (const confirmed of entry.confirmed) drawConfirmed(entry, confirmed);
+}
 
 /** Remembers a change until a read shows it. */
 export function noteChange(entry: ComputerEntry, change: SessionListChange): void {

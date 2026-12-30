@@ -1092,6 +1092,33 @@ func TestUnregisterFinalizationRecovery(t *testing.T) {
 		}
 	})
 
+	t.Run("Should bound a staged deletion and finish it on the next call", func(t *testing.T) {
+		t.Parallel()
+
+		workspace := Workspace{ID: "ws_slow_finish", RootDir: t.TempDir(), Name: "slow-finish"}
+		store := newMockWorkspaceStore(workspace)
+		commits := 0
+		preparation := &recordingUnregisterPreparation{onCommit: func(ctx context.Context) error {
+			commits++
+			if commits > 1 {
+				return nil
+			}
+			<-ctx.Done()
+			return ctx.Err()
+		}}
+		resolver := newTestResolver(t, store, WithUnregisterTimeout(time.Millisecond))
+		resolver.SetUnregisterPreparer(func(context.Context, Workspace) (UnregisterPreparation, error) {
+			return preparation, nil
+		})
+
+		if err := resolver.Unregister(t.Context(), workspace.ID); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("Unregister() error = %v, want the configured deadline", err)
+		}
+		if err := resolver.Unregister(t.Context(), workspace.ID); err != nil {
+			t.Fatalf("Unregister() retry error = %v", err)
+		}
+	})
+
 	t.Run("Should resume finalization from the durable workspace snapshot after restart", func(t *testing.T) {
 		t.Parallel()
 

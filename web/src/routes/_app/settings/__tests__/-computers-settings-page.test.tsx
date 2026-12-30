@@ -55,6 +55,7 @@ import {
   isComputersCloudUnreachableError,
   migrationNoticesOptions,
 } from "@/systems/computers";
+import { useComputerScopeChanges } from "@/systems/computers/hooks/use-computer-scope-changes";
 import { useLocalRemoteControls } from "@/systems/computers/hooks/use-local-remote-controls";
 import { createDeferred } from "@/test/event-recorder";
 import { ComputersSettingsPage } from "../-computers-settings-page";
@@ -517,6 +518,51 @@ describe("Settings Computers remote access", () => {
       await act(async () => saves[1]!.answer());
       await waitFor(() => expect(client.isMutating()).toBe(0));
       expect(shown()).toEqual(both);
+    } finally {
+      unmount();
+      client.clear();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  // Invariant: a queued switch saves for the device of the click, or the switch would show a change
+  // that no request made.
+  it("saves a queued computer permission after the account loses this device", async () => {
+    const saves: { path: string; body: unknown; answer: () => void }[] = [];
+    const fetch = vi.fn(async (request: Request) => {
+      const { pathname: path } = new URL(request.url);
+      const body: unknown = await request.json();
+      return new Promise<Response>(resolve => {
+        saves.push({ path, body, answer: () => resolve(Response.json({ id: "dev-web" })) });
+      });
+    });
+    vi.stubGlobal("fetch", fetch);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result, rerender, unmount } = renderHook(
+      ({ deviceId }: { deviceId: string | null }) => useComputerScopeChanges(deviceId),
+      {
+        initialProps: { deviceId: "dev-web" as string | null },
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      }
+    );
+    const computer = { id: "cmp-studio", name: "Studio", next: true, scopes: [] };
+
+    try {
+      act(() => {
+        result.current.changeScope({ ...computer, scope: "sessions:operate" });
+        result.current.changeScope({ ...computer, scope: "terminal:operate" });
+      });
+      await waitFor(() => expect(saves).toHaveLength(1));
+      rerender({ deviceId: null });
+      await act(async () => saves[0]!.answer());
+      await waitFor(() => expect(saves).toHaveLength(2));
+      expect(saves[1]).toMatchObject({
+        path: "/api/account/devices/dev-web",
+        body: { scopes: { "cmp-studio": ["terminal:operate"] } },
+      });
+      await act(async () => saves[1]!.answer());
     } finally {
       unmount();
       client.clear();

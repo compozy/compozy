@@ -7,8 +7,8 @@ import type { SettledSessionChange } from "./session-departure-settle";
 
 /**
  * Shows the state that the daemon answered to a stop, then rereads. Without it, a list that takes
- * seconds to read offers Stop again for a session that already stops. A stop with children shows
- * the same state on each child that still ran.
+ * seconds to read offers Stop again for a session that already stops. The answer covers only the
+ * root. The daemon stops the children after it, so each child that still ran shows that it stops.
  */
 export async function settleStoppedSession(
   queryClient: QueryClient,
@@ -23,8 +23,9 @@ export async function settleStoppedSession(
     for (const root of roots) for (const id of cachedFamilyIds(rows, root)) ids.add(id);
   }
   await settleSessionChange(queryClient, { ...owner, sessionIds: [...ids] }, session => {
-    if (session.state === state) return session;
+    const next = roots.has(session.id) ? state : "stopping";
+    if (session.state === next) return session;
     if (session.state === "stopped" && !roots.has(session.id)) return session;
-    return { ...session, state };
+    return { ...session, state: next };
   });
 }

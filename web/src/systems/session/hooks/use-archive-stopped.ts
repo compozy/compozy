@@ -109,7 +109,10 @@ export function useArchiveStopped(profile: string, computerId?: ComputerId): Arc
     onSuccess: async (report, run) => {
       const archived = new Set(report.archived.flatMap(thread => thread.session_ids));
       await cancelCatalogReads(queryClient, undefined, run.computerId);
-      patchCatalogRows(queryClient, run.computerId, row => (archived.has(row.id) ? null : row));
+      const at = new Date().toISOString();
+      patchCatalogRows(queryClient, run.computerId, row =>
+        archived.has(row.id) ? { ...row, archived_at: at } : row
+      );
       refreshLists();
       const outcome = archiveStoppedOutcome(report, locale);
       const action = {

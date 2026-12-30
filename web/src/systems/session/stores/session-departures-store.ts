@@ -93,6 +93,32 @@ export function sessionIsLeaving(rows: SessionDepartures, session: SessionPayloa
 }
 
 /**
+ * The row as its departure leaves it, or `null` after a delete. A row that does not leave stays the
+ * same object. `confirmed` is the daemon's answer when the request changed one session.
+ */
+export function departedSession(
+  rows: SessionDepartures,
+  session: SessionPayload,
+  confirmed?: SessionPayload
+): SessionPayload | null {
+  if (!sessionIsLeaving(rows, session)) return session;
+  const answer = confirmed?.id === session.id ? confirmed : undefined;
+  const now = new Date().toISOString();
+  switch (rows.get(sessionOwnerKeyFor(session))?.kind) {
+    case "archive":
+      return { ...session, archived_at: answer?.archived_at ?? now };
+    case "unarchive":
+      return { ...session, archived_at: null };
+    case "later":
+      return { ...session, later: answer?.later ?? { parked_at: now, pending_messages: 0 } };
+    case "back-from-later":
+      return { ...session, later: null };
+    default:
+      return null;
+  }
+}
+
+/**
  * The child rows that a thread still shows, or `null` when the thread leaves as a whole. Later
  * takes the complete thread. An archive takes the subagents and the children it includes, so the
  * root stays while another child holds it. A delete takes only the sessions that it names.

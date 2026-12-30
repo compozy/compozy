@@ -17,7 +17,7 @@ import { shareOpenSession } from "../../details/open-sessions";
 import { useOpenSessionActions } from "../../details/use-open-session-actions";
 import type { SessionStore } from "../../session-store";
 import { actionFailureReason } from "../session-action-failure";
-import { sessionChangesStoreFor, withChanges } from "../session-changes-store";
+import { sessionChangesStoreFor, withChanges, type SessionChanges } from "../session-changes-store";
 import { forkSession } from "../session-fork";
 import { labelChange, labelSections, toggledLabels } from "../session-labels-model";
 import { formatReturnTime, laterPresetTime } from "../session-later-times";
@@ -197,7 +197,7 @@ describe("useSessionActions", () => {
       });
     const { run, changes } = await setup({ setPinned });
     const done = run("pin", { ref, session: session() });
-    expect(changes().get(sessionKey(ref))?.kind).toBe("pinned");
+    expect(changes().get(sessionKey(ref))).toEqual([expect.objectContaining({ kind: "pinned" })]);
 
     refuse(refusal(500));
     await expect(done).resolves.toBe(false);
@@ -205,10 +205,20 @@ describe("useSessionActions", () => {
     expect(alert).toHaveBeenCalledWith("Couldn't pin the session", "The disk is full.");
   });
 
+  /** What the list draws for these rows of the computer. */
+  const drawn = (
+    changes: SessionChanges,
+    sessions: SessionSummary[],
+    ancestors: SessionSummary[] = []
+  ) => {
+    const entry = { computer: fixtureComputersByStatus.online, sessions, ancestors };
+    return withChanges([{ ...entry, live: true, nextCursor: null }], changes)[0]!.sessions;
+  };
+
   it("Should show the confirmed state until the computer answers a read", async () => {
     let answerRead: () => void = () => undefined;
-    const read = new Promise<boolean>(resolve => {
-      answerRead = () => resolve(true);
+    const read = new Promise<void>(resolve => {
+      answerRead = resolve;
     });
     const waiting = session({
       state: "active",
@@ -216,11 +226,13 @@ describe("useSessionActions", () => {
       turn_running: true,
       attention_dismissible: true,
     });
+    const parked = session({ later: { parked_at: minutesAgo(1), pending_messages: 0 } });
+    const archived = session({ archived_at: minutesAgo(1) });
     const verbs = [
-      { verb: "stop", shown: { state: "stopped", badge: "stopped", turn_running: false } },
-      { verb: "mark-seen", shown: { badge: "idle", attention_dismissible: false } },
-      { verb: "resume", shown: { later: undefined } },
-      { verb: "unarchive", shown: { archived_at: undefined } },
+      { verb: "stop", row: waiting, shown: { state: "stopped", badge: "stopped" } },
+      { verb: "mark-seen", row: waiting, shown: { badge: "idle", attention_dismissible: false } },
+      { verb: "resume", row: parked, shown: { later: undefined } },
+      { verb: "unarchive", row: archived, shown: { archived_at: undefined } },
     ] as const;
     const { api, run, changes } = await setup({
       stop: jest.fn(async () => undefined),
@@ -230,20 +242,52 @@ describe("useSessionActions", () => {
     jest
       .spyOn(sessionsListStoreFor(api as unknown as SessionsApi), "refreshComputer")
       .mockReturnValue(read);
-    const targets = verbs.map(({ verb }) => ({ ...ref, sessionId: `ses_${verb}` }));
-    const done = verbs.map(({ verb }, index) =>
-      run(verb, { ref: targets[index]!, session: waiting })
-    );
+    const targets = verbs.map(({ verb, row }) => ({
+      ref: { ...ref, sessionId: `ses_${verb}` },
+      session: { ...row, id: `ses_${verb}` },
+    }));
+    const done = verbs.map(({ verb }, index) => run(verb, targets[index]!));
     await act(async () => undefined);
 
     verbs.forEach(({ shown }, index) => {
-      const change = changes().get(sessionKey(targets[index]!));
-      if (change?.kind !== "changed") throw new Error("The row does not show the change.");
-      expect(change.draw(waiting)).toMatchObject(shown);
+      expect(drawn(changes(), [targets[index]!.session])).toEqual([expect.objectContaining(shown)]);
     });
+    // A child can keep its archived parent on the screen. The parent comes back to the list.
+    expect(drawn(changes(), [], [targets[3]!.session])).toHaveLength(1);
     answerRead();
     await expect(Promise.all(done)).resolves.toEqual([true, true, true, true]);
     expect(changes().size).toBe(0);
+  });
+
+  it("Should keep a confirmed stop on the row while another action runs on it", async () => {
+    let answerPin: () => void = () => undefined;
+    const answers: (() => void)[] = [];
+    const { api, run, changes } = await setup({
+      stop: jest.fn(async () => undefined),
+      setPinned: () =>
+        new Promise<SessionSummary>(resolve => {
+          answerPin = () => resolve(session());
+        }),
+    });
+    jest
+      .spyOn(sessionsListStoreFor(api as unknown as SessionsApi), "refreshComputer")
+      .mockImplementation(() => new Promise<void>(resolve => answers.push(resolve)));
+    const working = session({ state: "active", turn_running: true });
+    const stopped = run("stop", { ref, session: working });
+    await act(async () => undefined);
+    const pinned = run("pin", { ref, session: working });
+    await act(async () => undefined);
+    const both = { state: "stopped", pinned_at: expect.any(String) };
+    expect(drawn(changes(), [working])).toEqual([expect.objectContaining(both)]);
+
+    await act(async () => answerPin());
+    expect(answers).toHaveLength(2);
+    // The read after the pin also covers the stop, so no older change stays on the row.
+    answers[1]!();
+    await pinned;
+    expect(changes().size).toBe(0);
+    answers[0]!();
+    await stopped;
   });
 
   it("Should keep the reason of the computer, and ask for another try without one", () => {
@@ -378,10 +422,13 @@ describe("withChanges", () => {
       nextCursor: null,
     };
     const at = minutesAgo(0);
-    const [archived] = withChanges([entry], new Map([[sessionKey(ref), { kind: "archived", at }]]));
+    const [archived] = withChanges(
+      [entry],
+      new Map([[sessionKey(ref), [{ kind: "archived", at }]]])
+    );
     expect(archived!.sessions).toEqual([child]);
     expect(archived!.ancestors).toEqual([{ ...session(), archived_at: at }]);
-    const [deleted] = withChanges([entry], new Map([[sessionKey(ref), { kind: "deleted" }]]));
+    const [deleted] = withChanges([entry], new Map([[sessionKey(ref), [{ kind: "deleted" }]]]));
     expect(deleted).toMatchObject({ sessions: [child], ancestors: [] });
   });
 });

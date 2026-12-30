@@ -508,27 +508,63 @@ describe("SessionsListStore", () => {
     stop();
   });
 
-  it("Should keep a confirmed change when the computer does not answer the next read", async () => {
-    const { store, stop, computer } = setup();
+  /** A store with its rows, and the first of them. */
+  async function loaded() {
+    const context = setup();
+    const { store } = context;
     store.setComputers(ready(online));
     await advance(0);
-    const removed = sessionsOf(store)[0]!;
-    const ref = {
-      computerId: online.computer.id,
-      workspaceId: removed.workspace_id,
-      sessionId: removed.id,
-    };
-    const listed = () => sessionsOf(store).some(({ id }) => id === removed.id);
+    const { id, workspace_id } = sessionsOf(store)[0]!;
+    const refs = [
+      { computerId: online.computer.id, workspaceId: workspace_id, sessionId: id },
+    ] as const;
+    const listed = () => sessionsOf(store).some(row => row.id === id);
+    return { ...context, refs, listed };
+  }
 
+  it("Should keep a confirmed change when the computer does not answer the next read", async () => {
+    const { store, stop, computer, refs, listed } = await loaded();
     computer.reachable = false;
-    await expect(store.refreshComputer(ref.computerId)).resolves.toBe(false);
-    expect(listed()).toBe(true);
-    store.keep([ref], { kind: "deleted" });
+    store.keep(refs, { kind: "deleted" });
+    await store.refreshComputer(online.computer.id);
     expect(listed()).toBe(false);
 
     // The rows of the computer replace the kept change as soon as it answers.
     computer.reachable = true;
-    await expect(store.refreshComputer(ref.computerId)).resolves.toBe(true);
+    await store.refreshComputer(online.computer.id);
+    expect(listed()).toBe(true);
+    stop();
+  });
+
+  it("Should bring an archived session back after its undo, also without a read", async () => {
+    const { store, stop, computer, refs, listed } = await loaded();
+    computer.reachable = false;
+    store.keep(refs, { kind: "archived", at: FIXTURE_NOW.toISOString() });
+    expect(listed()).toBe(false);
+    store.keep(refs, { kind: "unarchived" });
+    expect(listed()).toBe(true);
+    stop();
+  });
+
+  it("Should let only a read that started after a confirmed change replace it", async () => {
+    const { store, stop, computer, list, refs, listed } = await loaded();
+    const answers: (() => void)[] = [];
+    list.mockImplementation(async () => {
+      await new Promise<void>(resolve => answers.push(resolve));
+      return { sessions: computer.rows, nextCursor: null };
+    });
+    const answerAll = () => answers.splice(0).forEach(resolve => resolve());
+    const before = store.refresh();
+    await advance(0);
+    store.keep(refs, { kind: "deleted" });
+    answerAll();
+    await before;
+    expect(listed()).toBe(false);
+
+    const after = store.refresh();
+    await advance(0);
+    answerAll();
+    await after;
     expect(listed()).toBe(true);
     stop();
   });

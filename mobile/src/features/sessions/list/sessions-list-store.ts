@@ -14,9 +14,10 @@ import { pacedRuns } from "@/lib/paced-runs";
 import { deriveComputerStatus } from "../../computers/computer-status";
 import type { ComputersListState } from "../../computers/computers-list";
 import { shareEqual } from "../share-equal";
-import { changedRows, type SessionChange } from "./session-changes-store";
+import type { SessionChange } from "./session-changes-store";
 import {
   computerEntry,
+  confirmChange,
   noteChange,
   shareListState,
   toCachedList,
@@ -135,22 +136,20 @@ export class SessionsListStore {
     await Promise.all([...this.entries.values()].map(entry => this.reader.reload(entry)));
   };
 
-  /**
-   * Reads one computer again, after the phone changed one of its sessions. False when the rows are
-   * still the old ones, because the computer did not answer.
-   */
-  refreshComputer = async (computerId: string): Promise<boolean> => {
+  /** Reads one computer again, after the phone changed one of its sessions. */
+  refreshComputer = async (computerId: string): Promise<void> => {
     const entry = this.entries.get(computerId);
-    return entry ? this.reader.reload(entry) : true;
+    if (entry) await this.reader.reload(entry);
   };
 
-  /** Writes a change that the computer confirmed into its rows, until a read brings newer ones. */
-  keep = (refs: readonly SessionRef[], change: SessionChange): void => {
-    for (const { computerId, sessionId } of refs) {
-      const entry = this.entries.get(computerId);
-      const rows = entry && changedRows(entry, ({ id }) => (id === sessionId ? change : undefined));
-      if (rows) Object.assign(entry, rows);
-    }
+  /**
+   * Writes a change that the computer confirmed into its rows. Only a read that starts after it can
+   * replace it. The sessions belong to one computer.
+   */
+  keep = (refs: readonly [SessionRef, ...SessionRef[]], change: SessionChange): void => {
+    const entry = this.entries.get(refs[0].computerId);
+    if (!entry) return;
+    confirmChange(entry, { sessionIds: new Set(refs.map(ref => ref.sessionId)), change });
     this.publish();
     this.saveCache();
   };

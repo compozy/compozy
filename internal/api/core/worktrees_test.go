@@ -441,9 +441,12 @@ func (s worktreeProfileServiceStub) profileState() profilepkg.State {
 }
 
 func (s worktreeProfileServiceStub) Resolve(
-	_ context.Context,
+	ctx context.Context,
 	input profilepkg.ResolveInput,
 ) (profilepkg.Resolution, error) {
+	if err := ctx.Err(); err != nil {
+		return profilepkg.Resolution{}, err
+	}
 	if input.Flag != "marketing" {
 		return profilepkg.Resolution{}, profilepkg.ErrNotFound
 	}
@@ -1512,6 +1515,49 @@ func TestRemoveWorktreeRefusal(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("Should remove every target of one profile after the caller disconnects", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		var removed []string
+		h := &BaseHandlers{
+			Profiles: worktreeProfileServiceStub{},
+			Workspaces: workspaceServiceStub{
+				resolve: func(_ context.Context, ref string) (workspacepkg.ResolvedWorkspace, error) {
+					return workspacepkg.ResolvedWorkspace{
+						ID:          "registry-alpha",
+						Name:        ref,
+						WorkspaceID: "registry-alpha",
+					}, nil
+				},
+			},
+			Worktrees: worktreeServiceStub{
+				resolve: func(_ context.Context, workspaceID, ref string) (*worktree.Worktree, error) {
+					return &worktree.Worktree{ID: ref, WorkspaceID: workspaceID, ProfileID: "profile-marketing"}, nil
+				},
+				remove: func(ctx context.Context, _ string, ref string, _ bool) (*worktree.RemovalRefusal, error) {
+					cancel()
+					removed = append(removed, ref)
+					return nil, ctx.Err()
+				},
+			},
+		}
+		router := gin.New()
+		router.POST("/workspaces/:workspace_id/worktrees/remove", h.RemoveWorktrees)
+		request := httptest.NewRequestWithContext(
+			ctx,
+			http.MethodPost,
+			"/workspaces/registry-alpha/worktrees/remove?profile=marketing",
+			strings.NewReader(`{"targets":[{"ref":"first"},{"ref":"second"}]}`),
+		)
+		request.Header.Set("Content-Type", "application/json")
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		if !slices.Equal(removed, []string{"first", "second"}) {
+			t.Fatalf("removed = %v, response = %d %s", removed, response.Code, response.Body.String())
+		}
+	})
 
 	t.Run("Should reject foreign and archived ownership before lifecycle mutation", func(t *testing.T) {
 		t.Parallel()

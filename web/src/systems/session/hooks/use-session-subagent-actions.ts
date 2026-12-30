@@ -356,13 +356,15 @@ export function useSessionSubagentActions(
             settleRemoved(done, verb);
             onRemoved?.(done.map(entry => entry.key));
           } else if (verb === "mark-seen") {
-            for (const computerId of new Set(eligible.map(entry => entry.scope.computerId)))
+            for (const computerId of new Set(eligible.map(entry => entry.scope.computerId))) {
+              const here = done.filter(entry => entry.scope.computerId === computerId);
               void settleSessionsSeen(queryClient, {
                 computerId,
-                sessionIds: childSessionIds(
-                  done.filter(entry => entry.scope.computerId === computerId)
-                ),
+                sessionIds: childSessionIds(here),
+                // More than one session rereads every parent.
+                parentId: here.length === 1 ? here[0]!.scope.sessionId : undefined,
               });
+            }
           } else refreshSubagentParents(queryClient, eligible);
           reportSubagentBatch(verb, results, entries, skipped, locale);
         })

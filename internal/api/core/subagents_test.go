@@ -459,22 +459,25 @@ func TestUserScopeSubagentRoutesAndPolicy(t *testing.T) {
 	t.Run("Should finish an archive change after the caller disconnects", func(t *testing.T) {
 		t.Parallel()
 		for _, verb := range []string{"archive", "unarchive"} {
-			engine, subagents := newFixture(nil)
-			ctx, cancel := context.WithCancel(t.Context())
-			t.Cleanup(cancel)
-			calls := 0
-			var changeErr error
-			subagents.onArchive = func(ctx context.Context) {
-				cancel()
-				calls++
-				changeErr = ctx.Err()
-			}
-			engine.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(
-				ctx, http.MethodPost, "/api/workspaces/@user/subagents/sub-user-1/"+verb, http.NoBody,
-			))
-			if calls != 1 || changeErr != nil {
-				t.Fatalf("%s calls=%d ctxErr=%v", verb, calls, changeErr)
-			}
+			t.Run("Should finish "+verb+" after the caller disconnects", func(t *testing.T) {
+				t.Parallel()
+				engine, subagents := newFixture(nil)
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				calls := 0
+				var changeErr error
+				subagents.onArchive = func(ctx context.Context) {
+					cancel()
+					calls++
+					changeErr = ctx.Err()
+				}
+				engine.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(
+					ctx, http.MethodPost, "/api/workspaces/@user/subagents/sub-user-1/"+verb, http.NoBody,
+				))
+				if calls != 1 || changeErr != nil {
+					t.Fatalf("%s calls=%d ctxErr=%v", verb, calls, changeErr)
+				}
+			})
 		}
 	})
 

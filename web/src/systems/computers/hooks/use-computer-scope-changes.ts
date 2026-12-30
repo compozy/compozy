@@ -10,11 +10,16 @@ import { computerRegistryKeys } from "../lib/query-keys";
 import type { ComputerListResponse } from "../types";
 import { useScopeChanges, type ScopeChange } from "./use-scope-changes";
 
+/** The device of the click. The account can lose its device while the change waits in the queue. */
+interface ComputerScopeChange extends ScopeChange {
+  deviceId: string;
+}
+
 /** What this device can do on each computer of the account. */
 export function useComputerScopeChanges(currentDeviceId: string | null) {
   const locale = useLocale();
   const queryClient = useQueryClient();
-  const { changeScope, shownScopes } = useScopeChanges<ComputerListResponse>({
+  const { changeScope, shownScopes } = useScopeChanges<ComputerListResponse, ComputerScopeChange>({
     queryKey: computerRegistryKeys.list(),
     rowsOf: ({ computers }) => computers,
     withScopes: (data, id, scopes) => ({
@@ -23,9 +28,7 @@ export function useComputerScopeChanges(currentDeviceId: string | null) {
         computer.id === id ? { ...computer, scopes } : computer
       ),
     }),
-    send: async (id, scopes) => {
-      if (currentDeviceId) await patchAccountDevice(currentDeviceId, { scopes: { [id]: scopes } });
-    },
+    send: ({ id, deviceId }, scopes) => patchAccountDevice(deviceId, { scopes: { [id]: scopes } }),
     onSaved: ({ name, scope, next }) => {
       void queryClient.invalidateQueries({ queryKey: computerRegistryKeys.all });
       toast.message(
@@ -40,7 +43,7 @@ export function useComputerScopeChanges(currentDeviceId: string | null) {
   return {
     shownScopes,
     changeScope: (change: ScopeChange) => {
-      if (currentDeviceId) changeScope(change);
+      if (currentDeviceId) changeScope({ ...change, deviceId: currentDeviceId });
     },
   };
 }

@@ -158,14 +158,26 @@ describe("useArchiveStopped", () => {
     const queryClient = newClient();
     const listKey = sessionKeys.list({ workspace_id: "ws-alpha" });
     const rows = ["root-a", "child-a1", "root-c"].map(id => ({ ...primarySessionFixture, id }));
-    queryClient.setQueryData(listKey, { pages: [{ sessions: rows }], pageParams: [undefined] });
+    const searchKey = sessionKeys.list({ workspace_id: "ws-alpha", q: "a", archive: "include" });
+    for (const key of [listKey, searchKey]) {
+      queryClient.setQueryData(key, { pages: [{ sessions: rows }], pageParams: [undefined] });
+    }
     const { result } = renderArchiveStopped(queryClient);
 
     act(() => result.current.archiveStopped({ kind: "all" }));
 
     await waitFor(() => expect(toast.success).toHaveBeenCalled());
-    const list = queryClient.getQueryData<{ pages: { sessions: { id: string }[] }[] }>(listKey);
-    expect(list?.pages[0]?.sessions.map(({ id }) => id)).toEqual(["root-c"]);
+    const rowsOf = (key: readonly unknown[]) =>
+      queryClient.getQueryData<{
+        pages: { sessions: { id: string; archived_at: string | null }[] }[];
+      }>(key)?.pages[0]?.sessions;
+    expect(rowsOf(listKey)?.map(({ id }) => id)).toEqual(["root-c"]);
+    // A search also shows the archive, so its rows stay with their new state.
+    expect(rowsOf(searchKey)?.map(({ archived_at }) => archived_at !== null)).toEqual([
+      true,
+      true,
+      false,
+    ]);
   });
 
   it("Should say nothing was eligible without Undo", async () => {

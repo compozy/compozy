@@ -178,7 +178,7 @@ export function useLocalRemoteControls({
       ...data,
       devices: data.devices.map(device => (device.id === id ? { ...device, scopes } : device)),
     }),
-    send: (id, scopes) => patchRemoteDevice(id, { scopes }),
+    send: ({ id }, scopes) => patchRemoteDevice(id, { scopes }),
     onSaved: () => {
       void queryClient.invalidateQueries({ queryKey: computerRegistryKeys.remoteDevices() });
       void queryClient.invalidateQueries({ queryKey: accountKeys.approvals() });

@@ -3,8 +3,8 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { ComputerId } from "@/lib/computer-scope";
 
 import type { SessionPayload } from "../types";
-import { sessionDeparturesStore, sessionIsLeaving } from "../stores/session-departures-store";
-import { patchCatalogRows, patchSessionReads } from "./session-catalog-patch";
+import { departedSession, sessionDeparturesStore } from "../stores/session-departures-store";
+import { cancelSessionReads, patchCatalogRows, patchSessionReads } from "./session-catalog-patch";
 import {
   cancelCatalogReads,
   invalidateSessionMutationQueries,
@@ -41,34 +41,43 @@ export function settleSessionDeparture(
     }
     return;
   }
-  if (confirmed) {
-    patchSessionReads(queryClient, computerId, session =>
-      session.id === confirmed.id && session.archived_at !== confirmed.archived_at
-        ? { ...session, archived_at: confirmed.archived_at }
-        : session
-    );
-  }
-  void rereadSessionMutationQueries(queryClient, workspaceId, sessionIds, computerId).finally(
-    () => {
-      dropDepartedRows(queryClient, sessionIds, computerId);
+  void showConfirmed(queryClient, confirmed, computerId)
+    .then(() => rereadSessionMutationQueries(queryClient, workspaceId, sessionIds, computerId))
+    .finally(() => {
+      settleDepartedRows(queryClient, sessionIds, computerId, confirmed);
       release?.();
-    }
+    });
+}
+
+async function showConfirmed(
+  queryClient: QueryClient,
+  confirmed: SessionPayload | undefined,
+  computerId?: ComputerId
+): Promise<void> {
+  if (!confirmed) return;
+  await cancelSessionReads(queryClient, computerId, new Set([confirmed.id]));
+  patchSessionReads(queryClient, computerId, session =>
+    session.id === confirmed.id && session.archived_at !== confirmed.archived_at
+      ? { ...session, archived_at: confirmed.archived_at }
+      : session
   );
 }
 
 /**
  * The reread skips a catalog that no view shows, and one can fail. Such a catalog still has the row
- * as it was, and would show it again. An Undo already took its row out of the departures.
+ * as it was, and would show it again. A search that includes the archive and Later keeps the row
+ * with its new state. An Undo already took its row out of the departures.
  */
-function dropDepartedRows(
+function settleDepartedRows(
   queryClient: QueryClient,
   sessionIds: readonly string[],
-  computerId?: ComputerId
+  computerId?: ComputerId,
+  confirmed?: SessionPayload
 ): void {
   const ids = new Set(sessionIds);
   const { rows } = sessionDeparturesStore.getSnapshot().context;
   patchCatalogRows(queryClient, computerId, row =>
-    ids.has(row.id) && sessionIsLeaving(rows, row) ? null : row
+    ids.has(row.id) ? departedSession(rows, row, confirmed) : row
   );
 }
 
