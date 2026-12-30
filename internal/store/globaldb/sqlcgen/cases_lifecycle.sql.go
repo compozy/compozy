@@ -61,6 +61,24 @@ func (q *Queries) CaseAttemptTurnExists(ctx context.Context, arg CaseAttemptTurn
 	return exists, err
 }
 
+const caseMessageIsDelegation = `-- name: CaseMessageIsDelegation :one
+SELECT EXISTS (SELECT 1 FROM case_attempts WHERE case_id = ? AND session_id = ? AND kind = 'delegated'
+ AND subagent_id <> '' AND subagent_id = ?3)
+`
+
+type CaseMessageIsDelegationParams struct {
+	CaseID         string `json:"case_id"`
+	SessionID      string `json:"session_id"`
+	IdempotencyKey string `json:"idempotency_key"`
+}
+
+func (q *Queries) CaseMessageIsDelegation(ctx context.Context, arg CaseMessageIsDelegationParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, caseMessageIsDelegation, arg.CaseID, arg.SessionID, arg.IdempotencyKey)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const caseTurnOpen = `-- name: CaseTurnOpen :one
 SELECT EXISTS (SELECT 1 FROM case_attempt_turns WHERE session_id = ? AND turn_id = ? AND (ended_at = '' OR outcome = 'unknown'))
 `
@@ -231,6 +249,48 @@ func (q *Queries) GetCaseChangeHead(ctx context.Context) (int64, error) {
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const getCaseMessagePrior = `-- name: GetCaseMessagePrior :one
+SELECT id, case_id, kind, caller_attempt_id, caller_session_id, caller_title, caller_agent_name, session_id, workspace_id, profile_id, whole_session, subagent_id, report_id, proposal_index, admission_id, agent_name, role, title, prior_attempt_id, shared, last_status, started_at, ended_at, error, session_deleted_at FROM case_attempts WHERE case_id = ? AND session_id = ? ORDER BY started_at DESC, id DESC LIMIT 1
+`
+
+type GetCaseMessagePriorParams struct {
+	CaseID    string `json:"case_id"`
+	SessionID string `json:"session_id"`
+}
+
+func (q *Queries) GetCaseMessagePrior(ctx context.Context, arg GetCaseMessagePriorParams) (CaseAttempt, error) {
+	row := q.db.QueryRowContext(ctx, getCaseMessagePrior, arg.CaseID, arg.SessionID)
+	var i CaseAttempt
+	err := row.Scan(
+		&i.ID,
+		&i.CaseID,
+		&i.Kind,
+		&i.CallerAttemptID,
+		&i.CallerSessionID,
+		&i.CallerTitle,
+		&i.CallerAgentName,
+		&i.SessionID,
+		&i.WorkspaceID,
+		&i.ProfileID,
+		&i.WholeSession,
+		&i.SubagentID,
+		&i.ReportID,
+		&i.ProposalIndex,
+		&i.AdmissionID,
+		&i.AgentName,
+		&i.Role,
+		&i.Title,
+		&i.PriorAttemptID,
+		&i.Shared,
+		&i.LastStatus,
+		&i.StartedAt,
+		&i.EndedAt,
+		&i.Error,
+		&i.SessionDeletedAt,
+	)
+	return i, err
 }
 
 const getCaseOpenTurn = `-- name: GetCaseOpenTurn :one
@@ -511,19 +571,84 @@ func (q *Queries) ListCaseChanges(ctx context.Context, arg ListCaseChangesParams
 	return items, nil
 }
 
+const listCaseMessageSignals = `-- name: ListCaseMessageSignals :many
+SELECT attempt_id, signal_id, evidence, rule FROM case_attempt_signals WHERE attempt_id = ? ORDER BY signal_id
+`
+
+func (q *Queries) ListCaseMessageSignals(ctx context.Context, attemptID string) ([]CaseAttemptSignal, error) {
+	rows, err := q.db.QueryContext(ctx, listCaseMessageSignals, attemptID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CaseAttemptSignal{}
+	for rows.Next() {
+		var i CaseAttemptSignal
+		if err := rows.Scan(
+			&i.AttemptID,
+			&i.SignalID,
+			&i.Evidence,
+			&i.Rule,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCaseRecentAdmissions = `-- name: ListCaseRecentAdmissions :many
-SELECT id FROM session_prompt_admissions WHERE created_at >= ?1 AND id > ?2
-AND (origin_json IS NOT NULL OR human_ingress = 1) ORDER BY id LIMIT ?3
+WITH recent AS (
+ SELECT p.id, p.session_id, p.idempotency_key, p.state,
+ CAST(COALESCE(json_extract(CASE WHEN json_valid(p.origin_json) THEN p.origin_json ELSE '{}' END, '$.session_id'), '') AS TEXT) AS sender_id
+ FROM session_prompt_admissions p
+ WHERE p.created_at >= ?2 AND p.id > ?3
+ AND p.state <> 'reserved' AND (p.origin_json IS NOT NULL OR p.human_ingress = 1)
+ AND (p.origin_json IS NULL OR json_valid(p.origin_json))
+ AND (p.human_ingress = 1 OR json_extract(CASE WHEN json_valid(p.origin_json) THEN p.origin_json ELSE '{}' END, '$.kind') IN ('session', 'operator'))
+ AND COALESCE(json_extract(CASE WHEN json_valid(p.origin_json) THEN p.origin_json ELSE '{}' END, '$.session_id'), '') <> p.session_id
+), membership AS (
+ SELECT DISTINCT a.session_id, a.case_id FROM case_attempts a
+ WHERE a.session_id <> '' AND a.session_id IN (
+  SELECT session_id FROM recent UNION SELECT sender_id FROM recent
+ )
+), candidates AS (
+ SELECT p.id, p.session_id, p.idempotency_key, m.case_id
+ FROM recent p JOIN membership m ON m.session_id = p.session_id
+ UNION
+ SELECT p.id, p.session_id, p.idempotency_key, m.case_id
+ FROM recent p JOIN membership m ON m.session_id = p.sender_id
+)
+SELECT p.id FROM candidates p
+WHERE NOT EXISTS (SELECT 1 FROM case_attempts a WHERE a.id = 'prompted_' || p.id || '_' || p.case_id)
+AND NOT EXISTS (
+ SELECT 1 FROM case_attempts a WHERE a.case_id = p.case_id AND a.session_id = p.session_id
+ AND a.kind = 'delegated' AND a.subagent_id <> '' AND a.subagent_id = p.idempotency_key
+)
+UNION
+SELECT p.id FROM recent p WHERE p.state = 'indeterminate' AND EXISTS (
+ SELECT 1 FROM case_attempts a WHERE a.admission_id = p.id AND a.kind = 'prompted'
+ AND a.ended_at = '' AND a.last_status = 'queued'
+)
+ORDER BY id LIMIT ?1
 `
 
 type ListCaseRecentAdmissionsParams struct {
+	BatchLimit int64  `json:"batch_limit"`
 	CreatedAt  string `json:"created_at"`
 	AfterID    string `json:"after_id"`
-	BatchLimit int64  `json:"batch_limit"`
 }
 
+// A recorded attempt settles its own case only. Other cases can acquire a caller during recovery.
+// Collapse session membership once, before checking admissions, so large cases do not multiply the scan.
 func (q *Queries) ListCaseRecentAdmissions(ctx context.Context, arg ListCaseRecentAdmissionsParams) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, listCaseRecentAdmissions, arg.CreatedAt, arg.AfterID, arg.BatchLimit)
+	rows, err := q.db.QueryContext(ctx, listCaseRecentAdmissions, arg.BatchLimit, arg.CreatedAt, arg.AfterID)
 	if err != nil {
 		return nil, err
 	}
@@ -588,6 +713,40 @@ func (q *Queries) ListCaseSessionAttempts(ctx context.Context, sessionID string)
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCaseStalledSessionAttempts = `-- name: ListCaseStalledSessionAttempts :many
+SELECT id FROM case_attempts WHERE case_id = ? AND session_id = ? AND id <> ?3
+ AND ended_at = '' AND last_status = 'stalled' ORDER BY started_at, id
+`
+
+type ListCaseStalledSessionAttemptsParams struct {
+	CaseID    string `json:"case_id"`
+	SessionID string `json:"session_id"`
+	StartedID string `json:"started_id"`
+}
+
+func (q *Queries) ListCaseStalledSessionAttempts(ctx context.Context, arg ListCaseStalledSessionAttemptsParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listCaseStalledSessionAttempts, arg.CaseID, arg.SessionID, arg.StartedID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

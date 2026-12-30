@@ -60,3 +60,12 @@ and a deleted session. The injected failures, stalls and repairs ran in the inte
 3. Interrupt maintenance between row commits. Reopen the database and run maintenance again.
 4. Verify that completed rows stay complete, a failing row leaves its gap, and later rows still recover.
 5. Run maintenance with all gaps closed. Verify that gap discovery does not acquire the writer.
+
+
+## Refresh a large case
+
+1. Seed a case with 3,400 attempts and 7,200 recent admissions, including unrelated messages.
+2. Complete the backfill. Confirm that the recorded admissions need no recovery.
+3. Refresh the summary. Verify the attempt count, state, history gaps and chronological events.
+4. Simulate a missing message write. Run maintenance and confirm that it restores the missing attempt.
+5. Run maintenance again. Confirm that the repaired message needs no recovery.

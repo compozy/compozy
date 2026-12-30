@@ -142,7 +142,7 @@ func (m *caseMessage) write(ctx context.Context, q *sqlcgen.Queries, callerID, c
 	if err := m.start(ctx, q, id, caseID, prior.whole != 0); err != nil {
 		return err
 	}
-	if err := copyCaseMessageSignals(ctx, q, caseID, callerID, id); err != nil {
+	if err := copyCaseMessageSignals(ctx, q, callerID, id); err != nil {
 		return err
 	}
 	if err := q.MarkCaseDirty(
@@ -215,41 +215,39 @@ func (m *caseMessage) prior(
 	q *sqlcgen.Queries,
 	caseID string,
 ) (prior caseMessagePrior, delegationPrompt bool, err error) {
-	attempts, err := q.ListCaseAttempts(ctx, caseID)
+	delegationPrompt, err = q.CaseMessageIsDelegation(ctx, sqlcgen.CaseMessageIsDelegationParams{
+		CaseID: caseID, SessionID: m.row.SessionID, IdempotencyKey: m.row.IdempotencyKey,
+	})
+	if err != nil || delegationPrompt {
+		return prior, delegationPrompt, err
+	}
+	a, err := q.GetCaseMessagePrior(ctx, sqlcgen.GetCaseMessagePriorParams{
+		CaseID: caseID, SessionID: m.row.SessionID,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return prior, false, nil
+	}
 	if err != nil {
 		return prior, false, err
 	}
-	for index := range attempts {
-		a := &attempts[index]
-		if a.SessionID != m.row.SessionID {
-			continue
-		}
-		// The initial child prompt belongs to the delegation, not a second hand-off.
-		if a.Kind == caseKindDelegated && a.SubagentID != "" && m.row.IdempotencyKey == a.SubagentID {
-			return prior, true, nil
-		}
-		prior = caseMessagePrior{
-			attemptID:  sql.NullString{String: a.ID, Valid: true},
-			whole:      a.WholeSession,
-			role:       a.Role,
-			subagentID: a.SubagentID,
-		}
-	}
-	return prior, false, nil
+	return caseMessagePrior{
+		attemptID:  sql.NullString{String: a.ID, Valid: true},
+		whole:      a.WholeSession,
+		role:       a.Role,
+		subagentID: a.SubagentID,
+	}, false, nil
 }
 
 // closeStalledCaseAttempts ends the stalled attempts of a session once other work of the case starts in it.
 func closeStalledCaseAttempts(ctx context.Context, q *sqlcgen.Queries, caseID, sessionID, startedID string) error {
-	attempts, err := q.ListCaseSessionAttempts(ctx, sessionID)
+	ids, err := q.ListCaseStalledSessionAttempts(ctx, sqlcgen.ListCaseStalledSessionAttemptsParams{
+		CaseID: caseID, SessionID: sessionID, StartedID: startedID,
+	})
 	if err != nil {
 		return err
 	}
-	for index := range attempts {
-		a := &attempts[index]
-		if a.CaseID != caseID || a.ID == startedID || a.EndedAt != "" || a.LastStatus != caseStatusStalled {
-			continue
-		}
-		if err := closeStalledCaseAttempt(ctx, q, a.ID); err != nil {
+	for _, id := range ids {
+		if err := closeStalledCaseAttempt(ctx, q, id); err != nil {
 			return err
 		}
 	}
@@ -334,15 +332,12 @@ func (m *caseMessage) start(ctx context.Context, q *sqlcgen.Queries, id, caseID 
 	)
 }
 
-func copyCaseMessageSignals(ctx context.Context, q *sqlcgen.Queries, caseID, callerID, id string) error {
-	links, err := q.ListCaseAttemptSignals(ctx, caseID)
+func copyCaseMessageSignals(ctx context.Context, q *sqlcgen.Queries, callerID, id string) error {
+	links, err := q.ListCaseMessageSignals(ctx, callerID)
 	if err != nil {
 		return err
 	}
 	for _, link := range links {
-		if link.AttemptID != callerID {
-			continue
-		}
 		if err := q.InsertCaseAttemptSignal(
 			ctx,
 			sqlcgen.InsertCaseAttemptSignalParams{

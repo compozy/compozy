@@ -37,9 +37,6 @@ FROM session_subagents s
 WHERE s.origin = 'provider_native' AND s.parent_session_id IN (SELECT a.session_id FROM case_attempts a WHERE a.case_id = ?)
 GROUP BY s.parent_session_id, s.parent_turn_id, CASE WHEN s.parent_turn_id = '' THEN s.id END;
 
--- name: GetCaseTurnReceiptAt :one
-SELECT created_at FROM token_usage_receipts WHERE session_id = ? AND turn_id = ?;
-
 -- name: ListCaseKeyWarnings :many
 SELECT DISTINCT p.name AS profile_name, i.agent_name, s.source_id, CAST(w.value AS TEXT) AS code
 FROM agent_instance_source_states s JOIN agent_instances i ON i.id = s.instance_id

@@ -114,6 +114,7 @@ CREATE TABLE case_attempts (
 CREATE UNIQUE INDEX idx_case_attempts_subagent ON case_attempts(case_id, subagent_id) WHERE subagent_id <> '' AND kind = 'delegated';
 CREATE UNIQUE INDEX idx_case_attempts_proposal ON case_attempts(case_id, report_id, proposal_index) WHERE report_id <> '' AND proposal_index <> '';
 CREATE INDEX idx_case_attempts_session ON case_attempts(session_id);
+CREATE INDEX idx_case_attempts_session_case ON case_attempts(session_id, case_id, started_at, id);
 CREATE INDEX idx_case_attempts_time ON case_attempts(case_id, started_at);
 CREATE INDEX idx_case_attempts_workspace ON case_attempts(workspace_id);
 CREATE INDEX idx_case_attempts_admission ON case_attempts(admission_id);
@@ -130,6 +131,7 @@ CREATE TABLE case_attempt_turns (
     PRIMARY KEY (session_id, turn_id, attempt_id)
 );
 CREATE INDEX idx_case_attempt_turns_attempt ON case_attempt_turns(attempt_id);
+CREATE INDEX idx_case_attempt_turns_session_start ON case_attempt_turns(session_id, started_at DESC, turn_id DESC);
 
 CREATE TABLE case_attempt_signals (
     attempt_id TEXT NOT NULL REFERENCES case_attempts(id) ON DELETE CASCADE,

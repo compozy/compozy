@@ -3,65 +3,79 @@ package globaldb
 import (
 	"cmp"
 	"context"
-	"database/sql"
 	"encoding/json/v2"
-	"errors"
 
 	"github.com/compozy/compozy/internal/cases"
 	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
-func loadCaseMessage(
-	ctx context.Context,
-	q *sqlcgen.Queries,
-	rows []sqlcgen.CaseAttempt,
-	row sqlcgen.CaseAttempt,
-	a *cases.AttemptRecord,
-) (*cases.Sender, error) {
-	if row.Kind != caseKindPrompted {
-		return nil, nil
+type caseTurnKey struct {
+	sessionID, turnID string
+}
+
+func (l *caseAttemptLoader) readMessages(ctx context.Context, id string) error {
+	admissions, err := l.q.ListCaseLiveAdmissions(ctx, id)
+	if err != nil {
+		return err
 	}
-	if admission, err := q.GetCaseAdmission(ctx, row.AdmissionID); err == nil {
+	senders, err := l.q.ListCaseMessageSenders(ctx, id)
+	if err != nil {
+		return err
+	}
+	receipts, err := l.q.ListCaseTurnReceipts(ctx, id)
+	if err != nil {
+		return err
+	}
+	l.admissions = make(map[string]sqlcgen.SessionPromptAdmission, len(admissions))
+	for _, admission := range admissions {
+		l.admissions[admission.ID] = admission
+	}
+	l.senders = make(map[string]sqlcgen.Session, len(senders))
+	for _, sender := range senders {
+		l.senders[sender.ID] = sender
+	}
+	l.receipts = make(map[caseTurnKey]string, len(receipts))
+	for _, receipt := range receipts {
+		l.receipts[caseTurnKey{receipt.SessionID, receipt.TurnID}] = receipt.CreatedAt
+	}
+	return nil
+}
+
+func (l *caseAttemptLoader) loadMessage(row *sqlcgen.CaseAttempt, a *cases.AttemptRecord) *cases.Sender {
+	if row.Kind != caseKindPrompted {
+		return nil
+	}
+	if admission, ok := l.admissions[row.AdmissionID]; ok {
 		a.Asked = diagnostics.Redact(admission.AuthoredText)
 		a.TurnID = admission.TurnID
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		return nil, err
 	}
 	priorID := row.PriorAttemptID.String
-	for range len(rows) {
-		found := false
-		for _, prior := range rows {
-			if prior.ID != priorID || prior.SessionID != row.SessionID {
-				continue
-			}
-			a.CallerSessionID, a.AgentName, a.Role = prior.CallerSessionID, prior.AgentName, prior.Role
-			if prior.Kind == caseKindPick || prior.Kind == caseKindCheck {
-				a.CallerSessionID = ""
-			}
-			priorID, found = prior.PriorAttemptID.String, true
+	for range len(l.rows) {
+		prior, ok := l.attemptsByID[priorID]
+		if !ok || prior.SessionID != row.SessionID {
 			break
 		}
-		if !found || priorID == "" {
+		a.CallerSessionID, a.AgentName, a.Role = prior.CallerSessionID, prior.AgentName, prior.Role
+		if prior.Kind == caseKindPick || prior.Kind == caseKindCheck {
+			a.CallerSessionID = ""
+		}
+		priorID = prior.PriorAttemptID.String
+		if priorID == "" {
 			break
 		}
 	}
-	for _, caller := range rows {
-		if caller.SessionID == row.CallerSessionID {
-			return nil, nil
-		}
+	if l.sessionIDs[row.CallerSessionID] {
+		return nil
 	}
 	sender := &cases.Sender{Title: row.CallerTitle}
 	if row.CallerSessionID == "" {
-		return sender, nil
+		return sender
 	}
-	session, err := q.GetCaseSession(ctx, row.CallerSessionID)
-	if errors.Is(err, sql.ErrNoRows) {
+	session, ok := l.senders[row.CallerSessionID]
+	if !ok {
 		sender.Title = ""
-		return sender, nil
-	}
-	if err != nil {
-		return nil, err
+		return sender
 	}
 	sender.ProfileID = session.ProfileID
 	sender.Session = &cases.SessionRef{
@@ -71,7 +85,7 @@ func loadCaseMessage(
 		Title:       row.CallerTitle,
 		AgentName:   row.CallerAgentName,
 	}
-	return sender, nil
+	return sender
 }
 
 func applyCaseStallSince(snapshot *cases.Snapshot, fact sqlcgen.CaseFact) {

@@ -90,8 +90,41 @@ WHERE sub.wake_message_id = ?;
 SELECT * FROM case_facts WHERE attempt_id = ? AND kind IN ('stall_detected','stall_cleared') ORDER BY at DESC, rowid DESC LIMIT 1;
 
 -- name: ListCaseRecentAdmissions :many
-SELECT id FROM session_prompt_admissions WHERE created_at >= sqlc.arg(created_at) AND id > sqlc.arg(after_id)
-AND (origin_json IS NOT NULL OR human_ingress = 1) ORDER BY id LIMIT sqlc.arg(batch_limit);
+-- A recorded attempt settles its own case only. Other cases can acquire a caller during recovery.
+-- Collapse session membership once, before checking admissions, so large cases do not multiply the scan.
+WITH recent AS (
+ SELECT p.id, p.session_id, p.idempotency_key, p.state,
+ CAST(COALESCE(json_extract(CASE WHEN json_valid(p.origin_json) THEN p.origin_json ELSE '{}' END, '$.session_id'), '') AS TEXT) AS sender_id
+ FROM session_prompt_admissions p
+ WHERE p.created_at >= sqlc.arg(created_at) AND p.id > sqlc.arg(after_id)
+ AND p.state <> 'reserved' AND (p.origin_json IS NOT NULL OR p.human_ingress = 1)
+ AND (p.origin_json IS NULL OR json_valid(p.origin_json))
+ AND (p.human_ingress = 1 OR json_extract(CASE WHEN json_valid(p.origin_json) THEN p.origin_json ELSE '{}' END, '$.kind') IN ('session', 'operator'))
+ AND COALESCE(json_extract(CASE WHEN json_valid(p.origin_json) THEN p.origin_json ELSE '{}' END, '$.session_id'), '') <> p.session_id
+), membership AS (
+ SELECT DISTINCT a.session_id, a.case_id FROM case_attempts a
+ WHERE a.session_id <> '' AND a.session_id IN (
+  SELECT session_id FROM recent UNION SELECT sender_id FROM recent
+ )
+), candidates AS (
+ SELECT p.id, p.session_id, p.idempotency_key, m.case_id
+ FROM recent p JOIN membership m ON m.session_id = p.session_id
+ UNION
+ SELECT p.id, p.session_id, p.idempotency_key, m.case_id
+ FROM recent p JOIN membership m ON m.session_id = p.sender_id
+)
+SELECT p.id FROM candidates p
+WHERE NOT EXISTS (SELECT 1 FROM case_attempts a WHERE a.id = 'prompted_' || p.id || '_' || p.case_id)
+AND NOT EXISTS (
+ SELECT 1 FROM case_attempts a WHERE a.case_id = p.case_id AND a.session_id = p.session_id
+ AND a.kind = 'delegated' AND a.subagent_id <> '' AND a.subagent_id = p.idempotency_key
+)
+UNION
+SELECT p.id FROM recent p WHERE p.state = 'indeterminate' AND EXISTS (
+ SELECT 1 FROM case_attempts a WHERE a.admission_id = p.id AND a.kind = 'prompted'
+ AND a.ended_at = '' AND a.last_status = 'queued'
+)
+ORDER BY id LIMIT sqlc.arg(batch_limit);
 
 -- name: GetCaseChangeHead :one
 SELECT CAST(COALESCE(MAX(seq), 0) AS INTEGER) FROM case_changes;
@@ -107,3 +140,17 @@ SELECT ch.seq, c.id, c.revision, CAST((
 ) AS INTEGER) AS visible
 FROM case_changes ch JOIN cases c ON c.id = ch.case_id
 WHERE ch.seq > sqlc.arg(after_seq) ORDER BY ch.seq LIMIT sqlc.arg(batch_limit);
+
+-- name: GetCaseMessagePrior :one
+SELECT * FROM case_attempts WHERE case_id = ? AND session_id = ? ORDER BY started_at DESC, id DESC LIMIT 1;
+
+-- name: CaseMessageIsDelegation :one
+SELECT EXISTS (SELECT 1 FROM case_attempts WHERE case_id = ? AND session_id = ? AND kind = 'delegated'
+ AND subagent_id <> '' AND subagent_id = sqlc.arg(idempotency_key));
+
+-- name: ListCaseStalledSessionAttempts :many
+SELECT id FROM case_attempts WHERE case_id = ? AND session_id = ? AND id <> sqlc.arg(started_id)
+ AND ended_at = '' AND last_status = 'stalled' ORDER BY started_at, id;
+
+-- name: ListCaseMessageSignals :many
+SELECT * FROM case_attempt_signals WHERE attempt_id = ? ORDER BY signal_id;
