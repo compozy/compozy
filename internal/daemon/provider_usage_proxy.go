@@ -95,14 +95,7 @@ func (a *providerUsageProxyAdapter) ReadUsage(
 func (a *providerUsageProxyAdapter) ReadAgyModels(
 	ctx context.Context, account providerusage.ProxyAccount,
 ) (providerusage.ProxyUpstreamResponse, error) {
-	type agyModelsReader interface {
-		ReadAgyModels(context.Context, providerproxy.Account) (providerproxy.UpstreamResponse, error)
-	}
-	reader, ok := any(a.service).(agyModelsReader)
-	if !ok {
-		return providerusage.ProxyUpstreamResponse{}, nil
-	}
-	resp, err := reader.ReadAgyModels(ctx, providerproxy.Account{
+	resp, err := a.service.ReadAgyModels(ctx, providerproxy.Account{
 		ID:     account.ID,
 		Family: account.Family,
 	})

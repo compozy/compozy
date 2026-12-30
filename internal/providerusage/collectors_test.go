@@ -1496,4 +1496,199 @@ func TestProxyCollectorAccountFailureAndCooldown(t *testing.T) {
 	requireNoError(t, err)
 	requireEqual(t, 15.0, *fourth.Accounts[0].Windows[0].UsedPercent)
 	requireEqual(t, true, fourth.Accounts[0].Error == nil)
+
+	t.Run(
+		"Should bound concurrency to two across overlapping collections and deduplicate account reads",
+		func(t *testing.T) {
+			t.Parallel()
+			var (
+				inFlight    atomic.Int32
+				maxInFlight atomic.Int32
+				callsMu     sync.Mutex
+				calls       = map[string]int{}
+			)
+			overlappingSrc := &fakeProxySource{
+				status: ProxyStatus{
+					Enabled:          true,
+					BaseURL:          "http://127.0.0.1:8317",
+					State:            "connected",
+					HasManagementKey: true,
+				},
+				pools: map[string]ProxyPool{
+					"claude": {State: PoolStateOpen, Total: 3, Available: 3},
+					"codex":  {State: PoolStateOpen, Total: 3, Available: 3},
+				},
+				routed: map[string]bool{"claude": true, "codex": true},
+				accounts: map[string][]ProxyAccount{
+					"claude": {
+						{ID: "c1", Family: "claude", Label: "c1@example.test", State: PoolAccountAvailable},
+						{ID: "c2", Family: "claude", Label: "c2@example.test", State: PoolAccountAvailable},
+						{ID: "c3", Family: "claude", Label: "c3@example.test", State: PoolAccountAvailable},
+					},
+					"codex": {
+						{ID: "x1", Family: "codex", Label: "x1@example.test", State: PoolAccountAvailable},
+						{ID: "x2", Family: "codex", Label: "x2@example.test", State: PoolAccountAvailable},
+						{ID: "x3", Family: "codex", Label: "x3@example.test", State: PoolAccountAvailable},
+					},
+				},
+				readUsage: func(ctx context.Context, a ProxyAccount) (ProxyUpstreamResponse, error) {
+					cur := inFlight.Add(1)
+					for {
+						prev := maxInFlight.Load()
+						if cur <= prev || maxInFlight.CompareAndSwap(prev, cur) {
+							break
+						}
+					}
+					defer inFlight.Add(-1)
+
+					callsMu.Lock()
+					calls[a.ID]++
+					callsMu.Unlock()
+
+					select {
+					case <-time.After(15 * time.Millisecond):
+					case <-ctx.Done():
+						return ProxyUpstreamResponse{}, ctx.Err()
+					}
+					if a.Family == "claude" {
+						return ProxyUpstreamResponse{
+							StatusCode: http.StatusOK,
+							Body:       []byte(`{"five_hour":{"utilization":25}}`),
+						}, nil
+					}
+					return ProxyUpstreamResponse{
+						StatusCode: http.StatusOK,
+						Body: []byte(
+							`{"plan_type":"pro","rate_limit":{"primary_window":{"used_percent":40,"limit_window_seconds":18000}}}`,
+						),
+					}, nil
+				},
+			}
+
+			sharedCollector := NewProxyCollector(ProxyCollectorOptions{
+				Source:          overlappingSrc,
+				Now:             func() time.Time { return now },
+				RefreshInterval: 5 * time.Minute,
+			})
+			claudeTarget := Target{
+				ProviderID:   "claude",
+				CollectorID:  ProviderProxyCollectorID,
+				ProviderName: "Claude Code",
+			}
+			codexTarget := Target{ProviderID: "codex", CollectorID: ProviderProxyCollectorID, ProviderName: "Codex"}
+			claudeCred, err := sharedCollector.Identity(t.Context(), claudeTarget, IntentBackground)
+			requireNoError(t, err)
+			codexCred, err := sharedCollector.Identity(t.Context(), codexTarget, IntentBackground)
+			requireNoError(t, err)
+
+			type collectResult struct {
+				snap Snapshot
+				err  error
+			}
+			jobs := []struct {
+				target Target
+				cred   CredentialIdentity
+			}{
+				{claudeTarget, claudeCred},
+				{claudeTarget, claudeCred},
+				{codexTarget, codexCred},
+				{codexTarget, codexCred},
+			}
+			results := make([]collectResult, len(jobs))
+			start := make(chan struct{})
+			var wg sync.WaitGroup
+			for i, job := range jobs {
+				wg.Go(func() {
+					<-start
+					snap, collectErr := sharedCollector.Collect(t.Context(), job.target, IntentBackground, job.cred)
+					results[i] = collectResult{snap: snap, err: collectErr}
+				})
+			}
+			close(start)
+			wg.Wait()
+
+			for _, res := range results {
+				requireNoError(t, res.err)
+				requireEqual(t, 3, len(res.snap.Accounts))
+				for _, acct := range res.snap.Accounts {
+					requireEqual(t, 1, len(acct.Windows))
+				}
+			}
+			if peak := maxInFlight.Load(); peak < 1 || peak > proxyUsageConcurrency {
+				t.Fatalf(
+					"max concurrent proxy reads across overlapping collections = %d, want 1..%d",
+					peak,
+					proxyUsageConcurrency,
+				)
+			}
+			callsMu.Lock()
+			defer callsMu.Unlock()
+			for _, id := range []string{"c1", "c2", "c3", "x1", "x2", "x3"} {
+				requireEqual(t, 1, calls[id])
+			}
+		},
+	)
+
+	t.Run("Should coalesce overlapping explicit refreshes for the same account", func(t *testing.T) {
+		t.Parallel()
+		entered := make(chan struct{})
+		release := make(chan struct{})
+		var enteredOnce sync.Once
+		var callCount atomic.Int32
+
+		explicitSrc := &fakeProxySource{
+			status: ProxyStatus{
+				Enabled:          true,
+				BaseURL:          "http://127.0.0.1:8317",
+				State:            "connected",
+				HasManagementKey: true,
+			},
+			pools:  map[string]ProxyPool{"claude": {State: PoolStateOpen, Total: 1, Available: 1}},
+			routed: map[string]bool{"claude": true},
+			accounts: map[string][]ProxyAccount{
+				"claude": {{ID: "c1", Family: "claude", Label: "c1@example.test", State: PoolAccountAvailable}},
+			},
+			readUsage: func(ctx context.Context, _ ProxyAccount) (ProxyUpstreamResponse, error) {
+				callCount.Add(1)
+				enteredOnce.Do(func() { close(entered) })
+				select {
+				case <-release:
+				case <-ctx.Done():
+					return ProxyUpstreamResponse{}, ctx.Err()
+				}
+				return ProxyUpstreamResponse{
+					StatusCode: http.StatusOK,
+					Body:       []byte(`{"five_hour":{"utilization":77}}`),
+				}, nil
+			},
+		}
+		explicitCollector := NewProxyCollector(ProxyCollectorOptions{
+			Source:          explicitSrc,
+			Now:             func() time.Time { return now },
+			RefreshInterval: 5 * time.Minute,
+		})
+		claudeTarget := Target{ProviderID: "claude", CollectorID: ProviderProxyCollectorID, ProviderName: "Claude Code"}
+		cred, err := explicitCollector.Identity(t.Context(), claudeTarget, IntentExplicit)
+		requireNoError(t, err)
+
+		var firstSnap, secondSnap Snapshot
+		var firstErr, secondErr error
+		var wg sync.WaitGroup
+		wg.Go(func() {
+			firstSnap, firstErr = explicitCollector.Collect(t.Context(), claudeTarget, IntentExplicit, cred)
+		})
+		<-entered
+		wg.Go(func() {
+			secondSnap, secondErr = explicitCollector.Collect(t.Context(), claudeTarget, IntentExplicit, cred)
+		})
+		time.Sleep(20 * time.Millisecond)
+		close(release)
+		wg.Wait()
+
+		requireNoError(t, firstErr)
+		requireNoError(t, secondErr)
+		requireEqual(t, int32(1), callCount.Load())
+		requireEqual(t, 77.0, *firstSnap.Accounts[0].Windows[0].UsedPercent)
+		requireEqual(t, 77.0, *secondSnap.Accounts[0].Windows[0].UsedPercent)
+	})
 }
