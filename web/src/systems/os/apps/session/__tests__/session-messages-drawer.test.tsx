@@ -1,7 +1,16 @@
 import type { ThreadMessage } from "@assistant-ui/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { act, memo, Profiler, use, useState, type ComponentProps, type ReactNode } from "react";
+import {
+  act,
+  memo,
+  Profiler,
+  use,
+  useMemo,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
@@ -289,6 +298,7 @@ const RealThreadIndexBridge = memo(function RealThreadIndexBridge({
 function RealDrawerHarness({
   messages,
   store,
+  sessionId = SESSION_ID,
   agentName = "General",
   agents = [],
   sessionRunning = false,
@@ -296,6 +306,7 @@ function RealDrawerHarness({
 }: {
   messages: readonly ThreadMessage[];
   store: SessionWindowDrawerStore;
+  sessionId?: string;
   agentName?: string;
   agents?: readonly AgentIdentitySource[];
   sessionRunning?: boolean;
@@ -307,12 +318,15 @@ function RealDrawerHarness({
         defaultOptions: { queries: { retry: false, staleTime: Number.POSITIVE_INFINITY } },
       })
   );
-  const [runtimeContext] = useState(() => ({
-    ...EMPTY_RUNTIME_FACTS,
-    workspaceId: WS,
-    sessionId: SESSION_ID,
-    sessionRunning,
-  }));
+  const runtimeContext = useMemo(
+    () => ({
+      ...EMPTY_RUNTIME_FACTS,
+      workspaceId: WS,
+      sessionId,
+      sessionRunning,
+    }),
+    [sessionId, sessionRunning]
+  );
   const [useCatalog] = useState(() => () => agents);
 
   return (
@@ -330,7 +344,7 @@ function RealDrawerHarness({
             >
               <SessionMessagesDrawer
                 agentName={agentName}
-                sessionId={SESSION_ID}
+                sessionId={sessionId}
                 store={store}
                 openSession={noop}
               >
@@ -775,10 +789,73 @@ describe("SessionMessagesDrawer real-path behavior", () => {
     }
   });
 
-  // AM-28: a resize past the breakpoint unmounts the old sheet body after the inline body opened.
-  it("Should keep the time range and mark navigation after the window widens past the breakpoint (AM-28)", async () => {
+  // AM-28 + CodeRabbit round 2: a resize past the 960 px breakpoint unmounts the old body and
+  // remounts under the other dialog root; header state, reading anchor (both directions), new
+  // jumps, live follow at the end, and close reset must all hold across the remount.
+  it("Should keep time range, mark navigation, reading anchor, and live follow across breakpoint resizes in both directions (AM-28)", async () => {
+    const ROW_H = 120;
+    const VIEWPORT_H = 640;
     let hostWidth = 600;
+    let rowCount = 21; // 3 marks * (1 moment + 6 items)
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => hostWidth);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (
+      this: HTMLElement
+    ) {
+      return this.getAttribute("data-testid") === "agent-message-list" ? VIEWPORT_H : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (
+      this: HTMLElement
+    ) {
+      return this.getAttribute("data-testid") === "agent-message-list" ? rowCount * ROW_H : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, "scrollTo").mockImplementation(function (
+      this: HTMLElement,
+      optionsOrX?: ScrollToOptions | number,
+      y?: number
+    ) {
+      const nextTop =
+        typeof optionsOrX === "number" ? (y ?? 0) : (optionsOrX?.top ?? this.scrollTop);
+      this.scrollTop = Math.max(0, nextTop);
+    });
+    const origRect = HTMLElement.prototype.getBoundingClientRect;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: HTMLElement
+    ) {
+      if (this.getAttribute("data-testid") === "agent-message-list") {
+        return {
+          top: 0,
+          bottom: VIEWPORT_H,
+          left: 0,
+          right: 540,
+          width: 540,
+          height: VIEWPORT_H,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        } as DOMRect;
+      }
+      const vp = this.closest<HTMLElement>('[data-testid="agent-message-list"]');
+      const rowEl = this.closest<HTMLElement>("[data-index]");
+      if (vp && rowEl) {
+        const index = Number(rowEl.dataset.index);
+        if (Number.isFinite(index)) {
+          const top = index * ROW_H - vp.scrollTop;
+          return {
+            top,
+            bottom: top + ROW_H,
+            left: 0,
+            right: 540,
+            width: 540,
+            height: ROW_H,
+            x: 0,
+            y: top,
+            toJSON: () => ({}),
+          } as DOMRect;
+        }
+      }
+      return origRect.call(this);
+    });
+
     const observers = new Set<() => void>();
     vi.stubGlobal(
       "ResizeObserver",
@@ -796,20 +873,147 @@ describe("SessionMessagesDrawer real-path behavior", () => {
         }
       }
     );
-    const messages = [0, 1, 2].flatMap(mark => [
+    const baseMessages = [0, 1, 2].flatMap(mark => [
       operatorPrompt(`op-w-${mark}`, `Question ${mark}`, mark * 60_000),
-      incomingSessionMessage(`m-w-${mark}`, `Peer note ${mark}`, mark * 60_000 + 1_000),
+      ...Array.from({ length: 6 }, (_, idx) =>
+        incomingSessionMessage(
+          `m-w-${mark}-${idx}`,
+          `Peer note ${mark}-${idx}`,
+          mark * 60_000 + (idx + 1) * 1_000
+        )
+      ),
     ]);
     const store = sessionWindowDrawerLogic.createStore();
 
     try {
-      render(<RealDrawerHarness messages={messages} store={store} />);
-      fireEvent.click(screen.getAllByTestId("agent-message-count")[1]!);
-      await screen.findByTestId("agent-message-list");
+      const { rerender } = render(<RealDrawerHarness messages={baseMessages} store={store} />);
+      // Open message A from mark 0 in narrow overlay mode (600 px).
+      const mark0Button = screen.getAllByTestId("agent-message-count")[0]!;
+      const itemA = mark0Button.getAttribute("data-item-key")!;
+      fireEvent.click(mark0Button);
+      const overlayList1 = await screen.findByTestId("agent-message-list");
       expect(
         document.querySelector('[data-slot="resizable-drawer"][data-mode="inline"]')
       ).toBeNull();
+      expect(store.getSnapshot().context.messages.target?.itemKey).toBe(itemA);
+      expect(store.getSnapshot().context.messages.target?.seq).toBe(1);
+
+      // Scroll away from A to a middle position in mark 1 (scrollTop = 760 -> row 6 at -40 px).
+      overlayList1.scrollTop = 760;
+      fireEvent.scroll(overlayList1);
+      await waitFor(() => {
+        expect(store.getSnapshot().context.messages.visibleKey).not.toBe(itemA);
+      });
+      const visibleBeforeWiden = store.getSnapshot().context.messages.visibleKey!;
+      const anchorBeforeWiden = overlayList1.querySelector<HTMLElement>(
+        '[data-testid="agent-message-bubble"][data-item-key]'
+      );
+      const firstVisibleKeyBeforeWiden = (() => {
+        for (const el of overlayList1.querySelectorAll<HTMLElement>(
+          '[data-testid="agent-message-bubble"]'
+        )) {
+          if (el.getBoundingClientRect().bottom > 0) {
+            return { key: el.dataset.itemKey!, top: el.getBoundingClientRect().top };
+          }
+        }
+        return anchorBeforeWiden
+          ? {
+              key: anchorBeforeWiden.dataset.itemKey!,
+              top: anchorBeforeWiden.getBoundingClientRect().top,
+            }
+          : null;
+      })();
+      expect(firstVisibleKeyBeforeWiden).not.toBeNull();
+
+      // Direction 1: widen 600 px -> 1200 px (overlay -> inline).
+      hostWidth = 1200;
+      act(() => {
+        observers.forEach(notify => notify());
+      });
+      await waitFor(() => {
+        expect(screen.getAllByTestId("session-messages-drawer")).toHaveLength(1);
+        expect(
+          document.querySelector('[data-slot="resizable-drawer"][data-mode="inline"]')
+        ).not.toBeNull();
+      });
+
+      const inlineList1 = screen.getByTestId("agent-message-list");
+      expect(screen.getByRole("dialog")).toHaveAccessibleName(/\d{1,2}:\d{2}/);
+      expect(screen.getByRole("button", { name: "Previous mark" })).toBeEnabled();
       expect(screen.getByRole("button", { name: "Next mark" })).toBeEnabled();
+      expect(store.getSnapshot().context.messages.target?.itemKey).toBe(itemA);
+      expect(store.getSnapshot().context.messages.visibleKey).toBe(visibleBeforeWiden);
+      await waitFor(() => {
+        const restoredBubble = Array.from(
+          inlineList1.querySelectorAll<HTMLElement>('[data-testid="agent-message-bubble"]')
+        ).find(el => el.dataset.itemKey === firstVisibleKeyBeforeWiden!.key);
+        expect(restoredBubble).not.toBeUndefined();
+        expect(
+          Math.abs(restoredBubble!.getBoundingClientRect().top - firstVisibleKeyBeforeWiden!.top)
+        ).toBeLessThanOrEqual(1);
+      });
+
+      // Scroll further in inline mode (scrollTop = 1040 -> non-end position in mark 1/2).
+      inlineList1.scrollTop = 1040;
+      fireEvent.scroll(inlineList1);
+      await waitFor(() => {
+        expect(store.getSnapshot().context.messages.visibleKey).not.toBe(visibleBeforeWiden);
+      });
+      const visibleBeforeNarrow = store.getSnapshot().context.messages.visibleKey!;
+      const firstVisibleKeyBeforeNarrow = (() => {
+        for (const el of inlineList1.querySelectorAll<HTMLElement>(
+          '[data-testid="agent-message-bubble"]'
+        )) {
+          if (el.getBoundingClientRect().bottom > 0) {
+            return { key: el.dataset.itemKey!, top: el.getBoundingClientRect().top };
+          }
+        }
+        return null;
+      })();
+      expect(firstVisibleKeyBeforeNarrow).not.toBeNull();
+
+      // Direction 2: narrow 1200 px -> 600 px (inline -> overlay).
+      hostWidth = 600;
+      act(() => {
+        observers.forEach(notify => notify());
+      });
+      await waitFor(() => {
+        expect(screen.getAllByTestId("session-messages-drawer")).toHaveLength(1);
+        expect(
+          document.querySelector('[data-slot="resizable-drawer"][data-mode="inline"]')
+        ).toBeNull();
+        expect(
+          document.querySelector('[data-slot="resizable-drawer"][data-mode="overlay"]')
+        ).not.toBeNull();
+      });
+
+      const overlayList2 = screen.getByTestId("agent-message-list");
+      expect(store.getSnapshot().context.messages.visibleKey).toBe(visibleBeforeNarrow);
+      await waitFor(() => {
+        const restoredBubble = Array.from(
+          overlayList2.querySelectorAll<HTMLElement>('[data-testid="agent-message-bubble"]')
+        ).find(el => el.dataset.itemKey === firstVisibleKeyBeforeNarrow!.key);
+        expect(restoredBubble).not.toBeUndefined();
+        expect(
+          Math.abs(restoredBubble!.getBoundingClientRect().top - firstVisibleKeyBeforeNarrow!.top)
+        ).toBeLessThanOrEqual(1);
+      });
+
+      // A new jump (`seq` advances) still jumps back to message A.
+      act(() => {
+        store.trigger.messagesShown({ itemKey: itemA, ring: true });
+      });
+      await waitFor(() => {
+        expect(store.getSnapshot().context.messages.target?.seq).toBe(2);
+        expect(store.getSnapshot().context.messages.visibleKey).toBe(itemA);
+        expect(overlayList2.scrollTop).toBeLessThan(300);
+      });
+
+      // Scroll to the bottom (live-follow band), resize 600 px -> 1200 px, then append a new
+      // message and verify live follow still follows to the end after the resize.
+      const bottomScrollTop = rowCount * ROW_H - VIEWPORT_H;
+      overlayList2.scrollTop = bottomScrollTop;
+      fireEvent.scroll(overlayList2);
 
       hostWidth = 1200;
       act(() => {
@@ -822,9 +1026,56 @@ describe("SessionMessagesDrawer real-path behavior", () => {
         ).not.toBeNull();
       });
 
-      expect(screen.getByRole("dialog")).toHaveAccessibleName(/\d{1,2}:\d{2}/);
-      expect(screen.getByRole("button", { name: "Previous mark" })).toBeEnabled();
-      expect(screen.getByRole("button", { name: "Next mark" })).toBeEnabled();
+      const inlineList2 = screen.getByTestId("agent-message-list");
+      await waitFor(() => {
+        expect(inlineList2.scrollTop).toBeGreaterThanOrEqual(bottomScrollTop - 40);
+      });
+      const visibleBeforeLiveTail = store.getSnapshot().context.messages.visibleKey;
+
+      const liveTailMsg = incomingSessionMessage("m-w-live-tail", "Fresh live note", 300_000);
+      rowCount = 22;
+      rerender(<RealDrawerHarness messages={[...baseMessages, liveTailMsg]} store={store} />);
+      await waitFor(() => {
+        expect(inlineList2.scrollTop).toBeGreaterThanOrEqual(rowCount * ROW_H - VIEWPORT_H - 40);
+        expect(store.getSnapshot().context.messages.visibleKey).not.toBe(visibleBeforeLiveTail);
+        const tailBubble = Array.from(
+          inlineList2.querySelectorAll<HTMLElement>('[data-testid="agent-message-bubble"]')
+        ).find(el => el.dataset.itemKey?.includes("m-w-live-tail"));
+        expect(tailBubble).not.toBeUndefined();
+        expect(tailBubble!.getBoundingClientRect().bottom).toBeLessThanOrEqual(VIEWPORT_H + 1);
+      });
+
+      // Closing the drawer resets the host reading position so reopening jumps cleanly to A.
+      act(() => {
+        store.trigger.messagesHidden();
+      });
+      await waitFor(() => {
+        expect(screen.queryByTestId("agent-message-list")).toBeNull();
+      });
+      act(() => {
+        store.trigger.messagesShown({ itemKey: itemA, ring: true });
+      });
+      const reopenedList = await screen.findByTestId("agent-message-list");
+      await waitFor(() => {
+        expect(store.getSnapshot().context.messages.visibleKey).toBe(itemA);
+        expect(reopenedList.scrollTop).toBeLessThan(300);
+      });
+
+      // Switching sessions clears the drawer and resets the host reading position.
+      reopenedList.scrollTop = 760;
+      fireEvent.scroll(reopenedList);
+      rerender(<RealDrawerHarness messages={baseMessages} store={store} sessionId="sess-other" />);
+      await waitFor(() => {
+        expect(screen.queryByTestId("agent-message-list")).toBeNull();
+      });
+      act(() => {
+        store.trigger.messagesShown({ itemKey: itemA, ring: true });
+      });
+      const switchedList = await screen.findByTestId("agent-message-list");
+      await waitFor(() => {
+        expect(store.getSnapshot().context.messages.visibleKey).toBe(itemA);
+        expect(switchedList.scrollTop).toBeLessThan(300);
+      });
     } finally {
       vi.unstubAllGlobals();
     }

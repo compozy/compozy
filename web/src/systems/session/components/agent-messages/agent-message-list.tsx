@@ -2,7 +2,7 @@ import type { ThreadMessage } from "@assistant-ui/react";
 import * as mt from "@compozy/i18n/messages/transcript";
 import * as m from "@compozy/i18n/messages/transcript_messages";
 import { useLocale } from "@compozy/i18n/react";
-import { Fragment, memo, type ReactNode } from "react";
+import { Fragment, memo, type ReactNode, type RefObject } from "react";
 
 import { Button } from "@compozy/ui";
 
@@ -30,6 +30,7 @@ import type { SteerProvenanceIndex } from "@/systems/session/lib/steer-provenanc
 import { AgentMessageBubble, type AgentMessageSelfInfo } from "./agent-message-bubble";
 import { AgentMessageMoment } from "./agent-message-moment";
 import { buildAgentMessageDrawerRows, type AgentMessageDrawerRow } from "./agent-message-rows";
+import type { AgentMessageListReadingPosition } from "./hooks/agent-message-list-reading";
 import { useAgentMessageList } from "./hooks/use-agent-message-list";
 import { useAgentMessageSelf } from "./hooks/use-agent-message-peer";
 
@@ -56,6 +57,8 @@ export interface AgentMessageListProps {
   onTarget: (target: MessagesDrawerTargetRequest) => void;
   /** The item in the middle of the screen changed. */
   onView: (itemKey: string) => void;
+  /** Optional host-owned ref preserving reading position across breakpoint remounts. */
+  readingPositionRef?: RefObject<AgentMessageListReadingPosition | null>;
 }
 
 function AgentMessageOlderRow({
@@ -190,6 +193,7 @@ export const AgentMessageList = memo(function AgentMessageList({
   older,
   onTarget,
   onView,
+  readingPositionRef,
 }: AgentMessageListProps): ReactNode {
   const self = useAgentMessageSelf(agentName);
   const onOpen = useSessionMessageOpen();
@@ -211,6 +215,7 @@ export const AgentMessageList = memo(function AgentMessageList({
     target,
     onView,
     onLoadOlder: older.onLoad,
+    readingPositionRef,
   });
 
   const paddingTop = virtualItems[0]?.start ?? 0;

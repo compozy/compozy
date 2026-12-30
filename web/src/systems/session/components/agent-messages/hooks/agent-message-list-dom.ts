@@ -1,6 +1,15 @@
+import { defaultRangeExtractor, type Range } from "@tanstack/react-virtual";
+
 import { firstFindRange } from "@/components/assistant-ui/session-find-ranges";
 
+import type { AgentMessageDrawerRow } from "../agent-message-rows";
+
 const FOLLOW_END_BAND_PX = 40;
+const ESTIMATE_OLDER_PX = 48;
+export const ESTIMATE_MOMENT_PX = 36;
+const ESTIMATE_CONTINUED_BUBBLE_PX = 64;
+const ESTIMATE_BUBBLE_PX = 112;
+const ESTIMATE_SECTION_END_PX = 20;
 
 export interface PrependAnchor {
   itemKey: string;
@@ -8,6 +17,65 @@ export interface PrependAnchor {
 }
 
 export type PrependRestoreState = "missing" | "adjusted" | "settled";
+
+export function estimateDrawerRow(row: AgentMessageDrawerRow | undefined): number {
+  if (!row) return ESTIMATE_BUBBLE_PX;
+  if (row.kind === "older") return ESTIMATE_OLDER_PX;
+  if (row.kind === "moment") return ESTIMATE_MOMENT_PX;
+  const base = row.continues ? ESTIMATE_CONTINUED_BUBBLE_PX : ESTIMATE_BUBBLE_PX;
+  return row.endsSection ? base + ESTIMATE_SECTION_END_PX : base;
+}
+
+export function firstItemKeyOf(rows: readonly AgentMessageDrawerRow[]): string | null {
+  for (const row of rows) {
+    if (row.kind === "item") return row.key;
+  }
+  return null;
+}
+
+/**
+ * Everything above and including the first bubble. A page of plain conversation adds only a moment
+ * line here, which moves the bubble although the first item key stays the same.
+ */
+export function leadingRowsKeyOf(rows: readonly AgentMessageDrawerRow[]): string {
+  const keys: string[] = [];
+  for (const row of rows) {
+    keys.push(row.key);
+    if (row.kind === "item") break;
+  }
+  return keys.join("\n");
+}
+
+export function lastItemKeyOf(rows: readonly AgentMessageDrawerRow[]): string | null {
+  for (let index = rows.length - 1; index >= 0; index -= 1) {
+    const row = rows[index];
+    if (row?.kind === "item") return row.key;
+  }
+  return null;
+}
+
+/** Index of the sticky moment governing `startIndex` (the last moment at or before it), or -1. */
+export function activeMomentIndexFor(
+  rows: readonly AgentMessageDrawerRow[],
+  startIndex: number
+): number {
+  if (rows.length === 0 || startIndex < 0) return -1;
+  const upper = Math.min(startIndex, rows.length - 1);
+  for (let index = upper; index >= 0; index -= 1) {
+    if (rows[index]?.kind === "moment") return index;
+  }
+  return -1;
+}
+
+/** Keeps the active section's sticky moment mounted even when the section outgrows overscan. */
+export function extractDrawerRange(rows: readonly AgentMessageDrawerRow[], range: Range): number[] {
+  const base = defaultRangeExtractor(range);
+  const momentIndex = activeMomentIndexFor(rows, range.startIndex);
+  if (momentIndex < 0) return base;
+  const firstWindowIndex = base[0];
+  if (firstWindowIndex !== undefined && firstWindowIndex <= momentIndex) return base;
+  return [momentIndex, ...base];
+}
 
 export function distanceFromEnd(viewport: HTMLElement): number {
   return viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;

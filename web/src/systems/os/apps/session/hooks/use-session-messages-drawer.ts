@@ -3,7 +3,7 @@ import * as m from "@compozy/i18n/messages/transcript_messages";
 import { useLocale } from "@compozy/i18n/react";
 import { useOverlayContainer, type ResizableDrawerProps } from "@compozy/ui";
 import { useSelector } from "@xstate/store-react";
-import { type RefObject, useCallback, useEffect, useMemo, useRef } from "react";
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 
 import { useAgentMessageIndex } from "@/components/assistant-ui/hooks/use-agent-message-index";
 import {
@@ -13,6 +13,7 @@ import {
   type SubagentNavigation,
 } from "@/systems/session";
 import { sessionRightRegionStore } from "@/systems/session-panels/right-region";
+import type { AgentMessageListReadingPosition } from "@/systems/session/components/agent-messages/hooks/agent-message-list-reading";
 import type {
   MessagesDrawerTarget,
   MessagesDrawerTargetRequest,
@@ -257,14 +258,25 @@ export function useSessionMessagesDrawerShell({
   const keepFocus = useSelector(store, snapshot => snapshot.context.messages.keepFocus);
   const storeReturnFocus = useSelector(store, snapshot => snapshot.context.messages.returnFocus);
 
+  const open = !readOnly && hasTarget;
   const lastFocusRef = useRef<MessagesReturnFocus | null>(null);
   const previousSessionIdRef = useRef(sessionId);
+  const readingPositionRef = useRef<AgentMessageListReadingPosition | null>(null);
+
+  // Clear host-owned reading position whenever the drawer closes or the session changes so a
+  // future open always starts fresh while breakpoint body remounts keep the active anchor.
+  useLayoutEffect(() => {
+    if (!open || previousSessionIdRef.current !== sessionId) {
+      readingPositionRef.current = null;
+    }
+  }, [open, sessionId]);
 
   // Switching sessions in place without remounting starts with no messages drawer (US-005.EC-3).
   useEffect(() => {
     if (previousSessionIdRef.current !== sessionId) {
       previousSessionIdRef.current = sessionId;
       lastFocusRef.current = null;
+      readingPositionRef.current = null;
       store.trigger.messagesHidden();
     }
   }, [sessionId, store]);
@@ -273,6 +285,7 @@ export function useSessionMessagesDrawerShell({
   useEffect(() => {
     if (!readOnly) return;
     lastFocusRef.current = null;
+    readingPositionRef.current = null;
     store.trigger.messagesHidden();
   }, [readOnly, store]);
 
@@ -339,12 +352,13 @@ export function useSessionMessagesDrawerShell({
     : undefined;
 
   return {
-    open: !readOnly && hasTarget,
+    open,
     width,
     onOpenChange,
     onWidthChange: (nextWidth: number) => store.trigger.messagesResized({ width: nextWidth }),
     initialFocus,
     returnFocus,
+    readingPositionRef,
   };
 }
 
