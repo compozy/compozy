@@ -50,6 +50,22 @@ func TestCmdPaletteOperationsSupportHTTPAndUDS(t *testing.T) {
 		}
 	})
 
+	t.Run("Should declare caller identity errors on approval routes", func(t *testing.T) {
+		t.Parallel()
+		for _, route := range []struct{ method, path string }{
+			{"GET", "/api/tools/approvals"},
+			{"GET", "/api/tools/approvals/{id}"},
+			{"POST", "/api/tools/approvals/{id}/cancel"},
+			{"POST", "/api/tools/approvals/{id}/resolve"},
+		} {
+			op := operationFor(t, sharedSpecDocument(t), route.path, route.method)
+			assertRequired(t, jsonResponseSchema(t, op, 401), "error")
+			if op.OperationID != "resolvePendingToolApproval" {
+				assertRequired(t, jsonResponseSchema(t, op, 403), "error")
+			}
+		}
+	})
+
 	t.Run("Should declare the person-only response for held approvals", func(t *testing.T) {
 		t.Parallel()
 		op := operationFor(t, sharedSpecDocument(t), "/api/tools/approvals/{id}/resolve", "POST")
