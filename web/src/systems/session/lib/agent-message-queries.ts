@@ -166,17 +166,27 @@ export function talkOfTurn(
     if (facts.operator && facts.turnId === effectiveTurnId) return null;
   }
 
+  const startLoaded = index.startLoaded === true;
+
   if (assistantIndex >= 0) {
     let startingInbound: AgentMessageItem | null = null;
+    let hitTurnBoundary = false;
     for (let cursor = assistantIndex - 1; cursor >= 0; cursor -= 1) {
       const candidate = messages[cursor]!;
       const facts = allFacts[cursor]!;
-      if (candidate.role === "assistant") break;
-      if (facts.turnId && facts.turnId !== effectiveTurnId) break;
+      if (candidate.role === "assistant") {
+        hitTurnBoundary = true;
+        break;
+      }
+      if (facts.turnId && facts.turnId !== effectiveTurnId) {
+        hitTurnBoundary = true;
+        break;
+      }
       if (facts.operator) return null;
       const item = itemOfRow(index, transcriptRowKey(candidate.id, null));
       if (item && item.direction === "in") startingInbound = item;
     }
+    if (!hitTurnBoundary && !startLoaded) return null;
     return startingInbound;
   }
 
@@ -184,6 +194,22 @@ export function talkOfTurn(
     const message = messages[messageIndex]!;
     const facts = allFacts[messageIndex]!;
     if (facts.turnId === effectiveTurnId) {
+      if (!startLoaded) {
+        let hitTurnBoundary = false;
+        for (let cursor = messageIndex - 1; cursor >= 0; cursor -= 1) {
+          const prev = messages[cursor]!;
+          const prevFacts = allFacts[cursor]!;
+          if (
+            prev.role === "assistant" ||
+            (prevFacts.turnId && prevFacts.turnId !== effectiveTurnId)
+          ) {
+            hitTurnBoundary = true;
+            break;
+          }
+          if (prevFacts.operator) return null;
+        }
+        if (!hitTurnBoundary) return null;
+      }
       const item = itemOfRow(index, transcriptRowKey(message.id, null));
       if (item && item.direction === "in") return item;
     }

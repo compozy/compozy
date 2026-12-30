@@ -8,7 +8,11 @@ import {
   type AgentMessageMark,
 } from "@/systems/session/lib/agent-message-types";
 import { toThreadMessageLikes } from "@/systems/session/lib/session-thread-repository";
-import { emptySteerProvenance } from "@/systems/session/lib/steer-provenance";
+import { PROMPT_STEERED_MARKER } from "@/systems/session/lib/steer-marker";
+import {
+  deriveSteerProvenance,
+  emptySteerProvenance,
+} from "@/systems/session/lib/steer-provenance";
 import { toTimelineParts } from "@/systems/session/lib/timeline-message-parts";
 import { toolMessageFromPart } from "@/components/assistant-ui/session-timeline-tool-message";
 import type { SessionMessage } from "@/systems/session/types";
@@ -2135,6 +2139,153 @@ describe("session timeline sent messages", () => {
       { foldSettledTurns: true }
     );
     expect(rows.map(row => row.kind)).toEqual(["turn-fold", "session-message", "text"]);
+  });
+
+  it("Should keep session steer receipt rows outside collapsed settled turn folds while folding operator and bound steers", () => {
+    const sessionOrigin = {
+      kind: "session",
+      session_id: "sess-peer",
+      workspace_id: "ws-alpha",
+      agent_name: "claude",
+      title_at_send: "Peer session",
+      hop: 1,
+      notify_on_complete: false,
+    };
+
+    const steerEventPart = (
+      id: string,
+      messageId: string,
+      authoredText: string,
+      origin?: Record<string, unknown>,
+      timestamp = "2026-07-07T12:00:05Z"
+    ): SessionTimelineDataPart => ({
+      kind: "data",
+      id,
+      name: "data-compozy-event",
+      turnId: "turn-1",
+      timestamp,
+      data: {
+        type: "transcript_marker.created",
+        turn_id: "turn-1",
+        timestamp,
+        marker: {
+          kind: PROMPT_STEERED_MARKER,
+          summary: "Steered into live turn.",
+          occurred_at: timestamp,
+          evidence: {
+            message_id: messageId,
+            authored_text: authoredText,
+            steer_delivery: "pending_injection",
+            ...(origin ? { origin } : {}),
+          },
+        },
+      },
+    });
+
+    // Case 1: Inline-origin session steer receipt stays outside the collapsed work fold.
+    const inlineSteer = steerEventPart(
+      "steer-inline",
+      "authored-inline",
+      "Check retry budget",
+      sessionOrigin
+    );
+    const inlineMsg = {
+      id: "turn-1",
+      role: "assistant",
+      content: [{ id: inlineSteer.id, type: "data-compozy-event", data: inlineSteer.data }],
+    };
+    const inlineProvenance = deriveSteerProvenance([inlineMsg], "en");
+    const inlineRows = deriveSessionRows(
+      [tool(1), tool(2), inlineSteer, text("t1", "Done after steer.", "turn-1")],
+      { foldSettledTurns: true, steerProvenance: inlineProvenance }
+    );
+    expect(inlineRows.map(row => row.kind)).toEqual(["turn-fold", "data", "text"]);
+    expect(inlineRows[1]?.id).toBe("data:steer-inline");
+    const inlineFold = inlineRows[0];
+    if (inlineFold?.kind !== "turn-fold") throw new Error("expected fold");
+    expect(inlineFold.rows.some(row => row.id === "data:steer-inline")).toBe(false);
+
+    // Case 2: Inherited-origin session steer receipt (resolved via steerProvenance) stays outside fold.
+    const earlierMarker = {
+      id: "earlier-accepted",
+      type: "data-compozy-event",
+      data: {
+        type: "transcript_marker.created",
+        turn_id: "turn-0",
+        timestamp: "2026-07-07T11:59:58Z",
+        marker: {
+          kind: "transcript_marker.prompt_accepted",
+          summary: "Accepted.",
+          occurred_at: "2026-07-07T11:59:58Z",
+          evidence: {
+            message_id: "authored-inherited",
+            authored_text: "Inherited peer steer",
+            origin: sessionOrigin,
+          },
+        },
+      },
+    };
+    const inheritedSteer = steerEventPart(
+      "steer-inherited",
+      "authored-inherited",
+      "Inherited peer steer"
+    );
+    const inheritedProvenance = deriveSteerProvenance(
+      [
+        { id: "turn-0", role: "assistant", content: [earlierMarker] },
+        {
+          id: "turn-1",
+          role: "assistant",
+          content: [
+            { id: inheritedSteer.id, type: "data-compozy-event", data: inheritedSteer.data },
+          ],
+        },
+      ],
+      "en"
+    );
+    const inheritedRows = deriveSessionRows(
+      [tool(1), tool(2), inheritedSteer, text("t1", "Done after inherited steer.", "turn-1")],
+      { foldSettledTurns: true, steerProvenance: inheritedProvenance }
+    );
+    expect(inheritedRows.map(row => row.kind)).toEqual(["turn-fold", "data", "text"]);
+    expect(inheritedRows[1]?.id).toBe("data:steer-inherited");
+
+    // Negative control 1: Operator steer receipt still folds inside the settled work fold.
+    const operatorSteer = steerEventPart("steer-op", "authored-op", "Operator steer");
+    const operatorProvenance = deriveSteerProvenance(
+      [
+        {
+          id: "turn-1",
+          role: "assistant",
+          content: [{ id: operatorSteer.id, type: "data-compozy-event", data: operatorSteer.data }],
+        },
+      ],
+      "en"
+    );
+    const operatorRows = deriveSessionRows(
+      [tool(1), tool(2), operatorSteer, text("t1", "Done.", "turn-1")],
+      { foldSettledTurns: true, steerProvenance: operatorProvenance }
+    );
+    expect(operatorRows.map(row => row.kind)).toEqual(["turn-fold", "text"]);
+
+    // Negative control 2: Session steer receipt bound to a loaded user message still folds.
+    const boundProvenance = deriveSteerProvenance(
+      [
+        {
+          id: "msg-loaded-user",
+          role: "user",
+          content: [{ type: "text", text: "Check retry budget" }],
+          metadata: { custom: { message_id: "authored-inline", origin: sessionOrigin } },
+        },
+        inlineMsg,
+      ],
+      "en"
+    );
+    const boundRows = deriveSessionRows(
+      [tool(1), tool(2), inlineSteer, text("t1", "Done.", "turn-1")],
+      { foldSettledTurns: true, steerProvenance: boundProvenance }
+    );
+    expect(boundRows.map(row => row.kind)).toEqual(["turn-fold", "text"]);
   });
 });
 

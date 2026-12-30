@@ -450,6 +450,7 @@ export function agentMessageIndex(
     markOfItem,
     itemByKey,
     textByRow,
+    startLoaded: options.startLoaded,
   });
   lastProjectionByThread.set(firstMessage, {
     messages,
