@@ -3829,8 +3829,9 @@ func TestAgentInstanceProposalDispositions(t *testing.T) {
 }
 
 func TestAgentInstanceShellWithoutSession(t *testing.T) {
-	// Invariant: a local shell marker that names no active session, such as a check-in source script with
-	// only COMPOZY_AGENT, reads instances and stays refused for each change. Partial credentials stay refused.
+	// Invariant: a local shell marker that names no session, such as a check-in source script with only
+	// COMPOZY_AGENT, reads instances and stays refused for each change. The marker of an ended session and
+	// partial credentials stay refused, also for reads.
 	// Owning layer/canonical suite: instance HTTP handlers in agent_instances_test.go.
 	db, err := globaldb.OpenGlobalDB(t.Context(), filepath.Join(t.TempDir(), "shell-script.db"))
 	if err != nil {
@@ -3849,7 +3850,14 @@ func TestAgentInstanceShellWithoutSession(t *testing.T) {
 	}
 	fixture := newHandlerFixture(
 		t,
-		&testutil.StubSessionManager{},
+		&testutil.StubSessionManager{StatusFn: func(_ context.Context, id string) (*session.Info, error) {
+			if id != "sess-ended" {
+				return nil, session.ErrSessionNotFound
+			}
+			return &session.Info{
+				ID: id, AgentName: "triage", ProfileID: store.DefaultProfileID, State: session.StateStopped,
+			}, nil
+		}},
 		testutil.StubObserver{},
 		testutil.StubWorkspaceService{},
 	)
@@ -3900,6 +3908,15 @@ func TestAgentInstanceShellWithoutSession(t *testing.T) {
 		stored, err := db.Instances().Get(t.Context(), instance.ID)
 		if err != nil || stored.State != instance.State || stored.PauseReason != instance.PauseReason {
 			t.Fatalf("instance changed: %+v %v", stored, err)
+		}
+	})
+	t.Run("Should refuse a read from the shell of an ended session", func(t *testing.T) {
+		ended := map[string]string{agentidentity.HeaderShellSession: "sess-ended"}
+		for _, path := range []string{"/api/agent-instances?all_workspaces=true", "/api/agent-instances/" + instance.ID} {
+			response := serve(t, http.MethodGet, path, ended)
+			if response.Code != http.StatusForbidden || !strings.Contains(response.Body.String(), "person_only") {
+				t.Fatalf("%s = %d %s", path, response.Code, response.Body.String())
+			}
 		}
 	})
 	t.Run("Should refuse partial credentials", func(t *testing.T) {

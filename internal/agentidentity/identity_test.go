@@ -708,18 +708,23 @@ func TestTypedWorkspaceAccess(t *testing.T) {
 }
 
 // Invariant: a shell marker names an active session only, and a daemon failure never reads as an ended session.
+// Only an unknown session keeps session.ErrSessionNotFound in the chain.
 // Owner: caller identity. Suite: this file.
 func TestResolveShell(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name  string
-		state session.State
-		err   error
-		want  error
+		name    string
+		state   session.State
+		err     error
+		want    error
+		unknown bool
 	}{
 		{name: "Should return the active session", state: session.StateActive},
 		{name: "Should report a stopped session", state: session.StateStopped, want: ErrIdentityStale},
-		{name: "Should report an unknown session", err: session.ErrSessionNotFound, want: ErrIdentityStale},
+		{
+			name: "Should report an unknown session", err: session.ErrSessionNotFound, want: ErrIdentityStale,
+			unknown: true,
+		},
 		{name: "Should report a failed lookup", err: errors.New("disk"), want: ErrIdentityLookupUnavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -731,7 +736,8 @@ func TestResolveShell(t *testing.T) {
 				return SessionSnapshot{ID: id, AgentName: "coder", State: tc.state}, nil
 			}
 			snapshot, err := ResolveShell(t.Context(), lookup, " sess-1 ")
-			if !errors.Is(err, tc.want) || (err == nil) != (snapshot.ID == "sess-1") {
+			if !errors.Is(err, tc.want) || (err == nil) != (snapshot.ID == "sess-1") ||
+				errors.Is(err, session.ErrSessionNotFound) != tc.unknown {
 				t.Fatalf("ResolveShell() = %#v, %v, want %v", snapshot, err, tc.want)
 			}
 		})
