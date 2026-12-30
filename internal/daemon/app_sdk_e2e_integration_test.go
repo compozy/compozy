@@ -255,6 +255,7 @@ func appSDKOperatorJourney(t *testing.T, harness *e2etest.RuntimeHarness) {
 	for _, route := range []struct{ method, path string }{
 		{http.MethodGet, "/api/status"},
 		{http.MethodPost, "/api/workspaces/resolve"},
+		{http.MethodPut, "/api/provider-proxy"}, {http.MethodDelete, "/api/provider-proxy"}, {http.MethodPatch, "/api/provider-proxy"}, {http.MethodPost, "/api/provider-proxy/check"},
 	} {
 		deniedRequest, err := http.NewRequestWithContext(ctx, route.method, harness.HTTPURL(route.path), http.NoBody)
 		if err != nil {

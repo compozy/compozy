@@ -256,6 +256,9 @@ type LoopStartBinding struct {
 	InputMapping map[string]string `json:"input_mapping,omitempty"`
 }
 
+// LoopStatus is a daemon API value.
+type LoopStatus string
+
 // LoopTarget is a daemon API value.
 type LoopTarget struct {
 	WorkspaceID  string            `json:"workspace_id"`
@@ -432,17 +435,4 @@ type ManagedExtensionRemovePayload struct {
 	Warnings       []DiagnosticItem `json:"warnings,omitempty"`
 	Permanent      bool             `json:"permanent"`
 	TombstonedAt   string           `json:"tombstoned_at"`
-}
-
-// ManagedExtensionUpdatePayload is a daemon API value.
-type ManagedExtensionUpdatePayload struct {
-	Name           string           `json:"name"`
-	Slug           string           `json:"slug"`
-	Registry       string           `json:"registry"`
-	CurrentVersion string           `json:"current_version,omitempty"`
-	LatestVersion  string           `json:"latest_version,omitempty"`
-	Path           string           `json:"path"`
-	Status         string           `json:"status"`
-	Warnings       []DiagnosticItem `json:"warnings,omitempty"`
-	Error          *DiagnosticItem  `json:"error,omitzero"`
 }

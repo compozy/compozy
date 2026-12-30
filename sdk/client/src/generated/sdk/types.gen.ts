@@ -10070,6 +10070,72 @@ export type ProviderModelStatusResponse = {
   sources: Array<ModelCatalogSourceStatusPayload>;
 };
 
+export type ProviderProxyConnectRequest = {
+  base_url: string;
+  keys_from_vault?: boolean;
+  providers?: {
+    [key: string]: string;
+  };
+};
+
+export type ProviderProxyPatch = {
+  enabled?: boolean | null;
+  providers?: {
+    [key: string]: string;
+  };
+  recheck_accounts?: boolean | null;
+  resume_sessions?: boolean | null;
+};
+
+export type ProviderProxyPool = {
+  accounts_available: number;
+  accounts_total: number;
+  reopens_at: string | null;
+  state: "open" | "waiting" | "no_account" | "unknown";
+};
+
+export type ProviderProxyProblem = {
+  action: string;
+  code: string;
+  message: string;
+};
+
+export type ProviderProxyProviderStatus = {
+  active_route: "proxy" | "direct" | "custom_command";
+  command_override: boolean;
+  pool: ProviderProxyPool;
+  provider_id: string;
+  route: "automatic" | "direct";
+};
+
+export type ProviderProxyRecheckStatus = {
+  available: boolean;
+  enabled: boolean;
+};
+
+export type ProviderProxyStatus = {
+  base_url?: string;
+  checked_at: string | null;
+  enabled: boolean;
+  error: ProviderProxyProblem | null;
+  has_client_key: boolean;
+  has_management_key: boolean;
+  kind: string;
+  providers: Array<ProviderProxyProviderStatus>;
+  recheck: ProviderProxyRecheckStatus;
+  resume_sessions: boolean;
+  state:
+    | "off"
+    | "checking"
+    | "connected"
+    | "unreachable"
+    | "client_key_refused"
+    | "management_key_refused"
+    | "update_required";
+  version: string;
+  warnings: Array<string>;
+};
+
 export type ProviderStatusPayload = {
   code?: string;
   default: boolean;
@@ -10135,6 +10201,26 @@ export type ProviderUsageError = {
   retry_after: string | null;
 };
 
+export type ProviderUsagePool = {
+  accounts_available: number;
+  accounts_total: number;
+  reopens_at: string | null;
+  state: string;
+};
+
+export type ProviderUsagePoolAccount = {
+  available_at: string | null;
+  balances: Array<ProviderUsageBalance>;
+  error: ProviderUsageError | null;
+  id: string;
+  label: string;
+  measured_at: string | null;
+  plan: string;
+  spend_caps: Array<ProviderUsageSpendCap>;
+  state: string;
+  windows: Array<ProviderUsageWindow>;
+};
+
 export type ProviderUsageRefreshRequest = {
   intent?: string;
   max_age_seconds?: number;
@@ -10160,6 +10246,7 @@ export type ProviderUsageSpendCap = {
 
 export type ProviderUsageTarget = {
   account: ProviderUsageAccount | null;
+  accounts?: Array<ProviderUsagePoolAccount>;
   balances: Array<ProviderUsageBalance>;
   checked_at: string | null;
   collector_id?: string;
@@ -10167,6 +10254,7 @@ export type ProviderUsageTarget = {
   error: ProviderUsageError | null;
   measured_at: string | null;
   next_refresh_at: string | null;
+  pool?: ProviderUsagePool | null;
   provider_id: string;
   provider_name: string;
   refreshing: boolean;
@@ -18807,6 +18895,16 @@ export type InstallExtensionRequestWritable = {
    * Registered workspace ID. Required for workspace scope unless the caller is already workspace-bound.
    */
   workspace_id?: string;
+};
+
+export type ProviderProxyConnectRequestWritable = {
+  base_url: string;
+  client_key?: string;
+  keys_from_vault?: boolean;
+  management_key?: string;
+  providers?: {
+    [key: string]: string;
+  };
 };
 
 export type SetExtensionInputsRequestWritable = {
@@ -36776,6 +36874,203 @@ export type UnarchiveProfileResponses = {
 
 export type UnarchiveProfileResponse2 = UnarchiveProfileResponses[keyof UnarchiveProfileResponses];
 
+export type DisconnectProviderProxyData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/provider-proxy";
+};
+
+export type DisconnectProviderProxyErrors = {
+  /**
+   * Invalid connection
+   */
+  400: ErrorPayload;
+  /**
+   * Operator required
+   */
+  403: ErrorPayload;
+  /**
+   * Cannot save the connection
+   */
+  500: ErrorPayload;
+  /**
+   * Service unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type DisconnectProviderProxyError =
+  DisconnectProviderProxyErrors[keyof DisconnectProviderProxyErrors];
+
+export type DisconnectProviderProxyResponses = {
+  /**
+   * Provider proxy state
+   */
+  200: ProviderProxyStatus;
+};
+
+export type DisconnectProviderProxyResponse =
+  DisconnectProviderProxyResponses[keyof DisconnectProviderProxyResponses];
+
+export type GetProviderProxyData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/provider-proxy";
+};
+
+export type GetProviderProxyErrors = {
+  /**
+   * Invalid connection
+   */
+  400: ErrorPayload;
+  /**
+   * Operator required
+   */
+  403: ErrorPayload;
+  /**
+   * Cannot save the connection
+   */
+  500: ErrorPayload;
+  /**
+   * Service unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type GetProviderProxyError = GetProviderProxyErrors[keyof GetProviderProxyErrors];
+
+export type GetProviderProxyResponses = {
+  /**
+   * Provider proxy state
+   */
+  200: ProviderProxyStatus;
+};
+
+export type GetProviderProxyResponse = GetProviderProxyResponses[keyof GetProviderProxyResponses];
+
+export type UpdateProviderProxyData = {
+  /**
+   * JSON request body
+   */
+  body: ProviderProxyPatch;
+  path?: never;
+  query?: never;
+  url: "/api/provider-proxy";
+};
+
+export type UpdateProviderProxyErrors = {
+  /**
+   * Invalid connection
+   */
+  400: ErrorPayload;
+  /**
+   * Operator required
+   */
+  403: ErrorPayload;
+  /**
+   * Cannot save the connection
+   */
+  500: ErrorPayload;
+  /**
+   * Service unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type UpdateProviderProxyError = UpdateProviderProxyErrors[keyof UpdateProviderProxyErrors];
+
+export type UpdateProviderProxyResponses = {
+  /**
+   * Provider proxy state
+   */
+  200: ProviderProxyStatus;
+};
+
+export type UpdateProviderProxyResponse =
+  UpdateProviderProxyResponses[keyof UpdateProviderProxyResponses];
+
+export type ConnectProviderProxyData = {
+  /**
+   * JSON request body
+   */
+  body: ProviderProxyConnectRequestWritable;
+  path?: never;
+  query?: never;
+  url: "/api/provider-proxy";
+};
+
+export type ConnectProviderProxyErrors = {
+  /**
+   * Invalid connection
+   */
+  400: ErrorPayload;
+  /**
+   * Operator required
+   */
+  403: ErrorPayload;
+  /**
+   * Cannot save the connection
+   */
+  500: ErrorPayload;
+  /**
+   * Service unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ConnectProviderProxyError =
+  ConnectProviderProxyErrors[keyof ConnectProviderProxyErrors];
+
+export type ConnectProviderProxyResponses = {
+  /**
+   * Provider proxy state
+   */
+  200: ProviderProxyStatus;
+};
+
+export type ConnectProviderProxyResponse =
+  ConnectProviderProxyResponses[keyof ConnectProviderProxyResponses];
+
+export type CheckProviderProxyData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/provider-proxy/check";
+};
+
+export type CheckProviderProxyErrors = {
+  /**
+   * Invalid connection
+   */
+  400: ErrorPayload;
+  /**
+   * Operator required
+   */
+  403: ErrorPayload;
+  /**
+   * Cannot save the connection
+   */
+  500: ErrorPayload;
+  /**
+   * Service unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type CheckProviderProxyError = CheckProviderProxyErrors[keyof CheckProviderProxyErrors];
+
+export type CheckProviderProxyResponses = {
+  /**
+   * Provider proxy state
+   */
+  200: ProviderProxyStatus;
+};
+
+export type CheckProviderProxyResponse =
+  CheckProviderProxyResponses[keyof CheckProviderProxyResponses];
+
 export type ListProviderUsageData = {
   body?: never;
   path?: never;
@@ -36784,6 +37079,10 @@ export type ListProviderUsageData = {
      * Profile name; defaults to the caller session profile or default
      */
     profile?: string;
+    /**
+     * Account label visibility: masked (default) or full (local operator only)
+     */
+    account_names?: string;
   };
   url: "/api/provider-usage";
 };
@@ -36840,6 +37139,10 @@ export type GetProviderUsageData = {
      * Profile name; defaults to the caller session profile or default
      */
     profile?: string;
+    /**
+     * Account label visibility: masked (default) or full (local operator only)
+     */
+    account_names?: string;
   };
   url: "/api/provider-usage/providers/{provider_id}";
 };
@@ -36888,7 +37191,12 @@ export type RefreshProviderUsageData = {
    */
   body?: ProviderUsageRefreshRequest;
   path?: never;
-  query?: never;
+  query?: {
+    /**
+     * Account label visibility: masked (default) or full (local operator only)
+     */
+    account_names?: string;
+  };
   url: "/api/provider-usage/refresh";
 };
 

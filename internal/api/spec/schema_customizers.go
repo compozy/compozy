@@ -9,6 +9,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/extensioninput"
 	"github.com/compozy/compozy/internal/loop/dsl"
+	"github.com/compozy/compozy/internal/providerproxy"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	"github.com/compozy/compozy/internal/windowmanager"
 	"github.com/getkin/kin-openapi/openapi3"
@@ -20,6 +21,52 @@ const (
 )
 
 var schemaCustomizers = map[reflect.Type]func(*openapi3.Schema){
+	reflect.TypeFor[providerproxy.ConnectRequest](): func(schema *openapi3.Schema) {
+		customizeClosedObjectSchema(schema)
+		for _, field := range []string{"client_key", "management_key"} {
+			schema.Properties[field].Value.WriteOnly = true
+		}
+	},
+	reflect.TypeFor[providerproxy.Patch](): customizeClosedObjectSchema,
+	reflect.TypeFor[providerproxy.Status](): func(schema *openapi3.Schema) {
+		setStringEnum(
+			schema.Properties["state"].Value,
+			[]string{
+				providerproxy.StateOff,
+				providerproxy.StateChecking,
+				providerproxy.StateConnected,
+				providerproxy.StateUnreachable,
+				providerproxy.StateClientKeyRefused,
+				providerproxy.StateManagementKeyRefused,
+				providerproxy.StateUpdateRequired,
+			},
+		)
+	},
+	reflect.TypeFor[providerproxy.ProviderStatus](): func(schema *openapi3.Schema) {
+		setStringEnum(
+			schema.Properties["active_route"].Value,
+			[]string{
+				providerproxy.ActiveRouteProxy,
+				providerproxy.RouteDirect,
+				providerproxy.ActiveRouteCustomCommand,
+			},
+		)
+		setStringEnum(
+			schema.Properties["route"].Value,
+			[]string{providerproxy.RouteAutomatic, providerproxy.RouteDirect},
+		)
+	},
+	reflect.TypeFor[providerproxy.Pool](): func(schema *openapi3.Schema) {
+		setStringEnum(
+			schema.Properties["state"].Value,
+			[]string{
+				string(providerproxy.Open),
+				string(providerproxy.Waiting),
+				string(providerproxy.NoAccount),
+				string(providerproxy.Unknown),
+			},
+		)
+	},
 	reflect.TypeFor[contract.SuspiciousContentReleaseRequest](): func(schema *openapi3.Schema) {
 		customizeClosedObjectSchema(schema)
 		setStringEnum(schema.Properties["decision"].Value, []string{"release", "dismiss"})

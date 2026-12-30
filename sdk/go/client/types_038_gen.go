@@ -2,7 +2,66 @@
 
 package client
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
+
+// SteerDeliveryMode is a daemon API value.
+type SteerDeliveryMode string
+
+const (
+	SteerDeliveryModeInjected          SteerDeliveryMode = "injected"
+	SteerDeliveryModePendingInjection  SteerDeliveryMode = "pending_injection"
+	SteerDeliveryModePendingBoundary   SteerDeliveryMode = "pending_boundary"
+	SteerDeliveryModeAfterTurn         SteerDeliveryMode = "after_turn"
+	SteerDeliveryModeInterruptFallback SteerDeliveryMode = "interrupt_fallback"
+)
+
+// SteerPromptRequest is a daemon API value.
+type SteerPromptRequest struct {
+	BrowserAnnotations []PromptBrowserAnnotation `json:"browser_annotations,omitempty"`
+	Attachments        []PromptAttachmentRef     `json:"attachments,omitempty"`
+	Text               string                    `json:"text"`
+	MessageID          string                    `json:"message_id"`
+	IdempotencyKey     string                    `json:"idempotency_key"`
+	ExpectedTurnID     string                    `json:"expected_turn_id,omitempty"`
+}
+
+// StepProgress is a daemon API value.
+type StepProgress struct {
+	Round      int `json:"round"`
+	StepsDone  int `json:"steps_done"`
+	StepsTotal int `json:"steps_total"`
+}
+
+// StopPhase is a daemon API value.
+type StopPhase string
+
+// StopReason is a daemon API value.
+type StopReason string
+
+// StopSessionRequest is a daemon API value.
+type StopSessionRequest struct {
+	IncludeChildren bool                 `json:"include_children,omitempty"`
+	Processes       SessionProcessPolicy `json:"processes,omitempty"`
+	Wait            *bool                `json:"wait"`
+}
+
+// StopWhenSpec is a daemon API value.
+// StopWhenSpec preserves its custom JSON wire representation.
+type StopWhenSpec = json.RawMessage
+
+// StrategyKind is a daemon API value.
+type StrategyKind string
+
+// StrategySpec is a daemon API value.
+// StrategySpec preserves its custom JSON wire representation.
+type StrategySpec = json.RawMessage
+
+// StrategyThreshold is a daemon API value.
+// StrategyThreshold preserves its custom JSON wire representation.
+type StrategyThreshold = json.RawMessage
 
 // StreamStats is a daemon API value.
 type StreamStats struct {
@@ -387,64 +446,3 @@ type TabViewer struct {
 
 // TargetKind is a daemon API value.
 type TargetKind string
-
-// TerminalActivityPayload is a daemon API value.
-type TerminalActivityPayload struct {
-	State    TerminalActivityState    `json:"state"`
-	Reasons  []TerminalActivityReason `json:"reasons"`
-	Revision string                   `json:"revision"`
-	Cwd      string                   `json:"cwd,omitempty"`
-	Command  string                   `json:"command,omitempty"`
-}
-
-// TerminalActivityReason is a daemon API value.
-type TerminalActivityReason string
-
-// TerminalActivityResponse is a daemon API value.
-type TerminalActivityResponse struct {
-	Activity TerminalActivityPayload `json:"activity"`
-}
-
-// TerminalActivityState is a daemon API value.
-type TerminalActivityState string
-
-// TerminalActorKind is a daemon API value.
-type TerminalActorKind string
-
-// TerminalAnswerInputRequest is a daemon API value.
-type TerminalAnswerInputRequest struct {
-	Credential *CredentialRef `json:"credential,omitzero"`
-	Input      *string        `json:"input,omitzero"`
-}
-
-// TerminalApprovalCountPayload is a daemon API value.
-type TerminalApprovalCountPayload struct {
-	WorkspaceID string `json:"workspace_id"`
-	ProfileID   string `json:"profile_id"`
-	Count       int    `json:"count"`
-}
-
-// TerminalAttachMode is a daemon API value.
-type TerminalAttachMode string
-
-// TerminalAttachTicketRequest is a daemon API value.
-type TerminalAttachTicketRequest struct {
-	Mode     TerminalAttachMode `json:"mode"`
-	ClientID string             `json:"client_id,omitempty"`
-}
-
-// TerminalAttachTicketResponse is a daemon API value.
-type TerminalAttachTicketResponse struct {
-	Ticket    string    `json:"ticket"`
-	ExpiresAt time.Time `json:"expires_at"`
-}
-
-// TerminalCapabilitiesPayload is a daemon API value.
-type TerminalCapabilitiesPayload struct {
-	Interactive bool `json:"interactive"`
-}
-
-// TerminalCatalogSnapshot is a daemon API value.
-type TerminalCatalogSnapshot struct {
-	Terminals []TerminalInfoPayload `json:"terminals"`
-}

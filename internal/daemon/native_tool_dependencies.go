@@ -92,6 +92,7 @@ type daemonNativeToolsDeps struct {
 	Worktrees               core.WorktreeService
 	WorkspaceResolver       workspacepkg.RuntimeResolver
 	ModelCatalog            core.ModelCatalogService
+	ProviderProxy           core.ProviderProxyService
 	ProviderUsage           core.ProviderUsageService
 	ProviderAdapters        core.ProviderAdapterService
 	MarketplaceCatalog      core.MarketplaceCatalogService

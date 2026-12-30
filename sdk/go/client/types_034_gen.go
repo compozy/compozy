@@ -4,6 +4,53 @@ package client
 
 import "time"
 
+// SettingsBrowserPayload is a daemon API value.
+type SettingsBrowserPayload struct {
+	IdleTabTimeout       *string                      `json:"idle_tab_timeout,omitempty"`
+	FinishedTabTimeout   *string                      `json:"finished_tab_timeout,omitempty"`
+	HumanControlTimeout  *string                      `json:"human_control_timeout,omitempty"`
+	DefaultRuntime       string                       `json:"default_runtime"`
+	LinkTarget           string                       `json:"link_target"`
+	TerminalOpen         bool                         `json:"terminal_open"`
+	SearchEngine         string                       `json:"search_engine"`
+	CustomSearchURL      string                       `json:"custom_search_url"`
+	DefaultViewport      string                       `json:"default_viewport"`
+	DefaultZoom          float64                      `json:"default_zoom"`
+	DefaultAppearance    string                       `json:"default_appearance"`
+	JournalRetentionDays int                          `json:"journal_retention_days"`
+	CookieImportEnabled  bool                         `json:"cookie_import_enabled"`
+	Remote               SettingsBrowserRemotePayload `json:"remote"`
+}
+
+// SettingsBrowserRemotePayload is a daemon API value.
+type SettingsBrowserRemotePayload struct {
+	Enabled    bool `json:"enabled"`
+	MaxFPS     int  `json:"max_fps"`
+	MaxQuality int  `json:"max_quality"`
+	MaxWidth   int  `json:"max_width"`
+}
+
+// SettingsBusyInputPayload is a daemon API value.
+type SettingsBusyInputPayload struct {
+	DefaultMode string `json:"default_mode"`
+}
+
+// SettingsCmdPaletteResponse is a daemon API value.
+type SettingsCmdPaletteResponse struct {
+	Section              SettingsSectionName        `json:"section"`
+	Scope                SettingsLayeredScopeKind   `json:"scope"`
+	Revision             string                     `json:"revision,omitempty"`
+	WorkspaceID          string                     `json:"workspace_id,omitempty"`
+	Profile              string                     `json:"profile,omitempty"`
+	AvailableScopes      []SettingsLayeredScopeKind `json:"available_scopes"`
+	FallbackAgentEnabled bool                       `json:"fallback_agent_enabled"`
+	Personalization      bool                       `json:"personalization"`
+	Aliases              map[string]string          `json:"aliases"`
+}
+
+// SettingsCollectionName is a daemon API value.
+type SettingsCollectionName string
+
 // SettingsConfigPathsPayload is a daemon API value.
 type SettingsConfigPathsPayload struct {
 	HomeDir          string `json:"home_dir"`
@@ -399,48 +446,4 @@ type SettingsMCPLaunchPayload struct {
 type SettingsMCPSecretPreservationPayload struct {
 	SecretEnv         []string `json:"secret_env,omitempty"`
 	OAuthClientSecret bool     `json:"oauth_client_secret,omitzero"`
-}
-
-// SettingsMCPSecretValuesPayload is a daemon API value.
-type SettingsMCPSecretValuesPayload struct {
-	SecretEnv         map[string]string `json:"secret_env,omitempty"`
-	OAuthClientSecret *string           `json:"oauth_client_secret,omitzero"`
-}
-
-// SettingsMCPServerEnabledRequest is a daemon API value.
-type SettingsMCPServerEnabledRequest struct {
-	Enabled bool `json:"enabled"`
-}
-
-// SettingsMCPServerItemPayload is a daemon API value.
-type SettingsMCPServerItemPayload struct {
-	Disabled           bool                                   `json:"disabled,omitzero"`
-	DefinitionSource   string                                 `json:"definition_source,omitempty"`
-	Approval           SettingsMCPApprovalStatePayload        `json:"approval"`
-	CallableInSessions bool                                   `json:"callable_in_sessions"`
-	ReadOnlyTools      []string                               `json:"read_only_tools,omitempty"`
-	HeadersConfigured  bool                                   `json:"headers_configured,omitzero"`
-	Owner              string                                 `json:"owner,omitempty"`
-	RuntimeName        string                                 `json:"runtime_name,omitempty"`
-	Override           *SettingsMCPExtensionOverridePayload   `json:"override,omitzero"`
-	Name               string                                 `json:"name"`
-	Transport          string                                 `json:"transport"`
-	Command            string                                 `json:"command,omitempty"`
-	Args               []string                               `json:"args,omitempty"`
-	EnvKeys            []string                               `json:"env_keys,omitempty"`
-	SecretEnvKeys      []string                               `json:"secret_env_keys,omitempty"`
-	CWD                string                                 `json:"cwd,omitempty"`
-	HomePolicy         string                                 `json:"home_policy,omitempty"`
-	ToolTimeout        string                                 `json:"tool_timeout,omitempty"`
-	Launch             *SettingsMCPLaunchPayload              `json:"launch,omitzero"`
-	URL                string                                 `json:"url,omitempty"`
-	Auth               *SettingsMCPAuthConfigViewPayload      `json:"auth,omitzero"`
-	AuthStatus         *SettingsMCPAuthStatusPayload          `json:"auth_status,omitzero"`
-	RuntimeStatus      *SettingsMCPServerRuntimeStatusPayload `json:"runtime_status,omitzero"`
-	Scope              SettingsScopeKind                      `json:"scope"`
-	WorkspaceID        string                                 `json:"workspace_id,omitempty"`
-	Profile            string                                 `json:"profile,omitempty"`
-	CatalogEntry       string                                 `json:"catalog_entry,omitempty"`
-	CatalogVersion     string                                 `json:"catalog_version,omitempty"`
-	SourceMetadata     SettingsSourceMetadataPayload          `json:"source_metadata"`
 }

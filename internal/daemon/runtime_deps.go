@@ -90,6 +90,7 @@ type RuntimeDeps struct {
 	Account             core.AccountService
 	Remote              core.RemoteHostService
 	Computers           core.ComputersService
+	ProviderProxy       core.ProviderProxyService
 	ProviderUsage       core.ProviderUsageService
 	ProviderAdapters    core.ProviderAdapterService
 	MarketplaceCatalog  core.MarketplaceCatalogService

@@ -53,6 +53,7 @@ type Config struct {
 	project          projectState
 	Cases            CasesConfig               `toml:"cases"`
 	UserScope        UserScopeConfig           `toml:"user_scope"`
+	ProviderProxy    ProviderProxyConfig       `toml:"provider_proxy"`
 	ProviderUsage    ProviderUsageConfig       `toml:"provider_usage"`
 	ProviderAdapters ProviderAdaptersConfig    `toml:"provider_adapters"`
 	Credentials      CredentialsConfig         `toml:"credentials"`

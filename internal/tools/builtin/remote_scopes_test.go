@@ -156,7 +156,7 @@ func TestForwardableCallerInventory(t *testing.T) {
 			toolspkg.ToolIDProviderModelsList,
 			toolspkg.ToolIDProviderModelsRefresh,
 			toolspkg.ToolIDProviderModelsStatus,
-			toolspkg.ToolIDProviderUsageList,
+			toolspkg.ToolIDProviderProxyStatus, toolspkg.ToolIDProviderUsageList,
 			toolspkg.ToolIDProviderUsageRefresh,
 			toolspkg.ToolIDResourcesInfo,
 			toolspkg.ToolIDResourcesList,

@@ -4,6 +4,41 @@ package client
 
 import "time"
 
+// SessionProcessSummaryPayload is a daemon API value.
+type SessionProcessSummaryPayload struct {
+	Supported  bool  `json:"supported"`
+	Background int   `json:"background"`
+	Terminals  int   `json:"terminals"`
+	Total      int   `json:"total"`
+	Ports      []int `json:"ports"`
+	Trees      int   `json:"trees,omitempty"`
+}
+
+// SessionProcessTarget is a daemon API value.
+type SessionProcessTarget struct {
+	PID       int       `json:"pid"`
+	StartedAt time.Time `json:"started_at"`
+}
+
+// SessionProcessTreePayload is a daemon API value.
+type SessionProcessTreePayload struct {
+	ID       string                 `json:"id"`
+	Kind     SessionProcessKind     `json:"kind"`
+	Root     SessionProcessTarget   `json:"root"`
+	Lead     SessionProcessTarget   `json:"lead"`
+	Wrappers []SessionProcessTarget `json:"wrappers"`
+	Members  []SessionProcessTarget `json:"members"`
+	Ports    []int                  `json:"ports"`
+}
+
+// SessionProcessesResponse is a daemon API value.
+type SessionProcessesResponse struct {
+	Supported bool                        `json:"supported"`
+	ScannedAt time.Time                   `json:"scanned_at"`
+	Items     []SessionProcessPayload     `json:"items"`
+	Trees     []SessionProcessTreePayload `json:"trees,omitempty"`
+}
+
 // SessionProfileFacetsPayload is a daemon API value.
 type SessionProfileFacetsPayload struct {
 	ProfileID string                      `json:"profile_id"`
@@ -411,39 +446,4 @@ type SessionSideItemPayload struct {
 // SessionSidesResponse is a daemon API value.
 type SessionSidesResponse struct {
 	Sides []SessionSideItemPayload `json:"sides"`
-}
-
-// SessionSkillInvocationPayload is a daemon API value.
-type SessionSkillInvocationPayload struct {
-	CommandID string               `json:"command_id"`
-	Token     string               `json:"token"`
-	Name      string               `json:"name"`
-	Source    SessionCommandSource `json:"source"`
-	Start     int                  `json:"start"`
-	End       int                  `json:"end"`
-}
-
-// SessionSoulRefreshRequest is a daemon API value.
-type SessionSoulRefreshRequest struct {
-	ExpectedDigest string `json:"expected_digest"`
-	IdempotencyKey string `json:"idempotency_key,omitempty"`
-}
-
-// SessionSpec is a daemon API value.
-type SessionSpec struct {
-	Handle   string `json:"handle,omitempty"`
-	Isolated bool   `json:"isolated,omitzero"`
-	Mode     string `json:"mode,omitempty"`
-}
-
-// SessionStartedBy is a daemon API value.
-type SessionStartedBy struct {
-	Kind         string `json:"kind,omitempty"`
-	Hidden       bool   `json:"hidden,omitempty"`
-	ComputerID   string `json:"computer_id,omitempty"`
-	ComputerName string `json:"computer_name,omitempty"`
-	SessionID    string `json:"session_id,omitempty"`
-	WorkspaceID  string `json:"workspace_id,omitempty"`
-	ProfileID    string `json:"profile_id,omitempty"`
-	Title        string `json:"title,omitempty"`
 }

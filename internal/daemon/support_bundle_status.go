@@ -4,6 +4,7 @@ import "github.com/compozy/compozy/internal/api/core"
 
 func (d *Daemon) supportBundleSnapshotHandlers(state *bootState) *core.BaseHandlers {
 	return core.NewBaseHandlers(&core.BaseHandlerConfig{
+		ProviderProxy: state.providerProxy,
 		TransportName: "support",
 		Sessions:      state.deps.Sessions,
 		Scheduler:     state.deps.Scheduler,

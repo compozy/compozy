@@ -91,6 +91,7 @@ type BaseHandlerConfig struct {
 	AgentMCPRecoveryTimeout time.Duration
 	ContextWindowResolver   ContextWindowResolver
 	ModelCatalog            ModelCatalogService
+	ProviderProxy           ProviderProxyService
 	ProviderUsage           ProviderUsageService
 	ProviderAdapters        ProviderAdapterService
 	MarketplaceCatalog      MarketplaceCatalogService
@@ -202,6 +203,7 @@ type BaseHandlers struct {
 	AgentMCPRecoveryTimeout      time.Duration
 	ContextWindowResolver        ContextWindowResolver
 	ModelCatalog                 ModelCatalogService
+	ProviderProxy                ProviderProxyService
 	ProviderUsage                ProviderUsageService
 	ProviderAdapters             ProviderAdapterService
 	MarketplaceCatalog           MarketplaceCatalogService
@@ -351,6 +353,7 @@ func baseHandlersFromConfig(cfg *BaseHandlerConfig, defaults baseHandlerDefaults
 		AgentMCPRecoveryTimeout:      cfg.AgentMCPRecoveryTimeout,
 		ContextWindowResolver:        cfg.ContextWindowResolver,
 		ModelCatalog:                 cfg.ModelCatalog,
+		ProviderProxy:                cfg.ProviderProxy,
 		ProviderUsage:                cfg.ProviderUsage,
 		ProviderAdapters:             cfg.ProviderAdapters,
 		MarketplaceCatalog:           cfg.MarketplaceCatalog,

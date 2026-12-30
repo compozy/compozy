@@ -112,3 +112,8 @@ type CredentialCache interface {
 	// An empty profile ID clears every cached profile.
 	ClearCredentials(profileID string)
 }
+
+// RefreshIntervalSetter is implemented by collectors that manage per-account refresh cadences.
+type RefreshIntervalSetter interface {
+	SetRefreshInterval(interval time.Duration)
+}

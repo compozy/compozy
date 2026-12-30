@@ -16,6 +16,7 @@ import (
 	"github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/providerenv"
 	"github.com/compozy/compozy/internal/providerexec"
+	"github.com/compozy/compozy/internal/providerproxy"
 	"github.com/compozy/compozy/internal/providers"
 	"github.com/compozy/compozy/internal/providerusage"
 	"github.com/compozy/compozy/internal/store"
@@ -36,6 +37,7 @@ type providerUsageResolver struct {
 	secrets    modelcatalog.ProviderSecretResolver
 	metadata   providers.VaultRefResolver
 	collectors providerusage.Registry
+	proxy      *providerproxy.Service
 	logger     *slog.Logger
 	// selectorWarned holds the selector key last logged as missing per profile ID and provider, so a
 	// gated alias logs once per change instead of on every resolution. syncProfiles prunes removed profiles.
@@ -113,9 +115,14 @@ func (r *providerUsageResolver) targetsForProfile(
 			target.AuthRouteFingerprint = providers.AuthenticationRouteFingerprint(id, provider)
 		}
 		target.CollectorID = r.collectorFamily(id, provider)
+		proxyRouted := r.isProxyRouted(id) && r.collectors[providerusage.ProviderProxyCollectorID] != nil
 		switch {
 		case cfg.IsProviderDisabled(id) || !cfg.ProviderUsage.ProviderEnabled(id):
 			target.Error = providerusage.NewUsageError(providerusage.ErrorCodeDisabled, id)
+		case proxyRouted:
+			target.AuthRouteFingerprint = ""
+			target.CollectorID = providerusage.ProviderProxyCollectorID
+			target.RouteFingerprint = providerUsageProxyRouteFingerprint(r.proxy, id)
 		case r.collectors[target.CollectorID] == nil:
 			target.Error = providerusage.NewUsageError(providerusage.ErrorCodeNoCollector, id)
 		case !config.ProviderUsageAuthSupported(target.CollectorID, provider.EffectiveAuthMode()):
@@ -166,6 +173,14 @@ func (e *usageRouteEnvs) clone(base []string, policy config.ProviderEnvPolicy) [
 		e.filtered = procutil.FilteredDaemonEnv(base)
 	}
 	return slices.Clone(e.filtered)
+}
+
+func (r *providerUsageResolver) isProxyRouted(providerID string) bool {
+	if r.proxy == nil {
+		return false
+	}
+	_, routed := r.proxy.Pool(providerID, "")
+	return routed
 }
 
 // collectorFamily picks the collector family that owns a provider's usage among registered collectors.

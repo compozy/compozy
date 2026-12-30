@@ -4247,3 +4247,75 @@ func TestCredentialsConfig(t *testing.T) {
 		}
 	})
 }
+
+func TestProviderProxyConfig(t *testing.T) {
+	t.Parallel()
+	source := []byte(`[provider_proxy]
+enabled = true
+base_url = "http://127.0.0.1:8317"
+client_key_ref = "vault:providers/provider-proxy/client-key"
+management_key_ref = "env:PROXY_MANAGEMENT"
+[provider_proxy.providers]
+claude = "automatic"
+agy = "automatic"
+codex = "direct"
+`)
+	for _, load := range []func([]byte, string) (configOverlay, error){loadWorkspaceConfigOverlayBytes, loadProfileConfigOverlayBytes} {
+		if _, err := load(source, "test.toml"); err == nil {
+			t.Fatal("accepted a non-user proxy")
+		}
+	}
+	for _, key := range []string{"enabled", "kind", "client_key_ref", "management_key_ref", "base_url", "providers.claude", "providers.codex", "providers.agy", "recheck_accounts", "resume_sessions"} {
+		for _, classify := range []func([]string) (PathPolicy, error){ClassifyToolConfigPath, ClassifyToolConfigUnsetPath} {
+			p, err := classify(strings.Split("provider_proxy."+key, "."))
+			if err != nil || p.Denial == ConfigPathAllowed {
+				t.Fatal(key)
+			}
+		}
+	}
+	overlay, err := loadConfigOverlayBytes(source, "test.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := DefaultWithHome(HomePaths{})
+	if err = overlay.Apply(&cfg); err != nil {
+		t.Fatal(err)
+	}
+	p := cfg.ProviderProxy
+	if err = p.Validate(); err != nil || !p.ResumeSessions || !p.RecheckAccounts || p.Kind != "cliproxyapi" ||
+		p.Providers["codex"] != "direct" {
+		t.Fatalf("invalid defaults: %v", err)
+	}
+	for _, field := range []string{"kind", "base_url", "client_key_ref", "management_key_ref", "providers.unknown", "providers.pi", "providers.codex"} {
+		q := p
+		switch field {
+		case "kind":
+			q.Kind = "unknown"
+		case "base_url":
+			q.BaseURL = ""
+		case "client_key_ref":
+			q.ClientKeyRef = "plain"
+		case "management_key_ref":
+			q.ManagementKeyRef = "plain"
+		case "providers.codex":
+			q.Providers = map[string]string{"codex": "unknown"}
+		default:
+			q.Providers = map[string]string{strings.TrimPrefix(field, "providers."): "direct"}
+		}
+		if err = q.Validate(); err == nil || !strings.Contains(err.Error(), "provider_proxy."+field) {
+			t.Fatal(field)
+		}
+	}
+	for _, tc := range []struct {
+		url            string
+		private, valid bool
+	}{
+		{"http://localhost", false, true}, {"http://[::1]:8317", false, true}, {"http://192.168.0.10", true, true},
+		{"https://example.org", false, true}, {"http://example.org", false, false}, {"http://8.8.8.8", false, false},
+		{"https://name@example.org", false, false}, {"https://example.org/path", false, false}, {"https://example.org?q", false, false}, {"https://example.org#frag", false, false},
+	} {
+		if private, valid := ProviderProxyOrigin(tc.url); private != tc.private || valid != tc.valid {
+			t.Error(tc.url)
+		}
+	}
+}

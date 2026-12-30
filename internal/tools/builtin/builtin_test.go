@@ -1728,6 +1728,7 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 		{id: toolspkg.ToolIDAgentMemorySearch, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDProviderAdapterStatus, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDProviderAdapterManage, risk: toolspkg.RiskMutating, openWorld: true},
+		{id: toolspkg.ToolIDProviderProxyStatus, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDProviderUsageList, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDProviderUsageRefresh, risk: toolspkg.RiskMutating, openWorld: true},
 		{id: toolspkg.ToolIDSubagentCapabilities, risk: toolspkg.RiskRead, readOnly: true},

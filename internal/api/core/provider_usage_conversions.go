@@ -5,7 +5,18 @@ import (
 	"github.com/compozy/compozy/internal/providerusage"
 )
 
+type ProviderUsagePayloadOptions struct {
+	FullAccountNames bool
+	MaskDirectEmails bool
+}
+
 func ProviderUsageEnvelopePayload(v providerusage.Envelope) contract.ProviderUsageEnvelope {
+	return ProviderUsageEnvelopePayloadWithOptions(v, ProviderUsagePayloadOptions{})
+}
+
+func ProviderUsageEnvelopePayloadWithOptions(
+	v providerusage.Envelope, options ProviderUsagePayloadOptions,
+) contract.ProviderUsageEnvelope {
 	return contract.ProviderUsageEnvelope{
 		KeychainSupported: v.KeychainSupported,
 		ProfileID:         v.ProfileID,
@@ -13,7 +24,9 @@ func ProviderUsageEnvelopePayload(v providerusage.Envelope) contract.ProviderUsa
 		GeneratedAt:       v.GeneratedAt,
 		Enabled:           v.Enabled,
 		Tray:              usagePointer(v.Tray, providerUsageTraySignal),
-		Targets:           usageMap(v.Targets, providerUsageSnapshot),
+		Targets: usageMap(v.Targets, func(item providerusage.Snapshot) contract.ProviderUsageTarget {
+			return providerUsageSnapshot(item, options)
+		}),
 	}
 }
 
@@ -29,14 +42,26 @@ func providerUsageTraySignal(v providerusage.TraySignal) contract.ProviderUsageT
 	}
 }
 
-func providerUsageSnapshot(v providerusage.Snapshot) contract.ProviderUsageTarget {
+func providerUsageSnapshot(
+	v providerusage.Snapshot, options ProviderUsagePayloadOptions,
+) contract.ProviderUsageTarget {
+	var accounts []contract.ProviderUsagePoolAccount
+	if v.Accounts != nil {
+		accounts = usageMap(v.Accounts, func(item providerusage.PoolAccount) contract.ProviderUsagePoolAccount {
+			return providerUsagePoolAccount(item, options.FullAccountNames)
+		})
+	}
 	return contract.ProviderUsageTarget{
-		ProviderID:    v.ProviderID,
-		CollectorID:   v.CollectorID,
-		ProviderName:  v.ProviderName,
-		Status:        string(v.Status),
-		Source:        usagePointer(v.Source, providerUsageSource),
-		Account:       usagePointer(v.Account, providerUsageAccount),
+		ProviderID:   v.ProviderID,
+		CollectorID:  v.CollectorID,
+		ProviderName: v.ProviderName,
+		Status:       string(v.Status),
+		Source:       usagePointer(v.Source, providerUsageSource),
+		Account: usagePointer(v.Account, func(item providerusage.Account) contract.ProviderUsageAccount {
+			return providerUsageAccount(item, options.MaskDirectEmails)
+		}),
+		Pool:          usagePointer(v.Pool, providerUsagePool),
+		Accounts:      accounts,
 		Windows:       usageMap(v.Windows, providerUsageWindow),
 		Balances:      usageMap(v.Balances, providerUsageBalance),
 		SpendCaps:     usageMap(v.SpendCaps, providerUsageSpendCap),
@@ -49,6 +74,36 @@ func providerUsageSnapshot(v providerusage.Snapshot) contract.ProviderUsageTarge
 	}
 }
 
+func providerUsagePool(v providerusage.PoolSummary) contract.ProviderUsagePool {
+	return contract.ProviderUsagePool{
+		State:             string(v.State),
+		AccountsTotal:     v.AccountsTotal,
+		AccountsAvailable: v.AccountsAvailable,
+		ReopensAt:         v.ReopensAt,
+	}
+}
+
+func providerUsagePoolAccount(
+	v providerusage.PoolAccount, fullAccountNames bool,
+) contract.ProviderUsagePoolAccount {
+	label := v.Label
+	if !fullAccountNames {
+		label = providerusage.MaskAccountLabel(label)
+	}
+	return contract.ProviderUsagePoolAccount{
+		ID:          v.ID,
+		Label:       label,
+		Plan:        v.Plan,
+		State:       string(v.State),
+		AvailableAt: v.AvailableAt,
+		Windows:     usageMap(v.Windows, providerUsageWindow),
+		Balances:    usageMap(v.Balances, providerUsageBalance),
+		SpendCaps:   usageMap(v.SpendCaps, providerUsageSpendCap),
+		MeasuredAt:  v.MeasuredAt,
+		Error:       usagePointer(v.Error, providerUsageUsageError),
+	}
+}
+
 func providerUsageSource(v providerusage.Source) contract.ProviderUsageSource {
 	return contract.ProviderUsageSource{
 		Kind:  string(v.Kind),
@@ -56,9 +111,13 @@ func providerUsageSource(v providerusage.Source) contract.ProviderUsageSource {
 	}
 }
 
-func providerUsageAccount(v providerusage.Account) contract.ProviderUsageAccount {
+func providerUsageAccount(v providerusage.Account, maskEmail bool) contract.ProviderUsageAccount {
+	label := v.Label
+	if maskEmail {
+		label = providerusage.MaskAccountEmail(label)
+	}
 	return contract.ProviderUsageAccount{
-		Label: v.Label,
+		Label: label,
 		Plan:  v.Plan,
 	}
 }

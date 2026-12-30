@@ -18,6 +18,18 @@ type directImportBoundary struct {
 
 func directImportBoundaries() []directImportBoundary {
 	forbidden := []directImportBoundary{
+		{"internal/providerproxy", "internal/daemon"},
+		{"internal/providerproxy", "internal/api/core"},
+		{"internal/providerproxy", "internal/api/httpapi"},
+		{"internal/providerproxy", "internal/api/udsapi"},
+		{"internal/providerproxy", "internal/cli"},
+		{"internal/providerproxy", "internal/session"},
+		{"internal/providerproxy", "internal/acp"},
+		{"internal/providerproxy", "internal/providerusage"},
+		{"internal/providerproxy", "internal/providers"},
+		{"internal/providerproxy", "internal/store"},
+		{"internal/providerproxy", "internal/vault"},
+
 		{"internal/testutil/reviewscore", "internal/daemon"},
 		{"internal/testutil/reviewscore", "internal/api/core"},
 		{"internal/testutil/reviewscore", "internal/api/httpapi"},

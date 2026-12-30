@@ -14,6 +14,7 @@ func CloneConfig(source *Config) Config {
 	cloned := *source
 	cloned.project.items = slices.Clone(source.project.items)
 	cloned.HTTP.Enabled = cloneBoolPtr(source.HTTP.Enabled)
+	cloned.ProviderProxy.Providers = maps.Clone(source.ProviderProxy.Providers)
 	cloned.ProviderUsage = source.ProviderUsage.Clone()
 	cloned.Marketplace.PluginSources = cloneMarketplacePluginSources(source.Marketplace.PluginSources)
 	cloned.WindowManager = cloneWindowManagerConfig(source.WindowManager)

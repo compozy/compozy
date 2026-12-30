@@ -4299,6 +4299,43 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/provider-proxy": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read the provider proxy state (experimental) */
+    get: operations["getProviderProxy"];
+    /** Check and save the provider proxy (experimental) */
+    put: operations["connectProviderProxy"];
+    post?: never;
+    /** Delete the provider proxy connection (experimental) */
+    delete: operations["disconnectProviderProxy"];
+    options?: never;
+    head?: never;
+    /** Change the provider proxy settings (experimental) */
+    patch: operations["updateProviderProxy"];
+    trace?: never;
+  };
+  "/api/provider-proxy/check": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Check the provider proxy (experimental) */
+    post: operations["checkProviderProxy"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/provider-usage": {
     parameters: {
       query?: never;
@@ -21780,6 +21817,73 @@ export interface components {
     ProviderModelStatusResponse: {
       sources: components["schemas"]["ModelCatalogSourceStatusPayload"][];
     };
+    ProviderProxyConnectRequest: {
+      base_url: string;
+      client_key?: string;
+      keys_from_vault?: boolean;
+      management_key?: string;
+      providers?: {
+        [key: string]: string;
+      };
+    };
+    ProviderProxyPatch: {
+      enabled?: boolean | null;
+      providers?: {
+        [key: string]: string;
+      };
+      recheck_accounts?: boolean | null;
+      resume_sessions?: boolean | null;
+    };
+    ProviderProxyPool: {
+      accounts_available: number;
+      accounts_total: number;
+      /** Format: date-time */
+      reopens_at: string | null;
+      /** @enum {string} */
+      state: "open" | "waiting" | "no_account" | "unknown";
+    };
+    ProviderProxyProblem: {
+      action: string;
+      code: string;
+      message: string;
+    };
+    ProviderProxyProviderStatus: {
+      /** @enum {string} */
+      active_route: "proxy" | "direct" | "custom_command";
+      command_override: boolean;
+      pool: components["schemas"]["ProviderProxyPool"];
+      provider_id: string;
+      /** @enum {string} */
+      route: "automatic" | "direct";
+    };
+    ProviderProxyRecheckStatus: {
+      available: boolean;
+      enabled: boolean;
+    };
+    ProviderProxyStatus: {
+      base_url?: string;
+      /** Format: date-time */
+      checked_at: string | null;
+      enabled: boolean;
+      error: components["schemas"]["ProviderProxyProblem"] | null;
+      has_client_key: boolean;
+      has_management_key: boolean;
+      kind: string;
+      providers: components["schemas"]["ProviderProxyProviderStatus"][];
+      recheck: components["schemas"]["ProviderProxyRecheckStatus"];
+      resume_sessions: boolean;
+      /** @enum {string} */
+      state:
+        | "off"
+        | "checking"
+        | "connected"
+        | "unreachable"
+        | "client_key_refused"
+        | "management_key_refused"
+        | "update_required";
+      version: string;
+      warnings: string[];
+    };
     ProviderStatusPayload: {
       code?: string;
       default: boolean;
@@ -21845,6 +21949,27 @@ export interface components {
       /** Format: date-time */
       retry_after: string | null;
     };
+    ProviderUsagePool: {
+      accounts_available: number;
+      accounts_total: number;
+      /** Format: date-time */
+      reopens_at: string | null;
+      state: string;
+    };
+    ProviderUsagePoolAccount: {
+      /** Format: date-time */
+      available_at: string | null;
+      balances: components["schemas"]["ProviderUsageBalance"][];
+      error: components["schemas"]["ProviderUsageError"] | null;
+      id: string;
+      label: string;
+      /** Format: date-time */
+      measured_at: string | null;
+      plan: string;
+      spend_caps: components["schemas"]["ProviderUsageSpendCap"][];
+      state: string;
+      windows: components["schemas"]["ProviderUsageWindow"][];
+    };
     ProviderUsageRefreshRequest: {
       intent?: string;
       /** Format: int64 */
@@ -21876,6 +22001,7 @@ export interface components {
     };
     ProviderUsageTarget: {
       account: components["schemas"]["ProviderUsageAccount"] | null;
+      accounts?: components["schemas"]["ProviderUsagePoolAccount"][];
       balances: components["schemas"]["ProviderUsageBalance"][];
       /** Format: date-time */
       checked_at: string | null;
@@ -21886,6 +22012,7 @@ export interface components {
       measured_at: string | null;
       /** Format: date-time */
       next_refresh_at: string | null;
+      pool?: components["schemas"]["ProviderUsagePool"] | null;
       provider_id: string;
       provider_name: string;
       refreshing: boolean;
@@ -56432,11 +56559,303 @@ export interface operations {
       };
     };
   };
+  getProviderProxy: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Provider proxy state */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProviderProxyStatus"];
+        };
+      };
+      /** @description Invalid connection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Operator required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Cannot save the connection */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  connectProviderProxy: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ProviderProxyConnectRequest"];
+      };
+    };
+    responses: {
+      /** @description Provider proxy state */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProviderProxyStatus"];
+        };
+      };
+      /** @description Invalid connection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Operator required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Cannot save the connection */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  disconnectProviderProxy: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Provider proxy state */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProviderProxyStatus"];
+        };
+      };
+      /** @description Invalid connection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Operator required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Cannot save the connection */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  updateProviderProxy: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ProviderProxyPatch"];
+      };
+    };
+    responses: {
+      /** @description Provider proxy state */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProviderProxyStatus"];
+        };
+      };
+      /** @description Invalid connection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Operator required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Cannot save the connection */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  checkProviderProxy: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Provider proxy state */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProviderProxyStatus"];
+        };
+      };
+      /** @description Invalid connection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Operator required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Cannot save the connection */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   listProviderUsage: {
     parameters: {
       query?: {
         /** @description Profile name; defaults to the caller session profile or default */
         profile?: string;
+        /** @description Account label visibility: masked (default) or full (local operator only) */
+        account_names?: string;
       };
       header?: never;
       path?: never;
@@ -56518,6 +56937,8 @@ export interface operations {
       query?: {
         /** @description Profile name; defaults to the caller session profile or default */
         profile?: string;
+        /** @description Account label visibility: masked (default) or full (local operator only) */
+        account_names?: string;
       };
       header?: never;
       path: {
@@ -56599,7 +57020,10 @@ export interface operations {
   };
   refreshProviderUsage: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Account label visibility: masked (default) or full (local operator only) */
+        account_names?: string;
+      };
       header?: never;
       path?: never;
       cookie?: never;

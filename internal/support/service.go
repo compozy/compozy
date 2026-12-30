@@ -89,6 +89,7 @@ type ConfigSnapshotFunc func(context.Context) (compozyconfig.Config, error)
 type Sources struct {
 	Status             SnapshotFunc
 	Doctor             SnapshotFunc
+	ProviderProxy      SnapshotFunc
 	Providers          SnapshotFunc
 	ConfigApplyRecords SnapshotFunc
 	EventSummaries     SnapshotFunc

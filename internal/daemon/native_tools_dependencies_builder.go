@@ -49,6 +49,7 @@ func (d *Daemon) nativeToolsDeps(
 		Worktrees:               state.worktrees,
 		WorkspaceResolver:       state.workspaceResolver,
 		ModelCatalog:            state.deps.ModelCatalog,
+		ProviderProxy:           state.deps.ProviderProxy,
 		ProviderUsage:           state.deps.ProviderUsage,
 		ProviderAdapters:        state.deps.ProviderAdapters,
 		ComponentActions:        state.transcriptComponents,

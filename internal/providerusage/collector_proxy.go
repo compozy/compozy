@@ -1,0 +1,454 @@
+package providerusage
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"math"
+	"net/http"
+	"sync"
+	"time"
+)
+
+const proxyUsageConcurrency = 2
+
+// ProxySource supplies provider-proxy state and account usage reads without coupling
+// providerusage to the providerproxy package.
+type ProxySource interface {
+	Status() ProxyStatus
+	Pool(providerID, model string) (ProxyPool, bool)
+	Accounts(providerID string) []ProxyAccount
+	ReadUsage(ctx context.Context, account ProxyAccount) (ProxyUpstreamResponse, error)
+}
+
+// ProxyAgyModelsSource is an optional extension for fetching Antigravity per-model quota windows.
+type ProxyAgyModelsSource interface {
+	ReadAgyModels(ctx context.Context, account ProxyAccount) (ProxyUpstreamResponse, error)
+}
+
+type ProxyStatus struct {
+	Enabled          bool
+	BaseURL          string
+	State            string
+	HasManagementKey bool
+	ErrorCode        string
+	ErrorMessage     string
+	ErrorAction      string
+}
+
+type ProxyPool struct {
+	State     PoolState
+	Total     int
+	Available int
+	ReopensAt *time.Time
+}
+
+type ProxyAccount struct {
+	ID          string
+	Family      string
+	Label       string
+	Plan        string
+	State       PoolAccountState
+	Blocks      []ProxyAccountBlock
+	AvailableAt *time.Time
+}
+
+type ProxyAccountBlock struct {
+	Model   string
+	Quota   bool
+	RetryAt *time.Time
+}
+
+type ProxyUpstreamResponse struct {
+	StatusCode int
+	Body       []byte
+}
+
+type ProxyCollectorOptions struct {
+	Source          ProxySource
+	Now             func() time.Time
+	RefreshInterval time.Duration
+}
+
+type proxyAccountCacheKey struct {
+	connection string
+	providerID string
+	accountID  string
+}
+
+type proxyAccountCache struct {
+	plan             string
+	windows          []Window
+	balances         []Balance
+	spendCaps        []SpendCap
+	measuredAt       *time.Time
+	lastAttempt      time.Time
+	hasRead          bool
+	strikes          int
+	cooldownUntil    time.Time
+	cooldownBypassed bool
+	lastErr          *UsageError
+}
+
+// ProxyCollector collects per-account usage through the configured provider proxy
+// using the same family decoders as direct collectors.
+type ProxyCollector struct {
+	source          ProxySource
+	now             func() time.Time
+	mu              sync.Mutex
+	refreshInterval time.Duration
+	connectionKey   string
+	cache           map[proxyAccountCacheKey]*proxyAccountCache
+}
+
+var (
+	_ Collector             = (*ProxyCollector)(nil)
+	_ CredentialCache       = (*ProxyCollector)(nil)
+	_ TargetCredentialCache = (*ProxyCollector)(nil)
+	_ RefreshIntervalSetter = (*ProxyCollector)(nil)
+)
+
+func NewProxyCollector(options ProxyCollectorOptions) *ProxyCollector {
+	now := options.Now
+	if now == nil {
+		now = time.Now
+	}
+	interval := options.RefreshInterval
+	if interval <= 0 {
+		interval = 5 * time.Minute
+	}
+	return &ProxyCollector{
+		source:          options.Source,
+		now:             now,
+		refreshInterval: interval,
+		cache:           make(map[proxyAccountCacheKey]*proxyAccountCache),
+	}
+}
+
+func (*ProxyCollector) ProviderID() string { return ProviderProxyCollectorID }
+
+func (c *ProxyCollector) SetRefreshInterval(interval time.Duration) {
+	if interval < time.Minute || interval > time.Hour {
+		return
+	}
+	c.mu.Lock()
+	c.refreshInterval = interval
+	c.mu.Unlock()
+}
+
+func (c *ProxyCollector) ClearCredentials(_ string) {
+	c.mu.Lock()
+	clear(c.cache)
+	c.mu.Unlock()
+}
+
+func (c *ProxyCollector) ForgetTarget(t Target) {
+	c.mu.Lock()
+	for key := range c.cache {
+		if key.providerID == t.ProviderID {
+			delete(c.cache, key)
+		}
+	}
+	c.mu.Unlock()
+}
+
+func (c *ProxyCollector) Identity(_ context.Context, t Target, _ Intent) (CredentialIdentity, error) {
+	if c.source == nil {
+		return CredentialIdentity{}, NewUsageError(ErrorCodeProviderUnavailable, t.ProviderName)
+	}
+	status := c.source.Status()
+	connKey := proxyConnectionKey(status)
+	c.syncConnectionLocked(connKey)
+	return NewCredentialIdentity(SourceKindProviderProxy, []byte(connKey+"\x00"+t.ProviderID), ""), nil
+}
+
+func (c *ProxyCollector) Collect(
+	ctx context.Context, t Target, intent Intent, cred CredentialIdentity,
+) (Snapshot, error) {
+	if c.source == nil {
+		return Snapshot{}, NewUsageError(ErrorCodeProviderUnavailable, t.ProviderName)
+	}
+	status := c.source.Status()
+	connKey := proxyConnectionKey(status)
+	c.syncConnectionLocked(connKey)
+	currentCred := NewCredentialIdentity(SourceKindProviderProxy, []byte(connKey+"\x00"+t.ProviderID), "")
+	if !currentCred.Same(cred) {
+		return Snapshot{}, NewUsageError(ErrorCodeAuthMissing, t.ProviderName)
+	}
+	if usageErr := proxyStatusError(status); usageErr != nil {
+		partial := proxyBaseSnapshot(t)
+		partial.Pool = &PoolSummary{State: PoolStateUnknown}
+		partial.Status = usageErr.Status()
+		partial.Error = usageErr
+		return partial, usageErr
+	}
+	pool, routed := c.source.Pool(t.ProviderID, "")
+	if !routed {
+		return Snapshot{}, NewUsageError(ErrorCodeProviderUnavailable, t.ProviderName)
+	}
+	accounts := c.source.Accounts(t.ProviderID)
+	now := c.now().UTC()
+	c.pruneAccounts(connKey, t.ProviderID, accounts)
+
+	toFetch := c.planFetches(connKey, t, accounts, intent, now)
+	if len(toFetch) > 0 {
+		c.fetchAccounts(ctx, connKey, t, toFetch)
+	}
+
+	built := c.buildAccounts(connKey, t, accounts, now)
+	return c.assembleSnapshot(t, pool, built, now), nil
+}
+
+func (c *ProxyCollector) syncConnectionLocked(connKey string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.connectionKey != "" && c.connectionKey != connKey {
+		clear(c.cache)
+	}
+	c.connectionKey = connKey
+}
+
+func (c *ProxyCollector) pruneAccounts(connKey, providerID string, accounts []ProxyAccount) {
+	active := make(map[string]struct{}, len(accounts))
+	for _, a := range accounts {
+		active[a.ID] = struct{}{}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for key := range c.cache {
+		if key.connection == connKey && key.providerID == providerID {
+			if _, ok := active[key.accountID]; !ok {
+				delete(c.cache, key)
+			}
+		}
+	}
+}
+
+func (c *ProxyCollector) planFetches(
+	connKey string, t Target, accounts []ProxyAccount, intent Intent, now time.Time,
+) []ProxyAccount {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	interval := c.refreshInterval
+	if interval <= 0 {
+		interval = 5 * time.Minute
+	}
+	var toFetch []ProxyAccount
+	for _, a := range accounts {
+		if a.State != PoolAccountAvailable && a.State != PoolAccountWaiting {
+			continue
+		}
+		key := proxyAccountCacheKey{connection: connKey, providerID: t.ProviderID, accountID: a.ID}
+		entry := c.cache[key]
+		if entry == nil {
+			entry = &proxyAccountCache{}
+			c.cache[key] = entry
+		}
+		if !entry.cooldownUntil.IsZero() && now.Before(entry.cooldownUntil) {
+			if intent == IntentExplicit && !entry.cooldownBypassed {
+				entry.cooldownBypassed = true
+				toFetch = append(toFetch, a)
+			} else {
+				entry.lastErr = RateLimited(t.ProviderName, entry.cooldownUntil)
+			}
+			continue
+		}
+		if intent == IntentBackground && entry.hasRead && now.Sub(entry.lastAttempt) < interval {
+			continue
+		}
+		toFetch = append(toFetch, a)
+	}
+	return toFetch
+}
+
+func (c *ProxyCollector) fetchAccounts(
+	ctx context.Context, connKey string, t Target, accounts []ProxyAccount,
+) {
+	sem := make(chan struct{}, proxyUsageConcurrency)
+	var wg sync.WaitGroup
+	for _, account := range accounts {
+		wg.Add(1)
+		go func(a ProxyAccount) {
+			defer wg.Done()
+			select {
+			case sem <- struct{}{}:
+				defer func() { <-sem }()
+			case <-ctx.Done():
+				return
+			}
+			c.fetchOne(ctx, connKey, t, a)
+		}(account)
+	}
+	wg.Wait()
+}
+
+func (c *ProxyCollector) fetchOne(
+	ctx context.Context, connKey string, t Target, account ProxyAccount,
+) {
+	snap, usageErr, rateLimited := c.readAccountUsage(ctx, t, account)
+	if ctx.Err() != nil {
+		return
+	}
+	now := c.now().UTC()
+	key := proxyAccountCacheKey{connection: connKey, providerID: t.ProviderID, accountID: account.ID}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.connectionKey != connKey {
+		return
+	}
+	entry := c.cache[key]
+	if entry == nil {
+		entry = &proxyAccountCache{}
+		c.cache[key] = entry
+	}
+	entry.lastAttempt = now
+	entry.hasRead = true
+	if usageErr == nil {
+		if snap.Account != nil && snap.Account.Plan != "" {
+			entry.plan = snap.Account.Plan
+		}
+		entry.windows = cloneWindows(snap.Windows)
+		entry.balances = cloneBalances(snap.Balances)
+		entry.spendCaps = cloneSpendCaps(snap.SpendCaps)
+		entry.measuredAt = &now
+		entry.strikes = 0
+		entry.cooldownUntil = time.Time{}
+		entry.cooldownBypassed = false
+		entry.lastErr = nil
+		return
+	}
+	if rateLimited {
+		entry.strikes++
+		until := rateLimitUntil(now, usageErr.RetryAfter, entry.strikes)
+		entry.cooldownUntil = until
+		entry.lastErr = RateLimited(t.ProviderName, until)
+		return
+	}
+	entry.lastErr = cloneUsageError(usageErr)
+}
+
+func (c *ProxyCollector) readAccountUsage(
+	ctx context.Context, t Target, account ProxyAccount,
+) (Snapshot, *UsageError, bool) {
+	resp, err := c.source.ReadUsage(ctx, account)
+	if err != nil {
+		return Snapshot{}, AsUsageError(err, t.ProviderName), false
+	}
+	if resp.StatusCode != http.StatusOK {
+		usageErr := classifyProxyStatusCode(resp.StatusCode, t.ProviderName)
+		return Snapshot{}, usageErr, resp.StatusCode == http.StatusTooManyRequests
+	}
+	switch t.ProviderID {
+	case claudeProviderID:
+		snap, err := decodeClaudeUsage(resp.Body)
+		if err != nil {
+			return Snapshot{}, AsUsageError(err, t.ProviderName), false
+		}
+		return snap, nil, false
+	case codexProviderID:
+		snap, err := decodeCodexHTTP(resp.Body)
+		if err != nil {
+			return Snapshot{}, AsUsageError(err, t.ProviderName), false
+		}
+		return snap, nil, false
+	case agyProviderID:
+		var modelsBody []byte
+		if modelsSrc, ok := c.source.(ProxyAgyModelsSource); ok {
+			modelsCtx, cancel := withOptionalLookupBudget(ctx)
+			modelsResp, modelsErr := modelsSrc.ReadAgyModels(modelsCtx, account)
+			cancel()
+			if modelsErr == nil && modelsResp.StatusCode == http.StatusOK {
+				modelsBody = modelsResp.Body
+			}
+		}
+		snap, err := decodeProxyAgyUsage(resp.Body, modelsBody)
+		if err != nil {
+			return Snapshot{}, AsUsageError(err, t.ProviderName), false
+		}
+		return snap, nil, false
+	default:
+		return Snapshot{}, NewUsageError(ErrorCodeNoCollector, t.ProviderName), false
+	}
+}
+
+func (c *ProxyCollector) buildAccounts(
+	connKey string, t Target, accounts []ProxyAccount, now time.Time,
+) []PoolAccount {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	result := make([]PoolAccount, 0, len(accounts))
+	for _, a := range accounts {
+		item := PoolAccount{
+			ID:          a.ID,
+			Label:       a.Label,
+			Plan:        a.Plan,
+			State:       a.State,
+			AvailableAt: clonePointer(a.AvailableAt),
+			Windows:     []Window{},
+			Balances:    []Balance{},
+			SpendCaps:   []SpendCap{},
+		}
+		if a.State == PoolAccountAvailable || a.State == PoolAccountWaiting {
+			key := proxyAccountCacheKey{connection: connKey, providerID: t.ProviderID, accountID: a.ID}
+			if entry := c.cache[key]; entry != nil {
+				item.Plan = cmp.Or(entry.plan, item.Plan)
+				item.Windows = applyProxyBlocks(cloneWindows(entry.windows), a.Blocks, now)
+				item.Balances = cloneBalances(entry.balances)
+				item.SpendCaps = cloneSpendCaps(entry.spendCaps)
+				item.MeasuredAt = clonePointer(entry.measuredAt)
+				item.Error = cloneUsageError(entry.lastErr)
+			}
+			if item.State == PoolAccountWaiting && item.AvailableAt == nil {
+				item.AvailableAt = earliestExhaustedReset(item.Windows, now)
+			}
+		}
+		result = append(result, item)
+	}
+	return result
+}
+
+func (c *ProxyCollector) assembleSnapshot(
+	t Target, pool ProxyPool, accounts []PoolAccount, now time.Time,
+) Snapshot {
+	snap := proxyBaseSnapshot(t)
+	reopensAt := clonePointer(pool.ReopensAt)
+	if pool.State == PoolStateWaiting && reopensAt == nil {
+		reopensAt = earliestWaitingAvailable(accounts, now)
+	}
+	snap.Pool = &PoolSummary{
+		State:             pool.State,
+		AccountsTotal:     pool.Total,
+		AccountsAvailable: pool.Available,
+		ReopensAt:         reopensAt,
+	}
+	snap.Accounts = accounts
+	snap.Confidence = ConfidencePercentOnly
+
+	if (pool.State == PoolStateOpen || pool.State == PoolStateWaiting) && pool.Total > 0 {
+		usedPercent := math.Round(float64(pool.Total-pool.Available)/float64(pool.Total)*10000) / 100
+		windowReset := clonePointer(reopensAt)
+		if windowReset == nil {
+			windowReset = earliestWaitingAvailable(accounts, now)
+		}
+		snap.Windows = []Window{{
+			ID:          "pool",
+			Label:       fmt.Sprintf("%d of %d available", pool.Available, pool.Total),
+			Kind:        WindowKindOther,
+			UsedPercent: &usedPercent,
+			ResetsAt:    windowReset,
+		}}
+	}
+
+	var latest *time.Time
+	for i := range accounts {
+		if m := accounts[i].MeasuredAt; m != nil && (latest == nil || m.After(*latest)) {
+			latest = clonePointer(m)
+		}
+	}
+	if latest == nil {
+		latest = &now
+	}
+	snap.MeasuredAt = latest
+	return snap
+}

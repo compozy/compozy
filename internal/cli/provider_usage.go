@@ -32,6 +32,8 @@ func newProviderUsageAction(deps commandDeps, refresh bool) *cobra.Command {
 	}
 	var maxAge time.Duration
 	wait := 15 * time.Second
+	var accounts bool
+	var showAccounts bool
 	cmd := &cobra.Command{
 		Use:   action + " [provider]",
 		Short: strings.ToUpper(action[:1]) + action[1:] + " provider usage (experimental)",
@@ -68,7 +70,11 @@ func newProviderUsageAction(deps commandDeps, refresh bool) *cobra.Command {
 				}
 				envelope, err = usage.RefreshProviderUsage(cmd.Context(), input)
 			} else {
-				envelope, err = usage.ListProviderUsage(cmd.Context(), providerArgValue(args))
+				envelope, err = usage.ListProviderUsage(
+					cmd.Context(),
+					providerArgValue(args),
+					ProviderUsageListOptions{ShowAccounts: showAccounts},
+				)
 			}
 			if err != nil {
 				return providerUsageCLIError(err)
@@ -84,7 +90,12 @@ func newProviderUsageAction(deps commandDeps, refresh bool) *cobra.Command {
 				cmd,
 				outputBundle{
 					jsonValue: envelope,
-					human:     func() (string, error) { return renderProviderUsage(envelope, time.Now()), nil },
+					human: func() (string, error) {
+						if !refresh && accounts {
+							return renderProviderUsageAccounts(envelope, time.Now(), showAccounts), nil
+						}
+						return renderProviderUsage(envelope, time.Now()), nil
+					},
 				},
 			)
 		},
@@ -92,6 +103,9 @@ func newProviderUsageAction(deps commandDeps, refresh bool) *cobra.Command {
 	if refresh {
 		cmd.Flags().DurationVar(&maxAge, "max-age", 0, "Minimum age since a successful collection")
 		cmd.Flags().DurationVar(&wait, "wait", 15*time.Second, "Wait for results (0s–30s)")
+	} else {
+		cmd.Flags().BoolVar(&accounts, "accounts", false, "Show per-account limits for pooled providers")
+		cmd.Flags().BoolVar(&showAccounts, "show-accounts", false, "Show full account names for local operators")
 	}
 	return cmd
 }
@@ -144,8 +158,73 @@ func renderProviderUsage(envelope contract.ProviderUsageEnvelope, now time.Time)
 	return b.String()
 }
 
+func renderProviderUsageAccounts(envelope contract.ProviderUsageEnvelope, now time.Time, showAccounts bool) string {
+	if !envelope.Enabled {
+		return humanLabel(
+			"Provider usage is turned off. Enable it with: compozy config set provider_usage.enabled true",
+		)
+	}
+	_, headers := humanTableLabels(
+		"",
+		[]string{"PROVIDER", "ACCOUNT", "PLAN", "STATE", "TIGHTEST LIMIT", "USED", "RESETS IN"},
+	)
+	rows := [][]string{headers}
+	for _, target := range envelope.Targets {
+		for _, account := range target.Accounts {
+			row := []string{
+				target.ProviderName,
+				cmp.Or(account.Label, account.ID),
+				cmp.Or(account.Plan, "—"),
+				humanState("provider_usage_account.", account.State),
+				"—",
+				"—",
+				"—",
+			}
+			tightest := providerUsageTightestWindow(account.Windows)
+			if tightest != nil {
+				row[4] = providerUsageWindowLabel(tightest)
+				row[5] = fmt.Sprintf("%g%%", *tightest.UsedPercent)
+				if usePortuguese() {
+					row[5] = portugueseAmount(row[5])
+				}
+				switch {
+				case tightest.ResetsAt != nil:
+					row[6] = providerUsageDuration(tightest.ResetsAt.Sub(now))
+				case tightest.ResetText != "":
+					row[6] = tightest.ResetText
+				case account.AvailableAt != nil:
+					row[6] = providerUsageDuration(account.AvailableAt.Sub(now))
+				}
+			} else if account.AvailableAt != nil {
+				row[6] = providerUsageDuration(account.AvailableAt.Sub(now))
+			}
+			rows = append(rows, row)
+		}
+	}
+	var b strings.Builder
+	widths := humanTableColumnWidths(rows)
+	for _, row := range rows {
+		writeHumanTableRow(&b, row, widths)
+	}
+	b.WriteByte('\n')
+	for _, target := range envelope.Targets {
+		writeProviderUsageDetail(&b, target)
+	}
+	if !showAccounts {
+		b.WriteString(humanLabel("Names are hidden. Use --show-accounts to show them."))
+		b.WriteByte('\n')
+	}
+	b.WriteString(humanLabel(providerUsageExperimental))
+	return b.String()
+}
+
 func writeProviderUsageDetail(output *strings.Builder, target contract.ProviderUsageTarget) {
 	if target.Error == nil {
+		return
+	}
+	if target.Source != nil && target.Source.Kind == string(providerusage.SourceKindProviderProxy) &&
+		target.Error.Message != "" {
+		fmt.Fprintf(output, "%s: %s\n", target.ProviderName, providerUsageMessage(target.Error.Message))
 		return
 	}
 	if target.ProviderID == "agy" {
@@ -207,6 +286,14 @@ func providerUsageWindowLabel(window *contract.ProviderUsageWindow) string {
 		}
 		return window.Label
 	case providerusage.WindowKindOther:
+		if window.ID == "pool" {
+			if avail, rest, ok := strings.Cut(window.Label, " of "); ok {
+				if total, ok := strings.CutSuffix(rest, " available"); ok {
+					return fmt.Sprintf(humanLabel("%s of %s available"), avail, total)
+				}
+			}
+			return window.Label
+		}
 		if !strings.HasPrefix(window.ID, "window:") {
 			return window.Label
 		}

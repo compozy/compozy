@@ -403,6 +403,7 @@ func BuiltinSource() SourceRef {
 }
 
 const (
+	ToolIDProviderProxyStatus  ToolID    = "compozy__provider_proxy_status"
 	ToolIDProviderUsageList    ToolID    = "compozy__provider_usage_list"
 	ToolIDProviderUsageRefresh ToolID    = "compozy__provider_usage_refresh"
 	ToolsetIDProviderUsage     ToolsetID = "compozy__provider_usage"

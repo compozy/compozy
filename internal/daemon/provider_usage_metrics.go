@@ -59,7 +59,7 @@ func (r *providerUsageRuntime) UsageMetrics() map[string]any {
 		}
 		return strings.Compare(a.Status, b.Status)
 	})
-	return map[string]any{
+	result := map[string]any{
 		"provider_usage_collect_total": counts,
 		"provider_usage_collect_duration_ms": map[string]any{
 			"bounds_ms":           providerUsageDurationBounds,
@@ -68,4 +68,11 @@ func (r *providerUsageRuntime) UsageMetrics() map[string]any {
 			"sum":                 m.sum,
 		},
 	}
+
+	if r.proxy != nil {
+		accounts, changes := r.proxy.Metrics()
+		result["provider_proxy_accounts"] = accounts
+		result["provider_proxy_pool_changes_total"] = changes
+	}
+	return result
 }

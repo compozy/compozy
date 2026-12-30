@@ -1,0 +1,294 @@
+package cli
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"os"
+	"strings"
+	"text/tabwriter"
+	"time"
+
+	"github.com/compozy/compozy/internal/providerproxy"
+	"github.com/spf13/cobra"
+	"golang.org/x/term"
+)
+
+const (
+	providerProxyConnectAction    = "connect"
+	providerProxyDisconnectAction = "disconnect"
+	providerProxyOnAction         = "on"
+)
+
+type proxyClient interface {
+	ProviderProxy(context.Context, string, any) (providerproxy.Status, error)
+}
+
+func (c *daemonClient) ProviderProxy(ctx context.Context, action string, body any) (providerproxy.Status, error) {
+	method, path := http.MethodGet, "/api/provider-proxy"
+	switch action {
+	case providerProxyConnectAction:
+		method = http.MethodPut
+	case providerProxyOnAction, cliOffValue:
+		method = http.MethodPatch
+	case providerProxyDisconnectAction:
+		method = http.MethodDelete
+	case agentInstanceCheckAction:
+		method = http.MethodPost
+		path += "/check"
+	}
+	var result providerproxy.Status
+	err := c.doJSON(ctx, method, path, nil, body, &result)
+	return result, err
+}
+
+func newProviderProxyCommand(deps commandDeps) *cobra.Command {
+	root := &cobra.Command{Use: "proxy", Short: "Manage the provider proxy (experimental)"}
+	actions := []string{
+		providerProxyConnectAction,
+		statusCommandKey,
+		agentInstanceCheckAction,
+		providerProxyOnAction,
+		cliOffValue,
+		providerProxyDisconnectAction,
+	}
+	shortByAction := map[string]string{
+		providerProxyConnectAction:    "Check and save the provider proxy",
+		statusCommandKey:              "Show the provider proxy state",
+		agentInstanceCheckAction:      "Check the provider proxy",
+		providerProxyOnAction:         "Enable the provider proxy",
+		cliOffValue:                   "Disable the provider proxy",
+		providerProxyDisconnectAction: "Delete the provider proxy connection",
+	}
+	for _, action := range actions {
+		var vault, yes bool
+		var except []string
+		cmd := &cobra.Command{
+			Use:   action,
+			Short: shortByAction[action],
+			Args:  cobra.NoArgs,
+			RunE: func(cmd *cobra.Command, args []string) error {
+				client, err := clientFromDeps(deps)
+				if err != nil {
+					return err
+				}
+				proxy, ok := client.(proxyClient)
+				if !ok {
+					return cliErrorf("The provider proxy service is unavailable.")
+				}
+				body, err := providerProxyRequestBody(cmd, action, args, vault, except, yes)
+				if err != nil {
+					return err
+				}
+				result, err := proxy.ProviderProxy(cmd.Context(), action, body)
+				if err != nil {
+					return providerUsageCLIError(err)
+				}
+				return writeCommandOutput(
+					cmd,
+					outputBundle{
+						jsonValue: result,
+						human:     func() (string, error) { return renderProxy(action, result), nil },
+					},
+				)
+			},
+		}
+		if action == providerProxyConnectAction {
+			cmd.Use += " <address>"
+			cmd.Args = cobra.ExactArgs(1)
+			cmd.Flags().BoolVar(&vault, "keys-from-vault", false, "Read the proxy keys from the Vault")
+			cmd.Flags().StringSliceVar(&except, "except", nil, "Keep this provider on direct sign-in")
+		}
+		if action == providerProxyDisconnectAction {
+			cmd.Flags().BoolVar(&yes, "yes", false, "Confirm deletion of the address and both keys")
+		}
+		root.AddCommand(cmd)
+	}
+	return root
+}
+
+func providerProxyRequestBody(
+	cmd *cobra.Command,
+	action string,
+	args []string,
+	vault bool,
+	except []string,
+	yes bool,
+) (any, error) {
+	switch action {
+	case providerProxyConnectAction:
+		r := providerproxy.ConnectRequest{
+			BaseURL:       args[0],
+			KeysFromVault: vault,
+			Providers:     map[string]string{},
+		}
+		for _, id := range except {
+			r.Providers[id] = providerproxy.RouteDirect
+		}
+		if !vault {
+			var err error
+			r.ClientKey, err = proxyPrompt(cmd, "Client key")
+			if err != nil {
+				return nil, err
+			}
+			r.ManagementKey, err = proxyPrompt(cmd, "Management key")
+			if err != nil {
+				return nil, err
+			}
+		}
+		return r, nil
+	case providerProxyOnAction, cliOffValue:
+		on := action == providerProxyOnAction
+		return providerproxy.Patch{Enabled: &on}, nil
+	case providerProxyDisconnectAction:
+		if !yes {
+			return nil, cliErrorf("Use --yes to delete the connection.")
+		}
+	}
+	return nil, nil
+}
+
+func proxyPrompt(cmd *cobra.Command, label string) (string, error) {
+	f, ok := cmd.InOrStdin().(*os.File)
+	if !ok || !term.IsTerminal(int(f.Fd())) {
+		return "", cliErrorf("Use --keys-from-vault without a terminal.")
+	}
+	out := cmd.ErrOrStderr()
+	fmt.Fprintf(out, "%s: ", humanLabel(label))
+	value, err := readHiddenPrompt(
+		cmd.Context(),
+		f,
+		out,
+		func() ([]byte, error) { return term.ReadPassword(int(f.Fd())) },
+	)
+	fmt.Fprintln(out)
+	return string(value), err
+}
+
+func renderProxy(action string, v providerproxy.Status) string {
+	if action == providerProxyDisconnectAction {
+		return humanLabel("Disconnected. The address and both keys are deleted.") + "\n"
+	}
+	names := map[string]string{
+		providerproxy.ProviderClaude: "Claude Code",
+		providerproxy.ProviderCodex:  "Codex",
+		providerproxy.ProviderAgy:    "Google Antigravity",
+	}
+	var b strings.Builder
+	w := tabwriter.NewWriter(&b, 0, 4, 2, ' ', 0)
+	writeProxyHeader(w, action, v)
+	writeProxyProviders(w, action, v.Providers, names)
+	_ = w.Flush()
+	writeProxyNotes(&b, v, names)
+	return b.String()
+}
+
+func writeProxyHeader(w *tabwriter.Writer, action string, v providerproxy.Status) {
+	switch {
+	case action == providerProxyConnectAction && v.Version == "":
+		fmt.Fprintln(w, humanLabel("Connected to CLIProxyAPI."))
+	case action == providerProxyConnectAction:
+		fmt.Fprintf(w, humanLabel("Connected to CLIProxyAPI %s.")+"\n", v.Version)
+	default:
+		checked := "—"
+		if v.CheckedAt != nil {
+			checked = fmt.Sprintf(humanLabel("%s ago"), time.Since(*v.CheckedAt).Round(time.Second).String())
+		}
+		recheck := cliOffValue
+		if v.Recheck.Enabled && v.Recheck.Available {
+			recheck = providerProxyOnAction
+		}
+		fmt.Fprintf(
+			w,
+			"%s\t%s\n%s\t%s\n%s\t%s\n%s\t%s\n%s\t%s\n",
+			humanLabel("Address"),
+			v.BaseURL,
+			humanLabel("State"),
+			humanLabel(v.State),
+			humanLabel("Version"),
+			v.Version,
+			humanLabel("Checked"),
+			checked,
+			humanLabel("Recheck"),
+			humanLabel(recheck),
+		)
+	}
+	fmt.Fprintln(w)
+}
+
+func writeProxyProviders(
+	w *tabwriter.Writer,
+	action string,
+	providers []providerproxy.ProviderStatus,
+	names map[string]string,
+) {
+	if action == providerProxyConnectAction {
+		fmt.Fprintln(w, humanLabel("PROVIDER\tROUTE\tACCOUNTS"))
+	} else {
+		fmt.Fprintln(w, humanLabel("PROVIDER\tROUTE\tSTATE\tACCOUNTS\tNEXT RETURN"))
+	}
+	routes := map[string]string{
+		providerproxy.ActiveRouteProxy:         "through proxy",
+		providerproxy.RouteDirect:              providerproxy.RouteDirect,
+		providerproxy.ActiveRouteCustomCommand: "custom command",
+	}
+	for _, p := range providers {
+		next, count := "—", "—"
+		if p.Pool.ReopensAt != nil {
+			next = providerUsageDuration(time.Until(*p.Pool.ReopensAt))
+		}
+		if p.Pool.Status != providerproxy.Unknown {
+			count = fmt.Sprintf(
+				humanLabel("%s of %s available"),
+				humanNumber(int64(p.Pool.Available)),
+				humanNumber(int64(p.Pool.Total)),
+			)
+		}
+		route := routes[p.ActiveRoute]
+		if action == providerProxyConnectAction {
+			fmt.Fprintf(w, "%s\t%s\t%s\n", names[p.ProviderID], humanLabel(route), count)
+			continue
+		}
+		fmt.Fprintf(
+			w,
+			"%s\t%s\t%s\t%s\t%s\n",
+			names[p.ProviderID],
+			humanLabel(route),
+			humanLabel(string(p.Pool.Status)),
+			count,
+			next,
+		)
+	}
+}
+
+func writeProxyNotes(b *strings.Builder, v providerproxy.Status, names map[string]string) {
+	for _, p := range v.Providers {
+		if p.CommandOverride {
+			note := "%s has a custom command that is not necessary:"
+			if p.ActiveRoute == providerproxy.ActiveRouteCustomCommand {
+				note = "%s uses a custom command:"
+			}
+			fmt.Fprintf(
+				b,
+				humanLabel(note)+"\n  compozy config unset providers.%s.command\n",
+				names[p.ProviderID],
+				p.ProviderID,
+			)
+		}
+	}
+	for _, warning := range v.Warnings {
+		switch warning {
+		case "private_http":
+			fmt.Fprintln(b, humanLabel("Private network HTTP does not encrypt the connection."))
+		case "agy_route_unavailable":
+			fmt.Fprintln(b, humanLabel("Google Antigravity cannot use the proxy yet."))
+		default:
+			if id, ok := strings.CutSuffix(warning, "_needs_sign_in"); ok {
+				fmt.Fprintf(b, humanLabel("Sign in to %s again in CLIProxyAPI.")+"\n", names[id])
+			}
+		}
+	}
+	if v.Error != nil {
+		fmt.Fprintln(b, humanLabel(v.Error.Action))
+	}
+}

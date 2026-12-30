@@ -6,10 +6,12 @@ import (
 )
 
 type RegistryOptions struct {
-	BaseURLs  map[string]string
-	Transport http.RoundTripper
-	Now       func() time.Time
-	Keychain  KeychainReader
+	BaseURLs        map[string]string
+	Transport       http.RoundTripper
+	Now             func() time.Time
+	Keychain        KeychainReader
+	Proxy           ProxySource
+	RefreshInterval time.Duration
 }
 
 // DefaultRegistry constructs the supported collectors without probing credentials or providers.
@@ -48,6 +50,13 @@ func DefaultRegistry(options RegistryOptions) Registry {
 		NewGeminiCollector(collectorOptions(geminiProviderID)...),
 		NewAgyCollector(collectorOptions(agyProviderID), WithAgyKeychain(options.Keychain)),
 		newOpenCodeCollector(now),
+	}
+	if options.Proxy != nil {
+		collectors = append(collectors, NewProxyCollector(ProxyCollectorOptions{
+			Source:          options.Proxy,
+			Now:             now,
+			RefreshInterval: options.RefreshInterval,
+		}))
 	}
 	registry := make(Registry, len(collectors))
 	for _, collector := range collectors {
