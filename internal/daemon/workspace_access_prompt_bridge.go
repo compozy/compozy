@@ -132,7 +132,10 @@ func workspaceAccessPromptRequest(
 	if err != nil {
 		return acp.RequestPermissionRequest{}, fmt.Errorf("daemon: encode workspace access prompt: %w", err)
 	}
-	meta, err := acpsdk.NewMeta(map[string]any{acp.PermissionToolIDMetaKey: toolID.String()})
+	meta, err := acpsdk.NewMeta(map[string]any{
+		acp.PermissionToolIDMetaKey: toolID.String(),
+		acp.PermissionTurnIDMetaKey: call.TurnID,
+	})
 	if err != nil {
 		return acp.RequestPermissionRequest{}, fmt.Errorf("daemon: encode workspace access metadata: %w", err)
 	}

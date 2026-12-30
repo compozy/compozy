@@ -386,6 +386,7 @@ func TestWorkspaceAccessPromptBridgeSessionConsent(t *testing.T) {
 
 	descriptor := toolApprovalTestView().Descriptor
 	call := toolApprovalTestCall(descriptor.ID, "ws-a")
+	call.TurnID = "turn-origin"
 	scope := toolspkg.Scope{SessionID: "sess-1", WorkspaceID: "ws-a", AgentName: "codex"}
 
 	t.Run("Should allow once without caching and prompt again", func(t *testing.T) {
@@ -459,6 +460,9 @@ func TestWorkspaceAccessPromptBridgeSessionConsent(t *testing.T) {
 				t.Fatalf("consent = %q, %v, want %q", consent, ok, test.wantConsent)
 			}
 			request := requester.lastRequest(t)
+			if got := approvalMetaString(t, request.Meta, acp.PermissionTurnIDMetaKey); got != call.TurnID {
+				t.Fatalf("workspace consent turn = %q, want %q", got, call.TurnID)
+			}
 			if !request.ToolCall.Kind.IsUnset() {
 				t.Fatal("workspace permission must omit the tool kind to require an interactive decision")
 			}

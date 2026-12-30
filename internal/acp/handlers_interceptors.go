@@ -178,6 +178,14 @@ func (p *AgentProcess) emitPermissionEvent(
 	p.deliverPermissionEvent(event)
 }
 
+// Allocate a separate history key only after the caller-visible request ID is fixed.
+func permissionEventTurnID(turnID string) string {
+	if id := strings.TrimSpace(turnID); id != "" {
+		return id
+	}
+	return "permission:" + rand.Text()
+}
+
 func newPermissionEvent(
 	sessionID string,
 	turnID string,
@@ -192,7 +200,7 @@ func newPermissionEvent(
 	return AgentEvent{
 		Type:       EventTypePermission,
 		SessionID:  sessionID,
-		TurnID:     turnID,
+		TurnID:     permissionEventTurnID(turnID),
 		Timestamp:  timeNowUTC(),
 		Title:      title,
 		ToolCallID: toolCallID,

@@ -2,7 +2,6 @@ package acp
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -179,10 +178,6 @@ func (p *AgentProcess) permissionTraceContext(
 			turnID, span = origin, trace.SpanContext{}
 		}
 	}
-	if turnID == "" {
-		// Keep both permission events together without borrowing a prompt's identity.
-		return "permission:" + rand.Text(), trace.SpanContext{}
-	}
 	return turnID, span
 }
 
@@ -239,7 +234,7 @@ func (p *AgentProcess) resolveInteractivePermission(
 		expiresAt := pending.expiresAt
 		p.emitPermissionEvent(
 			sessionID,
-			in.turnID,
+			pending.turnID,
 			requestID,
 			in.title,
 			in.toolCallID,
@@ -269,7 +264,7 @@ func (p *AgentProcess) resolveInteractivePermission(
 	raw := buildPermissionEventRaw(requestID, appliedDecision, request)
 	p.deliverPermissionEvent(newPermissionEvent(
 		sessionID,
-		in.turnID,
+		pending.turnID,
 		requestID,
 		in.title,
 		in.toolCallID,

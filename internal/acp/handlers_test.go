@@ -1230,6 +1230,8 @@ func TestEmitPermissionEvent(t *testing.T) {
 				if receipt.TurnID != active.turnID {
 					t.Fatalf("provider receipt turn = %q", receipt.TurnID)
 				}
+			} else if tc.origin == "" && receipt.RequestIDValue() != "call" {
+				t.Fatalf("request ID with unknown origin = %q, want call", receipt.RequestIDValue())
 			} else if receipt.TurnID == "" || receipt.TurnID == active.turnID ||
 				(tc.origin != "" && receipt.TurnID != tc.origin) {
 				t.Fatalf("late receipt turn = %q, original turn = %q", receipt.TurnID, tc.origin)

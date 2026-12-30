@@ -470,7 +470,7 @@ func TestManagerIntegrationPermissionLifetime(t *testing.T) {
 						if !errors.Is(err, acp.ErrPermissionExpired) {
 							t.Fatalf("daemon expiry error = %v, want ErrPermissionExpired", err)
 						}
-						assertExpiredPermissionHistory(t, h.manager, target.ID, requestID)
+						assertExpiredPermissionHistory(t, h.manager, target.ID, "permission-lifetime")
 					} else if err != nil {
 						t.Fatal(err)
 					}
