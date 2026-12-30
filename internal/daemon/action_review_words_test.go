@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -142,7 +143,8 @@ func TestReviewWithUnsupportedToolPolicy(t *testing.T) {
 			SessionID: "s", InputDigest: "digest", Class: actiongate.ClassChange,
 			Action: actiongate.ActionView{Tool: "edit", Arguments: []byte(`{"file":"report"}`)},
 		})
-		if err == nil || result.Decision != actiongate.ReviewAsk || result.Model != "" ||
+		if err == nil || !strings.Contains(err.Error(), "action review failed") ||
+			result.Decision != actiongate.ReviewAsk || result.Model != "" ||
 			result.InputDigest != "digest" {
 			t.Fatalf("result=%+v err=%v", result, err)
 		}

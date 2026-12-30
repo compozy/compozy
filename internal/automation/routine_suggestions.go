@@ -96,7 +96,8 @@ func SuggestRoutines(ctx context.Context, in RoutineInput) (int, error) {
 	if available <= 0 {
 		return 0, nil
 	}
-	var failures error
+	var failures, policyErr error
+	attempted := false
 	unsupported := make(map[string]bool)
 	created := 0
 	for _, group := range routineCandidates(groups, blocked, in.Now) {
@@ -110,8 +111,10 @@ func SuggestRoutines(ctx context.Context, in RoutineInput) (int, error) {
 		suggestion, err := confirmRoutine(ctx, &in, &group, instanceID)
 		if errors.Is(err, acp.ErrNativeAgyToolPolicyUnsupported) {
 			unsupported[instanceID] = true
+			policyErr = err
 			continue
 		}
+		attempted = true
 		if err != nil {
 			failures = errors.Join(failures, err)
 			if ctx.Err() != nil || errors.Is(err, backgroundmodel.ErrDisabled) ||
@@ -134,6 +137,10 @@ func SuggestRoutines(ctx context.Context, in RoutineInput) (int, error) {
 		case saved.Status == SuggestionStatusPending && !saved.CreatedAt.Before(in.Now):
 			created++
 		}
+	}
+	// A sweep with no compatible candidate can resume on the shorter retry schedule.
+	if !attempted {
+		return 0, policyErr
 	}
 	return created, failures
 }

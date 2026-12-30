@@ -770,12 +770,14 @@ func TestRoutineSuggestionLimits(t *testing.T) {
 	t.Parallel()
 	offline := errors.New("provider offline")
 	for _, tc := range []struct {
-		name string
-		err  error
-		want int
+		name           string
+		err            error
+		want           int
+		allUnsupported bool
 	}{
-		{"Should skip only the unsupported instance for this sweep", nil, 1},
-		{"Should report a different instance's provider error", offline, 0},
+		{"Should skip only the unsupported instance for this sweep", nil, 1, false},
+		{"Should report a different instance's provider error", offline, 0, false},
+		{"Should request a retry when all candidates use an unsupported provider", acp.ErrNativeAgyToolPolicyUnsupported, 0, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -793,6 +795,11 @@ func TestRoutineSuggestionLimits(t *testing.T) {
 				Now:       time.Date(2026, 12, 28, 9, 0, 0, 0, time.UTC),
 				AgentName: "coder", InstanceID: "native", Runner: runner, Store: h.db,
 				Agents: map[string]string{"coder": "native", "reporter": "instance"},
+			}
+			wantSupportedCalls := 1
+			if tc.allUnsupported {
+				in.Agents["reporter"] = "native"
+				wantSupportedCalls = 0
 			}
 			for i, task := range []struct{ agent, text string }{
 				{"coder", "List the deployments"},
@@ -812,8 +819,9 @@ func TestRoutineSuggestionLimits(t *testing.T) {
 				}
 			}
 			count, err := SuggestRoutines(h.ctx, in)
-			if count != tc.want || !errors.Is(err, tc.err) || errors.Is(err, acp.ErrNativeAgyToolPolicyUnsupported) ||
-				calls["native"] != 1 || calls["instance"] != 1 {
+			if count != tc.want || !errors.Is(err, tc.err) ||
+				errors.Is(err, acp.ErrNativeAgyToolPolicyUnsupported) != tc.allUnsupported ||
+				calls["native"] != 1 || calls["instance"] != wantSupportedCalls {
 				t.Fatalf("created=%d calls=%v err=%v", count, calls, err)
 			}
 		})

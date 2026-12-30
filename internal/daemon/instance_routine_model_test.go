@@ -2,9 +2,11 @@ package daemon
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/backgroundmodel"
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/modelcatalog"
@@ -47,6 +49,20 @@ func TestRoutineSuggestionCooldown(t *testing.T) {
 	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
 	failure := errors.New("provider offline")
 	done, retry := [2]string{"profile-a", "workspace"}, [2]string{"profile-b", "workspace"}
+	t.Run("Should retry an unsupported workspace without reporting a sweep failure", func(t *testing.T) {
+		t.Parallel()
+		cooldowns := routineCooldowns{}
+		policy := fmt.Errorf("confirm routine: %w", acp.ErrNativeAgyToolPolicyUnsupported)
+		if err := cooldowns.record(retry, now, policy); err != nil {
+			t.Fatalf("unexpected sweep error: %v", err)
+		}
+		if got := cooldowns.next(now, nil); !got.Equal(now.Add(time.Hour)) {
+			t.Fatalf("next sweep = %v", got)
+		}
+		if err := cooldowns.record(done, now, failure); !errors.Is(err, failure) {
+			t.Fatalf("other workspace error = %v", err)
+		}
+	})
 	cooldowns := routineCooldowns{done: routineNextAttempt(now, nil), retry: routineNextAttempt(now, failure)}
 	next := cooldowns.next(now, failure)
 	if !next.Equal(now.Add(time.Hour)) {
