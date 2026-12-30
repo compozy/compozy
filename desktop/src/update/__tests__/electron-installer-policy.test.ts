@@ -10,17 +10,19 @@ import type {
 import type { ProviderRuntimeOptions } from "electron-updater/out/providers/Provider";
 
 import { ElectronUpdateInstaller } from "../electron-installer";
-import { recordedUpdateAsset } from "../electron-installer-policy";
+import { PackageInstallError, recordedUpdateAsset } from "../electron-installer-policy";
 import type { AppOperationState } from "../operation-contract";
 import type { RecordedReleaseFeed } from "../recorded-release-provider";
 
 const architecture = vi.hoisted(() => ({ translated: false }));
+const electronApp = vi.hoisted(() => ({ quit: vi.fn() }));
 vi.mock("electron", () => ({
   autoUpdater: {},
   app: {
     get runningUnderARM64Translation() {
       return architecture.translated;
     },
+    quit: electronApp.quit,
   },
 }));
 vi.mock("electron-updater", async () => {
@@ -196,6 +198,81 @@ describe("electron installer feed policy", () => {
       expect(nativeUpdater.listenerCount("update-downloaded")).toBe(0);
     }
   );
+
+  // Invariant: a refused deb/pacman privileged install never tears the shell down, journals the
+  // updater error without host paths, and can be retried in the same session.
+  // Owner: Electron installer adapter. Canonical suite: electron-installer-policy.test.ts.
+  it.each([
+    [
+      "install() returning false",
+      "Neither dpkg nor apt command found. Cannot install .deb package.",
+      "Neither dpkg nor apt command found. Cannot install .deb package.",
+    ],
+    [
+      "a dismissed pkexec prompt",
+      "Command /usr/bin/pkexec exited with code 126",
+      "Command pkexec exited with code 126",
+    ],
+    [
+      "sudo without a terminal",
+      "sudo: a terminal is required to read the password; see /home/ana/.cache/x.deb",
+      "sudo: a terminal is required to read the password; see x.deb",
+    ],
+  ])("Should keep the app running after %s", async (_case, reason, journaled) => {
+    electronApp.quit.mockClear();
+    const prepareForRestart = vi.fn(async () => {});
+    let refusal: Error | null = new Error(reason);
+    // Mirrors BaseUpdater.quitAndInstall: a failed install dispatches `error` synchronously and
+    // schedules no quit.
+    const updater = Object.assign(new EventEmitter(), {
+      quitAndInstall: vi.fn(() => {
+        if (refusal) updater.emit("error", refusal);
+      }),
+    });
+    const installer = new ElectronUpdateInstaller({
+      updater: updater as unknown as AppUpdater,
+      nativeUpdater: null,
+      prepareForRestart,
+      packageType: "deb",
+    });
+    const signal = new AbortController().signal;
+    await installer.prepareInstall(signal);
+
+    const failed = installer.installPackage(signal);
+    await expect(failed).rejects.toBeInstanceOf(PackageInstallError);
+    await expect(failed).rejects.toThrow(journaled);
+    await expect(installer.quitAndInstall(signal)).rejects.toThrow("not installed");
+    expect(prepareForRestart).not.toHaveBeenCalled();
+    expect(electronApp.quit).not.toHaveBeenCalled();
+    expect(updater.listenerCount("error")).toBe(0);
+
+    refusal = null;
+    await installer.installPackage(signal);
+    await installer.quitAndInstall(signal);
+    expect(updater.quitAndInstall).toHaveBeenCalledTimes(2);
+    expect(updater.quitAndInstall).toHaveBeenLastCalledWith(true, true);
+    expect(prepareForRestart).toHaveBeenCalledOnce();
+    expect(electronApp.quit).toHaveBeenCalledOnce();
+  });
+
+  it("Should install AppImage updates only while quitting", async () => {
+    const prepareForRestart = vi.fn(async () => {});
+    const quitAndInstall = vi.fn();
+    const updater = Object.assign(new EventEmitter(), { quitAndInstall }) as unknown as AppUpdater;
+    const installer = new ElectronUpdateInstaller({
+      updater,
+      nativeUpdater: null,
+      prepareForRestart,
+      packageType: "appimage",
+    });
+    const signal = new AbortController().signal;
+    await installer.prepareInstall(signal);
+    await installer.installPackage(signal);
+    expect(quitAndInstall).not.toHaveBeenCalled();
+    await installer.quitAndInstall(signal);
+    expect(prepareForRestart).toHaveBeenCalledOnce();
+    expect(quitAndInstall).toHaveBeenCalledOnce();
+  });
 
   it("Should cancel the download and refuse completion after its deadline", async () => {
     let token: CancellationToken | undefined;

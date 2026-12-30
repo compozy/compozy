@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AppUpdateConsumer, type AppUpdateTransitions } from "../app-update-consumer";
 import type { AppUpdateInstaller } from "../electron-installer";
+import { PackageInstallError } from "../electron-installer-policy";
 import type { AppOperationPhase, UpdateOperation } from "../operation-contract";
 import { OperationWatcher } from "../operation-watcher";
 
@@ -656,6 +657,67 @@ describe("app update consumer", () => {
       expect.objectContaining({ lastError: expected, incrementFailures: true }),
     ]);
     expect(errors).toEqual([failure]);
+    consumer.stop();
+  });
+
+  // Invariant: a refused deb/pacman install fails its attempt, leaves no handoff, keeps the shell
+  // running, and a later Install starts a new attempt.
+  // Owner: desktop app-update consumer. Canonical suite: app-update-consumer.test.ts.
+  it("Should fail a refused package install and install again on the next attempt", async () => {
+    let current = stagedOperation();
+    const failures: Parameters<AppUpdateTransitions["phase"]>[0][] = [];
+    const errors: Error[] = [];
+    const installPackage = vi
+      .fn<(signal: AbortSignal) => Promise<void>>()
+      .mockRejectedValueOnce(
+        new PackageInstallError(new Error("Command pkexec exited with code 126"))
+      )
+      .mockResolvedValueOnce(undefined);
+    const quitAndInstall = vi.fn(async () => {});
+    const consumer = new AppUpdateConsumer({
+      currentVersion: "1.0.0",
+      transitions: {
+        acquire: async () => (current = nextOperation(current)),
+        recover: async () => (current = nextOperation(current)),
+        renew: async () => current,
+        fence: async () => current,
+        async phase(transition) {
+          if (transition.phase === "failed") failures.push(transition);
+          return (current = nextOperation(current, transition.phase, transition.percent));
+        },
+        progress: async () => current,
+        verifyArtifact: async () => current,
+      },
+      installer: {
+        download: async () => ({ artifactPath: "/tmp/app.deb", version: "1.1.0" }),
+        prepareInstall: async () => {},
+        installPackage,
+        quitAndInstall,
+      },
+      confirmRestart: async () => true,
+      onError: error => errors.push(error),
+    });
+
+    expect(await consumer.handle(current)).toBe(true);
+    expect(quitAndInstall).not.toHaveBeenCalled();
+    expect(failures).toEqual([
+      expect.objectContaining({
+        phase: "failed",
+        lastError:
+          "The system package install did not complete: Command pkexec exited with code 126. " +
+          "Retry the update or install the package manually.",
+        incrementFailures: true,
+        watchdogDeadline: "clear",
+      }),
+    ]);
+    expect(errors).toEqual([expect.any(PackageInstallError)]);
+
+    // The operator presses Install again: the daemon stages a new attempt.
+    current = { ...stagedOperation(), operation_id: "operation-2" };
+    expect(await consumer.handle(current)).toBe(true);
+    expect(installPackage).toHaveBeenCalledTimes(2);
+    expect(quitAndInstall).toHaveBeenCalledOnce();
+    expect(failures).toHaveLength(1);
     consumer.stop();
   });
 

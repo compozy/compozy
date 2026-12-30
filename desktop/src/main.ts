@@ -57,6 +57,7 @@ import { ProductBridgeController } from "./product/product-bridge-controller";
 import { desktopShortcuts } from "./shortcuts/electron-global-shortcut";
 import { AppUpdateConsumer } from "./update/app-update-consumer";
 import { ElectronUpdateInstaller } from "./update/electron-installer";
+import { PackageInstallError } from "./update/electron-installer-policy";
 import { OperationWatcher } from "./update/operation-watcher";
 import { UpdateTransitionClient } from "./update/transition-client";
 import { TrayStatus } from "./window/tray-status";
@@ -236,11 +237,12 @@ async function start(): Promise<void> {
     productTarget: () => product?.current() ?? null,
   });
   productBridge.register();
+  const packageType = await readPackageType(process.resourcesPath);
   const statePublisher = await AppStatePublisher.create({
     path: paths.appRecord,
     appVersion: app.getVersion(),
     channel: __COMPOZY_RELEASE_CHANNEL__,
-    packageType: await readPackageType(process.resourcesPath),
+    packageType,
     startedAt: processStartedAt,
     bootId,
     startupMarker: paths.startupMarker,
@@ -435,10 +437,14 @@ async function start(): Promise<void> {
       installer: new ElectronUpdateInstaller({
         prepareForRestart: restart.prepareForRestart,
         onFeedFallback: error => logger.error("read app update feed", error),
+        packageType,
       }),
       onError: error => {
         logger.error("consume app update operation", error);
-        if (restart.releaseAfterError() || cleanupPromise) void quitCleanly();
+        const accepted = restart.releaseAfterError();
+        // A refused package install ran before shutdown, so the app keeps running.
+        const keepRunning = error instanceof PackageInstallError;
+        if ((accepted && !keepRunning) || cleanupPromise) void quitCleanly();
       },
     });
     operationWatcher = new OperationWatcher({

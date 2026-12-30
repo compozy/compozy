@@ -11,7 +11,11 @@ import {
 } from "electron-updater";
 
 import type { AppOperationState } from "./operation-contract";
-import { isRecordedVersion, recordedUpdateAsset } from "./electron-installer-policy";
+import {
+  isRecordedVersion,
+  PackageInstallError,
+  recordedUpdateAsset,
+} from "./electron-installer-policy";
 import { recordedReleaseFeed } from "./recorded-release-provider";
 
 export interface DownloadedAppUpdate {
@@ -26,6 +30,11 @@ export interface AppUpdateInstaller {
     signal: AbortSignal
   ): Promise<DownloadedAppUpdate>;
   prepareInstall(signal: AbortSignal): Promise<void>;
+  /**
+   * Runs a Linux package install before the shell is torn down, so a refused password prompt
+   * leaves the app running. Other installers install while quitting.
+   */
+  installPackage?(signal: AbortSignal): Promise<void>;
   quitAndInstall(signal: AbortSignal): Promise<void>;
 }
 
@@ -40,14 +49,20 @@ interface ElectronUpdateInstallerOptions {
   readonly prepareForRestart: (signal: AbortSignal) => Promise<void>;
   /** Reports a channel feed failure that the recorded release download replaced. */
   readonly onFeedFallback?: (error: Error) => void;
+  /** How the app was installed; deb, pacman and rpm install through a privileged package command. */
+  readonly packageType?: string | undefined;
 }
+
+const PACKAGE_INSTALLS: readonly string[] = ["deb", "pacman", "rpm"];
 
 export class ElectronUpdateInstaller implements AppUpdateInstaller {
   readonly #updater: AppUpdater;
   readonly #nativeUpdater: NativeUpdater | null;
   readonly #prepareForRestart: (signal: AbortSignal) => Promise<void>;
   readonly #onFeedFallback: (error: Error) => void;
+  readonly #packageInstall: boolean;
   #prepared = false;
+  #packageInstalled = false;
 
   constructor(options: ElectronUpdateInstallerOptions) {
     this.#updater = options.updater ?? autoUpdater;
@@ -59,6 +74,7 @@ export class ElectronUpdateInstaller implements AppUpdateInstaller {
         : options.nativeUpdater;
     this.#prepareForRestart = options.prepareForRestart;
     this.#onFeedFallback = options.onFeedFallback ?? (() => {});
+    this.#packageInstall = PACKAGE_INSTALLS.includes(options.packageType ?? "");
     this.#updater.autoDownload = false;
     this.#updater.autoInstallOnAppQuit = false;
     this.#updater.disableDifferentialDownload = app.runningUnderARM64Translation;
@@ -71,6 +87,7 @@ export class ElectronUpdateInstaller implements AppUpdateInstaller {
   ): Promise<DownloadedAppUpdate> {
     signal.throwIfAborted();
     this.#prepared = false;
+    this.#packageInstalled = false;
     const { checked, feedError } = await this.#checkRecordedRelease(operation, signal);
     if (!checked?.isUpdateAvailable) {
       throw new Error("The update feed does not match the recorded app release.");
@@ -194,6 +211,7 @@ export class ElectronUpdateInstaller implements AppUpdateInstaller {
   async prepareInstall(signal: AbortSignal): Promise<void> {
     signal.throwIfAborted();
     this.#prepared = false;
+    this.#packageInstalled = false;
     const nativeUpdater = this.#nativeUpdater;
     if (nativeUpdater) {
       // With autoInstallOnAppQuit disabled, electron-updater only prepares its ZIP proxy.
@@ -231,11 +249,46 @@ export class ElectronUpdateInstaller implements AppUpdateInstaller {
     this.#prepared = true;
   }
 
+  /**
+   * electron-updater runs the privileged deb/pacman/rpm command synchronously inside
+   * `quitAndInstall`, reports a refusal through `error`, and schedules its quit only after a
+   * successful install. The shell's before-quit guard holds that quit until the restart runs.
+   * Nothing async runs after the command, so a slow password prompt cannot outlive a deadline
+   * after the package was installed.
+   */
+  async installPackage(signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted();
+    if (!this.#packageInstall) return;
+    if (!this.#prepared) throw new Error("The app installer is not ready to restart.");
+    let failure: unknown;
+    const failed = (error: unknown) => {
+      failure ??= error;
+    };
+    this.#updater.on("error", failed);
+    try {
+      // Relaunch is registered with the install and runs when the restart quits the app.
+      this.#updater.quitAndInstall(true, true);
+    } catch (error) {
+      failed(error);
+    } finally {
+      this.#updater.off("error", failed);
+    }
+    if (failure !== undefined) throw new PackageInstallError(failure);
+    this.#packageInstalled = true;
+  }
+
   async quitAndInstall(signal: AbortSignal): Promise<void> {
     signal.throwIfAborted();
     if (!this.#prepared) throw new Error("The app installer is not ready to restart.");
+    if (this.#packageInstall && !this.#packageInstalled) {
+      throw new Error("The app package is not installed.");
+    }
     await this.#prepareForRestart(signal);
     signal.throwIfAborted();
+    if (this.#packageInstall) {
+      app.quit();
+      return;
+    }
     this.#updater.quitAndInstall(process.platform === "win32", true);
   }
 }

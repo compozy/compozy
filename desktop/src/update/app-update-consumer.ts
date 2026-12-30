@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 
 import { decideAppUpdateAction } from "./consumer-policy";
 import type { AppUpdateInstaller } from "./electron-installer";
+import { PackageInstallError } from "./electron-installer-policy";
 import type { UpdateOperation } from "./operation-contract";
 import type { TransitionIdentity, UpdateTransitionPort } from "./transition-client";
 
@@ -208,6 +209,12 @@ export class AppUpdateConsumer {
         );
       }
       await this.#transitions.fence(identity(current, this.#executorGeneration));
+      // The password prompt waits for the operator, so it runs before the quit deadline.
+      await withInstallerDeadline(
+        INSTALLER_WATCHDOG_MS,
+        m.desktop_update_installer_timeout({}, { locale: "en" }),
+        async signal => await this.#installer.installPackage?.(signal)
+      );
       await withInstallerDeadline(
         QUIT_WATCHDOG_MS,
         m.desktop_update_restart_failed({}, { locale: "en" }),
@@ -315,6 +322,9 @@ class InstallerDeadlineError extends Error {}
 /** The update journal always uses the English catalog, even when the shell uses another language. */
 function installFailureMessage(cause: unknown): string {
   if (cause instanceof InstallerDeadlineError) return cause.message;
+  if (cause instanceof PackageInstallError) {
+    return m.desktop_update_package_install_failed({ error: cause.message }, { locale: "en" });
+  }
   const networkError = findNetworkError(cause, 0);
   if (networkError) {
     return m.desktop_update_network_failed({ error: networkError }, { locale: "en" });

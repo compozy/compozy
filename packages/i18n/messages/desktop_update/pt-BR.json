@@ -5,6 +5,7 @@
     "desktop_update_restart_failed": "O aplicativo não conseguiu reiniciar para concluir a atualização. Tente atualizar novamente.",
     "desktop_update_network_failed": "Não foi possível baixar a atualização do aplicativo. A conexão falhou com o erro {error}. Verifique a conexão de rede e tente atualizar novamente.",
     "desktop_update_install_failed": "Não foi possível instalar a atualização do aplicativo.",
+    "desktop_update_package_install_failed": "A instalação do pacote do sistema não foi concluída: {error}. Tente atualizar novamente ou instale o pacote manualmente.",
     "desktop_update_version_unchanged": "O instalador do aplicativo não substituiu a versão {version}.",
     "desktop_update_handoff_timeout": "A instalação da atualização do aplicativo não começou dentro do prazo.",
     "desktop_update_previous_install_incomplete": "A instalação anterior do aplicativo não foi concluída.",

@@ -24,3 +24,21 @@ export function recordedUpdateAsset(
   }
   return recordedAsset;
 }
+
+/**
+ * A deb, pacman or rpm install refused by the system: the password prompt was dismissed, no
+ * polkit agent answered, or `sudo` had no terminal. The shell was never torn down, so the app
+ * keeps running on its current version.
+ */
+export class PackageInstallError extends Error {
+  constructor(cause: unknown) {
+    const reason = cause instanceof Error ? cause.message : String(cause);
+    super(withoutHostPaths(reason), { cause });
+    this.name = "PackageInstallError";
+  }
+}
+
+/** Keeps the file name of each absolute path, so a journaled error names no host directory. */
+export function withoutHostPaths(message: string): string {
+  return message.replace(/(?<![\w:/.~])\/[^\s'"]+/gu, path => basename(path));
+}
