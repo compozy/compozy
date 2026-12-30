@@ -51,9 +51,10 @@ export function withRequestQuotes(
   sessionId: string | undefined
 ): readonly Delivery[] {
   if (!deliveries.length || !sessionId) return deliveries;
-  const pending = new Set(
-    deliveries.filter(row => row.originSessionId === sessionId).map(row => row.request)
-  );
+  const pending = new Set<string>();
+  for (const row of deliveries) {
+    if (row.originSessionId === sessionId) pending.add(row.request);
+  }
   if (!pending.size) return deliveries;
   const quotes = new Map<string, string>();
   for (const page of data.pages) {
