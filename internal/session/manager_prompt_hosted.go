@@ -61,6 +61,7 @@ func (m *Manager) startHostedPromptRun(
 		return nil, err
 	}
 	state.recovery.request = clonePromptRecoveryRequest(request)
+	state.releaseProviderProxyActive = m.trackActiveProviderProxyTurn(process)
 	source, err := m.driver.Prompt(ctx, process, request)
 	if err != nil {
 		err = errors.Join(&promptHandoffError{cause: err}, m.failDispatchedReports(ctx, session, state))
@@ -80,6 +81,11 @@ func (m *Manager) startHostedPromptRun(
 }
 
 func (m *Manager) releaseHostedPromptRun(session *Session, state *promptTurnDispatchState) {
+	if state != nil && state.releaseProviderProxyActive != nil {
+		release := state.releaseProviderProxyActive
+		state.releaseProviderProxyActive = nil
+		release()
+	}
 	if m == nil || m.hostedMCP == nil || session == nil || state == nil || state.recovery == nil {
 		return
 	}

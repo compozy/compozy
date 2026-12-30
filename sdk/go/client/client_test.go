@@ -1145,3 +1145,31 @@ func TestClientVoiceTimeout(t *testing.T) {
 		}
 	})
 }
+
+func TestReleasedStatusTypeCompatibility(t *testing.T) {
+	t.Parallel()
+	t.Run("Should preserve the released Status string type alongside provider proxy types", func(t *testing.T) {
+		t.Parallel()
+		briefing := Briefing{Status: Status("done")}
+		roster := RosterPage{RunStatus: Status("running")}
+		outcome := RunOutcome{Status: Status("completed")}
+		proxy := ProviderProxyStatus{
+			State: "connected",
+			Providers: []ProviderProxyProviderStatus{
+				{
+					ProviderID: "codex",
+					Pool:       ProviderProxyPool{Status: ProviderProxyPoolStatus("open")},
+				},
+			},
+			Recheck: ProviderProxyRecheckStatus{Enabled: true, Available: true},
+			Error:   &ProviderProxyProblem{Code: "provider_proxy_unreachable"},
+		}
+		if reflect.TypeOf(briefing.Status).Kind() != reflect.String {
+			t.Fatalf("Status kind = %s, want string", reflect.TypeOf(briefing.Status).Kind())
+		}
+		if briefing.Status != "done" || roster.RunStatus != "running" || outcome.Status != "completed" ||
+			proxy.State != "connected" || len(proxy.Providers) != 1 || proxy.Error == nil {
+			t.Fatalf("unexpected compatibility fixture: %+v %+v %+v %+v", briefing, roster, outcome, proxy)
+		}
+	})
+}

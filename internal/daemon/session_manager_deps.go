@@ -64,6 +64,7 @@ type SessionManagerDeps struct {
 	HostedMCPListThreshold  int
 	RuntimeMCPInventory     session.RuntimeMCPInventory
 	ProviderSecrets         session.ProviderSecretResolver
+	ProviderProxy           session.ProviderProxyRouter
 	ProfileNames            session.ProfileNameResolver
 	ModelCatalog            modelcatalog.Service
 	SoulStore               session.SoulSnapshotStore
@@ -142,6 +143,7 @@ func (d *Daemon) sessionManagerDeps(state *bootState) SessionManagerDeps {
 		HostedMCPListThreshold:  state.cfg.Tools.HostedMCP.ToolListThreshold,
 		RuntimeMCPInventory:     state.runtimeMCPInventory,
 		ProviderSecrets:         sessionProviderVaultDependency(state.providerVault),
+		ProviderProxy:           daemonSessionProviderProxy(state.providerProxy),
 		ProfileNames:            state.profiles,
 		ModelCatalog:            state.modelCatalog,
 		SoulStore:               soulSnapshotStoreDependency(state.registry),

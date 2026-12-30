@@ -125,6 +125,9 @@ type StartOpts struct {
 	ProviderName           string
 	ProviderConfig         *compozyconfig.ProviderConfig
 	ProviderAuthEnv        *authproviders.ProbeEnv
+	ProviderRoute          ProviderRoute
+	ModelOwners            map[string]string
+	ModelFilterProvider    string
 	PermissionEventHandler func(AgentEvent, bool)
 	MCPStartup             *MCPStartupHooks
 	FinalizeStartup        func(context.Context) (string, StartupManifest, error)
@@ -336,6 +339,7 @@ type Caps struct {
 	PermissionModeDegraded        bool
 	SteerCapability               compozyconfig.SteerCapability
 	SupportsHTTPMCP               bool
+	SupportsProviders             bool
 	SupportsLoadSession           bool
 	SupportsCloseSession          bool
 	SupportsForkSession           bool
@@ -358,6 +362,7 @@ func CloneCaps(caps Caps) Caps {
 		PermissionModeDegraded:        caps.PermissionModeDegraded,
 		SteerCapability:               caps.SteerCapability,
 		SupportsHTTPMCP:               caps.SupportsHTTPMCP,
+		SupportsProviders:             caps.SupportsProviders,
 		SupportsLoadSession:           caps.SupportsLoadSession,
 		SupportsCloseSession:          caps.SupportsCloseSession,
 		SupportsForkSession:           caps.SupportsForkSession,

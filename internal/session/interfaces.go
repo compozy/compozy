@@ -152,14 +152,15 @@ func normalizeTurnSource(source TurnSource) TurnSource {
 
 // AgentProcess is the session-owned handle for a running agent process.
 type AgentProcess struct {
-	PID         int
-	AgentName   string
-	Command     string
-	Args        []string
-	Cwd         string
-	SessionID   string
-	StartedAt   time.Time
-	KernelToken string
+	PID             int
+	AgentName       string
+	Command         string
+	Args            []string
+	Cwd             string
+	SessionID       string
+	StartedAt       time.Time
+	KernelToken     string
+	providerRouteID string
 
 	capsMu              sync.RWMutex
 	caps                acp.Caps
@@ -192,6 +193,7 @@ type AgentProcessOptions struct {
 	Caps                     acp.Caps
 	StartedAt                time.Time
 	KernelToken              string
+	ProviderRouteID          string
 	Done                     <-chan struct{}
 	Wait                     func() error
 	Stderr                   func() string
@@ -237,6 +239,7 @@ func NewAgentProcess(opts AgentProcessOptions) *AgentProcess {
 		caps:                acp.CloneCaps(opts.Caps),
 		StartedAt:           opts.StartedAt,
 		KernelToken:         opts.KernelToken,
+		providerRouteID:     strings.TrimSpace(opts.ProviderRouteID),
 		done:                done,
 		waitFn:              waitFn,
 		stderrFn:            stderrFn,
@@ -357,50 +360,6 @@ func (p *AgentProcess) setWaitErrorOverride(err error) {
 	p.waitOverrideMu.Lock()
 	defer p.waitOverrideMu.Unlock()
 	p.waitErrOverride = err
-}
-
-func wrapACPProcess(proc *acp.AgentProcess) *AgentProcess {
-	if proc == nil {
-		return nil
-	}
-
-	return &AgentProcess{
-		PID:                 proc.PID,
-		AgentName:           proc.AgentName,
-		Command:             proc.Command,
-		Args:                append([]string(nil), proc.Args...),
-		Cwd:                 proc.Cwd,
-		SessionID:           proc.SessionID,
-		caps:                proc.CapsSnapshot(),
-		StartedAt:           proc.StartedAt,
-		KernelToken:         proc.KernelToken,
-		done:                proc.Done(),
-		waitFn:              proc.Wait,
-		stderrFn:            proc.Stderr,
-		exitStatusFn:        proc.ExitStatus,
-		healthStateFn:       proc.HealthState,
-		capsSnapshotFn:      proc.CapsSnapshot,
-		capsSnapshotOwned:   true,
-		commandsSnapshotFn:  proc.LatestAdvertisedCommands,
-		pendingPermissionFn: proc.HasPendingPermission,
-		approvePermissionFn: func(ctx context.Context, req acp.ApproveRequest) error {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			return proc.ResolvePermission(req)
-		},
-		requestPermissionFn: func(
-			ctx context.Context,
-			req acp.RequestPermissionRequest,
-		) (acp.RequestPermissionResponse, error) {
-			if err := ctx.Err(); err != nil {
-				return acp.RequestPermissionResponse{}, err
-			}
-			return proc.RequestPermission(ctx, req)
-		},
-		toolHostFn: proc.ToolHost,
-		native:     proc,
-	}
 }
 
 // AgentDriver defines the ACP functionality consumed by the session manager.

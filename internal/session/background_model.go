@@ -74,6 +74,9 @@ func (m *Manager) RunBackgroundModel(
 	if launch.Started != nil {
 		launch.Started(time.Since(started))
 	}
+	if releaseProxy := m.trackActiveProviderProxyTurn(proc); releaseProxy != nil {
+		defer releaseProxy()
+	}
 	events, err := m.driver.Prompt(ctx, proc, acp.PromptRequest{
 		TurnID: turn, RunID: turn, Generation: 1, Model: agent.Model, Message: prompt,
 	})
@@ -119,6 +122,10 @@ func (m *Manager) backgroundStartOpts(
 		return acp.StartOpts{}, err
 	}
 	opts, err = m.prepareProviderForStart(ctx, child, agent, opts)
+	if err != nil {
+		return acp.StartOpts{}, err
+	}
+	opts, err = m.applySessionProviderProxyRoute(ctx, agent.Provider, opts)
 	if err != nil {
 		return acp.StartOpts{}, err
 	}

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 
 	"fmt"
+	"maps"
 
 	"slices"
 	"strings"
@@ -66,6 +67,65 @@ func (s *service) advanceActiveConfig(cfg *compozyconfig.Config, hash string, ge
 	s.activeConfig.config = cloneActiveConfig(cfg)
 	s.activeConfig.hash = hash
 	s.activeConfig.generation = generation
+}
+
+// ProviderProxyBaselineSyncer advances only the active provider_proxy baseline while
+// settings applyMu is already held by RunWithApplyLock.
+type ProviderProxyBaselineSyncer interface {
+	SyncActiveProviderProxy(ctx context.Context, cfg compozyconfig.ProviderProxyConfig) error
+}
+
+type lockedProviderProxyBaselineSyncer struct {
+	service *service
+}
+
+// RunWithApplyLock serializes a direct provider_proxy mutation with Settings applies.
+func (s *service) RunWithApplyLock(
+	ctx context.Context,
+	fn func(context.Context, ProviderProxyBaselineSyncer) error,
+) error {
+	if err := s.applyMu.LockContext(ctx); err != nil {
+		return err
+	}
+	defer s.applyMu.Unlock()
+	return fn(ctx, lockedProviderProxyBaselineSyncer{service: s})
+}
+
+func (l lockedProviderProxyBaselineSyncer) SyncActiveProviderProxy(
+	ctx context.Context,
+	cfg compozyconfig.ProviderProxyConfig,
+) error {
+	s := l.service
+	s.activeConfig.mu.Lock()
+	initialized := s.activeConfig.initialized
+	s.activeConfig.mu.Unlock()
+	if !initialized {
+		return nil
+	}
+	state, err := s.ensureActiveConfigState(ctx)
+	if err != nil {
+		return err
+	}
+	next := state.config
+	if cfg.BaseURL == "" {
+		next.ProviderProxy = compozyconfig.DefaultProviderProxyConfig()
+	} else {
+		next.ProviderProxy = cfg
+		if cfg.Providers == nil {
+			next.ProviderProxy.Providers = map[string]string{}
+		} else {
+			next.ProviderProxy.Providers = maps.Clone(cfg.Providers)
+		}
+	}
+	nextHash, err := hashConfigSnapshot(&next)
+	if err != nil {
+		return err
+	}
+	if nextHash == state.hash {
+		return nil
+	}
+	s.advanceActiveConfig(&next, nextHash, state.generation)
+	return nil
 }
 
 func (s *service) currentDesiredConfigHash() (string, compozyconfig.Config, error) {

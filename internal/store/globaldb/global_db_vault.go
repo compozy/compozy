@@ -14,6 +14,7 @@ import (
 )
 
 var _ vault.Store = (*VaultRepo)(nil)
+var _ vault.ConditionalStore = (*VaultRepo)(nil)
 var _ vault.Store = transactionVaultStore{}
 
 type transactionVaultStore struct {
@@ -216,6 +217,62 @@ func (g *VaultRepo) DeleteVaultSecret(ctx context.Context, ref string) error {
 		"delete vault secret",
 		func(exec globalSQLExecutor) error { return deleteVaultSecretWithExecutor(ctx, exec, normalized) },
 	)
+}
+
+// CompareAndSwapVaultSecret atomically replaces or deletes one secret when stored ciphertext matches expected.
+func (g *VaultRepo) CompareAndSwapVaultSecret(
+	ctx context.Context,
+	ref string,
+	expected *vault.Record,
+	replacement *vault.Record,
+) (bool, error) {
+	if err := g.checkReady(ctx, "compare and swap vault secret"); err != nil {
+		return false, err
+	}
+	normalized := vault.NormalizeRef(ref)
+	if normalized == "" {
+		return false, errors.New("store: vault secret ref is required")
+	}
+	var normalizedReplacement *vault.Record
+	if replacement != nil {
+		next, err := g.normalizeVaultRecord(*replacement)
+		if err != nil {
+			return false, err
+		}
+		if next.Ref != normalized {
+			return false, fmt.Errorf("store: replacement ref %q does not match %q", next.Ref, normalized)
+		}
+		normalizedReplacement = &next
+	}
+	swapped := false
+	if err := store.ExecuteWrite(ctx, g.db, func(txCtx context.Context, tx *store.WriteTx) error {
+		current, err := getVaultSecretWithExecutor(txCtx, tx, normalized)
+		switch {
+		case errors.Is(err, vault.ErrSecretNotFound):
+			if expected != nil {
+				return nil
+			}
+		case err != nil:
+			return err
+		default:
+			if expected == nil || current.EncryptedValue != expected.EncryptedValue {
+				return nil
+			}
+		}
+		if normalizedReplacement == nil {
+			if err := deleteVaultSecretWithExecutor(txCtx, tx, normalized); err != nil &&
+				!errors.Is(err, vault.ErrSecretNotFound) {
+				return err
+			}
+		} else if err := putVaultSecretWithExecutor(txCtx, tx, *normalizedReplacement); err != nil {
+			return err
+		}
+		swapped = true
+		return nil
+	}); err != nil {
+		return false, err
+	}
+	return swapped, nil
 }
 
 func deleteVaultSecretWithExecutor(ctx context.Context, exec globalSQLExecutor, ref string) error {

@@ -48,9 +48,9 @@ func (c *Client) GetProviderModelStatusByProvider(ctx context.Context, params Ge
 }
 
 // GetProviderProxy Read the provider proxy state (experimental) Experimental: pin the exact SDK version.
-func (c *Client) GetProviderProxy(ctx context.Context) (*Status, error) {
+func (c *Client) GetProviderProxy(ctx context.Context) (*ProviderProxyStatus, error) {
 	path := "/api/provider-proxy"
-	var out Status
+	var out ProviderProxyStatus
 	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}

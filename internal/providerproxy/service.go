@@ -2,6 +2,7 @@ package providerproxy
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -12,11 +13,19 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/ctxlock"
 )
 
 const (
 	ClientRef     = "vault:providers/provider-proxy/client-key"
 	ManagementRef = "vault:providers/provider-proxy/management-key"
+
+	defaultRequestTimeout   = 5 * time.Second
+	defaultVerifyTimeout    = time.Minute
+	defaultIdlePollInterval = 5 * time.Minute
+	defaultActivePoll       = 30 * time.Second
+	defaultFailureThreshold = 3
+	defaultMaxResponseBytes = 4 << 20
 )
 
 type ConnectRequest struct {
@@ -38,35 +47,42 @@ type Patch struct {
 }
 
 type Options struct {
-	Config    config.ProviderProxyConfig
-	Providers map[string]config.ProviderConfig
-	Resolve   func(context.Context, string) (string, error)
-	Save      func(context.Context, config.ProviderProxyConfig, map[string]string) error
-	Logger    *slog.Logger
+	Config             config.ProviderProxyConfig
+	Providers          map[string]config.ProviderConfig
+	Resolve            func(context.Context, string) (string, error)
+	Save               func(context.Context, config.ProviderProxyConfig, map[string]string) error
+	WithSaveLock       func(context.Context, func(context.Context) error) error
+	Logger             *slog.Logger
+	Now                func() time.Time
+	RequestTimeout     time.Duration
+	VerifyTimeout      time.Duration
+	IdlePollInterval   time.Duration
+	ActivePollInterval time.Duration
+	FailureThreshold   int
+	MaxResponseBytes   int64
 }
 
 type Service struct {
-	op            sync.Mutex
-	mu            sync.RWMutex
-	opt           Options
-	cfg           config.ProviderProxyConfig
-	client        *client
-	gate          gate
-	info          ServerInfo
-	status        Status
-	verifyMissing bool
-	changes       uint64
-	failures      int
-	subs          map[int]func(string)
-	next          int
-	activity      int
-	wake          chan struct{}
+	op             ctxlock.Mutex
+	mu             sync.RWMutex
+	opt            Options
+	cfg            config.ProviderProxyConfig
+	client         *client
+	gate           gate
+	info           ServerInfo
+	status         Status
+	routeCheckedAt time.Time
+	verifyMissing  bool
+	changes        uint64
+	failures       int
+	subs           map[int]func(string)
+	next           int
+	activity       int
+	wake           chan struct{}
 }
 
 func New(opt Options) *Service {
-	if opt.Logger == nil {
-		opt.Logger = slog.Default()
-	}
+	opt = normalizeOptions(opt)
 	s := &Service{opt: opt, cfg: opt.Config, subs: map[int]func(string){}, wake: make(chan struct{}, 1)}
 	s.status = s.project(nil, nil)
 	if s.cfg.Enabled {
@@ -99,12 +115,18 @@ func (s *Service) resolve(ctx context.Context, cfg config.ProviderProxyConfig) (
 		var err error
 		k.client, err = s.opt.Resolve(ctx, cfg.ClientKeyRef)
 		if err != nil {
+			if ctx.Err() != nil {
+				return credentials{}, ctx.Err()
+			}
 			return credentials{}, ProblemForState(StateClientKeyRefused, "")
 		}
 		if cfg.ManagementKeyRef != "" {
 			k.management, err = s.opt.Resolve(ctx, cfg.ManagementKeyRef)
 			if err != nil {
-				return credentials{}, ProblemForState(StateManagementKeyRefused, "")
+				if ctx.Err() != nil {
+					return credentials{}, ctx.Err()
+				}
+				return k, ProblemForState(StateManagementKeyRefused, "")
 			}
 		}
 	}
@@ -118,40 +140,55 @@ func (s *Service) resolve(ctx context.Context, cfg config.ProviderProxyConfig) (
 }
 
 func (s *Service) Connect(ctx context.Context, r ConnectRequest) (Status, error) {
-	s.op.Lock()
-	defer s.op.Unlock()
 	if s.opt.Save == nil {
 		return Status{}, ProblemForState(ReasonOperatorOnly, "")
 	}
-	cfg := config.DefaultProviderProxyConfig()
-	cfg.Enabled = true
-	cfg.BaseURL = r.BaseURL
-	cfg.ClientKeyRef = ClientRef
-	cfg.Providers = maps.Clone(r.Providers)
-	if _, ok := config.ProviderProxyOrigin(cfg.BaseURL); !ok {
+	candidate := config.DefaultProviderProxyConfig()
+	candidate.Enabled = true
+	candidate.BaseURL = r.BaseURL
+	candidate.ClientKeyRef = ClientRef
+	candidate.Providers = maps.Clone(r.Providers)
+	if _, ok := config.ProviderProxyOrigin(candidate.BaseURL); !ok {
 		return Status{}, ProblemForState(ReasonAddressNotAllowed, "")
 	}
-	if cfg.Validate() != nil {
+	if candidate.Validate() != nil {
 		return Status{}, ProblemForState(ReasonProviderUnsupported, "")
 	}
-	keys, writes, err := s.connectCredentials(ctx, cfg, r)
+	keys, writes, err := s.connectCredentials(ctx, candidate, r)
 	if err != nil {
 		return Status{}, err
 	}
 	if keys.management != "" {
-		cfg.ManagementKeyRef = ManagementRef
+		candidate.ManagementKeyRef = ManagementRef
 	}
-	cl := &client{cfg.BaseURL, keys, &s.gate}
+	cl := s.newClient(candidate.BaseURL, keys)
 	info, err := cl.Check(ctx)
 	if err != nil {
 		return Status{}, err
 	}
-	cfg.Providers = s.discoverRoutes(info, keys.management, r.Providers)
-	if err := s.opt.Save(ctx, cfg, writes); err != nil {
+	if err := s.withSaveLock(ctx, func(saveCtx context.Context) error {
+		if err := s.op.LockContext(saveCtx); err != nil {
+			return err
+		}
+		defer s.op.Unlock()
+		if err := saveCtx.Err(); err != nil {
+			return err
+		}
+		cfg := candidate
+		if s.cfg.Kind != "" || s.cfg.BaseURL != "" {
+			cfg.RecheckAccounts = s.cfg.RecheckAccounts
+			cfg.ResumeSessions = s.cfg.ResumeSessions
+		}
+		cfg.Providers = s.discoverRoutes(info, keys.management, r.Providers)
+		if err := s.opt.Save(saveCtx, cfg, writes); err != nil {
+			return err
+		}
+		s.publish(cfg, cl, info, nil)
+		s.signal()
+		return nil
+	}); err != nil {
 		return Status{}, err
 	}
-	s.publish(cfg, cl, info, nil)
-	s.signal()
 	return s.Status(), nil
 }
 
@@ -208,76 +245,90 @@ func (s *Service) bound(id string) bool {
 }
 
 func (s *Service) Update(ctx context.Context, p Patch) (Status, error) {
-	s.op.Lock()
-	defer s.op.Unlock()
-	cfg := s.cfg
-	if cfg.BaseURL == "" {
-		return Status{}, ProblemForState(ReasonAddressNotAllowed, "")
-	}
-	if p.Enabled != nil {
-		cfg.Enabled = *p.Enabled
-	}
-	if p.RecheckAccounts != nil {
-		cfg.RecheckAccounts = *p.RecheckAccounts
-	}
-	if p.ResumeSessions != nil {
-		cfg.ResumeSessions = *p.ResumeSessions
-	}
-	cfg.Providers = maps.Clone(cfg.Providers)
-	if cfg.Providers == nil {
-		cfg.Providers = map[string]string{}
-	}
-	for id, route := range p.Providers {
-		if s.bound(id) && route == RouteAutomatic {
-			return Status{}, ProblemForState(ReasonProviderUnsupported, "")
-		}
-		cfg.Providers[id] = route
-	}
-	if cfg.Validate() != nil {
-		return Status{}, ProblemForState(ReasonProviderUnsupported, "")
-	}
 	if s.opt.Save == nil {
 		return Status{}, ProblemForState(ReasonOperatorOnly, "")
 	}
-	if err := s.opt.Save(ctx, cfg, nil); err != nil {
+	var enabled bool
+	if err := s.withSaveLock(ctx, func(saveCtx context.Context) error {
+		if err := s.op.LockContext(saveCtx); err != nil {
+			return err
+		}
+		defer s.op.Unlock()
+		cfg, err := s.prepareUpdateConfig(p)
+		if err != nil {
+			return err
+		}
+		if err := saveCtx.Err(); err != nil {
+			return err
+		}
+		if err := s.opt.Save(saveCtx, cfg, nil); err != nil {
+			return err
+		}
+		enabled = cfg.Enabled
+		if !cfg.Enabled {
+			s.publish(cfg, nil, ServerInfo{}, nil)
+			return nil
+		}
+		s.applySavedConfig(cfg)
+		return nil
+	}); err != nil {
 		return Status{}, err
 	}
-	if !cfg.Enabled {
-		s.publish(cfg, nil, ServerInfo{}, nil)
+	if !enabled {
 		return s.Status(), nil
 	}
-	status, err := s.poll(ctx, cfg)
-	if err != nil {
+	if err := s.op.LockContext(ctx); err != nil {
+		return s.Status(), nil
+	}
+	defer s.op.Unlock()
+	status, err := s.poll(ctx, s.cfg)
+	if err != nil && ctx.Err() == nil {
 		s.logPollError(err)
 	}
 	return status, nil
 }
 
 func (s *Service) Disconnect(ctx context.Context) (Status, error) {
-	s.op.Lock()
-	defer s.op.Unlock()
-	cfg := config.DefaultProviderProxyConfig()
 	if s.opt.Save == nil {
 		return Status{}, ProblemForState(ReasonOperatorOnly, "")
 	}
-	if err := s.opt.Save(ctx, cfg, map[string]string{ClientRef: "", ManagementRef: ""}); err != nil {
+	if err := s.withSaveLock(ctx, func(saveCtx context.Context) error {
+		if err := s.op.LockContext(saveCtx); err != nil {
+			return err
+		}
+		defer s.op.Unlock()
+		if err := saveCtx.Err(); err != nil {
+			return err
+		}
+		cfg := config.DefaultProviderProxyConfig()
+		if err := s.opt.Save(saveCtx, cfg, map[string]string{ClientRef: "", ManagementRef: ""}); err != nil {
+			return err
+		}
+		s.publish(cfg, nil, ServerInfo{}, nil)
+		return nil
+	}); err != nil {
 		return Status{}, err
 	}
-	s.publish(cfg, nil, ServerInfo{}, nil)
 	return s.Status(), nil
 }
 
 func (s *Service) Check(ctx context.Context) (Status, error) {
-	s.op.Lock()
+	if err := s.op.LockContext(ctx); err != nil {
+		return Status{}, err
+	}
 	defer s.op.Unlock()
-	s.gate.mu.Lock()
+	if err := s.gate.mu.LockContext(ctx); err != nil {
+		return Status{}, err
+	}
 	clear(s.gate.refused)
 	s.gate.mu.Unlock()
 	return s.poll(ctx, s.cfg)
 }
 
 func (s *Service) Poll(ctx context.Context) (Status, error) {
-	s.op.Lock()
+	if err := s.op.LockContext(ctx); err != nil {
+		return Status{}, err
+	}
 	defer s.op.Unlock()
 	return s.poll(ctx, s.cfg)
 }
@@ -287,38 +338,62 @@ func (s *Service) poll(ctx context.Context, cfg config.ProviderProxyConfig) (Sta
 		return s.Status(), nil
 	}
 	k, err := s.resolve(ctx, cfg)
-	cl := &client{cfg.BaseURL, k, &s.gate}
-	var info ServerInfo
-	if err == nil {
-		info, err = cl.Check(ctx)
+	if err != nil {
+		if ctx.Err() != nil {
+			return s.Status(), ctx.Err()
+		}
+		cl := s.newClient(cfg.BaseURL, k)
+		if isManagementKeyRefused(err) && k.client != "" {
+			owners, modelErr := cl.ModelOwners(ctx)
+			if modelErr != nil {
+				if ctx.Err() != nil {
+					return s.Status(), ctx.Err()
+				}
+				s.publishResult(cfg, cl, ServerInfo{}, modelErr, false)
+				return s.Status(), modelErr
+			}
+			s.publishResult(cfg, cl, ServerInfo{Owners: owners}, err, true)
+			return s.Status(), err
+		}
+		s.publishResult(cfg, cl, ServerInfo{}, err, false)
+		return s.Status(), err
 	}
-	s.publish(cfg, cl, info, err)
+	cl := s.newClient(cfg.BaseURL, k)
+	info, err := cl.Check(ctx)
+	if err != nil && ctx.Err() != nil {
+		return s.Status(), ctx.Err()
+	}
+	clientChecked := err == nil || isManagementKeyRefused(err)
+	if clientChecked && isManagementKeyRefused(err) && len(info.Owners) == 0 {
+		owners, modelErr := cl.ModelOwners(ctx)
+		if modelErr != nil && ctx.Err() != nil {
+			return s.Status(), ctx.Err()
+		}
+		if modelErr == nil {
+			info.Owners = owners
+		}
+	}
+	s.publishResult(cfg, cl, info, err, clientChecked)
 	return s.Status(), err
 }
 
 func (s *Service) publish(cfg config.ProviderProxyConfig, cl *client, info ServerInfo, err error) {
+	clientChecked := cfg.Enabled && cl != nil && cl.keys.client != "" && (err == nil || isManagementKeyRefused(err))
+	s.publishResult(cfg, cl, info, err, clientChecked)
+}
+
+func (s *Service) publishResult(
+	cfg config.ProviderProxyConfig,
+	cl *client,
+	info ServerInfo,
+	err error,
+	clientChecked bool,
+) {
 	s.mu.Lock()
 	before := s.status
-	if cfg.BaseURL != s.cfg.BaseURL || info.Version != "" && info.Version != s.info.Version {
-		s.verifyMissing = false
-	}
-	if cfg.BaseURL != s.cfg.BaseURL || cfg.ManagementKeyRef != s.cfg.ManagementKeyRef ||
-		cfg.ClientKeyRef != s.cfg.ClientKeyRef {
-		s.info = ServerInfo{}
-		s.failures = 0
-	}
-	if s.verifyMissing {
-		info.Recheck = false
-	}
 	oldAccounts := s.info.Accounts
-	s.cfg, s.client = cfg, cl
-	if err == nil {
-		s.info = info
-		s.failures = 0
-	} else {
-		s.failures++
-	}
-	now := time.Now().UTC()
+	now := s.now().UTC()
+	s.applyPublishedStateLocked(cfg, cl, info, err, clientChecked, now)
 	after := s.project(&now, err)
 	for i, p := range after.Providers {
 		if i >= len(before.Providers) || !reflect.DeepEqual(before.Providers[i].Pool, p.Pool) {
@@ -374,7 +449,7 @@ func (s *Service) project(now *time.Time, err error) Status {
 	if cfg.Enabled {
 		v.State = StateConnected
 	}
-	if e, ok := err.(*Problem); ok {
+	if e, ok := errors.AsType[*Problem](err); ok {
 		v.Error = e
 		v.State = stateForProblem(e)
 	}
@@ -414,35 +489,9 @@ func (s *Service) project(now *time.Time, err error) Status {
 	return v
 }
 
-// Apply refreshes routing facts when operator settings change.
-func (s *Service) Apply(ctx context.Context, next *config.Config, connectionChanged bool) {
-	s.op.Lock()
-	defer s.op.Unlock()
-	cfg := s.cfg
-	clone := config.CloneConfig(next)
-	s.opt.Providers = clone.Providers
-	if connectionChanged {
-		cfg = clone.ProviderProxy
+func (s *Service) withSaveLock(ctx context.Context, fn func(context.Context) error) error {
+	if s.opt.WithSaveLock != nil {
+		return s.opt.WithSaveLock(ctx, fn)
 	}
-	if cfg.Enabled {
-		if _, err := s.poll(ctx, cfg); err != nil {
-			s.logPollError(err)
-		}
-	} else {
-		s.publish(cfg, nil, ServerInfo{}, nil)
-	}
-	s.signal()
-}
-
-func (s *Service) Metrics() (map[string]map[AccountState]int, uint64) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	counts := map[string]map[AccountState]int{}
-	for _, a := range s.info.Accounts {
-		if counts[a.Family] == nil {
-			counts[a.Family] = map[AccountState]int{}
-		}
-		counts[a.Family][a.State]++
-	}
-	return counts, s.changes
+	return fn(ctx)
 }

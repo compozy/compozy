@@ -121,9 +121,9 @@ func (c *Client) UpdateProviderAdapter(ctx context.Context, params UpdateProvide
 }
 
 // UpdateProviderProxy Change the provider proxy settings (experimental) Experimental: pin the exact SDK version.
-func (c *Client) UpdateProviderProxy(ctx context.Context, body Patch) (*Status, error) {
+func (c *Client) UpdateProviderProxy(ctx context.Context, body ProviderProxyPatch) (*ProviderProxyStatus, error) {
 	path := "/api/provider-proxy"
-	var out Status
+	var out ProviderProxyStatus
 	if err := c.doContent(ctx, "PATCH", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
 	}

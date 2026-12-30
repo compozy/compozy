@@ -7,13 +7,6 @@ import (
 	"time"
 )
 
-// DismissRequest is a daemon API value.
-type DismissRequest struct {
-	Protocol     string `json:"protocol"`
-	ControllerID string `json:"controller_computer_id"`
-	SessionID    string `json:"session_id,omitempty"`
-}
-
 // Disposition is a daemon API value.
 type Disposition string
 
@@ -444,4 +437,10 @@ type ExtensionDeclaredProfilePayload struct {
 	CreatedByExtension     bool                           `json:"created_by_extension"`
 	NeedsSetup             bool                           `json:"needs_setup"`
 	CredentialRequirements []ProfileCredentialRequirement `json:"credential_requirements,omitempty"`
+}
+
+// ExtensionDependencyConsent is a daemon API value.
+type ExtensionDependencyConsent struct {
+	ExpectedDigest  string `json:"expected_digest,omitempty"`
+	AllowUnverified bool   `json:"allow_unverified,omitzero"`
 }

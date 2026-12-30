@@ -73,9 +73,9 @@ func (c *Client) DisableSkill(ctx context.Context, params DisableSkillParams) (*
 }
 
 // DisconnectProviderProxy Delete the provider proxy connection (experimental) Experimental: pin the exact SDK version.
-func (c *Client) DisconnectProviderProxy(ctx context.Context) (*Status, error) {
+func (c *Client) DisconnectProviderProxy(ctx context.Context) (*ProviderProxyStatus, error) {
 	path := "/api/provider-proxy"
-	var out Status
+	var out ProviderProxyStatus
 	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}

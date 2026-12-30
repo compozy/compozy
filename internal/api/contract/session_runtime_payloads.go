@@ -203,9 +203,10 @@ type SessionRuntimePayload struct {
 	// Requested preserves binding intent when the provider reports a different effective value.
 	Requested *PromptRuntimeSelectionPayload `json:"requested,omitempty"`
 	// LastKnown preserves the recorded runtime identity independently of the current ACP binding.
-	LastKnown    *RuntimeSelectionPayload `json:"last_known,omitempty"`
-	ACPSessionID string                   `json:"acp_session_id,omitempty"`
-	ACPCaps      *ACPCapsPayload          `json:"acp_caps,omitempty"`
+	LastKnown     *RuntimeSelectionPayload `json:"last_known,omitempty"`
+	ACPSessionID  string                   `json:"acp_session_id,omitempty"`
+	ProviderRoute string                   `json:"provider_route,omitempty"`
+	ACPCaps       *ACPCapsPayload          `json:"acp_caps,omitempty"`
 }
 
 // SessionRuntimeRecoveryPayload reports bounded automatic recovery progress.

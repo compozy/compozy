@@ -130,15 +130,6 @@ type Confirmation struct {
 	Confirm string `json:"confirm"`
 }
 
-// ConnectRequest is a daemon API value.
-type ConnectRequest struct {
-	BaseURL       string            `json:"base_url"`
-	ClientKey     string            `json:"client_key,omitempty"`
-	ManagementKey string            `json:"management_key,omitempty"`
-	KeysFromVault bool              `json:"keys_from_vault,omitempty"`
-	Providers     map[string]string `json:"providers,omitempty"`
-}
-
 // ContextKey is a daemon API value.
 type ContextKey string
 
@@ -441,4 +432,17 @@ type CredentialApproverResponse struct {
 // CredentialApproversResponse is a daemon API value.
 type CredentialApproversResponse struct {
 	Approvers []CredentialApprover `json:"approvers"`
+}
+
+// CredentialBinding is a daemon API value.
+type CredentialBinding struct {
+	Ref    string `json:"ref"`
+	Env    string `json:"env,omitempty"`
+	Stdin  bool   `json:"stdin,omitzero"`
+	Prompt bool   `json:"prompt,omitzero"`
+}
+
+// CredentialChallengeRequest is a daemon API value.
+type CredentialChallengeRequest struct {
+	Kind string `json:"kind"`
 }
