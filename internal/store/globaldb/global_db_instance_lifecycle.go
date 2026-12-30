@@ -237,6 +237,9 @@ func checkDailyBudgetResume(
 		return fmt.Errorf("%w: instance daily budget ledger recovery is incomplete", agentinstance.ErrPaused)
 	}
 	uncertain, err := countUncertainBudgetDay(ctx, q, row.ID, now)
+	if err == nil && !uncertain {
+		uncertain, err = uncertainMonthlySpend(ctx, q, row.ProfileID, row.ID, now)
+	}
 	if err != nil {
 		return err
 	}

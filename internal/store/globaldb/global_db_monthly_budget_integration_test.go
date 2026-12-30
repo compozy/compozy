@@ -14,6 +14,89 @@ import (
 )
 
 func TestMonthlyAdmissionIntegration(t *testing.T) {
+	for _, tc := range []struct {
+		name                           string
+		shared, peer, foreign, blocked bool
+	}{
+		{name: "Should wait for earlier uncertain spend on the same agent", blocked: true},
+		{name: "Should ignore peer history with an individual limit", peer: true},
+		{name: "Should wait for uncertain spend from a peer that shares the limit", peer: true, shared: true, blocked: true},
+		{name: "Should isolate shared limits by profile", peer: true, shared: true, foreign: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			path := t.TempDir() + "/" + GlobalDatabaseName
+			copyCurrentSchemaGlobalDBSeed(t, path)
+			now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.Local)
+			db, err := OpenGlobalDB(ctx, path, WithClock(func() time.Time { return now }))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := db.Close(context.WithoutCancel(ctx)); err != nil {
+					t.Error(err)
+				}
+			})
+			setupDailyBudgetBellFixture(t, db, now)
+			const id = "receipt-bell"
+			profile := store.DefaultProfileID
+			if err := db.Instances().SetDailyBudgetLimits(ctx, id, agentinstance.DailyBudgetLimits{}); err != nil {
+				t.Fatal(err)
+			}
+			limits := agentinstance.MonthlyBudgetLimits{Tokens: 100}
+			scope := id
+			if tc.shared {
+				scope = agentinstance.GlobalBudgetScope
+				err = db.SetGlobalMonthlyBudget(ctx, limits)
+			} else {
+				err = db.Instances().SetMonthlyBudget(ctx, profile, id, limits)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			owner := id
+			if tc.peer {
+				owner = monthlyHistoryPeer(t, db, now, tc.foreign)
+			}
+			const missingOwner = `INSERT INTO agent_instance_daily_budget_uncertain_days
+ (instance_id, day, source_session_id, recorded_at) VALUES (?, ?, 'missing-parent', ?)`
+			if _, err := db.DB().
+				ExecContext(ctx, missingOwner, owner, store.LocalDay(now), store.FormatTimestamp(now)); err != nil {
+				t.Fatal(err)
+			}
+			admit := func(want bool) {
+				t.Helper()
+				allowed, trip, err := db.AdmitDailyBudgetTurn(ctx, "receipt-bell-main")
+				if err != nil || allowed != want || trip != nil {
+					t.Fatalf("admission on %v=%v trip=%v err=%v", now, allowed, trip, err)
+				}
+			}
+			if tc.peer {
+				admit(!tc.blocked)
+			}
+			now = now.AddDate(0, 0, 1)
+			admit(!tc.blocked)
+			const pause = `INSERT INTO monthly_budget_state(profile_id,scope,month,paused_at) VALUES(?,?,?,?)`
+			if _, err := db.DB().
+				ExecContext(ctx, pause, profile, scope, agentinstance.BudgetMonth(now), now.UnixMicro()); err != nil {
+				t.Fatal(err)
+			}
+			err = db.Instances().ResumeMonthlyBudget(ctx, profile, scope)
+			if tc.blocked && !errors.Is(err, agentinstance.ErrBudgetHistoryUncertain) || !tc.blocked && err != nil {
+				t.Fatalf("resume=%v", err)
+			}
+			now = now.AddDate(0, 1, 0)
+			if tc.blocked {
+				admit(false)
+				if err := db.Instances().ResumeMonthlyBudget(ctx, profile, scope); err != nil {
+					t.Fatal(err)
+				}
+			}
+			admit(true)
+		})
+	}
+
 	t.Run("Should reject monthly limits on uncertain history", func(t *testing.T) {
 		ctx := t.Context()
 		path := t.TempDir() + "/" + GlobalDatabaseName
@@ -90,10 +173,12 @@ func TestMonthlyAdmissionIntegration(t *testing.T) {
 				t.Fatal(err)
 			}
 			publish := func() {
-				if err := db.SetGlobalMonthlyBudget(
-					ctx,
-					agentinstance.MonthlyBudgetLimits{Tokens: global},
-				); err != nil {
+				limits := agentinstance.MonthlyBudgetLimits{Tokens: global}
+				if global > 0 {
+					// Unpriced receipts count against tokens but cannot exhaust the monthly USD limit.
+					limits.USD = 1
+				}
+				if err := db.SetGlobalMonthlyBudget(ctx, limits); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -229,6 +314,32 @@ func TestMonthlyAdmissionIntegration(t *testing.T) {
 				t.Fatalf("monthly notices after limit changes = %d, error %v", notices, err)
 			}
 			if scope == agentinstance.GlobalBudgetScope {
+				if err := db.Instances().ResumeMonthlyBudget(ctx, profile, id); err != nil {
+					t.Fatal(err)
+				}
+				setLimit(200)
+				admit(true)
+				if shared, err := db.Instances().MonthlyBudget(ctx, profile, scope); err != nil || !shared.Paused {
+					t.Fatalf("global pause after raising the limit = %+v, error %v", shared, err)
+				}
+				if localStatus, err := db.Instances().
+					MonthlyBudget(ctx, profile, id); err != nil ||
+					!localStatus.Resumed {
+					t.Fatalf("individual exception after raising the limit = %+v, error %v", localStatus, err)
+				}
+				setLimit(120)
+				admit(false)
+				if err := db.Instances().ResumeMonthlyBudget(ctx, profile, id); err != nil {
+					t.Fatal(err)
+				}
+				global = 0
+				publish()
+				admit(true)
+				if shared, err := db.Instances().MonthlyBudget(ctx, profile, scope); err != nil || !shared.Paused {
+					t.Fatalf("global pause after disabling the limit = %+v, error %v", shared, err)
+				}
+				setLimit(120)
+				admit(false)
 				global = 0
 				publish()
 				admit(false)
@@ -294,4 +405,23 @@ func TestMonthlyAdmissionIntegration(t *testing.T) {
 			}
 		})
 	}
+}
+
+func monthlyHistoryPeer(t *testing.T, db *GlobalDB, now time.Time, foreign bool) string {
+	t.Helper()
+	ctx := t.Context()
+	profile := store.DefaultProfileID
+	if foreign {
+		profile = "00000000000000000000000001"
+		if _, err := db.DB().ExecContext(ctx, `INSERT INTO profiles (id,name,color,icon,state,created_at)
+ VALUES (?, 'other-budget-profile', '#E8572A', 'circle', 'active', ?)`, profile, store.FormatTimestamp(now)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	peer, _, err := db.Instances().
+		AdmitCreate(ctx, agentinstance.Instance{ProfileID: profile, AgentName: "peer", CreatedByKind: "human", PermissionCeiling: "{}"}, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return peer.ID
 }

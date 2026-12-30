@@ -40,12 +40,23 @@ SELECT CAST(EXISTS(SELECT 1 FROM agent_instances i WHERE i.id=? AND
 (i.monthly_limit_tokens>0 OR CAST(i.monthly_limit_usd AS REAL)>0 OR EXISTS(SELECT 1 FROM app_metadata WHERE key='always_on.monthly_limits'))) AS INTEGER);
 
 -- name: ClearGlobalMonthlyResumes :exec
-UPDATE monthly_budget_state SET global_resumed_at=NULL,
- paused_at=CASE WHEN scope='global' AND resumed_at IS NOT NULL THEN NULL ELSE paused_at END,
- resumed_at=CASE WHEN scope='global' THEN NULL ELSE resumed_at END
-WHERE month=? AND (scope='global' OR global_resumed_at IS NOT NULL);
+UPDATE monthly_budget_state SET paused_at=NULL, resumed_at=NULL
+WHERE month=? AND scope='global' AND resumed_at IS NOT NULL;
+
+-- name: ClearMonthlyAgentExceptions :exec
+UPDATE monthly_budget_state SET global_resumed_at=NULL
+WHERE month=? AND global_resumed_at IS NOT NULL;
 
 -- name: CountUncertainMonthlyHistory :one
 SELECT count(*) FROM agent_instance_daily_budget_uncertain_days
 WHERE day>=sqlc.arg(start_day) AND day<sqlc.arg(end_day)
  AND (CAST(sqlc.arg(target) AS TEXT)='' OR instance_id=sqlc.arg(target));
+
+-- name: HasUncertainMonthlySpend :one
+SELECT CAST(EXISTS (
+  SELECT 1 FROM agent_instance_daily_budget_uncertain_days d
+  JOIN agent_instances i ON i.id=d.instance_id
+  WHERE i.profile_id=sqlc.arg(profile_id) AND d.day>=sqlc.arg(start_day) AND d.day<sqlc.arg(end_day)
+    AND (EXISTS (SELECT 1 FROM app_metadata WHERE key='always_on.monthly_limits')
+      OR (i.id=sqlc.arg(target) AND (i.monthly_limit_tokens>0 OR CAST(i.monthly_limit_usd AS REAL)>0)))
+) AS INTEGER);

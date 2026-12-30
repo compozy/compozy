@@ -18,9 +18,10 @@ const actionReviewProbeID = "runtime.action_review"
 
 // InstanceDiagnostics resolves the live account and memory scope without starting a turn.
 type InstanceDiagnostics struct {
-	ReviewerLevel func(context.Context, string) (string, error)
-	ReviewerReady func(context.Context, agentinstance.Instance) bool
-	MemoryKey     func(context.Context, agentinstance.Instance) (agentmemory.Key, error)
+	MonthlyBudgetPending func() bool
+	ReviewerLevel        func(context.Context, string) (string, error)
+	ReviewerReady        func(context.Context, agentinstance.Instance) bool
+	MemoryKey            func(context.Context, agentinstance.Instance) (agentmemory.Key, error)
 }
 
 func (h *BaseHandlers) registerInstanceDoctorProbes(registry *doctor.Registry, operator bool) error {
@@ -77,7 +78,28 @@ func (h *BaseHandlers) registerInstanceDoctorProbes(registry *doctor.Registry, o
 			return err
 		}
 	}
-	return nil
+	return registry.Register(monthlyBudgetProbe(operator, api.Diagnostics.MonthlyBudgetPending))
+}
+
+func monthlyBudgetProbe(operator bool, pending func() bool) *doctor.ProbeFunc {
+	const id = "runtime.monthly_budget"
+	return &doctor.ProbeFunc{
+		ProbeID: id, ProbeCategory: contract.CategoryDaemon,
+		RunFunc: func(context.Context, *doctor.ProbeEnv) ([]contract.DiagnosticItem, error) {
+			if !operator || pending == nil || !pending() {
+				return nil, nil
+			}
+			return []contract.DiagnosticItem{diagnostics.NewItem(diagnostics.ItemSpec{
+				ID:            id,
+				Category:      contract.CategoryDaemon,
+				Code:          contract.CodeDaemonHealthUnavailable,
+				Severity:      contract.SeverityWarn,
+				DataFreshness: contract.FreshnessLive,
+				Title:         "Shared monthly limit pending",
+				Message:       "Usage history is incomplete. The daemon kept the previous limits and will try again next month.",
+			})}, nil
+		},
+	}
 }
 
 func instanceDoctorItem(

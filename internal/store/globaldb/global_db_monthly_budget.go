@@ -148,6 +148,13 @@ func (r *InstanceRepo) ResumeMonthlyBudget(ctx context.Context, profile, scope s
 		if !pause.Valid && !global.Valid {
 			return nil
 		}
+		uncertain, err := uncertainMonthlySpend(ctx, q, profile, scope, now)
+		if err != nil {
+			return err
+		}
+		if uncertain {
+			return agentinstance.ErrBudgetHistoryUncertain
+		}
 		// Record the resume in the month of the pause. A raised limit clears
 		// the pause timestamp so the next crossing can stop work again.
 		pausedThisMonth := row.PausedAt.Valid

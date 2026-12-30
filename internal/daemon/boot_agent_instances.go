@@ -37,7 +37,7 @@ func (d *Daemon) bootAgentInstances(ctx context.Context, state *bootState) error
 	if !ok {
 		return errors.New("daemon: instance repositories unavailable")
 	}
-	if err := configureInstanceLimits(ctx, state, provider); err != nil {
+	if err := provider.SetUnattendedTurnLimit(state.cfg.Agents.AlwaysOn.UnattendedTurnLimit); err != nil {
 		return err
 	}
 	repo := provider.Instances()
@@ -52,6 +52,7 @@ func (d *Daemon) bootAgentInstances(ctx context.Context, state *bootState) error
 	manager.SetInstancePauseHandler(service.AfterPause)
 	state.agentInstances = &core.AgentInstanceAPI{
 		Diagnostics: core.InstanceDiagnostics{
+			MonthlyBudgetPending: func() bool { return state.pendingMonthlyBudget.Load() != nil },
 			ReviewerLevel: func(ctx context.Context, id string) (string, error) {
 				info, err := manager.StoredStatusWithoutInstance(ctx, id)
 				if err != nil {
@@ -99,24 +100,6 @@ func (d *Daemon) bootAgentInstances(ctx context.Context, state *bootState) error
 	// Interrupted skill installs are recovered from disk before any API route serves.
 	reconcileSkillInstalls(ctx, state, definitions)
 	state.deps.AgentInstances = state.agentInstances
-	return nil
-}
-
-func configureInstanceLimits(ctx context.Context, state *bootState, provider instanceRepositoryProvider) error {
-	if err := provider.SetUnattendedTurnLimit(state.cfg.Agents.AlwaysOn.UnattendedTurnLimit); err != nil {
-		return err
-	}
-	if global, ok := state.registry.(interface {
-		SetGlobalMonthlyBudget(context.Context, agentinstance.MonthlyBudgetLimits) error
-	}); ok {
-		cfg := state.currentConfig().Agents.AlwaysOn
-		if err := global.SetGlobalMonthlyBudget(
-			ctx,
-			agentinstance.MonthlyBudgetLimits{Tokens: cfg.MonthlyTokenLimit, USD: cfg.MonthlyUSDLimit},
-		); err != nil {
-			return err
-		}
-	}
 	return nil
 }
 

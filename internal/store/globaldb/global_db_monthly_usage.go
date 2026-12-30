@@ -17,7 +17,16 @@ import (
 
 const monthlyConfigKey = "always_on.monthly_limits"
 
-// Every dispatch transaction reads this projection. The daemon refreshes it before receipt recovery.
+// SharedMonthlyLimitEnabled reports whether boot recovery already includes all owners.
+func (r *InstanceRepo) SharedMonthlyLimitEnabled(ctx context.Context) (bool, error) {
+	if err := r.checkReady(ctx, "read shared monthly limits"); err != nil {
+		return false, err
+	}
+	limits, err := globalMonthlyLimits(ctx, r.readQueries)
+	return limits.Enabled(), err
+}
+
+// Every dispatch transaction reads this projection. The daemon refreshes it after receipt recovery.
 func (g *GlobalDB) SetGlobalMonthlyBudget(ctx context.Context, limits agentinstance.MonthlyBudgetLimits) error {
 	if err := limits.Validate(); err != nil {
 		return err
@@ -34,12 +43,7 @@ func (g *GlobalDB) SetGlobalMonthlyBudget(ctx context.Context, limits agentinsta
 			}
 			at := g.now()
 			if old != limits {
-				if limits.Enabled() {
-					if err := checkMonthlyHistory(ctx, q, "", at); err != nil {
-						return err
-					}
-				}
-				if err := q.ClearGlobalMonthlyResumes(ctx, agentinstance.BudgetMonth(at)); err != nil {
+				if err := resetMonthlyOverrides(ctx, q, at, old, limits); err != nil {
 					return err
 				}
 			}
@@ -82,6 +86,28 @@ func (g *GlobalDB) SetGlobalMonthlyBudget(ctx context.Context, limits agentinsta
 			return nil
 		},
 	)
+}
+
+func resetMonthlyOverrides(
+	ctx context.Context, q *sqlcgen.Queries, at time.Time, old, limits agentinstance.MonthlyBudgetLimits,
+) error {
+	if limits.Enabled() {
+		if err := checkMonthlyHistory(ctx, q, "", at); err != nil {
+			return err
+		}
+	}
+	month := agentinstance.BudgetMonth(at)
+	if err := q.ClearGlobalMonthlyResumes(ctx, month); err != nil {
+		return err
+	}
+	// A higher limit preserves individual exceptions to an outstanding global pause.
+	// A new or lower cap in either dimension requires a new operator decision.
+	tighterTokens := limits.Tokens > 0 && (old.Tokens == 0 || limits.Tokens < old.Tokens)
+	tighterUSD := limits.USD > 0 && (old.USD == 0 || limits.USD < old.USD)
+	if tighterTokens || tighterUSD {
+		return q.ClearMonthlyAgentExceptions(ctx, month)
+	}
+	return nil
 }
 
 func globalMonthlyLimits(ctx context.Context, q *sqlcgen.Queries) (agentinstance.MonthlyBudgetLimits, error) {
@@ -188,4 +214,17 @@ func checkMonthlyHistory(ctx context.Context, q *sqlcgen.Queries, id string, at 
 		return agentinstance.ErrBudgetHistoryUncertain
 	}
 	return nil
+}
+
+// Missing ownership affects every agent that shares the total. Missing prices do not.
+func uncertainMonthlySpend(ctx context.Context, q *sqlcgen.Queries, profile, scope string, at time.Time) (bool, error) {
+	local := at.In(time.Local)
+	first := time.Date(local.Year(), local.Month(), 1, 0, 0, 0, 0, time.Local)
+	uncertain, err := q.HasUncertainMonthlySpend(ctx, sqlcgen.HasUncertainMonthlySpendParams{
+		ProfileID: profile,
+		Target:    scope,
+		StartDay:  first.Format(time.DateOnly),
+		EndDay:    first.AddDate(0, 1, 0).Format(time.DateOnly),
+	})
+	return uncertain != 0, err
 }

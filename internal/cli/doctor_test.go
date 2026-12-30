@@ -370,6 +370,18 @@ func TestDoctorCheckpointLanguage(t *testing.T) {
 }
 
 func TestDoctorAlwaysOnLanguage(t *testing.T) {
+	t.Run("Should translate the pending shared limit without an agent name", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		title, message := humanDoctorText(&contract.DiagnosticItem{
+			ID:      "runtime.monthly_budget",
+			Title:   "Shared monthly limit pending",
+			Message: "Usage history is incomplete. The daemon kept the previous limits and will try again next month.",
+		})
+		if title != "Limite mensal compartilhado pendente" ||
+			!strings.Contains(message, "O histórico de uso está incompleto") {
+			t.Fatalf("doctor=%q %q", title, message)
+		}
+	})
 	for _, tc := range []struct{ id, title, message, translatedTitle, translatedMessage string }{
 		{"runtime.action_review", "No action reviewer model", "Check roles.action_review and the provider for this agent.",
 			"Sem modelo para revisar ações", "Verifique roles.action_review"},

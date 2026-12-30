@@ -10897,6 +10897,52 @@ func (s doctorOperationStore) List(
 
 func TestDoctorAlwaysOn(t *testing.T) {
 	t.Parallel()
+	t.Run("Should report pending shared limits only to the operator until recovery", func(t *testing.T) {
+		t.Parallel()
+		fixture := newHandlerFixture(
+			t,
+			&testutil.StubSessionManager{},
+			okStatusObserver(),
+			testutil.StubWorkspaceService{},
+		)
+		pending := true
+		fixture.Handlers.AgentInstances = &core.AgentInstanceAPI{
+			Store:       &doctorInstanceStore{},
+			Diagnostics: core.InstanceDiagnostics{MonthlyBudgetPending: func() bool { return pending }},
+		}
+		report := func(scoped bool) []contract.DiagnosticItem {
+			t.Helper()
+			req := httptest.NewRequestWithContext(
+				t.Context(),
+				http.MethodGet,
+				"/doctor?only=runtime.monthly_budget&quiet=true",
+				http.NoBody,
+			)
+			if scoped {
+				req.Header.Set(agentidentity.HeaderShellSession, "caller")
+			}
+			res := httptest.NewRecorder()
+			fixture.Engine.ServeHTTP(res, req)
+			if res.Code != http.StatusOK {
+				t.Fatal(res.Body.String())
+			}
+			var payload contract.DoctorPayload
+			decodeJSON(t, res.Body.Bytes(), &payload)
+			return payload.Items
+		}
+		if got := report(true); len(got) != 0 {
+			t.Fatalf("scoped warnings=%+v", got)
+		}
+		got := report(false)
+		if len(got) != 1 || got[0].ID != "runtime.monthly_budget" ||
+			got[0].Severity != contract.SeverityWarn {
+			t.Fatalf("operator warnings=%+v", got)
+		}
+		pending = false
+		if got := report(false); len(got) != 0 {
+			t.Fatalf("warnings after recovery=%+v", got)
+		}
+	})
 	t.Run(
 		"Should check only Auto-review and preserve other warnings after an instance error",
 		testInstanceDoctorIsolation,

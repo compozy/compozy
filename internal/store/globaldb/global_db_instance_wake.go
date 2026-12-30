@@ -91,6 +91,10 @@ func (r *InstanceRepo) Admit(ctx context.Context, req heartbeat.AdmitRequest) (b
 			if ok, err := monthlyAdmission(ctx, q, owner.ProfileID, owner.ID, req.Now); err != nil || !ok {
 				return err
 			}
+			uncertain, err := uncertainMonthlySpend(ctx, q, owner.ProfileID, owner.ID, req.Now)
+			if err != nil || uncertain {
+				return err
+			}
 			valid, err := validateInstanceEventBatch(ctx, q, req)
 			if err != nil || !valid {
 				return err
