@@ -5353,3 +5353,129 @@ func TestProviderUsageProxyResolverAndTools(t *testing.T) {
 		t.Fatalf("ReadAgyModels() = %d %s, want 200 with gemini-2.5-pro", agyResp.StatusCode, agyResp.Body)
 	}
 }
+
+func TestProviderUsageProxyStatusErrorCodes(t *testing.T) {
+	t.Parallel()
+	upstream := proxytest.New(t)
+	home := testHomePaths(t)
+	cfg := testConfig(t, home)
+	cfg.ProviderUsage = compozyconfig.DefaultProviderUsageConfig()
+	cfg.ProviderProxy.Enabled = true
+	cfg.ProviderProxy.BaseURL = upstream.URL
+	cfg.ProviderProxy.ClientKeyRef = providerproxy.ClientRef
+	cfg.ProviderProxy.Providers = map[string]string{"codex": providerproxy.RouteAutomatic}
+
+	proxy := providerproxy.New(providerproxy.Options{
+		Config:    cfg.ProviderProxy,
+		Providers: cfg.Providers,
+		Resolve: func(_ context.Context, ref string) (string, error) {
+			if ref == providerproxy.ClientRef {
+				return upstream.ClientKey, nil
+			}
+			return "", nil
+		},
+		Save: func(context.Context, compozyconfig.ProviderProxyConfig, map[string]string) error { return nil },
+	})
+	registry := providerUsageCollectors(time.Now, proxy, cfg.ProviderUsage.RefreshInterval)
+	resolver := &providerUsageResolver{cfg: cfg, home: home, collectors: registry, proxy: proxy}
+	manager := providerusage.NewService(providerusage.Options{
+		Resolver:        resolver,
+		Collectors:      registry,
+		RefreshInterval: cfg.ProviderUsage.RefreshInterval,
+	})
+	t.Cleanup(func() {
+		if err := manager.Shutdown(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+
+	native := &daemonNativeTools{deps: &daemonNativeToolsDeps{
+		Config:        cfg,
+		ProviderUsage: manager,
+		ProviderProxy: proxy,
+	}}
+	bindings := native.providerUsageToolBindings()
+	readCodex := func(t *testing.T) contract.ProviderUsageTarget {
+		t.Helper()
+		if _, err := bindings[toolspkg.ToolIDProviderUsageRefresh].call(
+			t.Context(),
+			toolspkg.Scope{ProfileID: store.DefaultProfileID},
+			toolspkg.CallRequest{
+				ToolID: toolspkg.ToolIDProviderUsageRefresh,
+				Input:  json.RawMessage(`{"provider_ids":["codex"]}`),
+			},
+		); err != nil {
+			t.Fatalf("provider_usage_refresh error = %v", err)
+		}
+		out, err := bindings[toolspkg.ToolIDProviderUsageList].call(
+			t.Context(),
+			toolspkg.Scope{ProfileID: store.DefaultProfileID},
+			toolspkg.CallRequest{
+				ToolID: toolspkg.ToolIDProviderUsageList,
+				Input:  json.RawMessage(`{"provider_id":"codex"}`),
+			},
+		)
+		if err != nil {
+			t.Fatalf("provider_usage_list error = %v", err)
+		}
+		for _, forbidden := range []string{upstream.URL, upstream.ClientKey, upstream.ManagementKey} {
+			if bytes.Contains(out.Structured, []byte(forbidden)) {
+				t.Fatalf("provider_usage_list leaked %q: %s", forbidden, out.Structured)
+			}
+		}
+		var env contract.ProviderUsageEnvelope
+		if err := json.Unmarshal(out.Structured, &env); err != nil {
+			t.Fatal(err)
+		}
+		if len(env.Targets) != 1 || env.Targets[0].Error == nil {
+			t.Fatalf("unexpected codex target: %+v", env.Targets)
+		}
+		return env.Targets[0]
+	}
+
+	// Checking takes priority over missing management key.
+	checkingTarget := readCodex(t)
+	if checkingTarget.Status != string(providerusage.StatusError) ||
+		checkingTarget.Error.Code != string(providerusage.ErrorCodeProviderProxyChecking) ||
+		checkingTarget.Error.Action != string(providerusage.ActionRetry) {
+		t.Fatalf("checking target = %+v, want error/provider_proxy_checking/retry", checkingTarget)
+	}
+
+	// Connected without management key reports provider_proxy_management_key_missing with configure action.
+	if _, err := proxy.Poll(t.Context()); err != nil {
+		t.Fatalf("proxy.Poll(connected without management key) error = %v", err)
+	}
+	missingKeyTarget := readCodex(t)
+	if missingKeyTarget.Status != string(providerusage.StatusError) ||
+		missingKeyTarget.Error.Code != string(providerusage.ErrorCodeProviderProxyManagementKeyMissing) ||
+		missingKeyTarget.Error.Action != string(providerusage.ActionConfigure) {
+		t.Fatalf(
+			"missing key target = %+v, want error/provider_proxy_management_key_missing/configure",
+			missingKeyTarget,
+		)
+	}
+
+	// Client key refusal takes priority over missing management key.
+	upstream.Set("/v1/models", proxytest.Response{Status: http.StatusUnauthorized})
+	if _, err := proxy.Poll(t.Context()); err == nil {
+		t.Fatal("proxy.Poll(401) succeeded, want client_key_refused error")
+	}
+	refusedTarget := readCodex(t)
+	if refusedTarget.Status != string(providerusage.StatusError) ||
+		refusedTarget.Error.Code != string(providerusage.ErrorCodeProviderProxyClientKeyRefused) ||
+		refusedTarget.Error.Action != string(providerusage.ActionConfigure) {
+		t.Fatalf("refused target = %+v, want error/provider_proxy_client_key_refused/configure", refusedTarget)
+	}
+
+	// Unreachable takes priority over missing management key and does not leak upstream.URL.
+	upstream.Close()
+	if _, err := proxy.Poll(t.Context()); err == nil {
+		t.Fatal("proxy.Poll(after close) succeeded, want unreachable error")
+	}
+	unreachableTarget := readCodex(t)
+	if unreachableTarget.Status != string(providerusage.StatusError) ||
+		unreachableTarget.Error.Code != string(providerusage.ErrorCodeProviderProxyUnreachable) ||
+		unreachableTarget.Error.Action != string(providerusage.ActionRetry) {
+		t.Fatalf("unreachable target = %+v, want error/provider_proxy_unreachable/retry", unreachableTarget)
+	}
+}

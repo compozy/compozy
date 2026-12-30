@@ -106,6 +106,14 @@ const (
 	ErrorCodeNoPlan                  ErrorCode = "no_plan"
 	ErrorCodeAuthStoreUnsupported    ErrorCode = "auth_store_unsupported"
 	ErrorCodeDisabled                ErrorCode = "disabled"
+
+	ErrorCodeProviderProxyChecking             ErrorCode = "provider_proxy_checking"
+	ErrorCodeProviderProxyUnreachable          ErrorCode = "provider_proxy_unreachable"
+	ErrorCodeProviderProxyManagementKeyMissing ErrorCode = "provider_proxy_management_key_missing"
+	ErrorCodeProviderProxyClientKeyRefused     ErrorCode = "provider_proxy_client_key_refused"
+	ErrorCodeProviderProxyManagementKeyRefused ErrorCode = "provider_proxy_management_key_refused"
+	ErrorCodeProviderProxyUpdateRequired       ErrorCode = "provider_proxy_update_required"
+	ErrorCodeProviderProxyAddressNotAllowed    ErrorCode = "provider_proxy_address_not_allowed"
 )
 
 const (

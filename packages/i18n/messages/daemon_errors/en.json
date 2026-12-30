@@ -1,5 +1,7 @@
 {
     "daemon_errors_provider_proxy_status": "Check the provider proxy state.",
+    "daemon_errors_provider_proxy_checking": "Checking the provider proxy.",
+    "daemon_errors_provider_proxy_management_key_missing": "Add the management key to read account usage.",
     "daemon_errors_provider_proxy_client_key_refused": "The provider proxy refused the client key.",
     "daemon_errors_provider_proxy_management_key_refused": "The provider proxy refused the management key. CompozyOS will not try again until you change it.",
     "daemon_errors_provider_proxy_update_required": "This CLIProxyAPI version has no v8 management API.",
