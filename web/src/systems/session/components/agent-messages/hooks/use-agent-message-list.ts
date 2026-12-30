@@ -291,6 +291,7 @@ export function useAgentMessageList({
       }
       frames += 1;
       if (stableFrames < FIND_ALIGN_STABLE_FRAMES && frames < FIND_ALIGN_MAX_FRAMES) {
+        // react-doctor-disable-next-line react-doctor/effect-raf-loop-needs-cancel -- `cancelFindAlign` ends the bounded loop on unmount, a new jump and a reader scroll; an effect cleanup would end it on each measured row.
         findAlignFrameRef.current = requestAnimationFrame(alignRange);
       } else {
         findAlignNeedlesRef.current = null;
