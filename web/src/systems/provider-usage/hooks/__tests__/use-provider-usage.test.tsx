@@ -26,6 +26,7 @@ import { fetchRequest } from "@/test/fetch-test-utils";
 
 import { getProviderUsage, refreshProviderUsage } from "../../adapters/provider-usage-api";
 import { ProviderUsageApiError } from "../../adapters/provider-usage-error";
+import { providerUsageReason } from "../../lib/error-reason";
 import { providerUsageKeys } from "../../lib/query-keys";
 import { buildProviderUsageViewModel } from "../../lib/view-model";
 import {
@@ -40,8 +41,8 @@ import {
   poolAccount,
   pooledTarget,
   pooledUsageEnvelope,
-  proxyProblem,
   proxyStatus,
+  unreadPool,
 } from "../../mocks/proxy-fixtures";
 import {
   DEFAULT_PROVIDER_USAGE_PREFERENCES,
@@ -49,6 +50,7 @@ import {
   mergeProviderUsagePreferences,
   providerUsagePreferencesStore,
 } from "../../stores/provider-usage-preferences-store";
+import type { ProviderUsageTarget } from "../../types";
 import { useProviderProxy } from "../use-provider-proxy";
 import { useProviderUsage } from "../use-provider-usage";
 import { useProviderUsageStream } from "../use-provider-usage-stream";
@@ -769,7 +771,7 @@ describe("provider usage hooks", () => {
       );
       expect(globalThis.fetch).not.toHaveBeenCalled();
       expect(result.current).toMatchObject({
-        connection: { connected: false, hasManagementKey: null },
+        connection: { pageUrl: null, checking: false },
         viewModel: direct,
       });
     });
@@ -791,44 +793,20 @@ describe("provider usage hooks", () => {
         const { result } = renderHook(() => useProviderProxy("default", pooled, { remoteClient }), {
           wrapper,
         });
-        await waitFor(() => expect(result.current.connection.connected).toBe(true));
-        expect(result.current.connection).toMatchObject({ hasManagementKey: true, pageUrl });
+        if (remoteClient) expect(pathsOf()).toEqual([]);
+        else await waitFor(() => expect(pathsOf()).toEqual(["GET /api/provider-proxy"]));
+        await waitFor(() => expect(result.current.connection.pageUrl).toBe(pageUrl));
         // Only the local operator can ask the daemon to contact the proxy.
         expect(result.current.connection.check === null).toBe(remoteClient);
       }
     );
 
-    describe("while a check runs", () => {
+    describe("the state of the proxy", () => {
       const offline = buildProviderUsageViewModel(
-        usageEnvelope(pooledUsageEnvelope().targets.map(offlinePool))
-      );
-      const unreachable = proxyStatus(
-        proxyProblem("unreachable", "The provider proxy does not answer.")
+        usageEnvelope(pooledUsageEnvelope().targets.map(target => offlinePool(target)))
       );
       const stateOf = ({ current }: { current: ReturnType<typeof useProviderProxy> }) =>
         current.viewModel?.proxy?.state;
-      afterEach(() => vi.useRealTimers());
-
-      it("Should follow the first check of the daemon until the proxy has a state", async () => {
-        vi.useFakeTimers({ shouldAdvanceTime: true });
-        let status = proxyStatus({ state: "checking" });
-        serve({ "GET /api/provider-proxy": () => jsonResponse(status) });
-        const { wrapper } = setup();
-        const { result } = renderHook(
-          () => useProviderProxy("default", offline, { remoteClient: false }),
-          { wrapper }
-        );
-        // Before the state is known there is nothing to warn about either.
-        expect(stateOf(result)).toBe("checking");
-        await waitFor(() => expect(result.current.connection.hasManagementKey).toBe(true));
-        expect(stateOf(result)).toBe("checking");
-        status = unreachable;
-        await act(() => vi.advanceTimersByTimeAsync(2_000));
-        await waitFor(() => expect(stateOf(result)).toBe("offline"));
-        const reads = pathsOf().length;
-        await act(() => vi.advanceTimersByTimeAsync(10_000));
-        expect(pathsOf()).toHaveLength(reads);
-      });
 
       it("Should show the operator's check on every surface, then its reason by code", async () => {
         const answer = createDeferred<Response>();
@@ -836,7 +814,7 @@ describe("provider usage hooks", () => {
         vi.mocked(globalThis.fetch).mockImplementation(async input => {
           const { method, url } = input as Request;
           if (url.endsWith("/check")) return answer.promise;
-          return jsonResponse(method === "GET" ? unreachable : pooledUsageEnvelope());
+          return jsonResponse(method === "GET" ? proxyStatus() : pooledUsageEnvelope());
         });
         const surface = () =>
           renderHook(() => useProviderProxy("default", offline, { remoteClient: false }), {
@@ -875,24 +853,46 @@ describe("provider usage hooks", () => {
         }
       });
 
-      it("Should keep the warning of the usage read when this client cannot read the state", async () => {
-        serve({
-          "GET /api/provider-proxy": () =>
-            jsonResponse(
-              {
-                error: "Only the operator can change the provider proxy.",
-                code: "provider_proxy_operator_only",
-              },
-              403
-            ),
-        });
-        const { wrapper } = setup();
-        const { result } = renderHook(
-          () => useProviderProxy("default", offline, { remoteClient: true }),
-          { wrapper }
-        );
-        await waitFor(() => expect(stateOf(result)).toBe("offline"));
-      });
+      it.each([
+        ["offline", offlinePool, "O proxy dos provedores não responde."],
+        [
+          "checking",
+          (target: ProviderUsageTarget) => offlinePool(target, "checking"),
+          "Verificando o proxy",
+        ],
+        [
+          "hidden",
+          (target: ProviderUsageTarget) => unreadPool(target, "key-refused"),
+          "O proxy dos provedores recusou a chave de gerenciamento. O CompozyOS só tentará novamente quando você mudar a chave.",
+        ],
+      ] as const)(
+        "Should know that the proxy is %s when the daemon denies its settings",
+        async (state, withError, portuguese) => {
+          serve({
+            "GET /api/provider-proxy": () =>
+              jsonResponse(
+                {
+                  error: "Only the operator can change the provider proxy.",
+                  code: "provider_proxy_operator_only",
+                },
+                403
+              ),
+          });
+          const targets = pooledUsageEnvelope().targets.map(target => withError(target));
+          const usage = buildProviderUsageViewModel(usageEnvelope(targets));
+          const { wrapper } = setup();
+          const { result } = renderHook(
+            () => useProviderProxy("default", usage, { remoteClient: false }),
+            { wrapper }
+          );
+          await waitFor(() => expect(pathsOf()).toEqual(["GET /api/provider-proxy"]));
+          expect(result.current.connection.pageUrl).toBeNull();
+          expect(stateOf(result)).toBe(state);
+          const [error = null] = targets.map(target => target.error);
+          expect(providerUsageReason(error, "en")).toBe(error?.message);
+          expect(providerUsageReason(error, "pt-BR")).toBe(portuguese);
+        }
+      );
     });
 
     it("Should read the accounts again after a check, and say why a check failed", async () => {
@@ -908,7 +908,7 @@ describe("provider usage hooks", () => {
         "POST /api/provider-usage/refresh": () => jsonResponse(pooledUsageEnvelope()),
       });
       const offline = buildProviderUsageViewModel(
-        usageEnvelope(pooledUsageEnvelope().targets.map(offlinePool))
+        usageEnvelope(pooledUsageEnvelope().targets.map(target => offlinePool(target)))
       );
       const { result } = renderHook(
         () => useProviderProxy("default", offline, { remoteClient: false }),
@@ -935,9 +935,7 @@ describe("provider usage hooks", () => {
         intent: "explicit",
         provider_ids: ["claude", "codex"],
       });
-      await waitFor(() =>
-        expect(result.current.connection).toMatchObject({ connected: true, checking: false })
-      );
+      await waitFor(() => expect(result.current.connection.checking).toBe(false));
       expect(pathsOf().filter(path => path === "POST /api/provider-proxy/check")).toHaveLength(2);
     });
   });

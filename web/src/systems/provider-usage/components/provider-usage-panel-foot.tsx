@@ -7,6 +7,7 @@ import { Button, buttonVariants, cn, Icon, Spinner, StatusDot } from "@compozy/u
 
 import type { ProviderProxyConnection } from "../hooks/use-provider-proxy";
 import { formatClock } from "../lib/format";
+import { needsManagementKey } from "../lib/proxy-state";
 import { countProviderUsageAttention, type ProviderUsageViewModel } from "../lib/view-model";
 
 function readingsLeftText(count: number, locale: Locale): string {
@@ -70,10 +71,9 @@ function FootLine({ tone, text }: { tone: "success" | "warning"; text: string })
 /** Where the numbers stand: still reading, read at a time, old, or waiting for the operator. */
 function FootStatus({
   viewModel,
-  connection,
   refreshing,
   daemonUnavailable,
-}: Omit<ProviderUsagePanelFootProps, "loading" | "onOpenUsage">) {
+}: Omit<ProviderUsagePanelFootProps, "connection" | "loading" | "onOpenUsage">) {
   const locale = useLocale();
   if (!viewModel) return m.web_core_usage_reading({}, { locale });
   const { proxy } = viewModel;
@@ -82,7 +82,7 @@ function FootStatus({
     return <FootLine text={m.web_core_usage_offline_last_known({}, { locale })} tone="warning" />;
   }
   if (refreshing) return <FootReading viewModel={viewModel} />;
-  if (proxy?.state === "hidden" && connection?.connected) {
+  if (needsManagementKey(proxy)) {
     return <FootLine text={m.web_core_usage_proxy_connected({}, { locale })} tone="success" />;
   }
   return <FootUpdated viewModel={viewModel} />;
@@ -100,12 +100,13 @@ export interface ProviderUsagePanelFootProps {
 
 /** The state of the numbers, then the ways out of the panel. */
 export function ProviderUsagePanelFoot({
+  connection,
   loading,
   onOpenUsage,
   ...status
 }: ProviderUsagePanelFootProps) {
   const locale = useLocale();
-  const pageUrl = status.viewModel?.proxy ? status.connection?.pageUrl : null;
+  const pageUrl = status.viewModel?.proxy ? connection?.pageUrl : null;
   return (
     <footer className="flex min-h-11 shrink-0 items-center gap-1 border-t border-line ps-4 pe-2">
       <span

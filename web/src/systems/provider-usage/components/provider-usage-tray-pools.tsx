@@ -8,7 +8,7 @@ import { useUsageClock } from "../hooks/use-usage-clock";
 import { formatReturn } from "../lib/account-status";
 import { formatWait } from "../lib/format";
 import { formatRemaining, limitInk, limitName } from "../lib/limits";
-import { isProxySilent } from "../lib/proxy-state";
+import { isProxySilent, needsManagementKey } from "../lib/proxy-state";
 import {
   selectTrayCount,
   type ProviderUsageTrayCount,
@@ -141,8 +141,6 @@ export interface ProviderUsageTrayPoolsProps {
   pinned: ProviderUsageTrayReading | null;
   /** What the pinned sign-in is called. */
   name: string;
-  /** The management key is the one thing that is missing. */
-  noKey: boolean;
   unavailable: boolean;
 }
 
@@ -151,7 +149,6 @@ export function ProviderUsageTrayPools({
   proxy,
   pinned,
   name,
-  noKey,
   unavailable,
 }: ProviderUsageTrayPoolsProps) {
   const locale = useLocale();
@@ -166,7 +163,7 @@ export function ProviderUsageTrayPools({
       ) : null}
       {state === "hidden" ? (
         <p className="px-3.5 py-2.5">
-          {noKey
+          {needsManagementKey(proxy)
             ? m.web_core_usage_proxy_add_key_to_see({}, { locale })
             : m.web_core_usage_proxy_accounts_not_visible({}, { locale })}
         </p>

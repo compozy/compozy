@@ -5,7 +5,7 @@ import { useEffect, useEffectEvent } from "react";
 export interface ProviderUsageShortcuts {
   /** The window that shows the panel has the focus. The browser keeps the keys otherwise. */
   enabled: boolean;
-  /** ⌘F, or Ctrl+F off Apple. Absent while there is nothing to search. */
+  /** ⌘F, or Ctrl+F off Apple. Absent while there is no search field and nothing to search. */
   onSearch?: () => void;
   /** ⌘R, or Ctrl+R off Apple. Absent while a refresh cannot run. */
   onRefresh?: () => void;

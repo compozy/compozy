@@ -9,19 +9,18 @@ import { Popover, PopoverContent, PopoverTitle } from "@compozy/ui";
 import { PanelSurface } from "@/storybook/story-layout";
 
 import type { ProviderProxyConnection } from "../../hooks/use-provider-proxy";
-import { withProxyStatus } from "../../lib/proxy-state";
 import { buildProviderUsageViewModel } from "../../lib/view-model";
 import {
   balanceTarget,
   claudeAliasTarget,
   claudeOkTarget,
+  checkingUsageEnvelope,
   codexOkTarget,
   edgeCaseTarget,
   hiddenUsageEnvelope,
   mixedUsageEnvelope,
   offlineUsageEnvelope,
   pooledUsageEnvelope,
-  proxyStatus,
   statusTargets,
   usageEnvelope,
   usageTarget,
@@ -44,8 +43,6 @@ function proxyConnection(
   overrides: Partial<ProviderProxyConnection> = {}
 ): ProviderProxyConnection {
   return {
-    connected: true,
-    hasManagementKey: true,
     pageUrl: "http://127.0.0.1:8317/management.html",
     check: fn(),
     checking: false,
@@ -60,11 +57,11 @@ const MIXED: Partial<PanelArgs> = {
 };
 const PROXY_OFFLINE: Partial<PanelArgs> = {
   viewModel: buildProviderUsageViewModel(offlineUsageEnvelope(NOW)),
-  connection: proxyConnection({ connected: false }),
+  connection: proxyConnection(),
 };
 const NO_MANAGEMENT_KEY: Partial<PanelArgs> = {
   viewModel: buildProviderUsageViewModel(hiddenUsageEnvelope("no-key", NOW)),
-  connection: proxyConnection({ hasManagementKey: false }),
+  connection: proxyConnection(),
 };
 
 const row = (canvasElement: HTMLElement, provider: string) =>
@@ -407,12 +404,8 @@ export const ProxyOffline: Story = { args: PROXY_OFFLINE };
 /** A check is in flight: the last numbers stay, and nothing says that the proxy is offline. */
 export const ProxyChecking: Story = {
   args: {
-    viewModel: withProxyStatus(buildProviderUsageViewModel(offlineUsageEnvelope(NOW)), {
-      status: proxyStatus({ state: "checking" }),
-      reading: false,
-      checking: true,
-    }),
-    connection: proxyConnection({ connected: false, checking: true }),
+    viewModel: buildProviderUsageViewModel(checkingUsageEnvelope(NOW)),
+    connection: proxyConnection({ checking: true }),
   },
 };
 

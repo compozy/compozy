@@ -193,6 +193,8 @@ export interface ProviderUsagePanelHeadProps {
   title: React.ReactNode;
   /** The search field, for the shortcut that returns the focus to it. */
   searchRef: React.Ref<HTMLInputElement>;
+  /** The search field takes the place of the title. */
+  searching: boolean;
   /** There are rows to search and sort. */
   hasRows: boolean;
   /** Nothing to list: only the title stays. */
@@ -210,6 +212,7 @@ export function ProviderUsagePanelHead({
   model,
   title,
   searchRef,
+  searching,
   hasRows,
   bare,
   onRefresh,
@@ -232,8 +235,7 @@ export function ProviderUsagePanelHead({
   };
   return (
     <header className="flex min-h-12 shrink-0 items-center gap-1 px-4 pt-2 pb-1" ref={headRef}>
-      {/* An open search stays until it is closed, also when its last row leaves. */}
-      {!bare && !loading && model.query !== null ? (
+      {searching ? (
         <SearchField inputRef={searchRef} model={model} onClose={closeSearch} />
       ) : (
         <>

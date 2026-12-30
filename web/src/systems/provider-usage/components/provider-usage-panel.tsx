@@ -135,7 +135,7 @@ function PanelColumns({
 /** What the head can reach in this state. */
 function panelReach(
   props: ProviderUsagePanelProps,
-  { proxy, total }: ProviderUsagePanelModel,
+  { proxy, total, query }: ProviderUsagePanelModel,
   state: PanelState
 ) {
   // Refresh is absent, not disabled, while the daemon or the proxy cannot answer it.
@@ -143,6 +143,8 @@ function panelReach(
   return {
     /** There are rows to search and sort. */
     hasRows: state === "ready" && total > 0 && proxy?.state !== "hidden",
+    /** The search field is on screen. It stays until it is closed, also when its last row leaves. */
+    searching: state === "ready" && query !== null,
     onRefresh: silent ? undefined : props.onRefresh,
     onOpenSettings: proxy ? props.onOpenProxySettings : props.onOpenSettings,
   };
@@ -179,7 +181,6 @@ function HiddenAccounts({
       <div className={cn(props.wide && "mx-auto w-full max-w-176")}>
         {props.daemonUnavailable ? <ProviderUsageUnavailableNotice /> : null}
         <ProviderProxyAccountsHidden
-          connection={props.connection}
           // The proxy accepts a change only from the local operator.
           onAddManagementKey={props.remoteClient ? undefined : props.onAddManagementKey}
           onOpenSettings={props.remoteClient ? undefined : props.onOpenProxySettings}
@@ -260,16 +261,17 @@ export function ProviderUsagePanel(props: ProviderUsagePanelProps) {
   const loading = state === "loading";
   const empty = emptyReason(state);
   const bare = empty !== null;
-  const { hasRows, onRefresh, onOpenSettings } = panelReach(props, model, state);
+  const { hasRows, searching, onRefresh, onOpenSettings } = panelReach(props, model, state);
   useProviderUsageShortcuts({
     enabled: props.shortcuts ?? false,
-    onSearch: hasRows
-      ? () => {
-          model.openSearch();
-          // A field that opens now takes the focus itself; one that is open already does not.
-          searchRef.current?.focus();
-        }
-      : undefined,
+    onSearch:
+      hasRows || searching
+        ? () => {
+            model.openSearch();
+            // A field that opens now takes the focus itself; one that is open already does not.
+            searchRef.current?.focus();
+          }
+        : undefined,
     onRefresh: bare || loading || refreshing ? undefined : onRefresh,
   });
 
@@ -288,6 +290,7 @@ export function ProviderUsagePanel(props: ProviderUsagePanelProps) {
         onOpenSettings={onOpenSettings}
         onRefresh={onRefresh}
         refreshing={refreshing}
+        searching={searching}
         searchRef={searchRef}
         title={title}
       />

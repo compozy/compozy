@@ -24,6 +24,7 @@ import {
   usageWindow,
 } from "../../mocks/fixtures";
 import {
+  checkingUsageEnvelope,
   claudePoolTarget,
   codexPoolTarget,
   hiddenUsageEnvelope,
@@ -32,7 +33,6 @@ import {
   poolAccount,
   pooledTarget,
   pooledUsageEnvelope,
-  proxyStatus,
   unreadPool,
 } from "../../mocks/proxy-fixtures";
 import type { ProviderUsageTarget } from "../../types";
@@ -59,7 +59,7 @@ import {
   tightestLimit,
   toProviderUsageLimit,
 } from "../limits";
-import { withProxyStatus } from "../proxy-state";
+import { needsManagementKey, withProxyCheck } from "../proxy-state";
 import { axisShare, buildResetAxis, resetWindowsOnAxis } from "../reset-axis";
 import { describeProviderUsageStatus } from "../status";
 import { selectTrayCount, selectTrayReading, unreadablePinId, warnsInTray } from "../tray";
@@ -855,47 +855,50 @@ describe("accounts of the provider proxy (UT-025)", () => {
     expect(groupsOf(offline)[0]).toMatchObject({ available: 3, total: 4 });
   });
 
-  it("Should call the proxy offline only when the proxy's own state says so", () => {
-    const settled = { status: null, reading: false, checking: false };
-    const unreachable = proxyStatus({ state: "unreachable" });
-    const stateOf = (reading: Partial<Parameters<typeof withProxyStatus>[1]>, usage = offline) =>
-      withProxyStatus(usage, { ...settled, ...reading }).proxy?.state;
-    expect(stateOf({ status: unreachable })).toBe("offline");
-    // The usage read has the same code for a proxy that the daemon did not contact yet.
-    expect(stateOf({ status: proxyStatus({ state: "checking" }) })).toBe("checking");
-    expect(stateOf({ reading: true })).toBe("checking");
-    expect(stateOf({ status: unreachable, checking: true })).toBe("checking");
-    // The proxy answers again, and the usage of its accounts is on its way.
-    expect(stateOf({ status: proxyStatus() })).toBe("checking");
-    // A client that cannot read the state has only the usage read.
-    expect(stateOf({})).toBe("offline");
-    // A read behind numbers that are current does not take them away.
-    expect(stateOf({ reading: true, checking: true }, mixed)).toBe("connected");
+  it.each([
+    ["provider_proxy_checking", "checking"],
+    ["provider_proxy_unreachable", "offline"],
+    ["provider_proxy_management_key_missing", "hidden"],
+    ["provider_proxy_management_key_refused", "hidden"],
+    ["provider_proxy_client_key_refused", "hidden"],
+    ["provider_proxy_update_required", "hidden"],
+    // The proxy answers, and the usage of its accounts does not.
+    ["provider_unavailable", "connected"],
+    ["network_error", "connected"],
+  ])("Should read the state of the proxy from the code of its providers (%s)", (code, state) => {
+    const error = { code, message: "Any text.", action: "retry" as const, retry_after: null };
+    const target = { ...claudePoolTarget(NOW), status: "stale" as const, error };
+    expect(viewModelOf([target, codexPoolTarget(NOW)]).proxy?.state).toBe(state);
+    // The same code on a direct sign-in says nothing about a proxy.
+    expect(viewModelOf([{ ...claudeOkTarget(NOW), error }]).proxy).toBeNull();
   });
 
   it("Should keep the numbers of a check without a warning or a failed reading", () => {
-    const checking = withProxyStatus(offline, {
-      status: proxyStatus({ state: "checking" }),
-      reading: false,
-      checking: false,
-    });
-    expect(checking.rows).toEqual(offline.rows);
+    const checking = buildProviderUsageViewModel(checkingUsageEnvelope(NOW));
+    expect(
+      checking.rows.map(row => [row.id, row.tightest?.remaining, row.account?.failed])
+    ).toEqual(offline.rows.map(row => [row.id, row.tightest?.remaining, row.account?.failed]));
     expect(countProviderUsageAttention(checking.rows)).toBe(0);
     expect(selectTrayCount(checking.proxy)).toEqual({ available: 3, total: 6 });
     expect(warnsInTray(checking, null)).toBe(false);
   });
 
-  it("Should call a proxy without a management key offline when it does not answer", () => {
+  it("Should not call the proxy offline while an operator check runs", () => {
+    expect(withProxyCheck(offline, true).proxy?.state).toBe("checking");
+    expect(withProxyCheck(offline, false).proxy?.state).toBe("offline");
+    // A check behind current numbers, or behind a missing key, does not take them away.
+    expect(withProxyCheck(mixed, true).proxy?.state).toBe("connected");
     const hidden = buildProviderUsageViewModel(hiddenUsageEnvelope("no-key", NOW));
-    const stateWith = (state: "connected" | "checking" | "unreachable") =>
-      withProxyStatus(hidden, {
-        status: proxyStatus({ state, has_management_key: false }),
-        reading: false,
-        checking: false,
-      }).proxy?.state;
-    expect(stateWith("connected")).toBe("hidden");
-    expect(stateWith("checking")).toBe("hidden");
-    expect(stateWith("unreachable")).toBe("offline");
+    expect(withProxyCheck(hidden, true).proxy?.state).toBe("hidden");
+  });
+
+  it("Should tell a missing management key from a refused one", () => {
+    const missing = (kind: Parameters<typeof hiddenUsageEnvelope>[0]) =>
+      needsManagementKey(buildProviderUsageViewModel(hiddenUsageEnvelope(kind, NOW)).proxy);
+    expect(missing("no-key")).toBe(true);
+    expect(missing("key-refused")).toBe(false);
+    expect(missing("client-key-refused")).toBe(false);
+    expect(needsManagementKey(offline.proxy)).toBe(false);
   });
 
   it("Should claim nothing about a proxy that it never read", () => {
@@ -921,10 +924,7 @@ describe("accounts of the provider proxy (UT-025)", () => {
           { id: "codex", name: "Codex" },
         ],
       });
-      expect(hidden.proxy?.reason).toMatchObject({
-        code: null,
-        message: expect.stringMatching(/management key/),
-      });
+      expect(hidden.proxy?.reason?.message).toMatch(/management key/);
       expect(hidden.rows.map(row => row.id)).toEqual(["claude-work", "openrouter"]);
       expect(selectTrayCount(hidden.proxy)).toBeNull();
       expect(warnsInTray(hidden, null)).toBe(false);
@@ -1104,10 +1104,11 @@ describe("describeProviderUsageStatus (UT-037, UT-063)", () => {
     ],
     ["no_plan", "No coding plan on this key", "Esta chave não tem um plano de programação"],
     [
-      "network_error",
+      "provider_proxy_unreachable",
       "The provider proxy at http://127.0.0.1:8317 does not answer.",
       "O proxy dos provedores não responde.",
     ],
+    ["provider_proxy_checking", "CompozyOS is checking the provider proxy.", "Verificando o proxy"],
     // The code is known, but the sentence is not the daemon's own one.
     ["parse_error", "quota field missing", "quota field missing"],
     ["new_code", "Couldn't reach chatgpt.com", "Couldn't reach chatgpt.com"],

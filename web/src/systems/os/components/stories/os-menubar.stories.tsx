@@ -7,6 +7,7 @@ import { storybookMswParameters } from "@/storybook/msw";
 import type { ProviderProxyStatus, ProviderUsageEnvelope } from "@/systems/provider-usage";
 import {
   codexOkTarget,
+  checkingUsageEnvelope,
   defaultUsageEnvelope,
   hiddenUsageEnvelope,
   mixedUsageEnvelope,
@@ -439,6 +440,11 @@ export const UsageTrayAccounts: Story = usageStory(mixedUsageEnvelope);
 /** The proxy does not answer: the last count is dim and the warning mark stays. */
 export const UsageTrayProxyOffline: Story = usageStory(offlineUsageEnvelope, () =>
   proxyStatus({ state: "unreachable" })
+);
+
+/** The daemon has no answer from the proxy yet: the last count is dim, without a warning mark. */
+export const UsageTrayProxyChecking: Story = usageStory(checkingUsageEnvelope, () =>
+  proxyStatus({ state: "checking" })
 );
 
 /** Without the management key there is no count: the glyph alone. */

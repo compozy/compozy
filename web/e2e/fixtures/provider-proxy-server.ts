@@ -35,10 +35,27 @@ function sendJSON(response: ServerResponse, body: unknown) {
   response.end(JSON.stringify(body));
 }
 
-function credentialFile(account: ProviderProxyTestAccount, index: number) {
+/** An account with the IDs that the proxy gives it. They are opaque and never show its name. */
+interface ProxyCredential {
+  account: ProviderProxyTestAccount;
+  authIndex: string;
+  /** The ID of the account at its provider. Only Codex sends one. */
+  upstreamID?: string;
+}
+
+function proxyCredential(account: ProviderProxyTestAccount): ProxyCredential {
   return {
-    auth_index: `e2e-${index}`,
-    name: `e2e-${index}.json`,
+    account,
+    authIndex: randomBytes(8).toString("hex"),
+    upstreamID: account.provider === "codex" ? randomBytes(16).toString("hex") : undefined,
+  };
+}
+
+function credentialFile({ account, authIndex, upstreamID }: ProxyCredential) {
+  return {
+    auth_index: authIndex,
+    name: `${authIndex}.json`,
+    id_token: upstreamID ? { chatgpt_account_id: upstreamID } : undefined,
     provider: account.provider,
     email: account.email,
     plan: account.plan,
@@ -74,6 +91,7 @@ export async function startProviderProxyServer(
 ): Promise<ProviderProxyTestServer> {
   const clientKey = randomBytes(20).toString("hex");
   const managementKey = randomBytes(20).toString("hex");
+  const credentials = accounts.map(proxyCredential);
 
   async function answer(request: IncomingMessage, response: ServerResponse) {
     const path = request.url ?? "";
@@ -94,11 +112,14 @@ export async function startProviderProxyServer(
         return;
       }
       case `GET ${MANAGEMENT}credentials`:
-        sendJSON(response, { files: accounts.map(credentialFile) });
+        sendJSON(response, { files: credentials.map(credentialFile) });
         return;
       case `POST ${MANAGEMENT}requests/api-call`: {
-        const { auth_index: authIndex } = await readJSON(request);
-        const account = accounts.find((_, index) => authIndex === `e2e-${index}`);
+        const { auth_index: authIndex, header } = await readJSON(request);
+        const credential = credentials.find(entry => entry.authIndex === authIndex);
+        const sent = (header as Record<string, string> | undefined)?.["Chatgpt-Account-Id"];
+        // An account answers only to its own two IDs, so a mix-up cannot show the wrong limits.
+        const account = credential?.upstreamID === sent ? credential?.account : undefined;
         sendJSON(
           response,
           account

@@ -116,8 +116,6 @@ export interface ProviderUsageTrayCardProps {
   reading: ProviderUsageTrayReading | null;
   /** What that sign-in is called. */
   name: string;
-  /** The management key is the one thing that is missing to see the accounts of the proxy. */
-  noKey: boolean;
   unavailable: boolean;
 }
 
@@ -129,7 +127,6 @@ export function ProviderUsageTrayCard({
   viewModel,
   reading,
   name,
-  noKey,
   unavailable,
 }: ProviderUsageTrayCardProps) {
   const locale = useLocale();
@@ -159,7 +156,6 @@ export function ProviderUsageTrayCard({
       ) : null}
       {proxy ? (
         <ProviderUsageTrayPools
-          noKey={noKey}
           name={name}
           pinned={reading}
           proxy={proxy}
