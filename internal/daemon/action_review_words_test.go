@@ -8,6 +8,7 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/actiongate"
+	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/backgroundmodel"
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/profile"
@@ -99,6 +100,12 @@ func TestReviewerWorkspaceReadiness(t *testing.T) {
 		db := openDaemonTestGlobalDB(t)
 		home := testHomePaths(t)
 		now := time.Now().UTC()
+		ownerRoot := t.TempDir()
+		if err := db.InsertWorkspace(t.Context(), workspacepkg.Workspace{
+			ID: "ws-owner", Name: "owner", RootDir: ownerRoot, CreatedAt: now, UpdatedAt: now,
+		}); err != nil {
+			t.Fatal(err)
+		}
 		if err := db.InsertWorkspace(t.Context(), workspacepkg.Workspace{
 			ID: "ws-review", Name: "review", RootDir: t.TempDir(), CreatedAt: now, UpdatedAt: now,
 		}); err != nil {
@@ -109,9 +116,14 @@ func TestReviewerWorkspaceReadiness(t *testing.T) {
 			t.Fatal(err)
 		}
 		resolver, err := workspacepkg.NewResolver(db, workspacepkg.WithHomePaths(home),
-			workspacepkg.WithProfileConfigLoader(func(string, string) (config.Config, error) {
+			workspacepkg.WithProfileConfigLoader(func(root, _ string) (config.Config, error) {
 				cfg := config.DefaultWithHome(home)
 				cfg.Roles.ActionReview.Enabled = enabled
+				cfg.Roles.ActionReview.Model = "child-review"
+				if root == ownerRoot {
+					cfg.Roles.ActionReview.Enabled = !enabled
+					cfg.Roles.ActionReview.Model = "owner-review"
+				}
 				return cfg, nil
 			}))
 		if err != nil {
@@ -129,9 +141,46 @@ func TestReviewerWorkspaceReadiness(t *testing.T) {
 			),
 		}
 		state.cfg.Roles.ActionReview.Enabled = !enabled
-		info := &session.Info{ID: "session", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-review"}
+		info := &session.Info{ID: "session", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-review",
+			InstanceID: "owner", Provider: "codex", Model: "active-model"}
 		if got := newActionReviewer(state).Ready(t.Context(), info); got != enabled {
 			t.Fatalf("Ready() = %t, workspace enabled = %t", got, enabled)
+		}
+		owner := agentinstance.Instance{ID: info.InstanceID, ProfileID: info.ProfileID, WorkspaceID: "ws-owner",
+			AgentName: "owner-agent", MainSessionID: "main"}
+		definitions := instanceDefinitions{
+			profiles:   profiles,
+			workspaces: resolver,
+			agents: stubSessionCommandAgentResolver(
+				func(name string, ws *workspacepkg.ResolvedWorkspace) (config.AgentDef, error) {
+					if name != owner.AgentName || ws.Config.Roles.ActionReview.Model != "owner-review" {
+						t.Fatal("the review did not use the owner's agent definition")
+					}
+					return config.AgentDef{Name: name}, nil
+				},
+			),
+		}
+		agent := config.ResolvedAgent{Provider: info.Provider}
+		route, err := reviewRoute(&owner, info, agent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ws, err := definitions.resolveWorkspace(t.Context(), owner.ProfileID, route.workspaceID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if role := ws.Config.Roles.ActionReview; role.Enabled != enabled || role.Model != "child-review" {
+			t.Fatalf("child role = %+v", role)
+		}
+		if _, err := route.definition(t.Context(), definitions, &owner, &ws); err != nil {
+			t.Fatal(err)
+		}
+		if owner.WorkspaceID != "ws-owner" || owner.MainSessionID != "main" || route.Model != info.Model {
+			t.Fatalf("owner = %+v, route model = %q", owner, route.Model)
+		}
+		info.ProfileID = "other"
+		if _, err := reviewRoute(&owner, info, agent); !errors.Is(err, agentinstance.ErrScopeMismatch) {
+			t.Fatalf("cross-profile review error = %v", err)
 		}
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
+	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
 type backgroundUsage interface {
@@ -33,7 +34,7 @@ func backgroundModelPreparation(
 				"daemon: background work requires an active main session",
 			)
 		}
-		workspace, err := definitions.resolveWorkspace(ctx, instance.ProfileID, instance.WorkspaceID)
+		workspace, err := definitions.resolveWorkspace(ctx, instance.ProfileID, route.workspaceID)
 		if err != nil {
 			return backgroundmodel.Invocation{}, err
 		}
@@ -45,11 +46,20 @@ func backgroundModelPreparation(
 		if !role.Enabled {
 			return backgroundmodel.Invocation{}, backgroundmodel.ErrDisabled
 		}
-		def, err := definitions.agents.ResolveAgent(instance.AgentName, &workspace)
+		def, err := route.definition(ctx, definitions, &instance, &workspace)
 		if err != nil {
 			return backgroundmodel.Invocation{}, err
 		}
-		choice, err := selectBackgroundModel(ctx, state, cfg, role, &def, route, &instance)
+		choice, err := selectBackgroundModel(
+			ctx,
+			state,
+			cfg,
+			role,
+			&def,
+			route.ResolvedAgent,
+			instance.ProfileID,
+			route.workspaceID,
+		)
 		if err != nil {
 			return backgroundmodel.Invocation{}, err
 		}
@@ -65,13 +75,13 @@ func backgroundModelPreparation(
 		if route.Provider != "" && agent.Provider == route.Provider {
 			// A review cannot switch the account that the active session selected.
 			route.Model, route.ReasoningEffort = agent.Model, agent.ReasoningEffort
-			agent = route
+			agent = route.ResolvedAgent
 		}
 		agent.ProfileName = workspace.ProfileName
 		choice.Model, choice.ReasoningEffort = agent.Model, agent.ReasoningEffort
 		launch := &session.BackgroundLaunch{
 			Started: req.Started,
-			Agent:   agent, ProfileID: instance.ProfileID, WorkspaceID: instance.WorkspaceID, SpawnRole: spawn,
+			Agent:   agent, ProfileID: instance.ProfileID, WorkspaceID: route.workspaceID, SpawnRole: spawn,
 		}
 		return backgroundmodel.Invocation{
 			Choice:        choice,
@@ -98,7 +108,7 @@ func selectBackgroundModel(
 	role config.RoleConfig,
 	def *config.AgentDef,
 	base config.ResolvedAgent,
-	instance *agentinstance.Instance,
+	profileID, workspaceID string,
 ) (backgroundmodel.Choice, error) {
 	var err error
 	if base.Provider == "" {
@@ -120,10 +130,47 @@ func selectBackgroundModel(
 			state.deps.ModelCatalog,
 			cfg,
 			base,
-			instance.ProfileID,
-			instance.WorkspaceID,
+			profileID,
+			workspaceID,
 		),
 	})
+}
+
+// The session selects the review policy. The owner supplies the agent definition and pays for the call.
+type backgroundRoute struct {
+	config.ResolvedAgent
+	workspaceID string
+}
+
+func reviewRoute(
+	instance *agentinstance.Instance,
+	info *session.Info,
+	agent config.ResolvedAgent,
+) (backgroundRoute, error) {
+	if instance.ProfileID != info.ProfileID || instance.ID != info.InstanceID {
+		return backgroundRoute{}, agentinstance.ErrScopeMismatch
+	}
+	if agent.Provider == "" || agent.Provider != info.Provider {
+		return backgroundRoute{}, errors.New("daemon: cannot verify the review account")
+	}
+	agent.Model = info.Model
+	return backgroundRoute{ResolvedAgent: agent, workspaceID: info.WorkspaceID}, nil
+}
+
+func (r *backgroundRoute) definition(
+	ctx context.Context,
+	definitions instanceDefinitions,
+	instance *agentinstance.Instance,
+	workspace *workspacepkg.ResolvedWorkspace,
+) (config.AgentDef, error) {
+	if r.workspaceID != instance.WorkspaceID {
+		owner, err := definitions.resolveWorkspace(ctx, instance.ProfileID, instance.WorkspaceID)
+		if err != nil {
+			return config.AgentDef{}, err
+		}
+		workspace = &owner
+	}
+	return definitions.agents.ResolveAgent(instance.AgentName, workspace)
 }
 
 func backgroundOwner(
@@ -131,8 +178,8 @@ func backgroundOwner(
 	req backgroundmodel.Request,
 	sessions *session.Manager,
 	repo instanceRepositoryProvider,
-) (agentinstance.Instance, config.ResolvedAgent, error) {
-	var route config.ResolvedAgent
+) (agentinstance.Instance, backgroundRoute, error) {
+	var route backgroundRoute
 	if req.Role == backgroundmodel.RoleActionReview && req.SessionID != "" {
 		active, ok := sessions.Get(req.SessionID)
 		if !ok {
@@ -145,21 +192,23 @@ func backgroundOwner(
 		if info.InstanceID != req.InstanceID {
 			return agentinstance.Instance{}, route, agentinstance.ErrScopeMismatch
 		}
-		route = active.ReviewRoute()
-		if route.Provider == "" || route.Provider != info.Provider {
-			return agentinstance.Instance{}, route, errors.New("daemon: cannot verify the review account")
+		instance := agentinstance.Instance{
+			ProfileID:     info.ProfileID,
+			WorkspaceID:   info.WorkspaceID,
+			MainSessionID: info.ID,
+			AgentName:     info.AgentName,
 		}
-		route.Model = info.Model
-		if info.InstanceID == "" {
-			return agentinstance.Instance{
-				ProfileID:     info.ProfileID,
-				WorkspaceID:   info.WorkspaceID,
-				MainSessionID: info.ID,
-				AgentName:     info.AgentName,
-			}, route, nil
+		if info.InstanceID != "" {
+			instance, err = repo.Instances().Get(ctx, req.InstanceID)
+			if err != nil {
+				return agentinstance.Instance{}, route, err
+			}
 		}
+		route, err = reviewRoute(&instance, info, active.ReviewRoute())
+		return instance, route, err
 	}
 	instance, err := repo.Instances().Get(ctx, req.InstanceID)
+	route.workspaceID = instance.WorkspaceID
 	return instance, route, err
 }
 
