@@ -341,6 +341,7 @@
     "settings_providers_proxy_custom_command_routed": "Este provedor usa o proxy e também tem um comando personalizado. Para remover o comando:",
     "settings_providers_proxy_no_account_for_provider": "O proxy não tem conta para este provedor.",
     "settings_providers_proxy_own_key": "Este provedor usa a própria chave de API.",
+    "settings_providers_proxy_agy_no_models": "O proxy não tem nenhum modelo do Antigravity que o CompozyOS possa usar.",
     "settings_providers_proxy_agy_unavailable": "O CompozyOS não pode enviar este provedor pelo proxy.",
     "settings_providers_proxy_no_account_signed_in": "Nenhuma conta conectada",
     "settings_providers_proxy_sign_in_in_proxy": "Entre novamente no CLIProxyAPI.",

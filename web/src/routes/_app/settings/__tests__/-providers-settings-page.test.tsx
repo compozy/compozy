@@ -623,6 +623,58 @@ describe("ProvidersSettingsPage provider proxy (UT-027)", () => {
     );
   });
 
+  it("Should say in both locales that the proxy has no Antigravity model, on that row only", async () => {
+    const providers = PROXY_PROVIDERS.map(entry =>
+      entry.name === "codex"
+        ? { ...entry, settings: { ...entry.settings, auth_mode: "bound_secret" } }
+        : entry
+    );
+    const status = connectedProxyStatus({
+      providers: [
+        proxyProvider("claude"),
+        proxyProvider("codex", { route: "direct", active_route: "direct" }),
+        proxyProvider("agy", { active_route: "direct" }),
+      ],
+      warnings: ["agy_no_models"],
+    });
+    renderPage(providers, 200, proxyDaemon(status));
+
+    await findProxyPart("provider-agy");
+    for (const [locale, direct, noModels, ownKey] of [
+      [
+        "en",
+        "Direct sign-in",
+        "The proxy has no Antigravity model that CompozyOS can use.",
+        "This provider uses its own API key.",
+      ],
+      [
+        "pt-BR",
+        "Login direto",
+        "O proxy não tem nenhum modelo do Antigravity que o CompozyOS possa usar.",
+        "Este provedor usa a própria chave de API.",
+      ],
+    ] as const) {
+      act(() => {
+        setLocalePreference(locale);
+      });
+      expect(proxyPart("provider-agy")).toHaveTextContent(direct);
+      expect(proxyPart("provider-agy")).toHaveTextContent(noModels);
+      expect(proxyPart("provider-claude")).not.toHaveTextContent(noModels);
+      expect(proxyPart("provider-codex")).not.toHaveTextContent(noModels);
+      expect(proxyPart("provider-codex")).toHaveTextContent(ownKey);
+    }
+  });
+
+  it("Should keep the custom command reason when the proxy also has no Antigravity model", async () => {
+    const status = connectedProxyStatus({ warnings: ["agy_no_models"] });
+    renderPage(PROXY_PROVIDERS, 200, proxyDaemon(status));
+
+    expect(await findProxyPart("provider-agy")).toHaveTextContent(
+      "This provider stays on its custom command."
+    );
+    expect(proxyPart("provider-agy")).not.toHaveTextContent("no Antigravity model");
+  });
+
   it("Should open at the management key and send it with the present routes only", async () => {
     const user = userEvent.setup();
     const proxy = proxyDaemon({ ...codexDirectStatus(), has_management_key: false });

@@ -216,6 +216,9 @@ function rowNote(
       : null;
   }
   if (usesOwnProviderKey(entry)) return m.settings_providers_proxy_own_key({}, { locale });
+  if (provider.provider_id === "agy" && status.warnings.includes("agy_no_models")) {
+    return m.settings_providers_proxy_agy_no_models({}, { locale });
+  }
   if (provider.route === "automatic") {
     return m.settings_providers_proxy_agy_unavailable({}, { locale });
   }
