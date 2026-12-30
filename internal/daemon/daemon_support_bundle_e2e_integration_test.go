@@ -4,6 +4,7 @@ package daemon
 
 import (
 	"archive/tar"
+	"bufio"
 	"bytes"
 	"compress/gzip"
 	"context"
@@ -13,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -328,5 +330,228 @@ func TestProviderProxyTransportAndPrivacy(t *testing.T) {
 	safe([]byte(events))
 	for _, secret := range private {
 		assertNoSecretInTree(t, h.HomePaths.LogsDir, secret, "proxy")
+	}
+}
+
+// IT-003: usage over HTTP, UDS, SSE stream, CLI, and native tool with masking boundaries.
+func TestProviderProxyUsageTransportAndMasking(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+	h := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{HomePaths: e2etest.NewHomePaths(t)})
+	upstream := proxytest.New(t)
+	upstream.Set("/v1/models", proxytest.Response{
+		Status: http.StatusOK,
+		Body:   `{"data":[{"id":"gpt-5.4","owned_by":"openai"}]}`,
+	})
+	upstream.Set("/v8/management/credentials", proxytest.Response{
+		Status: http.StatusOK,
+		Body: `{"files":[` +
+			`{"provider":"codex","name":"alice@example.test","label":"alice@example.test","auth_index":"idx-1","id_token":{"chatgpt_account_id":"acct-1"}},` +
+			`{"provider":"codex","name":"bob@example.test","label":"bob@example.test","auth_index":"idx-2","id_token":{"chatgpt_account_id":"acct-2"}}` +
+			`]}`,
+	})
+	apiCallResp, err := json.Marshal(map[string]any{
+		"status_code": http.StatusOK,
+		"body":        `{"plan_type":"pro","rate_limit":{"primary_window":{"used_percent":35,"limit_window_seconds":18000}}}`,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	upstream.Set("/v8/management/requests/api-call", proxytest.Response{
+		Status: http.StatusOK,
+		Body:   string(apiCallResp),
+	})
+
+	connectReq := providerproxy.ConnectRequest{
+		BaseURL:       upstream.URL,
+		ClientKey:     upstream.ClientKey,
+		ManagementKey: upstream.ManagementKey,
+	}
+	var connected providerproxy.Status
+	if err := h.HTTPJSON(ctx, http.MethodPut, "/api/provider-proxy", connectReq, &connected); err != nil {
+		t.Fatalf("connect provider proxy error = %v", err)
+	}
+
+	// Open SSE stream before explicit refresh and verify no account labels ever appear on it.
+	streamCtx, cancelStream := context.WithCancel(ctx)
+	defer cancelStream()
+	streamReq, err := http.NewRequestWithContext(
+		streamCtx,
+		http.MethodGet,
+		h.HTTPURL("/api/provider-usage/stream"),
+		http.NoBody,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	streamRes, err := h.HTTPClient.Do(streamReq)
+	if err != nil {
+		t.Fatalf("open provider usage stream error = %v", err)
+	}
+	defer streamRes.Body.Close()
+
+	streamLines := make(chan string, 32)
+	go func() {
+		scanner := bufio.NewScanner(streamRes.Body)
+		for scanner.Scan() {
+			streamLines <- scanner.Text()
+		}
+		close(streamLines)
+	}()
+
+	waitForSSEEvent := func(want string) string {
+		t.Helper()
+		var collected strings.Builder
+		deadline := time.NewTimer(15 * time.Second)
+		defer deadline.Stop()
+		for {
+			select {
+			case line, ok := <-streamLines:
+				if !ok {
+					t.Fatalf("SSE stream ended before %q; saw:\n%s", want, collected.String())
+				}
+				collected.WriteString(line)
+				collected.WriteByte('\n')
+				if strings.Contains(collected.String(), "event: "+want) && strings.HasPrefix(line, "data:") {
+					return collected.String()
+				}
+			case <-deadline.C:
+				t.Fatalf("timed out waiting for SSE event %q; saw:\n%s", want, collected.String())
+			}
+		}
+	}
+
+	readyPayload := waitForSSEEvent("ready")
+	for _, secret := range []string{"alice@example.test", "bob@example.test", upstream.ClientKey, upstream.ManagementKey} {
+		if strings.Contains(readyPayload, secret) {
+			t.Fatalf("SSE ready event leaked %q: %s", secret, readyPayload)
+		}
+	}
+
+	waitMS := int64(15000)
+	var refreshed compozycontract.ProviderUsageEnvelope
+	if err := h.HTTPJSON(
+		ctx,
+		http.MethodPost,
+		"/api/provider-usage/refresh",
+		compozycontract.ProviderUsageRefreshRequest{
+			ProviderIDs: []string{"codex"},
+			Intent:      "explicit",
+			WaitMS:      &waitMS,
+		},
+		&refreshed,
+	); err != nil {
+		t.Fatalf("refresh provider usage error = %v", err)
+	}
+	changedPayload := waitForSSEEvent("provider_usage_changed")
+	for _, secret := range []string{"alice@example.test", "bob@example.test", upstream.ClientKey, upstream.ManagementKey} {
+		if strings.Contains(changedPayload, secret) {
+			t.Fatalf("SSE changed event leaked %q: %s", secret, changedPayload)
+		}
+	}
+	cancelStream()
+
+	for _, call := range []func(context.Context, string, string, any, any) error{h.HTTPJSON, h.UDSJSON} {
+		var rawMasked json.RawMessage
+		if err := call(ctx, http.MethodGet, "/api/provider-usage/providers/codex", nil, &rawMasked); err != nil {
+			t.Fatalf("masked usage read error = %v", err)
+		}
+		for _, secret := range []string{"alice@example.test", "bob@example.test", upstream.ClientKey, upstream.ManagementKey} {
+			if bytes.Contains(rawMasked, []byte(secret)) {
+				t.Fatalf("default usage read leaked %q: %s", secret, rawMasked)
+			}
+		}
+		var env compozycontract.ProviderUsageEnvelope
+		if err := json.Unmarshal(rawMasked, &env); err != nil {
+			t.Fatal(err)
+		}
+		if len(env.Targets) != 1 || env.Targets[0].Pool == nil || env.Targets[0].Pool.AccountsTotal != 2 ||
+			len(env.Targets[0].Accounts) != 2 {
+			t.Fatalf("unexpected pooled target: %+v", env)
+		}
+		if env.Targets[0].Accounts[0].Label != "al***@***.test" ||
+			env.Targets[0].Accounts[1].Label != "bo***@***.test" {
+			t.Fatalf("unexpected masked labels: %+v", env.Targets[0].Accounts)
+		}
+
+		var fullEnv compozycontract.ProviderUsageEnvelope
+		if err := call(
+			ctx,
+			http.MethodGet,
+			"/api/provider-usage/providers/codex?account_names=full",
+			nil,
+			&fullEnv,
+		); err != nil {
+			t.Fatalf("full operator usage read error = %v", err)
+		}
+		if fullEnv.Targets[0].Accounts[0].Label != "alice@example.test" ||
+			fullEnv.Targets[0].Accounts[1].Label != "bob@example.test" {
+			t.Fatalf("unexpected full operator labels: %+v", fullEnv.Targets[0].Accounts)
+		}
+	}
+
+	// Non-operator caller requesting account_names=full still gets masked labels.
+	agentReq, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodGet,
+		h.HTTPURL("/api/provider-usage/providers/codex?account_names=full"),
+		http.NoBody,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agentReq.Header.Set(agentidentity.HeaderShellSession, "fixture-shell")
+	agentRes, err := h.HTTPClient.Do(agentReq)
+	if err != nil {
+		t.Fatalf("agent usage request error = %v", err)
+	}
+	agentBody, err := io.ReadAll(agentRes.Body)
+	_ = agentRes.Body.Close()
+	if err != nil || agentRes.StatusCode != http.StatusOK {
+		t.Fatalf("agent usage status = %d, err = %v, body = %s", agentRes.StatusCode, err, agentBody)
+	}
+	if bytes.Contains(agentBody, []byte("alice@example.test")) || !bytes.Contains(agentBody, []byte("al***@***.test")) {
+		t.Fatalf("agent caller did not receive masked labels: %s", agentBody)
+	}
+
+	// Native tool always masks labels and never leaks keys.
+	var toolRaw json.RawMessage
+	if err := h.CLI.RunJSON(
+		ctx,
+		&toolRaw,
+		"tool",
+		"invoke",
+		"compozy__provider_usage_list",
+		"--input",
+		`{"provider_id":"codex"}`,
+		"-o",
+		"json",
+	); err != nil {
+		t.Fatalf("tool invoke compozy__provider_usage_list error = %v", err)
+	}
+	for _, secret := range []string{"alice@example.test", "bob@example.test", upstream.ClientKey, upstream.ManagementKey} {
+		if bytes.Contains(toolRaw, []byte(secret)) {
+			t.Fatalf("tool output leaked %q: %s", secret, toolRaw)
+		}
+	}
+	if !bytes.Contains(toolRaw, []byte("al***@***.test")) {
+		t.Fatalf("tool output missing masked account label: %s", toolRaw)
+	}
+
+	// CLI --accounts hides names by default and --show-accounts reveals them for local operator.
+	maskedCLI, _, err := h.CLI.Run(ctx, "provider", "usage", "list", "codex", "--accounts")
+	if err != nil {
+		t.Fatalf("cli usage list --accounts error = %v", err)
+	}
+	if !strings.Contains(maskedCLI, "al***@***.test") || strings.Contains(maskedCLI, "alice@example.test") {
+		t.Fatalf("cli masked output = %s", maskedCLI)
+	}
+	fullCLI, _, err := h.CLI.Run(ctx, "provider", "usage", "list", "codex", "--accounts", "--show-accounts")
+	if err != nil {
+		t.Fatalf("cli usage list --accounts --show-accounts error = %v", err)
+	}
+	if !strings.Contains(fullCLI, "alice@example.test") {
+		t.Fatalf("cli full output = %s", fullCLI)
 	}
 }

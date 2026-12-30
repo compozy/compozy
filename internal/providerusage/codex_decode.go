@@ -20,8 +20,10 @@ type codexHTTPWindow struct {
 	ResetsAt    *int64   `json:"reset_at"`
 }
 type codexHTTPRate struct {
-	Primary   *codexHTTPWindow `json:"primary_window"`
-	Secondary *codexHTTPWindow `json:"secondary_window"`
+	Allowed      *bool            `json:"allowed"`
+	LimitReached *bool            `json:"limit_reached"`
+	Primary      *codexHTTPWindow `json:"primary_window"`
+	Secondary    *codexHTTPWindow `json:"secondary_window"`
 }
 type codexCredits struct {
 	Balance json.RawMessage `json:"balance"`
@@ -129,6 +131,11 @@ func decodeCodexRPC(limits codexRPCLimits) (Snapshot, error) {
 	return snapshot, nil
 }
 func decodeCodexHTTP(data []byte) (Snapshot, error) {
+	snapshot, _, err := decodeCodexHTTPWithLimitFlag(data)
+	return snapshot, err
+}
+
+func decodeCodexHTTPWithLimitFlag(data []byte) (Snapshot, bool, error) {
 	var payload struct {
 		PlanType   string         `json:"plan_type"`
 		RateLimit  *codexHTTPRate `json:"rate_limit"`
@@ -139,28 +146,31 @@ func decodeCodexHTTP(data []byte) (Snapshot, error) {
 		} `json:"additional_rate_limits"`
 	}
 	if err := json.Unmarshal(data, &payload); err != nil {
-		return Snapshot{}, NewUsageError(ErrorCodeParseError, "Codex")
+		return Snapshot{}, false, NewUsageError(ErrorCodeParseError, "Codex")
 	}
 	snapshot := codexSnapshot(SourceKindOAuthHTTP, "Codex OAuth", payload.PlanType)
 	if err := addHTTPRate(&snapshot, payload.RateLimit, "", ""); err != nil {
-		return Snapshot{}, err
+		return Snapshot{}, false, err
 	}
 	for _, additional := range payload.Additional {
 		slug := modelSlug(additional.Name)
 		if slug == "" {
-			return Snapshot{}, NewUsageError(ErrorCodeParseError, "Codex")
+			return Snapshot{}, false, NewUsageError(ErrorCodeParseError, "Codex")
 		}
 		if err := addHTTPRate(&snapshot, additional.RateLimit, "model:"+slug+":", " · "+additional.Name); err != nil {
-			return Snapshot{}, err
+			return Snapshot{}, false, err
 		}
 	}
 	if err := addCodexCredits(&snapshot, payload.Credits); err != nil {
-		return Snapshot{}, err
+		return Snapshot{}, false, err
 	}
 	if len(snapshot.Windows) == 0 && len(snapshot.Balances) == 0 {
-		return Snapshot{}, NewUsageError(ErrorCodeParseError, "Codex")
+		return Snapshot{}, false, NewUsageError(ErrorCodeParseError, "Codex")
 	}
-	return snapshot, nil
+	blocked := payload.RateLimit != nil &&
+		((payload.RateLimit.LimitReached != nil && *payload.RateLimit.LimitReached) ||
+			(payload.RateLimit.Allowed != nil && !*payload.RateLimit.Allowed))
+	return snapshot, blocked, nil
 }
 func addHTTPRate(snapshot *Snapshot, rate *codexHTTPRate, prefix, suffix string) error {
 	if rate == nil {

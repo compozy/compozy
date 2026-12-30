@@ -8,6 +8,22 @@ import (
 	"strings"
 )
 
+// ReportPeerComputerMoveProgressParams carries the path, query, and header parameters.
+type ReportPeerComputerMoveProgressParams struct {
+	MoveID string `url:"move_id"`
+}
+
+// ReportPeerComputerMoveProgress Computer move peer operation. Required scopes: sessions:operate Experimental: pin the exact SDK version.
+func (c *Client) ReportPeerComputerMoveProgress(ctx context.Context, params ReportPeerComputerMoveProgressParams, body ProgressRequest) (*AbortPeerComputerMoveResponse, error) {
+	path := "/api/session-moves/peer/{move_id}/progress"
+	path = strings.ReplaceAll(path, "{move_id}", url.PathEscape(params.MoveID))
+	var out AbortPeerComputerMoveResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // RequeueLoopNodeParams carries the path, query, and header parameters.
 type RequeueLoopNodeParams struct {
 	WorkspaceID string  `url:"workspace_id"`
@@ -426,10 +442,4 @@ func (c *Client) RetryProfileOperation(ctx context.Context, params RetryProfileO
 		return nil, err
 	}
 	return &out, nil
-}
-
-// RevertAgentSkillReviewParams carries the path, query, and header parameters.
-type RevertAgentSkillReviewParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
 }

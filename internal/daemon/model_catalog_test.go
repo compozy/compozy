@@ -29,6 +29,7 @@ import (
 	"github.com/compozy/compozy/internal/modelcatalog"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/providerproxy"
+	"github.com/compozy/compozy/internal/providerproxy/proxytest"
 	"github.com/compozy/compozy/internal/providerusage"
 	settingspkg "github.com/compozy/compozy/internal/settings"
 	"github.com/compozy/compozy/internal/store"
@@ -5166,5 +5167,143 @@ func TestNativeProviderProxyStatus(t *testing.T) {
 		bytes.Contains(result.Structured, []byte("base_url")) ||
 		!bytes.Contains(result.Structured, []byte("client_key_refused")) {
 		t.Fatal("unsafe or incomplete status")
+	}
+}
+
+// UT-018: routed providers use provider_proxy without touching direct auth, profile opt-outs stay
+// isolated, and compozy__provider_usage_list / refresh expose pool + masked accounts only.
+func TestProviderUsageProxyResolverAndTools(t *testing.T) {
+	t.Parallel()
+	upstream := proxytest.New(t)
+	upstream.Set("/v1/models", proxytest.Response{
+		Status: http.StatusOK,
+		Body:   `{"data":[{"id":"claude-sonnet-4","owned_by":"anthropic"},{"id":"gpt-5.4","owned_by":"openai"}]}`,
+	})
+	upstream.Set("/v8/management/credentials", proxytest.Response{
+		Status: http.StatusOK,
+		Body: `{"files":[` +
+			`{"provider":"claude","name":"alice@example.test","auth_index":"idx-1","label":"alice@example.test"},` +
+			`{"provider":"codex","name":"bob@example.test","auth_index":"idx-2","label":"bob@example.test","id_token":{"chatgpt_account_id":"acct-2"}}` +
+			`]}`,
+	})
+	codexBody, err := json.Marshal(map[string]any{
+		"status_code": http.StatusOK,
+		"body":        `{"plan_type":"pro","rate_limit":{"primary_window":{"used_percent":45,"limit_window_seconds":18000}}}`,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	upstream.Set("/v8/management/requests/api-call", proxytest.Response{
+		Status: http.StatusOK,
+		Body:   string(codexBody),
+	})
+
+	home := testHomePaths(t)
+	cfg := testConfig(t, home)
+	cfg.ProviderUsage = compozyconfig.DefaultProviderUsageConfig()
+	cfg.ProviderUsage.Providers = map[string]compozyconfig.ProviderUsageProviderConfig{
+		"claude": {Enabled: false},
+	}
+	cfg.Providers["claude-work"] = compozyconfig.ProviderConfig{
+		Command:         "CLAUDE_CONFIG_DIR=/tmp/work claude-agent-acp",
+		RuntimeProvider: "claude",
+	}
+
+	proxy := providerproxy.New(providerproxy.Options{
+		Config:    cfg.ProviderProxy,
+		Providers: cfg.Providers,
+		Save:      func(context.Context, compozyconfig.ProviderProxyConfig, map[string]string) error { return nil },
+	})
+	if _, err := proxy.Connect(t.Context(), providerproxy.ConnectRequest{
+		BaseURL:       upstream.URL,
+		ClientKey:     upstream.ClientKey,
+		ManagementKey: upstream.ManagementKey,
+	}); err != nil {
+		t.Fatalf("proxy.Connect() error = %v", err)
+	}
+
+	registry := providerUsageCollectors(time.Now, proxy, cfg.ProviderUsage.RefreshInterval)
+	resolver := &providerUsageResolver{
+		cfg:        cfg,
+		home:       home,
+		collectors: registry,
+		proxy:      proxy,
+	}
+	targets, err := resolver.Targets(t.Context(), store.DefaultProfileID)
+	if err != nil {
+		t.Fatalf("resolver.Targets() error = %v", err)
+	}
+	byID := make(map[string]providerusage.Target, len(targets))
+	for _, target := range targets {
+		byID[target.ProviderID] = target
+	}
+	if byID["codex"].CollectorID != providerusage.ProviderProxyCollectorID ||
+		byID["codex"].AuthRouteFingerprint != "" || len(byID["codex"].Route.Env) != 0 {
+		t.Fatalf("codex target = %+v, want provider_proxy without direct route", byID["codex"])
+	}
+	if byID["claude"].Status != providerusage.StatusDisabled {
+		t.Fatalf("opted-out claude status = %q, want disabled", byID["claude"].Status)
+	}
+	if byID["claude-work"].CollectorID != "claude" {
+		t.Fatalf("alias claude-work collector = %q, want direct claude", byID["claude-work"].CollectorID)
+	}
+
+	manager := providerusage.NewService(providerusage.Options{
+		Resolver:        resolver,
+		Collectors:      registry,
+		RefreshInterval: cfg.ProviderUsage.RefreshInterval,
+	})
+	t.Cleanup(func() { _ = manager.Shutdown(context.Background()) })
+
+	native := &daemonNativeTools{deps: &daemonNativeToolsDeps{
+		Config:        cfg,
+		ProviderUsage: manager,
+		ProviderProxy: proxy,
+	}}
+	bindings := native.providerUsageToolBindings()
+	refreshOut, err := bindings[toolspkg.ToolIDProviderUsageRefresh].call(
+		t.Context(),
+		toolspkg.Scope{ProfileID: store.DefaultProfileID},
+		toolspkg.CallRequest{
+			ToolID: toolspkg.ToolIDProviderUsageRefresh,
+			Input:  json.RawMessage(`{"provider_ids":["codex"]}`),
+		},
+	)
+	if err != nil {
+		t.Fatalf("provider_usage_refresh error = %v", err)
+	}
+	listOut, err := bindings[toolspkg.ToolIDProviderUsageList].call(
+		t.Context(),
+		toolspkg.Scope{ProfileID: store.DefaultProfileID},
+		toolspkg.CallRequest{
+			ToolID: toolspkg.ToolIDProviderUsageList,
+			Input:  json.RawMessage(`{"provider_id":"codex"}`),
+		},
+	)
+	if err != nil {
+		t.Fatalf("provider_usage_list error = %v", err)
+	}
+
+	for _, raw := range [][]byte{refreshOut.Structured, listOut.Structured} {
+		for _, forbidden := range []string{
+			"bob@example.test", "alice@example.test", upstream.ClientKey, upstream.ManagementKey,
+		} {
+			if bytes.Contains(raw, []byte(forbidden)) {
+				t.Fatalf("tool output leaked %q: %s", forbidden, raw)
+			}
+		}
+	}
+	var env contract.ProviderUsageEnvelope
+	if err := json.Unmarshal(listOut.Structured, &env); err != nil {
+		t.Fatal(err)
+	}
+	if len(env.Targets) != 1 || env.Targets[0].Pool == nil || len(env.Targets[0].Accounts) != 1 {
+		t.Fatalf("unexpected tool usage envelope: %+v", env)
+	}
+	if env.Targets[0].CollectorID != "" {
+		t.Fatalf("collector_id = %q, want empty on canonical routed provider", env.Targets[0].CollectorID)
+	}
+	if env.Targets[0].Accounts[0].Label != "bo***@***.test" {
+		t.Fatalf("masked account label = %q, want bo***@***.test", env.Targets[0].Accounts[0].Label)
 	}
 }

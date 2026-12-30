@@ -345,7 +345,8 @@ func (c *Client) ListProviderModelsByProvider(ctx context.Context, params ListPr
 
 // ListProviderUsageParams carries the path, query, and header parameters.
 type ListProviderUsageParams struct {
-	Profile *string `url:"profile"`
+	Profile      *string `url:"profile"`
+	AccountNames *string `url:"account_names"`
 }
 
 // ListProviderUsage Read cached provider usage (experimental) Experimental: pin the exact SDK version.
@@ -354,6 +355,9 @@ func (c *Client) ListProviderUsage(ctx context.Context, params ListProviderUsage
 	query := url.Values{}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
+	}
+	if params.AccountNames != nil {
+		query.Set("account_names", *params.AccountNames)
 	}
 	if len(query) > 0 {
 		path += "?" + query.Encode()

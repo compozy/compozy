@@ -28,11 +28,32 @@ const (
 type SourceKind string
 
 const (
-	SourceKindCLIRPC      SourceKind = "cli_rpc"
-	SourceKindOAuthHTTP   SourceKind = "oauth_http"
-	SourceKindAPIKeyHTTP  SourceKind = "api_key_http" //nolint:gosec // Public source-kind identifier, not a credential.
-	SourceKindACPObserved SourceKind = "acp_observed"
+	SourceKindCLIRPC        SourceKind = "cli_rpc"
+	SourceKindOAuthHTTP     SourceKind = "oauth_http"
+	SourceKindAPIKeyHTTP    SourceKind = "api_key_http" //nolint:gosec // Public source-kind identifier, not a credential.
+	SourceKindACPObserved   SourceKind = "acp_observed"
+	SourceKindProviderProxy SourceKind = "provider_proxy"
 )
+
+type PoolState string
+
+const (
+	PoolStateOpen      PoolState = "open"
+	PoolStateWaiting   PoolState = "waiting"
+	PoolStateNoAccount PoolState = "no_account"
+	PoolStateUnknown   PoolState = "unknown"
+)
+
+type PoolAccountState string
+
+const (
+	PoolAccountAvailable   PoolAccountState = "available"
+	PoolAccountWaiting     PoolAccountState = "waiting"
+	PoolAccountNeedsSignIn PoolAccountState = "needs_sign_in"
+	PoolAccountOff         PoolAccountState = "off"
+)
+
+const ProviderProxyCollectorID = "provider_proxy"
 
 type WindowKind string
 
@@ -88,12 +109,13 @@ const (
 )
 
 const (
-	headerAuthorization = "Authorization"
-	headerAccept        = "Accept"
-	collectorJSONType   = "application/json"
-	sessionWindowLabel  = "Session"
-	weeklyWindowLabel   = "Weekly"
-	monthlyWindowLabel  = "Monthly"
-	jsonNull            = "null"
-	creditsUnit         = "credits"
+	headerAuthorization      = "Authorization"
+	headerAccept             = "Accept"
+	collectorJSONType        = "application/json"
+	sessionWindowLabel       = "Session"
+	weeklyWindowLabel        = "Weekly"
+	monthlyWindowLabel       = "Monthly"
+	jsonNull                 = "null"
+	creditsUnit              = "credits"
+	providerProxySourceLabel = "Provider proxy"
 )

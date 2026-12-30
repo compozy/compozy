@@ -340,6 +340,28 @@ type ProviderUsageError struct {
 	RetryAfter *time.Time `json:"retry_after"`
 }
 
+// ProviderUsagePool is a daemon API value.
+type ProviderUsagePool struct {
+	State             string     `json:"state"`
+	AccountsTotal     int        `json:"accounts_total"`
+	AccountsAvailable int        `json:"accounts_available"`
+	ReopensAt         *time.Time `json:"reopens_at"`
+}
+
+// ProviderUsagePoolAccount is a daemon API value.
+type ProviderUsagePoolAccount struct {
+	ID          string                  `json:"id"`
+	Label       string                  `json:"label"`
+	Plan        string                  `json:"plan"`
+	State       string                  `json:"state"`
+	AvailableAt *time.Time              `json:"available_at"`
+	Windows     []ProviderUsageWindow   `json:"windows"`
+	Balances    []ProviderUsageBalance  `json:"balances"`
+	SpendCaps   []ProviderUsageSpendCap `json:"spend_caps"`
+	MeasuredAt  *time.Time              `json:"measured_at"`
+	Error       *ProviderUsageError     `json:"error"`
+}
+
 // ProviderUsageRefreshRequest is a daemon API value.
 type ProviderUsageRefreshRequest struct {
 	Profile       string   `json:"profile,omitempty"`
@@ -374,21 +396,23 @@ type ProviderUsageStreamEvent struct {
 
 // ProviderUsageTarget is a daemon API value.
 type ProviderUsageTarget struct {
-	ProviderID    string                  `json:"provider_id"`
-	CollectorID   string                  `json:"collector_id,omitempty"`
-	ProviderName  string                  `json:"provider_name"`
-	Status        string                  `json:"status"`
-	Source        *ProviderUsageSource    `json:"source"`
-	Account       *ProviderUsageAccount   `json:"account"`
-	Windows       []ProviderUsageWindow   `json:"windows"`
-	Balances      []ProviderUsageBalance  `json:"balances"`
-	SpendCaps     []ProviderUsageSpendCap `json:"spend_caps"`
-	Confidence    string                  `json:"confidence"`
-	MeasuredAt    *time.Time              `json:"measured_at"`
-	CheckedAt     *time.Time              `json:"checked_at"`
-	NextRefreshAt *time.Time              `json:"next_refresh_at"`
-	Refreshing    bool                    `json:"refreshing"`
-	Error         *ProviderUsageError     `json:"error"`
+	ProviderID    string                     `json:"provider_id"`
+	CollectorID   string                     `json:"collector_id,omitempty"`
+	ProviderName  string                     `json:"provider_name"`
+	Status        string                     `json:"status"`
+	Source        *ProviderUsageSource       `json:"source"`
+	Account       *ProviderUsageAccount      `json:"account"`
+	Pool          *ProviderUsagePool         `json:"pool,omitzero"`
+	Accounts      []ProviderUsagePoolAccount `json:"accounts,omitzero"`
+	Windows       []ProviderUsageWindow      `json:"windows"`
+	Balances      []ProviderUsageBalance     `json:"balances"`
+	SpendCaps     []ProviderUsageSpendCap    `json:"spend_caps"`
+	Confidence    string                     `json:"confidence"`
+	MeasuredAt    *time.Time                 `json:"measured_at"`
+	CheckedAt     *time.Time                 `json:"checked_at"`
+	NextRefreshAt *time.Time                 `json:"next_refresh_at"`
+	Refreshing    bool                       `json:"refreshing"`
+	Error         *ProviderUsageError        `json:"error"`
 }
 
 // ProviderUsageTraySignal is a daemon API value.
@@ -423,17 +447,4 @@ type PushError struct {
 	Code    string    `json:"code"`
 	Message string    `json:"message"`
 	At      time.Time `json:"at"`
-}
-
-// PushStatus is a daemon API value.
-type PushStatus struct {
-	Enabled      bool       `json:"enabled"`
-	Preview      string     `json:"preview"`
-	Recipients   int        `json:"recipients"`
-	Unattested   int        `json:"unattested"`
-	Backlog      int        `json:"backlog"`
-	LastEventAt  *time.Time `json:"last_event_at"`
-	LastError    *PushError `json:"last_error"`
-	LastStage    string     `json:"last_stage,omitempty"`
-	LastPlatform string     `json:"last_platform,omitempty"`
 }

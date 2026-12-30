@@ -3996,6 +3996,8 @@ export type {
   ProviderUsageBalance,
   ProviderUsageEnvelope,
   ProviderUsageError,
+  ProviderUsagePool,
+  ProviderUsagePoolAccount,
   ProviderUsageRefreshRequest,
   ProviderUsageSource,
   ProviderUsageSpendCap,

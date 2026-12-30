@@ -30,6 +30,8 @@ type Snapshot struct {
 	Status        Status
 	Source        *Source // nil before first success
 	Account       *Account
+	Pool          *PoolSummary
+	Accounts      []PoolAccount
 	Windows       []Window
 	Balances      []Balance
 	SpendCaps     []SpendCap
@@ -49,6 +51,26 @@ type Source struct {
 type Account struct {
 	Label string // email or org display name; display-only
 	Plan  string // provider plan string, verbatim ("max_20x", "pro", "team")
+}
+
+type PoolSummary struct {
+	State             PoolState
+	AccountsTotal     int
+	AccountsAvailable int
+	ReopensAt         *time.Time
+}
+
+type PoolAccount struct {
+	ID          string
+	Label       string
+	Plan        string
+	State       PoolAccountState
+	AvailableAt *time.Time
+	Windows     []Window
+	Balances    []Balance
+	SpendCaps   []SpendCap
+	MeasuredAt  *time.Time
+	Error       *UsageError
 }
 
 type Window struct {

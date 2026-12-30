@@ -91,6 +91,9 @@ func providerUsageToolResult(
 		usage := providerusage.AsUsageError(err, "provider")
 		return toolspkg.ToolResult{}, toolspkg.NewToolError(toolspkg.ErrorCode(usage.Code), id, usage.Message, err)
 	}
-	payload := core.ProviderUsageEnvelopePayload(envelope)
+	payload := core.ProviderUsageEnvelopePayloadWithOptions(
+		envelope,
+		core.ProviderUsagePayloadOptions{MaskDirectEmails: true},
+	)
 	return structuredResult(payload, fmt.Sprintf("%d provider usage targets", len(payload.Targets)))
 }
