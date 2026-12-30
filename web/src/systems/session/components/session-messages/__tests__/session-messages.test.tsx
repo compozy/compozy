@@ -1,6 +1,7 @@
 import type { ThreadMessage } from "@assistant-ui/react";
 import type { ReactNode } from "react";
 import { CLARIFY_EVENT_TYPE } from "@compozy/client-core";
+import { LocaleProvider } from "@compozy/i18n/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -10,6 +11,12 @@ import { TooltipProvider, UIProvider } from "@compozy/ui";
 
 import { createAgentMessageRows } from "@/components/assistant-ui/agent-message-rows";
 import { useAgentMessageIndex } from "@/components/assistant-ui/hooks/use-agent-message-index";
+import {
+  TimelineMessageIdContext,
+  agentMessagePartsOf,
+  assistantDataPartMarkRole,
+} from "@/components/assistant-ui/session-agent-message-parts";
+import { SessionSteerReceipt } from "@/components/assistant-ui/session-steer-receipt";
 import { SessionThread } from "@/components/assistant-ui/session-thread";
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
 import { computersListOptions } from "@/systems/computers";
@@ -46,6 +53,7 @@ import { sentReplies, sentReplyRecipients } from "@/systems/session/lib/session-
 import { toReadonlyThreadMessages } from "@/systems/session/lib/session-thread-repository";
 import { SessionTranscriptThreadProvider } from "@/systems/session/lib/session-transcript-thread-context";
 import { steerProvenanceForMessages } from "@/systems/session/lib/steer-provenance-cache";
+import { PROMPT_STEERED_MARKER } from "@/systems/session/lib/steer-marker";
 import { SteerProvenanceProvider } from "@/systems/session/lib/steer-provenance-context";
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 import type { SessionMessage } from "@/systems/session/types";
@@ -70,7 +78,7 @@ import {
 } from "@/systems/session/lib/session-message-replies";
 
 import { AgentMessageList } from "../../agent-messages/agent-message-list";
-import { AgentMessageMark } from "../../agent-messages/agent-message-mark";
+import { AgentMessageMark, AgentMessageMarkView } from "../../agent-messages/agent-message-mark";
 import { SessionQueueEntryRow } from "../../session-queue-strip-row";
 import { SessionMessageCard } from "../session-message-card";
 import type { SessionMessageParty } from "../session-message-party";
@@ -2453,6 +2461,276 @@ describe("agent message marks", () => {
       ).toBeInTheDocument()
     );
     failedAndDeleted.unmount();
+  });
+
+  it("AM-20 gives mark count buttons and pending faces distinct localized accessible names while keeping compact visible copy", async () => {
+    stubDetailReads({
+      [SENDER_ID]: sessionDetail(SENDER_ID, "Refactor billing", "claude"),
+      [target.sessionId]: sessionDetail(target.sessionId, "Billing reviewer", "codex"),
+    });
+    const drawer = sessionWindowDrawerLogic.createStore();
+    const billingItems = [
+      markItem("b-1", {
+        sessionId: SENDER_ID,
+        workspaceId: WS,
+        agentName: "claude",
+        titleAtSend: "Refactor billing",
+      }),
+      markItem("b-2", {
+        sessionId: SENDER_ID,
+        workspaceId: WS,
+        agentName: "claude",
+        titleAtSend: "Refactor billing",
+      }),
+    ];
+    const reviewerItems = [
+      markItem("r-1", {
+        sessionId: target.sessionId,
+        workspaceId: WS,
+        agentName: "codex",
+        titleAtSend: "Billing reviewer",
+      }),
+      markItem("r-2", {
+        sessionId: target.sessionId,
+        workspaceId: WS,
+        agentName: "codex",
+        titleAtSend: "Billing reviewer",
+      }),
+    ];
+    const markA: AgentMessageMarkModel = {
+      anchor: transcriptRowKey("b-1", null),
+      itemKeys: ["b-1", "b-2"],
+    };
+    const markB: AgentMessageMarkModel = {
+      anchor: transcriptRowKey("r-1", null),
+      itemKeys: ["r-1", "r-2"],
+    };
+    const allItems = [...billingItems, ...reviewerItems];
+    const twoMarkIndex: AgentMessageIndex = {
+      marks: [markA, markB],
+      sections: [{ moment: null, items: allItems }],
+      markByAnchor: new Map([
+        [markA.anchor, markA],
+        [markB.anchor, markB],
+      ]),
+      hidden: new Set([transcriptRowKey("b-2", null), transcriptRowKey("r-2", null)]),
+      markOfItem: new Map([
+        ["b-1", markA],
+        ["b-2", markA],
+        ["r-1", markB],
+        ["r-2", markB],
+      ]),
+      itemByKey: new Map(allItems.map(item => [item.key, item])),
+    };
+
+    const renderMarks = (locale: "en" | "pt-BR") => (
+      <LocaleProvider locale={locale}>
+        <TooltipProvider>
+          <SessionRuntimeRenderContext
+            value={{
+              durableMessageIds: new Set(),
+              expiredInteractions: new Map(),
+              resolvedInteractions: new Map(),
+              sessionId: primarySessionFixture.id,
+              workspaceId: WS,
+            }}
+          >
+            <AgentMessagesDrawerContext value={drawer}>
+              <AgentMessageIndexContext value={twoMarkIndex}>
+                <AgentMessageMark mark={markA} />
+                <AgentMessageMark mark={markB} />
+              </AgentMessageIndexContext>
+            </AgentMessagesDrawerContext>
+          </SessionRuntimeRenderContext>
+        </TooltipProvider>
+      </LocaleProvider>
+    );
+
+    const view = render(renderMarks("en"), { wrapper });
+    const enCountA = screen.getByRole("button", {
+      name: "Agent messages with Refactor billing, 2 messages",
+    });
+    const enCountB = screen.getByRole("button", {
+      name: "Agent messages with Billing reviewer, 2 messages",
+    });
+    expect(enCountA).toHaveTextContent("2 messages");
+    expect(enCountB).toHaveTextContent("2 messages");
+
+    view.rerender(renderMarks("pt-BR"));
+    const ptCountA = screen.getByRole("button", {
+      name: "Mensagens de agentes com Refactor billing, 2 mensagens",
+    });
+    const ptCountB = screen.getByRole("button", {
+      name: "Mensagens de agentes com Billing reviewer, 2 mensagens",
+    });
+    expect(ptCountA).toHaveTextContent("2 mensagens");
+    expect(ptCountB).toHaveTextContent("2 mensagens");
+    view.unmount();
+
+    // Multi-peer, overflow, failure count, and pending fallbacks in both locales.
+    const pendingParty: SessionMessageParty = {
+      sessionId: "sess-pending",
+      workspaceId: WS,
+      title: null,
+      agentName: "claude",
+      pending: true,
+    };
+    const renderViews = (locale: "en" | "pt-BR") => (
+      <LocaleProvider locale={locale}>
+        <TooltipProvider>
+          <AgentMessageMarkView
+            anchor="pending-one"
+            firstItemKey="p-1"
+            faces={[{ key: "p-1", party: pendingParty, count: 1, firstItemKey: "p-1" }]}
+            total={1}
+            open={false}
+            onToggle={vi.fn()}
+            onSelectFace={vi.fn()}
+          />
+          <AgentMessageMarkView
+            anchor="multi-fail"
+            firstItemKey="m-1"
+            faces={[
+              { key: "billing", party: sender, count: 2, firstItemKey: "m-1" },
+              { key: "reviewer", party: target, count: 2, firstItemKey: "m-2" },
+            ]}
+            total={6}
+            overflowCount={2}
+            failedCount={1}
+            open={false}
+            onToggle={vi.fn()}
+            onSelectFace={vi.fn()}
+          />
+        </TooltipProvider>
+      </LocaleProvider>
+    );
+
+    const extra = render(renderViews("en"), { wrapper });
+    expect(screen.getByRole("button", { name: "another session, 1 message" })).toHaveAttribute(
+      "aria-busy",
+      "true"
+    );
+    expect(
+      screen.getByRole("button", { name: "Agent messages with another session, 1 message" })
+    ).toHaveTextContent("1 message");
+    expect(
+      screen.getByRole("button", {
+        name: "Agent messages with Refactor billing, Billing reviewer, and 2 other sessions, 6 messages, 1 not sent",
+      })
+    ).toHaveTextContent("+2 · 6 messages·1 not sent");
+
+    extra.rerender(renderViews("pt-BR"));
+    expect(screen.getByRole("button", { name: "outra sessão, 1 mensagem" })).toHaveAttribute(
+      "aria-busy",
+      "true"
+    );
+    expect(
+      screen.getByRole("button", { name: "Mensagens de agentes com outra sessão, 1 mensagem" })
+    ).toHaveTextContent("1 mensagem");
+    expect(
+      screen.getByRole("button", {
+        name: "Mensagens de agentes com Refactor billing, Billing reviewer e mais 2 sessões, 6 mensagens, 1 não enviada",
+      })
+    ).toHaveTextContent("+2 · 6 mensagens·1 não enviada");
+    extra.unmount();
+  });
+
+  it("AM-23 ignores unsupported authored-id and steer-prefixed keys and matches only data:<partId>", () => {
+    stubDetailReads({ [SENDER_ID]: sessionDetail(SENDER_ID, "Refactor billing", "claude") });
+    const messageId = "asst-steer-collision";
+    const partId = "steer-part-1";
+    const authoredMessageId = "row-collide";
+    const markerData = {
+      type: "transcript_marker.created",
+      turn_id: messageId,
+      timestamp: new Date(AT).toISOString(),
+      marker: {
+        kind: PROMPT_STEERED_MARKER,
+        summary: "Steered into live turn.",
+        occurred_at: new Date(AT).toISOString(),
+        evidence: {
+          message_id: authoredMessageId,
+          authored_text: "Check retry budget before merging",
+          steer_delivery: "pending_injection",
+          origin: {
+            kind: "session",
+            session_id: SENDER_ID,
+            workspace_id: WS,
+            agent_name: "claude",
+            title_at_send: "Refactor billing",
+            hop: 1,
+            notify_on_complete: false,
+          },
+        },
+      },
+    };
+    const steerPart = {
+      id: partId,
+      type: "data-compozy-event",
+      timestamp: new Date(AT).toISOString(),
+      data: markerData,
+    };
+    const assistantMsg = {
+      id: messageId,
+      role: "assistant",
+      content: [steerPart],
+    };
+    const provenance = steerProvenanceForMessages([assistantMsg], "en");
+    const unsupportedOnlyIndex: AgentMessageIndex = {
+      marks: [],
+      sections: [],
+      markByAnchor: new Map(),
+      hidden: new Set([
+        transcriptRowKey(messageId, authoredMessageId),
+        transcriptRowKey(messageId, `steer:${authoredMessageId}`),
+      ]),
+      markOfItem: new Map(),
+      itemByKey: new Map(),
+    };
+
+    const unsupportedParts = agentMessagePartsOf(assistantMsg, provenance, unsupportedOnlyIndex);
+    expect(unsupportedParts.hiddenParts.size).toBe(0);
+    expect(unsupportedParts.anchorParts.size).toBe(0);
+    expect(
+      assistantDataPartMarkRole(
+        { kind: "data", id: partId, name: "data-compozy-event", data: markerData },
+        messageId,
+        unsupportedOnlyIndex
+      )
+    ).toBeNull();
+
+    const drawer = sessionWindowDrawerLogic.createStore();
+    const renderReceipt = provenance.renderFor(markerData);
+    expect(renderReceipt?.kind).toBe("receipt");
+    if (renderReceipt?.kind === "receipt") {
+      const view = render(
+        <TimelineMessageIdContext value={messageId}>
+          <AgentMessagesDrawerContext value={drawer}>
+            <AgentMessageIndexContext value={unsupportedOnlyIndex}>
+              <SessionSteerReceipt provenance={renderReceipt.provenance} />
+            </AgentMessageIndexContext>
+          </AgentMessagesDrawerContext>
+        </TimelineMessageIdContext>,
+        { wrapper }
+      );
+      expect(screen.getByText("Check retry budget before merging")).toBeInTheDocument();
+      view.unmount();
+    }
+
+    const realKeyIndex: AgentMessageIndex = {
+      ...unsupportedOnlyIndex,
+      hidden: new Set([transcriptRowKey(messageId, `data:${partId}`)]),
+    };
+    expect(
+      agentMessagePartsOf(assistantMsg, provenance, realKeyIndex).hiddenParts.has(steerPart)
+    ).toBe(true);
+    expect(
+      assistantDataPartMarkRole(
+        { kind: "data", id: partId, name: "data-compozy-event", data: markerData },
+        messageId,
+        realKeyIndex
+      )
+    ).toBe("hidden");
   });
 });
 
