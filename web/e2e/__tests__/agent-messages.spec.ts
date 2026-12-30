@@ -392,38 +392,67 @@ test("AM-E2E-005: the receiver answers with the header message ID so the questio
   await expect(reloadedQuestion).not.toContainText(`${receiverTitle} has not answered yet`);
 });
 
-test("AM-E2E-006: finding a word only in a hidden agent message opens the drawer with the match highlighted", async ({
-  appPage,
-  runtime,
-}) => {
-  const hiddenWord = "quasarbudget";
-  const scene = await prepareSessionMessageScene(appPage, runtime);
+async function seedLongFindScene(
+  scene: Awaited<ReturnType<typeof prepareSessionMessageScene>>
+): Promise<string> {
   const receiverId = await createNamedSession(scene, receiverAgent, receiverTitle);
   fixture.writeReplacements({ [TARGET_PLACEHOLDER]: receiverId });
-  const senderId = await createNamedSession(scene, senderAgent, senderAlphaTitle);
+
+  // Match the #101/#114 scene: 12 four-line notes from A C A D E F G H I A A A behind Mark 1,
+  // a separating operator turn, a 37-line message with `quasarbudget` on its last line behind
+  // Mark 2, an operator filler turn repeating `quasarbudget`, and one trailing note behind Mark 3.
+  const senderNames = ["A", "C", "D", "E", "F", "G", "H", "I"] as const;
+  const senderByKey = new Map<string, string>();
+  for (const label of senderNames) {
+    senderByKey.set(label, await createNamedSession(scene, senderAgent, `Peer ${label}`));
+  }
 
   await promptSession(scene, receiverId, "hello reviewer");
-  await promptSession(scene, senderId, "send hidden keyword");
-  await waitForSessionEventText(scene, receiverId, "Threshold check queued.");
+  const preambleOrder = ["A", "C", "A", "D", "E", "F", "G", "H", "I", "A", "A", "A"] as const;
+  for (let index = 0; index < preambleOrder.length; index += 1) {
+    const senderId = senderByKey.get(preambleOrder[index])!;
+    await promptSession(scene, senderId, `send find note ${index + 1}`);
+    await waitForSessionEventText(scene, receiverId, `Background note ${index + 1}.`);
+  }
 
+  await promptSession(scene, receiverId, "filler turn 1");
+  await promptSession(scene, senderByKey.get("A")!, "send hidden keyword");
+  await waitForSessionEventText(scene, receiverId, "Threshold check queued.");
+  await promptSession(scene, receiverId, "filler turn 2 quasarbudget");
+  await promptSession(scene, senderByKey.get("C")!, "send find trailing");
+  await waitForSessionEventText(scene, receiverId, "Background note 13.");
+  return receiverId;
+}
+
+async function assertHiddenFindMatchStaysInView(
+  scene: Awaited<ReturnType<typeof prepareSessionMessageScene>>,
+  receiverId: string,
+  viewport: { width: number; height: number }
+): Promise<void> {
+  const hiddenWord = "quasarbudget";
+  const narrow = viewport.width < 960;
+  await scene.page.setViewportSize(viewport);
   const receiver = await openNamedSession(scene, receiverAgent, receiverId);
-  const ui = sessionWindowSelectors(receiver.window, appPage);
-  await expect(receiver.window.getByText("Threshold check queued.")).toBeVisible();
+  const ui = sessionWindowSelectors(receiver.window, scene.page);
+  await expect(receiver.window.getByText("filler turn 2 quasarbudget")).toBeVisible();
   await expect(receiver.window.getByTestId("agent-message-mark").first()).toBeVisible();
-  await expect(messagesDrawer(receiver.window)).toHaveCount(0);
-  await expect(receiver.window.getByText(hiddenWord)).toHaveCount(0);
+  const drawerScope = narrow ? scene.page : receiver.window;
+  await expect(messagesDrawer(drawerScope)).toHaveCount(0);
 
   await ui.chatView.click();
-  await appPage.keyboard.press("ControlOrMeta+f");
+  await scene.page.keyboard.press("ControlOrMeta+f");
   const findBar = receiver.window.getByTestId("session-find-bar");
   const findInput = findBar.getByTestId("session-find-input");
   await expect(findInput).toBeVisible();
   await findInput.fill(hiddenWord);
-  await expect(findBar.getByTestId("session-find-match")).toHaveCount(1);
+  await expect(findBar.getByTestId("session-find-match")).toHaveCount(2);
   await findInput.press("Enter");
 
-  const drawer = messagesDrawer(receiver.window);
+  const drawer = messagesDrawer(drawerScope);
   await expect(drawer).toBeVisible();
+  if (narrow) {
+    await expect(messagesDrawerDialog(scene.page)).toHaveAttribute("data-mode", "overlay");
+  }
   const matchedBubble = drawerBubbleByBody(drawer, "in", hiddenWord);
   await expect(matchedBubble).toHaveCount(1);
   await expect(matchedBubble).toBeVisible();
@@ -432,7 +461,7 @@ test("AM-E2E-006: finding a word only in a hidden agent message opens the drawer
   ).toHaveCount(1);
   await expect
     .poll(() =>
-      appPage.evaluate(() => [
+      scene.page.evaluate(() => [
         ...Array.from(CSS.highlights.get("session-find-active") ?? [], range => range.toString()),
         ...Array.from(CSS.highlights.get("session-find-match") ?? [], range => range.toString()),
         ...Array.from(
@@ -443,30 +472,112 @@ test("AM-E2E-006: finding a word only in a hidden agent message opens the drawer
     )
     .toContain(hiddenWord);
 
-  // The match is on the last line of a long message, with other messages above and below. The list measures
-  // those rows after the jump, so the match must stay on screen for a full second.
-  const matchStaysVisible = () =>
-    appPage.evaluate(async () => {
-      const isVisible = () => {
-        const range = [
-          ...(CSS.highlights.get("session-find-active") ?? []),
-          ...(CSS.highlights.get("session-find-match") ?? []),
-        ].find(
-          entry =>
-            entry.startContainer.parentElement?.closest('[data-testid="agent-message-list"]') !=
-            null
-        ) as Range | undefined;
-        const list = document.querySelector('[data-testid="agent-message-list"]');
-        if (!range || !list) return false;
-        const match = range.getBoundingClientRect();
-        const bounds = list.getBoundingClientRect();
-        return match.height > 0 && match.top >= bounds.top && match.bottom <= bounds.bottom;
-      };
-      for (let frame = 0; frame < 60; frame += 1) {
-        await new Promise(resolve => requestAnimationFrame(resolve));
-        if (!isVisible()) return false;
-      }
-      return true;
-    });
-  await expect.poll(matchStaysVisible).toBe(true);
+  // Measure after layout settles (60 frames) so a post-measure scroll jump below the viewport or
+  // sheet bottom cannot pass on an earlier transient frame.
+  const settledGeometry = await scene.page.evaluate(async () => {
+    for (let frame = 0; frame < 60; frame += 1) {
+      await new Promise(resolve => requestAnimationFrame(resolve));
+    }
+    const range = [
+      ...(CSS.highlights.get("session-find-active") ?? []),
+      ...(CSS.highlights.get("session-find-match") ?? []),
+    ].find(
+      entry =>
+        entry.startContainer.parentElement?.closest('[data-testid="agent-message-list"]') != null
+    ) as Range | undefined;
+    const list = document.querySelector('[data-testid="agent-message-list"]');
+    if (!range || !list) {
+      return { status: `missing:${range ? "list" : "range"}` };
+    }
+    const match = range.getBoundingClientRect();
+    const bounds = list.getBoundingClientRect();
+    const visibleTop = Math.max(bounds.top, 0);
+    const visibleBottom = Math.min(bounds.bottom, window.innerHeight);
+    const inView = match.height > 0 && match.top >= visibleTop && match.bottom <= visibleBottom;
+    return {
+      status: inView
+        ? "in-view"
+        : `out-of-view:match=${match.top.toFixed(1)}..${match.bottom.toFixed(1)},bounds=${visibleTop.toFixed(1)}..${visibleBottom.toFixed(1)}`,
+    };
+  });
+  expect(settledGeometry.status).toBe("in-view");
+}
+
+test("AM-E2E-006: finding a word in a hidden long message opens the drawer with the match in view", async ({
+  appPage,
+  runtime,
+}) => {
+  const scene = await prepareSessionMessageScene(appPage, runtime);
+  const receiverId = await seedLongFindScene(scene);
+  await assertHiddenFindMatchStaysInView(scene, receiverId, { width: 1396, height: 900 });
+});
+
+test("AM-E2E-006 (390 px): finding a word in a hidden long message opens the narrow sheet with the match in view", async ({
+  appPage,
+  runtime,
+}) => {
+  const scene = await prepareSessionMessageScene(appPage, runtime);
+  const receiverId = await seedLongFindScene(scene);
+  await assertHiddenFindMatchStaysInView(scene, receiverId, { width: 390, height: 844 });
+});
+
+async function assertSeeTheTalkOpensInitiatingMessage(
+  receiverWindow: ReturnType<typeof sessionWindow>
+): Promise<void> {
+  const clarify = sessionClarifySelectors(receiverWindow);
+  await expect(clarify.card).toBeVisible();
+  await expect(clarify.question).toContainText("Which billing tier migrates first?");
+  await expect(receiverWindow.getByTestId("agent-message-mark")).toHaveCount(1);
+
+  const dockSeeTheTalk = clarify.card.getByTestId("clarification-see-the-talk");
+  await expect(dockSeeTheTalk).toBeVisible();
+  await dockSeeTheTalk.click();
+
+  const drawer = messagesDrawer(receiverWindow);
+  await expect(drawer).toBeVisible();
+  await expect(
+    drawerBubbleByBody(drawer, "in", "Which billing tier should we migrate first?")
+  ).toBeVisible();
+
+  await messagesDrawerDialog(receiverWindow).getByRole("button", { name: "Close drawer" }).click();
+  await expect(drawer).toHaveCount(0);
+
+  await clarify.card.getByTestId("clarification-dock-open-panel").click();
+  await expect(receiverWindow.getByTestId("session-questions-panel")).toBeVisible();
+  const panelSeeTheTalk = receiverWindow.getByTestId("clarification-see-the-talk");
+  await expect(panelSeeTheTalk).toBeVisible();
+  await panelSeeTheTalk.click();
+
+  await expect(drawer).toBeVisible();
+  await expect(
+    drawerBubbleByBody(drawer, "in", "Which billing tier should we migrate first?")
+  ).toBeVisible();
+  await messagesDrawerDialog(receiverWindow).getByRole("button", { name: "Close drawer" }).click();
+  await expect(drawer).toHaveCount(0);
+}
+
+test("AM-E2E-007: See the talk opens the initiating agent message both live and after a cold load", async ({
+  appPage,
+  runtime,
+}) => {
+  await appPage.setViewportSize({ width: 1396, height: 900 });
+  const scene = await prepareSessionMessageScene(appPage, runtime);
+  const receiverId = await createNamedSession(scene, receiverAgent, receiverTitle);
+  const senderId = await createNamedSession(scene, senderAgent, senderAlphaTitle);
+  fixture.writeReplacements({
+    [TARGET_PLACEHOLDER]: receiverId,
+    [SENDER_PLACEHOLDER]: senderId,
+  });
+
+  const receiver = await openNamedSession(scene, receiverAgent, receiverId);
+  await sendFromComposer(scene, receiver, "hello reviewer");
+  await expect(receiver.window.getByText("Ready to review.")).toBeVisible();
+
+  await promptSession(scene, senderId, "ask with clarify");
+  await assertSeeTheTalkOpensInitiatingMessage(receiver.window);
+
+  // Cold-load the recipient permalink while the clarify question is still pending.
+  await appPage.goto("about:blank");
+  const reloaded = await openNamedSession(scene, receiverAgent, receiverId);
+  await assertSeeTheTalkOpensInitiatingMessage(reloaded.window);
 });
