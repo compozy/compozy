@@ -5,6 +5,30 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.8.22 - 2026-12-30
+
+### Bug Fixes
+
+- Bound boot wake recovery and cache redacted MCP descriptors (#2659)
+- Keep MCP projections stable for catalogs with masked text (#2665)
+- Include causes in monitor and subagent failure logs (#2661)
+- Remove verified partial worktree checkouts (#2662)
+- Recover checkpoint shadows after interrupted initialization (#2660)
+- Accept ended process groups on macOS (#2671)
+- Retry closing checkout writer records (#2668)
+- Keep session wait blocked while a turn is active (#2674)
+- Bound automatic flight recorder memory (#2672)
+
+### Features
+
+- Let always-on agents act, wait and remember (#2652)
+
+### Performance Improvements
+
+- Restore fast CompozyOS sessions with large MCP tool catalogs (#2670)
+- Bound CompozyOS held-input counts to the sessions of one instance (#2675)
+- Reduce CompozyOS case maintenance replay and refresh cost (#2677)
+
 ## 0.8.21 - 2026-12-29
 
 ### Bug Fixes
@@ -2550,6 +2574,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - _(repo)_ Many improvements
 - _(repo)_ Add cy prefix for skills and memory system
 
+[0.8.22]: https://github.com/compozy/compozy/compare/v0.8.21...v0.8.22
 [0.8.21]: https://github.com/compozy/compozy/compare/v0.8.20...v0.8.21
 [0.8.20]: https://github.com/compozy/compozy/compare/v0.8.19...v0.8.20
 [0.8.19]: https://github.com/compozy/compozy/compare/v0.8.18...v0.8.19
