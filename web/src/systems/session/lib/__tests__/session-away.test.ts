@@ -130,6 +130,18 @@ describe("deriveAwayDigest", () => {
     });
   });
 
+  it("Should not count the check of a finished turn as a check-in", () => {
+    const checks = (["activity", "delivery_unchecked"] as const).map((kind, index) => ({
+      ...report(`d${index}`, kind, "2026-11-01T00:10:00Z"),
+      reason: "delivery_check",
+      delivery_state: kind === "activity" ? "needs_you" : "unchecked",
+    }));
+    const away = { ...AWAY, reports: [...AWAY.reports, ...checks] };
+    expect(deriveAwayDigest(away, "Triage Lead", NOW)).toEqual(
+      deriveAwayDigest(AWAY, "Triage Lead", NOW)
+    );
+  });
+
   it.each([
     [
       "en",

@@ -1469,6 +1469,109 @@ func TestAgentInstanceCommands(t *testing.T) {
 		})
 	}
 
+	// The profile reads that precede an instance read without a complete agent identity.
+	sourceScriptProfileReads := map[string]string{
+		"/api/profiles":           `[{"name":"default","state":"active"}]`,
+		"/api/profiles/selection": `[]`,
+	}
+	// A check-in source script has only the variables that scriptEnv sets. It must send the shell marker and no
+	// partial identity, so the daemon lets it read and refuses its changes.
+	for _, tc := range []struct {
+		args   string
+		method string
+		path   string
+	}{
+		{"agent instance list --agent triage --all-workspaces -o json", "GET", "/api/agent-instances"},
+		{"agent instance resume triage --global", "POST", instancePath + "/resume"},
+	} {
+		t.Run("Should send only the shell marker from a source script for "+tc.args, func(t *testing.T) {
+			t.Parallel()
+			var requested bool
+			client := &daemonClient{
+				target: LocalClientTarget("/tmp/compozy.sock"),
+				httpClient: &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+					res := httptest.NewRecorder()
+					res.Header().Set("Content-Type", "application/json")
+					if profiles, ok := sourceScriptProfileReads[req.URL.Path]; ok {
+						// bytes.Buffer.WriteString always returns a nil error.
+						res.Body.WriteString(profiles)
+						return res.Result(), nil
+					}
+					if req.Header.Get(agentidentity.HeaderShellSession) != "triage" ||
+						req.Header.Get(agentidentity.HeaderSessionID) != "" ||
+						req.Header.Get(agentidentity.HeaderAgent) != "" {
+						t.Errorf("source script headers on %s: %v", req.URL.Path, req.Header)
+					}
+					switch {
+					case req.Method == http.MethodGet && req.URL.Path == "/api/agent-instances":
+						requested = requested || tc.method == http.MethodGet
+						// bytes.Buffer.WriteString always returns a nil error.
+						res.Body.WriteString(`{"instances":[{"id":"ainst-test","agent_name":"triage"}]}`)
+					case req.Method == tc.method && req.URL.Path == tc.path:
+						requested = true
+						res.WriteHeader(http.StatusForbidden)
+						// bytes.Buffer.WriteString always returns a nil error.
+						res.Body.WriteString(
+							`{"code":"person_only","error":"Use an active agent session or an operator terminal."}`,
+						)
+					default:
+						t.Errorf("unexpected request %s %s", req.Method, req.URL.Path)
+					}
+					return res.Result(), nil
+				})},
+			}
+			deps := newWorkspaceTestDeps(t, client)
+			env := map[string]string{agentidentity.EnvAgent: "triage", "COMPOZY_SOURCE_ID": "src-mail"}
+			deps.getenv = func(key string) string { return env[key] }
+			out, _, err := executeRootCommand(t, deps, strings.Fields(tc.args)...)
+			if !requested {
+				t.Fatalf("request not sent: %v", err)
+			}
+			if tc.method == http.MethodGet {
+				if err != nil || !strings.Contains(out, `"ainst-test"`) {
+					t.Fatalf("read = %q, %v", out, err)
+				}
+				return
+			}
+			apiErr, ok := errors.AsType[*daemonAPIError](err)
+			if !ok || apiErr.errorPayload().Code != "person_only" {
+				t.Fatalf("change error = %v", err)
+			}
+		})
+	}
+
+	t.Run("Should send a session ID without an agent name as an identity", func(t *testing.T) {
+		t.Parallel()
+		var sent atomic.Bool
+		client := &daemonClient{
+			target: LocalClientTarget("/tmp/compozy.sock"),
+			httpClient: &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+				res := httptest.NewRecorder()
+				res.Header().Set("Content-Type", "application/json")
+				if profiles, ok := sourceScriptProfileReads[req.URL.Path]; ok {
+					// bytes.Buffer.WriteString always returns a nil error.
+					res.Body.WriteString(profiles)
+					return res.Result(), nil
+				}
+				sent.Store(req.URL.Path == "/api/agent-instances" &&
+					req.Header.Get(agentidentity.HeaderSessionID) == "sess-ended" &&
+					req.Header.Get(agentidentity.HeaderShellSession) == "sess-ended")
+				res.WriteHeader(http.StatusUnauthorized)
+				// bytes.Buffer.WriteString always returns a nil error.
+				res.Body.WriteString(`{"code":"identity_required","error":"COMPOZY_AGENT is required"}`)
+				return res.Result(), nil
+			})},
+		}
+		deps := newWorkspaceTestDeps(t, client)
+		env := map[string]string{agentidentity.EnvSessionID: "sess-ended"}
+		deps.getenv = func(key string) string { return env[key] }
+		_, _, err := executeRootCommand(t, deps, strings.Fields("agent instance list --all-workspaces -o json")...)
+		apiErr, ok := errors.AsType[*daemonAPIError](err)
+		if !sent.Load() || !ok || apiErr.errorPayload().Code != "identity_required" {
+			t.Fatalf("sent=%t error=%v", sent.Load(), err)
+		}
+	})
+
 	t.Run("Should send the item ID and a local snooze date without looking through instances", func(t *testing.T) {
 		t.Parallel()
 		var changed atomic.Bool

@@ -3827,3 +3827,104 @@ func TestAgentInstanceProposalDispositions(t *testing.T) {
 		}
 	})
 }
+
+func TestAgentInstanceShellWithoutSession(t *testing.T) {
+	// Invariant: a local shell marker that names no session, such as a check-in source script with only
+	// COMPOZY_AGENT, reads instances and stays refused for each change. The marker of an ended session and
+	// partial credentials stay refused, also for reads.
+	// Owning layer/canonical suite: instance HTTP handlers in agent_instances_test.go.
+	db, err := globaldb.OpenGlobalDB(t.Context(), filepath.Join(t.TempDir(), "shell-script.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	instance, _, err := db.Instances().AdmitCreate(t.Context(), agentinstance.Instance{
+		ProfileID: store.DefaultProfileID, AgentName: "triage", PermissionCeiling: "{}", CreatedByKind: "human",
+	}, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture := newHandlerFixture(
+		t,
+		&testutil.StubSessionManager{StatusFn: func(_ context.Context, id string) (*session.Info, error) {
+			if id != "sess-ended" {
+				return nil, session.ErrSessionNotFound
+			}
+			return &session.Info{
+				ID: id, AgentName: "triage", ProfileID: store.DefaultProfileID, State: session.StateStopped,
+			}, nil
+		}},
+		testutil.StubObserver{},
+		testutil.StubWorkspaceService{},
+	)
+	fixture.Handlers.AgentInstances = &core.AgentInstanceAPI{
+		Service:            &agentinstance.Service{},
+		Store:              db.Instances(),
+		CountActive:        db.Instances().CountActive,
+		MaxActiveInstances: 3,
+		SkillProposals:     &agentinstance.SkillProposalService{},
+		Authority:          agentinstance.Authority{Callers: db.Instances()},
+		Profiles:           instanceProfileOwners{{ID: store.DefaultProfileID, Name: "default"}},
+	}
+	fixture.Engine.GET("/api/agent-instances", fixture.Handlers.ListAgentInstances)
+	fixture.Engine.GET("/api/agent-instances/:id", fixture.Handlers.GetAgentInstance)
+	fixture.Engine.POST("/api/agent-instances/:id/pause", fixture.Handlers.PauseAgentInstance)
+	fixture.Engine.POST("/api/agent-instances/:id/resume", fixture.Handlers.ResumeAgentInstance)
+	serve := func(t *testing.T, method, path string, headers map[string]string) *httptest.ResponseRecorder {
+		t.Helper()
+		request := httptest.NewRequestWithContext(t.Context(), method, path, nil)
+		for name, value := range headers {
+			request.Header.Set(name, value)
+		}
+		response := httptest.NewRecorder()
+		fixture.Engine.ServeHTTP(response, request)
+		return response
+	}
+	script := map[string]string{agentidentity.HeaderShellSession: "triage"}
+
+	t.Run("Should let a source script read instances", func(t *testing.T) {
+		list := serve(t, http.MethodGet, "/api/agent-instances?all_workspaces=true", script)
+		var body contract.AgentInstanceListResponse
+		decodeJSON(t, list.Body.Bytes(), &body)
+		if list.Code != http.StatusOK || len(body.Instances) != 1 || body.Instances[0].ID != instance.ID {
+			t.Fatalf("list = %d %s", list.Code, list.Body.String())
+		}
+		detail := serve(t, http.MethodGet, "/api/agent-instances/"+instance.ID, script)
+		if detail.Code != http.StatusOK || !strings.Contains(detail.Body.String(), instance.ID) {
+			t.Fatalf("detail = %d %s", detail.Code, detail.Body.String())
+		}
+	})
+	t.Run("Should refuse a change from a source script", func(t *testing.T) {
+		for _, verb := range []string{"pause", "resume"} {
+			response := serve(t, http.MethodPost, "/api/agent-instances/"+instance.ID+"/"+verb, script)
+			if response.Code != http.StatusForbidden || !strings.Contains(response.Body.String(), "person_only") {
+				t.Fatalf("%s = %d %s", verb, response.Code, response.Body.String())
+			}
+		}
+		stored, err := db.Instances().Get(t.Context(), instance.ID)
+		if err != nil || stored.State != instance.State || stored.PauseReason != instance.PauseReason {
+			t.Fatalf("instance changed: %+v %v", stored, err)
+		}
+	})
+	t.Run("Should refuse a read from the shell of an ended session", func(t *testing.T) {
+		ended := map[string]string{agentidentity.HeaderShellSession: "sess-ended"}
+		for _, path := range []string{"/api/agent-instances?all_workspaces=true", "/api/agent-instances/" + instance.ID} {
+			response := serve(t, http.MethodGet, path, ended)
+			if response.Code != http.StatusForbidden || !strings.Contains(response.Body.String(), "person_only") {
+				t.Fatalf("%s = %d %s", path, response.Code, response.Body.String())
+			}
+		}
+	})
+	t.Run("Should refuse partial credentials", func(t *testing.T) {
+		response := serve(t, http.MethodGet, "/api/agent-instances", map[string]string{
+			agentidentity.HeaderAgent: "triage", agentidentity.HeaderShellSession: "triage",
+		})
+		if response.Code == http.StatusOK || !strings.Contains(response.Body.String(), "identity_required") {
+			t.Fatalf("partial credentials = %d %s", response.Code, response.Body.String())
+		}
+	})
+}

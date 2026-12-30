@@ -18,7 +18,8 @@ export interface StageKeyActions {
   focusOn: (seat: SceneSeat) => void;
   /** Gives the focus back to the map. */
   leave: () => void;
-  onSelect: (sessionId: string | null) => void;
+  /** What Escape does when nothing is open: it closes the session, or it leaves the room. */
+  onLeave: () => void;
 }
 
 /** The buttons of a question card, in their order. */
@@ -47,14 +48,14 @@ function handleCardKey(
   event.preventDefault();
 }
 
-/** Escape closes the card first, then it leaves the character, and then it closes the panel. */
+/** Escape closes the card first, then it leaves the character, and then `onLeave` has it. */
 function handleEscape(
   current: SceneSeat | undefined,
-  { hasOpenedCard, closeCard, leave, onSelect }: StageKeyActions
+  { hasOpenedCard, closeCard, leave, onLeave }: StageKeyActions
 ): void {
   if (current && hasOpenedCard) closeCard();
   else if (current) leave();
-  else onSelect(null);
+  else onLeave();
 }
 
 export function handleStageKey(event: KeyboardEvent<HTMLElement>, actions: StageKeyActions): void {

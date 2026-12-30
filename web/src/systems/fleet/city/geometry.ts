@@ -99,7 +99,6 @@ export const metrics: PlaceMetrics = {
   familyGap: 0.7,
   margin: MARGIN,
   minPlace: { width: PITCH * 2 + MARGIN * 2, depth: PITCH * 2 + MARGIN * 2 },
-  maxChildren: 12,
   placeGap: 34,
   homeLevel: HOME_LEVEL,
   project,

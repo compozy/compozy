@@ -8,6 +8,7 @@
 import {
   CLARIFY_EVENT_TYPE,
   isAgentEventPayload,
+  isSilentDeliveryCheck,
   normalizePermissionDecision,
   parseClarifyEvent,
   permissionCancellationStatus,
@@ -147,8 +148,8 @@ function nonOwnerSessionSendToolCallIds(
 /**
  * The message's content without parts that draw nothing of their own in the
  * transcript: bound/superseded steer markers, dock-only pending clarifications
- * and generic pending permissions, folded away-digest reports, and duplicate
- * session-message sends owned by a later message.
+ * and generic pending permissions, folded away-digest reports, delivery checks
+ * that ask nothing, and duplicate session-message sends owned by a later message.
  */
 export function visibleAssistantContent(
   content: unknown,
@@ -171,9 +172,9 @@ export function visibleAssistantContent(
     if (isCompozyPermissionPart(part)) {
       return permissionPartRenders(part.data, expiredInteractions);
     }
-    if (hiddenReportIds && hiddenReportIds.size > 0) {
-      const report = reportPartData(part);
-      if (report !== null && hiddenReportIds.has(report.report_id)) return false;
+    const report = reportPartData(part);
+    if (report !== null) {
+      return !isSilentDeliveryCheck(report.payload) && !hiddenReportIds?.has(report.report_id);
     }
     if (nonOwnerSendIds && nonOwnerSendIds.size > 0) {
       if (part.type === "tool-call") {

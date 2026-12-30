@@ -2639,6 +2639,22 @@ describe("SessionThread transcript states", () => {
         ],
       } as unknown as SessionMessage,
       {
+        id: "report-delivered",
+        role: "assistant",
+        parts: [
+          {
+            type: "data-compozy-report",
+            data: {
+              report_id: "d1",
+              instance_id: instance.id,
+              kind: "activity",
+              created_at: "2026-11-01T03:50:00Z",
+              payload: { reason: "delivery_check", delivery_state: "done" },
+            },
+          },
+        ],
+      } as unknown as SessionMessage,
+      {
         id: "after-reports",
         role: "assistant",
         parts: [{ type: "text", text: "Ready to continue.", state: "done" }],
@@ -2653,7 +2669,8 @@ describe("SessionThread transcript states", () => {
     await screen.findByText("Ready to continue.");
     await waitFor(() => {
       const pieces = screen.getAllByTestId("assistant-message");
-      // Leading report renders the away digest; the non-leading folded report mounts no shell.
+      // Leading report renders the away digest; the non-leading folded report and the check of a
+      // delivered turn mount no shell.
       expect(pieces).toHaveLength(2);
       for (const piece of pieces) expect(piece).not.toBeEmptyDOMElement();
       expect(pieces[0]).toHaveClass("pb-transcript-inline-gap");

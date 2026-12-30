@@ -40,7 +40,6 @@ export const metrics: PlaceMetrics = {
   familyGap: 0.9,
   margin: MARGIN,
   minPlace: { width: 6.2, depth: 6.2 },
-  maxChildren: 12,
   // A home stands on the flat land, so nobody takes it for the hill of a leader.
   homeLevel: 0,
   placeGap: 26,

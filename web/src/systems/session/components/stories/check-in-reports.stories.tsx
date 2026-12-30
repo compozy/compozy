@@ -3,7 +3,13 @@ import type { ReactNode } from "react";
 
 import { CheckInToolCallRows, CheckInToolCallsDisclosure } from "@/systems/agent";
 
-import { REPORT_CHOICES, REPORT_TOOL_CALLS, REPORT_TRIAGE } from "../../mocks/report-fixtures";
+import {
+  REPORT_CHOICES,
+  REPORT_DELIVERY_CHECK,
+  REPORT_TOOL_CALLS,
+  REPORT_TRIAGE,
+} from "../../mocks/report-fixtures";
+import { DeliveryReport } from "../always-on/reports/delivery-report";
 import { Notice, ShoulderTap } from "../always-on/reports/report-entry";
 
 const SUMMARY = { total: 4, writes_done: 1, writes_maybe: 1, denied: 1 };
@@ -161,5 +167,15 @@ export const Activity: Story = {
       title="The check-in made 1 change"
       when="23:30"
     />
+  ),
+};
+
+/** A finished turn that waits for you, then one that something stopped. */
+export const DeliveryCheck: Story = {
+  render: () => (
+    <>
+      <DeliveryReport agent={REPORT_TRIAGE} alert="needs_you" data={REPORT_DELIVERY_CHECK} />
+      <DeliveryReport agent={REPORT_TRIAGE} alert="blocked" data={REPORT_DELIVERY_CHECK} />
+    </>
   ),
 };
