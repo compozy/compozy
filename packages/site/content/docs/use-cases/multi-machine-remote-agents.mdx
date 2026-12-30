@@ -64,20 +64,20 @@ target location.
 
 ## Evidence to keep
 
-| Evidence                | Command                                     | Why it matters                                                               |
-| ----------------------- | ------------------------------------------- | ---------------------------------------------------------------------------- |
-| Linked computer health  | `compozy computer status devbox -o json`    | Reports active transport (`direct`, SSH, or hosted route) and diagnostics.   |
-| Learned route table     | `compozy computer routes devbox`            | Shows every address the controller tries in priority order.                  |
-| Remote session catalog  | `compozy session list --computer devbox -o json` | Confirms the session is running on the intended machine and workspace.  |
-| Remote host readiness   | `compozy remote status -o json`             | Run on the target host to confirm hosted-route and device approval status.   |
+| Evidence               | Command                                          | Why it matters                                                             |
+| ---------------------- | ------------------------------------------------ | -------------------------------------------------------------------------- |
+| Linked computer health | `compozy computer status devbox -o json`         | Reports active transport (`direct`, SSH, or hosted route) and diagnostics. |
+| Learned route table    | `compozy computer routes devbox`                 | Shows every address the controller tries in priority order.                |
+| Remote session catalog | `compozy session list --computer devbox -o json` | Confirms the session is running on the intended machine and workspace.     |
+| Remote host readiness  | `compozy remote status -o json`                  | Run on the target host to confirm hosted-route and device approval status. |
 
 ## Failure path
 
-| Symptom                             | First check                               | Next page                                                       |
-| ----------------------------------- | ----------------------------------------- | --------------------------------------------------------------- |
-| SSH setup fails or service stopped  | `compozy computer status devbox -o json`  | [Add a Computer over SSH](/docs/computers/ssh-setup)            |
-| Controller reports `computer_offline` | `compozy computer routes devbox`        | [Use a Linked Computer](/docs/computers/controller)             |
-| Hosted route handshake fails        | `compozy remote status -o json`           | [Remote Access to This Computer](/docs/computers/remote-host)   |
+| Symptom                               | First check                              | Next page                                                     |
+| ------------------------------------- | ---------------------------------------- | ------------------------------------------------------------- |
+| SSH setup fails or service stopped    | `compozy computer status devbox -o json` | [Add a Computer over SSH](/docs/computers/ssh-setup)          |
+| Controller reports `computer_offline` | `compozy computer routes devbox`         | [Use a Linked Computer](/docs/computers/controller)           |
+| Hosted route handshake fails          | `compozy remote status -o json`          | [Remote Access to This Computer](/docs/computers/remote-host) |
 
 ## Next steps
 

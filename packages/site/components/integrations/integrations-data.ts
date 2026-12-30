@@ -81,7 +81,7 @@ export function providerGuide(slug: IntegrationSlug, locale: Locale): ProviderGu
         ...base,
         metaDescription: m.site_integrations_claude_meta({}, { locale }),
         lead: m.site_integrations_claude_lead({}, { locale }),
-        agentMd: `---\nname: claude-worker\nprovider: claude\nmodel: claude-sonnet-5\nlean_environment: true\n---\nImplement scoped repository changes and verify tests before handoff.`,
+        agentMd: `---\nname: claude-worker\nprovider: claude\nmodel: claude-sonnet-5\nlean_environment: true\n---\nImplement scoped repository changes and verify tests before completion.`,
         configToml: `[defaults]\nprovider = "claude"\n\n[providers.claude.models]\ndefault = "claude-sonnet-5"`,
         cliCommands: `compozy provider auth login claude\ncompozy provider inspect claude -o json\ncompozy session new --workspace . --agent claude-worker --name feature-slice`,
         highlights: [
@@ -179,7 +179,7 @@ export function providerGuide(slug: IntegrationSlug, locale: Locale): ProviderGu
             body: m.site_integrations_cursor_h2_body({}, { locale }),
           },
           {
-            id: "handoff",
+            id: "continuation",
             heading: m.site_integrations_cursor_h3_title({}, { locale }),
             body: m.site_integrations_cursor_h3_body({}, { locale }),
           },

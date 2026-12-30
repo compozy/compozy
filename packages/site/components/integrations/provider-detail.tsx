@@ -121,7 +121,9 @@ function ProviderHighlightsSection({ guide, locale }: { guide: ProviderGuide; lo
   return (
     <section className={cn("border-b py-16 md:py-24", HAIRLINE)}>
       <div className={CONTAINER}>
-        <H2 size="sm">{m.site_integrations_detail_adds_heading({ name: guide.name }, { locale })}</H2>
+        <H2 size="sm">
+          {m.site_integrations_detail_adds_heading({ name: guide.name }, { locale })}
+        </H2>
         <div className="mt-10 grid gap-5 md:grid-cols-2">
           {guide.highlights.map(item => (
             <article
@@ -188,12 +190,8 @@ function ProviderNotesSection({ guide, locale }: { guide: ProviderGuide; locale:
           <TextLink href="/docs/agents/providers">
             {m.site_integrations_cta_docs({}, { locale })}
           </TextLink>
-          <TextLink href="/compare">
-            {m.site_integrations_cross_compare({}, { locale })}
-          </TextLink>
-          <TextLink href="/glossary">
-            {m.site_integrations_cross_glossary({}, { locale })}
-          </TextLink>
+          <TextLink href="/compare">{m.site_integrations_cross_compare({}, { locale })}</TextLink>
+          <TextLink href="/glossary">{m.site_integrations_cross_glossary({}, { locale })}</TextLink>
         </div>
       </div>
     </section>

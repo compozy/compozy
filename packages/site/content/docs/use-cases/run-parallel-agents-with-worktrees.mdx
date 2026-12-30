@@ -32,8 +32,8 @@ commit rather than copying uncommitted edits from your main checkout.
     and Codex on another) without terminal conflicts.
   </WorkflowStep>
   <WorkflowStep title="Delegate isolated subagents or a Swarm when a slice splits">
-    Inside a session, let an agent call isolated subagents or start a Swarm when one objective splits
-    into parallel branches.
+    Inside a session, let an agent call isolated subagents or start a Swarm when one objective
+    splits into parallel branches.
   </WorkflowStep>
   <WorkflowStep title="Review diffs and track linked pull requests">
     Inspect each session's branch diff and associate pull requests without moving where the session
@@ -69,20 +69,20 @@ compozy session link sess_1234 --pr-number 412
 
 ## Evidence to keep
 
-| Evidence                | Command                                                    | Why it matters                                                           |
-| ----------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------ |
-| Registered worktrees    | `compozy worktree list --workspace project --refresh -o json` | Confirms each checkout path, branch, and ready state.                    |
-| Delegated child runs    | `compozy session subagents sess_1234 -o json`              | Shows subagent status, branch names, and settled results.                |
-| Per-slice branch diff   | `compozy session changes sess_1234 --base main -o json`    | Verifies exact changed files before opening or updating a pull request.  |
-| Linked pull request     | `compozy session link sess_1234 -o json`                   | Keeps PR tracking attached to the session without changing its checkout. |
+| Evidence              | Command                                                       | Why it matters                                                           |
+| --------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Registered worktrees  | `compozy worktree list --workspace project --refresh -o json` | Confirms each checkout path, branch, and ready state.                    |
+| Delegated child runs  | `compozy session subagents sess_1234 -o json`                 | Shows subagent status, branch names, and settled results.                |
+| Per-slice branch diff | `compozy session changes sess_1234 --base main -o json`       | Verifies exact changed files before opening or updating a pull request.  |
+| Linked pull request   | `compozy session link sess_1234 -o json`                      | Keeps PR tracking attached to the session without changing its checkout. |
 
 ## Failure path
 
-| Symptom                             | First check                                                 | Next page                                                                |
-| ----------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------ |
-| Worktree creation fails on setup    | `compozy worktree list --workspace project --refresh -o json` | [Create or Adopt a Worktree](/docs/worktrees/create-and-adopt)           |
-| Parallel edits land in one checkout | `compozy session status sess_1234 -o json`                  | [Worktrees](/docs/worktrees)                                             |
-| Leftover worktree blocks cleanup    | `compozy worktree list --workspace project --include-removed` | [Removal and Recovery](/docs/worktrees/removal-and-recovery)             |
+| Symptom                             | First check                                                   | Next page                                                      |
+| ----------------------------------- | ------------------------------------------------------------- | -------------------------------------------------------------- |
+| Worktree creation fails on setup    | `compozy worktree list --workspace project --refresh -o json` | [Create or Adopt a Worktree](/docs/worktrees/create-and-adopt) |
+| Parallel edits land in one checkout | `compozy session status sess_1234 -o json`                    | [Worktrees](/docs/worktrees)                                   |
+| Leftover worktree blocks cleanup    | `compozy worktree list --workspace project --include-removed` | [Removal and Recovery](/docs/worktrees/removal-and-recovery)   |
 
 ## Next steps
 

@@ -55,9 +55,7 @@ function CompareHero({ locale }: { locale: Locale }) {
         </nav>
 
         <div className="max-w-[840px]">
-          <LandingEyebrow icon={Scale}>
-            {m.site_compare_eyebrow({}, { locale })}
-          </LandingEyebrow>
+          <LandingEyebrow icon={Scale}>{m.site_compare_eyebrow({}, { locale })}</LandingEyebrow>
           <div className="[&_h1]:md:text-[68px] [&_h1]:md:leading-[1.02]">
             <H1>{m.site_compare_title({}, { locale })}</H1>
           </div>

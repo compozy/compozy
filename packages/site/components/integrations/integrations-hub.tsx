@@ -19,11 +19,7 @@ import {
 } from "@/components/site/primitives";
 import Link from "@/components/site/site-link";
 import { featuredProviderSummaries } from "./integrations-data";
-import {
-  BUILTIN_PROVIDER_COUNT,
-  CUSTOM_PROVIDER_SNIPPET,
-  allProviderRows,
-} from "./provider-specs";
+import { BUILTIN_PROVIDER_COUNT, CUSTOM_PROVIDER_SNIPPET, allProviderRows } from "./provider-specs";
 
 function IntegrationsHero({ locale }: { locale: Locale }) {
   return (
@@ -49,9 +45,7 @@ function IntegrationsHero({ locale }: { locale: Locale }) {
         </nav>
 
         <div className="max-w-[820px]">
-          <LandingEyebrow icon={Plug}>
-            {m.site_integrations_eyebrow({}, { locale })}
-          </LandingEyebrow>
+          <LandingEyebrow icon={Plug}>{m.site_integrations_eyebrow({}, { locale })}</LandingEyebrow>
           <div className="[&_h1]:md:text-[68px] [&_h1]:md:leading-[1.02]">
             <H1>{m.site_integrations_title({}, { locale })}</H1>
           </div>
@@ -120,10 +114,7 @@ function AllProvidersSection({ locale }: { locale: Locale }) {
       <div className={CONTAINER}>
         <div className="max-w-[760px]">
           <H2 size="sm">
-            {m.site_integrations_all_heading(
-              { count: String(BUILTIN_PROVIDER_COUNT) },
-              { locale }
-            )}
+            {m.site_integrations_all_heading({ count: String(BUILTIN_PROVIDER_COUNT) }, { locale })}
           </H2>
           <Muted className="mt-4">{m.site_integrations_all_lead({}, { locale })}</Muted>
         </div>
@@ -205,9 +196,7 @@ function CustomProviderSection({ locale }: { locale: Locale }) {
             <TextLink href="/docs/agents/providers">
               {m.site_integrations_custom_docs({}, { locale })}
             </TextLink>
-            <TextLink href="/compare">
-              {m.site_integrations_cross_compare({}, { locale })}
-            </TextLink>
+            <TextLink href="/compare">{m.site_integrations_cross_compare({}, { locale })}</TextLink>
             <TextLink href="/glossary">
               {m.site_integrations_cross_glossary({}, { locale })}
             </TextLink>

@@ -65,19 +65,19 @@ compozy agent instance reports triage --workspace project -o json
 
 ## Evidence to keep
 
-| Evidence                | Command                                                             | Why it matters                                                              |
-| ----------------------- | ------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| Instance and sources    | `compozy agent instance show triage --workspace project -o json`    | Reports check-in state, source poll status, and active budget limits.       |
+| Evidence                | Command                                                               | Why it matters                                                              |
+| ----------------------- | --------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| Instance and sources    | `compozy agent instance show triage --workspace project -o json`      | Reports check-in state, source poll status, and active budget limits.       |
 | Check-in decisions      | `compozy agent instance check-ins triage --workspace project -o json` | Confirms skipped quiet checks (`digest_empty`, `digest_unchanged`) vs runs. |
-| Proposals and citations | `compozy agent instance reports triage --workspace project -o json` | Preserves item keys and source URLs behind each proposed action.            |
+| Proposals and citations | `compozy agent instance reports triage --workspace project -o json`   | Preserves item keys and source URLs behind each proposed action.            |
 
 ## Failure path
 
-| Symptom                          | First check                                                         | Next page                                                     |
-| -------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Symptom                          | First check                                                         | Next page                                                       |
+| -------------------------------- | ------------------------------------------------------------------- | --------------------------------------------------------------- |
 | Source stays in failing status   | `compozy agent instance show triage --workspace project -o json`    | [Watch New GitHub Issues](/docs/guides/watch-new-github-issues) |
-| Check-in hits a permission block | `compozy agent instance reports triage --workspace project -o json` | [Permissions](/docs/sessions/permissions)                     |
-| Agent paused after config change | `compozy agent heartbeat inspect triage --workspace project`        | [Always-on Agents](/docs/agents/always-on)                    |
+| Check-in hits a permission block | `compozy agent instance reports triage --workspace project -o json` | [Permissions](/docs/sessions/permissions)                       |
+| Agent paused after config change | `compozy agent heartbeat inspect triage --workspace project`        | [Always-on Agents](/docs/agents/always-on)                      |
 
 ## When to use an automation instead
 

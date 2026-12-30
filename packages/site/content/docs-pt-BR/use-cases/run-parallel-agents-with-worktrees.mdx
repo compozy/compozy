@@ -69,20 +69,20 @@ compozy session link sess_1234 --pr-number 412
 
 ## Evidências a guardar
 
-| Evidências               | Comando                                                       | Por que importa                                                                 |
-| ------------------------ | ------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| Worktrees registradas    | `compozy worktree list --workspace project --refresh -o json` | Confirma o caminho do checkout, a branch e o estado pronto de cada worktree.    |
-| Execuções filhas         | `compozy session subagents sess_1234 -o json`                 | Mostra status, nomes das branches e resultados concluídos dos subagentes.       |
-| Diff por frente          | `compozy session changes sess_1234 --base main -o json`       | Verifica os arquivos alterados antes de abrir ou atualizar um pull request.     |
-| Pull request vinculado   | `compozy session link sess_1234 -o json`                      | Mantém o rastreamento do PR associado à sessão sem mudar o checkout em uso.     |
+| Evidências             | Comando                                                       | Por que importa                                                              |
+| ---------------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Worktrees registradas  | `compozy worktree list --workspace project --refresh -o json` | Confirma o caminho do checkout, a branch e o estado pronto de cada worktree. |
+| Execuções filhas       | `compozy session subagents sess_1234 -o json`                 | Mostra status, nomes das branches e resultados concluídos dos subagentes.    |
+| Diff por frente        | `compozy session changes sess_1234 --base main -o json`       | Verifica os arquivos alterados antes de abrir ou atualizar um pull request.  |
+| Pull request vinculado | `compozy session link sess_1234 -o json`                      | Mantém o rastreamento do PR associado à sessão sem mudar o checkout em uso.  |
 
 ## Diagnóstico de falhas
 
-| Sintoma                                     | Primeira verificação                                          | Próxima página                                                       |
-| ------------------------------------------- | ------------------------------------------------------------- | -------------------------------------------------------------------- |
-| Falha no setup ao criar a worktree          | `compozy worktree list --workspace project --refresh -o json` | [Criar ou adotar uma worktree](/docs/worktrees/create-and-adopt)     |
-| Edições paralelas caem no mesmo checkout    | `compozy session status sess_1234 -o json`                    | [Worktrees](/docs/worktrees)                                         |
-| Worktree remanescente bloqueia a limpeza    | `compozy worktree list --workspace project --include-removed` | [Remoção e recuperação](/docs/worktrees/removal-and-recovery)        |
+| Sintoma                                  | Primeira verificação                                          | Próxima página                                                   |
+| ---------------------------------------- | ------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Falha no setup ao criar a worktree       | `compozy worktree list --workspace project --refresh -o json` | [Criar ou adotar uma worktree](/docs/worktrees/create-and-adopt) |
+| Edições paralelas caem no mesmo checkout | `compozy session status sess_1234 -o json`                    | [Worktrees](/docs/worktrees)                                     |
+| Worktree remanescente bloqueia a limpeza | `compozy worktree list --workspace project --include-removed` | [Remoção e recuperação](/docs/worktrees/removal-and-recovery)    |
 
 ## Próximos passos
 

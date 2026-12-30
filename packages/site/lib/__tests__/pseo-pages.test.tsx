@@ -17,10 +17,7 @@ import IntegrationDetailPage, {
 import IntegrationsPage, {
   generateMetadata as generateIntegrationsMetadata,
 } from "@/app/[locale]/(home)/integrations/page";
-import {
-  INTEGRATION_SLUGS,
-  allProviderRows,
-} from "@/components/integrations/provider-specs";
+import { INTEGRATION_SLUGS, allProviderRows } from "@/components/integrations/provider-specs";
 import {
   BUILTIN_PROVIDER_COUNT,
   BUILTIN_PROVIDER_INTEGRATIONS,
@@ -89,8 +86,7 @@ function parseFrontmatter(source: string): { title: string; description: string;
   if (!match) throw new Error("Missing MDX frontmatter");
   const header = match[1] ?? "";
   const title = /^title:\s*(.+)$/m.exec(header)?.[1]?.replace(/^["']|["']$/g, "") ?? "";
-  const description =
-    /^description:\s*(.+)$/m.exec(header)?.[1]?.replace(/^["']|["']$/g, "") ?? "";
+  const description = /^description:\s*(.+)$/m.exec(header)?.[1]?.replace(/^["']|["']$/g, "") ?? "";
   return { title, description, body: match[2] ?? "" };
 }
 
@@ -135,9 +131,7 @@ describe("pSEO hub and spoke pages", () => {
       "x-default": "/integrations/",
     });
 
-    const { container } = render(
-      await IntegrationsPage({ params: Promise.resolve({ locale }) })
-    );
+    const { container } = render(await IntegrationsPage({ params: Promise.resolve({ locale }) }));
     expectSingleH1AndOrderedHeadings();
     expect(container.textContent).not.toMatch(RETIRED_OR_BANNED_PATTERN);
     for (const provider of BUILTIN_PROVIDER_INTEGRATIONS) {

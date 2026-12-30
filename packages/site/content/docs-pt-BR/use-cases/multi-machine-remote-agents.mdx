@@ -65,20 +65,20 @@ para o novo destino.
 
 ## Evidências a guardar
 
-| Evidências                    | Comando                                          | Por que importa                                                                 |
-| ----------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------- |
-| Saúde do computador vinculado | `compozy computer status devbox -o json`         | Informa o transporte ativo (`direct`, SSH ou rota hospedada) e diagnósticos.    |
-| Tabela de rotas aprendidas    | `compozy computer routes devbox`                 | Lista todos os endereços testados pelo controlador em ordem de prioridade.      |
-| Catálogo de sessões remotas   | `compozy session list --computer devbox -o json` | Confirma que a sessão está rodando na máquina e no workspace esperados.         |
-| Prontidão do host remoto      | `compozy remote status -o json`                  | Execute no host de destino para checar rota hospedada e aprovações de acesso.   |
+| Evidências                    | Comando                                          | Por que importa                                                               |
+| ----------------------------- | ------------------------------------------------ | ----------------------------------------------------------------------------- |
+| Saúde do computador vinculado | `compozy computer status devbox -o json`         | Informa o transporte ativo (`direct`, SSH ou rota hospedada) e diagnósticos.  |
+| Tabela de rotas aprendidas    | `compozy computer routes devbox`                 | Lista todos os endereços testados pelo controlador em ordem de prioridade.    |
+| Catálogo de sessões remotas   | `compozy session list --computer devbox -o json` | Confirma que a sessão está rodando na máquina e no workspace esperados.       |
+| Prontidão do host remoto      | `compozy remote status -o json`                  | Execute no host de destino para checar rota hospedada e aprovações de acesso. |
 
 ## Diagnóstico de falhas
 
-| Sintoma                                  | Primeira verificação                      | Próxima página                                                       |
-| ---------------------------------------- | ----------------------------------------- | -------------------------------------------------------------------- |
-| Falha no setup SSH ou serviço parado     | `compozy computer status devbox -o json`  | [Adicionar um computador via SSH](/docs/computers/ssh-setup)         |
-| Controlador relata `computer_offline`    | `compozy computer routes devbox`          | [Usar um computador vinculado](/docs/computers/controller)           |
-| Falha de handshake na rota hospedada     | `compozy remote status -o json`           | [Acesso remoto a este computador](/docs/computers/remote-host)       |
+| Sintoma                               | Primeira verificação                     | Próxima página                                                 |
+| ------------------------------------- | ---------------------------------------- | -------------------------------------------------------------- |
+| Falha no setup SSH ou serviço parado  | `compozy computer status devbox -o json` | [Adicionar um computador via SSH](/docs/computers/ssh-setup)   |
+| Controlador relata `computer_offline` | `compozy computer routes devbox`         | [Usar um computador vinculado](/docs/computers/controller)     |
+| Falha de handshake na rota hospedada  | `compozy remote status -o json`          | [Acesso remoto a este computador](/docs/computers/remote-host) |
 
 ## Próximos passos
 
