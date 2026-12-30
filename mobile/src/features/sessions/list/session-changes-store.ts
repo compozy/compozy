@@ -99,7 +99,7 @@ function changedRow(placed: PlacedRow, changes: readonly SessionChange[]): Place
         listed = false;
         break;
       case "unarchived":
-        row = { ...row, archived_at: undefined };
+        row = { ...row, archived_at: null };
         listed = true;
         break;
       case "changed":

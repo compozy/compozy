@@ -232,7 +232,7 @@ describe("useSessionActions", () => {
       { verb: "stop", row: waiting, shown: { state: "stopped", badge: "stopped" } },
       { verb: "mark-seen", row: waiting, shown: { badge: "idle", attention_dismissible: false } },
       { verb: "resume", row: parked, shown: { later: undefined } },
-      { verb: "unarchive", row: archived, shown: { archived_at: undefined } },
+      { verb: "unarchive", row: archived, shown: { archived_at: null } },
     ] as const;
     const { api, run, changes } = await setup({
       stop: jest.fn(async () => undefined),
