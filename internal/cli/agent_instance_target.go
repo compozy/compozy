@@ -6,13 +6,21 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/spf13/cobra"
 )
 
+// bindInstanceCaller marks an agent shell and sends the caller identity only when it is complete. A check-in
+// source script has COMPOZY_AGENT without COMPOZY_SESSION_ID. It keeps the shell marker, so the daemon lets
+// it read and refuses its changes and operator decisions.
 func bindInstanceCaller(cmd *cobra.Command, deps commandDeps) {
 	ctx := withClientAgentShell(cmd.Context(), deps)
-	cmd.SetContext(withClientAgentCredentials(ctx, agentCredentialsFromEnv(deps)))
+	credentials := agentCredentialsFromEnv(deps)
+	if credentials.SessionID == "" || credentials.AgentName == "" {
+		credentials = agentidentity.Credentials{}
+	}
+	cmd.SetContext(withClientAgentCredentials(ctx, credentials))
 }
 
 func requiresInstanceScopeCheck(cmd *cobra.Command) bool {

@@ -51,6 +51,13 @@ the transcript is checked in `MS-web-stays-on-reports`.
    `heartbeat_source_ref_invalid`; a duplicate id with `heartbeat_source_duplicate_id`. A missing or
    non-executable file is not a validation error; it shows `source_script_missing` /
    `source_script_not_executable` after the next check, while other sources still run.
+8. CLI reads from a script (#2688). Approve a script that runs
+   `compozy agent instance list --agent issue-watch -o json` and prints one item from its output. The
+   next check reads `ok`, and the item reaches the agent. Change the script to run
+   `compozy agent instance pause issue-watch --global`. The next check reads `failing` with
+   `source_exit_nonzero`, the stderr tail shows `person_only`, and the instance stays active. Run
+   `compozy agent instance list` from a managed agent session: it still uses the identity of that
+   session.
 
 ### Fresh executable contention
 
