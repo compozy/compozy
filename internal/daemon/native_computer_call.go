@@ -17,6 +17,7 @@ import (
 
 type nativeComputerCall struct {
 	reply      *outgoingRemoteReply
+	held       *heldNativeRun
 	source     *nativeComputerForwarder
 	scope      toolspkg.Scope
 	descriptor toolspkg.Descriptor
@@ -58,6 +59,9 @@ func (f *nativeComputerForwarder) PrepareComputer(
 		return nil, asComputerToolError(d.ID, err)
 	}
 	c := &nativeComputerCall{source: f, scope: scope, descriptor: d, link: link, name: view.Name}
+	if req.ApprovedDispatch() {
+		c.held = heldRunFor(ctx, &req)
+	}
 	if scope.SessionID == "" {
 		if !scope.HumanOperator() {
 			return nil, forwardDenied(d.ID)
@@ -218,6 +222,10 @@ func (c *nativeComputerCall) activeCallerRun(
 	info *session.Info,
 ) (session.PromptRunIdentity, bool) {
 	s := c.scope
+	if c.held != nil {
+		run, err := c.held.identity(info)
+		return run, err == nil && run.ProfileID == s.ProfileID && run.WorkspaceID == s.WorkspaceID
+	}
 	run, err := c.source.sessions.ActivePromptRun(ctx, info.ID)
 	if err != nil || run.SessionID != info.ID || run.RunID == "" || run.ProfileID != info.ProfileID ||
 		run.WorkspaceID != info.WorkspaceID || (info.RuntimeGeneration != 0 && run.Generation != info.RuntimeGeneration) {

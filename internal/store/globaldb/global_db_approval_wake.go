@@ -240,3 +240,41 @@ func validateApprovalWakeInput(w store.ApprovalWake, req *store.SessionInputQueu
 	}
 	return nil
 }
+
+// RetryRefusedApprovalWake preserves the sent receipt but releases its binding.
+// Only the latest receipt may return the wake to its durable delivery queue.
+func (g *SessionRepo) RetryRefusedApprovalWake(
+	ctx context.Context,
+	sessionID, messageID, entryID string,
+) (bool, error) {
+	var changed int64
+	err := g.withImmediateTransaction(ctx, "retry refused approval wake", func(exec globalSQLExecutor) error {
+		q := sqlcgen.New(exec)
+		current, err := q.GetSyntheticReceiptInput(
+			ctx,
+			sqlcgen.GetSyntheticReceiptInputParams{SessionID: sessionID, MessageID: messageID},
+		)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if current.ID != entryID || current.Status != store.SessionInputQueueStatusSent {
+			return nil
+		}
+		if op, ok := strings.CutPrefix(messageID, store.OperationWakePrefix); ok {
+			changed, err = q.RetryRefusedOperationWake(
+				ctx,
+				sqlcgen.RetryRefusedOperationWakeParams{ID: op, SessionID: sessionID},
+			)
+		} else if id, ok := strings.CutPrefix(messageID, "approval:"); ok {
+			changed, err = q.RetryRefusedApprovalWake(
+				ctx,
+				sqlcgen.RetryRefusedApprovalWakeParams{ApprovalID: id, SessionID: nullableSessionString(sessionID)},
+			)
+		}
+		return err
+	})
+	return changed == 1 && err == nil, err
+}

@@ -63,3 +63,12 @@ WHERE origin='provider_request' AND (approval_status='pending' OR grant_state IN
     OR (s.state='stopped' AND COALESCE(s.stop_reason,'')<>'shutdown'))
    AND NOT EXISTS (SELECT 1 FROM session_replacements r WHERE r.source_session_id=s.id)
  );
+
+-- name: RetryRefusedApprovalWake :execrows
+UPDATE tool_approval_pending SET wake_state='due',wake_session_id=NULL,
+ grant_state=CASE WHEN grant_state='ready' THEN 'waiting' ELSE grant_state END,
+ grant_expires_at=CASE WHEN grant_state='ready' THEN NULL ELSE grant_expires_at END
+WHERE approval_id=sqlc.arg(approval_id) AND wake_state IN ('queued','done')
+ AND wake_session_id=sqlc.arg(session_id) AND origin IN ('hosted_tool','provider_request')
+ AND COALESCE(grant_state,'') <> 'used'
+ AND EXISTS (SELECT 1 FROM agent_instances i WHERE i.id=tool_approval_pending.instance_id AND i.archived_at IS NULL);

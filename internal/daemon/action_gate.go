@@ -67,6 +67,7 @@ func newDaemonActionGate(state *bootState) *daemonActionGate {
 }
 
 type boundAction struct {
+	executeRule       bool
 	remoteArguments   []byte
 	provider          *providerRequest
 	sessionID, turnID string
@@ -133,6 +134,13 @@ func (g *daemonActionGate) classify(ctx context.Context, info *session.Info, a *
 		// The policy withholds contained edit permission for sensitive home paths.
 		// Without a location, keep the ordinary change classification for review.
 		class.Class = actiongate.ClassPersonOnly
+	}
+	// A broad execute rule can permit a merge for review. It is not an
+	// approval of a specific outward or person-only action.
+	if a.executeRule && a.facts.Remembered == actiongate.DecisionNone &&
+		(info.InstanceID == "" || !actionMergeRule(info.PermissionRules) ||
+			class.Class != actiongate.ClassPersonOnly && class.Class != actiongate.ClassOutward) {
+		a.facts.Remembered = actiongate.DecisionAllow
 	}
 	a.facts.Class = class.Class
 	a.facts.Denied = a.facts.Denied || class.Denied
@@ -307,7 +315,7 @@ func (a *boundAction) decisionRecord(
 	out := actionResult{
 		class: class.Class,
 		onceOnly: class.Class == actiongate.ClassPersonOnly || a.facts.AlwaysAsk ||
-			a.facts.Suspicious && class.External,
+			a.facts.Suspicious && (class.External || a.facts.Level == config.PermissionModeAuto && a.facts.BuiltURL),
 		record: agentinstance.ActionDecision{
 			SessionID: info.ID, InstanceID: info.InstanceID, ToolID: a.call.Tool, Subject: subject,
 			InputDigest: digest, Verdict: string(verdict), Reason: string(reason), DecidedBy: "policy",
@@ -448,12 +456,13 @@ func (g *daemonActionGate) provider(ctx context.Context, input acp.ProviderActio
 
 func boundProviderAction(input acp.ProviderAction) boundAction {
 	remembered := actiongate.DecisionNone
-	if input.Permitted {
+	executeRule := input.Permitted && input.Kind == actionKindExecute
+	if input.Permitted && !executeRule {
 		remembered = actiongate.DecisionAllow
 	}
 	call, args := providerGateCall(input)
 	return boundAction{
-		sessionID: input.SessionID, turnID: input.TurnID,
+		executeRule: executeRule, sessionID: input.SessionID, turnID: input.TurnID,
 		facts: actiongate.Facts{
 			Level: input.Level, Origin: actiongate.OriginProviderRequest, Denied: input.Denied,
 			Remembered: remembered, ProviderEscalated: input.Escalated,

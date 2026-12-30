@@ -506,6 +506,37 @@ func TestRuntimeRegistryComputerForwarding(t *testing.T) {
 	list.ID, list.Backend.NativeName = ToolIDSessionList, "session_list"
 	list.InputSchema = []byte(`{"type":"object","additionalProperties":false}`)
 	list.ToolExecutionMetadata = &ToolExecutionMetadata{RemoteScope: remoteproto.ScopeSessions}
+	t.Run("Should bind delegated authority to the original destination and caller reach", func(t *testing.T) {
+		t.Parallel()
+		scope := Scope{SessionID: "main"}
+		registry := &RuntimeRegistry{callInputAuthorizer: scopeMarkingAuthorizer{outside: true}}
+		req := CallRequest{ToolID: list.ID, Input: []byte(`{}`)}
+		ctx, err := registry.AuthorizeHeldInput(t.Context(), scope, list, &req)
+		if err != nil || !OutsideCallerScope(ctx) || req.ForwardComputer != "" {
+			t.Fatalf("local authorization: %+v %v", req, err)
+		}
+		req.Input = []byte(`{"computer":"cmp_7f3k2q9x"}`)
+		forwarded := false
+		forwarder := recordingComputerForwarder{
+			resolve:   func(CallRequest) (remoteproto.ComputerID, error) { return computer, nil },
+			authorize: func(inner CallRequest) error { forwarded = inner.ForwardComputer == string(computer); return nil },
+		}
+		registry.computerForwarder = forwarder
+		if _, err := registry.AuthorizeHeldInput(
+			t.Context(),
+			scope,
+			list,
+			&req,
+		); err != nil || !forwarded || req.ForwardComputer != string(computer) ||
+			!bytes.Contains(req.Input, []byte(computer)) {
+			t.Fatalf("forwarded authorization: %+v %v", req, err)
+		}
+		forwarder.authorize = func(CallRequest) error { return ErrToolDenied }
+		registry.computerForwarder = forwarder
+		if _, err := registry.AuthorizeHeldInput(t.Context(), scope, list, &req); !errors.Is(err, ErrToolDenied) {
+			t.Fatalf("reach denial: %v", err)
+		}
+	})
 	complete := validDispatchDescriptor()
 	complete.ID, complete.Backend.NativeName = ToolIDGoalReport, "goal_report"
 	newRegistry := func(t *testing.T, descriptor Descriptor, opts ...RegistryOption) *RuntimeRegistry {

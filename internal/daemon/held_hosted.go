@@ -174,17 +174,18 @@ func (d hostedApprovalDispatcher) dispatchHostedCall(
 		if err := d.checkOwner(ctx, status); err != nil {
 			return nil, err
 		}
-		result, err := tools.DispatchApproved(ctx, d.state.toolRegistry, scope, call, claim)
+		dispatchCtx := withHeldNativeRun(ctx, scope, call)
+		result, err := tools.DispatchApproved(dispatchCtx, d.state.toolRegistry, scope, call, claim)
 		if claimed || result.CachedOperation {
 			return hostedReceipt(result, err)
 		}
-		if claimAttempted || !retryUnavailableTool(err) || attempt >= 3 {
+		if claimAttempted || !retryUnavailableTool(err) || attempt >= 10 {
 			return refusedHostedDispatch(err)
 		}
 		select {
 		case <-ctx.Done():
 			return nil, err
-		case <-time.After((100 * time.Millisecond) << attempt):
+		case <-time.After(min((100*time.Millisecond)<<attempt, 5*time.Second)):
 		}
 	}
 }
