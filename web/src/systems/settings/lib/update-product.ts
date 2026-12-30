@@ -144,8 +144,6 @@ function pendingTrack(
   }
   return null;
 }
-  return null;
-}
 
 function productStatus(
   snapshot: SettingsUpdateStatus,
