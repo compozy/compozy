@@ -8,8 +8,11 @@ import { installLinuxPackage } from "../package-install";
 
 const directories: string[] = [];
 
-/** A PATH holding only the given shell scripts, so the real spawn path runs without root. */
-async function fakePath(scripts: Record<string, string>): Promise<{ path: string; log: string }> {
+/**
+ * A directory holding only the given shell scripts, passed through the explicit `directories`
+ * seam so the real spawn path runs without root and a host pkexec or sudo never runs.
+ */
+async function fakeSystem(scripts: Record<string, string>) {
   const directory = await mkdtemp(join(tmpdir(), "compozy-package-install-"));
   directories.push(directory);
   const log = join(directory, "calls.log");
@@ -18,12 +21,21 @@ async function fakePath(scripts: Record<string, string>): Promise<{ path: string
     await writeFile(file, `#!/bin/sh\necho "${name} $*" >> "${log}"\n${body}\n`);
     await chmod(file, 0o755);
   }
-  // Only the fakes: a host pkexec or sudo must never run.
-  return { path: directory, log };
+  const calls = async () =>
+    (await readFile(log, "utf8").catch(() => ""))
+      .trim()
+      .split("\n")
+      .filter(Boolean)
+      .map(line => line.replaceAll(`${directory}/`, ""));
+  return { options: { directories: [directory] }, calls };
 }
 
+/** Stands in for pkexec after authentication: drops its own flag and runs the program. */
+const PKEXEC_RUNS = 'shift; exec "$@"';
+
 // Invariant: only a zero exit of the privileged package command for the verified file counts as
-// installed; the prompt runs asynchronously and its refusal names the command and its error.
+// installed, the programs come from the trusted directories, and an abort settles only when the
+// command really exits.
 // Owner: desktop Linux package installer. Canonical suite: package-install.test.ts.
 describe.skipIf(process.platform !== "linux")("installLinuxPackage", () => {
   afterEach(async () => {
@@ -31,56 +43,101 @@ describe.skipIf(process.platform !== "linux")("installLinuxPackage", () => {
   });
 
   it.each([
-    ["deb", "pkexec dpkg -i /tmp/CompozyOS-1.1.0-linux-x64.deb"],
-    ["pacman", "pkexec pacman -U --noconfirm /tmp/CompozyOS-1.1.0-linux-x64.pacman"],
-  ] as const)("Should install the %s file through pkexec", async (type, call) => {
-    const { path, log } = await fakePath({ pkexec: 'exec "$@"', dpkg: "exit 0", pacman: "exit 0" });
+    [
+      "deb",
+      [
+        "pkexec --disable-internal-agent dpkg -i /tmp/CompozyOS-1.1.0-linux-x64.deb",
+        "dpkg -i /tmp/CompozyOS-1.1.0-linux-x64.deb",
+      ],
+    ],
+    [
+      "pacman",
+      [
+        "pkexec --disable-internal-agent pacman -U --noconfirm /tmp/CompozyOS-1.1.0-linux-x64.pacman",
+        "pacman -U --noconfirm /tmp/CompozyOS-1.1.0-linux-x64.pacman",
+      ],
+    ],
+  ] as const)("Should install the %s file through pkexec", async (type, expected) => {
+    const { options, calls } = await fakeSystem({
+      pkexec: PKEXEC_RUNS,
+      dpkg: "exit 0",
+      pacman: "exit 0",
+    });
     const file = `/tmp/CompozyOS-1.1.0-linux-x64.${type}`;
-    await installLinuxPackage(type, file, new AbortController().signal, { PATH: path });
-    expect((await readFile(log, "utf8")).split("\n")[0]).toBe(call);
+    await installLinuxPackage(type, file, new AbortController().signal, options);
+    expect(await calls()).toEqual(expected);
   });
 
-  it("Should report a dismissed prompt without running the package manager", async () => {
-    const { path, log } = await fakePath({
-      pkexec: 'echo "Error executing command as another user: Request dismissed" >&2; exit 126',
+  it.each([
+    [126, "Error executing command as another user: Request dismissed"],
+    [127, "Error executing command as another user: No authentication agent found."],
+  ])("Should report a refused prompt (exit %s) without running dpkg", async (code, message) => {
+    const { options, calls } = await fakeSystem({
+      pkexec: `echo "${message}" >&2; exit ${code}`,
       dpkg: "exit 0",
     });
     await expect(
-      installLinuxPackage("deb", "/tmp/a.deb", new AbortController().signal, { PATH: path })
-    ).rejects.toThrow(
-      "Command pkexec dpkg exited with code 126: Error executing command as another user: Request dismissed"
-    );
+      installLinuxPackage("deb", "/tmp/a.deb", new AbortController().signal, options)
+    ).rejects.toThrow(`Command pkexec dpkg exited with code ${code}: ${message}`);
     // Each fake logs its own call; only pkexec ran, never the fake dpkg.
-    const calls = (await readFile(log, "utf8")).trim().split("\n");
-    expect(calls).toEqual(["pkexec dpkg -i /tmp/a.deb"]);
+    expect(await calls()).toEqual(["pkexec --disable-internal-agent dpkg -i /tmp/a.deb"]);
   });
 
   it("Should fail when dpkg rejects the file even if a fallback could succeed", async () => {
-    const { path } = await fakePath({
-      pkexec: 'exec "$@"',
+    const { options } = await fakeSystem({
+      pkexec: PKEXEC_RUNS,
       dpkg: 'echo "dpkg: dependency problems prevent configuration of compozyos" >&2; exit 1',
       "apt-get": "exit 0",
     });
     await expect(
-      installLinuxPackage("deb", "/tmp/a.deb", new AbortController().signal, { PATH: path })
+      installLinuxPackage("deb", "/tmp/a.deb", new AbortController().signal, options)
     ).rejects.toThrow("Command pkexec dpkg exited with code 1: dpkg: dependency problems");
   });
 
-  it("Should use non-interactive sudo when no graphical prompt exists", async () => {
-    const { path, log } = await fakePath({
+  it("Should use non-interactive sudo when pkexec is not installed", async () => {
+    const { options, calls } = await fakeSystem({
       sudo: 'echo "sudo: a password is required" >&2; exit 1',
+      dpkg: "exit 0",
     });
     await expect(
-      installLinuxPackage("deb", "/tmp/a.deb", new AbortController().signal, { PATH: path })
+      installLinuxPackage("deb", "/tmp/a.deb", new AbortController().signal, options)
     ).rejects.toThrow("Command sudo dpkg exited with code 1: sudo: a password is required");
-    expect(await readFile(log, "utf8")).toContain("sudo -n dpkg -i /tmp/a.deb");
+    expect(await calls()).toEqual(["sudo -n dpkg -i /tmp/a.deb"]);
   });
 
-  it("Should stop a prompt that outlives its deadline", async () => {
-    const { path } = await fakePath({ pkexec: "exec /bin/sleep 30" });
+  it("Should refuse to run when the package manager is not in a system directory", async () => {
+    const { options } = await fakeSystem({ pkexec: PKEXEC_RUNS });
+    await expect(
+      installLinuxPackage("deb", "/tmp/a.deb", new AbortController().signal, options)
+    ).rejects.toThrow("The dpkg command is not installed.");
+  });
+
+  it("Should stop a prompt that is still waiting when the deadline passes", async () => {
+    const { options } = await fakeSystem({ pkexec: "exec /bin/sleep 30", dpkg: "exit 0" });
     const controller = new AbortController();
-    const installing = installLinuxPackage("deb", "/tmp/a.deb", controller.signal, { PATH: path });
+    const installing = installLinuxPackage("deb", "/tmp/a.deb", controller.signal, options);
+    await new Promise(resolve => setTimeout(resolve, 100));
     controller.abort(new Error("deadline"));
-    await expect(installing).rejects.toThrow();
+    await expect(installing).rejects.toThrow("Command pkexec dpkg stopped by SIGTERM");
+  });
+
+  it("Should wait for an authenticated install that outlives the deadline", async () => {
+    // A root process ignores the desktop's signal; its real exit decides the outcome.
+    const { options } = await fakeSystem({
+      pkexec: `trap "" TERM; /bin/sleep 1; ${PKEXEC_RUNS}`,
+      dpkg: "exit 0",
+    });
+    const controller = new AbortController();
+    let settled = false;
+    const installing = installLinuxPackage("deb", "/tmp/a.deb", controller.signal, options).finally(
+      () => {
+        settled = true;
+      }
+    );
+    await new Promise(resolve => setTimeout(resolve, 200));
+    controller.abort(new Error("deadline"));
+    await new Promise(resolve => setTimeout(resolve, 200));
+    expect(settled).toBe(false);
+    await expect(installing).resolves.toBeUndefined();
   });
 });

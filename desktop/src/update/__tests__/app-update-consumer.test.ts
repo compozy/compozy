@@ -739,6 +739,63 @@ describe("app update consumer", () => {
     consumer.stop();
   });
 
+  // Invariant: a package command that outlives its deadline keeps the lease and records nothing
+  // until it really exits; its real exit is the journaled outcome.
+  // Owner: desktop app-update consumer. Canonical suite: app-update-consumer.test.ts.
+  it("Should keep the lease and journal only the real exit of a package install", async () => {
+    vi.useFakeTimers();
+    let current = stagedOperation();
+    const failures: Parameters<AppUpdateTransitions["phase"]>[0][] = [];
+    const renew = vi.fn(async () => current);
+    const exit = Promise.withResolvers<void>();
+    let aborted = false;
+    const consumer = new AppUpdateConsumer({
+      currentVersion: "1.0.0",
+      transitions: {
+        acquire: async () => (current = nextOperation(current)),
+        recover: async () => (current = nextOperation(current)),
+        renew,
+        fence: async () => current,
+        async phase(transition) {
+          if (transition.phase === "failed") failures.push(transition);
+          return (current = nextOperation(current, transition.phase, transition.percent));
+        },
+        progress: async () => current,
+        verifyArtifact: async () => current,
+      },
+      installer: {
+        download: async () => ({ artifactPath: "/tmp/app.deb", version: "1.1.0" }),
+        prepareInstall: async () => {},
+        async installPackage(signal) {
+          signal.addEventListener("abort", () => (aborted = true), { once: true });
+          // The authenticated root command ignores the signal and exits later.
+          await exit.promise;
+          throw new PackageInstallError(new Error("Command pkexec dpkg exited with code 1"));
+        },
+        quitAndInstall: async () => {},
+      },
+      onError: () => {},
+    });
+
+    const handling = consumer.handle(current);
+    await vi.advanceTimersByTimeAsync(6 * 60 * 1000);
+    expect(aborted).toBe(true);
+    expect(failures).toEqual([]);
+    expect(renew.mock.calls.length).toBeGreaterThanOrEqual(12);
+
+    exit.resolve();
+    await handling;
+    expect(failures).toEqual([
+      expect.objectContaining({
+        lastError:
+          "The system package install did not complete: Command pkexec dpkg exited with code 1. " +
+          "Retry the update or install the package manually.",
+        incrementFailures: true,
+      }),
+    ]);
+    consumer.stop();
+  });
+
   // Invariant: a refused install is journaled even when its lease lapsed during the prompt, and an
   // unjournaled refusal keeps its classification so the shell never quits for it.
   // Owner: desktop app-update consumer. Canonical suite: app-update-consumer.test.ts.

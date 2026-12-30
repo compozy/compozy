@@ -65,6 +65,7 @@ export class ElectronUpdateInstaller implements AppUpdateInstaller {
   #prepared = false;
   #artifactPath: string | null = null;
   #packageInstalled = false;
+  #installingPackage = false;
 
   constructor(options: ElectronUpdateInstallerOptions) {
     this.#updater = options.updater ?? autoUpdater;
@@ -266,11 +267,15 @@ export class ElectronUpdateInstaller implements AppUpdateInstaller {
     if (!this.#prepared || !this.#artifactPath) {
       throw new Error("The app installer is not ready to restart.");
     }
+    if (this.#installingPackage) throw new Error("The app package is already installing.");
+    this.#installingPackage = true;
     try {
+      // The command's real exit is the outcome, even after the deadline signaled it.
       await this.#runPackageInstall(packageType, this.#artifactPath, signal);
     } catch (error) {
-      signal.throwIfAborted();
       throw new PackageInstallError(error);
+    } finally {
+      this.#installingPackage = false;
     }
     this.#packageInstalled = true;
   }

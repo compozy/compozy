@@ -180,12 +180,15 @@ export class AppUpdateConsumer {
       );
       // A deb or pacman package installs through the system password prompt before the restart
       // is confirmed: the window and its edits stay open if the prompt is refused, and the lease
-      // keeps renewing while it is open. A later deferral keeps the installed package for the
-      // next launch.
+      // keeps renewing while it is open. The deadline signals the command but waits for its exit:
+      // once authenticated it runs as root, and only its real outcome is journaled. A later
+      // deferral keeps the installed package for the next launch.
       await withInstallerDeadline(
         INSTALLER_WATCHDOG_MS,
         m.desktop_update_installer_timeout({}, { locale: "en" }),
-        async signal => await this.#installer.installPackage?.(signal)
+        async signal => await this.#installer.installPackage?.(signal),
+        undefined,
+        "wait-for-exit"
       );
       // Keep the lease while the operator decides. Only the installer runs under the quit deadline.
       if (this.#confirmRestart) {
@@ -355,7 +358,8 @@ async function withInstallerDeadline<T>(
   duration: number,
   message: string,
   run: (signal: AbortSignal, heartbeat: () => void) => Promise<T>,
-  inactivityDuration?: number
+  inactivityDuration?: number,
+  settle: "at-deadline" | "wait-for-exit" = "at-deadline"
 ): Promise<T> {
   const controller = new AbortController();
   const expired = new Promise<never>((_resolve, reject) => {
@@ -368,13 +372,15 @@ async function withInstallerDeadline<T>(
   const inactivityTimer = inactivityDuration ? setTimeout(expire, inactivityDuration) : null;
   timer.unref();
   inactivityTimer?.unref();
+  const running = run(controller.signal, () => {
+    if (!controller.signal.aborted) inactivityTimer?.refresh();
+  });
   try {
-    return await Promise.race([
-      run(controller.signal, () => {
-        if (!controller.signal.aborted) inactivityTimer?.refresh();
-      }),
-      expired,
-    ]);
+    if (settle === "wait-for-exit") {
+      expired.catch(() => {});
+      return await running;
+    }
+    return await Promise.race([running, expired]);
   } finally {
     clearTimeout(timer);
     if (inactivityTimer) clearTimeout(inactivityTimer);
