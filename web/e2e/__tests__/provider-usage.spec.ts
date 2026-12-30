@@ -1,9 +1,12 @@
-// Suite: Usage for direct sign-ins in the OS shell (E2E-004)
-// Invariant: without a provider proxy, a person reads what is left in the menu bar, opens a
+// Suite: Usage in the OS shell, with a provider proxy (E2E-002) and without one (E2E-004)
+// Invariant: with a provider proxy, a person filters its accounts, opens one, pins it, sees the
+// reset windows and hides the names, and the direct sign-ins return when the proxy is off. Without
+// a provider proxy, a person reads what is left in the menu bar, opens a
 // sign-in, refreshes it, opens the Usage window, allows credential access, tries a failed reading
 // again, turns one provider off, and turns Usage off.
 // Boundary IN: a real daemon and browser. Codex usage comes from the fake `codex` app-server on
 // PATH (internal/providerusage/testdata/codex: Session 23% used, Weekly 72% used, 120 credits).
+// The proxy is a local HTTP server with invented accounts (fixtures/provider-proxy-server.ts).
 // Antigravity needs only a fake `agy` on PATH and a system keyring that refuses the connection.
 // Nothing in the browser is mocked.
 // Boundary OUT: CLI parity, owned by internal/cli/client_provider_models_test.go and
@@ -19,6 +22,10 @@ import { promisify } from "node:util";
 import type { Locator, Page } from "@playwright/test";
 
 import { appWindow } from "../fixtures/os-navigation";
+import {
+  startProviderProxyServer,
+  type ProviderProxyTestAccount,
+} from "../fixtures/provider-proxy-server";
 import type { BrowserRuntime } from "../fixtures/runtime";
 import { expect, test } from "../fixtures/test";
 import { ensureProjectWorkspace } from "../fixtures/workspace";
@@ -139,6 +146,190 @@ async function runCLI(runtime: BrowserRuntime, args: string[]) {
     },
   });
 }
+
+const HOUR = 3_600_000;
+
+/** Two of these three accounts that can work do so now; the last one lost its sign-in. */
+function proxyAccounts(now: number): ProviderProxyTestAccount[] {
+  const iso = (offset: number) => new Date(now + offset).toISOString();
+  const seconds = (offset: number) => Math.floor((now + offset) / 1000);
+  const claudeUsage = (session: number, weekly: number) => ({
+    five_hour: { utilization: session, resets_at: iso(2 * HOUR) },
+    seven_day: { utilization: weekly, resets_at: iso(72 * HOUR) },
+  });
+  const codexUsage = {
+    plan_type: "pro",
+    rate_limit: {
+      primary_window: {
+        used_percent: 12,
+        limit_window_seconds: 18_000,
+        reset_at: seconds(3 * HOUR),
+      },
+      secondary_window: {
+        used_percent: 45,
+        limit_window_seconds: 604_800,
+        reset_at: seconds(96 * HOUR),
+      },
+    },
+  };
+  return [
+    {
+      provider: "claude",
+      email: "mira@studio.example",
+      plan: "max_20x",
+      usage: claudeUsage(34, 61),
+    },
+    {
+      provider: "claude",
+      email: "theo@studio.example",
+      plan: "pro",
+      waitsUntil: new Date(now + 2 * HOUR),
+      usage: claudeUsage(100, 48),
+    },
+    { provider: "codex", email: "ravi@studio.example", plan: "pro", usage: codexUsage },
+    {
+      provider: "codex",
+      email: "june@studio.example",
+      plan: "plus",
+      requiresSignIn: true,
+      usage: codexUsage,
+    },
+  ];
+}
+
+/** The row of one account, by the name on screen. */
+function accountRow(surface: Locator, name: string) {
+  return surface.locator('[data-slot="provider-usage-row"]').filter({ hasText: name });
+}
+
+test("filters, opens, pins and hides the accounts of the proxy, then returns to direct sign-ins (E2E-002)", async ({
+  appPage,
+  runtime,
+}) => {
+  const proxy = await startProviderProxyServer(proxyAccounts(Date.now()));
+  try {
+    await openShell(appPage, runtime);
+    const control = usageControl(appPage);
+    const popover = usagePopover(appPage);
+    const usageWindow = appWindow(appPage, "usage");
+    const mira = accountRow(popover, "mira@studio.example");
+    const theo = accountRow(popover, "theo@studio.example");
+    const ravi = accountRow(popover, "ravi@studio.example");
+    const june = accountRow(popover, "june@studio.example");
+    await expect(control).toHaveAccessibleName("Usage, Codex, Weekly 28% left");
+
+    await test.step("counts the accounts of a new proxy without a reload", async () => {
+      await runtime.requestOperatorJSON("/api/provider-proxy", {
+        method: "PUT",
+        body: JSON.stringify({
+          base_url: proxy.baseURL,
+          client_key: proxy.clientKey,
+          management_key: proxy.managementKey,
+        }),
+      });
+      await expect(control).toHaveAccessibleName("Usage, 2 of 3 accounts available", {
+        timeout: 30_000,
+      });
+      await expect(control).toContainText("2/3");
+    });
+
+    await test.step("shows each account under its provider", async () => {
+      await control.click();
+      await expect(popover.getByRole("region", { name: "Claude" })).toContainText(
+        "1 of 2 available"
+      );
+      // An account that lost its sign-in does not count.
+      await expect(popover.getByRole("region", { name: "Codex" })).toContainText(
+        "1 of 1 available"
+      );
+      await expect(mira.getByRole("button").first()).toHaveAccessibleName(
+        /^mira@studio\.example, Claude, .*Weekly 39% left/
+      );
+      await expect(theo).toContainText(/Back in /);
+      await expect(june).toContainText("Sign in again in the proxy");
+      await expect(accountRow(popover, "fixture@example.test")).toHaveCount(0);
+      await expect(popover.getByRole("link", { name: "Open proxy" })).toHaveAttribute(
+        "href",
+        `${proxy.baseURL}/management.html`
+      );
+      await captureSurface(appPage, popover, "proxy-popover");
+    });
+
+    await test.step("filters by provider and by name", async () => {
+      await popover.getByRole("tab", { name: /Codex/ }).click();
+      await expect(ravi).toBeVisible();
+      await expect(mira).toHaveCount(0);
+      await popover.getByRole("tab", { name: /All/ }).click();
+      await popover.getByRole("button", { name: "Search accounts" }).click();
+      await popover.getByRole("textbox", { name: "Search accounts" }).fill("theo");
+      await expect(theo).toBeVisible();
+      await expect(mira).toHaveCount(0);
+      await expect(ravi).toHaveCount(0);
+      await popover.getByRole("button", { name: "Close search" }).click();
+      await expect(mira).toBeVisible();
+    });
+
+    await test.step("opens an account and pins it to the menu bar", async () => {
+      await mira.getByRole("button").first().click();
+      const detail = mira.locator('[data-slot="provider-usage-detail"]');
+      await expect(detail.getByRole("progressbar", { name: "5 hours" })).toHaveAttribute(
+        "aria-valuetext",
+        "66% left"
+      );
+      await expect(detail.getByRole("progressbar", { name: "Weekly" })).toHaveAttribute(
+        "aria-valuetext",
+        "39% left"
+      );
+      await detail.getByRole("button", { name: "Pin to menu bar" }).click();
+      await expect(detail.getByRole("button", { name: "Unpin" })).toBeVisible();
+      await expect(control).toHaveAccessibleName("Usage, mira@studio.example, Weekly 39% left");
+      await captureSurface(appPage, popover, "proxy-account-open");
+    });
+
+    await test.step("shows the reset windows of every account", async () => {
+      await popover.getByRole("button", { name: "Show reset windows" }).click();
+      const windows = popover.getByRole("list", { name: "Reset windows" });
+      for (const name of ["mira", "theo", "ravi", "june"]) {
+        await expect(
+          windows.getByRole("button", { name: `${name}@studio.example`, exact: true })
+        ).toBeVisible();
+      }
+      await captureSurface(appPage, popover, "proxy-reset-windows");
+      await popover.getByRole("button", { name: "Show accounts" }).click();
+      await expect(mira).toBeVisible();
+    });
+
+    await test.step("hides the names in the window and in the menu bar", async () => {
+      await popover.getByRole("button", { name: "Open Usage" }).click();
+      await expect(accountRow(usageWindow, "mira@studio.example")).toBeVisible();
+      await usageWindow.getByRole("button", { name: "Usage options" }).click();
+      // The menu opens outside the window.
+      const hideNames = appPage.getByRole("menuitemcheckbox", { name: "Hide account names" });
+      await hideNames.click();
+      await expect(usageWindow).not.toContainText("@studio.example");
+      await expect(accountRow(usageWindow, "Claude 1")).toBeVisible();
+      await expect(control).toHaveAccessibleName("Usage, Claude 1, Weekly 39% left");
+      await hideNames.click();
+      await expect(accountRow(usageWindow, "mira@studio.example")).toBeVisible();
+      await appPage.keyboard.press("Escape");
+      await expect(hideNames).toBeHidden();
+      await captureSurface(appPage, usageWindow, "proxy-window");
+    });
+
+    await test.step("returns to the direct sign-ins when the proxy is off", async () => {
+      await runtime.requestOperatorJSON("/api/provider-proxy", { method: "DELETE" });
+      await expect(accountRow(usageWindow, "fixture@example.test")).toBeVisible({
+        timeout: 30_000,
+      });
+      await expect(usageWindow).not.toContainText("@studio.example");
+      await expect(usageWindow.getByRole("link", { name: "Open proxy" })).toHaveCount(0);
+      // The pinned account is gone, so the item shows the lowest limit again.
+      await expect(control).toHaveAccessibleName("Usage, Codex, Weekly 28% left");
+    });
+  } finally {
+    await proxy.close();
+  }
+});
 
 test("reads the menu bar, opens and refreshes a sign-in, and opens the Usage window (E2E-004)", async ({
   appPage,

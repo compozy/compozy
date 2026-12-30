@@ -237,19 +237,28 @@ export function AgentPlanCard({ provider }: { provider: string | null }) {
   const usage = useProviderUsage(destination, { enabled: Boolean(provider) });
   const { namesHidden } = useProviderUsagePreferences(usage.viewModel?.profileId ?? "");
   const now = useUsageClock();
-  const row = usage.viewModel?.rows.find(entry => entry.target.provider_id === provider);
-  if (!row) return null;
+  const rows = usage.viewModel?.rows ?? [];
+  // A provider that uses the proxy has one row for each account there.
+  const own = rows.filter(row => row.providerId === provider);
+  if (own.length === 0) return null;
+  const names = providerUsageRowNames(rows, namesHidden);
   return (
     <Section label={m.agent_your_plan({}, { locale })}>
       {/* The row keeps its own 16px inset, so the body adds what lands it on the panel's 20px edge. */}
       <Panel bodyClassName="@container/usage p-1">
-        <ProviderUsageRow
-          className="overflow-hidden rounded-lg"
-          isMacHost={usage.viewModel?.keychainSupported ?? false}
-          now={now}
-          name={providerUsageRowNames(usage.viewModel?.rows ?? [], namesHidden).get(row.id)}
-          row={row}
-        />
+        <ul className="flex max-h-96 flex-col overflow-y-auto [scrollbar-width:thin]">
+          {own.map(row => (
+            <li key={row.id}>
+              <ProviderUsageRow
+                className="overflow-hidden rounded-lg"
+                isMacHost={usage.viewModel?.keychainSupported ?? false}
+                now={now}
+                name={names.get(row.id)}
+                row={row}
+              />
+            </li>
+          ))}
+        </ul>
       </Panel>
     </Section>
   );

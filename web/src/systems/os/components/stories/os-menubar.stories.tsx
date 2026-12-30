@@ -4,12 +4,16 @@ import { delay, http } from "msw";
 import { fn, userEvent, within } from "storybook/test";
 
 import { storybookMswParameters } from "@/storybook/msw";
-import type { ProviderUsageEnvelope } from "@/systems/provider-usage";
+import type { ProviderProxyStatus, ProviderUsageEnvelope } from "@/systems/provider-usage";
 import {
   codexOkTarget,
   defaultUsageEnvelope,
+  hiddenUsageEnvelope,
+  mixedUsageEnvelope,
+  offlineUsageEnvelope,
   providerUsageHandlers,
   providerUsageStreamResponse,
+  proxyStatus,
   statusTargets,
   usageEnvelope,
   usageTray,
@@ -355,11 +359,14 @@ export const UpdateIndicatorUpdating: Story = updateIndicatorStory(settingsUpdat
 export const UpdateIndicatorFailed: Story = updateIndicatorStory(settingsUpdateRolledBackFixture);
 
 /** Usage in the tray: the shell's profile envelope served over MSW. */
-function usageStory(envelope: (now: number) => ProviderUsageEnvelope): Story {
+function usageStory(
+  envelope: (now: number) => ProviderUsageEnvelope,
+  proxy?: () => ProviderProxyStatus
+): Story {
   return {
     args: { workspace: { name: "compozy" } },
     parameters: storybookMswParameters({
-      "provider-usage": providerUsageHandlers(() => envelope(Date.now())),
+      "provider-usage": providerUsageHandlers(() => envelope(Date.now()), proxy),
     }),
     render: () => <MenubarFixture />,
   };
@@ -424,6 +431,20 @@ export const UsageTrayStale: Story = usageStory(now =>
 /** Targets exist but none has a known window: the glyph alone. */
 export const UsageTrayNoNumber: Story = usageStory(now =>
   usageEnvelope([statusTargets(now).unsupported], {}, now)
+);
+
+/** With a provider proxy: how many of its accounts can work now, and a provider with none. */
+export const UsageTrayAccounts: Story = usageStory(mixedUsageEnvelope);
+
+/** The proxy does not answer: the last count is dim and the warning mark stays. */
+export const UsageTrayProxyOffline: Story = usageStory(offlineUsageEnvelope, () =>
+  proxyStatus({ state: "unreachable" })
+);
+
+/** Without the management key there is no count: the glyph alone. */
+export const UsageTrayAccountsNotVisible: Story = usageStory(
+  now => hiddenUsageEnvelope("no-key", now),
+  () => proxyStatus({ has_management_key: false })
 );
 
 /** Feature off: the control is absent from the tray, not disabled. */

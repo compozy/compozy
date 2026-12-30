@@ -1,7 +1,8 @@
 // Suite: the agent's home
 // Invariant: an on-demand agent shows no Always-on sections (UT-074), no route behind activity
 //   reads as unknown, never as no activity, and the Model row is the runtime selector itself.
-//   The plan card is the Usage row of the agent's own provider, and only of that one.
+//   The plan card is the Usage row of the agent's own provider, and only of that one. With a
+//   provider proxy it is one row for each account of that provider.
 // Boundary IN: `AgentProfileHome` from its view model. Boundary OUT: the side panels and the cases
 //   link, which read their own daemon routes; the plan card's usage read is stubbed.
 import { render, screen, waitFor, within } from "@testing-library/react";
@@ -14,6 +15,7 @@ import { buildProviderUsageViewModel, type ProviderUsageViewModel } from "@/syst
 import {
   PROVIDER_USAGE_FIXTURE_NOW,
   defaultUsageEnvelope,
+  pooledUsageEnvelope,
   statusTargets,
   usageEnvelope,
 } from "@/systems/provider-usage/mocks";
@@ -190,6 +192,17 @@ describe("AgentProfileHome", () => {
     // The profile page reads only: Usage owns the refresh and the pin.
     expect(screen.queryByRole("button", { name: /^Refresh/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Pin to menu bar" })).not.toBeInTheDocument();
+  });
+
+  it("Should show every proxy account of the agent's own provider, and no other", () => {
+    usage.viewModel = buildProviderUsageViewModel(pooledUsageEnvelope());
+    renderHome(pageFixture());
+    for (const name of ["mira", "noor", "theo", "ines", "omar", "lena"]) {
+      expect(
+        screen.getByRole("button", { name: new RegExp(`^${name}@studio\\.example, Claude`) })
+      ).toBeInTheDocument();
+    }
+    expect(screen.queryByRole("button", { name: /Codex/ })).not.toBeInTheDocument();
   });
 
   it("Should give the reason when the agent's provider can't be read", () => {
