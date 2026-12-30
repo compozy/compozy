@@ -1801,7 +1801,7 @@ func TestSessionMessageUIProjection(t *testing.T) {
 			t.Fatalf("failure card = %+v, %v", p, ok)
 		}
 	})
-	t.Run("Should preserve typed synthetic reply metadata UT-013", func(t *testing.T) {
+	t.Run("UT-006 Should preserve typed synthetic reply metadata UT-013", func(t *testing.T) {
 		t.Parallel()
 		event := acp.AgentEvent{
 			Type:   acp.EventTypeSyntheticReentry,
@@ -1809,13 +1809,15 @@ func TestSessionMessageUIProjection(t *testing.T) {
 			Text:   "reply",
 			Synthetic: &acp.PromptSyntheticMeta{
 				Kind:             acp.PromptSyntheticKindSessionReply,
-				WakeEventID:      "rw-123",
+				WakeEventID:      "rw-1",
 				ChildSessionID:   "target",
 				ChildWorkspaceID: "workspace",
 				ChildAgentName:   "coder",
 				Reason:           "completed",
 				Hop:              2,
 				ReplyTruncated:   true,
+				ReplyInterim:     true,
+				ReplyWatchIDs:    []string{"rw-1", "rw-2"},
 			},
 		}
 		content, err := MarshalAgentEvent(event)
@@ -1844,7 +1846,8 @@ func TestSessionMessageUIProjection(t *testing.T) {
 			t.Fatal(err)
 		}
 		if messages[0].Role != UIRoleSystem || meta.Synthetic == nil || meta.Synthetic.Hop != 2 ||
-			meta.Synthetic.WakeEventID != "rw-123" ||
+			meta.Synthetic.WakeEventID != "rw-1" || !meta.Synthetic.ReplyInterim ||
+			!slices.Equal(meta.Synthetic.ReplyWatchIDs, []string{"rw-1", "rw-2"}) ||
 			meta.Synthetic.ChildWorkspaceID != "workspace" ||
 			!meta.Synthetic.ReplyTruncated {
 			t.Fatalf("metadata = %+v", meta.Synthetic)
@@ -2125,8 +2128,26 @@ func TestPromptOriginUIProjection(t *testing.T) {
 
 // UT-013: the transcript exposes only typed UI metadata; reply bodies remain available.
 func TestSyntheticUIMetadataBoundary(t *testing.T) {
+	t.Run("UT-006 Should preserve an earlier reply without interim or group fields", func(t *testing.T) {
+		t.Parallel()
+		event, err := UnmarshalAgentEvent(`{"type":"synthetic_reentry","text":"reply","synthetic":{
+			"kind":"session_reply","wake_event_id":"rw-1","child_session_id":"target","reason":"completed"}}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var meta struct {
+			Synthetic map[string]json.RawMessage `json:"synthetic"`
+		}
+		if err := json.Unmarshal(inputUIMessageMetadata(event), &meta); err != nil {
+			t.Fatal(err)
+		}
+		if string(meta.Synthetic["wake_event_id"]) != `"rw-1"` || meta.Synthetic["reply_interim"] != nil ||
+			meta.Synthetic["reply_watch_ids"] != nil {
+			t.Fatalf("earlier reply = %s", inputUIMessageMetadata(event))
+		}
+	})
 	for _, kind := range []string{"session_reply", "task_wake", "subagent_wake"} {
-		t.Run("Should project only UI fields for "+kind, func(t *testing.T) {
+		t.Run("UT-006 Should project only UI fields for "+kind, func(t *testing.T) {
 			t.Parallel()
 			event := acp.AgentEvent{Synthetic: &acp.PromptSyntheticMeta{
 				Kind:                 kind,
@@ -2136,6 +2157,8 @@ func TestSyntheticUIMetadataBoundary(t *testing.T) {
 				ChildAgentName:       "coder",
 				Reason:               "completed",
 				ReplyTruncated:       true,
+				ReplyInterim:         true,
+				ReplyWatchIDs:        []string{"wake", "other"},
 				Hop:                  2,
 				Summary:              "answer",
 				TaskID:               "task",
@@ -2166,7 +2189,7 @@ func TestSyntheticUIMetadataBoundary(t *testing.T) {
 				"hop",
 			}
 			if kind == "session_reply" {
-				expected = append(expected, "summary")
+				expected = append(expected, "summary", "reply_interim", "reply_watch_ids")
 			}
 			if len(meta.Synthetic) != len(expected) {
 				t.Fatalf("metadata = %s", inputUIMessageMetadata(event))
