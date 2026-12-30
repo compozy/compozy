@@ -1,3 +1,5 @@
+import { getPathMatch } from "next/dist/shared/lib/router/utils/path-match";
+import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GET as feedGET } from "@/app/[locale]/blog/feed.xml/route";
 import { GET as changelogFeedGET } from "@/app/[locale]/changelog/feed.xml/route";
@@ -14,10 +16,12 @@ import {
 import { GET as changelogSearchGET } from "@/app/api/changelog-search/route";
 import robots from "@/app/robots";
 import sitemap from "@/app/sitemap";
-import { BLOG_CATEGORIES, allPosts, postsByCategory } from "@/lib/blog";
+import { INTEGRATION_SLUGS } from "@/components/integrations/provider-specs";
+import { BLOG_CATEGORIES, allPosts, authorByHandle, postsByCategory } from "@/lib/blog";
 import type { ChangelogRelease, ChangelogReleasesResult } from "@/lib/changelog/types";
+import { MARKETPLACE_CATEGORY_IDS, marketplaceCategoryPath } from "@/lib/marketplace-cards";
 import { absoluteUrl, canonicalPath, siteConfig } from "@/lib/site-config";
-import { NextRequest } from "next/server";
+import { siteLocales } from "@/lib/site-locale";
 
 type MockedDocsPage = {
   data: { description: string; title: string };
@@ -128,14 +132,16 @@ function parseXml(xml: string): Document {
   return document;
 }
 
-function expectSiteUrl(url: string): URL {
+function expectSiteUrl(url: string, options: { allowMarkdownFile?: boolean } = {}): URL {
   const parsed = new URL(url);
   const site = new URL(siteConfig.url);
   expect(parsed.protocol).toBe("https:");
   expect(parsed.origin).toBe(site.origin);
   expect(parsed.hash).toBe("");
   expect(parsed.search).toBe("");
-  expect(parsed.pathname.endsWith(".md")).toBe(false);
+  if (!options.allowMarkdownFile) {
+    expect(parsed.pathname.endsWith(".md")).toBe(false);
+  }
   expect(parsed.pathname.endsWith(".mdx")).toBe(false);
   return parsed;
 }
@@ -237,26 +243,54 @@ describe("routes that Next.js stores", () => {
 });
 
 describe("public route metadata", () => {
-  it("publishes canonical HTTPS sitemap entries", async () => {
+  it("publishes canonical HTTPS sitemap entries with reciprocal hreflang", async () => {
     const entries = await sitemap();
-    const urls = entries.map(entry => entry.url);
+    const byUrl = new Map(entries.map(entry => [entry.url, entry]));
+    const urls = Array.from(byUrl.keys());
 
-    expect(urls.length).toBeGreaterThan(0);
-    expect(new Set(urls).size).toBe(urls.length);
+    expect(entries.length).toBeGreaterThan(0);
+    expect(byUrl.size).toBe(entries.length);
 
-    for (const url of urls) {
-      const parsed = expectSiteUrl(url);
+    for (const entry of entries) {
+      const parsed = expectSiteUrl(entry.url);
       expect(parsed.pathname).toBe(canonicalPath(parsed.pathname));
+      if (entry.lastModified !== undefined) {
+        expect(Number.isNaN(Date.parse(String(entry.lastModified))), entry.url).toBe(false);
+      }
+
+      const languages = entry.alternates?.languages;
+      expect(languages, entry.url).toBeDefined();
+      const entryLocale = parsed.pathname.startsWith("/pt-BR/") ? "pt-BR" : "en";
+      expect(languages?.[entryLocale], entry.url).toBe(entry.url);
+      expect(languages?.["x-default"], entry.url).toBe(languages?.en);
+
+      for (const href of Object.values(languages ?? {})) {
+        const alt = expectSiteUrl(String(href));
+        expect(alt.pathname).toBe(canonicalPath(alt.pathname));
+      }
+      if (languages?.["pt-BR"]) {
+        const partnerUrl = String(entryLocale === "en" ? languages["pt-BR"] : languages.en);
+        const partner = byUrl.get(partnerUrl);
+        expect(partner, `missing reciprocal entry ${partnerUrl}`).toBeDefined();
+        expect(partner?.alternates?.languages).toEqual(languages);
+      }
     }
 
     for (const prefix of ["", "/pt-BR"]) {
       expect(entries).toContainEqual(
         expect.objectContaining({ url: absoluteUrl(`${prefix}/`), priority: 1 })
       );
-      for (const file of ["llms.txt", "llms-full.txt"]) {
-        expect(entries).toContainEqual(
-          expect.objectContaining({ url: absoluteUrl(`${prefix}/${file}`), priority: 0.5 })
-        );
+      expect(urls).toContain(absoluteUrl(`${prefix}/integrations/`));
+      for (const slug of INTEGRATION_SLUGS) {
+        expect(urls).toContain(absoluteUrl(`${prefix}/integrations/${slug}/`));
+      }
+      expect(urls).toContain(absoluteUrl(`${prefix}/glossary/`));
+      expect(urls).toContain(absoluteUrl(`${prefix}/compare/`));
+      for (const category of MARKETPLACE_CATEGORY_IDS) {
+        expect(urls).toContain(absoluteUrl(`${prefix}${marketplaceCategoryPath(category)}/`));
+      }
+      for (const nonHtml of ["llms.txt", "llms-full.txt", "changelog/feed.xml"]) {
+        expect(urls).not.toContain(absoluteUrl(`${prefix}/${nonHtml}`));
       }
     }
     expect(urls).toContain(absoluteUrl("/pricing/"));
@@ -268,17 +302,26 @@ describe("public route metadata", () => {
     expect(urls).toContain(absoluteUrl("/docs/loops/reference/grammar/"));
     expect(urls).not.toContain(absoluteUrl("/marketplace/bridges/"));
     expect(urls).toContain(absoluteUrl("/marketplace/bundled/spec-cycle/"));
+    expect(urls).toContain(absoluteUrl("/pt-BR/marketplace/bundled/spec-cycle/"));
     expect(urls).toContain(absoluteUrl("/marketplace/example-extension/"));
+    expect(urls).toContain(absoluteUrl("/pt-BR/marketplace/example-extension/"));
+
     const { marketplacePluginPath, marketplacePlugins } = await import("@/lib/marketplace-plugins");
     for (const entry of marketplacePlugins) {
-      expect(urls).toContain(absoluteUrl(`${marketplacePluginPath(entry)}/`));
+      const enUrl = absoluteUrl(`${marketplacePluginPath(entry)}/`);
+      const ptUrl = absoluteUrl(`/pt-BR${marketplacePluginPath(entry)}/`);
+      expect(urls).toContain(enUrl);
+      expect(urls).not.toContain(ptUrl);
+      expect(byUrl.get(enUrl)?.alternates?.languages).toEqual({
+        en: enUrl,
+        "x-default": enUrl,
+      });
     }
+
     expect(urls.filter(url => url.includes("/changelog"))).toEqual([
       absoluteUrl("/changelog/"),
-      absoluteUrl("/changelog/feed.xml"),
       absoluteUrl("/changelog/v0.3.0-beta.1"),
       absoluteUrl("/pt-BR/changelog/"),
-      absoluteUrl("/pt-BR/changelog/feed.xml"),
       absoluteUrl("/pt-BR/changelog/v0.3.0-beta.1"),
     ]);
     for (const category of BLOG_CATEGORIES) {
@@ -287,29 +330,62 @@ describe("public route metadata", () => {
       );
     }
     for (const post of allPosts()) {
-      expect(
-        entries.find(entry => entry.url === absoluteUrl(canonicalPath(post.permalink)))
-      ).toMatchObject({
+      expect(byUrl.get(absoluteUrl(canonicalPath(post.permalink)))).toMatchObject({
         lastModified: post.updated ?? post.date,
       });
     }
-    expect(
-      entries.find(entry => entry.url === absoluteUrl("/changelog/v0.3.0-beta.1"))?.lastModified
-    ).toBe("2026-07-01T00:00:00Z");
-    expect(entries.find(entry => entry.url === absoluteUrl("/"))?.lastModified).toBeUndefined();
+    expect(byUrl.get(absoluteUrl("/changelog/v0.3.0-beta.1"))?.lastModified).toBe(
+      "2026-07-01T00:00:00Z"
+    );
+    expect(byUrl.get(absoluteUrl("/changelog/"))?.lastModified).toBe("2026-07-01T00:00:00Z");
+    expect(byUrl.get(absoluteUrl("/"))?.lastModified).toBeUndefined();
+
+    const { default: nextConfig } = await import("../../next.config.mjs");
+    const redirects = (await nextConfig.redirects?.()) ?? [];
+    const pathnames = urls.map(url => new URL(url).pathname);
+    const redirectedUrls = redirects.flatMap(rule => {
+      if (rule.has?.length) return [];
+      const match = getPathMatch(rule.source, { strict: true });
+      return pathnames.flatMap(pathname =>
+        match(pathname) ? [`${rule.source} -> ${pathname}`] : []
+      );
+    });
+    expect(redirectedUrls).toEqual([]);
   });
 
-  it("points robots.txt at the canonical sitemap", () => {
+  it("points robots.txt at the canonical sitemap and blocks only internal API routes", () => {
     const route = robots();
 
     expect(route.rules).toEqual({
       userAgent: "*",
       allow: "/",
+      disallow: ["/api/"],
     });
     expect(route.sitemap).toBe(`${siteConfig.url}/sitemap.xml`);
+
+    const rules = Array.isArray(route.rules) ? route.rules : [route.rules];
+    const disallowed = rules.flatMap(rule =>
+      rule.disallow === undefined
+        ? []
+        : Array.isArray(rule.disallow)
+          ? rule.disallow
+          : [rule.disallow]
+    );
+    for (const publicAsset of [
+      "/_next/static/",
+      "/og/",
+      "/opengraph-image/",
+      "/llms.txt",
+      "/llms-full.txt",
+      "/llms.mdx/",
+      "/pricing.md",
+    ]) {
+      const isBlocked = disallowed.some(prefix => publicAsset.startsWith(prefix));
+      expect(isBlocked, publicAsset).toBe(false);
+    }
   });
 
-  it("publishes llms.txt with one canonical heading per public section", async () => {
+  it("publishes llms.txt headings in en and pt-BR", async () => {
     const response = await llmsGET(new Request("https://compozy.com/llms.txt"), {
       params: Promise.resolve({ locale: "en" }),
     });
@@ -318,24 +394,52 @@ describe("public route metadata", () => {
 
     expect(response.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
     for (const heading of [
-      "# CompozyOS Documentation",
+      "# CompozyOS documentation",
       "## Product",
       "## Docs",
       "## Guides & examples",
     ]) {
       expect(headings.filter(candidate => candidate === heading)).toHaveLength(1);
     }
+
+    const ptResponse = await llmsGET(new Request("https://compozy.com/pt-BR/llms.txt"), {
+      params: Promise.resolve({ locale: "pt-BR" }),
+    });
+    const ptBody = await ptResponse.text();
+    expect(ptResponse.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
+    expect(ptBody).toContain("# Documentação do CompozyOS");
+    expect(ptBody).toContain(absoluteUrl("/pt-BR/pricing.md"));
+    expect(ptBody).toContain(absoluteUrl("/pt-BR/llms-full.txt"));
+    expect(ptBody).toContain(absoluteUrl("/llms.txt"));
   });
 
-  it("links the Markdown of each docs page and the product pages from llms.txt, without a redirect", async () => {
+  it("links docs Markdown, pricing.md, and canonical repo specs from llms.txt", async () => {
     const response = await llmsGET(...textRoute("/llms.txt"));
     const links = Array.from(
       (await response.text()).matchAll(/\]\(([^)\s]+)\)/g),
-      match => match[1]
+      match => match[1] ?? ""
     );
-    const paths = links.map(link => expectSiteUrl(link ?? "").pathname);
+    const canonicalExternalSpecs = new Set([
+      `${siteConfig.repoUrl}/blob/${siteConfig.repoBranch}/openapi/compozy.json`,
+      `${siteConfig.repoUrl}/blob/${siteConfig.repoBranch}/skills/compozy/SKILL.md`,
+    ]);
+    const externalLinks: string[] = [];
+    const paths: string[] = [];
+    for (const link of links) {
+      if (link.startsWith(siteConfig.url)) {
+        paths.push(expectSiteUrl(link, { allowMarkdownFile: true }).pathname);
+      } else {
+        externalLinks.push(link);
+      }
+    }
+    expect(new Set(externalLinks)).toEqual(canonicalExternalSpecs);
 
-    for (const path of paths) expect(path).toBe(canonicalPath(path));
+    for (const path of paths) {
+      expect(path).toBe(canonicalPath(path));
+      if (path.endsWith(".md")) {
+        expect(["/pricing.md", "/pt-BR/pricing.md"]).toContain(path);
+      }
+    }
     for (const page of [...mockedDocs.runtimePages, ...mockedDocs.protocolPages]) {
       expect(paths).toContain(`/llms.mdx${page.url}/`);
       expect(paths).not.toContain(`${page.url}/`);
@@ -345,18 +449,38 @@ describe("public route metadata", () => {
         "/",
         "/download/",
         "/pricing/",
+        "/pricing.md",
+        "/integrations/",
+        "/compare/",
+        "/glossary/",
         "/marketplace/",
+        "/blog/",
         "/changelog/",
+        "/legal/terms/",
         "/legal/privacy/",
+        "/legal/refunds/",
+        "/llms-full.txt",
+        "/pt-BR/llms.txt",
       ])
     );
   });
 
-  it("serves Markdown only from the current docs tree", async () => {
+  it("serves Markdown only from the current docs and blog trees", async () => {
+    const expectedDocs = [
+      ["docs", "how-to-use-these-docs"],
+      ["docs", "use-cases", "prepare-a-project-workspace"],
+      ["docs", "loops", "reference", "grammar"],
+    ];
+    const expectedBlog = siteLocales.flatMap(locale =>
+      allPosts(locale).map(post => ({
+        locale,
+        slug: ["blog", post.slug.replace(/^posts\//, "")],
+      }))
+    );
     expect(generateLLMMarkdownStaticParams()).toEqual([
-      { locale: "en", slug: ["docs", "how-to-use-these-docs"] },
-      { locale: "en", slug: ["docs", "use-cases", "prepare-a-project-workspace"] },
-      { locale: "en", slug: ["docs", "loops", "reference", "grammar"] },
+      ...expectedDocs.map(slug => ({ locale: "en", slug })),
+      ...expectedDocs.map(slug => ({ locale: "pt-BR", slug })),
+      ...expectedBlog,
     ]);
 
     const response = await llmsMarkdownGET(new NextRequest("https://compozy.com/llms.mdx"), {
@@ -604,43 +728,70 @@ describe("public route metadata", () => {
     const document = parseXml(await response.text());
 
     expect(document.querySelector("channel > link")?.textContent).toBe(absoluteUrl("/changelog/"));
+    expect(document.querySelector("channel > lastBuildDate")?.textContent).toBe(
+      new Date(firstRelease.publishedAt).toUTCString()
+    );
     expect(document.querySelector("item > link")?.textContent).toBe(
       absoluteUrl("/changelog/v0.3.0-beta.1")
     );
+    expect(document.getElementsByTagName("dc:creator")[0]?.textContent).toBe(siteConfig.name);
   });
 
-  it("publishes RSS channel and item metadata aligned with generated posts", async () => {
-    const response = await feedGET(new Request("https://compozy.com/blog/feed.xml"), {
-      params: Promise.resolve({ locale: "en" }),
-    });
-    const xml = await response.text();
-    const document = parseXml(xml);
-    const posts = allPosts();
-    const channel = document.getElementsByTagName("channel")[0];
-    const items = [...document.getElementsByTagName("item")];
+  it("publishes localized RSS channel and item metadata aligned with generated posts", async () => {
+    for (const locale of siteLocales) {
+      const prefix = locale === "en" ? "" : "/pt-BR";
+      const response = await feedGET(new Request(absoluteUrl(`${prefix}/blog/feed.xml`)), {
+        params: Promise.resolve({ locale }),
+      });
+      const xml = await response.text();
+      const document = parseXml(xml);
+      const posts = allPosts(locale);
+      const channel = document.getElementsByTagName("channel")[0];
+      const items = [...document.getElementsByTagName("item")];
 
-    expect(channel).toBeTruthy();
-    expect(textOf(channel, "title")).toBe(`${siteConfig.name} blog`);
-    expect(textOf(channel, "description")).toBe(siteConfig.description);
-    expect(textOf(channel, "language")).toBe("en-us");
-    expect(items).toHaveLength(posts.length);
+      expect(channel, locale).toBeTruthy();
+      expect(textOf(channel, "title"), locale).toBe(
+        locale === "en" ? `${siteConfig.name} blog` : `Blog do ${siteConfig.name}`
+      );
+      if (locale === "en") {
+        expect(textOf(channel, "description")).toBe(siteConfig.description);
+      } else {
+        expect(textOf(channel, "description").length).toBeGreaterThan(20);
+      }
+      expect(textOf(channel, "language"), locale).toBe(locale === "en" ? "en-us" : "pt-BR");
+      const lastBuildDate = textOf(channel, "lastBuildDate");
+      expect(Number.isNaN(Date.parse(lastBuildDate)), locale).toBe(false);
+      expect(document.querySelector("channel > link")?.textContent, locale).toBe(
+        absoluteUrl(`${prefix}/blog/`)
+      );
+      expect(document.getElementsByTagName("atom:link")[0]?.getAttribute("href"), locale).toBe(
+        absoluteUrl(`${prefix}/blog/feed.xml`)
+      );
+      expect(items, locale).toHaveLength(posts.length);
 
-    items.forEach((item, index) => {
-      const post = posts[index];
-      const link = absoluteUrl(canonicalPath(post.permalink));
-      const guid = item.getElementsByTagName("guid")[0];
-      const pubDate = textOf(item, "pubDate");
-      const category = textOf(item, "category");
+      items.forEach((item, index) => {
+        const post = posts[index];
+        const link = absoluteUrl(`${prefix}${canonicalPath(post.permalink)}`);
+        const guid = item.getElementsByTagName("guid")[0];
+        const pubDate = textOf(item, "pubDate");
+        const category = textOf(item, "category");
+        const creator = item.getElementsByTagName("dc:creator")[0]?.textContent ?? "";
+        const enclosure = item.getElementsByTagName("enclosure")[0];
+        const author = authorByHandle(post.author, locale);
 
-      expect(textOf(item, "title"), post.slug).toBe(post.title);
-      expect(textOf(item, "link"), post.slug).toBe(link);
-      expect(guid?.textContent, post.slug).toBe(absoluteUrl(post.permalink));
-      expect(guid?.getAttribute("isPermaLink"), post.slug).toBe("true");
-      expect(pubDate, post.slug).toBe(new Date(post.date).toUTCString());
-      expect(Number.isNaN(Date.parse(pubDate)), post.slug).toBe(false);
-      expect(textOf(item, "description"), post.slug).toBe(post.description);
-      expect(category, post.slug).toBe(post.category);
-      expect((BLOG_CATEGORIES as readonly string[]).includes(category), post.slug).toBe(true);
-    });
+        expect(textOf(item, "title"), post.slug).toBe(post.title);
+        expect(textOf(item, "link"), post.slug).toBe(link);
+        expect(guid?.textContent, post.slug).toBe(absoluteUrl(`${prefix}${post.permalink}`));
+        expect(guid?.getAttribute("isPermaLink"), post.slug).toBe("true");
+        expect(pubDate, post.slug).toBe(new Date(post.date).toUTCString());
+        expect(Number.isNaN(Date.parse(pubDate)), post.slug).toBe(false);
+        expect(creator, post.slug).toBe(author?.name ?? post.author);
+        expect(textOf(item, "description"), post.slug).toBe(post.description);
+        expect(category, post.slug).toBe(post.category);
+        expect((BLOG_CATEGORIES as readonly string[]).includes(category), post.slug).toBe(true);
+        expect(enclosure?.getAttribute("url"), post.slug).toBe(absoluteUrl(post.cover.src));
+        expect(enclosure?.getAttribute("type"), post.slug).toBe("image/webp");
+      });
+    }
   });
 });
