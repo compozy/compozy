@@ -59,7 +59,12 @@ export function ProviderProxyGroup({
   }, [target, settled]);
 
   return (
-    <div className="scroll-mt-4 outline-none" ref={ref} tabIndex={-1}>
+    <div
+      className="scroll-mt-4 outline-none"
+      data-testid="settings-provider-proxy-region"
+      ref={ref}
+      tabIndex={-1}
+    >
       <SettingsGroup
         data-testid="settings-provider-proxy"
         title={m.settings_providers_proxy_group({}, { locale })}

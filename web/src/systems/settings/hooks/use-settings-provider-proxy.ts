@@ -1,6 +1,11 @@
 import * as m from "@compozy/i18n/messages/settings_providers";
 import { useLocale } from "@compozy/i18n/react";
-import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import {
+  useIsMutating,
+  useMutation,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
 
 import { toast } from "@compozy/ui";
 import { useWindowQuery } from "@/hooks/use-window-query";
@@ -75,14 +80,20 @@ export function useUpdateProviderProxy() {
   });
 }
 
-/** Contacts the proxy now. The daemon keeps the reason of a refusal in the state. */
+/**
+ * Contacts the proxy now. The daemon keeps the reason of a refusal in the state. `checking` is also
+ * true for a check that Usage started, because both surfaces share the key.
+ */
 export function useCheckProviderProxy() {
   const queryClient = useQueryClient();
-  return useMutation({
+  const checking = useIsMutating({ mutationKey: providerUsageKeys.proxyCheck() }) > 0;
+  const { mutate, error } = useMutation({
+    mutationKey: providerUsageKeys.proxyCheck(),
     mutationFn: () => checkProviderProxy(),
     onSuccess: status => showProviderProxy(queryClient, status),
     onSettled: () => void rereadProviderRoutes(queryClient),
   });
+  return { check: () => mutate(), checking, error };
 }
 
 export function useDisconnectProviderProxy() {

@@ -118,8 +118,16 @@ export function providerProxyDraft(status: ProviderProxyStatus): ProviderProxyDr
   };
 }
 
+/**
+ * The dialog shows the cleartext warning for each private http address, above its save button. The
+ * daemon sends no key to such an address without this confirmation.
+ */
+type ProviderProxyConnectBody = ProviderProxyConnectRequest & {
+  acknowledge_private_http?: boolean;
+};
+
 export type ProviderProxyChange =
-  | { kind: "connect"; body: ProviderProxyConnectRequest }
+  | { kind: "connect"; body: ProviderProxyConnectBody }
   | { kind: "update"; body: ProviderProxyPatch };
 
 /**
@@ -135,12 +143,15 @@ export function providerProxyChange(
   const address = normalizeProviderProxyAddress(draft.address);
   const clientKey = draft.clientKey.trim();
   const managementKey = draft.managementKey.trim();
+  const acknowledged = kind === "private" ? { acknowledge_private_http: true } : {};
   const keys = {
     ...(clientKey ? { client_key: clientKey } : {}),
     ...(managementKey ? { management_key: managementKey } : {}),
   };
   if (!isProviderProxySaved(status) || !status.has_client_key) {
-    return clientKey ? { kind: "connect", body: { base_url: address, ...keys } } : null;
+    return clientKey
+      ? { kind: "connect", body: { base_url: address, ...acknowledged, ...keys } }
+      : null;
   }
   const saved = savedProviderProxyRoutes(status);
   if (address !== status.base_url || clientKey || managementKey) {
@@ -148,7 +159,7 @@ export function providerProxyChange(
     return {
       kind: "connect",
       // Each route goes with the change, so a new key never moves a provider by itself.
-      body: { base_url: address, keys_from_vault: true, providers, ...keys },
+      body: { base_url: address, keys_from_vault: true, providers, ...acknowledged, ...keys },
     };
   }
   const changed = Object.entries(draft.routes).filter(([id, route]) => saved[id] !== route);

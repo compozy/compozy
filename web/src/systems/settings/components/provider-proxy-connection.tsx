@@ -59,9 +59,9 @@ export function ProviderProxyConnection({
   const locale = useLocale();
   const now = useUsageClock();
   const update = useUpdateProviderProxy();
-  const check = useCheckProviderProxy();
+  const { check, checking, error: checkError } = useCheckProviderProxy();
   const view = providerProxyStateView(status, locale);
-  const busy = update.isPending || check.isPending;
+  const busy = update.isPending || checking;
 
   const switchProps = (name: SwitchName, saved: boolean) => ({
     checked: update.isPending ? (update.variables[name] ?? saved) : saved,
@@ -88,12 +88,10 @@ export function ProviderProxyConnection({
       {view.notice ? (
         <PanelBlock>
           <ProxyNotice
-            checking={check.isPending}
+            checking={checking}
             disabled={busy}
             notice={view.notice}
-            onStep={
-              readOnly ? undefined : step => (step === "check" ? check.mutate() : onOpenForm(step))
-            }
+            onStep={readOnly ? undefined : step => (step === "check" ? check() : onOpenForm(step))}
           />
         </PanelBlock>
       ) : null}
@@ -141,13 +139,11 @@ export function ProviderProxyConnection({
           </p>
         ) : (
           <ProxyActions
-            checking={check.isPending}
+            checking={checking}
             disabled={busy}
             // The state keeps the reason of a refusal, so only another failure shows here.
-            error={status.error ? undefined : check.error?.message}
-            onCheck={
-              status.enabled && view.notice?.step !== "check" ? () => check.mutate() : undefined
-            }
+            error={status.error ? undefined : checkError?.message}
+            onCheck={status.enabled && view.notice?.step !== "check" ? check : undefined}
             onDisconnect={onDisconnect}
             onEdit={() => onOpenForm("address")}
           />

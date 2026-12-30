@@ -217,6 +217,7 @@ function ProxyKeyField({
       error={error?.field === field ? error.message : undefined}
       id={FIELD_ID[field]}
       label={label}
+      masked={false}
       onEditingChange={setEditing}
       onValueChange={onValueChange}
       placeholder={m.settings_providers_proxy_key_placeholder({}, { locale })}

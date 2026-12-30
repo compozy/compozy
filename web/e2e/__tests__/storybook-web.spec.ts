@@ -9,6 +9,9 @@
 //   - worktree removal requires consent to the risk of concurrent writes in each language and theme.
 //   - Settings shows the managed provider adapter and its automatic update switch in each language
 //     and theme, and keeps a capture of each for the review;
+//   - the Provider proxy group states each condition of the proxy, warns about cleartext in its form,
+//     and fits 320 px and 2560 px with the routed cards, their detail and the session account row in
+//     each language and theme, with a capture of each for the review;
 //   - Usage fits its popover and its window from 320 px to 2560 px in each language and theme, and
 //     keeps a capture of each for the review; the menu bar item keeps its mark, percent and warning
 //     at 390 px and 320 px. With a provider proxy the same holds for its accounts beside direct
@@ -104,6 +107,53 @@ const USAGE_COPY = {
 const USAGE_VIEWS = (["en", "pt-BR"] as const).flatMap(locale =>
   (["dark", "light"] as const).map(theme => ({ locale, theme }))
 );
+const PROXY_STORY_MODULE_PATH =
+  "/src/systems/settings/components/stories/provider-proxy-group.stories.tsx";
+const PROXY_STORY = (name: string) => `systems-settings-components-providerproxygroup--${name}`;
+const PROXY_PAGE_STORY = "systems-settings-routes-settingsproviders--provider-proxy-connected";
+const SESSION_ACCOUNT_STORY = "systems-session-components-sessioninspector--provider-proxy-account";
+const PROXY_COPY = {
+  en: {
+    states: {
+      connected: "Connected",
+      "direct-providers": "Connected",
+      "turned-off": "Off",
+      checking: "Checking…",
+      unreachable: "Not reachable",
+      "client-key-refused": "Client key refused",
+      "management-key-refused": "Management key refused",
+      "update-required": "Update required",
+      "no-management-key": "Connected",
+      "private-address": "Connected",
+      "read-only": "Connected",
+    },
+    cleartext: "This connection is not encrypted",
+    exceptions: "Use the direct sign-in",
+    disconnect: "Disconnect the provider proxy?",
+    route: "Through the provider proxy · 3 of 5 accounts",
+    account: "Through the provider proxy",
+  },
+  "pt-BR": {
+    states: {
+      connected: "Conectado",
+      "direct-providers": "Conectado",
+      "turned-off": "Desligado",
+      checking: "Verificando…",
+      unreachable: "Sem resposta",
+      "client-key-refused": "Chave do cliente recusada",
+      "management-key-refused": "Chave de gerenciamento recusada",
+      "update-required": "Atualização necessária",
+      "no-management-key": "Conectado",
+      "private-address": "Conectado",
+      "read-only": "Conectado",
+    },
+    cleartext: "Esta conexão não é criptografada",
+    exceptions: "Usar o login direto",
+    disconnect: "Desconectar o proxy dos provedores?",
+    route: "Pelo proxy dos provedores · 3 de 5 contas",
+    account: "Pelo proxy dos provedores",
+  },
+} as const;
 const LONG_PROJECT = "customer-support-workflows-platform";
 const LONG_WORKTREE = "feature/customer-support-workflows";
 
@@ -655,6 +705,94 @@ test.describe("Web Storybook", () => {
         await automatic.scrollIntoViewIfNeeded();
         await expect(automatic).toBeInViewport({ ratio: 1 });
         await capture("automatic-updates");
+      });
+    }
+  });
+
+  test.describe("Provider proxy settings", () => {
+    const views = USAGE_VIEWS.flatMap(view => [320, 2560].map(width => ({ ...view, width })));
+    for (const { locale, theme, width } of views) {
+      test(`states the proxy and its routes in ${locale}, ${theme}, ${width} px`, async ({
+        page,
+      }, testInfo) => {
+        const server = requireStorybook(storybook);
+        const copy = PROXY_COPY[locale];
+        const part = (name: string) => page.getByTestId(`settings-provider-proxy-${name}`);
+        await page.addInitScript(value => {
+          window.localStorage.setItem("compozy.locale", value);
+        }, locale);
+        await waitForStoryModule(server, PROXY_STORY_MODULE_PATH, "ProviderProxyGroup");
+        const openStory = async (id: string) => {
+          await page.goto(`${storyURL(server.baseURL, id)}&globals=theme:${theme}`, {
+            waitUntil: "domcontentloaded",
+          });
+        };
+        /** The surface stays in the viewport, and its content stays in the surface. */
+        const captureFit = async (surface: Locator, view: string) => {
+          await surface.scrollIntoViewIfNeeded();
+          await expect
+            .poll(() =>
+              surface.evaluate(node => {
+                const { left, right } = node.getBoundingClientRect();
+                return (
+                  left >= -1 &&
+                  right <= window.innerWidth + 1 &&
+                  node.scrollWidth - node.clientWidth <= 1
+                );
+              })
+            )
+            .toBe(true);
+          await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+          await page.evaluate(() => document.fonts.ready);
+          // CI uploads every `language-*.png` of this lane.
+          await page.screenshot({
+            animations: "disabled",
+            path: testInfo.outputPath(
+              `language-provider-proxy-${view}-${width}-${locale}-${theme}.png`
+            ),
+          });
+        };
+        const group = page.getByTestId("settings-provider-proxy");
+        const editor = part("editor");
+
+        await page.setViewportSize({ width, height: 1200 });
+        for (const [story, state] of Object.entries(copy.states)) {
+          await openStory(PROXY_STORY(story));
+          await expect(part("state")).toHaveText(state);
+          await captureFit(group, story);
+        }
+
+        await openStory(PROXY_STORY("not-connected"));
+        await expect(part("connect")).toBeVisible();
+        await captureFit(group, "not-connected");
+        await part("connect").click();
+        await page.locator("#settings-provider-proxy-address").fill("http://192.168.1.20:8317");
+        await expect(editor.getByText(copy.cleartext, { exact: true })).toBeVisible();
+        await captureFit(editor, "connect-form");
+
+        await openStory(PROXY_STORY("connected"));
+        await part("edit").click();
+        await expect(editor.getByText(copy.exceptions, { exact: true })).toBeVisible();
+        await captureFit(editor, "edit-form");
+        await openStory(PROXY_STORY("connected"));
+        await part("disconnect").click();
+        await expect(page.getByText(copy.disconnect, { exact: true })).toBeVisible();
+        await captureFit(part("disconnect-dialog"), "disconnect");
+
+        await openStory(PROXY_PAGE_STORY);
+        const card = page.getByTestId("settings-page-providers-card-claude");
+        await expect(card).toContainText(copy.route);
+        await captureFit(card, "provider-cards");
+        await card.click();
+        const detail = page.getByTestId("provider-detail-summary");
+        await expect(detail).toContainText(copy.route);
+        await captureFit(detail, "provider-detail");
+
+        await openStory(SESSION_ACCOUNT_STORY);
+        const account = page.getByTestId("ledger-account").last();
+        await account.scrollIntoViewIfNeeded();
+        await expect(account).toContainText(copy.account);
+        await captureFit(account, "session-account");
       });
     }
   });
