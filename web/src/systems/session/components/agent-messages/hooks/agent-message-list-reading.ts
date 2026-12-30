@@ -1,6 +1,7 @@
 import type { AgentMessageDrawerRow } from "../agent-message-rows";
 import {
   captureFirstVisibleAnchor,
+  findBubbleByKey,
   findRangeLayoutChanged,
   findRangeScrollTop,
   isNearEnd,
@@ -59,7 +60,7 @@ export interface LocalReadingState {
 }
 
 export interface AnchorVirtualizerHandle {
-  measurementsCache: readonly { start: number }[];
+  measurementsCache: readonly { start: number; size?: number }[];
   scrollOffset: number | null;
   cancelScroll: () => void;
   getTotalSize: () => number;
@@ -199,6 +200,24 @@ function finalizeViewportRestore(
   commitReadingPosition(ctx.readingPositionRef, ctx.local, ctx.lastReportedViewRef.current);
 }
 
+function isAnchorAwaitingVirtualMeasure(
+  ctx: ViewportRestoreContext,
+  anchor: PrependAnchor
+): boolean {
+  const content = ctx.getContent();
+  const anchorIndex = ctx.getAnchorIndex(anchor.itemKey);
+  const cachedSize = anchorIndex >= 0 ? ctx.virtualizer.measurementsCache[anchorIndex]?.size : null;
+  if (!content || cachedSize == null) return false;
+  const bubble = findBubbleByKey(content, anchor.itemKey);
+  if (!bubble) return false;
+  const height = bubble.getBoundingClientRect().height;
+  const desiredDepth =
+    anchor.offsetFraction !== undefined && height > 0
+      ? anchor.offsetFraction * height
+      : -anchor.offsetTop;
+  return desiredDepth > cachedSize;
+}
+
 /**
  * Runs one bounded pass for either an end-pin or anchor restore. Clamped writes do not consume
  * anchor passes and wait for content height growth within the total frame budget without
@@ -252,6 +271,9 @@ export function stepViewportRestore(
     cancelViewportRestore(ref);
     return false;
   }
+  if (!fromFrame && isAnchorAwaitingVirtualMeasure(ctx, anchor)) {
+    return true;
+  }
 
   const status = restoreMountedPrependAnchor(
     ctx.viewport,
@@ -292,11 +314,7 @@ export function stepViewportRestore(
   }
 
   if (active.passes >= ANCHOR_RESTORE_MAX_PASSES || active.remainingFrames <= 0) {
-    if (status === "adjusted") {
-      finalizeViewportRestore(ref, ctx, isNearEnd(ctx.viewport));
-    } else {
-      cancelViewportRestore(ref);
-    }
+    finalizeViewportRestore(ref, ctx, isNearEnd(ctx.viewport));
     return false;
   }
   return true;

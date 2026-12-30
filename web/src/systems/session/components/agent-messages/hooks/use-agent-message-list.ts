@@ -302,20 +302,24 @@ export function useAgentMessageList({
       return;
     }
 
+    const pendingAnchor =
+      viewportRestoreRef.current?.kind === "anchor" ? viewportRestoreRef.current.anchor : null;
     cancelViewportRestore(viewportRestoreRef);
     scrollGestureRef.current.armedUntil = 0;
-    const anchor = local.anchor;
+    const anchor = pendingAnchor ?? local.anchor;
     const anchorKey = anchor?.itemKey ?? previousFirst;
     const anchorIndex = rows.findIndex(row => row.kind === "item" && row.key === anchorKey);
     if (anchorIndex < 0) return;
 
     const anchorHasMoment = activeMomentIndexFor(rows, anchorIndex) >= 0;
-    const resolvedAnchor: PrependAnchor = anchor
-      ? { itemKey: anchor.itemKey, offsetTop: anchor.offsetTop }
-      : {
-          itemKey: anchorKey,
-          offsetTop: anchorHasMoment ? momentHeight : 0,
-        };
+    const resolvedAnchor: PrependAnchor = pendingAnchor
+      ? pendingAnchor
+      : anchor
+        ? { itemKey: anchor.itemKey, offsetTop: anchor.offsetTop }
+        : {
+            itemKey: anchorKey,
+            offsetTop: anchorHasMoment ? momentHeight : 0,
+          };
 
     const pendingRestore = restoreAnchorInViewport(
       viewport,
