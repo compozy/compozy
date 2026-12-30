@@ -328,8 +328,8 @@ func TestChannelAuthority(t *testing.T) {
 		if result.Outcome != "published" || result.AuditCommit != result.ChannelRefAfter {
 			t.Fatalf("Publish() result = %#v", result)
 		}
-		if len(result.VerifiedInventory) != 9 {
-			t.Fatalf("Publish() verified inventory = %v, want eight packages and compat.json", result.VerifiedInventory)
+		if len(result.VerifiedInventory) != 10 {
+			t.Fatalf("Publish() verified inventory = %v, want nine packages and compat.json", result.VerifiedInventory)
 		}
 		backend.assertAllVerificationPrecedesCAS(t)
 	})
@@ -348,8 +348,8 @@ func TestChannelAuthority(t *testing.T) {
 		}
 
 		result, err := authority.Publish(t.Context(), request)
-		if err != nil || result.Outcome != "published" || len(result.VerifiedInventory) != 7 {
-			t.Fatalf("Publish() = %#v, %v, want six packages and compat.json", result, err)
+		if err != nil || result.Outcome != "published" || len(result.VerifiedInventory) != 8 {
+			t.Fatalf("Publish() = %#v, %v, want seven packages and compat.json", result, err)
 		}
 		files := backend.commits[result.ChannelRefAfter].Files
 		if _, exists := files[path.Join(ChannelDirectory, ManifestWindows)]; exists {
