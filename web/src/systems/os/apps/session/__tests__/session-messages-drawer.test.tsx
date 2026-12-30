@@ -1446,11 +1446,13 @@ describe("SessionMessagesDrawer real-path behavior", () => {
       expect(inlineShort.scrollTop).toBe(0);
 
       // Append a message that still fits without overflow (400 px <= 640 px; scrollTop stays 0).
+      // Review #174 (1): without a real scroll move, neither movedAfterJump nor visibleKey changes.
       const shortLive = incomingSessionMessage("m-s-live", "Still fits", 3_000);
       rowCount = 4;
       rerender(<RealDrawerHarness messages={[...shortMessages, shortLive]} store={store} />);
       await flushFrames(3);
       expect(inlineShort.scrollTop).toBe(0);
+      expect(store.getSnapshot().context.messages.visibleKey).toBe(targetKeyA);
 
       // Narrow 1200 px -> 600 px so rows wrap taller and create overflow (1280 px > 640 px):
       // the jump to A must replay instead of jumping to the bottom (640 px) and losing A.
