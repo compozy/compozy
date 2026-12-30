@@ -21,7 +21,7 @@ require (
 	github.com/chromedp/cdproto v0.162.2
 	github.com/coder/acp-go-sdk v0.20.1-0.20261124145003-35272678141a
 	github.com/coder/websocket v1.8.15
-	github.com/compozy/compozy-web-assets v0.0.1153
+	github.com/compozy/compozy-web-assets v0.0.1160
 	github.com/compozy/compozy/sdk/go v0.4.8
 	github.com/creativeprojects/go-selfupdate v1.7.0
 	github.com/dave/jennifer v1.7.1
