@@ -470,6 +470,7 @@ func TestManagerIntegrationPermissionLifetime(t *testing.T) {
 						if !errors.Is(err, acp.ErrPermissionExpired) {
 							t.Fatalf("daemon expiry error = %v, want ErrPermissionExpired", err)
 						}
+						assertExpiredPermissionHistory(t, h.manager, target.ID, requestID)
 					} else if err != nil {
 						t.Fatal(err)
 					}
@@ -515,6 +516,24 @@ func TestManagerIntegrationPermissionLifetime(t *testing.T) {
 					t.Fatalf("late response = %v", err)
 				}
 			})
+		}
+	}
+}
+
+func assertExpiredPermissionHistory(t *testing.T, manager *Manager, sessionID, requestID string) {
+	t.Helper()
+	events, err := manager.Events(
+		t.Context(),
+		sessionID,
+		store.EventQuery{Type: acp.EventTypePermission, Forward: true},
+	)
+	if err != nil || len(events) != 2 || events[0].TurnID == "" || events[0].TurnID != events[1].TurnID {
+		t.Fatalf("permission history after expiry = %+v, %v", events, err)
+	}
+	for index, decision := range []string{"", string(acp.PermissionDecisionRejectOnce)} {
+		event, err := transcript.UnmarshalAgentEvent(events[index].Content)
+		if err != nil || event.RequestIDValue() != requestID || event.Decision != decision {
+			t.Fatalf("permission event %d = %+v, %v", index, event, err)
 		}
 	}
 }
