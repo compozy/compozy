@@ -64,6 +64,7 @@ type RemoteOwner struct {
 type Actor struct {
 	Source     *ActorSource `json:"-"`
 	SenderKey  string       `json:"-"`
+	TurnID     string       `json:"-"`
 	Remote     *RemoteOwner `json:"-"`
 	Kind       ActorKind    `json:"kind"`
 	ID         string       `json:"id"`

@@ -82,7 +82,7 @@ func TestToolApprovalBridgeDeterministicErrors(t *testing.T) {
 		terminalApproval.bind(approval)
 		actor := terminalpkg.Actor{
 			Kind: terminalpkg.ActorKindAgent, ID: "codex", ProfileID: "profile-a",
-			SessionID: "sess-a", RunID: "run-a", Generation: 7,
+			SessionID: "sess-a", RunID: "run-a", TurnID: "turn-a", Generation: 7,
 		}
 		_, err := terminalApproval.AuthorizeTerminalExec(t.Context(), terminalpkg.ExecRequest{
 			WS: "workspace-a", Command: "printf", Actor: actor,
@@ -91,6 +91,10 @@ func TestToolApprovalBridgeDeterministicErrors(t *testing.T) {
 		if !execTyped || execErr.Code != terminalpkg.ErrorCodeApprovalRejected ||
 			!errors.Is(err, terminalpkg.ErrApprovalRejected) {
 			t.Fatalf("AuthorizeTerminalExec(rejected) error = %v, want approval_rejected", err)
+		}
+		request := requester.lastRequest(t)
+		if got := approvalMetaString(t, request.Meta, acp.PermissionTurnIDMetaKey); got != actor.TurnID {
+			t.Fatalf("terminal permission turn = %q, want %q", got, actor.TurnID)
 		}
 	})
 

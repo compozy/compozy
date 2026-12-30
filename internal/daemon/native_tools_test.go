@@ -723,7 +723,7 @@ func TestNativeTerminalBodiesShouldEnforceScopeAndUntrustedResults(
 		Input: json.RawMessage(`{"command":"bun","args":["test"],"worktree":"wt-ready"}`),
 	}))
 	if err != nil || manager.execCalls != 1 || manager.execRequest.Approval != "approved_once" ||
-		manager.execRequest.Worktree != "wt-ready" ||
+		manager.execRequest.Worktree != "wt-ready" || manager.execRequest.Actor.TurnID != "turn-exec" ||
 		manager.execRequest.Actor.RunID != "run-a" || manager.execRequest.Actor.Generation != 4 {
 		t.Fatalf("terminalExec(approved) error/calls/request = %v/%d/%#v", err, manager.execCalls, manager.execRequest)
 	}
