@@ -15440,12 +15440,26 @@ func TestNativeSubagentHostedCaller(t *testing.T) {
 		name       string
 		run        string
 		generation int64
-		allowed    bool
+		captured   string
+		approved   bool
+		wantTurn   string
 	}{
-		{name: "Should resolve the current turn from the bound hosted run", run: "run", generation: 2, allowed: true},
+		{name: "Should resolve the current turn from the bound hosted run", run: "run", generation: 2, wantTurn: "active-turn"},
 		{name: "Should reject a stale hosted run", run: "old-run", generation: 2},
 		{name: "Should reject a stale hosted generation", run: "run", generation: 1},
 		{name: "Should reject an unbound hosted call"},
+		{
+			name: "Should reject a captured cancel from a replaced run",
+			run:  "old-run", generation: 2, captured: "old-turn",
+		},
+		{
+			name: "Should reject a captured cancel from a stale generation",
+			run:  "run", generation: 1, captured: "old-turn",
+		},
+		{
+			name: "Should preserve the held turn for an approved cancel",
+			run:  "old-run", generation: 1, captured: "old-turn", approved: true, wantTurn: "old-turn",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -15473,15 +15487,31 @@ func TestNativeSubagentHostedCaller(t *testing.T) {
 					},
 				},
 			}}
-			caller, err := adapter.subagentCaller(t.Context(), toolspkg.Scope{
+			scope := toolspkg.Scope{
 				SessionID:   "parent",
 				WorkspaceID: "ws",
 				ProfileID:   store.DefaultProfileID,
 				RunID:       tc.run,
 				Generation:  tc.generation,
-			}, toolspkg.CallRequest{ToolID: toolspkg.ToolIDSubagentDelegate, ToolCallID: "hosted-call"})
-			if tc.allowed {
-				if err != nil || caller.TurnID != "active-turn" || caller.ToolCallID != "hosted-call" {
+			}
+			req := toolspkg.CallRequest{ToolID: toolspkg.ToolIDSubagentDelegate, ToolCallID: "hosted-call"}
+			if tc.captured != "" {
+				req.ToolID = toolspkg.ToolIDSubagentCancel
+				req.TurnID = tc.captured
+				req.Input = json.RawMessage(`{"subagent_id":"sub"}`)
+			}
+			if tc.approved {
+				registry := &recordingCmdPaletteToolRegistry{}
+				_, err := toolspkg.DispatchApproved(t.Context(), registry, scope, req,
+					func(context.Context, func() error) error { return nil })
+				if err != nil {
+					t.Fatal(err)
+				}
+				req = registry.call
+			}
+			caller, err := adapter.subagentCaller(t.Context(), scope, req)
+			if tc.wantTurn != "" {
+				if err != nil || caller.TurnID != tc.wantTurn || caller.ToolCallID != "hosted-call" {
 					t.Fatalf("hosted caller = %#v, error = %v", caller, err)
 				}
 			} else if !errors.Is(err, session.ErrSubagentParentNotActive) {
