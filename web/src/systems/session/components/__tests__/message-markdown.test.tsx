@@ -25,6 +25,7 @@ import { statusKeys } from "@/systems/status";
 import { workspaceKeys } from "@/systems/workspace/lib/query-keys";
 
 import { sessionRightRegion } from "@/systems/session-panels/right-region";
+import { sessionWorkspacePath } from "../../adapters/session-workspace-path";
 import { sessionKeys } from "../../lib/query-keys";
 import { SessionRuntimeRenderProvider } from "../../lib/session-runtime-render-context";
 import type { SessionPayload } from "../../types";
@@ -250,7 +251,7 @@ function seededClient(
 ) {
   const workspaceId = session.workspace_id ?? WS;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  client.setQueryData(sessionKeys.detail(workspaceId, SID), {
+  client.setQueryData(sessionKeys.detail(sessionWorkspacePath(workspaceId), SID), {
     id: SID,
     workspace_id: workspaceId,
     ...session,
@@ -531,6 +532,7 @@ describe("MessageMarkdown file paths", () => {
     expect(screen.queryByRole("button")).toBeNull();
     fireEvent.click(screen.getByText("/tmp/a.md"), { metaKey: true });
     await waitFor(() => expect(openInEditor).toHaveBeenCalledTimes(1));
+    expect(openInEditor).toHaveBeenCalledWith({ path: "/tmp/a.md", roots: [] });
     desktopUserScope.unmount();
 
     const userTurn = renderTranscript(<MessageMarkdown authored content={content} />);
