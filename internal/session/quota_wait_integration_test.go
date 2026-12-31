@@ -588,7 +588,10 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 			}
 			sourceTurnID := waits[0].QuotaWait.SourceTurnID
 
-			// Shutdown preserves the wait row and marks session stopped with CauseShutdown.
+			// Daemon shutdown stops active sessions with CauseShutdown before releasing manager resources.
+			if err := h.manager.StopWithCause(ctx, sess.ID, CauseShutdown, "daemon shutdown"); err != nil {
+				t.Fatalf("StopWithCause() error = %v", err)
+			}
 			if err := h.manager.Shutdown(ctx); err != nil {
 				t.Fatalf("Shutdown() error = %v", err)
 			}
@@ -727,6 +730,12 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 				t.Fatal(err)
 			}
 
+			if err := h.manager.StopWithCause(ctx, sContinue.ID, CauseShutdown, "daemon shutdown"); err != nil {
+				t.Fatalf("StopWithCause(continue) error = %v", err)
+			}
+			if err := h.manager.StopWithCause(ctx, sReplay.ID, CauseShutdown, "daemon shutdown"); err != nil {
+				t.Fatalf("StopWithCause(replay) error = %v", err)
+			}
 			if err := h.manager.Shutdown(ctx); err != nil {
 				t.Fatal(err)
 			}
@@ -859,6 +868,12 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 				t.Fatalf("EnqueueQuotaWaitInput(after-row) error = %v", err)
 			}
 
+			if err := h.manager.StopWithCause(ctx, sBeforeRow.ID, CauseShutdown, "daemon shutdown"); err != nil {
+				t.Fatalf("StopWithCause(before-row) error = %v", err)
+			}
+			if err := h.manager.StopWithCause(ctx, sAfterRow.ID, CauseShutdown, "daemon shutdown"); err != nil {
+				t.Fatalf("StopWithCause(after-row) error = %v", err)
+			}
 			if err := h.manager.Shutdown(ctx); err != nil {
 				t.Fatalf("Shutdown() error = %v", err)
 			}
@@ -976,6 +991,9 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 				Timestamp: start,
 			}); err != nil {
 				t.Fatalf("recordEvent() error = %v", err)
+			}
+			if err := h.manager.StopWithCause(ctx, sess.ID, CauseShutdown, "daemon shutdown"); err != nil {
+				t.Fatalf("StopWithCause() error = %v", err)
 			}
 			if err := h.manager.Shutdown(ctx); err != nil {
 				t.Fatalf("Shutdown() error = %v", err)
@@ -1127,6 +1145,12 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 			}
 			h.manager.inputQueue = workingQueue
 
+			if err := h.manager.StopWithCause(ctx, worker.ID, CauseShutdown, "daemon shutdown"); err != nil {
+				t.Fatalf("StopWithCause(worker) error = %v", err)
+			}
+			if err := h.manager.StopWithCause(ctx, parent.ID, CauseShutdown, "daemon shutdown"); err != nil {
+				t.Fatalf("StopWithCause(parent) error = %v", err)
+			}
 			if err := h.manager.Shutdown(ctx); err != nil {
 				t.Fatalf("Shutdown() error = %v", err)
 			}
