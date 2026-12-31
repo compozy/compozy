@@ -48,13 +48,36 @@ func (m *Manager) quotaAttemptLimitEnded(
 		if !found || entry.Status == store.SessionInputQueueStatusSent {
 			break
 		}
-		if entry.Status == store.SessionInputQueueStatusQueued && entry.QuotaWait != nil &&
-			entry.QuotaWait.Attempt >= quotaGateMaxRefusals {
+		if entry.Status == store.SessionInputQueueStatusQueued && quotaEntryAtAttemptLimit(&entry) {
 			return true, nil
 		}
 		current = strings.TrimSpace(entry.TurnID)
 	}
 	return false, nil
+}
+
+// quotaEntryAtAttemptLimit reports whether automatic resume stopped for entry. The entry then keeps the message
+// until a person continues.
+func quotaEntryAtAttemptLimit(entry *store.SessionInputQueueEntry) bool {
+	return entry.QuotaWait != nil && entry.QuotaWait.Attempt >= quotaGateMaxRefusals
+}
+
+// quotaInputsAtAttemptLimit counts the pending entries of a session that only a person can continue.
+func (m *Manager) quotaInputsAtAttemptLimit(ctx context.Context, sessionID string) (int, error) {
+	if m.inputQueue == nil {
+		return 0, nil
+	}
+	waits, err := m.inputQueue.PendingQuotaWaits(ctx, sessionID)
+	if err != nil {
+		return 0, fmt.Errorf("session: read quota waits at the attempt limit: %w", err)
+	}
+	kept := 0
+	for i := range waits {
+		if quotaEntryAtAttemptLimit(&waits[i]) {
+			kept++
+		}
+	}
+	return kept, nil
 }
 
 // quotaLimitFailedTurn reports whether turnID ended at the attempt limit without a result. A turn that completed

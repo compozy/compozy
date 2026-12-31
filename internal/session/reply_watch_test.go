@@ -3272,6 +3272,19 @@ func TestReplyWatchFollowUp(t *testing.T) {
 			service.OnTurnSettled(t.Context(), target.ID, "continued")
 			requireReplyWatchState(t, db, w.ID, store.ReplyWatchArmed)
 		}
+		// Only a person can run a message kept at the quota attempt limit, so it does not hold the reply.
+		now := h.manager.now()
+		if _, _, err := db.EnqueueQuotaWaitInput(t.Context(), store.SessionInputQueueInsert{
+			ID: "kept-at-limit", SessionID: child.ID, MessageID: store.QuotaWaitMessageID("refused"),
+			TurnID: "not-started", Text: "kept message", Mode: store.SessionInputQueueModeQueue,
+			QuotaWait: &store.SessionInputQuotaWait{
+				Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: "refused", Provider: "claude",
+				WaitStartedAt: now, RefusedAt: now, Attempt: quotaGateMaxRefusals,
+			},
+			Now: now,
+		}); err != nil {
+			t.Fatal(err)
+		}
 		h.manager.SetWorkSignalSources(WorkSignalSource{Kind: WorkSignalAwaitingReply, Source: noWork})
 		service.OnTurnSettled(t.Context(), target.ID, "continued")
 		final := requireReplyWake(t, h, db, sender, w.ID, store.ReplyWatchDelivered)
