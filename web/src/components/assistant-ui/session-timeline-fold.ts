@@ -318,6 +318,8 @@ function turnFoldCause(
   if (turnGroupIsInterrupted(group, turnId, options.interruptedTurnIds)) {
     const stop = options.turnOutcomes?.get(turnId)?.stopCause;
     if (stop === "failure") return "failed";
+    // The quota notice and its marker explain this stop, so the fold adds no stop sentence.
+    if (stop === "quota_wait") return "settled";
     return stop === "other" ? "session_stopped" : "stopped";
   }
   return "settled";

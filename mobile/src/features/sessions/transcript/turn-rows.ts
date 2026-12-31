@@ -390,6 +390,9 @@ function endRow(turn: Turn, failed: boolean, duration: string | null): TurnEndRo
   return { ...row, tone: "warning", text };
 }
 
+/** The transcript shows a steer or a quota wait itself, so such a turn gets no line about its end. */
+const endsQuietly = ({ replaced, outcome }: Turn) => replaced || outcome?.kind === "quota-wait";
+
 /** The rows of one turn, oldest first. */
 export function turnRows(turn: Turn): TranscriptRow[] {
   const interrupted = partsOf(turn).some(
@@ -407,7 +410,7 @@ export function turnRows(turn: Turn): TranscriptRow[] {
     built.rows.some(
       row => row.kind === "notice" && row.tone === "error" && row.event.startsWith("error:")
     );
-  const ended = failed || (stopped && !turn.replaced);
+  const ended = failed || (stopped && !endsQuietly(turn));
   const rows = ended ? [...built.rows] : [...foldWork(turn, built.rows, duration)];
   // The error itself says that the turn failed, so only a turn with work says for how long.
   if (ended && (!failed || built.calls.length > 0)) rows.push(endRow(turn, failed, duration));

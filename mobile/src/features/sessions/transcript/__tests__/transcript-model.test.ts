@@ -149,7 +149,8 @@ describe("transcriptRows", () => {
 
   it.each([
     ["user_requested", "You stopped after 7s"],
-    ["quota_wait", "Stopped after 7s"],
+    ["spawn_ttl_expired", "Stopped after 7s"],
+    ["quota_wait", undefined],
   ])("names the user only for a stop of the user (%s)", (cause, text) => {
     const receipt = event({
       type: "session.turn_quiesced",

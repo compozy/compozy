@@ -20,7 +20,7 @@ export interface SessionTurnOutcome {
   turnId: string;
   kind: SessionTurnOutcomeKind;
   /** Who ended the turn. A cancel marker has none, because only the operator cancels. */
-  stopCause?: ReturnType<typeof sessionStopCause>;
+  stopCause?: ReturnType<typeof sessionStopCause | typeof turnStopCause>;
   /** When the daemon recorded the end; `null` when the event carried no timestamp. */
   endedAtMs: number | null;
   /** The durable turn receipt said the stop was verified (turn scope). */
