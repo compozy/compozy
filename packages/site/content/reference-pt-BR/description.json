@@ -1629,6 +1629,7 @@
     "Only the operator can reload settings.": "Somente o operador pode recarregar as configurações.",
     "The caller cannot access approvals in this profile": "O solicitante não pode acessar as aprovações deste perfil",
     "Provider proxy state": "Estado do proxy dos provedores",
+    "Quota wait cancellation result": "Resultado do cancelamento da espera por cota",
     "Provider proxy account ID": "ID da conta do proxy dos provedores",
     "Provider proxy account not found": "Conta do proxy dos provedores não encontrada",
     "Provider proxy account cannot be rechecked": "A conta do proxy dos provedores não pode ser reverificada",
