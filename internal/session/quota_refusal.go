@@ -295,7 +295,7 @@ func (m *Manager) applyQuotaRefusalPlan(
 	m.refreshQuotaWaitSession(ctx, target)
 	if livePool, stillRouted := m.lookupProviderPool(plan.key.provider, plan.key.model); !stillRouted ||
 		(livePool.Status == ProviderPoolOpen && livePool.ResumeSessions) {
-		m.ProviderPoolChanged(plan.key.provider)
+		m.evaluateQuotaPools(plan.key.provider, false)
 	}
 	return true
 }

@@ -87,12 +87,19 @@ func (m *Manager) nextTurnProviderPoolForSession(target *Session) (ProviderPoolS
 // ProviderPoolChanged notifies the release gate that a provider's pool or route changed.
 // An empty providerID re-evaluates all registered pools.
 func (m *Manager) ProviderPoolChanged(providerID string) {
+	m.evaluateQuotaPools(providerID, true)
+}
+
+func (m *Manager) evaluateQuotaPools(providerID string, resetReopen bool) {
 	if m == nil {
 		return
 	}
 	target := compozyconfig.CanonicalProviderName(strings.TrimSpace(providerID))
 	now := m.now().UTC()
-	var granted []*quotaGatePermit
+	var (
+		granted     []*quotaGatePermit
+		unpausedIDs []string
+	)
 
 	g := &m.quotaGate
 	g.mu.Lock()
@@ -104,7 +111,9 @@ func (m *Manager) ProviderPoolChanged(providerID string) {
 		if target != "" && key.provider != target {
 			continue
 		}
-		m.resetPoolReopenRetryStateLocked(pool)
+		if resetReopen {
+			unpausedIDs = append(unpausedIDs, m.resetPoolReopenRetryStateLocked(pool)...)
+		}
 		state, routed := m.lookupProviderPool(key.provider, key.model)
 		if !routed {
 			// Proxy turned off: run the same ordered release on the direct route.
@@ -122,6 +131,14 @@ func (m *Manager) ProviderPoolChanged(providerID string) {
 
 	m.finalizeAndDispatchPermits(granted)
 	m.refreshQuotaWaitSessionsForProvider(target)
+	if len(unpausedIDs) > 0 {
+		ctx := m.fallbackLifecycleContext()
+		for _, id := range unpausedIDs {
+			if _, live := m.Get(id); !live {
+				m.refreshQuotaWaitSessionByID(ctx, id)
+			}
+		}
+	}
 }
 
 func (m *Manager) evaluateQuotaGateForEntry(

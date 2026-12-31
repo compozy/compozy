@@ -2549,6 +2549,47 @@ func TestQuotaWaitDispatchErrorHandling(t *testing.T) {
 					rowAfterShutdown, err,
 				)
 			}
+
+			// 3. During daemon shutdown, a non-context.Canceled process/connection error still releases the
+			// dispatching row without counting an attempt (instead of leaving it dispatching for boot failure).
+			h.manager.BeginDaemonShutdown(true)
+			claimed3, ok, err := h.manager.inputQueue.ClaimSelected(ctx, sess.ID, inserted.ID)
+			if err != nil || !ok {
+				t.Fatalf("ClaimSelected(shutdown process err) = (%+v, %t, %v)", claimed3, ok, err)
+			}
+			entry3 := queuedInputFromEntry(&claimed3)
+			h.manager.handleQueuedInputDispatchError(
+				sess, sess.ID, entry3, promptRequest{target: sess.ID, turnID: "turn-shut-proc"},
+				errors.New("agent process exited: broken pipe"),
+			)
+			rowAfterShutProc, err := db.GetSessionInputQueueEntry(ctx, sess.ID, inserted.ID)
+			if err != nil || rowAfterShutProc.Status != store.SessionInputQueueStatusQueued ||
+				rowAfterShutProc.QuotaWait == nil || rowAfterShutProc.QuotaWait.Attempt != 1 ||
+				rowAfterShutProc.QuotaWait.NotBefore != nil {
+				t.Fatalf(
+					"row after shutdown process err = (%+v, %v), want queued attempt=1 notBefore=nil",
+					rowAfterShutProc, err,
+				)
+			}
+
+			// 4. If a session stop already canceled the row during daemon shutdown, Release sees not found
+			// and the canceled row stays canceled.
+			claimed4, ok, err := h.manager.inputQueue.ClaimSelected(ctx, sess.ID, inserted.ID)
+			if err != nil || !ok {
+				t.Fatalf("ClaimSelected(shutdown canceled) = (%+v, %t, %v)", claimed4, ok, err)
+			}
+			if _, cancelErr := h.manager.inputQueue.CancelLifecycleQuotaWaits(ctx, sess.ID); cancelErr != nil {
+				t.Fatalf("CancelLifecycleQuotaWaits(shutdown) error = %v", cancelErr)
+			}
+			entry4 := queuedInputFromEntry(&claimed4)
+			h.manager.handleQueuedInputDispatchError(
+				sess, sess.ID, entry4, promptRequest{target: sess.ID, turnID: "turn-shut-canceled"},
+				errors.New("agent process exited: signal killed"),
+			)
+			rowAfterShutCancel, err := db.GetSessionInputQueueEntry(ctx, sess.ID, inserted.ID)
+			if err != nil || rowAfterShutCancel.Status != store.SessionInputQueueStatusCanceled {
+				t.Fatalf("row after shutdown with canceled row = (%+v, %v), want canceled", rowAfterShutCancel, err)
+			}
 			stored := readStoredEvents(t, sess)
 			if got := countQuotaStoredMarkers(stored, transcript.MarkerProviderFailure); got != 0 {
 				t.Fatalf("non-attempt/shutdown provider_failure markers = %d, want 0", got)

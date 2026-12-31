@@ -146,13 +146,16 @@ func (m *Manager) isShutdownQuotaDispatchCancel(session *Session, cause error) b
 	if errors.Is(cause, ErrDaemonShuttingDown) {
 		return true
 	}
-	if !errors.Is(cause, context.Canceled) {
-		return false
-	}
 	if m.daemonShuttingDown() || m.fallbackLifecycleContext().Err() != nil || m.quotaGateClosed() {
 		return true
 	}
-	return session != nil && session.Info().StopReason == store.StopShutdown
+	if session != nil {
+		info := session.Info()
+		if isDaemonShutdownStop(info.StopReason, info.StopActor, info.StopDetail) {
+			return true
+		}
+	}
+	return false
 }
 
 func (m *Manager) releaseQuotaWaitForShutdown(session *Session, target string, entry *queuedInput) {
@@ -316,9 +319,11 @@ func (m *Manager) buildQuotaWaitRetryInsert(
 	}
 	var mentionsJSON string
 	if len(entry.mentions) > 0 {
-		if encoded, err := json.Marshal(entry.mentions); err == nil {
-			mentionsJSON = string(encoded)
+		encoded, err := json.Marshal(entry.mentions)
+		if err != nil {
+			return store.SessionInputQueueInsert{}, fmt.Errorf("session: encode quota wait mentions: %w", err)
 		}
+		mentionsJSON = string(encoded)
 	}
 	insert := store.SessionInputQueueInsert{
 		Priority:               entry.priority,

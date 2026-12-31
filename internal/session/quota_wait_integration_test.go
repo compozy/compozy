@@ -1451,31 +1451,46 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 			cleanupTestManager(t, restarted)
 			restarted.recoverQuotaWaitSessionsForBoot(ctx)
 
+			catalog, cancelCatalog, err := restarted.SubscribeSessionCatalogEvents(ctx,
+				CatalogScope{ReadScope: store.ReadScope{AllProfiles: true}, AllWorkspaces: true})
+			if err != nil {
+				t.Fatalf("SubscribeSessionCatalogEvents() error = %v", err)
+			}
+			defer cancelCatalog()
+			waitForCatalogUpsert := func(label string) {
+				t.Helper()
+				deadline := time.NewTimer(5 * time.Second)
+				defer deadline.Stop()
+				for {
+					select {
+					case ev := <-catalog:
+						if ev.Kind == CatalogEventUpserted && ev.SessionID == sess.ID {
+							return
+						}
+					case <-deadline.C:
+						t.Fatalf("timed out waiting for catalog upsert (%s) for %s", label, sess.ID)
+					}
+				}
+			}
+
 			var failReopen atomic.Bool
 			failReopen.Store(true)
-			hookedQueue, err := inputqueue.New(
-				&failingQuotaWaitInputStore{
-					GlobalDB: db,
-					pendingWaitsHook: func(sessionID string) error {
-						if sessionID == sess.ID && failReopen.Load() {
-							return errors.New("persistent store outage on reopen")
-						}
-						return nil
-					},
-				},
-				inputqueue.Config{QueueCap: 32, MaxTextBytes: 1 << 20},
-				inputqueue.WithClock(clock.Now),
-			)
-			if err != nil {
-				t.Fatalf("inputqueue.New() error = %v", err)
+			h.driver.startHook = func(opts acp.StartOpts, sequence int) (*fakeProcess, error) {
+				if failReopen.Load() && opts.CompozySessionID == sess.ID {
+					return nil, errors.New("agent runtime unavailable on reopen")
+				}
+				acpSessionID := fmt.Sprintf("acp-%d", sequence)
+				if opts.ResumeSessionID != "" {
+					acpSessionID = opts.ResumeSessionID
+				}
+				return newFakeProcess(opts.AgentName, opts.Command, opts.Cwd, acpSessionID), nil
 			}
-			restarted.inputQueue = hookedQueue
 
 			// Open pool once and step through all quotaGateMaxRefusals failed reopens via injected clock.
 			pools.Set("claude", "", ProviderPoolState{
 				Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
 			})
-			restarted.ProviderPoolChanged("claude")
+			restarted.OnProviderProxyChange("claude")
 
 			for want := 1; want <= quotaGateMaxRefusals; want++ {
 				waitForCondition(t, fmt.Sprintf("reopen failure %d recorded", want), func() bool {
@@ -1492,11 +1507,22 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 					if !hasTimer {
 						t.Fatalf("reopen failure %d did not arm pool release timer", want)
 					}
+					if want == quotaGateMaxRefusals-1 {
+						for draining := true; draining; {
+							select {
+							case <-catalog:
+							default:
+								draining = false
+							}
+						}
+					}
 					clock.Advance(time.Minute)
 				}
 			}
 
-			// At the limit, timer stops, registration stays paused, and durable row stays untouched.
+			// At the limit, timer stops, registration stays paused, durable row stays untouched,
+			// QuotaWaitForSession reports attempts_ended, and the non-live session view refreshes.
+			waitForCatalogUpsert("reopen paused -> attempts_ended")
 			restarted.quotaGate.mu.Lock()
 			key, stillRegistered := restarted.quotaGate.sessions[sess.ID]
 			_, hasPermit := restarted.quotaGate.permits[sess.ID]
@@ -1518,10 +1544,66 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 					timerActive,
 				)
 			}
+			waitPaused, okPaused, err := restarted.QuotaWaitForSession(ctx, sess.ID)
+			if err != nil || !okPaused || waitPaused == nil ||
+				waitPaused.State != QuotaWaitStateAttemptsEnded || waitPaused.Until != nil ||
+				!waitPaused.MessageWaiting {
+				t.Fatalf(
+					"QuotaWaitForSession(reopen paused) = (%+v, %t, %v), want attempts_ended until=nil message_waiting=true",
+					waitPaused,
+					okPaused,
+					err,
+				)
+			}
+			infoPaused, err := restarted.GetInfo(ctx, sess.ID)
+			if err != nil || infoPaused.QuotaWait == nil ||
+				infoPaused.QuotaWait.State != QuotaWaitStateAttemptsEnded ||
+				BadgeForInfo(infoPaused) == BadgeWaiting {
+				t.Fatalf(
+					"GetInfo(reopen paused) = (quotaWait=%+v badge=%q err=%v), want attempts_ended without Waiting",
+					infoPaused.QuotaWait, BadgeForInfo(infoPaused), err,
+				)
+			}
 			waitsAtLimit, err := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID)
 			if err != nil || len(waitsAtLimit) != 1 || waitsAtLimit[0].QuotaWait == nil ||
 				waitsAtLimit[0].QuotaWait.Attempt != 1 {
 				t.Fatalf("durable wait row at reopen limit = (%+v, %v), want preserved Attempt=1", waitsAtLimit, err)
+			}
+
+			// A refusal of a peer session must NOT reset the paused reopen state of its peers.
+			peerSess, err := restarted.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "it006-reopen-peer-refusal", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create(peer) error = %v", err)
+			}
+			peerTurn := newPromptTurnDispatchState(peerSess, "turn-peer-refusal-1", TurnSourceUser, "peer work")
+			restarted.applyQuotaRefusalPlan(ctx, peerTurn, &quotaRefusalPlan{
+				routed:        true,
+				key:           makeQuotaGateKey("r1", "claude", ""),
+				pool:          ProviderPoolState{Status: ProviderPoolWaiting, RouteID: "r1", ResumeSessions: true},
+				now:           clock.Now(),
+				attempt:       1,
+				waitStartedAt: clock.Now(),
+				mode:          store.SessionInputQuotaWaitModeReplay,
+				entryID:       "peer-refusal-entry-1",
+				rowWritten:    true,
+				rowCreated:    true,
+			})
+			restarted.unregisterQuotaGateSession(peerSess.ID)
+			restarted.quotaGate.mu.Lock()
+			peerRefusalFailures := restarted.quotaGate.reopenFailures[sess.ID]
+			peerRefusalPaused := false
+			if p := restarted.quotaGate.pools[restarted.quotaGate.sessions[sess.ID]]; p != nil &&
+				p.entries[sess.ID] != nil {
+				peerRefusalPaused = p.entries[sess.ID].reopenPaused
+			}
+			restarted.quotaGate.mu.Unlock()
+			if !peerRefusalPaused || peerRefusalFailures != quotaGateMaxRefusals {
+				t.Fatalf(
+					"peer refusal reset paused reopen state: paused=%t failures=%d, want (true, %d)",
+					peerRefusalPaused, peerRefusalFailures, quotaGateMaxRefusals,
+				)
 			}
 
 			// Shutdown cancel must not count or arm a timer.
@@ -1539,9 +1621,39 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 				)
 			}
 
-			// After outage clears, a subsequent pool change still starts the preserved session and completes once.
+			// A real proxy/pool change resets the pause, returns the state to waiting, and refreshes the
+			// non-live session view.
+			for draining := true; draining; {
+				select {
+				case <-catalog:
+				default:
+					draining = false
+				}
+			}
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ResumeSessions: true,
+			})
+			restarted.OnProviderProxyChange("claude")
+			waitForCatalogUpsert("pool change -> waiting")
+			waitReset, okReset, err := restarted.QuotaWaitForSession(ctx, sess.ID)
+			if err != nil || !okReset || waitReset == nil || waitReset.State != QuotaWaitStateWaiting {
+				t.Fatalf("QuotaWaitForSession(after pool reset) = (%+v, %t, %v), want waiting", waitReset, okReset, err)
+			}
+			infoReset, err := restarted.GetInfo(ctx, sess.ID)
+			if err != nil || infoReset.QuotaWait == nil || infoReset.QuotaWait.State != QuotaWaitStateWaiting ||
+				BadgeForInfo(infoReset) != BadgeWaiting {
+				t.Fatalf(
+					"GetInfo(after pool reset) = (quotaWait=%+v badge=%q err=%v), want waiting + Waiting badge",
+					infoReset.QuotaWait, BadgeForInfo(infoReset), err,
+				)
+			}
+
+			// After outage clears and pool opens, a real proxy/pool change starts the preserved session and completes once.
 			failReopen.Store(false)
-			restarted.ProviderPoolChanged("claude")
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+			})
+			restarted.OnProviderProxyChange("claude")
 			waitForCondition(t, "preserved session reopens on subsequent pool change", func() bool {
 				active, ok := restarted.Get(sess.ID)
 				return ok && !active.IsPrompting() && promptCount.Load() == 2

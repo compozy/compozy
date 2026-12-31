@@ -2,7 +2,6 @@ package session
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"time"
 )
@@ -45,7 +44,7 @@ func (m *Manager) handleQuotaReopenFailure(ctx context.Context, sessionID, stage
 	if m == nil || strings.TrimSpace(sessionID) == "" {
 		return
 	}
-	if m.isShutdownQuotaReopenCancel(ctx, err) {
+	if m.isShutdownQuotaReopenCancel(err) {
 		return
 	}
 	now := m.now().UTC()
@@ -93,6 +92,9 @@ func (m *Manager) handleQuotaReopenFailure(ctx context.Context, sessionID, stage
 	g.mu.Unlock()
 
 	m.finalizeAndDispatchPermits(granted)
+	if limitReached {
+		m.refreshQuotaWaitSessionByID(ctx, sessionID)
+	}
 	msg := "session: reopen shutdown quota wait session failed; retry scheduled"
 	if limitReached {
 		msg = "session: stopped automatic quota reopen timer after repeated failures"
@@ -124,29 +126,66 @@ func (m *Manager) clearQuotaReopenFailures(sessionID string) {
 	}
 }
 
-func (m *Manager) resetPoolReopenRetryStateLocked(pool *quotaGatePool) {
+func (m *Manager) resetPoolReopenRetryStateLocked(pool *quotaGatePool) []string {
 	if pool == nil {
-		return
+		return nil
 	}
+	var unpaused []string
 	for _, entry := range pool.entries {
 		if entry == nil {
 			continue
+		}
+		if entry.reopenPaused {
+			unpaused = append(unpaused, entry.sessionID)
 		}
 		entry.reopenNotBefore = time.Time{}
 		entry.reopenPaused = false
 		delete(m.quotaGate.reopenFailures, entry.sessionID)
 	}
+	return unpaused
 }
 
-func (m *Manager) isShutdownQuotaReopenCancel(ctx context.Context, cause error) bool {
-	if m.isShutdownQuotaDispatchCancel(nil, cause) {
-		return true
+func (m *Manager) quotaGateIsReopenPaused(sessionID string) bool {
+	if m == nil || strings.TrimSpace(sessionID) == "" {
+		return false
 	}
-	if ctx != nil && errors.Is(ctx.Err(), context.Canceled) &&
-		(m.daemonShuttingDown() || m.fallbackLifecycleContext().Err() != nil || m.quotaGateClosed()) {
-		return true
+	g := &m.quotaGate
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	key, ok := g.sessions[sessionID]
+	if !ok {
+		return false
 	}
-	return false
+	pool := g.pools[key]
+	if pool == nil {
+		return false
+	}
+	entry := pool.entries[sessionID]
+	return entry != nil && entry.reopenPaused
+}
+
+func (m *Manager) refreshQuotaWaitSessionByID(ctx context.Context, sessionID string) {
+	if m == nil || strings.TrimSpace(sessionID) == "" {
+		return
+	}
+	if ctx == nil {
+		ctx = m.fallbackLifecycleContext()
+	}
+	if live, ok := m.Get(sessionID); ok {
+		m.refreshQuotaWaitSession(ctx, live)
+		return
+	}
+	meta, err := m.readMetaWithContext(ctx, sessionID)
+	if err != nil {
+		return
+	}
+	m.publishSessionCatalogEvent(
+		sessionCatalogEventFromInfo(CatalogEventUpserted, m.sessionInfoFromMeta(ctx, &meta)),
+	)
+}
+
+func (m *Manager) isShutdownQuotaReopenCancel(cause error) bool {
+	return m.isShutdownQuotaDispatchCancel(nil, cause)
 }
 
 func (m *Manager) advanceOrStopPoolAfterRetryLocked(
