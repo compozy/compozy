@@ -6277,6 +6277,30 @@ describe("SessionList breadth and Group by", () => {
     );
   });
 
+  // CodeRabbit round 3: under a label Group by the list's catalog is a one-row head read, so the
+  // header never counts its loaded rows nor sums the sections.
+  it("Should count a label-grouped Pinned shelf from its head total and show no Always-on count", () => {
+    const labelView = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      groupBy: { computerId: LOCAL_COMPUTER_ID, profileId: "default", id: "lg-prio" },
+    };
+    const head = sessionListCatalogFixture({ sessions: [sessions[0]!], total: 3 });
+    const local = buildSessionListThreads([sessions[0]!], "");
+    const alone = { multi: null, scoped: null };
+    const pinnedShelf = { ...view, shelf: "pinned" as const, labelView, catalog: head };
+
+    expect(sessionListHeaderCount(pinnedShelf, undefined, local, "", alone)).toBe(3);
+    const loading = { ...pinnedShelf, catalog: { ...head, loading: true } };
+    expect(sessionListHeaderCount(loading, undefined, local, "", alone)).toBeNull();
+    expect(
+      sessionListHeaderCount({ ...pinnedShelf, shelf: "always_on" }, undefined, local, "", alone)
+    ).toBeNull();
+    // Without a label Group by the shelf counts the rows it lists.
+    expect(
+      sessionListHeaderCount({ ...pinnedShelf, labelView: undefined }, undefined, local, "", alone)
+    ).toBe(1);
+  });
+
   it("Should count every computer in view before the Filter claims no match", () => {
     const source = (read: string, all?: number) =>
       ({
@@ -10500,6 +10524,27 @@ describe("Always-on shelf (#2471)", () => {
     const threads = buildSessionListShelfThreads("always_on", [outer, inner], "");
     expect(threads.map(thread => thread.session.id)).toEqual(["outer-main", "inner-main"]);
     expect(sessionListVisibleCount(shelf, undefined, threads, "")).toBe(2);
+  });
+
+  // CodeRabbit round 3: a label read on the Always-on shelf brings the unfiltered ancestors of the
+  // agents it lists as context; an ordinary parent session is never a shelf row of its own.
+  it("IT-011: Should leave a context parent off the Always-on shelf and keep its nested main", () => {
+    const parent = { ...main("plain-parent", { name: "Ordinary" }), listContext: true as const };
+    const nested = main("nested-main", {
+      name: "Helper",
+      tree_parent_session_id: "plain-parent",
+      lineage: {
+        kind: "spawn",
+        parent_session_id: "plain-parent",
+        root_session_id: "plain-parent",
+      },
+    } as Partial<SessionPayload>);
+
+    const alwaysOn = buildSessionListShelfThreads("always_on", [parent, nested], "");
+    expect(alwaysOn.map(thread => thread.session.id)).toEqual(["nested-main"]);
+    expect(
+      buildSessionListShelfThreads("pinned", [parent, nested], "").map(thread => thread.session.id)
+    ).toEqual(["plain-parent"]);
   });
 
   it("IT-006: Should show no count and offer Add always-on agent on an empty shelf", async () => {
