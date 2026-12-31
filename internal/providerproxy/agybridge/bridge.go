@@ -372,7 +372,7 @@ func (b *Bridge) issueBoundToken(family string, up Upstream, origin upstreamOrig
 
 // Close revokes all active tokens and shuts down the loopback listener if it was started.
 // When graceful shutdown does not complete before ctx expires, active forwarding work is
-// cancelled and the server is force-closed so no active handler outlives Close.
+// canceled and the server is force-closed so no active handler outlives Close.
 func (b *Bridge) Close(ctx context.Context) error {
 	if b == nil {
 		return nil
