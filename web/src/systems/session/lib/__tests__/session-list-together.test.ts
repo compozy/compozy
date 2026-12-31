@@ -2600,4 +2600,53 @@ describe("buildTogetherProfileGroups residents", () => {
     });
     expect(merge("only", [touched, busy], "last_activity")).toEqual(["busy", "touched"]);
   });
+
+  // CodeRabbit: an offline computer's cached Pinned page holds a matching pinned child and its
+  // nonmatching parent as an ancestor; the row merge keeps that parent as context.
+  it("Should keep an offline entry's cached ancestor when a Pinned label read merges by row", () => {
+    const offlineSrc = makeSource({ key: "cmp_off", name: "off", read: "offline" });
+    const parent = makeSession({ id: "parent", computerId: "cmp_off", label_root_id: "parent" });
+    const child = makeSession({
+      id: "child",
+      computerId: "cmp_off",
+      pinned_at: "2026-01-02T00:00:00.000Z",
+      label_root_id: "parent",
+      parent_session_id: "parent",
+      tree_parent_session_id: "parent",
+    } as Partial<SessionPayload> & { id: string });
+    const rows = mergeTogetherFlatSelection(
+      {
+        hasLabelConstraints: true,
+        frontiersKnown: true,
+        sortGroup: null,
+        entries: [
+          {
+            sourceKey: sourceCatalogKey("cmp_off", "default"),
+            profileId: "default",
+            source: offlineSrc,
+            sessions: [child],
+            ancestors: [parent],
+            hasMore: false,
+            nextCursor: null,
+          },
+        ],
+        labelSortFacet: undefined,
+        querySpecs: [
+          {
+            specKey: "off",
+            source: offlineSrc,
+            filters: { pinned: "only", label_view: "threads", label: ["ll-urgent"] },
+            emptyRemoteMatch: false,
+          },
+        ],
+        sort: "created",
+      },
+      "en"
+    ).rows;
+
+    expect(rows.map(row => [row.session.id, row.session.listContext === true])).toEqual([
+      ["parent", true],
+      ["child", false],
+    ]);
+  });
 });

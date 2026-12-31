@@ -351,10 +351,11 @@ export function mergeTogetherThreadUnits(
   return { rows: withCatalogAncestors(emitted, context, row => row.session), next };
 }
 
-function includeTogetherAncestors(
+/** Merged rows with their entries' cached ancestors (an offline page's context) nested in. */
+export function includeTogetherAncestors(
   entries: readonly TogetherFlatPageEntry[],
   visible: TogetherMergedRow[],
-  keyed: readonly { row: TogetherMergedRow }[]
+  keyed: readonly { row: TogetherMergedRow }[] = []
 ) {
   const hierarchyEntries = entries.filter(entry => entry.ancestors !== undefined);
   if (hierarchyEntries.length === 0) return visible;
