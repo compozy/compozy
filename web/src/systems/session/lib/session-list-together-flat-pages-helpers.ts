@@ -28,6 +28,7 @@ import {
   mergeTogetherLabelThreads,
   type TogetherLabelSpecFailure,
 } from "./session-list-together-labels";
+import { sessionListWireLabelView } from "./session-list-query";
 import type {
   buildTogetherFlatPages,
   TogetherFlatPageSlot,
@@ -290,11 +291,19 @@ export function mergeTogetherFlatSelection(
   } = input;
   if (hasLabelConstraints && !frontiersKnown) return { rows: [], next: null };
   if (hasLabelConstraints) {
-    return sortGroup
-      ? mergeTogetherLabelThreads(entries, {
-          facet: labelSortFacet,
-          sourceOrder: querySpecs.map(spec => spec.specKey),
-        })
+    if (sortGroup) {
+      return mergeTogetherLabelThreads(entries, {
+        facet: labelSortFacet,
+        sourceOrder: querySpecs.map(spec => spec.specKey),
+      });
+    }
+    // A read the daemon pages by row (a Pinned label read: `pinned=only` refuses threads) merges
+    // row by row in the window sort; the wire view decides, as it does for the request and its check.
+    const rowPaged =
+      querySpecs.length > 0 &&
+      querySpecs.every(spec => sessionListWireLabelView(spec.filters) !== "threads");
+    return rowPaged
+      ? mergeTogetherFlatRows(entries, sort, locale)
       : mergeTogetherThreadUnits(entries, sort, locale);
   }
   return mergeTogetherFlatRows(entries, sort, locale);

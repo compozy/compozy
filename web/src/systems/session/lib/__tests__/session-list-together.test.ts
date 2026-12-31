@@ -19,6 +19,7 @@ import { sessionKeys } from "../query-keys";
 import { readCachedOfflineThreadsForComputer } from "../session-offline-catalog";
 import { sessionListGroupRowsLogic } from "../session-list-group-rows";
 import { normalizeSessionListFilters } from "../session-list-query";
+import { mergeTogetherFlatSelection } from "../session-list-together-flat-pages-helpers";
 import { sessionRowKey } from "../session-row-ref";
 import {
   buildSharedLabelFacets,
@@ -2533,5 +2534,50 @@ describe("buildTogetherProfileGroups residents", () => {
     expect(groups.map(group => [group.owner?.id, group.total, group.hasResident])).toEqual([
       ["prof_agents", 0, true],
     ]);
+  });
+
+  // CodeRabbit full review: a Pinned label read pages rows (`pinned=only` refuses threads), so two
+  // pinned siblings sharing an unpinned parent's `label_root_id` merge row by row in the sort.
+  it("Should merge a Together Pinned label read row by row and an Active one by thread", () => {
+    const localSrc = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer" });
+    const pin = (id: string, created: string, root: string) =>
+      makeSession({ id, created_at: created, label_root_id: root, pinned_at: created });
+    const sessions = [
+      pin("C", "2026-01-30T00:00:00.000Z", "parent"),
+      pin("D", "2026-01-10T00:00:00.000Z", "parent"),
+      pin("B", "2026-01-20T00:00:00.000Z", "B"),
+    ];
+    const merge = (pinned: SessionListFilters["pinned"]) =>
+      mergeTogetherFlatSelection(
+        {
+          hasLabelConstraints: true,
+          frontiersKnown: true,
+          sortGroup: null,
+          entries: [
+            {
+              sourceKey: sourceCatalogKey(LOCAL_COMPUTER_ID, "default"),
+              profileId: "default",
+              source: localSrc,
+              sessions,
+              hasMore: false,
+              nextCursor: null,
+            },
+          ],
+          labelSortFacet: undefined,
+          querySpecs: [
+            {
+              specKey: "local",
+              source: localSrc,
+              filters: { pinned, label_view: "threads", label: ["ll-urgent"] },
+              emptyRemoteMatch: false,
+            },
+          ],
+          sort: "created",
+        },
+        "en"
+      ).rows.map(row => row.session.id);
+
+    expect(merge("only")).toEqual(["C", "B", "D"]);
+    expect(merge("exclude")).toEqual(["C", "D", "B"]);
   });
 });
