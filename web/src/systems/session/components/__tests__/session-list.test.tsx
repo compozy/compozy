@@ -7126,6 +7126,11 @@ describe("SessionList breadth and Group by", () => {
   // Grouped Pinned and Always-on shelves (US-001, US-002): both shelves render through the same
   // grouped body as Archived, each group reading its rows with the shelf's filters.
   describe("Grouped Pinned and Always-on shelves", () => {
+    // The label case sets the window's destination and profile; every case leaves them clear.
+    afterEach(() => {
+      clearActiveWorkspaceSelection();
+      resetProfileViews();
+    });
     const headerIds = () =>
       [
         ...document.querySelectorAll<HTMLElement>(
@@ -7314,6 +7319,10 @@ describe("SessionList breadth and Group by", () => {
     it.each(["pinned", "always_on"] as const)(
       "IT-002: Should list the %s shelf in the label's sections under Group by a label",
       async shelf => {
+        // The label body reads under the window's destination and profile, as on Archived.
+        await Promise.all([rehydrateActiveWorkspaceStore(), rehydrateProfileViewStore()]);
+        setActiveWorkspaceId("ws-alpha");
+        setProfileView({ kind: "profile", profile: "default" });
         const reads = fetcher.getMockImplementation()!;
         fetcher.mockImplementation(async (input, init) =>
           new URL((input as Request).url).pathname === "/api/sessions"
@@ -7327,7 +7336,7 @@ describe("SessionList breadth and Group by", () => {
               })
             : reads(input, init)
         );
-        renderList({
+        const { queryClient } = renderList({
           sessions: [],
           view: grouped({
             shelf,
@@ -7341,6 +7350,17 @@ describe("SessionList breadth and Group by", () => {
             labelView: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, groupBy: LABEL_REF },
             labelSources: labelSourcesOf([labelCatalog(LOCAL_COMPUTER_ID, "This computer")]),
           }),
+        });
+
+        await act(async () => {
+          queryClient.setQueryData(
+            workspacesListOptions().queryKey,
+            WORKSPACES.map(workspace => ({
+              ...workspace,
+              root_dir: `/projects/${workspace.id}`,
+              archived_at: null,
+            })) as never
+          );
         });
 
         expect(await screen.findByTestId("session-sidebar-session-a1")).toBeVisible();
