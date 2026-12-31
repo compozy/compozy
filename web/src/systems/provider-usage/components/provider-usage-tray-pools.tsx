@@ -6,7 +6,6 @@ import { cn, KindIcon, providerKindIconRegistry } from "@compozy/ui";
 
 import { useUsageClock } from "../hooks/use-usage-clock";
 import { formatReturn } from "../lib/account-status";
-import { formatWait } from "../lib/format";
 import { formatRemaining, limitInk, limitName } from "../lib/limits";
 import { isProxySilent, needsManagementKey } from "../lib/proxy-state";
 import {
@@ -17,6 +16,7 @@ import {
 import type { ProviderUsagePoolCount, ProviderUsageProxyModel } from "../lib/view-model";
 
 import { ProviderUsageQuotaBar } from "./provider-usage-quota-bar";
+import { ProviderUsageTrayResetLine } from "./provider-usage-tray-reset-line";
 
 /** With more accounts than this the marks are too thin to count, and one bar shows the share. */
 const MAX_MARKS = 12;
@@ -107,7 +107,6 @@ function PinnedSignIn({
 }) {
   const locale = useLocale();
   const stale = unavailable || row.stale;
-  const wait = formatWait(limit.resetsAt, now, locale);
   return (
     <div className="flex flex-col gap-2 border-b border-line px-3.5 py-3 last:border-b-0">
       <span className="flex items-baseline justify-between gap-3">
@@ -123,17 +122,10 @@ function PinnedSignIn({
       />
       <span className="flex justify-between gap-3 text-meta text-muted-foreground">
         <span>{limitName(limit, locale)}</span>
-        <span>{resetWords(limit.resetsAt, wait, locale)}</span>
+        <ProviderUsageTrayResetLine className="text-end" limit={limit} now={now} row={row} />
       </span>
     </div>
   );
-}
-
-function resetWords(resetsAt: number | null, wait: string | null, locale: Locale): string {
-  if (resetsAt === null) return m.web_core_usage_no_reset_time({}, { locale });
-  return wait
-    ? m.web_core_usage_resets_in({ wait }, { locale })
-    : m.web_core_resetting({}, { locale });
 }
 
 export interface ProviderUsageTrayPoolsProps {
