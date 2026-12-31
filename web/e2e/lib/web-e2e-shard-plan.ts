@@ -24,8 +24,8 @@ export const DEFAULT_UNRECORDED_SPEC_SECONDS = 30;
  * `52876235297`. A spec file runs on one shard, so one file must stay well below the mean shard.
  */
 export const WEB_E2E_SPEC_DURATIONS_SECONDS: Readonly<Record<string, number>> = {
-  "storybook-provider-proxy.spec.ts": 570, // Estimate: 450 from the recorded loads, 120 for the quota notice.
-  "storybook-provider-usage.spec.ts": 500, // Estimate from the recorded loads until CI records the split file.
+  "storybook-provider-proxy.spec.ts": 762, // CI run `52902013197`.
+  "storybook-provider-usage.spec.ts": 556, // CI run `52902013197`.
   "integrated-browser.spec.ts": 468,
   "remote-computers.spec.ts": 338,
   "session-hardening.spec.ts": 370, // 324 recorded, plus an estimate for the quota wait journey.

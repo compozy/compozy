@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -265,16 +266,8 @@ func (m *Manager) recoverShutdownQuotaWaitSession(ctx context.Context, sessionID
 	autoContinue := true
 	var keepOnly bool
 	if workspace, wsErr := m.resolveResumeWorkspace(ctx, &meta); wsErr != nil {
-		m.logger.WarnContext(
-			ctx,
-			"session: resolve workspace for quota wait boot recovery failed",
-			"session_id",
-			sessionID,
-			"workspace_id",
-			meta.WorkspaceID,
-			"error",
-			wsErr,
-		)
+		m.logger.WarnContext(ctx, "session: resolve workspace for quota wait boot recovery failed",
+			"session_id", sessionID, "workspace_id", meta.WorkspaceID, "error", wsErr)
 		keepOnly = true
 	} else {
 		autoContinue = workspace.Config.Session.Restart.AutoContinue
@@ -335,12 +328,16 @@ func (m *Manager) reopenStoppedQuotaWaitSession(ctx context.Context, sessionID s
 		m.handleQuotaReopenFailure(ctx, sessionID, "read_meta", err)
 		return false
 	}
-	if info, statusErr := m.StoredStatus(ctx, sessionID); statusErr == nil && info != nil && info.ArchivedAt != nil {
+	if State(meta.State) != StateStopped {
 		m.unregisterQuotaGateSession(sessionID)
 		return false
 	}
-	if State(meta.State) != StateStopped {
-		m.unregisterQuotaGateSession(sessionID)
+	if err := m.requireSessionUnarchived(ctx, meta.WorkspaceID, sessionID); err != nil {
+		if errors.Is(err, ErrSessionArchived) {
+			m.unregisterQuotaGateSession(sessionID)
+			return false
+		}
+		m.handleQuotaReopenFailure(ctx, sessionID, "check_archived", err)
 		return false
 	}
 	hasWait, waitErr := m.hasPendingQuotaWait(ctx, sessionID)
