@@ -425,14 +425,18 @@ func (m *Manager) dispatchQuotaWaitSession(sessionID string) {
 	g := &m.quotaGate
 	g.mu.Lock()
 	hook := g.onDispatch
+	permit := g.permits[sessionID]
 	g.mu.Unlock()
 	if hook != nil {
 		hook(sessionID)
 		return
 	}
+	if permit == nil {
+		return
+	}
 	m.startTrackedPromptTask(func() {
 		ctx := m.fallbackLifecycleContext()
-		if !m.reopenStoppedQuotaWaitSession(ctx, sessionID) {
+		if !m.reopenStoppedQuotaWaitSessionWithPermit(ctx, sessionID, permit) {
 			return
 		}
 		m.startNextQueuedInputPromptWithContext(ctx, sessionID)
