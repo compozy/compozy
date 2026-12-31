@@ -16807,7 +16807,9 @@ export class sessions extends HeyApiClient {
   }
 
   /**
-   * Cancel a pending provider quota wait
+   * Cancel a pending provider quota wait (experimental)
+   *
+   * @stability experimental
    */
   public cancelSessionQuotaWait<ThrowOnError extends boolean = true>(
     options: Options<CancelSessionQuotaWaitData, ThrowOnError>

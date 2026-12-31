@@ -61359,6 +61359,10 @@ export type CancelSessionQuotaWaitErrors = {
    * Internal server error
    */
   500: ErrorPayload;
+  /**
+   * Quota wait cancellation is not available on this session service
+   */
+  501: ErrorPayload;
 };
 
 export type CancelSessionQuotaWaitError =

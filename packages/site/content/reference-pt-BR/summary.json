@@ -616,7 +616,7 @@
     "Promote a side chat to an independent session": "Transformar um chat lateral em sessão independente",
     "Send, queue, interrupt, or steer a session prompt": "Enviar, enfileirar, interromper ou redirecionar um prompt da sessão",
     "Cancel the active session prompt": "Cancelar o prompt ativo da sessão",
-    "Cancel a pending provider quota wait": "Cancelar a espera pendente por cota do provedor",
+    "Cancel a pending provider quota wait (experimental)": "Cancelar a espera pendente por cota do provedor (experimental)",
     "Clear queued input with attributed per-entry traces": "Limpar a fila de entradas com registros de atribuição por item",
     "List pending session input": "Listar entradas pendentes de uma sessão",
     "Cancel a queued session prompt entry": "Cancelar um prompt na fila da sessão",

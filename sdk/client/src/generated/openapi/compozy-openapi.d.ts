@@ -10256,7 +10256,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Cancel a pending provider quota wait */
+    /** Cancel a pending provider quota wait (experimental) */
     post: operations["cancelSessionQuotaWait"];
     delete?: never;
     options?: never;
@@ -89501,6 +89501,15 @@ export interface operations {
       };
       /** @description Internal server error */
       500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Quota wait cancellation is not available on this session service */
+      501: {
         headers: {
           [name: string]: unknown;
         };
