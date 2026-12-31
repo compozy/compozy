@@ -21,6 +21,7 @@ import (
 	"testing"
 	"testing/iotest"
 	"time"
+	"unicode/utf16"
 
 	"github.com/compozy/compozy/internal/config"
 )
@@ -2453,15 +2454,15 @@ func TestBridgeReviewFindingsHardening(t *testing.T) {
 
 	t.Run("Should redact the client key in plain text and JSON escapes across reads", func(t *testing.T) {
 		t.Parallel()
-		const key = `fictional-<client>&"key"/one`
+		const key = `fictional-<client>&"key"/é😀one`
 		encoded, err := json.Marshal(key)
 		if err != nil {
 			t.Fatal(err)
 		}
 		escaped := strings.TrimSuffix(strings.TrimPrefix(string(encoded), `"`), `"`)
 		var unicodeEscaped strings.Builder
-		for i := range len(key) {
-			fmt.Fprintf(&unicodeEscaped, `\u%04X`, key[i])
+		for _, unit := range utf16.Encode([]rune(key)) {
+			fmt.Fprintf(&unicodeEscaped, `\u%04X`, unit)
 		}
 		cases := []struct {
 			name string
