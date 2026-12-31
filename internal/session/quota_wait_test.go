@@ -611,7 +611,7 @@ func TestQuotaRefusalDecisionTable(t *testing.T) {
 						}
 						sess.mu.Lock()
 						sess.State = StateStopped
-						sess.StopReason = store.StopUserCanceled
+						sess.stopReason = store.StopUserCanceled
 						sess.mu.Unlock()
 					}
 					return nil
@@ -666,7 +666,7 @@ func TestQuotaRefusalDecisionTable(t *testing.T) {
 					if ev.Type == acp.EventTypeError && ev.TurnID == "turn-shutdown-race" {
 						shutSess.mu.Lock()
 						shutSess.State = StateStopped
-						shutSess.StopReason = store.StopShutdown
+						shutSess.stopReason = store.StopShutdown
 						shutSess.mu.Unlock()
 					}
 					return nil
