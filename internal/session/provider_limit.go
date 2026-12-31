@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/session/inputqueue"
 	"github.com/compozy/compozy/internal/store"
@@ -111,10 +112,63 @@ func (m *Manager) settleProviderTurn(
 		}
 		return
 	}
-	if retryAt, limited := providerLimitReset(event); limited {
+	if retryAt, limited := providerLimitReset(event); limited && shouldHoldProviderRoute(turnState) {
 		m.holdProviderRoute(route, retryAt)
 	}
 	m.logPromptFailure(ctx, turnState, route.model, startedAt, event)
+}
+
+func shouldHoldProviderRoute(turnState *promptTurnDispatchState) bool {
+	if turnState == nil || turnState.quotaRefusal == nil || !turnState.quotaRefusal.routed {
+		return true
+	}
+	// On a proxy-routed pool, excluded non-Act owners receive pool ReopensAt on RetryAt for caller
+	// visibility only; they must not poison providerLimits for other sessions sharing the proxy route.
+	if turnState.quotaRefusal.excluded &&
+		((turnState.session != nil && turnState.session.isInternalRole()) ||
+			turnState.loopRunID != "" || turnState.managed != nil) {
+		return false
+	}
+	return true
+}
+
+// releaseProviderRoutesForPoolChange clears proxy-routed providerLimits entries whose pool is now
+// open (with resume enabled) or unrouted, and wakes waiting sessions. Direct routes are untouched.
+func (m *Manager) releaseProviderRoutesForPoolChange(providerID string) {
+	if m == nil {
+		return
+	}
+	target := compozyconfig.CanonicalProviderName(strings.TrimSpace(providerID))
+	limits := &m.providerLimits
+	limits.mu.Lock()
+	var waiting map[string]struct{}
+	for route, limit := range limits.routes {
+		if strings.TrimSpace(route.proxyRoute) == "" {
+			continue
+		}
+		if target != "" && compozyconfig.CanonicalProviderName(strings.TrimSpace(route.provider)) != target {
+			continue
+		}
+		state, routed := m.lookupProviderPool(route.provider, route.model)
+		if routed && (state.Status != ProviderPoolOpen || !state.ResumeSessions) {
+			continue
+		}
+		if limit.timer != nil {
+			limit.timer.Stop()
+		}
+		delete(limits.routes, route)
+		delete(limits.refusals, route)
+		if len(limit.waiting) > 0 && waiting == nil {
+			waiting = make(map[string]struct{}, len(limit.waiting))
+		}
+		for sessionID := range limit.waiting {
+			waiting[sessionID] = struct{}{}
+		}
+	}
+	limits.mu.Unlock()
+	if len(waiting) > 0 {
+		m.resumeProviderWakes(waiting)
+	}
 }
 
 // providerLimitReset returns the time at which the provider accepts work again after this refusal.

@@ -202,16 +202,9 @@ func TestQuotaRefusalDecisionTable(t *testing.T) {
 			if h.manager.settleProviderQuotaTurn(testutil.Context(t), loopTurn, evCopy) {
 				t.Fatal("excluded loop turn must not enter quota wait")
 			}
-
-			// Automation act turn excluded.
-			actTurn := newPromptTurnDispatchState(sess, "turn-act", TurnSourceSynthetic, "act")
-			actTurn.quotaInput = &quotaTurnInputSnapshot{syntheticKind: acp.PromptSyntheticKindAutomationAct}
-			actEv := rateLimitEvent
-			if h.manager.observeQuotaTurnEvent(testutil.Context(t), sess, actTurn, &actEv) {
-				t.Fatal("automation act turn must not suppress failure marker")
-			}
-			if h.manager.settleProviderQuotaTurn(testutil.Context(t), actTurn, actEv) {
-				t.Fatal("automation act turn must not enter quota wait")
+			h.manager.settleProviderTurn(testutil.Context(t), loopTurn, nil, evCopy)
+			if retryAt, limited := h.manager.sessionProviderLimit(sess); limited {
+				t.Fatalf("excluded loop turn must not poison providerLimits: got (%v, true)", retryAt)
 			}
 
 			// Managed / Goal turn excluded.
@@ -223,6 +216,10 @@ func TestQuotaRefusalDecisionTable(t *testing.T) {
 			}
 			if h.manager.settleProviderQuotaTurn(testutil.Context(t), managedTurn, managedEv) {
 				t.Fatal("managed Goal turn must not enter quota wait")
+			}
+			h.manager.settleProviderTurn(testutil.Context(t), managedTurn, nil, managedEv)
+			if retryAt, limited := h.manager.sessionProviderLimit(sess); limited {
+				t.Fatalf("excluded managed turn must not poison providerLimits: got (%v, true)", retryAt)
 			}
 
 			// Internal role session excluded.
@@ -242,6 +239,35 @@ func TestQuotaRefusalDecisionTable(t *testing.T) {
 			if h.manager.settleProviderQuotaTurn(testutil.Context(t), internalTurn, internalEv) {
 				t.Fatal("internal role session must not enter quota wait")
 			}
+			h.manager.settleProviderTurn(testutil.Context(t), internalTurn, nil, internalEv)
+			if retryAt, limited := h.manager.sessionProviderLimit(sess); limited {
+				t.Fatalf("excluded internal role turn must not poison providerLimits: got (%v, true)", retryAt)
+			}
+
+			// Automation act turn is excluded from quota wait, keeps providerLimits hold on refusal,
+			// and releases when the routed pool opens.
+			actTurn := newPromptTurnDispatchState(sess, "turn-act", TurnSourceSynthetic, "act")
+			actTurn.quotaInput = &quotaTurnInputSnapshot{syntheticKind: acp.PromptSyntheticKindAutomationAct}
+			actEv := rateLimitEvent
+			if h.manager.observeQuotaTurnEvent(testutil.Context(t), sess, actTurn, &actEv) {
+				t.Fatal("automation act turn must not suppress failure marker")
+			}
+			if h.manager.settleProviderQuotaTurn(testutil.Context(t), actTurn, actEv) {
+				t.Fatal("automation act turn must not enter quota wait")
+			}
+			h.manager.settleProviderTurn(testutil.Context(t), actTurn, nil, actEv)
+			if retryAt, limited := h.manager.sessionProviderLimit(sess); !limited || !retryAt.Equal(reopens) {
+				t.Fatalf("refused automation act providerLimits hold = (%v, %t), want (%v, true)",
+					retryAt, limited, reopens)
+			}
+			pools.Set("claude", "", ProviderPoolState{Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true})
+			h.manager.ProviderPoolChanged("claude")
+			if retryAt, limited := h.manager.sessionProviderLimit(sess); limited {
+				t.Fatalf("providerLimits hold must clear when routed pool opens: got (%v, true)", retryAt)
+			}
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+			})
 
 			// Direct active turn (empty bound route) while global proxy pool is waiting must NOT enter proxy wait.
 			directRouter := newBoundTestProxyRouter("", "")
@@ -1440,6 +1466,37 @@ func TestQuotaGateSchedulingAndPermits(t *testing.T) {
 			if dec := h.manager.evaluateQuotaGateForEntry(sessWake, wakeEntry); dec != quotaGateHold {
 				t.Fatalf("registered wake on open pool without permit = %v, want quotaGateHold", dec)
 			}
+
+			// Excluded automation_act synthetic entry must never be held by the non-wait quota gate.
+			actMeta, err := json.Marshal(acp.PromptSyntheticMeta{
+				Kind: acp.PromptSyntheticKindAutomationAct, Reason: "scheduled_job", WakeEventID: "act-ut022",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			sessActGate, err := h.manager.Create(testutil.Context(t), new(CreateOpts{
+				AgentName: "coder", Name: "ut022-act", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { reportSessionStop(t, h, sessActGate.ID) })
+			actEntry := &store.SessionInputQueueEntry{
+				ID: "in-act-1", SessionID: sessActGate.ID, OwnerKind: store.SessionInputOwnerSynthetic,
+				SyntheticPrompt: &store.SessionInputSyntheticPrompt{RunID: "act-1", Metadata: actMeta},
+				EnqueuedAt:      now,
+			}
+			pools.Set("claude", "", ProviderPoolState{Status: ProviderPoolWaiting, RouteID: "r1", ResumeSessions: true})
+			if dec := h.manager.evaluateQuotaGateForEntry(sessActGate, actEntry); dec != quotaGateRun {
+				t.Fatalf("automation_act entry on waiting pool = %v, want quotaGateRun", dec)
+			}
+			h.manager.quotaGate.mu.Lock()
+			_, actRegistered := h.manager.quotaGate.sessions[sessActGate.ID]
+			h.manager.quotaGate.mu.Unlock()
+			if actRegistered {
+				t.Fatal("excluded automation_act entry must not register in quotaGate")
+			}
+			pools.Set("claude", "", ProviderPoolState{Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true})
 
 			// Cancel vs claim race on the same wait row yields exactly one winner.
 			raceSess, err := h.manager.Create(testutil.Context(t), new(CreateOpts{
