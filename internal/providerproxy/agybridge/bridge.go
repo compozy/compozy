@@ -29,13 +29,16 @@ const (
 	// FamilyAgy identifies native Google Antigravity GenAI-wire bindings on the shared bridge.
 	FamilyAgy = "agy"
 
-	modelsListPath               = "/v1beta/models"
-	modelsActionPrefix           = "/v1beta/models/"
-	readHeaderTimeout            = 15 * time.Second
-	shutdownGraceTimeout         = 5 * time.Second
-	defaultDialTimeout           = 10 * time.Second
-	defaultTLSHandshakeTimeout   = 10 * time.Second
-	defaultResponseHeaderTimeout = 5 * time.Minute
+	modelsListPath             = "/v1beta/models"
+	modelsActionPrefix         = "/v1beta/models/"
+	readHeaderTimeout          = 15 * time.Second
+	shutdownGraceTimeout       = 5 * time.Second
+	defaultDialTimeout         = 10 * time.Second
+	defaultTLSHandshakeTimeout = 10 * time.Second
+	// Set above the 10-minute default non-streaming timeout of the Anthropic/Claude Code SDK (600s),
+	// OpenAI/Codex SDK (600s), and Antigravity GenAI client so the bridge never terminates a valid
+	// non-streaming wait early while still bounding hung upstreams.
+	defaultResponseHeaderTimeout = 15 * time.Minute
 	streamCopyBufferSize         = 32 << 10
 )
 
