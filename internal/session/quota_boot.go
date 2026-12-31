@@ -160,8 +160,9 @@ func (m *Manager) QuotaWaitForSession(ctx context.Context, sessionID string) (*Q
 			until, pool, routed := m.quotaWaitUntilFor(w)
 			state := QuotaWaitStateWaiting
 			switch {
-			case w.Attempt >= quotaGateMaxRefusals:
+			case w.Attempt >= quotaGateMaxRefusals || m.quotaGateIsReopenPaused(targetID):
 				state = QuotaWaitStateAttemptsEnded
+				until = nil
 			case m.quotaGateHasContinuingPermit(targetID):
 				state = QuotaWaitStateContinuing
 			case (routed && !pool.ResumeSessions) || m.quotaGateIsKeepOnly(targetID):

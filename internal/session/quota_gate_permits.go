@@ -34,9 +34,7 @@ func (m *Manager) grantOperatorQuotaPermit(ctx context.Context, sessionID string
 	delete(g.reopenFailures, sessionID)
 	m.grantPermitLocked(sessionID, key, m.now().UTC(), true, ids, bound, false)
 	g.mu.Unlock()
-	if live, ok := m.Get(sessionID); ok {
-		m.refreshQuotaWaitSession(ctx, live)
-	}
+	m.refreshQuotaWaitSessionByID(ctx, sessionID)
 }
 
 func (m *Manager) snapshotQueuedEntryIDs(ctx context.Context, sessionID string) (map[string]struct{}, bool) {
