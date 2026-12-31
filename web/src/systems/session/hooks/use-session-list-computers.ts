@@ -15,7 +15,7 @@ import {
   useComputerSessionsSources,
   type ComputerSessionsSource,
 } from "./use-computer-sessions-sources";
-import { alwaysOnShelfOmittedSources } from "../lib/always-on-shelf";
+import { alwaysOnShelfSourceView } from "../lib/always-on-shelf";
 import { sourceCatalogKey } from "../lib/session-labels-model";
 import { hasActiveLabelFilters } from "../lib/session-labels-view-state";
 import { sessionListShelfReadsPins } from "../lib/session-list-pinned";
@@ -93,21 +93,16 @@ export function useSessionListComputers(view: SessionListViewModel) {
   const multiComputerVisible = hasRemote && effectiveComputerScope === "all";
   const computersLayout = view.computers ?? "separate";
   // US-002 EC-2: a computer that cannot serve the Always-on shelf is never read for it.
-  const alwaysOnOmitted = alwaysOnShelfOmittedSources(
-    view.shelf,
-    scopedRemoteSource ? [scopedRemoteSource] : multiComputerVisible ? computerSources.sources : []
-  );
-  const omittedSources = new Set(alwaysOnOmitted);
-  const shownSources =
-    omittedSources.size > 0
-      ? computerSources.sources.filter(source => !omittedSources.has(source))
-      : computerSources.sources;
+  const alwaysOn = alwaysOnShelfSourceView(view.shelf, computerSources, {
+    scoped: scopedRemoteSource,
+    multiComputerVisible,
+  });
 
   const multiComputerPinned = useMultiComputerPinned({
     enabled:
       (multiComputerVisible || scopedRemoteSource !== null) &&
       sessionListShelfReadsPins(view.shelf),
-    sources: scopedRemoteSource ? [scopedRemoteSource] : shownSources,
+    sources: scopedRemoteSource ? [scopedRemoteSource] : alwaysOn.result.sources,
     scope: dataScope,
     localLens: profile.params,
     groupFilters: view.groupFilters,
@@ -132,12 +127,9 @@ export function useSessionListComputers(view: SessionListViewModel) {
   };
 
   return {
-    alwaysOnOmitted: alwaysOnOmitted.map(source => ({ id: source.key, name: source.name })),
+    alwaysOnOmitted: alwaysOn.omitted,
     computerScopeState,
-    computerSources:
-      shownSources === computerSources.sources
-        ? computerSources
-        : { ...computerSources, sources: shownSources },
+    computerSources: alwaysOn.result,
     computersLayout,
     dataScope,
     isScopedToLocal,
