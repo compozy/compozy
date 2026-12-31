@@ -217,6 +217,9 @@ func TestAgyCollector(t *testing.T) {
 						`{"cloudaicompanionProject":"proj-agy","paidTier":{"name":"Google AI Pro"}}`,
 					)
 				case "/v1internal:retrieveUserQuotaSummary":
+					request, err := io.ReadAll(r.Body)
+					requireNoError(t, err)
+					requireEqual(t, `{"project":"proj-agy"}`, string(request))
 					writeCollectorResponse(t, w, agyQuotaFixture)
 				case "/v1internal:fetchAvailableModels":
 					writeCollectorResponse(t, w, `{"models":{}}`)

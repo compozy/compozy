@@ -205,7 +205,11 @@ func (c *AgyCollector) Collect(
 	plan, project := c.assist(ctx, value.token)
 	snapshot.Account = &Account{Label: value.email, Plan: plan}
 	var summary agyQuotaSummary
-	summaryErr := c.post(ctx, "/v1internal:retrieveUserQuotaSummary", value.token, "{}", &summary)
+	body, err := agyProjectBody(project)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	summaryErr := c.post(ctx, "/v1internal:retrieveUserQuotaSummary", value.token, body, &summary)
 	var summaryWindows []Window
 	if summaryErr == nil {
 		summaryWindows, summaryErr = summary.windows()
@@ -216,7 +220,7 @@ func (c *AgyCollector) Collect(
 	}
 	geminiCtx, cancelGemini := optionalAgyLookupContext(ctx, len(summaryWindows) > 0)
 	defer cancelGemini()
-	geminiWindows, geminiErr := c.geminiWindows(geminiCtx, value.token, project)
+	geminiWindows, geminiErr := c.geminiWindows(geminiCtx, value.token, project, body)
 	windows := mergeAgyWindows(summaryWindows, geminiWindows)
 	if len(windows) == 0 {
 		// The account and plan stay as fenced partial data; no quota was measured.
@@ -352,21 +356,23 @@ func isAgyGeminiModel(modelID string, model agyAvailableModel) bool {
 	return strings.Contains(strings.ToLower(model.DisplayName), "gemini")
 }
 
+// agyProjectBody names the project from loadCodeAssist. Without it, the quota summary can omit
+// the Gemini group.
+func agyProjectBody(project string) (string, error) {
+	encoded, err := json.Marshal(struct {
+		Project string `json:"project,omitempty"`
+	}{Project: project})
+	if err != nil {
+		return "", NewUsageError(ErrorCodeParseError, agyLabel)
+	}
+	return string(encoded), nil
+}
+
 // geminiWindows reads Gemini quota windows from Antigravity's Code Assist endpoints.
 // fetchAvailableModels supplies per-model quotaInfo (including display names); when it
 // returns no Gemini windows and loadCodeAssist provided a project, retrieveUserQuota
 // supplies the fallback per-model buckets.
-func (c *AgyCollector) geminiWindows(ctx context.Context, token, project string) ([]Window, error) {
-	body := "{}"
-	if project != "" {
-		encoded, err := json.Marshal(struct {
-			Project string `json:"project"`
-		}{Project: project})
-		if err != nil {
-			return nil, NewUsageError(ErrorCodeParseError, agyLabel)
-		}
-		body = string(encoded)
-	}
+func (c *AgyCollector) geminiWindows(ctx context.Context, token, project, body string) ([]Window, error) {
 	var available agyAvailableModelsResponse
 	modelsErr := c.post(ctx, "/v1internal:fetchAvailableModels", token, body, &available)
 	if modelsErr == nil {

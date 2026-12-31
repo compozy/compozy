@@ -5377,7 +5377,7 @@ func TestProviderUsageProxyResolverAndTools(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		upstream.ExpectUsage("https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels")
+		upstream.ExpectUsage("https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels", "{}")
 		upstream.Set("/v8/management/requests/api-call", proxytest.Response{
 			Status: http.StatusOK,
 			Body:   string(agyModelsBody),
