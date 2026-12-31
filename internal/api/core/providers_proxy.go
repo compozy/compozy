@@ -17,16 +17,16 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const providerProxyAuthenticatedMessage = "Routed through the provider proxy."
+const (
+	providerProxyAuthenticatedMessage = "Routed through the provider proxy."
+	providerProxyAuthProbeTimeout     = 3 * time.Second
+)
 
-type providerProxyRouteProber interface {
-	Route(context.Context, string) (*providerproxy.Route, error)
-	Pool(string, string) (providerproxy.Pool, bool)
+type providerProxyPoolSnapshotter interface {
+	PoolSnapshot(string, string) (providerproxy.Pool, string, bool, bool)
 }
 
-type providerProxyActiveRouteReader interface {
-	ActiveRouteID(string) string
-}
+var _ providerProxyPoolSnapshotter = (*providerproxy.Service)(nil)
 
 func providerAuthModeAllowsProxy(mode compozyconfig.ProviderAuthMode) bool {
 	return mode != compozyconfig.ProviderAuthModeBoundSecret && mode != compozyconfig.ProviderAuthModeNone
@@ -118,12 +118,7 @@ func (h *BaseHandlers) handleProfileAndRoutedProviderAuthProbe(
 		RespondError(c, http.StatusInternalServerError, err, h.MaskInternalErrors)
 		return true
 	}
-	effectiveMode, err := profileEffectiveProviderAuthMode(overlayCfg, providerName, provider)
-	if err != nil {
-		RespondError(c, http.StatusInternalServerError, err, h.MaskInternalErrors)
-		return true
-	}
-	if effectiveMode == compozyconfig.ProviderAuthModeNone {
+	if provider.EffectiveAuthMode() == compozyconfig.ProviderAuthModeNone {
 		classification := authproviders.Classification{
 			State:   authproviders.ProviderAuthStateNone,
 			Message: authproviders.ProviderAuthNoAuthRequiredMessage,
@@ -252,33 +247,35 @@ func (h *BaseHandlers) classifyRoutedProviderAuthProbe(
 	providerName string,
 ) (authproviders.Classification, string, bool) {
 	id := compozyconfig.CanonicalProviderName(providerName)
-	if prober, ok := h.ProviderProxy.(providerProxyRouteProber); ok {
-		route, routeErr := prober.Route(ctx, id)
-		if routeErr != nil {
-			return providerProxyErrorClassification(routeErr, nil), "", true
+	checkCtx, cancel := context.WithTimeout(ctx, providerProxyAuthProbeTimeout)
+	defer cancel()
+
+	checked, checkErr := h.ProviderProxy.Check(checkCtx)
+	if checkErr != nil && checked.State != providerproxy.StateManagementKeyRefused {
+		if errors.Is(checkErr, context.DeadlineExceeded) && ctx.Err() == nil {
+			baseURL := checked.BaseURL
+			if baseURL == "" {
+				baseURL = h.ProviderProxy.Status().BaseURL
+			}
+			return providerProxyErrorClassification(
+				nil,
+				providerproxy.ProblemForState(providerproxy.StateUnreachable, baseURL),
+			), "", true
 		}
-		if route == nil {
-			return authproviders.Classification{}, "", false
-		}
-		pool, stillRouted := prober.Pool(id, "")
-		if !stillRouted {
-			return authproviders.Classification{}, "", false
-		}
-		return providerProxyPoolClassification(providerName, pool), route.ID, true
-	}
-	checked, checkErr := h.ProviderProxy.Check(ctx)
-	if checkErr != nil && checked.State != "management_key_refused" {
 		return providerProxyErrorClassification(checkErr, checked.Error), "", true
 	}
 	item, stillRouted := providerProxyRoutedProviderStatus(checked, providerName)
 	if !stillRouted {
 		return authproviders.Classification{}, "", false
 	}
-	var routeID string
-	if reader, ok := h.ProviderProxy.(providerProxyActiveRouteReader); ok {
-		routeID = reader.ActiveRouteID(id)
+	if snapshotter, ok := h.ProviderProxy.(providerProxyPoolSnapshotter); ok {
+		pool, routeID, _, snapRouted := snapshotter.PoolSnapshot(id, "")
+		if !snapRouted {
+			return authproviders.Classification{}, "", false
+		}
+		return providerProxyPoolClassification(providerName, pool), routeID, true
 	}
-	return providerProxyPoolClassification(providerName, item.Pool), routeID, true
+	return providerProxyPoolClassification(providerName, item.Pool), "", true
 }
 
 func (h *BaseHandlers) observeRoutedProviderAuthProbe(
