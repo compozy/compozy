@@ -1101,17 +1101,39 @@ type nativeNotificationSessionManager struct {
 
 type nativeOrchestrationSessionManager struct {
 	treeTarget string
+	treeCalls  int
 	apitest.StubSessionManager
-	requestStopFn  func(context.Context, string, session.StopCause, string) error
-	awaitStoppedFn func(context.Context, string) (session.StopOutcome, error)
-	waitFn         func(context.Context, session.WaitRequest) (session.WaitOutcome, error)
-	spawnFn        func(context.Context, *session.SpawnOpts) (*session.Session, error)
-	spawnPromptFn  func(context.Context, session.SpawnPromptRequest) (session.SendPromptResult, error)
-	spawnWsFn      func(context.Context, string, string) (string, error)
+	requestStopFn      func(context.Context, string, session.StopCause, string) error
+	awaitStoppedFn     func(context.Context, string) (session.StopOutcome, error)
+	cancelQuotaWaitsFn func(context.Context, string) error
+	hasActiveResumeFn  func(string) bool
+	requestDescFn      func(context.Context, string, string)
+	waitFn             func(context.Context, session.WaitRequest) (session.WaitOutcome, error)
+	spawnFn            func(context.Context, *session.SpawnOpts) (*session.Session, error)
+	spawnPromptFn      func(context.Context, session.SpawnPromptRequest) (session.SendPromptResult, error)
+	spawnWsFn          func(context.Context, string, string) (string, error)
 }
 
-func (m *nativeOrchestrationSessionManager) RequestStopDescendants(_ context.Context, workspace, id string) {
+func (m *nativeOrchestrationSessionManager) RequestStopDescendants(ctx context.Context, workspace, id string) {
 	m.treeTarget = workspace + "/" + id
+	m.treeCalls++
+	if m.requestDescFn != nil {
+		m.requestDescFn(ctx, workspace, id)
+	}
+}
+
+func (m *nativeOrchestrationSessionManager) CancelStoppedSessionQuotaWaits(ctx context.Context, id string) error {
+	if m.cancelQuotaWaitsFn == nil {
+		return nil
+	}
+	return m.cancelQuotaWaitsFn(ctx, id)
+}
+
+func (m *nativeOrchestrationSessionManager) HasActiveResumeOrLive(id string) bool {
+	if m.hasActiveResumeFn == nil {
+		return false
+	}
+	return m.hasActiveResumeFn(id)
 }
 
 func (m *nativeOrchestrationSessionManager) ResolveSpawnWorkspace(
@@ -2531,6 +2553,164 @@ func TestDaemonNativeTools(t *testing.T) {
 			t.Fatalf("full queue clarification error = %#v, want retryable queue_full", err)
 		}
 	})
+
+	t.Run(
+		"Should stop a stopped snapshot with an active resume instead of returning already-stopped",
+		func(t *testing.T) {
+			t.Parallel()
+			for _, tc := range []struct {
+				name         string
+				activeResume bool
+				wait         bool
+				wantStatus   string
+				wantState    session.State
+				wantVerified bool
+				wantOrder    []string
+			}{
+				{
+					name:         "active resume with wait true",
+					activeResume: true,
+					wait:         true,
+					wantStatus:   "stopped",
+					wantState:    session.StateStopped,
+					wantVerified: true,
+					wantOrder:    []string{"cancel", "check", "request_stop", "descendants", "await"},
+				},
+				{
+					name:         "active resume with wait false",
+					activeResume: true,
+					wait:         false,
+					wantStatus:   "stopping",
+					wantState:    session.StateStopping,
+					wantVerified: false,
+					wantOrder:    []string{"cancel", "check", "request_stop", "descendants"},
+				},
+				{
+					name:         "stopped without resume and wait true",
+					activeResume: false,
+					wait:         true,
+					wantStatus:   "already-stopped",
+					wantState:    session.StateStopped,
+					wantVerified: true,
+					wantOrder:    []string{"cancel", "check", "descendants"},
+				},
+				{
+					name:         "stopped without resume and wait false",
+					activeResume: false,
+					wait:         false,
+					wantStatus:   "already-stopped",
+					wantState:    session.StateStopped,
+					wantVerified: true,
+					wantOrder:    []string{"cancel", "check", "descendants"},
+				},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					t.Parallel()
+					processes := &nativeProcessPolicyService{supported: true, alive: true}
+					info := &session.Info{
+						ID: "sess-target", WorkspaceID: "ws-1", ProfileID: store.DefaultProfileID,
+						State: session.StateStopped, Type: session.SessionTypeUser,
+					}
+					var order []string
+					var stopCause session.StopCause
+					var stopCalls, awaitCalls int
+					manager := &nativeOrchestrationSessionManager{
+						StubSessionManager: apitest.StubSessionManager{
+							StatusFn: func(context.Context, string) (*session.Info, error) { return info, nil },
+						},
+						cancelQuotaWaitsFn: func(_ context.Context, id string) error {
+							if id != info.ID {
+								t.Errorf("CancelStoppedSessionQuotaWaits id = %q, want %q", id, info.ID)
+							}
+							order = append(order, "cancel")
+							return nil
+						},
+						hasActiveResumeFn: func(id string) bool {
+							if id != info.ID {
+								t.Errorf("HasActiveResumeOrLive id = %q, want %q", id, info.ID)
+							}
+							order = append(order, "check")
+							return tc.activeResume
+						},
+						requestStopFn: func(_ context.Context, id string, cause session.StopCause, _ string) error {
+							if id != info.ID {
+								t.Errorf("RequestStopWithCause id = %q, want %q", id, info.ID)
+							}
+							stopCalls++
+							stopCause = cause
+							order = append(order, "request_stop")
+							return nil
+						},
+						requestDescFn: func(_ context.Context, _, _ string) {
+							order = append(order, "descendants")
+						},
+						awaitStoppedFn: func(_ context.Context, id string) (session.StopOutcome, error) {
+							if id != info.ID {
+								t.Errorf("AwaitStopped id = %q, want %q", id, info.ID)
+							}
+							awaitCalls++
+							order = append(order, "await")
+							return session.StopOutcome{
+								Verified: true, FinalState: session.StateStopped, Cause: session.CauseUserRequested,
+							}, nil
+						},
+					}
+					registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
+						Sessions: manager, Workspaces: nativeTestWorkspaceService(t),
+						Processes: func() core.SessionProcessService { return processes },
+					}, nativeApproveAllPolicyInputs())
+					input, err := json.Marshal(map[string]any{
+						"session_id": info.ID, "wait": tc.wait,
+						"include_children": true, "processes": "terminate",
+					})
+					if err != nil {
+						t.Fatal(err)
+					}
+					res, err := registry.Call(
+						t.Context(),
+						toolspkg.Scope{Operator: true, WorkspaceID: "ws-1"},
+						toolspkg.CallRequest{ToolID: toolspkg.ToolIDSessionStop, Input: input},
+					)
+					if err != nil {
+						t.Fatalf("Registry.Call(session_stop) error = %v", err)
+					}
+					var payload contract.SessionStopPayload
+					if err := json.Unmarshal(res.Structured, &payload); err != nil {
+						t.Fatal(err)
+					}
+					if payload.Status != tc.wantStatus || payload.State != tc.wantState ||
+						payload.Verified != tc.wantVerified {
+						t.Fatalf("payload = %#v, want status=%q state=%q verified=%t",
+							payload, tc.wantStatus, tc.wantState, tc.wantVerified)
+					}
+					if !slices.Equal(order, tc.wantOrder) {
+						t.Fatalf("call order = %v, want %v", order, tc.wantOrder)
+					}
+					if manager.treeCalls != 1 {
+						t.Fatalf("RequestStopDescendants calls = %d, want 1", manager.treeCalls)
+					}
+					if tc.activeResume {
+						if stopCalls != 1 || stopCause != session.CauseUserRequested {
+							t.Fatalf("RequestStopWithCause = (calls=%d cause=%v), want (1, CauseUserRequested)",
+								stopCalls, stopCause)
+						}
+						if tc.wait {
+							if awaitCalls != 1 || processes.alive {
+								t.Fatalf("wait=true active resume: awaitCalls=%d alive=%t, want (1, false)",
+									awaitCalls, processes.alive)
+							}
+						} else if awaitCalls != 0 || processes.afterStop == nil {
+							t.Fatalf("wait=false active resume: awaitCalls=%d afterStop=%t, want (0, true)",
+								awaitCalls, processes.afterStop != nil)
+						}
+					} else if stopCalls != 0 || awaitCalls != 0 || processes.alive {
+						t.Fatalf("stopped without resume: stopCalls=%d awaitCalls=%d alive=%t, want (0, 0, false)",
+							stopCalls, awaitCalls, processes.alive)
+					}
+				})
+			}
+		},
+	)
 
 	t.Run("Should preserve native compaction domain error codes structurally", func(t *testing.T) {
 		t.Parallel()
