@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -24,6 +25,7 @@ import (
 	"github.com/compozy/compozy/internal/acpadapter"
 	"github.com/compozy/compozy/internal/mcpbridge"
 	"github.com/compozy/compozy/internal/procutil"
+	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/toolmeta"
 	shellquote "github.com/kballard/go-shellquote"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -415,6 +417,7 @@ func probeAdapterBearer(
 			outcome = "auth_required"
 		}
 	}
+	errorCode, errorMessage := redactedSessionNewFailure(process, err, token, providerCanary)
 	if observed.leaked[0] {
 		t.Error("adapter exposed the hosted bearer in a process argument")
 	}
@@ -433,9 +436,11 @@ func probeAdapterBearer(
 			}
 		}
 		t.Logf(
-			"HTTP session/new=%s duration=%s ready=%s tool_lists=%d authenticated_posts=%d "+
-				"argv_samples=%d processes=%d files=%d persisted_matches=%d",
+			"HTTP session/new=%s error_code=%d error=%q duration=%s ready=%s tool_lists=%d "+
+				"authenticated_posts=%d argv_samples=%d processes=%d files=%d persisted_matches=%d",
 			outcome,
+			errorCode,
+			errorMessage,
 			elapsed,
 			ready,
 			lists.Load(),
@@ -450,6 +455,31 @@ func probeAdapterBearer(
 		}
 	})
 	return sessionID
+}
+
+func redactedSessionNewFailure(process *AgentProcess, err error, secrets ...string) (int, string) {
+	if err == nil {
+		return 0, "none"
+	}
+	code := 0
+	message := err.Error()
+	if reqErr, ok := errors.AsType[*acpsdk.RequestError](err); ok && reqErr != nil {
+		code = reqErr.Code
+		if trimmed := strings.TrimSpace(reqErr.Message); trimmed != "" {
+			message = trimmed
+		}
+		if data := strings.TrimSpace(string(reqErr.Data)); data != "" {
+			message += " data=" + data
+		}
+	}
+	cleaned := process.redactProviderRouteSecrets(process.redactSessionMCPSecrets(message))
+	cleaned = scrubProviderRouteText(cleaned, compactProviderRouteSecrets(secrets))
+	cleaned = strings.Join(strings.Fields(redact.String(cleaned)), " ")
+	const maxMessageLen = 512
+	if runes := []rune(cleaned); len(runes) > maxMessageLen {
+		cleaned = string(runes[:maxMessageLen]) + "..."
+	}
+	return code, cleaned
 }
 
 type adapterArgvObservations struct {

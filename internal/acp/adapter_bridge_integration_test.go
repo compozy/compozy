@@ -24,13 +24,14 @@ import (
 )
 
 const (
-	it015AdapterClaude = "claude-agent-acp"
-	it015PathModels    = "/v1/models"
-	it015HeaderXAPIKey = "X-Api-Key"
-	it015HeaderAuth    = "Authorization"
-	it015HeaderCType   = "Content-Type"
-	it015CTypeJSON     = "application/json"
-	it015CTypeSSE      = "text/event-stream"
+	it015AdapterClaude      = "claude-agent-acp"
+	it015DefaultClaudeModel = "claude-sonnet-5-5"
+	it015PathModels         = "/v1/models"
+	it015HeaderXAPIKey      = "X-Api-Key"
+	it015HeaderAuth         = "Authorization"
+	it015HeaderCType        = "Content-Type"
+	it015CTypeJSON          = "application/json"
+	it015CTypeSSE           = "text/event-stream"
 )
 
 type adapterProviderProxyFixture struct {
@@ -201,9 +202,7 @@ func (f *adapterProviderProxyFixture) serveAuthorizedUpstream(
 		f.modelHits.Add(1)
 		body := `{"object":"list","data":[{"id":"gpt-5.5","object":"model","created":0,"owned_by":"fixture"}]}`
 		if isClaude {
-			body = `{"data":[{"id":"claude-sonnet-4-6","type":"model","display_name":"Claude Sonnet 4.6",` +
-				`"created_at":"2026-02-17T00:00:00Z"}],"first_id":"claude-sonnet-4-6",` +
-				`"last_id":"claude-sonnet-4-6","has_more":false}`
+			body = fakeClaudeModelsBody(t)
 		}
 		w.Header().Set(it015HeaderCType, it015CTypeJSON)
 		if _, err := io.WriteString(w, body); err != nil && r.Context().Err() == nil {
@@ -235,15 +234,73 @@ func (f *adapterProviderProxyFixture) serveAuthorizedUpstream(
 	}
 }
 
-func requestWantsStream(r *http.Request) bool {
-	if strings.Contains(strings.ToLower(r.Header.Get("Accept")), it015CTypeSSE) {
-		return true
+type fakeClaudeModelEntry struct {
+	ID          string `json:"id"`
+	Type        string `json:"type"`
+	DisplayName string `json:"display_name"`
+	CreatedAt   string `json:"created_at"`
+}
+
+func fakeClaudeModelsBody(t *testing.T) string {
+	t.Helper()
+	catalog := []struct {
+		id   string
+		name string
+	}{
+		{id: "claude-sonnet-5-6", name: "Claude Sonnet 5.6"},
+		{id: it015DefaultClaudeModel, name: "Claude Sonnet 5.5"},
+		{id: "claude-sonnet-5", name: "Claude Sonnet 5"},
+		{id: "claude-opus-5-6", name: "Claude Opus 5.6"},
+		{id: "claude-opus-5-5", name: "Claude Opus 5.5"},
+		{id: "claude-opus-5", name: "Claude Opus 5"},
+		{id: "claude-haiku-5-5", name: "Claude Haiku 5.5"},
+		{id: "claude-haiku-4-5-20251001", name: "Claude Haiku 4.5"},
+		{id: "claude-fable-5-2", name: "Claude Fable 5.2"},
+		{id: "claude-opus-4-7", name: "Claude Opus 4.7"},
+		{id: "claude-opus-4-6", name: "Claude Opus 4.6"},
+		{id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6"},
+	}
+	data := make([]fakeClaudeModelEntry, 0, len(catalog))
+	for _, entry := range catalog {
+		data = append(data, fakeClaudeModelEntry{
+			ID:          entry.id,
+			Type:        "model",
+			DisplayName: entry.name,
+			CreatedAt:   "2026-04-01T00:00:00Z",
+		})
+	}
+	raw, err := json.Marshal(struct {
+		Data    []fakeClaudeModelEntry `json:"data"`
+		FirstID string                 `json:"first_id"`
+		LastID  string                 `json:"last_id"`
+		HasMore bool                   `json:"has_more"`
+	}{
+		Data:    data,
+		FirstID: data[0].ID,
+		LastID:  data[len(data)-1].ID,
+		HasMore: false,
+	})
+	if err != nil {
+		t.Errorf("marshal fake Claude models: %v", err)
+		return "{}"
+	}
+	return string(raw)
+}
+
+type fakeInferenceRequest struct {
+	wantsStream bool
+	model       string
+}
+
+func parseFakeInferenceRequest(r *http.Request) fakeInferenceRequest {
+	req := fakeInferenceRequest{
+		wantsStream: strings.Contains(strings.ToLower(r.Header.Get("Accept")), it015CTypeSSE),
 	}
 	var reader io.Reader = r.Body
 	if strings.EqualFold(strings.TrimSpace(r.Header.Get("Content-Encoding")), "gzip") {
 		gz, err := gzip.NewReader(r.Body)
 		if err != nil {
-			return false
+			return req
 		}
 		defer func() {
 			// Best-effort close on an incoming request gzip decoder in the test fixture.
@@ -255,19 +312,35 @@ func requestWantsStream(r *http.Request) bool {
 	}
 	raw, err := io.ReadAll(reader)
 	if err != nil || len(raw) == 0 {
-		return false
+		return req
 	}
 	var payload struct {
-		Stream bool `json:"stream"`
+		Stream bool   `json:"stream"`
+		Model  string `json:"model"`
 	}
-	return json.Unmarshal(raw, &payload) == nil && payload.Stream
+	if json.Unmarshal(raw, &payload) != nil {
+		return req
+	}
+	req.wantsStream = req.wantsStream || payload.Stream
+	req.model = strings.TrimSpace(payload.Model)
+	return req
 }
 
 func writeFakeClaudeMessageResponse(t *testing.T, w http.ResponseWriter, r *http.Request) {
-	if !requestWantsStream(r) {
+	req := parseFakeInferenceRequest(r)
+	model := req.model
+	if model == "" {
+		model = it015DefaultClaudeModel
+	}
+	modelJSON, err := json.Marshal(model)
+	if err != nil {
+		t.Errorf("marshal fake Claude model: %v", err)
+		return
+	}
+	if !req.wantsStream {
 		w.Header().Set(it015HeaderCType, it015CTypeJSON)
 		body := `{"id":"msg_it015","type":"message","role":"assistant","content":[{"type":"text","text":"ok"}],` +
-			`"model":"claude-sonnet-4-6","stop_reason":"end_turn","stop_sequence":null,` +
+			`"model":` + string(modelJSON) + `,"stop_reason":"end_turn","stop_sequence":null,` +
 			`"usage":{"input_tokens":1,"output_tokens":2}}`
 		if _, err := io.WriteString(w, body); err != nil && r.Context().Err() == nil {
 			t.Errorf("write fake Claude JSON response")
@@ -278,7 +351,7 @@ func writeFakeClaudeMessageResponse(t *testing.T, w http.ResponseWriter, r *http
 	events := []string{
 		"event: message_start\ndata: " +
 			`{"type":"message_start","message":{"id":"msg_it015","type":"message","role":"assistant",` +
-			`"content":[],"model":"claude-sonnet-4-6","stop_reason":null,"stop_sequence":null,` +
+			`"content":[],"model":` + string(modelJSON) + `,"stop_reason":null,"stop_sequence":null,` +
 			`"usage":{"input_tokens":1,"output_tokens":1}}}` + "\n\n",
 		"event: content_block_start\ndata: " +
 			`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}` + "\n\n",
@@ -295,7 +368,7 @@ func writeFakeClaudeMessageResponse(t *testing.T, w http.ResponseWriter, r *http
 }
 
 func writeFakeCodexResponse(t *testing.T, w http.ResponseWriter, r *http.Request) {
-	if !requestWantsStream(r) {
+	if !parseFakeInferenceRequest(r).wantsStream {
 		w.Header().Set(it015HeaderCType, it015CTypeJSON)
 		body := `{"id":"resp_it015","object":"response","status":"completed","model":"gpt-5.5",` +
 			`"output":[{"id":"msg_it015","type":"message","status":"completed","role":"assistant",` +
