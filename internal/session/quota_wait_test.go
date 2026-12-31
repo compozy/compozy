@@ -7333,7 +7333,7 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 			// A later queued message must stay behind the restored replay wait row.
 			if _, _, err := db.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
 				ID: "in-later-queued", QueueCap: 32, SessionID: sReplay.ID,
-				MessageID: "msg-later-queued", Text: "follow-up message",
+				Text: "follow-up message",
 				Mode: store.SessionInputQueueModeQueue, HumanIngress: true, Now: now.Add(time.Minute),
 			}); err != nil {
 				t.Fatalf("EnqueueSessionInput(later) error = %v", err)
@@ -7359,7 +7359,7 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 
 			if _, _, err := db.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
 				ID: "in-plain-dispatching", QueueCap: 32, SessionID: sPlain.ID,
-				MessageID: "msg-plain-dispatching", Text: "ordinary message",
+				Text: "ordinary message",
 				Mode: store.SessionInputQueueModeQueue, HumanIngress: true, Now: now,
 			}); err != nil {
 				t.Fatalf("EnqueueSessionInput(plain) error = %v", err)
