@@ -73,6 +73,7 @@ Uma versão anterior do CompozyOS recusa um `config.toml` com uma chave que ela 
 | `[providers.<name>]`                                       | Substituição de um provedor integrado ou definição de um provedor personalizado.                                                   | mapa vazio e provedores integrados                                                                                                                                    |
 | `[model_catalog.sources.models_dev]`                       | Fonte de dados adicionais de `models.dev` para vários provedores.                                                                  | ativada, `https://models.dev/api.json`, validade de 24 h e tempo limite de 10 s                                                                                       |
 | `[provider_adapters]`                                      | Atualizações automáticas dos adaptadores ACP que o CompozyOS instala para provedores integrados.                                   | ativadas                                                                                                                                                              |
+| `[provider_proxy]`                                         | Conexão experimental com um servidor CLIProxyAPI e a rota de cada provedor.                                                        | desativada                                                                                                                                                            |
 | `[provider_usage]`                                         | Frequência experimental da consulta de uso de provedores, desativação por provedor e consentimento para acesso ao Chaves.          | ativada, atualização a cada `5m`, todos os provedores compatíveis e sem acesso ao Chaves                                                                              |
 | `[marketplace.catalog]`                                    | Local do catálogo selecionado do marketplace e intervalos de consulta.                                                             | catálogo `main` do CompozyOS, validade de 1 h e tempo limite de 10 s                                                                                                  |
 | `[[marketplace.plugin_sources]]`                           | Registros de marketplaces de plugins e seleção de predefinições.                                                                   | valores das predefinições e registros personalizados ativados por padrão                                                                                              |
@@ -2006,6 +2007,25 @@ compozy config set provider_adapters.auto_update false
 ```
 
 Uma versão do CompozyOS anterior a esta seção se recusa a carregar um `config.toml` que a contenha. Para voltar a uma dessas versões, restaure um backup completo feito antes da atualização, porque a versão anterior também recusa o banco de dados atualizado. Se você mantiver o `config.toml` atual com esse backup, exclua antes toda a seção `[provider_adapters]`, inclusive o cabeçalho. Se você nunca alterou essa configuração, a seção não está no arquivo.
+
+## `[provider_proxy]`
+
+O proxy dos provedores é **experimental**. Essas chaves podem mudar sem o período habitual de descontinuação. A seção conecta o CompozyOS a um servidor CLIProxyAPI que você executa. Com ela, o Claude Code, o Codex e o Google Antigravity usam as contas desse servidor. A seção pertence exclusivamente à configuração do usuário na máquina. Um arquivo `config.toml` de workspace que a defina falha no carregamento com `provider_proxy requires user scope`. Camadas de perfil a rejeitam com `profile_config_key_denied`. Todos os caminhos entram em vigor sem reiniciar. Agentes não podem alterar essas chaves.
+
+Use Configurações → Provedores → Proxy dos provedores ou `compozy provider proxy connect` para gravar esta seção. Os dois verificam o servidor antes e guardam as chaves no Vault. O arquivo contém apenas as referências:
+
+```toml
+[provider_proxy]
+enabled = true
+base_url = "http://127.0.0.1:8317"
+client_key_ref = "vault:providers/provider-proxy/client-key"
+
+[provider_proxy.providers]
+claude = "automatic"
+codex = "direct"
+```
+
+Consulte [Proxy dos provedores](/docs/agents/provider-proxy#configuration) para ver cada chave, o padrão e a regra.
 
 ## `[provider_usage]`
 

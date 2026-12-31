@@ -299,5 +299,7 @@ With a provider proxy:
 5. Connect without a management key. The panel shows **Accounts are not visible** and **Add management key**. The button is absent on a
    paired device.
 6. **Open proxy** opens the page of the proxy. **Usage options** offers **Provider proxy settings** in place of **Usage settings**.
+7. Open the row of an account at its limit and click **Test now**. The row says that the test passed or failed. The button is absent on
+   an available account, on a paired device and while the proxy does not answer. Without a management key, the row asks for one.
 
 `RT-provider-proxy` owns the connection, the quota wait and the walk with a real server.
