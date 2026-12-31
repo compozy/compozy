@@ -2240,6 +2240,43 @@ func TestSilentQuotaTurnCheck(t *testing.T) {
 	)
 
 	t.Run(
+		"Should keep the wait row when the agent exits after the silent check wrote it (UT-021)",
+		func(t *testing.T) {
+			t.Parallel()
+			now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			const turnID = "turn-exit-during-write"
+			var (
+				h    *harness
+				sess *Session
+			)
+			hookStore := &failingQuotaWaitInputStore{
+				enqueueAfterHook: func(context.Context, store.SessionInputQueueEntry, bool) {
+					ended := newPromptTurnDispatchState(sess, turnID, TurnSourceUser, "silent race prompt")
+					if _, silent, _ := h.manager.settleSilentQuotaWait(sess, ended, true); !silent {
+						t.Error("the ended turn must enter its silent quota wait")
+					}
+					sess.mu.Lock()
+					sess.State, sess.stopCause = StateStopping, CauseProcessExited
+					sess.mu.Unlock()
+				},
+			}
+			h, _, sess, _ = newSilentRaceSession(t, now, "ut021-agent-exit", turnID, hookStore)
+			t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+
+			ctx := testutil.Context(t)
+			h.manager.checkSilentQuotaTurn(ctx, sess, nil, now)
+			sess.mu.Lock()
+			sess.State, sess.stopCause = StateActive, CauseNone
+			sess.mu.Unlock()
+
+			waits, err := h.manager.inputQueue.PendingQuotaWaits(ctx, sess.ID)
+			if err != nil || len(waits) != 1 || waits[0].Status != store.SessionInputQueueStatusQueued {
+				t.Fatalf("pending waits after an agent exit = (%+v, %v), want the row of the silent turn", waits, err)
+			}
+		},
+	)
+
+	t.Run(
 		"Should end wait on operator CancelPrompt during stop ladder while preserving wait on steer join (UT-021)",
 		func(t *testing.T) {
 			t.Parallel()

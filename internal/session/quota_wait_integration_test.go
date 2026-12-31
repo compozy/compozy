@@ -1886,7 +1886,7 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 	})
 
 	t.Run(
-		"Should recover quota waits after abrupt exit for bound, released, and stopping sessions (UT-035)",
+		"Should recover quota waits after abrupt exit for bound, released, stopping, and starting sessions (UT-035)",
 		func(t *testing.T) {
 			t.Parallel()
 			start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
@@ -1953,6 +1953,12 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			sStarting, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "crash-starting", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatal(err)
+			}
 			for _, pair := range []struct {
 				id  string
 				msg string
@@ -1960,6 +1966,7 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 				{sBound.ID, "crash-bound-msg"},
 				{sReleased.ID, "crash-released-msg"},
 				{sStopping.ID, "crash-stopping-msg"},
+				{sStarting.ID, "crash-starting-msg"},
 			} {
 				stream, pErr := h.manager.Prompt(ctx, pair.id, pair.msg)
 				if pErr != nil {
@@ -1986,6 +1993,10 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 				t.Fatal(err)
 			}
 			stoppingMeta, err := h.manager.readMetaWithContext(ctx, sStopping.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			startingMeta, err := h.manager.readMetaWithContext(ctx, sStarting.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -2026,7 +2037,17 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 				SubprocessPID: os.Getpid(), SubprocessStartedAt: &exitedAt,
 			}
 
-			for _, m := range []*store.SessionMeta{&boundMeta, &releasedMeta, &stoppingMeta} {
+			// (d) Reopen for quota that the crash interrupted before the agent was ready.
+			startingMeta.State = string(StateStarting)
+			startingMeta.StopReason = nil
+			startingMeta.StopActor = ""
+			startingMeta.StopDetail = ""
+			startingMeta.Failure = nil
+			startingMeta.Liveness = &store.SessionLivenessMeta{
+				SubprocessPID: os.Getpid(), SubprocessStartedAt: &exitedAt,
+			}
+
+			for _, m := range []*store.SessionMeta{&boundMeta, &releasedMeta, &stoppingMeta, &startingMeta} {
 				metaPath := store.SessionMetaFile(filepath.Join(h.manager.homePaths.SessionsDir, m.ID))
 				if err := store.WriteSessionMeta(metaPath, m); err != nil {
 					t.Fatalf("WriteSessionMeta(%s) error = %v", m.ID, err)
@@ -2066,6 +2087,7 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 				{sBound.ID, store.StopShutdown},
 				{sReleased.ID, store.StopShutdown},
 				{sStopping.ID, store.StopUserCanceled},
+				{sStarting.ID, store.StopError},
 			} {
 				info, stErr := restarted.StoredStatus(ctx, tc.id)
 				if stErr != nil {
@@ -2091,9 +2113,16 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 			waitForCondition(t, "all crash-recovered quota waits reopen and complete", func() bool {
 				mu.Lock()
 				defer mu.Unlock()
+				// The interrupted start lost its native thread, so its prompt can also carry the earlier context.
+				starting := 0
+				for message, count := range completed {
+					if strings.Contains(message, "crash-starting-msg") {
+						starting += count
+					}
+				}
 				return completed["crash-bound-msg"] == 1 &&
 					completed["crash-released-msg"] == 1 &&
-					completed["crash-stopping-msg"] == 1
+					completed["crash-stopping-msg"] == 1 && starting == 1
 			})
 		},
 	)
