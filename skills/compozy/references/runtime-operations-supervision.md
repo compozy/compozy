@@ -110,7 +110,8 @@ their own retry rules.
 - A refused turn with several agent messages and no work: the first message waits. The others return to the queue with
   their message IDs and run after it.
 - A `notify_on_complete` watch stays open during the wait, and the answer of the later turn completes it. The watch
-  still expires after `session.messaging.reply_watch_ttl`. When the automatic attempts stop, the watch reports a failure.
+  still expires after `session.messaging.reply_watch_ttl`. When the automatic attempts stop, or
+  when automatic resume is off (`resume_off`), the watch reports a failure.
 - A subagent returns the answer of the turn that runs after the wait. Do not delegate the same work again.
 - If the daemon crashes while it starts a waiting prompt, the prompt returns to its wait when CompozyOS can prove that
   the turn did not start. If not, it gets a "not sent" marker, but the turn may have run. Check the files, commits
