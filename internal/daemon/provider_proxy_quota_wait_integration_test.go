@@ -230,6 +230,98 @@ func reloadAndBootQuotaWaitDaemon(
 	return bootQuotaWaitDaemon(t, ctx, home, &reloaded, clock)
 }
 
+func shutdownQuotaWaitDaemonForRestart(t *testing.T, ctx context.Context, d *Daemon, label string) {
+	t.Helper()
+	d.mu.Lock()
+	d.restartRequested = true
+	d.mu.Unlock()
+	if err := d.Shutdown(ctx); err != nil {
+		t.Fatalf("%s.Shutdown() error = %v", label, err)
+	}
+}
+
+type quotaRestartTarget struct {
+	label     string
+	sessionID string
+	wantText  string
+}
+
+func waitForQuotaRestartCompletion(
+	t *testing.T,
+	ctx context.Context,
+	d *Daemon,
+	manager *session.Manager,
+	label string,
+	budget time.Duration,
+	targets ...quotaRestartTarget,
+) {
+	t.Helper()
+	check := func() []string {
+		var failures []string
+		for _, target := range targets {
+			waits := pendingQuotaWaitsForDaemon(t, ctx, d, target.sessionID)
+			if len(waits) != 0 {
+				failures = append(failures, fmt.Sprintf("%s.pending_waits=%d (want 0)", target.label, len(waits)))
+			}
+			if !quotaHasAgentText(quotaStoredEvents(t, ctx, manager, target.sessionID), target.wantText) {
+				failures = append(failures, fmt.Sprintf("%s.has_text(%q)=false", target.label, target.wantText))
+			}
+		}
+		return failures
+	}
+	deadline := time.NewTimer(testutil.Scaled(t, budget))
+	defer deadline.Stop()
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if len(check()) == 0 {
+			return
+		}
+		select {
+		case <-deadline.C:
+			failures := check()
+			if len(failures) == 0 {
+				return
+			}
+			t.Fatalf(
+				"timed out waiting for %s: failed [%s] (%s)",
+				label,
+				strings.Join(failures, "; "),
+				quotaRestartDiagnostics(ctx, manager, targets),
+			)
+		case <-ticker.C:
+		}
+	}
+}
+
+func quotaRestartDiagnostics(
+	ctx context.Context,
+	manager *session.Manager,
+	targets []quotaRestartTarget,
+) string {
+	parts := make([]string, 0, len(targets))
+	for _, target := range targets {
+		info, err := manager.StoredStatus(ctx, target.sessionID)
+		if err != nil {
+			parts = append(parts, fmt.Sprintf("%s status_err=%v", target.label, err))
+			continue
+		}
+		if info == nil {
+			parts = append(parts, fmt.Sprintf("%s status=nil", target.label))
+			continue
+		}
+		_, live := manager.Get(target.sessionID)
+		parts = append(parts, fmt.Sprintf(
+			"%s state=%s stop_reason=%s live=%t",
+			target.label,
+			info.State,
+			info.StopReason,
+			live,
+		))
+	}
+	return strings.Join(parts, ", ")
+}
+
 func connectQuotaProxy(
 	t *testing.T,
 	ctx context.Context,
@@ -1017,10 +1109,8 @@ func TestProviderProxyQuotaWaitRealDaemonRestart(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			// Shutdown Daemon 1 cleanly.
-			if err := d1.Shutdown(ctx); err != nil {
-				t.Fatalf("d1.Shutdown() error = %v", err)
-			}
+			// Shutdown Daemon 1 as a daemon restart so sessions record stop_reason=shutdown.
+			shutdownQuotaWaitDaemonForRestart(t, ctx, d1, "d1")
 
 			// Daemon 2: boots while pool is STILL waiting -> must NOT launch any provider process!
 			d2 := reloadAndBootQuotaWaitDaemon(t, ctx, home, clock, nil)
@@ -1036,21 +1126,25 @@ func TestProviderProxyQuotaWaitRealDaemonRestart(t *testing.T) {
 			}
 
 			// Open pool on Daemon 2 -> both sWait and sCrash reopen via gate and finish once each.
-			clock.Advance(time.Hour)
 			upstream.Set("/v1/messages", proxytest.Response{Status: 200, Body: `{"ok":true}`})
 			upstream.Set("/v8/management/credentials", proxytest.Response{
 				Status: 200,
 				Body:   openClaudeCredentialsJSON,
 			})
+			clock.Advance(time.Hour)
 			if _, err := d2.providerUsage.proxy.Poll(ctx); err != nil {
 				t.Fatalf("d2 Poll(open) error = %v", err)
 			}
-			waitForConditionWithin(t, "sWait and sCrash complete after pool opens on d2", 15*time.Second, func() bool {
-				return len(pendingQuotaWaitsForDaemon(t, ctx, d2, sWait.ID)) == 0 &&
-					len(pendingQuotaWaitsForDaemon(t, ctx, d2, sCrash.ID)) == 0 &&
-					quotaHasAgentText(quotaStoredEvents(t, ctx, m2, sWait.ID), "completed after restart") &&
-					quotaHasAgentText(quotaStoredEvents(t, ctx, m2, sCrash.ID), "completed after restart")
-			})
+			waitForQuotaRestartCompletion(
+				t,
+				ctx,
+				d2,
+				m2,
+				"sWait and sCrash complete after pool opens on d2",
+				15*time.Second,
+				quotaRestartTarget{label: "sWait", sessionID: sWait.ID, wantText: "completed after restart"},
+				quotaRestartTarget{label: "sCrash", sessionID: sCrash.ID, wantText: "completed after restart"},
+			)
 			if got := upstream.Hits("/v1/messages"); got != hitsAfterD1+2 {
 				t.Fatalf("hits after d2 reopen = %d, want %d (at most 1 resume each)", got, hitsAfterD1+2)
 			}
@@ -1137,9 +1231,7 @@ func TestProviderProxyQuotaWaitRealDaemonRestart(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if err := d2.Shutdown(ctx); err != nil {
-				t.Fatalf("d2.Shutdown() error = %v", err)
-			}
+			shutdownQuotaWaitDaemonForRestart(t, ctx, d2, "d2")
 
 			// Daemon 3: boots with auto_continue=false first to verify continue dropped & replay kept.
 			d3 := reloadAndBootQuotaWaitDaemon(t, ctx, home, clock, func(c *compozyconfig.Config) {
@@ -1169,17 +1261,15 @@ func TestProviderProxyQuotaWaitRealDaemonRestart(t *testing.T) {
 			if _, err := m3.CancelQuotaWait(ctx, sAttempt3.ID); err != nil {
 				t.Fatal(err)
 			}
-			if err := d3.Shutdown(ctx); err != nil {
-				t.Fatalf("d3.Shutdown() error = %v", err)
-			}
+			shutdownQuotaWaitDaemonForRestart(t, ctx, d3, "d3")
 
 			// Daemon 4: pool is ALREADY open before boot -> sOpenBoot resumes automatically on boot!
-			clock.Advance(time.Hour)
 			upstream.Set("/v1/messages", proxytest.Response{Status: 200, Body: `{"ok":true}`})
 			upstream.Set("/v8/management/credentials", proxytest.Response{
 				Status: 200,
 				Body:   openClaudeCredentialsJSON,
 			})
+			clock.Advance(time.Hour)
 			d4 := reloadAndBootQuotaWaitDaemon(t, ctx, home, clock, nil)
 			t.Cleanup(func() {
 				if err := d4.Shutdown(testutil.Context(t)); err != nil {
@@ -1190,10 +1280,15 @@ func TestProviderProxyQuotaWaitRealDaemonRestart(t *testing.T) {
 				t.Fatal(err)
 			}
 			m4 := d4.sessions.(*session.Manager)
-			waitForConditionWithin(t, "sOpenBoot resumes on open-pool restart", 10*time.Second, func() bool {
-				return len(pendingQuotaWaitsForDaemon(t, ctx, d4, sOpenBoot.ID)) == 0 &&
-					quotaHasAgentText(quotaStoredEvents(t, ctx, m4, sOpenBoot.ID), "completed after restart")
-			})
+			waitForQuotaRestartCompletion(
+				t,
+				ctx,
+				d4,
+				m4,
+				"sOpenBoot resumes on open-pool restart",
+				10*time.Second,
+				quotaRestartTarget{label: "sOpenBoot", sessionID: sOpenBoot.ID, wantText: "completed after restart"},
+			)
 		},
 	)
 }
@@ -1863,9 +1958,7 @@ func TestProviderProxyQuotaWaitSubagentRestartAndWorkerTTL(t *testing.T) {
 			}
 			drainPromptEvents(parentCh)
 
-			if err := d1.Shutdown(ctx); err != nil {
-				t.Fatalf("d1.Shutdown() error = %v", err)
-			}
+			shutdownQuotaWaitDaemonForRestart(t, ctx, d1, "d1")
 
 			// Daemon 2: subagent stays open while pool is still waiting, then completes once on reopen.
 			d2 := reloadAndBootQuotaWaitDaemon(t, ctx, home, clock, nil)
@@ -1885,12 +1978,12 @@ func TestProviderProxyQuotaWaitSubagentRestartAndWorkerTTL(t *testing.T) {
 				t.Fatalf("subagent was prematurely finalized across restart: %+v", subAfterBoot)
 			}
 
-			clock.Advance(time.Hour)
 			upstream.Set("/v1/messages", proxytest.Response{Status: 200, Body: `{"ok":true}`})
 			upstream.Set("/v8/management/credentials", proxytest.Response{
 				Status: 200,
 				Body:   openClaudeCredentialsJSON,
 			})
+			clock.Advance(time.Hour)
 			if _, err := d2.providerUsage.proxy.Poll(ctx); err != nil {
 				t.Fatal(err)
 			}
