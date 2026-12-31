@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -52,16 +53,39 @@ func TestProviderProxyRoutingEndToEnd(t *testing.T) {
 			ctx := testutil.Context(t)
 			home := testHomePaths(t)
 
+			const testClaudeModel = "claude-sonnet-5"
+
 			fixture := acpmock.Fixture{
 				Version: acpmock.FixtureVersion,
 				Agents: []acpmock.AgentFixture{{
 					Name:                "claude-proxy",
 					Provider:            "claude",
+					Model:               testClaudeModel,
 					Permissions:         "approve-all",
 					Prompt:              "You are a routed Claude test agent.",
 					ProvidersCapability: true,
 					ForkSession:         true,
 					ProxyVerifyPath:     "/v1/messages",
+					ConfigOptions: []acpmock.SessionConfigOptionFixture{
+						{
+							ID:       "model",
+							Name:     "Model",
+							Category: "model",
+							Current:  testClaudeModel,
+							Values: []acpmock.SessionConfigOptionValueFixture{
+								{Value: testClaudeModel, Label: "Claude Sonnet 5"},
+							},
+						},
+						{
+							ID:       "effort",
+							Name:     "Effort",
+							Category: "thought_level",
+							Current:  "high",
+							Values: []acpmock.SessionConfigOptionValueFixture{
+								{Value: "high", Label: "High"},
+							},
+						},
+					},
 					Turns: []acpmock.TurnFixture{{
 						Name:  "routed-turn",
 						Match: acpmock.TurnMatch{UserTextContains: "turn"},
@@ -97,6 +121,12 @@ func TestProviderProxyRoutingEndToEnd(t *testing.T) {
 						AuthMode:      compozyconfig.ProviderAuthModeNativeCLI,
 						AuthStatusCmd: "false",
 						AuthLoginCmd:  "claude auth login",
+						Models: compozyconfig.ProviderModelsConfig{
+							Default: testClaudeModel,
+							Reasoning: compozyconfig.ProviderReasoningConfig{
+								Apply: compozyconfig.ReasoningApplyACPOption,
+							},
+						},
 					},
 				},
 				Mutate: func(cfg *compozyconfig.Config) {
@@ -120,6 +150,10 @@ func TestProviderProxyRoutingEndToEnd(t *testing.T) {
 			})
 
 			upstream := proxytest.New(t)
+			upstream.Set("/v1/models", proxytest.Response{
+				Status: 200,
+				Body:   `{"data":[{"id":"claude-sonnet-5","owned_by":"anthropic"}]}`,
+			})
 			upstream.Set("/v1/messages", proxytest.Response{Status: 200, Body: `{"ok":true}`})
 			upstream.Set("/v8/management/credentials", proxytest.Response{
 				Status: 200,
@@ -192,6 +226,7 @@ func TestProviderProxyRoutingEndToEnd(t *testing.T) {
 			forked, err := manager.ForkSession(ctx, session.ForkSessionOpts{
 				SourceSessionID: created.ID,
 				WorkspaceID:     workspace.ID,
+				IdempotencyKey:  "fork-proxy-it001",
 			})
 			if err != nil {
 				t.Fatalf("ForkSession() error = %v", err)
@@ -200,6 +235,13 @@ func TestProviderProxyRoutingEndToEnd(t *testing.T) {
 				t.Fatal("ForkSession() returned nil child")
 			}
 			runPrompt(forked.Child.ID, "fork turn")
+			forkedLive, ok := manager.Get(forked.Child.ID)
+			if !ok {
+				t.Fatalf("manager.Get(%q) = false, want active forked session", forked.Child.ID)
+			}
+			if got := forkedLive.Info().ProviderRoute; got != session.ProviderRouteProxy {
+				t.Fatalf("forked ProviderRoute = %q, want %q", got, session.ProviderRouteProxy)
+			}
 			if hits := upstream.Hits("/v1/messages"); hits != 3 {
 				t.Fatalf("proxy /v1/messages hits after fork = %d, want 3", hits)
 			}
@@ -209,6 +251,7 @@ func TestProviderProxyRoutingEndToEnd(t *testing.T) {
 				ParentSessionID: created.ID,
 				AgentName:       registration.AgentName,
 				Workspace:       workspace.ID,
+				TTL:             5 * time.Minute,
 			})
 			if err != nil {
 				t.Fatalf("Spawn() error = %v", err)
@@ -226,10 +269,10 @@ func TestProviderProxyRoutingEndToEnd(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ReadDiagnostics() error = %v", err)
 			}
-			foundProvidersSet := false
+			providersSetCount := 0
 			for _, rec := range records {
 				if rec.ProtocolMethod == "providers/set" {
-					foundProvidersSet = true
+					providersSetCount++
 					if rec.ProviderRouteID != "main" || rec.ProviderRouteType != "anthropic" ||
 						rec.ProviderRouteURL != upstream.URL {
 						t.Fatalf("unexpected providers/set record: %+v", rec)
@@ -239,8 +282,8 @@ func TestProviderProxyRoutingEndToEnd(t *testing.T) {
 					}
 				}
 			}
-			if !foundProvidersSet {
-				t.Fatal("expected providers/set diagnostic record")
+			if providersSetCount < 4 {
+				t.Fatalf("providers/set diagnostic records = %d, want at least 4", providersSetCount)
 			}
 
 			diagBytes, err := os.ReadFile(registration.DiagnosticsPath)
