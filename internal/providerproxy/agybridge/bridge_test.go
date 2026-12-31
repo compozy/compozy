@@ -1909,7 +1909,7 @@ func TestSharedBridgeBindingsIsolationAndPassthrough(t *testing.T) {
 			pingReq.Header.Set("Authorization", "Bearer "+binding.Token)
 			pingResp, err := client.Do(pingReq)
 			if err != nil {
-				t.Fatalf("listener died after start context cancelled: %v", err)
+				t.Fatalf("listener died after start context canceled: %v", err)
 			}
 			if closeErr := pingResp.Body.Close(); closeErr != nil {
 				t.Fatalf("close pingResp body: %v", closeErr)
@@ -1952,7 +1952,7 @@ func TestSharedBridgeBindingsIsolationAndPassthrough(t *testing.T) {
 			select {
 			case <-upstreamCanceled:
 			case <-time.After(3 * time.Second):
-				t.Fatal("active upstream request was not cancelled upon token revocation")
+				t.Fatal("active upstream request was not canceled upon token revocation")
 			}
 			select {
 			case code := <-done:
@@ -2196,7 +2196,7 @@ func TestBridgeReviewFindingsHardening(t *testing.T) {
 			t.Fatalf("PrepareLaunchForUpstream(canceled) error = %v, want context.Canceled", err)
 		}
 		if bridge.Running() {
-			t.Fatal("bridge started despite cancelled context")
+			t.Fatal("bridge started despite canceled context")
 		}
 	})
 
