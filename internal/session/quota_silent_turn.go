@@ -36,7 +36,7 @@ type silentQuotaTurnPlan struct {
 // checkSilentQuotaTurn detects a stalled turn whose routed pool is strictly waiting (never unknown),
 // with no running tool and no open permission/question, after 2 minutes without progress.
 // It claims the exact turn stop in memory first, persists the durable wait row outside Session.mu,
-// reconciles concurrent completion, eligibility changes, or operator stops, retires any spent
+// reconciles concurrent completion, pool or eligibility changes, or operator stops, retires any spent
 // permit before registering the new wait, and only then starts the stop ladder.
 func (m *Manager) checkSilentQuotaTurn(ctx context.Context, target *Session, state *SupervisionState, now time.Time) {
 	if m == nil || m.inputQueue == nil || target == nil || target.isInternalRole() {
@@ -66,7 +66,16 @@ func (m *Manager) checkSilentQuotaTurn(ctx context.Context, target *Session, sta
 		m.abortSilentQuotaTurnClaim(ctx, plan)
 		return
 	}
-	if !m.reconcileSilentQuotaTurnPostInsert(ctx, plan, created) {
+	if !created {
+		// Another path (such as a concurrent refusal event) already owns this unique row.
+		// Never cancel a refusal row; only an operator session stop ends all waits.
+		if m.silentQuotaTurnSessionStopped(target) {
+			m.cancelSilentQuotaWaitsAfterOperatorStop(ctx, target)
+		}
+		m.abortSilentQuotaTurnClaim(ctx, plan)
+		return
+	}
+	if !m.silentQuotaTurnMayStop(ctx, plan, silentQuotaWaitWritten) {
 		return
 	}
 	m.commitSilentQuotaTurnTransition(ctx, plan, entry.ID)
@@ -169,21 +178,10 @@ func (m *Manager) buildSilentQuotaTurnPlan(
 }
 
 func (m *Manager) finishSilentQuotaTurnExhaustedContinue(ctx context.Context, plan *silentQuotaTurnPlan) {
+	if !m.silentQuotaTurnMayStop(ctx, plan, silentQuotaWaitUnwritten) {
+		return
+	}
 	target := plan.target
-	if m.silentQuotaTurnSessionStopped(target) {
-		m.cancelSilentQuotaWaitsAfterOperatorStop(ctx, target)
-		m.abortSilentQuotaTurnClaim(ctx, plan)
-		return
-	}
-	if m.quotaWaitTrack.isTurnCompleted(target.ID, plan.turnID) || !m.silentQuotaTurnStillEligible(plan) {
-		m.abortSilentQuotaTurnClaim(ctx, plan)
-		return
-	}
-	if cause, operator, joined := target.isTurnStopJoined(plan.run); joined && operator {
-		m.quotaWaitTrack.clearSilentCancel(target.ID, plan.turnID)
-		m.startTurnStop(ctx, plan.run, cause)
-		return
-	}
 	m.quotaGateOnRefusal(plan.key, target.ID)
 	m.commitQuotaAttempt(target.ID, plan.schedule.attempt, plan.schedule.waitStartedAt, plan.key, plan.pool.ReopensAt)
 	m.finishExhaustedQuotaWait(ctx, target, plan.turnID, plan.key, plan.mode, plan.schedule.attempt)
@@ -206,7 +204,7 @@ func (m *Manager) commitSilentQuotaTurnTransition(ctx context.Context, plan *sil
 	m.registerQuotaGateWait(
 		target.ID, plan.key, plan.schedule.waitStartedAt, plan.schedule.notBefore, false, false, entryID,
 	)
-	if !m.reconcileSilentQuotaTurnPostRegister(ctx, plan) {
+	if !m.silentQuotaTurnMayStop(ctx, plan, silentQuotaWaitRegistered) {
 		return
 	}
 	m.commitQuotaAttempt(target.ID, plan.schedule.attempt, plan.schedule.waitStartedAt, plan.key, plan.pool.ReopensAt)
@@ -233,91 +231,6 @@ func (m *Manager) startSilentQuotaTurnStop(ctx context.Context, plan *silentQuot
 func (m *Manager) abortSilentQuotaTurnClaim(ctx context.Context, plan *silentQuotaTurnPlan) {
 	m.quotaWaitTrack.clearSilentCancel(plan.target.ID, plan.turnID)
 	m.finishAbortedSilentTurnClaim(ctx, plan.target, plan.run)
-}
-
-func (m *Manager) reconcileSilentQuotaTurnPostInsert(
-	ctx context.Context, plan *silentQuotaTurnPlan, created bool,
-) bool {
-	target := plan.target
-	if !created {
-		// Another path (such as a concurrent refusal event) already owns this unique row.
-		// Never cancel a refusal row; only an operator session stop ends all waits.
-		if m.silentQuotaTurnSessionStopped(target) {
-			m.cancelSilentQuotaWaitsAfterOperatorStop(ctx, target)
-		}
-		m.abortSilentQuotaTurnClaim(ctx, plan)
-		return false
-	}
-	if m.silentQuotaTurnSessionStopped(target) {
-		m.cancelSilentQuotaWaitsAfterOperatorStop(ctx, target)
-		m.abortSilentQuotaTurnClaim(ctx, plan)
-		return false
-	}
-	if m.quotaWaitTrack.isTurnCompleted(target.ID, plan.turnID) || !m.silentQuotaTurnStillEligible(plan) {
-		m.cancelCompletedSilentQuotaWaitRow(ctx, target, plan.turnID)
-		m.abortSilentQuotaTurnClaim(ctx, plan)
-		return false
-	}
-	if cause, operator, joined := target.isTurnStopJoined(plan.run); joined && operator {
-		m.cancelCompletedSilentQuotaWaitRow(ctx, target, plan.turnID)
-		m.quotaWaitTrack.clearSilentCancel(target.ID, plan.turnID)
-		m.startTurnStop(ctx, plan.run, cause)
-		return false
-	}
-	return true
-}
-
-func (m *Manager) reconcileSilentQuotaTurnPostRegister(ctx context.Context, plan *silentQuotaTurnPlan) bool {
-	target := plan.target
-	if m.silentQuotaTurnSessionStopped(target) {
-		m.cancelSilentQuotaWaitsAfterOperatorStop(ctx, target)
-		m.resumeQuotaWaitLifetimes(ctx, target, 0)
-		m.abortSilentQuotaTurnClaim(ctx, plan)
-		return false
-	}
-	if m.quotaWaitTrack.isTurnCompleted(target.ID, plan.turnID) || !m.silentQuotaTurnStillEligible(plan) {
-		m.unregisterQuotaGateSession(target.ID)
-		m.resumeQuotaWaitLifetimes(ctx, target, 0)
-		m.cancelCompletedSilentQuotaWaitRow(ctx, target, plan.turnID)
-		m.abortSilentQuotaTurnClaim(ctx, plan)
-		m.refreshQuotaWaitSession(ctx, target)
-		return false
-	}
-	if cause, operator, joined := target.isTurnStopJoined(plan.run); joined && operator {
-		m.unregisterQuotaGateSession(target.ID)
-		m.resumeQuotaWaitLifetimes(ctx, target, 0)
-		m.cancelCompletedSilentQuotaWaitRow(ctx, target, plan.turnID)
-		m.quotaWaitTrack.clearSilentCancel(target.ID, plan.turnID)
-		m.startTurnStop(ctx, plan.run, cause)
-		m.refreshQuotaWaitSession(ctx, target)
-		return false
-	}
-	return true
-}
-
-func (m *Manager) silentQuotaTurnStillEligible(plan *silentQuotaTurnPlan) bool {
-	if plan == nil || plan.target == nil {
-		return false
-	}
-	checkNow := plan.now
-	if current := m.now().UTC(); current.After(checkNow) {
-		checkNow = current
-	}
-	threshold := m.quotaWaitTrack.silentThreshold()
-	plan.target.mu.RLock()
-	_, _, progressAt, eligible := silentQuotaTurnEligibleLocked(plan.target, plan.turnID, checkNow, threshold)
-	progressed := !plan.claimedProgressAt.IsZero() && progressAt.After(plan.claimedProgressAt)
-	plan.target.mu.RUnlock()
-	if !eligible || progressed {
-		return false
-	}
-	if !plan.claimedWorkObserved {
-		if activeTurn, ok := m.quotaWaitTrack.activeTurn(plan.target.ID); ok &&
-			activeTurn.turnID == plan.turnID && activeTurn.workObserved {
-			return false
-		}
-	}
-	return true
 }
 
 func (m *Manager) silentQuotaTurnCandidate(
@@ -442,18 +355,6 @@ func (m *Manager) cancelOperatorJoinedSilentQuotaWait(ctx context.Context, targe
 		m.resumeQuotaWaitLifetimes(cleanupCtx, target, 0)
 	}
 	m.refreshQuotaWaitSession(cleanupCtx, target)
-}
-
-func (m *Manager) cancelCompletedSilentQuotaWaitRow(ctx context.Context, target *Session, turnID string) {
-	if m == nil || m.inputQueue == nil || target == nil || strings.TrimSpace(turnID) == "" {
-		return
-	}
-	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
-	defer cancel()
-	if _, err := m.inputQueue.CancelQuotaWaitForSourceTurn(cleanupCtx, target.ID, turnID); err != nil {
-		m.sessionLogger(target).WarnContext(cleanupCtx, "session: cancel superseded silent quota wait row failed",
-			"turn_id", turnID, "error", err)
-	}
 }
 
 func (m *Manager) cancelSilentQuotaWaitsAfterOperatorStop(ctx context.Context, target *Session) {
