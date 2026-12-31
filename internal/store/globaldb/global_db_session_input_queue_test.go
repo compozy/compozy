@@ -5616,12 +5616,40 @@ func TestGlobalDBSessionInputQueueQuotaWait(t *testing.T) {
 			}
 		}
 
+		// The turn continues, so the store holds no trace of the wait and a later wait starts again.
+		if removed, err := db.RemoveQuotaWaitBySourceTurn(ctx, sessionID, "turn-other"); err != nil || removed {
+			t.Fatalf("RemoveQuotaWaitBySourceTurn(other turn) = (%t, %v), want no change", removed, err)
+		}
+		if removed, err := db.RemoveQuotaWaitBySourceTurn(ctx, sessionID, "turn-refused"); err != nil || !removed {
+			t.Fatalf("RemoveQuotaWaitBySourceTurn() = (%t, %v), want the wait row removed", removed, err)
+		}
+		if rows := queued(); len(rows) != 1 || rows[0].ID != "later" {
+			t.Fatalf("queue after the removal = %+v, want only the message that the turn did not carry", rows)
+		}
+		if _, found, err := db.GetQuotaWaitForSourceTurn(ctx, sessionID, "turn-refused"); err != nil || found {
+			t.Fatalf("GetQuotaWaitForSourceTurn() after the removal = (%t, %v), want no row", found, err)
+		}
+		if _, created, err := db.EnqueueQuotaWaitInput(ctx, wait); err != nil || !created || len(queued()) != 4 {
+			t.Fatalf(
+				"EnqueueQuotaWaitInput() after the removal = (%t, %v), want the full batch again",
+				created,
+				err,
+			)
+		}
+
 		canceled, err := db.CancelQuotaWaitBySourceTurn(ctx, sessionID, "turn-refused", refusedAt.Add(time.Second))
 		if err != nil || !canceled {
 			t.Fatalf("CancelQuotaWaitBySourceTurn() = (%t, %v), want the wait row canceled", canceled, err)
 		}
 		if rows := queued(); len(rows) != 1 || rows[0].ID != "later" {
 			t.Fatalf("queue after the turn completed = %+v, want only the message that it did not carry", rows)
+		}
+		if removed, err := db.RemoveQuotaWaitBySourceTurn(ctx, sessionID, "turn-refused"); err != nil || removed {
+			t.Fatalf("RemoveQuotaWaitBySourceTurn(canceled) = (%t, %v), want no change", removed, err)
+		}
+		row, found, err := db.GetQuotaWaitForSourceTurn(ctx, sessionID, "turn-refused")
+		if err != nil || !found || row.Status != store.SessionInputQueueStatusCanceled {
+			t.Fatalf("canceled wait after the removal = (%+v, %t, %v), want it unchanged", row, found, err)
 		}
 	})
 }

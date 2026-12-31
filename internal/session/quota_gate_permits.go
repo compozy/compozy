@@ -137,6 +137,7 @@ func (m *Manager) expireUnusedQuotaPermit(sessionID string, target *quotaGatePer
 		if m.quotaGatePoolCanRelease(current.key) {
 			if pool.releasing && pool.probeSessionID == sessionID && !pool.probeSettled {
 				pool.probeSettled = true
+				pool.probeDeadline = time.Time{}
 			}
 			granted = m.startOrAdvancePoolReleaseLocked(pool, now)
 		} else if pool.releasing {
@@ -283,6 +284,7 @@ func (m *Manager) quotaGateOnFirstOutput(sessionID string) {
 			if pool := g.pools[permit.key]; pool != nil && pool.releasing && pool.probeSessionID == sessionID &&
 				!pool.probeSettled {
 				pool.probeSettled = true
+				pool.probeDeadline = time.Time{}
 				granted = m.startOrAdvancePoolReleaseLocked(pool, m.now().UTC())
 				if len(pool.entries) == 0 && !pool.releasing {
 					m.cancelPoolTimerLocked(pool)
@@ -320,6 +322,7 @@ func (m *Manager) quotaGateOnTurnFinished(sessionID string, hasMoreRows bool) {
 			if pool := g.pools[permit.key]; pool != nil && pool.releasing && pool.probeSessionID == sessionID &&
 				!pool.probeSettled {
 				pool.probeSettled = true
+				pool.probeDeadline = time.Time{}
 				granted = m.startOrAdvancePoolReleaseLocked(pool, m.now().UTC())
 				if len(pool.entries) == 0 && !pool.releasing {
 					m.cancelPoolTimerLocked(pool)
