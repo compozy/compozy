@@ -311,7 +311,9 @@ function PanelBody({ model, wide }: { model: UsageAccountsModel; wide: boolean }
       </div>
     );
   }
-  const accounts = model.view === "accounts";
+  // One pane says that the search has no result, also when the window becomes wide.
+  const noMatch = model.shown.length === 0;
+  const accounts = noMatch || model.view === "accounts";
   return (
     <>
       <ProviderTabs model={model} />
@@ -338,15 +340,17 @@ function PanelBody({ model, wide }: { model: UsageAccountsModel; wide: boolean }
         >
           <AccountList model={model} />
         </div>
-        <div
-          className={cn(
-            "min-h-0 min-w-0 flex-1 flex-col pt-2",
-            accounts ? "hidden" : "flex",
-            wide && model.shown.length > 0 && "@4xl/usage:flex"
-          )}
-        >
-          {model.shown.length > 0 ? <ResetWindows model={model} /> : <AccountList model={model} />}
-        </div>
+        {noMatch ? null : (
+          <div
+            className={cn(
+              "min-h-0 min-w-0 flex-1 flex-col pt-2",
+              accounts ? "hidden" : "flex",
+              wide && "@4xl/usage:flex"
+            )}
+          >
+            <ResetWindows model={model} />
+          </div>
+        )}
       </div>
     </>
   );

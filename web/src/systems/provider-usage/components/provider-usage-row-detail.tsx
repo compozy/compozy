@@ -35,7 +35,7 @@ function spendCapText(cap: ProviderUsageSpendCap, now: number, locale: Locale): 
   return joinParts([
     amount,
     cap.enabled === false ? m.web_core_spend_cap_off({}, { locale }) : null,
-    formatResetsIn(parseTime(cap.resets_at), now, locale),
+    formatResetsIn({ resetsAt: parseTime(cap.resets_at), resetText: "" }, now, locale),
   ]);
 }
 

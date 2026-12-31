@@ -63,7 +63,8 @@ function PanelMenu({
   onOpenSettings?: () => void;
 }) {
   const locale = useLocale();
-  const pinId = model.unreadablePinId;
+  const pinId = model.unreachablePinId;
+  const pinName = pinId === null ? undefined : model.names.get(pinId);
   const unpin = m.web_core_usage_unpin({}, { locale });
   return (
     <DropdownMenu>
@@ -93,10 +94,10 @@ function PanelMenu({
         >
           {m.web_core_usage_sort_by_next_reset({}, { locale })}
         </DropdownMenuCheckboxItem>
-        {/* A row that cannot be read does not open, so its pin leaves from here. */}
+        {/* A row that is gone or cannot be read does not open, so its pin leaves from here. */}
         {pinId === null ? null : (
           <DropdownMenuItem
-            aria-label={`${unpin}, ${model.names.get(pinId) ?? pinId}`}
+            aria-label={pinName ? `${unpin}, ${pinName}` : undefined}
             onClick={() => model.togglePin(pinId)}
           >
             <Icon as={PinOff} />

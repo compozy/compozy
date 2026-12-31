@@ -847,6 +847,31 @@ describe("Provider usage components", () => {
       expect(limits.getByText(/^Oct 28 at/)).toBeInTheDocument();
     });
 
+    it("Should show the provider's own reset words in the closed row and in its name", () => {
+      const words = (reset_text: string) =>
+        viewModelOf([
+          usageTarget({
+            provider_id: "claude",
+            provider_name: "Claude",
+            windows: [
+              usageWindow({
+                id: "weekly",
+                label: "Weekly",
+                kind: "weekly",
+                used_percent: 61,
+                reset_text,
+              }),
+            ],
+          }),
+        ]);
+      const { update } = renderPanel({ viewModel: words("tomorrow") });
+      expect(within(trigger("claude")).getByText("tomorrow")).toBeInTheDocument();
+      expect(trigger("claude")).toHaveAccessibleName("Claude, Weekly 39% left, tomorrow");
+      update({ viewModel: words("") });
+      expect(within(trigger("claude")).getByText("No reset time")).toBeInTheDocument();
+      expect(trigger("claude")).toHaveAccessibleName("Claude, Weekly 39% left");
+    });
+
     it("Should show a balance without a bar and offer no pin for it", async () => {
       const user = setup();
       renderPanel({ viewModel: viewModelOf([balanceTarget(NOW)]) });
@@ -1133,6 +1158,35 @@ describe("Provider usage components", () => {
       ).toBeNull();
     });
 
+    it("Should unpin an account that left with the management key, without its internal ID", async () => {
+      const user = setup();
+      const pinnedId = () =>
+        providerUsagePreferencesStore.getSnapshot().context.byProfile.default?.pinnedId;
+      providerUsagePreferencesStore.trigger.changed({
+        profile: "default",
+        patch: { pinnedId: "acc_mira" },
+      });
+      const { update } = renderPanel({ viewModel: null, loading: true });
+      const openMenu = async () => {
+        await user.click(screen.getByRole("button", { name: "Usage options" }));
+        await screen.findByRole("menuitemcheckbox", { name: "Hide account names" });
+      };
+      await openMenu();
+      // Nothing is known before the first reading, so the pin is not missing.
+      expect(screen.queryByRole("menuitem", { name: /^Unpin/ })).toBeNull();
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+
+      update({
+        loading: false,
+        viewModel: buildProviderUsageViewModel(hiddenUsageEnvelope("key-refused", NOW)),
+      });
+      expect(pinnedId()).toBe("acc_mira");
+      await openMenu();
+      await user.click(screen.getByRole("menuitem", { name: "Unpin" }));
+      expect(pinnedId()).toBeNull();
+    });
+
     it("Should hide every login and sort by the next reset from the menu", async () => {
       const user = setup();
       const viewModel = viewModelOf([claudeOkTarget(NOW), claudeAliasTarget(NOW)]);
@@ -1172,6 +1226,22 @@ describe("Provider usage components", () => {
       await user.keyboard("{Control>}f{/Control}");
       expect(field).toHaveFocus();
       expect(field).toHaveValue("codex");
+    });
+
+    it("Should take the keys by position only where the layout prints no Latin letter", () => {
+      const { onRefresh } = renderPanel({ shortcuts: true });
+      const press = (key: string, code: string) =>
+        fireEvent.keyDown(document.body, { key, code, ctrlKey: true });
+      // Dvorak prints "u" and "p" on the keys that are F and R on QWERTY.
+      expect(press("u", "KeyF")).toBe(true);
+      expect(press("p", "KeyR")).toBe(true);
+      expect(onRefresh).not.toHaveBeenCalled();
+      expect(screen.queryByRole("textbox")).toBeNull();
+      // A Russian layout.
+      expect(press("к", "KeyR")).toBe(false);
+      expect(onRefresh).toHaveBeenCalledTimes(1);
+      expect(press("а", "KeyF")).toBe(false);
+      expect(screen.getByRole("textbox", { name: "Search accounts" })).toHaveFocus();
     });
 
     it("Should return to an open search without rows and leave the find key alone after it closes", async () => {

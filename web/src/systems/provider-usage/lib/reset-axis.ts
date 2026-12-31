@@ -2,6 +2,8 @@ import type { ProviderUsageLimit, ProviderUsagePeriod } from "./limits";
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
+/** How far the clocks of the provider and of this page, which ticks, can be apart. */
+const CLOCK_DRIFT_MS = 120_000;
 
 /** The two periods of the reset windows: when they start, end, and what to print below them. */
 export interface ProviderUsageResetAxis {
@@ -74,7 +76,12 @@ export function resetWindowsOnAxis(
   const length = durationMs !== null && durationMs > 0 ? durationMs : axis.periodMs;
   /** The end of the window that holds a time; a window does not hold its own end. */
   const endAfter = (at: number) => resetsAt + (Math.floor((at - resetsAt) / length) + 1) * length;
-  const currentEnd = endAfter(now);
+  const nearestEnd = endAfter(now);
+  // A window that starts now can end a little later than one full length from this clock. Its
+  // reported reset is still the end of the window in use.
+  const drift = Math.min(CLOCK_DRIFT_MS, length / 100);
+  const startsNow = resetsAt - nearestEnd === length && nearestEnd - now <= drift;
+  const currentEnd = startsNow ? resetsAt : nearestEnd;
   const currentStart = currentEnd - length;
   const spans: Array<[start: number, end: number]> = [];
   if ((axis.end - axis.start) / length > MAX_DRAWN_WINDOWS) {

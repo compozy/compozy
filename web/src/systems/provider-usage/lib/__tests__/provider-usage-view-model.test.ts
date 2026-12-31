@@ -62,7 +62,7 @@ import {
 import { needsManagementKey, withProxyCheck } from "../proxy-state";
 import { axisShare, buildResetAxis, resetWindowsOnAxis } from "../reset-axis";
 import { describeProviderUsageStatus } from "../status";
-import { selectTrayCount, selectTrayReading, unreadablePinId, warnsInTray } from "../tray";
+import { selectTrayCount, selectTrayReading, unreachablePinId, warnsInTray } from "../tray";
 import {
   buildProviderUsageViewModel,
   countProviderUsageAttention,
@@ -210,14 +210,18 @@ describe("format", () => {
   });
 
   it("Should derive the wait from the absolute reset time (UT-061)", () => {
-    const wait = (offsetMs: number) => formatResetWait(NOW + offsetMs, NOW, "en");
+    const reset = (resetsAt: number | null, resetText = "") => ({ resetsAt, resetText });
+    const wait = (offsetMs: number) => formatResetWait(reset(NOW + offsetMs), NOW, "en");
     expect(wait(2 * DAY + 4 * HOUR)).toBe("2d 4h");
     expect(wait(3 * HOUR)).toBe("3h");
     expect(wait(2 * MINUTE)).toBe("2m");
     expect(wait(-1)).toBe("Resetting…");
-    expect(formatResetWait(null, NOW, "en")).toBe("No reset time");
-    expect(formatResetsIn(NOW + 3 * HOUR, NOW, "en")).toBe("resets in 3h");
-    expect(formatResetsIn(null, NOW, "en")).toBeNull();
+    expect(formatResetWait(reset(null), NOW, "en")).toBe("No reset time");
+    expect(formatResetWait(reset(null, "tomorrow"), NOW, "en")).toBe("tomorrow");
+    expect(formatResetWait(reset(NOW + 3 * HOUR, "tomorrow"), NOW, "en")).toBe("3h");
+    expect(formatResetsIn(reset(NOW + 3 * HOUR, "tomorrow"), NOW, "en")).toBe("resets in 3h");
+    expect(formatResetsIn(reset(null, "tomorrow"), NOW, "en")).toBe("tomorrow");
+    expect(formatResetsIn(reset(null), NOW, "en")).toBeNull();
   });
 
   it("Should date a reset, and show provider text only when no time exists (UT-059)", () => {
@@ -276,6 +280,31 @@ describe("reset axis", () => {
       }
     }
   );
+
+  it.each([
+    { name: "before", offset: -30_000 },
+    { name: "at", offset: 0 },
+    { name: "just after", offset: 30_000 },
+    { name: "at the limit of the clock drift after", offset: 2 * MINUTE },
+  ])("Should end the window in use at a reset $name one full length from now", ({ offset }) => {
+    const axis = buildResetAxis("session", 0, NOW);
+    const resetsAt = NOW + 5 * HOUR + offset;
+    const windows = resetWindowsOnAxis(axis, { resetsAt, durationMs: 5 * HOUR }, NOW);
+    expect(windows.filter(window => window.phase === "current")).toEqual([
+      { start: resetsAt - 5 * HOUR, end: resetsAt, phase: "current" },
+    ]);
+    expect(windows.map(window => window.phase)).toEqual(["past", "current", "next"]);
+  });
+
+  it("Should keep an imminent reset, and not take a later one for clock drift", () => {
+    const axis = buildResetAxis("session", 0, NOW);
+    const current = (resetsAt: number) =>
+      resetWindowsOnAxis(axis, { resetsAt, durationMs: 5 * HOUR }, NOW).find(
+        window => window.phase === "current"
+      );
+    expect(current(NOW + 30_000)).toMatchObject({ end: NOW + 30_000 });
+    expect(current(NOW + 5 * HOUR + 10 * MINUTE)).toMatchObject({ end: NOW + 10 * MINUTE });
+  });
 
   it("Should show only next windows of a short period on a later page", () => {
     const axis = buildResetAxis("session", 1, NOW);
@@ -1012,7 +1041,9 @@ describe("menu bar count (UT-025)", () => {
     expect(selectTrayReading(pooled, "acc_june")).toMatchObject({ limit: { id: "session" } });
     expect(selectTrayReading(pooled, "acc_gone")).toBeNull();
     // An account always opens, so its pin leaves from there and not from the options menu.
-    expect(unreadablePinId(pooled.rows, "acc_omar")).toBeNull();
+    expect(unreachablePinId(pooled.rows, "acc_omar")).toBeNull();
+    expect(unreachablePinId(pooled.rows, "acc_gone")).toBe("acc_gone");
+    expect(unreachablePinId(pooled.rows, null)).toBeNull();
   });
 });
 
