@@ -19,6 +19,8 @@ import {
   archiveStoppedUndoPlan,
 } from "../lib/session-archive-stopped";
 import { runSessionBatch } from "../lib/session-batch";
+import { patchCatalogRows } from "../lib/session-catalog-patch";
+import { cancelCatalogReads } from "../lib/session-query-invalidation";
 
 const ARCHIVE_STOPPED_KEY = [...sessionKeys.all, "archive-stopped"] as const;
 
@@ -104,7 +106,15 @@ export function useArchiveStopped(profile: string, computerId?: ComputerId): Arc
       isRemoteComputerId(run.computerId)
         ? archiveStoppedSessions(run.profile, run.scope, undefined, run.computerId)
         : archiveStoppedSessions(run.profile, run.scope),
-    onSuccess: (report, run) => {
+    onSuccess: async (report, run) => {
+      const archived = new Set(report.archived.flatMap(thread => thread.session_ids));
+      await cancelCatalogReads(queryClient, undefined, run.computerId);
+      const at = new Date().toISOString();
+      patchCatalogRows(queryClient, run.computerId, row =>
+        archived.has(row.id)
+          ? { ...row, archived_at: at, later: undefined, returned_from_later_at: undefined }
+          : row
+      );
       refreshLists();
       const outcome = archiveStoppedOutcome(report, locale);
       const action = {

@@ -50,11 +50,14 @@ import {
   COMPUTERS_PRO,
   LOCAL_COMPUTER,
 } from "@/systems/computers/mocks/remote-computers-fixtures";
+import { DEFAULT_COMPUTERS_LIST } from "@/systems/computers/mocks/handlers";
 import {
   availableComputersOptions,
+  computerRegistryKeys,
   isComputersCloudUnreachableError,
   migrationNoticesOptions,
 } from "@/systems/computers";
+import { useComputerScopeChanges } from "@/systems/computers/hooks/use-computer-scope-changes";
 import { useLocalRemoteControls } from "@/systems/computers/hooks/use-local-remote-controls";
 import { createDeferred } from "@/test/event-recorder";
 import { ComputersSettingsPage } from "../-computers-settings-page";
@@ -458,6 +461,122 @@ describe("Settings Computers availability", () => {
 });
 
 describe("Settings Computers remote access", () => {
+  // Invariant: a request replaces every permission of a device, so two quick switches both stay.
+  it("keeps the first permission switch when the second one starts before a new read", async () => {
+    const device = {
+      id: "dev-phone",
+      name: "Phone",
+      kind: "mobile",
+      admin: false,
+      scopes: ["files:read"],
+    };
+    const saves: { scopes: string[]; answer: () => void }[] = [];
+    let reads = 0;
+    const fetch = vi.fn(async (request: Request) => {
+      const path = new URL(request.url).pathname;
+      if (path === "/api/remote") return Response.json({ enabled: true, computer_id: "cmp_local" });
+      if (path === "/api/remote/devices") {
+        reads += 1;
+        // Only the first read answers, so each later value comes from the switches.
+        return reads > 1
+          ? new Promise<Response>(() => undefined)
+          : Response.json({ devices: [device] });
+      }
+      if (path === "/api/remote/devices/dev-phone") {
+        const { scopes } = (await request.json()) as { scopes: string[] };
+        return new Promise<Response>(resolve => {
+          saves.push({ scopes, answer: () => resolve(Response.json({ ...device, scopes })) });
+        });
+      }
+      throw new Error("offline in this suite");
+    });
+    vi.stubGlobal("fetch", fetch);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result, unmount } = renderHook(
+      () =>
+        useLocalRemoteControls({ signedIn: true, streamsAllowed: false, currentDeviceId: null }),
+      {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      }
+    );
+    const shown = () => [...(result.current.localDevices[0]?.scopesOnLocal ?? [])].sort();
+
+    try {
+      await waitFor(() => expect(shown()).toEqual(["files:read"]));
+      act(() => {
+        result.current.handleToggleLocalDeviceScope(device.id, "sessions:operate", true);
+        result.current.handleToggleLocalDeviceScope(device.id, "terminal:operate", true);
+      });
+      // Both switches move at once, and the requests go one after the other.
+      const both = ["files:read", "sessions:operate", "terminal:operate"];
+      await waitFor(() => expect(shown()).toEqual(both));
+      await waitFor(() => expect(saves).toHaveLength(1));
+      expect([...saves[0]!.scopes].sort()).toEqual(["files:read", "sessions:operate"]);
+      await act(async () => saves[0]!.answer());
+      await waitFor(() => expect(saves).toHaveLength(2));
+      expect([...saves[1]!.scopes].sort()).toEqual(both);
+      await act(async () => saves[1]!.answer());
+      await waitFor(() => expect(client.isMutating()).toBe(0));
+      expect(shown()).toEqual(both);
+    } finally {
+      unmount();
+      client.clear();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  // Invariant: a queued switch saves for the device of the click, or the switch would show a change
+  // that no request made.
+  it("saves a queued computer permission after the account loses this device", async () => {
+    const saves: { path: string; body: unknown; answer: () => void }[] = [];
+    const fetch = vi.fn(async (request: Request) => {
+      const { pathname: path } = new URL(request.url);
+      const body: unknown = await request.json();
+      return new Promise<Response>(resolve => {
+        saves.push({ path, body, answer: () => resolve(Response.json({ id: "dev-web" })) });
+      });
+    });
+    vi.stubGlobal("fetch", fetch);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result, rerender, unmount } = renderHook(
+      ({ deviceId }: { deviceId: string | null }) => useComputerScopeChanges(deviceId),
+      {
+        initialProps: { deviceId: "dev-web" as string | null },
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      }
+    );
+    const computer = { id: "cmp-studio", name: "Studio", next: true, scopes: [] };
+    client.setQueryData(computerRegistryKeys.list(), {
+      ...DEFAULT_COMPUTERS_LIST,
+      computers: [{ ...DEFAULT_COMPUTERS_LIST.computers[0]!, id: computer.id, scopes: [] }],
+    });
+
+    try {
+      act(() => {
+        result.current.changeScope({ ...computer, scope: "sessions:operate" });
+        result.current.changeScope({ ...computer, scope: "terminal:operate" });
+      });
+      await waitFor(() => expect(saves).toHaveLength(1));
+      rerender({ deviceId: null });
+      await act(async () => saves[0]!.answer());
+      await waitFor(() => expect(saves).toHaveLength(2));
+      expect(saves[1]).toMatchObject({
+        path: "/api/account/devices/dev-web",
+        // The second save keeps the permission that the first one added.
+        body: { scopes: { "cmp-studio": ["sessions:operate", "terminal:operate"] } },
+      });
+      await act(async () => saves[1]!.answer());
+    } finally {
+      unmount();
+      client.clear();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("waits for status and does not start the fallback after Settings closes", async () => {
     const status = createDeferred<Response>();
     const patch = createDeferred<Response>();

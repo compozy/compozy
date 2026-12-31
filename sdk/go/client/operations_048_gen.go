@@ -6,8 +6,112 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 )
+
+// SearchSessions Search sessions by title and by the text of their messages
+func (c *Client) SearchSessions(ctx context.Context, params SearchSessionsParams) (*SessionSearchResponse, error) {
+	path := "/api/sessions/search"
+	query := url.Values{}
+	query.Set("q", params.Q)
+	if params.Limit != nil {
+		query.Set("limit", strconv.Itoa(*params.Limit))
+	}
+	if params.Archive != nil {
+		query.Set("archive", *params.Archive)
+	}
+	if params.Later != nil {
+		query.Set("later", *params.Later)
+	}
+	if params.Badge != nil {
+		query.Set("badge", *params.Badge)
+	}
+	if params.WorkspaceID != nil {
+		query.Set("workspace_id", *params.WorkspaceID)
+	}
+	if params.AllWorkspaces != nil {
+		query.Set("all_workspaces", strconv.FormatBool(*params.AllWorkspaces))
+	}
+	if params.WorkspaceIds != nil {
+		for _, value := range *params.WorkspaceIds {
+			query.Add("workspace_ids", value)
+		}
+	}
+	if params.WorkspaceMatch != nil {
+		query.Set("workspace_match", *params.WorkspaceMatch)
+	}
+	if params.Agent != nil {
+		query.Set("agent", *params.Agent)
+	}
+	if params.IncludeCapabilities != nil {
+		query.Set("include_capabilities", strconv.FormatBool(*params.IncludeCapabilities))
+	}
+	if params.Kind != nil {
+		for _, value := range *params.Kind {
+			query.Add("kind", value)
+		}
+	}
+	if params.KindMatch != nil {
+		query.Set("kind_match", *params.KindMatch)
+	}
+	if params.Agents != nil {
+		for _, value := range *params.Agents {
+			query.Add("agents", value)
+		}
+	}
+	if params.AgentsMatch != nil {
+		query.Set("agents_match", *params.AgentsMatch)
+	}
+	if params.Model != nil {
+		for _, value := range *params.Model {
+			query.Add("model", value)
+		}
+	}
+	if params.ModelMatch != nil {
+		query.Set("model_match", *params.ModelMatch)
+	}
+	if params.Label != nil {
+		for _, value := range *params.Label {
+			query.Add("label", value)
+		}
+	}
+	if params.ExcludeLabel != nil {
+		for _, value := range *params.ExcludeLabel {
+			query.Add("exclude_label", value)
+		}
+	}
+	if params.Unlabeled != nil {
+		query.Set("unlabeled", strconv.FormatBool(*params.Unlabeled))
+	}
+	if params.WithoutLabelGroup != nil {
+		for _, value := range *params.WithoutLabelGroup {
+			query.Add("without_label_group", value)
+		}
+	}
+	if params.LabelCatalogRevision != nil {
+		query.Set("label_catalog_revision", *params.LabelCatalogRevision)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SessionSearchResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// SearchToolsParams carries the path, query, and header parameters.
+type SearchToolsParams struct {
+	Profile *string `url:"profile"`
+}
 
 // SearchTools Search operator-visible registry tools (default 20, maximum 100 per page)
 func (c *Client) SearchTools(ctx context.Context, params SearchToolsParams, body ToolSearchRequest) (*ToolsResponse, error) {
@@ -342,101 +446,4 @@ func (c *Client) StartComputerMove(ctx context.Context, body StartComputerMoveRe
 		return nil, err
 	}
 	return &out, nil
-}
-
-// StartComputerUpdateParams carries the path, query, and header parameters.
-type StartComputerUpdateParams struct {
-	ID string `url:"id"`
-}
-
-// StartComputerUpdate Start an SSH computer update
-func (c *Client) StartComputerUpdate(ctx context.Context, params StartComputerUpdateParams) (*ComputerUpdateStarted, error) {
-	path := "/api/computers/{id}/update"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	var out ComputerUpdateStarted
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// StateCaseOutcomeParams carries the path, query, and header parameters.
-type StateCaseOutcomeParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
-}
-
-// StateCaseOutcome State how a case ended
-func (c *Client) StateCaseOutcome(ctx context.Context, params StateCaseOutcomeParams, body CaseOutcomeRequest) (*CaseStatedResult, error) {
-	path := "/api/cases/{id}/outcome"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out CaseStatedResult
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// SteerSessionPromptParams carries the path, query, and header parameters.
-type SteerSessionPromptParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Profile     *string `url:"profile"`
-}
-
-// SteerSessionPrompt Stage steering input for the active session turn
-func (c *Client) SteerSessionPrompt(ctx context.Context, params SteerSessionPromptParams, body SteerPromptRequest) (*SendPromptResultResponse, error) {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/steer"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SendPromptResultResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// StopSessionParams carries the path, query, and header parameters.
-type StopSessionParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Profile     *string `url:"profile"`
-}
-
-// StopSession Stop a session without deleting persisted history
-func (c *Client) StopSession(ctx context.Context, params StopSessionParams, body StopSessionRequest) (*SessionStopPayload, error) {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/stop"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionStopPayload
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// StopSessionHistoryCleanupParams carries the path, query, and header parameters.
-type StopSessionHistoryCleanupParams struct {
-	Profile *string `url:"profile"`
 }

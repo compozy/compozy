@@ -1451,6 +1451,8 @@ func TestProviderProxyOutput(t *testing.T) {
 			providerproxy.ReasonOperatorOnly,
 			providerproxy.StateUpdateRequired,
 			providerproxy.ReasonProviderUnsupported,
+			providerproxy.ReasonAccountNotFound,
+			providerproxy.ReasonAccountRecheckIneligible,
 		} {
 			t.Run("Should render "+state+" action in "+locale, func(t *testing.T) {
 				t.Setenv("COMPOZY_LANG", locale)
@@ -1663,6 +1665,41 @@ func TestProviderProxyAgyNotesAndWarnings(t *testing.T) {
 			)
 			if !strings.Contains(noModelsOutput, tc.wantNoModels) {
 				t.Fatalf("status output missing no-models warning:\n%s", noModelsOutput)
+			}
+		})
+	}
+}
+
+func TestProviderProxyRecheckOutput(t *testing.T) {
+	for _, tc := range []struct {
+		locale           string
+		wantRecheckLine  string
+		wantDisabledNote string
+	}{
+		{
+			locale:           "en",
+			wantRecheckLine:  "Account acc_7f3a91 is available again.\n",
+			wantDisabledNote: "Automatic account rechecks are off because this CLIProxyAPI version has no verify endpoint.",
+		},
+		{
+			locale:           cliPortuguese,
+			wantRecheckLine:  "A conta acc_7f3a91 está disponível novamente.\n",
+			wantDisabledNote: "As reverificações automáticas de contas estão desativadas porque esta versão do CLIProxyAPI não tem o endpoint de verificação.",
+		},
+	} {
+		t.Run("Should render manual recheck and endpoint-unavailable note in "+tc.locale, func(t *testing.T) {
+			t.Setenv("COMPOZY_LANG", tc.locale)
+			if got := renderProxyRecheck("acc_7f3a91"); got != tc.wantRecheckLine {
+				t.Fatalf("renderProxyRecheck() = %q, want %q", got, tc.wantRecheckLine)
+			}
+			v := newProxyStatusFixture()
+			v.Recheck = providerproxy.RecheckStatus{
+				Enabled:   true,
+				Available: false,
+				Reason:    providerproxy.RecheckReasonEndpointUnavailable,
+			}
+			if got := renderProxy("status", v); !strings.Contains(got, tc.wantDisabledNote) {
+				t.Fatalf("status output missing disabled reason note:\n%s", got)
 			}
 		})
 	}

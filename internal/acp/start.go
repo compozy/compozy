@@ -125,7 +125,9 @@ func (d *Driver) startSessionAttempt(ctx context.Context, normalized StartOpts) 
 	}
 	stageStartedAt := time.Now()
 	err = d.applyProviderRoute(ctx, process, normalized)
-	startTraceFrom(ctx).stage("provider_route", stageOutcome(err, normalized.ProviderRoute == nil), stageStartedAt)
+	startTraceFrom(
+		ctx,
+	).stage("provider_route", stageOutcome(err, normalized.ProviderRouteValue() == nil), stageStartedAt)
 	if err != nil {
 		return process, err
 	}

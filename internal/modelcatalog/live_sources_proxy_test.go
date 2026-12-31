@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -30,16 +31,28 @@ func (s stubCatalogRouteSource) Route(_ context.Context, _ string) (acp.Provider
 }
 
 type stubProfileProviderConfigs struct {
+	mu        sync.RWMutex
 	overrides map[string]compozyconfig.ProviderConfig
 	errs      map[string]error
 }
 
-func (s stubProfileProviderConfigs) ResolveProviderConfig(
+func (s *stubProfileProviderConfigs) setOverride(profileID string, cfg compozyconfig.ProviderConfig) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.overrides == nil {
+		s.overrides = map[string]compozyconfig.ProviderConfig{}
+	}
+	s.overrides[profileID] = cfg
+}
+
+func (s *stubProfileProviderConfigs) ResolveProviderConfig(
 	_ context.Context,
 	_ string,
 	profileID string,
 	base compozyconfig.ProviderConfig,
 ) (compozyconfig.ProviderConfig, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	if err, ok := s.errs[profileID]; ok {
 		return compozyconfig.ProviderConfig{}, err
 	}
@@ -231,12 +244,12 @@ func TestLiveProviderSourceProviderProxyRouting(t *testing.T) {
 			liveRoute acp.ProviderRoute
 		}{
 			{
-				name:      "routed to direct",
+				name:      "Should abort when route toggles from routed to direct",
 				plannedID: "proxy-route-1",
 				liveRoute: nil,
 			},
 			{
-				name:      "direct to routed",
+				name:      "Should abort when route toggles from direct to routed",
 				plannedID: "",
 				liveRoute: acp.NewProviderRoute(
 					"proxy-route-1",
@@ -247,50 +260,48 @@ func TestLiveProviderSourceProviderProxyRouting(t *testing.T) {
 				),
 			},
 		} {
-			binDir := writeCatalogBinaryFixture(t, "codex")
-			homePaths, err := compozyconfig.ResolveHomePathsFrom(t.TempDir())
-			if err != nil {
-				t.Fatalf("ResolveHomePathsFrom() error = %v", err)
-			}
-			acpProbe := &recordingACPModelProbe{}
-			codexProbe := &failingCodexModelProbe{}
-			source, err := NewLiveProviderSource("codex", codexProvider, &LiveProviderSourcesConfig{
-				HomePaths:  homePaths,
-				BaseEnv:    []string{"PATH=" + binDir, "HOME=" + t.TempDir()},
-				ACPProbe:   acpProbe,
-				CodexProbe: codexProbe,
-				ProviderRouteSource: stubCatalogRouteSource{
-					route:    tc.liveRoute,
-					activeID: tc.plannedID,
-				},
-				WorkingDir: t.TempDir(),
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				binDir := writeCatalogBinaryFixture(t, "codex")
+				homePaths, err := compozyconfig.ResolveHomePathsFrom(t.TempDir())
+				if err != nil {
+					t.Fatalf("ResolveHomePathsFrom() error = %v", err)
+				}
+				acpProbe := &recordingACPModelProbe{}
+				codexProbe := &failingCodexModelProbe{}
+				source, err := NewLiveProviderSource("codex", codexProvider, &LiveProviderSourcesConfig{
+					HomePaths:  homePaths,
+					BaseEnv:    []string{"PATH=" + binDir, "HOME=" + t.TempDir()},
+					ACPProbe:   acpProbe,
+					CodexProbe: codexProbe,
+					ProviderRouteSource: stubCatalogRouteSource{
+						route:    tc.liveRoute,
+						activeID: tc.plannedID,
+					},
+					WorkingDir: t.TempDir(),
+				})
+				if err != nil {
+					t.Fatalf("NewLiveProviderSource() error = %v", err)
+				}
+				plannedFP, err := source.CatalogExecutionFingerprint()
+				if err != nil {
+					t.Fatalf("CatalogExecutionFingerprint() error = %v", err)
+				}
+				_, err = source.ListModels(t.Context(), ListOptions{
+					ProviderID: "codex",
+					Now:        time.Now(),
+					ExecutionContext: CatalogExecutionContext{
+						Scope:              ExecutionScopeGlobal,
+						CommandFingerprint: plannedFP,
+					},
+				})
+				if err == nil || !strings.Contains(err.Error(), "provider route changed") {
+					t.Fatalf("ListModels() error = %v, want route changed rejection", err)
+				}
+				if acpProbe.called != 0 || codexProbe.called != 0 {
+					t.Fatalf("probes ran after route toggle: acp=%d codex=%d", acpProbe.called, codexProbe.called)
+				}
 			})
-			if err != nil {
-				t.Fatalf("%s: NewLiveProviderSource() error = %v", tc.name, err)
-			}
-			plannedFP, err := source.CatalogExecutionFingerprint()
-			if err != nil {
-				t.Fatalf("%s: CatalogExecutionFingerprint() error = %v", tc.name, err)
-			}
-			_, err = source.ListModels(t.Context(), ListOptions{
-				ProviderID: "codex",
-				Now:        time.Now(),
-				ExecutionContext: CatalogExecutionContext{
-					Scope:              ExecutionScopeGlobal,
-					CommandFingerprint: plannedFP,
-				},
-			})
-			if err == nil || !strings.Contains(err.Error(), "provider route changed") {
-				t.Fatalf("%s: ListModels() error = %v, want route changed rejection", tc.name, err)
-			}
-			if acpProbe.called != 0 || codexProbe.called != 0 {
-				t.Fatalf(
-					"%s: probes ran after route toggle: acp=%d codex=%d",
-					tc.name,
-					acpProbe.called,
-					codexProbe.called,
-				)
-			}
 		}
 	})
 
@@ -319,7 +330,7 @@ func TestLiveProviderSourceProviderProxyRouting(t *testing.T) {
 				activeID:   "proxy-route-1",
 				routeCalls: &routeCalls,
 			},
-			ProfileProviders: stubProfileProviderConfigs{
+			ProfileProviders: &stubProfileProviderConfigs{
 				overrides: map[string]compozyconfig.ProviderConfig{
 					"profile-bound": boundOverride,
 				},
@@ -390,7 +401,7 @@ func TestLiveProviderSourceProviderProxyRouting(t *testing.T) {
 					activeID:   "proxy-route-1",
 					routeCalls: &routeCalls,
 				},
-				ProfileProviders: stubProfileProviderConfigs{
+				ProfileProviders: &stubProfileProviderConfigs{
 					errs: map[string]error{"profile-archived": wantErr},
 				},
 				WorkingDir: t.TempDir(),
@@ -427,4 +438,191 @@ func TestLiveProviderSourceProviderProxyRouting(t *testing.T) {
 			}
 		},
 	)
+}
+
+func TestLiveProviderSourceProfileRefreshFingerprint(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should discover OpenCode with profile command override and abort on mid-refresh change", func(t *testing.T) {
+		t.Parallel()
+		homePaths, err := compozyconfig.ResolveHomePathsFrom(t.TempDir())
+		if err != nil {
+			t.Fatalf("ResolveHomePathsFrom() error = %v", err)
+		}
+		executor := &fakeDiscoveryExecutor{}
+		executor.handle = func(req DiscoveryCommandRequest) (DiscoveryCommandResult, error) {
+			if slices.Equal(req.Args, []string{"--version"}) {
+				return DiscoveryCommandResult{Stdout: "opencode v1.18.33\n"}, nil
+			}
+			return DiscoveryCommandResult{Stdout: "anthropic/claude-sonnet-4-6\n"}, nil
+		}
+		baseProvider := compozyconfig.BuiltinProviders()["opencode"]
+		profileProvider := compozyconfig.CloneProviderConfig(baseProvider)
+		profileProvider.Command = "OPENCODE_CONFIG=/profile/opencode.json opencode acp"
+		profileProvider.CommandIsBuiltin = false
+		profiles := &stubProfileProviderConfigs{
+			overrides: map[string]compozyconfig.ProviderConfig{
+				"profile-opencode": profileProvider,
+			},
+		}
+		source, err := NewLiveProviderSource("opencode", baseProvider, &LiveProviderSourcesConfig{
+			HomePaths:        homePaths,
+			BaseEnv:          openCodeFixtureEnv(t),
+			CommandExecutor:  executor,
+			ProfileProviders: profiles,
+			WorkingDir:       t.TempDir(),
+		})
+		if err != nil {
+			t.Fatalf("NewLiveProviderSource() error = %v", err)
+		}
+		plannedFP, err := source.CatalogExecutionFingerprintForProfile(t.Context(), "profile-opencode")
+		if err != nil {
+			t.Fatalf("CatalogExecutionFingerprintForProfile() error = %v", err)
+		}
+		baseFP, err := source.CatalogExecutionFingerprint()
+		if err != nil {
+			t.Fatalf("CatalogExecutionFingerprint() error = %v", err)
+		}
+		if plannedFP == baseFP {
+			t.Fatalf("profile OpenCode fingerprint collided with base fingerprint: %q", plannedFP)
+		}
+		rows, err := source.ListModels(t.Context(), ListOptions{
+			ProviderID: "opencode",
+			Now:        time.Now(),
+			ExecutionContext: CatalogExecutionContext{
+				Scope:              ExecutionScopeProfile,
+				ProfileID:          "profile-opencode",
+				CommandFingerprint: plannedFP,
+			},
+		})
+		if err != nil {
+			t.Fatalf("ListModels(profile-opencode) error = %v", err)
+		}
+		if got := rowModelIDs(rows); !slices.Equal(got, []string{"anthropic/claude-sonnet-4-6"}) {
+			t.Fatalf("rowModelIDs() = %#v, want [anthropic/claude-sonnet-4-6]", got)
+		}
+		reqs := executor.allRequests(t)
+		if len(reqs) != 2 || envValue(reqs[0].Env, "OPENCODE_CONFIG") != "/profile/opencode.json" {
+			t.Fatalf("requests = %#v, want 2 calls with profile OPENCODE_CONFIG", reqs)
+		}
+
+		changedProvider := compozyconfig.CloneProviderConfig(profileProvider)
+		changedProvider.Command = "OPENCODE_CONFIG=/profile/other.json opencode acp"
+		profiles.setOverride("profile-opencode", changedProvider)
+		_, err = source.ListModels(t.Context(), ListOptions{
+			ProviderID: "opencode",
+			Now:        time.Now(),
+			ExecutionContext: CatalogExecutionContext{
+				Scope:              ExecutionScopeProfile,
+				ProfileID:          "profile-opencode",
+				CommandFingerprint: plannedFP,
+			},
+		})
+		if err == nil || !strings.Contains(err.Error(), "OpenCode discovery invocation changed during refresh") {
+			t.Fatalf("ListModels(changed OpenCode) error = %v, want invocation changed rejection", err)
+		}
+		if len(executor.allRequests(t)) != 2 {
+			t.Fatalf("executor ran after OpenCode profile change: len=%d, want 2", len(executor.allRequests(t)))
+		}
+	})
+
+	t.Run("Should abort HTTP discovery when profile endpoint changes mid-refresh", func(t *testing.T) {
+		t.Parallel()
+		var serverACalls, serverBCalls atomic.Int32
+		serverA := liveJSONServer(t, func(*http.Request) string {
+			serverACalls.Add(1)
+			return `{"data":[{"id":"gpt-5.4","name":"GPT-5.4"}]}`
+		})
+		serverB := liveJSONServer(t, func(*http.Request) string {
+			serverBCalls.Add(1)
+			return `{"data":[{"id":"gpt-5.4-mini","name":"GPT-5.4 Mini"}]}`
+		})
+		overrideA := boundSecretProvider("OPENAI_API_KEY", "env:OPENAI_API_KEY")
+		overrideA.Models.Discovery.Endpoint = serverA.URL
+		overrideB := boundSecretProvider("OPENAI_API_KEY", "env:OPENAI_API_KEY")
+		overrideB.Models.Discovery.Endpoint = serverB.URL
+		profiles := &stubProfileProviderConfigs{
+			overrides: map[string]compozyconfig.ProviderConfig{"profile-http": overrideA},
+		}
+		source, err := NewLiveProviderSource(
+			"codex",
+			compozyconfig.BuiltinProviders()["codex"],
+			&LiveProviderSourcesConfig{
+				BaseEnv:          []string{"PATH=/bin"},
+				SecretResolver:   mapSecretResolver{"env:OPENAI_API_KEY": "sk-profile-http"},
+				CredentialSlots:  profileSlotResolver{"profile-http": "env:OPENAI_API_KEY"},
+				ProfileProviders: profiles,
+				WorkingDir:       t.TempDir(),
+			},
+		)
+		if err != nil {
+			t.Fatalf("NewLiveProviderSource() error = %v", err)
+		}
+		plannedFP, err := source.CatalogExecutionFingerprintForProfile(t.Context(), "profile-http")
+		if err != nil {
+			t.Fatalf("CatalogExecutionFingerprintForProfile() error = %v", err)
+		}
+		profiles.setOverride("profile-http", overrideB)
+		_, err = source.ListModels(t.Context(), ListOptions{
+			ProviderID: "codex",
+			Now:        time.Now(),
+			ExecutionContext: CatalogExecutionContext{
+				Scope:              ExecutionScopeProfile,
+				ProfileID:          "profile-http",
+				CommandFingerprint: plannedFP,
+			},
+		})
+		if err == nil || !strings.Contains(err.Error(), "discovery configuration changed during refresh") {
+			t.Fatalf("ListModels(changed HTTP endpoint) error = %v, want configuration changed rejection", err)
+		}
+		if serverACalls.Load() != 0 || serverBCalls.Load() != 0 {
+			t.Fatalf(
+				"HTTP probes ran after profile change: serverA=%d serverB=%d",
+				serverACalls.Load(),
+				serverBCalls.Load(),
+			)
+		}
+	})
+
+	t.Run("Should abort custom command discovery when profile command changes mid-refresh", func(t *testing.T) {
+		t.Parallel()
+		executor := &fakeDiscoveryExecutor{}
+		baseProvider := compozyconfig.BuiltinProviders()["opencode"]
+		overrideA := compozyconfig.CloneProviderConfig(baseProvider)
+		overrideA.Models.Discovery.Command = "custom-models --profile a"
+		overrideB := compozyconfig.CloneProviderConfig(baseProvider)
+		overrideB.Models.Discovery.Command = "custom-models --profile b"
+		profiles := &stubProfileProviderConfigs{
+			overrides: map[string]compozyconfig.ProviderConfig{"profile-cmd": overrideA},
+		}
+		source, err := NewLiveProviderSource("opencode", baseProvider, &LiveProviderSourcesConfig{
+			BaseEnv:          []string{"PATH=/bin"},
+			CommandExecutor:  executor,
+			ProfileProviders: profiles,
+			WorkingDir:       t.TempDir(),
+		})
+		if err != nil {
+			t.Fatalf("NewLiveProviderSource() error = %v", err)
+		}
+		plannedFP, err := source.CatalogExecutionFingerprintForProfile(t.Context(), "profile-cmd")
+		if err != nil {
+			t.Fatalf("CatalogExecutionFingerprintForProfile() error = %v", err)
+		}
+		profiles.setOverride("profile-cmd", overrideB)
+		_, err = source.ListModels(t.Context(), ListOptions{
+			ProviderID: "opencode",
+			Now:        time.Now(),
+			ExecutionContext: CatalogExecutionContext{
+				Scope:              ExecutionScopeProfile,
+				ProfileID:          "profile-cmd",
+				CommandFingerprint: plannedFP,
+			},
+		})
+		if err == nil || !strings.Contains(err.Error(), "discovery configuration changed during refresh") {
+			t.Fatalf("ListModels(changed custom command) error = %v, want configuration changed rejection", err)
+		}
+		if len(executor.allRequests(t)) != 0 {
+			t.Fatalf("custom command ran after profile change: len=%d, want 0", len(executor.allRequests(t)))
+		}
+	})
 }

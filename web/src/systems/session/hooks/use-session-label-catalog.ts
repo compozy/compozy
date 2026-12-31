@@ -15,7 +15,7 @@ import { invalidateWorkspaceSessionCatalog } from "../lib/session-query-invalida
 import { sessionKeys } from "../lib/query-keys";
 import {
   invalidateSessionLabelCatalog,
-  invalidateSessionRootLabels,
+  settleSessionRootLabels,
   isRemoteLabelCatalogKey,
   isRemoteLabelCatalogPaused,
   sessionArchivedLabelsOptions,
@@ -232,7 +232,7 @@ export function useSessionRootLabelsMutation() {
     ): Promise<SessionRootLabelsResponse> =>
       whilePending(async () => {
         const result = await patchSessionRootLabels(scope, body, computerId);
-        await invalidateSessionRootLabels(queryClient, scope, computerId);
+        await settleSessionRootLabels(queryClient, scope, computerId, result);
         return result;
       }),
     [whilePending, queryClient]
@@ -341,7 +341,7 @@ export function useSessionRootLabelsMutation() {
             },
             input.computerId
           );
-          await invalidateSessionRootLabels(queryClient, input.scope, input.computerId);
+          await settleSessionRootLabels(queryClient, input.scope, input.computerId, applied);
           return {
             createdLabel,
             newCatalogRevision: created.revision,

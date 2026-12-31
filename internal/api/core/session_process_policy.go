@@ -29,13 +29,13 @@ func (h *BaseHandlers) prepareProcessPolicy(c *gin.Context, policy contract.Sess
 		})
 		return false
 	}
-	ctx := c.Request.Context()
+	timeout := sessionChangeTimeout
 	if policy != contract.SessionProcessesTerminate {
 		// Keep remains available if capture times out; retained discovery may use an incomplete pre-stop snapshot.
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, sessionprocess.CaptureTimeout)
-		defer cancel()
+		timeout = sessionprocess.CaptureTimeout
 	}
+	ctx, cancel := acceptedChangeContext(c, timeout)
+	defer cancel()
 	snapshot, err := h.SessionProcesses.Refresh(ctx)
 	if policy != contract.SessionProcessesTerminate {
 		if err != nil && h.Logger != nil {

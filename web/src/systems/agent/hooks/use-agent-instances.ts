@@ -4,7 +4,7 @@ import { useAgentWindowScope } from "./use-agent-window-scope";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { invalidateSessionAttention } from "@/systems/session";
+import { settleInstanceSeen } from "@/systems/session";
 import { caseKeys } from "@/systems/cases";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { notifyUser } from "@/lib/user-feedback";
@@ -77,20 +77,21 @@ export function applyAgentInstanceUpdate(
 
 /**
  * An instance changed: a pick, an auto pick or a finished check-in. Its reports and check-ins are
- * reread where something shows them, so a transcript report shows its live pick state.
+ * reread where something shows them, so a transcript report shows its live pick state. The answer
+ * waits for the reports alone, because their rows offer the actions.
  */
 export function invalidateAgentInstanceReads(
   queryClient: QueryClient,
   id: string,
   computerId?: ComputerId
-) {
-  void queryClient.invalidateQueries({
-    queryKey: agentKeys.forComputer(computerId).instanceReports(id),
-  });
+): Promise<void> {
   void queryClient.invalidateQueries({
     queryKey: agentKeys.forComputer(computerId).instanceCheckIns(id),
   });
   void queryClient.invalidateQueries({ queryKey: caseKeys.quiet() });
+  return queryClient.invalidateQueries({
+    queryKey: agentKeys.forComputer(computerId).instanceReports(id),
+  });
 }
 
 export function invalidateAgentInstances(queryClient: QueryClient, computerId?: ComputerId) {
@@ -328,21 +329,22 @@ export function useAgentInstanceActions(computerId?: ComputerId) {
   const locale = useLocale();
 
   const { destination } = useProfilePerProfileScope();
+  const queryClient = useQueryClient();
+  /** The open views show the answer at once, before the lists reread. */
+  const shown = async (answer: Promise<AgentInstanceWirePayload>) => {
+    const next = await answer;
+    applyAgentInstanceUpdate(queryClient, next, computerId);
+    return next;
+  };
   const pause = useInstanceMutation(
     (instance: AgentInstanceRef) =>
-      computerId ? pauseAgentInstance(instance, computerId) : pauseAgentInstance(instance),
+      shown(computerId ? pauseAgentInstance(instance, computerId) : pauseAgentInstance(instance)),
     m.agent_failed_to_pause_this_agent_9({}, { locale }),
     computerId
   );
-  const queryClient = useQueryClient();
   const resume = useInstanceMutation(
-    async (instance: AgentInstanceRef) => {
-      const resumed = await (computerId
-        ? resumeAgentInstance(instance, computerId)
-        : resumeAgentInstance(instance));
-      applyAgentInstanceUpdate(queryClient, resumed, computerId);
-      return resumed;
-    },
+    (instance: AgentInstanceRef) =>
+      shown(computerId ? resumeAgentInstance(instance, computerId) : resumeAgentInstance(instance)),
     m.agent_failed_to_resume_this_agent_9({}, { locale }),
     computerId
   );
@@ -466,8 +468,18 @@ export function useMarkAgentInstanceSeen(computerId?: ComputerId) {
       computerId ? markAgentInstanceSeen(instance, computerId) : markAgentInstanceSeen(instance),
     onError: error => notifyUser({ message: error.message, tone: "error" }),
     onSuccess: async (_, instance) => {
-      invalidateAgentInstanceReads(queryClient, instance.id, computerId);
-      await invalidateSessionAttention(queryClient, {
+      void invalidateAgentInstanceReads(queryClient, instance.id, computerId);
+      queryClient.setQueriesData<AgentInstancesRead>(
+        { queryKey: agentKeys.forComputer(computerId).instanceLists() },
+        current =>
+          current && {
+            ...current,
+            instances: current.instances.map(row =>
+              row.id === instance.id ? { ...row, attention_dismissible: false } : row
+            ),
+          }
+      );
+      await settleInstanceSeen(queryClient, {
         computerId,
         workspaceId: instance.workspace_id || "@user",
         sessionId: instance.main_session_id,

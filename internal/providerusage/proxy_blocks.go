@@ -45,12 +45,8 @@ func applyProxyBlocks(windows []Window, blocks []ProxyAccountBlock, now time.Tim
 			}
 			continue
 		}
-		slug := modelSlug(block.Model)
-		if slug == "" {
-			continue
-		}
 		for i := range windows {
-			if windowModelIdentity(windows[i]) == slug {
+			if windowMatchesModelBlock(windows[i], block.Model) {
 				overlays[i].add(block.RetryAt, now)
 			}
 		}
@@ -70,6 +66,14 @@ func applyProxyBlocks(windows []Window, blocks []ProxyAccountBlock, now time.Tim
 		}
 	}
 	return windows
+}
+
+func windowMatchesModelBlock(w Window, blockModel string) bool {
+	slug := modelSlug(blockModel)
+	if slug == "" {
+		return false
+	}
+	return windowModelIdentity(w) == slug
 }
 
 func windowModelIdentity(w Window) string {
@@ -193,7 +197,6 @@ func exhaustedModelReset(windows []Window, now time.Time) (*time.Time, bool) {
 
 type proxyReadResult struct {
 	snapshot     Snapshot
-	quotaBlocked bool
 	usageErr     *UsageError
 	rateLimitErr *UsageError
 }
@@ -215,10 +218,10 @@ func (c *ProxyCollector) readAgyAccountUsage(
 		}
 		summaryErr = usageErr
 	case resp.StatusCode == http.StatusTooManyRequests:
-		rateErr := classifyProxyStatusCode(resp.StatusCode, t.ProviderName)
+		rateErr := classifyProxyStatusCode(resp.StatusCode, resp.RetryAfter, t.ProviderName)
 		return proxyReadResult{usageErr: rateErr, rateLimitErr: rateErr}
 	case resp.StatusCode != http.StatusOK:
-		summaryErr = classifyProxyStatusCode(resp.StatusCode, t.ProviderName)
+		summaryErr = classifyProxyStatusCode(resp.StatusCode, resp.RetryAfter, t.ProviderName)
 	case len(resp.Body) > 0:
 		hasSummaryBody = true
 		var decodeErr error
@@ -251,7 +254,7 @@ func (c *ProxyCollector) readAgyAccountUsage(
 				modelsRateLimitErr = fallbackErr
 			}
 		case modelsResp.StatusCode != http.StatusOK:
-			fallbackErr = classifyProxyStatusCode(modelsResp.StatusCode, t.ProviderName)
+			fallbackErr = classifyProxyStatusCode(modelsResp.StatusCode, modelsResp.RetryAfter, t.ProviderName)
 			if modelsResp.StatusCode == http.StatusTooManyRequests {
 				modelsRateLimitErr = fallbackErr
 			}

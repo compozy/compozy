@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 
@@ -114,7 +113,7 @@ func prepareLaunchProviderRoute(
 		launchArgs: launchArgs,
 		env:        env,
 	}
-	launchRoute, ok := normalized.ProviderRoute.(LaunchProviderRoute)
+	launchRoute, ok := normalized.ProviderRouteValue().(LaunchProviderRoute)
 	if !ok {
 		return prepared, nil
 	}
@@ -259,7 +258,7 @@ func (d *Driver) newAgentProcess(
 		reviewerMode = strings.TrimSpace(normalized.ProviderConfig.ReviewerMode)
 		modeProvider = normalized.ProviderConfig.RuntimeProviderName(normalized.ProviderName)
 	}
-	modelFilterProvider := strings.TrimSpace(normalized.ModelFilterProvider)
+	modelFilterProvider := strings.TrimSpace(normalized.ModelFilterProviderValue())
 	if modelFilterProvider == "" {
 		modelFilterProvider = strings.TrimSpace(modeProvider)
 	}
@@ -274,8 +273,8 @@ func (d *Driver) newAgentProcess(
 		AgentName:                normalized.AgentName,
 		providerName:             normalized.ProviderName,
 		modelFilterProvider:      modelFilterProvider,
-		providerRouteActive:      normalized.ProviderRoute != nil,
-		modelOwners:              maps.Clone(normalized.ModelOwners),
+		providerRouteActive:      normalized.ProviderRouteValue() != nil,
+		modelOwners:              normalized.ModelOwnersValue(),
 		reviewerMode:             reviewerMode,
 		modeProviderName:         modeProvider,
 		permissionDenials:        denials,
@@ -299,7 +298,7 @@ func (d *Driver) newAgentProcess(
 		actionGate:               d.actionGate,
 		contentObserver:          d.contentObserver,
 		permissionWaitResolver:   d.permissionWaitResolver,
-		permissionEventHandler:   normalized.PermissionEventHandler,
+		permissionEventHandler:   normalized.PermissionEventHandlerValue(),
 		elicitationAsker:         startElicitationAsker(normalized),
 		asyncElicitationResolved: startAsyncElicitationResolved(normalized),
 		compozySessionID:         normalized.CompozySessionID,

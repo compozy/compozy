@@ -1,5 +1,6 @@
-import { isCancelledError, type QueryClient } from "@tanstack/react-query";
+import { isCancelledError, type Query, type QueryClient } from "@tanstack/react-query";
 import type { ComputerId } from "@/lib/computer-scope";
+import { rereadWithoutAbort } from "@/lib/reread-without-abort";
 
 import { agentKeys } from "@/systems/agent";
 import { dashboardKeys } from "@/systems/dashboard";
@@ -86,8 +87,20 @@ export async function invalidateSessionAttention(
       );
     })
   );
-  const refresh = client.invalidateQueries({
-    predicate: q => reads.has(q) || roots.some(root => queryKeyHasScope(q.queryKey, root)),
-  });
-  await Promise.all([refresh, ...rosterReads.map(read => read())]);
+  const filters = {
+    predicate: (query: Query) =>
+      reads.has(query) || roots.some(root => queryKeyHasScope(query.queryKey, root)),
+  };
+  // An invalidation joins a first load, which can still answer with the alert. One read follows it.
+  const firstLoads = new Set(
+    client
+      .getQueryCache()
+      .findAll(filters)
+      .filter(({ state }) => state.data === undefined && state.fetchStatus !== "idle")
+  );
+  const followed =
+    firstLoads.size > 0 &&
+    rereadWithoutAbort(client, { predicate: query => firstLoads.has(query) });
+  const refresh = client.invalidateQueries(filters);
+  await Promise.all([refresh, followed, ...rosterReads.map(read => read())]);
 }

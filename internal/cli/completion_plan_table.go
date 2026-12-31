@@ -333,6 +333,7 @@ var completionCommandOptOut = map[string]struct{}{
 	"browser navigate":       {},
 	"browser open":           {}, // user-supplied URL
 	"provider proxy connect": {}, // user-supplied URL
+	"provider proxy recheck": {}, // opaque proxy account ID
 	"browser runtime":        {},
 	"browser screenshot":     {},
 	"browser snapshot":       {},

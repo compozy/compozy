@@ -379,7 +379,12 @@ export function createComputerSessionsApi(
     },
 
     async stop(ref) {
-      await call(ref.computerId, `${sessionPath(ref)}/stop`, jsonPost({ wait: false }));
+      const { state } = await read<Schemas["SessionStopPayload"]>(
+        ref.computerId,
+        `${sessionPath(ref)}/stop`,
+        jsonPost({ wait: false })
+      );
+      return state;
     },
 
     transcript(ref, { beforeSequence, limit = TRANSCRIPT_PAGE_LIMIT } = {}) {

@@ -10112,6 +10112,7 @@ export type ProviderProxyProviderStatus = {
 export type ProviderProxyRecheckStatus = {
   available: boolean;
   enabled: boolean;
+  reason?: "verify_endpoint_unavailable" | "management_key_missing" | "management_key_refused";
 };
 
 export type ProviderProxyStatus = {
@@ -16029,6 +16030,7 @@ export type SubagentSummaryPayload = {
   live: number;
   most_urgent: string;
   total: number;
+  unseen?: number;
 };
 
 export type SubagentUsagePayload = {
@@ -37057,6 +37059,58 @@ export type ConnectProviderProxyResponses = {
 
 export type ConnectProviderProxyResponse =
   ConnectProviderProxyResponses[keyof ConnectProviderProxyResponses];
+
+export type RecheckProviderProxyAccountData = {
+  body?: never;
+  path: {
+    /**
+     * Provider proxy account ID
+     */
+    account_id: string;
+  };
+  query?: never;
+  url: "/api/provider-proxy/accounts/{account_id}/recheck";
+};
+
+export type RecheckProviderProxyAccountErrors = {
+  /**
+   * Invalid connection
+   */
+  400: ErrorPayload;
+  /**
+   * Operator required
+   */
+  403: ErrorPayload;
+  /**
+   * Provider proxy account not found
+   */
+  404: ErrorPayload;
+  /**
+   * Provider proxy account cannot be rechecked
+   */
+  409: ErrorPayload;
+  /**
+   * Cannot recheck the provider proxy account
+   */
+  500: ErrorPayload;
+  /**
+   * Service unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type RecheckProviderProxyAccountError =
+  RecheckProviderProxyAccountErrors[keyof RecheckProviderProxyAccountErrors];
+
+export type RecheckProviderProxyAccountResponses = {
+  /**
+   * Provider proxy state
+   */
+  200: ProviderProxyStatus;
+};
+
+export type RecheckProviderProxyAccountResponse =
+  RecheckProviderProxyAccountResponses[keyof RecheckProviderProxyAccountResponses];
 
 export type CheckProviderProxyData = {
   body?: never;

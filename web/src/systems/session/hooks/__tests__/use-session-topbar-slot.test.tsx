@@ -736,9 +736,9 @@ describe("useSessionTopbarSlot", () => {
     expect(screen.queryByRole("button", { name: "Stop session" })).toBeNull();
   });
 
-  // Invariant (#1202): the head offers Mark as seen only for a Needs you the daemon can
+  // Invariant (#1202): the head offers Mark seen only for a Needs you the daemon can
   // clear; a session waiting on an answer keeps its badge without the control.
-  it("Should explain an early stop alongside a Later return and restrict Mark as seen", async () => {
+  it("Should explain an early stop alongside a Later return and restrict Mark seen", async () => {
     const user = userEvent.setup();
     const { rerender } = renderWithTopbar(
       <SessionPublisher
@@ -752,7 +752,7 @@ describe("useSessionTopbarSlot", () => {
         }}
       />
     );
-    const markSeen = openActions().getByRole("menuitem", { name: "Mark as seen" });
+    const markSeen = openActions().getByRole("menuitem", { name: "Mark seen" });
     expect(markSeen).toBeEnabled();
     expect(markSeen).toHaveAccessibleDescription(/Back from Later.*Stopped before delivering/);
     await user.hover(markSeen);
@@ -767,7 +767,7 @@ describe("useSessionTopbarSlot", () => {
       />
     );
     expect(screen.getByText("Session status: Done")).toBeInTheDocument();
-    expect(screen.queryByRole("menuitem", { name: "Mark as seen" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Mark seen" })).toBeNull();
 
     rerender(
       <SessionPublisher
@@ -779,7 +779,7 @@ describe("useSessionTopbarSlot", () => {
         }}
       />
     );
-    expect(screen.queryByRole("menuitem", { name: "Mark as seen" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Mark seen" })).toBeNull();
   });
 
   // Invariant (task_06 VC-01..05, integration): the transport chip the window

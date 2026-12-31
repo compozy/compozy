@@ -202,7 +202,9 @@ func (h *BaseHandlers) mutateAgentInstance(c *gin.Context, verb string) {
 	case "ensure_main":
 		instance, err = h.AgentInstances.Service.EnsureMain(c.Request.Context(), instance.ID)
 	case archiveKey:
-		err = h.AgentInstances.Service.Archive(c.Request.Context(), instance.ID)
+		ctx, cancel := sessionChangeContext(c)
+		defer cancel()
+		err = h.AgentInstances.Service.Archive(ctx, instance.ID)
 	}
 	if err != nil {
 		h.instanceError(c, err)

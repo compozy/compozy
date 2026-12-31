@@ -135,16 +135,15 @@ func inspectSession(
 		}
 	}
 	driver := New(WithLogger(inspectionLogger()))
-	proc, err := driver.Start(withSpawnProvider(ctx, req.TelemetryProvider), StartOpts{
-		AgentName:           strings.TrimSpace(req.AgentName),
-		Command:             strings.TrimSpace(req.Command),
-		Cwd:                 strings.TrimSpace(req.Cwd),
-		Env:                 slices.Clone(req.Env),
-		ProviderRoute:       route,
-		ModelOwners:         owners,
-		ModelFilterProvider: providerID,
-		Inspection:          true,
-	})
+	startOpts := StartOpts{
+		AgentName:  strings.TrimSpace(req.AgentName),
+		Command:    strings.TrimSpace(req.Command),
+		Cwd:        strings.TrimSpace(req.Cwd),
+		Env:        slices.Clone(req.Env),
+		Inspection: true,
+	}
+	startOpts.SetProviderRouting(route, owners, providerID)
+	proc, err := driver.Start(withSpawnProvider(ctx, req.TelemetryProvider), startOpts)
 	if err != nil {
 		return fmt.Errorf("acp: inspect session config options: %w", err), nil
 	}

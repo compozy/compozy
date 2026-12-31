@@ -61,7 +61,13 @@ function changesOf(session: SessionSummary): ReadonlySet<SessionAction> {
   );
   allow(
     "mark-family-seen",
-    Boolean(session.children?.total || session.subagent_summary?.total || session.annotated?.total)
+    // The computer refuses the mark of an archived family.
+    !archived &&
+      Boolean(
+        session.children?.needs_you ||
+        session.annotated?.needs_you ||
+        session.subagent_summary?.unseen
+      )
   );
   // Only a top-level session has labels.
   allow("labels", listParentId(session) === null);
@@ -99,7 +105,7 @@ export function sessionMenu(
     [
       { action: "open", label: m.mobile_list_open_session({}, { locale }) },
       change("mark-seen", m.mobile_list_mark_as_seen({}, { locale })),
-      change("mark-family-seen", list.session_list_mark_family_seen({}, { locale })),
+      change("mark-family-seen", list.session_list_mark_all_seen({}, { locale })),
     ],
     [
       change("rename", m.mobile_list_rename_session({}, { locale })),

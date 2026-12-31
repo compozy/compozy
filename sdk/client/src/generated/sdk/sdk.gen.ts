@@ -1870,6 +1870,9 @@ import type {
   RebuildSessionSearchIndexData,
   RebuildSessionSearchIndexErrors,
   RebuildSessionSearchIndexResponses,
+  RecheckProviderProxyAccountData,
+  RecheckProviderProxyAccountErrors,
+  RecheckProviderProxyAccountResponses,
   ReconfirmPeerComputerMoveData,
   ReconfirmPeerComputerMoveErrors,
   ReconfirmPeerComputerMoveResponses,
@@ -17919,6 +17922,31 @@ export class providers extends HeyApiClient {
         "Content-Type": "application/json",
         ...options.headers,
       },
+    });
+  }
+
+  /**
+   * Recheck one provider proxy account (experimental)
+   *
+   * @stability experimental
+   */
+  public recheckProviderProxyAccount<ThrowOnError extends boolean = true>(
+    options: Options<RecheckProviderProxyAccountData, ThrowOnError>
+  ): RequestResult<
+    RecheckProviderProxyAccountResponses,
+    RecheckProviderProxyAccountErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      RecheckProviderProxyAccountResponses,
+      RecheckProviderProxyAccountErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/provider-proxy/accounts/{account_id}/recheck",
+      ...options,
     });
   }
 

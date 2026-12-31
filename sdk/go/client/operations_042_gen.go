@@ -283,6 +283,22 @@ func (c *Client) RebuildSessionSearchIndex(ctx context.Context) (*SessionSearchI
 	return &out, nil
 }
 
+// RecheckProviderProxyAccountParams carries the path, query, and header parameters.
+type RecheckProviderProxyAccountParams struct {
+	AccountID string `url:"account_id"`
+}
+
+// RecheckProviderProxyAccount Recheck one provider proxy account (experimental) Experimental: pin the exact SDK version.
+func (c *Client) RecheckProviderProxyAccount(ctx context.Context, params RecheckProviderProxyAccountParams) (*ProviderProxyStatus, error) {
+	path := "/api/provider-proxy/accounts/{account_id}/recheck"
+	path = strings.ReplaceAll(path, "{account_id}", url.PathEscape(params.AccountID))
+	var out ProviderProxyStatus
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ReconfirmPeerComputerMoveParams carries the path, query, and header parameters.
 type ReconfirmPeerComputerMoveParams struct {
 	MoveID string `url:"move_id"`
@@ -418,27 +434,4 @@ func (c *Client) RefreshProviderModelsByProvider(ctx context.Context, params Ref
 // RefreshProviderUsageParams carries the path, query, and header parameters.
 type RefreshProviderUsageParams struct {
 	AccountNames *string `url:"account_names"`
-}
-
-// RefreshProviderUsage Refresh provider usage (experimental) Experimental: pin the exact SDK version.
-func (c *Client) RefreshProviderUsage(ctx context.Context, params RefreshProviderUsageParams, body ProviderUsageRefreshRequest) (*ProviderUsageEnvelope, error) {
-	path := "/api/provider-usage/refresh"
-	query := url.Values{}
-	if params.AccountNames != nil {
-		query.Set("account_names", *params.AccountNames)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out ProviderUsageEnvelope
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// RefreshSessionPullRequestParams carries the path, query, and header parameters.
-type RefreshSessionPullRequestParams struct {
-	SessionID string  `url:"session_id"`
-	Profile   *string `url:"profile"`
 }

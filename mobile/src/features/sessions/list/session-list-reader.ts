@@ -7,6 +7,7 @@ import {
   addRows,
   forgetChanges,
   labelsOf,
+  redrawConfirmed,
   replaceRows,
   rowOf,
   shareRows,
@@ -98,6 +99,7 @@ export class SessionListReader {
   private async read(entry: ComputerEntry): Promise<void> {
     const order = this.host.order();
     entry.readAt = Date.now();
+    entry.confirmed = [];
     forgetChanges(entry);
     let found: ListRead;
     try {
@@ -124,6 +126,7 @@ export class SessionListReader {
     if (this.host.order() !== order) return;
     entry.sessions = shareRows(entry.sessions, found.sessions);
     entry.ancestors = shareRows(entry.ancestors, found.ancestors);
+    redrawConfirmed(entry);
     entry.projects = shareEqual(entry.projects, found.projects ?? entry.projects);
     entry.nextCursor = found.nextCursor;
     entry.moreActive = found.moreActive;
@@ -137,6 +140,7 @@ export class SessionListReader {
 
   private async readNext(entry: ComputerEntry): Promise<void> {
     const order = this.host.order();
+    entry.confirmed = [];
     try {
       const page = await this.api.list(entry.id, {
         cursor: entry.nextCursor,
@@ -145,6 +149,7 @@ export class SessionListReader {
       if (!this.host.has(entry) || this.host.order() !== order) return;
       entry.sessions = addRows(entry.sessions, page.sessions);
       entry.ancestors = addRows(entry.ancestors, page.ancestors ?? []);
+      redrawConfirmed(entry);
       entry.nextCursor = page.nextCursor;
       entry.moreActive &&= page.nextCursor !== null;
     } catch (error) {
@@ -160,6 +165,7 @@ export class SessionListReader {
     withLabels: boolean
   ): Promise<void> {
     let updated: SessionSummary[];
+    entry.confirmed = [];
     try {
       updated = await Promise.all(rows.map(row => this.readSession(entry, row, withLabels)));
     } catch (error) {
@@ -168,6 +174,7 @@ export class SessionListReader {
     if (!this.host.has(entry)) return;
     const former = entry.sessions;
     if (!replaceRows(entry, updated)) return this.read(entry);
+    redrawConfirmed(entry);
     this.host.publish();
     if (entry.sessions !== former) this.host.saveCache();
   }

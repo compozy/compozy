@@ -26,6 +26,7 @@ import { useState } from "react";
 
 import { usePanelActionStatus } from "../../hooks/use-panel-action-status";
 import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
+import { hasAttentionToMark } from "../../lib/team-run/member-facts";
 import type { TeamControls, TeamRun } from "../../lib/team-run/types";
 import type { PanelAction } from "../../types";
 import { PanelActionNote } from "../blocks/panel-action-button";
@@ -242,10 +243,12 @@ export function TeamHeader({
         ) : null}
         {run.state === "finished" ? null : (
           <span className="ml-auto flex shrink-0 items-center gap-0.5">
-            <MemberSeenSlot
-              family
-              id={run.members.find(member => member.role === "lead")?.sessionId}
-            />
+            {run.members.some(hasAttentionToMark) ? (
+              <MemberSeenSlot
+                family
+                id={run.members.find(member => member.role === "lead")?.sessionId}
+              />
+            ) : null}
             {toggle ? <PauseButton action={toggle} paused={paused} /> : null}
             <MoreMenu
               controls={controls}

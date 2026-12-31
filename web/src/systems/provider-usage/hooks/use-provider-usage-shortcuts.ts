@@ -11,6 +11,11 @@ export interface ProviderUsageShortcuts {
   onRefresh?: () => void;
 }
 
+/** The letter of a key. A layout that prints no Latin letter goes by the physical key. */
+function letterOf({ key, code }: KeyboardEvent): string {
+  return (/^[a-z]$/i.test(key) ? key : code.replace(/^Key/, "")).toLowerCase();
+}
+
 /** Search and refresh from the keyboard, in the Usage window only. */
 export function useProviderUsageShortcuts({
   enabled,
@@ -23,8 +28,8 @@ export function useProviderUsageShortcuts({
     if (event.target instanceof Element && event.target.closest('[role="dialog"],[role="menu"]')) {
       return;
     }
-    const key = event.key.toLowerCase();
-    const run = key === "f" ? onSearch : key === "r" ? onRefresh : undefined;
+    const letter = letterOf(event);
+    const run = letter === "f" ? onSearch : letter === "r" ? onRefresh : undefined;
     if (!run) return;
     event.preventDefault();
     run();

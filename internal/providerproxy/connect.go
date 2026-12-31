@@ -72,9 +72,7 @@ func (s *Service) Connect(ctx context.Context, r ConnectRequest) (Status, error)
 	}
 	if keys.management != "" {
 		candidate.ManagementKeyRef = ManagementRef
-		if err := s.clearCandidateRefusal(ctx, candidate.BaseURL, keys.management); err != nil {
-			return Status{}, err
-		}
+		s.gate.clear(candidate.BaseURL, keys.management)
 	}
 	cl := s.newClient(candidate.BaseURL, keys)
 	info, err := cl.Check(ctx)
@@ -89,6 +87,9 @@ func (s *Service) Connect(ctx context.Context, r ConnectRequest) (Status, error)
 		if err := saveCtx.Err(); err != nil {
 			return err
 		}
+		if err := s.revalidateReusedCredentials(saveCtx, r, keys); err != nil {
+			return err
+		}
 		cfg := candidate
 		sameServer := s.cfg.BaseURL != "" && strings.EqualFold(s.cfg.BaseURL, candidate.BaseURL)
 		if s.cfg.Kind != "" || s.cfg.BaseURL != "" {
@@ -99,7 +100,7 @@ func (s *Service) Connect(ctx context.Context, r ConnectRequest) (Status, error)
 		if err := s.opt.Save(saveCtx, cfg, writes); err != nil {
 			return err
 		}
-		s.publish(cfg, cl, info, nil)
+		s.publish(cfg, cl, info)
 		s.signal()
 		return nil
 	}); err != nil {
@@ -108,12 +109,35 @@ func (s *Service) Connect(ctx context.Context, r ConnectRequest) (Status, error)
 	return s.Status(), nil
 }
 
-func (s *Service) clearCandidateRefusal(ctx context.Context, origin, managementKey string) error {
-	if err := s.gate.mu.LockContext(ctx); err != nil {
-		return err
+func (s *Service) revalidateReusedCredentials(
+	ctx context.Context,
+	r ConnectRequest,
+	checked credentials,
+) error {
+	if !r.KeysFromVault {
+		return nil
 	}
-	delete(s.gate.refused, refusalDigest(origin, managementKey))
-	s.gate.mu.Unlock()
+	if r.ClientKey == "" {
+		current, err := s.resolveClientKey(ctx, ClientRef)
+		if err != nil {
+			return err
+		}
+		if current != checked.client {
+			return ProblemForState(StateClientKeyRefused, "")
+		}
+	}
+	if r.ManagementKey == "" && s.opt.Resolve != nil {
+		current, err := s.opt.Resolve(ctx, ManagementRef)
+		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return ProblemForState(StateManagementKeyRefused, "")
+		}
+		if current != checked.management {
+			return ProblemForState(StateManagementKeyRefused, "")
+		}
+	}
 	return nil
 }
 

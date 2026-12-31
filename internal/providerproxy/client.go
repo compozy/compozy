@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -17,21 +18,69 @@ import (
 	"github.com/compozy/compozy/internal/ctxlock"
 )
 
-const management = "/v8/management/"
+const (
+	management          = "/v8/management/"
+	headerAuthorization = "Authorization"
+	apiCallPathSuffix   = management + "requests/api-call"
+)
 
 type credentials struct{ client, management string }
 type gate struct {
 	mu      ctxlock.Mutex
+	usageMu ctxlock.Mutex
+	stateMu sync.Mutex
 	refused map[[32]byte]bool
+}
+
+func (g *gate) lockFor(path string) *ctxlock.Mutex {
+	if path == apiCallPathSuffix {
+		return &g.usageMu
+	}
+	return &g.mu
+}
+
+func (g *gate) isRefused(origin, key string) bool {
+	g.stateMu.Lock()
+	defer g.stateMu.Unlock()
+	return g.refused[refusalDigest(origin, key)]
+}
+
+func (g *gate) markRefused(origin, key string) {
+	g.stateMu.Lock()
+	defer g.stateMu.Unlock()
+	if g.refused == nil {
+		g.refused = make(map[[32]byte]bool)
+	}
+	g.refused[refusalDigest(origin, key)] = true
+}
+
+func (g *gate) clear(origin, key string) {
+	g.stateMu.Lock()
+	defer g.stateMu.Unlock()
+	delete(g.refused, refusalDigest(origin, key))
+}
+
+func (g *gate) clearAll() {
+	g.stateMu.Lock()
+	defer g.stateMu.Unlock()
+	clear(g.refused)
 }
 
 type client struct {
 	origin         string
 	keys           credentials
 	gate           *gate
+	now            func() time.Time
 	requestTimeout time.Duration
 	verifyTimeout  time.Duration
 	maxBody        int64
+}
+
+func (c *client) nowTime() time.Time {
+	if c != nil && c.now != nil {
+		return c.now().UTC()
+	}
+	return time.Now().UTC()
 }
 
 var transport = &http.Transport{MaxResponseHeaderBytes: 64 << 10, IdleConnTimeout: 30 * time.Second}
@@ -69,14 +118,16 @@ func (c *client) request(ctx context.Context, path string, input, out any) (http
 	defer cancel()
 	admin := strings.HasPrefix(path, management)
 	if admin {
-		// Serialize admission through response headers. A queued caller observes any refusal.
-		if err := c.gate.mu.LockContext(reqCtx); err != nil {
+		// Serialize control and usage management paths separately so slow usage reads never block
+		// route health checks while both paths share refusal suppression and stay bounded.
+		lock := c.gate.lockFor(path)
+		if err := lock.LockContext(reqCtx); err != nil {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
 			return nil, ProblemForState(StateUnreachable, c.origin)
 		}
-		defer c.gate.mu.Unlock()
+		defer lock.Unlock()
 	}
 	key, err := c.selectKey(admin)
 	if err != nil {
@@ -94,14 +145,17 @@ func (c *client) request(ctx context.Context, path string, input, out any) (http
 		}
 		return nil, ProblemForState(StateUnreachable, c.origin)
 	}
-	defer res.Body.Close()
-	return c.handleResponse(ctx, res, admin, key, out)
+	defer func() {
+		// Response body is already read or abandoned on error; close failure is not actionable.
+		_ = res.Body.Close()
+	}()
+	return c.handleResponse(ctx, path, res, admin, key, out)
 }
 
 func (c *client) selectKey(admin bool) (string, error) {
 	if admin {
 		key := c.keys.management
-		if key == "" || c.gate.refused[refusalDigest(c.origin, key)] {
+		if key == "" || c.gate.isRefused(c.origin, key) {
 			return "", ProblemForState(StateManagementKeyRefused, "")
 		}
 		return key, nil
@@ -131,7 +185,7 @@ func (c *client) newRequest(
 	if err != nil || req.URL.Scheme+"://"+req.URL.Host != c.origin {
 		return nil, ProblemForState(ReasonAddressNotAllowed, "")
 	}
-	req.Header.Set("Authorization", "Bearer "+key)
+	req.Header.Set(headerAuthorization, "Bearer "+key)
 	if input != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -140,6 +194,7 @@ func (c *client) newRequest(
 
 func (c *client) handleResponse(
 	ctx context.Context,
+	path string,
 	res *http.Response,
 	admin bool,
 	key string,
@@ -148,14 +203,18 @@ func (c *client) handleResponse(
 	switch res.StatusCode {
 	case http.StatusUnauthorized, http.StatusForbidden:
 		if admin {
-			if c.gate.refused == nil {
-				c.gate.refused = make(map[[32]byte]bool)
-			}
-			c.gate.refused[refusalDigest(c.origin, key)] = true
+			c.gate.markRefused(c.origin, key)
 			return nil, ProblemForState(StateManagementKeyRefused, "")
 		}
 		return nil, ProblemForState(StateClientKeyRefused, "")
-	case http.StatusNotFound, http.StatusMethodNotAllowed:
+	case http.StatusNotFound:
+		if admin {
+			if path == management+"credentials/verify" {
+				return nil, c.classifyVerifyNotFound(ctx, res.Body)
+			}
+			return nil, ProblemForState(StateUpdateRequired, "")
+		}
+	case http.StatusMethodNotAllowed:
 		if admin {
 			return nil, ProblemForState(StateUpdateRequired, "")
 		}
@@ -175,6 +234,37 @@ func (c *client) handleResponse(
 		return nil, ProblemForState(StateUnreachable, c.origin)
 	}
 	return res.Header, nil
+}
+
+// classifyVerifyNotFound separates a deleted credential 404 ({"error":"auth file not found"} in
+// CLIProxyAPI internal/api/handlers/management/auth_files_v8.go:608-612) and upstream verify 404
+// ({"status":"error","verified":false} at lines 627-638) from a missing verify endpoint.
+func (c *client) classifyVerifyNotFound(ctx context.Context, body io.Reader) error {
+	limit := c.responseLimit()
+	data, err := io.ReadAll(io.LimitReader(body, limit+1))
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return ProblemForState(StateUnreachable, c.origin)
+	}
+	if int64(len(data)) <= limit && len(bytes.TrimSpace(data)) > 0 {
+		var payload struct {
+			Error    string `json:"error"`
+			Status   string `json:"status"`
+			Verified *bool  `json:"verified"`
+		}
+		if json.Unmarshal(data, &payload) == nil {
+			if strings.EqualFold(strings.TrimSpace(payload.Error), "auth file not found") {
+				return ProblemForState(ReasonAccountNotFound, "")
+			}
+			if (payload.Verified != nil && !*payload.Verified) ||
+				strings.EqualFold(strings.TrimSpace(payload.Status), "error") {
+				return ProblemForState(StateUnreachable, c.origin)
+			}
+		}
+	}
+	return ProblemForState(StateUpdateRequired, "")
 }
 
 func (c *client) clean(s string, n int) string {
@@ -244,12 +334,36 @@ func (c *client) Accounts(ctx context.Context) ([]Account, error) {
 }
 
 func (c *client) Verify(ctx context.Context, a Account) error {
-	var result struct{ Success *bool }
-	_, err := c.request(ctx, management+"credentials/verify", map[string]string{"name": a.name}, &result)
-	if err == nil && result.Success != nil && !*result.Success {
+	payload := map[string]string{"name": a.name}
+	if model := singleQuotaBlockModel(a.Blocks); model != "" {
+		payload["model"] = model
+	}
+	var result struct {
+		Success  *bool `json:"success"`
+		Verified *bool `json:"verified"`
+	}
+	_, err := c.request(ctx, management+"credentials/verify", payload, &result)
+	if err == nil && ((result.Success != nil && !*result.Success) || (result.Verified != nil && !*result.Verified)) {
 		return ProblemForState(StateUnreachable, c.origin)
 	}
 	return err
+}
+
+func singleQuotaBlockModel(blocks []Block) string {
+	var model string
+	for _, b := range blocks {
+		if !b.Quota {
+			continue
+		}
+		if b.Model == "" {
+			return ""
+		}
+		if model != "" && model != b.Model {
+			return ""
+		}
+		model = b.Model
+	}
+	return model
 }
 
 func (c *client) ReadUsage(ctx context.Context, a Account) (UpstreamResponse, error) {
@@ -257,7 +371,7 @@ func (c *client) ReadUsage(ctx context.Context, a Account) (UpstreamResponse, er
 }
 
 func (c *client) usage(ctx context.Context, a Account, models bool) (UpstreamResponse, error) {
-	header := map[string]string{"Authorization": "Bearer $TOKEN$"}
+	header := map[string]string{headerAuthorization: "Bearer $TOKEN$"}
 	method, url, data := "GET", "", ""
 	switch a.Family {
 	case ProviderClaude:
@@ -281,8 +395,9 @@ func (c *client) usage(ctx context.Context, a Account, models bool) (UpstreamRes
 		return UpstreamResponse{}, ProblemForState(ReasonProviderUnsupported, "")
 	}
 	var result struct {
-		StatusCode int    `json:"status_code"`
-		Body       string `json:"body"`
+		StatusCode int         `json:"status_code"`
+		Header     http.Header `json:"header"`
+		Body       string      `json:"body"`
 	}
 	_, err := c.request(
 		ctx,
@@ -293,20 +408,39 @@ func (c *client) usage(ctx context.Context, a Account, models bool) (UpstreamRes
 	if err != nil {
 		return UpstreamResponse{}, err
 	}
-	if strings.Contains(result.Body, c.keys.client) || strings.Contains(result.Body, c.keys.management) {
+	if c.keys.client != "" && strings.Contains(result.Body, c.keys.client) ||
+		c.keys.management != "" && strings.Contains(result.Body, c.keys.management) {
 		return UpstreamResponse{}, ProblemForState(StateUnreachable, c.origin)
 	}
-	return UpstreamResponse{StatusCode: result.StatusCode, Body: result.Body}, nil
+	var retryAfter *time.Time
+	if result.StatusCode == http.StatusTooManyRequests {
+		retryAfter = parseRetryAfterHeader(headerValueFold(result.Header, "Retry-After"), c.nowTime())
+	}
+	return UpstreamResponse{StatusCode: result.StatusCode, Body: result.Body, RetryAfter: retryAfter}, nil
 }
 
-// ReadAgyModels gets the model windows separately from the account quota summary.
-func (s *Service) ReadAgyModels(ctx context.Context, a Account) (UpstreamResponse, error) {
-	cl, current, err := s.account(a.ID)
-	if err != nil {
-		return UpstreamResponse{}, err
+func headerValueFold(h http.Header, name string) string {
+	for k, vals := range h {
+		if strings.EqualFold(k, name) && len(vals) > 0 {
+			return strings.TrimSpace(vals[0])
+		}
 	}
-	if current.Family != ProviderAgy {
-		return UpstreamResponse{}, ProblemForState(ReasonProviderUnsupported, "")
+	return ""
+}
+
+func parseRetryAfterHeader(value string, now time.Time) *time.Time {
+	if value == "" {
+		return nil
 	}
-	return cl.usage(ctx, current, true)
+	if seconds, err := strconv.ParseInt(value, 10, 64); err == nil && seconds >= 0 {
+		seconds = min(seconds, int64(defaultUsageRateLimitCap/time.Second))
+		t := now.Add(time.Duration(seconds) * time.Second)
+		return &t
+	}
+	if date, err := http.ParseTime(value); err == nil && !date.Before(now) {
+		delay := min(date.Sub(now), defaultUsageRateLimitCap)
+		t := now.Add(delay)
+		return &t
+	}
+	return nil
 }

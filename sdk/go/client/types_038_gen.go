@@ -220,6 +220,7 @@ type SubagentSummaryPayload struct {
 	Total      int    `json:"total"`
 	Failed     int    `json:"failed"`
 	Attention  int    `json:"attention"`
+	Unseen     int    `json:"unseen,omitzero"`
 	MostUrgent string `json:"most_urgent"`
 }
 

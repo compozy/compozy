@@ -51,25 +51,29 @@ func (a *providerUsageProxyAdapter) Pool(providerID, model string) (providerusag
 	}, routed
 }
 
+func proxyAccountBlocks(raw []providerproxy.Block) []providerusage.ProxyAccountBlock {
+	blocks := make([]providerusage.ProxyAccountBlock, 0, len(raw))
+	for _, b := range raw {
+		blocks = append(blocks, providerusage.ProxyAccountBlock{
+			Model:   b.Model,
+			Quota:   b.Quota,
+			RetryAt: b.RetryAt,
+		})
+	}
+	return blocks
+}
+
 func (a *providerUsageProxyAdapter) Accounts(providerID string) []providerusage.ProxyAccount {
 	raw := a.service.Accounts(providerID)
 	accounts := make([]providerusage.ProxyAccount, 0, len(raw))
 	for _, acc := range raw {
-		blocks := make([]providerusage.ProxyAccountBlock, 0, len(acc.Blocks))
-		for _, b := range acc.Blocks {
-			blocks = append(blocks, providerusage.ProxyAccountBlock{
-				Model:   b.Model,
-				Quota:   b.Quota,
-				RetryAt: b.RetryAt,
-			})
-		}
 		accounts = append(accounts, providerusage.ProxyAccount{
 			ID:          acc.ID,
 			Family:      acc.Family,
 			Label:       acc.Label,
 			Plan:        acc.Plan,
 			State:       providerusage.PoolAccountState(acc.State),
-			Blocks:      blocks,
+			Blocks:      proxyAccountBlocks(acc.Blocks),
 			AvailableAt: acc.AvailableAt,
 		})
 	}
@@ -89,6 +93,7 @@ func (a *providerUsageProxyAdapter) ReadUsage(
 	return providerusage.ProxyUpstreamResponse{
 		StatusCode: resp.StatusCode,
 		Body:       []byte(resp.Body),
+		RetryAfter: resp.RetryAfter,
 	}, nil
 }
 
@@ -105,6 +110,7 @@ func (a *providerUsageProxyAdapter) ReadAgyModels(
 	return providerusage.ProxyUpstreamResponse{
 		StatusCode: resp.StatusCode,
 		Body:       []byte(resp.Body),
+		RetryAfter: resp.RetryAfter,
 	}, nil
 }
 

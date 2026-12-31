@@ -156,8 +156,9 @@ func TestSessionProviderProxyRouteTransitionsAndHolds(t *testing.T) {
 				t.Fatalf("startCalls after route change = %d, want 2", len(h.driver.startCalls))
 			}
 			secondStart := h.driver.startCalls[1]
-			if secondStart.ProviderRoute == nil || secondStart.ProviderRoute.Identity() != "proxy-route-v1" {
-				t.Fatalf("second Start ProviderRoute = %v, want proxy-route-v1", secondStart.ProviderRoute)
+			if secondStart.ProviderRouteValue() == nil ||
+				secondStart.ProviderRouteValue().Identity() != "proxy-route-v1" {
+				t.Fatalf("second Start ProviderRoute = %v, want proxy-route-v1", secondStart.ProviderRouteValue())
 			}
 			// Session continuity is requested via session/load on the new process.
 			if secondStart.ResumeSessionID != "acp-1" {
@@ -200,8 +201,11 @@ func TestSessionProviderProxyRouteTransitionsAndHolds(t *testing.T) {
 			if len(h.driver.startCalls) != 3 {
 				t.Fatalf("startCalls after switching back to direct = %d, want 3", len(h.driver.startCalls))
 			}
-			if h.driver.startCalls[2].ProviderRoute != nil {
-				t.Fatalf("third Start ProviderRoute = %v, want nil (direct)", h.driver.startCalls[2].ProviderRoute)
+			if h.driver.startCalls[2].ProviderRouteValue() != nil {
+				t.Fatalf(
+					"third Start ProviderRoute = %v, want nil (direct)",
+					h.driver.startCalls[2].ProviderRouteValue(),
+				)
 			}
 			if got := sess.Info().ProviderRoute; got != ProviderRouteDirect {
 				t.Fatalf("ProviderRoute after direct return = %q, want %q", got, ProviderRouteDirect)
@@ -233,10 +237,21 @@ func TestSessionProviderProxyRouteTransitionsAndHolds(t *testing.T) {
 
 		turnStarted := make(chan struct{})
 		releaseTurn := make(chan struct{})
+		turnDone := make(chan struct{})
+		releaseOnce := sync.OnceFunc(func() { close(releaseTurn) })
+		var streamStarted atomic.Bool
+		t.Cleanup(func() {
+			releaseOnce()
+			if streamStarted.Load() {
+				<-turnDone
+			}
+		})
 		h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
 			stream := make(chan acp.AgentEvent, 2)
+			streamStarted.Store(true)
 			close(turnStarted)
 			go func() {
+				defer close(turnDone)
 				<-releaseTurn
 				stream <- acp.AgentEvent{
 					Type:      acp.EventTypeAgentMessage,
@@ -265,7 +280,7 @@ func TestSessionProviderProxyRouteTransitionsAndHolds(t *testing.T) {
 
 		wantErr := errors.New("provider proxy unreachable")
 		router.SetError(wantErr)
-		close(releaseTurn)
+		releaseOnce()
 		received := collectEvents(t, events)
 		var gotMessage, gotDone bool
 		for _, event := range received {
@@ -320,8 +335,9 @@ func TestSessionProviderProxyRouteTransitionsAndHolds(t *testing.T) {
 				reportSessionStop(t, h, sess.ID)
 			})
 
+			stopErr := errors.New("stop timed out")
 			h.driver.mu.Lock()
-			h.driver.stopHook = func(*fakeProcess) error { return errors.New("stop timed out") }
+			h.driver.stopHook = func(*fakeProcess) error { return stopErr }
 			h.driver.verifyExitHook = func(*AgentProcess) (bool, error) { return false, nil }
 			h.driver.mu.Unlock()
 
@@ -334,8 +350,8 @@ func TestSessionProviderProxyRouteTransitionsAndHolds(t *testing.T) {
 			))
 
 			_, err = h.manager.Prompt(testutil.Context(t), sess.ID, "blocked by unverified stop")
-			if err == nil {
-				t.Fatal("Prompt() succeeded despite unverified exit of previous process")
+			if !errors.Is(err, stopErr) {
+				t.Fatalf("Prompt() error = %v, want %v despite unverified exit of previous process", err, stopErr)
 			}
 			if len(h.driver.startCalls) != 1 {
 				t.Fatalf(
@@ -445,8 +461,8 @@ func TestSessionProviderProxyRouteTransitionsAndHolds(t *testing.T) {
 			if got := sess.Info().ProviderRoute; got != ProviderRouteDirect {
 				t.Fatalf("Create ProviderRoute = %q, want %q", got, ProviderRouteDirect)
 			}
-			if h.driver.startCalls[0].ProviderRoute != nil {
-				t.Fatalf("Create StartOpts.ProviderRoute = %v, want nil", h.driver.startCalls[0].ProviderRoute)
+			if h.driver.startCalls[0].ProviderRouteValue() != nil {
+				t.Fatalf("Create StartOpts.ProviderRoute = %v, want nil", h.driver.startCalls[0].ProviderRouteValue())
 			}
 
 			events, err := h.manager.Prompt(testutil.Context(t), sess.ID, "stay direct")
@@ -483,8 +499,8 @@ func TestSessionProviderProxyRouteTransitionsAndHolds(t *testing.T) {
 				t.Fatalf("RunBackgroundModel() error = %v", err)
 			}
 			bgStart := h.driver.startCalls[len(h.driver.startCalls)-1]
-			if bgStart.ProviderRoute != nil {
-				t.Fatalf("background bound_secret StartOpts.ProviderRoute = %v, want nil", bgStart.ProviderRoute)
+			if bgStart.ProviderRouteValue() != nil {
+				t.Fatalf("background bound_secret StartOpts.ProviderRoute = %v, want nil", bgStart.ProviderRouteValue())
 			}
 		},
 	)

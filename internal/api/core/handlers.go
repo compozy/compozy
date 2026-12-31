@@ -253,7 +253,9 @@ func (h *BaseHandlers) DeleteSession(c *gin.Context) {
 		h.deleteSessionTree(c, info, policy)
 		return
 	}
-	if err := h.Sessions.Delete(c.Request.Context(), sessionID); err != nil {
+	ctx, cancel := sessionChangeContext(c)
+	defer cancel()
+	if err := h.Sessions.Delete(ctx, sessionID); err != nil {
 		if errors.Is(err, session.ErrDeleteStopAccepted) {
 			h.continueProcessCleanup(sessionID, policy, err)
 		}

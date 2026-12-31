@@ -272,7 +272,7 @@ function ActionGroups({ options }: { options: HeaderProps }) {
             onClick={() => update({ seenRequired: false, state: "idle", column: "in_review" })}
           >
             <CheckCheck />
-            Mark as seen
+            Mark seen
           </DropdownMenuItem>
         )}
       </DropdownMenuGroup>

@@ -23,7 +23,6 @@ type proxyAccountCache struct {
 	windows          []Window
 	balances         []Balance
 	spendCaps        []SpendCap
-	quotaBlocked     bool
 	measuredAt       *time.Time
 	lastAttempt      time.Time
 	attemptSeq       uint64
@@ -339,7 +338,6 @@ func (c *ProxyCollector) fetchOne(
 		entry.windows = cloneWindows(res.snapshot.Windows)
 		entry.balances = cloneBalances(res.snapshot.Balances)
 		entry.spendCaps = cloneSpendCaps(res.snapshot.SpendCaps)
-		entry.quotaBlocked = res.quotaBlocked
 		entry.measuredAt = &now
 		if res.rateLimitErr == nil {
 			entry.strikes = 0
@@ -383,7 +381,7 @@ func (c *ProxyCollector) readAccountUsage(
 		return proxyReadResult{usageErr: usageErr, rateLimitErr: rateLimitErr}
 	}
 	if resp.StatusCode != http.StatusOK {
-		usageErr := classifyProxyStatusCode(resp.StatusCode, t.ProviderName)
+		usageErr := classifyProxyStatusCode(resp.StatusCode, resp.RetryAfter, t.ProviderName)
 		var rateLimitErr *UsageError
 		if resp.StatusCode == http.StatusTooManyRequests {
 			rateLimitErr = usageErr
@@ -398,11 +396,11 @@ func (c *ProxyCollector) readAccountUsage(
 		}
 		return proxyReadResult{snapshot: snap}
 	case codexProviderID:
-		snap, blocked, err := decodeCodexHTTPWithLimitFlag(resp.Body)
+		snap, err := decodeCodexHTTP(resp.Body)
 		if err != nil {
 			return proxyReadResult{usageErr: AsUsageError(err, t.ProviderName)}
 		}
-		return proxyReadResult{snapshot: snap, quotaBlocked: blocked}
+		return proxyReadResult{snapshot: snap}
 	default:
 		return proxyReadResult{usageErr: NewUsageError(ErrorCodeNoCollector, t.ProviderName)}
 	}
@@ -434,9 +432,6 @@ func (c *ProxyCollector) buildAccounts(
 				item.SpendCaps = cloneSpendCaps(entry.spendCaps)
 				item.MeasuredAt = clonePointer(entry.measuredAt)
 				item.Error = cloneUsageError(entry.lastErr)
-				if entry.quotaBlocked {
-					item.State = PoolAccountWaiting
-				}
 			}
 			if item.State == PoolAccountWaiting && item.AvailableAt == nil {
 				item.AvailableAt = exhaustedAvailableAtWithBlocks(item.Windows, a.Blocks, now)

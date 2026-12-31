@@ -96,10 +96,12 @@ type SubagentCancelPayload struct {
 }
 
 type SubagentSummaryPayload struct {
-	Live       int    `json:"live"`
-	Total      int    `json:"total"`
-	Failed     int    `json:"failed"`
-	Attention  int    `json:"attention"`
+	Live      int `json:"live"`
+	Total     int `json:"total"`
+	Failed    int `json:"failed"`
+	Attention int `json:"attention"`
+	// Unseen counts the delegated subagents that a family Mark seen can clear.
+	Unseen     int    `json:"unseen,omitzero"`
 	MostUrgent string `json:"most_urgent"`
 }
 
@@ -185,7 +187,8 @@ func SubagentSummaryFromStore(summary store.SubagentSummary) *SubagentSummaryPay
 	}
 	// A resumed child displays as running, so it counts live on the payload.
 	return &SubagentSummaryPayload{Live: summary.Live + summary.Resumed, Total: summary.Total,
-		Failed: summary.Failed, Attention: summary.Attention, MostUrgent: summary.MostUrgent}
+		Failed: summary.Failed, Attention: summary.Attention,
+		Unseen: summary.Unseen, MostUrgent: summary.MostUrgent}
 }
 
 type SubagentPullRequestPayload struct {

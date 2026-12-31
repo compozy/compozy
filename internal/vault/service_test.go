@@ -1089,6 +1089,14 @@ func TestServiceWriteLockCancellationAndRollbackVersion(t *testing.T) {
 			_, err := svc.PutSecret(t.Context(), ref, "token", "initial")
 			putErr <- err
 		}()
+		releaseWriter := sync.OnceFunc(func() { close(store.release) })
+		joined := false
+		t.Cleanup(func() {
+			releaseWriter()
+			if !joined {
+				<-putErr
+			}
+		})
 		<-store.entered
 
 		canceledCtx, cancel := context.WithCancel(t.Context())
@@ -1106,8 +1114,10 @@ func TestServiceWriteLockCancellationAndRollbackVersion(t *testing.T) {
 			t.Fatalf("RevertSecret(canceled) error = %v, want context.Canceled", err)
 		}
 
-		close(store.release)
-		if err := <-putErr; err != nil {
+		releaseWriter()
+		err = <-putErr
+		joined = true
+		if err != nil {
 			t.Fatalf("initial PutSecret() error = %v", err)
 		}
 	})

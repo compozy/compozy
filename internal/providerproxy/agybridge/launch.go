@@ -2,6 +2,7 @@ package agybridge
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -46,7 +47,12 @@ type LaunchConfig struct {
 
 // EnsureManagedGeminiDir creates and secures CompozyOS's dedicated --gemini-dir for routed agy
 // sessions without touching the user's own Antigravity folder.
-func EnsureManagedGeminiDir(homeDir string) (string, error) {
+func EnsureManagedGeminiDir(ctx context.Context, homeDir string) (string, error) {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+	}
 	cleanHome := filepath.Clean(strings.TrimSpace(homeDir))
 	if cleanHome == "" || cleanHome == "." {
 		return "", errors.New("agybridge: Compozy home directory is required")
@@ -56,8 +62,18 @@ func EnsureManagedGeminiDir(homeDir string) (string, error) {
 	if err := providerenv.EnsurePrivateDirUnder(cleanHome, geminiDir); err != nil {
 		return "", fmt.Errorf("agybridge: prepare managed gemini directory: %w", err)
 	}
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+	}
 	if err := providerenv.EnsurePrivateDirUnder(cleanHome, cliDir); err != nil {
 		return "", fmt.Errorf("agybridge: prepare managed antigravity-cli directory: %w", err)
+	}
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
 	}
 	settingsPath := filepath.Join(cliDir, agySettingsFile)
 	existing, err := os.ReadFile(settingsPath)
@@ -65,6 +81,11 @@ func EnsureManagedGeminiDir(homeDir string) (string, error) {
 		return "", fmt.Errorf("agybridge: read managed gateway settings: %w", err)
 	}
 	if err != nil || !bytes.Equal(existing, gatewaySettingsJSON) {
+		if ctx != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return "", ctxErr
+			}
+		}
 		if err := fileutil.AtomicWriteFile(settingsPath, gatewaySettingsJSON, 0o600); err != nil {
 			return "", fmt.Errorf("agybridge: write managed gateway settings: %w", err)
 		}
@@ -129,4 +150,68 @@ func shouldStripEnvKey(upperKey string) bool {
 		return true
 	}
 	return strings.HasPrefix(upperKey, "AGY_LLM_GATEWAY_")
+}
+
+// PrepareLaunch resolves the active upstream route, binds it to a per-process ephemeral token,
+// opens the loopback listener on first use, prepares CompozyOS's isolated --gemini-dir, and
+// returns the scrubbed subprocess args and environment.
+func (b *Bridge) PrepareLaunch(
+	ctx context.Context,
+	args []string,
+	baseEnv []string,
+) (LaunchConfig, error) {
+	if b == nil {
+		return LaunchConfig{}, errBridgeNil
+	}
+	if b.upstream == nil {
+		return LaunchConfig{}, ErrRouteUnavailable
+	}
+	up, err := b.upstream(ctx)
+	if err != nil {
+		return LaunchConfig{}, err
+	}
+	return b.PrepareLaunchForUpstream(ctx, up, args, baseEnv)
+}
+
+// PrepareLaunchForUpstream binds a resolved upstream route to a per-process ephemeral token for
+// the lifetime of the subprocess, opens the loopback listener on first use, prepares CompozyOS's
+// isolated --gemini-dir, and returns the scrubbed subprocess args and environment.
+func (b *Bridge) PrepareLaunchForUpstream(
+	ctx context.Context,
+	up Upstream,
+	args []string,
+	baseEnv []string,
+) (LaunchConfig, error) {
+	if b == nil {
+		return LaunchConfig{}, errBridgeNil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return LaunchConfig{}, err
+	}
+	_, validOrigin := parseTrustedUpstreamOrigin(up.BaseURL)
+	if !validOrigin || strings.TrimSpace(up.RouteID) == "" || strings.TrimSpace(up.ClientKey) == "" {
+		return LaunchConfig{}, ErrRouteUnavailable
+	}
+	advertised := AdvertisedModels(up.Models)
+	if len(advertised) == 0 {
+		return LaunchConfig{}, ErrNoModels
+	}
+	geminiDir, err := EnsureManagedGeminiDir(ctx, b.homeDir)
+	if err != nil {
+		return LaunchConfig{}, err
+	}
+	binding, err := b.BindRoute(ctx, FamilyAgy, up)
+	if err != nil {
+		return LaunchConfig{}, err
+	}
+	return LaunchConfig{
+		Args:      InjectGeminiDirArg(args, geminiDir),
+		Env:       BuildLaunchEnv(baseEnv, binding.URL, binding.Token, advertised),
+		Token:     binding.Token,
+		GeminiDir: geminiDir,
+		Release:   binding.Release,
+	}, nil
 }

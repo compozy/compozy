@@ -289,10 +289,15 @@ func TestProviderProxyAgyBridgeEndToEnd(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Prompt(after restart) error = %v", err)
 			}
+			var resumedReply strings.Builder
 			for ev := range resumedEvents {
 				if ev.Type == acp.EventTypeError {
 					t.Fatalf("Prompt(after restart) emitted error: %v", ev.Error)
 				}
+				resumedReply.WriteString(ev.Text)
+			}
+			if !strings.Contains(resumedReply.String(), "resumed ok") {
+				t.Fatalf("Prompt(after restart) reply = %q, want %q", resumedReply.String(), "resumed ok")
 			}
 
 			// 6. Unknown thread from another folder: remove saved conversation file so session/load returns
@@ -312,10 +317,15 @@ func TestProviderProxyAgyBridgeEndToEnd(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Prompt(fresh thread) error = %v", err)
 			}
+			var freshReply strings.Builder
 			for ev := range freshEvents {
 				if ev.Type == acp.EventTypeError {
 					t.Fatalf("Prompt(fresh thread) emitted error: %v", ev.Error)
 				}
+				freshReply.WriteString(ev.Text)
+			}
+			if !strings.Contains(freshReply.String(), "resumed ok") {
+				t.Fatalf("Prompt(fresh thread) reply = %q, want %q", freshReply.String(), "resumed ok")
 			}
 
 			// Verify route formatting, logging, and JSON marshaling never expose the proxy client key.
@@ -431,6 +441,77 @@ func TestProviderProxyAgyBridgeEndToEnd(t *testing.T) {
 			t.Fatal("agyBridge started when providers.agy.command is customized")
 		}
 	})
+
+	t.Run("Should report stream read and close errors instead of accepting partial text", func(t *testing.T) {
+		readFail := &failingReadCloser{
+			data:    []byte("data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"partial\"}]}}]}\n\n"),
+			readErr: errors.New("unexpected EOF"),
+		}
+		if _, err := readFakeAgyStreamBody(readFail); !errors.Is(err, readFail.readErr) {
+			t.Fatalf("readFakeAgyStreamBody(read error) error = %v, want %v", err, readFail.readErr)
+		}
+
+		closeFail := &failingReadCloser{
+			data:     []byte("data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"ok\"}]}}]}\n\n"),
+			closeErr: errors.New("stream reset on close"),
+		}
+		if _, err := readFakeAgyStreamBody(closeFail); !errors.Is(err, closeFail.closeErr) {
+			t.Fatalf("readFakeAgyStreamBody(close error) error = %v, want %v", err, closeFail.closeErr)
+		}
+	})
+}
+
+type failingReadCloser struct {
+	data     []byte
+	offset   int
+	readErr  error
+	closeErr error
+}
+
+func (f *failingReadCloser) Read(p []byte) (int, error) {
+	if f.offset < len(f.data) {
+		n := copy(p, f.data[f.offset:])
+		f.offset += n
+		if f.offset >= len(f.data) && f.readErr != nil {
+			return n, f.readErr
+		}
+		return n, nil
+	}
+	if f.readErr != nil {
+		return 0, f.readErr
+	}
+	return 0, io.EOF
+}
+
+func (f *failingReadCloser) Close() error {
+	return f.closeErr
+}
+
+func readFakeAgyStreamBody(body io.ReadCloser) ([]byte, error) {
+	data, readErr := io.ReadAll(body)
+	closeErr := body.Close()
+	if readErr != nil {
+		return nil, errors.Join(readErr, closeErr)
+	}
+	if closeErr != nil {
+		return nil, closeErr
+	}
+	return data, nil
+}
+
+func fakeAgyConfigOptions(currentModel string) []map[string]any {
+	return []map[string]any{
+		{
+			"type":         "select",
+			"id":           "model",
+			"name":         "Model",
+			"category":     "model",
+			"currentValue": currentModel,
+			"options": []map[string]string{
+				{"value": "gemini-3-flash", "name": "Gemini 3 Flash"},
+			},
+		},
+	}
 }
 
 func runFakeAgyACPBinary() {
@@ -479,15 +560,24 @@ func runFakeAgyACPBinary() {
 	}
 
 	convDir := filepath.Join(geminiDir, "antigravity-cli", "conversations")
-	_ = os.MkdirAll(convDir, 0o700)
+	if err := os.MkdirAll(convDir, 0o700); err != nil {
+		_, _ = fmt.Fprintf(os.Stderr, "fake-agy: mkdir conversations: %v\n", err)
+		os.Exit(5)
+	}
 	appendTrace("launch:ok:" + geminiDir)
 
 	scanner := bufio.NewScanner(os.Stdin)
 	scanner.Buffer(make([]byte, 1024*1024), 4*1024*1024)
 	enc := json.NewEncoder(os.Stdout)
-	writeMsg := func(msg any) { _ = enc.Encode(msg) }
+	writeMsg := func(msg any) {
+		if err := enc.Encode(msg); err != nil {
+			_, _ = fmt.Fprintf(os.Stderr, "fake-agy: write frame: %v\n", err)
+			os.Exit(6)
+		}
+	}
 	httpClient := &http.Client{}
 	seq := 0
+	currentModel := "gemini-3-flash"
 
 	for scanner.Scan() {
 		var req struct {
@@ -525,7 +615,7 @@ func runFakeAgyACPBinary() {
 			}
 			modelsReq.Header.Set("Authorization", "Bearer "+gatewayToken)
 			modelsResp, mErr := httpClient.Do(modelsReq)
-			if mErr != nil || modelsResp.StatusCode != http.StatusOK {
+			if mErr != nil {
 				writeMsg(map[string]any{
 					"jsonrpc": "2.0",
 					"id":      req.ID,
@@ -533,27 +623,46 @@ func runFakeAgyACPBinary() {
 				})
 				continue
 			}
-			_ = modelsResp.Body.Close()
+			_, modelsErr := readFakeAgyStreamBody(modelsResp.Body)
+			if modelsErr != nil || modelsResp.StatusCode != http.StatusOK {
+				writeMsg(map[string]any{
+					"jsonrpc": "2.0",
+					"id":      req.ID,
+					"error":   map[string]any{"code": -32603, "message": "failed to query bridge models"},
+				})
+				continue
+			}
 			seq++
 			sid := fmt.Sprintf("00000000-0000-4000-8000-%012d", seq)
-			_ = os.WriteFile(filepath.Join(convDir, sid+".json"), []byte(`{"id":"`+sid+`"}`), 0o600)
+			if err := os.WriteFile(filepath.Join(convDir, sid+".json"), []byte(`{"id":"`+sid+`"}`), 0o600); err != nil {
+				writeMsg(map[string]any{
+					"jsonrpc": "2.0",
+					"id":      req.ID,
+					"error":   map[string]any{"code": -32603, "message": "persist conversation: " + err.Error()},
+				})
+				continue
+			}
 			appendTrace("session/new:" + sid)
 			writeMsg(map[string]any{
 				"jsonrpc": "2.0",
 				"id":      req.ID,
 				"result": map[string]any{
-					"sessionId": sid,
-					"models": map[string]any{
-						"currentModelId":  "gemini-3-flash",
-						"availableModels": []map[string]any{{"modelId": "gemini-3-flash", "name": "Gemini 3 Flash"}},
-					},
+					"sessionId":     sid,
+					"configOptions": fakeAgyConfigOptions(currentModel),
 				},
 			})
 		case "session/load":
 			var p struct {
 				SessionID string `json:"sessionId"`
 			}
-			_ = json.Unmarshal(req.Params, &p)
+			if err := json.Unmarshal(req.Params, &p); err != nil {
+				writeMsg(map[string]any{
+					"jsonrpc": "2.0",
+					"id":      req.ID,
+					"error":   map[string]any{"code": -32602, "message": "invalid session/load params: " + err.Error()},
+				})
+				continue
+			}
 			if _, statErr := os.Stat(filepath.Join(convDir, p.SessionID+".json")); statErr != nil {
 				appendTrace("session/load:missing:" + p.SessionID)
 				writeMsg(map[string]any{
@@ -571,10 +680,39 @@ func runFakeAgyACPBinary() {
 				"jsonrpc": "2.0",
 				"id":      req.ID,
 				"result": map[string]any{
-					"models": map[string]any{
-						"currentModelId":  "gemini-3-flash",
-						"availableModels": []map[string]any{{"modelId": "gemini-3-flash", "name": "Gemini 3 Flash"}},
+					"configOptions": fakeAgyConfigOptions(currentModel),
+				},
+			})
+		case "session/set_config_option":
+			var p struct {
+				ConfigID string `json:"configId"`
+				Value    string `json:"value"`
+			}
+			if err := json.Unmarshal(req.Params, &p); err != nil {
+				writeMsg(map[string]any{
+					"jsonrpc": "2.0",
+					"id":      req.ID,
+					"error": map[string]any{
+						"code":    -32602,
+						"message": "invalid config option params: " + err.Error(),
 					},
+				})
+				continue
+			}
+			if p.ConfigID != "model" || p.Value != "gemini-3-flash" {
+				writeMsg(map[string]any{
+					"jsonrpc": "2.0",
+					"id":      req.ID,
+					"error":   map[string]any{"code": -32602, "message": "unsupported config option"},
+				})
+				continue
+			}
+			currentModel = p.Value
+			writeMsg(map[string]any{
+				"jsonrpc": "2.0",
+				"id":      req.ID,
+				"result": map[string]any{
+					"configOptions": fakeAgyConfigOptions(currentModel),
 				},
 			})
 		case "session/prompt":
@@ -584,7 +722,17 @@ func runFakeAgyACPBinary() {
 					Text string `json:"text"`
 				} `json:"prompt"`
 			}
-			_ = json.Unmarshal(req.Params, &p)
+			if err := json.Unmarshal(req.Params, &p); err != nil {
+				writeMsg(map[string]any{
+					"jsonrpc": "2.0",
+					"id":      req.ID,
+					"error": map[string]any{
+						"code":    -32602,
+						"message": "invalid session/prompt params: " + err.Error(),
+					},
+				})
+				continue
+			}
 			var promptText strings.Builder
 			for _, block := range p.Prompt {
 				promptText.WriteString(block.Text)
@@ -617,10 +765,22 @@ func runFakeAgyACPBinary() {
 				})
 				continue
 			}
-			bodyBytes, _ := io.ReadAll(genResp.Body)
-			_ = genResp.Body.Close()
+			bodyBytes, readErr := readFakeAgyStreamBody(genResp.Body)
+			if readErr != nil {
+				writeMsg(map[string]any{
+					"jsonrpc": "2.0",
+					"id":      req.ID,
+					"error":   map[string]any{"code": -32603, "message": "read bridge stream: " + readErr.Error()},
+				})
+				continue
+			}
 			if genResp.StatusCode == http.StatusTooManyRequests {
-				retrySec, _ := strconv.Atoi(strings.TrimSpace(genResp.Header.Get("Retry-After")))
+				retrySec := 0
+				if parsed, parseErr := strconv.Atoi(
+					strings.TrimSpace(genResp.Header.Get("Retry-After")),
+				); parseErr == nil {
+					retrySec = parsed
+				}
 				writeMsg(map[string]any{
 					"jsonrpc": "2.0",
 					"id":      req.ID,

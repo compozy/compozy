@@ -1,10 +1,10 @@
 // Invariant: operator proposal dispositions (dismiss, snooze, unsnooze) route to the owning
 // computer, invalidate instance + session catalog reads on settle, and translate every backend
 // error code into clear copy.
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { computerQueryKey, LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 
@@ -85,6 +85,50 @@ describe("useProposalDispositions", () => {
       code: "",
       words: "Couldn't update this proposal. Try again.",
     });
+  });
+
+  it("Should wait for the reports and not for the slow session lists", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let answerReports: () => void = () => undefined;
+    const reports = vi
+      .fn<() => Promise<string>>()
+      .mockResolvedValueOnce("old")
+      .mockImplementation(
+        () =>
+          new Promise(resolve => {
+            answerReports = () => resolve("new");
+          })
+      );
+    const reportsKey = agentKeys.instanceProjectedReports(INSTANCE.id);
+    for (const options of [
+      { queryKey: reportsKey, queryFn: reports },
+      {
+        queryKey: [...computerQueryKey(LOCAL_COMPUTER_ID, "sessions", "list"), "ws-1"],
+        queryFn: () => new Promise<string>(() => undefined),
+      },
+    ]) {
+      onTestFinished(new QueryObserver<string>(client, options).subscribe(() => undefined));
+    }
+    await waitFor(() => expect(client.getQueryData(reportsKey)).toBe("old"));
+    const { result } = renderHook(() => useProposalDispositions(), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    });
+
+    act(() =>
+      result.current.dismiss.mutate({
+        computerId: LOCAL_COMPUTER_ID,
+        instance: INSTANCE,
+        reportId: "rpt-1",
+        proposal: 0,
+      })
+    );
+    await waitFor(() => expect(reports).toHaveBeenCalledTimes(2));
+    expect(result.current.dismiss.isPending).toBe(true);
+    await act(async () => answerReports());
+    await waitFor(() => expect(result.current.dismiss.isPending).toBe(false));
+    expect(client.getQueryData(reportsKey)).toBe("new");
   });
 
   it("Should dismiss, snooze, and unsnooze and invalidate instance + session catalog caches", async () => {

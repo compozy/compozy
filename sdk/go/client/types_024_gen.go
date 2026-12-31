@@ -260,8 +260,9 @@ type ProviderProxyProviderStatus struct {
 
 // ProviderProxyRecheckStatus is a daemon API value.
 type ProviderProxyRecheckStatus struct {
-	Enabled   bool `json:"enabled"`
-	Available bool `json:"available"`
+	Enabled   bool   `json:"enabled"`
+	Available bool   `json:"available"`
+	Reason    string `json:"reason,omitempty"`
 }
 
 // ProviderProxyStatus is a daemon API value.

@@ -19,7 +19,7 @@ import {
 
 import { tidyMenuTree, type MenuTreeNode } from "@compozy/ui";
 
-import { canMarkSeen, hasSessionFamily } from "./session-seen";
+import { canMarkSeen, familyNeedsYou } from "./session-seen";
 import { isArchivedAlwaysOnSession } from "./always-on-session-view";
 import { isSessionLabelOwner } from "./session-labels-model";
 import type { SessionMenuInput, SessionRowLayoutMenu } from "./session-menu-tree";
@@ -133,12 +133,12 @@ export function sessionSeenNodes(
       disabled,
       onSelect: () => onMarkSeen(session),
     });
-  if (onMarkFamilySeen && hasSessionFamily(session))
+  if (onMarkFamilySeen && familyNeedsYou(session))
     nodes.push({
       kind: "item",
       id: "mark-family-seen",
       testId: `${testIdPrefix}-mark-family-seen-${session.id}`,
-      label: m.session_list_mark_family_seen({}, { locale }),
+      label: m.session_list_mark_all_seen({}, { locale }),
       icon: CheckCheck,
       disabled,
       onSelect: () => onMarkFamilySeen(session),

@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,6 +21,9 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/agentidentity"
+	"github.com/compozy/compozy/internal/api/contract"
+	core "github.com/compozy/compozy/internal/api/core"
 	attachmentspkg "github.com/compozy/compozy/internal/attachments"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	eventspkg "github.com/compozy/compozy/internal/events"
@@ -30,6 +35,7 @@ import (
 	"github.com/compozy/compozy/internal/testutil/acpmock"
 	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
 	"github.com/compozy/compozy/internal/transcript"
+	"github.com/gin-gonic/gin"
 )
 
 type daemonQuotaClock struct {
@@ -1905,6 +1911,225 @@ func TestProviderProxyQuotaWaitTenSessionPermitFence(t *testing.T) {
 				if rows := pendingQuotaWaitsForDaemon(t, ctx, d, sessions[i].ID); len(rows) != 1 {
 					t.Fatalf("session %d did not remain waiting: %+v", i, rows)
 				}
+			}
+		},
+	)
+}
+
+// Invariant: automatic account recheck verifies a quota-blocked account only after the usage decoder
+// observes open provider quota, immediately polls the pool, and resumes waiting sessions through S6;
+// disabling recheck_accounts stops automatic checks while keeping operator-only manual recheck working.
+// Owner: daemon provider proxy wiring, usage decoder, recheck API, and S6 quota wait resume (IT-008).
+func TestProviderProxyAccountRecheckResumesWaitingSession(t *testing.T) {
+	t.Run(
+		"Should verify recovered quota via decoder, poll immediately, and resume waiting sessions on auto and manual recheck [IT-008]",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			home := testHomePaths(t)
+			start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newDaemonQuotaClock(start)
+
+			reg := registerQuotaMockAgent(t, home, acpmock.AgentFixture{
+				Name:                "claude-it008",
+				Provider:            "claude",
+				Permissions:         "approve-all",
+				Prompt:              "Account recheck resume agent.",
+				ProvidersCapability: true,
+				ProxyVerifyPath:     "/v1/messages",
+				Turns: []acpmock.TurnFixture{
+					{
+						Name:  "auto-task",
+						Match: acpmock.TurnMatch{UserTextContains: "wait-auto-recheck"},
+						Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "resumed by auto recheck"}},
+					},
+					{
+						Name:  "manual-task",
+						Match: acpmock.TurnMatch{UserTextContains: "wait-manual-recheck"},
+						Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "resumed by manual recheck"}},
+					},
+				},
+			})
+
+			cfg := seedQuotaWaitConfig(t, home, reg, nil)
+			d := bootQuotaWaitDaemon(t, ctx, home, &cfg, clock)
+			t.Cleanup(func() {
+				if err := d.Shutdown(testutil.Context(t)); err != nil {
+					t.Error(err)
+				}
+			})
+
+			upstream := proxytest.New(t)
+			returnAt := start.Add(20 * time.Minute)
+			upstream.Set("/v1/messages", proxytest.Response{Status: 429, Body: `{"error":"rate_limit"}`})
+			upstream.Set("/v8/management/credentials", proxytest.Response{
+				Status: 200,
+				Body:   waitingClaudeCredentialsJSON(returnAt),
+			})
+			upstream.Set("/v8/management/requests/api-call", proxytest.Response{
+				Status: 200,
+				Body:   `{"status_code":200,"body":"{\"five_hour\":{\"utilization\":100}}"}`,
+			})
+			upstream.SetHandler("/v8/management/credentials/verify", func(_ *http.Request) proxytest.Response {
+				upstream.Set("/v1/messages", proxytest.Response{Status: 200, Body: `{"ok":true}`})
+				upstream.Set("/v8/management/credentials", proxytest.Response{
+					Status: 200,
+					Body:   openClaudeCredentialsJSON,
+				})
+				return proxytest.Response{Status: 200, Body: `{"success":true}`}
+			})
+			connectQuotaProxy(t, ctx, d, upstream)
+
+			workspace := resolveDaemonWorkspace(t, d.workspaceResolver, filepath.Join(t.TempDir(), "workspace"))
+			manager := d.sessions.(*session.Manager)
+
+			// 1. Session enters S6 quota wait on the blocked Claude account.
+			sAuto, err := manager.Create(ctx, &session.CreateOpts{
+				AgentName: reg.AgentName, Workspace: workspace.ID, Type: session.SessionTypeUser,
+			})
+			if err != nil {
+				t.Fatalf("Create(auto) error = %v", err)
+			}
+			chAuto, err := manager.Prompt(ctx, sAuto.ID, "wait-auto-recheck")
+			if err != nil {
+				t.Fatalf("Prompt(auto) error = %v", err)
+			}
+			_ = drainPromptEvents(chAuto)
+			if rows := pendingQuotaWaitsForDaemon(t, ctx, d, sAuto.ID); len(rows) != 1 {
+				t.Fatalf("pending waits = %+v, want 1", rows)
+			}
+
+			// 2. At +15m, provider still reports 100% -> decoder denies verify; session stays waiting.
+			clock.Advance(15 * time.Minute)
+			d.providerUsage.proxy.Wake()
+			waitForConditionWithin(t, "periodic usage check observes 100%", 5*time.Second, func() bool {
+				m, ok := d.providerUsage.UsageMetrics()["provider_proxy_recheck_total"].(map[string]uint64)
+				return ok && upstream.Hits("/v8/management/requests/api-call") >= 1 && m["not_ready"] >= 1
+			})
+			if got := upstream.Hits("/v8/management/credentials/verify"); got != 0 {
+				t.Fatalf("verify hits while exhausted = %d, want 0", got)
+			}
+			if rows := pendingQuotaWaitsForDaemon(t, ctx, d, sAuto.ID); len(rows) != 1 {
+				t.Fatalf("session resumed while exhausted: %+v", rows)
+			}
+
+			// 3. At +20m (expected return time), provider reports 20% -> auto recheck verifies once,
+			// polls immediately, and S6 resumes the waiting session.
+			upstream.Set("/v8/management/requests/api-call", proxytest.Response{
+				Status: 200,
+				Body:   `{"status_code":200,"body":"{\"five_hour\":{\"utilization\":20}}"}`,
+			})
+			clock.Advance(5 * time.Minute)
+			d.providerUsage.proxy.Wake()
+
+			waitForConditionWithin(t, "waiting session resumes after auto recheck", 10*time.Second, func() bool {
+				return !sAuto.IsPrompting() &&
+					len(pendingQuotaWaitsForDaemon(t, ctx, d, sAuto.ID)) == 0 &&
+					quotaHasAgentText(quotaStoredEvents(t, ctx, manager, sAuto.ID), "resumed by auto recheck")
+			})
+			if got := upstream.Hits("/v8/management/credentials/verify"); got != 1 {
+				t.Fatalf("verify hits after auto recovery = %d, want 1", got)
+			}
+			if got := upstream.Hits("/v8/management/routing/cooldown/reset"); got != 0 {
+				t.Fatalf("cooldown reset hits = %d, want 0", got)
+			}
+			metrics, ok := d.providerUsage.UsageMetrics()["provider_proxy_recheck_total"].(map[string]uint64)
+			if !ok || metrics["success"] != 1 || metrics["not_ready"] != 1 {
+				t.Fatalf("provider_proxy_recheck_total = %#v, want success=1 not_ready=1", metrics)
+			}
+
+			// 4. Turn off automatic rechecks; verify manual operator API recheck still resumes a waiting session
+			// while agent callers are rejected with 403 provider_proxy_operator_only.
+			disabled := false
+			if _, err := d.providerUsage.proxy.Update(
+				ctx,
+				providerproxy.Patch{RecheckAccounts: &disabled},
+			); err != nil {
+				t.Fatalf("Update(recheck_accounts=false) error = %v", err)
+			}
+			nextReturn := clock.Now().Add(10 * time.Minute)
+			upstream.Set("/v1/messages", proxytest.Response{Status: 429, Body: `{"error":"rate_limit"}`})
+			upstream.Set("/v8/management/credentials", proxytest.Response{
+				Status: 200,
+				Body:   waitingClaudeCredentialsJSON(nextReturn),
+			})
+			if _, err := d.providerUsage.proxy.Poll(ctx); err != nil {
+				t.Fatalf("Poll(waiting) error = %v", err)
+			}
+
+			sManual, err := manager.Create(ctx, &session.CreateOpts{
+				AgentName: reg.AgentName, Workspace: workspace.ID, Type: session.SessionTypeUser,
+			})
+			if err != nil {
+				t.Fatalf("Create(manual) error = %v", err)
+			}
+			chManual, err := manager.Prompt(ctx, sManual.ID, "wait-manual-recheck")
+			if err != nil {
+				t.Fatalf("Prompt(manual) error = %v", err)
+			}
+			_ = drainPromptEvents(chManual)
+			if rows := pendingQuotaWaitsForDaemon(t, ctx, d, sManual.ID); len(rows) != 1 {
+				t.Fatalf("manual test pending waits = %+v, want 1", rows)
+			}
+
+			// Advance past returnAt + 15m -> wait for a poll cycle and verify automatic recheck stays off.
+			beforeAutoHits := upstream.Hits("/v8/management/requests/api-call")
+			beforeCredHits := upstream.Hits("/v8/management/credentials")
+			clock.Advance(20 * time.Minute)
+			d.providerUsage.proxy.Wake()
+			waitForConditionWithin(t, "poll runs while automatic recheck stays off", 5*time.Second, func() bool {
+				return upstream.Hits("/v8/management/credentials") > beforeCredHits
+			})
+			if upstream.Hits("/v8/management/credentials/verify") != 1 ||
+				upstream.Hits("/v8/management/requests/api-call") != beforeAutoHits {
+				t.Fatalf("automatic recheck ran while disabled")
+			}
+
+			accountID := d.providerUsage.proxy.Accounts(providerproxy.ProviderClaude)[0].ID
+			handlers := core.NewBaseHandlers(&core.BaseHandlerConfig{ProviderProxy: d.providerUsage.proxy})
+			router := gin.New()
+			router.POST("/api/provider-proxy/accounts/:account_id/recheck", handlers.RecheckProviderProxyAccount)
+
+			// Agent caller is denied.
+			recAgent := httptest.NewRecorder()
+			reqAgent := httptest.NewRequestWithContext(
+				ctx,
+				http.MethodPost,
+				"/api/provider-proxy/accounts/"+accountID+"/recheck",
+				http.NoBody,
+			)
+			reqAgent.Header.Set(agentidentity.HeaderSessionID, sManual.ID)
+			router.ServeHTTP(recAgent, reqAgent)
+			if recAgent.Code != http.StatusForbidden {
+				t.Fatalf("agent recheck status = %d body = %s, want 403", recAgent.Code, recAgent.Body.String())
+			}
+			var denied contract.ErrorPayload
+			if err := json.Unmarshal(recAgent.Body.Bytes(), &denied); err != nil {
+				t.Fatal(err)
+			}
+			if denied.Code != contract.CodeProviderProxyOperatorOnly {
+				t.Fatalf("agent error code = %q, want %q", denied.Code, contract.CodeProviderProxyOperatorOnly)
+			}
+
+			// Local operator manual recheck succeeds, polls immediately, and S6 resumes sManual.
+			recOp := httptest.NewRecorder()
+			reqOp := httptest.NewRequestWithContext(
+				ctx,
+				http.MethodPost,
+				"/api/provider-proxy/accounts/"+accountID+"/recheck",
+				http.NoBody,
+			)
+			router.ServeHTTP(recOp, reqOp)
+			if recOp.Code != http.StatusOK {
+				t.Fatalf("operator recheck status = %d body = %s, want 200", recOp.Code, recOp.Body.String())
+			}
+			waitForConditionWithin(t, "waiting session resumes after manual recheck", 10*time.Second, func() bool {
+				return !sManual.IsPrompting() &&
+					len(pendingQuotaWaitsForDaemon(t, ctx, d, sManual.ID)) == 0 &&
+					quotaHasAgentText(quotaStoredEvents(t, ctx, manager, sManual.ID), "resumed by manual recheck")
+			})
+			if got := upstream.Hits("/v8/management/credentials/verify"); got != 2 {
+				t.Fatalf("verify hits after manual recheck = %d, want 2", got)
 			}
 		},
 	)

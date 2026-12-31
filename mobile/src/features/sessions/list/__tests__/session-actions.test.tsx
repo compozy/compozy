@@ -17,13 +17,14 @@ import { shareOpenSession } from "../../details/open-sessions";
 import { useOpenSessionActions } from "../../details/use-open-session-actions";
 import type { SessionStore } from "../../session-store";
 import { actionFailureReason } from "../session-action-failure";
-import { sessionChangesStoreFor, withChanges } from "../session-changes-store";
+import { sessionChangesStoreFor, withChanges, type SessionChanges } from "../session-changes-store";
 import { forkSession } from "../session-fork";
 import { labelChange, labelSections, toggledLabels } from "../session-labels-model";
 import { formatReturnTime, laterPresetTime } from "../session-later-times";
 import { sessionMenu, sessionSwipes } from "../session-menu";
 import { sessionNoticeStoreFor } from "../session-notice-store";
 import { sessionKey } from "../session-threads";
+import { sessionsListStoreFor } from "../sessions-list-store";
 import { useSessionActions } from "../use-session-actions";
 
 const mockLock = { available: true, confirm: jest.fn(async () => true) };
@@ -113,6 +114,9 @@ describe("sessionMenu", () => {
       })
     ).not.toContain("mark-seen");
     expect(actions(item, false)).not.toContain("mark-family-seen");
+    const seen = { ...item, children: { ...item.children!, needs_you: 0 } };
+    expect(actions(seen)).not.toContain("mark-family-seen");
+    expect(actions({ ...item, archived_at: minutesAgo(1) })).not.toContain("mark-family-seen");
   });
   it("Should leave only the verbs of the phone while the computer is offline", () => {
     const [refund] = fixtureStudioSessions;
@@ -193,12 +197,169 @@ describe("useSessionActions", () => {
       });
     const { run, changes } = await setup({ setPinned });
     const done = run("pin", { ref, session: session() });
-    expect(changes().get(sessionKey(ref))?.kind).toBe("pinned");
+    expect(changes().get(sessionKey(ref))).toEqual([expect.objectContaining({ kind: "pinned" })]);
 
     refuse(refusal(500));
     await expect(done).resolves.toBe(false);
     expect(changes().size).toBe(0);
     expect(alert).toHaveBeenCalledWith("Couldn't pin the session", "The disk is full.");
+  });
+
+  /** What the list draws for these rows of the computer. */
+  const drawn = (
+    changes: SessionChanges,
+    sessions: SessionSummary[],
+    ancestors: SessionSummary[] = []
+  ) => {
+    const entry = { computer: fixtureComputersByStatus.online, sessions, ancestors };
+    return withChanges([{ ...entry, live: true, nextCursor: null }], changes)[0]!.sessions;
+  };
+
+  it("Should show the confirmed state until the computer answers a read", async () => {
+    let answerRead: () => void = () => undefined;
+    const read = new Promise<void>(resolve => {
+      answerRead = resolve;
+    });
+    const waiting = session({
+      state: "active",
+      badge: "needs-attention",
+      turn_running: true,
+      attention_dismissible: true,
+      board_column: "needs_you",
+    });
+    const parked = session({ later: { parked_at: minutesAgo(1), pending_messages: 0 } });
+    const archived = session({ archived_at: minutesAgo(1) });
+    const verbs = [
+      { verb: "stop", row: waiting, shown: { state: "stopping", turn_running: true } },
+      {
+        verb: "mark-seen",
+        row: waiting,
+        shown: { badge: "idle", attention_dismissible: false, board_column: "done" },
+      },
+      { verb: "resume", row: parked, shown: { later: undefined } },
+      { verb: "unarchive", row: archived, shown: { archived_at: null } },
+    ] as const;
+    const { api, run, changes } = await setup({
+      stop: jest.fn(async () => "stopping" as const),
+      markSeen: jest.fn(async () => undefined),
+      resumeFromLater: jest.fn(async () => session()),
+    });
+    const list = sessionsListStoreFor(api as unknown as SessionsApi);
+    jest.spyOn(list, "refreshComputer").mockReturnValue(read);
+    // The computer brings the parked child back with its parent.
+    const parkedChild = { ...child, later: parked.later };
+    jest.spyOn(list, "descendantsOf").mockReturnValue([parkedChild]);
+    const targets = verbs.map(({ verb, row }) => ({
+      ref: { ...ref, sessionId: `ses_${verb}` },
+      session: { ...row, id: `ses_${verb}` },
+    }));
+    const done = verbs.map(({ verb }, index) => run(verb, targets[index]!));
+    await act(async () => undefined);
+
+    verbs.forEach(({ shown }, index) => {
+      expect(drawn(changes(), [targets[index]!.session])).toEqual([expect.objectContaining(shown)]);
+    });
+    expect(drawn(changes(), [parkedChild])).toEqual([
+      expect.objectContaining({ later: undefined }),
+    ]);
+    // A child can keep its archived parent on the screen. The parent comes back to the list.
+    expect(drawn(changes(), [], [targets[3]!.session])).toHaveLength(1);
+    answerRead();
+    await expect(Promise.all(done)).resolves.toEqual([true, true, true, true]);
+    expect(changes().size).toBe(0);
+  });
+
+  it("Should leave the signals that a family mark does not clear", async () => {
+    const { api, run, changes } = await setup({
+      markFamilySeen: jest.fn(async () => ({
+        dry_run: false,
+        matched: 1,
+        marked: 1,
+        acknowledged: 0,
+        unchanged: 0,
+        skipped: 0,
+        skip_counts: {},
+        failures: [],
+      })),
+    });
+    let answerRead: () => void = () => undefined;
+    jest
+      .spyOn(sessionsListStoreFor(api as unknown as SessionsApi), "refreshComputer")
+      .mockReturnValue(
+        new Promise<void>(resolve => {
+          answerRead = resolve;
+        })
+      );
+    // One failed subagent has a session to mark. The one that waits belongs to the provider.
+    const main = session({
+      badge: "needs-attention",
+      board_column: "needs_you",
+      attention_dismissible: true,
+      attention_changed_at: minutesAgo(5),
+      instance_summary: {
+        state: "active",
+        checks_enabled: true,
+      } as SessionSummary["instance_summary"],
+      subagent_summary: {
+        total: 2,
+        live: 1,
+        failed: 1,
+        attention: 1,
+        unseen: 1,
+        most_urgent: "attention",
+      },
+    });
+    const done = run("mark-family-seen", { ref, session: main });
+    await act(async () => undefined);
+    expect(drawn(changes(), [main])).toEqual([
+      expect.objectContaining({
+        badge: "waiting",
+        board_column: "waiting",
+        attention_dismissible: false,
+        subagent_summary: expect.objectContaining({ attention: 1, unseen: 0 }),
+      }),
+    ]);
+    const newer = { ...main, attention_changed_at: minutesAgo(1) };
+    expect(drawn(changes(), [newer])).toEqual([newer]);
+    answerRead();
+    await done;
+  });
+
+  it("Should keep a confirmed stop on the row while another action runs on it", async () => {
+    let answerPin: () => void = () => undefined;
+    const answers: (() => void)[] = [];
+    const { api, run, changes } = await setup({
+      stop: jest.fn(async () => "stopped" as const),
+      setPinned: () =>
+        new Promise<SessionSummary>(resolve => {
+          answerPin = () => resolve(session());
+        }),
+    });
+    jest
+      .spyOn(sessionsListStoreFor(api as unknown as SessionsApi), "refreshComputer")
+      .mockImplementation(() => new Promise<void>(resolve => answers.push(resolve)));
+    const working = session({ state: "active", turn_running: true, board_column: "working" });
+    const stopped = run("stop", { ref, session: working });
+    await act(async () => undefined);
+    const pinned = run("pin", { ref, session: working });
+    await act(async () => undefined);
+    const both = {
+      state: "stopped",
+      badge: "stopped",
+      turn_running: false,
+      board_column: "done",
+      pinned_at: expect.any(String),
+    };
+    expect(drawn(changes(), [working])).toEqual([expect.objectContaining(both)]);
+
+    await act(async () => answerPin());
+    expect(answers).toHaveLength(2);
+    // The read after the pin also covers the stop, so no older change stays on the row.
+    answers[1]!();
+    await pinned;
+    expect(changes().size).toBe(0);
+    answers[0]!();
+    await stopped;
   });
 
   it("Should keep the reason of the computer, and ask for another try without one", () => {
@@ -333,10 +494,13 @@ describe("withChanges", () => {
       nextCursor: null,
     };
     const at = minutesAgo(0);
-    const [archived] = withChanges([entry], new Map([[sessionKey(ref), { kind: "archived", at }]]));
+    const [archived] = withChanges(
+      [entry],
+      new Map([[sessionKey(ref), [{ kind: "archived", at }]]])
+    );
     expect(archived!.sessions).toEqual([child]);
     expect(archived!.ancestors).toEqual([{ ...session(), archived_at: at }]);
-    const [deleted] = withChanges([entry], new Map([[sessionKey(ref), { kind: "deleted" }]]));
+    const [deleted] = withChanges([entry], new Map([[sessionKey(ref), [{ kind: "deleted" }]]]));
     expect(deleted).toMatchObject({ sessions: [child], ancestors: [] });
   });
 });

@@ -247,10 +247,11 @@ func (h *BaseHandlers) classifyRoutedProviderAuthProbe(
 	providerName string,
 ) (authproviders.Classification, string, bool) {
 	id := compozyconfig.CanonicalProviderName(providerName)
-	checkCtx, cancel := context.WithTimeout(ctx, providerProxyAuthProbeTimeout)
+	pollCtx, cancel := context.WithTimeout(ctx, providerProxyAuthProbeTimeout)
 	defer cancel()
 
-	checked, checkErr := h.ProviderProxy.Check(checkCtx)
+	// Use Poll (not Check) so repeated auth probes never clear a refused management key gate.
+	checked, checkErr := h.ProviderProxy.Poll(pollCtx)
 	if checkErr != nil && checked.State != providerproxy.StateManagementKeyRefused {
 		if errors.Is(checkErr, context.DeadlineExceeded) && ctx.Err() == nil {
 			baseURL := checked.BaseURL

@@ -60,6 +60,7 @@ type ProxyAccountBlock struct {
 type ProxyUpstreamResponse struct {
 	StatusCode int
 	Body       []byte
+	RetryAfter *time.Time
 }
 
 type ProxyCollectorOptions struct {
@@ -110,21 +111,36 @@ func maskLabelPrefix(value string) string {
 }
 
 // ProxyQuotaAvailable reports whether a proxy-collected upstream usage response shows open quota
-// with no exhausted window. Intended for background recovery checks (ADR-006).
-func ProxyQuotaAvailable(family string, statusCode int, body, agyModelsBody []byte) bool {
+// for background recovery checks (ADR-006).
+//
+// For Claude and Codex, recovery checks account-level windows (ignoring WindowKindModel for account
+// blocks) and the top-level Codex limit flag, requiring at least one measured account window while
+// ignoring unmeasured (nil UsedPercent) windows. When the account has only model-scoped quota
+// blocks, matching model windows (via proxy_blocks.go matching) must also remain below 100 percent
+// and unblocked.
+//
+// Antigravity exposes model-scoped quota windows only (no account-level window), so at least one
+// window must be measured and no measured window may be at 100 percent.
+func ProxyQuotaAvailable(
+	family string,
+	statusCode int,
+	body, agyModelsBody []byte,
+	blocks []ProxyAccountBlock,
+) bool {
 	if statusCode != http.StatusOK {
 		return false
 	}
 	var (
-		snapshot Snapshot
-		blocked  bool
-		err      error
+		snapshot      Snapshot
+		blocked       bool
+		blockedModels map[string]bool
+		err           error
 	)
 	switch family {
 	case claudeProviderID:
 		snapshot, err = decodeClaudeUsage(body)
 	case codexProviderID:
-		snapshot, blocked, err = decodeCodexHTTPWithLimitFlag(body)
+		snapshot, blocked, blockedModels, err = decodeCodexHTTPDetailed(body)
 	case agyProviderID:
 		snapshot, err = decodeProxyAgyUsage(body, agyModelsBody)
 	default:
@@ -133,17 +149,65 @@ func ProxyQuotaAvailable(family string, statusCode int, body, agyModelsBody []by
 	if err != nil || blocked {
 		return false
 	}
-	measured := false
-	for _, w := range snapshot.Windows {
+	if family == agyProviderID {
+		// Agy exposes model windows only; require at least one measured window and none at 100%.
+		return hasMeasuredWindowBelowLimit(snapshot.Windows, false)
+	}
+	if !hasMeasuredWindowBelowLimit(snapshot.Windows, true) {
+		return false
+	}
+	if modelBlocks, ok := modelOnlyQuotaBlocks(blocks); ok {
+		return !matchingModelBlocked(snapshot.Windows, blockedModels, modelBlocks)
+	}
+	return true
+}
+
+func hasMeasuredWindowBelowLimit(windows []Window, accountOnly bool) bool {
+	measured := 0
+	for _, w := range windows {
+		if accountOnly && w.Kind == WindowKindModel {
+			continue
+		}
 		if w.UsedPercent == nil {
 			continue
 		}
-		measured = true
+		measured++
 		if *w.UsedPercent >= 100 {
 			return false
 		}
 	}
-	return measured
+	return measured > 0
+}
+
+func modelOnlyQuotaBlocks(blocks []ProxyAccountBlock) ([]string, bool) {
+	var models []string
+	for _, b := range blocks {
+		if !b.Quota {
+			continue
+		}
+		if b.Model == "" {
+			return nil, false
+		}
+		models = append(models, b.Model)
+	}
+	return models, len(models) > 0
+}
+
+func matchingModelBlocked(windows []Window, blockedModels map[string]bool, blockModels []string) bool {
+	for _, model := range blockModels {
+		if slug := modelSlug(model); slug != "" && blockedModels[slug] {
+			return true
+		}
+		for _, w := range windows {
+			if !windowMatchesModelBlock(w, model) {
+				continue
+			}
+			if w.UsedPercent != nil && *w.UsedPercent >= 100 {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func decodeProxyAgySummary(summaryBody []byte) ([]Window, error) {
@@ -188,6 +252,9 @@ func finalizeProxyAgySnapshot(summaryWindows, geminiWindows []Window, summaryErr
 func decodeProxyAgyUsage(summaryBody, modelsBody []byte) (Snapshot, error) {
 	summaryWindows, summaryErr := decodeProxyAgySummary(summaryBody)
 	geminiWindows, modelsErr := decodeProxyAgyModels(modelsBody)
+	if modelsErr != nil {
+		return Snapshot{}, modelsErr
+	}
 	return finalizeProxyAgySnapshot(summaryWindows, geminiWindows, summaryErr, modelsErr)
 }
 
@@ -266,9 +333,12 @@ func proxyAddressNotAllowedError() *UsageError {
 	}
 }
 
-func classifyProxyStatusCode(statusCode int, providerName string) *UsageError {
+func classifyProxyStatusCode(statusCode int, retryAfter *time.Time, providerName string) *UsageError {
 	switch statusCode {
 	case http.StatusTooManyRequests:
+		if retryAfter != nil {
+			return RateLimited(providerName, *retryAfter)
+		}
 		return NewUsageError(ErrorCodeProviderRateLimited, providerName)
 	case http.StatusUnauthorized:
 		return NewUsageError(ErrorCodeAuthExpired, providerName)
