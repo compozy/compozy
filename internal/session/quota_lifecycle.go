@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -184,129 +183,6 @@ func (m *Manager) CancelQuotaWait(ctx context.Context, sessionID string) (Cancel
 	return result, nil
 }
 
-// checkSilentQuotaTurn detects a stalled turn whose routed pool is strictly waiting (never unknown),
-// with no running tool and no open permission/question, after 2 minutes without progress.
-// It persists the wait row FIRST and then cancels the turn so a crash between steps never loses the turn.
-func (m *Manager) checkSilentQuotaTurn(
-	ctx context.Context,
-	target *Session,
-	state *SupervisionState,
-	now time.Time,
-) {
-	if m == nil || m.inputQueue == nil || target == nil || target.isInternalRole() {
-		return
-	}
-	turnID, fallbackMessage, eligible := m.silentQuotaTurnCandidate(target, state, now)
-	if !eligible {
-		return
-	}
-	pool, key, routed := m.quotaPoolForActiveTurn(target, turnID)
-	if !routed || pool.Status != ProviderPoolWaiting || !pool.ResumeSessions {
-		return
-	}
-	quotaExists, err := m.hasQuotaWaitForSourceTurn(ctx, target.ID, turnID)
-	if err != nil {
-		m.sessionLogger(target).WarnContext(ctx, "session: check quota wait for silent turn failed",
-			"turn_id", turnID, "error", err)
-		return
-	}
-	if quotaExists {
-		return
-	}
-	activeTurn, hasTurn := m.quotaWaitTrack.activeTurn(target.ID)
-	if hasTurn && activeTurn.turnID == turnID &&
-		(activeTurn.excluded || quotaInputExcludedOwner(activeTurn.input)) {
-		return
-	}
-	inputSnap, fallbackSource, wait := silentQuotaTurnWaitPayload(activeTurn, hasTurn, turnID, key, now)
-	// Write the durable wait row FIRST before canceling the turn (crash-safe ordering).
-	entry, created, err := m.enqueueQuotaWaitForInput(ctx, target.ID, inputSnap, fallbackMessage, fallbackSource, wait)
-	if err != nil {
-		m.sessionLogger(target).WarnContext(ctx, "session: silent quota wait enqueue failed",
-			"turn_id", turnID, "error", err)
-		return
-	}
-	m.quotaWaitTrack.markSilentCancel(target.ID, turnID)
-	m.pauseQuotaWaitLifetimes(ctx, target, wait.WaitStartedAt)
-	m.registerQuotaGateWait(target.ID, key, wait.WaitStartedAt, time.Time{}, false, false, entry.ID)
-	if created {
-		m.emitQuotaWaitStartedMarker(ctx, target, turnID, key, wait.Mode, pool.ReopensAt)
-	}
-	m.logQuotaWaitStarted(ctx, target, key, wait.Mode, wait.Attempt, pool.ReopensAt, entry.ID)
-	if _, err := m.CancelPromptWithCause(ctx, target.ID, PromptCancelQuotaWait); err != nil {
-		m.sessionLogger(target).WarnContext(ctx, "session: silent quota turn cancel failed",
-			"turn_id", turnID, "error", err)
-	}
-	m.refreshQuotaWaitSession(ctx, target)
-}
-
-func (m *Manager) silentQuotaTurnCandidate(
-	target *Session,
-	state *SupervisionState,
-	now time.Time,
-) (string, string, bool) {
-	if state != nil && slices.ContainsFunc(state.WorkSignals, func(s WorkSignal) bool {
-		return s.Kind == WorkSignalToolRunning
-	}) {
-		return "", "", false
-	}
-	target.mu.RLock()
-	active := target.State == StateActive && target.replacedBySessionID == ""
-	turnID := strings.TrimSpace(target.currentTurnID)
-	openTools := len(target.openToolCalls)
-	blocked := target.PendingPermissionCount > 0 || target.PendingClarifyCount > 0 ||
-		target.PendingCredentialCount > 0 || HasBlockingInteraction(target.PendingInteractions)
-	progressAt := target.supervisionProgressAt
-	if turnStartedAt, ok := target.activeTurnStartLocked(); ok && turnStartedAt.After(progressAt) {
-		progressAt = turnStartedAt
-	}
-	fallbackMessage := target.currentPromptMessage
-	target.mu.RUnlock()
-	if !active || turnID == "" || openTools > 0 || blocked {
-		return "", "", false
-	}
-	if progressAt.IsZero() || now.Sub(progressAt) < m.quotaWaitTrack.silentThreshold() {
-		return "", "", false
-	}
-	return turnID, fallbackMessage, true
-}
-
-func silentQuotaTurnWaitPayload(
-	activeTurn quotaActiveTurnSnapshot,
-	hasTurn bool,
-	turnID string,
-	key quotaGateKey,
-	now time.Time,
-) (*quotaTurnInputSnapshot, TurnSource, *store.SessionInputQuotaWait) {
-	mode := store.SessionInputQuotaWaitModeReplay
-	var inputSnap *quotaTurnInputSnapshot
-	var fallbackSource TurnSource
-	var prevQuotaWait *store.SessionInputQuotaWait
-	if hasTurn && activeTurn.turnID == turnID {
-		inputSnap = activeTurn.input
-		if inputSnap != nil {
-			fallbackSource = inputSnap.turnSource
-		}
-		if activeTurn.workObserved || (activeTurn.quotaWait != nil &&
-			activeTurn.quotaWait.Mode == store.SessionInputQuotaWaitModeContinue) {
-			mode = store.SessionInputQuotaWaitModeContinue
-		}
-		prevQuotaWait = activeTurn.quotaWait
-	}
-	wait := &store.SessionInputQuotaWait{
-		Mode:          mode,
-		SourceTurnID:  turnID,
-		UserTurnID:    quotaWaitUserTurnID(prevQuotaWait, turnID),
-		Provider:      key.provider,
-		Model:         key.model,
-		RouteID:       key.routeID,
-		WaitStartedAt: now.UTC(),
-		RefusedAt:     now.UTC(),
-		Attempt:       1,
-	}
-	return inputSnap, fallbackSource, wait
-}
-
 // CancelStoppedSessionQuotaWaits removes pending quota wait rows for an already-stopped session
 // when an operator stop arrives before the pool reopens.
 func (m *Manager) CancelStoppedSessionQuotaWaits(ctx context.Context, sessionID string) error {
@@ -409,6 +285,16 @@ func (m *Manager) emitQuotaReplayNotSentMarker(
 		m.emitTranscriptMarker(ctx, target, turnID, transcript.MarkerPromptNotSent, "Not sent", evidence)
 		return
 	}
+	m.persistStoppedQuotaReplayNotSentMarker(ctx, sessionID, turnID, entry, evidence)
+}
+
+func (m *Manager) persistStoppedQuotaReplayNotSentMarker(
+	ctx context.Context,
+	sessionID string,
+	turnID string,
+	entry *store.SessionInputQueueEntry,
+	evidence map[string]any,
+) {
 	marker, err := transcript.NewMarker(transcript.MarkerPromptNotSent, "Not sent", m.now().UTC(), evidence)
 	if err != nil {
 		return

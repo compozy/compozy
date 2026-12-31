@@ -281,7 +281,7 @@ func (m *Manager) quotaGateOnFirstOutput(sessionID string) {
 	g := &m.quotaGate
 	g.mu.Lock()
 	if !g.closed {
-		if permit := g.permits[sessionID]; permit != nil {
+		if permit := g.permits[sessionID]; permit != nil && permit.activeTurn {
 			if !permit.firstOutput || permit.continuing != nil {
 				clearedContinuing = true
 			}
@@ -316,7 +316,7 @@ func (m *Manager) quotaGateOnTurnFinished(sessionID string, hasMoreRows bool) {
 	g := &m.quotaGate
 	g.mu.Lock()
 	if !g.closed {
-		if permit := g.permits[sessionID]; permit != nil {
+		if permit := g.permits[sessionID]; permit != nil && permit.activeTurn {
 			hadPermit = true
 			if permit.activeEntryID != "" {
 				delete(permit.allowedEntryIDs, permit.activeEntryID)

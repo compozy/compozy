@@ -71,8 +71,10 @@ func (m *Manager) CancelPromptWithCause(
 		}
 		return PromptCancelResult{Outcome: PromptCancelOutcomeNothingInFlight}, nil
 	}
+	operatorCancel := (cause == PromptCancelUser || cause == PromptCancelAgent) &&
+		m.stopActorForRequest(ctx, CauseUserRequested) != stopActorDaemon
 	// Finalization can retire a known session between lookup and the stop claim.
-	run, err := m.requestTurnStop(ctx, targetSession.ID, "", CauseUserRequested)
+	run, err := m.requestTurnStopWithOperator(ctx, targetSession.ID, "", CauseUserRequested, operatorCancel)
 	if errors.Is(err, ErrPromptNotInProgress) || errors.Is(err, ErrSessionNotActive) ||
 		errors.Is(err, ErrSessionNotFound) {
 		return PromptCancelResult{Outcome: PromptCancelOutcomeNothingInFlight}, nil

@@ -1139,6 +1139,808 @@ func TestSilentQuotaTurnCheck(t *testing.T) {
 			}
 		},
 	)
+
+	newSilentRaceSession := func(
+		t *testing.T,
+		now time.Time,
+		name string,
+		turnID string,
+		hookStore *failingQuotaWaitInputStore,
+	) (*harness, *mutableTestProviderPools, *Session, *atomic.Int32) {
+		t.Helper()
+		clock := newTestQuotaClock(now)
+		pools := newMutableTestProviderPools()
+		pools.Set("claude", "", ProviderPoolState{
+			Status: ProviderPoolWaiting, RouteID: "r1", ResumeSessions: true,
+		})
+		router := newBoundTestProxyRouter("claude", "r1")
+		h, db := newQuotaTestHarness(t, clock, pools, router)
+		hookStore.GlobalDB = db
+		wrappedQueue, err := inputqueue.New(
+			hookStore,
+			inputqueue.Config{QueueCap: 32, MaxTextBytes: 1 << 20},
+			inputqueue.WithClock(clock.Now),
+		)
+		if err != nil {
+			t.Fatalf("inputqueue.New() error = %v", err)
+		}
+		h.manager.inputQueue = wrappedQueue
+		sess, err := h.manager.Create(testutil.Context(t), new(CreateOpts{
+			AgentName: "coder", Name: name, Workspace: h.workspaceID,
+		}))
+		if err != nil {
+			t.Fatalf("Create() error = %v", err)
+		}
+		var cancelCalls atomic.Int32
+		h.driver.cancelHook = func(_ *fakeProcess) error {
+			cancelCalls.Add(1)
+			return nil
+		}
+		sess.mu.Lock()
+		sess.currentTurnID = turnID
+		sess.currentPromptMessage = "silent race prompt"
+		sess.supervisionProgressAt = now.Add(-3 * time.Minute)
+		sess.mu.Unlock()
+		return h, pools, sess, &cancelCalls
+	}
+
+	t.Run(
+		"Should abort silent quota cancel when a tool starts after the first check (UT-021)",
+		func(t *testing.T) {
+			t.Parallel()
+			now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			var sess *Session
+			hookStore := &failingQuotaWaitInputStore{
+				hasSourceTurnHook: func(_ context.Context, _, turnID string) error {
+					sess.trackSteerToolEvent(acp.AgentEvent{
+						Type: acp.EventTypeToolCall, TurnID: turnID, ToolCallID: "tc-late",
+					}, turnID)
+					return nil
+				},
+			}
+			h, _, s, cancelCalls := newSilentRaceSession(t, now, "ut021-tool-race", "turn-tool-race", hookStore)
+			sess = s
+			t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+
+			ctx := testutil.Context(t)
+			h.manager.checkSilentQuotaTurn(ctx, sess, nil, now)
+
+			if cancelCalls.Load() != 0 {
+				t.Fatalf("cancelCalls = %d, want 0 when tool started before claim", cancelCalls.Load())
+			}
+			if waits, err := h.manager.inputQueue.PendingQuotaWaits(ctx, sess.ID); err != nil || len(waits) != 0 {
+				t.Fatalf("pending waits = (%+v, %v), want 0", waits, err)
+			}
+			if sess.ownsTurnStop("turn-tool-race") ||
+				h.manager.quotaWaitTrack.isSilentCancel(sess.ID, "turn-tool-race") {
+				t.Fatal("late tool start must leave no turn stop claim or silent cancel flag")
+			}
+		},
+	)
+
+	t.Run(
+		"Should abort silent quota cancel when a newer turn B is active at the claim (UT-021)",
+		func(t *testing.T) {
+			t.Parallel()
+			now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			var sess *Session
+			hookStore := &failingQuotaWaitInputStore{
+				hasSourceTurnHook: func(_ context.Context, _, _ string) error {
+					sess.mu.Lock()
+					sess.currentTurnID = "turn-b"
+					sess.currentPromptMessage = "newer turn b"
+					sess.supervisionProgressAt = now
+					sess.mu.Unlock()
+					return nil
+				},
+			}
+			h, _, s, cancelCalls := newSilentRaceSession(t, now, "ut021-turn-b-race", "turn-a", hookStore)
+			sess = s
+			t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+
+			ctx := testutil.Context(t)
+			h.manager.checkSilentQuotaTurn(ctx, sess, nil, now)
+
+			if cancelCalls.Load() != 0 {
+				t.Fatalf("cancelCalls = %d, want 0 when turn B replaced turn A before claim", cancelCalls.Load())
+			}
+			if waits, err := h.manager.inputQueue.PendingQuotaWaits(ctx, sess.ID); err != nil || len(waits) != 0 {
+				t.Fatalf("pending waits = (%+v, %v), want 0", waits, err)
+			}
+			if sess.ownsTurnStop("turn-a") || sess.ownsTurnStop("turn-b") ||
+				h.manager.quotaWaitTrack.isSilentCancel(sess.ID, "turn-a") {
+				t.Fatal("turn B active at claim must leave no turn stop claim or silent cancel flag")
+			}
+		},
+	)
+
+	t.Run(
+		"Should remove wait row and keep completion when turn completes with output before insert (UT-021)",
+		func(t *testing.T) {
+			t.Parallel()
+			now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			var (
+				h    *harness
+				sess *Session
+			)
+			hookStore := &failingQuotaWaitInputStore{
+				enqueueBeforeHook: func(ctx context.Context, req store.SessionInputQueueInsert) error {
+					ts := newPromptTurnDispatchState(sess, req.QuotaWait.SourceTurnID, TurnSourceUser, "work")
+					ts.quotaProgressObserved = true
+					doneEv := acp.AgentEvent{
+						Type:             acp.EventTypeDone,
+						SessionID:        sess.ID,
+						TurnID:           ts.turnID,
+						PromptStopReason: acp.PromptStopReasonEndTurn,
+						StopReason:       string(acp.PromptStopReasonEndTurn),
+					}
+					if h.manager.settleProviderQuotaTurn(ctx, ts, doneEv) {
+						t.Error("completed turn with output must not enter quota wait")
+					}
+					return nil
+				},
+			}
+			var cancelCalls *atomic.Int32
+			h, _, sess, cancelCalls = newSilentRaceSession(
+				t, now, "ut021-complete-before-insert", "turn-complete-before", hookStore,
+			)
+			t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+
+			ctx := testutil.Context(t)
+			h.manager.checkSilentQuotaTurn(ctx, sess, nil, now)
+
+			if waits, err := h.manager.inputQueue.PendingQuotaWaits(ctx, sess.ID); err != nil || len(waits) != 0 {
+				t.Fatalf("pending waits after completion before insert = (%+v, %v), want 0", waits, err)
+			}
+			if cancelCalls.Load() != 0 {
+				t.Fatalf("cancelCalls = %d, want 0 when completion beat insert", cancelCalls.Load())
+			}
+			if h.manager.quotaWaitTrack.isSilentCancel(sess.ID, "turn-complete-before") {
+				t.Fatal("silent cancel flag must be cleared when completion beat insert")
+			}
+			h.manager.quotaGate.mu.Lock()
+			_, registered := h.manager.quotaGate.sessions[sess.ID]
+			h.manager.quotaGate.mu.Unlock()
+			if registered {
+				t.Fatal("session must not remain registered in quotaGate after completion before insert")
+			}
+			// A subsequent turn starting must not overwrite turn-complete-before's completion fact.
+			nextTurn := newPromptTurnDispatchState(sess, "turn-next", TurnSourceUser, "next")
+			h.manager.quotaWaitTrack.beginTurn(sess, nextTurn)
+			if !h.manager.quotaWaitTrack.isTurnCompleted(sess.ID, "turn-complete-before") {
+				t.Fatal("subsequent turn must not overwrite earlier turn completion fact")
+			}
+		},
+	)
+
+	t.Run(
+		"Should clear gate registration and claim when turn completes with output after insert (UT-021)",
+		func(t *testing.T) {
+			t.Parallel()
+			now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			var (
+				h    *harness
+				sess *Session
+			)
+			hookStore := &failingQuotaWaitInputStore{
+				enqueueAfterHook: func(ctx context.Context, entry store.SessionInputQueueEntry, _ bool) {
+					ts := newPromptTurnDispatchState(sess, entry.QuotaWait.SourceTurnID, TurnSourceUser, "work")
+					ts.quotaProgressObserved = true
+					doneEv := acp.AgentEvent{
+						Type:             acp.EventTypeDone,
+						SessionID:        sess.ID,
+						TurnID:           ts.turnID,
+						PromptStopReason: acp.PromptStopReasonEndTurn,
+						StopReason:       string(acp.PromptStopReasonEndTurn),
+					}
+					if h.manager.settleProviderQuotaTurn(ctx, ts, doneEv) {
+						t.Error("completed turn with output must not enter quota wait")
+					}
+				},
+			}
+			var cancelCalls *atomic.Int32
+			h, _, sess, cancelCalls = newSilentRaceSession(
+				t, now, "ut021-complete-after-insert", "turn-complete-after", hookStore,
+			)
+			t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+
+			ctx := testutil.Context(t)
+			h.manager.checkSilentQuotaTurn(ctx, sess, nil, now)
+
+			if waits, err := h.manager.inputQueue.PendingQuotaWaits(ctx, sess.ID); err != nil || len(waits) != 0 {
+				t.Fatalf("pending waits after completion after insert = (%+v, %v), want 0", waits, err)
+			}
+			if cancelCalls.Load() != 0 {
+				t.Fatalf("cancelCalls = %d, want 0 when completion happened right after insert", cancelCalls.Load())
+			}
+			if h.manager.quotaWaitTrack.isSilentCancel(sess.ID, "turn-complete-after") {
+				t.Fatal("silent cancel flag must be cleared when completion won after insert")
+			}
+			h.manager.quotaGate.mu.Lock()
+			_, registered := h.manager.quotaGate.sessions[sess.ID]
+			h.manager.quotaGate.mu.Unlock()
+			if registered {
+				t.Fatal("session must not remain registered in quotaGate after completion after insert")
+			}
+		},
+	)
+
+	t.Run(
+		"Should release claim and clear silent mark on wait row write failure so turn continues (UT-021)",
+		func(t *testing.T) {
+			t.Parallel()
+			now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			hookStore := &failingQuotaWaitInputStore{
+				enqueueErr: errors.New("sqlite disk full"),
+			}
+			h, _, sess, cancelCalls := newSilentRaceSession(
+				t, now, "ut021-write-fail", "turn-write-fail", hookStore,
+			)
+			t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+
+			promptDone := make(chan struct{})
+			var closeOnce sync.Once
+			h.driver.cancelHook = func(_ *fakeProcess) error {
+				cancelCalls.Add(1)
+				closeOnce.Do(func() { close(promptDone) })
+				return nil
+			}
+			sess.mu.Lock()
+			sess.currentPromptDone = promptDone
+			sess.mu.Unlock()
+
+			ctx := testutil.Context(t)
+			h.manager.checkSilentQuotaTurn(ctx, sess, nil, now)
+
+			if cancelCalls.Load() != 0 {
+				t.Fatalf("cancelCalls = %d, want 0 on wait row write failure", cancelCalls.Load())
+			}
+			if h.manager.quotaWaitTrack.isSilentCancel(sess.ID, "turn-write-fail") {
+				t.Fatal("silent cancel mark must not remain after write failure")
+			}
+			sess.mu.RLock()
+			staleClaim := sess.turnStop != nil || sess.turnStopPending ||
+				sess.promptCancelRequested || sess.currentPromptCancelTurn != ""
+			sess.mu.RUnlock()
+			if staleClaim {
+				t.Fatal("write failure must release unstarted turn stop claim so turn continues cleanly")
+			}
+
+			// Clearing the write error lets the next supervision tick succeed without a stale claim or row.
+			hookStore.enqueueErr = nil
+			h.manager.checkSilentQuotaTurn(ctx, sess, nil, now)
+			outcome, err := h.manager.AwaitTurnQuiesced(ctx, sess.ID, "turn-write-fail")
+			if err != nil || !outcome.Quiesced {
+				t.Fatalf("AwaitTurnQuiesced() after write recovery = (%+v, %v), want quiesced", outcome, err)
+			}
+			if cancelCalls.Load() != 1 {
+				t.Fatalf("cancelCalls after write recovery = %d, want 1", cancelCalls.Load())
+			}
+		},
+	)
+
+	t.Run(
+		"Should execute joined operator stop when silent quota wait row write fails (UT-021)",
+		func(t *testing.T) {
+			t.Parallel()
+			now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			var (
+				h    *harness
+				sess *Session
+			)
+			writeErr := errors.New("sqlite write failed")
+			hookStore := &failingQuotaWaitInputStore{
+				enqueueBeforeHook: func(ctx context.Context, _ store.SessionInputQueueInsert) error {
+					res, err := h.manager.CancelPrompt(ctx, sess.ID)
+					if err != nil || res.Outcome != PromptCancelOutcomeCanceled ||
+						res.TurnID != "turn-write-fail-joined" {
+						t.Errorf("joined CancelPrompt() = (%+v, %v), want canceled turn-write-fail-joined", res, err)
+					}
+					return writeErr
+				},
+			}
+			var cancelCalls *atomic.Int32
+			h, _, sess, cancelCalls = newSilentRaceSession(
+				t, now, "ut021-write-fail-joined", "turn-write-fail-joined", hookStore,
+			)
+			t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+
+			promptDone := make(chan struct{})
+			var closeOnce sync.Once
+			h.driver.cancelHook = func(_ *fakeProcess) error {
+				cancelCalls.Add(1)
+				closeOnce.Do(func() { close(promptDone) })
+				return nil
+			}
+			sess.mu.Lock()
+			sess.currentPromptDone = promptDone
+			sess.mu.Unlock()
+
+			ctx := testutil.Context(t)
+			h.manager.checkSilentQuotaTurn(ctx, sess, nil, now)
+
+			outcome, err := h.manager.AwaitTurnQuiesced(ctx, sess.ID, "turn-write-fail-joined")
+			if err != nil || !outcome.Quiesced {
+				t.Fatalf("AwaitTurnQuiesced() = (%+v, %v), want joined operator stop quiesced", outcome, err)
+			}
+			if cancelCalls.Load() != 1 {
+				t.Fatalf("cancelCalls = %d, want 1 for joined operator stop", cancelCalls.Load())
+			}
+			if waits, wErr := h.manager.inputQueue.PendingQuotaWaits(ctx, sess.ID); wErr != nil || len(waits) != 0 {
+				t.Fatalf("pending waits = (%+v, %v), want 0", waits, wErr)
+			}
+			if h.manager.quotaWaitTrack.isSilentCancel(sess.ID, "turn-write-fail-joined") {
+				t.Fatal("silent cancel flag must be cleared before executing joined operator stop")
+			}
+			if !quotaStoredMarkerMatches(
+				readStoredEvents(t, sess), "turn-write-fail-joined", transcript.MarkerPromptCancel, "",
+			) {
+				t.Fatal("joined operator cancel must emit prompt_cancel marker")
+			}
+		},
+	)
+
+	t.Run(
+		"Should honor operator stop and operator turn cancel arriving during wait row write (UT-021)",
+		func(t *testing.T) {
+			t.Parallel()
+			now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+
+			// 1. Operator session stop during a successful wait row write ends the wait and never resumes.
+			var (
+				hStop    *harness
+				sessStop *Session
+			)
+			stopHookStore := &failingQuotaWaitInputStore{
+				enqueueBeforeHook: func(ctx context.Context, _ store.SessionInputQueueInsert) error {
+					if err := hStop.manager.RequestStopWithCause(
+						ctx, sessStop.ID, CauseUserRequested, "",
+					); err != nil {
+						t.Errorf("RequestStopWithCause() error = %v", err)
+					}
+					return nil
+				},
+			}
+			var poolsStop *mutableTestProviderPools
+			hStop, poolsStop, sessStop, _ = newSilentRaceSession(
+				t, now, "ut021-operator-stop-write", "turn-stop-during-write", stopHookStore,
+			)
+			ctx := testutil.Context(t)
+			hStop.manager.checkSilentQuotaTurn(ctx, sessStop, nil, now)
+
+			stopOutcome, err := hStop.manager.AwaitStopped(ctx, sessStop.ID)
+			if err != nil || stopOutcome.FinalState != StateStopped {
+				t.Fatalf("AwaitStopped() = (%+v, %v), want StateStopped", stopOutcome, err)
+			}
+			if waits, wErr := hStop.manager.inputQueue.PendingQuotaWaits(
+				ctx, sessStop.ID,
+			); wErr != nil || len(waits) != 0 {
+				t.Fatalf("pending waits after operator stop during row write = (%+v, %v), want 0", waits, wErr)
+			}
+			hStop.manager.quotaGate.mu.Lock()
+			_, stopRegistered := hStop.manager.quotaGate.sessions[sessStop.ID]
+			hStop.manager.quotaGate.mu.Unlock()
+			if stopRegistered {
+				t.Fatal("operator-stopped session must not remain registered in quotaGate")
+			}
+			hStop.driver.mu.Lock()
+			startsBefore := len(hStop.driver.startCalls)
+			hStop.driver.mu.Unlock()
+			poolsStop.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+			})
+			hStop.manager.ProviderPoolChanged("claude")
+			hStop.driver.mu.Lock()
+			startsAfter := len(hStop.driver.startCalls)
+			hStop.driver.mu.Unlock()
+			if startsAfter != startsBefore {
+				t.Fatalf("operator-stopped session resumed on pool open: starts %d -> %d", startsBefore, startsAfter)
+			}
+
+			// 2. Operator turn cancel joining during a successful row write cancels the row and runs the cancel.
+			var (
+				hCancel    *harness
+				sessCancel *Session
+			)
+			cancelHookStore := &failingQuotaWaitInputStore{
+				enqueueBeforeHook: func(ctx context.Context, _ store.SessionInputQueueInsert) error {
+					res, cancelErr := hCancel.manager.CancelPrompt(ctx, sessCancel.ID)
+					if cancelErr != nil || res.Outcome != PromptCancelOutcomeCanceled ||
+						res.TurnID != "turn-cancel-during-write" {
+						t.Errorf("CancelPrompt() = (%+v, %v), want canceled turn-cancel-during-write", res, cancelErr)
+					}
+					return nil
+				},
+			}
+			var cancelCalls *atomic.Int32
+			hCancel, _, sessCancel, cancelCalls = newSilentRaceSession(
+				t, now, "ut021-operator-cancel-write", "turn-cancel-during-write", cancelHookStore,
+			)
+			t.Cleanup(func() { reportSessionStop(t, hCancel, sessCancel.ID) })
+			promptDone := make(chan struct{})
+			var closeOnce sync.Once
+			hCancel.driver.cancelHook = func(_ *fakeProcess) error {
+				cancelCalls.Add(1)
+				closeOnce.Do(func() { close(promptDone) })
+				return nil
+			}
+			sessCancel.mu.Lock()
+			sessCancel.currentPromptDone = promptDone
+			sessCancel.mu.Unlock()
+
+			hCancel.manager.checkSilentQuotaTurn(ctx, sessCancel, nil, now)
+			cancelOutcome, err := hCancel.manager.AwaitTurnQuiesced(ctx, sessCancel.ID, "turn-cancel-during-write")
+			if err != nil || !cancelOutcome.Quiesced {
+				t.Fatalf("AwaitTurnQuiesced() = (%+v, %v), want quiesced", cancelOutcome, err)
+			}
+			if cancelCalls.Load() != 1 {
+				t.Fatalf("cancelCalls = %d, want 1", cancelCalls.Load())
+			}
+			if waits, wErr := hCancel.manager.inputQueue.PendingQuotaWaits(
+				ctx, sessCancel.ID,
+			); wErr != nil || len(waits) != 0 {
+				t.Fatalf("pending waits after operator cancel during row write = (%+v, %v), want 0", waits, wErr)
+			}
+			if hCancel.manager.quotaWaitTrack.isSilentCancel(sessCancel.ID, "turn-cancel-during-write") {
+				t.Fatal("silent cancel flag must be cleared when operator cancel joined during row write")
+			}
+		},
+	)
+
+	t.Run(
+		"Should start a queued normal message when turn completes during silent wait row write (UT-021)",
+		func(t *testing.T) {
+			t.Parallel()
+			start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(start)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ResumeSessions: true,
+			})
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, db := newQuotaTestHarness(t, clock, pools, router)
+			cleanupTestManager(t, h.manager)
+
+			var (
+				mu         sync.Mutex
+				firstTurn  chan acp.AgentEvent
+				firstReq   acp.PromptRequest
+				delivered  []string
+				turn2Done  = make(chan struct{})
+				streamDone = make(chan struct{})
+			)
+			h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				mu.Lock()
+				delivered = append(delivered, req.Prompt)
+				call := len(delivered)
+				ch := make(chan acp.AgentEvent, 4)
+				if call == 1 {
+					firstTurn = ch
+					firstReq = req
+					mu.Unlock()
+					return ch, nil
+				}
+				mu.Unlock()
+				ch <- acp.AgentEvent{
+					Type: acp.EventTypeAgentMessage, SessionID: proc.handle.SessionID,
+					TurnID: req.TurnID, Text: "queued message handled", Timestamp: clock.Now(),
+				}
+				ch <- acp.AgentEvent{
+					Type: acp.EventTypeDone, SessionID: proc.handle.SessionID,
+					TurnID: req.TurnID, Timestamp: clock.Now(),
+				}
+				close(ch)
+				close(turn2Done)
+				return ch, nil
+			}
+
+			var sess *Session
+			hookStore := &failingQuotaWaitInputStore{
+				GlobalDB: db,
+				enqueueBeforeHook: func(_ context.Context, _ store.SessionInputQueueInsert) error {
+					mu.Lock()
+					ch, req := firstTurn, firstReq
+					mu.Unlock()
+					ch <- acp.AgentEvent{
+						Type: acp.EventTypeAgentMessage, SessionID: sess.ID,
+						TurnID: req.TurnID, Text: "first turn done during write", Timestamp: clock.Now(),
+					}
+					ch <- acp.AgentEvent{
+						Type: acp.EventTypeDone, SessionID: sess.ID,
+						TurnID: req.TurnID, Timestamp: clock.Now(),
+					}
+					close(ch)
+					<-streamDone
+					waitForCondition(t, "first turn marked completed while claim held", func() bool {
+						return h.manager.quotaWaitTrack.isTurnCompleted(sess.ID, req.TurnID) &&
+							sess.CurrentTurnID() == ""
+					})
+					return nil
+				},
+			}
+			wrappedQueue, err := inputqueue.New(
+				hookStore,
+				inputqueue.Config{QueueCap: 32, MaxTextBytes: 1 << 20},
+				inputqueue.WithClock(clock.Now),
+			)
+			if err != nil {
+				t.Fatalf("inputqueue.New() error = %v", err)
+			}
+			h.manager.inputQueue = wrappedQueue
+
+			ctx := testutil.Context(t)
+			sess, err = h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "ut021-queued-after-release", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create() error = %v", err)
+			}
+			stream, err := h.manager.Prompt(ctx, sess.ID, "first turn prompt")
+			if err != nil {
+				t.Fatalf("Prompt() error = %v", err)
+			}
+			go func() {
+				defer close(streamDone)
+				for range stream {
+				}
+			}()
+			waitForCondition(t, "first turn active", func() bool {
+				return sess.CurrentTurnID() != ""
+			})
+			if _, err := h.manager.SendPrompt(ctx, sess.ID, SendPromptOpts{
+				Message: "queued normal follow-up",
+				Mode:    BusyInputModeQueue,
+				Caller:  PromptCaller{Kind: "human", ID: "op", Source: "test"},
+			}); err != nil {
+				t.Fatalf("SendPrompt(queue) error = %v", err)
+			}
+
+			clock.Advance(3 * time.Minute)
+			h.manager.checkSilentQuotaTurn(ctx, sess, nil, clock.Now())
+
+			select {
+			case <-turn2Done:
+			case <-ctx.Done():
+				t.Fatal("queued normal message never started after releasing aborted silent turn claim")
+			}
+			waitForCondition(t, "queued normal turn finished", func() bool {
+				return !sess.IsPrompting()
+			})
+			mu.Lock()
+			got := slices.Clone(delivered)
+			mu.Unlock()
+			if !slices.Equal(got, []string{"first turn prompt", "queued normal follow-up"}) {
+				t.Fatalf("delivered prompts = %v, want [first turn prompt, queued normal follow-up]", got)
+			}
+			if waits, wErr := h.manager.inputQueue.PendingQuotaWaits(ctx, sess.ID); wErr != nil || len(waits) != 0 {
+				t.Fatalf("pending quota waits = (%+v, %v), want 0", waits, wErr)
+			}
+		},
+	)
+
+	t.Run(
+		"Should abort silent wait and continue turn when a permission opens during wait row write (UT-021)",
+		func(t *testing.T) {
+			t.Parallel()
+			now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			var sess *Session
+			hookStore := &failingQuotaWaitInputStore{
+				enqueueBeforeHook: func(_ context.Context, _ store.SessionInputQueueInsert) error {
+					sess.mu.Lock()
+					sess.PendingPermissionCount = 1
+					sess.mu.Unlock()
+					return nil
+				},
+			}
+			h, _, createdSess, cancelCalls := newSilentRaceSession(
+				t, now, "ut021-permission-during-write", "turn-perm-write", hookStore,
+			)
+			sess = createdSess
+			t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+
+			ctx := testutil.Context(t)
+			h.manager.checkSilentQuotaTurn(ctx, sess, nil, now)
+
+			if cancelCalls.Load() != 0 {
+				t.Fatalf("cancelCalls = %d, want 0 when permission opened during wait row write", cancelCalls.Load())
+			}
+			if waits, wErr := h.manager.inputQueue.PendingQuotaWaits(ctx, sess.ID); wErr != nil || len(waits) != 0 {
+				t.Fatalf("pending waits = (%+v, %v), want 0 after permission opened during write", waits, wErr)
+			}
+			if h.manager.quotaWaitTrack.isSilentCancel(sess.ID, "turn-perm-write") {
+				t.Fatal("silent cancel flag must be cleared when permission opened during write")
+			}
+			h.manager.quotaGate.mu.Lock()
+			_, registered := h.manager.quotaGate.sessions[sess.ID]
+			h.manager.quotaGate.mu.Unlock()
+			if registered {
+				t.Fatal("session must not stay registered in quotaGate when permission opened during write")
+			}
+			sess.mu.RLock()
+			staleClaim := sess.turnStop != nil || sess.turnStopPending ||
+				sess.promptCancelRequested || sess.currentPromptCancelTurn != ""
+			stillActive := sess.currentTurnID == "turn-perm-write"
+			sess.mu.RUnlock()
+			if staleClaim {
+				t.Fatal("turn stop claim must be released so turn continues after permission opens")
+			}
+			if !stillActive {
+				t.Fatal("turn must remain active after permission opens during wait row write")
+			}
+		},
+	)
+
+	t.Run(
+		"Should end wait on operator CancelPrompt during stop ladder while preserving wait on steer join (UT-021)",
+		func(t *testing.T) {
+			t.Parallel()
+			for _, tc := range []struct {
+				name          string
+				triggerJoin   func(ctx context.Context, m *Manager, sessionID string) error
+				wantWaitKept  bool
+				wantAfterOpen int32
+			}{
+				{
+					name: "operator CancelPrompt after startTurnStop ends wait",
+					triggerJoin: func(ctx context.Context, m *Manager, sessionID string) error {
+						res, err := m.CancelPrompt(ctx, sessionID)
+						if err != nil {
+							return err
+						}
+						if res.Outcome != PromptCancelOutcomeCanceled {
+							return fmt.Errorf("CancelPrompt outcome = %q, want canceled", res.Outcome)
+						}
+						return nil
+					},
+					wantWaitKept:  false,
+					wantAfterOpen: 1,
+				},
+				{
+					name: "daemon steer fallback join after startTurnStop preserves wait",
+					triggerJoin: func(ctx context.Context, m *Manager, sessionID string) error {
+						res, err := m.CancelPromptWithCause(ctx, sessionID, PromptCancelSteerFallback)
+						if err != nil {
+							return err
+						}
+						if res.Outcome != PromptCancelOutcomeCanceled {
+							return fmt.Errorf("CancelPromptWithCause outcome = %q, want canceled", res.Outcome)
+						}
+						return nil
+					},
+					wantWaitKept:  true,
+					wantAfterOpen: 2,
+				},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					t.Parallel()
+					start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+					clock := newTestQuotaClock(start)
+					pools := newMutableTestProviderPools()
+					pools.Set("claude", "", ProviderPoolState{
+						Status: ProviderPoolWaiting, RouteID: "r1", ResumeSessions: true,
+					})
+					router := newBoundTestProxyRouter("claude", "r1")
+					h, db := newQuotaTestHarness(t, clock, pools, router)
+					cleanupTestManager(t, h.manager)
+
+					var (
+						mu         sync.Mutex
+						promptNum  atomic.Int32
+						activeCh   chan acp.AgentEvent
+						activeReq  acp.PromptRequest
+						cancelOnce sync.Once
+						joinErr    error
+					)
+					h.driver.promptHook = func(
+						proc *fakeProcess, req acp.PromptRequest,
+					) (<-chan acp.AgentEvent, error) {
+						n := promptNum.Add(1)
+						ch := make(chan acp.AgentEvent, 4)
+						if n == 1 {
+							mu.Lock()
+							activeCh = ch
+							activeReq = req
+							mu.Unlock()
+							return ch, nil
+						}
+						ch <- acp.AgentEvent{
+							Type: acp.EventTypeAgentMessage, SessionID: proc.handle.SessionID,
+							TurnID: req.TurnID, Text: "resumed after steer join", Timestamp: clock.Now(),
+						}
+						ch <- acp.AgentEvent{
+							Type: acp.EventTypeDone, SessionID: proc.handle.SessionID,
+							TurnID: req.TurnID, Timestamp: clock.Now(),
+						}
+						close(ch)
+						return ch, nil
+					}
+
+					ctx := testutil.Context(t)
+					sess, err := h.manager.Create(ctx, new(CreateOpts{
+						AgentName: "coder", Name: "ut021-stop-ladder-join", Workspace: h.workspaceID,
+					}))
+					if err != nil {
+						t.Fatalf("Create() error = %v", err)
+					}
+					h.driver.cancelHook = func(proc *fakeProcess) error {
+						cancelOnce.Do(func() {
+							// Join runs inside executeTurnStop, strictly after startTurnStop and before Done.
+							joinErr = tc.triggerJoin(ctx, h.manager, sess.ID)
+							mu.Lock()
+							ch, req := activeCh, activeReq
+							mu.Unlock()
+							ch <- acp.AgentEvent{
+								Type:             acp.EventTypeDone,
+								SessionID:        proc.handle.SessionID,
+								TurnID:           req.TurnID,
+								StopReason:       string(acp.PromptStopReasonCancelled),
+								PromptStopReason: acp.PromptStopReasonCancelled,
+								Timestamp:        clock.Now(),
+							}
+							close(ch)
+						})
+						return nil
+					}
+
+					stream, err := h.manager.Prompt(ctx, sess.ID, "silent prompt canceled mid-ladder")
+					if err != nil {
+						t.Fatalf("Prompt() error = %v", err)
+					}
+					streamDone := make(chan struct{})
+					go func() {
+						defer close(streamDone)
+						for range stream {
+						}
+					}()
+					waitForCondition(t, "turn 1 active", func() bool {
+						return promptNum.Load() == 1 && sess.CurrentTurnID() != ""
+					})
+
+					clock.Advance(3 * time.Minute)
+					h.manager.checkSilentQuotaTurn(ctx, sess, nil, clock.Now())
+					<-streamDone
+					waitForCondition(t, "turn 1 quiesced", func() bool {
+						return !sess.IsPrompting()
+					})
+					if joinErr != nil {
+						t.Fatalf("join trigger error = %v", joinErr)
+					}
+
+					waits, wErr := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID)
+					if wErr != nil {
+						t.Fatalf("ListPendingQuotaWaitInputsForSession() error = %v", wErr)
+					}
+					if tc.wantWaitKept {
+						if len(waits) != 1 {
+							t.Fatalf("pending waits = %d, want 1 after daemon steer join", len(waits))
+						}
+					} else {
+						if len(waits) != 0 {
+							t.Fatalf("pending waits = %d, want 0 after operator CancelPrompt join", len(waits))
+						}
+						h.manager.quotaGate.mu.Lock()
+						_, registered := h.manager.quotaGate.sessions[sess.ID]
+						h.manager.quotaGate.mu.Unlock()
+						if registered {
+							t.Fatal("session must be unregistered from quotaGate after operator CancelPrompt join")
+						}
+					}
+
+					pools.Set("claude", "", ProviderPoolState{
+						Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+					})
+					h.manager.ProviderPoolChanged("claude")
+					if tc.wantWaitKept {
+						waitForCondition(t, "preserved wait resumed on pool open", func() bool {
+							return promptNum.Load() == tc.wantAfterOpen && !sess.IsPrompting()
+						})
+					} else if promptNum.Load() != tc.wantAfterOpen {
+						t.Fatalf("prompt count after pool open = %d, want %d", promptNum.Load(), tc.wantAfterOpen)
+					}
+				})
+			}
+		},
+	)
 }
 
 func TestBuildQuotaContinuePrompt(t *testing.T) {
@@ -1464,6 +2266,17 @@ func TestQuotaGateSchedulingAndPermits(t *testing.T) {
 			h.manager.expireUnusedQuotaPermit("s-mid", sMidPermit, sMidSeq)
 			if got := <-dispatched; got != "s-new" {
 				t.Fatalf("probe advance after unused permit expiry = %q, want s-new", got)
+			}
+
+			// Undispatched permit (activeTurn=false) ignores first-output and turn-finished callbacks from prior turns.
+			h.manager.quotaGateOnFirstOutput("s-new")
+			h.manager.quotaGateOnTurnFinished("s-new", false)
+			h.manager.quotaGate.mu.Lock()
+			sNewPermit := h.manager.quotaGate.permits["s-new"]
+			sNewStillIntact := sNewPermit != nil && !sNewPermit.firstOutput && !sNewPermit.activeTurn
+			h.manager.quotaGate.mu.Unlock()
+			if !sNewStillIntact {
+				t.Fatal("undispatched permit must ignore first-output and turn-finished callbacks")
 			}
 
 			// Permit covers one active turn at a time; dispatch failure clears activeTurn; turn finish revokes permit.
@@ -2450,7 +3263,10 @@ func TestSubagentQuotaWaitBehavior(t *testing.T) {
 type failingQuotaWaitInputStore struct {
 	*globaldb.GlobalDB
 	enqueueErr         error
+	enqueueBeforeHook  func(ctx context.Context, req store.SessionInputQueueInsert) error
+	enqueueAfterHook   func(ctx context.Context, entry store.SessionInputQueueEntry, created bool)
 	hasSourceTurnErr   error
+	hasSourceTurnHook  func(ctx context.Context, sessionID, sourceTurnID string) error
 	pendingWaitsErr    error
 	allPendingWaitsErr error
 	pendingWaitsHook   func(sessionID string) error
@@ -2482,10 +3298,19 @@ func (s *failingQuotaWaitInputStore) EnqueueQuotaWaitInput(
 	ctx context.Context,
 	req store.SessionInputQueueInsert,
 ) (store.SessionInputQueueEntry, bool, error) {
+	if s.enqueueBeforeHook != nil {
+		if err := s.enqueueBeforeHook(ctx, req); err != nil {
+			return store.SessionInputQueueEntry{}, false, err
+		}
+	}
 	if s.enqueueErr != nil {
 		return store.SessionInputQueueEntry{}, false, s.enqueueErr
 	}
-	return s.GlobalDB.EnqueueQuotaWaitInput(ctx, req)
+	entry, created, err := s.GlobalDB.EnqueueQuotaWaitInput(ctx, req)
+	if err == nil && s.enqueueAfterHook != nil {
+		s.enqueueAfterHook(ctx, entry, created)
+	}
+	return entry, created, err
 }
 
 func (s *failingQuotaWaitInputStore) HasQuotaWaitForSourceTurn(
@@ -2493,6 +3318,11 @@ func (s *failingQuotaWaitInputStore) HasQuotaWaitForSourceTurn(
 	sessionID string,
 	sourceTurnID string,
 ) (bool, error) {
+	if s.hasSourceTurnHook != nil {
+		if err := s.hasSourceTurnHook(ctx, sessionID, sourceTurnID); err != nil {
+			return false, err
+		}
+	}
 	if s.hasSourceTurnErr != nil {
 		return false, s.hasSourceTurnErr
 	}
