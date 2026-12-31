@@ -40,6 +40,8 @@ type BadgeInputs struct {
 	ActivePrompt           bool
 	Stalled                bool
 	Waiting                bool
+	// WaitingForQuota marks a provider quota wait, the only wait that outlives the stop of its session.
+	WaitingForQuota bool
 	// EndedEarly marks a settled turn that failed, or that stopped without delivering or open work.
 	EndedEarly bool
 	// ReturnedFromLater marks a stopped session the daemon brought back from Later.
@@ -77,7 +79,7 @@ func CanonicalBadge(input BadgeInputs) Badge {
 	if terminal && input.ReturnedFromLater {
 		return BadgeNeedsAttention
 	}
-	if terminal && input.Waiting {
+	if terminal && input.WaitingForQuota {
 		return BadgeWaiting
 	}
 	if terminal {
@@ -175,6 +177,7 @@ func badgeForInfo(info *Info, promptInFlight bool) Badge {
 		PendingClarify:    info.PendingClarifyCount > 0,
 		Stalled:           infoHasDetectedStall(info),
 		Waiting:           waitingFromInfo(info),
+		WaitingForQuota:   info.QuotaWait.IsActiveWait(),
 		EndedEarly:        strings.TrimSpace(info.EndedEarlyTurnID) != "",
 		ReturnedFromLater: info.LaterReturnedAt != nil,
 		FailureSeen:       info.FailureSeenAt != nil,
@@ -248,6 +251,7 @@ func BadgeForHealth(info *Info, health heartbeat.SessionHealth) Badge {
 		ActivePrompt:        health.ActivePrompt,
 		Unseen:              unseen,
 		Waiting:             waitingFromInfo(info),
+		WaitingForQuota:     info != nil && info.QuotaWait.IsActiveWait(),
 		EndedEarly:          info != nil && strings.TrimSpace(info.EndedEarlyTurnID) != "",
 		ReturnedFromLater:   info != nil && info.LaterReturnedAt != nil,
 		FailureSeen:         info != nil && info.FailureSeenAt != nil,

@@ -4,10 +4,10 @@ import { Zap } from "@compozy/ui/icons";
 
 import { Icon, KindIcon, PropertyRow, StateGlyph, Time, cn } from "@compozy/ui";
 
+import { useSubagentDisplay } from "../../hooks/use-subagent-display";
 import { SubagentElapsed } from "./subagent-elapsed";
 import {
   getSubagentModelNotReported,
-  subagentDisplay,
   subagentElapsedClock,
   subagentLocationRows,
   subagentRuntimeLabel,
@@ -108,7 +108,7 @@ export function SubagentHoverContent({
 
   const runtime = subagentRuntimeLabel(subagent);
   const failed = subagent.status === "failed";
-  const display = subagentDisplay(subagent, { stale }, locale);
+  const display = useSubagentDisplay(subagent, { stale });
   const preview = subagentHoverPreview(subagent);
   const worktree = subagentWorktree(subagent);
   // The isolated worktree's own name replaces a generic location Worktree row.

@@ -149,9 +149,14 @@ function toolText(summary: SessionSummary, locale: Locale): string | null {
 
 function waitingText({ badge, waiting_on }: SessionSummary, locale: Locale): string | null {
   if (badge !== "waiting" || !waiting_on) return null;
-  return waiting_on === "monitor"
-    ? m.mobile_details_a_monitor({}, { locale })
-    : m.mobile_details_sessions({}, { locale });
+  switch (waiting_on) {
+    case "monitor":
+      return m.mobile_details_a_monitor({}, { locale });
+    case "provider_quota":
+      return m.mobile_details_provider_quota({}, { locale });
+    default:
+      return m.mobile_details_sessions({}, { locale });
+  }
 }
 
 function activityFacts(summary: SessionSummary, now: Date, locale: Locale): ActivityFact[] {

@@ -1,7 +1,10 @@
 package globaldb
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -15,6 +18,65 @@ import (
 // Owner: globaldb savepoints; suite: TestCaseLedgerLifecycle.
 func TestCaseMessageRepair(t *testing.T) {
 	t.Parallel()
+	t.Run("Should resume a partially committed admission across many cases", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, workspace, parent, _ := subagentFixture(t)
+		at := db.now()
+		registerSubagentSession(t, db, workspace, "recipient", "", "", at)
+		repo := db.Cases()
+		const total = 2*caseBackfillRowsPerWrite + 1
+		for i := range total {
+			id := seedBoundaryCase(t, db, workspace, fmt.Sprintf("message-%d", i))
+			if err := repo.queries.InsertCaseAttempt(ctx, sqlcgen.InsertCaseAttemptParams{
+				ID: "pick_" + id, CaseID: id, Kind: "pick", SessionID: parent, WholeSession: 1,
+				WorkspaceID: workspace, ProfileID: store.DefaultProfileID, StartedAt: store.FormatTimestamp(at),
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		req := promptAdmissionRequest(workspace, "recipient", "many", at.Add(time.Minute))
+		req.Origin = []byte(`{"kind":"session","session_id":"parent","sender_turn_id":"picked-turn"}`)
+		if _, created, err := db.ClaimSessionPromptAdmission(ctx, req); err != nil || !created {
+			t.Fatalf("created = %v, error = %v", created, err)
+		}
+		if _, err := db.DB().
+			ExecContext(ctx, "UPDATE session_prompt_admissions SET state='dispatch_committed' WHERE id=?", req.ID); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if err := repo.Maintain(ctx, 100); err != nil {
+				t.Fatal(err)
+			}
+		}
+		interrupted := errors.New("stop before second commit")
+		commits := 0
+		fenced := store.ContextWithMutationCommitFence(ctx, func(context.Context) error {
+			commits++
+			if commits == 2 {
+				return interrupted
+			}
+			return nil
+		})
+		if err := repo.Maintain(fenced, 100); !errors.Is(err, interrupted) {
+			t.Fatalf("interrupted recovery returned %v", err)
+		}
+		attempts, err := repo.readQueries.ListCaseAdmissionAttempts(ctx, req.ID)
+		if err != nil || len(attempts) < 1 || len(attempts) > caseBackfillRowsPerWrite {
+			t.Fatalf("first batch = %d attempts, error = %v", len(attempts), err)
+		}
+		position, err := loadCaseBackfillPosition(ctx, repo.readQueries)
+		if err != nil || position.Phase != "messages" || position.After != "" {
+			t.Fatalf("partial position = %+v, error = %v", position, err)
+		}
+		if err := repo.Maintain(ctx, 100); err != nil {
+			t.Fatal(err)
+		}
+		attempts, err = repo.readQueries.ListCaseAdmissionAttempts(ctx, req.ID)
+		if err != nil || len(attempts) != total {
+			t.Fatalf("recovered %d attempts, error = %v", len(attempts), err)
+		}
+	})
 	t.Run("Should repair an admitted message after reopening the database", func(t *testing.T) {
 		t.Parallel()
 		db, workspace, parent, at := subagentFixture(t)

@@ -171,6 +171,7 @@
     "mobile_list_source_awaiting_reply": "resposta aguardada",
     "mobile_list_source_held_permission": "permissão pendente",
     "mobile_list_source_held_input": "entrada retida",
+    "mobile_list_source_quota_wait": "espera por cota",
     "mobile_list_hidden_questions_one": "+{count} pergunta",
     "mobile_list_hidden_questions_other": "+{count} perguntas",
     "mobile_list_moved_to": "Movida para {name}",

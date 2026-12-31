@@ -113,6 +113,13 @@ describe("runtime activity predicates", () => {
     }
   });
 
+  it("Should not read a refusal that started a quota wait as a session failure", () => {
+    const refusal = providerErrorEvent({ code: "provider_rate_limited", quota_wait: true });
+    expect(isSessionErrorEvent(refusal)).toBe(false);
+    // The same refusal without a wait stays an error.
+    expect(isSessionErrorEvent(providerErrorEvent({ code: "provider_rate_limited" }))).toBe(true);
+  });
+
   it("recognizes an actionable provider error even without free-text detail", () => {
     const { error: _error, failure: _failure, ...bare } = providerErrorEvent();
     expect(isSessionErrorEvent(bare)).toBe(true);

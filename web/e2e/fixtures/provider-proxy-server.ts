@@ -12,7 +12,7 @@ export interface ProviderProxyTestAccount {
   plan: string;
   /** The proxy lost the sign-in of the account. */
   requiresSignIn?: boolean;
-  /** The account is at its limit until this time. */
+  /** The account is at its limit until this time. A test can change it between two readings. */
   waitsUntil?: Date;
   /** What the provider answers when the proxy asks for the limits of the account. */
   usage: Record<string, unknown>;
@@ -75,16 +75,21 @@ function credentialFile({ account, authIndex, upstreamID }: ProxyCredential) {
   };
 }
 
-async function readJSON(request: IncomingMessage): Promise<Record<string, unknown>> {
+async function readBody(request: IncomingMessage): Promise<string> {
   const chunks: Buffer[] = [];
   for await (const chunk of request) chunks.push(Buffer.from(chunk));
-  return JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>;
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+async function readJSON(request: IncomingMessage): Promise<Record<string, unknown>> {
+  return JSON.parse(await readBody(request)) as Record<string, unknown>;
 }
 
 /**
- * Stands in for the operator's own CLIProxyAPI, so usage specs exercise the daemon's real client
- * and decoders without an account. It answers the three routes that usage reads, each with its own
- * key. `internal/providerproxy/proxytest` is the same server for the Go suites.
+ * Stands in for the operator's own CLIProxyAPI, so specs exercise the daemon's real client and
+ * decoders without an account. It answers the three routes that usage reads and the one that a
+ * Claude agent calls, each with its own key. `internal/providerproxy/proxytest` is the same server
+ * for the Go suites.
  */
 export async function startProviderProxyServer(
   accounts: readonly ProviderProxyTestAccount[]
@@ -96,7 +101,9 @@ export async function startProviderProxyServer(
   async function answer(request: IncomingMessage, response: ServerResponse) {
     const path = request.url ?? "";
     const key = path.startsWith(MANAGEMENT) ? managementKey : clientKey;
-    if (request.headers.authorization !== `Bearer ${key}`) {
+    // The Anthropic protocol sends its key in a header of its own.
+    const token = request.headers["x-api-key"] ?? request.headers.authorization?.slice(7);
+    if (token !== key) {
       response.writeHead(401).end();
       return;
     }
@@ -109,6 +116,17 @@ export async function startProviderProxyServer(
             owned_by: OWNERS[provider],
           })),
         });
+        return;
+      }
+      // The mock ACP agent makes this request at the start of each turn (`proxy_verify_path`).
+      case "POST /v1/messages": {
+        await readBody(request);
+        const open = accounts.some(
+          ({ provider, requiresSignIn, waitsUntil }) =>
+            provider === "claude" && !requiresSignIn && !waitsUntil
+        );
+        if (open) sendJSON(response, { ok: true });
+        else response.writeHead(429).end();
         return;
       }
       case `GET ${MANAGEMENT}credentials`:

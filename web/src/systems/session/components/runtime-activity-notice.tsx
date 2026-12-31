@@ -8,6 +8,8 @@ import { formatDuration as formatCanonicalDuration, Marker, MarkerMeta } from "@
 
 import { getToolLabel, resolveRegisteredToolName } from "../lib/tool-labels";
 import { steerMarkerView } from "../lib/steer-marker";
+import { quotaMarkerView } from "../lib/session-quota-marker";
+import { QuotaMarkerNotice } from "./quota-marker-notice";
 import { SteerMarkerRow } from "./steer-marker-notice";
 import { providerErrorView } from "../lib/provider-error";
 import { sessionErrorView } from "../lib/session-error-view";
@@ -258,6 +260,8 @@ function TranscriptMarkerNotice({ event, count }: { event: AgentEventPayload; co
   if (isSilentTranscriptMarker(event, locale)) {
     return null;
   }
+  const quota = quotaMarkerView(marker);
+  if (quota) return <QuotaMarkerNotice view={quota} />;
   if (marker && isSessionMoveMarker(marker.kind, marker.summary)) {
     return <SessionMoveMarker kind={marker.kind} summary={marker.summary ?? ""} />;
   }

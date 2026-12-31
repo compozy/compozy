@@ -263,7 +263,7 @@ func TestProviderAuthStatusProxyRoute(t *testing.T) {
 							State:      string(authproviders.ProviderAuthStateAuthenticated),
 							Message:    "Provider status command completed successfully.",
 						},
-						Probe: &contract.ProviderAuthProbeResultPayload{ExitCode: 0, Stdout: "logged in"},
+						Probe: &contract.ProviderAuthProbeResult{ExitCode: 0, Stdout: "logged in"},
 					}, nil
 				},
 			}

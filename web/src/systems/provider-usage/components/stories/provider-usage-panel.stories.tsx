@@ -8,6 +8,7 @@ import { Popover, PopoverContent, PopoverTitle } from "@compozy/ui";
 
 import { PanelSurface } from "@/storybook/story-layout";
 
+import { ProviderUsageApiError } from "../../adapters/provider-usage-error";
 import type { ProviderProxyConnection } from "../../hooks/use-provider-proxy";
 import { buildProviderUsageViewModel } from "../../lib/view-model";
 import {
@@ -47,6 +48,7 @@ function proxyConnection(
     check: fn(),
     checking: false,
     reread: fn(),
+    accountTest: null,
     ...overrides,
   };
 }
@@ -389,6 +391,49 @@ export const PooledAccountOpen: Story = {
   args: MIXED,
   tags: ["play-fn"],
   play: openRow("claude"),
+};
+
+/** Opens the account of the proxy that waits for quota. */
+const openWaitingAccount: NonNullable<Story["play"]> = async ({ canvasElement }) => {
+  const trigger = await waitFor(() => {
+    const button = canvasElement.ownerDocument.querySelector<HTMLElement>(
+      '[data-row="acc_theo"] button'
+    );
+    if (!button) throw new Error("the waiting account is not on screen");
+    return button;
+  });
+  await userEvent.click(trigger);
+};
+
+/** **Test now** for an account that waits for quota: the first test fails, and the next one passes. */
+export const AccountTest: Story = {
+  args: {
+    ...MIXED,
+    connection: proxyConnection({
+      accountTest: {
+        run: fn<(accountId: string) => Promise<void>>()
+          .mockRejectedValueOnce(
+            new ProviderUsageApiError("Cannot recheck the provider proxy account.", 500)
+          )
+          .mockResolvedValue(undefined),
+        unavailable: null,
+      },
+    }),
+  },
+  tags: ["play-fn"],
+  play: openWaitingAccount,
+};
+
+/** The server has no test function, so the row says why in place of **Test now**. */
+export const AccountTestUnavailable: Story = {
+  args: {
+    ...MIXED,
+    connection: proxyConnection({
+      accountTest: { run: fn(async () => {}), unavailable: "verify_endpoint_unavailable" },
+    }),
+  },
+  tags: ["play-fn"],
+  play: openWaitingAccount,
 };
 
 /** The reset windows of every account and direct sign-in on one axis. */

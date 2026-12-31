@@ -4,8 +4,9 @@ import { ArrowUpRight } from "@compozy/ui/icons";
 
 import { Icon, StateGlyph, cn } from "@compozy/ui";
 
+import { useSubagentDisplay } from "../../hooks/use-subagent-display";
 import { SubagentElapsed } from "./subagent-elapsed";
-import { subagentDisplay, type SubagentDisplayTone } from "./subagent-format";
+import type { SubagentDisplayTone } from "./subagent-format";
 import {
   SUBAGENT_PR_GLYPH,
   SUBAGENT_PR_TONE,
@@ -95,9 +96,7 @@ export function SubagentRowTrail({
   glyph?: boolean;
   className?: string;
 }) {
-  const locale = useLocale();
-
-  const display = subagentDisplay(subagent, { stale }, locale);
+  const display = useSubagentDisplay(subagent, { stale });
   return (
     <span
       data-slot="subagent-status"

@@ -11,15 +11,23 @@ import {
 
 import { toast } from "@compozy/ui";
 
-import { checkProviderProxy } from "../adapters/provider-usage-api";
+import { checkProviderProxy, recheckProviderProxyAccount } from "../adapters/provider-usage-api";
 import { withProxyCheck } from "../lib/proxy-state";
 import { providerUsageKeys } from "../lib/query-keys";
 import { providerProxyOptions } from "../lib/query-options";
 import { providerUsageErrorMessage } from "../lib/status";
 import type { ProviderUsageViewModel } from "../lib/view-model";
-import type { ProviderProxyStatus } from "../types";
+import type { ProviderProxyRecheckReason, ProviderProxyStatus } from "../types";
 
 import { useRefreshProviderUsage } from "./use-refresh-provider-usage";
+
+/** The test of one account that waits for quota. */
+export interface ProviderAccountTest {
+  /** Resolves only when the account passed the test. */
+  run: (accountId: string) => Promise<void>;
+  /** Why the server cannot test an account; `null` when it can. */
+  unavailable: ProviderProxyRecheckReason | null;
+}
 
 /** What a panel can say and do about the provider proxy itself. */
 export interface ProviderProxyConnection {
@@ -32,6 +40,8 @@ export interface ProviderProxyConnection {
   checking: boolean;
   /** Reads the address and the key state again: another surface can have changed them. */
   reread: () => void;
+  /** Only a local operator can test an account, so it is `null` for a remote client. */
+  accountTest: ProviderAccountTest | null;
 }
 
 export interface ProviderProxyState {
@@ -51,6 +61,12 @@ function proxyPageUrl(status: ProviderProxyStatus | undefined): string | null {
   const { origin, protocol } = new URL(status.base_url);
   if (protocol !== "http:" && protocol !== "https:") return null;
   return `${origin}/management.html`;
+}
+
+function recheckUnavailable({
+  recheck: { available, reason },
+}: ProviderProxyStatus): ProviderProxyRecheckReason | null {
+  return available ? null : (reason ?? "verify_endpoint_unavailable");
 }
 
 /** The proxy behind the accounts of a usage read. Nothing is read while no provider uses one. */
@@ -84,12 +100,23 @@ export function useProviderProxy(
     },
     onSettled: reread,
   });
+  const testAccount = async (accountId: string) => {
+    await recheckProviderProxyAccount(accountId).finally(() => {
+      // A refused test can also change what the daemon knows about the account or the server.
+      reread();
+      void queryClient.invalidateQueries({ queryKey: providerUsageKeys.envelope(profile) });
+    });
+  };
   return {
     connection: {
       pageUrl: remoteClient ? null : proxyPageUrl(status),
       check: remoteClient ? null : () => check.mutate(),
       checking,
       reread,
+      accountTest:
+        remoteClient || !status
+          ? null
+          : { run: testAccount, unavailable: recheckUnavailable(status) },
     },
     viewModel: viewModel && withProxyCheck(viewModel, checking),
   };

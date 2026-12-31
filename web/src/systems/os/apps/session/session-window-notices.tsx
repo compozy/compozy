@@ -8,15 +8,21 @@ import { SESSION_THREAD_CONTENT_INSET_DEFAULT } from "@/components/assistant-ui/
 import { computerRegistryKeys } from "@/systems/computers";
 import {
   type SessionPayload,
+  type SessionQuotaWait,
+  SessionQuotaWaitNotice,
   SessionResumeFailure,
   SessionRuntimeRecoveryNotice,
   SessionStopAttentionNotice,
   hasUnrecoverableRuntime,
+  useCancelQuotaWait,
 } from "@/systems/session";
+import { SessionDeriveContext } from "@/systems/session/contexts/session-derive-context-value";
+import { sessionComputerOf } from "@/systems/session/lib/session-row-ref";
 import { RemoteEntitlementPausedBanner } from "@/systems/session/components/remote-entitlement-paused-banner";
 import { RemoteOfflineComposerBanner } from "@/systems/session/components/remote-offline-composer-banner";
 
 import { OsShellContext } from "../../contexts/os-shell-context";
+import { useSessionQuotaAccounts } from "./hooks/use-session-quota-accounts";
 import type { useSessionWindowController } from "./use-session-window-controller";
 
 type SessionWindowControls = ReturnType<typeof useSessionWindowController>["controls"];
@@ -25,7 +31,7 @@ type SessionWindowControls = ReturnType<typeof useSessionWindowController>["cont
  * The one session-level notice above the transcript, on the transcript's inset
  * rail so it aligns with the messages below instead of running edge to edge.
  * Precedence: a recovering runtime, then an unverified stop, then an attach
- * failure, then a runtime that can only be forked. A turn that went quiet is
+ * failure, then a runtime that can only be forked, then a wait for provider quota. A turn that went quiet is
  * not a session-level notice: the working status line under the transcript
  * says so, and the composer and topbar Stop stay the action.
  */
@@ -34,6 +40,8 @@ type SessionWindowNoticeProps = {
   controls: SessionWindowControls;
   isForking: boolean;
   onFork: () => void;
+  /** The reader cannot act on this session. */
+  readOnly?: boolean;
   session: SessionPayload;
   sessionId: string;
 };
@@ -54,6 +62,7 @@ function SessionWindowNoticeContent({
   controls,
   isForking,
   onFork,
+  readOnly = false,
   session,
   sessionId,
 }: SessionWindowNoticeProps) {
@@ -92,7 +101,36 @@ function SessionWindowNoticeContent({
       />
     );
   }
+  if (session.quota_wait) {
+    return (
+      <SessionWindowQuotaWait readOnly={readOnly} session={session} wait={session.quota_wait} />
+    );
+  }
   return null;
+}
+
+/** Only a session that waits for quota reads the usage and holds the two actions. */
+function SessionWindowQuotaWait({
+  readOnly,
+  session,
+  wait,
+}: {
+  readOnly: boolean;
+  session: SessionPayload;
+  wait: SessionQuotaWait;
+}) {
+  const accounts = useSessionQuotaAccounts(session, wait.provider, sessionComputerOf(session));
+  const requestContinue = use(SessionDeriveContext);
+  const { cancel, isCanceling } = useCancelQuotaWait(session);
+  return (
+    <SessionQuotaWaitNotice
+      accounts={accounts}
+      isCanceling={isCanceling}
+      onCancel={readOnly ? undefined : cancel}
+      onContinueWithAgent={readOnly || !requestContinue ? undefined : () => requestContinue()}
+      wait={wait}
+    />
+  );
 }
 
 /** Remote offline / Pro-plan pause banner rendered directly below the session composer. */

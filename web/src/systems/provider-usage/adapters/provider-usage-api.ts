@@ -100,6 +100,25 @@ export async function checkProviderProxy(signal?: AbortSignal): Promise<Provider
 }
 
 /**
+ * Sends one test request with an account that waits for quota. An answer means that the test passed
+ * and that the proxy can use the account again; a refused test is an error.
+ */
+export async function recheckProviderProxyAccount(
+  accountId: string,
+  signal?: AbortSignal
+): Promise<ProviderProxyStatus> {
+  return settle(
+    apiClient.POST("/api/provider-proxy/accounts/{account_id}/recheck", {
+      params: { path: { account_id: accountId } },
+      signal,
+    }),
+    isProxyStatus,
+    signal,
+    m.web_core_usage_test_failed({}, { locale: getLocale() })
+  );
+}
+
+/**
  * Tests the address and the keys, then saves them. A refused test saves nothing. The body has the
  * keys, so a caller must not keep it after the request.
  */

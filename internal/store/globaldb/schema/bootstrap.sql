@@ -1,6 +1,9 @@
 INSERT INTO scheduler_pause (id, paused, paused_by, reason)
 VALUES (1, 0, '', '');
 
+INSERT INTO case_attempt_clock (id, last_seq)
+VALUES (1, 0);
+
 INSERT INTO profiles (id, name, color, icon, emoji, state, created_at, archived_at)
 VALUES ('00000000000000000000000000', 'default', '#8E8EB5', 'circle', NULL, 'active', '1970-01-01T00:00:00Z', NULL);
 

@@ -125,8 +125,8 @@ func TestQuotaWaitRefusalReplayContinueAndCrashWindowIntegration(t *testing.T) {
 					SessionID: proc.handle.SessionID,
 					TurnID:    req.TurnID,
 					Error:     "rate limited",
-					ProviderError: &acp.ProviderError{
-						Code: acp.ProviderErrorRateLimited, Message: "quota exhausted",
+					ProviderError: &acp.ProviderErrorDiagnostic{
+						Code: acp.ProviderErrorRateLimited, Provider: "claude", Guidance: "quota exhausted",
 					},
 					Timestamp: clock.Now(),
 				}
@@ -157,7 +157,7 @@ func TestQuotaWaitRefusalReplayContinueAndCrashWindowIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Prompt() error = %v", err)
 		}
-		_ = collectEvents(t, stream)
+		collectEvents(t, stream)
 
 		waits, err := h.manager.inputQueue.PendingQuotaWaits(ctx, sess.ID)
 		if err != nil || len(waits) != 1 || waits[0].QuotaWait.Mode != store.SessionInputQuotaWaitModeReplay {
@@ -228,14 +228,14 @@ func TestQuotaWaitRefusalReplayContinueAndCrashWindowIntegration(t *testing.T) {
 				}
 				ch <- acp.AgentEvent{
 					Type: acp.EventTypeToolCall, SessionID: proc.handle.SessionID,
-					TurnID: req.TurnID, ToolCallID: "tc-edit", Tool: "edit_file",
+					TurnID: req.TurnID, ToolCallID: "tc-edit",
 					Title: "update schema", Timestamp: clock.Now(),
-				}
+				}.WithTool("edit_file", nil, false)
 				ch <- acp.AgentEvent{
 					Type: acp.EventTypeError, SessionID: proc.handle.SessionID,
 					TurnID: req.TurnID, Error: "rate limited",
-					ProviderError: &acp.ProviderError{
-						Code: acp.ProviderErrorRateLimited, Message: "quota exhausted",
+					ProviderError: &acp.ProviderErrorDiagnostic{
+						Code: acp.ProviderErrorRateLimited, Provider: "claude", Guidance: "quota exhausted",
 					},
 					Timestamp: clock.Now(),
 				}
@@ -269,7 +269,7 @@ func TestQuotaWaitRefusalReplayContinueAndCrashWindowIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Prompt() error = %v", err)
 		}
-		_ = collectEvents(t, stream)
+		collectEvents(t, stream)
 
 		waits, err := h.manager.inputQueue.PendingQuotaWaits(ctx, sess.ID)
 		if err != nil || len(waits) != 1 || waits[0].QuotaWait.Mode != store.SessionInputQuotaWaitModeContinue {
@@ -361,7 +361,7 @@ func TestQuotaWaitRefusalReplayContinueAndCrashWindowIntegration(t *testing.T) {
 			}
 
 			close(finish)
-			_ = collectEvents(t, stream)
+			collectEvents(t, stream)
 
 			waitsAfter, err := h.manager.inputQueue.PendingQuotaWaits(ctx, sess.ID)
 			if err != nil || len(waitsAfter) != 0 {
@@ -406,8 +406,8 @@ func TestQuotaWaitMultiSessionPoolOrderAndStaggerIntegration(t *testing.T) {
 				ch <- acp.AgentEvent{
 					Type: acp.EventTypeError, SessionID: proc.handle.SessionID,
 					TurnID: req.TurnID, Error: "rate limited",
-					ProviderError: &acp.ProviderError{
-						Code: acp.ProviderErrorRateLimited, Message: "quota exhausted",
+					ProviderError: &acp.ProviderErrorDiagnostic{
+						Code: acp.ProviderErrorRateLimited, Provider: "claude", Guidance: "quota exhausted",
 					},
 					Timestamp: clock.Now(),
 				}
@@ -425,8 +425,8 @@ func TestQuotaWaitMultiSessionPoolOrderAndStaggerIntegration(t *testing.T) {
 				ch <- acp.AgentEvent{
 					Type: acp.EventTypeError, SessionID: proc.handle.SessionID,
 					TurnID: req.TurnID, Error: "rate limited again",
-					ProviderError: &acp.ProviderError{
-						Code: acp.ProviderErrorRateLimited, Message: "quota exhausted again",
+					ProviderError: &acp.ProviderErrorDiagnostic{
+						Code: acp.ProviderErrorRateLimited, Provider: "claude", Guidance: "quota exhausted again",
 					},
 					Timestamp: clock.Now(),
 				}
@@ -459,7 +459,7 @@ func TestQuotaWaitMultiSessionPoolOrderAndStaggerIntegration(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Prompt(%d) error = %v", i, err)
 			}
-			_ = collectEvents(t, stream)
+			collectEvents(t, stream)
 			clock.Advance(time.Minute)
 		}
 
@@ -538,8 +538,8 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 					ch <- acp.AgentEvent{
 						Type: acp.EventTypeError, SessionID: proc.handle.SessionID,
 						TurnID: req.TurnID, Error: "rate limited",
-						ProviderError: &acp.ProviderError{
-							Code: acp.ProviderErrorRateLimited, Message: "quota exhausted",
+						ProviderError: &acp.ProviderErrorDiagnostic{
+							Code: acp.ProviderErrorRateLimited, Provider: "claude", Guidance: "quota exhausted",
 						},
 						Timestamp: clock.Now(),
 					}
@@ -574,7 +574,7 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Prompt() error = %v", err)
 			}
-			_ = collectEvents(t, stream)
+			collectEvents(t, stream)
 
 			waits, err := h.manager.inputQueue.PendingQuotaWaits(ctx, sess.ID)
 			if err != nil || len(waits) != 1 {
@@ -1246,8 +1246,8 @@ func TestQuotaWaitSubagentLifecycleIntegration(t *testing.T) {
 						ch <- acp.AgentEvent{
 							Type: acp.EventTypeError, SessionID: proc.handle.SessionID,
 							TurnID: req.TurnID, Error: "rate limited",
-							ProviderError: &acp.ProviderError{
-								Code: acp.ProviderErrorRateLimited, Message: "quota exhausted",
+							ProviderError: &acp.ProviderErrorDiagnostic{
+								Code: acp.ProviderErrorRateLimited, Provider: "claude", Guidance: "quota exhausted",
 							},
 							Timestamp: clock.Now(),
 						}
@@ -1310,7 +1310,7 @@ func TestQuotaWaitSubagentLifecycleIntegration(t *testing.T) {
 				t.Fatalf("Delegate() error = %v", err)
 			}
 			close(parentRelease)
-			_ = collectEvents(t, parentCh)
+			collectEvents(t, parentCh)
 
 			waitForCondition(t, "child enters quota wait and stays open", func() bool {
 				status, statusErr := svc.Status(ctx, caller, sub.ID)
@@ -1373,8 +1373,8 @@ func TestQuotaWaitIdleRuntimeReleaseIntegration(t *testing.T) {
 				ch <- acp.AgentEvent{
 					Type: acp.EventTypeError, SessionID: proc.handle.SessionID,
 					TurnID: req.TurnID, Error: "rate limited",
-					ProviderError: &acp.ProviderError{
-						Code: acp.ProviderErrorRateLimited, Message: "quota exhausted",
+					ProviderError: &acp.ProviderErrorDiagnostic{
+						Code: acp.ProviderErrorRateLimited, Provider: "claude", Guidance: "quota exhausted",
 					},
 					Timestamp: clock.Now(),
 				}
@@ -1405,7 +1405,7 @@ func TestQuotaWaitIdleRuntimeReleaseIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_ = collectEvents(t, stream)
+		collectEvents(t, stream)
 
 		origACP := sess.Info().ACPSessionID
 		if origACP == "" {
@@ -1469,8 +1469,8 @@ func TestQuotaWaitAttemptExhaustionAndProgressResetIntegration(t *testing.T) {
 				ch <- acp.AgentEvent{
 					Type: acp.EventTypeError, SessionID: proc.handle.SessionID,
 					TurnID: req.TurnID, Error: "rate limited",
-					ProviderError: &acp.ProviderError{
-						Code: acp.ProviderErrorRateLimited, Message: "quota exhausted",
+					ProviderError: &acp.ProviderErrorDiagnostic{
+						Code: acp.ProviderErrorRateLimited, Provider: "claude", Guidance: "quota exhausted",
 					},
 					Timestamp: clock.Now(),
 				}
@@ -1491,7 +1491,7 @@ func TestQuotaWaitAttemptExhaustionAndProgressResetIntegration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_ = collectEvents(t, stream)
+			collectEvents(t, stream)
 
 			// Reopen 4 more times past backoff delays -> attempts 2, 3, 4, and 5th refusal exhausts attempts.
 			for expected := int32(2); expected <= 5; expected++ {
@@ -1598,8 +1598,8 @@ func TestQuotaWaitAttemptExhaustionAndProgressResetIntegration(t *testing.T) {
 						ch <- acp.AgentEvent{
 							Type: acp.EventTypeError, SessionID: proc.handle.SessionID,
 							TurnID: req.TurnID, Error: "rate limited",
-							ProviderError: &acp.ProviderError{
-								Code: acp.ProviderErrorRateLimited, Message: "quota exhausted again",
+							ProviderError: &acp.ProviderErrorDiagnostic{
+								Code: acp.ProviderErrorRateLimited, Provider: "claude", Guidance: "quota exhausted again",
 							},
 							Timestamp: clock.Now(),
 						}
@@ -1609,8 +1609,8 @@ func TestQuotaWaitAttemptExhaustionAndProgressResetIntegration(t *testing.T) {
 				ch <- acp.AgentEvent{
 					Type: acp.EventTypeError, SessionID: proc.handle.SessionID,
 					TurnID: req.TurnID, Error: "rate limited",
-					ProviderError: &acp.ProviderError{
-						Code: acp.ProviderErrorRateLimited, Message: "quota exhausted",
+					ProviderError: &acp.ProviderErrorDiagnostic{
+						Code: acp.ProviderErrorRateLimited, Provider: "claude", Guidance: "quota exhausted",
 					},
 					Timestamp: clock.Now(),
 				}
@@ -1630,7 +1630,7 @@ func TestQuotaWaitAttemptExhaustionAndProgressResetIntegration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_ = collectEvents(t, stream)
+			collectEvents(t, stream)
 
 			// Reopen pool to trigger attempt 2, observe continuing state before any output, then refuse again.
 			clock.Advance(10 * time.Minute)

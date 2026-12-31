@@ -208,6 +208,7 @@ function PanelBody({
   const showWindows = measured && model.view === "windows";
   const list = (
     <ProviderUsageRowList
+      accountTest={daemonUnavailable ? undefined : (connection?.accountTest ?? undefined)}
       isMacHost={props.isMacHost}
       model={model}
       now={now}

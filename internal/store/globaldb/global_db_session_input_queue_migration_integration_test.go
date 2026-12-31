@@ -1525,13 +1525,13 @@ func TestGlobalDBSessionInputQueueQuotaWaitMigration(t *testing.T) {
 	t.Parallel()
 
 	t.Run(
-		"Should upgrade 00285 to 00286 losslessly and enforce quota_wait_json constraints (UT-036)",
+		"Should upgrade 00291 to 00292 losslessly and enforce quota_wait_json constraints (UT-036)",
 		func(t *testing.T) {
 			t.Parallel()
 			ctx := globalMigrationTestContext(t)
 			path := filepath.Join(t.TempDir(), "global.db")
 
-			prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00286_schema.sql"))
+			prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00292_schema.sql"))
 			if err != nil {
 				t.Fatalf("openGlobalMigrationPrefixDatabase() error = %v", err)
 			}
@@ -1545,7 +1545,7 @@ func TestGlobalDBSessionInputQueueQuotaWaitMigration(t *testing.T) {
 				"updated_at": stamp,
 			})
 			insertPrefixRow(t, prior, "sessions", map[string]any{
-				"id":           "sess-pre-00286",
+				"id":           "sess-pre-00292",
 				"profile_id":   store.DefaultProfileID,
 				"agent_name":   "coder",
 				"workspace_id": "ws-quota-mig",
@@ -1555,10 +1555,10 @@ func TestGlobalDBSessionInputQueueQuotaWaitMigration(t *testing.T) {
 				"session_type": "user",
 			})
 			// Seed a deleted predecessor, a retained input, a Goal batch cutoff, and a later input
-			// so rowid gaps exist before upgrading 00285 -> 00286.
+			// so rowid gaps exist before upgrading 00291 -> 00292.
 			insertPrefixRow(t, prior, "session_input_queue", map[string]any{
-				"id":          "in-deleted-pre-00286",
-				"session_id":  "sess-pre-00286",
+				"id":          "in-deleted-pre-00292",
+				"session_id":  "sess-pre-00292",
 				"status":      "queued",
 				"mode":        "queue",
 				"delivery":    "after_turn",
@@ -1567,13 +1567,13 @@ func TestGlobalDBSessionInputQueueQuotaWaitMigration(t *testing.T) {
 				"updated_at":  stamp,
 			})
 			insertPrefixRow(t, prior, "session_input_queue", map[string]any{
-				"id":               "in-pre-00286",
-				"session_id":       "sess-pre-00286",
-				"message_id":       "msg-pre-00286",
+				"id":               "in-pre-00292",
+				"session_id":       "sess-pre-00292",
+				"message_id":       "msg-pre-00292",
 				"status":           "queued",
 				"mode":             "queue",
 				"delivery":         "after_turn",
-				"text":             "preserve me across 00286",
+				"text":             "preserve me across 00292",
 				"enqueued_at":      stamp,
 				"updated_at":       stamp,
 				"runtime_provider": "claude",
@@ -1582,13 +1582,13 @@ func TestGlobalDBSessionInputQueueQuotaWaitMigration(t *testing.T) {
 			var retainedRowID int64
 			if err := prior.QueryRowContext(
 				ctx,
-				`SELECT rowid FROM session_input_queue WHERE id = 'in-pre-00286'`,
+				`SELECT rowid FROM session_input_queue WHERE id = 'in-pre-00292'`,
 			).Scan(&retainedRowID); err != nil {
 				t.Fatalf("query retained rowid error = %v", err)
 			}
 			insertPrefixRow(t, prior, "session_input_queue", map[string]any{
-				"id":                         "in-goal-pre-00286",
-				"session_id":                 "sess-pre-00286",
+				"id":                         "in-goal-pre-00292",
+				"session_id":                 "sess-pre-00292",
 				"status":                     "queued",
 				"mode":                       "queue",
 				"delivery":                   "after_turn",
@@ -1600,8 +1600,8 @@ func TestGlobalDBSessionInputQueueQuotaWaitMigration(t *testing.T) {
 				"updated_at":                 stamp,
 			})
 			insertPrefixRow(t, prior, "session_input_queue", map[string]any{
-				"id":          "in-after-goal-pre-00286",
-				"session_id":  "sess-pre-00286",
+				"id":          "in-after-goal-pre-00292",
+				"session_id":  "sess-pre-00292",
 				"status":      "queued",
 				"mode":        "queue",
 				"delivery":    "after_turn",
@@ -1611,7 +1611,7 @@ func TestGlobalDBSessionInputQueueQuotaWaitMigration(t *testing.T) {
 			})
 			if _, err := prior.ExecContext(
 				ctx,
-				`DELETE FROM session_input_queue WHERE id = 'in-deleted-pre-00286'`,
+				`DELETE FROM session_input_queue WHERE id = 'in-deleted-pre-00292'`,
 			); err != nil {
 				t.Fatalf("delete predecessor row error = %v", err)
 			}
@@ -1644,7 +1644,7 @@ func TestGlobalDBSessionInputQueueQuotaWaitMigration(t *testing.T) {
 				t.Fatalf("query post-migration rowids error = %v", err)
 			}
 			if afterRows != beforeRows {
-				t.Fatalf("queue rowids or goal_input_batch_max_rowid changed across 00286: %s -> %s",
+				t.Fatalf("queue rowids or goal_input_batch_max_rowid changed across 00292: %s -> %s",
 					beforeRows, afterRows)
 			}
 			var beforeCount, afterCount int
@@ -1653,21 +1653,21 @@ func TestGlobalDBSessionInputQueueQuotaWaitMigration(t *testing.T) {
 				`SELECT
 					SUM(CASE WHEN rowid <= ?1 THEN 1 ELSE 0 END),
 					SUM(CASE WHEN rowid > ?1 THEN 1 ELSE 0 END)
-				FROM session_input_queue WHERE id IN ('in-pre-00286', 'in-after-goal-pre-00286')`,
+				FROM session_input_queue WHERE id IN ('in-pre-00292', 'in-after-goal-pre-00292')`,
 				retainedRowID,
 			).Scan(&beforeCount, &afterCount); err != nil {
 				t.Fatalf("verify goal cutoff boundary error = %v", err)
 			}
 			if beforeCount != 1 || afterCount != 1 {
-				t.Fatalf("goal cutoff partition after 00286 = (%d before, %d after), want (1, 1)",
+				t.Fatalf("goal cutoff partition after 00292 = (%d before, %d after), want (1, 1)",
 					beforeCount, afterCount)
 			}
 
-			preserved, err := upgraded.GetSessionInputQueueEntry(ctx, "sess-pre-00286", "in-pre-00286")
+			preserved, err := upgraded.GetSessionInputQueueEntry(ctx, "sess-pre-00292", "in-pre-00292")
 			if err != nil {
 				t.Fatalf("GetSessionInputQueueEntry(preserved) error = %v", err)
 			}
-			if preserved.Text != "preserve me across 00286" || preserved.QuotaWait != nil ||
+			if preserved.Text != "preserve me across 00292" || preserved.QuotaWait != nil ||
 				preserved.Runtime.Provider != "claude" {
 				t.Fatalf("preserved row = %+v, want intact pre-migration row", preserved)
 			}
@@ -1675,7 +1675,7 @@ func TestGlobalDBSessionInputQueueQuotaWaitMigration(t *testing.T) {
 			// CHECK constraint rejects malformed quota_wait_json.
 			if _, execErr := upgraded.db.ExecContext(ctx, `INSERT INTO session_input_queue (
 			id, session_id, message_id, status, mode, delivery, text, enqueued_at, updated_at, quota_wait_json
-		) VALUES ('in-bad-json', 'sess-pre-00286', 'quota:bad', 'queued', 'queue', 'after_turn', 'bad', ?, ?, 'not-json')`,
+		) VALUES ('in-bad-json', 'sess-pre-00292', 'quota:bad', 'queued', 'queue', 'after_turn', 'bad', ?, ?, 'not-json')`,
 				stamp, stamp); execErr == nil {
 				t.Fatal("expected CHECK constraint failure for invalid quota_wait_json")
 			}
@@ -1688,7 +1688,7 @@ func TestGlobalDBSessionInputQueueQuotaWaitMigration(t *testing.T) {
 			}
 			first, created, err := upgraded.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
 				ID:        "in-mig-wait-1",
-				SessionID: "sess-pre-00286",
+				SessionID: "sess-pre-00292",
 				MessageID: store.QuotaWaitMessageID("turn-mig-1"),
 				Text:      "wait row",
 				QuotaWait: wait,
@@ -1699,7 +1699,7 @@ func TestGlobalDBSessionInputQueueQuotaWaitMigration(t *testing.T) {
 			}
 			second, created, err := upgraded.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
 				ID:        "in-mig-wait-2",
-				SessionID: "sess-pre-00286",
+				SessionID: "sess-pre-00292",
 				MessageID: store.QuotaWaitMessageID("turn-mig-1"),
 				Text:      "dup row",
 				QuotaWait: wait,

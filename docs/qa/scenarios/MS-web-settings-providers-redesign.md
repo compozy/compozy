@@ -47,3 +47,20 @@ QA 2026-11-07 (issue #1326): walked in an isolated lab — see `docs/qa/reports/
 3. Reject the save (for example, with a read-only config file). The switch returns to its saved state and the row shows the reason.
 
 Validation status: the route page tests cover the save and the failure. The rendered application walk is pending.
+
+## Provider proxy group and cards (spec `provider-proxy`, 2026-12-30)
+
+Not walked. Use an isolated lab with the controlled proxy server of `RT-provider-proxy`.
+
+1. Open Settings → Providers without a connection. The **Provider proxy** group shows one line and **Connect…**. The provider cards
+   are the same as before.
+2. Select **Connect…**. Enter an address and the client key, then select **Check and connect**. A failed check keeps the dialog open,
+   and shows the error at its field or at the end of the form. Nothing is saved.
+3. Connect. The group shows the address, the state, one row for each provider that can use the proxy, the two switches, **Check now**,
+   **Edit…** and **Disconnect…**. Without a management key, it shows **Accounts are not visible** and **Add management key**.
+4. A card of a routed provider shows its route and accounts in place of the sign-in, with **Provider proxy settings**. A provider on its
+   direct sign-in keeps its card.
+5. Filter by status. The filter uses the state that the card shows, also for a routed provider.
+6. Turn off **Use the provider proxy**. The state reads **Off**, and the cards return to their own sign-in. The address stays.
+7. Open the page on a paired device. The switches are disabled, the actions are absent, and the group says where to make the change.
+8. Repeat steps 1 to 6 in `pt-BR`, at 375 px and with the keyboard only.

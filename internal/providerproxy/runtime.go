@@ -286,17 +286,6 @@ func (s *Service) AgyModels() []string {
 	return AgyModels(s.ModelOwners())
 }
 
-func (s *Service) account(id string) (*client, Account, uint64, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	for _, a := range s.info.Accounts {
-		if a.ID == id && s.client != nil && s.client.keys.management != "" {
-			return s.client, a, s.routeGen, nil
-		}
-	}
-	return nil, Account{}, 0, ProblemForState(StateManagementKeyRefused, "")
-}
-
 // Wake notifies the background polling and recheck loop to re-evaluate due work.
 func (s *Service) Wake() {
 	s.signal()
@@ -437,7 +426,9 @@ func (s *Service) runDueWork(ctx context.Context, lastPoll *time.Time) bool {
 
 // Apply refreshes routing facts when operator settings change.
 func (s *Service) Apply(ctx context.Context, next *config.Config, connectionChanged bool) error {
-	if err := s.op.LockContext(ctx); err != nil {
+	// The configuration is already saved, so a canceled request must not leave the old connection active.
+	// Each holder of this lock has its own time limit.
+	if err := s.op.LockContext(context.WithoutCancel(ctx)); err != nil {
 		return fmt.Errorf("providerproxy: acquire operation lock for apply: %w", err)
 	}
 	defer s.op.Unlock()

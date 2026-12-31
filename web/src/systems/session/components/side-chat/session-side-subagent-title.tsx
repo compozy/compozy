@@ -1,7 +1,6 @@
-import { useLocale } from "@compozy/i18n/react";
 import { StateGlyph, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
 
-import { subagentDisplay } from "../subagents/subagent-format";
+import { useSubagentDisplay } from "../../hooks/use-subagent-display";
 import { SubagentRuntimeMeta } from "../subagents/subagent-runtime-meta";
 import type { SubagentView } from "../subagents/types";
 
@@ -10,9 +9,7 @@ import type { SubagentView } from "../subagents/types";
  * tooltip adds its state and runtime. Pure: the drill-in header binds the subagent.
  */
 export function SessionSideSubagentTitle({ subagent }: { subagent: SubagentView }) {
-  const locale = useLocale();
-
-  const { glyph, word } = subagentDisplay(subagent, undefined, locale);
+  const { glyph, word } = useSubagentDisplay(subagent);
   return (
     <div className="mx-2 flex min-w-0 flex-1 items-center gap-2">
       <StateGlyph label={word} size="sm" state={glyph} />

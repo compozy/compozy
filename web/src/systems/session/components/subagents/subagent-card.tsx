@@ -3,6 +3,7 @@ import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_subagents";
 import { useDisclosureChoice } from "../../hooks/use-disclosure-choice";
+import { useSubagentDisplay } from "../../hooks/use-subagent-display";
 import { useSubagentDrawerSelected } from "../../hooks/use-subagent-drawer-selected";
 import { SubagentRuntimeMeta } from "./subagent-runtime-meta";
 import { useId, type MouseEvent, type ReactNode } from "react";
@@ -14,8 +15,8 @@ import { SubagentAvatar } from "./subagent-avatar";
 import {
   isSubagentLive,
   subagentCardLines,
-  subagentDisplay,
   subagentWakePending,
+  type SubagentDisplay,
   type SubagentLineTwoTone,
 } from "./subagent-format";
 import { SubagentHoverContent } from "./subagent-hover-content";
@@ -216,8 +217,7 @@ function cardTrigger(
   );
 }
 
-function subagentCardStatus(subagent: SubagentView, stale: boolean, locale: Locale) {
-  const display = subagentDisplay(subagent, { stale }, locale);
+function subagentCardStatus(subagent: SubagentView, display: SubagentDisplay, locale: Locale) {
   const delegationSettled = !isSubagentLive(subagent.status);
   const activitySettled = delegationSettled && subagent.child_activity !== "working";
   let notice: string | undefined;
@@ -228,7 +228,7 @@ function subagentCardStatus(subagent: SubagentView, stale: boolean, locale: Loca
       notice = m.session_subagents_parent_notification_skipped({}, { locale });
   }
   const word = notice ? `${display.word} · ${notice}` : display.word;
-  return { display, activitySettled, notice, word };
+  return { activitySettled, notice, word };
 }
 
 function SubagentCardTrail({
@@ -291,7 +291,8 @@ export function SubagentCard({
   const panelId = useId();
   const mode = subagentCardMode(subagent, onOpen !== undefined, nested != null);
   const open = mode === "disclosure" && (expanded || revealOpen);
-  const { display, activitySettled, notice, word } = subagentCardStatus(subagent, stale, locale);
+  const display = useSubagentDisplay(subagent, { stale });
+  const { activitySettled, notice, word } = subagentCardStatus(subagent, display, locale);
 
   const handleOpen = (event: MouseEvent<HTMLButtonElement>) => {
     onOpen?.(subagent, { newWindow: event.metaKey || event.ctrlKey });

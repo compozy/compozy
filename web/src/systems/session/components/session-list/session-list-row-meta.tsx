@@ -8,7 +8,7 @@ import type { SessionPayload } from "../../types";
 
 /**
  * The visible who line's phrase: the model, or, while the session needs you, the
- * words that say why in its place. Notes follow and give way first when the line is
+ * words that say why in its place; a wait for quota says so there with its return time. Notes follow and give way first when the line is
  * full. Each separator lives inside the neighbour that gives way first, so a
  * collapsed part never leaves a stray `·`. The words repeat the target's accessible
  * name, so the line itself stays out of the a11y tree.

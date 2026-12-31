@@ -132,6 +132,7 @@
     "session_status_awaited_reply": "awaited reply",
     "session_status_pending_permission": "pending permission",
     "session_status_held_input": "held input",
+    "session_status_quota_wait": "quota wait",
     "session_status_stop_not_confirmed": "Stop not confirmed",
     "session_status_stopped_before_delivering": "Stopped before delivering",
     "session_status_stopped_before_delivering_no_pull_request_and_nothing": "Stopped before delivering: no pull request, and nothing left running to resume it",
@@ -254,5 +255,8 @@
     "session_status_session_2": "session",
     "session_status_sessions": "sessions",
     "session_status_one_check_passed": "1 check passed",
-    "session_status_answer_pending": "Still waiting for an answer"
+    "session_status_answer_pending": "Still waiting for an answer",
+    "session_status_waiting_for_quota": "Waiting for quota",
+    "session_status_waiting_for_quota_time": "Waiting for quota · {time}",
+    "session_status_waiting_for_quota_until": "Waiting for quota until {time}"
 }

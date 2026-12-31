@@ -28,7 +28,7 @@ export const WEB_E2E_SPEC_DURATIONS_SECONDS: Readonly<Record<string, number>> = 
   "storybook-provider-usage.spec.ts": 500, // Estimate from the recorded loads until CI records the split file.
   "integrated-browser.spec.ts": 468,
   "remote-computers.spec.ts": 338,
-  "session-hardening.spec.ts": 324,
+  "session-hardening.spec.ts": 370, // 324 recorded, plus an estimate for the quota wait journey.
   "session-panels.spec.ts": 311,
   "storybook-web.spec.ts": 308,
   "marketplace.spec.ts": 216,

@@ -73,7 +73,8 @@ func loadCaseSnapshot(ctx context.Context, q *sqlcgen.Queries, id string) (snaps
 	if err != nil {
 		return snapshot, err
 	}
-	if err := loadCaseAttempts(ctx, q, &snapshot, signalKeys); err != nil {
+	attempts, err := loadCaseAttempts(ctx, q, &snapshot, signalKeys)
+	if err != nil {
 		return snapshot, err
 	}
 	if err := loadCaseBatch(ctx, q, &snapshot); err != nil {
@@ -83,7 +84,11 @@ func loadCaseSnapshot(ctx context.Context, q *sqlcgen.Queries, id string) (snaps
 	if err != nil {
 		return snapshot, err
 	}
-	err = applyCaseFacts(&snapshot, facts, signalKeys)
+	links, err := q.ListCasePullRequestLinks(ctx, id)
+	if err != nil {
+		return snapshot, err
+	}
+	err = applyCaseFacts(&snapshot, facts, signalKeys, newCasePullRequestHistory(attempts, links))
 	return snapshot, err
 }
 
@@ -123,7 +128,12 @@ func loadCaseSignals(ctx context.Context, q *sqlcgen.Queries, snapshot *cases.Sn
 	return signalKeys, nil
 }
 
-func applyCaseFacts(snapshot *cases.Snapshot, facts []sqlcgen.CaseFact, signalKeys map[string]string) error {
+func applyCaseFacts(
+	snapshot *cases.Snapshot,
+	facts []sqlcgen.CaseFact,
+	signalKeys map[string]string,
+	history *casePullRequestHistory,
+) error {
 	repaired, err := repairedCaseWrites(facts)
 	if err != nil {
 		return err
@@ -132,8 +142,20 @@ func applyCaseFacts(snapshot *cases.Snapshot, facts []sqlcgen.CaseFact, signalKe
 	if err != nil {
 		return err
 	}
+	// Individual events precede a repair of the same observation, irrespective of their random IDs.
+	history.indexIndividualOutcomes(facts)
+	var grouped []cases.OutcomeRecord
+	flush := func() {
+		for _, outcome := range grouped {
+			history.append(snapshot, outcome)
+		}
+		grouped = grouped[:0]
+	}
 	for index := range facts {
 		fact := &facts[index]
+		if len(grouped) > 0 && grouped[0].At != fact.At {
+			flush()
+		}
 		switch fact.Kind {
 		case caseFactJournalCleared:
 			applyCaseJournalGap(snapshot, fact)
@@ -145,12 +167,16 @@ func applyCaseFacts(snapshot *cases.Snapshot, facts []sqlcgen.CaseFact, signalKe
 				applyCaseRejection(snapshot, fact)
 			}
 		case globalDBOutcomeKey:
-			outcome, err := caseOutcomeRecord(fact, signalKeys[fact.SignalID.String])
+			outcome, err := caseOutcomeRecord(fact, signalKeys[fact.SignalID.String], history.details)
 			if err != nil {
 				return err
 			}
 			outcome.Retired = retired[fact.ID]
-			snapshot.Outcomes = append(snapshot.Outcomes, outcome)
+			if len(history.links[fact.ID]) > 0 {
+				grouped = append(grouped, outcome)
+			} else {
+				history.append(snapshot, outcome)
+			}
 		case caseFactSignalSeen:
 			snapshot.Sightings = append(
 				snapshot.Sightings,
@@ -162,6 +188,7 @@ func applyCaseFacts(snapshot *cases.Snapshot, facts []sqlcgen.CaseFact, signalKe
 			}
 		}
 	}
+	flush()
 	return nil
 }
 
@@ -227,7 +254,7 @@ func applyCaseRejection(snapshot *cases.Snapshot, fact *sqlcgen.CaseFact) {
 	}
 }
 
-func caseOutcomeRecord(fact *sqlcgen.CaseFact, signalKey string) (cases.OutcomeRecord, error) {
+func baseCaseOutcome(fact *sqlcgen.CaseFact, signalKey string) cases.OutcomeRecord {
 	record := cases.OutcomeRecord{
 		ID:        fact.ID,
 		SignalID:  fact.SignalID.String,
@@ -242,21 +269,7 @@ func caseOutcomeRecord(fact *sqlcgen.CaseFact, signalKey string) (cases.OutcomeR
 		StatedBy:  fact.StatedBy,
 		Evidence:  caseEvidenceRecorded,
 	}
-	if fact.OutcomeKind != caseKindPullRequest {
-		return record, nil
-	}
-	var detail struct {
-		Artifact *cases.Artifact `json:"artifact"`
-		Evidence string          `json:"evidence"`
-	}
-	if err := json.Unmarshal([]byte(fact.Detail), &detail); err != nil {
-		return record, err
-	}
-	record.Artifact = detail.Artifact
-	if detail.Evidence != "" {
-		record.Evidence = detail.Evidence
-	}
-	return record, nil
+	return record
 }
 
 func caseSummary(row sqlcgen.Case) cases.Summary {

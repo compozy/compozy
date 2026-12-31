@@ -618,6 +618,9 @@ func TestProviderProxyQuotaWaitRefusalReplayAndContinue(t *testing.T) {
 				t.Fatalf("attStore.Put() error = %v", err)
 			}
 
+			// Advance the fake clock so the follow-up message has a strictly later enqueued_at than the
+			// replay row's WaitStartedAt instead of tying on timestamp and breaking ties by random row ID.
+			clock.Advance(time.Second)
 			// Second operator message triggers replay attempt 2 (still 429 while pool is waiting -> attempt=2, not_before=+1m)
 			// and queues behind the replay row with its attachment, mention, and skill intact.
 			if _, err := manager.SendPrompt(ctx, sOrder.ID, session.SendPromptOpts{
@@ -1111,7 +1114,7 @@ func TestProviderProxyQuotaWaitRealDaemonRestart(t *testing.T) {
 				Mode: store.SessionInputQueueModeQueue, OwnerKind: store.SessionInputOwnerSynthetic,
 				SyntheticPrompt: &store.SessionInputSyntheticPrompt{
 					RunID:    "run-auto-cont",
-					Metadata: json.RawMessage(`{"kind":"provider_quota_resume"}`),
+					Metadata: json.RawMessage(`{"kind":"provider_quota_resume","reason":"provider_quota_reopened"}`),
 				},
 				QuotaWait: &store.SessionInputQuotaWait{
 					Mode: store.SessionInputQuotaWaitModeContinue, SourceTurnID: "turn-auto-cont",

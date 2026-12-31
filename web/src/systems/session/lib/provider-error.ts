@@ -69,6 +69,14 @@ export function isProviderErrorEvent(event: AgentEventPayload): boolean {
   return event.type === "error" && knownDiagnostic(event) !== null;
 }
 
+/**
+ * A refusal that put the session in a quota wait. The session notice and the wait marker tell it, so
+ * it is not a failure of the turn. An event from before this flag stays an error.
+ */
+export function isQuotaWaitRefusal(event: AgentEventPayload): boolean {
+  return event.type === "error" && event.provider_error?.quota_wait === true;
+}
+
 const PROVIDER_FAILURE_MARKER = "transcript_marker.provider_failure";
 
 /** The daemon's `provider_failure` marker, recorded beside the turn's raw `error` event. */

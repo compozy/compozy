@@ -11,8 +11,10 @@ import type { ThreadMessage } from "@assistant-ui/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { UIProvider } from "@compozy/ui";
 import { act, fireEvent, render as renderUI, screen, waitFor } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
+import { setupServer } from "msw/node";
 import { createContext, type ReactNode, Suspense, use, useEffect, useState } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
 import { QuestionnaireTalkButton } from "@/systems/session/components/session-questionnaire-talk-button";
@@ -61,6 +63,7 @@ const mocks = vi.hoisted(() => ({
   sessionThreadDrawerContext: null as unknown,
   questionnaireTalkRequestId: null as string | null,
   toastError: vi.fn(),
+  toastInfo: vi.fn(),
 }));
 
 vi.mock("../session-window-module-loader", () => ({
@@ -202,12 +205,20 @@ vi.mock("@/systems/session", async importOriginal => ({
   useCreateSession: () => mocks.forkMutation,
 }));
 
-vi.mock("sonner", () => ({ toast: { error: mocks.toastError } }));
+vi.mock("sonner", () => ({ toast: { error: mocks.toastError, info: mocks.toastInfo } }));
 
 import { SessionWindowContent } from "../session-window-content";
 import { sessionInspectorFocusStore } from "@/systems/session/hooks/use-session-inspector-focus";
 import { sessionRightRegion, sessionRightRegionStore } from "@/systems/session-panels/right-region";
 import { sessionPermissionDefaults } from "@/systems/session/mocks/fixtures";
+import { SessionDeriveContext } from "@/systems/session/contexts/session-derive-context-value";
+import { codexPoolTarget } from "@/systems/provider-usage/mocks/proxy-fixtures";
+import { usageEnvelope } from "@/systems/provider-usage/mocks/fixtures";
+import { providerUsageHandlers } from "@/systems/provider-usage/mocks/handlers";
+import { handlers as agentHandlers } from "@/systems/agent/mocks/handlers";
+import { handlers as profileHandlers } from "@/systems/profiles/mocks/handlers";
+import { handlers as runtimeHandlers } from "@/systems/runtime/mocks/handlers";
+import { handlers as sessionHandlers } from "@/systems/session/mocks/handlers";
 
 const deadSession: SessionPayload = {
   board_column: "done",
@@ -329,6 +340,7 @@ describe("SessionWindowContent", () => {
     mocks.selectSession.mockReset();
     mocks.sessionThreadProps.mockReset();
     mocks.toastError.mockReset();
+    mocks.toastInfo.mockReset();
   });
 
   // Invariant (#958): the window names no element for view transitions. A permanently named
@@ -690,6 +702,123 @@ describe("SessionWindowContent", () => {
     expect(
       screen.queryByRole("button", { name: "Restart in a new session" })
     ).not.toBeInTheDocument();
+  });
+
+  describe("a session that waits for quota", () => {
+    const waitingSession = {
+      ...quietSession,
+      badge: "waiting",
+      id: "sess-quota",
+      quota_wait: {
+        provider: "codex",
+        since: "2026-12-30T14:00:00Z",
+        attempt: 1,
+        state: "waiting",
+        message_waiting: true,
+      },
+      supervision: null,
+      waiting_on: "provider_quota",
+    } satisfies SessionPayload;
+    const CANCEL_PATH = "/api/workspaces/ws-alpha/sessions/sess-quota/quota-wait/cancel";
+    const cancels = vi.fn();
+    // The window reads each route in its real shape. MSW refuses a route without a handler and
+    // prints its URL.
+    const server = setupServer(
+      ...providerUsageHandlers(() => usageEnvelope([codexPoolTarget()])),
+      ...profileHandlers,
+      ...agentHandlers,
+      ...runtimeHandlers,
+      ...sessionHandlers
+    );
+
+    function answerCancel(status: number, body: Record<string, unknown>) {
+      server.use(
+        http.post(`*${CANCEL_PATH}`, () => {
+          cancels();
+          return HttpResponse.json(body, { status });
+        })
+      );
+    }
+    beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
+    beforeEach(() => {
+      cancels.mockReset();
+    });
+    afterEach(() => server.resetHandlers());
+    afterAll(() => server.close());
+
+    it("Should count the accounts of the provider and open the handoff to another agent", async () => {
+      answerCancel(200, {});
+      const requestContinue = vi.fn();
+      render(
+        <SessionDeriveContext value={requestContinue}>
+          {renderContent({
+            ...waitingSession,
+            quota_wait: { ...waitingSession.quota_wait, message_waiting: false },
+          })}
+        </SessionDeriveContext>
+      );
+      const text = await screen.findByTestId("session-quota-wait-text");
+      await waitFor(() =>
+        expect(text).toHaveTextContent(
+          "All 2 Codex accounts reached their limit. This session continues by itself when one returns. No return time yet."
+        )
+      );
+      fireEvent.click(screen.getByTestId("session-quota-wait-continue"));
+      expect(requestContinue).toHaveBeenCalledWith();
+      expect(cancels).not.toHaveBeenCalled();
+    });
+
+    it("Should name the provider from the catalog when Usage has no answer", async () => {
+      server.use(
+        http.get("*/api/provider-usage", () =>
+          HttpResponse.json({ error: "usage is unavailable" }, { status: 400 })
+        )
+      );
+      render(
+        renderContent({
+          ...waitingSession,
+          quota_wait: { ...waitingSession.quota_wait, message_waiting: false },
+        })
+      );
+      const text = await screen.findByTestId("session-quota-wait-text");
+      expect(text).not.toHaveTextContent("codex");
+      await waitFor(() => expect(text).toHaveTextContent("No Codex account has quota."));
+    });
+
+    // US-017.EC-1: the operator sees the result that won.
+    it.each([
+      [
+        "the canceled message",
+        { canceled: true, canceled_replay: true, canceled_count: 1 },
+        "Your message was not sent.",
+      ],
+      [
+        "the canceled resume",
+        { canceled: true, canceled_replay: false, canceled_count: 1 },
+        "This session does not continue by itself.",
+      ],
+      [
+        "the resume that came first",
+        { canceled: false, canceled_replay: false, canceled_count: 0 },
+        "The session continued before you stopped the wait.",
+      ],
+    ])("Should say %s after Don't continue", async (_result, answer, words) => {
+      answerCancel(200, { session_id: "sess-quota", ...answer });
+      render(renderContent(waitingSession));
+      fireEvent.click(await screen.findByTestId("session-quota-wait-cancel"));
+      await waitFor(() => expect(mocks.toastInfo).toHaveBeenCalledWith(words));
+      expect(cancels).toHaveBeenCalledTimes(1);
+      expect(mocks.toastError).not.toHaveBeenCalled();
+    });
+
+    it("Should keep the notice and say why when the wait could not stop", async () => {
+      answerCancel(500, { error: "session store is unavailable" });
+      render(renderContent(waitingSession));
+      fireEvent.click(await screen.findByTestId("session-quota-wait-cancel"));
+      await waitFor(() => expect(mocks.toastError).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(screen.getByTestId("session-quota-wait-cancel")).toBeEnabled());
+      expect(mocks.toastInfo).not.toHaveBeenCalled();
+    });
   });
 
   it("Should tell the recovery notice when the turn waits for a provider sign-in", async () => {

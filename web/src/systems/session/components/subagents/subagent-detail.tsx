@@ -6,9 +6,10 @@ import { ArrowUpRight, ChevronLeft, Square } from "@compozy/ui/icons";
 
 import { Button, PopoverTitle, StateGlyph } from "@compozy/ui";
 
+import { useSubagentDisplay } from "../../hooks/use-subagent-display";
 import { SubagentElapsed } from "./subagent-elapsed";
 import { SubagentWorktreeFactRows } from "./subagent-hover-content";
-import { isSubagentStoppable, subagentDisplay, subagentElapsedClock } from "./subagent-format";
+import { isSubagentStoppable, subagentElapsedClock } from "./subagent-format";
 import { SubagentRuntimeMeta } from "./subagent-runtime-meta";
 import { subagentTokenLabel } from "./subagent-row-format";
 import { SubagentTile } from "./subagent-tile";
@@ -28,7 +29,7 @@ function DetailFact({ label, children }: { label: string; children: ReactNode })
 function DetailFacts({ subagent, stale }: { subagent: SubagentView; stale: boolean }) {
   const locale = useLocale();
 
-  const display = subagentDisplay(subagent, { stale }, locale);
+  const display = useSubagentDisplay(subagent, { stale });
   const clock = subagentElapsedClock(subagent, { stale });
   const facts = [
     <DetailFact key="status" label={m.session_subagents_status({}, { locale })}>

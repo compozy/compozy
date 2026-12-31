@@ -11,16 +11,21 @@
   `compozy provider usage list` adds `--accounts` and `--show-accounts`. Usage reads add `account_names=masked|full`. All of these are experimental.
   New `POST /api/workspaces/{workspace_id}/sessions/{session_id}/quota-wait/cancel` on both transports. It has no CLI verb and no native tool.
 - **Session contract.** `waiting_on` gets `provider_quota`, before `sessions` and `monitor`. The payload gets `quota_wait` and `runtime.provider_route`.
+  `quota_wait.state` is `waiting`, `resume_off`, `continuing` or `attempts_ended`, and `message_waiting` marks a kept operator message.
+  `attempts_ended` has no `provider_quota` in `waiting_on`. The `error` event of a refusal that a wait handles gets `provider_error.quota_wait`, and the evidence of `prompt_not_sent` gets
+  `user_turn_id`. Old events do not have these two fields.
   The TTL of a spawned session stops during the wait.
 - **Hooks and extensions.** No change to hooks, manifests, the Host API or the SDK surface.
 - **Config and state.** New `[provider_proxy]`, live, user scope only. Workspace and profile files that contain it are refused. Agents cannot change it.
-  Both keys are Vault entries. Migration `00286` adds the nullable `quota_wait_json` to `session_input_queue`. Account state stays in memory.
+  Both keys are Vault entries. Migration `00292` adds the nullable `quota_wait_json` to `session_input_queue`. Account state stays in memory.
 - **Isolation.** The connection belongs to the installation, and all profiles share its accounts. Only the local operator writes or reads full account names.
   Paired devices can read the state. Logs and metrics have no account name.
 - **Compatibility (SD-013).** The migration and the payload changes are additive. `used_percent` keeps its meaning on the API, the CLI and the tools.
   Without a connection, routes and provider behavior stay the same. The old Usage view is deleted with no shim, because it is internal web code.
 - **Web and docs.** Settings › Providers gets the **Provider proxy** group. **Usage** has a new view for all operators, also without a proxy: remaining quota,
-  accounts by provider, reset windows, a pin and a new menu bar item. New `agents/provider-proxy.mdx`, and updated `provider-usage.mdx` and `providers.mdx`, in both locales.
+  accounts by provider, reset windows, a pin, **Test now** on an account at its limit and a new menu bar item.
+  A session that waits shows a notice above the transcript with **Continue with another agent…** and **Don't continue**. The session list, the board and
+  subagent rows show the wait with its time. The transcript records the end of the wait and a message that was not sent. The mobile session menu, the session details and the screen reader label of a list row name the quota wait. The visible list row shows only the waiting icon. The phone has no notice, countdown or **Don't continue**. New `agents/provider-proxy.mdx`, and updated `provider-usage.mdx` and `providers.mdx`, in both locales.
 - **Skill.** `references/native-tools*.md`, `runtime-operations*.md` and `configuration.md` cover the state, the wait, and what an agent must not do.
 - **QA.** New [walk with the real server](../qa/scenarios/RT-provider-proxy.md), not verified, for the operator only. Updated [Usage](../qa/scenarios/APP-provider-usage-tray.md),
   [surfaces](../qa/scenarios/ET-provider-usage-surfaces.md) and [provider errors](../qa/scenarios/RT-provider-error-handoff.md).

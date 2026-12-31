@@ -222,6 +222,7 @@ const (
 const (
 	ReasonAddressNotAllowed                  = "address_not_allowed"
 	ReasonPrivateHTTPAcknowledgementRequired = "private_http_acknowledgement_required"
+	ReasonManagementKeyMissing               = "management_key_missing"
 	ReasonOperatorOnly                       = "operator_only"
 	ReasonProviderUnsupported                = "provider_unsupported"
 	ReasonAccountNotFound                    = "account_not_found"
@@ -232,6 +233,7 @@ const (
 	ProblemCodeAddressNotAllowed                  = "provider_proxy_address_not_allowed"
 	ProblemCodePrivateHTTPAcknowledgementRequired = "provider_proxy_private_http_acknowledgement_required"
 	ProblemCodeClientKeyRefused                   = "provider_proxy_client_key_refused"
+	ProblemCodeManagementKeyMissing               = "provider_proxy_management_key_missing"
 	ProblemCodeManagementKeyRefused               = "provider_proxy_management_key_refused"
 	ProblemCodeUpdateRequired                     = "provider_proxy_update_required"
 	ProblemCodeOperatorOnly                       = "provider_proxy_operator_only"
@@ -265,6 +267,10 @@ func ProblemForState(state, address string) *Problem {
 		p.Code = ProblemCodeClientKeyRefused
 		p.Message = "The provider proxy refused the client key."
 		p.Action = "Run compozy provider proxy connect with a valid key."
+	case ReasonManagementKeyMissing:
+		p.Code = ProblemCodeManagementKeyMissing
+		p.Message = "The provider proxy has no management key."
+		p.Action = "Add the management key to test accounts and see limits."
 	case StateManagementKeyRefused:
 		p.Code = ProblemCodeManagementKeyRefused
 		p.Message = "The provider proxy refused the management key. CompozyOS will not try again until you change it."
@@ -307,6 +313,8 @@ func stateForProblem(p *Problem) string {
 	switch p.Code {
 	case ProblemCodeClientKeyRefused:
 		return StateClientKeyRefused
+	case ProblemCodeManagementKeyMissing:
+		return ReasonManagementKeyMissing
 	case ProblemCodeManagementKeyRefused:
 		return StateManagementKeyRefused
 	case ProblemCodeUpdateRequired:

@@ -5248,8 +5248,8 @@ func TestGlobalDBSessionInputQueueQuotaWait(t *testing.T) {
 			if err != nil || !created || first.QuotaWait == nil {
 				t.Fatalf("EnqueueQuotaWaitInput(1) = (%+v, %t, %v), want created", first, created, err)
 			}
-			if first.CanEdit || first.CanDelete || first.CanPromoteToSteer {
-				t.Fatalf("quota wait row must disable queue mutations: %+v", first)
+			if edit, promote := first.OriginMutationPermissions(); edit || promote {
+				t.Fatalf("quota wait row permissions = (edit %t, promote %t), want both false", edit, promote)
 			}
 
 			// Duplicate insert returns the existing row idempotently.

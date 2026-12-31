@@ -34,8 +34,7 @@ func configureClaudeProbe(t *testing.T, env []string) []string {
 		var body string
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/models":
-			body = `{"data":[{"id":"claude-sonnet-4-6","type":"model","display_name":"Claude Sonnet 4.6",
-"created_at":"2026-02-17T00:00:00Z"}],"first_id":"claude-sonnet-4-6","last_id":"claude-sonnet-4-6","has_more":false}`
+			body = fakeClaudeModelsBody(t)
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/messages/count_tokens":
 			body = `{"input_tokens":1}`
 		default:

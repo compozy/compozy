@@ -132,6 +132,7 @@
     "session_status_awaited_reply": "resposta aguardada",
     "session_status_pending_permission": "permissão pendente",
     "session_status_held_input": "entrada retida",
+    "session_status_quota_wait": "espera por cota",
     "session_status_stop_not_confirmed": "Parada não confirmada",
     "session_status_stopped_before_delivering": "Parou antes da entrega",
     "session_status_stopped_before_delivering_no_pull_request_and_nothing": "Parou antes da entrega: não há pull request nem execução que possa retomá-la",
@@ -254,5 +255,8 @@
     "session_status_session_2": "sessão",
     "session_status_sessions": "sessões",
     "session_status_one_check_passed": "1 verificação passou",
-    "session_status_answer_pending": "Ainda espera uma resposta"
+    "session_status_answer_pending": "Ainda espera uma resposta",
+    "session_status_waiting_for_quota": "Aguardando cota",
+    "session_status_waiting_for_quota_time": "Aguardando cota · {time}",
+    "session_status_waiting_for_quota_until": "Aguardando cota até {time}"
 }

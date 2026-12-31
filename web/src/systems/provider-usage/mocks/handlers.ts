@@ -56,6 +56,9 @@ export function providerUsageHandlers(
   return [
     http.get("*/api/provider-proxy", () => HttpResponse.json(current())),
     http.post("*/api/provider-proxy/check", () => HttpResponse.json(current())),
+    http.post("*/api/provider-proxy/accounts/:accountId/recheck", () =>
+      HttpResponse.json(current())
+    ),
     http.put("*/api/provider-proxy", async ({ request }) => {
       const { base_url } = (await request.json()) as ProviderProxyConnectRequest;
       return change(connectedProxyStatus({ base_url }));

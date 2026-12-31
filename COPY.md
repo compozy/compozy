@@ -724,8 +724,9 @@ The web UI presents as a desktop environment. These terms are runtime-true — e
 - Routes: **Through the provider proxy**, **Direct sign-in** and **Custom command**. The actions are **Use the proxy** and **Use the direct sign-in**.
 - States: **Off**, **Connected**, **Not reachable**, **Client key refused**, **Management key refused** and **Update required**. Say what still works: "Sessions use the proxy, but accounts and limits are not visible."
 - Counts: "3 of 5 available". When none is available: "None available · first returns in {wait}". An account at its limit reads "Back in {wait}". Do not use the word "pool" in the interface.
-- Quota wait: **Waiting for quota**. It is a wait, not an error. Say that the session continues by itself, and give the time only when it is known.
+- Quota wait: **Waiting for quota**. It is a wait, not an error. Say that the session continues by itself, and give the time only when it is known. Lists, the board and subagent rows read "Waiting for quota · {time}". The other notice titles are **Continuing**, **Automatic resume is off** and **Automatic resume stopped**. The actions are **Continue with another agent…** and **Don't continue** (pt-BR **Não continuar**). A message that did not run reads **Not sent**. The transcript reads "Waited {time} for quota, then continued".
 - Settings: **Test accounts when quota returns** and **Continue sessions when quota returns**.
+- Account test: **Test now** (pt-BR **Testar agora**), only on an account at its limit. Say "The test passed" or "The test failed", and what it means for the account.
 - Numbers: the web shows remaining quota ("12% left"). The CLI, the API and the tools show used quota (`used_percent`). State the direction when both appear in one text.
 - Names: **Hide account names** replaces a login with "Claude Code 1". Agents always get hidden names.
 

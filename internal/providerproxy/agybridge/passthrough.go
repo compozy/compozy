@@ -13,14 +13,14 @@ import (
 
 const (
 	pathV1Messages            = "/v1/messages"
-	pathV1MessagesCountTokens = "/v1/messages/count_tokens"
+	pathV1MessagesCountTokens = "/v1/messages/count_tokens" // #nosec G101 -- public API path.
 	pathV1Responses           = "/v1/responses"
 	pathV1ResponsesCompact    = "/v1/responses/compact"
 	pathV1Models              = "/v1/models"
 
 	headerAuthorization      = "Authorization"
-	headerXAPIKey            = "X-Api-Key"
-	headerXGoogAPIKey        = "X-Goog-Api-Key"
+	headerXAPIKey            = "X-Api-Key"      // #nosec G101 -- public header name.
+	headerXGoogAPIKey        = "X-Goog-Api-Key" // #nosec G101 -- public header name.
 	headerProxyAuthorization = "Proxy-Authorization"
 	headerContentType        = "Content-Type"
 	headerContentEncoding    = "Content-Encoding"
@@ -267,6 +267,7 @@ func (b *Bridge) handlePassthrough(
 	reqCtx, cleanup := requestContextWithBinding(r.Context(), binding.ctx)
 	defer cleanup()
 
+	// #nosec G704 -- the origin is the configured proxy address, and the path comes from a fixed allowlist.
 	upReq, err := http.NewRequestWithContext(reqCtx, r.Method, targetURL.String(), bodyReader)
 	if err != nil || !matchesTrustedOrigin(upReq.URL, binding.origin) {
 		b.writeGenAIError(w, http.StatusBadGateway, errCodeUnavailable, msgInvalidProxyAddress)

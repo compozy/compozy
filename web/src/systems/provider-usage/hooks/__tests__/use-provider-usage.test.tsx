@@ -932,6 +932,59 @@ describe("provider usage hooks", () => {
       );
     });
 
+    it("Should test one account, then read the proxy and the usage again", async () => {
+      const { queryClient, wrapper } = setup();
+      const recheck = "POST /api/provider-proxy/accounts/acc_theo/recheck";
+      let passes = false;
+      serve({
+        "GET /api/provider-proxy": () => jsonResponse(proxyStatus()),
+        [recheck]: () =>
+          passes
+            ? jsonResponse(proxyStatus())
+            : jsonResponse({ error: "Cannot recheck the provider proxy account." }, 500),
+      });
+      const envelope = providerUsageKeys.envelope("default");
+      queryClient.setQueryData(envelope, pooledUsageEnvelope());
+      const { result } = renderHook(
+        () => useProviderProxy("default", pooled, { remoteClient: false }),
+        { wrapper }
+      );
+      await waitFor(() => expect(result.current.connection.accountTest).not.toBeNull());
+      const reads = () => pathsOf().filter(path => path === "GET /api/provider-proxy").length;
+      const test = () => result.current.connection.accountTest?.run("acc_theo");
+      await act(async () => {
+        await expect(test()).rejects.toMatchObject({ status: 500 });
+      });
+      await waitFor(() => expect(reads()).toBe(2));
+      expect(queryClient.getQueryState(envelope)?.isInvalidated).toBe(true);
+
+      passes = true;
+      await act(async () => {
+        await expect(test()).resolves.toBeUndefined();
+      });
+      await waitFor(() => expect(reads()).toBe(3));
+      expect(pathsOf().filter(path => path === recheck)).toHaveLength(2);
+    });
+
+    it("Should know why no account can be tested, and give a remote client no test", async () => {
+      const { wrapper } = setup();
+      const recheck = {
+        available: false,
+        enabled: true,
+        reason: "verify_endpoint_unavailable",
+      } as const;
+      serve({ "GET /api/provider-proxy": () => jsonResponse(proxyStatus({ recheck })) });
+      const testOf = (remoteClient: boolean) =>
+        renderHook(() => useProviderProxy("default", pooled, { remoteClient }), { wrapper }).result;
+      const [local, remote] = [testOf(false), testOf(true)];
+      await waitFor(() =>
+        expect(local.current.connection.accountTest?.unavailable).toBe(
+          "verify_endpoint_unavailable"
+        )
+      );
+      expect(remote.current.connection.accountTest).toBeNull();
+    });
+
     it("Should read the accounts again after a check, and say why a check failed", async () => {
       const { wrapper } = setup();
       let answers = false;

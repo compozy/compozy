@@ -467,6 +467,40 @@ describe("SessionList agent identity", () => {
     expect(within(asking).queryByText("claude-opus-4-1 high")).not.toBeInTheDocument();
   });
 
+  it("Should write the wait for quota on line 2, with its return time when one is known", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime("2026-12-30T14:00:00Z");
+      const wait = {
+        provider: "codex",
+        since: "2026-12-30T13:55:00Z",
+        attempt: 1,
+        state: "waiting",
+        message_waiting: false,
+      } as const;
+      const waiting = { ...session, badge: "waiting", waiting_on: "provider_quota" } as const;
+      renderList({
+        sessions: [
+          { ...waiting, id: "timed", quota_wait: { ...wait, until: "2026-12-30T14:41:00Z" } },
+          { ...waiting, id: "untimed", quota_wait: wait },
+        ],
+      });
+      const timed = screen.getByTestId("session-sidebar-session-timed").parentElement!;
+      expect(within(timed).getByText("Waiting for quota · 41m")).toBeInTheDocument();
+      expect(screen.getByTestId("session-sidebar-session-timed")).toHaveAccessibleName(
+        /Waiting for quota until /
+      );
+      expect(timed.querySelector('[data-slot="state-glyph"]')).toHaveAttribute(
+        "data-state",
+        "delegated"
+      );
+      const untimed = screen.getByTestId("session-sidebar-session-untimed").parentElement!;
+      expect(within(untimed).getByText("Waiting for quota")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("Should render a deleted agent's humanized slug", () => {
     renderList({ sessions: [session] });
 
@@ -2059,6 +2093,20 @@ describe("SessionList subagents", () => {
     expect(within(open("Subagent 2")).getByText("Failed")).toBeInTheDocument();
     expect(within(open("Subagent 3")).queryByText("Working")).not.toBeInTheDocument();
     expect(within(open("Subagent 4")).queryByText("Done")).not.toBeInTheDocument();
+  });
+
+  it("Should write that a subagent waits for quota in its branch row", async () => {
+    vi.mocked(globalThis.fetch).mockResolvedValue(
+      new Response(
+        JSON.stringify({ subagents: [{ ...wireSubagent(1, "running"), waiting_for_quota: true }] }),
+        { headers: { "Content-Type": "application/json" } }
+      )
+    );
+    renderList({ sessions: [row("parent", summary(1, 1))], subagentThreadIds: ["parent"] });
+    const branch = await screen.findByTestId("session-sidebar-subagents-parent");
+    const open = await within(branch).findByRole("button", { name: /^Open Subagent 1/ });
+    expect(within(open).getByText("Waiting for quota")).toBeInTheDocument();
+    expect(open).toHaveAttribute("aria-description", "Waiting for quota");
   });
 
   // Invariant: a sidebar without a drawer must not advertise an action with no target.

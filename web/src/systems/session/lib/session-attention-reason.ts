@@ -56,6 +56,9 @@ const SIGNAL_NOUN = (locale: Locale): Record<SessionWorkSignalKind, string> => (
   get held_input() {
     return m.session_status_held_input({}, { locale });
   },
+  get provider_quota() {
+    return m.session_status_quota_wait({}, { locale });
+  },
 });
 
 const getStopReason = m.session_status_stop_not_confirmed;

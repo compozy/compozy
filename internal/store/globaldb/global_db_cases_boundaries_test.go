@@ -247,6 +247,191 @@ func TestCaseLedgerBoundaries(t *testing.T) {
 		})
 	}
 
+	t.Run("Should keep independent observation times for branch and origin sessions", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, workspace, parent, at := subagentFixture(t)
+		id := seedCaseLifecycleAttempt(t, db, workspace, parent, at, true)
+		registerSubagentSession(t, db, workspace, "numbered", "", "", at)
+		if err := db.Cases().queries.InsertCaseAttempt(ctx, sqlcgen.InsertCaseAttemptParams{
+			ID: "origin", CaseID: id, Kind: "pick", SessionID: "numbered", ProfileID: store.DefaultProfileID,
+			WorkspaceID: workspace, StartedAt: store.FormatTimestamp(at),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		const repo = "github.com/example/project"
+		if err := db.SaveSessionWorkLink(ctx, store.SessionWorkLink{
+			WorkspaceID: workspace, SessionID: "numbered", Repository: repo, Branch: "delivery",
+			PRNumber: 42, Provenance: "user",
+		}, false); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.DB().ExecContext(ctx, "UPDATE sessions SET branch='delivery' WHERE id=?", parent); err != nil {
+			t.Fatal(err)
+		}
+		save := func(origin bool, state string, observed time.Time) {
+			t.Helper()
+			if err := db.Worktrees.SavePullRequest(ctx, worktree.PullRequestEntry{
+				Key: worktree.PullRequestKey{
+					WorkspaceID: workspace, RepoKey: repo, Branch: "delivery", OriginOnly: origin,
+				},
+				LookupState: "ok", Facts: &worktree.ForgeStatus{
+					PRURL: "https://github.com/example/project/pull/42", PRNumber: new(42), PRState: &state,
+					FetchedAt: &observed,
+				},
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		early, late := at.Add(time.Hour), at.Add(2*time.Hour)
+		save(false, "merged", late)
+		save(true, "open", early)
+		maintainCaseLedger(t, db)
+		snapshot, err := db.Cases().Load(ctx, id)
+		if err != nil || len(snapshot.Outcomes) != 2 {
+			t.Fatalf("independent observations = %+v, error = %v", snapshot.Outcomes, err)
+		}
+		first, second := snapshot.Outcomes[0], snapshot.Outcomes[1]
+		if first.AttemptID != "origin" || first.At != store.FormatTimestamp(early) || first.Artifact == nil ||
+			first.Artifact.State != "open" || second.AttemptID == "origin" || second.At != store.FormatTimestamp(late) ||
+			second.Artifact == nil || second.Artifact.State != "merged" {
+			t.Fatalf("unexpected observations %+v", snapshot.Outcomes)
+		}
+		save(true, "merged", late)
+		maintainCaseLedger(t, db)
+		snapshot, err = db.Cases().Load(ctx, id)
+		if err != nil || len(snapshot.Outcomes) != 3 {
+			t.Fatalf("shared observations = %+v, error = %v", snapshot.Outcomes, err)
+		}
+		var count int
+		if err := db.readDB.QueryRowContext(ctx,
+			"SELECT COUNT(*) FROM case_facts WHERE outcome_kind='pull_request'",
+		).Scan(&count); err != nil || count != 2 {
+			t.Fatalf("fact count = %d, error = %v", count, err)
+		}
+	})
+	t.Run("Should share a pull request fact without changing which attempts saw it", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, workspace, parent, at := subagentFixture(t)
+		id := seedBoundaryCase(t, db, workspace, "mixed-links")
+		registerSubagentSession(t, db, workspace, "linked", "", "", at)
+		const repo = "github.com/example/project"
+		if err := db.SaveSessionWorkLink(ctx, store.SessionWorkLink{
+			WorkspaceID: workspace, SessionID: "linked", Repository: repo, Branch: "delivery", Provenance: "user",
+		}, false); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.DB().ExecContext(ctx, "UPDATE sessions SET branch='delivery' WHERE id=?", parent); err != nil {
+			t.Fatal(err)
+		}
+		add := func(attempt, session string) {
+			t.Helper()
+			if err := db.Cases().queries.InsertCaseAttempt(ctx, sqlcgen.InsertCaseAttemptParams{
+				ID: attempt, CaseID: id, Kind: "pick", SessionID: session, ProfileID: store.DefaultProfileID,
+				WorkspaceID: workspace, StartedAt: store.FormatTimestamp(at),
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		add("branch", parent)
+		add("explicit", "linked")
+		registerSubagentSession(t, db, workspace, "delayed-link", "", "", at)
+		add("early-sibling", "delayed-link")
+		observed := at.Add(time.Hour)
+		entry := worktree.PullRequestEntry{
+			Key:         worktree.PullRequestKey{WorkspaceID: workspace, RepoKey: repo, Branch: "delivery"},
+			LookupState: "ok", Facts: &worktree.ForgeStatus{
+				PRURL: "https://github.com/example/project/pull/42", PRState: new("open"), FetchedAt: &observed,
+			},
+		}
+		if err := db.Worktrees.SavePullRequest(ctx, entry); err != nil {
+			t.Fatal(err)
+		}
+		// One session had an attempt before the observation but no branch link yet.
+		// A different session joined the case only after the observation.
+		add("backdated", parent)
+		registerSubagentSession(t, db, workspace, "new-session", "", "", at)
+		add("new-attempt", "new-session")
+		add("late-sibling", "delayed-link")
+		if _, err := db.DB().ExecContext(ctx,
+			"UPDATE sessions SET branch='delivery' WHERE id IN ('new-session','delayed-link')",
+		); err != nil {
+			t.Fatal(err)
+		}
+		maintainCaseLedger(t, db)
+		snapshot, err := db.Cases().Load(ctx, id)
+		if err != nil || len(snapshot.Outcomes) != 3 {
+			t.Fatalf("initial outcomes = %+v, error = %v", snapshot.Outcomes, err)
+		}
+		var count int
+		if err := db.readDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM case_facts WHERE outcome_kind='pull_request'").
+			Scan(&count); err != nil ||
+			count != 1 {
+			t.Fatalf("shared fact count = %d, error = %v", count, err)
+		}
+		later := observed.Add(time.Hour)
+		entry.Facts.FetchedAt = &later
+		for range 2 {
+			if err := db.Worktrees.SavePullRequest(ctx, entry); err != nil {
+				t.Fatal(err)
+			}
+		}
+		snapshot, err = db.Cases().Load(ctx, id)
+		if err != nil || len(snapshot.Outcomes) != 6 {
+			t.Fatalf("updated outcomes = %+v, error = %v", snapshot.Outcomes, err)
+		}
+		want := map[string]string{
+			"branch": "derived", "explicit": "recorded", "early-sibling": "derived",
+			"backdated": "derived", "new-attempt": "derived", "late-sibling": "derived",
+		}
+		for _, o := range snapshot.Outcomes {
+			stamp := store.FormatTimestamp(observed)
+			if o.AttemptID == "backdated" || o.AttemptID == "new-attempt" || o.AttemptID == "late-sibling" {
+				stamp = store.FormatTimestamp(later)
+			}
+			if o.Evidence != want[o.AttemptID] || o.At != stamp || o.URL != entry.Facts.PRURL {
+				t.Fatalf("unexpected attempt history %+v", o)
+			}
+			delete(want, o.AttemptID)
+		}
+
+		// An unchanged refresh creates no fact. It must still preserve the membership at that refresh.
+		unchanged := later.Add(time.Hour)
+		entry.Facts.FetchedAt = &unchanged
+		if err := db.Worktrees.SavePullRequest(ctx, entry); err != nil {
+			t.Fatal(err)
+		}
+		registerSubagentSession(t, db, workspace, "after-refresh", "", "", at)
+		add("backdated-after-refresh", "after-refresh")
+		if _, err := db.DB().ExecContext(ctx,
+			"UPDATE sessions SET branch='delivery' WHERE id='after-refresh'",
+		); err != nil {
+			t.Fatal(err)
+		}
+		maintainCaseLedger(t, db)
+		snapshot, err = db.Cases().Load(ctx, id)
+		if err != nil || len(snapshot.Outcomes) != 6 {
+			t.Fatalf("unchanged refresh outcomes = %+v, error = %v", snapshot.Outcomes, err)
+		}
+		if err := db.readDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM case_facts WHERE outcome_kind='pull_request'").
+			Scan(&count); err != nil || count != 2 {
+			t.Fatalf("fact count after unchanged refresh = %d, error = %v", count, err)
+		}
+		next := unchanged.Add(time.Hour)
+		entry.Facts.FetchedAt = &next
+		if err := db.Worktrees.SavePullRequest(ctx, entry); err != nil {
+			t.Fatal(err)
+		}
+		snapshot, err = db.Cases().Load(ctx, id)
+		if err != nil || len(snapshot.Outcomes) != 7 ||
+			!slices.ContainsFunc(snapshot.Outcomes, func(o cases.OutcomeRecord) bool {
+				return o.AttemptID == "backdated-after-refresh" && o.At == store.FormatTimestamp(next) &&
+					o.URL == entry.Facts.PRURL
+			}) {
+			t.Fatalf("next refresh outcomes = %+v, error = %v", snapshot.Outcomes, err)
+		}
+	})
 	t.Run("Should retain a recorded pull request after its session disappears", func(t *testing.T) {
 		t.Parallel()
 		db, workspace, parent, at := subagentFixture(t)

@@ -211,8 +211,11 @@ turns it off.
 - After a failed test, it waits 30 minutes before the next automatic test of that account. The other
   accounts and the management key do not change.
 
-If the server has no endpoint for this test, CompozyOS turns the function off and tells you. To test
-one account now, use its ID from `compozy provider usage list --accounts -o json`:
+If the server has no endpoint for this test, CompozyOS turns the function off and tells you.
+
+To test one account now, open its row in **Usage** and click **Test now**. The button appears only for an
+account at its limit. In the terminal, use the account ID from
+`compozy provider usage list --accounts -o json`:
 
 ```bash
 compozy provider proxy recheck acc_0123456789abcdef
@@ -223,8 +226,17 @@ CompozyOS refuses this command for an account that is off or that needs a new si
 ## Waiting for quota
 
 When every account of a pool is at its limit, the proxy refuses the turn. With
-**Continue sessions when quota returns** on, the session waits. It shows **Waiting for quota** and, when
-the time is known, how long the wait can be. The session is not failed, and you do not need to act.
+**Continue sessions when quota returns** on, the session waits. A notice above the conversation shows
+**Waiting for quota** and, when the time is known, about how long the wait is. The session is not failed,
+and you do not need to act.
+
+The session list shows the same state with the time, for example `Waiting for quota · 41m`. On the board,
+the session is in the **Waiting** column. A subagent that waits shows the state in its own row. After the
+wait, the transcript shows `Waited 41m for quota, then continued`.
+
+The phone app shows `Waiting for quota` in the menu and in the details of a session. The row in the
+session list shows only the waiting icon. The phone has no countdown and no **Don't continue**. You can
+stop or archive the session from the phone, and the wait ends too.
 
 When an account returns:
 
@@ -242,8 +254,8 @@ What you can do during the wait:
 | ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Do nothing                                | The session continues by itself.                                                                                                                      |
 | Send a new message                        | If the agent already did work, your message runs at once and replaces the wait. If not, the first message runs first, and the new one follows.        |
-| Continue with another agent               | A new session continues the conversation on a different provider. See [Continue and fork](/docs/sessions/lifecycle#continuing-and-forking-a-session). |
-| Select **Don't continue**                 | The wait ends. The session stays open, and a message that did not run is marked as not sent.                                                          |
+| Click **Continue with another agent…**    | A new session continues the conversation on a different provider. See [Continue and fork](/docs/sessions/lifecycle#continuing-and-forking-a-session). |
+| Click **Don't continue**                  | The wait ends. The session stays open, and a message that did not run shows **Not sent**.                                                             |
 | Stop or archive the session               | The wait ends too.                                                                                                                                    |
 | Turn off the proxy, or use direct sign-in | The waiting sessions continue in the same order on the direct route.                                                                                  |
 
@@ -251,8 +263,10 @@ Limits of the wait:
 
 - After the first refusal, a session continues when an account returns. After the second one, the next
   attempt also waits at least one minute. This delay doubles with each refusal.
-- After five refusals without progress, CompozyOS stops the automatic attempts. The session tells you,
-  and your message stays until you act.
+- After five refusals without progress, CompozyOS stops the automatic attempts. Send a new message to try
+  again. If your first message did not run, the notice reads **Automatic resume stopped**, and that message
+  runs before the new one. If the agent already did work, the session shows the provider error with its
+  actions, and the transcript shows `Stopped continuing by itself after repeated quota refusals`.
 - The wait survives a daemon restart. If `session.restart.auto_continue` is `false`, a session does not
   continue by itself after a restart.
 - The time limit of a child session stops during the wait.
@@ -260,8 +274,10 @@ Limits of the wait:
 - A provider on its direct sign-in does not use this wait. See
   [Wait for a provider limit to reset](/docs/agents/providers#wait-for-a-provider-limit-to-reset).
 
-With **Continue sessions when quota returns** off, the session shows the limit but does not continue by
-itself.
+With **Continue sessions when quota returns** off, the notice reads **Automatic resume is off**. It tells
+you when an account returns. Send a message then to continue. If you turn this off during a wait,
+CompozyOS keeps a message that did not run, and the notice says that it runs before the new one. Click
+**Don't continue** to drop it.
 
 ## Turn off or disconnect
 
@@ -347,7 +363,19 @@ A subagent that waits for quota did not fail. The agent that started it must not
 
 The same routes exist over UDS. Another device can read the proxy state, but only the local operator can
 change it. A session that waits has `waiting_on: "provider_quota"` and a `quota_wait` object with
-`provider`, `since`, `until`, and `attempt`.
+`provider`, `since`, `until`, `attempt`, `state`, and `message_waiting`. `until` is absent when no return
+time is known. `message_waiting` is `true` when a message of the operator did not run yet and stays in the
+queue. `state` has one of these values:
+
+| `state`          | Meaning                                                                                                                         |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `waiting`        | The session continues by itself when an account returns.                                                                        |
+| `continuing`     | Quota returned. The session starts again, and the agent did not answer yet.                                                     |
+| `resume_off`     | The session does not continue by itself. Send a message after an account returns.                                               |
+| `attempts_ended` | Five refusals stopped the automatic attempts, and a message is still in the queue. `waiting_on` no longer has `provider_quota`. |
+
+In the event stream, an `error` event with `provider_error.quota_wait: true` is a refusal that the quota wait
+handles.
 
 ## Troubleshooting
 
@@ -356,6 +384,7 @@ change it. A session that waits has `waiting_on: "provider_quota"` and a `quota_
 | `provider_proxy_unreachable`                           | The server does not answer.                                      | Start the server, or run `compozy provider proxy off`.                            |
 | `provider_proxy_client_key_refused`                    | The server refused the client key.                               | Run `compozy provider proxy connect` with a valid key.                            |
 | `provider_proxy_management_key_refused`                | The server refused the management key.                           | See [Management key rules](#management-key-rules).                                |
+| `provider_proxy_management_key_missing`                | An account test needs the management key, and none is saved.     | In Settings, click **Add management key**.                                        |
 | `provider_proxy_update_required`                       | The server has no v8 management API.                             | Update CLIProxyAPI.                                                               |
 | `provider_proxy_address_not_allowed`                   | The address uses `http` to a public host, or has a path.         | Use `https`, or a private IP address. `http` with a private host name is refused. |
 | `provider_proxy_private_http_acknowledgement_required` | A script sent a private `http` address without its confirmation. | Set `acknowledge_private_http` to `true` in the `PUT` request.                    |

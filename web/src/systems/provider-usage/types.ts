@@ -110,6 +110,9 @@ export type ProviderUsageTarget = Narrowed<
 /** The state of the provider proxy itself: its address and whether it has a management key. */
 export type ProviderProxyStatus = Schemas["ProviderProxyStatus"];
 
+/** Why the proxy cannot test an account now. */
+export type ProviderProxyRecheckReason = NonNullable<ProviderProxyStatus["recheck"]["reason"]>;
+
 /** The route and the accounts of one provider that can use the proxy. */
 export type ProviderProxyProviderStatus = Schemas["ProviderProxyProviderStatus"];
 

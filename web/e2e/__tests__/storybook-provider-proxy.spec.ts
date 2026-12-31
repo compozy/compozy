@@ -1,9 +1,11 @@
 // Suite: Provider proxy settings browser contracts (Web Storybook dev server)
 // Invariant: the Provider proxy group states each condition of the proxy, warns about cleartext in
-// its form, and fits 320 px and 2560 px with the routed cards, their detail and the session account
-// row in each language and theme, with a capture of each for the review.
+// its form, and fits 320 px and 2560 px with the routed cards, their detail, the session account row
+// and the session notice of a quota wait in each language and theme, with a capture of each for the
+// review.
 // Boundary IN: Web Storybook dev server, preview iframe, MSW, and real Chromium layout.
-// Boundary OUT: the connection itself and its daemon state, owned by `settings.spec.ts`.
+// Boundary OUT: the connection itself and its daemon state, owned by `settings.spec.ts`; the quota
+// wait of a real session, owned by `session-hardening.spec.ts`.
 import { expect, test, type Locator } from "@playwright/test";
 
 import { waitForStoryModule } from "../fixtures/storybook-server";
@@ -15,6 +17,7 @@ const PROXY_STORY_MODULE_PATH =
   "/src/systems/settings/components/stories/provider-proxy-group.stories.tsx";
 const PROXY_STORY = (name: string) => `systems-settings-components-providerproxygroup--${name}`;
 const PROXY_PAGE_STORY = "systems-settings-routes-settingsproviders--provider-proxy-connected";
+const QUOTA_STORY = (name: string) => `systems-session-components-sessionquotawaitnotice--${name}`;
 const SESSION_ACCOUNT_STORY = "systems-session-components-sessioninspector--provider-proxy-account";
 const PROXY_COPY = {
   en: {
@@ -36,6 +39,15 @@ const PROXY_COPY = {
     disconnect: "Disconnect the provider proxy?",
     route: "Through the provider proxy · 3 of 5 accounts",
     account: "Through the provider proxy",
+    quota: {
+      "known-time": /^All 3 Codex accounts reached their limit\. .+, in about \d+ minutes\.$/,
+      "unknown-time": /No return time yet\.$/,
+      "message-waits": /^Your message runs when an account returns, in about \d+ minutes\.$/,
+      "resume-off": /Send a message then to continue\.$/,
+      "resume-off-message-waits": /Your waiting message runs before it\.$/,
+      continuing: "Quota returned. This session continues now.",
+      "attempts-ended": /^Codex refused each attempt to continue\./,
+    },
   },
   "pt-BR": {
     states: {
@@ -56,12 +68,22 @@ const PROXY_COPY = {
     disconnect: "Desconectar o proxy dos provedores?",
     route: "Pelo proxy dos provedores · 3 de 5 contas",
     account: "Pelo proxy dos provedores",
+    quota: {
+      "known-time": /^Todas as 3 contas Codex atingiram o limite\. .+, em cerca de \d+ minutos\.$/,
+      "unknown-time": /Ainda sem previsão de retorno\.$/,
+      "message-waits": /^Sua mensagem será executada quando .+, em cerca de \d+ minutos\.$/,
+      "resume-off": /Envie uma mensagem depois disso para continuar\.$/,
+      "resume-off-message-waits": /Sua mensagem em espera será executada antes dela\.$/,
+      continuing: "A cota voltou. Esta sessão continua agora.",
+      "attempts-ended": /^Codex recusou todas as tentativas de continuar\./,
+    },
   },
 } as const;
 const WIDTHS = [2560, 320] as const;
 const HEIGHT = 1200;
 
-test.setTimeout(180_000);
+// One view loads 23 stories on a busy runner.
+test.setTimeout(240_000);
 
 test.describe("Provider proxy settings", () => {
   const storybook = serveWebStorybook(STORYBOOK_PORT, {
@@ -156,6 +178,14 @@ test.describe("Provider proxy settings", () => {
         );
         await expect(account).toContainText(copy.account);
       });
+
+      const notice = page.getByTestId("session-quota-wait");
+      for (const [story, text] of Object.entries(copy.quota)) {
+        await openStory(QUOTA_STORY(story));
+        await captureFit(notice, `quota-${story}`, () =>
+          expect(page.getByTestId("session-quota-wait-text")).toHaveText(text)
+        );
+      }
     });
   }
 });

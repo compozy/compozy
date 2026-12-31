@@ -109,7 +109,8 @@ CREATE TABLE case_attempts (
     started_at TEXT NOT NULL DEFAULT '',
     ended_at TEXT NOT NULL DEFAULT '',
     error TEXT NOT NULL DEFAULT '',
-    session_deleted_at TEXT
+    session_deleted_at TEXT,
+    session_seq INTEGER NOT NULL DEFAULT 0
 );
 CREATE UNIQUE INDEX idx_case_attempts_subagent ON case_attempts(case_id, subagent_id) WHERE subagent_id <> '' AND kind = 'delegated';
 CREATE UNIQUE INDEX idx_case_attempts_proposal ON case_attempts(case_id, report_id, proposal_index) WHERE report_id <> '' AND proposal_index <> '';
@@ -120,6 +121,29 @@ CREATE INDEX idx_case_attempts_time ON case_attempts(case_id, started_at);
 CREATE INDEX idx_case_attempts_workspace ON case_attempts(workspace_id);
 CREATE INDEX idx_case_attempts_admission ON case_attempts(admission_id);
 CREATE INDEX idx_case_attempts_by_subagent ON case_attempts(subagent_id);
+
+CREATE INDEX idx_case_attempts_membership ON case_attempts(session_id, case_id, session_seq);
+CREATE INDEX idx_case_attempts_stalled ON case_attempts(session_id, case_id, started_at, id) WHERE ended_at = '' AND last_status = 'stalled';
+
+-- A forge save reads this single counter before it releases the writer. Case deletion cannot reuse a sequence.
+CREATE TABLE case_attempt_clock (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    last_seq INTEGER NOT NULL
+);
+
+CREATE TRIGGER case_attempt_session_insert AFTER INSERT ON case_attempts
+WHEN NEW.session_id <> ''
+BEGIN
+    UPDATE case_attempt_clock SET last_seq = last_seq + 1 WHERE id = 1;
+    UPDATE case_attempts SET session_seq = (SELECT last_seq FROM case_attempt_clock WHERE id = 1) WHERE id = NEW.id;
+END;
+
+CREATE TRIGGER case_attempt_session_link AFTER UPDATE OF session_id ON case_attempts
+WHEN NEW.session_id <> '' AND OLD.session_id <> NEW.session_id
+BEGIN
+    UPDATE case_attempt_clock SET last_seq = last_seq + 1 WHERE id = 1;
+    UPDATE case_attempts SET session_seq = (SELECT last_seq FROM case_attempt_clock WHERE id = 1) WHERE id = NEW.id;
+END;
 
 CREATE TABLE case_attempt_turns (
     session_id TEXT NOT NULL,
@@ -164,4 +188,31 @@ CREATE TABLE case_facts (
 CREATE UNIQUE INDEX idx_case_facts_request ON case_facts(case_id, stated_by, request_key, COALESCE(attempt_id, ''), COALESCE(signal_id, '')) WHERE request_key IS NOT NULL;
 CREATE INDEX idx_case_facts_time ON case_facts(case_id, at, id);
 CREATE INDEX idx_case_facts_attempt ON case_facts(attempt_id);
+CREATE INDEX idx_case_facts_pull_request ON case_facts(case_id, url, at) WHERE kind = 'outcome' AND outcome_kind = 'pull_request';
 CREATE INDEX idx_case_facts_missing ON case_facts(at, id) WHERE kind = 'write_missing';
+
+-- One observation can cover several sessions. Keep the membership as it was when the observation arrived.
+CREATE TABLE case_pull_request_links (
+    fact_id TEXT NOT NULL REFERENCES case_facts(id) ON DELETE CASCADE,
+    session_id TEXT NOT NULL,
+    case_id TEXT NOT NULL,
+    url TEXT NOT NULL,
+    attempt_id TEXT NOT NULL,
+    evidence TEXT NOT NULL,
+    through_seq INTEGER NOT NULL,
+    origin_only INTEGER NOT NULL,
+    PRIMARY KEY (fact_id, session_id)
+);
+CREATE INDEX idx_case_pull_request_links_latest ON case_pull_request_links(case_id, url, session_id);
+
+-- A case can receive the same URL from independent branches or from a numbered origin.
+-- Keep the latest membership for each source even when a refresh adds no fact.
+CREATE TABLE case_pull_request_sources (
+    case_id TEXT NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
+    source_id TEXT NOT NULL,
+    origin_only INTEGER NOT NULL,
+    url TEXT NOT NULL,
+    observed_at TEXT NOT NULL,
+    through_seq INTEGER NOT NULL,
+    PRIMARY KEY (case_id, source_id, origin_only, url)
+);
