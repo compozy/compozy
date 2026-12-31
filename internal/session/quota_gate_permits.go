@@ -25,6 +25,8 @@ func (m *Manager) grantOperatorQuotaPermit(ctx context.Context, sessionID string
 		if entry := pool.entries[sessionID]; entry != nil {
 			entry.reopenNotBefore = time.Time{}
 			entry.reopenPaused = false
+			entry.expiredOrder = 0
+			entry.expiredNotBefore = time.Time{}
 			if !bound && len(entry.entryIDs) > 0 {
 				ids = maps.Clone(entry.entryIDs)
 				bound = true
@@ -125,10 +127,21 @@ func (m *Manager) expireUnusedQuotaPermit(sessionID string, target *quotaGatePer
 	}
 	current.expirySeq++
 	delete(g.permits, sessionID)
-	if pool := g.pools[current.key]; pool != nil && pool.releasing && pool.probeSessionID == sessionID &&
-		!pool.probeSettled {
-		pool.probeSettled = true
-		granted = m.startOrAdvancePoolReleaseLocked(pool, m.now().UTC())
+	now := m.now().UTC()
+	if pool := g.pools[current.key]; pool != nil {
+		if entry := pool.entries[sessionID]; entry != nil {
+			pool.expiredSeq++
+			entry.expiredOrder = pool.expiredSeq
+			entry.expiredNotBefore = now.Add(m.quotaGate.spacing())
+		}
+		if m.quotaGatePoolCanRelease(current.key) {
+			if pool.releasing && pool.probeSessionID == sessionID && !pool.probeSettled {
+				pool.probeSettled = true
+			}
+			granted = m.startOrAdvancePoolReleaseLocked(pool, now)
+		} else if pool.releasing {
+			m.stopPoolReleaseLocked(pool)
+		}
 	}
 	g.mu.Unlock()
 	m.finalizeAndDispatchPermits(granted)
@@ -366,4 +379,57 @@ func (m *Manager) quotaGateOnRefusal(key quotaGateKey, sessionID string) {
 	if pool := g.pools[key]; pool != nil {
 		m.stopPoolReleaseLocked(pool)
 	}
+}
+
+func (m *Manager) quotaGateHasContinuingPermit(sessionID string) bool {
+	if m == nil || strings.TrimSpace(sessionID) == "" {
+		return false
+	}
+	g := &m.quotaGate
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	permit := g.permits[sessionID]
+	return permit != nil && !permit.firstOutput
+}
+
+func (m *Manager) quotaGateContinuingInfo(sessionID string) (*QuotaWaitInfo, bool) {
+	if m == nil || strings.TrimSpace(sessionID) == "" {
+		return nil, false
+	}
+	g := &m.quotaGate
+	g.mu.Lock()
+	permit := g.permits[sessionID]
+	if permit == nil || permit.firstOutput || permit.continuing == nil {
+		g.mu.Unlock()
+		return nil, false
+	}
+	info := permit.continuing.Clone()
+	key := permit.key
+	g.mu.Unlock()
+	if pool, routed := m.lookupProviderPool(key.provider, key.model); routed && pool.ReopensAt != nil {
+		if info.Until == nil || pool.ReopensAt.After(*info.Until) {
+			info.Until = cloneTimePtr(pool.ReopensAt)
+		}
+	}
+	info.State = QuotaWaitStateContinuing
+	return info, true
+}
+
+func (m *Manager) quotaGateIsKeepOnly(sessionID string) bool {
+	if m == nil || strings.TrimSpace(sessionID) == "" {
+		return false
+	}
+	g := &m.quotaGate
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	key, ok := g.sessions[sessionID]
+	if !ok {
+		return false
+	}
+	pool := g.pools[key]
+	if pool == nil {
+		return false
+	}
+	entry := pool.entries[sessionID]
+	return entry != nil && entry.keepOnly
 }
