@@ -112,6 +112,7 @@ import {
   buildSessionListThreads,
 } from "../../lib/session-list-threads";
 import { alwaysOnShelfOmittedSources } from "../../lib/always-on-shelf";
+import { sessionSearchOnShelf } from "../../lib/session-list-messages";
 import { buildSharedLabelFacets, sourceCatalogKey } from "../../lib/session-labels-model";
 import { useSessionListSelection } from "../../hooks/use-session-list-selection";
 import { SessionListMultiComputerBody } from "../session-list/session-list-body";
@@ -4073,6 +4074,26 @@ describe("SessionList Pinned location and shelf", () => {
       "aria-pressed",
       "true"
     );
+  });
+
+  // IT-013 / Greptile round 1: the search route takes no pin filter, so the Pinned shelf keeps only
+  // the hits on pinned sessions; every other shelf's answer is already narrowed by its request.
+  it("IT-013: Should keep only pinned sessions' search hits on the Pinned shelf", () => {
+    const unpinned: SessionPayload = { ...pinned, id: "unpinned", pinned_at: undefined };
+    const hit = (session: SessionPayload) => ({ session });
+    const search = {
+      sessions: [hit(pinned), hit(unpinned)],
+      messages: [hit(unpinned), hit(pinned)],
+      targets: [hit(unpinned)],
+    } as unknown as Parameters<typeof sessionSearchOnShelf>[0];
+    const ids = (rows: readonly { session: SessionPayload }[]) => rows.map(row => row.session.id);
+
+    const onPinned = sessionSearchOnShelf(search, "pinned");
+    expect(ids(onPinned.sessions)).toEqual(["pinned"]);
+    expect(ids(onPinned.messages)).toEqual(["pinned"]);
+    expect(ids(onPinned.targets)).toEqual([]);
+    expect(sessionSearchOnShelf(search, "always_on")).toBe(search);
+    expect(sessionSearchOnShelf(search, "active")).toBe(search);
   });
 
   it("IT-004: Should say how to pin on an empty Pinned shelf, with no group header", () => {
@@ -10211,6 +10232,24 @@ describe("Always-on shelf (#2471)", () => {
       // The linked computers are reached, but the older one is never asked for sessions.
       await waitFor(() =>
         expect(requested.some(url => url.pathname.startsWith("/c/cmp_devbox/api/"))).toBe(true)
+      );
+      expect(oldReads()).toEqual([]);
+    });
+
+    // Greptile round 1: a Filter that matches nothing on the readable computers still shows the
+    // older computer's note, since that computer was never asked.
+    it("Should keep the older computer's note when the Filter matches nothing", async () => {
+      const list = renderList({
+        sessions: [],
+        view: shelfView({ shelf: "always_on", filtering: true }),
+      });
+      await act(async () => {
+        list.queryClient.setQueryData(computerRegistryKeys.list(), registry);
+      });
+
+      expect(await screen.findByTestId("session-sidebar-filter-empty")).toBeInTheDocument();
+      expect(screen.getByTestId("session-sidebar-always-on-older-cmp_old")).toHaveTextContent(
+        "oldbox runs an older CompozyOS."
       );
       expect(oldReads()).toEqual([]);
     });
