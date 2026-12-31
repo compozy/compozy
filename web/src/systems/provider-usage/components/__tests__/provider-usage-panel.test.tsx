@@ -1186,6 +1186,35 @@ describe("Provider usage components", () => {
       await user.click(screen.getByRole("button", { name: "Try again" }));
       expect(onRetry).toHaveBeenCalledTimes(1);
     });
+
+    it.each([
+      ["en", "Couldn't load provider usage", "CompozyOS unavailable", "Try again"],
+      [
+        "pt-BR",
+        "Não foi possível carregar o uso dos provedores",
+        "CompozyOS indisponível",
+        "Tentar de novo",
+      ],
+    ] as const)(
+      "Should say that CompozyOS does not answer when nothing is cached (%s)",
+      (locale, title, reason, retry) => {
+        renderWithClient(
+          <LocaleProvider locale={locale}>
+            <ProviderUsagePanel
+              daemonUnavailable
+              errorMessage={null}
+              isMacHost
+              onRetry={vi.fn()}
+              title="Usage"
+              viewModel={null}
+            />
+          </LocaleProvider>
+        );
+        expect(screen.getByText(title)).toBeInTheDocument();
+        expect(screen.getByText(reason)).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: retry })).toBeInTheDocument();
+      }
+    );
   });
 
   describe("Filters and preferences", () => {
