@@ -10,7 +10,8 @@
 // slot in its loading shape while the first usage read is pending; opening
 // it asks for a background refresh of stale rows, and its footer opens the
 // Usage app and the Provider usage settings (or their routes in a degraded
-// shell). While the runtime resumes sessions after a restart, the tray shows
+// shell). The panel has its own code: the popover keeps its name while that code
+// loads and when it does not load. While the runtime resumes sessions after a restart, the tray shows
 // one status pill with the recovery progress, and its tooltip lists the steps. The open bell shows
 // the approval devices that wait on each connected computer, not only on this one.
 // Owning layer: desktop-menubar.tsx. Canonical suite: this file.
@@ -69,6 +70,22 @@ vi.mock("../../hooks/use-desktop", () => ({
 vi.mock("../../hooks/use-os-shell", () => ({
   useOsShell: () => ({ coordinator: shell.coordinator }),
 }));
+
+/** The load of the code of the Usage panel. The app shares one load, so a test holds it here. */
+const usagePanelCode = vi.hoisted((): { held: boolean; failure: Error | null } => ({
+  held: false,
+  failure: null,
+}));
+
+vi.mock("@/hooks/use-deferred-component", async importOriginal => {
+  const original = await importOriginal<typeof import("@/hooks/use-deferred-component")>();
+  const useDeferredComponent: typeof original.useDeferredComponent = source => {
+    const result = original.useDeferredComponent(source);
+    if (usagePanelCode.failure) throw usagePanelCode.failure;
+    return usagePanelCode.held ? { component: null } : result;
+  };
+  return { ...original, useDeferredComponent };
+});
 
 vi.mock("../../hooks/use-menubar-actions", () => ({
   useMenubarActions: () => ({
@@ -138,6 +155,8 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn());
   serveUsage(usageEnvelope([], { enabled: false }, NOW));
   shell.hydration = "live";
+  usagePanelCode.held = false;
+  usagePanelCode.failure = null;
   shell.coordinator.userOpen.mockReset();
   shell.coordinator.userNavigate.mockReset();
 });
@@ -758,10 +777,46 @@ describe("DesktopMenubar provider usage control", () => {
     renderMenubar({ activeOverlay: "usage", onOverlayOpenChange, usage: codexWeekly });
 
     const popover = await screen.findByTestId("os-usage-popover");
-    await user.click(within(popover).getByRole("button", { name: "Open Usage" }));
+    await user.click(await within(popover).findByRole("button", { name: "Open Usage" }));
 
     expect(onOverlayOpenChange).toHaveBeenCalledWith("usage", false);
     expect(shell.coordinator.userOpen).toHaveBeenCalledWith({ app: "usage" });
+  });
+
+  it("Should keep the popover and its name while the code of the panel loads", async () => {
+    usagePanelCode.held = true;
+    const { setOverlay } = renderMenubar({ activeOverlay: "usage", usage: codexWeekly });
+
+    const popover = await screen.findByRole("dialog", { name: "Usage" });
+    expect(within(popover).getByRole("status")).toHaveTextContent("Loading provider usage");
+    expect(within(popover).queryByRole("button", { name: "Open Usage" })).toBeNull();
+
+    usagePanelCode.held = false;
+    setOverlay("usage");
+    expect(await within(popover).findByRole("button", { name: "Open Usage" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Usage" })).toBe(popover);
+  });
+
+  it("Should keep the menu bar when the panel does not load, and load it at the next open", async () => {
+    // React reports the contained failure.
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    usagePanelCode.failure = new TypeError("Failed to fetch dynamically imported module: usage.js");
+    const { container, setOverlay } = renderMenubar({
+      activeOverlay: "usage",
+      usage: codexWeekly,
+    });
+
+    const failed = await screen.findByRole("dialog", { name: "Usage couldn't open" });
+    expect(within(failed).getByRole("alert")).toHaveTextContent("Reload CompozyOS to try again.");
+    expect(within(failed).getByRole("button", { name: "Reload" })).toBeInTheDocument();
+    expect(trayOrder(container)).toContain("os-menubar-usage");
+
+    setOverlay(null);
+    await waitFor(() => expect(screen.queryByTestId("os-usage-popover")).toBeNull());
+    usagePanelCode.failure = null;
+    setOverlay("usage");
+    const popover = await screen.findByRole("dialog", { name: "Usage" });
+    expect(await within(popover).findByRole("button", { name: "Open Usage" })).toBeInTheDocument();
   });
 
   it("Should navigate to the Usage route while window commands are unavailable (UT-064)", async () => {
@@ -770,7 +825,7 @@ describe("DesktopMenubar provider usage control", () => {
     renderMenubar({ activeOverlay: "usage", usage: codexWeekly });
 
     const popover = await screen.findByTestId("os-usage-popover");
-    await user.click(within(popover).getByRole("button", { name: "Open Usage" }));
+    await user.click(await within(popover).findByRole("button", { name: "Open Usage" }));
 
     expect(shell.coordinator.userOpen).not.toHaveBeenCalled();
     expect(shell.coordinator.userNavigate).toHaveBeenCalledWith({ pathname: "/usage", search: {} });
@@ -790,7 +845,7 @@ describe("DesktopMenubar provider usage control", () => {
     };
 
     const popover = await screen.findByTestId("os-usage-popover");
-    await user.click(within(popover).getByRole("button", { name: "Usage options" }));
+    await user.click(await within(popover).findByRole("button", { name: "Usage options" }));
     await user.click(await screen.findByRole("menuitem", { name: "Usage settings" }));
     expect(shell.coordinator.userOpen).toHaveBeenLastCalledWith(settings);
     expect(onOverlayOpenChange).toHaveBeenLastCalledWith("usage", false);
@@ -823,7 +878,7 @@ describe("DesktopMenubar provider usage control", () => {
 
       const popover = await screen.findByTestId("os-usage-popover");
       expect(
-        within(popover).getByText("Needs access to its login in Keychain")
+        await within(popover).findByText("Needs access to its login in Keychain")
       ).toBeInTheDocument();
       expect(within(popover).queryAllByRole("button", { name: "Allow, Claude" })).toHaveLength(
         allowCount
@@ -967,7 +1022,7 @@ describe("DesktopMenubar provider usage control", () => {
     const wasOnline = onlineManager.isOnline();
     onTestFinished(() => onlineManager.setOnline(wasOnline));
     onlineManager.setOnline(false);
-    await user.click(popover.getByRole("button", { name: "Allow, Claude" }));
+    await user.click(await popover.findByRole("button", { name: "Allow, Claude" }));
     try {
       await waitFor(() => expect(saves).toHaveLength(1));
       await user.click(popover.getByRole("button", { name: "Allow, Antigravity" }));
