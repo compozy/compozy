@@ -226,7 +226,7 @@ func (s *Service) applyPublishedStateLocked(
 	}
 	s.failures++
 	if clientChecked && isManagementKeyRefused(err) && hasActiveClientKey(cfg, cl) {
-		if len(info.Owners) > 0 {
+		if info.Owners != nil {
 			s.info.Owners = info.Owners
 		}
 		s.routeCheckedAt = now
@@ -293,12 +293,8 @@ func (s *Service) ModelOwners() map[string]string {
 	return maps.Clone(s.info.Owners)
 }
 
-// AgyModels returns the sorted Antigravity model IDs currently advertised by the proxy.
-func (s *Service) AgyModels() []string {
-	return AgyModels(s.ModelOwners())
-}
-
-// Wake notifies the background polling and recheck loop to re-evaluate due work.
+// Wake notifies the background polling and recheck loop to re-evaluate due work;
+// daemon integration tests call it to advance the real Run loop with a fake clock.
 func (s *Service) Wake() {
 	s.signal()
 }
@@ -446,7 +442,9 @@ func (s *Service) Apply(ctx context.Context, next *config.Config, connectionChan
 	defer s.op.Unlock()
 	cfg := s.cfg
 	clone := config.CloneConfig(next)
+	s.mu.Lock()
 	s.opt.Providers = clone.Providers
+	s.mu.Unlock()
 	if connectionChanged {
 		cfg = clone.ProviderProxy
 	}

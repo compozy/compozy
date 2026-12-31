@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -157,7 +156,6 @@ type Route struct {
 func (r Route) Format(w fmt.State, _ rune)   { _, _ = fmt.Fprint(w, r.ID) }
 func (r Route) LogValue() slog.Value         { return slog.StringValue(r.ID) }
 func (r Route) MarshalJSON() ([]byte, error) { type public Route; return json.Marshal(public(r)) }
-func (r Route) Headers() map[string]string   { return maps.Clone(r.headers) }
 func (r Route) Identity() string             { return r.ID }
 
 // Models returns a copy of the provider models captured with this route under the same lock.
@@ -240,6 +238,7 @@ const (
 	ProblemCodeProviderUnsupported                = "provider_proxy_provider_unsupported"
 	ProblemCodeAccountNotFound                    = "provider_proxy_account_not_found"
 	ProblemCodeAccountRecheckIneligible           = "provider_proxy_account_recheck_ineligible"
+	ProblemCodeNoAccount                          = "provider_proxy_no_account"
 	ProblemCodeUnreachable                        = "provider_proxy_unreachable"
 )
 

@@ -4,18 +4,55 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	acpsdk "github.com/coder/acp-go-sdk"
 	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	authproviders "github.com/compozy/compozy/internal/providers"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
 )
+
+type testBoundSessionProviderRoute struct {
+	id            string
+	acpProviderID string
+	apiType       string
+	baseURL       string
+	headers       map[string]string
+}
+
+func newTestBoundProviderRoute(id string, headers map[string]string) acp.BoundProviderRoute {
+	return &testBoundSessionProviderRoute{
+		id:            strings.TrimSpace(id),
+		acpProviderID: "main",
+		apiType:       "anthropic",
+		baseURL:       "http://127.0.0.1:8317",
+		headers:       maps.Clone(headers),
+	}
+}
+
+func (r *testBoundSessionProviderRoute) Identity() string { return r.id }
+
+func (r *testBoundSessionProviderRoute) SetRequest() acpsdk.UnstableSetProviderRequest {
+	return acpsdk.UnstableSetProviderRequest{}
+}
+
+func (r *testBoundSessionProviderRoute) Bind(_ context.Context) (acp.PreparedProviderRoute, error) {
+	return acp.PreparedProviderRoute{
+		Request: acpsdk.UnstableSetProviderRequest{
+			ProviderId: acpsdk.UnstableProviderId(r.acpProviderID),
+			ApiType:    acpsdk.UnstableLlmProtocol(r.apiType),
+			BaseUrl:    r.baseURL,
+			Headers:    maps.Clone(r.headers),
+		},
+	}, nil
+}
 
 type mutableTestProxyRouter struct {
 	mu       sync.RWMutex
@@ -149,11 +186,8 @@ func TestSessionProviderProxyRouteTransitionsAndHolds(t *testing.T) {
 				return newFakeProcess(opts.AgentName, opts.Command, opts.Cwd, sessionID), nil
 			}
 			providerID := sess.Info().Provider
-			proxyRoute := acp.NewProviderRoute(
+			proxyRoute := newTestBoundProviderRoute(
 				"proxy-route-v1",
-				"main",
-				"anthropic",
-				"http://127.0.0.1:8317",
 				map[string]string{"X-Api-Key": "sk-ut029-secret"},
 			)
 			router.SetRoute(providerID, proxyRoute)
@@ -231,11 +265,8 @@ func TestSessionProviderProxyRouteTransitionsAndHolds(t *testing.T) {
 	t.Run("Should keep running turn on active route and fail next turn when proxy errors", func(t *testing.T) {
 		t.Parallel()
 		router := &mutableTestProxyRouter{}
-		router.SetRoute("claude", acp.NewProviderRoute(
+		router.SetRoute("claude", newTestBoundProviderRoute(
 			"proxy-route-active-turn",
-			"main",
-			"anthropic",
-			"http://127.0.0.1:8317",
 			map[string]string{"X-Api-Key": "sk-active-turn"},
 		))
 		h := newHarness(t, WithProviderProxy(router))
@@ -356,13 +387,7 @@ func TestSessionProviderProxyRouteTransitionsAndHolds(t *testing.T) {
 			h.driver.verifyExitHook = func(*AgentProcess) (bool, error) { return false, nil }
 			h.driver.mu.Unlock()
 
-			router.SetRoute(sess.Info().Provider, acp.NewProviderRoute(
-				"proxy-route-unverified",
-				"main",
-				"anthropic",
-				"http://127.0.0.1:8317",
-				nil,
-			))
+			router.SetRoute(sess.Info().Provider, newTestBoundProviderRoute("proxy-route-unverified", nil))
 
 			_, err = h.manager.Prompt(testutil.Context(t), sess.ID, "blocked by unverified stop")
 			if !errors.Is(err, stopErr) {
@@ -380,13 +405,7 @@ func TestSessionProviderProxyRouteTransitionsAndHolds(t *testing.T) {
 	t.Run("Should omit provider route before resumed session binds a runtime", func(t *testing.T) {
 		t.Parallel()
 		router := &mutableTestProxyRouter{}
-		router.SetRoute("claude", acp.NewProviderRoute(
-			"proxy-route-resume",
-			"main",
-			"anthropic",
-			"http://127.0.0.1:8317",
-			nil,
-		))
+		router.SetRoute("claude", newTestBoundProviderRoute("proxy-route-resume", nil))
 		h := newHarness(t, WithProviderProxy(router))
 
 		sess, err := h.manager.Create(testutil.Context(t), new(CreateOpts{
@@ -428,13 +447,7 @@ func TestSessionProviderProxyRouteTransitionsAndHolds(t *testing.T) {
 		func(t *testing.T) {
 			t.Parallel()
 			router := &mutableTestProxyRouter{}
-			router.SetRoute("claude", acp.NewProviderRoute(
-				"proxy-route-ignored-by-bound-secret",
-				"main",
-				"anthropic",
-				"http://127.0.0.1:8317",
-				nil,
-			))
+			router.SetRoute("claude", newTestBoundProviderRoute("proxy-route-ignored-by-bound-secret", nil))
 			const boundSecretRef = "vault:providers/claude/api_key"
 			boundSlots := []compozyconfig.ProviderCredentialSlot{{
 				Name:      "api_key",
@@ -560,13 +573,7 @@ func TestSessionProviderProxyRouteTransitionsAndHolds(t *testing.T) {
 			t.Fatal("unrelated provider proxy change released waiter on direct route")
 		}
 
-		router.SetRoute(sess.Info().Provider, acp.NewProviderRoute(
-			"proxy-route-wake",
-			"main",
-			"anthropic",
-			"http://127.0.0.1:8317",
-			nil,
-		))
+		router.SetRoute(sess.Info().Provider, newTestBoundProviderRoute("proxy-route-wake", nil))
 		h.manager.OnProviderProxyChange(sess.Info().Provider)
 		if isWaitingOnDirect() {
 			t.Fatal("OnProviderProxyChange(provider) did not release waiter from stale direct route")
@@ -586,13 +593,7 @@ func TestSessionProviderProxyRouteTransitionsAndHolds(t *testing.T) {
 			t.Parallel()
 			router := &mutableTestProxyRouter{}
 			const activeRouteID = "proxy-route-auth-recovery"
-			router.SetRoute("claude", acp.NewProviderRoute(
-				activeRouteID,
-				"main",
-				"anthropic",
-				"http://127.0.0.1:8317",
-				nil,
-			))
+			router.SetRoute("claude", newTestBoundProviderRoute(activeRouteID, nil))
 			h := newHarness(t, WithProviderProxy(router))
 			h.manager.authRecoveryDelays = nil
 
@@ -701,13 +702,7 @@ func TestSessionProviderProxyRouteTransitionsAndHolds(t *testing.T) {
 		}
 
 		// Enable proxy route: direct hold must NOT block the proxy route.
-		router.SetRoute(sess.Info().Provider, acp.NewProviderRoute(
-			"proxy-route-hold-test",
-			"main",
-			"anthropic",
-			"http://127.0.0.1:8317",
-			nil,
-		))
+		router.SetRoute(sess.Info().Provider, newTestBoundProviderRoute("proxy-route-hold-test", nil))
 		if _, limited := h.manager.sessionProviderLimit(sess); limited {
 			t.Fatal("direct rate-limit hold must not block proxy route")
 		}

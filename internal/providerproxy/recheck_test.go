@@ -26,6 +26,15 @@ const (
 	cooldownResetPath = management + "routing/cooldown/reset"
 )
 
+func (s *Service) recheckDue(ctx context.Context) bool {
+	accountID, dueAt, ok := s.nextAutoRecheck(s.now())
+	if !ok || s.now().Before(dueAt) {
+		return false
+	}
+	s.autoRecheckAccount(ctx, accountID)
+	return true
+}
+
 type recheckTestClock struct {
 	mu  sync.Mutex
 	now time.Time

@@ -1044,9 +1044,9 @@ func TestAgyRoutingAndWarnings(t *testing.T) {
 		if !slices.Equal(route.Models(), wantModels) {
 			t.Fatalf("route.Models() = %v, want %v", route.Models(), wantModels)
 		}
-		models := s.AgyModels()
+		models := AgyModels(s.ModelOwners())
 		if !slices.Equal(models, wantModels) {
-			t.Fatalf("AgyModels() = %v, want %v", models, wantModels)
+			t.Fatalf("AgyModels(ModelOwners()) = %v, want %v", models, wantModels)
 		}
 		data, err := json.Marshal(route)
 		if err != nil {
@@ -1057,46 +1057,171 @@ func TestAgyRoutingAndWarnings(t *testing.T) {
 		}
 	})
 
-	t.Run("Should keep agy on direct sign-in with warning when proxy has no Antigravity models", func(t *testing.T) {
-		t.Parallel()
-		srv := proxytest.New(t)
-		srv.Set("/v1/models", proxytest.Response{
-			Status: 200,
-			Body:   `{"data":[{"id":"gpt-5.4","owned_by":"openai"}]}`,
-		})
-		srv.Set(credentialsPath, proxytest.Response{
-			Status: 200,
-			Body:   `{"files":[{"provider":"antigravity","auth_index":"agy-1"}]}`,
-		})
-		refs := map[string]string{}
-		s := New(Options{
-			Config: config.DefaultProviderProxyConfig(),
-			Providers: map[string]config.ProviderConfig{
-				ProviderAgy: {Command: "agy acp", CommandIsBuiltin: true},
-			},
-			Resolve: func(_ context.Context, ref string) (string, error) { return refs[ref], nil },
-			Save: func(_ context.Context, _ config.ProviderProxyConfig, v map[string]string) error {
-				maps.Copy(refs, v)
-				return nil
-			},
-		})
-		st, err := s.Connect(t.Context(), ConnectRequest{
-			BaseURL: srv.URL, ClientKey: srv.ClientKey, ManagementKey: srv.ManagementKey,
-		})
-		if err != nil {
-			t.Fatalf("Connect() error = %v", err)
-		}
-		if st.Providers[2].ActiveRoute != RouteDirect {
-			t.Fatalf("agy active_route = %q, want direct", st.Providers[2].ActiveRoute)
-		}
-		if !slices.Contains(st.Warnings, WarningAgyNoModels) {
-			t.Fatalf("warnings = %v, want %q", st.Warnings, WarningAgyNoModels)
-		}
-		route, err := s.Route(t.Context(), ProviderAgy)
-		if err != nil || route != nil {
-			t.Fatalf("Route(agy without models) = %v, %v; want nil, nil", route, err)
-		}
-	})
+	t.Run(
+		"Should save agy direct with warning on connect without Antigravity models and reject Use the proxy",
+		func(t *testing.T) {
+			t.Parallel()
+			srv := proxytest.New(t)
+			srv.Set("/v1/models", proxytest.Response{
+				Status: 200,
+				Body:   `{"data":[{"id":"gpt-5.4","owned_by":"openai"}]}`,
+			})
+			srv.Set(credentialsPath, proxytest.Response{
+				Status: 200,
+				Body:   `{"files":[{"provider":"antigravity","auth_index":"agy-1"}]}`,
+			})
+			refs := map[string]string{}
+			var savedCfg config.ProviderProxyConfig
+			s := New(Options{
+				Config: config.DefaultProviderProxyConfig(),
+				Providers: map[string]config.ProviderConfig{
+					ProviderAgy: {Command: "agy acp", CommandIsBuiltin: true},
+				},
+				Resolve: func(_ context.Context, ref string) (string, error) { return refs[ref], nil },
+				Save: func(_ context.Context, cfg config.ProviderProxyConfig, v map[string]string) error {
+					savedCfg = cfg
+					maps.Copy(refs, v)
+					return nil
+				},
+			})
+			st, err := s.Connect(t.Context(), ConnectRequest{
+				BaseURL: srv.URL, ClientKey: srv.ClientKey, ManagementKey: srv.ManagementKey,
+			})
+			if err != nil {
+				t.Fatalf("Connect() error = %v", err)
+			}
+			if savedCfg.Providers[ProviderAgy] != RouteDirect {
+				t.Fatalf("saved agy route = %q, want %q", savedCfg.Providers[ProviderAgy], RouteDirect)
+			}
+			if st.Providers[2].Route != RouteDirect || st.Providers[2].ActiveRoute != RouteDirect {
+				t.Fatalf("agy status = %+v, want route=direct active_route=direct", st.Providers[2])
+			}
+			if !slices.Contains(st.Warnings, WarningAgyNoModels) {
+				t.Fatalf("warnings = %v, want %q", st.Warnings, WarningAgyNoModels)
+			}
+			route, err := s.Route(t.Context(), ProviderAgy)
+			if err != nil || route != nil {
+				t.Fatalf("Route(agy direct) = %v, %v; want nil, nil", route, err)
+			}
+
+			// Operator action "Use the proxy" without Antigravity models returns the cause instead of silent direct.
+			_, err = s.Update(t.Context(), Patch{
+				Providers: map[string]string{ProviderAgy: RouteAutomatic},
+			})
+			assertProblemCode(t, err, ProblemCodeNoAccount)
+			if !strings.Contains(strings.ToLower(err.Error()), "antigravity") {
+				t.Fatalf("Update(agy=automatic) error = %q, want Antigravity cause", err.Error())
+			}
+			if savedCfg.Providers[ProviderAgy] != RouteDirect {
+				t.Fatalf("rejected Update mutated saved agy route to %q", savedCfg.Providers[ProviderAgy])
+			}
+
+			// Explicit Connect request for agy=automatic without models also refuses with the cause.
+			_, err = s.Connect(t.Context(), ConnectRequest{
+				BaseURL:       srv.URL,
+				KeysFromVault: true,
+				Providers:     map[string]string{ProviderAgy: RouteAutomatic},
+			})
+			assertProblemCode(t, err, ProblemCodeNoAccount)
+			if savedCfg.Providers[ProviderAgy] != RouteDirect {
+				t.Fatalf("rejected Connect mutated saved agy route to %q", savedCfg.Providers[ProviderAgy])
+			}
+
+			// Once the proxy advertises an Antigravity model, "Use the proxy" succeeds.
+			srv.Set("/v1/models", proxytest.Response{
+				Status: 200,
+				Body:   `{"data":[{"id":"gemini-3.1-pro-high","owned_by":"antigravity"}]}`,
+			})
+			st, err = s.Update(t.Context(), Patch{
+				Providers: map[string]string{ProviderAgy: RouteAutomatic},
+			})
+			if err != nil {
+				t.Fatalf("Update(agy=automatic after models appear) error = %v", err)
+			}
+			if st.Providers[2].Route != RouteAutomatic || st.Providers[2].ActiveRoute != ActiveRouteProxy {
+				t.Fatalf("agy status after enabling = %+v, want automatic/proxy", st.Providers[2])
+			}
+			if slices.Contains(st.Warnings, WarningAgyNoModels) {
+				t.Fatalf("warnings = %v, should not include %q once active", st.Warnings, WarningAgyNoModels)
+			}
+		},
+	)
+
+	t.Run(
+		"Should keep automatic agy on proxy and fail start with cause when models disappear later",
+		func(t *testing.T) {
+			t.Parallel()
+			srv := proxytest.New(t)
+			srv.Set("/v1/models", proxytest.Response{
+				Status: 200,
+				Body:   `{"data":[{"id":"gemini-3.1-pro-high","owned_by":"antigravity"}]}`,
+			})
+			srv.Set(credentialsPath, proxytest.Response{
+				Status: 200,
+				Body:   `{"files":[{"provider":"antigravity","auth_index":"agy-1"}]}`,
+			})
+			refs := map[string]string{}
+			s := New(Options{
+				Config: config.DefaultProviderProxyConfig(),
+				Providers: map[string]config.ProviderConfig{
+					ProviderAgy: {Command: "agy acp", CommandIsBuiltin: true},
+				},
+				Resolve: func(_ context.Context, ref string) (string, error) { return refs[ref], nil },
+				Save: func(_ context.Context, _ config.ProviderProxyConfig, v map[string]string) error {
+					maps.Copy(refs, v)
+					return nil
+				},
+			})
+			st, err := s.Connect(t.Context(), ConnectRequest{
+				BaseURL: srv.URL, ClientKey: srv.ClientKey, ManagementKey: srv.ManagementKey,
+			})
+			if err != nil {
+				t.Fatalf("Connect() error = %v", err)
+			}
+			if st.Providers[2].Route != RouteAutomatic || st.Providers[2].ActiveRoute != ActiveRouteProxy {
+				t.Fatalf("initial agy status = %+v, want automatic/proxy", st.Providers[2])
+			}
+
+			// Antigravity models disappear later: agy stays routed through the proxy (never silent direct).
+			srv.Set("/v1/models", proxytest.Response{
+				Status: 200,
+				Body:   `{"data":[{"id":"gpt-5.4","owned_by":"openai"}]}`,
+			})
+			st, err = s.Poll(t.Context())
+			if err != nil {
+				t.Fatalf("Poll() error = %v", err)
+			}
+			if st.Providers[2].Route != RouteAutomatic || st.Providers[2].ActiveRoute != ActiveRouteProxy {
+				t.Fatalf("agy status after models disappear = %+v, want automatic/proxy", st.Providers[2])
+			}
+			if slices.Contains(st.Warnings, WarningAgyNoModels) {
+				t.Fatalf("warnings = %v, automatic agy must not report silent direct fallback", st.Warnings)
+			}
+
+			// Starting an agy session fails with no_account problem naming the missing models (never nil/direct).
+			route, err := s.Route(t.Context(), ProviderAgy)
+			if route != nil {
+				t.Fatalf("Route(agy without models) = %+v, want nil route with problem", route)
+			}
+			assertProblemCode(t, err, ProblemCodeNoAccount)
+			if !strings.Contains(strings.ToLower(err.Error()), "antigravity") {
+				t.Fatalf("Route(agy without models) error = %q, want Antigravity cause", err.Error())
+			}
+
+			// When models return, the existing automatic route works again without reconnecting.
+			srv.Set("/v1/models", proxytest.Response{
+				Status: 200,
+				Body:   `{"data":[{"id":"gemini-3-flash","owned_by":"antigravity"}]}`,
+			})
+			if _, err := s.Poll(t.Context()); err != nil {
+				t.Fatalf("Poll(models restored) error = %v", err)
+			}
+			route, err = s.Route(t.Context(), ProviderAgy)
+			if err != nil || route == nil || !slices.Equal(route.Models(), []string{"gemini-3-flash"}) {
+				t.Fatalf("Route(agy restored) = (%+v, %v), want gemini-3-flash", route, err)
+			}
+		},
+	)
 
 	t.Run("Should keep custom agy command unrouted", func(t *testing.T) {
 		t.Parallel()

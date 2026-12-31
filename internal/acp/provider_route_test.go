@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -47,7 +48,7 @@ func TestProviderProxyRouteHandshakeAndPrivacy(t *testing.T) {
 				WithLogger(slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))),
 			)
 			traceFile := filepath.Join(t.TempDir(), "order.txt")
-			route := NewProviderRoute(
+			route := newTestBoundProviderRoute(
 				"route-id-claude",
 				"main",
 				"anthropic",
@@ -103,7 +104,7 @@ func TestProviderProxyRouteHandshakeAndPrivacy(t *testing.T) {
 		t.Parallel()
 		driver := New()
 		traceFile := filepath.Join(t.TempDir(), "order.txt")
-		route := NewProviderRoute(
+		route := newTestBoundProviderRoute(
 			"route-id-codex",
 			"openai",
 			"openai",
@@ -153,7 +154,7 @@ func TestProviderProxyRouteHandshakeAndPrivacy(t *testing.T) {
 			const secretToken = "sk-proxy-secret-ut012-refused"
 			driver := New()
 			traceFile := filepath.Join(t.TempDir(), "order.txt")
-			route := NewProviderRoute(
+			route := newTestBoundProviderRoute(
 				"route-id-codex",
 				"openai",
 				"openai",
@@ -192,7 +193,7 @@ func TestProviderProxyCodexModelFilteringAndAuthSkip(t *testing.T) {
 			t.Parallel()
 			driver := New()
 			traceFile := filepath.Join(t.TempDir(), "order.txt")
-			route := NewProviderRoute(
+			route := newTestBoundProviderRoute(
 				"route-id-codex",
 				"openai",
 				"openai",
@@ -236,7 +237,7 @@ func TestProviderProxyCodexModelFilteringAndAuthSkip(t *testing.T) {
 
 	t.Run("Should skip ACP authentication probe for routed providers", func(t *testing.T) {
 		t.Parallel()
-		route := NewProviderRoute("route-id", "main", "anthropic", "http://127.0.0.1:8317", nil)
+		route := newTestBoundProviderRoute("route-id", "main", "anthropic", "http://127.0.0.1:8317", nil)
 		// Command is intentionally invalid: ProbeAuthentication must return before launching any subprocess.
 		err := ProbeAuthentication(testutil.Context(t), SessionInspectionRequest{
 			AgentName:           "claude",
@@ -461,6 +462,66 @@ func (s *stubBoundProviderRoute) Bind(ctx context.Context) (PreparedProviderRout
 	return s.bind(ctx)
 }
 
+func (s *stubBoundProviderRoute) Format(w fmt.State, _ rune) {
+	if s == nil {
+		if _, err := fmt.Fprint(w, "<nil>"); err != nil {
+			return
+		}
+		return
+	}
+	if _, err := fmt.Fprint(w, s.id); err != nil {
+		return
+	}
+}
+
+func (s *stubBoundProviderRoute) LogValue() slog.Value {
+	if s == nil {
+		return slog.StringValue("")
+	}
+	return slog.StringValue(s.id)
+}
+
+func (s *stubBoundProviderRoute) MarshalJSON() ([]byte, error) {
+	if s == nil {
+		return []byte("null"), nil
+	}
+	return json.Marshal(struct {
+		ID string `json:"id"`
+	}{ID: s.id})
+}
+
+func newTestBoundProviderRoute(
+	id string,
+	acpProviderID string,
+	apiType string,
+	baseURL string,
+	headers map[string]string,
+) BoundProviderRoute {
+	clonedHeaders := maps.Clone(headers)
+	return &stubBoundProviderRoute{
+		id: strings.TrimSpace(id),
+		bind: func(context.Context) (PreparedProviderRoute, error) {
+			return PreparedProviderRoute{
+				Request: acpsdk.UnstableSetProviderRequest{
+					ProviderId: acpsdk.UnstableProviderId(strings.TrimSpace(acpProviderID)),
+					ApiType:    acpsdk.UnstableLlmProtocol(strings.TrimSpace(apiType)),
+					BaseUrl:    strings.TrimSpace(baseURL),
+					Headers:    maps.Clone(clonedHeaders),
+				},
+			}, nil
+		},
+	}
+}
+
+type stubUnboundProviderRoute struct {
+	id  string
+	req acpsdk.UnstableSetProviderRequest
+}
+
+func (s *stubUnboundProviderRoute) Identity() string { return s.id }
+
+func (s *stubUnboundProviderRoute) SetRequest() acpsdk.UnstableSetProviderRequest { return s.req }
+
 func TestBoundProviderRouteLifecycleAndNoProxy(t *testing.T) {
 	t.Parallel()
 
@@ -629,4 +690,42 @@ func TestBoundProviderRouteLifecycleAndNoProxy(t *testing.T) {
 			}
 		},
 	)
+
+	t.Run("Should refuse unbound provider route without sending providers/set", func(t *testing.T) {
+		t.Parallel()
+		const secretHeader = "sk-proxy-secret-unbound-must-not-send"
+		driver := New()
+		traceFile := filepath.Join(t.TempDir(), "order.txt")
+		route := &stubUnboundProviderRoute{
+			id: "route-id-unbound",
+			req: acpsdk.UnstableSetProviderRequest{
+				ProviderId: "main",
+				ApiType:    "anthropic",
+				BaseUrl:    "http://127.0.0.1:8317",
+				Headers:    map[string]string{"X-Api-Key": secretHeader},
+			},
+		}
+
+		_, err := driver.Start(testutil.Context(t), StartOpts{
+			AgentName:       "claude",
+			ProviderName:    "claude",
+			Command:         helperCommand(t),
+			Cwd:             t.TempDir(),
+			Env:             helperEnv("provider_proxy_ok", traceFile),
+			ProviderRouting: &StartProviderRouting{Route: route},
+		})
+		if err == nil {
+			t.Fatal("Start() with unbound route succeeded, want refusal error")
+		}
+		if strings.Contains(err.Error(), secretHeader) {
+			t.Fatal("unbound route refusal error leaked secret header")
+		}
+		raw, readErr := os.ReadFile(traceFile)
+		if readErr != nil {
+			t.Fatalf("ReadFile(traceFile) error = %v", readErr)
+		}
+		if strings.Contains(string(raw), "providers/set") {
+			t.Fatalf("unbound route sent providers/set: %q", string(raw))
+		}
+	})
 }
