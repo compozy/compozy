@@ -5,13 +5,11 @@ package acp
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -110,6 +108,11 @@ func TestACPIntegrationAdapterHandshakes(t *testing.T) {
 			}
 			var logs, output, stderr adapterTrace
 			logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+			var providerFixture *adapterProviderProxyFixture
+			if id != "pi-acp" {
+				providerFixture = startAdapterProviderProxyFixture(t, id, logger)
+				opts.ProviderRouting = &StartProviderRouting{Route: providerFixture.route}
+			}
 			launcher := newLocalLauncher(logger, defaultStopTimeout, 0)
 			launcher.stderrSink = &stderr
 			opts.Launcher = adapterCaptureLauncher{localLauncher: launcher, output: &output}
@@ -142,6 +145,7 @@ func TestACPIntegrationAdapterHandshakes(t *testing.T) {
 						driver,
 						id,
 						process,
+						providerFixture,
 						[]string{home, tmp, opts.Cwd},
 						&logs,
 						&output,
@@ -153,15 +157,33 @@ func TestACPIntegrationAdapterHandshakes(t *testing.T) {
 			if id != "pi-acp" && caps.Acp {
 				probeAdapterMCPOverACP(t, id, shellquote.Join(node, lease.Entry), env)
 			}
+			var sessionID string
 			if id != "pi-acp" && caps.Http {
 				ctx, stopProbe := context.WithTimeout(t.Context(), 30*time.Second)
 				defer stopProbe()
-				probeAdapterBearer(
+				sessionID = probeAdapterBearer(
 					ctx,
 					t,
 					process,
 					[]string{home, tmp, opts.Cwd},
 					providerCanary,
+					&logs,
+					&output,
+					&stderr,
+				)
+			}
+			if providerFixture != nil && process.CapsSnapshot().SupportsProviders && caps.Http {
+				verifyAdapterBridgeLifecycle(
+					t,
+					id,
+					shellquote.Join(node, lease.Entry),
+					opts.Cwd,
+					runtimeEnv,
+					[]string{home, tmp, opts.Cwd},
+					driver,
+					process,
+					sessionID,
+					providerFixture,
 					&logs,
 					&output,
 					&stderr,
@@ -248,92 +270,22 @@ func (s *adapterCanaryEndpoint) ServeHTTP(w http.ResponseWriter, r *http.Request
 
 func (*adapterCanaryEndpoint) Close() error { return nil }
 
-type adapterProviderProxyFixture struct {
-	server        *httptest.Server
-	route         ProviderRoute
-	canary        string
-	modelHits     atomic.Int32
-	authFailures  atomic.Int32
-	otherRequests atomic.Int32
-}
-
-func startAdapterProviderProxyFixture(t *testing.T, adapterID string) *adapterProviderProxyFixture {
-	t.Helper()
-	canary := "compozy-provider-proxy-" + rand.Text()
-	fixture := &adapterProviderProxyFixture{canary: canary}
-	isClaude := adapterID == "claude-agent-acp"
-
-	fixture.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		authorized := r.Header.Get("Authorization") == "Bearer "+canary
-		if isClaude {
-			authorized = r.Header.Get("X-Api-Key") == canary
-		}
-		if !authorized {
-			fixture.authFailures.Add(1)
-			w.WriteHeader(http.StatusUnauthorized)
-			return
-		}
-		var body string
-		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/v1/models":
-			fixture.modelHits.Add(1)
-			if isClaude {
-				body = `{"data":[{"id":"claude-sonnet-4-6","type":"model","display_name":"Claude Sonnet 4.6",` +
-					`"created_at":"2026-02-17T00:00:00Z"}],"first_id":"claude-sonnet-4-6",` +
-					`"last_id":"claude-sonnet-4-6","has_more":false}`
-			} else {
-				body = `{"object":"list","data":[{"id":"gpt-5.5","object":"model","created":0,"owned_by":"fixture"}]}`
-			}
-		case isClaude && r.Method == http.MethodPost && r.URL.Path == "/v1/messages/count_tokens":
-			body = `{"input_tokens":1}`
-		default:
-			fixture.otherRequests.Add(1)
-			http.NotFound(w, r)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		if _, err := io.WriteString(w, body); err != nil && r.Context().Err() == nil {
-			t.Errorf("write %s provider proxy fixture response", adapterID)
-		}
-	}))
-	t.Cleanup(fixture.server.Close)
-
-	if isClaude {
-		fixture.route = NewProviderRoute(
-			"probe-claude-route",
-			"main",
-			"anthropic",
-			fixture.server.URL,
-			map[string]string{"X-Api-Key": canary},
-		)
-	} else {
-		fixture.route = NewProviderRoute(
-			"probe-codex-route",
-			"openai",
-			"openai",
-			fixture.server.URL+"/v1",
-			map[string]string{"Authorization": "Bearer " + canary},
-		)
-	}
-	return fixture
-}
-
 func probeAdapterProvidersSet(
 	ctx context.Context,
 	t *testing.T,
 	driver *Driver,
 	adapterID string,
 	process *AgentProcess,
+	fixture *adapterProviderProxyFixture,
 	roots []string,
 	logs ...*adapterTrace,
 ) string {
 	t.Helper()
-	fixture := startAdapterProviderProxyFixture(t, adapterID)
 	done := make(chan struct{})
 	var observed adapterArgvObservations
 	var monitor sync.WaitGroup
 	monitor.Go(func() {
-		observed = observeAdapterArgv(ctx, process.PID, done, fixture.canary)
+		observed = observeAdapterArgv(ctx, process.PID, done, fixture.clientKey)
 	})
 	err := driver.applyProviderRoute(ctx, process, StartOpts{
 		AgentName:       adapterID,
@@ -356,20 +308,23 @@ func probeAdapterProvidersSet(
 	if fixture.authFailures.Load() > 0 {
 		t.Errorf("%s sent %d unauthorized provider proxy requests", adapterID, fixture.authFailures.Load())
 	}
+	if fixture.leakedTokenHits.Load() > 0 {
+		t.Errorf("%s forwarded process token to upstream %d time(s)", adapterID, fixture.leakedTokenHits.Load())
+	}
 	if fixture.modelHits.Load() == 0 {
 		t.Errorf("%s did not discover models from GET /v1/models during providers/set", adapterID)
 	}
 	if observed.leaked[0] {
-		t.Errorf("%s exposed providers/set header in process arguments", adapterID)
+		t.Errorf("%s exposed provider proxy client key in process arguments", adapterID)
 	}
 	if observed.samples == 0 {
 		t.Errorf("%s produced no process argument sample during providers/set", adapterID)
 	}
 	t.Cleanup(func() {
-		files, persisted := countAdapterFiles(t, roots, fixture.canary, adapterID+" providers/set credential")
+		files, persisted := countAdapterFiles(t, roots, fixture.clientKey, adapterID+" provider proxy client key")
 		for _, log := range logs {
-			if strings.Contains(log.String(), fixture.canary) {
-				t.Errorf("%s exposed providers/set header in output", adapterID)
+			if strings.Contains(log.String(), fixture.clientKey) {
+				t.Errorf("%s exposed provider proxy client key in output", adapterID)
 			}
 		}
 		t.Logf(
@@ -384,7 +339,7 @@ func probeAdapterProvidersSet(
 			persisted,
 		)
 	})
-	return fixture.canary
+	return fixture.clientKey
 }
 
 func probeAdapterBearer(
@@ -394,7 +349,7 @@ func probeAdapterBearer(
 	roots []string,
 	providerCanary string,
 	logs ...*adapterTrace,
-) {
+) string {
 	t.Helper()
 	server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: toolmeta.HostedServerName, Version: "1"}, nil)
 	probe := &adapterCanaryEndpoint{Handler: sdkmcp.NewStreamableHTTPHandler(
@@ -433,12 +388,18 @@ func probeAdapterBearer(
 		observed = observeAdapterArgv(ctx, process.PID, done, token, providerCanary)
 	})
 	started := time.Now()
-	_, err = process.sendControlRequest[wireSessionSetupResponse](
+	resp, err := process.sendControlRequest[wireSessionSetupResponse](
 		ctx, acpsdk.AgentMethodSessionNew,
 		wireNewSessionRequest{Cwd: process.Cwd, McpServers: process.sessionMCPServers()},
 	)
 	elapsed := time.Since(started)
+	var sessionID string
 	if err == nil {
+		sessionID = string(resp.SessionID)
+		if resp.SessionID != "" {
+			process.SessionID = sessionID
+			process.bindSessionRoute(resp.SessionID)
+		}
 		select {
 		case <-listed:
 		case <-ctx.Done():
@@ -488,6 +449,7 @@ func probeAdapterBearer(
 			t.Error("the adapter did not discover the hosted canary tool")
 		}
 	})
+	return sessionID
 }
 
 type adapterArgvObservations struct {

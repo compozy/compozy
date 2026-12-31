@@ -1554,6 +1554,7 @@ func TestProviderProxyPromptAndPrivateHTTPWarning(t *testing.T) {
 				cmd := &cobra.Command{}
 				cmd.SetErr(&stderr)
 				body, err := providerProxyRequestBody(
+					t.Context(),
 					cmd,
 					providerProxyConnectAction,
 					[]string{tc.address},

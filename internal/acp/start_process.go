@@ -140,8 +140,8 @@ func applyPreparedRouteLaunch(process *AgentProcess, route preparedRouteLaunch) 
 	if len(route.secrets) > 0 {
 		process.setProviderRouteSecrets(route.secrets)
 	}
-	if route.release != nil {
-		process.setProviderRouteRelease(route.release)
+	if route.release != nil && !process.setProviderRouteRelease(route.release) {
+		return
 	}
 	if route.active {
 		process.setProviderRouteIdentity(route.identity)
@@ -436,6 +436,9 @@ func launchEnv(ctx context.Context, opts StartOpts) []string {
 	env := slices.Clone(opts.Env)
 	if opts.ForwardTraceParent {
 		env = providerenv.ApplyTraceParent(env, telemetry.TraceParent(ctx))
+	}
+	if usesLocalProviderBridge(opts.ProviderRouteValue()) {
+		env = applyLoopbackNoProxy(env)
 	}
 	return env
 }
