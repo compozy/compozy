@@ -29,7 +29,10 @@ func quotaWaitReopenPermitFromContext(ctx context.Context) *quotaGatePermit {
 	if ctx == nil {
 		return nil
 	}
-	permit, _ := ctx.Value(quotaWaitReopenPermitContextKey{}).(*quotaGatePermit)
+	permit, ok := ctx.Value(quotaWaitReopenPermitContextKey{}).(*quotaGatePermit)
+	if !ok {
+		return nil
+	}
 	return permit
 }
 
@@ -43,12 +46,8 @@ func (m *Manager) quotaGatePermitMatches(sessionID string, expected *quotaGatePe
 	return !g.closed && g.permits[sessionID] == expected
 }
 
-// reopenStoppedQuotaWaitSession reopens a stopped session when the release gate grants a permit.
+// reopenStoppedQuotaWaitSessionWithPermit reopens a stopped session when the release gate grants a permit.
 // Quota wait reopens do not consume the restart attempt limit.
-func (m *Manager) reopenStoppedQuotaWaitSession(ctx context.Context, sessionID string) bool {
-	return m.reopenStoppedQuotaWaitSessionWithPermit(ctx, sessionID, nil)
-}
-
 func (m *Manager) reopenStoppedQuotaWaitSessionWithPermit(
 	ctx context.Context,
 	sessionID string,

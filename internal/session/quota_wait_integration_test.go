@@ -1203,14 +1203,16 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 			}
 
 			// 3. Reopen returns false on read error while preserving gate registration for a later pass.
-			if restarted.reopenStoppedQuotaWaitSession(ctx, worker.ID) {
-				t.Fatal("reopenStoppedQuotaWaitSession() = true on quota read error, want false")
+			if restarted.reopenStoppedQuotaWaitSessionWithPermit(ctx, worker.ID, nil) {
+				t.Fatal("reopenStoppedQuotaWaitSessionWithPermit() = true on quota read error, want false")
 			}
 			restarted.quotaGate.mu.Lock()
 			_, stillRegistered := restarted.quotaGate.sessions[worker.ID]
 			restarted.quotaGate.mu.Unlock()
 			if !stillRegistered {
-				t.Fatal("reopenStoppedQuotaWaitSession() unregistered session after temporary store read error")
+				t.Fatal(
+					"reopenStoppedQuotaWaitSessionWithPermit() unregistered session after temporary store read error",
+				)
 			}
 
 			// Clearing the transient read error and firing ProviderPoolChanged reopens and completes the worker.

@@ -568,6 +568,8 @@ func TestCredentialCooldownsAndAgyQuota(t *testing.T) {
 		escapeFirst := func(secret string) string {
 			return fmt.Sprintf(`\u%04x%s`, secret[0], secret[1:])
 		}
+		// The JSON escapes must reach the server unchanged, so %q is not correct here.
+		quote := func(escaped string) string { return `"` + escaped + `"` }
 		escapedClient := escapeFirst(srv.ClientKey)
 		escapedManagement := escapeFirst(srv.ManagementKey)
 		cases := []struct {
@@ -584,13 +586,13 @@ func TestCredentialCooldownsAndAgyQuota(t *testing.T) {
 			},
 			{
 				name:        "escaped management key in nested object key",
-				body:        fmt.Sprintf(`{"outer":[{"%s":"ok"}]}`, escapedManagement),
+				body:        fmt.Sprintf(`{"outer":[{%s:"ok"}]}`, quote(escapedManagement)),
 				wantLeak:    true,
 				wantEscaped: true,
 			},
 			{
 				name:        "escaped client key after huge JSON number",
-				body:        fmt.Sprintf(`{"huge":1e999999,"plan_type":"%s"}`, escapedClient),
+				body:        fmt.Sprintf(`{"huge":1e999999,"plan_type":%s}`, quote(escapedClient)),
 				wantLeak:    true,
 				wantEscaped: true,
 			},

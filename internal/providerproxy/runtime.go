@@ -123,21 +123,9 @@ func (s *Service) applySavedConfig(cfg config.ProviderProxyConfig) {
 	s.mu.Lock()
 	before := s.status
 	wasEnabled := s.cfg.Enabled
-	connectionChanged := !cfg.Enabled ||
-		cfg.BaseURL != s.cfg.BaseURL ||
-		cfg.ClientKeyRef != s.cfg.ClientKeyRef ||
-		cfg.ManagementKeyRef != s.cfg.ManagementKeyRef
+	connectionChanged := !cfg.Enabled || s.publishedConnectionChangedLocked(cfg)
 	if connectionChanged {
-		s.client = nil
-		s.info = ServerInfo{}
-		s.failures = 0
-		s.verifyMissing = false
-		s.routeCheckedAt = time.Time{}
-		s.routeGen++
-		if !cfg.Enabled || cfg.BaseURL != s.cfg.BaseURL || cfg.ClientKeyRef != s.cfg.ClientKeyRef {
-			s.clientRouteGen++
-		}
-		clear(s.recheckState)
+		s.resetConnectionLocked(cfg)
 	}
 	s.cfg = cfg
 	var checkedAt *time.Time
@@ -173,6 +161,20 @@ func (s *Service) applySavedConfig(cfg config.ProviderProxyConfig) {
 		}
 	}
 	s.signal()
+}
+
+// resetConnectionLocked drops the state of the present connection. cfg is the configuration that replaces it.
+func (s *Service) resetConnectionLocked(cfg config.ProviderProxyConfig) {
+	s.client = nil
+	s.info = ServerInfo{}
+	s.failures = 0
+	s.verifyMissing = false
+	s.routeCheckedAt = time.Time{}
+	s.routeGen++
+	if !cfg.Enabled || cfg.BaseURL != s.cfg.BaseURL || cfg.ClientKeyRef != s.cfg.ClientKeyRef {
+		s.clientRouteGen++
+	}
+	clear(s.recheckState)
 }
 
 func (s *Service) publishedConnectionChangedLocked(cfg config.ProviderProxyConfig) bool {

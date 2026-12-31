@@ -7,19 +7,18 @@ import (
 	"time"
 )
 
-func (s *Service) markUsageAttempt(gen uint64, accountID string, returnAt *time.Time) bool {
+func (s *Service) markUsageAttempt(gen uint64, accountID string, returnAt *time.Time) {
 	now := s.now().UTC()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.routeGen != gen || !s.cfg.Enabled || s.client == nil {
-		return false
+		return
 	}
 	st := s.ensureRecheckStateLocked(accountID)
 	st.lastUsageCheckAt = now
 	if returnAt != nil && !returnAt.After(now) {
 		st.checkedReturnAt = copyTime(returnAt)
 	}
-	return true
 }
 
 func (s *Service) markUsageAttemptForTarget(gen uint64, a Account, returnAt *time.Time) bool {
