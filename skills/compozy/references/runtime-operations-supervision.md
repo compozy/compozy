@@ -58,11 +58,35 @@ operator prompt; an automatic pause never authorizes replaying an external effec
 For a recoverable provider error, inspect the event's `provider_error`: `provider_auth_required`
 means follow `next_action`: native `login` then the daemon probe, `bind_secret` to update a bound
 credential, or `inspect` to check a no-auth provider configuration. `provider_rate_limited` means retry after the
-provider recovers. An auth error event appears only after the automatic sign-in wait (`references/runtime-operations-session-lifecycle.md`) ran out or is
+provider recovers. A session on the provider proxy can wait and continue by itself: see
+[Waiting For Quota](#waiting-for-quota). An auth error event appears only after the automatic sign-in wait (`references/runtime-operations-session-lifecycle.md`) ran out or is
 disabled (`session.auth_recovery.enabled=false`). The failed turn ends but the session remains usable;
 do not stop or recreate it solely for these codes. A turn failure never runs the agent `fallback_chain` and never carries
 `use_fallback`, which appears only on refusals before ACP acceptance. `occurrence_count` and first/last-seen timestamps are scoped to that provider
 process, and old events can omit this additive object. No retry-after seconds are implied.
+
+## Waiting For Quota
+
+Applies to a session whose provider uses the provider proxy. When every account of the pool is at its limit,
+the turn stops and the session waits with `waiting_on: "provider_quota"`, `badge: "waiting"` and
+`quota_wait` (`provider`, `since`, `until`, `attempt`). `until` is absent when no return time is known. A
+provider on its direct sign-in, a Loop, a Goal prompt and an automation run do not use this wait. They keep
+their own retry rules.
+
+- The session continues by itself when an account returns. Do not stop it, create it again or send
+  "continue". The oldest waiting session continues first.
+- If the turn did no work, CompozyOS sends the original prompt again. If the turn did work, CompozyOS sends a
+  prompt that asks the agent to check the present state and to continue without repeated steps.
+- After that prompt, check the files, commits and external effects before you repeat an action.
+- A new prompt replaces the wait when the turn already did work. If the turn did no work, the original prompt
+  runs first, and the new prompt follows.
+- After five refusals without progress, the automatic attempts stop, and the operator decides.
+- The wait survives a daemon restart. With `session.restart.auto_continue = false`, the session does not
+  continue by itself after a restart.
+- `provider_proxy.resume_sessions = false` shows the limit and does not continue the session.
+- The TTL of a spawned session stops during the wait.
+- `POST /api/workspaces/{workspace_id}/sessions/{session_id}/quota-wait/cancel` ends the wait. It has no CLI verb
+  and no native tool. A prompt that did not run gets a "not sent" marker.
 
 ## Silence supervision and scheduling pressure
 

@@ -1,3 +1,31 @@
+## Provider proxy, new Usage and waiting for quota (spec `provider-proxy`) — 2026-12-30
+
+- **Behavior.** One CLIProxyAPI connection routes the built-in `claude`, `codex` and `agy` through a server of the operator.
+  Second-account and `bound_secret` providers stay direct. `agy` with a custom command stays on it. `claude` and `codex` use the proxy also with one.
+  Agents get a loopback address and a temporary token of a local bridge. The client key does not enter an agent process.
+  A session whose pool is at its limit waits and continues by itself, oldest first. It stops the attempts after five refusals without progress.
+  Loops, Goals, automations and direct sign-ins keep their own retry rules.
+- **Native tools.** New `compozy__provider_proxy_status` (read-only, no address). `compozy__provider_usage_list` adds `pool` and `accounts` with hidden names.
+  It also hides e-mail addresses of direct sign-ins. `compozy__subagent_status` adds `waiting_for_quota` and `until`. No agent write.
+- **CLI, HTTP and UDS.** New `compozy provider proxy connect|status|check|recheck|on|off|disconnect` and six routes under `/api/provider-proxy`.
+  `compozy provider usage list` adds `--accounts` and `--show-accounts`. Usage reads add `account_names=masked|full`. All of these are experimental.
+  New `POST /api/workspaces/{workspace_id}/sessions/{session_id}/quota-wait/cancel` on both transports. It has no CLI verb and no native tool.
+- **Session contract.** `waiting_on` gets `provider_quota`, before `sessions` and `monitor`. The payload gets `quota_wait` and `runtime.provider_route`.
+  The TTL of a spawned session stops during the wait.
+- **Hooks and extensions.** No change to hooks, manifests, the Host API or the SDK surface.
+- **Config and state.** New `[provider_proxy]`, live, user scope only. Workspace and profile files that contain it are refused. Agents cannot change it.
+  Both keys are Vault entries. Migration `00286` adds the nullable `quota_wait_json` to `session_input_queue`. Account state stays in memory.
+- **Isolation.** The connection belongs to the installation, and all profiles share its accounts. Only the local operator writes or reads full account names.
+  Paired devices can read the state. Logs and metrics have no account name.
+- **Compatibility (SD-013).** The migration and the payload changes are additive. `used_percent` keeps its meaning on the API, the CLI and the tools.
+  Without a connection, routes and provider behavior stay the same. The old Usage view is deleted with no shim, because it is internal web code.
+- **Web and docs.** Settings › Providers gets the **Provider proxy** group. **Usage** has a new view for all operators, also without a proxy: remaining quota,
+  accounts by provider, reset windows, a pin and a new menu bar item. New `agents/provider-proxy.mdx`, and updated `provider-usage.mdx` and `providers.mdx`, in both locales.
+- **Skill.** `references/native-tools*.md`, `runtime-operations*.md` and `configuration.md` cover the state, the wait, and what an agent must not do.
+- **QA.** New [walk with the real server](../qa/scenarios/RT-provider-proxy.md), not verified, for the operator only. Updated [Usage](../qa/scenarios/APP-provider-usage-tray.md),
+  [surfaces](../qa/scenarios/ET-provider-usage-surfaces.md) and [provider errors](../qa/scenarios/RT-provider-error-handoff.md).
+- **Glossary.** [Provider proxy](glossary.md#provider-proxy), [Pool](glossary.md#pool) and [Waiting for quota](glossary.md#waiting-for-quota).
+
 ## Agent messages beside the conversation (spec `agent-messages`) — 2026-12-30
 
 - **Behavior.** A mark replaces consecutive agent messages in a session window. Its number opens the messages drawer at the first message.

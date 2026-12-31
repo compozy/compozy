@@ -1,13 +1,16 @@
 ---
 title: Provider usage
-description: See how much of each provider subscription you have used and when it resets, from the topbar, the Usage app, the CLI, and native tools.
+description: See how much quota each provider account has left and when it resets, from the menu bar, the Usage app, the CLI, and native tools.
 ---
 
-**Provider usage** shows how much of each subscription you have used and when each limit resets,
-without leaving CompozyOS. Claude Code has a 5-hour session limit and weekly limits, Codex has
-session and weekly windows plus credits, and API-key providers have balances and spending caps. The
-daemon collects these numbers for the active profile, keeps them fresh in the background, and shows
-them in the topbar, in a **Usage** app, in the CLI, and to agents through native tools.
+**Usage** shows how much quota each provider account has left and when each limit resets. Claude Code
+has a 5-hour limit and weekly limits. Codex has 5-hour and weekly windows, and credits. API-key
+providers have balances and spending caps. The daemon collects these numbers for the active profile,
+keeps them fresh in the background, and shows them in the menu bar, in the **Usage** app, in the CLI,
+and to agents through native tools.
+
+The web shows the **remaining** quota. The CLI, the API, and the native tools report the **used**
+percentage. An account that shows `12%` in the app shows `88%` in the CLI.
 
 <OperatorNote>
   Provider usage is **experimental**. The CLI output, HTTP/UDS routes, native tools, and
@@ -15,9 +18,9 @@ them in the topbar, in a **Usage** app, in the CLI, and to agents through native
   CLI prints `Experimental: provider usage output may change.` under every table.
 </OperatorNote>
 
-By the end of this page you will have read your usage in the topbar, opened the details, refreshed
-them, allowed Claude to be read on macOS, read the same numbers from the terminal, and changed what
-CompozyOS collects.
+By the end of this page you will have read your quota in the menu bar, compared your accounts, seen
+when each limit resets, allowed Claude to be read on macOS, read the same numbers from the terminal,
+and changed what CompozyOS collects.
 
 ## Before you start
 
@@ -30,93 +33,99 @@ CompozyOS collects.
 CompozyOS only reads the login each provider already keeps. It never signs you in, never opens a
 browser, and never asks for a password while you browse the usage views.
 
-## Step 1: Find the usage meter in the topbar
+If you use several accounts for one provider through a CLIProxyAPI server, connect it first. See
+[Provider proxy](/docs/agents/provider-proxy).
 
-Look at the right side of the topbar, between **All desktops** and the notification bell. The
-**Provider usage** control is a small meter. It shows your most used limit across all providers.
+## Step 1: Find Usage in the menu bar
 
-Hover it. The tooltip names that limit:
+Look at the right side of the menu bar, between **All desktops** and the notification bell. The
+**Usage** item shows one number:
+
+| What the item shows           | When                                                                                          |
+| ----------------------------- | --------------------------------------------------------------------------------------------- |
+| A provider mark and `12%`     | You did not pin an account. This is the lowest remaining limit of all your providers.         |
+| The mark and quota you pinned | You pinned an account. This is its weekly limit, or its lowest limit if it has no weekly one. |
+| `6/11`                        | A provider proxy is connected. This is the number of accounts that are available now.         |
+| No number                     | No provider has reported a percentage yet.                                                    |
+
+A warning mark appears when the limit on show has 10% or less left. With a proxy, it appears when the
+proxy does not answer or when a provider has no available account.
+
+Hover the item to see the lowest limit of each provider, or the available accounts with a proxy.
+
+The item appears when the active profile has at least one provider to show. It is absent when provider
+usage is turned off.
+
+## Step 2: Read your accounts
+
+Click the item. The **Usage** panel opens. To keep it open beside your work, click **Open Usage**. The
+**Usage** window has the same content.
 
 ```text
-Codex · Weekly 72% used · resets in 2d 4h
+Usage
+All 3   Claude Code 2   Codex 1
+Remaining · resets in               Weekly | 5 hours
+─────────────────────────────────────────────────────
+Claude Code                          2 of 2 available
+  ana@example.com     Max 20x             63% · 6d 0h
+  bo@example.com      Max 20x             12% · 2h 10m
+Codex                                1 of 1 available
+  ana@example.com     Pro                 28% · 2d 4h
+2 providers without usage data
+─────────────────────────────────────────────────────
+Updated 14:02
 ```
 
-The meter's color follows how close you are:
+- **Weekly** and **5 hours** select the limit that the rows compare.
+- The tabs filter the list by provider. **Search accounts** finds one account by its name.
+- The color of a number shows what is left: green above 35%, amber from 11% to 35%, and red at 10% or
+  less.
+- When a different limit of the same account is lower, the row names it, for example `Fable 5 at 12%`.
+- An account that cannot give numbers shows the reason and, when you can act, a button in the same row.
+  See [statuses](#statuses-and-what-to-do).
+- Providers that CompozyOS cannot read stay in one closed group at the end, for example
+  `2 providers without usage data`.
 
-| Meter               | Meaning                                                     |
-| ------------------- | ----------------------------------------------------------- |
-| Neutral             | Below 80% used.                                             |
-| Warning             | 80% to 99% used.                                            |
-| Danger              | 100% or more. The tooltip says `limit reached`.             |
-| Plain glyph         | No provider has reported a percentage yet.                  |
-| Dimmed, with a ring | The numbers are old. The tooltip says when they were taken. |
+Click a row to open its details: every limit with its reset time, balances and spending caps, the
+account, the plan, the source of the numbers, and the **Last reading**. Only one row is open at a time.
 
-The control appears once the active profile has at least one provider to show. It is absent when
-provider usage is turned off.
+With a provider proxy, each provider shows the accounts of its pool. An account at its limit shows when
+it returns, for example `Back in 2h 10m`. When no account is available, the provider shows
+`None available · first returns in 41m`.
 
-## Step 2: Open the popover
+## Step 3: See when limits reset
 
-Click the meter, or focus it and press Enter. A **Provider usage** popover opens:
+Click **Show reset windows**. Each account gets a line with its current window, colored by the quota
+left, and the next window. A vertical line marks the present time. **Weekly** and **5 hours** change the
+period, and the arrows move to the previous or the next one. A wide **Usage** window shows the accounts
+and the reset windows at the same time.
 
-```text
-Provider usage                         Updated 1 min ago   ⟳
-─────────────────────────────────────────────────────────────
-› Claude Code    Max 20x                          88% used
-› Codex          Pro                              72% used
-› Cursor Agent                                 • Signed out
-› 6 providers without usage data
-─────────────────────────────────────────────────────────────
-Open Usage                                           Settings
-```
+To compare accounts by time in the list, open **Usage options** and select **Sort by next reset**.
 
-Every row starts collapsed to one line: the provider, its plan, and how much of its most used limit
-you have used. A row without numbers says why in a word or two instead, such as `Signed out`.
-Providers you have not set up read `Signed out`; [Step 7](#step-7-choose-what-compozyos-collects)
-shows how to hide the ones you do not use. Providers CompozyOS cannot read usage for are folded into
-one closed group at the end, such as `6 providers without usage data`. Open it to see each name and
-its reason.
+## Step 4: Set up the view
 
-Click a row to expand it. The detail starts with the full status message and its button, when the
-row has one, then lists every limit with its own bar and reset time, then
-balances and spending caps in their own units (`120 credits`, `$12.40`), the account, where the
-numbers came from (for example `Claude Code OAuth`), and when they were measured.
+- **Pin to menu bar**, in the details of a row, keeps that account in the menu bar. **Unpin** returns
+  to the default number.
+- **Hide account names**, in **Usage options**, shows `Claude Code 1` in place of the login. Use it
+  before you share your screen.
+- **Refresh** asks every provider again. The daemon also refreshes in the background every five minutes.
+  When you open the panel, it refreshes rows older than one minute. A provider that answered less than
+  30 seconds ago keeps its numbers.
+- In the **Usage** window, ⌘F opens the search and ⌘R refreshes. On Windows and Linux, use Ctrl+F and
+  Ctrl+R.
 
-Things to know about the popover:
-
-- Opening it asks the daemon to update rows older than one minute. Rows keep their numbers while
-  they update.
-- A limit without a known percentage shows `Usage unknown`, never an empty bar or `0%`.
-- A countdown appears only when the provider reports an exact reset time.
-- When there are more rows than fit, the list scrolls. Its scroll bar appears only while you hover
-  or scroll the list.
-- Press Esc to close. Focus returns to the meter.
-
-## Step 3: Refresh
-
-Click **⟳** in the popover header. The daemon asks every provider again and the rows fill in as
-results arrive. The daemon refreshes in the background every five minutes either way, so you only
-need this button after something changed, such as signing in to a provider.
-
-A provider measured less than 30 seconds ago keeps its current numbers. A row that cannot
-refresh says why when you expand it, and offers a button when you can fix it from here. See
-[statuses](#statuses-and-what-to-do).
-
-## Step 4: Open the Usage app
-
-Click **Open Usage** in the popover footer. The **Usage** window opens with every provider as a
-collapsed row and its own **⟳** button. Expand the rows you want to compare. Providers without usage data stay in the same closed group at the end. It reads the same numbers as the popover and updates live. Use it when you
-want all limits side by side, for example before starting a long run.
+These choices stay on this device for each profile. They do not change the numbers that agents and
+scripts read.
 
 ## Step 5: Allow Claude on macOS
 
 On macOS, Claude Code usually keeps its login in the macOS Keychain instead of a file. CompozyOS
 reads the Keychain only with your consent. The **Allow** button and the
 **Claude Keychain access** setting appear only when the daemon runs on macOS. Until you allow it, the
-Claude row reads `Needs access`. Expand it to see:
+Claude row shows this text and the button:
 
 ```text
-Claude Code                                    • Needs access
-  Needs Keychain access                               [Allow]
+Claude Code     Needs access to its login in Keychain   [Allow]
 ```
 
 1. Click **Allow**. CompozyOS saves your consent (the **Claude Keychain access** switch in Settings)
@@ -127,8 +136,8 @@ Claude Code                                    • Needs access
 3. Click **Allow** to approve this read only, or **Always Allow** so later reads do not ask again.
    **Always Allow** lets any program on your Mac that runs `security` read that item without asking.
    Choose **Allow** to grant access only for this request.
-4. The Claude row fills in with Session, Weekly, and per-model weekly limits, plus Extra usage when
-   your plan has it.
+4. The Claude row shows its remaining quota. Its details list the 5-hour, weekly, and per-model weekly
+   limits, and the extra usage when your plan has it.
 
 What happens next:
 
@@ -137,16 +146,16 @@ What happens next:
   they can reload it through `security` after checking that the unlocked Keychain item already
   trusts that tool, includes its `apple-tool:` partition, and does not require confirmation.
   Claude Code token refreshes preserve this access, so they do not normally require another approval.
-- If those checks fail, the row reads `Keychain access denied` with **Try again**. Click it on the
+- If those checks fail, the row shows `Keychain access denied` and **Try again**. Click it on the
   host Mac to request authorization. Background refreshes do not attempt a secret read in that state.
 - If the item changes between the check and the read, macOS could briefly show a prompt. The daemon
   stops a background read after 1.5 seconds and reports that authorization may have been required,
   with **Refresh** for local recovery. This bounds the race; macOS does not offer this command a
   flag that absolutely forbids a prompt.
-- Explicit **Refresh** uses `security` directly and may request authorization. If you click **Deny**,
-  the row reads `Keychain access denied` with **Try again**.
-- If Claude Code has no login in the Keychain or a usable credential file, the row reads
-  `Signed out · Sign in with Claude to read usage`. Run `claude`, sign in, then refresh.
+- **Refresh** uses `security` directly and may request authorization. If you click **Deny**, the row
+  shows `Keychain access denied` and **Try again**.
+- If Claude Code has no login in the Keychain and no usable credential file, the row shows
+  `Signed out. Sign in with Claude to read usage`. Run `claude`, sign in, then refresh.
 - If you sign in to Claude Code with another account, or sign out, CompozyOS drops the old login and
   its numbers.
 - To withdraw consent, turn off **Claude Keychain access** in Settings → Provider usage. CompozyOS
@@ -159,7 +168,7 @@ silent way it does without a file. With access off, the row asks for Keychain ac
 new login. Linux and Windows read the file only. CompozyOS never rewrites either credential store.
 
 If you reach CompozyOS from another device through the
-[hosted route](/docs/computers/remote-host), the row says
+[hosted route](/docs/computers/remote-host), the row shows
 `Approve on the host Mac: open CompozyOS there and refresh`: only someone at the Mac that runs the
 daemon can approve a Keychain read.
 
@@ -180,7 +189,22 @@ Experimental: provider usage output may change.
 ```
 
 `TIGHTEST WINDOW` is the limit with the highest percentage used. `UPDATED` is how long ago the
-numbers were measured.
+numbers were measured. `USED` is the used percentage. The app shows the remaining one.
+
+With a [provider proxy](/docs/agents/provider-proxy), a provider has one row for its pool:
+`TIGHTEST WINDOW` shows how many accounts are available, and `USED` is the share of accounts that are not
+available. Add `--accounts` to see each account:
+
+```bash
+$ compozy provider usage list --accounts
+PROVIDER     ACCOUNT        PLAN     STATE      TIGHTEST LIMIT  USED  RESETS IN
+Claude Code  an***@***.com  max_20x  available  Weekly          37%   6d 0h
+Claude Code  bo***@***.com  max_20x  waiting    Weekly          100%  2h 10m
+
+Names are hidden. Use --show-accounts to show them.
+```
+
+This table contains only accounts of the proxy.
 
 `compozy provider usage refresh` asks the providers again, waits up to 15 seconds, and prints the
 same table. Pass a provider ID to refresh and print only that provider. When a Claude or
@@ -200,13 +224,14 @@ Claude Keychain item once consent is on, and macOS may show its prompt.
 
 Useful flags and forms:
 
-| Command                                       | What it does                                                                                  |
-| --------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `compozy provider usage list codex`           | Shows one provider.                                                                           |
-| `compozy provider usage list -o json`         | Prints the full JSON envelope: every window, balance, spending cap, status, and error.        |
-| `compozy provider usage refresh --wait 0s`    | Starts the refresh and returns at once. Rows still collecting read `refreshing`.              |
-| `compozy provider usage refresh --max-age 2m` | Skips providers measured in the last two minutes (the minimum is always 30 seconds).          |
-| `compozy provider usage list --profile work`  | Reads another [profile](/docs/profiles). Each profile has its own logins and its own numbers. |
+| Command                                                  | What it does                                                                                  |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `compozy provider usage list codex`                      | Shows one provider.                                                                           |
+| `compozy provider usage list -o json`                    | Prints the full JSON envelope: every window, balance, spending cap, status, and error.        |
+| `compozy provider usage list --accounts --show-accounts` | Shows each account of the proxy with its full name.                                           |
+| `compozy provider usage refresh --wait 0s`               | Starts the refresh and returns at once. Rows still collecting read `refreshing`.              |
+| `compozy provider usage refresh --max-age 2m`            | Skips providers measured in the last two minutes (the minimum is always 30 seconds).          |
+| `compozy provider usage list --profile work`             | Reads another [profile](/docs/profiles). Each profile has its own logins and its own numbers. |
 
 `--wait` accepts `0s` to `30s`. Both commands exit `0` even when some providers end in an error
 status; they exit `1` for a bad request:
@@ -222,12 +247,13 @@ Full flag reference: [`compozy provider usage`](/docs/cli/provider/usage).
 
 ## Step 7: Choose what CompozyOS collects
 
-Open **Settings → Provider usage**, or click **Settings** in the popover footer:
+Open **Settings → Provider usage**. Without a provider proxy, you can also open it from
+**Usage options → Usage settings**:
 
-- **Show provider usage** turns the whole feature on or off. Off removes the topbar meter and stops
+- **Show provider usage** turns the whole feature on or off. Off removes the menu bar item and stops
   every usage request to providers.
 - **Refresh in the background** sets how often the daemon refreshes: every 1, 2, 5 (default), 10,
-  15, or 30 minutes, or every hour. Opening the popover or pressing **⟳** still refreshes right away.
+  15, or 30 minutes, or every hour. **Refresh** still asks the providers right away.
 - **Providers** has one switch per configured provider that CompozyOS can read. Off stops collecting
   that provider, and it disappears from the usage views.
 - **Claude Keychain access** (macOS only) is the consent from [Step 5](#step-5-allow-claude-on-macos).
@@ -246,8 +272,8 @@ Changes apply live. You do not need to restart the daemon.
 
 ## Supported providers
 
-CompozyOS reads usage for these providers. Every other provider appears with
-`Usage not available for this provider`.
+CompozyOS reads usage for these providers. Every other provider appears in the closed group at the end
+with `Usage not available for this provider`.
 
 | Provider ID         | What you see                                          | What CompozyOS reads                                                                                                                              |
 | ------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -286,9 +312,9 @@ The collector skips databases with active automations or pending automation prom
 
 ### Antigravity credential access
 
-Install the Antigravity CLI (`agy`) on the daemon host and sign in. The row reads `Needs access`
-until you click **Allow** or enable **Antigravity credential access** under
-Settings → Provider usage → Privacy. From the terminal:
+Install the Antigravity CLI (`agy`) on the daemon host and sign in. The row shows
+**Allow** until you click it or turn on **Antigravity credential access** in Settings → Provider usage →
+Privacy. From the terminal:
 
 ```bash
 compozy config set provider_usage.providers.agy.keychain_access true
@@ -306,18 +332,18 @@ shows your plan and the Session (5-hour) and Weekly quotas for each model group 
 - An unavailable credential store reports `provider_unavailable`. Check the store on the daemon host.
 
 - CompozyOS never renews the Antigravity login. When its access token expires and the CLI is not
-  running, the row reads `Signed out · Run agy to refresh your login`; any `agy` run renews it.
+  running, the row shows `Signed out.` with the instruction to run `agy`. Any `agy` run renews it.
 - If the login is missing, run `compozy provider auth login agy`.
 - If the CLI is missing, install it on the daemon host, then refresh usage.
-- Custom providers that use `runtime_provider = "agy"` show `Usage not available`.
+- Custom providers that use `runtime_provider = "agy"` show `Usage not available for this provider`.
 - To withdraw consent, disable **Antigravity credential access**.
 
 ### Codex: file credential store
 
 Codex can keep its login in a file (`~/.codex/auth.json`) or in the system keyring. CompozyOS reads
 Codex usage only from the file store, so that it never triggers a keyring prompt. When
-`$CODEX_HOME/config.toml` sets `cli_auth_credentials_store = "keyring"` or `"auto"`, the Codex row
-reads:
+`$CODEX_HOME/config.toml` sets `cli_auth_credentials_store = "keyring"` or `"auto"`, Codex moves to the
+closed group at the end with this reason:
 
 ```text
 Codex keeps its login in the system keyring; usage needs cli_auth_credentials_store = "file"
@@ -330,20 +356,31 @@ same numbers over HTTPS with the login in `auth.json`.
 
 ## Statuses and what to do
 
-Every provider row has one status. The CLI prints the status name. The collapsed row shows a short
-cue; expanding the row shows the full message and its button.
+Every provider has one status. The CLI prints the status name. In the app, the row itself shows the
+reason and its button.
 
-| Status          | Collapsed row                                       | Expanded row says                                                                           | What to do                                                                                   |
-| --------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `ok`            | `72% used`                                          | The numbers                                                                                 | Nothing.                                                                                     |
-| `refreshing`    | `Loading…`                                          | `Loading…`                                                                                  | Wait. This is the first collection after a daemon start.                                     |
-| `stale`         | The old percent, with a ring                        | `Stale · updated 25 min ago`, old numbers kept                                              | Click **Retry** or **Refresh**. The last refresh failed or the numbers are old.              |
-| `signed_out`    | `Signed out`                                        | `Signed out · Sign in with Claude to read usage`                                            | Sign in with the provider's own CLI, then refresh.                                           |
-| `needs_consent` | `Needs access`, `Access denied`, or `Login expired` | `Needs Keychain access`, `Keychain access denied`, or `Refresh to reload your Claude login` | Click **Allow**, **Try again**, or **Refresh**. See [Step 5](#step-5-allow-claude-on-macos). |
-| `rate_limited`  | `Rate limited`                                      | `Rate limited · retry in 4m`                                                                | Wait, or click **Retry** once.                                                               |
-| `error`         | `Couldn't load`                                     | `Couldn't load usage`                                                                       | Click **Retry**. The JSON `error.message` says what failed.                                  |
-| `unsupported`   | In the closed group at the end                      | `Usage not available for this provider`, or the reason                                      | Nothing, or follow the reason (for example the Codex credential store).                      |
-| `disabled`      | In the closed group at the end                      | `Turned off in settings`                                                                    | Turn the provider back on in Settings → Provider usage.                                      |
+| Status          | The row shows                                                                                               | What to do                                                                                   |
+| --------------- | ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `ok`            | The remaining quota, for example `28%`                                                                      | Nothing.                                                                                     |
+| `refreshing`    | `Loading…`                                                                                                  | Wait. This is the first collection after a daemon start.                                     |
+| `stale`         | The last numbers, with `Last reading failed`                                                                | Click **Refresh**. The last refresh failed or the numbers are old.                           |
+| `signed_out`    | `Signed out.` and the instruction of the provider                                                           | Sign in with the provider's own CLI, then refresh.                                           |
+| `needs_consent` | `Needs access to its login in Keychain`, `Keychain access denied`, or `Refresh to reload your Claude login` | Click **Allow**, **Try again**, or **Refresh**. See [Step 5](#step-5-allow-claude-on-macos). |
+| `rate_limited`  | `The provider limits these readings. Next one in 4m`                                                        | Wait. This limits only the readings. Your quota does not change.                             |
+| `error`         | `Couldn't load usage`                                                                                       | Click **Try again**. The JSON `error.message` says what failed.                              |
+| `unsupported`   | In the closed group: `Usage not available for this provider`, or the reason                                 | Nothing, or follow the reason (for example the Codex credential store).                      |
+| `disabled`      | In the closed group: `Turned off in settings`                                                               | Turn the provider on in Settings → Provider usage.                                           |
+
+An account of a provider proxy can also show one of these:
+
+| The row or panel shows       | What to do                                                                                                                    |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `Back in 2h 10m`             | Wait. The account is at its limit. `No return time` means that the proxy did not report the time.                             |
+| `Sign in again in the proxy` | Sign in to this account in CLIProxyAPI.                                                                                       |
+| `Off in the proxy`           | Nothing, or turn the account on in CLIProxyAPI. Sessions do not use it.                                                       |
+| `No account in the proxy`    | Add an account of this provider in CLIProxyAPI, or use the direct sign-in.                                                    |
+| `Accounts are not visible`   | Click **Add management key**. Sessions already use the proxy.                                                                 |
+| `The proxy does not answer`  | Start the proxy, then click **Check again**. New sessions of its providers cannot start. The numbers are the last known ones. |
 
 Numbers are kept when a refresh fails with the same login, marked stale with their original
 measurement time. They are dropped when the login changes, because they describe another account.
@@ -355,7 +392,7 @@ profile config files cannot set it.
 
 ```toml
 [provider_usage]
-enabled = true            # false removes the topbar meter and stops collection
+enabled = true            # false removes the menu bar item and stops collection
 refresh_interval = "5m"   # background cadence, 1m to 1h
 
 [provider_usage.providers.cursor]
@@ -368,24 +405,31 @@ keychain_access = false   # macOS only: allow reading Claude Code's Keychain log
 keychain_access = false   # allow reading the Antigravity CLI login from the system credential store
 ```
 
-| Key                                               | Default | Description                                                                             |
-| ------------------------------------------------- | ------- | --------------------------------------------------------------------------------------- |
-| `provider_usage.enabled`                          | `true`  | Master switch. `false` hides the meter, stops collection, and empties every usage read. |
-| `provider_usage.refresh_interval`                 | `"5m"`  | Background refresh cadence, from `1m` to `1h`.                                          |
-| `provider_usage.providers.<id>.enabled`           | `true`  | Per-provider opt-out. `<id>` is a canonical provider ID.                                |
-| `provider_usage.providers.claude.keychain_access` | `false` | Consent to read Claude Code's macOS Keychain login. Ignored on other systems.           |
-| `provider_usage.providers.agy.keychain_access`    | `false` | Consent to read the Antigravity CLI login on macOS, Linux, or Windows.                  |
+| Key                                               | Default | Description                                                                                     |
+| ------------------------------------------------- | ------- | ----------------------------------------------------------------------------------------------- |
+| `provider_usage.enabled`                          | `true`  | Master switch. `false` hides the menu bar item, stops collection, and empties every usage read. |
+| `provider_usage.refresh_interval`                 | `"5m"`  | Background refresh cadence, from `1m` to `1h`.                                                  |
+| `provider_usage.providers.<id>.enabled`           | `true`  | Per-provider opt-out. `<id>` is a canonical provider ID.                                        |
+| `provider_usage.providers.claude.keychain_access` | `false` | Consent to read Claude Code's macOS Keychain login. Ignored on other systems.                   |
+| `provider_usage.providers.agy.keychain_access`    | `false` | Consent to read the Antigravity CLI login on macOS, Linux, or Windows.                          |
 
 See [`[provider_usage]`](/docs/configuration/config-toml#provider_usage) for validation details.
 
 ## For agents and scripts
 
-Agents read the same numbers with two native tools, in toolset `compozy__provider_usage`:
+Agents read the same numbers with the native tools of toolset `compozy__provider_usage`:
 
-| Tool                              | Input (all optional)              | What it does                                                                                |
-| --------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------- |
-| `compozy__provider_usage_list`    | `provider_id`                     | Returns the cached envelope for the session's profile. Read-only, never contacts providers. |
-| `compozy__provider_usage_refresh` | `provider_ids`, `max_age_seconds` | Refreshes, waits up to 15 seconds, and returns the envelope.                                |
+| Tool                              | Input (all optional)              | What it does                                                                                          |
+| --------------------------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `compozy__provider_usage_list`    | `provider_id`                     | Returns the cached envelope for the session's profile. Read-only, never contacts providers.           |
+| `compozy__provider_usage_refresh` | `provider_ids`, `max_age_seconds` | Refreshes, waits up to 15 seconds, and returns the envelope.                                          |
+| `compozy__provider_proxy_status`  | none                              | Returns the state, routes, and pools of the [provider proxy](/docs/agents/provider-proxy). Read-only. |
+
+`used_percent` is always the used percentage. A provider that uses a provider proxy adds `pool`
+(`state`, `accounts_total`, `accounts_available`, `reopens_at`) and `accounts`, one entry for each account
+with its own `state`, `available_at`, and `windows`. Its only window has the ID `pool`, and its
+`used_percent` is the share of accounts that are not available. Agents see hidden account names, also for
+a direct sign-in.
 
 An agent always works on its own session's profile. Its refreshes run in the background: they
 reuse the cached login or perform the consented background checks described above, and respect provider rate limits. An agent also cannot
@@ -398,7 +442,7 @@ Scripts can use the same HTTP and UDS routes as the CLI:
 
 | Route                                        | Purpose                                                                                                                                                                            |
 | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/provider-usage?profile=<name>`     | The envelope for one profile, with the topbar signal in `tray`.                                                                                                                    |
+| `GET /api/provider-usage?profile=<name>`     | The envelope for one profile, with the menu bar signal in `tray`. `account_names=full` returns full names to the local operator only.                                              |
 | `GET /api/provider-usage/providers/{id}`     | One provider's row.                                                                                                                                                                |
 | `POST /api/provider-usage/refresh`           | Refresh all or some providers, with `wait_ms` (0–30000) and `max_age_seconds`.                                                                                                     |
 | `GET /api/provider-usage/stream`             | Server-Sent Events, or a WebSocket upgrade carrying the same frames: `ready` and `provider_usage_changed`, each with `revision` and `boot_id`. Re-read the envelope on each event. |
@@ -417,16 +461,18 @@ and response schemas: [Providers API](/docs/api/providers).
 
 | Symptom                                                         | Fix                                                                                                                     |
 | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| No meter in the topbar                                          | Check `compozy config get provider_usage.enabled` and that a supported provider is configured for this profile.         |
-| Claude row says `Signed out` right after **Allow**              | Claude Code has no login in the Keychain. Run `claude`, sign in, then refresh.                                          |
-| Claude row says `Signed out` on Linux or Windows                | Claude Code keeps a file login there. Run `claude`, sign in, then refresh.                                              |
+| No **Usage** item in the menu bar                               | Check `compozy config get provider_usage.enabled` and that a supported provider is configured for this profile.         |
+| Claude row shows `Signed out.` right after **Allow**            | Claude Code has no login in the Keychain. Run `claude`, sign in, then refresh.                                          |
+| Claude row shows `Signed out.` on Linux or Windows              | Claude Code keeps a file login there. Run `claude`, sign in, then refresh.                                              |
 | macOS prompt appears after each Claude token refresh            | Refresh once on the host Mac. CompozyOS reads through `security`, whose access survives the normal Claude Code rewrite. |
-| Codex row says the login is in the system keyring               | Switch Codex to the file store: see [Codex](#codex-file-credential-store).                                              |
+| The app and the CLI show different percentages                  | Expected. The app shows what is left, and the CLI shows what is used.                                                   |
+| Codex shows that its login is in the system keyring             | Switch Codex to the file store: see [Codex](#codex-file-credential-store).                                              |
 | Numbers differ between two profiles                             | Expected. Each profile has its own logins and keys.                                                                     |
 | `error: provider usage is turned off (provider_usage_disabled)` | Run `compozy config set provider_usage.enabled true`.                                                                   |
 
 ## Related pages
 
+- [Provider proxy](/docs/agents/provider-proxy): several accounts for each provider.
 - [Providers](/docs/agents/providers): provider IDs, logins, and API keys.
 - [Profiles](/docs/profiles): separate logins per operator profile.
 - [`compozy provider usage`](/docs/cli/provider/usage): CLI reference.
