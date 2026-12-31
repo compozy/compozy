@@ -213,6 +213,10 @@ func (m *Manager) buildReplayQuotaWaitInsert(
 			mentionsJSON = string(encoded)
 		}
 	}
+	turnID, err := m.newPromptTurnID()
+	if err != nil {
+		return store.SessionInputQueueInsert{}, err
+	}
 	r := snap.runtime
 	enqueuedAt := now
 	if !wait.WaitStartedAt.IsZero() {
@@ -222,6 +226,7 @@ func (m *Manager) buildReplayQuotaWaitInsert(
 		Priority:               snap.priority,
 		SessionID:              sessionID,
 		MessageID:              store.QuotaWaitMessageID(wait.SourceTurnID),
+		TurnID:                 turnID,
 		Mode:                   store.SessionInputQueueModeQueue,
 		Delivery:               store.SessionInputDeliveryAfterTurn,
 		Text:                   cmp.Or(snap.authoredText, snap.text),
@@ -254,12 +259,9 @@ func (m *Manager) attachSyntheticReplayPrompt(
 	if snap.synthetic == nil {
 		return nil
 	}
-	turnID, err := m.newPromptTurnID()
-	if err != nil {
-		return err
-	}
 	runID := strings.TrimSpace(snap.synthetic.TaskRunID)
 	if runID == "" {
+		var err error
 		if runID, err = m.newPromptRunID(); err != nil {
 			return err
 		}
@@ -269,7 +271,6 @@ func (m *Manager) attachSyntheticReplayPrompt(
 		return err
 	}
 	insert.OwnerKind = store.SessionInputOwnerSynthetic
-	insert.TurnID = turnID
 	insert.SyntheticPrompt = &store.SessionInputSyntheticPrompt{
 		Delivery: string(snap.delivery),
 		RunID:    runID,

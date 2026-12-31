@@ -5,13 +5,12 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"net/http"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
-)
 
-var safePlan = regexp.MustCompile(`^[a-zA-Z0-9_. -]{1,48}$`)
+	"github.com/compozy/compozy/internal/config"
+)
 
 type wireBlock struct {
 	Scope   string     `json:"scope"`
@@ -153,7 +152,7 @@ func (c *client) buildAccount(server string, f credential, seen map[string]bool)
 	if a.Plan == "" {
 		a.Plan = c.clean(f.IDToken.Plan, 48)
 	}
-	if !safePlan.MatchString(a.Plan) || a.Plan == a.upstreamID || a.Plan == idx {
+	if !config.IsSafeProviderProxyPlan(a.Plan) || a.Plan == a.upstreamID || a.Plan == idx {
 		a.Plan = ""
 	}
 	if a.Label == a.upstreamID || a.Label == idx {

@@ -100,8 +100,9 @@ their own retry rules.
 - After a daemon start, five failed attempts to open the session set `attempts_ended`. The daemon log has the cause.
   The attempts start again when the state of the pool changes or when a new prompt arrives.
 - If the agent process crashes while the daemon runs, the wait ends. A prompt that did not run gets a "not sent" marker.
-- If the daemon crashes while it starts a waiting prompt, that prompt gets a "not sent" marker, but the turn may have
-  run. Check the files, commits and external effects before you send it again.
+- If the daemon crashes while it starts a waiting prompt, the prompt returns to its wait when CompozyOS can prove that
+  the turn did not start. If not, it gets a "not sent" marker, but the turn may have run. Check the files, commits
+  and external effects before you send it again.
 - With `session.restart.auto_continue = false`, the session does not continue by itself after the daemon starts again.
   If the turn already did work, the wait ends. A prompt that did not run stays saved, and it runs before the next prompt.
 - `provider_proxy.resume_sessions = false` shows the limit and does not continue the session.
