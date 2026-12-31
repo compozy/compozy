@@ -209,27 +209,7 @@ func (m *Manager) quotaGateOnDispatched(sessionID, entryID string) {
 	g := &m.quotaGate
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if permit := g.permits[sessionID]; permit != nil {
-		permit.dispatched = true
-		permit.activeTurn = true
-		permit.firstOutput = false
-		permit.activeEntryID = strings.TrimSpace(entryID)
-		permit.expirySeq++
-		if permit.expiryTimer != nil {
-			permit.expiryTimer.Stop()
-			permit.expiryTimer = nil
-		}
-	}
-	if key, ok := g.sessions[sessionID]; ok {
-		delete(g.sessions, sessionID)
-		if pool := g.pools[key]; pool != nil {
-			delete(pool.entries, sessionID)
-			if len(pool.entries) == 0 && !pool.releasing {
-				m.cancelPoolTimerLocked(pool)
-				delete(g.pools, key)
-			}
-		}
-	}
+	m.consumePermitLocked(sessionID, entryID)
 }
 
 func (m *Manager) quotaGateSetContinuing(sessionID string, continuing *QuotaWaitInfo) {

@@ -58,6 +58,7 @@ func (m *Manager) reopenStoppedQuotaWaitSessionWithPermit(
 		return false
 	}
 	if permit != nil && !m.quotaGatePermitMatches(sessionID, permit) {
+		m.recheckQuotaGatePoolAfterRefusal(sessionID, nil)
 		return false
 	}
 	if _, live := m.Get(sessionID); live {
@@ -110,7 +111,8 @@ func (m *Manager) handleQuotaWaitResumeError(ctx context.Context, sessionID stri
 		errors.Is(err, ErrSessionNotFound):
 		m.unregisterQuotaGateSession(sessionID)
 	case errors.Is(err, errQuotaWaitReopenDeferred):
-		// Pool closed or permit revoked; keep the wait row and gate registration without adding a failure.
+		// Pool closed or permit revoked/expired; keep wait row and registration, then re-evaluate once outside g.mu.
+		m.recheckQuotaGatePoolAfterRefusal(sessionID, nil)
 	default:
 		m.handleQuotaReopenFailure(ctx, sessionID, sessionStartActionResume, err)
 	}
@@ -196,7 +198,36 @@ func (m *Manager) admitQueuedInputQuotaGate(
 	}
 	m.releaseQueuedInput(session, target, entry.id, entry.attemptCount)
 	m.releaseQueuedInputBatch(session, target, entry.batch)
+	m.recheckQuotaGatePoolAfterRefusal(target, entry)
 	return false
+}
+
+func (m *Manager) recheckQuotaGatePoolAfterRefusal(sessionID string, entry *queuedInput) {
+	g := &m.quotaGate
+	g.mu.Lock()
+	closed := g.closed
+	permit := g.permits[sessionID]
+	hasUnusedPermit := permit != nil && !permit.dispatched
+	key, registered := g.sessions[sessionID]
+	g.mu.Unlock()
+	if closed {
+		return
+	}
+	if hasUnusedPermit {
+		m.dispatchQuotaWaitSession(sessionID)
+		return
+	}
+	provider := ""
+	if registered {
+		provider = key.provider
+	}
+	if provider == "" && entry != nil && entry.quotaWait != nil {
+		provider = strings.TrimSpace(entry.quotaWait.Provider)
+	}
+	if provider == "" {
+		return
+	}
+	m.evaluateQuotaPools(provider, false)
 }
 
 func (m *Manager) consumeQuotaGateForQueuedInput(

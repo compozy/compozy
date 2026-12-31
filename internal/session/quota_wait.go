@@ -321,11 +321,7 @@ func (m *Manager) prepareQueuedQuotaWaitDispatch(
 	entry *queuedInput,
 	req *promptRequest,
 ) {
-	if entry == nil {
-		return
-	}
-	m.quotaGateOnDispatched(target, entry.id)
-	if entry.quotaWait == nil || req == nil {
+	if entry == nil || entry.quotaWait == nil || req == nil {
 		return
 	}
 	continuing := m.continuingQuotaWaitInfo(entry)

@@ -3816,6 +3816,7 @@ func TestQuotaWaitDispatchErrorHandling(t *testing.T) {
 					}
 					entry := queuedInputFromEntry(&claimed)
 					req := promptRequest{target: sess.ID, turnID: "turn-dispatch-2"}
+					h.manager.quotaGateOnDispatched(sess.ID, entry.id)
 					h.manager.prepareQueuedQuotaWaitDispatch(ctx, sess.ID, &entry, &req)
 
 					h.manager.handleQueuedInputDispatchError(sess, sess.ID, entry, req, tc.cause)
@@ -6461,6 +6462,180 @@ func TestQuotaWaitReopenAndPermitAdmissionFencing(t *testing.T) {
 			rows, err := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID)
 			if err != nil || len(rows) != 1 || rows[0].Status != store.SessionInputQueueStatusQueued {
 				t.Fatalf("pending waits after revoked-permit release = (%+v, %v), want 1 queued row", rows, err)
+			}
+		},
+	)
+
+	t.Run(
+		"Should re-evaluate open pool and run message once when permit expires between claim and admission",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			now := time.Date(2026, 12, 30, 15, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(now)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "", ProviderPoolState{Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true})
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, db := newQuotaTestHarness(t, clock, pools, router)
+			cleanupTestManager(t, h.manager)
+
+			sess, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "live-permit-expired-open-pool", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create() error = %v", err)
+			}
+			var promptCalls, steerResolvedCalls atomic.Int32
+			h.driver.promptHook = func(_ *fakeProcess, _ acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				promptCalls.Add(1)
+				ch := make(chan acp.AgentEvent, 1)
+				ch <- acp.AgentEvent{Type: acp.EventTypeDone, PromptStopReason: acp.PromptStopReasonEndTurn}
+				close(ch)
+				return ch, nil
+			}
+			if _, _, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID: "in-live-expired", SessionID: sess.ID,
+				MessageID: store.QuotaWaitMessageID("t-live-expired"),
+				TurnID:    "turn-live-expired",
+				Text:      "operator prompt after permit expiry",
+				Mode:      store.SessionInputQueueModeQueue, HumanIngress: true,
+				QuotaWait: &store.SessionInputQuotaWait{
+					Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: "t-live-expired",
+					UserTurnID: "t-live-expired", Provider: "claude", RouteID: "r1",
+					WaitStartedAt: now, RefusedAt: now, Attempt: 1,
+				},
+				Now: now,
+			}); err != nil {
+				t.Fatalf("EnqueueQuotaWaitInput() error = %v", err)
+			}
+
+			key := makeQuotaGateKey("r1", "claude", "")
+			h.manager.quotaGate.mu.Lock()
+			h.manager.registerQuotaGateWaitLocked(sess.ID, key, now, time.Time{}, false, false, "in-live-expired")
+			permit := h.manager.grantPermitLocked(
+				sess.ID, key, now, false, map[string]struct{}{"in-live-expired": {}}, true, false,
+			)
+			expirySeq := permit.expirySeq
+			h.manager.quotaGate.mu.Unlock()
+
+			// Expire the unused permit once between claim check and admission while the pool stays open.
+			h.manager.SetReplyWatchService(&quotaOnSteerResolvedSpy{
+				onSteerResolved: func(sessionID, _ string) {
+					if sessionID != sess.ID {
+						return
+					}
+					if steerResolvedCalls.Add(1) == 1 {
+						h.manager.expireUnusedQuotaPermit(sess.ID, permit, expirySeq)
+					}
+				},
+			})
+			defer h.manager.SetReplyWatchService(nil)
+
+			h.manager.tryStartNextQueuedInputPrompt(ctx, sess.ID, 0)
+			if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+				t.Fatalf("WaitForPromptDrains() error = %v", err)
+			}
+			if steerResolvedCalls.Load() < 2 {
+				t.Fatalf("steerResolvedCalls = %d, want >= 2 (refused first attempt + re-dispatched second)",
+					steerResolvedCalls.Load())
+			}
+			if promptCalls.Load() != 1 {
+				t.Fatalf("promptCalls = %d, want 1 after open-pool re-evaluation", promptCalls.Load())
+			}
+			rows, err := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID)
+			if err != nil || len(rows) != 0 {
+				t.Fatalf("pending waits after re-evaluated delivery = (%+v, %v), want 0", rows, err)
+			}
+		},
+	)
+
+	t.Run(
+		"Should re-evaluate open pool and run message once when permit expires during stopped-session reopen",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			now := time.Date(2026, 12, 30, 15, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(now)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "", ProviderPoolState{Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true})
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, db := newQuotaTestHarness(t, clock, pools, router)
+
+			sess, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "reopen-permit-expired-open-pool", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create() error = %v", err)
+			}
+			if _, _, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID: "in-reopen-expired", SessionID: sess.ID,
+				MessageID: store.QuotaWaitMessageID("t-reopen-expired"),
+				TurnID:    "turn-reopen-expired",
+				Text:      "reopen message after permit expiry",
+				Mode:      store.SessionInputQueueModeQueue, HumanIngress: true,
+				QuotaWait: &store.SessionInputQuotaWait{
+					Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: "t-reopen-expired",
+					UserTurnID: "t-reopen-expired", Provider: "claude", RouteID: "r1",
+					WaitStartedAt: now, RefusedAt: now, Attempt: 1,
+				},
+				Now: now,
+			}); err != nil {
+				t.Fatalf("EnqueueQuotaWaitInput() error = %v", err)
+			}
+			if err := h.manager.StopWithCause(ctx, sess.ID, CauseShutdown, "daemon shutdown"); err != nil {
+				t.Fatalf("StopWithCause() error = %v", err)
+			}
+			if err := h.manager.Shutdown(ctx); err != nil {
+				t.Fatalf("Shutdown() error = %v", err)
+			}
+
+			var promptCalls atomic.Int32
+			h.driver.promptHook = func(_ *fakeProcess, _ acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				promptCalls.Add(1)
+				ch := make(chan acp.AgentEvent, 1)
+				ch <- acp.AgentEvent{Type: acp.EventTypeDone, PromptStopReason: acp.PromptStopReasonEndTurn}
+				close(ch)
+				return ch, nil
+			}
+
+			restarted := newManagerWithHarness(t, h,
+				WithSessionCatalog(db),
+				WithSessionInputQueueStore(db),
+				WithNow(clock.Now),
+				WithProviderPools(pools),
+				WithProviderProxy(router),
+			)
+			cleanupTestManager(t, restarted)
+
+			key := makeQuotaGateKey("r1", "claude", "")
+			restarted.quotaGate.mu.Lock()
+			restarted.registerQuotaGateWaitLocked(sess.ID, key, now, time.Time{}, false, false, "in-reopen-expired")
+			stalePermit := restarted.grantPermitLocked(
+				sess.ID, key, now, false, map[string]struct{}{"in-reopen-expired": {}}, true, false,
+			)
+			staleSeq := stalePermit.expirySeq
+			restarted.quotaGate.mu.Unlock()
+
+			// Expire the reopen permit before the reopen attempt checks admission while the pool is open.
+			restarted.expireUnusedQuotaPermit(sess.ID, stalePermit, staleSeq)
+
+			if restarted.reopenStoppedQuotaWaitSessionWithPermit(ctx, sess.ID, stalePermit) {
+				t.Fatal("stale permit reopen must defer and re-evaluate pool rather than succeed directly")
+			}
+			if err := restarted.WaitForPromptDrains(ctx); err != nil {
+				t.Fatalf("WaitForPromptDrains() error = %v", err)
+			}
+			if promptCalls.Load() != 1 {
+				t.Fatalf("promptCalls = %d, want 1 after open-pool re-evaluation", promptCalls.Load())
+			}
+			if rows, err := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID); err != nil || len(rows) != 0 {
+				t.Fatalf("pending waits after reopen recovery = (%+v, %v), want 0", rows, err)
+			}
+			restarted.quotaGate.mu.Lock()
+			failures := restarted.quotaGate.reopenFailures[sess.ID]
+			restarted.quotaGate.mu.Unlock()
+			if failures != 0 {
+				t.Fatalf("reopenFailures = %d, want 0 when permit expired before reopen", failures)
 			}
 		},
 	)
