@@ -74,9 +74,9 @@ func newBoundTestProxyRouter(providerID, routeID string) *mutableTestProxyRouter
 
 func openSessionQuotaTestDB(t testing.TB) *globaldb.GlobalDB {
 	t.Helper()
-	db, err := globaldb.Open(testutil.Context(t), filepath.Join(t.TempDir(), "global.db"))
+	db, err := globaldb.OpenGlobalDB(testutil.Context(t), filepath.Join(t.TempDir(), "global.db"))
 	if err != nil {
-		t.Fatalf("globaldb.Open() error = %v", err)
+		t.Fatalf("globaldb.OpenGlobalDB() error = %v", err)
 	}
 	t.Cleanup(func() {
 		if closeErr := db.Close(context.Background()); closeErr != nil {
@@ -163,9 +163,12 @@ func TestQuotaRefusalDecisionTable(t *testing.T) {
 			t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
 
 			rateLimitEvent := acp.AgentEvent{
-				Type: acp.EventTypeError,
-				ProviderError: &acp.ProviderError{
-					Code: acp.ProviderErrorRateLimited, Message: "rate limited",
+				Type:  acp.EventTypeError,
+				Error: "rate limited",
+				ProviderError: &acp.ProviderErrorDiagnostic{
+					Code:     acp.ProviderErrorRateLimited,
+					Provider: "claude",
+					Guidance: "rate limited",
 				},
 			}
 
@@ -573,11 +576,10 @@ func TestBuildQuotaContinuePrompt(t *testing.T) {
 					SessionID:  sess.ID,
 					TurnID:     "turn-1",
 					ToolCallID: callID,
-					Tool:       fmt.Sprintf("tool_%d", i),
 					Title:      fmt.Sprintf("run step %d with sk-ant-secret1234567890", i),
 					Timestamp:  now.Add(time.Duration(i) * time.Second),
-				}
-				rawCall, marshalErr := json.Marshal(callEv)
+				}.WithTool(fmt.Sprintf("tool_%d", i), nil, false)
+				rawCall, marshalErr := transcript.MarshalAgentEvent(callEv)
 				if marshalErr != nil {
 					t.Fatal(marshalErr)
 				}
@@ -587,7 +589,7 @@ func TestBuildQuotaContinuePrompt(t *testing.T) {
 					TurnID:    "turn-1",
 					Type:      acp.EventTypeToolCall,
 					AgentName: "coder",
-					Content:   string(rawCall),
+					Content:   rawCall,
 					Timestamp: callEv.Timestamp,
 				}); err != nil {
 					t.Fatal(err)
@@ -601,7 +603,7 @@ func TestBuildQuotaContinuePrompt(t *testing.T) {
 						Text:       fmt.Sprintf("ok-%d", i),
 						Timestamp:  now.Add(time.Duration(i)*time.Second + 500*time.Millisecond),
 					}
-					rawRes, marshalErr := json.Marshal(resEv)
+					rawRes, marshalErr := transcript.MarshalAgentEvent(resEv)
 					if marshalErr != nil {
 						t.Fatal(marshalErr)
 					}
@@ -611,7 +613,7 @@ func TestBuildQuotaContinuePrompt(t *testing.T) {
 						TurnID:    "turn-1",
 						Type:      acp.EventTypeToolResult,
 						AgentName: "coder",
-						Content:   string(rawRes),
+						Content:   rawRes,
 						Timestamp: resEv.Timestamp,
 					}); err != nil {
 						t.Fatal(err)
@@ -937,23 +939,20 @@ func TestQuotaGateSchedulingAndPermits(t *testing.T) {
 			startRace := make(chan struct{})
 			var cancelWon, claimWon bool
 			var wg sync.WaitGroup
-			wg.Add(2)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				<-startRace
 				res, cErr := h.manager.CancelQuotaWait(testutil.Context(t), raceSess.ID)
 				if cErr == nil && res.CanceledCount == 1 {
 					cancelWon = true
 				}
-			}()
-			go func() {
-				defer wg.Done()
+			})
+			wg.Go(func() {
 				<-startRace
 				_, found, clErr := db.ClaimNextSessionInput(testutil.Context(t), raceSess.ID, now)
 				if clErr == nil && found {
 					claimWon = true
 				}
-			}()
+			})
 			close(startRace)
 			wg.Wait()
 			if cancelWon == claimWon {
@@ -1010,7 +1009,7 @@ func TestQuotaWorkSignalsBadgesIdleReleaseAndQuietTimer(t *testing.T) {
 			if col := BoardColumnFor(BadgeWaiting, ""); col != BoardWaiting {
 				t.Fatalf("BoardColumnFor(BadgeWaiting, empty) = %q, want %q", col, BoardWaiting)
 			}
-			if col := BoardColumnFor(BadgeWaiting, PullRequestStateOpen); col != BoardWaiting {
+			if col := BoardColumnFor(BadgeWaiting, PullRequestOpen); col != BoardWaiting {
 				t.Fatalf("BoardColumnFor(BadgeWaiting, open PR) = %q, want %q", col, BoardWaiting)
 			}
 			stoppedInfo := &Info{
@@ -1055,7 +1054,7 @@ func TestQuotaWorkSignalsBadgesIdleReleaseAndQuietTimer(t *testing.T) {
 			}
 
 			state := &SupervisionState{WorkSignals: []WorkSignal{quotaSignal}}
-			if runtimeWorkPending(state) {
+			if runtimeWorkPending(state.WorkSignals, false) {
 				t.Fatal("runtimeWorkPending() = true during provider_quota wait, want false so idle release can run")
 			}
 
@@ -1111,8 +1110,15 @@ func TestQuotaWaitRowConstructionAndReplayOrder(t *testing.T) {
 				authoredMessage:        "authored @file",
 				humanIngress:           true,
 				browserAnnotationsJSON: `[{"id":"ann-1"}]`,
-				mentions:               []mention.Mention{{Raw: "@file", Kind: mention.KindFile, Path: "a.go"}},
-				skillInvocations:       []commandpkg.Invocation{{Name: "test-skill", Raw: "/test-skill"}},
+				mentions: []mention.Mention{
+					{Kind: mention.KindFile, Token: "@file", Target: "a.go", Label: "a.go"},
+				},
+				skillInvocations: []commandpkg.Invocation{
+					{
+						Ref:   commandpkg.SkillRef{CommandID: "test-skill", Name: "test-skill"},
+						Token: "/test-skill",
+					},
+				},
 				attachments: []AttachmentMeta{
 					{ID: "att-1", Name: "shot.png", MIMEType: "image/png", Bytes: 12},
 				},
@@ -1296,7 +1302,9 @@ func TestQuotaWaitAttemptsProgressAndCompletion(t *testing.T) {
 					}
 				}
 				prevWait = latest.Clone()
-				_, _ = h.manager.inputQueue.CancelQuotaWaits(testutil.Context(t), sess.ID, "")
+				if _, err := h.manager.inputQueue.CancelQuotaWaits(testutil.Context(t), sess.ID, ""); err != nil {
+					t.Fatal(err)
+				}
 			}
 
 			// 5th consecutive refusal without progress stops automatic attempts, keeps replay row with state=attempts_ended,
@@ -1347,7 +1355,9 @@ func TestQuotaWaitAttemptsProgressAndCompletion(t *testing.T) {
 			}
 
 			// 5th refusal in continue mode removes the continue row so QuotaWaitForSession clears.
-			_, _ = h.manager.inputQueue.CancelQuotaWaits(testutil.Context(t), sess.ID, "")
+			if _, err := h.manager.inputQueue.CancelQuotaWaits(testutil.Context(t), sess.ID, ""); err != nil {
+				t.Fatal(err)
+			}
 			ts5Cont := newPromptTurnDispatchState(sess, "turn-a-5-cont", TurnSourceUser, "work")
 			ts5Cont.quotaWait = prevWait
 			ts5Cont.recovery = &promptRecoveryState{workObserved: true}
@@ -1476,5 +1486,3 @@ func TestSubagentQuotaWaitBehavior(t *testing.T) {
 		},
 	)
 }
-
-var _ = transcript.MarkerProviderQuotaWait
