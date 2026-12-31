@@ -9,7 +9,6 @@ import {
   sessionListMessageRows,
   sessionListTargetRows,
   sessionSearchFilterProblem,
-  sessionSearchOnShelf,
   type SessionListRowNames,
   type SessionListSearchRow,
 } from "../lib/session-list-messages";
@@ -168,14 +167,11 @@ export function useSessionListMessages(
   const agents = useSessionListAgentOptions();
   const { text: settledText, scoped, listed, local, remote } = listSearch(view, multi);
   const searchable = canSearchSessions(settledText);
-  const search = sessionSearchOnShelf(
-    useSessionSearch({
-      text: searchable ? settledText : "",
-      local,
-      remote: remote.size > 0 ? computer => remote.get(computer.id) ?? null : null,
-    }),
-    view.shelf
-  );
+  const search = useSessionSearch({
+    text: searchable ? settledText : "",
+    local,
+    remote: remote.size > 0 ? computer => remote.get(computer.id) ?? null : null,
+  });
   // The groups of the list read a filter word as plain text, so then the answer alone decides.
   const shown = useSessionListShownRowKeys(
     search.messages.length > 0 && search.query.filters.length === 0

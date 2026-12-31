@@ -209,6 +209,7 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
     aggregate,
     enabled,
     labelSourcesOverride: options.labelSourcesOverride,
+    shelf,
   });
   const read = resolveSessionListReadParams({
     axes,

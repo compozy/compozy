@@ -1311,13 +1311,19 @@ describe("useSessionListView", () => {
     expect(result.current.groupFilters.archive).toBeUndefined();
     expect(result.current.messageScopes).toHaveLength(1);
 
-    // IT-013: the Pinned and Always-on shelves search messages as Archived does, in their own
-    // population.
+    // IT-013: the search route takes no pin filter, so the Pinned shelf searches titles alone,
+    // through its own `pinned=only` read; the Always-on shelf searches messages in its population.
     act(() => result.current.setShelf("pinned"));
     await waitFor(() => expect(result.current.shelf).toBe("pinned"));
-    expect(result.current.groupFilters.q).toBe("gateway timeout");
-    expect(result.current.messageScopes).toHaveLength(1);
-    expect(result.current.messageScopes?.[0]).toMatchObject({ pinned: "only" });
+    expect(result.current.groupFilters).toMatchObject({ q: "gateway timeout", pinned: "only" });
+    expect(result.current.messageScopes).toBeUndefined();
+    await waitFor(() =>
+      expect(
+        vi
+          .mocked(fetchSessionCatalogPage)
+          .mock.calls.some(([query]) => query?.pinned === "only" && query.q === "gateway timeout")
+      ).toBe(true)
+    );
     act(() => result.current.setShelf("always_on"));
     await waitFor(() => expect(result.current.shelf).toBe("always_on"));
     expect(result.current.messageScopes?.[0]).toMatchObject({

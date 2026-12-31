@@ -7,7 +7,7 @@
 //      archived catalog reads for that owner and preserve exact archived IDs without rebinding.
 // Owning layer: hooks (systems/session/hooks)
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -303,6 +303,40 @@ describe("List archive-catalog activation across real consumers", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  // Operator decision Q3a: the daemon refuses `pinned=only` with a label sort, so the Pinned shelf
+  // reads in the window's sort; a change made there keeps the label sort the other shelves use.
+  it("Should read the Pinned shelf without a label sort and keep the stored sort for other shelves", async () => {
+    stubDaemonFetch();
+    const sortGroup = { computerId: LOCAL_COMPUTER_ID, profileId: "default", id: "lg-local-prio" };
+    setSidebarLabelView("all", { ...DEFAULT_SESSION_LABEL_VIEW_STATE, sortGroup });
+    const read = (shelf?: "pinned") =>
+      useSessionListLabelRead({
+        computerScope: "all",
+        profileKey: "profile:default",
+        computerId: LOCAL_COMPUTER_ID,
+        lens: { profile: "default" },
+        aggregate: false,
+        enabled: true,
+        shelf,
+      });
+
+    const { result: pinned } = renderHook(() => read("pinned"), { wrapper: makeWrapper() });
+    await waitFor(() => expect(pinned.current.labelSources.isLoading).toBe(false));
+    expect(pinned.current.labelState.view.sortGroup).toBeNull();
+    expect(pinned.current.mainCompiled.params.label_sort_group).toBeUndefined();
+    expect(pinned.current.mergeMainFilters({}).sort).toBeUndefined();
+
+    act(() =>
+      pinned.current.labelState.setView({ ...pinned.current.labelState.view, unlabeled: true })
+    );
+    const { result: active } = renderHook(() => read(), { wrapper: makeWrapper() });
+    await waitFor(() =>
+      expect(active.current.mainCompiled.params.label_sort_group).toBe("lg-local-prio")
+    );
+    expect(active.current.labelState.view).toMatchObject({ sortGroup, unlabeled: true });
+    expect(active.current.mergeMainFilters({}).sort).toBe("label");
   });
 
   it("Should issue zero archived catalog requests during ordinary browsing even when a saved Kanban columnGroup is set", async () => {

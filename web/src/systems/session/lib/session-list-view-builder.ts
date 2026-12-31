@@ -216,15 +216,18 @@ export function buildSessionListViewModel(
     openThreadIds: sidebar.openThreadIds,
     groupFilters,
     // A linked computer's own view is one section of a list, and the list searches once for all.
-    messageScopes: remote
-      ? undefined
-      : localMessageScopes({
-          scope,
-          lens: profile.params,
-          filters: groupFilters,
-          labelView: labels.labelState.view,
-          labelSources: labels.labelSources,
-        }),
+    // The search route takes no pin filter, so the Pinned shelf searches titles alone, through
+    // its own `pinned=only` read.
+    messageScopes:
+      remote || sidebar.shelf === "pinned"
+        ? undefined
+        : localMessageScopes({
+            scope,
+            lens: profile.params,
+            filters: groupFilters,
+            labelView: labels.labelState.view,
+            labelSources: labels.labelSources,
+          }),
     aggregate,
     scopeLabel: remote ? null : profile.scopeLabel,
     focusedWorkspaceId: scope ? workspaceSelectorOrAll(scope) : null,

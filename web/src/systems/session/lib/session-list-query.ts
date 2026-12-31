@@ -135,6 +135,12 @@ export function normalizeSessionListFilters(filters: SessionListFilters = {}): S
   if (labelGroupBy) normalized.label_group_by = labelGroupBy;
   const labelBucket = normalizedText(filters.label_bucket);
   if (labelBucket) normalized.label_bucket = labelBucket;
+  // The daemon refuses `pinned=only` with the thread view: a grouped Pinned read pages rows, and a
+  // filter-only one needs no view. The label contract then checks the unit actually asked for.
+  if (filters.pinned === "only" && normalized.label_view === "threads") {
+    if (normalized.label_group_by) normalized.label_view = "rows";
+    else delete normalized.label_view;
+  }
   if (filters.sort !== undefined) normalized.sort = filters.sort;
   if (filters.limit !== undefined) normalized.limit = filters.limit;
   // Profile scope is part of the request, so it is part of the key: two profiles

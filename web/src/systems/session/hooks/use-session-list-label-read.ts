@@ -8,7 +8,9 @@ import {
   compileLabelReadForSource,
   type CompiledSourceLabelRead,
 } from "../lib/session-labels-query-model";
+import type { SessionLabelViewState } from "../lib/session-labels-types";
 import { hasActiveLabelFilters } from "../lib/session-labels-view-state";
+import type { SessionListShelf } from "../lib/session-list-shelf";
 import type { SessionListFilters } from "../types";
 import {
   useSessionLabelSources,
@@ -24,6 +26,8 @@ export interface UseSessionListLabelReadInput {
   aggregate: boolean;
   enabled: boolean;
   labelSourcesOverride?: SessionLabelSourcesModel;
+  /** The list's shelf: the Pinned shelf has no label Sort (the daemon refuses it with pins). */
+  shelf?: SessionListShelf;
 }
 
 /**
@@ -38,8 +42,27 @@ export function useSessionListLabelRead({
   aggregate,
   enabled,
   labelSourcesOverride,
+  shelf,
 }: UseSessionListLabelReadInput) {
-  const labelState = useSessionLabelViewState(computerScope, profileKey);
+  const storedLabelState = useSessionLabelViewState(computerScope, profileKey);
+  // The daemon refuses `pinned=only` with a label sort, so the Pinned shelf reads in the window's
+  // sort; the stored label sort is kept for the other shelves.
+  const pinnedWithoutSort = shelf === "pinned" && storedLabelState.view.sortGroup !== null;
+  const effectiveView = useMemo(
+    () =>
+      pinnedWithoutSort ? { ...storedLabelState.view, sortGroup: null } : storedLabelState.view,
+    [pinnedWithoutSort, storedLabelState.view]
+  );
+  const labelState =
+    effectiveView === storedLabelState.view
+      ? storedLabelState
+      : {
+          ...storedLabelState,
+          view: effectiveView,
+          // A change made on the Pinned shelf keeps the label sort the other shelves still use.
+          setView: (next: SessionLabelViewState) =>
+            storedLabelState.setView({ ...next, sortGroup: storedLabelState.view.sortGroup }),
+        };
   const ownSources = useSessionLabelSources({
     enabled: enabled && !labelSourcesOverride,
     labelView: {

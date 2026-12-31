@@ -345,14 +345,14 @@ export function SessionViewOptionsMenu({
           items={SORT_ITEMS}
           label={m.session_sidebar_sort_by({}, { locale })}
           onValueChange={next => {
-            labelOptions?.onSortGroupChange(null);
+            labelOptions?.onSortGroupChange?.(null);
             onSortChange(next);
           }}
           options={sortOptions}
           testId={`${testId}-sort`}
           value={hasLabelSort ? ("" as SessionListSort) : sort}
         >
-          {labelOptions ? (
+          {labelOptions?.onSortGroupChange ? (
             <LabelSortSubmenu
               facets={labelOptions.facets}
               sortGroup={labelOptions.sortGroup}
