@@ -133,6 +133,22 @@ describe("sessionListShelfFilters (UT-010)", () => {
     ).toEqual({ q: "triage", pinned: "only", sort: "pinned", limit: SESSION_LIST_PINNED_LIMIT });
   });
 
+  // Operator decision Q3a: the daemon refuses `pinned=only` with the thread view, so a grouped
+  // Pinned label read pages rows and a filter-only one sends no view; other reads are unchanged.
+  it("Should read Pinned label pages by rows, or with no view, never by threads", () => {
+    const label = { include_labels: true, label_view: "threads" as const };
+    expect(
+      normalizeSessionListFilters({ ...label, pinned: "only", label_group_by: "lg-1" })
+    ).toMatchObject({ label_view: "rows", label_group_by: "lg-1" });
+    expect(normalizeSessionListFilters({ ...label, pinned: "only" })).not.toHaveProperty(
+      "label_view"
+    );
+    expect(normalizeSessionListFilters({ ...label, pinned: "exclude" })).toMatchObject({
+      label_view: "threads",
+    });
+    expect(normalizeSessionListFilters(label)).toMatchObject({ label_view: "threads" });
+  });
+
   it("Should keep explicit exclude_instance_main: true for opt-in API callers", () => {
     expect(normalizeSessionListFilters({ exclude_instance_main: true })).toMatchObject({
       exclude_instance_main: true,

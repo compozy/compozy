@@ -115,7 +115,6 @@ import {
   buildSessionListThreads,
 } from "../../lib/session-list-threads";
 import { alwaysOnShelfOmittedSources } from "../../lib/always-on-shelf";
-import { sessionSearchOnShelf } from "../../lib/session-list-messages";
 import { buildSharedLabelFacets, sourceCatalogKey } from "../../lib/session-labels-model";
 import { useSessionListSelection } from "../../hooks/use-session-list-selection";
 import { SessionListMultiComputerBody } from "../session-list/session-list-body";
@@ -4097,26 +4096,6 @@ describe("SessionList Pinned location and shelf", () => {
     );
   });
 
-  // IT-013 / Greptile round 1: the search route takes no pin filter, so the Pinned shelf keeps only
-  // the hits on pinned sessions; every other shelf's answer is already narrowed by its request.
-  it("IT-013: Should keep only pinned sessions' search hits on the Pinned shelf", () => {
-    const unpinned: SessionPayload = { ...pinned, id: "unpinned", pinned_at: undefined };
-    const hit = (session: SessionPayload) => ({ session });
-    const search = {
-      sessions: [hit(pinned), hit(unpinned)],
-      messages: [hit(unpinned), hit(pinned)],
-      targets: [hit(unpinned)],
-    } as unknown as Parameters<typeof sessionSearchOnShelf>[0];
-    const ids = (rows: readonly { session: SessionPayload }[]) => rows.map(row => row.session.id);
-
-    const onPinned = sessionSearchOnShelf(search, "pinned");
-    expect(ids(onPinned.sessions)).toEqual(["pinned"]);
-    expect(ids(onPinned.messages)).toEqual(["pinned"]);
-    expect(ids(onPinned.targets)).toEqual([]);
-    expect(sessionSearchOnShelf(search, "always_on")).toBe(search);
-    expect(sessionSearchOnShelf(search, "active")).toBe(search);
-  });
-
   it("IT-004: Should say how to pin on an empty Pinned shelf, with no group header", () => {
     renderList({
       sessions: [],
@@ -7395,28 +7374,35 @@ describe("SessionList breadth and Group by", () => {
         setActiveWorkspaceId("ws-alpha");
         setProfileView({ kind: "profile", profile: "default" });
         const reads = fetcher.getMockImplementation()!;
-        fetcher.mockImplementation(async (input, init) =>
-          new URL((input as Request).url).pathname === "/api/sessions"
-            ? Response.json({
-                // A label read answers in the label contract: thread units, label roots, and
-                // the catalog revision it was asked for.
-                sessions: [{ ...ROWS[0], label_root_id: "a1" }],
-                page: {
-                  has_more: false,
-                  limit: 50,
-                  total: 1,
-                  working: 0,
-                  needs_you: 0,
-                  unit: "thread",
-                },
-                label_catalog_revision: "c3",
-                label_buckets: [
-                  { label_id: "ll-urgent", total: 1 },
-                  { label_id: null, total: 0 },
-                ],
-              })
-            : reads(input, init)
-        );
+        fetcher.mockImplementation(async (input, init) => {
+          const url = new URL((input as Request).url);
+          if (url.pathname !== "/api/sessions") return reads(input, init);
+          const params = url.searchParams;
+          // The daemon refuses pins with the thread view or a label sort
+          // (internal/store/session_label_query.go).
+          const threads = params.get("label_view") === "threads";
+          if (params.get("pinned") === "only" && (threads || params.get("sort") === "label")) {
+            return Response.json({ error: "incompatible label_view" }, { status: 400 });
+          }
+          // A label read answers in the label contract: the unit it was asked for, label roots,
+          // and the catalog revision it was asked for.
+          return Response.json({
+            sessions: [{ ...ROWS[0], label_root_id: "a1" }],
+            page: {
+              has_more: false,
+              limit: 50,
+              total: 1,
+              working: 0,
+              needs_you: 0,
+              ...(threads ? { unit: "thread" } : {}),
+            },
+            label_catalog_revision: "c3",
+            label_buckets: [
+              { label_id: "ll-urgent", total: 1 },
+              { label_id: null, total: 0 },
+            ],
+          });
+        });
         const { queryClient } = renderList({
           sessions: [],
           view: grouped({
@@ -7452,11 +7438,37 @@ describe("SessionList breadth and Group by", () => {
         ).toBeNull();
         expect(catalogReads().length).toBeGreaterThan(0);
         for (const url of catalogReads()) {
-          if (shelf === "pinned") expect(url.searchParams.get("pinned")).toBe("only");
-          else expect(url.searchParams.getAll("kind")).toEqual(["always_on"]);
+          if (shelf === "pinned") {
+            expect(url.searchParams.get("pinned")).toBe("only");
+            // Grouped Pinned reads page rows: the daemon refuses the thread view with pins.
+            expect(url.searchParams.get("label_view")).toBe("rows");
+          } else expect(url.searchParams.getAll("kind")).toEqual(["always_on"]);
         }
       }
     );
+
+    // Operator decision Q3a: the daemon refuses a label sort with pins, so the Pinned shelf hides
+    // label Sort; every other shelf keeps it.
+    it.each([
+      ["pinned", false],
+      ["always_on", true],
+    ] as const)("Should offer label Sort on the %s shelf: %s", async (shelf, offered) => {
+      const user = userEvent.setup();
+      renderList({
+        sessions: [],
+        view: grouped({
+          shelf,
+          groupFilters: shelfFilters[shelf],
+          labelView: DEFAULT_SESSION_LABEL_VIEW_STATE,
+          setLabelView: vi.fn(),
+          labelSources: labelSourcesOf([labelCatalog(LOCAL_COMPUTER_ID, "This computer")]),
+        }),
+      });
+
+      await user.click(screen.getByRole("button", { name: "View options" }));
+      expect(await screen.findByRole("menuitemradio", { name: "Created" })).toBeInTheDocument();
+      expect(screen.queryByTestId("session-sidebar-sort-labels") !== null).toBe(offered);
+    });
 
     /** Two computers in view: the body the list mounts for Computers Separate or Together. */
     function renderComputers(

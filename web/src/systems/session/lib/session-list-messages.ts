@@ -13,7 +13,6 @@ import type {
 } from "../hooks/use-session-search";
 import type { SessionListTarget, SessionPayload } from "../types";
 import type { SessionFindTarget } from "./session-deeplink-search";
-import type { SessionListShelf } from "./session-list-shelf";
 import { sessionRowKey } from "./session-row-ref";
 import type { SessionSearchAnswer } from "./session-search-options";
 import {
@@ -24,24 +23,6 @@ import {
   type SessionSearchResultView,
   type SessionSearchRowContext,
 } from "./session-search-row";
-
-/**
- * The search answer a shelf can show. The search route takes no pin filter, so on the Pinned shelf
- * only the hits whose session is pinned stay: an unpinned session never lists there. Every other
- * shelf's population is in the search request itself, so its answer stays as it is.
- */
-export function sessionSearchOnShelf<
-  R extends Pick<SessionSearchResults, "sessions" | "messages" | "targets">,
->(search: R, shelf: SessionListShelf): R {
-  if (shelf !== "pinned") return search;
-  const pinned = (row: { session: SessionPayload }) => Boolean(row.session.pinned_at);
-  return {
-    ...search,
-    sessions: search.sessions.filter(pinned),
-    messages: search.messages.filter(pinned),
-    targets: search.targets.filter(pinned),
-  };
-}
 
 /** One row of the message search in a list, with what its click opens. */
 export interface SessionListSearchRow {

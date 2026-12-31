@@ -25,7 +25,8 @@ import { SESSION_MENU_CHOICE_ITEM } from "../../lib/session-menu-choice-class";
 export interface SessionViewLabelOptions {
   facets: readonly SharedLabelFacet[];
   sortGroup: SessionLabelRef | null;
-  onSortGroupChange: (group: SessionLabelRef | null) => void;
+  /** Absent where the list cannot sort by a label (the Pinned shelf): the submenu is hidden. */
+  onSortGroupChange?: (group: SessionLabelRef | null) => void;
   /** List grouping by a named label group (`_uiux.md` §E). */
   groupByGroup?: SessionLabelRef | null;
   onGroupByGroupChange?: (group: SessionLabelRef | null) => void;
