@@ -237,6 +237,7 @@ func inheritReplacedSessionInput(
 	replacement.OriginClass = store.SessionInputOriginClassHuman
 	replacement.OriginSenderKey = existing.OriginSenderKey
 	replacement.MessageID = existing.MessageID
+	replacement.RestoredTurnID = existing.RestoredTurnID
 	replacement.EventID = existing.EventID
 	return replacement.Normalize()
 }

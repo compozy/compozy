@@ -69,7 +69,8 @@ SET status = 'canceled', dispatchable = 0, canceled_at = sqlc.arg(now), updated_
 WHERE session_id = sqlc.arg(session_id)
   AND quota_wait_json IS NULL
   AND status = 'queued'
-  AND substr(message_id, -length(CAST(sqlc.arg(suffix) AS TEXT))) = CAST(sqlc.arg(suffix) AS TEXT);
+  AND quota_restored_turn_id = sqlc.arg(source_turn_id)
+  AND quota_restored_turn_id <> '';
 
 -- name: RemoveQuotaWaitBySourceTurn :execrows
 DELETE FROM session_input_queue
@@ -83,4 +84,5 @@ DELETE FROM session_input_queue
 WHERE session_id = sqlc.arg(session_id)
   AND quota_wait_json IS NULL
   AND status = 'queued'
-  AND substr(message_id, -length(CAST(sqlc.arg(suffix) AS TEXT))) = CAST(sqlc.arg(suffix) AS TEXT);
+  AND quota_restored_turn_id = sqlc.arg(source_turn_id)
+  AND quota_restored_turn_id <> '';

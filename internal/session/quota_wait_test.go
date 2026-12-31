@@ -4988,11 +4988,15 @@ func TestQuotaRefusedBatchKeepsFollowers(t *testing.T) {
 				}
 			}
 
-			held, err := h.manager.SendPrompt(ctx, target.ID, SendPromptOpts{Message: "hold"})
+			// A sender can use the text of a restored id in its own id. Only the stored origin marks a restored row.
+			const heldID = "held:quota-retry:turn-other"
+			held, err := h.manager.SendPrompt(ctx, target.ID, SendPromptOpts{
+				Message: "hold", MessageID: heldID, IdempotencyKey: "held-key",
+			})
 			if err != nil {
 				t.Fatal(err)
 			}
-			ids := []string{"batch-1", "batch-2", "batch-3"}
+			ids := []string{"batch-1", "batch-2:quota-retry:turn-other", "batch-3"}
 			for _, id := range ids {
 				if _, err := h.manager.SendPrompt(ctx, target.ID, SendPromptOpts{
 					Message: "question " + id, MessageID: id, IdempotencyKey: id + "-key", Mode: BusyInputModeQueue,
@@ -5014,7 +5018,7 @@ func TestQuotaRefusedBatchKeepsFollowers(t *testing.T) {
 				t.Fatalf("refused prompt = %q, want the full batch", refused.Message)
 			}
 
-			wantMode, wantFollowers := store.SessionInputQuotaWaitModeReplay, []string{"batch-2", "batch-3"}
+			wantMode, wantFollowers := store.SessionInputQuotaWaitModeReplay, ids[1:]
 			if tc.progress {
 				wantMode, wantFollowers = store.SessionInputQuotaWaitModeContinue, nil
 			}
@@ -5030,7 +5034,7 @@ func TestQuotaRefusedBatchKeepsFollowers(t *testing.T) {
 				if err := json.Unmarshal(row.Origin, &origin); err != nil {
 					t.Fatalf("decode the origin of %s: %v", id, err)
 				}
-				if original, restored := store.OriginalInputMessageID(row.MessageID); !restored || original != id ||
+				if row.RestoredTurnID == "" || row.OriginalMessageID() != id || row.MessageID == id ||
 					row.Text != "question "+id || origin.SessionID != sender.ID ||
 					row.Status != store.SessionInputQueueStatusQueued {
 					t.Fatalf("follower %d = %+v, want %s back in the queue", index, row, id)
@@ -5078,7 +5082,7 @@ func TestQuotaRefusedBatchKeepsFollowers(t *testing.T) {
 				}
 				recorded[decoded.MessageIDValue()]++
 			}
-			for _, id := range ids {
+			for _, id := range append([]string{heldID}, ids...) {
 				if recorded[id] != 1 {
 					t.Fatalf("user messages = %v, want one for %s", recorded, id)
 				}

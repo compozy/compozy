@@ -450,7 +450,7 @@ func (g *SessionRepo) ReplyWatchEvidence(
 		sqlcgen.ReplyWatchMessageInputsParams{
 			SessionID: w.TargetSessionID, MessageID: w.MessageID,
 			// Each row that carries the message again after a refused turn is an input of the message too.
-			RestoredPrefix: store.RestoredInputPrefix(w.MessageID),
+			RestoredPrefix: store.RestoredInputMessageID(w.MessageID, ""),
 		},
 	)
 	if err != nil {

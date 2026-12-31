@@ -13,6 +13,11 @@ import (
 // refusedWakeRetryInfix joins the message id of a refused wake and the turn that retries it.
 const refusedWakeRetryInfix = ":retry:"
 
+// originalMessageID returns the message id that the sender used.
+func (entry *queuedInput) originalMessageID() string {
+	return store.OriginalInputMessageID(entry.messageID, entry.restoredTurnID)
+}
+
 // refusedBatchOf names the queue rows that a turn carries. A refusal before any output returns the
 // followers to the queue behind the wait row of the first message. A dropped follower is in the queue
 // already.
@@ -123,8 +128,7 @@ func (m *Manager) requeueRefusedWake(ctx context.Context, target string, entry q
 		return err
 	}
 	// The sent row keeps the message id, because it is the admission ledger of the wake.
-	messageID, _ := store.OriginalInputMessageID(entry.messageID)
-	messageID, _, _ = strings.Cut(messageID, refusedWakeRetryInfix)
+	messageID, _, _ := strings.Cut(entry.originalMessageID(), refusedWakeRetryInfix)
 	if messageID != "" {
 		messageID += refusedWakeRetryInfix + turnID
 	}
