@@ -1268,7 +1268,7 @@ func TestBaseHandlersSessionEndpoints(t *testing.T) {
 					FinalState: session.StateStopped,
 					Verified:   true,
 					Cause:      session.CauseUserRequested,
-					Phase:      session.StopPhaseGraceful,
+					Phase:      session.StopPhaseCooperative,
 					Elapsed:    200 * time.Millisecond,
 				},
 				status:      http.StatusOK,
