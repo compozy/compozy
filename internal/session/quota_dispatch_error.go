@@ -243,7 +243,7 @@ func (m *Manager) exhaustQuotaWaitOnDispatchError(ctx context.Context, failure *
 			runtimeChangedEvidenceProviderKey: failure.key.provider,
 			quotaEvidenceModeKey:              prev.Mode,
 			quotaEvidenceAttemptKey:           failure.attempt,
-			"reason":                          quotaWaitEndedReasonAttemptLimit,
+			quotaEvidenceReasonKey:            quotaWaitEndedReasonAttemptLimit,
 		},
 	)
 	m.refreshQuotaWaitSessionByID(ctx, failure.target)

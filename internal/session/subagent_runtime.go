@@ -301,7 +301,7 @@ func (r managerSubagentRuntime) Result(ctx context.Context, id string) (subagent
 			break
 		}
 	}
-	return result, nil
+	return r.withAttemptLimit(ctx, id, result)
 }
 
 // newestTerminalTurnID returns the turn of the first terminal event in events, which start with the newest.

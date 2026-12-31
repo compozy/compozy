@@ -358,15 +358,15 @@ func (m *Manager) finishExhaustedQuotaWait(
 				"turn_id", turnID, "error", cancelErr)
 		}
 	}
-	m.logQuotaWaitEnded(ctx, target, key, mode, attempt, "attempt_limit")
+	m.logQuotaWaitEnded(ctx, target, key, mode, attempt, quotaWaitEndedReasonAttemptLimit)
 	m.emitTranscriptMarker(
 		ctx, target, turnID, transcript.MarkerProviderQuotaWait,
-		"Stopped automatic resume after repeated quota refusals.",
+		quotaWaitAttemptLimitSummary,
 		map[string]any{
 			runtimeChangedEvidenceProviderKey: key.provider,
 			quotaEvidenceModeKey:              mode,
 			quotaEvidenceAttemptKey:           attempt,
-			"reason":                          "attempt_limit",
+			quotaEvidenceReasonKey:            quotaWaitEndedReasonAttemptLimit,
 		},
 	)
 	m.refreshQuotaWaitSession(ctx, target)

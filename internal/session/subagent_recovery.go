@@ -134,7 +134,7 @@ func (s *subagentService) recoverChild(ctx context.Context, row *store.SessionSu
 		if err != nil {
 			return err
 		}
-		if result.Completed {
+		if result.Completed || result.AttemptLimit {
 			info := *snap.Info
 			info.StopReason = store.StopCompleted
 			snap.Info = &info
