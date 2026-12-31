@@ -267,6 +267,13 @@ func TestProviderProxyRoutingEndToEnd(t *testing.T) {
 			}
 
 			// Verify providers/set diagnostics metadata and zero secret leaks across diagnostics, logs, and config.
+			if !d.agyBridge.Running() {
+				t.Fatal("expected local provider bridge to be running for routed Claude sessions")
+			}
+			bridgeURL := d.agyBridge.URL()
+			if bridgeURL == "" || bridgeURL == upstream.URL {
+				t.Fatalf("bridge URL = %q, want loopback bridge distinct from upstream %q", bridgeURL, upstream.URL)
+			}
 			records, err := acpmock.ReadDiagnostics(registration.DiagnosticsPath)
 			if err != nil {
 				t.Fatalf("ReadDiagnostics() error = %v", err)
@@ -276,8 +283,8 @@ func TestProviderProxyRoutingEndToEnd(t *testing.T) {
 				if rec.ProtocolMethod == "providers/set" {
 					providersSetCount++
 					if rec.ProviderRouteID != "main" || rec.ProviderRouteType != "anthropic" ||
-						rec.ProviderRouteURL != upstream.URL {
-						t.Fatalf("unexpected providers/set record: %+v", rec)
+						rec.ProviderRouteURL != bridgeURL {
+						t.Fatalf("unexpected providers/set record: %+v (want bridge URL %q)", rec, bridgeURL)
 					}
 					if !slices.Equal(rec.ProviderHeaders, []string{"X-Api-Key"}) {
 						t.Fatalf("providers/set headers = %v, want [X-Api-Key]", rec.ProviderHeaders)

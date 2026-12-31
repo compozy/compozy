@@ -13,6 +13,7 @@ import (
 	acpsdk "github.com/coder/acp-go-sdk"
 	diagcontract "github.com/compozy/compozy/internal/diagnosticcontract"
 	"github.com/compozy/compozy/internal/diagnostics"
+	"github.com/compozy/compozy/internal/providerenv"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -104,6 +105,75 @@ type LaunchRoutePreparation struct {
 type LaunchProviderRoute interface {
 	ProviderRoute
 	PrepareLaunch(ctx context.Context, command string, args []string, env []string) (LaunchRoutePreparation, error)
+}
+
+// PreparedProviderRoute carries a bound providers/set request, its per-process secrets, and the
+// release callback that revokes the local bridge token on process exit or failed startup.
+type PreparedProviderRoute struct {
+	Request acpsdk.UnstableSetProviderRequest
+	Secrets []string
+	Release func()
+}
+
+// BoundProviderRoute is an optional ProviderRoute implemented by providers that bind an ephemeral
+// per-process local loopback bridge route (such as Claude Code or Codex) before providers/set.
+type BoundProviderRoute interface {
+	ProviderRoute
+	Bind(ctx context.Context) (PreparedProviderRoute, error)
+}
+
+func usesLocalProviderBridge(route ProviderRoute) bool {
+	if route == nil {
+		return false
+	}
+	if _, ok := route.(BoundProviderRoute); ok {
+		return true
+	}
+	_, ok := route.(LaunchProviderRoute)
+	return ok
+}
+
+var loopbackNoProxyHosts = []string{"127.0.0.1", "localhost", "::1"}
+
+// applyLoopbackNoProxy ensures HTTP_PROXY/HTTPS_PROXY/ALL_PROXY never intercept loopback bridge
+// calls while preserving any existing NO_PROXY or no_proxy entries.
+func applyLoopbackNoProxy(env []string) []string {
+	entries := make([]string, 0, len(loopbackNoProxyHosts)+4)
+	seen := make(map[string]struct{}, len(loopbackNoProxyHosts)+4)
+	wildcard := false
+	for _, kv := range env {
+		key, val, ok := strings.Cut(kv, "=")
+		if !ok || !strings.EqualFold(strings.TrimSpace(key), "NO_PROXY") {
+			continue
+		}
+		for item := range strings.SplitSeq(val, ",") {
+			trimmed := strings.TrimSpace(item)
+			if trimmed == "" {
+				continue
+			}
+			if trimmed == "*" {
+				wildcard = true
+			}
+			lower := strings.ToLower(trimmed)
+			if _, exists := seen[lower]; exists {
+				continue
+			}
+			seen[lower] = struct{}{}
+			entries = append(entries, trimmed)
+		}
+	}
+	if !wildcard {
+		for _, host := range loopbackNoProxyHosts {
+			if _, exists := seen[host]; !exists {
+				seen[host] = struct{}{}
+				entries = append(entries, host)
+			}
+		}
+	}
+	merged := strings.Join(entries, ",")
+	env = providerenv.SetEnvValue(env, "NO_PROXY", merged)
+	env = providerenv.SetEnvValue(env, "no_proxy", merged)
+	return env
 }
 
 // ProviderRouteSource resolves active provider proxy routes and upstream model ownership metadata.
@@ -207,21 +277,59 @@ func (d *Driver) applyProviderRoute(
 	if !process.CapsSnapshot().SupportsProviders {
 		return providerProxyAgentUnsupportedError(providerName, ErrProviderProxyAgentUnsupported)
 	}
-	req := route.SetRequest()
-	secrets := providerRouteHeaderSecrets(req.Headers)
-	process.setProviderRouteSecrets(secrets)
+	req, secrets, err := resolveProviderRouteRequest(ctx, process, providerName, route)
+	if err != nil {
+		return err
+	}
 
-	_, err := process.sendControlRequest[acpsdk.UnstableSetProviderResponse](
+	_, err = process.sendControlRequest[acpsdk.UnstableSetProviderResponse](
 		ctx,
 		acpsdk.AgentMethodProvidersSet,
 		req,
 	)
 	if err != nil {
+		process.releaseProviderRoute()
 		scrubbed := scrubProviderRouteError(err, secrets)
 		return providerProxyAgentUnsupportedError(providerName, errors.Join(ErrProviderProxyAgentUnsupported, scrubbed))
 	}
 	process.setProviderRouteIdentity(route.Identity())
 	return nil
+}
+
+func resolveProviderRouteRequest(
+	ctx context.Context,
+	process *AgentProcess,
+	providerName string,
+	route ProviderRoute,
+) (acpsdk.UnstableSetProviderRequest, []string, error) {
+	boundRoute, ok := route.(BoundProviderRoute)
+	if !ok {
+		req := route.SetRequest()
+		secrets := providerRouteHeaderSecrets(req.Headers)
+		process.setProviderRouteSecrets(secrets)
+		return req, secrets, nil
+	}
+	bound, err := boundRoute.Bind(ctx)
+	if err != nil {
+		return acpsdk.UnstableSetProviderRequest{}, nil, WrapFailure(
+			store.FailureHandshake,
+			"Provider proxy bridge binding failed",
+			fmt.Errorf("acp: bind provider route for %q: %w", providerName, err),
+		)
+	}
+	secrets := providerRouteHeaderSecrets(bound.Request.Headers)
+	if len(bound.Secrets) > 0 {
+		secrets = compactProviderRouteSecrets(append(secrets, bound.Secrets...))
+	}
+	process.setProviderRouteSecrets(secrets)
+	if bound.Release != nil && !process.setProviderRouteRelease(bound.Release) {
+		return acpsdk.UnstableSetProviderRequest{}, nil, WrapFailure(
+			store.FailureProcess,
+			"Agent subprocess exited before provider proxy route could be attached",
+			fmt.Errorf("acp: agent process exited while binding provider route for %q", providerName),
+		)
+	}
+	return bound.Request, secrets, nil
 }
 
 func providerRouteName(opts StartOpts) string {
@@ -277,7 +385,25 @@ func providerRouteHeaderSecrets(headers map[string]string) []string {
 			secrets = append(secrets, token)
 		}
 	}
-	slices.SortFunc(secrets, func(a, b string) int { return len(b) - len(a) })
+	return compactProviderRouteSecrets(secrets)
+}
+
+func compactProviderRouteSecrets(raw []string) []string {
+	if len(raw) == 0 {
+		return nil
+	}
+	secrets := make([]string, 0, len(raw))
+	for _, secret := range raw {
+		if trimmed := strings.TrimSpace(secret); trimmed != "" {
+			secrets = append(secrets, trimmed)
+		}
+	}
+	slices.SortFunc(secrets, func(a, b string) int {
+		if len(a) != len(b) {
+			return len(b) - len(a)
+		}
+		return strings.Compare(a, b)
+	})
 	return slices.Compact(secrets)
 }
 

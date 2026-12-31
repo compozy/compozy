@@ -93,6 +93,15 @@ func scrubProxyVerifyError(ctx context.Context, err error, headers map[string]st
 	return errors.Join(errors.New(redacted), ctx.Err())
 }
 
+func proxyVerifyMethod(path string) string {
+	switch "/" + strings.TrimLeft(strings.TrimSpace(path), "/") {
+	case "/v1/messages", "/v1/messages/count_tokens", "/v1/responses", "/v1/responses/compact":
+		return http.MethodPost
+	default:
+		return http.MethodGet
+	}
+}
+
 func (a *mockAgent) verifyProviderRoute(ctx context.Context) (retErr error) {
 	path := strings.TrimSpace(a.agent.ProxyVerifyPath)
 	if path == "" {
@@ -113,7 +122,7 @@ func (a *mockAgent) verifyProviderRoute(ctx context.Context) (retErr error) {
 	timeout := a.proxyVerifyTimeout()
 	reqCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, target, http.NoBody)
+	req, err := http.NewRequestWithContext(reqCtx, proxyVerifyMethod(path), target, http.NoBody)
 	if err != nil {
 		return fmt.Errorf(
 			"acpmock-driver: invalid provider proxy verify url: %w",
