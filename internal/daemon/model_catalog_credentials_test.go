@@ -152,11 +152,118 @@ func TestModelCatalogCredentialSlotsResolveProviderConfig(t *testing.T) {
 		if base.EffectiveAuthMode() == compozyconfig.ProviderAuthModeBoundSecret || len(base.CredentialSlots) != 0 {
 			t.Fatal("ResolveProviderConfig mutated base config")
 		}
-		if _, err := slots.ResolveProviderConfig(t.Context(), "claude", "profile-broken", base); err == nil {
-			t.Fatal("ResolveProviderConfig(broken) succeeded, want validation error")
+		if _, err := slots.ResolveProviderConfig(
+			t.Context(),
+			"claude",
+			"profile-broken",
+			base,
+		); !errors.Is(err, compozyconfig.ErrProviderUnavailable) ||
+			!strings.Contains(err.Error(), "providers.claude.auth_mode") {
+			t.Fatalf(
+				"ResolveProviderConfig(broken) error = %v, want ErrProviderUnavailable mentioning providers.claude.auth_mode",
+				err,
+			)
 		}
-		if _, err := slots.ResolveProviderConfig(t.Context(), "claude", "profile-no-slots", base); err == nil {
-			t.Fatal("ResolveProviderConfig(no-slots) succeeded, want credential_slots validation error")
+		if _, err := slots.ResolveProviderConfig(
+			t.Context(),
+			"claude",
+			"profile-no-slots",
+			base,
+		); !errors.Is(err, compozyconfig.ErrProviderUnavailable) ||
+			!strings.Contains(err.Error(), "providers.claude.credential_slots") {
+			t.Fatalf(
+				"ResolveProviderConfig(no-slots) error = %v, want ErrProviderUnavailable mentioning providers.claude.credential_slots",
+				err,
+			)
 		}
 	})
+
+	t.Run(
+		"Should preserve builtin command provenance unless the profile overlay overrides command",
+		func(t *testing.T) {
+			t.Parallel()
+			homePaths, err := compozyconfig.ResolveHomePathsFrom(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			openCodeBase := compozyconfig.BuiltinProviders()["opencode"]
+			if !openCodeBase.CommandIsBuiltin {
+				t.Fatal("builtin opencode provider CommandIsBuiltin = false, want true")
+			}
+			for name, content := range map[string]string{
+				"env-only": "[providers.opencode]\nenv_policy = \"isolated\"\n",
+				"custom-cmd": "[providers.opencode]\n" +
+					`command = "OPENCODE_CONFIG=/tmp/work.json opencode acp"` + "\n",
+				"same-cmd": "[providers.opencode]\n" +
+					`command = "` + openCodeBase.Command + `"` + "\n",
+			} {
+				dir := filepath.Join(homePaths.ProfilesDir, name)
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(
+					filepath.Join(dir, compozyconfig.ConfigName),
+					[]byte(content),
+					0o600,
+				); err != nil {
+					t.Fatal(err)
+				}
+			}
+			slots := modelCatalogCredentialSlots{
+				homePaths: homePaths,
+				profiles: stubCatalogProfileNames{
+					names: map[string]string{
+						"profile-env-only":   "env-only",
+						"profile-custom-cmd": "custom-cmd",
+						"profile-same-cmd":   "same-cmd",
+					},
+				},
+			}
+
+			envOnly, err := slots.ResolveProviderConfig(
+				t.Context(),
+				"opencode",
+				"profile-env-only",
+				openCodeBase,
+			)
+			if err != nil {
+				t.Fatalf("ResolveProviderConfig(env-only) error = %v", err)
+			}
+			if !envOnly.CommandIsBuiltin {
+				t.Fatal("env-only overlay cleared CommandIsBuiltin, want true")
+			}
+			if envOnly.EffectiveEnvPolicy() != compozyconfig.ProviderEnvPolicyIsolated {
+				t.Fatalf("env-only env_policy = %q, want isolated", envOnly.EffectiveEnvPolicy())
+			}
+
+			customCmd, err := slots.ResolveProviderConfig(
+				t.Context(),
+				"opencode",
+				"profile-custom-cmd",
+				openCodeBase,
+			)
+			if err != nil {
+				t.Fatalf("ResolveProviderConfig(custom-cmd) error = %v", err)
+			}
+			if customCmd.CommandIsBuiltin {
+				t.Fatal("custom-cmd overlay preserved CommandIsBuiltin, want false")
+			}
+			if customCmd.Command != "OPENCODE_CONFIG=/tmp/work.json opencode acp" {
+				t.Fatalf("custom-cmd Command = %q", customCmd.Command)
+			}
+
+			sameCmd, err := slots.ResolveProviderConfig(
+				t.Context(),
+				"opencode",
+				"profile-same-cmd",
+				openCodeBase,
+			)
+			if err != nil {
+				t.Fatalf("ResolveProviderConfig(same-cmd) error = %v", err)
+			}
+			if sameCmd.CommandIsBuiltin {
+				t.Fatal("explicit same-cmd overlay preserved CommandIsBuiltin, want false")
+			}
+		},
+	)
 }

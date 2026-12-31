@@ -236,6 +236,8 @@ func (a *daemonProviderProxyAdapter) CheckProviderProxy(
 	}
 }
 
+const providerProxyWorkerLabel = "provider proxy"
+
 func (d *Daemon) bootProviderProxy(
 	ctx context.Context,
 	state *bootState,
@@ -253,27 +255,25 @@ func (d *Daemon) bootProviderProxy(
 	if d.providerPreStarter != nil {
 		d.providerPreStarter.SetProviderProxy(daemonProviderProxyChecker(state.providerProxy))
 	}
-	if cleanup == nil {
-		go state.providerProxy.Run(ctx)
+	runCtx, cancel := context.WithCancel(ctx)
+	worker := newOwnedWorkerGroup(cancel)
+	complete, ok := worker.Begin()
+	if !ok {
+		cancel()
 		return
 	}
-	runCtx, cancel := context.WithCancel(ctx)
-	done := make(chan struct{})
+	state.runtimeWorkers.providerProxy = worker
 	go func() {
-		defer close(done)
+		defer complete()
 		defer cancel()
 		state.providerProxy.Run(runCtx)
 	}()
-	cleanup.add(state.agyBridge.Close)
-	cleanup.add(func(cleanupCtx context.Context) error {
-		cancel()
-		select {
-		case <-done:
-			return nil
-		case <-cleanupCtx.Done():
-			return cleanupCtx.Err()
-		}
-	})
+	if cleanup != nil {
+		cleanup.add(state.agyBridge.Close)
+		cleanup.add(func(cleanupCtx context.Context) error {
+			return stopOwnedWorker(cleanupCtx, providerProxyWorkerLabel, worker)
+		})
+	}
 }
 
 func (d *Daemon) newAgyBridge(state *bootState) *agybridge.Bridge {
