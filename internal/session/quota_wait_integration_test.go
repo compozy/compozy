@@ -2669,10 +2669,16 @@ func TestQuotaWaitSubagentLifecycleIntegration(t *testing.T) {
 		end    quotaDelegateEnd
 		status string
 		result string
+		// kept is the number of queued messages that only a person can run after the limit.
+		kept int
 	}{
 		{
 			name:  "Should fail a delegate when its replayed silent turn reaches the attempt limit",
-			first: quotaDelegateSilent, status: store.SubagentStatusFailed,
+			first: quotaDelegateSilent, status: store.SubagentStatusFailed, kept: 1,
+		},
+		{
+			name:  "Should fail a delegate when another message waits behind its replay at the attempt limit",
+			first: quotaDelegateSilent, status: store.SubagentStatusFailed, kept: 2,
 		},
 		{
 			name:  "Should fail a delegate with its partial text when its continuation reaches the attempt limit",
@@ -2693,6 +2699,19 @@ func TestQuotaWaitSubagentLifecycleIntegration(t *testing.T) {
 			t.Parallel()
 			ctx := testutil.Context(t)
 			f := newQuotaDelegateFixture(t, tc.first)
+			if tc.kept == 2 {
+				if _, _, err := f.db.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
+					ID:        "behind-replay",
+					SessionID: f.childID,
+					Mode:      store.SessionInputQueueModeQueue,
+					Text:      quotaDelegateFollower,
+					Origin:    json.RawMessage(`{"kind":"session","session_id":"sess-sender","hop":1}`),
+					QueueCap:  1,
+					Now:       f.clock.Now(),
+				}); err != nil {
+					t.Fatalf("EnqueueSessionInput() error = %v", err)
+				}
+			}
 			f.reachAttemptLimit(ctx, t, tc.end)
 			waitForCondition(t, "delegate settles at the attempt limit", func() bool {
 				row, err := f.svc.Get(ctx, f.h.workspaceID, f.id)
@@ -2723,6 +2742,10 @@ func TestQuotaWaitSubagentLifecycleIntegration(t *testing.T) {
 			}
 			if got := f.parentWakes.Load(); got != 1 {
 				t.Fatalf("parent wakes = %d, want 1", got)
+			}
+			queue, err := f.h.manager.InputQueueSummary(ctx, f.childID)
+			if err != nil || queue.PendingInputs != tc.kept || queue.RunnableInputs() != 0 {
+				t.Fatalf("InputQueueSummary() = (%+v, %v), want %d messages kept for a person", queue, err, tc.kept)
 			}
 
 			// A new daemon has only the stored facts, and each reader of the turn must agree.

@@ -45,11 +45,8 @@ func (r managerSubagentRuntime) Snapshot(ctx context.Context, id string) (subage
 		if err != nil {
 			return subagentSnapshot{}, err
 		}
+		snap.Queued = len(pending) - inputsKeptForPerson(pending)
 		for i := range pending {
-			if quotaEntryAtAttemptLimit(&pending[i]) {
-				continue // Only a person can run this message, so the delegate does not wait for it.
-			}
-			snap.Queued++
 			snap.Held = snap.Held || pending[i].Held
 			if pending[i].Mode == store.SessionInputQueueModeSteer {
 				snap.UserSteer = true

@@ -48,7 +48,7 @@ func (m *Manager) quotaAttemptLimitEnded(
 		if !found || entry.Status == store.SessionInputQueueStatusSent {
 			break
 		}
-		if entry.Status == store.SessionInputQueueStatusQueued && quotaEntryAtAttemptLimit(&entry) {
+		if quotaEntryAtAttemptLimit(&entry) {
 			return true, nil
 		}
 		current = strings.TrimSpace(entry.TurnID)
@@ -56,14 +56,31 @@ func (m *Manager) quotaAttemptLimitEnded(
 	return false, nil
 }
 
-// quotaEntryAtAttemptLimit reports whether automatic resume stopped for entry. The entry then keeps the message
-// until a person continues.
+// quotaEntryAtAttemptLimit reports whether automatic resume stopped for entry. A person who continues starts it
+// again, so a dispatching entry is not at the limit.
 func quotaEntryAtAttemptLimit(entry *store.SessionInputQueueEntry) bool {
-	return entry.QuotaWait != nil && entry.QuotaWait.Attempt >= quotaGateMaxRefusals
+	return entry.Status == store.SessionInputQueueStatusQueued && entry.QuotaWait != nil &&
+		entry.QuotaWait.Attempt >= quotaGateMaxRefusals
 }
 
-// quotaInputsAtAttemptLimit counts the pending entries of a session that only a person can continue.
-func (m *Manager) quotaInputsAtAttemptLimit(ctx context.Context, sessionID string) (int, error) {
+// inputsKeptForPerson counts the entries that run only after a person continues the session. entries are in
+// dispatch order. Selection stops at a replay that reached the attempt limit, so the entries behind it wait too.
+func inputsKeptForPerson(entries []store.SessionInputQueueEntry) int {
+	kept := 0
+	for i := range entries {
+		if !quotaEntryAtAttemptLimit(&entries[i]) {
+			continue
+		}
+		if isQuotaReplay(&entries[i]) {
+			return kept + len(entries) - i
+		}
+		kept++
+	}
+	return kept
+}
+
+// keptInputCount reads the whole queue only when the session has a wait at the attempt limit.
+func (m *Manager) keptInputCount(ctx context.Context, sessionID string) (int, error) {
 	if m.inputQueue == nil {
 		return 0, nil
 	}
@@ -71,13 +88,11 @@ func (m *Manager) quotaInputsAtAttemptLimit(ctx context.Context, sessionID strin
 	if err != nil {
 		return 0, fmt.Errorf("session: read quota waits at the attempt limit: %w", err)
 	}
-	kept := 0
-	for i := range waits {
-		if quotaEntryAtAttemptLimit(&waits[i]) {
-			kept++
-		}
+	if inputsKeptForPerson(waits) == 0 {
+		return 0, nil
 	}
-	return kept, nil
+	entries, err := m.inputQueue.List(ctx, sessionID)
+	return inputsKeptForPerson(entries), err
 }
 
 // quotaLimitFailedTurn reports whether turnID ended at the attempt limit without a result. A turn that completed

@@ -1244,23 +1244,37 @@ func TestAlwaysOnChildSettleWake(t *testing.T) {
 			t.Fatalf("restart replayed canceled work: %+v", wakes)
 		}
 	})
-	for _, outcome := range []string{"delivered", "undelivered", "covered"} {
+	for _, outcome := range []string{"delivered", "undelivered", "covered", "refused"} {
 		t.Run("Should recover a "+outcome+" completion across restart", func(t *testing.T) {
 			t.Parallel()
 			h, parent, notifier := newAlwaysOnWakeHarness(t)
 			db := h.manager.sessionCatalog
-			if outcome == "undelivered" {
+			undelivered := outcome == "undelivered" || outcome == "refused"
+			if undelivered {
 				notifier.err = ErrSpawnWakeRetryable
 			}
 			if outcome == "covered" {
 				h.manager.ConfigureSpawnWakeCoverage(func(string, *Info, Badge) bool { return true })
 			}
 			child := createAlwaysOnWakeChild(t, h, parent.ID)
+			wantReason := SpawnWakeReasonCompleted
+			if outcome == "refused" {
+				wantReason = SpawnWakeReasonFailed
+				h.driver.mu.Lock()
+				h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+					events := make(chan acp.AgentEvent, 1)
+					events <- acp.AgentEvent{Type: acp.EventTypeError, SessionID: proc.handle.SessionID,
+						TurnID: req.TurnID, Timestamp: h.manager.now(), Error: "The account has no quota."}
+					close(events)
+					return events, nil
+				}
+				h.driver.mu.Unlock()
+			}
 			stream, err := h.manager.Prompt(t.Context(), child.ID, "deliver the final report")
 			if err != nil {
 				t.Fatal(err)
 			}
-			collectEvents(t, stream)
+			events := collectEvents(t, stream)
 			for _, id := range []string{child.ID, parent.ID} {
 				if err := h.manager.StopWithCause(t.Context(), id, CauseShutdown, "restart"); err != nil {
 					t.Fatal(err)
@@ -1269,19 +1283,38 @@ func TestAlwaysOnChildSettleWake(t *testing.T) {
 			if err := h.manager.Shutdown(t.Context()); err != nil {
 				t.Fatal(err)
 			}
+			if outcome == "refused" {
+				// The last refusal kept the message for a person, and that message must not hide the failure.
+				now := h.manager.now()
+				turnID := events[len(events)-1].TurnID
+				if _, _, err := h.manager.inputQueueStore.(store.SessionInputQuotaWaitStore).EnqueueQuotaWaitInput(
+					t.Context(), store.SessionInputQueueInsert{
+						ID: "kept-at-limit", SessionID: child.ID, MessageID: store.QuotaWaitMessageID(turnID),
+						TurnID: "not-started", Text: "kept message", Mode: store.SessionInputQueueModeQueue,
+						QuotaWait: &store.SessionInputQuotaWait{
+							Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: turnID, Provider: "claude",
+							WaitStartedAt: now, RefusedAt: now, Attempt: quotaGateMaxRefusals,
+						},
+						Now: now,
+					},
+				); err != nil {
+					t.Fatal(err)
+				}
+			}
 			next := &recordingSpawnWakeNotifier{}
 			h.manager = newManagerWithHarness(t, h, WithSessionCatalog(db),
 				WithSessionInputQueueStore(h.manager.inputQueueStore), WithSpawnWakeNotifier(next))
 			cleanupTestManager(t, h.manager)
-			if outcome == "undelivered" {
+			if undelivered {
 				if err := h.manager.ResumeInterruptedSessions(
 					t.Context(),
 					*NewCheckpointResumeFilter(child.ID),
 				); err != nil {
 					t.Fatal(err)
 				}
-				if _, wakes := next.calls(); len(wakes) != 1 || wakes[0].ChildSessionID != child.ID {
-					t.Fatalf("expected one pending wake from the blocked child, got %+v", wakes)
+				if _, wakes := next.calls(); len(wakes) != 1 || wakes[0].ChildSessionID != child.ID ||
+					wakes[0].Reason != wantReason {
+					t.Fatalf("expected one pending %s wake from the blocked child, got %+v", wantReason, wakes)
 				}
 			}
 			for range 2 {
@@ -1291,7 +1324,7 @@ func TestAlwaysOnChildSettleWake(t *testing.T) {
 			}
 			_, wakes := next.calls()
 			want := 0
-			if outcome == "undelivered" {
+			if undelivered {
 				want = 1
 			}
 			if len(wakes) != want {

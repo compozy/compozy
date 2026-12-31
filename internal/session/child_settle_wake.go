@@ -95,7 +95,7 @@ func (m *Manager) automaticChildBadge(ctx context.Context, info *Info) (Badge, e
 		return BadgeUnknown, nil
 	}
 	queue, err := m.InputQueueSummary(ctx, info.ID)
-	if err != nil || queue.PendingInputs > 0 {
+	if err != nil || queue.RunnableInputs() > 0 {
 		return BadgeUnknown, err
 	}
 	receipt, found, err := m.childTurnReceipt(ctx, info.ID)
@@ -263,7 +263,7 @@ func (m *Manager) prepareCreatorWake(
 	if (reason == SpawnWakeReasonCompleted || failedTurnID != "") && info.Lineage.NotifyCreator &&
 		m.spawnWakeCovered(info.Lineage.ParentSessionID, info, badge) {
 		queue, err := m.InputQueueSummary(ctx, info.ID)
-		if err == nil && queue.PendingInputs == 0 {
+		if err == nil && queue.RunnableInputs() == 0 {
 			m.logSpawnWakeSuppressed(ctx, info.Lineage.ParentSessionID, event, spawnWakeMonitorCovers, nil)
 			return event, false
 		}

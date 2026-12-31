@@ -76,7 +76,7 @@ func readMonitorTarget(
 		case err != nil:
 			status.State = monitorpkg.TargetStateUnknown
 			return status
-		case queue.PendingInputs > 0:
+		case queue.RunnableInputs() > 0:
 			status.State, status.TurnFailed = string(session.BadgeRunning), false
 			return status
 		case check == settledTargetChecks:
