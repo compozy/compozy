@@ -33,7 +33,7 @@ export function SessionInspectorOriginSection({
 
   const origin = sessionOriginLedgerValue(session, locale);
   const startedBy = sessionStartedBy(session.started_by);
-  const routed = Boolean(session.runtime?.provider_route);
+  const routed = session.runtime?.provider_route === "proxy";
   if (origin === null && startedBy === null && !routed) return null;
   const seed = origin === null ? null : sessionSeedView(session, locale);
   const routeFailure = origin === null ? null : sessionRouteFailure(session);
