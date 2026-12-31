@@ -162,7 +162,7 @@ func (m *Manager) childTurnReceipt(ctx context.Context, id string) (childTurnRec
 		return childTurnReceipt{}, false, err
 	}
 	if inputs[0].TurnID != rows[0].TurnID {
-		replayed, err := m.replayedTurn(ctx, id, inputs[0].TurnID)
+		replayed, err := m.latestReplayTurn(ctx, id, inputs[0].TurnID, rows[0].TurnID)
 		if err != nil || replayed != rows[0].TurnID {
 			return childTurnReceipt{}, false, err
 		}

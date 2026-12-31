@@ -565,6 +565,110 @@ func (q *Queries) ListPendingQuotaWaitInputsForSession(ctx context.Context, sess
 	return items, nil
 }
 
+const listSessionInputsOfTurn = `-- name: ListSessionInputsOfTurn :many
+SELECT goal_input_batch_max_rowid, id, session_id, prompt_admission_id, message_id, idempotency_key, turn_id, target_turn_id, event_id, status, mode, delivery, superseded_by, steer_delivery, text, synthetic_prompt_json, skill_invocations_json, attachments_json, origin_json, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, runtime_acp_options_json, session_generation, execution_id, run_generation, attempt_count, enqueued_at, dispatch_started_at, sent_at, failed_at, failure_summary, canceled_at, updated_at, loop_run_id, owner_kind, owner_epoch, binding_epoch, prompt_id, prompt_kind, operation_usage_base_tokens, prompt_attempt, dispatchable, activated_at, dispatch_token_hash, fence_kind, fence_disposition, fence_reason_code, fenced_at, terminal_event_start_seq, terminal_event_end_seq, terminal_kind, terminal_stop_reason, terminal_disposition, terminal_reason_code, terminal_tokens_reported, terminal_tokens_used, terminal_at, priority, origin_class, origin_session_id, mentions_json, human_ingress, app_ingress, unattended_counted, browser_annotations_json, origin_sender_key, quota_wait_json FROM session_input_queue
+WHERE session_id = ?1 AND turn_id = ?2 AND turn_id <> ''
+ORDER BY enqueued_at ASC, id ASC
+`
+
+type ListSessionInputsOfTurnParams struct {
+	SessionID string `json:"session_id"`
+	TurnID    string `json:"turn_id"`
+}
+
+func (q *Queries) ListSessionInputsOfTurn(ctx context.Context, arg ListSessionInputsOfTurnParams) ([]SessionInputQueue, error) {
+	rows, err := q.db.QueryContext(ctx, listSessionInputsOfTurn, arg.SessionID, arg.TurnID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SessionInputQueue{}
+	for rows.Next() {
+		var i SessionInputQueue
+		if err := rows.Scan(
+			&i.GoalInputBatchMaxRowid,
+			&i.ID,
+			&i.SessionID,
+			&i.PromptAdmissionID,
+			&i.MessageID,
+			&i.IdempotencyKey,
+			&i.TurnID,
+			&i.TargetTurnID,
+			&i.EventID,
+			&i.Status,
+			&i.Mode,
+			&i.Delivery,
+			&i.SupersededBy,
+			&i.SteerDelivery,
+			&i.Text,
+			&i.SyntheticPromptJson,
+			&i.SkillInvocationsJson,
+			&i.AttachmentsJson,
+			&i.OriginJson,
+			&i.RuntimeProvider,
+			&i.RuntimeModel,
+			&i.RuntimeReasoningEffort,
+			&i.RuntimeSpeed,
+			&i.RuntimeAcpOptionsJson,
+			&i.SessionGeneration,
+			&i.ExecutionID,
+			&i.RunGeneration,
+			&i.AttemptCount,
+			&i.EnqueuedAt,
+			&i.DispatchStartedAt,
+			&i.SentAt,
+			&i.FailedAt,
+			&i.FailureSummary,
+			&i.CanceledAt,
+			&i.UpdatedAt,
+			&i.LoopRunID,
+			&i.OwnerKind,
+			&i.OwnerEpoch,
+			&i.BindingEpoch,
+			&i.PromptID,
+			&i.PromptKind,
+			&i.OperationUsageBaseTokens,
+			&i.PromptAttempt,
+			&i.Dispatchable,
+			&i.ActivatedAt,
+			&i.DispatchTokenHash,
+			&i.FenceKind,
+			&i.FenceDisposition,
+			&i.FenceReasonCode,
+			&i.FencedAt,
+			&i.TerminalEventStartSeq,
+			&i.TerminalEventEndSeq,
+			&i.TerminalKind,
+			&i.TerminalStopReason,
+			&i.TerminalDisposition,
+			&i.TerminalReasonCode,
+			&i.TerminalTokensReported,
+			&i.TerminalTokensUsed,
+			&i.TerminalAt,
+			&i.Priority,
+			&i.OriginClass,
+			&i.OriginSessionID,
+			&i.MentionsJson,
+			&i.HumanIngress,
+			&i.AppIngress,
+			&i.UnattendedCounted,
+			&i.BrowserAnnotationsJson,
+			&i.OriginSenderKey,
+			&i.QuotaWaitJson,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listStoppedQuotaWaitSessionIDs = `-- name: ListStoppedQuotaWaitSessionIDs :many
 SELECT DISTINCT s.id FROM sessions AS s
 JOIN session_input_queue AS q ON q.session_id = s.id

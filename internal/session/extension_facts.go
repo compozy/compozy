@@ -129,7 +129,7 @@ func (m *Manager) readExtensionTurnSingleOpen(ctx context.Context, target string
 			return nil, openErr
 		}
 		var turn *ExtensionSessionTurn
-		turn, err = queryExtensionTurnFromRecorder(ctx, target, recorder)
+		turn, err = m.queryExtensionTurnFromRecorder(ctx, target, recorder)
 		cleanupErr := cleanup()
 		if err == nil {
 			if cleanupErr != nil {
@@ -155,7 +155,7 @@ func (m *Manager) readExtensionTurnSingleOpen(ctx context.Context, target string
 	return nil, fmt.Errorf("session: query events for %q: %w", target, err)
 }
 
-func queryExtensionTurnFromRecorder(
+func (m *Manager) queryExtensionTurnFromRecorder(
 	ctx context.Context, sessionID string, recorder EventReadCloser,
 ) (*ExtensionSessionTurn, error) {
 	input, err := recorder.QueryEventMetadata(ctx, store.EventQuery{
@@ -164,10 +164,26 @@ func queryExtensionTurnFromRecorder(
 	if err != nil || len(input) == 0 || input[0].TurnID == "" {
 		return nil, err
 	}
+	// A quota replay is an actual prompt turn, but it records no input event.
+	terminal, err := recorder.QueryEventMetadata(ctx, store.EventQuery{
+		Types:        []string{acp.EventTypeDone, acp.EventTypeError},
+		TopLevelOnly: true, SequenceFloor: input[0].Sequence, Limit: 1,
+	})
+	if err != nil {
+		return nil, err
+	}
+	terminalTurnID := ""
+	if len(terminal) > 0 {
+		terminalTurnID = terminal[0].TurnID
+	}
+	turnID, err := m.latestReplayTurn(ctx, sessionID, input[0].TurnID, terminalTurnID)
+	if err != nil {
+		return nil, err
+	}
 	return resolveExtensionTurnTerminal(
 		ctx,
 		sessionID,
-		input[0].TurnID,
+		turnID,
 		func(q store.EventQuery) ([]store.SessionEvent, error) {
 			return recorder.Query(ctx, q)
 		},

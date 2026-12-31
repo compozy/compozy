@@ -116,6 +116,44 @@ func (c *testQuotaClock) Advance(d time.Duration) time.Time {
 	return c.now
 }
 
+// seedQuotaReplay stores the queue rows that the refusal of refusedTurn writes. The wait row has the ID
+// "wait-<refusedTurn>" and each follower gets the row "<id>-again".
+func seedQuotaReplay(
+	t testing.TB, db *globaldb.GlobalDB, sessionID, refusedTurn, replayTurn string, attempt int, followers ...string,
+) {
+	t.Helper()
+	now := time.Now()
+	refused := &store.SessionInputRefusedBatch{}
+	for _, id := range followers {
+		refused.Followers = append(refused.Followers, store.SessionInputRefusedFollower{
+			EntryID: id, RestoredID: id + "-again", TurnID: id + "-again-turn",
+		})
+	}
+	if _, created, err := db.EnqueueQuotaWaitInput(t.Context(), store.SessionInputQueueInsert{
+		ID: "wait-" + refusedTurn, SessionID: sessionID, TurnID: replayTurn, Text: "question",
+		QuotaWait: &store.SessionInputQuotaWait{
+			Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: refusedTurn, Provider: "claude",
+			WaitStartedAt: now, RefusedAt: now, Attempt: attempt,
+		},
+		Refused: refused, Now: now,
+	}); err != nil || !created {
+		t.Fatalf("EnqueueQuotaWaitInput(%s) = %t, %v; want a new wait row", refusedTurn, created, err)
+	}
+}
+
+// sendQuotaTestRow records that turnID sent the queue row.
+func sendQuotaTestRow(t testing.TB, db *globaldb.GlobalDB, sessionID, entryID, turnID string) {
+	t.Helper()
+	if _, err := db.DB().ExecContext(t.Context(),
+		`UPDATE session_input_queue SET status = 'dispatching' WHERE id = ? AND session_id = ?`, entryID, sessionID,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.MarkSessionInputSentInTurn(t.Context(), sessionID, entryID, turnID, time.Now()); err != nil {
+		t.Fatalf("MarkSessionInputSentInTurn(%s) error = %v", entryID, err)
+	}
+}
+
 func newQuotaTestHarness(
 	t testing.TB,
 	clock *testQuotaClock,

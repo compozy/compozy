@@ -264,7 +264,7 @@ func (r managerSubagentRuntime) Result(ctx context.Context, id string) (subagent
 		query.BeforeSequence = page[0].Sequence
 	}
 	// A quota replay answers the admitted prompt in a later turn.
-	turn, err := r.m.replayedTurn(ctx, id, turn)
+	turn, err := r.m.latestReplayTurn(ctx, id, turn, newestTerminalTurnID(events))
 	if err != nil {
 		return subagentTurnResult{}, err
 	}
@@ -302,6 +302,16 @@ func (r managerSubagentRuntime) Result(ctx context.Context, id string) (subagent
 		}
 	}
 	return result, nil
+}
+
+// newestTerminalTurnID returns the turn of the first terminal event in events, which start with the newest.
+func newestTerminalTurnID(events []store.SessionEvent) string {
+	for i := range events {
+		if events[i].Type == acp.EventTypeDone || events[i].Type == acp.EventTypeError {
+			return events[i].TurnID
+		}
+	}
+	return ""
 }
 
 // subagentTurnError returns the error that ended the settling turn. A provider failure can leave the

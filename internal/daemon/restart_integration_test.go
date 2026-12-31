@@ -1368,6 +1368,65 @@ func TestDaemonRestartResumesOperatorTurnExtraction(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should queue an interrupted quota replay with the operator input of its refused turn", func(t *testing.T) {
+		ctx := t.Context()
+		db, err := openDaemonTestGlobalDBAtPath(ctx, filepath.Join(t.TempDir(), store.GlobalDatabaseName))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := db.Close(testutil.Context(t)); err != nil {
+				t.Error(err)
+			}
+		}()
+		key := agentmemory.Key{ProfileID: store.DefaultProfileID, Origin: "user", Agent: "coder"}
+		owner := registerExtractionOwner(t, db, key, "main")
+		info := &session.Info{ID: "main", InstanceID: owner.id, ProfileID: key.ProfileID}
+		refusedAt := time.Now().Truncate(time.Millisecond).Add(-48 * time.Hour)
+		interruptedAt := refusedAt.Add(48 * time.Hour)
+		const promise, answer = "Send the invoice to Ana.", "I will send the invoice tomorrow."
+		event := func(kind, turnID, text string, at time.Time) store.SessionEvent {
+			t.Helper()
+			content, err := transcript.MarshalAgentEvent(acp.AgentEvent{Type: kind, TurnID: turnID, Text: text})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return store.SessionEvent{Type: kind, TurnID: turnID, Content: content, Timestamp: at}
+		}
+		// The replay turn has no input event. Its reader adds the input of the refused turn.
+		read := func(_ context.Context, _ string, q store.EventQuery) ([]store.SessionEvent, error) {
+			if q.TurnID == "" {
+				return []store.SessionEvent{
+					{Type: events.SessionRestartInterrupted, TurnID: "replay", Timestamp: interruptedAt},
+				}, nil
+			}
+			if q.TurnID != "replay" {
+				t.Fatalf("unexpected turn %s", q.TurnID)
+			}
+			return []store.SessionEvent{
+				event(acp.EventTypeUserMessage, "refused", promise, refusedAt),
+				event(acp.EventTypeAgentMessage, "replay", answer, interruptedAt),
+			}, nil
+		}
+		if err := recoverInterruptedOperatorTurn(ctx, db.Instances(), info, read); err != nil {
+			t.Fatal(err)
+		}
+		pending, err := db.Instances().PendingExtractions(ctx, memoryBatchSize)
+		if err != nil || len(pending) != 2 {
+			t.Fatalf("pending=%+v err=%v", pending, err)
+		}
+		for _, stream := range pending {
+			if len(stream.Turns) != 1 || stream.Turns[0].TurnID != "replay" ||
+				!stream.Turns[0].At.Equal(interruptedAt) {
+				t.Fatalf("recovered stream: %+v", stream)
+			}
+		}
+		turn, ok, err := readOperatorTurn(ctx, read, "main", "replay", interruptedAt)
+		if err != nil || !ok || turn.TurnID != "replay" || turn.InputTurnID != "refused" ||
+			turn.Operator != promise || turn.Reply != answer {
+			t.Fatalf("turn=%+v admitted=%v err=%v", turn, ok, err)
+		}
+	})
 	t.Run("Should retain separate facts from one quote across a partial replay", func(t *testing.T) {
 		ctx := t.Context()
 		home := t.TempDir()

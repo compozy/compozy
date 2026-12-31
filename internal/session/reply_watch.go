@@ -176,7 +176,7 @@ func (s *replyWatchService) reconcileInitial(
 	if err != nil {
 		if w.TurnID != "" {
 			s.logWatchError(ctx, w, err)
-			return s.reconcileConsumedTurn(ctx, w, target, w.TurnID, w.QueueEntryID, pass)
+			return s.reconcileConsumedTurn(ctx, w, target, inputs, w.TurnID, w.QueueEntryID, pass)
 		}
 		return s.settleReplyAfterGrace(ctx, w, pass, replySettlement{condition: replyAdmissionUnreadable}, err)
 	}
@@ -193,7 +193,7 @@ func (s *replyWatchService) reconcileInitial(
 		return err
 	}
 	if turn != "" {
-		return s.reconcileConsumedTurn(ctx, w, target, turn, queueID, pass)
+		return s.reconcileConsumedTurn(ctx, w, target, inputs, turn, queueID, pass)
 	}
 	if target.ArchivedAt != nil {
 		return s.replyTargetUnavailable(ctx, w)
@@ -233,7 +233,7 @@ func (s *replyWatchService) reconcileUnconsumed(
 			return err
 		}
 		if turn != "" {
-			return s.reconcileConsumedTurn(ctx, w, target, turn, w.QueueEntryID, pass)
+			return s.reconcileConsumedTurn(ctx, w, target, inputs, turn, w.QueueEntryID, pass)
 		}
 	}
 	if outcome == store.ReplyOutcomeDropped {
@@ -252,8 +252,19 @@ func (s *replyWatchService) reconcileUnconsumed(
 }
 
 func (s *replyWatchService) reconcileConsumedTurn(
-	ctx context.Context, w store.ReplyWatch, target *Info, turn, queueID string, pass replyWatchPass,
+	ctx context.Context, w store.ReplyWatch, target *Info, inputs []store.SessionInputQueueEntry,
+	turn, queueID string, pass replyWatchPass,
 ) error {
+	// A refused turn is no answer. The message waits until its replay runs, and the replay answers it.
+	answer, err := s.manager.messageAnswerTurn(ctx, w.TargetSessionID, turn, w.MessageID, inputs)
+	if err != nil {
+		return err
+	}
+	if answer.waiting {
+		s.settleGrace.Delete(w.ID)
+		return nil
+	}
+	turn = answer.turnID
 	active, activeErr := s.manager.ActivePromptRun(ctx, w.TargetSessionID)
 	if activeErr != nil && !errors.Is(activeErr, ErrPromptNotActive) {
 		return activeErr
@@ -271,6 +282,13 @@ func (s *replyWatchService) reconcileConsumedTurn(
 		return s.settleReplyAfterGrace(ctx, w, pass, replySettlement{
 			condition: replyTerminalUnreadable, turnID: turn, terminalID: result.terminalID,
 		}, err)
+	}
+	if result.Outcome == store.ReplyOutcomeFailed {
+		// The provider can refuse the turn after the first read. Its wait row exists before its error event.
+		answer, err := s.manager.messageAnswerTurn(ctx, w.TargetSessionID, turn, w.MessageID, inputs)
+		if err != nil || answer.waiting || answer.turnID != turn {
+			return err
+		}
 	}
 	if target.ArchivedAt != nil || (target.State == StateStopped && target.StopReason != store.StopShutdown) {
 		return s.fireTurnReply(ctx, w, turn, result, "")
@@ -365,10 +383,16 @@ func (s *replyWatchService) OnTurnSettled(ctx context.Context, sessionID, _ stri
 	s.OnSenderTurnSettled(ctx, sessionID)
 }
 func (s *replyWatchService) OnQueueEntryTerminal(ctx context.Context, entry *store.SessionInputQueueEntry) {
-	s.reconcileTarget(ctx, entry.SessionID, entry.MessageID)
+	message, _ := store.OriginalInputMessageID(entry.MessageID)
+	if entry.QuotaWait != nil {
+		// The wait row carries the messages of its refused turn, not a message of its own.
+		message = ""
+	}
+	s.reconcileTarget(ctx, entry.SessionID, message)
 }
 func (s *replyWatchService) OnSteerResolved(ctx context.Context, sessionID, messageID string) {
-	s.reconcileTarget(ctx, sessionID, messageID)
+	message, _ := store.OriginalInputMessageID(messageID)
+	s.reconcileTarget(ctx, sessionID, message)
 }
 
 func (s *replyWatchService) reconcileTarget(ctx context.Context, target, message string) {
