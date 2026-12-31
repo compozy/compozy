@@ -112,6 +112,14 @@ import {
   buildSessionListThreads,
 } from "../../lib/session-list-threads";
 import { alwaysOnShelfOmittedSources } from "../../lib/always-on-shelf";
+import { buildSharedLabelFacets, sourceCatalogKey } from "../../lib/session-labels-model";
+import { useSessionListSelection } from "../../hooks/use-session-list-selection";
+import { SessionListMultiComputerBody } from "../session-list/session-list-body";
+import {
+  LOCAL_COMPUTER,
+  makeComputerFixture,
+} from "@/systems/computers/mocks/remote-computers-fixtures";
+import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 import { SessionListAlwaysOnOlderComputers } from "../session-list/session-list-always-on-shelf";
 import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
 import { shareCatalogData } from "../../lib/session-catalog-sharing";
@@ -7231,6 +7239,220 @@ describe("SessionList breadth and Group by", () => {
         for (const url of catalogReads()) {
           if (shelf === "pinned") expect(url.searchParams.get("pinned")).toBe("only");
           else expect(url.searchParams.getAll("kind")).toEqual(["always_on"]);
+        }
+      }
+    );
+
+    const LABEL_REF = {
+      computerId: LOCAL_COMPUTER_ID,
+      profileId: "default",
+      id: "lg-prio",
+      fallbackGroupName: "Priority",
+      fallbackGroupNameKey: "priority",
+      fallbackGroupMode: "single" as const,
+    };
+    const labelCatalog = (computerId: string, computerName: string) => ({
+      computerId,
+      computerName,
+      profileId: "default",
+      profileName: "default",
+      revision: "c3",
+      status: "ok" as const,
+      canManage: true,
+      groups: [
+        {
+          id: "lg-prio",
+          name: "Priority",
+          name_key: "priority",
+          mode: "single" as const,
+          position: 0,
+        },
+      ],
+      labels: [
+        {
+          id: "ll-urgent",
+          name: "Urgent",
+          name_key: "urgent",
+          color: "#EF4444",
+          group_id: "lg-prio",
+          position: 0,
+          archived: false,
+        },
+      ],
+    });
+    const labelSourcesOf = (
+      catalogs: ReturnType<typeof labelCatalog>[]
+    ): NonNullable<SessionListViewModel["labelSources"]> => ({
+      sources: catalogs,
+      facets: buildSharedLabelFacets(catalogs),
+      bySourceKey: new Map(
+        catalogs.map(catalog => [sourceCatalogKey(catalog.computerId, catalog.profileId), catalog])
+      ),
+      isLoading: false,
+      hasAnySupportedSource: true,
+      allUnsupported: false,
+      confirmedGroupInvalidation: () => ({ invalid: false }),
+    });
+
+    it.each(["pinned", "always_on"] as const)(
+      "IT-002: Should list the %s shelf in the label's sections under Group by a label",
+      async shelf => {
+        const reads = fetcher.getMockImplementation()!;
+        fetcher.mockImplementation(async (input, init) =>
+          new URL((input as Request).url).pathname === "/api/sessions"
+            ? Response.json({
+                sessions: [ROWS[0]],
+                page: { has_more: false, limit: 50, total: 1, working: 0, needs_you: 0 },
+                label_buckets: [
+                  { label_id: "ll-urgent", total: 1 },
+                  { label_id: null, total: 0 },
+                ],
+              })
+            : reads(input, init)
+        );
+        renderList({
+          sessions: [],
+          view: grouped({
+            shelf,
+            groupFilters: {
+              ...shelfFilters[shelf],
+              include_labels: true,
+              label_group_by: "lg-prio",
+              label_catalog_revision: "c3",
+              label_view: "threads",
+            },
+            labelView: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, groupBy: LABEL_REF },
+            labelSources: labelSourcesOf([labelCatalog(LOCAL_COMPUTER_ID, "This computer")]),
+          }),
+        });
+
+        expect(await screen.findByTestId("session-sidebar-session-a1")).toBeVisible();
+        expect(document.querySelector("[data-group-by='label:priority']")).not.toBeNull();
+        // The label's sections replace the project headers, as on Archived.
+        expect(
+          document.querySelector("[data-testid^='session-sidebar-group-project:']")
+        ).toBeNull();
+        expect(catalogReads().length).toBeGreaterThan(0);
+        for (const url of catalogReads()) {
+          if (shelf === "pinned") expect(url.searchParams.get("pinned")).toBe("only");
+          else expect(url.searchParams.getAll("kind")).toEqual(["always_on"]);
+        }
+      }
+    );
+
+    /** Two computers in view: the body the list mounts for Computers Separate or Together. */
+    function renderComputers(
+      shelf: "pinned" | "always_on",
+      computersLayout: "separate" | "together"
+    ) {
+      const source = (key: string, name: string): ComputerSessionsSource => {
+        const isLocal = key === LOCAL_COMPUTER_ID;
+        return {
+          key: key as ComputerSessionsSource["key"],
+          isLocal,
+          name,
+          computer: isLocal
+            ? LOCAL_COMPUTER
+            : makeComputerFixture({ id: key, name, status: "connected" }),
+          read: "ok",
+          detail: isLocal ? "This computer" : "via LAN",
+          canOperate: true,
+          canCreate: true,
+          facets: undefined,
+          count: 1,
+          needsYou: 0,
+          working: 0,
+          laterCount: 0,
+          workspaces: WORKSPACES as never,
+          workspacesLoading: false,
+          workspacesError: false,
+          matchedWorkspaceIds: null,
+          retry: vi.fn(),
+        };
+      };
+      const sessionActions = sessionLifecycleActionsFixture();
+      const shelfView = grouped({
+        shelf,
+        groupFilters: shelfFilters[shelf],
+        groupBy: "none",
+        storedGroupBy: "none",
+        groups: [],
+        allProjects: true,
+      });
+      function Harness() {
+        const { bulk, groupSelection } = useSessionListSelection({
+          grouped: true,
+          selectionKey: `it-002-${shelf}-${computersLayout}`,
+          shelf,
+          sessions: [],
+          visibleThreads: [],
+          collapsedThreads: new Set<string>(),
+          sessionActions,
+        });
+        return (
+          <SessionListMultiComputerBody
+            bulk={bulk}
+            collapsedThreads={new Set<string>()}
+            computersLayout={computersLayout}
+            filtering={false}
+            groupSelection={groupSelection}
+            localLens={{ profile: "default" }}
+            onNewSession={vi.fn()}
+            onProjectFolderDialog={vi.fn()}
+            onSelectSession={vi.fn()}
+            onThreadBranchChange={vi.fn()}
+            pinnedSection={null}
+            scope={{ kind: "all" }}
+            scopedSource={null}
+            search=""
+            sessionActions={sessionActions}
+            sources={[source(LOCAL_COMPUTER_ID, "This computer"), source("cmp_remote", "devbox")]}
+            subagentThreads={{ has: () => false }}
+            testIdPrefix="session-sidebar"
+            view={shelfView}
+          />
+        );
+      }
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      render(
+        <QueryClientProvider client={client}>
+          <UIProvider reducedMotion="never" skipAnimations>
+            <Harness />
+          </UIProvider>
+        </QueryClientProvider>
+      );
+    }
+    const remoteReads = () =>
+      fetcher.mock.calls
+        .map(([input]) => new URL((input as Request).url))
+        .filter(url => url.pathname === "/c/cmp_remote/api/sessions");
+
+    it.each(["pinned", "always_on"] as const)(
+      "IT-002: Should give each computer its own section on the %s shelf under Computers Separate",
+      async shelf => {
+        renderComputers(shelf, "separate");
+
+        expect(await screen.findByTestId("session-sidebar-computer-local")).toBeInTheDocument();
+        expect(screen.getByTestId("session-sidebar-computer-cmp_remote")).toBeInTheDocument();
+        expect(screen.queryByTestId("session-sidebar-together-flat")).not.toBeInTheDocument();
+      }
+    );
+
+    it.each(["pinned", "always_on"] as const)(
+      "IT-002: Should merge every computer into one list on the %s shelf under Computers Together",
+      async shelf => {
+        renderComputers(shelf, "together");
+
+        expect(await screen.findByTestId("session-sidebar-together-flat")).toBeInTheDocument();
+        expect(screen.queryByTestId("session-sidebar-computer-cmp_remote")).not.toBeInTheDocument();
+        // The second computer's read carries the shelf's population.
+        await waitFor(() => expect(remoteReads().length).toBeGreaterThan(0));
+        for (const url of remoteReads()) {
+          if (shelf === "pinned") expect(url.searchParams.get("pinned")).toBe("only");
+          else {
+            expect(url.searchParams.getAll("kind")).toEqual(["always_on"]);
+            expect(url.searchParams.get("kind_match")).toBeNull();
+          }
         }
       }
     );
