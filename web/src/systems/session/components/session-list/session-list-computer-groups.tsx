@@ -14,7 +14,10 @@ import { useSessionListGroupMatches } from "../../hooks/use-session-list-group-m
 import { usePublishSessionListGroupRows } from "../../hooks/use-session-list-group-rows";
 import { useSessionListTogetherFlatPages } from "../../hooks/use-session-list-together-flat-pages";
 import type { SessionRowSelection } from "../../hooks/use-session-selection";
-import { SessionListComputerContext } from "../../lib/session-list-computer";
+import {
+  SessionListComputerContext,
+  sessionComputerReadable,
+} from "../../lib/session-list-computer";
 import { computerWorkspaceBadgeIdentity } from "../../lib/session-list-computer-filter";
 import { matchedSessionListGroups } from "../../lib/session-list-group-matches";
 import type { SessionListGroupSpec } from "../../lib/session-list-groups";
@@ -38,6 +41,7 @@ import type { GroupRowProps } from "./session-list-group-body";
 import { SessionListGroupSection } from "./session-list-groups";
 import { SessionListRemoteFooter } from "./session-list-remote-body";
 import { SessionListSkeleton } from "./session-list-skeleton";
+import { SessionListShelfLocation } from "./session-list-shelf-location";
 import { SessionListThreadList } from "./session-list-thread-list";
 
 function TogetherGroupList({
@@ -253,23 +257,30 @@ export function SessionListTogetherFlatBody({
       )}
       <SessionListComputerContext value={computerMap}>
         <SessionListBadgeContext value={badgeOf}>
-          <SessionListThreadList
-            collapsedThreads={rows.collapsedThreads}
-            currentSessionId={rows.currentSessionId}
-            emptyMessage={
-              connecting.length === 0 && failed.length === 0 && denied.length === 0
-                ? emptyMessage
-                : null
-            }
-            onSelectSession={rows.onSelectSession}
-            onThreadBranchChange={rows.onThreadBranchChange}
-            ownerOf={view.aggregate ? view.ownerOf : undefined}
-            selection={selection}
-            sessionActions={rows.sessionActions}
-            subagentThreads={rows.subagentThreads}
-            testIdPrefix={rows.testIdPrefix}
-            threads={threads}
-          />
+          <SessionListShelfLocation
+            shelf={view.shelf}
+            sessions={mergedSessions}
+            badgeOf={badgeOf}
+            readable={session => sessionComputerReadable(computerMap, session)}
+          >
+            <SessionListThreadList
+              collapsedThreads={rows.collapsedThreads}
+              currentSessionId={rows.currentSessionId}
+              emptyMessage={
+                connecting.length === 0 && failed.length === 0 && denied.length === 0
+                  ? emptyMessage
+                  : null
+              }
+              onSelectSession={rows.onSelectSession}
+              onThreadBranchChange={rows.onThreadBranchChange}
+              ownerOf={view.aggregate ? view.ownerOf : undefined}
+              selection={selection}
+              sessionActions={rows.sessionActions}
+              subagentThreads={rows.subagentThreads}
+              testIdPrefix={rows.testIdPrefix}
+              threads={threads}
+            />
+          </SessionListShelfLocation>
         </SessionListBadgeContext>
       </SessionListComputerContext>
       {denied.map(item => (

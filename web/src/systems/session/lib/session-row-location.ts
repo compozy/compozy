@@ -17,8 +17,8 @@ export interface SessionRowLocation {
 export type SessionRowLocationOf = (session: SessionPayload) => SessionRowLocation | undefined;
 
 /**
- * Resolves a Pinned row's location line. Provided only by the Pinned section and the Pinned
- * shelf: anywhere else a row already sits under its project and folder.
+ * Resolves a row's location line. Provided only by the Pinned section and, while ungrouped, the
+ * Pinned and Always-on shelves (BR-3): anywhere else a row already sits under its project and folder.
  */
 export const SessionListLocationContext = createContext<SessionRowLocationOf | undefined>(
   undefined
