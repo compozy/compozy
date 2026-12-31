@@ -132,7 +132,10 @@ func (m *Manager) requeueQuotaWaitOnDispatchError(ctx context.Context, failure *
 	m.sessionLogger(failure.session).WarnContext(
 		ctx,
 		"session: quota wait dispatch failed; requeued with backoff",
-		"entry_id", keptEntryID, "mode", prev.Mode, "attempt", failure.attempt, "error", failure.redactedCause,
+		"entry_id", keptEntryID,
+		quotaEvidenceModeKey, prev.Mode,
+		quotaEvidenceAttemptKey, failure.attempt,
+		"error", failure.redactedCause,
 	)
 	if failure.session != nil {
 		m.refreshQuotaWaitSession(ctx, failure.session)
@@ -140,6 +143,9 @@ func (m *Manager) requeueQuotaWaitOnDispatchError(ctx context.Context, failure *
 }
 
 func (m *Manager) isShutdownQuotaDispatchCancel(session *Session, cause error) bool {
+	if errors.Is(cause, ErrDaemonShuttingDown) {
+		return true
+	}
 	if !errors.Is(cause, context.Canceled) {
 		return false
 	}
@@ -231,10 +237,10 @@ func (m *Manager) exhaustQuotaWaitOnDispatchError(ctx context.Context, failure *
 		ctx, failure.session, failure.attemptTurnID, transcript.MarkerProviderQuotaWait,
 		quotaWaitAttemptLimitSummary,
 		map[string]any{
-			"provider": failure.key.provider,
-			"mode":     prev.Mode,
-			"attempt":  failure.attempt,
-			"reason":   quotaWaitEndedReasonAttemptLimit,
+			runtimeChangedEvidenceProviderKey: failure.key.provider,
+			quotaEvidenceModeKey:              prev.Mode,
+			quotaEvidenceAttemptKey:           failure.attempt,
+			"reason":                          quotaWaitEndedReasonAttemptLimit,
 		},
 	)
 	if failure.session != nil {

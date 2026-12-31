@@ -21,14 +21,17 @@ func (m *Manager) grantOperatorQuotaPermit(ctx context.Context, sessionID string
 		return
 	}
 	key := g.sessions[sessionID]
-	if !bound {
-		if pool := g.pools[key]; pool != nil {
-			if entry := pool.entries[sessionID]; entry != nil && len(entry.entryIDs) > 0 {
+	if pool := g.pools[key]; pool != nil {
+		if entry := pool.entries[sessionID]; entry != nil {
+			entry.reopenNotBefore = time.Time{}
+			entry.reopenPaused = false
+			if !bound && len(entry.entryIDs) > 0 {
 				ids = maps.Clone(entry.entryIDs)
 				bound = true
 			}
 		}
 	}
+	delete(g.reopenFailures, sessionID)
 	m.grantPermitLocked(sessionID, key, m.now().UTC(), true, ids, bound, false)
 	g.mu.Unlock()
 	if live, ok := m.Get(sessionID); ok {

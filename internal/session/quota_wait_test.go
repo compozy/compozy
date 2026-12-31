@@ -2080,6 +2080,7 @@ type failingQuotaWaitInputStore struct {
 	enqueueErr       error
 	hasSourceTurnErr error
 	pendingWaitsErr  error
+	pendingWaitsHook func(sessionID string) error
 }
 
 func (s *failingQuotaWaitInputStore) EnqueueQuotaWaitInput(
@@ -2107,6 +2108,11 @@ func (s *failingQuotaWaitInputStore) ListPendingQuotaWaitInputsForSession(
 	ctx context.Context,
 	sessionID string,
 ) ([]store.SessionInputQueueEntry, error) {
+	if s.pendingWaitsHook != nil {
+		if err := s.pendingWaitsHook(sessionID); err != nil {
+			return nil, err
+		}
+	}
 	if s.pendingWaitsErr != nil {
 		return nil, s.pendingWaitsErr
 	}

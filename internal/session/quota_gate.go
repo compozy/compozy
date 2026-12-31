@@ -75,12 +75,24 @@ func makeQuotaGateKey(routeID, provider, model string) quotaGateKey {
 }
 
 type quotaGateEntry struct {
-	sessionID     string
-	waitStartedAt time.Time
-	notBefore     time.Time
-	keepOnly      bool
-	shutdownBoot  bool
-	entryIDs      map[string]struct{}
+	sessionID       string
+	waitStartedAt   time.Time
+	notBefore       time.Time
+	reopenNotBefore time.Time
+	keepOnly        bool
+	reopenPaused    bool
+	shutdownBoot    bool
+	entryIDs        map[string]struct{}
+}
+
+func (e *quotaGateEntry) effectiveNotBefore() time.Time {
+	if e == nil {
+		return time.Time{}
+	}
+	if e.reopenNotBefore.After(e.notBefore) {
+		return e.reopenNotBefore
+	}
+	return e.notBefore
 }
 
 type quotaGatePool struct {
@@ -133,6 +145,7 @@ type quotaGate struct {
 	pools              map[quotaGateKey]*quotaGatePool
 	permits            map[string]*quotaGatePermit
 	sessions           map[string]quotaGateKey
+	reopenFailures     map[string]int
 	firstOutputTimeout time.Duration
 	staggerSpacing     time.Duration
 	permitUnusedTTL    time.Duration
@@ -293,6 +306,7 @@ func (m *Manager) unregisterQuotaGateSessionLocked(sessionID string) {
 			}
 		}
 	}
+	delete(g.reopenFailures, sessionID)
 	m.revokePermitLocked(sessionID)
 }
 
@@ -386,9 +400,10 @@ func (m *Manager) startOrAdvancePoolReleaseLocked(pool *quotaGatePool, now time.
 		if _, hasPermit := m.quotaGate.permits[entry.sessionID]; hasPermit {
 			continue
 		}
-		if !entry.notBefore.IsZero() && entry.notBefore.After(now) {
-			if earliestNotBefore.IsZero() || entry.notBefore.Before(earliestNotBefore) {
-				earliestNotBefore = entry.notBefore
+		notBefore := entry.effectiveNotBefore()
+		if !notBefore.IsZero() && notBefore.After(now) {
+			if earliestNotBefore.IsZero() || notBefore.Before(earliestNotBefore) {
+				earliestNotBefore = notBefore
 			}
 			continue
 		}
@@ -426,9 +441,10 @@ func (m *Manager) scheduleNextAfterReleaseLocked(pool *quotaGatePool, now time.T
 		if _, hasPermit := m.quotaGate.permits[entry.sessionID]; hasPermit {
 			continue
 		}
-		if !entry.notBefore.IsZero() && entry.notBefore.After(now) {
-			if earliestNotBefore.IsZero() || entry.notBefore.Before(earliestNotBefore) {
-				earliestNotBefore = entry.notBefore
+		notBefore := entry.effectiveNotBefore()
+		if !notBefore.IsZero() && notBefore.After(now) {
+			if earliestNotBefore.IsZero() || notBefore.Before(earliestNotBefore) {
+				earliestNotBefore = notBefore
 			}
 			continue
 		}
@@ -449,11 +465,12 @@ func (m *Manager) scheduleNextAfterReleaseLocked(pool *quotaGatePool, now time.T
 func (m *Manager) armPoolNotBeforeTimerLocked(pool *quotaGatePool, now time.Time) {
 	var earliest time.Time
 	for _, entry := range pool.entries {
-		if entry.keepOnly || entry.notBefore.IsZero() || !entry.notBefore.After(now) {
+		notBefore := entry.effectiveNotBefore()
+		if entry.keepOnly || entry.reopenPaused || notBefore.IsZero() || !notBefore.After(now) {
 			continue
 		}
-		if earliest.IsZero() || entry.notBefore.Before(earliest) {
-			earliest = entry.notBefore
+		if earliest.IsZero() || notBefore.Before(earliest) {
+			earliest = notBefore
 		}
 	}
 	if !earliest.IsZero() {

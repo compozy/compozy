@@ -104,6 +104,7 @@ func (m *Manager) ProviderPoolChanged(providerID string) {
 		if target != "" && key.provider != target {
 			continue
 		}
+		m.resetPoolReopenRetryStateLocked(pool)
 		state, routed := m.lookupProviderPool(key.provider, key.model)
 		if !routed {
 			// Proxy turned off: run the same ordered release on the direct route.
@@ -365,88 +366,6 @@ func (m *Manager) checkClaimedQuotaGate(
 	return false
 }
 
-// requeueQuotaGateAfterDispatchFailure revokes the failed permit, registers sessionID again
-// with its repeat backoff notBefore, and arms the pool release timer when the pool is open
-// (or the proxy is off) so the session releases without waiting for another ProviderPoolChanged.
-func (m *Manager) requeueQuotaGateAfterDispatchFailure(
-	sessionID string,
-	key quotaGateKey,
-	waitStartedAt time.Time,
-	notBefore time.Time,
-	entryID string,
-) {
-	if m == nil || strings.TrimSpace(sessionID) == "" {
-		return
-	}
-	now := m.now().UTC()
-	var granted []*quotaGatePermit
-
-	g := &m.quotaGate
-	g.mu.Lock()
-	if g.closed {
-		g.mu.Unlock()
-		return
-	}
-	granted = append(granted, m.revokeFailedDispatchPermitLocked(sessionID, key, now)...)
-	pool := m.registerQuotaGateWaitLocked(sessionID, key, waitStartedAt, notBefore, false, false, entryID)
-	if m.quotaGatePoolCanRelease(key) {
-		if !pool.releasing ||
-			(pool.probeSettled && (pool.releaseTimer == nil || !m.poolHasReadyEntryLocked(pool, now))) {
-			granted = append(granted, m.startOrAdvancePoolReleaseLocked(pool, now)...)
-		}
-	} else if pool.releasing {
-		m.stopPoolReleaseLocked(pool)
-	}
-	g.mu.Unlock()
-
-	m.finalizeAndDispatchPermits(granted)
-}
-
-func (m *Manager) quotaGatePoolCanRelease(key quotaGateKey) bool {
-	state, routed := m.lookupProviderPool(key.provider, key.model)
-	return !routed || (state.Status == ProviderPoolOpen && state.ResumeSessions)
-}
-
-func (m *Manager) revokeFailedDispatchPermitLocked(
-	sessionID string,
-	nextKey quotaGateKey,
-	now time.Time,
-) []*quotaGatePermit {
-	g := &m.quotaGate
-	permit := g.permits[sessionID]
-	if permit == nil {
-		return nil
-	}
-	var granted []*quotaGatePermit
-	if prevPool := g.pools[permit.key]; prevPool != nil &&
-		prevPool.releasing && prevPool.probeSessionID == sessionID && !prevPool.probeSettled {
-		prevPool.releasing = false
-		prevPool.probeSessionID = ""
-		prevPool.probeSettled = false
-		m.cancelPoolTimerLocked(prevPool)
-		if permit.key != nextKey && m.quotaGatePoolCanRelease(permit.key) {
-			granted = m.startOrAdvancePoolReleaseLocked(prevPool, now)
-		}
-	}
-	m.revokePermitLocked(sessionID)
-	return granted
-}
-
-func (m *Manager) poolHasReadyEntryLocked(pool *quotaGatePool, now time.Time) bool {
-	for _, entry := range pool.entries {
-		if entry == nil || entry.keepOnly {
-			continue
-		}
-		if _, hasPermit := m.quotaGate.permits[entry.sessionID]; hasPermit {
-			continue
-		}
-		if entry.notBefore.IsZero() || !entry.notBefore.After(now) {
-			return true
-		}
-	}
-	return false
-}
-
 func (m *Manager) onQuotaGatePoolTimer(key quotaGateKey, seq uint64) {
 	now := m.now().UTC()
 	var granted []*quotaGatePermit
@@ -493,8 +412,7 @@ func (m *Manager) dispatchQuotaWaitSession(sessionID string) {
 	}
 	m.startTrackedPromptTask(func() {
 		ctx := m.fallbackLifecycleContext()
-		if m.reopenShutdownQuotaWaitSession(ctx, sessionID) {
-			m.startNextQueuedInputPromptWithContext(ctx, sessionID)
+		if !m.reopenShutdownQuotaWaitSession(ctx, sessionID) {
 			return
 		}
 		m.startNextQueuedInputPromptWithContext(ctx, sessionID)
@@ -504,7 +422,7 @@ func (m *Manager) dispatchQuotaWaitSession(sessionID string) {
 func sortedEligiblePoolEntries(pool *quotaGatePool) []*quotaGateEntry {
 	entries := make([]*quotaGateEntry, 0, len(pool.entries))
 	for _, entry := range pool.entries {
-		if entry == nil || entry.keepOnly {
+		if entry == nil || entry.keepOnly || entry.reopenPaused {
 			continue
 		}
 		entries = append(entries, entry)
@@ -541,4 +459,5 @@ func (m *Manager) closeQuotaGate() {
 	g.pools = nil
 	g.permits = nil
 	g.sessions = nil
+	g.reopenFailures = nil
 }
