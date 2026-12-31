@@ -11,8 +11,11 @@
   An agent process that exits by itself and a fatal prompt failure keep the wait. After **Don't continue**, the next queued message of a live session runs.
   A silent turn continues when its pool stops waiting before the stop. A stop, archive or delete adds no `not_sent` marker.
   A refused batch keeps its first message in the wait row and returns each follower to the queue. A reply watch and a subagent result follow the message to the turn that answers it.
-  After the attempt limit in a child, its parent gets `failed`. For a silent last turn, the error names the limit, and the result keeps the last partial text. The extension turn state and the reply watch read `failed` too.
-  After **Don't continue** on a child, its parent gets `failed` for a refused turn, or `canceled` with the partial text for a silent turn. A child that a daemon restart stopped, and that did not
+  A turn that did provider work does not get its message again, also when the work arrives during the stop of a silent turn. Its continuation replaces the kept message in one transaction.
+  If that write fails, the wait ends. Known limit: after a daemon crash between the first output and the end of such a turn, the kept message can run again.
+  After the attempt limit in a delegated subagent, its parent gets `failed`. For a silent last turn, the error names the limit, and the result keeps the last partial text. The extension turn state and the reply watch read `failed` too.
+  The parent of a spawned child gets the early-stop wake at that limit, not a `failed` result.
+  After **Don't continue** on a delegated subagent, its parent gets `failed` for a refused turn, or `canceled` with the partial text for a silent turn. A child that a daemon restart stopped, and that did not
   open again, gives `interrupted`. A queued message keeps the subagent open.
   `compozy daemon stop` cancels each open delegate, as before. A child that waits continues after the next start, but its parent does not get the answer. A daemon restart, also for an update, keeps the delegate open.
   The saved route ID uses the server address and the provider, so a new client key keeps the waits. Without an Antigravity model, a connection saves `direct` for `agy`, and an explicit request is refused.

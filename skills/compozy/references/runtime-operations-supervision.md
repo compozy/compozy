@@ -85,8 +85,10 @@ their own retry rules.
   before it.
 - An `error` event with `provider_error.quota_wait: true` is a refusal that the wait handles. Do not report it as
   a failure. Read `quota_wait` for the present state.
-- If the turn did no work, CompozyOS sends the original prompt again. If the turn did work, CompozyOS sends a
-  prompt that asks the agent to check the present state and to continue without repeated steps.
+- If the turn did no work, CompozyOS sends the original prompt again. If the turn did work, CompozyOS does not send
+  that prompt again. It sends one that asks the agent to check the present state and to continue without repeated
+  steps. This includes work that arrives during the stop of a silent turn.
+- If CompozyOS cannot save the wait of a turn that stopped, the wait ends. Send a new prompt.
 - After that prompt, check the files, commits and external effects before you repeat an action.
 - A new prompt replaces the wait when the turn already did work. If the turn did no work, the original prompt
   runs first, and the new prompt follows.
@@ -96,8 +98,9 @@ their own retry rules.
   minutes when the whole pool is at its limit. It does not stop a turn with a running tool or an open question. If the pool
   stops waiting before the stop, the turn continues. An operator cancel during this stop ends the wait. A steer does not.
 - After five refusals without progress, the automatic attempts stop, and the operator decides. If the turn already
-  did work, no prompt is kept and `quota_wait` is absent. The last `error` event then has no
-  `provider_error.quota_wait`, so treat it as a normal provider error. A transcript marker records the stop.
+  did work, no prompt is kept and `quota_wait` is absent. The last `error` event of a refused turn then has no
+  `provider_error.quota_wait`, so treat it as a normal provider error. A silent turn has no `error` event. A
+  transcript marker records the stop.
 - The wait survives the end of the daemon: a restart, `compozy daemon stop`, a computer reboot or a
   crash. It also survives an agent process that exits by itself, and an agent error that ends the session. The session
   is then `stopped`, and it opens again when quota returns. You do not need to resume it. A stop, archive or
@@ -116,16 +119,20 @@ their own retry rules.
   not delegate the same work again.
 - After `compozy daemon stop`, the child keeps its wait and continues after the next start, but its subagent row is
   already `canceled`. The parent gets no answer. Read the answer in the child session before you delegate the work again.
-- After five refusals without progress in a child, its parent gets `failed`. For a silent last turn, the error names the
+- After five refusals without progress in a subagent, its parent gets `failed`. For a silent last turn, the error names the
   attempt limit, and the result keeps the last partial text. For a refused last turn, the error is the provider error,
   and the result does not include the text of earlier attempts. Read the child session for that text.
-- After **Don't continue** on a child, its parent gets a result: `failed` with the provider error for a refused turn, or
+- At the same limit, a child from `compozy__session_create` or `compozy__session_spawn` has the badge `needs_attention`.
+  Its parent gets the early-stop wake, not a `failed` result.
+- After **Don't continue** on a subagent, its parent gets a result: `failed` with the provider error for a refused turn, or
   `canceled` with the partial text for a silent turn that CompozyOS stopped. A child that a daemon restart
   stopped, and that did not open again, gives `interrupted`. None of these results is complete work.
   A queued message keeps the subagent open, and the turn of that message gives the result.
 - If the daemon crashes while it starts a waiting prompt, the prompt returns to its wait when CompozyOS can prove that
   the turn did not start. If not, it gets a "not sent" marker, but the turn may have run. Check the files, commits
   and external effects before you send it again.
+- If the daemon crashes during the stop of a silent turn whose first work arrived in that stop, the original prompt can
+  run again. Check for repeated effects.
 - With `session.restart.auto_continue = false`, the session does not continue by itself after the daemon starts again.
   If the turn already did work, the wait ends. A prompt that did not run stays saved, and it runs before the next
   prompt. The setting has no effect when only the agent process exits: the wait stays, and the session opens again.
