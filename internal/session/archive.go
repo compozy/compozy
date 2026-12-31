@@ -263,9 +263,6 @@ func (m *Manager) setArchived(
 	if !ok || archiveStore == nil {
 		return nil, ErrSessionArchiveUnavailable
 	}
-	if archived {
-		m.cancelQuotaWaitsForLifecycle(ctx, sessionID, "session_archived")
-	}
 	stored, err := m.setSessionArchivedWithResumeGuard(
 		ctx,
 		archiveStore,
@@ -389,6 +386,11 @@ func (m *Manager) setSessionArchivedWithResumeGuard(
 			return store.SessionInfo{}, store.ErrSubagentArchiveRequiresSettled
 		}
 		return store.SessionInfo{}, newArchiveRequiresStoppedError(sessionID, nil)
+	}
+	if live, ok := m.Get(sessionID); !ok || live.Info().State == StateStopped {
+		if err := m.cancelQuotaWaitsForLifecycle(ctx, sessionID, "session_archived"); err != nil {
+			return store.SessionInfo{}, err
+		}
 	}
 	return archiveStore.SetSessionArchived(ctx, workspaceID, sessionID, true)
 }

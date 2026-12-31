@@ -5389,7 +5389,7 @@ func TestGlobalDBSessionInputQueueQuotaWait(t *testing.T) {
 	)
 
 	t.Run(
-		"Should list only non-archived daemon-shutdown sessions with pending quota wait rows (UT-035)",
+		"Should list stopped unarchived sessions with current-generation queued wait rows regardless of stop reason (UT-035)",
 		func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
@@ -5447,19 +5447,11 @@ func TestGlobalDBSessionInputQueueQuotaWait(t *testing.T) {
 				true,
 			)
 			registerWithStop(
-				"sess-daemon-other-stop",
+				"sess-crash-other-reason",
 				"stopped",
-				store.StopUserCanceled,
+				store.StopAgentCrashed,
 				"daemon",
-				"spawn_reaper:orphaned",
-				false,
-			)
-			registerWithStop(
-				"sess-human-forged-detail",
-				"stopped",
-				store.StopUserCanceled,
-				"human",
-				"daemon stopped by user",
+				"unexpected exit",
 				false,
 			)
 			registerWithStop(
@@ -5479,20 +5471,38 @@ func TestGlobalDBSessionInputQueueQuotaWait(t *testing.T) {
 				true,
 			)
 			registerWithStop(
-				"sess-user-stopped",
+				"sess-stopped-dispatching",
 				"stopped",
-				store.StopUserCanceled,
-				"human",
-				"requested by user",
+				store.StopShutdown,
+				"daemon",
+				"Interrupted by daemon restart.",
 				false,
 			)
+			if _, found, err := db.ClaimNextSessionInput(ctx, "sess-stopped-dispatching", now); err != nil || !found {
+				t.Fatalf("ClaimNextSessionInput(dispatching) = (%t, %v), want (true, nil)", found, err)
+			}
+			registerWithStop(
+				"sess-stopped-stale-gen",
+				"stopped",
+				store.StopShutdown,
+				"daemon",
+				"Interrupted by daemon restart.",
+				false,
+			)
+			if _, err := db.db.ExecContext(
+				ctx,
+				`UPDATE sessions SET input_generation = input_generation + 1 WHERE id = ?`,
+				"sess-stopped-stale-gen",
+			); err != nil {
+				t.Fatalf("bump input_generation error = %v", err)
+			}
 			registerWithStop("sess-still-active", "active", "", "", "", false)
 
 			ids, err := db.ListShutdownStoppedQuotaWaitSessionIDs(ctx)
 			if err != nil {
 				t.Fatalf("ListShutdownStoppedQuotaWaitSessionIDs() error = %v", err)
 			}
-			want := []string{"sess-daemon-stop-ok", "sess-shutdown-ok"}
+			want := []string{"sess-crash-other-reason", "sess-daemon-stop-ok", "sess-shutdown-ok"}
 			if !slices.Equal(ids, want) {
 				t.Fatalf("shutdown quota wait sessions = %v, want %v", ids, want)
 			}

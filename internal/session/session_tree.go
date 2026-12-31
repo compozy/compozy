@@ -217,11 +217,41 @@ func (m *Manager) archiveTreeWithResumeGuard(
 			}
 		}
 	}
+	if !m.sessionTreeHasLiveMember(ctx, sessionID, descendants) {
+		if err := m.cancelQuotaWaitsForLifecycle(ctx, sessionID, "session_archived"); err != nil {
+			return store.SessionTreeArchive{}, err
+		}
+		for i := range descendants {
+			if err := m.cancelQuotaWaitsForLifecycle(ctx, descendants[i].ID, "session_archived"); err != nil {
+				return store.SessionTreeArchive{}, err
+			}
+		}
+	}
 	archived, err := archiveTree(ctx, workspaceID, sessionID)
 	if err != nil {
 		return store.SessionTreeArchive{}, archiveStoreError(sessionID, err)
 	}
 	return archived, nil
+}
+
+func (m *Manager) sessionTreeHasLiveMember(
+	ctx context.Context, rootID string, descendants []store.SessionInfo,
+) bool {
+	if live, ok := m.Get(rootID); ok && live.Info().State != StateStopped {
+		return true
+	}
+	if meta, err := m.readSessionMetaReadOnly(ctx, rootID); err == nil && liveState(State(meta.State)) {
+		return true
+	}
+	for i := range descendants {
+		if liveState(State(descendants[i].State)) {
+			return true
+		}
+		if live, ok := m.Get(descendants[i].ID); ok && live.Info().State != StateStopped {
+			return true
+		}
+	}
+	return false
 }
 
 // DeleteWithChildren deletes a session with its hierarchy descendants, deepest

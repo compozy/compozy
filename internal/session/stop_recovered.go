@@ -120,7 +120,7 @@ func (m *Manager) prepareRecoveredStopRun(
 	}
 	err = m.dispatchRecoveredPreStop(operationCtx, &meta, run.guard)
 	if err == nil {
-		err = m.commitRecoveredStop(operationCtx, run, &meta)
+		err = m.commitRecoveredStop(operationCtx, run, &meta, cause, detail)
 	}
 	if err != nil {
 		unlock()
@@ -191,7 +191,7 @@ func (m *Manager) replayRecoveredStopSettlement(
 ) {
 	// The receipt committed the stop. Only replacement ownership still needs a fence.
 	if run.guard != nil && run.guard.sourceOnly {
-		if err := m.commitRecoveredStop(ctx, run, meta); err != nil {
+		if err := m.commitRecoveredStop(ctx, run, meta, run.cause, meta.StopDetail); err != nil {
 			unlock()
 			m.failRecoveredStopPreparation(run, err)
 			return

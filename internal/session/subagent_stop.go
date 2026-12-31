@@ -257,6 +257,19 @@ func (s *subagentService) stopParentDelegate(ctx context.Context, row *store.Ses
 	}
 	settled := store.IsSubagentStatusTerminal(row.Status) && row.Status != store.SubagentStatusCanceled
 	if child.Info == nil || child.Info.State == StateStopped {
+		if child.Info != nil {
+			ownedByParent := !settled ||
+				(child.Info.Lineage != nil &&
+					child.Info.Lineage.AutoStopOnParent &&
+					child.Info.Lineage.ParentSessionID == row.ParentSessionID)
+			if ownedByParent {
+				if runtime, ok := s.runtime.(managerSubagentRuntime); ok {
+					if err := runtime.m.CancelStoppedSessionQuotaWaits(ctx, id); err != nil {
+						return err
+					}
+				}
+			}
+		}
 		if settled {
 			return s.OnParentStopped(ctx, id)
 		}

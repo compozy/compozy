@@ -94,7 +94,9 @@ func (m *Manager) deleteSession(ctx context.Context, id string, opts sessionDele
 	// Stop settlement and its subagent/Goal callbacks can acquire lifecycleMu.
 	// Keep them outside the global staging lock. The conversation operation
 	// prevents resume, another deletion, or workspace removal from racing us.
-	m.cancelQuotaWaitsForLifecycle(ctx, target, "session_deleted")
+	if err := m.cancelQuotaWaitsForLifecycle(ctx, target, "session_deleted"); err != nil {
+		return err
+	}
 	info, accepted, err := m.prepareSessionDelete(ctx, target)
 	defer func() { err = deleteStopError(accepted, err) }()
 	if err != nil {
@@ -192,6 +194,9 @@ func (m *Manager) deleteMissingSession(
 	// delete must still refuse to erase a budgeted, unreconciled session;
 	// otherwise the next restart could silently clear the recovery pause.
 	if err := m.reconcileBudgetSessionBeforeDeletion(ctx, target); err != nil {
+		return true, finishSubagent, err
+	}
+	if err := m.cancelQuotaWaitsForLifecycle(ctx, target, "session_deleted"); err != nil {
 		return true, finishSubagent, err
 	}
 	stopInfo := *info

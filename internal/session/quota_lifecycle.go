@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -306,28 +307,45 @@ func silentQuotaTurnWaitPayload(
 	return inputSnap, fallbackSource, wait
 }
 
+// CancelStoppedSessionQuotaWaits removes pending quota wait rows for an already-stopped session
+// when an operator stop arrives before the pool reopens.
+func (m *Manager) CancelStoppedSessionQuotaWaits(ctx context.Context, sessionID string) error {
+	return m.cancelQuotaWaitsForLifecycle(ctx, sessionID, "session_stopped")
+}
+
 // cancelQuotaWaitsForLifecycle removes quota wait rows before a stop, archive, or delete transition.
 // Daemon shutdown never calls this, so shutdown preserves wait rows for boot recovery.
-func (m *Manager) cancelQuotaWaitsForLifecycle(ctx context.Context, sessionID, reason string) {
+func (m *Manager) cancelQuotaWaitsForLifecycle(ctx context.Context, sessionID, reason string) error {
+	_, err := m.cancelQuotaWaitsForLifecycleEntries(ctx, sessionID, reason)
+	return err
+}
+
+func (m *Manager) cancelQuotaWaitsForLifecycleEntries(
+	ctx context.Context,
+	sessionID string,
+	reason string,
+) ([]store.SessionInputQueueEntry, error) {
 	if m == nil || strings.TrimSpace(sessionID) == "" {
-		return
+		return nil, nil
 	}
 	targetID := strings.TrimSpace(sessionID)
+	var canceled []store.SessionInputQueueEntry
+	if m.inputQueue != nil {
+		var err error
+		canceled, err = m.inputQueue.CancelLifecycleQuotaWaits(ctx, targetID)
+		if err != nil {
+			m.logger.WarnContext(ctx, "session: cancel quota wait rows for lifecycle failed",
+				"session_id", targetID, "reason", reason, "error", err)
+			return nil, fmt.Errorf("session: cancel quota wait rows for %q (%s): %w", targetID, reason, err)
+		}
+	}
 	m.unregisterQuotaGateSession(targetID)
 	m.quotaWaitTrack.clearSession(targetID)
-	if m.inputQueue == nil {
-		return
-	}
-	canceled, err := m.inputQueue.CancelLifecycleQuotaWaits(ctx, targetID)
-	if err != nil {
-		m.logger.WarnContext(ctx, "session: cancel quota wait rows for lifecycle failed",
-			"session_id", targetID, "reason", reason, "error", err)
-		return
-	}
 	target, _ := m.Get(targetID)
 	for i := range canceled {
 		m.logCanceledQuotaWait(ctx, target, &canceled[i], reason)
 	}
+	return canceled, nil
 }
 
 func (m *Manager) logCanceledQuotaWait(

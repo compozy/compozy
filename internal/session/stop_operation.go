@@ -104,6 +104,12 @@ func (m *Manager) requestGuardedSessionStop(
 	if err := m.waitForConversationBarrier(ctx, id, true); err != nil {
 		return nil, err
 	}
+	stopReason, _ := classifyStopReason(cause, nil, detail)
+	if guard == nil && !isDaemonShutdownStop(stopReason, stopActorForRequest(ctx, cause), detail) {
+		if err := m.cancelQuotaWaitsForLifecycle(ctx, id, "session_stopped"); err != nil {
+			return nil, err
+		}
+	}
 	run, owned := m.claimSessionStopRun(id)
 	for !owned {
 		select {
@@ -123,11 +129,6 @@ func (m *Manager) requestGuardedSessionStop(
 		// A retry can inherit an already verified process or a recovered receipt.
 		run.cause = run.outcome.Cause
 		run.settlement = !stopCauseCascades(cause)
-	}
-	stopReason, _ := classifyStopReason(cause, nil, detail)
-	if !m.daemonShuttingDown() && guard == nil &&
-		!isDaemonShutdownStop(stopReason, m.stopActorForRequest(ctx, cause), detail) {
-		m.cancelQuotaWaitsForLifecycle(ctx, id, "session_stopped")
 	}
 	if run.session == nil {
 		m.prepareRecoveredStopRun(ctx, run, cause, detail)
@@ -269,9 +270,6 @@ func (m *Manager) prepareSessionStopRun(ctx context.Context, run *sessionStopRun
 	}
 	// A guarded run that found the session already finalizing decided nothing.
 	if run.guard == nil || run.stopCommitted {
-		if run.guard != nil && cause != CauseShutdown && !m.daemonShuttingDown() {
-			m.cancelQuotaWaitsForLifecycle(ctx, session.ID, "session_stopped")
-		}
 		run.notifyCommitted()
 	}
 	close(run.ready)

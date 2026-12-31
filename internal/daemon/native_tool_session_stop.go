@@ -75,6 +75,13 @@ func (n *daemonNativeTools) sessionStop(
 		return toolspkg.ToolResult{}, err
 	}
 	if info.State == session.StateStopped {
+		if canceler, ok := n.deps.Sessions.(interface {
+			CancelStoppedSessionQuotaWaits(context.Context, string) error
+		}); ok {
+			if err := canceler.CancelStoppedSessionQuotaWaits(ctx, target); err != nil {
+				return toolspkg.ToolResult{}, nativeSessionOrchestrationError(req.ToolID, err)
+			}
+		}
 		if children != nil {
 			children.RequestStopDescendants(ctx, info.WorkspaceID, target)
 		}

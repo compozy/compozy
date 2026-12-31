@@ -81,6 +81,21 @@ func (m *Manager) finalizeStoppedOwned(
 		m.dispatchSessionPostStop(ctx, session)
 		return errors.Join(errs...)
 	}
+	if info := session.Info(); !isDaemonShutdownStop(info.StopReason, info.StopActor, info.StopDetail) {
+		canceled, cancelErr := m.cancelQuotaWaitsForLifecycleEntries(ctx, session.ID, "session_stopped")
+		if cancelErr != nil {
+			errs = appendLifecycleErr(errs, cancelErr)
+			m.dispatchSessionPostStop(ctx, session)
+			return errors.Join(append(errs, ErrRecoveryPersistence)...)
+		}
+		if info.StopReason == store.StopAgentCrashed {
+			for i := range canceled {
+				if quotaWaitEntryHoldsOperatorMessage(&canceled[i]) {
+					m.emitQuotaReplayNotSentMarker(ctx, session, session.ID, &canceled[i])
+				}
+			}
+		}
+	}
 	shuttingDown := m.daemonShuttingDown()
 	if shuttingDown {
 		if err := m.joinShutdownRecorderWriters(ctx, session); err != nil {
