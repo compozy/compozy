@@ -46,7 +46,8 @@ export default defineConfig({
   },
   outputDir: path.join(sharedTmpDir, "test-results"),
   reporter: [
-    ["list"],
+    // The summary has the errors only at the end, which a canceled job never reaches.
+    ["list", { printFailuresInline: true }],
     [
       "json",
       {

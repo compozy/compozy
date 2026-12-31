@@ -405,20 +405,25 @@ const openWaitingAccount: NonNullable<Story["play"]> = async ({ canvasElement })
   await userEvent.click(trigger);
 };
 
+let accountTestRefused = false;
+
+/** Not a `fn()`: Storybook restores each mock before a story, which drops a one-time answer. */
+async function refuseFirstAccountTest() {
+  if (accountTestRefused) return;
+  accountTestRefused = true;
+  throw new ProviderUsageApiError("Cannot recheck the provider proxy account.", 500);
+}
+
 /** **Test now** for an account that waits for quota: the first test fails, and the next one passes. */
 export const AccountTest: Story = {
   args: {
     ...MIXED,
     connection: proxyConnection({
-      accountTest: {
-        run: fn<(accountId: string) => Promise<void>>()
-          .mockRejectedValueOnce(
-            new ProviderUsageApiError("Cannot recheck the provider proxy account.", 500)
-          )
-          .mockResolvedValue(undefined),
-        unavailable: null,
-      },
+      accountTest: { run: refuseFirstAccountTest, unavailable: null },
     }),
+  },
+  beforeEach: () => {
+    accountTestRefused = false;
   },
   tags: ["play-fn"],
   play: openWaitingAccount,
