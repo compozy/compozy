@@ -254,5 +254,8 @@
     "session_status_session_2": "sessão",
     "session_status_sessions": "sessões",
     "session_status_one_check_passed": "1 verificação passou",
-    "session_status_answer_pending": "Ainda espera uma resposta"
+    "session_status_answer_pending": "Ainda espera uma resposta",
+    "session_status_waiting_for_quota": "Aguardando cota",
+    "session_status_waiting_for_quota_time": "Aguardando cota · {time}",
+    "session_status_waiting_for_quota_until": "Aguardando cota até {time}"
 }

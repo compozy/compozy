@@ -30,7 +30,7 @@ export function sessionWaitingOn(
   session: Pick<SessionPayload, "badge" | "waiting_on">
 ): SessionWaitingOn | null {
   if (session.badge !== "waiting") return null;
-  return session.waiting_on === "monitor" ? "monitor" : "sessions";
+  return session.waiting_on ?? "sessions";
 }
 
 /** The open PR's number, for copy that names it; `null` when no open PR is known. */

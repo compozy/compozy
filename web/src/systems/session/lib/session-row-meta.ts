@@ -9,6 +9,7 @@ import { type SessionLaterDetails, sessionLaterSpoken } from "./session-later";
 import { credentialAttentionLabel, maskedAttentionNote } from "./session-pending-interactions";
 import { sessionAttentionReason, type SessionAttentionReason } from "./session-attention-reason";
 import type { SessionPayload } from "../types";
+import { quotaWaitSpoken, quotaWaitWord, sessionWaitsForQuota } from "./session-quota-wait";
 import { sessionRowTool } from "./session-running";
 import { sessionMovedTargetName } from "./session-move-state";
 import { getSubagentOfDeletedSession } from "./session-subagent-summary";
@@ -19,8 +20,8 @@ export interface RowMeta {
   /** Attention words that never truncate. */
   attention: string[];
   /**
-   * The attention words drawn on the line: only a session that needs you says its state in words,
-   * since the glyph already says every other state. They replace the model on line 2.
+   * The words drawn on the line in place of the model: a session that needs you, or one that waits
+   * for quota with its return time. The glyph already says every other state.
    */
   shown: string[];
   /** Why the daemon raised attention; its detail is the row's hover title. */
@@ -41,6 +42,7 @@ export function rowMeta(
     archiveShelf = false,
     laterShelf = false,
     details,
+    now = Date.now(),
   }: {
     /** What the row calls the agent; `agent_name` stays its id. */
     agentLabel?: string;
@@ -53,12 +55,17 @@ export function rowMeta(
     /** The Later list says that a row is in Later by itself; every other list says it on the row. */
     laterShelf?: boolean;
     details: SessionLaterDetails | null;
+    /** The instant that the quota countdown reads (`useQuotaWaitClock`). */
+    now?: number;
   },
   locale: Locale = getLocale()
 ): RowMeta {
   const attention: string[] = [];
+  const waitsForQuota = sessionWaitsForQuota(session);
+  const until = session.quota_wait?.until;
   // The mark carries the state; the word speaks up whenever the glyph is shared.
-  if (signal.speaks)
+  if (waitsForQuota) attention.push(quotaWaitSpoken(until, now, locale));
+  else if (signal.speaks)
     attention.push(credentialAttentionLabel(session, signal.label, locale) ?? signal.displayLabel);
   const reason = sessionAttentionReason(session, signal.label, locale);
   if (reason !== null && !session.attention_acknowledged) attention.push(reason.summary);
@@ -98,7 +105,11 @@ export function rowMeta(
   return {
     visible: true,
     attention,
-    shown: signal.attention === "needs-you" ? attention : [],
+    shown: waitsForQuota
+      ? [quotaWaitWord(until, now, locale)]
+      : signal.attention === "needs-you"
+        ? attention
+        : [],
     reason,
     notes: shownNotes,
     spoken,

@@ -160,5 +160,6 @@
     "session_api_close": "close",
     "session_api_archive": "archive",
     "session_api_unarchive": "unarchive",
-    "session_api_failed_to_preview_the_session": "Failed to preview the session"
+    "session_api_failed_to_preview_the_session": "Failed to preview the session",
+    "session_api_failed_to_cancel_quota_wait": "Couldn't stop the quota wait for session {id}"
 }

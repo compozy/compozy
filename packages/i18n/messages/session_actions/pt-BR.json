@@ -257,5 +257,9 @@
     "session_actions_resume_before_fork": "Inicie ou retome a sessão antes de criar um fork.",
     "session_actions_nested_side": "Uma conversa lateral não pode abrir outras conversas laterais.",
     "session_actions_main_goal": "Defina metas na sessão principal.",
-    "session_actions_main_worktree": "Altere a worktree na sessão principal."
+    "session_actions_main_worktree": "Altere a worktree na sessão principal.",
+    "session_actions_quota_wait_canceled": "Esta sessão não continua sozinha.",
+    "session_actions_quota_wait_canceled_message": "Sua mensagem não foi enviada.",
+    "session_actions_quota_wait_continued_first": "A sessão continuou antes de você parar a espera.",
+    "session_actions_quota_wait_cancel_failed": "Não foi possível parar a espera."
 }

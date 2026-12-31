@@ -1,6 +1,8 @@
 import { SubagentSeenSlot } from "./subagent-seen-slot";
 import * as m from "@compozy/i18n/messages/session_subagents";
 import { useLocale } from "@compozy/i18n/react";
+import { useSubagentDisplay } from "../../hooks/use-subagent-display";
+import { useQuotaWaitClock } from "../../hooks/use-quota-wait-clock";
 import { useSubagentDrawerSelected } from "../../hooks/use-subagent-drawer-selected";
 import { SubagentRuntimeMeta } from "./subagent-runtime-meta";
 import { useState, type MouseEvent } from "react";
@@ -19,9 +21,9 @@ import { SubagentBranch, type SubagentOpenOptions } from "./subagent-card";
 import { SubagentElapsed } from "./subagent-elapsed";
 import {
   isSubagentStoppable,
-  subagentDisplay,
   subagentElapsedClock,
   subagentRosterGroups,
+  subagentWaitsForQuota,
 } from "./subagent-format";
 import {
   SUBAGENT_ROSTER_FIRST_PAGE,
@@ -76,7 +78,8 @@ function RosterRowLabel({
 }) {
   const locale = useLocale();
 
-  const line = subagentLiveLine(subagent, { stale }, locale);
+  const now = useQuotaWaitClock(subagentWaitsForQuota(subagent));
+  const line = subagentLiveLine(subagent, { stale, now }, locale);
   const branch = subagentWorktree(subagent)?.branch;
   return (
     <>
@@ -149,7 +152,7 @@ function RosterRow({ subagent, onOpen, onStop, stale }: RosterRowProps) {
     m.session_subagents_could_not_stop_subagent({}, { locale }),
     [subagent]
   );
-  const display = subagentDisplay(subagent, { stale }, locale);
+  const display = useSubagentDisplay(subagent, { stale });
   const clock = subagentElapsedClock(subagent, { stale });
   const pullRequest = subagentPullRequest(subagent);
   const label = <RosterRowLabel settled={display.settled} stale={stale} subagent={subagent} />;

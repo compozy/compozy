@@ -1,6 +1,7 @@
 import type { AgentEventPayload } from "@compozy/client-core";
 import { type Locale } from "@compozy/i18n";
-import { isProviderErrorEvent } from "../lib/provider-error";
+import { isProviderErrorEvent, isQuotaWaitRefusal } from "../lib/provider-error";
+import { quotaMarkerView } from "./session-quota-marker";
 import { steerMarkerView } from "./steer-marker";
 import type { TranscriptMarkerPayload } from "../types";
 
@@ -53,6 +54,7 @@ export function isSessionCancellationEvent(event: AgentEventPayload): boolean {
 
 export function isSessionErrorEvent(event: AgentEventPayload): boolean {
   if (event.type !== "error" || isSessionCancellationEvent(event)) return false;
+  if (isQuotaWaitRefusal(event)) return false;
   if (isProviderErrorEvent(event) || hasText(event.failure?.summary)) return true;
   if (!hasText(event.error) && !hasText(event.text)) return false;
   const stopReason = event.stop_reason?.trim().toLowerCase();
@@ -135,7 +137,7 @@ function isOperationalPromptKind(kind: string | undefined): boolean {
  * A transcript marker the transcript draws nothing for: an operational prompt
  * acknowledgement the input state already represents. A steer, a superseded
  * steer, a queued prompt reaching the turn, and a removed queued follow-up
- * keep their line (VC-07).
+ * keep their line (VC-07). The start of a quota wait is silent too: the session notice shows it.
  */
 export function isSilentTranscriptMarker(event: AgentEventPayload, locale: Locale): boolean {
   if (!isTranscriptMarkerEvent(event)) return false;
@@ -147,5 +149,7 @@ export function isSilentTranscriptMarker(event: AgentEventPayload, locale: Local
     isQueueFailureMarker(marker)
   )
     return false;
+  const quota = quotaMarkerView(marker);
+  if (quota) return quota.kind === "silent";
   return isOperationalPromptKind(marker.kind);
 }

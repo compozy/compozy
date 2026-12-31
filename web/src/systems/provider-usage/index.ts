@@ -29,6 +29,7 @@ export {
   getProviderUsage,
   getProviderUsageProvider,
   providerUsageStreamPath,
+  recheckProviderProxyAccount,
   refreshProviderUsage,
   updateProviderProxy,
 } from "./adapters/provider-usage-api";

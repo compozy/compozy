@@ -34,3 +34,12 @@ export function isSubagentLive(status: SubagentStatus): boolean {
 export function isSubagentStoppable(subagent: SubagentView): boolean {
   return subagent.origin === "delegated" && isSubagentLive(subagent.status);
 }
+
+/** The child waits until a provider account has quota. A question for the operator outranks it. */
+export function subagentWaitsForQuota(subagent: SubagentView): boolean {
+  return (
+    subagent.waiting_for_quota === true &&
+    subagent.status !== "waiting" &&
+    !subagent.attention_acknowledged
+  );
+}

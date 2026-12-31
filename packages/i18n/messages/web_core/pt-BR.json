@@ -359,5 +359,15 @@
     "web_core_usage_reason_sign_in_scope": "Este login de {provider} não pode ler o uso. Entre com {command} para permitir a leitura.",
     "web_core_usage_reason_gemini_sign_in": "Entre no Gemini CLI com uma conta corporativa ou escolar. Para uma conta pessoal do Google, use o Antigravity.",
     "web_core_usage_reason_codex_keyring": "O Codex guarda o login no chaveiro do sistema. Para ler o uso, defina cli_auth_credentials_store = \"file\".",
-    "web_core_usage_proxy_save_failed": "Não foi possível salvar o proxy dos provedores"
+    "web_core_usage_proxy_save_failed": "Não foi possível salvar o proxy dos provedores",
+    "web_core_usage_test_now": "Testar agora",
+    "web_core_usage_test_now_name": "Testar agora, {name}",
+    "web_core_usage_testing": "Testando a conta",
+    "web_core_usage_test_passed": "O teste passou. As sessões podem usar esta conta de novo.",
+    "web_core_usage_test_failed": "O teste falhou. A conta continua no limite.",
+    "web_core_usage_test_unavailable": "Esta versão do CLIProxyAPI não pode testar contas.",
+    "web_core_usage_test_needs_key": "Adicione a chave de gerenciamento para testar esta conta.",
+    "web_core_usage_test_key_refused": "O proxy dos provedores recusou a chave de gerenciamento e não pode testar esta conta.",
+    "web_core_usage_reason_proxy_account_not_found": "A conta não existe mais no proxy dos provedores.",
+    "web_core_usage_reason_proxy_account_not_testable": "Esta conta está desligada ou precisa de login."
 }

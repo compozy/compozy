@@ -3,6 +3,7 @@ import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_subagents";
 import type { StateGlyphState } from "@compozy/ui";
 import { markdownLineToPlainText } from "../../lib/markdown-plain-text";
+import { quotaWaitWord } from "../../lib/session-quota-wait";
 import {
   subagentCountLabel,
   subagentsNeedYouLabel,
@@ -15,6 +16,7 @@ import {
   subagentDot,
   isSubagentLive,
   isSubagentStoppable,
+  subagentWaitsForQuota,
 } from "./subagent-status";
 
 export {
@@ -22,6 +24,7 @@ export {
   subagentDot,
   isSubagentLive,
   isSubagentStoppable,
+  subagentWaitsForQuota,
 } from "./subagent-status";
 
 export { type SubagentLocationRow, subagentLocationRows } from "./subagent-location";
@@ -56,6 +59,8 @@ export interface SubagentCardLines {
  * result (or last progress). The status word lives in the trail, never here.
  */
 export function subagentCardLines(subagent: SubagentView): SubagentCardLines {
+  // The last progress is from before the refusal. The trail says that the subagent waits.
+  if (subagentWaitsForQuota(subagent)) return { lineTwo: "", lineTwoTone: "default" };
   // A resumed child is working on a later message. The delegation's frozen
   // result or failure still belongs in its details, not its current progress.
   if (!isSubagentLive(subagent.status) && subagent.child_activity === "working") {
@@ -141,12 +146,16 @@ const display = (
  */
 export function subagentDisplay(
   subagent: SubagentView,
-  options: { stale?: boolean } = {},
+  options: { stale?: boolean; now?: number } = {},
   locale: Locale = getLocale()
 ): SubagentDisplay {
   const { status } = subagent;
   if (subagent.attention_acknowledged)
     return display("queued", statusCopy.session_status_answer_pending({}, { locale }), "live");
+  if (subagentWaitsForQuota(subagent)) {
+    const word = quotaWaitWord(subagent.quota_wait_until, options.now ?? Date.now(), locale);
+    return display("delegated", word, "live");
+  }
   if (!isSubagentLive(status) && subagent.child_activity === "working") {
     return display("running", m.session_subagents_working({}, { locale }), "live");
   }

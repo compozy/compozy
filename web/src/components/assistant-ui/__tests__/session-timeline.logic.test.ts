@@ -1648,6 +1648,32 @@ describe("marker clustering", () => {
     expect(row.part.id).toBe("m1");
   });
 
+  it("Should keep each quota wait as its own line outside a settled turn fold", () => {
+    const waited = (id: string, durationMs: number): SessionTimelinePart => ({
+      ...markerEvent(id, "transcript_marker.provider_quota_wait", "2026-07-07T12:00:02Z"),
+      data: {
+        type: "transcript_marker.created",
+        marker: {
+          kind: "transcript_marker.provider_quota_wait",
+          occurred_at: "2026-07-07T12:00:02Z",
+          summary: "Waited",
+          evidence: { status: "resumed", duration_ms: durationMs },
+        },
+      },
+    });
+    const rows = deriveSessionRows(
+      [
+        tool(1, { timestamp: "2026-07-07T12:00:00Z" }),
+        waited("w1", 60_000),
+        waited("w2", 120_000),
+        text("terminal", "Done.", "turn-1", "2026-07-07T12:00:05Z"),
+      ],
+      { foldSettledTurns: true }
+    );
+    expect(rows.map(row => row.id)).toEqual(expect.arrayContaining(["data:w1", "data:w2"]));
+    expect(rows.map(row => row.kind)).toEqual(["turn-fold", "data", "data", "text"]);
+  });
+
   it("Should split marker clusters when the kind changes", () => {
     const rows = deriveSessionRows([
       markerEvent("m1", "provider-retry"),

@@ -856,6 +856,70 @@ describe("SessionThread transcript states", () => {
     }
   });
 
+  // Invariant: a refusal that started a quota wait is not an error of the turn, and a message that the
+  // operator stopped before it ran keeps its text and says "Not sent". Other messages stay as they are.
+  // Owner: thread rendering, canonical SessionThread transcript-state suite.
+  it("Should show a refused message as Not sent without an error", async () => {
+    const user = (turn: string, text: string): SessionMessage =>
+      ({
+        id: `user-${turn}`,
+        role: "user",
+        metadata: { turn_id: turn },
+        parts: [{ type: "text", text }],
+      }) as SessionMessage;
+    const events = (id: string, ...data: unknown[]): SessionMessage =>
+      ({
+        id,
+        role: "assistant",
+        parts: data.map(entry => ({ type: "data-compozy-event", data: entry })),
+      }) as SessionMessage;
+    renderThreadState({
+      status: "success",
+      messages: toReadonlyThreadMessages([
+        user("turn-1", "Read the report"),
+        {
+          id: "a1",
+          role: "assistant",
+          parts: [{ type: "text", text: "It is read." }],
+        } as SessionMessage,
+        user("turn-2", "Send the report"),
+        events(
+          "a2",
+          {
+            type: "error",
+            error: "HTTP 429 rate limit exceeded",
+            provider_error: {
+              code: "provider_rate_limited",
+              provider: "codex",
+              next_action: "wait",
+              guidance: "wait for quota",
+              occurrence_count: 1,
+              first_seen_at: "2026-12-30T14:00:00Z",
+              last_seen_at: "2026-12-30T14:00:00Z",
+              quota_wait: true,
+            },
+          },
+          {
+            type: "transcript_marker.created",
+            marker: {
+              kind: "transcript_marker.prompt_not_sent",
+              summary: "Not sent",
+              occurred_at: "2026-12-30T14:05:00Z",
+              evidence: { authored_text: "Send the report", user_turn_id: "turn-2" },
+            },
+          }
+        ),
+      ]),
+    });
+    const stopped = await screen.findByTestId("user-message-not-sent");
+    expect(stopped).toHaveTextContent("Not sent");
+    expect(document.querySelector('[data-message-id="user-turn-2"]')).toContainElement(stopped);
+    // The bubble shows the text one time, and nothing reads as a failure.
+    expect(screen.getAllByText("Send the report")).toHaveLength(1);
+    expect(screen.queryByTestId("session-error-detail")).not.toBeInTheDocument();
+    expect(screen.queryByText(/429/)).not.toBeInTheDocument();
+  });
+
   // Invariant (S18): an observed compaction is a `system` message the thread renders
   // as one visible row per compaction id, and a later projection of the same id
   // updates that row in place — never a second row, never a dropped one.

@@ -18,6 +18,7 @@ import {
   markerFromEvent,
 } from "@/systems/session/lib/runtime-activity-notice";
 import { messageHasComponentPart } from "./component-part";
+import { isVisibleQuotaMarker } from "./session-quota-marker";
 import { isSessionMoveMarker } from "./session-move-arrival";
 import { PROMPT_STEERED_MARKER, PROMPT_SUPERSEDED_MARKER } from "./steer-marker";
 
@@ -121,6 +122,7 @@ export function assistantMessageHasRenderableContent(content: unknown): boolean 
         part.data.marker?.kind === "transcript_marker.queue_cleared" ||
         isQueueRemovalMarker(part.data.marker) ||
         isQueueFailureMarker(marker) ||
+        isVisibleQuotaMarker(marker) ||
         isFileMutationUnverifiedEvent(part.data) ||
         isSessionMoveMarker(marker?.kind, marker?.summary)
       );

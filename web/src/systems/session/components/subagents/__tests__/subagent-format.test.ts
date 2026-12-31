@@ -81,6 +81,34 @@ it("Should keep an acknowledged question live without raising attention", () => 
   expect(subagentRosterGroups([pending]).live).toEqual([pending]);
 });
 
+it("Should say that a subagent waits for quota, and keep it live without attention", () => {
+  const now = Date.parse(T0);
+  const waiting = subagent({
+    waiting_for_quota: true,
+    quota_wait_until: at(41 * 60),
+    progress: "Reading internal/payments/webhook.go",
+  });
+  expect(subagentDisplay(waiting, { now }, "en")).toMatchObject({
+    glyph: "delegated",
+    word: "Waiting for quota · 41m",
+    tone: "live",
+    settled: false,
+  });
+  expect(subagentDisplay(waiting, { now }, "pt-BR").word).toBe("Aguardando cota · 41min");
+  expect(subagentLiveLine(waiting, { now }, "en")).toEqual({
+    verb: "",
+    text: "Waiting for quota · 41m",
+    tone: "default",
+  });
+  // The progress is from before the refusal.
+  expect(subagentCardLines(waiting).lineTwo).toBe("");
+  expect(subagentCounts([waiting])).toMatchObject({ live: 1, attention: 0 });
+  const unknown = subagent({ waiting_for_quota: true, quota_wait_until: null });
+  expect(subagentDisplay(unknown, { now }, "en").word).toBe("Waiting for quota");
+  // A question for the operator is more urgent than the quota.
+  expect(subagentDisplay({ ...waiting, status: "waiting" }, { now }, "en").glyph).toBe("attention");
+});
+
 describe("subagentCardLines (UT-W05)", () => {
   it("Should show live progress on line 2, whitespace collapsed", () => {
     expect(

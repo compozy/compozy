@@ -11,6 +11,9 @@ import { fireEvent, act, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { createDeferred } from "@/test/event-recorder";
+
+import { ProviderUsageApiError } from "../../adapters/provider-usage-error";
 import type { ProviderProxyConnection } from "../../hooks/use-provider-proxy";
 import { PROVIDER_USAGE_CLOCK_INTERVAL_MS } from "../../hooks/use-usage-clock";
 import { withProxyCheck } from "../../lib/proxy-state";
@@ -138,6 +141,7 @@ function proxyConnection(
     check: vi.fn(),
     checking: false,
     reread: vi.fn(),
+    accountTest: null,
     ...overrides,
   };
 }
@@ -587,6 +591,118 @@ describe("Provider usage components", () => {
       await user.type(screen.getByRole("textbox", { name: "Search accounts" }), "person-37");
       expect(rowOrder()).toHaveLength(1);
       expect(screen.getByRole("heading", { level: 3 })).toHaveTextContent("50 of 50 available");
+    });
+
+    describe("Test now", () => {
+      const TEST_THEO = "Test now, theo@studio.example";
+      const testable = (run = vi.fn(async (_accountId: string) => {})) => ({
+        run,
+        connection: proxyConnection({ accountTest: { run, unavailable: null } }),
+      });
+      const testButtons = () => screen.queryAllByRole("button", { name: /^Test now/ });
+
+      it("Should test an account that waits for quota, and say while it runs and when it passed", async () => {
+        const user = setup();
+        const answer = createDeferred<void>();
+        const { run, connection } = testable(vi.fn(() => answer.promise));
+        const { update } = renderPanel({ connection, viewModel: mixed });
+        await user.click(accountTrigger("acc_theo"));
+        const theo = within(account("acc_theo"));
+        await user.click(theo.getByRole("button", { name: TEST_THEO }));
+        expect(run).toHaveBeenCalledWith("acc_theo");
+        expect(theo.getByRole("status")).toHaveTextContent("Testing the account");
+        expect(theo.getByRole("button", { name: TEST_THEO })).toBeDisabled();
+
+        await act(async () => answer.resolve());
+        expect(await theo.findByText(/^The test passed\./)).toBeInTheDocument();
+        expect(testButtons()).toEqual([]);
+        // The result stays when the account can work again.
+        const pool = claudePoolTarget(NOW);
+        const returned = pool.accounts?.map(entry =>
+          entry.id === "acc_theo"
+            ? { ...entry, state: "available" as const, available_at: null }
+            : entry
+        );
+        update({ viewModel: viewModelOf([{ ...pool, accounts: returned }]) });
+        expect(within(account("acc_theo")).getByRole("status")).toHaveTextContent(
+          "The test passed. Sessions can use this account again."
+        );
+      });
+
+      it("Should give the reason of a refused test in the operator's language, and test again", async () => {
+        const user = setup();
+        const run = vi
+          .fn<(accountId: string) => Promise<void>>()
+          .mockRejectedValueOnce(
+            new ProviderUsageApiError("Cannot recheck the provider proxy account.", 500)
+          )
+          .mockRejectedValueOnce(
+            new ProviderUsageApiError(
+              "The provider proxy at http://127.0.0.1:8317 does not answer.",
+              400,
+              "provider_proxy_unreachable"
+            )
+          );
+        const { connection } = testable(run);
+        const panel = (locale: "en" | "pt-BR") => (
+          <LocaleProvider locale={locale}>
+            <ProviderUsagePanel connection={connection} isMacHost title="Usage" viewModel={mixed} />
+          </LocaleProvider>
+        );
+        const { rerender } = render(panel("en"));
+        await user.click(accountTrigger("acc_theo"));
+        const theo = within(account("acc_theo"));
+        await user.click(theo.getByRole("button", { name: TEST_THEO }));
+        await waitFor(() =>
+          expect(theo.getByRole("status")).toHaveTextContent(
+            "The test failed. The account stays at its limit."
+          )
+        );
+        await user.click(theo.getByRole("button", { name: TEST_THEO }));
+        await waitFor(() => expect(theo.getByRole("status")).toHaveTextContent(/does not answer/));
+        rerender(panel("pt-BR"));
+        expect(theo.getByRole("status")).toHaveTextContent("O proxy dos provedores não responde.");
+        expect(
+          theo.getByRole("button", { name: "Testar agora, theo@studio.example" })
+        ).toBeEnabled();
+      });
+
+      it("Should not offer a test for an account that works, is off or needs sign-in", async () => {
+        const user = setup();
+        renderPanel({ connection: testable().connection, viewModel: mixed });
+        for (const id of ["acc_mira", "acc_omar", "acc_lena"]) {
+          await user.click(accountTrigger(id));
+          expect(accountTrigger(id)).toHaveAttribute("aria-expanded", "true");
+          expect(testButtons()).toEqual([]);
+        }
+      });
+
+      it.each([
+        ["verify_endpoint_unavailable", "This CLIProxyAPI version cannot test accounts."],
+        ["management_key_missing", "Add the management key to test this account."],
+        ["management_key_refused", /^The provider proxy refused the management key/],
+      ] as const)("Should say why the server cannot test: %s", async (unavailable, words) => {
+        const user = setup();
+        const connection = proxyConnection({ accountTest: { run: vi.fn(), unavailable } });
+        renderPanel({ connection, viewModel: mixed });
+        await user.click(accountTrigger("acc_theo"));
+        expect(within(account("acc_theo")).getByText(words)).toBeInTheDocument();
+        expect(testButtons()).toEqual([]);
+      });
+
+      it("Should not offer a test to a remote client or while the proxy or CompozyOS is silent", async () => {
+        const user = setup();
+        const { connection } = testable();
+        const { update } = renderPanel({ connection: proxyConnection(), viewModel: mixed });
+        await user.click(accountTrigger("acc_theo"));
+        expect(testButtons()).toEqual([]);
+        update({ connection });
+        expect(testButtons()).toHaveLength(1);
+        update({ connection, viewModel: offline });
+        expect(testButtons()).toEqual([]);
+        update({ connection, daemonUnavailable: true });
+        expect(testButtons()).toEqual([]);
+      });
     });
 
     it("Should speak the operator's language about the proxy", () => {

@@ -264,6 +264,34 @@ describe("sessionBoardCardWaiting", () => {
     });
     expect(sessionBoardCardWaiting(session({ badge: "running" }))).toBeNull();
   });
+
+  it("Should give a wait for quota its return time, and no time when none is known", () => {
+    const now = Date.parse("2026-12-30T14:00:00Z");
+    const wait = {
+      provider: "codex",
+      since: "2026-12-30T13:55:00Z",
+      attempt: 1,
+      state: "waiting",
+      message_waiting: false,
+    } as const;
+    const card = (until?: string) =>
+      session({ badge: "waiting", waiting_on: "provider_quota", quota_wait: { ...wait, until } });
+    const timed = sessionBoardCardWaiting(card("2026-12-30T14:41:00Z"), "en", now);
+    expect(timed).toMatchObject({ glyph: "delegated", word: "Waiting for quota · 41m" });
+    // The name holds the clock time, which stays true while the countdown moves.
+    expect(timed?.spoken).toMatch(/^Waiting for quota until /);
+    expect(timed?.spoken).not.toContain("41m");
+    expect(sessionBoardCardWaiting(card("2026-12-30T15:52:00Z"), "pt-BR", now)?.word).toBe(
+      "Aguardando cota · 1h 52min"
+    );
+    for (const until of [undefined, "2026-12-30T13:59:00Z"]) {
+      expect(sessionBoardCardWaiting(card(until), "en", now)).toEqual({
+        glyph: "delegated",
+        word: "Waiting for quota",
+        spoken: "Waiting for quota",
+      });
+    }
+  });
 });
 
 // UT-060: the list row reads the same function. Its rendering lives in session-list.test.tsx.

@@ -6,6 +6,7 @@ import { useEffect, useRef } from "react";
 
 import { Button, Empty } from "@compozy/ui";
 
+import type { ProviderAccountTest } from "../hooks/use-provider-proxy";
 import type { ProviderUsagePanelModel } from "../hooks/use-provider-usage-panel-model";
 import { formatWait } from "../lib/format";
 import { PROVIDER_USAGE_ALL_TAB, type ProviderUsageGroup } from "../lib/groups";
@@ -86,6 +87,8 @@ export interface ProviderUsageRowListProps {
   unavailable: boolean;
   onAction?: (providerId: string, action: ProviderUsageRowAction) => void;
   pendingProviderIds?: ReadonlySet<string>;
+  /** Tests an account that waits for quota. */
+  accountTest?: ProviderAccountTest;
 }
 
 /** Every sign-in under its provider, one of them open, then the providers without usage. */
@@ -97,6 +100,7 @@ export function ProviderUsageRowList({
   unavailable,
   onAction,
   pendingProviderIds = NO_PENDING,
+  accountTest,
 }: ProviderUsageRowListProps) {
   const locale = useLocale();
   const listRef = useRef<HTMLDivElement>(null);
@@ -120,6 +124,7 @@ export function ProviderUsageRowList({
             {group.rows.map(row => (
               <li key={row.id}>
                 <ProviderUsageRow
+                  accountTest={proxySilent ? undefined : accountTest}
                   isMacHost={isMacHost}
                   name={model.names.get(row.id)}
                   now={now}

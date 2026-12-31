@@ -26,6 +26,8 @@ import {
   parseSessionMoveArrival,
   sessionMoveArrivalBubbleText,
 } from "@/systems/session/lib/session-move-arrival";
+import { isTurnNotSent } from "@/systems/session/lib/session-quota-marker";
+import { sessionMessageMetadata } from "@/systems/session/lib/session-message-payload";
 import { ComponentMessageVia, componentMessageOrigin } from "@/systems/session";
 
 import {
@@ -33,6 +35,7 @@ import {
   sessionMentionDirectives,
   sessionSkillInvocationDirectives,
 } from "./session-directive-registry";
+import { SessionUserNotSentMeta } from "./session-user-not-sent-meta";
 import { SessionUserSteerMeta } from "./session-user-steer-meta";
 import { SessionDirectiveText } from "./session-directive-text";
 import { MessageActions } from "./message-actions";
@@ -117,6 +120,10 @@ export function UserMessage() {
   // identity — never by position, text, or the rendered (possibly uniquified) id.
   const steer = useSteerProvenance().forMessage(message);
   const superseded = steer?.kind === "superseded";
+  const turnId = sessionMessageMetadata(message.metadata)?.turn_id;
+  const notSent = useAuiState(state =>
+    isTurnNotSent(state.thread.messages, typeof turnId === "string" ? turnId : null)
+  );
   const component = componentMessageOrigin(message.metadata);
   return (
     <MessagePrimitive.Root
@@ -143,7 +150,7 @@ export function UserMessage() {
       >
         {attachments.length > 0 ? <SessionAttachmentGallery items={attachments} /> : null}
         {hasText ? (
-          <UserMessageBubble subdued={superseded}>
+          <UserMessageBubble subdued={superseded || notSent}>
             <UserMessageParts />
           </UserMessageBubble>
         ) : null}
@@ -158,6 +165,7 @@ export function UserMessage() {
             }
           />
         ) : null}
+        {notSent ? <SessionUserNotSentMeta /> : null}
         <MessageActions
           align="end"
           copyLabel={m.web_chat_copy_message({}, { locale })}
