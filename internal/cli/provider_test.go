@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -1603,6 +1604,12 @@ func TestProviderProxyAgyNotesAndWarnings(t *testing.T) {
 		},
 	}
 
+	const antigravityCustomNoteKey = "%s uses the proxy after you remove its custom command:"
+	ptCustomNoteTemplate := portugueseOutput()[antigravityCustomNoteKey]
+	if ptCustomNoteTemplate == "" || ptCustomNoteTemplate == antigravityCustomNoteKey {
+		t.Fatalf("missing Portuguese translation for %q", antigravityCustomNoteKey)
+	}
+
 	for _, tc := range []struct {
 		locale         string
 		wantPermNote   string
@@ -1618,7 +1625,7 @@ func TestProviderProxyAgyNotesAndWarnings(t *testing.T) {
 		{
 			locale:         cliPortuguese,
 			wantPermNote:   "O Google Antigravity funciona somente com permissões approve-all. Esse limite continua igual.",
-			wantCustomNote: "Google Antigravity usa o proxy depois que você remover o comando personalizado:",
+			wantCustomNote: fmt.Sprintf(ptCustomNoteTemplate, "Google Antigravity"),
 			wantNoModels:   "O Google Antigravity mantém o login direto porque o proxy não tem modelos do Antigravity.",
 		},
 	} {

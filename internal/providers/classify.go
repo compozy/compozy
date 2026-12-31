@@ -340,7 +340,7 @@ func ClassifyError(err error) Classification {
 		return Classification{
 			State:   ProviderAuthStateMissingCLI,
 			Code:    diagcontract.CodeProviderCLIMissing,
-			Message: "Provider CLI is not installed or not available on PATH.",
+			Message: providerCLIMissingMessage,
 			Kind:    ProviderFailureCLIMissing,
 			Action:  ProviderFailureActionInstallCLI,
 		}

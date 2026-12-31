@@ -129,7 +129,7 @@ func renderProviderUsage(envelope contract.ProviderUsageEnvelope, now time.Time)
 	}
 	_, headers := humanTableLabels(
 		"",
-		[]string{"PROVIDER", "STATUS", "TIGHTEST WINDOW", "USED", "RESETS IN", cliUpdatedHeader},
+		[]string{cliProviderHeader, "STATUS", "TIGHTEST WINDOW", "USED", "RESETS IN", cliUpdatedHeader},
 	)
 	rows := [][]string{headers}
 	for _, target := range envelope.Targets {
@@ -177,7 +177,7 @@ func renderProviderUsageAccounts(envelope contract.ProviderUsageEnvelope, now ti
 	}
 	_, headers := humanTableLabels(
 		"",
-		[]string{"PROVIDER", "ACCOUNT", "PLAN", "STATE", "TIGHTEST LIMIT", "USED", "RESETS IN"},
+		[]string{cliProviderHeader, "ACCOUNT", "PLAN", cliStateHeader, "TIGHTEST LIMIT", "USED", "RESETS IN"},
 	)
 	rows := [][]string{headers}
 	for _, target := range envelope.Targets {
