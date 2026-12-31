@@ -306,10 +306,27 @@ export function mergeTogetherFlatSelection(
       querySpecs.length > 0 &&
       querySpecs.every(spec => sessionListWireLabelView(spec.filters) !== "threads");
     if (!rowPaged) return mergeTogetherThreadUnits(entries, sort, locale);
-    // An offline page holds a matching pin's nonmatching parent as a cached ancestor; it stays
-    // as context, since the subagent context cannot read it from an offline computer.
+    // An offline page holds a matching pin's nonmatching parent as a cached ancestor, and a
+    // matching parent the shared frontier deferred is still the parent of an emitted child; both
+    // stay as context, since the subagent context cannot read them from an offline computer.
     const page = mergeTogetherLabelRows(entries, sort, locale);
-    return { ...page, rows: includeTogetherAncestors(entries, page.rows) };
+    const emitted = new Set(page.rows.map(row => row.session));
+    const deferred = entries.flatMap(entry =>
+      entry.sessions.flatMap(session =>
+        emitted.has(session)
+          ? []
+          : [
+              {
+                session,
+                computerId: entry.source.key,
+                computerName: entry.source.name,
+                offline: entry.source.read === "offline",
+              },
+            ]
+      )
+    );
+    const keyed = [...page.rows, ...deferred].map(row => ({ row }));
+    return { ...page, rows: includeTogetherAncestors(entries, page.rows, keyed) };
   }
   return mergeTogetherFlatRows(entries, sort, locale);
 }

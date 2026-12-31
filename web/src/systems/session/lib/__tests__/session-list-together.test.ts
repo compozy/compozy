@@ -2649,4 +2649,73 @@ describe("buildTogetherProfileGroups residents", () => {
       ["child", false],
     ]);
   });
+
+  // CodeRabbit: an offline page that holds a matching pinned parent and its child leaves the parent
+  // out of `ancestors`; when the shared frontier defers that parent, it still nests the child.
+  it("Should keep a frontier-deferred parent as context for its emitted child in a Pinned row merge", () => {
+    const offlineSrc = makeSource({ key: "cmp_off", name: "off", read: "offline" });
+    const peerSrc = makeSource({ key: "cmp_peer", name: "peer" });
+    const parent = makeSession({
+      id: "parent",
+      computerId: "cmp_off",
+      created_at: "2026-01-01T00:00:00.000Z",
+      pinned_at: "2026-01-01T00:00:00.000Z",
+      label_root_id: "parent",
+    });
+    const child = makeSession({
+      id: "child",
+      computerId: "cmp_off",
+      created_at: "2026-01-30T00:00:00.000Z",
+      pinned_at: "2026-01-30T00:00:00.000Z",
+      label_root_id: "parent",
+      parent_session_id: "parent",
+      tree_parent_session_id: "parent",
+    } as Partial<SessionPayload> & { id: string });
+    const peer = makeSession({
+      id: "peer",
+      computerId: "cmp_peer",
+      created_at: "2026-01-20T00:00:00.000Z",
+      pinned_at: "2026-01-20T00:00:00.000Z",
+      label_root_id: "peer",
+    });
+    const spec = (specKey: string, source: ComputerSessionsSource) => ({
+      specKey,
+      source,
+      filters: { pinned: "only" as const, label_view: "threads" as const, label: ["ll-urgent"] },
+      emptyRemoteMatch: false,
+    });
+    const rows = mergeTogetherFlatSelection(
+      {
+        hasLabelConstraints: true,
+        frontiersKnown: true,
+        sortGroup: null,
+        entries: [
+          {
+            sourceKey: sourceCatalogKey("cmp_off", "default"),
+            profileId: "default",
+            source: offlineSrc,
+            sessions: [child, parent],
+            ancestors: [],
+            hasMore: false,
+            nextCursor: null,
+          },
+          {
+            sourceKey: sourceCatalogKey("cmp_peer", "default"),
+            profileId: "default",
+            source: peerSrc,
+            sessions: [peer],
+            hasMore: true,
+            nextCursor: "cur-peer-2",
+          },
+        ],
+        labelSortFacet: undefined,
+        querySpecs: [spec("off", offlineSrc), spec("peer", peerSrc)],
+        sort: "created",
+      },
+      "en"
+    ).rows;
+
+    // The child nests under its deferred parent; the frontier still holds back unrelated rows.
+    expect(rows.map(row => row.session.id)).toEqual(["parent", "child", "peer"]);
+  });
 });
