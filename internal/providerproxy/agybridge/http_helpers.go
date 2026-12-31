@@ -2,6 +2,7 @@ package agybridge
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
@@ -150,9 +151,83 @@ func copyRedactedResponseHeaders(dst, src http.Header, secret string) {
 	}
 }
 
+type responseEncoding uint8
+
+const (
+	responseEncodingIdentity responseEncoding = iota
+	responseEncodingGzip
+	responseEncodingUnsupported
+)
+
+func classifyResponseEncoding(h http.Header) responseEncoding {
+	values := h.Values(headerContentEncoding)
+	if len(values) == 0 || (len(values) == 1 && strings.TrimSpace(values[0]) == "") {
+		return responseEncodingIdentity
+	}
+	var tokens []string
+	for _, raw := range values {
+		for part := range strings.SplitSeq(raw, ",") {
+			token := strings.ToLower(strings.TrimSpace(part))
+			if token == "" {
+				return responseEncodingUnsupported
+			}
+			tokens = append(tokens, token)
+		}
+	}
+	if len(tokens) != 1 {
+		return responseEncodingUnsupported
+	}
+	switch tokens[0] {
+	case encodingIdentity:
+		return responseEncodingIdentity
+	case encodingGzip:
+		return responseEncodingGzip
+	default:
+		return responseEncodingUnsupported
+	}
+}
+
+func (b *Bridge) openDecodedResponseBody(
+	w http.ResponseWriter,
+	resp *http.Response,
+) (io.Reader, func(), bool, bool) {
+	switch classifyResponseEncoding(resp.Header) {
+	case responseEncodingIdentity:
+		return resp.Body, func() {}, false, true
+	case responseEncodingGzip:
+		gz, err := gzip.NewReader(resp.Body)
+		if err != nil {
+			b.logger.Debug("agybridge: invalid gzip upstream response", "status", resp.StatusCode, logKeyError, err)
+			b.writeGenAIError(
+				w,
+				http.StatusBadGateway,
+				errCodeUnavailable,
+				"The provider proxy returned an invalid compressed response.",
+			)
+			return nil, nil, false, false
+		}
+		cleanup := func() {
+			if closeErr := gz.Close(); closeErr != nil {
+				b.logger.Debug("agybridge: close gzip response reader", logKeyError, closeErr)
+			}
+		}
+		return gz, cleanup, true, true
+	default:
+		b.logger.Debug("agybridge: unsupported upstream content encoding", "status", resp.StatusCode)
+		b.writeGenAIError(
+			w,
+			http.StatusBadGateway,
+			errCodeUnavailable,
+			"The provider proxy returned an unsupported content encoding.",
+		)
+		return nil, nil, false, false
+	}
+}
+
 // streamRedactedResponseBody streams src to w while scrubbing any occurrence of secret (including
 // across chunk boundaries) without buffering safe SSE chunks until EOF.
-func streamRedactedResponseBody(w http.ResponseWriter, src io.Reader, secret string) {
+// It returns a non-nil error only when reading src fails with a non-EOF error.
+func streamRedactedResponseBody(w http.ResponseWriter, src io.Reader, secret string) error {
 	flusher, canFlush := w.(http.Flusher)
 	secretBytes := []byte(secret)
 	buf := make([]byte, streamCopyBufferSize)
@@ -181,7 +256,7 @@ func streamRedactedResponseBody(w http.ResponseWriter, src io.Reader, secret str
 
 			if len(secretBytes) > 0 {
 				combined = bytes.ReplaceAll(combined, secretBytes, redactedPlaceholder)
-				if readErr == nil {
+				if !errors.Is(readErr, io.EOF) {
 					if hold := matchingSecretPrefixLen(combined, secretBytes); hold > 0 {
 						split := len(combined) - hold
 						pending = append([]byte(nil), combined[split:]...)
@@ -190,19 +265,22 @@ func streamRedactedResponseBody(w http.ResponseWriter, src io.Reader, secret str
 				}
 			}
 			if !writeChunk(combined) {
-				return
+				return nil
 			}
 		}
 		if readErr != nil {
+			if !errors.Is(readErr, io.EOF) {
+				return readErr
+			}
 			if len(pending) > 0 {
 				if len(secretBytes) > 0 {
 					pending = bytes.ReplaceAll(pending, secretBytes, redactedPlaceholder)
 				}
 				if !writeChunk(pending) {
-					return
+					return nil
 				}
 			}
-			return
+			return nil
 		}
 	}
 }
@@ -268,6 +346,7 @@ func (b *Bridge) forwardModelAction(
 		return
 	}
 	upReq.Header.Set(headerAuthorization, bearerPrefix+binding.clientKey)
+	upReq.Header.Set(headerAcceptEncoding, encodingIdentity)
 	if contentType := strings.TrimSpace(r.Header.Get(headerContentType)); contentType != "" {
 		upReq.Header.Set(headerContentType, contentType)
 	} else {
@@ -300,9 +379,16 @@ func (b *Bridge) forwardModelAction(
 		b.writeGenAIError(w, http.StatusBadGateway, errCodeUnavailable, "The provider proxy redirected the request.")
 		return
 	}
+	bodySrc, closeBodySrc, _, ok := b.openDecodedResponseBody(w, resp)
+	if !ok {
+		return
+	}
+	defer closeBodySrc()
 	copyRedactedResponseHeaders(w.Header(), resp.Header, binding.clientKey)
 	w.WriteHeader(resp.StatusCode)
-	streamRedactedResponseBody(w, resp.Body, binding.clientKey)
+	if streamErr := streamRedactedResponseBody(w, bodySrc, binding.clientKey); streamErr != nil {
+		b.logger.Debug("agybridge: stream upstream response body", "status", resp.StatusCode, logKeyError, streamErr)
+	}
 }
 
 func (b *Bridge) writeGenAIError(w http.ResponseWriter, status int, grpcStatus, message string) {

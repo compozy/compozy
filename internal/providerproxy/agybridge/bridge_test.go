@@ -1298,6 +1298,23 @@ func makeGzipBytes(t *testing.T, raw []byte) []byte {
 	return buf.Bytes()
 }
 
+type lockedLogBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedLogBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedLogBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
 // Invariant: the single shared loopback bridge binds Claude Code, Codex, and Antigravity onto one
 // listener and token store, enforces non-empty route identity, family-specific credential headers,
 // ambiguous-credential rejection, cross-family isolation, transparent passthrough, revocation
@@ -1590,7 +1607,9 @@ func TestSharedBridgeBindingsIsolationAndPassthrough(t *testing.T) {
 			)
 
 			gzipReqBody := makeGzipBytes(t, []byte(`{"model":"claude-sonnet-4-6","messages":[]}`))
-			gzipRespBody := makeGzipBytes(t, []byte(`{"id":"msg_1","type":"message"}`))
+			padding := strings.Repeat("p", streamCopyBufferSize-len(`{"id":"msg_1","error":"`)-10)
+			gzipPlainResp := `{"id":"msg_1","error":"` + padding + claudeKey + `","echo":"` + claudeKey + `"}`
+			gzipRespBody := makeGzipBytes(t, []byte(gzipPlainResp))
 			releaseChunk := make(chan struct{})
 
 			var (
@@ -1686,7 +1705,8 @@ func TestSharedBridgeBindingsIsolationAndPassthrough(t *testing.T) {
 				Transport: &http.Transport{DisableCompression: true},
 			}
 
-			// 1. Transparent Claude POST /v1/messages preserves gzip body, encoding, query, and affinity headers.
+			// 1. Claude POST /v1/messages sends Accept-Encoding: identity, decodes gzip responses,
+			// strips Content-Encoding and Content-Length, and redacts the client key across chunks.
 			msgReq, err := http.NewRequestWithContext(
 				t.Context(),
 				http.MethodPost,
@@ -1701,7 +1721,7 @@ func TestSharedBridgeBindingsIsolationAndPassthrough(t *testing.T) {
 			msgReq.Header.Set("Proxy-Authorization", "Basic c3RyaXAtbWU=")
 			msgReq.Header.Set("Content-Type", "application/json")
 			msgReq.Header.Set("Content-Encoding", "gzip")
-			msgReq.Header.Set("Accept-Encoding", "gzip")
+			msgReq.Header.Set("Accept-Encoding", "gzip, br")
 			msgReq.Header.Set("Anthropic-Version", "2023-06-01")
 			msgReq.Header.Set("X-Session-Id", "sess-affinity-42")
 
@@ -1716,12 +1736,23 @@ func TestSharedBridgeBindingsIsolationAndPassthrough(t *testing.T) {
 			if err != nil {
 				t.Fatalf("read msgResp body: %v", err)
 			}
+			wantDecoded := strings.ReplaceAll(gzipPlainResp, claudeKey, redactedString)
 			if msgResp.StatusCode != http.StatusOK ||
-				msgResp.Header.Get("Content-Encoding") != "gzip" ||
+				msgResp.Header.Get("Content-Encoding") != "" ||
+				msgResp.Header.Get("Content-Length") != "" ||
 				msgResp.Header.Get("X-Session-Affinity") != "sticky-acct-1" ||
-				!bytes.Equal(respBytes, gzipRespBody) {
-				t.Fatalf("compressed passthrough mismatch: status=%d ce=%q bytes_match=%v",
-					msgResp.StatusCode, msgResp.Header.Get("Content-Encoding"), bytes.Equal(respBytes, gzipRespBody))
+				strings.Contains(string(respBytes), claudeKey) ||
+				string(respBytes) != wantDecoded {
+				t.Fatalf(
+					"gzip redaction mismatch: status=%d ce=%q cl=%q affinity=%q leaked=%v len=%d wantLen=%d",
+					msgResp.StatusCode,
+					msgResp.Header.Get("Content-Encoding"),
+					msgResp.Header.Get("Content-Length"),
+					msgResp.Header.Get("X-Session-Affinity"),
+					strings.Contains(string(respBytes), claudeKey),
+					len(respBytes),
+					len(wantDecoded),
+				)
 			}
 
 			mu.Lock()
@@ -1732,13 +1763,13 @@ func TestSharedBridgeBindingsIsolationAndPassthrough(t *testing.T) {
 			if !bytes.Equal(seenBody, gzipReqBody) ||
 				seenQuery != "beta=true&b=2&a=1" ||
 				seenHeader.Get("Content-Encoding") != "gzip" ||
-				seenHeader.Get("Accept-Encoding") != "gzip" ||
+				seenHeader.Get("Accept-Encoding") != "identity" ||
 				seenHeader.Get("Anthropic-Version") != "2023-06-01" ||
 				seenHeader.Get("X-Session-Id") != "sess-affinity-42" ||
 				seenHeader.Get("X-Api-Key") != claudeKey ||
 				seenHeader.Get("Authorization") != "" ||
 				seenHeader.Get("Proxy-Authorization") != "" {
-				t.Fatalf("upstream request headers/query/body not transparent: query=%q headers=%v",
+				t.Fatalf("upstream request headers/query/body mismatch: query=%q headers=%v",
 					seenQuery, seenHeader)
 			}
 
@@ -1858,6 +1889,447 @@ func TestSharedBridgeBindingsIsolationAndPassthrough(t *testing.T) {
 			}
 			if downResp.StatusCode != http.StatusBadGateway {
 				t.Fatalf("stopped proxy status = %d, want 502", downResp.StatusCode)
+			}
+		},
+	)
+
+	t.Run(
+		"Should decode gzip responses across chunks and reject unsupported or broken encodings on passthrough and agy",
+		func(t *testing.T) {
+			t.Parallel()
+			const (
+				claudeKey = "sk-fictional-claude-enc-key-9911"
+				codexKey  = "sk-fictional-codex-enc-key-8822"
+				agyKey    = "sk-fictional-agy-enc-key-7733"
+			)
+
+			releaseGzipSSE := make(chan struct{})
+			var (
+				mu                  sync.Mutex
+				seenAcceptEncodings []string
+			)
+
+			var truncatedBuf bytes.Buffer
+			truncGW := gzip.NewWriter(&truncatedBuf)
+			if _, err := io.WriteString(truncGW, "safe-prefix-"); err != nil {
+				t.Fatal(err)
+			}
+			if err := truncGW.Flush(); err != nil {
+				t.Fatal(err)
+			}
+			truncatedGzip := slices.Clone(truncatedBuf.Bytes())
+			multiEncodingGzip := makeGzipBytes(t, []byte("multi-"+claudeKey))
+
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				seenAcceptEncodings = append(seenAcceptEncodings, r.Header.Get("Accept-Encoding"))
+				mu.Unlock()
+
+				mode := r.URL.Query().Get("mode")
+				switch {
+				case r.URL.Path == "/v1/messages" && mode == "gzip-429-split":
+					w.Header().Set("Content-Type", "application/json")
+					w.Header().Set("Content-Encoding", "gzip")
+					w.Header().Set("Retry-After", "30")
+					w.WriteHeader(http.StatusTooManyRequests)
+					gw := gzip.NewWriter(w)
+					flusher, _ := w.(http.Flusher)
+					if _, err := io.WriteString(gw, `{"error":"denied `+claudeKey[:12]); err != nil {
+						return
+					}
+					if err := gw.Flush(); err != nil {
+						return
+					}
+					if flusher != nil {
+						flusher.Flush()
+					}
+					if _, err := io.WriteString(gw, claudeKey[12:]+`"}`); err != nil {
+						return
+					}
+					if err := gw.Close(); err != nil {
+						t.Errorf("close gzip-429-split writer: %v", err)
+					}
+				case r.URL.Path == "/v1/messages" && mode == "unsupported-br":
+					w.Header().Set("Content-Type", "application/json")
+					w.Header().Set("Content-Encoding", "br")
+					w.WriteHeader(http.StatusOK)
+					if _, err := io.WriteString(w, "raw-br-payload-"+claudeKey); err != nil {
+						return
+					}
+				case r.URL.Path == "/v1/messages" && mode == "multi-encoding":
+					w.Header().Set("Content-Type", "application/json")
+					w.Header().Add("Content-Encoding", "gzip")
+					w.Header().Add("Content-Encoding", "br")
+					w.WriteHeader(http.StatusOK)
+					if _, err := w.Write(multiEncodingGzip); err != nil {
+						return
+					}
+				case r.URL.Path == "/v1/messages" && mode == "invalid-gzip-header":
+					w.Header().Set("Content-Type", "application/json")
+					w.Header().Set("Content-Encoding", "gzip")
+					w.WriteHeader(http.StatusOK)
+					if _, err := io.WriteString(w, "plain-not-gzip-"+claudeKey); err != nil {
+						return
+					}
+				case r.URL.Path == "/v1/messages" && mode == "truncated-gzip":
+					w.Header().Set("Content-Type", "application/json")
+					w.Header().Set("Content-Encoding", "gzip")
+					w.WriteHeader(http.StatusOK)
+					if _, err := w.Write(truncatedGzip); err != nil {
+						return
+					}
+				case r.URL.Path == "/v1/responses":
+					w.Header().Set("Content-Type", "text/event-stream")
+					w.Header().Set("Content-Encoding", "gzip")
+					w.WriteHeader(http.StatusOK)
+					gw := gzip.NewWriter(w)
+					flusher, _ := w.(http.Flusher)
+					if _, err := io.WriteString(gw, "data: {\"seq\":1}\n\n"); err != nil {
+						return
+					}
+					if err := gw.Flush(); err != nil {
+						return
+					}
+					if flusher != nil {
+						flusher.Flush()
+					}
+					select {
+					case <-releaseGzipSSE:
+					case <-r.Context().Done():
+						return
+					}
+					if _, err := io.WriteString(gw, "data: "+codexKey[:11]); err != nil {
+						return
+					}
+					if err := gw.Flush(); err != nil {
+						return
+					}
+					if flusher != nil {
+						flusher.Flush()
+					}
+					if _, err := io.WriteString(gw, codexKey[11:]+"\n\n"); err != nil {
+						return
+					}
+					if err := gw.Close(); err != nil {
+						t.Errorf("close gzip SSE writer: %v", err)
+					}
+					if flusher != nil {
+						flusher.Flush()
+					}
+				case strings.HasPrefix(r.URL.Path, "/v1beta/models/gemini-3-flash:generateContent"):
+					w.Header().Set("Content-Type", "application/json")
+					w.Header().Set("Content-Encoding", "gzip")
+					w.WriteHeader(http.StatusOK)
+					gw := gzip.NewWriter(w)
+					flusher, _ := w.(http.Flusher)
+					if _, err := io.WriteString(gw, `{"error":"`+agyKey[:10]); err != nil {
+						return
+					}
+					if err := gw.Flush(); err != nil {
+						return
+					}
+					if flusher != nil {
+						flusher.Flush()
+					}
+					if _, err := io.WriteString(gw, agyKey[10:]+`"}`); err != nil {
+						return
+					}
+					if err := gw.Close(); err != nil {
+						t.Errorf("close agy gzip writer: %v", err)
+					}
+				}
+			}))
+			t.Cleanup(upstream.Close)
+
+			var logs lockedLogBuffer
+			bridge := New(Options{
+				HomeDir: t.TempDir(),
+				Logger:  slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
+			})
+			cleanupBridge(t, bridge)
+
+			claudeBind, err := bridge.BindRoute(t.Context(), FamilyClaude, Upstream{
+				RouteID:   "r-claude-enc",
+				BaseURL:   upstream.URL,
+				ClientKey: claudeKey,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer claudeBind.Release()
+
+			codexBind, err := bridge.BindRoute(t.Context(), FamilyCodex, Upstream{
+				RouteID:   "r-codex-enc",
+				BaseURL:   upstream.URL,
+				ClientKey: codexKey,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer codexBind.Release()
+
+			agyBind, err := bridge.BindRoute(t.Context(), FamilyAgy, Upstream{
+				RouteID:   "r-agy-enc",
+				BaseURL:   upstream.URL,
+				ClientKey: agyKey,
+				Models:    []string{"gemini-3-flash"},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer agyBind.Release()
+
+			client := &http.Client{
+				Timeout:   5 * time.Second,
+				Transport: &http.Transport{DisableCompression: true},
+			}
+
+			// 1. Claude 429 gzip response with client key split across two chunks preserves 429 + Retry-After.
+			req429, err := http.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				claudeBind.URL+"/v1/messages?mode=gzip-429-split",
+				strings.NewReader(`{}`),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req429.Header.Set("X-Api-Key", claudeBind.Token)
+			req429.Header.Set("Accept-Encoding", "gzip")
+			resp429, err := client.Do(req429)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body429, err := io.ReadAll(resp429.Body)
+			if closeErr := resp429.Body.Close(); closeErr != nil {
+				t.Fatalf("close resp429 body: %v", closeErr)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resp429.StatusCode != http.StatusTooManyRequests ||
+				resp429.Header.Get("Retry-After") != "30" ||
+				resp429.Header.Get("Content-Encoding") != "" ||
+				resp429.Header.Get("Content-Length") != "" ||
+				string(body429) != `{"error":"denied [redacted]"}` {
+				t.Fatalf("gzip 429 mismatch: status=%d retry=%q ce=%q cl=%q body=%q",
+					resp429.StatusCode, resp429.Header.Get("Retry-After"),
+					resp429.Header.Get("Content-Encoding"), resp429.Header.Get("Content-Length"), string(body429))
+			}
+
+			// 2. Unsupported single encoding, multiple encodings, and invalid gzip header return 502 with 0 leaked bytes.
+			for _, mode := range []string{"unsupported-br", "multi-encoding", "invalid-gzip-header"} {
+				req, reqErr := http.NewRequestWithContext(
+					t.Context(),
+					http.MethodPost,
+					claudeBind.URL+"/v1/messages?mode="+mode,
+					strings.NewReader(`{}`),
+				)
+				if reqErr != nil {
+					t.Fatal(reqErr)
+				}
+				req.Header.Set("X-Api-Key", claudeBind.Token)
+				req.Header.Set("Accept-Encoding", "br, gzip")
+				resp, doErr := client.Do(req)
+				if doErr != nil {
+					t.Fatalf("%s: error = %v", mode, doErr)
+				}
+				body, readErr := io.ReadAll(resp.Body)
+				if closeErr := resp.Body.Close(); closeErr != nil {
+					t.Fatalf("%s: close body = %v", mode, closeErr)
+				}
+				if readErr != nil {
+					t.Fatalf("%s: read body = %v", mode, readErr)
+				}
+				if resp.StatusCode != http.StatusBadGateway ||
+					strings.Contains(string(body), claudeKey) ||
+					strings.Contains(string(body), "raw-br-payload") ||
+					strings.Contains(string(body), "plain-not-gzip") {
+					t.Fatalf(
+						"%s: status=%d body=%q, want 502 without upstream bytes",
+						mode,
+						resp.StatusCode,
+						string(body),
+					)
+				}
+			}
+
+			// 3. Truncated gzip mid-stream never sends raw bytes or secret and writes a debug log without content.
+			truncReq, err := http.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				claudeBind.URL+"/v1/messages?mode=truncated-gzip",
+				strings.NewReader(`{}`),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			truncReq.Header.Set("X-Api-Key", claudeBind.Token)
+			truncResp, err := client.Do(truncReq)
+			if err != nil {
+				t.Fatal(err)
+			}
+			truncBody, err := io.ReadAll(truncResp.Body)
+			if closeErr := truncResp.Body.Close(); closeErr != nil {
+				t.Fatalf("close truncResp body: %v", closeErr)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if truncResp.StatusCode != http.StatusOK ||
+				string(truncBody) != "safe-prefix-" ||
+				bytes.Contains(truncBody, truncatedGzip) ||
+				strings.Contains(string(truncBody), claudeKey) {
+				t.Fatalf("truncated gzip mismatch: status=%d body=%q", truncResp.StatusCode, string(truncBody))
+			}
+
+			// 4. Gzipped SSE streams event 1 before event 2 is released and redacts key split across chunks.
+			sseReq, err := http.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				codexBind.URL+"/v1/responses",
+				strings.NewReader(`{"stream":true}`),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sseReq.Header.Set("Authorization", "Bearer "+codexBind.Token)
+			sseReq.Header.Set("Accept-Encoding", "gzip")
+			sseResp, err := client.Do(sseReq)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sseReader := bufio.NewReader(sseResp.Body)
+			line1, err := sseReader.ReadString('\n')
+			if err != nil || !strings.Contains(line1, `"seq":1`) {
+				t.Fatalf("gzip SSE chunk 1 = (%q, %v), want seq 1 before EOF", line1, err)
+			}
+			close(releaseGzipSSE)
+			sseRem, err := io.ReadAll(sseReader)
+			if closeErr := sseResp.Body.Close(); closeErr != nil {
+				t.Fatalf("close sseResp body: %v", closeErr)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if sseResp.Header.Get("Content-Encoding") != "" ||
+				!strings.Contains(string(sseRem), "data: [redacted]") ||
+				strings.Contains(string(sseRem), codexKey) {
+				t.Fatalf("gzip SSE remainder mismatch: ce=%q rem=%q",
+					sseResp.Header.Get("Content-Encoding"), string(sseRem))
+			}
+
+			// 5. Agy (Gemini) path decodes gzip with cross-chunk redaction and rejects unsupported encodings.
+			agyGzipReq, err := http.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				agyBind.URL+"/v1beta/models/gemini-3-flash:generateContent",
+				strings.NewReader(`{"contents":[]}`),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			agyGzipReq.Header.Set("X-Goog-Api-Key", agyBind.Token)
+			agyGzipReq.Header.Set("Accept-Encoding", "gzip, br")
+			agyGzipResp, err := client.Do(agyGzipReq)
+			if err != nil {
+				t.Fatal(err)
+			}
+			agyGzipBody, err := io.ReadAll(agyGzipResp.Body)
+			if closeErr := agyGzipResp.Body.Close(); closeErr != nil {
+				t.Fatalf("close agyGzipResp body: %v", closeErr)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if agyGzipResp.StatusCode != http.StatusOK ||
+				agyGzipResp.Header.Get("Content-Encoding") != "" ||
+				agyGzipResp.Header.Get("Content-Length") != "" ||
+				string(agyGzipBody) != `{"error":"[redacted]"}` {
+				t.Fatalf("agy gzip mismatch: status=%d ce=%q cl=%q body=%q",
+					agyGzipResp.StatusCode, agyGzipResp.Header.Get("Content-Encoding"),
+					agyGzipResp.Header.Get("Content-Length"), string(agyGzipBody))
+			}
+
+			// Forward unsupported encoding check on agy path via dedicated upstream.
+			agyBrUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				seenAcceptEncodings = append(seenAcceptEncodings, r.Header.Get("Accept-Encoding"))
+				mu.Unlock()
+				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("Content-Encoding", "br")
+				w.WriteHeader(http.StatusOK)
+				if _, err := io.WriteString(w, "agy-br-"+agyKey); err != nil {
+					return
+				}
+			}))
+			t.Cleanup(agyBrUpstream.Close)
+			agyBrBind, err := bridge.BindRoute(t.Context(), FamilyAgy, Upstream{
+				RouteID:   "r-agy-br",
+				BaseURL:   agyBrUpstream.URL,
+				ClientKey: agyKey,
+				Models:    []string{"gemini-3-flash"},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer agyBrBind.Release()
+
+			agyBrReq, err := http.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				agyBrBind.URL+"/v1beta/models/gemini-3-flash:generateContent",
+				strings.NewReader(`{"contents":[]}`),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			agyBrReq.Header.Set("X-Goog-Api-Key", agyBrBind.Token)
+			agyBrReq.Header.Set("Accept-Encoding", "br")
+			agyBrResp, err := client.Do(agyBrReq)
+			if err != nil {
+				t.Fatal(err)
+			}
+			agyBrBody, err := io.ReadAll(agyBrResp.Body)
+			if closeErr := agyBrResp.Body.Close(); closeErr != nil {
+				t.Fatalf("close agyBrResp body: %v", closeErr)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if agyBrResp.StatusCode != http.StatusBadGateway ||
+				strings.Contains(string(agyBrBody), agyKey) ||
+				strings.Contains(string(agyBrBody), "agy-br-") {
+				t.Fatalf(
+					"agy unsupported encoding mismatch: status=%d body=%q",
+					agyBrResp.StatusCode,
+					string(agyBrBody),
+				)
+			}
+
+			// Every upstream request across Claude, Codex, and Agy must carry Accept-Encoding: identity.
+			mu.Lock()
+			gotAccepts := slices.Clone(seenAcceptEncodings)
+			mu.Unlock()
+			if len(gotAccepts) != 8 {
+				t.Fatalf("seen Accept-Encoding count = %d (%v), want 8", len(gotAccepts), gotAccepts)
+			}
+			for i, ae := range gotAccepts {
+				if ae != "identity" {
+					t.Fatalf("upstream request %d Accept-Encoding = %q, want %q", i, ae, "identity")
+				}
+			}
+
+			// Debug logs must record invalid/truncated gzip without leaking any key or payload content.
+			logText := logs.String()
+			if !strings.Contains(logText, "invalid gzip upstream response") ||
+				!strings.Contains(logText, "stream passthrough response body") {
+				t.Fatalf("expected debug logs for invalid and truncated gzip, got: %s", logText)
+			}
+			for _, secret := range []string{claudeKey, codexKey, agyKey, "safe-prefix-", "plain-not-gzip"} {
+				if strings.Contains(logText, secret) {
+					t.Fatalf("debug log leaked sensitive content %q: %s", secret, logText)
+				}
 			}
 		},
 	)

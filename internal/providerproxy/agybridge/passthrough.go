@@ -22,9 +22,12 @@ const (
 	headerXAPIKey            = "X-Api-Key"      // #nosec G101 -- public header name.
 	headerXGoogAPIKey        = "X-Goog-Api-Key" // #nosec G101 -- public header name.
 	headerProxyAuthorization = "Proxy-Authorization"
+	headerAcceptEncoding     = "Accept-Encoding"
 	headerContentType        = "Content-Type"
 	headerContentEncoding    = "Content-Encoding"
 	headerContentLength      = "Content-Length"
+	encodingIdentity         = "identity"
+	encodingGzip             = "gzip"
 	bearerPrefix             = "Bearer "
 	contentTypeJSON          = "application/json"
 	redactedString           = "[redacted]"
@@ -298,15 +301,16 @@ func (b *Bridge) handlePassthrough(
 		b.writeGenAIError(w, http.StatusBadGateway, errCodeUnavailable, "The provider proxy redirected the request.")
 		return
 	}
-	enc := strings.ToLower(strings.TrimSpace(resp.Header.Get(headerContentEncoding)))
-	compressed := enc != "" && enc != "identity"
-	copyPassthroughResponseHeaders(w.Header(), resp.Header, binding.clientKey, compressed)
-	w.WriteHeader(resp.StatusCode)
-	if compressed {
-		streamRawResponseBody(w, resp.Body)
+	bodySrc, closeBodySrc, decodedGzip, ok := b.openDecodedResponseBody(w, resp)
+	if !ok {
 		return
 	}
-	streamRedactedResponseBody(w, resp.Body, binding.clientKey)
+	defer closeBodySrc()
+	copyPassthroughResponseHeaders(w.Header(), resp.Header, binding.clientKey, decodedGzip)
+	w.WriteHeader(resp.StatusCode)
+	if streamErr := streamRedactedResponseBody(w, bodySrc, binding.clientKey); streamErr != nil {
+		b.logger.Debug("agybridge: stream passthrough response body", "status", resp.StatusCode, logKeyError, streamErr)
+	}
 }
 
 func buildPassthroughUpstreamURL(origin upstreamOrigin, canonicalPath, rawQuery string) (*url.URL, error) {
@@ -390,6 +394,7 @@ func copyPassthroughRequestHeaders(dst, src http.Header, family, clientKey strin
 	drop[headerXAPIKey] = struct{}{}
 	drop[headerXGoogAPIKey] = struct{}{}
 	drop[headerProxyAuthorization] = struct{}{}
+	drop[headerAcceptEncoding] = struct{}{}
 	drop["Host"] = struct{}{}
 	drop[headerContentLength] = struct{}{}
 
@@ -402,6 +407,7 @@ func copyPassthroughRequestHeaders(dst, src http.Header, family, clientKey strin
 			dst.Add(canonical, value)
 		}
 	}
+	dst.Set(headerAcceptEncoding, encodingIdentity)
 	switch family {
 	case FamilyClaude:
 		dst.Set(headerXAPIKey, clientKey)
@@ -410,10 +416,11 @@ func copyPassthroughRequestHeaders(dst, src http.Header, family, clientKey strin
 	}
 }
 
-func copyPassthroughResponseHeaders(dst, src http.Header, secret string, preserveContentLength bool) {
+func copyPassthroughResponseHeaders(dst, src http.Header, secret string, stripContentEncoding bool) {
 	drop := hopByHopHeaderSet(src)
-	if !preserveContentLength {
-		drop[headerContentLength] = struct{}{}
+	drop[headerContentLength] = struct{}{}
+	if stripContentEncoding {
+		drop[headerContentEncoding] = struct{}{}
 	}
 	for key, values := range src {
 		canonical := http.CanonicalHeaderKey(key)
@@ -425,25 +432,6 @@ func copyPassthroughResponseHeaders(dst, src http.Header, secret string, preserv
 				value = strings.ReplaceAll(value, secret, redactedString)
 			}
 			dst.Add(canonical, value)
-		}
-	}
-}
-
-func streamRawResponseBody(w http.ResponseWriter, src io.Reader) {
-	flusher, canFlush := w.(http.Flusher)
-	buf := make([]byte, streamCopyBufferSize)
-	for {
-		n, readErr := src.Read(buf)
-		if n > 0 {
-			if _, writeErr := w.Write(buf[:n]); writeErr != nil {
-				return
-			}
-			if canFlush {
-				flusher.Flush()
-			}
-		}
-		if readErr != nil {
-			return
 		}
 	}
 }
