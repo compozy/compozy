@@ -280,14 +280,6 @@ func (s *stubLaunchProviderRoute) PrepareLaunch(
 	return s.prepare(ctx, command, args, env)
 }
 
-type failingLauncher struct {
-	err error
-}
-
-func (l failingLauncher) Launch(_ context.Context, _ LaunchSpec) (Handle, error) {
-	return nil, l.err
-}
-
 func TestLaunchProviderRouteLifecycle(t *testing.T) {
 	t.Parallel()
 
@@ -350,16 +342,20 @@ func TestLaunchProviderRouteLifecycle(t *testing.T) {
 	t.Run("Should release token and scrub secrets when launcher fails", func(t *testing.T) {
 		t.Parallel()
 		const bridgeToken = "bridge-ephemeral-token-fail-launch"
-		var released atomic.Bool
-		driver := New()
+		var prepared atomic.Int32
+		var releases atomic.Int32
+		preStarter := &recordingProviderPreStarter{}
+		launcher := &recordingLauncher{err: errors.New("boom with " + bridgeToken)}
+		driver := New(WithProviderPreStarter(preStarter))
 		route := &stubLaunchProviderRoute{
 			id: "route-id-agy",
 			prepare: func(_ context.Context, _ string, args []string, env []string) (LaunchRoutePreparation, error) {
+				prepared.Add(1)
 				return LaunchRoutePreparation{
 					Args:    args,
 					Env:     env,
 					Secrets: []string{bridgeToken},
-					Release: func() { released.Store(true) },
+					Release: func() { releases.Add(1) },
 				}, nil
 			},
 		}
@@ -369,24 +365,37 @@ func TestLaunchProviderRouteLifecycle(t *testing.T) {
 			Command:       "agy acp",
 			Cwd:           t.TempDir(),
 			Permissions:   compozyconfig.PermissionModeApproveAll,
-			Launcher:      failingLauncher{err: errors.New("boom with " + bridgeToken)},
+			Launcher:      launcher,
 			ProviderRoute: route,
 		})
 		if err == nil {
-			t.Fatal("Start() succeeded, want error")
-		}
-		if !released.Load() {
-			t.Fatal("Release was not called after launch failure")
+			t.Fatal("Start() succeeded, want launcher failure")
 		}
 		if strings.Contains(err.Error(), bridgeToken) {
 			t.Fatal("launch error leaked bridge token")
+		}
+		if preStarter.calls != 1 {
+			t.Fatalf("PreStart calls = %d, want 1", preStarter.calls)
+		}
+		if got := prepared.Load(); got != 1 {
+			t.Fatalf("PrepareLaunch calls = %d, want 1", got)
+		}
+		if _, launched := launcher.lastSpec(); !launched {
+			t.Fatal("launcher.Launch was not called")
+		}
+		if !strings.Contains(err.Error(), "boom with [redacted]") {
+			t.Fatalf("Start() error = %v, want redacted launcher failure", err)
+		}
+		if got := releases.Load(); got != 1 {
+			t.Fatalf("Release calls = %d, want 1", got)
 		}
 	})
 
 	t.Run("Should still enforce native agy approve-all policy before preparing bridge launch", func(t *testing.T) {
 		t.Parallel()
 		var prepared atomic.Bool
-		driver := New()
+		launcher := &recordingLauncher{err: errors.New("launcher must not run")}
+		driver := New(WithProviderPreStarter(&recordingProviderPreStarter{}))
 		route := &stubLaunchProviderRoute{
 			id: "route-id-agy",
 			prepare: func(_ context.Context, _ string, args []string, env []string) (LaunchRoutePreparation, error) {
@@ -400,7 +409,7 @@ func TestLaunchProviderRouteLifecycle(t *testing.T) {
 			Command:       "agy acp",
 			Cwd:           t.TempDir(),
 			Permissions:   compozyconfig.PermissionModeApproveReads,
-			Launcher:      failingLauncher{err: errors.New("launcher must not run")},
+			Launcher:      launcher,
 			ProviderRoute: route,
 		})
 		if !errors.Is(err, ErrNativeAgyToolPolicyUnsupported) {
@@ -408,6 +417,9 @@ func TestLaunchProviderRouteLifecycle(t *testing.T) {
 		}
 		if prepared.Load() {
 			t.Fatal("PrepareLaunch ran despite native agy permission refusal")
+		}
+		if _, launched := launcher.lastSpec(); launched {
+			t.Fatal("launcher.Launch ran despite native agy permission refusal")
 		}
 	})
 
