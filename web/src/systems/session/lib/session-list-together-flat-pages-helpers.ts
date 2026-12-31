@@ -19,6 +19,7 @@ import type { SessionLabelViewState } from "./session-labels-types";
 import type { SessionListSort } from "./session-list-preferences";
 import {
   buildTogetherComputerFilters,
+  includeTogetherAncestors,
   mergeTogetherFlatRows,
   mergeTogetherThreadUnits,
 } from "./session-list-together";
@@ -304,9 +305,11 @@ export function mergeTogetherFlatSelection(
     const rowPaged =
       querySpecs.length > 0 &&
       querySpecs.every(spec => sessionListWireLabelView(spec.filters) !== "threads");
-    return rowPaged
-      ? mergeTogetherLabelRows(entries, sort, locale)
-      : mergeTogetherThreadUnits(entries, sort, locale);
+    if (!rowPaged) return mergeTogetherThreadUnits(entries, sort, locale);
+    // An offline page holds a matching pin's nonmatching parent as a cached ancestor; it stays
+    // as context, since the subagent context cannot read it from an offline computer.
+    const page = mergeTogetherLabelRows(entries, sort, locale);
+    return { ...page, rows: includeTogetherAncestors(entries, page.rows) };
   }
   return mergeTogetherFlatRows(entries, sort, locale);
 }
