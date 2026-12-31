@@ -255,7 +255,7 @@ func (s *Service) readAutoRecheckUsage(
 			return UpstreamResponse{}, nil, false
 		}
 	}
-	if !s.markUsageAttempt(gen, a.ID, returnAt) {
+	if !s.markUsageAttemptForTarget(gen, a, returnAt) {
 		s.recordRecheckEvent(a, recheckModeAuto, recheckResultStaleRoute, "")
 		return UpstreamResponse{}, nil, false
 	}
@@ -334,6 +334,11 @@ func (s *Service) canVerifyAfterUsage(gen uint64, a Account) bool {
 	}
 	for _, current := range s.info.Accounts {
 		if current.ID == a.ID {
+			if !sameRecheckBlockTarget(a, current) {
+				s.mu.RUnlock()
+				s.recordRecheckEvent(a, recheckModeAuto, recheckResultStaleRoute, "")
+				return false
+			}
 			eligible, _ := quotaOnlyBlocked(current, now, nil)
 			s.mu.RUnlock()
 			return eligible

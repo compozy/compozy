@@ -847,4 +847,155 @@ func TestAccountRecheck(t *testing.T) {
 			t.Fatalf("recheck metrics = %+v, want success=1", metrics)
 		}
 	})
+
+	t.Run(
+		"Should discard automatic recheck usage snapshot when blocked models or family change during read",
+		func(t *testing.T) {
+			t.Parallel()
+			start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newRecheckTestClock(start)
+			returnAt := start.Add(5 * time.Minute)
+			modelBlockCred := func(provider, model string) string {
+				return fmt.Sprintf(
+					`{"files":[{"provider":%q,"name":"acct-stale","auth_index":"idx-stale","cooldowns":[{"scope":"model","model_key":%q,"reason":"quota","retry_at":%q}]}]}`,
+					provider,
+					model,
+					returnAt.Format(time.RFC3339),
+				)
+			}
+
+			var (
+				quotaMu     sync.Mutex
+				seenBlocks  [][]Block
+				seenFamily  []string
+				verifyMu    sync.Mutex
+				verifyModel string
+			)
+			quotaFn := func(family string, statusCode int, body, _ []byte, blocks []Block) bool {
+				quotaMu.Lock()
+				seenFamily = append(seenFamily, family)
+				cp := make([]Block, len(blocks))
+				copy(cp, blocks)
+				seenBlocks = append(seenBlocks, cp)
+				quotaMu.Unlock()
+				return simplePercentQuota(family, statusCode, body, nil, blocks)
+			}
+			s, srv, _ := recheckFixture(t, clock, quotaFn, modelBlockCred("codex", "model-x"))
+			srv.SetHandler(verifyPath, func(r *http.Request) proxytest.Response {
+				var payload map[string]string
+				if json.NewDecoder(r.Body).Decode(&payload) == nil {
+					verifyMu.Lock()
+					verifyModel = payload["model"]
+					verifyMu.Unlock()
+				}
+				return proxytest.Response{Status: 200, Body: `{"success":true}`}
+			})
+
+			usageEntered := make(chan struct{})
+			releaseUsage := make(chan struct{})
+			var firstCall atomic.Bool
+			srv.SetHandler(apiCallPath, func(*http.Request) proxytest.Response {
+				if firstCall.CompareAndSwap(false, true) {
+					close(usageEntered)
+					<-releaseUsage
+				}
+				return proxytest.Response{Status: 200, Body: `{"status_code":200,"body":"{\"used\":10}"}`}
+			})
+
+			clock.Advance(5 * time.Minute)
+			ranCh := make(chan bool, 1)
+			go func() {
+				ranCh <- s.recheckDue(t.Context())
+			}()
+			select {
+			case <-usageEntered:
+			case <-time.After(2 * time.Second):
+				t.Fatal("auto recheck did not start usage read")
+			}
+
+			// Replace model-x block with model-y block while the usage read is in flight.
+			srv.Set(credentialsPath, proxytest.Response{Status: 200, Body: modelBlockCred("codex", "model-y")})
+			if _, err := s.Poll(t.Context()); err != nil {
+				t.Fatalf("Poll(model-y) error = %v", err)
+			}
+			close(releaseUsage)
+			if ran := <-ranCh; !ran {
+				t.Fatal("expected recheckDue to execute due check")
+			}
+
+			quotaMu.Lock()
+			callsAfterModelChange := len(seenBlocks)
+			quotaMu.Unlock()
+			if callsAfterModelChange != 0 || srv.Hits(verifyPath) != 0 {
+				t.Fatalf(
+					"stale usage snapshot was not discarded on model change: quotaCalls=%d verifyHits=%d",
+					callsAfterModelChange,
+					srv.Hits(verifyPath),
+				)
+			}
+			if got := s.RecheckMetrics()[recheckResultStaleRoute]; got != 1 {
+				t.Fatalf("stale_route metric = %d, want 1", got)
+			}
+
+			// Now change the account's family during the next in-flight usage read; it must also discard.
+			familyEntered := make(chan struct{})
+			releaseFamily := make(chan struct{})
+			var secondCall atomic.Bool
+			srv.SetHandler(apiCallPath, func(*http.Request) proxytest.Response {
+				if secondCall.CompareAndSwap(false, true) {
+					close(familyEntered)
+					<-releaseFamily
+				}
+				return proxytest.Response{Status: 200, Body: `{"status_code":200,"body":"{\"used\":10}"}`}
+			})
+			go func() {
+				ranCh <- s.recheckDue(t.Context())
+			}()
+			select {
+			case <-familyEntered:
+			case <-time.After(2 * time.Second):
+				t.Fatal("second auto recheck did not start usage read")
+			}
+			srv.Set(credentialsPath, proxytest.Response{Status: 200, Body: modelBlockCred("claude", "model-y")})
+			if _, err := s.Poll(t.Context()); err != nil {
+				t.Fatalf("Poll(claude) error = %v", err)
+			}
+			close(releaseFamily)
+			if ran := <-ranCh; !ran {
+				t.Fatal("expected second recheckDue to execute due check")
+			}
+			quotaMu.Lock()
+			callsAfterFamilyChange := len(seenBlocks)
+			quotaMu.Unlock()
+			if callsAfterFamilyChange != 0 || srv.Hits(verifyPath) != 0 {
+				t.Fatalf(
+					"stale usage snapshot was not discarded on family change: quotaCalls=%d verifyHits=%d",
+					callsAfterFamilyChange,
+					srv.Hits(verifyPath),
+				)
+			}
+			if got := s.RecheckMetrics()[recheckResultStaleRoute]; got != 2 {
+				t.Fatalf("stale_route metric after family change = %d, want 2", got)
+			}
+
+			// A fresh read for the stable current target (claude, model-y) proceeds and verifies model-y.
+			if !s.recheckDue(t.Context()) {
+				t.Fatal("expected fresh recheck for current target to run")
+			}
+			quotaMu.Lock()
+			gotFamilies := append([]string(nil), seenFamily...)
+			gotBlocks := append([][]Block(nil), seenBlocks...)
+			quotaMu.Unlock()
+			if len(gotFamilies) != 1 || gotFamilies[0] != ProviderClaude ||
+				len(gotBlocks[0]) != 1 || gotBlocks[0][0].Model != "model-y" {
+				t.Fatalf("QuotaAvailable evaluated (%v, %+v), want (claude, model-y)", gotFamilies, gotBlocks)
+			}
+			verifyMu.Lock()
+			gotVerifyModel := verifyModel
+			verifyMu.Unlock()
+			if srv.Hits(verifyPath) != 1 || gotVerifyModel != "model-y" {
+				t.Fatalf("verify hits=%d model=%q, want 1 / model-y", srv.Hits(verifyPath), gotVerifyModel)
+			}
+		},
+	)
 }
