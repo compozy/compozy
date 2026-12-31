@@ -2,8 +2,10 @@ package agybridge
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -19,7 +21,7 @@ const (
 	actionCountTokens           = "countTokens"
 )
 
-var redactedPlaceholder = []byte("[redacted]")
+var redactedPlaceholder = []byte(redactedString)
 
 type upstreamOrigin struct {
 	scheme string
@@ -131,18 +133,17 @@ func buildUpstreamActionURL(
 		RawPath:  rawPath,
 		RawQuery: rawQuery,
 	}
-	if target.Scheme != origin.scheme || target.Host != origin.host ||
-		target.User != nil || target.Opaque != "" || target.Fragment != "" {
+	if !matchesTrustedOrigin(target, origin) {
 		return nil, ErrRouteUnavailable
 	}
 	return target, nil
 }
 
 func copyRedactedResponseHeaders(dst, src http.Header, secret string) {
-	for _, key := range []string{"Content-Type", "Retry-After", "X-Request-Id"} {
+	for _, key := range []string{headerContentType, "Retry-After", "X-Request-Id"} {
 		if value := src.Get(key); value != "" {
 			if secret != "" {
-				value = strings.ReplaceAll(value, secret, "[redacted]")
+				value = strings.ReplaceAll(value, secret, redactedString)
 			}
 			dst.Set(key, value)
 		}
@@ -197,7 +198,9 @@ func streamRedactedResponseBody(w http.ResponseWriter, src io.Reader, secret str
 				if len(secretBytes) > 0 {
 					pending = bytes.ReplaceAll(pending, secretBytes, redactedPlaceholder)
 				}
-				_ = writeChunk(pending)
+				if !writeChunk(pending) {
+					return
+				}
 			}
 			return
 		}
@@ -214,12 +217,12 @@ func matchingSecretPrefixLen(data, secret []byte) int {
 	return 0
 }
 
-func (b *Bridge) readActionRequestBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+func (b *Bridge) readRequestBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 	if r.ContentLength > b.maxBodyBytes {
 		b.writeGenAIError(
 			w,
 			http.StatusRequestEntityTooLarge,
-			"INVALID_ARGUMENT",
+			errCodeInvalidArgument,
 			"Request body exceeds the 128 MiB limit.",
 		)
 		return nil, false
@@ -231,25 +234,15 @@ func (b *Bridge) readActionRequestBody(w http.ResponseWriter, r *http.Request) (
 			b.writeGenAIError(
 				w,
 				http.StatusRequestEntityTooLarge,
-				"INVALID_ARGUMENT",
+				errCodeInvalidArgument,
 				"Request body exceeds the 128 MiB limit.",
 			)
 			return nil, false
 		}
-		b.writeGenAIError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Failed to read request body.")
+		b.writeGenAIError(w, http.StatusBadRequest, errCodeInvalidArgument, "Failed to read request body.")
 		return nil, false
 	}
 	return body, true
-}
-
-func extractRequestToken(r *http.Request) string {
-	if auth := strings.TrimSpace(r.Header.Get("Authorization")); auth != "" {
-		scheme, token, ok := strings.Cut(auth, " ")
-		if ok && strings.EqualFold(strings.TrimSpace(scheme), "Bearer") {
-			return strings.TrimSpace(token)
-		}
-	}
-	return strings.TrimSpace(r.Header.Get("x-goog-api-key"))
 }
 
 func (b *Bridge) forwardModelAction(
@@ -262,20 +255,23 @@ func (b *Bridge) forwardModelAction(
 ) {
 	targetURL, err := buildUpstreamActionURL(binding.origin, targetModel, action, allowedUpstreamQuery(r.URL.Query()))
 	if err != nil {
-		b.writeGenAIError(w, http.StatusBadGateway, "UNAVAILABLE", "The provider proxy address is invalid.")
+		b.writeGenAIError(w, http.StatusBadGateway, errCodeUnavailable, msgInvalidProxyAddress)
 		return
 	}
-	upReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost, targetURL.String(), bytes.NewReader(body))
-	if err != nil || upReq.URL.Scheme != binding.origin.scheme || upReq.URL.Host != binding.origin.host ||
-		upReq.URL.User != nil || upReq.URL.Opaque != "" || upReq.URL.Fragment != "" {
-		b.writeGenAIError(w, http.StatusBadGateway, "UNAVAILABLE", "The provider proxy address is invalid.")
+
+	reqCtx, cleanup := requestContextWithBinding(r.Context(), binding.ctx)
+	defer cleanup()
+
+	upReq, err := http.NewRequestWithContext(reqCtx, http.MethodPost, targetURL.String(), bytes.NewReader(body))
+	if err != nil || !matchesTrustedOrigin(upReq.URL, binding.origin) {
+		b.writeGenAIError(w, http.StatusBadGateway, errCodeUnavailable, msgInvalidProxyAddress)
 		return
 	}
-	upReq.Header.Set("Authorization", "Bearer "+binding.clientKey)
-	if contentType := strings.TrimSpace(r.Header.Get("Content-Type")); contentType != "" {
-		upReq.Header.Set("Content-Type", contentType)
+	upReq.Header.Set(headerAuthorization, bearerPrefix+binding.clientKey)
+	if contentType := strings.TrimSpace(r.Header.Get(headerContentType)); contentType != "" {
+		upReq.Header.Set(headerContentType, contentType)
 	} else {
-		upReq.Header.Set("Content-Type", "application/json")
+		upReq.Header.Set(headerContentType, contentTypeJSON)
 	}
 	if accept := strings.TrimSpace(r.Header.Get("Accept")); accept != "" {
 		upReq.Header.Set("Accept", accept)
@@ -287,13 +283,21 @@ func (b *Bridge) forwardModelAction(
 		if r.Context().Err() != nil {
 			return
 		}
-		b.writeGenAIError(w, http.StatusBadGateway, "UNAVAILABLE", "The provider proxy does not answer.")
+		if binding.ctx != nil && binding.ctx.Err() != nil {
+			b.writeGenAIError(w, http.StatusUnauthorized, errCodeUnauthenticated, "Bridge token was revoked.")
+			return
+		}
+		b.writeGenAIError(w, http.StatusBadGateway, errCodeUnavailable, "The provider proxy does not answer.")
 		return
 	}
-	defer func() { _ = resp.Body.Close() }()
+	defer func() {
+		if closeErr := resp.Body.Close(); closeErr != nil {
+			b.logger.Debug("agybridge: close upstream response body", logKeyError, closeErr)
+		}
+	}()
 
 	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
-		b.writeGenAIError(w, http.StatusBadGateway, "UNAVAILABLE", "The provider proxy redirected the request.")
+		b.writeGenAIError(w, http.StatusBadGateway, errCodeUnavailable, "The provider proxy redirected the request.")
 		return
 	}
 	copyRedactedResponseHeaders(w.Header(), resp.Header, binding.clientKey)
@@ -302,15 +306,92 @@ func (b *Bridge) forwardModelAction(
 }
 
 func (b *Bridge) writeGenAIError(w http.ResponseWriter, status int, grpcStatus, message string) {
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set(headerContentType, contentTypeJSON)
 	w.WriteHeader(status)
 	if err := json.NewEncoder(w).Encode(map[string]any{
-		"error": map[string]any{
+		logKeyError: map[string]any{
 			"code":    status,
 			"message": message,
 			"status":  grpcStatus,
 		},
 	}); err != nil && b != nil && b.logger != nil {
-		b.logger.Debug("agybridge: write error response", "status", status, "error", err)
+		b.logger.Debug("agybridge: write error response", "status", status, logKeyError, err)
 	}
+}
+
+func (b *Bridge) resolveModelsForBinding(ctx context.Context, binding tokenBinding) []string {
+	if b.models != nil && binding.routeID != "" {
+		if models, ok := b.models(ctx, binding.routeID); ok && len(models) > 0 {
+			return models
+		}
+		return binding.models
+	}
+	if b.models == nil && b.upstream != nil {
+		if up, err := b.upstream(ctx); err == nil && sameBoundRoute(binding, up) && len(up.Models) > 0 {
+			return up.Models
+		}
+	}
+	return binding.models
+}
+
+func sameBoundRoute(binding tokenBinding, up Upstream) bool {
+	if strings.TrimSpace(up.BaseURL) != binding.baseURL || strings.TrimSpace(up.ClientKey) != binding.clientKey {
+		return false
+	}
+	if binding.routeID != "" && strings.TrimSpace(up.RouteID) != binding.routeID {
+		return false
+	}
+	return true
+}
+
+func (b *Bridge) handleListModels(w http.ResponseWriter, r *http.Request, binding tokenBinding) {
+	models := b.resolveModelsForBinding(r.Context(), binding)
+	payload, err := genAIModelsPayload(AdvertisedModels(models))
+	if err != nil {
+		b.writeGenAIError(w, http.StatusInternalServerError, "INTERNAL", "Failed to encode model list.")
+		return
+	}
+	w.Header().Set(headerContentType, contentTypeJSON)
+	w.WriteHeader(http.StatusOK)
+	if _, writeErr := w.Write(payload); writeErr != nil {
+		b.logger.Debug("agybridge: write model list response", logKeyError, writeErr)
+	}
+}
+
+func (b *Bridge) handleModelAction(
+	w http.ResponseWriter,
+	r *http.Request,
+	binding tokenBinding,
+	requestedModel string,
+	action string,
+) {
+	body, ok := b.readRequestBody(w, r)
+	if !ok {
+		return
+	}
+	if !binding.origin.valid() || binding.clientKey == "" {
+		b.writeGenAIError(w, http.StatusBadGateway, errCodeUnavailable, "The provider proxy route is unavailable.")
+		return
+	}
+
+	thinkingLevel := ""
+	if action != actionCountTokens {
+		thinkingLevel = extractThinkingLevel(body)
+	}
+	availableModels := b.resolveModelsForBinding(r.Context(), binding)
+	targetModel, err := ResolveModel(requestedModel, thinkingLevel, availableModels)
+	if err != nil {
+		msg := fmt.Sprintf("Model %q is not available in the provider proxy.", requestedModel)
+		if norm := normalizeThinkingLevel(thinkingLevel); norm != "" {
+			msg = fmt.Sprintf(
+				"Model %q with thinking level %q is not available in the provider proxy.",
+				requestedModel,
+				norm,
+			)
+		}
+		b.writeGenAIError(w, http.StatusNotFound, errCodeNotFound, msg)
+		return
+	}
+
+	b.forwardModelAction(w, r, binding, targetModel, action, body)
 }

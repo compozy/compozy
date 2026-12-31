@@ -3,6 +3,7 @@ package agybridge
 import (
 	"bufio"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
@@ -66,6 +67,7 @@ func TestBridgeLifecycleRoutingSecurityAndStreaming(t *testing.T) {
 			Logger:  slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 			Upstream: func(context.Context) (Upstream, error) {
 				return Upstream{
+					RouteID:   "route-ut032",
 					BaseURL:   upstream.URL,
 					ClientKey: clientKey,
 					Models: []string{
@@ -173,14 +175,40 @@ func TestBridgeLifecycleRoutingSecurityAndStreaming(t *testing.T) {
 			t.Fatalf("advertised models = %v, want %v", names, wantNames)
 		}
 
+		// Cross-provider allowlisted routes return 401 for an agy token without touching upstream.
+		for _, tc := range []struct {
+			method string
+			path   string
+		}{
+			{http.MethodGet, "/v1/models"},
+			{http.MethodPost, "/v1/messages"},
+			{http.MethodPost, "/v1/messages/count_tokens"},
+			{http.MethodPost, "/v1/responses"},
+			{http.MethodPost, "/v1/responses/compact"},
+		} {
+			req, err := http.NewRequestWithContext(t.Context(), tc.method, bridge.URL()+tc.path, http.NoBody)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Authorization", "Bearer "+launch1.Token)
+			resp, err := client.Do(req)
+			if err != nil {
+				t.Fatalf("%s %s: Do() error = %v", tc.method, tc.path, err)
+			}
+			_ = resp.Body.Close()
+			if resp.StatusCode != http.StatusUnauthorized {
+				t.Fatalf("%s %s: status = %d, want 401", tc.method, tc.path, resp.StatusCode)
+			}
+		}
+
 		// Non-allowlisted paths and methods return 404 without touching upstream.
 		for _, tc := range []struct {
 			method string
 			path   string
 		}{
 			{http.MethodPost, "/v1beta/models"},
-			{http.MethodGet, "/v1/models"},
-			{http.MethodPost, "/v1/messages"},
+			{http.MethodPost, "/v1/models"},
+			{http.MethodPost, "/v1/chat/completions"},
 			{http.MethodGet, "/v8/management/credentials"},
 			{http.MethodPost, "/v1beta/models/gemini-3-flash:unknownAction"},
 			{http.MethodGet, "/v1beta/models/gemini-3-flash:generateContent"},
@@ -354,6 +382,7 @@ func TestBridgeLifecycleRoutingSecurityAndStreaming(t *testing.T) {
 				HomeDir: t.TempDir(),
 				Upstream: func(context.Context) (Upstream, error) {
 					return Upstream{
+						RouteID:   "route-map",
 						BaseURL:   upstream.URL,
 						ClientKey: "sk-key-map",
 						Models:    models,
@@ -471,6 +500,7 @@ func TestBridgeLifecycleRoutingSecurityAndStreaming(t *testing.T) {
 
 			var logs bytes.Buffer
 			upVal := Upstream{
+				RouteID:   "route-stream",
 				BaseURL:   upstream.URL,
 				ClientKey: clientKey,
 				Models:    []string{"gemini-3-flash"},
@@ -954,7 +984,7 @@ func TestBoundRouteStabilityAndCredentialRedaction(t *testing.T) {
 			} {
 				badBridge := New(Options{HomeDir: t.TempDir()})
 				cleanupBridge(t, badBridge)
-				_, err := badBridge.PrepareLaunchForUpstream(Upstream{
+				_, err := badBridge.PrepareLaunchForUpstream(t.Context(), Upstream{
 					RouteID:   "route-bad",
 					BaseURL:   badBaseURL,
 					ClientKey: clientKey,
@@ -1125,7 +1155,7 @@ func TestManagedGeminiDirArgsAndEnvScrubbing(t *testing.T) {
 		userHome := t.TempDir()
 		userGeminiDir := filepath.Join(userHome, ".gemini")
 
-		geminiDir, err := EnsureManagedGeminiDir(compozyHome)
+		geminiDir, err := EnsureManagedGeminiDir(t.Context(), compozyHome)
 		if err != nil {
 			t.Fatalf("EnsureManagedGeminiDir() error = %v", err)
 		}
@@ -1237,6 +1267,7 @@ func TestManagedGeminiDirArgsAndEnvScrubbing(t *testing.T) {
 			HomeDir: t.TempDir(),
 			Upstream: func(context.Context) (Upstream, error) {
 				return Upstream{
+					RouteID:   "route-empty-models",
 					BaseURL:   "http://127.0.0.1:8317",
 					ClientKey: "sk-key",
 					Models:    nil,
@@ -1250,6 +1281,966 @@ func TestManagedGeminiDirArgsAndEnvScrubbing(t *testing.T) {
 		}
 		if bridge.Running() {
 			t.Fatal("bridge started despite ErrNoModels")
+		}
+	})
+}
+
+func makeGzipBytes(t *testing.T, raw []byte) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	gw := gzip.NewWriter(&buf)
+	if _, err := gw.Write(raw); err != nil {
+		t.Fatalf("gzip.Write() error = %v", err)
+	}
+	if err := gw.Close(); err != nil {
+		t.Fatalf("gzip.Close() error = %v", err)
+	}
+	return buf.Bytes()
+}
+
+// Invariant: the single shared loopback bridge binds Claude Code, Codex, and Antigravity onto one
+// listener and token store, enforces non-empty route identity, family-specific credential headers,
+// ambiguous-credential rejection, cross-family isolation, transparent passthrough, revocation
+// cancellation, and listener lifetime independent of process-start deadlines.
+// Owner: internal/providerproxy/agybridge (ADR-003, ADR-007).
+func TestSharedBridgeBindingsIsolationAndPassthrough(t *testing.T) {
+	t.Parallel()
+
+	t.Run(
+		"Should share one listener require route id redact binding and isolate families and headers",
+		func(t *testing.T) {
+			t.Parallel()
+			const (
+				claudeKey = "sk-claude-client-key-shared"
+				codexKey  = "sk-codex-client-key-shared"
+				agyKey    = "sk-agy-client-key-shared"
+			)
+
+			var (
+				mu          sync.Mutex
+				seenAuths   []string
+				seenAPIKeys []string
+				seenPaths   []string
+			)
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				seenAuths = append(seenAuths, r.Header.Get("Authorization"))
+				seenAPIKeys = append(seenAPIKeys, r.Header.Get("X-Api-Key"))
+				seenPaths = append(seenPaths, r.Method+" "+r.URL.Path)
+				mu.Unlock()
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusOK)
+				if _, err := io.WriteString(w, `{"ok":true}`); err != nil {
+					t.Errorf("write upstream response: %v", err)
+				}
+			}))
+			t.Cleanup(upstream.Close)
+
+			bridge := New(Options{HomeDir: t.TempDir()})
+			cleanupBridge(t, bridge)
+
+			// Validation: unsupported family, empty RouteID, empty ClientKey, and untrusted origin fail before start.
+			if _, err := bridge.BindRoute(t.Context(), "opencode", Upstream{
+				RouteID:   "r1",
+				BaseURL:   upstream.URL,
+				ClientKey: claudeKey,
+			}); !errors.Is(err, ErrUnsupportedFamily) {
+				t.Fatalf("BindRoute(unsupported) error = %v, want ErrUnsupportedFamily", err)
+			}
+			for _, bad := range []Upstream{
+				{RouteID: "", BaseURL: upstream.URL, ClientKey: claudeKey},
+				{RouteID: "r1", BaseURL: upstream.URL, ClientKey: ""},
+				{RouteID: "r1", BaseURL: upstream.URL + "/v1", ClientKey: claudeKey},
+				{RouteID: "r1", BaseURL: "http://example.com", ClientKey: claudeKey},
+			} {
+				if _, err := bridge.BindRoute(t.Context(), FamilyClaude, bad); !errors.Is(err, ErrRouteUnavailable) {
+					t.Fatalf("BindRoute(%+v) error = %v, want ErrRouteUnavailable", bad, err)
+				}
+			}
+			if bridge.Running() {
+				t.Fatal("bridge started despite rejected BindRoute inputs")
+			}
+
+			// Mutating caller slice after BindRoute must not affect bound models.
+			models := []string{"gemini-3-flash"}
+			claudeBind, err := bridge.BindRoute(t.Context(), FamilyClaude, Upstream{
+				RouteID:   "route-claude",
+				BaseURL:   upstream.URL,
+				ClientKey: claudeKey,
+			})
+			if err != nil {
+				t.Fatalf("BindRoute(claude) error = %v", err)
+			}
+			defer claudeBind.Release()
+
+			codexBind, err := bridge.BindRoute(t.Context(), FamilyCodex, Upstream{
+				RouteID:   "route-codex",
+				BaseURL:   upstream.URL,
+				ClientKey: codexKey,
+			})
+			if err != nil {
+				t.Fatalf("BindRoute(codex) error = %v", err)
+			}
+			defer codexBind.Release()
+
+			agyBind, err := bridge.BindRoute(t.Context(), FamilyAgy, Upstream{
+				RouteID:   "route-agy",
+				BaseURL:   upstream.URL,
+				ClientKey: agyKey,
+				Models:    models,
+			})
+			if err != nil {
+				t.Fatalf("BindRoute(agy) error = %v", err)
+			}
+			defer agyBind.Release()
+			models[0] = "mutated-model"
+
+			if claudeBind.URL != codexBind.URL || codexBind.URL != agyBind.URL || claudeBind.URL != bridge.URL() {
+				t.Fatalf("expected single shared listener URL, got claude=%q codex=%q agy=%q bridge=%q",
+					claudeBind.URL, codexBind.URL, agyBind.URL, bridge.URL())
+			}
+			if claudeBind.Token == codexBind.Token || codexBind.Token == agyBind.Token {
+				t.Fatal("expected distinct per-process tokens across families")
+			}
+
+			// RouteBinding never exposes its token in formatting, logging, or JSON.
+			bindJSON, err := json.Marshal(claudeBind)
+			if err != nil {
+				t.Fatalf("json.Marshal(RouteBinding) error = %v", err)
+			}
+			rendered := fmt.Sprintf(
+				"%v %+v %#v %s %v",
+				claudeBind,
+				claudeBind,
+				claudeBind,
+				bindJSON,
+				claudeBind.LogValue(),
+			)
+			if strings.Contains(rendered, claudeBind.Token) {
+				t.Fatal("RouteBinding leaked token in formatting, log value, or JSON")
+			}
+
+			client := &http.Client{Timeout: 5 * time.Second}
+			doReq := func(method, path string, headers http.Header) int {
+				t.Helper()
+				var body io.Reader = http.NoBody
+				if method == http.MethodPost {
+					body = strings.NewReader(`{}`)
+				}
+				req, reqErr := http.NewRequestWithContext(t.Context(), method, bridge.URL()+path, body)
+				if reqErr != nil {
+					t.Fatal(reqErr)
+				}
+				for k, vals := range headers {
+					for _, v := range vals {
+						req.Header.Add(k, v)
+					}
+				}
+				resp, doErr := client.Do(req)
+				if doErr != nil {
+					t.Fatalf("%s %s error = %v", method, path, doErr)
+				}
+				if closeErr := resp.Body.Close(); closeErr != nil {
+					t.Fatalf("close response body: %v", closeErr)
+				}
+				return resp.StatusCode
+			}
+
+			// Header/family matching and ambiguity checks, including shared GET /v1/models.
+			cases := []struct {
+				name    string
+				method  string
+				path    string
+				headers http.Header
+				want    int
+			}{
+				{
+					name:   "claude models via X-Api-Key with placeholder Authorization",
+					method: http.MethodGet,
+					path:   "/v1/models",
+					headers: http.Header{
+						"X-Api-Key":     {claudeBind.Token},
+						"Authorization": {"Bearer claude-placeholder"},
+					},
+					want: http.StatusOK,
+				},
+				{
+					name:    "codex models via Bearer",
+					method:  http.MethodGet,
+					path:    "/v1/models",
+					headers: http.Header{"Authorization": {"Bearer " + codexBind.Token}},
+					want:    http.StatusOK,
+				},
+				{
+					name:    "claude token in Bearer rejected on shared models path",
+					method:  http.MethodGet,
+					path:    "/v1/models",
+					headers: http.Header{"Authorization": {"Bearer " + claudeBind.Token}},
+					want:    http.StatusUnauthorized,
+				},
+				{
+					name:    "codex token in X-Api-Key rejected on shared models path",
+					method:  http.MethodGet,
+					path:    "/v1/models",
+					headers: http.Header{"X-Api-Key": {codexBind.Token}},
+					want:    http.StatusUnauthorized,
+				},
+				{
+					name:    "agy token rejected on shared models path",
+					method:  http.MethodGet,
+					path:    "/v1/models",
+					headers: http.Header{"Authorization": {"Bearer " + agyBind.Token}},
+					want:    http.StatusUnauthorized,
+				},
+				{
+					name:   "ambiguous claude X-Api-Key plus live codex Bearer rejected",
+					method: http.MethodGet,
+					path:   "/v1/models",
+					headers: http.Header{
+						"X-Api-Key":     {claudeBind.Token},
+						"Authorization": {"Bearer " + codexBind.Token},
+					},
+					want: http.StatusUnauthorized,
+				},
+				{
+					name:    "ambiguous codex Bearer plus X-Api-Key rejected",
+					method:  http.MethodPost,
+					path:    "/v1/responses",
+					headers: http.Header{"Authorization": {"Bearer " + codexBind.Token}, "X-Api-Key": {"extra"}},
+					want:    http.StatusUnauthorized,
+				},
+				{
+					name:    "ambiguous duplicate X-Api-Key headers rejected",
+					method:  http.MethodPost,
+					path:    "/v1/messages",
+					headers: http.Header{"X-Api-Key": {claudeBind.Token, claudeBind.Token}},
+					want:    http.StatusUnauthorized,
+				},
+				{
+					name:   "ambiguous agy Bearer plus x-goog-api-key rejected",
+					method: http.MethodGet,
+					path:   "/v1beta/models",
+					headers: http.Header{
+						"Authorization":  {"Bearer " + agyBind.Token},
+						"X-Goog-Api-Key": {agyBind.Token},
+					},
+					want: http.StatusUnauthorized,
+				},
+				{
+					name:    "claude token on codex responses rejected with 401",
+					method:  http.MethodPost,
+					path:    "/v1/responses",
+					headers: http.Header{"X-Api-Key": {claudeBind.Token}},
+					want:    http.StatusUnauthorized,
+				},
+				{
+					name:    "codex token on claude messages rejected with 401",
+					method:  http.MethodPost,
+					path:    "/v1/messages",
+					headers: http.Header{"Authorization": {"Bearer " + codexBind.Token}},
+					want:    http.StatusUnauthorized,
+				},
+				{
+					name:    "claude token on disallowed management path returns 404",
+					method:  http.MethodGet,
+					path:    "/v8/management/credentials",
+					headers: http.Header{"X-Api-Key": {claudeBind.Token}},
+					want:    http.StatusNotFound,
+				},
+				{
+					name:    "codex token on disallowed chat completions returns 404",
+					method:  http.MethodPost,
+					path:    "/v1/chat/completions",
+					headers: http.Header{"Authorization": {"Bearer " + codexBind.Token}},
+					want:    http.StatusNotFound,
+				},
+			}
+			for _, tc := range cases {
+				if got := doReq(tc.method, tc.path, tc.headers); got != tc.want {
+					t.Fatalf("%s: status = %d, want %d", tc.name, got, tc.want)
+				}
+			}
+
+			mu.Lock()
+			gotPaths := slices.Clone(seenPaths)
+			gotAuths := slices.Clone(seenAuths)
+			gotAPIKeys := slices.Clone(seenAPIKeys)
+			mu.Unlock()
+			if !slices.Equal(gotPaths, []string{"GET /v1/models", "GET /v1/models"}) {
+				t.Fatalf("upstream paths = %v, want two GET /v1/models calls", gotPaths)
+			}
+			if gotAPIKeys[0] != claudeKey || gotAuths[0] != "" {
+				t.Fatalf("claude upstream creds = (apiKey=%q, auth=%q), want X-Api-Key only",
+					gotAPIKeys[0], gotAuths[0])
+			}
+			if gotAuths[1] != "Bearer "+codexKey || gotAPIKeys[1] != "" {
+				t.Fatalf("codex upstream creds = (apiKey=%q, auth=%q), want Bearer only",
+					gotAPIKeys[1], gotAuths[1])
+			}
+		},
+	)
+
+	t.Run(
+		"Should forward Claude and Codex transparently preserving encoding query affinity headers and streaming",
+		func(t *testing.T) {
+			t.Parallel()
+			const (
+				claudeKey = "sk-claude-passthrough-key"
+				codexKey  = "sk-codex-passthrough-key"
+			)
+
+			gzipReqBody := makeGzipBytes(t, []byte(`{"model":"claude-sonnet-4-6","messages":[]}`))
+			gzipRespBody := makeGzipBytes(t, []byte(`{"id":"msg_1","type":"message"}`))
+			releaseChunk := make(chan struct{})
+
+			var (
+				mu           sync.Mutex
+				gotReqBody   []byte
+				gotReqHeader http.Header
+				gotReqQuery  string
+				redirectHits atomic.Int32
+			)
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/redirected":
+					redirectHits.Add(1)
+					w.WriteHeader(http.StatusOK)
+				case "/v1/messages":
+					body, readErr := io.ReadAll(r.Body)
+					if readErr != nil {
+						t.Errorf("read upstream body: %v", readErr)
+					}
+					mu.Lock()
+					gotReqBody = body
+					gotReqHeader = r.Header.Clone()
+					gotReqQuery = r.URL.RawQuery
+					mu.Unlock()
+					w.Header().Set("Content-Type", "application/json")
+					w.Header().Set("Content-Encoding", "gzip")
+					w.Header().Set("X-Session-Affinity", "sticky-acct-1")
+					w.WriteHeader(http.StatusOK)
+					if _, err := w.Write(gzipRespBody); err != nil {
+						t.Errorf("write gzip response: %v", err)
+					}
+				case "/v1/messages/count_tokens":
+					w.Header().Set("Location", "/redirected")
+					w.WriteHeader(http.StatusFound)
+				case "/v1/responses":
+					w.Header().Set("Content-Type", "text/event-stream")
+					w.WriteHeader(http.StatusOK)
+					flusher, _ := w.(http.Flusher)
+					if _, err := io.WriteString(w, "data: {\"seq\":1}\n\n"); err != nil {
+						return
+					}
+					if flusher != nil {
+						flusher.Flush()
+					}
+					select {
+					case <-releaseChunk:
+					case <-r.Context().Done():
+						return
+					}
+					if _, err := io.WriteString(w, "data: {\"seq\":2}\n\n"); err != nil {
+						return
+					}
+					if flusher != nil {
+						flusher.Flush()
+					}
+				case "/v1/responses/compact":
+					w.Header().Set("Content-Type", "application/json")
+					w.Header().Set("Retry-After", "45")
+					w.WriteHeader(http.StatusTooManyRequests)
+					if _, err := io.WriteString(w, `{"error":"rate_limited"}`); err != nil {
+						t.Errorf("write 429 response: %v", err)
+					}
+				}
+			}))
+			t.Cleanup(upstream.Close)
+
+			bridge := New(Options{HomeDir: t.TempDir(), MaxBodyBytes: 512})
+			cleanupBridge(t, bridge)
+
+			claudeBind, err := bridge.BindRoute(t.Context(), FamilyClaude, Upstream{
+				RouteID:   "r-claude",
+				BaseURL:   upstream.URL,
+				ClientKey: claudeKey,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer claudeBind.Release()
+
+			codexBind, err := bridge.BindRoute(t.Context(), FamilyCodex, Upstream{
+				RouteID:   "r-codex",
+				BaseURL:   upstream.URL,
+				ClientKey: codexKey,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer codexBind.Release()
+
+			// Disable automatic decompression in the test client so we inspect raw Content-Encoding bytes.
+			client := &http.Client{
+				Timeout:   5 * time.Second,
+				Transport: &http.Transport{DisableCompression: true},
+			}
+
+			// 1. Transparent Claude POST /v1/messages preserves gzip body, encoding, query, and affinity headers.
+			msgReq, err := http.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				claudeBind.URL+"/v1/messages?beta=true&b=2&a=1",
+				bytes.NewReader(gzipReqBody),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			msgReq.Header.Set("X-Api-Key", claudeBind.Token)
+			msgReq.Header.Set("Authorization", "Bearer placeholder-strip-me")
+			msgReq.Header.Set("Proxy-Authorization", "Basic c3RyaXAtbWU=")
+			msgReq.Header.Set("Content-Type", "application/json")
+			msgReq.Header.Set("Content-Encoding", "gzip")
+			msgReq.Header.Set("Accept-Encoding", "gzip")
+			msgReq.Header.Set("Anthropic-Version", "2023-06-01")
+			msgReq.Header.Set("X-Session-Id", "sess-affinity-42")
+
+			msgResp, err := client.Do(msgReq)
+			if err != nil {
+				t.Fatalf("POST /v1/messages error = %v", err)
+			}
+			respBytes, err := io.ReadAll(msgResp.Body)
+			if closeErr := msgResp.Body.Close(); closeErr != nil {
+				t.Fatalf("close msgResp body: %v", closeErr)
+			}
+			if err != nil {
+				t.Fatalf("read msgResp body: %v", err)
+			}
+			if msgResp.StatusCode != http.StatusOK ||
+				msgResp.Header.Get("Content-Encoding") != "gzip" ||
+				msgResp.Header.Get("X-Session-Affinity") != "sticky-acct-1" ||
+				!bytes.Equal(respBytes, gzipRespBody) {
+				t.Fatalf("compressed passthrough mismatch: status=%d ce=%q bytes_match=%v",
+					msgResp.StatusCode, msgResp.Header.Get("Content-Encoding"), bytes.Equal(respBytes, gzipRespBody))
+			}
+
+			mu.Lock()
+			seenBody := slices.Clone(gotReqBody)
+			seenHeader := gotReqHeader.Clone()
+			seenQuery := gotReqQuery
+			mu.Unlock()
+			if !bytes.Equal(seenBody, gzipReqBody) ||
+				seenQuery != "beta=true&b=2&a=1" ||
+				seenHeader.Get("Content-Encoding") != "gzip" ||
+				seenHeader.Get("Accept-Encoding") != "gzip" ||
+				seenHeader.Get("Anthropic-Version") != "2023-06-01" ||
+				seenHeader.Get("X-Session-Id") != "sess-affinity-42" ||
+				seenHeader.Get("X-Api-Key") != claudeKey ||
+				seenHeader.Get("Authorization") != "" ||
+				seenHeader.Get("Proxy-Authorization") != "" {
+				t.Fatalf("upstream request headers/query/body not transparent: query=%q headers=%v",
+					seenQuery, seenHeader)
+			}
+
+			// 2. Redirect on POST /v1/messages/count_tokens returns 502 without following Location.
+			redirReq, err := http.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				claudeBind.URL+"/v1/messages/count_tokens",
+				strings.NewReader(`{}`),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			redirReq.Header.Set("X-Api-Key", claudeBind.Token)
+			redirResp, err := client.Do(redirReq)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if closeErr := redirResp.Body.Close(); closeErr != nil {
+				t.Fatalf("close redirResp body: %v", closeErr)
+			}
+			if redirResp.StatusCode != http.StatusBadGateway || redirectHits.Load() != 0 {
+				t.Fatalf("redirect status=%d hits=%d, want 502/0", redirResp.StatusCode, redirectHits.Load())
+			}
+
+			// 3. Codex POST /v1/responses streams chunk 1 before chunk 2 is released.
+			streamReq, err := http.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				codexBind.URL+"/v1/responses",
+				strings.NewReader(`{"model":"gpt-5","stream":true}`),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			streamReq.Header.Set("Authorization", "Bearer "+codexBind.Token)
+			streamResp, err := client.Do(streamReq)
+			if err != nil {
+				t.Fatalf("POST /v1/responses error = %v", err)
+			}
+			reader := bufio.NewReader(streamResp.Body)
+			line1, err := reader.ReadString('\n')
+			if err != nil || !strings.Contains(line1, `"seq":1`) {
+				t.Fatalf("stream chunk 1 = (%q, %v), want seq 1 before EOF", line1, err)
+			}
+			close(releaseChunk)
+			rem, err := io.ReadAll(reader)
+			if closeErr := streamResp.Body.Close(); closeErr != nil {
+				t.Fatalf("close streamResp body: %v", closeErr)
+			}
+			if err != nil || !strings.Contains(string(rem), `"seq":2`) {
+				t.Fatalf("stream remainder = (%q, %v), want seq 2", string(rem), err)
+			}
+
+			// 4. Codex POST /v1/responses/compact preserves 429 + Retry-After, and enforces body cap (413).
+			rlReq, err := http.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				codexBind.URL+"/v1/responses/compact",
+				strings.NewReader(`{}`),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rlReq.Header.Set("Authorization", "Bearer "+codexBind.Token)
+			rlResp, err := client.Do(rlReq)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if closeErr := rlResp.Body.Close(); closeErr != nil {
+				t.Fatalf("close rlResp body: %v", closeErr)
+			}
+			if rlResp.StatusCode != http.StatusTooManyRequests || rlResp.Header.Get("Retry-After") != "45" {
+				t.Fatalf("429 passthrough status=%d retry-after=%q, want 429/45",
+					rlResp.StatusCode, rlResp.Header.Get("Retry-After"))
+			}
+
+			bigReq, err := http.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				codexBind.URL+"/v1/responses",
+				strings.NewReader(strings.Repeat("x", 600)),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			bigReq.Header.Set("Authorization", "Bearer "+codexBind.Token)
+			bigResp, err := client.Do(bigReq)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if closeErr := bigResp.Body.Close(); closeErr != nil {
+				t.Fatalf("close bigResp body: %v", closeErr)
+			}
+			if bigResp.StatusCode != http.StatusRequestEntityTooLarge {
+				t.Fatalf("oversized codex body status = %d, want 413", bigResp.StatusCode)
+			}
+
+			// 5. Stopped upstream proxy returns 502.
+			upstream.Close()
+			downReq, err := http.NewRequestWithContext(
+				t.Context(),
+				http.MethodGet,
+				codexBind.URL+"/v1/models",
+				http.NoBody,
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			downReq.Header.Set("Authorization", "Bearer "+codexBind.Token)
+			downResp, err := client.Do(downReq)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if closeErr := downResp.Body.Close(); closeErr != nil {
+				t.Fatalf("close downResp body: %v", closeErr)
+			}
+			if downResp.StatusCode != http.StatusBadGateway {
+				t.Fatalf("stopped proxy status = %d, want 502", downResp.StatusCode)
+			}
+		},
+	)
+
+	t.Run(
+		"Should keep listener alive after start context ends and cancel active upstream requests on revocation",
+		func(t *testing.T) {
+			t.Parallel()
+			upstreamStarted := make(chan struct{})
+			upstreamCanceled := make(chan struct{})
+
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/v1/models" {
+					w.WriteHeader(http.StatusOK)
+					return
+				}
+				close(upstreamStarted)
+				<-r.Context().Done()
+				close(upstreamCanceled)
+			}))
+			t.Cleanup(upstream.Close)
+
+			bridge := New(Options{HomeDir: t.TempDir()})
+			cleanupBridge(t, bridge)
+
+			// Start listener with a short-lived process-start context, then cancel it immediately.
+			startCtx, cancelStart := context.WithCancel(t.Context())
+			binding, err := bridge.BindRoute(startCtx, FamilyCodex, Upstream{
+				RouteID:   "route-lifetime",
+				BaseURL:   upstream.URL,
+				ClientKey: "sk-lifetime-key",
+			})
+			if err != nil {
+				t.Fatalf("BindRoute() error = %v", err)
+			}
+			defer binding.Release()
+			cancelStart()
+
+			client := &http.Client{Timeout: 5 * time.Second}
+			pingReq, err := http.NewRequestWithContext(
+				t.Context(),
+				http.MethodGet,
+				binding.URL+"/v1/models",
+				http.NoBody,
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pingReq.Header.Set("Authorization", "Bearer "+binding.Token)
+			pingResp, err := client.Do(pingReq)
+			if err != nil {
+				t.Fatalf("listener died after start context cancelled: %v", err)
+			}
+			if closeErr := pingResp.Body.Close(); closeErr != nil {
+				t.Fatalf("close pingResp body: %v", closeErr)
+			}
+			if pingResp.StatusCode != http.StatusOK {
+				t.Fatalf("post-cancel ping status = %d, want 200", pingResp.StatusCode)
+			}
+
+			// Start an in-flight request, then revoke the token; the upstream request must cancel promptly.
+			done := make(chan int, 1)
+			go func() {
+				req, reqErr := http.NewRequestWithContext(
+					t.Context(),
+					http.MethodPost,
+					binding.URL+"/v1/responses",
+					strings.NewReader(`{}`),
+				)
+				if reqErr != nil {
+					done <- -1
+					return
+				}
+				req.Header.Set("Authorization", "Bearer "+binding.Token)
+				resp, doErr := client.Do(req)
+				if doErr != nil {
+					done <- 0
+					return
+				}
+				_ = resp.Body.Close()
+				done <- resp.StatusCode
+			}()
+
+			select {
+			case <-upstreamStarted:
+			case <-time.After(3 * time.Second):
+				t.Fatal("timed out waiting for upstream request to start")
+			}
+
+			binding.Release()
+
+			select {
+			case <-upstreamCanceled:
+			case <-time.After(3 * time.Second):
+				t.Fatal("active upstream request was not cancelled upon token revocation")
+			}
+			select {
+			case code := <-done:
+				if code != http.StatusUnauthorized && code != 0 {
+					t.Fatalf("revoked in-flight request returned unexpected status %d", code)
+				}
+			case <-time.After(3 * time.Second):
+				t.Fatal("in-flight client call did not unwind after token revocation")
+			}
+		},
+	)
+}
+
+// Invariant: transport header timeouts bound hung upstreams without terminating long streams,
+// expired Close force-closes active handlers, caller contexts propagate through launch/bind I/O,
+// and uppercase thinking suffixes resolve back to their original variant IDs.
+// Owner: internal/providerproxy/agybridge.
+func TestBridgeReviewFindingsHardening(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should bound upstream response header waits without imposing a total stream deadline", func(t *testing.T) {
+		t.Parallel()
+		if defaultResponseHeaderTimeout <= 10*time.Minute {
+			t.Fatalf(
+				"defaultResponseHeaderTimeout = %v, want > 10m to exceed client non-streaming limits",
+				defaultResponseHeaderTimeout,
+			)
+		}
+		releaseHung := make(chan struct{})
+		t.Cleanup(func() { close(releaseHung) })
+
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/v1/messages" {
+				// Never send response headers until request cancels.
+				select {
+				case <-r.Context().Done():
+				case <-releaseHung:
+				}
+				return
+			}
+			// Send headers immediately, then stream chunk 2 well past ResponseHeaderTimeout.
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.WriteHeader(http.StatusOK)
+			flusher, _ := w.(http.Flusher)
+			if _, err := io.WriteString(w, "data: 1\n\n"); err != nil {
+				return
+			}
+			if flusher != nil {
+				flusher.Flush()
+			}
+			time.Sleep(150 * time.Millisecond)
+			if _, err := io.WriteString(w, "data: 2\n\n"); err != nil {
+				return
+			}
+			if flusher != nil {
+				flusher.Flush()
+			}
+		}))
+		t.Cleanup(upstream.Close)
+
+		bridge := New(Options{
+			HomeDir:               t.TempDir(),
+			ResponseHeaderTimeout: 60 * time.Millisecond,
+		})
+		cleanupBridge(t, bridge)
+
+		claudeBind, err := bridge.BindRoute(t.Context(), FamilyClaude, Upstream{
+			RouteID:   "route-timeout",
+			BaseURL:   upstream.URL,
+			ClientKey: "sk-timeout-key",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer claudeBind.Release()
+
+		codexBind, err := bridge.BindRoute(t.Context(), FamilyCodex, Upstream{
+			RouteID:   "route-stream-long",
+			BaseURL:   upstream.URL,
+			ClientKey: "sk-stream-key",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer codexBind.Release()
+
+		client := &http.Client{Timeout: 5 * time.Second}
+		hungReq, err := http.NewRequestWithContext(
+			t.Context(),
+			http.MethodPost,
+			claudeBind.URL+"/v1/messages",
+			strings.NewReader(`{}`),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hungReq.Header.Set("X-Api-Key", claudeBind.Token)
+		hungResp, err := client.Do(hungReq)
+		if err != nil {
+			t.Fatalf("hung header request error = %v", err)
+		}
+		if closeErr := hungResp.Body.Close(); closeErr != nil {
+			t.Fatalf("close hungResp body: %v", closeErr)
+		}
+		if hungResp.StatusCode != http.StatusBadGateway {
+			t.Fatalf("hung upstream header status = %d, want 502", hungResp.StatusCode)
+		}
+
+		streamReq, err := http.NewRequestWithContext(
+			t.Context(),
+			http.MethodPost,
+			codexBind.URL+"/v1/responses",
+			strings.NewReader(`{}`),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		streamReq.Header.Set("Authorization", "Bearer "+codexBind.Token)
+		streamResp, err := client.Do(streamReq)
+		if err != nil {
+			t.Fatalf("long stream error = %v", err)
+		}
+		body, err := io.ReadAll(streamResp.Body)
+		if closeErr := streamResp.Body.Close(); closeErr != nil {
+			t.Fatalf("close streamResp body: %v", closeErr)
+		}
+		if err != nil {
+			t.Fatalf("read long stream body: %v", err)
+		}
+		if streamResp.StatusCode != http.StatusOK || !strings.Contains(string(body), "data: 2") {
+			t.Fatalf("long stream status=%d body=%q, want 200 with chunk 2", streamResp.StatusCode, string(body))
+		}
+	})
+
+	t.Run(
+		"Should force-close active connections and cancel forwarding when graceful Close expires",
+		func(t *testing.T) {
+			t.Parallel()
+			upstreamStarted := make(chan struct{})
+			upstreamCanceled := make(chan struct{})
+
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				w.WriteHeader(http.StatusOK)
+				if flusher, ok := w.(http.Flusher); ok {
+					if _, err := io.WriteString(w, "data: open\n\n"); err == nil {
+						flusher.Flush()
+					}
+				}
+				close(upstreamStarted)
+				<-r.Context().Done()
+				close(upstreamCanceled)
+			}))
+			t.Cleanup(upstream.Close)
+
+			bridge := New(Options{HomeDir: t.TempDir()})
+			binding, err := bridge.BindRoute(t.Context(), FamilyCodex, Upstream{
+				RouteID:   "route-close",
+				BaseURL:   upstream.URL,
+				ClientKey: "sk-close-key",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			client := &http.Client{Timeout: 5 * time.Second}
+			reqDone := make(chan struct{})
+			go func() {
+				defer close(reqDone)
+				req, reqErr := http.NewRequestWithContext(
+					t.Context(),
+					http.MethodPost,
+					binding.URL+"/v1/responses",
+					strings.NewReader(`{}`),
+				)
+				if reqErr != nil {
+					return
+				}
+				req.Header.Set("Authorization", "Bearer "+binding.Token)
+				resp, doErr := client.Do(req)
+				if doErr != nil {
+					return
+				}
+				_, _ = io.ReadAll(resp.Body)
+				_ = resp.Body.Close()
+			}()
+
+			select {
+			case <-upstreamStarted:
+			case <-time.After(3 * time.Second):
+				t.Fatal("timed out waiting for streaming handler to start")
+			}
+
+			closeCtx, cancel := context.WithTimeout(t.Context(), 30*time.Millisecond)
+			defer cancel()
+			closeErr := bridge.Close(closeCtx)
+			if !errors.Is(closeErr, context.DeadlineExceeded) {
+				t.Fatalf("Close(expired) error = %v, want context.DeadlineExceeded", closeErr)
+			}
+
+			select {
+			case <-upstreamCanceled:
+			case <-time.After(3 * time.Second):
+				t.Fatal("upstream forwarding survived expired Close")
+			}
+			select {
+			case <-reqDone:
+			case <-time.After(3 * time.Second):
+				t.Fatal("client connection remained open after expired Close")
+			}
+		},
+	)
+
+	t.Run("Should propagate caller context cancellation across launch and bind boundaries", func(t *testing.T) {
+		t.Parallel()
+		canceledCtx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		bridge := New(Options{HomeDir: t.TempDir()})
+		cleanupBridge(t, bridge)
+
+		if _, err := bridge.EnsureStarted(canceledCtx); !errors.Is(err, context.Canceled) {
+			t.Fatalf("EnsureStarted(canceled) error = %v, want context.Canceled", err)
+		}
+		if _, err := EnsureManagedGeminiDir(canceledCtx, t.TempDir()); !errors.Is(err, context.Canceled) {
+			t.Fatalf("EnsureManagedGeminiDir(canceled) error = %v, want context.Canceled", err)
+		}
+		if _, err := bridge.BindRoute(canceledCtx, FamilyClaude, Upstream{
+			RouteID:   "route-canceled",
+			BaseURL:   "http://127.0.0.1:8317",
+			ClientKey: "sk-key",
+		}); !errors.Is(err, context.Canceled) {
+			t.Fatalf("BindRoute(canceled) error = %v, want context.Canceled", err)
+		}
+		if _, err := bridge.PrepareLaunchForUpstream(canceledCtx, Upstream{
+			RouteID:   "route-canceled",
+			BaseURL:   "http://127.0.0.1:8317",
+			ClientKey: "sk-key",
+			Models:    []string{"gemini-3-flash"},
+		}, []string{"acp"}, nil); !errors.Is(err, context.Canceled) {
+			t.Fatalf("PrepareLaunchForUpstream(canceled) error = %v, want context.Canceled", err)
+		}
+		if bridge.Running() {
+			t.Fatal("bridge started despite cancelled context")
+		}
+	})
+
+	t.Run("Should collapse and resolve uppercase thinking variants consistently", func(t *testing.T) {
+		t.Parallel()
+		available := []string{"gemini-3.1-pro-HIGH", "gemini-3.1-pro-LOW", "gemini-3-flash"}
+		advertised := AdvertisedModels(available)
+		wantAdvertised := []string{"gemini-3-flash", "gemini-3.1-pro"}
+		if !slices.Equal(advertised, wantAdvertised) {
+			t.Fatalf("AdvertisedModels() = %v, want %v", advertised, wantAdvertised)
+		}
+		for _, tc := range []struct {
+			name      string
+			requested string
+			thinking  string
+			want      string
+			wantErr   bool
+		}{
+			{"Should resolve uppercase HIGH variant", "gemini-3.1-pro", "HIGH", "gemini-3.1-pro-HIGH", false},
+			{"Should resolve lowercase thinking to uppercase LOW variant", "gemini-3.1-pro", "low", "gemini-3.1-pro-LOW", false},
+			{
+				"Should resolve default thinking order to uppercase HIGH variant",
+				"gemini-3.1-pro", "", "gemini-3.1-pro-HIGH", false,
+			},
+			{
+				"Should rewrite explicit uppercase variant to sibling level",
+				"gemini-3.1-pro-HIGH", "LOW", "gemini-3.1-pro-LOW", false,
+			},
+			{"Should reject absent medium level for uppercase variants", "gemini-3.1-pro", "medium", "", true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				got, err := ResolveModel(tc.requested, tc.thinking, available)
+				if tc.wantErr {
+					if !errors.Is(err, ErrModelNotFound) {
+						t.Fatalf("ResolveModel(%q, %q) = (%q, %v), want ErrModelNotFound",
+							tc.requested, tc.thinking, got, err)
+					}
+					return
+				}
+				if err != nil || got != tc.want {
+					t.Fatalf("ResolveModel(%q, %q) = (%q, %v), want (%q, nil)",
+						tc.requested, tc.thinking, got, err, tc.want)
+				}
+			})
 		}
 	})
 }

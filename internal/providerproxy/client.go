@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -17,12 +18,52 @@ import (
 	"github.com/compozy/compozy/internal/ctxlock"
 )
 
-const management = "/v8/management/"
+const (
+	management          = "/v8/management/"
+	headerAuthorization = "Authorization"
+	apiCallPathSuffix   = management + "requests/api-call"
+)
 
 type credentials struct{ client, management string }
 type gate struct {
 	mu      ctxlock.Mutex
+	usageMu ctxlock.Mutex
+	stateMu sync.Mutex
 	refused map[[32]byte]bool
+}
+
+func (g *gate) lockFor(path string) *ctxlock.Mutex {
+	if path == apiCallPathSuffix {
+		return &g.usageMu
+	}
+	return &g.mu
+}
+
+func (g *gate) isRefused(origin, key string) bool {
+	g.stateMu.Lock()
+	defer g.stateMu.Unlock()
+	return g.refused[refusalDigest(origin, key)]
+}
+
+func (g *gate) markRefused(origin, key string) {
+	g.stateMu.Lock()
+	defer g.stateMu.Unlock()
+	if g.refused == nil {
+		g.refused = make(map[[32]byte]bool)
+	}
+	g.refused[refusalDigest(origin, key)] = true
+}
+
+func (g *gate) clear(origin, key string) {
+	g.stateMu.Lock()
+	defer g.stateMu.Unlock()
+	delete(g.refused, refusalDigest(origin, key))
+}
+
+func (g *gate) clearAll() {
+	g.stateMu.Lock()
+	defer g.stateMu.Unlock()
+	clear(g.refused)
 }
 
 type client struct {
@@ -77,14 +118,16 @@ func (c *client) request(ctx context.Context, path string, input, out any) (http
 	defer cancel()
 	admin := strings.HasPrefix(path, management)
 	if admin {
-		// Serialize admission through response headers. A queued caller observes any refusal.
-		if err := c.gate.mu.LockContext(reqCtx); err != nil {
+		// Serialize control and usage management paths separately so slow usage reads never block
+		// route health checks while both paths share refusal suppression and stay bounded.
+		lock := c.gate.lockFor(path)
+		if err := lock.LockContext(reqCtx); err != nil {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
 			return nil, ProblemForState(StateUnreachable, c.origin)
 		}
-		defer c.gate.mu.Unlock()
+		defer lock.Unlock()
 	}
 	key, err := c.selectKey(admin)
 	if err != nil {
@@ -102,14 +145,17 @@ func (c *client) request(ctx context.Context, path string, input, out any) (http
 		}
 		return nil, ProblemForState(StateUnreachable, c.origin)
 	}
-	defer res.Body.Close()
+	defer func() {
+		// Response body is already read or abandoned on error; close failure is not actionable.
+		_ = res.Body.Close()
+	}()
 	return c.handleResponse(ctx, res, admin, key, out)
 }
 
 func (c *client) selectKey(admin bool) (string, error) {
 	if admin {
 		key := c.keys.management
-		if key == "" || c.gate.refused[refusalDigest(c.origin, key)] {
+		if key == "" || c.gate.isRefused(c.origin, key) {
 			return "", ProblemForState(StateManagementKeyRefused, "")
 		}
 		return key, nil
@@ -139,7 +185,7 @@ func (c *client) newRequest(
 	if err != nil || req.URL.Scheme+"://"+req.URL.Host != c.origin {
 		return nil, ProblemForState(ReasonAddressNotAllowed, "")
 	}
-	req.Header.Set("Authorization", "Bearer "+key)
+	req.Header.Set(headerAuthorization, "Bearer "+key)
 	if input != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -156,10 +202,7 @@ func (c *client) handleResponse(
 	switch res.StatusCode {
 	case http.StatusUnauthorized, http.StatusForbidden:
 		if admin {
-			if c.gate.refused == nil {
-				c.gate.refused = make(map[[32]byte]bool)
-			}
-			c.gate.refused[refusalDigest(c.origin, key)] = true
+			c.gate.markRefused(c.origin, key)
 			return nil, ProblemForState(StateManagementKeyRefused, "")
 		}
 		return nil, ProblemForState(StateClientKeyRefused, "")
@@ -286,7 +329,7 @@ func (c *client) ReadUsage(ctx context.Context, a Account) (UpstreamResponse, er
 }
 
 func (c *client) usage(ctx context.Context, a Account, models bool) (UpstreamResponse, error) {
-	header := map[string]string{"Authorization": "Bearer $TOKEN$"}
+	header := map[string]string{headerAuthorization: "Bearer $TOKEN$"}
 	method, url, data := "GET", "", ""
 	switch a.Family {
 	case ProviderClaude:

@@ -32,11 +32,12 @@ func (h *notificationLogHandler) Handle(ctx context.Context, record slog.Record)
 	if !unknown {
 		return h.Handler.Handle(ctx, boundUnreadableLine(record))
 	}
-	if _, repeated := h.seen.LoadOrStore(method, struct{}{}); repeated || !h.Enabled(ctx, slog.LevelDebug) {
+	safeMethod := diagnostics.Redact(method)
+	if _, repeated := h.seen.LoadOrStore(safeMethod, struct{}{}); repeated || !h.Enabled(ctx, slog.LevelDebug) {
 		return nil
 	}
 	ignored := slog.NewRecord(record.Time, slog.LevelDebug, inboundNotificationIgnoredLog, record.PC)
-	ignored.AddAttrs(slog.String("method", method))
+	ignored.AddAttrs(slog.String("method", safeMethod))
 	return h.Handler.Handle(ctx, ignored)
 }
 

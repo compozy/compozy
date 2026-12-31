@@ -237,10 +237,21 @@ func TestSessionProviderProxyRouteTransitionsAndHolds(t *testing.T) {
 
 		turnStarted := make(chan struct{})
 		releaseTurn := make(chan struct{})
+		turnDone := make(chan struct{})
+		releaseOnce := sync.OnceFunc(func() { close(releaseTurn) })
+		var streamStarted atomic.Bool
+		t.Cleanup(func() {
+			releaseOnce()
+			if streamStarted.Load() {
+				<-turnDone
+			}
+		})
 		h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
 			stream := make(chan acp.AgentEvent, 2)
+			streamStarted.Store(true)
 			close(turnStarted)
 			go func() {
+				defer close(turnDone)
 				<-releaseTurn
 				stream <- acp.AgentEvent{
 					Type:      acp.EventTypeAgentMessage,
@@ -269,7 +280,7 @@ func TestSessionProviderProxyRouteTransitionsAndHolds(t *testing.T) {
 
 		wantErr := errors.New("provider proxy unreachable")
 		router.SetError(wantErr)
-		close(releaseTurn)
+		releaseOnce()
 		received := collectEvents(t, events)
 		var gotMessage, gotDone bool
 		for _, event := range received {
@@ -324,8 +335,9 @@ func TestSessionProviderProxyRouteTransitionsAndHolds(t *testing.T) {
 				reportSessionStop(t, h, sess.ID)
 			})
 
+			stopErr := errors.New("stop timed out")
 			h.driver.mu.Lock()
-			h.driver.stopHook = func(*fakeProcess) error { return errors.New("stop timed out") }
+			h.driver.stopHook = func(*fakeProcess) error { return stopErr }
 			h.driver.verifyExitHook = func(*AgentProcess) (bool, error) { return false, nil }
 			h.driver.mu.Unlock()
 
@@ -338,8 +350,8 @@ func TestSessionProviderProxyRouteTransitionsAndHolds(t *testing.T) {
 			))
 
 			_, err = h.manager.Prompt(testutil.Context(t), sess.ID, "blocked by unverified stop")
-			if err == nil {
-				t.Fatal("Prompt() succeeded despite unverified exit of previous process")
+			if !errors.Is(err, stopErr) {
+				t.Fatalf("Prompt() error = %v, want %v despite unverified exit of previous process", err, stopErr)
 			}
 			if len(h.driver.startCalls) != 1 {
 				t.Fatalf(

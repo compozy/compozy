@@ -123,20 +123,31 @@ func (s *Service) applySavedConfig(cfg config.ProviderProxyConfig) {
 	s.mu.Lock()
 	before := s.status
 	wasEnabled := s.cfg.Enabled
-	if !cfg.Enabled || cfg.BaseURL != s.cfg.BaseURL || cfg.ClientKeyRef != s.cfg.ClientKeyRef ||
-		cfg.ManagementKeyRef != s.cfg.ManagementKeyRef {
+	connectionChanged := !cfg.Enabled ||
+		cfg.BaseURL != s.cfg.BaseURL ||
+		cfg.ClientKeyRef != s.cfg.ClientKeyRef ||
+		cfg.ManagementKeyRef != s.cfg.ManagementKeyRef
+	if connectionChanged {
+		s.client = nil
+		s.info = ServerInfo{}
+		s.failures = 0
+		s.verifyMissing = false
 		s.routeCheckedAt = time.Time{}
 		s.routeGen++
 		clear(s.recheckState)
 	}
 	s.cfg = cfg
+	var checkedAt *time.Time
 	var prevErr error
-	if before.Error != nil {
-		e := *before.Error
-		prevErr = &e
+	if !connectionChanged {
+		checkedAt = before.CheckedAt
+		if before.Error != nil {
+			e := *before.Error
+			prevErr = &e
+		}
 	}
-	after := s.project(before.CheckedAt, prevErr)
-	if cfg.Enabled && !wasEnabled {
+	after := s.project(checkedAt, prevErr)
+	if cfg.Enabled && (!wasEnabled || connectionChanged) {
 		after.State = StateChecking
 	}
 	for i, p := range after.Providers {
@@ -383,8 +394,17 @@ func (s *Service) Run(ctx context.Context) {
 	}
 }
 
+func (s *Service) needsImmediatePoll() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.cfg.Enabled && s.status.State == StateChecking
+}
+
 func (s *Service) nextRunWake(lastPoll time.Time) (time.Time, time.Duration) {
 	now := s.now()
+	if s.needsImmediatePoll() {
+		return now, 0
+	}
 	next := lastPoll.Add(s.Interval())
 	if _, dueAt, ok := s.nextAutoRecheck(now); ok && dueAt.Before(next) {
 		next = dueAt
@@ -395,7 +415,7 @@ func (s *Service) nextRunWake(lastPoll time.Time) (time.Time, time.Duration) {
 func (s *Service) runDueWork(ctx context.Context, lastPoll *time.Time) bool {
 	didWork := false
 	now := s.now()
-	if !now.Before(lastPoll.Add(s.Interval())) {
+	if s.needsImmediatePoll() || !now.Before(lastPoll.Add(s.Interval())) {
 		if _, err := s.Poll(ctx); err != nil {
 			s.logPollError(err)
 		}
@@ -437,7 +457,7 @@ func (s *Service) Apply(ctx context.Context, next *config.Config, connectionChan
 			s.logPollError(err)
 		}
 	} else {
-		s.publish(cfg, nil, ServerInfo{}, nil)
+		s.publish(cfg, nil, ServerInfo{})
 	}
 	s.signal()
 	return nil

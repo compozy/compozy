@@ -567,7 +567,7 @@ func (a *helperACPAgent) Initialize(
 		providersCap = &acpsdk.ProvidersCapabilities{}
 	}
 	if strings.HasPrefix(a.scenario, "provider_proxy_") && a.filePath != "" {
-		if err := appendHelperLine(a.filePath, "initialize"); err != nil {
+		if err := appendHelperLine(ctx, a.filePath, "initialize"); err != nil {
 			return acpsdk.InitializeResponse{}, err
 		}
 	}
@@ -600,11 +600,12 @@ func (a *helperACPAgent) Cancel(context.Context, acpsdk.CancelNotification) erro
 }
 
 func (a *helperACPAgent) UnstableSetProvider(
-	_ context.Context,
+	ctx context.Context,
 	params acpsdk.UnstableSetProviderRequest,
 ) (acpsdk.UnstableSetProviderResponse, error) {
 	if strings.HasPrefix(a.scenario, "provider_proxy_") && a.filePath != "" {
 		if err := appendHelperLine(
+			ctx,
 			a.filePath,
 			fmt.Sprintf(
 				"providers/set|%s|%s|%s|%d",
@@ -631,7 +632,10 @@ func (a *helperACPAgent) UnstableSetProvider(
 	return acpsdk.UnstableSetProviderResponse{}, nil
 }
 
-func appendHelperLine(path, line string) (retErr error) {
+func appendHelperLine(ctx context.Context, path, line string) (retErr error) {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return fmt.Errorf("open helper trace %q: %w", path, err)
@@ -757,7 +761,7 @@ func (a *helperACPAgent) NewSession(
 	}
 	if strings.HasPrefix(a.scenario, "provider_proxy_") {
 		if a.filePath != "" {
-			if err := appendHelperLine(a.filePath, "session/new"); err != nil {
+			if err := appendHelperLine(ctx, a.filePath, "session/new"); err != nil {
 				return acpsdk.NewSessionResponse{}, err
 			}
 		}

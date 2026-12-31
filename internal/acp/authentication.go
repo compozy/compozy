@@ -110,7 +110,7 @@ func ProbeAuthentication(ctx context.Context, req SessionInspectionRequest) erro
 		if providerID != "" {
 			route, err := req.ProviderRouteSource.Route(ctx, providerID)
 			if err != nil {
-				return err
+				return fmt.Errorf("acp: resolve provider proxy route for %q: %w", providerID, err)
 			}
 			if route != nil {
 				return nil
