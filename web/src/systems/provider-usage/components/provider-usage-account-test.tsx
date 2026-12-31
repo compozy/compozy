@@ -5,7 +5,10 @@ import { CircleCheck, TriangleAlert } from "@compozy/ui/icons";
 
 import { Button, Icon, Spinner } from "@compozy/ui";
 
-import { useProviderAccountTest } from "../hooks/use-provider-account-test";
+import {
+  useProviderAccountTest,
+  type ProviderAccountTestState,
+} from "../hooks/use-provider-account-test";
 import type { ProviderAccountTest } from "../hooks/use-provider-proxy";
 import type { ProviderProxyRecheckReason, ProviderUsagePoolAccount } from "../types";
 
@@ -18,6 +21,34 @@ function unavailableText(reason: ProviderProxyRecheckReason, locale: Locale): st
     case "verify_endpoint_unavailable":
       return m.web_core_usage_test_unavailable({}, { locale });
   }
+}
+
+/** The words of the running test or of its result. The line stays, so a reader hears each change. */
+function TestResult({
+  pending,
+  passed,
+  refusal,
+}: Pick<ProviderAccountTestState, "pending" | "passed" | "refusal">) {
+  const locale = useLocale();
+  let icon = null;
+  let text = refusal;
+  if (pending) {
+    text = m.web_core_usage_testing({}, { locale });
+  } else if (passed) {
+    icon = <Icon as={CircleCheck} className="mt-0.5 size-3 shrink-0 text-success" />;
+    text = m.web_core_usage_test_passed({}, { locale });
+  } else if (refusal) {
+    icon = <Icon as={TriangleAlert} className="mt-0.5 size-3 shrink-0 text-warning" />;
+  }
+  return (
+    <p
+      className="flex min-w-0 flex-1 items-start gap-1.5 text-meta text-pretty wrap-anywhere text-fg-2"
+      role="status"
+    >
+      {icon}
+      {text}
+    </p>
+  );
 }
 
 /**
@@ -37,8 +68,7 @@ export function ProviderUsageAccountTest({
 }) {
   const locale = useLocale();
   const { run, pending, passed, refusal } = useProviderAccountTest(account, test.run);
-  const waiting = account.state === "waiting";
-  if (!waiting && !passed) return null;
+  if (account.state !== "waiting" && !passed) return null;
   if (test.unavailable !== null && !passed) {
     return (
       <p className="text-meta text-pretty text-muted-foreground" data-slot="provider-account-test">
@@ -46,26 +76,10 @@ export function ProviderUsageAccountTest({
       </p>
     );
   }
-  const result = pending
-    ? m.web_core_usage_testing({}, { locale })
-    : passed
-      ? m.web_core_usage_test_passed({}, { locale })
-      : refusal;
   return (
     <div className="flex items-center gap-3" data-slot="provider-account-test">
-      <p
-        className="flex min-w-0 flex-1 items-start gap-1.5 text-meta text-pretty wrap-anywhere text-fg-2"
-        role="status"
-      >
-        {passed && !pending ? (
-          <Icon as={CircleCheck} className="mt-0.5 size-3 shrink-0 text-success" />
-        ) : null}
-        {refusal && !pending ? (
-          <Icon as={TriangleAlert} className="mt-0.5 size-3 shrink-0 text-warning" />
-        ) : null}
-        {result}
-      </p>
-      {waiting && !passed ? (
+      <TestResult passed={passed} pending={pending} refusal={refusal} />
+      {passed ? null : (
         <Button
           aria-busy={pending || undefined}
           aria-label={m.web_core_usage_test_now_name({ name }, { locale })}
@@ -78,7 +92,7 @@ export function ProviderUsageAccountTest({
           {pending ? <Spinner aria-hidden="true" className="size-3" /> : null}
           {m.web_core_usage_test_now({}, { locale })}
         </Button>
-      ) : null}
+      )}
     </div>
   );
 }

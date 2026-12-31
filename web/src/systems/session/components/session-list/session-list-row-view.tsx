@@ -1,4 +1,4 @@
-import { useSessionLaterDetails } from "../../hooks/use-session-later-details";
+import { useSessionRowFacts } from "../../hooks/use-session-row-facts";
 import { useLocale } from "@compozy/i18n/react";
 import { sessionSelectionGesture } from "../../lib/session-selection-gesture";
 import { useContext, type HTMLAttributes, type ReactElement, type ReactNode } from "react";
@@ -13,7 +13,6 @@ import type { useSessionEntryPreload } from "../../hooks/use-session-entry-prelo
 import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lifecycle-actions";
 import type { SessionDragHandlers, SessionRowDropEdge } from "../../hooks/use-session-list-dnd";
 import type { SessionDescendantsEscalation, SessionRuntimeLabel } from "../../types";
-import { useQuotaWaitClock } from "../../hooks/use-quota-wait-clock";
 import type { SessionRowSelection } from "../../hooks/use-session-selection";
 import { sessionBadgeSignal } from "../../lib/session-badge";
 import { useSessionDisplayTitle } from "../../hooks/use-session-display-title";
@@ -31,7 +30,6 @@ import {
 } from "../../lib/session-list-computer";
 import type { SessionRowLayoutMenu } from "../../lib/session-menu-tree";
 import { sessionWaitingOn } from "../../lib/session-pull-request";
-import { sessionWaitsForQuota } from "../../lib/session-quota-wait";
 import { rowMeta } from "../../lib/session-row-meta";
 import { SessionListRowOccurrenceContext } from "../../contexts/session-list-row-occurrence-context-value";
 import { sessionListOccurrenceRowKey } from "../../lib/session-list-label-occurrence";
@@ -315,8 +313,7 @@ function SessionListRowBody({
   const location = useSessionRowPlace(session, inheritsProject);
   const activate = (event: React.MouseEvent<HTMLElement>) =>
     activateSessionRow(event, rowKey, selection, onSelect);
-  const details = useSessionLaterDetails(session);
-  const now = useQuotaWaitClock(sessionWaitsForQuota(session));
+  const { details, now } = useSessionRowFacts(session);
   if (isAlwaysOnSession(session)) {
     return (
       <SessionListAlwaysOnRowBody
