@@ -137,6 +137,17 @@ describe("SessionQuotaWaitNotice (UT-030)", () => {
     expect(text()).toHaveTextContent(/^No Codex account has quota\./);
   });
 
+  it("Should not show the provider ID while no source gives its name", () => {
+    const accounts = { provider: null, count: null };
+    const { rerender } = render(notice(quotaWait(), { accounts }));
+    expect(text()).toHaveTextContent(/^No account has quota\. This session continues/);
+    const ended = quotaWait({ state: "attempts_ended" });
+    rerender(notice(ended, { accounts }));
+    expect(text()).toHaveTextContent(/^The provider refused each attempt to continue\./);
+    rerender(notice(ended, { accounts }, "pt-BR"));
+    expect(text()).toHaveTextContent(/^O provedor recusou todas as tentativas de continuar\./);
+  });
+
   it("Should count down without an announcement and stop at the return time", () => {
     render(notice(quotaWait({ until: until(112) })));
     expect(text()).toHaveTextContent("in about 1 hour and 52 minutes.");

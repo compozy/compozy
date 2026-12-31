@@ -5,8 +5,8 @@ import { quotaReturn, type QuotaReturn, type SessionQuotaWait } from "./session-
 
 /** The accounts of the provider, when each of them is at its limit. */
 export interface SessionQuotaAccounts {
-  /** What the operator calls the provider. */
-  provider: string;
+  /** The display name of the provider; `null` until Usage or the catalog gives it. */
+  provider: string | null;
   /** How many accounts are at their limit; `null` when another state is possible. */
   count: number | null;
 }
@@ -21,6 +21,7 @@ export interface SessionQuotaNoticeView {
 }
 
 function cause({ provider, count }: SessionQuotaAccounts, locale: Locale): string {
+  if (provider === null) return m.transcript_quota_cause_unnamed({}, { locale });
   if (count === null) return m.transcript_quota_cause({ provider }, { locale });
   return count === 1
     ? m.transcript_quota_cause_one({ provider }, { locale })
@@ -76,15 +77,17 @@ export function sessionQuotaNotice(
         busy: true,
         cancelable: false,
       };
-    case "attempts_ended":
+    case "attempts_ended": {
+      const provider = accounts.provider ?? m.transcript_quota_the_provider({}, { locale });
       return {
         title: m.transcript_quota_ended_title({}, { locale }),
         text: wait.message_waiting
-          ? m.transcript_quota_ended_message({ provider: accounts.provider }, { locale })
-          : m.transcript_quota_ended({ provider: accounts.provider }, { locale }),
+          ? m.transcript_quota_ended_message({ provider }, { locale })
+          : m.transcript_quota_ended({ provider }, { locale }),
         busy: false,
         cancelable: true,
       };
+    }
     case "resume_off":
       return {
         title: m.transcript_quota_off_title({}, { locale }),
