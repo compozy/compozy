@@ -1408,6 +1408,83 @@ func TestPoolSnapshot(t *testing.T) {
 			}
 		},
 	)
+
+	t.Run(
+		"Should notify subscribers when resume_sessions toggles in either direction with unchanged pool data",
+		func(t *testing.T) {
+			t.Parallel()
+			s, _, _ := fixture(t)
+
+			var mu sync.Mutex
+			var notified []string
+			unsub := s.Subscribe(func(providerID string) {
+				mu.Lock()
+				notified = append(notified, providerID)
+				mu.Unlock()
+			})
+			defer unsub()
+			drain := func() []string {
+				mu.Lock()
+				defer mu.Unlock()
+				out := slices.Clone(notified)
+				notified = nil
+				return out
+			}
+
+			// Disabling resume_sessions via Update notifies even though pool and accounts are unchanged.
+			disabled := false
+			if _, err := s.Update(t.Context(), Patch{ResumeSessions: &disabled}); err != nil {
+				t.Fatalf("Update(ResumeSessions=false) error = %v", err)
+			}
+			gotOff := drain()
+			if !slices.Contains(gotOff, ProviderCodex) {
+				t.Fatalf("Update(ResumeSessions=false) notifications = %v, want codex", gotOff)
+			}
+			if _, _, resume, _ := s.PoolSnapshot(ProviderCodex, ""); resume {
+				t.Fatal("PoolSnapshot still reported resume=true after Update(false)")
+			}
+
+			// Identical Poll with unchanged flag and pool does not spuriously notify.
+			if _, err := s.Poll(t.Context()); err != nil {
+				t.Fatalf("Poll() error = %v", err)
+			}
+			if gotIdle := drain(); len(gotIdle) != 0 {
+				t.Fatalf("identical Poll() notifications = %v, want none", gotIdle)
+			}
+
+			// Re-enabling resume_sessions via Update notifies with equal open pool data.
+			enabled := true
+			if _, err := s.Update(t.Context(), Patch{ResumeSessions: &enabled}); err != nil {
+				t.Fatalf("Update(ResumeSessions=true) error = %v", err)
+			}
+			gotOn := drain()
+			if !slices.Contains(gotOn, ProviderCodex) {
+				t.Fatalf("Update(ResumeSessions=true) notifications = %v, want codex", gotOn)
+			}
+			if _, _, resume, _ := s.PoolSnapshot(ProviderCodex, ""); !resume {
+				t.Fatal("PoolSnapshot still reported resume=false after Update(true)")
+			}
+
+			// Apply also notifies on both directions via publishResult with identical pool data.
+			cfgOff := config.Config{ProviderProxy: s.cfg}
+			cfgOff.ProviderProxy.ResumeSessions = false
+			if err := s.Apply(t.Context(), &cfgOff, true); err != nil {
+				t.Fatalf("Apply(ResumeSessions=false) error = %v", err)
+			}
+			if gotApplyOff := drain(); !slices.Contains(gotApplyOff, ProviderCodex) {
+				t.Fatalf("Apply(ResumeSessions=false) notifications = %v, want codex", gotApplyOff)
+			}
+
+			cfgOn := config.Config{ProviderProxy: s.cfg}
+			cfgOn.ProviderProxy.ResumeSessions = true
+			if err := s.Apply(t.Context(), &cfgOn, true); err != nil {
+				t.Fatalf("Apply(ResumeSessions=true) error = %v", err)
+			}
+			if gotApplyOn := drain(); !slices.Contains(gotApplyOn, ProviderCodex) {
+				t.Fatalf("Apply(ResumeSessions=true) notifications = %v, want codex", gotApplyOn)
+			}
+		},
+	)
 }
 
 func TestUsageGateIsolationAndApplyCancellation(t *testing.T) {

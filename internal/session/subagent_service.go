@@ -21,9 +21,12 @@ type subagentSnapshot struct {
 	Delivering      bool
 	WaitingForQuota bool
 	QuotaWaitUntil  *time.Time
-	Queued          int
-	UserSteer       bool
-	CanSteer        bool
+	// quotaWaitErr reports that the quota wait of this session could not be read. Its last turn can then
+	// be a refused turn that waits, so a child with this error must not settle.
+	quotaWaitErr error
+	Queued       int
+	UserSteer    bool
+	CanSteer     bool
 }
 
 type subagentRuntime interface {
@@ -147,6 +150,7 @@ type subagentService struct {
 	nativeQueued       map[string]map[string][]NativeSubagentEvent
 	steerTurns         map[string]string
 	wakeRetries        map[string]bool
+	childQuotaRetries  map[string]bool
 	// wakeFailures counts the consecutive failed deliveries of a parent.
 	wakeFailures map[string]int
 	// awaitingFacts holds canceled isolated rows whose subagent.settled hook waits for the final Git and PR

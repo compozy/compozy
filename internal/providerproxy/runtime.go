@@ -159,8 +159,10 @@ func (s *Service) applySavedConfig(cfg config.ProviderProxyConfig) {
 	subs := maps.Clone(s.subs)
 	s.mu.Unlock()
 	for i, p := range after.Providers {
-		if i < len(before.Providers) && reflect.DeepEqual(before.Providers[i], p) && before.BaseURL == after.BaseURL &&
-			before.State == after.State {
+		if i < len(before.Providers) && reflect.DeepEqual(before.Providers[i], p) &&
+			before.BaseURL == after.BaseURL &&
+			before.State == after.State &&
+			before.ResumeSessions == after.ResumeSessions {
 			continue
 		}
 		for _, fn := range subs {

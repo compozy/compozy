@@ -241,11 +241,16 @@ func (m *Manager) stopLiveDescendants(ctx context.Context, workspaceID, rootID s
 			if seen[row.ID] || row.ID == rootID || row.ID == actingSessionID(ctx) {
 				continue
 			}
-			if liveState(State(row.State)) {
+			if liveState(State(row.State)) || m.HasActiveResumeOrLive(row.ID) {
 				pending = append(pending, row.ID)
 				continue
 			}
-			seen[row.ID] = m.cancelStoppedDescendantQuotaWaits(ctx, row.ID, rootID, budget)
+			canceled := m.cancelStoppedDescendantQuotaWaits(ctx, row.ID, rootID, budget)
+			if canceled && m.HasActiveResumeOrLive(row.ID) {
+				pending = append(pending, row.ID)
+				continue
+			}
+			seen[row.ID] = canceled
 		}
 		if len(pending) == 0 {
 			if admitted {

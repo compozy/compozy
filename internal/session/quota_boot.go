@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -200,7 +199,7 @@ func (m *Manager) QuotaWaitForSession(ctx context.Context, sessionID string) (*Q
 				MessageWaiting: false,
 			}, true, nil
 		}
-		m.quotaWaitTrack.clearSession(targetID)
+		m.quotaWaitTrack.resetProgress(targetID)
 	}
 	return nil, false, nil
 }
@@ -226,137 +225,6 @@ func (m *Manager) hasQuotaWaitForSourceTurn(ctx context.Context, sessionID, turn
 		return false, nil
 	}
 	return m.inputQueue.HasQuotaWaitForSourceTurn(ctx, sessionID, turnID)
-}
-
-// recoverQuotaWaitSessionsForBoot registers stopped sessions with pending quota wait rows at the
-// release gate without starting provider processes until permits arrive.
-func (m *Manager) recoverQuotaWaitSessionsForBoot(ctx context.Context) {
-	if m == nil || m.inputQueue == nil {
-		return
-	}
-	stoppedIDs, err := m.inputQueue.ListStoppedQuotaWaitSessionIDs(ctx)
-	if err != nil {
-		m.logger.WarnContext(ctx, "session: list stopped quota wait sessions failed", "error", err)
-		return
-	}
-	providersToNotify := make(map[string]struct{})
-	for _, sessionID := range stoppedIDs {
-		if ctx.Err() != nil {
-			return
-		}
-		provider := m.recoverShutdownQuotaWaitSession(ctx, sessionID)
-		if provider != "" {
-			providersToNotify[provider] = struct{}{}
-		}
-	}
-	for provider := range providersToNotify {
-		m.ProviderPoolChanged(provider)
-	}
-}
-
-func (m *Manager) recoverShutdownQuotaWaitSession(ctx context.Context, sessionID string) string {
-	waits, err := m.inputQueue.PendingQuotaWaits(ctx, sessionID)
-	if err != nil || len(waits) == 0 {
-		return ""
-	}
-	meta, err := m.readMetaWithContext(ctx, sessionID)
-	if err != nil {
-		return ""
-	}
-	autoContinue := true
-	var keepOnly bool
-	if workspace, wsErr := m.resolveResumeWorkspace(ctx, &meta); wsErr != nil {
-		m.logger.WarnContext(ctx, "session: resolve workspace for quota wait boot recovery failed",
-			"session_id", sessionID, "workspace_id", meta.WorkspaceID, "error", wsErr)
-		keepOnly = true
-	} else {
-		autoContinue = workspace.Config.Session.Restart.AutoContinue
-		keepOnly = !autoContinue
-	}
-	if !autoContinue {
-		canceled, cancelErr := m.inputQueue.CancelQuotaWaits(ctx, sessionID, store.SessionInputQuotaWaitModeContinue)
-		if cancelErr != nil {
-			m.logger.WarnContext(ctx, "session: cancel continue quota wait at boot failed",
-				"session_id", sessionID, "error", cancelErr)
-		}
-		for i := range canceled {
-			m.logCanceledQuotaWait(ctx, nil, &canceled[i], "automatic resume off")
-		}
-		waits, err = m.inputQueue.PendingQuotaWaits(ctx, sessionID)
-		if err != nil || len(waits) == 0 {
-			return ""
-		}
-	}
-	wait := waits[0].QuotaWait
-	if wait == nil {
-		return ""
-	}
-	if wait.Attempt >= quotaGateMaxRefusals {
-		m.unregisterQuotaGateSession(sessionID)
-		return ""
-	}
-	key := makeQuotaGateKey(wait.RouteID, wait.Provider, wait.Model)
-	var notBefore time.Time
-	if wait.NotBefore != nil {
-		notBefore = wait.NotBefore.UTC()
-	}
-	entryIDs := make([]string, 0, len(waits))
-	for i := range waits {
-		if waits[i].ID != "" {
-			entryIDs = append(entryIDs, waits[i].ID)
-		}
-	}
-	m.registerQuotaGateWait(sessionID, key, wait.WaitStartedAt, notBefore, keepOnly, true, entryIDs...)
-	if keepOnly {
-		return ""
-	}
-	return key.provider
-}
-
-// reopenStoppedQuotaWaitSession reopens a stopped session when the release gate grants a permit.
-// Quota wait reopens do not consume the restart attempt limit.
-func (m *Manager) reopenStoppedQuotaWaitSession(ctx context.Context, sessionID string) bool {
-	if m == nil || strings.TrimSpace(sessionID) == "" {
-		return false
-	}
-	if _, live := m.Get(sessionID); live {
-		m.clearQuotaReopenFailures(sessionID)
-		return true
-	}
-	meta, err := m.readMetaWithContext(ctx, sessionID)
-	if err != nil {
-		m.handleQuotaReopenFailure(ctx, sessionID, "read_meta", err)
-		return false
-	}
-	if State(meta.State) != StateStopped {
-		m.unregisterQuotaGateSession(sessionID)
-		return false
-	}
-	if err := m.requireSessionUnarchived(ctx, meta.WorkspaceID, sessionID); err != nil {
-		if errors.Is(err, ErrSessionArchived) {
-			m.unregisterQuotaGateSession(sessionID)
-			return false
-		}
-		m.handleQuotaReopenFailure(ctx, sessionID, "check_archived", err)
-		return false
-	}
-	hasWait, waitErr := m.hasPendingQuotaWait(ctx, sessionID)
-	if waitErr != nil {
-		m.handleQuotaReopenFailure(ctx, sessionID, "pending_wait", waitErr)
-		return false
-	}
-	if !hasWait {
-		m.unregisterQuotaGateSession(sessionID)
-		return false
-	}
-	// Pause worker TTL check during quota reopen by shifting expired TTL forward for the wait duration.
-	m.shiftShutdownWorkerTTLForQuotaWait(ctx, &meta)
-	if _, err := m.Resume(ctx, sessionID); err != nil {
-		m.handleQuotaReopenFailure(ctx, sessionID, sessionStartActionResume, err)
-		return false
-	}
-	m.clearQuotaReopenFailures(sessionID)
-	return true
 }
 
 func (m *Manager) shiftShutdownWorkerTTLForQuotaWait(ctx context.Context, meta *store.SessionMeta) {
@@ -455,6 +323,7 @@ func (m *Manager) onQuotaTurnSucceeded(ctx context.Context, turnState *promptTur
 		return
 	}
 	target := turnState.session
+	m.quotaWaitTrack.markTurnCompleted(target.ID, turnState.turnID)
 	var canceled bool
 	if m.inputQueue != nil && turnState.turnID != "" {
 		// Crash window: if silent-turn wrote a wait row right before the turn completed with a result, remove it.

@@ -2724,4 +2724,286 @@ func TestBridgeReviewFindingsHardening(t *testing.T) {
 			})
 		}
 	})
+
+	t.Run(
+		"Should bound inbound body reads by deadline, concurrency, and token release without timing out response streams",
+		func(t *testing.T) {
+			t.Parallel()
+			var upstreamHits atomic.Int32
+			releaseChunk2 := make(chan struct{})
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				upstreamHits.Add(1)
+				if _, err := io.Copy(io.Discard, r.Body); err != nil {
+					t.Errorf("read upstream body: %v", err)
+					return
+				}
+				if r.URL.Path == "/v1/messages" {
+					w.Header().Set("Content-Type", "text/event-stream")
+					w.WriteHeader(http.StatusOK)
+					flusher, _ := w.(http.Flusher)
+					if _, err := io.WriteString(w, "data: 1\n\n"); err != nil {
+						return
+					}
+					if flusher != nil {
+						flusher.Flush()
+					}
+					select {
+					case <-releaseChunk2:
+					case <-r.Context().Done():
+						return
+					}
+					if _, err := io.WriteString(w, "data: 2\n\n"); err != nil {
+						return
+					}
+					if flusher != nil {
+						flusher.Flush()
+					}
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusOK)
+				if _, err := io.WriteString(w, `{"ok":true}`); err != nil {
+					return
+				}
+			}))
+			t.Cleanup(upstream.Close)
+			t.Cleanup(func() {
+				select {
+				case <-releaseChunk2:
+				default:
+					close(releaseChunk2)
+				}
+			})
+
+			// 1. Concurrent body-read limit + immediate end on token release.
+			concBridge := New(Options{
+				HomeDir:                t.TempDir(),
+				BodyReadTimeout:        10 * time.Second,
+				MaxConcurrentBodyReads: 1,
+			})
+			req2Blocked := make(chan struct{})
+			var markBlocked sync.Once
+			concBridge.onBodyReadBlocked = func() { markBlocked.Do(func() { close(req2Blocked) }) }
+			cleanupBridge(t, concBridge)
+
+			bind1, err := concBridge.BindRoute(t.Context(), FamilyCodex, Upstream{
+				RouteID:   "route-a11-1",
+				BaseURL:   upstream.URL,
+				ClientKey: "sk-a11-key-1",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer bind1.Release()
+
+			bind2, err := concBridge.BindRoute(t.Context(), FamilyCodex, Upstream{
+				RouteID:   "route-a11-2",
+				BaseURL:   upstream.URL,
+				ClientKey: "sk-a11-key-2",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer bind2.Release()
+
+			client := &http.Client{Timeout: 5 * time.Second}
+			pr1, pw1 := io.Pipe()
+			t.Cleanup(func() {
+				if closeErr := pw1.Close(); closeErr != nil {
+					t.Errorf("close pipe writer 1: %v", closeErr)
+				}
+			})
+			req1, err := http.NewRequestWithContext(t.Context(), http.MethodPost, bind1.URL+"/v1/responses", pr1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req1.Header.Set("Authorization", "Bearer "+bind1.Token)
+
+			type reqResult struct {
+				status int
+				err    error
+			}
+			req1Done := make(chan reqResult, 1)
+			go func() {
+				resp, doErr := client.Do(req1)
+				if doErr != nil {
+					req1Done <- reqResult{err: doErr}
+					return
+				}
+				status := resp.StatusCode
+				if closeErr := resp.Body.Close(); closeErr != nil {
+					req1Done <- reqResult{status: status, err: closeErr}
+					return
+				}
+				req1Done <- reqResult{status: status}
+			}()
+			// Synchronous pipe write completes once the bridge enters io.ReadAll and holds the single slot.
+			if _, err := pw1.Write([]byte("{")); err != nil {
+				t.Fatalf("write partial body 1: %v", err)
+			}
+
+			// While req1 holds the single body-read slot, req2 blocks on the concurrency limit.
+			req2, err := http.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				bind2.URL+"/v1/responses",
+				strings.NewReader(`{"ok":true}`),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req2.Header.Set("Authorization", "Bearer "+bind2.Token)
+			req2Done := make(chan reqResult, 1)
+			go func() {
+				resp, doErr := client.Do(req2)
+				if doErr != nil {
+					req2Done <- reqResult{err: doErr}
+					return
+				}
+				status := resp.StatusCode
+				if closeErr := resp.Body.Close(); closeErr != nil {
+					req2Done <- reqResult{status: status, err: closeErr}
+					return
+				}
+				req2Done <- reqResult{status: status}
+			}()
+			select {
+			case <-req2Blocked:
+			case <-time.After(2 * time.Second):
+				t.Fatal("req2 did not block on concurrent body-read limit")
+			}
+			if upstreamHits.Load() != 0 {
+				t.Fatalf("upstream hit while body read slot saturated: %d", upstreamHits.Load())
+			}
+
+			// Releasing bind1 ends req1's stalled body read immediately (well before 10s BodyReadTimeout),
+			// releasing the slot so req2 succeeds.
+			bind1.Release()
+			select {
+			case res := <-req1Done:
+				if res.err == nil && res.status != http.StatusUnauthorized {
+					t.Fatalf("revoked stalled body status = %d, want 401 or closed conn", res.status)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("stalled body read did not end promptly after token release")
+			}
+			select {
+			case res := <-req2Done:
+				if res.err != nil || res.status != http.StatusOK {
+					t.Fatalf("queued req2 after slot release = (%d, %v), want (200, nil)", res.status, res.err)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("queued req2 did not proceed after slot release")
+			}
+
+			// 2. Response stream must NOT inherit BodyReadTimeout.
+			streamBridge := New(Options{
+				HomeDir:                t.TempDir(),
+				BodyReadTimeout:        60 * time.Millisecond,
+				MaxConcurrentBodyReads: 2,
+			})
+			cleanupBridge(t, streamBridge)
+			streamBind, err := streamBridge.BindRoute(t.Context(), FamilyClaude, Upstream{
+				RouteID:   "route-a11-stream",
+				BaseURL:   upstream.URL,
+				ClientKey: "sk-a11-stream",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer streamBind.Release()
+			stallBind, err := streamBridge.BindRoute(t.Context(), FamilyCodex, Upstream{
+				RouteID:   "route-a11-stall",
+				BaseURL:   upstream.URL,
+				ClientKey: "sk-a11-stall",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer stallBind.Release()
+
+			streamReq, err := http.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				streamBind.URL+"/v1/messages",
+				strings.NewReader(`{}`),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			streamReq.Header.Set("X-Api-Key", streamBind.Token)
+			streamResp, err := client.Do(streamReq)
+			if err != nil {
+				t.Fatalf("stream request error = %v", err)
+			}
+			defer func() {
+				if closeErr := streamResp.Body.Close(); closeErr != nil {
+					t.Errorf("close streamResp body: %v", closeErr)
+				}
+			}()
+			if streamResp.StatusCode != http.StatusOK {
+				t.Fatalf("stream status = %d, want 200", streamResp.StatusCode)
+			}
+			firstChunk := make([]byte, len("data: 1\n\n"))
+			if _, err := io.ReadFull(streamResp.Body, firstChunk); err != nil {
+				t.Fatalf("read first stream chunk: %v", err)
+			}
+			if string(firstChunk) != "data: 1\n\n" {
+				t.Fatalf("first stream chunk = %q, want %q", string(firstChunk), "data: 1\n\n")
+			}
+
+			// Prove BodyReadTimeout elapses while the stream stays open by running a stalled upload to 408.
+			prStall, pwStall := io.Pipe()
+			t.Cleanup(func() {
+				if closeErr := pwStall.Close(); closeErr != nil {
+					t.Errorf("close stall pipe writer: %v", closeErr)
+				}
+			})
+			stallReq, err := http.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				stallBind.URL+"/v1/responses",
+				prStall,
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			stallReq.Header.Set("Authorization", "Bearer "+stallBind.Token)
+			stallDone := make(chan reqResult, 1)
+			go func() {
+				resp, doErr := client.Do(stallReq)
+				if doErr != nil {
+					stallDone <- reqResult{err: doErr}
+					return
+				}
+				status := resp.StatusCode
+				if closeErr := resp.Body.Close(); closeErr != nil {
+					stallDone <- reqResult{status: status, err: closeErr}
+					return
+				}
+				stallDone <- reqResult{status: status}
+			}()
+			if _, err := pwStall.Write([]byte("{")); err != nil {
+				t.Fatalf("write partial stall body: %v", err)
+			}
+			select {
+			case res := <-stallDone:
+				if res.err == nil && res.status != http.StatusRequestTimeout {
+					t.Fatalf("stalled upload status = %d, want 408 or closed conn", res.status)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("stalled upload did not hit BodyReadTimeout")
+			}
+
+			// Now release chunk 2 and verify the response stream completes intact past BodyReadTimeout.
+			close(releaseChunk2)
+			rest, err := io.ReadAll(streamResp.Body)
+			if err != nil {
+				t.Fatalf("read second stream chunk: %v", err)
+			}
+			if string(rest) != "data: 2\n\n" {
+				t.Fatalf("second stream chunk = %q, want %q", string(rest), "data: 2\n\n")
+			}
+		},
+	)
 }

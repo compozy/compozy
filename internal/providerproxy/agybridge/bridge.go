@@ -29,12 +29,14 @@ const (
 	// FamilyAgy identifies native Google Antigravity GenAI-wire bindings on the shared bridge.
 	FamilyAgy = "agy"
 
-	modelsListPath             = "/v1beta/models"
-	modelsActionPrefix         = "/v1beta/models/"
-	readHeaderTimeout          = 15 * time.Second
-	shutdownGraceTimeout       = 5 * time.Second
-	defaultDialTimeout         = 10 * time.Second
-	defaultTLSHandshakeTimeout = 10 * time.Second
+	modelsListPath                = "/v1beta/models"
+	modelsActionPrefix            = "/v1beta/models/"
+	readHeaderTimeout             = 15 * time.Second
+	defaultBodyReadTimeout        = 30 * time.Second
+	defaultMaxConcurrentBodyReads = 8
+	shutdownGraceTimeout          = 5 * time.Second
+	defaultDialTimeout            = 10 * time.Second
+	defaultTLSHandshakeTimeout    = 10 * time.Second
 	// Set above the 10-minute default non-streaming timeout of the Anthropic/Claude Code SDK (600s),
 	// OpenAI/Codex SDK (600s), and Antigravity GenAI client so the bridge never terminates a valid
 	// non-streaming wait early while still bounding hung upstreams.
@@ -114,27 +116,32 @@ type tokenBinding struct {
 
 // Options configures a Bridge instance.
 type Options struct {
-	HomeDir               string
-	Upstream              func(context.Context) (Upstream, error)
-	Models                func(ctx context.Context, routeID string) ([]string, bool)
-	Logger                *slog.Logger
-	MaxBodyBytes          int64
-	Transport             http.RoundTripper
-	DialTimeout           time.Duration
-	TLSHandshakeTimeout   time.Duration
-	ResponseHeaderTimeout time.Duration
+	HomeDir                string
+	Upstream               func(context.Context) (Upstream, error)
+	Models                 func(ctx context.Context, routeID string) ([]string, bool)
+	Logger                 *slog.Logger
+	MaxBodyBytes           int64
+	BodyReadTimeout        time.Duration
+	MaxConcurrentBodyReads int
+	Transport              http.RoundTripper
+	DialTimeout            time.Duration
+	TLSHandshakeTimeout    time.Duration
+	ResponseHeaderTimeout  time.Duration
 }
 
 // Bridge serves local loopback requests from routed Claude Code, Codex, and agy subprocesses and
 // forwards them to each process's bound provider proxy route with its client key. It opens its
 // single loopback listener lazily on first use.
 type Bridge struct {
-	homeDir      string
-	upstream     func(context.Context) (Upstream, error)
-	models       func(ctx context.Context, routeID string) ([]string, bool)
-	logger       *slog.Logger
-	maxBodyBytes int64
-	transport    http.RoundTripper
+	homeDir           string
+	upstream          func(context.Context) (Upstream, error)
+	models            func(ctx context.Context, routeID string) ([]string, bool)
+	logger            *slog.Logger
+	maxBodyBytes      int64
+	bodyReadTimeout   time.Duration
+	bodyReadSem       chan struct{}
+	onBodyReadBlocked func()
+	transport         http.RoundTripper
 
 	mu         sync.Mutex
 	listener   net.Listener
@@ -159,18 +166,28 @@ func New(opt Options) *Bridge {
 	if maxBody <= 0 {
 		maxBody = MaxRequestBodyBytes
 	}
+	bodyReadTimeout := opt.BodyReadTimeout
+	if bodyReadTimeout <= 0 {
+		bodyReadTimeout = defaultBodyReadTimeout
+	}
+	maxConcurrentBodyReads := opt.MaxConcurrentBodyReads
+	if maxConcurrentBodyReads <= 0 {
+		maxConcurrentBodyReads = defaultMaxConcurrentBodyReads
+	}
 	transport := opt.Transport
 	if transport == nil {
 		transport = newDefaultTransport(opt)
 	}
 	return &Bridge{
-		homeDir:      strings.TrimSpace(opt.HomeDir),
-		upstream:     opt.Upstream,
-		models:       opt.Models,
-		logger:       logger,
-		maxBodyBytes: maxBody,
-		transport:    transport,
-		tokens:       make(map[string]*tokenBinding),
+		homeDir:         strings.TrimSpace(opt.HomeDir),
+		upstream:        opt.Upstream,
+		models:          opt.Models,
+		logger:          logger,
+		maxBodyBytes:    maxBody,
+		bodyReadTimeout: bodyReadTimeout,
+		bodyReadSem:     make(chan struct{}, maxConcurrentBodyReads),
+		transport:       transport,
+		tokens:          make(map[string]*tokenBinding),
 	}
 }
 

@@ -295,34 +295,6 @@ func matchingSecretPrefixLen(data, secret []byte) int {
 	return 0
 }
 
-func (b *Bridge) readRequestBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
-	if r.ContentLength > b.maxBodyBytes {
-		b.writeGenAIError(
-			w,
-			http.StatusRequestEntityTooLarge,
-			errCodeInvalidArgument,
-			"Request body exceeds the 128 MiB limit.",
-		)
-		return nil, false
-	}
-	limited := http.MaxBytesReader(w, r.Body, b.maxBodyBytes)
-	body, err := io.ReadAll(limited)
-	if err != nil {
-		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-			b.writeGenAIError(
-				w,
-				http.StatusRequestEntityTooLarge,
-				errCodeInvalidArgument,
-				"Request body exceeds the 128 MiB limit.",
-			)
-			return nil, false
-		}
-		b.writeGenAIError(w, http.StatusBadRequest, errCodeInvalidArgument, "Failed to read request body.")
-		return nil, false
-	}
-	return body, true
-}
-
 func (b *Bridge) forwardModelAction(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -363,7 +335,7 @@ func (b *Bridge) forwardModelAction(
 			return
 		}
 		if binding.ctx != nil && binding.ctx.Err() != nil {
-			b.writeGenAIError(w, http.StatusUnauthorized, errCodeUnauthenticated, "Bridge token was revoked.")
+			b.writeGenAIError(w, http.StatusUnauthorized, errCodeUnauthenticated, msgBridgeTokenRevoked)
 			return
 		}
 		b.writeGenAIError(w, http.StatusBadGateway, errCodeUnavailable, "The provider proxy does not answer.")
@@ -451,7 +423,7 @@ func (b *Bridge) handleModelAction(
 	requestedModel string,
 	action string,
 ) {
-	body, ok := b.readRequestBody(w, r)
+	body, ok := b.readRequestBody(w, r, binding)
 	if !ok {
 		return
 	}
