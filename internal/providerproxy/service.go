@@ -283,6 +283,7 @@ func (s *Service) publishResult(
 		if i < len(before.Providers) && reflect.DeepEqual(before.Providers[i], p) &&
 			before.BaseURL == after.BaseURL &&
 			before.State == after.State &&
+			before.ResumeSessions == after.ResumeSessions &&
 			beforeRouteIDs[p.ProviderID] == afterRouteIDs[p.ProviderID] &&
 			reflect.DeepEqual(oldAccounts, newAccounts) {
 			continue
