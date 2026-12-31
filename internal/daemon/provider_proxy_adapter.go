@@ -253,24 +253,27 @@ func (d *Daemon) bootProviderProxy(
 	if d.providerPreStarter != nil {
 		d.providerPreStarter.SetProviderProxy(daemonProviderProxyChecker(state.providerProxy))
 	}
+	if cleanup == nil {
+		go state.providerProxy.Run(ctx)
+		return
+	}
 	runCtx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
+		defer cancel()
 		state.providerProxy.Run(runCtx)
 	}()
-	if cleanup != nil {
-		cleanup.add(state.agyBridge.Close)
-		cleanup.add(func(cleanupCtx context.Context) error {
-			cancel()
-			select {
-			case <-done:
-				return nil
-			case <-cleanupCtx.Done():
-				return cleanupCtx.Err()
-			}
-		})
-	}
+	cleanup.add(state.agyBridge.Close)
+	cleanup.add(func(cleanupCtx context.Context) error {
+		cancel()
+		select {
+		case <-done:
+			return nil
+		case <-cleanupCtx.Done():
+			return cleanupCtx.Err()
+		}
+	})
 }
 
 func (d *Daemon) newAgyBridge(state *bootState) *agybridge.Bridge {

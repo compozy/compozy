@@ -38,9 +38,6 @@ func (a *mockAgent) Prompt(ctx context.Context, params acpsdk.PromptRequest) (ac
 		return acpsdk.PromptResponse{}, errors.New("sessionId is required")
 	}
 	a.ensurePromptSession(sessionID)
-	a.mu.Lock()
-	a.sessions[sessionID].steerAccepted = make(chan struct{})
-	a.mu.Unlock()
 	if err := a.writeProtocolDiagnostics(acpsdk.AgentMethodSessionPrompt, sessionID, "", ""); err != nil {
 		return acpsdk.PromptResponse{}, err
 	}
@@ -71,12 +68,40 @@ func (a *mockAgent) Prompt(ctx context.Context, params acpsdk.PromptRequest) (ac
 		Steps:             make([]acpmock.DiagnosticsStep, 0, len(turn.Steps)),
 	}
 
+	cancelled, err := a.executePromptSteps(ctx, sessionID, prompt, turn.Steps, &record)
+	if err != nil {
+		return acpsdk.PromptResponse{}, err
+	}
+	if cancelled {
+		return acpsdk.PromptResponse{StopReason: acpsdk.StopReasonCancelled}, nil
+	}
+
+	if err := a.writeDiagnostics(record); err != nil {
+		return acpsdk.PromptResponse{}, err
+	}
+	if err := a.sendUsageUpdates(ctx, sessionID, turn.UsageUpdates); err != nil {
+		return acpsdk.PromptResponse{}, err
+	}
+	reason := stopReason(turn.StopReason)
+	if usage := promptResponseUsage(turn); usage != nil {
+		return acpwire.PromptResponse(reason, *usage)
+	}
+	return acpsdk.PromptResponse{StopReason: reason}, nil
+}
+
+func (a *mockAgent) executePromptSteps(
+	ctx context.Context,
+	sessionID string,
+	prompt string,
+	steps []acpmock.Step,
+	record *acpmock.DiagnosticsRecord,
+) (bool, error) {
 	promptCtx, cancelPrompt := context.WithCancel(ctx)
 	defer cancelPrompt()
 
-	for _, step := range turn.Steps {
+	for _, step := range steps {
 		if err := expandAutomationEventKey(prompt, &step); err != nil {
-			return acpsdk.PromptResponse{}, err
+			return false, err
 		}
 		stepCtx, cancelStep, cancelID := a.stepContext(promptCtx, sessionID, step)
 		entry, execErr := a.executeStep(stepCtx, acpsdk.SessionId(sessionID), step)
@@ -92,28 +117,17 @@ func (a *mockAgent) Prompt(ctx context.Context, params acpsdk.PromptRequest) (ac
 				entry.Error = execErr.Error()
 			}
 			record.Steps = append(record.Steps, entry)
-			if diagErr := a.writeDiagnostics(record); diagErr != nil {
-				return acpsdk.PromptResponse{}, diagErr
+			if diagErr := a.writeDiagnostics(*record); diagErr != nil {
+				return false, diagErr
 			}
 			if errors.Is(execErr, context.Canceled) {
-				return acpsdk.PromptResponse{StopReason: acpsdk.StopReasonCancelled}, nil
+				return true, nil
 			}
-			return acpsdk.PromptResponse{}, execErr
+			return false, execErr
 		}
 		record.Steps = append(record.Steps, entry)
 	}
-
-	if err := a.writeDiagnostics(record); err != nil {
-		return acpsdk.PromptResponse{}, err
-	}
-	if err := a.sendUsageUpdates(ctx, sessionID, turn.UsageUpdates); err != nil {
-		return acpsdk.PromptResponse{}, err
-	}
-	reason := stopReason(turn.StopReason)
-	if usage := promptResponseUsage(turn); usage != nil {
-		return acpwire.PromptResponse(reason, *usage)
-	}
-	return acpsdk.PromptResponse{StopReason: reason}, nil
+	return false, nil
 }
 
 func expandAutomationEventKey(prompt string, step *acpmock.Step) error {
@@ -139,6 +153,7 @@ func (a *mockAgent) ensurePromptSession(sessionID string) {
 		session = a.newSessionState()
 		a.sessions[sessionID] = session
 	}
+	session.steerAccepted = make(chan struct{})
 }
 
 func (a *mockAgent) stepContext(
