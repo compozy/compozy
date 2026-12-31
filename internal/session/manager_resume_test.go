@@ -1442,7 +1442,9 @@ func TestResumeMonitorOwnerChecksLiveOwnerBinding(t *testing.T) {
 func testQueuedChildContinuation(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	h, parent, _ := newAlwaysOnWakeHarness(t)
+	h, parent, _ := newAlwaysOnWakeHarness(t, func(h *harness, _ *Session) {
+		WithDaemonShutdownTurnGrace(daemonShutdownTurnTerminalGrace)(h.manager)
+	})
 	h.manager.SetInstanceCeilingReader(func(context.Context, string, string) (*InstanceCeiling, error) {
 		return &InstanceCeiling{ActiveMainID: parent.ID,
 			Policy: store.SessionPermissionPolicy{WorkspacePaths: []string{h.workspace}}}, nil
