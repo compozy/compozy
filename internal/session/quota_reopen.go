@@ -307,7 +307,9 @@ func (m *Manager) consumeNonWaitQuotaPermit(
 		m.consumePermitLocked(target.ID, entry.id)
 		return true
 	}
-	return m.evaluateUnpermittedNonWaitLocked(target.ID, &queueEntry, state, key, routed) == quotaGateRun
+	return m.evaluateUnpermittedNonWaitLocked(
+		target.ID, &queueEntry, state, key, routed, m.now().UTC(),
+	) == quotaGateRun
 }
 
 func (m *Manager) consumePermitLocked(sessionID, entryID string) {
