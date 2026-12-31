@@ -443,7 +443,7 @@ func TestSaveProviderProxySettingsBaseline(t *testing.T) {
 		}
 
 		postCtx, cancelAfter := context.WithCancel(baseCtx)
-		err = d.saveProviderProxyWith(
+		if err := d.saveProviderProxyWith(
 			postCtx,
 			state,
 			secrets,
@@ -461,8 +461,7 @@ func TestSaveProviderProxySettingsBaseline(t *testing.T) {
 				cancelAfter()
 				return nil
 			},
-		)
-		if err != nil {
+		); err != nil {
 			t.Fatalf("saveProviderProxyWith(post-overlay cancel) error = %v", err)
 		}
 		active, err := settingsSvc.ActiveConfig(baseCtx)
@@ -474,6 +473,60 @@ func TestSaveProviderProxySettingsBaseline(t *testing.T) {
 				"ActiveConfig().ProviderProxy.BaseURL = %q, want %q",
 				active.ProviderProxy.BaseURL,
 				connected.BaseURL,
+			)
+		}
+
+		cleanupCfg := connected
+		cleanupCfg.BaseURL = "http://127.0.0.1:8318"
+		forcedCleanupErr := errors.New("lock release failed after commit")
+		err = d.saveProviderProxyWith(
+			baseCtx,
+			state,
+			secrets,
+			cleanupCfg,
+			map[string]string{providerproxy.ClientRef: "cand-after-cleanup-err"},
+			func(
+				wCtx context.Context,
+				hp compozyconfig.HomePaths,
+				tgt compozyconfig.WriteTarget,
+				c compozyconfig.ProviderProxyConfig,
+			) error {
+				if writeErr := writeProviderProxyOverlay(wCtx, hp, tgt, c); writeErr != nil {
+					return writeErr
+				}
+				return &compozyconfig.OverlayCommitCleanupError{Err: forcedCleanupErr}
+			},
+		)
+		if !errors.Is(err, forcedCleanupErr) || !compozyconfig.IsOverlayCommittedCleanupError(err) {
+			t.Fatalf(
+				"saveProviderProxyWith(committed cleanup error) = %v, want OverlayCommitCleanupError wrapping %v",
+				err,
+				forcedCleanupErr,
+			)
+		}
+		if got, resolveErr := secrets.ResolveRef(
+			baseCtx,
+			providerproxy.ClientRef,
+		); resolveErr != nil || got != "cand-after-cleanup-err" {
+			t.Fatalf("ClientRef = %q (err=%v), want cand-after-cleanup-err kept after commit", got, resolveErr)
+		}
+		active, err = settingsSvc.ActiveConfig(baseCtx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if active.ProviderProxy.BaseURL != cleanupCfg.BaseURL {
+			t.Fatalf(
+				"ActiveConfig().ProviderProxy.BaseURL = %q, want %q after committed cleanup error",
+				active.ProviderProxy.BaseURL,
+				cleanupCfg.BaseURL,
+			)
+		}
+		if d.config.ProviderProxy.BaseURL != cleanupCfg.BaseURL ||
+			state.activeCfg.Load().ProviderProxy.BaseURL != cleanupCfg.BaseURL {
+			t.Fatalf(
+				"daemon active baseline not synced after committed cleanup error: d=%q state=%q",
+				d.config.ProviderProxy.BaseURL,
+				state.activeCfg.Load().ProviderProxy.BaseURL,
 			)
 		}
 		raw, err := os.ReadFile(home.ConfigFile)
@@ -805,4 +858,105 @@ func TestSaveProviderProxySettingsBaseline(t *testing.T) {
 			}
 		},
 	)
+}
+
+func TestBootProviderProxyShutdownOwnership(t *testing.T) {
+	t.Parallel()
+
+	newBlockingProxy := func() (*providerproxy.Service, <-chan struct{}, <-chan struct{}) {
+		started := make(chan struct{})
+		exited := make(chan struct{})
+		closeStarted := sync.OnceFunc(func() { close(started) })
+		closeExited := sync.OnceFunc(func() { close(exited) })
+		cfg := compozyconfig.DefaultProviderProxyConfig()
+		cfg.Enabled = true
+		cfg.BaseURL = "http://127.0.0.1:1"
+		cfg.ClientKeyRef = providerproxy.ClientRef
+		svc := providerproxy.New(providerproxy.Options{
+			Config: cfg,
+			Logger: discardLogger(),
+			Resolve: func(pollCtx context.Context, _ string) (string, error) {
+				closeStarted()
+				<-pollCtx.Done()
+				closeExited()
+				return "", pollCtx.Err()
+			},
+		})
+		return svc, started, exited
+	}
+
+	t.Run("Should cancel and join provider proxy poller during normal runtime worker shutdown", func(t *testing.T) {
+		t.Parallel()
+		home := testHomePaths(t)
+		d := &Daemon{homePaths: home}
+		proxySvc, started, exited := newBlockingProxy()
+		state := &bootState{
+			cfg:           compozyconfig.DefaultWithHome(home),
+			logger:        discardLogger(),
+			providerProxy: proxySvc,
+		}
+		bootCtx, cancelBoot := context.WithCancel(t.Context())
+		defer cancelBoot()
+
+		var cleanup bootCleanup
+		d.bootProviderProxy(bootCtx, state, &cleanup)
+		t.Cleanup(func() {
+			if state.agyBridge != nil {
+				if err := state.agyBridge.Close(context.WithoutCancel(t.Context())); err != nil {
+					t.Errorf("agyBridge.Close() error = %v", err)
+				}
+			}
+		})
+
+		<-started
+		if state.runtimeWorkers.providerProxy == nil {
+			t.Fatal("bootProviderProxy() left runtimeWorkers.providerProxy nil")
+		}
+
+		stopCtx, cancelStop := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancelStop()
+		workers := workerShutdown{ctx: stopCtx}
+		state.runtimeWorkers.stop(&workers)
+		var errs []error
+		workers.wait(&errs)
+		if len(errs) != 0 {
+			t.Fatalf("runtimeWorkers.stop() errors = %v, want none", errs)
+		}
+		select {
+		case <-exited:
+		default:
+			t.Fatal("provider proxy poller did not exit before runtimeWorkers.stop() returned")
+		}
+		if bootCtx.Err() != nil {
+			t.Fatalf("bootCtx unexpectedly canceled: %v", bootCtx.Err())
+		}
+	})
+
+	t.Run("Should cancel and join provider proxy poller on boot cleanup error", func(t *testing.T) {
+		t.Parallel()
+		home := testHomePaths(t)
+		d := &Daemon{homePaths: home}
+		proxySvc, started, exited := newBlockingProxy()
+		state := &bootState{
+			cfg:           compozyconfig.DefaultWithHome(home),
+			logger:        discardLogger(),
+			providerProxy: proxySvc,
+		}
+		bootCtx, cancelBoot := context.WithCancel(t.Context())
+		defer cancelBoot()
+
+		var cleanup bootCleanup
+		d.bootProviderProxy(bootCtx, state, &cleanup)
+		<-started
+
+		stopCtx, cancelStop := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancelStop()
+		bootErr := errors.New("forced boot failure")
+		cleanup.run(stopCtx, &bootErr)
+		select {
+		case <-exited:
+		default:
+			t.Fatal("provider proxy poller did not exit before bootCleanup.run() returned")
+		}
+	})
 }

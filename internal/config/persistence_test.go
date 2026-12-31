@@ -2,6 +2,7 @@ package config
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -2929,6 +2930,101 @@ timezone = "UTC"
 		after, err := os.Stat(path)
 		if err != nil || !os.SameFile(before, after) {
 			t.Fatalf("second migration replaced the config: %v", err)
+		}
+	})
+}
+
+func TestOverlayCommitCleanupErrorClassification(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should classify post-commit lock release error as committed cleanup error", func(t *testing.T) {
+		t.Parallel()
+		home, err := ResolveHomePathsFrom(filepath.Join(t.TempDir(), "home"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		target, err := ResolveConfigWriteTarget(home, "", WriteScopeUser, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		releaseErr := errors.New("lock unlock failed")
+		err = withConfigOverlayLock(
+			t.Context(),
+			home,
+			func(context.Context, HomePaths) (func() error, error) {
+				return func() error { return releaseErr }, nil
+			},
+			func(lock *OverlayWriteLock) error {
+				_, editErr := lock.EditConfigOverlay("", target, func(ed *OverlayEditor) error {
+					return ed.SetValue([]string{"permissions", "mode"}, "approve-all")
+				})
+				return editErr
+			},
+		)
+		if !IsOverlayCommittedCleanupError(err) || !errors.Is(err, releaseErr) {
+			t.Fatalf("withConfigOverlayLock() error = %v, want committed cleanup wrapping %v", err, releaseErr)
+		}
+		raw, readErr := os.ReadFile(home.ConfigFile)
+		if readErr != nil || !strings.Contains(string(raw), `mode = "approve-all"`) {
+			t.Fatalf("committed overlay missing on disk: %q (err=%v)", raw, readErr)
+		}
+	})
+
+	t.Run("Should keep pre-commit validation and caller errors distinct from committed cleanup", func(t *testing.T) {
+		t.Parallel()
+		home, err := ResolveHomePathsFrom(filepath.Join(t.TempDir(), "home"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		target, err := ResolveConfigWriteTarget(home, "", WriteScopeUser, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		releaseErr := errors.New("lock unlock failed")
+		err = withConfigOverlayLock(
+			t.Context(),
+			home,
+			func(context.Context, HomePaths) (func() error, error) {
+				return func() error { return releaseErr }, nil
+			},
+			func(lock *OverlayWriteLock) error {
+				_, editErr := lock.EditConfigOverlay("", target, func(ed *OverlayEditor) error {
+					return ed.SetValue([]string{"permissions", "mode"}, "invalid-mode")
+				})
+				return editErr
+			},
+		)
+		if IsOverlayCommittedCleanupError(err) {
+			t.Fatalf("pre-commit validation failure misclassified as committed cleanup: %v", err)
+		}
+		if !errors.Is(err, releaseErr) {
+			t.Fatalf("pre-commit failure dropped release error: %v", err)
+		}
+
+		callerErr := errors.New("post-edit caller failure")
+		err = withConfigOverlayLock(
+			t.Context(),
+			home,
+			func(context.Context, HomePaths) (func() error, error) {
+				return func() error { return releaseErr }, nil
+			},
+			func(lock *OverlayWriteLock) error {
+				if _, editErr := lock.EditConfigOverlay("", target, func(ed *OverlayEditor) error {
+					return ed.SetValue([]string{"permissions", "mode"}, "approve-all")
+				}); editErr != nil {
+					return editErr
+				}
+				return callerErr
+			},
+		)
+		if IsOverlayCommittedCleanupError(err) {
+			t.Fatalf("caller error misclassified as committed cleanup: %v", err)
+		}
+		if !errors.Is(err, callerErr) || !errors.Is(err, releaseErr) {
+			t.Fatalf("caller+release error = %v, want both %v and %v", err, callerErr, releaseErr)
+		}
+		if IsOverlayCommittedCleanupError(nil) || IsOverlayCommittedCleanupError(callerErr) {
+			t.Fatal("IsOverlayCommittedCleanupError() returned true for nil or plain error")
 		}
 	})
 }

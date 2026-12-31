@@ -437,6 +437,9 @@ func (s *LiveProviderSource) discover(
 	if err != nil {
 		return nil, err
 	}
+	if err := s.verifyPlannedDiscoveryFingerprint(provider, target, executionContext.CommandFingerprint); err != nil {
+		return nil, err
+	}
 	env, err := s.discoveryEnv(ctx, provider, executionContext.ProfileID)
 	if err != nil {
 		return nil, err
