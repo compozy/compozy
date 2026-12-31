@@ -96,7 +96,10 @@ func (s *Service) Connect(ctx context.Context, r ConnectRequest) (Status, error)
 			cfg.RecheckAccounts = s.cfg.RecheckAccounts
 			cfg.ResumeSessions = s.cfg.ResumeSessions
 		}
-		cfg.Providers = s.discoverRoutes(info, keys.management, r.Providers, sameServer)
+		cfg.Providers, err = s.discoverRoutes(info, keys.management, r.Providers, sameServer)
+		if err != nil {
+			return err
+		}
 		if err := s.opt.Save(saveCtx, cfg, writes); err != nil {
 			return err
 		}
@@ -212,12 +215,16 @@ func (s *Service) discoverRoutes(
 	managementKey string,
 	requested map[string]string,
 	sameServer bool,
-) map[string]string {
+) (map[string]string, error) {
 	providers := map[string]string{}
 	for _, id := range []string{ProviderClaude, ProviderCodex, ProviderAgy} {
-		providers[id] = s.resolveProviderRoute(id, info, managementKey, requested[id], sameServer)
+		route, err := s.resolveProviderRoute(id, info, managementKey, requested[id], sameServer)
+		if err != nil {
+			return nil, err
+		}
+		providers[id] = route
 	}
-	return providers
+	return providers, nil
 }
 
 func (s *Service) resolveProviderRoute(
@@ -226,26 +233,81 @@ func (s *Service) resolveProviderRoute(
 	managementKey string,
 	requested string,
 	sameServer bool,
-) string {
+) (string, error) {
 	if s.bound(id) {
-		return RouteDirect
+		return RouteDirect, nil
 	}
 	if requested == RouteDirect {
-		return RouteDirect
+		return RouteDirect, nil
 	}
 	if requested == RouteAutomatic {
-		return RouteAutomatic
+		if id == ProviderAgy && !s.hasCustomCommand(id) &&
+			!(sameServer && s.cfg.Providers[id] == RouteAutomatic) &&
+			len(AgyModels(info.Owners)) == 0 {
+			return "", agyNoModelsProblem()
+		}
+		return RouteAutomatic, nil
 	}
 	if sameServer {
 		if s.cfg.Providers[id] == RouteAutomatic {
-			return RouteAutomatic
+			return RouteAutomatic, nil
 		}
-		return RouteDirect
+		return RouteDirect, nil
 	}
 	if providerHasAccounts(id, info, managementKey) {
-		return RouteAutomatic
+		if id == ProviderAgy && len(AgyModels(info.Owners)) == 0 {
+			return RouteDirect, nil
+		}
+		return RouteAutomatic, nil
 	}
-	return RouteDirect
+	return RouteDirect, nil
+}
+
+func (s *Service) hasCustomCommand(id string) bool {
+	p := s.opt.Providers[id]
+	return p.Command != "" && !p.CommandIsBuiltin
+}
+
+func (s *Service) validateAgyProxyEnable(ctx context.Context, p Patch) error {
+	if p.Providers[ProviderAgy] != RouteAutomatic {
+		return nil
+	}
+	s.mu.RLock()
+	cfg := s.cfg
+	bound := s.bound(ProviderAgy)
+	custom := s.hasCustomCommand(ProviderAgy)
+	alreadyAutomatic := cfg.Providers[ProviderAgy] == RouteAutomatic
+	s.mu.RUnlock()
+	if cfg.BaseURL == "" || bound || custom || alreadyAutomatic {
+		return nil
+	}
+	enabled := cfg.Enabled
+	if p.Enabled != nil {
+		enabled = *p.Enabled
+	}
+	if !enabled {
+		return nil
+	}
+	clientKey, err := s.resolveClientKey(ctx, cfg.ClientKeyRef)
+	if err != nil {
+		return err
+	}
+	owners, err := s.newClient(cfg.BaseURL, credentials{client: clientKey}).ModelOwners(ctx)
+	if err != nil {
+		return err
+	}
+	if len(AgyModels(owners)) == 0 {
+		return agyNoModelsProblem()
+	}
+	return nil
+}
+
+func agyNoModelsProblem() *Problem {
+	return &Problem{
+		Code:    ProblemCodeNoAccount,
+		Message: "The provider proxy has no Antigravity models.",
+		Action:  "Add an Antigravity model in CLIProxyAPI, or keep Google Antigravity on direct sign-in.",
+	}
 }
 
 func providerHasAccounts(id string, info ServerInfo, managementKey string) bool {

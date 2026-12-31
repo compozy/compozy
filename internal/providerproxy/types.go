@@ -240,6 +240,7 @@ const (
 	ProblemCodeProviderUnsupported                = "provider_proxy_provider_unsupported"
 	ProblemCodeAccountNotFound                    = "provider_proxy_account_not_found"
 	ProblemCodeAccountRecheckIneligible           = "provider_proxy_account_recheck_ineligible"
+	ProblemCodeNoAccount                          = "provider_proxy_no_account"
 	ProblemCodeUnreachable                        = "provider_proxy_unreachable"
 )
 

@@ -226,7 +226,7 @@ func (s *Service) applyPublishedStateLocked(
 	}
 	s.failures++
 	if clientChecked && isManagementKeyRefused(err) && hasActiveClientKey(cfg, cl) {
-		if len(info.Owners) > 0 {
+		if info.Owners != nil {
 			s.info.Owners = info.Owners
 		}
 		s.routeCheckedAt = now
@@ -446,7 +446,9 @@ func (s *Service) Apply(ctx context.Context, next *config.Config, connectionChan
 	defer s.op.Unlock()
 	cfg := s.cfg
 	clone := config.CloneConfig(next)
+	s.mu.Lock()
 	s.opt.Providers = clone.Providers
+	s.mu.Unlock()
 	if connectionChanged {
 		cfg = clone.ProviderProxy
 	}

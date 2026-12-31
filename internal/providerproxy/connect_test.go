@@ -613,9 +613,9 @@ func TestConnectRoutePreservation(t *testing.T) {
 			if st.Providers[1].Route != RouteDirect || st.Providers[1].ActiveRoute != RouteDirect {
 				t.Fatalf("bound-secret codex must stay direct: %+v", st.Providers[1])
 			}
-			if st.Providers[2].Route != RouteAutomatic || st.Providers[2].ActiveRoute != RouteDirect ||
+			if st.Providers[2].Route != RouteDirect || st.Providers[2].ActiveRoute != RouteDirect ||
 				!slices.Contains(st.Warnings, WarningAgyNoModels) {
-				t.Fatalf("agy without Antigravity models must stay direct with agy_no_models warning: status=%+v", st)
+				t.Fatalf("agy without Antigravity models must save direct with agy_no_models warning: status=%+v", st)
 			}
 			// Explicit automatic request cannot override bound-secret codex; agy custom command stays custom_command.
 			customAgy := config.Config{

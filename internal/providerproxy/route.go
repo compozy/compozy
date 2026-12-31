@@ -107,7 +107,11 @@ func (s *Service) cachedRoute(id string) (*Route, bool, bool, error) {
 	}
 	route := buildRoute(id, s.cfg.BaseURL, s.client.keys.client)
 	if id == ProviderAgy {
-		route.models = AgyModels(s.info.Owners)
+		models := AgyModels(s.info.Owners)
+		if len(models) == 0 {
+			return nil, true, true, agyNoModelsProblem()
+		}
+		route.models = models
 	}
 	return route, true, true, nil
 }

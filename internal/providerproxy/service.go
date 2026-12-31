@@ -131,6 +131,9 @@ func (s *Service) Update(ctx context.Context, p Patch) (Status, error) {
 	if s.opt.Save == nil {
 		return Status{}, ProblemForState(ReasonOperatorOnly, "")
 	}
+	if err := s.validateAgyProxyEnable(ctx, p); err != nil {
+		return Status{}, err
+	}
 	var enabled bool
 	if err := s.withSaveLock(ctx, func(saveCtx context.Context) error {
 		if err := s.op.LockContext(saveCtx); err != nil {
@@ -375,17 +378,15 @@ func (s *Service) projectProviderLocked(
 	}
 	var warnings []string
 	if cfg.Enabled && item.Route == RouteAutomatic && !s.bound(id) {
-		if id == ProviderAgy {
-			if !item.CommandOverride {
-				if s.info.Owners != nil && len(AgyModels(s.info.Owners)) == 0 {
-					warnings = append(warnings, WarningAgyNoModels)
-				} else {
-					item.ActiveRoute = ActiveRouteProxy
-				}
-			}
-		} else {
+		if id != ProviderAgy || !item.CommandOverride {
 			item.ActiveRoute = ActiveRouteProxy
 		}
+	}
+	if cfg.Enabled && id == ProviderAgy && !s.bound(id) && !item.CommandOverride &&
+		item.ActiveRoute == RouteDirect &&
+		s.info.Owners != nil && len(AgyModels(s.info.Owners)) == 0 &&
+		slices.ContainsFunc(s.info.Accounts, func(a Account) bool { return a.Family == ProviderAgy }) {
+		warnings = append(warnings, WarningAgyNoModels)
 	}
 	if slices.ContainsFunc(
 		s.info.Accounts,
