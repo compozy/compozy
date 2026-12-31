@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/providerproxy"
 	"github.com/compozy/compozy/internal/providerproxy/proxytest"
 	authproviders "github.com/compozy/compozy/internal/providers"
@@ -446,6 +448,100 @@ func TestProviderProxyAuthReadiness(t *testing.T) {
 					recoveryCalls,
 					catalogRetryCalls,
 				)
+			}
+		},
+	)
+
+	t.Run(
+		"Should fail closed on invalid profile overlay and unresolved profile without calling provider or proxy",
+		func(t *testing.T) {
+			t.Parallel()
+			upstream := proxytest.New(t)
+			upstream.Set("/v8/management/credentials", proxytest.Response{
+				Status: 200,
+				Body:   `{"files":[{"provider":"claude","name":"acct","auth_index":"idx-1"}]}`,
+			})
+			var localRuns, acpRuns int
+			handlers, _ := newProxyHandlers(t, upstream, true, &localRuns, &acpRuns)
+
+			// Write a profile overlay that fails ApplyProviderUsageProfile validation while passing
+			// minimal provider-enabled TOML parsing.
+			profileDir := filepath.Join(handlers.HomePaths.ProfilesDir, "broken")
+			if err := os.MkdirAll(profileDir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			badOverlay := "[providers.claude]\nauth_mode = \"not_a_real_auth_mode\"\n"
+			if err := os.WriteFile(
+				filepath.Join(profileDir, compozyconfig.ConfigName),
+				[]byte(badOverlay),
+				0o600,
+			); err != nil {
+				t.Fatal(err)
+			}
+
+			router := gin.New()
+			router.GET("/providers", handlers.ListProviders)
+			router.GET("/providers/:provider_id", handlers.GetProvider)
+			router.POST("/providers/:provider_id/auth/probe", handlers.ProbeProviderAuth)
+
+			for _, req := range []struct {
+				method string
+				path   string
+			}{
+				{http.MethodGet, "/providers?profile=broken"},
+				{http.MethodGet, "/providers/claude?profile=broken"},
+				{http.MethodPost, "/providers/claude/auth/probe?profile=broken"},
+			} {
+				rec := httptest.NewRecorder()
+				router.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), req.method, req.path, http.NoBody))
+				if rec.Code != http.StatusInternalServerError {
+					t.Fatalf("%s %s status = %d body = %s, want 500", req.method, req.path, rec.Code, rec.Body.String())
+				}
+			}
+
+			// Unresolved non-default profile fails with ErrUnavailable without touching providers or proxy.
+			unresolved := resolvedProfileReadScope{Scope: profilepkg.ReadScope{ProfileID: "profile-unresolved"}}
+			if _, err := handlers.providerListResponse(
+				t.Context(),
+				unresolved,
+			); !errors.Is(
+				err,
+				profilepkg.ErrUnavailable,
+			) {
+				t.Fatalf("providerListResponse(unresolved) error = %v, want ErrUnavailable", err)
+			}
+
+			// Default profile without an overlay file continues to route cleanly through the proxy.
+			defaultRec := httptest.NewRecorder()
+			router.ServeHTTP(
+				defaultRec,
+				httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/providers", http.NoBody),
+			)
+			if defaultRec.Code != http.StatusOK {
+				t.Fatalf(
+					"GET /providers (default no overlay) status = %d body = %s",
+					defaultRec.Code,
+					defaultRec.Body.String(),
+				)
+			}
+			var listResp contract.ProviderListResponse
+			if err := json.Unmarshal(defaultRec.Body.Bytes(), &listResp); err != nil {
+				t.Fatal(err)
+			}
+			foundClaude := false
+			for _, item := range listResp.Providers {
+				if item.Name == "claude" {
+					foundClaude = true
+					if item.AuthStatus.State != string(authproviders.ProviderAuthStateAuthenticated) {
+						t.Fatalf("default profile claude state = %q, want authenticated", item.AuthStatus.State)
+					}
+				}
+			}
+			if !foundClaude {
+				t.Fatal("default profile inventory omitted claude")
+			}
+			if localRuns != 0 || acpRuns != 0 {
+				t.Fatalf("localRuns=%d acpRuns=%d, want 0/0", localRuns, acpRuns)
 			}
 		},
 	)

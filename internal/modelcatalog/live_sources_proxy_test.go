@@ -29,7 +29,10 @@ func (s stubCatalogRouteSource) Route(_ context.Context, _ string) (acp.Provider
 	return s.route, s.err
 }
 
-type stubProfileProviderConfigs map[string]compozyconfig.ProviderConfig
+type stubProfileProviderConfigs struct {
+	overrides map[string]compozyconfig.ProviderConfig
+	errs      map[string]error
+}
 
 func (s stubProfileProviderConfigs) ResolveProviderConfig(
 	_ context.Context,
@@ -37,7 +40,10 @@ func (s stubProfileProviderConfigs) ResolveProviderConfig(
 	profileID string,
 	base compozyconfig.ProviderConfig,
 ) (compozyconfig.ProviderConfig, error) {
-	if override, ok := s[profileID]; ok {
+	if err, ok := s.errs[profileID]; ok {
+		return compozyconfig.ProviderConfig{}, err
+	}
+	if override, ok := s.overrides[profileID]; ok {
 		return override, nil
 	}
 	return base, nil
@@ -313,7 +319,9 @@ func TestLiveProviderSourceProviderProxyRouting(t *testing.T) {
 				routeCalls: &routeCalls,
 			},
 			ProfileProviders: stubProfileProviderConfigs{
-				"profile-bound": boundOverride,
+				overrides: map[string]compozyconfig.ProviderConfig{
+					"profile-bound": boundOverride,
+				},
 			},
 			WorkingDir: t.TempDir(),
 		})
@@ -350,4 +358,60 @@ func TestLiveProviderSourceProviderProxyRouting(t *testing.T) {
 			t.Fatalf("proxy/ACP ran for bound_secret profile: routes=%d acp=%d", routeCalls.Load(), acpProbe.called)
 		}
 	})
+
+	t.Run(
+		"Should fail closed on profile provider resolution error without calling proxy or probes",
+		func(t *testing.T) {
+			t.Parallel()
+			var routeCalls atomic.Int32
+			route := acp.NewProviderRoute("proxy-route-1", "openai", "openai", "http://127.0.0.1:8317/v1", nil)
+			acpProbe := &recordingACPModelProbe{}
+			codexProbe := &failingCodexModelProbe{}
+			wantErr := errors.New("profile archived")
+			source, err := NewLiveProviderSource("codex", codexProvider, &LiveProviderSourcesConfig{
+				BaseEnv:    []string{"PATH=/bin"},
+				ACPProbe:   acpProbe,
+				CodexProbe: codexProbe,
+				ProviderRouteSource: stubCatalogRouteSource{
+					route:      route,
+					activeID:   "proxy-route-1",
+					routeCalls: &routeCalls,
+				},
+				ProfileProviders: stubProfileProviderConfigs{
+					errs: map[string]error{"profile-archived": wantErr},
+				},
+				WorkingDir: t.TempDir(),
+			})
+			if err != nil {
+				t.Fatalf("NewLiveProviderSource() error = %v", err)
+			}
+
+			if _, err := source.CatalogExecutionFingerprintForProfile(t.Context(), "profile-archived"); !errors.Is(
+				err, wantErr,
+			) || !IsPermanentSourceFailure(err) {
+				t.Fatalf("CatalogExecutionFingerprintForProfile() error = %v, want permanent %v", err, wantErr)
+			}
+			if err := source.ProfileDiscoveryPreflight(t.Context(), "profile-archived"); !errors.Is(
+				err, wantErr,
+			) || !IsPermanentSourceFailure(err) {
+				t.Fatalf("ProfileDiscoveryPreflight() error = %v, want permanent %v", err, wantErr)
+			}
+			if _, err := source.ListModels(t.Context(), ListOptions{
+				ProviderID: "codex",
+				Now:        time.Now(),
+				ExecutionContext: CatalogExecutionContext{
+					Scope:     ExecutionScopeProfile,
+					ProfileID: "profile-archived",
+				},
+			}); !errors.Is(err, wantErr) || !IsPermanentSourceFailure(err) {
+				t.Fatalf("ListModels() error = %v, want permanent %v", err, wantErr)
+			}
+			if routeCalls.Load() != 0 || acpProbe.called != 0 || codexProbe.called != 0 {
+				t.Fatalf(
+					"unresolved profile triggered proxy/probes: routes=%d acp=%d codex=%d",
+					routeCalls.Load(), acpProbe.called, codexProbe.called,
+				)
+			}
+		},
+	)
 }

@@ -94,7 +94,10 @@ func (s *LiveProviderSource) UsesProfileCredentials() bool {
 	if s == nil || s.credentialSlots == nil {
 		return false
 	}
-	provider := s.providerSnapshot()
+	provider, err := s.resolveProfileProvider(ctx, profileID, s.providerSnapshot())
+	if err != nil {
+		return err
+	}
 	return provider.EffectiveAuthMode() == compozyconfig.ProviderAuthModeBoundSecret &&
 		len(provider.EffectiveCredentialSlots()) > 0
 }
@@ -113,7 +116,10 @@ func (s *LiveProviderSource) ProfileDiscoveryPreflight(ctx context.Context, prof
 	if ctx == nil {
 		return errors.New("model catalog: live provider context is required")
 	}
-	provider := s.providerSnapshot()
+	provider, err := s.resolveProfileProvider(ctx, profileID, s.providerSnapshot())
+	if err != nil {
+		return err
+	}
 	target, err := s.discoveryTarget(provider)
 	if err != nil {
 		return err
@@ -138,7 +144,7 @@ func (s *LiveProviderSource) ProfileDiscoveryPreflight(ctx context.Context, prof
 			return err
 		}
 		// Native Codex discovery runs the resolved CLI directly and never starts the ACP launcher.
-		if s.activeProviderRouteIdentity() == "" && s.usesNativeCodexDiscovery(provider) {
+		if s.activeProviderRouteIdentityFor(provider) == "" && s.usesNativeCodexDiscovery(provider) {
 			return nil
 		}
 		return s.resolveDiscoveryExecutable(target.command, env)
