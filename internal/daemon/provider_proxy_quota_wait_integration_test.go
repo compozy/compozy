@@ -25,6 +25,7 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
 	attachmentspkg "github.com/compozy/compozy/internal/attachments"
+	automationpkg "github.com/compozy/compozy/internal/automation"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	eventspkg "github.com/compozy/compozy/internal/events"
 	"github.com/compozy/compozy/internal/providerproxy"
@@ -1689,6 +1690,21 @@ func TestProviderProxyQuotaWaitExclusionsAndFallbackChain(t *testing.T) {
 			})
 			if err != nil {
 				t.Fatal(err)
+			}
+			runStore, ok := d.registry.(automationpkg.RunStore)
+			if !ok {
+				t.Fatal("daemon registry does not implement automation.RunStore")
+			}
+			if _, err := runStore.CreateRun(ctx, automationpkg.Run{
+				ID:        "act-run-it011",
+				JobID:     "job-it011",
+				ProfileID: store.DefaultProfileID,
+				SessionID: sAct.ID,
+				Status:    automationpkg.RunRunning,
+				Attempt:   1,
+				StartedAt: new(start),
+			}); err != nil {
+				t.Fatalf("CreateRun() error = %v", err)
 			}
 			manager.SetAutomationActAdmission(func(context.Context, string, string) error { return nil })
 			hitsBeforeAct := upstream.Hits("/v1/messages")
