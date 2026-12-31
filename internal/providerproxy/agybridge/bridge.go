@@ -197,7 +197,7 @@ func newDefaultTransport(opt Options) *http.Transport {
 		ResponseHeaderTimeout:  respHeaderTimeout,
 		MaxResponseHeaderBytes: 64 << 10,
 		IdleConnTimeout:        30 * time.Second,
-		// Keep request/response encodings byte-transparent for passthrough families.
+		// Let the bridge own Accept-Encoding and stream-decode gzip responses before redaction.
 		DisableCompression: true,
 	}
 }
