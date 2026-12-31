@@ -274,11 +274,8 @@ func (r managerSubagentRuntime) Result(ctx context.Context, id string) (subagent
 			return true
 		}
 		switch event.Type {
-		case acp.EventTypeAgentMessage,
-			acp.EventTypeToolCall,
-			acp.EventTypeToolResult,
-			acp.EventTypeDone,
-			acp.EventTypeError:
+		case acp.EventTypeAgentMessage, acp.EventTypeToolCall, acp.EventTypeToolResult,
+			acp.EventTypeDone, acp.EventTypeError:
 			return false
 		default:
 			return true
