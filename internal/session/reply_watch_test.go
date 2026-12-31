@@ -1567,6 +1567,42 @@ func TestReplyWatchBatchedDispatch(t *testing.T) {
 			t.Fatalf("watch = %+v, want the failure of the refused turn", done)
 		}
 	})
+	t.Run("Should fail the watch when automatic resume is off and no release permit is active", func(t *testing.T) {
+		t.Parallel()
+		pools := newMutableTestProviderPools()
+		h, db, service, sender, target, w := replyWatchFixtureWith(t, []Option{WithProviderPools(pools)})
+		h.manager.restartInputsHeld.Store(sender.ID, true)
+		recordReplyEvent(t, h, target,
+			acp.AgentEvent{Type: acp.EventTypeUserMessage, TurnID: "refused"}.WithMessageID(w.MessageID))
+		seedQuotaReplay(t, db, target.ID, "refused", "replay", 1)
+		recordReplyEvent(t, h, target,
+			acp.AgentEvent{Type: acp.EventTypeError, TurnID: "refused", Error: "rate limited"})
+		pools.Set("claude", "", ProviderPoolState{Status: ProviderPoolWaiting, RouteID: "r1", ResumeSessions: true})
+		service.OnTurnSettled(t.Context(), target.ID, "refused")
+		requireReplyWatchState(t, db, w.ID, store.ReplyWatchArmed)
+
+		// A session that is already released continues, also when the setting changes.
+		h.manager.quotaGate.mu.Lock()
+		if h.manager.quotaGate.permits == nil {
+			h.manager.quotaGate.permits = make(map[string]*quotaGatePermit)
+		}
+		h.manager.quotaGate.permits[target.ID] = &quotaGatePermit{
+			sessionID: target.ID, key: makeQuotaGateKey("r1", "claude", ""),
+		}
+		h.manager.quotaGate.mu.Unlock()
+		pools.Set("claude", "", ProviderPoolState{Status: ProviderPoolWaiting, RouteID: "r1"})
+		service.(*replyWatchService).sweep(t.Context())
+		requireReplyWatchState(t, db, w.ID, store.ReplyWatchArmed)
+
+		h.manager.quotaGate.mu.Lock()
+		delete(h.manager.quotaGate.permits, target.ID)
+		h.manager.quotaGate.mu.Unlock()
+		service.(*replyWatchService).sweep(t.Context())
+		done := requireReplyWatchState(t, db, w.ID, store.ReplyWatchDelivered)
+		if done.Outcome != store.ReplyOutcomeFailed || done.TurnID != "refused" {
+			t.Fatalf("watch = %+v, want the failure of the refused turn", done)
+		}
+	})
 	t.Run("Should answer three queued agent messages in one turn and fire every watch from it", func(t *testing.T) {
 		t.Parallel()
 		h, db, service, sender, target, _ := replyWatchFixture(t)
@@ -3620,6 +3656,26 @@ func TestReplyWatchFollowUpTerminalSelection(t *testing.T) {
 		wake := requireReplyWake(t, h, db, sender, w.ID, store.ReplyWatchDelivered)
 		if !strings.Contains(wake.Text, "final report") {
 			t.Fatalf("follow-up = %q, want the answer of the replay", wake.Text)
+		}
+	})
+	t.Run("Should fail the follow-up when only a person can continue the refused continuation", func(t *testing.T) {
+		t.Parallel()
+		h, db, service, _, target, w, open := replyFollowUpFixture(t)
+		open.Store(false)
+		recordReplyEvent(t, h, target, acp.AgentEvent{
+			Type: acp.EventTypeUserMessage, TurnID: "refused", Text: "finish the report",
+		})
+		seedQuotaReplay(t, db, target.ID, "refused", "replay", 1)
+		recordReplyEvent(t, h, target,
+			acp.AgentEvent{Type: acp.EventTypeError, TurnID: "refused", Error: "rate limited"})
+		// The daemon start registers a wait in this way when auto_continue is false.
+		h.manager.registerQuotaGateWait(
+			target.ID, makeQuotaGateKey("r1", "claude", ""), h.manager.now(), time.Time{}, true, true, "wait-refused",
+		)
+		service.OnTurnSettled(t.Context(), target.ID, "refused")
+		done := requireReplyWatchState(t, db, w.ID, store.ReplyWatchDelivered)
+		if done.Outcome != store.ReplyOutcomeFailed || done.TurnID != "refused" {
+			t.Fatalf("watch = %+v, want the failure of the refused continuation", done)
 		}
 	})
 	t.Run("Should preserve a terminal committed during the work check", func(t *testing.T) {

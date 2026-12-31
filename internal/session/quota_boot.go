@@ -158,17 +158,7 @@ func (m *Manager) QuotaWaitForSession(ctx context.Context, sessionID string) (*Q
 			if w == nil {
 				continue
 			}
-			until, pool, routed := m.quotaWaitUntilFor(w)
-			state := QuotaWaitStateWaiting
-			switch {
-			case w.Attempt >= quotaGateMaxRefusals || m.quotaGateIsReopenPaused(targetID):
-				state = QuotaWaitStateAttemptsEnded
-				until = nil
-			case m.quotaGateHasContinuingPermit(targetID):
-				state = QuotaWaitStateContinuing
-			case (routed && !pool.ResumeSessions) || m.quotaGateIsKeepOnly(targetID):
-				state = QuotaWaitStateResumeOff
-			}
+			state, until := m.quotaWaitStateFor(targetID, w)
 			return &QuotaWaitInfo{
 				Provider:       w.Provider,
 				Since:          w.WaitStartedAt.UTC(),
@@ -201,6 +191,24 @@ func (m *Manager) QuotaWaitForSession(ctx context.Context, sessionID string) (*Q
 		m.quotaWaitTrack.resetProgress(targetID)
 	}
 	return nil, false, nil
+}
+
+// quotaWaitStateFor returns the state of one wait row and the time when its quota returns. A session that holds
+// a release permit continues, also when automatic resume is off.
+func (m *Manager) quotaWaitStateFor(
+	sessionID string, w *store.SessionInputQuotaWait,
+) (QuotaWaitState, *time.Time) {
+	until, pool, routed := m.quotaWaitUntilFor(w)
+	switch {
+	case w.Attempt >= quotaGateMaxRefusals || m.quotaGateIsReopenPaused(sessionID):
+		return QuotaWaitStateAttemptsEnded, nil
+	case m.quotaGateHasContinuingPermit(sessionID):
+		return QuotaWaitStateContinuing, until
+	case (routed && !pool.ResumeSessions) || m.quotaGateIsKeepOnly(sessionID):
+		return QuotaWaitStateResumeOff, until
+	default:
+		return QuotaWaitStateWaiting, until
+	}
 }
 
 func (m *Manager) hasPendingQuotaWait(ctx context.Context, sessionID string) (bool, error) {

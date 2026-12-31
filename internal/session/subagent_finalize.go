@@ -177,7 +177,7 @@ func (s *subagentService) finalize(
 	if work != store.SubagentWorkStateResultAvailable && open {
 		return false, s.updateSubagentWorkState(ctx, row, status, work)
 	}
-	return true, s.finalizeAvailable(ctx, row, child, badge)
+	return true, s.finalizeAvailable(ctx, row, child, badge, quotaCanceled)
 }
 
 // inTransition reports a child whose next state decides the result of its delegate. A daemon stop is a
@@ -256,23 +256,9 @@ func (s *subagentService) finalizeAvailable(
 	row *store.SessionSubagent,
 	child subagentSnapshot,
 	badge Badge,
+	quotaCanceled bool,
 ) error {
-	status := store.SubagentStatusCompleted
-	var failure *string
-	if child.Info.Failure != nil {
-		message := child.Info.Failure.Summary
-		failure = &message
-	}
-	switch {
-	case badge == BadgeFailed:
-		status = store.SubagentStatusFailed
-	case child.Info.State == StateStopped:
-		if child.Info.StopReason == store.StopUserCanceled {
-			status = store.SubagentStatusCanceled
-		} else if child.Info.StopReason != store.StopCompleted {
-			status = store.SubagentStatusInterrupted
-		}
-	}
+	status, failure := childSettledStatus(child.Info, badge)
 	turn, err := s.runtime.Result(ctx, *row.ChildSessionID)
 	if err != nil {
 		return err
@@ -280,6 +266,11 @@ func (s *subagentService) finalizeAvailable(
 	if status == store.SubagentStatusCompleted && turn.Error != "" {
 		status = store.SubagentStatusFailed
 		failure = &turn.Error
+	}
+	if status == store.SubagentStatusCompleted && quotaCanceled {
+		if status, err = s.quotaCanceledStatus(ctx, *row.ChildSessionID, &turn); err != nil {
+			return err
+		}
 	}
 	limit, err := s.resultLimit(ctx, row.WorkspaceID)
 	if err != nil {
@@ -323,6 +314,25 @@ func (s *subagentService) finalizeAvailable(
 		return err
 	}
 	return s.settleParent(settleCtx, row.ParentSessionID)
+}
+
+// childSettledStatus returns the status and the failure that the state of the child session gives its delegate.
+func childSettledStatus(child *Info, badge Badge) (string, *string) {
+	var failure *string
+	if child.Failure != nil {
+		message := child.Failure.Summary
+		failure = &message
+	}
+	switch {
+	case badge == BadgeFailed:
+		return store.SubagentStatusFailed, failure
+	case child.State != StateStopped || child.StopReason == store.StopCompleted:
+		return store.SubagentStatusCompleted, failure
+	case child.StopReason == store.StopUserCanceled:
+		return store.SubagentStatusCanceled, failure
+	default:
+		return store.SubagentStatusInterrupted, failure
+	}
 }
 
 func limitSubagentResult(text string, limit int) (string, bool) {

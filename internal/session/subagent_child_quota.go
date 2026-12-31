@@ -38,6 +38,31 @@ func (s *subagentService) onQuotaWaitCanceled(ctx context.Context, child string)
 	return err
 }
 
+// quotaCanceledStatus returns the status of a delegate without an error after a person ended the quota wait of
+// its child. A turn that CompozyOS stopped for quota records no error, and its work is not complete. The answer
+// of a message that ran after the wait still completes the delegate.
+func (s *subagentService) quotaCanceledStatus(
+	ctx context.Context, child string, turn *subagentTurnResult,
+) (string, error) {
+	// A turn that gave its answer before the stop keeps a canceled wait row too.
+	if turn.Completed && turn.Text != "" {
+		return store.SubagentStatusCompleted, nil
+	}
+	stopped, err := s.runtime.StoppedForQuota(ctx, child, turn.TurnID)
+	if err != nil {
+		return "", fmt.Errorf("session: read quota wait of turn %q of subagent child %q: %w", turn.TurnID, child, err)
+	}
+	if stopped {
+		return store.SubagentStatusCanceled, nil
+	}
+	return store.SubagentStatusCompleted, nil
+}
+
+// StoppedForQuota reads the wait row that names turn as its source. The canceled row stays in the queue store.
+func (r managerSubagentRuntime) StoppedForQuota(ctx context.Context, child, turn string) (bool, error) {
+	return r.m.hasQuotaWaitForSourceTurn(ctx, child, turn)
+}
+
 func childQuotaReadError(child string, err error) error {
 	return fmt.Errorf("session: read quota wait of subagent child %q: %w", child, err)
 }
