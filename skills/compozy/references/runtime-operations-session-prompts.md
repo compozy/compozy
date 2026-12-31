@@ -176,6 +176,8 @@ coalesced monitor wakes and child results promote the same way. The operator can
 A long-turn promotion whose injection fails returns to ordinary after-turn queue delivery; it is never
 dropped and never interrupts. Promotion applies `input.pre_submit` and only injects a message whose
 runtime matches the live turn.
+Each session message has its own sender header. For a manual reply, copy its message ID into `in_reply_to`.
+If the header has no message ID, omit `in_reply_to`. Do not substitute a queue entry ID.
 A hop measures forwarding depth. A reply to the session that drives your turn or a verified `in_reply_to` keeps the hop.
 A reply wake restores the hop you sent with. Forwarding to another session adds one.
 `session.messaging.max_hops` defaults to 8. Each computer enforces its own limit. Older receivers can refuse hop 9.

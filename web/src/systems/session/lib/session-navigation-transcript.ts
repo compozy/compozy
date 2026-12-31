@@ -1,4 +1,6 @@
 import { isDeliberateTerminalTool } from "./session-terminal-tools";
+import { SESSION_MESSAGE_PART_NAME, sessionSentMessagePart } from "./session-message-payload";
+import { isRecord } from "./timeline-message-parts";
 import type { NormalizedSessionTranscriptEntry, SessionTranscriptSearchMatch } from "../types";
 import type { SessionSequenceRange } from "./session-navigation";
 import { createThreadStableValue, sameEntries } from "./thread-stable-value";
@@ -18,6 +20,8 @@ export interface SessionSequenceEntry {
   turnId: string;
   /** The canonical projected parts, in the daemon's order (`part_index` indexes into them). */
   parts: readonly unknown[];
+  /** Message metadata as projected by the daemon (origin, synthetic wake, etc.). */
+  metadata?: unknown;
   /** Epoch milliseconds of the earliest timestamped part, when any part carries one. */
   at: number | null;
 }
@@ -105,6 +109,7 @@ export function indexTranscriptSequences(
     const item: SessionSequenceEntry = {
       at: meta.at,
       messageId: entry.message.id,
+      metadata: entry.message.metadata,
       parts,
       role: entry.message.role,
       sequence: entry.start_sequence,
@@ -149,6 +154,27 @@ function partKind(type: string): SessionFindMatchPartKind {
   return "other";
 }
 
+function isOwnedSessionMessageTool(
+  entry: SessionSequenceEntry,
+  part: unknown,
+  toolCallId: string | null
+): boolean {
+  if (!toolCallId || !isRecord(part) || readString(part, "parentToolCallId")) return false;
+  for (const candidate of entry.parts) {
+    if (!isRecord(candidate)) continue;
+    const type = readString(candidate, "type");
+    const isData =
+      type === SESSION_MESSAGE_PART_NAME ||
+      (type === "data" && readString(candidate, "name") === "compozy-session-message");
+    if (!isData) continue;
+    if (
+      sessionSentMessagePart(SESSION_MESSAGE_PART_NAME, candidate.data)?.toolCallId === toolCallId
+    )
+      return true;
+  }
+  return false;
+}
+
 /**
  * The matched part and field, located in the loaded entry from the daemon's
  * `part_index`/`field`. `null` when the match carries no source (an older
@@ -169,22 +195,28 @@ export function findMatchSource(
     kind === "tool"
       ? (readString(part, "toolName") ?? (readString(part, "type") ?? "").slice("tool-".length))
       : "";
+  const toolCallId = kind === "tool" ? (readString(part, "toolCallId") ?? null) : null;
+  // A `compozy__session_prompt` call paired with a `data-compozy-session-message` part draws as a
+  // `session-message` row (or hides behind a mark), never inside a settled turn fold.
+  const ownedSessionMessage = kind === "tool" && isOwnedSessionMessageTool(entry, part, toolCallId);
   return {
     field,
     insideFold:
       entry.role === "assistant" &&
-      (kind === "reasoning" || (kind === "tool" && !isDeliberateTerminalTool(toolName))),
+      (kind === "reasoning" ||
+        (kind === "tool" && !ownedSessionMessage && !isDeliberateTerminalTool(toolName))),
     kind,
     opensBody:
       kind === "reasoning" ||
       (kind === "tool" &&
+        !ownedSessionMessage &&
         (field === "input" ||
           field === "output" ||
           field === "error" ||
           field === "title" ||
           field === "tool_name")),
     partIndex,
-    toolCallId: kind === "tool" ? (readString(part, "toolCallId") ?? null) : null,
+    toolCallId,
   };
 }
 

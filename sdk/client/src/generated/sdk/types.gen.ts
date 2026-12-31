@@ -11480,6 +11480,7 @@ export type SchemaStreamStatus = {
 
 export type SearchMatch = {
   field?: string;
+  origin?: OutlineOrigin | null;
   part_index?: number | null;
   role: string;
   segments?: Array<SearchSegment>;
@@ -15246,6 +15247,7 @@ export type SettingsUpdateAppPayload = {
   last_error: string;
   latest_version: string;
   message: string;
+  package_type?: string;
   release_url: string;
   running: boolean;
   status:
@@ -15355,6 +15357,7 @@ export type SettingsUpdateRuntimePayload = {
     | "apt"
     | "dnf"
     | "rpm"
+    | "pacman"
     | "scoop"
     | "go-install"
     | "desktop-app"

@@ -1,0 +1,875 @@
+{
+    "version": 2,
+    "agents": [
+        {
+            "name": "agent-message-sender",
+            "provider": "acpmock",
+            "permissions": "approve-all",
+            "turns": [
+                {
+                    "name": "send-alpha",
+                    "match": {
+                        "turn_source": "user",
+                        "user_text": "send alpha note"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "am-send-alpha",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "First billing check: confirm the retry cap.",
+                                "message_id": "am-alpha-1",
+                                "idempotency_key": "am-alpha-1-key"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "text": "Sent alpha note."
+                        }
+                    ]
+                },
+                {
+                    "name": "send-beta",
+                    "match": {
+                        "turn_source": "user",
+                        "user_text": "send beta note"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "am-send-beta",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "Second webhook check: confirm the timeout window.",
+                                "message_id": "am-beta-1",
+                                "idempotency_key": "am-beta-1-key"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "text": "Sent beta note."
+                        }
+                    ]
+                },
+                {
+                    "name": "ask-clarify",
+                    "match": {
+                        "turn_source": "user",
+                        "user_text": "ask with clarify"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "am-ask-clarify",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "Which billing tier should we migrate first?",
+                                "message_id": "am-clarify-q",
+                                "idempotency_key": "am-clarify-q-key",
+                                "notify_on_complete": true
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "text": "Asked the reviewer which billing tier migrates first."
+                        }
+                    ]
+                },
+                {
+                    "name": "send-old-mark",
+                    "match": {
+                        "turn_source": "user",
+                        "user_text": "send old mark"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "am-send-old-mark",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "Old mark anchor note.\nVerify the opening audit log.\nKeep this message at the top of the drawer.",
+                                "message_id": "am-scroll-old",
+                                "idempotency_key": "am-scroll-old-key"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "text": "Sent old mark anchor."
+                        }
+                    ]
+                },
+                {
+                    "name": "send-scroll-1",
+                    "match": {
+                        "turn_source": "user",
+                        "user_text": "send scroll note 1"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "am-send-scroll-1",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "Scroll batch note 1.\nLine two of the billing audit summary.\nLine three verifies drawer overflow height.\nLine four keeps the bubble tall enough to scroll.",
+                                "message_id": "am-scroll-1",
+                                "idempotency_key": "am-scroll-1-key"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "text": "Sent scroll note 1."
+                        }
+                    ]
+                },
+                {
+                    "name": "send-scroll-2",
+                    "match": {
+                        "turn_source": "user",
+                        "user_text": "send scroll note 2"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "am-send-scroll-2",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "Scroll batch note 2.\nLine two of the billing audit summary.\nLine three verifies drawer overflow height.\nLine four keeps the bubble tall enough to scroll.",
+                                "message_id": "am-scroll-2",
+                                "idempotency_key": "am-scroll-2-key"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "text": "Sent scroll note 2."
+                        }
+                    ]
+                },
+                {
+                    "name": "send-scroll-3",
+                    "match": {
+                        "turn_source": "user",
+                        "user_text": "send scroll note 3"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "am-send-scroll-3",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "Scroll batch note 3.\nLine two of the billing audit summary.\nLine three verifies drawer overflow height.\nLine four keeps the bubble tall enough to scroll.",
+                                "message_id": "am-scroll-3",
+                                "idempotency_key": "am-scroll-3-key"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "text": "Sent scroll note 3."
+                        }
+                    ]
+                },
+                {
+                    "name": "send-scroll-4",
+                    "match": {
+                        "turn_source": "user",
+                        "user_text": "send scroll note 4"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "am-send-scroll-4",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "Scroll batch note 4.\nLine two of the billing audit summary.\nLine three verifies drawer overflow height.\nLine four keeps the bubble tall enough to scroll.",
+                                "message_id": "am-scroll-4",
+                                "idempotency_key": "am-scroll-4-key"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "text": "Sent scroll note 4."
+                        }
+                    ]
+                },
+                {
+                    "name": "send-scroll-5",
+                    "match": {
+                        "turn_source": "user",
+                        "user_text": "send scroll note 5"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "am-send-scroll-5",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "Scroll batch note 5.\nLine two of the billing audit summary.\nLine three verifies drawer overflow height.\nLine four keeps the bubble tall enough to scroll.",
+                                "message_id": "am-scroll-5",
+                                "idempotency_key": "am-scroll-5-key"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "text": "Sent scroll note 5."
+                        }
+                    ]
+                },
+                {
+                    "name": "send-live-scroll-1",
+                    "match": {
+                        "turn_source": "user",
+                        "user_text": "send live scroll note 1"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "am-send-live-1",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "Live arrival one: transcript stays still while scrolled up.",
+                                "message_id": "am-live-1",
+                                "idempotency_key": "am-live-1-key"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "text": "Sent live scroll note 1."
+                        }
+                    ]
+                },
+                {
+                    "name": "send-live-scroll-2",
+                    "match": {
+                        "turn_source": "user",
+                        "user_text": "send live scroll note 2"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "am-send-live-2",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "Live arrival two: drawer stays still at the old mark.",
+                                "message_id": "am-live-2",
+                                "idempotency_key": "am-live-2-key"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "text": "Sent live scroll note 2."
+                        }
+                    ]
+                },
+                {
+                    "name": "ask-with-tracked-id",
+                    "match": {
+                        "turn_source": "user",
+                        "user_text": "ask with tracked id"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "am-ask-tracked",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "Does the retry budget reset per job?",
+                                "message_id": "am-retry-question",
+                                "idempotency_key": "am-retry-question-key",
+                                "notify_on_complete": true
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "am-cache-note",
+                            "raw_input": {
+                                "session_id": "__HELPER_SESSION_ID__",
+                                "message": "Record the cache hit rate for billing.",
+                                "message_id": "am-cache-note",
+                                "idempotency_key": "am-cache-note-key"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "text": "Asked the reviewer and notified the cache auditor."
+                        }
+                    ]
+                },
+                {
+                    "name": "receive-tracked-answer",
+                    "match": {
+                        "user_text_contains": "Yes, the retry budget resets per job."
+                    },
+                    "steps": [
+                        {
+                            "kind": "assistant",
+                            "text": "Recorded the retry budget answer."
+                        }
+                    ]
+                },
+                {
+                    "name": "send-find-note-1",
+                    "match": {
+                        "turn_source": "user",
+                        "user_text": "send find note 1"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "am-send-find-note-1",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "Background note 1.\nLine two of the billing audit summary.\nLine three verifies drawer overflow height.\nLine four keeps the bubble tall enough to scroll.",
+                                "message_id": "am-find-note-1",
+                                "idempotency_key": "am-find-note-1-key"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "text": "Sent find note 1."
+                        }
+                    ]
+                },
+                {
+                    "name": "send-find-note-2",
+                    "match": {
+                        "turn_source": "user",
+                        "user_text": "send find note 2"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "am-send-find-note-2",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "Background note 2.\nLine two of the billing audit summary.\nLine three verifies drawer overflow height.\nLine four keeps the bubble tall enough to scroll.",
+                                "message_id": "am-find-note-2",
+                                "idempotency_key": "am-find-note-2-key"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "text": "Sent find note 2."
+                        }
+                    ]
+                },
+                {
+                    "name": "send-find-note-3",
+                    "match": {
+                        "turn_source": "user",
+                        "user_text": "send find note 3"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "am-send-find-note-3",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "Background note 3.\nLine two of the billing audit summary.\nLine three verifies drawer overflow height.\nLine four keeps the bubble tall enough to scroll.",
+                                "message_id": "am-find-note-3",
+                                "idempotency_key": "am-find-note-3-key"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "text": "Sent find note 3."
+                        }
+                    ]
+                },
+                {
+                    "name": "send-find-note-4",
+                    "match": {
+                        "turn_source": "user",
+                        "user_text": "send find note 4"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "am-send-find-note-4",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "Background note 4.\nLine two of the billing audit summary.\nLine three verifies drawer overflow height.\nLine four keeps the bubble tall enough to scroll.",
+                                "message_id": "am-find-note-4",
+                                "idempotency_key": "am-find-note-4-key"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "text": "Sent find note 4."
+                        }
+                    ]
+                },
+                {
+                    "name": "send-find-note-5",
+                    "match": {
+                        "turn_source": "user",
+                        "user_text": "send find note 5"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "am-send-find-note-5",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "Background note 5.\nLine two of the billing audit summary.\nLine three verifies drawer overflow height.\nLine four keeps the bubble tall enough to scroll.",
+                                "message_id": "am-find-note-5",
+                                "idempotency_key": "am-find-note-5-key"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "text": "Sent find note 5."
+                        }
+                    ]
+                },
+                {
+                    "name": "send-find-note-6",
+                    "match": {
+                        "turn_source": "user",
+                        "user_text": "send find note 6"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "am-send-find-note-6",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "Background note 6.\nLine two of the billing audit summary.\nLine three verifies drawer overflow height.\nLine four keeps the bubble tall enough to scroll.",
+                                "message_id": "am-find-note-6",
+                                "idempotency_key": "am-find-note-6-key"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "text": "Sent find note 6."
+                        }
+                    ]
+                },
+                {
+                    "name": "send-find-note-7",
+                    "match": {
+                        "turn_source": "user",
+                        "user_text": "send find note 7"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "am-send-find-note-7",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "Background note 7.\nLine two of the billing audit summary.\nLine three verifies drawer overflow height.\nLine four keeps the bubble tall enough to scroll.",
+                                "message_id": "am-find-note-7",
+                                "idempotency_key": "am-find-note-7-key"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "text": "Sent find note 7."
+                        }
+                    ]
+                },
+                {
+                    "name": "send-find-note-8",
+                    "match": {
+                        "turn_source": "user",
+                        "user_text": "send find note 8"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "am-send-find-note-8",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "Background note 8.\nLine two of the billing audit summary.\nLine three verifies drawer overflow height.\nLine four keeps the bubble tall enough to scroll.",
+                                "message_id": "am-find-note-8",
+                                "idempotency_key": "am-find-note-8-key"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "text": "Sent find note 8."
+                        }
+                    ]
+                },
+                {
+                    "name": "send-find-note-9",
+                    "match": {
+                        "turn_source": "user",
+                        "user_text": "send find note 9"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "am-send-find-note-9",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "Background note 9.\nLine two of the billing audit summary.\nLine three verifies drawer overflow height.\nLine four keeps the bubble tall enough to scroll.",
+                                "message_id": "am-find-note-9",
+                                "idempotency_key": "am-find-note-9-key"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "text": "Sent find note 9."
+                        }
+                    ]
+                },
+                {
+                    "name": "send-find-note-10",
+                    "match": {
+                        "turn_source": "user",
+                        "user_text": "send find note 10"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "am-send-find-note-10",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "Background note 10.\nLine two of the billing audit summary.\nLine three verifies drawer overflow height.\nLine four keeps the bubble tall enough to scroll.",
+                                "message_id": "am-find-note-10",
+                                "idempotency_key": "am-find-note-10-key"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "text": "Sent find note 10."
+                        }
+                    ]
+                },
+                {
+                    "name": "send-find-note-11",
+                    "match": {
+                        "turn_source": "user",
+                        "user_text": "send find note 11"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "am-send-find-note-11",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "Background note 11.\nLine two of the billing audit summary.\nLine three verifies drawer overflow height.\nLine four keeps the bubble tall enough to scroll.",
+                                "message_id": "am-find-note-11",
+                                "idempotency_key": "am-find-note-11-key"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "text": "Sent find note 11."
+                        }
+                    ]
+                },
+                {
+                    "name": "send-find-note-12",
+                    "match": {
+                        "turn_source": "user",
+                        "user_text": "send find note 12"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "am-send-find-note-12",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "Background note 12.\nLine two of the billing audit summary.\nLine three verifies drawer overflow height.\nLine four keeps the bubble tall enough to scroll.",
+                                "message_id": "am-find-note-12",
+                                "idempotency_key": "am-find-note-12-key"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "text": "Sent find note 12."
+                        }
+                    ]
+                },
+                {
+                    "name": "send-hidden-keyword",
+                    "match": {
+                        "turn_source": "user",
+                        "user_text": "send hidden keyword"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "am-send-hidden",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "Review the initial records.\nEach row has one field.\nEach row has one field.\nEach row has one field.\nEach row has one field.\nEach row has one field.\nEach row has one field.\nEach row has one field.\nEach row has one field.\nEach row has one field.\nEach row has one field.\nEach row has one field.\nEach row has one field.\nEach row has one field.\nEach row has one field.\nEach row has one field.\nEach row has one field.\nEach row has one field.\nEach row has one field.\nEach row has one field.\nEach row has one field.\nEach row has one field.\nEach row has one field.\nEach row has one field.\nEach row has one field.\nEach row has one field.\nEach row has one field.\nEach row has one field.\nEach row has one field.\nEach row has one field.\nEach row has one field.\nEach row has one field.\nEach row has one field.\nEach row has one field.\nEach row has one field.\nEach row has one field.\nPlease verify the quasarbudget threshold before release.",
+                                "message_id": "am-find-hidden",
+                                "idempotency_key": "am-find-hidden-key"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "text": "Sent the hidden threshold check."
+                        }
+                    ]
+                },
+                {
+                    "name": "send-find-trailing",
+                    "match": {
+                        "turn_source": "user",
+                        "user_text": "send find trailing"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "am-send-note-13",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "Background note 13.\nTrailing verification check after the operator turn.",
+                                "message_id": "am-find-note-13",
+                                "idempotency_key": "am-find-note-13-key"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "text": "Sent the trailing note."
+                        }
+                    ]
+                },
+                {
+                    "name": "reply-wake",
+                    "match": {
+                        "turn_source": "synthetic"
+                    },
+                    "steps": [
+                        {
+                            "kind": "assistant",
+                            "text": "Reply wake noted."
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "agent-message-receiver",
+            "provider": "acpmock",
+            "permissions": "approve-all",
+            "turns": [
+                {
+                    "name": "operator-hello",
+                    "match": {
+                        "turn_source": "user",
+                        "user_text": "hello reviewer"
+                    },
+                    "steps": [
+                        {
+                            "kind": "assistant",
+                            "text": "Ready to review."
+                        }
+                    ]
+                },
+                {
+                    "name": "operator-filler",
+                    "match": {
+                        "turn_source": "user",
+                        "user_text_contains": "filler turn"
+                    },
+                    "steps": [
+                        {
+                            "kind": "assistant",
+                            "text": "Completed the filler review turn.\nThis keeps the transcript tall enough to scroll cleanly above the latest mark.\nEvery line stays in the main conversation."
+                        }
+                    ]
+                },
+                {
+                    "name": "alpha-silent",
+                    "match": {
+                        "user_text_contains": "First billing check"
+                    },
+                    "steps": [
+                        {
+                            "kind": "tool_call",
+                            "tool_call_id": "am-alpha-read",
+                            "title": "Read",
+                            "tool_kind": "read",
+                            "raw_input": {
+                                "file_path": "billing.toml"
+                            },
+                            "status": "completed",
+                            "content_text": "retry_cap = 3"
+                        }
+                    ]
+                },
+                {
+                    "name": "beta-ack",
+                    "match": {
+                        "user_text_contains": "Second webhook check"
+                    },
+                    "steps": [
+                        {
+                            "kind": "assistant",
+                            "text": "Checked both billing and webhooks."
+                        }
+                    ]
+                },
+                {
+                    "name": "clarify-tier",
+                    "match": {
+                        "user_text_contains": "Which billing tier should we migrate first?"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__clarify",
+                            "tool_call_id": "am-clarify-tier",
+                            "raw_input": {
+                                "question": "Which billing tier migrates first?",
+                                "choices": ["Starter", "Enterprise"]
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "text": "Migrating the chosen billing tier first."
+                        }
+                    ]
+                },
+                {
+                    "name": "old-mark-ack",
+                    "match": {
+                        "user_text_contains": "Old mark anchor note"
+                    },
+                    "steps": [
+                        {
+                            "kind": "assistant",
+                            "text": "Recorded the old mark anchor."
+                        }
+                    ]
+                },
+                {
+                    "name": "scroll-batch-silent",
+                    "match": {
+                        "user_text_contains": "Scroll batch note"
+                    },
+                    "steps": [
+                        {
+                            "kind": "tool_call",
+                            "tool_call_id": "am-scroll-read",
+                            "title": "Read",
+                            "tool_kind": "read",
+                            "raw_input": {
+                                "file_path": "audit.log"
+                            },
+                            "status": "completed",
+                            "content_text": "ok"
+                        }
+                    ]
+                },
+                {
+                    "name": "live-arrival-silent",
+                    "match": {
+                        "user_text_contains": "Live arrival"
+                    },
+                    "steps": [
+                        {
+                            "kind": "tool_call",
+                            "tool_call_id": "am-live-read",
+                            "title": "Read",
+                            "tool_kind": "read",
+                            "raw_input": {
+                                "file_path": "live.log"
+                            },
+                            "status": "completed",
+                            "content_text": "ok"
+                        }
+                    ]
+                },
+                {
+                    "name": "tracked-id-answer",
+                    "match": {
+                        "raw_user_text_contains": "Message ID \"am-retry-question\"."
+                    },
+                    "steps": [
+                        {
+                            "kind": "driver_control",
+                            "driver_control": {
+                                "action": "delay",
+                                "delay_ms": 5000
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "am-reply-with-id",
+                            "raw_input": {
+                                "session_id": "__SENDER_SESSION_ID__",
+                                "message": "Yes, the retry budget resets per job.",
+                                "message_id": "am-retry-answer",
+                                "idempotency_key": "am-retry-answer-key",
+                                "in_reply_to": "am-retry-question"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "text": "Confirmed the retry budget policy."
+                        }
+                    ]
+                },
+                {
+                    "name": "cache-note-ack",
+                    "match": {
+                        "user_text_contains": "Record the cache hit rate"
+                    },
+                    "steps": [
+                        {
+                            "kind": "assistant",
+                            "text": "Cache hit rate recorded."
+                        }
+                    ]
+                },
+                {
+                    "name": "hidden-keyword-ack",
+                    "match": {
+                        "user_text_contains": "quasarbudget"
+                    },
+                    "steps": [
+                        {
+                            "kind": "assistant",
+                            "text": "Threshold check queued."
+                        }
+                    ]
+                },
+                {
+                    "name": "background-note-silent",
+                    "match": {
+                        "user_text_contains": "Background note"
+                    },
+                    "steps": [
+                        {
+                            "kind": "thought",
+                            "text": "Noted."
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}

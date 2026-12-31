@@ -60,7 +60,7 @@ export function buildReleaseConfig(input: ReleaseConfigInput): Record<string, un
       ? ["dmg", "zip"]
       : input.platform === "win"
         ? ["nsis"]
-        : ["AppImage", "deb"];
+        : ["AppImage", "deb", "pacman"];
   return {
     extends: "./electron-builder.yml",
     extraMetadata: {

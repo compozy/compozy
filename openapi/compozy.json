@@ -41814,6 +41814,19 @@
           "field": {
             "type": "string"
           },
+          "origin": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OutlineOrigin"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "part_index": {
             "nullable": true,
             "type": "integer"
@@ -55513,6 +55526,9 @@
           "message": {
             "type": "string"
           },
+          "package_type": {
+            "type": "string"
+          },
           "release_url": {
             "type": "string"
           },
@@ -55896,6 +55912,7 @@
               "apt",
               "dnf",
               "rpm",
+              "pacman",
               "scoop",
               "go-install",
               "desktop-app",

@@ -389,6 +389,7 @@
     "settings_forms_an_update_is_already_running": "An update is already running.",
     "settings_forms_the_update_didnt_finish_so_compozyos_went_back": "The update didn't finish, so CompozyOS went back to {restored}.",
     "settings_forms_the_update_didnt_finish": "The update didn't finish.",
+    "settings_forms_the_update_didnt_finish_install_manually": "The update didn't finish. Install the update manually:",
     "settings_forms_update_this_install_manually_with": "Update this install manually with:",
     "settings_forms_enable_provider": "Couldn't enable provider \"{name}\"",
     "settings_forms_disable_provider": "Couldn't disable provider \"{name}\"",

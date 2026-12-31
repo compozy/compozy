@@ -28,6 +28,16 @@ function failureText(detail: string, locale: Locale): string {
   if (error && detail === m.desktop_update_network_failed({ error }, { locale: "en" })) {
     return m.desktop_update_network_failed({ error }, { locale });
   }
+  const packageError =
+    /^The system package install did not complete: (.+)\. Retry the update or install the package manually\.$/u.exec(
+      detail
+    )?.[1];
+  if (
+    packageError &&
+    detail === m.desktop_update_package_install_failed({ error: packageError }, { locale: "en" })
+  ) {
+    return m.desktop_update_package_install_failed({ error: packageError }, { locale });
+  }
   // The archived version may include a tag prefix absent from current_version.
   const version = / (\S+)\.$/u.exec(detail)?.[1];
   if (version && detail === m.desktop_update_version_unchanged({ version }, { locale: "en" })) {

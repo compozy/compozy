@@ -40,6 +40,7 @@ function Harness({
           ) : undefined
         }
         title="Child session"
+        actions={<button type="button">Action</button>}
         content={<button type="button">Read activity</button>}
       >
         <div>
@@ -138,7 +139,12 @@ describe("ResizableDrawer", () => {
     await user.click(screen.getByRole("button", { name: "Open child" }));
     const dialog = await screen.findByRole("dialog", { name: "Child session" });
     expect(dialog).toHaveAttribute("data-mode", mode);
-    if (mode === "overlay") expect(dialog.style.width).toBe("100%");
+    if (mode === "overlay") {
+      expect(dialog.style.width).toBe("100%");
+      const action = within(dialog).getByRole("button", { name: "Action" });
+      const close = within(dialog).getByRole("button", { name: "Close drawer" });
+      expect(close.parentElement).toBe(action.parentElement);
+    }
   });
 
   // Invariant: a replacement head keeps the dialog named by `title`, owns closing, and focus

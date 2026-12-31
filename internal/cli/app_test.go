@@ -21,6 +21,8 @@ import (
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	compozyupdate "github.com/compozy/compozy/internal/update"
+	jsonschema "github.com/santhosh-tekuri/jsonschema/v6"
+	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 )
 
 func TestAppControlLanguage(t *testing.T) {
@@ -91,6 +93,49 @@ func TestAppStatusReportsCanonicalState(t *testing.T) {
 		if err != nil || !report.Installed || !report.Running || report.AppVersion != "0.3.0" {
 			t.Fatalf("status = %#v, %v", report, err)
 		}
+	})
+	t.Run("Should accept a recorded desktop package type and reject an unknown one", func(t *testing.T) {
+		t.Parallel()
+		record := func(packageType string) map[string]any {
+			return map[string]any{
+				"schema_version":    2,
+				"pid":               4242,
+				"started_at":        "2026-08-10T03:00:00Z",
+				"app_version":       "0.3.0",
+				"package_type":      packageType,
+				"state":             "product",
+				"origin":            "http://localhost:2123/",
+				"owned":             true,
+				"diagnostic_report": appDiagnosticReportFixture(),
+			}
+		}
+		for _, packageType := range []string{"appimage", "deb", "pacman", "rpm"} {
+			t.Run("Should accept "+packageType, func(t *testing.T) {
+				t.Parallel()
+				paths := appTestHome(t)
+				writeAppTestRecord(t, paths, record(packageType))
+				deps := appTestDeps(paths)
+				deps.callAppControl = func(context.Context, string, string, any) (any, error) {
+					return appDiagnosticReportFixture(), nil
+				}
+				report, err := resolveAppStatus(t.Context(), deps, paths)
+				if err != nil || !report.Running || report.State != "product" {
+					t.Fatalf("status with package_type %q = %#v, %v", packageType, report, err)
+				}
+			})
+		}
+		t.Run("Should reject an unknown package type by its enum", func(t *testing.T) {
+			t.Parallel()
+			raw, err := json.Marshal(record("snap"))
+			if err != nil {
+				t.Fatalf("encode record: %v", err)
+			}
+			err = validateAppStateJSON(raw)
+			validation, ok := errors.AsType[*jsonschema.ValidationError](err)
+			if !ok || !hasPackageTypeEnumError(validation) {
+				t.Fatalf("validateAppStateJSON(package_type snap) error = %v, want package_type enum rejection", err)
+			}
+		})
 	})
 	t.Run("Should read the shared Rust-written state fixtures", func(t *testing.T) {
 		t.Parallel()
@@ -1835,6 +1880,16 @@ func executeAppTestCommand(t *testing.T, deps commandDeps, args ...string) (byte
 	command.SetArgs(args)
 	err := command.ExecuteContext(t.Context())
 	return stdout, err
+}
+
+// hasPackageTypeEnumError reports whether a schema failure, or any of its causes, is the enum
+// rejection of the record's package_type.
+func hasPackageTypeEnumError(validation *jsonschema.ValidationError) bool {
+	if _, ok := validation.ErrorKind.(*kind.Enum); ok &&
+		slices.Equal(validation.InstanceLocation, []string{"package_type"}) {
+		return true
+	}
+	return slices.ContainsFunc(validation.Causes, hasPackageTypeEnumError)
 }
 
 func writeAppTestRecord(t *testing.T, homePaths compozyconfig.HomePaths, value map[string]any) {

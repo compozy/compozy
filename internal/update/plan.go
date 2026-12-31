@@ -206,7 +206,7 @@ func (m *Manager) plannedAppState(ctx context.Context, plan operationPlan) (*App
 	if plan.state.App == nil {
 		return nil, errors.New("update: desktop app is not installed")
 	}
-	appAsset, err := m.resolveAppReleaseAsset(ctx, plan.release)
+	appAsset, err := m.resolveAppReleaseAsset(ctx, plan.release, plan.state.App.PackageType)
 	if err != nil {
 		return nil, err
 	}
@@ -250,7 +250,11 @@ func (m *Manager) AcquireOperation(ctx context.Context, request OperationRequest
 	return m.operationStore.Acquire(ctx, request)
 }
 
-func (m *Manager) resolveAppReleaseAsset(ctx context.Context, release *Release) (ReleaseAsset, error) {
+// resolveAppReleaseAsset names the file electron-updater installs. On Linux the desktop's package type selects
+// the format; a package install never receives another format.
+func (m *Manager) resolveAppReleaseAsset(
+	ctx context.Context, release *Release, packageType PackageType,
+) (ReleaseAsset, error) {
 	version := strings.TrimPrefix(strings.TrimSpace(release.Version), "v")
 	var name string
 	switch m.runtimeOS {
@@ -279,7 +283,18 @@ func (m *Manager) resolveAppReleaseAsset(ctx context.Context, release *Release) 
 				m.runtimeArch,
 			)
 		}
-		name = "CompozyOS-" + version + "-linux-x64.AppImage"
+		switch packageType {
+		case PackageTypeDeb:
+			name = "CompozyOS-" + version + "-linux-x64.deb"
+		case PackageTypePacman:
+			name = "CompozyOS-" + version + "-linux-x64.pacman"
+		case PackageTypeRPM:
+			return ReleaseAsset{}, fmt.Errorf(
+				"update: release %q does not publish a desktop rpm package for %s", release.Version, m.runtimeArch,
+			)
+		default:
+			name = "CompozyOS-" + version + "-linux-x64.AppImage"
+		}
 	case runtimeOSWindows:
 		if m.runtimeArch != runtimeArchAMD64 {
 			return ReleaseAsset{}, fmt.Errorf(

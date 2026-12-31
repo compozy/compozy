@@ -10,7 +10,8 @@ import type { ThreadScrollStore } from "./thread-scroll-context";
  * Windowed page memory for the thread viewport (US-019): far pages above the
  * reader are released and reload through load-older; the reading position is
  * re-anchored before every release, and nothing is released while older history
- * is loading or an anchor is still being applied.
+ * is loading, an anchor is still being applied, or the agent messages drawer is
+ * open (R15, handled in `useTranscriptPageWindow`).
  */
 export function useThreadPageWindow({
   sessionId,

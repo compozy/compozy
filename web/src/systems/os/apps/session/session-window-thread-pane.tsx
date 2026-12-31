@@ -21,6 +21,7 @@ import {
   type SessionInspectorProps,
   type SessionPayload,
   type SessionRewindRequestHandler,
+  type SessionWindowDrawerStore,
 } from "@/systems/session";
 import { requestSessionInspectorSection } from "@/systems/session/hooks/use-session-inspector-focus";
 import { sessionPromptCapability } from "@/systems/session/lib/session-prompt-capability";
@@ -60,6 +61,7 @@ function subagentOriginProps(
 
 export interface SessionWindowThreadPaneProps {
   agentName: string;
+  agentMessages: SessionWindowDrawerStore;
   sessionId: string;
   session: SessionPayload;
   workspaceId: string;
@@ -82,6 +84,7 @@ export interface SessionWindowThreadPaneProps {
 /** Main thread column inside `SessionWindowContent`: notices, transcript, composer, and banners. */
 export function SessionWindowThreadPane({
   agentName,
+  agentMessages,
   sessionId,
   session,
   workspaceId,
@@ -155,6 +158,7 @@ export function SessionWindowThreadPane({
         <SessionRewindContext value={requestRewind}>
           <SessionThread
             {...threadAccess}
+            agentMessages={agentMessages}
             sessionId={sessionId}
             workspaceId={workspaceId}
             agentName={agentName}

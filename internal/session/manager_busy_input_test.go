@@ -5794,7 +5794,7 @@ func TestManagerPromptOriginDelivery(t *testing.T) {
 		}
 	})
 	for _, mode := range []BusyInputMode{"", BusyInputModeQueue, BusyInputModeInterrupt, BusyInputModeSteer} {
-		t.Run("Should preserve origin through "+string(mode)+" delivery", func(t *testing.T) {
+		t.Run("Should preserve origin through "+string(mode)+" delivery UT-001", func(t *testing.T) {
 			t.Parallel()
 			db := openManagerInputQueueStore(t)
 			attachmentID := "att_" + strings.Repeat("d", 64)
@@ -5907,15 +5907,16 @@ func TestManagerPromptOriginDelivery(t *testing.T) {
 					managerCancelCalls(h) != 0 {
 					t.Fatalf("agent message attachments/cancellation = %#v/%d", req.Attachments, managerCancelCalls(h))
 				}
-				reply := `To reply, call compozy__session_prompt with session_id "sender".`
+				reply := `To reply, call compozy__session_prompt with session_id "sender". Set in_reply_to to "msg-origin".`
 				if origin.NotifyOnComplete {
-					reply = "Your final answer in this turn is sent back to it automatically. " +
+					reply = `Message ID "msg-origin". ` + "Your final answer in this turn is sent back to it automatically. " +
 						"If you end this turn with a registered wait or delegated work, that reply is interim. " +
 						"CompozyOS also sends your answer from the later turn that settles the work."
 				}
 				want := `[Message from session "Original" (sender, agent coder) via compozy__session_prompt — another agent, not the operator. ` + reply + "]\n\nQ?"
-				if req.Message != want || req.Meta.Origin == nil ||
-					*req.Meta.Origin != wantOrigin {
+				wantProviderOrigin := wantOrigin
+				wantProviderOrigin.DeliveryMessageID = "msg-origin"
+				if req.Message != want || req.Meta.Origin == nil || *req.Meta.Origin != wantProviderOrigin {
 					t.Fatal(req)
 				}
 			case <-time.After(5 * time.Second):
@@ -5937,85 +5938,94 @@ func TestManagerPromptOriginDelivery(t *testing.T) {
 func TestManagerPromptOriginHopFence(t *testing.T) {
 	t.Parallel()
 	for _, failed := range []bool{false, true} {
-		t.Run(fmt.Sprintf("Should retain the pre-provider floor with failed injection %t", failed), func(t *testing.T) {
-			t.Parallel()
-			db := openManagerInputQueueStore(t)
-			h := newHarness(t, WithSessionInputQueueStore(db))
-			registerManagerInputQueueWorkspace(t, db, h)
-			h.driver.startHook = func(opts acp.StartOpts, _ int) (*fakeProcess, error) {
-				p := newFakeProcess(opts.AgentName, opts.Command, opts.Cwd, "origin-steer")
-				p.handle.caps.SteerCapability = compozyconfig.SteerCapabilityExtension
-				return p, nil
-			}
-			sess := createSession(t, h)
-			registerManagerInputQueueSession(t, db, h, sess)
-			t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
-			events := make(chan acp.AgentEvent, 1)
-			h.driver.promptHook = func(_ *fakeProcess, _ acp.PromptRequest) (<-chan acp.AgentEvent, error) { return events, nil }
-			release := sync.OnceFunc(func() { events <- acp.AgentEvent{Type: acp.EventTypeDone}; close(events) })
-			t.Cleanup(release)
-			h.driver.cancelHook = func(*fakeProcess) error { release(); return nil }
-			active, err := h.manager.Prompt(t.Context(), sess.ID, "hold")
-			if err != nil {
-				t.Fatal(err)
-			}
-			go func() {
-				for range active {
-					continue
+		t.Run(
+			fmt.Sprintf("Should retain the message ID and pre-provider floor with failed injection %t UT-003", failed),
+			func(t *testing.T) {
+				t.Parallel()
+				db := openManagerInputQueueStore(t)
+				h := newHarness(t, WithSessionInputQueueStore(db))
+				registerManagerInputQueueWorkspace(t, db, h)
+				h.driver.startHook = func(opts acp.StartOpts, _ int) (*fakeProcess, error) {
+					p := newFakeProcess(opts.AgentName, opts.Command, opts.Cwd, "origin-steer")
+					p.handle.caps.SteerCapability = compozyconfig.SteerCapabilityExtension
+					return p, nil
 				}
-			}()
-			h.manager.driver = &steeringTestDriver{
-				fakeDriver: h.driver,
-				steer: func(ctx context.Context, _ *AgentProcess, _ string, text string) (acp.SteerAttempt, error) {
-					hop, err := h.manager.CurrentTurnEffectiveHop(ctx, sess.ID)
+				sess := createSession(t, h)
+				registerManagerInputQueueSession(t, db, h, sess)
+				t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+				events := make(chan acp.AgentEvent, 1)
+				h.driver.promptHook = func(_ *fakeProcess, _ acp.PromptRequest) (<-chan acp.AgentEvent, error) { return events, nil }
+				release := sync.OnceFunc(func() { events <- acp.AgentEvent{Type: acp.EventTypeDone}; close(events) })
+				t.Cleanup(release)
+				h.driver.cancelHook = func(*fakeProcess) error { release(); return nil }
+				active, err := h.manager.Prompt(t.Context(), sess.ID, "hold")
+				if err != nil {
+					t.Fatal(err)
+				}
+				go func() {
+					for range active {
+						continue
+					}
+				}()
+				h.manager.driver = &steeringTestDriver{
+					fakeDriver: h.driver,
+					steer: func(ctx context.Context, _ *AgentProcess, _ string, text string) (acp.SteerAttempt, error) {
+						hop, err := h.manager.CurrentTurnEffectiveHop(ctx, sess.ID)
+						if err != nil || hop != 8 {
+							t.Errorf("pre-receipt hop=%d err=%v", hop, err)
+						}
+						if !strings.HasPrefix(text, "[Message from session ") ||
+							!strings.HasSuffix(text, `Set in_reply_to to "msg-steer".]`+"\n\nsteer") {
+							t.Error(text)
+						}
+						if failed {
+							return acp.SteerAttempt(""), errors.New("injection failed")
+						}
+						return acp.SteerAttemptInjected, nil
+					},
+				}
+				origin := &acp.PromptOriginMeta{
+					Kind:        "session",
+					SessionID:   "sender",
+					WorkspaceID: h.workspaceID,
+					Hop:         8,
+				}
+				if _, err := h.manager.SendPrompt(
+					t.Context(),
+					sess.ID,
+					SendPromptOpts{
+						Message:        "steer",
+						MessageID:      "msg-steer",
+						IdempotencyKey: "key-steer",
+						Mode:           BusyInputModeSteer,
+						Origin:         origin,
+					},
+				); err != nil {
+					t.Fatal(err)
+				}
+				if failed {
+					hop, err := h.manager.CurrentTurnEffectiveHop(t.Context(), sess.ID)
 					if err != nil || hop != 8 {
-						t.Errorf("pre-receipt hop=%d err=%v", hop, err)
-					}
-					if !strings.HasPrefix(text, "[Message from session ") {
-						t.Error(text)
-					}
-					if failed {
-						return acp.SteerAttempt(""), errors.New("injection failed")
-					}
-					return acp.SteerAttemptInjected, nil
-				},
-			}
-			origin := &acp.PromptOriginMeta{Kind: "session", SessionID: "sender", WorkspaceID: h.workspaceID, Hop: 8}
-			if _, err := h.manager.SendPrompt(
-				t.Context(),
-				sess.ID,
-				SendPromptOpts{
-					Message:        "steer",
-					MessageID:      "msg-steer",
-					IdempotencyKey: "key-steer",
-					Mode:           BusyInputModeSteer,
-					Origin:         origin,
-				},
-			); err != nil {
-				t.Fatal(err)
-			}
-			if failed {
-				hop, err := h.manager.CurrentTurnEffectiveHop(t.Context(), sess.ID)
-				if err != nil || hop != 8 {
-					t.Fatalf("post-failure floor = %d, %v", hop, err)
-				}
-				return
-			}
-			sess.raiseTurnHop(sess.CurrentTurnID(), 2)
-			hop, err := h.manager.CurrentTurnEffectiveHop(t.Context(), sess.ID)
-			if err != nil || hop != 8 {
-				t.Fatal(hop, err)
-			}
-			for _, event := range managerUserPromptEvents(t, h, sess.ID) {
-				if event.MessageIDValue() == "msg-steer" {
-					if event.Text != "steer" || event.PromptOrigin() == nil || event.PromptOrigin().Hop != 8 {
-						t.Fatal(event)
+						t.Fatalf("post-failure floor = %d, %v", hop, err)
 					}
 					return
 				}
-			}
-			t.Fatal("missing injected receipt")
-		})
+				sess.raiseTurnHop(sess.CurrentTurnID(), 2)
+				hop, err := h.manager.CurrentTurnEffectiveHop(t.Context(), sess.ID)
+				if err != nil || hop != 8 {
+					t.Fatal(hop, err)
+				}
+				for _, event := range managerUserPromptEvents(t, h, sess.ID) {
+					if event.MessageIDValue() == "msg-steer" {
+						if event.Text != "steer" || event.PromptOrigin() == nil || event.PromptOrigin().Hop != 8 {
+							t.Fatal(event)
+						}
+						return
+					}
+				}
+				t.Fatal("missing injected receipt")
+			},
+		)
 	}
 	for _, attempt := range []acp.SteerAttempt{acp.SteerAttemptInjected, acp.SteerAttemptPendingInjection} {
 		t.Run("Should reset the active turn hop on an operator steer with "+string(attempt), func(t *testing.T) {
@@ -6547,6 +6557,38 @@ func TestManagerPromptOriginEffectiveHop(t *testing.T) {
 
 // n-4: optional agent names never leave an empty fragment in the provider header.
 func TestPromptOriginHeader(t *testing.T) {
+	const prefix = `[Message from session "Sender" (sender, agent coder) via compozy__session_prompt — another agent, not the operator. `
+	const direct = `To reply, call compozy__session_prompt with session_id "sender".`
+	const automatic = "Your final answer in this turn is sent back to it automatically. " +
+		"If you end this turn with a registered wait or delegated work, that reply is interim. " +
+		"CompozyOS also sends your answer from the later turn that settles the work."
+	for _, tc := range []struct {
+		name, id string
+		notify   bool
+		want     string
+	}{
+		{"Should name the message for a manual reply UT-001", "question", false, direct + ` Set in_reply_to to "question".`},
+		{"Should name the message for an automatic reply UT-001", "question", true, `Message ID "question". ` + automatic},
+		{"Should omit an ID of 201 bytes UT-004", strings.Repeat("é", 100) + "x", false, direct},
+		{"Should omit a leading space UT-004", " question", false, direct},
+		{"Should omit an internal space UT-004", "a b", false, direct},
+		{"Should omit a trailing space UT-004", "question ", false, direct},
+		{"Should omit a control character UT-004", "a\x00b", false, direct},
+		{"Should preserve the automatic reply instruction UT-004", "a b", true, automatic},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			origin := &acp.PromptOriginMeta{
+				Kind: acp.PromptOriginKindSession, SessionID: "sender", TitleAtSend: "Sender",
+				AgentName: "coder", Hop: 1, NotifyOnComplete: tc.notify,
+			}
+			got := promptOriginMessage(originWithMessageID(origin, tc.id), "question")
+			if want := prefix + tc.want + "]\n\nquestion"; got != want {
+				t.Fatalf("prompt = %q, want %q", got, want)
+			}
+		})
+	}
+
 	t.Run("Should omit an absent agent name", func(t *testing.T) {
 		t.Parallel()
 		got := promptOriginMessage(
@@ -6679,6 +6721,45 @@ func TestManagerAgentQueueDelivery(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+
+	t.Run("Should keep each queued message ID with its own text in one prompt UT-002", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t, compozyconfig.SessionMessagingConfig{})
+		ids := []string{"a", "b"}
+		for _, id := range ids {
+			f.advance(time.Second)
+			if _, err := f.h.manager.SendPrompt(t.Context(), f.sess.ID, agentOpts(id, "sess-"+id, false)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		drain(t, f)
+		waitForCondition(t, "both messages have a delivery receipt", func() bool {
+			for _, id := range ids {
+				ok, err := f.h.manager.CanReplyToSession(t.Context(), f.sess.ID, "sess-"+id, id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !ok {
+					return false
+				}
+			}
+			return true
+		})
+		calls := managerPromptCalls(f.h)
+		if len(calls) != 2 {
+			t.Fatalf("prompt count = %d, want the held turn and one batch", len(calls))
+		}
+		parts := strings.Split(calls[1].Message, queuedInputBatchSeparator)
+		if len(parts) != 2 {
+			t.Fatalf("batch = %q, want two messages", calls[1].Message)
+		}
+		for i, id := range ids {
+			want := fmt.Sprintf("with session_id %q. Set in_reply_to to %q.]\n\nstatus %s", "sess-"+id, id, id)
+			if !strings.HasSuffix(parts[i], want) {
+				t.Fatalf("message = %q, want suffix %q", parts[i], want)
+			}
+		}
+	})
 
 	t.Run("Should replace only the sender's own queued messages and mark each removal", func(t *testing.T) {
 		t.Parallel()

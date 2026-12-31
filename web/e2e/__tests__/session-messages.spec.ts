@@ -1,7 +1,4 @@
-import { randomUUID } from "node:crypto";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -10,10 +7,22 @@ import type { Locator, Page } from "@playwright/test";
 import { sessionWindow } from "../fixtures/os-navigation";
 import type { BrowserRuntime } from "../fixtures/runtime";
 import { sessionWindowSelectors } from "../fixtures/selectors";
+import {
+  createNamedSession,
+  createTempFixtureHandle,
+  drawerBubbleByBody,
+  messagesDrawer,
+  openNamedSession,
+  prepareSessionMessageScene,
+  promptSession,
+  sendFromComposer,
+  sessionAPIPath,
+  type SessionMessageScene as Scene,
+} from "../fixtures/session-messages";
 import { expect, test } from "../fixtures/test";
-import { completeOnboardingIfPrompted } from "../fixtures/workspace";
 
-// Agent collaboration (`.compozy/tasks/agent-collaboration/_tests.md` E2E-001…E2E-003).
+// Agent collaboration (`.compozy/tasks/agent-collaboration/_tests.md` E2E-001…E2E-003, updated for
+// `.compozy/tasks/agent-messages/_tests.md` marks and drawer).
 // The sender agent calls `compozy__session_prompt` for real through its hosted MCP server
 // (acpmock `native_tool_call`), so the daemon stamps the sender, queues or dispatches the
 // message, arms the reply watch and wakes the sender exactly as for a provider. A native call
@@ -26,12 +35,7 @@ const sourceFixturePath = path.resolve(
   "../../../internal/testutil/acpmock/testdata/browser_session_messages_fixture.json"
 );
 const TARGET_PLACEHOLDER = "__TARGET_SESSION_ID__";
-const fixtureTemplate = readFileSync(sourceFixturePath, "utf8");
-const fixturePath = path.join(
-  mkdtempSync(path.join(os.tmpdir(), "compozy-session-messages-fixture-")),
-  "browser_session_messages_fixture.json"
-);
-writeFileSync(fixturePath, fixtureTemplate, "utf8");
+const fixture = createTempFixtureHandle(sourceFixturePath, "compozy-session-messages-fixture-");
 
 const senderAgent = "session-message-sender";
 const receiverAgent = "session-message-receiver";
@@ -44,100 +48,40 @@ test.use({
   runtimeOptions: {
     seed: {
       mockAgents: [
-        { fixturePath, fixtureAgent: senderAgent },
-        { fixturePath, fixtureAgent: receiverAgent },
-        { fixturePath, fixtureAgent: reporterAgent },
+        { fixturePath: fixture.path, fixtureAgent: senderAgent },
+        { fixturePath: fixture.path, fixtureAgent: receiverAgent },
+        { fixturePath: fixture.path, fixtureAgent: reporterAgent },
       ],
     },
   },
 });
 
-interface Party {
-  sessionId: string;
-  window: Locator;
-}
-
-interface Scene {
-  page: Page;
-  runtime: BrowserRuntime;
-  workspaceId: string;
-}
-
-function sessionAPIPath(workspaceId: string, sessionId: string, suffix = ""): string {
-  return `/api/workspaces/${encodeURIComponent(workspaceId)}/sessions/${encodeURIComponent(
-    sessionId
-  )}${suffix}`;
-}
-
-async function prepare(appPage: Page, runtime: BrowserRuntime): Promise<Scene> {
-  if (!runtime.paths) throw new Error("session message E2E requires an isolated runtime");
-  const workspace = await runtime.resolveWorkspace(runtime.paths.workspaceDir);
-  await appPage.goto(runtime.url("/"), { waitUntil: "domcontentloaded" });
-  await completeOnboardingIfPrompted(appPage);
-  return { page: appPage, runtime, workspaceId: workspace.id };
-}
-
-async function createSession(scene: Scene, agentName: string, name: string): Promise<string> {
-  const created = await scene.runtime.requestJSON<{ session: { id: string } }>("/api/sessions", {
-    method: "POST",
-    body: JSON.stringify({ agent_name: agentName, name, workspace: scene.workspaceId }),
-  });
-  return created.session.id;
-}
-
-async function openSession(scene: Scene, agentName: string, sessionId: string): Promise<Party> {
-  await scene.page.goto(scene.runtime.url(`/agents/${agentName}/sessions/${sessionId}`));
-  const window = sessionWindow(scene.page, sessionId);
-  await expect(window).toBeVisible();
-  return { sessionId, window };
-}
-
 /** Points the sender's native `session_prompt` calls at this test's receiver, then creates it. */
 async function createSender(scene: Scene, receiverId: string): Promise<string> {
-  writeFileSync(fixturePath, fixtureTemplate.replaceAll(TARGET_PLACEHOLDER, receiverId), "utf8");
-  return createSession(scene, senderAgent, senderTitle);
+  fixture.writeReplacements({ [TARGET_PLACEHOLDER]: receiverId });
+  return createNamedSession(scene, senderAgent, senderTitle);
 }
 
-// The prompt route answers with an event stream; drain it so the sender's turn has ended.
-async function promptSession(scene: Scene, sessionId: string, message: string): Promise<void> {
-  const response = await fetch(
-    scene.runtime.url(sessionAPIPath(scene.workspaceId, sessionId, "/prompt")),
-    {
-      headers: { "content-type": "application/json" },
-      method: "POST",
-      body: JSON.stringify({ idempotency_key: randomUUID(), message, message_id: randomUUID() }),
-    }
-  );
-  if (!response.ok) {
-    throw new Error(`prompt failed with ${response.status}: ${await response.text()}`);
-  }
-  await response.text();
-}
-
-async function sendFromComposer(scene: Scene, party: Party, message: string): Promise<void> {
-  const ui = sessionWindowSelectors(party.window, scene.page);
-  await ui.composerTextarea.fill(message);
-  await ui.composerTextarea.press("Enter");
-}
-
-test("E2E-001: a session message renders as a left-aligned card from its sender, not an operator bubble", async ({
+test("E2E-001: a session message renders behind a mark and opens in the drawer, not as an operator bubble", async ({
   appPage,
   runtime,
 }) => {
-  const scene = await prepare(appPage, runtime);
-  const receiverId = await createSession(scene, receiverAgent, receiverTitle);
-  const receiver = await openSession(scene, receiverAgent, receiverId);
+  const scene = await prepareSessionMessageScene(appPage, runtime);
+  const receiverId = await createNamedSession(scene, receiverAgent, receiverTitle);
+  const receiver = await openNamedSession(scene, receiverAgent, receiverId);
   await sendFromComposer(scene, receiver, "hello reviewer");
   await expect(receiver.window.getByText("Ready to review.")).toBeVisible();
 
   const senderId = await createSender(scene, receiverId);
   await promptSession(scene, senderId, "send the reviewer a question");
 
-  const message = receiver.window.getByRole("article", { name: `Message from ${senderTitle}` });
-  await expect(message).toBeVisible();
-  await expect(message).toContainText(
-    "Is the retry budget in billing.toml per request or per job?"
-  );
+  const mark = receiver.window.getByTestId("agent-message-mark");
+  await expect(mark).toHaveCount(1);
+  await expect(mark).toBeVisible();
+  await expect(receiver.window.getByTestId("session-message-card")).toHaveCount(0);
+  await expect(mark.getByTestId("agent-message-face")).toHaveCount(1);
+  const count = mark.getByTestId("agent-message-count");
+  await expect(count).toContainText("1 message");
   await expect(
     receiver.window.getByText("Per job. The retry budget caps attempts across a job's requests.")
   ).toBeVisible();
@@ -146,33 +90,40 @@ test("E2E-001: a session message renders as a left-aligned card from its sender,
   const bubbles = receiver.window.getByTestId("user-message-bubble");
   await expect(bubbles).toHaveCount(1);
   await expect(bubbles).toContainText("hello reviewer");
-  const messageBox = (await message.boundingBox())!;
-  const bubbleBox = (await bubbles.boundingBox())!;
-  expect(messageBox.x).toBeLessThan(bubbleBox.x);
-  expect(bubbleBox.x + bubbleBox.width).toBeGreaterThan(messageBox.x + messageBox.width);
+
+  await count.click();
+  await expect(count).toHaveAttribute("aria-expanded", "true");
+  const drawer = messagesDrawer(receiver.window);
+  await expect(drawer).toBeVisible();
+  const message = drawer.getByTestId("agent-message-bubble");
+  await expect(message).toHaveCount(1);
+  await expect(message).toHaveAttribute("data-direction", "in");
+  await expect(message).toContainText(
+    "Is the retry budget in billing.toml per request or per job?"
+  );
 
   await message.getByRole("button", { name: senderTitle }).click();
   await expect(sessionWindow(appPage, senderId)).toBeVisible();
 });
 
-test("an inbound card stays still as a grouped run starts its next tool", async ({
+test("an inbound mark stays still as a grouped run starts its next tool", async ({
   appPage,
   browserArtifacts,
   runtime,
 }) => {
-  const scene = await prepare(appPage, runtime);
-  const receiverId = await createSession(scene, receiverAgent, receiverTitle);
+  const scene = await prepareSessionMessageScene(appPage, runtime);
+  const receiverId = await createNamedSession(scene, receiverAgent, receiverTitle);
   // Fill the scroller before opening it so the end pin actually moves with its content.
   for (let turn = 0; turn < 6; turn += 1) {
     await promptSession(scene, receiverId, "hello reviewer");
   }
-  const receiver = await openSession(scene, receiverAgent, receiverId);
+  const receiver = await openNamedSession(scene, receiverAgent, receiverId);
   const ui = sessionWindowSelectors(receiver.window, appPage);
   await expect(ui.chatView.getByText("Ready to review.").last()).toBeVisible();
   const senderId = await createSender(scene, receiverId);
 
   // A small upward gesture hands the viewport to the reader even inside the
-  // 40px band. Appending and measuring the incoming card must not move it.
+  // 40px band. Appending and measuring the incoming mark must not move it.
   const bottomGap = () =>
     ui.chatView.evaluate(view => view.scrollHeight - view.clientHeight - view.scrollTop);
   await expect.poll(bottomGap).toBeLessThanOrEqual(1);
@@ -194,11 +145,12 @@ test("an inbound card stays still as a grouped run starts its next tool", async 
     .toBe(true);
   await promptSession(scene, senderId, "request checks");
 
-  const card = ui.chatView.getByRole("article", { name: `Message from ${senderTitle}` });
+  const mark = ui.chatView.getByTestId("agent-message-mark");
   const group = ui.chatView.getByTestId("work-summary-row");
   const live = ui.chatView.getByTestId("live-tool");
   await expect(group).toHaveAttribute("data-live", "true");
-  await expect(card).toBeAttached();
+  await expect(mark).toBeAttached();
+  await expect(ui.chatView.getByTestId("session-message-card")).toHaveCount(0);
   const afterDelivery = await ui.chatView.evaluate(view => view.scrollTop);
   expect(Math.abs(afterDelivery - readingTop)).toBeLessThanOrEqual(1);
 
@@ -206,10 +158,10 @@ test("an inbound card stays still as a grouped run starts its next tool", async 
   await ui.chatView.hover();
   await appPage.mouse.wheel(0, 2_000);
   await expect.poll(bottomGap).toBeLessThanOrEqual(1);
-  await expect(card).toBeInViewport();
+  await expect(mark).toBeInViewport();
   await expect(live).toHaveCount(0);
   const position = () =>
-    card.evaluate(element => {
+    mark.evaluate(element => {
       const viewport = element.closest<HTMLElement>('[data-testid="chat-view"]')!;
       return {
         top: element.getBoundingClientRect().top - viewport.getBoundingClientRect().top,
@@ -236,9 +188,9 @@ test("E2E-002: a queued message opens its sender, offers only Steer and Remove, 
   appPage,
   runtime,
 }) => {
-  const scene = await prepare(appPage, runtime);
-  const receiverId = await createSession(scene, receiverAgent, receiverTitle);
-  const receiver = await openSession(scene, receiverAgent, receiverId);
+  const scene = await prepareSessionMessageScene(appPage, runtime);
+  const receiverId = await createNamedSession(scene, receiverAgent, receiverTitle);
+  const receiver = await openNamedSession(scene, receiverAgent, receiverId);
   await sendFromComposer(scene, receiver, "hold on a long review");
   await expect(receiver.window.getByText("Reviewing the whole module.")).toBeVisible();
 
@@ -275,29 +227,43 @@ test("E2E-002: a queued message opens its sender, offers only Steer and Remove, 
     .toBe(0);
 });
 
-test("E2E-003: the sender sees Sent to, Waiting for reply, then the Reply from card and Replied", async ({
+test("E2E-003: the sender sees its waiting question and then the reply in the messages drawer", async ({
   appPage,
   runtime,
 }) => {
-  const scene = await prepare(appPage, runtime);
-  const receiverId = await createSession(scene, receiverAgent, receiverTitle);
+  const scene = await prepareSessionMessageScene(appPage, runtime);
+  const receiverId = await createNamedSession(scene, receiverAgent, receiverTitle);
   const senderId = await createSender(scene, receiverId);
-  const sender = await openSession(scene, senderAgent, senderId);
+  const sender = await openNamedSession(scene, senderAgent, senderId);
   await sendFromComposer(scene, sender, "ask the reviewer and wait");
 
-  const sent = sender.window.getByTestId("session-sent-card");
-  await expect(sent).toHaveAccessibleName(`Sent to ${receiverTitle}, waiting for reply`);
-  await expect(sent).toContainText("Waiting for reply");
+  const firstMark = sender.window.getByTestId("agent-message-mark").first();
+  await expect(firstMark).toBeVisible();
+  await expect(sender.window.getByTestId("session-sent-card")).toHaveCount(0);
+  await firstMark.getByTestId("agent-message-count").click();
 
-  const reply = sender.window.getByRole("article", {
-    name: `Reply from ${receiverTitle}, completed`,
-  });
-  await expect(reply).toBeVisible({ timeout: 30_000 });
-  await expect(reply).toContainText(
+  const drawer = messagesDrawer(sender.window);
+  await expect(drawer).toBeVisible();
+  const sent = drawerBubbleByBody(
+    drawer,
+    "out",
+    "Is the retry budget per request or per job? Your answer comes back to me."
+  );
+  await expect(sent).toHaveCount(1);
+  await expect(sent).toBeVisible();
+  await expect(sent).toContainText(`${receiverTitle} has not answered yet`);
+
+  const reply = drawerBubbleByBody(
+    drawer,
+    "in",
     "Per job. The retry budget caps attempts across a job's requests."
   );
-  await expect(sent).toHaveAccessibleName(`Sent to ${receiverTitle}, replied`);
-  await expect(sent).toContainText("Replied");
+  await expect(reply).toHaveCount(1, { timeout: 30_000 });
+  await expect(reply).toBeVisible();
+  await expect(reply).toContainText(receiverTitle);
+  await expect(sent).toHaveCount(1);
+  await expect(sent).not.toContainText(`${receiverTitle} has not answered yet`);
+  await expect(sender.window.getByTestId("session-reply-card")).toHaveCount(0);
   // The reply wake started a turn on the sender with the answer.
   await expect(sender.window.getByText("The reviewer answered: per job.")).toBeVisible();
 });
@@ -307,12 +273,16 @@ test("a receiver links the interim and final answers to the sender live and afte
   browserArtifacts,
   runtime,
 }) => {
-  const scene = await prepare(appPage, runtime);
-  const receiverId = await createSession(scene, reporterAgent, receiverTitle);
-  const receiver = await openSession(scene, reporterAgent, receiverId);
+  const scene = await prepareSessionMessageScene(appPage, runtime);
+  const receiverId = await createNamedSession(scene, reporterAgent, receiverTitle);
+  const receiver = await openNamedSession(scene, reporterAgent, receiverId);
   const senderId = await createSender(scene, receiverId);
   await promptSession(scene, senderId, "ask for the retry results");
 
+  // Rule R4 + US-001.EC-5: another agent started this session, so the opening message stays a card
+  // with no mark, and the receiver's own interim and final answers keep their Sent to markers.
+  await expect(receiver.window.getByTestId("session-message-card")).toHaveCount(1);
+  await expect(receiver.window.getByTestId("agent-message-mark")).toHaveCount(0);
   const answers = receiver.window.getByTestId("assistant-message");
   const interim = answers.filter({ hasText: "The retry tests are still running." });
   const final = answers.filter({ hasText: "All 12 retry tests passed." });
@@ -331,6 +301,8 @@ test("a receiver links the interim and final answers to the sender live and afte
   await appPage.evaluate(() => window.localStorage.setItem("compozy.theme", "light"));
 
   await appPage.reload();
+  await expect(receiver.window.getByTestId("session-message-card")).toHaveCount(1);
+  await expect(receiver.window.getByTestId("agent-message-mark")).toHaveCount(0);
   await expect(marker(interim)).toContainText("Interim reply");
   await expect(receiver.window.getByTestId("session-sent-replies")).toHaveCount(2);
   expect(await marker(interim).evaluate(markerFits)).toBe(true);
@@ -348,28 +320,30 @@ interface HeaderGeometry {
   titleRight: number;
   trailingLeft: number;
   trailingRight: number;
-  cardRight: number;
+  bubbleRight: number;
 }
 
-/** Where a card's linked title ends relative to the header items after it and the card edge. */
-async function headerGeometry(card: Locator): Promise<HeaderGeometry> {
-  return card.evaluate(element => {
-    const link = element.querySelector<HTMLElement>('[data-testid="session-message-party-link"]');
+/** Where a bubble's linked title ends relative to the header items after it and the bubble edge. */
+async function headerGeometry(bubble: Locator): Promise<HeaderGeometry> {
+  return bubble.evaluate(element => {
+    const header =
+      element.querySelector<HTMLElement>('[data-testid="agent-message-header"]') ?? element;
+    const link = header.querySelector<HTMLElement>('[data-testid="session-message-party-link"]');
     const text = link?.querySelector<HTMLElement>("span") ?? link;
-    if (!link || !text) throw new Error("card has no linked party title");
+    if (!link || !text) throw new Error("bubble has no linked party title");
     const trailing = [
-      ...element.querySelectorAll<HTMLElement>(
+      ...header.querySelectorAll<HTMLElement>(
         '[data-testid="session-message-chip"], [data-testid="session-sent-reply-state"], [data-testid="session-reply-outcome"], [data-testid="session-message-time"]'
       ),
     ].map(item => item.getBoundingClientRect());
-    if (trailing.length === 0) throw new Error("card has no trailing header items");
+    if (trailing.length === 0) throw new Error("bubble has no trailing header items");
     return {
       title: link.getAttribute("title"),
       ellipsized: text.scrollWidth > text.clientWidth,
       titleRight: link.getBoundingClientRect().right,
       trailingLeft: Math.min(...trailing.map(rect => rect.left)),
       trailingRight: Math.max(...trailing.map(rect => rect.right)),
-      cardRight: element.getBoundingClientRect().right,
+      bubbleRight: element.getBoundingClientRect().right,
     };
   });
 }
@@ -386,14 +360,17 @@ function withSenderComputer(value: unknown, senderId: string, computer: object):
 
 // One daemon cannot sign as another computer, so the test delivers a real message and adds the
 // public computer fields to the transcript read. The daemon side is IT-owned in `internal`.
-test("E2E-005: a message from another computer shows its sender", async ({
+test("E2E-005: a message from another computer shows its sender in the messages drawer", async ({
   appPage,
   browserArtifacts,
   runtime,
 }) => {
-  const scene = await prepare(appPage, runtime);
-  const receiverId = await createSession(scene, receiverAgent, receiverTitle);
-  const receiver = await openSession(scene, receiverAgent, receiverId);
+  const scene = await prepareSessionMessageScene(appPage, runtime);
+  const receiverId = await createNamedSession(scene, receiverAgent, receiverTitle);
+  const receiver = await openNamedSession(scene, receiverAgent, receiverId);
+  await sendFromComposer(scene, receiver, "hello reviewer");
+  await expect(receiver.window.getByText("Ready to review.")).toBeVisible();
+
   const senderId = await createSender(scene, receiverId);
   await promptSession(scene, senderId, "send the reviewer a question");
   await expect(
@@ -411,51 +388,72 @@ test("E2E-005: a message from another computer shows its sender", async ({
   );
 
   await appPage.reload();
-  const message = receiver.window.getByRole("article", {
-    name: `Message from ${senderTitle} on Mac Studio`,
-  });
+  await expect(receiver.window.getByTestId("session-message-card")).toHaveCount(0);
+  await receiver.window.getByTestId("agent-message-count").click();
+  const drawer = messagesDrawer(receiver.window);
+  await expect(drawer).toBeVisible();
+  const message = drawer.getByTestId("agent-message-bubble").first();
   await expect(message).toBeVisible();
   await expect(message.getByTestId("session-message-party-computer")).toHaveText("Mac Studio");
   // This app has no such computer, so the sender keeps its title and has no link.
   await expect(message.getByRole("button", { name: senderTitle })).toHaveCount(0);
-  await expect(message.getByTestId("session-message-no-reply")).toHaveCount(0);
+  await expect(message).not.toContainText("You can't reply to it from here.");
   await browserArtifacts.captureScreenshot("session-message-remote-sender", appPage);
 
   computer = { computer_name: "Office laptop" };
   await appPage.reload();
-  const device = receiver.window.getByRole("article", {
-    name: `Message from ${senderTitle} on Office laptop`,
-  });
-  await expect(device.getByTestId("session-message-no-reply")).toHaveText(
+  await receiver.window.getByTestId("agent-message-count").click();
+  await expect(drawer).toBeVisible();
+  const device = drawer.getByTestId("agent-message-bubble").first();
+  await expect(device).toContainText(
     `${senderTitle} on Office laptop. You can't reply to it from here.`
   );
 });
 
-test("E2E-004: a long session title ellipsizes on the Sent to and Reply from cards without covering the reply state or time (#1097)", async ({
+test("E2E-004: a long session title ellipsizes in the messages drawer without covering the time (#1097)", async ({
   appPage,
   runtime,
 }) => {
   const longTitle = "Preparar BnUI para migração do AdvOS (tema AdvOS + base-ui 1.8 + ícones)";
-  const scene = await prepare(appPage, runtime);
-  const receiverId = await createSession(scene, receiverAgent, longTitle);
+  const scene = await prepareSessionMessageScene(appPage, runtime);
+  const receiverId = await createNamedSession(scene, receiverAgent, longTitle);
   const senderId = await createSender(scene, receiverId);
-  const sender = await openSession(scene, senderAgent, senderId);
+  const sender = await openNamedSession(scene, senderAgent, senderId);
   await sendFromComposer(scene, sender, "ask the reviewer and wait");
 
-  const sent = sender.window.getByTestId("session-sent-card");
-  const reply = sender.window.getByRole("article", { name: `Reply from ${longTitle}, completed` });
-  await expect(reply).toBeVisible({ timeout: 30_000 });
-  await expect(sent).toHaveAccessibleName(`Sent to ${longTitle}, replied`);
+  await expect(sender.window.getByText("The reviewer answered: per job.")).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(sender.window.getByTestId("session-sent-card")).toHaveCount(0);
+  await expect(sender.window.getByTestId("session-reply-card")).toHaveCount(0);
+
+  await sender.window.getByTestId("agent-message-count").first().click();
+  const drawer = messagesDrawer(sender.window);
+  await expect(drawer).toBeVisible();
+  const sent = drawerBubbleByBody(
+    drawer,
+    "out",
+    "Is the retry budget per request or per job? Your answer comes back to me."
+  );
+  const reply = drawerBubbleByBody(
+    drawer,
+    "in",
+    "Per job. The retry budget caps attempts across a job's requests."
+  );
+  await expect(sent).toHaveCount(1);
+  await expect(sent).toBeVisible();
+  await expect(reply).toHaveCount(1);
+  await expect(reply).toBeVisible();
 
   // Invariant: the title shrinks first and clips with an ellipsis inside its column; the
-  // header items after it stay whole, to its right, and inside the card.
-  for (const card of [sent, reply]) {
-    await expect(card.getByRole("button", { name: longTitle })).toBeVisible();
-    const geometry = await headerGeometry(card);
+  // header items after it stay whole, to its right, and inside the bubble.
+  for (const bubble of [sent, reply]) {
+    await expect(bubble.getByRole("button", { name: longTitle })).toBeVisible();
+    const geometry = await headerGeometry(bubble);
     expect(geometry.title).toBe(longTitle);
     expect(geometry.ellipsized).toBe(true);
     expect(geometry.titleRight).toBeLessThanOrEqual(geometry.trailingLeft);
-    expect(geometry.trailingRight).toBeLessThanOrEqual(geometry.cardRight);
+    expect(geometry.trailingRight).toBeLessThanOrEqual(geometry.bubbleRight);
   }
 });
 
@@ -534,7 +532,7 @@ test.describe("composer mentions", () => {
     await mkdir(path.join(workspaceDir, "internal", "acp"), { recursive: true });
     await writeFile(path.join(workspaceDir, promptPath), "package acp\n", "utf8");
     await writeFile(path.join(workspaceDir, "README.md"), "# Mentions\n", "utf8");
-    return prepare(appPage, runtime);
+    return prepareSessionMessageScene(appPage, runtime);
   }
 
   test("CM-E2E-001: picking a file from the @ picker sends its token and the transcript keeps the chip", async ({
@@ -542,8 +540,8 @@ test.describe("composer mentions", () => {
     runtime,
   }) => {
     const scene = await prepareMentions(appPage, runtime);
-    const sessionId = await createSession(scene, mentionAgent, "Review the prompt builder");
-    const { window } = await openSession(scene, mentionAgent, sessionId);
+    const sessionId = await createNamedSession(scene, mentionAgent, "Review the prompt builder");
+    const { window } = await openNamedSession(scene, mentionAgent, sessionId);
     const ui = sessionWindowSelectors(window, appPage);
 
     await ui.composerTextarea.click();
@@ -589,9 +587,9 @@ test.describe("composer mentions", () => {
     runtime,
   }) => {
     const scene = await prepareMentions(appPage, runtime);
-    const referencedId = await createSession(scene, mentionAgent, "Fix login bug");
-    const sessionId = await createSession(scene, mentionAgent, "Pick up the login fix");
-    const { window } = await openSession(scene, mentionAgent, sessionId);
+    const referencedId = await createNamedSession(scene, mentionAgent, "Fix login bug");
+    const sessionId = await createNamedSession(scene, mentionAgent, "Pick up the login fix");
+    const { window } = await openNamedSession(scene, mentionAgent, sessionId);
     const ui = sessionWindowSelectors(window, appPage);
 
     await ui.composerTextarea.click();
@@ -635,8 +633,8 @@ test.describe("composer mentions", () => {
     runtime,
   }) => {
     const scene = await prepareMentions(appPage, runtime);
-    const sessionId = await createSession(scene, mentionAgent, "Typed mention");
-    const { window } = await openSession(scene, mentionAgent, sessionId);
+    const sessionId = await createNamedSession(scene, mentionAgent, "Typed mention");
+    const { window } = await openNamedSession(scene, mentionAgent, sessionId);
     const ui = sessionWindowSelectors(window, appPage);
 
     // The trailing space ends the token, so the picker is closed when Enter sends.

@@ -31,6 +31,7 @@ The authority directory must contain these exact versioned names:
 - `CompozyOS-<version>-mac-x64.zip`
 - `CompozyOS-<version>-linux-x64.AppImage`
 - `CompozyOS-<version>-linux-x64.deb`
+- `CompozyOS-<version>-linux-x64.pacman`
 
 When the release includes Windows, add these files:
 

@@ -39,15 +39,17 @@ export OPENROUTER_API_KEY="..."
 
 Download the package whose name matches your machine from the CompozyOS GitHub release:
 
-| System  | Architecture  | Package                                                                         |
-| ------- | ------------- | ------------------------------------------------------------------------------- |
-| macOS   | Apple silicon | `CompozyOS-<version>-mac-arm64.dmg`                                             |
-| macOS   | Intel         | `CompozyOS-<version>-mac-x64.dmg`                                               |
-| Linux   | x64           | `CompozyOS-<version>-linux-x64.deb` or `CompozyOS-<version>-linux-x64.AppImage` |
-| Windows | x64           | `CompozyOS-<version>-win-x64.exe`                                               |
+| System  | Architecture  | Package                                                                                                                              |
+| ------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| macOS   | Apple silicon | `CompozyOS-<version>-mac-arm64.dmg`                                                                                                  |
+| macOS   | Intel         | `CompozyOS-<version>-mac-x64.dmg`                                                                                                    |
+| Linux   | x64           | `CompozyOS-<version>-linux-x64.deb`, `CompozyOS-<version>-linux-x64.pacman` (Arch Linux) or `CompozyOS-<version>-linux-x64.AppImage` |
+| Windows | x64           | `CompozyOS-<version>-win-x64.exe`                                                                                                    |
 
 On macOS, open the matching notarized `.dmg`, then drag CompozyOS to Applications. On Linux,
-verify the package against the release `checksums.txt` before installing or running it.
+verify the package against the release `checksums.txt` before installing or running it. On Arch
+Linux and its derivatives, install the desktop package with
+`sudo pacman -U ./CompozyOS-<version>-linux-x64.pacman`.
 
 The Windows desktop installer starts with v0.8.0. Get it from [Downloads](/download) and follow
 the [Windows installation steps](/docs/getting-started/desktop-app#install-on-windows).
@@ -145,12 +147,18 @@ npm install -g @compozy/cli
 
 ### Option 4: Linux packages
 
-Tagged releases publish archive checksums, `checksums.txt.sigstore.json`, SBOMs, and Linux `.deb`
-and `.rpm` packages. Download the package for your architecture from the GitHub release, verify it
-against `checksums.txt`, then install it with your distribution package manager.
+Tagged releases publish archive checksums, `checksums.txt.sigstore.json`, SBOMs, and Linux `.deb`,
+`.rpm` and Arch Linux `.pkg.tar.zst` packages. Download the package for your architecture from the
+GitHub release, verify it against `checksums.txt`, then install it with your distribution package
+manager. On Arch Linux, for example:
 
-CompozyOS has no package repository, so `apt upgrade` and `dnf upgrade` do not find new releases. To
-update, run `compozy update`. It shows the command that installs the package of the new release.
+```bash
+sudo pacman -U ./compozy-<version>-1-x86_64.pkg.tar.zst
+```
+
+CompozyOS has no package repository, so `apt upgrade`, `dnf upgrade` and `pacman -Syu` do not find
+new releases. To update, run `compozy update`. It shows the command that installs the package of the
+new release.
 
 ### Option 5: Windows archive
 
@@ -235,7 +243,7 @@ bounded repair. Pass `--workspace <id|name|path>` only to override the inferred 
 latest stable release in place, without a reinstall. Use `compozy update --check` for a status-only
 check. Managed installs defer to their package manager and return the command to run instead of
 mutating files directly: `brew upgrade compozy/compozy/compozy`, `npm install -g @compozy/cli`, the
-command for the new `.deb` or `.rpm` file, or the hosted installer (<CurrentReleaseTag />). Windows
+command for the new `.deb`, `.rpm` or `.pkg.tar.zst` file, or the hosted installer (<CurrentReleaseTag />). Windows
 direct-binary installs remain manual in this first cut.
 
 A slow connection does not stop an update. The download continues while data arrives, for up to

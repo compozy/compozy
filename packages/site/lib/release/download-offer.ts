@@ -132,7 +132,7 @@ export interface DownloadGroup {
 
 const DESKTOP_GROUPS: ReadonlyArray<readonly [string, readonly DesktopTargetId[]]> = [
   ["macOS", ["mac-arm64", "mac-x64"]],
-  ["Linux", ["linux-appimage", "linux-deb"]],
+  ["Linux", ["linux-appimage", "linux-deb", "linux-pacman"]],
   ["Windows", ["windows-x64"]],
 ];
 

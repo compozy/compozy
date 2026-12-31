@@ -14,6 +14,7 @@ import {
   QuestionnaireSteps,
 } from "@/systems/session/components/session-questionnaire-parts";
 import { QuestionnaireQuestion } from "@/systems/session/components/session-questionnaire-question";
+import { QuestionnaireTalkButton } from "@/systems/session/components/session-questionnaire-talk-button";
 
 export interface SessionQuestionnaireDockViewProps {
   model: SessionQuestionnaireModel;
@@ -61,6 +62,7 @@ function CollapsedDock({ model, countLabel }: SessionQuestionnaireDockViewProps)
       {countLabel ? (
         <Dock.Count data-testid="clarification-dock-count">{countLabel}</Dock.Count>
       ) : null}
+      <QuestionnaireTalkButton requestId={model.questionnaire.requestId} />
       {model.closed ? (
         <QuestionnaireDismiss model={model} />
       ) : (
@@ -94,7 +96,7 @@ function QuestionnaireDockHeader({ model, countLabel }: SessionQuestionnaireDock
   const { index, total } = model;
   return (
     <div className="shrink-0 px-2 pt-2 @xs:px-4 @xs:pt-3">
-      <Dock.Head className="flex-wrap gap-x-1 gap-y-0 @xs:flex-nowrap @xs:gap-2">
+      <Dock.Head className="flex-wrap gap-x-1 gap-y-1 @xs:gap-x-2">
         <QuestionnaireRequestStatus model={model} />
         {total > 1 ? (
           <Dock.Count
@@ -107,46 +109,48 @@ function QuestionnaireDockHeader({ model, countLabel }: SessionQuestionnaireDock
         {countLabel ? (
           <Dock.Count data-testid="clarification-dock-count">{countLabel}</Dock.Count>
         ) : null}
-        {model.deadlineHint ? (
-          <Dock.Deadline
-            className="ms-auto hidden text-meta text-subtle @md:inline"
-            data-testid="clarification-dock-deadline"
-          >
-            {m.composer_times_out({}, { locale })} {model.deadlineHint}
-          </Dock.Deadline>
-        ) : null}
-        {model.canOpenPanel ? (
+        <div className="ms-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1 @xs:gap-2">
+          {model.deadlineHint ? (
+            <Dock.Deadline
+              className="ml-0 hidden text-meta text-subtle @md:inline"
+              data-testid="clarification-dock-deadline"
+            >
+              {m.composer_times_out({}, { locale })} {model.deadlineHint}
+            </Dock.Deadline>
+          ) : null}
+          <QuestionnaireTalkButton requestId={model.questionnaire.requestId} />
+          {model.canOpenPanel ? (
+            <Button
+              aria-label={
+                total > 1
+                  ? m.composer_view_all_questions_in_side_panel({}, { locale })
+                  : m.composer_open_question_in_side_panel({}, { locale })
+              }
+              className="shrink-0"
+              data-testid="clarification-dock-open-panel"
+              onClick={model.openPanel}
+              size="sm"
+              variant="quiet"
+            >
+              <PanelRight aria-hidden="true" />
+              <span className="hidden @xs:inline">
+                {total > 1
+                  ? m.composer_view_all({}, { locale })
+                  : m.composer_open_in_panel({}, { locale })}
+              </span>
+            </Button>
+          ) : null}
           <Button
-            aria-label={
-              total > 1
-                ? m.composer_view_all_questions_in_side_panel({}, { locale })
-                : m.composer_open_question_in_side_panel({}, { locale })
-            }
-            className={cn("ms-auto shrink-0", model.deadlineHint && "@md:ms-0")}
-            data-testid="clarification-dock-open-panel"
-            onClick={model.openPanel}
-            size="sm"
+            aria-expanded
+            aria-label={m.composer_collapse_questions({}, { locale })}
+            data-testid="clarification-dock-toggle"
+            onClick={() => model.setCollapsed(true)}
+            size="icon-sm"
             variant="quiet"
           >
-            <PanelRight aria-hidden="true" />
-            <span className="hidden @xs:inline">
-              {total > 1
-                ? m.composer_view_all({}, { locale })
-                : m.composer_open_in_panel({}, { locale })}
-            </span>
+            <ChevronDown aria-hidden="true" />
           </Button>
-        ) : null}
-        <Button
-          aria-expanded
-          aria-label={m.composer_collapse_questions({}, { locale })}
-          className={cn(!model.canOpenPanel && "ms-auto", model.deadlineHint && "@md:ms-0")}
-          data-testid="clarification-dock-toggle"
-          onClick={() => model.setCollapsed(true)}
-          size="icon-sm"
-          variant="quiet"
-        >
-          <ChevronDown aria-hidden="true" />
-        </Button>
+        </div>
       </Dock.Head>
       <QuestionnaireSteps model={model} />
     </div>

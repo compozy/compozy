@@ -389,6 +389,7 @@
     "settings_forms_an_update_is_already_running": "Já há uma atualização em andamento.",
     "settings_forms_the_update_didnt_finish_so_compozyos_went_back": "A atualização não terminou. O CompozyOS voltou à versão {restored}.",
     "settings_forms_the_update_didnt_finish": "A atualização não terminou.",
+    "settings_forms_the_update_didnt_finish_install_manually": "A atualização não terminou. Instale a atualização manualmente:",
     "settings_forms_update_this_install_manually_with": "Atualize esta instalação manualmente com:",
     "settings_forms_enable_provider": "Não foi possível ativar o provedor “{name}”",
     "settings_forms_disable_provider": "Não foi possível desativar o provedor “{name}”",

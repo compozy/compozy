@@ -68,10 +68,12 @@ func (q SearchQuery) Normalize() (SearchQuery, error) {
 
 // SearchMatch identifies a matching materialized message by its stable start cursor.
 type SearchMatch struct {
-	Sequence int64  `json:"sequence"`
-	TurnID   string `json:"turn_id"`
-	Role     string `json:"role"`
-	Snippet  string `json:"snippet"`
+	// Origin gives Find the sender before the client loads the matching message.
+	Origin   *OutlineOrigin `json:"origin,omitempty"`
+	Sequence int64          `json:"sequence"`
+	TurnID   string         `json:"turn_id"`
+	Role     string         `json:"role"`
+	Snippet  string         `json:"snippet"`
 	// PartIndex and Field identify the first matching field in the projected message.
 	// They are additive navigation hints; older readers can continue using the entry cursor.
 	PartIndex *int   `json:"part_index,omitzero"`

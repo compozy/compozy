@@ -23182,6 +23182,7 @@ export interface components {
     };
     SearchMatch: {
       field?: string;
+      origin?: components["schemas"]["OutlineOrigin"] | null;
       part_index?: number | null;
       role: string;
       segments?: components["schemas"]["SearchSegment"][];
@@ -27041,6 +27042,7 @@ export interface components {
       last_error: string;
       latest_version: string;
       message: string;
+      package_type?: string;
       release_url: string;
       running: boolean;
       /** @enum {string} */
@@ -27159,6 +27161,7 @@ export interface components {
         | "apt"
         | "dnf"
         | "rpm"
+        | "pacman"
         | "scoop"
         | "go-install"
         | "desktop-app"

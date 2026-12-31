@@ -741,7 +741,7 @@ func TestSettingsRoutesAndSchemas(t *testing.T) {
 		)
 		assertEnumValues(t, propertySchema(t, runtimeSchema, "install_method"),
 			"apt", "desktop-app", "direct-binary", "dnf", "go-install",
-			"homebrew", "npm", "rpm", "scoop", "unknown",
+			"homebrew", "npm", "pacman", "rpm", "scoop", "unknown",
 		)
 		operationSchema := propertySchema(t, updateStatusSchema, "operation")
 		assertRequired(
@@ -1189,4 +1189,31 @@ func removeRetiredWindowManagerSettings(t *testing.T, baseline map[string]any) {
 		properties := config["properties"].(map[string]any)
 		removeRetiredWindowManagerProperties(config, properties)
 	}
+}
+
+// addPacmanInstallMethod declares the approved additive install method of #2684: an update status reports
+// a pacman-owned runtime as pacman, after rpm.
+func addPacmanInstallMethod(value any) int {
+	count := 0
+	switch node := value.(type) {
+	case []any:
+		for _, child := range node {
+			count += addPacmanInstallMethod(child)
+		}
+	case map[string]any:
+		values, _ := node["enum"].([]any)
+		pacman := any(string(contract.SettingsUpdateInstallPacman))
+		if index := slices.Index(values, any(string(contract.SettingsUpdateInstallRPM))); index >= 0 &&
+			slices.Contains(
+				values,
+				any(string(contract.SettingsUpdateInstallDNF)),
+			) && !slices.Contains(values, pacman) {
+			node["enum"] = slices.Insert(slices.Clone(values), index+1, pacman)
+			count++
+		}
+		for _, child := range node {
+			count += addPacmanInstallMethod(child)
+		}
+	}
+	return count
 }

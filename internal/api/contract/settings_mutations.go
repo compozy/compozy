@@ -376,6 +376,7 @@ type SettingsUpdateAppPayload struct {
 	AttemptID      string                   `json:"attempt_id"`
 	LastError      string                   `json:"last_error"`
 	Message        string                   `json:"message"`
+	PackageType    string                   `json:"package_type,omitempty"`
 }
 
 type SettingsUpdateResponse struct {

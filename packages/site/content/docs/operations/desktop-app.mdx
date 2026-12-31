@@ -98,6 +98,17 @@ If app apply fails and no operation remains active, use **Retry update** in the 
 or run `compozy update` again. A stalled transfer is canceled and recorded as failed; a native
 staging failure leaves the app open. The retry rechecks the release and verifies its artifact.
 
+A Linux `.deb` or `.pacman` update installs the package through your system password prompt
+(`pkexec`) before it asks to restart, so the window and your edits stay open while the prompt is
+up. The prompt comes from your desktop's polkit agent; without one, the install fails instead of
+asking on a terminal. The prompt names the system shell as the program: as root, the app copies the
+package into a directory only root can write, checks it against the release's sha256, and installs
+that copy. Without `pkexec`, the app runs `sudo -n`, which works only with passwordless sudo. When the
+prompt is dismissed, no polkit agent answers, or `sudo` needs a password, the attempt is recorded as failed
+with the installer error, the app stays open on its current version, and Settings shows the manual
+install command for your package type. The failure counts as a failed install attempt, and the
+app does not retry it by itself.
+
 The app reads its update feed from `raw.githubusercontent.com`. When a network blocks that host,
 the app downloads the release the daemon selected directly from the GitHub release and verifies it
 against the sha256 from the release's signed `checksums.txt`. A failed download records its network

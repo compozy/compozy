@@ -67,7 +67,7 @@ asset_by_name() {
 
 published_asset_name() {
   case "$1" in
-    *.deb | *.deb.sbom.json | *.rpm | *.rpm.sbom.json) printf '%s\n' "${1//\~/.}" ;;
+    *.deb | *.deb.sbom.json | *.rpm | *.rpm.sbom.json | *.pkg.tar.zst | *.pkg.tar.zst.sbom.json) printf '%s\n' "${1//\~/.}" ;;
     *) printf '%s\n' "$1" ;;
   esac
 }

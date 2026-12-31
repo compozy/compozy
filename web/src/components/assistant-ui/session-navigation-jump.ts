@@ -3,7 +3,9 @@ import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_chat";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 
-import { isSequenceLoaded } from "@/systems/session/lib/session-navigation";
+import type { SessionWindowDrawerStore } from "@/systems/session/contexts/session-window-drawer-store";
+import type { AgentMessageIndex } from "@/systems/session/lib/agent-message-types";
+import { findShortcutSeed, isSequenceLoaded } from "@/systems/session/lib/session-navigation";
 import {
   findMatchSource,
   landingMessageId,
@@ -13,8 +15,13 @@ import type { SessionTranscriptData } from "@/systems/session/lib/session-transc
 import type { SessionTranscriptSearchMatch } from "@/systems/session/types";
 
 import type { SessionNavigationReveal } from "./hooks/session-navigation-target-context";
+import { locateMarkAnchor } from "./hooks/thread-scroll-landing";
 import type { SessionNavigationHostOptions } from "./hooks/use-session-navigation-host";
 import { locateFindTarget } from "./session-find-ranges";
+import {
+  clearDrawerFindNeedles,
+  findHiddenAgentMessage,
+} from "./session-navigation-agent-messages";
 
 /*
  * One jump of the navigation host, from a start sequence to a row under the reader's eyes: load
@@ -28,12 +35,41 @@ export const NAVIGATION_CONTENT_OFFSET_PX = 48;
 /** Bound on pages one jump may pull before giving up on an unreachable cursor. */
 const NAVIGATION_LOAD_OLDER_MAX_PAGES = 500;
 const EMPTY_RELEASED: ReadonlySet<string> = new Set();
+const OS_WINDOW_SELECTOR = '[data-slot="os-window-surface"]';
+const COMPOSER_INPUT_SELECTOR = '[data-testid="composer-input"]';
+const COMPOSER_EDITABLE_SELECTOR = `${COMPOSER_INPUT_SELECTOR} [contenteditable="true"]`;
+const THREAD_ROOT_SELECTOR = "[data-thread-root]";
+
+/** ⌘F belongs to the focused session window; outside the OS shell the viewport is the only one. */
+export function findShortcutScoped(viewport: HTMLElement): boolean {
+  const frame = viewport.closest(OS_WINDOW_SELECTOR);
+  return frame === null || frame.hasAttribute("data-focused");
+}
+
+export function seedFromSelection(viewport: HTMLElement): string {
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed) return "";
+  const root = viewport.closest(THREAD_ROOT_SELECTOR) ?? viewport;
+  const anchor = selection.anchorNode;
+  if (!anchor || !root.contains(anchor)) return "";
+  return findShortcutSeed(selection.toString());
+}
+
+export function focusThreadComposer(viewport: HTMLElement | null): void {
+  const root = viewport?.closest(THREAD_ROOT_SELECTOR);
+  const editable =
+    root?.querySelector<HTMLElement>(COMPOSER_EDITABLE_SELECTOR) ??
+    root?.querySelector<HTMLElement>(COMPOSER_INPUT_SELECTOR);
+  editable?.focus();
+}
 
 function nextFrame(): Promise<void> {
   return new Promise(resolve => requestAnimationFrame(() => resolve()));
 }
 
 export interface NavigationLiveState {
+  agentMessages: AgentMessageIndex | null;
+  drawerStore: SessionWindowDrawerStore | null;
   matches: readonly SessionTranscriptSearchMatch[];
   /** The texts that Find marks; a jump lands on the first of them in the matched part. */
   needles: readonly string[];
@@ -57,6 +93,7 @@ interface TrailJump {
 interface NavigationLanding {
   isCurrent: () => boolean;
   loadDetails: (sequence: number, partIndex: number, callId: string) => Promise<void>;
+  onAgentMessageLanded?: (itemKey: string | null) => void;
   readIndex: () => SessionSequenceIndex;
   latest: RefObject<NavigationLiveState>;
   setJumpActive: Dispatch<SetStateAction<boolean>>;
@@ -105,6 +142,7 @@ export async function landNavigationSequence(
   {
     readIndex,
     latest,
+    onAgentMessageLanded,
     setJumpActive,
     setReveal,
     setReleased,
@@ -118,8 +156,17 @@ export async function landNavigationSequence(
     const entry = current.bySequence.get(sequence);
     const match = latest.current.matches.find(candidate => candidate.sequence === sequence);
     const source = match ? findMatchSource(match, entry) : null;
+    const landing = landingMessageId(current, sequence);
+    if (landing === null)
+      throw new Error(
+        m.web_chat_that_part_of_the_history_is_not_loaded({}, { locale: getLocale() })
+      );
+    const initialAgentTarget =
+      entry && latest.current.agentMessages && latest.current.drawerStore
+        ? findHiddenAgentMessage(latest.current.agentMessages, entry, source)
+        : null;
     let partIndex: number | null = null;
-    if (entry) {
+    if (entry && !initialAgentTarget) {
       partIndex = source?.partIndex ?? null;
       setReveal(previous => ({
         field: source?.field ?? null,
@@ -132,23 +179,45 @@ export async function landNavigationSequence(
       }));
       setReleased(EMPTY_RELEASED);
     }
-    const landing = landingMessageId(current, sequence);
-    if (landing === null)
-      throw new Error(
-        m.web_chat_that_part_of_the_history_is_not_loaded({}, { locale: getLocale() })
-      );
     // A virtual row may not exist yet. Start the same query as the card before
     // the landing so that its first measured frame contains the matched field.
-    if (source?.toolCallId && source.opensBody) {
+    if (!initialAgentTarget && source?.toolCallId && source.opensBody) {
       await loadDetails(sequence, source.partIndex, source.toolCallId);
       if (!isCurrent()) return;
     }
-    // Rows for a page that just landed, and the disclosures the reveal opens,
-    // commit on the next frames; the landing loop keeps waiting for them too.
+    // Rows for a page that just landed, the updated agent-message index, and the
+    // disclosures the reveal opens commit on the next frames; the landing loop
+    // keeps waiting for them too.
     await nextFrame();
     await nextFrame();
     if (!isCurrent()) return;
-    const { needles } = latest.current;
+    const { agentMessages, drawerStore, needles } = latest.current;
+    const agentTarget =
+      initialAgentTarget ??
+      (entry && agentMessages && drawerStore
+        ? findHiddenAgentMessage(agentMessages, entry, source)
+        : null);
+    if (agentTarget && drawerStore) {
+      if (!initialAgentTarget) setReveal(null);
+      onAgentMessageLanded?.(agentTarget.item.key);
+      drawerStore.trigger.messagesShown({
+        itemKey: agentTarget.item.key,
+        ring: true,
+        ...(needles.length > 0 ? { needles } : {}),
+      });
+      // Bring the lit mark into view when its anchor row can scroll, locating the exact mark
+      // inside a tall host message without stealing focus or failing if unmeasured.
+      if (agentTarget.anchorMessageId) {
+        await latest.current.scrollToMessage(
+          agentTarget.anchorMessageId,
+          NAVIGATION_LANDING_OFFSET_PX,
+          row => locateMarkAnchor(row, agentTarget.mark.anchor)
+        );
+      }
+      return;
+    }
+    onAgentMessageLanded?.(null);
+    clearDrawerFindNeedles(drawerStore);
     const landed = await latest.current.scrollToMessage(
       landing,
       partIndex === null ? NAVIGATION_LANDING_OFFSET_PX : NAVIGATION_CONTENT_OFFSET_PX,

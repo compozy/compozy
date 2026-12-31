@@ -11,7 +11,13 @@ import {
 } from "electron-updater";
 
 import type { AppOperationState } from "./operation-contract";
-import { isRecordedVersion, recordedUpdateAsset } from "./electron-installer-policy";
+import {
+  isRecordedVersion,
+  PackageInstallError,
+  recordedUpdateAsset,
+} from "./electron-installer-policy";
+import { readPackageType } from "../state/app-state";
+import { installLinuxPackage, isLinuxPackage, type LinuxPackageType } from "./package-install";
 import { recordedReleaseFeed } from "./recorded-release-provider";
 
 export interface DownloadedAppUpdate {
@@ -26,6 +32,11 @@ export interface AppUpdateInstaller {
     signal: AbortSignal
   ): Promise<DownloadedAppUpdate>;
   prepareInstall(signal: AbortSignal): Promise<void>;
+  /**
+   * Runs a Linux package install before the restart is confirmed, so a refused password prompt
+   * leaves the window and its edits open. Other installers install while quitting.
+   */
+  installPackage?(signal: AbortSignal): Promise<void>;
   quitAndInstall(signal: AbortSignal): Promise<void>;
 }
 
@@ -40,6 +51,12 @@ interface ElectronUpdateInstallerOptions {
   readonly prepareForRestart: (signal: AbortSignal) => Promise<void>;
   /** Reports a channel feed failure that the recorded release download replaced. */
   readonly onFeedFallback?: (error: Error) => void;
+  /**
+   * How the app was installed; deb and pacman install through a privileged package command.
+   * Read from electron-builder's `package-type` resource when omitted.
+   */
+  readonly packageType?: string | undefined;
+  readonly runPackageInstall?: typeof installLinuxPackage;
 }
 
 export class ElectronUpdateInstaller implements AppUpdateInstaller {
@@ -47,7 +64,17 @@ export class ElectronUpdateInstaller implements AppUpdateInstaller {
   readonly #nativeUpdater: NativeUpdater | null;
   readonly #prepareForRestart: (signal: AbortSignal) => Promise<void>;
   readonly #onFeedFallback: (error: Error) => void;
+  readonly #packageType: Promise<LinuxPackageType | null>;
+  readonly #runPackageInstall: typeof installLinuxPackage;
   #prepared = false;
+  #artifactPath: string | null = null;
+  /** The recorded sha256 the elevated install checks again on its root-owned copy. */
+  #artifactDigest = "";
+  #packageInstalled = false;
+  #installingPackage = false;
+  /** The release the current download belongs to, and the one a package install completed. */
+  #release: string | null = null;
+  #installedRelease: string | null = null;
 
   constructor(options: ElectronUpdateInstallerOptions) {
     this.#updater = options.updater ?? autoUpdater;
@@ -59,6 +86,15 @@ export class ElectronUpdateInstaller implements AppUpdateInstaller {
         : options.nativeUpdater;
     this.#prepareForRestart = options.prepareForRestart;
     this.#onFeedFallback = options.onFeedFallback ?? (() => {});
+    const packageType =
+      "packageType" in options
+        ? Promise.resolve(options.packageType)
+        : readPackageType(process.resourcesPath);
+    this.#packageType = packageType.then(
+      type => (isLinuxPackage(type) ? type : null),
+      () => null
+    );
+    this.#runPackageInstall = options.runPackageInstall ?? installLinuxPackage;
     this.#updater.autoDownload = false;
     this.#updater.autoInstallOnAppQuit = false;
     this.#updater.disableDifferentialDownload = app.runningUnderARM64Translation;
@@ -71,6 +107,10 @@ export class ElectronUpdateInstaller implements AppUpdateInstaller {
   ): Promise<DownloadedAppUpdate> {
     signal.throwIfAborted();
     this.#prepared = false;
+    this.#artifactPath = null;
+    this.#packageInstalled = false;
+    this.#release = [operation.to_version, operation.asset, operation.digest].join("\n");
+    this.#artifactDigest = operation.digest;
     const { checked, feedError } = await this.#checkRecordedRelease(operation, signal);
     if (!checked?.isUpdateAvailable) {
       throw new Error("The update feed does not match the recorded app release.");
@@ -118,12 +158,13 @@ export class ElectronUpdateInstaller implements AppUpdateInstaller {
     if (!artifactPath) {
       throw new Error("The downloaded update does not match the recorded app asset.");
     }
+    this.#artifactPath = artifactPath;
     return { artifactPath, version: checked.updateInfo.version };
   }
 
   /**
-   * Reads the channel feed, or the recorded release when the feed is unreachable or names
-   * another version.
+   * Reads the channel feed, or the recorded release when the feed is unreachable, names another
+   * version, or does not list the recorded asset.
    *
    * The channel manifest is served from raw.githubusercontent.com, a host the daemon never
    * contacts and that some networks block. It is also published minutes after the GitHub
@@ -141,12 +182,17 @@ export class ElectronUpdateInstaller implements AppUpdateInstaller {
       const checked = await this.#checkChannelFeed();
       signal.throwIfAborted();
       const feedVersion = checked?.updateInfo.version;
-      if (feedVersion === undefined || isRecordedVersion(feedVersion, operation)) {
+      if (feedVersion !== undefined && !isRecordedVersion(feedVersion, operation)) {
+        feedError = new Error(
+          `The update feed names version ${feedVersion}, not the recorded ${operation.to_version}.`
+        );
+      } else if (checked && !listsRecordedAsset(checked.updateInfo, operation)) {
+        // The Linux channel manifest lists only the AppImage; deb and pacman installs read the
+        // recorded release, which carries their package.
+        feedError = new Error(`The update feed does not list ${operation.asset.trim()}.`);
+      } else {
         return { checked, feedError: null };
       }
-      feedError = new Error(
-        `The update feed names version ${feedVersion}, not the recorded ${operation.to_version}.`
-      );
     } catch (error) {
       signal.throwIfAborted();
       feedError = asError(error);
@@ -194,6 +240,7 @@ export class ElectronUpdateInstaller implements AppUpdateInstaller {
   async prepareInstall(signal: AbortSignal): Promise<void> {
     signal.throwIfAborted();
     this.#prepared = false;
+    this.#packageInstalled = false;
     const nativeUpdater = this.#nativeUpdater;
     if (nativeUpdater) {
       // With autoInstallOnAppQuit disabled, electron-updater only prepares its ZIP proxy.
@@ -231,13 +278,63 @@ export class ElectronUpdateInstaller implements AppUpdateInstaller {
     this.#prepared = true;
   }
 
+  /**
+   * Installs a deb or pacman update through the system password prompt while the shell, its
+   * window and its edits are still intact. A refusal throws {@link PackageInstallError} and
+   * leaves the app as it was; only a zero exit of the package command marks it installed.
+   */
+  async installPackage(signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted();
+    const packageType = await this.#packageType;
+    if (!packageType) return;
+    if (!this.#prepared || !this.#artifactPath) {
+      throw new Error("The app installer is not ready to restart.");
+    }
+    if (this.#installingPackage) throw new Error("The app package is already installing.");
+    if (this.#release !== null && this.#release === this.#installedRelease) {
+      // A deferred restart already installed this release; retrying only restarts the app.
+      this.#packageInstalled = true;
+      return;
+    }
+    this.#installingPackage = true;
+    // Any attempt may change the installed files, so only a completed install can be reused.
+    this.#installedRelease = null;
+    try {
+      // The command's real exit is the outcome, even after the deadline signaled it.
+      await this.#runPackageInstall(packageType, this.#artifactPath, this.#artifactDigest, signal);
+    } catch (error) {
+      throw new PackageInstallError(error);
+    } finally {
+      this.#installingPackage = false;
+    }
+    this.#packageInstalled = true;
+    this.#installedRelease = this.#release;
+  }
+
   async quitAndInstall(signal: AbortSignal): Promise<void> {
     signal.throwIfAborted();
     if (!this.#prepared) throw new Error("The app installer is not ready to restart.");
+    const packageType = await this.#packageType;
+    if (packageType && !this.#packageInstalled) {
+      throw new Error("The app package is not installed.");
+    }
     await this.#prepareForRestart(signal);
     signal.throwIfAborted();
+    if (packageType) {
+      // The package already replaced the app on disk; the relaunch starts the new version.
+      app.relaunch();
+      app.quit();
+      return;
+    }
     this.#updater.quitAndInstall(process.platform === "win32", true);
   }
+}
+
+function listsRecordedAsset(
+  updateInfo: { readonly files: readonly { readonly url: string }[] },
+  operation: AppOperationState
+): boolean {
+  return updateInfo.files.some(file => basename(file.url) === operation.asset.trim());
 }
 
 /** Keeps both causes; the release failure stays last because it ended the update. */

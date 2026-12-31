@@ -16,6 +16,7 @@ import {
   QuestionnaireSteps,
 } from "@/systems/session/components/session-questionnaire-parts";
 import { QuestionnaireQuestion } from "@/systems/session/components/session-questionnaire-question";
+import { QuestionnaireTalkButton } from "@/systems/session/components/session-questionnaire-talk-button";
 
 export interface SessionQuestionnairePanelViewProps {
   model: SessionQuestionnaireModel;
@@ -51,6 +52,7 @@ export function SessionQuestionnairePanelView({ model }: SessionQuestionnairePan
         <div className="flex items-center gap-4 px-4 py-2.5">
           <QuestionnaireRequestStatus model={model} />
           <QuestionnaireSteps model={model} />
+          <QuestionnaireTalkButton className="ms-auto" requestId={model.questionnaire.requestId} />
         </div>
       }
       icon="list-checks"

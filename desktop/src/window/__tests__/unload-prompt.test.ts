@@ -7,6 +7,7 @@ import {
   unloadPrompt,
   updateRestart,
 } from "../unload-prompt";
+import { PackageInstallError } from "../../update/electron-installer-policy";
 
 // Invariant: a page that blocks its unload asks natively, and only Leave lets the close or reload go on.
 describe("blocked unload prompt", () => {
@@ -80,6 +81,22 @@ describe("operator quit", () => {
     expect(release).toHaveBeenCalledOnce();
     expect(restart.releaseAfterError()).toBe(true);
     expect(restart.ownsQuit()).toBe(false);
+  });
+
+  it("Should keep the app open after a refused package install, even when unjournaled", async () => {
+    const restart = updateRestart(
+      () => ({ requestClose: async () => true }),
+      async () => {},
+      vi.fn()
+    );
+    const refusal = new PackageInstallError(new Error("Command pkexec dpkg exited with code 126"));
+    for (const error of [refusal, new AggregateError([refusal, new Error("fenced")])]) {
+      expect(await restart.confirmRestart()).toBe(true);
+      expect(restart.releaseAfterError(error)).toBe(false);
+      expect(restart.ownsQuit()).toBe(false);
+    }
+    expect(await restart.confirmRestart()).toBe(true);
+    expect(restart.releaseAfterError(new Error("restart failed"))).toBe(true);
   });
 
   it("Should keep the app open on Stay and ask again on the next Quit", async () => {

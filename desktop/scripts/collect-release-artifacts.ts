@@ -28,7 +28,11 @@ const packages =
     ? [`CompozyOS-${version}-mac-${arch}.dmg`, `CompozyOS-${version}-mac-${arch}.zip`]
     : platform === "win"
       ? [`CompozyOS-${version}-win-x64.exe`, `CompozyOS-${version}-win-x64.exe.blockmap`]
-      : [`CompozyOS-${version}-linux-x64.AppImage`, `CompozyOS-${version}-linux-x64.deb`];
+      : [
+          `CompozyOS-${version}-linux-x64.AppImage`,
+          `CompozyOS-${version}-linux-x64.deb`,
+          `CompozyOS-${version}-linux-x64.pacman`,
+        ];
 const files = await readdir(source);
 const manifestCandidates = files.filter(file => /^latest.*\.ya?ml$/u.test(file));
 if (manifestCandidates.length !== 1) {

@@ -204,7 +204,9 @@ func TestPromptOriginAdmissionIdentity(t *testing.T) {
 			t.Fatal(err)
 		}
 		bound, err := bindPromptAdmissionRequest(req, replayed)
-		if err != nil || bound.meta.Origin == nil || *bound.meta.Origin != *origin {
+		wantBound := *origin
+		wantBound.DeliveryMessageID = "msg-origin"
+		if err != nil || bound.meta.Origin == nil || *bound.meta.Origin != wantBound {
 			t.Fatal(bound.meta.Origin, err)
 		}
 		queued, err := h.manager.newQueuedInputPromptRequest(

@@ -10,7 +10,8 @@ export type ReplyRecipient = Pick<
   | "sender_workspace_id"
   | "sender_title"
   | "interim"
->;
+> &
+  Partial<Pick<components["schemas"]["SessionReplySent"], "message_id" | "watch_id" | "turn_id">>;
 
 export function replyRecipientKey(recipient: ReplyRecipient): string {
   return JSON.stringify([
@@ -26,16 +27,26 @@ const recipientSchema = z.object({
   sender_workspace_id: z.string(),
   sender_title: z.string(),
   interim: z.boolean(),
+  message_id: z.string().optional(),
+  watch_id: z.string().optional(),
+  turn_id: z.string().optional(),
 });
+
+/** Every recorded sent reply on an assistant message, keeping each watch and message link. */
+export function sentReplies(value: unknown): ReplyRecipient[] {
+  if (!Array.isArray(value)) return [];
+  const entries: ReplyRecipient[] = [];
+  for (const row of value) {
+    const parsed = recipientSchema.safeParse(row);
+    if (parsed.success) entries.push(parsed.data);
+  }
+  return entries;
+}
 
 // A batched turn can answer several watches from one session. Only one retains the follow-up.
 export function sentReplyRecipients(value: unknown): ReplyRecipient[] {
-  if (!Array.isArray(value)) return [];
   const recipients = new Map<string, ReplyRecipient>();
-  for (const row of value) {
-    const parsed = recipientSchema.safeParse(row);
-    if (!parsed.success) continue;
-    const recipient = parsed.data;
+  for (const recipient of sentReplies(value)) {
     const key = replyRecipientKey(recipient);
     if (!recipients.has(key) || recipient.interim) {
       recipients.set(key, recipient);

@@ -1,7 +1,10 @@
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useSelector } from "@xstate/store-react";
+import { use, useEffect } from "react";
 
+import { AgentMessagesDrawerContext } from "../contexts/agent-messages-context-value";
+import { sessionWindowDrawerLogic } from "../contexts/session-window-drawer-store";
 import { sessionKeys } from "../lib/query-keys";
 import type { SessionTranscriptData } from "../lib/session-transcript-query";
 import {
@@ -12,6 +15,7 @@ import {
 
 /** Minimum spacing between reading-position samples (scroll is noisy; pages are coarse). */
 const PAGE_WINDOW_SAMPLE_MS = 750;
+const emptyDrawerStore = sessionWindowDrawerLogic.createStore();
 
 export interface UseTranscriptPageWindowOptions {
   workspaceId: string;
@@ -49,6 +53,13 @@ export function useTranscriptPageWindow({
 }: UseTranscriptPageWindowOptions): void {
   const computerId = useCurrentComputerId();
   const queryClient = useQueryClient();
+  const drawerStore = use(AgentMessagesDrawerContext);
+  const messagesDrawerOpen = useSelector(
+    drawerStore ?? emptyDrawerStore,
+    snapshot => snapshot.context.messages.target !== null
+  );
+  // R15: while the agent messages drawer is open, loaded pages stay pinned until it closes.
+  const releasePaused = paused || messagesDrawerOpen;
 
   useEffect(() => {
     const element = viewport.current;
@@ -57,7 +68,7 @@ export function useTranscriptPageWindow({
     let lastSampleAt = 0;
 
     const sample = () => {
-      if (paused) return;
+      if (releasePaused) return;
       const data = queryClient.getQueryData<SessionTranscriptData>(queryKey);
       if (!data || data.pages.length <= keepPages) return;
       const visiblePageIndex = transcriptPageIndexOf(data, readVisibleMessageId());
@@ -86,9 +97,9 @@ export function useTranscriptPageWindow({
     enabled,
     keepPages,
     onBeforeRelease,
-    paused,
     queryClient,
     readVisibleMessageId,
+    releasePaused,
     sessionId,
     viewport,
     workspaceId,

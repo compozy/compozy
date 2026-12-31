@@ -3146,6 +3146,9 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		if addCredentialSchemas(t, baseline) == 0 {
 			t.Fatal("approved credential count: no historical session schemas found")
 		}
+		if addPacmanInstallMethod(baseline) == 0 {
+			t.Fatal("approved pacman install method: no historical install_method enums found")
+		}
 		compareDocumentSchemas(t, baseline["paths"], current["paths"], "#/paths", oldComponents, newComponents)
 		for name, oldSchema := range oldComponents {
 			compareSchemaContract(
@@ -4031,7 +4034,7 @@ func applyApprovedAdditiveSchemaChanges(t *testing.T, baseline map[string]any) {
 	clearQueue["parameters"] = append(clearQueue["parameters"].([]any), map[string]any{
 		"in": "query", "name": "expected_queued_ids", "schema": map[string]any{"type": "string"},
 	})
-	addOutlineOriginSchema(t, baseline)
+	addNavigationOriginSchema(t, baseline)
 	if addComponentPromptOriginSchema(baseline) == 0 {
 		t.Fatal("approved component origin variant: no historical prompt origin schemas found")
 	}
@@ -4223,6 +4226,22 @@ func applyApprovedAdditiveSchemaChanges(t *testing.T, baseline map[string]any) {
 		t.Fatal("approved update schema addition: checked_at already exists in the historical baseline")
 	}
 	properties["checked_at"] = map[string]any{"type": "string", "format": "date-time", "nullable": true}
+	// #2686: the app track reports the desktop's optional Linux package type; additive only.
+	appProperties := baseline
+	for _, key := range []string{
+		"paths", "/api/settings/update", "get", "responses", "200", "content", "application/json",
+		"schema", "properties", "app", "properties",
+	} {
+		next, ok := appProperties[key].(map[string]any)
+		if !ok {
+			t.Fatalf("approved app package type addition: missing object %q", key)
+		}
+		appProperties = next
+	}
+	if _, exists := appProperties["package_type"]; exists {
+		t.Fatal("approved app package type addition: package_type already exists in the historical baseline")
+	}
+	appProperties["package_type"] = map[string]any{"type": "string"}
 
 	// #788: optional additive field; no required/type/removal change.
 	paths := baseline["paths"].(map[string]any)

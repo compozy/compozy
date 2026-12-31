@@ -610,6 +610,43 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 		assertSessionInputSchemas(t, descriptors)
 	})
 
+	t.Run("Should tell agents when to omit in_reply_to AM-22", func(t *testing.T) {
+		t.Parallel()
+		d := descriptors[toolspkg.ToolIDSessionPrompt]
+		input := decodeRawNativeObjectSchema(t, "prompt input", d.InputSchema)
+		var reply struct {
+			Description string `json:"description"`
+		}
+		if err := json.Unmarshal(input.Properties["in_reply_to"], &reply); err != nil {
+			t.Fatal(err)
+		}
+		const instruction = "If the header has no message ID, omit in_reply_to."
+		for _, description := range []string{d.Description, reply.Description} {
+			if !strings.Contains(description, instruction) {
+				t.Errorf("missing %q in %q", instruction, description)
+			}
+		}
+	})
+
+	t.Run("Should allow a display origin without reply routing in search matches", func(t *testing.T) {
+		t.Parallel()
+		search := descriptors[toolspkg.ToolIDSessionSearch]
+		const match = `{"matches":[{"sequence":1,"turn_id":"turn","role":"user","snippet":"hello"`
+		const end = `}],"truncated":false}`
+		assertNativeOutputSchemaAccepts(t, search, match+end)
+		assertNativeOutputSchemaAccepts(
+			t,
+			search,
+			match+`,"origin":{"kind":"session","session_id":"peer","title_at_send":"Child"}`+end,
+		)
+		assertNativeOutputSchemaRejects(
+			t,
+			search,
+			match+`,"origin":{"kind":"session","in_reply_to":"old"}`+end,
+			validationErrorKindIsAdditionalProperties,
+		)
+	})
+
 	t.Run("Should validate the serialized origins in input and event results", func(t *testing.T) {
 		t.Parallel()
 		assertPromptOriginOutputSchemas(t, descriptors)

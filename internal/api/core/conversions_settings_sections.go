@@ -316,6 +316,7 @@ func SettingsUpdateResponseFromStatus(status compozyupdate.MultiState) contract.
 			AttemptID:      strings.TrimSpace(status.App.AttemptID),
 			LastError:      strings.TrimSpace(status.App.LastError),
 			Message:        strings.TrimSpace(status.App.Message),
+			PackageType:    string(status.App.PackageType),
 		}
 	}
 	return response

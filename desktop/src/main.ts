@@ -131,6 +131,7 @@ async function cleanup(): Promise<void> {
   if (cleanupPromise) return await cleanupPromise;
   cleanupPromise = (async () => {
     bootstrapAbort.abort();
+    const consumerQuit = updateConsumer?.quit(); // No package step starts after this point.
     stopProcessMonitor?.();
     const steps = new ShutdownSteps(logger);
     try {
@@ -140,7 +141,7 @@ async function cleanup(): Promise<void> {
       await steps.run("window state", async () => await product?.flushState());
       await steps.run("product bridge", () => productBridge?.unregister());
       await steps.run("operation watcher", () => operationWatcher?.stop());
-      await steps.run("update consumer", () => updateConsumer?.stop());
+      await steps.run("update consumer", async () => await consumerQuit);
       await steps.run("runtime monitor", () => runtimeMonitor?.stop());
       await steps.run("control server", async () => {
         if (controlServer) await controlServer.close();
@@ -437,7 +438,7 @@ async function start(): Promise<void> {
       }),
       onError: error => {
         logger.error("consume app update operation", error);
-        if (restart.releaseAfterError() || cleanupPromise) void quitCleanly();
+        if (restart.releaseAfterError(error) || cleanupPromise) void quitCleanly();
       },
     });
     operationWatcher = new OperationWatcher({

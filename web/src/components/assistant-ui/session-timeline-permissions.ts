@@ -25,6 +25,10 @@ export interface PermissionPartition {
   audits: ReadonlyMap<string | undefined, readonly SessionTimelineDataPart[]>;
   /** Flow parts that directly follow a removed permission: prose on either side stays apart. */
   boundaries: ReadonlySet<SessionTimelinePart>;
+  /** Flow parts that directly follow a removed operator-approved permission (keeps mark boundaries). */
+  operatorBoundaries: ReadonlySet<SessionTimelinePart>;
+  /** True when a removed operator-approved permission sat after the last remaining flow part. */
+  trailingOperatorBoundary: boolean;
 }
 
 export function isCompozyPermissionData(value: unknown): value is CompozyPermissionData {
@@ -84,7 +88,9 @@ export function partitionAllowedPermissions(
   const approvals = new Map<SessionTimelineToolPart, SessionTimelineDataPart[]>();
   const audits = new Map<string | undefined, SessionTimelineDataPart[]>();
   const boundaries = new Set<SessionTimelinePart>();
+  const operatorBoundaries = new Set<SessionTimelinePart>();
   let removed = false;
+  let removedOperator = false;
   for (const part of parts) {
     if (part.kind === "data") {
       const data = allowedPermission(part);
@@ -96,6 +102,7 @@ export function partitionAllowedPermissions(
           held.push(part);
           approvals.set(tool, held);
           removed = true;
+          if (!isAutomaticApproval(part)) removedOperator = true;
           continue;
         }
         if (isAutomaticApproval(part)) {
@@ -108,10 +115,19 @@ export function partitionAllowedPermissions(
       }
     }
     if (removed) boundaries.add(part);
+    if (removedOperator) operatorBoundaries.add(part);
     removed = false;
+    removedOperator = false;
     flow.push(part);
   }
-  return { flow, approvals, audits, boundaries };
+  return {
+    flow,
+    approvals,
+    audits,
+    boundaries,
+    operatorBoundaries,
+    trailingOperatorBoundary: removedOperator,
+  };
 }
 
 export function isAutomaticApproval(part: SessionTimelineDataPart) {
@@ -178,4 +194,92 @@ export function attachApprovals(rows: SessionRow[], partition: PermissionPartiti
     }
   }
   return result;
+}
+
+function rowContainsAnyPart(row: SessionRow, targets: ReadonlySet<SessionTimelinePart>): boolean {
+  switch (row.kind) {
+    case "work":
+    case "live-tool":
+      return row.entries.some(entry => targets.has(entry));
+    case "text":
+    case "data":
+    case "reasoning":
+    case "subagents":
+      return row.parts.some(part => targets.has(part));
+    case "session-message":
+    case "component":
+      return targets.has(row.part);
+    case "working":
+    case "turn-fold":
+    case "changed-files":
+      return false;
+  }
+}
+
+export interface EffectiveOperatorBoundaries {
+  parts: ReadonlySet<SessionTimelinePart>;
+  trailing: boolean;
+}
+
+const NO_EFFECTIVE_OPERATOR_BOUNDARIES: EffectiveOperatorBoundaries = {
+  parts: new Set(),
+  trailing: false,
+};
+
+/**
+ * Propagates removed operator-approved permission boundaries across parts removed by later
+ * partitions (such as moved components) and invisible progress ticks onto the surviving flow.
+ */
+export function effectiveOperatorPermissionBoundaries(
+  partition: PermissionPartition,
+  survivingFlow: readonly SessionTimelinePart[],
+  isInvisible: (part: SessionTimelinePart) => boolean
+): EffectiveOperatorBoundaries {
+  if (partition.operatorBoundaries.size === 0 && !partition.trailingOperatorBoundary) {
+    return NO_EFFECTIVE_OPERATOR_BOUNDARIES;
+  }
+  const surviving = new Set(survivingFlow);
+  const parts = new Set<SessionTimelinePart>();
+  let pending = false;
+  for (const part of partition.flow) {
+    if (partition.operatorBoundaries.has(part)) pending = true;
+    if (!pending || !surviving.has(part) || isInvisible(part)) continue;
+    parts.add(part);
+    pending = false;
+  }
+  return {
+    parts,
+    trailing: partition.trailingOperatorBoundary || pending,
+  };
+}
+
+export interface OperatorPermissionBoundaryPositions {
+  beforeRowIds: ReadonlySet<string>;
+  trailing: boolean;
+}
+
+const NO_OPERATOR_BOUNDARIES: OperatorPermissionBoundaryPositions = {
+  beforeRowIds: new Set(),
+  trailing: false,
+};
+
+/**
+ * Maps propagated operator-approved permission boundaries onto the derived row IDs that contain
+ * those boundary parts so mark boundaries stay at the permission's original position.
+ */
+export function operatorPermissionBoundaryPositions(
+  rows: readonly SessionRow[],
+  effective: EffectiveOperatorBoundaries
+): OperatorPermissionBoundaryPositions {
+  if (effective.parts.size === 0 && !effective.trailing) {
+    return NO_OPERATOR_BOUNDARIES;
+  }
+  const beforeRowIds = new Set<string>();
+  for (const row of rows) {
+    if (rowContainsAnyPart(row, effective.parts)) beforeRowIds.add(row.id);
+  }
+  return {
+    beforeRowIds,
+    trailing: effective.trailing,
+  };
 }
