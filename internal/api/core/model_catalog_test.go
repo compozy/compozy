@@ -760,8 +760,8 @@ func (s modelCatalogWorkspaceAccessStub) Authorize(
 	return s.authorize(ctx, req)
 }
 
-func (s modelCatalogSessionManagerStub) Status(context.Context, string) (*session.Info, error) {
-	if s.info == nil {
+func (s modelCatalogSessionManagerStub) Status(_ context.Context, id string) (*session.Info, error) {
+	if s.info == nil || (id != "" && s.info.ID != "" && id != s.info.ID) {
 		return nil, session.ErrSessionNotFound
 	}
 	return s.info, nil
@@ -1023,16 +1023,29 @@ func TestProviderUsageAccountNamesMasking(t *testing.T) {
 	}
 
 	service := &providerUsageStubService{envelope: env}
-	handler := &BaseHandlers{ProviderUsage: service}
+	handler := &BaseHandlers{
+		ProviderUsage: service,
+		Profiles:      providerUsageMaskingProfileStub{},
+		Sessions: modelCatalogSessionManagerStub{info: &session.Info{
+			ID:          "sess-1",
+			AgentName:   "coder",
+			ProfileID:   store.DefaultProfileID,
+			WorkspaceID: "ws-1",
+			State:       session.StateActive,
+		}},
+	}
 	engine := gin.New()
 	engine.GET("/api/provider-usage", handler.ListProviderUsage)
 
 	for _, tc := range []struct {
-		name      string
-		query     string
-		setup     func(*http.Request) *http.Request
-		wantCode  int
-		wantLabel string
+		name         string
+		query        string
+		setup        func(*http.Request) *http.Request
+		wantCode     int
+		wantLabel    string
+		wantErrCode  string
+		wantDiagCode string
+		wantErrSub   string
 	}{
 		{name: "default masked", query: "", wantCode: http.StatusOK, wantLabel: "pe***@***.test"},
 		{name: "explicit masked", query: "?account_names=masked", wantCode: http.StatusOK, wantLabel: "pe***@***.test"},
@@ -1041,9 +1054,36 @@ func TestProviderUsageAccountNamesMasking(t *testing.T) {
 			name: "agent full downgraded to masked", query: "?account_names=full",
 			setup: func(r *http.Request) *http.Request {
 				r.Header.Set(agentidentity.HeaderSessionID, "sess-1")
+				r.Header.Set(agentidentity.HeaderAgent, "coder")
 				return r
 			},
 			wantCode: http.StatusOK, wantLabel: "pe***@***.test",
+		},
+		{
+			name: "agent missing name rejected", query: "?account_names=full",
+			setup: func(r *http.Request) *http.Request {
+				r.Header.Set(agentidentity.HeaderSessionID, "sess-1")
+				return r
+			},
+			wantCode: http.StatusUnauthorized, wantDiagCode: contract.CodeIdentityRequired,
+		},
+		{
+			name: "unknown agent session rejected", query: "?account_names=full",
+			setup: func(r *http.Request) *http.Request {
+				r.Header.Set(agentidentity.HeaderSessionID, "sess-unknown")
+				r.Header.Set(agentidentity.HeaderAgent, "coder")
+				return r
+			},
+			wantCode: http.StatusUnauthorized, wantDiagCode: contract.CodeIdentityStale,
+		},
+		{
+			name: "mismatched agent name rejected", query: "?account_names=full",
+			setup: func(r *http.Request) *http.Request {
+				r.Header.Set(agentidentity.HeaderSessionID, "sess-1")
+				r.Header.Set(agentidentity.HeaderAgent, "other")
+				return r
+			},
+			wantCode: http.StatusUnauthorized, wantDiagCode: contract.CodeIdentityMismatch,
 		},
 		{
 			name: "shell session full downgraded to masked", query: "?account_names=full",
@@ -1069,7 +1109,13 @@ func TestProviderUsageAccountNamesMasking(t *testing.T) {
 			},
 			wantCode: http.StatusOK, wantLabel: "pe***@***.test",
 		},
-		{name: "invalid account_names rejected", query: "?account_names=invalid", wantCode: http.StatusBadRequest},
+		{
+			name:        "invalid account_names rejected",
+			query:       "?account_names=invalid",
+			wantCode:    http.StatusBadRequest,
+			wantErrCode: string(providerusage.ErrorCodeInvalidRequest),
+			wantErrSub:  "account_names must be masked or full",
+		},
 	} {
 		t.Run("Should enforce "+tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -1092,13 +1138,28 @@ func TestProviderUsageAccountNamesMasking(t *testing.T) {
 				if err := json.Unmarshal(rec.Body.Bytes(), &errPayload); err != nil {
 					t.Fatalf("decode error payload: %v (body_bytes=%d)", err, rec.Body.Len())
 				}
-				if errPayload.Code != string(providerusage.ErrorCodeInvalidRequest) {
-					t.Fatalf("error code = %q, want %q", errPayload.Code, providerusage.ErrorCodeInvalidRequest)
+				if tc.wantErrCode != "" && errPayload.Code != tc.wantErrCode {
+					t.Fatalf("error code = %q, want %q", errPayload.Code, tc.wantErrCode)
 				}
-				if !strings.Contains(errPayload.Error, "account_names must be masked or full") {
-					t.Fatalf("error message missing account_names validation detail (len=%d)", len(errPayload.Error))
+				if tc.wantDiagCode != "" &&
+					(errPayload.Diagnostic == nil || errPayload.Diagnostic.Code != tc.wantDiagCode) {
+					gotDiag := ""
+					if errPayload.Diagnostic != nil {
+						gotDiag = errPayload.Diagnostic.Code
+					}
+					t.Fatalf("diagnostic code = %q, want %q", gotDiag, tc.wantDiagCode)
+				}
+				if tc.wantErrSub != "" && !strings.Contains(errPayload.Error, tc.wantErrSub) {
+					t.Fatalf("error message missing expected validation detail (len=%d)", len(errPayload.Error))
+				}
+				bodyText := rec.Body.String()
+				if strings.Contains(bodyText, "pedro@example.test") || strings.Contains(bodyText, "pe***@***.test") {
+					t.Fatalf("error response unexpectedly leaked account label (body_bytes=%d)", rec.Body.Len())
 				}
 				return
+			}
+			if tc.wantLabel != "pedro@example.test" && strings.Contains(rec.Body.String(), "pedro@example.test") {
+				t.Fatalf("masked response leaked full account label for %s (body_bytes=%d)", tc.name, rec.Body.Len())
 			}
 			var decoded contract.ProviderUsageEnvelope
 			if err := json.Unmarshal(rec.Body.Bytes(), &decoded); err != nil {
@@ -1128,6 +1189,31 @@ func TestProviderUsageAccountNamesMasking(t *testing.T) {
 			}
 		})
 	}
+}
+
+type providerUsageMaskingProfileStub struct {
+	ProfileService
+}
+
+func (providerUsageMaskingProfileStub) Resolve(
+	_ context.Context,
+	input profilepkg.ResolveInput,
+) (profilepkg.Resolution, error) {
+	if input.SessionProfileID == store.DefaultProfileID || input.Flag == profileDefaultName {
+		return profilepkg.Resolution{
+			Profile: profilepkg.Profile{
+				ID:    store.DefaultProfileID,
+				Name:  profileDefaultName,
+				State: profilepkg.StateActive,
+			},
+			Source: profilepkg.ResolutionSourceDefault,
+		}, nil
+	}
+	return profilepkg.Resolution{}, fmt.Errorf(
+		"unexpected profile resolve: flag=%q session=%q",
+		input.Flag,
+		input.SessionProfileID,
+	)
 }
 
 type providerUsageStubService struct {
