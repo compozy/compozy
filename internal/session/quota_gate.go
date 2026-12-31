@@ -159,6 +159,7 @@ type quotaGate struct {
 	permits            map[string]*quotaGatePermit
 	sessions           map[string]quotaGateKey
 	reopenFailures     map[string]int
+	operatorActions    map[string]int
 	firstOutputTimeout time.Duration
 	staggerSpacing     time.Duration
 	permitUnusedTTL    time.Duration

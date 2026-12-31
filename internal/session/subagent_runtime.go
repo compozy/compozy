@@ -45,7 +45,7 @@ func (r managerSubagentRuntime) Snapshot(ctx context.Context, id string) (subage
 		if err != nil {
 			return subagentSnapshot{}, err
 		}
-		snap.Queued = len(pending) - inputsKeptForPerson(pending)
+		snap.Queued = len(pending) - r.m.keptInputs(id, pending)
 		for i := range pending {
 			snap.Held = snap.Held || pending[i].Held
 			if pending[i].Mode == store.SessionInputQueueModeSteer {

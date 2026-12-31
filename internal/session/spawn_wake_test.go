@@ -1285,21 +1285,7 @@ func TestAlwaysOnChildSettleWake(t *testing.T) {
 			}
 			if outcome == "refused" {
 				// The last refusal kept the message for a person, and that message must not hide the failure.
-				now := h.manager.now()
-				turnID := events[len(events)-1].TurnID
-				if _, _, err := h.manager.inputQueueStore.(store.SessionInputQuotaWaitStore).EnqueueQuotaWaitInput(
-					t.Context(), store.SessionInputQueueInsert{
-						ID: "kept-at-limit", SessionID: child.ID, MessageID: store.QuotaWaitMessageID(turnID),
-						TurnID: "not-started", Text: "kept message", Mode: store.SessionInputQueueModeQueue,
-						QuotaWait: &store.SessionInputQuotaWait{
-							Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: turnID, Provider: "claude",
-							WaitStartedAt: now, RefusedAt: now, Attempt: quotaGateMaxRefusals,
-						},
-						Now: now,
-					},
-				); err != nil {
-					t.Fatal(err)
-				}
+				seedKeptQuotaInput(t, h, child.ID, events[len(events)-1].TurnID)
 			}
 			next := &recordingSpawnWakeNotifier{}
 			h.manager = newManagerWithHarness(t, h, WithSessionCatalog(db),
@@ -1332,6 +1318,49 @@ func TestAlwaysOnChildSettleWake(t *testing.T) {
 			}
 		})
 	}
+	// Invariant: a creator gets one wake for a turn that ended at the attempt limit, also after a restart.
+	// Owner: session lifecycle receipt selection; canonical child-settle suite.
+	t.Run("Should alarm once for a child at the attempt limit and not repeat it after a restart", func(t *testing.T) {
+		t.Parallel()
+		h, parent, notifier := newAlwaysOnWakeHarness(t)
+		db := h.manager.sessionCatalog
+		child := createAlwaysOnWakeChild(t, h, parent.ID)
+		recordReplyEvent(t, h, child, acp.AgentEvent{Type: acp.EventTypeUserMessage, TurnID: "limit-turn"})
+		recordReplyEvent(t, h, child, acp.AgentEvent{
+			Type: acp.EventTypeError, TurnID: "limit-turn", Error: "The account has no quota.",
+		})
+		seedKeptQuotaInput(t, h, child.ID, "limit-turn")
+		if !h.manager.setEndedEarly(t.Context(), child, "limit-turn") {
+			t.Fatal("the attempt limit was not marked")
+		}
+		for range 2 {
+			info := child.Info()
+			h.manager.dispatchSpawnWake(t.Context(), info, BadgeForInfo(info))
+		}
+		if _, wakes := notifier.calls(); len(wakes) != 1 || !wakes[0].EndedEarly {
+			t.Fatalf("live wakes = %+v, want one alarm", wakes)
+		}
+		for _, id := range []string{child.ID, parent.ID} {
+			if err := h.manager.StopWithCause(t.Context(), id, CauseShutdown, "restart"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := h.manager.Shutdown(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		next := &recordingSpawnWakeNotifier{}
+		h.manager = newManagerWithHarness(t, h, WithSessionCatalog(db),
+			WithSessionInputQueueStore(h.manager.inputQueueStore), WithSpawnWakeNotifier(next))
+		cleanupTestManager(t, h.manager)
+		if err := h.manager.ResumeInterruptedSessions(
+			t.Context(), *NewCheckpointResumeFilter(child.ID),
+		); err != nil {
+			t.Fatal(err)
+		}
+		if _, wakes := next.calls(); len(wakes) != 0 {
+			t.Fatalf("wakes after a restart = %+v, want none for the same turn", wakes)
+		}
+	})
 	for _, optOut := range []string{"ordinary creator", "explicit stop", "archive", "governed opt-out"} {
 		t.Run("Should respect "+optOut, func(t *testing.T) {
 			t.Parallel()
@@ -1592,6 +1621,25 @@ func TestAlwaysOnChildSettleWake(t *testing.T) {
 			t.Fatalf("unresumed child wakes=%+v, want one stopped wake", wakes)
 		}
 	})
+}
+
+// seedKeptQuotaInput stores the message that the last refusal of turnID kept for a person.
+func seedKeptQuotaInput(t *testing.T, h *harness, sessionID, turnID string) {
+	t.Helper()
+	now := h.manager.now()
+	if _, _, err := h.manager.inputQueueStore.(store.SessionInputQuotaWaitStore).EnqueueQuotaWaitInput(
+		t.Context(), store.SessionInputQueueInsert{
+			ID: "kept-at-limit", SessionID: sessionID, MessageID: store.QuotaWaitMessageID(turnID),
+			TurnID: "not-started", Text: "kept message", Mode: store.SessionInputQueueModeQueue,
+			QuotaWait: &store.SessionInputQuotaWait{
+				Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: turnID, Provider: "claude",
+				WaitStartedAt: now, RefusedAt: now, Attempt: quotaGateMaxRefusals,
+			},
+			Now: now,
+		},
+	); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func createAlwaysOnWakeChild(t *testing.T, h *harness, parentID string) *Session {

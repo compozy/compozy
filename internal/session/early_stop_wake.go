@@ -41,6 +41,9 @@ func (m *Manager) prepareEarlyStopAlarm(
 		return false
 	}
 	if m.spawnWakeCovered(creator, info, event.Badge) {
+		if err := m.coverAlarmedFailure(ctx, creator, info); err != nil {
+			m.logSpawnWakeSuppressed(ctx, creator, *event, "delivery_failed", err)
+		}
 		m.setEarlyStopAlarmPending(info, creator, false)
 		m.logSpawnWakeSuppressed(ctx, creator, *event, spawnWakeMonitorCovers, nil)
 		return false
@@ -55,6 +58,22 @@ func (m *Manager) prepareEarlyStopAlarm(
 	event.EndedEarly = true
 	event.FinalAnswer = sanitizeSpawnWakeAnswer(m.endedEarlyAnswer(ctx, info))
 	return true
+}
+
+// coverAlarmedFailure records that the creator knows the failed turn of an alarm, so that a daemon restart does
+// not report the same turn again. Only a turn that ended at the attempt limit has an alarm and a failed receipt.
+func (m *Manager) coverAlarmedFailure(ctx context.Context, creator string, info *Info) error {
+	automatic, err := m.automaticChildWake(ctx, info)
+	if err != nil || !automatic {
+		return err
+	}
+	receipt, found, err := m.childTurnReceipt(ctx, info.ID)
+	if err != nil || !found || !receipt.failed {
+		return err
+	}
+	return m.recordChildWakeCoverage(ctx, creator, SpawnWakeEvent{
+		Automatic: true, WakeEventID: automaticSettledWakeID(info.ID, receipt.eventID, SpawnWakeReasonFailed),
+	})
 }
 
 // Keep the original queue entry while the child's input can still be canceled.

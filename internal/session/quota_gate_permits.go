@@ -39,6 +39,34 @@ func (m *Manager) grantOperatorQuotaPermit(ctx context.Context, sessionID string
 	m.refreshQuotaWaitSessionByID(ctx, sessionID)
 }
 
+// beginOperatorQuotaAction covers the time between the stored message of a person and its permit. The queue
+// publishes the message first, and a reader must not see a session that has nothing to run.
+func (m *Manager) beginOperatorQuotaAction(sessionID string) func() {
+	g := &m.quotaGate
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.operatorActions == nil {
+		g.operatorActions = make(map[string]int)
+	}
+	g.operatorActions[sessionID]++
+	return func() {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		if g.operatorActions[sessionID]--; g.operatorActions[sessionID] <= 0 {
+			delete(g.operatorActions, sessionID)
+		}
+	}
+}
+
+// quotaGateContinuedByPerson reports whether a person continued the session. Its kept messages can then run.
+func (m *Manager) quotaGateContinuedByPerson(sessionID string) bool {
+	g := &m.quotaGate
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	permit := g.permits[sessionID]
+	return g.operatorActions[sessionID] > 0 || (permit != nil && permit.operatorForced)
+}
+
 func (m *Manager) snapshotQueuedEntryIDs(ctx context.Context, sessionID string) (map[string]struct{}, bool) {
 	if m == nil || m.inputQueue == nil || strings.TrimSpace(sessionID) == "" {
 		return nil, false

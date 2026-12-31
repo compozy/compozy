@@ -79,6 +79,16 @@ func inputsKeptForPerson(entries []store.SessionInputQueueEntry) int {
 	return kept
 }
 
+// keptInputs applies inputsKeptForPerson to a session that a person did not continue. The caller reads entries
+// first, because the permit of a person stays until the kept message starts.
+func (m *Manager) keptInputs(sessionID string, entries []store.SessionInputQueueEntry) int {
+	kept := inputsKeptForPerson(entries)
+	if kept > 0 && m.quotaGateContinuedByPerson(sessionID) {
+		return 0
+	}
+	return kept
+}
+
 // keptInputCount reads the whole queue only when the session has a wait at the attempt limit.
 func (m *Manager) keptInputCount(ctx context.Context, sessionID string) (int, error) {
 	if m.inputQueue == nil {
@@ -92,7 +102,7 @@ func (m *Manager) keptInputCount(ctx context.Context, sessionID string) (int, er
 		return 0, nil
 	}
 	entries, err := m.inputQueue.List(ctx, sessionID)
-	return inputsKeptForPerson(entries), err
+	return m.keptInputs(sessionID, entries), err
 }
 
 // quotaLimitFailedTurn reports whether turnID ended at the attempt limit without a result. A turn that completed

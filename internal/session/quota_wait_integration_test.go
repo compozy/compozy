@@ -2747,6 +2747,19 @@ func TestQuotaWaitSubagentLifecycleIntegration(t *testing.T) {
 			if err != nil || queue.PendingInputs != tc.kept || queue.RunnableInputs() != 0 {
 				t.Fatalf("InputQueueSummary() = (%+v, %v), want %d messages kept for a person", queue, err, tc.kept)
 			}
+			// The message of a person is visible before its permit, and both facts make the kept messages run.
+			endAction := f.h.manager.beginOperatorQuotaAction(f.childID)
+			during, err := f.h.manager.InputQueueSummary(ctx, f.childID)
+			endAction()
+			if err != nil || during.RunnableInputs() != tc.kept {
+				t.Fatalf("InputQueueSummary() during the action = (%+v, %v), want %d to run", during, err, tc.kept)
+			}
+			f.h.manager.grantOperatorQuotaPermit(ctx, f.childID)
+			permitted, err := f.h.manager.InputQueueSummary(ctx, f.childID)
+			f.h.manager.unregisterQuotaGateSession(f.childID)
+			if err != nil || permitted.RunnableInputs() != tc.kept {
+				t.Fatalf("InputQueueSummary() with a permit = (%+v, %v), want %d to run", permitted, err, tc.kept)
+			}
 
 			// A new daemon has only the stored facts, and each reader of the turn must agree.
 			if err := f.h.manager.StopWithCause(ctx, f.childID, CauseShutdown, "daemon shutdown"); err != nil {

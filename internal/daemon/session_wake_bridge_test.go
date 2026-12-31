@@ -776,8 +776,7 @@ func TestMonitorSessionTargets(t *testing.T) {
 					EndedEarlyTurnID: store.FailedTurnMark("turn-1")},
 				"sess-again": {ID: "sess-again", State: session.StateActive,
 					EndedEarlyTurnID: store.FailedTurnMark("turn-1")},
-				"sess-limit": {ID: "sess-limit", State: session.StateActive,
-					EndedEarlyTurnID: store.FailedTurnMark("turn-1")},
+				"sess-limit": {ID: "sess-limit", State: session.StateActive},
 			},
 			queues: map[string]int{"sess-next": 1, "sess-again": 1, "sess-limit": 2},
 			kept:   map[string]int{"sess-limit": 2},
@@ -814,7 +813,7 @@ func TestMonitorSessionTargets(t *testing.T) {
 			{SessionID: "sess-flaky", State: monitorpkg.TargetStateUnknown},
 			{SessionID: "sess-failed", State: monitorpkg.TargetStateFailed, TurnFailed: true},
 			{SessionID: "sess-again", State: string(session.BadgeRunning)},
-			{SessionID: "sess-limit", State: monitorpkg.TargetStateFailed, TurnFailed: true},
+			{SessionID: "sess-limit", State: monitorpkg.TargetStateIdle},
 		}
 		if !slices.Equal(got, want) {
 			t.Fatalf("ReadTargets() = %+v, want %+v", got, want)
