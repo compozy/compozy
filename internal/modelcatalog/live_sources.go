@@ -418,8 +418,9 @@ func (s *LiveProviderSource) ListModels(ctx context.Context, opts ListOptions) (
 		return nil, nil
 	}
 	now := defaultNow(opts.Now)
+	runtimeRouteID := s.currentRuntimeRouteID()
 	rows, err := s.discover(ctx, opts.ExecutionContext, now)
-	s.recordDiscovery(opts.ExecutionContext, now, rows, err)
+	s.recordDiscovery(opts.ExecutionContext, runtimeRouteID, now, rows, err)
 	return rows, err
 }
 

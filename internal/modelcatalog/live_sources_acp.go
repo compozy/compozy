@@ -134,6 +134,20 @@ func (s *LiveProviderSource) listACP(
 	return rows, nil
 }
 
+type durableProviderRoute interface {
+	DurableIdentity() string
+}
+
+func routeDurableIdentity(route acp.ProviderRoute) string {
+	if route == nil {
+		return ""
+	}
+	if durable, ok := route.(durableProviderRoute); ok {
+		return strings.TrimSpace(durable.DurableIdentity())
+	}
+	return strings.TrimSpace(route.Identity())
+}
+
 func (s *LiveProviderSource) resolveACPProviderRoute(
 	ctx context.Context,
 	provider compozyconfig.ProviderConfig,
@@ -149,7 +163,7 @@ func (s *LiveProviderSource) resolveACPProviderRoute(
 		}
 		route = resolved
 		if route != nil {
-			resolvedRouteID = strings.TrimSpace(route.Identity())
+			resolvedRouteID = routeDurableIdentity(route)
 			owners = maps.Clone(s.providerRouteSource.ModelOwners())
 		}
 	}

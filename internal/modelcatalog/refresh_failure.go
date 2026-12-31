@@ -117,6 +117,23 @@ func (s *LiveProviderSource) UsesProfileCredentialsForProfile(ctx context.Contex
 		len(provider.EffectiveCredentialSlots()) > 0
 }
 
+// UsesProviderProxyForProfile reports whether profileID's effective provider configuration
+// routes discovery through the provider proxy when one is active.
+func (s *LiveProviderSource) UsesProviderProxyForProfile(ctx context.Context, profileID string) bool {
+	if s == nil || s.providerRouteSource == nil {
+		return false
+	}
+	provider := s.providerSnapshot()
+	if strings.TrimSpace(profileID) != "" {
+		resolved, err := s.resolveProfileProvider(ctx, profileID, provider)
+		if err != nil {
+			return false
+		}
+		provider = resolved
+	}
+	return providerAllowsProxy(provider)
+}
+
 // UsesProfileProviderConfig reports whether profile config overlays can change discovery prerequisites.
 func (s *LiveProviderSource) UsesProfileProviderConfig() bool {
 	return s != nil && s.profileProviders != nil

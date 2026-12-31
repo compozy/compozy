@@ -83,7 +83,7 @@ func refreshFlightScopeKey(providerKey string, opts RefreshOptions) string {
 	}
 	slices.Sort(contextParts)
 	return fmt.Sprintf(
-		"%s\x00%s\x00%s\x00%s\x00%t\x00%s\x00%s\x00%s",
+		"%s\x00%s\x00%s\x00%s\x00%t\x00%s\x00%s\x00%s\x00%s",
 		providerKey,
 		strings.TrimSpace(opts.SourceID),
 		executionContextScopeKey(opts.ExecutionContext),
@@ -91,6 +91,7 @@ func refreshFlightScopeKey(providerKey string, opts RefreshOptions) string {
 		opts.Force,
 		opts.RetryFailedBefore.Format(time.RFC3339Nano),
 		opts.DiscardBefore.Format(time.RFC3339Nano),
+		strings.TrimSpace(opts.InMemoryRouteVersion),
 		strings.Join(contextParts, "\x1e"),
 	)
 }

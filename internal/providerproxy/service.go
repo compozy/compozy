@@ -233,13 +233,13 @@ func (s *Service) poll(ctx context.Context, cfg config.ProviderProxyConfig) (Sta
 				if ctx.Err() != nil {
 					return s.Status(), ctx.Err()
 				}
-				s.publishResult(cfg, cl, ServerInfo{}, modelErr, false)
+				s.publishResult(cfg, cl, ServerInfo{}, modelErr, false, false)
 				return s.Status(), modelErr
 			}
-			s.publishResult(cfg, cl, ServerInfo{Owners: owners}, err, true)
+			s.publishResult(cfg, cl, ServerInfo{Owners: owners}, err, true, false)
 			return s.Status(), err
 		}
-		s.publishResult(cfg, cl, ServerInfo{}, err, false)
+		s.publishResult(cfg, cl, ServerInfo{}, err, false, false)
 		return s.Status(), err
 	}
 	cl := s.newClient(cfg.BaseURL, k)
@@ -248,13 +248,18 @@ func (s *Service) poll(ctx context.Context, cfg config.ProviderProxyConfig) (Sta
 		return s.Status(), ctx.Err()
 	}
 	clientChecked := err == nil || isManagementKeyRefused(err)
-	s.publishResult(cfg, cl, info, err, clientChecked)
+	s.publishResult(cfg, cl, info, err, clientChecked, false)
 	return s.Status(), err
 }
 
 func (s *Service) publish(cfg config.ProviderProxyConfig, cl *client, info ServerInfo) {
 	clientChecked := cfg.Enabled && cl != nil && cl.keys.client != ""
-	s.publishResult(cfg, cl, info, nil, clientChecked)
+	s.publishResult(cfg, cl, info, nil, clientChecked, false)
+}
+
+func (s *Service) publishConnect(cfg config.ProviderProxyConfig, cl *client, info ServerInfo, keyWritten bool) {
+	clientChecked := cfg.Enabled && cl != nil && cl.keys.client != ""
+	s.publishResult(cfg, cl, info, nil, clientChecked, keyWritten)
 }
 
 func (s *Service) publishResult(
@@ -263,13 +268,14 @@ func (s *Service) publishResult(
 	info ServerInfo,
 	err error,
 	clientChecked bool,
+	keyWritten bool,
 ) {
 	s.mu.Lock()
 	before := s.status
 	beforeRouteIDs := s.activeRuntimeRouteIDsLocked()
 	oldAccounts := s.info.Accounts
 	now := s.now().UTC()
-	s.applyPublishedStateLocked(cfg, cl, info, err, clientChecked, now)
+	s.applyPublishedStateLocked(cfg, cl, info, err, clientChecked, keyWritten, now)
 	after := s.project(&now, err)
 	for i, p := range after.Providers {
 		if i >= len(before.Providers) || !reflect.DeepEqual(before.Providers[i].Pool, p.Pool) {
