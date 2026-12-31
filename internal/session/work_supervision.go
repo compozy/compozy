@@ -156,7 +156,7 @@ func (m *Manager) applySupervisionOutcomes(
 	ctx context.Context,
 	target *Session,
 	state *SupervisionState,
-	alerts []WorkSignalKind,
+	alerts []SignalSourceState,
 	attentionChanged bool,
 	warning bool,
 	stop bool,
