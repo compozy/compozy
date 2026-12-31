@@ -248,7 +248,7 @@ stop or archive the session from the phone, and the wait ends too.
 
 When an account returns:
 
-- If the agent did no work before the refusal, CompozyOS sends your message again.
+- If the agent did no work before the turn stopped, CompozyOS sends your message again.
 - If the agent did some work, CompozyOS tells it that quota returned. It asks the agent to check the
   present state and to continue without repeated steps.
 
@@ -278,8 +278,9 @@ Limits of the wait:
   returns before the stop, the turn continues. If you cancel the turn during this stop, the wait ends.
 - After five refusals without progress, CompozyOS stops the automatic attempts. Send a new message to try
   again. If your first message did not run, the notice reads **Automatic resume stopped**, and that message
-  runs before the new one. If the agent already did work, the session shows the provider error with its
-  actions, and the transcript shows `Stopped continuing by itself after repeated quota refusals`.
+  runs before the new one. If the agent already did work, no message stays, and the transcript shows
+  `Stopped continuing by itself after repeated quota refusals`. After a refused turn, the session also shows the
+  provider error with its actions.
 - The wait survives the end of the daemon: a restart, `compozy daemon stop`, a computer reboot, or a crash. When
   the daemon starts again, the session waits again. If you quit the app, the daemon and the wait continue.
 - The wait also survives an agent process that exits by itself, and an agent error that ends the session.
@@ -307,10 +308,11 @@ Limits of the wait:
   the wait, also when the daemon restarts for an update.
 - After `compozy daemon stop`, a child session keeps its wait and continues when the daemon starts again. But the
   stop cancels its delegation, so the parent does not get the answer. Read the answer in the child session.
-- After five refusals without progress in a child session, the parent gets `failed`. For a silent last turn, the
+- After five refusals without progress in a subagent, the parent gets `failed`. For a silent last turn, the
   error names the attempt limit, and the result keeps the last partial text. For a refused last turn, the error is
-  the provider error.
-- If you click **Don't continue** on a child session, its parent gets a result. A refused turn gives `failed`
+  the provider error. A child session that is not a subagent shows that it needs attention, and its parent gets
+  the early-stop warning.
+- If you click **Don't continue** on a subagent, its parent gets a result. A refused turn gives `failed`
   with the provider error. A silent turn that CompozyOS stopped gives `canceled` with its partial text. A child
   that a daemon restart stopped, and that did not open again, gives `interrupted`. If the child has another queued
   message, the parent gets the result of that message.

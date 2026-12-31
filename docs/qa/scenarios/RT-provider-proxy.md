@@ -61,7 +61,8 @@ keys and fictional account names.
    waits. `quota_wait.attempt` increases by one, also when the next turn is silent. The transcript on the web and the
    phone has no stop sentence for the silent turn. Its `session.turn_quiesced` receipt has `stop_cause: "quota_wait"`. Repeat, but return an
    account before the two minutes end. CompozyOS does not stop the turn. Repeat, and cancel the turn during the automatic stop. The wait
-   ends. Repeat with a steer. The wait stays.
+   ends. Repeat with a steer. The wait stays. Repeat with an agent that calls a tool while CompozyOS stops the turn. After the quota returns, the
+   agent gets the continuation and not the original message, and the tool runs one time.
    Queue three messages from another agent and refuse their turn. The first message waits, and the other two return to the queue. Return an
    account. Each message runs one time, in order. The sender used `notify_on_complete`. It gets no result during the wait, and then it gets the
    answer of the later turn. An extension that reads the session gets the turn state `running` during the wait.
@@ -77,9 +78,9 @@ keys and fictional account names.
     the next message. Until then, an extension reads the turn state `failed`.
 11. Refuse the same session five times. The automatic attempts stop, and the message stays. The notice reads
     **Automatic resume stopped**, and `quota_wait.state` is `attempts_ended`. An extension reads the turn
-    state `failed`. Send a new message. The message that did not run goes first. Repeat with a child session
+    state `failed`. Send a new message. The message that did not run goes first. Repeat with a delegated subagent
     whose agent writes some text in the first attempt only, and then stays silent in each attempt. The parent gets one `failed` result. Its error names the attempt limit,
-    and its result has the partial text. Restart the daemon. The result stays `failed`. Repeat with a turn that already
+    and its result has the partial text. Restart the daemon. The result stays `failed`. Repeat with a spawned child. It needs attention, and its parent gets one early-stop wake. Repeat with a turn that already
     did work. `quota_wait` is absent. The session shows the provider error with its actions, and the transcript shows `Stopped continuing by itself after repeated quota refusals`.
     Then return an account and make the start of the waiting turn fail. The transcript shows `The queued message still waits.`
     with the cause, and `quota_wait.attempt` increases by one. Restart the daemon and make the session fail to open five
@@ -96,7 +97,7 @@ keys and fictional account names.
     starts and before its first output. The message shows **Not sent**, and it does not run by itself.
 12. Click **Don't continue** during a wait. The notice goes away, and a message that did not run shows **Not sent**. Repeat
     with the cancel route. Repeat with a second message in the queue of an open session. The second message runs,
-    and the canceled one does not. Repeat on a child session. The parent gets one result: `failed` for a refused turn, and `canceled` with the
+    and the canceled one does not. Repeat on a delegated subagent. The parent gets one result: `failed` for a refused turn, and `canceled` with the
     partial text for a silent turn. Repeat after a daemon restart, before the child opens again. The result is `interrupted`. Repeat with a
     second message in the queue of the child. The parent gets the answer of that message. Then turn off **Continue sessions when quota returns** and refuse a turn. The notice reads
     **Automatic resume is off** and has no **Don't continue**. `quota_wait.state` is `resume_off`, and an extension reads

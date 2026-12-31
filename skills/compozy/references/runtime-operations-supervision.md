@@ -96,8 +96,9 @@ their own retry rules.
   minutes when the whole pool is at its limit. It does not stop a turn with a running tool or an open question. If the pool
   stops waiting before the stop, the turn continues. An operator cancel during this stop ends the wait. A steer does not.
 - After five refusals without progress, the automatic attempts stop, and the operator decides. If the turn already
-  did work, no prompt is kept and `quota_wait` is absent. The last `error` event then has no
-  `provider_error.quota_wait`, so treat it as a normal provider error. A transcript marker records the stop.
+  did work, no prompt is kept and `quota_wait` is absent. The last `error` event of a refused turn then has no
+  `provider_error.quota_wait`, so treat it as a normal provider error. A silent turn has no `error` event. A
+  transcript marker records the stop.
 - The wait survives the end of the daemon: a restart, `compozy daemon stop`, a computer reboot or a
   crash. It also survives an agent process that exits by itself, and an agent error that ends the session. The session
   is then `stopped`, and it opens again when quota returns. You do not need to resume it. A stop, archive or
@@ -116,10 +117,12 @@ their own retry rules.
   not delegate the same work again.
 - After `compozy daemon stop`, the child keeps its wait and continues after the next start, but its subagent row is
   already `canceled`. The parent gets no answer. Read the answer in the child session before you delegate the work again.
-- After five refusals without progress in a child, its parent gets `failed`. For a silent last turn, the error names the
+- After five refusals without progress in a subagent, its parent gets `failed`. For a silent last turn, the error names the
   attempt limit, and the result keeps the last partial text. For a refused last turn, the error is the provider error,
   and the result does not include the text of earlier attempts. Read the child session for that text.
-- After **Don't continue** on a child, its parent gets a result: `failed` with the provider error for a refused turn, or
+- At the same limit, a child from `compozy__session_create` or `compozy__session_spawn` has the badge `needs_attention`.
+  Its parent gets the early-stop wake, not a `failed` result.
+- After **Don't continue** on a subagent, its parent gets a result: `failed` with the provider error for a refused turn, or
   `canceled` with the partial text for a silent turn that CompozyOS stopped. A child that a daemon restart
   stopped, and that did not open again, gives `interrupted`. None of these results is complete work.
   A queued message keeps the subagent open, and the turn of that message gives the result.
