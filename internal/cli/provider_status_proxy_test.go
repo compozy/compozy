@@ -1,10 +1,8 @@
 package cli
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"log/slog"
 	"os/exec"
 	"strings"
 	"testing"
@@ -12,6 +10,7 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	compozydaemon "github.com/compozy/compozy/internal/daemon"
 	"github.com/compozy/compozy/internal/providerproxy"
 	authproviders "github.com/compozy/compozy/internal/providers"
 )
@@ -318,6 +317,9 @@ func TestProviderAuthStatusProxyRoute(t *testing.T) {
 				}
 				return "", exec.ErrNotFound
 			}
+			deps.resolveProviderAuthCommand = func(_ context.Context, command string, _ []string, _ string) (string, error) {
+				return deps.lookPath(command)
+			}
 
 			stdout, _, err := executeRootCommand(t, deps, "provider", "auth", "status", "claude", "-o", "json")
 			if err != nil {
@@ -351,6 +353,9 @@ func TestProviderAuthStatusProxyRoute(t *testing.T) {
 					return "/test/bin/claude", nil
 				}
 				return "", exec.ErrNotFound
+			}
+			deps.resolveProviderAuthCommand = func(_ context.Context, command string, _ []string, _ string) (string, error) {
+				return deps.lookPath(command)
 			}
 
 			stdout, _, err := executeRootCommand(t, deps, "provider", "auth", "status", "claude", "-o", "json")
@@ -568,10 +573,7 @@ func TestProviderAuthStatusProxyRoute(t *testing.T) {
 }
 
 func TestProviderProxyConnectWarnsWhenConfigLoadFails(t *testing.T) {
-	var logs bytes.Buffer
-	previousLogger := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
-	t.Cleanup(func() { slog.SetDefault(previousLogger) })
+	t.Parallel()
 
 	client := &proxyStatusStubClient{
 		stubClient: &stubClient{},
@@ -589,11 +591,19 @@ func TestProviderProxyConnectWarnsWhenConfigLoadFails(t *testing.T) {
 	}
 	deps := newTestDeps(t, client)
 	deps.newClient = func(ClientTarget) (DaemonClient, error) { return client, nil }
+	// A command reaches the daemon with a broken configuration only while that daemon runs.
+	deps.readDaemonInfo = func(string) (compozydaemon.Info, error) {
+		return compozydaemon.Info{PID: 42, Socket: "/run/user/compozy.sock", StartedAt: fixedTestNow}, nil
+	}
+	deps.processAlive = func(pid int) bool { return pid == 42 }
+	deps.inspectDaemonLock = func(string) (compozydaemon.LockOwner, error) {
+		return compozydaemon.LockOwner{PID: 42, Held: true}, nil
+	}
 	deps.loadConfig = func() (compozyconfig.Config, error) {
 		return compozyconfig.Config{}, errors.New("config read error")
 	}
 
-	stdout, _, err := executeRootCommand(
+	stdout, stderr, err := executeRootCommand(
 		t,
 		deps,
 		"provider",
@@ -608,7 +618,7 @@ func TestProviderProxyConnectWarnsWhenConfigLoadFails(t *testing.T) {
 	if !strings.Contains(stdout, "Connected to CLIProxyAPI 8.1.36.") {
 		t.Fatalf("stdout = %q, want connected output", stdout)
 	}
-	if !strings.Contains(logs.String(), "config read error") {
-		t.Fatalf("logs = %q, want non-fatal config load warning", logs.String())
+	if strings.Count(stderr, "config read error") != 1 {
+		t.Fatalf("stderr = %q, want one configuration load warning", stderr)
 	}
 }

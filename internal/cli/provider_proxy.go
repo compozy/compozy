@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -138,7 +137,7 @@ func runProviderProxyAction(
 	if err != nil {
 		return providerUsageCLIError(err)
 	}
-	permissionMode := loadProviderProxyPermissionMode(cmd.Context(), deps, action)
+	permissionMode := loadProviderProxyPermissionMode(deps, action)
 	return writeCommandOutput(
 		cmd,
 		outputBundle{
@@ -153,23 +152,14 @@ func runProviderProxyAction(
 	)
 }
 
-func loadProviderProxyPermissionMode(
-	ctx context.Context,
-	deps commandDeps,
-	action string,
-) compozyconfig.PermissionMode {
+func loadProviderProxyPermissionMode(deps commandDeps, action string) compozyconfig.PermissionMode {
 	if action != providerProxyConnectAction || deps.loadConfig == nil {
 		return ""
 	}
-	cfg, cfgErr := deps.loadConfig()
-	if cfgErr != nil {
-		// The proxy connection already succeeded; warn non-fatally and omit the optional note.
-		slog.WarnContext(
-			ctx,
-			"cli: load config for provider proxy permission note",
-			"error",
-			cfgErr,
-		)
+	cfg, err := deps.loadConfig()
+	if err != nil {
+		// The proxy connection already succeeded, so only the optional permission note is lost.
+		deps.warnConfigNotLoaded(err)
 		return ""
 	}
 	return cfg.Permissions.Mode
