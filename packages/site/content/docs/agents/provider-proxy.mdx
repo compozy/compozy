@@ -280,8 +280,8 @@ Limits of the wait:
   again. If your first message did not run, the notice reads **Automatic resume stopped**, and that message
   runs before the new one. If the agent already did work, the session shows the provider error with its
   actions, and the transcript shows `Stopped continuing by itself after repeated quota refusals`.
-- The wait survives the end of the daemon: a restart, `compozy daemon stop`, an app quit, a computer reboot,
-  or a crash. When the daemon starts again, the session waits again.
+- The wait survives the end of the daemon: a restart, `compozy daemon stop`, a computer reboot, or a crash. When
+  the daemon starts again, the session waits again. If you quit the app, the daemon and the wait continue.
 - The wait also survives an agent process that exits by itself, and an agent error that ends the session.
   CompozyOS opens the session again when quota returns.
 - If CompozyOS cannot read a waiting session, the session stays in **Waiting for quota**. CompozyOS reads it
@@ -304,7 +304,9 @@ Limits of the wait:
   again. If the agent already did work, the wait ends. A message that did not run stays saved, and it runs before
   your next message. This setting has no effect when only the agent process exits.
 - The time limit of a child session stops during the wait. The parent gets the answer of the turn that runs after
-  the wait.
+  the wait, also when the daemon restarts for an update.
+- After `compozy daemon stop`, a child session keeps its wait and continues when the daemon starts again. But the
+  stop cancels its delegation, so the parent does not get the answer. Read the answer in the child session.
 - If you click **Don't continue** on a child session, its parent gets a result. A refused turn gives `failed`
   with the provider error. A silent turn that CompozyOS stopped gives `canceled` with its partial text. A child
   that a daemon restart stopped, and that did not open again, gives `interrupted`. If the child has another queued

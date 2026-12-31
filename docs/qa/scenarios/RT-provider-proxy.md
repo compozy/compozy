@@ -66,8 +66,10 @@ keys and fictional account names.
    account. Each message runs one time, in order. The sender used `notify_on_complete`. It gets no result during the wait, and then it gets the
    answer of the later turn. An extension that reads the session gets the turn state `running` during the wait.
 10. During a wait, restart the daemon. The wait stays, and the session continues when an account returns. Repeat with
-    `compozy daemon stop` and a later `compozy daemon start`, with an app quit, and with a killed daemon process. The result
-    is the same each time, and each message runs one time. Stop a session during its wait, then restart the daemon and
+    `compozy daemon stop` and a later `compozy daemon start`, and with a killed daemon process. The result
+    is the same each time, and each message runs one time. Quit the app during a wait. The daemon and the wait continue. Repeat the daemon
+    restart with a child session. The parent gets the answer. Repeat with `compozy daemon stop`. The child continues after the next start,
+    its subagent row is `canceled`, and the parent does not get the answer. Stop a session during its wait, then restart the daemon and
     return an account. That session does not continue. Repeat with an archived session, with a deleted one, with a session that
     was already stopped, with a child whose parent you stop, and with a session that its owner stops. Then
     set `session.restart.auto_continue = false` and restart during a wait. No session continues by itself. A wait whose turn already

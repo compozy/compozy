@@ -98,7 +98,7 @@ their own retry rules.
 - After five refusals without progress, the automatic attempts stop, and the operator decides. If the turn already
   did work, no prompt is kept and `quota_wait` is absent. The last `error` event then has no
   `provider_error.quota_wait`, so treat it as a normal provider error. A transcript marker records the stop.
-- The wait survives the end of the daemon: a restart, `compozy daemon stop`, an app quit, a computer reboot or a
+- The wait survives the end of the daemon: a restart, `compozy daemon stop`, a computer reboot or a
   crash. It also survives an agent process that exits by itself, and an agent error that ends the session. The session
   is then `stopped`, and it opens again when quota returns. You do not need to resume it. A stop, archive or
   delete of the session ends the wait, also when the session was already stopped. The stop of a parent ends the wait of each
@@ -112,7 +112,10 @@ their own retry rules.
 - A `notify_on_complete` watch stays open during the wait, and the answer of the later turn completes it. The watch
   still expires after `session.messaging.reply_watch_ttl`. When the automatic attempts stop, or
   when automatic resume is off (`resume_off`), the watch reports a failure.
-- A subagent returns the answer of the turn that runs after the wait. Do not delegate the same work again.
+- A subagent returns the answer of the turn that runs after the wait, also after `compozy daemon restart` or an update. Do
+  not delegate the same work again.
+- After `compozy daemon stop`, the child keeps its wait and continues after the next start, but its subagent row is
+  already `canceled`. The parent gets no answer. Read the answer in the child session before you delegate the work again.
 - After **Don't continue** on a child, its parent gets a result: `failed` with the provider error for a refused turn, or
   `canceled` with the partial text for a silent turn that CompozyOS stopped. A child that a daemon restart
   stopped, and that did not open again, gives `interrupted`. None of these results is complete work.
