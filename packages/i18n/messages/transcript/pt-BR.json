@@ -212,6 +212,8 @@
     "transcript_quota_cause_all": "Todas as {count} contas {provider} atingiram o limite.",
     "transcript_quota_cause_one": "A conta {provider} atingiu o limite.",
     "transcript_quota_cause": "Nenhuma conta {provider} tem cota.",
+    "transcript_quota_cause_unnamed": "Nenhuma conta tem cota.",
+    "transcript_quota_the_provider": "O provedor",
     "transcript_quota_continues_in": "Esta sessão continua sozinha quando uma conta voltar, em cerca de {time}.",
     "transcript_quota_continues_soon": "Esta sessão continua sozinha em instantes.",
     "transcript_quota_continues_unknown": "Esta sessão continua sozinha quando uma conta voltar. Ainda sem previsão de retorno.",

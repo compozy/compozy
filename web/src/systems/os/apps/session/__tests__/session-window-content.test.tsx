@@ -11,8 +11,10 @@ import type { ThreadMessage } from "@assistant-ui/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { UIProvider } from "@compozy/ui";
 import { act, fireEvent, render as renderUI, screen, waitFor } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
+import { setupServer } from "msw/node";
 import { createContext, type ReactNode, Suspense, use, useEffect, useState } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
 import { QuestionnaireTalkButton } from "@/systems/session/components/session-questionnaire-talk-button";
@@ -212,6 +214,11 @@ import { sessionPermissionDefaults } from "@/systems/session/mocks/fixtures";
 import { SessionDeriveContext } from "@/systems/session/contexts/session-derive-context-value";
 import { codexPoolTarget } from "@/systems/provider-usage/mocks/proxy-fixtures";
 import { usageEnvelope } from "@/systems/provider-usage/mocks/fixtures";
+import { providerUsageHandlers } from "@/systems/provider-usage/mocks/handlers";
+import { handlers as agentHandlers } from "@/systems/agent/mocks/handlers";
+import { handlers as profileHandlers } from "@/systems/profiles/mocks/handlers";
+import { handlers as runtimeHandlers } from "@/systems/runtime/mocks/handlers";
+import { handlers as sessionHandlers } from "@/systems/session/mocks/handlers";
 
 const deadSession: SessionPayload = {
   board_column: "done",
@@ -713,32 +720,31 @@ describe("SessionWindowContent", () => {
       waiting_on: "provider_quota",
     } satisfies SessionPayload;
     const CANCEL_PATH = "/api/workspaces/ws-alpha/sessions/sess-quota/quota-wait/cancel";
-    const requests: string[] = [];
+    const cancels = vi.fn();
+    // The window reads each route in its real shape. MSW refuses a route without a handler and
+    // prints its URL.
+    const server = setupServer(
+      ...providerUsageHandlers(() => usageEnvelope([codexPoolTarget()])),
+      ...profileHandlers,
+      ...agentHandlers,
+      ...runtimeHandlers,
+      ...sessionHandlers
+    );
 
-    function answerCancel(status: number, body: unknown) {
-      requests.length = 0;
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async (input: RequestInfo | URL) => {
-          const { method, url } = input as Request;
-          const path = new URL(url).pathname;
-          if (method === "POST") requests.push(path);
-          const canceled = method === "POST" && path === CANCEL_PATH;
-          const answer = canceled
-            ? body
-            : path === "/api/provider-usage"
-              ? usageEnvelope([codexPoolTarget()])
-              : {};
-          return new Response(JSON.stringify(answer), {
-            status: canceled ? status : 200,
-            headers: { "Content-Type": "application/json" },
-          });
+    function answerCancel(status: number, body: Record<string, unknown>) {
+      server.use(
+        http.post(`*${CANCEL_PATH}`, () => {
+          cancels();
+          return HttpResponse.json(body, { status });
         })
       );
     }
-    afterEach(() => {
-      vi.unstubAllGlobals();
+    beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
+    beforeEach(() => {
+      cancels.mockReset();
     });
+    afterEach(() => server.resetHandlers());
+    afterAll(() => server.close());
 
     it("Should count the accounts of the provider and open the handoff to another agent", async () => {
       answerCancel(200, {});
@@ -759,7 +765,24 @@ describe("SessionWindowContent", () => {
       );
       fireEvent.click(screen.getByTestId("session-quota-wait-continue"));
       expect(requestContinue).toHaveBeenCalledWith();
-      expect(requests).toEqual([]);
+      expect(cancels).not.toHaveBeenCalled();
+    });
+
+    it("Should name the provider from the catalog when Usage has no answer", async () => {
+      server.use(
+        http.get("*/api/provider-usage", () =>
+          HttpResponse.json({ error: "usage is unavailable" }, { status: 400 })
+        )
+      );
+      render(
+        renderContent({
+          ...waitingSession,
+          quota_wait: { ...waitingSession.quota_wait, message_waiting: false },
+        })
+      );
+      const text = await screen.findByTestId("session-quota-wait-text");
+      expect(text).not.toHaveTextContent("codex");
+      await waitFor(() => expect(text).toHaveTextContent("No Codex account has quota."));
     });
 
     // US-017.EC-1: the operator sees the result that won.
@@ -784,7 +807,7 @@ describe("SessionWindowContent", () => {
       render(renderContent(waitingSession));
       fireEvent.click(await screen.findByTestId("session-quota-wait-cancel"));
       await waitFor(() => expect(mocks.toastInfo).toHaveBeenCalledWith(words));
-      expect(requests).toEqual([CANCEL_PATH]);
+      expect(cancels).toHaveBeenCalledTimes(1);
       expect(mocks.toastError).not.toHaveBeenCalled();
     });
 

@@ -212,6 +212,8 @@
     "transcript_quota_cause_all": "All {count} {provider} accounts reached their limit.",
     "transcript_quota_cause_one": "The {provider} account reached its limit.",
     "transcript_quota_cause": "No {provider} account has quota.",
+    "transcript_quota_cause_unnamed": "No account has quota.",
+    "transcript_quota_the_provider": "The provider",
     "transcript_quota_continues_in": "This session continues by itself when one returns, in about {time}.",
     "transcript_quota_continues_soon": "This session continues by itself in a moment.",
     "transcript_quota_continues_unknown": "This session continues by itself when one returns. No return time yet.",
