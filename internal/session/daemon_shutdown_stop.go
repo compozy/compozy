@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
+
+	"github.com/compozy/compozy/internal/store"
 )
 
 const (
@@ -14,6 +17,19 @@ const (
 	// open for the terminal event of the turn it interrupted, once the agent process is gone.
 	daemonShutdownTurnTerminalGrace = 5 * time.Second
 )
+
+// isDaemonShutdownStop reports whether a stopped session's attribution comes from the daemon
+// shutting down (either a restart or an explicit daemon stop). Checks stop_actor before detail
+// text so an operator session-level stop (also stop_reason=user_canceled) or another daemon
+// lifecycle stop (such as spawn_reaper) never matches.
+func isDaemonShutdownStop(reason store.StopReason, actor, detail string) bool {
+	if reason == store.StopShutdown {
+		return true
+	}
+	return reason == store.StopUserCanceled &&
+		strings.TrimSpace(actor) == stopActorDaemon &&
+		strings.TrimSpace(detail) == daemonStoppedDetail
+}
 
 // ErrDaemonShuttingDown reports that the daemon has begun shutting down, so no agent runtime starts.
 var ErrDaemonShuttingDown = errors.New("session: daemon is shutting down")

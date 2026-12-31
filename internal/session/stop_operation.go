@@ -124,7 +124,9 @@ func (m *Manager) requestGuardedSessionStop(
 		run.cause = run.outcome.Cause
 		run.settlement = !stopCauseCascades(cause)
 	}
-	if cause != CauseShutdown && !m.daemonShuttingDown() && guard == nil {
+	stopReason, _ := classifyStopReason(cause, nil, detail)
+	if !m.daemonShuttingDown() && guard == nil &&
+		!isDaemonShutdownStop(stopReason, m.stopActorForRequest(ctx, cause), detail) {
 		m.cancelQuotaWaitsForLifecycle(ctx, id, "session_stopped")
 	}
 	if run.session == nil {

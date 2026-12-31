@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -15,6 +17,7 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	eventspkg "github.com/compozy/compozy/internal/events"
+	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/session/inputqueue"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
@@ -1178,6 +1181,219 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 				}
 				active, ok := restarted.Get(worker.ID)
 				return ok && !active.IsPrompting()
+			})
+		},
+	)
+
+	t.Run(
+		"Should recover quota waits after abrupt exit for bound, released, and stopping sessions (UT-035)",
+		func(t *testing.T) {
+			t.Parallel()
+			start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(start)
+			reopens := start.Add(time.Hour)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+			})
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, db := newQuotaTestHarness(t, clock, pools, router)
+			h.manager.quotaGate.firstOutputTimeout = 20 * time.Millisecond
+			h.manager.quotaGate.staggerSpacing = 10 * time.Millisecond
+
+			var refused atomic.Bool
+			refused.Store(true)
+			var mu sync.Mutex
+			completed := make(map[string]int)
+			h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				ch := make(chan acp.AgentEvent, 4)
+				if refused.Load() {
+					ch <- acp.AgentEvent{
+						Type: acp.EventTypeError, SessionID: proc.handle.SessionID,
+						TurnID: req.TurnID, Error: "rate limited",
+						ProviderError: &acp.ProviderErrorDiagnostic{
+							Code: acp.ProviderErrorRateLimited, Provider: "claude", Guidance: "quota exhausted",
+						},
+						Timestamp: clock.Now(),
+					}
+					close(ch)
+					return ch, nil
+				}
+				mu.Lock()
+				completed[req.Message]++
+				mu.Unlock()
+				ch <- acp.AgentEvent{
+					Type: acp.EventTypeAgentMessage, SessionID: proc.handle.SessionID,
+					TurnID: req.TurnID, Text: "recovered after crash", Timestamp: clock.Now(),
+				}
+				ch <- acp.AgentEvent{
+					Type: acp.EventTypeDone, SessionID: proc.handle.SessionID,
+					TurnID: req.TurnID, Timestamp: clock.Now(),
+				}
+				close(ch)
+				return ch, nil
+			}
+
+			ctx := testutil.Context(t)
+			sBound, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "crash-bound", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			sReleased, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "crash-released", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			sStopping, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "crash-stopping-daemon", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, pair := range []struct {
+				id  string
+				msg string
+			}{
+				{sBound.ID, "crash-bound-msg"},
+				{sReleased.ID, "crash-released-msg"},
+				{sStopping.ID, "crash-stopping-msg"},
+			} {
+				stream, pErr := h.manager.Prompt(ctx, pair.id, pair.msg)
+				if pErr != nil {
+					t.Fatalf("Prompt(%s) error = %v", pair.id, pErr)
+				}
+				collectEvents(t, stream)
+			}
+
+			// Release idle runtime on sReleased before simulating abrupt exit.
+			sReleased.mu.RLock()
+			progress := sReleased.supervisionProgressAt
+			sReleased.mu.RUnlock()
+			if err := h.manager.releaseIdleRuntime(ctx, sReleased, progress); err != nil {
+				t.Fatalf("releaseIdleRuntime() error = %v", err)
+			}
+
+			// Snapshot pre-shutdown metadata, then stop h.manager cleanly to avoid leaked goroutines.
+			boundMeta, err := h.manager.readMetaWithContext(ctx, sBound.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			releasedMeta, err := h.manager.readMetaWithContext(ctx, sReleased.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			stoppingMeta, err := h.manager.readMetaWithContext(ctx, sStopping.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := h.manager.Shutdown(ctx); err != nil {
+				t.Fatalf("h.manager.Shutdown() error = %v", err)
+			}
+
+			pidStarted, err := procutil.StartedAt(os.Getpid())
+			if err != nil {
+				t.Fatal(err)
+			}
+			exitedAt := pidStarted.Add(-time.Hour)
+			// (a) Bound process record whose process already exited (power loss / crash).
+			boundMeta.State = string(StateActive)
+			boundMeta.RuntimeStatus = store.SessionRuntimeReady
+			boundMeta.StopReason = nil
+			boundMeta.StopActor = ""
+			boundMeta.StopDetail = ""
+			boundMeta.Failure = nil
+			boundMeta.Liveness = &store.SessionLivenessMeta{
+				SubprocessPID: os.Getpid(), SubprocessStartedAt: &exitedAt,
+			}
+			// (b) Released idle runtime active at abrupt exit.
+			releasedMeta.State = string(StateActive)
+			releasedMeta.RuntimeStatus = store.SessionRuntimeUnbound
+			releasedMeta.StopReason = nil
+			releasedMeta.StopActor = ""
+			releasedMeta.StopDetail = ""
+			releasedMeta.Failure = nil
+			// (c) Interrupted explicit non-restart daemon stop left in StateStopping.
+			stoppingMeta.State = string(StateStopping)
+			stoppingMeta.StopVerificationFailed = true
+			stoppingMeta.StopReason = new(store.StopUserCanceled)
+			stoppingMeta.StopActor = stopActorDaemon
+			stoppingMeta.StopDetail = daemonStoppedDetail
+			stoppingMeta.Failure = nil
+			stoppingMeta.Liveness = &store.SessionLivenessMeta{
+				SubprocessPID: os.Getpid(), SubprocessStartedAt: &exitedAt,
+			}
+
+			for _, m := range []*store.SessionMeta{&boundMeta, &releasedMeta, &stoppingMeta} {
+				metaPath := store.SessionMetaFile(filepath.Join(h.manager.homePaths.SessionsDir, m.ID))
+				if err := store.WriteSessionMeta(metaPath, m); err != nil {
+					t.Fatalf("WriteSessionMeta(%s) error = %v", m.ID, err)
+				}
+				if err := h.manager.persistRecoveryCatalog(ctx, m); err != nil {
+					t.Fatalf("persistRecoveryCatalog(%s) error = %v", m.ID, err)
+				}
+			}
+
+			restarted := newManagerWithHarness(t, h,
+				WithSessionCatalog(db),
+				WithSessionInputQueueStore(db),
+				WithNow(clock.Now),
+				WithProviderPools(pools),
+				WithProviderProxy(router),
+			)
+			restarted.quotaGate.firstOutputTimeout = 20 * time.Millisecond
+			restarted.quotaGate.staggerSpacing = 10 * time.Millisecond
+			cleanupTestManager(t, restarted)
+
+			if err := restarted.RecoverPendingStops(ctx); err != nil {
+				t.Fatalf("RecoverPendingStops() error = %v", err)
+			}
+			// Replaying a daemon-stop settlement via StopWithCause must also preserve the wait row.
+			if err := restarted.StopWithCause(
+				WithDaemonStopActor(ctx),
+				sStopping.ID,
+				CauseUserRequested,
+				daemonStoppedDetail,
+			); err != nil {
+				t.Fatalf("StopWithCause(daemon stop replay) error = %v", err)
+			}
+			for _, tc := range []struct {
+				id         string
+				wantReason store.StopReason
+			}{
+				{sBound.ID, store.StopShutdown},
+				{sReleased.ID, store.StopShutdown},
+				{sStopping.ID, store.StopUserCanceled},
+			} {
+				info, stErr := restarted.StoredStatus(ctx, tc.id)
+				if stErr != nil {
+					t.Fatalf("StoredStatus(%s) error = %v", tc.id, stErr)
+				}
+				if info.State != StateStopped || info.StopReason != tc.wantReason {
+					t.Fatalf("after RecoverPendingStops(%s): state=%q reason=%q, want stopped/%q",
+						tc.id, info.State, info.StopReason, tc.wantReason)
+				}
+				if rows, qErr := db.ListPendingQuotaWaitInputsForSession(ctx, tc.id); qErr != nil || len(rows) != 1 {
+					t.Fatalf("wait rows after RecoverPendingStops(%s) = (%+v, %v), want 1", tc.id, rows, qErr)
+				}
+			}
+
+			restarted.recoverQuotaWaitSessionsForBoot(ctx)
+			refused.Store(false)
+			clock.Advance(time.Hour)
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+			})
+			restarted.ProviderPoolChanged("claude")
+
+			waitForCondition(t, "all crash-recovered quota waits reopen and complete", func() bool {
+				mu.Lock()
+				defer mu.Unlock()
+				return completed["crash-bound-msg"] == 1 &&
+					completed["crash-released-msg"] == 1 &&
+					completed["crash-stopping-msg"] == 1
 			})
 		},
 	)

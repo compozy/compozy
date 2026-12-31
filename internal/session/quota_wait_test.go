@@ -2260,3 +2260,73 @@ func TestQuotaPoolOpensBetweenObserveAndSettleAndBatchGuard(t *testing.T) {
 		},
 	)
 }
+
+func TestIsDaemonShutdownStop(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name   string
+		reason store.StopReason
+		actor  string
+		detail string
+		want   bool
+	}{
+		{
+			name:   "Should match restart shutdown reason",
+			reason: store.StopShutdown,
+			actor:  stopActorDaemon,
+			detail: daemonRestartStopDetail,
+			want:   true,
+		},
+		{
+			name:   "Should match explicit daemon stop with daemon actor and detail",
+			reason: store.StopUserCanceled,
+			actor:  stopActorDaemon,
+			detail: daemonStoppedDetail,
+			want:   true,
+		},
+		{
+			name:   "Should reject operator session stop with user_canceled (Safety Invariant 8)",
+			reason: store.StopUserCanceled,
+			actor:  stopActorHuman,
+			detail: "requested by user",
+			want:   false,
+		},
+		{
+			name:   "Should reject operator stop even if detail matches daemonStoppedDetail",
+			reason: store.StopUserCanceled,
+			actor:  stopActorHuman,
+			detail: daemonStoppedDetail,
+			want:   false,
+		},
+		{
+			name:   "Should reject user_canceled with empty actor",
+			reason: store.StopUserCanceled,
+			actor:  "",
+			detail: daemonStoppedDetail,
+			want:   false,
+		},
+		{
+			name:   "Should reject non-shutdown daemon stop such as spawn_reaper",
+			reason: store.StopUserCanceled,
+			actor:  stopActorDaemon,
+			detail: "spawn_reaper:orphaned",
+			want:   false,
+		},
+		{
+			name:   "Should reject unrelated stop reasons",
+			reason: store.StopCompleted,
+			actor:  stopActorDaemon,
+			detail: daemonStoppedDetail,
+			want:   false,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := isDaemonShutdownStop(tc.reason, tc.actor, tc.detail); got != tc.want {
+				t.Fatalf("isDaemonShutdownStop(%q, %q, %q) = %t, want %t",
+					tc.reason, tc.actor, tc.detail, got, tc.want)
+			}
+		})
+	}
+}
