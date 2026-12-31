@@ -1975,6 +1975,12 @@ func TestBridgeReviewFindingsHardening(t *testing.T) {
 
 	t.Run("Should bound upstream response header waits without imposing a total stream deadline", func(t *testing.T) {
 		t.Parallel()
+		if defaultResponseHeaderTimeout <= 10*time.Minute {
+			t.Fatalf(
+				"defaultResponseHeaderTimeout = %v, want > 10m to exceed client non-streaming limits",
+				defaultResponseHeaderTimeout,
+			)
+		}
 		releaseHung := make(chan struct{})
 		t.Cleanup(func() { close(releaseHung) })
 
