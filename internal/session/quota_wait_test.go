@@ -6821,7 +6821,8 @@ func TestQuotaWaitReopenAndPermitAdmissionFencing(t *testing.T) {
 			if err != nil {
 				t.Fatalf("readMetaWithContext() error = %v", err)
 			}
-			if meta.StopReason == nil || *meta.StopReason != store.StopUserCanceled || meta.StopActor != stopActorHuman {
+			if meta.StopReason == nil || *meta.StopReason != store.StopUserCanceled ||
+				meta.StopActor != stopActorHuman {
 				t.Fatalf("stored stop = %+v, want (%q, %q)", meta, store.StopUserCanceled, stopActorHuman)
 			}
 			if rows, err := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID); err != nil || len(rows) != 0 {
