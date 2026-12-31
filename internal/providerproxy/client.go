@@ -358,6 +358,9 @@ func (c *client) Check(ctx context.Context) (ServerInfo, error) {
 	if c.keys.management != "" {
 		info.Accounts, h, err = c.accounts(ctx)
 		if err != nil {
+			if isManagementKeyRefused(err) {
+				return info, err
+			}
 			return ServerInfo{}, err
 		}
 		info.Recheck = true
