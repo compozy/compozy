@@ -23,6 +23,7 @@ type proxyAccountCache struct {
 	windows          []Window
 	balances         []Balance
 	spendCaps        []SpendCap
+	quotaBlocked     bool
 	measuredAt       *time.Time
 	lastAttempt      time.Time
 	attemptSeq       uint64
@@ -338,6 +339,7 @@ func (c *ProxyCollector) fetchOne(
 		entry.windows = cloneWindows(res.snapshot.Windows)
 		entry.balances = cloneBalances(res.snapshot.Balances)
 		entry.spendCaps = cloneSpendCaps(res.snapshot.SpendCaps)
+		entry.quotaBlocked = res.quotaBlocked
 		entry.measuredAt = &now
 		if res.rateLimitErr == nil {
 			entry.strikes = 0
@@ -396,11 +398,11 @@ func (c *ProxyCollector) readAccountUsage(
 		}
 		return proxyReadResult{snapshot: snap}
 	case codexProviderID:
-		snap, err := decodeCodexHTTP(resp.Body)
+		snap, blocked, err := decodeCodexHTTPWithLimitFlag(resp.Body)
 		if err != nil {
 			return proxyReadResult{usageErr: AsUsageError(err, t.ProviderName)}
 		}
-		return proxyReadResult{snapshot: snap}
+		return proxyReadResult{snapshot: snap, quotaBlocked: blocked}
 	default:
 		return proxyReadResult{usageErr: NewUsageError(ErrorCodeNoCollector, t.ProviderName)}
 	}
@@ -432,9 +434,12 @@ func (c *ProxyCollector) buildAccounts(
 				item.SpendCaps = cloneSpendCaps(entry.spendCaps)
 				item.MeasuredAt = clonePointer(entry.measuredAt)
 				item.Error = cloneUsageError(entry.lastErr)
+				if entry.quotaBlocked {
+					item.State = PoolAccountWaiting
+				}
 			}
 			if item.State == PoolAccountWaiting && item.AvailableAt == nil {
-				item.AvailableAt = exhaustedAvailableAt(item.Windows, now)
+				item.AvailableAt = exhaustedAvailableAtWithBlocks(item.Windows, a.Blocks, now)
 			}
 		}
 		result = append(result, item)

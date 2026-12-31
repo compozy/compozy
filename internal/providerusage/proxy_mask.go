@@ -146,27 +146,29 @@ func ProxyQuotaAvailable(family string, statusCode int, body, agyModelsBody []by
 	return measured
 }
 
-func decodeProxyAgyUsage(summaryBody, modelsBody []byte) (Snapshot, error) {
+func decodeProxyAgySummary(summaryBody []byte) ([]Window, error) {
+	if len(summaryBody) == 0 {
+		return nil, nil
+	}
 	var summary agyQuotaSummary
-	var summaryWindows []Window
-	var summaryErr error
-	if len(summaryBody) > 0 {
-		if err := json.Unmarshal(summaryBody, &summary); err != nil {
-			summaryErr = NewUsageError(ErrorCodeParseError, agyLabel)
-		} else {
-			summaryWindows, summaryErr = summary.windows()
-		}
+	if err := json.Unmarshal(summaryBody, &summary); err != nil {
+		return nil, NewUsageError(ErrorCodeParseError, agyLabel)
 	}
-	var geminiWindows []Window
-	var modelsErr error
-	if len(modelsBody) > 0 {
-		var available agyAvailableModelsResponse
-		if err := json.Unmarshal(modelsBody, &available); err != nil {
-			modelsErr = NewUsageError(ErrorCodeParseError, agyLabel)
-		} else {
-			geminiWindows, modelsErr = available.geminiWindows()
-		}
+	return summary.windows()
+}
+
+func decodeProxyAgyModels(modelsBody []byte) ([]Window, error) {
+	if len(modelsBody) == 0 {
+		return nil, nil
 	}
+	var available agyAvailableModelsResponse
+	if err := json.Unmarshal(modelsBody, &available); err != nil {
+		return nil, NewUsageError(ErrorCodeParseError, agyLabel)
+	}
+	return available.geminiWindows()
+}
+
+func finalizeProxyAgySnapshot(summaryWindows, geminiWindows []Window, summaryErr, modelsErr error) (Snapshot, error) {
 	windows := mergeAgyWindows(summaryWindows, geminiWindows)
 	if len(windows) == 0 {
 		return Snapshot{}, cmp.Or(summaryErr, modelsErr, error(NewUsageError(ErrorCodeParseError, agyLabel)))
@@ -181,6 +183,12 @@ func decodeProxyAgyUsage(summaryBody, modelsBody []byte) (Snapshot, error) {
 		Balances:  []Balance{},
 		SpendCaps: []SpendCap{},
 	}, nil
+}
+
+func decodeProxyAgyUsage(summaryBody, modelsBody []byte) (Snapshot, error) {
+	summaryWindows, summaryErr := decodeProxyAgySummary(summaryBody)
+	geminiWindows, modelsErr := decodeProxyAgyModels(modelsBody)
+	return finalizeProxyAgySnapshot(summaryWindows, geminiWindows, summaryErr, modelsErr)
 }
 
 func proxyBaseSnapshot(t Target) Snapshot {
