@@ -10199,6 +10199,13 @@ describe("Always-on shelf (#2471)", () => {
         screen.queryByTestId("session-sidebar-always-on-agents-empty")
       ).not.toBeInTheDocument();
       expect(document.querySelector("[data-testid^='session-sidebar-computer-']")).toBeNull();
+      // The older computer is reached for its workspaces, so its reads have run by now; none of
+      // them asks for sessions.
+      await waitFor(() =>
+        expect(requested.some(url => url.pathname.startsWith("/c/cmp_old/api/workspaces"))).toBe(
+          true
+        )
+      );
       expect(oldReads()).toEqual([]);
     });
   });
