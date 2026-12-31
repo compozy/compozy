@@ -3,7 +3,6 @@ package session
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
@@ -84,49 +83,4 @@ func waitForSubagentFinalize(ctx context.Context, delay time.Duration) bool {
 	case <-timer.C:
 		return true
 	}
-}
-
-// errDelegateQuotaWait marks a stopped child that keeps its quota wait after its parent stopped.
-var errDelegateQuotaWait = errors.New("session: cancel the quota wait of a stopped delegate")
-
-// retireParentDelegate stops one delegate of a stopped parent. No sweep finds a stopped child, and its wait
-// can open it again, so a failed cancellation of that wait gets more attempts here.
-func (s *subagentService) retireParentDelegate(
-	ctx context.Context, row *store.SessionSubagent, current func() bool,
-) error {
-	delay := subagentFinalizeBackoff
-	for attempt := 1; ; attempt++ {
-		stopCtx, cancel := context.WithTimeout(ctx, s.stopBudget())
-		err := s.stopParentDelegate(stopCtx, row)
-		cancel()
-		if !errors.Is(err, errDelegateQuotaWait) || attempt == subagentFinalizeAttempts {
-			return err
-		}
-		if !waitForSubagentFinalize(ctx, delay) {
-			return errors.Join(err, ctx.Err())
-		}
-		delay = min(2*delay, subagentFinalizeMaxDelay)
-		stands, standsErr := s.parentStopStands(ctx, row.ParentSessionID, current)
-		if standsErr != nil {
-			return errors.Join(err, standsErr)
-		}
-		if !stands {
-			return nil
-		}
-	}
-}
-
-// parentStopStands reports whether the parent is still stopped. A resumed parent owns its children again.
-func (s *subagentService) parentStopStands(ctx context.Context, parent string, current func() bool) (bool, error) {
-	if current != nil {
-		return current(), nil
-	}
-	snap, err := s.runtime.Snapshot(ctx, parent)
-	if errors.Is(err, ErrSessionNotFound) {
-		return true, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("session: read parent %q of a stopped delegate: %w", parent, err)
-	}
-	return snap.Info == nil || !liveState(snap.Info.State) || snap.Info.State == StateStopping, nil
 }
