@@ -215,7 +215,7 @@ Limites da espera:
 - Loops, Goals e automações não usam essa espera. Eles mantêm as próprias regras de novas tentativas.
 - Um provider no login direto não usa essa espera. Consulte [Aguardar o fim do limite do provider](/docs/agents/providers#wait-for-a-provider-limit-to-reset).
 
-Com **Continuar sessões quando a cota voltar** desativada, o aviso mostra **A retomada automática está desativada**. Ele informa quando uma conta volta. Envie uma mensagem depois disso para continuar.
+Com **Continuar sessões quando a cota voltar** desativada, o aviso mostra **A retomada automática está desativada**. Ele informa quando uma conta volta. Envie uma mensagem depois disso para continuar. Se você desativar a opção durante uma espera, o CompozyOS mantém uma mensagem que não foi executada, e o aviso informa que ela será executada antes da nova. Clique em **Não continuar** para descartá-la.
 
 ## Desligar ou desconectar
 
@@ -307,18 +307,19 @@ No fluxo de eventos, um evento `error` com `provider_error.quota_wait: true` é 
 
 ## Solução de problemas
 
-| Código de erro                                         | Causa                                                          | Correção                                                                             |
-| ------------------------------------------------------ | -------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `provider_proxy_unreachable`                           | O servidor não responde.                                       | Inicie o servidor ou execute `compozy provider proxy off`.                           |
-| `provider_proxy_client_key_refused`                    | O servidor recusou a chave do cliente.                         | Execute `compozy provider proxy connect` com uma chave válida.                       |
-| `provider_proxy_management_key_refused`                | O servidor recusou a chave de gerenciamento.                   | Consulte [Regras da chave de gerenciamento](#management-key-rules).                  |
-| `provider_proxy_update_required`                       | O servidor não tem a API de gerenciamento v8.                  | Atualize o CLIProxyAPI.                                                              |
-| `provider_proxy_address_not_allowed`                   | O endereço usa `http` com um host público ou tem um caminho.   | Use `https` ou um IP privado. O CompozyOS recusa `http` com um nome de host privado. |
-| `provider_proxy_private_http_acknowledgement_required` | Um script enviou um endereço `http` privado sem a confirmação. | Defina `acknowledge_private_http` como `true` na requisição `PUT`.                   |
-| `provider_proxy_no_account`                            | Nenhuma conta desse provider está conectada.                   | Entre novamente no CLIProxyAPI.                                                      |
-| `provider_proxy_agent_unsupported`                     | O adaptador instalado não pode usar um proxy.                  | Execute `compozy provider adapter update` com o ID do provider.                      |
-| `provider_proxy_provider_unsupported`                  | Esse provider não pode usar o proxy.                           | Remova-o de `provider_proxy.providers`.                                              |
-| `provider_proxy_operator_only`                         | Um agente ou outro dispositivo tentou alterar o proxy.         | Faça a alteração no computador que executa o CompozyOS.                              |
+| Código de erro                                         | Causa                                                                  | Correção                                                                             |
+| ------------------------------------------------------ | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `provider_proxy_unreachable`                           | O servidor não responde.                                               | Inicie o servidor ou execute `compozy provider proxy off`.                           |
+| `provider_proxy_client_key_refused`                    | O servidor recusou a chave do cliente.                                 | Execute `compozy provider proxy connect` com uma chave válida.                       |
+| `provider_proxy_management_key_refused`                | O servidor recusou a chave de gerenciamento.                           | Consulte [Regras da chave de gerenciamento](#management-key-rules).                  |
+| `provider_proxy_management_key_missing`                | O teste de conta exige a chave de gerenciamento, e nenhuma está salva. | Em Configurações, clique em **Adicionar chave de gerenciamento**.                    |
+| `provider_proxy_update_required`                       | O servidor não tem a API de gerenciamento v8.                          | Atualize o CLIProxyAPI.                                                              |
+| `provider_proxy_address_not_allowed`                   | O endereço usa `http` com um host público ou tem um caminho.           | Use `https` ou um IP privado. O CompozyOS recusa `http` com um nome de host privado. |
+| `provider_proxy_private_http_acknowledgement_required` | Um script enviou um endereço `http` privado sem a confirmação.         | Defina `acknowledge_private_http` como `true` na requisição `PUT`.                   |
+| `provider_proxy_no_account`                            | Nenhuma conta desse provider está conectada.                           | Entre novamente no CLIProxyAPI.                                                      |
+| `provider_proxy_agent_unsupported`                     | O adaptador instalado não pode usar um proxy.                          | Execute `compozy provider adapter update` com o ID do provider.                      |
+| `provider_proxy_provider_unsupported`                  | Esse provider não pode usar o proxy.                                   | Remova-o de `provider_proxy.providers`.                                              |
+| `provider_proxy_operator_only`                         | Um agente ou outro dispositivo tentou alterar o proxy.                 | Faça a alteração no computador que executa o CompozyOS.                              |
 
 ## Páginas relacionadas
 

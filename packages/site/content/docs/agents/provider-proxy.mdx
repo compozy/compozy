@@ -271,7 +271,9 @@ Limits of the wait:
   [Wait for a provider limit to reset](/docs/agents/providers#wait-for-a-provider-limit-to-reset).
 
 With **Continue sessions when quota returns** off, the notice reads **Automatic resume is off**. It tells
-you when an account returns. Send a message then to continue.
+you when an account returns. Send a message then to continue. If you turn this off during a wait,
+CompozyOS keeps a message that did not run, and the notice says that it runs before the new one. Click
+**Don't continue** to drop it.
 
 ## Turn off or disconnect
 
@@ -378,6 +380,7 @@ handles.
 | `provider_proxy_unreachable`                           | The server does not answer.                                      | Start the server, or run `compozy provider proxy off`.                            |
 | `provider_proxy_client_key_refused`                    | The server refused the client key.                               | Run `compozy provider proxy connect` with a valid key.                            |
 | `provider_proxy_management_key_refused`                | The server refused the management key.                           | See [Management key rules](#management-key-rules).                                |
+| `provider_proxy_management_key_missing`                | An account test needs the management key, and none is saved.     | In Settings, click **Add management key**.                                        |
 | `provider_proxy_update_required`                       | The server has no v8 management API.                             | Update CLIProxyAPI.                                                               |
 | `provider_proxy_address_not_allowed`                   | The address uses `http` to a public host, or has a path.         | Use `https`, or a private IP address. `http` with a private host name is refused. |
 | `provider_proxy_private_http_acknowledgement_required` | A script sent a private `http` address without its confirmation. | Set `acknowledge_private_http` to `true` in the `PUT` request.                    |

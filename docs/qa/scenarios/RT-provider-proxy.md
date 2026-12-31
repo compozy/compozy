@@ -59,7 +59,9 @@ keys and fictional account names.
     `Stopped continuing by itself after repeated quota refusals`.
 12. Click **Don't continue** during a wait. The notice goes away, and a message that did not run shows **Not sent**. Repeat
     with the cancel route. Then turn off **Continue sessions when quota returns** and refuse a turn. The notice reads
-    **Automatic resume is off** and has no **Don't continue**. `quota_wait.state` is `resume_off`.
+    **Automatic resume is off** and has no **Don't continue**. `quota_wait.state` is `resume_off`. Repeat, but turn the setting off
+    during a wait whose message did not run. The notice adds that the waiting message runs before the new one, and it has
+    **Don't continue**.
 13. Run a Loop, a Goal and an automation on the full pool. They keep their own retry rules and do not enter the
     quota wait.
 14. Fail one account test, also with a 401 or 403 whose body has `verified: false`. Only that account pauses for 30 minutes. The
