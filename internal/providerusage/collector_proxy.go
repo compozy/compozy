@@ -434,7 +434,7 @@ func (c *ProxyCollector) buildAccounts(
 				item.Error = cloneUsageError(entry.lastErr)
 			}
 			if item.State == PoolAccountWaiting && item.AvailableAt == nil {
-				item.AvailableAt = exhaustedAvailableAt(item.Windows, now)
+				item.AvailableAt = exhaustedAvailableAtWithBlocks(item.Windows, a.Blocks, now)
 			}
 		}
 		result = append(result, item)

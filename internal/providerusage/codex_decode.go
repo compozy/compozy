@@ -131,13 +131,8 @@ func decodeCodexRPC(limits codexRPCLimits) (Snapshot, error) {
 	return snapshot, nil
 }
 func decodeCodexHTTP(data []byte) (Snapshot, error) {
-	snapshot, _, err := decodeCodexHTTPWithLimitFlag(data)
+	snapshot, _, _, err := decodeCodexHTTPDetailed(data)
 	return snapshot, err
-}
-
-func decodeCodexHTTPWithLimitFlag(data []byte) (Snapshot, bool, error) {
-	snapshot, blocked, _, err := decodeCodexHTTPDetailed(data)
-	return snapshot, blocked, err
 }
 
 func decodeCodexHTTPDetailed(data []byte) (Snapshot, bool, map[string]bool, error) {

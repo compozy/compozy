@@ -55,6 +55,9 @@ func applyProxyBlocks(windows []Window, blocks []ProxyAccountBlock, now time.Tim
 		if !ov.applied {
 			continue
 		}
+		if windows[i].UsedPercent != nil && *windows[i].UsedPercent >= 100 {
+			ov.add(windows[i].ResetsAt, now)
+		}
 		windows[i].UsedPercent = new(100.0)
 		if ov.unknown {
 			windows[i].ResetsAt = nil
@@ -128,7 +131,28 @@ func primaryWindowIndex(windows []Window) int {
 }
 
 func exhaustedAvailableAt(windows []Window, now time.Time) *time.Time {
+	return exhaustedAvailableAtWithBlocks(windows, nil, now)
+}
+
+func exhaustedAvailableAtWithBlocks(
+	windows []Window,
+	blocks []ProxyAccountBlock,
+	now time.Time,
+) *time.Time {
 	accountWide, hasAccountWide, accountWideUnknown := exhaustedAccountWideReset(windows, now)
+	for _, block := range blocks {
+		if !block.Quota || block.Model != "" {
+			continue
+		}
+		hasAccountWide = true
+		if block.RetryAt == nil || !block.RetryAt.After(now) {
+			accountWideUnknown = true
+			continue
+		}
+		if accountWide == nil || block.RetryAt.After(*accountWide) {
+			accountWide = clonePointer(block.RetryAt)
+		}
+	}
 	modelReset, allModelsExhausted := exhaustedModelReset(windows, now)
 	if !hasAccountWide {
 		if allModelsExhausted {
@@ -204,8 +228,9 @@ func (c *ProxyCollector) readAgyAccountUsage(
 	ctx context.Context, t Target, account ProxyAccount,
 ) proxyReadResult {
 	var (
-		summaryBody []byte
-		summaryErr  *UsageError
+		hasSummaryBody bool
+		summaryWindows []Window
+		summaryErr     *UsageError
 	)
 	resp, err := c.source.ReadUsage(ctx, account)
 	switch {
@@ -220,24 +245,34 @@ func (c *ProxyCollector) readAgyAccountUsage(
 		return proxyReadResult{usageErr: rateErr, rateLimitErr: rateErr}
 	case resp.StatusCode != http.StatusOK:
 		summaryErr = classifyProxyStatusCode(resp.StatusCode, resp.RetryAfter, t.ProviderName)
-	default:
-		summaryBody = resp.Body
+	case len(resp.Body) > 0:
+		hasSummaryBody = true
+		var decodeErr error
+		summaryWindows, decodeErr = decodeProxyAgySummary(resp.Body)
+		if decodeErr != nil {
+			summaryErr = AsUsageError(decodeErr, t.ProviderName)
+		}
 	}
 
 	var (
-		modelsBody         []byte
+		hasModelsBody      bool
+		geminiWindows      []Window
+		modelsErr          error
 		fallbackErr        *UsageError
 		modelsRateLimitErr *UsageError
 	)
 	if modelsSrc, ok := c.source.(ProxyAgyModelsSource); ok {
-		modelsCtx, cancel := optionalAgyLookupContext(ctx, len(summaryBody) > 0)
-		modelsResp, modelsErr := modelsSrc.ReadAgyModels(modelsCtx, account)
+		modelsCtx, cancel := optionalAgyLookupContext(ctx, len(summaryWindows) > 0)
+		modelsResp, modelsCallErr := modelsSrc.ReadAgyModels(modelsCtx, account)
 		cancel()
 		switch {
-		case modelsErr == nil && modelsResp.StatusCode == http.StatusOK:
-			modelsBody = modelsResp.Body
-		case modelsErr != nil:
-			fallbackErr = AsUsageError(modelsErr, t.ProviderName)
+		case modelsCallErr == nil && modelsResp.StatusCode == http.StatusOK:
+			if len(modelsResp.Body) > 0 {
+				hasModelsBody = true
+				geminiWindows, modelsErr = decodeProxyAgyModels(modelsResp.Body)
+			}
+		case modelsCallErr != nil:
+			fallbackErr = AsUsageError(modelsCallErr, t.ProviderName)
 			if fallbackErr.Code == ErrorCodeProviderRateLimited {
 				modelsRateLimitErr = fallbackErr
 			}
@@ -249,18 +284,23 @@ func (c *ProxyCollector) readAgyAccountUsage(
 		}
 	}
 
-	if len(summaryBody) > 0 || len(modelsBody) > 0 {
-		snap, decodeErr := decodeProxyAgyUsage(summaryBody, modelsBody)
+	if len(summaryWindows) > 0 || len(geminiWindows) > 0 {
+		snap, decodeErr := finalizeProxyAgySnapshot(summaryWindows, geminiWindows, nil, nil)
 		if decodeErr == nil {
 			return proxyReadResult{snapshot: snap, rateLimitErr: modelsRateLimitErr}
 		}
-		if modelsRateLimitErr != nil {
-			return proxyReadResult{usageErr: modelsRateLimitErr, rateLimitErr: modelsRateLimitErr}
-		}
-		return proxyReadResult{usageErr: cmp.Or(summaryErr, AsUsageError(decodeErr, t.ProviderName))}
 	}
 	if modelsRateLimitErr != nil {
 		return proxyReadResult{usageErr: modelsRateLimitErr, rateLimitErr: modelsRateLimitErr}
+	}
+	if hasSummaryBody || hasModelsBody {
+		var parseErr *UsageError
+		if modelsErr != nil {
+			parseErr = AsUsageError(modelsErr, t.ProviderName)
+		}
+		return proxyReadResult{
+			usageErr: cmp.Or(summaryErr, parseErr, NewUsageError(ErrorCodeParseError, t.ProviderName)),
+		}
 	}
 	finalErr := cmp.Or(summaryErr, fallbackErr, NewUsageError(ErrorCodeProviderUnavailable, t.ProviderName))
 	return proxyReadResult{usageErr: finalErr}
