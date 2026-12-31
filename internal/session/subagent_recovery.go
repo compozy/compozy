@@ -121,6 +121,11 @@ func (s *subagentService) recoverChild(ctx context.Context, row *store.SessionSu
 	if err != nil {
 		return err
 	}
+	if snap.quotaWaitErr != nil {
+		// The result of a child that waits is the refused turn. Read the wait before any result.
+		s.retryAfterChildQuotaRead("recover", *row.ChildSessionID, s.recoverChild)
+		return childQuotaReadError(*row.ChildSessionID, snap.quotaWaitErr)
+	}
 	if snap.Delivering || snap.WaitingForQuota {
 		return nil
 	}

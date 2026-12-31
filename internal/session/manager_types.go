@@ -176,6 +176,7 @@ type Manager struct {
 	providerProxy                 ProviderProxyRouter
 	providerPools                 ProviderPools
 	quotaGate                     quotaGate
+	quotaBootScan                 quotaBootScan
 	quotaWaitTrack                quotaWaitTracker
 	repeatPolicy                  atomic.Pointer[repeatPolicy]
 	mcpAuthority                  atomic.Pointer[MCPAuthorityResolver]
