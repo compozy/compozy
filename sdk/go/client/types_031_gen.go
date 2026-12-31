@@ -7,6 +7,29 @@ import (
 	"time"
 )
 
+// SessionInteractionsResponse is a daemon API value.
+type SessionInteractionsResponse struct {
+	Interactions []PendingInteractionPayload `json:"interactions"`
+}
+
+// SessionLabel is a daemon API value.
+type SessionLabel struct {
+	ID       string  `json:"id"`
+	Name     string  `json:"name"`
+	NameKey  string  `json:"name_key"`
+	Color    string  `json:"color"`
+	GroupID  *string `json:"group_id"`
+	Position int     `json:"position"`
+	Archived bool    `json:"archived"`
+}
+
+// SessionLabelBucket is a daemon API value.
+type SessionLabelBucket struct {
+	LabelID       *string       `json:"label_id"`
+	Total         int           `json:"total"`
+	ArchivedLabel *SessionLabel `json:"archived_label,omitzero"`
+}
+
 // SessionLabelCatalog is a daemon API value.
 type SessionLabelCatalog struct {
 	Revision string              `json:"revision"`
@@ -420,20 +443,3 @@ type SessionPresenceResponse struct {
 
 // SessionProcessAttribution is a daemon API value.
 type SessionProcessAttribution string
-
-// SessionProcessGroupPayload is a daemon API value.
-type SessionProcessGroupPayload struct {
-	SessionID   string                      `json:"session_id"`
-	WorkspaceID string                      `json:"workspace_id"`
-	Profile     string                      `json:"profile"`
-	SessionName string                      `json:"session_name"`
-	Orphaned    bool                        `json:"orphaned"`
-	Items       []SessionProcessPayload     `json:"items"`
-	Trees       []SessionProcessTreePayload `json:"trees,omitempty"`
-}
-
-// SessionProcessKind is a daemon API value.
-type SessionProcessKind string
-
-// SessionProcessOutcome is a daemon API value.
-type SessionProcessOutcome string

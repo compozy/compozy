@@ -12,17 +12,18 @@ import (
 	commandpkg "github.com/compozy/compozy/internal/command"
 	"github.com/compozy/compozy/internal/mention"
 	"github.com/compozy/compozy/internal/store"
-	"github.com/compozy/compozy/internal/transcript"
 )
 
 const defaultSilentQuotaTurnThreshold = 2 * time.Minute
 
-// QuotaWaitInfo summarizes a session's active provider-quota wait for session payloads and UI state.
+// QuotaWaitInfo summarizes a session's provider-quota wait for session payloads and UI state.
 type QuotaWaitInfo struct {
-	Provider string     `json:"provider"`
-	Since    time.Time  `json:"since"`
-	Until    *time.Time `json:"until,omitempty"`
-	Attempt  int        `json:"attempt"`
+	Provider       string         `json:"provider"`
+	Since          time.Time      `json:"since"`
+	Until          *time.Time     `json:"until,omitempty"`
+	Attempt        int            `json:"attempt"`
+	State          QuotaWaitState `json:"state"`
+	MessageWaiting bool           `json:"message_waiting"`
 }
 
 // Clone returns an isolated copy of QuotaWaitInfo.
@@ -45,7 +46,8 @@ func quotaWaitInfoEqual(a, b *QuotaWaitInfo) bool {
 	if a == nil || b == nil {
 		return false
 	}
-	if a.Provider != b.Provider || !a.Since.Equal(b.Since) || a.Attempt != b.Attempt {
+	if a.Provider != b.Provider || !a.Since.Equal(b.Since) || a.Attempt != b.Attempt ||
+		a.State != b.State || a.MessageWaiting != b.MessageWaiting {
 		return false
 	}
 	if (a.Until == nil) != (b.Until == nil) {
@@ -250,6 +252,11 @@ func (m *Manager) prepareQueuedQuotaWaitDispatch(
 	if entry.quotaWait == nil || req == nil {
 		return
 	}
+	continuing := m.continuingQuotaWaitInfo(entry)
+	m.quotaGateSetContinuing(target, continuing)
+	if live, ok := m.Get(target); ok {
+		m.refreshQuotaWaitSession(ctx, live)
+	}
 	req.quotaWait = entry.quotaWait.Clone()
 	switch entry.quotaWait.Mode {
 	case store.SessionInputQuotaWaitModeReplay:
@@ -298,6 +305,11 @@ func (m *Manager) observeQuotaTurnEvent(
 		}
 		if m.quotaWaitExcludedOwner(ctx, turnState) || pool.Status != ProviderPoolWaiting || !pool.ResumeSessions {
 			return false
+		}
+		if event.ProviderError != nil {
+			cloned := *event.ProviderError
+			cloned.QuotaWait = true
+			event.ProviderError = &cloned
 		}
 		return true
 	default:
@@ -407,40 +419,10 @@ func (m *Manager) enterQuotaWaitOnRefusal(
 
 	attempt, waitStartedAt := m.advanceQuotaAttempt(target.ID, turnState, key, pool.ReopensAt, now)
 	mode := quotaWaitModeForTurn(turnState)
+	userTurnID := quotaWaitUserTurnID(turnState.quotaWait, turnState.turnID)
 
 	if attempt >= quotaGateMaxRefusals {
-		turnState.quotaWaitExhausted = true
-		if mode == store.SessionInputQuotaWaitModeContinue {
-			if m.inputQueue != nil {
-				_, _ = m.inputQueue.CancelQuotaWaits(ctx, target.ID, store.SessionInputQuotaWaitModeContinue)
-			}
-			m.unregisterQuotaGateSession(target.ID)
-		} else {
-			wait := &store.SessionInputQuotaWait{
-				Mode:          mode,
-				SourceTurnID:  turnState.turnID,
-				Provider:      key.provider,
-				Model:         key.model,
-				RouteID:       key.routeID,
-				WaitStartedAt: waitStartedAt,
-				RefusedAt:     now,
-				Attempt:       attempt,
-			}
-			entry, _, _ := m.enqueueQuotaWaitForTurn(ctx, turnState, wait)
-			m.registerQuotaGateWait(target.ID, key, waitStartedAt, time.Time{}, true, false, entry.ID)
-		}
-		m.logQuotaWaitEnded(ctx, target, key, mode, attempt, "attempt_limit")
-		m.emitTranscriptMarker(
-			ctx, target, turnState.turnID, transcript.MarkerProviderQuotaWait,
-			"Stopped automatic resume after repeated quota refusals.",
-			map[string]any{
-				"provider": key.provider,
-				"mode":     mode,
-				"attempt":  attempt,
-				"reason":   "attempt_limit",
-			},
-		)
-		m.refreshQuotaWaitSession(ctx, target)
+		m.exhaustQuotaWaitOnRefusal(ctx, turnState, key, mode, userTurnID, attempt, waitStartedAt, now)
 		return true
 	}
 
@@ -453,6 +435,7 @@ func (m *Manager) enterQuotaWaitOnRefusal(
 	wait := &store.SessionInputQuotaWait{
 		Mode:          mode,
 		SourceTurnID:  turnState.turnID,
+		UserTurnID:    userTurnID,
 		Provider:      key.provider,
 		Model:         key.model,
 		RouteID:       key.routeID,

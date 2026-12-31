@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+// SettingsRedactPayload is a daemon API value.
+type SettingsRedactPayload struct {
+	Enabled bool `json:"enabled"`
+}
+
 // SettingsRoleConfigPayload is a daemon API value.
 type SettingsRoleConfigPayload struct {
 	Enabled         bool                          `json:"enabled"`

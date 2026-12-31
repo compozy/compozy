@@ -8742,12 +8742,17 @@ func addProviderQuotaWaitSchemas(t *testing.T, baseline map[string]any) {
 	}
 	components["SessionQuotaWaitPayload"] = map[string]any{
 		"type":     "object",
-		"required": []any{"attempt", "provider", "since"},
+		"required": []any{"attempt", "message_waiting", "provider", "since", "state"},
 		"properties": map[string]any{
-			"attempt":  map[string]any{"type": "integer"},
-			"provider": map[string]any{"type": "string"},
-			"since":    map[string]any{"type": "string", "format": "date-time"},
-			"until":    map[string]any{"type": "string", "format": "date-time", "nullable": true},
+			"attempt":         map[string]any{"type": "integer"},
+			"message_waiting": map[string]any{"type": "boolean"},
+			"provider":        map[string]any{"type": "string"},
+			"since":           map[string]any{"type": "string", "format": "date-time"},
+			"state": map[string]any{
+				"type": "string",
+				"enum": []any{"waiting", "resume_off", "continuing", "attempts_ended"},
+			},
+			"until": map[string]any{"type": "string", "format": "date-time", "nullable": true},
 		},
 	}
 	quotaWaitField := map[string]any{

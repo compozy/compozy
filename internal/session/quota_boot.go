@@ -1,15 +1,111 @@
 package session
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/transcript"
 )
+
+// QuotaWaitState reports the lifecycle state of a session's provider-quota wait.
+type QuotaWaitState string
+
+const (
+	QuotaWaitStateWaiting       QuotaWaitState = "waiting"
+	QuotaWaitStateResumeOff     QuotaWaitState = "resume_off"
+	QuotaWaitStateContinuing    QuotaWaitState = "continuing"
+	QuotaWaitStateAttemptsEnded QuotaWaitState = "attempts_ended"
+)
+
+// IsActiveWait reports whether q represents a session actively waiting for or continuing on quota.
+// attempts_ended keeps the payload visible while the row stays without marking the session Waiting.
+func (q *QuotaWaitInfo) IsActiveWait() bool {
+	return q != nil && q.State != QuotaWaitStateAttemptsEnded
+}
+
+func quotaWaitUserTurnID(prev *store.SessionInputQuotaWait, turnID string) string {
+	if prev != nil {
+		if id := cmp.Or(strings.TrimSpace(prev.UserTurnID), strings.TrimSpace(prev.SourceTurnID)); id != "" {
+			return id
+		}
+	}
+	return strings.TrimSpace(turnID)
+}
+
+func isOperatorPromptOriginJSON(raw json.RawMessage) bool {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || trimmed == "null" {
+		return true
+	}
+	var origin acp.PromptOriginMeta
+	if err := json.Unmarshal(raw, &origin); err != nil {
+		return true
+	}
+	return origin.Kind == "" || origin.Kind == acp.PromptOriginKindOperator
+}
+
+func quotaWaitEntryHoldsOperatorMessage(entry *store.SessionInputQueueEntry) bool {
+	if entry == nil || entry.QuotaWait == nil || entry.QuotaWait.Mode != store.SessionInputQuotaWaitModeReplay {
+		return false
+	}
+	if entry.OwnerKind == store.SessionInputOwnerSynthetic ||
+		entry.SyntheticPrompt != nil ||
+		entry.OriginClass == store.SessionInputOriginClassSynthetic ||
+		entry.AppIngress {
+		return false
+	}
+	return isOperatorPromptOriginJSON(entry.Origin)
+}
+
+func quotaWaitQueuedInputHoldsOperatorMessage(entry *queuedInput) bool {
+	if entry == nil || entry.quotaWait == nil || entry.quotaWait.Mode != store.SessionInputQuotaWaitModeReplay {
+		return false
+	}
+	if entry.syntheticPrompt != nil ||
+		entry.originClass == store.SessionInputOriginClassSynthetic ||
+		entry.appIngress {
+		return false
+	}
+	return isOperatorPromptOriginJSON(entry.origin)
+}
+
+func (m *Manager) quotaWaitUntilFor(w *store.SessionInputQuotaWait) (*time.Time, ProviderPoolState, bool) {
+	if w == nil {
+		return nil, ProviderPoolState{}, false
+	}
+	var until *time.Time
+	pool, routed := m.lookupProviderPool(w.Provider, w.Model)
+	if routed && pool.ReopensAt != nil {
+		until = cloneTimePtr(pool.ReopensAt)
+	}
+	if w.NotBefore != nil && (until == nil || w.NotBefore.After(*until)) {
+		until = cloneTimePtr(w.NotBefore)
+	}
+	return until, pool, routed
+}
+
+func (m *Manager) continuingQuotaWaitInfo(entry *queuedInput) *QuotaWaitInfo {
+	if entry == nil || entry.quotaWait == nil {
+		return nil
+	}
+	w := entry.quotaWait
+	until, _, _ := m.quotaWaitUntilFor(w)
+	return &QuotaWaitInfo{
+		Provider:       w.Provider,
+		Since:          w.WaitStartedAt.UTC(),
+		Until:          until,
+		Attempt:        w.Attempt,
+		State:          QuotaWaitStateContinuing,
+		MessageWaiting: quotaWaitQueuedInputHoldsOperatorMessage(entry),
+	}
+}
 
 // QuotaWaitFromSupervision extracts active quota wait metadata from supervision work signals.
 func QuotaWaitFromSupervision(state *SupervisionState) *QuotaWaitInfo {
@@ -24,11 +120,12 @@ func QuotaWaitFromSupervision(state *SupervisionState) *QuotaWaitInfo {
 	return nil
 }
 
-// QuotaWorkSignals projects pending quota wait rows (and resume_sessions=false pool waits)
-// as WorkSignalProviderQuota rather than WorkSignalHeldInput.
+// QuotaWorkSignals projects active quota waits (and resume_sessions=false pool waits)
+// as WorkSignalProviderQuota rather than WorkSignalHeldInput. Exhausted rows (attempts_ended)
+// do not emit WorkSignalProviderQuota so badge, waiting_on, and attention stay unchanged.
 func (m *Manager) QuotaWorkSignals(ctx context.Context, sessionID string) ([]WorkSignal, error) {
 	wait, ok, err := m.QuotaWaitForSession(ctx, sessionID)
-	if err != nil || !ok || wait == nil {
+	if err != nil || !ok || !wait.IsActiveWait() {
 		return nil, err
 	}
 	return []WorkSignal{{
@@ -40,8 +137,8 @@ func (m *Manager) QuotaWorkSignals(ctx context.Context, sessionID string) ([]Wor
 	}}, nil
 }
 
-// QuotaWaitForSession returns the current quota wait summary for a session, combining durable wait rows
-// with live provider pool reopen timestamps. Exhausted rows (attempt >= 5) clear the waiting state.
+// QuotaWaitForSession returns the current quota wait summary for a session, combining durable wait rows,
+// continuing release permits, and live provider pool state.
 func (m *Manager) QuotaWaitForSession(ctx context.Context, sessionID string) (*QuotaWaitInfo, bool, error) {
 	if m == nil {
 		return nil, false, nil
@@ -57,23 +154,31 @@ func (m *Manager) QuotaWaitForSession(ctx context.Context, sessionID string) (*Q
 		}
 		for i := range waits {
 			w := waits[i].QuotaWait
-			if w == nil || w.Attempt >= quotaGateMaxRefusals {
+			if w == nil {
 				continue
 			}
-			var until *time.Time
-			if pool, routed := m.lookupProviderPool(w.Provider, w.Model); routed && pool.ReopensAt != nil {
-				until = cloneTimePtr(pool.ReopensAt)
-			}
-			if w.NotBefore != nil && (until == nil || w.NotBefore.After(*until)) {
-				until = cloneTimePtr(w.NotBefore)
+			until, pool, routed := m.quotaWaitUntilFor(w)
+			state := QuotaWaitStateWaiting
+			switch {
+			case w.Attempt >= quotaGateMaxRefusals:
+				state = QuotaWaitStateAttemptsEnded
+			case m.quotaGateHasContinuingPermit(targetID):
+				state = QuotaWaitStateContinuing
+			case (routed && !pool.ResumeSessions) || m.quotaGateIsKeepOnly(targetID):
+				state = QuotaWaitStateResumeOff
 			}
 			return &QuotaWaitInfo{
-				Provider: w.Provider,
-				Since:    w.WaitStartedAt.UTC(),
-				Until:    until,
-				Attempt:  w.Attempt,
+				Provider:       w.Provider,
+				Since:          w.WaitStartedAt.UTC(),
+				Until:          until,
+				Attempt:        w.Attempt,
+				State:          state,
+				MessageWaiting: quotaWaitEntryHoldsOperatorMessage(&waits[i]),
 			}, true, nil
 		}
+	}
+	if continuing, ok := m.quotaGateContinuingInfo(targetID); ok && continuing != nil {
+		return continuing, true, nil
 	}
 	if key, since, cachedUntil, ok := m.quotaWaitTrack.resumeOffSnapshot(targetID); ok {
 		pool, routed := m.lookupProviderPool(key.provider, key.model)
@@ -83,10 +188,12 @@ func (m *Manager) QuotaWaitForSession(ctx context.Context, sessionID string) (*Q
 				until = cachedUntil
 			}
 			return &QuotaWaitInfo{
-				Provider: key.provider,
-				Since:    since.UTC(),
-				Until:    until,
-				Attempt:  0,
+				Provider:       key.provider,
+				Since:          since.UTC(),
+				Until:          until,
+				Attempt:        0,
+				State:          QuotaWaitStateResumeOff,
+				MessageWaiting: false,
 			}, true, nil
 		}
 		m.quotaWaitTrack.clearSession(targetID)
@@ -175,12 +282,16 @@ func (m *Manager) recoverShutdownQuotaWaitSession(ctx context.Context, sessionID
 	if wait == nil {
 		return ""
 	}
+	if wait.Attempt >= quotaGateMaxRefusals {
+		m.unregisterQuotaGateSession(sessionID)
+		return ""
+	}
 	key := makeQuotaGateKey(wait.RouteID, wait.Provider, wait.Model)
 	var notBefore time.Time
 	if wait.NotBefore != nil {
 		notBefore = wait.NotBefore.UTC()
 	}
-	keepOnly := !autoContinue || wait.Attempt >= quotaGateMaxRefusals
+	keepOnly := !autoContinue
 	entryIDs := make([]string, 0, len(waits))
 	for i := range waits {
 		if waits[i].ID != "" {

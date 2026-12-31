@@ -1284,6 +1284,7 @@ export type ProviderErrorDiagnostic = {
   next_action: string;
   occurrence_count: number;
   provider: string;
+  quota_wait?: boolean;
   retry_at?: string | null;
 };
 

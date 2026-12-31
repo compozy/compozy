@@ -3,10 +3,12 @@ package daemon
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"maps"
 	"time"
 
 	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/providerproxy"
 	"github.com/compozy/compozy/internal/providerusage"
 	settingspkg "github.com/compozy/compozy/internal/settings"
@@ -135,11 +137,26 @@ func (d *Daemon) saveProviderProxyWith(
 	}
 	if err := writeOverlay(ctx, d.homePaths, target, cfg); err != nil {
 		if config.IsOverlayCommittedCleanupError(err) {
-			return errors.Join(err, d.syncProviderProxyBaseline(ctx, state, cfg))
+			d.proxySaveLogger(state).WarnContext(
+				ctx,
+				"provider proxy overlay committed with post-commit cleanup error",
+				"error", diagnostics.Redact(err.Error()),
+			)
+			return d.syncProviderProxyBaseline(ctx, state, cfg)
 		}
 		return rollback(err)
 	}
 	return d.syncProviderProxyBaseline(ctx, state, cfg)
+}
+
+func (d *Daemon) proxySaveLogger(state *bootState) *slog.Logger {
+	if state != nil && state.logger != nil {
+		return state.logger
+	}
+	if d != nil && d.logger != nil {
+		return d.logger
+	}
+	return slog.Default()
 }
 
 func (d *Daemon) syncProviderProxyBaseline(

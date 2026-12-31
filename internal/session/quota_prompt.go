@@ -209,6 +209,9 @@ func (m *Manager) buildQuotaWaitInsert(
 		QuotaWait:              wait.Clone(),
 		Now:                    enqueuedAt,
 	}
+	if snap.turnSource == TurnSourceSynthetic {
+		insert.OriginClass = store.SessionInputOriginClassSynthetic
+	}
 	if snap.turnSource == TurnSourceSynthetic && snap.synthetic != nil {
 		turnID, err := m.newPromptTurnID()
 		if err != nil {
@@ -412,12 +415,19 @@ func (m *Manager) refreshQuotaWaitSession(ctx context.Context, target *Session) 
 	if m == nil || target == nil {
 		return
 	}
+	wait, _, waitErr := m.QuotaWaitForSession(ctx, target.ID)
+	var state *SupervisionState
 	if m.workSignals.hasExternalSources() {
-		state := m.workSignals.Inspect(ctx, target.ID, m.now().UTC())
-		target.mu.Lock()
-		target.installSupervisionLocked(state)
-		target.mu.Unlock()
+		state = m.workSignals.Inspect(ctx, target.ID, m.now().UTC())
 	}
+	target.mu.Lock()
+	if waitErr == nil {
+		target.quotaWait = wait.Clone()
+	}
+	if state != nil {
+		target.installSupervisionLocked(state)
+	}
+	target.mu.Unlock()
 	m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, target.Info()))
 }
 

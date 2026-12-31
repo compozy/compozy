@@ -179,6 +179,13 @@ func TestQuotaRefusalDecisionTable(t *testing.T) {
 			if evCopy.ProviderError.RetryAt == nil || !evCopy.ProviderError.RetryAt.Equal(reopens) {
 				t.Fatalf("excluded turn RetryAt = %v, want pool ReopensAt %v", evCopy.ProviderError.RetryAt, reopens)
 			}
+			if evCopy.ProviderError.QuotaWait {
+				t.Fatal("excluded turn must not set provider_error.quota_wait")
+			}
+			if rawExcluded, mErr := json.Marshal(evCopy.ProviderError); mErr != nil ||
+				strings.Contains(string(rawExcluded), `"quota_wait"`) {
+				t.Fatalf("excluded provider_error JSON must omit quota_wait: %s (err=%v)", rawExcluded, mErr)
+			}
 			if h.manager.settleProviderQuotaTurn(testutil.Context(t), loopTurn, evCopy) {
 				t.Fatal("excluded loop turn must not enter quota wait")
 			}
@@ -259,16 +266,24 @@ func TestQuotaRefusalDecisionTable(t *testing.T) {
 				t.Fatal("mismatched route identity (r1 vs r2) must not enter quota wait")
 			}
 
-			// resume_sessions=false keeps failure but surfaces waiting/until without writing auto-continue row.
+			// resume_sessions=false keeps failure but surfaces resume_off/until without writing auto-continue row.
 			pools.Set("claude", "", ProviderPoolState{
 				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: false,
 			})
 			offTurn := newPromptTurnDispatchState(sess, "turn-off", TurnSourceUser, "work")
+			offEv := rateLimitEvent
+			if h.manager.observeQuotaTurnEvent(testutil.Context(t), sess, offTurn, &offEv) {
+				t.Fatal("resume_sessions=false must not suppress failure marker")
+			}
+			if offEv.ProviderError.QuotaWait {
+				t.Fatal("resume_sessions=false must not set provider_error.quota_wait")
+			}
 			if h.manager.settleProviderQuotaTurn(testutil.Context(t), offTurn, rateLimitEvent) {
 				t.Fatal("resume_sessions=false must not auto-continue")
 			}
 			waitInfo, waiting, err := h.manager.QuotaWaitForSession(testutil.Context(t), sess.ID)
-			if err != nil || !waiting || waitInfo == nil || waitInfo.Until == nil || !waitInfo.Until.Equal(reopens) {
+			if err != nil || !waiting || waitInfo == nil || waitInfo.Until == nil || !waitInfo.Until.Equal(reopens) ||
+				waitInfo.State != QuotaWaitStateResumeOff || waitInfo.MessageWaiting {
 				t.Fatalf("resume_sessions=false QuotaWaitForSession = (%+v, %t, %v)", waitInfo, waiting, err)
 			}
 			if rows, qErr := h.manager.inputQueue.PendingQuotaWaits(
@@ -288,14 +303,74 @@ func TestQuotaRefusalDecisionTable(t *testing.T) {
 				}
 			}
 
-			// Pool waiting + bound route r1 + resume_sessions=true enters quota wait.
+			// Pool waiting + bound route r1 + resume_sessions=true enters quota wait and marks provider_error.quota_wait.
 			pools.Set("claude", "", ProviderPoolState{
 				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
 			})
 			okTurn := newPromptTurnDispatchState(sess, "turn-enter-ok", TurnSourceUser, "work")
-			if !h.manager.settleProviderQuotaTurn(testutil.Context(t), okTurn, rateLimitEvent) ||
+			okEv := rateLimitEvent
+			if !h.manager.observeQuotaTurnEvent(testutil.Context(t), sess, okTurn, &okEv) ||
+				!okEv.ProviderError.QuotaWait {
+				t.Fatalf(
+					"waiting pool refusal must suppress failure and set provider_error.quota_wait: %+v",
+					okEv.ProviderError,
+				)
+			}
+			if !h.manager.settleProviderQuotaTurn(testutil.Context(t), okTurn, okEv) ||
 				!okTurn.quotaWaitEntered {
 				t.Fatal("waiting pool with matching bound route should enter quota wait")
+			}
+			waitAfterEnter, okAfterEnter, err := h.manager.QuotaWaitForSession(testutil.Context(t), sess.ID)
+			if err != nil || !okAfterEnter || waitAfterEnter == nil ||
+				waitAfterEnter.State != QuotaWaitStateWaiting || !waitAfterEnter.MessageWaiting {
+				t.Fatalf(
+					"QuotaWaitForSession after operator replay = (%+v, %t, %v), want waiting + message_waiting=true",
+					waitAfterEnter,
+					okAfterEnter,
+					err,
+				)
+			}
+
+			// Turning resume_sessions off while a replay row waits reports state=resume_off and keeps message_waiting=true.
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: false,
+			})
+			waitResumeOff, okResumeOff, err := h.manager.QuotaWaitForSession(testutil.Context(t), sess.ID)
+			if err != nil || !okResumeOff || waitResumeOff == nil ||
+				waitResumeOff.State != QuotaWaitStateResumeOff || !waitResumeOff.MessageWaiting {
+				t.Fatalf(
+					"QuotaWaitForSession with resume_sessions=false = (%+v, %t, %v), want resume_off + message_waiting=true",
+					waitResumeOff,
+					okResumeOff,
+					err,
+				)
+			}
+
+			// Synthetic wake replay wait reports message_waiting=false.
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+			})
+			synSess, err := h.manager.Create(testutil.Context(t), new(CreateOpts{
+				AgentName: "coder", Name: "ut020-synthetic", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create(synthetic) error = %v", err)
+			}
+			t.Cleanup(func() { reportSessionStop(t, h, synSess.ID) })
+			synTurn := newPromptTurnDispatchState(synSess, "turn-syn-1", TurnSourceSynthetic, "wake up")
+			synTurn.quotaInput = &quotaTurnInputSnapshot{
+				text:       "wake up",
+				turnSource: TurnSourceSynthetic,
+				synthetic:  &acp.PromptSyntheticMeta{Kind: subagentWakeKind},
+			}
+			if !h.manager.settleProviderQuotaTurn(testutil.Context(t), synTurn, rateLimitEvent) {
+				t.Fatal("synthetic wake turn should enter quota wait")
+			}
+			synWait, synOK, err := h.manager.QuotaWaitForSession(testutil.Context(t), synSess.ID)
+			if err != nil || !synOK || synWait == nil ||
+				synWait.State != QuotaWaitStateWaiting || synWait.MessageWaiting {
+				t.Fatalf("synthetic wake QuotaWaitForSession = (%+v, %t, %v), want waiting + message_waiting=false",
+					synWait, synOK, err)
 			}
 
 			// Mode selection: before output -> replay; after output -> continue.
@@ -658,10 +733,52 @@ func TestQuotaGateSchedulingAndPermits(t *testing.T) {
 			}
 
 			// s-old dispatches and produces first output -> next ready session (s-new, skipping not_before s-mid) releases.
+			// Between permit grant and first output, continuing state stays active and clears on first output.
 			h.manager.quotaGateOnDispatched("s-old", "in-old")
+			h.manager.quotaGateSetContinuing("s-old", &QuotaWaitInfo{
+				Provider: "claude", Since: now.Add(-10 * time.Minute), Attempt: 1,
+				State: QuotaWaitStateContinuing, MessageWaiting: false,
+			})
+			if contInfo, contOK, contErr := h.manager.QuotaWaitForSession(
+				testutil.Context(t),
+				"s-old",
+			); contErr != nil ||
+				!contOK || contInfo == nil ||
+				contInfo.State != QuotaWaitStateContinuing {
+				t.Fatalf("QuotaWaitForSession during permit->first-output = (%+v, %t, %v), want continuing",
+					contInfo, contOK, contErr)
+			}
 			h.manager.quotaGateOnFirstOutput("s-old")
+			if afterFirst, afterOK, afterErr := h.manager.QuotaWaitForSession(
+				testutil.Context(t),
+				"s-old",
+			); afterErr != nil ||
+				afterOK ||
+				afterFirst != nil {
+				t.Fatalf("QuotaWaitForSession after first output = (%+v, %t, %v), want cleared",
+					afterFirst, afterOK, afterErr)
+			}
 			if got := <-dispatched; got != "s-new" {
 				t.Fatalf("second released = %q, want s-new (skipping not_before s-mid)", got)
+			}
+
+			// Exhausted wait row (attempt >= 5) must stay out of quotaGate completely.
+			exhaustedWait := &store.SessionInputQueueEntry{
+				ID: "in-exhaust", SessionID: "s-exhaust",
+				QuotaWait: &store.SessionInputQuotaWait{
+					Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: "turn-exhaust",
+					Provider: "claude", Model: "sonnet", RouteID: "r1",
+					WaitStartedAt: now.Add(-20 * time.Minute), RefusedAt: now, Attempt: quotaGateMaxRefusals,
+				},
+			}
+			if dec := h.manager.evaluateQuotaGateForEntry(nil, exhaustedWait); dec != quotaGateKeep {
+				t.Fatalf("exhausted wait gate decision = %v, want quotaGateKeep", dec)
+			}
+			h.manager.quotaGate.mu.Lock()
+			_, exhaustedInGate := h.manager.quotaGate.sessions["s-exhaust"]
+			h.manager.quotaGate.mu.Unlock()
+			if exhaustedInGate {
+				t.Fatal("attempts_ended session must not enter quotaGate or release order")
 			}
 
 			// Post-claim / pre-dispatch revocation: if pool turns unknown/waiting/resume_sessions=false,
@@ -865,10 +982,12 @@ func TestQuotaWorkSignalsBadgesIdleReleaseAndQuietTimer(t *testing.T) {
 				Ref:            "claude",
 				OutsideRuntime: true,
 				QuotaWait: &QuotaWaitInfo{
-					Provider: "claude",
-					Since:    now.Add(-5 * time.Minute),
-					Until:    &until,
-					Attempt:  1,
+					Provider:       "claude",
+					Since:          now.Add(-5 * time.Minute),
+					Until:          &until,
+					Attempt:        1,
+					State:          QuotaWaitStateWaiting,
+					MessageWaiting: true,
 				},
 			}
 
@@ -901,6 +1020,30 @@ func TestQuotaWorkSignalsBadgesIdleReleaseAndQuietTimer(t *testing.T) {
 			}
 			if badge := BadgeForInfo(stoppedInfo); badge != BadgeWaiting {
 				t.Fatalf("shutdown-stopped quota wait badge = %q, want %q", badge, BadgeWaiting)
+			}
+			// waiting, resume_off, and continuing are active waits; attempts_ended leaves badge and waiting_on untouched.
+			for _, st := range []QuotaWaitState{
+				QuotaWaitStateWaiting, QuotaWaitStateResumeOff, QuotaWaitStateContinuing,
+			} {
+				activeStateInfo := &Info{
+					State:     StateActive,
+					QuotaWait: &QuotaWaitInfo{Provider: "claude", Since: now, Attempt: 1, State: st},
+				}
+				if badge := BadgeForInfo(activeStateInfo); badge != BadgeWaiting {
+					t.Fatalf("state=%q badge = %q, want %q", st, badge, BadgeWaiting)
+				}
+			}
+			endedWait := &QuotaWaitInfo{
+				Provider: "claude", Since: now.Add(-5 * time.Minute), Attempt: 5,
+				State: QuotaWaitStateAttemptsEnded, MessageWaiting: true,
+			}
+			endedActive := &Info{State: StateActive, QuotaWait: endedWait}
+			if badge := BadgeForInfo(endedActive); badge == BadgeWaiting {
+				t.Fatalf("attempts_ended active badge = %q, must not be %q", badge, BadgeWaiting)
+			}
+			endedStopped := &Info{State: StateStopped, StopReason: store.StopShutdown, QuotaWait: endedWait}
+			if badge := BadgeForInfo(endedStopped); badge == BadgeWaiting {
+				t.Fatalf("attempts_ended stopped badge = %q, must not be %q", badge, BadgeWaiting)
 			}
 			authInfo := &Info{
 				State:                  StateActive,
@@ -1034,6 +1177,35 @@ func TestQuotaWaitRowConstructionAndReplayOrder(t *testing.T) {
 				t.Fatalf("synthetic kind = %q, want %q", synMeta.Kind, store.ProviderQuotaResumeKind)
 			}
 
+			// Original user_turn_id survives across repeated refusals while source_turn_id tracks each attempt turn.
+			if got := quotaWaitUserTurnID(nil, "turn-orig-1"); got != "turn-orig-1" {
+				t.Fatalf("quotaWaitUserTurnID(attempt 1) = %q, want turn-orig-1", got)
+			}
+			attempt1Wait := &store.SessionInputQuotaWait{
+				Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: "turn-orig-1",
+				UserTurnID: "turn-orig-1", Provider: "claude", WaitStartedAt: now, RefusedAt: now, Attempt: 1,
+			}
+			if got := quotaWaitUserTurnID(attempt1Wait, "turn-retry-2"); got != "turn-orig-1" {
+				t.Fatalf("quotaWaitUserTurnID(attempt 2) = %q, want turn-orig-1", got)
+			}
+			if !quotaWaitEntryHoldsOperatorMessage(&store.SessionInputQueueEntry{
+				HumanIngress: true, QuotaWait: attempt1Wait,
+			}) {
+				t.Fatal("operator replay row must report message_waiting=true")
+			}
+			if quotaWaitEntryHoldsOperatorMessage(&store.SessionInputQueueEntry{
+				OwnerKind: store.SessionInputOwnerSynthetic,
+				QuotaWait: attempt1Wait,
+			}) {
+				t.Fatal("synthetic replay row must report message_waiting=false")
+			}
+			if quotaWaitEntryHoldsOperatorMessage(&store.SessionInputQueueEntry{
+				OwnerKind: store.SessionInputOwnerSynthetic,
+				QuotaWait: continueWait,
+			}) {
+				t.Fatal("continue row must report message_waiting=false")
+			}
+
 			// A held replay wait row must NOT be skipped by selectUnblockedInput in favor of a later queued message.
 			ctx := testutil.Context(t)
 			firstRow, _, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
@@ -1127,7 +1299,8 @@ func TestQuotaWaitAttemptsProgressAndCompletion(t *testing.T) {
 				_, _ = h.manager.inputQueue.CancelQuotaWaits(testutil.Context(t), sess.ID, "")
 			}
 
-			// 5th consecutive refusal without progress stops automatic attempts, clears Waiting badge, keeps replay row.
+			// 5th consecutive refusal without progress stops automatic attempts, keeps replay row with state=attempts_ended,
+			// clears Waiting badge/work signals, and removes the session from quotaGate.
 			ts5 := newPromptTurnDispatchState(sess, "turn-a-5", TurnSourceUser, "work")
 			ts5.quotaWait = prevWait
 			if ok := h.manager.enterQuotaWaitOnRefusal(testutil.Context(t), ts5, key, pool, now); !ok {
@@ -1140,20 +1313,40 @@ func TestQuotaWaitAttemptsProgressAndCompletion(t *testing.T) {
 					ts5.quotaWaitEntered,
 				)
 			}
-			if wait, waiting, err := h.manager.QuotaWaitForSession(
-				testutil.Context(t),
-				sess.ID,
-			); err != nil || waiting ||
-				wait != nil {
-				t.Fatalf("QuotaWaitForSession after 5th refusal = (%+v, %t, %v), want cleared", wait, waiting, err)
+			wait5, ok5, err := h.manager.QuotaWaitForSession(testutil.Context(t), sess.ID)
+			if err != nil || !ok5 || wait5 == nil || wait5.State != QuotaWaitStateAttemptsEnded ||
+				wait5.Attempt != 5 || !wait5.MessageWaiting {
+				t.Fatalf(
+					"QuotaWaitForSession after 5th refusal = (%+v, %t, %v), want attempts_ended attempt=5 message_waiting=true",
+					wait5,
+					ok5,
+					err,
+				)
+			}
+			if sigs, sErr := h.manager.QuotaWorkSignals(testutil.Context(t), sess.ID); sErr != nil || len(sigs) != 0 {
+				t.Fatalf("QuotaWorkSignals after 5th refusal = (%+v, %v), want empty", sigs, sErr)
+			}
+			if info := sess.Info(); info.QuotaWait == nil || info.QuotaWait.State != QuotaWaitStateAttemptsEnded ||
+				BadgeForInfo(info) == BadgeWaiting {
+				t.Fatalf(
+					"session info after 5th refusal = (quotaWait=%+v, badge=%q), want attempts_ended without Waiting badge",
+					info.QuotaWait,
+					BadgeForInfo(info),
+				)
+			}
+			h.manager.quotaGate.mu.Lock()
+			_, inGate5 := h.manager.quotaGate.sessions[sess.ID]
+			h.manager.quotaGate.mu.Unlock()
+			if inGate5 {
+				t.Fatal("attempts_ended session must not remain in quotaGate")
 			}
 			kept, err := h.manager.inputQueue.PendingQuotaWaits(testutil.Context(t), sess.ID)
 			if err != nil || len(kept) != 1 || kept[0].QuotaWait.Mode != store.SessionInputQuotaWaitModeReplay ||
-				kept[0].QuotaWait.Attempt != 5 {
+				kept[0].QuotaWait.Attempt != 5 || kept[0].QuotaWait.UserTurnID != "turn-a-1" {
 				t.Fatalf("kept replay rows = %+v, %v", kept, err)
 			}
 
-			// 5th refusal in continue mode removes the continue row.
+			// 5th refusal in continue mode removes the continue row so QuotaWaitForSession clears.
 			_, _ = h.manager.inputQueue.CancelQuotaWaits(testutil.Context(t), sess.ID, "")
 			ts5Cont := newPromptTurnDispatchState(sess, "turn-a-5-cont", TurnSourceUser, "work")
 			ts5Cont.quotaWait = prevWait
@@ -1166,6 +1359,15 @@ func TestQuotaWaitAttemptsProgressAndCompletion(t *testing.T) {
 				testutil.Context(t), sess.ID,
 			); qErr != nil || len(contRows) != 0 {
 				t.Fatalf("5th continue refusal left rows: %+v, %v", contRows, qErr)
+			}
+			if waitAfterCont, okAfterCont, wErr := h.manager.QuotaWaitForSession(
+				testutil.Context(t),
+				sess.ID,
+			); wErr != nil ||
+				okAfterCont ||
+				waitAfterCont != nil {
+				t.Fatalf("QuotaWaitForSession after 5th continue refusal = (%+v, %t, %v), want cleared",
+					waitAfterCont, okAfterCont, wErr)
 			}
 
 			// Progress resets the counter back to attempt 1.
