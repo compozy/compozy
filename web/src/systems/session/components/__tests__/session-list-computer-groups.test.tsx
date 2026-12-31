@@ -29,7 +29,7 @@ import { sessionFoldersOptions } from "../../lib/session-catalog-options";
 import { sessionListGroupRowsLogic } from "../../lib/session-list-group-rows";
 import type { SessionLabelSourceCatalog } from "../../lib/session-labels-types";
 import { DEFAULT_SESSION_LABEL_VIEW_STATE } from "../../lib/session-labels-view-state";
-import { primarySessionFixture } from "../../mocks/fixtures";
+import { primarySessionFixture, sessionFixtures } from "../../mocks/fixtures";
 import { sessionListViewFixture } from "../../mocks/session-list-view-fixtures";
 import { sessionLifecycleActionsFixture } from "../../mocks/session-row-fixtures";
 import type { SessionCatalogPageResponse, SessionsQuery } from "../../types";
@@ -67,6 +67,7 @@ vi.mock("@/systems/profiles", async importOriginal => {
 });
 
 const EMPTY_SET = new Set<string>();
+const SPAWNED_LINEAGE = sessionFixtures.find(session => session.lineage)!.lineage!;
 
 function makeComputerSource(
   overrides: Partial<ComputerSessionsSource> & { key: string; name: string }
@@ -416,7 +417,7 @@ describe("SessionListTogetherFlatBody (UT-009)", () => {
       parent_session_id: "plain-parent",
       tree_parent_session_id: "plain-parent",
       lineage: {
-        kind: "spawn",
+        ...SPAWNED_LINEAGE,
         spawn_role: "subagent",
         parent_session_id: "plain-parent",
         root_session_id: "plain-parent",

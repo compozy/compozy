@@ -6329,6 +6329,16 @@ describe("SessionList breadth and Group by", () => {
     expect(
       sessionListHeaderCount({ ...shelf(folded), shelf: "active" }, undefined, shown, "", alone)
     ).toBe(1);
+    // Always-on counts its partitions too, unless a label filter makes them page threads, which
+    // fold nested mains the shelf lists as rows of their own.
+    const alwaysOn = { ...shelf(folded), shelf: "always_on" as const };
+    expect(sessionListHeaderCount(alwaysOn, undefined, shown, "", alone)).toBe(3);
+    const urgent = { computerId: LOCAL_COMPUTER_ID, profileId: "default", id: "ll-urgent" };
+    const filtered = {
+      ...alwaysOn,
+      labelView: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, include: [urgent] },
+    };
+    expect(sessionListHeaderCount(filtered, undefined, shown, "", alone)).toBeNull();
   });
 
   it("Should count every computer in view before the Filter claims no match", () => {

@@ -25,6 +25,7 @@ import {
 import {
   isDeniedLabelReadError,
   isFailedTogetherLabelSlot,
+  mergeTogetherLabelRows,
   mergeTogetherLabelThreads,
   type TogetherLabelSpecFailure,
 } from "./session-list-together-labels";
@@ -298,12 +299,13 @@ export function mergeTogetherFlatSelection(
       });
     }
     // A read the daemon pages by row (a Pinned label read: `pinned=only` refuses threads) merges
-    // row by row in the window sort; the wire view decides, as it does for the request and its check.
+    // row by row in the daemon's label-row order (activity time first under Last activity); the
+    // wire view decides, as it does for the request and its check.
     const rowPaged =
       querySpecs.length > 0 &&
       querySpecs.every(spec => sessionListWireLabelView(spec.filters) !== "threads");
     return rowPaged
-      ? mergeTogetherFlatRows(entries, sort, locale)
+      ? mergeTogetherLabelRows(entries, sort, locale)
       : mergeTogetherThreadUnits(entries, sort, locale);
   }
   return mergeTogetherFlatRows(entries, sort, locale);

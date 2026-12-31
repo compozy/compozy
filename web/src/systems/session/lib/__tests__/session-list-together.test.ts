@@ -2547,7 +2547,11 @@ describe("buildTogetherProfileGroups residents", () => {
       pin("D", "2026-01-10T00:00:00.000Z", "parent"),
       pin("B", "2026-01-20T00:00:00.000Z", "B"),
     ];
-    const merge = (pinned: SessionListFilters["pinned"]) =>
+    const merge = (
+      pinned: SessionListFilters["pinned"],
+      rows: SessionPayload[] = sessions,
+      sort: "created" | "last_activity" = "created"
+    ) =>
       mergeTogetherFlatSelection(
         {
           hasLabelConstraints: true,
@@ -2558,7 +2562,7 @@ describe("buildTogetherProfileGroups residents", () => {
               sourceKey: sourceCatalogKey(LOCAL_COMPUTER_ID, "default"),
               profileId: "default",
               source: localSrc,
-              sessions,
+              sessions: rows,
               hasMore: false,
               nextCursor: null,
             },
@@ -2572,12 +2576,28 @@ describe("buildTogetherProfileGroups residents", () => {
               emptyRemoteMatch: false,
             },
           ],
-          sort: "created",
+          sort,
         },
         "en"
       ).rows.map(row => row.session.id);
 
     expect(merge("only")).toEqual(["C", "B", "D"]);
     expect(merge("exclude")).toEqual(["C", "D", "B"]);
+
+    // Greptile: under Last activity the daemon pages label rows by activity time first, not by
+    // `updated_at`, so a later page never lands ahead of rows already shown.
+    const busy = makeSession({
+      id: "busy",
+      updated_at: "2026-01-15T00:00:00.000Z",
+      label_last_activity_at: "2026-01-25T00:00:00.000Z",
+      label_root_id: "busy",
+    });
+    const touched = makeSession({
+      id: "touched",
+      updated_at: "2026-02-01T00:00:00.000Z",
+      label_last_activity_at: "2026-01-05T00:00:00.000Z",
+      label_root_id: "touched",
+    });
+    expect(merge("only", [touched, busy], "last_activity")).toEqual(["busy", "touched"]);
   });
 });

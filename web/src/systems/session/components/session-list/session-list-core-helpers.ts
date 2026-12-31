@@ -4,6 +4,7 @@ import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-s
 import type { useSessionListComputers } from "../../hooks/use-session-list-computers";
 import type { SessionListViewModel } from "../../hooks/use-session-list-view";
 import type { SessionCreateOpenOptions } from "../../lib/session-create-target";
+import { hasActiveLabelFilters } from "../../lib/session-labels-view-state";
 import { buildSessionListThreads, countThreadSessions } from "../../lib/session-list-threads";
 import { listMatchCount } from "./session-list-computer-counts";
 
@@ -65,7 +66,10 @@ export function sessionListHeaderCount(
     // A collapsed folder partition keeps its total but lists no rows, so the shelf counts the
     // partitions' totals rather than the rows a fold happens to show.
     if (groupedShelf && view.partitions && view.partitions.size > 0) {
-      return partitionsTotal(view.partitions);
+      // An Always-on label filter pages threads, which fold nested mains the shelf lists apart.
+      const threadTotals =
+        view.shelf === "always_on" && view.labelView && hasActiveLabelFilters(view.labelView);
+      return threadTotals ? null : partitionsTotal(view.partitions);
     }
     return sessionListVisibleCount(view, pinnedRead, threads, filter);
   }
