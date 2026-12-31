@@ -218,8 +218,8 @@ func (m *Manager) commitSilentQuotaTurnTransition(ctx context.Context, plan *sil
 }
 
 func (m *Manager) startSilentQuotaTurnStop(ctx context.Context, plan *silentQuotaTurnPlan) {
-	stopCause := CauseUserRequested
-	if cause, operator, joined := plan.target.isTurnStopJoined(plan.run); joined && !operator && cause != CauseNone {
+	stopCause := CauseQuotaWait
+	if cause, _, joined := plan.target.isTurnStopJoined(plan.run); joined && cause != CauseNone {
 		stopCause = cause
 	}
 	m.startTurnStop(ctx, plan.run, stopCause)

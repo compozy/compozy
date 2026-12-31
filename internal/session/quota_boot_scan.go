@@ -31,10 +31,12 @@ func (s *quotaBootScan) initialDelay() time.Duration {
 }
 
 // quotaBootScanDue names the stopped sessions that a scan must read. A nil sessions map with all set
-// means that the list of sessions itself is not known yet.
+// means that the list of sessions itself is not known yet. exitErrs marks sessions retrying a live
+// process exit rather than daemon boot recovery, preserving the exit cause for reopen failure logs.
 type quotaBootScanDue struct {
 	all      bool
 	sessions map[string]struct{}
+	exitErrs map[string]error
 }
 
 func (d quotaBootScanDue) empty() bool {
@@ -119,6 +121,7 @@ func (m *Manager) scanStoppedQuotaWaits(
 		return due, fmt.Errorf("session: list stopped quota wait sessions: %w", err)
 	}
 	failed := make(map[string]struct{})
+	var failedExitErrs map[string]error
 	providers := make(map[string]struct{})
 	var errs []error
 	for _, sessionID := range stoppedIDs {
@@ -126,6 +129,17 @@ func (m *Manager) scanStoppedQuotaWaits(
 			continue
 		}
 		if _, live := m.Get(sessionID); live {
+			continue
+		}
+		if crashErr, isExit := due.exitErrs[sessionID]; isExit {
+			if err := m.reconcileStoppedQuotaWaitExit(ctx, sessionID, crashErr, nil); err != nil {
+				failed[sessionID] = struct{}{}
+				if failedExitErrs == nil {
+					failedExitErrs = make(map[string]error)
+				}
+				failedExitErrs[sessionID] = crashErr
+				errs = append(errs, err)
+			}
 			continue
 		}
 		provider, err := m.recoverShutdownQuotaWaitSession(ctx, sessionID)
@@ -145,11 +159,12 @@ func (m *Manager) scanStoppedQuotaWaits(
 		// Discovery is not a pool change, so it does not reset the reopen failures of other sessions.
 		m.evaluateQuotaPools(provider, false)
 	}
-	return quotaBootScanDue{sessions: failed}, errors.Join(errs...)
+	return quotaBootScanDue{sessions: failed, exitErrs: failedExitErrs}, errors.Join(errs...)
 }
 
-// recoverShutdownQuotaWaitSession registers one stopped session at the release gate. It returns the
-// provider to evaluate, or an error when the state of the session could not be read.
+// recoverShutdownQuotaWaitSession registers one stopped session at the release gate during daemon
+// boot recovery. It returns the provider to evaluate, or an error when the state of the session
+// could not be read or its continue wait could not be canceled under auto_continue = false.
 func (m *Manager) recoverShutdownQuotaWaitSession(ctx context.Context, sessionID string) (string, error) {
 	waits, err := m.inputQueue.PendingQuotaWaits(ctx, sessionID)
 	if err != nil {
@@ -174,8 +189,7 @@ func (m *Manager) recoverShutdownQuotaWaitSession(ctx context.Context, sessionID
 	if keepOnly {
 		canceled, cancelErr := m.inputQueue.CancelQuotaWaits(ctx, sessionID, store.SessionInputQuotaWaitModeContinue)
 		if cancelErr != nil {
-			m.logger.WarnContext(ctx, "session: cancel continue quota wait at boot failed",
-				"session_id", sessionID, "error", cancelErr)
+			return "", fmt.Errorf("session: cancel continue quota wait of %q at boot: %w", sessionID, cancelErr)
 		}
 		for i := range canceled {
 			m.logCanceledQuotaWait(ctx, nil, &canceled[i], "automatic resume off")
@@ -188,7 +202,7 @@ func (m *Manager) recoverShutdownQuotaWaitSession(ctx context.Context, sessionID
 			return "", nil
 		}
 	}
-	wait := waits[0].QuotaWait
+	wait, key, notBefore, entryIDs := quotaWaitGateRegistration(waits)
 	if wait == nil {
 		return "", nil
 	}
@@ -196,6 +210,20 @@ func (m *Manager) recoverShutdownQuotaWaitSession(ctx context.Context, sessionID
 		m.unregisterQuotaGateSession(sessionID)
 		return "", nil
 	}
+	m.registerQuotaGateWait(sessionID, key, wait.WaitStartedAt, notBefore, keepOnly, true, entryIDs...)
+	if keepOnly {
+		return "", nil
+	}
+	return key.provider, nil
+}
+
+func quotaWaitGateRegistration(
+	waits []store.SessionInputQueueEntry,
+) (*store.SessionInputQuotaWait, quotaGateKey, time.Time, []string) {
+	if len(waits) == 0 || waits[0].QuotaWait == nil {
+		return nil, quotaGateKey{}, time.Time{}, nil
+	}
+	wait := waits[0].QuotaWait
 	key := makeQuotaGateKey(wait.RouteID, wait.Provider, wait.Model)
 	var notBefore time.Time
 	if wait.NotBefore != nil {
@@ -207,9 +235,5 @@ func (m *Manager) recoverShutdownQuotaWaitSession(ctx context.Context, sessionID
 			entryIDs = append(entryIDs, waits[i].ID)
 		}
 	}
-	m.registerQuotaGateWait(sessionID, key, wait.WaitStartedAt, notBefore, keepOnly, true, entryIDs...)
-	if keepOnly {
-		return "", nil
-	}
-	return key.provider, nil
+	return wait, key, notBefore, entryIDs
 }

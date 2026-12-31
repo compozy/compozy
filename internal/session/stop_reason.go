@@ -57,6 +57,11 @@ func classifyStopReason(cause StopCause, waitErr error, detail string) (store.St
 		return store.StopOwnerReleased, trimmedDetail
 	case CauseFailed:
 		return store.StopError, trimmedDetail
+	case CauseQuotaWait:
+		if trimmedDetail == "" {
+			trimmedDetail = "quota wait turn stop failed"
+		}
+		return store.StopError, trimmedDetail
 	default:
 		if waitErr != nil {
 			return store.StopError, waitErr.Error()

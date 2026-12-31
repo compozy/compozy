@@ -113,6 +113,7 @@ func (m *Manager) stopSessionAfterFatalPromptFailure(
 	if failure.Kind == store.FailurePrompt {
 		cause = CauseFailed
 	}
+	session.markFatalPromptFailure()
 	if err := m.StopWithCause(stopCtx, session.ID, cause, summary); err != nil &&
 		!errors.Is(err, ErrSessionNotFound) {
 		m.sessionLogger(session).Warn(

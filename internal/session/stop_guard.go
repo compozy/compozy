@@ -117,7 +117,7 @@ func (m *Manager) commitStopIntent(
 	if info.State == StateStopping {
 		run.onCommitted = nil
 	}
-	if !m.preservesQuotaWaitsForStop(ctx, cause, detail) {
+	if !m.preservesQuotaWaitsForStop(ctx, session.ID, cause, detail) {
 		if err := m.cancelQuotaWaitsForLifecycle(ctx, session.ID, "session_stopped"); err != nil {
 			return false, nil, err
 		}
@@ -150,7 +150,7 @@ func (m *Manager) commitRecoveredStop(
 	if err := run.guard.check(ctx, sessionInfoFromMeta(meta)); err != nil {
 		return err
 	}
-	if !m.preservesQuotaWaitsForStop(ctx, cause, detail) {
+	if !m.preservesQuotaWaitsForStop(ctx, meta.ID, cause, detail) {
 		if err := m.cancelQuotaWaitsForLifecycle(ctx, meta.ID, "session_stopped"); err != nil {
 			return err
 		}

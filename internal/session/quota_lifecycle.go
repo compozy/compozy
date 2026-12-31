@@ -173,6 +173,9 @@ func (m *Manager) CancelQuotaWait(ctx context.Context, sessionID string) (Cancel
 	}
 	if live && target != nil {
 		m.refreshQuotaWaitSession(ctx, target)
+		if len(canceled) > 0 {
+			m.startNextQueuedInputPrompt(target.ID)
+		}
 	} else {
 		if meta, err := m.readMetaWithContext(ctx, targetID); err == nil {
 			m.publishSessionCatalogEvent(

@@ -113,6 +113,12 @@ func TestClassifyStopReason(t *testing.T) {
 			wantDetail: "automation prompt failed",
 		},
 		{
+			name:       "Should classify quota wait stop failure as generic error with detail",
+			cause:      CauseQuotaWait,
+			wantReason: store.StopError,
+			wantDetail: "quota wait turn stop failed",
+		},
+		{
 			name:       "Should classify hook denial as hook stopped",
 			cause:      CauseHookDenied,
 			detail:     "reason",

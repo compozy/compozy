@@ -84,7 +84,7 @@ func (s *subagentService) cancelStoppedDelegateQuotaWaits(
 		return nil
 	}
 	runtime, ok := s.runtime.(managerSubagentRuntime)
-	if !ok || runtime.m.preservesQuotaWaitsForStop(ctx, CauseUserRequested, "") {
+	if !ok || runtime.m.preservesQuotaWaitsForStop(ctx, "", CauseUserRequested, "") {
 		return nil
 	}
 	if err := runtime.m.CancelStoppedSessionQuotaWaits(ctx, *row.ChildSessionID); err != nil {

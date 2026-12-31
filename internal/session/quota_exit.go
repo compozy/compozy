@@ -49,6 +49,28 @@ func (t *quotaReopenTracker) take(sessionID string) bool {
 	return true
 }
 
+// stopCauseEndsQuotaWait reports stop causes that intentionally end a session and therefore
+// terminate pending quota waits: operator/agent/parent stops, archive, delete, conversation
+// clear/rewind, session move, worker TTL, owner release, hook denial, timeout, and inactivity.
+// Daemon-set failure causes (CauseProcessExited, CauseFailed, CauseQuotaWait, CauseNone) keep
+// pending quota waits so the session resumes when quota returns.
+func stopCauseEndsQuotaWait(cause StopCause) bool {
+	switch cause {
+	case CauseUserRequested,
+		CauseClearConversation,
+		CauseConversationRewind,
+		CauseMove,
+		CauseSpawnTTLExpired,
+		CauseOwnerReleased,
+		CauseHookDenied,
+		CauseTimeout,
+		CauseInactivity:
+		return true
+	default:
+		return false
+	}
+}
+
 func isUnrequestedProcessExit(session *Session) bool {
 	if session == nil {
 		return false
@@ -57,16 +79,15 @@ func isUnrequestedProcessExit(session *Session) bool {
 	cause := session.stopCause
 	initiated := session.stopInitiated
 	shutdownExit := session.daemonShutdownExit
+	fatalPrompt := session.fatalPromptFailure
 	session.mu.RUnlock()
-	if shutdownExit || initiated {
+	if shutdownExit || initiated || cause == CauseShutdown {
 		return false
 	}
-	switch cause {
-	case CauseProcessExited, CauseCompleted, CauseNone:
-		return true
-	default:
+	if cause == CauseFailed && !fatalPrompt {
 		return false
 	}
+	return !stopCauseEndsQuotaWait(cause)
 }
 
 func claimQuotaWaitExitReconcile(session *Session) bool {
@@ -97,47 +118,78 @@ func (m *Manager) reconcileQuotaWaitAfterStoppedFinalization(ctx context.Context
 		m.cancelQuotaWaitsOnRequestedExit(ctx, session)
 		return
 	}
-	if m.daemonShuttingDown() || m.quotaGateClosed() || m.inputQueue == nil {
-		return
-	}
-	waits, err := m.inputQueue.PendingQuotaWaits(ctx, session.ID)
-	if err != nil {
+	crashErr := quotaReopenCrashError(session)
+	if err := m.reconcileStoppedQuotaWaitExit(
+		ctx, session.ID, crashErr, func() bool { return claimQuotaWaitExitReconcile(session) },
+	); err != nil {
 		m.sessionLogger(session).WarnContext(
-			ctx, "session: read pending quota waits after process exit failed; scheduling retry", "error", err,
+			ctx, "session: reconcile quota wait after process exit failed; scheduling retry", "error", err,
 		)
-		m.scheduleQuotaExitScanRetry(session.ID)
-		return
+		m.scheduleQuotaExitScanRetry(session.ID, crashErr)
+	}
+}
+
+// reconcileStoppedQuotaWaitExit owns the stopped-session exit decision for both the immediate
+// post-finalization pass and any scheduled retry: register the stopped session (keeping continue
+// rows regardless of restart.auto_continue, which applies at boot only), then count the exit if it
+// followed a quota reopen before any permit can go out, or recheck the pool otherwise.
+func (m *Manager) reconcileStoppedQuotaWaitExit(
+	ctx context.Context,
+	sessionID string,
+	crashErr error,
+	claim func() bool,
+) error {
+	if m == nil || m.daemonShuttingDown() || m.quotaGateClosed() || m.inputQueue == nil {
+		return nil
+	}
+	if _, live := m.Get(sessionID); live {
+		return nil
+	}
+	waits, err := m.inputQueue.PendingQuotaWaits(ctx, sessionID)
+	if err != nil {
+		return fmt.Errorf("session: read pending quota waits of %q after exit: %w", sessionID, err)
 	}
 	if len(waits) == 0 {
-		m.quotaReopen.clear(session.ID)
-		m.clearQuotaReopenFailures(session.ID)
-		return
+		m.quotaReopen.clear(sessionID)
+		m.clearQuotaReopenFailures(sessionID)
+		return nil
 	}
 	if waits[0].Status == store.SessionInputQueueStatusDispatching {
-		return
+		return nil
 	}
-	if !claimQuotaWaitExitReconcile(session) {
-		return
+	if claim != nil && !claim() {
+		return nil
 	}
-	provider, err := m.recoverShutdownQuotaWaitSession(ctx, session.ID)
-	if err != nil {
-		m.sessionLogger(session).WarnContext(
-			ctx, "session: register quota wait after process exit failed; scheduling retry", "error", err,
-		)
-		m.scheduleQuotaExitScanRetry(session.ID)
-		return
+	if _, err := m.readMetaWithContext(ctx, sessionID); errors.Is(err, ErrSessionNotFound) {
+		m.quotaReopen.clear(sessionID)
+		return nil
+	} else if err != nil {
+		return fmt.Errorf("session: read quota wait metadata of %q after exit: %w", sessionID, err)
 	}
-	if m.quotaReopen.take(session.ID) {
-		if provider != "" {
-			m.handleQuotaReopenFailure(ctx, session.ID, "crash_after_reopen", quotaReopenCrashError(session))
+	wait, key, notBefore, entryIDs := quotaWaitGateRegistration(waits)
+	if wait == nil {
+		m.quotaReopen.clear(sessionID)
+		return nil
+	}
+	if wait.Attempt >= quotaGateMaxRefusals {
+		m.quotaReopen.clear(sessionID)
+		m.unregisterQuotaGateSession(sessionID)
+		return nil
+	}
+	if m.quotaReopen.take(sessionID) {
+		if crashErr == nil {
+			crashErr = errors.New("agent exited after quota reopen")
 		}
-		m.refreshQuotaWaitSessionByID(ctx, session.ID)
-		return
+		m.registerAndCountQuotaReopenCrash(ctx, sessionID, key, wait.WaitStartedAt, notBefore, entryIDs, crashErr)
+		m.refreshQuotaWaitSessionByID(ctx, sessionID)
+		return nil
 	}
-	m.refreshQuotaWaitSessionByID(ctx, session.ID)
-	if provider != "" {
-		m.recheckQuotaGatePoolAfterRefusal(session.ID, nil)
+	m.registerQuotaGateWait(sessionID, key, wait.WaitStartedAt, notBefore, false, true, entryIDs...)
+	m.refreshQuotaWaitSessionByID(ctx, sessionID)
+	if key.provider != "" {
+		m.recheckQuotaGatePoolAfterRefusal(sessionID, nil)
 	}
+	return nil
 }
 
 func (m *Manager) cancelQuotaWaitsOnRequestedExit(ctx context.Context, session *Session) {
@@ -152,12 +204,18 @@ func (m *Manager) cancelQuotaWaitsOnRequestedExit(ctx context.Context, session *
 	}
 }
 
-func (m *Manager) scheduleQuotaExitScanRetry(sessionID string) {
+func (m *Manager) scheduleQuotaExitScanRetry(sessionID string, crashErr error) {
 	if m == nil || strings.TrimSpace(sessionID) == "" {
 		return
 	}
+	if crashErr == nil {
+		crashErr = errors.New("agent exited after quota reopen")
+	}
 	m.scheduleQuotaBootScan(
-		quotaBootScanDue{sessions: map[string]struct{}{sessionID: {}}},
+		quotaBootScanDue{
+			sessions: map[string]struct{}{sessionID: {}},
+			exitErrs: map[string]error{sessionID: crashErr},
+		},
 		m.quotaBootScan.initialDelay(),
 	)
 }

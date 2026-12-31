@@ -194,24 +194,18 @@ func (s *Session) prepareStopWithIdleGuard(
 
 	switch s.State {
 	case StateStopped:
-		if cause != CauseProcessExited {
-			s.stopInitiated = true
-		}
+		s.markStopInitiatedLocked(cause)
 		s.applyStopCauseLocked(cause, detail)
 		return false, s.promptSetupDone, nil
 	case StateStopping:
-		if cause != CauseProcessExited {
-			s.stopInitiated = true
-		}
+		s.markStopInitiatedLocked(cause)
 		s.applyStopCauseLocked(cause, detail)
 		return false, s.promptSetupDone, nil
 	case StateStarting, StateActive:
 		if !canTransition(s.State, StateStopping) {
 			return false, nil, fmt.Errorf("%w: %s -> %s", ErrInvalidStateTransition, s.State, StateStopping)
 		}
-		if cause != CauseProcessExited {
-			s.stopInitiated = true
-		}
+		s.markStopInitiatedLocked(cause)
 		s.applyStopCauseLocked(cause, detail)
 		s.pendingStopActor = actor
 		s.State = StateStopping
@@ -226,6 +220,32 @@ func (s *Session) prepareStopWithIdleGuard(
 	default:
 		return false, nil, fmt.Errorf("%w: %s -> %s", ErrInvalidStateTransition, s.State, StateStopping)
 	}
+}
+
+func (s *Session) markStopInitiatedLocked(cause StopCause) {
+	if cause != CauseProcessExited &&
+		cause != CauseQuotaWait &&
+		!(cause == CauseFailed && s.fatalPromptFailure) {
+		s.stopInitiated = true
+	}
+}
+
+func (s *Session) markFatalPromptFailure() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.fatalPromptFailure = true
+	s.mu.Unlock()
+}
+
+func (s *Session) hasFatalPromptFailure() bool {
+	if s == nil {
+		return false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.fatalPromptFailure
 }
 
 // resolveSpawnTTLStopCauseLocked classifies an expired child at the same
