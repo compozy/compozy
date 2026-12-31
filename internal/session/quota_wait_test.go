@@ -5983,6 +5983,186 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 	)
 
 	t.Run(
+		"Should cancel quota wait when operator stop arrives during crash finalization before row settlement",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(now)
+			reopens := now.Add(time.Hour)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+			})
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, db := newQuotaTestHarness(t, clock, pools, router)
+			cleanupTestManager(t, h.manager)
+
+			var promptCalls atomic.Int32
+			h.driver.promptHook = func(_ *fakeProcess, _ acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				promptCalls.Add(1)
+				ch := make(chan acp.AgentEvent, 1)
+				ch <- acp.AgentEvent{Type: acp.EventTypeDone, PromptStopReason: acp.PromptStopReasonEndTurn}
+				close(ch)
+				return ch, nil
+			}
+
+			sess, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "op-stop-before-settle", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create() error = %v", err)
+			}
+			if _, _, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID: "in-op-before-settle", SessionID: sess.ID,
+				MessageID: store.QuotaWaitMessageID("t-op-before-settle"),
+				Text:      "operator prompt during crash", Mode: store.SessionInputQueueModeQueue, HumanIngress: true,
+				QuotaWait: &store.SessionInputQuotaWait{
+					Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: "t-op-before-settle",
+					UserTurnID: "t-op-before-settle", Provider: "claude", RouteID: "r1",
+					WaitStartedAt: now, RefusedAt: now, Attempt: 1,
+				},
+				Now: now,
+			}); err != nil {
+				t.Fatalf("EnqueueQuotaWaitInput() error = %v", err)
+			}
+
+			// Crash puts the session in StateStopping with CauseProcessExited; operator stop arrives before settlement.
+			sess.setStopCause(CauseProcessExited)
+			if err := sess.beginStopping(now); err != nil {
+				t.Fatalf("beginStopping() error = %v", err)
+			}
+			if _, _, err := sess.prepareStopWithIdleGuard(
+				now, CauseUserRequested, "operator stop", false, stopActorHuman,
+			); err != nil {
+				t.Fatalf("prepareStopWithIdleGuard() error = %v", err)
+			}
+			if cause, _ := sess.stopCauseDetail(); cause != CauseProcessExited {
+				t.Fatalf("stopCause = %v, want CauseProcessExited preserved", cause)
+			}
+			if isUnrequestedProcessExit(sess) {
+				t.Fatal("isUnrequestedProcessExit() = true after operator stop request, want false")
+			}
+
+			if err := h.manager.settleQuotaWaitsOnStop(ctx, sess); err != nil {
+				t.Fatalf("settleQuotaWaitsOnStop() error = %v", err)
+			}
+			if rows, err := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID); err != nil || len(rows) != 0 {
+				t.Fatalf("wait rows after operator stop before settlement = (%+v, %v), want 0", rows, err)
+			}
+			if waitInfo, waiting, err := h.manager.QuotaWaitForSession(ctx, sess.ID); err != nil ||
+				waiting || waitInfo != nil {
+				t.Fatalf("QuotaWaitForSession = (%+v, %t, %v), want (nil, false, nil)", waitInfo, waiting, err)
+			}
+
+			pools.Set("claude", "", ProviderPoolState{Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true})
+			h.manager.ProviderPoolChanged("claude")
+			if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+				t.Fatalf("WaitForPromptDrains() error = %v", err)
+			}
+			if got := promptCalls.Load(); got != 0 {
+				t.Fatalf("promptCalls after pool open = %d, want 0", got)
+			}
+		},
+	)
+
+	t.Run(
+		"Should cancel quota wait when operator stop arrives between crash settlement and exit reconciliation",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(now)
+			reopens := now.Add(time.Hour)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+			})
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, db := newQuotaTestHarness(t, clock, pools, router)
+			cleanupTestManager(t, h.manager)
+
+			var promptCalls atomic.Int32
+			h.driver.promptHook = func(_ *fakeProcess, _ acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				promptCalls.Add(1)
+				ch := make(chan acp.AgentEvent, 1)
+				ch <- acp.AgentEvent{Type: acp.EventTypeDone, PromptStopReason: acp.PromptStopReasonEndTurn}
+				close(ch)
+				return ch, nil
+			}
+
+			sess, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "op-stop-between-settle-reconcile", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create() error = %v", err)
+			}
+			if _, _, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID:           "in-op-between",
+				SessionID:    sess.ID,
+				MessageID:    store.QuotaWaitMessageID("t-op-between"),
+				Text:         "operator prompt before late stop",
+				Mode:         store.SessionInputQueueModeQueue,
+				HumanIngress: true,
+				QuotaWait: &store.SessionInputQuotaWait{
+					Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: "t-op-between",
+					UserTurnID: "t-op-between", Provider: "claude", RouteID: "r1",
+					WaitStartedAt: now, RefusedAt: now, Attempt: 1,
+				},
+				Now: now,
+			}); err != nil {
+				t.Fatalf("EnqueueQuotaWaitInput() error = %v", err)
+			}
+
+			// Crash settles rows while still unrequested, so the wait row survives settleQuotaWaitsOnStop.
+			sess.setStopCause(CauseProcessExited)
+			if err := sess.beginStopping(now); err != nil {
+				t.Fatalf("beginStopping() error = %v", err)
+			}
+			if err := h.manager.settleQuotaWaitsOnStop(ctx, sess); err != nil {
+				t.Fatalf("settleQuotaWaitsOnStop() error = %v", err)
+			}
+			if rows, err := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID); err != nil || len(rows) != 1 {
+				t.Fatalf("wait rows right after crash settlement = (%+v, %v), want 1", rows, err)
+			}
+
+			// Operator stop arrives after settlement and before exit reconciliation; markStopped clears pendingStopActor.
+			if _, _, err := sess.prepareStopWithIdleGuard(
+				now, CauseUserRequested, "operator stop", false, stopActorHuman,
+			); err != nil {
+				t.Fatalf("prepareStopWithIdleGuard() error = %v", err)
+			}
+			if err := sess.markStopped(now); err != nil {
+				t.Fatalf("markStopped() error = %v", err)
+			}
+			h.manager.reconcileQuotaWaitAfterStoppedFinalization(ctx, sess)
+
+			if rows, err := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID); err != nil || len(rows) != 0 {
+				t.Fatalf("wait rows after reconciliation with late operator stop = (%+v, %v), want 0", rows, err)
+			}
+			h.manager.quotaGate.mu.Lock()
+			_, registered := h.manager.quotaGate.sessions[sess.ID]
+			h.manager.quotaGate.mu.Unlock()
+			if registered {
+				t.Fatal("session registered in quota gate despite late operator stop")
+			}
+			if waitInfo, waiting, err := h.manager.QuotaWaitForSession(ctx, sess.ID); err != nil ||
+				waiting || waitInfo != nil {
+				t.Fatalf("QuotaWaitForSession = (%+v, %t, %v), want (nil, false, nil)", waitInfo, waiting, err)
+			}
+
+			pools.Set("claude", "", ProviderPoolState{Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true})
+			h.manager.ProviderPoolChanged("claude")
+			if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+				t.Fatalf("WaitForPromptDrains() error = %v", err)
+			}
+			if got := promptCalls.Load(); got != 0 {
+				t.Fatalf("promptCalls after pool open = %d, want 0", got)
+			}
+		},
+	)
+
+	t.Run(
 		"Should mark stale dispatching replay quota wait as Not sent on RecoverStaleInputDispatches",
 		func(t *testing.T) {
 			t.Parallel()
@@ -6748,6 +6928,123 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 				t.Fatalf("replayed prompts = %d, want exactly 1", got)
 			}
 		})
+	}
+
+	for _, tc := range []struct {
+		name  string
+		setup func(*failingQuotaWaitInputStore, *Manager, func() error)
+	}{
+		{"wait row", func(s *failingQuotaWaitInputStore, _ *Manager, fail func() error) {
+			s.pendingWaitsHook = func(string) error { return fail() }
+		}},
+		{"session metadata", func(_ *failingQuotaWaitInputStore, m *Manager, fail func() error) {
+			read := m.readSessionMeta
+			m.readSessionMeta = func(path string) (store.SessionMeta, error) {
+				if err := fail(); err != nil {
+					return store.SessionMeta{}, err
+				}
+				return read(path)
+			}
+		}},
+	} {
+		t.Run(
+			"Should replay a wait once after unrequested exit when the "+tc.name+" was unreadable [A-08]",
+			func(t *testing.T) {
+				t.Parallel()
+				ctx := testutil.Context(t)
+				now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+				clock := newTestQuotaClock(now)
+				pools := newMutableTestProviderPools()
+				pools.Set("claude", "", ProviderPoolState{
+					Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+				})
+				router := newBoundTestProxyRouter("claude", "r1")
+				h, db := newQuotaTestHarness(t, clock, pools, router)
+				cleanupTestManager(t, h.manager)
+
+				var replays atomic.Int32
+				h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+					if req.Message == "message that waits" {
+						replays.Add(1)
+					}
+					ch := make(chan acp.AgentEvent, 1)
+					ch <- acp.AgentEvent{
+						Type: acp.EventTypeDone, SessionID: proc.handle.SessionID,
+						TurnID: req.TurnID, Timestamp: clock.Now(),
+					}
+					close(ch)
+					return ch, nil
+				}
+
+				queue := &failingQuotaWaitInputStore{GlobalDB: db}
+				mgr := newManagerWithHarness(t, h,
+					WithSessionCatalog(db),
+					WithSessionInputQueueStore(queue),
+					WithNow(clock.Now),
+					WithProviderPools(pools),
+					WithProviderProxy(router),
+				)
+				mgr.quotaBootScan.retryInitial = time.Millisecond
+				cleanupTestManager(t, mgr)
+
+				sess, err := mgr.Create(ctx, new(CreateOpts{
+					AgentName: "coder", Name: "unreadable-store-exit", Workspace: h.workspaceID,
+				}))
+				if err != nil {
+					t.Fatalf("Create() error = %v", err)
+				}
+				proc := h.driver.lastProcess()
+				if _, _, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+					ID: "in-unreadable-exit", SessionID: sess.ID, TurnID: "turn-unreadable-exit",
+					MessageID: store.QuotaWaitMessageID("t-unreadable-exit"),
+					Text:      "message that waits", Mode: store.SessionInputQueueModeQueue, HumanIngress: true,
+					QuotaWait: &store.SessionInputQuotaWait{
+						Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: "t-unreadable-exit",
+						UserTurnID: "t-unreadable-exit", Provider: "claude", RouteID: "r1",
+						WaitStartedAt: now, RefusedAt: now, Attempt: 1,
+					},
+					Now: now,
+				}); err != nil {
+					t.Fatalf("EnqueueQuotaWaitInput() error = %v", err)
+				}
+
+				var failures atomic.Int32
+				var readable atomic.Bool
+				fail := func() error {
+					if readable.Load() {
+						return nil
+					}
+					failures.Add(1)
+					return errors.New("database is locked")
+				}
+				tc.setup(queue, mgr, fail)
+
+				proc.crash(errors.New("agent segfault"), "segfault")
+				waitForCondition(t, "exit scan retry runs in background while unreadable", func() bool {
+					_, live := mgr.Get(sess.ID)
+					return !live && failures.Load() >= 3
+				})
+				mgr.quotaGate.mu.Lock()
+				_, registered := mgr.quotaGate.sessions[sess.ID]
+				mgr.quotaGate.mu.Unlock()
+				if registered || replays.Load() != 0 {
+					t.Fatalf("state before store recovers = (registered=%t replays=%d), want (false, 0)",
+						registered, replays.Load())
+				}
+
+				readable.Store(true)
+				waitForCondition(t, "wait replays after store recovers following crash", func() bool {
+					row, err := db.GetSessionInputQueueEntry(ctx, sess.ID, "in-unreadable-exit")
+					return err == nil && row.Status == store.SessionInputQueueStatusSent
+				})
+				if err := mgr.WaitForPromptDrains(ctx); err != nil {
+					t.Fatalf("WaitForPromptDrains() error = %v", err)
+				}
+				if got := replays.Load(); got != 1 {
+					t.Fatalf("replayed prompts = %d, want exactly 1", got)
+				}
+			},
+		)
 	}
 }
 
