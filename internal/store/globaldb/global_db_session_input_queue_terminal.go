@@ -262,9 +262,23 @@ func (g *SessionRepo) CancelPendingSessionInputs(
 // admission receipt indeterminate) instead of requeueing and risking a
 // duplicate turn; either way they stop holding queue capacity. Steers staged
 // but never reserved are recovered first so they cannot stay undispatchable.
-func (g *SessionRepo) FailStaleDispatchingSessionInputs(ctx context.Context, now time.Time) (int, error) {
+// Entries named in skipIDs are left untouched in dispatching.
+func (g *SessionRepo) FailStaleDispatchingSessionInputs(
+	ctx context.Context,
+	now time.Time,
+	skipIDs ...string,
+) (int, error) {
 	if err := g.checkReady(ctx, "fail stale dispatching session inputs"); err != nil {
 		return 0, err
+	}
+	var skip map[string]struct{}
+	if len(skipIDs) > 0 {
+		skip = make(map[string]struct{}, len(skipIDs))
+		for _, id := range skipIDs {
+			if trimmed := strings.TrimSpace(id); trimmed != "" {
+				skip[trimmed] = struct{}{}
+			}
+		}
 	}
 	rows, err := g.readQueries.ListStaleDispatchingSessionInputs(ctx)
 	if err != nil {
@@ -311,6 +325,9 @@ func (g *SessionRepo) FailStaleDispatchingSessionInputs(ctx context.Context, now
 		errs = append(errs, fmt.Errorf("store: recover unconfirmed wake steers: %w", err))
 	}
 	for _, row := range rows {
+		if _, skipped := skip[row.ID]; skipped {
+			continue
+		}
 		if err := g.MarkSessionInputFailed(
 			ctx, row.SessionID, row.ID, store.SessionInputStaleDispatchSummary, now,
 		); err != nil {
