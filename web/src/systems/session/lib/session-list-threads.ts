@@ -97,8 +97,12 @@ export function buildSessionListShelfThreads(
   if (shelf !== "always_on") {
     return buildSessionListThreads(sessions, normalizedFilter, agentLabelOf, locale);
   }
+  // A label read brings unfiltered ancestors as context; on this shelf each listed agent stands
+  // alone, so a context ancestor (an ordinary parent session) is never a row of its own.
   return sessions.flatMap(session =>
-    buildSessionListThreads([session], normalizedFilter, agentLabelOf, locale)
+    session.listContext
+      ? []
+      : buildSessionListThreads([session], normalizedFilter, agentLabelOf, locale)
   );
 }
 

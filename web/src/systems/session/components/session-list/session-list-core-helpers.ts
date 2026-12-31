@@ -43,6 +43,8 @@ export function openToolbarSession(
  * The header's count across every computer the list shows. On the Pinned and Always-on shelves,
  * several computers or a remote one count from each computer's served totals for the shelf, and no
  * count shows until each computer answers; every other list counts its own rows, as before.
+ * A label-grouped Pinned shelf counts its head read's total, and a label-grouped Always-on shelf
+ * shows no count.
  */
 export function sessionListHeaderCount(
   view: SessionListViewModel,
@@ -53,10 +55,22 @@ export function sessionListHeaderCount(
 ): number | null {
   const { multi, scoped } = computers;
   const groupedShelf = view.shelf === "pinned" || view.shelf === "always_on";
+  // Under a label Group by the list's own catalog is a one-row head read, so its rows never count
+  // the shelf. Pinned pages rows, and its head total counts them; Always-on totals count threads,
+  // which fold nested mains (BR-10), so it shows no count. Section totals are never summed.
+  const labelGrouped = groupedShelf && Boolean(view.labelView?.groupBy);
+  if (labelGrouped && view.shelf === "always_on") return null;
   if (!groupedShelf || (!multi?.multiComputerVisible && scoped === null)) {
-    return sessionListVisibleCount(view, pinnedRead, threads, filter);
+    return labelGrouped
+      ? settledTotal(view.catalog)
+      : sessionListVisibleCount(view, pinnedRead, threads, filter);
   }
   return filter ? null : (listMatchCount(view, pinnedRead, multi, scoped) ?? null);
+}
+
+function settledTotal(catalog: SessionListViewModel["catalog"]): number | null {
+  if (!catalog || catalog.loading || catalog.failed || catalog.placeholder) return null;
+  return catalog.total ?? null;
 }
 
 /** The header's count of what the list shows. */

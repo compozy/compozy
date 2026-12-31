@@ -47,6 +47,8 @@ function isBoardCatalogFilters(filters: Record<string, unknown>): boolean {
   const boardColumn = Reflect.get(filters, "board_column");
   if (Array.isArray(boardColumn) && boardColumn.length > 0) return true;
   if (typeof boardColumn === "string" && boardColumn.length > 0) return true;
+  // A grouped Pinned list read pages rows too (the daemon refuses threads with pins); it is a list.
+  if (Reflect.get(filters, "pinned") === "only") return false;
   return Reflect.get(filters, "label_view") === "rows";
 }
 
