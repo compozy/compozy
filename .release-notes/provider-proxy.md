@@ -18,6 +18,6 @@ These items moved:
 The agents do not receive the key of the server.
 
 **Sessions wait for quota.** When all the accounts of a provider in the proxy are at their limit, the session shows **Waiting for quota**.
-It continues by itself when an account returns, also after a restart of CompozyOS.
+It continues by itself when an account returns, also after CompozyOS or the computer restarts.
 
 The provider proxy is experimental. See the [Provider proxy guide](https://compozy.com/docs/agents/provider-proxy).

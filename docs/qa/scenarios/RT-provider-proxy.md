@@ -52,8 +52,12 @@ keys and fictional account names.
    `Waited 41m for quota, then continued`. In the phone app, the list row shows the waiting icon. The
    session menu and the session details show **Waiting for quota**. The details also show **Waiting on** with **Provider quota**.
 9. Repeat step 8 after an agent wrote a file. The continuation does not write it again.
-10. During a wait, restart the daemon. The wait stays. Repeat with `session.restart.auto_continue = false`. No
-    session continues by itself.
+10. During a wait, restart the daemon. The wait stays, and the session continues when an account returns. Repeat with
+    `compozy daemon stop` and a later `compozy daemon start`, with an app quit, and with a killed daemon process. The result
+    is the same each time, and each message runs one time. Stop a session during its wait, then restart the daemon and
+    return an account. That session does not continue. Repeat with an archived session and with a deleted one. Then set
+    `session.restart.auto_continue = false` and restart during a wait. No session continues by itself. A message that did
+    not run stays saved, and it runs before the next message.
 11. Refuse the same session five times. The automatic attempts stop, and the message stays. The notice reads
     **Automatic resume stopped**, and `quota_wait.state` is `attempts_ended`. Send a new message. The message that did not run
     goes first. Repeat with a turn that already did work. `quota_wait` is absent. The session shows the provider error
