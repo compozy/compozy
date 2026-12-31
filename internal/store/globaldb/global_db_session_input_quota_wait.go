@@ -393,25 +393,39 @@ func (g *SessionRepo) HasQuotaWaitForSourceTurn(
 	sessionID string,
 	sourceTurnID string,
 ) (bool, error) {
-	if err := g.checkReady(ctx, "check quota wait for source turn"); err != nil {
-		return false, err
+	_, found, err := g.GetQuotaWaitForSourceTurn(ctx, sessionID, sourceTurnID)
+	return found, err
+}
+
+// GetQuotaWaitForSourceTurn returns the quota wait row of sourceTurnID in any status.
+func (g *SessionRepo) GetQuotaWaitForSourceTurn(
+	ctx context.Context,
+	sessionID string,
+	sourceTurnID string,
+) (store.SessionInputQueueEntry, bool, error) {
+	if err := g.checkReady(ctx, "read quota wait for source turn"); err != nil {
+		return store.SessionInputQueueEntry{}, false, err
 	}
 	target := strings.TrimSpace(sessionID)
 	messageID := store.QuotaWaitMessageID(sourceTurnID)
 	if target == "" || messageID == "" {
-		return false, nil
+		return store.SessionInputQueueEntry{}, false, nil
 	}
-	_, err := g.readQueries.GetQuotaWaitSessionInputByMessage(ctx, sqlcgen.GetQuotaWaitSessionInputByMessageParams{
+	row, err := g.readQueries.GetQuotaWaitSessionInputByMessage(ctx, sqlcgen.GetQuotaWaitSessionInputByMessageParams{
 		SessionID: target,
 		MessageID: messageID,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
+		return store.SessionInputQueueEntry{}, false, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("store: check quota wait for source turn: %w", err)
+		return store.SessionInputQueueEntry{}, false, fmt.Errorf("store: read quota wait for source turn: %w", err)
 	}
-	return true, nil
+	entry, err := sessionInputQueueFromGenerated(&row)
+	if err != nil {
+		return store.SessionInputQueueEntry{}, false, err
+	}
+	return entry, true, nil
 }
 
 func sessionInputQueuesFromGenerated(rows []sqlcgen.SessionInputQueue) ([]store.SessionInputQueueEntry, error) {

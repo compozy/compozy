@@ -497,12 +497,19 @@ describe("ProvidersSettingsPage provider proxy (UT-027)", () => {
     });
   });
 
-  it("Should refuse an address that would send keys as text outside the private network", async () => {
+  it.each([
+    "http://proxy.example:8317",
+    // The daemon compares the typed host, so it refuses each form that a browser rewrites.
+    "http://LOCALHOST:8317",
+    "http://127.1:8317",
+    "http://0177.0.0.1:8317",
+    "http://10.1:8317",
+  ])("Should refuse the cleartext address %s before it sends a key", async address => {
     const user = userEvent.setup();
     renderPage(PROXY_PROVIDERS, 200, proxyDaemon(disconnectedProxyStatus()));
 
     await user.click(await findProxyPart("connect"));
-    await user.type(await screen.findByLabelText("Address"), "http://proxy.example:8317");
+    await user.type(await screen.findByLabelText("Address"), address);
     await user.type(screen.getByLabelText("Client key"), CLIENT_KEY);
 
     expect(screen.getByLabelText("Address")).toHaveAccessibleDescription(

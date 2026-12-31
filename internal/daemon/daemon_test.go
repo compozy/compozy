@@ -61,6 +61,7 @@ import (
 	"github.com/compozy/compozy/internal/observe"
 	"github.com/compozy/compozy/internal/procutil"
 	profilepkg "github.com/compozy/compozy/internal/profile"
+	"github.com/compozy/compozy/internal/providerproxy/agybridge"
 	registrypkg "github.com/compozy/compozy/internal/registry"
 	registrygithub "github.com/compozy/compozy/internal/registry/github"
 	"github.com/compozy/compozy/internal/resources"
@@ -6182,6 +6183,37 @@ func TestShutdownRuntimeWorkersDrainsFinalizationsBeforeSessionManager(t *testin
 		want := []string{"workspace-finalizations", "session-finalizations", "session-manager"}
 		if !slices.Equal(order, want) {
 			t.Fatalf("shutdown order = %v, want %v", order, want)
+		}
+	})
+
+	t.Run("Should close the provider proxy bridge only after the sessions stop", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t)
+		bridge := agybridge.New(agybridge.Options{Logger: discardLogger()})
+		t.Cleanup(func() {
+			if err := bridge.Close(context.Background()); err != nil {
+				t.Errorf("bridge.Close() error = %v", err)
+			}
+		})
+		if _, err := bridge.EnsureStarted(ctx); err != nil {
+			t.Fatalf("bridge.EnsureStarted() error = %v", err)
+		}
+		targets := &shutdownTargets{sessions: &fakeSessionManager{}}
+		targets.agyBridge = bridge
+		d := &Daemon{}
+		var shutdownErrs []error
+
+		d.shutdownRuntimeWorkers(ctx, targets, &shutdownErrs)
+		if !bridge.Running() {
+			t.Fatal("bridge closed with the workers, want it open until the session dependencies close")
+		}
+		d.shutdownSessionDependencies(ctx, targets, &shutdownErrs)
+		if bridge.Running() {
+			t.Fatal("bridge still runs after the session dependencies closed")
+		}
+		if err := errors.Join(shutdownErrs...); err != nil {
+			t.Fatalf("shutdown error = %v", err)
 		}
 	})
 }

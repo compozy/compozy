@@ -198,6 +198,17 @@ func TestQuotaWaitRefusalReplayContinueAndCrashWindowIntegration(t *testing.T) {
 		if !hasTranscriptMarker(stored, transcript.MarkerProviderQuotaWait, "Waited 1h 52m for quota, then continued") {
 			t.Fatalf("expected waited marker with 'Waited 1h 52m for quota, then continued' in stored events")
 		}
+		// The parent of this session reads its result from the replay, not from the refused turn.
+		replay, found, err := h.manager.inputQueue.QuotaWaitForSourceTurn(ctx, sess.ID, waits[0].QuotaWait.SourceTurnID)
+		if err != nil || !found || replay.Status != store.SessionInputQueueStatusSent ||
+			replay.TurnID == "" || replay.TurnID == waits[0].QuotaWait.SourceTurnID {
+			t.Fatalf("replay row = (%+v, %t, %v), want a sent row with its own turn", replay, found, err)
+		}
+		receipt, found, err := h.manager.childTurnReceipt(ctx, sess.ID)
+		if err != nil || !found || receipt.failed || receipt.turnID != replay.TurnID {
+			t.Fatalf("child turn receipt = (%+v, %t, %v), want success on replay turn %q",
+				receipt, found, err, replay.TurnID)
+		}
 		mu.Lock()
 		msgs := slices.Clone(seenMessages)
 		mu.Unlock()
@@ -1688,6 +1699,120 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 		},
 	)
 
+	t.Run("Should continue a replay that a daemon restart interrupted exactly once (UT-035)", func(t *testing.T) {
+		t.Parallel()
+		start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+		clock := newTestQuotaClock(start)
+		reopens := start.Add(time.Hour)
+		pools := newMutableTestProviderPools()
+		pools.Set("claude", "", ProviderPoolState{
+			Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+		})
+		router := newBoundTestProxyRouter("claude", "r1")
+		h, db := newQuotaTestHarness(t, clock, pools, router)
+
+		var mu sync.Mutex
+		var prompts []acp.PromptRequest
+		holdReplay := restartPromptUntilProcessExit(t)
+		h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			mu.Lock()
+			prompts = append(prompts, req)
+			n := len(prompts)
+			mu.Unlock()
+			if n == 2 {
+				return holdReplay(proc, req)
+			}
+			ch := make(chan acp.AgentEvent, 1)
+			event := acp.AgentEvent{
+				Type: acp.EventTypeDone, SessionID: proc.handle.SessionID, TurnID: req.TurnID, Timestamp: clock.Now(),
+			}
+			if n == 1 {
+				event.Type, event.Error = acp.EventTypeError, "rate limited"
+				event.ProviderError = &acp.ProviderErrorDiagnostic{
+					Code: acp.ProviderErrorRateLimited, Provider: "claude", Guidance: "quota exhausted",
+				}
+			}
+			ch <- event
+			close(ch)
+			return ch, nil
+		}
+		sentPrompts := func() []acp.PromptRequest {
+			mu.Lock()
+			defer mu.Unlock()
+			return slices.Clone(prompts)
+		}
+
+		ctx := testutil.Context(t)
+		sess, err := h.manager.Create(ctx, new(CreateOpts{
+			AgentName: "coder", Name: "replay-interrupted", Workspace: h.workspaceID,
+		}))
+		if err != nil {
+			t.Fatalf("Create() error = %v", err)
+		}
+		stream, err := h.manager.Prompt(ctx, sess.ID, "finish the migration")
+		if err != nil {
+			t.Fatalf("Prompt() error = %v", err)
+		}
+		collectEvents(t, stream)
+
+		clock.Advance(time.Hour)
+		pools.Set("claude", "", ProviderPoolState{Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true})
+		h.manager.ProviderPoolChanged("claude")
+		var replayTurn string
+		waitForCondition(t, "replay turn runs with its sent receipt", func() bool {
+			sent := sentPrompts()
+			if len(sent) != 2 {
+				return false
+			}
+			replayTurn = sent[1].TurnID
+			row, found, rowErr := db.GetQuotaWaitForSourceTurn(ctx, sess.ID, sent[0].TurnID)
+			return rowErr == nil && found && row.Status == store.SessionInputQueueStatusSent &&
+				row.TurnID == replayTurn
+		})
+
+		if err := h.manager.PrepareDaemonShutdown(ctx, true); err != nil {
+			t.Fatalf("PrepareDaemonShutdown() error = %v", err)
+		}
+		if err := h.manager.StopWithCause(ctx, sess.ID, CauseShutdown, "daemon restart"); err != nil {
+			t.Fatalf("StopWithCause() error = %v", err)
+		}
+		if err := h.manager.Shutdown(ctx); err != nil {
+			t.Fatalf("Shutdown() error = %v", err)
+		}
+
+		restarted := newManagerWithHarness(t, h,
+			WithSessionCatalog(db),
+			WithSessionInputQueueStore(db),
+			WithSessionPromptAdmissionStore(db),
+			WithNow(clock.Now),
+			WithProviderPools(pools),
+			WithProviderProxy(router),
+		)
+		cleanupTestManager(t, restarted)
+		meta, err := restarted.readMetaWithContext(ctx, sess.ID)
+		if err != nil {
+			t.Fatalf("readMetaWithContext() error = %v", err)
+		}
+		checkpoint, pending, err := restarted.pendingRestartCheckpoint(ctx, &meta)
+		if err != nil || !pending || checkpoint.TurnID != replayTurn {
+			t.Fatalf("pending restart checkpoint = (%+v, %t, %v), want replay turn %q",
+				checkpoint, pending, err, replayTurn)
+		}
+		if resumed, err := restarted.ResumeInterruptedSession(ctx, sess.ID); err != nil || !resumed {
+			t.Fatalf("ResumeInterruptedSession() = (%t, %v), want the replay continued", resumed, err)
+		}
+		waitForCondition(t, "restart continuation completes", func() bool {
+			active, ok := restarted.Get(sess.ID)
+			return len(sentPrompts()) == 3 && ok && !active.IsPrompting()
+		})
+		if message := sentPrompts()[2].Message; !strings.Contains(message, restartContinueMessage) {
+			t.Fatalf("continuation prompt = %q, want the restart continuation", message)
+		}
+		if resumed, err := restarted.ResumeInterruptedSession(ctx, sess.ID); err != nil || resumed {
+			t.Fatalf("repeated ResumeInterruptedSession() = (%t, %v), want no second continuation", resumed, err)
+		}
+	})
+
 	t.Run(
 		"Should recover quota waits after abrupt exit for bound, released, and stopping sessions (UT-035)",
 		func(t *testing.T) {
@@ -2183,6 +2308,7 @@ func TestQuotaWaitSubagentLifecycleIntegration(t *testing.T) {
 			h.manager.SetSubagentService(svc)
 
 			var childPrompts atomic.Int32
+			var replayTurn atomic.Value
 			parentRelease := make(chan struct{})
 			h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
 				ch := make(chan acp.AgentEvent, 4)
@@ -2215,6 +2341,7 @@ func TestQuotaWaitSubagentLifecycleIntegration(t *testing.T) {
 						close(ch)
 						return ch, nil
 					}
+					replayTurn.Store(req.TurnID)
 					ch <- acp.AgentEvent{
 						Type: acp.EventTypeAgentMessage, SessionID: proc.handle.SessionID,
 						TurnID: req.TurnID, Text: "subagent completed after quota reopen", Timestamp: clock.Now(),
@@ -2321,8 +2448,24 @@ func TestQuotaWaitSubagentLifecycleIntegration(t *testing.T) {
 
 			waitForCondition(t, "subagent completes after pool reopens", func() bool {
 				status, statusErr := svc.Get(ctx, h.workspaceID, sub.ID)
-				return statusErr == nil && status.Status == store.SubagentStatusCompleted && !status.WaitingForQuota
+				return statusErr == nil && store.IsSubagentStatusTerminal(status.Status) && !status.WaitingForQuota
 			})
+			settled, err := svc.Get(ctx, h.workspaceID, sub.ID)
+			if err != nil {
+				t.Fatalf("Get() error = %v", err)
+			}
+			if settled.Status != store.SubagentStatusCompleted || settled.Error != nil ||
+				settled.Result == nil || *settled.Result != "subagent completed after quota reopen" {
+				t.Fatalf("settled subagent = %+v, want the completed result of the replay", settled)
+			}
+			result, err := managerSubagentRuntime{h.manager}.Result(ctx, *settled.ChildSessionID)
+			if err != nil {
+				t.Fatalf("Result() error = %v", err)
+			}
+			if !result.Completed || result.Error != "" || result.TurnID != replayTurn.Load() ||
+				result.Text != "subagent completed after quota reopen" {
+				t.Fatalf("child result = %+v, want the answer of replay turn %v", result, replayTurn.Load())
+			}
 		},
 	)
 }

@@ -8,7 +8,8 @@ func sessionQuotaWaitCancelOperation() OperationSpec {
 		Path:        "/api/workspaces/{workspace_id}/sessions/{session_id}/quota-wait/cancel",
 		AppAccess:   AppAccessAllowed,
 		OperationID: "cancelSessionQuotaWait",
-		Summary:     "Cancel a pending provider quota wait",
+		Summary:     "Cancel a pending provider quota wait (experimental)",
+		Stability:   schemaStabilityExperimental,
 		Tags:        []string{specSessionsKey},
 		Transports:  []Transport{TransportHTTP, TransportUDS},
 		Parameters: []ParameterSpec{
@@ -23,6 +24,11 @@ func sessionQuotaWaitCancelOperation() OperationSpec {
 			},
 			{Status: 404, Description: specSessionNotFoundDescription, Body: contract.ErrorPayload{}},
 			{Status: 500, Description: specInternalServerErrorDescription, Body: contract.ErrorPayload{}},
+			{
+				Status:      501,
+				Description: "Quota wait cancellation is not available on this session service",
+				Body:        contract.ErrorPayload{},
+			},
 		},
 	}
 }

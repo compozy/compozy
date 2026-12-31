@@ -158,8 +158,14 @@ func (m *Manager) childTurnReceipt(ctx context.Context, id string) (childTurnRec
 	}
 	inputs, err := m.Events(ctx, id, store.EventQuery{Types: []string{acp.EventTypeUserMessage,
 		acp.EventTypeSyntheticReentry}, TopLevelOnly: true, Limit: 1, Archive: store.EventArchiveUnarchived})
-	if err != nil || len(inputs) == 0 || inputs[0].TurnID != rows[0].TurnID {
+	if err != nil || len(inputs) == 0 {
 		return childTurnReceipt{}, false, err
+	}
+	if inputs[0].TurnID != rows[0].TurnID {
+		replayed, err := m.replayedTurn(ctx, id, inputs[0].TurnID)
+		if err != nil || replayed != rows[0].TurnID {
+			return childTurnReceipt{}, false, err
+		}
 	}
 	return childTurnReceipt{
 		eventID: rows[0].ID, turnID: rows[0].TurnID, failed: rows[0].Type == acp.EventTypeError,

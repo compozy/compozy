@@ -118,6 +118,19 @@ func (s *Service) HasQuotaWaitForSourceTurn(ctx context.Context, sessionID, sour
 	return owner.HasQuotaWaitForSourceTurn(ctx, sessionID, sourceTurnID)
 }
 
+// QuotaWaitForSourceTurn returns the quota wait row that was recorded for sourceTurnID, in any status.
+func (s *Service) QuotaWaitForSourceTurn(
+	ctx context.Context,
+	sessionID string,
+	sourceTurnID string,
+) (store.SessionInputQueueEntry, bool, error) {
+	owner, ok := s.store.(store.SessionInputQuotaWaitStore)
+	if !ok {
+		return store.SessionInputQueueEntry{}, false, nil
+	}
+	return owner.GetQuotaWaitForSourceTurn(ctx, sessionID, sourceTurnID)
+}
+
 // QuotaWaitNow returns the queue service clock for consistent wait timestamps.
 func (s *Service) QuotaWaitNow() time.Time {
 	return s.now()

@@ -408,7 +408,7 @@ type CancelSessionQuotaWaitParams struct {
 	Profile     *string `url:"profile"`
 }
 
-// CancelSessionQuotaWait Cancel a pending provider quota wait
+// CancelSessionQuotaWait Cancel a pending provider quota wait (experimental) Experimental: pin the exact SDK version.
 func (c *Client) CancelSessionQuotaWait(ctx context.Context, params CancelSessionQuotaWaitParams) (*SessionQuotaWaitCancelResponse, error) {
 	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/quota-wait/cancel"
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
