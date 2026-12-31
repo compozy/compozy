@@ -1182,6 +1182,9 @@ func TestQuotaWaitRowConstructionAndReplayOrder(t *testing.T) {
 			if synMeta.Kind != store.ProviderQuotaResumeKind {
 				t.Fatalf("synthetic kind = %q, want %q", synMeta.Kind, store.ProviderQuotaResumeKind)
 			}
+			if err := synMeta.Validate(); err != nil {
+				t.Fatalf("continue synthetic metadata Validate() error = %v", err)
+			}
 
 			// Original user_turn_id survives across repeated refusals while source_turn_id tracks each attempt turn.
 			if got := quotaWaitUserTurnID(nil, "turn-orig-1"); got != "turn-orig-1" {

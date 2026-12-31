@@ -21,6 +21,9 @@ const (
 		"Quota is available again. Check the present state of your work, then continue from where you stopped. " +
 		"Do not repeat completed steps."
 
+	// quotaContinueSyntheticReason identifies why a synthetic continue prompt was queued after quota wait.
+	quotaContinueSyntheticReason = "provider_quota_reopened"
+
 	// quotaContinueUnknownResult marks a tool call that has no recorded result in the transcript.
 	quotaContinueUnknownResult = "result unknown, check before you repeat it"
 
@@ -143,7 +146,8 @@ func (m *Manager) buildQuotaWaitInsert(
 			return store.SessionInputQueueInsert{}, err
 		}
 		metaJSON, err := json.Marshal(acp.PromptSyntheticMeta{
-			Kind: store.ProviderQuotaResumeKind,
+			Kind:   store.ProviderQuotaResumeKind,
+			Reason: quotaContinueSyntheticReason,
 		})
 		if err != nil {
 			return store.SessionInputQueueInsert{}, err
