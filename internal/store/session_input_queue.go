@@ -249,8 +249,10 @@ type SessionInputQueueInsert struct {
 	SyntheticPrompt *SessionInputSyntheticPrompt
 	QuotaWait       *SessionInputQuotaWait
 	// RestoredTurnID names the refused turn that recorded this input. Only the restore of a refused batch sets it.
-	RestoredTurnID    string                    `json:"-"`
-	Refused           *SessionInputRefusedBatch `json:"-"`
+	RestoredTurnID string                    `json:"-"`
+	Refused        *SessionInputRefusedBatch `json:"-"`
+	// ReplaceQueuedWait lets a continuation replace the queued quota wait row of the same source turn.
+	ReplaceQueuedWait bool `json:"-"`
 	ID                string
 	SessionID         string
 	PromptAdmissionID string

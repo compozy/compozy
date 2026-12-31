@@ -36,7 +36,9 @@ func (m *Manager) selectUnblockedInput(
 	_, limited := m.sessionProviderLimit(session)
 	for {
 		_, waiting := m.deferredActInputs.Load(selected.ID)
-		if !waiting {
+		dropped, dropFailed := m.dropEndedQuotaReplay(ctx, session, selected)
+		retry = retry || dropFailed
+		if !waiting && !dropped {
 			gateDecision := m.evaluateQuotaGateForEntry(session, selected)
 			blocked := gateDecision != quotaGateRun ||
 				(limited && waitsForProviderReset(selected)) ||

@@ -239,7 +239,7 @@ func quotaWaitModeForTurn(turnState *promptTurnDispatchState) string {
 		turnState.quotaWait.Mode == store.SessionInputQuotaWaitModeContinue {
 		return store.SessionInputQuotaWaitModeContinue
 	}
-	if turnState != nil && turnState.recovery != nil && turnState.recovery.workObserved {
+	if turnState.didProviderWork() {
 		return store.SessionInputQuotaWaitModeContinue
 	}
 	return store.SessionInputQuotaWaitModeReplay

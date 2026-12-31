@@ -94,6 +94,9 @@ func (m *Manager) batchPromptPumpEvent(
 	event acp.AgentEvent,
 	runtimeEvent bool,
 ) bool {
+	if isProviderWorkEvent(event.Type) {
+		run.turnState.providerWorkReceived = true
+	}
 	if run.session.hasProviderSecretRedactions() {
 		hadText := event.Text != ""
 		event = coalescer.redactReply(event)
@@ -309,6 +312,8 @@ func (m *Manager) finishPromptPump(
 	}
 	m.finishManagedInputPrompt(lifecycleCtx, session, turnState)
 	if session != nil && turnState != nil {
+		// Before the slot is free, because the queue can then send the row of this turn.
+		m.settleUnfinishedQuotaWait(lifecycleCtx, turnState)
 		m.quotaWaitTrack.endTurn(session.ID, turnState.turnID)
 	}
 	m.releasePromptSlot(session, turnState, fatalPromptFailure)

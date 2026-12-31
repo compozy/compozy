@@ -59,26 +59,43 @@ func (m *Manager) claimSilentQuotaWait(
 	}
 	plan := m.buildSilentQuotaTurnPlan(target, claim, pool, key, now)
 	m.quotaWaitTrack.markSilentCancelState(target.ID, turnID, plan.schedule.exhausted)
+	m.quotaWaitTrack.setSilentWait(target.ID, plan.wait)
 	return plan, true
 }
 
+// silentQuotaSettlement is the result of a turn that ended, seen from its silent wait.
+type silentQuotaSettlement struct {
+	succeeded bool
+	silent    bool
+	exhausted bool
+	// continuation is set when the turn did work and its end wrote a continuation.
+	continuation *quotaRefusalPlan
+	// ended reports that no continuation could be written, so the wait ends.
+	ended bool
+}
+
 // settleSilentQuotaWait takes the silent mark of a turn that ended. A turn with a result, or a turn that the
-// operator stopped, does not enter the wait.
+// operator stopped, does not enter the wait. A turn that did work before its stop enters a continuation.
 func (m *Manager) settleSilentQuotaWait(
-	target *Session, turnState *promptTurnDispatchState, canceled bool,
-) (succeeded, silent, exhausted bool) {
+	ctx context.Context, turnState *promptTurnDispatchState, canceled bool,
+) silentQuotaSettlement {
+	target := turnState.session
 	m.quotaWaitTrack.rowMu.Lock()
 	defer m.quotaWaitTrack.rowMu.Unlock()
-	silent, exhausted = m.quotaWaitTrack.silentCancelState(target.ID, turnState.turnID)
+	silent, exhausted := m.quotaWaitTrack.silentCancelState(target.ID, turnState.turnID)
+	settlement := silentQuotaSettlement{silent: silent, exhausted: exhausted}
 	// Some agents end a canceled turn as completed. Without output there is no result, so the wait stays.
-	succeeded = !turnState.failed && !canceled && (!silent || turnState.quotaProgressObserved)
-	if silent && !succeeded && !target.isTurnStopOperatorJoined(turnState.turnID) {
-		m.quotaWaitTrack.markSilentWaitSettled(target.ID, turnState.turnID)
+	settlement.succeeded = !turnState.failed && !canceled && (!silent || turnState.quotaProgressObserved)
+	if silent && !settlement.succeeded && !target.isTurnStopOperatorJoined(turnState.turnID) {
+		settlement.continuation, settlement.ended = m.continueWorkedTurnLocked(ctx, turnState)
+		if !settlement.ended {
+			m.quotaWaitTrack.markSilentWaitSettled(target.ID, turnState.turnID)
+		}
 	}
-	if silent || succeeded {
+	if silent || settlement.succeeded {
 		m.quotaWaitTrack.clearSilentCancel(target.ID, turnState.turnID)
 	}
-	return succeeded, silent, exhausted
+	return settlement
 }
 
 // finishSilentQuotaTurn starts the stop of the turn. A turn that already ended in its wait needs no stop, so
@@ -91,7 +108,7 @@ func (m *Manager) finishSilentQuotaTurn(ctx context.Context, plan *silentQuotaTu
 	}
 	if _, joined := target.releaseUnstartedTurnStopClaim(plan.run); joined {
 		if _, operator, _ := target.isTurnStopJoined(plan.run); operator {
-			m.cancelOperatorJoinedSilentQuotaWait(ctx, target, plan.turnID)
+			m.cancelSilentQuotaWaitOfEndedTurn(ctx, target, plan.turnID)
 		}
 		m.startTurnStop(ctx, plan.run, CauseQuotaWait)
 		return
