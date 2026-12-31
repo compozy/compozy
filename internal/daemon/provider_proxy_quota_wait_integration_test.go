@@ -54,7 +54,11 @@ func (c *daemonQuotaClock) Advance(d time.Duration) time.Time {
 	return c.now
 }
 
-const openClaudeCredentialsJSON = `{"files":[{"provider":"claude","name":"claude-acct","auth_index":"fixture-index","id_token":{"chatgpt_account_id":"fixture-private"}}]}`
+const (
+	quotaTestClaudeModel      = "claude-sonnet-5"
+	claudeModelsJSON          = `{"data":[{"id":"claude-sonnet-5","owned_by":"anthropic"}]}`
+	openClaudeCredentialsJSON = `{"files":[{"provider":"claude","name":"claude-acct","auth_index":"fixture-index","id_token":{"chatgpt_account_id":"fixture-private"}}]}`
+)
 
 func waitingClaudeCredentialsJSON(retryAt time.Time) string {
 	return fmt.Sprintf(
@@ -69,18 +73,31 @@ func registerQuotaMockAgent(
 	agent acpmock.AgentFixture,
 ) acpmock.Registration {
 	t.Helper()
-	if len(agent.ConfigOptions) == 0 && agent.Provider == "claude" {
-		agent.ConfigOptions = []acpmock.SessionConfigOptionFixture{
-			{
-				ID:       "model",
-				Name:     "Model",
-				Category: "model",
-				Current:  "claude-sonnet-5",
-				Values: []acpmock.SessionConfigOptionValueFixture{
-					{Value: "claude-sonnet-5", Label: "Claude Sonnet 5"},
-					{Value: "sonnet", Label: "Claude Sonnet 5"},
+	if agent.Provider == "claude" {
+		if agent.Model == "" {
+			agent.Model = quotaTestClaudeModel
+		}
+		if len(agent.ConfigOptions) == 0 {
+			agent.ConfigOptions = []acpmock.SessionConfigOptionFixture{
+				{
+					ID:       "model",
+					Name:     "Model",
+					Category: "model",
+					Current:  quotaTestClaudeModel,
+					Values: []acpmock.SessionConfigOptionValueFixture{
+						{Value: quotaTestClaudeModel, Label: "Claude Sonnet 5"},
+					},
 				},
-			},
+				{
+					ID:       "effort",
+					Name:     "Effort",
+					Category: "thought_level",
+					Current:  "high",
+					Values: []acpmock.SessionConfigOptionValueFixture{
+						{Value: "high", Label: "High"},
+					},
+				},
+			}
 		}
 	}
 	fixture := acpmock.Fixture{
@@ -124,6 +141,12 @@ func seedQuotaWaitConfig(
 				AuthMode:      compozyconfig.ProviderAuthModeNativeCLI,
 				AuthStatusCmd: "false",
 				AuthLoginCmd:  "claude auth login",
+				Models: compozyconfig.ProviderModelsConfig{
+					Default: quotaTestClaudeModel,
+					Reasoning: compozyconfig.ProviderReasoningConfig{
+						Apply: compozyconfig.ReasoningApplyACPOption,
+					},
+				},
 			},
 		},
 		Mutate: func(cfg *compozyconfig.Config) {
@@ -207,6 +230,10 @@ func connectQuotaProxy(
 	upstream *proxytest.Server,
 ) {
 	t.Helper()
+	upstream.Set("/v1/models", proxytest.Response{
+		Status: 200,
+		Body:   claudeModelsJSON,
+	})
 	status, err := d.providerUsage.proxy.Connect(ctx, providerproxy.ConnectRequest{
 		BaseURL:       upstream.URL,
 		ClientKey:     upstream.ClientKey,
