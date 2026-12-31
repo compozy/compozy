@@ -19,6 +19,7 @@ import {
   settingsUpdateHolderLabel,
   settingsUpdateView,
 } from "@/systems/settings";
+import { ManualCommand } from "./-general-update-manual-command";
 import type {
   SettingsProductUpdateView,
   SettingsUpdateApplyResult,
@@ -220,17 +221,22 @@ function ProductProgress({ product }: { product: SettingsProductUpdateView }) {
 }
 
 function productDescription(product: SettingsProductUpdateView): ReactNode {
-  if (!product.description && !product.recommendation) return undefined;
+  if (!product.description && !product.recommendation && !product.appInstall) return undefined;
   return (
     <>
       {product.description}
+      {product.appInstall ? (
+        <ManualCommand
+          command={product.appInstall.command}
+          download={product.appInstall.download}
+          testId="settings-page-general-update-app-install"
+        />
+      ) : null}
       {product.recommendation ? (
-        <code
-          className="mt-1 block w-fit max-w-full font-mono wrap-anywhere whitespace-pre-wrap text-fg"
-          data-testid="settings-page-general-update-recommendation"
-        >
-          {product.recommendation}
-        </code>
+        <ManualCommand
+          command={product.recommendation}
+          testId="settings-page-general-update-recommendation"
+        />
       ) : null}
     </>
   );

@@ -21,6 +21,28 @@ type appStateSnapshot struct {
 	PID           int       `json:"pid"`
 	StartedAt     time.Time `json:"started_at"`
 	AppVersion    string    `json:"app_version"`
+	// PackageType is the desktop's electron-builder package type; absent for older desktops.
+	PackageType string `json:"package_type,omitempty"`
+}
+
+// PackageType is how the desktop app was installed on Linux, as electron-builder names it.
+type PackageType string
+
+const (
+	PackageTypeAppImage PackageType = "appimage"
+	PackageTypeDeb      PackageType = "deb"
+	PackageTypePacman   PackageType = "pacman"
+	PackageTypeRPM      PackageType = "rpm"
+)
+
+// normalizePackageType drops unknown values so they keep the AppImage behavior.
+func normalizePackageType(raw string) PackageType {
+	switch value := PackageType(raw); value {
+	case PackageTypeAppImage, PackageTypeDeb, PackageTypePacman, PackageTypeRPM:
+		return value
+	default:
+		return ""
+	}
 }
 
 type trackReleases struct {
@@ -79,7 +101,9 @@ func (m *Manager) checkAll(ctx context.Context, opts CheckOptions, includeApp bo
 			return ProjectMultiState(runtimeState, uncheckedApp(app, err), operation), releases,
 				&TargetError{Target: TargetApp, Err: err}
 		}
+		packageType := app.PackageType
 		app = composeAppTrack(app.CurrentVersion, app.Running, releases.app)
+		app.PackageType = packageType
 	}
 	archivedApp, err := m.operationStore.LatestArchivedApp(ctx)
 	if err != nil {
@@ -111,7 +135,7 @@ func (m *Manager) appRelease(
 	ctx context.Context, opts CheckOptions, bridge bool, runtimeRelease *Release,
 ) (*Release, error) {
 	if m.runtimeOS == runtimeOSWindows {
-		if _, err := m.resolveAppReleaseAsset(ctx, runtimeRelease); err != nil {
+		if _, err := m.resolveAppReleaseAsset(ctx, runtimeRelease, ""); err != nil {
 			return nil, nil
 		}
 	}
@@ -231,7 +255,9 @@ func (m *Manager) readAppTrack(installMethod string) (*AppTrackState, error) {
 		return nil, err
 	}
 	running = running && snapshot.PID > 0 && procutil.Alive(snapshot.PID)
-	return composeAppTrack(snapshot.AppVersion, running, nil), nil
+	app := composeAppTrack(snapshot.AppVersion, running, nil)
+	app.PackageType = normalizePackageType(snapshot.PackageType)
+	return app, nil
 }
 
 // uncheckedApp keeps a failed app check distinct from an absent app. It does not change the aggregate status.
@@ -243,6 +269,7 @@ func uncheckedApp(app *AppTrackState, cause error) *AppTrackState {
 	if app != nil {
 		state.CurrentVersion = app.CurrentVersion
 		state.Running = app.Running
+		state.PackageType = app.PackageType
 	}
 	return state
 }

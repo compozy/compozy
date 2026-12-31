@@ -152,6 +152,7 @@
                 "started_at": { "type": "string", "format": "date-time" },
                 "app_version": { "type": "string" },
                 "channel": { "type": "string" },
+                "package_type": { "enum": ["appimage", "deb", "pacman", "rpm"] },
                 "state": { "$ref": "#/$defs/state" },
                 "stage": { "enum": ["download", "verify", "install", "migrate", "start", "ready"] },
                 "pct": { "type": "integer", "minimum": 0, "maximum": 100 },

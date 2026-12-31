@@ -4217,6 +4217,22 @@ func applyApprovedAdditiveSchemaChanges(t *testing.T, baseline map[string]any) {
 		t.Fatal("approved update schema addition: checked_at already exists in the historical baseline")
 	}
 	properties["checked_at"] = map[string]any{"type": "string", "format": "date-time", "nullable": true}
+	// #2686: the app track reports the desktop's optional Linux package type; additive only.
+	appProperties := baseline
+	for _, key := range []string{
+		"paths", "/api/settings/update", "get", "responses", "200", "content", "application/json",
+		"schema", "properties", "app", "properties",
+	} {
+		next, ok := appProperties[key].(map[string]any)
+		if !ok {
+			t.Fatalf("approved app package type addition: missing object %q", key)
+		}
+		appProperties = next
+	}
+	if _, exists := appProperties["package_type"]; exists {
+		t.Fatal("approved app package type addition: package_type already exists in the historical baseline")
+	}
+	appProperties["package_type"] = map[string]any{"type": "string"}
 
 	// #788: optional additive field; no required/type/removal change.
 	paths := baseline["paths"].(map[string]any)

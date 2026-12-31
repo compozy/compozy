@@ -239,6 +239,7 @@ type SettingsUpdateAppPayload struct {
 	AttemptID      string                   `json:"attempt_id"`
 	LastError      string                   `json:"last_error"`
 	Message        string                   `json:"message"`
+	PackageType    string                   `json:"package_type,omitempty"`
 }
 
 // SettingsUpdateApplyRequest is a daemon API value.
@@ -445,6 +446,3 @@ type SettingsWorkspaceScopeKind string
 
 // SettingsWriteTargetKind is a daemon API value.
 type SettingsWriteTargetKind string
-
-// SetupState is a daemon API value.
-type SetupState string

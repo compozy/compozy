@@ -12,6 +12,7 @@ import type {
   SettingsUpdateStatus,
 } from "@/systems/settings";
 import {
+  settingsUpdateAppAvailableFixture,
   settingsUpdateApplyingFixture,
   settingsUpdateBlockedFixture,
   settingsUpdateBothAvailableFixture,
@@ -1001,6 +1002,34 @@ describe("GeneralSettingsPage — Updates section", () => {
     );
     // Absent, not disabled — a dimmed button would still claim the capability.
     expect(apply()).toBeNull();
+  });
+
+  it("Should show a failed deb install's copyable command, its package, and Retry", () => {
+    pageState.update.data = {
+      ...settingsUpdateAppAvailableFixture,
+      aggregate: "failed",
+      app: {
+        ...settingsUpdateAppAvailableFixture.app!,
+        status: "failed",
+        latest_version: "0.8.23",
+        release_url: "https://github.com/compozy/compozy/releases/tag/v0.8.23",
+        package_type: "deb",
+      },
+    };
+    render(<GeneralSettingsPage />);
+
+    expect(row()).toHaveTextContent("The update didn't finish. Install the update manually:");
+    const command = screen.getByTestId("settings-page-general-update-app-install");
+    expect(command).toHaveTextContent("sudo apt install ./CompozyOS-0.8.23-linux-x64.deb");
+    expect(within(row()).getByRole("button", { name: /copy/iu })).toBeInTheDocument();
+    expect(screen.getByTestId("settings-page-general-update-download")).toHaveAttribute(
+      "href",
+      "https://github.com/compozy/compozy/releases/download/v0.8.23/CompozyOS-0.8.23-linux-x64.deb"
+    );
+    expect(screen.getByTestId("settings-page-general-update-download")).toHaveAccessibleName(
+      "Download CompozyOS-0.8.23-linux-x64.deb"
+    );
+    expect(apply()).toHaveTextContent("Retry update");
   });
 
   it("UT-043: Should apply in one click and then render the daemon's live progress", () => {

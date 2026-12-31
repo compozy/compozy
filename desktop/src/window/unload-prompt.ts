@@ -2,6 +2,7 @@ import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/desktop_menu";
 import type { BrowserWindow, Dialog, MessageBoxOptions, MessageBoxSyncOptions } from "electron";
 import type { CloseBehavior } from "../product/product-contract";
+import { isPackageInstallRefusal } from "../update/electron-installer-policy";
 
 /**
  * How long a requested close waits for the page to unload or to ask. A renderer that cannot run
@@ -147,11 +148,12 @@ export function updateRestart(
       signal.throwIfAborted();
       releaseLock();
     },
-    releaseAfterError(): boolean {
+    /** Reports whether a failed update should quit; a refused package install leaves the shell. */
+    releaseAfterError(error?: unknown): boolean {
       if (!accepted) return false;
       ownsQuit = false;
       accepted = false;
-      return true;
+      return !isPackageInstallRefusal(error);
     },
   };
 }

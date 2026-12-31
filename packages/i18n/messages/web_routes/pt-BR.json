@@ -256,6 +256,7 @@
     "web_routes_update": "Atualizar",
     "web_routes_cancel_update": "Cancelar atualização",
     "web_routes_open_release_notes": "Abrir notas da versão",
+    "web_routes_download_update_package": "Baixar {asset}",
     "web_routes_update_channel_busy": "Canal de atualização ocupado",
     "web_routes_update_canceled": "Atualização cancelada",
     "web_routes_cancel_declined": "Cancelamento recusado",

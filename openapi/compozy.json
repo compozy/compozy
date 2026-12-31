@@ -55167,6 +55167,9 @@
           "message": {
             "type": "string"
           },
+          "package_type": {
+            "type": "string"
+          },
           "release_url": {
             "type": "string"
           },

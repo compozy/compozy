@@ -7,6 +7,9 @@ import (
 	"time"
 )
 
+// SetupState is a daemon API value.
+type SetupState string
+
 // SideRuntimeOverrideInput is a daemon API value.
 type SideRuntimeOverrideInput struct {
 	Provider        string                    `json:"provider,omitempty"`

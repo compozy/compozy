@@ -1,4 +1,5 @@
 import { type Locale, getLocale } from "@compozy/i18n";
+import * as desktopUpdate from "@compozy/i18n/messages/desktop_update";
 import * as m from "@compozy/i18n/messages/settings_forms";
 import type { PillTone } from "@compozy/ui";
 
@@ -37,6 +38,11 @@ export interface SettingsProductUpdateView {
   description: string | null;
   /** The manual upgrade command for any part still behind, shown verbatim. */
   recommendation: string | null;
+  /**
+   * The package command that replaces a failed in-app desktop install, shown verbatim, with the
+   * release package a deb command names. Independent of the runtime recommendation.
+   */
+  appInstall: SettingsManualAppInstall | null;
   /** Everything this surface may apply in one click, or `null` when it may not. */
   targets: SettingsUpdateTargetSet | null;
   /** True while an operation is actively running (not a dormant staged record). */
@@ -47,6 +53,11 @@ export interface SettingsProductUpdateView {
   phase: string | null;
   canCancel: boolean;
   lastError: string | null;
+}
+
+export interface SettingsManualAppInstall {
+  command: string;
+  download: { asset: string; url: string } | null;
 }
 
 /** What the menubar renders: nothing, an offer, live work, or a failure to look at. */
@@ -87,6 +98,38 @@ function manualRecommendation(snapshot: SettingsUpdateStatus): string | null {
   return manual ? text(runtime.recommendation) : null;
 }
 
+/**
+ * The package command that replaces a failed in-app desktop install. Only deb and pacman
+ * installs have one; rpm and unknown installs keep the release link alone. The asset URL is
+ * the recorded release's download path, so commands and names stay verbatim in every locale.
+ */
+function manualAppInstall(snapshot: SettingsUpdateStatus): SettingsManualAppInstall | null {
+  const app = snapshot.app;
+  if (app?.status !== "failed") return null;
+  // A deferred restart already installed the package; it needs a restart, not a command. The
+  // journal carries the English catalog text.
+  if (app.last_error === desktopUpdate.desktop_update_restart_deferred({}, { locale: "en" })) {
+    return null;
+  }
+  const version = text(app.latest_version)?.replace(/^v/u, "");
+  const releases = text(app.release_url)?.replace(/\/releases\/tag\/[^/]+$/u, "/releases/download");
+  if (!version || !releases?.endsWith("/releases/download")) return null;
+  const url = (asset: string) => `${releases}/v${version}/${asset}`;
+  switch (app.package_type) {
+    case "deb": {
+      const asset = `CompozyOS-${version}-linux-x64.deb`;
+      return { command: `sudo apt install ./${asset}`, download: { asset, url: url(asset) } };
+    }
+    case "pacman":
+      return {
+        command: `sudo pacman -U ${url(`CompozyOS-${version}-linux-x64.pacman`)}`,
+        download: null,
+      };
+    default:
+      return null;
+  }
+}
+
 function text(value: string | undefined | null): string | null {
   const trimmed = value?.trim();
   return trimmed ? trimmed : null;
@@ -96,10 +139,14 @@ function liveTrack(tracks: SettingsUpdateTrackView[]): SettingsUpdateTrackView |
   return tracks.find(track => track.status === "applying" || track.status === "accepted") ?? null;
 }
 
-function pendingVersion(tracks: SettingsUpdateTrackView[], currentVersion: string): string | null {
+/** The first track still behind the product version; it owns the version and release on offer. */
+function pendingTrack(
+  tracks: SettingsUpdateTrackView[],
+  currentVersion: string
+): SettingsUpdateTrackView | null {
   for (const track of tracks) {
     if (track.status === "up-to-date" || track.status === "unsupported") continue;
-    if (track.latestVersion && track.latestVersion !== currentVersion) return track.latestVersion;
+    if (track.latestVersion && track.latestVersion !== currentVersion) return track;
   }
   return null;
 }
@@ -123,6 +170,7 @@ function productDescription(
     tracks: SettingsUpdateTrackView[];
     targets: SettingsUpdateTargetSet | null;
     recommendation: string | null;
+    manualApp: boolean;
   },
   locale: Locale = getLocale()
 ): string | null {
@@ -147,6 +195,9 @@ function productDescription(
         : m.settings_forms_an_update_is_already_running({}, { locale });
     }
     case "failed": {
+      if (input.manualApp) {
+        return m.settings_forms_the_update_didnt_finish_install_manually({}, { locale });
+      }
       const restored = tracks.find(track => track.restoredVersion)?.restoredVersion;
       return restored
         ? m.settings_forms_the_update_didnt_finish_so_compozyos_went_back({ restored }, { locale })
@@ -171,7 +222,9 @@ export function settingsProductUpdate(
   const status = productStatus(snapshot, targets);
   const currentVersion = snapshot.runtime.current_version;
   const live = liveTrack(tracks);
+  const pending = pendingTrack(tracks, currentVersion);
   const recommendation = manualRecommendation(snapshot);
+  const appInstall = manualAppInstall(snapshot);
   const operation = snapshot.operation ?? null;
 
   return {
@@ -179,10 +232,15 @@ export function settingsProductUpdate(
     tone: settingsUpdateStatusTone(status),
     statusLabel: settingsUpdateStatusLabel(status, locale),
     currentVersion,
-    latestVersion: pendingVersion(tracks, currentVersion),
-    releaseUrl: tracks.find(track => track.releaseUrl)?.releaseUrl ?? null,
-    description: productDescription({ status, snapshot, tracks, targets, recommendation }, locale),
+    latestVersion: pending?.latestVersion ?? null,
+    // The release link belongs to the version on offer, not to a track that is already current.
+    releaseUrl: pending?.releaseUrl ?? tracks.find(track => track.releaseUrl)?.releaseUrl ?? null,
+    description: productDescription(
+      { status, snapshot, tracks, targets, recommendation, manualApp: appInstall !== null },
+      locale
+    ),
     recommendation,
+    appInstall,
     targets,
     updating: operation !== null && (operation.holder !== null || live !== null),
     percent: live?.progress?.percent ?? null,
