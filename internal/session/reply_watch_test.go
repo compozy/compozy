@@ -1492,6 +1492,75 @@ func TestReplyWatchBatchedDispatch(t *testing.T) {
 			t.Fatalf("mixed outcomes = %+v, %+v", wake, done)
 		}
 	})
+	// Invariant: a refused turn is no answer. Each message is answered by the later turn that sends it again.
+	t.Run("Should settle each watch of a refused batch from the turn that sends its message again", func(t *testing.T) {
+		t.Parallel()
+		h, db, service, sender, target, first := replyWatchFixture(t)
+		h.manager.restartInputsHeld.Store(sender.ID, true)
+		second := registerReplyTestWatch(t, h, db, sender, target, "other")
+		if _, _, err := db.EnqueueSessionInput(t.Context(), store.SessionInputQueueInsert{
+			ID: "other-row", SessionID: target.ID, MessageID: second.MessageID, Text: "other question",
+			Mode: store.SessionInputQueueModeQueue, QueueCap: 8, Now: h.manager.now(),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		sendQuotaTestRow(t, db, target.ID, "other-row", "refused")
+		recordReplyEvent(t, h, target,
+			acp.AgentEvent{Type: acp.EventTypeUserMessage, TurnID: "refused"}.WithMessageID(first.MessageID))
+		recordRawReplyEvent(t, h, target, "refused", "other-input", acp.EventTypeUserMessage,
+			`{"type":"user_message","text":"other question","message_id":"other-message"}`)
+		seedQuotaReplay(t, db, target.ID, "refused", "replay", 1, "other-row")
+		recordReplyEvent(t, h, target,
+			acp.AgentEvent{Type: acp.EventTypeError, TurnID: "refused", Error: "rate limited"})
+		settle := func(turn string) {
+			t.Helper()
+			service.OnTurnSettled(t.Context(), target.ID, turn)
+			if err := service.Recover(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		settle("refused")
+		requireReplyWatchState(t, db, first.ID, store.ReplyWatchArmed)
+		requireReplyWatchState(t, db, second.ID, store.ReplyWatchArmed)
+
+		sendQuotaTestRow(t, db, target.ID, "wait-refused", "replay")
+		recordReplyCompletion(t, h, target, "replay", "first answer", acp.EventTypeDone)
+		settle("replay")
+		wake := requireReplyWake(t, h, db, sender, first.ID, store.ReplyWatchDelivered)
+		if done := requireReplyWatchState(t, db, first.ID, store.ReplyWatchDelivered); done.TurnID != "replay" ||
+			done.Outcome != store.ReplyOutcomeCompleted || !strings.Contains(wake.Text, "first answer") {
+			t.Fatalf("first watch = %+v, wake = %q; want the answer of the replay", done, wake.Text)
+		}
+		requireReplyWatchState(t, db, second.ID, store.ReplyWatchArmed)
+
+		sendQuotaTestRow(t, db, target.ID, "other-row-again", "follower")
+		recordReplyCompletion(t, h, target, "follower", "other answer", acp.EventTypeDone)
+		settle("follower")
+		wake = requireReplyWake(t, h, db, sender, second.ID, store.ReplyWatchDelivered)
+		if done := requireReplyWatchState(t, db, second.ID, store.ReplyWatchDelivered); done.TurnID != "follower" ||
+			done.Outcome != store.ReplyOutcomeCompleted || !strings.Contains(wake.Text, "other answer") {
+			t.Fatalf("second watch = %+v, wake = %q; want the answer of the restored message", done, wake.Text)
+		}
+	})
+	t.Run("Should fail the watch when only a person can send the refused message again", func(t *testing.T) {
+		t.Parallel()
+		h, db, service, sender, target, w := replyWatchFixture(t)
+		h.manager.restartInputsHeld.Store(sender.ID, true)
+		recordReplyEvent(t, h, target,
+			acp.AgentEvent{Type: acp.EventTypeUserMessage, TurnID: "refused"}.WithMessageID(w.MessageID))
+		seedQuotaReplay(t, db, target.ID, "refused", "replay", quotaGateMaxRefusals)
+		recordReplyEvent(t, h, target,
+			acp.AgentEvent{Type: acp.EventTypeError, TurnID: "refused", Error: "rate limited"})
+		service.OnTurnSettled(t.Context(), target.ID, "refused")
+		if err := h.manager.WaitForPromptDrains(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		done := requireReplyWatchState(t, db, w.ID, store.ReplyWatchDelivered)
+		if done.Outcome != store.ReplyOutcomeFailed || done.TurnID != "refused" {
+			t.Fatalf("watch = %+v, want the failure of the refused turn", done)
+		}
+	})
 	t.Run("Should answer three queued agent messages in one turn and fire every watch from it", func(t *testing.T) {
 		t.Parallel()
 		h, db, service, sender, target, _ := replyWatchFixture(t)
@@ -3526,6 +3595,27 @@ func TestReplyWatchFollowUpTerminalSelection(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should wait for the quota replay of a refused continuation", func(t *testing.T) {
+		t.Parallel()
+		h, db, service, sender, target, w, open := replyFollowUpFixture(t)
+		open.Store(false)
+		recordReplyEvent(t, h, target, acp.AgentEvent{
+			Type: acp.EventTypeUserMessage, TurnID: "refused", Text: "finish the report",
+		})
+		seedQuotaReplay(t, db, target.ID, "refused", "replay", 1)
+		recordReplyEvent(t, h, target,
+			acp.AgentEvent{Type: acp.EventTypeError, TurnID: "refused", Error: "rate limited"})
+		service.OnTurnSettled(t.Context(), target.ID, "refused")
+		requireReplyWatchState(t, db, w.ID, store.ReplyWatchArmed)
+
+		sendQuotaTestRow(t, db, target.ID, "wait-refused", "replay")
+		recordReplyCompletion(t, h, target, "replay", "final report", acp.EventTypeDone)
+		service.OnTurnSettled(t.Context(), target.ID, "replay")
+		wake := requireReplyWake(t, h, db, sender, w.ID, store.ReplyWatchDelivered)
+		if !strings.Contains(wake.Text, "final report") {
+			t.Fatalf("follow-up = %q, want the answer of the replay", wake.Text)
+		}
+	})
 	t.Run("Should preserve a terminal committed during the work check", func(t *testing.T) {
 		t.Parallel()
 		h, db, service, sender, target, w, _ := replyFollowUpFixture(t)

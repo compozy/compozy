@@ -2853,6 +2853,39 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 		}
 	})
 
+	t.Run("Should accept the answer of a quota replay to the creator input of its refused turn", func(t *testing.T) {
+		t.Parallel()
+		h, db, _, parent, child := newEarlyStopHarness(t, "", true, nil)
+		recordReplyEvent(t, h, child, acp.AgentEvent{
+			Type: acp.EventTypeUserMessage, TurnID: "refused", Text: "Review and answer the creator.",
+		}.WithPromptOrigin(&acp.PromptOriginMeta{
+			Kind: acp.PromptOriginKindSession, SessionID: parent.ID, WorkspaceID: h.workspaceID, Hop: 1,
+		}))
+		seedQuotaReplay(t, db, child.ID, "refused", "replay", 1)
+		recordReplyEvent(t, h, child,
+			acp.AgentEvent{Type: acp.EventTypeError, TurnID: "refused", Error: "rate limited"})
+		sendQuotaTestRow(t, db, child.ID, "wait-refused", "replay")
+		if answered, err := h.manager.turnAnsweredCreator(
+			t.Context(),
+			child,
+			parent.ID,
+			"replay",
+		); err != nil ||
+			answered {
+			t.Fatalf("turnAnsweredCreator() before the answer = %t, %v; want false", answered, err)
+		}
+		recordReplyCompletion(t, h, child, "replay", "The review is complete.", acp.EventTypeDone)
+		if answered, err := h.manager.turnAnsweredCreator(
+			t.Context(),
+			child,
+			parent.ID,
+			"replay",
+		); err != nil ||
+			!answered {
+			t.Fatalf("turnAnsweredCreator() after the answer = %t, %v; want true", answered, err)
+		}
+	})
+
 	t.Run("Should flag the early stop durably and wake the parent with the final answer", func(t *testing.T) {
 		t.Parallel()
 		h, db, notifier, parent, child := newEarlyStopHarness(t, "", true, nil)
