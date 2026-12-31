@@ -156,8 +156,8 @@ func (m *Manager) releaseProviderRoutesForPoolChange(providerID string) {
 		if limit.timer != nil {
 			limit.timer.Stop()
 		}
+		// The refusal count stays until a turn succeeds, so a wrong pool state never repeats a wake in a fast loop.
 		delete(limits.routes, route)
-		delete(limits.refusals, route)
 		if len(limit.waiting) > 0 && waiting == nil {
 			waiting = make(map[string]struct{}, len(limit.waiting))
 		}
