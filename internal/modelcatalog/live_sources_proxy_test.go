@@ -3,6 +3,7 @@ package modelcatalog
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -11,9 +12,45 @@ import (
 	"testing"
 	"time"
 
+	acpsdk "github.com/coder/acp-go-sdk"
 	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 )
+
+type testBoundCatalogRoute struct {
+	id            string
+	acpProviderID string
+	apiType       string
+	baseURL       string
+	headers       map[string]string
+}
+
+func newTestBoundCodexCatalogRoute(headers map[string]string) acp.BoundProviderRoute {
+	return &testBoundCatalogRoute{
+		id:            "proxy-route-1",
+		acpProviderID: "openai",
+		apiType:       "openai",
+		baseURL:       "http://127.0.0.1:8317/v1",
+		headers:       maps.Clone(headers),
+	}
+}
+
+func (r *testBoundCatalogRoute) Identity() string { return r.id }
+
+func (r *testBoundCatalogRoute) SetRequest() acpsdk.UnstableSetProviderRequest {
+	return acpsdk.UnstableSetProviderRequest{}
+}
+
+func (r *testBoundCatalogRoute) Bind(_ context.Context) (acp.PreparedProviderRoute, error) {
+	return acp.PreparedProviderRoute{
+		Request: acpsdk.UnstableSetProviderRequest{
+			ProviderId: acpsdk.UnstableProviderId(r.acpProviderID),
+			ApiType:    acpsdk.UnstableLlmProtocol(r.apiType),
+			BaseUrl:    r.baseURL,
+			Headers:    maps.Clone(r.headers),
+		},
+	}, nil
+}
 
 type stubCatalogRouteSource struct {
 	route      acp.ProviderRoute
@@ -105,13 +142,7 @@ func TestLiveProviderSourceProviderProxyRouting(t *testing.T) {
 
 	t.Run("Should discover routed Codex through ACP instead of codex app-server and filter owners", func(t *testing.T) {
 		t.Parallel()
-		route := acp.NewProviderRoute(
-			"proxy-route-1",
-			"openai",
-			"openai",
-			"http://127.0.0.1:8317/v1",
-			map[string]string{"Authorization": "Bearer secret"},
-		)
+		route := newTestBoundCodexCatalogRoute(map[string]string{"Authorization": "Bearer secret"})
 		owners := map[string]string{
 			"gpt-5.4":           "openai",
 			"claude-sonnet-4-6": "anthropic",
@@ -251,13 +282,7 @@ func TestLiveProviderSourceProviderProxyRouting(t *testing.T) {
 			{
 				name:      "Should abort when route toggles from direct to routed",
 				plannedID: "",
-				liveRoute: acp.NewProviderRoute(
-					"proxy-route-1",
-					"openai",
-					"openai",
-					"http://127.0.0.1:8317/v1",
-					nil,
-				),
+				liveRoute: newTestBoundCodexCatalogRoute(nil),
 			},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
@@ -318,7 +343,7 @@ func TestLiveProviderSourceProviderProxyRouting(t *testing.T) {
 		boundOverride.Models.Discovery.Endpoint = server.URL
 
 		var routeCalls atomic.Int32
-		route := acp.NewProviderRoute("proxy-route-1", "openai", "openai", "http://127.0.0.1:8317/v1", nil)
+		route := newTestBoundCodexCatalogRoute(nil)
 		acpProbe := &recordingACPModelProbe{}
 		source, err := NewLiveProviderSource("codex", codexProvider, &LiveProviderSourcesConfig{
 			BaseEnv:         []string{"PATH=/bin"},
@@ -388,7 +413,7 @@ func TestLiveProviderSourceProviderProxyRouting(t *testing.T) {
 		func(t *testing.T) {
 			t.Parallel()
 			var routeCalls atomic.Int32
-			route := acp.NewProviderRoute("proxy-route-1", "openai", "openai", "http://127.0.0.1:8317/v1", nil)
+			route := newTestBoundCodexCatalogRoute(nil)
 			acpProbe := &recordingACPModelProbe{}
 			codexProbe := &failingCodexModelProbe{}
 			wantErr := errors.New("profile archived")

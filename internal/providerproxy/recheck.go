@@ -147,15 +147,6 @@ func (s *Service) managementAccountLocked(id string) (*client, Account, uint64, 
 	return nil, Account{}, 0, ProblemForState(ReasonAccountNotFound, "")
 }
 
-func (s *Service) recheckDue(ctx context.Context) bool {
-	accountID, dueAt, ok := s.nextAutoRecheck(s.now())
-	if !ok || s.now().Before(dueAt) {
-		return false
-	}
-	s.autoRecheckAccount(ctx, accountID)
-	return true
-}
-
 func (s *Service) autoRecheckAccount(ctx context.Context, accountID string) bool {
 	if err := s.recheckMu.LockContext(ctx); err != nil {
 		return false

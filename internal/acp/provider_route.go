@@ -2,10 +2,8 @@ package acp
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"maps"
 	"slices"
 	"strings"
@@ -182,84 +180,6 @@ type ProviderRouteSource interface {
 	ModelOwners() map[string]string
 }
 
-type staticProviderRoute struct {
-	id            string
-	acpProviderID string
-	apiType       string
-	baseURL       string
-	headers       map[string]string
-}
-
-// NewProviderRoute builds a redacted ProviderRoute from resolved provider proxy parameters.
-func NewProviderRoute(
-	id string,
-	acpProviderID string,
-	apiType string,
-	baseURL string,
-	headers map[string]string,
-) ProviderRoute {
-	return &staticProviderRoute{
-		id:            strings.TrimSpace(id),
-		acpProviderID: strings.TrimSpace(acpProviderID),
-		apiType:       strings.TrimSpace(apiType),
-		baseURL:       strings.TrimSpace(baseURL),
-		headers:       maps.Clone(headers),
-	}
-}
-
-func (r *staticProviderRoute) Identity() string {
-	if r == nil {
-		return ""
-	}
-	return r.id
-}
-
-func (r *staticProviderRoute) SetRequest() acpsdk.UnstableSetProviderRequest {
-	if r == nil {
-		return acpsdk.UnstableSetProviderRequest{}
-	}
-	return acpsdk.UnstableSetProviderRequest{
-		ProviderId: acpsdk.UnstableProviderId(r.acpProviderID),
-		ApiType:    acpsdk.UnstableLlmProtocol(r.apiType),
-		BaseUrl:    r.baseURL,
-		Headers:    maps.Clone(r.headers),
-	}
-}
-
-func (r *staticProviderRoute) Format(w fmt.State, _ rune) {
-	if r == nil {
-		// fmt.Formatter.Format cannot return a write error.
-		_, _ = fmt.Fprint(w, "<nil>")
-		return
-	}
-	// fmt.Formatter.Format cannot return a write error.
-	_, _ = fmt.Fprint(w, r.id)
-}
-
-func (r *staticProviderRoute) LogValue() slog.Value {
-	if r == nil {
-		return slog.StringValue("")
-	}
-	return slog.StringValue(r.id)
-}
-
-func (r *staticProviderRoute) MarshalJSON() ([]byte, error) {
-	if r == nil {
-		return []byte("null"), nil
-	}
-	return json.Marshal(struct {
-		ID            string `json:"id"`
-		ACPProviderID string `json:"acp_provider_id"`
-		APIType       string `json:"api_type"`
-		BaseURL       string `json:"base_url"`
-	}{
-		ID:            r.id,
-		ACPProviderID: r.acpProviderID,
-		APIType:       r.apiType,
-		BaseURL:       r.baseURL,
-	})
-}
-
 func (d *Driver) applyProviderRoute(
 	ctx context.Context,
 	process *AgentProcess,
@@ -304,10 +224,11 @@ func resolveProviderRouteRequest(
 ) (acpsdk.UnstableSetProviderRequest, []string, error) {
 	boundRoute, ok := route.(BoundProviderRoute)
 	if !ok {
-		req := route.SetRequest()
-		secrets := providerRouteHeaderSecrets(req.Headers)
-		process.setProviderRouteSecrets(secrets)
-		return req, secrets, nil
+		return acpsdk.UnstableSetProviderRequest{}, nil, WrapFailure(
+			store.FailureHandshake,
+			"Provider proxy route requires a local bridge binding",
+			fmt.Errorf("acp: unbound provider route for %q cannot use providers/set", providerName),
+		)
 	}
 	bound, err := boundRoute.Bind(ctx)
 	if err != nil {

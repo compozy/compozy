@@ -69,13 +69,7 @@ func providerPoolTestKey(providerID, model string) string {
 func newBoundTestProxyRouter(providerID, routeID string) *mutableTestProxyRouter {
 	r := &mutableTestProxyRouter{}
 	if strings.TrimSpace(providerID) != "" && strings.TrimSpace(routeID) != "" {
-		r.SetRoute(providerID, acp.NewProviderRoute(
-			routeID,
-			"main",
-			"anthropic",
-			"http://127.0.0.1:8317",
-			nil,
-		))
+		r.SetRoute(providerID, newTestBoundProviderRoute(routeID, nil))
 	}
 	return r
 }

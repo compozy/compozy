@@ -293,12 +293,8 @@ func (s *Service) ModelOwners() map[string]string {
 	return maps.Clone(s.info.Owners)
 }
 
-// AgyModels returns the sorted Antigravity model IDs currently advertised by the proxy.
-func (s *Service) AgyModels() []string {
-	return AgyModels(s.ModelOwners())
-}
-
-// Wake notifies the background polling and recheck loop to re-evaluate due work.
+// Wake notifies the background polling and recheck loop to re-evaluate due work;
+// daemon integration tests call it to advance the real Run loop with a fake clock.
 func (s *Service) Wake() {
 	s.signal()
 }

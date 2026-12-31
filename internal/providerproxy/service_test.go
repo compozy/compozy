@@ -1044,9 +1044,9 @@ func TestAgyRoutingAndWarnings(t *testing.T) {
 		if !slices.Equal(route.Models(), wantModels) {
 			t.Fatalf("route.Models() = %v, want %v", route.Models(), wantModels)
 		}
-		models := s.AgyModels()
+		models := AgyModels(s.ModelOwners())
 		if !slices.Equal(models, wantModels) {
-			t.Fatalf("AgyModels() = %v, want %v", models, wantModels)
+			t.Fatalf("AgyModels(ModelOwners()) = %v, want %v", models, wantModels)
 		}
 		data, err := json.Marshal(route)
 		if err != nil {
