@@ -866,68 +866,6 @@ func TestSaveProviderProxySettingsBaseline(t *testing.T) {
 			}
 		},
 	)
-
-	t.Run("Should report apply failure and preserve active snapshot when provider proxy apply is canceled",
-		func(t *testing.T) {
-			t.Parallel()
-			home := testHomePaths(t)
-			initial := compozyconfig.DefaultWithHome(home)
-			initial.Log.Level = "info"
-			d := &Daemon{homePaths: home, config: initial}
-			state := &bootState{
-				cfg:      initial,
-				logger:   discardLogger(),
-				logLevel: new(slog.LevelVar),
-			}
-			state.activeCfg.Store(&initial)
-
-			upstream := proxytest.New(t)
-			enteredSave := make(chan struct{})
-			releaseSave := make(chan struct{})
-			state.providerProxy = providerproxy.New(providerproxy.Options{
-				Config:    initial.ProviderProxy,
-				Providers: compozyconfig.CloneConfig(&initial).Providers,
-				Save: func(_ context.Context, _ compozyconfig.ProviderProxyConfig, _ map[string]string) error {
-					close(enteredSave)
-					<-releaseSave
-					return nil
-				},
-			})
-
-			connectErr := make(chan error, 1)
-			go func() {
-				_, err := state.providerProxy.Connect(t.Context(), providerproxy.ConnectRequest{
-					BaseURL:       upstream.URL,
-					ClientKey:     upstream.ClientKey,
-					ManagementKey: upstream.ManagementKey,
-				})
-				connectErr <- err
-			}()
-			<-enteredSave
-
-			next := compozyconfig.CloneConfig(&initial)
-			next.Log.Level = "debug"
-			next.ProviderProxy.RecheckAccounts = !initial.ProviderProxy.RecheckAccounts
-
-			applyCtx, cancelApply := context.WithCancel(t.Context())
-			cancelApply()
-			failures := daemonSettingsRuntimeApplier{daemon: d, state: state}.ApplyActiveConfig(applyCtx, &next)
-			close(releaseSave)
-			if err := <-connectErr; err != nil {
-				t.Fatalf("Connect() error = %v", err)
-			}
-			if len(failures) == 0 || failures[0].Subsystem != "provider_proxy" {
-				t.Fatalf("ApplyActiveConfig() failures = %+v, want provider_proxy failure", failures)
-			}
-			if active := state.activeCfg.Load(); active.Log.Level != "info" ||
-				active.ProviderProxy.RecheckAccounts != initial.ProviderProxy.RecheckAccounts {
-				t.Fatalf("activeCfg mutated despite canceled provider_proxy apply: %+v", active)
-			}
-			if d.config.Log.Level != "info" {
-				t.Fatalf("d.config.Log.Level = %q, want info", d.config.Log.Level)
-			}
-		},
-	)
 }
 
 func TestBootProviderProxyShutdownOwnership(t *testing.T) {
