@@ -1621,6 +1621,10 @@ func TestGlobalDBSessionInputQueueQuotaWaitMigration(t *testing.T) {
 			if err := prior.QueryRowContext(ctx, rowBoundaryQuery).Scan(&beforeRows); err != nil {
 				t.Fatalf("query pre-migration rowids error = %v", err)
 			}
+			// The prefix already records telemetry relocation, so the upgrade requires its destination.
+			if err := bindGlobalMigrationFixtureTelemetry(ctx, prior, path); err != nil {
+				t.Fatalf("bindGlobalMigrationFixtureTelemetry() error = %v", err)
+			}
 			if err := prior.Close(); err != nil {
 				t.Fatalf("prior.Close() error = %v", err)
 			}
