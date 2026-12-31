@@ -237,12 +237,20 @@ func (m *Manager) schedulePromoteLongTurnQueuedInputs(session *Session) {
 func (s *Session) activeTurnStart() (string, time.Time, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if s.currentTurnID == "" || s.Liveness == nil || s.Liveness.Activity == nil {
+	startedAt, ok := s.activeTurnStartLocked()
+	if !ok {
 		return "", time.Time{}, false
+	}
+	return s.currentTurnID, startedAt, true
+}
+
+func (s *Session) activeTurnStartLocked() (time.Time, bool) {
+	if s.currentTurnID == "" || s.Liveness == nil || s.Liveness.Activity == nil {
+		return time.Time{}, false
 	}
 	activity := s.Liveness.Activity
 	if activity.TurnID != s.currentTurnID || activity.TurnStartedAt == nil || activity.TurnStartedAt.IsZero() {
-		return "", time.Time{}, false
+		return time.Time{}, false
 	}
-	return s.currentTurnID, activity.TurnStartedAt.UTC(), true
+	return activity.TurnStartedAt.UTC(), true
 }

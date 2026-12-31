@@ -256,8 +256,8 @@ func (m *Manager) silentQuotaTurnCandidate(
 	blocked := target.PendingPermissionCount > 0 || target.PendingClarifyCount > 0 ||
 		target.PendingCredentialCount > 0 || HasBlockingInteraction(target.PendingInteractions)
 	progressAt := target.supervisionProgressAt
-	if progressAt.IsZero() {
-		progressAt = target.UpdatedAt
+	if turnStartedAt, ok := target.activeTurnStartLocked(); ok && turnStartedAt.After(progressAt) {
+		progressAt = turnStartedAt
 	}
 	fallbackMessage := target.currentPromptMessage
 	target.mu.RUnlock()
