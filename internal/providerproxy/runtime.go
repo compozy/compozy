@@ -426,7 +426,9 @@ func (s *Service) runDueWork(ctx context.Context, lastPoll *time.Time) bool {
 
 // Apply refreshes routing facts when operator settings change.
 func (s *Service) Apply(ctx context.Context, next *config.Config, connectionChanged bool) error {
-	if err := s.op.LockContext(ctx); err != nil {
+	// The configuration is already saved, so a canceled request must not leave the old connection active.
+	// Each holder of this lock has its own time limit.
+	if err := s.op.LockContext(context.WithoutCancel(ctx)); err != nil {
 		return fmt.Errorf("providerproxy: acquire operation lock for apply: %w", err)
 	}
 	defer s.op.Unlock()
