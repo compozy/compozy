@@ -271,6 +271,50 @@ func TestQuotaRefusalDecisionTable(t *testing.T) {
 				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
 			})
 
+			// The subagent service retries a subagent wake. The turn gets no wait row, and it holds the
+			// general provider limit only while no waiting pool gates that retry.
+			for _, tc := range []struct {
+				name   string
+				status ProviderPoolStatus
+				held   bool
+			}{
+				{name: "turn-subagent-gated", status: ProviderPoolWaiting, held: false},
+				{name: "turn-subagent-ungated", status: ProviderPoolUnknown, held: true},
+			} {
+				pools.Set("claude", "", ProviderPoolState{
+					Status: tc.status, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+				})
+				wakeTurn := newPromptTurnDispatchState(sess, tc.name, TurnSourceSynthetic, "subagent result")
+				wakeTurn.quotaInput = snapshotQuotaTurnInput(promptRequest{
+					turnSource: TurnSourceSynthetic,
+					meta: acp.PromptMeta{
+						Synthetic: &acp.PromptSyntheticMeta{Kind: subagentWakeKind},
+					},
+				}, "subagent result")
+				wakeEv := rateLimitEvent
+				if h.manager.observeQuotaTurnEvent(testutil.Context(t), sess, wakeTurn, &wakeEv) {
+					t.Fatalf("%s: subagent wake must not suppress the failure marker", tc.name)
+				}
+				if wakeEv.ProviderError.QuotaWait || wakeEv.ProviderError.RetryAt == nil ||
+					!wakeEv.ProviderError.RetryAt.Equal(reopens) {
+					t.Fatalf("%s: provider error = %+v, want RetryAt %v without quota_wait",
+						tc.name, wakeEv.ProviderError, reopens)
+				}
+				h.manager.settleProviderTurn(testutil.Context(t), wakeTurn, nil, wakeEv)
+				rows, rowsErr := h.manager.inputQueue.PendingQuotaWaits(testutil.Context(t), sess.ID)
+				if rowsErr != nil || len(rows) != 0 {
+					t.Fatalf("%s: subagent wake wait rows = %+v, %v; want none", tc.name, rows, rowsErr)
+				}
+				if retryAt, limited := h.manager.sessionProviderLimit(sess); limited != tc.held {
+					t.Fatalf("%s: providerLimits hold = (%v, %t), want held=%t", tc.name, retryAt, limited, tc.held)
+				}
+			}
+			pools.Set("claude", "", ProviderPoolState{Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true})
+			h.manager.ProviderPoolChanged("claude")
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+			})
+
 			// Direct active turn (empty bound route) while global proxy pool is waiting must NOT enter proxy wait.
 			directRouter := newBoundTestProxyRouter("", "")
 			hDirect, _ := newQuotaTestHarness(t, clock, pools, directRouter)
@@ -441,7 +485,7 @@ func TestQuotaRefusalDecisionTable(t *testing.T) {
 			synTurn.quotaInput = &quotaTurnInputSnapshot{
 				text:       "wake up",
 				turnSource: TurnSourceSynthetic,
-				synthetic:  &acp.PromptSyntheticMeta{Kind: subagentWakeKind},
+				synthetic:  &acp.PromptSyntheticMeta{Kind: acp.PromptSyntheticKindSessionReply},
 			}
 			synEv := rateLimitEvent
 			if !h.manager.observeQuotaTurnEvent(testutil.Context(t), synSess, synTurn, &synEv) {

@@ -129,7 +129,11 @@ func shouldHoldProviderRoute(turnState *promptTurnDispatchState) bool {
 			turnState.loopRunID != "" || turnState.managed != nil) {
 		return false
 	}
-	return true
+	// The quota gate already holds the retry of a subagent wake while the pool waits. Without a waiting pool
+	// no gate holds it, and the hold keeps the service from using all its attempts at once.
+	input := turnState.quotaInput
+	return input == nil || input.syntheticKind != subagentWakeKind ||
+		turnState.quotaRefusal.pool.Status != ProviderPoolWaiting
 }
 
 // releaseProviderRoutesForPoolChange clears proxy-routed providerLimits entries whose pool is now
