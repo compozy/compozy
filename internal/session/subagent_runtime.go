@@ -290,17 +290,7 @@ func (r managerSubagentRuntime) Result(ctx context.Context, id string) (subagent
 	if err != nil {
 		return subagentTurnResult{}, err
 	}
-	for _, event := range events {
-		if event.Type != acp.EventTypeError {
-			continue
-		}
-		// The settling turn ended in an error (a provider failure that left the
-		// session itself alive): the subagent failed with that error (UT-021).
-		if decoded, err := transcript.UnmarshalAgentEvent(event.Content); err == nil {
-			result.Error = firstTrimmedNonEmpty(decoded.Error, decoded.Text, "turn failed")
-		}
-		break
-	}
+	result.Error = subagentTurnError(events)
 	messages, err := transcript.AssembleContext(ctx, events)
 	if err != nil {
 		return subagentTurnResult{}, err
@@ -312,6 +302,21 @@ func (r managerSubagentRuntime) Result(ctx context.Context, id string) (subagent
 		}
 	}
 	return result, nil
+}
+
+// subagentTurnError returns the error that ended the settling turn. A provider failure can leave the
+// session itself alive, and the subagent failed with that error (UT-021).
+func subagentTurnError(events []store.SessionEvent) string {
+	for _, event := range events {
+		if event.Type != acp.EventTypeError {
+			continue
+		}
+		if decoded, err := transcript.UnmarshalAgentEvent(event.Content); err == nil {
+			return firstTrimmedNonEmpty(decoded.Error, decoded.Text, "turn failed")
+		}
+		return ""
+	}
+	return ""
 }
 
 func subagentTurnCompleted(events []store.SessionEvent) (bool, error) {
