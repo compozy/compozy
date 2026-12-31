@@ -5158,8 +5158,8 @@ func TestNativeProviderProxyStatus(t *testing.T) {
 		cfg.Enabled = true
 		proxy := providerproxy.New(providerproxy.Options{Config: cfg})
 		_, pollErr := proxy.Poll(t.Context())
-		var prob *providerproxy.Problem
-		if !errors.As(pollErr, &prob) || prob.Code != providerproxy.ProblemCodeClientKeyRefused {
+		prob, ok := errors.AsType[*providerproxy.Problem](pollErr)
+		if !ok || prob == nil || prob.Code != providerproxy.ProblemCodeClientKeyRefused {
 			t.Fatalf(
 				"Poll() error = %v, want *providerproxy.Problem(%q)",
 				pollErr,
