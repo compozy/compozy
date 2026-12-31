@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -73,6 +75,12 @@ func (h *BaseHandlers) profileProviderOverlayConfig(
 	overlaid := compozyconfig.CloneConfig(&baseCfg)
 	if err := compozyconfig.ApplyProviderUsageProfile(h.HomePaths, profileName, &overlaid); err != nil {
 		return nil, fmt.Errorf("apply provider profile overlay %q: %w", profileName, err)
+	}
+	// The auth mode decides whether the profile may use the proxy, so an unknown mode fails closed.
+	for _, name := range slices.Sorted(maps.Keys(overlaid.Providers)) {
+		if err := overlaid.Providers[name].AuthMode.Validate(fmt.Sprintf("providers.%s.auth_mode", name)); err != nil {
+			return nil, fmt.Errorf("validate provider profile overlay %q: %w", profileName, err)
+		}
 	}
 	return &overlaid, nil
 }

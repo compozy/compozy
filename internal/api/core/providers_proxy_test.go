@@ -794,7 +794,7 @@ func TestProviderProxyAuthReadiness(t *testing.T) {
 			var localRuns, acpRuns int
 			handlers, _ := newProxyHandlers(t, upstream, true, &localRuns, &acpRuns)
 
-			// Write a profile overlay that fails ApplyProviderUsageProfile validation while passing
+			// Write a profile overlay that has an unknown auth mode while passing
 			// minimal provider-enabled TOML parsing.
 			profileDir := filepath.Join(handlers.HomePaths.ProfilesDir, "broken")
 			if err := os.MkdirAll(profileDir, 0o755); err != nil {
