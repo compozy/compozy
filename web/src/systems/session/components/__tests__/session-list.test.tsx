@@ -107,6 +107,12 @@ import { SessionListSubagentActionsHost } from "../session-list/session-list-sub
 import { SessionListThreadCatalog } from "../session-list/session-list-thread-catalog";
 import { listMatchCount } from "../session-list/session-list-computer-counts";
 import { sessionListVisibleCount } from "../session-list/session-list-core-helpers";
+import {
+  buildSessionListShelfThreads,
+  buildSessionListThreads,
+} from "../../lib/session-list-threads";
+import { alwaysOnShelfOmittedSources } from "../../lib/always-on-shelf";
+import { SessionListAlwaysOnOlderComputers } from "../session-list/session-list-always-on-shelf";
 import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
 import { shareCatalogData } from "../../lib/session-catalog-sharing";
 import { formatLaterReturn } from "../../lib/session-later";
@@ -3945,36 +3951,65 @@ describe("SessionList Pinned location and shelf", () => {
     expect(screen.queryByTestId("session-row-location-pinned")).not.toBeInTheDocument();
   });
 
-  it("Should switch to the Pinned shelf and back, listing only pins with their place", async () => {
+  // Grouped Pinned shelf (US-001, US-003): the shelf lists its rows through the list's body, in
+  // the window Sort; the top tabs and pin reorder stay on the active list (BR-6, BR-9).
+  it("IT-008/IT-012: Should list the Pinned shelf in the window sort with no top tabs and no reorder", async () => {
     const user = userEvent.setup();
     const setShelf = vi.fn();
-    const second: SessionPayload = { ...pinned, id: "pinned-2", name: "Release notes" };
+    const second: SessionPayload = {
+      ...pinned,
+      id: "pinned-2",
+      name: "Release notes",
+      pinned_at: "2026-11-18T10:00:00Z",
+    };
     const reorder = vi.fn();
-    const pins = pinnedRead([pinned, second], { reorder });
-    const { update } = renderList({ sessions, view: allProjects({ pinned: pins, setShelf }) });
+    // Pin order puts the newest pin first; the window's Last activity puts `pinned` first.
+    const pins = pinnedRead([second, pinned], { reorder });
+    const rows = [pinned, second];
+    const needsYou = { sessions: [sessions[0]!], loading: false, failed: false, more: false };
+    const { update } = renderList({
+      sessions,
+      view: allProjects({ pinned: pins, needsYou, setShelf }),
+    });
 
     const toggle = screen.getByTestId("session-sidebar-pinned-shelf");
     expect(toggle).toHaveAttribute("aria-pressed", "false");
     expect(screen.getByTestId("session-sidebar-pinned-shelf-count")).toHaveTextContent("2");
+    // The active list keeps its Pinned tab (guard).
+    expect(screen.getByTestId("session-sidebar-tab-pinned")).toBeInTheDocument();
     await user.click(toggle);
     expect(setShelf).toHaveBeenLastCalledWith("pinned");
 
-    // The shelf: the pins alone, no fold header, the regular rows gone, the location kept.
-    update(sessions, allProjects({ pinned: pins, setShelf, shelf: "pinned" }));
+    const shelf = allProjects({ pinned: pins, needsYou, setShelf, shelf: "pinned" });
+    update(rows, shelf);
     expect(screen.getByTestId("session-sidebar-pinned-shelf")).toHaveAttribute(
       "aria-pressed",
       "true"
     );
-    expect(screen.queryByTestId("session-sidebar-pinned-toggle")).not.toBeInTheDocument();
+    // The toolbar still counts the pins (BR-7).
+    expect(screen.getByTestId("session-sidebar-pinned-shelf-count")).toHaveTextContent("2");
+    // No top tab and no Pinned section: each pin is one row of the body, in the window's order.
+    expect(screen.queryByTestId("session-sidebar-tab-needs-you")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("session-sidebar-tab-pinned")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("session-sidebar-pinned")).not.toBeInTheDocument();
     expect(screen.queryByTestId("session-sidebar-session-running")).not.toBeInTheDocument();
-    expect(await screen.findByTestId("session-row-location-pinned-2")).toBeVisible();
-    // Pins still reorder there.
+    expect(screen.getAllByTestId("session-sidebar-session-pinned")).toHaveLength(1);
+    expect(screen.getAllByTestId("session-sidebar-session-pinned-2")).toHaveLength(1);
+    const listed = [
+      ...document.querySelectorAll<HTMLElement>("[data-testid^='session-sidebar-session-pinned']"),
+    ].map(row => row.dataset.testid);
+    expect(listed).toEqual(["session-sidebar-session-pinned", "session-sidebar-session-pinned-2"]);
+    // UT-003: the header counts the listed rows; the pin read is not added.
+    expect(sessionListVisibleCount(shelf, pins, buildSessionListThreads(rows, ""), "")).toBe(2);
+    // No pin reorder on the shelf.
     await user.click(screen.getByTestId("session-row-actions-pinned-2"));
-    await openSubmenu(user, await screen.findByTestId("session-row-move-pinned-2"));
-    await chooseItem(user, await screen.findByTestId("session-row-up-pinned-2"));
-    expect(reorder).toHaveBeenCalledExactlyOnceWith(["pinned-2", "pinned"]);
+    expect(await screen.findByTestId("session-row-rename-pinned-2")).toBeInTheDocument();
+    expect(screen.queryByTestId("session-row-move-pinned-2")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("session-row-up-pinned-2")).not.toBeInTheDocument();
+    expect(reorder).not.toHaveBeenCalled();
+    await user.keyboard("{Escape}");
 
-    // Off returns to the active list; Archived or Later replaces the shelf.
+    // Off returns to the active list; Archived replaces the shelf.
     await user.click(screen.getByTestId("session-sidebar-pinned-shelf"));
     expect(setShelf).toHaveBeenLastCalledWith("active");
     await user.click(screen.getByTestId("session-sidebar-archived"));
@@ -3985,18 +4020,57 @@ describe("SessionList Pinned location and shelf", () => {
       [...document.querySelectorAll('[aria-live="polite"]')].map(region => region.textContent);
     expect(announced()).toContain("Archived sessions");
     expect(announced()).not.toContain("Active sessions");
-    expect(screen.getByTestId("session-sidebar-pinned-shelf")).toHaveAttribute(
-      "aria-pressed",
-      "false"
-    );
     expect(screen.queryByTestId("session-sidebar-pinned-shelf-count")).not.toBeInTheDocument();
-    await user.click(screen.getByTestId("session-sidebar-pinned-shelf"));
-    expect(setShelf).toHaveBeenLastCalledWith("pinned");
   });
 
-  it("Should say how to pin on an empty Pinned shelf", () => {
+  it("UT-003: Should count a grouped Pinned shelf's rows as Archived does, and add pins only on Active", () => {
+    const pins = pinnedRead(["p1", "p2", "p3", "p4", "p5"].map(id => ({ ...pinned, id })));
+    const counts = (all: number) => ({
+      all,
+      working: 0,
+      needs_you: 0,
+      idle: all,
+      finished: 0,
+      terminal_approvals: 0,
+      instances_needing_attention: 0,
+      board: { needs_you: 0, working: 0, waiting: 0, in_review: 0, done: 0 },
+    });
+    const groups = projectSessionGroups(
+      {
+        by_workspace: [
+          { workspace_id: "ws-a", facets: counts(2) },
+          { workspace_id: "ws-b", facets: counts(3) },
+        ],
+      },
+      { workspaces: [], lens: { profile: "default" } },
+      "en"
+    );
+    const grouped = allProjects({ groupBy: "project", groups, shelf: "pinned" });
+    expect(sessionListVisibleCount(grouped, pins, [], "")).toBe(5);
+    expect(sessionListVisibleCount(grouped, pins, [], "launch")).toBeNull();
+    expect(sessionListVisibleCount({ ...grouped, shelf: "active" }, pins, [], "")).toBe(10);
+  });
+
+  it("IT-013: Should select a range of Pinned shelf rows in the window's order", () => {
+    const rows = ["p-a", "p-b", "p-c"].map(id => ({ ...pinned, id, name: `Pin ${id}` }));
+    // The pin read orders them otherwise; the selection follows the rows the shelf lists.
     renderList({
-      sessions,
+      sessions: rows,
+      view: allProjects({ shelf: "pinned", pinned: pinnedRead([...rows].reverse()) }),
+    });
+
+    fireEvent.click(screen.getByTestId("session-sidebar-session-p-a"), { metaKey: true });
+    fireEvent.click(screen.getByTestId("session-sidebar-session-p-c"), { shiftKey: true });
+    expect(screen.getByTestId("session-sidebar-selection-count")).toHaveTextContent("3 selected");
+    expect(screen.getByTestId("session-sidebar-session-p-b")).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+  });
+
+  it("IT-004: Should say how to pin on an empty Pinned shelf, with no group header", () => {
+    renderList({
+      sessions: [],
       view: {
         ...view,
         shelf: "pinned",
@@ -4009,7 +4083,9 @@ describe("SessionList Pinned location and shelf", () => {
     expect(empty).toHaveTextContent(/No pinned sessions/);
     expect(empty).toHaveTextContent("Choose Pin to top on a session to keep it here.");
     expect(screen.queryByText(/^No sessions/)).not.toBeInTheDocument();
-    expect(screen.queryByTestId("session-sidebar-session-running")).not.toBeInTheDocument();
+    expect(
+      document.querySelector("[data-testid^='session-sidebar-group-'][aria-expanded]")
+    ).toBeNull();
   });
 });
 
@@ -7039,6 +7115,166 @@ describe("SessionList breadth and Group by", () => {
     expect(await screen.findByText("No sessions match “kubernetes”")).toBeVisible();
     expect(screen.queryByTestId("session-sidebar-group-project:ws-alpha")).not.toBeInTheDocument();
   });
+
+  // Grouped Pinned and Always-on shelves (US-001, US-002): both shelves render through the same
+  // grouped body as Archived, each group reading its rows with the shelf's filters.
+  describe("Grouped Pinned and Always-on shelves", () => {
+    const headerIds = () =>
+      [
+        ...document.querySelectorAll<HTMLElement>(
+          "[data-testid^='session-sidebar-group-'][aria-expanded]:not([aria-haspopup])"
+        ),
+      ].map(header => header.dataset.testid);
+    const shelfFilters = {
+      pinned: { limit: 100, pinned: "only" as const },
+      always_on: { limit: 100, kind: ["always_on" as const], exclude_instance_main: false },
+    };
+
+    it("IT-001: Should list Pinned shelf rows under one header per project that holds pins", async () => {
+      const groups = projectSessionGroups(
+        {
+          by_workspace: [
+            { workspace_id: "ws-alpha", facets: facet(2) },
+            { workspace_id: "ws-beta", facets: facet(1) },
+          ],
+        },
+        { workspaces: WORKSPACES, lens: { profile: "default" } },
+        "en"
+      );
+      renderList({
+        sessions: [],
+        view: grouped({ shelf: "pinned", groups, groupFilters: shelfFilters.pinned }),
+      });
+
+      expect(await screen.findByTestId("session-sidebar-session-a1")).toBeVisible();
+      expect(await screen.findByTestId("session-sidebar-session-b1")).toBeVisible();
+      // A project without pins has no header.
+      expect(headerIds()).toEqual([
+        "session-sidebar-group-project:ws-alpha",
+        "session-sidebar-group-project:ws-beta",
+      ]);
+      expect(screen.getByTestId("session-sidebar-group-project:ws-alpha")).toHaveTextContent("2");
+      expect(screen.getByTestId("session-sidebar-group-project:ws-beta")).toHaveTextContent("1");
+      // Every group reads its own rows with the shelf's filter, never in Pinned order.
+      const reads = catalogReads();
+      expect(reads.map(url => url.searchParams.get("workspace_id")).sort()).toEqual([
+        "ws-alpha",
+        "ws-beta",
+      ]);
+      expect(reads.every(url => url.searchParams.get("pinned") === "only")).toBe(true);
+      expect(reads.some(url => url.searchParams.get("sort") === "pinned")).toBe(false);
+      expect(screen.queryByTestId("session-sidebar-pinned")).not.toBeInTheDocument();
+    });
+
+    it.each(["pinned", "always_on"] as const)(
+      "IT-002: Should follow the list's Group by on the %s shelf",
+      async shelf => {
+        const filters = shelfFilters[shelf];
+        // Group by None: no headers.
+        const { update } = renderList({
+          sessions: [ROWS[0]!, ROWS[2]!],
+          view: grouped({
+            shelf,
+            groupFilters: filters,
+            groupBy: "none",
+            storedGroupBy: "none",
+            groups: [],
+          }),
+        });
+        expect(await screen.findByTestId("session-sidebar-session-a1")).toBeVisible();
+        expect(headerIds()).toEqual([]);
+
+        // A stored Group by Project inside one project renders flat.
+        update(
+          [ROWS[0]!],
+          grouped({
+            shelf,
+            groupFilters: filters,
+            allProjects: false,
+            storedGroupBy: "project",
+            groupBy: "none",
+            groupByOptions: ["none"],
+            groups: [],
+          })
+        );
+        expect(await screen.findByTestId("session-sidebar-session-a1")).toBeVisible();
+        expect(headerIds()).toEqual([]);
+
+        // All profiles and Group by Profile: one header per profile.
+        const owner = (id: string, name: string) => ({ id, name, archived: false });
+        const profiles = profileSessionGroups(
+          {
+            by_profile: [
+              { profile_id: "default", facets: facet(1) },
+              { profile_id: "p-work", facets: facet(1) },
+            ],
+          },
+          {
+            profiles: [owner("default", "default"), owner("p-work", "work")],
+            scope: { kind: "project", workspaceId: "ws-alpha" },
+          }
+        );
+        update(
+          [],
+          grouped({
+            shelf,
+            groupFilters: filters,
+            aggregate: true,
+            scopeLabel: null,
+            storedGroupBy: "profile",
+            groupBy: "profile",
+            groups: profiles,
+          })
+        );
+        await waitFor(() => expect(headerIds()).toHaveLength(2));
+        await waitFor(() => expect(catalogReads().length).toBeGreaterThan(0));
+        for (const url of catalogReads()) {
+          if (shelf === "pinned") expect(url.searchParams.get("pinned")).toBe("only");
+          else expect(url.searchParams.getAll("kind")).toEqual(["always_on"]);
+        }
+      }
+    );
+
+    it("IT-003: Should list a pin inside its folder and leave out a folder without pins", async () => {
+      const folder = (id: string, name: string) => ({
+        id,
+        name,
+        position: 0,
+        profile_id: "default",
+        session_count: 1,
+        workspace_id: "ws-alpha",
+        created_at: "2026-11-18T09:00:00Z",
+        updated_at: "2026-11-18T09:00:00Z",
+      });
+      const pin = row("pin-in-folder", "ws-alpha", {
+        folder_id: "sf-releases",
+        pinned_at: "2026-11-18T09:00:00Z",
+      });
+      renderList({
+        sessions: [pin],
+        view: sessionListViewFixture({
+          ...view,
+          shelf: "pinned",
+          groupFilters: shelfFilters.pinned,
+          layout: {
+            folders: [folder("sf-releases", "Releases"), folder("sf-empty", "Drafts")],
+            createFolder: vi.fn(),
+            renameFolder: vi.fn(async () => undefined),
+            deleteFolder: vi.fn(async () => undefined),
+            moveFolder: vi.fn(),
+            reorderFolders: vi.fn(),
+            moveSession: vi.fn(),
+            moveSessions: vi.fn(async () => undefined),
+            reorderSessions: vi.fn(),
+          },
+        }),
+      });
+
+      const releases = await screen.findByTestId("session-sidebar-folder-sf-releases");
+      expect(within(releases).getByTestId("session-sidebar-session-pin-in-folder")).toBeVisible();
+      expect(screen.queryByTestId("session-sidebar-folder-sf-empty")).not.toBeInTheDocument();
+    });
+  });
 });
 
 // Invariant: a rail that has not answered yet says so with row-shaped placeholders under one busy
@@ -9497,58 +9733,53 @@ describe("Always-on shelf (#2471)", () => {
     expect(setShelf).toHaveBeenLastCalledWith("active");
   });
 
-  it("UT-062/UT-066/UT-067: Should list only the agents' main sessions, flat with their place, across computers", async () => {
+  // IT-012 (BR-9): the shelf lists the list's rows; a pin read or Needs-you read kept for the
+  // toolbar never renders, orders or counts rows there.
+  it("IT-012: Should list the agents as the body's rows, with no top tabs, each once", async () => {
     const local = main("local-main", { name: "Triage" });
-    const remote = main("remote-main", {
-      name: "Nightly",
-      workspace_id: "ws_elsewhere",
-      computerId: "cmp_devbox",
-    });
-    const read = agentRead([local, remote], {
-      computerBySessionId: new Map([
-        [
-          sessionRowKey({ computerId: "cmp_devbox", sessionId: "remote-main" }),
-          {
-            id: "cmp_devbox",
-            name: "devbox",
-            platform: "linux_x86_64",
-            iconKind: "server",
-            offline: false,
-          },
-        ],
-      ]),
-      omitted: [{ id: "cmp_old", name: "oldbox" }],
-    });
+    const other = main("other-main", { name: "Nightly", pinned_at: "2026-11-18T09:00:00Z" });
+    const pins = agentRead([other, sessions[0]!]);
     const shelf = shelfView({
       shelf: "always_on",
-      allProjects: true,
-      pinned: read,
-      badgeOf: session =>
-        workspaceBadgeIdentity(session.workspace_id, new Map([[PROJECT, "alpha"]])),
+      pinned: pins,
       needsYou: { sessions: [sessions[0]!], loading: false, failed: false, more: false },
     });
-    renderList({ sessions, view: shelf });
+    renderList({ sessions: [local, other], view: shelf });
 
-    const body = await screen.findByTestId("session-sidebar-always-on-agents");
-    expect(within(body).getByText("Triage")).toBeVisible();
-    expect(within(body).getByText("Nightly")).toBeVisible();
-    expect(await screen.findByTestId("session-row-location-local-main")).toHaveTextContent("alpha");
-    expect(screen.getByTestId("session-sidebar-session-remote-main")).toHaveAccessibleName(
-      /on devbox/
+    expect(await screen.findByTestId("session-sidebar-session-local-main")).toBeVisible();
+    expect(screen.getAllByTestId("session-sidebar-session-other-main")).toHaveLength(1);
+    expect(screen.queryByTestId("session-sidebar-session-running")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("session-sidebar-tab-needs-you")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("session-sidebar-pinned")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("session-sidebar-pinned-shelf-count")).not.toBeInTheDocument();
+    const threads = buildSessionListShelfThreads("always_on", [local, other], "");
+    expect(sessionListVisibleCount(shelf, pins, threads, "")).toBe(2);
+  });
+
+  // IT-007 (US-002 EC-2): a computer whose daemon predates the shelf keeps its note and is never
+  // read; the reads of every other computer go on.
+  it("IT-007: Should note an older computer and leave it out of the shelf's reads", () => {
+    const source = (key: string, version: string, isLocal = false) => ({
+      key,
+      isLocal,
+      computer: { version },
+    });
+    const current = source("cmp_devbox", "v0.8.22");
+    const old = source("cmp_old", "v0.8.5");
+    expect(alwaysOnShelfOmittedSources("always_on", [current, old])).toEqual([old]);
+    expect(alwaysOnShelfOmittedSources("pinned", [current, old])).toEqual([]);
+    render(
+      <SessionListAlwaysOnOlderComputers
+        computers={[{ id: "cmp_old", name: "oldbox" }]}
+        testIdPrefix="session-sidebar"
+      />
     );
-    // A computer that predates the shelf says so instead of listing its catalog (UT-039).
     expect(screen.getByTestId("session-sidebar-always-on-older-cmp_old")).toHaveTextContent(
       "oldbox runs an older CompozyOS."
     );
-    // No group rows, no Needs-you tab, no Pinned count read from the agents.
-    expect(screen.queryByTestId("session-sidebar-session-running")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("session-sidebar-tab-needs-you")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("session-sidebar-pinned-shelf-count")).not.toBeInTheDocument();
-    // The list's total is the agents it lists.
-    expect(sessionListVisibleCount(shelf, read, [], "", "en")).toBe(2);
   });
 
-  it("Should list a main nested under another main as its own shelf row [#2471]", async () => {
+  it("IT-011: Should list a main nested under another main as its own row", async () => {
     const outer = main("outer-main", { name: "Lead" });
     // The inner agent's main keeps its stored parent; the shelf still lists it on its own.
     const inner = main("inner-main", {
@@ -9556,25 +9787,29 @@ describe("Always-on shelf (#2471)", () => {
       tree_parent_session_id: "outer-main",
       lineage: { kind: "spawn", parent_session_id: "outer-main", root_session_id: "outer-main" },
     } as Partial<SessionPayload>);
-    const read = agentRead([outer, inner]);
-    const shelf = shelfView({ shelf: "always_on", pinned: read });
-    renderList({ sessions, view: shelf });
+    const shelf = shelfView({ shelf: "always_on" });
+    renderList({ sessions: [outer, inner], view: shelf });
 
     // Both are rows of their own: the outer agent has no thread to fold the inner one into.
     expect(await screen.findByTestId("session-sidebar-session-outer-main")).toBeVisible();
     expect(screen.getByTestId("session-sidebar-session-inner-main")).toBeVisible();
     expect(screen.queryByTestId("session-sidebar-thread-outer-main")).not.toBeInTheDocument();
-    // The header counts the rows it shows: two agents, not one thread.
-    expect(sessionListVisibleCount(shelf, read, [], "", "en")).toBe(2);
+    expect(
+      screen.queryByTestId("session-sidebar-thread-toggle-outer-main")
+    ).not.toBeInTheDocument();
+    // The header counts the rows it shows: two agents.
+    const threads = buildSessionListShelfThreads("always_on", [outer, inner], "");
+    expect(threads.map(thread => thread.session.id)).toEqual(["outer-main", "inner-main"]);
+    expect(sessionListVisibleCount(shelf, undefined, threads, "")).toBe(2);
   });
 
-  it("UT-063: Should show no count and offer Add always-on agent on an empty shelf", async () => {
+  it("IT-006: Should show no count and offer Add always-on agent on an empty shelf", async () => {
     mockListAgentInstances.mockResolvedValue([]);
     renderList({
-      sessions,
+      sessions: [],
       view: shelfView({
         shelf: "always_on",
-        pinned: agentRead([]),
+        catalog: sessionListCatalogFixture(),
         focusedWorkspaceId: PROJECT,
         focusedScopeName: "alpha",
       }),
@@ -9583,6 +9818,9 @@ describe("Always-on shelf (#2471)", () => {
     const empty = await screen.findByTestId("session-sidebar-always-on-agents-empty");
     expect(empty).toHaveTextContent(/No always-on agents/);
     expect(within(empty).getByRole("button", { name: "Add always-on agent" })).toBeVisible();
+    expect(
+      document.querySelector("[data-testid^='session-sidebar-group-'][aria-expanded]")
+    ).toBeNull();
     await waitFor(() =>
       expect(screen.getByTestId("session-sidebar-always-on-shelf")).toHaveAccessibleName(
         "Always-on agents"

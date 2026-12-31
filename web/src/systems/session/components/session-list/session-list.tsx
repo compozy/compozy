@@ -42,6 +42,7 @@ import { SessionListFooter, SessionListMain } from "./session-list-main";
 import { filterMatchesNothing, listComputerCounts } from "./session-list-computer-counts";
 import { SessionListMissingMains } from "./session-list-missing-mains";
 import { SessionListSearchNotes, SessionListSearchTail } from "./session-list-messages";
+import { SessionListAlwaysOnOlderComputers } from "./session-list-always-on-shelf";
 import { SessionListPriorityTabs } from "./session-list-needs-you";
 import { SessionListSearchAll, SessionListSearchField } from "./session-list-search";
 import { SessionListShownRowsProvider } from "./session-list-shown-rows-provider";
@@ -232,7 +233,7 @@ function SessionListCore({
   // The read the Pinned rows, the toolbar count and the header count all share: every computer's
   // pins where several are in view, else the list's own.
   const pinnedRead = multi?.multiComputerPinned ?? view.pinned;
-  const visibleCount = sessionListVisibleCount(view, pinnedRead, threads, normalizedFilter, locale);
+  const visibleCount = sessionListVisibleCount(view, pinnedRead, threads, normalizedFilter);
   const filtering = normalizedFilter !== "";
   const { collapsedThreads, subagentThreads } = sessionThreadFolds({
     collapsedThreadIds,
@@ -254,16 +255,8 @@ function SessionListCore({
     computerLayoutOption,
   } = listComputerControls(multi, view);
 
-  // The Pinned and Always-on shelves list the one read alone, flat across computers.
-  const {
-    pinnedShelf,
-    alwaysOnAgents,
-    topTab,
-    setTopTab,
-    prioritySessions,
-    needsYouRead,
-    excludedBodyRowKeys,
-  } = useSessionListTopShelf(view, multi, pinnedRead);
+  const { alwaysOnAgents, topTab, setTopTab, prioritySessions, needsYouRead, excludedBodyRowKeys } =
+    useSessionListTopShelf(view, multi, pinnedRead);
   const facetsMatchNothing = filterMatchesNothing(view, pinnedRead, multi, scopedRemoteSource);
   const searchTail = (
     <SessionListSearchTail onSelectSession={onSelectSession} search={messages}>
@@ -287,25 +280,32 @@ function SessionListCore({
     sessionActions,
   });
 
-  const pinnedSection = (
-    <SessionListPriorityTabs
-      activeTab={topTab}
-      selection={view.readOnly ? undefined : bulk.rowSelection}
-      collapsedThreads={collapsedThreads}
-      currentSessionId={currentSessionId}
-      filtering={filtering}
-      needsYou={needsYouRead}
-      onSelectSession={onSelectSession}
-      onSelectTab={setTopTab}
-      onThreadBranchChange={onThreadBranchChange}
-      pinnedOverride={multi?.multiComputerPinned}
-      sessionActions={sessionActions}
-      shelf={pinnedShelf}
-      subagentThreads={subagentThreads}
-      testIdPrefix={testIdPrefix}
-      view={view}
-    />
-  );
+  // BR-9: only the active list has the Needs you / Pinned tabs over its body; the Always-on shelf
+  // notes there the computers it cannot read (US-002 EC-2).
+  const pinnedSection =
+    view.shelf === "active" ? (
+      <SessionListPriorityTabs
+        activeTab={topTab}
+        selection={view.readOnly ? undefined : bulk.rowSelection}
+        collapsedThreads={collapsedThreads}
+        currentSessionId={currentSessionId}
+        filtering={filtering}
+        needsYou={needsYouRead}
+        onSelectSession={onSelectSession}
+        onSelectTab={setTopTab}
+        onThreadBranchChange={onThreadBranchChange}
+        pinnedOverride={multi?.multiComputerPinned}
+        sessionActions={sessionActions}
+        subagentThreads={subagentThreads}
+        testIdPrefix={testIdPrefix}
+        view={view}
+      />
+    ) : view.shelf === "always_on" ? (
+      <SessionListAlwaysOnOlderComputers
+        computers={multi?.alwaysOnOmitted ?? []}
+        testIdPrefix={testIdPrefix}
+      />
+    ) : null;
   const toolbarNewSession = () => openToolbarSession(onNewSession, toolbarComputer);
 
   const toolbarNewFolder = resolveToolbarNewFolder(

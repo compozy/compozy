@@ -1,8 +1,8 @@
 import * as m from "@compozy/i18n/messages/session_sidebar";
 import { useLocale } from "@compozy/i18n/react";
 /**
- * The session list's main area and footer: the Filter's empty state, the Pinned shelf, the
- * multi-computer body or the one-computer body, then the totals and the selection's folders.
+ * The session list's main area and footer: the Filter's empty state, the multi-computer body or
+ * the one-computer body, then the totals and the selection's folders.
  */
 import { Ban } from "@compozy/ui/icons";
 import { use, type ReactNode } from "react";
@@ -17,11 +17,7 @@ import type { useSessionListComputers } from "../../hooks/use-session-list-compu
 import type { SessionFolderDialogState } from "../../hooks/use-session-list-folder-layout";
 import type { SessionListViewModel } from "../../hooks/use-session-list-view";
 import { DEFAULT_SESSION_LIST_FILTERS } from "../../lib/session-list-filter";
-import {
-  sessionListNoMatchMessage,
-  sessionListShelfListsAlone,
-  type SessionListShelf,
-} from "../../lib/session-list-shelf";
+import { sessionListNoMatchMessage, type SessionListShelf } from "../../lib/session-list-shelf";
 import type { SessionListComputerLayout } from "../../lib/session-list-preferences";
 import type { WorkspaceFolderPayload } from "../../types";
 import { ArchivedCleanup } from "./archived-cleanup";
@@ -128,9 +124,13 @@ export function SessionListMain({
       />
     );
   }
-  if (sessionListShelfListsAlone(view.shelf)) {
-    // The Pinned shelf lists the pins alone, on every computer in scope (#2136); the Always-on
-    // shelf lists the agents the same way (#2471).
+  if (!computers.isRemoteOrMulti || !multi) return <SessionListSingleBody {...body} />;
+  const { scopedRemoteSource } = computers;
+  if (
+    scopedRemoteSource &&
+    multi.alwaysOnOmitted.some(item => item.id === scopedRemoteSource.key)
+  ) {
+    // The one computer in view cannot serve the Always-on shelf: its note stands alone.
     return (
       <div
         className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto scroll-pt-10 px-2"
@@ -140,8 +140,6 @@ export function SessionListMain({
       </div>
     );
   }
-  if (!computers.isRemoteOrMulti || !multi) return <SessionListSingleBody {...body} />;
-  const { scopedRemoteSource } = computers;
   return (
     <SessionListMultiComputerBody
       bulk={body.bulk}

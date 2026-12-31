@@ -29,7 +29,6 @@ import {
   type TogetherLabelHeadSourceInput,
   type TogetherLabelSectionBucket,
 } from "./session-list-together-label-sections";
-import { sessionListShelfListsAlone } from "./session-list-shelf";
 import { readCachedOfflineThreadsForComputer } from "./session-offline-catalog";
 import type { SessionCatalogPageResponse, SessionListFilters, SessionPayload } from "../types";
 
@@ -108,8 +107,7 @@ export function buildTogetherLabelHeadSpecs(input: {
         !compiled.impossible &&
         !compiled.blockedByCatalog &&
         !scoped.emptyRemoteMatch &&
-        scope !== null &&
-        !sessionListShelfListsAlone(view.shelf);
+        scope !== null;
 
       headSpecs.push({
         specKey: sourceCatalogKey(source.key, catalog.profileId),

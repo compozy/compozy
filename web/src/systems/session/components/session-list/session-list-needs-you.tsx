@@ -48,7 +48,6 @@ import {
   SessionListPinnedRows,
   type SessionListPinnedProps,
 } from "./session-list-pinned";
-import { SessionListAlwaysOnShelf } from "./session-list-always-on-shelf";
 import { SessionListThread } from "./session-list-thread";
 import { SessionListThreadCatalog } from "./session-list-thread-catalog";
 
@@ -217,26 +216,17 @@ export function SessionListPriorityTabs(props: SessionListPriorityTabsProps) {
 
 /**
  * Mutually exclusive `Needs you` | `Pinned` top tabbed section (`_uiux.md` S1, `US-003` AC-3.2):
- * - When `Needs you` has no rows (or is suppressed under `Sort by: Attention first`, or on the
- *   dedicated `Pinned` shelf), delegates directly to `SessionListPinned` so existing Pinned header
+ * - When `Needs you` has no rows (or is suppressed under `Sort by: Attention first`), delegates
+ *   directly to `SessionListPinned` so existing Pinned header
  *   geometry and focus semantics stay unchanged.
  * - When `Needs you` has rows, renders a side-by-side mutually exclusive tab bar (`Needs you` |
  *   `Pinned`) with tabular counts and a trailing collapse chevron, fitting cleanly at `240px`.
  */
 function SessionListPriorityTabsContent(props: SessionListPriorityTabsProps) {
-  const { view, pinnedOverride, needsYou, activeTab, testIdPrefix, shelf = false } = props;
+  const { view, pinnedOverride, needsYou, activeTab } = props;
   const pinned: MultiComputerPinnedRead | undefined = pinnedOverride ?? view.pinned;
-  if (shelf && view.shelf === "always_on") {
-    return pinned && !pinned.loading ? (
-      <SessionListAlwaysOnShelf
-        {...props}
-        pinned={pinned}
-        testId={`${testIdPrefix}-always-on-agents`}
-      />
-    ) : null;
-  }
-  const hasNeedsYou = priorityTabsHaveNeedsYou(view, needsYou, shelf);
-  if (shelf || !hasNeedsYou) {
+  const hasNeedsYou = priorityTabsHaveNeedsYou(view, needsYou);
+  if (!hasNeedsYou) {
     return <SessionListPinned {...props} />;
   }
   const hasPinned = readHasVisibleRows(pinned);
@@ -252,15 +242,12 @@ function SessionListPriorityTabsContent(props: SessionListPriorityTabsProps) {
   );
 }
 
-/** Whether the top tabs show `Needs you`: off a shelf, unsuppressed by the sort, with visible rows. */
+/** Whether the top tabs show `Needs you`: unsuppressed by the sort, with visible rows. */
 function priorityTabsHaveNeedsYou(
   view: SessionListPriorityTabsProps["view"],
-  needsYou: SessionListPriorityTabsProps["needsYou"],
-  shelf: boolean
+  needsYou: SessionListPriorityTabsProps["needsYou"]
 ) {
-  return (
-    !shelf && sessionListShowNeedsYouTab(view.shelf, view.sort) && readHasVisibleRows(needsYou)
-  );
+  return sessionListShowNeedsYouTab(view.shelf, view.sort) && readHasVisibleRows(needsYou);
 }
 
 /** The side-by-side `Needs you` | `Pinned` tab bar and the active tab's panel. */

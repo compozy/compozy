@@ -221,7 +221,6 @@ export function buildSessionListViewModel(
       : localMessageScopes({
           scope,
           lens: profile.params,
-          shelf: sidebar.shelf,
           filters: groupFilters,
           labelView: labels.labelState.view,
           labelSources: labels.labelSources,

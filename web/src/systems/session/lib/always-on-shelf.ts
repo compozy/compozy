@@ -27,6 +27,19 @@ export function computerReadsAlwaysOnShelf(version: string | undefined, remote =
 }
 
 /**
+ * The computers in view the Always-on shelf never reads (US-002 EC-2): their daemon cannot serve
+ * `kind=always_on`. Every other shelf reads every computer.
+ */
+export function alwaysOnShelfOmittedSources<
+  S extends { isLocal: boolean; computer: { version?: string } },
+>(shelf: string, shown: readonly S[]): S[] {
+  if (shelf !== "always_on") return [];
+  return shown.filter(
+    source => !computerReadsAlwaysOnShelf(source.computer.version, !source.isLocal)
+  );
+}
+
+/**
  * One computer's instances inside the list's scope: the focused project (on a remote computer,
  * the workspaces matched to it), User scope, or every scope under All projects.
  */

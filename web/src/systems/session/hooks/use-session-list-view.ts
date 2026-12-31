@@ -16,7 +16,6 @@ import {
   sessionListGroupFiltersFor,
   settledSearchCatalog,
 } from "../lib/session-list-view-helpers";
-import { sessionListShelfReadsRows } from "../lib/session-list-shelf";
 import {
   effectiveSessionListFilters,
   sessionListFacetParams,
@@ -112,11 +111,10 @@ function resolveSessionListReadParams(input: {
   axes: ReturnType<typeof listReadAxes>;
   options: UseSessionListViewOptions;
   labels: ReturnType<typeof useSessionListLabelRead>;
-  shelf: ReturnType<typeof useSessionSidebarState>["shelf"];
   filterParams: SessionListFilters;
   groupFilters: SessionListFilters;
 }) {
-  const { axes, options, labels, shelf, filterParams, groupFilters } = input;
+  const { axes, options, labels, filterParams, groupFilters } = input;
   const effectiveFilterParams = labels.mergeMainFilters(filterParams);
   const effectiveGroupFilters = labels.mergeMainFilters(groupFilters);
   const effectivePinnedFilters = labels.mergePinnedFilters(groupFilters);
@@ -130,7 +128,7 @@ function resolveSessionListReadParams(input: {
     labelSources: labels.labelSources,
   };
   const labelReadEnabled = !labels.mainCompiled.blockedByCatalog && !labels.mainCompiled.impossible;
-  const listed = sessionListShelfReadsRows(axes.enabled && labelReadEnabled, shelf);
+  const listed = axes.enabled && labelReadEnabled;
   const pinnedEnabled =
     axes.enabled &&
     options.includePinned !== false &&
@@ -216,7 +214,6 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
     axes,
     options,
     labels,
-    shelf,
     filterParams,
     groupFilters,
   });
@@ -251,7 +248,6 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
     scope,
     pair,
     groupFilters: read.effectivePinnedFilters,
-    sort: preferences.sort,
     enabled: read.pinnedEnabled,
     shelf,
     pending: read.pending,

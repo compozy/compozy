@@ -582,9 +582,10 @@ describe("useSessionListView", () => {
     act(() => result.current.setShelf("active"));
   });
 
-  // #2136: the Pinned shelf shows the pins alone, so it reads only the Pinned read: neither this
-  // computer's groups and rows nor a computer section's (whose view reads the same window shelf).
-  it("Should read only the pins on the Pinned shelf, here and in a computer's section", async () => {
+  // Grouped Pinned shelf (US-001): the shelf reads its rows through the list's own reads with
+  // `pinned=only`, here and in a computer's section (whose view reads the same window shelf). The
+  // pin read stays for the toolbar's Pinned count (BR-7); a section reads none.
+  it("Should read the Pinned shelf's rows with pinned=only, here and in a computer's section", async () => {
     const pinnedRow = { id: "pinned", pinned_at: "2026-11-18T09:00:00Z" };
     vi.mocked(fetchSessionCatalogPage).mockImplementation(
       async query =>
@@ -619,12 +620,13 @@ describe("useSessionListView", () => {
     expect(local.result.current.shelf).toBe("pinned");
     expect(section.result.current.shelf).toBe("pinned");
     expect(section.result.current.pinned).toBeUndefined();
+    expect(local.result.current.groupFilters.pinned).toBe("only");
+    expect(section.result.current.groupFilters.pinned).toBe("only");
+    // The list's own rows are read, never with the Pinned order.
+    await waitFor(() => expect(local.result.current.catalog?.sessions).toEqual([pinnedRow]));
     const pages = vi.mocked(fetchSessionCatalogPage).mock.calls;
-    expect(pages.length).toBeGreaterThan(0);
     expect(pages.every(([query]) => query?.pinned === "only")).toBe(true);
-    expect(pages.some(([, , computerId]) => computerId === "cmp_devbox")).toBe(false);
-    expect(local.result.current.groups).toEqual([]);
-    expect(section.result.current.groups).toEqual([]);
+    expect(pages.some(([query]) => query?.sort !== "pinned")).toBe(true);
 
     act(() => sessionListShelfStore.trigger.shelfChanged({ scopeId, shelf: "active" }));
   });
@@ -711,6 +713,43 @@ describe("useSessionListView", () => {
         expect(messages).not.toHaveProperty("instance_threads");
       }
     );
+
+    // IT-005 (US-002 AC-6): the Always-on shelf groups its agents as rows under their project,
+    // whatever the window's placement; it reads them through the list's groups, not a pin read.
+    it("IT-005: Should group the Always-on shelf's agents by project and ignore the Drawer placement", async () => {
+      daemon.always_on = "drawer";
+      shell.group_by = "project";
+      const scopeId = "w-it-005";
+      sessionListShelfStore.trigger.shelfChanged({ scopeId, shelf: "always_on" });
+      vi.mocked(fetchSessionFacets).mockImplementation(async () =>
+        facetsResponse([["ws-alpha", counts(2)]])
+      );
+      const inWindow = ({ children }: { children: ReactNode }) =>
+        createElement(
+          WindowScopeContext,
+          { value: scopeId },
+          createElement(wrapper, null, children)
+        );
+      const { result } = renderHook(() => useSessionListView(), { wrapper: inWindow });
+      act(() => enableAllProjects());
+
+      await waitFor(() => expect(result.current.groups).toHaveLength(1));
+      expect(result.current.groupBy).toBe("project");
+      expect(result.current.alwaysOnPlacement).toBe("inline");
+      expect(result.current.placementParams).toEqual({});
+      expect(result.current.groupFilters).toMatchObject({
+        kind: ["always_on"],
+        exclude_instance_main: false,
+      });
+      expect(result.current.groupFilters).not.toHaveProperty("instance_threads");
+      // No pin read rides the shelf any more.
+      expect(result.current.pinned).toBeUndefined();
+      for (const [query] of vi.mocked(fetchSessionFacets).mock.calls) {
+        expect(query).not.toHaveProperty("instance_threads");
+      }
+
+      act(() => sessionListShelfStore.trigger.shelfChanged({ scopeId, shelf: "active" }));
+    });
 
     it("UT-039: Should render Inline when the daemon does not echo instance_threads", async () => {
       daemon.always_on = "drawer";
@@ -1272,13 +1311,19 @@ describe("useSessionListView", () => {
     expect(result.current.groupFilters.archive).toBeUndefined();
     expect(result.current.messageScopes).toHaveLength(1);
 
-    // A shelf that lists one read alone finds titles only: it has no place for the messages.
-    for (const shelf of ["pinned", "always_on"] as const) {
-      act(() => result.current.setShelf(shelf));
-      await waitFor(() => expect(result.current.shelf).toBe(shelf));
-      expect(result.current.groupFilters.q).toBe("gateway timeout");
-      expect(result.current.messageScopes).toBeUndefined();
-    }
+    // IT-013: the Pinned and Always-on shelves search messages as Archived does, in their own
+    // population.
+    act(() => result.current.setShelf("pinned"));
+    await waitFor(() => expect(result.current.shelf).toBe("pinned"));
+    expect(result.current.groupFilters.q).toBe("gateway timeout");
+    expect(result.current.messageScopes).toHaveLength(1);
+    expect(result.current.messageScopes?.[0]).toMatchObject({ pinned: "only" });
+    act(() => result.current.setShelf("always_on"));
+    await waitFor(() => expect(result.current.shelf).toBe("always_on"));
+    expect(result.current.messageScopes?.[0]).toMatchObject({
+      kind: ["always_on"],
+      exclude_instance_main: false,
+    });
 
     act(() => result.current.setShelf("active"));
     act(() => result.current.setSearch?.(""));

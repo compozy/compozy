@@ -126,7 +126,7 @@ function SessionListGroupedBody(props: SessionListSingleBodyProps) {
 function SessionListSectionsBody(props: SessionListSingleBodyProps) {
   const locale = useLocale();
 
-  const { view, folders, pinnedSection, embedded = false } = props;
+  const { view, folders, pinnedSection, embedded = false, testIdPrefix } = props;
   const { layout, sections } = folders;
   if (!sections || !layout) return null;
   if (view.catalog?.loading && !view.partitions) return <SessionListSkeleton />;
@@ -161,7 +161,7 @@ function SessionListSectionsBody(props: SessionListSingleBodyProps) {
         selection={rowSelection}
         sessionActions={props.sessionActions}
         testIdPrefix={props.testIdPrefix}
-        emptyMessage={emptySessionListMessage(props.normalizedFilter, view, locale)}
+        emptyMessage={emptySessionListMessage(props.normalizedFilter, view, locale, testIdPrefix)}
       />
       {view.catalog && !view.partitions ? (
         <SessionListCatalogNavigation catalog={view.catalog} />
@@ -174,7 +174,7 @@ function SessionListSectionsBody(props: SessionListSingleBodyProps) {
 function SessionListFlatBody(props: SessionListSingleBodyProps) {
   const locale = useLocale();
 
-  const { view, pinnedSection, embedded = false, readOnly = false } = props;
+  const { view, pinnedSection, embedded = false, readOnly = false, testIdPrefix } = props;
   if (view.catalog?.loading) return <SessionListSkeleton showLocation={Boolean(view.badgeOf)} />;
   const ownerOf = view.aggregate ? view.ownerOf : undefined;
   const rowSelection = props.selection ?? props.bulk?.rowSelection;
@@ -200,7 +200,7 @@ function SessionListFlatBody(props: SessionListSingleBodyProps) {
           readOnly={readOnly}
           sessionActions={props.sessionActions}
           testIdPrefix={props.testIdPrefix}
-          emptyMessage={emptySessionListMessage(props.normalizedFilter, view, locale)}
+          emptyMessage={emptySessionListMessage(props.normalizedFilter, view, locale, testIdPrefix)}
         />
       </SessionListBadgeContext>
       {view.catalog ? <SessionListCatalogNavigation catalog={view.catalog} /> : null}
@@ -444,7 +444,9 @@ export function SessionListMultiComputerBody(props: SessionListMultiComputerBody
   const together = scopedSource === null && computersLayout === "together";
   // The computers still answer the text before this one, so nothing on screen tells about this one.
   const settled = props.search.trim() === (view.groupFilters.q ?? "").trim();
-  const emptyMessage = settled ? emptySessionListMessage(props.search.trim(), view, locale) : null;
+  const emptyMessage = settled
+    ? emptySessionListMessage(props.search.trim(), view, locale, testIdPrefix, true)
+    : null;
   const togetherLabelHealth = together
     ? summarizeLabelSourceHealth({
         labelSources: view.labelSources,
