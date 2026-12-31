@@ -246,13 +246,17 @@ func (m *Manager) settleProviderQuotaTurn(
 	}
 	target := turnState.session
 	if event.Type == acp.EventTypeDone {
+		canceled := event.PromptStopReason == acp.PromptStopReasonCancelled ||
+			event.StopReason == string(acp.PromptStopReasonCancelled)
+		if !turnState.failed && !canceled {
+			m.quotaWaitTrack.clearSilentCancel(target.ID, turnState.turnID)
+			m.onQuotaTurnSucceeded(ctx, turnState)
+			return false
+		}
 		if m.quotaWaitTrack.isSilentCancel(target.ID, turnState.turnID) {
 			turnState.quotaWaitEntered = true
 			m.quotaWaitTrack.clearSilentCancel(target.ID, turnState.turnID)
 			return true
-		}
-		if !turnState.failed && event.PromptStopReason != acp.PromptStopReasonCancelled {
-			m.onQuotaTurnSucceeded(ctx, turnState)
 		}
 		return false
 	}

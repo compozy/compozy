@@ -2090,6 +2090,68 @@ func TestQuotaWaitAttemptsProgressAndCompletion(t *testing.T) {
 			); qErr != nil || len(rowsAfter) != 0 {
 				t.Fatalf("pending rows after completed turn = (%+v, %v), want 0", rowsAfter, qErr)
 			}
+
+			// Silent-cancel turn that completes with a result clears wait row, gate registration, and silent flag.
+			tsSilentDone := newPromptTurnDispatchState(sess, "turn-silent-done", TurnSourceUser, "work")
+			evSilentSeed := rateLimitEvent
+			evSilentSeed.TurnID = tsSilentDone.turnID
+			if !h.manager.observeQuotaTurnEvent(testutil.Context(t), sess, tsSilentDone, &evSilentSeed) ||
+				!h.manager.settleProviderQuotaTurn(testutil.Context(t), tsSilentDone, evSilentSeed) {
+				t.Fatal("failed to seed silent-cancel wait row")
+			}
+			tsSilentDone.quotaWaitEntered = false
+			h.manager.quotaWaitTrack.markSilentCancel(sess.ID, tsSilentDone.turnID)
+			doneOK := acp.AgentEvent{
+				Type:             acp.EventTypeDone,
+				SessionID:        sess.ID,
+				TurnID:           tsSilentDone.turnID,
+				PromptStopReason: acp.PromptStopReasonEndTurn,
+				StopReason:       string(acp.PromptStopReasonEndTurn),
+			}
+			if h.manager.settleProviderQuotaTurn(testutil.Context(t), tsSilentDone, doneOK) {
+				t.Fatal("completed silent-cancel turn must not enter quota wait")
+			}
+			if tsSilentDone.quotaWaitEntered || h.manager.quotaWaitTrack.isSilentCancel(sess.ID, tsSilentDone.turnID) {
+				t.Fatal("completed silent-cancel turn must clear silentCancel and leave quotaWaitEntered false")
+			}
+			if rowsAfter, qErr := h.manager.inputQueue.PendingQuotaWaits(
+				testutil.Context(t), sess.ID,
+			); qErr != nil || len(rowsAfter) != 0 {
+				t.Fatalf("pending rows after completed silent-cancel turn = (%+v, %v), want 0", rowsAfter, qErr)
+			}
+			h.manager.quotaGate.mu.Lock()
+			_, stillRegistered := h.manager.quotaGate.sessions[sess.ID]
+			h.manager.quotaGate.mu.Unlock()
+			if stillRegistered {
+				t.Fatal("completed silent-cancel turn must unregister session from quotaGate")
+			}
+
+			// Silent-cancel turn that ends with PromptStopReasonCancelled preserves wait row and marks quotaWaitEntered.
+			tsSilentCancel := newPromptTurnDispatchState(sess, "turn-silent-canceled", TurnSourceUser, "work")
+			evSilentCancelSeed := rateLimitEvent
+			evSilentCancelSeed.TurnID = tsSilentCancel.turnID
+			if !h.manager.observeQuotaTurnEvent(testutil.Context(t), sess, tsSilentCancel, &evSilentCancelSeed) ||
+				!h.manager.settleProviderQuotaTurn(testutil.Context(t), tsSilentCancel, evSilentCancelSeed) {
+				t.Fatal("failed to seed canceled silent-cancel wait row")
+			}
+			tsSilentCancel.quotaWaitEntered = false
+			h.manager.quotaWaitTrack.markSilentCancel(sess.ID, tsSilentCancel.turnID)
+			doneCanceled := acp.AgentEvent{
+				Type:             acp.EventTypeDone,
+				SessionID:        sess.ID,
+				TurnID:           tsSilentCancel.turnID,
+				PromptStopReason: acp.PromptStopReasonCancelled,
+				StopReason:       string(acp.PromptStopReasonCancelled),
+			}
+			if !h.manager.settleProviderQuotaTurn(testutil.Context(t), tsSilentCancel, doneCanceled) ||
+				!tsSilentCancel.quotaWaitEntered {
+				t.Fatal("canceled silent-cancel turn must enter quota wait")
+			}
+			if rowsAfter, qErr := h.manager.inputQueue.PendingQuotaWaits(
+				testutil.Context(t), sess.ID,
+			); qErr != nil || len(rowsAfter) != 1 {
+				t.Fatalf("pending rows after canceled silent-cancel turn = (%+v, %v), want 1", rowsAfter, qErr)
+			}
 		},
 	)
 }

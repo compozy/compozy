@@ -458,14 +458,23 @@ func (m *Manager) onQuotaTurnSucceeded(ctx context.Context, turnState *promptTur
 		return
 	}
 	target := turnState.session
+	var canceled bool
 	if m.inputQueue != nil && turnState.turnID != "" {
 		// Crash window: if silent-turn wrote a wait row right before the turn completed with a result, remove it.
-		if _, err := m.inputQueue.CancelQuotaWaitForSourceTurn(ctx, target.ID, turnState.turnID); err != nil {
+		var err error
+		if canceled, err = m.inputQueue.CancelQuotaWaitForSourceTurn(ctx, target.ID, turnState.turnID); err != nil {
 			m.sessionLogger(target).WarnContext(ctx, "session: cancel quota wait after turn completion failed",
 				"turn_id", turnState.turnID, "error", err)
 		}
 	}
 	m.quotaWaitTrack.resetProgress(target.ID)
+	if canceled {
+		m.unregisterQuotaGateSession(target.ID)
+		if turnState.quotaWait == nil {
+			m.resumeQuotaWaitLifetimes(ctx, target, 0)
+		}
+		m.refreshQuotaWaitSession(ctx, target)
+	}
 	if turnState.quotaWait == nil {
 		return
 	}
