@@ -185,7 +185,8 @@ func (m *Manager) persistQuotaRefusalRow(
 }
 
 // enqueueRefusedTurnWait stores the wait row of a refused turn. It can take over the row that the silent
-// turn check wrote for the same turn, and that check then must not remove it.
+// turn check wrote for the same turn, and that check then must not remove it. A turn that did work gets a
+// continuation, also when the silent check planned to send its message again.
 func (m *Manager) enqueueRefusedTurnWait(
 	ctx context.Context,
 	turnState *promptTurnDispatchState,
@@ -193,7 +194,11 @@ func (m *Manager) enqueueRefusedTurnWait(
 ) (store.SessionInputQueueEntry, bool, error) {
 	m.quotaWaitTrack.rowMu.Lock()
 	defer m.quotaWaitTrack.rowMu.Unlock()
-	entry, created, err := m.enqueueQuotaWaitForTurn(ctx, turnState, wait)
+	enqueue := m.enqueueQuotaWaitForTurn
+	if wait.Mode == store.SessionInputQuotaWaitModeContinue {
+		enqueue = m.writeQuotaContinuation
+	}
+	entry, created, err := enqueue(ctx, turnState, wait)
 	if err == nil && entry.Status == store.SessionInputQueueStatusQueued {
 		m.quotaWaitTrack.markWaitRefused(turnState.session.ID, turnState.turnID)
 	}
@@ -277,20 +282,26 @@ func (m *Manager) settleProviderQuotaTurnDone(
 ) bool {
 	canceled := event.PromptStopReason == acp.PromptStopReasonCancelled ||
 		event.StopReason == string(acp.PromptStopReasonCancelled)
-	succeeded, silentCancel, silentExhausted := m.settleSilentQuotaWait(target, turnState, canceled)
-	if succeeded {
+	settlement := m.settleSilentQuotaWait(ctx, turnState, canceled)
+	if settlement.succeeded {
 		m.onQuotaTurnSucceeded(ctx, turnState)
 		return false
 	}
-	if !silentCancel {
+	if !settlement.silent {
 		return false
 	}
-	if target.isTurnStopOperatorJoined(turnState.turnID) {
-		m.cancelOperatorJoinedSilentQuotaWait(ctx, target, turnState.turnID)
+	if settlement.ended || target.isTurnStopOperatorJoined(turnState.turnID) {
+		m.cancelSilentQuotaWaitOfEndedTurn(ctx, target, turnState.turnID)
 		return false
 	}
-	if silentExhausted {
+	if settlement.continuation != nil {
+		turnState.quotaWaitEntered = true
+		m.startQuotaWait(ctx, target, turnState.turnID, settlement.continuation)
+		return true
+	}
+	if settlement.exhausted {
 		turnState.quotaWaitExhausted = true
+		m.refreshQuotaWaitSession(ctx, target)
 	} else {
 		turnState.quotaWaitEntered = true
 	}
@@ -314,12 +325,18 @@ func (m *Manager) applyQuotaRefusalPlan(
 	if !plan.rowWritten {
 		return false
 	}
-	m.commitQuotaAttempt(target.ID, plan.attempt, plan.waitStartedAt, plan.key, plan.pool.ReopensAt)
 	turnState.quotaWaitEntered = true
+	m.startQuotaWait(ctx, target, turnState.turnID, plan)
+	return true
+}
+
+// startQuotaWait applies the effects of a stored wait row to the session and to the release gate.
+func (m *Manager) startQuotaWait(ctx context.Context, target *Session, turnID string, plan *quotaRefusalPlan) {
+	m.commitQuotaAttempt(target.ID, plan.attempt, plan.waitStartedAt, plan.key, plan.pool.ReopensAt)
 	m.pauseQuotaWaitLifetimes(ctx, target, plan.waitStartedAt, plan.now)
 	m.registerQuotaGateWait(target.ID, plan.key, plan.waitStartedAt, plan.notBefore, false, false, plan.entryID)
-	if plan.rowCreated && plan.attempt == 1 {
-		m.emitQuotaWaitStartedMarker(ctx, target, turnState.turnID, plan.key, plan.mode, plan.pool.ReopensAt)
+	if plan.rowCreated && plan.attempt == 1 && m.quotaWaitTrack.claimWaitStarted(target.ID, turnID) {
+		m.emitQuotaWaitStartedMarker(ctx, target, turnID, plan.key, plan.mode, plan.pool.ReopensAt)
 	}
 	m.logQuotaWaitStarted(ctx, target, plan.key, plan.mode, plan.attempt, plan.pool.ReopensAt, plan.entryID)
 	m.refreshQuotaWaitSession(ctx, target)
@@ -327,7 +344,6 @@ func (m *Manager) applyQuotaRefusalPlan(
 		(livePool.Status == ProviderPoolOpen && livePool.ResumeSessions) {
 		m.evaluateQuotaPools(plan.key.provider, false)
 	}
-	return true
 }
 
 func (m *Manager) exhaustQuotaWaitOnRefusal(

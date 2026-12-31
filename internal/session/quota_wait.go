@@ -99,6 +99,14 @@ type quotaSessionTrack struct {
 	activeTurn        *quotaActiveTurnSnapshot
 	refusedTurnID     string
 	silentWaitTurnID  string
+	// silentWait is the wait that the last silent check planned. It names the turn and its route.
+	silentWait *store.SessionInputQuotaWait
+	// replacedTurnID names the turn whose end wrote a continuation in place of the silent wait.
+	replacedTurnID string
+	// limitTurnID names the turn whose silent check ended automatic resume at the attempt limit.
+	limitTurnID string
+	// startedTurnID names the turn that already has the marker of a started wait.
+	startedTurnID string
 }
 
 type quotaWaitTracker struct {
