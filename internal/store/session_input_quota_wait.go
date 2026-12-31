@@ -32,6 +32,32 @@ type SessionInputQuotaWait struct {
 	NotBefore     *time.Time `json:"not_before,omitempty"`
 }
 
+// SessionQuotaWaitTTL records the worker TTL shift already persisted for one quota wait
+// interval so failed reopens, dispatch retries, and cancellations remain idempotent.
+type SessionQuotaWaitTTL struct {
+	WaitStartedAt    time.Time     `json:"wait_started_at,omitzero"`
+	SegmentStartedAt time.Time     `json:"segment_started_at,omitzero"`
+	SegmentShifted   time.Duration `json:"segment_shifted,omitempty"`
+	TotalShifted     time.Duration `json:"total_shifted,omitempty"`
+}
+
+// CloneSessionQuotaWaitTTL returns an isolated copy of the quota wait TTL accounting record.
+func CloneSessionQuotaWaitTTL(accounting *SessionQuotaWaitTTL) *SessionQuotaWaitTTL {
+	if accounting == nil || accounting.WaitStartedAt.IsZero() {
+		return nil
+	}
+	segStarted := accounting.SegmentStartedAt
+	if !segStarted.IsZero() {
+		segStarted = segStarted.UTC()
+	}
+	return &SessionQuotaWaitTTL{
+		WaitStartedAt:    accounting.WaitStartedAt.UTC(),
+		SegmentStartedAt: segStarted,
+		SegmentShifted:   accounting.SegmentShifted,
+		TotalShifted:     accounting.TotalShifted,
+	}
+}
+
 // QuotaWaitMessageID returns the deterministic deduplication message id for a source turn.
 func QuotaWaitMessageID(sourceTurnID string) string {
 	trimmed := strings.TrimSpace(sourceTurnID)

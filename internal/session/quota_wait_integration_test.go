@@ -661,8 +661,9 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 				t.Fatal("expected reopened session to be active")
 			}
 			meta := reopened.Meta()
-			if meta.Lineage == nil || meta.Lineage.TTLExpiresAt == nil || !meta.Lineage.TTLExpiresAt.After(ttl) {
-				t.Fatalf("worker TTL was not shifted forward after quota wait: got %+v, original %v", meta.Lineage, ttl)
+			wantTTL := ttl.Add(30 * time.Minute)
+			if meta.Lineage == nil || meta.Lineage.TTLExpiresAt == nil || !meta.Lineage.TTLExpiresAt.Equal(wantTTL) {
+				t.Fatalf("worker TTL after quota wait = %+v, want exact %v", meta.Lineage, wantTTL)
 			}
 		},
 	)
@@ -2786,6 +2787,314 @@ func TestQuotaWaitDispatchErrorTimerReleaseIntegration(t *testing.T) {
 			}
 			if hasTranscriptMarker(stored, transcript.MarkerPromptDropped, "") {
 				t.Fatal("expected zero prompt_dropped markers for kept quota wait row")
+			}
+		},
+	)
+}
+
+// Invariant: worker lifetime shifts once by the exact wait duration when the wait ends before
+// replay runs, never inflates on failed reopens, never double-shifts on completion, and never
+// adds turn execution time.
+// Owner: session quota wait lifetime accounting and dispatch admission (A-06).
+func TestQuotaWaitWorkerLifetimeExactShift(t *testing.T) {
+	t.Run(
+		"Should shift worker TTL once by exact wait duration after failed reopen, successful reopen, and replay work",
+		func(t *testing.T) {
+			t.Parallel()
+			start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(start)
+			reopens := start.Add(time.Hour)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+			})
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, db := newQuotaTestHarness(t, clock, pools, router)
+
+			var (
+				promptCount     atomic.Int32
+				ttlMu           sync.Mutex
+				ttlDuringReplay *time.Time
+				restarted       *Manager
+				sessID          string
+			)
+			h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				n := promptCount.Add(1)
+				ch := make(chan acp.AgentEvent, 4)
+				if n == 1 {
+					ch <- acp.AgentEvent{
+						Type: acp.EventTypeError, SessionID: proc.handle.SessionID,
+						TurnID: req.TurnID, Error: "rate limited",
+						ProviderError: &acp.ProviderErrorDiagnostic{
+							Code: acp.ProviderErrorRateLimited, Provider: "claude", Guidance: "quota exhausted",
+						},
+						Timestamp: clock.Now(),
+					}
+					close(ch)
+					return ch, nil
+				}
+				if live, ok := restarted.Get(sessID); ok {
+					if m := live.Meta(); m.Lineage != nil && m.Lineage.TTLExpiresAt != nil {
+						copied := m.Lineage.TTLExpiresAt.UTC()
+						ttlMu.Lock()
+						ttlDuringReplay = &copied
+						ttlMu.Unlock()
+					}
+				}
+				ch <- acp.AgentEvent{
+					Type: acp.EventTypeAgentMessage, SessionID: proc.handle.SessionID,
+					TurnID: req.TurnID, Text: "reopened worker completed", Timestamp: clock.Now(),
+				}
+				// Simulate 5m of work during replay execution; this must NOT extend TTLExpiresAt.
+				clock.Advance(5 * time.Minute)
+				ch <- acp.AgentEvent{
+					Type: acp.EventTypeDone, SessionID: proc.handle.SessionID,
+					TurnID: req.TurnID, Timestamp: clock.Now(),
+				}
+				close(ch)
+				return ch, nil
+			}
+
+			ctx := testutil.Context(t)
+			ttl := start.Add(10 * time.Minute)
+			sess, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "a06-reopen-worker", Workspace: h.workspaceID,
+				Lineage: &store.SessionLineage{TTLExpiresAt: &ttl},
+			}))
+			if err != nil {
+				t.Fatalf("Create() error = %v", err)
+			}
+			sessID = sess.ID
+
+			stream, err := h.manager.Prompt(ctx, sess.ID, "worker job")
+			if err != nil {
+				t.Fatalf("Prompt() error = %v", err)
+			}
+			collectEvents(t, stream)
+
+			if err := h.manager.StopWithCause(ctx, sess.ID, CauseShutdown, "daemon shutdown"); err != nil {
+				t.Fatalf("StopWithCause() error = %v", err)
+			}
+			if err := h.manager.Shutdown(ctx); err != nil {
+				t.Fatalf("Shutdown() error = %v", err)
+			}
+
+			restarted = newManagerWithHarness(t, h,
+				WithSessionCatalog(db),
+				WithSessionInputQueueStore(db),
+				WithNow(clock.Now),
+				WithProviderPools(pools),
+				WithProviderProxy(router),
+			)
+			restarted.quotaGate.firstOutputTimeout = 20 * time.Millisecond
+			restarted.quotaGate.staggerSpacing = 10 * time.Millisecond
+			restarted.quotaGate.repeatWait = func(int) time.Duration { return 10 * time.Minute }
+			cleanupTestManager(t, restarted)
+			restarted.recoverQuotaWaitSessionsForBoot(ctx)
+
+			var failReopen atomic.Bool
+			failReopen.Store(true)
+			h.driver.startHook = func(opts acp.StartOpts, sequence int) (*fakeProcess, error) {
+				if failReopen.Load() && opts.CompozySessionID == sess.ID {
+					return nil, errors.New("transient reopen failure")
+				}
+				acpSessionID := fmt.Sprintf("acp-%d", sequence)
+				if opts.ResumeSessionID != "" {
+					acpSessionID = opts.ResumeSessionID
+				}
+				return newFakeProcess(opts.AgentName, opts.Command, opts.Cwd, acpSessionID), nil
+			}
+
+			// Attempt 1 fails after 20m wait: persisted TTL must stay unchanged at original ttl.
+			clock.Advance(20 * time.Minute)
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+			})
+			restarted.ProviderPoolChanged("claude")
+
+			waitForCondition(t, "first reopen attempt fails", func() bool {
+				restarted.quotaGate.mu.Lock()
+				defer restarted.quotaGate.mu.Unlock()
+				return restarted.quotaGate.reopenFailures[sess.ID] == 1
+			})
+			afterFailure, err := restarted.readMetaWithContext(ctx, sess.ID)
+			if err != nil {
+				t.Fatalf("readMetaWithContext() after failed reopen error = %v", err)
+			}
+			if afterFailure.Lineage == nil || afterFailure.Lineage.TTLExpiresAt == nil ||
+				!afterFailure.Lineage.TTLExpiresAt.Equal(ttl) {
+				t.Fatalf("worker TTL changed on failed reopen: got %+v, want unchanged %v", afterFailure.Lineage, ttl)
+			}
+
+			// Attempt 2 succeeds after 10m more wait (30m total wait) and runs 5m of replay work.
+			failReopen.Store(false)
+			clock.Advance(10 * time.Minute)
+			restarted.ProviderPoolChanged("claude")
+
+			waitForCondition(t, "reopened worker completes replay", func() bool {
+				if promptCount.Load() != 2 {
+					return false
+				}
+				active, ok := restarted.Get(sess.ID)
+				return ok && !active.IsPrompting()
+			})
+
+			wantTTL := ttl.Add(30 * time.Minute)
+			ttlMu.Lock()
+			gotDuringReplay := ttlDuringReplay
+			ttlMu.Unlock()
+			if gotDuringReplay == nil || !gotDuringReplay.Equal(wantTTL) {
+				t.Fatalf("worker TTL during replay = %v, want exact %v", gotDuringReplay, wantTTL)
+			}
+			reopened, ok := restarted.Get(sess.ID)
+			if !ok {
+				t.Fatal("expected reopened session to be active")
+			}
+			finalMeta := reopened.Meta()
+			if finalMeta.Lineage == nil || finalMeta.Lineage.TTLExpiresAt == nil ||
+				!finalMeta.Lineage.TTLExpiresAt.Equal(wantTTL) {
+				t.Fatalf("final worker TTL = %+v, want exact %v", finalMeta.Lineage, wantTTL)
+			}
+			diskMeta, err := restarted.readMetaWithContext(ctx, sess.ID)
+			if err != nil {
+				t.Fatalf("readMetaWithContext() after completion error = %v", err)
+			}
+			if diskMeta.Lineage == nil || diskMeta.Lineage.TTLExpiresAt == nil ||
+				!diskMeta.Lineage.TTLExpiresAt.Equal(wantTTL) {
+				t.Fatalf("persisted worker TTL = %+v, want exact %v", diskMeta.Lineage, wantTTL)
+			}
+			if diskMeta.QuotaWaitTTL == nil || diskMeta.QuotaWaitTTL.TotalShifted != 30*time.Minute {
+				t.Fatalf("persisted QuotaWaitTTL = %+v, want TotalShifted=30m", diskMeta.QuotaWaitTTL)
+			}
+		},
+	)
+
+	t.Run(
+		"Should shift live worker TTL before replay runs and keep exact delta after work completes",
+		func(t *testing.T) {
+			t.Parallel()
+			start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(start)
+			reopens := start.Add(time.Hour)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+			})
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, db := newQuotaTestHarness(t, clock, pools, router)
+
+			var (
+				promptCount atomic.Int32
+				releaseOnce sync.Once
+			)
+			firstOutputSent := make(chan struct{})
+			releaseReplay := make(chan struct{})
+			release := func() { releaseOnce.Do(func() { close(releaseReplay) }) }
+			t.Cleanup(release)
+
+			h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				n := promptCount.Add(1)
+				ch := make(chan acp.AgentEvent, 4)
+				if n == 1 {
+					ch <- acp.AgentEvent{
+						Type: acp.EventTypeError, SessionID: proc.handle.SessionID,
+						TurnID: req.TurnID, Error: "rate limited",
+						ProviderError: &acp.ProviderErrorDiagnostic{
+							Code: acp.ProviderErrorRateLimited, Provider: "claude", Guidance: "quota exhausted",
+						},
+						Timestamp: clock.Now(),
+					}
+					close(ch)
+					return ch, nil
+				}
+				go func() {
+					defer close(ch)
+					ch <- acp.AgentEvent{
+						Type: acp.EventTypeAgentMessage, SessionID: proc.handle.SessionID,
+						TurnID: req.TurnID, Text: "mid-replay progress", Timestamp: clock.Now(),
+					}
+					close(firstOutputSent)
+					<-releaseReplay
+					ch <- acp.AgentEvent{
+						Type: acp.EventTypeDone, SessionID: proc.handle.SessionID,
+						TurnID: req.TurnID, Timestamp: clock.Now(),
+					}
+				}()
+				return ch, nil
+			}
+
+			ctx := testutil.Context(t)
+			ttl := start.Add(10 * time.Minute)
+			sess, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "a06-live-worker", Workspace: h.workspaceID,
+				Lineage: &store.SessionLineage{TTLExpiresAt: &ttl},
+			}))
+			if err != nil {
+				t.Fatalf("Create() error = %v", err)
+			}
+
+			stream, err := h.manager.Prompt(ctx, sess.ID, "live worker job")
+			if err != nil {
+				t.Fatalf("Prompt() error = %v", err)
+			}
+			collectEvents(t, stream)
+
+			// Advance past original 10m TTL while waiting (25m > 10m), then open pool.
+			clock.Advance(25 * time.Minute)
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+			})
+			h.manager.ProviderPoolChanged("claude")
+
+			select {
+			case <-firstOutputSent:
+			case <-time.After(5 * time.Second):
+				t.Fatal("timed out waiting for live worker replay first output")
+			}
+
+			// First output clears active wait and MarkSentInTurn clears pending row; TTL must already be shifted.
+			waitForCondition(t, "replay marks row sent and clears active quota wait mid-replay", func() bool {
+				rows, qErr := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID)
+				return qErr == nil && len(rows) == 0 && !sess.Info().QuotaWait.IsActiveWait()
+			})
+			wantTTL := ttl.Add(25 * time.Minute)
+			midMeta := sess.Meta()
+			if midMeta.Lineage == nil || midMeta.Lineage.TTLExpiresAt == nil ||
+				!midMeta.Lineage.TTLExpiresAt.Equal(wantTTL) {
+				t.Fatalf("mid-replay worker TTL = %+v, want exact %v", midMeta.Lineage, wantTTL)
+			}
+			if !midMeta.Lineage.TTLExpiresAt.After(clock.Now()) {
+				t.Fatalf("mid-replay worker TTL %v is not after now %v",
+					midMeta.Lineage.TTLExpiresAt, clock.Now())
+			}
+
+			// Advance 3m during replay execution; completion must NOT add work time or shift again.
+			clock.Advance(3 * time.Minute)
+			release()
+			waitForCondition(t, "live worker replay completes", func() bool {
+				return promptCount.Load() == 2 && !sess.IsPrompting()
+			})
+
+			finalMeta := sess.Meta()
+			if finalMeta.Lineage == nil || finalMeta.Lineage.TTLExpiresAt == nil ||
+				!finalMeta.Lineage.TTLExpiresAt.Equal(wantTTL) {
+				t.Fatalf("final live worker TTL = %+v, want exact %v", finalMeta.Lineage, wantTTL)
+			}
+			diskMeta, err := h.manager.readMetaWithContext(ctx, sess.ID)
+			if err != nil {
+				t.Fatalf("readMetaWithContext() error = %v", err)
+			}
+			if diskMeta.Lineage == nil || diskMeta.Lineage.TTLExpiresAt == nil ||
+				!diskMeta.Lineage.TTLExpiresAt.Equal(wantTTL) {
+				t.Fatalf("persisted live worker TTL = %+v, want exact %v", diskMeta.Lineage, wantTTL)
+			}
+			if delta := h.manager.shiftWorkerTTLForQuotaWait(
+				ctx, sess, start, start, start.Add(25*time.Minute),
+			); delta != 0 {
+				t.Fatalf("idempotent re-shift delta = %v, want 0", delta)
+			}
+			if got := sess.Meta().Lineage.TTLExpiresAt; got == nil || !got.Equal(wantTTL) {
+				t.Fatalf("worker TTL after idempotent re-shift = %v, want exact %v", got, wantTTL)
 			}
 		},
 	)

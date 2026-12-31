@@ -90,12 +90,14 @@ func (m *Manager) reopenStoppedQuotaWaitSessionWithPermit(
 		m.unregisterQuotaGateSession(sessionID)
 		return false
 	}
-	// Pause worker TTL check during quota reopen by shifting expired TTL forward for the wait duration.
-	m.shiftShutdownWorkerTTLForQuotaWait(ctx, &meta)
 	reopenCtx := withQuotaWaitReopenPermit(ctx, permit)
-	if _, err := m.resumeUnlessHeld(reopenCtx, sessionID, resumeQuotaWaitReopen); err != nil {
+	resumed, err := m.resumeUnlessHeld(reopenCtx, sessionID, resumeQuotaWaitReopen)
+	if err != nil {
 		m.handleQuotaWaitResumeError(ctx, sessionID, err)
 		return false
+	}
+	if resumed != nil {
+		m.refreshQuotaWaitSession(ctx, resumed)
 	}
 	m.clearQuotaReopenFailures(sessionID)
 	return true
@@ -181,6 +183,15 @@ func (m *Manager) admitQueuedInputQuotaGate(
 		return true
 	}
 	if m.consumeQuotaGateForQueuedInput(session, target, entry) {
+		if entry.quotaWait != nil {
+			m.shiftWorkerTTLForQuotaWait(
+				m.fallbackLifecycleContext(),
+				session,
+				entry.quotaWait.WaitStartedAt,
+				entry.quotaWait.RefusedAt,
+				m.now().UTC(),
+			)
+		}
 		return true
 	}
 	m.releaseQueuedInput(session, target, entry.id, entry.attemptCount)

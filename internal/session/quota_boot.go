@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -312,86 +311,6 @@ func (m *Manager) recoverShutdownQuotaWaitSession(ctx context.Context, sessionID
 	return key.provider
 }
 
-func (m *Manager) shiftShutdownWorkerTTLForQuotaWait(ctx context.Context, meta *store.SessionMeta) {
-	if m == nil || meta == nil || meta.Lineage == nil || meta.Lineage.TTLExpiresAt == nil {
-		return
-	}
-	waits, err := m.inputQueue.PendingQuotaWaits(ctx, meta.ID)
-	if err != nil || len(waits) == 0 || waits[0].QuotaWait == nil {
-		return
-	}
-	waited := max(m.now().UTC().Sub(waits[0].QuotaWait.WaitStartedAt), time.Duration(0))
-	if waited <= 0 {
-		return
-	}
-	shifted := meta.Lineage.TTLExpiresAt.UTC().Add(waited)
-	meta.Lineage.TTLExpiresAt = &shifted
-	stored, readErr := m.readMetaWithContext(ctx, meta.ID)
-	if readErr != nil || stored.Lineage == nil {
-		return
-	}
-	stored.Lineage.TTLExpiresAt = &shifted
-	metaPath := store.SessionMetaFile(filepath.Join(m.homePaths.SessionsDir, meta.ID))
-	if persistErr := m.persistSessionIdentitySnapshot(
-		ctx, metaPath, &stored, sessionInfoFromMeta(&stored),
-	); persistErr != nil {
-		m.logger.WarnContext(ctx, "session: persist shifted shutdown worker TTL failed",
-			"session_id", meta.ID, "error", persistErr)
-	}
-}
-
-func (m *Manager) pauseQuotaWaitLifetimes(_ context.Context, target *Session, pausedAt time.Time) {
-	if m == nil || target == nil {
-		return
-	}
-	m.quotaWaitTrack.mu.Lock()
-	track := m.quotaWaitTrack.getOrCreateLocked(target.ID)
-	if track.ttlPausedAt.IsZero() {
-		track.ttlPausedAt = pausedAt.UTC()
-	}
-	m.quotaWaitTrack.mu.Unlock()
-	if svc := m.subagentService(); svc != nil {
-		if pauser, ok := svc.(interface{ PauseTurnTimeout(string, time.Time) }); ok {
-			pauser.PauseTurnTimeout(target.ID, pausedAt.UTC())
-		}
-	}
-}
-
-func (m *Manager) resumeQuotaWaitLifetimes(ctx context.Context, target *Session, waited time.Duration) {
-	if m == nil || target == nil {
-		return
-	}
-	m.quotaWaitTrack.mu.Lock()
-	if track := m.quotaWaitTrack.sessions[target.ID]; track != nil {
-		if waited <= 0 && !track.ttlPausedAt.IsZero() {
-			waited = max(m.now().UTC().Sub(track.ttlPausedAt), time.Duration(0))
-		}
-		track.ttlPausedAt = time.Time{}
-	}
-	m.quotaWaitTrack.mu.Unlock()
-	if waited <= 0 {
-		return
-	}
-	var changed bool
-	target.mu.Lock()
-	if target.Lineage != nil && target.Lineage.TTLExpiresAt != nil {
-		shifted := target.Lineage.TTLExpiresAt.UTC().Add(waited)
-		target.Lineage.TTLExpiresAt = &shifted
-		changed = true
-	}
-	target.mu.Unlock()
-	if changed {
-		if err := m.persistSessionMetadataOnly(target); err != nil {
-			m.sessionLogger(target).WarnContext(ctx, "session: persist shifted worker TTL failed", "error", err)
-		}
-	}
-	if svc := m.subagentService(); svc != nil {
-		if resumer, ok := svc.(interface{ ResumeTurnTimeout(string, time.Duration) }); ok {
-			resumer.ResumeTurnTimeout(target.ID, waited)
-		}
-	}
-}
-
 func quotaWaitModeForTurn(turnState *promptTurnDispatchState) string {
 	if turnState != nil && turnState.quotaWait != nil &&
 		turnState.quotaWait.Mode == store.SessionInputQuotaWaitModeContinue {
@@ -431,7 +350,6 @@ func (m *Manager) onQuotaTurnSucceeded(ctx context.Context, turnState *promptTur
 	wait := turnState.quotaWait
 	now := m.now().UTC()
 	waited := max(now.Sub(wait.WaitStartedAt), time.Duration(0))
-	m.resumeQuotaWaitLifetimes(ctx, target, waited)
 	summary := fmt.Sprintf("Waited %s for quota, then continued", formatQuotaWaitDuration(waited))
 	m.emitTranscriptMarker(
 		ctx, target, turnState.turnID, transcript.MarkerProviderQuotaWait,
