@@ -877,6 +877,16 @@ describe("sessionBulkMove", () => {
     expect(sessionBulkMove(catalog, selected, ["outer-main", "inner-main"]).sessions).toEqual([]);
   });
 
+  // CodeRabbit round 4: an earlier label section can hold an agent as a context ancestor; that
+  // copy must not shadow the agent's listed row in an Always-on move.
+  it("Should move an agent once from the Always-on shelf when a context copy precedes its row", () => {
+    const catalog = [{ ...session("agent"), listContext: true as const }, session("agent")];
+
+    const move = sessionBulkMove(catalog, new Set(["agent"]), ["agent"], "en", "always_on");
+    expect(move.sessions.map(entry => entry.id)).toEqual(["agent"]);
+    expect(move.sessions[0]?.listContext).toBeUndefined();
+  });
+
   it("Should write only sessions outside the target container", () => {
     const sessions = [session("f1", "fa"), session("r1"), session("f2", "fb")];
 
