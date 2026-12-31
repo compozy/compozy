@@ -97,9 +97,10 @@ export function useSessionListComputers(view: SessionListViewModel) {
     view.shelf,
     scopedRemoteSource ? [scopedRemoteSource] : multiComputerVisible ? computerSources.sources : []
   );
+  const omittedSources = new Set(alwaysOnOmitted);
   const shownSources =
-    alwaysOnOmitted.length > 0
-      ? computerSources.sources.filter(source => !alwaysOnOmitted.includes(source))
+    omittedSources.size > 0
+      ? computerSources.sources.filter(source => !omittedSources.has(source))
       : computerSources.sources;
 
   const multiComputerPinned = useMultiComputerPinned({
