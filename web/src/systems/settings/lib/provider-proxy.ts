@@ -118,16 +118,8 @@ export function providerProxyDraft(status: ProviderProxyStatus): ProviderProxyDr
   };
 }
 
-/**
- * The dialog shows the cleartext warning for each private http address, above its save button. The
- * daemon sends no key to such an address without this confirmation.
- */
-type ProviderProxyConnectBody = ProviderProxyConnectRequest & {
-  acknowledge_private_http?: boolean;
-};
-
 export type ProviderProxyChange =
-  | { kind: "connect"; body: ProviderProxyConnectBody }
+  | { kind: "connect"; body: ProviderProxyConnectRequest }
   | { kind: "update"; body: ProviderProxyPatch };
 
 /**
@@ -143,6 +135,8 @@ export function providerProxyChange(
   const address = normalizeProviderProxyAddress(draft.address);
   const clientKey = draft.clientKey.trim();
   const managementKey = draft.managementKey.trim();
+  // The dialog shows the cleartext warning for this kind of address, above its save button. The
+  // daemon sends no key to such an address without this confirmation.
   const acknowledged = kind === "private" ? { acknowledge_private_http: true } : {};
   const keys = {
     ...(clientKey ? { client_key: clientKey } : {}),
