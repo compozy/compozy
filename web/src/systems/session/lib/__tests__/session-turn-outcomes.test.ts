@@ -39,6 +39,7 @@ describe("turn outcomes", () => {
     expect(deriveTurnOutcomes([message, laterMarker]).get("turn-a")).toEqual({
       turnId: "turn-a",
       kind: "interrupted",
+      stopCause: "user",
       verified: true,
       endedAtMs: Date.parse("2026-10-17T12:00:00Z"),
     });
@@ -114,6 +115,7 @@ describe("turn outcomes", () => {
     expect(outcomes.get("turn-a")).toEqual({
       turnId: "turn-a",
       kind: "interrupted",
+      stopCause: "user",
       endedAtMs: Date.parse("2026-09-06T10:25:59.057Z"),
       verified: true,
     });
@@ -148,7 +150,7 @@ describe("turn outcomes", () => {
     expect(outcomes.get("pending")).toEqual({
       turnId: "pending",
       kind: "stopped",
-      sessionStop: "user",
+      stopCause: "user",
       endedAtMs: Date.parse("2026-09-06T10:01:00Z"),
       verified: false,
     });

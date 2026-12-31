@@ -250,6 +250,33 @@ describe("thread status derivation", () => {
     ).toBeNull();
   });
 
+  // Invariant: a turn that CompozyOS stopped to wait for quota is not the
+  // operator's stop, and its cause reads in the language of the operator.
+  it("Should read a quota wait receipt as a stop of CompozyOS in each language", () => {
+    const receipt = event({
+      type: "session.turn_quiesced",
+      turn_id: "a1",
+      raw: {
+        scope: "turn",
+        turn_id: "a1",
+        verified: true,
+        escalated: false,
+        phase: "cooperative",
+        stop_cause: "quota_wait",
+      },
+    });
+    const messages = [assistant([text, receipt])];
+
+    expect(lastSettledTurn(messages, {}, "en")).toMatchObject({
+      cause: "stopped",
+      stop: { kind: "other", detail: "quota wait" },
+    });
+    expect(lastSettledTurn(messages, {}, "pt-BR")).toMatchObject({
+      cause: "stopped",
+      stop: { kind: "other", detail: "espera por cota" },
+    });
+  });
+
   it("Should span every trailing message the daemon projected for the last turn", () => {
     // The daemon splits one turn into segments: the calls in one message, the
     // receipt in a later single-event message. The duration and the cause read
