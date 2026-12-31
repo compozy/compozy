@@ -2139,6 +2139,14 @@ func TestProviderProxyQuotaWaitSubagentRestartAndWorkerTTL(t *testing.T) {
 
 			// Daemon 1: delegate subagent that enters quota wait, then restart daemon.
 			d1 := bootQuotaWaitDaemon(t, ctx, home, &cfg, clock)
+			d1Stopped := false
+			t.Cleanup(func() {
+				if !d1Stopped {
+					if err := d1.Shutdown(testutil.Context(t)); err != nil {
+						t.Error(err)
+					}
+				}
+			})
 			connectQuotaProxy(t, ctx, d1, upstream)
 			workspace := resolveDaemonWorkspace(t, d1.workspaceResolver, filepath.Join(t.TempDir(), "workspace"))
 			m1 := d1.sessions.(*session.Manager)
@@ -2149,13 +2157,18 @@ func TestProviderProxyQuotaWaitSubagentRestartAndWorkerTTL(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			hitsBeforeParent := upstream.Hits("/v1/messages")
 			upstream.Set("/v1/messages", proxytest.Response{Status: 200, Body: `{"ok":true}`})
 			parentCh, err := m1.Prompt(ctx, parent.ID, "parent-hold restart")
 			if err != nil {
 				t.Fatal(err)
 			}
+			// Wait for the parent turn's proxy verification request to hit upstream with 200 before flipping
+			// /v1/messages to 429; Prompt returns before acpmock-driver executes verifyProviderRoute, so
+			// flipping earlier turns the parent turn itself into a 429 refusal.
 			waitForConditionWithin(t, "parent turn active for restart delegation", 5*time.Second, func() bool {
-				return parent.IsPrompting() && parent.CurrentTurnID() != ""
+				return parent.IsPrompting() && parent.CurrentTurnID() != "" &&
+					upstream.Hits("/v1/messages") > hitsBeforeParent
 			})
 			upstream.Set("/v1/messages", proxytest.Response{Status: 429, Body: `{"error":"rate_limit"}`})
 			caller := session.SubagentCaller{
@@ -2171,10 +2184,43 @@ func TestProviderProxyQuotaWaitSubagentRestartAndWorkerTTL(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			waitForConditionWithin(t, "subagent enters waiting_for_quota before restart", 10*time.Second, func() bool {
-				st, stErr := d1.SubagentService().Status(ctx, caller, sub.ID)
-				return stErr == nil && st.WaitingForQuota
-			})
+			if store.IsSubagentStatusTerminal(sub.Status) {
+				t.Fatalf("Delegate() returned terminal subagent before quota wait: %+v", sub)
+			}
+			var (
+				lastSubStatus session.Subagent
+				lastSubErr    error
+			)
+			waitDeadline := time.NewTimer(testutil.Scaled(t, 10*time.Second))
+			waitTicker := time.NewTicker(10 * time.Millisecond)
+			for {
+				lastSubStatus, lastSubErr = d1.SubagentService().Status(ctx, caller, sub.ID)
+				if lastSubErr == nil && lastSubStatus.WaitingForQuota {
+					break
+				}
+				select {
+				case <-waitDeadline.C:
+					waitDeadline.Stop()
+					waitTicker.Stop()
+					gotRow, gotErr := d1.SubagentService().Get(ctx, workspace.ID, sub.ID)
+					childWaits := 0
+					if gotRow.ChildSessionID != nil {
+						childWaits = len(pendingQuotaWaitsForDaemon(t, ctx, d1, *gotRow.ChildSessionID))
+					} else if sub.ChildSessionID != nil {
+						childWaits = len(pendingQuotaWaitsForDaemon(t, ctx, d1, *sub.ChildSessionID))
+					}
+					t.Fatalf(
+						"timed out waiting for subagent enters waiting_for_quota before restart: "+
+							"last_status=%+v last_err=%v get=(%+v, %v) parent_prompting=%t parent_turn=%q hits=%d child_waits=%d",
+						lastSubStatus, lastSubErr, gotRow, gotErr,
+						parent.IsPrompting(), parent.CurrentTurnID(),
+						upstream.Hits("/v1/messages"), childWaits,
+					)
+				case <-waitTicker.C:
+				}
+			}
+			waitDeadline.Stop()
+			waitTicker.Stop()
 			if _, err := m1.SendPrompt(ctx, parent.ID, session.SendPromptOpts{
 				Message: "finish parent turn",
 				Mode:    session.BusyInputModeSteer,
@@ -2184,6 +2230,7 @@ func TestProviderProxyQuotaWaitSubagentRestartAndWorkerTTL(t *testing.T) {
 			}
 			drainPromptEvents(parentCh)
 
+			d1Stopped = true
 			shutdownQuotaWaitDaemonForRestart(t, ctx, d1, "d1")
 
 			// Daemon 2: subagent stays open while pool is still waiting, then completes once on reopen.
