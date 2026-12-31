@@ -873,12 +873,27 @@ describe("accounts of the provider proxy (UT-025)", () => {
     expect(viewModelOf([{ ...claudeOkTarget(NOW), error }]).proxy).toBeNull();
   });
 
-  it("Should keep the numbers of a check without a warning or a failed reading", () => {
-    const checking = buildProviderUsageViewModel(checkingUsageEnvelope(NOW));
+  it("Should keep the numbers during a check, and warn only about what the operator can repair", () => {
+    const envelope = checkingUsageEnvelope(NOW);
+    const checking = buildProviderUsageViewModel(envelope);
     expect(
       checking.rows.map(row => [row.id, row.tightest?.remaining, row.account?.failed])
     ).toEqual(offline.rows.map(row => [row.id, row.tightest?.remaining, row.account?.failed]));
-    expect(countProviderUsageAttention(checking.rows)).toBe(0);
+    // The check itself is no failed reading of an account. A lost sign-in stays a step to do.
+    const warned = (viewModel: typeof mixed) =>
+      viewModel.rows.flatMap(({ id }) => (words(viewModel, id)?.warn ? [id] : []));
+    expect(warned(mixed)).toEqual(["acc_ines", "acc_omar"]);
+    expect(warned(checking)).toEqual(["acc_omar"]);
+    expect(countProviderUsageAttention(checking.rows)).toBe(1);
+    // The check says nothing about a direct sign-in, so its own failure still counts.
+    const directFailed = buildProviderUsageViewModel({
+      ...envelope,
+      targets: envelope.targets.map(target =>
+        target.provider_id === "claude-work" ? { ...target, status: "error" as const } : target
+      ),
+    });
+    expect(warned(directFailed)).toEqual(["acc_omar", "claude-work"]);
+    expect(countProviderUsageAttention(directFailed.rows)).toBe(2);
     expect(selectTrayCount(checking.proxy)).toEqual({ available: 3, total: 6 });
     expect(warnsInTray(checking, null)).toBe(false);
   });
