@@ -225,7 +225,7 @@
     "transcript_quota_off_soon": "An account returned. Send a message to continue.",
     "transcript_quota_off_message": "Your waiting message runs before it.",
     "transcript_quota_continuing": "Quota returned. This session continues now.",
-    "transcript_quota_ended": "{provider} refused each attempt to continue. Send a message to try again.",
-    "transcript_quota_ended_message": "{provider} refused each attempt to continue. Your message did not run. Send a new message to try again. The first one runs before it.",
+    "transcript_quota_ended": "{provider} did not continue after several attempts. Send a message to try again.",
+    "transcript_quota_ended_message": "{provider} did not continue after several attempts. Your message did not run. Send a new message to try again. The first one runs before it.",
     "transcript_quota_dont_continue": "Don't continue"
 }

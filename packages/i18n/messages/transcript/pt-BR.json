@@ -225,7 +225,7 @@
     "transcript_quota_off_soon": "Uma conta voltou. Envie uma mensagem para continuar.",
     "transcript_quota_off_message": "Sua mensagem em espera será executada antes dela.",
     "transcript_quota_continuing": "A cota voltou. Esta sessão continua agora.",
-    "transcript_quota_ended": "{provider} recusou todas as tentativas de continuar. Envie uma mensagem para tentar de novo.",
-    "transcript_quota_ended_message": "{provider} recusou todas as tentativas de continuar. Sua mensagem não foi executada. Envie uma nova mensagem para tentar de novo. A primeira será executada antes dela.",
+    "transcript_quota_ended": "{provider} não continuou após várias tentativas. Envie uma mensagem para tentar de novo.",
+    "transcript_quota_ended_message": "{provider} não continuou após várias tentativas. Sua mensagem não foi executada. Envie uma nova mensagem para tentar de novo. A primeira será executada antes dela.",
     "transcript_quota_dont_continue": "Não continuar"
 }

@@ -115,7 +115,7 @@ describe("SessionQuotaWaitNotice (UT-030)", () => {
       "attempts that ended",
       quotaWait({ state: "attempts_ended" }),
       "Automatic resume stopped",
-      "Codex refused each attempt to continue. Send a message to try again.",
+      "Codex did not continue after several attempts. Send a message to try again.",
       [CONTINUE, CANCEL],
     ],
   ])("Should say what happens next with %s", (_state, wait, heading, words, actions) => {
@@ -143,9 +143,9 @@ describe("SessionQuotaWaitNotice (UT-030)", () => {
     expect(text()).toHaveTextContent(/^No account has quota\. This session continues/);
     const ended = quotaWait({ state: "attempts_ended" });
     rerender(notice(ended, { accounts }));
-    expect(text()).toHaveTextContent(/^The provider refused each attempt to continue\./);
+    expect(text()).toHaveTextContent(/^The provider did not continue after several attempts\./);
     rerender(notice(ended, { accounts }, "pt-BR"));
-    expect(text()).toHaveTextContent(/^O provedor recusou todas as tentativas de continuar\./);
+    expect(text()).toHaveTextContent(/^O provedor não continuou após várias tentativas\./);
   });
 
   it("Should count down without an announcement and stop at the return time", () => {

@@ -46,7 +46,7 @@ const PROXY_COPY = {
       "resume-off": /Send a message then to continue\.$/,
       "resume-off-message-waits": /Your waiting message runs before it\.$/,
       continuing: "Quota returned. This session continues now.",
-      "attempts-ended": /^Codex refused each attempt to continue\./,
+      "attempts-ended": /^Codex did not continue after several attempts\./,
     },
   },
   "pt-BR": {
@@ -75,7 +75,7 @@ const PROXY_COPY = {
       "resume-off": /Envie uma mensagem depois disso para continuar\.$/,
       "resume-off-message-waits": /Sua mensagem em espera será executada antes dela\.$/,
       continuing: "A cota voltou. Esta sessão continua agora.",
-      "attempts-ended": /^Codex recusou todas as tentativas de continuar\./,
+      "attempts-ended": /^Codex não continuou após várias tentativas\./,
     },
   },
 } as const;
