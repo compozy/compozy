@@ -207,14 +207,17 @@ func (m *Manager) queryExtensionTurnFromRecorder(
 	if err != nil {
 		return nil, err
 	}
-	return resolveExtensionTurnTerminal(
-		ctx,
-		sessionID,
-		turnID,
-		func(q store.EventQuery) ([]store.SessionEvent, error) {
-			return recorder.Query(ctx, q)
-		},
-	)
+	query := func(q store.EventQuery) ([]store.SessionEvent, error) {
+		return recorder.Query(ctx, q)
+	}
+	turn, err := resolveExtensionTurnTerminal(ctx, sessionID, turnID, query)
+	if err != nil {
+		return nil, err
+	}
+	if err := m.applyExtensionAttemptLimit(ctx, sessionID, turn, query); err != nil {
+		return nil, err
+	}
+	return turn, nil
 }
 
 func resolveExtensionTurnTerminal(

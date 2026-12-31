@@ -36,6 +36,7 @@ const (
 	quotaEvidenceModeKey    = "mode"
 	quotaEvidenceStatusKey  = "status"
 	quotaEvidenceAttemptKey = "attempt"
+	quotaEvidenceReasonKey  = "reason"
 )
 
 func snapshotQuotaTurnInput(req promptRequest, message string) *quotaTurnInputSnapshot {

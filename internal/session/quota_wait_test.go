@@ -5033,6 +5033,43 @@ func TestSubagentQuotaWaitBehavior(t *testing.T) {
 		})
 	}
 
+	t.Run("Should fail a child at the attempt limit when a daemon start recovers its delegate", func(t *testing.T) {
+		t.Parallel()
+		s, db, rt := newSubagentTestService(t)
+		row := requireSubagent(t, s, subagentTestRequest())
+		childID := *row.ChildSessionID
+		rt.mu.Lock()
+		snap := rt.snapshots[childID]
+		info := *snap.Info
+		info.State, info.StopReason = StateStopped, store.StopShutdown
+		snap.Info, snap.Active = &info, false
+		rt.snapshots[childID] = snap
+		rt.results[childID] = "partial findings"
+		rt.turnErrors = map[string]string{childID: quotaAttemptLimitError}
+		rt.attemptLimits = map[string]bool{childID: true}
+		rt.mu.Unlock()
+
+		stored, err := db.GetSubagent(t.Context(), "ws", row.ID)
+		if err != nil {
+			t.Fatalf("GetSubagent() error = %v", err)
+		}
+		if err := s.recoverChild(t.Context(), &stored); err != nil {
+			t.Fatalf("recoverChild() error = %v", err)
+		}
+		settled, err := s.Get(t.Context(), "ws", row.ID)
+		if err != nil || settled.Status != store.SubagentStatusFailed ||
+			settled.Error == nil || *settled.Error != quotaAttemptLimitError ||
+			settled.Result == nil || *settled.Result != "partial findings" {
+			t.Fatalf("recovered subagent = (%+v, %v), want failed with the partial text", settled, err)
+		}
+		rt.mu.Lock()
+		resumed := rt.snapshots[childID].Active
+		rt.mu.Unlock()
+		if resumed {
+			t.Fatal("recovery resumed a child whose automatic resume stopped at the attempt limit")
+		}
+	})
+
 	t.Run("Should recover a stopped child only after its quota wait is readable [A-08]", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
@@ -6136,6 +6173,15 @@ func TestQuotaWaitDispatchErrorHandling(t *testing.T) {
 				t.Fatalf("unexpected markers on continue dispatch errors: failure=%d dropped=%d",
 					countQuotaStoredMarkers(contStored, transcript.MarkerProviderFailure),
 					countQuotaStoredMarkers(contStored, transcript.MarkerPromptDropped))
+			}
+			// The last attempt did not start, so the readers of the turn before it follow its wait row.
+			for turnID, want := range map[string]bool{"turn-cont-4": true, "turn-cont-1": false} {
+				limited, limitErr := h.manager.quotaAttemptLimitEnded(
+					ctx, sCont.ID, turnID, h.manager.turnEvents(ctx, sCont.ID),
+				)
+				if limitErr != nil || limited != want {
+					t.Fatalf("quotaAttemptLimitEnded(%q) = (%t, %v), want %t", turnID, limited, limitErr, want)
+				}
 			}
 
 			// C. Ordinary entry without quota_wait keeps its exact present MarkFailed + prompt_dropped behavior.

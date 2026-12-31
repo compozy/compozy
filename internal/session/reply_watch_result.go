@@ -69,7 +69,11 @@ func (m *Manager) replyTurnResult(ctx context.Context, sessionID, turnID string,
 	if result.Outcome == store.ReplyOutcomeFailed && ledger.decodeErr == nil {
 		result.ProviderRefused = providerRefusedBeforeWork(events)
 	}
-	return assembleReplyTurn(events, result)
+	result, err = assembleReplyTurn(events, result)
+	if err != nil {
+		return result, err
+	}
+	return m.applyReplyAttemptLimit(ctx, sessionID, turnID, result)
 }
 
 func assembleReplyTurn(events []store.SessionEvent, result TurnResult) (TurnResult, error) {
