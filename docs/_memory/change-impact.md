@@ -5,9 +5,13 @@
   Agents get a loopback address and a temporary token of a local bridge. The client key does not enter an agent process.
   The bridge asks for uncompressed answers, decodes gzip and refuses each other `Content-Encoding` with 502.
   A session whose pool is at its limit waits and continues by itself, oldest first. It stops the attempts after five refusals without progress.
-  An attempt that fails before the turn starts counts as a refusal. After a daemon start, five failed reopens stop the timer, and the wait stays.
+  An attempt that fails before the turn starts counts as a refusal, and so does a silent turn that CompozyOS stops. Five failed reopens stop the timer, and the wait stays.
+  An agent that exits again after a reopen counts as a failed reopen. An operator message, or a change of the pool state, the route or the client key, starts the attempts again.
   The wait survives each end of the daemon: a restart, a stop, an app quit, a reboot and a crash. An operator stop, archive or delete of the session ends it, and so does the stop of its parent.
-  A crash of the agent process also ends it. After a crash of the daemon during the start of a waiting message, the message returns to its wait when the turn provably did not start.
+  An agent process that exits by itself keeps the wait. A stop, archive or delete adds no `not_sent` marker.
+  A refused batch keeps its first message in the wait row and returns each follower to the queue. A reply watch and a subagent result follow the message to the turn that answers it.
+  The saved route ID uses the server address and the provider, so a new client key keeps the waits. Without an Antigravity model, a connection saves `direct` for `agy`, and an explicit request is refused.
+  After a crash of the daemon during the start of a waiting message, the message returns to its wait when the turn provably did not start.
   In each other case it is marked `not_sent`, and the turn can have run.
   `session.restart.auto_continue = false` ends a continuation at the next daemon start and keeps a message that did not run.
   Loops, Goals, automations and direct sign-ins keep their own retry rules.

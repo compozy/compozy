@@ -51,7 +51,10 @@ Look at the right side of the menu bar, between **All desktops** and the notific
 A warning mark appears when the limit on show has 10% or less left. With a proxy, it appears when the
 proxy does not answer or when a provider has no available account.
 
-Hover the item to see the lowest limit of each provider, or the available accounts with a proxy.
+Hover the item to see the lowest limit of each provider and when it resets, for example `Resets in 2h 10m`. With
+a proxy, the card shows the available accounts, and the reset time of the account that you pinned. If the last
+reading failed, the number is old. The card then shows `Last reading failed` and the time of the reading, for
+example `Read at 14:02`. A screen reader gets the same information from the item.
 
 The item appears when the active profile has at least one provider to show. It is absent when provider
 usage is turned off.
@@ -93,6 +96,9 @@ With a provider proxy, each provider shows the accounts of its pool. An account 
 it returns, for example `Back in 2h 10m`. Open its row and click **Test now** to test the account before
 the next automatic test. When no account is available, the provider shows
 `None available · first returns in 41m`.
+
+OpenAI can refuse a Codex account, or one of its models, before a limit reaches its end. For an account of the
+proxy, the refused limit then shows `0%` left with no reset time.
 
 ## Step 3: See when limits reset
 

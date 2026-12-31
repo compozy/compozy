@@ -107,6 +107,7 @@ Not walked. The behavior above stays the same for a provider on its direct sign-
 3. Repeat step 2 with `provider_proxy.resume_sessions = false`. The limit is visible, and the session does not continue by itself.
 4. Repeat step 2 on a Goal, a Loop and an automation with a retry policy. Each one keeps its own retry rule.
 5. Repeat step 2 on a delegated subagent. `compozy__subagent_status` returns `waiting_for_quota: true`, and the parent gets no failure wake.
+   Return an account. The parent gets the answer of the turn that runs after the wait.
 
 In the web, step 2 shows the notice **Waiting for quota** in place of the error, with **Continue with another agent…** and **Don't continue**.
 Step 3 shows **Automatic resume is off**, with **Continue with another agent…** only.

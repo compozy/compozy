@@ -37,6 +37,9 @@ keys and fictional account names.
    `provider_proxy_address_not_allowed`, and nothing is saved.
 4. Refuse the management key one time. The state is `management_key_refused`. Wait two poll intervals. The
    server gets no other request with that key. A new session still starts through the proxy.
+   Then connect to a server that lists no Antigravity model. The route of Google Antigravity is `direct`. Click **Use the proxy** in
+   its row. The result is `provider_proxy_no_account`, and nothing is saved. Add a model on the server and click again. The route is
+   `automatic`. Remove the model. A new Antigravity session fails with the same code and does not use the direct sign-in.
 5. Stop the server. A new session of a routed provider fails with `provider_proxy_unreachable`, and it does
    not use the direct sign-in. Usage shows **The proxy does not answer** and the last numbers.
 6. Put `[provider_proxy]` in a workspace file and then in a profile file. Both are refused. As an agent, use
@@ -51,7 +54,15 @@ keys and fictional account names.
    list, the board card and a subagent row show `Waiting for quota · 41m`. After the wait, the transcript shows
    `Waited 41m for quota, then continued`. In the phone app, the list row shows the waiting icon. The
    session menu and the session details show **Waiting for quota**. The details also show **Waiting on** with **Provider quota**.
+   Repeat, and prevent the start of one session when its turn comes. After one minute, it goes behind the others.
+   Repeat, and connect again with a new client key during the wait. The sessions keep their wait and continue.
 9. Repeat step 8 after an agent wrote a file. The continuation does not write it again.
+   Repeat step 8 with a server that does not answer the turn. After two minutes without progress, CompozyOS stops the turn, and the session
+   waits. `quota_wait.attempt` increases by one, also when the next turn is silent. Cancel the turn during the automatic stop. The wait
+   ends. Repeat with a steer. The wait stays.
+   Queue three messages from another agent and refuse their turn. The first message waits, and the other two return to the queue. Return an
+   account. Each message runs one time, in order. The sender used `notify_on_complete`. It gets no result during the wait, and then it gets the
+   answer of the later turn.
 10. During a wait, restart the daemon. The wait stays, and the session continues when an account returns. Repeat with
     `compozy daemon stop` and a later `compozy daemon start`, with an app quit, and with a killed daemon process. The result
     is the same each time, and each message runs one time. Stop a session during its wait, then restart the daemon and
@@ -67,8 +78,12 @@ keys and fictional account names.
     with the cause, and `quota_wait.attempt` increases by one. Restart the daemon and make the session fail to open five
     times. The notice reads **Automatic resume stopped**, and the message stays. Change the state of the pool. The session
     tries again. Repeat, but send a message in place of the pool change.
-    Kill the agent process during a wait while the daemon runs. The wait ends, and a message that did not run shows
-    **Not sent**. Kill the daemon after it takes a waiting message and before the turn starts. After the next start, the message
+    Kill the agent process during a wait while the daemon runs. The session still reads **Waiting for quota**. Return an account. The
+    session opens again, and the message runs one time. Repeat with an agent that exits after each reopen and before its turn. After five
+    attempts, the notice reads **Automatic resume stopped**, and the message stays. Send a message. The attempts start again. Repeat with a
+    new client key in place of the message. Stop, archive and delete a session after its agent exits. The wait ends with no **Not sent** mark.
+    Make the workspace of a waiting session unreadable and restart the daemon. The session stays in **Waiting for quota**. Correct the
+    workspace. The session is in the order again after at most 30 seconds. Kill the daemon after it takes a waiting message and before the turn starts. After the next start, the message
     waits again and keeps its place and its attempt count. It then runs one time. Repeat, but kill the daemon after the turn
     starts and before its first output. The message shows **Not sent**, and it does not run by itself.
 12. Click **Don't continue** during a wait. The notice goes away, and a message that did not run shows **Not sent**. Repeat

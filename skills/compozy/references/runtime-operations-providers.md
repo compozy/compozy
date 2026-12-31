@@ -216,7 +216,9 @@ Rules for diagnosis:
   after five wrong keys. Do not run `check` in a loop. The operator corrects the key first.
 - `provider_proxy_management_key_missing`: an account test needs the management key, and none is saved. Sessions
   still use the proxy. The operator adds the key.
-- `provider_proxy_no_account`: the operator signs in again in CLIProxyAPI. CompozyOS cannot do it.
+- `provider_proxy_no_account`: the operator signs in again in CLIProxyAPI. CompozyOS cannot do it. For `agy`, it also
+  means that the server lists no Antigravity model. A connection then saves `direct`, and a request for `automatic` is
+  refused. If the models disappear later, new `agy` sessions fail and do not use the direct sign-in.
 - `provider_proxy_agent_unsupported`: run `compozy provider adapter update <provider>`.
 - A route change applies to the next turn. The current turn finishes on its route. The session payload
   reports `runtime.provider_route` as `proxy` or `direct`.
