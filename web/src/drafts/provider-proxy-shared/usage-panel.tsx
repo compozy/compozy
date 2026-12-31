@@ -298,6 +298,42 @@ function PanelFoot({
   );
 }
 
+/** The accounts or the reset windows; both side by side in a window with the room. */
+function PanelColumns({ model, wide }: { model: UsageAccountsModel; wide: boolean }) {
+  // One pane says that the search has no result, also when the window becomes wide.
+  const noMatch = model.shown.length === 0;
+  const accounts = noMatch || model.view === "accounts";
+  return (
+    <div
+      className={cn(
+        "flex min-h-0 flex-1 border-t border-line",
+        wide && "@4xl/usage:divide-x @4xl/usage:divide-line"
+      )}
+    >
+      <div
+        className={cn(
+          "flex min-h-0 min-w-0 flex-1 flex-col",
+          !accounts && "hidden",
+          wide && "@4xl/usage:flex"
+        )}
+      >
+        <AccountList model={model} />
+      </div>
+      {noMatch ? null : (
+        <div
+          className={cn(
+            "min-h-0 min-w-0 flex-1 flex-col pt-2",
+            accounts ? "hidden" : "flex",
+            wide && "@4xl/usage:flex"
+          )}
+        >
+          <ResetWindows model={model} />
+        </div>
+      )}
+    </div>
+  );
+}
+
 function PanelBody({ model, wide }: { model: UsageAccountsModel; wide: boolean }) {
   if (model.empty) return <UsageEmpty reason={model.empty} />;
   if (model.proxy === "loading") return <LoadingRows wide={wide} />;
@@ -311,9 +347,6 @@ function PanelBody({ model, wide }: { model: UsageAccountsModel; wide: boolean }
       </div>
     );
   }
-  // One pane says that the search has no result, also when the window becomes wide.
-  const noMatch = model.shown.length === 0;
-  const accounts = noMatch || model.view === "accounts";
   return (
     <>
       <ProviderTabs model={model} />
@@ -325,33 +358,7 @@ function PanelBody({ model, wide }: { model: UsageAccountsModel; wide: boolean }
         )
       ) : null}
       <ControlLine both={wide} model={model} />
-      <div
-        className={cn(
-          "flex min-h-0 flex-1 border-t border-line",
-          wide && "@4xl/usage:divide-x @4xl/usage:divide-line"
-        )}
-      >
-        <div
-          className={cn(
-            "flex min-h-0 min-w-0 flex-1 flex-col",
-            !accounts && "hidden",
-            wide && "@4xl/usage:flex"
-          )}
-        >
-          <AccountList model={model} />
-        </div>
-        {noMatch ? null : (
-          <div
-            className={cn(
-              "min-h-0 min-w-0 flex-1 flex-col pt-2",
-              accounts ? "hidden" : "flex",
-              wide && "@4xl/usage:flex"
-            )}
-          >
-            <ResetWindows model={model} />
-          </div>
-        )}
-      </div>
+      <PanelColumns model={model} wide={wide} />
     </>
   );
 }

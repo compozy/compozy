@@ -101,13 +101,11 @@ export function useProviderProxy(
     onSettled: reread,
   });
   const testAccount = async (accountId: string) => {
-    try {
-      await recheckProviderProxyAccount(accountId);
-    } finally {
+    await recheckProviderProxyAccount(accountId).finally(() => {
       // A refused test can also change what the daemon knows about the account or the server.
       reread();
       void queryClient.invalidateQueries({ queryKey: providerUsageKeys.envelope(profile) });
-    }
+    });
   };
   return {
     connection: {

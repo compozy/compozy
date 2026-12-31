@@ -30,7 +30,7 @@ export function ProviderUsageAccountTest({
   name,
   test,
 }: {
-  account: ProviderUsagePoolAccount;
+  account: Pick<ProviderUsagePoolAccount, "id" | "state">;
   /** The row's name on screen, so hidden names stay hidden here too. */
   name: string;
   test: ProviderAccountTest;
