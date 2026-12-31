@@ -7,12 +7,13 @@
   A session whose pool is at its limit waits and continues by itself, oldest first. It stops the attempts after five refusals without progress.
   An attempt that fails before the turn starts counts as a refusal, and so does a silent turn that CompozyOS stops. Five failed reopens stop the timer, and the wait stays.
   An agent that exits again after a reopen counts as a failed reopen. An operator message, or a change of the pool state, the route or the client key, starts the attempts again.
-  The wait survives each end of the daemon: a restart, a stop, an app quit, a reboot and a crash. An operator stop, archive or delete of the session ends it, and so does the stop of its parent or a stop by its owner.
+  The wait survives each end of the daemon: a restart, a stop, a reboot and a crash. An operator stop, archive or delete of the session ends it, and so does the stop of its parent or a stop by its owner.
   An agent process that exits by itself and a fatal prompt failure keep the wait. After **Don't continue**, the next queued message of a live session runs.
   A silent turn continues when its pool stops waiting before the stop. A stop, archive or delete adds no `not_sent` marker.
   A refused batch keeps its first message in the wait row and returns each follower to the queue. A reply watch and a subagent result follow the message to the turn that answers it.
   After **Don't continue** on a child, its parent gets `failed` for a refused turn, or `canceled` with the partial text for a silent turn. A child that a daemon restart stopped, and that did not
   open again, gives `interrupted`. A queued message keeps the subagent open.
+  `compozy daemon stop` cancels each open delegate, as before. A child that waits continues after the next start, but its parent does not get the answer. A daemon restart, also for an update, keeps the delegate open.
   The saved route ID uses the server address and the provider, so a new client key keeps the waits. Without an Antigravity model, a connection saves `direct` for `agy`, and an explicit request is refused.
   After a crash of the daemon during the start of a waiting message, the message returns to its wait when the turn provably did not start.
   In each other case it is marked `not_sent`, and the turn can have run.
