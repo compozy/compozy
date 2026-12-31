@@ -1206,12 +1206,13 @@ func TestSilentQuotaTurnCheck(t *testing.T) {
 			}
 			t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
 
-			var cancelObservedWaitRow bool
-			var cancelCalls int
+			// The turn stop calls the driver in its own goroutine.
+			waitRowAtCancel := make(chan bool, 4)
+			var cancelCalls atomic.Int32
 			h.driver.cancelHook = func(_ *fakeProcess) error {
-				cancelCalls++
+				cancelCalls.Add(1)
 				waits, qErr := h.manager.inputQueue.PendingQuotaWaits(testutil.Context(t), sess.ID)
-				cancelObservedWaitRow = qErr == nil && len(waits) == 1
+				waitRowAtCancel <- qErr == nil && len(waits) == 1
 				return nil
 			}
 
@@ -1223,8 +1224,8 @@ func TestSilentQuotaTurnCheck(t *testing.T) {
 
 			// Guard 1: pool is unknown -> must NOT trigger.
 			h.manager.checkSilentQuotaTurn(testutil.Context(t), sess, nil, now)
-			if cancelCalls != 0 {
-				t.Fatalf("unknown pool triggered silent cancel (%d calls)", cancelCalls)
+			if cancelCalls.Load() != 0 {
+				t.Fatalf("unknown pool triggered silent cancel (%d calls)", cancelCalls.Load())
 			}
 
 			// Guard 2: mismatched route identity (r1 vs r2) -> must NOT trigger.
@@ -1232,8 +1233,8 @@ func TestSilentQuotaTurnCheck(t *testing.T) {
 				Status: ProviderPoolWaiting, RouteID: "r2", ResumeSessions: true,
 			})
 			h.manager.checkSilentQuotaTurn(testutil.Context(t), sess, nil, now)
-			if cancelCalls != 0 {
-				t.Fatalf("mismatched route triggered silent cancel (%d calls)", cancelCalls)
+			if cancelCalls.Load() != 0 {
+				t.Fatalf("mismatched route triggered silent cancel (%d calls)", cancelCalls.Load())
 			}
 
 			// Switch pool to waiting matching r1; open tool call -> must NOT trigger.
@@ -1244,8 +1245,8 @@ func TestSilentQuotaTurnCheck(t *testing.T) {
 			sess.openToolCalls = map[string]bool{"tc-1": true}
 			sess.mu.Unlock()
 			h.manager.checkSilentQuotaTurn(testutil.Context(t), sess, nil, now)
-			if cancelCalls != 0 {
-				t.Fatalf("open tool call triggered silent cancel (%d calls)", cancelCalls)
+			if cancelCalls.Load() != 0 {
+				t.Fatalf("open tool call triggered silent cancel (%d calls)", cancelCalls.Load())
 			}
 
 			// Guard 3: open permission -> must NOT trigger.
@@ -1254,8 +1255,8 @@ func TestSilentQuotaTurnCheck(t *testing.T) {
 			sess.PendingPermissionCount = 1
 			sess.mu.Unlock()
 			h.manager.checkSilentQuotaTurn(testutil.Context(t), sess, nil, now)
-			if cancelCalls != 0 {
-				t.Fatalf("open permission triggered silent cancel (%d calls)", cancelCalls)
+			if cancelCalls.Load() != 0 {
+				t.Fatalf("open permission triggered silent cancel (%d calls)", cancelCalls.Load())
 			}
 
 			// Guard 4: pending question / clarification -> must NOT trigger.
@@ -1264,8 +1265,8 @@ func TestSilentQuotaTurnCheck(t *testing.T) {
 			sess.PendingClarifyCount = 1
 			sess.mu.Unlock()
 			h.manager.checkSilentQuotaTurn(testutil.Context(t), sess, nil, now)
-			if cancelCalls != 0 {
-				t.Fatalf("pending clarification triggered silent cancel (%d calls)", cancelCalls)
+			if cancelCalls.Load() != 0 {
+				t.Fatalf("pending clarification triggered silent cancel (%d calls)", cancelCalls.Load())
 			}
 
 			// Guard 5: progress only 1 minute ago -> must NOT trigger.
@@ -1274,8 +1275,8 @@ func TestSilentQuotaTurnCheck(t *testing.T) {
 			sess.supervisionProgressAt = now.Add(-1 * time.Minute)
 			sess.mu.Unlock()
 			h.manager.checkSilentQuotaTurn(testutil.Context(t), sess, nil, now)
-			if cancelCalls != 0 {
-				t.Fatalf("<2m silence triggered silent cancel (%d calls)", cancelCalls)
+			if cancelCalls.Load() != 0 {
+				t.Fatalf("<2m silence triggered silent cancel (%d calls)", cancelCalls.Load())
 			}
 
 			// Guard 6: direct-profile auth mode (bound_secret / none) -> must NOT trigger.
@@ -1291,9 +1292,9 @@ func TestSilentQuotaTurnCheck(t *testing.T) {
 				bypass.AuthMode = mode
 				sess.setProviderRouting(bypass)
 				h.manager.checkSilentQuotaTurn(testutil.Context(t), sess, nil, now)
-				if cancelCalls != 0 {
+				if cancelCalls.Load() != 0 {
 					sess.setProviderRouting(origRoute)
-					t.Fatalf("auth_mode=%q triggered silent cancel (%d calls)", mode, cancelCalls)
+					t.Fatalf("auth_mode=%q triggered silent cancel (%d calls)", mode, cancelCalls.Load())
 				}
 			}
 			sess.setProviderRouting(origRoute)
@@ -1323,11 +1324,16 @@ func TestSilentQuotaTurnCheck(t *testing.T) {
 
 			// Passing case: >=2m silence + waiting pool matching r1 + no tool/permission/question -> writes row FIRST then cancels.
 			h.manager.checkSilentQuotaTurn(testutil.Context(t), sess, nil, now)
-			if cancelCalls != 1 {
-				t.Fatalf("cancelCalls = %d, want 1", cancelCalls)
+			select {
+			case stored := <-waitRowAtCancel:
+				if !stored {
+					t.Fatal("wait row was not persisted BEFORE CancelPromptWithCause ran")
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("silent turn was not canceled")
 			}
-			if !cancelObservedWaitRow {
-				t.Fatal("wait row was not persisted BEFORE CancelPromptWithCause ran")
+			if got := cancelCalls.Load(); got != 1 {
+				t.Fatalf("cancelCalls = %d, want 1", got)
 			}
 			if !h.manager.quotaWaitTrack.isSilentCancel(sess.ID, "turn-silent-1") {
 				t.Fatal("expected silent cancel flag to be recorded for turn-silent-1")
@@ -5019,6 +5025,8 @@ func TestQuotaWaitAttemptsProgressAndCompletion(t *testing.T) {
 			h.manager.quotaGate.permits[sess.ID] = &quotaGatePermit{
 				sessionID: sess.ID,
 				key:       makeQuotaGateKey("r1", "claude", ""),
+				// The replay of this turn already took the permit.
+				dispatched: true, activeTurn: true,
 			}
 			h.manager.quotaGate.mu.Unlock()
 			failure, errorText, stopPump := h.manager.handlePromptPumpChunkBatch(
