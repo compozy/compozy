@@ -21,10 +21,12 @@ const (
 	resumeUnboundAfterShutdown
 	// resumeAcceptedAndDispatch refuses a session that stopped after the caller read it.
 	resumeAcceptedAndDispatch
+	// resumeQuotaWaitReopen revalidates quota wait ownership and pool readiness after owning resume.
+	resumeQuotaWaitReopen
 )
 
 func (mode resumeMode) dispatches() bool {
-	return mode == resumeAndDispatch || mode == resumeAcceptedAndDispatch
+	return mode == resumeAndDispatch || mode == resumeAcceptedAndDispatch || mode == resumeQuotaWaitReopen
 }
 
 // ResumeWaitingSession reuses the settled prompt's durable binding without replaying that prompt.
@@ -137,6 +139,11 @@ func (m *Manager) resumeAfterSettlement(ctx context.Context, target string, mode
 	}
 	if err := m.rejectDeadSessionAttachment(ctx, target, &meta); err != nil {
 		return nil, err
+	}
+	if mode == resumeQuotaWaitReopen {
+		if err := m.verifyQuotaWaitReopenAdmitted(ctx, target); err != nil {
+			return nil, err
+		}
 	}
 	return m.resumeFromRecorder(ctx, &meta, mode)
 }

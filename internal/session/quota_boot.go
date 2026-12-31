@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -226,52 +225,6 @@ func (m *Manager) hasQuotaWaitForSourceTurn(ctx context.Context, sessionID, turn
 		return false, nil
 	}
 	return m.inputQueue.HasQuotaWaitForSourceTurn(ctx, sessionID, turnID)
-}
-
-// reopenStoppedQuotaWaitSession reopens a stopped session when the release gate grants a permit.
-// Quota wait reopens do not consume the restart attempt limit.
-func (m *Manager) reopenStoppedQuotaWaitSession(ctx context.Context, sessionID string) bool {
-	if m == nil || strings.TrimSpace(sessionID) == "" {
-		return false
-	}
-	if _, live := m.Get(sessionID); live {
-		m.clearQuotaReopenFailures(sessionID)
-		return true
-	}
-	meta, err := m.readMetaWithContext(ctx, sessionID)
-	if err != nil {
-		m.handleQuotaReopenFailure(ctx, sessionID, "read_meta", err)
-		return false
-	}
-	if State(meta.State) != StateStopped {
-		m.unregisterQuotaGateSession(sessionID)
-		return false
-	}
-	if err := m.requireSessionUnarchived(ctx, meta.WorkspaceID, sessionID); err != nil {
-		if errors.Is(err, ErrSessionArchived) {
-			m.unregisterQuotaGateSession(sessionID)
-			return false
-		}
-		m.handleQuotaReopenFailure(ctx, sessionID, "check_archived", err)
-		return false
-	}
-	hasWait, waitErr := m.hasPendingQuotaWait(ctx, sessionID)
-	if waitErr != nil {
-		m.handleQuotaReopenFailure(ctx, sessionID, "pending_wait", waitErr)
-		return false
-	}
-	if !hasWait {
-		m.unregisterQuotaGateSession(sessionID)
-		return false
-	}
-	// Pause worker TTL check during quota reopen by shifting expired TTL forward for the wait duration.
-	m.shiftShutdownWorkerTTLForQuotaWait(ctx, &meta)
-	if _, err := m.Resume(ctx, sessionID); err != nil {
-		m.handleQuotaReopenFailure(ctx, sessionID, sessionStartActionResume, err)
-		return false
-	}
-	m.clearQuotaReopenFailures(sessionID)
-	return true
 }
 
 func (m *Manager) shiftShutdownWorkerTTLForQuotaWait(ctx context.Context, meta *store.SessionMeta) {

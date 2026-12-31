@@ -36,7 +36,9 @@ type queuedInput struct {
 	browserAnnotationsJSON string
 	humanIngress           bool
 	appIngress             bool
+	ownerKind              string
 	originClass            string
+	enqueuedAt             time.Time
 	attachments            []AttachmentMeta
 	sessionGeneration      int64
 	priority               int
@@ -55,7 +57,8 @@ func queuedInputFromEntry(entry *store.SessionInputQueueEntry) queuedInput {
 		mode: entry.Mode, status: entry.Status, text: entry.Text, runtime: entry.Runtime,
 		skillInvocations: append([]commandpkg.Invocation(nil), entry.SkillInvocations...),
 		mentions:         storedMentions(entry.MentionsJSON), browserAnnotationsJSON: entry.BrowserAnnotationsJSON,
-		humanIngress: entry.HumanIngress, appIngress: entry.AppIngress, originClass: entry.OriginClass,
+		humanIngress: entry.HumanIngress, appIngress: entry.AppIngress, ownerKind: entry.OwnerKind,
+		originClass: entry.OriginClass, enqueuedAt: entry.EnqueuedAt,
 		attachments: attachmentMetaFromStore(entry.Attachments), sessionGeneration: entry.SessionGeneration,
 		priority: entry.Priority, taskRunID: entry.TaskRunID, attemptCount: entry.AttemptCount,
 	}
@@ -214,6 +217,9 @@ func (m *Manager) dispatchQueuedInput(
 	unlock()
 	// The line reads the session status, so it must not run under the parent lock.
 	req.message = m.withCaseTaskLine(m.fallbackLifecycleContext(), target, &entry, req.message)
+	if !m.admitQueuedInputQuotaGate(session, target, &entry) {
+		return
+	}
 	m.prepareQueuedQuotaWaitDispatch(m.fallbackLifecycleContext(), target, &entry, &req)
 	dropped := map[string]struct{}{}
 	if len(entry.batch) > 0 {

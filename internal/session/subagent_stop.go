@@ -260,11 +260,17 @@ func (s *subagentService) stopParentDelegate(ctx context.Context, row *store.Ses
 		if err := s.cancelStoppedDelegateQuotaWaits(ctx, row, child.Info, settled); err != nil {
 			return err
 		}
-		if settled {
-			return s.OnParentStopped(ctx, id)
+		resuming := false
+		if runtime, ok := s.runtime.(managerSubagentRuntime); ok {
+			resuming = runtime.m.HasActiveResumeOrLive(id)
 		}
-		if child.Info != nil {
-			return nil
+		if !resuming {
+			if settled {
+				return s.OnParentStopped(ctx, id)
+			}
+			if child.Info != nil {
+				return nil
+			}
 		}
 	}
 	if child.Info != nil && child.Info.Lineage != nil && child.Info.Lineage.AutoStopOnParent {

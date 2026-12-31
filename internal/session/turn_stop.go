@@ -121,11 +121,7 @@ func (m *Manager) AwaitTurnQuiesced(ctx context.Context, id, turnID string) (Tur
 
 // claimTurnStop fences cancellation against tool ingress and prompt ownership changes.
 func (s *Session) claimTurnStop(expected string) (*turnStopRun, bool, error) {
-	return s.claimTurnStopWithCause(expected, CauseUserRequested)
-}
-
-func (s *Session) claimTurnStopWithCause(expected string, cause StopCause) (*turnStopRun, bool, error) {
-	return s.claimTurnStopWithJoin(expected, cause, false)
+	return s.claimTurnStopWithJoin(expected, CauseUserRequested, false)
 }
 
 func (s *Session) claimTurnStopWithJoin(
@@ -141,10 +137,6 @@ func (s *Session) claimTurnStopWithJoin(
 // claimTurnStopLocked shares the cancellation fence with tool-boundary settlement.
 func (s *Session) claimTurnStopLocked(expected string) (*turnStopRun, bool, error) {
 	return s.claimTurnStopWithJoinLocked(expected, CauseUserRequested, false)
-}
-
-func (s *Session) claimTurnStopWithCauseLocked(expected string, cause StopCause) (*turnStopRun, bool, error) {
-	return s.claimTurnStopWithJoinLocked(expected, cause, false)
 }
 
 func (s *Session) claimTurnStopWithJoinLocked(
