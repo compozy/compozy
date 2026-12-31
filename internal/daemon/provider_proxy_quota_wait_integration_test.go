@@ -69,6 +69,20 @@ func registerQuotaMockAgent(
 	agent acpmock.AgentFixture,
 ) acpmock.Registration {
 	t.Helper()
+	if len(agent.ConfigOptions) == 0 && agent.Provider == "claude" {
+		agent.ConfigOptions = []acpmock.SessionConfigOptionFixture{
+			{
+				ID:       "model",
+				Name:     "Model",
+				Category: "model",
+				Current:  "claude-sonnet-5",
+				Values: []acpmock.SessionConfigOptionValueFixture{
+					{Value: "claude-sonnet-5", Label: "Claude Sonnet 5"},
+					{Value: "sonnet", Label: "Claude Sonnet 5"},
+				},
+			},
+		}
+	}
 	fixture := acpmock.Fixture{
 		Version: acpmock.FixtureVersion,
 		Agents:  []acpmock.AgentFixture{agent},
@@ -1366,6 +1380,21 @@ func TestProviderProxyQuotaWaitProxyOffTransitions(t *testing.T) {
 			})
 			if got := sWait.Info().ProviderRoute; got != session.ProviderRouteDirect {
 				t.Fatalf("sWait ProviderRoute after proxy off = %q, want %q", got, session.ProviderRouteDirect)
+			}
+			// Verify proxy providers/set was delivered for routed sessions while direct reload completed without it.
+			records, err := acpmock.ReadDiagnostics(reg.DiagnosticsPath)
+			if err != nil {
+				t.Fatalf("ReadDiagnostics() error = %v", err)
+			}
+			sawProvidersSet := false
+			for _, rec := range records {
+				if rec.ProtocolMethod == "providers/set" {
+					sawProvidersSet = true
+					break
+				}
+			}
+			if !sawProvidersSet {
+				t.Fatal("expected providers/set diagnostic for routed sessions before proxy turned off")
 			}
 		},
 	)

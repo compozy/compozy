@@ -123,6 +123,13 @@ function accountTrigger(id: string): HTMLElement {
   return button;
 }
 
+/** The words of an element, without decoration such as the title inside the SVG of a logo. */
+function shownText(element: HTMLElement): string {
+  const copy = element.cloneNode(true) as HTMLElement;
+  for (const decoration of copy.querySelectorAll('[aria-hidden="true"]')) decoration.remove();
+  return copy.textContent ?? "";
+}
+
 function proxyConnection(
   overrides: Partial<ProviderProxyConnection> = {}
 ): ProviderProxyConnection {
@@ -316,7 +323,7 @@ describe("Provider usage components", () => {
       expect(card).toHaveTextContent(/Claude 1.*39%.*Weekly.*Resets in 3d/);
       expect(card).toHaveTextContent("Accounts available3 of 6");
       const lines = within(card).getAllByRole("listitem");
-      expect(lines.map(line => line.textContent)).toEqual(["Claude3 of 4", "CodexBack in 1h 13m"]);
+      expect(lines.map(shownText)).toEqual(["Claude3 of 4", "CodexBack in 1h 13m"]);
       expect(
         lines[0]?.querySelectorAll("[data-slot=provider-usage-account-mark].bg-success")
       ).toHaveLength(3);
