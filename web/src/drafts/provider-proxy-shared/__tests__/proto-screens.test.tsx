@@ -22,14 +22,14 @@ function renderProto(ui: React.ReactElement) {
 describe("Provider proxy Usage prototype", () => {
   it("Should open an account that is not pinned yet, and pin it", async () => {
     const user = userEvent.setup();
-    renderProto(<UsagePrototype state="account-open" />);
+    renderProto(<UsagePrototype role={null} state="account-open" />);
     await user.click(await screen.findByRole("button", { name: "Pin to menu bar" }));
     expect(screen.getByRole("button", { name: "Unpin" })).toBeInTheDocument();
   });
 
   it("Should show the window of the selected tab", async () => {
     const user = userEvent.setup();
-    renderProto(<MenuBarPrototype state="count" />);
+    renderProto(<MenuBarPrototype role={null} state="count" />);
     expect(await screen.findByText(/^The redirect loop came from/)).toBeInTheDocument();
     await user.click(screen.getByRole("tab", { name: "Review PR #1609" }));
     expect(await screen.findByText(/^I found two things worth your call/)).toBeInTheDocument();
@@ -38,7 +38,7 @@ describe("Provider proxy Usage prototype", () => {
 
   it("Should say once that a search has no result, in either view of the window", async () => {
     const user = userEvent.setup();
-    renderProto(<UsageWindowPrototype state="accounts" />);
+    renderProto(<UsageWindowPrototype role={null} state="accounts" />);
     await user.click(screen.getByRole("button", { name: "Show reset windows" }));
     await user.click(screen.getByRole("button", { name: "Search accounts" }));
     await user.type(screen.getByRole("textbox", { name: "Search accounts" }), "marketing");
