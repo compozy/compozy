@@ -1544,9 +1544,11 @@ export type SubagentPayload = {
   status: string;
   subagent_id: string;
   title: string;
+  until?: string | null;
   updated_at: string;
   usage?: SubagentUsagePayload | null;
   wait_timed_out: boolean;
+  waiting_for_quota?: boolean;
   work_state: string;
   workspace_id: string;
   worktree?: SubagentWorktreePayload | null;

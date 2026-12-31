@@ -1,0 +1,114 @@
+package inputqueue
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/compozy/compozy/internal/store"
+)
+
+// EnqueueQuotaWait persists a durable provider-quota wait row. Duplicate inserts for the same
+// source turn return the existing row and created=false.
+func (s *Service) EnqueueQuotaWait(
+	ctx context.Context,
+	insert store.SessionInputQueueInsert,
+) (store.SessionInputQueueEntry, bool, error) {
+	owner, ok := s.store.(store.SessionInputQuotaWaitStore)
+	if !ok {
+		return store.SessionInputQueueEntry{}, false, errors.New("inputqueue: quota wait store is unavailable")
+	}
+	if insert.ID == "" {
+		id, err := s.newID()
+		if err != nil {
+			return store.SessionInputQueueEntry{}, false, err
+		}
+		insert.ID = id
+	}
+	if insert.Now.IsZero() {
+		insert.Now = s.now()
+	}
+	if insert.QueueCap <= 0 {
+		insert.QueueCap = max(s.cfg.QueueCap, 1)
+	}
+	return owner.EnqueueQuotaWaitInput(ctx, insert)
+}
+
+// PendingQuotaWaits lists queued or dispatching quota wait rows for one session.
+func (s *Service) PendingQuotaWaits(ctx context.Context, sessionID string) ([]store.SessionInputQueueEntry, error) {
+	owner, ok := s.store.(store.SessionInputQuotaWaitStore)
+	if !ok {
+		return nil, nil
+	}
+	return owner.ListPendingQuotaWaitInputsForSession(ctx, sessionID)
+}
+
+// AllPendingQuotaWaits lists queued or dispatching quota wait rows across unarchived sessions.
+func (s *Service) AllPendingQuotaWaits(ctx context.Context) ([]store.SessionInputQueueEntry, error) {
+	owner, ok := s.store.(store.SessionInputQuotaWaitStore)
+	if !ok {
+		return nil, nil
+	}
+	return owner.ListPendingQuotaWaitInputs(ctx)
+}
+
+// ListShutdownStoppedQuotaWaitSessionIDs returns shutdown-stopped sessions with queued wait rows.
+func (s *Service) ListShutdownStoppedQuotaWaitSessionIDs(ctx context.Context) ([]string, error) {
+	owner, ok := s.store.(store.SessionInputQuotaWaitStore)
+	if !ok {
+		return nil, nil
+	}
+	return owner.ListShutdownStoppedQuotaWaitSessionIDs(ctx)
+}
+
+// CancelQuotaWaits cancels queued quota wait rows for a session (filtered by mode when non-empty).
+func (s *Service) CancelQuotaWaits(
+	ctx context.Context,
+	sessionID string,
+	mode string,
+) ([]store.SessionInputQueueEntry, error) {
+	owner, ok := s.store.(store.SessionInputQuotaWaitStore)
+	if !ok {
+		return nil, nil
+	}
+	return owner.CancelPendingQuotaWaitInputs(ctx, sessionID, mode, s.now())
+}
+
+// CancelLifecycleQuotaWaits cancels queued or dispatching quota wait rows before a stop, archive, or delete.
+func (s *Service) CancelLifecycleQuotaWaits(
+	ctx context.Context,
+	sessionID string,
+) ([]store.SessionInputQueueEntry, error) {
+	owner, ok := s.store.(store.SessionInputQuotaWaitStore)
+	if !ok {
+		return nil, nil
+	}
+	return owner.CancelLifecycleQuotaWaitInputs(ctx, sessionID, s.now())
+}
+
+// CancelQuotaWaitForSourceTurn removes a queued wait row if its source turn finished with a result.
+func (s *Service) CancelQuotaWaitForSourceTurn(
+	ctx context.Context,
+	sessionID string,
+	sourceTurnID string,
+) (bool, error) {
+	owner, ok := s.store.(store.SessionInputQuotaWaitStore)
+	if !ok {
+		return false, nil
+	}
+	return owner.CancelQuotaWaitBySourceTurn(ctx, sessionID, sourceTurnID, s.now())
+}
+
+// HasQuotaWaitForSourceTurn reports whether a quota wait row was recorded for sourceTurnID.
+func (s *Service) HasQuotaWaitForSourceTurn(ctx context.Context, sessionID, sourceTurnID string) (bool, error) {
+	owner, ok := s.store.(store.SessionInputQuotaWaitStore)
+	if !ok {
+		return false, nil
+	}
+	return owner.HasQuotaWaitForSourceTurn(ctx, sessionID, sourceTurnID)
+}
+
+// QuotaWaitNow returns the queue service clock for consistent wait timestamps.
+func (s *Service) QuotaWaitNow() time.Time {
+	return s.now()
+}

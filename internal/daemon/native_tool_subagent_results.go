@@ -137,6 +137,12 @@ func subagentPayload(s *session.Subagent) map[string]any {
 	if s.ResultTruncated {
 		p["hint"] = "Read the full answer with compozy__session_history on child_session_id, type=agent_message, limit=1."
 	}
+	if s.WaitingForQuota {
+		p["waiting_for_quota"] = true
+	}
+	if s.QuotaWaitUntil != nil {
+		p["until"] = s.QuotaWaitUntil
+	}
 	return p
 }
 

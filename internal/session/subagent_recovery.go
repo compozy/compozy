@@ -121,7 +121,7 @@ func (s *subagentService) recoverChild(ctx context.Context, row *store.SessionSu
 	if err != nil {
 		return err
 	}
-	if snap.Delivering {
+	if snap.Delivering || snap.WaitingForQuota {
 		return nil
 	}
 	if snap.Info.State == StateStopped && snap.Info.StopReason == store.StopShutdown && row.PendingTask == nil {

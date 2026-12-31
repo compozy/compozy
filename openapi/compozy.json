@@ -47496,6 +47496,19 @@
               }
             ]
           },
+          "quota_wait": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionQuotaWaitPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "replaced_by_session_id": {
             "type": "string"
           },
@@ -47631,7 +47644,8 @@
           "waiting_on": {
             "enum": [
               "sessions",
-              "monitor"
+              "monitor",
+              "provider_quota"
             ],
             "type": "string"
           },
@@ -48412,6 +48426,54 @@
         "required": [
           "cap",
           "entries"
+        ],
+        "type": "object"
+      },
+      "SessionQuotaWaitCancelResponse": {
+        "properties": {
+          "canceled": {
+            "type": "boolean"
+          },
+          "canceled_count": {
+            "type": "integer"
+          },
+          "canceled_replay": {
+            "type": "boolean"
+          },
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "canceled",
+          "canceled_count",
+          "canceled_replay",
+          "session_id"
+        ],
+        "type": "object"
+      },
+      "SessionQuotaWaitPayload": {
+        "properties": {
+          "attempt": {
+            "type": "integer"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "since": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "until": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "attempt",
+          "provider",
+          "since"
         ],
         "type": "object"
       },
@@ -56531,7 +56593,8 @@
               "awaiting_reply",
               "active_monitor",
               "held_permission",
-              "held_input"
+              "held_input",
+              "provider_quota"
             ],
             "type": "string"
           },
@@ -58124,6 +58187,11 @@
           "title": {
             "type": "string"
           },
+          "until": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
           "updated_at": {
             "format": "date-time",
             "type": "string"
@@ -58142,6 +58210,9 @@
             ]
           },
           "wait_timed_out": {
+            "type": "boolean"
+          },
+          "waiting_for_quota": {
             "type": "boolean"
           },
           "work_state": {
@@ -67828,7 +67899,8 @@
               "awaiting_reply",
               "active_monitor",
               "held_permission",
-              "held_input"
+              "held_input",
+              "provider_quota"
             ],
             "type": "string"
           },
@@ -153369,6 +153441,80 @@
           }
         },
         "summary": "Promote queued session input to steering",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/workspaces/{workspace_id}/sessions/{session_id}/quota-wait/cancel": {
+      "post": {
+        "operationId": "cancelSessionQuotaWait",
+        "parameters": [
+          {
+            "description": "Workspace id",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Session id",
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionQuotaWaitCancelResponse"
+                }
+              }
+            },
+            "description": "Quota wait cancellation result"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Session not found"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "summary": "Cancel a pending provider quota wait",
         "tags": [
           "sessions"
         ],

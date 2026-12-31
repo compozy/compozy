@@ -740,6 +740,7 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"GET /api/workspaces/:workspace_id/sessions/:session_id/derive/preview",
 			"POST /api/workspaces/:workspace_id/sessions/:session_id/prompt",
 			"POST /api/workspaces/:workspace_id/sessions/:session_id/prompt/cancel",
+			"POST /api/workspaces/:workspace_id/sessions/:session_id/quota-wait/cancel",
 			"POST /api/workspaces/:workspace_id/sessions/:session_id/presence",
 			"POST /api/workspaces/:workspace_id/sessions/:session_id/wait",
 			"POST /api/workspaces/:workspace_id/sessions/:session_id/steer",
@@ -2755,6 +2756,39 @@ func TestCancelSessionPromptHandlerReturnsOK(t *testing.T) {
 	apitestutil.DecodeJSONResponse(t, recorder, &payload)
 	if payload.SessionID != "sess-123" || payload.Outcome != "nothing-in-flight" || payload.TurnID != "" {
 		t.Fatalf("prompt cancel payload = %#v, want nothing-in-flight", payload)
+	}
+}
+
+func TestCancelSessionQuotaWaitHandlerReturnsOK(t *testing.T) {
+	homePaths := newTestHomePaths(t)
+	manager := &stubSessionManager{
+		CancelQuotaWaitFn: func(_ context.Context, id string) (session.CancelQuotaWaitResult, error) {
+			if id != "sess-123" {
+				t.Fatalf("CancelQuotaWait() id = %q, want sess-123", id)
+			}
+			return session.CancelQuotaWaitResult{
+				Canceled:      false,
+				CanceledCount: 0,
+			}, nil
+		},
+	}
+	handlers := newTestHandlers(t, manager, stubObserver{}, homePaths)
+	engine := newTestRouter(t, handlers)
+
+	recorder := performRequest(
+		t,
+		engine,
+		http.MethodPost,
+		"/api/workspaces/ws-workspace/sessions/sess-123/quota-wait/cancel",
+		nil,
+	)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusOK)
+	}
+	var payload contract.SessionQuotaWaitCancelResponse
+	apitestutil.DecodeJSONResponse(t, recorder, &payload)
+	if payload.SessionID != "sess-123" || payload.Canceled || payload.CanceledReplay || payload.CanceledCount != 0 {
+		t.Fatalf("quota wait cancel payload = %#v, want not canceled", payload)
 	}
 }
 

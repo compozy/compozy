@@ -84,6 +84,9 @@ func sessionInputQueueFromGenerated(row *sqlcgen.SessionInputQueue) (store.Sessi
 	if err := decodeSyntheticQueuePrompt(row.SyntheticPromptJson, &entry); err != nil {
 		return store.SessionInputQueueEntry{}, err
 	}
+	if err := decodeQuotaWaitJSON(row.QuotaWaitJson, &entry); err != nil {
+		return store.SessionInputQueueEntry{}, err
+	}
 	if err := parseSessionInputQueueTimes(
 		&entry, row.EnqueuedAt, row.UpdatedAt, row.DispatchStartedAt, row.SentAt,
 		row.FailedAt, row.CanceledAt, sqlNullStringFromTime(row.ActivatedAt),

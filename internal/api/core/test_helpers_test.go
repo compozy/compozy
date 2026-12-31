@@ -200,6 +200,7 @@ func newHandlerFixtureWithRuntime(
 	engine.POST("/workspaces/:workspace_id/sessions/:session_id/presence", handlers.SessionPresence)
 	engine.POST("/workspaces/:workspace_id/sessions/:session_id/wait", handlers.SessionWait)
 	engine.POST("/workspaces/:workspace_id/sessions/:session_id/prompt/cancel", handlers.CancelSessionPrompt)
+	engine.POST("/workspaces/:workspace_id/sessions/:session_id/quota-wait/cancel", handlers.CancelSessionQuotaWait)
 	engine.GET("/workspaces/:workspace_id/sessions/:session_id/interactions", handlers.ListSessionInteractions)
 	engine.GET(
 		"/workspaces/:workspace_id/sessions/:session_id/interactions/:request_id",

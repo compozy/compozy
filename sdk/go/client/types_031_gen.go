@@ -330,6 +330,7 @@ type SessionPayload struct {
 	ParentTitle                 string                           `json:"parent_title,omitempty"`
 	TreeParentSessionID         string                           `json:"tree_parent_session_id,omitempty"`
 	WaitingOn                   WaitingOn                        `json:"waiting_on,omitempty"`
+	QuotaWait                   *SessionQuotaWaitPayload         `json:"quota_wait,omitempty"`
 	Children                    *SessionChildrenPayload          `json:"children,omitzero"`
 	EffectiveWorkspaceAccess    string                           `json:"effective_workspace_access"`
 	Scope                       string                           `json:"scope"`

@@ -145,6 +145,22 @@ type SessionQueueSummaryPayload struct {
 	Cap     int `json:"cap"`
 }
 
+// SessionQuotaWaitCancelResponse is a daemon API value.
+type SessionQuotaWaitCancelResponse struct {
+	SessionID      string `json:"session_id"`
+	Canceled       bool   `json:"canceled"`
+	CanceledReplay bool   `json:"canceled_replay"`
+	CanceledCount  int    `json:"canceled_count"`
+}
+
+// SessionQuotaWaitPayload is a daemon API value.
+type SessionQuotaWaitPayload struct {
+	Provider string     `json:"provider"`
+	Since    time.Time  `json:"since"`
+	Until    *time.Time `json:"until,omitempty"`
+	Attempt  int        `json:"attempt"`
+}
+
 // SessionRecapResponse is a daemon API value.
 type SessionRecapResponse struct {
 	Recap RecapPayload `json:"recap"`
@@ -425,24 +441,4 @@ type SessionSearchTargetMatch struct {
 	Uses         int                       `json:"uses"`
 	Sequence     int64                     `json:"sequence"`
 	At           time.Time                 `json:"at"`
-}
-
-// SessionSearchTargetResult is a daemon API value.
-type SessionSearchTargetResult struct {
-	Session    SessionPayload           `json:"session"`
-	Match      SessionSearchTargetMatch `json:"match"`
-	MatchCount int                      `json:"match_count"`
-	Score      float64                  `json:"score"`
-}
-
-// SessionSearchTerm is a daemon API value.
-type SessionSearchTerm struct {
-	Text string `json:"text"`
-}
-
-// SessionSearchTruncated is a daemon API value.
-type SessionSearchTruncated struct {
-	Sessions bool `json:"sessions"`
-	Messages bool `json:"messages"`
-	Targets  bool `json:"targets"`
 }

@@ -145,6 +145,9 @@ func (s *subagentService) finalize(ctx context.Context, row *store.SessionSubage
 		(child.Info.State == StateStopped && child.Info.StopReason == store.StopShutdown) {
 		return false, nil
 	}
+	if child.WaitingForQuota {
+		return false, s.updateSubagentWorkState(ctx, row, store.SubagentStatusWaiting, store.SubagentWorkStateWorking)
+	}
 	if row.PendingTask != nil && child.Info.State != StateStopped {
 		return false, nil
 	}
@@ -333,7 +336,7 @@ func (s *subagentService) observeSettledWorktree(
 		return row
 	}
 	snap, err := s.runtime.Snapshot(ctx, *row.ChildSessionID)
-	if err != nil || snap.Info == nil || snap.Delivering || snap.Active || snap.Queued > 0 ||
+	if err != nil || snap.Info == nil || snap.Delivering || snap.WaitingForQuota || snap.Active || snap.Queued > 0 ||
 		snap.Info.State == StateStarting ||
 		snap.Info.State == StateStopping {
 		return row

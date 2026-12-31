@@ -12880,6 +12880,7 @@ export type SessionPayload = {
   pull_request: SessionPullRequestPayload | null;
   pull_request_lookup: SessionPullRequestLookupPayload | null;
   queue?: SessionQueueSummaryPayload | null;
+  quota_wait?: SessionQuotaWaitPayload | null;
   replaced_by_session_id?: string;
   reply_watches?: Array<ReplyWatchPayload>;
   returned_from_later_at?: string | null;
@@ -12913,7 +12914,7 @@ export type SessionPayload = {
   type?: "user" | "system" | "coordinator" | "spawned";
   updated_at: string;
   verified?: boolean | null;
-  waiting_on?: "sessions" | "monitor";
+  waiting_on?: "sessions" | "monitor" | "provider_quota";
   working_dir?: string;
   workspace_id?: string;
   workspace_path?: string;
@@ -13106,6 +13107,20 @@ export type SessionPullRequestResponse = {
 export type SessionQueueSummaryPayload = {
   cap: number;
   entries: number;
+};
+
+export type SessionQuotaWaitCancelResponse = {
+  canceled: boolean;
+  canceled_count: number;
+  canceled_replay: boolean;
+  session_id: string;
+};
+
+export type SessionQuotaWaitPayload = {
+  attempt: number;
+  provider: string;
+  since: string;
+  until?: string | null;
 };
 
 export type SessionRecapResponse = {
@@ -15542,7 +15557,8 @@ export type SignalSourceState = {
     | "awaiting_reply"
     | "active_monitor"
     | "held_permission"
-    | "held_input";
+    | "held_input"
+    | "provider_quota";
   ref?: string;
   state: string;
 };
@@ -15979,9 +15995,11 @@ export type SubagentPayload = {
   status: string;
   subagent_id: string;
   title: string;
+  until?: string | null;
   updated_at: string;
   usage?: SubagentUsagePayload | null;
   wait_timed_out: boolean;
+  waiting_for_quota?: boolean;
   work_state: string;
   workspace_id: string;
   worktree?: SubagentWorktreePayload | null;
@@ -18460,7 +18478,8 @@ export type WorkSignal = {
     | "awaiting_reply"
     | "active_monitor"
     | "held_permission"
-    | "held_input";
+    | "held_input"
+    | "provider_quota";
   ref?: string;
   since: string;
 };
@@ -61252,6 +61271,51 @@ export type PromoteSessionInputResponses = {
 
 export type PromoteSessionInputResponse =
   PromoteSessionInputResponses[keyof PromoteSessionInputResponses];
+
+export type CancelSessionQuotaWaitData = {
+  body?: never;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Session id
+     */
+    session_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/sessions/{session_id}/quota-wait/cancel";
+};
+
+export type CancelSessionQuotaWaitErrors = {
+  /**
+   * Session not found
+   */
+  404: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+};
+
+export type CancelSessionQuotaWaitError =
+  CancelSessionQuotaWaitErrors[keyof CancelSessionQuotaWaitErrors];
+
+export type CancelSessionQuotaWaitResponses = {
+  /**
+   * Quota wait cancellation result
+   */
+  200: SessionQuotaWaitCancelResponse;
+};
+
+export type CancelSessionQuotaWaitResponse =
+  CancelSessionQuotaWaitResponses[keyof CancelSessionQuotaWaitResponses];
 
 export type GetSessionRecapData = {
   body?: never;

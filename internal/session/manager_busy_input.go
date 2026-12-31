@@ -261,6 +261,9 @@ func (m *Manager) submitPreparedPrompt(
 			return SendPromptResult{}, err
 		}
 	}
+	if result, handled, err := m.handleOperatorPreparedQuotaWait(ctx, session, req); handled {
+		return result, err
+	}
 	if session.IsPrompting() {
 		return m.submitBusyPreparedPrompt(ctx, session, req, preparation)
 	}

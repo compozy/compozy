@@ -53,6 +53,10 @@ func (r managerSubagentRuntime) Snapshot(ctx context.Context, id string) (subage
 			}
 		}
 	}
+	if wait, waiting, err := r.m.QuotaWaitForSession(ctx, id); err == nil && waiting && wait != nil {
+		snap.WaitingForQuota = true
+		snap.QuotaWaitUntil = cloneTimePtr(wait.Until)
+	}
 	return snap, nil
 }
 func (r managerSubagentRuntime) Spawn(ctx context.Context, opts *SpawnOpts) (string, error) {

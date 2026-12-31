@@ -124,6 +124,9 @@ func (m *Manager) requestGuardedSessionStop(
 		run.cause = run.outcome.Cause
 		run.settlement = !stopCauseCascades(cause)
 	}
+	if cause != CauseShutdown && !m.daemonShuttingDown() && guard == nil {
+		m.cancelQuotaWaitsForLifecycle(ctx, id, "session_stopped")
+	}
 	if run.session == nil {
 		m.prepareRecoveredStopRun(ctx, run, cause, detail)
 		return run, run.prepareErr
@@ -264,6 +267,9 @@ func (m *Manager) prepareSessionStopRun(ctx context.Context, run *sessionStopRun
 	}
 	// A guarded run that found the session already finalizing decided nothing.
 	if run.guard == nil || run.stopCommitted {
+		if run.guard != nil && cause != CauseShutdown && !m.daemonShuttingDown() {
+			m.cancelQuotaWaitsForLifecycle(ctx, session.ID, "session_stopped")
+		}
 		run.notifyCommitted()
 	}
 	close(run.ready)

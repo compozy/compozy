@@ -3149,6 +3149,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		if addPacmanInstallMethod(baseline) == 0 {
 			t.Fatal("approved pacman install method: no historical install_method enums found")
 		}
+		addProviderQuotaWaitSchemas(t, baseline)
 		compareDocumentSchemas(t, baseline["paths"], current["paths"], "#/paths", oldComponents, newComponents)
 		for name, oldSchema := range oldComponents {
 			compareSchemaContract(
@@ -8705,4 +8706,73 @@ func addCredentialSchemas(t *testing.T, baseline map[string]any) int {
 	output["delivered_bytes"].(map[string]any)["nullable"] = true
 	output["delivered"] = map[string]any{"type": "boolean"}
 	return count
+}
+
+// Provider quota wait adds optional quota_wait state and provider_quota enum entries
+// to session, supervision work-signal, and subagent schemas.
+func addProviderQuotaWaitSchemas(t *testing.T, baseline map[string]any) {
+	t.Helper()
+	components := baseline["components"].(map[string]any)["schemas"].(map[string]any)
+	if components["SessionQuotaWaitPayload"] != nil {
+		t.Fatal("approved provider quota wait schema SessionQuotaWaitPayload already exists")
+	}
+	components["SessionQuotaWaitPayload"] = map[string]any{
+		"type":     "object",
+		"required": []any{"attempt", "provider", "since"},
+		"properties": map[string]any{
+			"attempt":  map[string]any{"type": "integer"},
+			"provider": map[string]any{"type": "string"},
+			"since":    map[string]any{"type": "string", "format": "date-time"},
+			"until":    map[string]any{"type": "string", "format": "date-time", "nullable": true},
+		},
+	}
+	quotaWaitField := map[string]any{
+		"oneOf": []any{
+			map[string]any{"$ref": "#/components/schemas/SessionQuotaWaitPayload"},
+			map[string]any{"enum": []any{nil}, "nullable": true},
+		},
+	}
+	counts := make(map[string]int)
+	var walk func(any)
+	walk = func(value any) {
+		switch node := value.(type) {
+		case []any:
+			for _, child := range node {
+				walk(child)
+			}
+		case map[string]any:
+			for child := range maps.Values(node) {
+				walk(child)
+			}
+			if values, ok := node["enum"].([]any); ok &&
+				slices.Contains(values, any("agent_progress")) &&
+				!slices.Contains(values, any("provider_quota")) {
+				node["enum"] = append(values, "provider_quota")
+				counts["work signal"]++
+			}
+			properties, ok := node["properties"].(map[string]any)
+			if !ok {
+				return
+			}
+			if properties["subagent_summary"] != nil && properties["waiting_on"] != nil {
+				waitingOn := properties["waiting_on"].(map[string]any)
+				if values, ok := waitingOn["enum"].([]any); ok && !slices.Contains(values, any("provider_quota")) {
+					waitingOn["enum"] = append(values, "provider_quota")
+				}
+				properties["quota_wait"] = quotaWaitField
+				counts["session"]++
+			}
+			if properties["subagent_id"] != nil && properties["work_state"] != nil {
+				properties["waiting_for_quota"] = map[string]any{"type": "boolean"}
+				properties["until"] = map[string]any{"type": "string", "format": "date-time", "nullable": true}
+				counts["subagent"]++
+			}
+		}
+	}
+	walk(baseline)
+	for _, name := range []string{"session", "work signal", "subagent"} {
+		if counts[name] == 0 {
+			t.Fatalf("approved provider quota wait addition: no historical %s schemas", name)
+		}
+	}
 }
