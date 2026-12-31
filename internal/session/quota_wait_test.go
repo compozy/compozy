@@ -1103,8 +1103,14 @@ func startSilentQuotaStall(
 		held <- acp.AgentEvent{Type: acp.EventTypeDone, PromptStopReason: acp.PromptStopReasonEndTurn}
 		close(held)
 	}
-	waitForCondition(t, "first turn active", func() bool {
-		return stall.promptCount.Load() == 1 && stall.sess.CurrentTurnID() != ""
+	// The silent check needs the input that the event pump records after the prompt starts.
+	waitForCondition(t, "first turn active with its input", func() bool {
+		turn, active := stall.h.manager.quotaWaitTrack.activeTurn(stall.sess.ID)
+		if stall.promptCount.Load() != 1 || !active || turn.input == nil ||
+			turn.turnID != stall.sess.CurrentTurnID() {
+			return false
+		}
+		return len(followers) == 0 || turn.input.refused != nil && len(turn.input.refused.Followers) == len(followers)
 	})
 	stall.turnID = stall.sess.CurrentTurnID()
 	stall.clock.Advance(3 * time.Minute)
