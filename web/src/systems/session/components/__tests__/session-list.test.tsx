@@ -10150,25 +10150,27 @@ describe("Always-on shelf (#2471)", () => {
         return Response.json({ error: "not found" }, { status: 404 });
       });
     });
-    afterEach(() => {
+    afterEach(async () => {
       fetcher.mockRestore();
-      act(() =>
+      await act(async () => {
         sessionSidebarStore.trigger.computerScopeChanged({
           scopeId: SHELL_WORKTREE_SCOPE,
           computerScope: "all",
-        })
-      );
+        });
+      });
     });
     const oldReads = () =>
       requested.filter(url => url.pathname.startsWith("/c/cmp_old/api/sessions"));
-    function renderWithComputers() {
+    async function renderWithComputers() {
       const list = renderList({ sessions: [], view: shelfView({ shelf: "always_on" }) });
-      act(() => list.queryClient.setQueryData(computerRegistryKeys.list(), registry));
+      await act(async () => {
+        list.queryClient.setQueryData(computerRegistryKeys.list(), registry);
+      });
       return list;
     }
 
     it("Should note the older computer and send it no request for the shelf", async () => {
-      renderWithComputers();
+      await renderWithComputers();
 
       expect(
         await screen.findByTestId("session-sidebar-always-on-older-cmp_old")
@@ -10184,13 +10186,13 @@ describe("Always-on shelf (#2471)", () => {
     });
 
     it("Should show only the note when the list is scoped to the older computer", async () => {
-      act(() =>
+      await act(async () => {
         sessionSidebarStore.trigger.computerScopeChanged({
           scopeId: SHELL_WORKTREE_SCOPE,
           computerScope: "cmp_old",
-        })
-      );
-      renderWithComputers();
+        });
+      });
+      await renderWithComputers();
 
       expect(
         await screen.findByTestId("session-sidebar-always-on-older-cmp_old")
