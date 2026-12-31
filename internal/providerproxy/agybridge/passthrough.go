@@ -282,7 +282,8 @@ func (b *Bridge) handlePassthrough(
 	resp, err := b.transport.RoundTrip(upReq)
 	if err != nil {
 		if r.Context().Err() != nil {
-			return
+			// A return without a status sends an empty 200 to a client that still reads.
+			panic(http.ErrAbortHandler)
 		}
 		if binding.ctx != nil && binding.ctx.Err() != nil {
 			b.writeGenAIError(w, http.StatusUnauthorized, errCodeUnauthenticated, msgBridgeTokenRevoked)
