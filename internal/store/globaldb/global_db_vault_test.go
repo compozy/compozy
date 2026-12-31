@@ -523,3 +523,132 @@ func TestGlobalDBVaultSecretPrefixFiltering(t *testing.T) {
 		}
 	})
 }
+
+func TestGlobalDBVaultRefVersionAfterCommit(t *testing.T) {
+	t.Parallel()
+
+	t.Run(
+		"Should keep rollback token valid when vault mutations are fenced or rolled back before commit",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			db := openTestGlobalDB(t)
+			svc, err := vault.NewService(db, vault.NewFileKeyProvider(t.TempDir(), nil))
+			if err != nil {
+				t.Fatalf("vault.NewService() error = %v", err)
+			}
+			const ref = "vault:providers/proxy/client_key"
+			if _, err := svc.PutSecret(ctx, ref, "token", "initial"); err != nil {
+				t.Fatalf("PutSecret(initial) error = %v", err)
+			}
+			rb, changed, err := svc.SwapSecret(ctx, ref, "token", "candidate")
+			if err != nil || !changed {
+				t.Fatalf("SwapSecret(candidate) changed=%v err=%v", changed, err)
+			}
+			versionBefore := db.refVersion(ref)
+			currentRec, err := db.GetVaultSecret(ctx, ref)
+			if err != nil {
+				t.Fatalf("GetVaultSecret() error = %v", err)
+			}
+
+			fenceErr := errors.New("mutation commit fence denied")
+			fencedCtx := store.ContextWithMutationCommitFence(ctx, func(context.Context) error {
+				return fenceErr
+			})
+			now := time.Now().UTC()
+			replacement := vault.Record{
+				Ref:            ref,
+				Kind:           "token",
+				EncryptedValue: "aes-gcm-v1:fenced-replacement",
+				CreatedAt:      now,
+				UpdatedAt:      now,
+			}
+
+			if err := db.PutVaultSecret(fencedCtx, replacement); !errors.Is(err, fenceErr) {
+				t.Fatalf("PutVaultSecret(fenced) error = %v, want %v", err, fenceErr)
+			}
+			if got := db.refVersion(ref); got != versionBefore {
+				t.Fatalf("refVersion after fenced PutVaultSecret = %d, want %d", got, versionBefore)
+			}
+
+			if err := db.DeleteVaultSecret(fencedCtx, ref); !errors.Is(err, fenceErr) {
+				t.Fatalf("DeleteVaultSecret(fenced) error = %v, want %v", err, fenceErr)
+			}
+			if got := db.refVersion(ref); got != versionBefore {
+				t.Fatalf("refVersion after fenced DeleteVaultSecret = %d, want %d", got, versionBefore)
+			}
+
+			if ver, swapped, err := db.CompareAndSwapVaultSecret(
+				fencedCtx,
+				ref,
+				&currentRec,
+				versionBefore,
+				&replacement,
+			); !errors.Is(err, fenceErr) || swapped || ver != 0 {
+				t.Fatalf(
+					"CompareAndSwapVaultSecret(fenced) = (%d, %v, %v), want (0, false, %v)",
+					ver,
+					swapped,
+					err,
+					fenceErr,
+				)
+			}
+			if got := db.refVersion(ref); got != versionBefore {
+				t.Fatalf("refVersion after fenced CAS = %d, want %d", got, versionBefore)
+			}
+
+			rollbackErr := errors.New("forced transaction rollback")
+			err = store.ExecuteWrite(ctx, db.DB(), func(txCtx context.Context, tx *store.WriteTx) error {
+				txStore := transactionVaultStore{owner: db.VaultRepo, exec: tx}
+				if putErr := txStore.PutVaultSecret(txCtx, replacement); putErr != nil {
+					return putErr
+				}
+				return rollbackErr
+			})
+			if !errors.Is(err, rollbackErr) {
+				t.Fatalf("ExecuteWrite(rollback) error = %v, want %v", err, rollbackErr)
+			}
+			if got := db.refVersion(ref); got != versionBefore {
+				t.Fatalf("refVersion after rolled-back transactionVaultStore = %d, want %d", got, versionBefore)
+			}
+
+			reverted, err := svc.RevertSecret(ctx, rb)
+			if err != nil || !reverted {
+				t.Fatalf("RevertSecret() after uncommitted writes = (%v, %v), want (true, nil)", reverted, err)
+			}
+			gotValue, err := svc.ResolveRef(ctx, ref)
+			if err != nil || gotValue != "initial" {
+				t.Fatalf("ResolveRef() = %q (err=%v), want initial", gotValue, err)
+			}
+		},
+	)
+
+	t.Run("Should reject rollback token once an intervening write commits", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openTestGlobalDB(t)
+		svc, err := vault.NewService(db, vault.NewFileKeyProvider(t.TempDir(), nil))
+		if err != nil {
+			t.Fatalf("vault.NewService() error = %v", err)
+		}
+		const ref = "vault:providers/proxy/management_key"
+		if _, err := svc.PutSecret(ctx, ref, "token", "initial"); err != nil {
+			t.Fatalf("PutSecret(initial) error = %v", err)
+		}
+		rb, changed, err := svc.SwapSecret(ctx, ref, "token", "candidate")
+		if err != nil || !changed {
+			t.Fatalf("SwapSecret(candidate) changed=%v err=%v", changed, err)
+		}
+		if _, err := svc.PutSecret(ctx, ref, "token", "rotated"); err != nil {
+			t.Fatalf("PutSecret(rotated) error = %v", err)
+		}
+		reverted, err := svc.RevertSecret(ctx, rb)
+		if err != nil || reverted {
+			t.Fatalf("RevertSecret() after committed write = (%v, %v), want (false, nil)", reverted, err)
+		}
+		gotValue, err := svc.ResolveRef(ctx, ref)
+		if err != nil || gotValue != "rotated" {
+			t.Fatalf("ResolveRef() = %q (err=%v), want rotated", gotValue, err)
+		}
+	})
+}

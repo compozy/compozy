@@ -119,6 +119,9 @@ func (d *Daemon) saveProviderProxyWith(
 		return rollback(err)
 	}
 	if err := writeOverlay(ctx, d.homePaths, target, cfg); err != nil {
+		if config.IsOverlayCommittedCleanupError(err) {
+			return errors.Join(err, d.syncProviderProxyBaseline(ctx, state, cfg))
+		}
 		return rollback(err)
 	}
 	return d.syncProviderProxyBaseline(ctx, state, cfg)

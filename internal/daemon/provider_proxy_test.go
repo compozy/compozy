@@ -443,7 +443,7 @@ func TestSaveProviderProxySettingsBaseline(t *testing.T) {
 		}
 
 		postCtx, cancelAfter := context.WithCancel(baseCtx)
-		err = d.saveProviderProxyWith(
+		if err := d.saveProviderProxyWith(
 			postCtx,
 			state,
 			secrets,
@@ -461,8 +461,7 @@ func TestSaveProviderProxySettingsBaseline(t *testing.T) {
 				cancelAfter()
 				return nil
 			},
-		)
-		if err != nil {
+		); err != nil {
 			t.Fatalf("saveProviderProxyWith(post-overlay cancel) error = %v", err)
 		}
 		active, err := settingsSvc.ActiveConfig(baseCtx)
@@ -474,6 +473,60 @@ func TestSaveProviderProxySettingsBaseline(t *testing.T) {
 				"ActiveConfig().ProviderProxy.BaseURL = %q, want %q",
 				active.ProviderProxy.BaseURL,
 				connected.BaseURL,
+			)
+		}
+
+		cleanupCfg := connected
+		cleanupCfg.BaseURL = "http://127.0.0.1:8318"
+		forcedCleanupErr := errors.New("lock release failed after commit")
+		err = d.saveProviderProxyWith(
+			baseCtx,
+			state,
+			secrets,
+			cleanupCfg,
+			map[string]string{providerproxy.ClientRef: "cand-after-cleanup-err"},
+			func(
+				wCtx context.Context,
+				hp compozyconfig.HomePaths,
+				tgt compozyconfig.WriteTarget,
+				c compozyconfig.ProviderProxyConfig,
+			) error {
+				if writeErr := writeProviderProxyOverlay(wCtx, hp, tgt, c); writeErr != nil {
+					return writeErr
+				}
+				return &compozyconfig.OverlayCommitCleanupError{Err: forcedCleanupErr}
+			},
+		)
+		if !errors.Is(err, forcedCleanupErr) || !compozyconfig.IsOverlayCommittedCleanupError(err) {
+			t.Fatalf(
+				"saveProviderProxyWith(committed cleanup error) = %v, want OverlayCommitCleanupError wrapping %v",
+				err,
+				forcedCleanupErr,
+			)
+		}
+		if got, resolveErr := secrets.ResolveRef(
+			baseCtx,
+			providerproxy.ClientRef,
+		); resolveErr != nil || got != "cand-after-cleanup-err" {
+			t.Fatalf("ClientRef = %q (err=%v), want cand-after-cleanup-err kept after commit", got, resolveErr)
+		}
+		active, err = settingsSvc.ActiveConfig(baseCtx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if active.ProviderProxy.BaseURL != cleanupCfg.BaseURL {
+			t.Fatalf(
+				"ActiveConfig().ProviderProxy.BaseURL = %q, want %q after committed cleanup error",
+				active.ProviderProxy.BaseURL,
+				cleanupCfg.BaseURL,
+			)
+		}
+		if d.config.ProviderProxy.BaseURL != cleanupCfg.BaseURL ||
+			state.activeCfg.Load().ProviderProxy.BaseURL != cleanupCfg.BaseURL {
+			t.Fatalf(
+				"daemon active baseline not synced after committed cleanup error: d=%q state=%q",
+				d.config.ProviderProxy.BaseURL,
+				state.activeCfg.Load().ProviderProxy.BaseURL,
 			)
 		}
 		raw, err := os.ReadFile(home.ConfigFile)
