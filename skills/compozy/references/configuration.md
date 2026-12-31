@@ -30,6 +30,7 @@
 - Terminal
 - Shell session preferences
 - Provider usage
+- Provider proxy
 - Activity record and storage
 - User-scope execution directory
 
@@ -936,7 +937,7 @@ sets it fails to load (`provider_usage settings are global-only`) and profile ov
 
 | Key                                               | Default | Notes                                                                                                   |
 | ------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------- |
-| `provider_usage.enabled`                          | `true`  | `false` removes the tray meter, stops collection, and empties envelopes.                                |
+| `provider_usage.enabled`                          | `true`  | `false` removes the menu bar item, stops collection, and empties envelopes.                             |
 | `provider_usage.refresh_interval`                 | `5m`    | Background cadence, `1m`–`1h`.                                                                          |
 | `provider_usage.providers.<id>.enabled`           | `true`  | Canonical built-in or configured provider ID; `false` hides that provider.                              |
 | `provider_usage.providers.claude.keychain_access` | `false` | macOS consent for Keychain reads; interactive authorization is local-only; revocation clears the token. |
@@ -954,6 +955,25 @@ refreshes may request OS authorization; agents cannot request interactive refres
 
 On Linux, Antigravity reads the unlocked Secret Service keyring over the daemon user's D-Bus session.
 On Windows, it reads the daemon user's Credential Manager. An unavailable store reports `provider_unavailable`.
+
+## Provider Proxy
+
+`[provider_proxy]` is experimental, user scope only, and applies live. Workspace and profile files that contain
+it are refused. Agents cannot change these keys: `compozy__config_set` refuses them. Tell the operator to use
+Settings → Providers → Provider proxy or `compozy provider proxy`.
+
+| Key                                 | Default         | Notes                                                                                                    |
+| ----------------------------------- | --------------- | -------------------------------------------------------------------------------------------------------- |
+| `provider_proxy.enabled`            | `false`         | `true` needs `base_url`.                                                                                 |
+| `provider_proxy.kind`               | `"cliproxyapi"` | The only value.                                                                                          |
+| `provider_proxy.base_url`           | none            | `https`, or `http` to `localhost`, loopback or a private IP address. No path, query or user information. |
+| `provider_proxy.client_key_ref`     | none            | A `vault:providers/…` or `env:` reference. A plain key is refused.                                       |
+| `provider_proxy.management_key_ref` | none            | Same rule. Optional: without it, accounts, limits and waiting for quota are not available.               |
+| `provider_proxy.recheck_accounts`   | `true`          | Tests accounts when quota returns. Needs the management key.                                             |
+| `provider_proxy.resume_sessions`    | `true`          | `false` shows the limit and does not continue the session.                                               |
+| `provider_proxy.providers.<id>`     | set on connect  | `automatic` or `direct`. The only IDs are `claude`, `codex` and `agy`.                                   |
+
+States, routes and recovery are in `references/runtime-operations-providers.md#provider-proxy-experimental`.
 
 ## Activity Record And Storage
 

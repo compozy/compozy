@@ -1,0 +1,369 @@
+---
+title: Provider proxy
+description: Connect a CLIProxyAPI server, use several accounts for each provider, and let sessions continue when quota returns.
+---
+
+A **provider proxy** is a server that you run and that keeps several accounts for each provider.
+CompozyOS supports one kind, [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI). When you
+connect it, your Claude Code, Codex, and Google Antigravity sessions use its accounts. The proxy
+selects the account for each request. CompozyOS shows the accounts, their limits, and the time at
+which each account returns.
+
+The accounts of one provider in the proxy are its **pool**. When every account of a pool is at its
+limit, a session can wait and then continue by itself.
+
+<OperatorNote>
+  The provider proxy is **experimental**. The CLI output, the HTTP and UDS routes, the native tool,
+  and the `[provider_proxy]` keys can change in a later release without the usual deprecation
+  window.
+</OperatorNote>
+
+## Before you start
+
+- CompozyOS runs on this computer. Only its local operator can connect or change the proxy.
+- A CLIProxyAPI server runs, and you signed in to its accounts there. CompozyOS does not install the
+  server and does not sign in to its accounts.
+- You have the **client key** of the server. Sessions need it.
+- You have the **management key** of the server, if you want to see accounts and limits. This key needs
+  a CLIProxyAPI version with the v8 management API.
+
+The management key is optional. Without it, sessions use the proxy, but CompozyOS cannot see accounts,
+limits, or return times. It also cannot wait for quota or test accounts.
+
+## Step 1: Connect the proxy
+
+You can connect in Settings or in the terminal. Both do the same work.
+
+In the app:
+
+1. Open **Settings → Providers** and find **Provider proxy**.
+2. Click **Connect…**.
+3. Enter the **Address**, the **Client key**, and, optionally, the **Management key**.
+4. To keep a provider on its own login, turn it on under **Use the direct sign-in**.
+5. Click **Check and connect**.
+
+In the terminal:
+
+```bash
+$ compozy provider proxy connect http://127.0.0.1:8317
+Client key:
+Management key:
+Connected to CLIProxyAPI 8.1.36.
+
+PROVIDER            ROUTE          ACCOUNTS
+Claude Code         through proxy  3 of 5 available
+Codex               through proxy  2 of 3 available
+Google Antigravity  through proxy  2 of 3 available
+```
+
+The prompts do not show the keys. To keep a provider on its direct sign-in, add
+`--except codex`.
+
+CompozyOS checks the address and both keys before it saves them. If the check fails, it saves nothing.
+On the first connection, it routes each supported provider that has accounts in the proxy.
+
+The address must use `https`, or `http` to `localhost`, a loopback address, or a private IP address.
+It cannot contain a path, a query, or a user name. A private IP address with `http` shows a warning,
+because other devices on that network can read the keys and the content of your sessions.
+
+For a script, store the keys in the Vault first. A key never goes in an argument:
+
+```bash
+printf "%s" "$CLIENT_KEY" | compozy vault put vault:providers/provider-proxy/client-key --value-stdin
+printf "%s" "$MANAGEMENT_KEY" | compozy vault put vault:providers/provider-proxy/management-key --value-stdin
+compozy provider proxy connect http://127.0.0.1:8317 --keys-from-vault
+```
+
+## Step 2: Start a session
+
+Start a session as you did before. The provider name, the models, and your agents stay the same:
+
+```bash
+compozy session new --agent claude --name fix-flaky-test
+```
+
+The session details show **Through the provider proxy**. A session that already runs finishes its
+current turn on the old route. Its next turn uses the new route.
+
+CompozyOS does not change to the direct sign-in when the proxy fails. If the proxy does not answer, a
+session of a routed provider does not start, and the error tells you what to do. This rule prevents
+work on an account that you did not select.
+
+## Step 3: Check the connection
+
+```bash
+$ compozy provider proxy status
+Address     http://127.0.0.1:8317
+State       connected
+Version     8.1.36
+Checked     12s ago
+Recheck     on
+
+PROVIDER            ROUTE          STATE    ACCOUNTS          NEXT RETURN
+Claude Code         through proxy  open     3 of 5 available  2h 10m
+Codex               through proxy  waiting  0 of 3 available  41m
+Google Antigravity  through proxy  open     2 of 3 available  5h 2m
+```
+
+`status` prints the last known state. `compozy provider proxy check` asks the server again, as
+**Check now** does in Settings.
+
+| State in Settings          | State in the CLI         | Meaning and next action                                                                                             |
+| -------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| **Off**                    | `off`                    | Providers use their direct sign-in. The address and the keys stay saved.                                            |
+| **Checking…**              | `checking`               | CompozyOS asks the server. Wait.                                                                                    |
+| **Connected**              | `connected`              | Sessions use the proxy.                                                                                             |
+| **Not reachable**          | `unreachable`            | Routed providers cannot start sessions. Start the server, or turn off the proxy.                                    |
+| **Client key refused**     | `client_key_refused`     | Routed providers cannot start sessions. Enter a valid client key.                                                   |
+| **Management key refused** | `management_key_refused` | Sessions use the proxy, but accounts and limits are not visible. See [Management key rules](#management-key-rules). |
+| **Update required**        | `update_required`        | The server has no v8 management API. Update CLIProxyAPI, then check again.                                          |
+
+## How CompozyOS protects the keys
+
+CompozyOS keeps both keys in its [Vault](/docs/configuration/vault). No screen, command, route,
+or log shows them again.
+
+An agent can read its own files, arguments, and environment. A key in one of these places is thus a key
+that the agent can read. To prevent this, CompozyOS runs one **local bridge** between the agents and
+the proxy:
+
+1. Claude Code, Codex, and Google Antigravity get a loopback address and a temporary token. The address
+   works only on this computer.
+2. The agent sends its requests to the bridge with that token.
+3. The bridge checks the token, puts the real client key in the request, and sends it to the proxy.
+
+The real client key does not enter the files, the arguments, or the environment of an agent process. A
+token belongs to one agent process and one provider. It stops when the process ends, and it cannot open the
+management API.
+
+## Which providers use the proxy
+
+Only the built-in `claude`, `codex`, and `agy` providers can use the proxy.
+
+| Provider                                           | Route                                                                                                                                      |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Claude Code and Codex                              | Through the proxy, also with a custom command. The command is then not necessary.                                                          |
+| Google Antigravity                                 | Through the proxy. With a custom command, it stays on that command. If the proxy has no Antigravity model, it stays on its direct sign-in. |
+| A provider with its own API key (`bound_secret`)   | Direct. It continues to use its own key.                                                                                                   |
+| A second account that you configured as a provider | Direct. It continues to use its own login.                                                                                                 |
+| Every other provider                               | Direct.                                                                                                                                    |
+
+Google Antigravity works only with `approve-all` permissions. The proxy does not change this limit.
+
+In **Settings → Providers → Provider proxy**, each provider has a row with its route. To add a provider
+to the proxy, click **Use the proxy** in its row. To remove one, click **Edit…** and turn it on under
+**Use the direct sign-in**. If you add the first account of a provider after the connection, CompozyOS
+does not route that provider by itself. Click **Use the proxy**.
+
+To remove a custom command:
+
+```bash
+compozy config unset providers.agy.command
+```
+
+## Accounts and limits
+
+[Provider usage](/docs/agents/provider-usage) shows each account of the pool, its limits, and the time
+at which it returns. The web shows the **remaining** quota. The API, the CLI, and the native tools
+continue to report the **used** percentage in `used_percent`.
+
+```bash
+$ compozy provider usage list --accounts
+PROVIDER     ACCOUNT        PLAN     STATE          TIGHTEST LIMIT  USED  RESETS IN
+Claude Code  an***@***.com  max_20x  available      Weekly          37%   6d 0h
+Claude Code  bo***@***.com  max_20x  waiting        Weekly          100%  2h 10m
+Codex        ca***@***.com  pro      needs sign-in  —               —     —
+
+Names are hidden. Use --show-accounts to show them.
+```
+
+The full names are visible only to you, on this computer: in the web, and in the terminal with
+`--accounts --show-accounts`. Agents always see hidden names.
+
+When an account needs a new sign-in, sign in to it in CLIProxyAPI. CompozyOS cannot do it for you.
+
+## Management key rules
+
+CLIProxyAPI protects its management API. After five wrong keys, the server blocks the address that sent
+them for 30 minutes.
+
+For this reason, CompozyOS stops after one refusal. It sends no more requests with that key until you
+act. Your sessions continue to use the proxy. To continue:
+
+- If the key is wrong, click **Enter the management key** and enter the correct one.
+- If you corrected the key on the server, click **Check now** or run `compozy provider proxy check`.
+
+No button in the app deletes only the management key. To remove it, run
+`compozy provider proxy connect` again with the same address, and leave **Management key** empty.
+
+## Test accounts when quota returns
+
+CLIProxyAPI can keep an account out of its pool after the account gets its quota back. CompozyOS
+corrects this. It is on when you connect with a management key, and **Test accounts when quota returns**
+turns it off.
+
+- CompozyOS looks at waiting accounts every 15 minutes, and also at the return time of an account.
+- It reads the usage of the account first. This step uses no model quota.
+- Only when the account has quota again does it ask the server to test the account. This test can use a
+  small quantity of quota.
+- After a failed test, it waits 30 minutes before the next test of that account.
+
+If the server has no endpoint for this test, CompozyOS turns the function off and tells you. To test
+one account now, use its ID from `compozy provider usage list --accounts -o json`:
+
+```bash
+compozy provider proxy recheck acc_0123456789abcdef
+```
+
+CompozyOS refuses this command for an account that is off or that needs a new sign-in.
+
+## Waiting for quota
+
+When every account of a pool is at its limit, the proxy refuses the turn. With
+**Continue sessions when quota returns** on, the session waits. It shows **Waiting for quota** and, when
+the time is known, how long the wait can be. The session is not failed, and you do not need to act.
+
+When an account returns:
+
+- If the agent did no work before the refusal, CompozyOS sends your message again.
+- If the agent did some work, CompozyOS tells it that quota returned. It asks the agent to check the
+  present state and to continue without repeated steps.
+
+The session that waits longest continues first. The others follow in order, a short time apart. If the
+proxy refuses again, the others continue to wait. This order keeps one returned account from all the
+sessions at the same time.
+
+What you can do during the wait:
+
+| Action                                    | Result                                                                                                                                                |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Do nothing                                | The session continues by itself.                                                                                                                      |
+| Send a new message                        | If the agent already did work, your message runs at once and replaces the wait. If not, the first message runs first, and the new one follows.        |
+| Continue with another agent               | A new session continues the conversation on a different provider. See [Continue and fork](/docs/sessions/lifecycle#continuing-and-forking-a-session). |
+| Select **Don't continue**                 | The wait ends. The session stays open, and a message that did not run is marked as not sent.                                                          |
+| Stop or archive the session               | The wait ends too.                                                                                                                                    |
+| Turn off the proxy, or use direct sign-in | The waiting sessions continue in the same order on the direct route.                                                                                  |
+
+Limits of the wait:
+
+- After the first refusal, a session continues when an account returns. After the second one, the next
+  attempt also waits at least one minute. This delay doubles with each refusal.
+- After five refusals without progress, CompozyOS stops the automatic attempts. The session tells you,
+  and your message stays until you act.
+- The wait survives a daemon restart. If `session.restart.auto_continue` is `false`, a session does not
+  continue by itself after a restart.
+- The time limit of a child session stops during the wait.
+- Loops, Goals, and automations do not use this wait. They keep their own retry rules.
+- A provider on its direct sign-in does not use this wait. See
+  [Wait for a provider limit to reset](/docs/agents/providers#wait-for-a-provider-limit-to-reset).
+
+With **Continue sessions when quota returns** off, the session shows the limit but does not continue by
+itself.
+
+## Turn off or disconnect
+
+```bash
+compozy provider proxy off
+compozy provider proxy on
+compozy provider proxy disconnect --yes
+```
+
+`off` keeps the address and the keys, and sends each provider to its direct sign-in from the next turn.
+`disconnect` also deletes the address and both keys. In Settings, use **Use the provider proxy** and
+**Disconnect…**.
+
+## Move from a manual setup
+
+If you already sent your agents to a proxy with scripts or environment variables:
+
+1. Connect the proxy as in [Step 1](#step-1-connect-the-proxy).
+2. Remove the custom commands that start a proxy script:
+
+   ```bash
+   compozy config unset providers.codex.command
+   compozy config unset providers.agy.command
+   ```
+
+3. Optionally, remove `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN` from `~/.claude/settings.json`. In
+   CompozyOS sessions, the CompozyOS route is used in both cases. That file still controls `claude` in
+   your own terminal.
+
+## Configuration
+
+`[provider_proxy]` lives only in your user `config.toml` (`~/.compozy/config.toml`). CompozyOS refuses
+it in workspace and profile files. Changes apply live. Agents cannot change these keys.
+
+```toml
+[provider_proxy]
+enabled = true
+kind = "cliproxyapi"
+base_url = "http://127.0.0.1:8317"
+client_key_ref = "vault:providers/provider-proxy/client-key"
+management_key_ref = "vault:providers/provider-proxy/management-key"
+recheck_accounts = true
+resume_sessions = true
+
+[provider_proxy.providers]
+claude = "automatic"
+codex = "automatic"
+agy = "direct"
+```
+
+| Key                  | Default         | Rule                                                                            |
+| -------------------- | --------------- | ------------------------------------------------------------------------------- |
+| `enabled`            | `false`         | `true` needs `base_url`.                                                        |
+| `kind`               | `"cliproxyapi"` | The only value in this version.                                                 |
+| `base_url`           | none            | `https`, or `http` to `localhost`, a loopback address, or a private IP address. |
+| `client_key_ref`     | none            | A `vault:providers/…` or `env:` reference. CompozyOS refuses a plain key.       |
+| `management_key_ref` | none            | The same rule. Optional.                                                        |
+| `recheck_accounts`   | `true`          | Tests accounts when quota returns. Needs the management key.                    |
+| `resume_sessions`    | `true`          | `false` shows the limit but does not continue the session.                      |
+| `providers.<id>`     | set on connect  | `automatic` or `direct`. The only IDs are `claude`, `codex`, and `agy`.         |
+
+## For agents and scripts
+
+Agents can read the state of the proxy, but they cannot connect it, change it, or test an account.
+
+| Tool                             | What it returns                                                                                 |
+| -------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `compozy__provider_proxy_status` | The state, the routes, and the pools. It does not return the address.                           |
+| `compozy__provider_usage_list`   | The usage of each provider, with `pool` and `accounts` for the proxy. Account names are hidden. |
+| `compozy__subagent_status`       | `waiting_for_quota` and `until` for a subagent that waits.                                      |
+
+A subagent that waits for quota did not fail. The agent that started it must not start it again.
+
+| Route                                                                         | Purpose                                                                  |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `GET /api/provider-proxy`                                                     | Read the state, the routes, and the pools.                               |
+| `PUT /api/provider-proxy`                                                     | Check, then save the address and the keys. No response returns a key.    |
+| `PATCH /api/provider-proxy`                                                   | Change `enabled`, `providers`, `recheck_accounts`, or `resume_sessions`. |
+| `DELETE /api/provider-proxy`                                                  | Delete the connection and both keys.                                     |
+| `POST /api/provider-proxy/check`                                              | Check now.                                                               |
+| `POST /api/provider-proxy/accounts/{account_id}/recheck`                      | Test one account.                                                        |
+| `POST /api/workspaces/{workspace_id}/sessions/{session_id}/quota-wait/cancel` | End the wait of one session. It is the same as **Don't continue**.       |
+
+The same routes exist over UDS. Another device can read the proxy state, but only the local operator can
+change it. A session that waits has `waiting_on: "provider_quota"` and a `quota_wait` object with
+`provider`, `since`, `until`, and `attempt`.
+
+## Troubleshooting
+
+| Error code                                             | Cause                                                            | Fix                                                                               |
+| ------------------------------------------------------ | ---------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `provider_proxy_unreachable`                           | The server does not answer.                                      | Start the server, or run `compozy provider proxy off`.                            |
+| `provider_proxy_client_key_refused`                    | The server refused the client key.                               | Run `compozy provider proxy connect` with a valid key.                            |
+| `provider_proxy_management_key_refused`                | The server refused the management key.                           | See [Management key rules](#management-key-rules).                                |
+| `provider_proxy_update_required`                       | The server has no v8 management API.                             | Update CLIProxyAPI.                                                               |
+| `provider_proxy_address_not_allowed`                   | The address uses `http` to a public host, or has a path.         | Use `https`, or a private IP address. `http` with a private host name is refused. |
+| `provider_proxy_private_http_acknowledgement_required` | A script sent a private `http` address without its confirmation. | Set `acknowledge_private_http` to `true` in the `PUT` request.                    |
+| `provider_proxy_no_account`                            | No account of this provider is signed in.                        | Sign in again in CLIProxyAPI.                                                     |
+| `provider_proxy_agent_unsupported`                     | The installed adapter cannot use a proxy.                        | Run `compozy provider adapter update` with the provider ID.                       |
+| `provider_proxy_provider_unsupported`                  | This provider cannot use the proxy.                              | Remove it from `provider_proxy.providers`.                                        |
+| `provider_proxy_operator_only`                         | An agent or another device tried to change the proxy.            | Make the change on the computer that runs CompozyOS.                              |
+
+## Related pages
+
+- [Provider usage](/docs/agents/provider-usage): remaining quota, reset times, and accounts.
+- [Providers](/docs/agents/providers): provider IDs, logins, and custom commands.
+- [`compozy provider proxy`](/docs/cli/provider/proxy): CLI reference.
+- [Session lifecycle](/docs/sessions/lifecycle): how sessions stop, wait, and continue.

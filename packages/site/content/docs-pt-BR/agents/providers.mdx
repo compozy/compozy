@@ -64,6 +64,8 @@ Cada provider define explicitamente como se autentica. O CompozyOS não presume 
 
 Os providers ACP diretos e o provider direto `pi` usam `native_cli` por padrão. Providers com chave de API que usam o adaptador do Pi adotam `bound_secret` por padrão porque seu contrato público exige uma chave gerenciada pelo CompozyOS. Providers personalizados com `credential_slots` usam `bound_secret` por padrão. Sem slots, usam `native_cli`, a menos que você defina `auth_mode = "none"` explicitamente.
 
+Os providers integrados `claude`, `codex` e `agy` também podem usar as contas de um servidor CLIProxyAPI no lugar do próprio login. Consulte [Proxy dos provedores](/docs/agents/provider-proxy).
+
 Providers `native_cli` não podem definir `credential_slots`. Para que o CompozyOS injete uma chave em um comando ACP nativo, defina `auth_mode = "bound_secret"` na configuração específica do provider e declare os slots ali. Assim, a injeção de segredos exige uma escolha explícita e as variáveis do shell do daemon não substituem o login do provider sem aviso.
 
 ## Campos de configuração do provider
@@ -346,6 +348,8 @@ Seus prompts, as mensagens de outras sessões, os comandos e os prompts de Goals
 - Se o provider recusar de novo depois da hora informada, a próxima espera dura no mínimo um minuto. Ela dobra a cada recusa, até uma hora.
 
 Quando o provider não informa a hora, nada aguarda. A espera não sobrevive à reinicialização do daemon. As ativações permanecem na fila, e a próxima recusa inicia a espera novamente.
+
+Essas regras valem para um provider no login direto. Uma sessão que usa um [proxy dos provedores](/docs/agents/provider-proxy#waiting-for-quota) pode aguardar com o turno inteiro, manter a espera depois da reinicialização do daemon e continuar sozinha quando uma conta volta.
 
 Uma automação com política de novas tentativas não inicia uma tentativa que ocorreria antes dessa hora. Ela também não inicia outra tentativa quando o provider exige um novo login. Nesses casos, a execução falha com o erro do provider.
 
@@ -715,6 +719,8 @@ Enquanto uma chamada de `compozy__clarify` aguarda a resposta do operador, o dae
 - [Definições de agentes](/docs/agents/definitions) explica os campos de `AGENT.md` que fazem referência a providers.
 - [Inicialização de agentes](/docs/agents/spawning) mostra como o comando efetivo do provider inicia um processo ACP.
 - [Catálogo de modelos dos providers](/docs/agents/model-catalog) descreve o catálogo do daemon, as fontes, o ciclo de atualização, a projeção compatível com OpenAI e a extensão `model.source`.
+- [Proxy dos provedores](/docs/agents/provider-proxy) conecta um servidor CLIProxyAPI com várias contas por provider.
+- [Uso dos provedores](/docs/agents/provider-usage) mostra a cota restante de cada conta e o horário de redefinição.
 - [Referência da CLI de agentes](/docs/cli/agent) lista os comandos atuais de inspeção de `compozy agent`.
 - [CLI de `compozy provider models`](/docs/cli/provider/models) permite consultar e atualizar o catálogo sem interface gráfica.
 

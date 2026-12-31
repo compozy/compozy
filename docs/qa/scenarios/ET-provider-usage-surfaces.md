@@ -4,8 +4,8 @@ area: ET
 title: Read and refresh provider usage through profile-scoped public surfaces
 persona: Ada
 journey: J-provider-usage
-expected: HTTP, UDS, CLI and native tools expose the same profile-scoped cache without credentials; only local explicit actions can authorize Keychain access.
-entry_points: compozy provider usage; /api/provider-usage; compozy__provider_usage_list; compozy__provider_usage_refresh
+expected: HTTP, UDS, CLI and native tools expose the same profile-scoped cache without credentials; only local explicit actions can authorize Keychain access; rows of a provider proxy add pool and accounts with hidden names, and only the local operator can read full names.
+entry_points: compozy provider usage; compozy provider usage list --accounts; /api/provider-usage; compozy__provider_usage_list; compozy__provider_usage_refresh; compozy__provider_proxy_status
 qa_status: untested
 bug_ids:
 fix_status:
@@ -13,7 +13,7 @@ retest_status:
 fix_commits:
 evidence:
 last_report: docs/qa/reports/2026-11-07-provider-enable-toggle.md
-overlaps: APP-provider-usage-tray
+overlaps: APP-provider-usage-tray; RT-provider-proxy
 ---
 
 Provider Usage slice B2 adds the backend surfaces. The spec's trailing QA pair owns the integrated
@@ -244,7 +244,7 @@ background collection must show the Keychain account's usage with one silent
 Keychain read, then reuse the cached login on later polls without another read or
 any prompt. Explicit Refresh may read the Keychain as it does without a file. A
 valid file must still win without any Keychain read. With an expired file and
-consent off, show `Needs Keychain access`; with denied or timed-out background
+consent off, show `Needs access to its login in Keychain`; with denied or timed-out background
 access, show the existing access-recovery state; with no Keychain login, keep the
 file's `Run claude /login` diagnosis. Linux and Windows still use only the file.
 Never read or modify real credentials.
@@ -261,5 +261,19 @@ the app, disclosure arrows should update without animation even when OS animatio
 
 With RTL enabled, open the Usage window and expand a provider with a spend cap. Compare the row
 cue, reset countdown, measured time and spend with the LTR view. Confirm the controls mirror
-while the values still read `88% used`, `1 min ago` and `$12.40 of $50.00` in that order. The
-DetailExpandedRtl story uses the same targets as DetailExpanded.
+while the values still read `12%`, the reset wait and `$12.40 of $50.00` in that order.
+
+## Provider proxy accounts (spec `provider-proxy`, 2026-12-30)
+
+Not walked. Use a controlled server and fictional account names.
+
+1. Read `GET /api/provider-usage` over HTTP and UDS with a connected proxy. A routed provider has `pool`, `accounts` and one window with
+   the ID `pool`. Its `used_percent` is the share of accounts that are not available: two of five gives 40.
+2. Read `compozy provider usage list`, then add `--accounts`, then `--show-accounts`. The first has one row per provider. The second has one
+   row per account of the proxy, hidden names and the hint. The third has full names on the host.
+3. Read `?account_names=full` as the local operator, as an agent, from a paired device and with an app token. Only the first gets full
+   names. `?account_names=other` returns `invalid_request`.
+4. Call `compozy__provider_usage_list` for a direct sign-in. Its e-mail address is hidden too.
+5. Confirm that `used_percent` of a direct sign-in agrees with the CLI, and that the web shows 100 minus this value.
+6. Refuse the client key and then the management key. The row keeps the code `provider_proxy_client_key_refused` or
+   `provider_proxy_management_key_refused`, and no response contains a key.
