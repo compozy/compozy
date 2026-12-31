@@ -2,7 +2,7 @@ import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_routes";
 import { useLocale } from "@compozy/i18n/react";
 import { Check, Database, Plus, SearchX, Trash2, X } from "@compozy/ui/icons";
-import { useRef } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 
 import { Alert, AlertAction, AlertDescription, Button, ConfirmDialog, Empty } from "@compozy/ui";
 
@@ -98,13 +98,7 @@ export function ProvidersSettingsPage({
         target={proxyTarget}
       />
 
-      <ProvidersInspector
-        focusProxy={() => {
-          revealProxy();
-          return proxyGroupRef.current;
-        }}
-        page={page}
-      />
+      <ProvidersInspector onOpenProxy={revealProxy} page={page} />
 
       <ProviderDeleteDialog
         target={page.deleteTarget.mode === "open" ? page.deleteTarget.entry : null}
@@ -248,14 +242,23 @@ function ProvidersCatalog({ page, onOpenProxy }: { page: ProvidersPage; onOpenPr
 
 function ProvidersInspector({
   page,
-  focusProxy,
+  onOpenProxy,
 }: {
   page: ProvidersPage;
-  /** Shows the Provider proxy group and gives the element that takes focus. */
-  focusProxy: () => HTMLElement | null;
+  /** Shows the Provider proxy group and moves focus to it. */
+  onOpenProxy: () => void;
 }) {
   const leavesForProxy = useRef(false);
   const { inspector } = page;
+  const closed = inspector.mode === "closed";
+  const openProxy = useEffectEvent(onOpenProxy);
+  // The dialog cannot give focus to the group: it moves on to the first control inside it. So the
+  // dialog leaves focus alone, and the group takes it when the dialog is gone.
+  useEffect(() => {
+    if (!closed || !leavesForProxy.current) return;
+    leavesForProxy.current = false;
+    openProxy();
+  }, [closed]);
   const inspectorEntry =
     inspector.mode === "inspect" || inspector.mode === "edit" ? inspector.entry : null;
   const inspectorDraft =
@@ -265,17 +268,13 @@ function ProvidersInspector({
 
   return (
     <ProviderDetailDialog
-      finalFocus={() => {
-        if (!leavesForProxy.current) return true;
-        leavesForProxy.current = false;
-        return focusProxy() ?? true;
-      }}
+      finalFocus={() => !leavesForProxy.current}
       onOpenProxy={() => {
         leavesForProxy.current = true;
         page.closeInspector();
       }}
       proxyRoute={liveEntry ? page.proxyRouteOf(liveEntry) : null}
-      open={inspector.mode !== "closed"}
+      open={!closed}
       mode={inspector.mode === "closed" ? "inspect" : inspector.mode}
       entry={inspectorEntry}
       liveEntry={liveEntry}
