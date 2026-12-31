@@ -550,6 +550,7 @@ func TestAppAccessPolicy(t *testing.T) {
 			"updateProviderProxy",
 			"disconnectProviderProxy",
 			"checkProviderProxy",
+			"recheckProviderProxyAccount",
 			"getSettingsProviderUsage",
 			"updateSettingsProviderUsage",
 			"getSettingsProviderAdapters",

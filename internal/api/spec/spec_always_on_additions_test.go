@@ -318,8 +318,8 @@ type approvedAdditionWalker struct {
 // alwaysOnHardeningEnumValues are the enum members the spec adds; no existing member is removed.
 var alwaysOnHardeningEnumValues = map[string][]string{
 	"#/components/schemas/ToolCallEventPayload/properties/kind":           {"tool_call.held"},
-	"#/components/schemas/WorkSignal/properties/kind":                     {"held_input"},
-	"#/components/schemas/SignalSourceState/properties/kind":              {"held_input"},
+	"#/components/schemas/WorkSignal/properties/kind":                     {"held_input", "provider_quota"},
+	"#/components/schemas/SignalSourceState/properties/kind":              {"held_input", "provider_quota"},
 	"#/components/schemas/CreateAgentPayload/properties/permissions":      {"approve-edits", "auto"},
 	"#/components/schemas/DuplicateAgentOverrides/properties/permissions": {"approve-edits", "auto"},
 	"#/components/schemas/SettingsPermissionsPayload/properties/mode":     {"approve-edits", "auto"},

@@ -8732,8 +8732,8 @@ func addCredentialSchemas(t *testing.T, baseline map[string]any) int {
 	return count
 }
 
-// Provider quota wait adds optional quota_wait state and provider_quota enum entries
-// to session, supervision work-signal, and subagent schemas.
+// Provider quota wait adds optional quota_wait state and the provider_quota waiting_on member to session
+// schemas, and the wait fields to subagent schemas. alwaysOnHardeningEnumValues approves the work-signal member.
 func addProviderQuotaWaitSchemas(t *testing.T, baseline map[string]any) {
 	t.Helper()
 	components := baseline["components"].(map[string]any)["schemas"].(map[string]any)
@@ -8773,12 +8773,6 @@ func addProviderQuotaWaitSchemas(t *testing.T, baseline map[string]any) {
 			for child := range maps.Values(node) {
 				walk(child)
 			}
-			if values, ok := node["enum"].([]any); ok &&
-				slices.Contains(values, any("agent_progress")) &&
-				!slices.Contains(values, any("provider_quota")) {
-				node["enum"] = append(values, "provider_quota")
-				counts["work signal"]++
-			}
 			properties, ok := node["properties"].(map[string]any)
 			if !ok {
 				return
@@ -8799,7 +8793,7 @@ func addProviderQuotaWaitSchemas(t *testing.T, baseline map[string]any) {
 		}
 	}
 	walk(baseline)
-	for _, name := range []string{"session", "work signal", "subagent"} {
+	for _, name := range []string{"session", "subagent"} {
 		if counts[name] == 0 {
 			t.Fatalf("approved provider quota wait addition: no historical %s schemas", name)
 		}
