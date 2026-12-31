@@ -47,7 +47,8 @@ export function useSessionListSearch(
   const normalizedFilter = foldSearchText(activeSearch.trim());
   const listed = useSubagentContextSessions(
     sessions,
-    revealedSession,
+    // The Always-on shelf lists only its agents: a revealed subagent would stand as a row of its own.
+    view.shelf === "always_on" ? null : revealedSession,
     remoteSearch && normalizedFilter !== "",
     view.shelf === "archive",
     view.filtering

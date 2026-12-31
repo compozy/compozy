@@ -76,10 +76,14 @@ const NO_COMPUTERS: ReturnType<typeof remoteMessageScopes> = new Map();
 
 type Computers = ReturnType<typeof useSessionListComputers>;
 
-/** The computers that the list shows now, without this one. */
+/**
+ * The computers that the list shows now, without this one. A computer the Always-on shelf leaves
+ * out is not searched either: it never gets a read for that shelf (US-002 EC-2).
+ */
 function listedComputers(multi: Computers | null): readonly ComputerSessionsSource[] {
   if (multi === null) return [];
-  if (multi.scopedRemoteSource) return [multi.scopedRemoteSource];
+  const scoped = multi.scopedRemoteSource;
+  if (scoped) return multi.alwaysOnOmitted.some(item => item.id === scoped.key) ? [] : [scoped];
   return multi.multiComputerVisible ? multi.computerSources.sources : [];
 }
 
