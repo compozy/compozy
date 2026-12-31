@@ -16,7 +16,7 @@ const (
 
 var providerProxyDiagnosticCodeSpecs = []DiagnosticCodeSpec{
 	{Code: CodeProviderProxyAddressNotAllowed, Category: CategoryProvider},
-	{Code: CodeProviderProxyPrivateHTTPAcknowledgementRequired, Category: CategoryProvider},
+	{Code: CodeProviderProxyPrivateHTTPAckRequired, Category: CategoryProvider},
 	{Code: CodeProviderProxyAgentUnsupported, Category: CategoryProvider},
 	{Code: CodeProviderProxyClientKeyRefused, Category: CategoryProvider},
 	{Code: CodeProviderProxyManagementKeyRefused, Category: CategoryProvider},

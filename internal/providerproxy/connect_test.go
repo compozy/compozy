@@ -655,7 +655,7 @@ func TestConnectRouteIdentityChangeAndPrivateHTTP(t *testing.T) {
 		})
 		defer unsub()
 
-		srv.rotateKeys("client-v2", "mgmt-v1")
+		srv.setKeys("client-v2", "mgmt-v1")
 		if _, err := h.svc.Connect(t.Context(), ConnectRequest{
 			BaseURL:       srv.URL,
 			ClientKey:     "client-v2",
