@@ -49,6 +49,8 @@ export type SessionStopAttribution =
   | { kind: "escalated" }
   /** Supervision stopped the session after `noWorkMs` without a work signal (`null` when the episode's start is unknown). */
   | { kind: "inactivity"; noWorkMs: number | null }
+  /** CompozyOS stopped the turn to wait for quota. The quota notice and its marker explain it. */
+  | { kind: "quota_wait" }
   /** Any other daemon stop (shutdown, timeout, hook…), with its stated detail when there is one. */
   | { kind: "other"; detail: string | null };
 
@@ -74,6 +76,7 @@ export function stopAttributionDetail(
 ): string | null {
   switch (stop.kind) {
     case "user":
+    case "quota_wait":
       return null;
     case "escalated":
       return m.transcript_status_the_agent_didnt_answer_the_stop_so_it({}, { locale });
@@ -230,6 +233,7 @@ export function deriveWorkingStatus(
   switch (lastTurn.cause) {
     case "stopped": {
       const stop = lastTurn.stop ?? { kind: "user" as const };
+      if (stop.kind === "quota_wait") return { kind: "hidden" };
       const byYou = stop.kind === "user";
       const detail = stopAttributionDetail(stop, locale);
       // The turn's fold already reads "You stopped after …"; the row only

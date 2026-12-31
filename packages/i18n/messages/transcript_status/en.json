@@ -234,6 +234,7 @@
     "transcript_status_rate_limited": "rate limited",
     "transcript_status_sign_in_expired": "sign-in expired",
     "transcript_status_no_longer_needed": "no longer needed",
+    "transcript_status_quota_wait_stop_failed": "couldn't stop the turn to wait for quota",
     "transcript_status_older_history_is_no_longer_retained": "Older history is no longer retained",
     "transcript_status_showing_the_history_that_is_still_saved": " — showing the history that is still saved.",
     "transcript_status_the_conversation_history_was_reset_while_you_were": "The conversation history was reset while you were away",

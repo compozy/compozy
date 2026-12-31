@@ -147,6 +147,22 @@ describe("transcriptRows", () => {
     }
   );
 
+  it.each([
+    ["user_requested", "You stopped after 7s"],
+    ["spawn_ttl_expired", "Stopped after 7s"],
+    ["quota_wait", undefined],
+  ])("names the user only for a stop of the user (%s)", (cause, text) => {
+    const receipt = event({
+      type: "session.turn_quiesced",
+      turn_id: "msg_1",
+      timestamp: "2026-12-12T12:00:07Z",
+      raw: { scope: "turn", turn_id: "msg_1", verified: true, stop_cause: cause },
+    });
+    const start = event({ type: "usage", turn_id: "msg_1", timestamp: "2026-12-12T12:00:00Z" });
+
+    expect(only(rowsOf([start, receipt]), "turn-end")[0]?.text).toBe(text);
+  });
+
   it("warns in the language of the reader that the CompozyOS tools did not load", () => {
     const kind = "transcript_marker.tools_unavailable";
     const parts = [event({ type: "marker", marker: { kind, summary: "Tools unavailable." } })];

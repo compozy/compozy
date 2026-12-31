@@ -77,6 +77,18 @@ type promptRequest struct {
 type queuedPromptDispatch struct {
 	quotaWait *store.SessionInputQuotaWait
 	batch     *queuedPromptBatch
+	// restoredTurnID names the refused turn that recorded the input of a restored row.
+	restoredTurnID string
+}
+
+func (r *promptRequest) setRestoredTurnID(turnID string) {
+	if turnID == "" {
+		return
+	}
+	if r.queued == nil {
+		r.queued = &queuedPromptDispatch{}
+	}
+	r.queued.restoredTurnID = turnID
 }
 
 func (r promptRequest) quotaWaitValue() *store.SessionInputQuotaWait {
@@ -134,7 +146,7 @@ func (m *Manager) recordPromptInputEvent(
 	if req.inputRecorded {
 		return nil
 	}
-	if _, restored := store.OriginalInputMessageID(req.messageID); restored {
+	if req.queued != nil && req.queued.restoredTurnID != "" {
 		// The turn that the provider refused already recorded this input.
 		req.inputRecorded = true
 		return nil

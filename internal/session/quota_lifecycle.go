@@ -354,17 +354,29 @@ func (m *Manager) resumeQuotaWaitLifetimesForCanceled(
 	if target == nil || len(canceled) == 0 {
 		return
 	}
-	var earliest time.Time
+	var waitStarted, segStarted time.Time
 	for i := range canceled {
-		if canceled[i].QuotaWait != nil && !canceled[i].QuotaWait.WaitStartedAt.IsZero() {
-			if earliest.IsZero() || canceled[i].QuotaWait.WaitStartedAt.Before(earliest) {
-				earliest = canceled[i].QuotaWait.WaitStartedAt
+		w := canceled[i].QuotaWait
+		if w == nil {
+			continue
+		}
+		seg := w.RefusedAt.UTC()
+		if seg.IsZero() {
+			seg = w.WaitStartedAt.UTC()
+		}
+		if seg.IsZero() {
+			continue
+		}
+		if segStarted.IsZero() || seg.After(segStarted) {
+			segStarted = seg
+			waitStarted = w.WaitStartedAt.UTC()
+			if waitStarted.IsZero() {
+				waitStarted = seg
 			}
 		}
 	}
-	if earliest.IsZero() {
+	if waitStarted.IsZero() {
 		return
 	}
-	waited := max(m.now().UTC().Sub(earliest), time.Duration(0))
-	m.resumeQuotaWaitLifetimes(ctx, target, waited)
+	m.shiftWorkerTTLForQuotaWait(ctx, target, waitStarted, segStarted, m.now().UTC())
 }

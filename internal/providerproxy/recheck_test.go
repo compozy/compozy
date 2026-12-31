@@ -1019,9 +1019,11 @@ func TestAccountRecheck(t *testing.T) {
 					const (
 						clientKey = "fixture-a17-client-key"
 						mgmtKey   = "fixture-a17-mgmt-key"
+						// Larger than the socket buffers of both ends.
+						partialBodyBytes = 32 << 20
 					)
 					var credHits, verifyHits atomic.Int32
-					verifyHeadersSent := make(chan struct{})
+					verifyBodyRead := make(chan struct{})
 					var signalOnce sync.Once
 					srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 						w.Header().Set("X-CPA-VERSION", "8.1.36")
@@ -1043,13 +1045,11 @@ func TestAccountRecheck(t *testing.T) {
 						case verifyPath:
 							verifyHits.Add(1)
 							w.WriteHeader(statusCode)
-							if _, err := w.Write([]byte(`{"err`)); err != nil {
+							// The write ends only after the client reads the body, so the client has the status.
+							if _, err := w.Write(bytes.Repeat([]byte("x"), partialBodyBytes)); err != nil {
 								return
 							}
-							if flusher, ok := w.(http.Flusher); ok {
-								flusher.Flush()
-							}
-							signalOnce.Do(func() { close(verifyHeadersSent) })
+							signalOnce.Do(func() { close(verifyBodyRead) })
 							<-r.Context().Done()
 						default:
 							w.WriteHeader(http.StatusNotFound)
@@ -1059,9 +1059,10 @@ func TestAccountRecheck(t *testing.T) {
 
 					refs := map[string]string{}
 					s := New(Options{
-						Config:  config.DefaultProviderProxyConfig(),
-						Logger:  slog.New(slog.NewJSONHandler(&syncBuffer{}, nil)),
-						Resolve: func(_ context.Context, ref string) (string, error) { return refs[ref], nil },
+						Config:           config.DefaultProviderProxyConfig(),
+						MaxResponseBytes: 2 * partialBodyBytes,
+						Logger:           slog.New(slog.NewJSONHandler(&syncBuffer{}, nil)),
+						Resolve:          func(_ context.Context, ref string) (string, error) { return refs[ref], nil },
 						Save: func(_ context.Context, _ config.ProviderProxyConfig, v map[string]string) error {
 							maps.Copy(refs, v)
 							return nil
@@ -1084,9 +1085,9 @@ func TestAccountRecheck(t *testing.T) {
 						errCh <- s.Recheck(callCtx, acctID)
 					}()
 					select {
-					case <-verifyHeadersSent:
-					case <-time.After(2 * time.Second):
-						t.Fatal("verify request did not reach server")
+					case <-verifyBodyRead:
+					case <-time.After(10 * time.Second):
+						t.Fatal("client did not read the verify body")
 					}
 					cancelCall()
 

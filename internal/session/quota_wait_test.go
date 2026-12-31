@@ -5225,11 +5225,15 @@ func TestQuotaRefusedBatchKeepsFollowers(t *testing.T) {
 				}
 			}
 
-			held, err := h.manager.SendPrompt(ctx, target.ID, SendPromptOpts{Message: "hold"})
+			// A sender can use the text of a restored id in its own id. Only the stored origin marks a restored row.
+			const heldID = "held:quota-retry:turn-other"
+			held, err := h.manager.SendPrompt(ctx, target.ID, SendPromptOpts{
+				Message: "hold", MessageID: heldID, IdempotencyKey: "held-key",
+			})
 			if err != nil {
 				t.Fatal(err)
 			}
-			ids := []string{"batch-1", "batch-2", "batch-3"}
+			ids := []string{"batch-1", "batch-2:quota-retry:turn-other", "batch-3"}
 			for _, id := range ids {
 				if _, err := h.manager.SendPrompt(ctx, target.ID, SendPromptOpts{
 					Message: "question " + id, MessageID: id, IdempotencyKey: id + "-key", Mode: BusyInputModeQueue,
@@ -5251,7 +5255,7 @@ func TestQuotaRefusedBatchKeepsFollowers(t *testing.T) {
 				t.Fatalf("refused prompt = %q, want the full batch", refused.Message)
 			}
 
-			wantMode, wantFollowers := store.SessionInputQuotaWaitModeReplay, []string{"batch-2", "batch-3"}
+			wantMode, wantFollowers := store.SessionInputQuotaWaitModeReplay, ids[1:]
 			if tc.progress {
 				wantMode, wantFollowers = store.SessionInputQuotaWaitModeContinue, nil
 			}
@@ -5267,7 +5271,7 @@ func TestQuotaRefusedBatchKeepsFollowers(t *testing.T) {
 				if err := json.Unmarshal(row.Origin, &origin); err != nil {
 					t.Fatalf("decode the origin of %s: %v", id, err)
 				}
-				if original, restored := store.OriginalInputMessageID(row.MessageID); !restored || original != id ||
+				if row.RestoredTurnID == "" || row.OriginalMessageID() != id || row.MessageID == id ||
 					row.Text != "question "+id || origin.SessionID != sender.ID ||
 					row.Status != store.SessionInputQueueStatusQueued {
 					t.Fatalf("follower %d = %+v, want %s back in the queue", index, row, id)
@@ -5315,7 +5319,7 @@ func TestQuotaRefusedBatchKeepsFollowers(t *testing.T) {
 				}
 				recorded[decoded.MessageIDValue()]++
 			}
-			for _, id := range ids {
+			for _, id := range append([]string{heldID}, ids...) {
 				if recorded[id] != 1 {
 					t.Fatalf("user messages = %v, want one for %s", recorded, id)
 				}
@@ -9976,100 +9980,256 @@ func TestOperatorQuotaWaitAdmissionErrors(t *testing.T) {
 	}
 }
 
-// Invariant: worker TTL shift for a quota wait is idempotent across duplicate dispatches,
-// incremental across multi-segment retries and cancellations, and resets for a new wait.
+type quotaTurnTimeoutSpySubagentService struct {
+	SubagentService
+	mu      sync.Mutex
+	pauses  []time.Time
+	resumes []time.Duration
+}
+
+func (s *quotaTurnTimeoutSpySubagentService) PauseTurnTimeout(_ string, pausedAt time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pauses = append(s.pauses, pausedAt)
+}
+
+func (s *quotaTurnTimeoutSpySubagentService) ResumeTurnTimeout(_ string, delta time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.resumes = append(s.resumes, delta)
+}
+
+// Invariant: worker TTL and turn-timeout shifts for a quota wait are accounted per segment across
+// dispatch admission, operator cancellation, silent rollback, and restarts — never double-shifting
+// a segment or adding execution time between repeated waits.
 // Owner: session quota wait lifetime accounting (A-06).
 func TestQuotaWaitWorkerTTLAccounting(t *testing.T) {
 	t.Parallel()
-	ctx := testutil.Context(t)
-	start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
-	clock := newTestQuotaClock(start)
-	pools := newMutableTestProviderPools()
-	router := newBoundTestProxyRouter("claude", "r1")
-	h, _ := newQuotaTestHarness(t, clock, pools, router)
 
-	ttl := start.Add(10 * time.Minute)
-	sess, err := h.manager.Create(ctx, new(CreateOpts{
-		AgentName: "coder", Name: "a06-unit-worker", Workspace: h.workspaceID,
-		Lineage: &store.SessionLineage{TTLExpiresAt: &ttl},
-	}))
-	if err != nil {
-		t.Fatalf("Create() error = %v", err)
-	}
+	t.Run(
+		"Should exclude execution time between repeated waits on cancel, silent rollback, and second admission",
+		func(t *testing.T) {
+			t.Parallel()
+			for _, mode := range []string{"dont_continue", "silent_rollback", "second_admission"} {
+				t.Run(mode, func(t *testing.T) {
+					t.Parallel()
+					ctx := testutil.Context(t)
+					start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+					clock := newTestQuotaClock(start)
+					pools := newMutableTestProviderPools()
+					router := newBoundTestProxyRouter("claude", "r1")
+					h, _ := newQuotaTestHarness(t, clock, pools, router)
+					timeoutSpy := &quotaTurnTimeoutSpySubagentService{SubagentService: h.manager.subagents}
+					h.manager.subagents = timeoutSpy
 
-	// Segment 1: wait 20m, shift at dispatch -> exact +20m.
-	clock.Advance(20 * time.Minute)
-	if delta := h.manager.shiftWorkerTTLForQuotaWait(ctx, sess, start, start, clock.Now()); delta != 20*time.Minute {
-		t.Fatalf("first shift delta = %v, want 20m", delta)
-	}
-	want := ttl.Add(20 * time.Minute)
-	if got := sess.Meta().Lineage.TTLExpiresAt; got == nil || !got.Equal(want) {
-		t.Fatalf("TTL after first shift = %v, want %v", got, want)
-	}
+					ttl := start.Add(10 * time.Minute)
+					sess, err := h.manager.Create(ctx, new(CreateOpts{
+						AgentName: "coder", Name: "a06-repeat-" + mode, Workspace: h.workspaceID,
+						Lineage: &store.SessionLineage{TTLExpiresAt: &ttl},
+					}))
+					if err != nil {
+						t.Fatalf("Create() error = %v", err)
+					}
 
-	// Duplicate call for the same segment at the same timestamp must be a no-op.
-	if delta := h.manager.shiftWorkerTTLForQuotaWait(ctx, sess, start, start, clock.Now()); delta != 0 {
-		t.Fatalf("duplicate shift delta = %v, want 0", delta)
-	}
+					// Segment 1: wait 10m (t=0..10m), then admitted.
+					h.manager.pauseQuotaWaitLifetimes(ctx, sess, start, start)
+					clock.Advance(10 * time.Minute)
+					if delta := h.manager.shiftWorkerTTLForQuotaWait(
+						ctx,
+						sess,
+						start,
+						start,
+						clock.Now(),
+					); delta != 10*time.Minute {
+						t.Fatalf("segment 1 admission delta = %v, want 10m", delta)
+					}
 
-	// Release-and-retry of the exact same segment 2m later adds only the incremental +2m.
-	clock.Advance(2 * time.Minute)
-	if delta := h.manager.shiftWorkerTTLForQuotaWait(ctx, sess, start, start, clock.Now()); delta != 2*time.Minute {
-		t.Fatalf("retry shift delta = %v, want 2m", delta)
-	}
-	want = ttl.Add(22 * time.Minute)
-	if got := sess.Meta().Lineage.TTLExpiresAt; got == nil || !got.Equal(want) {
-		t.Fatalf("TTL after incremental retry shift = %v, want %v", got, want)
-	}
+					// Run 2m (t=10m..12m), then wait 1m in segment 2 (t=12m..13m).
+					clock.Advance(2 * time.Minute)
+					secondRefusalAt := clock.Now()
+					h.manager.pauseQuotaWaitLifetimes(ctx, sess, start, secondRefusalAt)
+					clock.Advance(1 * time.Minute)
 
-	// Attempt 1 ran for 3m, then hit a 2nd refusal (RefusedAt = start + 25m) and waited 4m (to start + 29m).
-	// Only the 4m wait segment is added; the 3m of execution time is excluded.
-	clock.Advance(3 * time.Minute)
-	secondRefusalAt := clock.Now()
-	clock.Advance(4 * time.Minute)
-	if delta := h.manager.shiftWorkerTTLForQuotaWait(
-		ctx, sess, start, secondRefusalAt, clock.Now(),
-	); delta != 4*time.Minute {
-		t.Fatalf("second segment shift delta = %v, want 4m", delta)
-	}
-	want = ttl.Add(26 * time.Minute)
-	if got := sess.Meta().Lineage.TTLExpiresAt; got == nil || !got.Equal(want) {
-		t.Fatalf("TTL after second segment shift = %v, want %v", got, want)
-	}
+					canceledRow := store.SessionInputQueueEntry{
+						ID:        "in-repeat-wait",
+						SessionID: sess.ID,
+						QuotaWait: &store.SessionInputQuotaWait{
+							Mode:          store.SessionInputQuotaWaitModeReplay,
+							WaitStartedAt: start,
+							RefusedAt:     secondRefusalAt,
+							Attempt:       2,
+						},
+					}
 
-	// Operator cancellation when already accounted must be a no-op; a later cancel with
-	// elapsed now-start (after clearSession) shifts only the remaining unshifted portion.
-	h.manager.pauseQuotaWaitLifetimes(ctx, sess, start)
-	h.manager.resumeQuotaWaitLifetimes(ctx, sess, 26*time.Minute)
-	if got := sess.Meta().Lineage.TTLExpiresAt; got == nil || !got.Equal(want) {
-		t.Fatalf("TTL after already-accounted cancel = %v, want %v", got, want)
-	}
-	h.manager.resumeQuotaWaitLifetimes(ctx, sess, clock.Now().Sub(start))
-	want = ttl.Add(29 * time.Minute)
-	if got := sess.Meta().Lineage.TTLExpiresAt; got == nil || !got.Equal(want) {
-		t.Fatalf("TTL after incremental cancel = %v, want %v", got, want)
-	}
+					switch mode {
+					case "dont_continue":
+						// Mirrors CancelQuotaWait: clearSession runs before resumeQuotaWaitLifetimesForCanceled.
+						h.manager.quotaWaitTrack.clearSession(sess.ID)
+						h.manager.resumeQuotaWaitLifetimesForCanceled(
+							ctx,
+							sess,
+							[]store.SessionInputQueueEntry{canceledRow},
+						)
+						// Duplicate cancel must be a no-op.
+						h.manager.resumeQuotaWaitLifetimesForCanceled(
+							ctx,
+							sess,
+							[]store.SessionInputQueueEntry{canceledRow},
+						)
+					case "silent_rollback":
+						h.manager.resumeQuotaWaitLifetimes(ctx, sess)
+						// Duplicate resume after pause cleared must be a no-op.
+						h.manager.resumeQuotaWaitLifetimes(ctx, sess)
+					case "second_admission":
+						if delta := h.manager.shiftWorkerTTLForQuotaWait(
+							ctx, sess, start, secondRefusalAt, clock.Now(),
+						); delta != 1*time.Minute {
+							t.Fatalf("segment 2 admission delta = %v, want 1m", delta)
+						}
+						// Cancel after already-accounted admission must not shift again.
+						h.manager.resumeQuotaWaitLifetimesForCanceled(
+							ctx,
+							sess,
+							[]store.SessionInputQueueEntry{canceledRow},
+						)
+					}
 
-	// A distinct second wait starts later and shifts cleanly on its own.
-	clock.Advance(5 * time.Minute)
-	secondWaitStart := clock.Now()
-	clock.Advance(7 * time.Minute)
-	if delta := h.manager.shiftWorkerTTLForQuotaWait(
-		ctx, sess, secondWaitStart, secondWaitStart, clock.Now(),
-	); delta != 7*time.Minute {
-		t.Fatalf("new wait shift delta = %v, want 7m", delta)
-	}
-	want = ttl.Add(36 * time.Minute)
-	if got := sess.Meta().Lineage.TTLExpiresAt; got == nil || !got.Equal(want) {
-		t.Fatalf("TTL after new wait = %v, want %v", got, want)
-	}
-	diskMeta, err := h.manager.readMetaWithContext(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("readMetaWithContext() error = %v", err)
-	}
-	if diskMeta.Lineage == nil || diskMeta.Lineage.TTLExpiresAt == nil || !diskMeta.Lineage.TTLExpiresAt.Equal(want) {
-		t.Fatalf("persisted TTL = %+v, want %v", diskMeta.Lineage, want)
-	}
+					// Total shift must be 11m (10m + 1m), excluding the 2m of run time.
+					wantTTL := ttl.Add(11 * time.Minute)
+					if got := sess.Meta().Lineage.TTLExpiresAt; got == nil || !got.Equal(wantTTL) {
+						t.Fatalf("%s TTL = %v, want %v (shift 11m, not 13m)", mode, got, wantTTL)
+					}
+					diskMeta, err := h.manager.readMetaWithContext(ctx, sess.ID)
+					if err != nil {
+						t.Fatalf("readMetaWithContext() error = %v", err)
+					}
+					if diskMeta.Lineage == nil || diskMeta.Lineage.TTLExpiresAt == nil ||
+						!diskMeta.Lineage.TTLExpiresAt.Equal(wantTTL) {
+						t.Fatalf("%s persisted TTL = %+v, want %v", mode, diskMeta.Lineage, wantTTL)
+					}
+					if diskMeta.QuotaWaitTTL == nil || diskMeta.QuotaWaitTTL.TotalShifted != 11*time.Minute ||
+						!diskMeta.QuotaWaitTTL.SegmentStartedAt.Equal(secondRefusalAt) ||
+						diskMeta.QuotaWaitTTL.SegmentShifted != 1*time.Minute {
+						t.Fatalf("%s persisted QuotaWaitTTL = %+v, want total=11m seg=1m at %v",
+							mode, diskMeta.QuotaWaitTTL, secondRefusalAt)
+					}
+
+					timeoutSpy.mu.Lock()
+					gotPauses := slices.Clone(timeoutSpy.pauses)
+					gotResumes := slices.Clone(timeoutSpy.resumes)
+					timeoutSpy.mu.Unlock()
+					wantPauses := []time.Time{start, secondRefusalAt}
+					wantResumes := []time.Duration{10 * time.Minute, 1 * time.Minute}
+					if !slices.EqualFunc(gotPauses, wantPauses, time.Time.Equal) {
+						t.Fatalf("%s PauseTurnTimeout calls = %v, want %v", mode, gotPauses, wantPauses)
+					}
+					if !slices.Equal(gotResumes, wantResumes) {
+						t.Fatalf("%s ResumeTurnTimeout calls = %v, want %v", mode, gotResumes, wantResumes)
+					}
+				})
+			}
+		},
+	)
+
+	t.Run(
+		"Should keep duplicate dispatch, incremental retry, stale segment, and new wait idempotent",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(start)
+			pools := newMutableTestProviderPools()
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, _ := newQuotaTestHarness(t, clock, pools, router)
+
+			ttl := start.Add(10 * time.Minute)
+			sess, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "a06-unit-worker", Workspace: h.workspaceID,
+				Lineage: &store.SessionLineage{TTLExpiresAt: &ttl},
+			}))
+			if err != nil {
+				t.Fatalf("Create() error = %v", err)
+			}
+
+			// Segment 1: wait 20m, shift at dispatch -> exact +20m.
+			clock.Advance(20 * time.Minute)
+			if delta := h.manager.shiftWorkerTTLForQuotaWait(
+				ctx,
+				sess,
+				start,
+				start,
+				clock.Now(),
+			); delta != 20*time.Minute {
+				t.Fatalf("first shift delta = %v, want 20m", delta)
+			}
+			want := ttl.Add(20 * time.Minute)
+			if got := sess.Meta().Lineage.TTLExpiresAt; got == nil || !got.Equal(want) {
+				t.Fatalf("TTL after first shift = %v, want %v", got, want)
+			}
+
+			// Duplicate call for the same segment at the same timestamp must be a no-op.
+			if delta := h.manager.shiftWorkerTTLForQuotaWait(ctx, sess, start, start, clock.Now()); delta != 0 {
+				t.Fatalf("duplicate shift delta = %v, want 0", delta)
+			}
+
+			// Release-and-retry of the exact same segment 2m later adds only the incremental +2m.
+			clock.Advance(2 * time.Minute)
+			if delta := h.manager.shiftWorkerTTLForQuotaWait(
+				ctx,
+				sess,
+				start,
+				start,
+				clock.Now(),
+			); delta != 2*time.Minute {
+				t.Fatalf("retry shift delta = %v, want 2m", delta)
+			}
+			want = ttl.Add(22 * time.Minute)
+			if got := sess.Meta().Lineage.TTLExpiresAt; got == nil || !got.Equal(want) {
+				t.Fatalf("TTL after incremental retry shift = %v, want %v", got, want)
+			}
+
+			// Attempt 1 ran for 3m, then hit a 2nd refusal (RefusedAt = start + 25m) and waited 4m (to start + 29m).
+			clock.Advance(3 * time.Minute)
+			secondRefusalAt := clock.Now()
+			clock.Advance(4 * time.Minute)
+			if delta := h.manager.shiftWorkerTTLForQuotaWait(
+				ctx, sess, start, secondRefusalAt, clock.Now(),
+			); delta != 4*time.Minute {
+				t.Fatalf("second segment shift delta = %v, want 4m", delta)
+			}
+			want = ttl.Add(26 * time.Minute)
+			if got := sess.Meta().Lineage.TTLExpiresAt; got == nil || !got.Equal(want) {
+				t.Fatalf("TTL after second segment shift = %v, want %v", got, want)
+			}
+
+			// A stale call referencing segment 1 after segment 2 was already accounted must be a no-op.
+			if delta := h.manager.shiftWorkerTTLForQuotaWait(ctx, sess, start, start, clock.Now()); delta != 0 {
+				t.Fatalf("stale older segment shift delta = %v, want 0", delta)
+			}
+
+			// A distinct second wait starts later and shifts cleanly on its own.
+			clock.Advance(5 * time.Minute)
+			secondWaitStart := clock.Now()
+			clock.Advance(7 * time.Minute)
+			if delta := h.manager.shiftWorkerTTLForQuotaWait(
+				ctx, sess, secondWaitStart, secondWaitStart, clock.Now(),
+			); delta != 7*time.Minute {
+				t.Fatalf("new wait shift delta = %v, want 7m", delta)
+			}
+			want = ttl.Add(33 * time.Minute)
+			if got := sess.Meta().Lineage.TTLExpiresAt; got == nil || !got.Equal(want) {
+				t.Fatalf("TTL after new wait = %v, want %v", got, want)
+			}
+			diskMeta, err := h.manager.readMetaWithContext(ctx, sess.ID)
+			if err != nil {
+				t.Fatalf("readMetaWithContext() error = %v", err)
+			}
+			if diskMeta.Lineage == nil || diskMeta.Lineage.TTLExpiresAt == nil ||
+				!diskMeta.Lineage.TTLExpiresAt.Equal(want) {
+				t.Fatalf("persisted TTL = %+v, want %v", diskMeta.Lineage, want)
+			}
+		},
+	)
 }
 
 func quotaContinueTestMetadata(t *testing.T) json.RawMessage {

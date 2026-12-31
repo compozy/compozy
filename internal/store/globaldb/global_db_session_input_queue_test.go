@@ -5544,6 +5544,13 @@ func TestGlobalDBSessionInputQueueQuotaWait(t *testing.T) {
 				t.Fatalf("EnqueueSessionInput(%s) error = %v", inputs[index].ID, err)
 			}
 		}
+		// A sender can use any text in its id, also the id that the restored agent message gets.
+		restoredID := store.RestoredInputMessageID("agent", "turn-refused")
+		if _, err := db.db.ExecContext(ctx,
+			`UPDATE session_input_queue SET message_id = ? WHERE id = 'later'`, restoredID,
+		); err != nil {
+			t.Fatal(err)
+		}
 		refusedAt := now.Add(time.Minute)
 		for _, id := range []string{"head", "agent", "reply"} {
 			// The refusal can precede the sent receipt, so the reply row stays in dispatch.
@@ -5603,11 +5610,15 @@ func TestGlobalDBSessionInputQueueQuotaWait(t *testing.T) {
 			if want := []string{"wait", "agent-again", "later", "reply-again"}; !slices.Equal(ids, want) {
 				t.Fatalf("queue after insert %d = %v, want %v", attempt, ids, want)
 			}
-			agent, reply := rows[1], rows[3]
+			agent, later, reply := rows[1], rows[2], rows[3]
+			if later.MessageID != restoredID || later.RestoredTurnID != "" || later.OriginalMessageID() != restoredID {
+				t.Fatalf("message of a sender with the text of a restored id = %+v, want it unchanged", later)
+			}
 			if agent.Text != "question agent" || string(agent.Origin) != string(origin) || agent.Priority != 7 ||
 				agent.TaskRunID != "run-agent" || agent.RunGeneration == nil ||
 				agent.OriginClass != store.SessionInputOriginClassAgent || agent.OriginSessionID != "sess-sender" ||
-				agent.MessageID != store.RestoredInputMessageID("", "agent", "turn-refused") {
+				agent.MessageID != restoredID || agent.RestoredTurnID != "turn-refused" ||
+				agent.OriginalMessageID() != "agent" {
 				t.Fatalf("restored agent message = %+v", agent)
 			}
 			if reply.TurnID != "turn-reply-again" || reply.OwnerKind != store.SessionInputOwnerSynthetic ||
@@ -5635,6 +5646,17 @@ func TestGlobalDBSessionInputQueueQuotaWait(t *testing.T) {
 				created,
 				err,
 			)
+		}
+
+		// A promotion keeps the id of the sender, so it also keeps the origin of the row.
+		promoted, _, err := db.PromoteSessionInputToSteer(
+			ctx, sessionID, "agent-again", store.SessionInputQueueInsert{
+				ID: "agent-steer", Text: "question agent", MessageID: "msg-operator",
+				TargetTurnID: "turn-live", QueueCap: 8, Now: refusedAt,
+			},
+		)
+		if err != nil || promoted.MessageID != restoredID || promoted.RestoredTurnID != "turn-refused" {
+			t.Fatalf("PromoteSessionInputToSteer() = (%+v, %v), want the restored origin", promoted, err)
 		}
 
 		canceled, err := db.CancelQuotaWaitBySourceTurn(ctx, sessionID, "turn-refused", refusedAt.Add(time.Second))

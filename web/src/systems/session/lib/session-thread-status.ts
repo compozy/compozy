@@ -115,6 +115,8 @@ const TERMINAL_MARKER_KINDS = new Set([
 /** The durable turn-stop receipt: persisted after verified quiescence, never before an attempted action. */
 const TURN_QUIESCED_EVENT = "session.turn_quiesced";
 const SESSION_STOPPED_EVENT = "session_stopped";
+/** CompozyOS stops a turn with this cause to wait for quota. A session has it only when that stop failed. */
+const QUOTA_WAIT_CAUSE = "quota_wait";
 const FAILED_STOP_REASONS = new Set(["error", "agent_crashed"]);
 
 /** Only a recorded cancellation attributes a session stop to the operator. */
@@ -122,6 +124,12 @@ export function sessionStopCause(reason: string | undefined): "user" | "failure"
   const normalized = reason?.toLowerCase() ?? "";
   if (FAILED_STOP_REASONS.has(normalized)) return "failure";
   return INTERRUPT_STOP_REASONS.has(normalized) ? "user" : "other";
+}
+
+/** Who ended a turn, from the `stop_cause` of its receipt. No cause means the operator. */
+export function turnStopCause(cause: string | undefined): "user" | "quota_wait" | "other" {
+  if (cause === QUOTA_WAIT_CAUSE) return QUOTA_WAIT_CAUSE;
+  return !cause || cause === "user_requested" ? "user" : "other";
 }
 
 /** The session-level stop facts the status row reads beside the transcript. */
@@ -189,9 +197,11 @@ function turnReceiptAttribution(
   if (!isRecord(raw) || raw.scope !== "turn" || raw.verified !== true) return null;
   const receiptTurn = stringField(raw, "turn_id") ?? stringField(data, "turn_id");
   if (turnId && receiptTurn && receiptTurn !== turnId) return null;
-  if (raw.escalated === true) return { kind: "escalated" };
   const cause = stringField(raw, "stop_cause") ?? "";
-  if (cause === "" || cause === "user_requested") return { kind: "user" };
+  const stopCause = turnStopCause(cause);
+  if (stopCause === "quota_wait") return { kind: "quota_wait" };
+  if (raw.escalated === true) return { kind: "escalated" };
+  if (stopCause === "user") return { kind: "user" };
   return { kind: "other", detail: cause.replaceAll("_", " ") };
 }
 
@@ -225,6 +235,9 @@ function sessionStopAttribution(
   if (facts.escalated === true && facts.verified === true) return { kind: "escalated" };
   if (cause === "user_requested" || reason === "user_canceled") return { kind: "user" };
   if (cause === "" && reason === "") return null;
+  if (cause === QUOTA_WAIT_CAUSE) {
+    return { kind: "other", detail: m.transcript_status_quota_wait_stop_failed({}, { locale }) };
+  }
   const detail = facts.stop_detail?.trim();
   return { kind: "other", detail: detail || (cause || reason).replaceAll("_", " ") };
 }
@@ -399,6 +412,9 @@ export function lastSettledTurn(
     endedAtMs = endedAtMs ?? created;
   }
   if (failedByEvidence) {
+    if (facts.state === "stopped" && facts.stop_cause === QUOTA_WAIT_CAUSE) {
+      failureCause = m.transcript_status_quota_wait_stop_failed({}, { locale });
+    }
     return { startedAtMs, endedAtMs, cause: "failed", failureCause };
   }
   if (sessionStop !== null) {

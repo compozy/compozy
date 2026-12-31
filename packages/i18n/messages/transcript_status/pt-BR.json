@@ -234,6 +234,7 @@
     "transcript_status_rate_limited": "limite de requisições atingido",
     "transcript_status_sign_in_expired": "login expirado",
     "transcript_status_no_longer_needed": "não é mais necessário",
+    "transcript_status_quota_wait_stop_failed": "não foi possível parar o turno para aguardar cota",
     "transcript_status_older_history_is_no_longer_retained": "O histórico mais antigo não está mais armazenado",
     "transcript_status_showing_the_history_that_is_still_saved": " — exibindo o histórico que continua salvo.",
     "transcript_status_the_conversation_history_was_reset_while_you_were": "O histórico da conversa foi redefinido na sua ausência",

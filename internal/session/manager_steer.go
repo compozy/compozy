@@ -380,7 +380,9 @@ func (m *Manager) injectedSteerInputRequest(
 	if err != nil {
 		return promptRequest{}, err
 	}
-	meta := acp.PromptMeta{TurnSource: acp.PromptTurnSourceUser, Origin: originWithMessageID(origin, entry.MessageID)}
+	meta := acp.PromptMeta{
+		TurnSource: acp.PromptTurnSourceUser, Origin: originWithMessageID(origin, entry.OriginalMessageID()),
+	}
 	turnSource := TurnSourceUser
 	if entry.SyntheticPrompt != nil {
 		// A promoted wake stays a daemon wake in the transcript instead of reading as operator input.
@@ -391,7 +393,7 @@ func (m *Manager) injectedSteerInputRequest(
 		meta, turnSource = acp.PromptMeta{TurnSource: acp.PromptTurnSourceSynthetic, Synthetic: synthetic},
 			TurnSourceSynthetic
 	}
-	return promptRequest{
+	req := promptRequest{
 		meta:   meta,
 		target: session.ID, turnID: entry.TargetTurnID, turnSource: turnSource,
 		message: entry.Text, authoredMessage: entry.Text,
@@ -402,7 +404,9 @@ func (m *Manager) injectedSteerInputRequest(
 		humanIngress:           entry.HumanIngress,
 		appIngress:             entry.AppIngress,
 		inputIdempotent:        true, attachments: attachmentMetaFromStore(entry.Attachments),
-	}, nil
+	}
+	req.setRestoredTurnID(entry.RestoredTurnID)
+	return req, nil
 }
 
 // steerFallbackWaitsForTurn reports a steer from another session or the daemon

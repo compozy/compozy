@@ -8,14 +8,19 @@
 // no timestamps are fabricated — `endedAtMs` is the recording event's own.
 
 import { isAgentEventPayload } from "@compozy/client-core";
-import { pendingToolTurnAtSessionStop, sessionStopCause } from "./session-thread-status";
+import {
+  pendingToolTurnAtSessionStop,
+  sessionStopCause,
+  turnStopCause,
+} from "./session-thread-status";
 
 export type SessionTurnOutcomeKind = "interrupted" | "stopped";
 
 export interface SessionTurnOutcome {
   turnId: string;
   kind: SessionTurnOutcomeKind;
-  sessionStop?: ReturnType<typeof sessionStopCause>;
+  /** Who ended the turn. A cancel marker has none, because only the operator cancels. */
+  stopCause?: ReturnType<typeof sessionStopCause | typeof turnStopCause>;
   /** When the daemon recorded the end; `null` when the event carried no timestamp. */
   endedAtMs: number | null;
   /** The durable turn receipt said the stop was verified (turn scope). */
@@ -67,7 +72,13 @@ function outcomeOf(data: Record<string, unknown>): SessionTurnOutcome | null {
     if (!isRecord(raw) || raw.scope !== "turn") return null;
     const turnId = stringField(raw, "turn_id") ?? stringField(data, "turn_id");
     if (!turnId) return null;
-    return { turnId, kind: "interrupted", endedAtMs, verified: raw.verified === true };
+    return {
+      turnId,
+      kind: "interrupted",
+      stopCause: turnStopCause(stringField(raw, "stop_cause")),
+      endedAtMs,
+      verified: raw.verified === true,
+    };
   }
   const turnId = stringField(data, "turn_id");
   if (!turnId) return null;
@@ -75,7 +86,7 @@ function outcomeOf(data: Record<string, unknown>): SessionTurnOutcome | null {
     return {
       turnId,
       kind: "stopped",
-      sessionStop: sessionStopCause(stringField(data, "stop_reason")),
+      stopCause: sessionStopCause(stringField(data, "stop_reason")),
       endedAtMs,
       verified: false,
     };

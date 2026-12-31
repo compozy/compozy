@@ -109,7 +109,7 @@ func (m *Manager) silentQuotaTurnMayWait(
 	if m.silentQuotaTurnSessionStopped(target) {
 		m.cancelSilentQuotaWaitsAfterOperatorStop(ctx, target)
 		if stage == silentQuotaWaitRegistered {
-			m.resumeQuotaWaitLifetimes(ctx, target, 0)
+			m.resumeQuotaWaitLifetimes(ctx, target)
 			m.evaluateQuotaPools(plan.key.provider, false)
 		}
 		m.abortSilentQuotaTurnClaim(ctx, plan)
@@ -229,7 +229,7 @@ func (m *Manager) endSilentQuotaRegistration(
 		return
 	}
 	m.unregisterQuotaGateSession(plan.target.ID)
-	m.resumeQuotaWaitLifetimes(ctx, plan.target, 0)
+	m.resumeQuotaWaitLifetimes(ctx, plan.target)
 }
 
 // leaveSilentQuotaGate publishes the end of a registered wait. The registration stopped the release of the

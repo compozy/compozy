@@ -383,7 +383,7 @@ func (s *replyWatchService) OnTurnSettled(ctx context.Context, sessionID, _ stri
 	s.OnSenderTurnSettled(ctx, sessionID)
 }
 func (s *replyWatchService) OnQueueEntryTerminal(ctx context.Context, entry *store.SessionInputQueueEntry) {
-	message, _ := store.OriginalInputMessageID(entry.MessageID)
+	message := entry.OriginalMessageID()
 	if entry.QuotaWait != nil {
 		// The wait row carries the messages of its refused turn, not a message of its own.
 		message = ""
@@ -391,8 +391,7 @@ func (s *replyWatchService) OnQueueEntryTerminal(ctx context.Context, entry *sto
 	s.reconcileTarget(ctx, entry.SessionID, message)
 }
 func (s *replyWatchService) OnSteerResolved(ctx context.Context, sessionID, messageID string) {
-	message, _ := store.OriginalInputMessageID(messageID)
-	s.reconcileTarget(ctx, sessionID, message)
+	s.reconcileTarget(ctx, sessionID, messageID)
 }
 
 func (s *replyWatchService) reconcileTarget(ctx context.Context, target, message string) {

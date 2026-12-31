@@ -3449,8 +3449,8 @@ func TestQuotaWaitSilentTurnConsecutiveAndLimitIntegration(t *testing.T) {
 				return ctrl.count() == 3 && sess.CurrentTurnID() != ""
 			})
 			turn3 := ctrl.at(2)
-			if !strings.Contains(turn3.req.Prompt, quotaContinuePromptHeader) {
-				t.Fatalf("turn 3 prompt = %q, want continue header", turn3.req.Prompt)
+			if !strings.Contains(turn3.req.Message, quotaContinuePromptHeader) {
+				t.Fatalf("turn 3 prompt = %q, want continue header", turn3.req.Message)
 			}
 			turn3.emit(acp.AgentEvent{
 				Type: acp.EventTypeAgentMessage, SessionID: sess.ID,

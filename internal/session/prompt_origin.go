@@ -177,7 +177,6 @@ func (m *Manager) attributeProviderPrompt(
 }
 
 func originWithMessageID(origin *acp.PromptOriginMeta, id string) *acp.PromptOriginMeta {
-	id, _ = store.OriginalInputMessageID(id)
 	if origin.IsSessionMessage() && id == strings.TrimSpace(id) && acp.ValidatePromptOriginInReplyTo(id) == nil {
 		origin.DeliveryMessageID = id
 	}

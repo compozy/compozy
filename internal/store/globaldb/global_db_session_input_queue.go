@@ -145,7 +145,7 @@ func validateCallerOwnedQueueIdentity(req store.SessionInputQueueInsert) error {
 	if req.PromptAdmissionID != "" || (req.MessageID != "" && req.OwnerKind != store.SessionInputOwnerSynthetic) ||
 		req.IdempotencyKey != "" ||
 		(req.TurnID != "" && req.OwnerKind != store.SessionInputOwnerSynthetic) ||
-		req.EventID != "" {
+		req.EventID != "" || req.RestoredTurnID != "" {
 		return errors.New("store: prompt admission identity is reserved for admitted session input")
 	}
 	return nil
@@ -381,6 +381,7 @@ func encodeSessionInputQueueInsertParams(
 		OwnerKind:              sql.NullString{String: normalized.OwnerKind, Valid: normalized.OwnerKind != ""},
 		SyntheticPromptJson:    syntheticJSON,
 		QuotaWaitJson:          quotaWaitJSON,
+		QuotaRestoredTurnID:    normalized.RestoredTurnID,
 		SkillInvocationsJson:   string(skillInvocationsJSON),
 		MentionsJson:           store.NormalizeMentionsJSON(normalized.MentionsJSON),
 		BrowserAnnotationsJson: nullableSessionString(normalized.BrowserAnnotationsJSON),
