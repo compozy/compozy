@@ -8,11 +8,15 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
-// errDelegateQuotaWait marks a stopped child that keeps its quota wait after its parent stopped.
-var errDelegateQuotaWait = errors.New("session: cancel the quota wait of a stopped delegate")
+var (
+	// errDelegateQuotaWait marks a stopped child that keeps its quota wait after its parent stopped.
+	errDelegateQuotaWait = errors.New("session: cancel the quota wait of a stopped delegate")
+	// errDelegateInspection marks a delegate whose state could not be read.
+	errDelegateInspection = errors.New("session: inspect delegate lineage")
+)
 
 // retireParentDelegate stops one delegate of a stopped parent. No sweep finds a stopped child, and its wait
-// can open it again, so a failed cancellation of that wait gets more attempts here.
+// can open it again, so a failed read or a failed cancellation of that wait gets more attempts here.
 func (s *subagentService) retireParentDelegate(
 	ctx context.Context, row *store.SessionSubagent, current func() bool,
 ) error {
@@ -21,7 +25,8 @@ func (s *subagentService) retireParentDelegate(
 		stopCtx, cancel := context.WithTimeout(ctx, s.stopBudget())
 		err := s.stopParentDelegate(stopCtx, row)
 		cancel()
-		if !errors.Is(err, errDelegateQuotaWait) || attempt == subagentFinalizeAttempts {
+		retryable := errors.Is(err, errDelegateQuotaWait) || errors.Is(err, errDelegateInspection)
+		if !retryable || attempt == subagentFinalizeAttempts {
 			return err
 		}
 		if !waitForSubagentFinalize(ctx, delay) {

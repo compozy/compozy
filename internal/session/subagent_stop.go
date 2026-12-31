@@ -314,7 +314,7 @@ func delegateInspectionError(id string, err error) error {
 	if errors.Is(err, ErrSessionNotFound) || errors.Is(err, store.ErrSessionNotFound) {
 		return nil
 	}
-	return fmt.Errorf("session: inspect delegate lineage at %q: %w", id, err)
+	return fmt.Errorf("%w at %q: %w", errDelegateInspection, id, err)
 }
 
 func (s *subagentService) OnParentTurnInterrupted(ctx context.Context, parent, turn string) error {

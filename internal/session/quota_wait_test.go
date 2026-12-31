@@ -2448,137 +2448,150 @@ func TestSilentQuotaTurnCheck(t *testing.T) {
 		},
 	)
 
-	t.Run(
-		"Should preserve wait row and replay once when silent quota turn stop fails [O-16]",
-		func(t *testing.T) {
-			t.Parallel()
-			ctx := testutil.Context(t)
-			now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
-			clock := newTestQuotaClock(now)
-			reopens := now.Add(time.Hour)
-			pools := newMutableTestProviderPools()
-			pools.Set("claude", "", ProviderPoolState{
-				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
-			})
-			router := newBoundTestProxyRouter("claude", "r1")
-			h, db := newQuotaTestHarness(t, clock, pools, router)
-			cleanupTestManager(t, h.manager)
+	for _, steerJoins := range []bool{false, true} {
+		t.Run(
+			fmt.Sprintf(
+				"Should replay once when the silent quota turn stop fails with a steer join=%t [O-16]",
+				steerJoins,
+			),
+			func(t *testing.T) {
+				t.Parallel()
+				ctx := testutil.Context(t)
+				now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+				clock := newTestQuotaClock(now)
+				reopens := now.Add(time.Hour)
+				pools := newMutableTestProviderPools()
+				pools.Set("claude", "", ProviderPoolState{
+					Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+				})
+				router := newBoundTestProxyRouter("claude", "r1")
+				h, db := newQuotaTestHarness(t, clock, pools, router)
+				cleanupTestManager(t, h.manager)
 
-			mgr := newManagerWithHarness(t, h,
-				WithSessionCatalog(db),
-				WithSessionInputQueueStore(db),
-				WithNow(clock.Now),
-				WithProviderPools(pools),
-				WithProviderProxy(router),
-				WithSessionStopConfig(compozyconfig.SessionStopConfig{CooperativeGrace: 10 * time.Millisecond}),
-			)
-			cleanupTestManager(t, mgr)
+				var mgr *Manager
+				inputs := &failingQuotaWaitInputStore{GlobalDB: db}
+				if steerJoins {
+					inputs.enqueueBeforeHook = func(ctx context.Context, req store.SessionInputQueueInsert) error {
+						_, joinErr := mgr.CancelPromptWithCause(ctx, req.SessionID, PromptCancelSteerFallback)
+						return joinErr
+					}
+				}
+				mgr = newManagerWithHarness(t, h,
+					WithSessionCatalog(db),
+					WithSessionInputQueueStore(inputs),
+					WithNow(clock.Now),
+					WithProviderPools(pools),
+					WithProviderProxy(router),
+					WithSessionStopConfig(compozyconfig.SessionStopConfig{CooperativeGrace: 10 * time.Millisecond}),
+				)
+				cleanupTestManager(t, mgr)
 
-			var promptCalls, replayCalls atomic.Int32
-			var failRebind atomic.Bool
-			h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
-				n := promptCalls.Add(1)
-				ch := make(chan acp.AgentEvent, 2)
-				if n == 1 {
-					go func() {
-						defer close(ch)
-						<-proc.done
-					}()
+				var promptCalls, replayCalls atomic.Int32
+				var failRebind atomic.Bool
+				h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+					n := promptCalls.Add(1)
+					ch := make(chan acp.AgentEvent, 2)
+					if n == 1 {
+						go func() {
+							defer close(ch)
+							<-proc.done
+						}()
+						return ch, nil
+					}
+					if req.Message == "silent prompt whose cancel fails" {
+						replayCalls.Add(1)
+					}
+					ch <- acp.AgentEvent{
+						Type: acp.EventTypeDone, SessionID: proc.handle.SessionID,
+						TurnID: req.TurnID, Timestamp: clock.Now(),
+					}
+					close(ch)
 					return ch, nil
 				}
-				if req.Message == "silent prompt whose cancel fails" {
-					replayCalls.Add(1)
+				h.driver.cancelHook = func(*fakeProcess) error {
+					return errors.New("agent refused cancel")
 				}
-				ch <- acp.AgentEvent{
-					Type: acp.EventTypeDone, SessionID: proc.handle.SessionID,
-					TurnID: req.TurnID, Timestamp: clock.Now(),
+				h.driver.startHook = func(opts acp.StartOpts, sequence int) (*fakeProcess, error) {
+					if failRebind.Load() {
+						return nil, errors.New("rebind runtime failed")
+					}
+					acpSessionID := fmt.Sprintf("acp-o16-%d", sequence)
+					if opts.ResumeSessionID != "" {
+						acpSessionID = opts.ResumeSessionID
+					}
+					return newFakeProcess(opts.AgentName, opts.Command, opts.Cwd, acpSessionID), nil
 				}
-				close(ch)
-				return ch, nil
-			}
-			h.driver.cancelHook = func(*fakeProcess) error {
-				return errors.New("agent refused cancel")
-			}
-			h.driver.startHook = func(opts acp.StartOpts, sequence int) (*fakeProcess, error) {
-				if failRebind.Load() {
-					return nil, errors.New("rebind runtime failed")
-				}
-				acpSessionID := fmt.Sprintf("acp-o16-%d", sequence)
-				if opts.ResumeSessionID != "" {
-					acpSessionID = opts.ResumeSessionID
-				}
-				return newFakeProcess(opts.AgentName, opts.Command, opts.Cwd, acpSessionID), nil
-			}
 
-			sess, err := mgr.Create(ctx, new(CreateOpts{
-				AgentName: "coder", Name: "o16-silent-cancel-fail", Workspace: h.workspaceID,
-			}))
-			if err != nil {
-				t.Fatalf("Create() error = %v", err)
-			}
+				sess, err := mgr.Create(ctx, new(CreateOpts{
+					AgentName: "coder", Name: "o16-silent-cancel-fail", Workspace: h.workspaceID,
+				}))
+				if err != nil {
+					t.Fatalf("Create() error = %v", err)
+				}
 
-			streamDone := make(chan struct{})
-			go func() {
-				defer close(streamDone)
-				stream, pErr := mgr.Prompt(ctx, sess.ID, "silent prompt whose cancel fails")
-				if pErr != nil {
-					return
-				}
-				for range stream {
-				}
-			}()
-			waitForCondition(t, "silent turn active", func() bool {
-				return promptCalls.Load() == 1 && sess.CurrentTurnID() != ""
-			})
+				streamDone := make(chan struct{})
+				go func() {
+					defer close(streamDone)
+					stream, pErr := mgr.Prompt(ctx, sess.ID, "silent prompt whose cancel fails")
+					if pErr != nil {
+						return
+					}
+					for range stream {
+					}
+				}()
+				waitForCondition(t, "silent turn active", func() bool {
+					return promptCalls.Load() == 1 && sess.CurrentTurnID() != ""
+				})
 
-			failRebind.Store(true)
-			clock.Advance(3 * time.Minute)
-			mgr.checkSilentQuotaTurn(ctx, sess, nil, clock.Now())
-			<-streamDone
-			waitForCondition(t, "session stops after failed silent turn stop", func() bool {
-				if _, live := mgr.Get(sess.ID); live {
-					return false
-				}
+				failRebind.Store(true)
+				clock.Advance(3 * time.Minute)
+				mgr.checkSilentQuotaTurn(ctx, sess, nil, clock.Now())
+				<-streamDone
+				waitForCondition(t, "session stops after failed silent turn stop", func() bool {
+					if _, live := mgr.Get(sess.ID); live {
+						return false
+					}
+					info, stErr := mgr.StoredStatus(ctx, sess.ID)
+					return stErr == nil && info != nil && info.State == StateStopped
+				})
+
 				info, stErr := mgr.StoredStatus(ctx, sess.ID)
-				return stErr == nil && info != nil && info.State == StateStopped
-			})
+				if stErr != nil || info == nil || info.StopReason != store.StopError {
+					t.Fatalf(
+						"StoredStatus after failed silent cancel = (%+v, %v), want StopError (not StopUserCanceled)",
+						info,
+						stErr,
+					)
+				}
+				waits, wErr := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID)
+				if wErr != nil || len(waits) != 1 || waits[0].Text != "silent prompt whose cancel fails" {
+					t.Fatalf("pending waits after failed silent cancel = (%+v, %v), want 1 preserved wait", waits, wErr)
+				}
+				if got := countQuotaNotSentMarkers(t, mgr, sess.ID, "", ""); got != 0 {
+					t.Fatalf("Not sent markers after failed silent cancel = %d, want 0", got)
+				}
 
-			info, stErr := mgr.StoredStatus(ctx, sess.ID)
-			if stErr != nil || info == nil || info.StopReason != store.StopError {
-				t.Fatalf(
-					"StoredStatus after failed silent cancel = (%+v, %v), want StopError (not StopUserCanceled)",
-					info,
-					stErr,
-				)
-			}
-			waits, wErr := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID)
-			if wErr != nil || len(waits) != 1 || waits[0].Text != "silent prompt whose cancel fails" {
-				t.Fatalf("pending waits after failed silent cancel = (%+v, %v), want 1 preserved wait", waits, wErr)
-			}
-			if got := countQuotaNotSentMarkers(t, mgr, sess.ID, "", ""); got != 0 {
-				t.Fatalf("Not sent markers after failed silent cancel = %d, want 0", got)
-			}
-
-			failRebind.Store(false)
-			pools.Set("claude", "", ProviderPoolState{
-				Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
-			})
-			mgr.ProviderPoolChanged("claude")
-			waitForCondition(t, "preserved silent wait replays once on pool open", func() bool {
-				live, ok := mgr.Get(sess.ID)
-				return ok && !live.IsPrompting() && replayCalls.Load() == 1
-			})
-			if err := mgr.WaitForPromptDrains(ctx); err != nil {
-				t.Fatalf("WaitForPromptDrains() error = %v", err)
-			}
-			if got := replayCalls.Load(); got != 1 {
-				t.Fatalf("replayCalls = %d, want 1", got)
-			}
-			if rows, err := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID); err != nil || len(rows) != 0 {
-				t.Fatalf("pending waits after reopen replay = (%+v, %v), want 0", rows, err)
-			}
-		},
-	)
+				failRebind.Store(false)
+				pools.Set("claude", "", ProviderPoolState{
+					Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+				})
+				mgr.ProviderPoolChanged("claude")
+				waitForCondition(t, "preserved silent wait replays once on pool open", func() bool {
+					live, ok := mgr.Get(sess.ID)
+					return ok && !live.IsPrompting() && replayCalls.Load() == 1
+				})
+				if err := mgr.WaitForPromptDrains(ctx); err != nil {
+					t.Fatalf("WaitForPromptDrains() error = %v", err)
+				}
+				if got := replayCalls.Load(); got != 1 {
+					t.Fatalf("replayCalls = %d, want 1", got)
+				}
+				if rows, err := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID); err != nil || len(rows) != 0 {
+					t.Fatalf("pending waits after reopen replay = (%+v, %v), want 0", rows, err)
+				}
+			},
+		)
+	}
 
 	t.Run(
 		"Should end wait when operator CancelPrompt joins a failing silent quota turn stop [O-16]",
@@ -5204,6 +5217,7 @@ type failingQuotaWaitInputStore struct {
 	allPendingWaitsErr     error
 	allPendingWaitsHook    func() error
 	pendingWaitsHook       func(sessionID string) error
+	listPendingHook        func(sessionID string) error
 	releaseHook            func(sessionID, entryID string) error
 	listStoppedHook        func() error
 	cancelLifecycleHook    func(sessionID string) error
@@ -5319,6 +5333,18 @@ func (s *failingQuotaWaitInputStore) ListPendingQuotaWaitInputsForSession(
 		return nil, s.pendingWaitsErr
 	}
 	return s.GlobalDB.ListPendingQuotaWaitInputsForSession(ctx, sessionID)
+}
+
+func (s *failingQuotaWaitInputStore) ListPendingSessionInputs(
+	ctx context.Context,
+	sessionID string,
+) ([]store.SessionInputQueueEntry, error) {
+	if s.listPendingHook != nil {
+		if err := s.listPendingHook(sessionID); err != nil {
+			return nil, err
+		}
+	}
+	return s.GlobalDB.ListPendingSessionInputs(ctx, sessionID)
 }
 
 func (s *failingQuotaWaitInputStore) ListPendingQuotaWaitInputs(
@@ -6885,10 +6911,12 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 				name             string
 				daemonStop       bool
 				failedCancelOnce bool
+				failedReads      int32
 			}{
 				{name: "non_restart_daemon_stop", daemonStop: true},
 				{name: "operator_parent_stop_daemon_alive"},
 				{name: "operator_parent_stop_after_failed_cancel", failedCancelOnce: true},
+				{name: "operator_parent_stop_after_failed_reads", failedReads: 2},
 			} {
 				daemonStop := tc.daemonStop
 				t.Run(tc.name, func(t *testing.T) {
@@ -6993,13 +7021,19 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 						t.Fatalf("NewSubagentService() error = %v", err)
 					}
 					h.manager.SetSubagentService(svc)
-					var delegateCancels atomic.Int32
-					if tc.failedCancelOnce {
+					var delegateCancels, delegateReads atomic.Int32
+					if tc.failedCancelOnce || tc.failedReads > 0 {
 						queue, queueErr := inputqueue.New(&failingQuotaWaitInputStore{
 							GlobalDB: db,
 							cancelLifecycleHook: func(id string) error {
-								if id == stoppedDelegate.ID && delegateCancels.Add(1) == 1 {
+								if id == stoppedDelegate.ID && delegateCancels.Add(1) == 1 && tc.failedCancelOnce {
 									return errors.New("wait cancellation failed")
+								}
+								return nil
+							},
+							listPendingHook: func(id string) error {
+								if id == stoppedDelegate.ID && delegateReads.Add(1) <= tc.failedReads {
+									return errors.New("queue read failed")
 								}
 								return nil
 							},
@@ -7059,6 +7093,9 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 					}
 					if got := delegateCancels.Load(); tc.failedCancelOnce && got != 2 {
 						t.Fatalf("cancellations for the stopped delegate = %d, want a failure and one retry", got)
+					}
+					if got := delegateReads.Load(); got <= tc.failedReads && tc.failedReads > 0 {
+						t.Fatalf("reads of the stopped delegate = %d, want more than %d failures", got, tc.failedReads)
 					}
 				})
 			}

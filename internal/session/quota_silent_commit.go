@@ -82,18 +82,18 @@ func (m *Manager) settleSilentQuotaWait(
 }
 
 // finishSilentQuotaTurn starts the stop of the turn. A turn that already ended in its wait needs no stop, so
-// only its claim goes away.
+// only its claim goes away. The turn stop replaces the cause only when an operator joined the claim.
 func (m *Manager) finishSilentQuotaTurn(ctx context.Context, plan *silentQuotaTurnPlan) {
 	target := plan.target
 	if !m.quotaWaitTrack.isSilentWaitSettled(target.ID, plan.turnID) {
-		m.startSilentQuotaTurnStop(ctx, plan)
+		m.startTurnStop(ctx, plan.run, CauseQuotaWait)
 		return
 	}
-	if cause, joined := target.releaseUnstartedTurnStopClaim(plan.run); joined {
+	if _, joined := target.releaseUnstartedTurnStopClaim(plan.run); joined {
 		if _, operator, _ := target.isTurnStopJoined(plan.run); operator {
 			m.cancelOperatorJoinedSilentQuotaWait(ctx, target, plan.turnID)
 		}
-		m.startTurnStop(ctx, plan.run, cause)
+		m.startTurnStop(ctx, plan.run, CauseQuotaWait)
 		return
 	}
 	m.startNextQueuedInputPrompt(target.ID)
