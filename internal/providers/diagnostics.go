@@ -8,6 +8,12 @@ import (
 	"github.com/compozy/compozy/internal/diagnostics"
 )
 
+const (
+	providerCLIMissingMessage  = "Provider CLI is not installed or not available on PATH."
+	diagnosticEvidenceProvider = "provider"
+	diagnosticEvidenceAction   = "action"
+)
+
 // DiagnosticItem builds the canonical provider diagnostic for a classifier result.
 func DiagnosticItem(providerName string, classification Classification) diagcontract.DiagnosticItem {
 	code := strings.TrimSpace(classification.Code)
@@ -37,9 +43,9 @@ func DiagnosticItem(providerName string, classification Classification) diagcont
 		DataFreshness: diagcontract.FreshnessLive,
 	},
 		diagnostics.WithEvidence(map[string]any{
-			"provider": strings.TrimSpace(providerName),
-			"state":    string(classification.State),
-			"action":   string(actionForClassification(classification)),
+			diagnosticEvidenceProvider: strings.TrimSpace(providerName),
+			"state":                    string(classification.State),
+			diagnosticEvidenceAction:   string(actionForClassification(classification)),
 		}),
 	)
 }

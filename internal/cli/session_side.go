@@ -267,7 +267,7 @@ func sessionSidesBundle(source string, response contract.SessionSidesResponse, n
 			}
 			return renderHumanTable(
 				"Side chats",
-				[]string{"ID", cliTitleHeader, "AGENT", "STATE", "BADGE", cliUpdatedHeader},
+				[]string{"ID", cliTitleHeader, "AGENT", cliStateHeader, "BADGE", cliUpdatedHeader},
 				rows,
 			), nil
 		},

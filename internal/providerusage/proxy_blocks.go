@@ -77,7 +77,7 @@ func windowModelIdentity(w Window) string {
 		model, _, _ := strings.Cut(rest, ":")
 		return modelSlug(model)
 	}
-	if w.ID == "weekly_opus" {
+	if w.ID == claudeWeeklyOpusWindowID {
 		return "opus"
 	}
 	return modelSlug(w.ID)

@@ -10,6 +10,8 @@ import (
 	"unicode"
 )
 
+const claudeWeeklyOpusWindowID = "weekly_opus"
+
 type claudeWindow struct {
 	Utilization *float64 `json:"utilization"`
 	ResetsAt    string   `json:"resets_at"`
@@ -28,7 +30,7 @@ func decodeClaudeUsage(data []byte) (Snapshot, error) {
 	}{
 		{"five_hour", string(WindowKindSession), sessionWindowLabel, WindowKindSession, 18000},
 		{"seven_day", string(WindowKindWeekly), weeklyWindowLabel, WindowKindWeekly, 604800},
-		{"seven_day_opus", "weekly_opus", "Weekly · Opus", WindowKindModel, 604800},
+		{"seven_day_opus", claudeWeeklyOpusWindowID, "Weekly · Opus", WindowKindModel, 604800},
 		{"seven_day_sonnet", "model:sonnet:weekly", "Weekly · Sonnet", WindowKindModel, 604800},
 	} {
 		if window, ok := decodeClaudeWindow(fields[lane.key]); ok {
@@ -201,7 +203,7 @@ func appendClaudeScoped(snapshot *Snapshot, data jsontext.Value) {
 		}
 		id := "model:" + slug + ":weekly"
 		if slug == "opus" {
-			id = "weekly_opus"
+			id = claudeWeeklyOpusWindowID
 		}
 		if seen[id] {
 			continue
