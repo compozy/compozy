@@ -1874,6 +1874,10 @@ func TestSharedBridgeBindingsIsolationAndPassthrough(t *testing.T) {
 					w.WriteHeader(http.StatusOK)
 					return
 				}
+				// The server sees a closed connection only after the handler reads the complete request body.
+				if _, err := io.Copy(io.Discard, r.Body); err != nil {
+					t.Errorf("read upstream request body: %v", err)
+				}
 				close(upstreamStarted)
 				<-r.Context().Done()
 				close(upstreamCanceled)
@@ -1982,10 +1986,13 @@ func TestBridgeReviewFindingsHardening(t *testing.T) {
 			)
 		}
 		releaseHung := make(chan struct{})
-		t.Cleanup(func() { close(releaseHung) })
 
 		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/v1/messages" {
+				// The server sees a closed connection only after the handler reads the complete request body.
+				if _, err := io.Copy(io.Discard, r.Body); err != nil {
+					t.Errorf("read upstream request body: %v", err)
+				}
 				// Never send response headers until request cancels.
 				select {
 				case <-r.Context().Done():
@@ -2012,6 +2019,8 @@ func TestBridgeReviewFindingsHardening(t *testing.T) {
 			}
 		}))
 		t.Cleanup(upstream.Close)
+		// Cleanups run in reverse order: release the handler before Close waits for it.
+		t.Cleanup(func() { close(releaseHung) })
 
 		bridge := New(Options{
 			HomeDir:               t.TempDir(),
