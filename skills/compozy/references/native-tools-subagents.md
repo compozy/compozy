@@ -140,7 +140,8 @@ Set `decision` to `allow-once` or `reject-once`. Only an eligible main session c
 
 `waiting_for_quota: true` in `compozy__subagent_status` means that the child waits for an account of the
 provider proxy. `until` gives the return time when it is known. The child did not fail and continues by
-itself. Do not cancel it, delegate the same work again or send it a prompt. End your turn, and the normal wake
+itself. With automatic resume off (`quota_wait.state: "resume_off"` on the child session), it stays open until a person
+continues it or ends the wait. Do not cancel it, delegate the same work again or send it a prompt. End your turn, and the normal wake
 follows when it settles. If the result is urgent, delegate to a different provider and cancel this child.
 
 Statuses are `queued`, `running`, `waiting` (the child needs approval or input), `completed`, `failed`,
