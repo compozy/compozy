@@ -1787,6 +1787,13 @@ func TestProviderProxyQuotaWaitSubagentRealDaemon(t *testing.T) {
 				st, stErr := d.SubagentService().Get(ctx, workspace.ID, sub.ID)
 				return stErr == nil && st.Status == store.SubagentStatusCompleted && !st.WaitingForQuota
 			})
+			settled, err := d.SubagentService().Get(ctx, workspace.ID, sub.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if settled.Error != nil || settled.Result == nil || *settled.Result != "subagent finished after quota" {
+				t.Fatalf("settled subagent = %+v, want the result of the replayed turn", settled)
+			}
 			waitForConditionWithin(t, "parent wake settles after subagent completion", 10*time.Second, func() bool {
 				return !parent.IsPrompting() &&
 					quotaHasAgentText(quotaStoredEvents(t, ctx, manager, parent.ID), "parent received subagent result")

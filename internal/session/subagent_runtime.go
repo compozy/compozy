@@ -261,6 +261,11 @@ func (r managerSubagentRuntime) Result(ctx context.Context, id string) (subagent
 		}
 		query.BeforeSequence = page[0].Sequence
 	}
+	// A quota replay answers the admitted prompt in a later turn.
+	turn, err := r.m.replayedTurn(ctx, id, turn)
+	if err != nil {
+		return subagentTurnResult{}, err
+	}
 	// Only reply boundaries can split a result. Background updates can occur between any two chunks.
 	events = slices.DeleteFunc(events, func(event store.SessionEvent) bool {
 		if event.TurnID != turn {

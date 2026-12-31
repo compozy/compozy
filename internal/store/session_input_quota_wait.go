@@ -128,6 +128,10 @@ type SessionInputQuotaWaitStore interface {
 	) ([]SessionInputQueueEntry, error)
 	CancelQuotaWaitBySourceTurn(ctx context.Context, sessionID, sourceTurnID string, now time.Time) (bool, error)
 	HasQuotaWaitForSourceTurn(ctx context.Context, sessionID, sourceTurnID string) (bool, error)
+	// GetQuotaWaitForSourceTurn returns the quota wait row of sourceTurnID in any status.
+	GetQuotaWaitForSourceTurn(
+		ctx context.Context, sessionID, sourceTurnID string,
+	) (entry SessionInputQueueEntry, found bool, err error)
 	// ReplaceDispatchingQuotaWaitInput atomically transitions one dispatching quota wait row to canceled
 	// and, when replacement is non-nil, inserts the replacement queued row in the same transaction.
 	ReplaceDispatchingQuotaWaitInput(
