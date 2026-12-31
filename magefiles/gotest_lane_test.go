@@ -534,12 +534,19 @@ func TestIntegrationUnifiedPartition(t *testing.T) {
 
 		const pkg = compozyModulePath + "internal/daemon"
 		const total = 5
-		tests := map[string][]string{pkg: {"TestFast"}}
-		census := &goTestCensus{DefaultSplitTestSeconds: 1, SplitTests: map[string]float64{}}
-		for i, seconds := range []float64{233, 195, 161, 138, 105} {
-			name := "TestSlow" + strconv.Itoa(i)
-			tests[pkg] = append(tests[pkg], name)
-			census.SplitTests[pkg+"#"+name] = seconds
+		// With uniform weights, the first and last tests would share a shard.
+		tests := map[string][]string{pkg: {
+			"TestBoot", "TestCredentials", "TestHealth", "TestLoop", "TestReceipt", "TestRestart",
+		}}
+		census := &goTestCensus{
+			DefaultSplitTestSeconds: 1,
+			SplitTests: map[string]float64{
+				pkg + "#TestBoot":        161,
+				pkg + "#TestCredentials": 105,
+				pkg + "#TestLoop":        233,
+				pkg + "#TestReceipt":     138,
+				pkg + "#TestRestart":     195,
+			},
 		}
 		var assigned []string
 		for _, row := range workflow.Jobs["integration"].Strategy.Matrix.Include {
@@ -555,9 +562,11 @@ func TestIntegrationUnifiedPartition(t *testing.T) {
 				t.Fatalf("daemon shard %d invocations = %+v", shard.index, invocations)
 			}
 			selected := invocations[0].tests
-			slow := len(selected)
-			if slices.Contains(selected, "TestFast") {
-				slow--
+			slow := 0
+			for _, name := range selected {
+				if _, measured := census.SplitTests[pkg+"#"+name]; measured {
+					slow++
+				}
 			}
 			if slow != 1 {
 				t.Fatalf("daemon shard %d selected %v, want one slow test", shard.index, selected)
