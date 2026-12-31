@@ -115,23 +115,39 @@ func isQuotaReplay(entry *store.SessionInputQueueEntry) bool {
 }
 
 // refusedInputContinues reports whether CompozyOS sends the refused input of a session again by itself.
-// After the attempt limit the wait row stays, but only a person can continue it.
+// A queued follower has no wait row after the replay of its batch ran, and it continues.
 func (m *Manager) refusedInputContinues(ctx context.Context, sessionID string) (bool, error) {
-	waits, err := m.inputQueue.PendingQuotaWaits(ctx, sessionID)
-	if err != nil {
-		return false, fmt.Errorf("session: read quota waits: %w", err)
-	}
-	ended := len(waits) > 0 && m.quotaGateIsReopenPaused(sessionID)
-	for i := range waits {
-		ended = ended || (waits[i].QuotaWait != nil && waits[i].QuotaWait.Attempt >= quotaGateMaxRefusals)
-	}
-	return !ended, nil
+	pending, continues, err := m.inspectQuotaWaits(ctx, sessionID)
+	return err == nil && (!pending || continues), err
 }
 
 // quotaWaitContinues reports whether the session has a quota wait that ends without a person.
 func (m *Manager) quotaWaitContinues(ctx context.Context, sessionID string) (bool, error) {
-	pending, err := m.hasPendingQuotaWait(ctx, sessionID)
-	return pending && !m.quotaGateIsReopenPaused(sessionID), err
+	pending, continues, err := m.inspectQuotaWaits(ctx, sessionID)
+	return pending && continues, err
+}
+
+// inspectQuotaWaits reports whether the session has a pending wait row, and whether each row continues without
+// a person. After the attempt limit, or with automatic resume off, the row stays until a person continues it.
+func (m *Manager) inspectQuotaWaits(ctx context.Context, sessionID string) (pending, continues bool, err error) {
+	targetID := strings.TrimSpace(sessionID)
+	if m == nil || m.inputQueue == nil || targetID == "" {
+		return false, false, nil
+	}
+	waits, err := m.inputQueue.PendingQuotaWaits(ctx, targetID)
+	if err != nil {
+		return false, false, fmt.Errorf("session: read quota waits: %w", err)
+	}
+	continues = true
+	for i := range waits {
+		if waits[i].QuotaWait == nil {
+			continue
+		}
+		pending = true
+		state, _ := m.quotaWaitStateFor(targetID, waits[i].QuotaWait)
+		continues = continues && (state == QuotaWaitStateWaiting || state == QuotaWaitStateContinuing)
+	}
+	return pending, continues, nil
 }
 
 // refusedInput names an input that a refused turn recorded and a later turn carries.

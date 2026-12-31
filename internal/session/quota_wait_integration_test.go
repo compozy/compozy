@@ -191,6 +191,15 @@ func TestQuotaWaitRefusalReplayContinueAndCrashWindowIntegration(t *testing.T) {
 		}
 		// An extension must not read a final result while the input of the turn still waits.
 		assertExtensionTurn(t, ctx, h.manager, sess.ID, waits[0].QuotaWait.SourceTurnID, extensionTurnRunning)
+		// With automatic resume off only a person can continue the wait, so the refusal is the result.
+		pools.Set("claude", "", ProviderPoolState{
+			Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: false,
+		})
+		assertExtensionTurn(t, ctx, h.manager, sess.ID, waits[0].QuotaWait.SourceTurnID, extensionTurnFailed)
+		pools.Set("claude", "", ProviderPoolState{
+			Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+		})
+		assertExtensionTurn(t, ctx, h.manager, sess.ID, waits[0].QuotaWait.SourceTurnID, extensionTurnRunning)
 
 		// Advance clock 1h 52m and open the pool.
 		clock.Advance(112 * time.Minute)
@@ -759,6 +768,17 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 				t.Fatal(err)
 			}
 
+			for _, ev := range []acp.AgentEvent{
+				acp.AgentEvent{Type: acp.EventTypeUserMessage, Text: "never-sent prompt"}.WithMessageID("kept-message"),
+				{Type: acp.EventTypeError, Error: "rate limited"},
+			} {
+				ev.SessionID, ev.TurnID, ev.Timestamp = sReplay.Info().ACPSessionID, "t-rep", start
+				if err := h.manager.recordEvent(ctx, sReplay, ev); err != nil {
+					t.Fatalf("recordEvent(%s) error = %v", ev.Type, err)
+				}
+			}
+			assertExtensionTurn(t, ctx, h.manager, sReplay.ID, "t-rep", extensionTurnRunning)
+
 			if err := h.manager.StopWithCause(ctx, sContinue.ID, CauseShutdown, "daemon shutdown"); err != nil {
 				t.Fatalf("StopWithCause(continue) error = %v", err)
 			}
@@ -800,6 +820,28 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 				contWaiting || contInfo != nil {
 				t.Fatalf("continue QuotaWaitForSession after auto_continue=false boot = (%+v, %t, %v), want nil",
 					contInfo, contWaiting, err)
+			}
+
+			// Only a person can continue the kept message, so its readers get the refusal as the result.
+			assertExtensionTurn(t, ctx, restarted, sReplay.ID, "t-rep", extensionTurnFailed)
+			sender, err := restarted.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "it006-auto-off-sender", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create(sender) error = %v", err)
+			}
+			restarted.restartInputsHeld.Store(sender.ID, true)
+			watches, err := NewReplyWatchService(db, restarted)
+			if err != nil {
+				t.Fatalf("NewReplyWatchService() error = %v", err)
+			}
+			watch := registerReplyTestWatch(t, h, db, sender, sReplay, "kept")
+			if err := watches.Recover(ctx); err != nil {
+				t.Fatalf("Recover() error = %v", err)
+			}
+			settled := requireReplyWatchState(t, db, watch.ID, store.ReplyWatchDelivered)
+			if settled.Outcome != store.ReplyOutcomeFailed || settled.TurnID != "t-rep" {
+				t.Fatalf("watch after auto_continue=false boot = %+v, want the failure of the refused turn", settled)
 			}
 		},
 	)
