@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"text/tabwriter"
@@ -20,6 +21,7 @@ const (
 	providerProxyConnectAction    = "connect"
 	providerProxyDisconnectAction = "disconnect"
 	providerProxyOnAction         = "on"
+	providerProxyRecheckAction    = "recheck"
 	privateHTTPWarning            = "Private network HTTP does not encrypt the connection."
 )
 
@@ -39,6 +41,11 @@ func (c *daemonClient) ProviderProxy(ctx context.Context, action string, body an
 	case agentInstanceCheckAction:
 		method = http.MethodPost
 		path += "/check"
+	case providerProxyRecheckAction:
+		accountID, _ := body.(string)
+		method = http.MethodPost
+		path += "/accounts/" + url.PathEscape(accountID) + "/recheck"
+		body = nil
 	}
 	var result providerproxy.Status
 	err := c.doJSON(ctx, method, path, nil, body, &result)
@@ -51,6 +58,7 @@ func newProviderProxyCommand(deps commandDeps) *cobra.Command {
 		providerProxyConnectAction,
 		statusCommandKey,
 		agentInstanceCheckAction,
+		providerProxyRecheckAction,
 		providerProxyOnAction,
 		cliOffValue,
 		providerProxyDisconnectAction,
@@ -59,6 +67,7 @@ func newProviderProxyCommand(deps commandDeps) *cobra.Command {
 		providerProxyConnectAction:    "Check and save the provider proxy",
 		statusCommandKey:              "Show the provider proxy state",
 		agentInstanceCheckAction:      "Check the provider proxy",
+		providerProxyRecheckAction:    "Recheck one provider proxy account",
 		providerProxyOnAction:         "Enable the provider proxy",
 		cliOffValue:                   "Disable the provider proxy",
 		providerProxyDisconnectAction: "Delete the provider proxy connection",
@@ -98,6 +107,9 @@ func newProviderProxyCommand(deps commandDeps) *cobra.Command {
 					outputBundle{
 						jsonValue: result,
 						human: func() (string, error) {
+							if action == providerProxyRecheckAction {
+								return renderProxyRecheck(args[0]), nil
+							}
 							return renderProxyForPermissions(action, result, permissionMode), nil
 						},
 					},
@@ -109,6 +121,10 @@ func newProviderProxyCommand(deps commandDeps) *cobra.Command {
 			cmd.Args = cobra.ExactArgs(1)
 			cmd.Flags().BoolVar(&vault, "keys-from-vault", false, "Read the proxy keys from the Vault")
 			cmd.Flags().StringSliceVar(&except, "except", nil, "Keep this provider on direct sign-in")
+		}
+		if action == providerProxyRecheckAction {
+			cmd.Use += " <account_id>"
+			cmd.Args = cobra.ExactArgs(1)
 		}
 		if action == providerProxyDisconnectAction {
 			cmd.Flags().BoolVar(&yes, "yes", false, "Confirm deletion of the address and both keys")
@@ -156,6 +172,8 @@ func providerProxyRequestBody(
 			}
 		}
 		return r, nil
+	case providerProxyRecheckAction:
+		return args[0], nil
 	case providerProxyOnAction, cliOffValue:
 		on := action == providerProxyOnAction
 		return providerproxy.Patch{Enabled: &on}, nil
@@ -200,6 +218,10 @@ func readProxyPrompt(
 		return "", fmt.Errorf("write proxy prompt newline: %w", nlErr)
 	}
 	return string(value), nil
+}
+
+func renderProxyRecheck(accountID string) string {
+	return fmt.Sprintf(humanLabel("Account %s is available again.")+"\n", accountID)
 }
 
 func renderProxy(action string, v providerproxy.Status) string {
@@ -347,6 +369,14 @@ func writeProxyNotes(
 				fmt.Fprintf(b, humanLabel("Sign in to %s again in CLIProxyAPI.")+"\n", names[id])
 			}
 		}
+	}
+	if v.Recheck.Reason == providerproxy.RecheckReasonEndpointUnavailable {
+		fmt.Fprintln(
+			b,
+			humanLabel(
+				"Automatic account rechecks are off because this CLIProxyAPI version has no verify endpoint.",
+			),
+		)
 	}
 	if v.Error != nil {
 		fmt.Fprintln(b, humanLabel(v.Error.Action))

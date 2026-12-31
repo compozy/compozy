@@ -60,6 +60,7 @@ type ProxyAccountBlock struct {
 type ProxyUpstreamResponse struct {
 	StatusCode int
 	Body       []byte
+	RetryAfter *time.Time
 }
 
 type ProxyCollectorOptions struct {
@@ -130,20 +131,15 @@ func ProxyQuotaAvailable(family string, statusCode int, body, agyModelsBody []by
 	default:
 		return false
 	}
-	if err != nil || blocked {
+	if err != nil || blocked || len(snapshot.Windows) == 0 {
 		return false
 	}
-	measured := false
 	for _, w := range snapshot.Windows {
-		if w.UsedPercent == nil {
-			continue
-		}
-		measured = true
-		if *w.UsedPercent >= 100 {
+		if w.UsedPercent == nil || *w.UsedPercent >= 100 {
 			return false
 		}
 	}
-	return measured
+	return true
 }
 
 func decodeProxyAgyUsage(summaryBody, modelsBody []byte) (Snapshot, error) {
@@ -165,6 +161,9 @@ func decodeProxyAgyUsage(summaryBody, modelsBody []byte) (Snapshot, error) {
 			modelsErr = NewUsageError(ErrorCodeParseError, agyLabel)
 		} else {
 			geminiWindows, modelsErr = available.geminiWindows()
+		}
+		if modelsErr != nil {
+			return Snapshot{}, modelsErr
 		}
 	}
 	windows := mergeAgyWindows(summaryWindows, geminiWindows)
@@ -258,9 +257,12 @@ func proxyAddressNotAllowedError() *UsageError {
 	}
 }
 
-func classifyProxyStatusCode(statusCode int, providerName string) *UsageError {
+func classifyProxyStatusCode(statusCode int, retryAfter *time.Time, providerName string) *UsageError {
 	switch statusCode {
 	case http.StatusTooManyRequests:
+		if retryAfter != nil {
+			return RateLimited(providerName, *retryAfter)
+		}
 		return NewUsageError(ErrorCodeProviderRateLimited, providerName)
 	case http.StatusUnauthorized:
 		return NewUsageError(ErrorCodeAuthExpired, providerName)

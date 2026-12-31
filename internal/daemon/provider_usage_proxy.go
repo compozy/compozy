@@ -89,6 +89,7 @@ func (a *providerUsageProxyAdapter) ReadUsage(
 	return providerusage.ProxyUpstreamResponse{
 		StatusCode: resp.StatusCode,
 		Body:       []byte(resp.Body),
+		RetryAfter: resp.RetryAfter,
 	}, nil
 }
 
@@ -105,6 +106,7 @@ func (a *providerUsageProxyAdapter) ReadAgyModels(
 	return providerusage.ProxyUpstreamResponse{
 		StatusCode: resp.StatusCode,
 		Body:       []byte(resp.Body),
+		RetryAfter: resp.RetryAfter,
 	}, nil
 }
 

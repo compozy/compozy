@@ -4369,6 +4369,13 @@
             "resource": "sessions",
             "app_access": "denied"
         },
+        "recheckProviderProxyAccount": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.providers.recheckProviderProxyAccount({ path: { \"account_id\": \"account_id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.RecheckProviderProxyAccount(ctx, client.RecheckProviderProxyAccountParams{AccountID: \"account_id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "providers",
+            "app_access": "denied"
+        },
         "reconfirmPeerComputerMove": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.reconfirmPeerComputerMove({ path: { \"move_id\": \"move_id\" }, body: { /* request fields */ } });",
             "go": "c, err := client.New(ctx, client.WithBaseURL(\"http://127.0.0.1:2123\"))\nif err != nil { return err }\n\nresult, err := c.ReconfirmPeerComputerMove(ctx, client.ReconfirmPeerComputerMoveParams{MoveID: \"move_id\"}, client.ReconfirmRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",

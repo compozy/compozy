@@ -4319,6 +4319,23 @@ export interface paths {
     patch: operations["updateProviderProxy"];
     trace?: never;
   };
+  "/api/provider-proxy/accounts/{account_id}/recheck": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Recheck one provider proxy account (experimental) */
+    post: operations["recheckProviderProxyAccount"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/provider-proxy/check": {
     parameters: {
       query?: never;
@@ -21877,6 +21894,8 @@ export interface components {
     ProviderProxyRecheckStatus: {
       available: boolean;
       enabled: boolean;
+      /** @enum {string} */
+      reason?: "verify_endpoint_unavailable" | "management_key_missing" | "management_key_refused";
     };
     ProviderProxyStatus: {
       base_url?: string;
@@ -56817,6 +56836,83 @@ export interface operations {
         };
       };
       /** @description Cannot save the connection */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  recheckProviderProxyAccount: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Provider proxy account ID */
+        account_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Provider proxy state */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProviderProxyStatus"];
+        };
+      };
+      /** @description Invalid connection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Operator required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Provider proxy account not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Provider proxy account cannot be rechecked */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Cannot recheck the provider proxy account */
       500: {
         headers: {
           [name: string]: unknown;

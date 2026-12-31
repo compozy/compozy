@@ -30,5 +30,25 @@ func providerProxyOperations() []OperationSpec {
 				{Status: 503, Description: "Service unavailable", Body: contract.ErrorPayload{}},
 			}})
 	}
+	ops = append(ops, OperationSpec{
+		Method:      httpMethodPost,
+		Path:        "/api/provider-proxy/accounts/{account_id}/recheck",
+		OperationID: "recheckProviderProxyAccount",
+		Summary:     "Recheck one provider proxy account (experimental)",
+		Stability:   schemaStabilityExperimental,
+		AppAccess:   AppAccessDenied,
+		Tags:        []string{specProvidersKey},
+		Transports:  []Transport{TransportHTTP, TransportUDS},
+		Parameters:  []ParameterSpec{pathParam("account_id", "Provider proxy account ID")},
+		Responses: []ResponseSpec{
+			{Status: 200, Description: "Provider proxy state", Body: providerproxy.Status{}},
+			{Status: 400, Description: "Invalid connection", Body: contract.ErrorPayload{}},
+			{Status: 403, Description: "Operator required", Body: contract.ErrorPayload{}},
+			{Status: 404, Description: "Provider proxy account not found", Body: contract.ErrorPayload{}},
+			{Status: 409, Description: "Provider proxy account cannot be rechecked", Body: contract.ErrorPayload{}},
+			{Status: 500, Description: "Cannot recheck the provider proxy account", Body: contract.ErrorPayload{}},
+			{Status: 503, Description: "Service unavailable", Body: contract.ErrorPayload{}},
+		},
+	})
 	return ops
 }

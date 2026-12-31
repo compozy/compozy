@@ -93,6 +93,14 @@ func TestRemoteOperatorRoutes(t *testing.T) {
 				http.StatusForbidden,
 				providerproxy.ProblemCodeOperatorOnly,
 			},
+			{
+				"Should deny remote POST account recheck",
+				settings,
+				http.MethodPost,
+				"/accounts/acc_1/recheck",
+				http.StatusForbidden,
+				providerproxy.ProblemCodeOperatorOnly,
+			},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				reply := httptest.NewRecorder()

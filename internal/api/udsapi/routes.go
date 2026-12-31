@@ -358,6 +358,7 @@ func registerProviderUsageRoutes(api gin.IRouter, handlers *Handlers) {
 	api.PATCH("/provider-proxy", handlers.ProviderProxyRequest)
 	api.DELETE("/provider-proxy", handlers.ProviderProxyRequest)
 	api.POST("/provider-proxy/check", handlers.ProviderProxyRequest)
+	api.POST("/provider-proxy/accounts/:account_id/recheck", handlers.RecheckProviderProxyAccount)
 	api.GET("/provider-usage", handlers.ListProviderUsage)
 	api.GET("/provider-usage/providers/:provider_id", handlers.ListProviderUsage)
 	api.POST("/provider-usage/refresh", handlers.RefreshProviderUsage)

@@ -9,6 +9,8 @@
     "daemon_errors_provider_proxy_private_http_acknowledgement_required": "Confirme que este endereço HTTP de rede privada envia credenciais sem criptografia antes de conectar.",
     "daemon_errors_provider_proxy_operator_only": "Somente o operador pode alterar o proxy dos provedores.",
     "daemon_errors_provider_proxy_provider_unsupported": "Este provedor não pode usar o proxy dos provedores.",
+    "daemon_errors_provider_proxy_account_not_found": "A conta do proxy dos provedores não foi encontrada.",
+    "daemon_errors_provider_proxy_account_recheck_ineligible": "Esta conta está desativada ou precisa de login.",
     "daemon_errors_provider_proxy_unreachable": "O proxy dos provedores não responde.",
     "daemon_errors_computer_update_required": "Atualize o outro computador para receber mensagens e comandos de agentes.",
     "daemon_errors_computer_not_added": "Este computador está na sua conta. Adicione-o com compozy__computer_add.",
