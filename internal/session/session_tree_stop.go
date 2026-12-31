@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/compozy/compozy/internal/store"
 	"golang.org/x/sync/errgroup"
@@ -203,6 +204,20 @@ func (m *Manager) RequestStopDescendants(ctx context.Context, workspaceID, rootI
 	})
 }
 
+// cancelStoppedDescendantQuotaWaits reports false when the next pass must try the child again.
+func (m *Manager) cancelStoppedDescendantQuotaWaits(
+	ctx context.Context, childID, rootID string, budget time.Duration,
+) bool {
+	childCtx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
+	if err := m.CancelStoppedSessionQuotaWaits(childCtx, childID); err != nil {
+		m.logger.ErrorContext(ctx, "session.tree.cancel_stopped_quota_waits",
+			"session_id", childID, "root_session_id", rootID, "error", err)
+		return false
+	}
+	return true
+}
+
 func (m *Manager) stopLiveDescendants(ctx context.Context, workspaceID, rootID string) error {
 	tree, err := m.sessionTreeStore()
 	if err != nil {
@@ -230,15 +245,7 @@ func (m *Manager) stopLiveDescendants(ctx context.Context, workspaceID, rootID s
 				pending = append(pending, row.ID)
 				continue
 			}
-			childCtx, cancel := context.WithTimeout(ctx, budget)
-			cancelErr := m.CancelStoppedSessionQuotaWaits(childCtx, row.ID)
-			cancel()
-			if cancelErr != nil {
-				m.logger.ErrorContext(ctx, "session.tree.cancel_stopped_quota_waits",
-					"session_id", row.ID, "root_session_id", rootID, "error", cancelErr)
-				continue
-			}
-			seen[row.ID] = true
+			seen[row.ID] = m.cancelStoppedDescendantQuotaWaits(ctx, row.ID, rootID, budget)
 		}
 		if len(pending) == 0 {
 			if admitted {

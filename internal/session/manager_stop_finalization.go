@@ -69,32 +69,11 @@ func (m *Manager) finalizeStoppedOwned(
 			return errors.Join(append(errs, ctx.Err())...)
 		}
 	}
-	var classificationErr error
-	if session.pendingStopState() {
-		classificationErr = m.restoreActiveStopClassification(session)
-	} else {
-		waitErr = m.classifyDaemonShutdownExit(session, waitErr)
-		classificationErr = m.persistStopClassification(ctx, session, waitErr)
-	}
+	waitErr, classificationErr := m.settleStopClassification(ctx, session, waitErr)
 	errs = appendLifecycleErr(errs, classificationErr)
 	if errors.Is(classificationErr, ErrRecoveryPersistence) {
 		m.dispatchSessionPostStop(ctx, session)
 		return errors.Join(errs...)
-	}
-	if !m.preservesQuotaWaitsForFinalization(session) {
-		canceled, cancelErr := m.cancelQuotaWaitsForLifecycleEntries(ctx, session.ID, "session_stopped")
-		if cancelErr != nil {
-			errs = appendLifecycleErr(errs, cancelErr)
-			m.dispatchSessionPostStop(ctx, session)
-			return errors.Join(append(errs, ErrRecoveryPersistence)...)
-		}
-		if info := session.Info(); info != nil && info.StopReason == store.StopAgentCrashed {
-			for i := range canceled {
-				if quotaWaitEntryHoldsOperatorMessage(&canceled[i]) {
-					m.emitQuotaReplayNotSentMarker(ctx, session, session.ID, &canceled[i])
-				}
-			}
-		}
 	}
 	shuttingDown := m.daemonShuttingDown()
 	if shuttingDown {
@@ -133,6 +112,43 @@ func (m *Manager) finalizeStoppedOwned(
 	errs = appendLifecycleErr(errs, m.closeSessionRecorder(session))
 	session.stopFinalizationErr = errors.Join(errs...)
 	return m.finishStoppedPersistence(ctx, session)
+}
+
+// settleStopClassification stores the cause of the stop, then ends the quota waits that the cause does not keep.
+// It returns the classified exit error and the persistence error.
+func (m *Manager) settleStopClassification(
+	ctx context.Context, session *Session, waitErr error,
+) (exitErr, persistErr error) {
+	exitErr = waitErr
+	if session.pendingStopState() {
+		persistErr = m.restoreActiveStopClassification(session)
+	} else {
+		exitErr = m.classifyDaemonShutdownExit(session, waitErr)
+		persistErr = m.persistStopClassification(ctx, session, exitErr)
+	}
+	if errors.Is(persistErr, ErrRecoveryPersistence) {
+		return exitErr, persistErr
+	}
+	return exitErr, errors.Join(persistErr, m.settleQuotaWaitsOnStop(ctx, session))
+}
+
+func (m *Manager) settleQuotaWaitsOnStop(ctx context.Context, session *Session) error {
+	if m.preservesQuotaWaitsForFinalization(session) {
+		return nil
+	}
+	canceled, err := m.cancelQuotaWaitsForLifecycleEntries(ctx, session.ID, "session_stopped")
+	if err != nil {
+		return errors.Join(err, ErrRecoveryPersistence)
+	}
+	if info := session.Info(); info == nil || info.StopReason != store.StopAgentCrashed {
+		return nil
+	}
+	for i := range canceled {
+		if quotaWaitEntryHoldsOperatorMessage(&canceled[i]) {
+			m.emitQuotaReplayNotSentMarker(ctx, session, session.ID, &canceled[i])
+		}
+	}
+	return nil
 }
 
 func (m *Manager) releaseHostedLaunchAfterExit(ctx context.Context, session *Session) error {
