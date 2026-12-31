@@ -32,15 +32,16 @@ func isDaemonShutdownStop(reason store.StopReason, actor, detail string) bool {
 }
 
 // preservesQuotaWaitsForStop reports whether a stop request or cascade belongs to a daemon
-// shutdown (or boot recovery of one), a quota wait turn stop failure, or a self-detected fatal
-// prompt failure that must leave quota wait rows intact.
+// shutdown (or boot recovery of one), a quota wait turn stop failure, a self-detected fatal
+// prompt failure, or a start that a daemon crash interrupted. These must leave quota wait rows intact.
 func (m *Manager) preservesQuotaWaitsForStop(
 	ctx context.Context, sessionID string, cause StopCause, detail string,
 ) bool {
 	if cause == CauseShutdown || cause == CauseProcessExited || cause == CauseQuotaWait {
 		return true
 	}
-	if cause == CauseFailed && m.sessionHasFatalPromptFailure(sessionID) {
+	if cause == CauseFailed &&
+		(detail == resumeStopDetailStartIncomplete || m.sessionHasFatalPromptFailure(sessionID)) {
 		return true
 	}
 	actor := stopActorForRequest(ctx, cause)

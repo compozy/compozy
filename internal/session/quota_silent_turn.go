@@ -297,9 +297,14 @@ func (m *Manager) silentQuotaTurnSessionStopped(target *Session) bool {
 		return true
 	}
 	target.mu.RLock()
-	stopped := target.State != StateActive || target.replacedBySessionID != "" || target.stopCause != CauseNone
+	replaced := target.replacedBySessionID != ""
+	stopped := target.State != StateActive || replaced || target.stopCause != CauseNone
 	target.mu.RUnlock()
 	if !stopped || m.preservesQuotaWaitsForFinalization(target) {
+		return false
+	}
+	// The exit recovery opens the session again from the wait row of an agent that exited by itself.
+	if !replaced && isUnrequestedProcessExit(target) {
 		return false
 	}
 	if info := target.Info(); info != nil &&

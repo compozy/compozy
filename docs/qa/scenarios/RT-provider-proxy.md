@@ -77,7 +77,9 @@ keys and fictional account names.
     the next message. Until then, an extension reads the turn state `failed`.
 11. Refuse the same session five times. The automatic attempts stop, and the message stays. The notice reads
     **Automatic resume stopped**, and `quota_wait.state` is `attempts_ended`. An extension reads the turn
-    state `failed`. Send a new message. The message that did not run goes first. Repeat with a turn that already
+    state `failed`. Send a new message. The message that did not run goes first. Repeat with a child session
+    whose agent writes some text in the first attempt only, and then stays silent in each attempt. The parent gets one `failed` result. Its error names the attempt limit,
+    and its result has the partial text. Restart the daemon. The result stays `failed`. Repeat with a turn that already
     did work. `quota_wait` is absent. The session shows the provider error with its actions, and the transcript shows `Stopped continuing by itself after repeated quota refusals`.
     Then return an account and make the start of the waiting turn fail. The transcript shows `The queued message still waits.`
     with the cause, and `quota_wait.attempt` increases by one. Restart the daemon and make the session fail to open five
