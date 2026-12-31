@@ -228,6 +228,7 @@ Limites da espera:
 - Se o daemon falhar enquanto inicia uma mensagem em espera, a mensagem volta a esperar quando o CompozyOS consegue provar que o turno não começou. Se ele não conseguir provar isso, a mensagem mostra **Não enviada**. O turno pode ter sido executado, por isso confira o resultado antes de enviar a mensagem de novo.
 - Se `session.restart.auto_continue` for `false`, a sessão não continua sozinha depois que o daemon inicia de novo. Se o agente já fez algum trabalho, a espera termina. Uma mensagem que não foi executada fica salva e é executada antes da sua próxima mensagem. Essa configuração não tem efeito quando só o processo do agente se encerra.
 - O limite de tempo de uma sessão filha fica pausado durante a espera. A sessão pai recebe a resposta do turno executado depois da espera.
+- Se você clicar em **Não continuar** em uma sessão filha, a sessão pai recebe um resultado. Um turno recusado gera `failed` com o erro do provider. Um turno em silêncio que o CompozyOS parou gera `canceled` com o texto parcial. Uma sessão filha que uma reinicialização do daemon parou, e que não foi reaberta, gera `interrupted`. Se a sessão filha tem outra mensagem na fila, a sessão pai recebe o resultado dessa mensagem.
 - Loops, Goals e automações não usam essa espera. Eles mantêm as próprias regras de novas tentativas.
 - Um provider no login direto não usa essa espera. Consulte [Aguardar o fim do limite do provider](/docs/agents/providers#wait-for-a-provider-limit-to-reset).
 

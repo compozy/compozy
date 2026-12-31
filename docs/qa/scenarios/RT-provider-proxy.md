@@ -92,7 +92,9 @@ keys and fictional account names.
     starts and before its first output. The message shows **Not sent**, and it does not run by itself.
 12. Click **Don't continue** during a wait. The notice goes away, and a message that did not run shows **Not sent**. Repeat
     with the cancel route. Repeat with a second message in the queue of an open session. The second message runs,
-    and the canceled one does not. Then turn off **Continue sessions when quota returns** and refuse a turn. The notice reads
+    and the canceled one does not. Repeat on a child session. The parent gets one result: `failed` for a refused turn, and `canceled` with the
+    partial text for a silent turn. Repeat after a daemon restart, before the child opens again. The result is `interrupted`. Repeat with a
+    second message in the queue of the child. The parent gets the answer of that message. Then turn off **Continue sessions when quota returns** and refuse a turn. The notice reads
     **Automatic resume is off** and has no **Don't continue**. `quota_wait.state` is `resume_off`, and an extension reads
     the turn state `failed`. Repeat, but turn the setting off during a wait whose message did not run. The turn state is `failed` too. The notice adds that the waiting message runs before the new one, and it has
     **Don't continue**.
