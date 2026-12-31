@@ -59,7 +59,15 @@ func (s *subagentService) requireStoppedChildResult(ctx context.Context, child s
 }
 
 func (s *subagentService) onChildSettled(ctx context.Context, child string) (bool, error) {
-	settled, parent, err := s.settleChild(ctx, child)
+	return s.settleChildAndParents(ctx, child, false)
+}
+
+// settleChildAndParents settles the delegate of child and then each parent above it. quotaCanceled reports that
+// a person ended the quota wait of child.
+func (s *subagentService) settleChildAndParents(
+	ctx context.Context, child string, quotaCanceled bool,
+) (bool, error) {
+	settled, parent, err := s.settleChild(ctx, child, quotaCanceled)
 	if err != nil {
 		return false, err
 	}
@@ -73,7 +81,9 @@ func (s *subagentService) onChildSettled(ctx context.Context, child string) (boo
 	return settled && parentSettled, nil
 }
 
-func (s *subagentService) settleChild(ctx context.Context, child string) (bool, string, error) {
+func (s *subagentService) settleChild(
+	ctx context.Context, child string, quotaCanceled bool,
+) (bool, string, error) {
 	// Deleting a child session settles it through the manager. That delete owns the
 	// row's removal, so it must not finalize the row or dispatch its settled hook.
 	if s.childSettlementSuppressed(child) {
@@ -98,7 +108,7 @@ func (s *subagentService) settleChild(ctx context.Context, child string) (bool, 
 	defer unlock()
 	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
-	settled, err := s.finalize(ctx, observed)
+	settled, err := s.finalize(ctx, observed, quotaCanceled)
 	return settled, observed.ParentSessionID, err
 }
 
@@ -119,7 +129,9 @@ func (s *subagentService) observeChildForSettlement(
 	return s.observeSettledWorktree(ctx, &row), nil
 }
 
-func (s *subagentService) finalize(ctx context.Context, row *store.SessionSubagent) (bool, error) {
+func (s *subagentService) finalize(
+	ctx context.Context, row *store.SessionSubagent, quotaCanceled bool,
+) (bool, error) {
 	current, err := s.store.GetSubagent(ctx, row.WorkspaceID, row.ID)
 	if err != nil {
 		return false, err
@@ -141,7 +153,7 @@ func (s *subagentService) finalize(ctx context.Context, row *store.SessionSubage
 	if err != nil {
 		return false, err
 	}
-	if child.inTransition() {
+	if child.inTransition(quotaCanceled) {
 		return false, nil
 	}
 	if child.quotaWaitErr != nil || child.WaitingForQuota {
@@ -160,19 +172,22 @@ func (s *subagentService) finalize(ctx context.Context, row *store.SessionSubage
 	if badge == BadgeWaitingForAuth || badge == BadgeWaitingForInput || badge == BadgeNeedsAttention {
 		status = store.SubagentStatusWaiting
 	}
-	if work != store.SubagentWorkStateResultAvailable && child.Info.State != StateStopped {
+	// A message that a stopped child still holds runs when the child opens again, and its turn gives the result.
+	open := child.Info.State != StateStopped || (quotaCanceled && child.Queued > 0)
+	if work != store.SubagentWorkStateResultAvailable && open {
 		return false, s.updateSubagentWorkState(ctx, row, status, work)
 	}
 	return true, s.finalizeAvailable(ctx, row, child, badge)
 }
 
-// inTransition reports a child whose next state decides the result of its delegate.
-func (c *subagentSnapshot) inTransition() bool {
+// inTransition reports a child whose next state decides the result of its delegate. A daemon stop is a
+// transition because the next start opens the child again. It does not after a person ended its quota wait.
+func (c *subagentSnapshot) inTransition(quotaCanceled bool) bool {
 	switch c.Info.State {
 	case StateStopping, StateStarting:
 		return true
 	case StateStopped:
-		return c.Delivering || c.Info.StopReason == store.StopShutdown
+		return c.Delivering || (c.Info.StopReason == store.StopShutdown && !quotaCanceled)
 	default:
 		return c.Delivering
 	}
