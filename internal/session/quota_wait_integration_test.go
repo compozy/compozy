@@ -2111,6 +2111,7 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 			restarted.ProviderPoolChanged("claude")
 
 			waitForCondition(t, "all crash-recovered quota waits reopen and complete", func() bool {
+				clock.Advance(restarted.quotaGate.staggerSpacing) // The gate spaces the releases with this clock.
 				mu.Lock()
 				defer mu.Unlock()
 				// The interrupted start lost its native thread, so its prompt can also carry the earlier context.

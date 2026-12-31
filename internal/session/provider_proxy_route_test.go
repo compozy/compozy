@@ -718,6 +718,7 @@ func TestSessionProviderProxyRouteTransitionsAndHolds(t *testing.T) {
 				runtimeV2 = "durable-origin-claude:2"
 			)
 			router := &mutableTestProxyRouter{}
+			router.SetRoute("claude", newTestBoundProviderRoute(runtimeV1, nil))
 			pools := newMutableTestProviderPools()
 			h := newHarness(t, WithProviderProxy(router), WithProviderPools(pools))
 
@@ -732,7 +733,6 @@ func TestSessionProviderProxyRouteTransitionsAndHolds(t *testing.T) {
 			t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
 
 			providerID := sess.Info().Provider
-			router.SetRoute(providerID, newTestBoundProviderRoute(runtimeV1, nil))
 			pools.Set(providerID, "", ProviderPoolState{
 				Status:         ProviderPoolOpen,
 				RouteID:        durableID,
@@ -740,7 +740,7 @@ func TestSessionProviderProxyRouteTransitionsAndHolds(t *testing.T) {
 				ResumeSessions: true,
 			})
 
-			// Turn 1 binds the running process to runtimeV1.
+			// The process of the new session starts on runtimeV1 and turn 1 keeps it.
 			events1, err := h.manager.Prompt(testutil.Context(t), sess.ID, "bind initial route")
 			if err != nil {
 				t.Fatalf("Prompt(1) error = %v", err)

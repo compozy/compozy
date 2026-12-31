@@ -5966,6 +5966,7 @@ func TestQuotaRefusedBatchKeepsFollowers(t *testing.T) {
 			}
 			ids := []string{"batch-1", "batch-2:quota-retry:turn-other", "batch-3"}
 			for _, id := range ids {
+				clock.Advance(time.Second) // The queue orders its rows by time.
 				if _, err := h.manager.SendPrompt(ctx, target.ID, SendPromptOpts{
 					Message: "question " + id, MessageID: id, IdempotencyKey: id + "-key", Mode: BusyInputModeQueue,
 					Origin: &acp.PromptOriginMeta{
