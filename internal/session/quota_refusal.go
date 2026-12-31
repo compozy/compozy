@@ -348,7 +348,8 @@ func (m *Manager) cancelDiscardedQuotaWaitRow(
 	if !plan.rowCreated || turnID == "" {
 		return
 	}
-	if info := session.Info(); info != nil && info.StopReason == store.StopShutdown {
+	if info := session.Info(); info != nil &&
+		isDaemonShutdownStop(info.StopReason, info.StopActor, info.StopDetail) {
 		return
 	}
 	plan.rowCreated = false

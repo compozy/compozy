@@ -5389,14 +5389,19 @@ func TestGlobalDBSessionInputQueueQuotaWait(t *testing.T) {
 	)
 
 	t.Run(
-		"Should list only non-archived shutdown-stopped sessions with pending quota wait rows (UT-035)",
+		"Should list only non-archived daemon-shutdown sessions with pending quota wait rows (UT-035)",
 		func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
 			db := openTestGlobalDB(t)
 			now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
 
-			registerWithStop := func(id, state string, stopReason store.StopReason, archived bool) {
+			registerWithStop := func(
+				id, state string,
+				stopReason store.StopReason,
+				stopActor, stopDetail string,
+				archived bool,
+			) {
 				t.Helper()
 				var archivedAt *time.Time
 				if archived {
@@ -5405,7 +5410,8 @@ func TestGlobalDBSessionInputQueueQuotaWait(t *testing.T) {
 				err := db.RegisterSession(ctx, &store.SessionInfo{
 					ID: id, ProfileID: store.DefaultProfileID, AgentName: "coder",
 					WorkspaceID: "ws-input-queue-workspace", SessionType: "user",
-					State: state, StopReason: stopReason, ArchivedAt: archivedAt,
+					State: state, StopReason: stopReason, StopActor: stopActor,
+					StopDetail: stopDetail, ArchivedAt: archivedAt,
 					CreatedAt: now, RuntimeStatus: store.SessionRuntimeUnbound,
 				})
 				if err != nil {
@@ -5424,17 +5430,71 @@ func TestGlobalDBSessionInputQueueQuotaWait(t *testing.T) {
 				}
 			}
 
-			registerWithStop("sess-shutdown-ok", "stopped", store.StopShutdown, false)
-			registerWithStop("sess-shutdown-archived", "stopped", store.StopShutdown, true)
-			registerWithStop("sess-user-stopped", "stopped", store.StopUserCanceled, false)
-			registerWithStop("sess-still-active", "active", "", false)
+			registerWithStop(
+				"sess-daemon-stop-ok",
+				"stopped",
+				store.StopUserCanceled,
+				"daemon",
+				"daemon stopped by user",
+				false,
+			)
+			registerWithStop(
+				"sess-daemon-stop-archived",
+				"stopped",
+				store.StopUserCanceled,
+				"daemon",
+				"daemon stopped by user",
+				true,
+			)
+			registerWithStop(
+				"sess-daemon-other-stop",
+				"stopped",
+				store.StopUserCanceled,
+				"daemon",
+				"spawn_reaper:orphaned",
+				false,
+			)
+			registerWithStop(
+				"sess-human-forged-detail",
+				"stopped",
+				store.StopUserCanceled,
+				"human",
+				"daemon stopped by user",
+				false,
+			)
+			registerWithStop(
+				"sess-shutdown-ok",
+				"stopped",
+				store.StopShutdown,
+				"daemon",
+				"Interrupted by daemon restart.",
+				false,
+			)
+			registerWithStop(
+				"sess-shutdown-archived",
+				"stopped",
+				store.StopShutdown,
+				"daemon",
+				"Interrupted by daemon restart.",
+				true,
+			)
+			registerWithStop(
+				"sess-user-stopped",
+				"stopped",
+				store.StopUserCanceled,
+				"human",
+				"requested by user",
+				false,
+			)
+			registerWithStop("sess-still-active", "active", "", "", "", false)
 
 			ids, err := db.ListShutdownStoppedQuotaWaitSessionIDs(ctx)
 			if err != nil {
 				t.Fatalf("ListShutdownStoppedQuotaWaitSessionIDs() error = %v", err)
 			}
-			if !slices.Equal(ids, []string{"sess-shutdown-ok"}) {
-				t.Fatalf("shutdown quota wait sessions = %v, want [sess-shutdown-ok]", ids)
+			want := []string{"sess-daemon-stop-ok", "sess-shutdown-ok"}
+			if !slices.Equal(ids, want) {
+				t.Fatalf("shutdown quota wait sessions = %v, want %v", ids, want)
 			}
 		},
 	)

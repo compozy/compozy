@@ -323,7 +323,8 @@ func (m *Manager) reopenShutdownQuotaWaitSession(ctx context.Context, sessionID 
 		m.unregisterQuotaGateSession(sessionID)
 		return false
 	}
-	if State(meta.State) != StateStopped || sessionMetaStopReason(&meta) != store.StopShutdown {
+	if State(meta.State) != StateStopped ||
+		!isDaemonShutdownStop(sessionMetaStopReason(&meta), meta.StopActor, meta.StopDetail) {
 		m.unregisterQuotaGateSession(sessionID)
 		return false
 	}
