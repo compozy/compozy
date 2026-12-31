@@ -176,14 +176,16 @@ describe("Provider usage components", () => {
   });
 
   describe("ProviderUsageTrayItem", () => {
-    it("Should name the sign-in, its limit and what is left (UT-050)", () => {
+    it("Should name the sign-in, its limit, what is left and the reset (UT-050)", () => {
       render(
         <ProviderUsageTrayItem
           panelOpen={false}
           viewModel={trayViewModel(codexOkTarget(NOW), 72)}
         />
       );
-      const button = screen.getByRole("button", { name: "Usage, Codex, Weekly 28% left" });
+      const button = screen.getByRole("button", {
+        name: "Usage, Codex, Weekly 28% left, resets in 2d 4h",
+      });
       expect(button).toHaveAttribute("aria-haspopup", "dialog");
       expect(button).toHaveTextContent("28%");
     });
@@ -207,10 +209,14 @@ describe("Provider usage components", () => {
       const warning = () => screen.getByRole("button").querySelector(".text-warning");
       expect(warning()).toBeNull();
       rerender(item(96));
-      expect(screen.getByRole("button", { name: /Weekly 4% left$/ })).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: /Weekly 4% left, resets in 2d 4h$/ })
+      ).toBeInTheDocument();
       expect(warning()).not.toBeNull();
       rerender(item(112));
-      expect(screen.getByRole("button", { name: /Weekly 0% left$/ })).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: /Weekly 0% left, resets in 2d 4h$/ })
+      ).toBeInTheDocument();
     });
 
     it("Should render the glyph without a number when no window is known (UT-051)", () => {
@@ -226,7 +232,9 @@ describe("Provider usage components", () => {
         <ProviderUsageTrayItem panelOpen={false} viewModel={trayViewModel(stale, 72)} />
       );
       expect(
-        screen.getByRole("button", { name: "Usage, Codex, Weekly 28% left, Last reading failed" })
+        screen.getByRole("button", {
+          name: /^Usage, Codex, Weekly 28% left, resets in 2d 4h, Last reading failed, Read at \d\d:\d\d$/,
+        })
       ).toHaveAttribute("data-stale", "true");
       rerender(
         <ProviderUsageTrayItem
@@ -237,7 +245,7 @@ describe("Provider usage components", () => {
       );
       expect(
         screen.getByRole("button", {
-          name: "Usage, CompozyOS unavailable, Codex, Weekly 28% left",
+          name: "Usage, CompozyOS unavailable, Codex, Weekly 28% left, resets in 2d 4h",
         })
       ).toHaveAttribute("data-stale", "true");
     });
@@ -252,11 +260,40 @@ describe("Provider usage components", () => {
       const title = await screen.findByText("Lowest limit of each provider");
       const lines = within(title.parentElement ?? document.body).getAllByRole("listitem");
       expect(lines).toHaveLength(2);
-      expect(lines[0]).toHaveTextContent(/Claude.*Opus.*12%/);
+      expect(lines[0]).toHaveTextContent(/Claude.*Opus.*12%.*Resets in 3d 2h$/);
       expect(lines[1]).toHaveTextContent(/OpenRouter.*\$8\.10 left/);
       rerender(<ProviderUsageTrayItem panelOpen viewModel={viewModel} />);
       await waitFor(() => expect(screen.queryByText("Lowest limit of each provider")).toBeNull());
     });
+
+    it.each([
+      [
+        "en",
+        0,
+        /^Usage, Codex, Weekly 28% left, resets in 2d 4h, Last reading failed, Read at \d\d:\d\d$/,
+        /Resets in 2d 4hLast reading failed · Read at \d\d:\d\d$/,
+      ],
+      [
+        "pt-BR",
+        3 * 24 * HOUR,
+        /^Uso, Codex, Semanal 28% restantes, redefine em 2\sd 4\sh, A última leitura falhou, Lido em .+ às \d\d:\d\d$/,
+        /Redefine em 2\sd 4\shA última leitura falhou · Lido em .+ às \d\d:\d\d$/,
+      ],
+    ] as const)(
+      "Should give the reset and the time of an old reading in the name and the card (%s)",
+      async (locale, age, name, line) => {
+        const user = setup();
+        const target = { ...statusTargets(NOW).stale, measured_at: iso(-age) };
+        render(
+          <LocaleProvider locale={locale}>
+            <ProviderUsageTrayItem panelOpen={false} viewModel={trayViewModel(target, 72)} />
+          </LocaleProvider>
+        );
+        expect(screen.getByRole("button")).toHaveAccessibleName(name);
+        await user.tab();
+        expect(await screen.findByRole("listitem")).toHaveTextContent(line);
+      }
+    );
 
     it("Should count the accounts of the proxy, and name the provider behind the warning", () => {
       render(
@@ -308,7 +345,7 @@ describe("Provider usage components", () => {
       );
       const { rerender } = render(item("en"));
       const button = screen.getByRole("button", {
-        name: "Usage, checking the proxy, Claude 1, Weekly 39% left",
+        name: /^Usage, checking the proxy, Claude 1, Weekly 39% left, resets in 3d, Read at \d\d:\d\d$/,
       });
       expect(button.querySelector("[data-slot=provider-usage-tray-warning]")).toBeNull();
       await user.tab();
@@ -1186,6 +1223,35 @@ describe("Provider usage components", () => {
       await user.click(screen.getByRole("button", { name: "Try again" }));
       expect(onRetry).toHaveBeenCalledTimes(1);
     });
+
+    it.each([
+      ["en", "Couldn't load provider usage", "CompozyOS unavailable", "Try again"],
+      [
+        "pt-BR",
+        "Não foi possível carregar o uso dos provedores",
+        "CompozyOS indisponível",
+        "Tentar de novo",
+      ],
+    ] as const)(
+      "Should say that CompozyOS does not answer when nothing is cached (%s)",
+      (locale, title, reason, retry) => {
+        renderWithClient(
+          <LocaleProvider locale={locale}>
+            <ProviderUsagePanel
+              daemonUnavailable
+              errorMessage={null}
+              isMacHost
+              onRetry={vi.fn()}
+              title="Usage"
+              viewModel={null}
+            />
+          </LocaleProvider>
+        );
+        expect(screen.getByText(title)).toBeInTheDocument();
+        expect(screen.getByText(reason)).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: retry })).toBeInTheDocument();
+      }
+    );
   });
 
   describe("Filters and preferences", () => {
@@ -1256,7 +1322,9 @@ describe("Provider usage components", () => {
       expect(rowOrder()).toEqual(["claude-work", "claude"]);
       expect(trigger("claude-work")).toHaveAccessibleName(/, Pinned$/);
       expect(
-        screen.getByRole("button", { name: "Usage, Claude Work, Weekly 70% left" })
+        screen.getByRole("button", {
+          name: "Usage, Claude Work, Weekly 70% left, resets in 1d 3h",
+        })
       ).toBeInTheDocument();
       await user.click(screen.getByRole("button", { name: "Unpin" }));
       expect(rowOrder()).toEqual(["claude", "claude-work"]);

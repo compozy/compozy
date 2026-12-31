@@ -308,6 +308,7 @@
     "web_core_usage_needs_attention_many": "{count} requerem atenção",
     "web_core_usage_updated_at": "Atualizado às {time}",
     "web_core_usage_read_at": "Lido às {time}",
+    "web_core_usage_read_on_day": "Lido em {day} às {time}",
     "web_core_usage_lowest_limit_of_each_provider": "Menor limite de cada provedor",
     "web_core_usage_proxy_read_failed": "Não foi possível ler o proxy dos provedores",
     "web_core_usage_proxy_does_not_answer": "O proxy não responde",

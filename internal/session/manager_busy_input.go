@@ -261,7 +261,7 @@ func (m *Manager) submitPreparedPrompt(
 			return SendPromptResult{}, err
 		}
 	}
-	if result, handled, err := m.handleOperatorPreparedQuotaWait(ctx, session, req); handled {
+	if result, handled, err := m.handleOperatorPreparedQuotaWait(ctx, session, req); err != nil || handled {
 		return result, err
 	}
 	if session.IsPrompting() {

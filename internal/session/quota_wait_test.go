@@ -2714,7 +2714,7 @@ func TestQuotaWaitRowConstructionAndReplayOrder(t *testing.T) {
 				t.Fatal(err)
 			}
 			if _, _, err := db.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
-				ID: "in-order-2", SessionID: sess.ID, Mode: store.SessionInputQueueModeQueue,
+				ID: "in-order-2", QueueCap: 32, SessionID: sess.ID, Mode: store.SessionInputQueueModeQueue,
 				Text: "second queued operator message", HumanIngress: true, Now: now.Add(time.Minute),
 			}); err != nil {
 				t.Fatal(err)
@@ -3262,16 +3262,29 @@ func TestSubagentQuotaWaitBehavior(t *testing.T) {
 
 type failingQuotaWaitInputStore struct {
 	*globaldb.GlobalDB
-	enqueueErr         error
-	enqueueBeforeHook  func(ctx context.Context, req store.SessionInputQueueInsert) error
-	enqueueAfterHook   func(ctx context.Context, entry store.SessionInputQueueEntry, created bool)
-	hasSourceTurnErr   error
-	hasSourceTurnHook  func(ctx context.Context, sessionID, sourceTurnID string) error
-	pendingWaitsErr    error
-	allPendingWaitsErr error
-	pendingWaitsHook   func(sessionID string) error
-	listStoppedHook    func() error
-	cancelLifecycleErr error
+	enqueueErr            error
+	enqueueBeforeHook     func(ctx context.Context, req store.SessionInputQueueInsert) error
+	enqueueAfterHook      func(ctx context.Context, entry store.SessionInputQueueEntry, created bool)
+	hasSourceTurnErr      error
+	hasSourceTurnHook     func(ctx context.Context, sessionID, sourceTurnID string) error
+	pendingWaitsErr       error
+	allPendingWaitsErr    error
+	pendingWaitsHook      func(sessionID string) error
+	listStoppedHook       func() error
+	cancelPendingWaitsErr error
+	cancelLifecycleErr    error
+}
+
+func (s *failingQuotaWaitInputStore) CancelPendingQuotaWaitInputs(
+	ctx context.Context,
+	sessionID string,
+	mode string,
+	now time.Time,
+) ([]store.SessionInputQueueEntry, error) {
+	if s.cancelPendingWaitsErr != nil {
+		return nil, s.cancelPendingWaitsErr
+	}
+	return s.GlobalDB.CancelPendingQuotaWaitInputs(ctx, sessionID, mode, now)
 }
 
 func (s *failingQuotaWaitInputStore) ListStoppedQuotaWaitSessionIDs(ctx context.Context) ([]string, error) {
@@ -5418,7 +5431,7 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 			}
 			// A later queued message must stay behind the restored replay wait row.
 			if _, _, err := db.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
-				ID: "in-later-queued", SessionID: sReplay.ID,
+				ID: "in-later-queued", QueueCap: 32, SessionID: sReplay.ID,
 				MessageID: "msg-later-queued", Text: "follow-up message",
 				Mode: store.SessionInputQueueModeQueue, HumanIngress: true, Now: now.Add(time.Minute),
 			}); err != nil {
@@ -5444,7 +5457,7 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 			}
 
 			if _, _, err := db.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
-				ID: "in-plain-dispatching", SessionID: sPlain.ID,
+				ID: "in-plain-dispatching", QueueCap: 32, SessionID: sPlain.ID,
 				MessageID: "msg-plain-dispatching", Text: "ordinary message",
 				Mode: store.SessionInputQueueModeQueue, HumanIngress: true, Now: now,
 			}); err != nil {
@@ -6451,4 +6464,235 @@ func TestQuotaWaitReopenAndPermitAdmissionFencing(t *testing.T) {
 			}
 		},
 	)
+}
+
+func TestOperatorQuotaWaitAdmissionErrors(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name     string
+		admitted bool
+		failKind string
+		seedMode string
+	}{
+		{
+			name:     "prepared entry point returns error on failed PendingQuotaWaits before direct submit",
+			admitted: false,
+			failKind: "list",
+			seedMode: store.SessionInputQuotaWaitModeReplay,
+		},
+		{
+			name:     "prepared entry point returns error on failed CancelQuotaWaits before direct submit",
+			admitted: false,
+			failKind: "cancel",
+			seedMode: store.SessionInputQuotaWaitModeContinue,
+		},
+		{
+			name:     "admitted entry point returns error on failed PendingQuotaWaits before direct submit",
+			admitted: true,
+			failKind: "list",
+			seedMode: store.SessionInputQuotaWaitModeReplay,
+		},
+		{
+			name:     "admitted entry point returns error on failed CancelQuotaWaits before direct submit",
+			admitted: true,
+			failKind: "cancel",
+			seedMode: store.SessionInputQuotaWaitModeContinue,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(start)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ResumeSessions: true,
+			})
+			router := newBoundTestProxyRouter("claude", "r1")
+			db := openSessionQuotaTestDB(t)
+			h := newHarness(
+				t,
+				WithSessionCatalog(db),
+				WithSessionInputQueueStore(db),
+				WithSessionPromptAdmissionStore(db),
+				WithNow(clock.Now),
+				WithProviderPools(pools),
+				WithProviderProxy(router),
+			)
+			if err := db.InsertWorkspace(testutil.Context(t), workspacepkg.Workspace{
+				ID: h.workspaceID, Name: h.workspaceName, RootDir: h.workspace,
+			}); err != nil {
+				t.Fatalf("InsertWorkspace() error = %v", err)
+			}
+			cleanupTestManager(t, h.manager)
+
+			wantErr := errors.New("injected quota wait store failure")
+			hookStore := &failingQuotaWaitInputStore{GlobalDB: db}
+			wrappedQueue, err := inputqueue.New(
+				hookStore,
+				inputqueue.Config{QueueCap: 32, MaxTextBytes: 1 << 20},
+				inputqueue.WithClock(clock.Now),
+			)
+			if err != nil {
+				t.Fatalf("inputqueue.New() error = %v", err)
+			}
+			h.manager.inputQueue = wrappedQueue
+
+			var promptCalls atomic.Int32
+			h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				promptCalls.Add(1)
+				ch := make(chan acp.AgentEvent, 2)
+				ch <- acp.AgentEvent{
+					Type: acp.EventTypeDone, SessionID: proc.handle.SessionID,
+					TurnID: req.TurnID, Timestamp: clock.Now(),
+				}
+				close(ch)
+				return ch, nil
+			}
+
+			ctx := testutil.Context(t)
+			sess, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "ut-a05-admission-err", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create() error = %v", err)
+			}
+
+			if _, _, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID: "in-a05-wait", SessionID: sess.ID, Text: "saved original prompt",
+				MessageID: "quota:turn-a05-1", Mode: store.SessionInputQueueModeQueue, HumanIngress: true,
+				QuotaWait: &store.SessionInputQuotaWait{
+					Mode: tc.seedMode, SourceTurnID: "turn-a05-1",
+					Provider: "claude", RouteID: "r1",
+					WaitStartedAt: start, RefusedAt: start, Attempt: 1,
+				},
+				Now: start,
+			}); err != nil {
+				t.Fatalf("EnqueueQuotaWaitInput() error = %v", err)
+			}
+
+			if tc.failKind == "list" {
+				hookStore.pendingWaitsErr = wantErr
+			} else {
+				hookStore.cancelPendingWaitsErr = wantErr
+			}
+
+			opts := SendPromptOpts{
+				Message: "new operator prompt",
+				Caller:  PromptCaller{Kind: "human", ID: "operator", Source: "test"},
+			}
+			if tc.admitted {
+				opts.MessageID = "msg-a05-" + tc.failKind
+				opts.IdempotencyKey = "idem-a05-" + tc.failKind
+			}
+			_, sendErr := h.manager.SendPrompt(ctx, sess.ID, opts)
+			if !errors.Is(sendErr, wantErr) {
+				t.Fatalf("SendPrompt() error = %v, want %v", sendErr, wantErr)
+			}
+			if promptCalls.Load() != 0 {
+				t.Fatalf("promptCalls = %d, want 0 when quota wait queue check/cancel fails", promptCalls.Load())
+			}
+
+			waits, wErr := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID)
+			if wErr != nil || len(waits) != 1 || waits[0].ID != "in-a05-wait" {
+				t.Fatalf("pending waits after failed admission = (%+v, %v), want preserved wait row", waits, wErr)
+			}
+		})
+	}
+}
+
+// Invariant: worker TTL shift for a quota wait is idempotent across duplicate dispatches,
+// incremental across multi-segment retries and cancellations, and resets for a new wait.
+// Owner: session quota wait lifetime accounting (A-06).
+func TestQuotaWaitWorkerTTLAccounting(t *testing.T) {
+	t.Parallel()
+	ctx := testutil.Context(t)
+	start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+	clock := newTestQuotaClock(start)
+	pools := newMutableTestProviderPools()
+	router := newBoundTestProxyRouter("claude", "r1")
+	h, _ := newQuotaTestHarness(t, clock, pools, router)
+
+	ttl := start.Add(10 * time.Minute)
+	sess, err := h.manager.Create(ctx, new(CreateOpts{
+		AgentName: "coder", Name: "a06-unit-worker", Workspace: h.workspaceID,
+		Lineage: &store.SessionLineage{TTLExpiresAt: &ttl},
+	}))
+	if err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+
+	// Segment 1: wait 20m, shift at dispatch -> exact +20m.
+	clock.Advance(20 * time.Minute)
+	if delta := h.manager.shiftWorkerTTLForQuotaWait(ctx, sess, start, start, clock.Now()); delta != 20*time.Minute {
+		t.Fatalf("first shift delta = %v, want 20m", delta)
+	}
+	want := ttl.Add(20 * time.Minute)
+	if got := sess.Meta().Lineage.TTLExpiresAt; got == nil || !got.Equal(want) {
+		t.Fatalf("TTL after first shift = %v, want %v", got, want)
+	}
+
+	// Duplicate call for the same segment at the same timestamp must be a no-op.
+	if delta := h.manager.shiftWorkerTTLForQuotaWait(ctx, sess, start, start, clock.Now()); delta != 0 {
+		t.Fatalf("duplicate shift delta = %v, want 0", delta)
+	}
+
+	// Release-and-retry of the exact same segment 2m later adds only the incremental +2m.
+	clock.Advance(2 * time.Minute)
+	if delta := h.manager.shiftWorkerTTLForQuotaWait(ctx, sess, start, start, clock.Now()); delta != 2*time.Minute {
+		t.Fatalf("retry shift delta = %v, want 2m", delta)
+	}
+	want = ttl.Add(22 * time.Minute)
+	if got := sess.Meta().Lineage.TTLExpiresAt; got == nil || !got.Equal(want) {
+		t.Fatalf("TTL after incremental retry shift = %v, want %v", got, want)
+	}
+
+	// Attempt 1 ran for 3m, then hit a 2nd refusal (RefusedAt = start + 25m) and waited 4m (to start + 29m).
+	// Only the 4m wait segment is added; the 3m of execution time is excluded.
+	clock.Advance(3 * time.Minute)
+	secondRefusalAt := clock.Now()
+	clock.Advance(4 * time.Minute)
+	if delta := h.manager.shiftWorkerTTLForQuotaWait(
+		ctx, sess, start, secondRefusalAt, clock.Now(),
+	); delta != 4*time.Minute {
+		t.Fatalf("second segment shift delta = %v, want 4m", delta)
+	}
+	want = ttl.Add(26 * time.Minute)
+	if got := sess.Meta().Lineage.TTLExpiresAt; got == nil || !got.Equal(want) {
+		t.Fatalf("TTL after second segment shift = %v, want %v", got, want)
+	}
+
+	// Operator cancellation when already accounted must be a no-op; a later cancel with
+	// elapsed now-start (after clearSession) shifts only the remaining unshifted portion.
+	h.manager.pauseQuotaWaitLifetimes(ctx, sess, start)
+	h.manager.resumeQuotaWaitLifetimes(ctx, sess, 26*time.Minute)
+	if got := sess.Meta().Lineage.TTLExpiresAt; got == nil || !got.Equal(want) {
+		t.Fatalf("TTL after already-accounted cancel = %v, want %v", got, want)
+	}
+	h.manager.resumeQuotaWaitLifetimes(ctx, sess, clock.Now().Sub(start))
+	want = ttl.Add(29 * time.Minute)
+	if got := sess.Meta().Lineage.TTLExpiresAt; got == nil || !got.Equal(want) {
+		t.Fatalf("TTL after incremental cancel = %v, want %v", got, want)
+	}
+
+	// A distinct second wait starts later and shifts cleanly on its own.
+	clock.Advance(5 * time.Minute)
+	secondWaitStart := clock.Now()
+	clock.Advance(7 * time.Minute)
+	if delta := h.manager.shiftWorkerTTLForQuotaWait(
+		ctx, sess, secondWaitStart, secondWaitStart, clock.Now(),
+	); delta != 7*time.Minute {
+		t.Fatalf("new wait shift delta = %v, want 7m", delta)
+	}
+	want = ttl.Add(36 * time.Minute)
+	if got := sess.Meta().Lineage.TTLExpiresAt; got == nil || !got.Equal(want) {
+		t.Fatalf("TTL after new wait = %v, want %v", got, want)
+	}
+	diskMeta, err := h.manager.readMetaWithContext(ctx, sess.ID)
+	if err != nil {
+		t.Fatalf("readMetaWithContext() error = %v", err)
+	}
+	if diskMeta.Lineage == nil || diskMeta.Lineage.TTLExpiresAt == nil || !diskMeta.Lineage.TTLExpiresAt.Equal(want) {
+		t.Fatalf("persisted TTL = %+v, want %v", diskMeta.Lineage, want)
+	}
 }

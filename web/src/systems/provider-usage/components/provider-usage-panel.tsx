@@ -297,7 +297,9 @@ export function ProviderUsagePanel(props: ProviderUsagePanelProps) {
       />
       {empty ? (
         <ProviderUsageEmpty
-          message={props.errorMessage}
+          message={
+            daemonUnavailable ? m.web_core_daemon_unavailable({}, { locale }) : props.errorMessage
+          }
           onOpenSettings={props.onOpenSettings}
           onRetry={props.onRetry}
           reason={empty}

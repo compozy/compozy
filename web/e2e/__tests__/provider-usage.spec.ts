@@ -39,6 +39,9 @@ const FAKE_CODEX = path.join(REPO_ROOT, "internal/providerusage/testdata/codex")
 
 const HOUR = 3_600_000;
 
+/** The reset is 72 hours after the start of the file, and the tests take minutes. */
+const CODEX_TRAY_NAME = /^Usage, Codex, Weekly 28% left, resets in (?:2d 23h|3d)$/;
+
 /** The fake `codex` with its two fixed reset times moved to 3 hours and 3 days from now. */
 function codexWithLiveResets(now: number): string {
   let source = readFileSync(FAKE_CODEX, "utf8");
@@ -270,7 +273,7 @@ test("filters, opens, pins and hides the accounts of the proxy, then returns to 
     const theo = accountRow(popover, "theo@studio.example");
     const ravi = accountRow(popover, "ravi@studio.example");
     const june = accountRow(popover, "june@studio.example");
-    await expect(control).toHaveAccessibleName("Usage, Codex, Weekly 28% left");
+    await expect(control).toHaveAccessibleName(CODEX_TRAY_NAME);
 
     await test.step("counts the accounts of a new proxy without a reload", async () => {
       await requestBrowserRuntimeOperatorJSON(runtime, "/api/provider-proxy", {
@@ -337,7 +340,9 @@ test("filters, opens, pins and hides the accounts of the proxy, then returns to 
       );
       await detail.getByRole("button", { name: "Pin to menu bar" }).click();
       await expect(detail.getByRole("button", { name: "Unpin" })).toBeVisible();
-      await expect(control).toHaveAccessibleName("Usage, mira@studio.example, Weekly 39% left");
+      await expect(control).toHaveAccessibleName(
+        /^Usage, mira@studio\.example, Weekly 39% left, resets in (?:2d 23h|3d)$/
+      );
       await captureSurface(appPage, popover, "proxy-account-open");
     });
 
@@ -363,7 +368,9 @@ test("filters, opens, pins and hides the accounts of the proxy, then returns to 
       await hideNames.click();
       await expect(usageWindow).not.toContainText("@studio.example");
       await expect(accountRow(usageWindow, "Claude Code 1")).toBeVisible();
-      await expect(control).toHaveAccessibleName("Usage, Claude Code 1, Weekly 39% left");
+      await expect(control).toHaveAccessibleName(
+        /^Usage, Claude Code 1, Weekly 39% left, resets in (?:2d 23h|3d)$/
+      );
       await hideNames.click();
       await expect(accountRow(usageWindow, "mira@studio.example")).toBeVisible();
       await appPage.keyboard.press("Escape");
@@ -379,7 +386,7 @@ test("filters, opens, pins and hides the accounts of the proxy, then returns to 
       await expect(usageWindow).not.toContainText("@studio.example");
       await expect(usageWindow.getByRole("link", { name: "Open proxy" })).toHaveCount(0);
       // The pinned account is gone, so the item shows the lowest limit again.
-      await expect(control).toHaveAccessibleName("Usage, Codex, Weekly 28% left");
+      await expect(control).toHaveAccessibleName(CODEX_TRAY_NAME);
     });
   } finally {
     await proxy.close();
@@ -403,7 +410,7 @@ test("reads the menu bar, opens and refreshes a sign-in, and opens the Usage win
     expect(slots.indexOf("os-menubar-desktops")).toBeLessThan(slots.indexOf("os-menubar-usage"));
     expect(slots.indexOf("os-menubar-usage")).toBe(slots.indexOf("os-menubar-bell") - 1);
 
-    await expect(control).toHaveAccessibleName("Usage, Codex, Weekly 28% left");
+    await expect(control).toHaveAccessibleName(CODEX_TRAY_NAME);
     await control.hover();
     await expect(appPage.getByText("Lowest limit of each provider")).toBeVisible();
   });
@@ -497,7 +504,7 @@ test.describe("credential access", () => {
     await expect(row).toContainText(reason);
     await expect(tryAgain).toBeEnabled();
     // The failed sign-in leaves the others as they were.
-    await expect(usageControl(appPage)).toHaveAccessibleName("Usage, Codex, Weekly 28% left");
+    await expect(usageControl(appPage)).toHaveAccessibleName(CODEX_TRAY_NAME);
   });
 });
 
