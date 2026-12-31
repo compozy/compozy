@@ -75,11 +75,13 @@ func (a *daemonProviderProxyAdapter) Route(ctx context.Context, providerID strin
 		if a.bridge == nil {
 			return nil, agybridge.ErrRouteUnavailable
 		}
+		runtimeID := route.RuntimeIdentity()
 		return &agyLaunchProviderRoute{
-			id:     route.ID,
-			bridge: a.bridge,
+			id:        runtimeID,
+			durableID: route.ID,
+			bridge:    a.bridge,
 			upstream: agybridge.Upstream{
-				RouteID:   route.ID,
+				RouteID:   runtimeID,
 				BaseURL:   route.BaseURL,
 				ClientKey: route.ClientKey(),
 				Models:    route.Models(),
@@ -122,8 +124,10 @@ func newBridgeProviderRoute(
 	default:
 		return nil, fmt.Errorf("%w: %q", agybridge.ErrUnsupportedFamily, providerID)
 	}
+	runtimeID := route.RuntimeIdentity()
 	return &bridgeProviderRoute{
-		id:            route.ID,
+		id:            runtimeID,
+		durableID:     route.ID,
 		family:        family,
 		acpProviderID: route.ACPProviderID,
 		apiType:       route.APIType,
@@ -132,7 +136,7 @@ func newBridgeProviderRoute(
 		headerPrefix:  headerPrefix,
 		bridge:        bridge,
 		upstream: agybridge.Upstream{
-			RouteID:   route.ID,
+			RouteID:   runtimeID,
 			BaseURL:   originURL,
 			ClientKey: route.ClientKey(),
 		},
@@ -141,6 +145,7 @@ func newBridgeProviderRoute(
 
 type bridgeProviderRoute struct {
 	id            string
+	durableID     string
 	family        string
 	acpProviderID string
 	apiType       string
@@ -193,11 +198,11 @@ func (r *bridgeProviderRoute) Bind(ctx context.Context) (acp.PreparedProviderRou
 
 func (r bridgeProviderRoute) Format(w fmt.State, _ rune) {
 	// fmt.Formatter.Format cannot return a write error.
-	_, _ = fmt.Fprint(w, r.id)
+	_, _ = fmt.Fprint(w, r.durableID)
 }
 
 func (r bridgeProviderRoute) LogValue() slog.Value {
-	return slog.StringValue(r.id)
+	return slog.StringValue(r.durableID)
 }
 
 func (r bridgeProviderRoute) MarshalJSON() ([]byte, error) {
@@ -208,7 +213,7 @@ func (r bridgeProviderRoute) MarshalJSON() ([]byte, error) {
 		APIType       string `json:"api_type"`
 		Bridge        bool   `json:"bridge"`
 	}{
-		ID:            r.id,
+		ID:            r.durableID,
 		Family:        r.family,
 		ACPProviderID: r.acpProviderID,
 		APIType:       r.apiType,
@@ -217,9 +222,10 @@ func (r bridgeProviderRoute) MarshalJSON() ([]byte, error) {
 }
 
 type agyLaunchProviderRoute struct {
-	id       string
-	bridge   *agybridge.Bridge
-	upstream agybridge.Upstream
+	id        string
+	durableID string
+	bridge    *agybridge.Bridge
+	upstream  agybridge.Upstream
 }
 
 var _ acp.LaunchProviderRoute = (*agyLaunchProviderRoute)(nil)
@@ -261,11 +267,11 @@ func (r *agyLaunchProviderRoute) PrepareLaunch(
 }
 
 func (r agyLaunchProviderRoute) Format(w fmt.State, _ rune) {
-	_, _ = fmt.Fprint(w, r.id)
+	_, _ = fmt.Fprint(w, r.durableID)
 }
 
 func (r agyLaunchProviderRoute) LogValue() slog.Value {
-	return slog.StringValue(r.id)
+	return slog.StringValue(r.durableID)
 }
 
 func (r agyLaunchProviderRoute) MarshalJSON() ([]byte, error) {
@@ -273,7 +279,7 @@ func (r agyLaunchProviderRoute) MarshalJSON() ([]byte, error) {
 		ID     string `json:"id"`
 		Bridge bool   `json:"bridge"`
 	}{
-		ID:     r.id,
+		ID:     r.durableID,
 		Bridge: true,
 	})
 }
@@ -293,7 +299,7 @@ func (a *daemonProviderProxyAdapter) ActiveRouteIdentity(providerID string) stri
 	if id == "" {
 		return ""
 	}
-	return a.svc.ActiveRouteID(id)
+	return a.svc.ActiveRuntimeRouteID(id)
 }
 
 func (a *daemonProviderProxyAdapter) Active() func() {
@@ -311,17 +317,18 @@ func (a *daemonProviderProxyAdapter) ProviderPool(providerID, model string) (ses
 	if id == "" {
 		return session.ProviderPoolState{}, false
 	}
-	pool, routeID, resumeSessions, routed := a.svc.PoolSnapshot(id, strings.TrimSpace(model))
-	if !routed {
+	snap := a.svc.PoolSnapshot(id, strings.TrimSpace(model))
+	if !snap.Routed {
 		return session.ProviderPoolState{}, false
 	}
 	return session.ProviderPoolState{
-		Status:            session.ProviderPoolStatus(pool.Status),
-		AccountsTotal:     pool.Total,
-		AccountsAvailable: pool.Available,
-		ReopensAt:         pool.ReopensAt,
-		RouteID:           routeID,
-		ResumeSessions:    resumeSessions,
+		Status:            session.ProviderPoolStatus(snap.Pool.Status),
+		AccountsTotal:     snap.Pool.Total,
+		AccountsAvailable: snap.Pool.Available,
+		ReopensAt:         snap.Pool.ReopensAt,
+		RouteID:           snap.RouteID,
+		RuntimeRouteID:    snap.RuntimeRouteID,
+		ResumeSessions:    snap.ResumeSessions,
 	}, true
 }
 
@@ -419,7 +426,7 @@ func (d *Daemon) newAgyBridge(state *bootState) *agybridge.Bridge {
 				return agybridge.Upstream{}, agybridge.ErrRouteUnavailable
 			}
 			return agybridge.Upstream{
-				RouteID:   route.ID,
+				RouteID:   route.RuntimeIdentity(),
 				BaseURL:   route.BaseURL,
 				ClientKey: route.ClientKey(),
 				Models:    route.Models(),

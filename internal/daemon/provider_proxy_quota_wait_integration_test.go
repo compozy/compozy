@@ -31,6 +31,7 @@ import (
 	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/providerproxy"
 	"github.com/compozy/compozy/internal/providerproxy/proxytest"
+	"github.com/compozy/compozy/internal/providers"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
@@ -1109,6 +1110,20 @@ func TestProviderProxyQuotaWaitRealDaemonRestart(t *testing.T) {
 			if hitsAfterD1 != 1 {
 				t.Fatalf("hits after d1 = %d, want 1", hitsAfterD1)
 			}
+			routeID := d1.providerUsage.proxy.ActiveRouteID("claude")
+			runtimeRouteIDBefore := d1.providerUsage.proxy.ActiveRuntimeRouteID("claude")
+			if routeID == "" || runtimeRouteIDBefore == "" || routeID == runtimeRouteIDBefore {
+				t.Fatalf(
+					"unexpected route IDs on d1: durable=%q runtime=%q",
+					routeID,
+					runtimeRouteIDBefore,
+				)
+			}
+			waitsBeforeRotate := pendingQuotaWaitsForDaemon(t, ctx, d1, sWait.ID)
+			if len(waitsBeforeRotate) != 1 || waitsBeforeRotate[0].QuotaWait == nil ||
+				waitsBeforeRotate[0].QuotaWait.RouteID != routeID {
+				t.Fatalf("persisted wait row = %+v, want durable RouteID %q", waitsBeforeRotate, routeID)
+			}
 
 			// (d) Crash-window session: durable wait row persisted before terminal event -> at most 1 resume on restart.
 			sCrash, err := m1.Create(ctx, &session.CreateOpts{
@@ -1118,7 +1133,6 @@ func TestProviderProxyQuotaWaitRealDaemonRestart(t *testing.T) {
 				t.Fatal(err)
 			}
 			qStore1 := d1.registry.(store.SessionInputQuotaWaitStore)
-			routeID := d1.providerUsage.proxy.ActiveRouteID("claude")
 			if _, _, err := qStore1.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
 				ID:        "in-crash-window",
 				SessionID: sCrash.ID,
@@ -1139,6 +1153,47 @@ func TestProviderProxyQuotaWaitRealDaemonRestart(t *testing.T) {
 				t.Fatal(err)
 			}
 
+			// Rotate client key before restart: durable RouteID stays unchanged so persisted wait rows survive,
+			// while RuntimeRouteID advances and cached provider sign-in verdicts are dropped.
+			claudeAuthCfg := compozyconfig.ProviderConfig{
+				Command:  "claude-agent-acp",
+				AuthMode: compozyconfig.ProviderAuthModeNativeCLI,
+			}
+			d1.providerAuthVerdicts.Record(
+				"claude",
+				claudeAuthCfg,
+				nil,
+				providers.Classification{State: providers.ProviderAuthStateAuthenticated},
+				clock.Now(),
+			)
+			if !d1.providerAuthVerdicts.Known("claude", claudeAuthCfg, nil) {
+				t.Fatal("expected cached sign-in verdict before client key rotation")
+			}
+			const rotatedIT006Key = "rotated-it006-client-key"
+			upstream.SetClientKey(rotatedIT006Key)
+			rotatedStatus, err := d1.providerUsage.proxy.Connect(ctx, providerproxy.ConnectRequest{
+				BaseURL:       upstream.URL,
+				ClientKey:     rotatedIT006Key,
+				KeysFromVault: true,
+			})
+			if err != nil || rotatedStatus.State != providerproxy.StateConnected {
+				t.Fatalf("Connect(rotated key) = (%+v, %v), want connected", rotatedStatus, err)
+			}
+			if got := d1.providerUsage.proxy.ActiveRouteID("claude"); got != routeID {
+				t.Fatalf("durable ActiveRouteID changed after key rotation: %q != %q", got, routeID)
+			}
+			if got := d1.providerUsage.proxy.ActiveRuntimeRouteID("claude"); got == "" ||
+				got == runtimeRouteIDBefore {
+				t.Fatalf(
+					"ActiveRuntimeRouteID did not advance after key rotation: %q (before=%q)",
+					got,
+					runtimeRouteIDBefore,
+				)
+			}
+			if d1.providerAuthVerdicts.Known("claude", claudeAuthCfg, nil) {
+				t.Fatal("client key rotation did not drop cached provider sign-in verdict")
+			}
+
 			// Shutdown Daemon 1 as a daemon restart so sessions record stop_reason=shutdown.
 			shutdownQuotaWaitDaemonForRestart(t, ctx, d1, "d1")
 
@@ -1147,6 +1202,9 @@ func TestProviderProxyQuotaWaitRealDaemonRestart(t *testing.T) {
 			registerDaemonCleanup(t, d2)
 			if _, err := d2.providerUsage.proxy.Poll(ctx); err != nil {
 				t.Fatalf("d2 Poll(waiting) error = %v", err)
+			}
+			if got := d2.providerUsage.proxy.ActiveRouteID("claude"); got != routeID {
+				t.Fatalf("d2 durable ActiveRouteID = %q, want %q", got, routeID)
 			}
 			if got := upstream.Hits("/v1/messages"); got != hitsAfterD1 {
 				t.Fatalf("d2 launched provider while pool was waiting: hits=%d want=%d", got, hitsAfterD1)
