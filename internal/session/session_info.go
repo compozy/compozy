@@ -47,6 +47,7 @@ func (s *Session) infoLocked() *Info {
 		LeaderKernelToken:        leaderKernelToken,
 		runtimeStrategy:          s.runtimeStrategyLocked(),
 		Supervision:              CloneSupervisionState(s.supervisionState),
+		QuotaWait:                QuotaWaitFromSupervision(s.supervisionState),
 		BusyInput:                s.busyInputStateLocked(acpCaps),
 		ID:                       s.ID,
 		ProfileID:                s.ProfileID,

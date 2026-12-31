@@ -50,7 +50,7 @@ func (r *providerUsageResolver) Targets(ctx context.Context, profileID string) (
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("provider usage: resolve targets: %w", err)
 	}
-	profileName := "default"
+	profileName := daemonDefaultProfileName
 	if r.profiles != nil {
 		name, err := r.profiles.ProfileName(ctx, profileID)
 		// Archived or lifecycle-reserved profiles cannot own new collection work;

@@ -100,6 +100,7 @@ type Scope string
 
 // SearchMatch is a daemon API value.
 type SearchMatch struct {
+	Origin    *OutlineOrigin  `json:"origin,omitempty"`
 	Sequence  int64           `json:"sequence"`
 	TurnID    string          `json:"turn_id"`
 	Role      string          `json:"role"`

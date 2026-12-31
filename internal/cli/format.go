@@ -56,6 +56,7 @@ const (
 	cliOutputTokensKey       = "output_tokens"
 	cliOutputTokensValue     = "Output Tokens"
 	cliProfileHeader         = "PROFILE"
+	cliProviderHeader        = "PROVIDER"
 	cliAgentHeader           = "AGENT"
 	cliSessionHeader         = "SESSION"
 	cliColorKey              = "color"

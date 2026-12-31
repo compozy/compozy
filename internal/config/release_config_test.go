@@ -231,7 +231,7 @@ func TestGoReleaserConfigPreservesTrustArtifactsAndPackageTargets(t *testing.T) 
 			assertEqualString(t, "package file "+dst, files[dst], source)
 		}
 		formats := sliceAt(t, nfpm, "formats")
-		for _, want := range []string{"deb", "rpm"} {
+		for _, want := range []string{"deb", "rpm", "archlinux"} {
 			if !stringSliceContains(formats, want) {
 				t.Fatalf("nfpms[0].formats = %#v, want %s", formats, want)
 			}
@@ -1339,12 +1339,12 @@ func TestDesktopReleaseWorkflowFailsClosedAndPublishesDraftLast(t *testing.T) {
 		assertEqualString(t, "checksum.algorithm", stringAt(t, checksum, "algorithm"), "sha256")
 
 		checksumFiles := sliceAt(t, checksum, "extra_files")
-		if len(checksumFiles) != 9 {
-			t.Fatalf("checksum.extra_files length = %d, want nine desktop compatibility inputs", len(checksumFiles))
+		if len(checksumFiles) != 10 {
+			t.Fatalf("checksum.extra_files length = %d, want ten desktop compatibility inputs", len(checksumFiles))
 		}
 		releaseFiles := sliceAt(t, release, "extra_files")
-		if len(releaseFiles) != 10 {
-			t.Fatalf("release.extra_files length = %d, want installer plus nine desktop inputs", len(releaseFiles))
+		if len(releaseFiles) != 11 {
+			t.Fatalf("release.extra_files length = %d, want installer plus ten desktop inputs", len(releaseFiles))
 		}
 		for _, required := range []string{
 			"./.artifacts/desktop/CompozyOS-*-mac-arm64.dmg",
@@ -1353,6 +1353,7 @@ func TestDesktopReleaseWorkflowFailsClosedAndPublishesDraftLast(t *testing.T) {
 			"./.artifacts/desktop/CompozyOS-*-mac-x64.zip",
 			"./.artifacts/desktop/CompozyOS-*-linux-x64.AppImage",
 			"./.artifacts/desktop/CompozyOS-*-linux-x64.deb",
+			"./.artifacts/desktop/CompozyOS-*-linux-x64.pacman",
 			"./.artifacts/desktop/CompozyOS-*-win-x64.exe",
 			"./.artifacts/desktop/CompozyOS-*-win-x64.exe.blockmap",
 			"./.artifacts/desktop/compat.json",
@@ -1654,8 +1655,8 @@ printf 'compozy %s\n' "${FAKE_COMPOZY_VERSION:?}"
 			"--channel \"${RELEASE_CHANNEL}\"",
 			".operation == \"publish\"",
 			".audit_commit == .channel_ref_after",
-			"expected_inventory=9",
-			"expected_inventory=7",
+			"expected_inventory=10",
+			"expected_inventory=8",
 			".verified_inventory | length == $expected",
 			"already_completed",
 		} {

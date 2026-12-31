@@ -897,6 +897,13 @@
             "resource": "sessions",
             "app_access": "allowed"
         },
+        "cancelSessionQuotaWait": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.cancelSessionQuotaWait({ path: { \"workspace_id\": \"workspace_id\", \"session_id\": \"session_id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.CancelSessionQuotaWait(ctx, client.CancelSessionQuotaWaitParams{WorkspaceID: \"workspace_id\", SessionID: \"session_id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "sessions",
+            "app_access": "allowed"
+        },
         "cancelSettingsUpdate": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.settings.cancelSettingsUpdate();",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.CancelSettingsUpdate(ctx)\nif err != nil { return err }\nfmt.Println(result)",

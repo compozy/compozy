@@ -201,7 +201,7 @@ func (m *Manager) updateRecommendation(install installInfo, release *Release) st
 	switch installMethod {
 	case string(InstallMethodGoInstall):
 		return m.goBinaryRecommendation(releaseURL, releaseVersion)
-	case string(InstallMethodAPT), string(InstallMethodDNF), string(InstallMethodRPM):
+	case string(InstallMethodAPT), string(InstallMethodDNF), string(InstallMethodRPM), string(InstallMethodPacman):
 		if !install.Declared {
 			return linuxPackageRecommendation(installMethod, m.runtimeArch, assets, releaseURL)
 		}
@@ -231,6 +231,10 @@ func (m *Manager) updateRecommendation(install installInfo, release *Release) st
 		return "Use `sudo dnf upgrade compozy`."
 	case string(InstallMethodRPM):
 		return "Upgrade the installed RPM package through your system package tooling."
+	case string(InstallMethodPacman):
+		// pacman has no CompozyOS repository. A declared install may not own the running binary,
+		// so it links the release page instead of one package file.
+		return linuxPackageRecommendation(installMethod, m.runtimeArch, nil, releaseURL)
 	case string(InstallMethodScoop):
 		return "Use `scoop update compozy`."
 	case string(InstallMethodDirectBinary):
@@ -272,17 +276,23 @@ func linuxPackageRecommendation(
 		return "Use `curl -fLO " + asset.DownloadURL + " && sudo apt install ./" + asset.Name + "`."
 	case string(InstallMethodDNF):
 		return "Use `sudo dnf install " + asset.DownloadURL + "`."
+	case string(InstallMethodPacman):
+		// pacman requires a signature for a remote package file, and the release packages are unsigned.
+		return "Use `curl -fLO " + asset.DownloadURL + " && sudo pacman -U ./" + asset.Name + "`."
 	default:
 		return "Use `sudo rpm -U " + asset.DownloadURL + "`."
 	}
 }
 
-// linuxPackageAsset finds the package of the command. The desktop app adds its own .deb to the release.
+// linuxPackageAsset finds the package of the command. The desktop app adds its own Linux packages to the release.
 func linuxPackageAsset(installMethod string, runtimeArch string, assets []ReleaseAsset) (ReleaseAsset, bool) {
 	prefix, suffix := "compozy_", "_"+runtimeArch+".deb"
 	if installMethod != string(InstallMethodAPT) {
-		rpmArch := map[string]string{runtimeArchAMD64: "x86_64", runtimeArchARM64: "aarch64"}[runtimeArch]
-		prefix, suffix = "compozy-", "."+rpmArch+".rpm"
+		packageArch := map[string]string{runtimeArchAMD64: "x86_64", runtimeArchARM64: "aarch64"}[runtimeArch]
+		prefix, suffix = "compozy-", "."+packageArch+".rpm"
+		if installMethod == string(InstallMethodPacman) {
+			suffix = "-" + packageArch + ".pkg.tar.zst"
+		}
 	}
 	for _, asset := range assets {
 		if strings.HasPrefix(asset.Name, prefix) && strings.HasSuffix(asset.Name, suffix) {

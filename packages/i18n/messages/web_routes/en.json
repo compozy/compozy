@@ -256,6 +256,7 @@
     "web_routes_update": "Update",
     "web_routes_cancel_update": "Cancel update",
     "web_routes_open_release_notes": "Open release notes",
+    "web_routes_download_update_package": "Download {asset}",
     "web_routes_update_channel_busy": "Update channel busy",
     "web_routes_update_canceled": "Update canceled",
     "web_routes_cancel_declined": "Cancel declined",

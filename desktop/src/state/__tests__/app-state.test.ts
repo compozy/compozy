@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { AppStatePublisher, projectAppUpdateState } from "../app-state";
+import { AppStatePublisher, projectAppUpdateState, readPackageType } from "../app-state";
 import type { AppOperationPhase, UpdateOperation } from "../../update/operation-contract";
 
 // Invariant: every published app.json is a complete schema-v2 snapshot of shell and update truth.
@@ -139,6 +139,56 @@ describe("app state publisher", () => {
         started_at: "2026-08-16T00:00:00.000Z",
       });
       expect(record.process_token).toBeUndefined();
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  });
+
+  // Invariant: app.json records how the desktop was installed so the daemon picks the right asset.
+  it.each([
+    { name: "the package-type resource", file: "deb\n", appImage: undefined, expected: "deb" },
+    {
+      name: "the resource over APPIMAGE",
+      file: "pacman",
+      appImage: "/a.AppImage",
+      expected: "pacman",
+    },
+    {
+      name: "APPIMAGE without a resource",
+      file: undefined,
+      appImage: "/a.AppImage",
+      expected: "appimage",
+    },
+    {
+      name: "nothing when neither is present",
+      file: undefined,
+      appImage: undefined,
+      expected: undefined,
+    },
+    {
+      name: "nothing for an unknown resource value",
+      file: "snap\n",
+      appImage: "/a.AppImage",
+      expected: undefined,
+    },
+  ])("Should record package type from $name", async ({ file, appImage, expected }) => {
+    const home = await mkdtemp(join(tmpdir(), "compozy-app-state-"));
+    const path = join(home, "app.json");
+    try {
+      if (file !== undefined) await writeFile(join(home, "package-type"), file);
+      const publisher = new AppStatePublisher({
+        path,
+        appVersion: "0.3.0",
+        channel: "development",
+        packageType: await readPackageType(home, appImage ? { APPIMAGE: appImage } : {}),
+        startedAt: new Date("2026-08-16T00:00:00Z"),
+      });
+      await publisher.publish({ state: "resolving" });
+      await publisher.publish({ state: "product" });
+      const record = JSON.parse(await readFile(path, "utf8"));
+      expect(record.schema_version).toBe(2);
+      if (expected) expect(record.package_type).toBe(expected);
+      else expect(record).not.toHaveProperty("package_type");
     } finally {
       await rm(home, { recursive: true, force: true });
     }

@@ -10230,6 +10230,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/workspaces/{workspace_id}/sessions/{session_id}/quota-wait/cancel": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Cancel a pending provider quota wait */
+    post: operations["cancelSessionQuotaWait"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/workspaces/{workspace_id}/sessions/{session_id}/recap": {
     parameters: {
       query?: never;
@@ -23182,6 +23199,7 @@ export interface components {
     };
     SearchMatch: {
       field?: string;
+      origin?: components["schemas"]["OutlineOrigin"] | null;
       part_index?: number | null;
       role: string;
       segments?: components["schemas"]["SearchSegment"][];
@@ -24643,6 +24661,7 @@ export interface components {
       pull_request: components["schemas"]["SessionPullRequestPayload"] | null;
       pull_request_lookup: components["schemas"]["SessionPullRequestLookupPayload"] | null;
       queue?: components["schemas"]["SessionQueueSummaryPayload"] | null;
+      quota_wait?: components["schemas"]["SessionQuotaWaitPayload"] | null;
       replaced_by_session_id?: string;
       reply_watches?: components["schemas"]["ReplyWatchPayload"][];
       /** Format: date-time */
@@ -24684,7 +24703,7 @@ export interface components {
       updated_at: string;
       verified?: boolean | null;
       /** @enum {string} */
-      waiting_on?: "sessions" | "monitor";
+      waiting_on?: "sessions" | "monitor" | "provider_quota";
       working_dir?: string;
       workspace_id?: string;
       workspace_path?: string;
@@ -24879,6 +24898,20 @@ export interface components {
     SessionQueueSummaryPayload: {
       cap: number;
       entries: number;
+    };
+    SessionQuotaWaitCancelResponse: {
+      canceled: boolean;
+      canceled_count: number;
+      canceled_replay: boolean;
+      session_id: string;
+    };
+    SessionQuotaWaitPayload: {
+      attempt: number;
+      provider: string;
+      /** Format: date-time */
+      since: string;
+      /** Format: date-time */
+      until?: string | null;
     };
     SessionRecapResponse: {
       recap: components["schemas"]["RecapPayload"];
@@ -27041,6 +27074,7 @@ export interface components {
       last_error: string;
       latest_version: string;
       message: string;
+      package_type?: string;
       release_url: string;
       running: boolean;
       /** @enum {string} */
@@ -27159,6 +27193,7 @@ export interface components {
         | "apt"
         | "dnf"
         | "rpm"
+        | "pacman"
         | "scoop"
         | "go-install"
         | "desktop-app"
@@ -27345,7 +27380,8 @@ export interface components {
         | "awaiting_reply"
         | "active_monitor"
         | "held_permission"
-        | "held_input";
+        | "held_input"
+        | "provider_quota";
       ref?: string;
       state: string;
     };
@@ -27757,9 +27793,12 @@ export interface components {
       subagent_id: string;
       title: string;
       /** Format: date-time */
+      until?: string | null;
+      /** Format: date-time */
       updated_at: string;
       usage?: components["schemas"]["SubagentUsagePayload"] | null;
       wait_timed_out: boolean;
+      waiting_for_quota?: boolean;
       work_state: string;
       workspace_id: string;
       worktree?: components["schemas"]["SubagentWorktreePayload"] | null;
@@ -30806,7 +30845,8 @@ export interface components {
         | "awaiting_reply"
         | "active_monitor"
         | "held_permission"
-        | "held_input";
+        | "held_input"
+        | "provider_quota";
       ref?: string;
       /** Format: date-time */
       since: string;
@@ -89305,6 +89345,52 @@ export interface operations {
       };
       /** @description Session prompt conflict */
       409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  cancelSessionQuotaWait: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Session id */
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Quota wait cancellation result */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionQuotaWaitCancelResponse"];
+        };
+      };
+      /** @description Session not found */
+      404: {
         headers: {
           [name: string]: unknown;
         };

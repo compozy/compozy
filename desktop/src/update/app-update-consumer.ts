@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 
 import { decideAppUpdateAction } from "./consumer-policy";
 import type { AppUpdateInstaller } from "./electron-installer";
+import { PackageInstallError } from "./electron-installer-policy";
 import type { UpdateOperation } from "./operation-contract";
 import type { TransitionIdentity, UpdateTransitionPort } from "./transition-client";
 
@@ -34,6 +35,8 @@ export class AppUpdateConsumer {
   readonly #executorGeneration = randomUUID();
   #activeOperation = "";
   #deadlineTimer: NodeJS.Timeout | null = null;
+  #packageInstall: Promise<void> | null = null;
+  #quitting = false;
 
   constructor(options: {
     currentVersion: string;
@@ -90,6 +93,25 @@ export class AppUpdateConsumer {
     this.#clearDeadline();
   }
 
+  /** Stops the consumer for a quit, after a running package install settles. */
+  async quit(): Promise<void> {
+    await this.whenPackageInstallSettled();
+    this.stop();
+  }
+
+  /**
+   * Holds a quit while a package install runs. Once authenticated the command runs as root and
+   * outlives the app, so the quit waits for its exit, keeps the lease renewed meanwhile, and
+   * resolves after the real outcome is journaled. An install that succeeds during the quit skips
+   * the restart; the next launch verifies the installed version.
+   */
+  async whenPackageInstallSettled(): Promise<void> {
+    // A package step that has not started yet never starts after the quit.
+    this.#quitting = true;
+    const settled = this.#packageInstall;
+    if (settled) await settled;
+  }
+
   async #install(operation: UpdateOperation, recover: boolean): Promise<void> {
     const appOperation = operation.app;
     if (!appOperation) return;
@@ -120,6 +142,7 @@ export class AppUpdateConsumer {
       ).catch(error => this.#onError(error instanceof Error ? error : new Error(String(error))));
     }, LEASE_RENEWAL_MS);
     renewal.unref();
+    let packageSettled: (() => void) | null = null;
     try {
       let lastProgress = 0;
       const reportDue = progressReports(() => this.#now().getTime());
@@ -177,6 +200,49 @@ export class AppUpdateConsumer {
         m.desktop_update_installer_timeout({}, { locale: "en" }),
         async signal => await this.#installer.prepareInstall(signal)
       );
+      // A deb or pacman package installs through the system password prompt before the restart
+      // is confirmed: the window and its edits stay open if the prompt is refused, and the lease
+      // keeps renewing while it is open. The deadline signals the command but waits for its exit:
+      // once authenticated it runs as root, and only its real outcome is journaled. A later
+      // deferral keeps the installed package for the next launch.
+      if (this.#installer.installPackage && this.#quitting) {
+        // The shell is quitting: no password prompt without a window and no unsupervised root
+        // command. The quit is not an installer failure, so it consumes none of the budget.
+        clearInterval(renewal);
+        await transitionQueue;
+        await this.#transitions.phase({
+          ...identity(current, this.#executorGeneration),
+          phase: "failed",
+          percent: -1,
+          lastError: m.desktop_update_previous_install_incomplete({}, { locale: "en" }),
+          outcome: "failed",
+          watchdogDeadline: "clear",
+        });
+        return;
+      }
+      if (this.#installer.installPackage) {
+        const settled = Promise.withResolvers<void>();
+        packageSettled = () => {
+          this.#packageInstall = null;
+          settled.resolve();
+        };
+        this.#packageInstall = settled.promise;
+      }
+      await withInstallerDeadline(
+        INSTALLER_WATCHDOG_MS,
+        m.desktop_update_installer_timeout({}, { locale: "en" }),
+        async signal => await this.#installer.installPackage?.(signal),
+        undefined,
+        "wait-for-exit"
+      );
+      if (this.#quitting) {
+        // The shell is quitting: the installed package starts on the next launch, which verifies
+        // the operation. The lease stays until the renewals in flight settle.
+        clearInterval(renewal);
+        await transitionQueue;
+        return;
+      }
+      packageSettled?.();
       // Keep the lease while the operator decides. Only the installer runs under the quit deadline.
       if (this.#confirmRestart) {
         await updateCurrent(
@@ -221,13 +287,15 @@ export class AppUpdateConsumer {
       this.#onError(error instanceof Error ? error : new Error(String(error)));
     } finally {
       clearInterval(renewal);
+      // A quit waiting on the package install resumes only after its outcome was journaled.
+      packageSettled?.();
     }
   }
 
   async #recordInstallFailure(operation: UpdateOperation, cause: unknown): Promise<void> {
-    try {
+    const fail = async (value: UpdateOperation) =>
       await this.#transitions.phase({
-        ...identity(operation, this.#executorGeneration),
+        ...identity(value, this.#executorGeneration),
         phase: "failed",
         percent: -1,
         lastError: installFailureMessage(cause),
@@ -235,11 +303,19 @@ export class AppUpdateConsumer {
         watchdogDeadline: "clear",
         incrementFailures: true,
       });
+    try {
+      await fail(operation);
     } catch (transitionError) {
-      throw new AggregateError(
-        [cause, transitionError],
-        "The app update failed and its outcome could not be journaled."
-      );
+      // The lease can lapse while an installer waits on the operator. Take the operation back
+      // so the attempt is still journaled and leaves the installer handoff.
+      try {
+        await fail(await this.#transitions.recover(identity(operation, this.#executorGeneration)));
+      } catch (recoveryError) {
+        throw new AggregateError(
+          [cause, transitionError, recoveryError],
+          "The app update failed and its outcome could not be journaled."
+        );
+      }
     }
   }
 
@@ -315,6 +391,9 @@ class InstallerDeadlineError extends Error {}
 /** The update journal always uses the English catalog, even when the shell uses another language. */
 function installFailureMessage(cause: unknown): string {
   if (cause instanceof InstallerDeadlineError) return cause.message;
+  if (cause instanceof PackageInstallError) {
+    return m.desktop_update_package_install_failed({ error: cause.message }, { locale: "en" });
+  }
   const networkError = findNetworkError(cause, 0);
   if (networkError) {
     return m.desktop_update_network_failed({ error: networkError }, { locale: "en" });
@@ -334,7 +413,8 @@ async function withInstallerDeadline<T>(
   duration: number,
   message: string,
   run: (signal: AbortSignal, heartbeat: () => void) => Promise<T>,
-  inactivityDuration?: number
+  inactivityDuration?: number,
+  settle: "at-deadline" | "wait-for-exit" = "at-deadline"
 ): Promise<T> {
   const controller = new AbortController();
   const expired = new Promise<never>((_resolve, reject) => {
@@ -347,13 +427,15 @@ async function withInstallerDeadline<T>(
   const inactivityTimer = inactivityDuration ? setTimeout(expire, inactivityDuration) : null;
   timer.unref();
   inactivityTimer?.unref();
+  const running = run(controller.signal, () => {
+    if (!controller.signal.aborted) inactivityTimer?.refresh();
+  });
   try {
-    return await Promise.race([
-      run(controller.signal, () => {
-        if (!controller.signal.aborted) inactivityTimer?.refresh();
-      }),
-      expired,
-    ]);
+    if (settle === "wait-for-exit") {
+      expired.catch(() => {});
+      return await running;
+    }
+    return await Promise.race([running, expired]);
   } finally {
     clearTimeout(timer);
     if (inactivityTimer) clearTimeout(inactivityTimer);

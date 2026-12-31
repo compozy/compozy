@@ -289,15 +289,16 @@ test("filters, opens, pins and hides the accounts of the proxy, then returns to 
 
     await test.step("shows each account under its provider", async () => {
       await control.click();
-      await expect(popover.getByRole("region", { name: "Claude" })).toContainText(
+      await expect(popover.getByRole("region", { name: "Claude Code", exact: true })).toContainText(
         "1 of 2 available"
       );
       // An account that lost its sign-in does not count.
-      await expect(popover.getByRole("region", { name: "Codex" })).toContainText(
+      await expect(popover.getByRole("region", { name: "Codex", exact: true })).toContainText(
         "1 of 1 available"
       );
+      // The reset is 72 hours after the start. The clock of the page can be one tick behind.
       await expect(mira.getByRole("button").first()).toHaveAccessibleName(
-        /^mira@studio\.example, Claude, .*Weekly 39% left/
+        /^mira@studio\.example, Claude Code, Max 20x, Weekly 39% left, resets in (?:2d 23h|3d)$/
       );
       await expect(theo).toContainText(/Back in /);
       await expect(june).toContainText("Sign in again in the proxy");
@@ -361,8 +362,8 @@ test("filters, opens, pins and hides the accounts of the proxy, then returns to 
       const hideNames = appPage.getByRole("menuitemcheckbox", { name: "Hide account names" });
       await hideNames.click();
       await expect(usageWindow).not.toContainText("@studio.example");
-      await expect(accountRow(usageWindow, "Claude 1")).toBeVisible();
-      await expect(control).toHaveAccessibleName("Usage, Claude 1, Weekly 39% left");
+      await expect(accountRow(usageWindow, "Claude Code 1")).toBeVisible();
+      await expect(control).toHaveAccessibleName("Usage, Claude Code 1, Weekly 39% left");
       await hideNames.click();
       await expect(accountRow(usageWindow, "mira@studio.example")).toBeVisible();
       await appPage.keyboard.press("Escape");

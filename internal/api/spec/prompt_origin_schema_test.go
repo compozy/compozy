@@ -69,16 +69,18 @@ func addComponentPromptOriginSchema(value any) int {
 	return count
 }
 
-// The outline keeps every historical field and required set. Only origin is new.
-func addOutlineOriginSchema(t *testing.T, baseline map[string]any) {
+// Search matches and outline entries keep every historical field and required set.
+func addNavigationOriginSchema(t *testing.T, baseline map[string]any) {
 	t.Helper()
 	paths := baseline["paths"].(map[string]any)
-	for _, path := range []string{
-		"/api/sessions/{session_id}/transcript/outline",
-		"/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/outline",
+	for _, route := range []struct{ path, field string }{
+		{"/api/sessions/{session_id}/transcript/outline", "entries"},
+		{"/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/outline", "entries"},
+		{"/api/sessions/{session_id}/transcript/search", "matches"},
+		{"/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/search", "matches"},
 	} {
-		response := baselineOperationSchema(t, paths, path, "get", "responses", "200")
-		entries := response["properties"].(map[string]any)["entries"].(map[string]any)
+		response := baselineOperationSchema(t, paths, route.path, "get", "responses", "200")
+		entries := response["properties"].(map[string]any)[route.field].(map[string]any)
 		item := entries["items"].(map[string]any)
 		item["properties"].(map[string]any)["origin"] = map[string]any{
 			"type": "object", "nullable": true, "required": []any{"kind"},

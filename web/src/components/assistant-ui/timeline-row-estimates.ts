@@ -15,6 +15,10 @@ import {
   SESSION_ATTACHMENT_IMAGE_MAX_HEIGHT,
 } from "@/systems/session/lib/session-attachment-geometry";
 import { sessionComponentPart } from "@/systems/session/lib/component-part";
+import {
+  transcriptRowKey,
+  type AgentMessageIndex,
+} from "@/systems/session/lib/agent-message-types";
 import type {
   SessionTimelineDataPart,
   SessionTimelinePart,
@@ -23,6 +27,8 @@ import type {
 import { toTimelineParts } from "@/systems/session/lib/timeline-message-parts";
 import { resolveRegisteredToolName } from "@/systems/session/lib/tool-labels";
 
+import { assistantDataPartMarkRole, managedSendToolCallIds } from "./session-agent-message-parts";
+
 import { isAutomaticApproval } from "./session-timeline-permissions";
 import { isSessionMessagePart } from "./session-timeline-session-messages";
 import { isSubagentPart } from "./session-timeline-subagents";
@@ -30,6 +36,10 @@ import { MESSAGE_CLAMP_MAX_PX } from "./use-message-clamp";
 
 /** The fallback for a message whose content says nothing about its height. */
 export const VIRTUAL_MESSAGE_ESTIMATE = 144;
+
+/** A standalone agent-message mark row: 36 px controls plus top inset and turn gap. */
+export const AGENT_MESSAGE_MARK_ESTIMATE = 58;
+const AGENT_MESSAGE_MARK_INLINE = 36;
 
 /** What the height of a message depends on besides its content. */
 export interface TranscriptLayout {
@@ -162,29 +172,56 @@ function workPartHeight(part: SessionTimelinePart): number | null {
  * A settled turn: its prose and cards stay in view. An answer folds the work above it to one line;
  * without an answer, each kind of work is one line (a run of calls is one summary).
  */
-function assistantMessageHeight(message: EstimatedMessage, layout: TranscriptLayout): number {
+function assistantMessageHeight(
+  message: EstimatedMessage,
+  layout: TranscriptLayout,
+  agentMessages?: AgentMessageIndex | null
+): number {
   const parts = toTimelineParts(message);
   if (parts.length === 0) return VIRTUAL_MESSAGE_ESTIMATE;
+  const messageId = typeof message.id === "string" ? message.id : null;
+  const managedSends =
+    agentMessages && messageId ? managedSendToolCallIds(parts, messageId, agentMessages) : null;
   const columnWidth = layout.width - COLUMN_INSET;
   const work = new Set<number>();
   let height = ASSISTANT_CHROME;
   let prose = "";
   let changedFiles = false;
+  let hasOtherDrawn = false;
+  let hiddenCount = 0;
+  let anchorCount = 0;
   const endProse = () => {
-    if (prose.trim() !== "") height += textHeight(prose, columnWidth, layout.textScale) + ROW_GAP;
+    if (prose.trim() !== "") {
+      hasOtherDrawn = true;
+      height += textHeight(prose, columnWidth, layout.textScale) + ROW_GAP;
+    }
     prose = "";
   };
   for (const part of parts) {
     // The work of a provider-native subagent is inside its card.
     if (part.parentToolCallId) continue;
+    if (part.kind === "tool" && managedSends?.has(part.toolCallId)) continue;
     if (part.kind === "text") {
       // One reply arrives in many parts: they are one text until something is drawn between them.
       prose += part.text;
       continue;
     }
+    if (part.kind === "data" && agentMessages && messageId) {
+      const role = assistantDataPartMarkRole(part, messageId, agentMessages);
+      if (role === "hidden") {
+        hiddenCount += 1;
+        continue;
+      }
+      if (role === "anchor") {
+        endProse();
+        anchorCount += 1;
+        continue;
+      }
+    }
     const line = workPartHeight(part);
     const drawn = line ?? (part.kind === "data" ? standingPartHeight(part) : 0);
     if (drawn === 0) continue;
+    hasOtherDrawn = true;
     endProse();
     if (line === null) height += drawn + ROW_GAP;
     else work.add(line);
@@ -192,6 +229,11 @@ function assistantMessageHeight(message: EstimatedMessage, layout: TranscriptLay
   }
   const answered = prose.trim() !== "";
   endProse();
+  if (agentMessages && !hasOtherDrawn && !changedFiles) {
+    if (anchorCount === 0 && hiddenCount > 0) return 0;
+    if (anchorCount > 0) return anchorCount * AGENT_MESSAGE_MARK_ESTIMATE;
+  }
+  if (anchorCount > 0) height += anchorCount * (AGENT_MESSAGE_MARK_INLINE + ROW_GAP);
   if (answered && work.size > 0) height += TURN_FOLD + ROW_GAP;
   if (!answered) for (const line of work) height += line + ROW_GAP;
   return height + (changedFiles ? WORK_LINE + ROW_GAP : 0);
@@ -199,13 +241,19 @@ function assistantMessageHeight(message: EstimatedMessage, layout: TranscriptLay
 
 export function estimateMessageSize(
   message: unknown,
-  layout: TranscriptLayout = DEFAULT_TRANSCRIPT_LAYOUT
+  layout: TranscriptLayout = DEFAULT_TRANSCRIPT_LAYOUT,
+  agentMessages?: AgentMessageIndex | null
 ): number {
   if (message === null || typeof message !== "object") return VIRTUAL_MESSAGE_ESTIMATE;
   const estimated = message as EstimatedMessage;
+  if (agentMessages && typeof estimated.id === "string") {
+    const topKey = transcriptRowKey(estimated.id, null);
+    if (agentMessages.hidden.has(topKey)) return 0;
+    if (agentMessages.markByAnchor.has(topKey)) return AGENT_MESSAGE_MARK_ESTIMATE;
+  }
   const height =
     estimated.role === "user"
       ? userMessageHeight(estimated, layout)
-      : assistantMessageHeight(estimated, layout);
+      : assistantMessageHeight(estimated, layout, agentMessages);
   return Math.round(height);
 }

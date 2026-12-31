@@ -97,6 +97,9 @@ func (m *Manager) settleProviderTurn(
 	if turnState == nil || turnState.session == nil {
 		return
 	}
+	if m.settleProviderQuotaTurn(ctx, turnState, event) {
+		return
+	}
 	route := turnState.session.turnProviderRoute(turnState.turnID)
 	var startedAt time.Time
 	if loop != nil && loop.activity != nil {
@@ -379,10 +382,15 @@ func (m *Manager) showProviderHolds(session *Session, entries []store.SessionInp
 // retries its own wakes. A proposal pick is bound to its row, and the refused turn already closed its case
 // attempt, so a new row would do the work outside the case.
 func (m *Manager) requeueRefusedWakes(session *Session, target string, head queuedInput) {
-	if session.isInternalRole() {
+	if session.isInternalRole() || head.quotaWait != nil {
 		return
 	}
 	ctx := m.fallbackLifecycleContext()
+	if m.inputQueue != nil && head.turnID != "" {
+		if exists, err := m.inputQueue.HasQuotaWaitForSourceTurn(ctx, target, head.turnID); err == nil && exists {
+			return
+		}
+	}
 	generation, err := m.currentInputGeneration(ctx, target)
 	if err != nil {
 		m.sessionLogger(session).WarnContext(ctx, "session: requeue refused wake failed", "error", err)

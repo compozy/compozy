@@ -61,6 +61,29 @@ func TestDetectInstallUsesManagedEnvironmentOverride(t *testing.T) {
 			t.Fatalf("detectInstall() method = %q, want %q", info.Method, InstallMethodNPM)
 		}
 	})
+
+	t.Run("Should normalize pacman managed environment aliases", func(t *testing.T) {
+		t.Parallel()
+
+		for _, alias := range []string{"pacman", "arch", "ArchLinux"} {
+			manager := testManager(t, &Config{
+				Getenv: func(key string) string {
+					if key == ManagedEnvName {
+						return alias
+					}
+					return ""
+				},
+			})
+
+			info, err := manager.detectInstall(t.Context())
+			if err != nil {
+				t.Fatalf("detectInstall(%q) error = %v", alias, err)
+			}
+			if !info.Managed || !info.Declared || info.Method != string(InstallMethodPacman) {
+				t.Fatalf("detectInstall(%q) = %#v, want declared managed %q", alias, info, InstallMethodPacman)
+			}
+		}
+	})
 }
 
 func TestDetectInstallRecognizesGoInstallPaths(t *testing.T) {

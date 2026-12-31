@@ -329,6 +329,7 @@ type SettingsUpdateAppPayload struct {
 	AttemptID      string                   `json:"attempt_id"`
 	LastError      string                   `json:"last_error"`
 	Message        string                   `json:"message"`
+	PackageType    string                   `json:"package_type,omitempty"`
 }
 
 // SettingsUpdateApplyRequest is a daemon API value.
@@ -440,11 +441,3 @@ type SettingsWindowDragModifier string
 
 // SettingsWindowFocusPolicy is a daemon API value.
 type SettingsWindowFocusPolicy string
-
-// SettingsWindowManagerCommandPayload is a daemon API value.
-type SettingsWindowManagerCommandPayload struct {
-	ID      string `json:"id"`
-	Title   string `json:"title"`
-	Section string `json:"section"`
-	Source  string `json:"source"`
-}

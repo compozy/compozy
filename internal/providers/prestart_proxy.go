@@ -80,7 +80,7 @@ func runRoutedPreStart(
 		classification := Classification{
 			State:   ProviderAuthStateMissingCLI,
 			Code:    diagcontract.CodeProviderCLIMissing,
-			Message: "Provider CLI is not installed or not available on PATH.",
+			Message: providerCLIMissingMessage,
 			Kind:    ProviderFailureCLIMissing,
 			Action:  ProviderFailureActionInstallCLI,
 		}
@@ -115,9 +115,9 @@ func routedPreStartErrorItem(name string, check ProviderProxyCheck) diagcontract
 	}
 	options := []diagnostics.ItemOption{
 		diagnostics.WithEvidence(map[string]any{
-			"provider": name,
-			"route":    "proxy",
-			"action":   string(ProviderFailureActionInspect),
+			diagnosticEvidenceProvider: name,
+			"route":                    "proxy",
+			diagnosticEvidenceAction:   string(ProviderFailureActionInspect),
 		}),
 	}
 	if action := strings.TrimSpace(check.ErrorAction); action != "" {
@@ -146,11 +146,11 @@ func routedPreStartNoAccountItem(name string) diagcontract.DiagnosticItem {
 	},
 		diagnostics.WithSuggestedCommand("Sign in again in CLIProxyAPI."),
 		diagnostics.WithEvidence(map[string]any{
-			"provider":   name,
-			"state":      string(ProviderAuthStateNeedsLogin),
-			"action":     string(ProviderFailureActionInspect),
-			"route":      "proxy",
-			"error_kind": "provider_auth_required",
+			diagnosticEvidenceProvider: name,
+			"state":                    string(ProviderAuthStateNeedsLogin),
+			diagnosticEvidenceAction:   string(ProviderFailureActionInspect),
+			"route":                    "proxy",
+			"error_kind":               "provider_auth_required",
 		}),
 	)
 }

@@ -77,6 +77,9 @@ func CanonicalBadge(input BadgeInputs) Badge {
 	if terminal && input.ReturnedFromLater {
 		return BadgeNeedsAttention
 	}
+	if terminal && input.Waiting {
+		return BadgeWaiting
+	}
 	if terminal {
 		return BadgeStopped
 	}

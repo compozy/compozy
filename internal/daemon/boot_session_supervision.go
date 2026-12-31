@@ -70,6 +70,10 @@ func (d *Daemon) prepareBootSessionWorkSources(ctx context.Context, state *bootS
 			Kind:   session.WorkSignalHeldInput,
 			Source: session.SignalSourceFunc(sources.heldInputs),
 		},
+		session.WorkSignalSource{
+			Kind:   session.WorkSignalProviderQuota,
+			Source: session.SignalSourceFunc(manager.QuotaWorkSignals),
+		},
 		session.WorkSignalSource{Kind: session.WorkSignalToolRunning, Source: session.SignalSourceFunc(sources.tools)},
 		session.WorkSignalSource{
 			Kind:   session.WorkSignalActiveChild,

@@ -36,6 +36,7 @@ without a change, and confirm the new version with `compozy version`:
 
 - `.deb` of the release: `curl -fLO <URL> && sudo apt install ./compozy_<version>_<arch>.deb`.
 - `.rpm` of the release: `sudo dnf install <URL>`, or `sudo rpm -U <URL>` on a computer without dnf.
+- `.pkg.tar.zst` of the release on Arch Linux: `curl -fLO <URL> && sudo pacman -U ./compozy-<version>-1-<arch>.pkg.tar.zst`. See APP-arch-linux-pacman-packages.
 - Release binary in `$(go env GOPATH)/bin`: the hosted installer with `--version`, `--skip-bootstrap` and `--dir`.
   The binary at the same path changes, and the bootstrap does not run again.
 - `COMPOZY_MANAGED=apt`: the repository command `sudo apt update && sudo apt upgrade compozy` stays.

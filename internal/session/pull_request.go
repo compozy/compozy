@@ -101,8 +101,9 @@ const (
 type WaitingOn string
 
 const (
-	WaitingOnSessions WaitingOn = "sessions"
-	WaitingOnMonitor  WaitingOn = "monitor"
+	WaitingOnProviderQuota WaitingOn = "provider_quota"
+	WaitingOnSessions      WaitingOn = "sessions"
+	WaitingOnMonitor       WaitingOn = "monitor"
 )
 
 // BoardColumnFor derives a session's board column. A waiting session (idle on a registered

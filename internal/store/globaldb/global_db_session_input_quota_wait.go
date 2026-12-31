@@ -1,0 +1,324 @@
+package globaldb
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
+)
+
+func encodeQuotaWaitJSON(wait *store.SessionInputQuotaWait) (sql.NullString, error) {
+	if wait == nil {
+		return sql.NullString{}, nil
+	}
+	encoded, err := json.Marshal(wait.Normalize())
+	if err != nil {
+		return sql.NullString{}, fmt.Errorf("store: encode quota wait metadata: %w", err)
+	}
+	return sql.NullString{String: string(encoded), Valid: true}, nil
+}
+
+func decodeQuotaWaitJSON(raw sql.NullString, entry *store.SessionInputQueueEntry) error {
+	if !raw.Valid || strings.TrimSpace(raw.String) == "" {
+		return nil
+	}
+	var wait store.SessionInputQuotaWait
+	if err := json.Unmarshal([]byte(raw.String), &wait); err != nil {
+		return fmt.Errorf("store: decode quota wait metadata: %w", err)
+	}
+	entry.QuotaWait = wait.Normalize()
+	return nil
+}
+
+// EnqueueQuotaWaitInput persists one provider-quota wait row. Duplicate inserts for the same
+// (session_id, "quota:" + source_turn_id) return the existing row without creating a second one.
+func (g *SessionRepo) EnqueueQuotaWaitInput(
+	ctx context.Context,
+	req store.SessionInputQueueInsert,
+) (entry store.SessionInputQueueEntry, created bool, err error) {
+	if err := g.checkReady(ctx, "enqueue quota wait input"); err != nil {
+		return store.SessionInputQueueEntry{}, false, err
+	}
+	normalized := req.Normalize()
+	if normalized.QuotaWait == nil {
+		return store.SessionInputQueueEntry{}, false, errors.New("store: quota wait metadata is required")
+	}
+	if normalized.Mode == "" {
+		normalized.Mode = store.SessionInputQueueModeQueue
+	}
+	if normalized.Delivery == "" {
+		normalized.Delivery = store.SessionInputDeliveryAfterTurn
+	}
+	normalized.MessageID = store.QuotaWaitMessageID(normalized.QuotaWait.SourceTurnID)
+	if normalized.QueueCap <= 0 {
+		normalized.QueueCap = 1
+	}
+	if err := normalized.Validate(); err != nil {
+		return store.SessionInputQueueEntry{}, false, err
+	}
+
+	err = g.withImmediateTransaction(ctx, "enqueue quota wait input", func(exec globalSQLExecutor) error {
+		queries := sqlcgen.New(exec)
+		existing, lookupErr := queries.GetQuotaWaitSessionInputByMessage(
+			ctx,
+			sqlcgen.GetQuotaWaitSessionInputByMessageParams{
+				SessionID: normalized.SessionID,
+				MessageID: normalized.MessageID,
+			},
+		)
+		if lookupErr == nil {
+			entry, lookupErr = sessionInputQueueFromGenerated(&existing)
+			created = false
+			return lookupErr
+		}
+		if !errors.Is(lookupErr, sql.ErrNoRows) {
+			return fmt.Errorf("store: lookup existing quota wait input: %w", lookupErr)
+		}
+		if normalized.SessionGeneration == 0 {
+			gen, genErr := queries.GetSessionInputGeneration(ctx, normalized.SessionID)
+			if genErr != nil {
+				if errors.Is(genErr, sql.ErrNoRows) {
+					return fmt.Errorf("%w: %s", store.ErrSessionNotFound, normalized.SessionID)
+				}
+				return fmt.Errorf("store: read session input generation: %w", genErr)
+			}
+			normalized.SessionGeneration = gen
+		}
+		inserted, insertErr := insertSessionInputQueueEntry(ctx, exec, normalized)
+		if insertErr != nil {
+			if isSQLiteUniqueConstraint(insertErr) {
+				row, retryErr := queries.GetQuotaWaitSessionInputByMessage(
+					ctx,
+					sqlcgen.GetQuotaWaitSessionInputByMessageParams{
+						SessionID: normalized.SessionID,
+						MessageID: normalized.MessageID,
+					},
+				)
+				if retryErr == nil {
+					entry, retryErr = sessionInputQueueFromGenerated(&row)
+					created = false
+					return retryErr
+				}
+			}
+			return insertErr
+		}
+		entry = inserted
+		created = true
+		return nil
+	})
+	if err != nil {
+		return store.SessionInputQueueEntry{}, false, err
+	}
+	return entry, created, nil
+}
+
+// ListPendingQuotaWaitInputsForSession returns queued or dispatching quota wait rows for one session.
+func (g *SessionRepo) ListPendingQuotaWaitInputsForSession(
+	ctx context.Context,
+	sessionID string,
+) ([]store.SessionInputQueueEntry, error) {
+	if err := g.checkReady(ctx, "list pending quota wait inputs for session"); err != nil {
+		return nil, err
+	}
+	target := strings.TrimSpace(sessionID)
+	if target == "" {
+		return nil, errors.New("store: session id is required")
+	}
+	rows, err := g.readQueries.ListPendingQuotaWaitInputsForSession(ctx, target)
+	if err != nil {
+		return nil, fmt.Errorf("store: list pending quota wait inputs: %w", err)
+	}
+	return sessionInputQueuesFromGenerated(rows)
+}
+
+// ListPendingQuotaWaitInputs returns all queued or dispatching quota wait rows across unarchived sessions.
+func (g *SessionRepo) ListPendingQuotaWaitInputs(ctx context.Context) ([]store.SessionInputQueueEntry, error) {
+	if err := g.checkReady(ctx, "list pending quota wait inputs"); err != nil {
+		return nil, err
+	}
+	rows, err := g.readQueries.ListPendingQuotaWaitInputs(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("store: list pending quota wait inputs: %w", err)
+	}
+	return sessionInputQueuesFromGenerated(rows)
+}
+
+// ListShutdownStoppedQuotaWaitSessionIDs returns unarchived sessions stopped by shutdown that still
+// have queued quota wait rows.
+func (g *SessionRepo) ListShutdownStoppedQuotaWaitSessionIDs(ctx context.Context) ([]string, error) {
+	if err := g.checkReady(ctx, "list shutdown stopped quota wait sessions"); err != nil {
+		return nil, err
+	}
+	ids, err := g.readQueries.ListShutdownStoppedQuotaWaitSessionIDs(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("store: list shutdown stopped quota wait sessions: %w", err)
+	}
+	return ids, nil
+}
+
+// CancelPendingQuotaWaitInputs atomically cancels queued quota wait rows for a session.
+// An empty mode cancels both replay and continue rows. Rows already dispatching or sent are untouched.
+func (g *SessionRepo) CancelPendingQuotaWaitInputs(
+	ctx context.Context,
+	sessionID string,
+	mode string,
+	now time.Time,
+) ([]store.SessionInputQueueEntry, error) {
+	if err := g.checkReady(ctx, "cancel pending quota wait inputs"); err != nil {
+		return nil, err
+	}
+	target := strings.TrimSpace(sessionID)
+	if target == "" {
+		return nil, errors.New("store: session id is required")
+	}
+	if now.IsZero() {
+		now = g.now()
+	}
+	nowRaw := store.FormatTimestamp(now.UTC())
+	var canceled []store.SessionInputQueueEntry
+	err := g.withImmediateTransaction(ctx, "cancel pending quota wait inputs", func(exec globalSQLExecutor) error {
+		rows, cancelErr := sqlcgen.New(exec).
+			CancelPendingQuotaWaitInputs(ctx, sqlcgen.CancelPendingQuotaWaitInputsParams{
+				Now:       sql.NullString{String: nowRaw, Valid: true},
+				SessionID: target,
+				Mode:      strings.TrimSpace(mode),
+			})
+		if cancelErr != nil {
+			return fmt.Errorf("store: cancel pending quota wait inputs: %w", cancelErr)
+		}
+		entries, scanErr := sessionInputQueuesFromGenerated(rows)
+		if scanErr != nil {
+			return scanErr
+		}
+		canceled = entries
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return canceled, nil
+}
+
+// CancelLifecycleQuotaWaitInputs cancels queued or dispatching quota wait rows before a stop, archive, or delete.
+func (g *SessionRepo) CancelLifecycleQuotaWaitInputs(
+	ctx context.Context,
+	sessionID string,
+	now time.Time,
+) ([]store.SessionInputQueueEntry, error) {
+	if err := g.checkReady(ctx, "cancel lifecycle quota wait inputs"); err != nil {
+		return nil, err
+	}
+	target := strings.TrimSpace(sessionID)
+	if target == "" {
+		return nil, errors.New("store: session id is required")
+	}
+	if now.IsZero() {
+		now = g.now()
+	}
+	nowRaw := store.FormatTimestamp(now.UTC())
+	var canceled []store.SessionInputQueueEntry
+	err := g.withImmediateTransaction(ctx, "cancel lifecycle quota wait inputs", func(exec globalSQLExecutor) error {
+		rows, cancelErr := sqlcgen.New(exec).CancelLifecycleQuotaWaitInputs(
+			ctx,
+			sqlcgen.CancelLifecycleQuotaWaitInputsParams{
+				Now:       sql.NullString{String: nowRaw, Valid: true},
+				SessionID: target,
+			},
+		)
+		if cancelErr != nil {
+			return fmt.Errorf("store: cancel lifecycle quota wait inputs: %w", cancelErr)
+		}
+		entries, scanErr := sessionInputQueuesFromGenerated(rows)
+		if scanErr != nil {
+			return scanErr
+		}
+		canceled = entries
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return canceled, nil
+}
+
+// CancelQuotaWaitBySourceTurn cancels a queued wait row created for sourceTurnID if the turn completed.
+func (g *SessionRepo) CancelQuotaWaitBySourceTurn(
+	ctx context.Context,
+	sessionID string,
+	sourceTurnID string,
+	now time.Time,
+) (bool, error) {
+	if err := g.checkReady(ctx, "cancel quota wait by source turn"); err != nil {
+		return false, err
+	}
+	target := strings.TrimSpace(sessionID)
+	messageID := store.QuotaWaitMessageID(sourceTurnID)
+	if target == "" || messageID == "" {
+		return false, nil
+	}
+	if now.IsZero() {
+		now = g.now()
+	}
+	nowRaw := store.FormatTimestamp(now.UTC())
+	var affected int64
+	err := g.withImmediateTransaction(ctx, "cancel quota wait by source turn", func(exec globalSQLExecutor) error {
+		n, cancelErr := sqlcgen.New(exec).CancelQuotaWaitBySourceTurn(ctx, sqlcgen.CancelQuotaWaitBySourceTurnParams{
+			Now:       sql.NullString{String: nowRaw, Valid: true},
+			SessionID: target,
+			MessageID: messageID,
+		})
+		if cancelErr != nil {
+			return fmt.Errorf("store: cancel quota wait by source turn: %w", cancelErr)
+		}
+		affected = n
+		return nil
+	})
+	return affected > 0, err
+}
+
+// HasQuotaWaitForSourceTurn reports whether any quota wait row exists for sourceTurnID.
+func (g *SessionRepo) HasQuotaWaitForSourceTurn(
+	ctx context.Context,
+	sessionID string,
+	sourceTurnID string,
+) (bool, error) {
+	if err := g.checkReady(ctx, "check quota wait for source turn"); err != nil {
+		return false, err
+	}
+	target := strings.TrimSpace(sessionID)
+	messageID := store.QuotaWaitMessageID(sourceTurnID)
+	if target == "" || messageID == "" {
+		return false, nil
+	}
+	_, err := g.readQueries.GetQuotaWaitSessionInputByMessage(ctx, sqlcgen.GetQuotaWaitSessionInputByMessageParams{
+		SessionID: target,
+		MessageID: messageID,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("store: check quota wait for source turn: %w", err)
+	}
+	return true, nil
+}
+
+func sessionInputQueuesFromGenerated(rows []sqlcgen.SessionInputQueue) ([]store.SessionInputQueueEntry, error) {
+	entries := make([]store.SessionInputQueueEntry, 0, len(rows))
+	for i := range rows {
+		entry, err := sessionInputQueueFromGenerated(&rows[i])
+		if err != nil {
+			return nil, err
+		}
+		entries = append(entries, entry)
+	}
+	return entries, nil
+}
+
+var _ store.SessionInputQuotaWaitStore = (*SessionRepo)(nil)

@@ -87,7 +87,7 @@ func runtimeWorkPending(signals []WorkSignal, settled bool) bool {
 			continue
 		}
 		switch signal.Kind {
-		case WorkSignalActiveMonitor, WorkSignalHeldInput:
+		case WorkSignalActiveMonitor, WorkSignalHeldInput, WorkSignalProviderQuota:
 		default:
 			return true
 		}

@@ -76,6 +76,7 @@ func (m *Manager) ResumeInterruptedSessionsForBoot(
 	if err := m.recoverSpawnShutdownWakes(ctx, infos); err != nil {
 		return nil, err
 	}
+	m.recoverQuotaWaitSessionsForBoot(ctx)
 	// The settlement pass reads durable enrollment. The notifier rechecks the live recipient
 	// and durable admission, so historical wake delivery can wait for public admission.
 	return func(ctx context.Context) {
@@ -380,6 +381,9 @@ func (m *Manager) pendingRestartCheckpoint(
 	checkpoint, err := decodeRestartCheckpoint(rows[0])
 	if err != nil {
 		return store.SessionRestartCheckpoint{}, false, err
+	}
+	if m.hasQuotaWaitForSourceTurn(ctx, meta.ID, checkpoint.TurnID) {
+		return store.SessionRestartCheckpoint{}, false, nil
 	}
 	boundary, found, err := m.latestRestartBoundary(ctx, meta)
 	if err != nil || !found || boundary.TurnID != checkpoint.TurnID {

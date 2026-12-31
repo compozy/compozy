@@ -9,11 +9,20 @@ import { createContext, use, useState, type ReactNode } from "react";
 import { TranscriptDisclosure } from "@compozy/ui";
 import { useSessionLabel } from "@/systems/session/components/session-messages/use-session-label";
 import {
+  AgentMessageIndexContext,
+  AgentMessagesDrawerContext,
+} from "@/systems/session/contexts/agent-messages-context-value";
+import {
   SessionMessageJumpContext,
   type SessionMessageJump,
 } from "@/systems/session/contexts/session-message-jump-context-value";
 import { TranscriptDisclosuresContext } from "@/systems/session/contexts/transcript-disclosures-context-value";
 import { useSessionRuntimeRenderContext } from "@/systems/session/hooks/use-session-runtime-render-context";
+import {
+  transcriptRowKey,
+  type AgentMessageIndex,
+  type AgentMessageItem,
+} from "@/systems/session/lib/agent-message-types";
 import {
   sameInboundGroups,
   sessionInboundGroups,
@@ -104,10 +113,24 @@ function inboundGroupMembers(messages: readonly ThreadMessageLike[], locale: Loc
   return members;
 }
 
+function hiddenItemForMessage(
+  index: AgentMessageIndex,
+  threadMessageId: string
+): AgentMessageItem | null {
+  const topKey = transcriptRowKey(threadMessageId, null);
+  const rowPrefix = `[${JSON.stringify(threadMessageId)},`;
+  for (const item of index.itemByKey.values()) {
+    if (!index.markOfItem.has(item.key)) continue;
+    if (item.row === topKey || item.row.startsWith(rowPrefix)) return item;
+  }
+  return null;
+}
+
 /**
  * Groups consecutive inbound session messages per sender (#760) and owns the
  * in-transcript jump: a jump to a member hidden in a collapsed group opens the
- * group first, then scrolls.
+ * group first, then scrolls; when agent message marks are active, inbound
+ * grouping stays off and jumps to hidden messages open the drawer.
  */
 export function SessionInboundGroupsProvider({
   onJump,
@@ -118,18 +141,32 @@ export function SessionInboundGroupsProvider({
 }) {
   const locale = useLocale();
   const disclosures = use(TranscriptDisclosuresContext);
+  const drawer = use(AgentMessagesDrawerContext);
+  const agentMessages = use(AgentMessageIndexContext);
+  const marksActive = drawer !== null && agentMessages !== null;
   const [store] = useState(() => openInboundGroupStore(disclosures));
   // Read the same snapshot as MessageById. The readonly thread publishes new
   // props in an effect. Grouping the incoming props earlier hides the previous
   // card for a commit before its replacement is available.
-  const members = useAuiState(state => inboundGroupMembers(state.thread.messages, locale));
-  const jump: SessionMessageJump | null = onJump
-    ? threadMessageId => {
-        const member = members.get(threadMessageId);
-        if (member && !member.latest) store.trigger.opened({ id: member.group.id });
-        onJump(threadMessageId);
-      }
-    : null;
+  const members = useAuiState(state =>
+    marksActive ? EMPTY_INBOUND_GROUPS : inboundGroupMembers(state.thread.messages, locale)
+  );
+  const jump: SessionMessageJump | null =
+    onJump || marksActive
+      ? threadMessageId => {
+          if (marksActive) {
+            const hiddenItem = hiddenItemForMessage(agentMessages, threadMessageId);
+            if (hiddenItem) {
+              drawer.trigger.messagesShown({ itemKey: hiddenItem.key, ring: true });
+              return;
+            }
+          }
+          if (!onJump) return;
+          const member = members.get(threadMessageId);
+          if (member && !member.latest) store.trigger.opened({ id: member.group.id });
+          onJump(threadMessageId);
+        }
+      : null;
   return (
     <InboundGroupStoreContext value={store}>
       <InboundGroupMembersContext value={members}>

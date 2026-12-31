@@ -104,6 +104,7 @@ func TestProviderProxyAgyBridgeEndToEnd(t *testing.T) {
 				Mutate: func(cfg *compozyconfig.Config) {
 					// Omit providers.agy from config.toml so builtin `agy acp` (CommandIsBuiltin=true) applies.
 					delete(cfg.Providers, "agy")
+					cfg.Daemon.Load.AdmissionThreshold = 0
 					cfg.Automation.Enabled = false
 					cfg.Roles.AutoTitle.Enabled = false
 					cfg.ModelCatalog.Sources.ModelsDev.Enabled = new(false)
@@ -190,8 +191,13 @@ func TestProviderProxyAgyBridgeEndToEnd(t *testing.T) {
 				ctx,
 				&bootState{deps: RuntimeDeps{ModelCatalog: d.modelCatalog.service}},
 				&loadedCfg,
-				compozyconfig.RoleConfig{Provider: "agy"},
-				&compozyconfig.AgentDef{Name: "agy-routed", Provider: "agy", Permissions: "approve-all"},
+				compozyconfig.RoleConfig{Enabled: true, Provider: "agy"},
+				&compozyconfig.AgentDef{
+					Name:        "agy-routed",
+					Provider:    "agy",
+					Permissions: "approve-all",
+					Prompt:      "You are a routed Antigravity test agent.",
+				},
 				compozyconfig.ResolvedAgent{},
 				"",
 				workspace.ID,
@@ -385,6 +391,7 @@ func TestProviderProxyAgyBridgeEndToEnd(t *testing.T) {
 				},
 			},
 			Mutate: func(cfg *compozyconfig.Config) {
+				cfg.Daemon.Load.AdmissionThreshold = 0
 				cfg.Automation.Enabled = false
 				cfg.Roles.AutoTitle.Enabled = false
 				cfg.ModelCatalog.Sources.ModelsDev.Enabled = new(false)
@@ -507,7 +514,15 @@ func runFakeAgyACPBinary() {
 			})
 		case "session/new":
 			// Call GET /v1beta/models on the local bridge just like real agy.
-			modelsReq, _ := http.NewRequest(http.MethodGet, gatewayURL+"/v1beta/models?pageSize=1000", nil)
+			modelsReq, reqErr := http.NewRequest(http.MethodGet, gatewayURL+"/v1beta/models?pageSize=1000", nil)
+			if reqErr != nil {
+				writeMsg(map[string]any{
+					"jsonrpc": "2.0",
+					"id":      req.ID,
+					"error":   map[string]any{"code": -32603, "message": reqErr.Error()},
+				})
+				continue
+			}
 			modelsReq.Header.Set("Authorization", "Bearer "+gatewayToken)
 			modelsResp, mErr := httpClient.Do(modelsReq)
 			if mErr != nil || modelsResp.StatusCode != http.StatusOK {
@@ -578,11 +593,19 @@ func runFakeAgyACPBinary() {
 				strings.Contains(promptText.String(), "turn on fresh thread") {
 				appendTrace("session/prompt:replayed")
 			}
-			genReq, _ := http.NewRequest(
+			genReq, reqErr := http.NewRequest(
 				http.MethodPost,
 				gatewayURL+"/v1beta/models/gemini-3-flash:streamGenerateContent?alt=sse",
 				strings.NewReader(`{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`),
 			)
+			if reqErr != nil {
+				writeMsg(map[string]any{
+					"jsonrpc": "2.0",
+					"id":      req.ID,
+					"error":   map[string]any{"code": -32603, "message": reqErr.Error()},
+				})
+				continue
+			}
 			genReq.Header.Set("Authorization", "Bearer "+gatewayToken)
 			genReq.Header.Set("Content-Type", "application/json")
 			genResp, gErr := httpClient.Do(genReq)

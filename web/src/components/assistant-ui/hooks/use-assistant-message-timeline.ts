@@ -21,6 +21,7 @@ import {
 } from "@/systems/session/lib/timeline-message-parts";
 import { useTimelineRowStore } from "./use-timeline-row-context";
 import { useSessionTurnOutcomes } from "@/systems/session/hooks/use-session-turn-outcomes";
+import { useSteerProvenance } from "@/systems/session/hooks/use-steer-provenance";
 import { useSessionRuntimeRenderContext } from "@/systems/session/hooks/use-session-runtime-render-context";
 import {
   sessionOpenUIMessage,
@@ -340,6 +341,7 @@ export function useAssistantMessageTimeline() {
     settledSubagentIds
   );
   const locale = useLocale();
+  const steerProvenance = useSteerProvenance();
   const rows = deriveSessionRows(
     parts,
     {
@@ -353,6 +355,7 @@ export function useAssistantMessageTimeline() {
       expandedWorkGroupIds: expandedWorkGroups,
       workGroupAnchors,
       expandedChangedFilesIds: expandedChangedFiles,
+      steerProvenance,
     },
     locale
   );

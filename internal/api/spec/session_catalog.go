@@ -27,6 +27,7 @@ func sessionCatalogOperations() []OperationSpec {
 		sessionMessagesOperation(),
 		sessionWaitOperation(),
 		sessionPromptCancelOperation(),
+		sessionQuotaWaitCancelOperation(),
 		sessionPresenceOperation(),
 		sessionInteractionsOperation(),
 		sessionPendingInteractionsOperation(),

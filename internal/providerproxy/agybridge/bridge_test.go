@@ -111,7 +111,12 @@ func TestBridgeLifecycleRoutingSecurityAndStreaming(t *testing.T) {
 			{"client key rejected on bridge", "Authorization", "Bearer " + clientKey},
 			{"wrong goog header", "x-goog-api-key", "wrong-token"},
 		} {
-			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, bridge.URL()+"/v1beta/models", nil)
+			req, err := http.NewRequestWithContext(
+				t.Context(),
+				http.MethodGet,
+				bridge.URL()+"/v1beta/models",
+				http.NoBody,
+			)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -133,7 +138,7 @@ func TestBridgeLifecycleRoutingSecurityAndStreaming(t *testing.T) {
 			t.Context(),
 			http.MethodGet,
 			bridge.URL()+"/v1beta/models?pageSize=1000",
-			nil,
+			http.NoBody,
 		)
 		if err != nil {
 			t.Fatal(err)
@@ -182,7 +187,7 @@ func TestBridgeLifecycleRoutingSecurityAndStreaming(t *testing.T) {
 			{http.MethodPost, "/v1beta/models/..:generateContent"},
 			{http.MethodPost, "/v1beta/models/a/b:generateContent"},
 		} {
-			req, err := http.NewRequestWithContext(t.Context(), tc.method, bridge.URL()+tc.path, nil)
+			req, err := http.NewRequestWithContext(t.Context(), tc.method, bridge.URL()+tc.path, http.NoBody)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -232,7 +237,12 @@ func TestBridgeLifecycleRoutingSecurityAndStreaming(t *testing.T) {
 
 		// Revoking token 1 rejects token 1 while token 2 stays valid.
 		launch1.Release()
-		revokedReq, err := http.NewRequestWithContext(t.Context(), http.MethodGet, bridge.URL()+"/v1beta/models", nil)
+		revokedReq, err := http.NewRequestWithContext(
+			t.Context(),
+			http.MethodGet,
+			bridge.URL()+"/v1beta/models",
+			http.NoBody,
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -246,7 +256,12 @@ func TestBridgeLifecycleRoutingSecurityAndStreaming(t *testing.T) {
 			t.Fatalf("revoked token status = %d, want 401", revokedResp.StatusCode)
 		}
 
-		liveReq, err := http.NewRequestWithContext(t.Context(), http.MethodGet, bridge.URL()+"/v1beta/models", nil)
+		liveReq, err := http.NewRequestWithContext(
+			t.Context(),
+			http.MethodGet,
+			bridge.URL()+"/v1beta/models",
+			http.NoBody,
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -920,6 +935,181 @@ func TestBoundRouteStabilityAndCredentialRedaction(t *testing.T) {
 			}
 		},
 	)
+
+	t.Run(
+		"Should forward only to trusted upstream origin and reject host or query injection [UT-032]",
+		func(t *testing.T) {
+			t.Parallel()
+			const (
+				trustedHost = "127.0.0.1:8317"
+				clientKey   = "sk-trusted-origin-client-key"
+			)
+
+			// Reject untrusted upstream origins before starting the bridge.
+			for _, badBaseURL := range []string{
+				"http://example.com",
+				"http://user@127.0.0.1:8317",
+				"http://127.0.0.1:8317/extra",
+				"http://127.0.0.1:8317?foo=bar",
+			} {
+				badBridge := New(Options{HomeDir: t.TempDir()})
+				cleanupBridge(t, badBridge)
+				_, err := badBridge.PrepareLaunchForUpstream(Upstream{
+					RouteID:   "route-bad",
+					BaseURL:   badBaseURL,
+					ClientKey: clientKey,
+					Models:    []string{"gemini-3-flash"},
+				}, []string{"acp"}, nil)
+				if !errors.Is(err, ErrRouteUnavailable) {
+					t.Fatalf("PrepareLaunchForUpstream(%q) error = %v, want ErrRouteUnavailable", badBaseURL, err)
+				}
+				if badBridge.Running() {
+					t.Fatalf("bridge started despite untrusted base URL %q", badBaseURL)
+				}
+			}
+
+			// Verify buildUpstreamActionURL refuses untrusted origins and unsafe model segments.
+			if _, err := buildUpstreamActionURL(
+				upstreamOrigin{scheme: "http", host: "example.com"},
+				"gemini-3-flash",
+				actionGenerateContent,
+				"",
+			); !errors.Is(err, ErrRouteUnavailable) {
+				t.Fatalf("buildUpstreamActionURL(untrusted origin) error = %v, want ErrRouteUnavailable", err)
+			}
+			for _, unsafeModel := range []string{"../evil", "a/b", "model?x=1", "model#frag"} {
+				if _, err := buildUpstreamActionURL(
+					upstreamOrigin{scheme: "http", host: trustedHost},
+					unsafeModel,
+					actionGenerateContent,
+					"",
+				); !errors.Is(err, ErrRouteUnavailable) {
+					t.Fatalf("buildUpstreamActionURL(%q) error = %v, want ErrRouteUnavailable", unsafeModel, err)
+				}
+			}
+
+			var mu sync.Mutex
+			var seenURLs []string
+			recordingTransport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				mu.Lock()
+				seenURLs = append(seenURLs, req.URL.String())
+				mu.Unlock()
+				if req.URL.Scheme != "http" || req.URL.Host != trustedHost || req.URL.User != nil {
+					return nil, fmt.Errorf("unexpected upstream target %q", req.URL.String())
+				}
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": []string{"application/json"}},
+					Body:       io.NopCloser(strings.NewReader(`{"ok":true}`)),
+				}, nil
+			})
+
+			bridge := New(Options{
+				HomeDir:   t.TempDir(),
+				Transport: recordingTransport,
+				Upstream: func(context.Context) (Upstream, error) {
+					return Upstream{
+						RouteID:   "route-trusted",
+						BaseURL:   "http://" + trustedHost,
+						ClientKey: clientKey,
+						Models:    []string{"gemini-3-flash"},
+					}, nil
+				},
+			})
+			cleanupBridge(t, bridge)
+
+			launch, err := bridge.PrepareLaunch(t.Context(), []string{"acp"}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer launch.Release()
+
+			client := &http.Client{Timeout: 5 * time.Second}
+
+			// Allowlisted alt=sse passes through while untrusted query parameters are dropped.
+			sseReq, err := http.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				bridge.URL()+"/v1beta/models/gemini-3-flash:streamGenerateContent?alt=sse&url=https://evil.example&key=bad",
+				strings.NewReader(`{"contents":[]}`),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sseReq.Header.Set("Authorization", "Bearer "+launch.Token)
+			sseResp, err := client.Do(sseReq)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = sseResp.Body.Close()
+			if sseResp.StatusCode != http.StatusOK {
+				t.Fatalf("streamGenerateContent with extra query status = %d, want 200", sseResp.StatusCode)
+			}
+
+			// Non-allowlisted alt values are dropped rather than forwarded verbatim.
+			badAltReq, err := http.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				bridge.URL()+"/v1beta/models/gemini-3-flash:generateContent?alt=http://evil.example",
+				strings.NewReader(`{"contents":[]}`),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			badAltReq.Header.Set("Authorization", "Bearer "+launch.Token)
+			badAltResp, err := client.Do(badAltReq)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = badAltResp.Body.Close()
+			if badAltResp.StatusCode != http.StatusOK {
+				t.Fatalf("generateContent with bad alt status = %d, want 200", badAltResp.StatusCode)
+			}
+
+			// Host/path injection attempts never reach the upstream transport.
+			for _, injectedPath := range []string{
+				"/v1beta/models/@evil.example:generateContent",
+				"/v1beta/models/..%2Fevil:generateContent",
+				"/v1beta/models/gemini-3-flash%3F@evil.example:generateContent",
+			} {
+				req, err := http.NewRequestWithContext(
+					t.Context(),
+					http.MethodPost,
+					bridge.URL()+injectedPath,
+					strings.NewReader(`{"contents":[]}`),
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				req.Header.Set("Authorization", "Bearer "+launch.Token)
+				resp, err := client.Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_ = resp.Body.Close()
+				if resp.StatusCode != http.StatusNotFound {
+					t.Fatalf("injected path %q status = %d, want 404", injectedPath, resp.StatusCode)
+				}
+			}
+
+			mu.Lock()
+			gotURLs := slices.Clone(seenURLs)
+			mu.Unlock()
+			wantURLs := []string{
+				"http://" + trustedHost + "/v1beta/models/gemini-3-flash:streamGenerateContent?alt=sse",
+				"http://" + trustedHost + "/v1beta/models/gemini-3-flash:generateContent",
+			}
+			if !slices.Equal(gotURLs, wantURLs) {
+				t.Fatalf("forwarded upstream URLs = %v, want %v", gotURLs, wantURLs)
+			}
+		},
+	)
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
 }
 
 // Invariant: routed native Antigravity launches isolate settings under CompozyOS's own

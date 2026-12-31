@@ -75,7 +75,7 @@ func writeAggregateCatalog(cmd *cobra.Command, deps commandDeps, kind string) er
 			return err
 		}
 		rows = agentRows
-		headers[2] = "PROVIDER"
+		headers[2] = cliProviderHeader
 		bundle = agentListBundle(items)
 	case aggregateSuggestions:
 		status, err := cmd.Flags().GetString("status")

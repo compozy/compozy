@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+
+	"golang.org/x/mod/semver"
 )
 
 func DesktopArtifactNames(version string, withoutWindows bool) []string {
@@ -20,11 +22,24 @@ func DesktopArtifactNames(version string, withoutWindows bool) []string {
 		"CompozyOS-" + version + "-mac-x64.zip",
 		"CompozyOS-" + version + "-linux-x64.AppImage",
 		"CompozyOS-" + version + "-linux-x64.deb",
+		linuxPacmanArtifactName(version),
 	}
 	if !withoutWindows {
 		names = append(names, "CompozyOS-"+version+"-win-x64.exe", "CompozyOS-"+version+"-win-x64.exe.blockmap")
 	}
 	return names
+}
+
+// lastReleaseWithoutLinuxPacman is the newest release published before the Arch Linux package.
+// Repairs of its generations and older ones verify the inventory those releases published.
+const lastReleaseWithoutLinuxPacman = "0.8.22"
+
+func linuxPacmanArtifactName(version string) string {
+	return "CompozyOS-" + version + "-linux-x64.pacman"
+}
+
+func publishesLinuxPacman(version string) bool {
+	return semver.Compare("v"+version, "v"+lastReleaseWithoutLinuxPacman) > 0
 }
 
 func AssertExactDesktopInventory(ctx context.Context, dir, version string, withoutWindows bool) error {

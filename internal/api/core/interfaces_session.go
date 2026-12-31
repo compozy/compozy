@@ -81,6 +81,11 @@ type SessionAcceptanceManager interface {
 	CreateAccepted(ctx context.Context, opts *session.CreateAcceptedOpts) (*session.Info, error)
 }
 
+// SessionQuotaWaitManager cancels pending provider quota waits for a session.
+type SessionQuotaWaitManager interface {
+	CancelQuotaWait(ctx context.Context, id string) (session.CancelQuotaWaitResult, error)
+}
+
 // SessionWorktreeForkAcceptanceManager reserves the origin session while a
 // clean worktree-bound child is accepted.
 type SessionWorktreeForkAcceptanceManager interface {

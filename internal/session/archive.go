@@ -263,6 +263,9 @@ func (m *Manager) setArchived(
 	if !ok || archiveStore == nil {
 		return nil, ErrSessionArchiveUnavailable
 	}
+	if archived {
+		m.cancelQuotaWaitsForLifecycle(ctx, sessionID, "session_archived")
+	}
 	stored, err := m.setSessionArchivedWithResumeGuard(
 		ctx,
 		archiveStore,

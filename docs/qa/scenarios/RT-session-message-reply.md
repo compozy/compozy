@@ -5,16 +5,36 @@ title: Receive durable replies to a session message
 persona: Dora
 journey: J-session-collaboration
 expected: The sender receives the consuming turn reply and one follow-up if work is still pending. Both survive restart without duplicate delivery.
-entry_points: compozy__session_prompt; compozy__session_status; compozy session status; session input queue; session history
-qa_status: untested
+entry_points: Web messages drawer; compozy__session_prompt; compozy__session_status; compozy session status; session input queue; session history
+qa_status: partial
 bug_ids:
 fix_status:
 retest_status: pending
 fix_commits:
-evidence:
-last_report: docs/qa/reports/2026-10-31-issue-1102-cross-workspace-reply.md
+evidence: docs/qa/reports/2026-12-30-agent-messages.md
+last_report: docs/qa/reports/2026-12-30-agent-messages.md
 overlaps: RT-session-prompt-cancel; RT-session-spawn-wake
 ---
+
+## Match answers to requests in the messages drawer
+
+1. Start A and B with operator prompts. From A, send a watched question to B. Open its mark in A.
+   Expect **asks** and **{name} has not answered yet** while A waits.
+2. Open B's drawer during the consuming turn. A received question can show a wait only while that turn runs.
+   End a turn without an answer. Check that B shows no remaining wait for that question.
+3. Repeat with a new question. Have C send A a message before B answers.
+   Have B answer explicitly with `in_reply_to` from the received header.
+   Check **answers** and the quoted question in A. Select the box and check that the drawer highlights the correct question.
+4. Keep B's turn active. Check that A's watch still waits for the automatic reply.
+   Finish B's turn. Check one automatic reply and no remaining wait. Reload and check the link and outcome again.
+5. Repeat without a recorded link or a reply request. Check **tells** and a single context line without a box.
+   Use the last message from the other side exactly ten minutes earlier. Repeat at ten minutes and one second.
+   Only the first case shows context. Neither case creates a recorded link.
+6. Send a watched request that B answers with a monitor pending. Check **Interim reply** and an open wait in A.
+   Compare the wake in history and events. Expect `synthetic.reply_interim: true` even for a completed turn.
+   Finish the work. Check that the final wake omits that field and ends the wait.
+7. Open history from an earlier release. An unmarked reply counts as final for its own watch.
+   Other watches without a recorded answer can still show a wait. Never infer their state from the text.
 
 ## Recover replies across the event window
 
@@ -92,16 +112,14 @@ Store owner: `TestGlobalDBSessionInputQueueGeneration/Should_preserve_a_bounded_
 
 Explicit reply and expiry regression (#760)
 
-12. B answers A with `compozy__session_prompt` and `in_reply_to` set to A's message id: A's card shows
-    "In reply", the hop does not increase, and A's armed watch stays armed: when B's turn ends A still
-    receives the completion wake, so an early acknowledgement never cancels it.
-13. The default `session.messaging.reply_watch_ttl` is `24h`; for the lab, override it to `"1m"`
-    (restart the daemon), send a watched message to a busy B and wait past the TTL: A receives one wake
-    with the `expired` outcome, the sent card reads "No reply" and the body "No reply arrived in time.
-    The message may still be pending; check the target session." After expiry the watch no longer
-    keeps A out of inactivity stop. With `"0s"` an armed watch never expires and keeps A out of
-    inactivity stop while B is live.
-
+12. Have B answer A with `compozy__session_prompt` and `in_reply_to` from A's message.
+    Check the link in A's drawer. The hop count stays the same and A's watch stays armed.
+    End B's turn. Check that A receives the automatic reply after the explicit acknowledgment.
+13. Check the default `session.messaging.reply_watch_ttl` of `24h`. In the lab, set it to `"1m"` and restart the daemon.
+    Send a watched message to a busy B. After expiry, check one `expired` wake and **No reply** in A's drawer.
+    Check that the explanation mentions the possible pending message and directs you to the target session.
+    The expired watch no longer prevents an inactivity stop. Repeat with `"0s"` and a live B.
+    Check that the watch stays armed and prevents an inactivity stop.
 
 ## Interim replies and periodic recovery
 
@@ -140,7 +158,7 @@ Boot ordering is covered by `TestBootRecoversReplyWatchAfterMonitors`.
 Live QA with Claude Haiku 5.5 (`claude-haiku-5-5`) on `5c0d250ee7a2e9e4047513c79ed8248d58a416aa`
 verified interim and follow-up delivery, timer recovery across daemon restart, cancellation
 without a new target turn, MCP reload in the consuming turn, supersession, and timer wake
-admission during the consuming turn. `session-messages.test.tsx` covers the Web reply card text.
+admission during the consuming turn. This walk predates the messages drawer.
 
 Release integration verification (2026-10-18): the native busy-sender case keeps the operator input
 ahead of the reply wake, waits for dispatch before claiming delivery, and checks one reply with the
@@ -164,9 +182,9 @@ unknown message ID, a message from a different peer, no reply ID, a different pr
 attachment, and a runtime override: none acquires access through the reply exception. Confirm
 B still cannot read A's status/history without ordinary workspace authorization.
 
-In B's transcript, verify the Sent card shows A's current title and workspace, including an
-older failed send without `target_workspace_id`. The failed card must preserve its actual
-permission error. The project reply and Web label walk is verified in the linked 2026-10-31 report; additional authority variants have owning-suite coverage.
+Open the mark in B. Check A's current title and workspace in the drawer.
+Repeat with an older failed send without `target_workspace_id`. Check **1 not sent** on the mark.
+Check the original permission error and the unsent text in the drawer. The earlier report covers the previous card labels only.
 
 QA verification 2026-10-31 (#1102): the targeted isolated project ping/pong, five authorization denials, and live From/Sent/error labels after reload passed. See [scoped report](../reports/2026-10-31-issue-1102-cross-workspace-reply.md) for evidence and coverage limits.
 
@@ -176,6 +194,15 @@ QA verification 2026-10-31 (#1102): the targeted isolated project ping/pong, fiv
 2. Let B consume all three messages in one turn. Run recovery after the turn settles.
 3. Check that A receives one wake with both message IDs, both watch IDs, and one answer.
 4. Check that C receives only its answer. Repeat the answer in a different turn and verify separate delivery.
-5. Have B register a monitor and give an interim answer. Verify the wake says `interim`.
+5. Repeat the batch with a monitor pending in B. Compare A's wake with the drawer.
+   Check both watches in `synthetic.reply_watch_ids` and `synthetic.reply_interim: true`.
+   Only the question for `wake_event_id` still waits. Check one answer in B's drawer with A and C as recipients.
 6. Finish B's monitor turn. Send an unrelated message from C before reconciliation.
 7. Verify A's follow-up contains the monitor answer and excludes C's answer.
+8. Check that neither question still waits after reload. For one local watch, check that the wake omits `reply_watch_ids`.
+9. Send a watched question to another computer. Record the watch ID from the send receipt.
+   Have the recipient give an interim reply and then a final reply.
+10. Compare both wakes in history and events. Each `synthetic.reply_watch_ids` list must contain only the original watch ID.
+    Check that each revision has a different `wake_event_id`. Only the interim wake has `reply_interim: true`.
+11. Check the same question in the sender's drawer. The interim reply keeps the wait open.
+    The final reply ends that wait. Reload and check that both replies still identify the original question.

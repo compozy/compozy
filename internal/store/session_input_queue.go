@@ -158,6 +158,7 @@ type SessionInputQueueEntry struct {
 	LoopRunID                string
 	OwnerKind                string
 	SyntheticPrompt          *SessionInputSyntheticPrompt
+	QuotaWait                *SessionInputQuotaWait
 	OwnerEpoch               *int64
 	BindingEpoch             *int64
 	PromptID                 string
@@ -193,7 +194,7 @@ type SessionInputQueueEntry struct {
 // OriginMutationPermissions reports allowed edits and promotions independently of current
 // dispatch priority. Promotion of a peer or component preserves its content and identity.
 func (entry *SessionInputQueueEntry) OriginMutationPermissions() (edit, promote bool) {
-	if entry.OwnerKind != "" {
+	if entry.OwnerKind != "" || entry.QuotaWait != nil {
 		return false, false
 	}
 	if len(entry.Origin) == 0 {
@@ -244,6 +245,7 @@ type SessionInputQueueInsert struct {
 	Priority          int
 	OwnerKind         string
 	SyntheticPrompt   *SessionInputSyntheticPrompt
+	QuotaWait         *SessionInputQuotaWait
 	ID                string
 	SessionID         string
 	PromptAdmissionID string
@@ -308,6 +310,7 @@ func (r SessionInputQueueInsert) Normalize() SessionInputQueueInsert {
 	normalized.TaskRunID = strings.TrimSpace(normalized.TaskRunID)
 	normalized.OwnerKind = strings.TrimSpace(normalized.OwnerKind)
 	normalized.SyntheticPrompt = normalized.SyntheticPrompt.Clone()
+	normalized.QuotaWait = normalized.QuotaWait.Normalize()
 	normalized = normalized.normalizeOriginClass()
 	if normalized.Now.IsZero() {
 		normalized.Now = time.Now().UTC()
@@ -322,6 +325,17 @@ func (r SessionInputQueueInsert) Validate() error {
 	normalized := r.Normalize()
 	if err := normalized.validateSyntheticPrompt(); err != nil {
 		return err
+	}
+	if err := normalized.QuotaWait.Validate(); err != nil {
+		return err
+	}
+	if normalized.QuotaWait != nil {
+		if normalized.Mode != SessionInputQueueModeQueue {
+			return errors.New("store: quota wait input requires queue mode")
+		}
+		if normalized.SyntheticPrompt != nil && normalized.SyntheticPrompt.CoalesceKey != "" {
+			return errors.New("store: quota wait input cannot set coalesce key")
+		}
 	}
 	if err := validateBrowserAnnotationsJSON(normalized.BrowserAnnotationsJSON); err != nil {
 		return err

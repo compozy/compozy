@@ -16,6 +16,10 @@ import {
 } from "@compozy/client-core";
 import { getLocale } from "@compozy/i18n";
 
+import {
+  transcriptRowKey,
+  type AgentMessageIndex,
+} from "@/systems/session/lib/agent-message-types";
 import { terminalWaitingLead } from "@/systems/session/lib/permission-receipt-copy";
 import {
   sessionSendKey,
@@ -41,6 +45,7 @@ import type { SteerProvenanceIndex } from "@/systems/session/lib/steer-provenanc
 import { isRecord, stringField } from "@/systems/session/lib/timeline-message-parts";
 import type { SessionInteractionRecord } from "@/systems/session/types";
 
+import { agentMessagePartsOf, withoutAgentMessageParts } from "./session-agent-message-parts";
 import { queueClearTraceCount } from "./session-queue-trace.logic";
 import { isCompozyPermissionData } from "./session-timeline-permissions";
 
@@ -224,6 +229,8 @@ interface AssistantMessageFacts {
   renders: boolean;
   /** True when the message only renders steer receipt bubble(s) — a turn boundary. */
   isSteerReceiptOnly: boolean;
+  /** True when the message only renders agent-message mark(s) — no copy action, own turn gap. */
+  isMarkOnly: boolean;
 }
 
 export interface AssistantMessagePlacement {
@@ -232,6 +239,8 @@ export interface AssistantMessagePlacement {
   hasRenderableContent: boolean;
   /** True when the message only renders steer receipt bubble(s) — a turn boundary. */
   isSteerReceiptOnly: boolean;
+  /** True when the message only renders agent-message mark(s) — no copy action, own turn gap. */
+  isMarkOnly: boolean;
   /** A drawn assistant message sits directly above in the same agent run. */
   joinsPrevious: boolean;
   /** A drawn assistant message sits directly below in the same agent run. */
@@ -241,13 +250,14 @@ export interface AssistantMessagePlacement {
 }
 
 // One index per loaded thread version, provenance, expired-interactions map,
-// and hidden-reports set: every mounted message reads its neighbours' facts
-// from it instead of re-deriving them, and gets a stable placement object back
-// while unchanged.
+// hidden-reports set, and agent-message index: every mounted message reads its
+// neighbours' facts from it instead of re-deriving them, and gets a stable
+// placement object back while unchanged.
 interface ThreadPlacementIndex {
   provenance: SteerProvenanceIndex;
   expiredInteractions: ExpiredInteractionsMap | undefined;
   hiddenReportIds: ReadonlySet<string> | undefined;
+  agentMessages: AgentMessageIndex | null | undefined;
   positions: Map<string, number>;
   facts: Map<number, AssistantMessageFacts>;
   placements: Map<string, AssistantMessagePlacement>;
@@ -259,13 +269,15 @@ function placementIndex(
   messages: readonly AssistantThreadMessage[],
   provenance: SteerProvenanceIndex,
   expiredInteractions?: ExpiredInteractionsMap,
-  hiddenReportIds?: ReadonlySet<string>
+  hiddenReportIds?: ReadonlySet<string>,
+  agentMessages?: AgentMessageIndex | null
 ): ThreadPlacementIndex {
   const cached = placementIndexes.get(messages);
   if (
     cached?.provenance === provenance &&
     cached.expiredInteractions === expiredInteractions &&
-    cached.hiddenReportIds === hiddenReportIds
+    cached.hiddenReportIds === hiddenReportIds &&
+    cached.agentMessages === agentMessages
   ) {
     return cached;
   }
@@ -273,6 +285,7 @@ function placementIndex(
     provenance,
     expiredInteractions,
     hiddenReportIds,
+    agentMessages,
     positions: new Map(messages.map((message, position) => [message.id, position])),
     facts: new Map(),
     placements: new Map(),
@@ -291,31 +304,43 @@ function messageFacts(
   const message = messages[position]!;
   const traceCount = queueClearTraceCount(messages, position);
   const nonOwnerSendIds = nonOwnerSessionSendToolCallIds(messages, message);
-  const visible = visibleAssistantContent(
-    message.content,
-    index.provenance,
-    index.expiredInteractions,
-    nonOwnerSendIds,
-    index.hiddenReportIds
+  const agentParts = agentMessagePartsOf(message, index.provenance, index.agentMessages);
+  const visible = withoutAgentMessageParts(
+    visibleAssistantContent(
+      message.content,
+      index.provenance,
+      index.expiredInteractions,
+      nonOwnerSendIds,
+      index.hiddenReportIds
+    ),
+    agentParts.hiddenParts,
+    agentParts.hiddenSendIds
   );
-  const hasRenderableContent = assistantMessageHasRenderableContent(visible);
+  const hasAnchor = agentParts.anchorParts.size > 0;
+  const nonMark = hasAnchor
+    ? withoutAgentMessageParts(visible, agentParts.anchorParts, agentParts.anchorSendIds)
+    : visible;
+  const hasRenderableContent = hasAnchor || assistantMessageHasRenderableContent(visible);
   const failed = messageFailed(message);
+  const isMarkOnly = !failed && hasAnchor && !assistantMessageHasRenderableContent(nonMark);
   const facts: AssistantMessageFacts = {
     traceCount,
     hasRenderableContent,
     renders: traceCount !== 0 && (hasRenderableContent || failed),
-    isSteerReceiptOnly: !failed && isSteerReceiptOnlyContent(visible, index.provenance),
+    isSteerReceiptOnly:
+      !failed && !isMarkOnly && isSteerReceiptOnlyContent(visible, index.provenance),
+    isMarkOnly,
   };
   index.facts.set(position, facts);
   return facts;
 }
 
 // The nearest drawn neighbour in one direction continues this agent run when it
-// is another drawn assistant message (excluding steer receipt bubbles). Any
-// non-assistant message — an operator bubble, another session's card, an
+// is another drawn assistant message (excluding steer receipt bubbles and marks).
+// Any non-assistant message — an operator bubble, another session's card, an
 // automated input, or a wake divider — ends the run; non-rendering assistant
-// shells (pending dock-only interactions, hidden markers, progress ticks) are
-// stepped over so they never break the rhythm.
+// shells and hidden top-level agent messages are stepped over so they never
+// break the rhythm.
 function joinsNeighbour(
   messages: readonly AssistantThreadMessage[],
   index: ThreadPlacementIndex,
@@ -324,16 +349,19 @@ function joinsNeighbour(
 ): boolean {
   for (let at = position + step; at >= 0 && at < messages.length; at += step) {
     const candidate = messages[at]!;
-    if (!isAssistantTranscriptMessage(candidate)) return false;
+    if (!isAssistantTranscriptMessage(candidate)) {
+      if (index.agentMessages?.hidden.has(transcriptRowKey(candidate.id, null))) continue;
+      return false;
+    }
     const neighbour = messageFacts(messages, index, at);
     if (!neighbour.renders) continue;
-    return !neighbour.isSteerReceiptOnly;
+    return !neighbour.isSteerReceiptOnly && !neighbour.isMarkOnly;
   }
   return false;
 }
 
 // True when no visible message renders after `position` (stepping over trailing
-// non-rendering assistant shells such as progress ticks or pending dock asks).
+// non-rendering assistant shells and hidden top-level agent messages).
 function isTrailingMessage(
   messages: readonly AssistantThreadMessage[],
   index: ThreadPlacementIndex,
@@ -341,7 +369,10 @@ function isTrailingMessage(
 ): boolean {
   for (let at = position + 1; at < messages.length; at += 1) {
     const candidate = messages[at]!;
-    if (!isAssistantTranscriptMessage(candidate)) return false;
+    if (!isAssistantTranscriptMessage(candidate)) {
+      if (index.agentMessages?.hidden.has(transcriptRowKey(candidate.id, null))) continue;
+      return false;
+    }
     if (messageFacts(messages, index, at).renders) return false;
   }
   return true;
@@ -352,13 +383,14 @@ const UNPLACED: AssistantMessagePlacement = {
   renders: false,
   hasRenderableContent: false,
   isSteerReceiptOnly: false,
+  isMarkOnly: false,
   joinsPrevious: false,
   joinsNext: false,
   isTail: false,
 };
 
 // Equal placements share one object, so a delta that moves nothing re-renders no other message.
-// Six flags bound the table at 64 entries; a queue-clear trace carries its own count and stays out.
+// Seven flags bound the table at 128 entries; a queue-clear trace carries its own count and stays out.
 const sharedPlacements = new Map<number, AssistantMessagePlacement>();
 
 function sharedPlacement(placement: AssistantMessagePlacement): AssistantMessagePlacement {
@@ -369,7 +401,8 @@ function sharedPlacement(placement: AssistantMessagePlacement): AssistantMessage
     (Number(placement.isSteerReceiptOnly) << 2) |
     (Number(placement.joinsPrevious) << 3) |
     (Number(placement.joinsNext) << 4) |
-    (Number(placement.isTail) << 5);
+    (Number(placement.isTail) << 5) |
+    (Number(placement.isMarkOnly) << 6);
   const shared = sharedPlacements.get(key);
   if (shared) return shared;
   sharedPlacements.set(key, placement);
@@ -386,20 +419,28 @@ export function assistantMessagePlacement(
   id: string,
   provenance: SteerProvenanceIndex,
   expiredInteractions?: ExpiredInteractionsMap,
-  hiddenReportIds?: ReadonlySet<string>
+  hiddenReportIds?: ReadonlySet<string>,
+  agentMessages?: AgentMessageIndex | null
 ): AssistantMessagePlacement {
-  const index = placementIndex(messages, provenance, expiredInteractions, hiddenReportIds);
+  const index = placementIndex(
+    messages,
+    provenance,
+    expiredInteractions,
+    hiddenReportIds,
+    agentMessages
+  );
   const cached = index.placements.get(id);
   if (cached) return cached;
   const position = index.positions.get(id);
   if (position === undefined) return UNPLACED;
   const facts = messageFacts(messages, index, position);
-  const canJoin = facts.renders && !facts.isSteerReceiptOnly;
+  const canJoin = facts.renders && !facts.isSteerReceiptOnly && !facts.isMarkOnly;
   const placement = sharedPlacement({
     traceCount: facts.traceCount,
     renders: facts.renders,
     hasRenderableContent: facts.hasRenderableContent,
     isSteerReceiptOnly: facts.isSteerReceiptOnly,
+    isMarkOnly: facts.isMarkOnly,
     joinsPrevious: canJoin && joinsNeighbour(messages, index, position, -1),
     joinsNext: canJoin && joinsNeighbour(messages, index, position, 1),
     isTail: facts.renders && isTrailingMessage(messages, index, position),

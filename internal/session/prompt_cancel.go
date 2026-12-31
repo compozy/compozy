@@ -29,6 +29,7 @@ const (
 	PromptCancelAgent              PromptCancelCause = "agent"
 	PromptCancelSyntheticAdmission PromptCancelCause = "synthetic_admission"
 	PromptCancelSteerFallback      PromptCancelCause = "steer_fallback"
+	PromptCancelQuotaWait          PromptCancelCause = "quota_wait"
 )
 
 // CancelPrompt cancels prompt setup/execution for a known session.
@@ -46,7 +47,8 @@ func (m *Manager) CancelPromptWithCause(
 	cause PromptCancelCause,
 ) (PromptCancelResult, error) {
 	switch cause {
-	case PromptCancelUser, PromptCancelAgent, PromptCancelSyntheticAdmission, PromptCancelSteerFallback:
+	case PromptCancelUser, PromptCancelAgent, PromptCancelSyntheticAdmission,
+		PromptCancelSteerFallback, PromptCancelQuotaWait:
 	default:
 		return PromptCancelResult{}, errors.New("session: invalid prompt cancellation cause")
 	}
@@ -89,6 +91,9 @@ func (m *Manager) CancelPromptWithCause(
 }
 
 func (m *Manager) emitPromptCancelMarker(ctx context.Context, target *Session, turnID string) {
+	if m.quotaWaitTrack.isSilentCancel(target.ID, turnID) {
+		return
+	}
 	if m.RepeatBlocked(target.ID, turnID) {
 		m.emitTranscriptMarker(ctx, target, turnID, transcript.MarkerPromptInterrupted, repeatDetail, map[string]any{
 			transcriptMarkerEvidenceSourceKey: "repeat_stopped",

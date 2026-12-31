@@ -22,7 +22,8 @@ func providerUsageDescriptors() []toolspkg.Descriptor {
 			toolspkg.ToolIDProviderUsageList,
 			"provider_usage_list",
 			"Provider Usage List",
-			"Read cached provider usage, pool counts, and masked accounts for the caller's profile (experimental). Never contacts providers.",
+			"Read cached provider usage, pool counts, and masked accounts for the caller's profile (experimental). "+
+				"Never contacts providers.",
 			`{"type":"object","properties":{"provider_id":{"type":"string"}},"additionalProperties":false}`,
 			toolspkg.RiskRead,
 			true,

@@ -80,6 +80,7 @@ type Info struct {
 	runtimeStrategy          acp.RuntimeApplicationStrategy
 	VerdictOnly              bool `json:"-"`
 	Supervision              *SupervisionState
+	QuotaWait                *QuotaWaitInfo
 	BusyInput                *BusyInputState
 	ID                       string
 	ProfileID                string

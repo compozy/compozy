@@ -183,6 +183,7 @@ func registerSessionRuntimeRoutes(workspaceSessions gin.IRouter, handlers *Handl
 func registerSessionPromptRoutes(workspaceSessions gin.IRouter, handlers *Handlers) {
 	workspaceSessions.POST("/:session_id/prompt", handlers.promptSession)
 	workspaceSessions.POST("/:session_id/prompt/cancel", handlers.CancelSessionPrompt)
+	workspaceSessions.POST("/:session_id/quota-wait/cancel", handlers.CancelSessionQuotaWait)
 	workspaceSessions.POST("/:session_id/steer", handlers.steerSessionPrompt)
 	workspaceSessions.GET("/:session_id/prompt/queue", handlers.listSessionInputs)
 	workspaceSessions.DELETE("/:session_id/prompt/queue", handlers.HandleClearSessionInputs)

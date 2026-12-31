@@ -107,6 +107,9 @@ func (m *Manager) sessionInfoFromMeta(ctx context.Context, meta *store.SessionMe
 		return nil
 	}
 	m.hydrateMetadataTranscriptEpoch(ctx, info)
+	if wait, waiting, err := m.QuotaWaitForSession(ctx, info.ID); err == nil && waiting && wait != nil {
+		info.QuotaWait = wait
+	}
 	if meta.WorkspaceID == "" {
 		return info
 	}

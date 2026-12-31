@@ -25,12 +25,12 @@ type modelCatalogCredentialSlots struct {
 }
 
 var (
-	_ modelcatalog.ProviderCredentialSlotResolver = modelCatalogCredentialSlots{}
-	_ modelcatalog.ProfileProviderConfigResolver  = modelCatalogCredentialSlots{}
+	_ modelcatalog.ProviderCredentialSlotResolver = (*modelCatalogCredentialSlots)(nil)
+	_ modelcatalog.ProfileProviderConfigResolver  = (*modelCatalogCredentialSlots)(nil)
 )
 
-func newModelCatalogCredentialSlots(homePaths compozyconfig.HomePaths, state *bootState) modelCatalogCredentialSlots {
-	resolver := modelCatalogCredentialSlots{homePaths: homePaths}
+func newModelCatalogCredentialSlots(homePaths compozyconfig.HomePaths, state *bootState) *modelCatalogCredentialSlots {
+	resolver := &modelCatalogCredentialSlots{homePaths: homePaths}
 	if state == nil {
 		return resolver
 	}
@@ -43,15 +43,15 @@ func newModelCatalogCredentialSlots(homePaths compozyconfig.HomePaths, state *bo
 	return resolver
 }
 
-func (s modelCatalogCredentialSlots) resolveProfileName(
+func (s *modelCatalogCredentialSlots) resolveProfileName(
 	ctx context.Context,
 	profileID string,
 ) (string, error) {
 	trimmedProfileID := strings.TrimSpace(profileID)
 	if trimmedProfileID == store.DefaultProfileID {
-		return "default", nil
+		return daemonDefaultProfileName, nil
 	}
-	if s.profiles == nil {
+	if s == nil || s.profiles == nil {
 		return "", fmt.Errorf("daemon: resolve model catalog profile %q: %w", trimmedProfileID, profile.ErrNotFound)
 	}
 	name, err := s.profiles.ProfileName(ctx, trimmedProfileID)
@@ -68,7 +68,7 @@ func (s modelCatalogCredentialSlots) resolveProfileName(
 // ResolveProviderConfig applies the profile's provider config overlay (for example auth_mode = "bound_secret")
 // without mutating the shared base configuration. Unresolved profiles fail closed so discovery never
 // falls back to the global proxy route without knowing the profile's effective auth mode.
-func (s modelCatalogCredentialSlots) ResolveProviderConfig(
+func (s *modelCatalogCredentialSlots) ResolveProviderConfig(
 	ctx context.Context,
 	providerID string,
 	profileID string,
@@ -85,7 +85,7 @@ func (s modelCatalogCredentialSlots) ResolveProviderConfig(
 			err,
 		)
 	}
-	if strings.TrimSpace(s.homePaths.ProfilesDir) == "" {
+	if s == nil || strings.TrimSpace(s.homePaths.ProfilesDir) == "" {
 		return base, nil
 	}
 	hasOverlay, err := compozyconfig.HasProviderUsageProfileOverlay(s.homePaths, profileName)
@@ -124,7 +124,7 @@ func (s modelCatalogCredentialSlots) ResolveProviderConfig(
 }
 
 // ResolveCredentialSlots fails for a profile that does not exist. Discovery then sends no key at all.
-func (s modelCatalogCredentialSlots) ResolveCredentialSlots(
+func (s *modelCatalogCredentialSlots) ResolveCredentialSlots(
 	ctx context.Context,
 	providerID string,
 	profileID string,
@@ -133,7 +133,7 @@ func (s modelCatalogCredentialSlots) ResolveCredentialSlots(
 	if profileID == store.DefaultProfileID {
 		return slots, nil
 	}
-	if s.profiles == nil {
+	if s == nil || s.profiles == nil {
 		return nil, fmt.Errorf("daemon: resolve model catalog profile %q: %w", profileID, profile.ErrNotFound)
 	}
 	name, err := s.profiles.ProfileName(ctx, profileID)

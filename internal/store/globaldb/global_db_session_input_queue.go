@@ -340,6 +340,10 @@ func insertSessionInputQueueEntry(
 	if err != nil {
 		return store.SessionInputQueueEntry{}, err
 	}
+	quotaWaitJSON, err := encodeQuotaWaitJSON(normalized.QuotaWait)
+	if err != nil {
+		return store.SessionInputQueueEntry{}, err
+	}
 	if err := sqlcgen.New(exec).InsertSessionInputQueueEntry(ctx, sqlcgen.InsertSessionInputQueueEntryParams{
 		Priority:          int64(normalized.Priority),
 		ID:                normalized.ID,
@@ -360,6 +364,7 @@ func insertSessionInputQueueEntry(
 		Text:                   normalized.Text,
 		OwnerKind:              sql.NullString{String: normalized.OwnerKind, Valid: normalized.OwnerKind != ""},
 		SyntheticPromptJson:    syntheticJSON,
+		QuotaWaitJson:          quotaWaitJSON,
 		SkillInvocationsJson:   string(skillInvocationsJSON),
 		MentionsJson:           store.NormalizeMentionsJSON(normalized.MentionsJSON),
 		BrowserAnnotationsJson: nullableSessionString(normalized.BrowserAnnotationsJSON),

@@ -121,6 +121,7 @@ type SessionPayload struct {
 	ParentTitle                 string                               `json:"parent_title,omitempty"`
 	TreeParentSessionID         string                               `json:"tree_parent_session_id,omitempty"`
 	WaitingOn                   session.WaitingOn                    `json:"waiting_on,omitempty"`
+	QuotaWait                   *SessionQuotaWaitPayload             `json:"quota_wait,omitempty"`
 	Children                    *SessionChildrenPayload              `json:"children,omitzero"`
 	EffectiveWorkspaceAccess    string                               `json:"effective_workspace_access"`
 	Scope                       string                               `json:"scope"`
@@ -188,6 +189,14 @@ type SessionPayload struct {
 	Health    *SessionHealthPayload `json:"health,omitzero"`
 	CreatedAt time.Time             `json:"created_at"`
 	UpdatedAt time.Time             `json:"updated_at"`
+}
+
+// SessionQuotaWaitPayload reports an active provider-quota wait on a session.
+type SessionQuotaWaitPayload struct {
+	Provider string     `json:"provider"`
+	Since    time.Time  `json:"since"`
+	Until    *time.Time `json:"until,omitempty"`
+	Attempt  int        `json:"attempt"`
 }
 
 // SessionRuntimePayload reports the current ACP binding and its effective runtime.

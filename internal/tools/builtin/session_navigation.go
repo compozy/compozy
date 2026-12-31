@@ -38,6 +38,11 @@ const sessionSearchInputSchema = `{
  },"additionalProperties":false
 }`
 
+const navigationOriginSchema = `{"type":"object","required":["kind"],"additionalProperties":false,
+    "properties":{"kind":{"type":"string","enum":["session","extension","operator","component"]},
+     "session_id":{"type":"string"},"agent_name":{"type":"string"},
+     "title_at_send":{"type":"string"},"provenance":{"type":"string"}}}`
+
 const sessionSearchOutputSchema = `{
  "type":"object","required":["matches","truncated"],
  "properties":{
@@ -45,6 +50,7 @@ const sessionSearchOutputSchema = `{
    "type":"object","required":["sequence","turn_id","role","snippet"],
    "properties":{"sequence":{"type":"integer"},"turn_id":{"type":"string"},
     "role":{"type":"string"},"snippet":{"type":"string"},
+    "origin":` + navigationOriginSchema + `,
     "part_index":{"type":"integer","minimum":0},"field":{"type":"string"},
     "segments":{"type":"array","items":{"type":"object","required":["text"],"additionalProperties":false,
      "properties":{"text":{"type":"string"},"hit":{"type":"boolean"}}}}},"additionalProperties":false
@@ -58,10 +64,7 @@ const sessionOutlineOutputSchema = `{
   "type":"object","required":["sequence","turn_id","preview","reply_preview","at"],
   "properties":{"sequence":{"type":"integer"},"turn_id":{"type":"string"},
    "preview":{"type":"string"},"reply_preview":{"type":"string"},
-   "origin":{"type":"object","required":["kind"],"additionalProperties":false,
-    "properties":{"kind":{"type":"string","enum":["session","extension","operator","component"]},
-     "session_id":{"type":"string"},"agent_name":{"type":"string"},
-     "title_at_send":{"type":"string"},"provenance":{"type":"string"}}},
+   "origin":` + navigationOriginSchema + `,
    "at":{"type":"string","format":"date-time"}},"additionalProperties":false
  }}},"additionalProperties":false
 }`

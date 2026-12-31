@@ -19,6 +19,7 @@ export {
 } from "../components/custom/markdown-slots";
 export { AgentAvatar, type AgentAvatarProps } from "../components/custom/agent-avatar";
 export { AGENT_AVATAR_STATE_LABEL, agentAvatarStateLabels } from "../lib/agent-avatar";
+export { agentAvatarColor } from "../lib/agent-avatar-uri";
 export type {
   AgentAvatarAppearance,
   AgentAvatarBackground,

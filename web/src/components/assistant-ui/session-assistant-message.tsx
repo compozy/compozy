@@ -67,6 +67,7 @@ export function AssistantMessage() {
     renders,
     hasRenderableContent,
     isSteerReceiptOnly,
+    isMarkOnly,
     joinsPrevious,
     joinsNext,
     isTail,
@@ -80,10 +81,11 @@ export function AssistantMessage() {
   });
   // Read-only transcript projections omit `status.type = "running"`, so detect
   // an active tail directly above the live status row via thread/turn state too.
-  // Completed steer-receipt-only messages keep turn-level separation even when
-  // they are the visible tail of a running thread.
+  // Completed steer-receipt-only and mark-only messages keep turn-level separation
+  // even when they are the visible tail of a running thread.
   const isActiveTail =
-    isRunning || (isTail && !isSteerReceiptOnly && (threadRunning || activeTurnId !== undefined));
+    isRunning ||
+    (isTail && !isSteerReceiptOnly && !isMarkOnly && (threadRunning || activeTurnId !== undefined));
 
   if (!renders) {
     return null;
@@ -113,7 +115,7 @@ export function AssistantMessage() {
         ) : null}
         <SessionSentReplies />
         <SessionMessageErrorNotice />
-        {hasContent ? (
+        {hasContent && !isMarkOnly ? (
           <MessageActions
             align="start"
             copyLabel={m.web_chat_copy_message({}, { locale })}

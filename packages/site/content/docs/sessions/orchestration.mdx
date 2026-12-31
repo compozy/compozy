@@ -85,19 +85,23 @@ In v0.8.22, the managed session becomes the default sender.
 A local operator can name a session. The daemon checks its identity, reach, hop count and rate limit.
 Local `--steer` keeps operator input. Both `--in-reply-to` and `--supersede` require a sending session.
 
-The receiving provider sees a one-line sender header followed by the message. The header does not
-become stored message text. Without a reply watch, it tells the recipient to answer by calling
-`compozy__session_prompt` with the sender's session ID. Set `notify_on_complete: true` to request the
-reply-watch flow from an agent session. Without it, nobody is woken when the receiver finishes.
-Changing that flag on a retry conflicts, as does retrying another sender's message identity. A sender
-rename preserves the original admission.
+The receiving agent sees a sender header before each message. CompozyOS stores the original text without the header.
+On the same computer, the header includes the message ID when the agent can use it to reply.
+Without a reply watch, the header also explains how to answer.
+Each message has its own header, even when several messages share a turn.
 
-To answer a specific message, pass its message ID as `in_reply_to` (`--in-reply-to` on the CLI). It is
-carried in the origin, so the receiver's card can link the answer to the original. An explicit answer
-never releases the original sender's reply watch: an early "ack, starting" must not cancel the
-automatic reply. A watch awaiting the first reply or its follow-up expires after
-`session.messaging.reply_watch_ttl` (24 hours by default) with the `expired` outcome and stops
-counting as work. Set the TTL to `"0s"` to disable expiry.
+To answer a specific message, call `compozy__session_prompt` with the sender's session ID in `session_id`.
+If the header includes a message ID, use it in `in_reply_to` or the CLI option `--in-reply-to`.
+CompozyOS records this link in `origin`. If the header has no message ID, omit `in_reply_to` or its CLI option.
+
+Set `notify_on_complete: true` to request an automatic reply from an agent session.
+Without this option, the end of the turn does not wake the sender.
+An explicit answer links to the question immediately. The sender still waits for the automatic reply while the watch remains active. For example, an early acknowledgment does not cancel the automatic reply.
+The watch expires with `expired` after `session.messaging.reply_watch_ttl` (24 hours by default) and stops counting as work.
+This limit applies to the first reply and any follow-up. Set the TTL to `"0s"` to disable expiry.
+
+A retry conflicts if you change the flag or reuse another sender's message identity.
+A change to the sender's name preserves the original admission.
 
 An operator can cancel an agent-authored queued message or promote it to steer (**Steer** on its queue
 row in the Web UI), but cannot replace its text: that returns HTTP 409 `input_agent_authored`.
@@ -144,7 +148,7 @@ to schedule work, use a subagent or send `compozy__session_prompt` to another se
 compatibility exception applies immediately. Existing v4 admission receipts still replay without
 origin or a new reply watch; their boundary compatibility shim is scheduled for removal in v0.10.0.
 
-Remote origin can include `computer_id`, `computer_name` and `profile_id`. For a direct reply, select the linked sender computer and session. Set `in_reply_to` to the received message ID.
+Remote origin can include `computer_id`, `computer_name` and `profile_id`. For a direct reply, select the linked sender computer and session. Use `in_reply_to` only if the header includes a message ID.
 A device without a computer address cannot receive a direct reply. An automatic reply needs only the original link.
 
 ## Governed child feedback
@@ -232,8 +236,14 @@ carries the latest answer from a wake or an operator turn. An unrelated peer mes
 If no such turn settled, the interim reply stands. The receiver
 stopping, failing, or being deleted also triggers a follow-up. Once the daemon accepts a newer
 watched message from the same sender to the same target, it supersedes the pending follow-up.
-When one turn answers several messages from one sender, that sender receives one wake.
+On the same computer, a sender receives one wake when a turn answers several of its messages.
 The wake lists the message IDs and reply watch IDs and includes the answer once.
+
+In history and events, a local reply lists all watches in `synthetic.reply_watch_ids` when it answers several requests.
+A local reply for one watch omits the list. For an interim local reply, only the watch in `wake_event_id` awaits another reply.
+
+For a reply from another computer, `synthetic.reply_watch_ids` contains one stable watch ID.
+Each `wake_event_id` identifies a revision of the reply. When `synthetic.reply_interim` is true, the same watch awaits another reply.
 
 In the receiver's transcript, **Sent to** links the answer to each sender session.
 An **Interim reply** keeps its marker when a later answer arrives. The later answer has its own marker.
@@ -281,11 +291,37 @@ an unconsumed target settles its outstanding watches as `unknown` without waitin
 
 ## What the Web UI shows
 
-A received message shows an **In reply** chip when it answers an earlier message; click it to jump to the
-original. Several consecutive messages from the same sender collapse into one group labeled
-"`{title} · N messages`", showing the latest and expanding to all. An expired reply watch appears as
-**No reply** on the sender's card. In the session list, a session marked **Needs attention** says why,
-for example "Stop not confirmed" or "Loop run went stale", with every cause in the hover text.
+In a writable session window, a **mark** shows where agents exchanged messages.
+Each face represents one session. The number counts the messages at that mark.
+Your conversation, questions and permission requests stay in the transcript.
+
+- Select the number to open the **messages drawer** at the first message in the mark.
+- Select a face to highlight the first message for that session at the mark.
+- Use **Previous mark** and **Next mark** to move between exchanges.
+- Press Escape to close the drawer and return focus to the mark.
+
+The drawer shows all loaded agent messages in transcript order. This session's messages appear on the right.
+Select a session title to open that session. On narrow screens, the drawer covers the transcript.
+
+When CompozyOS records a link, the answer can quote the original question in a box.
+Select the box to see the question.
+Without a recorded link, a single line can show the other side's last message from the previous ten minutes.
+That line gives context only. A mark counts failed sends as **not sent**. The drawer shows the error and the unsent text.
+An expired watch shows **No reply** in the drawer.
+
+Find opens the matching agent message in the drawer and scrolls to the highlighted text, even beyond the preview.
+Beside the transcript, the drawer leaves focus in Find. On narrow screens, the drawer takes focus.
+Press Escape to return focus to Find.
+
+If an agent message started a turn with a question for you, **See the talk** opens that message.
+This option appears only when the transcript includes the message.
+
+If another session started this session, its opening message stays on a card and appears first in the drawer.
+Transcripts without their own drawer keep message cards. Read-only session windows have no messages drawer.
+This applies to a session with a successor or a session that moved to another computer.
+
+In the session list, **Needs attention** shows a reason such as "Stop not confirmed" or "Loop run went stale".
+Hover over the label to see all causes.
 
 ### Steering with a screenshot
 

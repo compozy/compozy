@@ -273,6 +273,7 @@ func settingsUpdateInstallMethodValues() []string {
 		string(contract.SettingsUpdateInstallAPT),
 		string(contract.SettingsUpdateInstallDNF),
 		string(contract.SettingsUpdateInstallRPM),
+		string(contract.SettingsUpdateInstallPacman),
 		string(contract.SettingsUpdateInstallScoop),
 		string(contract.SettingsUpdateInstallGo),
 		string(contract.SettingsUpdateInstallDesktopApp),

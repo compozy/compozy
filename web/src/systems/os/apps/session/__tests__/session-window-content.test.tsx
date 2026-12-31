@@ -7,14 +7,18 @@
 // session (#1303) drops the transcript's message trail and the composer's context meter. The
 // composer's context meter is the one toggle for the Context rail (#1487): pressed while open.
 // Owning layer: the session-window recovery and stop-attention actions.
+import type { ThreadMessage } from "@assistant-ui/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { UIProvider } from "@compozy/ui";
 import { act, fireEvent, render as renderUI, screen, waitFor } from "@testing-library/react";
-import { createContext, type ReactNode, Suspense, useState } from "react";
+import { createContext, type ReactNode, Suspense, use, useEffect, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
+import { QuestionnaireTalkButton } from "@/systems/session/components/session-questionnaire-talk-button";
+import { AgentMessagesDrawerContext } from "@/systems/session/contexts/agent-messages-context-value";
 import { SessionWindowPresentationContext, type SessionPayload } from "@/systems/session";
+import { SessionTranscriptThreadProvider } from "@/systems/session/lib/session-transcript-thread-context";
 
 // The real drawer consumes the application query/UI providers even when closed.
 // Keep the recovery/stop invariants in this canonical suite with its normal host boundaries.
@@ -53,12 +57,19 @@ const mocks = vi.hoisted(() => ({
   selectSession: vi.fn(),
   openOrigin: vi.fn(),
   sessionThreadProps: vi.fn(),
+  sessionThreadMounts: 0,
+  sessionThreadDrawerContext: null as unknown,
+  questionnaireTalkRequestId: null as string | null,
   toastError: vi.fn(),
 }));
 
 vi.mock("../session-window-module-loader", () => ({
   loadSessionThread: async () => ({
     SessionThread: (props: Record<string, unknown>) => {
+      mocks.sessionThreadDrawerContext = use(AgentMessagesDrawerContext);
+      useEffect(() => {
+        mocks.sessionThreadMounts += 1;
+      }, []);
       mocks.sessionThreadProps(props);
       // The composer slot the real thread renders: the window's production context control.
       return (props.contextControl as ReactNode) ?? null;
@@ -168,6 +179,12 @@ vi.mock("@/systems/session", async importOriginal => ({
     </div>
   ),
   SessionSidebar: () => null,
+  SessionQuestionnairePanel: () =>
+    mocks.questionnaireTalkRequestId ? (
+      <aside data-testid="mock-questions-panel">
+        <QuestionnaireTalkButton requestId={mocks.questionnaireTalkRequestId} />
+      </aside>
+    ) : null,
   AlwaysOnCompanionPanel: ({ onClose }: { onClose: () => void }) => (
     <aside data-testid="mock-companion-panel">
       <button onClick={onClose} type="button">
@@ -298,6 +315,9 @@ describe("SessionWindowContent", () => {
     mocks.controls.canRetryStop = true;
     mocks.controls.handleCancelPrompt = mocks.cancelPrompt;
     mocks.controls.handleStop.mockReset();
+    mocks.sessionThreadMounts = 0;
+    mocks.sessionThreadDrawerContext = null;
+    mocks.questionnaireTalkRequestId = null;
     mocks.controls.isStopping = false;
     mocks.controls.isStopRetrying = false;
     mocks.controls.stopAttention = null;
@@ -853,5 +873,188 @@ describe("SessionWindowContent", () => {
       section => section.commands.map(cmd => cmd.token)
     );
     expect(ineligibleTokens).not.toContain("/rewind");
+  });
+
+  // AM-07: transitioning a window to read-only disables AgentMessagesDrawerContext without
+  // remounting the thread subtree.
+  it("AM-07: Should disable AgentMessagesDrawerContext without remounting the thread when read-only", async () => {
+    const { rerender } = render(renderContent(quietSession));
+    await waitFor(() => expect(mocks.sessionThreadProps).toHaveBeenCalled());
+    expect(mocks.sessionThreadMounts).toBe(1);
+    expect(mocks.sessionThreadDrawerContext).not.toBeNull();
+
+    rerender(renderContent({ ...quietSession, replaced_by_session_id: "sess-successor" }));
+    await waitFor(() => {
+      expect(mocks.sessionThreadProps).toHaveBeenLastCalledWith(
+        expect.objectContaining({ readOnly: true })
+      );
+    });
+    expect(mocks.sessionThreadDrawerContext).toBeNull();
+    expect(mocks.sessionThreadMounts).toBe(1);
+  });
+
+  // CodeRabbit 5099856068: "See the talk" closes Questions when Questions is, or becomes, an
+  // overlay (e.g. 1200 px where inline messages shrinks right region below 900 px, or 800 px
+  // where Questions is already an overlay), and keeps both open when both fit inline (1600 px).
+  it("Should close Questions on See the talk at 1200 px and 800 px, and keep both inline at 1600 px (5099856068)", async () => {
+    const requestId = "req-see-talk";
+    const turnId = "turn-see-talk";
+    const t0 = Date.parse("2026-10-08T10:00:00.000Z");
+    const messages = [
+      {
+        id: "op-talk-0",
+        role: "user",
+        content: [{ type: "text", text: "Kickoff" }],
+        createdAt: new Date(t0),
+        attachments: [],
+        metadata: { custom: { timestamp: new Date(t0).toISOString(), turn_id: "turn-kickoff" } },
+      },
+      {
+        id: "in-talk-1",
+        role: "user",
+        content: [{ type: "text", text: "Please clarify deployment window" }],
+        createdAt: new Date(t0 + 1_000),
+        attachments: [],
+        metadata: {
+          custom: {
+            timestamp: new Date(t0 + 1_000).toISOString(),
+            message_id: "m-talk-1",
+            turn_id: turnId,
+            origin: {
+              kind: "session",
+              session_id: "sess-billing",
+              workspace_id: "ws-alpha",
+              agent_name: "Billing",
+              title_at_send: "Billing",
+            },
+          },
+        },
+      },
+      {
+        id: "asst-talk-1",
+        role: "assistant",
+        status: { type: "complete", reason: "stop" },
+        content: [{ type: "text", text: "Checking deployment window..." }],
+        createdAt: new Date(t0 + 1_500),
+        metadata: {
+          unstable_state: null,
+          unstable_annotations: [],
+          unstable_data: [],
+          steps: [],
+          custom: { timestamp: new Date(t0 + 1_500).toISOString(), turn_id: turnId },
+        },
+      },
+      {
+        id: `clarify:${requestId}`,
+        role: "assistant",
+        status: { type: "complete", reason: "stop" },
+        content: [
+          {
+            type: "data-compozy-event",
+            id: "ev-clarify-1",
+            turnId: `clarify:${requestId}`,
+            data: {
+              type: "clarify",
+              turn_id: `clarify:${requestId}`,
+              request_id: requestId,
+              timestamp: new Date(t0 + 2_000).toISOString(),
+              raw: {
+                status: "pending",
+                at: new Date(t0 + 2_000).toISOString(),
+                request: {
+                  request_id: requestId,
+                  workspace_id: "ws-alpha",
+                  session_id: quietSession.id,
+                  agent_name: "claude",
+                  question: "Which window?",
+                  choices: [],
+                  asked_at: new Date(t0 + 2_000).toISOString(),
+                  deadline: null,
+                },
+              },
+            },
+          },
+        ],
+        createdAt: new Date(t0 + 2_000),
+        metadata: {
+          unstable_state: null,
+          unstable_annotations: [],
+          unstable_data: [],
+          steps: [],
+          custom: {
+            timestamp: new Date(t0 + 2_000).toISOString(),
+            turn_id: `clarify:${requestId}`,
+          },
+        },
+      },
+    ] as unknown as ThreadMessage[];
+
+    const noop = () => {};
+    let windowWidth = 1200;
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => windowWidth);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(() => ({
+      width: windowWidth,
+      height: 800,
+      top: 0,
+      left: 0,
+      right: windowWidth,
+      bottom: 800,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    }));
+
+    mocks.questionnaireTalkRequestId = requestId;
+
+    const runScenario = async (width: number, sessionId: string) => {
+      windowWidth = width;
+      const session = { ...quietSession, id: sessionId };
+      sessionRightRegionStore.trigger.opened({ sessionId, kind: "questions" });
+      const rendered = render(
+        <SessionTranscriptThreadProvider
+          messages={messages}
+          status="success"
+          error={null}
+          hasOlder={false}
+          loadOlder={noop}
+          retry={noop}
+        >
+          {renderContent(session)}
+        </SessionTranscriptThreadProvider>
+      );
+      const talkButton = await screen.findByTestId("clarification-see-the-talk");
+      fireEvent.click(talkButton);
+      await screen.findByTestId("session-messages-drawer");
+      return {
+        regionKind: sessionRightRegion(sessionId).kind,
+        unmount: rendered.unmount,
+      };
+    };
+
+    try {
+      // 1200 px: inline messages drawer (540 px) leaves 660 px (< 900 px), so Questions would
+      // become an overlay and must close.
+      const mid = await runScenario(1200, "sess-talk-1200");
+      expect(mid.regionKind).toBe("none");
+      expect(screen.queryByTestId("session-questions-panel-slot")).not.toBeInTheDocument();
+      mid.unmount();
+
+      // 1600 px: inline messages drawer (540 px) leaves 1060 px (>= 900 px), so both fit inline
+      // and both stay open.
+      const wide = await runScenario(1600, "sess-talk-1600");
+      expect(wide.regionKind).toBe("questions");
+      expect(screen.getByTestId("session-questions-panel-slot")).toBeInTheDocument();
+      wide.unmount();
+
+      // 800 px: Questions is already an overlay (< 900 px) and must close on "See the talk".
+      const narrow = await runScenario(800, "sess-talk-800");
+      expect(narrow.regionKind).toBe("none");
+      await waitFor(() => {
+        expect(screen.queryByTestId("session-questions-panel-slot")).not.toBeInTheDocument();
+      });
+      narrow.unmount();
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 });

@@ -10,11 +10,11 @@ import (
 const providerProxyRouteNotCheckedMessage = "route not checked"
 
 func isConfiguredForProviderProxy(
-	cfg compozyconfig.Config,
+	cfg *compozyconfig.Config,
 	providerName string,
 	provider compozyconfig.ProviderConfig,
 ) bool {
-	if !cfg.ProviderProxy.Enabled {
+	if cfg == nil || !cfg.ProviderProxy.Enabled {
 		return false
 	}
 	id := compozyconfig.CanonicalProviderName(providerName)

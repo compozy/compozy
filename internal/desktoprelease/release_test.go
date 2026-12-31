@@ -100,6 +100,7 @@ func TestDesktopArtifactInventory(t *testing.T) {
 	want := []string{
 		"CompozyOS-0.4.0-beta.2-linux-x64.AppImage",
 		"CompozyOS-0.4.0-beta.2-linux-x64.deb",
+		"CompozyOS-0.4.0-beta.2-linux-x64.pacman",
 		"CompozyOS-0.4.0-beta.2-mac-arm64.dmg",
 		"CompozyOS-0.4.0-beta.2-mac-arm64.zip",
 		"CompozyOS-0.4.0-beta.2-mac-x64.dmg",
@@ -327,8 +328,14 @@ func TestChannelAuthority(t *testing.T) {
 		if result.Outcome != "published" || result.AuditCommit != result.ChannelRefAfter {
 			t.Fatalf("Publish() result = %#v", result)
 		}
-		if len(result.VerifiedInventory) != 9 {
-			t.Fatalf("Publish() verified inventory = %v, want eight packages and compat.json", result.VerifiedInventory)
+		if len(result.VerifiedInventory) != 10 {
+			t.Fatalf("Publish() verified inventory = %v, want nine packages and compat.json", result.VerifiedInventory)
+		}
+		backend.mu.Lock()
+		pacmanVerified := slices.Contains(backend.events, "verify:"+linuxPacmanArtifactName("1.0.0-beta.2"))
+		backend.mu.Unlock()
+		if !pacmanVerified {
+			t.Fatal("Publish() did not verify the remote pacman package")
 		}
 		backend.assertAllVerificationPrecedesCAS(t)
 	})
@@ -347,8 +354,8 @@ func TestChannelAuthority(t *testing.T) {
 		}
 
 		result, err := authority.Publish(t.Context(), request)
-		if err != nil || result.Outcome != "published" || len(result.VerifiedInventory) != 7 {
-			t.Fatalf("Publish() = %#v, %v, want six packages and compat.json", result, err)
+		if err != nil || result.Outcome != "published" || len(result.VerifiedInventory) != 8 {
+			t.Fatalf("Publish() = %#v, %v, want seven packages and compat.json", result, err)
 		}
 		files := backend.commits[result.ChannelRefAfter].Files
 		if _, exists := files[path.Join(ChannelDirectory, ManifestWindows)]; exists {
@@ -582,7 +589,7 @@ func TestChannelAuthority(t *testing.T) {
 		result, err := authority.Publish(t.Context(), PublishRequest{
 			OperationID: legacy.Generation.OperationID, Channel: ChannelBeta, Version: version, PublishedAt: testTime(),
 		})
-		if err != nil || result.Outcome != "already_completed" || len(result.VerifiedInventory) != 7 {
+		if err != nil || result.Outcome != "already_completed" || len(result.VerifiedInventory) != 8 {
 			t.Fatalf("retry historical Publish() = %#v, %v", result, err)
 		}
 		backend.seedGeneration(t, "1.0.0-beta.2")
@@ -662,6 +669,42 @@ func TestChannelAuthority(t *testing.T) {
 		})
 		if CodeOf(err) != ErrorInventoryIncomplete {
 			t.Fatalf("CodeOf(Repair error) = %q, want %q; error = %v", CodeOf(err), ErrorInventoryIncomplete, err)
+		}
+
+		backend = newFakeAuthorityBackend(t, "1.0.0-beta.1")
+		delete(backend.releases["1.0.0-beta.1"], linuxPacmanArtifactName("1.0.0-beta.1"))
+		backend.seedGeneration(t, "1.0.0-beta.2")
+		authority = mustAuthority(t, backend)
+		_, err = authority.Repair(t.Context(), RepairRequest{
+			OperationID: "repair-missing-pacman",
+			Channel:     ChannelBeta,
+			Version:     "1.0.0-beta.1",
+			PublishedAt: testTime(),
+		})
+		if CodeOf(err) != ErrorInventoryIncomplete {
+			t.Fatalf(
+				"CodeOf(Repair without pacman) = %q, want %q; error = %v",
+				CodeOf(err),
+				ErrorInventoryIncomplete,
+				err,
+			)
+		}
+	})
+
+	t.Run("Should repair a release published before the Arch Linux package", func(t *testing.T) {
+		t.Parallel()
+		// v0.8.22 is the last published release without the pacman file, independent of the cutoff constant.
+		const historical = "0.8.22"
+		backend := newFakeAuthorityBackend(t, historical)
+		delete(backend.releases[historical], linuxPacmanArtifactName(historical))
+		backend.seedGeneration(t, "0.8.23")
+		authority := mustAuthority(t, backend)
+		result, err := authority.Repair(t.Context(), RepairRequest{
+			OperationID: "repair-pre-pacman", Channel: ChannelBeta, Version: historical,
+			PublishedAt: testTime(),
+		})
+		if err != nil || result.Outcome != "repaired" || len(result.VerifiedInventory) != 9 {
+			t.Fatalf("Repair(pre-pacman) = %#v, %v", result, err)
 		}
 	})
 }

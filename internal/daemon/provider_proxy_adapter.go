@@ -25,6 +25,7 @@ type daemonProviderProxyAdapter struct {
 var (
 	_ acp.ProviderRouteSource            = (*daemonProviderProxyAdapter)(nil)
 	_ session.ProviderProxyRouter        = (*daemonProviderProxyAdapter)(nil)
+	_ session.ProviderPools              = (*daemonProviderProxyAdapter)(nil)
 	_ authproviders.ProviderProxyChecker = (*daemonProviderProxyAdapter)(nil)
 )
 
@@ -175,6 +176,28 @@ func (a *daemonProviderProxyAdapter) Active() func() {
 	return a.svc.Active()
 }
 
+func (a *daemonProviderProxyAdapter) ProviderPool(providerID, model string) (session.ProviderPoolState, bool) {
+	if a == nil || a.svc == nil {
+		return session.ProviderPoolState{}, false
+	}
+	id := compozyconfig.CanonicalProviderName(strings.TrimSpace(providerID))
+	if id == "" {
+		return session.ProviderPoolState{}, false
+	}
+	pool, routeID, resumeSessions, routed := a.svc.PoolSnapshot(id, strings.TrimSpace(model))
+	if !routed {
+		return session.ProviderPoolState{}, false
+	}
+	return session.ProviderPoolState{
+		Status:            session.ProviderPoolStatus(pool.Status),
+		AccountsTotal:     pool.Total,
+		AccountsAvailable: pool.Available,
+		ReopensAt:         pool.ReopensAt,
+		RouteID:           routeID,
+		ResumeSessions:    resumeSessions,
+	}, true
+}
+
 func (a *daemonProviderProxyAdapter) CheckProviderProxy(
 	ctx context.Context,
 	providerID string,
@@ -230,24 +253,27 @@ func (d *Daemon) bootProviderProxy(
 	if d.providerPreStarter != nil {
 		d.providerPreStarter.SetProviderProxy(daemonProviderProxyChecker(state.providerProxy))
 	}
+	if cleanup == nil {
+		go state.providerProxy.Run(ctx)
+		return
+	}
 	runCtx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
+		defer cancel()
 		state.providerProxy.Run(runCtx)
 	}()
-	if cleanup != nil {
-		cleanup.add(state.agyBridge.Close)
-		cleanup.add(func(cleanupCtx context.Context) error {
-			cancel()
-			select {
-			case <-done:
-				return nil
-			case <-cleanupCtx.Done():
-				return cleanupCtx.Err()
-			}
-		})
-	}
+	cleanup.add(state.agyBridge.Close)
+	cleanup.add(func(cleanupCtx context.Context) error {
+		cancel()
+		select {
+		case <-done:
+			return nil
+		case <-cleanupCtx.Done():
+			return cleanupCtx.Err()
+		}
+	})
 }
 
 func (d *Daemon) newAgyBridge(state *bootState) *agybridge.Bridge {
