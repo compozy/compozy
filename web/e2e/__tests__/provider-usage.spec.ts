@@ -28,6 +28,7 @@ import {
   type ProviderProxyTestAccount,
 } from "../fixtures/provider-proxy-server";
 import type { BrowserRuntime } from "../fixtures/runtime";
+import { requestBrowserRuntimeOperatorJSON } from "../fixtures/scenario-contracts";
 import { expect, test } from "../fixtures/test";
 import { ensureProjectWorkspace } from "../fixtures/workspace";
 
@@ -272,7 +273,7 @@ test("filters, opens, pins and hides the accounts of the proxy, then returns to 
     await expect(control).toHaveAccessibleName("Usage, Codex, Weekly 28% left");
 
     await test.step("counts the accounts of a new proxy without a reload", async () => {
-      await runtime.requestOperatorJSON("/api/provider-proxy", {
+      await requestBrowserRuntimeOperatorJSON(runtime, "/api/provider-proxy", {
         method: "PUT",
         body: JSON.stringify({
           base_url: proxy.baseURL,
@@ -370,7 +371,7 @@ test("filters, opens, pins and hides the accounts of the proxy, then returns to 
     });
 
     await test.step("returns to the direct sign-ins when the proxy is off", async () => {
-      await runtime.requestOperatorJSON("/api/provider-proxy", { method: "DELETE" });
+      await requestBrowserRuntimeOperatorJSON(runtime, "/api/provider-proxy", { method: "DELETE" });
       await expect(accountRow(usageWindow, "fixture@example.test")).toBeVisible({
         timeout: 30_000,
       });
