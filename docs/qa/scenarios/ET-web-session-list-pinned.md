@@ -129,9 +129,11 @@ confirm the Pinned tab still reorders with Move up. Archive a pin and confirm it
 the count, and Unarchive it.
 
 Owning coverage: `session-row-location.test.ts` (segment selection), the SessionList "Pinned location
-and shelf" suite (line, tooltip, omission, computer label, shelf switching, window Sort, empty
-shelf), the "Grouped Pinned and Always-on shelves" and "Location line on the Pinned and Always-on
-shelves" suites (IT-001..IT-003, IT-009, IT-010),
+and shelf" suite (line, tooltip, omission, computer label; IT-004 empty shelf, IT-008/IT-012 window
+Sort with no top tabs and no reorder, UT-003 header count, IT-013 range selection), the "Grouped
+Pinned and Always-on shelves" suite (IT-001..IT-003) and the "Location line on the Pinned and
+Always-on shelves" suite (IT-009, IT-010), `session-list-shelf.test.ts` (UT-001 read, UT-004 window
+Sort), `use-session-list-groups.test.tsx` (IT-013 message search),
 `storybook-web.spec.ts` (truncation order measured in Chromium), `use-pinned-session-locations.test.tsx`
 (offline or read-only computers keep their cached location with no request),
 `use-session-list-pinned-read.test.tsx` (archive and Later leave and return), and the
@@ -203,9 +205,13 @@ confirm the empty state and Add always-on agent. With a connected remote compute
 agent, confirm the count includes it and its row names the computer; with an older remote, confirm
 the note and that no `kind=always_on` read reaches it.
 
-Owning coverage: `session-list.test.tsx` ("Always-on shelf (#2471)", UT-060..UT-067),
-`session-list-shelf.test.ts` (UT-062/UT-066 read parameters), `session-list-filter.test.ts`
-(ancestor parameters), `always-on-scope.test.ts` (UT-067 aggregation, UT-039 version gate), and
+Owning coverage: `session-list.test.tsx` ("Always-on shelf (#2471)": IT-006 empty shelf with Add,
+IT-007 older computer, IT-011 nested main as its own row, IT-012 rows with no top tabs; "Grouped
+Pinned and Always-on shelves": IT-002), `session-list-shelf.test.ts` (UT-002 read parameters, UT-005
+Type facet), `use-session-list-groups.test.tsx` (IT-005 grouped by project, placement ignored),
+`use-session-list-pinned-read.test.tsx` (IT-014 Type facet on a second computer's read),
+`session-list-filter.test.ts` (ancestor parameters), `always-on-scope.test.ts` (UT-067 toolbar
+count across computers, UT-039 version gate), and
 `agents.spec.ts` (always-on placement E2E-001: Drawer, reload, shelf; always-on-pinned-grouping
 E2E-001: grouped by project, then flat with location lines). Not walked in a live lab on
 this slice; flagged for the spec's integration QA.
