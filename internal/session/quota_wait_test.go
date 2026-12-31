@@ -2714,7 +2714,7 @@ func TestQuotaWaitRowConstructionAndReplayOrder(t *testing.T) {
 				t.Fatal(err)
 			}
 			if _, _, err := db.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
-				ID: "in-order-2", SessionID: sess.ID, Mode: store.SessionInputQueueModeQueue,
+				ID: "in-order-2", QueueCap: 32, SessionID: sess.ID, Mode: store.SessionInputQueueModeQueue,
 				Text: "second queued operator message", HumanIngress: true, Now: now.Add(time.Minute),
 			}); err != nil {
 				t.Fatal(err)
@@ -5431,7 +5431,7 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 			}
 			// A later queued message must stay behind the restored replay wait row.
 			if _, _, err := db.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
-				ID: "in-later-queued", SessionID: sReplay.ID,
+				ID: "in-later-queued", QueueCap: 32, SessionID: sReplay.ID,
 				MessageID: "msg-later-queued", Text: "follow-up message",
 				Mode: store.SessionInputQueueModeQueue, HumanIngress: true, Now: now.Add(time.Minute),
 			}); err != nil {
@@ -5457,7 +5457,7 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 			}
 
 			if _, _, err := db.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
-				ID: "in-plain-dispatching", SessionID: sPlain.ID,
+				ID: "in-plain-dispatching", QueueCap: 32, SessionID: sPlain.ID,
 				MessageID: "msg-plain-dispatching", Text: "ordinary message",
 				Mode: store.SessionInputQueueModeQueue, HumanIngress: true, Now: now,
 			}); err != nil {
