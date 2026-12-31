@@ -3,6 +3,7 @@ package globaldb
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"reflect"
 	"strings"
@@ -80,6 +81,83 @@ func TestCaseLedgerMaintenance(t *testing.T) {
 		}
 		if got := len(history.candidates(last, merged, store.FormatTimestamp(at.Add(48*time.Hour)))); got != 0 {
 			t.Fatalf("unchanged state revisited %d covered attempts", got)
+		}
+	})
+
+	t.Run("Should resume the first pull request backfill with the same members", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, workspace, _, at := subagentFixture(t)
+		seen := at.Add(time.Hour)
+		const url = "https://github.com/example/project/pull/42"
+		if err := db.Worktrees.SavePullRequest(ctx, worktree.PullRequestEntry{
+			Key: worktree.PullRequestKey{
+				WorkspaceID: workspace,
+				RepoKey:     "github.com/example/project",
+				Branch:      "topic",
+			},
+			LookupState: "ok",
+			Facts:       &worktree.ForgeStatus{PRURL: url, PRState: new("open"), FetchedAt: &seen},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		// The case did not exist at the forge commit. All original sessions belong to its first backfill.
+		id := seedBoundaryCase(t, db, workspace, "initial-backfill")
+		repo := db.Cases()
+		add := func(session string) {
+			t.Helper()
+			registerSubagentSession(t, db, workspace, session, "", "", at)
+			if _, err := db.DB().
+				ExecContext(ctx, "UPDATE sessions SET branch='topic' WHERE id=?", session); err != nil {
+				t.Fatal(err)
+			}
+			if err := repo.queries.InsertCaseAttempt(ctx, sqlcgen.InsertCaseAttemptParams{
+				ID: session, CaseID: id, Kind: "pick", SessionID: session, ProfileID: store.DefaultProfileID,
+				WorkspaceID: workspace, StartedAt: store.FormatTimestamp(at),
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		const total = caseBackfillRowsPerWrite + 1
+		for i := range total {
+			add(fmt.Sprintf("session-%02d", i))
+		}
+		for range 3 {
+			if err := repo.Maintain(ctx, 100); err != nil {
+				t.Fatal(err)
+			}
+		}
+		interrupted := errors.New("stop before second commit")
+		commits := 0
+		fenced := store.ContextWithMutationCommitFence(ctx, func(context.Context) error {
+			commits++
+			if commits == 2 {
+				return interrupted
+			}
+			return nil
+		})
+		if err := repo.Maintain(fenced, 100); !errors.Is(err, interrupted) {
+			t.Fatalf("interrupted recovery returned %v", err)
+		}
+		first, err := repo.readQueries.ListCasePullRequestLinks(ctx, id)
+		if err != nil || len(first) < 1 || len(first) > caseBackfillRowsPerWrite {
+			t.Fatalf("first batch = %d links, error = %v", len(first), err)
+		}
+		add("late")
+		maintainCaseLedger(t, db)
+		links, err := repo.readQueries.ListCasePullRequestLinks(ctx, id)
+		if err != nil || len(links) != total {
+			t.Fatalf("recovered %d links, want %d, error = %v", len(links), total, err)
+		}
+		for _, link := range links {
+			if link.FactID != first[0].FactID || link.SessionID == "late" || link.AttemptID != link.SessionID ||
+				link.Url != url {
+				t.Fatalf("unexpected recovered link %+v", link)
+			}
+		}
+		snapshot, err := repo.Load(ctx, id)
+		if err != nil || len(snapshot.Outcomes) != total {
+			t.Fatalf("recovered %d outcomes, want %d, error = %v", len(snapshot.Outcomes), total, err)
 		}
 	})
 

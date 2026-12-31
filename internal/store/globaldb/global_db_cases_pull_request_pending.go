@@ -107,7 +107,8 @@ func (target *casePullRequestTarget) repairEntry(
 		if target.attemptID == "" || entry.Facts == nil || entry.Facts.PRURL == "" {
 			return entry, now, nil
 		}
-		target.cutoff, err = caseReplayCutoff(ctx, q, source, key.OriginOnly, target.caseID, entry.Facts.PRURL)
+		observed, err := target.replayObservation(ctx, q, source, entry)
+		target.cutoff = observed.cutoff
 		return entry, now, err
 	}
 	if err != nil {
@@ -232,25 +233,39 @@ func prepareCasePullRequestReplay(
 	return ready, nil
 }
 
-func caseReplayCutoff(
-	ctx context.Context, q *sqlcgen.Queries, row *sqlcgen.ForgePullRequest, origin bool, caseID, url string,
-) (*int64, error) {
+func (target casePullRequestTarget) replayObservation(
+	ctx context.Context, q *sqlcgen.Queries, row *sqlcgen.ForgePullRequest, entry worktree.PullRequestEntry,
+) (recordedCasePullRequest, error) {
+	if entry.Facts.FetchedAt == nil {
+		return recordedCasePullRequest{}, nil
+	}
+	stamp := store.FormatTimestamp(*entry.Facts.FetchedAt)
+	observed, err := casePullRequestObservation(ctx, q, target.caseID, entry.Facts, stamp)
+	if err != nil || observed.id != "" {
+		// The first committed fact defines membership for every retry. Legacy facts can have no cutoff.
+		return observed, err
+	}
 	cutoff := row.BranchCaseCutoff
-	if origin && row.OriginObservation.Valid {
+	if entry.Key.OriginOnly && row.OriginObservation.Valid {
 		cutoff = row.OriginCaseCutoff
 	}
 	if !cutoff.Valid {
-		return nil, nil
+		return observed, nil
 	}
-	// Initial backfill can discover a case that did not exist when the forge saved its observation.
-	linked, err := q.CaseHasPullRequestHistory(ctx, sqlcgen.CaseHasPullRequestHistoryParams{CaseID: caseID, Url: url})
+	membership, err := q.GetCasePullRequestReplayMembership(ctx, sqlcgen.GetCasePullRequestReplayMembershipParams{
+		CaseID: target.caseID, Url: entry.Facts.PRURL,
+	})
 	if err != nil {
-		return nil, fmt.Errorf("read case pull request history: %w", err)
+		return observed, fmt.Errorf("read case pull request membership: %w", err)
 	}
-	if !linked {
-		return nil, nil
+	// An unchanged refresh can have a forge cutoff without a fact.
+	// If the observation predates the case, its first backfill captures the current members instead.
+	if membership.HasHistory {
+		observed.cutoff = &cutoff.Int64
+	} else {
+		observed.cutoff = &membership.LastSeq
 	}
-	return &cutoff.Int64, nil
+	return observed, nil
 }
 
 func (target *casePullRequestTarget) prepareReplay(
@@ -263,23 +278,12 @@ func (target *casePullRequestTarget) prepareReplay(
 	if entry.Key.OriginOnly != (session.LinkedNumber != 0) {
 		return false, nil
 	}
-	if entry.Facts.FetchedAt == nil {
-		return true, nil
-	}
-	stamp := store.FormatTimestamp(*entry.Facts.FetchedAt)
-	observed, err := casePullRequestObservation(ctx, q, target.caseID, entry.Facts, stamp)
+	observed, err := target.replayObservation(ctx, q, row, entry)
 	if err != nil {
 		return false, err
 	}
 	if observed.cutoff == nil {
-		// An unchanged refresh advances the forge observation without adding a fact.
-		observed.cutoff, err = caseReplayCutoff(ctx, q, row, entry.Key.OriginOnly, target.caseID, entry.Facts.PRURL)
-		if err != nil {
-			return false, err
-		}
-		if observed.cutoff == nil {
-			return true, nil
-		}
+		return true, nil
 	}
 	last, err := q.GetLatestCasePullRequestLink(ctx, sqlcgen.GetLatestCasePullRequestLinkParams{
 		CaseID: target.caseID, SessionID: target.sessionID, Url: entry.Facts.PRURL,
@@ -292,7 +296,7 @@ func (target *casePullRequestTarget) prepareReplay(
 	}
 	through := caseBranchThroughTime
 	if entry.Key.OriginOnly {
-		through = stamp
+		through = store.FormatTimestamp(*entry.Facts.FetchedAt)
 	}
 	if err := target.selectAttempt(ctx, q, through, *observed.cutoff); err != nil {
 		return false, err
