@@ -1592,12 +1592,12 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 					err,
 				)
 			}
-			infoPaused, err := restarted.GetInfo(ctx, sess.ID)
+			infoPaused, err := restarted.Status(ctx, sess.ID)
 			if err != nil || infoPaused.QuotaWait == nil ||
 				infoPaused.QuotaWait.State != QuotaWaitStateAttemptsEnded ||
 				BadgeForInfo(infoPaused) == BadgeWaiting {
 				t.Fatalf(
-					"GetInfo(reopen paused) = (quotaWait=%+v badge=%q err=%v), want attempts_ended without Waiting",
+					"Status(reopen paused) = (quotaWait=%+v badge=%q err=%v), want attempts_ended without Waiting",
 					infoPaused.QuotaWait, BadgeForInfo(infoPaused), err,
 				)
 			}
@@ -1676,11 +1676,11 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 			if err != nil || !okReset || waitReset == nil || waitReset.State != QuotaWaitStateWaiting {
 				t.Fatalf("QuotaWaitForSession(after pool reset) = (%+v, %t, %v), want waiting", waitReset, okReset, err)
 			}
-			infoReset, err := restarted.GetInfo(ctx, sess.ID)
+			infoReset, err := restarted.Status(ctx, sess.ID)
 			if err != nil || infoReset.QuotaWait == nil || infoReset.QuotaWait.State != QuotaWaitStateWaiting ||
 				BadgeForInfo(infoReset) != BadgeWaiting {
 				t.Fatalf(
-					"GetInfo(after pool reset) = (quotaWait=%+v badge=%q err=%v), want waiting + Waiting badge",
+					"Status(after pool reset) = (quotaWait=%+v badge=%q err=%v), want waiting + Waiting badge",
 					infoReset.QuotaWait, BadgeForInfo(infoReset), err,
 				)
 			}
