@@ -85,24 +85,9 @@ func (s *LiveProviderSource) listACP(
 	if err != nil {
 		return nil, err
 	}
-	var route acp.ProviderRoute
-	var owners map[string]string
-	var resolvedRouteID string
-	if s.providerRouteSource != nil && providerAllowsProxy(provider) {
-		resolved, routeErr := s.providerRouteSource.Route(ctx, s.providerID)
-		if routeErr != nil {
-			return nil, fmt.Errorf("model catalog: resolve provider proxy route for %s: %w", s.providerID, routeErr)
-		}
-		route = resolved
-		if route != nil {
-			resolvedRouteID = strings.TrimSpace(route.Identity())
-			owners = maps.Clone(s.providerRouteSource.ModelOwners())
-		}
-	}
-	if wantFP := strings.TrimSpace(expectedFingerprint); wantFP != "" {
-		if actualFP := s.executionFingerprintForProvider(provider, resolvedRouteID); actualFP != wantFP {
-			return nil, fmt.Errorf("model catalog: %s provider route changed during refresh", s.providerID)
-		}
+	route, owners, err := s.resolveACPProviderRoute(ctx, provider, expectedFingerprint)
+	if err != nil {
+		return nil, err
 	}
 	if route == nil && s.usesNativeCodexDiscovery(probeProvider) {
 		return s.listCodex(ctx, env, timeout, now)
@@ -147,6 +132,33 @@ func (s *LiveProviderSource) listACP(
 		markUnobservedACPModel(&rows[index], inspection.ModelErrors)
 	}
 	return rows, nil
+}
+
+func (s *LiveProviderSource) resolveACPProviderRoute(
+	ctx context.Context,
+	provider compozyconfig.ProviderConfig,
+	expectedFingerprint string,
+) (acp.ProviderRoute, map[string]string, error) {
+	var route acp.ProviderRoute
+	var owners map[string]string
+	var resolvedRouteID string
+	if s.providerRouteSource != nil && providerAllowsProxy(provider) {
+		resolved, err := s.providerRouteSource.Route(ctx, s.providerID)
+		if err != nil {
+			return nil, nil, fmt.Errorf("model catalog: resolve provider proxy route for %s: %w", s.providerID, err)
+		}
+		route = resolved
+		if route != nil {
+			resolvedRouteID = strings.TrimSpace(route.Identity())
+			owners = maps.Clone(s.providerRouteSource.ModelOwners())
+		}
+	}
+	if wantFP := strings.TrimSpace(expectedFingerprint); wantFP != "" {
+		if actualFP := s.executionFingerprintForProvider(provider, resolvedRouteID); actualFP != wantFP {
+			return nil, nil, fmt.Errorf("model catalog: %s provider route changed during refresh", s.providerID)
+		}
+	}
+	return route, owners, nil
 }
 
 func nativeCLIACPEnv(

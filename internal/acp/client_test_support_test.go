@@ -128,9 +128,7 @@ func startHelperProcess(
 	opts.ProviderName = overrides.ProviderName
 	opts.ProviderConfig = overrides.ProviderConfig
 	opts.ProviderAuthEnv = overrides.ProviderAuthEnv
-	opts.ProviderRoute = overrides.ProviderRoute
-	opts.ModelOwners = overrides.ModelOwners
-	opts.ModelFilterProvider = overrides.ModelFilterProvider
+	opts.ProviderRouting = cloneStartProviderRouting(overrides.ProviderRouting)
 	opts.MCPStartup = overrides.MCPStartup
 	opts.FinalizeStartup = overrides.FinalizeStartup
 	opts.InputOnly = overrides.InputOnly
@@ -139,6 +137,7 @@ func startHelperProcess(
 	if overrides.PermissionPolicy != nil {
 		opts.PermissionPolicy.ElicitationAsker = overrides.PermissionPolicy.ElicitationAsker
 		opts.PermissionPolicy.RequireToolGateway = overrides.PermissionPolicy.RequireToolGateway
+		opts.PermissionPolicy.EventHandler = overrides.PermissionPolicy.EventHandler
 	}
 
 	proc, err := driver.Start(testutil.Context(t), opts)

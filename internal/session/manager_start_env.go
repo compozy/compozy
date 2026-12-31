@@ -72,8 +72,7 @@ func (m *Manager) sessionStartOpts(
 		IsolateProviderMCP: sessionIsolatesProviderMCP(
 			session.AgentDefinition().EffectiveKind(), resolved.LeanEnvironmentValue(),
 		),
-		PermissionEventHandler: m.permissionEventHandler(session),
-		ToolGateway:            newProviderNativeToolGateway(m, session, s.runtimeMode, shellWaitGuard),
+		ToolGateway: newProviderNativeToolGateway(m, session, s.runtimeMode, shellWaitGuard),
 	}
 	m.configureSessionMCPActivation(s.sessionID, &opts)
 	if s.sessionType == SessionTypeTriage {
@@ -105,8 +104,9 @@ func (m *Manager) startPermissionPolicy(
 			}
 			return patterns
 		},
-		Rules:   configuredPermissionRules(s.permissionRules),
-		Denials: session.permissionDenialsState(),
+		Rules:        configuredPermissionRules(s.permissionRules),
+		Denials:      session.permissionDenialsState(),
+		EventHandler: m.permissionEventHandler(session),
 		// Provider questions and tool approvals share one session operator.
 		ElicitationAsker: m.elicitationAsker(
 			s.sessionID,

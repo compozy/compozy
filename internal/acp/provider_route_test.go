@@ -56,7 +56,7 @@ func TestProviderProxyRouteHandshakeAndPrivacy(t *testing.T) {
 			)
 
 			proc := startHelperProcess(t, driver, "provider_proxy_ok", traceFile, StartOpts{
-				ProviderRoute: route,
+				ProviderRouting: &StartProviderRouting{Route: route},
 			})
 			defer stopProcess(t, driver, proc)
 
@@ -111,12 +111,14 @@ func TestProviderProxyRouteHandshakeAndPrivacy(t *testing.T) {
 			map[string]string{"Authorization": "Bearer sk-proxy-secret-ut012-cap"},
 		)
 		_, err := driver.Start(testutil.Context(t), StartOpts{
-			AgentName:           "codex",
-			ModelFilterProvider: "codex",
-			Command:             helperCommand(t),
-			Cwd:                 t.TempDir(),
-			Env:                 helperEnv("provider_proxy_unsupported", traceFile),
-			ProviderRoute:       route,
+			AgentName: "codex",
+			Command:   helperCommand(t),
+			Cwd:       t.TempDir(),
+			Env:       helperEnv("provider_proxy_unsupported", traceFile),
+			ProviderRouting: &StartProviderRouting{
+				Route:               route,
+				ModelFilterProvider: "codex",
+			},
 		})
 		if err == nil {
 			t.Fatal("Start() succeeded, want provider_proxy_agent_unsupported error")
@@ -159,12 +161,14 @@ func TestProviderProxyRouteHandshakeAndPrivacy(t *testing.T) {
 				map[string]string{"Authorization": "Bearer " + secretToken},
 			)
 			_, err := driver.Start(testutil.Context(t), StartOpts{
-				AgentName:           "codex",
-				ModelFilterProvider: "codex",
-				Command:             helperCommand(t),
-				Cwd:                 t.TempDir(),
-				Env:                 helperEnv("provider_proxy_refused", traceFile),
-				ProviderRoute:       route,
+				AgentName: "codex",
+				Command:   helperCommand(t),
+				Cwd:       t.TempDir(),
+				Env:       helperEnv("provider_proxy_refused", traceFile),
+				ProviderRouting: &StartProviderRouting{
+					Route:               route,
+					ModelFilterProvider: "codex",
+				},
 			})
 			if err == nil {
 				t.Fatal("Start() succeeded, want provider_proxy_agent_unsupported error")
@@ -201,9 +205,11 @@ func TestProviderProxyCodexModelFilteringAndAuthSkip(t *testing.T) {
 				"claude-opus-4-6":   "anthropic",
 			}
 			proc := startHelperProcess(t, driver, "provider_proxy_codex_models", traceFile, StartOpts{
-				ModelFilterProvider: "codex",
-				ProviderRoute:       route,
-				ModelOwners:         owners,
+				ProviderRouting: &StartProviderRouting{
+					Route:               route,
+					ModelOwners:         owners,
+					ModelFilterProvider: "codex",
+				},
 			})
 			defer stopProcess(t, driver, proc)
 
@@ -306,7 +312,7 @@ func TestLaunchProviderRouteLifecycle(t *testing.T) {
 		// Helper scenario provider_proxy_unsupported does not advertise providers capability;
 		// LaunchProviderRoute must succeed without sending providers/set.
 		proc := startHelperProcess(t, driver, "provider_proxy_unsupported", traceFile, StartOpts{
-			ProviderRoute: route,
+			ProviderRouting: &StartProviderRouting{Route: route},
 		})
 		if !prepared.Load() {
 			t.Fatal("PrepareLaunch was not called")
@@ -360,13 +366,13 @@ func TestLaunchProviderRouteLifecycle(t *testing.T) {
 			},
 		}
 		_, err := driver.Start(testutil.Context(t), StartOpts{
-			AgentName:     "agy",
-			ProviderName:  "agy",
-			Command:       "agy acp",
-			Cwd:           t.TempDir(),
-			Permissions:   compozyconfig.PermissionModeApproveAll,
-			Launcher:      launcher,
-			ProviderRoute: route,
+			AgentName:       "agy",
+			ProviderName:    "agy",
+			Command:         "agy acp",
+			Cwd:             t.TempDir(),
+			Permissions:     compozyconfig.PermissionModeApproveAll,
+			Launcher:        launcher,
+			ProviderRouting: &StartProviderRouting{Route: route},
 		})
 		if err == nil {
 			t.Fatal("Start() succeeded, want launcher failure")
@@ -404,13 +410,13 @@ func TestLaunchProviderRouteLifecycle(t *testing.T) {
 			},
 		}
 		_, err := driver.Start(testutil.Context(t), StartOpts{
-			AgentName:     "agy",
-			ProviderName:  "agy",
-			Command:       "agy acp",
-			Cwd:           t.TempDir(),
-			Permissions:   compozyconfig.PermissionModeApproveReads,
-			Launcher:      launcher,
-			ProviderRoute: route,
+			AgentName:       "agy",
+			ProviderName:    "agy",
+			Command:         "agy acp",
+			Cwd:             t.TempDir(),
+			Permissions:     compozyconfig.PermissionModeApproveReads,
+			Launcher:        launcher,
+			ProviderRouting: &StartProviderRouting{Route: route},
 		})
 		if !errors.Is(err, ErrNativeAgyToolPolicyUnsupported) {
 			t.Fatalf("Start() error = %v, want ErrNativeAgyToolPolicyUnsupported", err)
@@ -427,11 +433,11 @@ func TestLaunchProviderRouteLifecycle(t *testing.T) {
 		t.Parallel()
 		route := &stubLaunchProviderRoute{id: "route-id-agy"}
 		probe := newAgyProbeFiles(StartOpts{
-			Inspection:    true,
-			Command:       "agy acp",
-			Launcher:      &localLauncher{},
-			Env:           []string{"HOME=" + t.TempDir()},
-			ProviderRoute: route,
+			Inspection:      true,
+			Command:         "agy acp",
+			Launcher:        &localLauncher{},
+			Env:             []string{"HOME=" + t.TempDir()},
+			ProviderRouting: &StartProviderRouting{Route: route},
 		})
 		if probe != nil {
 			t.Fatalf("newAgyProbeFiles(routed) = %+v, want nil", probe)

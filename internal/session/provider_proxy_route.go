@@ -117,8 +117,7 @@ func (m *Manager) applySessionProviderProxyRoute(
 	if err != nil {
 		return acp.StartOpts{}, err
 	}
-	opts.ProviderRoute = route
-	opts.ModelOwners = owners
+	opts.SetProviderRoute(route, owners)
 	return opts, nil
 }
 
