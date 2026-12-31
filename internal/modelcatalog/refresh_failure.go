@@ -94,12 +94,32 @@ func (s *LiveProviderSource) UsesProfileCredentials() bool {
 	if s == nil || s.credentialSlots == nil {
 		return false
 	}
-	provider, err := s.resolveProfileProvider(ctx, profileID, s.providerSnapshot())
-	if err != nil {
-		return err
+	provider := s.providerSnapshot()
+	return provider.EffectiveAuthMode() == compozyconfig.ProviderAuthModeBoundSecret &&
+		len(provider.EffectiveCredentialSlots()) > 0
+}
+
+// UsesProfileCredentialsForProfile reports whether profileID's effective provider configuration
+// uses profile-scoped credentials, including profile config overlays.
+func (s *LiveProviderSource) UsesProfileCredentialsForProfile(ctx context.Context, profileID string) bool {
+	if s == nil || s.credentialSlots == nil {
+		return false
+	}
+	provider := s.providerSnapshot()
+	if strings.TrimSpace(profileID) != "" {
+		resolved, err := s.resolveProfileProvider(ctx, profileID, provider)
+		if err != nil {
+			return false
+		}
+		provider = resolved
 	}
 	return provider.EffectiveAuthMode() == compozyconfig.ProviderAuthModeBoundSecret &&
 		len(provider.EffectiveCredentialSlots()) > 0
+}
+
+// UsesProfileProviderConfig reports whether profile config overlays can change discovery prerequisites.
+func (s *LiveProviderSource) UsesProfileProviderConfig() bool {
+	return s != nil && s.profileProviders != nil
 }
 
 // DiscoveryPreflight checks the prerequisites of a discovery that does not depend on the profile.

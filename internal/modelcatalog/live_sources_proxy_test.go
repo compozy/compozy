@@ -310,9 +310,10 @@ func TestLiveProviderSourceProviderProxyRouting(t *testing.T) {
 		route := acp.NewProviderRoute("proxy-route-1", "openai", "openai", "http://127.0.0.1:8317/v1", nil)
 		acpProbe := &recordingACPModelProbe{}
 		source, err := NewLiveProviderSource("codex", codexProvider, &LiveProviderSourcesConfig{
-			BaseEnv:        []string{"PATH=/bin"},
-			SecretResolver: mapSecretResolver{"env:OPENAI_API_KEY": "sk-profile-bound"},
-			ACPProbe:       acpProbe,
+			BaseEnv:         []string{"PATH=/bin"},
+			SecretResolver:  mapSecretResolver{"env:OPENAI_API_KEY": "sk-profile-bound"},
+			CredentialSlots: profileSlotResolver{"profile-bound": "env:OPENAI_API_KEY"},
+			ACPProbe:        acpProbe,
 			ProviderRouteSource: stubCatalogRouteSource{
 				route:      route,
 				activeID:   "proxy-route-1",
@@ -327,6 +328,18 @@ func TestLiveProviderSourceProviderProxyRouting(t *testing.T) {
 		})
 		if err != nil {
 			t.Fatalf("NewLiveProviderSource() error = %v", err)
+		}
+		if source.UsesProfileCredentials() {
+			t.Fatal("UsesProfileCredentials() = true for native_cli base provider, want false")
+		}
+		if !source.UsesProfileProviderConfig() {
+			t.Fatal("UsesProfileProviderConfig() = false, want true when ProfileProviders is set")
+		}
+		if !source.UsesProfileCredentialsForProfile(t.Context(), "profile-bound") {
+			t.Fatal("UsesProfileCredentialsForProfile(profile-bound) = false, want true")
+		}
+		if source.UsesProfileCredentialsForProfile(t.Context(), "profile-routed") {
+			t.Fatal("UsesProfileCredentialsForProfile(profile-routed) = true, want false")
 		}
 		routedFP, err := source.CatalogExecutionFingerprintForProfile(t.Context(), "profile-routed")
 		if err != nil {

@@ -152,7 +152,11 @@ func (r *modelCatalogRuntime) RefreshProviderCredentials(profileID, providerID s
 	r.liveSourcesMu.RLock()
 	source := r.liveSources[providerID]
 	r.liveSourcesMu.RUnlock()
-	if !source.UsesProfileCredentials() {
+	ctx := r.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if source == nil || !source.UsesProfileCredentialsForProfile(ctx, profileID) {
 		return
 	}
 	r.refreshProfileLiveSource(profileID, modelcatalog.RefreshOptions{
