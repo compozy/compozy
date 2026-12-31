@@ -2825,9 +2825,9 @@ func TestQuotaGateSchedulingAndPermits(t *testing.T) {
 				)
 			}
 
-			// Relevant transition on the pool (route change) clears pause, delay, and failures, and releases s1.
+			// A new client key keeps the saved route ID, and it clears pause, delay, and failures, and releases s1.
 			pools.Set("claude", "sonnet", ProviderPoolState{
-				Status: ProviderPoolOpen, RouteID: "r2", ResumeSessions: true,
+				Status: ProviderPoolOpen, RouteID: "r1", RuntimeRouteID: "r1:2", ResumeSessions: true,
 			})
 			h.manager.ProviderPoolChanged("claude")
 			if got := <-dispatched; got != "s1" {

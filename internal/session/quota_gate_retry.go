@@ -23,7 +23,8 @@ func (m *Manager) observeQuotaGatePoolState(key quotaGateKey) quotaGatePoolObser
 	return quotaGatePoolObservedState{
 		routed:         true,
 		status:         state.Status,
-		routeID:        strings.TrimSpace(state.RouteID),
+		// The runtime ID also changes with the client key, which can repair a paused reopen.
+		routeID:        strings.TrimSpace(cmp.Or(state.RuntimeRouteID, state.RouteID)),
 		resumeSessions: state.ResumeSessions,
 	}
 }
