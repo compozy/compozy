@@ -80,8 +80,10 @@ func (m *Manager) registerSilentQuotaWait(plan *silentQuotaTurnPlan, entryID str
 	)
 }
 
-// commitSilentQuotaAttempt stores the attempt of plan. It returns false when the row has another owner.
-func (m *Manager) commitSilentQuotaAttempt(plan *silentQuotaTurnPlan) bool {
+// commitSilentQuotaAttempt stores the attempt of plan. It returns false when the row has another owner. At the
+// attempt limit it also ends the wait before it releases rowMu, so the cleanup cannot remove the row that a later
+// refusal of the same turn writes.
+func (m *Manager) commitSilentQuotaAttempt(ctx context.Context, plan *silentQuotaTurnPlan) bool {
 	m.quotaWaitTrack.rowMu.Lock()
 	defer m.quotaWaitTrack.rowMu.Unlock()
 	target := plan.target
@@ -91,6 +93,7 @@ func (m *Manager) commitSilentQuotaAttempt(plan *silentQuotaTurnPlan) bool {
 	m.commitQuotaAttempt(target.ID, plan.schedule.attempt, plan.schedule.waitStartedAt, plan.key, plan.pool.ReopensAt)
 	if plan.schedule.exhausted {
 		m.quotaWaitTrack.markWaitLimit(target.ID, plan.turnID)
+		m.endExhaustedQuotaWait(ctx, target, plan.turnID, plan.mode)
 	}
 	return true
 }

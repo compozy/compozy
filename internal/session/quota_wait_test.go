@@ -2250,7 +2250,10 @@ func TestSilentQuotaTurnCheck(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		// output reports that the provider sends text between the silent check and its refusal.
-		output  bool
+		output bool
+		// limit starts the check at the attempt limit of a continuation, which writes no row. The refusal comes
+		// after the limit decision.
+		limit   bool
 		mode    string
 		text    string
 		attempt int
@@ -2264,6 +2267,11 @@ func TestSilentQuotaTurnCheck(t *testing.T) {
 			output: true,
 			mode:   store.SessionInputQuotaWaitModeContinue, text: quotaContinuePromptHeader, attempt: 1,
 		},
+		{
+			name:   "Should keep the wait of a refusal after output when the silent check ends at the limit (UT-021)",
+			output: true, limit: true,
+			mode: store.SessionInputQuotaWaitModeContinue, text: quotaContinuePromptHeader, attempt: 1,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -2276,6 +2284,16 @@ func TestSilentQuotaTurnCheck(t *testing.T) {
 				entryID string
 				event   = quotaTestRefusal()
 			)
+			refuse := func(ctx context.Context) {
+				if tc.output {
+					h.manager.observeQuotaTurnEvent(ctx, sess, refused, &acp.AgentEvent{
+						Type: acp.EventTypeAgentMessage, TurnID: turnID, Text: "partial answer",
+					})
+				}
+				if !h.manager.observeQuotaTurnEvent(ctx, sess, refused, &event) {
+					t.Error("refusal must enter a quota wait")
+				}
+			}
 			hookStore := &failingQuotaWaitInputStore{
 				enqueueAfterHook: func(ctx context.Context, entry store.SessionInputQueueEntry, _ bool) {
 					// The write of the refusal calls this hook again.
@@ -2283,14 +2301,10 @@ func TestSilentQuotaTurnCheck(t *testing.T) {
 						return
 					}
 					entryID = entry.ID
-					if tc.output {
-						h.manager.observeQuotaTurnEvent(ctx, sess, refused, &acp.AgentEvent{
-							Type: acp.EventTypeAgentMessage, TurnID: turnID, Text: "partial answer",
-						})
+					if tc.limit {
+						return
 					}
-					if !h.manager.observeQuotaTurnEvent(ctx, sess, refused, &event) {
-						t.Error("refusal must enter the quota wait that the silent check wrote")
-					}
+					refuse(ctx)
 					sess.mu.Lock()
 					sess.PendingPermissionCount = 1
 					sess.mu.Unlock()
@@ -2305,9 +2319,48 @@ func TestSilentQuotaTurnCheck(t *testing.T) {
 				Provider: "claude", RouteID: "r1",
 				WaitStartedAt: now.Add(-time.Hour), RefusedAt: now.Add(-time.Hour), Attempt: 2,
 			}
+			ctx := testutil.Context(t)
+			if tc.limit {
+				refused.quotaWait.Mode = store.SessionInputQuotaWaitModeContinue
+				refused.quotaWait.Attempt = quotaGateMaxRefusals - 1
+				refusedAtLimit := false
+				refuseAtLimit := func() {
+					if !refusedAtLimit {
+						refusedAtLimit = true
+						refuse(ctx)
+					}
+				}
+				// The refusal comes at the first step after the limit decision that does not hold the row lock.
+				hookStore.cancelPendingWaitsHook = func(string, string) error {
+					if h.manager.quotaWaitTrack.rowMu.TryLock() {
+						h.manager.quotaWaitTrack.rowMu.Unlock()
+						refuseAtLimit()
+					}
+					return nil
+				}
+				sess.setRecorder(&quotaEventHookRecorder{
+					EventRecorder: sess.recorderHandle(),
+					onRecord: func(ev store.SessionEvent) error {
+						if quotaStoredMarkerMatches([]store.SessionEvent{ev}, turnID,
+							transcript.MarkerProviderQuotaWait, quotaWaitEndedReasonAttemptLimit) {
+							refuseAtLimit()
+						}
+						return nil
+					},
+				})
+				promptDone := make(chan struct{})
+				var closeOnce sync.Once
+				h.driver.cancelHook = func(*fakeProcess) error {
+					cancelCalls.Add(1)
+					closeOnce.Do(func() { close(promptDone) })
+					return nil
+				}
+				sess.mu.Lock()
+				sess.currentPromptDone = promptDone
+				sess.mu.Unlock()
+			}
 			h.manager.quotaWaitTrack.beginTurn(sess, refused)
 
-			ctx := testutil.Context(t)
 			h.manager.checkSilentQuotaTurn(ctx, sess, nil, now)
 
 			if entryID == "" || !h.manager.settleProviderQuotaTurn(ctx, refused, event) {
@@ -2326,7 +2379,13 @@ func TestSilentQuotaTurnCheck(t *testing.T) {
 			if startedNow := row.QuotaWait.WaitStartedAt.Equal(now); startedNow != tc.output {
 				t.Fatalf("wait started at %s, want a new start only after output", row.QuotaWait.WaitStartedAt)
 			}
-			if cancelCalls.Load() != 0 {
+			h.manager.quotaGate.mu.Lock()
+			_, registered := h.manager.quotaGate.sessions[sess.ID]
+			h.manager.quotaGate.mu.Unlock()
+			if !registered {
+				t.Fatal("session of the refused turn must stay registered for the pool release")
+			}
+			if !tc.limit && cancelCalls.Load() != 0 {
 				t.Fatalf("cancelCalls = %d, want 0 for an ineligible turn", cancelCalls.Load())
 			}
 		})
