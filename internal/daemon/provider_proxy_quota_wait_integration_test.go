@@ -1025,6 +1025,32 @@ func TestProviderProxyQuotaWaitSilentTurnSupervision(t *testing.T) {
 // handles the crash window with at most one resume, and honors session.restart.auto_continue=false.
 // Owner: daemon boot/shutdown lifecycle and session quota boot recovery (IT-006).
 func TestProviderProxyQuotaWaitRealDaemonRestart(t *testing.T) {
+	setHomeRestartAutoContinue := func(t *testing.T, home compozyconfig.HomePaths, enabled bool) {
+		t.Helper()
+		target, err := compozyconfig.ResolveConfigWriteTarget(home, "", compozyconfig.WriteScopeUser, "")
+		if err != nil {
+			t.Fatalf("ResolveConfigWriteTarget() error = %v", err)
+		}
+		if _, err := compozyconfig.EditConfigOverlay(
+			home,
+			"",
+			target,
+			func(editor *compozyconfig.OverlayEditor) error {
+				return editor.SetValue([]string{"session", "restart", "auto_continue"}, enabled)
+			},
+		); err != nil {
+			t.Fatalf("EditConfigOverlay(auto_continue=%t) error = %v", enabled, err)
+		}
+	}
+	registerDaemonCleanup := func(t *testing.T, d *Daemon) {
+		t.Helper()
+		t.Cleanup(func() {
+			if err := d.Shutdown(testutil.Context(t)); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+
 	t.Run(
 		"Should recover waiting and open pools across real daemon restart without eager launch, preserve attempts, and honor auto_continue=false [IT-006]",
 		func(t *testing.T) {
@@ -1060,9 +1086,11 @@ func TestProviderProxyQuotaWaitRealDaemonRestart(t *testing.T) {
 			})
 
 			// Daemon 1: create waiting session, crash-window session, attempt-3 session, and auto_continue=false sessions.
+			workspaceDir := filepath.Join(t.TempDir(), "workspace")
 			d1 := bootQuotaWaitDaemon(t, ctx, home, &cfg, clock)
+			registerDaemonCleanup(t, d1)
 			connectQuotaProxy(t, ctx, d1, upstream)
-			workspace := resolveDaemonWorkspace(t, d1.workspaceResolver, filepath.Join(t.TempDir(), "workspace"))
+			workspace := resolveDaemonWorkspace(t, d1.workspaceResolver, workspaceDir)
 			m1 := d1.sessions.(*session.Manager)
 
 			// (a) Waiting session across restart while pool is still waiting.
@@ -1116,6 +1144,7 @@ func TestProviderProxyQuotaWaitRealDaemonRestart(t *testing.T) {
 
 			// Daemon 2: boots while pool is STILL waiting -> must NOT launch any provider process!
 			d2 := reloadAndBootQuotaWaitDaemon(t, ctx, home, clock, nil)
+			registerDaemonCleanup(t, d2)
 			if _, err := d2.providerUsage.proxy.Poll(ctx); err != nil {
 				t.Fatalf("d2 Poll(waiting) error = %v", err)
 			}
@@ -1235,10 +1264,10 @@ func TestProviderProxyQuotaWaitRealDaemonRestart(t *testing.T) {
 
 			shutdownQuotaWaitDaemonForRestart(t, ctx, d2, "d2")
 
-			// Daemon 3: boots with auto_continue=false first to verify continue dropped & replay kept.
-			d3 := reloadAndBootQuotaWaitDaemon(t, ctx, home, clock, func(c *compozyconfig.Config) {
-				c.Session.Restart.AutoContinue = false
-			})
+			// Daemon 3: boots with auto_continue=false written to home config to verify continue dropped & replay kept.
+			setHomeRestartAutoContinue(t, home, false)
+			d3 := reloadAndBootQuotaWaitDaemon(t, ctx, home, clock, nil)
+			registerDaemonCleanup(t, d3)
 			if rows := pendingQuotaWaitsForDaemon(t, ctx, d3, sAutoCont.ID); len(rows) != 0 {
 				t.Fatalf("continue row survived auto_continue=false restart: %+v", rows)
 			}
@@ -1265,7 +1294,8 @@ func TestProviderProxyQuotaWaitRealDaemonRestart(t *testing.T) {
 			}
 			shutdownQuotaWaitDaemonForRestart(t, ctx, d3, "d3")
 
-			// Daemon 4: pool is ALREADY open before boot -> sOpenBoot resumes automatically on boot!
+			// Daemon 4: restore auto_continue=true and open pool before boot -> sOpenBoot resumes automatically!
+			setHomeRestartAutoContinue(t, home, true)
 			upstream.Set("/v1/messages", proxytest.Response{Status: 200, Body: `{"ok":true}`})
 			upstream.Set("/v8/management/credentials", proxytest.Response{
 				Status: 200,
@@ -1273,11 +1303,7 @@ func TestProviderProxyQuotaWaitRealDaemonRestart(t *testing.T) {
 			})
 			clock.Advance(time.Hour)
 			d4 := reloadAndBootQuotaWaitDaemon(t, ctx, home, clock, nil)
-			t.Cleanup(func() {
-				if err := d4.Shutdown(testutil.Context(t)); err != nil {
-					t.Error(err)
-				}
-			})
+			registerDaemonCleanup(t, d4)
 			if _, err := d4.providerUsage.proxy.Poll(ctx); err != nil {
 				t.Fatal(err)
 			}
@@ -1328,9 +1354,11 @@ func TestProviderProxyQuotaWaitRealDaemonRestart(t *testing.T) {
 				Body:   waitingClaudeCredentialsJSON(reopens),
 			})
 
+			workspaceDir := filepath.Join(t.TempDir(), "workspace")
 			d1 := bootQuotaWaitDaemon(t, ctx, home, &cfg, clock)
+			registerDaemonCleanup(t, d1)
 			connectQuotaProxy(t, ctx, d1, upstream)
-			workspace := resolveDaemonWorkspace(t, d1.workspaceResolver, filepath.Join(t.TempDir(), "workspace"))
+			workspace := resolveDaemonWorkspace(t, d1.workspaceResolver, workspaceDir)
 			m1 := d1.sessions.(*session.Manager)
 
 			// (1) Waiting session stopped by a non-restart daemon shutdown (restartRequested=false).
@@ -1506,10 +1534,11 @@ func TestProviderProxyQuotaWaitRealDaemonRestart(t *testing.T) {
 				t.Fatalf("crashDB.Close() error = %v", err)
 			}
 
-			// Daemon 2 boots with auto_continue=false: reconciles crashed sCrash, drops continue, keeps replay.
-			d2 := reloadAndBootQuotaWaitDaemon(t, ctx, home, clock, func(c *compozyconfig.Config) {
-				c.Session.Restart.AutoContinue = false
-			})
+			// Daemon 2 boots with auto_continue=false written to home config: reconciles crashed sCrash,
+			// drops continue, keeps replay.
+			setHomeRestartAutoContinue(t, home, false)
+			d2 := reloadAndBootQuotaWaitDaemon(t, ctx, home, clock, nil)
+			registerDaemonCleanup(t, d2)
 			m2 := d2.sessions.(*session.Manager)
 			waitInfo, err := m2.StoredStatus(ctx, sWait.ID)
 			if err != nil {
@@ -1551,13 +1580,11 @@ func TestProviderProxyQuotaWaitRealDaemonRestart(t *testing.T) {
 				t.Fatalf("d2.Shutdown(non-restart) error = %v", err)
 			}
 
-			// Daemon 3 boots while pool is waiting -> no eager launch, then pool opens -> sWait and sCrash resume.
+			// Daemon 3 boots with auto_continue=true while pool is waiting -> no eager launch, then pool opens ->
+			// sWait and sCrash resume.
+			setHomeRestartAutoContinue(t, home, true)
 			d3 := reloadAndBootQuotaWaitDaemon(t, ctx, home, clock, nil)
-			t.Cleanup(func() {
-				if err := d3.Shutdown(testutil.Context(t)); err != nil {
-					t.Error(err)
-				}
-			})
+			registerDaemonCleanup(t, d3)
 			if _, err := d3.providerUsage.proxy.Poll(ctx); err != nil {
 				t.Fatalf("d3 Poll(waiting) error = %v", err)
 			}
