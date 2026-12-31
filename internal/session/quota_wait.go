@@ -13,7 +13,10 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
-const defaultSilentQuotaTurnThreshold = 2 * time.Minute
+const (
+	defaultSilentQuotaTurnThreshold  = 2 * time.Minute
+	maxCompletedQuotaTurnsPerSession = 16
+)
 
 // QuotaWaitInfo summarizes a session's provider-quota wait for session payloads and UI state.
 type QuotaWaitInfo struct {
@@ -84,14 +87,16 @@ type quotaActiveTurnSnapshot struct {
 }
 
 type quotaSessionTrack struct {
-	attempt          int
-	waitStartedAt    time.Time
-	key              quotaGateKey
-	until            *time.Time
-	resumeOffWaiting bool
-	silentCancelTurn string
-	ttlPausedAt      time.Time
-	activeTurn       *quotaActiveTurnSnapshot
+	attempt           int
+	waitStartedAt     time.Time
+	key               quotaGateKey
+	until             *time.Time
+	resumeOffWaiting  bool
+	silentCancelTurns map[string]struct{}
+	completedTurns    map[string]struct{}
+	completedOrder    []string
+	ttlPausedAt       time.Time
+	activeTurn        *quotaActiveTurnSnapshot
 }
 
 type quotaWaitTracker struct {
@@ -178,28 +183,85 @@ func (t *quotaWaitTracker) resetProgress(sessionID string) {
 }
 
 func (t *quotaWaitTracker) markSilentCancel(sessionID, turnID string) {
+	id := strings.TrimSpace(turnID)
+	if id == "" {
+		return
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	track := t.getOrCreateLocked(sessionID)
-	track.silentCancelTurn = strings.TrimSpace(turnID)
+	if track.silentCancelTurns == nil {
+		track.silentCancelTurns = make(map[string]struct{})
+	}
+	track.silentCancelTurns[id] = struct{}{}
 }
 
 func (t *quotaWaitTracker) isSilentCancel(sessionID, turnID string) bool {
-	if strings.TrimSpace(turnID) == "" {
+	id := strings.TrimSpace(turnID)
+	if id == "" {
 		return false
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	track := t.sessions[sessionID]
-	return track != nil && track.silentCancelTurn == strings.TrimSpace(turnID)
+	if track == nil {
+		return false
+	}
+	_, ok := track.silentCancelTurns[id]
+	return ok
 }
 
 func (t *quotaWaitTracker) clearSilentCancel(sessionID, turnID string) {
+	id := strings.TrimSpace(turnID)
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if track := t.sessions[sessionID]; track != nil && (turnID == "" || track.silentCancelTurn == turnID) {
-		track.silentCancelTurn = ""
+	track := t.sessions[sessionID]
+	if track == nil {
+		return
 	}
+	if id == "" {
+		track.silentCancelTurns = nil
+		return
+	}
+	delete(track.silentCancelTurns, id)
+}
+
+func (t *quotaWaitTracker) markTurnCompleted(sessionID, turnID string) {
+	id := strings.TrimSpace(turnID)
+	if id == "" {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	track := t.getOrCreateLocked(sessionID)
+	if track.completedTurns == nil {
+		track.completedTurns = make(map[string]struct{})
+	}
+	if _, exists := track.completedTurns[id]; exists {
+		return
+	}
+	track.completedTurns[id] = struct{}{}
+	track.completedOrder = append(track.completedOrder, id)
+	if len(track.completedOrder) > maxCompletedQuotaTurnsPerSession {
+		evict := track.completedOrder[0]
+		track.completedOrder = track.completedOrder[1:]
+		delete(track.completedTurns, evict)
+	}
+}
+
+func (t *quotaWaitTracker) isTurnCompleted(sessionID, turnID string) bool {
+	id := strings.TrimSpace(turnID)
+	if id == "" {
+		return false
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	track := t.sessions[sessionID]
+	if track == nil {
+		return false
+	}
+	_, ok := track.completedTurns[id]
+	return ok
 }
 
 func (t *quotaWaitTracker) recordResumeOffWait(sessionID string, key quotaGateKey, since time.Time, until *time.Time) {

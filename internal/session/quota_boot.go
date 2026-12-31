@@ -200,7 +200,7 @@ func (m *Manager) QuotaWaitForSession(ctx context.Context, sessionID string) (*Q
 				MessageWaiting: false,
 			}, true, nil
 		}
-		m.quotaWaitTrack.clearSession(targetID)
+		m.quotaWaitTrack.resetProgress(targetID)
 	}
 	return nil, false, nil
 }
@@ -455,6 +455,7 @@ func (m *Manager) onQuotaTurnSucceeded(ctx context.Context, turnState *promptTur
 		return
 	}
 	target := turnState.session
+	m.quotaWaitTrack.markTurnCompleted(target.ID, turnState.turnID)
 	var canceled bool
 	if m.inputQueue != nil && turnState.turnID != "" {
 		// Crash window: if silent-turn wrote a wait row right before the turn completed with a result, remove it.
