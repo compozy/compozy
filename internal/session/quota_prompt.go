@@ -87,6 +87,7 @@ func snapshotQuotaTurnInput(req promptRequest, message string) *quotaTurnInputSn
 		delivery:               req.delivery,
 		synthetic:              clonePromptSyntheticMeta(req.meta.Synthetic),
 		syntheticKind:          syntheticKind,
+		refused:                refusedBatchOf(&req),
 		messageID:              req.messageID,
 	}
 }
@@ -217,13 +218,17 @@ func (m *Manager) buildReplayQuotaWaitInsert(
 	if err != nil {
 		return store.SessionInputQueueInsert{}, err
 	}
+	refused, err := m.refusedBatchWithTurns(snap.refused)
+	if err != nil {
+		return store.SessionInputQueueInsert{}, err
+	}
 	r := snap.runtime
 	enqueuedAt := now
 	if !wait.WaitStartedAt.IsZero() {
 		enqueuedAt = wait.WaitStartedAt.UTC()
 	}
 	insert := store.SessionInputQueueInsert{
-		Priority:               snap.priority,
+		Refused:                refused,
 		SessionID:              sessionID,
 		MessageID:              store.QuotaWaitMessageID(wait.SourceTurnID),
 		TurnID:                 turnID,
@@ -239,7 +244,6 @@ func (m *Manager) buildReplayQuotaWaitInsert(
 		Origin:                 append(json.RawMessage(nil), snap.origin...),
 		Attachments:            append([]store.SessionInputAttachment(nil), snap.attachments...),
 		SessionGeneration:      generation,
-		TaskRunID:              snap.taskRunID,
 		QuotaWait:              wait.Clone(),
 		Now:                    enqueuedAt,
 	}

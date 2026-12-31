@@ -134,6 +134,11 @@ func (m *Manager) recordPromptInputEvent(
 	if req.inputRecorded {
 		return nil
 	}
+	if _, restored := store.OriginalInputMessageID(req.messageID); restored {
+		// The turn that the provider refused already recorded this input.
+		req.inputRecorded = true
+		return nil
+	}
 	if strings.TrimSpace(req.authoredMessage) == "" && len(req.attachments) == 0 && req.browserAnnotationsJSON == "" {
 		return errors.New("session: authored prompt message is required")
 	}

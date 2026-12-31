@@ -70,8 +70,7 @@ type quotaTurnInputSnapshot struct {
 	delivery               PromptDelivery
 	synthetic              *acp.PromptSyntheticMeta
 	syntheticKind          string
-	taskRunID              string
-	priority               int
+	refused                *store.SessionInputRefusedBatch
 	messageID              string
 }
 

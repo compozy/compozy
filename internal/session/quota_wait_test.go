@@ -2536,6 +2536,175 @@ func TestQuotaPoolOpensBetweenObserveAndSettleAndBatchGuard(t *testing.T) {
 	)
 }
 
+func TestQuotaRefusedBatchKeepsFollowers(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name     string
+		progress bool
+	}{
+		{name: "Should run every message of a refused batch one time after the pool opens"},
+		{name: "Should not send the followers again after the refused turn made progress", progress: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(now)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+			})
+			h, db := newQuotaTestHarness(t, clock, pools, newBoundTestProxyRouter("claude", "r1"))
+			cleanupTestManager(t, h.manager)
+			sender, target := createSession(t, h), createSession(t, h)
+
+			release := make(chan struct{})
+			var once sync.Once
+			t.Cleanup(func() { once.Do(func() { close(release) }) })
+			dispatched := make(chan acp.PromptRequest, 8)
+			h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				if req.Message == "hold" {
+					events := make(chan acp.AgentEvent, 1)
+					go func() {
+						defer close(events)
+						<-release
+						events <- acp.AgentEvent{Type: acp.EventTypeDone, TurnID: req.TurnID}
+					}()
+					return events, nil
+				}
+				dispatched <- req
+				events := make(chan acp.AgentEvent, 2)
+				defer close(events)
+				state, _ := pools.ProviderPool("claude", "")
+				if state.Status == ProviderPoolWaiting {
+					if tc.progress {
+						events <- acp.AgentEvent{Type: acp.EventTypeAgentMessage, TurnID: req.TurnID, Text: "started"}
+					}
+					events <- acp.AgentEvent{
+						Type: acp.EventTypeError, TurnID: req.TurnID, Error: "rate limited",
+						Failure:       &store.SessionFailure{Kind: store.FailurePrompt, Summary: "rate limited"},
+						ProviderError: &acp.ProviderErrorDiagnostic{Code: acp.ProviderErrorRateLimited},
+					}
+					return events, nil
+				}
+				events <- acp.AgentEvent{Type: acp.EventTypeAgentMessage, TurnID: req.TurnID, Text: "answer"}
+				events <- acp.AgentEvent{Type: acp.EventTypeDone, TurnID: req.TurnID}
+				return events, nil
+			}
+			nextPrompt := func(label string) acp.PromptRequest {
+				t.Helper()
+				select {
+				case req := <-dispatched:
+					return req
+				case <-time.After(10 * time.Second):
+					t.Fatalf("%s did not dispatch", label)
+					return acp.PromptRequest{}
+				}
+			}
+
+			held, err := h.manager.SendPrompt(ctx, target.ID, SendPromptOpts{Message: "hold"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ids := []string{"batch-1", "batch-2", "batch-3"}
+			for _, id := range ids {
+				if _, err := h.manager.SendPrompt(ctx, target.ID, SendPromptOpts{
+					Message: "question " + id, MessageID: id, IdempotencyKey: id + "-key", Mode: BusyInputModeQueue,
+					Origin: &acp.PromptOriginMeta{
+						Kind: acp.PromptOriginKindSession, SessionID: sender.ID, WorkspaceID: h.workspaceID, Hop: 1,
+					},
+				}); err != nil {
+					t.Fatalf("SendPrompt(%s) error = %v", id, err)
+				}
+			}
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ResumeSessions: true,
+			})
+			once.Do(func() { close(release) })
+			for range held.Events {
+				continue
+			}
+			if refused := nextPrompt("refused batch"); !strings.Contains(refused.Message, "question batch-3") {
+				t.Fatalf("refused prompt = %q, want the full batch", refused.Message)
+			}
+
+			wantMode, wantFollowers := store.SessionInputQuotaWaitModeReplay, []string{"batch-2", "batch-3"}
+			if tc.progress {
+				wantMode, wantFollowers = store.SessionInputQuotaWaitModeContinue, nil
+			}
+			var rows []store.SessionInputQueueEntry
+			waitForCondition(t, "refused batch waits for quota", func() bool {
+				rows, err = db.ListPendingSessionInputs(ctx, target.ID)
+				return err == nil && !target.IsPrompting() && len(rows) == 1+len(wantFollowers) &&
+					rows[0].QuotaWait != nil && rows[0].QuotaWait.Mode == wantMode
+			})
+			for index, id := range wantFollowers {
+				row := rows[index+1]
+				var origin acp.PromptOriginMeta
+				if err := json.Unmarshal(row.Origin, &origin); err != nil {
+					t.Fatalf("decode the origin of %s: %v", id, err)
+				}
+				if original, restored := store.OriginalInputMessageID(row.MessageID); !restored || original != id ||
+					row.Text != "question "+id || origin.SessionID != sender.ID ||
+					row.Status != store.SessionInputQueueStatusQueued {
+					t.Fatalf("follower %d = %+v, want %s back in the queue", index, row, id)
+				}
+			}
+
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+			})
+			h.manager.ProviderPoolChanged("claude")
+			first := nextPrompt("waiting turn")
+			if strings.Contains(first.Message, "question batch-1") == tc.progress ||
+				strings.Contains(first.Message, "question batch-2") {
+				t.Fatalf("first prompt after the pool opened = %q", first.Message)
+			}
+			if !tc.progress {
+				second := nextPrompt("restored followers")
+				for _, id := range wantFollowers {
+					if !strings.Contains(second.Message, "question "+id) ||
+						!strings.Contains(second.Message, `"`+id+`"`) {
+						t.Fatalf("follower prompt = %q, want %s with its original message id", second.Message, id)
+					}
+				}
+			}
+			waitForCondition(t, "queue drained", func() bool {
+				rows, err = db.ListPendingSessionInputs(ctx, target.ID)
+				return err == nil && len(rows) == 0 && !target.IsPrompting()
+			})
+			select {
+			case extra := <-dispatched:
+				t.Fatalf("a message ran again: %q", extra.Message)
+			default:
+			}
+			stored, err := h.manager.Events(ctx, target.ID, store.EventQuery{
+				Type: acp.EventTypeUserMessage, Limit: 20,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			recorded := map[string]int{}
+			for _, event := range stored {
+				decoded, err := transcript.UnmarshalAgentEvent(event.Content)
+				if err != nil {
+					t.Fatal(err)
+				}
+				recorded[decoded.MessageIDValue()]++
+			}
+			for _, id := range ids {
+				if recorded[id] != 1 {
+					t.Fatalf("user messages = %v, want one for %s", recorded, id)
+				}
+			}
+			if len(stored) != 1+len(ids) {
+				t.Fatalf("user messages = %v, want the held message and one for each batched message", recorded)
+			}
+		})
+	}
+}
+
 func countQuotaStoredMarkers(events []store.SessionEvent, kind string) int {
 	count := 0
 	for _, ev := range events {

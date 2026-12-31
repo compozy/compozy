@@ -3,7 +3,6 @@ package session
 import (
 	"cmp"
 	"context"
-	"errors"
 	"log/slog"
 	"strings"
 	"sync"
@@ -12,7 +11,6 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/diagnostics"
-	"github.com/compozy/compozy/internal/session/inputqueue"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -29,8 +27,6 @@ const (
 	// providerLimitWakeReadInterval bounds the reads of a wake that can wait for hours.
 	providerLimitWakeReadInterval = 5 * time.Second
 	maxPromptFailureLogBytes      = 512
-	// refusedWakeRetryInfix joins the message id of a refused wake and the turn that retries it.
-	refusedWakeRetryInfix = ":retry:"
 )
 
 // providerLimitRoute identifies the account and the model that a provider limits. Another model or
@@ -432,69 +428,4 @@ func (m *Manager) showProviderHolds(session *Session, entries []store.SessionInp
 		inputs[index].HeldReason = InputHeldProviderLimit
 		inputs[index].HeldUntil = new(until)
 	}
-}
-
-// requeueRefusedWakes returns the wakes of a turn that the provider refused before any work. Their
-// rows are already sent, so each wake gets a new row, which waits for the reset. The reset can already be
-// over or the session can have another runtime now, and then the wake runs at once. The subagent service
-// retries its own wakes. A proposal pick is bound to its row, and the refused turn already closed its case
-// attempt, so a new row would do the work outside the case.
-func (m *Manager) requeueRefusedWakes(session *Session, target string, head queuedInput) {
-	if session.isInternalRole() || head.quotaWait != nil {
-		return
-	}
-	ctx := m.fallbackLifecycleContext()
-	if m.inputQueue != nil && head.turnID != "" {
-		if exists, err := m.inputQueue.HasQuotaWaitForSourceTurn(ctx, target, head.turnID); err == nil && exists {
-			return
-		}
-	}
-	generation, err := m.currentInputGeneration(ctx, target)
-	if err != nil {
-		m.sessionLogger(session).WarnContext(ctx, "session: requeue refused wake failed", "error", err)
-		return
-	}
-	for _, entry := range append([]queuedInput{head}, head.batch...) {
-		kind := queuedSyntheticKind(entry.syntheticPrompt)
-		if entry.sessionGeneration != generation || !wakeWaitsForProviderReset(entry.syntheticPrompt) ||
-			kind == subagentWakeKind || kind == acp.PromptSyntheticKindAutomationAct ||
-			strings.HasPrefix(entry.messageID, pickMessagePrefix) {
-			continue
-		}
-		if err := m.requeueRefusedWake(ctx, target, entry); err != nil {
-			m.sessionLogger(session).WarnContext(ctx,
-				"session: requeue refused wake failed", "entry_id", entry.id, "error", err)
-		}
-	}
-	m.startNextQueuedInputPrompt(target)
-}
-
-func (m *Manager) requeueRefusedWake(ctx context.Context, target string, entry queuedInput) error {
-	if queuedSyntheticKind(entry.syntheticPrompt) == approvalResultKind {
-		repo, ok := m.inputQueueStore.(interface {
-			RetryRefusedApprovalWake(context.Context, string, string, string) (bool, error)
-		})
-		if !ok {
-			return errors.New("session: approval wake store is unavailable")
-		}
-		changed, err := repo.RetryRefusedApprovalWake(ctx, target, entry.messageID, entry.id)
-		if changed {
-			m.NotifyApprovalWake()
-		}
-		return err
-	}
-	turnID, err := m.newPromptTurnID()
-	if err != nil {
-		return err
-	}
-	// The sent row keeps the message id, because it is the admission ledger of the wake.
-	messageID, _, _ := strings.Cut(entry.messageID, refusedWakeRetryInfix)
-	if messageID != "" {
-		messageID += refusedWakeRetryInfix + turnID
-	}
-	_, err = m.inputQueue.EnqueueSynthetic(ctx, inputqueue.InputRequest{
-		MessageID: messageID, Priority: entry.priority, SessionID: target, Text: entry.text,
-		Generation: entry.sessionGeneration, Runtime: entry.runtime,
-	}, turnID, entry.syntheticPrompt, entry.taskRunID)
-	return err
 }
