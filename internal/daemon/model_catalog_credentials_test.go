@@ -314,7 +314,7 @@ func (p *rotatableDaemonCatalogACPProbe) InspectModels(
 	}, nil
 }
 
-func savedNonGlobalCatalogFingerprints(t *testing.T, ctx context.Context, db *sql.DB) []string {
+func savedNonGlobalCatalogFingerprints(ctx context.Context, t *testing.T, db *sql.DB) []string {
 	t.Helper()
 	rows, err := db.QueryContext(
 		ctx,
@@ -510,7 +510,7 @@ func TestModelCatalogProviderProxyDurableFingerprintAndKeyRotation(t *testing.T)
 			if got := d1.probe.callCount(); got != 1 {
 				t.Fatalf("d1 initial probe calls = %d, want 1", got)
 			}
-			savedBefore := savedNonGlobalCatalogFingerprints(t, ctx, database.DB())
+			savedBefore := savedNonGlobalCatalogFingerprints(ctx, t, database.DB())
 			if len(savedBefore) != 1 || savedBefore[0] == "" {
 				t.Fatalf("d1 saved fingerprints = %v, want 1 non-empty durable fingerprint", savedBefore)
 			}
@@ -571,7 +571,7 @@ func TestModelCatalogProviderProxyDurableFingerprintAndKeyRotation(t *testing.T)
 					t.Fatalf("d1 ListModels(%v) = %v, want [gpt-5.4-rotated]", execCtx.Scope, got)
 				}
 			}
-			savedAfterRotation := savedNonGlobalCatalogFingerprints(t, ctx, database.DB())
+			savedAfterRotation := savedNonGlobalCatalogFingerprints(ctx, t, database.DB())
 			if !slices.Equal(savedAfterRotation, savedBefore) {
 				t.Fatalf(
 					"saved fingerprints drifted on client-key rotation: got %v, want %v",
@@ -613,7 +613,7 @@ func TestModelCatalogProviderProxyDurableFingerprintAndKeyRotation(t *testing.T)
 			if got := d2.probe.callCount(); got != 0 {
 				t.Fatalf("d2 fresh restart read ran %d probes, want 0", got)
 			}
-			savedAfterRestart := savedNonGlobalCatalogFingerprints(t, ctx, database.DB())
+			savedAfterRestart := savedNonGlobalCatalogFingerprints(ctx, t, database.DB())
 			if !slices.Equal(savedAfterRestart, savedBefore) {
 				t.Fatalf(
 					"saved fingerprints after restart = %v, want %v",

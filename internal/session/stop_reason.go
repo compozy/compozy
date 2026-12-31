@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -18,10 +19,7 @@ func classifyStopReason(cause StopCause, waitErr error, detail string) (store.St
 	case CauseMove:
 		return store.StopSessionMove, trimmedDetail
 	case CauseShutdown:
-		if trimmedDetail == "" {
-			trimmedDetail = stopDetailDaemonShutdown
-		}
-		return store.StopShutdown, trimmedDetail
+		return store.StopShutdown, cmp.Or(trimmedDetail, stopDetailDaemonShutdown)
 	case CauseHookDenied:
 		return store.StopHookStopped, trimmedDetail
 	case CauseUserRequested:
@@ -37,20 +35,11 @@ func classifyStopReason(cause StopCause, waitErr error, detail string) (store.St
 	case CauseInactivity:
 		return store.StopTimeout, stopDetailInactivity
 	case CauseTimeout:
-		if trimmedDetail == "" {
-			trimmedDetail = store.SessionStallReasonActivityTimeout
-		}
-		return store.StopTimeout, trimmedDetail
+		return store.StopTimeout, cmp.Or(trimmedDetail, store.SessionStallReasonActivityTimeout)
 	case CauseClearConversation:
-		if trimmedDetail == "" {
-			trimmedDetail = "conversation cleared"
-		}
-		return store.StopCompleted, trimmedDetail
+		return store.StopCompleted, cmp.Or(trimmedDetail, "conversation cleared")
 	case CauseConversationRewind:
-		if trimmedDetail == "" {
-			trimmedDetail = "conversation rewound"
-		}
-		return store.StopCompleted, trimmedDetail
+		return store.StopCompleted, cmp.Or(trimmedDetail, "conversation rewound")
 	case CauseCompleted:
 		return store.StopCompleted, trimmedDetail
 	case CauseOwnerReleased:
@@ -58,10 +47,7 @@ func classifyStopReason(cause StopCause, waitErr error, detail string) (store.St
 	case CauseFailed:
 		return store.StopError, trimmedDetail
 	case CauseQuotaWait:
-		if trimmedDetail == "" {
-			trimmedDetail = "quota wait turn stop failed"
-		}
-		return store.StopError, trimmedDetail
+		return store.StopError, cmp.Or(trimmedDetail, "quota wait turn stop failed")
 	default:
 		if waitErr != nil {
 			return store.StopError, waitErr.Error()

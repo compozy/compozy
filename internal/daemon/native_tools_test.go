@@ -2615,9 +2615,7 @@ func TestDaemonNativeTools(t *testing.T) {
 					var stopCause session.StopCause
 					var stopCalls, awaitCalls int
 					manager := &nativeOrchestrationSessionManager{
-						StubSessionManager: apitest.StubSessionManager{
-							StatusFn: func(context.Context, string) (*session.Info, error) { return info, nil },
-						},
+						StatusFn: func(context.Context, string) (*session.Info, error) { return info, nil },
 						cancelQuotaWaitsFn: func(_ context.Context, id string) error {
 							if id != info.ID {
 								t.Errorf("CancelStoppedSessionQuotaWaits id = %q, want %q", id, info.ID)

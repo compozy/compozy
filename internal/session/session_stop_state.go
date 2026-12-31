@@ -225,7 +225,7 @@ func (s *Session) prepareStopWithIdleGuard(
 func (s *Session) markStopInitiatedLocked(cause StopCause) {
 	if cause != CauseProcessExited &&
 		cause != CauseQuotaWait &&
-		!(cause == CauseFailed && s.fatalPromptFailure) {
+		(cause != CauseFailed || !s.fatalPromptFailure) {
 		s.stopInitiated = true
 	}
 }
