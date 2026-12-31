@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -32,6 +33,10 @@ const (
 
 	// quotaContinueSummaryMaxBytes bounds each redacted tool summary and result snippet.
 	quotaContinueSummaryMaxBytes = 256
+
+	quotaEvidenceModeKey    = "mode"
+	quotaEvidenceStatusKey  = "status"
+	quotaEvidenceAttemptKey = "attempt"
 )
 
 func snapshotQuotaTurnInput(req promptRequest, message string) *quotaTurnInputSnapshot {
@@ -137,43 +142,64 @@ func (m *Manager) buildQuotaWaitInsert(
 ) (store.SessionInputQueueInsert, error) {
 	now := m.now().UTC()
 	if wait.Mode == store.SessionInputQuotaWaitModeContinue {
-		turnID, err := m.newPromptTurnID()
-		if err != nil {
-			return store.SessionInputQueueInsert{}, err
-		}
-		runID, err := m.newPromptRunID()
-		if err != nil {
-			return store.SessionInputQueueInsert{}, err
-		}
-		metaJSON, err := json.Marshal(acp.PromptSyntheticMeta{
-			Kind:   store.ProviderQuotaResumeKind,
-			Reason: quotaContinueSyntheticReason,
-		})
-		if err != nil {
-			return store.SessionInputQueueInsert{}, err
-		}
-		var runtime *store.SessionInputRuntime
-		if snap != nil {
-			r := snap.runtime
-			runtime = &r
-		}
-		return store.SessionInputQueueInsert{
-			SessionID:         sessionID,
-			MessageID:         store.QuotaWaitMessageID(wait.SourceTurnID),
-			TurnID:            turnID,
-			Mode:              store.SessionInputQueueModeQueue,
-			Delivery:          store.SessionInputDeliveryAfterTurn,
-			Text:              quotaContinuePromptHeader,
-			Runtime:           runtime,
-			OwnerKind:         store.SessionInputOwnerSynthetic,
-			SyntheticPrompt:   &store.SessionInputSyntheticPrompt{RunID: runID, Metadata: metaJSON},
-			QuotaWait:         wait.Clone(),
-			SessionGeneration: generation,
-			OriginClass:       store.SessionInputOriginClassSynthetic,
-			Now:               now,
-		}, nil
+		return m.buildContinueQuotaWaitInsert(sessionID, generation, snap, wait, now)
 	}
+	return m.buildReplayQuotaWaitInsert(sessionID, generation, snap, fallbackMessage, fallbackSource, wait, now)
+}
 
+func (m *Manager) buildContinueQuotaWaitInsert(
+	sessionID string,
+	generation int64,
+	snap *quotaTurnInputSnapshot,
+	wait *store.SessionInputQuotaWait,
+	now time.Time,
+) (store.SessionInputQueueInsert, error) {
+	turnID, err := m.newPromptTurnID()
+	if err != nil {
+		return store.SessionInputQueueInsert{}, err
+	}
+	runID, err := m.newPromptRunID()
+	if err != nil {
+		return store.SessionInputQueueInsert{}, err
+	}
+	metaJSON, err := json.Marshal(acp.PromptSyntheticMeta{
+		Kind:   store.ProviderQuotaResumeKind,
+		Reason: quotaContinueSyntheticReason,
+	})
+	if err != nil {
+		return store.SessionInputQueueInsert{}, err
+	}
+	var runtime *store.SessionInputRuntime
+	if snap != nil {
+		r := snap.runtime
+		runtime = &r
+	}
+	return store.SessionInputQueueInsert{
+		SessionID:         sessionID,
+		MessageID:         store.QuotaWaitMessageID(wait.SourceTurnID),
+		TurnID:            turnID,
+		Mode:              store.SessionInputQueueModeQueue,
+		Delivery:          store.SessionInputDeliveryAfterTurn,
+		Text:              quotaContinuePromptHeader,
+		Runtime:           runtime,
+		OwnerKind:         store.SessionInputOwnerSynthetic,
+		SyntheticPrompt:   &store.SessionInputSyntheticPrompt{RunID: runID, Metadata: metaJSON},
+		QuotaWait:         wait.Clone(),
+		SessionGeneration: generation,
+		OriginClass:       store.SessionInputOriginClassSynthetic,
+		Now:               now,
+	}, nil
+}
+
+func (m *Manager) buildReplayQuotaWaitInsert(
+	sessionID string,
+	generation int64,
+	snap *quotaTurnInputSnapshot,
+	fallbackMessage string,
+	fallbackSource TurnSource,
+	wait *store.SessionInputQuotaWait,
+	now time.Time,
+) (store.SessionInputQueueInsert, error) {
 	if snap == nil {
 		snap = &quotaTurnInputSnapshot{
 			text:         fallbackMessage,
@@ -215,31 +241,42 @@ func (m *Manager) buildQuotaWaitInsert(
 	}
 	if snap.turnSource == TurnSourceSynthetic {
 		insert.OriginClass = store.SessionInputOriginClassSynthetic
-	}
-	if snap.turnSource == TurnSourceSynthetic && snap.synthetic != nil {
-		turnID, err := m.newPromptTurnID()
-		if err != nil {
+		if err := m.attachSyntheticReplayPrompt(&insert, snap); err != nil {
 			return store.SessionInputQueueInsert{}, err
-		}
-		runID := strings.TrimSpace(snap.synthetic.TaskRunID)
-		if runID == "" {
-			if runID, err = m.newPromptRunID(); err != nil {
-				return store.SessionInputQueueInsert{}, err
-			}
-		}
-		metaJSON, err := json.Marshal(snap.synthetic)
-		if err != nil {
-			return store.SessionInputQueueInsert{}, err
-		}
-		insert.OwnerKind = store.SessionInputOwnerSynthetic
-		insert.TurnID = turnID
-		insert.SyntheticPrompt = &store.SessionInputSyntheticPrompt{
-			Delivery: string(snap.delivery),
-			RunID:    runID,
-			Metadata: metaJSON,
 		}
 	}
 	return insert, nil
+}
+
+func (m *Manager) attachSyntheticReplayPrompt(
+	insert *store.SessionInputQueueInsert,
+	snap *quotaTurnInputSnapshot,
+) error {
+	if snap.synthetic == nil {
+		return nil
+	}
+	turnID, err := m.newPromptTurnID()
+	if err != nil {
+		return err
+	}
+	runID := strings.TrimSpace(snap.synthetic.TaskRunID)
+	if runID == "" {
+		if runID, err = m.newPromptRunID(); err != nil {
+			return err
+		}
+	}
+	metaJSON, err := json.Marshal(snap.synthetic)
+	if err != nil {
+		return err
+	}
+	insert.OwnerKind = store.SessionInputOwnerSynthetic
+	insert.TurnID = turnID
+	insert.SyntheticPrompt = &store.SessionInputSyntheticPrompt{
+		Delivery: string(snap.delivery),
+		RunID:    runID,
+		Metadata: metaJSON,
+	}
+	return nil
 }
 
 // buildQuotaContinuePrompt constructs the continue prompt at dispatch time with up to 5 recent tool calls.
@@ -297,13 +334,13 @@ func (m *Manager) recentToolCallsForQuotaContinue(
 	}
 	resultsByID := make(map[string]string)
 	ordered := make([]quotaContinueToolCall, 0, len(events))
-	for i := len(events) - 1; i >= 0; i-- {
-		ev, decErr := transcript.UnmarshalAgentEvent(events[i].Content)
+	for _, row := range slices.Backward(events) {
+		ev, decErr := transcript.UnmarshalAgentEvent(row.Content)
 		if decErr != nil {
 			continue
 		}
 		callID := strings.TrimSpace(ev.ToolCallID)
-		switch events[i].Type {
+		switch row.Type {
 		case acp.EventTypeToolResult:
 			if callID != "" {
 				resText := firstTrimmedNonEmpty(ev.Error, ev.Text, string(ev.Raw))
@@ -364,9 +401,9 @@ func (m *Manager) emitQuotaWaitStartedMarker(
 	until *time.Time,
 ) {
 	evidence := map[string]any{
-		"provider": key.provider,
-		"mode":     mode,
-		"status":   "started",
+		runtimeChangedEvidenceProviderKey: key.provider,
+		quotaEvidenceModeKey:              mode,
+		quotaEvidenceStatusKey:            "started",
 	}
 	if until != nil && !until.IsZero() {
 		evidence["until"] = until.UTC().Format(time.RFC3339)
@@ -382,7 +419,8 @@ func (m *Manager) logQuotaWaitStarted(
 	ctx context.Context, target *Session, key quotaGateKey, mode string, attempt int, until *time.Time, entryID string,
 ) {
 	attrs := []any{
-		"provider", key.provider, "model", key.model, "mode", mode, "attempt", attempt, "entry_id", entryID,
+		runtimeChangedEvidenceProviderKey, key.provider, "model", key.model,
+		quotaEvidenceModeKey, mode, quotaEvidenceAttemptKey, attempt, "entry_id", entryID,
 	}
 	if until != nil && !until.IsZero() {
 		attrs = append(attrs, "until", until.UTC().Format(time.RFC3339))
@@ -394,7 +432,8 @@ func (m *Manager) logQuotaWaitResumed(
 	ctx context.Context, target *Session, key quotaGateKey, mode string, attempt int, waited time.Duration,
 ) {
 	m.sessionLogger(target).InfoContext(ctx, "session.quota_wait.resumed",
-		"provider", key.provider, "model", key.model, "mode", mode, "attempt", attempt,
+		runtimeChangedEvidenceProviderKey, key.provider, "model", key.model,
+		quotaEvidenceModeKey, mode, quotaEvidenceAttemptKey, attempt,
 		"waited_ms", waited.Milliseconds(),
 	)
 }
@@ -403,7 +442,8 @@ func (m *Manager) logQuotaWaitEnded(
 	ctx context.Context, target *Session, key quotaGateKey, mode string, attempt int, reason string,
 ) {
 	m.sessionLogger(target).InfoContext(ctx, "session.quota_wait.ended",
-		"provider", key.provider, "model", key.model, "mode", mode, "attempt", attempt, "reason", reason,
+		runtimeChangedEvidenceProviderKey, key.provider, "model", key.model,
+		quotaEvidenceModeKey, mode, quotaEvidenceAttemptKey, attempt, "reason", reason,
 	)
 }
 

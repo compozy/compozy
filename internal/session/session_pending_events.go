@@ -83,7 +83,8 @@ func (m *Manager) commitApplyAttentionAgentEvent(
 		if resolvedBy == "timeout" {
 			status = store.PendingInteractionStatusTimedOut
 		}
-		if resolvedBy == "provider" && target.Info().State != StateStopping && target.Info().State != StateStopped {
+		if resolvedBy == runtimeChangedEvidenceProviderKey &&
+			target.Info().State != StateStopping && target.Info().State != StateStopped {
 			status = store.PendingInteractionStatusTimedOut
 			resolution = "expired-by-provider"
 		}

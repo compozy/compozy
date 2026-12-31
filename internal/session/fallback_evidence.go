@@ -126,7 +126,7 @@ func (m *Manager) recordRefusedAttemptMarker(
 	evidence := map[string]any{
 		transcriptMarkerEvidenceSourceKey: "fallback_chain",
 		"phase":                           seq.phase,
-		"attempt":                         attempt,
+		quotaEvidenceAttemptKey:           attempt,
 		runtimeChangedEvidenceProviderKey: strings.TrimSpace(route.Provider),
 		sessionModelConfigKey:             strings.TrimSpace(route.Model),
 	}

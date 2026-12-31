@@ -459,7 +459,7 @@ func queueEntryEvidence(entryID string, generation int64, status string, mode st
 		promptEvidenceQueueEntryIDKey:    entryID,
 		promptEvidenceQueueGenerationKey: generation,
 		"queue_status":                   status,
-		"mode":                           mode,
+		quotaEvidenceModeKey:             mode,
 	}
 	if position > 0 {
 		evidence["queue_position"] = position
