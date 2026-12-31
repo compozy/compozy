@@ -46,8 +46,11 @@ func TestPreStarterProviderProxyReadiness(t *testing.T) {
 				return ProviderAuthCommandResult{}, nil
 			},
 		})
-		if report.Item == nil || report.Item.Code != diagcontract.CodeProviderCLIMissing {
-			t.Fatalf("report.Item = %+v, want %s", report.Item, diagcontract.CodeProviderCLIMissing)
+		if report.Item == nil {
+			t.Fatalf("report.Item = nil, want %s", diagcontract.CodeProviderCLIMissing)
+		}
+		if report.Item.Code != diagcontract.CodeProviderCLIMissing {
+			t.Fatalf("report.Item.Code = %q, want %q", report.Item.Code, diagcontract.CodeProviderCLIMissing)
 		}
 		if authCalls != 0 {
 			t.Fatalf("local auth probe ran %d times, want 0", authCalls)
@@ -68,8 +71,11 @@ func TestPreStarterProviderProxyReadiness(t *testing.T) {
 				return ProviderAuthCommandResult{ExitCode: 1, Stderr: "not logged in"}, nil
 			},
 		})
-		if report.Item != nil || report.Cause != nil {
-			t.Fatalf("PreStart(routed ready) = %+v, want empty ready report", report)
+		if report.Item != nil {
+			t.Fatalf("PreStart(routed ready).Item.Code = %q, want nil item", report.Item.Code)
+		}
+		if report.Cause != nil {
+			t.Fatalf("PreStart(routed ready).Cause = %v, want nil", report.Cause)
 		}
 		if authCalls != 0 {
 			t.Fatalf("local auth probe ran %d times, want 0", authCalls)
@@ -153,21 +159,39 @@ func TestPreStarterProviderProxyReadiness(t *testing.T) {
 			provider.AuthMode = mode
 			if mode == compozyconfig.ProviderAuthModeBoundSecret {
 				provider.CredentialSlots = []compozyconfig.ProviderCredentialSlot{{
-					Env:      "OPENAI_API_KEY",
-					Ref:      "env:OPENAI_API_KEY",
-					Required: true,
+					Name:      "api_key",
+					TargetEnv: "TEST_API_KEY",
+					SecretRef: "env:TEST_API_KEY",
+					Required:  true,
 				}}
 			}
+			matchedLookups := 0
 			report := starter.PreStart(testutil.Context(t), provider, &ProbeEnv{
 				ProviderName: "codex",
 				LookPath:     func(string) (string, error) { return "/usr/local/bin/codex-acp", nil },
-				Env:          []string{"OPENAI_API_KEY=sk-bound-secret"},
+				LookupEnv: func(key string) (string, bool) {
+					if key == "TEST_API_KEY" {
+						matchedLookups++
+						return "test-bound-key-value", true
+					}
+					return "", false
+				},
 			})
-			if report.Item != nil || report.Cause != nil {
-				t.Fatalf("mode %s: PreStart() = %+v, want ready without proxy check", mode, report)
+			if report.Item != nil {
+				t.Fatalf("mode %s: PreStart().Item.Code = %q, want nil item", mode, report.Item.Code)
+			}
+			if report.Cause != nil {
+				t.Fatalf("mode %s: PreStart().Cause = %v, want nil", mode, report.Cause)
 			}
 			if checker.calls != 0 {
 				t.Fatalf("mode %s: CheckProviderProxy calls = %d, want 0", mode, checker.calls)
+			}
+			wantLookups := 0
+			if mode == compozyconfig.ProviderAuthModeBoundSecret {
+				wantLookups = 1
+			}
+			if matchedLookups != wantLookups {
+				t.Fatalf("mode %s: TEST_API_KEY lookups = %d, want %d", mode, matchedLookups, wantLookups)
 			}
 		}
 	})
