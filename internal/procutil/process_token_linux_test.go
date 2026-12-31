@@ -119,6 +119,35 @@ func TestLinuxProcessTree(t *testing.T) {
 		})
 	}
 
+	for _, tc := range []struct {
+		name, worker string
+		zombie       bool
+	}{
+		{name: "Should attribute a process whose leader exited before another thread", worker: "S"},
+		{name: "Should keep a process with no live thread as a zombie", worker: "Z", zombie: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			stat := func(state string) *fstest.MapFile {
+				live := string(linuxGroupStat(101, 100).Data)
+				return &fstest.MapFile{Data: []byte(strings.Replace(live, ") S ", ") "+state+" ", 1))}
+			}
+			proc := fstest.MapFS{
+				"101/stat":             stat("Z"),
+				"101/task/101/stat":    stat("Z"),
+				"101/task/102/stat":    stat(tc.worker),
+				"101/task/102/environ": {Data: []byte("COMPOZY_SESSION_ID=sess-threads\x00")},
+			}
+			rows, complete, err := readLinuxProcessesForExit(t.Context(), proc, linuxClock{boot: 100, ticks: 100})
+			if err != nil || !complete || len(rows) != 1 {
+				t.Fatalf("exit scan = %+v, complete = %v, error = %v; want one row", rows, complete, err)
+			}
+			if rows[0].Zombie != tc.zombie || (rows[0].SessionID == "sess-threads") == tc.zombie {
+				t.Fatalf("process = %+v, want zombie = %v", rows[0], tc.zombie)
+			}
+		})
+	}
+
 	t.Run("Should distinguish kernel threads by flags even with identical command names", func(t *testing.T) {
 		t.Parallel()
 		for _, tc := range []struct {

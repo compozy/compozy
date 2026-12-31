@@ -67,6 +67,9 @@ func readLinuxProcessesForExit(ctx context.Context, proc fs.FS, clock linuxClock
 			return rows, false, nil
 		}
 		if p.Zombie {
+			if err := reviveLinuxThreadGroup(proc, entry.Name(), p, clock); err != nil {
+				return rows, false, nil
+			}
 			continue
 		}
 		current, err := readLinuxProcessStatByName(proc, entry.Name(), pid, clock)
@@ -75,6 +78,39 @@ func readLinuxProcessesForExit(ctx context.Context, proc fs.FS, clock linuxClock
 		}
 	}
 	return rows, complete, nil
+}
+
+// reviveLinuxThreadGroup clears Zombie when only the group leader exited. A live thread keeps the process
+// running and still exposes the markers that the leader lost.
+func reviveLinuxThreadGroup(proc fs.FS, name string, p *ScannedProcess, clock linuxClock) error {
+	threads, err := fs.ReadDir(proc, name+"/task")
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ESRCH) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read threads of PID %d: %w", p.PID, err)
+	}
+	for _, thread := range threads {
+		if thread.Name() == name {
+			continue
+		}
+		path := name + "/task/" + thread.Name()
+		current, err := readLinuxProcessStatByName(proc, path, p.PID, clock)
+		if err != nil {
+			return err
+		}
+		if current.Zombie {
+			continue
+		}
+		env, err := fs.ReadFile(proc, path+"/environ")
+		if err != nil && !errors.Is(err, fs.ErrPermission) {
+			return fmt.Errorf("read environment of PID %d: %w", p.PID, err)
+		}
+		p.Zombie = false
+		processMarkers(p, env)
+		return nil
+	}
+	return nil
 }
 
 func scanProcessGroup(ctx context.Context, pgid int) ([]ScannedProcess, bool, error) {
