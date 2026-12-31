@@ -94,9 +94,6 @@ func (m *Manager) deleteSession(ctx context.Context, id string, opts sessionDele
 	// Stop settlement and its subagent/Goal callbacks can acquire lifecycleMu.
 	// Keep them outside the global staging lock. The conversation operation
 	// prevents resume, another deletion, or workspace removal from racing us.
-	if err := m.cancelQuotaWaitsForLifecycle(ctx, target, "session_deleted"); err != nil {
-		return err
-	}
 	info, accepted, err := m.prepareSessionDelete(ctx, target)
 	defer func() { err = deleteStopError(accepted, err) }()
 	if err != nil {
@@ -331,6 +328,9 @@ func deleteTreeLockKeys(ids []string, predecessors map[string]string) []string {
 // prepareSessionDelete settles execution and owned Goals without holding lifecycleMu.
 func (m *Manager) prepareSessionDelete(ctx context.Context, target string) (*Info, bool, error) {
 	var accepted bool
+	if err := m.cancelQuotaWaitsForLifecycle(ctx, target, "session_deleted"); err != nil {
+		return nil, accepted, err
+	}
 	// Restore durable stop settlement before deciding whether deletion can proceed.
 	if _, active := m.Get(target); !active {
 		if _, err := m.reconcileInactiveSession(ctx, target); err != nil {

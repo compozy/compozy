@@ -1,7 +1,6 @@
 package session
 
 import (
-	"cmp"
 	"context"
 	"strings"
 	"time"
@@ -106,7 +105,7 @@ func (m *Manager) prepareQuotaRefusalPlan(
 	}
 	plan := &quotaRefusalPlan{
 		routed:   true,
-		excluded: m.quotaWaitExcludedOwner(ctx, turnState),
+		excluded: quotaWaitExcludedOwner(turnState),
 		key:      key,
 		pool:     pool,
 		now:      m.now().UTC(),
@@ -190,48 +189,19 @@ func (m *Manager) quotaPoolForTurn(turnState *promptTurnDispatchState) (Provider
 	return m.quotaPoolForActiveTurn(turnState.session, turnState.turnID)
 }
 
-func (m *Manager) quotaWaitExcludedOwner(ctx context.Context, turnState *promptTurnDispatchState) bool {
+func quotaWaitExcludedOwner(turnState *promptTurnDispatchState) bool {
 	if turnState == nil || turnState.session == nil {
 		return true
 	}
 	if turnState.session.isInternalRole() || turnState.loopRunID != "" || turnState.managed != nil {
 		return true
 	}
-	return m.quotaInputExcludedOwner(ctx, turnState.quotaInput)
+	return quotaInputExcludedOwner(turnState.quotaInput)
 }
 
-func (m *Manager) quotaQueueEntryExcludedOwner(ctx context.Context, entry *store.SessionInputQueueEntry) bool {
-	if entry == nil {
-		return false
-	}
-	return m.quotaInputExcludedOwner(ctx, &quotaTurnInputSnapshot{
-		synthetic:     entry.SyntheticPrompt,
-		syntheticKind: queuedSyntheticKind(entry.SyntheticPrompt),
-		taskRunID:     entry.TaskRunID,
-	})
-}
-
-func (m *Manager) quotaInputExcludedOwner(ctx context.Context, input *quotaTurnInputSnapshot) bool {
-	if input == nil {
-		return false
-	}
-	if input.syntheticKind == acp.PromptSyntheticKindAutomationAct {
-		return true
-	}
-	if input.synthetic == nil {
-		return false
-	}
-	runID := cmp.Or(strings.TrimSpace(input.taskRunID), strings.TrimSpace(input.synthetic.TaskRunID))
-	if runID == "" {
-		return false
-	}
-	if repo, ok := m.inputQueueStore.(interface {
-		GetActQueueOwner(context.Context, string) (string, string, string, bool, error)
-	}); ok {
-		_, _, _, found, err := repo.GetActQueueOwner(ctx, runID)
-		return err == nil && found
-	}
-	return false
+// quotaInputExcludedOwner reports input of an automation act. The act run owns its own retry.
+func quotaInputExcludedOwner(input *quotaTurnInputSnapshot) bool {
+	return input != nil && input.syntheticKind == acp.PromptSyntheticKindAutomationAct
 }
 
 // settleProviderQuotaTurn applies the pre-decided quota refusal plan and returns true when the turn

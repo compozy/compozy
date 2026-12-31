@@ -257,19 +257,8 @@ func (s *subagentService) stopParentDelegate(ctx context.Context, row *store.Ses
 	}
 	settled := store.IsSubagentStatusTerminal(row.Status) && row.Status != store.SubagentStatusCanceled
 	if child.Info == nil || child.Info.State == StateStopped {
-		if child.Info != nil {
-			ownedByParent := !settled ||
-				(child.Info.Lineage != nil &&
-					child.Info.Lineage.AutoStopOnParent &&
-					child.Info.Lineage.ParentSessionID == row.ParentSessionID)
-			if ownedByParent {
-				if runtime, ok := s.runtime.(managerSubagentRuntime); ok &&
-					!runtime.m.preservesQuotaWaitsForStop(ctx, CauseUserRequested, "") {
-					if err := runtime.m.CancelStoppedSessionQuotaWaits(ctx, id); err != nil {
-						return err
-					}
-				}
-			}
+		if err := s.cancelStoppedDelegateQuotaWaits(ctx, row, child.Info, settled); err != nil {
+			return err
 		}
 		if settled {
 			return s.OnParentStopped(ctx, id)
@@ -293,6 +282,25 @@ func (s *subagentService) stopParentDelegate(ctx context.Context, row *store.Ses
 		}
 	}
 	return s.stopChildSession(ctx, id)
+}
+
+// cancelStoppedDelegateQuotaWaits ends the waits of a stopped child that its parent still owns.
+func (s *subagentService) cancelStoppedDelegateQuotaWaits(
+	ctx context.Context, row *store.SessionSubagent, info *Info, settled bool,
+) error {
+	if info == nil {
+		return nil
+	}
+	autoStops := info.Lineage != nil && info.Lineage.AutoStopOnParent &&
+		info.Lineage.ParentSessionID == row.ParentSessionID
+	if settled && !autoStops {
+		return nil
+	}
+	runtime, ok := s.runtime.(managerSubagentRuntime)
+	if !ok || runtime.m.preservesQuotaWaitsForStop(ctx, CauseUserRequested, "") {
+		return nil
+	}
+	return runtime.m.CancelStoppedSessionQuotaWaits(ctx, *row.ChildSessionID)
 }
 
 func (s *subagentService) sideOwnsDelegate(
