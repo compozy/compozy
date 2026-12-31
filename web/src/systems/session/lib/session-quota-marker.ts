@@ -58,20 +58,20 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-const NO_TURNS: readonly string[] = [];
+const NO_TURNS: ReadonlySet<string> = new Set();
 // A stream delta replaces only the message that grows, so each other content hits the cache.
-const turnsByContent = new WeakMap<readonly unknown[], readonly string[]>();
+const turnsByContent = new WeakMap<readonly unknown[], ReadonlySet<string>>();
 
-function notSentTurns(content: readonly unknown[]): readonly string[] {
+function notSentTurns(content: readonly unknown[]): ReadonlySet<string> {
   const cached = turnsByContent.get(content);
   if (cached) return cached;
-  let turns: string[] | undefined;
+  let turns: Set<string> | undefined;
   for (const part of content) {
     if (!isRecord(part) || !isRecord(part.data) || !isRecord(part.data.marker)) continue;
     const marker = part.data.marker as unknown as TranscriptMarkerPayload;
     if (marker.kind !== NOT_SENT_MARKER) continue;
     const turn = evidenceText(marker, "user_turn_id");
-    if (turn !== null) (turns ??= []).push(turn);
+    if (turn !== null) (turns ??= new Set()).add(turn);
   }
   const found = turns ?? NO_TURNS;
   turnsByContent.set(content, found);
@@ -86,6 +86,6 @@ export function isTurnNotSent(
   if (!turnId) return false;
   return messages.some(
     ({ role, content }) =>
-      role === "assistant" && Array.isArray(content) && notSentTurns(content).includes(turnId)
+      role === "assistant" && Array.isArray(content) && notSentTurns(content).has(turnId)
   );
 }

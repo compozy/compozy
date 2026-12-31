@@ -36,9 +36,7 @@ import {
 } from "../../lib/session-board-card";
 import type { SessionBoardPayload } from "../../lib/session-board-contract";
 import { getSessionDisplayTitle, getUntitledSessionTitle } from "../../lib/session-display-title";
-import { useQuotaWaitClock } from "../../hooks/use-quota-wait-clock";
-import { useSessionLaterDetails } from "../../hooks/use-session-later-details";
-import { sessionWaitsForQuota } from "../../lib/session-quota-wait";
+import { useSessionRowFacts } from "../../hooks/use-session-row-facts";
 import {
   type SessionLaterDetails as LaterDetails,
   sessionLaterSpoken,
@@ -244,8 +242,7 @@ export function SessionBoardCardView(props: SessionBoardCardViewProps) {
     workspace: session.workspace_id,
     profile: session.profile_name,
   });
-  const details = useSessionLaterDetails(session);
-  const now = useQuotaWaitClock(sessionWaitsForQuota(session));
+  const { details, now } = useSessionRowFacts(session);
   if (isAlwaysOnSession(session)) {
     return (
       <SessionBoardAlwaysOnCardView
