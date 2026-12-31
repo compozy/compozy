@@ -71,6 +71,7 @@ func nativeResultViewFixturesSession(t *testing.T) []nativeResultViewFixture {
 		Total:      2,
 		Failed:     1,
 		Attention:  1,
+		Unseen:     1,
 		MostUrgent: "failed",
 	}
 	payload.Later = &contract.SessionLaterPayload{ParkedAt: now, PendingMessages: 1}

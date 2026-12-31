@@ -1,15 +1,23 @@
 import { AppState } from "react-native";
 
 import { isSuspended } from "@/data/api-error";
-import type { CachedSessionList, SessionsApi, StreamHandle } from "@/data/sessions";
+import type {
+  CachedSessionList,
+  SessionRef,
+  SessionsApi,
+  SessionSummary,
+  StreamHandle,
+} from "@/data/sessions";
 import type { ComputerConnection, ComputerSnapshot } from "@/data/types";
 import { pacedRuns } from "@/lib/paced-runs";
 
 import { deriveComputerStatus } from "../../computers/computer-status";
 import type { ComputersListState } from "../../computers/computers-list";
 import { shareEqual } from "../share-equal";
+import type { SessionChange } from "./session-changes-store";
 import {
   computerEntry,
+  confirmChange,
   noteChange,
   shareListState,
   toCachedList,
@@ -23,6 +31,7 @@ import {
 } from "./session-list-model";
 import { SessionListReader } from "./session-list-reader";
 import type { ThreadOrder } from "./session-order";
+import { listParentId } from "./session-threads";
 import { DEFAULT_VIEW } from "./session-view";
 
 /** US-012.AC-2: a change shows within 5 seconds, also while the change stream is down. */
@@ -131,6 +140,34 @@ export class SessionsListStore {
   refreshComputer = async (computerId: string): Promise<void> => {
     const entry = this.entries.get(computerId);
     if (entry) await this.reader.reload(entry);
+  };
+
+  /**
+   * Writes a change that the computer confirmed into its rows. Only a read that starts after it can
+   * replace it. The sessions belong to one computer.
+   */
+  keep = (refs: readonly [SessionRef, ...SessionRef[]], change: SessionChange): void => {
+    const entry = this.entries.get(refs[0].computerId);
+    if (!entry) return;
+    confirmChange(entry, { sessionIds: new Set(refs.map(ref => ref.sessionId)), change });
+    this.publish();
+    this.saveCache();
+  };
+
+  /** The loaded sessions below a session, at every level. */
+  descendantsOf = ({ computerId, sessionId }: SessionRef): SessionSummary[] => {
+    const rows = this.entries.get(computerId)?.sessions ?? [];
+    const family = new Set([sessionId]);
+    const found: SessionSummary[] = [];
+    // A parent added in this loop also brings its own children.
+    for (const id of family) {
+      for (const row of rows) {
+        if (listParentId(row) !== id || family.has(row.id)) continue;
+        family.add(row.id);
+        found.push(row);
+      }
+    }
+    return found;
   };
 
   /** Shows one more page of each computer that has one, or only of the filtered computer. */

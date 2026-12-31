@@ -173,5 +173,5 @@
     "swarm_overview_tab_members": "Team",
     "swarm_overview_credentials_one": "{count} credential request",
     "swarm_overview_credentials_other": "{count} credential requests",
-    "swarm_overview_mark_seen": "Mark all as seen"
+    "swarm_overview_mark_seen": "Mark all seen"
 }

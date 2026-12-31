@@ -303,6 +303,7 @@ const sessionCompactRecordSchema = `{
     "total": {"type":"integer"},
     "failed": {"type":"integer"},
     "attention": {"type":"integer"},
+    "unseen": {"type":"integer"},
     "most_urgent": {"type":"string"}
    },
    "additionalProperties": false,

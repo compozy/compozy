@@ -235,6 +235,7 @@ func (g *SessionRepo) subagentSummaries(
 			Resumed:   int(resumed),
 			Failed:    int(failed),
 			Attention: int(attention),
+			Unseen:    int(row.Unseen.Float64),
 		}
 		switch {
 		case attention > 0:

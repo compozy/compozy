@@ -9,7 +9,7 @@ import {
   setAgentInstanceSkillAutoApprove,
   type AgentInstanceRef,
 } from "../adapters/agent-instance-api";
-import { applyAgentInstanceUpdate } from "./use-agent-instances";
+import { applyAgentInstanceUpdate, invalidateAgentInstances } from "./use-agent-instances";
 
 const skillAutoApproveMutationKey = ["agent-instance-skill-auto-approve"] as const;
 type SkillAutoApproveUpdate = { instance: AgentInstanceRef; enabled: boolean };
@@ -23,7 +23,11 @@ export function useSetAgentInstanceSkillAutoApprove() {
     mutationKey: skillAutoApproveMutationKey,
     mutationFn: ({ instance, enabled }: SkillAutoApproveUpdate) =>
       setAgentInstanceSkillAutoApprove(instance, enabled),
-    onSuccess: instance => applyAgentInstanceUpdate(queryClient, instance),
+    onSuccess: instance => {
+      applyAgentInstanceUpdate(queryClient, instance);
+      // This also cancels a read that started before the change.
+      void invalidateAgentInstances(queryClient);
+    },
     onError: error =>
       notifyUser({
         message: isAgentInstanceRouteMissing(error)

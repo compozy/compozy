@@ -132,9 +132,9 @@ grouped (Group by project under All projects).
 ## Batch menu parity and concurrency (#1464)
 
 Select dismissible Needs you sessions and provenance children alongside ordinary sessions. Both
-the selection toolbar and selected-row context menu offer Mark as seen, Move ▸ Make top-level and
+the selection toolbar and selected-row context menu offer Mark seen, Move ▸ Make top-level and
 Copy ▸ Copy titles with the row menu's eligibility. Copy titles preserves selection order. Rename, Fork and
-Continue with another agent remain single-session actions. Mark as seen clears alerts and leaves requests open.
+Continue with another agent remain single-session actions. Mark seen clears alerts and leaves requests open.
 Make top-level detaches only eligible nested user sessions. Ineligible rows are counted
 with a reason, and failed requests name each target without hiding successes.
 
@@ -156,7 +156,7 @@ Added 2026-11-11. Hold several genuine requests in flight (for example, with bro
 latency emulation on an isolated lab) while walking these checks.
 
 1. Select at least four eligible independent sessions and run Make top-level, Back from Later,
-   Stop, Archive, Unarchive or Mark as seen. Press Done to clear the selection while requests are
+   Stop, Archive, Unarchive or Mark seen. Press Done to clear the selection while requests are
    in flight: every row whose request is running shows a spinner on its row-actions control,
    queued and finished rows do not, and every row's controls stay disabled until the last request
    settles. Failures keep their per-target receipt.
@@ -167,7 +167,7 @@ latency emulation on an isolated lab) while walking these checks.
    top-level on a selection: the batch is declined and sends no request. Invoking it again after
    the single move settles detaches every target. While a batch Make top-level runs, a row drop,
    a single Make top-level or a nest toast's Undo is declined; other batch families (Stop,
-   Archive, Mark as seen) leave single lineage moves available.
+   Archive, Mark seen) leave single lineage moves available.
 
 The lifecycle hook suite (`use-session-actions.test.tsx`) owns same-turn admission in every
 family order, running-target progress transitions and the singular/batch lineage boundary; the
@@ -273,11 +273,11 @@ for it. Automated owner: `use-session-actions.test.tsx`. Live walk pending.
 
 1. Prepare 101 alerts in one project. Include a failed session, a pending approval and a pending question.
 2. Keep one alert in another project. Leave the last page of the first project unloaded.
-3. Select **Mark all as seen** in **Needs you**. Compare the marked and pending counts with the requests.
+3. Select **Mark all seen** in **Needs you**. Compare the marked and pending counts with the requests.
 4. Confirm that the last page clears. The other project keeps its alert.
 5. Repeat with a search, a label filter and all profiles. Only matching sessions lose their alerts.
 6. Mark an always-on session as seen from its row. Repeat from its board card with a new alert.
-7. Repeat **Mark session and children as seen** from the parent menu and the session header.
+7. Repeat **Mark all seen** from the parent menu and the session header.
 8. Check the list, board, Home, bell, dock and another window. Keep each request available inside its session.
 9. Answer one of two acknowledged requests. Confirm the other stays quiet until a new request arrives.
 10. Mark a bell notification as read. Confirm the session still needs attention.

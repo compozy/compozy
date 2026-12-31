@@ -450,7 +450,9 @@ func (h *BaseHandlers) respondWorktreeCleanup(c *gin.Context, workspaceID, id st
 		c.Status(http.StatusNoContent)
 		return
 	}
-	branch, err := CleanupBranchOutcome(c.Request.Context(), h.Worktrees, workspaceID, id, force)
+	ctx, cancel := sessionChangeContext(c)
+	defer cancel()
+	branch, err := CleanupBranchOutcome(ctx, h.Worktrees, workspaceID, id, force)
 	if err != nil {
 		h.respondError(c, StatusForWorktreeError(err), err)
 		return

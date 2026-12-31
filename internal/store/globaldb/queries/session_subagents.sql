@@ -115,7 +115,9 @@ SELECT r.parent_session_id, count(*) AS total,
  sum(CASE WHEN r.status = 'failed' AND child_activity <> 'working' THEN 1 ELSE 0 END) AS failed,
  sum(CASE WHEN r.status = 'failed' AND child_activity <> 'working' AND r.failure_seen_at IS NULL THEN 1 ELSE 0 END) AS unseen_failed,
  sum(CASE WHEN r.status IN ('completed','failed','canceled','interrupted') AND child_activity = 'working' THEN 1 ELSE 0 END) AS resumed,
- sum(CASE WHEN r.status = 'waiting' AND (child.id IS NULL OR child.blocker_ack_revision < child.blocker_revision OR child.ended_early_turn_id <> '') THEN 1 ELSE 0 END) AS attention
+ sum(CASE WHEN r.status = 'waiting' AND (child.id IS NULL OR child.blocker_ack_revision < child.blocker_revision OR child.ended_early_turn_id <> '') THEN 1 ELSE 0 END) AS attention,
+ sum(CASE WHEN child.id IS NOT NULL AND ((r.status = 'failed' AND child_activity <> 'working' AND r.failure_seen_at IS NULL)
+  OR (r.status = 'waiting' AND (child.blocker_ack_revision < child.blocker_revision OR child.ended_early_turn_id <> ''))) THEN 1 ELSE 0 END) AS unseen
 FROM session_subagents r
 LEFT JOIN sessions parent ON parent.id = r.parent_session_id AND parent.workspace_id = r.workspace_id
 LEFT JOIN sessions child ON child.id = r.child_session_id AND child.workspace_id = r.workspace_id AND r.origin = 'delegated'

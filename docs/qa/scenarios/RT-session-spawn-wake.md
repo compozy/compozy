@@ -271,7 +271,7 @@ open work or linked PR. Confirm `done` for the unseen result, no `ended_early` a
 monitor wake reporting the settled child. Repeat with `notify_creator: true` and confirm there is
 still only one wake. Start another turn after the watch fires and let it end without delivery.
 The earlier monitor outcome cannot cover this turn. Confirm `needs-attention`, one early-stop
-wake and the reason on the web row and in the header's **Mark as seen** tooltip. A monitor
+wake and the reason on the web row and in the header's **Mark seen** tooltip. A monitor
 configured only for `needs-attention` still receives the early-stop alarm. Repeat with a question,
 permission request or failure and confirm genuine attention remains visible. With a queued
 follow-up, a completion monitor waits for the queue to drain and the opt-in wake still reports
@@ -418,7 +418,7 @@ The automated cases use `TestManagerSpawnResolvesPermissionSelection`, `TestCrea
    Repeat with a reply watch, then with a session monitor. Verify only that mechanism wakes the parent.
 8. Repeat step 6 while an operator views the child. Verify the child reads `idle` and the parent still
    receives the failure.
-9. Prompt the failed child again. Verify `turn_failed` disappears. Repeat with **Mark as seen**.
+9. Prompt the failed child again. Verify `turn_failed` disappears. Repeat with **Mark seen**.
 10. Cancel a child turn, then restart the daemon during another child turn. Verify that neither turn
     sends a completed wake.
 11. Read the daemon log. Verify that a child with `notify_creator: false` writes no

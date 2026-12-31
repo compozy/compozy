@@ -1443,7 +1443,7 @@ describe("check-in picks and tool calls", () => {
     ).toBeTruthy();
 
     reads.projected.mockResolvedValue([projected({ picks: [pick(1, "operator")] })]);
-    invalidateAgentInstanceReads(client, "ainst-1");
+    void invalidateAgentInstanceReads(client, "ainst-1");
 
     expect(await screen.findByText(/You picked/)).toHaveTextContent(
       "You picked Close the stale design issue"

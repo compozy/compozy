@@ -508,6 +508,91 @@ describe("SessionsListStore", () => {
     stop();
   });
 
+  /** A store with its rows, and the first of them. */
+  async function loaded() {
+    const context = setup();
+    const { store } = context;
+    store.setComputers(ready(online));
+    await advance(0);
+    const { id, workspace_id } = sessionsOf(store)[0]!;
+    const refs = [
+      { computerId: online.computer.id, workspaceId: workspace_id, sessionId: id },
+    ] as const;
+    const listed = () => sessionsOf(store).some(row => row.id === id);
+    return { ...context, refs, listed };
+  }
+
+  it("Should keep a confirmed change when the computer does not answer the next read", async () => {
+    const { store, stop, computer, refs, listed } = await loaded();
+    computer.reachable = false;
+    store.keep(refs, { kind: "deleted" });
+    await store.refreshComputer(online.computer.id);
+    expect(listed()).toBe(false);
+
+    // The rows of the computer replace the kept change as soon as it answers.
+    computer.reachable = true;
+    await store.refreshComputer(online.computer.id);
+    expect(listed()).toBe(true);
+    stop();
+  });
+
+  it("Should bring an archived session back after its undo, also without a read", async () => {
+    const { store, stop, computer, refs, listed } = await loaded();
+    computer.reachable = false;
+    store.keep(refs, { kind: "archived", at: FIXTURE_NOW.toISOString() });
+    expect(listed()).toBe(false);
+    store.keep(refs, { kind: "unarchived" });
+    expect(listed()).toBe(true);
+    stop();
+  });
+
+  it("Should let only a read that started after a confirmed change replace it", async () => {
+    const { store, stop, computer, list, refs, listed } = await loaded();
+    const answers: (() => void)[] = [];
+    list.mockImplementation(async () => {
+      await new Promise<void>(resolve => answers.push(resolve));
+      return { sessions: computer.rows, nextCursor: null };
+    });
+    const answerAll = () => answers.splice(0).forEach(resolve => resolve());
+    const before = store.refresh();
+    await advance(0);
+    store.keep(refs, { kind: "deleted" });
+    answerAll();
+    await before;
+    expect(listed()).toBe(false);
+
+    const after = store.refresh();
+    await advance(0);
+    answerAll();
+    await after;
+    expect(listed()).toBe(true);
+    stop();
+  });
+
+  it("Should keep a returned session when an older answer does not have it", async () => {
+    const { store, stop, computer, list, refs, listed } = await loaded();
+    store.keep(refs, { kind: "archived", at: FIXTURE_NOW.toISOString() });
+    computer.rows = computer.rows.filter(row => row.id !== refs[0].sessionId);
+    const answers: (() => void)[] = [];
+    list.mockImplementation(async () => {
+      await new Promise<void>(resolve => answers.push(resolve));
+      return { sessions: computer.rows, nextCursor: null };
+    });
+    /** One read that answers after these changes. */
+    const readAfter = async (...changes: Parameters<typeof store.keep>[1][]) => {
+      const read = store.refresh();
+      await advance(0);
+      for (const change of changes) store.keep(refs, change);
+      answers.splice(0).forEach(resolve => resolve());
+      await read;
+    };
+    await readAfter({ kind: "unarchived" });
+    expect(listed()).toBe(true);
+    await readAfter({ kind: "unarchived" }, { kind: "deleted" });
+    expect(listed()).toBe(false);
+    stop();
+  });
+
   it("Should show a pinned session that is older than the loaded pages", async () => {
     const { store, stop, list } = setup();
     const [first, second] = fixtureStudioSessions;

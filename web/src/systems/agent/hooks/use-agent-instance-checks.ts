@@ -32,7 +32,7 @@ import type {
   AgentInstanceOccurrence,
   AgentInstanceSourceOutcome,
 } from "../types";
-import { applyAgentInstanceUpdate } from "./use-agent-instances";
+import { applyAgentInstanceUpdate, invalidateAgentInstances } from "./use-agent-instances";
 
 const NO_INSTANCE: AgentInstanceRef = { id: "", profile_name: "" };
 
@@ -70,7 +70,11 @@ export function useSetAgentInstanceChecks() {
   return useMutation({
     mutationFn: ({ instance, enabled }: { instance: AgentInstanceRef; enabled: boolean }) =>
       setAgentInstanceChecks(instance, enabled),
-    onSuccess: instance => applyAgentInstanceUpdate(queryClient, instance),
+    onSuccess: instance => {
+      applyAgentInstanceUpdate(queryClient, instance);
+      // This also cancels a read that started before the change.
+      void invalidateAgentInstances(queryClient);
+    },
     onError: error =>
       notifyUser({
         message: isAgentInstanceRouteMissing(error)
@@ -91,7 +95,11 @@ export function useSetAgentInstanceDailyBudget() {
       instance: AgentInstanceRef;
       dailyBudget: { tokens?: number | null; usd?: number | null };
     }) => setAgentInstanceDailyBudget(instance, dailyBudget),
-    onSuccess: instance => applyAgentInstanceUpdate(queryClient, instance),
+    onSuccess: instance => {
+      applyAgentInstanceUpdate(queryClient, instance);
+      // This also cancels a read that started before the change.
+      void invalidateAgentInstances(queryClient);
+    },
   });
 }
 

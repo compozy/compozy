@@ -9,6 +9,7 @@ import { sessionTitle } from "../session-status";
 import { sessionNoticeStoreFor } from "./session-notice-store";
 import { sessionChangesStoreFor, type SessionChange } from "./session-changes-store";
 import type { SessionAction } from "./session-menu";
+import { changedTo, familySeen, seen, stoppedTo } from "./session-row-changes";
 import { sessionSearchStoreFor } from "./session-search-store";
 import type { SessionTarget } from "./session-sheet-routes";
 import { sessionsListStoreFor } from "./sessions-list-store";
@@ -47,13 +48,49 @@ export function verbFailed(verb: DirectVerb, locale: Locale): string {
 
 /**
  * Reads the sessions of a computer again after the phone changed one, so the rows do not wait for
- * the change stream. A failed read leaves the next one to the poll.
+ * the change stream. When the computer does not answer, the poll reads them later.
  */
 export async function reloadSessions(api: SessionsApi, computerId: string): Promise<void> {
   await Promise.all([
     sessionsListStoreFor(api).refreshComputer(computerId),
     sessionSearchStoreFor(api).refresh(),
   ]);
+}
+
+type SessionRefs = readonly [SessionRef, ...SessionRef[]];
+
+/** Draws a change on each session. */
+function show(api: SessionsApi, refs: SessionRefs, change: SessionChange) {
+  const store = sessionChangesStoreFor(api);
+  const shown = refs.map(ref => store.apply(ref, change));
+  return {
+    /**
+     * Writes the confirmed change into the list, then reads again. A failed read must not bring the
+     * old rows back. The change stays drawn until then, because a search has rows of its own.
+     */
+    settle: async () => {
+      for (const { confirm } of shown) confirm();
+      sessionsListStoreFor(api).keep(refs, change);
+      await reloadSessions(api, refs[0].computerId);
+    },
+    end: () => {
+      for (const { end } of shown) end();
+    },
+  };
+}
+
+/** Shows a change that the computer confirmed, then reads its list again. */
+export async function settleSessions(
+  api: SessionsApi,
+  refs: SessionRefs,
+  confirmed: SessionChange
+): Promise<void> {
+  const { settle, end } = show(api, refs, confirmed);
+  try {
+    await settle();
+  } finally {
+    end();
+  }
 }
 
 function shareLink(url: string) {
@@ -67,21 +104,37 @@ const refOf = (parent: SessionRef, { id, workspace_id }: SessionSummary): Sessio
   sessionId: id,
 });
 
-/** Calls the computer. The list draws `shown` on each session until the computer confirms it. */
+/** Shows a change from the tap on. When the computer refuses it, the old state returns. */
 async function change(
   api: SessionsApi,
-  refs: readonly [SessionRef, ...SessionRef[]],
+  refs: SessionRefs,
   call: () => Promise<unknown>,
-  shown?: SessionChange
+  shown: SessionChange
 ): Promise<void> {
-  const store = sessionChangesStoreFor(api);
-  const ends = shown ? refs.map(ref => store.apply(ref, shown)) : [];
+  const { settle, end } = show(api, refs, shown);
   try {
     await call();
-    await reloadSessions(api, refs[0].computerId);
+    await settle();
   } finally {
-    for (const end of ends) end();
+    end();
   }
+}
+
+/** Marks a session and every session below it as seen, and says how many changed. */
+async function markFamilySeen(api: SessionsApi, { ref, session }: SessionTarget): Promise<void> {
+  const children = sessionsListStoreFor(api).descendantsOf(ref);
+  const { marked, acknowledged, skipped, failures } = await api.markFamilySeen(ref);
+  const failed = failures.length > 0;
+  sessionNoticeStoreFor(api).show({ kind: "seen", marked, acknowledged, skipped, failed });
+  if (failed) {
+    await reloadSessions(api, ref.computerId);
+    return;
+  }
+  await settleSessions(
+    api,
+    [ref, ...children.map(child => refOf(ref, child))],
+    familySeen([session, ...children])
+  );
 }
 
 /** Brings sessions back from the archive. The parent goes first, because a child waits for it. */
@@ -91,14 +144,19 @@ export async function unarchiveSessions(
   children: readonly SessionSummary[] = []
 ): Promise<void> {
   await api.unarchive(ref);
-  await Promise.all(children.map(child => api.unarchive(refOf(ref, child))));
-  await reloadSessions(api, ref.computerId);
+  const below = children.map(child => refOf(ref, child));
+  await Promise.all(below.map(child => api.unarchive(child)));
+  await settleSessions(api, [ref, ...below], { kind: "unarchived" });
 }
 
 /** Brings a session back from Later, with the child sessions that went there with it. */
 export async function resumeSession(api: SessionsApi, ref: SessionRef): Promise<void> {
   await api.resumeFromLater(ref, { withChildren: true });
-  await reloadSessions(api, ref.computerId);
+  const parked = sessionsListStoreFor(api)
+    .descendantsOf(ref)
+    .filter(child => child.later);
+  const below = parked.map(child => refOf(ref, child));
+  await settleSessions(api, [ref, ...below], changedTo({ later: undefined }));
 }
 
 export interface VerbOptions {
@@ -122,20 +180,16 @@ export async function runSessionVerb(
 
   switch (verb) {
     case "mark-seen":
-      return change(api, only, () => api.markSeen(ref, { acknowledgeBlockers: true }));
+      return change(
+        api,
+        only,
+        () => api.markSeen(ref, { acknowledgeBlockers: true }),
+        seen(session)
+      );
     case "mark-family-seen":
-      return change(api, only, async () => {
-        const { marked, acknowledged, skipped, failures } = await api.markFamilySeen(ref);
-        sessionNoticeStoreFor(api).show({
-          kind: "seen",
-          marked,
-          acknowledged,
-          skipped,
-          failed: failures.length > 0,
-        });
-      });
+      return markFamilySeen(api, { ref, session });
     case "stop":
-      return change(api, only, () => api.stop(ref));
+      return settleSessions(api, only, stoppedTo(await api.stop(ref)));
     case "pin":
       return change(api, only, () => api.setPinned(ref, true), { kind: "pinned", at });
     case "unpin":

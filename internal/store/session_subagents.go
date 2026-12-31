@@ -273,13 +273,16 @@ type SessionSubagentWake struct {
 // SubagentSummary is the per-parent roll-up exposed on session payloads.
 // Live counts nonterminal rows, which gate parent settlement. Resumed counts
 // settled delegations whose child session is working again: they display as
-// running, so Failed leaves them out and MostUrgent treats them as live.
+// running, so Failed leaves them out and MostUrgent treats them as live. Unseen
+// counts the delegations that Mark seen can clear. A provider-native subagent has
+// no session to mark, so only Attention, Failed and MostUrgent include it.
 type SubagentSummary struct {
 	Live       int
 	Resumed    int
 	Total      int
 	Failed     int
 	Attention  int
+	Unseen     int
 	MostUrgent string
 }
 

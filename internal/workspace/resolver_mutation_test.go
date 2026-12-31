@@ -1066,6 +1066,65 @@ func TestUnregisterFinalizationRecovery(t *testing.T) {
 		}
 	})
 
+	t.Run("Should finish a staged deletion after the caller leaves", func(t *testing.T) {
+		t.Parallel()
+
+		workspace := Workspace{ID: "ws_caller_left", RootDir: t.TempDir(), Name: "caller-left"}
+		store := newMockWorkspaceStore(workspace)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		preparation := &recordingUnregisterPreparation{onCommit: func(ctx context.Context) error {
+			cancel()
+			return ctx.Err()
+		}}
+		resolver := newTestResolver(t, store)
+		resolver.SetUnregisterPreparer(func(context.Context, Workspace) (UnregisterPreparation, error) {
+			return preparation, nil
+		})
+
+		if err := resolver.Unregister(ctx, workspace.ID); err != nil {
+			t.Fatalf("Unregister() error = %v, want the staged deletion finished", err)
+		}
+		if _, err := store.GetWorkspaceDeletionIntent(
+			t.Context(), workspace.ID,
+		); !errors.Is(err, ErrWorkspaceDeletionIntentNotFound) {
+			t.Fatalf("GetWorkspaceDeletionIntent() error = %v, want intent removed", err)
+		}
+	})
+
+	t.Run("Should bound a staged deletion and finish it on the next call", func(t *testing.T) {
+		t.Parallel()
+
+		workspace := Workspace{ID: "ws_slow_finish", RootDir: t.TempDir(), Name: "slow-finish"}
+		store := newMockWorkspaceStore(workspace)
+		retryCtx, leave := context.WithCancel(t.Context())
+		defer leave()
+		commits := 0
+		preparation := &recordingUnregisterPreparation{onCommit: func(ctx context.Context) error {
+			commits++
+			if commits > 1 {
+				leave()
+				if errors.Is(ctx.Err(), context.Canceled) {
+					return ctx.Err()
+				}
+				return nil
+			}
+			<-ctx.Done()
+			return ctx.Err()
+		}}
+		resolver := newTestResolver(t, store, WithUnregisterTimeout(time.Millisecond))
+		resolver.SetUnregisterPreparer(func(context.Context, Workspace) (UnregisterPreparation, error) {
+			return preparation, nil
+		})
+
+		if err := resolver.Unregister(t.Context(), workspace.ID); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("Unregister() error = %v, want the configured deadline", err)
+		}
+		if err := resolver.Unregister(retryCtx, workspace.ID); err != nil {
+			t.Fatalf("Unregister() retry error = %v, want the deletion finished after its caller leaves", err)
+		}
+	})
+
 	t.Run("Should resume finalization from the durable workspace snapshot after restart", func(t *testing.T) {
 		t.Parallel()
 

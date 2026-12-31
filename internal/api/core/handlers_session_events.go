@@ -23,7 +23,9 @@ func (h *BaseHandlers) ClearSessionConversation(c *gin.Context) {
 	if !ok {
 		return
 	}
-	sess, err := h.Sessions.ClearConversation(c.Request.Context(), sessionID)
+	ctx, cancel := sessionChangeContext(c)
+	defer cancel()
+	sess, err := h.Sessions.ClearConversation(ctx, sessionID)
 	if err != nil {
 		h.respondError(c, StatusForSessionError(err), err)
 		return

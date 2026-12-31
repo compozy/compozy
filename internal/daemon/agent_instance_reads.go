@@ -19,11 +19,11 @@ import (
 )
 
 type instanceAttentionReader interface {
-	HasLiveInteractions(context.Context, string) (bool, error)
+	AttentionDismissible(context.Context, string) (bool, error)
 	NeedsAttention(context.Context, string) (bool, error)
 }
 
-// instancePayload derives dismissal eligibility from live requests in the instance lineage.
+// instancePayload offers dismissal only for causes that the acknowledgement clears.
 func (r instanceDefinitions) instancePayload(
 	ctx context.Context,
 	instance agentinstance.Instance,
@@ -52,11 +52,10 @@ func (r instanceDefinitions) instancePayload(
 		return payload, err
 	}
 	if needsAttention && !payload.NeedsAttention {
-		live, err := attention.HasLiveInteractions(ctx, instance.ID)
+		payload.AttentionDismissible, err = attention.AttentionDismissible(ctx, instance.ID)
 		if err != nil {
 			return payload, err
 		}
-		payload.AttentionDismissible = !live
 	}
 	payload.NeedsAttention = payload.NeedsAttention || needsAttention
 	return payload, nil

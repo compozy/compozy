@@ -1027,12 +1027,7 @@ describe("team lead recovery [UT-059]", () => {
     await userEvent.click(screen.getByRole("button", { name: "Bring the lead back" }));
 
     await waitFor(() => expect(io.unarchive).toHaveBeenCalledTimes(1));
-    expect(io.unarchive).toHaveBeenCalledWith(
-      WORKSPACE,
-      "sess-lead",
-      lead.profile_name,
-      expect.any(AbortSignal)
-    );
+    expect(io.unarchive).toHaveBeenCalledWith(WORKSPACE, "sess-lead", lead.profile_name);
     expect(screen.queryByRole("alert")).toBeNull();
   });
 

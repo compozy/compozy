@@ -2715,7 +2715,7 @@ describe("SessionList subagents", () => {
 
   // Invariant: menu gating per row kind and state. A delegated row offers Rename and Delete; Stop
   // only while live; Archive only when settled and its child runs no turn; Unarchive only when
-  // archived; Mark as seen only with dismissible attention. A provider-native row follows the
+  // archived; Mark seen only with dismissible attention. A provider-native row follows the
   // parent turn and offers Copy only. Owner: rail's subagent row menu.
   it("Should offer each subagent verb only on the rows that can take it", async () => {
     vi.mocked(globalThis.fetch).mockResolvedValue(
@@ -2750,7 +2750,7 @@ describe("SessionList subagents", () => {
 
     const verbs = [
       "Rename subagent",
-      "Mark as seen",
+      "Mark seen",
       "Stop subagent",
       "Archive subagent",
       "Unarchive subagent",
@@ -2763,7 +2763,7 @@ describe("SessionList subagents", () => {
       "sub-2": ["Rename subagent", "Archive subagent", "Delete subagent"],
       // Provider-native: Copy only.
       "sub-3": [],
-      "sub-4": ["Rename subagent", "Mark as seen", "Unarchive subagent", "Delete subagent"],
+      "sub-4": ["Rename subagent", "Mark seen", "Unarchive subagent", "Delete subagent"],
       // Settled, but its child still runs a turn.
       "sub-5": ["Rename subagent", "Delete subagent"],
     };
@@ -3293,10 +3293,20 @@ describe("SessionList subagents", () => {
   });
 
   // Invariant: Rename on a delegated row renames the roster row and its child session together
-  // through `PATCH /subagents/:id`. Owner: the rail's subagent actions.
+  // through `PATCH /subagents/:id`, and the row shows the name of the answer before a reread.
+  // Owner: the rail's subagent actions.
   it("Should rename a subagent through the subagent route", async () => {
     const user = userEvent.setup();
-    const fetcher = rosterServer([wireSubagent(1, "completed")]);
+    const subagent = wireSubagent(1, "completed");
+    let renamed = false;
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      if ((input as Request).method === "PATCH") {
+        renamed = true;
+        return json({ ...subagent, title: "Audit of the rail" });
+      }
+      if (renamed) return new Promise<Response>(() => undefined);
+      return json({ subagents: [subagent] });
+    });
     vi.mocked(globalThis.fetch).mockImplementation(fetcher);
     renderList({ sessions: [row("parent", summary(0, 1))], subagentThreadIds: ["parent"] });
 
@@ -3314,6 +3324,9 @@ describe("SessionList subagents", () => {
       .find(request => request.method === "PATCH");
     expect(new URL(patch!.url).searchParams.get("profile")).toBe("default");
     expect(await patch!.clone().json()).toEqual({ title: "Audit the rail" });
+    expect(
+      await screen.findByRole("button", { name: "Open Audit of the rail · claude · Coder" })
+    ).toBeVisible();
   });
 });
 
@@ -4013,11 +4026,11 @@ describe("SessionList Pinned location and shelf", () => {
   });
 });
 
-// Invariant (#1202): a row whose Needs you the daemon can clear offers Mark as seen; a row
+// Invariant (#1202): a row whose Needs you the daemon can clear offers Mark seen; a row
 // that still waits on an answer keeps its badge and gets no such verb.
 // Owner: SessionList row menu (shared with the Kanban card and the context menu).
-describe("SessionList Mark as seen", () => {
-  it("Should offer Mark as seen only while the daemon says the Needs you can be cleared", async () => {
+describe("SessionList Mark seen", () => {
+  it("Should offer Mark seen only while the daemon says the Needs you can be cleared", async () => {
     const user = userEvent.setup();
     const endedEarly: SessionPayload = {
       ...primarySessionFixture,
@@ -4053,7 +4066,7 @@ describe("SessionList Mark as seen", () => {
 
     await user.click(screen.getByTestId("session-row-actions-ended-early"));
     const markSeen = await screen.findByTestId("session-row-mark-seen-ended-early");
-    expect(markSeen).toHaveTextContent("Mark as seen");
+    expect(markSeen).toHaveTextContent("Mark seen");
     await user.click(markSeen);
     expect(actions.onMarkSeen).toHaveBeenCalledExactlyOnceWith(endedEarly);
 
@@ -4156,7 +4169,7 @@ describe("SessionList row copy actions", () => {
       expect(within(menu).queryByText("Rename session")).not.toBeInTheDocument();
       expect(within(menu).queryByText("Fork session…")).not.toBeInTheDocument();
       expect(within(menu).queryByText("Continue with another agent…")).not.toBeInTheDocument();
-      await user.click(within(menu).getByRole("menuitem", { name: /^Mark as seen/ }));
+      await user.click(within(menu).getByRole("menuitem", { name: /^Mark seen/ }));
       expect(actions.onMarkSeenMany).toHaveBeenCalledWith([first, child]);
       menu = await open();
       await openSubmenu(user, within(menu).getByRole("menuitem", { name: "Move" }));
@@ -8230,7 +8243,7 @@ describe("Always-on unified session list (IT-006)", () => {
     });
     try {
       renderList({ sessions: [row], view });
-      fireEvent.click(screen.getByRole("button", { name: "Mark all as seen" }));
+      fireEvent.click(screen.getByRole("button", { name: "Mark all seen" }));
       await waitFor(() =>
         expect(mark).toHaveBeenCalledExactlyOnceWith(
           { session_ids: ["pending"] },
@@ -8290,7 +8303,7 @@ describe("Always-on unified session list (IT-006)", () => {
     });
     try {
       renderList({ sessions: [first], view });
-      fireEvent.click(screen.getByRole("button", { name: "Mark all as seen" }));
+      fireEvent.click(screen.getByRole("button", { name: "Mark all seen" }));
       await waitFor(() => expect(mark).toHaveBeenCalledTimes(2));
       expect(page.mock.calls[1]?.[0]).toMatchObject({
         cursor: "second",
@@ -8368,7 +8381,7 @@ describe("Always-on unified session list (IT-006)", () => {
       "aria-pressed",
       "false"
     );
-    expect(screen.getByRole("button", { name: "Mark all as seen" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Mark all seen" })).toBeEnabled();
     // Deduplicated: ao-needs renders once (inside the Needs you tab, not duplicated in lower body).
     expect(screen.getAllByTestId("session-sidebar-session-ao-needs")).toHaveLength(1);
     expect(screen.getByTestId("session-sidebar-session-quiet-1")).toBeInTheDocument();
@@ -8381,7 +8394,7 @@ describe("Always-on unified session list (IT-006)", () => {
     );
     expect(screen.getByTestId("session-sidebar-session-pin-1")).toBeInTheDocument();
 
-    expect(screen.queryByRole("button", { name: "Mark all as seen" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Mark all seen" })).toBeNull();
     // Sort by: Attention first suppresses the Needs you tab, leaving Pinned alone.
     update(
       [needsRow, quietRow],

@@ -5,7 +5,7 @@
     "transcript_queue_failure_input": "Queued message not sent. Check the input.",
     "transcript_queue_failure_dispatch": "Queued message not sent. The session could not start the turn.",
     "transcript_cancel": "Cancel",
-    "transcript_mark_as_seen": "Mark as seen",
+    "transcript_mark_as_seen": "Mark seen",
     "transcript_paused": "Paused",
     "transcript_hide": "Hide",
     "transcript_dismiss": "Dismiss",
