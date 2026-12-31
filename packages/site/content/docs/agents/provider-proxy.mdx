@@ -263,7 +263,7 @@ What you can do during the wait:
 | Do nothing                                | The session continues by itself.                                                                                                                      |
 | Send a new message                        | If the agent already did work, your message runs at once and replaces the wait. If not, the first message runs first, and the new one follows.        |
 | Click **Continue with another agent…**    | A new session continues the conversation on a different provider. See [Continue and fork](/docs/sessions/lifecycle#continuing-and-forking-a-session). |
-| Click **Don't continue**                  | The wait ends. The session stays open, and a message that did not run shows **Not sent**.                                                             |
+| Click **Don't continue**                  | The wait ends, and a message that did not run shows **Not sent**. In an open session, the next queued message then runs.                              |
 | Stop, archive, or delete the session      | The wait ends too, and the session does not continue later.                                                                                           |
 | Turn off the proxy, or use direct sign-in | The waiting sessions continue in the same order on the direct route.                                                                                  |
 
@@ -274,34 +274,35 @@ Limits of the wait:
 - An attempt that fails before the turn starts also counts as a refusal. The transcript shows the cause after
   `The queued message still waits.`
 - An agent can also become silent in place of an error. When all accounts are at their limit and a turn makes no
-  progress for two minutes, CompozyOS stops the turn, and the session waits. This counts as a refusal. If you
-  cancel the turn during this stop, the wait ends.
+  progress for two minutes, CompozyOS stops the turn, and the session waits. This counts as a refusal. If an account
+  returns before the stop, the turn continues. If you cancel the turn during this stop, the wait ends.
 - After five refusals without progress, CompozyOS stops the automatic attempts. Send a new message to try
   again. If your first message did not run, the notice reads **Automatic resume stopped**, and that message
   runs before the new one. If the agent already did work, the session shows the provider error with its
   actions, and the transcript shows `Stopped continuing by itself after repeated quota refusals`.
 - The wait survives the end of the daemon: a restart, `compozy daemon stop`, an app quit, a computer reboot,
   or a crash. When the daemon starts again, the session waits again.
-- The wait also survives an agent process that exits by itself. CompozyOS opens the session again when quota
-  returns.
+- The wait also survives an agent process that exits by itself, and an agent error that ends the session.
+  CompozyOS opens the session again when quota returns.
 - If CompozyOS cannot read a waiting session, the session stays in **Waiting for quota**. CompozyOS reads it
   again after at most 30 seconds.
 - CompozyOS tries five times to open a session again. An agent that exits again before its turn starts also counts
   as a failed attempt. After the fifth one, the notice reads **Automatic resume stopped**. The wait and
   its message stay saved, and the daemon log has the cause. To start the attempts again, send a message. A change
   of the pool state, the route, or the client key also starts them.
-- If you change the client key, the waiting sessions keep their wait.
+- If you change the client key, the waiting sessions keep their wait. CompozyOS also reads the models of the
+  routed providers again. You do not need to restart it.
 - A session that you stop, archive, or delete does not continue, also when it was already stopped. If you
-  stop a parent session, the wait of each child session that stops with it ends too. These actions do not add
-  a **Not sent** mark.
+  stop a parent session, the wait of each child session that stops with it ends too. The wait also ends when
+  the owner of a session stops it. These actions do not add a **Not sent** mark.
 - If the refused turn had several messages from other agents and did no work, the first message waits. The others
   return to the queue and run after it.
 - If the daemon crashes while it starts a waiting message, the message returns to its wait when CompozyOS can
   prove that the turn did not start. If CompozyOS cannot prove this, the message shows **Not sent**. The turn
   may have run, so check the result before you send the message again.
 - If `session.restart.auto_continue` is `false`, a session does not continue by itself after the daemon starts
-  again or after its agent process exits. If the agent already did work, the wait ends. A message that did not
-  run stays saved, and it runs before your next message.
+  again. If the agent already did work, the wait ends. A message that did not run stays saved, and it runs before
+  your next message. This setting has no effect when only the agent process exits.
 - The time limit of a child session stops during the wait. The parent gets the answer of the turn that runs after
   the wait.
 - Loops, Goals, and automations do not use this wait. They keep their own retry rules.
