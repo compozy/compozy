@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	profilepkg "github.com/compozy/compozy/internal/profile"
@@ -238,6 +239,10 @@ func TestProviderProxyAuthReadiness(t *testing.T) {
 		handlers, _ := newProxyHandlers(t, upstream, true, &localRuns, &acpRuns)
 		noneProvider := handlers.Config.Providers["claude"]
 		noneProvider.AuthMode = compozyconfig.ProviderAuthModeNone
+		noneProvider.AuthStatusCmd = ""
+		noneProvider.AuthLoginCmd = ""
+		noneProvider.AuthACPMethod = ""
+		noneProvider.CredentialSlots = nil
 		handlers.Config.Providers["claude"] = noneProvider
 
 		router := gin.New()
@@ -294,7 +299,17 @@ func TestProviderProxyAuthReadiness(t *testing.T) {
 		if err := os.MkdirAll(profileDir, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		overlay := "[providers.claude]\nauth_mode = \"bound_secret\"\n"
+		overlay := strings.Join([]string{
+			"[providers.claude]",
+			`auth_mode = "bound_secret"`,
+			"",
+			"[[providers.claude.credential_slots]]",
+			`name = "api_key"`,
+			`target_env = "TEST_CLAUDE_API_KEY"`,
+			`secret_ref = "env:TEST_CLAUDE_API_KEY"`,
+			"required = true",
+			"",
+		}, "\n")
 		if err := os.WriteFile(
 			filepath.Join(profileDir, compozyconfig.ConfigName),
 			[]byte(overlay),
@@ -319,6 +334,13 @@ func TestProviderProxyAuthReadiness(t *testing.T) {
 		if err := json.Unmarshal(getRec.Body.Bytes(), &summary); err != nil {
 			t.Fatal(err)
 		}
+		if summary.AuthStatus.Mode != string(compozyconfig.ProviderAuthModeBoundSecret) {
+			t.Fatalf(
+				"inventory auth mode = %q, want %q",
+				summary.AuthStatus.Mode,
+				compozyconfig.ProviderAuthModeBoundSecret,
+			)
+		}
 		if summary.AuthStatus.Message == providerProxyAuthenticatedMessage {
 			t.Fatalf("profile bound_secret inventory falsely reported proxy route: %+v", summary.AuthStatus)
 		}
@@ -340,8 +362,18 @@ func TestProviderProxyAuthReadiness(t *testing.T) {
 		if err := json.Unmarshal(probeRec.Body.Bytes(), &probeResp); err != nil {
 			t.Fatal(err)
 		}
+		if probeResp.AuthStatus.Mode != string(compozyconfig.ProviderAuthModeBoundSecret) {
+			t.Fatalf(
+				"probe auth mode = %q, want %q",
+				probeResp.AuthStatus.Mode,
+				compozyconfig.ProviderAuthModeBoundSecret,
+			)
+		}
 		if probeResp.AuthStatus.Message == providerProxyAuthenticatedMessage {
 			t.Fatalf("profile bound_secret probe falsely reported proxy route: %+v", probeResp.AuthStatus)
+		}
+		if localRuns != 0 || acpRuns != 0 {
+			t.Fatalf("localRuns=%d acpRuns=%d, want 0/0", localRuns, acpRuns)
 		}
 	})
 
@@ -555,17 +587,23 @@ func TestProviderProxyPrivateHTTPAcknowledgement(t *testing.T) {
 		func(t *testing.T) {
 			t.Parallel()
 			resolveCalls := 0
+			saveCalls := 0
 			svc := providerproxy.New(providerproxy.Options{
 				Config: compozyconfig.DefaultProviderProxyConfig(),
 				Resolve: func(_ context.Context, _ string) (string, error) {
 					resolveCalls++
 					return "secret", nil
 				},
+				Save: func(context.Context, compozyconfig.ProviderProxyConfig, map[string]string) error {
+					saveCalls++
+					return nil
+				},
 			})
 			handlers := NewBaseHandlers(&BaseHandlerConfig{ProviderProxy: svc})
 			router := gin.New()
 			router.PUT("/api/provider-proxy", handlers.ProviderProxyRequest)
 
+			// Local operator request without private HTTP acknowledgement fails before Vault resolution.
 			rec := httptest.NewRecorder()
 			req := httptest.NewRequestWithContext(
 				t.Context(),
@@ -589,11 +627,11 @@ func TestProviderProxyPrivateHTTPAcknowledgement(t *testing.T) {
 					contract.CodeProviderProxyPrivateHTTPAckRequired,
 				)
 			}
-			if resolveCalls != 0 {
-				t.Fatalf("resolveCalls = %d, want 0 before acknowledgement", resolveCalls)
+			if resolveCalls != 0 || saveCalls != 0 {
+				t.Fatalf("resolveCalls=%d saveCalls=%d, want 0/0 before acknowledgement", resolveCalls, saveCalls)
 			}
 
-			// With acknowledge_private_http: true, the handler accepts the field and proceeds to key validation.
+			// Local operator request with acknowledge_private_http: true proceeds to key validation.
 			recAck := httptest.NewRecorder()
 			reqAck := httptest.NewRequestWithContext(
 				t.Context(),
@@ -612,6 +650,36 @@ func TestProviderProxyPrivateHTTPAcknowledgement(t *testing.T) {
 			}
 			if ackPayload.Code != contract.CodeProviderProxyClientKeyRefused {
 				t.Fatalf("acknowledged code = %q, want %q", ackPayload.Code, contract.CodeProviderProxyClientKeyRefused)
+			}
+			if resolveCalls != 0 || saveCalls != 0 {
+				t.Fatalf("resolveCalls=%d saveCalls=%d, want 0/0 on missing client key", resolveCalls, saveCalls)
+			}
+
+			// Agent and shell callers remain forbidden with provider_proxy_operator_only before service connect.
+			for _, header := range []string{agentidentity.HeaderSessionID, agentidentity.HeaderShellSession} {
+				recAgent := httptest.NewRecorder()
+				reqAgent := httptest.NewRequestWithContext(
+					t.Context(),
+					http.MethodPut,
+					"/api/provider-proxy",
+					strings.NewReader(`{"base_url":"http://192.168.1.20:8317","acknowledge_private_http":true}`),
+				)
+				reqAgent.Header.Set("Content-Type", "application/json")
+				reqAgent.Header.Set(header, "sess-agent")
+				router.ServeHTTP(recAgent, reqAgent)
+				if recAgent.Code != http.StatusForbidden {
+					t.Fatalf("%s status = %d body = %s, want 403", header, recAgent.Code, recAgent.Body.String())
+				}
+				var agentPayload contract.ErrorPayload
+				if err := json.Unmarshal(recAgent.Body.Bytes(), &agentPayload); err != nil {
+					t.Fatal(err)
+				}
+				if agentPayload.Code != contract.CodeProviderProxyOperatorOnly {
+					t.Fatalf("%s code = %q, want %q", header, agentPayload.Code, contract.CodeProviderProxyOperatorOnly)
+				}
+			}
+			if resolveCalls != 0 || saveCalls != 0 {
+				t.Fatalf("resolveCalls=%d saveCalls=%d, want 0/0 after agent refusal", resolveCalls, saveCalls)
 			}
 		})
 }
