@@ -418,7 +418,11 @@ func assertStreamingFlushBeforeClose(t *testing.T, claudePrep acp.PreparedProvid
 	if err != nil {
 		t.Fatalf("streaming POST /v1/messages error = %v", err)
 	}
-	defer closeTestBody(t, streamResp)
+	defer func() {
+		if closeErr := streamResp.Body.Close(); closeErr != nil {
+			t.Errorf("close response body: %v", closeErr)
+		}
+	}()
 	if streamResp.StatusCode != http.StatusOK {
 		t.Fatalf("streaming status = %d, want 200", streamResp.StatusCode)
 	}

@@ -68,11 +68,11 @@ func (a *mockAgent) Prompt(ctx context.Context, params acpsdk.PromptRequest) (ac
 		Steps:             make([]acpmock.DiagnosticsStep, 0, len(turn.Steps)),
 	}
 
-	cancelled, err := a.executePromptSteps(ctx, sessionID, prompt, turn.Steps, &record)
+	canceled, err := a.executePromptSteps(ctx, sessionID, prompt, turn.Steps, &record)
 	if err != nil {
 		return acpsdk.PromptResponse{}, err
 	}
-	if cancelled {
+	if canceled {
 		return acpsdk.PromptResponse{StopReason: acpsdk.StopReasonCancelled}, nil
 	}
 

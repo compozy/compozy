@@ -315,6 +315,19 @@ func insertSessionInputQueueEntry(
 	if err := guardSessionReplacement(ctx, sqlcgen.New(exec), normalized.SessionID, false); err != nil {
 		return store.SessionInputQueueEntry{}, err
 	}
+	params, err := encodeSessionInputQueueInsertParams(&normalized)
+	if err != nil {
+		return store.SessionInputQueueEntry{}, err
+	}
+	if err := sqlcgen.New(exec).InsertSessionInputQueueEntry(ctx, params); err != nil {
+		return store.SessionInputQueueEntry{}, fmt.Errorf("store: insert session input queue entry: %w", err)
+	}
+	return getSessionInputQueueEntry(ctx, exec, normalized.SessionID, normalized.ID)
+}
+
+func encodeSessionInputQueueInsertParams(
+	normalized *store.SessionInputQueueInsert,
+) (sqlcgen.InsertSessionInputQueueEntryParams, error) {
 	nowRaw := store.FormatTimestamp(normalized.Now)
 	var runGeneration sql.NullInt64
 	if normalized.RunGeneration != nil {
@@ -323,28 +336,31 @@ func insertSessionInputQueueEntry(
 	skillInvocations := append([]commandpkg.Invocation{}, normalized.SkillInvocations...)
 	skillInvocationsJSON, err := json.Marshal(skillInvocations)
 	if err != nil {
-		return store.SessionInputQueueEntry{}, fmt.Errorf("store: encode session input skill invocations: %w", err)
+		return sqlcgen.InsertSessionInputQueueEntryParams{}, fmt.Errorf(
+			"store: encode session input skill invocations: %w",
+			err,
+		)
 	}
 	attachmentsJSON, err := encodeSessionInputAttachments(normalized.Attachments)
 	if err != nil {
-		return store.SessionInputQueueEntry{}, err
+		return sqlcgen.InsertSessionInputQueueEntryParams{}, err
 	}
 	runtimeOptionsJSON, err := encodeSessionACPOptions(
 		normalized.Runtime.ACPOptions,
 		"session input runtime ACP options",
 	)
 	if err != nil {
-		return store.SessionInputQueueEntry{}, err
+		return sqlcgen.InsertSessionInputQueueEntryParams{}, err
 	}
 	syntheticJSON, err := encodeSyntheticQueuePrompt(normalized.SyntheticPrompt)
 	if err != nil {
-		return store.SessionInputQueueEntry{}, err
+		return sqlcgen.InsertSessionInputQueueEntryParams{}, err
 	}
 	quotaWaitJSON, err := encodeQuotaWaitJSON(normalized.QuotaWait)
 	if err != nil {
-		return store.SessionInputQueueEntry{}, err
+		return sqlcgen.InsertSessionInputQueueEntryParams{}, err
 	}
-	if err := sqlcgen.New(exec).InsertSessionInputQueueEntry(ctx, sqlcgen.InsertSessionInputQueueEntryParams{
+	return sqlcgen.InsertSessionInputQueueEntryParams{
 		Priority:          int64(normalized.Priority),
 		ID:                normalized.ID,
 		SessionID:         normalized.SessionID,
@@ -384,10 +400,7 @@ func insertSessionInputQueueEntry(
 		UpdatedAt:              nowRaw,
 		OriginClass:            normalized.OriginClass, OriginSenderKey: normalized.OriginSenderKey,
 		OriginSessionID: normalized.OriginSessionID,
-	}); err != nil {
-		return store.SessionInputQueueEntry{}, fmt.Errorf("store: insert session input queue entry: %w", err)
-	}
-	return getSessionInputQueueEntry(ctx, exec, normalized.SessionID, normalized.ID)
+	}, nil
 }
 
 // checkSessionInputQueueCap refuses an insert whose capacity pool is full.

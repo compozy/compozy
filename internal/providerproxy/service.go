@@ -356,42 +356,52 @@ func (s *Service) project(now *time.Time, err error) Status {
 		v.Warnings = append(v.Warnings, "private_http")
 	}
 	for _, id := range []string{ProviderClaude, ProviderCodex, ProviderAgy} {
-		p := s.opt.Providers[id]
-		item := ProviderStatus{
-			ProviderID:      id,
-			Route:           cfg.Providers[id],
-			ActiveRoute:     RouteDirect,
-			CommandOverride: p.Command != "" && !p.CommandIsBuiltin,
-			Pool:            s.pool(id, ""),
-		}
-		if item.Route == "" {
-			item.Route = RouteDirect
-		}
-		if item.CommandOverride {
-			item.ActiveRoute = ActiveRouteCustomCommand
-		}
-		if cfg.Enabled && item.Route == RouteAutomatic && !s.bound(id) {
-			if id == ProviderAgy {
-				if !item.CommandOverride {
-					if s.info.Owners != nil && len(AgyModels(s.info.Owners)) == 0 {
-						v.Warnings = append(v.Warnings, WarningAgyNoModels)
-					} else {
-						item.ActiveRoute = ActiveRouteProxy
-					}
-				}
-			} else {
-				item.ActiveRoute = ActiveRouteProxy
-			}
-		}
-		if slices.ContainsFunc(
-			s.info.Accounts,
-			func(a Account) bool { return a.Family == id && a.State == AccountStateNeedsSignIn },
-		) {
-			v.Warnings = append(v.Warnings, id+"_needs_sign_in")
-		}
+		item, warnings := s.projectProviderLocked(cfg, id)
+		v.Warnings = append(v.Warnings, warnings...)
 		v.Providers = append(v.Providers, item)
 	}
 	return v
+}
+
+func (s *Service) projectProviderLocked(
+	cfg config.ProviderProxyConfig,
+	id string,
+) (ProviderStatus, []string) {
+	p := s.opt.Providers[id]
+	item := ProviderStatus{
+		ProviderID:      id,
+		Route:           cfg.Providers[id],
+		ActiveRoute:     RouteDirect,
+		CommandOverride: p.Command != "" && !p.CommandIsBuiltin,
+		Pool:            s.pool(id, ""),
+	}
+	if item.Route == "" {
+		item.Route = RouteDirect
+	}
+	if item.CommandOverride {
+		item.ActiveRoute = ActiveRouteCustomCommand
+	}
+	var warnings []string
+	if cfg.Enabled && item.Route == RouteAutomatic && !s.bound(id) {
+		if id == ProviderAgy {
+			if !item.CommandOverride {
+				if s.info.Owners != nil && len(AgyModels(s.info.Owners)) == 0 {
+					warnings = append(warnings, WarningAgyNoModels)
+				} else {
+					item.ActiveRoute = ActiveRouteProxy
+				}
+			}
+		} else {
+			item.ActiveRoute = ActiveRouteProxy
+		}
+	}
+	if slices.ContainsFunc(
+		s.info.Accounts,
+		func(a Account) bool { return a.Family == id && a.State == AccountStateNeedsSignIn },
+	) {
+		warnings = append(warnings, id+"_needs_sign_in")
+	}
+	return item, warnings
 }
 
 func (s *Service) withSaveLock(ctx context.Context, fn func(context.Context) error) error {
