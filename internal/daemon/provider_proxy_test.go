@@ -479,6 +479,7 @@ func TestSaveProviderProxySettingsBaseline(t *testing.T) {
 		cleanupCfg := connected
 		cleanupCfg.BaseURL = "http://127.0.0.1:8318"
 		forcedCleanupErr := errors.New("lock release failed after commit")
+		state.logger = discardLogger()
 		err = d.saveProviderProxyWith(
 			baseCtx,
 			state,
@@ -497,11 +498,10 @@ func TestSaveProviderProxySettingsBaseline(t *testing.T) {
 				return &compozyconfig.OverlayCommitCleanupError{Err: forcedCleanupErr}
 			},
 		)
-		if !errors.Is(err, forcedCleanupErr) || !compozyconfig.IsOverlayCommittedCleanupError(err) {
+		if err != nil {
 			t.Fatalf(
-				"saveProviderProxyWith(committed cleanup error) = %v, want OverlayCommitCleanupError wrapping %v",
+				"saveProviderProxyWith(committed cleanup error) error = %v, want nil",
 				err,
-				forcedCleanupErr,
 			)
 		}
 		if got, resolveErr := secrets.ResolveRef(
@@ -528,6 +528,76 @@ func TestSaveProviderProxySettingsBaseline(t *testing.T) {
 				d.config.ProviderProxy.BaseURL,
 				state.activeCfg.Load().ProviderProxy.BaseURL,
 			)
+		}
+
+		// Disconnect with a post-commit cleanup error must still succeed and stop routing in the live service.
+		upstream := proxytest.New(t)
+		var injectDisconnectCleanup atomic.Bool
+		svc := providerproxy.New(providerproxy.Options{
+			Config:    initial.ProviderProxy,
+			Providers: compozyconfig.CloneConfig(&initial).Providers,
+			Logger:    discardLogger(),
+			Resolve: func(rCtx context.Context, ref string) (string, error) {
+				return resolveProviderProxySecret(rCtx, secrets, ref)
+			},
+			Save: func(sCtx context.Context, cfg compozyconfig.ProviderProxyConfig, writes map[string]string) error {
+				return d.saveProviderProxyWith(
+					sCtx,
+					state,
+					secrets,
+					cfg,
+					writes,
+					func(
+						wCtx context.Context,
+						hp compozyconfig.HomePaths,
+						tgt compozyconfig.WriteTarget,
+						c compozyconfig.ProviderProxyConfig,
+					) error {
+						if writeErr := writeProviderProxyOverlay(wCtx, hp, tgt, c); writeErr != nil {
+							return writeErr
+						}
+						if injectDisconnectCleanup.Load() {
+							return &compozyconfig.OverlayCommitCleanupError{Err: forcedCleanupErr}
+						}
+						return nil
+					},
+				)
+			},
+		})
+		if _, err := svc.Connect(baseCtx, providerproxy.ConnectRequest{
+			BaseURL:       upstream.URL,
+			ClientKey:     upstream.ClientKey,
+			ManagementKey: upstream.ManagementKey,
+			Providers:     map[string]string{providerproxy.ProviderCodex: providerproxy.RouteAutomatic},
+		}); err != nil {
+			t.Fatalf("Connect() error = %v", err)
+		}
+		if route, routeErr := svc.Route(baseCtx, providerproxy.ProviderCodex); routeErr != nil || route == nil {
+			t.Fatalf("Route(codex) before disconnect = (%+v, %v), want active proxy route", route, routeErr)
+		}
+		injectDisconnectCleanup.Store(true)
+		statusAfterDisconnect, err := svc.Disconnect(baseCtx)
+		if err != nil {
+			t.Fatalf("Disconnect() with committed cleanup error = %v, want nil", err)
+		}
+		if statusAfterDisconnect.Enabled || statusAfterDisconnect.State != providerproxy.StateOff {
+			t.Fatalf("Status after Disconnect() = %+v, want disabled/off", statusAfterDisconnect)
+		}
+		if route, routeErr := svc.Route(baseCtx, providerproxy.ProviderCodex); routeErr != nil || route != nil {
+			t.Fatalf("Route(codex) after Disconnect() = (%+v, %v), want nil (routing stopped)", route, routeErr)
+		}
+		if _, resolveErr := secrets.ResolveRef(baseCtx, providerproxy.ClientRef); !errors.Is(
+			resolveErr,
+			vault.ErrSecretNotFound,
+		) {
+			t.Fatalf("ClientRef after Disconnect() err = %v, want ErrSecretNotFound", resolveErr)
+		}
+		active, err = settingsSvc.ActiveConfig(baseCtx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if active.ProviderProxy.Enabled || active.ProviderProxy.BaseURL != "" {
+			t.Fatalf("ActiveConfig().ProviderProxy after Disconnect() = %+v, want cleared", active.ProviderProxy)
 		}
 		raw, err := os.ReadFile(home.ConfigFile)
 		if err != nil {

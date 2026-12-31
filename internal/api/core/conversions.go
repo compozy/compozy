@@ -368,7 +368,7 @@ func sessionPayloadWaitingOn(info *session.Info, badge session.Badge) session.Wa
 	if badge != session.BadgeWaiting || info == nil {
 		return ""
 	}
-	if info.QuotaWait != nil {
+	if info.QuotaWait.IsActiveWait() {
 		return session.WaitingOnProviderQuota
 	}
 	if info.Supervision == nil {
@@ -382,10 +382,12 @@ func sessionQuotaWaitPayload(wait *session.QuotaWaitInfo) *contract.SessionQuota
 		return nil
 	}
 	return &contract.SessionQuotaWaitPayload{
-		Provider: wait.Provider,
-		Since:    wait.Since.UTC(),
-		Until:    cloneTimePtr(wait.Until),
-		Attempt:  wait.Attempt,
+		Provider:       wait.Provider,
+		Since:          wait.Since.UTC(),
+		Until:          cloneTimePtr(wait.Until),
+		Attempt:        wait.Attempt,
+		State:          wait.State,
+		MessageWaiting: wait.MessageWaiting,
 	}
 }
 

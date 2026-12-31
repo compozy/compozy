@@ -57,6 +57,38 @@ func countUserMessageEvents(events []store.SessionEvent) int {
 	return n
 }
 
+func quotaWaitErrorEvents(events []store.SessionEvent) []acp.AgentEvent {
+	var out []acp.AgentEvent
+	for _, ev := range events {
+		if ev.Type != acp.EventTypeError {
+			continue
+		}
+		agentEv, err := transcript.UnmarshalAgentEvent(ev.Content)
+		if err != nil {
+			continue
+		}
+		out = append(out, agentEv)
+	}
+	return out
+}
+
+func findTranscriptMarker(events []store.SessionEvent, kind string) (transcript.Marker, bool) {
+	for _, ev := range events {
+		if ev.Type != eventspkg.TranscriptMarkerCreated {
+			continue
+		}
+		var agentEv acp.AgentEvent
+		if err := json.Unmarshal([]byte(ev.Content), &agentEv); err != nil {
+			continue
+		}
+		marker, ok := transcript.ParseMarker(agentEv.Raw)
+		if ok && marker.Kind == kind {
+			return marker, true
+		}
+	}
+	return transcript.Marker{}, false
+}
+
 // Invariant: refusal before output replays once without duplicating user_message,
 // refusal after partial output sends continue prompt with recent tool calls,
 // silent turn persists wait row before cancel, and completed turn clears wait row.
@@ -131,6 +163,12 @@ func TestQuotaWaitRefusalReplayContinueAndCrashWindowIntegration(t *testing.T) {
 		if err != nil || len(waits) != 1 || waits[0].QuotaWait.Mode != store.SessionInputQuotaWaitModeReplay {
 			t.Fatalf("pending quota waits after refusal = (%+v, %v), want 1 replay row", waits, err)
 		}
+		waitInfo, waiting, err := h.manager.QuotaWaitForSession(ctx, sess.ID)
+		if err != nil || !waiting || waitInfo == nil || waitInfo.State != QuotaWaitStateWaiting ||
+			!waitInfo.MessageWaiting || waitInfo.Attempt != 1 {
+			t.Fatalf("QuotaWaitForSession after replay refusal = (%+v, %t, %v), want waiting + message_waiting=true",
+				waitInfo, waiting, err)
+		}
 
 		// Advance clock 1h 52m and open the pool.
 		clock.Advance(112 * time.Minute)
@@ -146,6 +184,10 @@ func TestQuotaWaitRefusalReplayContinueAndCrashWindowIntegration(t *testing.T) {
 		stored := readStoredEvents(t, sess)
 		if got := countUserMessageEvents(stored); got != 1 {
 			t.Fatalf("user_message count = %d, want 1 (no duplicate on replay)", got)
+		}
+		errEvs := quotaWaitErrorEvents(stored)
+		if len(errEvs) != 1 || errEvs[0].ProviderError == nil || !errEvs[0].ProviderError.QuotaWait {
+			t.Fatalf("stored refusal error events = %+v, want 1 event with provider_error.quota_wait=true", errEvs)
 		}
 		if !hasTranscriptMarker(stored, transcript.MarkerProviderQuotaWait, "Waited 1h 52m for quota, then continued") {
 			t.Fatalf("expected waited marker with 'Waited 1h 52m for quota, then continued' in stored events")
@@ -232,6 +274,12 @@ func TestQuotaWaitRefusalReplayContinueAndCrashWindowIntegration(t *testing.T) {
 		waits, err := h.manager.inputQueue.PendingQuotaWaits(ctx, sess.ID)
 		if err != nil || len(waits) != 1 || waits[0].QuotaWait.Mode != store.SessionInputQuotaWaitModeContinue {
 			t.Fatalf("pending waits = (%+v, %v), want 1 continue row", waits, err)
+		}
+		waitInfo, waiting, err := h.manager.QuotaWaitForSession(ctx, sess.ID)
+		if err != nil || !waiting || waitInfo == nil || waitInfo.State != QuotaWaitStateWaiting ||
+			waitInfo.MessageWaiting || waitInfo.Attempt != 1 {
+			t.Fatalf("QuotaWaitForSession after continue refusal = (%+v, %t, %v), want waiting + message_waiting=false",
+				waitInfo, waiting, err)
 		}
 
 		clock.Advance(20 * time.Minute)
@@ -694,6 +742,21 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 			if err != nil || len(repWaits) != 1 {
 				t.Fatalf("replay waits after auto_continue=false boot = (%+v, %v), want 1 kept", repWaits, err)
 			}
+			repInfo, repWaiting, err := restarted.QuotaWaitForSession(ctx, sReplay.ID)
+			if err != nil || !repWaiting || repInfo == nil ||
+				repInfo.State != QuotaWaitStateResumeOff || !repInfo.MessageWaiting {
+				t.Fatalf(
+					"QuotaWaitForSession after auto_continue=false boot = (%+v, %t, %v), want resume_off + message_waiting=true",
+					repInfo,
+					repWaiting,
+					err,
+				)
+			}
+			if contInfo, contWaiting, err := restarted.QuotaWaitForSession(ctx, sContinue.ID); err != nil ||
+				contWaiting || contInfo != nil {
+				t.Fatalf("continue QuotaWaitForSession after auto_continue=false boot = (%+v, %t, %v), want nil",
+					contInfo, contWaiting, err)
+			}
 		},
 	)
 }
@@ -876,6 +939,11 @@ func TestQuotaWaitOperatorInputCancelLifecycleAndProxyOffIntegration(t *testing.
 			stored := readStoredEvents(t, sCancel)
 			if !hasTranscriptMarker(stored, transcript.MarkerPromptNotSent, "Not sent") {
 				t.Fatal("expected 'Not sent' transcript marker after canceling replay wait")
+			}
+			if marker, ok := findTranscriptMarker(stored, transcript.MarkerPromptNotSent); !ok ||
+				marker.Evidence["user_turn_id"] != "turn-dc" {
+				t.Fatalf("prompt_not_sent marker evidence = %+v (ok=%t), want user_turn_id=turn-dc",
+					marker.Evidence, ok)
 			}
 			again, err := h.manager.CancelQuotaWait(ctx, sCancel.ID)
 			if err != nil || again.Canceled || again.CanceledCount != 0 {
@@ -1257,10 +1325,42 @@ func TestQuotaWaitAttemptExhaustionAndProgressResetIntegration(t *testing.T) {
 				})
 			}
 
-			// Badge and QuotaWaitForSession must be cleared after 5th refusal; replay row stays until operator acts.
+			// Badge and QuotaWorkSignals must be cleared after 5th refusal while payload stays attempts_ended.
 			waitInfo, waiting, err := h.manager.QuotaWaitForSession(ctx, sess.ID)
-			if err != nil || waiting || waitInfo != nil {
-				t.Fatalf("QuotaWaitForSession after 5th refusal = (%+v, %t, %v), want cleared", waitInfo, waiting, err)
+			if err != nil || !waiting || waitInfo == nil ||
+				waitInfo.State != QuotaWaitStateAttemptsEnded || waitInfo.Attempt != 5 || !waitInfo.MessageWaiting {
+				t.Fatalf(
+					"QuotaWaitForSession after 5th refusal = (%+v, %t, %v), want attempts_ended attempt=5 message_waiting=true",
+					waitInfo,
+					waiting,
+					err,
+				)
+			}
+			if sigs, sErr := h.manager.QuotaWorkSignals(ctx, sess.ID); sErr != nil || len(sigs) != 0 {
+				t.Fatalf("QuotaWorkSignals after 5th refusal = (%+v, %v), want empty", sigs, sErr)
+			}
+			if info := sess.Info(); info.QuotaWait == nil || info.QuotaWait.State != QuotaWaitStateAttemptsEnded ||
+				BadgeForInfo(info) == BadgeWaiting {
+				t.Fatalf(
+					"sess.Info() after 5th refusal = (quotaWait=%+v, badge=%q), want attempts_ended without Waiting badge",
+					info.QuotaWait,
+					BadgeForInfo(info),
+				)
+			}
+			h.manager.quotaGate.mu.Lock()
+			_, inGate := h.manager.quotaGate.sessions[sess.ID]
+			h.manager.quotaGate.mu.Unlock()
+			if inGate {
+				t.Fatal("attempts_ended session must not remain in quotaGate")
+			}
+			allErrs := quotaWaitErrorEvents(readStoredEvents(t, sess))
+			if len(allErrs) != 5 {
+				t.Fatalf("stored refusal error count = %d, want 5", len(allErrs))
+			}
+			for i, ev := range allErrs {
+				if ev.ProviderError == nil || !ev.ProviderError.QuotaWait {
+					t.Fatalf("refusal %d missing provider_error.quota_wait=true: %+v", i+1, ev.ProviderError)
+				}
 			}
 			rows, err := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID)
 			if err != nil || len(rows) != 1 || rows[0].QuotaWait.Mode != store.SessionInputQuotaWaitModeReplay ||
@@ -1276,6 +1376,143 @@ func TestQuotaWaitAttemptExhaustionAndProgressResetIntegration(t *testing.T) {
 			h.manager.ProviderPoolChanged("claude")
 			if promptCount.Load() != 5 {
 				t.Fatalf("promptCount after reopen on exhausted session = %d, want 5", promptCount.Load())
+			}
+		},
+	)
+
+	t.Run(
+		"Should expose continuing before first output and keep original user_turn_id after two refusals followed by Don't continue (UT-022)",
+		func(t *testing.T) {
+			t.Parallel()
+			start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(start)
+			reopens := start.Add(5 * time.Minute)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+			})
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, _ := newQuotaTestHarness(t, clock, pools, router)
+			h.manager.quotaGate.firstOutputTimeout = 20 * time.Millisecond
+			h.manager.quotaGate.staggerSpacing = 10 * time.Millisecond
+			cleanupTestManager(t, h.manager)
+
+			var promptCount atomic.Int32
+			attempt2Started := make(chan struct{})
+			releaseAttempt2 := make(chan struct{})
+			var releaseOnce sync.Once
+			release2 := func() { releaseOnce.Do(func() { close(releaseAttempt2) }) }
+			defer release2()
+			h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				n := promptCount.Add(1)
+				ch := make(chan acp.AgentEvent, 4)
+				if n == 2 {
+					go func() {
+						defer close(ch)
+						close(attempt2Started)
+						<-releaseAttempt2
+						nextReopens := clock.Now().Add(5 * time.Minute)
+						pools.Set("claude", "", ProviderPoolState{
+							Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &nextReopens, ResumeSessions: true,
+						})
+						ch <- acp.AgentEvent{
+							Type: acp.EventTypeError, SessionID: proc.handle.SessionID,
+							TurnID: req.TurnID, Error: "rate limited",
+							ProviderError: &acp.ProviderError{
+								Code: acp.ProviderErrorRateLimited, Message: "quota exhausted again",
+							},
+							Timestamp: clock.Now(),
+						}
+					}()
+					return ch, nil
+				}
+				ch <- acp.AgentEvent{
+					Type: acp.EventTypeError, SessionID: proc.handle.SessionID,
+					TurnID: req.TurnID, Error: "rate limited",
+					ProviderError: &acp.ProviderError{
+						Code: acp.ProviderErrorRateLimited, Message: "quota exhausted",
+					},
+					Timestamp: clock.Now(),
+				}
+				close(ch)
+				return ch, nil
+			}
+
+			ctx := testutil.Context(t)
+			sess, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "ut022-two-refusals-cancel", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			stream, err := h.manager.Prompt(ctx, sess.ID, "cancel after two refusals")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = collectEvents(t, stream)
+
+			// Reopen pool to trigger attempt 2, observe continuing state before any output, then refuse again.
+			clock.Advance(10 * time.Minute)
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+			})
+			h.manager.ProviderPoolChanged("claude")
+			<-attempt2Started
+
+			contWait, contOK, err := h.manager.QuotaWaitForSession(ctx, sess.ID)
+			if err != nil || !contOK || contWait == nil ||
+				contWait.State != QuotaWaitStateContinuing || !contWait.MessageWaiting {
+				t.Fatalf(
+					"QuotaWaitForSession while continuing before first output = (%+v, %t, %v), want continuing + message_waiting=true",
+					contWait,
+					contOK,
+					err,
+				)
+			}
+			release2()
+			waitForCondition(t, "second refusal settled back into waiting", func() bool {
+				w, ok, qErr := h.manager.QuotaWaitForSession(ctx, sess.ID)
+				return qErr == nil && ok && w != nil && w.Attempt == 2 && w.State == QuotaWaitStateWaiting &&
+					!sess.IsPrompting()
+			})
+
+			res, err := h.manager.CancelQuotaWait(ctx, sess.ID)
+			if err != nil || !res.Canceled || !res.CanceledReplay {
+				t.Fatalf("CancelQuotaWait() after 2 refusals = (%+v, %v), want canceled replay", res, err)
+			}
+
+			stored := readStoredEvents(t, sess)
+			var origUserTurnID string
+			for _, ev := range stored {
+				if ev.Type == "user_message" {
+					origUserTurnID = ev.TurnID
+					break
+				}
+			}
+			if origUserTurnID == "" {
+				t.Fatal("missing original user_message turn_id")
+			}
+			errEvs := quotaWaitErrorEvents(stored)
+			if len(errEvs) != 2 {
+				t.Fatalf("refusal error events = %d, want 2", len(errEvs))
+			}
+			for i, ev := range errEvs {
+				if ev.ProviderError == nil || !ev.ProviderError.QuotaWait {
+					t.Fatalf("refusal %d missing provider_error.quota_wait=true: %+v", i+1, ev.ProviderError)
+				}
+			}
+			marker, ok := findTranscriptMarker(stored, transcript.MarkerPromptNotSent)
+			if !ok {
+				t.Fatal("missing prompt_not_sent marker after Don't continue")
+			}
+			if marker.Evidence["user_turn_id"] != origUserTurnID {
+				t.Fatalf("prompt_not_sent user_turn_id = %v, want original user_message turn %q",
+					marker.Evidence["user_turn_id"], origUserTurnID)
+			}
+			if marker.Evidence["source_turn_id"] == origUserTurnID {
+				t.Fatalf("expected source_turn_id to differ from original user_turn_id after second refusal: %v",
+					marker.Evidence["source_turn_id"])
 			}
 		},
 	)

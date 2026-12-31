@@ -189,6 +189,7 @@ type Session struct {
 	InitiatorID                  string
 	supervisionInspectMu         sync.Mutex
 	supervisionState             *SupervisionState
+	quotaWait                    *QuotaWaitInfo
 	supervisionWarningEvent      *acp.AgentEvent
 	supervisionStoppedEvent      *acp.AgentEvent
 	stopStartedAt                time.Time

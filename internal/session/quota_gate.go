@@ -103,6 +103,8 @@ type quotaGatePermit struct {
 	activeEntryID   string
 	dispatched      bool
 	activeTurn      bool
+	firstOutput     bool
+	continuing      *QuotaWaitInfo
 	operatorForced  bool
 	expiryTimer     *time.Timer
 	expirySeq       uint64
@@ -254,6 +256,11 @@ func (m *Manager) unregisterQuotaGateSession(sessionID string) {
 	g := &m.quotaGate
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	m.unregisterQuotaGateSessionLocked(sessionID)
+}
+
+func (m *Manager) unregisterQuotaGateSessionLocked(sessionID string) {
+	g := &m.quotaGate
 	if key, ok := g.sessions[sessionID]; ok {
 		delete(g.sessions, sessionID)
 		if pool := g.pools[key]; pool != nil {
@@ -269,6 +276,59 @@ func (m *Manager) unregisterQuotaGateSession(sessionID string) {
 		}
 	}
 	m.revokePermitLocked(sessionID)
+}
+
+func (m *Manager) quotaGateHasContinuingPermit(sessionID string) bool {
+	if m == nil || strings.TrimSpace(sessionID) == "" {
+		return false
+	}
+	g := &m.quotaGate
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	permit := g.permits[sessionID]
+	return permit != nil && !permit.firstOutput
+}
+
+func (m *Manager) quotaGateContinuingInfo(sessionID string) (*QuotaWaitInfo, bool) {
+	if m == nil || strings.TrimSpace(sessionID) == "" {
+		return nil, false
+	}
+	g := &m.quotaGate
+	g.mu.Lock()
+	permit := g.permits[sessionID]
+	if permit == nil || permit.firstOutput || permit.continuing == nil {
+		g.mu.Unlock()
+		return nil, false
+	}
+	info := permit.continuing.Clone()
+	key := permit.key
+	g.mu.Unlock()
+	if pool, routed := m.lookupProviderPool(key.provider, key.model); routed && pool.ReopensAt != nil {
+		if info.Until == nil || pool.ReopensAt.After(*info.Until) {
+			info.Until = cloneTimePtr(pool.ReopensAt)
+		}
+	}
+	info.State = QuotaWaitStateContinuing
+	return info, true
+}
+
+func (m *Manager) quotaGateIsKeepOnly(sessionID string) bool {
+	if m == nil || strings.TrimSpace(sessionID) == "" {
+		return false
+	}
+	g := &m.quotaGate
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	key, ok := g.sessions[sessionID]
+	if !ok {
+		return false
+	}
+	pool := g.pools[key]
+	if pool == nil {
+		return false
+	}
+	entry := pool.entries[sessionID]
+	return entry != nil && entry.keepOnly
 }
 
 func (m *Manager) cancelPoolTimerLocked(pool *quotaGatePool) {

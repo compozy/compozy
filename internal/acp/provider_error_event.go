@@ -25,6 +25,8 @@ type ProviderErrorDiagnostic struct {
 	// RetryAt is the time at which the provider accepts work again. It is absent when the provider
 	// did not give one.
 	RetryAt *time.Time `json:"retry_at,omitempty"`
+	// QuotaWait reports that this refusal entered a provider-quota wait.
+	QuotaWait bool `json:"quota_wait,omitempty"`
 }
 
 func (p *AgentProcess) promptErrorEvent(req PromptRequest, err error, timestamp time.Time) AgentEvent {

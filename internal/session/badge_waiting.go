@@ -26,7 +26,7 @@ func waitingFromInfo(info *Info) bool {
 	if info == nil {
 		return false
 	}
-	if info.QuotaWait != nil {
+	if info.QuotaWait.IsActiveWait() {
 		return true
 	}
 	return info.Supervision != nil && WaitingOnFor(info.Supervision.WorkSignals) != ""

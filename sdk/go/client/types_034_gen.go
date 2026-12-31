@@ -4,6 +4,17 @@ package client
 
 import "time"
 
+// SettingsAttentionResponse is a daemon API value.
+type SettingsAttentionResponse struct {
+	Section         SettingsSectionName        `json:"section"`
+	Scope           SettingsLayeredScopeKind   `json:"scope"`
+	Revision        string                     `json:"revision,omitempty"`
+	WorkspaceID     string                     `json:"workspace_id,omitempty"`
+	Profile         string                     `json:"profile,omitempty"`
+	AvailableScopes []SettingsLayeredScopeKind `json:"available_scopes"`
+	Config          SettingsAttentionPayload   `json:"config"`
+}
+
 // SettingsAutomationConfigPayload is a daemon API value.
 type SettingsAutomationConfigPayload struct {
 	Enabled           bool            `json:"enabled"`
@@ -436,14 +447,4 @@ type SettingsMCPAuthConfigViewPayload struct {
 // SettingsMCPAuthExchangeRequest is a daemon API value.
 type SettingsMCPAuthExchangeRequest struct {
 	RedirectURL string `json:"redirect_url"`
-}
-
-// SettingsMCPAuthRefreshFailurePayload is a daemon API value.
-type SettingsMCPAuthRefreshFailurePayload struct {
-	Class         string    `json:"class"`
-	HTTPStatus    int       `json:"http_status,omitempty"`
-	OAuthError    string    `json:"oauth_error,omitempty"`
-	GrantRejected bool      `json:"grant_rejected"`
-	Attempts      int       `json:"attempts"`
-	OccurredAt    time.Time `json:"occurred_at"`
 }

@@ -154,8 +154,8 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/components/schemas/SendPromptResultPayload", []string{"held_reason", "held_instance_id"}},
 	{"#/components/schemas/SessionInputPayload", []string{"held_reason", "held_instance_id"}},
 	{"#/components/schemas/WorkSignal", []string{"held_reason", "held_instance_id"}},
-	// A provider limit carries its reset time on the refusal and on each wake that waits for it.
-	{"#/components/schemas/ProviderErrorDiagnostic", []string{"retry_at"}},
+	// A provider limit carries its reset time and quota-wait flag on the refusal and on each wake that waits for it.
+	{"#/components/schemas/ProviderErrorDiagnostic", []string{"retry_at", "quota_wait"}},
 	{"#/components/schemas/SessionInputPayload", []string{"held_until"}},
 	// Queued input rows: input held while an always-on lineage is paused.
 	{"#/", []string{"held"}},

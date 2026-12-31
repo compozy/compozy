@@ -161,8 +161,7 @@ func (m *Manager) evaluateQuotaGateForEntry(
 				return quotaGateRun
 			}
 			if wait.Attempt >= quotaGateMaxRefusals {
-				m.revokePermitLocked(sessionID)
-				m.registerQuotaGateWaitLocked(sessionID, key, wait.WaitStartedAt, notBefore, true, false, entry.ID)
+				m.unregisterQuotaGateSessionLocked(sessionID)
 				return quotaGateKeep
 			}
 			if !notBefore.IsZero() && notBefore.After(now) {
@@ -179,7 +178,7 @@ func (m *Manager) evaluateQuotaGateForEntry(
 					if pool := g.pools[permit.key]; pool != nil {
 						m.stopPoolReleaseLocked(pool)
 					}
-					m.registerQuotaGateWaitLocked(sessionID, key, wait.WaitStartedAt, notBefore, true, false, entry.ID)
+					m.registerQuotaGateWaitLocked(sessionID, key, wait.WaitStartedAt, notBefore, false, false, entry.ID)
 					return quotaGateKeep
 				}
 				if state.Status != ProviderPoolOpen {
@@ -200,12 +199,12 @@ func (m *Manager) evaluateQuotaGateForEntry(
 		}
 	}
 	if wait.Attempt >= quotaGateMaxRefusals {
-		m.registerQuotaGateWaitLocked(sessionID, key, wait.WaitStartedAt, notBefore, true, false, entry.ID)
+		m.unregisterQuotaGateSessionLocked(sessionID)
 		return quotaGateKeep
 	}
 	state, routed := m.lookupProviderPool(wait.Provider, wait.Model)
 	if routed && !state.ResumeSessions {
-		m.registerQuotaGateWaitLocked(sessionID, key, wait.WaitStartedAt, notBefore, true, false, entry.ID)
+		m.registerQuotaGateWaitLocked(sessionID, key, wait.WaitStartedAt, notBefore, false, false, entry.ID)
 		return quotaGateKeep
 	}
 	if routed && (state.Status == ProviderPoolUnknown || state.Status == ProviderPoolNoAccount) {

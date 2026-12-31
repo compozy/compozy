@@ -10,6 +10,7 @@ import (
 	"github.com/compozy/compozy/internal/extensioninput"
 	"github.com/compozy/compozy/internal/loop/dsl"
 	"github.com/compozy/compozy/internal/providerproxy"
+	"github.com/compozy/compozy/internal/session"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	"github.com/compozy/compozy/internal/windowmanager"
 	"github.com/getkin/kin-openapi/openapi3"
@@ -74,6 +75,17 @@ var schemaCustomizers = map[reflect.Type]func(*openapi3.Schema){
 				string(providerproxy.Waiting),
 				string(providerproxy.NoAccount),
 				string(providerproxy.Unknown),
+			},
+		)
+	},
+	reflect.TypeFor[contract.SessionQuotaWaitPayload](): func(schema *openapi3.Schema) {
+		setStringEnum(
+			schema.Properties["state"].Value,
+			[]string{
+				string(session.QuotaWaitStateWaiting),
+				string(session.QuotaWaitStateResumeOff),
+				string(session.QuotaWaitStateContinuing),
+				string(session.QuotaWaitStateAttemptsEnded),
 			},
 		)
 	},

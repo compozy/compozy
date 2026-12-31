@@ -36,6 +36,7 @@ type queuedInput struct {
 	browserAnnotationsJSON string
 	humanIngress           bool
 	appIngress             bool
+	originClass            string
 	attachments            []AttachmentMeta
 	sessionGeneration      int64
 	priority               int
@@ -54,7 +55,7 @@ func queuedInputFromEntry(entry *store.SessionInputQueueEntry) queuedInput {
 		mode: entry.Mode, status: entry.Status, text: entry.Text, runtime: entry.Runtime,
 		skillInvocations: append([]commandpkg.Invocation(nil), entry.SkillInvocations...),
 		mentions:         storedMentions(entry.MentionsJSON), browserAnnotationsJSON: entry.BrowserAnnotationsJSON,
-		humanIngress: entry.HumanIngress, appIngress: entry.AppIngress,
+		humanIngress: entry.HumanIngress, appIngress: entry.AppIngress, originClass: entry.OriginClass,
 		attachments: attachmentMetaFromStore(entry.Attachments), sessionGeneration: entry.SessionGeneration,
 		priority: entry.Priority, taskRunID: entry.TaskRunID, attemptCount: entry.AttemptCount,
 	}

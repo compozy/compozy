@@ -4,6 +4,16 @@ package client
 
 import "time"
 
+// SettingsMCPAuthRefreshFailurePayload is a daemon API value.
+type SettingsMCPAuthRefreshFailurePayload struct {
+	Class         string    `json:"class"`
+	HTTPStatus    int       `json:"http_status,omitempty"`
+	OAuthError    string    `json:"oauth_error,omitempty"`
+	GrantRejected bool      `json:"grant_rejected"`
+	Attempts      int       `json:"attempts"`
+	OccurredAt    time.Time `json:"occurred_at"`
+}
+
 // SettingsMCPAuthStatusPayload is a daemon API value.
 type SettingsMCPAuthStatusPayload struct {
 	ServerName         string                                `json:"server_name"`
@@ -435,9 +445,4 @@ type SettingsProvidersResponse struct {
 	Scope           SettingsUserScopeKind         `json:"scope"`
 	AvailableScopes []SettingsUserScopeKind       `json:"available_scopes"`
 	Providers       []SettingsProviderItemPayload `json:"providers"`
-}
-
-// SettingsRedactPayload is a daemon API value.
-type SettingsRedactPayload struct {
-	Enabled bool `json:"enabled"`
 }

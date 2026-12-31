@@ -21761,6 +21761,7 @@ export interface components {
       /** Format: uint64 */
       occurrence_count: number;
       provider: string;
+      quota_wait?: boolean;
       /** Format: date-time */
       retry_at?: string | null;
     };
@@ -24926,9 +24927,12 @@ export interface components {
     };
     SessionQuotaWaitPayload: {
       attempt: number;
+      message_waiting: boolean;
       provider: string;
       /** Format: date-time */
       since: string;
+      /** @enum {string} */
+      state: "waiting" | "resume_off" | "continuing" | "attempts_ended";
       /** Format: date-time */
       until?: string | null;
     };

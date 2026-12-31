@@ -4,6 +4,28 @@ package client
 
 import "time"
 
+// RuntimeSpec is a daemon API value.
+type RuntimeSpec struct {
+	Provider   string      `json:"provider,omitempty"`
+	Model      string      `json:"model,omitempty"`
+	Reasoning  string      `json:"reasoning,omitempty"`
+	Speed      Speed       `json:"speed,omitempty"`
+	ACPOptions []Selection `json:"acp_options,omitempty"`
+}
+
+// SaveScreenshotResult is a daemon API value.
+type SaveScreenshotResult struct {
+	TabID          string `json:"tab_id"`
+	Title          string `json:"title,omitempty"`
+	URL            string `json:"url,omitempty"`
+	ArtifactID     string `json:"artifact_id"`
+	ArtifactURL    string `json:"artifact_url"`
+	ScreenshotPath string `json:"screenshot_path"`
+}
+
+// ScheduleMode is a daemon API value.
+type ScheduleMode string
+
 // ScheduleSpec is a daemon API value.
 type ScheduleSpec struct {
 	Timezone            string                 `json:"timezone,omitempty"`
@@ -415,29 +437,3 @@ type SessionCatalogEventPayload struct {
 	SideSessionID            string `json:"side_session_id,omitempty"`
 	ActivityOnly             bool   `json:"activity_only,omitzero"`
 }
-
-// SessionCatalogFacetsPayload is a daemon API value.
-type SessionCatalogFacetsPayload struct {
-	InstancesNeedingAttention int                       `json:"instances_needing_attention"`
-	Board                     SessionBoardCountsPayload `json:"board"`
-	All                       int                       `json:"all"`
-	NeedsYou                  int                       `json:"needs_you"`
-	Working                   int                       `json:"working"`
-	Finished                  int                       `json:"finished"`
-	Idle                      int                       `json:"idle"`
-	TerminalApprovals         int                       `json:"terminal_approvals"`
-}
-
-// SessionCatalogFacetsResponse is a daemon API value.
-type SessionCatalogFacetsResponse struct {
-	LabelBuckets         []SessionLabelBucket            `json:"label_buckets,omitempty"`
-	LabelCatalogRevision string                          `json:"label_catalog_revision,omitempty"`
-	ByProfile            []SessionProfileFacetsPayload   `json:"by_profile"`
-	Facets               SessionCatalogFacetsPayload     `json:"facets"`
-	ByWorkspace          []SessionWorkspaceFacetsPayload `json:"by_workspace"`
-	Later                int                             `json:"later,omitempty"`
-	InstanceThreads      SessionCatalogInstanceThreads   `json:"instance_threads,omitempty"`
-}
-
-// SessionCatalogInstanceThreads is a daemon API value.
-type SessionCatalogInstanceThreads string

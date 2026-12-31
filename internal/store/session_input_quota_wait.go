@@ -22,6 +22,7 @@ const (
 type SessionInputQuotaWait struct {
 	Mode          string     `json:"mode"`
 	SourceTurnID  string     `json:"source_turn_id"`
+	UserTurnID    string     `json:"user_turn_id,omitempty"`
 	Provider      string     `json:"provider"`
 	Model         string     `json:"model,omitempty"`
 	RouteID       string     `json:"route_id,omitempty"`
@@ -48,6 +49,7 @@ func (w *SessionInputQuotaWait) Normalize() *SessionInputQuotaWait {
 	normalized := &SessionInputQuotaWait{
 		Mode:          strings.TrimSpace(w.Mode),
 		SourceTurnID:  strings.TrimSpace(w.SourceTurnID),
+		UserTurnID:    strings.TrimSpace(w.UserTurnID),
 		Provider:      strings.TrimSpace(w.Provider),
 		Model:         strings.TrimSpace(w.Model),
 		RouteID:       strings.TrimSpace(w.RouteID),
