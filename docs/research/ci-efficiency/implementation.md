@@ -189,8 +189,8 @@ The CI heavy aggregator explicitly allows that release-owned call instead of
 starting a duplicate matrix. Main CI runs already use non-cancelling concurrency.
 
 Five shards own daemon, six own globaldb and three own all other integration
-packages. Each group uses duration-weighted LPT assignment and independent cache
-keys. Every package receives an exact top-level test regex. Discovery compares the
+packages. Each group uses duration-weighted LPT assignment. All shards restore the
+shared Go race build cache. Every package receives an exact top-level test regex. Discovery compares the
 actual Go-selected test files with and without the integration tag, including
 external test packages and platform constraints. It parses declarations without
 compiling test binaries. Untagged unit tests stay in the race unit lane. Functions
