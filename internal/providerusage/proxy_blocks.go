@@ -70,7 +70,30 @@ func windowMatchesModelBlock(w Window, blockModel string) bool {
 	if slug == "" {
 		return false
 	}
-	return windowModelIdentity(w) == slug
+	id := windowModelIdentity(w)
+	if id == "" {
+		return false
+	}
+	if id == slug {
+		return true
+	}
+	if isClaudeModelWindow(w) {
+		return slugHasSegment(slug, id)
+	}
+	return false
+}
+
+func isClaudeModelWindow(w Window) bool {
+	return w.ID == "weekly_opus" || w.ID == "model:sonnet:weekly"
+}
+
+func slugHasSegment(slug, segment string) bool {
+	for part := range strings.SplitSeq(slug, "-") {
+		if part == segment {
+			return true
+		}
+	}
+	return false
 }
 
 func windowModelIdentity(w Window) string {
