@@ -2,6 +2,13 @@
 // height the row had the last time a transcript showed it at the same text layout, or an estimate.
 
 import {
+  transcriptRowKey,
+  type AgentMessageIndex,
+} from "@/systems/session/lib/agent-message-types";
+import { toTimelineParts } from "@/systems/session/lib/timeline-message-parts";
+
+import { assistantDataPartMarkRole } from "./session-agent-message-parts";
+import {
   DEFAULT_TRANSCRIPT_LAYOUT,
   estimateMessageSize,
   type TranscriptLayout,
@@ -35,14 +42,83 @@ function layoutOf(viewport: HTMLElement): TranscriptLayout {
   };
 }
 
+interface SizedMessage {
+  id?: unknown;
+  role?: unknown;
+  content?: unknown;
+}
+
+function assistantPartsMarkState(
+  message: SizedMessage,
+  messageId: string,
+  agentMessages: AgentMessageIndex
+): string {
+  const parts = toTimelineParts({ id: messageId, content: message.content });
+  let partStates = "";
+  for (let index = 0; index < parts.length; index += 1) {
+    const part = parts[index];
+    if (part.parentToolCallId || part.kind !== "data") continue;
+    const role = assistantDataPartMarkRole(part, messageId, agentMessages);
+    if (role !== null) partStates += `,${index}:${role}`;
+  }
+  return partStates === "" ? "marks" : `marks${partStates}`;
+}
+
+// The virtualizer asks for every unmeasured row on each render, and the index keeps its identity
+// while plain text streams, so one classification serves all those reads.
+const markStates = new WeakMap<AgentMessageIndex, WeakMap<object, string>>();
+
+/**
+ * The row's resolved mark/hidden state under `agentMessages`, including assistant-message data
+ * parts. Loading older history can demote an anchor into a hidden row without replacing its
+ * message object, so both caches key on this classification rather than a boolean flag.
+ */
+function rowMarkState(message: object, agentMessages: AgentMessageIndex | null): string {
+  if (agentMessages === null) return "";
+  if (agentMessages.markByAnchor.size === 0 && agentMessages.hidden.size === 0) return "marks";
+  let states = markStates.get(agentMessages);
+  if (states === undefined) {
+    states = new WeakMap();
+    markStates.set(agentMessages, states);
+  }
+  const known = states.get(message);
+  if (known !== undefined) return known;
+  const state = resolveRowMarkState(message as SizedMessage, agentMessages);
+  states.set(message, state);
+  return state;
+}
+
+function resolveRowMarkState(sized: SizedMessage, agentMessages: AgentMessageIndex): string {
+  if (typeof sized.id !== "string" || sized.id === "") return "marks";
+  const topKey = transcriptRowKey(sized.id, null);
+  if (agentMessages.hidden.has(topKey)) return "hidden";
+  if (agentMessages.markByAnchor.has(topKey)) return "anchor";
+  if (sized.role === "user") return "marks";
+  return assistantPartsMarkState(sized, sized.id, agentMessages);
+}
+
 // By message object: a loaded transcript keeps its message objects while the reader is in another
 // session, and drops them with its cache.
 const measuredHeights = new WeakMap<object, { layout: string; height: number }>();
 
+function rowLayoutKey(viewport: HTMLElement, markState: string): string {
+  const base = textLayoutOf(viewport);
+  return markState === "" ? base : `${base}|row:${markState}`;
+}
+
 export interface ThreadRowSizes {
   /** `viewport` is `null` before the transcript mounts, and has no width while its pane is hidden. */
-  estimate: (message: unknown, viewport: HTMLElement | null) => number;
-  measured: (message: unknown, viewport: HTMLElement | null, height: number) => void;
+  estimate: (
+    message: unknown,
+    viewport: HTMLElement | null,
+    agentMessages?: AgentMessageIndex | null
+  ) => number;
+  measured: (
+    message: unknown,
+    viewport: HTMLElement | null,
+    height: number,
+    agentMessages?: AgentMessageIndex | null
+  ) => void;
 }
 
 /**
@@ -51,27 +127,33 @@ export interface ThreadRowSizes {
  * that measured it) would move the text in view, because no scroll correction covers it.
  */
 export function createThreadRowSizes(): ThreadRowSizes {
-  const given = new WeakMap<object, { height: number; laidOut: boolean }>();
+  const given = new WeakMap<object, { height: number; laidOut: boolean; markState: string }>();
   return {
-    estimate: (message, viewport) => {
+    estimate: (message, viewport, agentMessages = null) => {
       if (message === null || typeof message !== "object") return VIRTUAL_MESSAGE_ESTIMATE;
+      const markState = rowMarkState(message, agentMessages);
       const known = given.get(message);
       // Before the width: the virtualizer asks for each unmeasured row on every render.
-      if (known?.laidOut) return known.height;
+      if (known?.laidOut && known.markState === markState) return known.height;
       const laidOut = viewport !== null && viewport.clientWidth > 0;
-      if (known && !laidOut) return known.height;
+      if (known && !laidOut && known.markState === markState) return known.height;
       const measured = laidOut ? measuredHeights.get(message) : undefined;
       const height =
-        measured !== undefined && laidOut && measured.layout === textLayoutOf(viewport)
+        measured !== undefined && laidOut && measured.layout === rowLayoutKey(viewport, markState)
           ? measured.height
-          : estimateMessageSize(message, laidOut ? layoutOf(viewport) : DEFAULT_TRANSCRIPT_LAYOUT);
-      given.set(message, { height, laidOut });
+          : estimateMessageSize(
+              message,
+              laidOut ? layoutOf(viewport) : DEFAULT_TRANSCRIPT_LAYOUT,
+              agentMessages
+            );
+      given.set(message, { height, laidOut, markState });
       return height;
     },
-    measured: (message, viewport, height) => {
+    measured: (message, viewport, height, agentMessages = null) => {
       if (message === null || typeof message !== "object") return;
       if (viewport === null || viewport.clientWidth === 0) return;
-      measuredHeights.set(message, { layout: textLayoutOf(viewport), height });
+      const markState = rowMarkState(message, agentMessages);
+      measuredHeights.set(message, { layout: rowLayoutKey(viewport, markState), height });
     },
   };
 }

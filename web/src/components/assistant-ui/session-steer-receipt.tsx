@@ -33,7 +33,7 @@ export function SessionSteerReceipt({ provenance }: { provenance: SteerProvenanc
     );
   }
   if (sender) {
-    return <SessionPeerReceipt provenance={provenance} origin={sender} />;
+    return <SessionPeerReceiptCard provenance={provenance} origin={sender} />;
   }
   const superseded = provenance.kind === "superseded";
   return (
@@ -53,7 +53,7 @@ export function SessionSteerReceipt({ provenance }: { provenance: SteerProvenanc
   );
 }
 
-function SessionPeerReceipt({
+function SessionPeerReceiptCard({
   provenance,
   origin,
 }: {

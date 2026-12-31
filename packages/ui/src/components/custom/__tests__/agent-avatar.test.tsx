@@ -17,6 +17,7 @@ import { AgentHead, LookAvatar } from "../../../agent-looks";
 import { BODIES, bodyForName } from "../../../agent-looks/bodies/library";
 import { CHARACTERS } from "../../../agent-looks/library/characters";
 import { AGENT_AVATAR_STATE_LABEL } from "../../../lib/agent-avatar";
+import { agentAvatarColor } from "../../../lib/agent-avatar-uri";
 import { AgentAvatar } from "../agent-avatar";
 import BODY_OF_NAME from "./fixtures/agent-body-names.json";
 
@@ -212,6 +213,25 @@ describe("AgentAvatar", () => {
 
   it("Should derive the same body hue from a saved color", () => {
     expect(agentAvatarHue("#7c5cff")).toBeCloseTo(agentAvatarHue("#7C5CFF"));
+  });
+
+  it("Should resolve a representative hex color for every appearance kind", () => {
+    const generated = agentAvatarColor(GENERATED);
+    const otherGenerated = agentAvatarColor({
+      avatar: "generated",
+      seed: "billing",
+      generation: 1,
+    });
+    expect(generated).toMatch(/^#[0-9a-f]{6}$/i);
+    expect(otherGenerated).toMatch(/^#[0-9a-f]{6}$/i);
+    expect(generated).not.toBe(otherGenerated);
+    expect(agentAvatarColor({ ...GENERATED, color: "#2aa8a8" })).toBe("#2aa8a8");
+
+    expect(agentAvatarColor(CHARACTER)).toBe("#4f8fe0");
+    expect(agentAvatarColor({ ...CHARACTER, color: "#d8475c" })).toBe("#d8475c");
+
+    expect(agentAvatarColor({ avatar: "icon", icon: "compass", color: "#2aa8a8" })).toBe("#2aa8a8");
+    expect(agentAvatarColor({ avatar: "emoji", emoji: "🦊" })).toBe("#7c5cff");
   });
 });
 

@@ -185,3 +185,29 @@ export interface SessionComponentRow extends SessionBaseRow {
   /** The call's tool id when the card stands below a collapsed line; the card names it. */
   toolName?: string;
 }
+
+/**
+ * Folds consecutive reasoning parts (same turn, uninterrupted by other kinds)
+ * into one row: the grouped text is the parts joined by a blank line so nothing
+ * is lost, `updateCount` counts the grouped updates, and `streaming` stays
+ * true while any part is still live.
+ */
+export function reasoningRowFromCluster(
+  parts: SessionTimelineReasoningPart[]
+): SessionReasoningRow {
+  const first = parts[0];
+  const textParts: string[] = [];
+  for (const part of parts) {
+    if (part.text.length > 0) textParts.push(part.text);
+  }
+  return {
+    kind: "reasoning",
+    id: `reasoning:${first?.id ?? "empty"}`,
+    turnId: first?.turnId,
+    timestamp: first?.timestamp,
+    parts: [...parts],
+    text: textParts.join("\n\n"),
+    updateCount: parts.length,
+    streaming: parts.some(part => part.state === "running" || part.state === "streaming"),
+  };
+}

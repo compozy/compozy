@@ -1,5 +1,6 @@
 import { flattenTranscriptEntries, nextTranscriptPageParam } from "@compozy/client-core";
 import { useLocale } from "@compozy/i18n/react";
+import { useAgentIdentityResolverView } from "@/systems/agent/hooks/use-agent-identity-view";
 import { useSessionRuntimeRenderContext } from "@/systems/session/hooks/use-session-runtime-render-context";
 import { loadMatchedTool } from "@/systems/session/lib/session-tool-details";
 import { useProfileSwitchEpoch } from "@/systems/profiles";
@@ -7,6 +8,7 @@ import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import {
   type RefObject,
+  use,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -14,6 +16,11 @@ import {
   useRef,
   useState,
 } from "react";
+
+import {
+  AgentMessageIndexContext,
+  AgentMessagesDrawerContext,
+} from "@/systems/session/contexts/agent-messages-context-value";
 
 import {
   type SessionFindModel,
@@ -24,7 +31,6 @@ import { sessionTranscriptOptions } from "@/systems/session/lib/query-options";
 import {
   findMatchSegments,
   findNeedles,
-  findShortcutSeed,
   isFindShortcut,
   isSequenceLoaded,
   navigationRefreshKey,
@@ -44,13 +50,18 @@ import type {
   SessionTranscriptSearchMatch,
   SessionTranscriptSearchMode,
 } from "@/systems/session/types";
+import { resolveFindMatchSender } from "../session-navigation-agent-messages";
 import {
+  findShortcutScoped,
+  focusThreadComposer,
   jumpToTrailSequence,
   landNavigationSequence,
   loadNavigationHistory,
   NAVIGATION_LANDING_OFFSET_PX,
   type NavigationLiveState,
+  seedFromSelection,
 } from "../session-navigation-jump";
+import { useDrawerFindSync } from "./use-drawer-find-sync";
 import { useSessionFindRequest } from "./use-session-find-request";
 import { useSubagentNavigationReveal } from "./use-subagent-navigation-reveal";
 import type {
@@ -62,11 +73,8 @@ import type {
 export const NAVIGATION_STREAM_REFRESH_MS = 5_000;
 /** The trail rail needs room beside the transcript column (find-trail artboard). */
 export const TRAIL_MIN_PANE_WIDTH_PX = 864;
-const OS_WINDOW_SELECTOR = '[data-slot="os-window-surface"]';
-const COMPOSER_INPUT_SELECTOR = '[data-testid="composer-input"]';
-const COMPOSER_EDITABLE_SELECTOR = `${COMPOSER_INPUT_SELECTOR} [contenteditable="true"]`;
-const THREAD_ROOT_SELECTOR = "[data-thread-root]";
 const EMPTY_COUNTS: ReadonlyMap<string, number> = new Map();
+const EMPTY_NEEDLES: readonly string[] = [];
 const EMPTY_RELEASED: ReadonlySet<string> = new Set();
 
 interface VisibleRows {
@@ -94,6 +102,7 @@ export interface SessionNavigationHost {
   findFocusKey: number;
   closeFind: () => void;
   isSequenceFolded: (sequence: number) => boolean;
+  resolveMatchSender: (match: SessionTranscriptSearchMatch) => string | null;
   resolveMatchTime: (match: SessionTranscriptSearchMatch) => number | null;
   resolveMatchSegments: (match: SessionTranscriptSearchMatch) => SessionFindSnippetSegment[];
   /** A jump is loading or landing: far pages must not be released under it. */
@@ -110,21 +119,6 @@ export interface SessionNavigationHost {
     visibleRange: SessionSequenceRange | null;
     onJumpToSequence: (sequence: number) => void;
   };
-}
-
-/** ⌘F belongs to the focused session window; outside the OS shell the viewport is the only one. */
-function findShortcutScoped(viewport: HTMLElement): boolean {
-  const frame = viewport.closest(OS_WINDOW_SELECTOR);
-  return frame === null || frame.hasAttribute("data-focused");
-}
-
-function seedFromSelection(viewport: HTMLElement): string {
-  const selection = window.getSelection();
-  if (!selection || selection.isCollapsed) return "";
-  const root = viewport.closest(THREAD_ROOT_SELECTOR) ?? viewport;
-  const anchor = selection.anchorNode;
-  if (!anchor || !root.contains(anchor)) return "";
-  return findShortcutSeed(selection.toString());
 }
 
 interface FindState {
@@ -201,6 +195,9 @@ export function useSessionNavigationHost({
   scrollToMessage,
 }: SessionNavigationHostOptions): SessionNavigationHost {
   const locale = useLocale();
+  const drawerStore = use(AgentMessagesDrawerContext);
+  const agentMessages = use(AgentMessageIndexContext);
+  const resolveAgent = useAgentIdentityResolverView();
 
   const computerId = useCurrentComputerId();
   const queryClient = useQueryClient();
@@ -239,6 +236,8 @@ export function useSessionNavigationHost({
   // Jumps outlive the render that started them (pages land in between), so the
   // async handlers read the current scroll owner and matches through one ref.
   const latest = useRef<NavigationLiveState>({
+    agentMessages,
+    drawerStore,
     matches: [],
     needles: [],
     readVisibleMessageIds,
@@ -274,6 +273,7 @@ export function useSessionNavigationHost({
     },
   });
   // Declared after the hook it reads. A closure over a later hook result cannot be memoized.
+  const activeDrawerItemRef = useRef<((itemKey: string | null) => void) | null>(null);
   const jumpToSequence = (sequence: number) => {
     nativeNavigation.clear();
     const request = ++landing.current;
@@ -286,6 +286,7 @@ export function useSessionNavigationHost({
           cursor,
           index
         ),
+      onAgentMessageLanded: itemKey => activeDrawerItemRef.current?.(itemKey),
       readIndex,
       latest,
       setJumpActive,
@@ -308,10 +309,17 @@ export function useSessionNavigationHost({
     workspaceId,
   });
 
-  const needles = findState ? findNeedles(find.matches, find.committedQuery, find.mode) : [];
+  const needles = findState
+    ? findNeedles(find.matches, find.committedQuery, find.mode)
+    : EMPTY_NEEDLES;
 
-  useEffect(() => {
+  const drawerFind = useDrawerFindSync(latest, findState !== null, needles);
+
+  useLayoutEffect(() => {
+    activeDrawerItemRef.current = drawerFind.setActiveItemKey;
     latest.current = {
+      agentMessages,
+      drawerStore,
       matches: find.matches,
       needles,
       readVisibleMessageIds,
@@ -412,11 +420,8 @@ export function useSessionNavigationHost({
     landing.current += 1;
     setJumpActive(false);
     setFindState(null);
-    const root = viewportRef.current?.closest(THREAD_ROOT_SELECTOR);
-    const editable =
-      root?.querySelector<HTMLElement>(COMPOSER_EDITABLE_SELECTOR) ??
-      root?.querySelector<HTMLElement>(COMPOSER_INPUT_SELECTOR);
-    editable?.focus();
+    drawerFind.clear();
+    focusThreadComposer(viewportRef.current);
   };
 
   // "Behind a fold" as the daemon located it: reasoning or transient tool work
@@ -454,6 +459,19 @@ export function useSessionNavigationHost({
     },
     refreshKey,
     resolveMatchSegments: match => findMatchSegments(match, find.committedQuery, find.mode),
+    resolveMatchSender: match => {
+      const entry = index.bySequence.get(match.sequence);
+      return resolveFindMatchSender({
+        agentMessages,
+        computerId,
+        entry,
+        locale,
+        queryClient,
+        resolveAgentLabel: name => resolveAgent(name).label,
+        source: findMatchSource(match, entry),
+        workspaceId,
+      });
+    },
     resolveMatchTime: match => index.bySequence.get(match.sequence)?.at ?? null,
     target: {
       activeMessageId: activeEntry?.messageId ?? null,

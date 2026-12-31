@@ -248,9 +248,9 @@ attributable.
 - Workers report milestones only: plan ready, blocked, PR opened, CI diagnosis, final result. They set
   `supersede: true` on status updates so only the latest is delivered, and `notify_on_complete` only
   when they need an answer.
-- The supervisor answers with `in_reply_to` set to the worker's `message_id`. Urgent corrections use
-  `mode: "steer"`; routine additions can be queued, and a long-running worker still receives them
-  through `session.messaging.queue_promote_after`.
+- The supervisor copies the message ID from the worker's header into `in_reply_to` when available.
+  Use `mode: "steer"` for urgent corrections. Queue routine additions.
+  A long-running worker receives them through `session.messaging.queue_promote_after`.
 - Workers do not co-edit shared files such as `docs/_memory/change-impact.md`; impact notes go in the
   PR body and the supervisor consolidates them.
 - A `message_rate_limited` or `message_hop_limit` error means too many messages or a forwarding chain,

@@ -190,6 +190,7 @@ Use `compozy__session_search` (`session_id`, optional `workspace`, literal `q`, 
 maximum 1000, query 1–4096 bytes. Matching is case-insensitive and treats wildcard characters
 literally. An empty array is a valid no-match result. Results use stable message start
 sequences in chronological order and never include another workspace's session.
+For a user message, the optional `origin` identifies the sender. Older messages can lack this field.
 Set `match` to `words` (CLI `--match words`) to find messages that have every word, in any order
 and without regard to accents. Quotes keep a phrase together. A `words` search reads only the visible
 text of user and assistant messages, and each match adds `segments`, which mark the words found.

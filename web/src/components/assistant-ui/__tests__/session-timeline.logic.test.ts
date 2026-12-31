@@ -2,7 +2,17 @@ import { deriveToolRowStatus } from "@compozy/client-core";
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { describe, expect, it } from "vitest";
 
+import {
+  transcriptRowKey,
+  type AgentMessageIndex,
+  type AgentMessageMark,
+} from "@/systems/session/lib/agent-message-types";
 import { toThreadMessageLikes } from "@/systems/session/lib/session-thread-repository";
+import { PROMPT_STEERED_MARKER } from "@/systems/session/lib/steer-marker";
+import {
+  deriveSteerProvenance,
+  emptySteerProvenance,
+} from "@/systems/session/lib/steer-provenance";
 import { toTimelineParts } from "@/systems/session/lib/timeline-message-parts";
 import { toolMessageFromPart } from "@/components/assistant-ui/session-timeline-tool-message";
 import type { SessionMessage } from "@/systems/session/types";
@@ -18,8 +28,9 @@ import {
 } from "../session-timeline.logic";
 import { betweenGroupedCalls } from "../session-timeline-work";
 import { rowContainsPart } from "../session-timeline-reveal";
+import { assistantMessagePlacement } from "../session-assistant-message.logic";
 import { createThreadRowSizes } from "../thread-row-sizes";
-import { estimateMessageSize } from "../timeline-row-estimates";
+import { AGENT_MESSAGE_MARK_ESTIMATE, estimateMessageSize } from "../timeline-row-estimates";
 
 function tool(
   index: number,
@@ -2129,6 +2140,153 @@ describe("session timeline sent messages", () => {
     );
     expect(rows.map(row => row.kind)).toEqual(["turn-fold", "session-message", "text"]);
   });
+
+  it("Should keep session steer receipt rows outside collapsed settled turn folds while folding operator and bound steers", () => {
+    const sessionOrigin = {
+      kind: "session",
+      session_id: "sess-peer",
+      workspace_id: "ws-alpha",
+      agent_name: "claude",
+      title_at_send: "Peer session",
+      hop: 1,
+      notify_on_complete: false,
+    };
+
+    const steerEventPart = (
+      id: string,
+      messageId: string,
+      authoredText: string,
+      origin?: Record<string, unknown>,
+      timestamp = "2026-07-07T12:00:05Z"
+    ): SessionTimelineDataPart => ({
+      kind: "data",
+      id,
+      name: "data-compozy-event",
+      turnId: "turn-1",
+      timestamp,
+      data: {
+        type: "transcript_marker.created",
+        turn_id: "turn-1",
+        timestamp,
+        marker: {
+          kind: PROMPT_STEERED_MARKER,
+          summary: "Steered into live turn.",
+          occurred_at: timestamp,
+          evidence: {
+            message_id: messageId,
+            authored_text: authoredText,
+            steer_delivery: "pending_injection",
+            ...(origin ? { origin } : {}),
+          },
+        },
+      },
+    });
+
+    // Case 1: Inline-origin session steer receipt stays outside the collapsed work fold.
+    const inlineSteer = steerEventPart(
+      "steer-inline",
+      "authored-inline",
+      "Check retry budget",
+      sessionOrigin
+    );
+    const inlineMsg = {
+      id: "turn-1",
+      role: "assistant",
+      content: [{ id: inlineSteer.id, type: "data-compozy-event", data: inlineSteer.data }],
+    };
+    const inlineProvenance = deriveSteerProvenance([inlineMsg], "en");
+    const inlineRows = deriveSessionRows(
+      [tool(1), tool(2), inlineSteer, text("t1", "Done after steer.", "turn-1")],
+      { foldSettledTurns: true, steerProvenance: inlineProvenance }
+    );
+    expect(inlineRows.map(row => row.kind)).toEqual(["turn-fold", "data", "text"]);
+    expect(inlineRows[1]?.id).toBe("data:steer-inline");
+    const inlineFold = inlineRows[0];
+    if (inlineFold?.kind !== "turn-fold") throw new Error("expected fold");
+    expect(inlineFold.rows.some(row => row.id === "data:steer-inline")).toBe(false);
+
+    // Case 2: Inherited-origin session steer receipt (resolved via steerProvenance) stays outside fold.
+    const earlierMarker = {
+      id: "earlier-accepted",
+      type: "data-compozy-event",
+      data: {
+        type: "transcript_marker.created",
+        turn_id: "turn-0",
+        timestamp: "2026-07-07T11:59:58Z",
+        marker: {
+          kind: "transcript_marker.prompt_accepted",
+          summary: "Accepted.",
+          occurred_at: "2026-07-07T11:59:58Z",
+          evidence: {
+            message_id: "authored-inherited",
+            authored_text: "Inherited peer steer",
+            origin: sessionOrigin,
+          },
+        },
+      },
+    };
+    const inheritedSteer = steerEventPart(
+      "steer-inherited",
+      "authored-inherited",
+      "Inherited peer steer"
+    );
+    const inheritedProvenance = deriveSteerProvenance(
+      [
+        { id: "turn-0", role: "assistant", content: [earlierMarker] },
+        {
+          id: "turn-1",
+          role: "assistant",
+          content: [
+            { id: inheritedSteer.id, type: "data-compozy-event", data: inheritedSteer.data },
+          ],
+        },
+      ],
+      "en"
+    );
+    const inheritedRows = deriveSessionRows(
+      [tool(1), tool(2), inheritedSteer, text("t1", "Done after inherited steer.", "turn-1")],
+      { foldSettledTurns: true, steerProvenance: inheritedProvenance }
+    );
+    expect(inheritedRows.map(row => row.kind)).toEqual(["turn-fold", "data", "text"]);
+    expect(inheritedRows[1]?.id).toBe("data:steer-inherited");
+
+    // Negative control 1: Operator steer receipt still folds inside the settled work fold.
+    const operatorSteer = steerEventPart("steer-op", "authored-op", "Operator steer");
+    const operatorProvenance = deriveSteerProvenance(
+      [
+        {
+          id: "turn-1",
+          role: "assistant",
+          content: [{ id: operatorSteer.id, type: "data-compozy-event", data: operatorSteer.data }],
+        },
+      ],
+      "en"
+    );
+    const operatorRows = deriveSessionRows(
+      [tool(1), tool(2), operatorSteer, text("t1", "Done.", "turn-1")],
+      { foldSettledTurns: true, steerProvenance: operatorProvenance }
+    );
+    expect(operatorRows.map(row => row.kind)).toEqual(["turn-fold", "text"]);
+
+    // Negative control 2: Session steer receipt bound to a loaded user message still folds.
+    const boundProvenance = deriveSteerProvenance(
+      [
+        {
+          id: "msg-loaded-user",
+          role: "user",
+          content: [{ type: "text", text: "Check retry budget" }],
+          metadata: { custom: { message_id: "authored-inline", origin: sessionOrigin } },
+        },
+        inlineMsg,
+      ],
+      "en"
+    );
+    const boundRows = deriveSessionRows(
+      [tool(1), tool(2), inlineSteer, text("t1", "Done.", "turn-1")],
+      { foldSettledTurns: true, steerProvenance: boundProvenance }
+    );
+    expect(boundRows.map(row => row.kind)).toEqual(["turn-fold", "text"]);
+  });
 });
 
 // Invariant: an allowed permission travels with its tool, without changing persisted parts or
@@ -2815,5 +2973,187 @@ describe("transcript row heights", () => {
 
     expect(createThreadRowSizes().estimate(message, paneOf(1_024))).toBe(731);
     expect(createThreadRowSizes().estimate(message, paneOf(420))).not.toBe(731);
+  });
+
+  it("UT-034 hides empty assistant shells and estimates hidden rows at 0 px and anchors at mark height", () => {
+    const sentPart = (toolCallId: string) => [
+      {
+        type: "tool-call",
+        toolCallId,
+        toolName: "compozy__session_prompt",
+        args: { message: "Check status" },
+        result: { status: "sent" },
+      },
+      {
+        type: "data-compozy-session-message",
+        data: {
+          tool_call_id: toolCallId,
+          target_session_id: "sess-target",
+          target_workspace_id: "ws-alpha",
+          state: "sent",
+          mode: "queue",
+        },
+      },
+    ];
+    const hiddenAssistant = { id: "turn-hidden", role: "assistant", content: sentPart("call-hid") };
+    const anchorAssistant = { id: "turn-anchor", role: "assistant", content: sentPart("call-anc") };
+    const hiddenUser = { id: "msg-hidden", role: "user", content: [prose("Hidden peer message")] };
+    const anchorUser = { id: "msg-anchor", role: "user", content: [prose("Anchor peer message")] };
+
+    const assistantAnchorKey = transcriptRowKey("turn-anchor", "session-message:call-anc");
+    const userAnchorKey = transcriptRowKey("msg-anchor", null);
+    const markFor = (anchor: typeof assistantAnchorKey): AgentMessageMark => ({
+      anchor,
+      itemKeys: ["item-1"],
+    });
+    const agentMessages: AgentMessageIndex = {
+      marks: [markFor(assistantAnchorKey), markFor(userAnchorKey)],
+      sections: [],
+      markByAnchor: new Map([
+        [assistantAnchorKey, markFor(assistantAnchorKey)],
+        [userAnchorKey, markFor(userAnchorKey)],
+      ]),
+      hidden: new Set([
+        transcriptRowKey("turn-hidden", "session-message:call-hid"),
+        transcriptRowKey("msg-hidden", null),
+      ]),
+      markOfItem: new Map(),
+      itemByKey: new Map(),
+      textByRow: new Map(),
+    };
+
+    const messages = [hiddenUser, hiddenAssistant, anchorUser, anchorAssistant];
+    const provenance = emptySteerProvenance();
+
+    const hiddenPlacement = assistantMessagePlacement(
+      messages,
+      "turn-hidden",
+      provenance,
+      undefined,
+      undefined,
+      agentMessages
+    );
+    expect(hiddenPlacement.renders).toBe(false);
+    expect(hiddenPlacement.hasRenderableContent).toBe(false);
+
+    const anchorPlacement = assistantMessagePlacement(
+      messages,
+      "turn-anchor",
+      provenance,
+      undefined,
+      undefined,
+      agentMessages
+    );
+    expect(anchorPlacement.renders).toBe(true);
+    expect(anchorPlacement.hasRenderableContent).toBe(true);
+    expect(anchorPlacement.isMarkOnly).toBe(true);
+
+    expect(estimateMessageSize(hiddenAssistant, undefined, agentMessages)).toBe(0);
+    expect(estimateMessageSize(hiddenUser, undefined, agentMessages)).toBe(0);
+    expect(estimateMessageSize(anchorAssistant, undefined, agentMessages)).toBe(
+      AGENT_MESSAGE_MARK_ESTIMATE
+    );
+    expect(estimateMessageSize(anchorUser, undefined, agentMessages)).toBe(
+      AGENT_MESSAGE_MARK_ESTIMATE
+    );
+  });
+
+  it("Should invalidate cached row heights when a row changes mark or hidden state (5099856050)", () => {
+    const sentPart = (toolCallId: string) => [
+      {
+        type: "tool-call",
+        toolCallId,
+        toolName: "compozy__session_prompt",
+        args: { message: "Check status" },
+        result: { status: "sent" },
+      },
+      {
+        type: "data-compozy-session-message",
+        data: {
+          tool_call_id: toolCallId,
+          target_session_id: "sess-target",
+          target_workspace_id: "ws-alpha",
+          state: "sent",
+          mode: "queue",
+        },
+      },
+    ];
+    const userMessage = { id: "msg-shift", role: "user", content: [prose("Peer update")] };
+    const assistantMessage = {
+      id: "turn-shift",
+      role: "assistant",
+      content: sentPart("call-shift"),
+    };
+    const mixedAssistant = {
+      id: "turn-mixed-shift",
+      role: "assistant",
+      content: [...sentPart("call-mixed"), prose(sentence.repeat(4))],
+    };
+
+    const userKey = transcriptRowKey("msg-shift", null);
+    const assistantKey = transcriptRowKey("turn-shift", "session-message:call-shift");
+    const mixedKey = transcriptRowKey("turn-mixed-shift", "session-message:call-mixed");
+    const markFor = (anchor: typeof userKey): AgentMessageMark => ({
+      anchor,
+      itemKeys: ["item-1"],
+    });
+    const anchorIndex: AgentMessageIndex = {
+      marks: [markFor(userKey), markFor(assistantKey), markFor(mixedKey)],
+      sections: [],
+      markByAnchor: new Map([
+        [userKey, markFor(userKey)],
+        [assistantKey, markFor(assistantKey)],
+        [mixedKey, markFor(mixedKey)],
+      ]),
+      hidden: new Set(),
+      markOfItem: new Map(),
+      itemByKey: new Map(),
+      textByRow: new Map(),
+    };
+    const hiddenIndex: AgentMessageIndex = {
+      marks: [],
+      sections: [],
+      markByAnchor: new Map(),
+      hidden: new Set([userKey, assistantKey, mixedKey]),
+      markOfItem: new Map(),
+      itemByKey: new Map(),
+      textByRow: new Map(),
+    };
+
+    const sizes = createThreadRowSizes();
+    const wide = paneOf(1_024);
+    const narrow = paneOf(420);
+
+    // Per-transcript cache keeps height across width changes while classification is unchanged.
+    expect(sizes.estimate(userMessage, wide, anchorIndex)).toBe(AGENT_MESSAGE_MARK_ESTIMATE);
+    expect(sizes.estimate(userMessage, narrow, anchorIndex)).toBe(AGENT_MESSAGE_MARK_ESTIMATE);
+
+    // Shared measured cache reuses height while classification matches.
+    sizes.measured(userMessage, wide, 62, anchorIndex);
+    expect(createThreadRowSizes().estimate(userMessage, wide, anchorIndex)).toBe(62);
+
+    // When older history turns the same user anchor into a hidden row, both caches invalidate.
+    expect(sizes.estimate(userMessage, wide, hiddenIndex)).toBe(0);
+    expect(createThreadRowSizes().estimate(userMessage, wide, hiddenIndex)).toBe(0);
+
+    // Same for mark-only assistant messages with data parts.
+    expect(sizes.estimate(assistantMessage, wide, anchorIndex)).toBe(AGENT_MESSAGE_MARK_ESTIMATE);
+    sizes.measured(assistantMessage, wide, 64, anchorIndex);
+    expect(createThreadRowSizes().estimate(assistantMessage, wide, anchorIndex)).toBe(64);
+    expect(sizes.estimate(assistantMessage, wide, hiddenIndex)).toBe(0);
+    expect(createThreadRowSizes().estimate(assistantMessage, wide, hiddenIndex)).toBe(0);
+
+    // Same for mixed assistant messages whose inline mark part becomes hidden.
+    const mixedWithMark = sizes.estimate(mixedAssistant, wide, anchorIndex);
+    const mixedWithoutMark = estimateMessageSize(mixedAssistant, undefined, hiddenIndex);
+    expect(mixedWithMark).toBeGreaterThan(mixedWithoutMark);
+    sizes.measured(mixedAssistant, wide, mixedWithMark + 12, anchorIndex);
+    expect(createThreadRowSizes().estimate(mixedAssistant, wide, anchorIndex)).toBe(
+      mixedWithMark + 12
+    );
+    expect(sizes.estimate(mixedAssistant, wide, hiddenIndex)).toBe(mixedWithoutMark);
+    expect(createThreadRowSizes().estimate(mixedAssistant, wide, hiddenIndex)).toBe(
+      mixedWithoutMark
+    );
   });
 });

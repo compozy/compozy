@@ -177,7 +177,7 @@ func (m *Manager) attributeProviderPrompt(
 }
 
 func originWithMessageID(origin *acp.PromptOriginMeta, id string) *acp.PromptOriginMeta {
-	if origin.IsSessionMessage() && origin.ComputerName != "" {
+	if origin.IsSessionMessage() && id == strings.TrimSpace(id) && acp.ValidatePromptOriginInReplyTo(id) == nil {
 		origin.DeliveryMessageID = id
 	}
 	return origin
@@ -213,12 +213,13 @@ func promptOriginMessage(origin *acp.PromptOriginMeta, message string) string {
 		} else if !origin.NotifyOnComplete {
 			reply = fmt.Sprintf("To reply, call compozy__session_prompt with computer %q and session_id %q.",
 				origin.ComputerID, origin.SessionID)
-			if origin.DeliveryMessageID != "" {
-				reply += fmt.Sprintf(" Set in_reply_to to %q.", origin.DeliveryMessageID)
-			}
 		}
-		if origin.DeliveryMessageID != "" && (origin.NotifyOnComplete || origin.ComputerID == "") {
+	}
+	if origin.DeliveryMessageID != "" {
+		if origin.NotifyOnComplete || (origin.ComputerName != "" && origin.ComputerID == "") {
 			reply = fmt.Sprintf("Message ID %q. %s", origin.DeliveryMessageID, reply)
+		} else {
+			reply += fmt.Sprintf(" Set in_reply_to to %q.", origin.DeliveryMessageID)
 		}
 	}
 	identity := origin.SessionID

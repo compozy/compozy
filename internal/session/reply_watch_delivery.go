@@ -63,6 +63,7 @@ func (s *replyWatchService) deliver(ctx context.Context, id string) error {
 		ChildWorkspaceID: w.TargetWorkspaceID,
 		ChildAgentName:   agent,
 		ReplyTruncated:   w.ReplyTruncated,
+		PromptReplyMeta:  replyWakeFacts(&w, peers),
 	})
 	if err != nil {
 		return err
@@ -105,6 +106,17 @@ func (s *replyWatchService) dispatchReplyWake(senderID string) {
 			s.manager.schedulePromoteLongTurnQueuedInputs(session)
 		}
 	})
+}
+
+func replyWakeFacts(w *store.ReplyWatch, peers []string) *acp.PromptReplyMeta {
+	if w.InterimWait == "" && len(peers) == 0 {
+		return nil
+	}
+	facts := &acp.PromptReplyMeta{ReplyInterim: w.InterimWait != ""}
+	if len(peers) > 0 {
+		facts.ReplyWatchIDs = append([]string{w.ID}, peers...)
+	}
+	return facts
 }
 
 func groupedReplyWake(group []store.ReplyWatch) (store.ReplyWatch, []string) {

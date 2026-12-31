@@ -11391,6 +11391,7 @@ export type SchemaStreamStatus = {
 
 export type SearchMatch = {
   field?: string;
+  origin?: OutlineOrigin | null;
   part_index?: number | null;
   role: string;
   segments?: Array<SearchSegment>;
