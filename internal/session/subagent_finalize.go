@@ -268,7 +268,7 @@ func (s *subagentService) finalizeAvailable(
 		failure = &turn.Error
 	}
 	if status == store.SubagentStatusCompleted && quotaCanceled {
-		if status, err = s.quotaCanceledStatus(ctx, *row.ChildSessionID, turn.TurnID); err != nil {
+		if status, err = s.quotaCanceledStatus(ctx, *row.ChildSessionID, &turn); err != nil {
 			return err
 		}
 	}
