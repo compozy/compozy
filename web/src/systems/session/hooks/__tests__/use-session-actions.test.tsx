@@ -42,6 +42,10 @@ import {
   useReplaceSessionInput,
 } from "../use-session-inputs";
 import { sessionScopedDetailOptions } from "../../lib/query-options";
+import {
+  sessionCatalogPageQueryOptions,
+  sessionFacetsOptions,
+} from "../../lib/session-catalog-options";
 import { sessionKeys } from "../../lib/query-keys";
 import { reportBatch } from "../../lib/session-batch-feedback";
 import { listSessionDescendants } from "../../adapters/session-archive-api";
@@ -92,8 +96,13 @@ vi.mock("../../adapters/session-side-api", () => ({
 import { fetchSessionSides } from "../../adapters/session-side-api";
 import { sideChatIdleFixture } from "../../mocks/side-chat-fixtures";
 
-vi.mock("../../adapters/session-mark-seen-api", () => ({ markSessionSeen: vi.fn() }));
-import { markSessionSeen } from "../../adapters/session-mark-seen-api";
+vi.mock("../../adapters/session-mark-seen-api", () => ({
+  markSessionSeen: vi.fn(),
+  markSessionsSeen: vi.fn(),
+}));
+import { markSessionSeen, markSessionsSeen } from "../../adapters/session-mark-seen-api";
+import { useMarkSessionSeenAction } from "../use-mark-session-seen";
+import { useSessionSubagentActions } from "../use-session-subagent-actions";
 
 vi.mock("../../adapters/session-later-api", () => ({
   moveSessionToLater: vi.fn(),
@@ -156,6 +165,7 @@ import { notifyUser } from "@/lib/user-feedback";
 import { withSessionProcessSummary } from "../../mocks/process-fixtures";
 import { useSessionLifecycleActions } from "../use-session-lifecycle-actions";
 import { useSessionReparent } from "../use-session-reparent";
+import { refreshSubagentParents } from "../subagent-action-runner";
 import { computerQueryKey } from "@/lib/computer-scope";
 import { subagentDeleteWithheld } from "../use-session-delete-subagents";
 import { sessionSameSetupRuntimeFailed, useSessionSameSetup } from "../use-session-same-setup";
@@ -249,6 +259,15 @@ function sessionListCache(sessions: SessionPayload[]): InfiniteData<SessionsResp
     ],
     pageParams: [undefined],
   };
+}
+
+function cachedRows(client: QueryClient, key: readonly unknown[]): SessionPayload[] {
+  const data = client.getQueryData<InfiniteData<SessionsResponse, unknown>>(key);
+  return data?.pages.flatMap(page => page.sessions) ?? [];
+}
+
+function cachedIds(client: QueryClient, key: readonly unknown[]): string[] {
+  return cachedRows(client, key).map(({ id }) => id);
 }
 
 function transcriptCache(messageId = "history-1"): SessionTranscriptData {
@@ -1065,10 +1084,14 @@ describe("session actions", () => {
     const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
     const onDeleteSuccess = vi.fn();
     const globalKey = sessionKeys.list({ all_workspaces: true });
+    const ownerKey = sessionKeys.list({ workspace_id: WORKSPACE_ID });
     const otherWorkspaceKey = sessionKeys.list({ workspace_id: "other-workspace" });
-    for (const key of [globalKey, otherWorkspaceKey, sessionKeys.attentionSummary()]) {
-      queryClient.setQueryData(key, { sessions: [createdSession] });
+    const other = { ...createdSession, id: "other-session" };
+    for (const key of [globalKey, ownerKey]) {
+      queryClient.setQueryData(key, sessionListCache([createdSession, other]));
     }
+    queryClient.setQueryData(otherWorkspaceKey, sessionListCache([other]));
+    queryClient.setQueryData(sessionKeys.attentionSummary(), {});
 
     queryClient.setQueryData(sessionKeys.detail(WORKSPACE_ID, createdSession.id), createdSession);
     queryClient.setQueryData(
@@ -1139,12 +1162,10 @@ describe("session actions", () => {
     expect(queryClient.getQueryState(sessionKeys.attentionSummary())?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(otherWorkspaceKey)?.isInvalidated).toBe(false);
 
-    expect(invalidateSpy).toHaveBeenCalledWith(
-      {
-        queryKey: sessionKeys.workspaceLists(WORKSPACE_ID),
-      },
-      { cancelRefetch: false }
-    );
+    expect(queryClient.getQueryState(ownerKey)?.isInvalidated).toBe(true);
+    // No view shows these lists, so no read takes the deleted row out of them.
+    expect(cachedIds(queryClient, globalKey)).toEqual([other.id]);
+    expect(cachedIds(queryClient, ownerKey)).toEqual([other.id]);
     expect(onDeleteSuccess.mock.invocationCallOrder[0]).toBeLessThan(
       invalidateSpy.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY
     );
@@ -1372,14 +1393,13 @@ describe("session actions", () => {
       target.workspace_id,
       target.id,
       target.profile_name,
-      expect.any(AbortSignal),
+      undefined,
       false
     );
     expect(unarchiveSession).toHaveBeenCalledWith(
       target.workspace_id,
       target.id,
-      target.profile_name,
-      expect.any(AbortSignal)
+      target.profile_name
     );
   });
 
@@ -1476,20 +1496,19 @@ describe("session actions", () => {
     expect(stopSession).toHaveBeenCalledTimes(1);
   });
 
-  it("aborts an in-flight archive request when its hook unmounts", async () => {
-    let requestSignal: AbortSignal | undefined;
+  // Invariant: the view that asked can close while the daemon works, and the change still settles.
+  // Owner: the archive mutation; a list row unmounts as soon as it leaves the list.
+  it("Should finish an archive request after its hook unmounts", async () => {
+    let answer!: (session: SessionPayload) => void;
     vi.mocked(archiveSession).mockImplementation(
-      (_workspaceId, _sessionId, _profile, signal) =>
-        new Promise((_resolve, reject) => {
-          requestSignal = signal;
-          signal?.addEventListener("abort", () =>
-            reject(new DOMException("Aborted", "AbortError"))
-          );
+      () =>
+        new Promise(resolve => {
+          answer = resolve;
         })
     );
-    const queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-    });
+    const queryClient = actionClient();
+    const listKey = sessionKeys.list({ workspace_id: WORKSPACE_ID });
+    queryClient.setQueryData(listKey, sessionListCache([createdSession]));
     const { result, unmount } = renderHook(() => useArchiveSession(), {
       wrapper: createWrapper(queryClient),
     });
@@ -1498,11 +1517,17 @@ describe("session actions", () => {
     act(() => {
       mutation = result.current.mutateAsync(createdSession);
     });
-    await waitFor(() => expect(requestSignal).toBeInstanceOf(AbortSignal));
+    await waitFor(() => expect(archiveSession).toHaveBeenCalledOnce());
     unmount();
+    expect(vi.mocked(archiveSession).mock.calls[0]?.[3]).toBeUndefined();
 
-    expect(requestSignal?.aborted).toBe(true);
-    await expect(mutation).rejects.toThrow("Aborted");
+    answer({ ...createdSession, archived_at: "2026-12-30T12:00:00Z" });
+    await mutation;
+    // No view shows this list, so no read replaces the row that it still had.
+    await waitFor(() => expect(cachedIds(queryClient, listKey)).toEqual([]));
+    expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true);
+    const departures = sessionDeparturesStore.getSnapshot().context.rows;
+    expect(sessionIsLeaving(departures, createdSession)).toBe(false);
   });
 
   // Invariant: children are a daemon-counted, explicit choice; no children keeps one click,
@@ -2096,7 +2121,7 @@ describe("session actions", () => {
         createdSession.workspace_id,
         createdSession.id,
         createdSession.profile_name,
-        expect.any(AbortSignal),
+        undefined,
         true
       )
     );
@@ -2150,7 +2175,7 @@ describe("session actions", () => {
         createdSession.workspace_id,
         createdSession.id,
         createdSession.profile_name,
-        expect.any(AbortSignal),
+        undefined,
         true,
         "terminate"
       )
@@ -2207,6 +2232,8 @@ describe("session actions", () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
     });
+    const detailKey = sessionKeys.detail(WORKSPACE_ID, createdSession.id);
+    queryClient.setQueryData(detailKey, createdSession);
     const { result } = renderHook(() => useSessionLifecycleActions({ onLaterSuccess }), {
       wrapper: createWrapper(queryClient),
     });
@@ -2222,14 +2249,18 @@ describe("session actions", () => {
       })
     );
     await waitFor(() => expect(onLaterSuccess).toHaveBeenCalledExactlyOnceWith(createdSession));
-    expect(moveSessionToLater).toHaveBeenCalledWith(
-      WORKSPACE_ID,
-      createdSession.id,
-      "default",
-      { reason: "After the release", return_at: "2026-08-10T09:00:00Z" },
-      expect.any(AbortSignal)
-    );
+    expect(moveSessionToLater).toHaveBeenCalledWith(WORKSPACE_ID, createdSession.id, "default", {
+      reason: "After the release",
+      return_at: "2026-08-10T09:00:00Z",
+    });
     expect(result.current.laterDialog.open).toBe(false);
+    // An open window shows the stop and the move before a reread.
+    await waitFor(() =>
+      expect(queryClient.getQueryData(detailKey)).toMatchObject({
+        state: "stopped",
+        later: { parked_at: "2026-08-04T12:00:00Z" },
+      })
+    );
   });
 
   it.each([
@@ -2339,13 +2370,9 @@ describe("session actions", () => {
     act(() => result.current.laterDialog.onConfirm({ reason: "After the release" }));
 
     await waitFor(() => expect(result.current.laterDialog.open).toBe(false));
-    expect(moveSessionToLater).toHaveBeenCalledExactlyOnceWith(
-      WORKSPACE_ID,
-      second.id,
-      "default",
-      { reason: "After the release" },
-      expect.any(AbortSignal)
-    );
+    expect(moveSessionToLater).toHaveBeenCalledExactlyOnceWith(WORKSPACE_ID, second.id, "default", {
+      reason: "After the release",
+    });
   });
 
   it("brings a parked session back from Later at once, without a dialog", async () => {
@@ -2364,13 +2391,7 @@ describe("session actions", () => {
 
     act(() => result.current.actions.onBackFromLater?.(parked));
     await waitFor(() =>
-      expect(resumeSessionFromLater).toHaveBeenCalledWith(
-        WORKSPACE_ID,
-        parked.id,
-        "default",
-        {},
-        expect.any(AbortSignal)
-      )
+      expect(resumeSessionFromLater).toHaveBeenCalledWith(WORKSPACE_ID, parked.id, "default", {})
     );
     expect(result.current.laterDialog.open).toBe(false);
   });
@@ -2594,6 +2615,651 @@ describe("session actions", () => {
     await waitFor(() => expect(leaving(createdSession)).toBe(false));
   });
 
+  // Invariant: a catalog that the reread skips shows the confirmed state: the active list loses the
+  // row, and a search that includes the archive keeps it. Owner: the settlement of a departure.
+  it("Should keep an archived row in a search that includes the archive", async () => {
+    vi.mocked(archiveSession).mockResolvedValue({ ...createdSession, archived_at: archivedAt });
+    const queryClient = actionClient();
+    const listKey = sessionKeys.list({ workspace_id: WORKSPACE_ID });
+    const searchKey = sessionKeys.list({
+      workspace_id: WORKSPACE_ID,
+      q: "Created",
+      archive: "include",
+      later: "include",
+    });
+    const parked: SessionPayload = {
+      ...createdSession,
+      later: { parked_at: "2026-08-01T12:00:00Z", pending_messages: 0 },
+    };
+    for (const key of [listKey, searchKey]) {
+      queryClient.setQueryData(key, sessionListCache([parked, existingSession]));
+    }
+    const { result } = renderHook(() => useArchiveSession(), {
+      wrapper: createWrapper(queryClient),
+    });
+
+    await act(async () => {
+      await result.current.mutateAsync(parked);
+    });
+    await waitFor(() => expect(cachedIds(queryClient, listKey)).toEqual([existingSession.id]));
+    expect(cachedRows(queryClient, searchKey)).toEqual([
+      { ...createdSession, archived_at: expect.any(String) },
+      existingSession,
+    ]);
+  });
+
+  // Invariant: a thread read lists a child with its parent, so an archive of the parent alone keeps
+  // the parent as context while the child stays. Owner: the settlement of a departure.
+  it("Should keep an archived parent as context for the child that stays", async () => {
+    const child = { ...existingSession, tree_parent_session_id: createdSession.id };
+    vi.mocked(archiveSession).mockResolvedValue({ ...createdSession, archived_at: archivedAt });
+    const queryClient = actionClient();
+    const threadKey = sessionKeys.list({
+      workspace_id: WORKSPACE_ID,
+      include_ancestors: true,
+      ancestor_scope: "thread",
+    });
+    queryClient.setQueryData(threadKey, sessionListCache([createdSession, child]));
+    const { result } = renderHook(() => useArchiveSession(), {
+      wrapper: createWrapper(queryClient),
+    });
+
+    await act(async () => {
+      await result.current.mutateAsync(createdSession);
+    });
+    await waitFor(() => expect(cachedIds(queryClient, threadKey)).toEqual([child.id]));
+    const data = queryClient.getQueryData<InfiniteData<SessionsResponse, unknown>>(threadKey);
+    expect(data?.pages[0]?.ancestors?.map(({ id }) => id)).toEqual([createdSession.id]);
+  });
+
+  // Invariant: a delete can take minutes, so the row leaves with the request. A refusal returns it.
+  // Owner: the delete mutation.
+  it("Should hide a row while its delete runs and return it after a refusal", async () => {
+    let refuse!: (error: Error) => void;
+    vi.mocked(deleteSession).mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          refuse = reject;
+        })
+    );
+    const queryClient = actionClient();
+    const listKey = sessionKeys.list({ workspace_id: WORKSPACE_ID });
+    queryClient.setQueryData(listKey, sessionListCache([createdSession]));
+    const leaving = () =>
+      sessionIsLeaving(sessionDeparturesStore.getSnapshot().context.rows, createdSession);
+    const { result } = renderHook(() => useDeleteSession(), {
+      wrapper: createWrapper(queryClient),
+    });
+
+    act(() => result.current.mutate(createdSession));
+    await waitFor(() => expect(deleteSession).toHaveBeenCalledOnce());
+    expect(leaving()).toBe(true);
+    await act(async () => refuse(new Error("Delete is unavailable")));
+    await waitFor(() => expect(leaving()).toBe(false));
+    expect(cachedIds(queryClient, listKey)).toEqual([createdSession.id]);
+  });
+
+  // Invariant: a list that started to read before the stop cannot offer Stop again.
+  // Owner: the stop mutation.
+  it("Should show the confirmed stop at once and drop a list read that started before it", async () => {
+    vi.mocked(stopSession).mockResolvedValue({
+      session_id: createdSession.id,
+      status: "stopping",
+      state: "stopping",
+      verified: false,
+      escalated: false,
+    });
+    const queryClient = actionClient();
+    const listKey = sessionKeys.list({ workspace_id: WORKSPACE_ID });
+    const detailKey = sessionKeys.detail(WORKSPACE_ID, createdSession.id);
+    queryClient.setQueryData(listKey, sessionListCache([createdSession]));
+    queryClient.setQueryData(detailKey, createdSession);
+    const reads: ((rows: SessionPayload[]) => void)[] = [];
+    const observer = new QueryObserver(queryClient, {
+      queryKey: listKey,
+      queryFn: () =>
+        new Promise<InfiniteData<SessionsResponse, unknown>>(resolve => {
+          reads.push(rows => resolve(sessionListCache(rows)));
+        }),
+    });
+    onTestFinished(observer.subscribe(() => undefined));
+    await waitFor(() => expect(reads).toHaveLength(1));
+    let readDetail!: () => void;
+    // The detail also started to read before the stop.
+    void queryClient.prefetchQuery({
+      queryKey: detailKey,
+      queryFn: () =>
+        new Promise<SessionPayload>(resolve => {
+          readDetail = () => resolve(createdSession);
+        }),
+    });
+    const { result } = renderHook(() => useStopSession(), { wrapper: createWrapper(queryClient) });
+
+    await act(async () => {
+      await result.current.mutateAsync(createdSession);
+    });
+    await act(async () => reads[0]!([createdSession]));
+    await act(async () => readDetail());
+    expect(cachedRows(queryClient, listKey)[0]?.state).toBe("stopping");
+    expect(queryClient.getQueryData<SessionPayload>(detailKey)?.state).toBe("stopping");
+    await waitFor(() => expect(reads).toHaveLength(2));
+    await act(async () => reads[1]!([{ ...createdSession, state: "stopped" }]));
+    await waitFor(() => expect(cachedRows(queryClient, listKey)[0]?.state).toBe("stopped"));
+  });
+
+  // Invariant: a confirmed change shows in the cached lists before their slow reread ends.
+  // Owner: the mutation of each change.
+  describe("a list that takes long to read", () => {
+    const listKey = sessionKeys.list({ workspace_id: WORKSPACE_ID });
+    const parent: SessionPayload = { ...createdSession, id: "sess-parent", name: "Parent" };
+    const child: SessionPayload = {
+      ...createdSession,
+      id: "sess-child",
+      name: "Child",
+      tree_parent_session_id: parent.id,
+    };
+    /** The list has its rows. Each later read stays open. */
+    const slowList = (rows: SessionPayload[]) => {
+      const queryClient = actionClient();
+      queryClient.setQueryData(listKey, sessionListCache(rows));
+      const observer = new QueryObserver(queryClient, {
+        queryKey: listKey,
+        queryFn: () => new Promise<InfiniteData<SessionsResponse, unknown>>(() => undefined),
+      });
+      onTestFinished(observer.subscribe(() => undefined));
+      return queryClient;
+    };
+    const rowOf = (queryClient: QueryClient, id: string) =>
+      cachedRows(queryClient, listKey).find(row => row.id === id);
+
+    it("Should show the new name", async () => {
+      vi.mocked(renameSession).mockResolvedValue({ ...child, name: "Release review" });
+      const queryClient = slowList([parent, child]);
+      const { result } = renderHook(() => useRenameSession(), {
+        wrapper: createWrapper(queryClient),
+      });
+      await act(async () => {
+        await result.current.mutateAsync({ ...child, name: "Release review" });
+      });
+      expect(rowOf(queryClient, child.id)?.name).toBe("Release review");
+      expect(rowOf(queryClient, parent.id)?.name).toBe("Parent");
+    });
+
+    it("Should show the stop of the children only when the stop included them", async () => {
+      vi.mocked(stopSession).mockResolvedValue({
+        session_id: parent.id,
+        status: "stopped",
+        state: "stopped",
+        verified: true,
+        escalated: false,
+      });
+      const queryClient = slowList([parent, child]);
+      const { result } = renderHook(() => useStopSession(), {
+        wrapper: createWrapper(queryClient),
+      });
+      await act(async () => {
+        await result.current.mutateAsync(parent);
+      });
+      expect(rowOf(queryClient, parent.id)?.state).toBe("stopped");
+      expect(rowOf(queryClient, child.id)?.state).toBe("active");
+      await act(async () => {
+        await result.current.mutateAsync({ ...parent, includeChildren: true });
+      });
+      // The answer covers only the root. The daemon stops the children after it.
+      expect(rowOf(queryClient, parent.id)?.state).toBe("stopped");
+      expect(rowOf(queryClient, child.id)?.state).toBe("stopping");
+    });
+
+    it("Should show an archived subagent in each read and leave other projects alone", async () => {
+      const queryClient = slowList([parent, child]);
+      const searchKey = sessionKeys.list({
+        workspace_id: WORKSPACE_ID,
+        q: "Child",
+        archive: "include",
+      });
+      queryClient.setQueryData(searchKey, sessionListCache([child]));
+      // The daemon's rows have no `id`, and the page keeps their form.
+      const pageKey = sessionKeys.subagents(WORKSPACE_ID, parent.id);
+      const stored = { subagent_id: "sub-1", child_session_id: child.id, archived_at: null };
+      // The branch of the parent leaves the archived rows out.
+      const branchKey = sessionKeys.subagentBranch(WORKSPACE_ID, parent.id);
+      for (const key of [pageKey, branchKey]) {
+        queryClient.setQueryData(key, { pages: [{ subagents: [stored] }], pageParams: [""] });
+      }
+      const otherKey = sessionKeys.list({ workspace_id: "ws_beta" });
+      queryClient.setQueryData(otherKey, sessionListCache([otherWorkspaceSession]));
+      void queryClient.prefetchQuery({
+        queryKey: otherKey,
+        queryFn: () => new Promise<InfiniteData<SessionsResponse, unknown>>(() => undefined),
+      });
+      const subagent = { id: "sub-1", child_session_id: child.id } as SubagentView;
+      const scope = { workspaceId: WORKSPACE_ID, sessionId: parent.id, profile: "default" };
+
+      act(() =>
+        refreshSubagentParents(queryClient, [{ key: "sub-1", subagent, scope }], { archivedAt })
+      );
+      await waitFor(() => expect(cachedIds(queryClient, listKey)).toEqual([parent.id]));
+      expect(cachedRows(queryClient, searchKey)).toEqual([{ ...child, archived_at: archivedAt }]);
+      expect(queryClient.getQueryData(pageKey)).toEqual({
+        pages: [{ subagents: [{ ...stored, archived_at: archivedAt }] }],
+        pageParams: [""],
+      });
+      expect(queryClient.getQueryData(branchKey)).toMatchObject({ pages: [{ subagents: [] }] });
+      expect(queryClient.getQueryState(otherKey)?.fetchStatus).toBe("fetching");
+    });
+
+    it("Should show a move under a parent and accept the next move", async () => {
+      vi.mocked(setSessionParent).mockResolvedValue(child);
+      const queryClient = slowList([parent, { ...child, tree_parent_session_id: undefined }]);
+      const { result } = renderHook(() => useSessionReparent(), {
+        wrapper: createWrapper(queryClient),
+      });
+      act(() => result.current.adopt(child, parent));
+      await waitFor(() =>
+        expect(rowOf(queryClient, child.id)?.tree_parent_session_id).toBe(parent.id)
+      );
+      await waitFor(() => expect(result.current.pending).toBe(false));
+    });
+  });
+
+  // Invariant: a confirmed mark leaves nothing to mark in any cached read, before a slow reread
+  // ends. Owner: the mark-seen mutations.
+  describe("mark seen", () => {
+    const waiting: SessionPayload = {
+      ...createdSession,
+      badge: "needs-attention",
+      board_column: "needs_you",
+      attention: "turn_failed",
+      attention_dismissible: true,
+    };
+    const parent: SessionPayload = {
+      ...createdSession,
+      id: "sess-parent",
+      children: { total: 2, needs_you: 2, working: 0, waiting: 0, in_review: 0, done: 0 },
+    };
+    const childOf = (id: string): SessionPayload => ({
+      ...waiting,
+      id,
+      tree_parent_session_id: parent.id,
+    });
+    const listKey = sessionKeys.list({ workspace_id: WORKSPACE_ID });
+    const needsYouKey = sessionKeys.list({
+      workspace_id: WORKSPACE_ID,
+      board_column: ["needs_you"],
+    });
+    const seenClient = (rows: SessionPayload[]) => {
+      const queryClient = actionClient();
+      queryClient.setQueryData(listKey, sessionListCache(rows));
+      queryClient.setQueryData(
+        needsYouKey,
+        sessionListCache(rows.filter(row => row.board_column === "needs_you"))
+      );
+      const { result } = renderHook(() => useMarkSessionSeenAction(), {
+        wrapper: createWrapper(queryClient),
+      });
+      return { queryClient, result };
+    };
+    const rowOf = (queryClient: QueryClient, id: string) =>
+      cachedRows(queryClient, listKey).find(row => row.id === id);
+
+    it("Should clear one session, its Needs you row and the count of its parent", async () => {
+      const first = childOf("sess-first");
+      const second = childOf("sess-second");
+      vi.mocked(markSessionSeen).mockResolvedValue({
+        ...first,
+        badge: "idle",
+        board_column: "done",
+        attention: undefined,
+        attention_dismissible: false,
+      });
+      const { queryClient, result } = seenClient([parent, first, second]);
+      const detailKey = sessionKeys.detail(WORKSPACE_ID, first.id);
+      queryClient.setQueryData(detailKey, first);
+
+      act(() => result.current.onMarkSeen(first));
+      await waitFor(() =>
+        expect(rowOf(queryClient, first.id)).toMatchObject({
+          badge: "idle",
+          board_column: "done",
+          attention_dismissible: false,
+        })
+      );
+      expect(queryClient.getQueryData(detailKey)).toMatchObject({ attention_dismissible: false });
+      expect(cachedIds(queryClient, needsYouKey)).toEqual([second.id]);
+      expect(rowOf(queryClient, parent.id)?.children).toMatchObject({ needs_you: 1, done: 1 });
+      expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true);
+    });
+
+    it("Should move a seen card to its new board column with the column counts", async () => {
+      vi.mocked(markSessionSeen).mockResolvedValue({
+        ...waiting,
+        badge: "idle",
+        board_column: "done",
+        attention: undefined,
+        attention_dismissible: false,
+      });
+      const { queryClient, result } = seenClient([waiting]);
+      const doneKey = sessionKeys.list({ workspace_id: WORKSPACE_ID, board_column: ["done"] });
+      const otherBoardKey = sessionKeys.list({
+        workspace_id: WORKSPACE_ID,
+        board_column: ["done"],
+        agents: ["reviewer"],
+      });
+      for (const key of [doneKey, otherBoardKey]) {
+        queryClient.setQueryData(key, sessionListCache([existingSession]));
+      }
+      const countsKey = sessionFacetsOptions({ workspace_id: WORKSPACE_ID }).queryKey;
+      queryClient.setQueryData(countsKey, {
+        by_profile: [],
+        by_workspace: [],
+        facets: {
+          all: 2,
+          board: { needs_you: 1, working: 0, waiting: 0, in_review: 0, done: 1 },
+          finished: 0,
+          idle: 1,
+          instances_needing_attention: 0,
+          needs_you: 1,
+          terminal_approvals: 0,
+          working: 0,
+        },
+      });
+
+      // A board can read each page on its own. The card goes from any page to the first one.
+      const pageOf = (board_column: SessionPayload["board_column"], cursor?: string) => {
+        const { queryKey } = sessionCatalogPageQueryOptions(
+          {
+            workspace_id: WORKSPACE_ID,
+            board_column: [board_column],
+            skip_total: cursor !== undefined,
+          },
+          cursor
+        );
+        const sessions = board_column === "needs_you" ? [waiting] : [existingSession];
+        queryClient.setQueryData(queryKey, sessionListCache(sessions).pages[0]!);
+        return () => queryClient.getQueryData(queryKey)?.sessions.map(({ id }) => id);
+      };
+      const needsYouPage = pageOf("needs_you", "page-2");
+      const donePage = pageOf("done");
+      const laterDonePage = pageOf("done", "page-2");
+
+      act(() => result.current.onMarkSeen(waiting));
+      await waitFor(() => expect(cachedIds(queryClient, needsYouKey)).toEqual([]));
+      expect(needsYouPage()).toEqual([]);
+      expect(donePage()).toEqual([waiting.id, existingSession.id]);
+      expect(laterDonePage()).toEqual([existingSession.id]);
+      expect(cachedIds(queryClient, doneKey)).toEqual([waiting.id, existingSession.id]);
+      expect(cachedIds(queryClient, otherBoardKey)).toEqual([existingSession.id]);
+      expect(queryClient.getQueryData(countsKey)?.facets.board).toMatchObject({
+        needs_you: 0,
+        done: 2,
+      });
+    });
+
+    it.each([
+      { origin: "delegated", failures: 1, attention: 0, urgent: "running" },
+      { origin: "provider_native", failures: 1, attention: 0, urgent: "failed" },
+      // The reads miss one subagent, and the mark explains only one of the two failures.
+      { origin: "delegated", failures: 2, attention: 0, urgent: "failed" },
+      // The provider's own subagent waits, and no mark clears it.
+      { origin: "delegated", failures: 1, attention: 1, urgent: "attention" },
+    ])(
+      "Should show $urgent on the parent after the mark of a failed $origin subagent of $failures failures and $attention requests",
+      async ({ origin, failures, attention, urgent }) => {
+        const summary = { total: 3, live: 1, failed: failures, attention, unseen: 1 };
+        const delegating = {
+          ...parent,
+          subagent_summary: { ...summary, most_urgent: "failed" },
+        };
+        vi.mocked(markSessionsSeen).mockResolvedValue({
+          dry_run: false,
+          matched: 1,
+          marked: 1,
+          acknowledged: 0,
+          unchanged: 0,
+          skipped: 0,
+          skip_counts: {},
+          failures: [],
+        });
+        const { queryClient, result } = seenClient([delegating]);
+        const failed = {
+          subagent_id: "sub-1",
+          parent_session_id: parent.id,
+          origin,
+          status: "failed",
+        };
+        queryClient.setQueryData(sessionKeys.subagents(WORKSPACE_ID, parent.id), {
+          pages: [{ subagents: [failed] }],
+          pageParams: [""],
+        });
+
+        act(() => result.current.onMarkFamilySeen(delegating));
+        await waitFor(() =>
+          expect(rowOf(queryClient, parent.id)?.subagent_summary).toMatchObject({
+            unseen: 0,
+            most_urgent: urgent,
+          })
+        );
+      }
+    );
+
+    it.each([
+      { answer: "seen", dismissible: false, unseen: 0 },
+      { answer: "a new failure", dismissible: true, unseen: 1 },
+    ])(
+      "Should leave $unseen unseen on the parent when the answer for a subagent is $answer",
+      async ({ dismissible, unseen }) => {
+        // No subagent read is cached, so the parent takes the change from the catalog row.
+        const delegated: SessionPayload = {
+          ...childOf("sess-delegated"),
+          lineage: {
+            kind: "spawn",
+            spawn_role: "subagent",
+            parent_session_id: parent.id,
+            root_session_id: parent.id,
+            spawn_depth: 1,
+            auto_stop_on_parent: false,
+            notify_creator: false,
+            spawn_budget: { max_children: 0, max_depth: 0, ttl_seconds: 0 },
+            permission_policy: { tools: [], skills: [], mcp_servers: [], workspace_paths: [] },
+          },
+        };
+        const delegating: SessionPayload = {
+          ...parent,
+          subagent_summary: {
+            total: 1,
+            live: 0,
+            failed: 1,
+            attention: 0,
+            unseen: 1,
+            most_urgent: "failed",
+          },
+        };
+        vi.mocked(markSessionSeen).mockResolvedValue({
+          ...delegated,
+          attention_dismissible: dismissible,
+        });
+        const { queryClient, result } = seenClient([delegating, delegated]);
+
+        act(() => result.current.onMarkSeen(delegated));
+        await waitFor(() => expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true));
+        expect(rowOf(queryClient, parent.id)?.subagent_summary).toMatchObject({
+          unseen,
+          most_urgent: unseen ? "failed" : "",
+        });
+      }
+    );
+
+    it("Should show the answer for each subagent of a batch", async () => {
+      const settled = childOf("sess-settled");
+      const resumed: SessionPayload = { ...childOf("sess-resumed"), state: "stopped" };
+      // Another computer has a session with the same ID, which still needs the user.
+      const computerId = "cmp_devbox";
+      const remoteKey = sessionKeys.forComputer(computerId).list({ workspace_id: WORKSPACE_ID });
+      const seen = { attention: undefined, attention_dismissible: false };
+      vi.mocked(markSessionSeen).mockImplementation(
+        async (_ws, id, _profile, _signal, computer) => {
+          if (computer) return settled;
+          return id === resumed.id
+            ? { ...resumed, ...seen, state: "active", badge: "running", board_column: "working" }
+            : { ...settled, ...seen, badge: "idle", board_column: "done" };
+        }
+      );
+      const { queryClient } = seenClient([parent, settled, resumed]);
+      queryClient.setQueryData(remoteKey, sessionListCache([settled]));
+      const { result } = renderHook(() => useSessionSubagentActions(), {
+        wrapper: createWrapper(queryClient),
+      });
+      const scope = { workspaceId: WORKSPACE_ID, sessionId: parent.id, profile: "default" };
+      const entryOf = (id: string, key: string, computer?: string) => ({
+        key,
+        subagent: {
+          id: `sub-${id}`,
+          title: id,
+          origin: "delegated",
+          status: "failed",
+          child_session_id: id,
+          attention_dismissible: true,
+        } as SubagentView,
+        scope: { ...scope, computerId: computer },
+      });
+      const entries = [
+        entryOf(settled.id, "settled"),
+        entryOf(resumed.id, "resumed"),
+        entryOf(settled.id, "remote", computerId),
+      ];
+
+      act(() => result.current.actOnMany("mark-seen", entries));
+      await waitFor(() =>
+        expect(rowOf(queryClient, resumed.id)).toMatchObject({
+          state: "active",
+          badge: "running",
+          board_column: "working",
+        })
+      );
+      expect(rowOf(queryClient, settled.id)).toMatchObject({ badge: "idle", board_column: "done" });
+      expect(cachedRows(queryClient, remoteKey)).toMatchObject([
+        { attention_dismissible: true, board_column: "needs_you" },
+      ]);
+      expect(rowOf(queryClient, parent.id)?.children).toMatchObject({
+        needs_you: 0,
+        working: 1,
+        done: 1,
+      });
+    });
+
+    it("Should clear a whole family and keep an open request as work", async () => {
+      const failed = childOf("sess-failed");
+      const asking: SessionPayload = {
+        ...childOf("sess-asking"),
+        badge: "waiting-for-input",
+        attention: undefined,
+        attention_dismissible: false,
+        attention_acknowledgeable: true,
+      };
+      vi.mocked(markSessionsSeen).mockResolvedValue({
+        dry_run: false,
+        matched: 3,
+        marked: 2,
+        acknowledged: 1,
+        unchanged: 1,
+        skipped: 0,
+        skip_counts: {},
+        failures: [],
+      });
+      const { queryClient, result } = seenClient([parent, failed, asking, waiting]);
+
+      act(() => result.current.onMarkFamilySeen(parent));
+      await waitFor(() =>
+        expect(rowOf(queryClient, parent.id)?.children).toMatchObject({
+          needs_you: 0,
+          working: 1,
+          done: 1,
+        })
+      );
+      expect(rowOf(queryClient, failed.id)).toMatchObject({
+        badge: "idle",
+        attention_dismissible: false,
+      });
+      expect(rowOf(queryClient, asking.id)).toMatchObject({
+        badge: "running",
+        attention_acknowledgeable: false,
+        attention_acknowledged: true,
+      });
+      // The session outside the family still waits.
+      expect(cachedIds(queryClient, needsYouKey)).toEqual([waiting.id]);
+    });
+
+    it.each([
+      { state: "active", check: "", place: { badge: "waiting", board_column: "waiting" } },
+      { state: "active", check: "running", place: { badge: "running", board_column: "working" } },
+      { state: "paused", check: "", place: { badge: "idle", board_column: "done" } },
+    ])(
+      "Should show $place.board_column for an $state always-on agent with the check '$check' after a family mark",
+      async ({ state, check, place }) => {
+        const main: SessionPayload = {
+          ...waiting,
+          state: "stopped",
+          instance_summary: {
+            state,
+            // The proposals stay open, but the mark of the main session clears their alert.
+            pending_proposals_count: 2,
+            pending_skill_reviews_count: 1,
+            unread_failures_count: 1,
+            checks_enabled: true,
+            active_schedules_count: 0,
+            last_check_status: check,
+          } as SessionPayload["instance_summary"],
+        };
+        vi.mocked(markSessionsSeen).mockResolvedValue({
+          dry_run: false,
+          matched: 1,
+          marked: 1,
+          acknowledged: 0,
+          unchanged: 0,
+          skipped: 0,
+          skip_counts: {},
+          failures: [],
+        });
+        const { queryClient, result } = seenClient([main]);
+
+        act(() => result.current.onMarkFamilySeen(main));
+        await waitFor(() =>
+          expect(rowOf(queryClient, main.id)).toMatchObject({
+            ...place,
+            attention_dismissible: false,
+            instance_summary: { unread_failures_count: 0, pending_proposals_count: 2 },
+          })
+        );
+      }
+    );
+
+    it("Should keep the sessions that the daemon refused", async () => {
+      const changed = childOf("sess-changed");
+      const seen = childOf("sess-seen");
+      vi.mocked(markSessionsSeen).mockResolvedValue({
+        dry_run: false,
+        matched: 3,
+        marked: 1,
+        acknowledged: 0,
+        unchanged: 1,
+        skipped: 1,
+        skip_counts: { attention_changed: 1 },
+        failures: [
+          {
+            session_id: changed.id,
+            code: "attention_changed",
+            error: "The session could not be marked as seen.",
+          },
+        ],
+      });
+      const { queryClient, result } = seenClient([parent, changed, seen]);
+
+      act(() => result.current.onMarkFamilySeen(parent));
+      await waitFor(() => expect(cachedIds(queryClient, needsYouKey)).toEqual([changed.id]));
+      expect(rowOf(queryClient, parent.id)?.children?.needs_you).toBe(1);
+    });
+  });
+
   // Invariant: an unreadable detail cannot authorize deletion from a stale catalog row.
   // Owning layer: lifecycle actions; canonical suite: this shared action-hook suite.
   it("Should keep deletion blocked when the current detail cannot be read", async () => {
@@ -2728,8 +3394,7 @@ describe("session actions", () => {
       WORKSPACE_ID,
       createdSession.id,
       createdSession.profile_name,
-      { name: "Release review" },
-      expect.any(AbortSignal)
+      { name: "Release review" }
     );
 
     act(() => result.current.renameDialog.onOpenChange(false));
@@ -3995,7 +4660,7 @@ describe("session lifecycle batches", () => {
       WORKSPACE_ID,
       "child",
       createdSession.profile_name,
-      expect.any(AbortSignal),
+      undefined,
       true
     );
     expect(archiveSession).toHaveBeenNthCalledWith(
@@ -4003,7 +4668,7 @@ describe("session lifecycle batches", () => {
       WORKSPACE_ID,
       createdSession.id,
       createdSession.profile_name,
-      expect.any(AbortSignal),
+      undefined,
       true
     );
     expect(archiveSession).toHaveBeenNthCalledWith(
@@ -4011,7 +4676,7 @@ describe("session lifecycle batches", () => {
       WORKSPACE_ID,
       "stopped",
       createdSession.profile_name,
-      expect.any(AbortSignal),
+      undefined,
       true
     );
     act(() => result.current.actions.onUnarchiveMany?.([createdSession, stopped, archived]));
@@ -4023,8 +4688,7 @@ describe("session lifecycle batches", () => {
     expect(unarchiveSession).toHaveBeenCalledExactlyOnceWith(
       WORKSPACE_ID,
       "archived",
-      createdSession.profile_name,
-      expect.any(AbortSignal)
+      createdSession.profile_name
     );
   });
 
@@ -4253,7 +4917,7 @@ describe("session lifecycle batches", () => {
   });
 
   // Invariant: the lineage boundary covers only lineage work: a running non-lineage batch leaves
-  // single Make top-level available, and a pending single reparent leaves Mark as seen available.
+  // single Make top-level available, and a pending single reparent leaves Mark seen available.
   // Owner/canonical suite: lifecycle batch hook, mocked only at adapter I/O.
   it("Should leave single lineage moves and non-lineage batches independent", async () => {
     const unarchiving = mockHeld("unarchive");

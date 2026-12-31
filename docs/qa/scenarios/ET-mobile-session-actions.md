@@ -82,13 +82,23 @@ phone](ET-mobile-sessions-list.md).
 
 QA impact 2026-12-26 (#2595). Not walked.
 
-### Mark as seen
+### Mark seen
 
 1. Open a session that needs approval. Confirm opening the session leaves the approval pending.
-2. Select **Mark as seen** in the header menu. Confirm the row says it still waits for an answer.
+2. Select **Mark seen** in the header menu. Confirm the row says it still waits for an answer.
 3. Repeat from the list and details with new requests. Answer each request in its session.
 4. Expand a delegated subagent in the transcript. Mark it as seen without changing the parent request.
-5. Expand a provider-native subagent. Confirm it has no **Mark as seen** action.
+5. Expand a provider-native subagent. Confirm it has no **Mark seen** action.
 6. Use an earlier computer that refuses the roster. Confirm the transcript stays visible without errors or repeated requests.
-7. Select **Mark session and children as seen** on a parent. Check the marked and pending counts.
+7. Select **Mark all seen** on a parent. Check the marked and pending counts.
 8. Repeat in Portuguese. Confirm the list, open session and desktop agree.
+
+### Confirmed changes stay
+
+1. On a computer with many sessions, stop, mark as seen, unarchive, rename and move a session to
+   Later. The row shows each result when the computer answers and does not go back to the old state.
+2. Repeat, and turn off the network of the computer after its answer. The row keeps the result until
+   the next good read.
+3. Open the menu of an archived session. It does not offer **Mark all seen**.
+
+Automated owners: `session-actions.test.tsx` and `sessions-list-store.test.ts`. Not walked.

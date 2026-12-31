@@ -1,5 +1,5 @@
 import * as list from "@compozy/i18n/messages/session_list";
-import { canMarkSeen, hasSessionFamily } from "../lib/session-seen";
+import { canMarkSeen, familyNeedsYou } from "../lib/session-seen";
 import * as m from "@compozy/i18n/messages/transcript";
 import { useLocale } from "@compozy/i18n/react";
 import { DropdownMenuItem, Spinner, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
@@ -49,10 +49,10 @@ export function SessionMarkSeenAction({ session }: { session: SessionPayload }) 
           </TooltipContent>
         </Tooltip>
       )}
-      {hasSessionFamily(session) && (
+      {familyNeedsYou(session) && (
         <DropdownMenuItem disabled={pending} onClick={() => onMarkFamilySeen(session)}>
           <CheckCheck aria-hidden />
-          {list.session_list_mark_family_seen({}, { locale })}
+          {list.session_list_mark_all_seen({}, { locale })}
         </DropdownMenuItem>
       )}
     </>

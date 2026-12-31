@@ -39,6 +39,7 @@ type Resolver struct {
 	logger              *slog.Logger
 	now                 func() time.Time
 	cacheTTL            time.Duration
+	unregisterTimeout   time.Duration
 	snapshotTTL         time.Duration
 	idGenerator         idGenerator
 	changeHook          ChangeHook
@@ -98,6 +99,7 @@ func NewResolver(store Store, opts ...Option) (*Resolver, error) {
 		logger:              resolvedOpts.logger,
 		now:                 resolvedOpts.now,
 		cacheTTL:            resolvedOpts.cacheTTL,
+		unregisterTimeout:   resolvedOpts.unregisterTimeout,
 		snapshotTTL:         resolvedOpts.snapshotTTL,
 		idGenerator:         resolvedOpts.idGenerator,
 		changeHook:          resolvedOpts.changeHook,

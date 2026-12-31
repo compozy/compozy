@@ -46,7 +46,7 @@ const NO_SUBAGENTS: SessionSubagentsContextValue = { workspaceId: "", sessionId:
 export const SessionSubagentsContext = createContext<SessionSubagentsContextValue>(NO_SUBAGENTS);
 
 /**
- * Mark as seen for one subagent. The cards, rosters and details stay plain views
+ * Mark seen for one subagent. The cards, rosters and details stay plain views
  * that prototypes can render; the container that reads the session supplies the action.
  */
 export const SubagentSeenContext = createContext<((subagent: SubagentView) => ReactNode) | null>(

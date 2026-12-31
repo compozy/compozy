@@ -30,7 +30,9 @@ func (h *BaseHandlers) setSubagentArchived(c *gin.Context, operation string, arc
 	if !ok {
 		return
 	}
-	result, err := h.Subagents.SetArchived(c.Request.Context(), actor, row.WorkspaceID, row.ID, archived)
+	ctx, cancel := sessionChangeContext(c)
+	defer cancel()
+	result, err := h.Subagents.SetArchived(ctx, actor, row.WorkspaceID, row.ID, archived)
 	h.respondSubagentMutation(c, &result, err)
 }
 

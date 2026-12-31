@@ -257,7 +257,7 @@ export const AcknowledgeRequest: Story = {
     await userEvent.pointer({ keys: "[MouseRight]", target: card });
     await expect(
       await within(canvasElement.ownerDocument.body).findByRole("menuitem", {
-        name: "Mark as seen",
+        name: "Mark seen",
       })
     ).toBeVisible();
   },

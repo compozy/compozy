@@ -482,6 +482,43 @@ func TestBaseHandlersSessionTree(t *testing.T) {
 		}
 	})
 
+	// Invariant: the daemon finishes an accepted tree change after its client disconnects.
+	for _, tc := range []struct{ name, method, path string }{
+		{"Should finish a tree archive after the caller disconnects", http.MethodPost, "/archive?with_children=true"},
+		{"Should finish a tree delete after the caller disconnects", http.MethodDelete, "?with_children=true"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			calls := 0
+			var changeErr error
+			change := func(ctx context.Context) {
+				cancel()
+				calls++
+				changeErr = ctx.Err()
+			}
+			root := &session.Info{ID: "sess-a", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-workspace"}
+			fixture := treeFixture(t, &treeSessionManager{
+				archive: func(ctx context.Context, _, _ string, _ session.ArchiveTreeOptions) (*session.Tree, error) {
+					change(ctx)
+					return &session.Tree{Root: root}, nil
+				},
+				remove: func(ctx context.Context, _, _ string) ([]string, error) {
+					change(ctx)
+					return []string{"sess-a"}, nil
+				},
+			})
+			request := httptest.NewRequestWithContext(
+				ctx, tc.method, "/workspaces/ws-workspace/sessions/sess-a"+tc.path, http.NoBody,
+			)
+			fixture.Engine.ServeHTTP(httptest.NewRecorder(), request)
+			if calls != 1 || changeErr != nil {
+				t.Fatalf("calls=%d ctxErr=%v", calls, changeErr)
+			}
+		})
+	}
+
 	t.Run("Should report a failed tree stop as the archive stop failure", func(t *testing.T) {
 		t.Parallel()
 		fixture := treeFixture(t, &treeSessionManager{
@@ -1478,6 +1515,21 @@ func TestBaseHandlersSessionEndpoints(t *testing.T) {
 		)
 		if response.Code != http.StatusOK || batch.writes != 2 {
 			t.Fatalf("single opt-in: %d %s writes %d", response.Code, response.Body, batch.writes)
+		}
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		var markErrs []error
+		batch.onMark = func(ctx context.Context) {
+			cancel()
+			markErrs = append(markErrs, ctx.Err())
+		}
+		fixture.Engine.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(
+			ctx, http.MethodPost, "/sessions/mark-seen",
+			strings.NewReader(`{"all_workspaces":true,"acknowledge_blockers":true}`),
+		))
+		if len(markErrs) == 0 || errors.Join(markErrs...) != nil || batch.writes != 3 {
+			t.Fatalf("disconnected batch marks = %v writes %d", markErrs, batch.writes)
 		}
 	})
 	t.Run("Should mark Needs you as seen and refuse a session waiting on an answer", func(t *testing.T) {
@@ -9373,6 +9425,7 @@ func (s sessionProfileServiceStub) ListIdentities(ctx context.Context) ([]profil
 type batchSeenManager struct {
 	laterHandlerSessionManager
 	writes int
+	onMark func(context.Context)
 }
 
 func (s *batchSeenManager) AttentionTargets(
@@ -9394,6 +9447,9 @@ func (s *batchSeenManager) MarkAttentionSeenWithOptions(
 	id string,
 	opts session.AttentionSeenOptions,
 ) (*session.Info, error) {
+	if s.onMark != nil {
+		s.onMark(ctx)
+	}
 	if !opts.AcknowledgeBlockers || opts.Expected != nil && opts.Expected.ID != id {
 		return nil, errors.New("unexpected attention options")
 	}

@@ -101,7 +101,7 @@ function sessionsOnly<T extends unknown[]>(
 
 /**
  * The selection's verbs with its subagent members merged in: one count, one set of verbs. Delete
- * is the caller's; Stop, Archive, Unarchive and Mark as seen run each half through its own owner,
+ * is the caller's; Stop, Archive, Unarchive and Mark seen run each half through its own owner,
  * and the subagent half of Stop and Archive waits for the session half's confirmation;
  * Back from Later, Make top-level, Move under and folder moves apply to the session members and
  * skip the subagents with a receipt. Later's own receipt names them once its dialog confirms.

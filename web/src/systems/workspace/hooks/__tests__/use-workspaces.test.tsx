@@ -1,8 +1,8 @@
 import { createDeferred } from "@/test/event-recorder";
-import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, QueryObserver, useQuery } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { agentKeys } from "@/systems/agent";
 import { FIXTURE_AGENT_DEFINITION_DIGEST } from "@/systems/agent/mocks";
@@ -327,6 +327,12 @@ describe("workspace hooks", () => {
     });
     queryClient.setQueryData(workspaceKeys.list(), [removedWorkspace, keptWorkspace]);
     queryClient.setQueryData(workspaceKeys.detail("ws_removed"), { workspace: removedWorkspace });
+    // A session list that takes long to read must not keep the dialog open.
+    const observer = new QueryObserver(queryClient, {
+      queryKey: [...sessionKeys.lists(), "slow"],
+      queryFn: () => new Promise<never>(() => undefined),
+    });
+    onTestFinished(observer.subscribe(() => undefined));
     const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
 
     const { result } = renderHook(() => useDeleteWorkspace(), {
@@ -344,6 +350,7 @@ describe("workspace hooks", () => {
     expect(queryClient.getQueryData(workspaceKeys.detail("ws_removed"))).toBeUndefined();
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: sessionKeys.lists() });
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: workspaceKeys.lists() });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: dashboardKeys.overviewRoot() });
   });
 });
 

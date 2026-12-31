@@ -11,6 +11,9 @@ type SessionInstanceSignal struct {
 	Column          string
 	ReportAt        *time.Time
 	InteractionKind string `json:"-"`
+	// Acknowledgeable reports a cause that an instance acknowledgement clears. Unanswered
+	// proposals, skill reviews and pauses stay until the operator acts on them.
+	Acknowledgeable bool `json:"-"`
 }
 
 type SessionInstanceSignals map[string]SessionInstanceSignal

@@ -43,6 +43,7 @@ type resolverOptions struct {
 	logger              *slog.Logger
 	now                 func() time.Time
 	cacheTTL            time.Duration
+	unregisterTimeout   time.Duration
 	snapshotTTL         time.Duration
 	idGenerator         idGenerator
 	changeHook          ChangeHook
@@ -111,6 +112,13 @@ func WithCacheTTL(ttl time.Duration) Option {
 	}
 }
 
+// WithUnregisterTimeout bounds the end of a staged deletion after its caller leaves.
+func WithUnregisterTimeout(timeout time.Duration) Option {
+	return func(opts *resolverOptions) {
+		opts.unregisterTimeout = timeout
+	}
+}
+
 // WithSnapshotTTL bounds discovery staleness; zero retains synchronous filesystem validation.
 func WithSnapshotTTL(ttl time.Duration) Option {
 	return func(opts *resolverOptions) {
@@ -139,11 +147,12 @@ func resolveOptions(opts []Option) (resolverOptions, error) {
 	}
 
 	resolved := resolverOptions{
-		homePaths:   homePaths,
-		logger:      slog.Default(),
-		now:         time.Now,
-		cacheTTL:    defaultCacheTTL,
-		idGenerator: generateID,
+		homePaths:         homePaths,
+		logger:            slog.Default(),
+		now:               time.Now,
+		cacheTTL:          defaultCacheTTL,
+		unregisterTimeout: defaultUnregisterTimeout,
+		idGenerator:       generateID,
 	}
 	resolved.loadConfig = func(rootDir string) (compozyconfig.Config, error) {
 		return compozyconfig.LoadForHome(resolved.homePaths, compozyconfig.WithWorkspaceRoot(rootDir))
@@ -183,6 +192,9 @@ func resolveOptions(opts []Option) (resolverOptions, error) {
 	}
 	if resolved.cacheTTL <= 0 {
 		resolved.cacheTTL = defaultCacheTTL
+	}
+	if resolved.unregisterTimeout <= 0 {
+		resolved.unregisterTimeout = defaultUnregisterTimeout
 	}
 
 	return resolved, nil

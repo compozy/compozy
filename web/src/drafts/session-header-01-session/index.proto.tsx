@@ -17,7 +17,7 @@ export const meta = definePrototype({
     { id: "missing", label: "Missing worktree · Unrestricted access" },
     { id: "a-offline", label: "Offline computer · Long title" },
     { id: "archive", label: "Archived session · Unarchive" },
-    { id: "always", label: "Always-on agent · Mark as seen" },
+    { id: "always", label: "Always-on agent · Mark seen" },
     { id: "user", label: "User session · No file access" },
     { id: "a-local", label: "Local session · No linked work" },
   ],

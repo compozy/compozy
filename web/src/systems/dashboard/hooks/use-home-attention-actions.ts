@@ -46,12 +46,14 @@ export function useHomeAttentionActions(acknowledgement?: {
       scope: AttentionNotificationScope;
       id?: string;
     }) => acknowledgeAttentionNotifications(scope, { snapshot, id }),
-    onSettled: () =>
-      Promise.all([
+    onSettled: () => {
+      // The session lists can take seconds, and no row of Needs you comes from them.
+      void queryClient.invalidateQueries({ queryKey: sessionKeys.lists() });
+      return Promise.all([
         queryClient.invalidateQueries({ queryKey: dashboardKeys.overviewRoot() }),
         queryClient.invalidateQueries({ queryKey: notificationKeys.attentionRoot() }),
-        queryClient.invalidateQueries({ queryKey: sessionKeys.lists() }),
-      ]),
+      ]);
+    },
   });
   const requeueLoopNode = useRequeueLoopNode();
   const store = useStore(homeAttentionActionsLogic);

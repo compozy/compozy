@@ -51,6 +51,7 @@ func (r *InstanceRepo) InstanceCatalog(
 			Column:          instanceCatalogColumn(row),
 			ReportAt:        report,
 			InteractionKind: row.InteractionKind,
+			Acknowledgeable: row.InteractionKind != "" || row.Failures > 0,
 		}}
 		if details {
 			item.Summary, err = instanceCatalogSummary(row)
@@ -61,6 +62,17 @@ func (r *InstanceRepo) InstanceCatalog(
 		result = append(result, item)
 	}
 	return result, nil
+}
+
+// AttentionDismissible reports whether MarkSeen clears a current Needs you cause.
+func (r *InstanceRepo) AttentionDismissible(ctx context.Context, instanceID string) (bool, error) {
+	rows, err := r.InstanceCatalog(ctx, []string{instanceID}, false)
+	if err != nil || len(rows) == 0 || rows[0].Signal.Column != store.SessionBoardNeedsYou ||
+		!rows[0].Signal.Acknowledgeable {
+		return false, err
+	}
+	live, err := r.HasLiveInteractions(ctx, instanceID)
+	return err == nil && !live, err
 }
 
 func instanceCatalogColumn(row sqlcgen.ReadInstanceCatalogRow) string {

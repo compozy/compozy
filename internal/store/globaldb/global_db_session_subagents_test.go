@@ -2387,7 +2387,8 @@ func TestSubagentFailureAttention(t *testing.T) {
 			t.Helper()
 			rows, err := db.VisibleSubagentSummaries(ctx, []string{parent})
 			summary := rows[parent]
-			if err != nil || summary.Failed != 1 || summary.Total != 1 || (summary.MostUrgent == "failed") != want {
+			if err != nil || summary.Failed != 1 || summary.Total != 1 || (summary.MostUrgent == "failed") != want ||
+				(summary.Unseen == 1) != want {
 				t.Fatalf("summary = %+v, %v; want failed result with alert %t", summary, err, want)
 			}
 			row, err := db.GetSubagent(ctx, workspace, delegation)
@@ -2496,6 +2497,24 @@ func TestSubagentFailureAttention(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+		}
+		// A provider-native failure stays urgent, but it has no session that a mark can clear.
+		native := store.SessionSubagent{
+			ID: "native", WorkspaceID: workspace, ParentSessionID: parent, ParentTurnID: "turn",
+			Origin: store.SubagentOriginProviderNative, ProviderToolCallID: "tool", IdempotencyKey: "tool",
+			RequestFingerprint: "native:tool", Title: "Task", Depth: 1, WakePolicy: store.SubagentWakePolicySettledOnly,
+		}
+		if _, _, err := db.ReserveSubagent(ctx, &native); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := db.FinalizeSubagent(ctx, store.SubagentFinalize{
+			ID: native.ID, Status: store.SubagentStatusFailed, Error: new("failure"), SettledAt: at,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := db.VisibleSubagentSummaries(ctx, []string{parent})
+		if got := rows[parent]; err != nil || got.Failed != 2 || got.MostUrgent != "failed" || got.Unseen != 0 {
+			t.Fatalf("native failure summary = %+v, %v; want urgent with nothing to mark", got, err)
 		}
 	})
 }

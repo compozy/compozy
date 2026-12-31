@@ -4,6 +4,11 @@ package client
 
 import "time"
 
+// TerminalCatalogSnapshot is a daemon API value.
+type TerminalCatalogSnapshot struct {
+	Terminals []TerminalInfoPayload `json:"terminals"`
+}
+
 // TerminalCloseRequest is a daemon API value.
 type TerminalCloseRequest struct {
 	Signal         TerminalSignal       `json:"signal"`

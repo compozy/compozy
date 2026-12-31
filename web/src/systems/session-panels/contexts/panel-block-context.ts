@@ -39,7 +39,7 @@ export interface PanelBlockHost {
   onOpenSession?: (sessionId: string) => void;
   /** A member read may use all profiles, but the Swarm has one owner. `SwarmPanelScope` sets it. */
   memberReadScope?: { params: ProfileScopeParams; owner: string };
-  /** Mark as seen for one member. It writes to the daemon, so only `SwarmPanelScope` supplies it. */
+  /** Mark seen for one member. It writes to the daemon, so only `SwarmPanelScope` supplies it. */
   renderMemberSeen?: (props: MemberSeenProps) => ReactNode;
   /**
    * Sends a program event (`range`, `filter`, `search`, `focus`, `replay`) under the drawn

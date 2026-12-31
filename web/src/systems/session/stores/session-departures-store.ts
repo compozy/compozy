@@ -8,7 +8,7 @@ import { sessionOwnerKeyFor } from "../lib/session-row-ref";
 import type { SessionListTarget, SessionPayload } from "../types";
 
 /** A change that takes a row out of the list or board that shows it. */
-export type SessionDepartureKind = "archive" | "unarchive" | "later" | "back-from-later";
+export type SessionDepartureKind = "archive" | "unarchive" | "later" | "back-from-later" | "delete";
 
 /** One object for each request, so that a request releases only its own rows. */
 interface SessionDeparture {
@@ -85,15 +85,49 @@ export function sessionIsLeaving(rows: SessionDepartures, session: SessionPayloa
       return !sessionIsInLater(session);
     case "back-from-later":
       return sessionIsInLater(session);
+    case "delete":
+      return true;
     default:
       return false;
   }
 }
 
 /**
+ * The row as its departure leaves it, or `null` after a delete. A row that does not leave stays the
+ * same object. `confirmed` is the daemon's answer when the request changed one session.
+ */
+export function departedSession(
+  rows: SessionDepartures,
+  session: SessionPayload,
+  confirmed?: SessionPayload
+): SessionPayload | null {
+  if (!sessionIsLeaving(rows, session)) return session;
+  const answer = confirmed?.id === session.id ? confirmed : undefined;
+  const now = new Date().toISOString();
+  switch (rows.get(sessionOwnerKeyFor(session))?.kind) {
+    case "archive":
+      // The archive also takes the session out of Later.
+      return {
+        ...session,
+        archived_at: answer?.archived_at ?? now,
+        later: undefined,
+        returned_from_later_at: undefined,
+      };
+    case "unarchive":
+      return { ...session, archived_at: null };
+    case "later":
+      return { ...session, later: answer?.later ?? { parked_at: now, pending_messages: 0 } };
+    case "back-from-later":
+      return { ...session, later: null };
+    default:
+      return null;
+  }
+}
+
+/**
  * The child rows that a thread still shows, or `null` when the thread leaves as a whole. Later
  * takes the complete thread. An archive takes the subagents and the children it includes, so the
- * root stays while another child holds it.
+ * root stays while another child holds it. A delete takes only the sessions that it names.
  */
 export function sessionThreadInView(
   rows: SessionDepartures,
@@ -102,11 +136,12 @@ export function sessionThreadInView(
 ): readonly SessionPayload[] | null {
   if (rows.size === 0) return childSessions;
   const rootLeaves = sessionIsLeaving(rows, root);
+  const kind = rows.get(sessionOwnerKeyFor(root))?.kind;
+  const takesSubagents = rootLeaves && kind !== "delete";
   const staying = childSessions.filter(
-    child => !sessionIsLeaving(rows, child) && !(rootLeaves && isSubagentSession(child))
+    child => !sessionIsLeaving(rows, child) && !(takesSubagents && isSubagentSession(child))
   );
   if (rootLeaves) {
-    const kind = rows.get(sessionOwnerKeyFor(root))?.kind;
     if (kind === "later" || kind === "back-from-later" || staying.length === 0) return null;
   }
   return staying.length === childSessions.length ? childSessions : staying;

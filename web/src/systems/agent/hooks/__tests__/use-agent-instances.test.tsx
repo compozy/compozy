@@ -7,6 +7,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 
 import { resetProfileViews, setProfileView } from "@/systems/profiles";
 import { handlers as profileHandlers } from "@/systems/profiles/mocks";
+import { sessionKeys } from "@/systems/session";
+import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 import { workspaceFixtures } from "@/systems/workspace/mocks";
 import { createDeferred } from "@/test/event-recorder";
 
@@ -172,6 +174,62 @@ describe("instance routes and the selected profile", () => {
     await waitFor(() => expect(result.current.instances[0]?.needs_attention).toBe(false));
     expect(profiles).toEqual(["work"]);
   });
+
+  // Invariant: the mark clears failures only, so unanswered proposals keep the main session in
+  // Needs you. Owner: instance mutation hooks.
+  it.each([
+    { proposals: 0, checks: false, turn: undefined, column: "done", badge: "idle" },
+    { proposals: 0, checks: true, turn: undefined, column: "waiting", badge: "waiting" },
+    { proposals: 0, checks: true, turn: "turn-1", column: "working", badge: "running" },
+    { proposals: 2, checks: true, turn: "turn-1", column: "needs_you", badge: "needs-attention" },
+  ])(
+    "Should show the main session in $column with $proposals unanswered proposals, checks=$checks and turn=$turn",
+    async ({ proposals, checks, turn, column, badge }) => {
+      server.use(
+        http.post("*/api/agent-instances/:id/away", () =>
+          HttpResponse.json({ last_seen_at: "2026-11-08T00:00:00Z" })
+        )
+      );
+      const client = new QueryClient();
+      const main = {
+        ...primarySessionFixture,
+        state: "active",
+        badge: "needs-attention",
+        board_column: "needs_you",
+        attention_dismissible: true,
+        attention_acknowledgeable: false,
+        activity: turn ? { turn_id: turn } : undefined,
+        instance_summary: {
+          state: "active",
+          pending_proposals_count: proposals,
+          pending_skill_reviews_count: 0,
+          unread_failures_count: 1,
+          checks_enabled: checks,
+          active_schedules_count: 0,
+        },
+      };
+      const listKey = sessionKeys.list();
+      client.setQueryData(listKey, { pages: [{ sessions: [main] }], pageParams: [undefined] });
+      const { result } = renderHook(() => useMarkAgentInstanceSeen(), {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      });
+      await act(async () => {
+        await result.current.mutateAsync(agentInstanceFixture({ main_session_id: main.id }));
+      });
+      expect(client.getQueryData(listKey)).toMatchObject({
+        pages: [
+          {
+            sessions: [
+              { badge, board_column: column, instance_summary: { unread_failures_count: 0 } },
+            ],
+          },
+        ],
+      });
+      expect(client.getQueryState(listKey)?.isInvalidated).toBe(true);
+    }
+  );
 
   it("Should reject an explicit acknowledgement when the instance disappeared", async () => {
     server.use(
@@ -692,7 +750,7 @@ describe("instance routes and the selected profile", () => {
   });
 });
 
-describe("resume and the cached lists", () => {
+describe("pause, resume and the cached lists", () => {
   afterEach(() => server.resetHandlers());
 
   function wrapper({ children }: { children: ReactNode }) {
@@ -738,6 +796,37 @@ describe("resume and the cached lists", () => {
 
     await waitFor(() => expect(result.current.instances[0]?.state).toBe("active"));
     expect(result.current.instances[0]?.needs_attention).toBe(false);
+  });
+
+  it("Should show a paused agent before the lists reread", async () => {
+    resetProfileViews();
+    const active = agentInstanceFixture({ id: "ops", state: "active" });
+    let reads = 0;
+    server.use(
+      http.get("*/api/agent-instances", async () => {
+        reads += 1;
+        if (reads > 1) await delay("infinite");
+        return HttpResponse.json({
+          instances: [active],
+          next_cursor: "",
+          max_active_instances: 10,
+          active_count: 1,
+        });
+      }),
+      http.post("*/api/agent-instances/:id/pause", () => {
+        const { profile_name: _, ...wire } = active;
+        return HttpResponse.json({ instance: { ...wire, state: "paused" } });
+      })
+    );
+    const { result } = renderHook(
+      () => ({ instances: useAgentInstances(), actions: useAgentInstanceActions() }),
+      { wrapper }
+    );
+    await waitFor(() => expect(result.current.instances[0]?.state).toBe("active"));
+
+    act(() => result.current.actions.pause(result.current.instances[0]!));
+
+    await waitFor(() => expect(result.current.instances[0]?.state).toBe("paused"));
   });
 });
 

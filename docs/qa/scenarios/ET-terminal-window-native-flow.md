@@ -89,3 +89,7 @@ In a narrow tile, expand the launcher, search for a worktree and inspect the exp
 In a narrow right-to-left window, inspect a terminal disconnect alert with an English explanation. The title and wrapped description align with the leading icon on the right. Sentence punctuation follows the last word. The recovery action stays reachable.
 
 From Cancel, use Shift+Tab to reach the list of running terminals when it scrolls. If every row fits, confirm Tab skips the list and each terminal is still announced as a list item.
+
+qa-impact: 2026-12-30. **New terminal** opens the terminal when the daemon answers, also while the
+terminal list is slow to read. The window does not show a missing terminal before the reread. Owner:
+`use-terminal-window-controller-state.test.ts`. Not walked.

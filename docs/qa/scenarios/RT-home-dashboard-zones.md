@@ -159,3 +159,7 @@ QA impact 2026-12-24: the System zone counts only providers that are enabled and
 2. Remove the key of a provider that an agent uses. Verify the warning and the name of the provider in the tile.
 3. Switch that provider off. Verify that the warning goes away.
 4. Set the app to Portuguese on a computer that uses English. Verify the 24-hour time of the next automation.
+
+QA impact 2026-12-30: an action in **Needs you** does not wait for the session lists. In a project
+whose list takes seconds to read, mark a notification as seen. The row leaves when the daemon
+answers, and the other rows accept an action at once. Not walked.

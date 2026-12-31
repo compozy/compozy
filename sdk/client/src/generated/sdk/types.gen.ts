@@ -15921,6 +15921,7 @@ export type SubagentSummaryPayload = {
   live: number;
   most_urgent: string;
   total: number;
+  unseen?: number;
 };
 
 export type SubagentUsagePayload = {

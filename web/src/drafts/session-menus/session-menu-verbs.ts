@@ -55,7 +55,7 @@ export const SESSION_MENU_VERBS = {
   },
   "take-over": { label: "Take over session", icon: CornerLeftUp },
   "mark-seen": {
-    label: "Mark as seen",
+    label: "Mark seen",
     icon: CheckCheck,
     eligible: session => session.attention_dismissible === true,
   },

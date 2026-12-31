@@ -6,8 +6,9 @@ import { runtimeIdentityOptions } from "@/systems/status";
 import { fetchSessionRows } from "../adapters/session-catalog-api";
 import { sessionKeys } from "../lib/query-keys";
 import { sessionFromCatalogPages } from "../lib/session-catalog-options";
+import { catalogQueryFilters } from "../lib/session-catalog-patch";
 import { updateCatalogRows } from "../lib/session-catalog-sharing";
-import type { SessionCatalogEventPayload, SessionListFilters, SessionPayload } from "../types";
+import type { SessionCatalogEventPayload, SessionPayload } from "../types";
 
 const MAX_ROW_IDS = 100;
 const ROW_INTERVAL_MS = 1_000;
@@ -19,14 +20,6 @@ interface Target {
   read: Promise<unknown> | undefined;
   health: boolean;
   rows: Map<string, SessionPayload>;
-}
-
-function rowScope(query: Query): SessionListFilters | undefined {
-  const family = sessionKeys.lists().length + 1;
-  const kind = query.queryKey[family];
-  if (kind === "board" || kind === "page") return query.queryKey[family + 1] as SessionListFilters;
-  if (typeof kind === "object" && kind) return kind as SessionListFilters;
-  return undefined;
 }
 
 function sameOwner(row: SessionPayload, event: Progress) {
@@ -48,7 +41,7 @@ function visibleTargets(queries: Query[], events: Progress[]) {
   const ids = new Set<string>();
   let health = false;
   for (const query of queries) {
-    const scope = rowScope(query);
+    const scope = catalogQueryFilters(query.queryKey);
     if (!scope || query.state.status !== "success") continue;
     const rows = new Map<string, SessionPayload>();
     for (const event of events) {

@@ -5705,10 +5705,10 @@ func TestSessionProcessHandlers(t *testing.T) {
 		}
 	})
 
-	// Invariant: accepted stop cleanup survives caller cancellation during archive/delete.
+	// Invariant: an accepted change survives its caller. A stop that then fails keeps its cleanup.
 	// Owning layer: HTTP lifecycle handlers; canonical suite: TestSessionProcessHandlers.
 	for _, verb := range []string{"archive", "delete"} {
-		t.Run("Should retain cleanup after disconnected "+verb, func(t *testing.T) {
+		t.Run("Should retain cleanup after a disconnected and failed "+verb, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			processes := &handlerProcessService{}
@@ -5717,11 +5717,14 @@ func TestSessionProcessHandlers(t *testing.T) {
 				return &session.Info{ID: id, WorkspaceID: "ws-workspace", ProfileID: store.DefaultProfileID,
 					State: session.StateActive}, nil
 			}
-			manager.DeleteFn = func(ctx context.Context, _ string) error {
+			manager.DeleteFn = func(context.Context, string) error {
 				cancel()
-				return errors.Join(session.ErrDeleteStopAccepted, ctx.Err())
+				return errors.Join(session.ErrDeleteStopAccepted, context.DeadlineExceeded)
 			}
-			manager.ArchiveWithStopFn = func(ctx context.Context, _, _ string) (*session.Info, error) { cancel(); return nil, ctx.Err() }
+			manager.ArchiveWithStopFn = func(context.Context, string, string) (*session.Info, error) {
+				cancel()
+				return nil, context.DeadlineExceeded
+			}
 			handlers := newTestHandlers(t, manager, stubObserver{}, newTestHomePaths(t))
 			handlers.SessionProcesses = processes
 			method, path := http.MethodDelete, "/api/workspaces/ws-workspace/sessions/sess-123?processes=terminate"
@@ -5736,6 +5739,47 @@ func TestSessionProcessHandlers(t *testing.T) {
 			}
 			if err := processes.afterStop(t.Context()); err != nil {
 				t.Fatal(err)
+			}
+		})
+	}
+	for _, tc := range []struct{ name, method, path string }{
+		{"Should finish an archive after the caller disconnects", http.MethodPost, "/archive"},
+		{"Should finish an archive with stop after the caller disconnects", http.MethodPost, "/archive?stop=true"},
+		{"Should finish a restore after the caller disconnects", http.MethodPost, "/unarchive"},
+		{"Should finish a delete after the caller disconnects", http.MethodDelete, ""},
+		{"Should finish a clear after the caller disconnects", http.MethodPost, "/clear"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			calls := 0
+			var changeErr error
+			bounded := false
+			change := func(ctx context.Context) error {
+				cancel()
+				calls++
+				changeErr = ctx.Err()
+				_, bounded = ctx.Deadline()
+				return changeErr
+			}
+			changed := func(ctx context.Context, _, id string) (*session.Info, error) {
+				return &session.Info{ID: id, WorkspaceID: "ws-workspace", ProfileID: store.DefaultProfileID,
+					State: session.StateStopped}, change(ctx)
+			}
+			manager := &stubSessionManager{
+				ArchiveFn: changed, ArchiveWithStopFn: changed, UnarchiveFn: changed,
+				DeleteFn: func(ctx context.Context, _ string) error { return change(ctx) },
+				ClearFn: func(ctx context.Context, id string) (*session.Session, error) {
+					return newSession(id), change(ctx)
+				},
+			}
+			handlers := newTestHandlers(t, manager, stubObserver{}, newTestHomePaths(t))
+			request := httptest.NewRequestWithContext(
+				ctx, tc.method, "http://127.0.0.1/api/workspaces/ws-workspace/sessions/sess-123"+tc.path, http.NoBody,
+			)
+			newTestRouter(t, handlers).ServeHTTP(httptest.NewRecorder(), request)
+			if calls != 1 || changeErr != nil || !bounded {
+				t.Fatalf("calls=%d ctxErr=%v bounded=%t", calls, changeErr, bounded)
 			}
 		})
 	}

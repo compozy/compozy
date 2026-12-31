@@ -16,14 +16,14 @@ last_report:
 overlaps: RT-session-attention-catalog; RT-session-later; ET-web-sessions-board-card-actions-group-sort
 ---
 
-Show **Mark as seen** when `attention_dismissible` or `attention_acknowledgeable` is true.
+Show **Mark seen** when `attention_dismissible` or `attention_acknowledgeable` is true.
 An acknowledged blocker keeps `attention_acknowledged` true while it remains pending.
 
 ## Dismissible sources
 
 1. Stop a session so it fails (kill its agent process) and confirm it reads Failed in Needs you,
    counts in the Needs you facet, and sits in the Kanban Needs you column.
-2. From the row `…` menu choose "Mark as seen". The row reads Stopped, leaves Needs you and the
+2. From the row `…` menu choose "Mark seen". The row reads Stopped, leaves Needs you and the
    column, and the Needs you count drops. Reload the web app and restart the daemon: it stays seen.
 3. Resume the session and fail it again: Failed and Needs you return.
 4. Repeat from the Kanban card menu and the session header button with a child session whose turn
@@ -35,12 +35,19 @@ An acknowledged blocker keeps `attention_acknowledged` true while it remains pen
    **Turn failed**. Mark the session as seen and verify that it reads Idle. Repeat, but open the session
    instead. Verify the same result.
 6. Repeat the child's turn while its creator has a session monitor that watches for settlement.
-   The unseen turn reads Done and the row, card and header offer no **Mark as seen** action.
+   The unseen turn reads Done and the row, card and header offer no **Mark seen** action.
+
+7. Repeat step 2 on a project with many sessions, where the list takes seconds to read. The verb, the
+   mark and the Needs you row leave as soon as the daemon answers, in the list, the Kanban and the
+   header. They do not come back while the list reads again.
+8. Open the menu of a parent when no session below it needs you. It has no **Mark all seen** verb.
+   Let one child need you. The verb appears, and it leaves after you use it. Repeat with the header
+   of a Swarm.
 
 ## Failed delegations with healthy children
 
 1. Let a delegation fail while the child session stays idle. Check the failure mark on the collapsed parent row.
-2. Use **Mark as seen** in the subagent roster. Check that the mark clears and the transcript still shows the failure.
+2. Use **Mark seen** in the subagent roster. Check that the mark clears and the transcript still shows the failure.
 3. Repeat with a stopped child that has no runtime failure. Call the single HTTP or UDS route with the child ID.
 4. Repeat with a nested subagent. Mark the root and its family. Confirm that the nested alert clears.
 5. Preview an explicit batch of child IDs. Check that the preview counts the alert and leaves it visible.
@@ -85,7 +92,7 @@ permission put three sessions in Needs you. CLI and HTTP refused the permission 
 and Back-from-Later sessions (200, badge `stopped`, column out of Needs you, summary 3 → 1); UDS
 repeated the call idempotently. After a daemon restart the seen failure stayed out of Needs you,
 and a second Later return raised Needs you again. In the web app the row and Kanban card menus
-offered Mark as seen only on dismissible sessions, never on the permission session, and the header
+offered Mark seen only on dismissible sessions, never on the permission session, and the header
 button cleared the open failed session (footer 3 → 2 → 1). Screenshots are in the PR. Not walked:
 re-failing the same session after a resume (a killed runtime cannot be resumed from the CLI); the
 `trg_sessions_failure_seen_reset` store test owns that re-raise. Lab teardown was clean.
@@ -97,3 +104,18 @@ Repeat mark-seen and require no duplicate event/hook or creator wake, including 
 notify_creator enabled and a return from Later. The existing Manager dismissal/ordering suite
 executes these SQLite schedules with an injected store read failure. The response still reports
 the read error; CI owns the broader transport/extension journey.
+
+## Always-on agents (2026-12-30)
+
+1. Leave a proposal without an answer, or pause an always-on agent. Its avatar and hover card do not
+   offer **Mark seen**, because their mark does not clear these causes.
+2. Open the menu of the row of the same agent. It offers **Mark seen** while the operator did not see
+   the cause. The mark moves the row out of **Needs you**, and the proposal still waits for an answer.
+3. Make a check-in fail. **Mark seen** on the avatar clears the failure at once on the avatar, the
+   second line, the count and the board card.
+4. On the board, mark a card in **Needs you** as seen. The card moves to its new column at once, and
+   the counts of both columns change with it.
+5. Archive a session that has a child in **Needs you**. The menu of the archived session does not
+   offer **Mark all seen**.
+
+Automated owner: `internal/store/globaldb/global_db_instances_test.go`. Not walked.

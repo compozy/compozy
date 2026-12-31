@@ -92,7 +92,7 @@ afterEach(() => {
 });
 
 describe("SubagentCard", () => {
-  it("Should only offer Mark as seen for a delegated child with a current alert", () => {
+  it("Should only offer Mark seen for a delegated child with a current alert", () => {
     const child = subagent({ status: "waiting", attention_acknowledgeable: true });
     const client = new QueryClient();
     renderUI(
@@ -109,7 +109,7 @@ describe("SubagentCard", () => {
         />
       </QueryClientProvider>
     );
-    expect(screen.getAllByRole("button", { name: "Mark as seen" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Mark seen" })).toHaveLength(1);
   });
 
   it("Should clear the seen action while retaining the failed delegation", () => {
@@ -128,10 +128,10 @@ describe("SubagentCard", () => {
       </QueryClientProvider>
     );
     const { rerender } = render(view(failed));
-    expect(screen.getByRole("button", { name: "Mark as seen" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Mark seen" })).toBeVisible();
 
     rerender(view({ ...failed, attention_dismissible: false, failure_seen: true }));
-    expect(screen.queryByRole("button", { name: "Mark as seen" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Mark seen" })).not.toBeInTheDocument();
     expect(screen.getByText("Failed")).toBeVisible();
   });
 

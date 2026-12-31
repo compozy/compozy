@@ -359,7 +359,7 @@ A quiet check preserves the last activity time.
 
 The local operator can acknowledge an always-on instance with
 `compozy agent instance mark-seen <id>`, `POST /api/agent-instances/{id}/away`, or
-`compozy__agent_instance_mark_seen`. The avatar hover card offers **Mark as seen**.
+`compozy__agent_instance_mark_seen`. The avatar hover card offers **Mark seen**.
 This advances the operator's seen watermark, acknowledges failure attention through that time,
 and cancels pending/orphaned interactions in stopped sessions in the instance's profile-scoped
 lineage. Live sessions' requests still need an answer. New failures raise attention again.

@@ -105,3 +105,10 @@ the window and open the details again. The notice must be gone. Read the notice 
 
 Open **New worktree** several times. Check that the suggestions vary and avoid existing names and branches.
 Change a field in one dialog. Verify that its suggested name stays the same.
+
+## Slow worktree list (2026-12-30)
+
+In a project whose worktree list takes seconds to read, create a worktree. The dialog closes when the
+daemon answers and the new row is in the list. Delete or archive a project in the same state. The
+project leaves at once and does not come back. Close the window during a project delete and open it
+again: the project is gone. Owners: `use-worktrees.test.tsx` and `use-workspaces.test.tsx`. Not walked.

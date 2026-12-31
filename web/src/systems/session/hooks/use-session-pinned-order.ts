@@ -107,7 +107,15 @@ export function useSessionPinnedOrder(
   const workspaceId = pair?.workspaceId ?? "";
   const profile = pair?.profile ?? "";
   const catalogPrefix = [...keys.workspaceLists(workspaceId), "page"] as const;
+  const mutationKey = [
+    ...sessionKeys.all,
+    "pinned-order",
+    computerId,
+    workspaceId,
+    profile.trim(),
+  ] as const;
   const mutation = useMutation({
+    mutationKey,
     // Shares the layout writes' scope so rapid reorders reach the daemon in the order made.
     scope: {
       id: remote
@@ -168,7 +176,11 @@ export function useSessionPinnedOrder(
         description: error instanceof Error ? error.message : undefined,
       });
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: keys.workspaceLists(workspaceId) }),
+    // A read between two queued writes would show the order before the second one.
+    onSettled: () => {
+      if (queryClient.isMutating({ mutationKey }) > 1) return;
+      void queryClient.invalidateQueries({ queryKey: keys.workspaceLists(workspaceId) });
+    },
   });
   if (pair === null) return undefined;
   return sessionIds => {
