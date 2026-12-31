@@ -171,8 +171,8 @@ O CLIProxyAPI pode manter uma conta fora do pool depois que a cota dela volta. O
 
 - O CompozyOS confere as contas em espera a cada 15 minutos e também na hora de volta de cada conta.
 - Primeiro, ele lê o uso da conta. Essa etapa não consome cota de modelo.
-- Só quando a conta tem cota de novo ele pede ao servidor que a teste. Esse teste pode consumir uma pequena quantidade de cota.
-- Depois de um teste com falha, ele aguarda 30 minutos antes do próximo teste dessa conta.
+- Ele só pede ao servidor que teste a conta quando esse uso mostra cota livre. No Claude Code e no Codex, isso significa os limites da conta inteira. Quando o servidor bloqueou a conta para um único modelo, o limite desse modelo também conta. Se o uso não tiver nenhum valor conhecido, o CompozyOS não testa. O teste pode consumir uma pequena quantidade de cota.
+- Depois de um teste com falha, ele aguarda 30 minutos antes do próximo teste automático dessa conta. As outras contas e a chave de gerenciamento não mudam.
 
 Se o servidor não tiver um endpoint para esse teste, o CompozyOS desativa a função e avisa você. Para testar uma conta agora, use o ID mostrado por `compozy provider usage list --accounts -o json`.
 

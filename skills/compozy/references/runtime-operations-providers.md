@@ -217,7 +217,8 @@ Rules for diagnosis:
 - `provider_proxy_agent_unsupported`: run `compozy provider adapter update <provider>`.
 - A route change applies to the next turn. The current turn finishes on its route. The session payload
   reports `runtime.provider_route` as `proxy` or `direct`.
-- CompozyOS tests a waiting account only after its usage shows quota. A manual `recheck` can use a small
+- CompozyOS tests a waiting account only after its usage shows a known limit with free quota. A failed test
+  pauses the automatic tests of that account for 30 minutes and does not change the management key. A manual `recheck` can use a small
   quantity of model quota, so only the operator starts it.
 
 A session that waits for quota is not failed. See

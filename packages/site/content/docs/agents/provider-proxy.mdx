@@ -204,9 +204,12 @@ turns it off.
 
 - CompozyOS looks at waiting accounts every 15 minutes, and also at the return time of an account.
 - It reads the usage of the account first. This step uses no model quota.
-- Only when the account has quota again does it ask the server to test the account. This test can use a
-  small quantity of quota.
-- After a failed test, it waits 30 minutes before the next test of that account.
+- It asks the server to test the account only when that usage shows free quota. For Claude Code and Codex,
+  this means the limits of the whole account. When the server stopped the account for one model, the limit of
+  that model counts too. If the usage has no known value, CompozyOS does not test. The test can use a small
+  quantity of quota.
+- After a failed test, it waits 30 minutes before the next automatic test of that account. The other
+  accounts and the management key do not change.
 
 If the server has no endpoint for this test, CompozyOS turns the function off and tells you. To test
 one account now, use its ID from `compozy provider usage list --accounts -o json`:

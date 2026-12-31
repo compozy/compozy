@@ -54,7 +54,9 @@ keys and fictional account names.
 12. End a wait with the cancel route. A message that did not run has the "not sent" marker.
 13. Run a Loop, a Goal and an automation on the full pool. They keep their own retry rules and do not enter the
     quota wait.
-14. Repeat the Settings and Usage steps in `pt-BR`.
+14. Fail one account test, also with a 401 or 403 whose body has `verified: false`. Only that account pauses for 30 minutes. The
+    management key stays active, and the other accounts keep their usage.
+15. Repeat the Settings and Usage steps in `pt-BR`.
 
 ## Part B: operator walk with the real server
 
@@ -193,4 +195,4 @@ behavior, because it needs accounts.
 
 These steps describe interface text or behavior that other slices of the spec still change. Check them again before the
 walk: the wait in the session window, the session lists and the board (steps 8 to 12, B6, B7), **Don't continue** and
-**Test now**, the key search in B3, and the account test in B8.
+**Test now**, and the key search in B3.
