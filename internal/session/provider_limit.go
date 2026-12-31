@@ -276,13 +276,16 @@ func (m *Manager) sessionProviderLimit(session *Session) (time.Time, bool) {
 	if session.isInternalRole() {
 		return time.Time{}, false
 	}
-	route, known := m.nextProviderRouteForSession(session)
+	route, allowProxy, known := nextProviderRouteForLimits(session)
 	if !known {
 		return time.Time{}, false
 	}
 	limits := &m.providerLimits
 	limits.mu.Lock()
 	defer limits.mu.Unlock()
+	if m != nil && m.providerProxy != nil && allowProxy {
+		route.proxyRoute = m.currentProviderProxyRouteID(route.provider)
+	}
 	limit, held := limits.routes[route]
 	if !held || !limit.until.After(m.now()) {
 		return time.Time{}, false
@@ -293,13 +296,16 @@ func (m *Manager) sessionProviderLimit(session *Session) (time.Time, bool) {
 // awaitProviderReset registers a session whose wakes wait for the provider. It returns false when the
 // route opened in the meantime, so the caller must select again.
 func (m *Manager) awaitProviderReset(session *Session) bool {
-	route, known := m.nextProviderRouteForSession(session)
+	route, allowProxy, known := nextProviderRouteForLimits(session)
 	if !known {
 		return false
 	}
 	limits := &m.providerLimits
 	limits.mu.Lock()
 	defer limits.mu.Unlock()
+	if m != nil && m.providerProxy != nil && allowProxy {
+		route.proxyRoute = m.currentProviderProxyRouteID(route.provider)
+	}
 	limit, held := limits.routes[route]
 	if !held {
 		return false
@@ -308,15 +314,12 @@ func (m *Manager) awaitProviderReset(session *Session) bool {
 	return true
 }
 
-func (m *Manager) nextProviderRouteForSession(session *Session) (providerLimitRoute, bool) {
+func nextProviderRouteForLimits(session *Session) (providerLimitRoute, bool, bool) {
 	route, known := session.nextProviderRoute()
 	if !known {
-		return providerLimitRoute{}, false
+		return providerLimitRoute{}, false, false
 	}
-	if m != nil && m.providerProxy != nil {
-		route.proxyRoute = m.currentProviderProxyRouteID(route.provider)
-	}
-	return route, true
+	return route, providerAuthModeAllowsProxy(session.effectiveProviderAuthModeForRoute()), true
 }
 
 // wakeReadInterval returns the longest pause between two reads of a queued wake.

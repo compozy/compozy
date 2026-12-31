@@ -39,6 +39,7 @@ export {
 } from "./mcp-server-labels";
 export { DisabledProvidersGroup } from "./disabled-providers-group";
 export { ProviderCard, ProviderCardGrid } from "./provider-card";
+export { ProviderProxyGroup, type ProviderProxyGroupProps } from "./provider-proxy-group";
 export { ProvidersToolbar } from "./providers-toolbar";
 export type { ProvidersToolbarProps } from "./providers-toolbar";
 export { ProviderEditForm } from "./provider-edit-form";

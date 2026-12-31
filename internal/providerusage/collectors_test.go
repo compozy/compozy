@@ -1073,6 +1073,7 @@ func TestProxyCollectorPoolCountsAndLimits(t *testing.T) {
 		pool        ProxyPool
 		accounts    []ProxyAccount
 		wantErr     bool
+		wantCode    ErrorCode
 		wantAction  string
 		wantState   PoolState
 		wantWindows int
@@ -1204,6 +1205,116 @@ func TestProxyCollectorPoolCountsAndLimits(t *testing.T) {
 			},
 			pool:       ProxyPool{State: PoolStateUnknown},
 			wantErr:    true,
+			wantCode:   ErrorCodeProviderProxyManagementKeyMissing,
+			wantAction: string(ActionConfigure),
+			wantState:  PoolStateUnknown,
+		},
+		{
+			name: "checking takes priority over missing management key",
+			status: ProxyStatus{
+				Enabled:          true,
+				BaseURL:          "http://127.0.0.1:8317",
+				State:            "checking",
+				HasManagementKey: false,
+			},
+			pool:       ProxyPool{State: PoolStateUnknown},
+			wantErr:    true,
+			wantCode:   ErrorCodeProviderProxyChecking,
+			wantAction: string(ActionRetry),
+			wantState:  PoolStateUnknown,
+		},
+		{
+			name: "unreachable takes priority over missing management key and hides address",
+			status: ProxyStatus{
+				Enabled:          true,
+				BaseURL:          "http://127.0.0.1:8317",
+				State:            "unreachable",
+				HasManagementKey: false,
+				ErrorCode:        "provider_proxy_unreachable",
+				ErrorMessage:     "The provider proxy at http://127.0.0.1:8317 does not answer.",
+			},
+			pool:       ProxyPool{State: PoolStateUnknown},
+			wantErr:    true,
+			wantCode:   ErrorCodeProviderProxyUnreachable,
+			wantAction: string(ActionRetry),
+			wantState:  PoolStateUnknown,
+		},
+		{
+			name: "client key refused takes priority over missing management key",
+			status: ProxyStatus{
+				Enabled:          true,
+				BaseURL:          "http://127.0.0.1:8317",
+				State:            "client_key_refused",
+				HasManagementKey: false,
+				ErrorCode:        "provider_proxy_client_key_refused",
+				ErrorMessage:     "The provider proxy refused the client key.",
+			},
+			pool:       ProxyPool{State: PoolStateUnknown},
+			wantErr:    true,
+			wantCode:   ErrorCodeProviderProxyClientKeyRefused,
+			wantAction: string(ActionConfigure),
+			wantState:  PoolStateUnknown,
+		},
+		{
+			name: "management key refused maps to S1 problem code",
+			status: ProxyStatus{
+				Enabled:          true,
+				BaseURL:          "http://127.0.0.1:8317",
+				State:            "management_key_refused",
+				HasManagementKey: true,
+				ErrorCode:        "provider_proxy_management_key_refused",
+				ErrorMessage:     "The provider proxy refused the management key.",
+			},
+			pool:       ProxyPool{State: PoolStateUnknown},
+			wantErr:    true,
+			wantCode:   ErrorCodeProviderProxyManagementKeyRefused,
+			wantAction: string(ActionConfigure),
+			wantState:  PoolStateUnknown,
+		},
+		{
+			name: "update required takes priority over missing management key",
+			status: ProxyStatus{
+				Enabled:          true,
+				BaseURL:          "http://127.0.0.1:8317",
+				State:            "update_required",
+				HasManagementKey: false,
+				ErrorCode:        "provider_proxy_update_required",
+				ErrorMessage:     "This CLIProxyAPI version has no v8 management API.",
+			},
+			pool:       ProxyPool{State: PoolStateUnknown},
+			wantErr:    true,
+			wantCode:   ErrorCodeProviderProxyUpdateRequired,
+			wantAction: string(ActionConfigure),
+			wantState:  PoolStateUnknown,
+		},
+		{
+			name: "address not allowed state takes priority over missing management key",
+			status: ProxyStatus{
+				Enabled:          true,
+				BaseURL:          "http://127.0.0.1:8317",
+				State:            "address_not_allowed",
+				HasManagementKey: false,
+				ErrorCode:        "provider_proxy_address_not_allowed",
+			},
+			pool:       ProxyPool{State: PoolStateUnknown},
+			wantErr:    true,
+			wantCode:   ErrorCodeProviderProxyAddressNotAllowed,
+			wantAction: string(ActionConfigure),
+			wantState:  PoolStateUnknown,
+		},
+		{
+			name: "address not allowed error code maps when state is unreachable",
+			status: ProxyStatus{
+				Enabled:          true,
+				BaseURL:          "http://127.0.0.1:8317",
+				State:            "unreachable",
+				HasManagementKey: false,
+				ErrorCode:        "provider_proxy_address_not_allowed",
+				ErrorMessage:     "http://127.0.0.1:8317 is not allowed",
+			},
+			pool:       ProxyPool{State: PoolStateUnknown},
+			wantErr:    true,
+			wantCode:   ErrorCodeProviderProxyAddressNotAllowed,
 			wantAction: string(ActionConfigure),
 			wantState:  PoolStateUnknown,
 		},
@@ -1236,7 +1347,11 @@ func TestProxyCollectorPoolCountsAndLimits(t *testing.T) {
 					t.Fatal("expected error, got nil")
 				}
 				usage := AsUsageError(err, "Claude Code")
+				requireEqual(t, tc.wantCode, usage.Code)
+				requireEqual(t, StatusError, snap.Status)
 				requireEqual(t, tc.wantAction, usage.Action)
+				requireEqual(t, false, strings.Contains(usage.Message, "127.0.0.1"))
+				requireEqual(t, false, strings.Contains(usage.Message, "8317"))
 				requireEqual(t, 0, len(snap.Accounts))
 				requireEqual(t, 0, len(snap.Windows))
 				return
@@ -1380,7 +1495,11 @@ func TestProxyCollectorPoolCountsAndLimits(t *testing.T) {
 			Collectors: Registry{ProviderProxyCollectorID: collector},
 			Clock:      clock,
 		})
-		t.Cleanup(func() { _ = manager.Shutdown(context.Background()) })
+		t.Cleanup(func() {
+			if err := manager.Shutdown(context.Background()); err != nil {
+				t.Errorf("manager.Shutdown() error = %v", err)
+			}
+		})
 
 		env, err := manager.Refresh(t.Context(), RefreshRequest{
 			ProfileID: "default", Intent: IntentExplicit, Wait: 5 * time.Second,
@@ -1392,7 +1511,8 @@ func TestProxyCollectorPoolCountsAndLimits(t *testing.T) {
 
 		src.mu.Lock()
 		src.status.State = "unreachable"
-		src.status.ErrorMessage = "The provider proxy does not answer."
+		src.status.ErrorCode = "provider_proxy_unreachable"
+		src.status.ErrorMessage = "The provider proxy at http://127.0.0.1:8317 does not answer."
 		src.mu.Unlock()
 		clock.Advance(time.Minute)
 
@@ -1401,7 +1521,14 @@ func TestProxyCollectorPoolCountsAndLimits(t *testing.T) {
 		})
 		requireNoError(t, err)
 		requireEqual(t, StatusStale, env.Targets[0].Status)
+		requireEqual(t, true, env.Targets[0].Error != nil)
+		requireEqual(t, ErrorCodeProviderProxyUnreachable, env.Targets[0].Error.Code)
+		requireEqual(t, string(ActionRetry), env.Targets[0].Error.Action)
+		requireEqual(t, false, strings.Contains(env.Targets[0].Error.Message, "127.0.0.1"))
+		requireEqual(t, false, strings.Contains(env.Targets[0].Error.Message, "8317"))
 		requireEqual(t, 1, len(env.Targets[0].Accounts))
+		requireEqual(t, 1, len(env.Targets[0].Windows))
+		requireEqual(t, 0.0, *env.Targets[0].Windows[0].UsedPercent)
 		requireEqual(t, true, env.Targets[0].MeasuredAt != nil)
 	})
 }
@@ -1410,93 +1537,109 @@ func TestProxyCollectorPoolCountsAndLimits(t *testing.T) {
 func TestProxyCollectorAccountFailureAndCooldown(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 10, 20, 20, 0, 0, 0, time.UTC)
-	var mu sync.Mutex
-	current := now
-	responses := map[string]ProxyUpstreamResponse{
-		"a1": {StatusCode: http.StatusOK, Body: []byte(`{"five_hour":{"utilization":20}}`)},
-		"a2": {StatusCode: http.StatusOK, Body: []byte(`{"five_hour":{"utilization":30}}`)},
-	}
-	hits := map[string]int{}
-	src := &fakeProxySource{
-		status: ProxyStatus{
-			Enabled:          true,
-			BaseURL:          "http://127.0.0.1:8317",
-			State:            "connected",
-			HasManagementKey: true,
-		},
-		pools:  map[string]ProxyPool{"claude": {State: PoolStateOpen, Total: 2, Available: 2}},
-		routed: map[string]bool{"claude": true},
-		accounts: map[string][]ProxyAccount{
-			"claude": {
-				{ID: "a1", Family: "claude", Label: "first@example.test", State: PoolAccountAvailable},
-				{ID: "a2", Family: "claude", Label: "second@example.test", State: PoolAccountAvailable},
-			},
-		},
-		readUsage: func(_ context.Context, a ProxyAccount) (ProxyUpstreamResponse, error) {
+
+	t.Run(
+		"Should preserve last known account reading and isolate per-account rate-limit cooldowns",
+		func(t *testing.T) {
+			t.Parallel()
+			var mu sync.Mutex
+			current := now
+			responses := map[string]ProxyUpstreamResponse{
+				"a1": {StatusCode: http.StatusOK, Body: []byte(`{"five_hour":{"utilization":20}}`)},
+				"a2": {StatusCode: http.StatusOK, Body: []byte(`{"five_hour":{"utilization":30}}`)},
+			}
+			hits := map[string]int{}
+			src := &fakeProxySource{
+				status: ProxyStatus{
+					Enabled:          true,
+					BaseURL:          "http://127.0.0.1:8317",
+					State:            "connected",
+					HasManagementKey: true,
+				},
+				pools:  map[string]ProxyPool{"claude": {State: PoolStateOpen, Total: 2, Available: 2}},
+				routed: map[string]bool{"claude": true},
+				accounts: map[string][]ProxyAccount{
+					"claude": {
+						{ID: "a1", Family: "claude", Label: "first@example.test", State: PoolAccountAvailable},
+						{ID: "a2", Family: "claude", Label: "second@example.test", State: PoolAccountAvailable},
+					},
+				},
+				readUsage: func(_ context.Context, a ProxyAccount) (ProxyUpstreamResponse, error) {
+					mu.Lock()
+					defer mu.Unlock()
+					hits[a.ID]++
+					return responses[a.ID], nil
+				},
+			}
+			collector := NewProxyCollector(ProxyCollectorOptions{
+				Source:          src,
+				Now:             func() time.Time { mu.Lock(); defer mu.Unlock(); return current },
+				RefreshInterval: 5 * time.Minute,
+			})
+			target := Target{ProviderID: "claude", CollectorID: ProviderProxyCollectorID, ProviderName: "Claude Code"}
+			cred, err := collector.Identity(t.Context(), target, IntentExplicit)
+			requireNoError(t, err)
+
+			first, err := collector.Collect(t.Context(), target, IntentExplicit, cred)
+			requireNoError(t, err)
+			t0 := *first.Accounts[0].MeasuredAt
+
+			// Account 1 fails with 503 while account 2 updates.
 			mu.Lock()
-			defer mu.Unlock()
-			hits[a.ID]++
-			return responses[a.ID], nil
+			current = current.Add(6 * time.Minute)
+			responses["a1"] = ProxyUpstreamResponse{StatusCode: http.StatusServiceUnavailable}
+			responses["a2"] = ProxyUpstreamResponse{
+				StatusCode: http.StatusOK,
+				Body:       []byte(`{"five_hour":{"utilization":55}}`),
+			}
+			mu.Unlock()
+
+			second, err := collector.Collect(t.Context(), target, IntentBackground, cred)
+			requireNoError(t, err)
+			requireEqual(t, 20.0, *second.Accounts[0].Windows[0].UsedPercent)
+			requireEqual(t, true, second.Accounts[0].MeasuredAt.Equal(t0))
+			requireEqual(t, true, second.Accounts[0].Error != nil)
+			requireEqual(t, 55.0, *second.Accounts[1].Windows[0].UsedPercent)
+			requireEqual(t, true, second.Accounts[1].Error == nil)
+
+			// Account 1 hits 429 and enters cooldown; background refresh skips account 1 while updating account 2.
+			mu.Lock()
+			current = current.Add(6 * time.Minute)
+			responses["a1"] = ProxyUpstreamResponse{StatusCode: http.StatusTooManyRequests}
+			responses["a2"] = ProxyUpstreamResponse{
+				StatusCode: http.StatusOK,
+				Body:       []byte(`{"five_hour":{"utilization":60}}`),
+			}
+			mu.Unlock()
+
+			third, err := collector.Collect(t.Context(), target, IntentBackground, cred)
+			requireNoError(t, err)
+			requireEqual(t, ErrorCodeProviderRateLimited, third.Accounts[0].Error.Code)
+			requireEqual(t, 20.0, *third.Accounts[0].Windows[0].UsedPercent)
+			mu.Lock()
+			hitsBeforeCooldown := hits["a1"]
+			current = current.Add(time.Minute)
+			mu.Unlock()
+
+			_, err = collector.Collect(t.Context(), target, IntentBackground, cred)
+			requireNoError(t, err)
+			mu.Lock()
+			requireEqual(t, hitsBeforeCooldown, hits["a1"])
+			mu.Unlock()
+
+			// One explicit refresh bypasses cooldown for account 1.
+			mu.Lock()
+			responses["a1"] = ProxyUpstreamResponse{
+				StatusCode: http.StatusOK,
+				Body:       []byte(`{"five_hour":{"utilization":15}}`),
+			}
+			mu.Unlock()
+			fourth, err := collector.Collect(t.Context(), target, IntentExplicit, cred)
+			requireNoError(t, err)
+			requireEqual(t, 15.0, *fourth.Accounts[0].Windows[0].UsedPercent)
+			requireEqual(t, true, fourth.Accounts[0].Error == nil)
 		},
-	}
-	collector := NewProxyCollector(ProxyCollectorOptions{
-		Source:          src,
-		Now:             func() time.Time { mu.Lock(); defer mu.Unlock(); return current },
-		RefreshInterval: 5 * time.Minute,
-	})
-	target := Target{ProviderID: "claude", CollectorID: ProviderProxyCollectorID, ProviderName: "Claude Code"}
-	cred, err := collector.Identity(t.Context(), target, IntentExplicit)
-	requireNoError(t, err)
-
-	first, err := collector.Collect(t.Context(), target, IntentExplicit, cred)
-	requireNoError(t, err)
-	t0 := *first.Accounts[0].MeasuredAt
-
-	// Account 1 fails with 503 while account 2 updates.
-	mu.Lock()
-	current = current.Add(6 * time.Minute)
-	responses["a1"] = ProxyUpstreamResponse{StatusCode: http.StatusServiceUnavailable}
-	responses["a2"] = ProxyUpstreamResponse{StatusCode: http.StatusOK, Body: []byte(`{"five_hour":{"utilization":55}}`)}
-	mu.Unlock()
-
-	second, err := collector.Collect(t.Context(), target, IntentBackground, cred)
-	requireNoError(t, err)
-	requireEqual(t, 20.0, *second.Accounts[0].Windows[0].UsedPercent)
-	requireEqual(t, true, second.Accounts[0].MeasuredAt.Equal(t0))
-	requireEqual(t, true, second.Accounts[0].Error != nil)
-	requireEqual(t, 55.0, *second.Accounts[1].Windows[0].UsedPercent)
-	requireEqual(t, true, second.Accounts[1].Error == nil)
-
-	// Account 1 hits 429 and enters cooldown; background refresh skips account 1 while updating account 2.
-	mu.Lock()
-	current = current.Add(6 * time.Minute)
-	responses["a1"] = ProxyUpstreamResponse{StatusCode: http.StatusTooManyRequests}
-	responses["a2"] = ProxyUpstreamResponse{StatusCode: http.StatusOK, Body: []byte(`{"five_hour":{"utilization":60}}`)}
-	mu.Unlock()
-
-	third, err := collector.Collect(t.Context(), target, IntentBackground, cred)
-	requireNoError(t, err)
-	requireEqual(t, ErrorCodeProviderRateLimited, third.Accounts[0].Error.Code)
-	requireEqual(t, 20.0, *third.Accounts[0].Windows[0].UsedPercent)
-	mu.Lock()
-	hitsBeforeCooldown := hits["a1"]
-	current = current.Add(time.Minute)
-	mu.Unlock()
-
-	_, err = collector.Collect(t.Context(), target, IntentBackground, cred)
-	requireNoError(t, err)
-	mu.Lock()
-	requireEqual(t, hitsBeforeCooldown, hits["a1"])
-	mu.Unlock()
-
-	// One explicit refresh bypasses cooldown for account 1.
-	mu.Lock()
-	responses["a1"] = ProxyUpstreamResponse{StatusCode: http.StatusOK, Body: []byte(`{"five_hour":{"utilization":15}}`)}
-	mu.Unlock()
-	fourth, err := collector.Collect(t.Context(), target, IntentExplicit, cred)
-	requireNoError(t, err)
-	requireEqual(t, 15.0, *fourth.Accounts[0].Windows[0].UsedPercent)
-	requireEqual(t, true, fourth.Accounts[0].Error == nil)
+	)
 
 	t.Run(
 		"Should bound concurrency to two across overlapping collections and deduplicate account reads",
@@ -1759,11 +1902,11 @@ func TestProxyCollectorAccountFailureAndCooldown(t *testing.T) {
 			invalidate func(*ProxyCollector, Target)
 		}{
 			{
-				name:       "ForgetTarget",
+				name:       "Should discard in-flight cache write on ForgetTarget",
 				invalidate: func(c *ProxyCollector, target Target) { c.ForgetTarget(target) },
 			},
 			{
-				name:       "ClearCredentials",
+				name:       "Should discard in-flight cache write on ClearCredentials",
 				invalidate: func(c *ProxyCollector, _ Target) { c.ClearCredentials("claude") },
 			},
 		} {
@@ -1825,5 +1968,397 @@ func TestProxyCollectorAccountFailureAndCooldown(t *testing.T) {
 				})
 			})
 		}
+	})
+
+	t.Run(
+		"Should match exact model identities, retain expired quota blocks, and aggregate block reset times",
+		func(t *testing.T) {
+			t.Parallel()
+			twoHours := now.Add(2 * time.Hour)
+			tenMinutes := now.Add(10 * time.Minute)
+			expired := now.Add(-5 * time.Minute)
+
+			baseWindows := func() []Window {
+				return []Window{
+					{ID: "session", Label: "Session", Kind: WindowKindSession, UsedPercent: new(20.0)},
+					{
+						ID:          "model:gpt-5:session",
+						Label:       "Session · gpt-5",
+						Kind:        WindowKindModel,
+						UsedPercent: new(15.0),
+					},
+					{
+						ID:          "model:gpt-5-mini:session",
+						Label:       "Session · gpt-5-mini",
+						Kind:        WindowKindModel,
+						UsedPercent: new(25.0),
+					},
+					{ID: "weekly_opus", Label: "Weekly · Opus", Kind: WindowKindModel, UsedPercent: new(30.0)},
+				}
+			}
+
+			// Exact model matching: gpt-5 block must not touch gpt-5-mini; opus matches weekly_opus.
+			matched := applyProxyBlocks(baseWindows(), []ProxyAccountBlock{
+				{Model: "gpt-5", Quota: true, RetryAt: &twoHours},
+				{Model: "gpt-5", Quota: true, RetryAt: &tenMinutes},
+				{Model: "opus", Quota: true, RetryAt: &tenMinutes},
+			}, now)
+			requireEqual(t, 20.0, *matched[0].UsedPercent)
+			requireEqual(t, 100.0, *matched[1].UsedPercent)
+			requireEqual(t, true, matched[1].ResetsAt != nil && matched[1].ResetsAt.Equal(twoHours))
+			requireEqual(t, 25.0, *matched[2].UsedPercent)
+			requireEqual(t, (*time.Time)(nil), matched[2].ResetsAt)
+			requireEqual(t, 100.0, *matched[3].UsedPercent)
+			requireEqual(t, true, matched[3].ResetsAt != nil && matched[3].ResetsAt.Equal(tenMinutes))
+
+			// Order independence and unknown-retry precedence on account-wide blocks.
+			ordered := applyProxyBlocks(baseWindows(), []ProxyAccountBlock{
+				{Quota: true, RetryAt: &tenMinutes},
+				{Quota: true, RetryAt: &twoHours},
+			}, now)
+			requireEqual(t, 100.0, *ordered[0].UsedPercent)
+			requireEqual(t, true, ordered[0].ResetsAt != nil && ordered[0].ResetsAt.Equal(twoHours))
+
+			unknown := applyProxyBlocks(baseWindows(), []ProxyAccountBlock{
+				{Quota: true, RetryAt: &twoHours},
+				{Quota: true, RetryAt: nil},
+			}, now)
+			requireEqual(t, 100.0, *unknown[0].UsedPercent)
+			requireEqual(t, (*time.Time)(nil), unknown[0].ResetsAt)
+
+			// Expired quota block stays active with unknown reset until source removes it.
+			retained := applyProxyBlocks(baseWindows(), []ProxyAccountBlock{
+				{Model: "gpt-5", Quota: true, RetryAt: &expired},
+			}, now)
+			requireEqual(t, 100.0, *retained[1].UsedPercent)
+			requireEqual(t, (*time.Time)(nil), retained[1].ResetsAt)
+		},
+	)
+
+	t.Run(
+		"Should compute waiting availability from account-wide latest reset and preserve alternative-model semantics",
+		func(t *testing.T) {
+			t.Parallel()
+			oneHour := now.Add(time.Hour)
+			threeHours := now.Add(3 * time.Hour)
+			tomorrow := now.Add(24 * time.Hour)
+
+			// Both exhausted account-wide windows must reset -> pick later reset (tomorrow).
+			bothAccountWide := exhaustedAvailableAt([]Window{
+				{ID: "session", Kind: WindowKindSession, UsedPercent: new(100.0), ResetsAt: &oneHour},
+				{ID: "weekly", Kind: WindowKindWeekly, UsedPercent: new(100.0), ResetsAt: &tomorrow},
+			}, now)
+			requireEqual(t, true, bothAccountWide != nil && bothAccountWide.Equal(tomorrow))
+
+			// Unknown reset on an exhausted account-wide limit yields unknown (nil).
+			unknownAccountWide := exhaustedAvailableAt([]Window{
+				{ID: "session", Kind: WindowKindSession, UsedPercent: new(100.0), ResetsAt: &oneHour},
+				{ID: "weekly", Kind: WindowKindWeekly, UsedPercent: new(100.0), ResetsAt: nil},
+			}, now)
+			requireEqual(t, (*time.Time)(nil), unknownAccountWide)
+
+			// Alternative model still open -> do not report exhausted delay from one model.
+			alternativeOpen := exhaustedAvailableAt([]Window{
+				{ID: "session", Kind: WindowKindSession, UsedPercent: new(20.0), ResetsAt: &oneHour},
+				{ID: "weekly_opus", Kind: WindowKindModel, UsedPercent: new(100.0), ResetsAt: &threeHours},
+				{ID: "model:sonnet:weekly", Kind: WindowKindModel, UsedPercent: new(40.0), ResetsAt: &tomorrow},
+			}, now)
+			requireEqual(t, (*time.Time)(nil), alternativeOpen)
+
+			// All alternative models exhausted -> reopen when the earliest model resets.
+			allModelsExhausted := exhaustedAvailableAt([]Window{
+				{ID: "session", Kind: WindowKindSession, UsedPercent: new(20.0), ResetsAt: &oneHour},
+				{ID: "weekly_opus", Kind: WindowKindModel, UsedPercent: new(100.0), ResetsAt: &threeHours},
+				{ID: "model:sonnet:weekly", Kind: WindowKindModel, UsedPercent: new(100.0), ResetsAt: &oneHour},
+			}, now)
+			requireEqual(t, true, allModelsExhausted != nil && allModelsExhausted.Equal(oneHour))
+		},
+	)
+
+	t.Run(
+		"Should allow Antigravity model-only fallback after non-429 summary failures and keep 429 cooldown",
+		func(t *testing.T) {
+			t.Parallel()
+			var summaryStatus atomic.Int32
+			summaryStatus.Store(http.StatusServiceUnavailable)
+			var modelCalls atomic.Int32
+			src := &fakeProxySource{
+				status: ProxyStatus{
+					Enabled:          true,
+					BaseURL:          "http://127.0.0.1:8317",
+					State:            "connected",
+					HasManagementKey: true,
+				},
+				pools:  map[string]ProxyPool{"agy": {State: PoolStateOpen, Total: 1, Available: 1}},
+				routed: map[string]bool{"agy": true},
+				accounts: map[string][]ProxyAccount{
+					"agy": {{ID: "agy-1", Family: "agy", Label: "agy@example.test", State: PoolAccountAvailable}},
+				},
+				readUsage: func(context.Context, ProxyAccount) (ProxyUpstreamResponse, error) {
+					return ProxyUpstreamResponse{StatusCode: int(summaryStatus.Load())}, nil
+				},
+				readAgyModels: func(context.Context, ProxyAccount) (ProxyUpstreamResponse, error) {
+					modelCalls.Add(1)
+					return ProxyUpstreamResponse{
+						StatusCode: http.StatusOK,
+						Body: []byte(
+							`{"models":{"gemini-2.5-pro":{"displayName":"Gemini 2.5 Pro",` +
+								`"modelProvider":"MODEL_PROVIDER_GOOGLE","quotaInfo":{"remainingFraction":0.3}}}}`,
+						),
+					}, nil
+				},
+			}
+			collector := NewProxyCollector(ProxyCollectorOptions{Source: src, Now: func() time.Time { return now }})
+			target := Target{
+				ProviderID:   "agy",
+				CollectorID:  ProviderProxyCollectorID,
+				ProviderName: "Google Antigravity",
+			}
+			cred, err := collector.Identity(t.Context(), target, IntentExplicit)
+			requireNoError(t, err)
+
+			snap, err := collector.Collect(t.Context(), target, IntentExplicit, cred)
+			requireNoError(t, err)
+			requireEqual(t, int32(1), modelCalls.Load())
+			requireEqual(t, 1, len(snap.Accounts))
+			requireEqual(t, true, snap.Accounts[0].Error == nil)
+			requireEqual(t, 1, len(snap.Accounts[0].Windows))
+			requireEqual(t, 70.0, *snap.Accounts[0].Windows[0].UsedPercent)
+
+			// 429 on summary must preserve rate-limit cooldown without falling back to models.
+			summaryStatus.Store(http.StatusTooManyRequests)
+			rateSnap, err := collector.Collect(t.Context(), target, IntentExplicit, cred)
+			requireNoError(t, err)
+			requireEqual(t, int32(1), modelCalls.Load())
+			requireEqual(t, true, rateSnap.Accounts[0].Error != nil)
+			requireEqual(t, ErrorCodeProviderRateLimited, rateSnap.Accounts[0].Error.Code)
+		},
+	)
+
+	t.Run(
+		"Should enforce account cooldown when Antigravity model lookup returns 429",
+		func(t *testing.T) {
+			t.Parallel()
+			validSummary := []byte(
+				`{"buckets":[{"bucketId":"claude_5h","displayName":"Claude","window":"5h","remainingFraction":0.6}]}`,
+			)
+			for _, tc := range []struct {
+				name               string
+				summaryResp        ProxyUpstreamResponse
+				wantInitialWindows int
+				wantInitialErr     bool
+			}{
+				{
+					name:               "Should enforce cooldown after summary 500 then models 429",
+					summaryResp:        ProxyUpstreamResponse{StatusCode: http.StatusInternalServerError},
+					wantInitialWindows: 0,
+					wantInitialErr:     true,
+				},
+				{
+					name: "Should enforce cooldown after malformed summary then models 429",
+					summaryResp: ProxyUpstreamResponse{
+						StatusCode: http.StatusOK,
+						Body:       []byte(`{"buckets":invalid}`),
+					},
+					wantInitialWindows: 0,
+					wantInitialErr:     true,
+				},
+				{
+					name: "Should keep valid summary windows and enforce cooldown when models returns 429",
+					summaryResp: ProxyUpstreamResponse{
+						StatusCode: http.StatusOK,
+						Body:       validSummary,
+					},
+					wantInitialWindows: 1,
+					wantInitialErr:     false,
+				},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					t.Parallel()
+					var (
+						mu           sync.Mutex
+						current      = now
+						summaryCalls int
+						modelCalls   int
+					)
+					src := &fakeProxySource{
+						status: ProxyStatus{
+							Enabled:          true,
+							BaseURL:          "http://127.0.0.1:8317",
+							State:            "connected",
+							HasManagementKey: true,
+						},
+						pools:  map[string]ProxyPool{"agy": {State: PoolStateOpen, Total: 1, Available: 1}},
+						routed: map[string]bool{"agy": true},
+						accounts: map[string][]ProxyAccount{
+							"agy": {
+								{ID: "agy-1", Family: "agy", Label: "agy@example.test", State: PoolAccountAvailable},
+							},
+						},
+						readUsage: func(context.Context, ProxyAccount) (ProxyUpstreamResponse, error) {
+							mu.Lock()
+							summaryCalls++
+							mu.Unlock()
+							return tc.summaryResp, nil
+						},
+						readAgyModels: func(context.Context, ProxyAccount) (ProxyUpstreamResponse, error) {
+							mu.Lock()
+							modelCalls++
+							mu.Unlock()
+							return ProxyUpstreamResponse{StatusCode: http.StatusTooManyRequests}, nil
+						},
+					}
+					collector := NewProxyCollector(ProxyCollectorOptions{
+						Source:          src,
+						Now:             func() time.Time { mu.Lock(); defer mu.Unlock(); return current },
+						RefreshInterval: time.Minute,
+					})
+					target := Target{
+						ProviderID:   "agy",
+						CollectorID:  ProviderProxyCollectorID,
+						ProviderName: "Google Antigravity",
+					}
+					cred, err := collector.Identity(t.Context(), target, IntentExplicit)
+					requireNoError(t, err)
+
+					first, err := collector.Collect(t.Context(), target, IntentExplicit, cred)
+					requireNoError(t, err)
+					requireEqual(t, 1, len(first.Accounts))
+					requireEqual(t, tc.wantInitialWindows, len(first.Accounts[0].Windows))
+					if tc.wantInitialWindows > 0 {
+						requireEqual(t, 40.0, *first.Accounts[0].Windows[0].UsedPercent)
+					}
+					if tc.wantInitialErr {
+						requireEqual(t, true, first.Accounts[0].Error != nil)
+						requireEqual(t, ErrorCodeProviderRateLimited, first.Accounts[0].Error.Code)
+					} else {
+						requireEqual(t, true, first.Accounts[0].Error == nil)
+					}
+
+					// Advance past RefreshInterval (1m) while still inside rateLimitFloor (5m) cooldown.
+					mu.Lock()
+					current = current.Add(2 * time.Minute)
+					mu.Unlock()
+					second, err := collector.Collect(t.Context(), target, IntentBackground, cred)
+					requireNoError(t, err)
+					mu.Lock()
+					gotSummaryCalls := summaryCalls
+					gotModelCalls := modelCalls
+					mu.Unlock()
+					requireEqual(t, 1, gotSummaryCalls)
+					requireEqual(t, 1, gotModelCalls)
+					requireEqual(t, tc.wantInitialWindows, len(second.Accounts[0].Windows))
+					if tc.wantInitialWindows > 0 {
+						requireEqual(t, 40.0, *second.Accounts[0].Windows[0].UsedPercent)
+					}
+					requireEqual(t, true, second.Accounts[0].Error != nil)
+					requireEqual(t, ErrorCodeProviderRateLimited, second.Accounts[0].Error.Code)
+
+					// Once cooldown expires, background collection reads upstream again.
+					mu.Lock()
+					current = current.Add(rateLimitFloor)
+					mu.Unlock()
+					_, err = collector.Collect(t.Context(), target, IntentBackground, cred)
+					requireNoError(t, err)
+					mu.Lock()
+					gotSummaryCalls = summaryCalls
+					gotModelCalls = modelCalls
+					mu.Unlock()
+					requireEqual(t, 2, gotSummaryCalls)
+					requireEqual(t, 2, gotModelCalls)
+				})
+			}
+		},
+	)
+
+	t.Run("Should republish pool changes that arrive during an active collection", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			clock := fixtureClock(t)
+			releaseRead := make(chan struct{})
+			var reads atomic.Int32
+			src := &fakeProxySource{
+				status: ProxyStatus{
+					Enabled:          true,
+					BaseURL:          "http://127.0.0.1:8317",
+					State:            "connected",
+					HasManagementKey: true,
+				},
+				pools:  map[string]ProxyPool{"claude": {State: PoolStateOpen, Total: 2, Available: 2}},
+				routed: map[string]bool{"claude": true},
+				accounts: map[string][]ProxyAccount{
+					"claude": {
+						{ID: "a1", Family: "claude", Label: "one@example.test", State: PoolAccountAvailable},
+						{ID: "a2", Family: "claude", Label: "two@example.test", State: PoolAccountAvailable},
+					},
+				},
+				readUsage: func(ctx context.Context, _ ProxyAccount) (ProxyUpstreamResponse, error) {
+					if reads.Add(1) == 1 {
+						select {
+						case <-releaseRead:
+						case <-ctx.Done():
+							return ProxyUpstreamResponse{}, ctx.Err()
+						}
+					}
+					return ProxyUpstreamResponse{
+						StatusCode: http.StatusOK,
+						Body:       []byte(`{"five_hour":{"utilization":25}}`),
+					}, nil
+				},
+			}
+			collector := NewProxyCollector(ProxyCollectorOptions{
+				Source:          src,
+				Now:             clock.Now,
+				RefreshInterval: time.Hour,
+			})
+			catalog := &TargetCatalog{}
+			catalog.Replace("default", []Target{{
+				ProfileID:        "default",
+				ProviderID:       "claude",
+				CollectorID:      ProviderProxyCollectorID,
+				ProviderName:     "Claude Code",
+				RouteFingerprint: "proxy-fp-live",
+			}})
+			manager := NewService(Options{
+				Resolver:        catalog,
+				Collectors:      Registry{ProviderProxyCollectorID: collector},
+				Clock:           clock,
+				RefreshInterval: time.Hour,
+			})
+			t.Cleanup(func() {
+				if shutdownErr := manager.Shutdown(context.Background()); shutdownErr != nil {
+					t.Errorf("manager.Shutdown() error = %v", shutdownErr)
+				}
+			})
+
+			var (
+				refreshEnv Envelope
+				refreshErr error
+				wg         sync.WaitGroup
+			)
+			wg.Go(func() {
+				refreshEnv, refreshErr = manager.Refresh(t.Context(), RefreshRequest{
+					ProfileID: "default",
+					Intent:    IntentBackground,
+					Wait:      5 * time.Second,
+				})
+			})
+			synctest.Wait()
+
+			// Pool changes while the initial collection is still blocked in ReadUsage.
+			src.mu.Lock()
+			src.pools["claude"] = ProxyPool{State: PoolStateOpen, Total: 2, Available: 1}
+			src.accounts["claude"][1].State = PoolAccountWaiting
+			src.mu.Unlock()
+			manager.NotifyCollectorSourceChanged(t.Context(), ProviderProxyCollectorID, "claude")
+
+			close(releaseRead)
+			wg.Wait()
+			requireNoError(t, refreshErr)
+			requireEqual(t, 1, len(refreshEnv.Targets))
+			requireEqual(t, StatusOK, refreshEnv.Targets[0].Status)
+			requireEqual(t, 1, refreshEnv.Targets[0].Pool.AccountsAvailable)
+			requireEqual(t, "1 of 2 available", refreshEnv.Targets[0].Windows[0].Label)
+		})
 	})
 }

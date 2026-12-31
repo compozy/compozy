@@ -30,14 +30,42 @@ func (d *Driver) launchAgentProcess(ctx context.Context, normalized StartOpts) (
 	}
 	launcher := d.launcherForStart(normalized)
 	identity := startOptsPreparedLaunchIdentity(normalized)
+	launchArgs := append([]string(nil), identity.spec.Args...)
+	env := launchEnv(ctx, normalized)
+	var (
+		routeSecrets []string
+		routeRelease func()
+	)
+	if launchRoute, ok := normalized.ProviderRoute.(LaunchProviderRoute); ok {
+		prep, prepErr := launchRoute.PrepareLaunch(ctx, command, args, env)
+		if prepErr != nil {
+			return nil, WrapFailure(
+				store.FailureHandshake,
+				"Provider proxy launch preparation failed",
+				fmt.Errorf("acp: prepare provider route for %q: %w", normalized.AgentName, prepErr),
+			)
+		}
+		args = append([]string(nil), prep.Args...)
+		launchArgs = append([]string(nil), prep.Args...)
+		env = slices.Clone(prep.Env)
+		routeSecrets = append([]string(nil), prep.Secrets...)
+		routeRelease = prep.Release
+		normalized.Command = effectiveCommandString(command, args)
+	}
+	releaseRoute := true
+	defer func() {
+		if releaseRoute && routeRelease != nil {
+			routeRelease()
+		}
+	}()
 
 	handle, err := launcher.Launch(ctx, LaunchSpec{
 		Command:            normalized.Command,
 		ResolvedExecutable: identity.spec.ResolvedExecutable,
-		Args:               append([]string(nil), identity.spec.Args...),
+		Args:               launchArgs,
 		Cwd:                normalized.Cwd,
 		AdditionalDirs:     append([]string(nil), normalized.AdditionalDirs...),
-		Env:                launchEnv(ctx, normalized),
+		Env:                env,
 		adapter:            identity.spec.adapter,
 		trace:              startTraceFrom(ctx),
 	})
@@ -47,7 +75,7 @@ func (d *Driver) launchAgentProcess(ctx context.Context, normalized StartOpts) (
 			normalized.AgentName,
 			launchCommandIdentity(normalized.Command),
 			normalized.Cwd,
-			err,
+			scrubProviderRouteError(err, routeSecrets),
 		)
 	}
 	procCtx, cancelProcess := context.WithCancel(context.WithoutCancel(ctx))
@@ -85,12 +113,22 @@ func (d *Driver) launchAgentProcess(ctx context.Context, normalized StartOpts) (
 		policy,
 		terminalScope,
 	)
+	if len(routeSecrets) > 0 {
+		process.setProviderRouteSecrets(routeSecrets)
+	}
+	if routeRelease != nil {
+		process.setProviderRouteRelease(routeRelease)
+	}
+	if _, ok := normalized.ProviderRoute.(LaunchProviderRoute); ok {
+		process.setProviderRouteIdentity(normalized.ProviderRoute.Identity())
+	}
 	d.configureAgentConnection(process, handle, toolHost)
 
 	if err := d.registerLaunchedAgent(ctx, process, handle); err != nil {
 		return nil, err
 	}
 
+	releaseRoute = false
 	go process.waitForExit(ctx, d.processRecordTimeout)
 
 	return process, nil

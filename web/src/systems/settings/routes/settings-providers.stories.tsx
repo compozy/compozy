@@ -10,6 +10,7 @@ import {
   StorybookWorkspaceSetup,
   appRouteParameters,
 } from "@/storybook/route-story-meta";
+import { connectedProxyStatus, providerUsageHandlers } from "@/systems/provider-usage/mocks";
 import { settingsProvidersCollectionFixture } from "@/systems/settings/mocks";
 
 const meta: Meta<typeof StorybookRouteCanvas> = {
@@ -35,6 +36,21 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {
   args: {},
   parameters: appRouteParameters("/settings/providers"),
+  render: () => <StorybookWorkspaceSetup />,
+};
+
+/**
+ * Claude and Codex use the provider proxy: their cards show the route and the accounts in place of
+ * the sign-in, with a link to the Provider proxy group below.
+ */
+export const ProviderProxyConnected: Story = {
+  args: {},
+  parameters: {
+    ...appRouteParameters("/settings/providers"),
+    ...storybookMswParameters({
+      "provider-usage": providerUsageHandlers(undefined, () => connectedProxyStatus()),
+    }),
+  },
   render: () => <StorybookWorkspaceSetup />,
 };
 

@@ -18,10 +18,12 @@ func ExactString(value string) string {
 
 // ExactJSON removes canonical and registered secrets from JSON keys and string values.
 func ExactJSON(raw json.RawMessage) (json.RawMessage, error) {
-	return exactJSON(raw, exactRedactString)
+	return exactJSON(raw, exactRedactString, nil)
 }
 
-func exactJSON(raw json.RawMessage, redactString func(string) string) (json.RawMessage, error) {
+func exactJSON(
+	raw json.RawMessage, redactString func(string) string, checkChangedKey func(string) error,
+) (json.RawMessage, error) {
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return append(json.RawMessage(nil), raw...), nil
 	}
@@ -43,7 +45,7 @@ func exactJSON(raw json.RawMessage, redactString func(string) string) (json.RawM
 		return nil, fmt.Errorf("redact: decode exact JSON trailing data: %w", err)
 	}
 
-	redacted, err := exactJSONValue(value, redactString)
+	redacted, err := exactJSONValue(value, redactString, checkChangedKey)
 	if err != nil {
 		return nil, err
 	}
@@ -84,14 +86,16 @@ func exactJSONUnchanged(raw json.RawMessage, redactString func(string) string) b
 	}
 }
 
-func exactJSONValue(value any, redactString func(string) string) (any, error) {
+func exactJSONValue(
+	value any, redactString func(string) string, checkChangedKey func(string) error,
+) (any, error) {
 	switch typed := value.(type) {
 	case string:
 		return redactString(typed), nil
 	case []any:
 		redacted := make([]any, len(typed))
 		for index := range typed {
-			item, err := exactJSONValue(typed[index], redactString)
+			item, err := exactJSONValue(typed[index], redactString, checkChangedKey)
 			if err != nil {
 				return nil, err
 			}
@@ -102,10 +106,15 @@ func exactJSONValue(value any, redactString func(string) string) (any, error) {
 		redacted := make(map[string]any, len(typed))
 		for key, rawItem := range typed {
 			redactedKey := redactString(key)
+			if checkChangedKey != nil && redactedKey != key {
+				if err := checkChangedKey(key); err != nil {
+					return nil, err
+				}
+			}
 			if _, exists := redacted[redactedKey]; exists {
 				return nil, errExactJSONKeyCollision
 			}
-			item, err := exactJSONValue(rawItem, redactString)
+			item, err := exactJSONValue(rawItem, redactString, checkChangedKey)
 			if err != nil {
 				return nil, err
 			}

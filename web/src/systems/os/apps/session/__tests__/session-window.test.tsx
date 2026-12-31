@@ -185,6 +185,7 @@ describe("SessionWindow", () => {
     desktop.windows["session:sess-1"].desktopId = "desktop-1";
     desktop.windows["session:sess-1"].shown = true;
     desktop.windows["session:sess-1"].route.pathname = "/agents/qa-agent/sessions/sess-1";
+    desktop.windows["session:sess-1"].route.search = {};
     queryState.data = session;
     queryState.error = null;
     queryState.isLoading = false;
@@ -341,11 +342,48 @@ describe("SessionWindow", () => {
     expect(userRetireSession).not.toHaveBeenCalled();
   });
 
+  it.each([
+    new SessionApiError("Starting", 503, "sess-1", { code: "daemon_starting" }),
+    new SessionApiError("404 page not found", 404, "sess-1"),
+  ])(
+    "Should keep a remote window open through %s until the session is actually deleted",
+    async error => {
+      desktop.windows["session:sess-1"].route.search = { computer: "cmp_remote" };
+      publishDesktop();
+      const { rerender } = render(<SessionWindow windowId="session:sess-1" />);
+      expect(scopedDetailSpy).toHaveBeenLastCalledWith(
+        "sess-1",
+        { all_profiles: true },
+        expect.objectContaining({ computerId: "cmp_remote" })
+      );
+      queryState.error = error;
+      queryState.isError = true;
+      rerender(<SessionWindow windowId="session:sess-1" />);
+      expect(userRetireSession).not.toHaveBeenCalled();
+      expect(sessionWindowViewSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({ session, liveTailEnabled: true })
+      );
+
+      queryState.error = new SessionNotFoundError("sess-1");
+      rerender(<SessionWindow windowId="session:sess-1" />);
+      await waitFor(() =>
+        expect(userRetireSession).toHaveBeenCalledExactlyOnceWith(
+          "session:sess-1",
+          "cmp_remote:sess-1"
+        )
+      );
+      expect(toastError).toHaveBeenCalledOnce();
+    }
+  );
+
   it.each([404, 410])(
     "Should retire a restored missing session after HTTP %s (UT-087)",
     async status => {
       queryState.data = undefined;
-      queryState.error = new SessionApiError("Session unavailable", status, "sess-1");
+      queryState.error =
+        status === 404
+          ? new SessionNotFoundError("sess-1")
+          : new SessionApiError("Session unavailable", status, "sess-1");
       queryState.isError = true;
       foreignState.current = { status: "missing" };
       render(<SessionWindow windowId="session:sess-1" />);
@@ -366,7 +404,10 @@ describe("SessionWindow", () => {
     async status => {
       profileScope.aggregate = true;
       queryState.data = undefined;
-      queryState.error = new SessionApiError("Session unavailable", status, "sess-1");
+      queryState.error =
+        status === 404
+          ? new SessionNotFoundError("sess-1")
+          : new SessionApiError("Session unavailable", status, "sess-1");
       queryState.isError = true;
       render(<SessionWindow windowId="session:sess-1" />);
       await waitFor(() =>
@@ -492,7 +533,7 @@ describe("SessionWindow", () => {
 
   it("Should retire a window showing another profile's session when it is archived", async () => {
     queryState.data = undefined;
-    queryState.error = new SessionApiError("Session unavailable", 404, "sess-1");
+    queryState.error = new SessionNotFoundError("sess-1");
     queryState.isError = true;
     const owner = { profile: "finance", label: "finance" };
     foreignState.current = { status: "found", session, owner, isFetching: false };

@@ -9,6 +9,7 @@ import { hashKey, useMutation, useQueryClient, type QueryClient } from "@tanstac
 import { toast } from "@compozy/ui";
 
 import { refreshProviderUsage } from "../adapters/provider-usage-api";
+import { providerUsageReason } from "../lib/error-reason";
 import { providerUsageKeys } from "../lib/query-keys";
 import {
   providerUsageErrorMessage,
@@ -57,7 +58,7 @@ function notifyRefreshOutcome(
       },
       locale
     );
-    const reason = target.error?.message.trim() || status?.text;
+    const reason = providerUsageReason(target.error, locale) || status?.text;
     return unresolved.length === 1 ? reason : `${target.provider_name}: ${reason}`;
   });
   if (unresolved.length > 3)

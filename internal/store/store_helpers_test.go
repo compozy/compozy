@@ -99,6 +99,14 @@ func TestValidationHelpersAndPathUtilities(t *testing.T) {
 			},
 		},
 		{
+			name: "Should reject a permission event without a turn ID",
+			validate: func() error {
+				return (SessionEvent{Type: "permission", AgentName: "coder"}).Validate()
+			},
+			wantError:         true,
+			wantErrorContains: "event turn id is required",
+		},
+		{
 			name: "session event invalid",
 			validate: func() error {
 				return (SessionEvent{}).Validate()

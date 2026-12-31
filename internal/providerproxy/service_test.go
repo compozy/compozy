@@ -10,6 +10,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -195,14 +196,35 @@ func TestRouteDiscovery(t *testing.T) {
 		cfg := config.Config{
 			Providers: map[string]config.ProviderConfig{"claude": {Command: "custom"}, "agy": {Command: "custom"}},
 		}
-		s.Apply(t.Context(), &cfg, false)
+		if err := s.Apply(t.Context(), &cfg, false); err != nil {
+			t.Fatalf("Apply() error = %v", err)
+		}
 		v, err := s.Connect(
 			t.Context(),
 			ConnectRequest{BaseURL: srv.URL, ClientKey: srv.ClientKey, ManagementKey: srv.ManagementKey},
 		)
+		if err != nil || v.Providers[0].Route != RouteDirect || v.Providers[1].Route != RouteAutomatic ||
+			v.Providers[2].Route != RouteDirect || !v.Providers[0].CommandOverride {
+			t.Fatalf("repeat connect altered saved routes: err=%v providers=%+v", err, v.Providers)
+		}
+		v, err = s.Connect(
+			t.Context(),
+			ConnectRequest{
+				BaseURL:       srv.URL,
+				KeysFromVault: true,
+				Providers: map[string]string{
+					ProviderClaude: RouteAutomatic,
+					ProviderCodex:  RouteAutomatic,
+					ProviderAgy:    RouteAutomatic,
+				},
+			},
+		)
 		if err != nil || v.Providers[0].ActiveRoute != "proxy" || !v.Providers[0].CommandOverride ||
-			v.Providers[2].ActiveRoute != "custom_command" {
+			v.Providers[1].ActiveRoute != "proxy" || v.Providers[2].ActiveRoute != "custom_command" {
 			t.Fatal("lost command facts")
+		}
+		if _, err := s.Disconnect(t.Context()); err != nil {
+			t.Fatal(err)
 		}
 		before := srv.Hits(credentialsPath)
 		srv.Set("/v1/models", proxytest.Response{Status: 200, Body: `{"data":[{"id":"chat","owned_by":"openai"}]}`})
@@ -526,7 +548,7 @@ func TestCredentialCooldownsAndAgyQuota(t *testing.T) {
 
 func TestOriginScopedRefusalAndReconnect(t *testing.T) {
 	t.Parallel()
-	t.Run("Should scope management key refusals to the origin", func(t *testing.T) {
+	t.Run("Should scope management key refusals to origin while allowing explicit connect retries", func(t *testing.T) {
 		s, srvA, _ := fixture(t)
 		srvB := proxytest.New(t)
 		srvB.ManagementKey = srvA.ManagementKey
@@ -536,18 +558,59 @@ func TestOriginScopedRefusalAndReconnect(t *testing.T) {
 			ConnectRequest{BaseURL: srvB.URL, ClientKey: srvB.ClientKey, ManagementKey: srvB.ManagementKey},
 		)
 		assertProblemCode(t, err, ProblemCodeManagementKeyRefused)
+		hitsB := srvB.Hits(credentialsPath)
+		if hitsB != 1 {
+			t.Fatalf("origin B management hits = %d, want 1", hitsB)
+		}
 		if _, err := s.Poll(t.Context()); err != nil {
 			t.Fatalf("failed candidate poisoned saved origin: %v", err)
 		}
 		srvA.Set(credentialsPath, proxytest.Response{Status: 401})
+		hitsABeforeRefusal := srvA.Hits(credentialsPath)
 		_, err = s.Poll(t.Context())
 		assertProblemCode(t, err, ProblemCodeManagementKeyRefused)
+		hitsAAfterRefusal := srvA.Hits(credentialsPath)
+		if hitsAAfterRefusal != hitsABeforeRefusal+1 {
+			t.Fatalf("origin A management hits = %d, want %d", hitsAAfterRefusal, hitsABeforeRefusal+1)
+		}
+		// Automatic polling on refused origin A stays suppressed without hitting upstream again.
+		_, err = s.Poll(t.Context())
+		assertProblemCode(t, err, ProblemCodeManagementKeyRefused)
+		if srvA.Hits(credentialsPath) != hitsAAfterRefusal {
+			t.Fatalf(
+				"automatic polling bypassed refusal gate: hits=%d want=%d",
+				srvA.Hits(credentialsPath),
+				hitsAAfterRefusal,
+			)
+		}
+		// Explicit Connect to restored origin B clears only origin B's refusal and retries once.
 		srvB.Set(credentialsPath, proxytest.Response{Status: 200, Body: `{"files":[]}`})
 		if _, err := s.Connect(
 			t.Context(),
 			ConnectRequest{BaseURL: srvB.URL, ClientKey: srvB.ClientKey, ManagementKey: srvB.ManagementKey},
 		); err != nil {
-			t.Fatalf("refusal on origin A blocked origin B: %v", err)
+			t.Fatalf("explicit reconnect to restored origin B failed: %v", err)
+		}
+		if srvB.Hits(credentialsPath) != hitsB+1 {
+			t.Fatalf("origin B management hits = %d, want %d", srvB.Hits(credentialsPath), hitsB+1)
+		}
+		// Origin A's refusal entry was not cleared by reconnecting to origin B, and fresh origin C connects cleanly.
+		if err := s.gate.mu.LockContext(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		originARefused := s.gate.refused[refusalDigest(srvA.URL, srvA.ManagementKey)]
+		s.gate.mu.Unlock()
+		if !originARefused {
+			t.Fatal("explicit connect to origin B cleared unrelated refusal for origin A")
+		}
+		srvC := proxytest.New(t)
+		srvC.ManagementKey = srvA.ManagementKey
+		srvC.Set(credentialsPath, proxytest.Response{Status: 200, Body: `{"files":[]}`})
+		if _, err := s.Connect(
+			t.Context(),
+			ConnectRequest{BaseURL: srvC.URL, ClientKey: srvC.ClientKey, ManagementKey: srvC.ManagementKey},
+		); err != nil {
+			t.Fatalf("refusal on origin A blocked fresh origin C: %v", err)
 		}
 	})
 	t.Run("Should preserve recheck and resume settings across reconnect", func(t *testing.T) {
@@ -717,6 +780,83 @@ func TestCancellationAndBudgets(t *testing.T) {
 		_, err := s.Connect(t.Context(), ConnectRequest{BaseURL: srv.URL, ClientKey: srv.ClientKey})
 		assertProblemCode(t, err, ProblemCodeUnreachable)
 	})
+	t.Run("Should apply configured route freshness window and route check deadline", func(t *testing.T) {
+		var blockModels atomic.Bool
+		var modelsHits atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/v1/models":
+				modelsHits.Add(1)
+				if blockModels.Load() {
+					<-r.Context().Done()
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"data":[{"id":"gpt-5"}]}`))
+			case credentialsPath:
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"files":[{"provider":"codex","auth_index":"a"}]}`))
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}))
+		t.Cleanup(srv.Close)
+
+		var nowMu sync.Mutex
+		now := time.Date(2026, time.December, 30, 12, 0, 0, 0, time.UTC)
+		refs := map[string]string{}
+		s := New(Options{
+			Config:               config.DefaultProviderProxyConfig(),
+			RouteFreshnessWindow: 50 * time.Millisecond,
+			RouteCheckDeadline:   120 * time.Millisecond,
+			Now: func() time.Time {
+				nowMu.Lock()
+				defer nowMu.Unlock()
+				return now
+			},
+			Resolve: func(_ context.Context, ref string) (string, error) { return refs[ref], nil },
+			Save: func(_ context.Context, _ config.ProviderProxyConfig, v map[string]string) error {
+				maps.Copy(refs, v)
+				return nil
+			},
+		})
+		if _, err := s.Connect(
+			t.Context(),
+			ConnectRequest{BaseURL: srv.URL, ClientKey: "client-k", ManagementKey: "mgmt-k"},
+		); err != nil {
+			t.Fatalf("Connect() error = %v", err)
+		}
+		hitsAfterConnect := modelsHits.Load()
+		if route, err := s.Route(t.Context(), ProviderCodex); err != nil || route == nil {
+			t.Fatalf("fresh Route() route=%v err=%v", route, err)
+		}
+		if modelsHits.Load() != hitsAfterConnect {
+			t.Fatalf("fresh Route() triggered upstream check: hits=%d want=%d", modelsHits.Load(), hitsAfterConnect)
+		}
+		nowMu.Lock()
+		now = now.Add(60 * time.Millisecond)
+		nowMu.Unlock()
+		if route, err := s.Route(t.Context(), ProviderCodex); err != nil || route == nil {
+			t.Fatalf("stale Route() route=%v err=%v", route, err)
+		}
+		if modelsHits.Load() != hitsAfterConnect+1 {
+			t.Fatalf("stale Route() did not refresh: hits=%d want=%d", modelsHits.Load(), hitsAfterConnect+1)
+		}
+		nowMu.Lock()
+		now = now.Add(60 * time.Millisecond)
+		nowMu.Unlock()
+		blockModels.Store(true)
+		start := time.Now()
+		route, err := s.Route(t.Context(), ProviderCodex)
+		elapsed := time.Since(start)
+		if route != nil {
+			t.Fatalf("Route() route=%v on stale timeout, want nil", route)
+		}
+		assertProblemCode(t, err, ProblemCodeUnreachable)
+		if elapsed > time.Second {
+			t.Fatalf("Route() ignored RouteCheckDeadline: elapsed=%v", elapsed)
+		}
+	})
 }
 
 func TestPollingSchedule(t *testing.T) {
@@ -764,44 +904,430 @@ func TestPollingSchedule(t *testing.T) {
 	})
 }
 
-func TestPoolSnapshotCoherence(t *testing.T) {
+func TestAgyRoutingAndWarnings(t *testing.T) {
 	t.Parallel()
-	t.Run("Should return coherent pool, route identity, resume flag, and isolated reopen time", func(t *testing.T) {
-		s, srv, _ := fixture(t)
-		reopen := "2099-01-03T12:00:00Z"
+
+	t.Run("Should route builtin agy through bridge when proxy advertises Antigravity models", func(t *testing.T) {
+		t.Parallel()
+		srv := proxytest.New(t)
+		srv.Set("/v1/models", proxytest.Response{
+			Status: 200,
+			Body: `{"data":[
+				{"id":"gemini-3.1-pro-high","owned_by":"antigravity"},
+				{"id":"claude-opus-4-6-thinking","owned_by":"antigravity"},
+				{"id":"gpt-5.4","owned_by":"openai"}
+			]}`,
+		})
 		srv.Set(credentialsPath, proxytest.Response{
 			Status: 200,
-			Body: `{"files":[{"provider":"codex","auth_index":"a","quota_blocked":true,` +
-				`"cooldowns":[{"scope":"credential","reason":"quota","retry_at":"` + reopen + `"}]}]}`,
+			Body:   `{"files":[{"provider":"antigravity","auth_index":"agy-1"}]}`,
 		})
-		if _, err := s.Poll(t.Context()); err != nil {
+		refs := map[string]string{}
+		s := New(Options{
+			Config: config.DefaultProviderProxyConfig(),
+			Providers: map[string]config.ProviderConfig{
+				ProviderAgy: {Command: "agy acp", CommandIsBuiltin: true},
+			},
+			Resolve: func(_ context.Context, ref string) (string, error) { return refs[ref], nil },
+			Save: func(_ context.Context, _ config.ProviderProxyConfig, v map[string]string) error {
+				maps.Copy(refs, v)
+				return nil
+			},
+		})
+		st, err := s.Connect(t.Context(), ConnectRequest{
+			BaseURL: srv.URL, ClientKey: srv.ClientKey, ManagementKey: srv.ManagementKey,
+		})
+		if err != nil {
+			t.Fatalf("Connect() error = %v", err)
+		}
+		if st.Providers[2].ProviderID != ProviderAgy || st.Providers[2].ActiveRoute != ActiveRouteProxy {
+			t.Fatalf("agy provider status = %+v, want active_route=proxy", st.Providers[2])
+		}
+		if len(st.Warnings) != 0 {
+			t.Fatalf("unexpected warnings = %v", st.Warnings)
+		}
+		route, err := s.Route(t.Context(), ProviderAgy)
+		if err != nil || route == nil {
+			t.Fatalf("Route(agy) = %v, %v", route, err)
+		}
+		if !route.Bridge || route.APIType != "genai" || route.BaseURL != srv.URL || route.ClientKey() != srv.ClientKey {
+			t.Fatalf("unexpected agy route: %+v", route)
+		}
+		wantModels := []string{"claude-opus-4-6-thinking", "gemini-3.1-pro-high"}
+		if !slices.Equal(route.Models(), wantModels) {
+			t.Fatalf("route.Models() = %v, want %v", route.Models(), wantModels)
+		}
+		models := s.AgyModels()
+		if !slices.Equal(models, wantModels) {
+			t.Fatalf("AgyModels() = %v, want %v", models, wantModels)
+		}
+		data, err := json.Marshal(route)
+		if err != nil {
 			t.Fatal(err)
 		}
-		snap := s.PoolSnapshot(ProviderCodex, "")
-		if !snap.Routed || snap.Pool.Status != Waiting || !snap.ResumeSessions || snap.RouteID == "" ||
-			snap.Pool.ReopensAt == nil || snap.Pool.ReopensAt.UTC().Format(time.RFC3339) != reopen {
-			t.Fatalf("PoolSnapshot(waiting) = %+v", snap)
-		}
-		// Mutating returned ReopensAt must not alias service state.
-		*snap.Pool.ReopensAt = snap.Pool.ReopensAt.Add(time.Hour)
-		snap2 := s.PoolSnapshot(ProviderCodex, "")
-		if snap2.Pool.ReopensAt == nil || snap2.Pool.ReopensAt.UTC().Format(time.RFC3339) != reopen {
-			t.Fatalf("PoolSnapshot aliased ReopensAt: %+v", snap2)
-		}
-
-		// resume_sessions=false flips coherently in snapshot.
-		disabled := false
-		if _, err := s.Update(t.Context(), Patch{ResumeSessions: &disabled}); err != nil {
-			t.Fatal(err)
-		}
-		snapOff := s.PoolSnapshot(ProviderCodex, "")
-		if !snapOff.Routed || snapOff.ResumeSessions || snapOff.RouteID != snap.RouteID {
-			t.Fatalf("PoolSnapshot(resume_sessions=false) = %+v", snapOff)
-		}
-
-		// Unrouted provider returns zero snapshot.
-		if unrouted := s.PoolSnapshot(ProviderClaude, ""); unrouted.Routed || unrouted.RouteID != "" {
-			t.Fatalf("PoolSnapshot(unrouted) = %+v, want zero", unrouted)
+		if strings.Contains(fmt.Sprintf("%v %+v %s", route, *route, data), srv.ClientKey) {
+			t.Fatal("agy route projection leaked client key")
 		}
 	})
+
+	t.Run("Should keep agy on direct sign-in with warning when proxy has no Antigravity models", func(t *testing.T) {
+		t.Parallel()
+		srv := proxytest.New(t)
+		srv.Set("/v1/models", proxytest.Response{
+			Status: 200,
+			Body:   `{"data":[{"id":"gpt-5.4","owned_by":"openai"}]}`,
+		})
+		srv.Set(credentialsPath, proxytest.Response{
+			Status: 200,
+			Body:   `{"files":[{"provider":"antigravity","auth_index":"agy-1"}]}`,
+		})
+		refs := map[string]string{}
+		s := New(Options{
+			Config: config.DefaultProviderProxyConfig(),
+			Providers: map[string]config.ProviderConfig{
+				ProviderAgy: {Command: "agy acp", CommandIsBuiltin: true},
+			},
+			Resolve: func(_ context.Context, ref string) (string, error) { return refs[ref], nil },
+			Save: func(_ context.Context, _ config.ProviderProxyConfig, v map[string]string) error {
+				maps.Copy(refs, v)
+				return nil
+			},
+		})
+		st, err := s.Connect(t.Context(), ConnectRequest{
+			BaseURL: srv.URL, ClientKey: srv.ClientKey, ManagementKey: srv.ManagementKey,
+		})
+		if err != nil {
+			t.Fatalf("Connect() error = %v", err)
+		}
+		if st.Providers[2].ActiveRoute != RouteDirect {
+			t.Fatalf("agy active_route = %q, want direct", st.Providers[2].ActiveRoute)
+		}
+		if !containsString(st.Warnings, WarningAgyNoModels) {
+			t.Fatalf("warnings = %v, want %q", st.Warnings, WarningAgyNoModels)
+		}
+		route, err := s.Route(t.Context(), ProviderAgy)
+		if err != nil || route != nil {
+			t.Fatalf("Route(agy without models) = %v, %v; want nil, nil", route, err)
+		}
+	})
+
+	t.Run("Should keep custom agy command unrouted", func(t *testing.T) {
+		t.Parallel()
+		srv := proxytest.New(t)
+		srv.Set("/v1/models", proxytest.Response{
+			Status: 200,
+			Body:   `{"data":[{"id":"gemini-3-flash","owned_by":"antigravity"}]}`,
+		})
+		refs := map[string]string{}
+		s := New(Options{
+			Config: config.DefaultProviderProxyConfig(),
+			Providers: map[string]config.ProviderConfig{
+				ProviderAgy: {Command: "/custom/agy-wrapper acp", CommandIsBuiltin: false},
+			},
+			Resolve: func(_ context.Context, ref string) (string, error) { return refs[ref], nil },
+			Save: func(_ context.Context, _ config.ProviderProxyConfig, v map[string]string) error {
+				maps.Copy(refs, v)
+				return nil
+			},
+		})
+		st, err := s.Connect(t.Context(), ConnectRequest{BaseURL: srv.URL, ClientKey: srv.ClientKey})
+		if err != nil {
+			t.Fatalf("Connect() error = %v", err)
+		}
+		if st.Providers[2].ActiveRoute != ActiveRouteCustomCommand || !st.Providers[2].CommandOverride {
+			t.Fatalf("agy status = %+v, want custom_command with CommandOverride", st.Providers[2])
+		}
+		route, err := s.Route(t.Context(), ProviderAgy)
+		if err != nil || route != nil {
+			t.Fatalf("Route(agy custom command) = %v, %v; want nil, nil", route, err)
+		}
+	})
+
+	t.Run(
+		"Should capture agy models with launch route and reject stale route ID after replacement",
+		func(t *testing.T) {
+			t.Parallel()
+			srv1 := proxytest.New(t)
+			srv1.Set("/v1/models", proxytest.Response{
+				Status: 200,
+				Body: `{"data":[
+					{"id":"gemini-3.1-pro-high","owned_by":"antigravity"},
+					{"id":"claude-opus-4-6-thinking","owned_by":"antigravity"}
+				]}`,
+			})
+			srv1.Set(credentialsPath, proxytest.Response{
+				Status: 200,
+				Body:   `{"files":[{"provider":"antigravity","auth_index":"agy-1"}]}`,
+			})
+
+			srv2 := proxytest.New(t)
+			srv2.Set("/v1/models", proxytest.Response{
+				Status: 200,
+				Body:   `{"data":[{"id":"gemini-3-flash","owned_by":"antigravity"}]}`,
+			})
+			srv2.Set(credentialsPath, proxytest.Response{
+				Status: 200,
+				Body:   `{"files":[{"provider":"antigravity","auth_index":"agy-2"}]}`,
+			})
+
+			refs := map[string]string{}
+			s := New(Options{
+				Config: config.DefaultProviderProxyConfig(),
+				Providers: map[string]config.ProviderConfig{
+					ProviderAgy: {Command: "agy acp", CommandIsBuiltin: true},
+				},
+				Resolve: func(_ context.Context, ref string) (string, error) { return refs[ref], nil },
+				Save: func(_ context.Context, _ config.ProviderProxyConfig, v map[string]string) error {
+					maps.Copy(refs, v)
+					return nil
+				},
+			})
+
+			if _, err := s.Connect(t.Context(), ConnectRequest{
+				BaseURL: srv1.URL, ClientKey: srv1.ClientKey, ManagementKey: srv1.ManagementKey,
+			}); err != nil {
+				t.Fatalf("Connect(srv1) error = %v", err)
+			}
+			route1, err := s.Route(t.Context(), ProviderAgy)
+			if err != nil || route1 == nil {
+				t.Fatalf("Route(srv1) = %v, %v", route1, err)
+			}
+			wantInitial := []string{"claude-opus-4-6-thinking", "gemini-3.1-pro-high"}
+			gotRoute1Models := route1.Models()
+			if !slices.Equal(gotRoute1Models, wantInitial) {
+				t.Fatalf("route1.Models() = %v, want %v", gotRoute1Models, wantInitial)
+			}
+			gotRoute1Models[0] = "mutated"
+			if !slices.Equal(route1.Models(), wantInitial) {
+				t.Fatalf("mutating route1.Models() copy leaked into Route: %v", route1.Models())
+			}
+			if models, ok := s.AgyModelsForRoute(route1.ID); !ok || !slices.Equal(models, wantInitial) {
+				t.Fatalf("AgyModelsForRoute(route1) = (%v, %v), want (%v, true)", models, ok, wantInitial)
+			}
+
+			// Refreshing models on the same route updates AgyModelsForRoute while preserving route1.Models().
+			srv1.Set("/v1/models", proxytest.Response{
+				Status: 200,
+				Body: `{"data":[
+					{"id":"gemini-3.1-pro-high","owned_by":"antigravity"},
+					{"id":"gemini-3-flash","owned_by":"antigravity"},
+					{"id":"claude-opus-4-6-thinking","owned_by":"antigravity"}
+				]}`,
+			})
+			if _, err := s.Check(t.Context()); err != nil {
+				t.Fatalf("Check(srv1) error = %v", err)
+			}
+			wantExpanded := []string{"claude-opus-4-6-thinking", "gemini-3-flash", "gemini-3.1-pro-high"}
+			if models, ok := s.AgyModelsForRoute(route1.ID); !ok || !slices.Equal(models, wantExpanded) {
+				t.Fatalf("AgyModelsForRoute(route1 expanded) = (%v, %v), want (%v, true)", models, ok, wantExpanded)
+			}
+			if !slices.Equal(route1.Models(), wantInitial) {
+				t.Fatalf("route1 launch snapshot changed after Check: %v", route1.Models())
+			}
+
+			// Replacing the proxy with srv2 invalidates route1.ID and binds route2 to srv2's models.
+			if _, err := s.Connect(t.Context(), ConnectRequest{
+				BaseURL: srv2.URL, ClientKey: srv2.ClientKey, ManagementKey: srv2.ManagementKey,
+			}); err != nil {
+				t.Fatalf("Connect(srv2) error = %v", err)
+			}
+			route2, err := s.Route(t.Context(), ProviderAgy)
+			if err != nil || route2 == nil {
+				t.Fatalf("Route(srv2) = %v, %v", route2, err)
+			}
+			if route2.ID == route1.ID {
+				t.Fatal("expected distinct route ID after replacing upstream server")
+			}
+			wantSrv2 := []string{"gemini-3-flash"}
+			if !slices.Equal(route2.Models(), wantSrv2) {
+				t.Fatalf("route2.Models() = %v, want %v", route2.Models(), wantSrv2)
+			}
+			if models, ok := s.AgyModelsForRoute(route1.ID); ok || len(models) != 0 {
+				t.Fatalf("stale route1 ID accepted after server replacement: (%v, %v)", models, ok)
+			}
+			if models, ok := s.AgyModelsForRoute(route2.ID); !ok || !slices.Equal(models, wantSrv2) {
+				t.Fatalf("AgyModelsForRoute(route2) = (%v, %v), want (%v, true)", models, ok, wantSrv2)
+			}
+
+			// Same-origin key rotation invalidates route2.ID as well.
+			srv2.ClientKey = "rotated-agy-client-key-s10"
+			if _, err := s.Connect(t.Context(), ConnectRequest{
+				BaseURL: srv2.URL, ClientKey: srv2.ClientKey, ManagementKey: srv2.ManagementKey,
+			}); err != nil {
+				t.Fatalf("Connect(srv2 rotated) error = %v", err)
+			}
+			route3, err := s.Route(t.Context(), ProviderAgy)
+			if err != nil || route3 == nil {
+				t.Fatalf("Route(srv2 rotated) = %v, %v", route3, err)
+			}
+			if route3.ID == route2.ID {
+				t.Fatal("expected distinct route ID after same-origin key rotation")
+			}
+			if models, ok := s.AgyModelsForRoute(route2.ID); ok || len(models) != 0 {
+				t.Fatalf("stale route2 ID accepted after key rotation: (%v, %v)", models, ok)
+			}
+			if models, ok := s.AgyModelsForRoute(route3.ID); !ok || !slices.Equal(models, wantSrv2) {
+				t.Fatalf("AgyModelsForRoute(route3) = (%v, %v), want (%v, true)", models, ok, wantSrv2)
+			}
+
+			// Disconnecting invalidates route3.ID and rejects empty route IDs.
+			if _, err := s.Disconnect(t.Context()); err != nil {
+				t.Fatalf("Disconnect() error = %v", err)
+			}
+			if models, ok := s.AgyModelsForRoute(route3.ID); ok || len(models) != 0 {
+				t.Fatalf("stale route3 ID accepted after disconnect: (%v, %v)", models, ok)
+			}
+			if models, ok := s.AgyModelsForRoute(""); ok || len(models) != 0 {
+				t.Fatalf("empty route ID accepted: (%v, %v)", models, ok)
+			}
+		},
+	)
+}
+
+func containsString(items []string, want string) bool {
+	for _, item := range items {
+		if item == want {
+			return true
+		}
+	}
+	return false
+}
+
+func TestPoolSnapshot(t *testing.T) {
+	t.Parallel()
+	t.Run(
+		"Should read coherent pool, route ID, resume setting, and routed flag across route rotation, disabled resume, and proxy off",
+		func(t *testing.T) {
+			t.Parallel()
+			srv := newRotatableProxy(t, "client-v1", "mgmt-v1")
+			srv.setCredentialsBody(`{"files":[{"provider":"codex","auth_index":"a"}]}`)
+			h := newConnectHarness(nil)
+			if _, err := h.svc.Connect(t.Context(), ConnectRequest{
+				BaseURL:       srv.URL,
+				ClientKey:     "client-v1",
+				ManagementKey: "mgmt-v1",
+			}); err != nil {
+				t.Fatalf("initial Connect() error = %v", err)
+			}
+
+			pool, routeID, resume, routed := h.svc.PoolSnapshot(ProviderCodex, "")
+			if !routed || pool.Status != Open || pool.Total != 1 || pool.Available != 1 || !resume || routeID == "" {
+				t.Fatalf(
+					"initial PoolSnapshot(codex) = pool:%+v routeID:%q resume:%v routed:%v",
+					pool,
+					routeID,
+					resume,
+					routed,
+				)
+			}
+			if got := h.svc.ActiveRouteID(ProviderCodex); routeID != got {
+				t.Fatalf("PoolSnapshot routeID = %q, ActiveRouteID = %q", routeID, got)
+			}
+			if compatPool, compatRouted := h.svc.Pool(ProviderCodex, ""); compatPool != pool || compatRouted != routed {
+				t.Fatalf("Pool() = (%+v, %v), want (%+v, %v)", compatPool, compatRouted, pool, routed)
+			}
+			if _, claudeRouteID, claudeResume, claudeRouted := h.svc.PoolSnapshot(ProviderClaude, ""); claudeRouted ||
+				claudeRouteID != "" || !claudeResume {
+				t.Fatalf(
+					"unrouted PoolSnapshot(claude) = routeID:%q resume:%v routed:%v",
+					claudeRouteID,
+					claudeResume,
+					claudeRouted,
+				)
+			}
+
+			// Same-origin client key rotation updates route identity coherently.
+			srv.rotateKeys("client-v2", "mgmt-v1")
+			if _, err := h.svc.Connect(t.Context(), ConnectRequest{
+				BaseURL:       srv.URL,
+				ClientKey:     "client-v2",
+				KeysFromVault: true,
+			}); err != nil {
+				t.Fatalf("client key rotation Connect() error = %v", err)
+			}
+			pool2, routeID2, resume2, routed2 := h.svc.PoolSnapshot(ProviderCodex, "")
+			if !routed2 || pool2.Status != Open || !resume2 || routeID2 == "" || routeID2 == routeID {
+				t.Fatalf(
+					"after key rotation PoolSnapshot = pool:%+v routeID:%q (prev:%q) resume:%v routed:%v",
+					pool2,
+					routeID2,
+					routeID,
+					resume2,
+					routed2,
+				)
+			}
+
+			// Server replacement rotates route identity again.
+			srv2 := newRotatableProxy(t, "client-v3", "mgmt-v2")
+			srv2.setCredentialsBody(`{"files":[{"provider":"codex","auth_index":"b"}]}`)
+			if _, err := h.svc.Connect(t.Context(), ConnectRequest{
+				BaseURL:       srv2.URL,
+				ClientKey:     "client-v3",
+				ManagementKey: "mgmt-v2",
+			}); err != nil {
+				t.Fatalf("server replacement Connect() error = %v", err)
+			}
+			_, routeID3, resume3, routed3 := h.svc.PoolSnapshot(ProviderCodex, "")
+			if !routed3 || !resume3 || routeID3 == "" || routeID3 == routeID2 {
+				t.Fatalf(
+					"after server replacement PoolSnapshot = routeID:%q (prev:%q) resume:%v routed:%v",
+					routeID3,
+					routeID2,
+					resume3,
+					routed3,
+				)
+			}
+
+			// Disabling ResumeSessions is reflected atomically while keeping route identity and open pool.
+			disabled := false
+			if _, err := h.svc.Update(t.Context(), Patch{ResumeSessions: &disabled}); err != nil {
+				t.Fatalf("Update(ResumeSessions=false) error = %v", err)
+			}
+			poolNoResume, routeIDNoResume, resumeOff, routedNoResume := h.svc.PoolSnapshot(ProviderCodex, "")
+			if !routedNoResume || poolNoResume.Status != Open || routeIDNoResume != routeID3 || resumeOff {
+				t.Fatalf(
+					"disabled resume PoolSnapshot = pool:%+v routeID:%q resume:%v routed:%v",
+					poolNoResume,
+					routeIDNoResume,
+					resumeOff,
+					routedNoResume,
+				)
+			}
+
+			// Turning proxy off clears routing, route ID, and reports Unknown pool.
+			off := false
+			if _, err := h.svc.Update(t.Context(), Patch{Enabled: &off}); err != nil {
+				t.Fatalf("Update(Enabled=false) error = %v", err)
+			}
+			poolOff, routeIDOff, resumeWhenOff, routedOff := h.svc.PoolSnapshot(ProviderCodex, "")
+			if routedOff || routeIDOff != "" || poolOff.Status != Unknown || resumeWhenOff {
+				t.Fatalf(
+					"proxy off PoolSnapshot = pool:%+v routeID:%q resume:%v routed:%v",
+					poolOff,
+					routeIDOff,
+					resumeWhenOff,
+					routedOff,
+				)
+			}
+
+			// Re-enabling and disconnecting clears routing and restores default resume flag.
+			on := true
+			if _, err := h.svc.Update(t.Context(), Patch{Enabled: &on}); err != nil {
+				t.Fatalf("Update(Enabled=true) error = %v", err)
+			}
+			if _, err := h.svc.Disconnect(t.Context()); err != nil {
+				t.Fatalf("Disconnect() error = %v", err)
+			}
+			poolDisc, routeIDDisc, resumeDisc, routedDisc := h.svc.PoolSnapshot(ProviderCodex, "")
+			if routedDisc || routeIDDisc != "" || poolDisc.Status != Unknown || !resumeDisc {
+				t.Fatalf(
+					"disconnected PoolSnapshot = pool:%+v routeID:%q resume:%v routed:%v",
+					poolDisc,
+					routeIDDisc,
+					resumeDisc,
+					routedDisc,
+				)
+			}
+		},
+	)
 }

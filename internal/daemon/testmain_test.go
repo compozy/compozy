@@ -16,6 +16,7 @@ import (
 const (
 	deadEntityMCPHelperEnv  = "COMPOZY_TEST_DEAD_ENTITY_MCP_HELPER"
 	systemdServiceHelperEnv = "COMPOZY_TEST_SYSTEMD_SERVICE_HELPER"
+	agyBridgeFakeHelperEnv  = "COMPOZY_TEST_AGY_BRIDGE_HELPER"
 )
 
 var daemonTestStoreSeed *storeseed.Seed
@@ -83,6 +84,7 @@ func isDaemonTestHelperProcess() bool {
 		"COMPOZY_TEST_DAEMON_SESSION_STOP_HELPER",
 		deadEntityMCPHelperEnv,
 		systemdServiceHelperEnv,
+		agyBridgeFakeHelperEnv,
 		settingsMCPStdioCrashHelperEnv,
 		"COMPOZY_TEST_NIGHTLY_COMBINED_HELPER",
 	} {

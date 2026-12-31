@@ -9,12 +9,16 @@
 //   - worktree removal requires consent to the risk of concurrent writes in each language and theme.
 //   - Settings shows the managed provider adapter and its automatic update switch in each language
 //     and theme, and keeps a capture of each for the review;
+//   - the Provider proxy group states each condition of the proxy, warns about cleartext in its form,
+//     and fits 320 px and 2560 px with the routed cards, their detail and the session account row in
+//     each language and theme, with a capture of each for the review;
 //   - Usage fits its popover and its window from 320 px to 2560 px in each language and theme, and
 //     keeps a capture of each for the review; the menu bar item keeps its mark, percent and warning
-//     at 390 px and 320 px.
+//     at 390 px and 320 px. With a provider proxy the same holds for its accounts beside direct
+//     sign-ins, for a proxy that does not answer, and for accounts that are not visible.
 // Boundary IN: Web Storybook dev server, preview iframe, Service Worker/MSW, and real Chromium layout.
 // Boundary OUT: daemon/API behavior and app shell routes, owned by daemon-backed E2E and unit suites.
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 
 import {
   spawnStorybook,
@@ -74,24 +78,86 @@ const USAGE_STORY_MODULE_PATH =
   "/src/systems/provider-usage/components/stories/provider-usage-panel.stories.tsx";
 const USAGE_STORY = (name: string) =>
   `systems-provider-usage-components-providerusagepanel--${name}`;
-const USAGE_MENUBAR_STORY = "systems-os-components-osmenubar--usage-tray-ending";
+const USAGE_MENUBAR = (name: string) => `systems-os-components-osmenubar--usage-tray-${name}`;
+const USAGE_MENUBAR_STORY = USAGE_MENUBAR("ending");
 const USAGE_COPY = {
   en: {
     weekly: "Weekly",
     showWindows: "Show reset windows",
     windows: "Reset windows",
     tray: "Usage, Codex, Weekly 4% left",
+    trayAccounts: /^Usage, 3 of 6 accounts available, Codex, None available/,
+    trayOffline: "Usage, proxy offline, 3 of 6 accounts available",
+    trayChecking: "Usage, checking the proxy, 3 of 6 accounts available",
+    trayHidden: "Usage, accounts are not visible",
+    offline: "The proxy does not answer",
+    checking: "Checking the proxy",
+    hidden: "Accounts are not visible",
   },
   "pt-BR": {
     weekly: "Semanal",
     showWindows: "Mostrar janelas de redefinição",
     windows: "Janelas de redefinição",
     tray: "Uso, Codex, Semanal 4% restantes",
+    trayAccounts: /^Uso, 3 de 6 contas disponíveis, Codex, Nenhuma disponível/,
+    trayOffline: "Uso, proxy offline, 3 de 6 contas disponíveis",
+    trayChecking: "Uso, verificando o proxy, 3 de 6 contas disponíveis",
+    trayHidden: "Uso, as contas não estão visíveis",
+    offline: "O proxy não responde",
+    checking: "Verificando o proxy",
+    hidden: "As contas não estão visíveis",
   },
 } as const;
 const USAGE_VIEWS = (["en", "pt-BR"] as const).flatMap(locale =>
   (["dark", "light"] as const).map(theme => ({ locale, theme }))
 );
+const PROXY_STORY_MODULE_PATH =
+  "/src/systems/settings/components/stories/provider-proxy-group.stories.tsx";
+const PROXY_STORY = (name: string) => `systems-settings-components-providerproxygroup--${name}`;
+const PROXY_PAGE_STORY = "systems-settings-routes-settingsproviders--provider-proxy-connected";
+const SESSION_ACCOUNT_STORY = "systems-session-components-sessioninspector--provider-proxy-account";
+const PROXY_COPY = {
+  en: {
+    states: {
+      connected: "Connected",
+      "direct-providers": "Connected",
+      "turned-off": "Off",
+      checking: "Checking…",
+      unreachable: "Not reachable",
+      "client-key-refused": "Client key refused",
+      "management-key-refused": "Management key refused",
+      "update-required": "Update required",
+      "no-management-key": "Connected",
+      "private-address": "Connected",
+      "read-only": "Connected",
+    },
+    cleartext: "This connection is not encrypted",
+    exceptions: "Use the direct sign-in",
+    disconnect: "Disconnect the provider proxy?",
+    route: "Through the provider proxy · 3 of 5 accounts",
+    account: "Through the provider proxy",
+  },
+  "pt-BR": {
+    states: {
+      connected: "Conectado",
+      "direct-providers": "Conectado",
+      "turned-off": "Desligado",
+      checking: "Verificando…",
+      unreachable: "Sem resposta",
+      "client-key-refused": "Chave do cliente recusada",
+      "management-key-refused": "Chave de gerenciamento recusada",
+      "update-required": "Atualização necessária",
+      "no-management-key": "Conectado",
+      "private-address": "Conectado",
+      "read-only": "Conectado",
+    },
+    cleartext: "Esta conexão não é criptografada",
+    exceptions: "Usar o login direto",
+    disconnect: "Desconectar o proxy dos provedores?",
+    route: "Pelo proxy dos provedores · 3 de 5 contas",
+    account: "Pelo proxy dos provedores",
+  },
+} as const;
 const LONG_PROJECT = "customer-support-workflows-platform";
 const LONG_WORKTREE = "feature/customer-support-workflows";
 
@@ -130,6 +196,53 @@ interface BarMetrics {
 function requireStorybook(server: StorybookServer | null): StorybookServer {
   if (!server) throw new Error("Web Storybook server did not start in beforeAll.");
   return server;
+}
+
+/** The Usage stories in one language and theme, with the checks and captures they share. */
+async function openUsageStage(
+  page: Page,
+  testInfo: TestInfo,
+  server: StorybookServer,
+  { locale, theme }: (typeof USAGE_VIEWS)[number]
+) {
+  const panel = page.locator('[data-slot="provider-usage-panel"]');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.addInitScript(value => {
+    window.localStorage.setItem("compozy.locale", value);
+  }, locale);
+  await waitForStoryModule(server, USAGE_STORY_MODULE_PATH, "UsageAppWindow");
+  return {
+    copy: USAGE_COPY[locale],
+    panel,
+    openStory: async (id: string) => {
+      await page.goto(`${storyURL(server.baseURL, id)}&globals=theme:${theme}`, {
+        waitUntil: "domcontentloaded",
+      });
+    },
+    capture: async (view: string) => {
+      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+      await page.evaluate(() => document.fonts.ready);
+      // CI uploads every `language-*.png` of this lane.
+      await page.screenshot({
+        animations: "disabled",
+        path: testInfo.outputPath(`language-provider-usage-${view}-${locale}-${theme}.png`),
+      });
+    },
+    /** The panel stays in the viewport, and its content stays in the panel. */
+    expectFits: async (width: number) => {
+      await expect
+        .poll(() =>
+          panel.evaluate(node => {
+            const { left, right } = node.getBoundingClientRect();
+            return left >= -1 && right <= window.innerWidth + 1
+              ? node.scrollWidth - node.clientWidth <= 1
+              : false;
+          })
+        )
+        .toBe(true);
+      expect(page.viewportSize()?.width).toBe(width);
+    },
+  };
 }
 
 /** Narrows the line to `width` px and reads each segment's width and whether its text is cut. */
@@ -600,47 +713,105 @@ test.describe("Web Storybook", () => {
     }
   });
 
-  test.describe("Usage", () => {
-    for (const { locale, theme } of USAGE_VIEWS) {
-      test(`fits its popover and its window in ${locale}, ${theme}`, async ({ page }, testInfo) => {
+  test.describe("Provider proxy settings", () => {
+    const views = USAGE_VIEWS.flatMap(view => [320, 2560].map(width => ({ ...view, width })));
+    for (const { locale, theme, width } of views) {
+      test(`states the proxy and its routes in ${locale}, ${theme}, ${width} px`, async ({
+        page,
+      }, testInfo) => {
         const server = requireStorybook(storybook);
-        const copy = USAGE_COPY[locale];
-        const panel = page.locator('[data-slot="provider-usage-panel"]');
-        const claude = panel.locator('[data-provider="claude"]').getByRole("button").first();
-        const windows = panel.getByRole("list", { name: copy.windows, exact: true });
+        const copy = PROXY_COPY[locale];
+        const part = (name: string) => page.getByTestId(`settings-provider-proxy-${name}`);
+        await page.addInitScript(value => {
+          window.localStorage.setItem("compozy.locale", value);
+        }, locale);
+        await waitForStoryModule(server, PROXY_STORY_MODULE_PATH, "ProviderProxyGroup");
         const openStory = async (id: string) => {
           await page.goto(`${storyURL(server.baseURL, id)}&globals=theme:${theme}`, {
             waitUntil: "domcontentloaded",
           });
         };
-        const capture = async (view: string) => {
+        /** The surface stays in the viewport, and its content stays in the surface. */
+        const captureFit = async (surface: Locator, view: string) => {
+          await surface.scrollIntoViewIfNeeded();
+          await expect
+            .poll(() =>
+              surface.evaluate(node => {
+                const { left, right } = node.getBoundingClientRect();
+                return (
+                  left >= -1 &&
+                  right <= window.innerWidth + 1 &&
+                  node.scrollWidth - node.clientWidth <= 1
+                );
+              })
+            )
+            .toBe(true);
           await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
           await page.evaluate(() => document.fonts.ready);
           // CI uploads every `language-*.png` of this lane.
           await page.screenshot({
             animations: "disabled",
-            path: testInfo.outputPath(`language-provider-usage-${view}-${locale}-${theme}.png`),
+            path: testInfo.outputPath(
+              `language-provider-proxy-${view}-${width}-${locale}-${theme}.png`
+            ),
           });
         };
-        /** The panel stays in the viewport, and its content stays in the panel. */
-        const expectFits = async (width: number) => {
-          await expect
-            .poll(() =>
-              panel.evaluate(node => {
-                const { left, right } = node.getBoundingClientRect();
-                return left >= -1 && right <= window.innerWidth + 1
-                  ? node.scrollWidth - node.clientWidth <= 1
-                  : false;
-              })
-            )
-            .toBe(true);
-          expect(page.viewportSize()?.width).toBe(width);
-        };
-        await page.setViewportSize({ width: 1440, height: 900 });
-        await page.addInitScript(value => {
-          window.localStorage.setItem("compozy.locale", value);
-        }, locale);
-        await waitForStoryModule(server, USAGE_STORY_MODULE_PATH, "UsageAppWindow");
+        const group = page.getByTestId("settings-provider-proxy");
+        const editor = part("editor");
+
+        await page.setViewportSize({ width, height: 1200 });
+        for (const [story, state] of Object.entries(copy.states)) {
+          await openStory(PROXY_STORY(story));
+          await expect(part("state")).toHaveText(state);
+          await captureFit(group, story);
+        }
+
+        await openStory(PROXY_STORY("not-connected"));
+        await expect(part("connect")).toBeVisible();
+        await captureFit(group, "not-connected");
+        await part("connect").click();
+        await page.locator("#settings-provider-proxy-address").fill("http://192.168.1.20:8317");
+        await expect(editor.getByText(copy.cleartext, { exact: true })).toBeVisible();
+        await captureFit(editor, "connect-form");
+
+        await openStory(PROXY_STORY("connected"));
+        await part("edit").click();
+        await expect(editor.getByText(copy.exceptions, { exact: true })).toBeVisible();
+        await captureFit(editor, "edit-form");
+        await openStory(PROXY_STORY("connected"));
+        await part("disconnect").click();
+        await expect(page.getByText(copy.disconnect, { exact: true })).toBeVisible();
+        await captureFit(part("disconnect-dialog"), "disconnect");
+
+        await openStory(PROXY_PAGE_STORY);
+        const card = page.getByTestId("settings-page-providers-card-claude");
+        await expect(card).toContainText(copy.route);
+        await captureFit(card, "provider-cards");
+        await card.click();
+        const detail = page.getByTestId("provider-detail-summary");
+        await expect(detail).toContainText(copy.route);
+        await captureFit(detail, "provider-detail");
+
+        await openStory(SESSION_ACCOUNT_STORY);
+        const account = page.getByTestId("ledger-account").last();
+        await account.scrollIntoViewIfNeeded();
+        await expect(account).toContainText(copy.account);
+        await captureFit(account, "session-account");
+      });
+    }
+  });
+
+  test.describe("Usage", () => {
+    for (const { locale, theme } of USAGE_VIEWS) {
+      test(`fits its popover and its window in ${locale}, ${theme}`, async ({ page }, testInfo) => {
+        const { copy, panel, openStory, capture, expectFits } = await openUsageStage(
+          page,
+          testInfo,
+          requireStorybook(storybook),
+          { locale, theme }
+        );
+        const claude = panel.locator('[data-provider="claude"]').getByRole("button").first();
+        const windows = panel.getByRole("list", { name: copy.windows, exact: true });
 
         for (const width of [320, 1440]) {
           await page.setViewportSize({ width, height: 900 });
@@ -710,6 +881,101 @@ test.describe("Web Storybook", () => {
           expect(metrics.commandRight).toBeLessThanOrEqual(width);
           await capture(`menu-bar-${width}`);
         }
+      });
+
+      test(`fits the accounts of a provider proxy in ${locale}, ${theme}`, async ({
+        page,
+      }, testInfo) => {
+        const { copy, panel, openStory, capture, expectFits } = await openUsageStage(
+          page,
+          testInfo,
+          requireStorybook(storybook),
+          { locale, theme }
+        );
+        const account = panel.locator('[data-row="acc_mira"]').getByRole("button").first();
+        const windows = panel.getByRole("list", { name: copy.windows, exact: true });
+
+        for (const width of [320, 1440]) {
+          await page.setViewportSize({ width, height: 900 });
+          await openStory(USAGE_STORY("mixed-sign-ins"));
+          await expect(account).toBeVisible();
+          await expectFits(width);
+          await capture(`proxy-popover-${width}`);
+          await account.click();
+          await expect(panel.locator('[data-slot="provider-usage-detail"]').first()).toBeVisible();
+          await expectFits(width);
+          await capture(`proxy-popover-open-account-${width}`);
+          await panel.getByRole("button", { name: copy.showWindows, exact: true }).click();
+          await expect(windows).toBeVisible();
+          await expectFits(width);
+          await capture(`proxy-popover-reset-windows-${width}`);
+
+          await openStory(USAGE_STORY("proxy-offline"));
+          await expect(panel.getByText(copy.offline, { exact: true })).toBeVisible();
+          await expect(account).toBeVisible();
+          await expectFits(width);
+          await capture(`proxy-popover-offline-${width}`);
+
+          await openStory(USAGE_STORY("proxy-checking"));
+          await expect(panel.getByText(copy.checking, { exact: true })).toBeVisible();
+          await expect(panel.getByText(copy.offline, { exact: true })).toHaveCount(0);
+          await expect(account).toBeVisible();
+          await expectFits(width);
+          await capture(`proxy-popover-checking-${width}`);
+
+          await openStory(USAGE_STORY("accounts-not-visible"));
+          await expect(panel.getByText(copy.hidden, { exact: true })).toBeVisible();
+          await expectFits(width);
+          await capture(`proxy-popover-not-visible-${width}`);
+        }
+
+        for (const width of [390, 1440]) {
+          await page.setViewportSize({ width, height: 900 });
+          await openStory(USAGE_STORY("usage-app-window-mixed"));
+          await expect(account).toBeVisible();
+          await expect(windows).toBeVisible({ visible: width > 390 });
+          await expectFits(width);
+          await capture(`proxy-window-${width}`);
+
+          await openStory(USAGE_STORY("usage-app-window-proxy-offline"));
+          await expect(panel.getByText(copy.offline, { exact: true })).toBeVisible();
+          await expectFits(width);
+          await capture(`proxy-window-offline-${width}`);
+
+          await openStory(USAGE_STORY("usage-app-window-accounts-not-visible"));
+          await expect(panel.getByText(copy.hidden, { exact: true })).toBeVisible();
+          await expectFits(width);
+          await capture(`proxy-window-not-visible-${width}`);
+        }
+
+        const control = page.locator('[data-slot="os-menubar-usage"]').getByRole("button");
+        for (const width of [1440, 390, 320]) {
+          await page.setViewportSize({ width, height: 844 });
+          await openStory(USAGE_MENUBAR("accounts"));
+          await expect(control).toHaveAccessibleName(copy.trayAccounts);
+          for (const part of [
+            control.getByText("3/6", { exact: true }),
+            control.locator('[data-slot="provider-usage-tray-warning"]'),
+          ]) {
+            await expect(part).toBeVisible();
+            await expect(part).toBeInViewport({ ratio: 1 });
+          }
+          const metrics = await measureMenubar(page);
+          expect(metrics.docScrollWidth).toBeLessThanOrEqual(width);
+          expect(metrics.commandRight).toBeLessThanOrEqual(width);
+          await capture(`proxy-menu-bar-${width}`);
+        }
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await openStory(USAGE_MENUBAR("proxy-offline"));
+        await expect(control).toHaveAccessibleName(copy.trayOffline);
+        await capture("proxy-menu-bar-offline");
+        await openStory(USAGE_MENUBAR("proxy-checking"));
+        await expect(control).toHaveAccessibleName(copy.trayChecking);
+        await expect(control.locator('[data-slot="provider-usage-tray-warning"]')).toHaveCount(0);
+        await capture("proxy-menu-bar-checking");
+        await openStory(USAGE_MENUBAR("accounts-not-visible"));
+        await expect(control).toHaveAccessibleName(copy.trayHidden);
+        await capture("proxy-menu-bar-not-visible");
       });
     }
   });

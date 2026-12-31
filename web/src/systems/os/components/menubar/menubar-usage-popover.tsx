@@ -77,6 +77,9 @@ export function MenubarUsagePopover({
           remoteClient={surface.remoteClient}
           onOpenUsage={close(surface.openUsage)}
           onOpenSettings={close(surface.openSettings)}
+          connection={surface.connection}
+          onOpenProxySettings={close(surface.openProxySettings)}
+          onAddManagementKey={close(surface.addManagementKey)}
           className="flex-1"
         />
       </PopoverContent>

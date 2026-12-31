@@ -46,7 +46,7 @@ func (r HostedCallResponse) AfterResponse(flush func()) {
 }
 
 func (s *HostedService) componentAfterResponse(
-	ctx context.Context, scope tools.Scope, call tools.CallRequest, result tools.ToolResult, hostedID, turnID string,
+	ctx context.Context, scope tools.Scope, call tools.CallRequest, result tools.ToolResult, hostedID string,
 ) func() {
 	if s.componentRenderer == nil || result.Component == nil || result.ComputerID != "" {
 		return nil
@@ -57,7 +57,7 @@ func (s *HostedService) componentAfterResponse(
 	req := ToolComponentRequest{
 		SessionID: scope.SessionID, ProfileID: scope.ProfileID, WorkspaceID: scope.WorkspaceID,
 		ToolCallID: call.ToolCallID, HostedCallID: hostedID, ToolID: call.ToolID.String(),
-		Structured: cloneRaw(result.Structured), TurnID: turnID, Binding: *result.Component,
+		Structured: cloneRaw(result.Structured), TurnID: call.TurnID, Binding: *result.Component,
 	}
 	return sync.OnceFunc(func() { s.componentRenderer.RenderForTool(ctx, req) })
 }

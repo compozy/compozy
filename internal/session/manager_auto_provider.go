@@ -78,7 +78,11 @@ func (m *Manager) resolveAutomaticProvider(
 	if len(candidates) == 0 {
 		return "", nil
 	}
-	preStarter := providers.NewPreStarter(providers.WithAuthVerdicts(m.providerAuthVerdicts))
+	preStarterOpts := []providers.PreStarterOption{providers.WithAuthVerdicts(m.providerAuthVerdicts)}
+	if checker, ok := m.providerProxy.(providers.ProviderProxyChecker); ok && checker != nil {
+		preStarterOpts = append(preStarterOpts, providers.WithProviderProxy(checker))
+	}
+	preStarter := providers.NewPreStarter(preStarterOpts...)
 	baseEnv := os.Environ()
 	start.commandOverride = strings.TrimSpace(start.commandOverride)
 	var unverifiedFallback string
@@ -274,7 +278,8 @@ func (m *Manager) classifyAutomaticProviderCandidate(
 	if classification.Code != "" && classification.State != providers.ProviderAuthStateUnknown {
 		return automaticProviderNotReady
 	}
-	if strings.TrimSpace(provider.AuthStatusCmd) != "" {
+	if strings.TrimSpace(provider.AuthStatusCmd) != "" ||
+		(providerAuthModeAllowsProxy(provider.EffectiveAuthMode()) && m.currentProviderProxyRouteID(name) != "") {
 		probe := preStarter.PreStart(ctx, provider, probeEnv)
 		if probe.Item != nil {
 			return automaticProviderNotReady

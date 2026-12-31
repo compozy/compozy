@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/compozy/compozy/internal/acp"
@@ -56,11 +57,14 @@ func TestProviderAuthStatusProxyRoute(t *testing.T) {
 				return contract.ProviderAuthProbeResponse{
 					Provider: provider,
 					AuthStatus: contract.ProviderAuthStatusPayload{
-						Mode:    string(compozyconfig.ProviderAuthModeNativeCLI),
-						State:   string(authproviders.ProviderAuthStateAuthenticated),
-						Message: "Routed through the provider proxy.",
+						Mode:       string(compozyconfig.ProviderAuthModeNativeCLI),
+						EnvPolicy:  string(compozyconfig.ProviderEnvPolicyFiltered),
+						HomePolicy: string(compozyconfig.ProviderHomePolicyOperator),
+						StatusCmd:  "claude auth status",
+						State:      string(authproviders.ProviderAuthStateAuthenticated),
+						Message:    "Routed through the provider proxy.",
 						Login: contract.ProviderLoginDescriptorPayload{
-							RecommendedAction: string(authproviders.ProviderFailureActionNone),
+							RecommendedAction: contract.ProviderRecommendedActionNone,
 						},
 					},
 				}, nil
@@ -117,4 +121,83 @@ func TestProviderAuthStatusProxyRoute(t *testing.T) {
 			}
 		},
 	)
+
+	t.Run("Should fail with an explicit error when --local is used for a routed provider", func(t *testing.T) {
+		t.Parallel()
+		var localRuns, acpRuns int
+		deps := newRoutedDeps(t, &stubClient{}, &localRuns, &acpRuns)
+
+		_, _, err := executeRootCommand(t, deps, "provider", "auth", "status", "claude", "--local", "-o", "json")
+		if err == nil {
+			t.Fatal("provider auth status --local succeeded for routed provider, want error")
+		}
+		if !strings.Contains(err.Error(), "--local") || !strings.Contains(err.Error(), "provider proxy") {
+			t.Fatalf("error = %v, want explicit --local provider proxy error", err)
+		}
+		if localRuns != 0 || acpRuns != 0 {
+			t.Fatalf("localRuns=%d acpRuns=%d, want 0/0", localRuns, acpRuns)
+		}
+	})
+
+	t.Run("Should report route not checked when daemon settings mismatch without local probes", func(t *testing.T) {
+		t.Parallel()
+		var localRuns, acpRuns int
+		client := &stubClient{
+			probeProviderAuthFn: func(_ context.Context, provider string) (contract.ProviderAuthProbeResponse, error) {
+				return contract.ProviderAuthProbeResponse{
+					Provider: provider,
+					AuthStatus: contract.ProviderAuthStatusPayload{
+						Mode:       string(compozyconfig.ProviderAuthModeNativeCLI),
+						EnvPolicy:  string(compozyconfig.ProviderEnvPolicyFiltered),
+						HomePolicy: string(compozyconfig.ProviderHomePolicyOperator),
+						StatusCmd:  "stale status command",
+						State:      string(authproviders.ProviderAuthStateAuthenticated),
+						Message:    "Routed through the provider proxy.",
+					},
+				}, nil
+			},
+		}
+		deps := newRoutedDeps(t, client, &localRuns, &acpRuns)
+		deps.newClient = func(ClientTarget) (DaemonClient, error) { return client, nil }
+
+		stdout, _, err := executeRootCommand(t, deps, "provider", "auth", "status", "claude", "-o", "json")
+		if err != nil {
+			t.Fatalf("provider auth status error = %v", err)
+		}
+		record := decodeAuthStatus(t, stdout)
+		if record.State != string(authproviders.ProviderAuthStateUnknown) ||
+			record.Message != providerProxyRouteNotCheckedMessage {
+			t.Fatalf("record = %+v, want unknown / %q", record, providerProxyRouteNotCheckedMessage)
+		}
+		if localRuns != 0 || acpRuns != 0 {
+			t.Fatalf("localRuns=%d acpRuns=%d, want 0/0", localRuns, acpRuns)
+		}
+	})
+
+	t.Run("Should propagate context cancellation when daemon probe is canceled", func(t *testing.T) {
+		t.Parallel()
+		canceledCtx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		_, err := probeRoutedProviderAuthStatus(
+			canceledCtx,
+			"claude",
+			providerAuthStatusRecord{
+				Provider:      "claude",
+				AuthMode:      string(compozyconfig.ProviderAuthModeNativeCLI),
+				EnvPolicy:     string(compozyconfig.ProviderEnvPolicyFiltered),
+				HomePolicy:    string(compozyconfig.ProviderHomePolicyOperator),
+				StatusCommand: "claude auth status",
+			},
+			providerAuthStatusOptions{
+				probe: true,
+				daemonProbe: func(ctx context.Context, _ string) (contract.ProviderAuthProbeResponse, error) {
+					return contract.ProviderAuthProbeResponse{}, ctx.Err()
+				},
+			},
+		)
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("probeRoutedProviderAuthStatus(canceled) error = %v, want context.Canceled", err)
+		}
+	})
 }

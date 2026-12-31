@@ -37,7 +37,7 @@ func (m *Manager) prepareSessionLaunch(
 	if err != nil {
 		return acp.StartOpts{}, startupFailure("session provider startup failed", err)
 	}
-	startOpts, err = m.applySessionProviderProxyRoute(ctx, runtime.agent.Provider, startOpts)
+	startOpts, err = m.applySessionProviderProxyRoute(ctx, runtime.agent, startOpts)
 	if err != nil {
 		return acp.StartOpts{}, startupFailure("session provider proxy route failed", err)
 	}

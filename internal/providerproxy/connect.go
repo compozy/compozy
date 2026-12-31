@@ -1,0 +1,250 @@
+package providerproxy
+
+import (
+	"context"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/compozy/compozy/internal/config"
+)
+
+func (s *Service) resolve(ctx context.Context, cfg config.ProviderProxyConfig) (credentials, error) {
+	clientKey, err := s.resolveClientKey(ctx, cfg.ClientKeyRef)
+	if err != nil {
+		return credentials{}, err
+	}
+	k := credentials{client: clientKey}
+	if cfg.ManagementKeyRef != "" {
+		k.management, err = s.opt.Resolve(ctx, cfg.ManagementKeyRef)
+		if err != nil {
+			if ctx.Err() != nil {
+				return credentials{}, ctx.Err()
+			}
+			return k, ProblemForState(StateManagementKeyRefused, "")
+		}
+		if k.management == "" {
+			return k, ProblemForState(StateManagementKeyRefused, "")
+		}
+	}
+	return k, nil
+}
+
+func (s *Service) resolveClientKey(ctx context.Context, ref string) (string, error) {
+	if s.opt.Resolve == nil {
+		return "", ProblemForState(StateClientKeyRefused, "")
+	}
+	key, err := s.opt.Resolve(ctx, ref)
+	if err != nil {
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		return "", ProblemForState(StateClientKeyRefused, "")
+	}
+	if key == "" {
+		return "", ProblemForState(StateClientKeyRefused, "")
+	}
+	return key, nil
+}
+
+func (s *Service) Connect(ctx context.Context, r ConnectRequest) (Status, error) {
+	if s.opt.Save == nil {
+		return Status{}, ProblemForState(ReasonOperatorOnly, "")
+	}
+	candidate := config.DefaultProviderProxyConfig()
+	candidate.Enabled = true
+	candidate.BaseURL = r.BaseURL
+	candidate.ClientKeyRef = ClientRef
+	candidate.Providers = maps.Clone(r.Providers)
+	private, ok := config.ProviderProxyOrigin(candidate.BaseURL)
+	if !ok {
+		return Status{}, ProblemForState(ReasonAddressNotAllowed, "")
+	}
+	if private && !r.AcknowledgePrivateHTTP {
+		return Status{}, ProblemForState(ReasonPrivateHTTPAcknowledgementRequired, "")
+	}
+	if candidate.Validate() != nil {
+		return Status{}, ProblemForState(ReasonProviderUnsupported, "")
+	}
+	keys, writes, err := s.connectCredentials(ctx, candidate, r)
+	if err != nil {
+		return Status{}, err
+	}
+	if keys.management != "" {
+		candidate.ManagementKeyRef = ManagementRef
+		if err := s.clearCandidateRefusal(ctx, candidate.BaseURL, keys.management); err != nil {
+			return Status{}, err
+		}
+	}
+	cl := s.newClient(candidate.BaseURL, keys)
+	info, err := cl.Check(ctx)
+	if err != nil {
+		return Status{}, err
+	}
+	if err := s.withSaveLock(ctx, func(saveCtx context.Context) error {
+		if err := s.op.LockContext(saveCtx); err != nil {
+			return err
+		}
+		defer s.op.Unlock()
+		if err := saveCtx.Err(); err != nil {
+			return err
+		}
+		cfg := candidate
+		sameServer := s.cfg.BaseURL != "" && strings.EqualFold(s.cfg.BaseURL, candidate.BaseURL)
+		if s.cfg.Kind != "" || s.cfg.BaseURL != "" {
+			cfg.RecheckAccounts = s.cfg.RecheckAccounts
+			cfg.ResumeSessions = s.cfg.ResumeSessions
+		}
+		cfg.Providers = s.discoverRoutes(info, keys.management, r.Providers, sameServer)
+		if err := s.opt.Save(saveCtx, cfg, writes); err != nil {
+			return err
+		}
+		s.publish(cfg, cl, info, nil)
+		s.signal()
+		return nil
+	}); err != nil {
+		return Status{}, err
+	}
+	return s.Status(), nil
+}
+
+func (s *Service) clearCandidateRefusal(ctx context.Context, origin, managementKey string) error {
+	if err := s.gate.mu.LockContext(ctx); err != nil {
+		return err
+	}
+	delete(s.gate.refused, refusalDigest(origin, managementKey))
+	s.gate.mu.Unlock()
+	return nil
+}
+
+func (s *Service) connectCredentials(
+	ctx context.Context,
+	cfg config.ProviderProxyConfig,
+	r ConnectRequest,
+) (credentials, map[string]string, error) {
+	if !r.KeysFromVault {
+		keys := credentials{client: r.ClientKey, management: r.ManagementKey}
+		if hasSecretInURL(cfg.BaseURL, keys) {
+			return credentials{}, nil, ProblemForState(ReasonAddressNotAllowed, "")
+		}
+		return keys, map[string]string{ClientRef: r.ClientKey, ManagementRef: r.ManagementKey}, nil
+	}
+	keys, writes, err := s.vaultConnectCredentials(ctx, cfg, r)
+	if err != nil {
+		return credentials{}, nil, err
+	}
+	if hasSecretInURL(cfg.BaseURL, keys) {
+		return credentials{}, nil, ProblemForState(ReasonAddressNotAllowed, "")
+	}
+	return keys, writes, nil
+}
+
+func (s *Service) vaultConnectCredentials(
+	ctx context.Context,
+	cfg config.ProviderProxyConfig,
+	r ConnectRequest,
+) (credentials, map[string]string, error) {
+	var keys credentials
+	var writes map[string]string
+	setWrite := func(ref, val string) {
+		if writes == nil {
+			writes = map[string]string{}
+		}
+		writes[ref] = val
+	}
+	if r.ClientKey != "" {
+		keys.client = r.ClientKey
+		setWrite(ClientRef, r.ClientKey)
+	} else {
+		clientKey, err := s.resolveClientKey(ctx, cfg.ClientKeyRef)
+		if err != nil {
+			return credentials{}, nil, err
+		}
+		keys.client = clientKey
+	}
+	if r.ManagementKey != "" {
+		keys.management = r.ManagementKey
+		setWrite(ManagementRef, r.ManagementKey)
+	} else if s.opt.Resolve != nil {
+		mgmtKey, err := s.opt.Resolve(ctx, ManagementRef)
+		if err != nil {
+			if ctx.Err() != nil {
+				return credentials{}, nil, ctx.Err()
+			}
+			return credentials{}, nil, ProblemForState(StateManagementKeyRefused, "")
+		}
+		keys.management = mgmtKey
+	}
+	return keys, writes, nil
+}
+
+func hasSecretInURL(baseURL string, keys credentials) bool {
+	return keys.client != "" && strings.Contains(baseURL, keys.client) ||
+		keys.management != "" && strings.Contains(baseURL, keys.management)
+}
+
+func (s *Service) discoverRoutes(
+	info ServerInfo,
+	managementKey string,
+	requested map[string]string,
+	sameServer bool,
+) map[string]string {
+	providers := map[string]string{}
+	for _, id := range []string{ProviderClaude, ProviderCodex, ProviderAgy} {
+		providers[id] = s.resolveProviderRoute(id, info, managementKey, requested[id], sameServer)
+	}
+	return providers
+}
+
+func (s *Service) resolveProviderRoute(
+	id string,
+	info ServerInfo,
+	managementKey string,
+	requested string,
+	sameServer bool,
+) string {
+	if s.bound(id) {
+		return RouteDirect
+	}
+	if requested == RouteDirect {
+		return RouteDirect
+	}
+	if requested == RouteAutomatic {
+		return RouteAutomatic
+	}
+	if sameServer {
+		if s.cfg.Providers[id] == RouteAutomatic {
+			return RouteAutomatic
+		}
+		return RouteDirect
+	}
+	if providerHasAccounts(id, info, managementKey) {
+		return RouteAutomatic
+	}
+	return RouteDirect
+}
+
+func providerHasAccounts(id string, info ServerInfo, managementKey string) bool {
+	if slices.ContainsFunc(info.Accounts, func(a Account) bool { return a.Family == id }) {
+		return true
+	}
+	if managementKey == "" {
+		for _, owner := range info.Owners {
+			if id == ProviderAgy {
+				if IsAgyModelOwner(owner) {
+					return true
+				}
+				continue
+			}
+			if family(owner) == id {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (s *Service) bound(id string) bool {
+	p := s.opt.Providers[id]
+	return p.EffectiveAuthMode() == config.ProviderAuthModeBoundSecret
+}

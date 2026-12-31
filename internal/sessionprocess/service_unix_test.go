@@ -259,9 +259,84 @@ func (*processSource) OrphanOwner(context.Context, procutil.ScannedProcess) (ses
 	return sessionprocess.Owner{}, false, nil
 }
 
+type observedProcessStore struct {
+	sessionprocess.Store
+	saving chan struct{}
+}
+
+func (s *observedProcessStore) SaveProcessObservations(
+	ctx context.Context, updates []sessionprocess.Observation, deletes []sessionprocess.Identity,
+) error {
+	close(s.saving)
+	return s.Store.SaveProcessObservations(ctx, updates, deletes)
+}
+
 // Invariant: transient startup inspection failures do not abort the daemon or publish unverified ownership.
 // Owning layer/canonical suite: sessionprocess initialization and real persistence recovery.
 func TestInitialProcessScanRecovery(t *testing.T) {
+	t.Run("Should scan the checkout while SQLite delays the removal of a stale observation", func(t *testing.T) {
+		t.Parallel()
+		db, err := globaldb.OpenGlobalDB(t.Context(), filepath.Join(t.TempDir(), "global.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		stale := sessionprocess.Observation{
+			PID: 1234, StartedAt: time.Unix(1, 0), FirstSeen: time.Unix(2, 0), Attribution: "lineage",
+			Owner: sessionprocess.Owner{SessionID: "expired", ProfileID: store.DefaultProfileID},
+		}
+		if err := db.SaveProcessObservations(t.Context(), []sessionprocess.Observation{stale}, nil); err != nil {
+			t.Fatal(err)
+		}
+		source := &processSource{ownersErr: errors.New("defer the first scan")}
+		persistence := &observedProcessStore{Store: db, saving: make(chan struct{})}
+		service, err := sessionprocess.New(t.Context(), source, persistence, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(service.Shutdown)
+		source.mu.Lock()
+		source.ownersErr = nil
+		source.mu.Unlock()
+
+		var refresh sync.WaitGroup
+		defer refresh.Wait()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		refreshed := make(chan error, 1)
+		var snapshot sessionprocess.Snapshot
+		err = store.ExecuteWrite(ctx, db.DB(), func(context.Context, *store.WriteTx) error {
+			refresh.Go(func() {
+				_, err := service.Refresh(ctx)
+				refreshed <- err
+			})
+			select {
+			case <-persistence.saving:
+			case err := <-refreshed:
+				return fmt.Errorf("refresh ended before observation removal: %v", err)
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+			var scanErr error
+			snapshot, scanErr = service.CheckoutSnapshot(ctx)
+			return scanErr
+		})
+		if err != nil || !snapshot.Supported {
+			t.Fatalf("checkout scan during SQLite write: supported = %t, error = %v", snapshot.Supported, err)
+		}
+		if err := <-refreshed; err != nil {
+			t.Fatal(err)
+		}
+		rows, err := db.LoadProcessObservations(ctx)
+		if err != nil || len(rows) != 0 {
+			t.Fatalf("observations after admission = %v, error = %v", rows, err)
+		}
+	})
+
 	t.Run("Should recover inspection after an initial failure without failing initialization", func(t *testing.T) {
 		source := &processSource{ownersErr: errors.New("process owners temporarily unavailable")}
 		db, err := globaldb.OpenGlobalDB(t.Context(), filepath.Join(t.TempDir(), "global.db"))

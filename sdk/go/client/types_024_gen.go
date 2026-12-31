@@ -215,11 +215,12 @@ type ProviderModelStatusResponse struct {
 
 // ProviderProxyConnectRequest is a daemon API value.
 type ProviderProxyConnectRequest struct {
-	BaseURL       string            `json:"base_url"`
-	ClientKey     string            `json:"client_key,omitempty"`
-	ManagementKey string            `json:"management_key,omitempty"`
-	KeysFromVault bool              `json:"keys_from_vault,omitempty"`
-	Providers     map[string]string `json:"providers,omitempty"`
+	BaseURL                string            `json:"base_url"`
+	ClientKey              string            `json:"client_key,omitempty"`
+	ManagementKey          string            `json:"management_key,omitempty"`
+	KeysFromVault          bool              `json:"keys_from_vault,omitempty"`
+	AcknowledgePrivateHTTP bool              `json:"acknowledge_private_http,omitempty"`
+	Providers              map[string]string `json:"providers,omitempty"`
 }
 
 // ProviderProxyPatch is a daemon API value.

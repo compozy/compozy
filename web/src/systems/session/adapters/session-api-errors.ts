@@ -76,6 +76,19 @@ export class SessionGoalCommandError extends SessionApiError {
   }
 }
 
+// Older linked computers can return a plain 404 before the operator router is ready.
+export function isSessionNotFound(status: number, code: string | null | undefined): boolean {
+  return status === 404 && code === "session_not_found";
+}
+
+export function isPossibleSessionStartupError(error: unknown): boolean {
+  return (
+    error instanceof SessionApiError &&
+    ((error.status === 503 && error.code === "daemon_starting") ||
+      (error.status === 404 && error.code === null))
+  );
+}
+
 export function throwSessionRequestError(
   response: Response,
   error: unknown,
@@ -84,7 +97,7 @@ export function throwSessionRequestError(
 ): never {
   const code = apiErrorCode(error);
   const details = apiErrorDetails(error);
-  if (response.status === 404 && sessionId && (!code || code === "session_not_found")) {
+  if (sessionId && isSessionNotFound(response.status, code)) {
     throw new SessionNotFoundError(sessionId);
   }
   throw new SessionApiError(
@@ -105,12 +118,14 @@ export function throwSessionRequestError(
 export function isTerminalInputReadError(error: unknown): boolean {
   return (
     error instanceof SessionApiError &&
-    (error.status === 404 || error.status === 410 || error.code === "session_not_promptable")
+    ((error.status === 404 && error.code !== null) ||
+      error.status === 410 ||
+      error.code === "session_not_promptable")
   );
 }
 
 export function isSessionUnavailable(error: unknown): boolean {
   if (!(error instanceof SessionApiError)) return false;
   if (error.status === 410) return true;
-  return error.status === 404 && (!error.code || error.code === "session_not_found");
+  return isSessionNotFound(error.status, error.code);
 }

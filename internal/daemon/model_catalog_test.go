@@ -5151,190 +5151,442 @@ func TestProviderUsageKeychainConsentRoutes(t *testing.T) {
 
 func TestNativeProviderProxyStatus(t *testing.T) {
 	t.Parallel()
-	cfg := compozyconfig.DefaultProviderProxyConfig()
-	cfg.BaseURL = "https://example.org"
-	cfg.Enabled = true
-	proxy := providerproxy.New(providerproxy.Options{Config: cfg})
-	_, _ = proxy.Poll(t.Context())
-	native := &daemonNativeTools{deps: &daemonNativeToolsDeps{ProviderProxy: proxy}}
-	id := toolspkg.ToolIDProviderProxyStatus
-	call := native.providerUsageToolBindings()[id].call
-	result, err := call(t.Context(), toolspkg.Scope{}, toolspkg.CallRequest{ToolID: id, Input: json.RawMessage(`{}`)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if bytes.Contains(result.Structured, []byte("example.org")) ||
-		bytes.Contains(result.Structured, []byte("base_url")) ||
-		!bytes.Contains(result.Structured, []byte("client_key_refused")) {
-		t.Fatal("unsafe or incomplete status")
-	}
+	t.Run("Should redact base_url and surface client_key_refused", func(t *testing.T) {
+		t.Parallel()
+		cfg := compozyconfig.DefaultProviderProxyConfig()
+		cfg.BaseURL = "https://example.org"
+		cfg.Enabled = true
+		proxy := providerproxy.New(providerproxy.Options{Config: cfg})
+		_, pollErr := proxy.Poll(t.Context())
+		var prob *providerproxy.Problem
+		if !errors.As(pollErr, &prob) || prob.Code != providerproxy.ProblemCodeClientKeyRefused {
+			t.Fatalf(
+				"Poll() error = %v, want *providerproxy.Problem(%q)",
+				pollErr,
+				providerproxy.ProblemCodeClientKeyRefused,
+			)
+		}
+		native := &daemonNativeTools{deps: &daemonNativeToolsDeps{ProviderProxy: proxy}}
+		id := toolspkg.ToolIDProviderProxyStatus
+		call := native.providerUsageToolBindings()[id].call
+		result, err := call(
+			t.Context(),
+			toolspkg.Scope{},
+			toolspkg.CallRequest{ToolID: id, Input: json.RawMessage(`{}`)},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(result.Structured, []byte("example.org")) ||
+			bytes.Contains(result.Structured, []byte("base_url")) ||
+			!bytes.Contains(result.Structured, []byte("client_key_refused")) {
+			t.Fatal("unsafe or incomplete status")
+		}
+	})
 }
 
 // UT-018: routed providers use provider_proxy without touching direct auth, profile opt-outs stay
 // isolated, and compozy__provider_usage_list / refresh expose pool + masked accounts only.
 func TestProviderUsageProxyResolverAndTools(t *testing.T) {
 	t.Parallel()
-	upstream := proxytest.New(t)
-	upstream.Set("/v1/models", proxytest.Response{
-		Status: http.StatusOK,
-		Body:   `{"data":[{"id":"claude-sonnet-4","owned_by":"anthropic"},{"id":"gpt-5.4","owned_by":"openai"}]}`,
-	})
-	upstream.Set("/v8/management/credentials", proxytest.Response{
-		Status: http.StatusOK,
-		Body: `{"files":[` +
-			`{"provider":"claude","name":"alice@example.test","auth_index":"idx-1","label":"alice@example.test"},` +
-			`{"provider":"codex","name":"bob@example.test","auth_index":"idx-2","label":"bob@example.test","id_token":{"chatgpt_account_id":"acct-2"}},` +
-			`{"provider":"antigravity","name":"carol@example.test","auth_index":"idx-3","label":"carol@example.test"}` +
-			`]}`,
-	})
-	codexBody, err := json.Marshal(map[string]any{
-		"status_code": http.StatusOK,
-		"body":        `{"plan_type":"pro","rate_limit":{"primary_window":{"used_percent":45,"limit_window_seconds":18000}}}`,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	upstream.Set("/v8/management/requests/api-call", proxytest.Response{
-		Status: http.StatusOK,
-		Body:   string(codexBody),
-	})
+	t.Run("Should route proxy usage without touching direct auth and mask tool output", func(t *testing.T) {
+		t.Parallel()
+		upstream := proxytest.New(t)
+		upstream.Set("/v1/models", proxytest.Response{
+			Status: http.StatusOK,
+			Body:   `{"data":[{"id":"claude-sonnet-4","owned_by":"anthropic"},{"id":"gpt-5.4","owned_by":"openai"}]}`,
+		})
+		upstream.Set("/v8/management/credentials", proxytest.Response{
+			Status: http.StatusOK,
+			Body: `{"files":[` +
+				`{"provider":"claude","name":"claude-account-1","email":"alice@example.test","auth_index":"auth-idx-claude-1"},` +
+				`{"provider":"codex","name":"codex-account-2","email":"bob@example.test","auth_index":"auth-idx-codex-2","id_token":{"chatgpt_account_id":"upstream-codex-2"}},` +
+				`{"provider":"antigravity","name":"agy-account-3","email":"carol@example.test","auth_index":"auth-idx-agy-3"}` +
+				`]}`,
+		})
+		codexBody, err := json.Marshal(map[string]any{
+			"status_code": http.StatusOK,
+			"body":        `{"plan_type":"pro","rate_limit":{"primary_window":{"used_percent":45,"limit_window_seconds":18000}}}`,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		upstream.Set("/v8/management/requests/api-call", proxytest.Response{
+			Status: http.StatusOK,
+			Body:   string(codexBody),
+		})
 
-	home := testHomePaths(t)
-	cfg := testConfig(t, home)
-	cfg.ProviderUsage = compozyconfig.DefaultProviderUsageConfig()
-	cfg.ProviderUsage.Providers = map[string]compozyconfig.ProviderUsageProviderConfig{
-		"claude": {Enabled: false},
-	}
-	cfg.Providers["claude-work"] = compozyconfig.ProviderConfig{
-		Command:         "CLAUDE_CONFIG_DIR=/tmp/work claude-agent-acp",
-		RuntimeProvider: "claude",
-	}
+		home := testHomePaths(t)
+		cfg := testConfig(t, home)
+		cfg.ProviderUsage = compozyconfig.DefaultProviderUsageConfig()
+		cfg.ProviderUsage.Providers = map[string]compozyconfig.ProviderUsageProviderConfig{
+			"claude": {Enabled: false},
+		}
+		cfg.Providers["claude-work"] = compozyconfig.ProviderConfig{
+			Command:         "CLAUDE_CONFIG_DIR=/tmp/work claude-agent-acp",
+			RuntimeProvider: "claude",
+		}
 
-	proxy := providerproxy.New(providerproxy.Options{
-		Config:    cfg.ProviderProxy,
-		Providers: cfg.Providers,
-		Save:      func(context.Context, compozyconfig.ProviderProxyConfig, map[string]string) error { return nil },
-	})
-	if _, err := proxy.Connect(t.Context(), providerproxy.ConnectRequest{
-		BaseURL:       upstream.URL,
-		ClientKey:     upstream.ClientKey,
-		ManagementKey: upstream.ManagementKey,
-	}); err != nil {
-		t.Fatalf("proxy.Connect() error = %v", err)
-	}
+		proxy := providerproxy.New(providerproxy.Options{
+			Config:    cfg.ProviderProxy,
+			Providers: cfg.Providers,
+			Save:      func(context.Context, compozyconfig.ProviderProxyConfig, map[string]string) error { return nil },
+		})
+		if _, err := proxy.Connect(t.Context(), providerproxy.ConnectRequest{
+			BaseURL:       upstream.URL,
+			ClientKey:     upstream.ClientKey,
+			ManagementKey: upstream.ManagementKey,
+		}); err != nil {
+			t.Fatalf("proxy.Connect() error = %v", err)
+		}
 
-	registry := providerUsageCollectors(time.Now, proxy, cfg.ProviderUsage.RefreshInterval)
-	resolver := &providerUsageResolver{
-		cfg:        cfg,
-		home:       home,
-		collectors: registry,
-		proxy:      proxy,
-	}
-	targets, err := resolver.Targets(t.Context(), store.DefaultProfileID)
-	if err != nil {
-		t.Fatalf("resolver.Targets() error = %v", err)
-	}
-	byID := make(map[string]providerusage.Target, len(targets))
-	for _, target := range targets {
-		byID[target.ProviderID] = target
-	}
-	if byID["codex"].CollectorID != providerusage.ProviderProxyCollectorID ||
-		byID["codex"].AuthRouteFingerprint != "" || len(byID["codex"].Route.Env) != 0 {
-		t.Fatalf("codex target = %+v, want provider_proxy without direct route", byID["codex"])
-	}
-	if byID["claude"].Status != providerusage.StatusDisabled {
-		t.Fatalf("opted-out claude status = %q, want disabled", byID["claude"].Status)
-	}
-	if byID["claude-work"].CollectorID != "claude" {
-		t.Fatalf("alias claude-work collector = %q, want direct claude", byID["claude-work"].CollectorID)
-	}
+		registry := providerUsageCollectors(time.Now, proxy, cfg.ProviderUsage.RefreshInterval)
+		resolver := &providerUsageResolver{
+			cfg:        cfg,
+			home:       home,
+			collectors: registry,
+			proxy:      proxy,
+		}
+		targets, err := resolver.Targets(t.Context(), store.DefaultProfileID)
+		if err != nil {
+			t.Fatalf("resolver.Targets() error = %v", err)
+		}
+		byID := make(map[string]providerusage.Target, len(targets))
+		for _, target := range targets {
+			byID[target.ProviderID] = target
+		}
+		if byID["codex"].CollectorID != providerusage.ProviderProxyCollectorID ||
+			byID["codex"].AuthRouteFingerprint != "" || len(byID["codex"].Route.Env) != 0 {
+			t.Fatalf(
+				"codex target route mismatch: collector=%q has_auth_fp=%t env_len=%d",
+				byID["codex"].CollectorID,
+				byID["codex"].AuthRouteFingerprint != "",
+				len(byID["codex"].Route.Env),
+			)
+		}
+		if byID["claude"].Status != providerusage.StatusDisabled {
+			t.Fatalf("opted-out claude status = %q, want disabled", byID["claude"].Status)
+		}
+		if byID["claude-work"].CollectorID != "claude" {
+			t.Fatalf("alias claude-work collector = %q, want direct claude", byID["claude-work"].CollectorID)
+		}
 
-	manager := providerusage.NewService(providerusage.Options{
-		Resolver:        resolver,
-		Collectors:      registry,
-		RefreshInterval: cfg.ProviderUsage.RefreshInterval,
-	})
-	t.Cleanup(func() { _ = manager.Shutdown(context.Background()) })
+		manager := providerusage.NewService(providerusage.Options{
+			Resolver:        resolver,
+			Collectors:      registry,
+			RefreshInterval: cfg.ProviderUsage.RefreshInterval,
+		})
+		t.Cleanup(func() {
+			if shutdownErr := manager.Shutdown(context.Background()); shutdownErr != nil {
+				t.Errorf("manager.Shutdown() error = %v", shutdownErr)
+			}
+		})
 
-	native := &daemonNativeTools{deps: &daemonNativeToolsDeps{
-		Config:        cfg,
-		ProviderUsage: manager,
-		ProviderProxy: proxy,
-	}}
-	bindings := native.providerUsageToolBindings()
-	refreshOut, err := bindings[toolspkg.ToolIDProviderUsageRefresh].call(
-		t.Context(),
-		toolspkg.Scope{ProfileID: store.DefaultProfileID},
-		toolspkg.CallRequest{
-			ToolID: toolspkg.ToolIDProviderUsageRefresh,
-			Input:  json.RawMessage(`{"provider_ids":["codex"]}`),
-		},
-	)
-	if err != nil {
-		t.Fatalf("provider_usage_refresh error = %v", err)
-	}
-	listOut, err := bindings[toolspkg.ToolIDProviderUsageList].call(
-		t.Context(),
-		toolspkg.Scope{ProfileID: store.DefaultProfileID},
-		toolspkg.CallRequest{
-			ToolID: toolspkg.ToolIDProviderUsageList,
-			Input:  json.RawMessage(`{"provider_id":"codex"}`),
-		},
-	)
-	if err != nil {
-		t.Fatalf("provider_usage_list error = %v", err)
-	}
+		native := &daemonNativeTools{deps: &daemonNativeToolsDeps{
+			Config:        cfg,
+			ProviderUsage: manager,
+			ProviderProxy: proxy,
+		}}
+		bindings := native.providerUsageToolBindings()
+		refreshOut, err := bindings[toolspkg.ToolIDProviderUsageRefresh].call(
+			t.Context(),
+			toolspkg.Scope{ProfileID: store.DefaultProfileID},
+			toolspkg.CallRequest{
+				ToolID: toolspkg.ToolIDProviderUsageRefresh,
+				Input:  json.RawMessage(`{"provider_ids":["codex"]}`),
+			},
+		)
+		if err != nil {
+			t.Fatalf("provider_usage_refresh error = %v", err)
+		}
+		listOut, err := bindings[toolspkg.ToolIDProviderUsageList].call(
+			t.Context(),
+			toolspkg.Scope{ProfileID: store.DefaultProfileID},
+			toolspkg.CallRequest{
+				ToolID: toolspkg.ToolIDProviderUsageList,
+				Input:  json.RawMessage(`{"provider_id":"codex"}`),
+			},
+		)
+		if err != nil {
+			t.Fatalf("provider_usage_list error = %v", err)
+		}
 
-	for _, raw := range [][]byte{refreshOut.Structured, listOut.Structured} {
-		for _, forbidden := range []string{
-			"bob@example.test", "alice@example.test", upstream.ClientKey, upstream.ManagementKey,
+		forbiddenToolValues := []struct {
+			field string
+			value string
+		}{
+			{field: "account_email", value: "bob@example.test"},
+			{field: "account_email", value: "alice@example.test"},
+			{field: "client_key", value: upstream.ClientKey},
+			{field: "management_key", value: upstream.ManagementKey},
+		}
+		for _, surface := range []struct {
+			name string
+			raw  []byte
+		}{
+			{name: "provider_usage_refresh", raw: refreshOut.Structured},
+			{name: "provider_usage_list", raw: listOut.Structured},
 		} {
-			if bytes.Contains(raw, []byte(forbidden)) {
-				t.Fatalf("tool output leaked %q: %s", forbidden, raw)
+			for _, forbidden := range forbiddenToolValues {
+				if bytes.Contains(surface.raw, []byte(forbidden.value)) {
+					t.Fatalf("%s structured output leaked forbidden %s", surface.name, forbidden.field)
+				}
 			}
 		}
-	}
-	var env contract.ProviderUsageEnvelope
-	if err := json.Unmarshal(listOut.Structured, &env); err != nil {
-		t.Fatal(err)
-	}
-	if len(env.Targets) != 1 || env.Targets[0].Pool == nil || len(env.Targets[0].Accounts) != 1 {
-		t.Fatalf("unexpected tool usage envelope: %+v", env)
-	}
-	if env.Targets[0].CollectorID != "" {
-		t.Fatalf("collector_id = %q, want empty on canonical routed provider", env.Targets[0].CollectorID)
-	}
-	if env.Targets[0].Accounts[0].Label != "bo***@***.test" {
-		t.Fatalf("masked account label = %q, want bo***@***.test", env.Targets[0].Accounts[0].Label)
-	}
+		var env contract.ProviderUsageEnvelope
+		if err := json.Unmarshal(listOut.Structured, &env); err != nil {
+			t.Fatal(err)
+		}
+		if len(env.Targets) != 1 || env.Targets[0].Pool == nil || len(env.Targets[0].Accounts) != 1 {
+			hasPool := len(env.Targets) > 0 && env.Targets[0].Pool != nil
+			accountsLen := 0
+			if len(env.Targets) > 0 {
+				accountsLen = len(env.Targets[0].Accounts)
+			}
+			t.Fatalf(
+				"provider_usage_list envelope shape mismatch: targets=%d has_pool=%t accounts=%d",
+				len(env.Targets),
+				hasPool,
+				accountsLen,
+			)
+		}
+		if env.Targets[0].CollectorID != "" {
+			t.Fatalf("collector_id = %q, want empty on canonical routed provider", env.Targets[0].CollectorID)
+		}
+		if env.Targets[0].Accounts[0].Label != "bo***@***.test" {
+			t.Fatalf(
+				"provider_usage_list account[0].label failed masked format check (present=%t)",
+				env.Targets[0].Accounts[0].Label != "",
+			)
+		}
 
-	adapter := newProviderUsageProxyAdapter(proxy)
-	modelsSrc, ok := adapter.(providerusage.ProxyAgyModelsSource)
-	if !ok {
-		t.Fatal("providerUsageProxyAdapter does not implement ProxyAgyModelsSource")
-	}
-	agyAccounts := adapter.Accounts("agy")
-	if len(agyAccounts) != 1 {
-		t.Fatalf("agy proxy accounts = %d, want 1", len(agyAccounts))
-	}
-	agyModelsBody, err := json.Marshal(map[string]any{
-		"status_code": http.StatusOK,
-		"body": `{"models":{"gemini-2.5-pro":{"displayName":"Gemini 2.5 Pro",` +
-			`"modelProvider":"GOOGLE","quotaInfo":{"remainingFraction":0.75}}}}`,
+		adapter := newProviderUsageProxyAdapter(proxy)
+		modelsSrc, ok := adapter.(providerusage.ProxyAgyModelsSource)
+		if !ok {
+			t.Fatal("providerUsageProxyAdapter does not implement ProxyAgyModelsSource")
+		}
+		agyAccounts := adapter.Accounts("agy")
+		if len(agyAccounts) != 1 {
+			t.Fatalf("agy proxy accounts = %d, want 1", len(agyAccounts))
+		}
+		agyModelsBody, err := json.Marshal(map[string]any{
+			"status_code": http.StatusOK,
+			"body": `{"models":{"gemini-2.5-pro":{"displayName":"Gemini 2.5 Pro",` +
+				`"modelProvider":"GOOGLE","quotaInfo":{"remainingFraction":0.75}}}}`,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		upstream.ExpectUsage("https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels")
+		upstream.Set("/v8/management/requests/api-call", proxytest.Response{
+			Status: http.StatusOK,
+			Body:   string(agyModelsBody),
+		})
+		agyResp, err := modelsSrc.ReadAgyModels(t.Context(), agyAccounts[0])
+		if err != nil {
+			t.Fatalf("ReadAgyModels() error = %v", err)
+		}
+		if agyResp.StatusCode != http.StatusOK || !bytes.Contains(agyResp.Body, []byte("gemini-2.5-pro")) {
+			t.Fatalf(
+				"ReadAgyModels() status = %d, has_expected_model = %t, want 200 with model",
+				agyResp.StatusCode,
+				bytes.Contains(agyResp.Body, []byte("gemini-2.5-pro")),
+			)
+		}
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	upstream.ExpectUsage("https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels")
-	upstream.Set("/v8/management/requests/api-call", proxytest.Response{
-		Status: http.StatusOK,
-		Body:   string(agyModelsBody),
+}
+
+func TestProviderUsageProxyStatusErrorCodes(t *testing.T) {
+	t.Parallel()
+	t.Run("Should emit provider_proxy error codes without leaking address or keys", func(t *testing.T) {
+		t.Parallel()
+		upstream := proxytest.New(t)
+		home := testHomePaths(t)
+		cfg := testConfig(t, home)
+		cfg.ProviderUsage = compozyconfig.DefaultProviderUsageConfig()
+		cfg.ProviderProxy.Enabled = true
+		cfg.ProviderProxy.BaseURL = upstream.URL
+		cfg.ProviderProxy.ClientKeyRef = providerproxy.ClientRef
+		cfg.ProviderProxy.Providers = map[string]string{"codex": providerproxy.RouteAutomatic}
+
+		proxy := providerproxy.New(providerproxy.Options{
+			Config:    cfg.ProviderProxy,
+			Providers: cfg.Providers,
+			Resolve: func(_ context.Context, ref string) (string, error) {
+				if ref == providerproxy.ClientRef {
+					return upstream.ClientKey, nil
+				}
+				return "", nil
+			},
+			Save: func(context.Context, compozyconfig.ProviderProxyConfig, map[string]string) error { return nil },
+		})
+		registry := providerUsageCollectors(time.Now, proxy, cfg.ProviderUsage.RefreshInterval)
+		resolver := &providerUsageResolver{cfg: cfg, home: home, collectors: registry, proxy: proxy}
+		manager := providerusage.NewService(providerusage.Options{
+			Resolver:        resolver,
+			Collectors:      registry,
+			RefreshInterval: cfg.ProviderUsage.RefreshInterval,
+		})
+		t.Cleanup(func() {
+			if err := manager.Shutdown(context.Background()); err != nil {
+				t.Errorf("manager.Shutdown() error = %v", err)
+			}
+		})
+
+		native := &daemonNativeTools{deps: &daemonNativeToolsDeps{
+			Config:        cfg,
+			ProviderUsage: manager,
+			ProviderProxy: proxy,
+		}}
+		bindings := native.providerUsageToolBindings()
+		readCodex := func(t *testing.T) contract.ProviderUsageTarget {
+			t.Helper()
+			if _, err := bindings[toolspkg.ToolIDProviderUsageRefresh].call(
+				t.Context(),
+				toolspkg.Scope{ProfileID: store.DefaultProfileID},
+				toolspkg.CallRequest{
+					ToolID: toolspkg.ToolIDProviderUsageRefresh,
+					Input:  json.RawMessage(`{"provider_ids":["codex"]}`),
+				},
+			); err != nil {
+				t.Fatalf("provider_usage_refresh error = %v", err)
+			}
+			out, err := bindings[toolspkg.ToolIDProviderUsageList].call(
+				t.Context(),
+				toolspkg.Scope{ProfileID: store.DefaultProfileID},
+				toolspkg.CallRequest{
+					ToolID: toolspkg.ToolIDProviderUsageList,
+					Input:  json.RawMessage(`{"provider_id":"codex"}`),
+				},
+			)
+			if err != nil {
+				t.Fatalf("provider_usage_list error = %v", err)
+			}
+			for _, forbidden := range []struct {
+				field string
+				value string
+			}{
+				{field: "proxy_url", value: upstream.URL},
+				{field: "client_key", value: upstream.ClientKey},
+				{field: "management_key", value: upstream.ManagementKey},
+			} {
+				if bytes.Contains(out.Structured, []byte(forbidden.value)) {
+					t.Fatalf("provider_usage_list structured output leaked forbidden %s", forbidden.field)
+				}
+			}
+			var env contract.ProviderUsageEnvelope
+			if err := json.Unmarshal(out.Structured, &env); err != nil {
+				t.Fatal(err)
+			}
+			if len(env.Targets) != 1 || env.Targets[0].Error == nil {
+				hasErr := len(env.Targets) > 0 && env.Targets[0].Error != nil
+				t.Fatalf(
+					"provider_usage_list codex target shape mismatch: targets=%d has_error=%t",
+					len(env.Targets),
+					hasErr,
+				)
+			}
+			return env.Targets[0]
+		}
+
+		// Checking takes priority over missing management key.
+		checkingTarget := readCodex(t)
+		if checkingTarget.Status != string(providerusage.StatusError) ||
+			checkingTarget.Error.Code != string(providerusage.ErrorCodeProviderProxyChecking) ||
+			checkingTarget.Error.Action != string(providerusage.ActionRetry) {
+			t.Fatalf(
+				"checking target status=%q code=%q action=%q, want error/provider_proxy_checking/retry",
+				checkingTarget.Status,
+				checkingTarget.Error.Code,
+				checkingTarget.Error.Action,
+			)
+		}
+
+		// Connected without management key reports provider_proxy_management_key_missing with configure action.
+		if _, err := proxy.Poll(t.Context()); err != nil {
+			t.Fatalf("proxy.Poll(connected without management key) error = %v", err)
+		}
+		missingKeyTarget := readCodex(t)
+		if missingKeyTarget.Status != string(providerusage.StatusError) ||
+			missingKeyTarget.Error.Code != string(providerusage.ErrorCodeProviderProxyManagementKeyMissing) ||
+			missingKeyTarget.Error.Action != string(providerusage.ActionConfigure) {
+			t.Fatalf(
+				"missing key target status=%q code=%q action=%q, want error/provider_proxy_management_key_missing/configure",
+				missingKeyTarget.Status,
+				missingKeyTarget.Error.Code,
+				missingKeyTarget.Error.Action,
+			)
+		}
+
+		// Client key refusal takes priority over missing management key.
+		upstream.Set("/v1/models", proxytest.Response{Status: http.StatusUnauthorized})
+		if _, err := proxy.Poll(t.Context()); err == nil {
+			t.Fatal("proxy.Poll(401) succeeded, want client_key_refused error")
+		}
+		refusedTarget := readCodex(t)
+		if refusedTarget.Status != string(providerusage.StatusError) ||
+			refusedTarget.Error.Code != string(providerusage.ErrorCodeProviderProxyClientKeyRefused) ||
+			refusedTarget.Error.Action != string(providerusage.ActionConfigure) {
+			t.Fatalf(
+				"refused target status=%q code=%q action=%q, want error/provider_proxy_client_key_refused/configure",
+				refusedTarget.Status,
+				refusedTarget.Error.Code,
+				refusedTarget.Error.Action,
+			)
+		}
+
+		// Unreachable takes priority over missing management key and does not leak upstream.URL.
+		upstream.Close()
+		if _, err := proxy.Poll(t.Context()); err == nil {
+			t.Fatal("proxy.Poll(after close) succeeded, want unreachable error")
+		}
+		unreachableTarget := readCodex(t)
+		if unreachableTarget.Status != string(providerusage.StatusError) ||
+			unreachableTarget.Error.Code != string(providerusage.ErrorCodeProviderProxyUnreachable) ||
+			unreachableTarget.Error.Action != string(providerusage.ActionRetry) {
+			t.Fatalf(
+				"unreachable target status=%q code=%q action=%q, want error/provider_proxy_unreachable/retry",
+				unreachableTarget.Status,
+				unreachableTarget.Error.Code,
+				unreachableTarget.Error.Action,
+			)
+		}
+
+		// Adapter wraps upstream read errors with operation context while preserving typed problem matching.
+		adapter := newProviderUsageProxyAdapter(proxy)
+		_, usageErr := adapter.ReadUsage(t.Context(), providerusage.ProxyAccount{ID: "missing", Family: "codex"})
+		prob, ok := errors.AsType[*providerproxy.Problem](usageErr)
+		if !ok || prob.Code != providerproxy.ProblemCodeManagementKeyRefused ||
+			!strings.Contains(usageErr.Error(), "provider usage proxy read usage") {
+			code := ""
+			if prob != nil {
+				code = prob.Code
+			}
+			t.Fatalf(
+				"adapter.ReadUsage() problem match=%t code=%q has_context=%t, want wrapped management_key_refused",
+				ok,
+				code,
+				usageErr != nil && strings.Contains(usageErr.Error(), "provider usage proxy read usage"),
+			)
+		}
+		modelsSrc, ok := adapter.(providerusage.ProxyAgyModelsSource)
+		if !ok {
+			t.Fatal("adapter does not implement ProxyAgyModelsSource")
+		}
+		_, modelsErr := modelsSrc.ReadAgyModels(t.Context(), providerusage.ProxyAccount{ID: "missing", Family: "agy"})
+		prob, ok = errors.AsType[*providerproxy.Problem](modelsErr)
+		if !ok || prob.Code != providerproxy.ProblemCodeManagementKeyRefused ||
+			!strings.Contains(modelsErr.Error(), "provider usage proxy read agy models") {
+			code := ""
+			if prob != nil {
+				code = prob.Code
+			}
+			t.Fatalf(
+				"adapter.ReadAgyModels() problem match=%t code=%q has_context=%t, want wrapped management_key_refused",
+				ok,
+				code,
+				modelsErr != nil && strings.Contains(modelsErr.Error(), "provider usage proxy read agy models"),
+			)
+		}
 	})
-	agyResp, err := modelsSrc.ReadAgyModels(t.Context(), agyAccounts[0])
-	if err != nil {
-		t.Fatalf("ReadAgyModels() error = %v", err)
-	}
-	if agyResp.StatusCode != http.StatusOK || !bytes.Contains(agyResp.Body, []byte("gemini-2.5-pro")) {
-		t.Fatalf("ReadAgyModels() = %d %s, want 200 with gemini-2.5-pro", agyResp.StatusCode, agyResp.Body)
-	}
 }

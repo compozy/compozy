@@ -232,15 +232,22 @@ func TestQuotaRefusalDecisionTable(t *testing.T) {
 				compozyconfig.ProviderAuthModeNone,
 			} {
 				orig := sess.providerRoutingSnapshot()
+				sess.mu.Lock()
+				origEffective := sess.effectiveProviderAuthMode
+				sess.effectiveProviderAuthMode = authMode
+				sess.mu.Unlock()
 				bypass := orig
 				bypass.AuthMode = authMode
 				sess.setProviderRouting(bypass)
 				bypassTurn := newPromptTurnDispatchState(sess, "turn-bypass-"+string(authMode), TurnSourceUser, "work")
-				if h.manager.settleProviderQuotaTurn(testutil.Context(t), bypassTurn, rateLimitEvent) {
-					sess.setProviderRouting(orig)
+				entered := h.manager.settleProviderQuotaTurn(testutil.Context(t), bypassTurn, rateLimitEvent)
+				sess.setProviderRouting(orig)
+				sess.mu.Lock()
+				sess.effectiveProviderAuthMode = origEffective
+				sess.mu.Unlock()
+				if entered {
 					t.Fatalf("auth_mode=%q profile must not enter proxy quota wait", authMode)
 				}
-				sess.setProviderRouting(orig)
 			}
 
 			// Mismatched route identity (turn bound to r1, pool reports r2) must NOT match.

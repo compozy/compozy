@@ -4,6 +4,7 @@ import type { Detail, FleetSession, PlacePlan, Seat, WorldPlan } from "../contra
 import type { PlaceLink } from "../layout/links";
 import type { Point } from "../layout/curve";
 import type { RestMark } from "../layout/rest";
+import type { StateCounts } from "../lib/selectors";
 import type { Rect } from "./camera";
 
 export interface SceneSeat {
@@ -26,6 +27,10 @@ export interface SceneSeat {
   /** Far away this home is part of the rest mark of its place. */
   joined: boolean;
   name: string;
+  /** The team by state, the leader included. For a crew, only its sessions in this place. */
+  counts: StateCounts | null;
+  /** The crowd beside a leader. The leader has the name and the counts for both. */
+  quiet: boolean;
   /** A second line that always shows, for a session whose parent is not known. */
   note: string | null;
   /** What an always-on agent says about its next check, while it rests or checks. */
@@ -114,7 +119,7 @@ export function isDrawn(seat: SceneSeat, detail: Detail): boolean {
 
 /** The second line of a name, when it has one at this detail. `over`: the pointer is on the seat. */
 export function secondLine(seat: SceneSeat, detail: Detail, over = false): string | null {
-  if (seat.seat.kind === "group") return null;
+  if (seat.seat.kind === "group" || seat.counts) return null;
   if (seat.check && (over || detail === "near")) return seat.check;
   if (seat.note && detail !== "far") return seat.note;
   return detail === "near" ? seat.session.activity : null;

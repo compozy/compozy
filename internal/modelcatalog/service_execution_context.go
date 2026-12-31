@@ -1,6 +1,7 @@
 package modelcatalog
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -41,6 +42,10 @@ type sourceExecutionFingerprinter interface {
 	CatalogExecutionFingerprint() (string, error)
 }
 
+type sourceProfileExecutionFingerprinter interface {
+	CatalogExecutionFingerprintForProfile(ctx context.Context, profileID string) (string, error)
+}
+
 type sourceContextPartitionRetainer interface {
 	RetainContextPartitions() bool
 }
@@ -51,6 +56,7 @@ func sourceRetainsContextPartitions(source Source) bool {
 }
 
 func resolveSourceExecutionContexts(
+	ctx context.Context,
 	sources []Source,
 	requested CatalogExecutionContext,
 ) (map[string]CatalogExecutionContext, error) {
@@ -63,7 +69,7 @@ func resolveSourceExecutionContexts(
 	}
 	contexts := make(map[string]CatalogExecutionContext, len(sources))
 	for _, source := range sources {
-		resolved, resolveErr := resolveSourceExecutionContext(source, requested)
+		resolved, resolveErr := resolveSourceExecutionContext(ctx, source, requested)
 		if resolveErr != nil {
 			return nil, resolveErr
 		}
@@ -101,6 +107,7 @@ func sourceUsesGlobalExecutionContext(source Source) bool {
 }
 
 func resolveReadSourceExecutionContexts(
+	ctx context.Context,
 	sources []Source,
 	requested CatalogExecutionContext,
 ) (map[string]CatalogExecutionContext, error) {
@@ -109,7 +116,7 @@ func resolveReadSourceExecutionContexts(
 		SourceIDConfig:    GlobalCatalogExecutionContext(),
 		SourceIDModelsDev: GlobalCatalogExecutionContext(),
 	}
-	resolved, err := resolveSourceExecutionContexts(sources, requested)
+	resolved, err := resolveSourceExecutionContexts(ctx, sources, requested)
 	if err != nil {
 		return nil, err
 	}
@@ -118,6 +125,7 @@ func resolveReadSourceExecutionContexts(
 }
 
 func resolveSourceExecutionContext(
+	ctx context.Context,
 	source Source,
 	requested CatalogExecutionContext,
 ) (CatalogExecutionContext, error) {
@@ -135,14 +143,25 @@ func resolveSourceExecutionContext(
 				source.ID(),
 			)
 		}
-		fingerprinter, ok := source.(sourceExecutionFingerprinter)
-		if !ok {
-			return CatalogExecutionContext{}, fmt.Errorf(
-				"model catalog: scoped source %q does not provide an execution fingerprint",
-				source.ID(),
-			)
+		var (
+			fingerprint string
+			err         error
+		)
+		if requested.ProfileID != "" {
+			if profileFP, ok := source.(sourceProfileExecutionFingerprinter); ok {
+				fingerprint, err = profileFP.CatalogExecutionFingerprintForProfile(ctx, requested.ProfileID)
+			}
 		}
-		fingerprint, err := fingerprinter.CatalogExecutionFingerprint()
+		if fingerprint == "" && err == nil {
+			fingerprinter, ok := source.(sourceExecutionFingerprinter)
+			if !ok {
+				return CatalogExecutionContext{}, fmt.Errorf(
+					"model catalog: scoped source %q does not provide an execution fingerprint",
+					source.ID(),
+				)
+			}
+			fingerprint, err = fingerprinter.CatalogExecutionFingerprint()
+		}
 		if err != nil {
 			return CatalogExecutionContext{}, fmt.Errorf(
 				"model catalog: resolve execution fingerprint for %q: %w",

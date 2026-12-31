@@ -1,9 +1,15 @@
 export type {
+  ProviderProxyConnectRequest,
+  ProviderProxyPatch,
+  ProviderProxyProviderStatus,
+  ProviderProxyStatus,
   ProviderUsageAccount,
   ProviderUsageAmount,
   ProviderUsageBalance,
   ProviderUsageEnvelope,
   ProviderUsageError,
+  ProviderUsagePool,
+  ProviderUsagePoolAccount,
   ProviderUsageRefreshIntent,
   ProviderUsageRefreshRequest,
   ProviderUsageSeverity,
@@ -16,14 +22,20 @@ export type {
   ProviderUsageWindow,
 } from "./types";
 export {
+  checkProviderProxy,
+  connectProviderProxy,
+  disconnectProviderProxy,
+  getProviderProxy,
   getProviderUsage,
   getProviderUsageProvider,
   providerUsageStreamPath,
   refreshProviderUsage,
+  updateProviderProxy,
 } from "./adapters/provider-usage-api";
 export { ProviderUsageApiError } from "./adapters/provider-usage-error";
 export { providerUsageKeys } from "./lib/query-keys";
-export { providerUsageOptions } from "./lib/query-options";
+export { providerProxyOptions, providerUsageOptions } from "./lib/query-options";
+export { formatWait, parseTime } from "./lib/format";
 export type { ProviderUsageRowAction } from "./lib/status";
 export {
   buildProviderUsageViewModel,
@@ -33,6 +45,11 @@ export {
   type ProviderUsageViewModel,
 } from "./lib/view-model";
 export { useProviderUsage, type ProviderUsageState } from "./hooks/use-provider-usage";
+export {
+  useProviderProxy,
+  type ProviderProxyConnection,
+  type ProviderProxyState,
+} from "./hooks/use-provider-proxy";
 export { useProviderUsagePreferences } from "./hooks/use-provider-usage-preferences";
 export {
   useProviderUsageStream,

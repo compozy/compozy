@@ -760,6 +760,8 @@ describe("Fable context surface corrections", () => {
 // and a bind-time `route_not_found` in the daemon's own words; roots show no Origin section.
 // A session that another one started names its creator (US-009): a hidden creator is only "Another
 // session", and the record of a deleted one or of one on a device stays without a link.
+// A session that runs through the provider proxy says so (US-003) and shows neither the route
+// identity nor an account, also when it has no origin.
 // Owning layer: the inspector Origin section. Canonical suite: this file.
 function renderOrigin(ui: Parameters<typeof render>[0]) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -887,7 +889,9 @@ describe("SessionInspector — origin", () => {
   });
 
   it("Should keep the record of a deleted creator without a link", async () => {
-    const read = vi.fn(async () => Response.json({ error: "Not found" }, { status: 404 }));
+    const read = vi.fn(async () =>
+      Response.json({ error: "Session not found", code: "session_not_found" }, { status: 404 })
+    );
     vi.stubGlobal("fetch", read);
     renderOrigin(
       <SessionInspector
@@ -934,6 +938,23 @@ describe("SessionInspector — origin", () => {
     );
     expect(screen.getByTestId("ledger-started-by")).toHaveTextContent("Another session");
     expect(within(screen.getByTestId("ledger-started-by")).queryByRole("button")).toBeNull();
+    expect(screen.queryByTestId("ledger-origin")).toBeNull();
+  });
+
+  it("Should name the provider proxy as the account of a routed root session", () => {
+    renderOrigin(
+      <SessionInspector
+        session={{
+          ...deriveSourceSessionFixture,
+          runtime: { ...deriveSourceSessionFixture.runtime, provider_route: "route-identity" },
+        }}
+      />
+    );
+
+    const account = screen.getByTestId("ledger-account");
+    expect(within(account).getByText("Account")).toBeInTheDocument();
+    expect(within(account).getByText("Through the provider proxy")).toBeInTheDocument();
+    expect(screen.getByTestId("session-inspector-origin")).not.toHaveTextContent("route-identity");
     expect(screen.queryByTestId("ledger-origin")).toBeNull();
   });
 

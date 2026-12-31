@@ -67,36 +67,49 @@ func (SessionACPModelProbe) InspectModels(
 func (s *LiveProviderSource) listACP(
 	ctx context.Context,
 	provider compozyconfig.ProviderConfig,
+	targetCommand string,
 	env []string,
+	expectedFingerprint string,
 	timeout time.Duration,
 	now time.Time,
 ) ([]ModelRow, error) {
 	if s.acpProbe == nil {
 		return nil, errors.New("model catalog: ACP model probe is required")
 	}
+	probeProvider := provider
+	if strings.TrimSpace(targetCommand) != "" {
+		probeProvider.Command = targetCommand
+	}
 	cwd := strings.TrimSpace(s.workingDir)
-	env, err := nativeCLIACPEnv(provider, env, cwd)
+	env, err := nativeCLIACPEnv(probeProvider, env, cwd)
 	if err != nil {
 		return nil, err
 	}
 	var route acp.ProviderRoute
 	var owners map[string]string
-	if s.providerRouteSource != nil {
+	var resolvedRouteID string
+	if s.providerRouteSource != nil && providerAllowsProxy(provider) {
 		resolved, routeErr := s.providerRouteSource.Route(ctx, s.providerID)
 		if routeErr != nil {
 			return nil, fmt.Errorf("model catalog: resolve provider proxy route for %s: %w", s.providerID, routeErr)
 		}
 		route = resolved
 		if route != nil {
+			resolvedRouteID = strings.TrimSpace(route.Identity())
 			owners = maps.Clone(s.providerRouteSource.ModelOwners())
 		}
 	}
-	if route == nil && s.usesNativeCodexDiscovery(provider) {
+	if wantFP := strings.TrimSpace(expectedFingerprint); wantFP != "" {
+		if actualFP := s.executionFingerprintForProvider(provider, resolvedRouteID); actualFP != wantFP {
+			return nil, fmt.Errorf("model catalog: %s provider route changed during refresh", s.providerID)
+		}
+	}
+	if route == nil && s.usesNativeCodexDiscovery(probeProvider) {
 		return s.listCodex(ctx, env, timeout, now)
 	}
 	inspection, err := s.acpProbe.InspectModels(ctx, ACPModelProbeRequest{
 		ProviderID:    s.providerID,
-		Command:       strings.TrimSpace(provider.Command),
+		Command:       strings.TrimSpace(probeProvider.Command),
 		Cwd:           cwd,
 		Env:           slices.Clone(env),
 		Timeout:       timeout,

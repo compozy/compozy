@@ -79,7 +79,7 @@ import { publishSessionTerminalInputWaiting } from "../../lib/session-terminal-i
 import { SessionsBoardSkeleton } from "../session-board/sessions-board-skeleton";
 import * as agentApi from "@/systems/agent/adapters/agent-api";
 import * as sessionApi from "../../adapters/session-api";
-import { SessionApiError } from "../../adapters/session-api-errors";
+import { SessionNotFoundError } from "../../adapters/session-api-errors";
 import { AgentIdentityProvider } from "@/systems/agent/components/agent-identity-provider";
 
 const mockInstances = vi.hoisted(() => vi.fn(async () => [] as AgentInstancePayload[]));
@@ -820,7 +820,7 @@ describe("SessionsBoard card actions", () => {
     async ({ parent, offered, reads }) => {
       const user = userEvent.setup();
       const fetchParent = vi.spyOn(sessionApi, "fetchSession").mockImplementation(async () => {
-        if (parent === "deleted") throw new SessionApiError("Session not found", 404);
+        if (parent === "deleted") throw new SessionNotFoundError("parent-a");
         if (parent === "unreadable") throw new Error("Daemon unavailable");
         return card("parent-a", {
           archived_at: parent === "archived" ? "2026-10-21T09:00:00Z" : null,

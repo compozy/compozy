@@ -201,37 +201,60 @@ func proxyConnectionKey(status ProxyStatus) string {
 }
 
 func proxyStatusError(status ProxyStatus) *UsageError {
-	if !status.HasManagementKey {
-		return &UsageError{
-			Code:    ErrorCodeProviderUnavailable,
-			Message: "Add the management key to read account usage.",
-			Action:  string(ActionConfigure),
-		}
-	}
 	switch status.State {
 	case "connected":
+		if !status.HasManagementKey {
+			return &UsageError{
+				Code:    ErrorCodeProviderProxyManagementKeyMissing,
+				Message: "Add the management key to read account usage.",
+				Action:  string(ActionConfigure),
+			}
+		}
 		return nil
-	case "management_key_refused":
+	case "checking":
 		return &UsageError{
-			Code: ErrorCodeProviderUnavailable,
-			Message: cmp.Or(
-				status.ErrorMessage,
-				"The provider proxy refused the management key. CompozyOS will not try again until you change it.",
-			),
-			Action: string(ActionConfigure),
-		}
-	case "client_key_refused", "update_required", "address_not_allowed":
-		return &UsageError{
-			Code:    ErrorCodeProviderUnavailable,
-			Message: cmp.Or(status.ErrorMessage, "The provider proxy is unavailable."),
-			Action:  string(ActionConfigure),
-		}
-	default:
-		return &UsageError{
-			Code:    ErrorCodeNetworkError,
-			Message: cmp.Or(status.ErrorMessage, "The provider proxy does not answer."),
+			Code:    ErrorCodeProviderProxyChecking,
+			Message: "Checking the provider proxy.",
 			Action:  string(ActionRetry),
 		}
+	case "client_key_refused":
+		return &UsageError{
+			Code:    ErrorCodeProviderProxyClientKeyRefused,
+			Message: "The provider proxy refused the client key.",
+			Action:  string(ActionConfigure),
+		}
+	case "management_key_refused":
+		return &UsageError{
+			Code: ErrorCodeProviderProxyManagementKeyRefused,
+			Message: "The provider proxy refused the management key. " +
+				"CompozyOS will not try again until you change it.",
+			Action: string(ActionConfigure),
+		}
+	case "update_required":
+		return &UsageError{
+			Code:    ErrorCodeProviderProxyUpdateRequired,
+			Message: "This CLIProxyAPI version has no v8 management API.",
+			Action:  string(ActionConfigure),
+		}
+	case "address_not_allowed":
+		return proxyAddressNotAllowedError()
+	default:
+		if status.ErrorCode == string(ErrorCodeProviderProxyAddressNotAllowed) {
+			return proxyAddressNotAllowedError()
+		}
+		return &UsageError{
+			Code:    ErrorCodeProviderProxyUnreachable,
+			Message: "The provider proxy does not answer.",
+			Action:  string(ActionRetry),
+		}
+	}
+}
+
+func proxyAddressNotAllowedError() *UsageError {
+	return &UsageError{
+		Code:    ErrorCodeProviderProxyAddressNotAllowed,
+		Message: "Use https, or http to an address on this computer or your private network.",
+		Action:  string(ActionConfigure),
 	}
 }
 
@@ -246,89 +269,4 @@ func classifyProxyStatusCode(statusCode int, providerName string) *UsageError {
 	default:
 		return NewUsageError(ErrorCodeProviderUnavailable, providerName)
 	}
-}
-
-func applyProxyBlocks(windows []Window, blocks []ProxyAccountBlock, now time.Time) []Window {
-	if len(windows) == 0 || len(blocks) == 0 {
-		return windows
-	}
-	for _, block := range blocks {
-		if !block.Quota {
-			continue
-		}
-		if block.RetryAt != nil && !block.RetryAt.After(now) {
-			continue
-		}
-		if block.Model == "" {
-			idx := primaryWindowIndex(windows)
-			if idx >= 0 {
-				windows[idx].UsedPercent = new(100.0)
-				if block.RetryAt != nil {
-					windows[idx].ResetsAt = clonePointer(block.RetryAt)
-				}
-			}
-			continue
-		}
-		slug := modelSlug(block.Model)
-		if slug == "" {
-			continue
-		}
-		for i := range windows {
-			if windows[i].Kind != WindowKindModel {
-				continue
-			}
-			if strings.Contains(windows[i].ID, slug) || strings.Contains(modelSlug(windows[i].Label), slug) {
-				windows[i].UsedPercent = new(100.0)
-				if block.RetryAt != nil {
-					windows[i].ResetsAt = clonePointer(block.RetryAt)
-				}
-			}
-		}
-	}
-	return windows
-}
-
-func primaryWindowIndex(windows []Window) int {
-	for i := range windows {
-		if windows[i].Kind == WindowKindSession {
-			return i
-		}
-	}
-	for i := range windows {
-		if windows[i].Kind != WindowKindModel {
-			return i
-		}
-	}
-	if len(windows) > 0 {
-		return 0
-	}
-	return -1
-}
-
-func earliestExhaustedReset(windows []Window, now time.Time) *time.Time {
-	var earliest *time.Time
-	for i := range windows {
-		w := windows[i]
-		if w.UsedPercent == nil || *w.UsedPercent < 100 || w.ResetsAt == nil || !w.ResetsAt.After(now) {
-			continue
-		}
-		if earliest == nil || w.ResetsAt.Before(*earliest) {
-			earliest = clonePointer(w.ResetsAt)
-		}
-	}
-	return earliest
-}
-
-func earliestWaitingAvailable(accounts []PoolAccount, now time.Time) *time.Time {
-	var earliest *time.Time
-	for i := range accounts {
-		if accounts[i].State != PoolAccountWaiting || accounts[i].AvailableAt == nil ||
-			!accounts[i].AvailableAt.After(now) {
-			continue
-		}
-		if earliest == nil || accounts[i].AvailableAt.Before(*earliest) {
-			earliest = clonePointer(accounts[i].AvailableAt)
-		}
-	}
-	return earliest
 }

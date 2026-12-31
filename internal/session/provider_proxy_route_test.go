@@ -3,12 +3,17 @@ package session
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	compozyconfig "github.com/compozy/compozy/internal/config"
+	authproviders "github.com/compozy/compozy/internal/providers"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
 )
 
@@ -114,7 +119,20 @@ func TestSessionProviderProxyRouteTransitionsAndHolds(t *testing.T) {
 				t.Fatalf("startCalls after turn 1 = %d, want 1", len(h.driver.startCalls))
 			}
 
-			// Enable proxy route for the session's provider before turn 2.
+			// Enable proxy route for the session's provider before turn 2 and verify old process exits
+			// BEFORE replacement Start runs session/load.
+			firstHandle := sess.processHandle()
+			var oldExitedBeforeReload atomic.Bool
+			h.driver.startHook = func(opts acp.StartOpts, sequence int) (*fakeProcess, error) {
+				if sequence == 2 {
+					oldExitedBeforeReload.Store(isProcessDone(firstHandle))
+				}
+				sessionID := opts.ResumeSessionID
+				if sessionID == "" {
+					sessionID = fmt.Sprintf("acp-%d", sequence)
+				}
+				return newFakeProcess(opts.AgentName, opts.Command, opts.Cwd, sessionID), nil
+			}
 			providerID := sess.Info().Provider
 			proxyRoute := acp.NewProviderRoute(
 				"proxy-route-v1",
@@ -130,6 +148,9 @@ func TestSessionProviderProxyRouteTransitionsAndHolds(t *testing.T) {
 				t.Fatalf("Prompt(2) error = %v", err)
 			}
 			drainProxyPromptEvents(events)
+			if !oldExitedBeforeReload.Load() {
+				t.Fatal("replacement process started before previous process exited")
+			}
 
 			if len(h.driver.startCalls) != 2 {
 				t.Fatalf("startCalls after route change = %d, want 2", len(h.driver.startCalls))
@@ -191,6 +212,13 @@ func TestSessionProviderProxyRouteTransitionsAndHolds(t *testing.T) {
 	t.Run("Should keep running turn on active route and fail next turn when proxy errors", func(t *testing.T) {
 		t.Parallel()
 		router := &mutableTestProxyRouter{}
+		router.SetRoute("claude", acp.NewProviderRoute(
+			"proxy-route-active-turn",
+			"main",
+			"anthropic",
+			"http://127.0.0.1:8317",
+			map[string]string{"X-Api-Key": "sk-active-turn"},
+		))
 		h := newHarness(t, WithProviderProxy(router))
 
 		sess, err := h.manager.Create(testutil.Context(t), new(CreateOpts{
@@ -203,14 +231,340 @@ func TestSessionProviderProxyRouteTransitionsAndHolds(t *testing.T) {
 		}
 		t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
 
+		turnStarted := make(chan struct{})
+		releaseTurn := make(chan struct{})
+		h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			stream := make(chan acp.AgentEvent, 2)
+			close(turnStarted)
+			go func() {
+				<-releaseTurn
+				stream <- acp.AgentEvent{
+					Type:      acp.EventTypeAssistantChunk,
+					SessionID: proc.handle.SessionID,
+					TurnID:    req.TurnID,
+					Text:      "completed on active route",
+				}
+				stream <- acp.AgentEvent{
+					Type:      acp.EventTypeDone,
+					SessionID: proc.handle.SessionID,
+					TurnID:    req.TurnID,
+				}
+				close(stream)
+			}()
+			return stream, nil
+		}
+
+		events, err := h.manager.Prompt(testutil.Context(t), sess.ID, "active routed turn")
+		if err != nil {
+			t.Fatalf("Prompt(active) error = %v", err)
+		}
+		<-turnStarted
+		if got := router.active.Load(); got != 1 {
+			t.Fatalf("active routed turns during open stream = %d, want 1", got)
+		}
+
 		wantErr := errors.New("provider proxy unreachable")
 		router.SetError(wantErr)
+		close(releaseTurn)
+		drainProxyPromptEvents(events)
+
+		if len(h.driver.startCalls) != 1 {
+			t.Fatalf("startCalls after active turn finished = %d, want 1", len(h.driver.startCalls))
+		}
+		if router.active.Load() != 0 || router.releases.Load() != 1 {
+			t.Fatalf(
+				"active tracking after turn finished: active=%d releases=%d, want 0/1",
+				router.active.Load(),
+				router.releases.Load(),
+			)
+		}
 
 		_, err = h.manager.Prompt(testutil.Context(t), sess.ID, "blocked by proxy error")
-		if !errors.Is(err, wantErr) {
-			t.Fatalf("Prompt() error = %v, want %v", err, wantErr)
+		if !errors.Is(err, wantErr) || !strings.Contains(err.Error(), sess.Info().Provider) {
+			t.Fatalf("Prompt(next) error = %v, want wrapped %v with provider context", err, wantErr)
 		}
 	})
+
+	t.Run(
+		"Should fail closed without loading ACP session when old process exit is unverified on route change",
+		func(t *testing.T) {
+			t.Parallel()
+			router := &mutableTestProxyRouter{}
+			h := newHarness(t, WithProviderProxy(router))
+
+			sess, err := h.manager.Create(testutil.Context(t), new(CreateOpts{
+				AgentName: "coder",
+				Name:      "proxy-unverified-exit",
+				Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create() error = %v", err)
+			}
+			t.Cleanup(func() {
+				h.driver.mu.Lock()
+				h.driver.stopHook = nil
+				h.driver.verifyExitHook = nil
+				h.driver.mu.Unlock()
+				reportSessionStop(t, h, sess.ID)
+			})
+
+			h.driver.mu.Lock()
+			h.driver.stopHook = func(*fakeProcess) error { return errors.New("stop timed out") }
+			h.driver.verifyExitHook = func(*AgentProcess) (bool, error) { return false, nil }
+			h.driver.mu.Unlock()
+
+			router.SetRoute(sess.Info().Provider, acp.NewProviderRoute(
+				"proxy-route-unverified",
+				"main",
+				"anthropic",
+				"http://127.0.0.1:8317",
+				nil,
+			))
+
+			_, err = h.manager.Prompt(testutil.Context(t), sess.ID, "blocked by unverified stop")
+			if err == nil {
+				t.Fatal("Prompt() succeeded despite unverified exit of previous process")
+			}
+			if len(h.driver.startCalls) != 1 {
+				t.Fatalf(
+					"startCalls = %d, want 1 (must not load ACP session while old process is alive)",
+					len(h.driver.startCalls),
+				)
+			}
+		},
+	)
+
+	t.Run("Should omit provider route before resumed session binds a runtime", func(t *testing.T) {
+		t.Parallel()
+		router := &mutableTestProxyRouter{}
+		router.SetRoute("claude", acp.NewProviderRoute(
+			"proxy-route-resume",
+			"main",
+			"anthropic",
+			"http://127.0.0.1:8317",
+			nil,
+		))
+		h := newHarness(t, WithProviderProxy(router))
+
+		sess, err := h.manager.Create(testutil.Context(t), new(CreateOpts{
+			AgentName: "coder",
+			Name:      "resume-route-unknown",
+			Workspace: h.workspaceID,
+		}))
+		if err != nil {
+			t.Fatalf("Create() error = %v", err)
+		}
+		if err := h.manager.Stop(testutil.Context(t), sess.ID); err != nil {
+			t.Fatalf("Stop() error = %v", err)
+		}
+
+		// Clear runtime binding while keeping ACPSessionID, matching a loaded/resuming session before bind.
+		sess.mu.Lock()
+		sess.process = nil
+		sess.providerRouteKnown = false
+		sess.providerProxyRouteID = ""
+		sess.RuntimeStatus = RuntimeStatusStarting
+		acpID := sess.ACPSessionID
+		sess.mu.Unlock()
+		if acpID == "" {
+			t.Fatal("expected carried ACPSessionID on stopped session")
+		}
+		if got := sess.Info().ProviderRoute; got != "" {
+			t.Fatalf("ProviderRoute before binding = %q, want empty", got)
+		}
+	})
+
+	t.Run(
+		"Should keep bound_secret sessions direct across create prompt background and rate limits",
+		func(t *testing.T) {
+			t.Parallel()
+			router := &mutableTestProxyRouter{}
+			router.SetRoute("claude", acp.NewProviderRoute(
+				"proxy-route-ignored-by-bound-secret",
+				"main",
+				"anthropic",
+				"http://127.0.0.1:8317",
+				nil,
+			))
+			h := newHarness(t, WithProviderProxy(router))
+
+			resolved, err := h.resolver.Resolve(testutil.Context(t), h.workspaceID)
+			if err != nil {
+				t.Fatalf("Resolve() error = %v", err)
+			}
+			boundProvider := resolved.Config.Providers["claude"]
+			boundProvider.AuthMode = compozyconfig.ProviderAuthModeBoundSecret
+			resolved.Config.Providers["claude"] = boundProvider
+			h.resolver.upsert(&resolved)
+
+			sess, err := h.manager.Create(testutil.Context(t), new(CreateOpts{
+				AgentName: "coder",
+				Name:      "bound-secret-direct",
+				Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create() error = %v", err)
+			}
+			t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+
+			if got := sess.Info().ProviderRoute; got != ProviderRouteDirect {
+				t.Fatalf("Create ProviderRoute = %q, want %q", got, ProviderRouteDirect)
+			}
+			if h.driver.startCalls[0].ProviderRoute != nil {
+				t.Fatalf("Create StartOpts.ProviderRoute = %v, want nil", h.driver.startCalls[0].ProviderRoute)
+			}
+
+			events, err := h.manager.Prompt(testutil.Context(t), sess.ID, "stay direct")
+			if err != nil {
+				t.Fatalf("Prompt() error = %v", err)
+			}
+			drainProxyPromptEvents(events)
+			if len(h.driver.startCalls) != 1 {
+				t.Fatalf("startCalls after prompt = %d, want 1", len(h.driver.startCalls))
+			}
+
+			// Direct rate-limit hold applies to bound_secret even while proxy is routed for claude.
+			directRoute := sess.turnProviderRoute("")
+			h.manager.holdProviderRoute(directRoute, h.manager.now().Add(10*time.Minute))
+			if _, limited := h.manager.sessionProviderLimit(sess); !limited {
+				t.Fatal("expected direct rate-limit hold to apply to bound_secret session")
+			}
+
+			// Background model launch with bound_secret also stays direct.
+			launch := &BackgroundLaunch{
+				Agent: compozyconfig.ResolvedAgent{
+					Name:     "coder",
+					Provider: "claude",
+					Command:  "test-acp-driver",
+					Harness:  compozyconfig.ProviderHarnessACP,
+					AuthMode: compozyconfig.ProviderAuthModeBoundSecret,
+				},
+				SpawnRole:   SpawnRoleBackground,
+				ProfileID:   store.DefaultProfileID,
+				WorkspaceID: h.workspaceID,
+			}
+			if _, _, err := h.manager.RunBackgroundModel(testutil.Context(t), launch, "bg prompt"); err != nil {
+				t.Fatalf("RunBackgroundModel() error = %v", err)
+			}
+			bgStart := h.driver.startCalls[len(h.driver.startCalls)-1]
+			if bgStart.ProviderRoute != nil {
+				t.Fatalf("background bound_secret StartOpts.ProviderRoute = %v, want nil", bgStart.ProviderRoute)
+			}
+		},
+	)
+
+	t.Run("Should wake rate-limit waiter and observe updated route under limits lock", func(t *testing.T) {
+		t.Parallel()
+		router := &mutableTestProxyRouter{}
+		h := newHarness(t, WithProviderProxy(router))
+
+		sess, err := h.manager.Create(testutil.Context(t), new(CreateOpts{
+			AgentName: "coder",
+			Name:      "rate-limit-proxy-wake",
+			Workspace: h.workspaceID,
+		}))
+		if err != nil {
+			t.Fatalf("Create() error = %v", err)
+		}
+		t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+
+		directRoute := sess.turnProviderRoute("")
+		h.manager.holdProviderRoute(directRoute, h.manager.now().Add(10*time.Minute))
+		if !h.manager.awaitProviderReset(sess) {
+			t.Fatal("awaitProviderReset() = false while direct route is held, want true")
+		}
+
+		router.SetRoute(sess.Info().Provider, acp.NewProviderRoute(
+			"proxy-route-wake",
+			"main",
+			"anthropic",
+			"http://127.0.0.1:8317",
+			nil,
+		))
+		h.manager.OnProviderProxyChange()
+
+		if h.manager.awaitProviderReset(sess) {
+			t.Fatal("awaitProviderReset() = true after switching to unheld proxy route, want false")
+		}
+	})
+
+	t.Run(
+		"Should recover auth-failed routed sessions only for matching profile provider and proxy route",
+		func(t *testing.T) {
+			t.Parallel()
+			router := &mutableTestProxyRouter{}
+			const activeRouteID = "proxy-route-auth-recovery"
+			router.SetRoute("claude", acp.NewProviderRoute(
+				activeRouteID,
+				"main",
+				"anthropic",
+				"http://127.0.0.1:8317",
+				nil,
+			))
+			h := newHarness(t, WithProviderProxy(router))
+			h.manager.authRecoveryDelays = nil
+
+			target, err := h.manager.Create(testutil.Context(t), new(CreateOpts{
+				AgentName: "coder",
+				Name:      "routed-auth-recovery",
+				Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create() error = %v", err)
+			}
+			t.Cleanup(func() { reportSessionStop(t, h, target.ID) })
+
+			h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				stream := make(chan acp.AgentEvent, 1)
+				stream <- authLostEvent(proc, req.TurnID)
+				close(stream)
+				return stream, nil
+			}
+			stream, err := h.manager.Prompt(testutil.Context(t), target.ID, "trigger auth failure")
+			if err != nil {
+				t.Fatal(err)
+			}
+			collectEvents(t, stream)
+
+			before := target.runtimeBindingSnapshot()
+			info := target.Info()
+			cfg := providerConfigFromResolvedAgent(target.providerRoutingSnapshot())
+
+			// Direct fingerprint, wrong proxy route, wrong profile, and wrong provider must all skip recovery.
+			for _, wrong := range []struct{ profile, provider, fp string }{
+				{info.ProfileID, info.Provider, authproviders.AuthenticationRouteFingerprint(info.Provider, cfg)},
+				{info.ProfileID, info.Provider, authproviders.AuthenticationRouteFingerprintForProxy(info.Provider, cfg, "other-route")},
+				{"other-profile", info.Provider, authproviders.AuthenticationRouteFingerprintForProxy(info.Provider, cfg, activeRouteID)},
+				{info.ProfileID, "codex", authproviders.AuthenticationRouteFingerprintForProxy("codex", cfg, activeRouteID)},
+			} {
+				if err := h.manager.RecoverProviderAuthentication(
+					testutil.Context(t),
+					wrong.profile,
+					wrong.provider,
+					wrong.fp,
+				); err != nil {
+					t.Fatal(err)
+				}
+				if target.processHandle() != before.process {
+					t.Fatalf("unrelated recovery (%+v) replaced routed session runtime", wrong)
+				}
+			}
+
+			// Matching profile, provider, and proxy route fingerprint recovers the routed session.
+			wantFP := authproviders.AuthenticationRouteFingerprintForProxy(info.Provider, cfg, activeRouteID)
+			if err := h.manager.RecoverProviderAuthentication(
+				testutil.Context(t),
+				info.ProfileID,
+				info.Provider,
+				wantFP,
+			); err != nil {
+				t.Fatal(err)
+			}
+			if target.processHandle() == before.process || target.Info().RuntimeGeneration <= before.generation {
+				t.Fatal("matching routed auth proof did not recover routed session")
+			}
+		},
+	)
 
 	t.Run("Should separate direct and proxy rate-limit holds", func(t *testing.T) {
 		t.Parallel()

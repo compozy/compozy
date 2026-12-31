@@ -38,7 +38,7 @@ func (p *AgentProcess) registerPendingPermission(
 	requestID := p.allocatePermissionRequestIDLocked(turnID, request)
 	pending := &pendingPermission{
 		requestID:          requestID,
-		turnID:             strings.TrimSpace(turnID),
+		turnID:             permissionEventTurnID(turnID),
 		response:           make(chan permissionDecision, 1),
 		expiresAt:          expiresAt,
 		supportedDecisions: supportedPermissionDecisions(request.Options),

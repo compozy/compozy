@@ -568,7 +568,9 @@ func (a *helperACPAgent) Initialize(
 		providersCap = &acpsdk.ProvidersCapabilities{}
 	}
 	if strings.HasPrefix(a.scenario, "provider_proxy_") && a.filePath != "" {
-		appendHelperLine(a.filePath, "initialize")
+		if err := appendHelperLine(a.filePath, "initialize"); err != nil {
+			return acpsdk.InitializeResponse{}, err
+		}
 	}
 	return acpsdk.InitializeResponse{
 		Meta:            meta,
@@ -603,7 +605,7 @@ func (a *helperACPAgent) UnstableSetProvider(
 	params acpsdk.UnstableSetProviderRequest,
 ) (acpsdk.UnstableSetProviderResponse, error) {
 	if strings.HasPrefix(a.scenario, "provider_proxy_") && a.filePath != "" {
-		appendHelperLine(
+		if err := appendHelperLine(
 			a.filePath,
 			fmt.Sprintf(
 				"providers/set|%s|%s|%s|%d",
@@ -612,7 +614,9 @@ func (a *helperACPAgent) UnstableSetProvider(
 				params.BaseUrl,
 				len(params.Headers),
 			),
-		)
+		); err != nil {
+			return acpsdk.UnstableSetProviderResponse{}, err
+		}
 	}
 	if a.scenario == "provider_proxy_refused" {
 		secret := params.Headers["Authorization"]
@@ -628,13 +632,20 @@ func (a *helperACPAgent) UnstableSetProvider(
 	return acpsdk.UnstableSetProviderResponse{}, nil
 }
 
-func appendHelperLine(path, line string) {
+func appendHelperLine(path, line string) (retErr error) {
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
-		return
+		return fmt.Errorf("open helper trace %q: %w", path, err)
 	}
-	defer func() { _ = file.Close() }()
-	_, _ = fmt.Fprintln(file, line)
+	defer func() {
+		if closeErr := file.Close(); closeErr != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("close helper trace %q: %w", path, closeErr))
+		}
+	}()
+	if _, err := fmt.Fprintln(file, line); err != nil {
+		return fmt.Errorf("write helper trace %q: %w", path, err)
+	}
+	return nil
 }
 
 func (*helperACPAgent) DeleteSession(
@@ -747,7 +758,9 @@ func (a *helperACPAgent) NewSession(
 	}
 	if strings.HasPrefix(a.scenario, "provider_proxy_") {
 		if a.filePath != "" {
-			appendHelperLine(a.filePath, "session/new")
+			if err := appendHelperLine(a.filePath, "session/new"); err != nil {
+				return acpsdk.NewSessionResponse{}, err
+			}
 		}
 		if a.scenario == "provider_proxy_codex_models" {
 			options := []acpsdk.SessionConfigOption{

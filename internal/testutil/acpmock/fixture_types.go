@@ -53,9 +53,11 @@ type AgentFixture struct {
 	RejectProvidersSet string `json:"reject_providers_set,omitempty"`
 	// ProxyVerifyPath makes each prompt turn issue an HTTP request to base_url + path using
 	// the headers delivered via providers/set, failing the prompt if the upstream rejects it.
-	ProxyVerifyPath string                       `json:"proxy_verify_path,omitempty"`
-	ConfigOptions   []SessionConfigOptionFixture `json:"config_options,omitempty"`
-	Turns           []TurnFixture                `json:"turns"`
+	ProxyVerifyPath string `json:"proxy_verify_path,omitempty"`
+	// ProxyVerifyTimeoutMS overrides the per-turn proxy verification timeout in milliseconds.
+	ProxyVerifyTimeoutMS int                          `json:"proxy_verify_timeout_ms,omitzero"`
+	ConfigOptions        []SessionConfigOptionFixture `json:"config_options,omitempty"`
+	Turns                []TurnFixture                `json:"turns"`
 }
 
 // SupportsLoadSession reports the fixture's advertised ACP session/load capability.

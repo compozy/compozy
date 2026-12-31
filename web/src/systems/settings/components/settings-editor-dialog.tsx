@@ -13,6 +13,7 @@ import {
   EntityDialogFooter,
   EntityDialogHeader,
   dialogShellClass,
+  type DialogContentProps,
   type DialogShellSize,
 } from "@compozy/ui";
 
@@ -38,6 +39,10 @@ interface SettingsEditorDialogProps {
   canSave: boolean;
   isSaving: boolean;
   saveLabel?: string;
+  /** Replaces "Saving" when the action does more than a save. */
+  savingLabel?: string;
+  /** The first field to fill, when it is not the first one of the form. */
+  initialFocus?: DialogContentProps["initialFocus"];
   onSave: () => void;
   onOpenChange: (open: boolean) => void;
   /**
@@ -70,6 +75,8 @@ function SettingsEditorDialog({
   canSave,
   isSaving,
   saveLabel,
+  savingLabel,
+  initialFocus,
   onSave,
   onOpenChange,
   toolbar,
@@ -96,6 +103,7 @@ function SettingsEditorDialog({
         unframed
         data-testid={`settings-${testSlug}-editor`}
         data-mode={mode}
+        initialFocus={initialFocus}
       >
         <EntityDialogHeader
           description={
@@ -154,7 +162,9 @@ function SettingsEditorDialog({
           onCancel={() => onOpenChange(false)}
           onPrimary={onSave}
           primaryDisabled={!canSave}
-          primaryLabel={isSaving ? m.settings_forms_saving({}, { locale }) : computedSaveLabel}
+          primaryLabel={
+            isSaving ? (savingLabel ?? m.settings_forms_saving({}, { locale })) : computedSaveLabel
+          }
           primaryTestId={`settings-${testSlug}-editor-save`}
         />
       </DialogContent>

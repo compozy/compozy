@@ -68,8 +68,8 @@ func toolListingSafeAtCurrentRevision(discovery *ToolDiscovery, normalizedAt *re
 	}
 	var safe bool
 	redact.WithCurrentSecretSnapshot(func(latest *redact.SecretSnapshot) {
-		unsafe, err := latest.NeedsBinaryJSONRedaction(raw)
-		safe = err == nil && !unsafe
+		rule, err := latest.MCPMetadataRule(raw)
+		safe = err == nil && rule == ""
 	})
 	return safe
 }
@@ -117,7 +117,7 @@ func (d ToolDiscovery) bindAt(source tools.SourceRef, snapshot *redact.SecretSna
 	}
 	for _, value := range []string{string(binding.Kind), binding.Owner, binding.RawServerName, binding.ResourceID,
 		binding.ResourceVersion, binding.WorkspaceID, binding.Scope, binding.ProfileID, d.ProtocolVersion} {
-		if snapshot.ExactBinaryString(value) != value {
+		if snapshot.MCPMetadataString(value) != value {
 			return ToolDiscovery{}, unsafeListingError()
 		}
 	}

@@ -142,7 +142,14 @@ describe("FilesAddToChatProvider", () => {
       vi.fn(async (input: RequestInfo | URL) => {
         const { pathname } = new URL(input instanceof Request ? input.url : String(input));
         const id = /\/sessions\/([^/]+)$/.exec(pathname)?.[1];
-        if (id && harness.sessions[id]) return Response.json({ session: harness.sessions[id] });
+        if (id) {
+          return harness.sessions[id]
+            ? Response.json({ session: harness.sessions[id] })
+            : Response.json(
+                { error: "Session not found", code: "session_not_found" },
+                { status: 404 }
+              );
+        }
         if (pathname === "/api/workspaces/ws_a") {
           return Response.json({ workspace: { id: "ws_a", name: "Project", root_dir: "/repo" } });
         }

@@ -32,9 +32,7 @@ func sessionBypassesProviderProxy(target *Session) bool {
 	if target == nil {
 		return false
 	}
-	authMode := target.providerRoutingSnapshot().AuthMode
-	return authMode == compozyconfig.ProviderAuthModeBoundSecret ||
-		authMode == compozyconfig.ProviderAuthModeNone
+	return !providerAuthModeAllowsProxy(target.effectiveProviderAuthModeForRoute())
 }
 
 // quotaPoolForActiveTurn resolves the proxy pool bound to an active turn. Direct turns (empty bound

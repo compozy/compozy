@@ -36869,6 +36869,9 @@
       "ProviderProxyConnectRequest": {
         "additionalProperties": false,
         "properties": {
+          "acknowledge_private_http": {
+            "type": "boolean"
+          },
           "base_url": {
             "type": "string"
           },

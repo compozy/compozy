@@ -8,13 +8,19 @@ import { Popover, PopoverContent, PopoverTitle } from "@compozy/ui";
 
 import { PanelSurface } from "@/storybook/story-layout";
 
+import type { ProviderProxyConnection } from "../../hooks/use-provider-proxy";
 import { buildProviderUsageViewModel } from "../../lib/view-model";
 import {
   balanceTarget,
   claudeAliasTarget,
   claudeOkTarget,
+  checkingUsageEnvelope,
   codexOkTarget,
   edgeCaseTarget,
+  hiddenUsageEnvelope,
+  mixedUsageEnvelope,
+  offlineUsageEnvelope,
+  pooledUsageEnvelope,
   statusTargets,
   usageEnvelope,
   usageTarget,
@@ -31,6 +37,32 @@ function UsageTitle() {
 const STATUS = statusTargets(NOW);
 
 type PanelArgs = ComponentProps<typeof ProviderUsagePanel>;
+
+/** The provider proxy behind the pooled stories. */
+function proxyConnection(
+  overrides: Partial<ProviderProxyConnection> = {}
+): ProviderProxyConnection {
+  return {
+    pageUrl: "http://127.0.0.1:8317/management.html",
+    check: fn(),
+    checking: false,
+    reread: fn(),
+    ...overrides,
+  };
+}
+
+const MIXED: Partial<PanelArgs> = {
+  viewModel: buildProviderUsageViewModel(mixedUsageEnvelope(NOW)),
+  connection: proxyConnection(),
+};
+const PROXY_OFFLINE: Partial<PanelArgs> = {
+  viewModel: buildProviderUsageViewModel(offlineUsageEnvelope(NOW)),
+  connection: proxyConnection(),
+};
+const NO_MANAGEMENT_KEY: Partial<PanelArgs> = {
+  viewModel: buildProviderUsageViewModel(hiddenUsageEnvelope("no-key", NOW)),
+  connection: proxyConnection(),
+};
 
 const row = (canvasElement: HTMLElement, provider: string) =>
   canvasElement.ownerDocument.querySelector<HTMLElement>(
@@ -104,6 +136,8 @@ const meta: Meta<typeof ProviderUsagePanel> = {
     onAction: fn(),
     onOpenUsage: fn(),
     onOpenSettings: fn(),
+    onOpenProxySettings: fn(),
+    onAddManagementKey: fn(),
   },
   parameters: { layout: "fullscreen" },
 };
@@ -337,4 +371,69 @@ export const UsageAppWindow: Story = {
 export const UsageAppWindowLoading: Story = {
   render: UsageAppWindow.render,
   args: { ...UsageAppWindow.args, viewModel: null, loading: true },
+};
+
+/** Every provider uses the proxy: one row for each account, in each state an account can have. */
+export const PooledAccounts: Story = {
+  args: {
+    viewModel: buildProviderUsageViewModel(pooledUsageEnvelope({}, NOW)),
+    connection: proxyConnection(),
+  },
+};
+
+/** Accounts of the proxy, then the sign-ins that do not use it, each marked as direct. */
+export const MixedSignIns: Story = { args: MIXED };
+
+/** An account of the proxy open: its limits, extra usage and last reading. */
+export const PooledAccountOpen: Story = {
+  args: MIXED,
+  tags: ["play-fn"],
+  play: openRow("claude"),
+};
+
+/** The reset windows of every account and direct sign-in on one axis. */
+export const PooledResetWindows: Story = {
+  args: MIXED,
+  tags: ["play-fn"],
+  play: press("Show reset windows"),
+};
+
+/** The proxy does not answer: its last accounts without color, and **Check again**. */
+export const ProxyOffline: Story = { args: PROXY_OFFLINE };
+
+/** A check is in flight: the last numbers stay, and nothing says that the proxy is offline. */
+export const ProxyChecking: Story = {
+  args: {
+    viewModel: buildProviderUsageViewModel(checkingUsageEnvelope(NOW)),
+    connection: proxyConnection({ checking: true }),
+  },
+};
+
+/** Sessions use the proxy and there is no management key; the direct sign-ins stay. */
+export const AccountsNotVisible: Story = { args: NO_MANAGEMENT_KEY };
+
+/** The proxy refused the management key: the reason from the daemon and the way to change it. */
+export const ManagementKeyRefused: Story = {
+  args: {
+    viewModel: buildProviderUsageViewModel(hiddenUsageEnvelope("key-refused", NOW)),
+    connection: proxyConnection(),
+  },
+};
+
+/** The Usage app with accounts of the proxy beside direct sign-ins. */
+export const UsageAppWindowMixed: Story = {
+  render: UsageAppWindow.render,
+  args: { ...UsageAppWindow.args, ...MIXED },
+};
+
+/** The Usage app while the proxy does not answer. */
+export const UsageAppWindowProxyOffline: Story = {
+  render: UsageAppWindow.render,
+  args: { ...UsageAppWindow.args, ...PROXY_OFFLINE },
+};
+
+/** The Usage app without the management key: one column, because there is nothing to compare. */
+export const UsageAppWindowAccountsNotVisible: Story = {
+  render: UsageAppWindow.render,
+  args: { ...UsageAppWindow.args, ...NO_MANAGEMENT_KEY },
 };

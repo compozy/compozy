@@ -3,17 +3,23 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/providerproxy"
 	"github.com/compozy/compozy/internal/providerproxy/proxytest"
 	authproviders "github.com/compozy/compozy/internal/providers"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/gin-gonic/gin"
 )
 
@@ -69,6 +75,7 @@ func TestProviderProxyAuthReadiness(t *testing.T) {
 		handlers := NewBaseHandlers(&BaseHandlerConfig{
 			Config:        compozyconfig.CloneConfig(&cfg),
 			HomePaths:     homePaths,
+			Profiles:      providerCredentialProfiles{},
 			ProviderProxy: svc,
 			Now:           func() time.Time { return now },
 			ProviderAuthCommandResolver: func(context.Context, string, []string, string) (string, error) {
@@ -172,7 +179,7 @@ func TestProviderProxyAuthReadiness(t *testing.T) {
 		if probeResp.AuthStatus.Code != contract.CodeProviderProxyNoAccount {
 			t.Fatalf("code = %q, want %q", probeResp.AuthStatus.Code, contract.CodeProviderProxyNoAccount)
 		}
-		if probeResp.AuthStatus.Login.RecommendedAction != string(authproviders.ProviderFailureActionInspect) {
+		if probeResp.AuthStatus.Login.RecommendedAction != contract.ProviderRecommendedActionInspect {
 			t.Fatalf("recommended_action = %q, want inspect", probeResp.AuthStatus.Login.RecommendedAction)
 		}
 		if localRuns != 0 || acpRuns != 0 {
@@ -214,7 +221,7 @@ func TestProviderProxyAuthReadiness(t *testing.T) {
 			if probeResp.AuthStatus.Code != contract.CodeProviderProxyClientKeyRefused {
 				t.Fatalf("code = %q, want %q", probeResp.AuthStatus.Code, contract.CodeProviderProxyClientKeyRefused)
 			}
-			if probeResp.AuthStatus.Login.RecommendedAction != string(authproviders.ProviderFailureActionInspect) {
+			if probeResp.AuthStatus.Login.RecommendedAction != contract.ProviderRecommendedActionInspect {
 				t.Fatalf("recommended_action = %q, want inspect", probeResp.AuthStatus.Login.RecommendedAction)
 			}
 			if localRuns != 0 || acpRuns != 0 {
@@ -222,4 +229,389 @@ func TestProviderProxyAuthReadiness(t *testing.T) {
 			}
 		},
 	)
+
+	t.Run("Should preserve auth_mode none in inventory and probe when proxy is active", func(t *testing.T) {
+		t.Parallel()
+		upstream := proxytest.New(t)
+		upstream.Set("/v8/management/credentials", proxytest.Response{Status: 200, Body: `{"files":[]}`})
+		var localRuns, acpRuns int
+		handlers, _ := newProxyHandlers(t, upstream, true, &localRuns, &acpRuns)
+		noneProvider := handlers.Config.Providers["claude"]
+		noneProvider.AuthMode = compozyconfig.ProviderAuthModeNone
+		handlers.Config.Providers["claude"] = noneProvider
+
+		router := gin.New()
+		router.GET("/providers/:provider_id", handlers.GetProvider)
+		router.POST("/providers/:provider_id/auth/probe", handlers.ProbeProviderAuth)
+
+		getRec := httptest.NewRecorder()
+		router.ServeHTTP(
+			getRec,
+			httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/providers/claude", http.NoBody),
+		)
+		if getRec.Code != http.StatusOK {
+			t.Fatalf("get status = %d body = %s", getRec.Code, getRec.Body.String())
+		}
+		var summary contract.ProviderSummaryPayload
+		if err := json.Unmarshal(getRec.Body.Bytes(), &summary); err != nil {
+			t.Fatal(err)
+		}
+		if summary.AuthStatus.State != string(authproviders.ProviderAuthStateNone) {
+			t.Fatalf("inventory state = %q, want none", summary.AuthStatus.State)
+		}
+
+		probeRec := httptest.NewRecorder()
+		router.ServeHTTP(
+			probeRec,
+			httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/providers/claude/auth/probe", http.NoBody),
+		)
+		if probeRec.Code != http.StatusOK {
+			t.Fatalf("probe status = %d body = %s", probeRec.Code, probeRec.Body.String())
+		}
+		var probeResp contract.ProviderAuthProbeResponse
+		if err := json.Unmarshal(probeRec.Body.Bytes(), &probeResp); err != nil {
+			t.Fatal(err)
+		}
+		if probeResp.AuthStatus.State != string(authproviders.ProviderAuthStateNone) {
+			t.Fatalf("probe state = %q, want none", probeResp.AuthStatus.State)
+		}
+		if localRuns != 0 || acpRuns != 0 {
+			t.Fatalf("localRuns=%d acpRuns=%d, want 0/0", localRuns, acpRuns)
+		}
+	})
+
+	t.Run("Should bypass proxy in inventory and probe for a profile bound_secret overlay", func(t *testing.T) {
+		t.Parallel()
+		upstream := proxytest.New(t)
+		upstream.Set("/v8/management/credentials", proxytest.Response{
+			Status: 200,
+			Body:   `{"files":[{"provider":"claude","name":"acct","auth_index":"idx-1"}]}`,
+		})
+		var localRuns, acpRuns int
+		handlers, _ := newProxyHandlers(t, upstream, true, &localRuns, &acpRuns)
+
+		profileDir := filepath.Join(handlers.HomePaths.ProfilesDir, "work")
+		if err := os.MkdirAll(profileDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		overlay := "[providers.claude]\nauth_mode = \"bound_secret\"\n"
+		if err := os.WriteFile(
+			filepath.Join(profileDir, compozyconfig.ConfigName),
+			[]byte(overlay),
+			0o600,
+		); err != nil {
+			t.Fatal(err)
+		}
+
+		router := gin.New()
+		router.GET("/providers/:provider_id", handlers.GetProvider)
+		router.POST("/providers/:provider_id/auth/probe", handlers.ProbeProviderAuth)
+
+		getRec := httptest.NewRecorder()
+		router.ServeHTTP(
+			getRec,
+			httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/providers/claude?profile=work", http.NoBody),
+		)
+		if getRec.Code != http.StatusOK {
+			t.Fatalf("get status = %d body = %s", getRec.Code, getRec.Body.String())
+		}
+		var summary contract.ProviderSummaryPayload
+		if err := json.Unmarshal(getRec.Body.Bytes(), &summary); err != nil {
+			t.Fatal(err)
+		}
+		if summary.AuthStatus.Message == providerProxyAuthenticatedMessage {
+			t.Fatalf("profile bound_secret inventory falsely reported proxy route: %+v", summary.AuthStatus)
+		}
+
+		probeRec := httptest.NewRecorder()
+		router.ServeHTTP(
+			probeRec,
+			httptest.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				"/providers/claude/auth/probe?profile=work",
+				http.NoBody,
+			),
+		)
+		if probeRec.Code != http.StatusOK {
+			t.Fatalf("probe status = %d body = %s", probeRec.Code, probeRec.Body.String())
+		}
+		var probeResp contract.ProviderAuthProbeResponse
+		if err := json.Unmarshal(probeRec.Body.Bytes(), &probeResp); err != nil {
+			t.Fatal(err)
+		}
+		if probeResp.AuthStatus.Message == providerProxyAuthenticatedMessage {
+			t.Fatalf("profile bound_secret probe falsely reported proxy route: %+v", probeResp.AuthStatus)
+		}
+	})
+
+	t.Run(
+		"Should trigger auth recovery on successful routed probe with proxy route fingerprint only",
+		func(t *testing.T) {
+			t.Parallel()
+			upstream := proxytest.New(t)
+			upstream.Set("/v8/management/credentials", proxytest.Response{
+				Status: 200,
+				Body:   `{"files":[{"provider":"claude","name":"acct","auth_index":"idx-1"}]}`,
+			})
+			var localRuns, acpRuns int
+			handlers, svc := newProxyHandlers(t, upstream, true, &localRuns, &acpRuns)
+
+			var authSuccessCalls int
+			handlers.OnProviderAuthSuccess = func() { authSuccessCalls++ }
+			var recoveredProfile, recoveredProvider, recoveredFingerprint string
+			var recoveryCalls int
+			handlers.Sessions = &providerAuthRecoverySessions{
+				ready: func(profileID, provider, fingerprint string) bool {
+					recoveryCalls++
+					recoveredProfile = profileID
+					recoveredProvider = provider
+					recoveredFingerprint = fingerprint
+					return true
+				},
+			}
+			var catalogRetryCalls int
+			handlers.ModelCatalog = &providerAuthRecoveryCatalog{
+				retry: func(profileID, providerID string, _ time.Time) {
+					if profileID == store.DefaultProfileID && providerID == "claude" {
+						catalogRetryCalls++
+					}
+				},
+			}
+
+			router := gin.New()
+			router.POST("/providers/:provider_id/auth/probe", handlers.ProbeProviderAuth)
+
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(
+				rec,
+				httptest.NewRequestWithContext(
+					t.Context(),
+					http.MethodPost,
+					"/providers/claude/auth/probe",
+					http.NoBody,
+				),
+			)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("probe status = %d body = %s", rec.Code, rec.Body.String())
+			}
+
+			claudeCfg := handlers.Config.Providers["claude"]
+			wantFP := authproviders.AuthenticationRouteFingerprintForProxy(
+				"claude",
+				claudeCfg,
+				svc.ActiveRouteID("claude"),
+			)
+			directFP := authproviders.AuthenticationRouteFingerprint("claude", claudeCfg)
+			if wantFP == directFP {
+				t.Fatalf("routed fingerprint collided with direct fingerprint: %q", wantFP)
+			}
+			if authSuccessCalls != 1 || recoveryCalls != 1 || catalogRetryCalls != 1 {
+				t.Fatalf(
+					"recovery hooks authSuccess=%d sessionRecovery=%d catalogRetry=%d, want 1/1/1",
+					authSuccessCalls,
+					recoveryCalls,
+					catalogRetryCalls,
+				)
+			}
+			if recoveredProfile != store.DefaultProfileID || recoveredProvider != "claude" ||
+				recoveredFingerprint != wantFP {
+				t.Fatalf(
+					"recovery args = (%q, %q, %q), want (%q, %q, %q)",
+					recoveredProfile,
+					recoveredProvider,
+					recoveredFingerprint,
+					store.DefaultProfileID,
+					"claude",
+					wantFP,
+				)
+			}
+
+			// Failed routed probe (no_account) must not trigger recovery hooks.
+			upstream.Set("/v8/management/credentials", proxytest.Response{Status: 200, Body: `{"files":[]}`})
+			if _, err := svc.Poll(t.Context()); err != nil {
+				t.Fatalf("svc.Poll() error = %v", err)
+			}
+			noAcctRec := httptest.NewRecorder()
+			router.ServeHTTP(
+				noAcctRec,
+				httptest.NewRequestWithContext(
+					t.Context(),
+					http.MethodPost,
+					"/providers/claude/auth/probe",
+					http.NoBody,
+				),
+			)
+			if authSuccessCalls != 1 || recoveryCalls != 1 || catalogRetryCalls != 1 {
+				t.Fatalf(
+					"no_account probe triggered recovery hooks: authSuccess=%d sessionRecovery=%d catalogRetry=%d",
+					authSuccessCalls,
+					recoveryCalls,
+					catalogRetryCalls,
+				)
+			}
+		},
+	)
+
+	t.Run(
+		"Should fail closed on invalid profile overlay and unresolved profile without calling provider or proxy",
+		func(t *testing.T) {
+			t.Parallel()
+			upstream := proxytest.New(t)
+			upstream.Set("/v8/management/credentials", proxytest.Response{
+				Status: 200,
+				Body:   `{"files":[{"provider":"claude","name":"acct","auth_index":"idx-1"}]}`,
+			})
+			var localRuns, acpRuns int
+			handlers, _ := newProxyHandlers(t, upstream, true, &localRuns, &acpRuns)
+
+			// Write a profile overlay that fails ApplyProviderUsageProfile validation while passing
+			// minimal provider-enabled TOML parsing.
+			profileDir := filepath.Join(handlers.HomePaths.ProfilesDir, "broken")
+			if err := os.MkdirAll(profileDir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			badOverlay := "[providers.claude]\nauth_mode = \"not_a_real_auth_mode\"\n"
+			if err := os.WriteFile(
+				filepath.Join(profileDir, compozyconfig.ConfigName),
+				[]byte(badOverlay),
+				0o600,
+			); err != nil {
+				t.Fatal(err)
+			}
+
+			router := gin.New()
+			router.GET("/providers", handlers.ListProviders)
+			router.GET("/providers/:provider_id", handlers.GetProvider)
+			router.POST("/providers/:provider_id/auth/probe", handlers.ProbeProviderAuth)
+
+			for _, req := range []struct {
+				method string
+				path   string
+			}{
+				{http.MethodGet, "/providers?profile=broken"},
+				{http.MethodGet, "/providers/claude?profile=broken"},
+				{http.MethodPost, "/providers/claude/auth/probe?profile=broken"},
+			} {
+				rec := httptest.NewRecorder()
+				router.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), req.method, req.path, http.NoBody))
+				if rec.Code != http.StatusInternalServerError {
+					t.Fatalf("%s %s status = %d body = %s, want 500", req.method, req.path, rec.Code, rec.Body.String())
+				}
+			}
+
+			// Unresolved non-default profile fails with ErrUnavailable without touching providers or proxy.
+			unresolved := resolvedProfileReadScope{Scope: profilepkg.ReadScope{ProfileID: "profile-unresolved"}}
+			if _, err := handlers.providerListResponse(
+				t.Context(),
+				unresolved,
+			); !errors.Is(
+				err,
+				profilepkg.ErrUnavailable,
+			) {
+				t.Fatalf("providerListResponse(unresolved) error = %v, want ErrUnavailable", err)
+			}
+
+			// Default profile without an overlay file continues to route cleanly through the proxy.
+			defaultRec := httptest.NewRecorder()
+			router.ServeHTTP(
+				defaultRec,
+				httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/providers", http.NoBody),
+			)
+			if defaultRec.Code != http.StatusOK {
+				t.Fatalf(
+					"GET /providers (default no overlay) status = %d body = %s",
+					defaultRec.Code,
+					defaultRec.Body.String(),
+				)
+			}
+			var listResp contract.ProviderListResponse
+			if err := json.Unmarshal(defaultRec.Body.Bytes(), &listResp); err != nil {
+				t.Fatal(err)
+			}
+			foundClaude := false
+			for _, item := range listResp.Providers {
+				if item.Name == "claude" {
+					foundClaude = true
+					if item.AuthStatus.State != string(authproviders.ProviderAuthStateAuthenticated) {
+						t.Fatalf("default profile claude state = %q, want authenticated", item.AuthStatus.State)
+					}
+				}
+			}
+			if !foundClaude {
+				t.Fatal("default profile inventory omitted claude")
+			}
+			if localRuns != 0 || acpRuns != 0 {
+				t.Fatalf("localRuns=%d acpRuns=%d, want 0/0", localRuns, acpRuns)
+			}
+		},
+	)
+}
+
+func TestProviderProxyPrivateHTTPAcknowledgement(t *testing.T) {
+	t.Parallel()
+	t.Run(
+		"Should reject unacknowledged private HTTP on PUT /api/provider-proxy before vault resolution",
+		func(t *testing.T) {
+			t.Parallel()
+			resolveCalls := 0
+			svc := providerproxy.New(providerproxy.Options{
+				Config: compozyconfig.DefaultProviderProxyConfig(),
+				Resolve: func(_ context.Context, _ string) (string, error) {
+					resolveCalls++
+					return "secret", nil
+				},
+			})
+			handlers := NewBaseHandlers(&BaseHandlerConfig{ProviderProxy: svc})
+			router := gin.New()
+			router.PUT("/api/provider-proxy", handlers.ProviderProxyRequest)
+
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequestWithContext(
+				t.Context(),
+				http.MethodPut,
+				"/api/provider-proxy",
+				strings.NewReader(`{"base_url":"http://192.168.1.20:8317","keys_from_vault":true}`),
+			)
+			req.Header.Set("Content-Type", "application/json")
+			router.ServeHTTP(rec, req)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d body = %s, want 400", rec.Code, rec.Body.String())
+			}
+			var payload contract.ErrorPayload
+			if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+				t.Fatal(err)
+			}
+			if payload.Code != contract.CodeProviderProxyPrivateHTTPAckRequired {
+				t.Fatalf(
+					"code = %q, want %q",
+					payload.Code,
+					contract.CodeProviderProxyPrivateHTTPAckRequired,
+				)
+			}
+			if resolveCalls != 0 {
+				t.Fatalf("resolveCalls = %d, want 0 before acknowledgement", resolveCalls)
+			}
+
+			// With acknowledge_private_http: true, the handler accepts the field and proceeds to key validation.
+			recAck := httptest.NewRecorder()
+			reqAck := httptest.NewRequestWithContext(
+				t.Context(),
+				http.MethodPut,
+				"/api/provider-proxy",
+				strings.NewReader(`{"base_url":"http://192.168.1.20:8317","acknowledge_private_http":true}`),
+			)
+			reqAck.Header.Set("Content-Type", "application/json")
+			router.ServeHTTP(recAck, reqAck)
+			if recAck.Code != http.StatusBadRequest {
+				t.Fatalf("acknowledged status = %d body = %s, want 400", recAck.Code, recAck.Body.String())
+			}
+			var ackPayload contract.ErrorPayload
+			if err := json.Unmarshal(recAck.Body.Bytes(), &ackPayload); err != nil {
+				t.Fatal(err)
+			}
+			if ackPayload.Code != contract.CodeProviderProxyClientKeyRefused {
+				t.Fatalf("acknowledged code = %q, want %q", ackPayload.Code, contract.CodeProviderProxyClientKeyRefused)
+			}
+		})
 }

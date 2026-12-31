@@ -18,11 +18,13 @@ import {
   LaneTabs,
   Pill,
   VIEW_TRANSITION_CLASS,
+  type DialogContentProps,
   type EntityMode,
 } from "@compozy/ui";
 
 import { useProviderDetailBody, type ProviderDetailMode } from "../hooks/use-provider-detail-body";
 import { useProviderEditorTier } from "../hooks/use-provider-editor-tier";
+import type { ProviderProxyRouteView } from "../lib/provider-proxy-view";
 import { getProviderStateView, type ProviderStateView } from "../lib/provider-state";
 import type { ProviderDraft, SettingsProviderEntry } from "../types";
 import { ProviderEditForm } from "./provider-edit-form";
@@ -56,6 +58,11 @@ export interface ProviderDetailDialogProps {
   onSave: () => void;
   onRequestDelete: () => void;
   onRefreshCatalog: () => void;
+  /** The route of a provider that uses the provider proxy. It replaces the sign-in. */
+  proxyRoute?: ProviderProxyRouteView | null;
+  onOpenProxy?: () => void;
+  /** Where focus goes when the dialog closes. */
+  finalFocus?: DialogContentProps["finalFocus"];
 }
 
 /**
@@ -92,6 +99,7 @@ export function ProviderDetailDialog(props: ProviderDetailDialogProps) {
         className={`text-fg grid-rows-[auto_minmax(0,1fr)_auto] ${dialogShellClass("md")}`}
         data-mode={mode}
         data-testid="provider-detail-dialog"
+        finalFocus={props.finalFocus}
         showCloseButton={false}
         unframed
       >
@@ -101,6 +109,7 @@ export function ProviderDetailDialog(props: ProviderDetailDialogProps) {
             mode={mode}
             onClose={isSaving ? undefined : () => onOpenChange(false)}
             provider={provider}
+            proxyRoute={props.proxyRoute}
             statusProvider={props.liveEntry ?? provider}
           />
           {mode === "create" ? null : (
@@ -122,9 +131,11 @@ export function ProviderDetailDialog(props: ProviderDetailDialogProps) {
               draft={body.draft}
               mode={body.mode}
               onDraftChange={props.onDraftChange}
+              onOpenProxy={props.onOpenProxy}
               onRefreshCatalog={props.onRefreshCatalog}
               onSwitchToEdit={onSwitchToEdit}
               provider={body.provider}
+              proxyRoute={props.proxyRoute}
               tier={tier}
             />
           </EntityDialogBody>
@@ -156,6 +167,7 @@ function ProviderDetailHeader({
   mode,
   provider,
   statusProvider,
+  proxyRoute,
   draft,
   onClose,
 }: {
@@ -164,6 +176,7 @@ function ProviderDetailHeader({
   provider: SettingsProviderEntry | null;
   /** Live entry, so a toggle made while editing updates the status at once. */
   statusProvider: SettingsProviderEntry | null;
+  proxyRoute: ProviderDetailDialogProps["proxyRoute"];
   draft: ProviderDraft | null;
   onClose: (() => void) | undefined;
 }) {
@@ -172,7 +185,7 @@ function ProviderDetailHeader({
   return (
     <EntityDialogHeader
       className="border-b-0 pb-3"
-      description={headerDescription(mode, statusProvider, locale)}
+      description={headerDescription(mode, statusProvider, proxyRoute, locale)}
       // Create/edit titles already name the entity; only the bare-name inspect view needs the kind.
       eyebrow={mode === "inspect" ? m.settings_providers_provider({}, { locale }) : undefined}
       icon={Settings2}
@@ -189,6 +202,7 @@ function ProviderDetailHeader({
 function headerDescription(
   mode: DetailMode,
   provider: SettingsProviderEntry | null,
+  proxyRoute: ProviderDetailDialogProps["proxyRoute"],
   locale: Locale = getLocale()
 ): ReactNode {
   if (mode === "create")
@@ -197,7 +211,7 @@ function headerDescription(
   return (
     <ProviderHeaderStatus
       isDefault={provider.default}
-      state={getProviderStateView(provider, locale)}
+      state={proxyRoute?.state ?? getProviderStateView(provider, locale)}
     />
   );
 }
@@ -313,6 +327,8 @@ function ProviderDetailContent({
   onDraftChange,
   onSwitchToEdit,
   onRefreshCatalog,
+  proxyRoute,
+  onOpenProxy,
 }: {
   mode: DetailMode;
   provider: SettingsProviderEntry | null;
@@ -321,14 +337,16 @@ function ProviderDetailContent({
   onDraftChange: ProviderDetailDialogProps["onDraftChange"];
   onSwitchToEdit: () => void;
   onRefreshCatalog: () => void;
-}) {
+} & Pick<ProviderDetailDialogProps, "proxyRoute" | "onOpenProxy">) {
   if (mode === "inspect") {
     if (!provider) return null;
     return (
       <ProviderInspectView
         onAction={onSwitchToEdit}
+        onOpenProxy={onOpenProxy}
         onRefreshCatalog={onRefreshCatalog}
         provider={provider}
+        proxyRoute={proxyRoute}
       />
     );
   }

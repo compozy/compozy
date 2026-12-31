@@ -18,6 +18,7 @@ type Response struct {
 	Status   int
 	Body     string
 	Location string
+	Headers  map[string]string
 }
 
 type Server struct {
@@ -34,11 +35,10 @@ func value() string                        { b := make([]byte, 20); _, _ = rand.
 func New(t testing.TB) *Server {
 	t.Helper()
 	s := &Server{ClientKey: value(), ManagementKey: value(), hits: map[string]int{}, responses: map[string]Response{
-		"/v1/models": {200, `{"data":[{"id":"model","owned_by":"openai"}]}`, ""},
+		"/v1/models": {Status: 200, Body: `{"data":[{"id":"model","owned_by":"openai"}]}`},
 		"/v8/management/credentials": {
-			200,
-			`{"files":[{"provider":"codex","name":"example","auth_index":"fixture-index","id_token":{"chatgpt_account_id":"fixture-private"}}]}`,
-			"",
+			Status: 200,
+			Body:   `{"files":[{"provider":"codex","name":"example","auth_index":"fixture-index","id_token":{"chatgpt_account_id":"fixture-private"}}]}`,
 		},
 	}}
 	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
@@ -93,6 +93,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-CPA-SERVER-ID", "fixture-server")
 	if response.Location != "" {
 		w.Header().Set("Location", response.Location)
+	}
+	for name, val := range response.Headers {
+		w.Header().Set(name, val)
 	}
 	w.WriteHeader(response.Status)
 	if _, err := io.WriteString(w, response.Body); err != nil {

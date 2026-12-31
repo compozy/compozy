@@ -20,6 +20,7 @@ type providerAuthStatusOptions struct {
 	providerRef string
 	profileName string
 	probe       bool
+	local       bool
 	nativeCLI   *providerNativeCLIStatusRecord
 	// daemonProbe runs native-CLI probes in the daemon; any failure falls back to the local probe.
 	daemonProbe func(context.Context, string) (contract.ProviderAuthProbeResponse, error)
@@ -443,7 +444,7 @@ func newProviderAuthStatusCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			options := providerAuthStatusOptions{providerRef: args[0], probe: !noProbe}
+			options := providerAuthStatusOptions{providerRef: args[0], probe: !noProbe, local: local}
 			if !local {
 				options.daemonProbe = localDaemonProviderAuthProbe(deps, runtime)
 			}

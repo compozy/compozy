@@ -7,6 +7,7 @@ import { sessionSearchHandler } from "./session-search-handlers";
 import { sessionSearchPreviewHandler } from "./session-search-preview-handler";
 import { HttpResponse, type HttpHandler } from "msw";
 import { compozyApiMock } from "@/storybook/openapi-msw";
+import { sessionNotFoundResponse } from "./session-not-found";
 import { storyWorkspaceIds, storyWorkspaceNames } from "@/storybook/fintech-scenario";
 
 import {
@@ -193,7 +194,7 @@ export const handlers: HttpHandler[] = [
     const session = sessionById.get(id);
 
     if (!session) {
-      return HttpResponse.json({ error: `Session not found: ${id}` }, { status: 404 });
+      return sessionNotFoundResponse(id);
     }
 
     return HttpResponse.json({ session });
@@ -203,7 +204,7 @@ export const handlers: HttpHandler[] = [
     const session = sessionById.get(id);
 
     if (!session) {
-      return HttpResponse.json({ error: `Session not found: ${id}` }, { status: 404 });
+      return sessionNotFoundResponse(id);
     }
 
     const workspaceId = session.workspace_id ?? "";
@@ -241,7 +242,7 @@ export const handlers: HttpHandler[] = [
     const session = sessionById.get(id);
 
     if (!session) {
-      return HttpResponse.json({ error: `Session not found: ${id}` }, { status: 404 });
+      return sessionNotFoundResponse(id);
     }
 
     return HttpResponse.json({ session });
@@ -253,7 +254,7 @@ export const handlers: HttpHandler[] = [
       const id = String(params.session_id);
       const session = sessionById.get(id);
       if (!session || session.workspace_id !== workspaceId) {
-        return HttpResponse.json({ error: `Session not found: ${id}` }, { status: 404 });
+        return sessionNotFoundResponse(id);
       }
       const status = new URL(request.url).searchParams.get("status")?.trim();
       return HttpResponse.json({
@@ -270,7 +271,7 @@ export const handlers: HttpHandler[] = [
       const id = String(params.session_id);
       const session = sessionById.get(id);
       if (!session || session.workspace_id !== workspaceId) {
-        return HttpResponse.json({ error: `Session not found: ${id}` }, { status: 404 });
+        return sessionNotFoundResponse(id);
       }
       const body = await request.json();
       if (body === null || typeof body !== "object") {
@@ -295,7 +296,7 @@ export const handlers: HttpHandler[] = [
     const id = String(params.session_id);
 
     if (!sessionById.has(id)) {
-      return HttpResponse.json({ error: `Session not found: ${id}` }, { status: 404 });
+      return sessionNotFoundResponse(id);
     }
 
     return new HttpResponse(null, { status: 204 });
@@ -307,7 +308,7 @@ export const handlers: HttpHandler[] = [
       const session = sessionById.get(id);
 
       if (!session) {
-        return HttpResponse.json({ error: `Session not found: ${id}` }, { status: 404 });
+        return sessionNotFoundResponse(id);
       }
 
       const archivedSession = {
@@ -327,7 +328,7 @@ export const handlers: HttpHandler[] = [
       const session = sessionById.get(id);
 
       if (!session) {
-        return HttpResponse.json({ error: `Session not found: ${id}` }, { status: 404 });
+        return sessionNotFoundResponse(id);
       }
 
       const unarchivedSession = { ...session, archived_at: null };
@@ -341,7 +342,7 @@ export const handlers: HttpHandler[] = [
       const id = String(params.session_id);
       const session = sessionById.get(id);
       if (!session) {
-        return HttpResponse.json({ error: `Session not found: ${id}` }, { status: 404 });
+        return sessionNotFoundResponse(id);
       }
       const body: { reason?: string; return_at?: string | null } =
         (await request.json().catch(() => undefined)) ?? {};
@@ -365,7 +366,7 @@ export const handlers: HttpHandler[] = [
       const id = String(params.session_id);
       const session = sessionById.get(id);
       if (!session) {
-        return HttpResponse.json({ error: `Session not found: ${id}` }, { status: 404 });
+        return sessionNotFoundResponse(id);
       }
       const resumedSession = { ...session, later: null, returned_from_later_at: null };
       sessionById.set(id, resumedSession);
@@ -378,7 +379,7 @@ export const handlers: HttpHandler[] = [
       const id = String(params.session_id);
       const session = sessionById.get(id);
       if (!session) {
-        return HttpResponse.json({ error: `Session not found: ${id}` }, { status: 404 });
+        return sessionNotFoundResponse(id);
       }
       if (!session.attention_dismissible) return HttpResponse.json({ session });
       // Mirror the daemon: the dismissed source leaves Needs you and the session settles.
@@ -402,7 +403,7 @@ export const handlers: HttpHandler[] = [
       const workspaceId = String(params.workspace_id);
       const session = sessionById.get(id);
       if (!session || session.workspace_id !== workspaceId) {
-        return HttpResponse.json({ error: `Session not found: ${id}` }, { status: 404 });
+        return sessionNotFoundResponse(id);
       }
       const uploaded = await uploadedAttachmentFromRequest(request);
       if (!uploaded) {
@@ -452,7 +453,7 @@ export const handlers: HttpHandler[] = [
       const workspaceId = String(params.workspace_id);
       const session = sessionById.get(id);
       if (!session || session.workspace_id !== workspaceId) {
-        return HttpResponse.json({ error: `Session not found: ${id}` }, { status: 404 });
+        return sessionNotFoundResponse(id);
       }
       const attachmentId = String(params.attachment_id);
       const key = attachmentStoreKey(workspaceId, id, attachmentId);
@@ -469,7 +470,7 @@ export const handlers: HttpHandler[] = [
       const session = sessionById.get(id);
 
       if (!session) {
-        return HttpResponse.json({ error: `Session not found: ${id}` }, { status: 404 });
+        return sessionNotFoundResponse(id);
       }
 
       return HttpResponse.json({
@@ -492,7 +493,7 @@ export const handlers: HttpHandler[] = [
     const session = sessionById.get(id);
 
     if (!session) {
-      return HttpResponse.json({ error: `Session not found: ${id}` }, { status: 404 });
+      return sessionNotFoundResponse(id);
     }
 
     return HttpResponse.json({
@@ -518,7 +519,7 @@ export const handlers: HttpHandler[] = [
       const id = String(params.session_id);
 
       if (!sessionById.has(id)) {
-        return HttpResponse.json({ error: `Session not found: ${id}` }, { status: 404 });
+        return sessionNotFoundResponse(id);
       }
 
       const url = new URL(request.url);
@@ -543,7 +544,7 @@ export const handlers: HttpHandler[] = [
       const id = String(params.session_id);
 
       if (!sessionById.has(id)) {
-        return HttpResponse.json({ error: `Session not found: ${id}` }, { status: 404 });
+        return sessionNotFoundResponse(id);
       }
 
       return HttpResponse.json(sessionApprovalFixture);
@@ -555,7 +556,7 @@ export const handlers: HttpHandler[] = [
       const id = String(params.session_id);
 
       if (!sessionById.has(id)) {
-        return HttpResponse.json({ error: `Session not found: ${id}` }, { status: 404 });
+        return sessionNotFoundResponse(id);
       }
 
       return HttpResponse.json({ events: sessionEventsFixture });
@@ -565,7 +566,7 @@ export const handlers: HttpHandler[] = [
     const id = String(params.session_id);
 
     if (!sessionById.has(id)) {
-      return HttpResponse.json({ error: `Session not found: ${id}` }, { status: 404 });
+      return sessionNotFoundResponse(id);
     }
 
     return HttpResponse.json({ goal: null });
@@ -578,9 +579,7 @@ export const handlers: HttpHandler[] = [
       const session = sessionById.get(id);
 
       if (!session || session.workspace_id !== workspaceId) {
-        return response.untyped(
-          HttpResponse.json({ error: `Session not found: ${id}` }, { status: 404 })
-        );
+        return response.untyped(sessionNotFoundResponse(id));
       }
 
       let body: unknown;
@@ -638,7 +637,7 @@ export const handlers: HttpHandler[] = [
       const session = sessionById.get(id);
 
       if (!session || session.workspace_id !== workspaceId) {
-        return HttpResponse.json({ error: `Session not found: ${id}` }, { status: 404 });
+        return sessionNotFoundResponse(id);
       }
 
       return HttpResponse.json({ clarifications: [] });
@@ -650,7 +649,7 @@ export const handlers: HttpHandler[] = [
       const id = String(params.session_id);
 
       if (!sessionById.has(id)) {
-        return HttpResponse.json({ error: `Session not found: ${id}` }, { status: 404 });
+        return sessionNotFoundResponse(id);
       }
 
       return HttpResponse.json({ history: sessionHistoryFixture });
@@ -662,7 +661,7 @@ export const handlers: HttpHandler[] = [
       const id = String(params.session_id);
 
       if (!sessionById.has(id)) {
-        return HttpResponse.json({ error: `Session not found: ${id}` }, { status: 404 });
+        return sessionNotFoundResponse(id);
       }
 
       return HttpResponse.json({

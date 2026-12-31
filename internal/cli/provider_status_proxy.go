@@ -34,9 +34,21 @@ func probeRoutedProviderAuthStatus(
 	record providerAuthStatusRecord,
 	options providerAuthStatusOptions,
 ) (providerAuthStatusRecord, error) {
+	if options.local && options.probe {
+		return providerAuthStatusRecord{}, cliErrorf(
+			"cli: --local cannot probe provider %q while it routes through the provider proxy; "+
+				"omit --local to probe through the daemon, or pass --no-probe",
+			providerName,
+		)
+	}
 	if options.probe && options.daemonProbe != nil {
-		if response, err := options.daemonProbe(ctx, providerName); err == nil {
-			return applyDaemonProviderAuthProbe(record, response), nil
+		response, err := options.daemonProbe(ctx, providerName)
+		if err == nil {
+			if daemonProbeMatches(record, response) {
+				return applyDaemonProviderAuthProbe(record, response), nil
+			}
+		} else if ctxErr := ctx.Err(); ctxErr != nil {
+			return providerAuthStatusRecord{}, ctxErr
 		}
 	}
 	record.State = string(authproviders.ProviderAuthStateUnknown)

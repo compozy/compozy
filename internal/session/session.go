@@ -230,6 +230,7 @@ type Session struct {
 	sideDeleteReserved         bool
 	replacedBySessionID        string
 	providerProxyRouteID       string
+	providerRouteKnown         bool
 
 	ID                string
 	ProfileID         string

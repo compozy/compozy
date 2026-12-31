@@ -14,12 +14,14 @@ export const DEFAULT_PROVIDER_FILTERS: ProviderFilterState = {
 
 export function applyProviderFilters(
   providers: SettingsProviderEntry[],
-  state: ProviderFilterState
+  state: ProviderFilterState,
+  /** The state that the card shows, which the provider proxy can replace. */
+  stateOf: (provider: SettingsProviderEntry) => ProviderStateLabel = deriveProviderStateLabel
 ): SettingsProviderEntry[] {
   const query = foldSearchText(state.nameQuery.trim());
   return providers.filter(provider => {
     if (query.length > 0 && !providerMatchesQuery(provider, query)) return false;
-    return !state.statusFilter || deriveProviderStateLabel(provider) === state.statusFilter;
+    return !state.statusFilter || stateOf(provider) === state.statusFilter;
   });
 }
 

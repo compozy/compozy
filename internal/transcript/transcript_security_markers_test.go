@@ -24,6 +24,14 @@ func TestTranscriptRedactsSecretsAcrossDisplaySurfaces(t *testing.T) {
 	cleanup := diagnostics.RegisterDynamicSecret(runtimeSecret)
 	t.Cleanup(cleanup)
 
+	t.Run("Should mask short assignments in transcript text", func(t *testing.T) {
+		t.Parallel()
+		event := RedactAgentEvent(acp.AgentEvent{Text: "token: value password=foo"})
+		if event.Text != "token: [REDACTED] password=[REDACTED]" {
+			t.Fatalf("transcript text = %q", event.Text)
+		}
+	})
+
 	t.Run("Should preserve safe provider JSON and remove claim fields before display", func(t *testing.T) {
 		t.Parallel()
 

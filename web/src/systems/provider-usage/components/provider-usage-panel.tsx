@@ -1,31 +1,32 @@
 import * as m from "@compozy/i18n/messages/web_core";
 import { useLocale } from "@compozy/i18n/react";
-import { Unplug } from "@compozy/ui/icons";
 import { useRef } from "react";
 
-import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
-  Button,
-  cn,
-  Icon,
-  Spinner,
-  StatusDot,
-} from "@compozy/ui";
+import { cn } from "@compozy/ui";
 
+import type { ProviderProxyConnection } from "../hooks/use-provider-proxy";
 import {
   useProviderUsagePanelModel,
   type ProviderUsagePanelModel,
 } from "../hooks/use-provider-usage-panel-model";
 import { useProviderUsageShortcuts } from "../hooks/use-provider-usage-shortcuts";
 import { useUsageClock } from "../hooks/use-usage-clock";
-import { formatClock } from "../lib/format";
+import { isProxySilent } from "../lib/proxy-state";
 import type { ProviderUsageRowAction } from "../lib/status";
-import { countProviderUsageAttention, type ProviderUsageViewModel } from "../lib/view-model";
+import {
+  listsProviderUsage,
+  type ProviderUsageProxyModel,
+  type ProviderUsageViewModel,
+} from "../lib/view-model";
 
 import { ProviderResetWindows } from "./provider-reset-windows";
 import { ProviderUsageEmpty, type ProviderUsageEmptyReason } from "./provider-usage-empty";
+import {
+  ProviderProxyAccountsHidden,
+  ProviderProxySilentNotice,
+  ProviderUsageUnavailableNotice,
+} from "./provider-usage-notices";
+import { ProviderUsagePanelFoot } from "./provider-usage-panel-foot";
 import {
   ProviderUsageControlLine,
   ProviderUsagePanelHead,
@@ -62,10 +63,14 @@ export interface ProviderUsagePanelProps {
   onOpenUsage?: () => void;
   /** Opens the provider usage settings: from the menu, or from the body when there is no list. */
   onOpenSettings?: () => void;
+  /** The provider proxy itself: its page and the check. Used while a provider uses it. */
+  connection?: ProviderProxyConnection;
+  /** Opens the provider proxy settings, which replace the usage settings while a provider uses it. */
+  onOpenProxySettings?: () => void;
+  /** Opens the form for the management key, while it is the one thing that is missing. */
+  onAddManagementKey?: () => void;
   className?: string;
 }
-
-const NO_PENDING: ReadonlySet<string> = new Set();
 
 type PanelState = ProviderUsageEmptyReason | "loading" | "ready";
 
@@ -76,25 +81,12 @@ function panelState({
 }: ProviderUsagePanelProps): PanelState {
   if (!viewModel) return loading && !daemonUnavailable ? "loading" : "failed";
   if (!viewModel.enabled) return "off";
-  return viewModel.rows.length === 0 ? "no-providers" : "ready";
+  return listsProviderUsage(viewModel) ? "ready" : "no-providers";
 }
 
 /** Why there is no list, or null while there is one or it is on its way. */
 function emptyReason(state: PanelState): ProviderUsageEmptyReason | null {
   return state === "loading" || state === "ready" ? null : state;
-}
-
-function UnavailableNotice() {
-  const locale = useLocale();
-  return (
-    <Alert className="mx-4 mt-2 w-auto shrink-0" variant="warning">
-      <Icon as={Unplug} />
-      <AlertTitle>{m.web_core_daemon_unavailable({}, { locale })}</AlertTitle>
-      <AlertDescription>
-        {m.web_core_showing_the_last_usage_this_window_received({}, { locale })}
-      </AlertDescription>
-    </Alert>
-  );
 }
 
 /** The sign-ins or the reset windows; both side by side in a window with the room. */
@@ -140,6 +132,66 @@ function PanelColumns({
   );
 }
 
+/** What the head can reach in this state. */
+function panelReach(
+  props: ProviderUsagePanelProps,
+  { proxy, total, query }: ProviderUsagePanelModel,
+  state: PanelState
+) {
+  // Refresh is absent, not disabled, while the daemon or the proxy cannot answer it.
+  const silent = props.daemonUnavailable || isProxySilent(proxy);
+  return {
+    /** There are rows to search and sort. */
+    hasRows: state === "ready" && total > 0 && proxy?.state !== "hidden",
+    /** The search field is on screen. It stays until it is closed, also when its last row leaves. */
+    searching: state === "ready" && query !== null,
+    onRefresh: silent ? undefined : props.onRefresh,
+    onOpenSettings: proxy ? props.onOpenProxySettings : props.onOpenSettings,
+  };
+}
+
+/** What does not answer. Without the daemon there is no news of the proxy either. */
+function PanelNotice({
+  proxy,
+  connection,
+  daemonUnavailable,
+}: {
+  proxy: ProviderUsagePanelModel["proxy"];
+  connection?: ProviderProxyConnection;
+  daemonUnavailable: boolean;
+}) {
+  if (daemonUnavailable) return <ProviderUsageUnavailableNotice />;
+  return proxy && isProxySilent(proxy) ? (
+    <ProviderProxySilentNotice connection={connection} proxy={proxy} />
+  ) : null;
+}
+
+/** The accounts of the proxy cannot be read: why, then the direct sign-ins in one column. */
+function HiddenAccounts({
+  props,
+  proxy,
+  children,
+}: {
+  props: ProviderUsagePanelProps;
+  proxy: ProviderUsageProxyModel;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:thin]">
+      <div className={cn(props.wide && "mx-auto w-full max-w-176")}>
+        {props.daemonUnavailable ? <ProviderUsageUnavailableNotice /> : null}
+        <ProviderProxyAccountsHidden
+          // The proxy accepts a change only from the local operator.
+          onAddManagementKey={props.remoteClient ? undefined : props.onAddManagementKey}
+          onOpenSettings={props.remoteClient ? undefined : props.onOpenProxySettings}
+          proxy={proxy}
+        />
+        {children}
+      </div>
+    </div>
+  );
+}
+
 function PanelBody({
   props,
   model,
@@ -149,7 +201,8 @@ function PanelBody({
   model: ProviderUsagePanelModel;
   now: number;
 }) {
-  const { daemonUnavailable = false, wide = false } = props;
+  const { connection, daemonUnavailable = false, wide = false } = props;
+  const { proxy } = model;
   const measured = model.total > 0;
   const noMatch = measured && model.shown.length === 0;
   const showWindows = measured && model.view === "windows";
@@ -159,15 +212,22 @@ function PanelBody({
       model={model}
       now={now}
       onAction={daemonUnavailable ? undefined : props.onAction}
-      pendingProviderIds={props.pendingProviderIds ?? NO_PENDING}
+      pendingProviderIds={props.pendingProviderIds}
       remoteClient={props.remoteClient}
       unavailable={daemonUnavailable}
     />
   );
+  if (proxy?.state === "hidden") {
+    return (
+      <HiddenAccounts props={props} proxy={proxy}>
+        {list}
+      </HiddenAccounts>
+    );
+  }
   return (
     <>
       {measured ? <ProviderUsageTabs model={model} /> : null}
-      {daemonUnavailable ? <UnavailableNotice /> : null}
+      <PanelNotice connection={connection} daemonUnavailable={daemonUnavailable} proxy={proxy} />
       {measured ? <ProviderUsageControlLine model={model} wide={wide} /> : null}
       {noMatch ? (
         <PanelColumns list={<ProviderUsageNoMatch model={model} />} wide={wide} />
@@ -187,97 +247,6 @@ function PanelBody({
   );
 }
 
-function readingsLeftText(count: number, locale: ReturnType<typeof useLocale>): string {
-  return count === 1
-    ? m.web_core_usage_readings_left_one({}, { locale })
-    : m.web_core_usage_readings_left_many({ count: count.toLocaleString(locale) }, { locale });
-}
-
-function attentionText(count: number, locale: ReturnType<typeof useLocale>): string {
-  return count === 1
-    ? m.web_core_usage_needs_attention_one({}, { locale })
-    : m.web_core_usage_needs_attention_many({ count: count.toLocaleString(locale) }, { locale });
-}
-
-/** An explicit refresh is in flight: how many readings are still out. */
-function FootReading({ viewModel }: { viewModel: ProviderUsageViewModel }) {
-  const locale = useLocale();
-  const left = viewModel.rows.filter(row => row.target.refreshing).length;
-  return (
-    <>
-      <Spinner aria-hidden="true" className="size-3" />
-      {left > 0 ? readingsLeftText(left, locale) : m.web_core_usage_reading({}, { locale })}
-    </>
-  );
-}
-
-/** When the numbers were read, and how many sign-ins wait for the operator. */
-function FootUpdated({
-  viewModel,
-  daemonUnavailable,
-}: {
-  viewModel: ProviderUsageViewModel;
-  daemonUnavailable: boolean;
-}) {
-  const locale = useLocale();
-  const { readAt } = viewModel;
-  const attention = countProviderUsageAttention(viewModel.rows);
-  if (readAt === null && attention === 0) return null;
-  return (
-    <>
-      <StatusDot
-        className="shrink-0"
-        size="sm"
-        tone={attention > 0 || daemonUnavailable ? "warning" : "success"}
-      />
-      <span className="truncate">
-        {readAt === null ? null : (
-          <span
-            className={cn(attention > 0 && "@max-[26rem]/usage:hidden")}
-            data-slot="provider-usage-updated"
-          >
-            {m.web_core_usage_updated_at({ time: formatClock(readAt, locale) }, { locale })}
-            {attention > 0 ? " · " : null}
-          </span>
-        )}
-        {attention > 0 ? attentionText(attention, locale) : null}
-      </span>
-    </>
-  );
-}
-
-/** Where the numbers stand: still reading, read at a time, or waiting for the operator. */
-function FootStatus({
-  viewModel,
-  refreshing = false,
-  daemonUnavailable = false,
-}: ProviderUsagePanelProps) {
-  const locale = useLocale();
-  if (!viewModel) return m.web_core_usage_reading({}, { locale });
-  if (refreshing && !daemonUnavailable) return <FootReading viewModel={viewModel} />;
-  return <FootUpdated daemonUnavailable={daemonUnavailable} viewModel={viewModel} />;
-}
-
-function PanelFoot({ props, loading }: { props: ProviderUsagePanelProps; loading: boolean }) {
-  const locale = useLocale();
-  return (
-    <footer className="flex min-h-11 shrink-0 items-center gap-1 border-t border-line ps-4 pe-2">
-      <span
-        className="flex min-w-0 flex-1 items-center gap-2 truncate text-meta text-muted-foreground tabular-nums"
-        // The loading area is the one status region until the first read answers.
-        role={loading ? undefined : "status"}
-      >
-        <FootStatus {...props} />
-      </span>
-      {props.onOpenUsage ? (
-        <Button onClick={props.onOpenUsage} size="sm" variant="quiet">
-          {m.web_core_open_usage({}, { locale })}
-        </Button>
-      ) : null}
-    </footer>
-  );
-}
-
 /**
  * Usage: head, provider tabs, control line, sign-ins or reset windows, foot. The menu bar popover
  * and, with `wide`, the Usage window show this one panel.
@@ -292,18 +261,17 @@ export function ProviderUsagePanel(props: ProviderUsagePanelProps) {
   const loading = state === "loading";
   const empty = emptyReason(state);
   const bare = empty !== null;
-  const hasRows = state === "ready" && model.total > 0;
-  // Refresh is absent, not disabled, while the daemon is unreachable.
-  const onRefresh = daemonUnavailable ? undefined : props.onRefresh;
+  const { hasRows, searching, onRefresh, onOpenSettings } = panelReach(props, model, state);
   useProviderUsageShortcuts({
     enabled: props.shortcuts ?? false,
-    onSearch: hasRows
-      ? () => {
-          model.openSearch();
-          // A field that opens now takes the focus itself; one that is open already does not.
-          searchRef.current?.focus();
-        }
-      : undefined,
+    onSearch:
+      hasRows || searching
+        ? () => {
+            model.openSearch();
+            // A field that opens now takes the focus itself; one that is open already does not.
+            searchRef.current?.focus();
+          }
+        : undefined,
     onRefresh: bare || loading || refreshing ? undefined : onRefresh,
   });
 
@@ -319,9 +287,10 @@ export function ProviderUsagePanel(props: ProviderUsagePanelProps) {
         hasRows={hasRows}
         loading={loading}
         model={model}
-        onOpenSettings={props.onOpenSettings}
+        onOpenSettings={onOpenSettings}
         onRefresh={onRefresh}
         refreshing={refreshing}
+        searching={searching}
         searchRef={searchRef}
         title={title}
       />
@@ -339,7 +308,14 @@ export function ProviderUsagePanel(props: ProviderUsagePanelProps) {
           ) : (
             <PanelBody model={model} now={now} props={props} />
           )}
-          <PanelFoot loading={loading} props={props} />
+          <ProviderUsagePanelFoot
+            connection={props.connection}
+            daemonUnavailable={daemonUnavailable}
+            loading={loading}
+            onOpenUsage={props.onOpenUsage}
+            refreshing={refreshing}
+            viewModel={viewModel}
+          />
         </>
       )}
     </section>

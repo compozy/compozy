@@ -21835,6 +21835,7 @@ export interface components {
       sources: components["schemas"]["ModelCatalogSourceStatusPayload"][];
     };
     ProviderProxyConnectRequest: {
+      acknowledge_private_http?: boolean;
       base_url: string;
       client_key?: string;
       keys_from_vault?: boolean;

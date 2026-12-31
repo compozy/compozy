@@ -106,6 +106,11 @@ export interface FleetSession {
   /** The body of an always-on agent on the map. */
   body?: BodyLook;
   startedAt: string;
+  /**
+   * Its work keeps its own place, although its state says rest. It started or finished a moment
+   * ago, or it had work when its computer went away.
+   */
+  recent?: boolean;
 }
 
 export interface FleetComputer {
@@ -177,6 +182,8 @@ export interface Seat {
   familyId: string;
   /** The home of an always-on agent. It has this seat with or without work. */
   home?: boolean;
+  /** This leader stands for its whole team, so its name has the counts of the team. */
+  team?: boolean;
 }
 
 export interface FamilyPlan {
@@ -216,8 +223,8 @@ export interface PlaceMetrics {
   minPlace: { width: number; depth: number };
   /** Height step of an always-on home, from 0 to 1. Absent: 1, like a leader. */
   homeLevel?: number;
-  /** Children drawn before the rest folds into a group. */
-  maxChildren: number;
+  /** What has a seat: each team, everyone in one room, or each root of a list. Absent: the teams. */
+  show?: "teams" | "room" | "list";
   /** World pixels between two places. */
   placeGap: number;
   /** Grid to place-local pixels, at zoom 1. */

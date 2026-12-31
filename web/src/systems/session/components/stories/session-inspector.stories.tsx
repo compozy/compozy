@@ -214,6 +214,18 @@ export const Drawer: Story = {
   globals: { viewport: { value: "tablet" } },
 };
 
+/** A session whose requests go through the provider proxy. No account is named. */
+export const ProviderProxyAccount: Story = {
+  args: {
+    // Below the inline breakpoint the inspector is a drawer.
+    drawerOpen: true,
+    session: {
+      ...deriveSourceSessionFixture,
+      runtime: { ...deriveSourceSessionFixture.runtime, provider_route: "story-route" },
+    },
+  },
+};
+
 export const NearlyFull: Story = {
   args: { context: deriveSessionContext({ ...sessionContextFixture, used: 225_280, ratio: 0.88 }) },
 };

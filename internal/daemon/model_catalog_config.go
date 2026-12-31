@@ -88,11 +88,12 @@ func (d *Daemon) modelCatalogLiveSources(
 ) ([]modelcatalog.Source, error) {
 	var proxyRoute acp.ProviderRouteSource
 	if state != nil {
-		proxyRoute = daemonProviderRouteSource(state.providerProxy)
+		proxyRoute = daemonProviderRouteSource(state.providerProxy, state.agyBridge)
 	}
+	profileSlots := newModelCatalogCredentialSlots(d.homePaths, state)
 	return modelcatalog.NewLiveProviderSources(&modelcatalog.LiveProviderSourcesConfig{
 		Providers: providers, HomePaths: d.homePaths, BaseEnv: os.Environ(),
 		SecretResolver: d.modelCatalogSecretResolver(state), DefaultTimeout: timeout,
-		CredentialSlots: newModelCatalogCredentialSlots(state), ProviderRouteSource: proxyRoute,
+		CredentialSlots: profileSlots, ProfileProviders: profileSlots, ProviderRouteSource: proxyRoute,
 	})
 }

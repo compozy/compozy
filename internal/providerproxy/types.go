@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/config"
@@ -43,6 +45,12 @@ const (
 const (
 	apiTypeAnthropic = "anthropic"
 	apiTypeOpenAI    = "openai"
+	apiTypeAgyBridge = "genai"
+)
+
+const (
+	// WarningAgyNoModels reports that the proxy has no usable Antigravity models, so agy stays direct.
+	WarningAgyNoModels = "agy_no_models"
 )
 
 type AccountState string
@@ -141,7 +149,9 @@ func ComputePool(accounts []Account, family, model string, now time.Time) Pool {
 
 type Route struct {
 	ID, ACPProviderID, APIType, BaseURL string
+	Bridge                              bool `json:"bridge,omitempty"`
 	headers                             map[string]string
+	models                              []string
 }
 
 func (r Route) Format(w fmt.State, _ rune)   { _, _ = fmt.Fprint(w, r.ID) }
@@ -149,6 +159,19 @@ func (r Route) LogValue() slog.Value         { return slog.StringValue(r.ID) }
 func (r Route) MarshalJSON() ([]byte, error) { type public Route; return json.Marshal(public(r)) }
 func (r Route) Headers() map[string]string   { return maps.Clone(r.headers) }
 func (r Route) Identity() string             { return r.ID }
+
+// Models returns a copy of the provider models captured with this route under the same lock.
+func (r Route) Models() []string { return slices.Clone(r.models) }
+
+// ClientKey returns the proxy client key carried by this route without exposing it in logs or JSON.
+func (r Route) ClientKey() string {
+	if auth := strings.TrimSpace(r.headers["Authorization"]); auth != "" {
+		if token, ok := strings.CutPrefix(auth, "Bearer "); ok {
+			return strings.TrimSpace(token)
+		}
+	}
+	return strings.TrimSpace(r.headers["X-Api-Key"])
+}
 
 type Status struct {
 	Enabled          bool             `json:"enabled"`
@@ -190,19 +213,21 @@ const (
 )
 
 const (
-	ReasonAddressNotAllowed   = "address_not_allowed"
-	ReasonOperatorOnly        = "operator_only"
-	ReasonProviderUnsupported = "provider_unsupported"
+	ReasonAddressNotAllowed                  = "address_not_allowed"
+	ReasonPrivateHTTPAcknowledgementRequired = "private_http_acknowledgement_required"
+	ReasonOperatorOnly                       = "operator_only"
+	ReasonProviderUnsupported                = "provider_unsupported"
 )
 
 const (
-	ProblemCodeAddressNotAllowed    = "provider_proxy_address_not_allowed"
-	ProblemCodeClientKeyRefused     = "provider_proxy_client_key_refused"
-	ProblemCodeManagementKeyRefused = "provider_proxy_management_key_refused"
-	ProblemCodeUpdateRequired       = "provider_proxy_update_required"
-	ProblemCodeOperatorOnly         = "provider_proxy_operator_only"
-	ProblemCodeProviderUnsupported  = "provider_proxy_provider_unsupported"
-	ProblemCodeUnreachable          = "provider_proxy_unreachable"
+	ProblemCodeAddressNotAllowed                  = "provider_proxy_address_not_allowed"
+	ProblemCodePrivateHTTPAcknowledgementRequired = "provider_proxy_private_http_acknowledgement_required"
+	ProblemCodeClientKeyRefused                   = "provider_proxy_client_key_refused"
+	ProblemCodeManagementKeyRefused               = "provider_proxy_management_key_refused"
+	ProblemCodeUpdateRequired                     = "provider_proxy_update_required"
+	ProblemCodeOperatorOnly                       = "provider_proxy_operator_only"
+	ProblemCodeProviderUnsupported                = "provider_proxy_provider_unsupported"
+	ProblemCodeUnreachable                        = "provider_proxy_unreachable"
 )
 
 type Problem struct {
@@ -221,6 +246,10 @@ func ProblemForState(state, address string) *Problem {
 		p.Code = ProblemCodeAddressNotAllowed
 		p.Message = "Use https, or http to an address on this computer or your private network."
 		p.Action = "Correct the address."
+	case ReasonPrivateHTTPAcknowledgementRequired:
+		p.Code = ProblemCodePrivateHTTPAcknowledgementRequired
+		p.Message = "Confirm that this private network HTTP address sends credentials without encryption before connecting."
+		p.Action = "Confirm private HTTP and try again."
 	case StateClientKeyRefused:
 		p.Code = ProblemCodeClientKeyRefused
 		p.Message = "The provider proxy refused the client key."
@@ -265,6 +294,8 @@ func stateForProblem(p *Problem) string {
 		return StateUpdateRequired
 	case ProblemCodeAddressNotAllowed:
 		return ReasonAddressNotAllowed
+	case ProblemCodePrivateHTTPAcknowledgementRequired:
+		return ReasonPrivateHTTPAcknowledgementRequired
 	case ProblemCodeOperatorOnly:
 		return ReasonOperatorOnly
 	case ProblemCodeProviderUnsupported:

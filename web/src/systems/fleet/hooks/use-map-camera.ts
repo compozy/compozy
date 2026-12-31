@@ -66,5 +66,5 @@ export function useMapCamera({
     show();
   }, [camera, scene, size.width, size.height, phone, selectedId, worldKey]);
 
-  useEffect(() => () => camera.stop(), [camera]);
+  useEffect(() => () => camera.land(), [camera]);
 }

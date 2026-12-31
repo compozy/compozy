@@ -1,6 +1,7 @@
 import { HttpResponse, type HttpHandler } from "msw";
 
 import { compozyApiMock } from "@/storybook/openapi-msw";
+import { sessionNotFoundResponse } from "./session-not-found";
 
 import type { SessionFolderPayload, SessionFoldersResponse, SessionPayload } from "../types";
 
@@ -127,7 +128,7 @@ export function sessionFolderHandlers(sessions: Map<string, SessionPayload>): Ht
       async ({ params, request }) => {
         const body = (await request.json()) as { folder_id?: string };
         const session = sessions.get(String(params.session_id));
-        if (!session) return HttpResponse.json({ error: "Session not found" }, { status: 404 });
+        if (!session) return sessionNotFoundResponse(String(params.session_id));
         setFolder(session, body.folder_id ?? null);
         return respond(String(params.workspace_id));
       }

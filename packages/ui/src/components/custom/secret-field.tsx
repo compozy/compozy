@@ -48,6 +48,8 @@ export interface SecretFieldProps {
   present?: boolean;
   /** Summary of what is stored, e.g. the reference it was written under. */
   presenceLabel?: React.ReactNode;
+  /** Dots before the summary. Turn them off when the summary alone says that a value is stored. */
+  masked?: boolean;
   editing?: boolean;
   onEditingChange?: (editing: boolean) => void;
   replaceLabel?: string;
@@ -177,6 +179,7 @@ function SecretFieldHead({
 
 interface SecretFieldPresenceProps {
   presenceLabel?: React.ReactNode;
+  masked: boolean;
   rotated: boolean;
   saving: boolean;
   replaceLabel: string;
@@ -187,6 +190,7 @@ interface SecretFieldPresenceProps {
 /** Stored-and-hidden summary with the explicit rotation entry point. */
 function SecretFieldPresence({
   presenceLabel,
+  masked,
   rotated,
   saving,
   replaceLabel,
@@ -200,12 +204,14 @@ function SecretFieldPresence({
       data-slot="secret-field-presence"
       data-testid={scopedTestId(testIdPrefix, "presence")}
     >
-      <span
-        aria-hidden="true"
-        className="font-mono text-mono-id tracking-normal text-muted-foreground"
-      >
-        ••••••••
-      </span>
+      {masked ? (
+        <span
+          aria-hidden="true"
+          className="font-mono text-mono-id tracking-normal text-muted-foreground"
+        >
+          ••••••••
+        </span>
+      ) : null}
       <span className="sr-only">{m.ui_controls_value_stored_and_hidden({}, { locale })}</span>
       {presenceLabel ? (
         <span className="min-w-0 text-form-hint wrap-anywhere text-muted-foreground">
@@ -322,6 +328,7 @@ function SecretField({
   placeholder,
   present = false,
   presenceLabel,
+  masked = true,
   editing = false,
   onEditingChange,
   replaceLabel: providedReplaceLabel,
@@ -354,6 +361,7 @@ function SecretField({
 
   const body = showPresenceSummary ? (
     <SecretFieldPresence
+      masked={masked}
       onReplace={() => onEditingChange?.(true)}
       presenceLabel={presenceLabel}
       replaceLabel={replaceLabel}

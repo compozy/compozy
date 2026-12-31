@@ -10071,6 +10071,7 @@ export type ProviderModelStatusResponse = {
 };
 
 export type ProviderProxyConnectRequest = {
+  acknowledge_private_http?: boolean;
   base_url: string;
   keys_from_vault?: boolean;
   providers?: {
@@ -18918,6 +18919,7 @@ export type InstallExtensionRequestWritable = {
 };
 
 export type ProviderProxyConnectRequestWritable = {
+  acknowledge_private_http?: boolean;
   base_url: string;
   client_key?: string;
   keys_from_vault?: boolean;

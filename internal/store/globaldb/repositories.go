@@ -141,6 +141,8 @@ type SessionMonitorRepo struct{ *repoBase }
 type VaultRepo struct {
 	*repoBase
 	keyProvider vault.KeyProvider
+	versionMu   sync.Mutex
+	refVersions map[string]uint64
 }
 type ExtensionEnvRepo struct{ *repoBase }
 type ExtensionInputRepo struct{ *repoBase }

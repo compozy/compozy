@@ -11,7 +11,11 @@ import {
   fetchSessionRecap,
   fetchSessions,
 } from "../adapters/session-api";
-import { isSessionUnavailable, isTerminalInputReadError } from "../adapters/session-api-errors";
+import {
+  isPossibleSessionStartupError,
+  isSessionUnavailable,
+  isTerminalInputReadError,
+} from "../adapters/session-api-errors";
 import { fetchHeldActions, type HeldActionScope } from "../adapters/held-actions-api";
 import { fetchSessionAttentionSummary } from "../adapters/session-attention-api";
 import { fetchSessionCommands } from "../adapters/session-command-api";
@@ -85,9 +89,13 @@ export {
 
 function sessionDetailRefetchInterval(
   sessionId: string,
-  session: SessionPayload | undefined,
+  { data: session, error }: { data: SessionPayload | undefined; error: unknown },
   computerId?: ComputerId
 ): number | false {
+  if (isSessionUnavailable(error)) return false;
+  if (isRemoteComputerId(computerId) && isPossibleSessionStartupError(error)) {
+    return SESSION_LIVE_REFETCH_INTERVAL_MS;
+  }
   const state = session?.state;
   const interval =
     state === "starting"
@@ -141,10 +149,7 @@ export function sessionDetailOptions(workspace: string, id: string, computerId?:
       mirrorSessionDetailToScoped(client, session, computerId, { signal, startedAt });
       return session;
     },
-    refetchInterval: query =>
-      isSessionUnavailable(query.state.error)
-        ? false
-        : sessionDetailRefetchInterval(id, query.state.data, computerId),
+    refetchInterval: query => sessionDetailRefetchInterval(id, query.state, computerId),
     retry: (count, error) => !isSessionUnavailable(error) && count < 1,
     staleTime: SESSION_DETAIL_STALE_TIME_MS,
     ...SESSION_WARM_CACHE_POLICY,
@@ -432,10 +437,8 @@ export function sessionScopedDetailOptions(
       mirrorSessionScopedToDetail(client, session, scopedComputerId, { signal, startedAt });
       return session;
     },
-    refetchInterval: query => {
-      if (!liveTail || isSessionUnavailable(query.state.error)) return false;
-      return sessionDetailRefetchInterval(id, query.state.data, scopedComputerId);
-    },
+    refetchInterval: query =>
+      liveTail && sessionDetailRefetchInterval(id, query.state, scopedComputerId),
     staleTime: SESSION_DETAIL_STALE_TIME_MS,
     ...SESSION_WARM_CACHE_POLICY,
     retry: false,

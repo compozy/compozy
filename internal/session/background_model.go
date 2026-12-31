@@ -125,7 +125,7 @@ func (m *Manager) backgroundStartOpts(
 	if err != nil {
 		return acp.StartOpts{}, err
 	}
-	opts, err = m.applySessionProviderProxyRoute(ctx, agent.Provider, opts)
+	opts, err = m.applySessionProviderProxyRoute(ctx, agent, opts)
 	if err != nil {
 		return acp.StartOpts{}, err
 	}

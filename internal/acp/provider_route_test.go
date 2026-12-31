@@ -11,8 +11,11 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	acpsdk "github.com/coder/acp-go-sdk"
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/testutil"
 )
@@ -83,9 +86,15 @@ func TestProviderProxyRouteHandshakeAndPrivacy(t *testing.T) {
 			if err != nil {
 				t.Fatalf("json.Marshal(route) error = %v", err)
 			}
-			combined := fmt.Sprintf("%s %v %+v %s", logs.String(), route, route, encoded)
-			if strings.Contains(combined, secretHeader) {
-				t.Fatalf("secret header leaked into output/logs")
+			for surface, output := range map[string]string{
+				"driver_logs": logs.String(),
+				"format_v":    fmt.Sprintf("%v", route),
+				"format_plus": fmt.Sprintf("%+v", route),
+				"json":        string(encoded),
+			} {
+				if strings.Contains(output, secretHeader) {
+					t.Fatalf("secret header leaked into %s", surface)
+				}
 			}
 		},
 	)
@@ -126,11 +135,12 @@ func TestProviderProxyRouteHandshakeAndPrivacy(t *testing.T) {
 			t.Fatalf("suggested_command = %q", structured.Item.SuggestedCommand)
 		}
 		raw, readErr := os.ReadFile(traceFile)
-		if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
+		if readErr != nil {
 			t.Fatalf("ReadFile(traceFile) error = %v", readErr)
 		}
-		if strings.Contains(string(raw), "session/new") {
-			t.Fatalf("session/new ran despite unsupported providers capability: %q", string(raw))
+		lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+		if !slices.Equal(lines, []string{"initialize"}) {
+			t.Fatalf("trace lines = %#v, want [initialize]", lines)
 		}
 	})
 
@@ -159,11 +169,11 @@ func TestProviderProxyRouteHandshakeAndPrivacy(t *testing.T) {
 			if err == nil {
 				t.Fatal("Start() succeeded, want provider_proxy_agent_unsupported error")
 			}
+			if strings.Contains(err.Error(), secretToken) {
+				t.Fatal("refused providers/set error leaked Authorization header")
+			}
 			if !errors.Is(err, ErrProviderProxyAgentUnsupported) {
 				t.Fatalf("Start() error = %v, want ErrProviderProxyAgentUnsupported", err)
-			}
-			if strings.Contains(err.Error(), secretToken) {
-				t.Fatalf("refused providers/set error leaked secret header: %v", err)
 			}
 		},
 	)
@@ -246,6 +256,173 @@ func TestProviderProxyCodexModelFilteringAndAuthSkip(t *testing.T) {
 		})
 		if !errors.Is(err, wantErr) {
 			t.Fatalf("ProbeAuthentication(proxy err) = %v, want %v", err, wantErr)
+		}
+	})
+}
+
+type stubLaunchProviderRoute struct {
+	id      string
+	prepare func(ctx context.Context, command string, args []string, env []string) (LaunchRoutePreparation, error)
+}
+
+func (s *stubLaunchProviderRoute) Identity() string { return s.id }
+
+func (s *stubLaunchProviderRoute) SetRequest() acpsdk.UnstableSetProviderRequest {
+	return acpsdk.UnstableSetProviderRequest{}
+}
+
+func (s *stubLaunchProviderRoute) PrepareLaunch(
+	ctx context.Context,
+	command string,
+	args []string,
+	env []string,
+) (LaunchRoutePreparation, error) {
+	return s.prepare(ctx, command, args, env)
+}
+
+type failingLauncher struct {
+	err error
+}
+
+func (l failingLauncher) Launch(_ context.Context, _ LaunchSpec) (Handle, error) {
+	return nil, l.err
+}
+
+func TestLaunchProviderRouteLifecycle(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should skip providers/set apply prepared launch and release token on exit", func(t *testing.T) {
+		t.Parallel()
+		const bridgeToken = "bridge-ephemeral-token-acp-test"
+		var released atomic.Bool
+		var prepared atomic.Bool
+		driver := New()
+		traceFile := filepath.Join(t.TempDir(), "order.txt")
+		route := &stubLaunchProviderRoute{
+			id: "route-id-agy",
+			prepare: func(_ context.Context, _ string, args []string, env []string) (LaunchRoutePreparation, error) {
+				prepared.Store(true)
+				return LaunchRoutePreparation{
+					Args:    args,
+					Env:     append(slices.Clone(env), "AGY_LLM_GATEWAY_API_KEY="+bridgeToken),
+					Secrets: []string{bridgeToken},
+					Release: func() { released.Store(true) },
+				}, nil
+			},
+		}
+
+		// Helper scenario provider_proxy_unsupported does not advertise providers capability;
+		// LaunchProviderRoute must succeed without sending providers/set.
+		proc := startHelperProcess(t, driver, "provider_proxy_unsupported", traceFile, StartOpts{
+			ProviderRoute: route,
+		})
+		if !prepared.Load() {
+			t.Fatal("PrepareLaunch was not called")
+		}
+		if proc.ProviderRouteIdentity() != "route-id-agy" {
+			t.Fatalf("ProviderRouteIdentity() = %q, want route-id-agy", proc.ProviderRouteIdentity())
+		}
+		if released.Load() {
+			t.Fatal("Release called while process is still running")
+		}
+		if scrubbed := proc.redactProviderRouteSecrets(
+			"stderr leaked " + bridgeToken,
+		); strings.Contains(
+			scrubbed,
+			bridgeToken,
+		) {
+			t.Fatal("bridge token was not scrubbed from stderr")
+		}
+
+		stopProcess(t, driver, proc)
+		if !released.Load() {
+			t.Fatal("Release was not called when process exited")
+		}
+		raw, err := os.ReadFile(traceFile)
+		if err != nil {
+			t.Fatalf("ReadFile(traceFile) error = %v", err)
+		}
+		if strings.Contains(string(raw), "providers/set") {
+			t.Fatalf("LaunchProviderRoute unexpectedly sent providers/set: %q", string(raw))
+		}
+	})
+
+	t.Run("Should release token and scrub secrets when launcher fails", func(t *testing.T) {
+		t.Parallel()
+		const bridgeToken = "bridge-ephemeral-token-fail-launch"
+		var released atomic.Bool
+		driver := New()
+		route := &stubLaunchProviderRoute{
+			id: "route-id-agy",
+			prepare: func(_ context.Context, _ string, args []string, env []string) (LaunchRoutePreparation, error) {
+				return LaunchRoutePreparation{
+					Args:    args,
+					Env:     env,
+					Secrets: []string{bridgeToken},
+					Release: func() { released.Store(true) },
+				}, nil
+			},
+		}
+		_, err := driver.Start(testutil.Context(t), StartOpts{
+			AgentName:     "agy",
+			ProviderName:  "agy",
+			Command:       "agy acp",
+			Cwd:           t.TempDir(),
+			Permissions:   compozyconfig.PermissionModeApproveAll,
+			Launcher:      failingLauncher{err: errors.New("boom with " + bridgeToken)},
+			ProviderRoute: route,
+		})
+		if err == nil {
+			t.Fatal("Start() succeeded, want error")
+		}
+		if !released.Load() {
+			t.Fatal("Release was not called after launch failure")
+		}
+		if strings.Contains(err.Error(), bridgeToken) {
+			t.Fatal("launch error leaked bridge token")
+		}
+	})
+
+	t.Run("Should still enforce native agy approve-all policy before preparing bridge launch", func(t *testing.T) {
+		t.Parallel()
+		var prepared atomic.Bool
+		driver := New()
+		route := &stubLaunchProviderRoute{
+			id: "route-id-agy",
+			prepare: func(_ context.Context, _ string, args []string, env []string) (LaunchRoutePreparation, error) {
+				prepared.Store(true)
+				return LaunchRoutePreparation{Args: args, Env: env}, nil
+			},
+		}
+		_, err := driver.Start(testutil.Context(t), StartOpts{
+			AgentName:     "agy",
+			ProviderName:  "agy",
+			Command:       "agy acp",
+			Cwd:           t.TempDir(),
+			Permissions:   compozyconfig.PermissionModeApproveReads,
+			Launcher:      failingLauncher{err: errors.New("launcher must not run")},
+			ProviderRoute: route,
+		})
+		if !errors.Is(err, ErrNativeAgyToolPolicyUnsupported) {
+			t.Fatalf("Start() error = %v, want ErrNativeAgyToolPolicyUnsupported", err)
+		}
+		if prepared.Load() {
+			t.Fatal("PrepareLaunch ran despite native agy permission refusal")
+		}
+	})
+
+	t.Run("Should skip user ~/.gemini probe cleanup for routed agy inspection", func(t *testing.T) {
+		t.Parallel()
+		route := &stubLaunchProviderRoute{id: "route-id-agy"}
+		probe := newAgyProbeFiles(StartOpts{
+			Inspection:    true,
+			Command:       "agy acp",
+			Launcher:      &localLauncher{},
+			Env:           []string{"HOME=" + t.TempDir()},
+			ProviderRoute: route,
+		})
+		if probe != nil {
+			t.Fatalf("newAgyProbeFiles(routed) = %+v, want nil", probe)
 		}
 	})
 }
