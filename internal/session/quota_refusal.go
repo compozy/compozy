@@ -348,6 +348,9 @@ func (m *Manager) cancelDiscardedQuotaWaitRow(
 	if !plan.rowCreated || turnID == "" {
 		return
 	}
+	if m.preservesQuotaWaitsForFinalization(session) {
+		return
+	}
 	if info := session.Info(); info != nil &&
 		isDaemonShutdownStop(info.StopReason, info.StopActor, info.StopDetail) {
 		return

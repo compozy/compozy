@@ -104,8 +104,7 @@ func (m *Manager) requestGuardedSessionStop(
 	if err := m.waitForConversationBarrier(ctx, id, true); err != nil {
 		return nil, err
 	}
-	stopReason, _ := classifyStopReason(cause, nil, detail)
-	if guard == nil && !isDaemonShutdownStop(stopReason, stopActorForRequest(ctx, cause), detail) {
+	if guard == nil && !m.preservesQuotaWaitsForStop(ctx, cause, detail) {
 		if err := m.cancelQuotaWaitsForLifecycle(ctx, id, "session_stopped"); err != nil {
 			return nil, err
 		}

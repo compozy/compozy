@@ -545,7 +545,7 @@ func (q *Queries) ListPendingQuotaWaitInputsForSession(ctx context.Context, sess
 	return items, nil
 }
 
-const listShutdownStoppedQuotaWaitSessionIDs = `-- name: ListShutdownStoppedQuotaWaitSessionIDs :many
+const listStoppedQuotaWaitSessionIDs = `-- name: ListStoppedQuotaWaitSessionIDs :many
 SELECT DISTINCT s.id FROM sessions AS s
 JOIN session_input_queue AS q ON q.session_id = s.id
 WHERE s.state = 'stopped'
@@ -556,8 +556,8 @@ WHERE s.state = 'stopped'
 ORDER BY s.id ASC
 `
 
-func (q *Queries) ListShutdownStoppedQuotaWaitSessionIDs(ctx context.Context) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, listShutdownStoppedQuotaWaitSessionIDs)
+func (q *Queries) ListStoppedQuotaWaitSessionIDs(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listStoppedQuotaWaitSessionIDs)
 	if err != nil {
 		return nil, err
 	}

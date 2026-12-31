@@ -263,7 +263,8 @@ func (s *subagentService) stopParentDelegate(ctx context.Context, row *store.Ses
 					child.Info.Lineage.AutoStopOnParent &&
 					child.Info.Lineage.ParentSessionID == row.ParentSessionID)
 			if ownedByParent {
-				if runtime, ok := s.runtime.(managerSubagentRuntime); ok {
+				if runtime, ok := s.runtime.(managerSubagentRuntime); ok &&
+					!runtime.m.preservesQuotaWaitsForStop(ctx, CauseUserRequested, "") {
 					if err := runtime.m.CancelStoppedSessionQuotaWaits(ctx, id); err != nil {
 						return err
 					}

@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -152,6 +153,15 @@ func (s *Session) finishPromptSetup() {
 
 func (s *Session) prepareStop(now time.Time, cause StopCause, detail string) (bool, <-chan struct{}, error) {
 	return s.prepareStopWithIdleGuard(now, cause, detail, false, stopActorForRequest(context.Background(), cause))
+}
+
+func (s *Session) activeStopActor() string {
+	if s == nil {
+		return stopActorDaemon
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return cmp.Or(s.pendingStopActor, stopActorDaemon)
 }
 
 func (s *Session) prepareStopWithIdleGuard(

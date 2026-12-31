@@ -5498,9 +5498,9 @@ func TestGlobalDBSessionInputQueueQuotaWait(t *testing.T) {
 			}
 			registerWithStop("sess-still-active", "active", "", "", "", false)
 
-			ids, err := db.ListShutdownStoppedQuotaWaitSessionIDs(ctx)
+			ids, err := db.ListStoppedQuotaWaitSessionIDs(ctx)
 			if err != nil {
-				t.Fatalf("ListShutdownStoppedQuotaWaitSessionIDs() error = %v", err)
+				t.Fatalf("ListStoppedQuotaWaitSessionIDs() error = %v", err)
 			}
 			want := []string{"sess-crash-other-reason", "sess-daemon-stop-ok", "sess-shutdown-ok"}
 			if !slices.Equal(ids, want) {

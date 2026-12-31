@@ -252,15 +252,15 @@ func (g *SessionRepo) ListPendingQuotaWaitInputs(ctx context.Context) ([]store.S
 	return sessionInputQueuesFromGenerated(rows)
 }
 
-// ListShutdownStoppedQuotaWaitSessionIDs returns unarchived sessions stopped by shutdown that still
-// have queued quota wait rows.
-func (g *SessionRepo) ListShutdownStoppedQuotaWaitSessionIDs(ctx context.Context) ([]string, error) {
-	if err := g.checkReady(ctx, "list shutdown stopped quota wait sessions"); err != nil {
+// ListStoppedQuotaWaitSessionIDs returns unarchived stopped sessions that still have queued quota
+// wait rows.
+func (g *SessionRepo) ListStoppedQuotaWaitSessionIDs(ctx context.Context) ([]string, error) {
+	if err := g.checkReady(ctx, "list stopped quota wait sessions"); err != nil {
 		return nil, err
 	}
-	ids, err := g.readQueries.ListShutdownStoppedQuotaWaitSessionIDs(ctx)
+	ids, err := g.readQueries.ListStoppedQuotaWaitSessionIDs(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("store: list shutdown stopped quota wait sessions: %w", err)
+		return nil, fmt.Errorf("store: list stopped quota wait sessions: %w", err)
 	}
 	return ids, nil
 }

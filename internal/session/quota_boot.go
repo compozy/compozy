@@ -224,19 +224,19 @@ func (m *Manager) hasQuotaWaitForSourceTurn(ctx context.Context, sessionID, turn
 	return m.inputQueue.HasQuotaWaitForSourceTurn(ctx, sessionID, turnID)
 }
 
-// recoverQuotaWaitSessionsForBoot registers shutdown-stopped sessions with pending quota wait rows
-// at the release gate without starting provider processes until permits arrive.
+// recoverQuotaWaitSessionsForBoot registers stopped sessions with pending quota wait rows at the
+// release gate without starting provider processes until permits arrive.
 func (m *Manager) recoverQuotaWaitSessionsForBoot(ctx context.Context) {
 	if m == nil || m.inputQueue == nil {
 		return
 	}
-	shutdownIDs, err := m.inputQueue.ListShutdownStoppedQuotaWaitSessionIDs(ctx)
+	stoppedIDs, err := m.inputQueue.ListStoppedQuotaWaitSessionIDs(ctx)
 	if err != nil {
-		m.logger.WarnContext(ctx, "session: list shutdown quota wait sessions failed", "error", err)
+		m.logger.WarnContext(ctx, "session: list stopped quota wait sessions failed", "error", err)
 		return
 	}
 	providersToNotify := make(map[string]struct{})
-	for _, sessionID := range shutdownIDs {
+	for _, sessionID := range stoppedIDs {
 		if ctx.Err() != nil {
 			return
 		}
@@ -304,9 +304,9 @@ func (m *Manager) recoverShutdownQuotaWaitSession(ctx context.Context, sessionID
 	return key.provider
 }
 
-// reopenShutdownQuotaWaitSession reopens a shutdown-stopped session when the release gate grants a permit.
+// reopenStoppedQuotaWaitSession reopens a stopped session when the release gate grants a permit.
 // Quota wait reopens do not consume the restart attempt limit.
-func (m *Manager) reopenShutdownQuotaWaitSession(ctx context.Context, sessionID string) bool {
+func (m *Manager) reopenStoppedQuotaWaitSession(ctx context.Context, sessionID string) bool {
 	if m == nil || strings.TrimSpace(sessionID) == "" {
 		return false
 	}

@@ -417,27 +417,43 @@ func (m *Manager) emitQuotaReplayNotSentMarker(
 	if err != nil {
 		return
 	}
-	if meta, err := m.readMetaWithContext(ctx, sessionID); err == nil {
-		payload, marshalErr := json.Marshal(ev)
-		if marshalErr != nil {
-			return
-		}
-		evID, idErr := store.NewID("ev")
+	meta, err := m.readMetaWithContext(ctx, sessionID)
+	if err != nil {
+		m.logger.WarnContext(ctx, "session: read meta for quota replay not sent marker failed",
+			"session_id", sessionID, "turn_id", turnID, "error", err)
+		return
+	}
+	evID := ""
+	if entryID := strings.TrimSpace(entry.ID); entryID != "" {
+		evID = "quota-not-sent:" + entryID
+	} else {
+		var idErr error
+		evID, idErr = store.NewID("ev")
 		if idErr != nil {
 			return
 		}
-		if _, _, appendErr := m.appendDurableSessionEvent(ctx, sessionID, store.SessionEvent{
-			ID:        evID,
-			SessionID: sessionID,
-			TurnID:    turnID,
-			Type:      ev.Type,
-			AgentName: meta.AgentName,
-			Content:   string(payload),
-			Timestamp: ev.Timestamp,
-		}); appendErr != nil {
-			m.logger.WarnContext(ctx, "session: persist quota replay not sent marker failed",
-				"session_id", sessionID, "turn_id", turnID, "error", appendErr)
-		}
+	}
+	ev = transcript.RedactAgentEvent(ev.WithEventID(evID))
+	payload, marshalErr := json.Marshal(ev)
+	if marshalErr != nil {
+		return
+	}
+	persisted, inserted, appendErr := m.appendDurableSessionEvent(ctx, sessionID, store.SessionEvent{
+		ID:        evID,
+		SessionID: sessionID,
+		TurnID:    turnID,
+		Type:      ev.Type,
+		AgentName: meta.AgentName,
+		Content:   string(payload),
+		Timestamp: ev.Timestamp,
+	})
+	if appendErr != nil {
+		m.logger.WarnContext(ctx, "session: persist quota replay not sent marker failed",
+			"session_id", sessionID, "turn_id", turnID, "error", appendErr)
+		return
+	}
+	if inserted {
+		m.publishSessionEventByID(ctx, sessionID, persisted)
 	}
 }
 

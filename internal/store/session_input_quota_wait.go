@@ -114,7 +114,7 @@ type SessionInputQuotaWaitStore interface {
 	) (entry SessionInputQueueEntry, created bool, err error)
 	ListPendingQuotaWaitInputsForSession(ctx context.Context, sessionID string) ([]SessionInputQueueEntry, error)
 	ListPendingQuotaWaitInputs(ctx context.Context) ([]SessionInputQueueEntry, error)
-	ListShutdownStoppedQuotaWaitSessionIDs(ctx context.Context) ([]string, error)
+	ListStoppedQuotaWaitSessionIDs(ctx context.Context) ([]string, error)
 	CancelPendingQuotaWaitInputs(
 		ctx context.Context,
 		sessionID string,
