@@ -9916,6 +9916,7 @@ func countQuotaNotSentMarkers(
 	return count
 }
 
+// quotaOnSteerResolvedSpy adds a hook to a real service, because each turn also calls the other methods.
 type quotaOnSteerResolvedSpy struct {
 	ReplyWatchService
 	onSteerResolved func(sessionID, messageID string)
@@ -10303,7 +10304,12 @@ func TestQuotaWaitReopenAndPermitAdmissionFencing(t *testing.T) {
 
 			// Hook right between checkClaimedQuotaGate and admitQueuedInputQuotaGate inside dispatchQueuedInput:
 			// flip the pool to Unknown and revoke the unused permit via ProviderPoolChanged.
+			replyWatches, err := NewReplyWatchService(db, h.manager)
+			if err != nil {
+				t.Fatalf("NewReplyWatchService() error = %v", err)
+			}
 			h.manager.SetReplyWatchService(&quotaOnSteerResolvedSpy{
+				ReplyWatchService: replyWatches,
 				onSteerResolved: func(sessionID, _ string) {
 					if sessionID != sess.ID {
 						return
@@ -10387,7 +10393,12 @@ func TestQuotaWaitReopenAndPermitAdmissionFencing(t *testing.T) {
 			h.manager.quotaGate.mu.Unlock()
 
 			// Expire the unused permit once between claim check and admission while the pool stays open.
+			replyWatches, err := NewReplyWatchService(db, h.manager)
+			if err != nil {
+				t.Fatalf("NewReplyWatchService() error = %v", err)
+			}
 			h.manager.SetReplyWatchService(&quotaOnSteerResolvedSpy{
+				ReplyWatchService: replyWatches,
 				onSteerResolved: func(sessionID, _ string) {
 					if sessionID != sess.ID {
 						return
@@ -10763,8 +10774,12 @@ func TestQuotaWaitWorkerTTLAccounting(t *testing.T) {
 					clock := newTestQuotaClock(start)
 					pools := newMutableTestProviderPools()
 					router := newBoundTestProxyRouter("claude", "r1")
-					h, _ := newQuotaTestHarness(t, clock, pools, router)
-					timeoutSpy := &quotaTurnTimeoutSpySubagentService{SubagentService: h.manager.subagents}
+					h, db := newQuotaTestHarness(t, clock, pools, router)
+					subagents, err := NewSubagentService(db, h.manager)
+					if err != nil {
+						t.Fatalf("NewSubagentService() error = %v", err)
+					}
+					timeoutSpy := &quotaTurnTimeoutSpySubagentService{SubagentService: subagents}
 					h.manager.subagents = timeoutSpy
 
 					ttl := start.Add(10 * time.Minute)
