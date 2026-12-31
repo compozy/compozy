@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -99,9 +100,21 @@ func TestModelCatalogCredentialSlotsResolveProviderConfig(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		workOverlay := strings.Join([]string{
+			"[providers.claude]",
+			`auth_mode = "bound_secret"`,
+			"",
+			"[[providers.claude.credential_slots]]",
+			`name = "api_key"`,
+			`target_env = "TEST_CLAUDE_API_KEY"`,
+			`secret_ref = "env:TEST_CLAUDE_API_KEY"`,
+			"required = true",
+			"",
+		}, "\n")
 		for name, content := range map[string]string{
-			"work":   "[providers.claude]\nauth_mode = \"bound_secret\"\n",
-			"broken": "[providers.claude]\nauth_mode = \"bogus_mode\"\n",
+			"work":     workOverlay,
+			"broken":   "[providers.claude]\nauth_mode = \"bogus_mode\"\n",
+			"no-slots": "[providers.claude]\nauth_mode = \"bound_secret\"\n",
 		} {
 			dir := filepath.Join(homePaths.ProfilesDir, name)
 			if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -115,8 +128,9 @@ func TestModelCatalogCredentialSlotsResolveProviderConfig(t *testing.T) {
 			homePaths: homePaths,
 			profiles: stubCatalogProfileNames{
 				names: map[string]string{
-					"profile-work":   "work",
-					"profile-broken": "broken",
+					"profile-work":     "work",
+					"profile-broken":   "broken",
+					"profile-no-slots": "no-slots",
 				},
 			},
 		}
@@ -127,11 +141,22 @@ func TestModelCatalogCredentialSlotsResolveProviderConfig(t *testing.T) {
 		if overlaid.EffectiveAuthMode() != compozyconfig.ProviderAuthModeBoundSecret {
 			t.Fatalf("work auth mode = %q, want bound_secret", overlaid.EffectiveAuthMode())
 		}
-		if base.EffectiveAuthMode() == compozyconfig.ProviderAuthModeBoundSecret {
+		if len(overlaid.CredentialSlots) != 1 {
+			t.Fatalf("work credential_slots len = %d, want 1", len(overlaid.CredentialSlots))
+		}
+		slot := overlaid.CredentialSlots[0]
+		if slot.Name != "api_key" || slot.TargetEnv != "TEST_CLAUDE_API_KEY" ||
+			slot.SecretRef != "env:TEST_CLAUDE_API_KEY" || !slot.Required {
+			t.Fatalf("work credential slot = %+v, want required api_key/TEST_CLAUDE_API_KEY", slot)
+		}
+		if base.EffectiveAuthMode() == compozyconfig.ProviderAuthModeBoundSecret || len(base.CredentialSlots) != 0 {
 			t.Fatal("ResolveProviderConfig mutated base config")
 		}
 		if _, err := slots.ResolveProviderConfig(t.Context(), "claude", "profile-broken", base); err == nil {
 			t.Fatal("ResolveProviderConfig(broken) succeeded, want validation error")
+		}
+		if _, err := slots.ResolveProviderConfig(t.Context(), "claude", "profile-no-slots", base); err == nil {
+			t.Fatal("ResolveProviderConfig(no-slots) succeeded, want credential_slots validation error")
 		}
 	})
 }
