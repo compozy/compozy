@@ -7269,8 +7269,48 @@ func TestQuotaWaitReopenAndPermitAdmissionFencing(t *testing.T) {
 			if err := h.manager.WaitForPromptDrains(ctx); err != nil {
 				t.Fatalf("WaitForPromptDrains() error = %v", err)
 			}
-			if steerResolvedCalls.Load() < 2 {
-				t.Fatalf("steerResolvedCalls = %d, want >= 2 (refused first attempt + re-dispatched second)",
+			if steerResolvedCalls.Load() != 1 {
+				t.Fatalf("steerResolvedCalls before spacing = %d, want 1 (no immediate retry loop)",
+					steerResolvedCalls.Load())
+			}
+			if promptCalls.Load() != 0 {
+				t.Fatalf("promptCalls before spacing = %d, want 0", promptCalls.Load())
+			}
+			rowsBefore, err := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID)
+			if err != nil || len(rowsBefore) != 1 || rowsBefore[0].Status != store.SessionInputQueueStatusQueued {
+				t.Fatalf("pending waits after refused admission = (%+v, %v), want 1 queued row", rowsBefore, err)
+			}
+			h.manager.quotaGate.mu.Lock()
+			_, hasPermitBefore := h.manager.quotaGate.permits[sess.ID]
+			poolBefore := h.manager.quotaGate.pools[key]
+			var expiredUntil time.Time
+			var hasTimerBefore bool
+			if poolBefore != nil {
+				if ge := poolBefore.entries[sess.ID]; ge != nil {
+					expiredUntil = ge.expiredNotBefore
+				}
+				hasTimerBefore = poolBefore.releaseTimer != nil
+			}
+			h.manager.quotaGate.mu.Unlock()
+			if hasPermitBefore || !expiredUntil.After(now) || !hasTimerBefore {
+				t.Fatalf(
+					"gate state after expired admission refusal = (permit=%t expiredNotBefore=%v timer=%t), "+
+						"want (false, > %v, true)",
+					hasPermitBefore, expiredUntil, hasTimerBefore, now,
+				)
+			}
+
+			// Advance past the unused-permit release spacing and evaluate the pool once: message runs once.
+			clock.Advance(h.manager.quotaGate.spacing() + time.Millisecond)
+			h.manager.evaluateQuotaPools("claude", false)
+			waitForCondition(t, "message runs once after spacing", func() bool {
+				return !sess.IsPrompting() && promptCalls.Load() == 1
+			})
+			if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+				t.Fatalf("WaitForPromptDrains() after spacing error = %v", err)
+			}
+			if steerResolvedCalls.Load() != 2 {
+				t.Fatalf("steerResolvedCalls after spacing = %d, want 2 (refused first + single re-dispatch)",
 					steerResolvedCalls.Load())
 			}
 			if promptCalls.Load() != 1 {
@@ -7358,6 +7398,47 @@ func TestQuotaWaitReopenAndPermitAdmissionFencing(t *testing.T) {
 			}
 			if err := restarted.WaitForPromptDrains(ctx); err != nil {
 				t.Fatalf("WaitForPromptDrains() error = %v", err)
+			}
+			if promptCalls.Load() != 0 {
+				t.Fatalf("promptCalls before spacing = %d, want 0", promptCalls.Load())
+			}
+			if _, live := restarted.Get(sess.ID); live {
+				t.Fatal("stopped session reopened before unused-permit release spacing elapsed")
+			}
+			rowsBefore, err := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID)
+			if err != nil || len(rowsBefore) != 1 || rowsBefore[0].Status != store.SessionInputQueueStatusQueued {
+				t.Fatalf("pending waits after deferred reopen = (%+v, %v), want 1 queued row", rowsBefore, err)
+			}
+			restarted.quotaGate.mu.Lock()
+			_, hasPermitBefore := restarted.quotaGate.permits[sess.ID]
+			poolBefore := restarted.quotaGate.pools[key]
+			var expiredUntil time.Time
+			var hasTimerBefore bool
+			if poolBefore != nil {
+				if ge := poolBefore.entries[sess.ID]; ge != nil {
+					expiredUntil = ge.expiredNotBefore
+				}
+				hasTimerBefore = poolBefore.releaseTimer != nil
+			}
+			failuresBefore := restarted.quotaGate.reopenFailures[sess.ID]
+			restarted.quotaGate.mu.Unlock()
+			if hasPermitBefore || !expiredUntil.After(now) || !hasTimerBefore || failuresBefore != 0 {
+				t.Fatalf(
+					"gate state after deferred reopen = (permit=%t expiredNotBefore=%v timer=%t failures=%d), "+
+						"want (false, > %v, true, 0)",
+					hasPermitBefore, expiredUntil, hasTimerBefore, failuresBefore, now,
+				)
+			}
+
+			// Advance past the unused-permit release spacing and evaluate the pool once: session reopens and runs once.
+			clock.Advance(restarted.quotaGate.spacing() + time.Millisecond)
+			restarted.evaluateQuotaPools("claude", false)
+			waitForCondition(t, "stopped session reopens and runs message once after spacing", func() bool {
+				live, ok := restarted.Get(sess.ID)
+				return ok && !live.IsPrompting() && promptCalls.Load() == 1
+			})
+			if err := restarted.WaitForPromptDrains(ctx); err != nil {
+				t.Fatalf("WaitForPromptDrains() after spacing error = %v", err)
 			}
 			if promptCalls.Load() != 1 {
 				t.Fatalf("promptCalls = %d, want 1 after open-pool re-evaluation", promptCalls.Load())
