@@ -120,7 +120,7 @@ import {
   makeComputerFixture,
 } from "@/systems/computers/mocks/remote-computers-fixtures";
 import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
-import { SessionListAlwaysOnOlderComputers } from "../session-list/session-list-always-on-shelf";
+import { SessionListAlwaysOnOlderComputers } from "../session-list/session-list-always-on-older-computers";
 import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
 import { shareCatalogData } from "../../lib/session-catalog-sharing";
 import { formatLaterReturn } from "../../lib/session-later";
@@ -10088,6 +10088,7 @@ describe("Always-on shelf (#2471)", () => {
     expect(alwaysOnShelfOmittedSources("pinned", [current, old])).toEqual([]);
     render(
       <SessionListAlwaysOnOlderComputers
+        shelf="always_on"
         computers={[{ id: "cmp_old", name: "oldbox" }]}
         testIdPrefix="session-sidebar"
       />

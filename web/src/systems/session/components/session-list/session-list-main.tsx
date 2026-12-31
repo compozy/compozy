@@ -100,6 +100,14 @@ function SessionListFilteredOut({
   );
 }
 
+/** The one computer in view is one the Always-on shelf never reads (US-002 EC-2). */
+function scopedSourceOmitted(
+  multi: MultiComputerListState,
+  scoped: ComputerSessionsSource | null
+): boolean {
+  return scoped !== null && multi.alwaysOnOmitted.some(item => item.id === scoped.key);
+}
+
 export function SessionListMain({
   filterMatchesNothing,
   multi,
@@ -126,10 +134,7 @@ export function SessionListMain({
   }
   if (!computers.isRemoteOrMulti || !multi) return <SessionListSingleBody {...body} />;
   const { scopedRemoteSource } = computers;
-  if (
-    scopedRemoteSource &&
-    multi.alwaysOnOmitted.some(item => item.id === scopedRemoteSource.key)
-  ) {
+  if (scopedSourceOmitted(multi, scopedRemoteSource)) {
     // The one computer in view cannot serve the Always-on shelf: its note stands alone.
     return (
       <div

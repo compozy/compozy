@@ -42,7 +42,7 @@ import { SessionListFooter, SessionListMain } from "./session-list-main";
 import { filterMatchesNothing, listComputerCounts } from "./session-list-computer-counts";
 import { SessionListMissingMains } from "./session-list-missing-mains";
 import { SessionListSearchNotes, SessionListSearchTail } from "./session-list-messages";
-import { SessionListAlwaysOnOlderComputers } from "./session-list-always-on-shelf";
+import { SessionListAlwaysOnOlderComputers } from "./session-list-always-on-older-computers";
 import { SessionListPriorityTabs } from "./session-list-needs-you";
 import { SessionListSearchAll, SessionListSearchField } from "./session-list-search";
 import { SessionListShownRowsProvider } from "./session-list-shown-rows-provider";
@@ -300,12 +300,13 @@ function SessionListCore({
         testIdPrefix={testIdPrefix}
         view={view}
       />
-    ) : view.shelf === "always_on" ? (
+    ) : (
       <SessionListAlwaysOnOlderComputers
-        computers={multi?.alwaysOnOmitted ?? []}
+        computers={multi?.alwaysOnOmitted}
+        shelf={view.shelf}
         testIdPrefix={testIdPrefix}
       />
-    ) : null;
+    );
   const toolbarNewSession = () => openToolbarSession(onNewSession, toolbarComputer);
 
   const toolbarNewFolder = resolveToolbarNewFolder(
