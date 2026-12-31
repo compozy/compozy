@@ -10289,6 +10289,8 @@ func TestQuotaWaitReopenAndPermitAdmissionFencing(t *testing.T) {
 			)
 			startEntered := make(chan struct{})
 			releaseStart := make(chan struct{})
+			unblockStart := sync.OnceFunc(func() { close(releaseStart) })
+			t.Cleanup(unblockStart)
 			var enteredOnce sync.Once
 			h.driver.startHook = func(opts acp.StartOpts, sequence int) (*fakeProcess, error) {
 				enteredOnce.Do(func() { close(startEntered) })
@@ -10307,8 +10309,9 @@ func TestQuotaWaitReopenAndPermitAdmissionFencing(t *testing.T) {
 
 			// Wait deterministically until resume passed verifyQuotaWaitReopenAdmitted and entered driver.Start.
 			<-startEntered
-			if _, live := restarted.Get(sess.ID); live {
-				t.Fatal("session must not be live yet while blocked inside driver.Start")
+			starting, tracked := restarted.Get(sess.ID)
+			if !tracked || starting.Info().State != StateStarting {
+				t.Fatalf("session inside driver.Start: tracked = %t, want tracked in state %q", tracked, StateStarting)
 			}
 			if !restarted.HasActiveResumeOrLive(sess.ID) {
 				t.Fatal("HasActiveResumeOrLive() = false during in-flight quota reopen, want true")
@@ -10338,7 +10341,7 @@ func TestQuotaWaitReopenAndPermitAdmissionFencing(t *testing.T) {
 				stopDone <- stopResult{outcome: outcome, err: err}
 			}()
 
-			close(releaseStart)
+			unblockStart()
 			<-reopenDone
 			res := <-stopDone
 			if res.err != nil || !res.outcome.Verified ||
