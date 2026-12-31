@@ -163,9 +163,8 @@ Busy-target policy regression (#760)
     messages to session <id> within <window>. Retry after <d>, and send fewer, milestone-level
     messages." Other sends and sessions are unaffected; `-1` disables the budget.
 15. In managed session A, run `compozy session prompt <id> "hi"` without `--computer`.
-    Expect operator input and a warning on stderr about the next release and `--from-session auto`.
-    Repeat with `--from-session none`. Expect operator input without the warning.
-    With `--from-session auto`, verify that the receiver sees A.
+    Verify that the receiver sees A, and that stderr has no warning about the sender. Repeat with `--from-session auto`.
+    Repeat with `--from-session none`. Expect operator input.
     Verify that `--in-reply-to` links the answer to its original in the drawer.
     Check that `--supersede` replaces the older queued prompt.
     Both flags require a sender. HTTP and the native tool return `invalid_request` without an agent session.

@@ -519,27 +519,16 @@ func TestSessionPromptOriginLanguage(t *testing.T) {
 		}
 	})
 
-	t.Run("Should localize the operator warning only for human output", func(t *testing.T) {
+	t.Run("Should localize a reply refusal without a sender session", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
 		deps := newWorkspaceTestDeps(t, &stubClient{})
-		deps.getenv = func(key string) string {
-			if key == agentidentity.EnvSessionID {
-				return "active"
-			}
-			return ""
-		}
 		args := []string{"session", "prompt", "target", "message", "--in-reply-to", "msg-1"}
-		_, hint, err := executeRootCommand(t, deps, args...)
-		if !errors.Is(err, errPromptReplyRequiresSession) || !strings.Contains(hint, "próxima versão") ||
-			!strings.Contains(hint, "--from-session auto") {
-			t.Fatalf("reply hint = %q, %v", hint, err)
+		_, _, err := executeRootCommand(t, deps, args...)
+		if !errors.Is(err, errPromptReplyRequiresSession) {
+			t.Fatalf("reply error = %v, want %v", err, errPromptReplyRequiresSession)
 		}
 		if text, ok := renderHumanExecutionError(err); !ok || !strings.Contains(text, "--in-reply-to exige") {
 			t.Fatalf("localized reply error = %q", text)
-		}
-		_, hint, err = executeRootCommand(t, deps, append(args, "-o", "json")...)
-		if !errors.Is(err, errPromptReplyRequiresSession) || hint != fromSessionWarning+"\n" {
-			t.Fatalf("JSON reply hint = %q, %v", hint, err)
 		}
 	})
 

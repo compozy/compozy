@@ -629,8 +629,7 @@ The receiving agent sees a sender header. On the same computer, the header gives
 
 Operator input takes priority over session messages. Operators can cancel a queued message or select **Steer** to promote it. They cannot edit it (`input_agent_authored`). A session cannot message itself. The default limit is eight forwarding hops (`message_hop_limit`). Replies keep the hop count, and each sender and target pair has a rate limit (`message_rate_limited`).
 
-A managed CLI prompt to another computer uses the session identity.
-For one release, local CLI prompts without `--from-session` still use operator identity with a warning.
+A managed CLI prompt uses the session identity. On the same computer, `--from-session none` selects the operator.
 Remote origin can include computer ID, computer name and profile ID. The destination assigns the stored message ID.
 A **message receipt** records delivery time, kind, sender and recipient on the receiving computer. It omits message text.
 

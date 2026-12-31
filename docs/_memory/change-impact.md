@@ -148,8 +148,8 @@
   The saved-state decoder handles earlier policies without `workspace_paths_mode`.
 - **Compatibility (SD-013).** Without `agent_reach/1`, supported reads remain available. The source refuses writes with `computer_update_required`.
   An old source without caller identity can appear as the operator. Session link and unlink remain local.
-  A managed `session prompt --computer` uses its own session. A local prompt without `--from-session` warns and retains operator identity.
-  Remove this local default in v0.8.22. Use `--from-session auto` now. See `internal/retired/shims.go`.
+  A managed `session prompt --computer` uses its own session. A local prompt without `--from-session` kept operator identity with a warning
+  through v0.8.22. From v0.8.23, it uses the calling session. Use `--from-session none` to send as the operator.
 - **Web and mobile.** Web adds the upgrade notice, destination questions, computer models, sender and creator details, and Map beside List and Kanban.
   Offices, City and Islands share one style preference across windows. The editor selects heads and always-on bodies.
   Mobile shows character heads and destination questions. The map and body chooser belong to Web.

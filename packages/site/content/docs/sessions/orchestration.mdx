@@ -79,9 +79,8 @@ without daemon-validated agent identity headers remain unattributed operator inp
 
 In a managed session, `compozy session prompt` with `--computer` sends as that session.
 The CLI refuses `--from-session none` for a remote target. See [Remote Computers](/docs/computers).
-For local messages, use `--from-session auto` to send as the current session or `--from-session <id>` to name one.
-For this release only, omission on a local call sends as the operator with a warning.
-In v0.8.22, the managed session becomes the default sender.
+For local messages, the managed session is also the default sender.
+Use `--from-session <id>` to name another session or `--from-session none` to send as the operator.
 A local operator can name a session. The daemon checks its identity, reach, hop count and rate limit.
 Local `--steer` keeps operator input. Both `--in-reply-to` and `--supersede` require a sending session.
 

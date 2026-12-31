@@ -70,8 +70,7 @@ The default page has 100 items. Set `limit` from 1 to 500. A hidden sender has n
 The default interval is one hour. Use an RFC 3339 `since` within seven days. Continue with `next_cursor` as `cursor`.
 
 Use the native tool for messages. In a managed shell, `compozy session prompt` with `--computer` sends as the session.
-It refuses `--from-session none`. For local CLI messages, select `--from-session auto`.
-Omission on a local call sends as the operator with a warning until v0.8.22.
+It refuses `--from-session none`. Local CLI messages also send as the session by default.
 
 ## Run a command and wait
 

@@ -238,8 +238,8 @@ with `compozy session prompt-cancel <session-id>`.
 
 Prefer `compozy__session_prompt`. In a managed shell, `compozy session prompt --computer <target>` sends as the calling session.
 The CLI refuses `--from-session none` or a different sender ID on that path.
-For local prompts, use `--from-session auto`. Until v0.8.22, omission sends as the operator and prints a warning.
-A person can select a local sender with `--from-session <id>`.
+Local prompts also send as the calling session by default. Use `--from-session none` to send as the operator.
+Outside a managed shell, the operator is the default sender. A person can select a local sender with `--from-session <id>`.
 The options `--in-reply-to` and `--supersede` require a sender session.
 Read `references/agent-reach.md` for remote delivery and replies.
 

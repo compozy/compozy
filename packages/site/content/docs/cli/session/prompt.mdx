@@ -57,7 +57,7 @@ compozy session prompt <id> [message] [flags]
       --acp-toggle stringArray    ACP boolean override as id=true|false (repeatable)
       --attachment stringArray    Attach a file (repeatable). With --computer, a managed session uses paths on the selected computer
       --expected-turn string      Optional strict active turn fence
-      --from-session string       Send as a session ID, auto for this session, or none for the operator. With --computer, a managed session always sends as itself
+      --from-session string       Send as a session ID, auto for this session, or none for the operator. The default is auto inside a managed session and none elsewhere. With --computer, a managed session always sends as itself
   -h, --help                      help for prompt
       --idempotency-key string    Stable command idempotency key for an explicit retry
       --in-reply-to string        Message id this prompt answers; requires a calling agent session

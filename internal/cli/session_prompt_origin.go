@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"fmt"
 	"strings"
 
 	"github.com/compozy/compozy/internal/agentidentity"
@@ -16,10 +15,6 @@ const (
 	// fromSessionNone acts as the operator.
 	fromSessionNone = "none"
 )
-
-// Remove in v0.8.22. Managed local prompts then default to the calling session.
-const fromSessionWarning = "warning: this message is sent as the operator. " +
-	"From the next release, a managed session sends as itself. Use --from-session auto now."
 
 type sessionPromptAsClient interface {
 	SendSessionPromptAs(
@@ -59,6 +54,7 @@ func bindSessionPromptOriginFlags(cmd *cobra.Command, flags *sessionPromptComman
 		fromSessionFlagName,
 		"",
 		"Send as a session ID, auto for this session, or none for the operator. "+
+			"The default is auto inside a managed session and none elsewhere. "+
 			"With --computer, a managed session always sends as itself",
 	)
 	cmd.Flags().StringVar(
@@ -75,23 +71,19 @@ func bindSessionPromptOriginFlags(cmd *cobra.Command, flags *sessionPromptComman
 	)
 }
 
+// originCredentials uses the calling session by default. Outside a managed session, the operator sends.
 func (flags *sessionPromptCommandFlags) originCredentials(
 	cmd *cobra.Command,
 	deps commandDeps,
 	client any,
 ) (agentidentity.Credentials, error) {
-	fromSession := strings.TrimSpace(flags.fromSession)
-	if fromSession == "" {
-		if hasOriginCredentials(agentCredentialsFromEnv(deps)) {
-			if _, err := fmt.Fprintln(cmd.ErrOrStderr(), commandLabel(cmd, fromSessionWarning)); err != nil {
-				return agentidentity.Credentials{}, err
-			}
+	credentials := agentCredentialsFromEnv(deps)
+	if fromSession := strings.TrimSpace(flags.fromSession); fromSession != "" {
+		var err error
+		credentials, err = fromSessionCredentials(cmd, deps, client, fromSession)
+		if err != nil {
+			return agentidentity.Credentials{}, err
 		}
-		return agentidentity.Credentials{}, flags.requireNoReply()
-	}
-	credentials, err := fromSessionCredentials(cmd, deps, client, fromSession)
-	if err != nil {
-		return agentidentity.Credentials{}, err
 	}
 	if !hasOriginCredentials(credentials) {
 		return agentidentity.Credentials{}, flags.requireNoReply()

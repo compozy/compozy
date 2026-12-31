@@ -2378,7 +2378,6 @@
     "cli: --from-session must not be blank": "cli: --from-session não pode ficar em branco",
     "cli: --in-reply-to must not be blank": "cli: --in-reply-to não pode ficar em branco",
     "cli: --from-session, --in-reply-to, and --supersede apply only to submitted prompts": "cli: --from-session, --in-reply-to e --supersede só se aplicam a prompts enviados",
-    "warning: this message is sent as the operator. From the next release, a managed session sends as itself. Use --from-session auto now.": "aviso: esta mensagem é enviada em nome do operador. A partir da próxima versão, a sessão gerenciada envia em nome próprio. Use --from-session auto agora.",
     "cli: with --computer, omit --from-session or use --from-session auto": "cli: com --computer, omita --from-session ou use --from-session auto",
     "cli: encode the session prompt": "cli: falha ao codificar o prompt da sessão",
     "cli: decode the session prompt result": "cli: falha ao decodificar o resultado do prompt da sessão",

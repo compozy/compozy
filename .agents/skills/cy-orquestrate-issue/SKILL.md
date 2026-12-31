@@ -74,7 +74,7 @@ Perform these dependent operations in order:
 4. Load [assets/executor-prompt.md](assets/executor-prompt.md), fill every field (including
    `<ORCHESTRATOR_SESSION_ID>`, your own session ID, so the executor can report back), and send the
    full briefing with the native `compozy__session_prompt` tool, never `compozy session prompt`
-   (the CLI carries no sender identity unless you pass `--from-session auto` or `--from-session <id>`). Set runtime explicitly on this first prompt:
+   (the CLI cannot request an automatic reply when the turn completes). Set runtime explicitly on this first prompt:
    `{"provider":"claude","model":"claude-opus-5-5","reasoning_effort":"medium"}` unless overridden.
    Use unique stable `message_id` and `idempotency_key`; use `wait:false` for background dispatch.
 5. `compozy__session_status`: confirm the prompt is accepted, runtime ready with the requested

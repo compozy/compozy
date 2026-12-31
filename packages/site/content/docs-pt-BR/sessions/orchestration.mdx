@@ -49,9 +49,8 @@ O CompozyOS registra uma `origin` imutável a partir da sessão do agente remete
 
 Em uma sessão gerenciada, `compozy session prompt` com `--computer` envia a mensagem em nome da própria sessão.
 A CLI recusa `--from-session none` para destinos remotos. Consulte [Computadores remotos](/docs/computers).
-Para mensagens locais, use `--from-session auto` para a sessão atual ou `--from-session <id>` para indicar uma sessão.
-Só nesta versão, omitir a flag em chamadas locais envia como operador e gera um aviso.
-Na v0.8.22, a sessão gerenciada será o remetente padrão.
+Em mensagens locais, a sessão gerenciada também é o remetente padrão.
+Use `--from-session <id>` para indicar outra sessão ou `--from-session none` para enviar como operador.
 Um operador local pode indicar uma sessão. O daemon verifica identidade, alcance, número de saltos e limite de frequência.
 O uso local de `--steer` mantém a entrada do operador. As opções `--in-reply-to` e `--supersede` exigem uma sessão remetente.
 
