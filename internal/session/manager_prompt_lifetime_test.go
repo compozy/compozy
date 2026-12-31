@@ -801,26 +801,27 @@ func TestPromptRuntimeRecovery(t *testing.T) {
 	})
 }
 
+func authLostEvent(proc *fakeProcess, turnID string) acp.AgentEvent {
+	at := time.Now().UTC()
+	return acp.AgentEvent{
+		Type: acp.EventTypeError, SessionID: proc.handle.SessionID, TurnID: turnID, Timestamp: at,
+		Error:   `{"code":-32000,"message":"Authentication required"}`,
+		Failure: &store.SessionFailure{Kind: store.FailurePrompt, Summary: "Authentication required"},
+		ProviderError: &acp.ProviderErrorDiagnostic{
+			Code:            acp.ProviderErrorAuthRequired,
+			Provider:        "claude",
+			NextAction:      acp.ProviderFailureActionLogin,
+			Guidance:        "run provider auth login for this provider",
+			OccurrenceCount: 1,
+			FirstSeenAt:     at,
+			LastSeenAt:      at,
+		},
+	}
+}
+
 func TestPromptProviderAuthRecovery(t *testing.T) {
 	t.Parallel()
 
-	authLostEvent := func(proc *fakeProcess, turnID string) acp.AgentEvent {
-		at := time.Now().UTC()
-		return acp.AgentEvent{
-			Type: acp.EventTypeError, SessionID: proc.handle.SessionID, TurnID: turnID, Timestamp: at,
-			Error:   `{"code":-32000,"message":"Authentication required"}`,
-			Failure: &store.SessionFailure{Kind: store.FailurePrompt, Summary: "Authentication required"},
-			ProviderError: &acp.ProviderErrorDiagnostic{
-				Code:            acp.ProviderErrorAuthRequired,
-				Provider:        "claude",
-				NextAction:      acp.ProviderFailureActionLogin,
-				Guidance:        "run provider auth login for this provider",
-				OccurrenceCount: 1,
-				FirstSeenAt:     at,
-				LastSeenAt:      at,
-			},
-		}
-	}
 	doneEvent := func(proc *fakeProcess, turnID string) acp.AgentEvent {
 		return acp.AgentEvent{
 			Type: acp.EventTypeDone, SessionID: proc.handle.SessionID, TurnID: turnID, Timestamp: time.Now().UTC(),

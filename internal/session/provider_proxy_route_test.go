@@ -239,7 +239,7 @@ func TestSessionProviderProxyRouteTransitionsAndHolds(t *testing.T) {
 			go func() {
 				<-releaseTurn
 				stream <- acp.AgentEvent{
-					Type:      acp.EventTypeAssistantChunk,
+					Type:      acp.EventTypeAgentMessage,
 					SessionID: proc.handle.SessionID,
 					TurnID:    req.TurnID,
 					Text:      "completed on active route",
@@ -266,7 +266,19 @@ func TestSessionProviderProxyRouteTransitionsAndHolds(t *testing.T) {
 		wantErr := errors.New("provider proxy unreachable")
 		router.SetError(wantErr)
 		close(releaseTurn)
-		drainProxyPromptEvents(events)
+		received := collectEvents(t, events)
+		var gotMessage, gotDone bool
+		for _, event := range received {
+			if event.Type == acp.EventTypeAgentMessage && event.Text == "completed on active route" {
+				gotMessage = true
+			}
+			if event.Type == acp.EventTypeDone {
+				gotDone = true
+			}
+		}
+		if !gotMessage || !gotDone {
+			t.Fatalf("active turn events = %#v, want agent message and done", received)
+		}
 
 		if len(h.driver.startCalls) != 1 {
 			t.Fatalf("startCalls after active turn finished = %d, want 1", len(h.driver.startCalls))
@@ -363,14 +375,20 @@ func TestSessionProviderProxyRouteTransitionsAndHolds(t *testing.T) {
 		sess.process = nil
 		sess.providerRouteKnown = false
 		sess.providerProxyRouteID = ""
-		sess.RuntimeStatus = RuntimeStatusStarting
+		sess.RuntimeStatus = RuntimeStatusBinding
 		acpID := sess.ACPSessionID
 		sess.mu.Unlock()
 		if acpID == "" {
 			t.Fatal("expected carried ACPSessionID on stopped session")
 		}
 		if got := sess.Info().ProviderRoute; got != "" {
-			t.Fatalf("ProviderRoute before binding = %q, want empty", got)
+			t.Fatalf("ProviderRoute while binding = %q, want empty", got)
+		}
+		sess.mu.Lock()
+		sess.RuntimeStatus = RuntimeStatusUnbound
+		sess.mu.Unlock()
+		if got := sess.Info().ProviderRoute; got != "" {
+			t.Fatalf("ProviderRoute while unbound = %q, want empty", got)
 		}
 	})
 
@@ -473,6 +491,25 @@ func TestSessionProviderProxyRouteTransitionsAndHolds(t *testing.T) {
 		if !h.manager.awaitProviderReset(sess) {
 			t.Fatal("awaitProviderReset() = false while direct route is held, want true")
 		}
+		isWaitingOnDirect := func() bool {
+			h.manager.providerLimits.mu.Lock()
+			defer h.manager.providerLimits.mu.Unlock()
+			limit := h.manager.providerLimits.routes[directRoute]
+			if limit == nil {
+				return false
+			}
+			_, waiting := limit.waiting[sess.ID]
+			return waiting
+		}
+		if !isWaitingOnDirect() {
+			t.Fatal("expected session to be registered as waiting on held direct route")
+		}
+
+		// Unrelated provider changes must not release waiters on this provider's route.
+		h.manager.OnProviderProxyChange("codex")
+		if !isWaitingOnDirect() {
+			t.Fatal("unrelated provider proxy change released waiter on direct route")
+		}
 
 		router.SetRoute(sess.Info().Provider, acp.NewProviderRoute(
 			"proxy-route-wake",
@@ -481,10 +518,16 @@ func TestSessionProviderProxyRouteTransitionsAndHolds(t *testing.T) {
 			"http://127.0.0.1:8317",
 			nil,
 		))
-		h.manager.OnProviderProxyChange()
+		h.manager.OnProviderProxyChange(sess.Info().Provider)
+		if isWaitingOnDirect() {
+			t.Fatal("OnProviderProxyChange(provider) did not release waiter from stale direct route")
+		}
 
 		if h.manager.awaitProviderReset(sess) {
 			t.Fatal("awaitProviderReset() = true after switching to unheld proxy route, want false")
+		}
+		if err := h.manager.WaitForPromptDrains(testutil.Context(t)); err != nil {
+			t.Fatalf("WaitForPromptDrains() error = %v", err)
 		}
 	})
 
@@ -525,9 +568,15 @@ func TestSessionProviderProxyRouteTransitionsAndHolds(t *testing.T) {
 				t.Fatal(err)
 			}
 			collectEvents(t, stream)
+			if err := h.manager.WaitForPromptDrains(testutil.Context(t)); err != nil {
+				t.Fatalf("WaitForPromptDrains() error = %v", err)
+			}
 
 			before := target.runtimeBindingSnapshot()
 			info := target.Info()
+			if info.Failure == nil || info.Failure.Kind != store.FailureProviderAuth {
+				t.Fatalf("target.Info().Failure = %#v, want %q", info.Failure, store.FailureProviderAuth)
+			}
 			cfg := providerConfigFromResolvedAgent(target.providerRoutingSnapshot())
 
 			// Direct fingerprint, wrong proxy route, wrong profile, and wrong provider must all skip recovery.
@@ -560,8 +609,18 @@ func TestSessionProviderProxyRouteTransitionsAndHolds(t *testing.T) {
 			); err != nil {
 				t.Fatal(err)
 			}
-			if target.processHandle() == before.process || target.Info().RuntimeGeneration <= before.generation {
+			after := target.Info()
+			if target.processHandle() == before.process || after.RuntimeGeneration <= before.generation {
 				t.Fatal("matching routed auth proof did not recover routed session")
+			}
+			if after.Failure != nil {
+				t.Fatalf("recovered session Failure = %#v, want nil", after.Failure)
+			}
+			if got := target.processHandle().ProviderRouteIdentity(); got != activeRouteID {
+				t.Fatalf("recovered process ProviderRouteIdentity = %q, want %q", got, activeRouteID)
+			}
+			if after.ProviderRoute != ProviderRouteProxy {
+				t.Fatalf("recovered ProviderRoute = %q, want %q", after.ProviderRoute, ProviderRouteProxy)
 			}
 		},
 	)
