@@ -332,9 +332,7 @@ func (c *ProxyCollector) fetchOne(
 	entry.lastAttempt = now
 	entry.hasRead = true
 	if res.usageErr == nil {
-		if res.snapshot.Account != nil && res.snapshot.Account.Plan != "" {
-			entry.plan = res.snapshot.Account.Plan
-		}
+		applyProxyPlan(entry, res.snapshot.Account)
 		entry.windows = cloneWindows(res.snapshot.Windows)
 		entry.balances = cloneBalances(res.snapshot.Balances)
 		entry.spendCaps = cloneSpendCaps(res.snapshot.SpendCaps)
@@ -396,7 +394,7 @@ func (c *ProxyCollector) readAccountUsage(
 		}
 		return proxyReadResult{snapshot: snap}
 	case codexProviderID:
-		snap, err := decodeCodexHTTP(resp.Body)
+		snap, err := decodeCodexHTTPForProxy(resp.Body)
 		if err != nil {
 			return proxyReadResult{usageErr: AsUsageError(err, t.ProviderName)}
 		}

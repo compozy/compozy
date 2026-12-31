@@ -8,6 +8,9 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode"
+
+	"github.com/compozy/compozy/internal/config"
 )
 
 // ProxySource supplies provider-proxy state and account usage reads without coupling
@@ -140,7 +143,7 @@ func ProxyQuotaAvailable(
 	case claudeProviderID:
 		snapshot, err = decodeClaudeUsage(body)
 	case codexProviderID:
-		snapshot, blocked, blockedModels, err = decodeCodexHTTPDetailed(body)
+		snapshot, blocked, blockedModels, err = decodeCodexHTTPWithMode(body, true)
 	case agyProviderID:
 		snapshot, err = decodeProxyAgyUsage(body, agyModelsBody)
 	default:
@@ -347,4 +350,54 @@ func classifyProxyStatusCode(statusCode int, retryAfter *time.Time, providerName
 	default:
 		return NewUsageError(ErrorCodeProviderUnavailable, providerName)
 	}
+}
+
+const maxProxyLimitLabelLen = 64
+
+func applyProxyPlan(entry *proxyAccountCache, account *Account) {
+	if account == nil {
+		return
+	}
+	raw := strings.TrimSpace(account.Plan)
+	if raw == "" {
+		return
+	}
+	if config.IsSafeProviderProxyPlan(raw) {
+		entry.plan = raw
+		return
+	}
+	entry.plan = ""
+}
+
+func proxyCodexLimitLabel(raw string) (slug, label string, ok bool) {
+	if strings.Contains(raw, "@") {
+		return "", "", false
+	}
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", "", false
+	}
+	slug = modelSlug(trimmed)
+	if slug == "" || len(slug) > maxProxyLimitLabelLen {
+		return "", "", false
+	}
+	if isSafeProxyLimitLabel(trimmed) {
+		return slug, trimmed, true
+	}
+	if isSafeProxyLimitLabel(slug) {
+		return slug, slug, true
+	}
+	return "", "", false
+}
+
+func isSafeProxyLimitLabel(s string) bool {
+	if s == "" || len(s) > maxProxyLimitLabelLen || strings.Contains(s, "@") {
+		return false
+	}
+	for _, r := range s {
+		if !unicode.IsPrint(r) {
+			return false
+		}
+	}
+	return true
 }

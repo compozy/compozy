@@ -3,8 +3,16 @@ package config
 import (
 	"net/netip"
 	"net/url"
+	"regexp"
 	"strings"
 )
+
+var providerProxySafePlan = regexp.MustCompile(`^[a-zA-Z0-9_. -]{1,48}$`)
+
+// IsSafeProviderProxyPlan reports whether plan matches the safe proxy account plan shape.
+func IsSafeProviderProxyPlan(plan string) bool {
+	return strings.TrimSpace(plan) != "" && providerProxySafePlan.MatchString(plan)
+}
 
 type ProviderProxyConfig struct {
 	Enabled          bool              `toml:"enabled"`

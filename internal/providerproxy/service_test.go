@@ -561,6 +561,81 @@ func TestCredentialCooldownsAndAgyQuota(t *testing.T) {
 			t.Fatalf("management guard bypass: hits=%d", srv.Hits(path))
 		}
 	})
+	t.Run("Should reject usage bodies leaking client or management keys through JSON escapes", func(t *testing.T) {
+		t.Parallel()
+		s, srv, _ := fixture(t)
+		a := s.Accounts(ProviderCodex)[0]
+		escapeFirst := func(secret string) string {
+			return fmt.Sprintf(`\u%04x%s`, secret[0], secret[1:])
+		}
+		escapedClient := escapeFirst(srv.ClientKey)
+		escapedManagement := escapeFirst(srv.ManagementKey)
+		cases := []struct {
+			name        string
+			body        string
+			wantLeak    bool
+			wantEscaped bool
+		}{
+			{
+				name:        "escaped client key in nested object value",
+				body:        fmt.Sprintf(`{"plan_type":"pro","nested":{"items":[{"note":"token=%s"}]}}`, escapedClient),
+				wantLeak:    true,
+				wantEscaped: true,
+			},
+			{
+				name:        "escaped management key in nested object key",
+				body:        fmt.Sprintf(`{"outer":[{"%s":"ok"}]}`, escapedManagement),
+				wantLeak:    true,
+				wantEscaped: true,
+			},
+			{
+				name:        "escaped client key after huge JSON number",
+				body:        fmt.Sprintf(`{"huge":1e999999,"plan_type":"%s"}`, escapedClient),
+				wantLeak:    true,
+				wantEscaped: true,
+			},
+			{
+				name:     "raw client key in non-JSON body",
+				body:     "<html>error " + srv.ClientKey + "</html>",
+				wantLeak: true,
+			},
+			{
+				name:     "clean JSON body",
+				body:     `{"plan_type":"pro","rate_limit":{"primary_window":{"used_percent":10}}}`,
+				wantLeak: false,
+			},
+			{
+				name:     "clean non-JSON body",
+				body:     "<html>upstream busy</html>",
+				wantLeak: false,
+			},
+		}
+		for _, tc := range cases {
+			if tc.wantEscaped &&
+				(strings.Contains(tc.body, srv.ClientKey) || strings.Contains(tc.body, srv.ManagementKey)) {
+				t.Fatalf("%s: test body must not contain raw secret", tc.name)
+			}
+			envelope, err := json.Marshal(map[string]any{"status_code": http.StatusOK, "body": tc.body})
+			if err != nil {
+				t.Fatalf("%s: marshal envelope: %v", tc.name, err)
+			}
+			srv.Set(apiCallPathSuffix, proxytest.Response{Status: http.StatusOK, Body: string(envelope)})
+			resp, err := s.ReadUsage(t.Context(), a)
+			if tc.wantLeak {
+				assertProblemCode(t, err, ProblemCodeUnreachable)
+				if resp.Body != "" {
+					t.Fatalf("%s: leaked response body returned on error", tc.name)
+				}
+				continue
+			}
+			if err != nil {
+				t.Fatalf("%s: unexpected ReadUsage error: %v", tc.name, err)
+			}
+			if resp.Body != tc.body {
+				t.Fatalf("%s: body = %q, want %q", tc.name, resp.Body, tc.body)
+			}
+		}
+	})
 }
 
 func TestOriginScopedRefusalAndReconnect(t *testing.T) {
