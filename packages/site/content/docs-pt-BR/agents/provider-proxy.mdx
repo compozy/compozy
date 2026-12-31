@@ -174,7 +174,7 @@ O CLIProxyAPI pode manter uma conta fora do pool depois que a cota dela volta. O
 - Ele só pede ao servidor que teste a conta quando esse uso mostra cota livre. No Claude Code e no Codex, isso significa os limites da conta inteira. Quando o servidor bloqueou a conta para um único modelo, o limite desse modelo também conta. Se o uso não tiver nenhum valor conhecido, o CompozyOS não testa. O teste pode consumir uma pequena quantidade de cota.
 - Depois de um teste com falha, ele aguarda 30 minutos antes do próximo teste automático dessa conta. As outras contas e a chave de gerenciamento não mudam.
 
-Se o servidor não tiver um endpoint para esse teste, o CompozyOS desativa a função e avisa você. Para testar uma conta agora, use o ID mostrado por `compozy provider usage list --accounts -o json`.
+Se o servidor não tiver um endpoint para esse teste, o CompozyOS desativa a função e avisa você. Para testar uma conta agora, abra a linha dela em **Uso** e clique em **Testar agora**. O botão só aparece para uma conta que atingiu o limite. No terminal, use o ID mostrado por `compozy provider usage list --accounts -o json`.
 
 ```bash
 compozy provider proxy recheck acc_0123456789abcdef
@@ -184,7 +184,9 @@ O CompozyOS recusa esse comando para uma conta desativada ou que precisa de um n
 
 ## Aguardar cota
 
-Quando todas as contas de um pool atingem o limite, o proxy recusa o turno. Com **Continuar sessões quando a cota voltar** ativa, a sessão aguarda. Ela mostra **Aguardando cota** e, quando o horário é conhecido, o tempo previsto de espera. A sessão não falhou, e você não precisa agir.
+Quando todas as contas de um pool atingem o limite, o proxy recusa o turno. Com **Continuar sessões quando a cota voltar** ativa, a sessão aguarda. Um aviso acima da conversa mostra **Aguardando cota** e, quando o horário é conhecido, o tempo aproximado de espera. A sessão não falhou, e você não precisa agir.
+
+A lista de sessões mostra o mesmo estado com o tempo, por exemplo `Aguardando cota · 41 min`. No quadro, a sessão fica na coluna **Aguardando**. Um subagente em espera mostra o estado na própria linha. Depois da espera, a transcrição mostra `Aguardou a cota por 41 min e continuou`.
 
 Quando uma conta volta:
 
@@ -195,25 +197,25 @@ A sessão que aguarda há mais tempo continua primeiro. As outras seguem em orde
 
 O que você pode fazer durante a espera:
 
-| Ação                                    | Resultado                                                                                                                                                            |
-| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Não fazer nada                          | A sessão continua sozinha.                                                                                                                                           |
-| Enviar uma nova mensagem                | Se o agente já fez algum trabalho, sua mensagem é executada na hora e substitui a espera. Se não, a primeira mensagem é executada primeiro, e a nova vem em seguida. |
-| Continuar com outro agente              | Uma nova sessão continua a conversa em outro provider. Consulte [Como continuar e bifurcar uma sessão](/docs/sessions/lifecycle#continuing-and-forking-a-session).   |
-| Escolher não continuar                  | A espera termina. A sessão permanece aberta, e uma mensagem que não foi executada é marcada como não enviada.                                                        |
-| Parar ou arquivar a sessão              | A espera também termina.                                                                                                                                             |
-| Desligar o proxy ou usar o login direto | As sessões em espera continuam na mesma ordem pela rota direta.                                                                                                      |
+| Ação                                      | Resultado                                                                                                                                                            |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Não fazer nada                            | A sessão continua sozinha.                                                                                                                                           |
+| Enviar uma nova mensagem                  | Se o agente já fez algum trabalho, sua mensagem é executada na hora e substitui a espera. Se não, a primeira mensagem é executada primeiro, e a nova vem em seguida. |
+| Clicar em **Continuar com outro agente…** | Uma nova sessão continua a conversa em outro provider. Consulte [Como continuar e bifurcar uma sessão](/docs/sessions/lifecycle#continuing-and-forking-a-session).   |
+| Clicar em **Não continuar**               | A espera termina. A sessão permanece aberta, e uma mensagem que não foi executada mostra **Não enviada**.                                                            |
+| Parar ou arquivar a sessão                | A espera também termina.                                                                                                                                             |
+| Desligar o proxy ou usar o login direto   | As sessões em espera continuam na mesma ordem pela rota direta.                                                                                                      |
 
 Limites da espera:
 
 - Depois da primeira recusa, a sessão continua quando uma conta volta. Depois da segunda, a próxima tentativa também aguarda no mínimo um minuto. Esse intervalo dobra a cada recusa.
-- Depois de cinco recusas sem progresso, o CompozyOS interrompe as tentativas automáticas. A sessão avisa, e sua mensagem permanece até você agir.
+- Depois de cinco recusas sem progresso, o CompozyOS interrompe as tentativas automáticas. O aviso mostra **A retomada automática parou**. Envie uma nova mensagem para tentar de novo. Se a primeira mensagem não foi executada, ela é executada antes da nova.
 - A espera sobrevive à reinicialização do daemon. Se `session.restart.auto_continue` for `false`, a sessão não continua sozinha depois de uma reinicialização.
 - O limite de tempo de uma sessão filha fica pausado durante a espera.
 - Loops, Goals e automações não usam essa espera. Eles mantêm as próprias regras de novas tentativas.
 - Um provider no login direto não usa essa espera. Consulte [Aguardar o fim do limite do provider](/docs/agents/providers#wait-for-a-provider-limit-to-reset).
 
-Com **Continuar sessões quando a cota voltar** desativada, a sessão mostra o limite, mas não continua sozinha.
+Com **Continuar sessões quando a cota voltar** desativada, o aviso mostra **A retomada automática está desativada**. Ele informa quando uma conta volta. Envie uma mensagem depois disso para continuar.
 
 ## Desligar ou desconectar
 
@@ -290,7 +292,7 @@ Um subagente que aguarda cota não falhou. O agente que o iniciou não deve inic
 | `DELETE /api/provider-proxy`                                                  | Apaga a conexão e as duas chaves.                                            |
 | `POST /api/provider-proxy/check`                                              | Verifica agora.                                                              |
 | `POST /api/provider-proxy/accounts/{account_id}/recheck`                      | Testa uma conta.                                                             |
-| `POST /api/workspaces/{workspace_id}/sessions/{session_id}/quota-wait/cancel` | Encerra a espera de uma sessão.                                              |
+| `POST /api/workspaces/{workspace_id}/sessions/{session_id}/quota-wait/cancel` | Encerra a espera de uma sessão, como **Não continuar**.                      |
 
 As mesmas rotas existem por UDS. Outro dispositivo pode ler o estado do proxy, mas só o operador local pode alterá-lo. Uma sessão em espera tem `waiting_on: "provider_quota"` e um objeto `quota_wait` com `provider`, `since`, `until` e `attempt`.
 

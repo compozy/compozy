@@ -46,12 +46,17 @@ keys and fictional account names.
    `provider_proxy_operator_only`.
 8. Put all accounts of one provider at their limit, and prompt three sessions. Each session has
    `waiting_on: "provider_quota"`. Return one account. The oldest session continues first, and the others follow.
-   Each session has one copy of its message.
+   Each session has one copy of its message. In the web, the window shows **Waiting for quota** above the transcript. The session
+   list, the board card and a subagent row show `Waiting for quota · 41m`. After the wait, the transcript shows
+   `Waited 41m for quota, then continued`.
 9. Repeat step 8 after an agent wrote a file. The continuation does not write it again.
 10. During a wait, restart the daemon. The wait stays. Repeat with `session.restart.auto_continue = false`. No
     session continues by itself.
-11. Refuse the same session five times. The automatic attempts stop, and the message stays.
-12. End a wait with the cancel route. A message that did not run has the "not sent" marker.
+11. Refuse the same session five times. The automatic attempts stop, and the message stays. The notice reads
+    **Automatic resume stopped**. Send a new message. The message that did not run goes first.
+12. Click **Don't continue** during a wait. The notice goes away, and a message that did not run shows **Not sent**. Repeat
+    with the cancel route. Then turn off **Continue sessions when quota returns** and refuse a turn. The notice reads
+    **Automatic resume is off** and has no **Don't continue**.
 13. Run a Loop, a Goal and an automation on the full pool. They keep their own retry rules and do not enter the
     quota wait.
 14. Fail one account test, also with a 401 or 403 whose body has `verified: false`. Only that account pauses for 30 minutes. The
@@ -145,7 +150,7 @@ Only when one account is already at its limit.
 2. Start two sessions. Send `Reply with the word ready.` to each one.
 3. Read `compozy session status <id> -o json`.
 
-Expected: both sessions read `waiting` with `waiting_on: "provider_quota"`. No session fails, and no request repeats in the
+Expected: both sessions read `waiting` with `waiting_on: "provider_quota"`, and their windows show **Waiting for quota**. No session fails, and no request repeats in the
 server log. The return time agrees with the provider.
 
 Evidence: the `quota_wait` object of each session, and a screenshot of the session window.
@@ -164,7 +169,8 @@ Evidence: the end of both transcripts, with the times.
 Do this step after the return time of the account that was at its limit.
 
 1. Wait at most 15 minutes. Read `compozy provider usage list --accounts`.
-2. If the account still reads `waiting`, run `compozy provider proxy recheck <account_id>`. Get the ID from `-o json`.
+2. If the account still reads `waiting`, open its row in Usage and click **Test now**, or run
+   `compozy provider proxy recheck <account_id>`. Get the ID from `-o json`.
 
 Expected: the account reads `available`. CLIProxyAPI uses it again for a new turn. An early test, before the account has
 quota, does not occur.
@@ -193,6 +199,5 @@ behavior, because it needs accounts.
 
 ## Second pass
 
-These steps describe interface text or behavior that other slices of the spec still change. Check them again before the
-walk: the wait in the session window, the session lists and the board (steps 8 to 12, B6, B7), **Don't continue** and
-**Test now**, and the key search in B3.
+Another slice of the spec still changes the local bridge for Claude Code and Codex. Check the key search in B3 again before
+the walk.

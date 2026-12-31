@@ -92,3 +92,16 @@ Use an isolated QA home and a provider whose adapter CompozyOS installs.
 7. Repeat step 1 with the app in Portuguese.
 
 Validation status: component tests cover the states and the actions. The rendered application walk is pending.
+
+## Provider that uses the provider proxy (spec `provider-proxy`, 2026-12-30)
+
+Not walked. Use an isolated lab with the controlled proxy server of `RT-provider-proxy`.
+
+1. Connect the proxy and open the Overview of Claude Code. The status is the state of the proxy route, for example **Ready**. The
+   **Sign-in** row reads `Through the provider proxy · 3 of 5 accounts`. The sign-in steps, the sign-in action and the time of the
+   last sign-in check are absent.
+2. Select **Provider proxy settings**. The modal closes, and the **Provider proxy** group has focus.
+3. Put all accounts of the provider at their limit. The status reads `Waiting for quota · 41m`. Stop the proxy. The status reads
+   **The proxy does not answer**, with the cause below it.
+4. Set the provider to its direct sign-in. The Overview shows its own sign-in state and steps again.
+5. Repeat steps 1 to 3 in `pt-BR`.
