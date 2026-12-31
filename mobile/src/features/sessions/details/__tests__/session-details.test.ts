@@ -160,6 +160,17 @@ describe("sessionDetails", () => {
       ["processes", "2 em execução · portas 3000, 5432"],
     ]);
   });
+
+  it("Should name what a waiting session waits for", () => {
+    const waiting = (waiting_on: SessionSummary["waiting_on"], locale: Locale = "en") =>
+      read(session("open", { badge: "waiting", waiting_on }), [], locale).activity.find(
+        ({ id }) => id === "waiting"
+      )?.value;
+    expect(waiting("sessions")).toBe("Sessions");
+    expect(waiting("monitor")).toBe("A monitor");
+    expect(waiting("provider_quota")).toBe("Provider quota");
+    expect(waiting("provider_quota", "pt-BR")).toBe("Cota do provedor");
+  });
 });
 
 describe("session usage", () => {

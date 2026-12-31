@@ -773,6 +773,26 @@ describe("session row", () => {
     expect(viewOf("stuck", "pt-BR", only(stuck)).detail.text).toBe(
       "Requer atenção · Bloqueio em ferramenta em execução (+1)"
     );
+    const quota = session("quota", {
+      badge: "needs-attention",
+      supervision: {
+        sources: [{ kind: "provider_quota", state: "attention" }],
+      } as SessionSummary["supervision"],
+    });
+    expect(viewOf("quota", "en", only(quota)).detail.text).toBe(
+      "Needs attention · Quota wait is blocked"
+    );
+    expect(viewOf("quota", "pt-BR", only(quota)).detail.text).toBe(
+      "Requer atenção · Bloqueio em espera por cota"
+    );
+  });
+
+  it("Should say that a session waits for quota, and not for other sessions", () => {
+    const waits = session("waits", { badge: "waiting", waiting_on: "provider_quota" });
+    const view = viewOf("waits", "en", only(waits));
+    expect(view).toMatchObject({ glyph: "delegated", needsYou: false });
+    expect(view.accessibilityLabel).toContain("Waiting for quota");
+    expect(viewOf("waits", "pt-BR", only(waits)).accessibilityLabel).toContain("Aguardando cota");
   });
 
   it("Should show two labels and count the others", () => {

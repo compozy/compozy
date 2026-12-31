@@ -171,6 +171,7 @@
     "mobile_list_source_awaiting_reply": "awaited reply",
     "mobile_list_source_held_permission": "pending permission",
     "mobile_list_source_held_input": "held input",
+    "mobile_list_source_quota_wait": "quota wait",
     "mobile_list_hidden_questions_one": "+{count} question",
     "mobile_list_hidden_questions_other": "+{count} questions",
     "mobile_list_moved_to": "Moved to {name}",

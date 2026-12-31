@@ -64,6 +64,8 @@ function sourceName(kind: string, locale: Locale): string {
       return m.mobile_list_source_held_permission({}, { locale });
     case "held_input":
       return m.mobile_list_source_held_input({}, { locale });
+    case "provider_quota":
+      return m.mobile_list_source_quota_wait({}, { locale });
     default:
       return kind.replaceAll("_", " ");
   }
