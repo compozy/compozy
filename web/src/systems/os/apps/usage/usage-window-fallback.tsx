@@ -1,4 +1,4 @@
-import { ProviderUsageWindowSkeleton } from "@/systems/provider-usage/skeleton";
+import { ProviderUsagePanelSkeleton } from "@/systems/provider-usage/skeleton";
 
 import { USAGE_WINDOW_FRAME } from "./usage-window-frame";
 
@@ -10,7 +10,7 @@ import { USAGE_WINDOW_FRAME } from "./usage-window-frame";
 export function UsageWindowFallback() {
   return (
     <div className={USAGE_WINDOW_FRAME}>
-      <ProviderUsageWindowSkeleton className="flex-1" />
+      <ProviderUsagePanelSkeleton className="flex-1" wide />
     </div>
   );
 }
