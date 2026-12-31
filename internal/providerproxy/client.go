@@ -313,9 +313,7 @@ func (c *client) classifyVerifyError(ctx context.Context, res *http.Response, ke
 }
 
 func (c *client) clean(s string, n int) string {
-	if len(s) > n || strings.IndexFunc(s, unicode.IsControl) >= 0 ||
-		c.keys.client != "" && strings.Contains(s, c.keys.client) ||
-		c.keys.management != "" && strings.Contains(s, c.keys.management) {
+	if len(s) > n || strings.IndexFunc(s, unicode.IsControl) >= 0 || c.containsSecret(s) {
 		return ""
 	}
 	return s
@@ -456,8 +454,7 @@ func (c *client) usage(ctx context.Context, a Account, models bool) (UpstreamRes
 	if err != nil {
 		return UpstreamResponse{}, err
 	}
-	if c.keys.client != "" && strings.Contains(result.Body, c.keys.client) ||
-		c.keys.management != "" && strings.Contains(result.Body, c.keys.management) {
+	if c.bodyLeaksSecret(result.Body) {
 		return UpstreamResponse{}, ProblemForState(StateUnreachable, c.origin)
 	}
 	var retryAfter *time.Time

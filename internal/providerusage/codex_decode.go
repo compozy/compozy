@@ -131,11 +131,16 @@ func decodeCodexRPC(limits codexRPCLimits) (Snapshot, error) {
 	return snapshot, nil
 }
 func decodeCodexHTTP(data []byte) (Snapshot, error) {
-	snapshot, _, _, err := decodeCodexHTTPDetailed(data)
+	snapshot, _, _, err := decodeCodexHTTPWithMode(data, false)
 	return snapshot, err
 }
 
-func decodeCodexHTTPDetailed(data []byte) (Snapshot, bool, map[string]bool, error) {
+func decodeCodexHTTPForProxy(data []byte) (Snapshot, error) {
+	snapshot, _, _, err := decodeCodexHTTPWithMode(data, true)
+	return snapshot, err
+}
+
+func decodeCodexHTTPWithMode(data []byte, proxyMode bool) (Snapshot, bool, map[string]bool, error) {
 	var payload struct {
 		PlanType   string         `json:"plan_type"`
 		RateLimit  *codexHTTPRate `json:"rate_limit"`
@@ -154,11 +159,21 @@ func decodeCodexHTTPDetailed(data []byte) (Snapshot, bool, map[string]bool, erro
 	}
 	var blockedModels map[string]bool
 	for _, additional := range payload.Additional {
-		slug := modelSlug(additional.Name)
-		if slug == "" {
-			return Snapshot{}, false, nil, NewUsageError(ErrorCodeParseError, "Codex")
+		var slug, label string
+		if proxyMode {
+			var ok bool
+			slug, label, ok = proxyCodexLimitLabel(additional.Name)
+			if !ok {
+				continue
+			}
+		} else {
+			slug = modelSlug(additional.Name)
+			if slug == "" {
+				return Snapshot{}, false, nil, NewUsageError(ErrorCodeParseError, "Codex")
+			}
+			label = additional.Name
 		}
-		if err := addHTTPRate(&snapshot, additional.RateLimit, "model:"+slug+":", " · "+additional.Name); err != nil {
+		if err := addHTTPRate(&snapshot, additional.RateLimit, "model:"+slug+":", " · "+label); err != nil {
 			return Snapshot{}, false, nil, err
 		}
 		if codexRateBlocked(additional.RateLimit) {

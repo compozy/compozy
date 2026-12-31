@@ -1187,6 +1187,142 @@ func TestProxyCollectorDecoderParity(t *testing.T) {
 		requireEqual(t, "or***", MaskAccountLabel("org-name"))
 		requireEqual(t, "", MaskAccountLabel("   "))
 	})
+
+	t.Run(
+		"Should sanitize proxy Codex plan_type and limit_name while preserving unknown plans and models",
+		func(t *testing.T) {
+			t.Parallel()
+			collectCodex := func(accounts []ProxyAccount, body []byte) Snapshot {
+				t.Helper()
+				src := &fakeProxySource{
+					status: ProxyStatus{
+						Enabled:          true,
+						BaseURL:          "http://127.0.0.1:8317",
+						State:            "connected",
+						HasManagementKey: true,
+					},
+					pools: map[string]ProxyPool{
+						"codex": {State: PoolStateOpen, Total: len(accounts), Available: len(accounts)},
+					},
+					routed:   map[string]bool{"codex": true},
+					accounts: map[string][]ProxyAccount{"codex": accounts},
+					readUsage: func(context.Context, ProxyAccount) (ProxyUpstreamResponse, error) {
+						return ProxyUpstreamResponse{StatusCode: http.StatusOK, Body: body}, nil
+					},
+				}
+				collector := NewProxyCollector(ProxyCollectorOptions{Source: src, Now: func() time.Time { return now }})
+				target := Target{ProviderID: "codex", CollectorID: ProviderProxyCollectorID, ProviderName: "Codex"}
+				cred, err := collector.Identity(t.Context(), target, IntentExplicit)
+				requireNoError(t, err)
+				got, err := collector.Collect(t.Context(), target, IntentExplicit, cred)
+				requireNoError(t, err)
+				return got
+			}
+
+			// Escaped address in plan_type must keep the account plan (or empty) and never expose the address.
+			escapedPlanBody := []byte(`{
+				"plan_type":"alice\u0040example.test",
+				"rate_limit":{"primary_window":{"used_percent":35,"limit_window_seconds":18000}}
+			}`)
+			gotPlan := collectCodex(
+				[]ProxyAccount{
+					{
+						ID:     "acc-p1",
+						Family: "codex",
+						Label:  "work@example.test",
+						Plan:   "plus",
+						State:  PoolAccountAvailable,
+					},
+					{ID: "acc-p2", Family: "codex", Label: "other@example.test", State: PoolAccountAvailable},
+				},
+				escapedPlanBody,
+			)
+			requireEqual(t, 2, len(gotPlan.Accounts))
+			requireEqual(t, "plus", gotPlan.Accounts[0].Plan)
+			requireEqual(t, "", gotPlan.Accounts[1].Plan)
+
+			// Escaped address in limit_name must drop that window without breaking other windows,
+			// non-@ control text falls back to its safe model slug, and empty-slug labels drop cleanly.
+			escapedLimitBody := []byte(`{
+				"plan_type":"pro",
+				"rate_limit":{
+					"primary_window":{"used_percent":25,"limit_window_seconds":18000},
+					"secondary_window":{"used_percent":50,"limit_window_seconds":604800}
+				},
+				"additional_rate_limits":[
+					{"limit_name":"bob\u0040example.test","rate_limit":{"primary_window":{"used_percent":90,"limit_window_seconds":18000}}},
+					{"limit_name":"GPT-6\tMini","rate_limit":{"primary_window":{"used_percent":14,"limit_window_seconds":18000}}},
+					{"limit_name":"!!!","rate_limit":{"primary_window":{"used_percent":88,"limit_window_seconds":18000}}},
+					{"limit_name":"Spark","rate_limit":{"primary_window":{"used_percent":12,"limit_window_seconds":18000}}}
+				]
+			}`)
+			gotLimits := collectCodex(
+				[]ProxyAccount{
+					{ID: "acc-l1", Family: "codex", Label: "work@example.test", State: PoolAccountAvailable},
+				},
+				escapedLimitBody,
+			)
+			requireEqual(t, 1, len(gotLimits.Accounts))
+			requireEqual(t, 4, len(gotLimits.Accounts[0].Windows))
+			requireEqual(t, "session", gotLimits.Accounts[0].Windows[0].ID)
+			requireEqual(t, "weekly", gotLimits.Accounts[0].Windows[1].ID)
+			requireEqual(t, "model:gpt-6-mini:session", gotLimits.Accounts[0].Windows[2].ID)
+			requireEqual(t, "Session · gpt-6-mini", gotLimits.Accounts[0].Windows[2].Label)
+			requireEqual(t, "model:spark:session", gotLimits.Accounts[0].Windows[3].ID)
+			requireEqual(t, "Session · Spark", gotLimits.Accounts[0].Windows[3].Label)
+			for _, w := range gotLimits.Accounts[0].Windows {
+				if strings.Contains(w.ID, "bob") || strings.Contains(w.Label, "bob") ||
+					strings.Contains(w.Label, "@") {
+					t.Fatalf("unexpected leaked window: %+v", w)
+				}
+			}
+			requireEqual(
+				t,
+				true,
+				ProxyQuotaAvailable("codex", http.StatusOK, escapedLimitBody, nil, []ProxyAccountBlock{{Quota: true}}),
+			)
+
+			// Unknown normal plan and unknown normal model name still show without any fixed allowlist.
+			unknownBody := []byte(`{
+				"plan_type":"enterprise-ultra-2027",
+				"rate_limit":{"primary_window":{"used_percent":18,"limit_window_seconds":18000}},
+				"additional_rate_limits":[
+					{"limit_name":"GPT-6.5-Nova-Mini","rate_limit":{"primary_window":{"used_percent":9,"limit_window_seconds":18000}}}
+				]
+			}`)
+			gotUnknown := collectCodex(
+				[]ProxyAccount{
+					{
+						ID:     "acc-u1",
+						Family: "codex",
+						Label:  "work@example.test",
+						Plan:   "plus",
+						State:  PoolAccountAvailable,
+					},
+				},
+				unknownBody,
+			)
+			requireEqual(t, 1, len(gotUnknown.Accounts))
+			requireEqual(t, "enterprise-ultra-2027", gotUnknown.Accounts[0].Plan)
+			requireEqual(t, 2, len(gotUnknown.Accounts[0].Windows))
+			requireEqual(t, "model:gpt-6-5-nova-mini:session", gotUnknown.Accounts[0].Windows[1].ID)
+			requireEqual(t, "Session · GPT-6.5-Nova-Mini", gotUnknown.Accounts[0].Windows[1].Label)
+
+			// Direct Codex decoding without the proxy keeps its present behavior.
+			directBody := []byte(`{
+				"plan_type":"alice\u0040example.test",
+				"rate_limit":{"primary_window":{"used_percent":35,"limit_window_seconds":18000}},
+				"additional_rate_limits":[
+					{"limit_name":"bob\u0040example.test","rate_limit":{"primary_window":{"used_percent":90,"limit_window_seconds":18000}}}
+				]
+			}`)
+			directSnap, err := decodeCodexHTTP(directBody)
+			requireNoError(t, err)
+			requireEqual(t, "alice@example.test", directSnap.Account.Plan)
+			requireEqual(t, 2, len(directSnap.Windows))
+			requireEqual(t, "Session · bob@example.test", directSnap.Windows[1].Label)
+		},
+	)
 }
 
 // UT-016: pool counts, pool window, passive block updates, bounded concurrency, and offline stale behavior.
