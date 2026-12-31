@@ -3196,7 +3196,7 @@ func TestQuotaGateSchedulingAndPermits(t *testing.T) {
 			}
 			if _, _, err := db.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
 				ID: "in-cancel-follower", QueueCap: 32, SessionID: sess.ID,
-				MessageID: "msg-cancel-follower", Text: "queued follower after cancel",
+				Text: "queued follower after cancel",
 				Mode: store.SessionInputQueueModeQueue, HumanIngress: true, Now: now.Add(time.Second),
 			}); err != nil {
 				t.Fatalf("EnqueueSessionInput() error = %v", err)
