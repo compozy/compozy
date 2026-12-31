@@ -32,7 +32,7 @@ func (m *Manager) claimQueuedInputBatch(
 	headRuntime := effective(head.Runtime)
 	_, limited := m.sessionProviderLimit(session)
 	accept := func(candidate *store.SessionInputQueueEntry) bool {
-		return batchableQueuedInput(candidate) &&
+		return batchableQueuedInput(candidate) && m.endedQuotaInputTurn(session.ID, candidate) == "" &&
 			(!limited || !waitsForProviderReset(candidate)) &&
 			len(candidate.Attachments) == 0 &&
 			candidate.SessionGeneration == head.SessionGeneration &&

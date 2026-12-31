@@ -235,15 +235,31 @@ func (m *Manager) settleUnfinishedQuotaWaitRow(
 	return continuation, ended
 }
 
-// dropEndedQuotaReplay keeps the message of a turn that already ended with work out of dispatch. It is the last
-// guard after a failed write, so it tries the cancellation again. failed reports that the row is still queued.
+// endedQuotaInputTurn returns the turn that already ended with the message of entry, or an empty string. A wait
+// row that replays the message names that turn, and so does a follower that its write returned to the queue.
+func (m *Manager) endedQuotaInputTurn(sessionID string, entry *store.SessionInputQueueEntry) string {
+	turnID := entry.RestoredTurnID
+	if wait := entry.QuotaWait; wait != nil {
+		if wait.Mode != store.SessionInputQuotaWaitModeReplay {
+			return ""
+		}
+		turnID = wait.SourceTurnID
+	}
+	if !m.quotaWaitTrack.isTurnCompleted(sessionID, turnID) {
+		return ""
+	}
+	return turnID
+}
+
+// dropEndedQuotaReplay keeps each message of a turn that already ended with work out of dispatch. It is the last
+// guard after a failed write, so it cancels the wait and its followers again. failed reports that they are still
+// queued.
 func (m *Manager) dropEndedQuotaReplay(
 	ctx context.Context, session *Session, entry *store.SessionInputQueueEntry,
 ) (dropped, failed bool) {
-	wait := entry.QuotaWait
-	if wait == nil || wait.Mode != store.SessionInputQuotaWaitModeReplay ||
-		!m.quotaWaitTrack.isTurnCompleted(session.ID, wait.SourceTurnID) {
+	turnID := m.endedQuotaInputTurn(session.ID, entry)
+	if turnID == "" {
 		return false, false
 	}
-	return true, !m.cancelSilentQuotaWaitOfEndedTurn(ctx, session, wait.SourceTurnID)
+	return true, !m.cancelSilentQuotaWaitOfEndedTurn(ctx, session, turnID)
 }

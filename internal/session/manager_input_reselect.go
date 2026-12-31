@@ -37,7 +37,10 @@ func (m *Manager) selectUnblockedInput(
 	for {
 		_, waiting := m.deferredActInputs.Load(selected.ID)
 		dropped, dropFailed := m.dropEndedQuotaReplay(ctx, session, selected)
-		retry = retry || dropFailed
+		if dropFailed {
+			// The followers of that message are also in the queue, so no later entry starts before the retry.
+			return deferred, false, true
+		}
 		if !waiting && !dropped {
 			gateDecision := m.evaluateQuotaGateForEntry(session, selected)
 			blocked := gateDecision != quotaGateRun ||
