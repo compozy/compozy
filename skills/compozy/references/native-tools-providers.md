@@ -33,7 +33,8 @@ A row of a provider that uses the provider proxy adds `pool` (`state`, `accounts
 `accounts_available`, `reopens_at`) and `accounts`. Each account has `id`, `plan`, `state`
 (`available`, `waiting`, `off`, `needs_sign_in`), `available_at` and `windows`. The only window of the row
 has the ID `pool`, and its `used_percent` is the share of accounts that are not available. Agents always
-get hidden account names, also for a direct sign-in. Do not ask the operator for the full names.
+get hidden names for these accounts. These native tools also hide the e-mail address of a direct sign-in. The
+CLI, HTTP and UDS output shows that address, so do not copy it. Do not ask the operator for the full names.
 
 Provider proxy tool (experimental, same toolset): `compozy__provider_proxy_status` takes no input and is
 read-only. It returns the state, the routes, the pools and the recheck state of the CLIProxyAPI connection,
