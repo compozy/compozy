@@ -69,7 +69,7 @@ func storedOriginEntry(row sqlcgen.ForgePullRequest) (worktree.PullRequestEntry,
 }
 
 func (g *WorktreeRepo) saveOriginObservation(ctx context.Context, entry worktree.PullRequestEntry) error {
-	return store.ExecuteWriteOperation(
+	err := store.ExecuteWriteOperation(
 		ctx, g.db, "globaldb.UpsertForgeOriginObservation",
 		func(ctx context.Context, tx *store.WriteTx) error {
 			if entry.LookupState == "error" {
@@ -91,6 +91,10 @@ func (g *WorktreeRepo) saveOriginObservation(ctx context.Context, entry worktree
 			return writeOriginObservation(ctx, tx, entry, g.now())
 		},
 	)
+	if err == nil {
+		g.recordCasePullRequest(ctx, entry.Key)
+	}
+	return err
 }
 
 func writeOriginObservation(
@@ -125,8 +129,7 @@ func writeOriginObservation(
 	}); err != nil {
 		return fmt.Errorf("store: upsert origin observation: %w", err)
 	}
-	recordCasePullRequest(ctx, tx, entry, now)
-	return nil
+	return queueCasePullRequest(ctx, sqlcgen.New(tx), entry, now)
 }
 
 func pullRequestKeyInput(key worktree.PullRequestKey) map[string]string {
@@ -188,7 +191,12 @@ func linkedOriginCandidates(
 
 // Preserve an exact link before the first parent-aware refresh can replace
 // the old branch fields. This runs in the same transaction as the replacement.
-func preserveLinkedOrigin(ctx context.Context, tx *store.WriteTx, key worktree.PullRequestKey, now time.Time) error {
+func preserveLinkedOrigin(
+	ctx context.Context,
+	tx *store.WriteTx,
+	key worktree.PullRequestKey,
+	now time.Time,
+) error {
 	candidates, err := linkedOriginCandidates(
 		ctx,
 		sqlcgen.New(tx),

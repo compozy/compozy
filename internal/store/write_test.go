@@ -216,6 +216,97 @@ func TestBackgroundWrites(t *testing.T) {
 		}
 	})
 
+	t.Run("Should pass a reserved grant to the next waiter when cancellation wins", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		canceled, cancel := context.WithCancel(ctx)
+		defer cancel()
+		admission := &writeAdmission{busy: true}
+		result := make(chan error, 1)
+		go func() {
+			release, err := admission.acquire(canceled, false)
+			if err == nil {
+				release()
+			}
+			result <- err
+		}()
+		waitForWriteCondition(t, func() bool {
+			admission.mu.Lock()
+			defer admission.mu.Unlock()
+			return len(admission.interactive) == 1
+		})
+		// Hold the lock so the canceled waiter cannot remove itself before the owner grants it the slot.
+		admission.mu.Lock()
+		next := make(chan struct{})
+		admission.interactive = append(admission.interactive, next)
+		cancel()
+		admission.grantNext()
+		admission.mu.Unlock()
+		if err := <-result; !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled grant = %v", err)
+		}
+		select {
+		case <-next:
+			admission.release()
+		default:
+			t.Fatal("the canceled owner stranded the next waiter")
+		}
+		if admission.busy {
+			t.Fatal("the last release left the writer reserved")
+		}
+	})
+
+	for _, priority := range []string{"maintenance", "interactive", "background"} {
+		t.Run("Should admit "+priority+" writers in arrival order across cancellation", func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			admission := &writeAdmission{}
+			release, err := admission.acquire(ctx, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			release = sync.OnceFunc(release)
+			defer release()
+			const count = 8
+			order := make(chan int, count)
+			results := make(chan error, count)
+			canceled, cancel := context.WithCancel(ctx)
+			defer cancel()
+			for index := range count {
+				waitCtx := ctx
+				if index == 2 {
+					waitCtx = canceled
+				}
+				go func() {
+					end, err := admission.acquirePriority(waitCtx, priority == "background", priority == "maintenance")
+					if err == nil {
+						order <- index
+						end()
+					}
+					results <- err
+				}()
+				waitForWriteCondition(t, func() bool {
+					admission.mu.Lock()
+					defer admission.mu.Unlock()
+					return len(admission.maintenance)+len(admission.interactive)+len(admission.background) == index+1
+				})
+			}
+			cancel()
+			if err := <-results; !errors.Is(err, context.Canceled) {
+				t.Fatalf("canceled waiter = %v", err)
+			}
+			release()
+			for _, want := range []int{0, 1, 3, 4, 5, 6, 7} {
+				if err := <-results; err != nil {
+					t.Fatal(err)
+				}
+				if got := <-order; got != want {
+					t.Fatalf("admitted writer %d, want %d", got, want)
+				}
+			}
+		})
+	}
+
 	// Invariant: overdue maintenance receives the next writer slot and cancellation
 	// releases its reservation. Owner: local writer admission; suite: TestBackgroundWrites.
 	for _, cancelMaintenance := range []bool{false, true} {
@@ -258,7 +349,7 @@ func TestBackgroundWrites(t *testing.T) {
 			waitForWriteCondition(t, func() bool {
 				admission.mu.Lock()
 				defer admission.mu.Unlock()
-				return admission.maintenance > 0
+				return len(admission.maintenance) > 0
 			})
 			if cancelMaintenance {
 				cancel()

@@ -44,15 +44,15 @@ func loadCaseAttempts(
 	q *sqlcgen.Queries,
 	snapshot *cases.Snapshot,
 	signalKeys map[string]string,
-) error {
+) ([]sqlcgen.CaseAttempt, error) {
 	l := &caseAttemptLoader{q: q, snapshot: snapshot, signalKeys: signalKeys}
 	if err := l.read(ctx); err != nil {
-		return err
+		return nil, err
 	}
 	for index := range l.rows {
 		l.add(index)
 	}
-	return nil
+	return l.rows, nil
 }
 
 func (l *caseAttemptLoader) read(ctx context.Context) (err error) {

@@ -17,9 +17,10 @@ import (
 
 // caseRepair replays the ledger writes that were recorded as missing.
 type caseRepair struct {
-	exec globalSQLExecutor
-	q    *sqlcgen.Queries
-	now  time.Time
+	exec          globalSQLExecutor
+	q             *sqlcgen.Queries
+	now           time.Time
+	messageTarget *caseMessageTarget
 }
 
 // Session deletion must replay the session's open gaps before deleting their sources.
@@ -70,7 +71,11 @@ func (r *CaseRepo) repairCaseBatch(ctx context.Context, limit int, now time.Time
 	}
 	for _, fact := range facts {
 		next := caseRepairCursor{At: fact.At, ID: fact.ID}
-		if err := r.repairCaseStep(ctx, cursor, next, now); err != nil {
+		target, err := prepareCaseMessageRepair(ctx, r.readQueries, &fact)
+		if err != nil {
+			return err
+		}
+		if err := r.repairCaseStep(ctx, cursor, next, now, target); err != nil {
 			return err
 		}
 		cursor = next
@@ -106,7 +111,12 @@ func listCaseRepairBatch(
 	return facts, nil
 }
 
-func (r *CaseRepo) repairCaseStep(ctx context.Context, before, next caseRepairCursor, now time.Time) error {
+func (r *CaseRepo) repairCaseStep(
+	ctx context.Context,
+	before, next caseRepairCursor,
+	now time.Time,
+	target *caseMessageTarget,
+) error {
 	return store.ExecuteWriteOperation(
 		ctx,
 		r.db,
@@ -125,7 +135,7 @@ func (r *CaseRepo) repairCaseStep(ctx context.Context, before, next caseRepairCu
 				return err
 			}
 			if err == nil {
-				repair := caseRepair{exec: tx, q: q, now: now}
+				repair := caseRepair{exec: tx, q: q, now: now, messageTarget: target}
 				if err := isolateCaseRow(
 					ctx,
 					tx,
@@ -262,7 +272,16 @@ func (r *caseRepair) message(ctx context.Context, fact *sqlcgen.CaseFact, source
 	if err != nil {
 		return false, caseRepairSourceError(ctx, err)
 	}
-	replayCaseMessage(ctx, r.exec, &row, r.now)
+	target := r.messageTarget
+	if target == nil {
+		target, err = caseMessageRepairTarget(ctx, r.q, &row, fact.CaseID)
+		if err != nil {
+			return false, err
+		}
+	}
+	if target.caseID != "" {
+		target.replay(ctx, r.exec, &row, r.now)
+	}
 	_, err = r.q.GetCaseAttempt(ctx, "prompted_"+row.ID+"_"+fact.CaseID)
 	return err == nil, err
 }
@@ -338,40 +357,6 @@ func (r *caseRepair) delegation(
 		a := &attempts[index]
 		if a.SubagentID == row.ID &&
 			(detail.Transition != caseTransitionChildLink || a.SessionID == row.ChildSessionID.String) {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
-func (r *caseRepair) pullRequest(ctx context.Context, fact *sqlcgen.CaseFact, key caseWriteKey) (bool, error) {
-	parts := strings.Split(key.sourceID, "\n")
-	if len(parts) != 3 {
-		return false, nil
-	}
-	row, err := r.q.GetCasePullRequest(
-		ctx,
-		sqlcgen.GetCasePullRequestParams{WorkspaceID: parts[0], RepoKey: parts[1], Branch: parts[2]},
-	)
-	if err != nil {
-		return false, caseRepairSourceError(ctx, err)
-	}
-	for _, written := range replayCasePullRequests(ctx, r.exec, row, r.now) {
-		// Older markers identify the shared branch observation only.
-		if key.attemptID == "" {
-			if written.caseID != key.caseID || written.prURL != row.PrUrl {
-				continue
-			}
-		} else if written != key {
-			continue
-		}
-		outcome, err := r.q.GetLatestCasePullRequestFact(ctx, sqlcgen.GetLatestCasePullRequestFactParams{
-			AttemptID: sql.NullString{String: written.attemptID, Valid: true}, Url: written.prURL,
-		})
-		if err != nil {
-			return false, err
-		}
-		if outcome.CaseID == key.caseID && outcome.At >= fact.At {
 			return true, nil
 		}
 	}

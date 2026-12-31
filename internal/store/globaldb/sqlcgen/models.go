@@ -1166,6 +1166,12 @@ type CaseAttempt struct {
 	EndedAt          string         `json:"ended_at"`
 	Error            string         `json:"error"`
 	SessionDeletedAt sql.NullString `json:"session_deleted_at"`
+	SessionSeq       int64          `json:"session_seq"`
+}
+
+type CaseAttemptClock struct {
+	ID      int64 `json:"id"`
+	LastSeq int64 `json:"last_seq"`
 }
 
 type CaseAttemptSignal struct {
@@ -1217,6 +1223,42 @@ type CaseKey struct {
 	KeyKind     string `json:"key_kind"`
 	Key         string `json:"key"`
 	CaseID      string `json:"case_id"`
+}
+
+type CasePullRequestLink struct {
+	FactID     string `json:"fact_id"`
+	SessionID  string `json:"session_id"`
+	CaseID     string `json:"case_id"`
+	Url        string `json:"url"`
+	AttemptID  string `json:"attempt_id"`
+	Evidence   string `json:"evidence"`
+	ThroughSeq int64  `json:"through_seq"`
+	OriginOnly int64  `json:"origin_only"`
+}
+
+type CasePullRequestPending struct {
+	Seq             int64          `json:"seq"`
+	WorkspaceID     string         `json:"workspace_id"`
+	RepoKey         string         `json:"repo_key"`
+	Branch          string         `json:"branch"`
+	OriginOnly      int64          `json:"origin_only"`
+	CanonicalOrigin string         `json:"canonical_origin"`
+	PrNumber        sql.NullInt64  `json:"pr_number"`
+	Url             string         `json:"url"`
+	Title           string         `json:"title"`
+	State           string         `json:"state"`
+	ObservedAt      sql.NullString `json:"observed_at"`
+	RecordedAt      string         `json:"recorded_at"`
+	ThroughSeq      int64          `json:"through_seq"`
+}
+
+type CasePullRequestSource struct {
+	CaseID     string `json:"case_id"`
+	SourceID   string `json:"source_id"`
+	OriginOnly int64  `json:"origin_only"`
+	Url        string `json:"url"`
+	ObservedAt string `json:"observed_at"`
+	ThroughSeq int64  `json:"through_seq"`
 }
 
 type CaseSignal struct {
@@ -1657,6 +1699,8 @@ type ForgePullRequest struct {
 	FailureCount      int64          `json:"failure_count"`
 	RetryAfter        sql.NullString `json:"retry_after"`
 	OriginObservation sql.NullString `json:"origin_observation"`
+	BranchCaseCutoff  sql.NullInt64  `json:"branch_case_cutoff"`
+	OriginCaseCutoff  sql.NullInt64  `json:"origin_case_cutoff"`
 }
 
 type HeartbeatAuthorityApproval struct {

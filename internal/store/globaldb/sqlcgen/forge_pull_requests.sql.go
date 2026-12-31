@@ -11,7 +11,7 @@ import (
 )
 
 const readForgePullRequests = `-- name: ReadForgePullRequests :many
-SELECT f.workspace_id, f.repo_key, f.branch, f.provider, f.pr_number, f.title, f.pr_url, f.pr_state, f.merged, f.draft, f.head_sha, f.base_ref, f.checks_state, f.checks_passed, f.checks_failed, f.checks_pending, f.checks_failed_names, f.review_decision, f.mergeable, f.pr_updated_at, f.observed_at, f.lookup_state, f.lookup_cause, f.attempt_at, f.failure_count, f.retry_after, f.origin_observation FROM forge_pull_requests f JOIN json_each(?1) k
+SELECT f.workspace_id, f.repo_key, f.branch, f.provider, f.pr_number, f.title, f.pr_url, f.pr_state, f.merged, f.draft, f.head_sha, f.base_ref, f.checks_state, f.checks_passed, f.checks_failed, f.checks_pending, f.checks_failed_names, f.review_decision, f.mergeable, f.pr_updated_at, f.observed_at, f.lookup_state, f.lookup_cause, f.attempt_at, f.failure_count, f.retry_after, f.origin_observation, f.branch_case_cutoff, f.origin_case_cutoff FROM forge_pull_requests f JOIN json_each(?1) k
  ON f.workspace_id = json_extract(k.value, '$.workspace_id')
  AND f.repo_key = json_extract(k.value, '$.repo_key')
  AND f.branch = json_extract(k.value, '$.branch')
@@ -54,6 +54,8 @@ func (q *Queries) ReadForgePullRequests(ctx context.Context, keys any) ([]ForgeP
 			&i.FailureCount,
 			&i.RetryAfter,
 			&i.OriginObservation,
+			&i.BranchCaseCutoff,
+			&i.OriginCaseCutoff,
 		); err != nil {
 			return nil, err
 		}
@@ -69,7 +71,7 @@ func (q *Queries) ReadForgePullRequests(ctx context.Context, keys any) ([]ForgeP
 }
 
 const readLinkedOriginCandidates = `-- name: ReadLinkedOriginCandidates :many
-SELECT f.workspace_id, f.repo_key, f.branch, f.provider, f.pr_number, f.title, f.pr_url, f.pr_state, f.merged, f.draft, f.head_sha, f.base_ref, f.checks_state, f.checks_passed, f.checks_failed, f.checks_pending, f.checks_failed_names, f.review_decision, f.mergeable, f.pr_updated_at, f.observed_at, f.lookup_state, f.lookup_cause, f.attempt_at, f.failure_count, f.retry_after, f.origin_observation FROM json_each(?1) k
+SELECT f.workspace_id, f.repo_key, f.branch, f.provider, f.pr_number, f.title, f.pr_url, f.pr_state, f.merged, f.draft, f.head_sha, f.base_ref, f.checks_state, f.checks_passed, f.checks_failed, f.checks_pending, f.checks_failed_names, f.review_decision, f.mergeable, f.pr_updated_at, f.observed_at, f.lookup_state, f.lookup_cause, f.attempt_at, f.failure_count, f.retry_after, f.origin_observation, f.branch_case_cutoff, f.origin_case_cutoff FROM json_each(?1) k
 JOIN forge_pull_requests f
  ON f.workspace_id = json_extract(k.value, '$.workspace_id')
  AND f.repo_key = json_extract(k.value, '$.repo_key')
@@ -121,6 +123,8 @@ func (q *Queries) ReadLinkedOriginCandidates(ctx context.Context, keys any) ([]F
 			&i.FailureCount,
 			&i.RetryAfter,
 			&i.OriginObservation,
+			&i.BranchCaseCutoff,
+			&i.OriginCaseCutoff,
 		); err != nil {
 			return nil, err
 		}
@@ -136,10 +140,11 @@ func (q *Queries) ReadLinkedOriginCandidates(ctx context.Context, keys any) ([]F
 }
 
 const upsertForgeOriginObservation = `-- name: UpsertForgeOriginObservation :exec
-INSERT INTO forge_pull_requests (workspace_id, repo_key, branch, origin_observation)
-VALUES (?1, ?2, ?3, ?4)
+INSERT INTO forge_pull_requests (workspace_id, repo_key, branch, origin_observation, origin_case_cutoff)
+VALUES (?1, ?2, ?3, ?4, (SELECT last_seq FROM case_attempt_clock WHERE id = 1))
 ON CONFLICT(workspace_id, repo_key, branch) DO UPDATE SET
- origin_observation = excluded.origin_observation
+ origin_observation = excluded.origin_observation,
+ origin_case_cutoff = excluded.origin_case_cutoff
 `
 
 type UpsertForgeOriginObservationParams struct {
@@ -161,9 +166,9 @@ func (q *Queries) UpsertForgeOriginObservation(ctx context.Context, arg UpsertFo
 
 const upsertForgePullRequest = `-- name: UpsertForgePullRequest :exec
 INSERT INTO forge_pull_requests (
- workspace_id, repo_key, branch, title, provider, pr_number, pr_url, pr_state, merged, draft, head_sha, base_ref, checks_state, checks_passed, checks_failed, checks_pending, checks_failed_names, review_decision, mergeable, pr_updated_at, observed_at, lookup_state, lookup_cause, attempt_at, failure_count, retry_after
+ workspace_id, repo_key, branch, title, provider, pr_number, pr_url, pr_state, merged, draft, head_sha, base_ref, checks_state, checks_passed, checks_failed, checks_pending, checks_failed_names, review_decision, mergeable, pr_updated_at, observed_at, lookup_state, lookup_cause, attempt_at, failure_count, retry_after, branch_case_cutoff
 ) VALUES (
- ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26
+ ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, (SELECT last_seq FROM case_attempt_clock WHERE id = 1)
 ) ON CONFLICT(workspace_id, repo_key, branch) DO UPDATE SET
  title = excluded.title,
  provider = excluded.provider,
@@ -187,7 +192,8 @@ INSERT INTO forge_pull_requests (
  lookup_cause = excluded.lookup_cause,
  attempt_at = excluded.attempt_at,
  failure_count = excluded.failure_count,
- retry_after = excluded.retry_after
+ retry_after = excluded.retry_after,
+ branch_case_cutoff = excluded.branch_case_cutoff
 `
 
 type UpsertForgePullRequestParams struct {

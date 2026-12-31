@@ -10,6 +10,7 @@ import (
 
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
+	"github.com/compozy/compozy/internal/worktree"
 )
 
 const (
@@ -150,8 +151,7 @@ func backfillCaseRows[T any](
 					break
 				}
 			}
-			// A message can make a later admission eligible. Only an empty message batch ends that phase.
-			if after == len(rows) && len(rows) < b.limit && b.position.Phase != "messages" {
+			if after == len(rows) && len(rows) < b.limit {
 				return endOfPhase, nil
 			}
 			return next, nil
@@ -263,27 +263,21 @@ func (b *caseBackfill) messages(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("list admissions for case backfill: %w", err)
 		}
-		if err := backfillCaseRows(ctx, b, ids, "pull_requests", caseBackfillID, b.replayMessage); err != nil {
-			return err
-		}
 		if len(ids) == 0 {
-			return nil
+			return b.advance(ctx, caseBackfillPosition{Phase: "pull_requests", Complete: b.position.Complete})
+		}
+		for _, id := range ids {
+			if err := b.replayMessage(ctx, id); err != nil {
+				return err
+			}
 		}
 		remaining -= len(ids)
 	}
 	return nil
 }
 
-func (b *caseBackfill) replayMessage(ctx context.Context, tx *store.WriteTx, id string) error {
-	row, err := sqlcgen.New(tx).GetCaseAdmission(ctx, id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	replayCaseMessage(ctx, tx, &row, b.now)
-	return nil
+func (b *caseBackfill) advance(ctx context.Context, next caseBackfillPosition) error {
+	return b.write(ctx, func(context.Context, *store.WriteTx) (caseBackfillPosition, error) { return next, nil })
 }
 
 func (b *caseBackfill) pullRequests(ctx context.Context) error {
@@ -293,22 +287,79 @@ func (b *caseBackfill) pullRequests(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("list pull requests for case backfill: %w", err)
 	}
-	key := func(row sqlcgen.ListCaseBackfillPullRequestsRow) string {
-		return row.WorkspaceID + "\n" + row.RepoKey + "\n" + row.Branch
+	for _, key := range rows {
+		source := worktree.PullRequestKey{WorkspaceID: key.WorkspaceID, RepoKey: key.RepoKey, Branch: key.Branch}
+		if err := b.repo.projectPendingCasePullRequests(ctx, source); err != nil {
+			return err
+		}
+		targets, err := prepareCasePullRequestReplay(ctx, b.repo.readQueries, source)
+		if err != nil {
+			return fmt.Errorf("prepare case pull request replay: %w", err)
+		}
+		after := casePullRequestSourceID(source)
+		if err := b.writeTargets(ctx, after, len(targets), func(ctx context.Context, tx *store.WriteTx, i int) error {
+			return targets[i].record(ctx, tx, b.now)
+		}); err != nil {
+			return err
+		}
 	}
-	return backfillCaseRows(ctx, b, rows, caseBackfillReports, key, b.replayPullRequest)
+	if len(rows) < b.limit {
+		return b.advance(ctx, caseBackfillPosition{Phase: caseBackfillReports, Complete: true})
+	}
+	return nil
 }
 
-func (b *caseBackfill) replayPullRequest(
-	ctx context.Context, tx *store.WriteTx, key sqlcgen.ListCaseBackfillPullRequestsRow,
+// Only the final batch advances the source cursor. An interrupted source can replay its committed prefix.
+func (b *caseBackfill) writeTargets(
+	ctx context.Context,
+	after string,
+	count int,
+	apply func(context.Context, *store.WriteTx, int) error,
 ) error {
-	row, err := sqlcgen.New(tx).GetCasePullRequest(ctx, sqlcgen.GetCasePullRequestParams(key))
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
+	return writeCaseBatches(
+		ctx,
+		count,
+		func(ctx context.Context, batch func(context.Context, *store.WriteTx) (bool, error)) error {
+			return b.write(ctx, func(ctx context.Context, tx *store.WriteTx) (caseBackfillPosition, error) {
+				done, err := batch(ctx, tx)
+				next := b.position
+				if done {
+					next.After = after
+				}
+				return next, err
+			})
+		},
+		func(ctx context.Context, tx *store.WriteTx, i int) error {
+			return isolateCaseRow(ctx, tx, after, func() error { return apply(ctx, tx, i) })
+		},
+	)
+}
+
+func writeCaseBatches(
+	ctx context.Context,
+	count int,
+	write func(context.Context, func(context.Context, *store.WriteTx) (bool, error)) error,
+	apply func(context.Context, *store.WriteTx, int) error,
+) error {
+	for first := 0; ; {
+		after := first
+		err := write(ctx, func(ctx context.Context, tx *store.WriteTx) (bool, error) {
+			started := time.Now()
+			after = first
+			for after < min(first+caseBackfillRowsPerWrite, count) {
+				if err := apply(ctx, tx, after); err != nil {
+					return false, err
+				}
+				after++
+				if time.Since(started) >= caseBackfillWriteBudget {
+					break
+				}
+			}
+			return after == count, nil
+		})
+		if err != nil || after == count {
+			return err
+		}
+		first = after
 	}
-	if err != nil {
-		return err
-	}
-	replayCasePullRequests(ctx, tx, row, b.now)
-	return nil
 }
