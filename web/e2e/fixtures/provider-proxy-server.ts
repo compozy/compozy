@@ -75,10 +75,14 @@ function credentialFile({ account, authIndex, upstreamID }: ProxyCredential) {
   };
 }
 
-async function readJSON(request: IncomingMessage): Promise<Record<string, unknown>> {
+async function readBody(request: IncomingMessage): Promise<string> {
   const chunks: Buffer[] = [];
   for await (const chunk of request) chunks.push(Buffer.from(chunk));
-  return JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>;
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+async function readJSON(request: IncomingMessage): Promise<Record<string, unknown>> {
+  return JSON.parse(await readBody(request)) as Record<string, unknown>;
 }
 
 /**
@@ -115,7 +119,8 @@ export async function startProviderProxyServer(
         return;
       }
       // The mock ACP agent makes this request at the start of each turn (`proxy_verify_path`).
-      case "GET /v1/messages": {
+      case "POST /v1/messages": {
+        await readBody(request);
         const open = accounts.some(
           ({ provider, requiresSignIn, waitsUntil }) =>
             provider === "claude" && !requiresSignIn && !waitsUntil
