@@ -85,6 +85,40 @@ func TestLinuxProcessTree(t *testing.T) {
 		})
 	}
 
+	for _, tc := range []struct {
+		name                 string
+		exitList, exitMarker bool
+	}{
+		{name: "Should prove absence when every listed process stays alive"},
+		{name: "Should not prove absence when a listed process exits before its identity is read", exitList: true},
+		{name: "Should not prove absence when a process exits while its markers are read", exitMarker: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			exit := func(files fstest.MapFS) { delete(files, "102/stat") }
+			proc := &changingProcessDirectory{
+				MapFS: fstest.MapFS{
+					"101/stat": linuxGroupStat(101, 100),
+					"102/stat": linuxGroupStat(102, 100),
+				},
+				afterList: func(files fstest.MapFS) {
+					if tc.exitList {
+						exit(files)
+					}
+				},
+				beforeRead: func(files fstest.MapFS, name string) {
+					if tc.exitMarker && name == "102/environ" {
+						exit(files)
+					}
+				},
+			}
+			_, complete, err := readLinuxProcessesForExit(t.Context(), proc, linuxClock{boot: 100, ticks: 100})
+			if want := !tc.exitList && !tc.exitMarker; err != nil || complete != want {
+				t.Fatalf("exit scan complete = %v, error = %v; want %v", complete, err, want)
+			}
+		})
+	}
+
 	t.Run("Should distinguish kernel threads by flags even with identical command names", func(t *testing.T) {
 		t.Parallel()
 		for _, tc := range []struct {
@@ -257,7 +291,15 @@ func TestLinuxProcessGroup(t *testing.T) {
 
 type changingProcessDirectory struct {
 	fstest.MapFS
-	afterList func(fstest.MapFS)
+	afterList  func(fstest.MapFS)
+	beforeRead func(fstest.MapFS, string)
+}
+
+func (p *changingProcessDirectory) ReadFile(name string) ([]byte, error) {
+	if p.beforeRead != nil {
+		p.beforeRead(p.MapFS, name)
+	}
+	return p.MapFS.ReadFile(name)
 }
 
 func (p *changingProcessDirectory) ReadDir(name string) ([]fs.DirEntry, error) {

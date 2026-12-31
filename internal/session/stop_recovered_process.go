@@ -20,8 +20,12 @@ func (m *Manager) recoveredTerminationTarget(meta *store.SessionMeta) (*AgentPro
 	}
 	proc := NewAgentProcess(AgentProcessOptions{Done: make(chan struct{})})
 	if unrecordedLaunch(meta) && scansRecoveredACPGroup() {
+		scan := m.scanForExit
+		if scan == nil {
+			scan = procutil.ScanProcessesForExit
+		}
 		verify := func(ctx context.Context, _ *AgentProcess) (bool, error) {
-			return verifyUnrecordedLaunchExit(ctx, meta.ID, procutil.ScanProcesses)
+			return verifyUnrecordedLaunchExit(ctx, meta.ID, scan)
 		}
 		observe := func(ctx context.Context, proc *AgentProcess) error {
 			_, err := verify(ctx, proc)

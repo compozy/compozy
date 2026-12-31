@@ -30,6 +30,53 @@ func scanProcesses(ctx context.Context, environment bool, pgid int) ([]ScannedPr
 	return readLinuxProcesses(ctx, os.DirFS(linuxProcRoot), clock, environment, pgid)
 }
 
+func scanProcessesForExit(ctx context.Context) ([]ScannedProcess, bool, error) {
+	clock, err := linuxProcessClock()
+	if err != nil {
+		return nil, false, err
+	}
+	return readLinuxProcessesForExit(ctx, os.DirFS(linuxProcRoot), clock)
+}
+
+// readLinuxProcessesForExit compares the PIDs listed before the scan with the rows that still have
+// readable markers after it. A PID that is gone, or a process that died before its markers were read,
+// can hide a fork.
+func readLinuxProcessesForExit(ctx context.Context, proc fs.FS, clock linuxClock) ([]ScannedProcess, bool, error) {
+	entries, err := fs.ReadDir(proc, ".")
+	if err != nil {
+		return nil, false, fmt.Errorf("read process directory: %w", err)
+	}
+	rows, complete, err := readLinuxProcesses(ctx, proc, clock, true, 0)
+	if err != nil {
+		return nil, false, err
+	}
+	read := make(map[int]*ScannedProcess, len(rows))
+	for i := range rows {
+		read[rows[i].PID] = &rows[i]
+	}
+	for _, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return nil, false, err
+		}
+		pid, err := strconv.Atoi(entry.Name())
+		if err != nil {
+			continue
+		}
+		p := read[pid]
+		if p == nil {
+			return rows, false, nil
+		}
+		if p.Zombie {
+			continue
+		}
+		current, err := readLinuxProcessStatByName(proc, entry.Name(), pid, clock)
+		if err != nil || current.Zombie || current.KernelToken != p.KernelToken {
+			return rows, false, nil
+		}
+	}
+	return rows, complete, nil
+}
+
 func scanProcessGroup(ctx context.Context, pgid int) ([]ScannedProcess, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, false, err

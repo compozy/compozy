@@ -25,6 +25,32 @@ func scanProcessGroup(ctx context.Context, pgid int) ([]ScannedProcess, bool, er
 	return scanProcesses(ctx, true, pgid)
 }
 
+// scanProcessesForExit reads the process table again after the markers. A process that died in between
+// can hide a fork.
+func scanProcessesForExit(ctx context.Context) ([]ScannedProcess, bool, error) {
+	rows, complete, err := scanProcesses(ctx, true, 0)
+	if err != nil {
+		return nil, false, err
+	}
+	after, afterComplete, err := scanProcesses(ctx, false, 0)
+	if err != nil {
+		return nil, false, err
+	}
+	alive := make(map[int]time.Time, len(after))
+	for i := range after {
+		if !after[i].Zombie {
+			alive[after[i].PID] = after[i].StartedAt
+		}
+	}
+	for i := range rows {
+		started, ok := alive[rows[i].PID]
+		if !rows[i].Zombie && (!ok || !started.Equal(rows[i].StartedAt)) {
+			return rows, false, nil
+		}
+	}
+	return rows, complete && afterComplete, nil
+}
+
 func scanProcesses(ctx context.Context, environment bool, pgid int) ([]ScannedProcess, bool, error) {
 	return scanProcessesWithCache(
 		ctx,
