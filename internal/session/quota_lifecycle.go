@@ -223,7 +223,13 @@ func (m *Manager) checkSilentQuotaTurn(
 	if !routed || pool.Status != ProviderPoolWaiting || !pool.ResumeSessions {
 		return
 	}
-	if m.hasQuotaWaitForSourceTurn(ctx, target.ID, turnID) {
+	quotaExists, err := m.hasQuotaWaitForSourceTurn(ctx, target.ID, turnID)
+	if err != nil {
+		m.sessionLogger(target).WarnContext(ctx, "session: check quota wait for silent turn failed",
+			"turn_id", turnID, "error", err)
+		return
+	}
+	if quotaExists {
 		return
 	}
 	activeTurn, hasTurn := m.quotaWaitTrack.activeTurn(target.ID)

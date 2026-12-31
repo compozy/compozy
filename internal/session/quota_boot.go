@@ -217,12 +217,11 @@ func (m *Manager) hasPendingQuotaWait(ctx context.Context, sessionID string) boo
 	return false
 }
 
-func (m *Manager) hasQuotaWaitForSourceTurn(ctx context.Context, sessionID, turnID string) bool {
+func (m *Manager) hasQuotaWaitForSourceTurn(ctx context.Context, sessionID, turnID string) (bool, error) {
 	if m == nil || m.inputQueue == nil || strings.TrimSpace(sessionID) == "" || strings.TrimSpace(turnID) == "" {
-		return false
+		return false, nil
 	}
-	exists, err := m.inputQueue.HasQuotaWaitForSourceTurn(ctx, sessionID, turnID)
-	return err == nil && exists
+	return m.inputQueue.HasQuotaWaitForSourceTurn(ctx, sessionID, turnID)
 }
 
 // recoverQuotaWaitSessionsForBoot registers shutdown-stopped sessions with pending quota wait rows

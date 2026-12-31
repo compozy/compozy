@@ -1971,7 +1971,8 @@ func TestSubagentQuotaWaitBehavior(t *testing.T) {
 
 type failingQuotaWaitInputStore struct {
 	*globaldb.GlobalDB
-	enqueueErr error
+	enqueueErr       error
+	hasSourceTurnErr error
 }
 
 func (s *failingQuotaWaitInputStore) EnqueueQuotaWaitInput(
@@ -1982,6 +1983,17 @@ func (s *failingQuotaWaitInputStore) EnqueueQuotaWaitInput(
 		return store.SessionInputQueueEntry{}, false, s.enqueueErr
 	}
 	return s.GlobalDB.EnqueueQuotaWaitInput(ctx, req)
+}
+
+func (s *failingQuotaWaitInputStore) HasQuotaWaitForSourceTurn(
+	ctx context.Context,
+	sessionID string,
+	sourceTurnID string,
+) (bool, error) {
+	if s.hasSourceTurnErr != nil {
+		return false, s.hasSourceTurnErr
+	}
+	return s.GlobalDB.HasQuotaWaitForSourceTurn(ctx, sessionID, sourceTurnID)
 }
 
 type quotaEventHookRecorder struct {

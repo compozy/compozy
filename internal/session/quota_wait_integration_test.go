@@ -4,6 +4,7 @@ package session
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	eventspkg "github.com/compozy/compozy/internal/events"
+	"github.com/compozy/compozy/internal/session/inputqueue"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/transcript"
@@ -937,6 +939,97 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 				active, ok := restarted.Get(sAfterRow.ID)
 				return done && ok && !active.IsPrompting()
 			})
+		},
+	)
+
+	t.Run(
+		"Should propagate error and refuse restart continuation when quota source-turn read fails (UT-035)",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(start)
+			pools := newMutableTestProviderPools()
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, db := newQuotaTestHarness(t, clock, pools, router)
+
+			sess, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "it006-source-turn-read-err", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create() error = %v", err)
+			}
+			if err := h.manager.recordRestartBoundary(sess, promptRequest{
+				turnID: "turn-read-err",
+			}); err != nil {
+				t.Fatalf("recordRestartBoundary() error = %v", err)
+			}
+			if err := h.manager.recordEvent(ctx, sess, acp.AgentEvent{
+				Type:      acp.EventTypeUserMessage,
+				SessionID: sess.Info().ACPSessionID,
+				TurnID:    "turn-read-err",
+				Text:      "work with unreadable quota store",
+				Timestamp: start,
+			}); err != nil {
+				t.Fatalf("recordEvent() error = %v", err)
+			}
+			if err := h.manager.Shutdown(ctx); err != nil {
+				t.Fatalf("Shutdown() error = %v", err)
+			}
+
+			readErr := errors.New("sqlite quota wait read failed")
+			restarted := newManagerWithHarness(t, h,
+				WithSessionCatalog(db),
+				WithSessionInputQueueStore(db),
+				WithNow(clock.Now),
+				WithProviderPools(pools),
+				WithProviderProxy(router),
+			)
+			cleanupTestManager(t, restarted)
+			failingQueue, err := inputqueue.New(
+				&failingQuotaWaitInputStore{GlobalDB: db, hasSourceTurnErr: readErr},
+				inputqueue.Config{QueueCap: 32, MaxTextBytes: 1 << 20},
+				inputqueue.WithClock(clock.Now),
+			)
+			if err != nil {
+				t.Fatalf("inputqueue.New() error = %v", err)
+			}
+			restarted.inputQueue = failingQueue
+
+			infos, err := restarted.ListAll(ctx)
+			if err != nil {
+				t.Fatalf("ListAll() error = %v", err)
+			}
+			if err := restarted.CaptureRestartInterruptions(ctx, infos); !errors.Is(err, readErr) {
+				t.Fatalf("CaptureRestartInterruptions() error = %v, want %v", err, readErr)
+			}
+			if settled, sErr := restarted.RestartInterruptionSettled(ctx, sess.ID); sErr != nil || !settled {
+				t.Fatalf("RestartInterruptionSettled() after read failure = (%t, %v), want (true, nil)", settled, sErr)
+			}
+
+			// Even if an interruption event already existed, pendingRestartCheckpoint must return the read error
+			// instead of starting a duplicate restart continuation.
+			meta, err := restarted.readMetaWithContext(ctx, sess.ID)
+			if err != nil {
+				t.Fatalf("readMetaWithContext() error = %v", err)
+			}
+			if err := restarted.appendRestartEvent(
+				ctx,
+				&meta,
+				restartInterruptedEvent,
+				restartCheckpointFromMeta(&meta, "turn-read-err"),
+				"Interrupted by CompozyOS restart.",
+			); err != nil {
+				t.Fatalf("appendRestartEvent() error = %v", err)
+			}
+			if _, pending, pErr := restarted.pendingRestartCheckpoint(
+				ctx,
+				&meta,
+			); pending ||
+				!errors.Is(pErr, readErr) {
+				t.Fatalf("pendingRestartCheckpoint() = (pending=%t, err=%v), want (false, %v)",
+					pending, pErr, readErr)
+			}
 		},
 	)
 }
