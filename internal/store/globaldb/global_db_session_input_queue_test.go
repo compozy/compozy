@@ -5407,16 +5407,12 @@ func TestGlobalDBSessionInputQueueQuotaWait(t *testing.T) {
 				archived bool,
 			) {
 				t.Helper()
-				var archivedAt *time.Time
-				if archived {
-					archivedAt = &now
-				}
 				err := db.RegisterSession(ctx, &store.SessionInfo{
 					ID: id, ProfileID: store.DefaultProfileID, AgentName: "coder",
 					WorkspaceID: workspaceID, SessionType: "user",
 					State: state, StopReason: stopReason, StopActor: stopActor,
-					StopDetail: stopDetail, ArchivedAt: archivedAt,
-					CreatedAt: now, RuntimeStatus: store.SessionRuntimeUnbound,
+					StopDetail: stopDetail,
+					CreatedAt:  now, RuntimeStatus: store.SessionRuntimeUnbound,
 				})
 				if err != nil {
 					t.Fatalf("RegisterSession(%s) error = %v", id, err)
@@ -5431,6 +5427,11 @@ func TestGlobalDBSessionInputQueueQuotaWait(t *testing.T) {
 					Text: "replay", QuotaWait: wait, Now: now,
 				}); err != nil {
 					t.Fatalf("EnqueueQuotaWaitInput(%s) error = %v", id, err)
+				}
+				if archived {
+					if _, err := db.SetSessionArchived(ctx, workspaceID, id, true); err != nil {
+						t.Fatalf("SetSessionArchived(%s) error = %v", id, err)
+					}
 				}
 			}
 
