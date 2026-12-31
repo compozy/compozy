@@ -15,6 +15,7 @@ import {
   sessionFolderId,
 } from "../lib/session-folders";
 import type { SessionListPair } from "../lib/session-list-groups";
+import type { SessionListShelf } from "../lib/session-list-shelf";
 import type { SessionBulkFolderMenu } from "../lib/session-selection-verbs";
 import { sessionListPairKey } from "../lib/session-list-group-rows";
 import { sessionComputerOf, sessionRowKeyFor } from "../lib/session-row-ref";
@@ -57,6 +58,7 @@ export function useSessionListBulkFolders(options: {
   sessions: readonly SessionPayload[];
   selectedIds: ReadonlySet<string>;
   visibleOrder: readonly string[];
+  shelf: SessionListShelf;
   /** Another bulk operation is running. */
   busy: boolean;
   onMoved: () => void;
@@ -167,15 +169,17 @@ function bulkFolderSelection(
     sessions,
     selectedIds,
     visibleOrder,
+    shelf,
   }: {
     source: SessionBulkFolderSource;
     sessions: readonly SessionPayload[];
     selectedIds: ReadonlySet<string>;
     visibleOrder: readonly string[];
+    shelf: SessionListShelf;
   },
   locale: Locale
 ) {
-  const move = sessionBulkMove(sessions, selectedIds, visibleOrder, locale);
+  const move = sessionBulkMove(sessions, selectedIds, visibleOrder, locale, shelf);
   const pairs = selectionPairs(move.sessions, source.pairOf);
   const distinctComputers = new Set(
     move.sessions.map(session => {
