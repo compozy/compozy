@@ -79,8 +79,9 @@ their own retry rules.
   or send "continue". The oldest waiting session continues first.
 - `state: "continuing"`: quota returned and the turn starts again. Wait for its output.
 - `state: "resume_off"`: the session does not continue by itself. Send a prompt after an account returns.
-- `state: "attempts_ended"`: the automatic attempts stopped with a prompt still in the queue. The session is no
-  longer `waiting`. A new prompt starts another attempt, and the kept prompt runs before it.
+- `state: "attempts_ended"`: five failed attempts stopped the automatic resume, and the wait stays saved. The session
+  is no longer `waiting`. A new prompt starts another attempt. With `message_waiting: true`, the kept prompt runs
+  before it.
 - An `error` event with `provider_error.quota_wait: true` is a refusal that the wait handles. Do not report it as
   a failure. Read `quota_wait` for the present state.
 - If the turn did no work, CompozyOS sends the original prompt again. If the turn did work, CompozyOS sends a
@@ -88,13 +89,21 @@ their own retry rules.
 - After that prompt, check the files, commits and external effects before you repeat an action.
 - A new prompt replaces the wait when the turn already did work. If the turn did no work, the original prompt
   runs first, and the new prompt follows.
+- An attempt that fails before the turn starts also counts as a refusal. A `provider_failure` transcript marker has the
+  cause.
 - After five refusals without progress, the automatic attempts stop, and the operator decides. If the turn already
   did work, no prompt is kept and `quota_wait` is absent. The last `error` event then has no
   `provider_error.quota_wait`, so treat it as a normal provider error. A transcript marker records the stop.
 - The wait survives the end of the daemon: a restart, `compozy daemon stop`, an app quit, a computer reboot or a
-  crash. A session that the operator stops, archives or deletes does not continue.
+  crash. A stop, archive or delete of the session ends the wait, also when the session was already stopped. The stop of
+  a parent ends the wait of each child that stops with it.
+- After a daemon start, five failed attempts to open the session set `attempts_ended`. The daemon log has the cause.
+  The attempts start again when the state of the pool changes or when a new prompt arrives.
+- If the agent process crashes while the daemon runs, the wait ends. A prompt that did not run gets a "not sent" marker.
+- If the daemon crashes while it starts a waiting prompt, that prompt gets a "not sent" marker, but the turn may have
+  run. Check the files, commits and external effects before you send it again.
 - With `session.restart.auto_continue = false`, the session does not continue by itself after the daemon starts again.
-  A prompt that did not run stays saved, and it runs before the next prompt.
+  If the turn already did work, the wait ends. A prompt that did not run stays saved, and it runs before the next prompt.
 - `provider_proxy.resume_sessions = false` shows the limit and does not continue the session.
 - The TTL of a spawned session stops during the wait.
 - `POST /api/workspaces/{workspace_id}/sessions/{session_id}/quota-wait/cancel` ends the wait. It has no CLI verb

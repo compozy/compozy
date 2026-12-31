@@ -55,13 +55,21 @@ keys and fictional account names.
 10. During a wait, restart the daemon. The wait stays, and the session continues when an account returns. Repeat with
     `compozy daemon stop` and a later `compozy daemon start`, with an app quit, and with a killed daemon process. The result
     is the same each time, and each message runs one time. Stop a session during its wait, then restart the daemon and
-    return an account. That session does not continue. Repeat with an archived session and with a deleted one. Then set
-    `session.restart.auto_continue = false` and restart during a wait. No session continues by itself. A message that did
-    not run stays saved, and it runs before the next message.
+    return an account. That session does not continue. Repeat with an archived session, with a deleted one, with a session that
+    was already stopped, and with a child whose parent you stop. Then set `session.restart.auto_continue = false` and
+    restart during a wait. No session continues by itself. A wait whose turn already did work ends. A message that did not
+    run stays saved, and it runs before the next message.
 11. Refuse the same session five times. The automatic attempts stop, and the message stays. The notice reads
     **Automatic resume stopped**, and `quota_wait.state` is `attempts_ended`. Send a new message. The message that did not run
     goes first. Repeat with a turn that already did work. `quota_wait` is absent. The session shows the provider error
     with its actions, and the transcript shows `Stopped continuing by itself after repeated quota refusals`.
+    Then return an account and make the start of the waiting turn fail. The transcript shows `The queued message still waits.`
+    with the cause, and `quota_wait.attempt` increases by one. Restart the daemon and make the session fail to open five
+    times. The notice reads **Automatic resume stopped**, and the message stays. Change the state of the pool. The session
+    tries again. Repeat, but send a message in place of the pool change.
+    Kill the agent process during a wait while the daemon runs. The wait ends, and a message that did not run shows
+    **Not sent**. Kill the daemon after it takes a waiting message and before the turn starts. After the next start, the message
+    shows **Not sent**, and it does not run by itself.
 12. Click **Don't continue** during a wait. The notice goes away, and a message that did not run shows **Not sent**. Repeat
     with the cancel route. Then turn off **Continue sessions when quota returns** and refuse a turn. The notice reads
     **Automatic resume is off** and has no **Don't continue**. `quota_wait.state` is `resume_off`. Repeat, but turn the setting off

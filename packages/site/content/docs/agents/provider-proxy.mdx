@@ -263,15 +263,26 @@ Limits of the wait:
 
 - After the first refusal, a session continues when an account returns. After the second one, the next
   attempt also waits at least one minute. This delay doubles with each refusal.
+- An attempt that fails before the turn starts also counts as a refusal. The transcript shows the cause after
+  `The queued message still waits.`
 - After five refusals without progress, CompozyOS stops the automatic attempts. Send a new message to try
   again. If your first message did not run, the notice reads **Automatic resume stopped**, and that message
   runs before the new one. If the agent already did work, the session shows the provider error with its
   actions, and the transcript shows `Stopped continuing by itself after repeated quota refusals`.
 - The wait survives the end of the daemon: a restart, `compozy daemon stop`, an app quit, a computer reboot,
-  or a crash. When the daemon starts again, the session waits again. A session that you stop, archive, or
-  delete does not continue.
+  or a crash. When the daemon starts again, the session waits again.
+- After a daemon start, CompozyOS tries five times to open the session again. If each attempt fails, the
+  notice reads **Automatic resume stopped**. The wait stays saved, and the daemon log has the cause. CompozyOS tries again when the state of
+  the provider accounts changes or when you send a message.
+- A session that you stop, archive, or delete does not continue, also when it was already stopped. If you
+  stop a parent session, the wait of each child session that stops with it ends too.
+- If the agent process crashes while the daemon runs, the wait ends. A message that did not run shows
+  **Not sent**.
+- If the daemon crashes while it starts a waiting message, that message shows **Not sent**. The turn may have
+  run, so check the result before you send the message again.
 - If `session.restart.auto_continue` is `false`, a session does not continue by itself after the daemon starts
-  again. A message that did not run stays saved, and it runs before your next message.
+  again. If the agent already did work, the wait ends. A message that did not run stays saved, and it runs
+  before your next message.
 - The time limit of a child session stops during the wait.
 - Loops, Goals, and automations do not use this wait. They keep their own retry rules.
 - A provider on its direct sign-in does not use this wait. See
@@ -370,12 +381,12 @@ change it. A session that waits has `waiting_on: "provider_quota"` and a `quota_
 time is known. `message_waiting` is `true` when a message of the operator did not run yet and stays in the
 queue. `state` has one of these values:
 
-| `state`          | Meaning                                                                                                                         |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `waiting`        | The session continues by itself when an account returns.                                                                        |
-| `continuing`     | Quota returned. The session starts again, and the agent did not answer yet.                                                     |
-| `resume_off`     | The session does not continue by itself. Send a message after an account returns.                                               |
-| `attempts_ended` | Five refusals stopped the automatic attempts, and a message is still in the queue. `waiting_on` no longer has `provider_quota`. |
+| `state`          | Meaning                                                                                                                   |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `waiting`        | The session continues by itself when an account returns.                                                                  |
+| `continuing`     | Quota returned. The session starts again, and the agent did not answer yet.                                               |
+| `resume_off`     | The session does not continue by itself. Send a message after an account returns.                                         |
+| `attempts_ended` | Five failed attempts stopped the automatic resume. The wait stays saved, and `waiting_on` no longer has `provider_quota`. |
 
 In the event stream, an `error` event with `provider_error.quota_wait: true` is a refusal that the quota wait
 handles.
