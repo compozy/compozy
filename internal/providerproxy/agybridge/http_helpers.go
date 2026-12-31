@@ -359,8 +359,15 @@ func (b *Bridge) forwardModelAction(
 	copyRedactedResponseHeaders(w.Header(), resp.Header, binding.clientKey)
 	w.WriteHeader(resp.StatusCode)
 	if streamErr := streamRedactedResponseBody(w, bodySrc, binding.clientKey); streamErr != nil {
-		b.logger.Debug("agybridge: stream upstream response body", "status", resp.StatusCode, logKeyError, streamErr)
+		b.abortIncompleteResponse(resp.StatusCode, streamErr)
 	}
+}
+
+// abortIncompleteResponse breaks the connection after the status was sent. A normal return would end the
+// response cleanly, and the agent would accept a part of the answer as the full answer.
+func (b *Bridge) abortIncompleteResponse(status int, err error) {
+	b.logger.Debug("agybridge: upstream response is incomplete", "status", status, logKeyError, err)
+	panic(http.ErrAbortHandler)
 }
 
 func (b *Bridge) writeGenAIError(w http.ResponseWriter, status int, grpcStatus, message string) {

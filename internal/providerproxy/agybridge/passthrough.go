@@ -309,7 +309,7 @@ func (b *Bridge) handlePassthrough(
 	copyPassthroughResponseHeaders(w.Header(), resp.Header, binding.clientKey, decodedGzip)
 	w.WriteHeader(resp.StatusCode)
 	if streamErr := streamRedactedResponseBody(w, bodySrc, binding.clientKey); streamErr != nil {
-		b.logger.Debug("agybridge: stream passthrough response body", "status", resp.StatusCode, logKeyError, streamErr)
+		b.abortIncompleteResponse(resp.StatusCode, streamErr)
 	}
 }
 
