@@ -52,8 +52,8 @@ func (t *quotaReopenTracker) take(sessionID string) bool {
 // stopCauseEndsQuotaWait reports stop causes that intentionally end a session and therefore
 // terminate pending quota waits: operator/agent/parent stops, archive, delete, conversation
 // clear/rewind, session move, worker TTL, owner release, hook denial, timeout, and inactivity.
-// Daemon-set failure causes (CauseProcessExited, CauseFailed, CauseQuotaWait, CauseNone) keep
-// pending quota waits so the session resumes when quota returns.
+// CauseProcessExited, CauseQuotaWait and CauseNone keep the waits, and the session resumes when quota
+// returns. The callers decide CauseFailed: only a fatal prompt failure keeps the waits.
 func stopCauseEndsQuotaWait(cause StopCause) bool {
 	switch cause {
 	case CauseUserRequested,
