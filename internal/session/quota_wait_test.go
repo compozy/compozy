@@ -13,6 +13,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
@@ -2320,6 +2321,130 @@ func TestSubagentQuotaWaitBehavior(t *testing.T) {
 			})
 		},
 	)
+
+	t.Run("Should settle a finished child only after its quota wait is readable [A-08]", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			s, _, rt := newSubagentTestService(t)
+			row := requireSubagent(t, s, subagentTestRequest())
+			childID := *row.ChildSessionID
+			readErr := errors.New("database is locked")
+			setWait := func(err error) {
+				rt.mu.Lock()
+				defer rt.mu.Unlock()
+				snap := rt.snapshots[childID]
+				snap.Active, snap.quotaWaitErr = false, err
+				rt.snapshots[childID] = snap
+				rt.results[childID] = "the final answer"
+			}
+
+			setWait(readErr)
+			if err := s.OnChildSettled(t.Context(), childID); !errors.Is(err, readErr) {
+				t.Fatalf("OnChildSettled() error = %v, want %v", err, readErr)
+			}
+			// The first retry fails too, so the second one runs after the doubled delay.
+			time.Sleep(s.recoveryRetryDelay)
+			synctest.Wait()
+			open, err := s.Get(t.Context(), "ws", row.ID)
+			if err != nil || store.IsSubagentStatusTerminal(open.Status) {
+				t.Fatalf("subagent with an unreadable quota wait = (%+v, %v), want it open", open, err)
+			}
+
+			setWait(nil)
+			time.Sleep(2 * s.recoveryRetryDelay)
+			synctest.Wait()
+			settled, err := s.Get(t.Context(), "ws", row.ID)
+			if err != nil || settled.Status != store.SubagentStatusCompleted ||
+				settled.Result == nil || *settled.Result != "the final answer" {
+				t.Fatalf("subagent after the retry = (%+v, %v), want its final answer", settled, err)
+			}
+		})
+	})
+
+	t.Run("Should recover a stopped child only after its quota wait is readable [A-08]", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			s, db, rt := newSubagentTestService(t)
+			row := requireSubagent(t, s, subagentTestRequest())
+			childID := *row.ChildSessionID
+			readErr := errors.New("database is locked")
+			rt.mu.Lock()
+			snap := rt.snapshots[childID]
+			info := *snap.Info
+			info.State, info.StopReason = StateStopped, store.StopShutdown
+			snap.Info, snap.Active, snap.quotaWaitErr = &info, false, readErr
+			rt.snapshots[childID] = snap
+			rt.errorResume = ErrRestartContinuationSkipped
+			rt.mu.Unlock()
+
+			stored, err := db.GetSubagent(t.Context(), "ws", row.ID)
+			if err != nil {
+				t.Fatalf("GetSubagent() error = %v", err)
+			}
+			if err := s.recoverChild(t.Context(), &stored); !errors.Is(err, readErr) {
+				t.Fatalf("recoverChild() error = %v, want %v", err, readErr)
+			}
+			open, err := s.Get(t.Context(), "ws", row.ID)
+			if err != nil || store.IsSubagentStatusTerminal(open.Status) {
+				t.Fatalf("subagent with an unreadable quota wait = (%+v, %v), want it open", open, err)
+			}
+
+			rt.mu.Lock()
+			snap = rt.snapshots[childID]
+			snap.quotaWaitErr = nil
+			rt.snapshots[childID] = snap
+			rt.errorResume = nil
+			rt.mu.Unlock()
+			time.Sleep(s.recoveryRetryDelay)
+			synctest.Wait()
+			rt.mu.Lock()
+			resumed := rt.snapshots[childID].Active
+			rt.mu.Unlock()
+			if !resumed {
+				t.Fatal("stopped child was not recovered after its quota wait became readable")
+			}
+		})
+	})
+
+	t.Run("Should report an unreadable quota wait in the snapshot of a child [A-08]", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		clock := newTestQuotaClock(time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC))
+		h, db := newQuotaTestHarness(t, clock, newMutableTestProviderPools(), nil)
+		readErr := errors.New("database is locked")
+		var unreadable atomic.Bool
+		manager := newManagerWithHarness(t, h,
+			WithSessionCatalog(db),
+			WithSessionInputQueueStore(&failingQuotaWaitInputStore{GlobalDB: db, pendingWaitsHook: func(string) error {
+				if unreadable.Load() {
+					return readErr
+				}
+				return nil
+			}}),
+			WithNow(clock.Now),
+		)
+		cleanupTestManager(t, manager)
+		sess, err := manager.Create(ctx, new(CreateOpts{
+			AgentName: "coder", Name: "unreadable-wait-snapshot", Workspace: h.workspaceID,
+		}))
+		if err != nil {
+			t.Fatalf("Create() error = %v", err)
+		}
+		t.Cleanup(func() {
+			if err := manager.Stop(testutil.Context(t), sess.ID); err != nil {
+				t.Errorf("Stop() error = %v", err)
+			}
+		})
+		unreadable.Store(true)
+		snap, err := managerSubagentRuntime{manager}.Snapshot(ctx, sess.ID)
+		unreadable.Store(false)
+		if err != nil {
+			t.Fatalf("Snapshot() error = %v", err)
+		}
+		if !errors.Is(snap.quotaWaitErr, readErr) || snap.WaitingForQuota {
+			t.Fatalf("snapshot = %+v, want the quota read error and no proven wait", snap)
+		}
+	})
 }
 
 type failingQuotaWaitInputStore struct {
@@ -2329,7 +2454,17 @@ type failingQuotaWaitInputStore struct {
 	pendingWaitsErr    error
 	allPendingWaitsErr error
 	pendingWaitsHook   func(sessionID string) error
+	listStoppedHook    func() error
 	cancelLifecycleErr error
+}
+
+func (s *failingQuotaWaitInputStore) ListStoppedQuotaWaitSessionIDs(ctx context.Context) ([]string, error) {
+	if s.listStoppedHook != nil {
+		if err := s.listStoppedHook(); err != nil {
+			return nil, err
+		}
+	}
+	return s.GlobalDB.ListStoppedQuotaWaitSessionIDs(ctx)
 }
 
 func (s *failingQuotaWaitInputStore) CancelLifecycleQuotaWaitInputs(
@@ -4815,7 +4950,7 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 	)
 
 	t.Run(
-		"Should keep continue wait row without reopening when workspace config is unreadable at boot",
+		"Should hold a wait while its workspace is unreadable at boot and release it after a retry [O-05]",
 		func(t *testing.T) {
 			t.Parallel()
 			ctx := testutil.Context(t)
@@ -4859,8 +4994,12 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 			}
 
 			var logs bytes.Buffer
+			var resolveFailures atomic.Int32
 			h.resolver.mu.Lock()
-			h.resolver.resolveErr = errors.New("corrupt config.toml")
+			h.resolver.resolveHook = func(context.Context, string) (workspacepkg.ResolvedWorkspace, error) {
+				resolveFailures.Add(1)
+				return workspacepkg.ResolvedWorkspace{}, errors.New("corrupt config.toml")
+			}
 			h.resolver.mu.Unlock()
 			restarted := newManagerWithHarness(t, h,
 				WithSessionCatalog(db),
@@ -4870,6 +5009,7 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 				WithProviderProxy(router),
 				WithLogger(slog.New(slog.NewTextHandler(&logs, nil))),
 			)
+			restarted.quotaBootScan.retryInitial = time.Hour
 			cleanupTestManager(t, restarted)
 
 			restarted.recoverQuotaWaitSessionsForBoot(ctx)
@@ -4877,17 +5017,11 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 			if rows, err := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID); err != nil || len(rows) != 1 {
 				t.Fatalf("continue row after unreadable config boot = (%+v, %v), want 1 preserved", rows, err)
 			}
-			restarted.quotaGate.mu.Lock()
-			gateKey, registered := restarted.quotaGate.sessions[sess.ID]
-			keepOnly := false
-			if pool := restarted.quotaGate.pools[gateKey]; pool != nil && pool.entries[sess.ID] != nil {
-				keepOnly = pool.entries[sess.ID].keepOnly
+			info, waiting, err := restarted.QuotaWaitForSession(ctx, sess.ID)
+			if err != nil || !waiting || info.State != QuotaWaitStateWaiting {
+				t.Fatalf("quota wait with unreadable config = (%+v, %t, %v), want waiting", info, waiting, err)
 			}
-			restarted.quotaGate.mu.Unlock()
-			if !registered || !keepOnly {
-				t.Fatalf("quotaGate state = (registered=%t keepOnly=%t), want (true, true)", registered, keepOnly)
-			}
-			if !strings.Contains(logs.String(), "resolve workspace for quota wait boot recovery failed") ||
+			if !strings.Contains(logs.String(), "quota wait boot recovery is incomplete") ||
 				!strings.Contains(logs.String(), "corrupt config.toml") {
 				t.Fatalf("expected workspace resolution error log, got: %s", logs.String())
 			}
@@ -4902,8 +5036,141 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 			if _, live := restarted.Get(sess.ID); live {
 				t.Fatal("session reopened despite unreadable workspace config at boot")
 			}
+
+			// The timer of the first retry is one hour away, so each pass runs from here.
+			due := quotaBootScanDue{sessions: map[string]struct{}{sess.ID: {}}}
+			failures := resolveFailures.Load()
+			restarted.repeatQuotaBootScan(due, time.Hour)
+			if resolveFailures.Load() == failures {
+				t.Fatal("retry did not read the workspace again")
+			}
+			if _, live := restarted.Get(sess.ID); live {
+				t.Fatal("session reopened while its workspace config was still unreadable")
+			}
+			h.resolver.mu.Lock()
+			h.resolver.resolveHook = nil
+			h.resolver.mu.Unlock()
+			restarted.repeatQuotaBootScan(due, time.Hour)
+			waitForCondition(t, "session reopens after its workspace is readable", func() bool {
+				_, live := restarted.Get(sess.ID)
+				return live
+			})
 		},
 	)
+
+	for _, tc := range []struct {
+		name  string
+		setup func(*failingQuotaWaitInputStore, *Manager, func() error)
+	}{
+		{"list of stopped sessions", func(s *failingQuotaWaitInputStore, _ *Manager, fail func() error) {
+			s.listStoppedHook = fail
+		}},
+		{"wait row", func(s *failingQuotaWaitInputStore, _ *Manager, fail func() error) {
+			s.pendingWaitsHook = func(string) error { return fail() }
+		}},
+		{"session metadata", func(_ *failingQuotaWaitInputStore, m *Manager, fail func() error) {
+			read := m.readSessionMeta
+			m.readSessionMeta = func(path string) (store.SessionMeta, error) {
+				if err := fail(); err != nil {
+					return store.SessionMeta{}, err
+				}
+				return read(path)
+			}
+		}},
+	} {
+		t.Run("Should replay a wait once after the "+tc.name+" was unreadable at boot [A-08]", func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(now)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+			})
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, db := newQuotaTestHarness(t, clock, pools, router)
+			var replays atomic.Int32
+			h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				if req.Message == "message that waits" {
+					replays.Add(1)
+				}
+				ch := make(chan acp.AgentEvent, 1)
+				ch <- acp.AgentEvent{
+					Type: acp.EventTypeDone, SessionID: proc.handle.SessionID,
+					TurnID: req.TurnID, Timestamp: clock.Now(),
+				}
+				close(ch)
+				return ch, nil
+			}
+			sess, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "unreadable-store-boot", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create() error = %v", err)
+			}
+			if err := h.manager.StopWithCause(
+				WithDaemonStopActor(ctx), sess.ID, CauseShutdown, daemonRestartStopDetail,
+			); err != nil {
+				t.Fatalf("StopWithCause(shutdown) error = %v", err)
+			}
+			if err := h.manager.Shutdown(ctx); err != nil {
+				t.Fatalf("Shutdown() error = %v", err)
+			}
+			if _, _, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID: "in-unreadable-store", SessionID: sess.ID, TurnID: "turn-unreadable-replay",
+				MessageID: store.QuotaWaitMessageID("t-unreadable-store"),
+				Text:      "message that waits", Mode: store.SessionInputQueueModeQueue, HumanIngress: true,
+				QuotaWait: &store.SessionInputQuotaWait{
+					Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: "t-unreadable-store",
+					UserTurnID: "t-unreadable-store", Provider: "claude", RouteID: "r1",
+					WaitStartedAt: now, RefusedAt: now, Attempt: 1,
+				},
+				Now: now,
+			}); err != nil {
+				t.Fatalf("EnqueueQuotaWaitInput() error = %v", err)
+			}
+
+			var failures atomic.Int32
+			var readable atomic.Bool
+			fail := func() error {
+				if readable.Load() {
+					return nil
+				}
+				failures.Add(1)
+				return errors.New("database is locked")
+			}
+			queue := &failingQuotaWaitInputStore{GlobalDB: db}
+			restarted := newManagerWithHarness(t, h,
+				WithSessionCatalog(db),
+				WithSessionInputQueueStore(queue),
+				WithNow(clock.Now),
+				WithProviderPools(pools),
+				WithProviderProxy(router),
+			)
+			restarted.quotaBootScan.retryInitial = time.Millisecond
+			cleanupTestManager(t, restarted)
+			tc.setup(queue, restarted, fail)
+
+			restarted.recoverQuotaWaitSessionsForBoot(ctx)
+			waitForCondition(t, "boot scan fails again in the background", func() bool { return failures.Load() >= 3 })
+			if _, live := restarted.Get(sess.ID); live || replays.Load() != 0 {
+				t.Fatalf("session state before the store recovers = (live=%t replays=%d), want a stopped wait",
+					live, replays.Load())
+			}
+
+			readable.Store(true)
+			waitForCondition(t, "wait replays after the store recovers", func() bool {
+				row, err := db.GetSessionInputQueueEntry(ctx, sess.ID, "in-unreadable-store")
+				return err == nil && row.Status == store.SessionInputQueueStatusSent
+			})
+			if err := restarted.WaitForPromptDrains(ctx); err != nil {
+				t.Fatalf("WaitForPromptDrains() error = %v", err)
+			}
+			if got := replays.Load(); got != 1 {
+				t.Fatalf("replayed prompts = %d, want exactly 1", got)
+			}
+		})
+	}
 }
 
 func countQuotaNotSentMarkers(

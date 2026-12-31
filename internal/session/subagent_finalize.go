@@ -145,6 +145,13 @@ func (s *subagentService) finalize(ctx context.Context, row *store.SessionSubage
 		(child.Info.State == StateStopped && child.Info.StopReason == store.StopShutdown) {
 		return false, nil
 	}
+	if child.quotaWaitErr != nil {
+		s.retryAfterChildQuotaRead("settle", *row.ChildSessionID,
+			func(ctx context.Context, row *store.SessionSubagent) error {
+				return s.OnChildSettled(ctx, *row.ChildSessionID)
+			})
+		return false, childQuotaReadError(*row.ChildSessionID, child.quotaWaitErr)
+	}
 	if child.WaitingForQuota {
 		return false, s.updateSubagentWorkState(ctx, row, store.SubagentStatusWaiting, store.SubagentWorkStateWorking)
 	}
@@ -347,7 +354,8 @@ func (s *subagentService) observeSettledWorktree(
 }
 
 func subagentChildBusyForWorktreeObserve(snap subagentSnapshot, row *store.SessionSubagent) bool {
-	if snap.Info == nil || snap.Delivering || snap.WaitingForQuota || snap.Active || snap.Queued > 0 {
+	if snap.Info == nil || snap.Delivering || snap.WaitingForQuota || snap.quotaWaitErr != nil ||
+		snap.Active || snap.Queued > 0 {
 		return true
 	}
 	if snap.Info.State == StateStarting || snap.Info.State == StateStopping {
