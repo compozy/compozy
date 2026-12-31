@@ -1601,6 +1601,49 @@ func TestQuotaWorkSignalsBadgesIdleReleaseAndQuietTimer(t *testing.T) {
 			}
 		},
 	)
+
+	t.Run("Should report a stored wait as present work without an attention source (UT-024)", func(t *testing.T) {
+		t.Parallel()
+		now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+		clock := newTestQuotaClock(now)
+		reopens := now.Add(41 * time.Minute)
+		pools := newMutableTestProviderPools()
+		pools.Set("claude", "", ProviderPoolState{
+			Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+		})
+		h, db := newQuotaTestHarness(t, clock, pools, newBoundTestProxyRouter("claude", "r1"))
+		sess, err := h.manager.Create(testutil.Context(t), new(CreateOpts{
+			AgentName: "coder", Name: "ut024-inspect", Workspace: h.workspaceID,
+		}))
+		if err != nil {
+			t.Fatalf("Create() error = %v", err)
+		}
+		t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+		if _, _, err := db.EnqueueQuotaWaitInput(testutil.Context(t), store.SessionInputQueueInsert{
+			ID: "in-ut024", SessionID: sess.ID, MessageID: store.QuotaWaitMessageID("turn-ut024"),
+			Text: "review the notes", Mode: store.SessionInputQueueModeQueue, HumanIngress: true,
+			QuotaWait: &store.SessionInputQuotaWait{
+				Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: "turn-ut024",
+				Provider: "claude", RouteID: "r1", WaitStartedAt: now, RefusedAt: now, Attempt: 1,
+			},
+			Now: now,
+		}); err != nil {
+			t.Fatalf("EnqueueQuotaWaitInput() error = %v", err)
+		}
+
+		// The wait must stay valid work long after its start, not only at the refusal.
+		inspectedAt := clock.Advance(30 * time.Minute)
+		state := h.manager.workSignals.Inspect(testutil.Context(t), sess.ID, inspectedAt)
+		wait := QuotaWaitFromSupervision(state)
+		if wait == nil || wait.State != QuotaWaitStateWaiting || !wait.MessageWaiting {
+			t.Fatalf("inspected quota wait = %+v, want waiting with the operator message", wait)
+		}
+		for _, source := range state.Sources {
+			if source.Kind == WorkSignalProviderQuota && source.State != "present" {
+				t.Fatalf("provider_quota source = %+v, want present", source)
+			}
+		}
+	})
 }
 
 func TestQuotaWaitRowConstructionAndReplayOrder(t *testing.T) {

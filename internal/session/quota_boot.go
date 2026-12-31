@@ -129,9 +129,11 @@ func (m *Manager) QuotaWorkSignals(ctx context.Context, sessionID string) ([]Wor
 		return nil, err
 	}
 	return []WorkSignal{{
-		Kind:           WorkSignalProviderQuota,
-		Since:          wait.Since,
-		Ref:            wait.Provider,
+		Kind:  WorkSignalProviderQuota,
+		Since: wait.Since,
+		Ref:   wait.Provider,
+		// The registry treats a signal without a validity limit as an unknown source.
+		ValidUntil:     m.now().UTC().Add(2 * m.supervision.ActivityHeartbeatInterval),
 		OutsideRuntime: true,
 		QuotaWait:      wait.Clone(),
 	}}, nil
