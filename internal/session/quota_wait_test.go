@@ -8107,7 +8107,7 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 				t.Fatalf("ClaimNextSessionInput(queue-err) = (%t, %v), want (true, nil)", found, err)
 			}
 			if _, _, err := dbQueue.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
-				ID: "in-plain-queue-err", SessionID: sPlainQueueErr.ID,
+				ID: "in-plain-queue-err", QueueCap: 32, SessionID: sPlainQueueErr.ID,
 				Text: "plain input while wait list fails", Mode: store.SessionInputQueueModeQueue,
 				HumanIngress: true, Now: now,
 			}); err != nil {
@@ -8208,7 +8208,7 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 				t.Fatalf("ClaimNextSessionInput(retry-release) = (%t, %v), want (true, nil)", found, err)
 			}
 			if _, _, err := dbRetry.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
-				ID: "in-retry-plain", SessionID: sRetryPlain.ID,
+				ID: "in-retry-plain", QueueCap: 32, SessionID: sRetryPlain.ID,
 				Text: "plain stale input", Mode: store.SessionInputQueueModeQueue,
 				HumanIngress: true, Now: now,
 			}); err != nil {
@@ -8335,7 +8335,7 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 				}
 			}
 			if _, _, err := dbSkip.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
-				ID: "in-skip-plain", SessionID: sPlain.ID,
+				ID: "in-skip-plain", QueueCap: 32, SessionID: sPlain.ID,
 				Text: "plain stale row", Mode: store.SessionInputQueueModeQueue,
 				HumanIngress: true, Now: now,
 			}); err != nil {
