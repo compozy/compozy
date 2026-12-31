@@ -263,7 +263,7 @@ func (m *Manager) recoverShutdownQuotaWaitSession(ctx context.Context, sessionID
 		return ""
 	}
 	autoContinue := true
-	keepOnly := false
+	var keepOnly bool
 	if workspace, wsErr := m.resolveResumeWorkspace(ctx, &meta); wsErr != nil {
 		m.logger.WarnContext(
 			ctx,
