@@ -69,7 +69,8 @@ keys and fictional account names.
     tries again. Repeat, but send a message in place of the pool change.
     Kill the agent process during a wait while the daemon runs. The wait ends, and a message that did not run shows
     **Not sent**. Kill the daemon after it takes a waiting message and before the turn starts. After the next start, the message
-    shows **Not sent**, and it does not run by itself.
+    waits again and keeps its place and its attempt count. It then runs one time. Repeat, but kill the daemon after the turn
+    starts and before its first output. The message shows **Not sent**, and it does not run by itself.
 12. Click **Don't continue** during a wait. The notice goes away, and a message that did not run shows **Not sent**. Repeat
     with the cancel route. Then turn off **Continue sessions when quota returns** and refuse a turn. The notice reads
     **Automatic resume is off** and has no **Don't continue**. `quota_wait.state` is `resume_off`. Repeat, but turn the setting off

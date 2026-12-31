@@ -136,6 +136,9 @@ The real client key does not enter the files, the arguments, or the environment 
 token belongs to one agent process and one provider. It stops when the process ends, and it cannot open the
 management API.
 
+The bridge removes the client key from each answer before the agent gets it. For this check, it asks the
+proxy for uncompressed answers. It decodes gzip, and it refuses each other compression with HTTP `502`.
+
 ## Which providers use the proxy
 
 Only the built-in `claude`, `codex`, and `agy` providers can use the proxy.
@@ -278,8 +281,9 @@ Limits of the wait:
   stop a parent session, the wait of each child session that stops with it ends too.
 - If the agent process crashes while the daemon runs, the wait ends. A message that did not run shows
   **Not sent**.
-- If the daemon crashes while it starts a waiting message, that message shows **Not sent**. The turn may have
-  run, so check the result before you send the message again.
+- If the daemon crashes while it starts a waiting message, the message returns to its wait when CompozyOS can
+  prove that the turn did not start. If CompozyOS cannot prove this, the message shows **Not sent**. The turn
+  may have run, so check the result before you send the message again.
 - If `session.restart.auto_continue` is `false`, a session does not continue by itself after the daemon starts
   again. If the agent already did work, the wait ends. A message that did not run stays saved, and it runs
   before your next message.
