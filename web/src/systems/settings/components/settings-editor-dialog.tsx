@@ -90,7 +90,6 @@ function SettingsEditorDialog({
       ? m.settings_forms_create({}, { locale })
       : m.settings_forms_save_changes({}, { locale }));
   const testSlug = slug ?? "modal";
-  const feedback = error || (warnings && warnings.length > 0);
   // The disclosure toolbar is its own row so the body keeps sole scroll ownership.
   const rowTemplate = toolbar
     ? "grid-rows-[auto_auto_minmax(0,1fr)_auto_auto]"
@@ -127,31 +126,7 @@ function SettingsEditorDialog({
           {children}
         </EntityDialogBody>
 
-        {feedback ? (
-          <div
-            className="flex flex-col gap-2 px-5 pb-4"
-            data-testid={`settings-${testSlug}-editor-feedback`}
-          >
-            {error ? (
-              <Alert variant="destructive" data-testid={`settings-${testSlug}-editor-error`}>
-                <AlertCircle className="mt-0.5 size-3 shrink-0" />
-                <AlertDescription>{error}</AlertDescription>
-              </Alert>
-            ) : null}
-            {!error && warnings && warnings.length > 0 ? (
-              <Alert variant="warning" data-testid={`settings-${testSlug}-editor-warnings`}>
-                <AlertCircle className="mt-0.5 size-3 shrink-0" />
-                <AlertDescription>
-                  <ul className="flex flex-col gap-1">
-                    {warnings.map(warning => (
-                      <li key={warning}>{warning}</li>
-                    ))}
-                  </ul>
-                </AlertDescription>
-              </Alert>
-            ) : null}
-          </div>
-        ) : null}
+        <EditorFeedback error={error} testSlug={testSlug} warnings={warnings} />
 
         <EntityDialogFooter
           cancelDisabled={isSaving}
@@ -169,6 +144,39 @@ function SettingsEditorDialog({
         />
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Why the last save failed, or else what the operator must know before the next one. */
+function EditorFeedback({
+  error,
+  warnings = [],
+  testSlug,
+}: Pick<SettingsEditorDialogProps, "error" | "warnings"> & { testSlug: string }) {
+  if (!error && warnings.length === 0) return null;
+  return (
+    <div
+      className="flex flex-col gap-2 px-5 pb-4"
+      data-testid={`settings-${testSlug}-editor-feedback`}
+    >
+      {error ? (
+        <Alert variant="destructive" data-testid={`settings-${testSlug}-editor-error`}>
+          <AlertCircle className="mt-0.5 size-3 shrink-0" />
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      ) : (
+        <Alert variant="warning" data-testid={`settings-${testSlug}-editor-warnings`}>
+          <AlertCircle className="mt-0.5 size-3 shrink-0" />
+          <AlertDescription>
+            <ul className="flex flex-col gap-1">
+              {warnings.map(warning => (
+                <li key={warning}>{warning}</li>
+              ))}
+            </ul>
+          </AlertDescription>
+        </Alert>
+      )}
+    </div>
   );
 }
 
