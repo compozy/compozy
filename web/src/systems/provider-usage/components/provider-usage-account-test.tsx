@@ -22,7 +22,8 @@ function unavailableText(reason: ProviderProxyRecheckReason, locale: Locale): st
 
 /**
  * **Test now** for an account that waits for quota, with the result in place. An account that is
- * off or needs sign-in has no test. The result stays after the account can work again.
+ * off or needs sign-in has no test. The result stays while the account can work again, and goes when
+ * the account reaches its limit again.
  */
 export function ProviderUsageAccountTest({
   account,
@@ -35,7 +36,7 @@ export function ProviderUsageAccountTest({
   test: ProviderAccountTest;
 }) {
   const locale = useLocale();
-  const { run, pending, passed, refusal } = useProviderAccountTest(account.id, test.run);
+  const { run, pending, passed, refusal } = useProviderAccountTest(account, test.run);
   const waiting = account.state === "waiting";
   if (!waiting && !passed) return null;
   if (test.unavailable !== null && !passed) {

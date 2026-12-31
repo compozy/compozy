@@ -4,9 +4,11 @@ import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_core";
 import { useLocale } from "@compozy/i18n/react";
 import { useMutation } from "@tanstack/react-query";
+import { useState } from "react";
 
 import { ProviderUsageApiError } from "../adapters/provider-usage-error";
 import { providerUsageReason } from "../lib/error-reason";
+import type { ProviderUsagePoolAccount } from "../types";
 
 import type { ProviderAccountTest } from "./use-provider-proxy";
 
@@ -27,19 +29,28 @@ function refusalText(error: Error, locale: Locale): string {
   return m.web_core_usage_test_failed({}, { locale });
 }
 
-/** One test of an account. The result lives as long as the open row that asked for it. */
+/**
+ * One test of an account. The result is about the wait that the operator tested: it lives in the
+ * open row until that wait is over, and a new wait starts without a result.
+ */
 export function useProviderAccountTest(
-  accountId: string,
+  { id, state }: Pick<ProviderUsagePoolAccount, "id" | "state">,
   test: ProviderAccountTest["run"]
 ): ProviderAccountTestState {
   const locale = useLocale();
-  const { mutate, isPending, isSuccess, error } = useMutation({
-    mutationFn: () => test(accountId),
-  });
+  // A reading after the result showed the account in another state, so its wait is over.
+  const [waitOver, setWaitOver] = useState(false);
+  const { mutate, isPending, isSuccess, error } = useMutation({ mutationFn: () => test(id) });
+  const waiting = state === "waiting";
+  if (!waitOver && !waiting && (isSuccess || error !== null)) setWaitOver(true);
+  const sameWait = waiting && !waitOver;
   return {
-    run: () => mutate(),
+    run: () => {
+      setWaitOver(false);
+      mutate();
+    },
     pending: isPending,
-    passed: isSuccess,
-    refusal: error && refusalText(error, locale),
+    passed: isSuccess && (sameWait || state === "available"),
+    refusal: sameWait && error ? refusalText(error, locale) : null,
   };
 }

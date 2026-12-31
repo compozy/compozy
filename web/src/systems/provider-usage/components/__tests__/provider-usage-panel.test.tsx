@@ -616,6 +616,10 @@ describe("Provider usage components", () => {
         await act(async () => answer.resolve());
         expect(await theo.findByText(/^The test passed\./)).toBeInTheDocument();
         expect(testButtons()).toEqual([]);
+        // The first reading after the test can still say that the account waits.
+        update({ viewModel: viewModelOf([claudePoolTarget(NOW)]) });
+        expect(theo.getByRole("status")).toHaveTextContent(/^The test passed\./);
+        expect(testButtons()).toEqual([]);
         // The result stays when the account can work again.
         const pool = claudePoolTarget(NOW);
         const returned = pool.accounts?.map(entry =>
@@ -627,6 +631,10 @@ describe("Provider usage components", () => {
         expect(within(account("acc_theo")).getByRole("status")).toHaveTextContent(
           "The test passed. Sessions can use this account again."
         );
+        // At its limit again, the account has no result and can be tested again.
+        update({ viewModel: viewModelOf([claudePoolTarget(NOW)]) });
+        expect(within(account("acc_theo")).getByRole("status")).toBeEmptyDOMElement();
+        expect(testButtons()).toHaveLength(1);
       });
 
       it("Should give the reason of a refused test in the operator's language, and test again", async () => {
