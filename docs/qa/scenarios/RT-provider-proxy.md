@@ -107,18 +107,22 @@ Evidence: a screenshot of each session, and the time and model of each log line 
 ### B3. Look for the key in the agent process
 
 1. Keep one session of each provider open. Find the process ID of its agent.
-2. Run these commands. Type the client key at the hidden prompt. The key does not enter an argument.
+2. Run these commands for each provider. Type the client key at the hidden prompt. The key does not enter an argument.
 
    ```bash
    read -rs KEY
-   ps eww -o command= -p <pid> | grep -cF -f <(printf '%s' "$KEY")
+   agent_tree() { echo "$1"; for child in $(pgrep -P "$1"); do agent_tree "$child"; done; }
+   read_tree() { agent_tree "$1" | while read -r p; do ps eww -o command= -p "$p"; done; }
+   read_tree <pid> | grep -c 'PATH='
+   read_tree <pid> | grep -cF -f <(printf '%s' "$KEY")
    grep -rlF -f <(printf '%s' "$KEY") ~/.compozy/provider-proxy ~/.compozy/logs ~/.compozy/config.toml
    unset KEY
    ```
 
-Expected: the first command prints `0` for each provider. The second prints no file name.
+Expected: the first count is 1 or more. It proves that `ps` can read the environment. If it is `0`, record this step as not verified.
+The second count is `0` for each provider, also for the processes that the adapter starts. The last command prints no file name.
 
-Evidence: the count for each provider. Do not save the output of `ps`.
+Evidence: the two counts for each provider. Do not save the output of `ps`. It contains the temporary token.
 
 ### B4. Compare the numbers
 
@@ -196,8 +200,3 @@ token or a real account name. Then write the report, and set `qa_status`, `evide
 
 Repeat B2, B3 and B6 to B8 when a managed adapter gets a new major version. CI cannot check the real `providers/set`
 behavior, because it needs accounts.
-
-## Second pass
-
-Another slice of the spec still changes the local bridge for Claude Code and Codex. Check the key search in B3 again before
-the walk.
