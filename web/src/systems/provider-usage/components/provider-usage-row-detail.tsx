@@ -207,7 +207,11 @@ export function ProviderUsageRowDetail({
       ) : null}
       <RowFacts name={name} now={now} row={row} />
       {row.account && accountTest ? (
-        <ProviderUsageAccountTest account={row.account} name={name} test={accountTest} />
+        <ProviderUsageAccountTest
+          account={{ id: row.id, state: row.account.state }}
+          name={name}
+          test={accountTest}
+        />
       ) : null}
       {canPin || onRefresh ? (
         <RowActions
