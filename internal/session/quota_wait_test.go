@@ -1643,7 +1643,7 @@ func TestSilentQuotaTurnCheck(t *testing.T) {
 			)
 			h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
 				mu.Lock()
-				delivered = append(delivered, req.Prompt)
+				delivered = append(delivered, req.Message)
 				call := len(delivered)
 				ch := make(chan acp.AgentEvent, 4)
 				if call == 1 {
@@ -6519,9 +6519,9 @@ func TestQuotaWaitReopenAndPermitAdmissionFencing(t *testing.T) {
 		name string,
 		now time.Time,
 		pools *mutableTestProviderPools,
-		router *boundTestProxyRouter,
+		router *mutableTestProxyRouter,
 		hook func(restarted *Manager, sessID string, call int) error,
-	) (*quotaTestHarness, *globaldb.GlobalDB, *Manager, *Session, *quotaGatePermit, *atomic.Int32, *atomic.Int32) {
+	) (*harness, *globaldb.GlobalDB, *Manager, *Session, *quotaGatePermit, *atomic.Int32, *atomic.Int32) {
 		t.Helper()
 		ctx := testutil.Context(t)
 		clock := newTestQuotaClock(now)
@@ -6821,9 +6821,8 @@ func TestQuotaWaitReopenAndPermitAdmissionFencing(t *testing.T) {
 			if err != nil {
 				t.Fatalf("readMetaWithContext() error = %v", err)
 			}
-			if meta.StopReason != store.StopUserCanceled || meta.StopActor != stopActorHuman {
-				t.Fatalf("stored stop = (reason=%q, actor=%q), want (%q, %q)",
-					meta.StopReason, meta.StopActor, store.StopUserCanceled, stopActorHuman)
+			if meta.StopReason == nil || *meta.StopReason != store.StopUserCanceled || meta.StopActor != stopActorHuman {
+				t.Fatalf("stored stop = %+v, want (%q, %q)", meta, store.StopUserCanceled, stopActorHuman)
 			}
 			if rows, err := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID); err != nil || len(rows) != 0 {
 				t.Fatalf("pending waits after operator stop = (%+v, %v), want 0", rows, err)
