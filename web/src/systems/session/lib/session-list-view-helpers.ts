@@ -17,6 +17,7 @@ import {
 import {
   sessionListSearchPopulation,
   sessionListShelfFilters,
+  sessionListShelfPredicate,
   sessionListWorktree,
   type SessionListShelf,
 } from "./session-list-shelf";
@@ -96,7 +97,7 @@ export function sessionListGroupFiltersFor(
   shelf: SessionListShelf,
   filters: SessionListFilterState
 ): SessionListFilters {
-  return {
+  return sessionListShelfPredicate(shelf, {
     include_health: true,
     ...sessionListAncestorParams(shelf, sessionListFiltering(filters)),
     limit: SESSION_LIST_PAGE_SIZE,
@@ -108,7 +109,7 @@ export function sessionListGroupFiltersFor(
     ...sessionListSearchPopulation(shelf, search),
     ...sessionListPinnedExclusion(shelf),
     ...sessionListFacetParams(filters),
-  };
+  });
 }
 
 /**

@@ -2,7 +2,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { useRef, useState } from "react";
 import { foldSearchText } from "@compozy/ui";
 
-import { buildSessionListThreads } from "../lib/session-list-threads";
+import { buildSessionListShelfThreads } from "../lib/session-list-threads";
 import type { SessionPayload, WorkspaceFolderPayload } from "../types";
 import type { useSessionListComputers } from "./use-session-list-computers";
 import type { SessionFolderDialogState } from "./use-session-list-folder-layout";
@@ -53,7 +53,8 @@ export function useSessionListSearch(
     view.filtering
   );
   const agentLabelOf = useSessionAgentLabelOf();
-  const threads = buildSessionListThreads(
+  const threads = buildSessionListShelfThreads(
+    view.shelf,
     listed,
     remoteSearch ? "" : normalizedFilter,
     agentLabelOf,

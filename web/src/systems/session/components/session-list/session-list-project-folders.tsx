@@ -37,7 +37,7 @@ export interface SessionListProjectFoldersProps {
     arrange: SessionListGroupArrange | undefined
   ) => ReactNode;
   /** `null` while the Pinned section above holds rows. */
-  emptyMessage: string | null;
+  emptyMessage: ReactNode;
   /** A search shows what it matches: no folder stays folded over a result. */
   filtering: boolean;
   /** Owning daemon for remote project folders (`F11`). */
@@ -160,9 +160,13 @@ export function SessionListProjectFolders({
           </p>
         ) : null}
         {tree.root.length === 0 && tree.folders.length === 0 && emptyMessage !== null ? (
-          <p className="px-3 py-8 text-center text-small-body text-muted-foreground">
-            {emptyMessage}
-          </p>
+          typeof emptyMessage === "string" ? (
+            <p className="px-3 py-8 text-center text-small-body text-muted-foreground">
+              {emptyMessage}
+            </p>
+          ) : (
+            emptyMessage
+          )
         ) : null}
       </div>
     </div>

@@ -1,11 +1,9 @@
 import { useLocale } from "@compozy/i18n/react";
-import { emptyForScope } from "@/systems/profiles";
 
 import type { SessionFolderDialogState } from "../../hooks/use-session-list-folder-layout";
 import type { WorkspaceFolderPayload } from "../../types";
 import { SessionListBadgeContext } from "../../lib/session-list-row-badge";
 import { sessionListGroupName, type SessionListGroupSpec } from "../../lib/session-list-groups";
-import { sessionListShelfNoun } from "../../lib/session-list-shelf";
 import { sessionListHasPriorityRows } from "../../lib/session-list-needs-you";
 import {
   matchedProjectGroupTree,
@@ -26,6 +24,7 @@ import {
   SessionListAlwaysOnReadFallback,
 } from "./session-list-always-on-placement";
 import { SessionListAlwaysOnDrawerToggle } from "./session-list-always-on-drawer-toggle";
+import { sessionListShelfEmpty } from "./session-list-empty-message";
 import { SessionListGroupBody, type GroupRowProps } from "./session-list-group-body";
 import { AlwaysOnReadStatus, GroupLoadFailure } from "./session-list-group-note";
 import { SessionListGroupHeader, type SessionListGroupArrange } from "./session-list-group-header";
@@ -271,7 +270,7 @@ function SessionListGroupsContent(props: SessionListGroupsProps) {
         emptyMessage={
           sessionListHasPriorityRows(view)
             ? null
-            : `${emptyForScope(sessionListShelfNoun(view.shelf, locale), view.scopeLabel, locale)}.`
+            : sessionListShelfEmpty(view, locale, testIdPrefix)
         }
         testIdPrefix={testIdPrefix}
       />
@@ -279,10 +278,11 @@ function SessionListGroupsContent(props: SessionListGroupsProps) {
   }
   if (groups.length === 0) {
     if (sessionListHasPriorityRows(view)) return null;
-    return (
-      <p className="px-3 py-8 text-center text-small-body text-muted-foreground">
-        {emptyForScope(sessionListShelfNoun(view.shelf, locale), view.scopeLabel, locale)}.
-      </p>
+    const empty = sessionListShelfEmpty(view, locale, testIdPrefix);
+    return typeof empty === "string" ? (
+      <p className="px-3 py-8 text-center text-small-body text-muted-foreground">{empty}</p>
+    ) : (
+      empty
     );
   }
   return (

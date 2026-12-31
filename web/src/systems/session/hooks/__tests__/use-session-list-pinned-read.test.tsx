@@ -177,10 +177,12 @@ describe("Per-computer list reads on the Pinned shelf", () => {
     } as never);
   });
 
-  it.each<[SessionListShelf, boolean]>([
-    ["active", true],
-    ["pinned", false],
-  ])("Should read each computer's Together pages on the %s shelf: %s", async (shelf, reads) => {
+  // IT-002 (Together) / US-001: the Pinned shelf reads every computer's pages as the list does,
+  // narrowed to pins.
+  it.each<[SessionListShelf, "only" | "exclude" | undefined]>([
+    ["active", undefined],
+    ["pinned", "only"],
+  ])("Should read each computer's Together pages on the %s shelf", async (shelf, pinned) => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     renderHook(
       () =>
@@ -200,37 +202,65 @@ describe("Per-computer list reads on the Pinned shelf", () => {
         }),
       { wrapper: wrap(client) }
     );
-    if (reads) {
-      await waitFor(() => expect(fetchSessionCatalogPage).toHaveBeenCalledTimes(2));
-    } else {
-      await act(async () => {});
-      expect(fetchSessionCatalogPage).not.toHaveBeenCalled();
+    await waitFor(() => expect(fetchSessionCatalogPage).toHaveBeenCalledTimes(2));
+    for (const [filters] of vi.mocked(fetchSessionCatalogPage).mock.calls) {
+      if (pinned) expect(filters?.pinned).toBe(pinned);
+      expect(filters?.sort).not.toBe("pinned");
     }
   });
 
-  it.each<[SessionListShelf, boolean]>([
-    ["active", true],
-    ["pinned", false],
-  ])("Should probe a section's search on the %s shelf: %s", async (shelf, reads) => {
+  // IT-014: under a Type facet `is not always-on`, a second computer's Always-on read still asks
+  // for the agents alone.
+  it("Should read only the agents on every computer of the Always-on shelf under a Type facet", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     renderHook(
       () =>
-        useComputerSectionSearch({
-          source: devbox,
+        useSessionListTogetherFlatPages({
+          sources: [local, devbox],
           scope: { kind: "all" },
-          search: "launch",
-          shelf,
-          showAutomation: false,
+          view: {
+            sort: "last_activity",
+            shelf: "always_on",
+            groupFilters: sessionListGroupFiltersFor("", undefined, "always_on", {
+              ...DEFAULT_SESSION_LIST_FILTERS,
+              type: { values: ["always_on"], match: "is_not" },
+            }),
+          },
         }),
       { wrapper: wrap(client) }
     );
-    if (reads) {
-      await waitFor(() => expect(fetchSessionCatalogPage).toHaveBeenCalledOnce());
-    } else {
-      await act(async () => {});
-      expect(fetchSessionCatalogPage).not.toHaveBeenCalled();
+    await waitFor(() => expect(fetchSessionCatalogPage).toHaveBeenCalledTimes(2));
+    const calls = vi.mocked(fetchSessionCatalogPage).mock.calls;
+    expect(calls.some(([, , computerId]) => computerId === "cmp_devbox")).toBe(true);
+    for (const [filters] of calls) {
+      expect(filters).toMatchObject({ kind: ["always_on"], exclude_instance_main: false });
+      expect(filters).not.toHaveProperty("kind_match");
     }
   });
+
+  it.each<SessionListShelf>(["active", "pinned"])(
+    "Should probe a section's search on the %s shelf",
+    async shelf => {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      renderHook(
+        () =>
+          useComputerSectionSearch({
+            source: devbox,
+            scope: { kind: "all" },
+            search: "launch",
+            shelf,
+            showAutomation: false,
+          }),
+        { wrapper: wrap(client) }
+      );
+      await waitFor(() => expect(fetchSessionCatalogPage).toHaveBeenCalledOnce());
+      if (shelf === "pinned") {
+        expect(vi.mocked(fetchSessionCatalogPage).mock.calls[0]?.[0]).toMatchObject({
+          pinned: "only",
+        });
+      }
+    }
+  );
 
   it("Should translate per-computer pinned & group label filters with each source's IDs/revision and never send label_view=threads or all_profiles=true on pinned label reads (#32/#33)", async () => {
     const localCatalog: SessionLabelSourceCatalog = {
@@ -372,90 +402,5 @@ describe("Per-computer list reads on the Pinned shelf", () => {
     expect(missingPeer.enabled).toBe(false);
     expect(missingPeer.filters).not.toHaveProperty("label");
     expect(missingPeer.filters).not.toHaveProperty("label_catalog_revision");
-  });
-});
-
-// Invariant (#2471 US-007 AC-2): with All profiles and a label constraint, the Always-on shelf reads
-// each profile in the window sort and lists their agents merged in it, not profile after profile.
-describe("Always-on shelf across profiles", () => {
-  const catalog = (profileId: string): SessionLabelSourceCatalog => ({
-    computerId: LOCAL_COMPUTER_ID,
-    computerName: "This computer",
-    profileId,
-    profileName: profileId,
-    revision: `r-${profileId}`,
-    status: "ok",
-    canManage: true,
-    groups: [],
-    labels: [],
-    archivedLabels: [],
-  });
-  const main = (id: string, profile: string, lastActivity: string): SessionPayload => ({
-    ...primarySessionFixture,
-    id,
-    name: id,
-    workspace_id: WORKSPACE,
-    profile_id: profile,
-    profile_name: profile,
-    archived_at: null,
-    updated_at: lastActivity,
-    activity: { last_activity_at: lastActivity } as never,
-  });
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
-      const older = main("older-main", "default", "2026-11-01T00:00:00Z");
-      const newer = main("newer-main", "ops", "2026-11-20T00:00:00Z");
-      return {
-        sessions: (filters as { profile?: string }).profile === "ops" ? [newer] : [older],
-        page: { has_more: false, next_cursor: "", limit: 100 },
-      } as never;
-    });
-  });
-
-  it("Should read each profile in the window sort and merge their agents in it", async () => {
-    const catalogs = [catalog("default"), catalog("ops")];
-    const labelSources = {
-      sources: catalogs,
-      facets: buildSharedLabelFacets(catalogs),
-      bySourceKey: new Map(
-        catalogs.map(source => [sourceCatalogKey(LOCAL_COMPUTER_ID, source.profileId), source])
-      ),
-      hasAnySupportedSource: true,
-    };
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const { result } = renderHook(
-      () =>
-        useSessionListPinnedRead({
-          scope: { kind: "project", workspaceId: WORKSPACE },
-          pair: null,
-          groupFilters: sessionListGroupFiltersFor(
-            "",
-            undefined,
-            "always_on",
-            DEFAULT_SESSION_LIST_FILTERS
-          ),
-          sort: "last_activity",
-          enabled: true,
-          shelf: "always_on",
-          pending: false,
-          multiProfileLabel: {
-            enabled: true,
-            labelView: DEFAULT_SESSION_LABEL_VIEW_STATE,
-            labelSources: labelSources as never,
-          },
-        }),
-      { wrapper: wrap(client) }
-    );
-
-    await waitFor(() =>
-      expect(result.current?.sessions.map(session => session.id)).toEqual([
-        "newer-main",
-        "older-main",
-      ])
-    );
-    const sorts = vi.mocked(fetchSessionCatalogPage).mock.calls.map(([filters]) => filters?.sort);
-    expect(sorts).toEqual(["last_activity", "last_activity"]);
   });
 });

@@ -1,13 +1,11 @@
 import * as m from "@compozy/i18n/messages/session_sidebar";
-import type { Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import { Pin } from "@compozy/ui/icons";
 import { useId } from "react";
 
-import { Empty, Icon } from "@compozy/ui";
+import { Icon } from "@compozy/ui";
 
 import { isRemoteComputerId } from "@/lib/computer-scope";
-import { emptyForScope } from "@/systems/profiles";
 
 import type { MultiComputerPinnedRead } from "../../hooks/use-multi-computer-pinned";
 import { usePinnedSessionLocations } from "../../hooks/use-pinned-session-locations";
@@ -60,11 +58,6 @@ export interface SessionListPinnedProps {
   onSelectSession: (session: SessionListTarget) => void;
   sessionActions: SessionLifecycleActionHandlers;
   testIdPrefix: string;
-  /**
-   * The Pinned shelf (#2136): the pins alone, without the section's fold header, and an empty
-   * state that says how to pin when there is none.
-   */
-  shelf?: boolean;
 }
 
 /**
@@ -75,13 +68,12 @@ export interface SessionListPinnedProps {
  * folder verbs. No pins, or a search that matches none, shows no section.
  */
 export function SessionListPinned(props: SessionListPinnedProps) {
-  const { view, pinnedOverride, filtering, testIdPrefix, shelf = false } = props;
+  const { view, pinnedOverride, filtering, testIdPrefix } = props;
   const locale = useLocale();
   const headerId = useId();
   const pinned: MultiComputerPinnedRead | undefined = pinnedOverride ?? view.pinned;
   if (!pinned || pinned.loading) return null;
   const testId = `${testIdPrefix}-pinned`;
-  if (shelf) return <SessionListPinnedShelf {...props} pinned={pinned} testId={testId} />;
   // A failed refresh keeps the pins it already shows; the paging row below offers Retry.
   if (pinned.failed && pinned.sessions.length === 0) {
     return <GroupLoadFailure retryTestId={`${testId}-retry`} onRetry={pinned.retry} />;
@@ -116,56 +108,6 @@ export function SessionListPinned(props: SessionListPinnedProps) {
   );
 }
 
-/**
- * The Pinned shelf's body: the pins in their order with what they carry, their location lines and
- * reorder verbs, or what to do when nothing is pinned. A failed first read offers Retry.
- */
-function SessionListPinnedShelf(
-  props: SessionListPinnedProps & { pinned: MultiComputerPinnedRead; testId: string }
-) {
-  const locale = useLocale();
-
-  const { pinned, testId, filtering, view } = props;
-  if (pinned.failed && pinned.sessions.length === 0) {
-    return <GroupLoadFailure retryTestId={`${testId}-retry`} onRetry={pinned.retry} />;
-  }
-  if (pinned.sessions.length === 0 && !pinned.more) {
-    return (
-      <Empty
-        className="px-3 py-8"
-        data-testid={`${testId}-empty`}
-        description={
-          filtering
-            ? undefined
-            : m.session_sidebar_choose_pin_to_top_on_a_session_to({}, { locale })
-        }
-        fill={false}
-        icon={Pin}
-        size="compact"
-        title={`${emptyForScope(filtering ? m.session_sidebar_matching_pinned_sessions({}, { locale }) : m.session_sidebar_pinned_sessions({}, { locale }), view.scopeLabel, locale)}.`}
-      />
-    );
-  }
-  return (
-    <div data-testid={testId}>
-      <SessionListPinnedRows {...props} />
-    </div>
-  );
-}
-
-/**
- * A section's threads: nested by the list's hierarchy, or one row per session, whatever parent it
- * keeps, where each row stands alone.
- */
-function pinnedSectionThreads(
-  sessions: readonly SessionPayload[],
-  flat: boolean | undefined,
-  locale: Locale
-) {
-  if (!flat) return buildSessionListThreads(sessions, "", undefined, locale);
-  return sessions.flatMap(session => buildSessionListThreads([session], "", undefined, locale));
-}
-
 export function SessionListPinnedRows({
   view,
   pinned,
@@ -178,18 +120,10 @@ export function SessionListPinnedRows({
   sessionActions,
   testIdPrefix,
   filtering,
-  pinnedSection = true,
-  flat,
-}: SessionListPinnedProps & {
-  pinned: MultiComputerPinnedRead;
-  /** False where the rows are not pins (the Always-on shelf): a pinned row keeps its pin mark. */
-  pinnedSection?: boolean;
-  /** Every row stands alone (the Always-on shelf): a main nested under another stays its own agent. */
-  flat?: boolean;
-}) {
+}: SessionListPinnedProps & { pinned: MultiComputerPinnedRead }) {
   const locale = useLocale();
 
-  const threads = pinnedSectionThreads(pinned.sessions, flat, locale);
+  const threads = buildSessionListThreads(pinned.sessions, "", undefined, locale);
   const ownerOf = view.aggregate ? view.ownerOf : undefined;
   const paged = pinned.more || pinned.failed;
   // A search can list a carried row as a root, so pins reorder only over the unfiltered section.
@@ -259,7 +193,7 @@ export function SessionListPinnedRows({
     </SessionListLocationContext>
   );
   return (
-    <SessionListPinnedSectionContext value={pinnedSection}>
+    <SessionListPinnedSectionContext value={true}>
       {pinned.computerBySessionId ? (
         <SessionListComputerContext value={pinned.computerBySessionId}>
           {listContent}

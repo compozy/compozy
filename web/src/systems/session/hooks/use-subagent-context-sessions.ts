@@ -3,7 +3,7 @@ import { useQueries, useQueryClient } from "@tanstack/react-query";
 
 import { SessionNotFoundError } from "../adapters/session-api-errors";
 import { SESSION_NAME_STALE_TIME_MS, sessionDetailOptions } from "../lib/query-options";
-import { buildSessionListThreads } from "../lib/session-list-threads";
+import { buildSessionListShelfThreads } from "../lib/session-list-threads";
 import type { SessionListShelf } from "../lib/session-list-shelf";
 import { sessionRowKeyFor } from "../lib/session-row-ref";
 import {
@@ -107,5 +107,8 @@ export function useSessionListContextThreads(
     options.shelf === "archive",
     options.filtering === true
   );
-  return { listed, threads: buildSessionListThreads(listed, "", undefined, locale) };
+  return {
+    listed,
+    threads: buildSessionListShelfThreads(options.shelf, listed, "", undefined, locale),
+  };
 }

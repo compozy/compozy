@@ -12,7 +12,6 @@ import type {
   SessionListViewModel,
 } from "../../hooks/use-session-list-view";
 import { hasActiveLabelFilters } from "../../lib/session-labels-view-state";
-import { sessionListShelfListsAlone } from "../../lib/session-list-shelf";
 
 /** The footer totals and the Later count of a list that shows one or several computers. */
 function aggregateSourcesTotals(
@@ -152,7 +151,7 @@ export function selectFacetStatusNotices(
 
 /**
  * Whether the Filter matches nothing on every computer in view. Server totals decide: a match the
- * list has not loaded still counts. The Pinned shelf lists pins alone and never says so.
+ * list has not loaded still counts.
  */
 export function filterMatchesNothing(
   view: SessionListViewModel,
@@ -160,7 +159,7 @@ export function filterMatchesNothing(
   multi: ReturnType<typeof useSessionListComputers> | null,
   scoped: ComputerSessionsSource | null
 ): boolean {
-  if (!view.filtering || sessionListShelfListsAlone(view.shelf)) return false;
+  if (!view.filtering) return false;
   return listMatchCount(view, pinnedRead, multi, scoped) === 0;
 }
 
@@ -179,8 +178,9 @@ export function listMatchCount(
   if (multi?.multiComputerVisible) return sourcesMatchCount(multi.computerSources.sources);
   if (scoped) return sourcesMatchCount([scoped]);
   const listed = localMatchCount(view);
-  // The local list reads its pins apart from its rows, and a pin read that has not answered
-  // never reads as zero.
+  // BR-9: only the active list reads its pins apart from its rows; elsewhere its rows hold them.
+  if (view.shelf !== "active") return listed;
+  // A pin read that has not answered never reads as zero.
   if (listed === undefined || pinnedRead?.loading || pinnedRead?.failed) return undefined;
   return listed + (pinnedRead?.sessions.length ?? 0);
 }

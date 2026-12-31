@@ -13,6 +13,7 @@ import { ownerDataScope } from "@/systems/workspace/lib/destination";
 import {
   sessionListSearchPopulation,
   sessionListShelfFilters,
+  sessionListShelfPredicate,
   sessionListWorktree,
   type SessionListShelf,
 } from "./session-list-shelf";
@@ -32,7 +33,7 @@ export function buildComputerPopulationFilters(options: {
 }): SessionListFilters {
   const search = options.search?.trim() ?? "";
   const worktree = sessionListWorktree(options.worktreeId, search);
-  return {
+  return sessionListShelfPredicate(options.shelf, {
     subagents: sessionListSubagentsParam(search, options.shelf),
     ...(search ? { q: search, search_fields: "title_agent" as const } : {}),
     ...sessionListShelfFilters(options.shelf, options.showAutomation),
@@ -40,7 +41,7 @@ export function buildComputerPopulationFilters(options: {
     ...(options.excludePinned && options.shelf === "active" ? { pinned: "exclude" as const } : {}),
     ...(worktree ? { worktree } : {}),
     ...options.filterParams,
-  };
+  });
 }
 
 /** Matches a focused local project onto a remote computer's workspaces via `repository_key` (`Q5`). */

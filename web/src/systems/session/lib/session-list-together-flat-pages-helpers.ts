@@ -17,7 +17,6 @@ import { sourceCatalogKey, type SharedLabelFacet } from "./session-labels-model"
 import { compileLabelReadForSource } from "./session-labels-query-model";
 import type { SessionLabelViewState } from "./session-labels-types";
 import type { SessionListSort } from "./session-list-preferences";
-import { sessionListShelfListsAlone, type SessionListShelf } from "./session-list-shelf";
 import {
   buildTogetherComputerFilters,
   mergeTogetherFlatRows,
@@ -121,14 +120,13 @@ export function buildTogetherFlatGateState(input: {
   hasLabelConstraints: boolean;
   gateStore: LabeledCatalogGateStore | null;
   scope: DataScope | null;
-  shelf: SessionListShelf;
   querySpecs: readonly TogetherFlatSourceSpec[];
   extraCursors: Record<string, string[]>;
 }) {
-  const { hasLabelConstraints, gateStore, scope, shelf, querySpecs, extraCursors } = input;
+  const { hasLabelConstraints, gateStore, scope, querySpecs, extraCursors } = input;
   const gateBySpec = new Map<string, { headHash: string; entry: LabeledCatalogGateEntry | null }>();
   const offlineDeniedSpecs = new Set<string>();
-  if (hasLabelConstraints && gateStore && scope !== null && !sessionListShelfListsAlone(shelf)) {
+  if (hasLabelConstraints && gateStore && scope !== null) {
     for (const spec of querySpecs) {
       if (spec.emptyRemoteMatch) continue;
       if (spec.source.read === "offline") {
@@ -160,7 +158,6 @@ export function buildTogetherFlatGateState(input: {
 export function evaluateTogetherFlatActiveFailed(
   input: {
     scope: DataScope | null;
-    shelf: SessionListShelf;
     enabled: boolean;
     hasLabelConstraints: boolean;
     sources: readonly ComputerSessionsSource[];
@@ -175,7 +172,6 @@ export function evaluateTogetherFlatActiveFailed(
 ): Record<string, TogetherLabelSpecFailure> {
   const {
     scope,
-    shelf,
     enabled,
     hasLabelConstraints,
     sources,
@@ -187,7 +183,7 @@ export function evaluateTogetherFlatActiveFailed(
     unlabeledDenialStore,
   } = input;
   const activeFailed: Record<string, TogetherLabelSpecFailure> = {};
-  if (scope === null || sessionListShelfListsAlone(shelf)) return activeFailed;
+  if (scope === null) return activeFailed;
 
   if (hasLabelConstraints) {
     for (const specKey of offlineDeniedSpecs) {

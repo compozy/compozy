@@ -1,16 +1,9 @@
-import { type Locale } from "@compozy/i18n";
-
 import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 
 import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
 import type { useSessionListComputers } from "../../hooks/use-session-list-computers";
 import type { SessionListViewModel } from "../../hooks/use-session-list-view";
 import type { SessionCreateOpenOptions } from "../../lib/session-create-target";
-import {
-  sessionListAlwaysOnShelfCount,
-  sessionListPinnedToggleCount,
-} from "../../lib/session-list-pinned";
-import { sessionListShelfListsAlone } from "../../lib/session-list-shelf";
 import { buildSessionListThreads, countThreadSessions } from "../../lib/session-list-threads";
 
 type MultiComputerListState = ReturnType<typeof useSessionListComputers>;
@@ -50,15 +43,11 @@ export function sessionListVisibleCount(
   view: SessionListViewModel,
   pinnedRead: SessionListViewModel["pinned"],
   threads: ReturnType<typeof buildSessionListThreads>,
-  filter: string,
-  locale: Locale
+  filter: string
 ): number | null {
-  // The Pinned shelf counts pins, as its toggle does: a carried session lists under its pin. The
-  // Always-on shelf counts each agent it lists, flat as it lists them (#2471).
-  if (view.shelf === "always_on") return sessionListAlwaysOnShelfCount(pinnedRead);
-  if (sessionListShelfListsAlone(view.shelf))
-    return sessionListPinnedToggleCount(pinnedRead, false, locale) ?? null;
-  const pinned = pinnedRead?.sessions.length ?? 0;
+  // BR-9: only the active list reads its pins apart from its rows; every other shelf counts the
+  // rows it lists, as the archive does.
+  const pinned = view.shelf === "active" ? (pinnedRead?.sessions.length ?? 0) : 0;
   if (view.groupBy === "none") {
     return countThreadSessions(threads) - contextRowCount(view, threads) + pinned;
   }

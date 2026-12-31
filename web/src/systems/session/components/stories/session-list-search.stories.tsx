@@ -100,7 +100,6 @@ function SessionListSearchStory({
               messageScopes: localMessageScopes({
                 scope: { kind: "all" },
                 lens: LENS,
-                shelf,
                 filters: groupFilters,
                 labelView: undefined,
                 labelSources: undefined,
