@@ -815,7 +815,7 @@ func runFakeAgyACPBinary() {
 
 func extractFakeSSEText(raw string) string {
 	var out strings.Builder
-	for _, line := range strings.Split(raw, "\n") {
+	for line := range strings.SplitSeq(raw, "\n") {
 		payload, ok := strings.CutPrefix(strings.TrimSpace(line), "data:")
 		if !ok {
 			continue
