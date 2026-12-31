@@ -753,6 +753,68 @@ func TestAccountRecheck(t *testing.T) {
 		}
 	})
 
+	t.Run(
+		"Should report management_key_missing without requests or state changes when no management key is set",
+		func(t *testing.T) {
+			t.Parallel()
+			srv := proxytest.New(t)
+			srv.Set("/v1/models", proxytest.Response{
+				Status: 200,
+				Body:   `{"data":[{"id":"claude-sonnet-5","owned_by":"anthropic"}]}`,
+			})
+			refs := map[string]string{}
+			s := New(Options{
+				Config:  config.DefaultProviderProxyConfig(),
+				Resolve: func(_ context.Context, ref string) (string, error) { return refs[ref], nil },
+				Save: func(_ context.Context, _ config.ProviderProxyConfig, v map[string]string) error {
+					maps.Copy(refs, v)
+					return nil
+				},
+			})
+			st, err := s.Connect(t.Context(), ConnectRequest{BaseURL: srv.URL, ClientKey: srv.ClientKey})
+			if err != nil || st.State != StateConnected || st.HasManagementKey {
+				t.Fatalf("Connect(no management key) status=%+v err=%v", st, err)
+			}
+
+			assertMissingKeyProblem := func(t *testing.T, label string, err error) {
+				t.Helper()
+				p, ok := errors.AsType[*Problem](err)
+				if !ok || p.Code != ProblemCodeManagementKeyMissing ||
+					p.Message != "The provider proxy has no management key." ||
+					p.Action != "Add the management key to test accounts and see limits." {
+					t.Fatalf("%s err = %#v, want management_key_missing problem", label, err)
+				}
+			}
+
+			assertMissingKeyProblem(t, "Recheck", s.Recheck(t.Context(), "acc_any"))
+			_, err = s.ReadUsage(t.Context(), Account{ID: "acc_any", Family: ProviderClaude})
+			assertMissingKeyProblem(t, "ReadUsage", err)
+			_, err = s.client.Accounts(t.Context())
+			assertMissingKeyProblem(t, "client.Accounts", err)
+			_, err = s.client.ReadUsage(t.Context(), Account{ID: "acc_any", Family: ProviderClaude, authIndex: "idx-1"})
+			assertMissingKeyProblem(t, "client.ReadUsage", err)
+			err = s.client.Verify(t.Context(), Account{ID: "acc_any", Family: ProviderClaude, name: "acct-1"})
+			assertMissingKeyProblem(t, "client.Verify", err)
+
+			if srv.Hits(credentialsPath) != 0 || srv.Hits(apiCallPath) != 0 || srv.Hits(verifyPath) != 0 {
+				t.Fatalf(
+					"empty management key sent requests: credentials=%d apiCall=%d verify=%d",
+					srv.Hits(credentialsPath),
+					srv.Hits(apiCallPath),
+					srv.Hits(verifyPath),
+				)
+			}
+			after := s.Status()
+			if after.State != StateConnected || after.Error != nil || after.HasManagementKey ||
+				after.Recheck.Available || after.Recheck.Reason != RecheckReasonManagementKeyMissing {
+				t.Fatalf("status mutated after missing-key calls: %+v", after)
+			}
+			if s.gate.isRefused(srv.URL, "") {
+				t.Fatal("empty management key poisoned refusal gate")
+			}
+		},
+	)
+
 	t.Run("Should emit redacted account_recheck events and expose recheck metrics", func(t *testing.T) {
 		t.Parallel()
 		start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)

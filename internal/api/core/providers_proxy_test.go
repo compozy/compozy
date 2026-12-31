@@ -1169,6 +1169,95 @@ func TestProviderProxyPrivateHTTPAcknowledgement(t *testing.T) {
 					providerproxy.RecheckReasonEndpointUnavailable,
 				)
 			}
+
+			// Refused management key returns 400 provider_proxy_management_key_refused.
+			upstream.Set("/v8/management/credentials/verify", proxytest.Response{
+				Status: http.StatusUnauthorized,
+				Body:   `{"error":"invalid management key"}`,
+			})
+			recRefused := httptest.NewRecorder()
+			reqRefused := httptest.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				"/api/provider-proxy/accounts/"+activeID+"/recheck",
+				http.NoBody,
+			)
+			router.ServeHTTP(recRefused, reqRefused)
+			if recRefused.Code != http.StatusBadRequest {
+				t.Fatalf("refused key status = %d body = %s, want 400", recRefused.Code, recRefused.Body.String())
+			}
+			var refusedPayload contract.ErrorPayload
+			if err := json.Unmarshal(recRefused.Body.Bytes(), &refusedPayload); err != nil {
+				t.Fatal(err)
+			}
+			if refusedPayload.Code != contract.CodeProviderProxyManagementKeyRefused {
+				t.Fatalf(
+					"refused key code = %q, want %q",
+					refusedPayload.Code,
+					contract.CodeProviderProxyManagementKeyRefused,
+				)
+			}
+
+			// Missing management key returns the same 400 status with provider_proxy_management_key_missing and no request.
+			noKeyRefs := map[string]string{}
+			noKeySvc := providerproxy.New(providerproxy.Options{
+				Config:  compozyconfig.DefaultProviderProxyConfig(),
+				Resolve: func(_ context.Context, ref string) (string, error) { return noKeyRefs[ref], nil },
+				Save: func(_ context.Context, _ compozyconfig.ProviderProxyConfig, v map[string]string) error {
+					for k, val := range v {
+						noKeyRefs[k] = val
+					}
+					return nil
+				},
+			})
+			if _, err := noKeySvc.Connect(t.Context(), providerproxy.ConnectRequest{
+				BaseURL:   upstream.URL,
+				ClientKey: upstream.ClientKey,
+			}); err != nil {
+				t.Fatalf("Connect(no management key) error = %v", err)
+			}
+			noKeyHandlers := NewBaseHandlers(&BaseHandlerConfig{ProviderProxy: noKeySvc})
+			noKeyRouter := gin.New()
+			noKeyRouter.POST(
+				"/api/provider-proxy/accounts/:account_id/recheck",
+				noKeyHandlers.RecheckProviderProxyAccount,
+			)
+			verifyHitsBeforeMissing := upstream.Hits("/v8/management/credentials/verify")
+			recNoKey := httptest.NewRecorder()
+			reqNoKey := httptest.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				"/api/provider-proxy/accounts/"+activeID+"/recheck",
+				http.NoBody,
+			)
+			noKeyRouter.ServeHTTP(recNoKey, reqNoKey)
+			if recNoKey.Code != http.StatusBadRequest {
+				t.Fatalf("missing key status = %d body = %s, want 400", recNoKey.Code, recNoKey.Body.String())
+			}
+			var noKeyPayload contract.ErrorPayload
+			if err := json.Unmarshal(recNoKey.Body.Bytes(), &noKeyPayload); err != nil {
+				t.Fatal(err)
+			}
+			if noKeyPayload.Code != contract.CodeProviderProxyManagementKeyMissing ||
+				noKeyPayload.Error != "The provider proxy has no management key." {
+				t.Fatalf(
+					"missing key payload = %+v, want code=%q error=%q",
+					noKeyPayload,
+					contract.CodeProviderProxyManagementKeyMissing,
+					"The provider proxy has no management key.",
+				)
+			}
+			if upstream.Hits("/v8/management/credentials/verify") != verifyHitsBeforeMissing {
+				t.Fatalf(
+					"missing management key called verify endpoint: hits=%d want %d",
+					upstream.Hits("/v8/management/credentials/verify"),
+					verifyHitsBeforeMissing,
+				)
+			}
+			if st := noKeySvc.Status(); st.State != providerproxy.StateConnected ||
+				st.Recheck.Reason != providerproxy.RecheckReasonManagementKeyMissing {
+				t.Fatalf("status after missing-key recheck = %+v, want connected/management_key_missing", st)
+			}
 		},
 	)
 }

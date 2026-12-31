@@ -1672,19 +1672,25 @@ func TestProviderProxyAgyNotesAndWarnings(t *testing.T) {
 
 func TestProviderProxyRecheckOutput(t *testing.T) {
 	for _, tc := range []struct {
-		locale           string
-		wantRecheckLine  string
-		wantDisabledNote string
+		locale            string
+		wantRecheckLine   string
+		wantDisabledNote  string
+		wantMissingKeyErr string
+		wantMissingAction string
 	}{
 		{
-			locale:           "en",
-			wantRecheckLine:  "Account acc_7f3a91 is available again.\n",
-			wantDisabledNote: "Automatic account rechecks are off because this CLIProxyAPI version has no verify endpoint.",
+			locale:            "en",
+			wantRecheckLine:   "Account acc_7f3a91 is available again.\n",
+			wantDisabledNote:  "Automatic account rechecks are off because this CLIProxyAPI version has no verify endpoint.",
+			wantMissingKeyErr: "The provider proxy has no management key.",
+			wantMissingAction: "Add the management key to test accounts and see limits.",
 		},
 		{
-			locale:           cliPortuguese,
-			wantRecheckLine:  "A conta acc_7f3a91 está disponível novamente.\n",
-			wantDisabledNote: "As reverificações automáticas de contas estão desativadas porque esta versão do CLIProxyAPI não tem o endpoint de verificação.",
+			locale:            cliPortuguese,
+			wantRecheckLine:   "A conta acc_7f3a91 está disponível novamente.\n",
+			wantDisabledNote:  "As reverificações automáticas de contas estão desativadas porque esta versão do CLIProxyAPI não tem o endpoint de verificação.",
+			wantMissingKeyErr: "O proxy dos provedores não tem chave de gerenciamento.",
+			wantMissingAction: "Adicione a chave de gerenciamento para testar contas e ver os limites.",
 		},
 	} {
 		t.Run("Should render manual recheck and endpoint-unavailable note in "+tc.locale, func(t *testing.T) {
@@ -1700,6 +1706,13 @@ func TestProviderProxyRecheckOutput(t *testing.T) {
 			}
 			if got := renderProxy("status", v); !strings.Contains(got, tc.wantDisabledNote) {
 				t.Fatalf("status output missing disabled reason note:\n%s", got)
+			}
+			prob := providerproxy.ProblemForState(providerproxy.ReasonManagementKeyMissing, "")
+			if got := providerUsageMessage(prob.Message); got != tc.wantMissingKeyErr {
+				t.Fatalf("providerUsageMessage(%q) = %q, want %q", prob.Message, got, tc.wantMissingKeyErr)
+			}
+			if got := humanLabel(prob.Action); got != tc.wantMissingAction {
+				t.Fatalf("humanLabel(%q) = %q, want %q", prob.Action, got, tc.wantMissingAction)
 			}
 		})
 	}

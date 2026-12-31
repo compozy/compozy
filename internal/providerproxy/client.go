@@ -188,7 +188,10 @@ func (c *client) acquireRequestContext(
 func (c *client) selectKey(admin bool) (string, error) {
 	if admin {
 		key := c.keys.management
-		if key == "" || c.gate.isRefused(c.origin, key) {
+		if key == "" {
+			return "", ProblemForState(ReasonManagementKeyMissing, "")
+		}
+		if c.gate.isRefused(c.origin, key) {
 			return "", ProblemForState(StateManagementKeyRefused, "")
 		}
 		return key, nil

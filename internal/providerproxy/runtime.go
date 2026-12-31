@@ -286,17 +286,6 @@ func (s *Service) AgyModels() []string {
 	return AgyModels(s.ModelOwners())
 }
 
-func (s *Service) account(id string) (*client, Account, uint64, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	for _, a := range s.info.Accounts {
-		if a.ID == id && s.client != nil && s.client.keys.management != "" {
-			return s.client, a, s.routeGen, nil
-		}
-	}
-	return nil, Account{}, 0, ProblemForState(StateManagementKeyRefused, "")
-}
-
 // Wake notifies the background polling and recheck loop to re-evaluate due work.
 func (s *Service) Wake() {
 	s.signal()

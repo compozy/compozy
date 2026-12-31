@@ -93,23 +93,52 @@ func (s *Service) Recheck(ctx context.Context, id string) error {
 	return outErr
 }
 
+func (s *Service) account(id string) (*client, Account, uint64, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if !s.cfg.Enabled {
+		return nil, Account{}, 0, ProblemForState(StateUnreachable, s.cfg.BaseURL)
+	}
+	return s.managementAccountLocked(id)
+}
+
 func (s *Service) lookupManualRecheckTarget(id string) (*client, Account, uint64, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if !s.cfg.Enabled {
 		return nil, Account{}, 0, ProblemForState(StateUnreachable, s.cfg.BaseURL)
 	}
+	cl, a, gen, err := s.managementAccountLocked(id)
+	if err != nil {
+		return nil, Account{}, 0, err
+	}
+	if a.State == AccountStateOff || a.State == AccountStateNeedsSignIn {
+		return nil, Account{}, 0, ProblemForState(ReasonAccountRecheckIneligible, "")
+	}
+	return cl, a, gen, nil
+}
+
+func (s *Service) managementAccountLocked(id string) (*client, Account, uint64, error) {
+	if s.cfg.ManagementKeyRef == "" {
+		return nil, Account{}, 0, ProblemForState(ReasonManagementKeyMissing, "")
+	}
 	if s.client == nil || s.client.keys.management == "" {
-		return nil, Account{}, 0, ProblemForState(StateManagementKeyRefused, "")
+		if s.status.State == StateManagementKeyRefused {
+			return nil, Account{}, 0, ProblemForState(StateManagementKeyRefused, "")
+		}
+		if s.status.Error != nil {
+			errCopy := *s.status.Error
+			return nil, Account{}, 0, &errCopy
+		}
+		return nil, Account{}, 0, ProblemForState(StateUnreachable, s.cfg.BaseURL)
 	}
 	for _, a := range s.info.Accounts {
-		if a.ID != id {
-			continue
+		if a.ID == id {
+			return s.client, a, s.routeGen, nil
 		}
-		if a.State == AccountStateOff || a.State == AccountStateNeedsSignIn {
-			return nil, Account{}, 0, ProblemForState(ReasonAccountRecheckIneligible, "")
-		}
-		return s.client, a, s.routeGen, nil
+	}
+	if s.status.State == StateManagementKeyRefused {
+		return nil, Account{}, 0, ProblemForState(StateManagementKeyRefused, "")
 	}
 	return nil, Account{}, 0, ProblemForState(ReasonAccountNotFound, "")
 }
