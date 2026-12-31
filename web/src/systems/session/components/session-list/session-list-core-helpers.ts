@@ -40,9 +40,9 @@ export function openToolbarSession(
 }
 
 /**
- * The header's count across every computer the list shows. Off the active list, several computers
- * or a remote one count from each computer's served totals for the shelf, and no count shows until
- * each computer answers; the local list counts its own rows.
+ * The header's count across every computer the list shows. On the Pinned and Always-on shelves,
+ * several computers or a remote one count from each computer's served totals for the shelf, and no
+ * count shows until each computer answers; every other list counts its own rows, as before.
  */
 export function sessionListHeaderCount(
   view: SessionListViewModel,
@@ -52,7 +52,8 @@ export function sessionListHeaderCount(
   computers: { multi: MultiComputerListState | null; scoped: ComputerSessionsSource | null }
 ): number | null {
   const { multi, scoped } = computers;
-  if (view.shelf === "active" || (!multi?.multiComputerVisible && scoped === null)) {
+  const groupedShelf = view.shelf === "pinned" || view.shelf === "always_on";
+  if (!groupedShelf || (!multi?.multiComputerVisible && scoped === null)) {
     return sessionListVisibleCount(view, pinnedRead, threads, filter);
   }
   return filter ? null : (listMatchCount(view, pinnedRead, multi, scoped) ?? null);

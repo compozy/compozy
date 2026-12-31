@@ -36,6 +36,7 @@ import {
   DEFAULT_SESSION_LABEL_VIEW_STATE,
   sessionLabelFoldKey,
 } from "../../lib/session-labels-view-state";
+import { normalizeSessionListFilters } from "../../lib/session-list-query";
 import { primarySessionFixture } from "../../mocks/fixtures";
 import { sessionListViewFixture } from "../../mocks/session-list-view-fixtures";
 import { sessionLifecycleActionsFixture } from "../../mocks/session-row-fixtures";
@@ -259,6 +260,7 @@ function renderMultiBody(options: {
   pinnedSection?: React.ReactNode;
   setLabelView?: (next: SessionLabelViewState) => void;
   toggleLabelFold?: (foldKey: string, defaultCollapsed?: boolean) => void;
+  shelf?: "active" | "pinned";
 }) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const setLabelView = options.setLabelView ?? vi.fn<(next: SessionLabelViewState) => void>();
@@ -282,7 +284,8 @@ function renderMultiBody(options: {
       sort: props.sort,
       groupBy: options.groupBy ?? "project",
       allProjects: true,
-      groupFilters: { pinned: "exclude" },
+      shelf: options.shelf ?? "active",
+      groupFilters: { pinned: options.shelf === "pinned" ? "only" : "exclude" },
       labelView: {
         ...DEFAULT_SESSION_LABEL_VIEW_STATE,
         groupBy: options.labelGroupBy === undefined ? GROUP_REF : options.labelGroupBy,
@@ -296,7 +299,7 @@ function renderMultiBody(options: {
     const { bulk, groupSelection } = useSessionListSelection({
       grouped: true,
       selectionKey: "together-labels-test",
-      shelf: "active",
+      shelf: options.shelf ?? "active",
       sessions: [],
       visibleThreads: [],
       collapsedThreads: EMPTY_SET,
@@ -2380,5 +2383,49 @@ describe("SessionListTogetherLabelSectionsBody & SessionListMultiComputerBody (U
     await user.click(decideCopy);
     await waitFor(() => expect(decideCopy).toBeChecked());
     expect(approveCopy).toBeChecked();
+  });
+
+  // F-008: the daemon refuses `pinned=only` with the thread view, so a grouped Pinned read pages
+  // rows on every computer, and the label contract checks the rows it asked for.
+  it("Should render Pinned Together label sections from row pages when the daemon refuses threads with pinned=only", async () => {
+    const localUrgent = makeSession("s-lu-pin", "Local Pinned Urgent");
+    const remoteUrgent = makeSession("s-ru-pin", "Remote Pinned Urgent");
+    const wire: SessionListFilters[] = [];
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (filters, _signal, computerId) => {
+      const req = normalizeSessionListFilters((filters ?? {}) as SessionListFilters);
+      wire.push(req);
+      if (req.pinned === "only" && (req.label_view === "threads" || req.sort === "label")) {
+        throw new Error("pinned=only cannot be combined with label_view=threads or sort=label");
+      }
+      const local = (computerId ?? LOCAL_COMPUTER_ID) === LOCAL_COMPUTER_ID;
+      return makePage([local ? localUrgent : remoteUrgent], {
+        label_catalog_revision: local ? "c3" : "c7",
+        label_buckets: local ? localBuckets({ urgent: 1 }) : omarchyBuckets({ urgent: 1 }),
+        page: { has_more: false, limit: req.limit ?? 50, total: 1, unit: undefined },
+      });
+    });
+
+    renderMultiBody({
+      sources: [
+        makeComputerSource({ key: LOCAL_COMPUTER_ID, name: "This computer" }),
+        makeComputerSource({ key: "cmp_omarchy", name: "omarchy" }),
+      ],
+      labelSources: makeLabelSources([LOCAL_CATALOG, OMARCHY_CATALOG]),
+      shelf: "pinned",
+    });
+
+    const sections = await screen.findByTestId("session-sidebar-together-label-sections");
+    await waitFor(() =>
+      expect(
+        [...sections.querySelectorAll("section[data-label-bucket-name]")].map(node =>
+          node.getAttribute("data-label-bucket-name")
+        )
+      ).toEqual(["Urgent"])
+    );
+    expect(screen.queryByTestId("session-sidebar-label-groups-retry")).not.toBeInTheDocument();
+    expect(wire.length).toBeGreaterThan(0);
+    for (const req of wire) {
+      expect(req).toMatchObject({ pinned: "only", label_view: "rows" });
+    }
   });
 });
