@@ -27,6 +27,7 @@ type quotaRefusalPlan struct {
 	entryID       string
 	rowWritten    bool
 	rowCreated    bool
+	withdrawn     bool
 	settled       bool
 }
 
@@ -162,7 +163,7 @@ func (m *Manager) persistQuotaRefusalRow(
 		Attempt:       plan.attempt,
 		NotBefore:     notBefore,
 	}
-	entry, created, err := m.enqueueQuotaWaitForTurn(ctx, turnState, wait)
+	entry, created, err := m.enqueueRefusedTurnWait(ctx, turnState, wait)
 	if err != nil {
 		msg := "session: persist quota wait row failed"
 		if plan.exhausted {
@@ -171,10 +172,32 @@ func (m *Manager) persistQuotaRefusalRow(
 		m.sessionLogger(target).WarnContext(ctx, msg, "turn_id", turnState.turnID, "error", err)
 		return
 	}
+	if entry.Status != store.SessionInputQueueStatusQueued {
+		// The operator already ended the wait of this turn, so the provider error ends the turn.
+		// The row cannot be in dispatch, because the queue does not start a row while its source turn runs.
+		plan.withdrawn = true
+		return
+	}
 	plan.entryID = entry.ID
 	plan.rowWritten = true
 	plan.rowCreated = created
 	setProviderErrorQuotaWait(event)
+}
+
+// enqueueRefusedTurnWait stores the wait row of a refused turn. It can take over the row that the silent
+// turn check wrote for the same turn, and that check then must not remove it.
+func (m *Manager) enqueueRefusedTurnWait(
+	ctx context.Context,
+	turnState *promptTurnDispatchState,
+	wait *store.SessionInputQuotaWait,
+) (store.SessionInputQueueEntry, bool, error) {
+	m.quotaWaitTrack.rowMu.Lock()
+	defer m.quotaWaitTrack.rowMu.Unlock()
+	entry, created, err := m.enqueueQuotaWaitForTurn(ctx, turnState, wait)
+	if err == nil && entry.Status == store.SessionInputQueueStatusQueued {
+		m.quotaWaitTrack.markWaitRefused(turnState.session.ID, turnState.turnID)
+	}
+	return entry, created, err
 }
 
 func isProviderQuotaRefusal(event acp.AgentEvent) bool {
@@ -282,6 +305,9 @@ func (m *Manager) applyQuotaRefusalPlan(
 	turnState *promptTurnDispatchState,
 	plan *quotaRefusalPlan,
 ) bool {
+	if plan.withdrawn {
+		return false
+	}
 	target := turnState.session
 	if plan.exhausted {
 		m.commitQuotaAttempt(target.ID, plan.attempt, plan.waitStartedAt, plan.key, plan.pool.ReopensAt)
@@ -406,87 +432,4 @@ func (m *Manager) settleQuotaWaitAfterRecordEventFailure(
 	)
 	m.finishPromptTurnIfNeeded(ctx, turnState, loop, normalized)
 	return true
-}
-
-type quotaWaitSchedule struct {
-	attempt       int
-	waitStartedAt time.Time
-	notBefore     time.Time
-	exhausted     bool
-}
-
-func (m *Manager) computeQuotaWaitSchedule(
-	sessionID string,
-	prevWait *store.SessionInputQuotaWait,
-	progressObserved bool,
-	now time.Time,
-) quotaWaitSchedule {
-	attempt, waitStartedAt := m.peekQuotaAttemptForState(sessionID, prevWait, progressObserved, now)
-	schedule := quotaWaitSchedule{
-		attempt:       attempt,
-		waitStartedAt: waitStartedAt,
-		exhausted:     attempt >= quotaGateMaxRefusals,
-	}
-	if !schedule.exhausted {
-		if delay := m.quotaGate.repeatWaitFor(attempt); delay > 0 {
-			schedule.notBefore = now.Add(delay)
-		}
-	}
-	return schedule
-}
-
-func (m *Manager) peekQuotaAttempt(
-	sessionID string,
-	turnState *promptTurnDispatchState,
-	now time.Time,
-) (int, time.Time) {
-	if turnState == nil {
-		return m.peekQuotaAttemptForState(sessionID, nil, false, now)
-	}
-	return m.peekQuotaAttemptForState(sessionID, turnState.quotaWait, turnState.quotaProgressObserved, now)
-}
-
-func (m *Manager) peekQuotaAttemptForState(
-	sessionID string,
-	prevWait *store.SessionInputQuotaWait,
-	progressObserved bool,
-	now time.Time,
-) (int, time.Time) {
-	m.quotaWaitTrack.mu.Lock()
-	defer m.quotaWaitTrack.mu.Unlock()
-	track := m.quotaWaitTrack.sessions[sessionID]
-	var attempt int
-	var waitStartedAt time.Time
-	switch {
-	case prevWait != nil && !progressObserved:
-		attempt = prevWait.Attempt + 1
-		waitStartedAt = prevWait.WaitStartedAt
-	case track != nil && track.attempt > 0 && !progressObserved:
-		attempt = track.attempt + 1
-		waitStartedAt = track.waitStartedAt
-	default:
-		attempt = 1
-		waitStartedAt = now
-	}
-	if waitStartedAt.IsZero() {
-		waitStartedAt = now
-	}
-	return attempt, waitStartedAt
-}
-
-func (m *Manager) commitQuotaAttempt(
-	sessionID string,
-	attempt int,
-	waitStartedAt time.Time,
-	key quotaGateKey,
-	until *time.Time,
-) {
-	m.quotaWaitTrack.mu.Lock()
-	defer m.quotaWaitTrack.mu.Unlock()
-	track := m.quotaWaitTrack.getOrCreateLocked(sessionID)
-	track.attempt = attempt
-	track.waitStartedAt = waitStartedAt
-	track.key = key
-	track.until = cloneTimePtr(until)
-	track.resumeOffWaiting = false
 }

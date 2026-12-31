@@ -109,6 +109,20 @@ func (s *Service) CancelQuotaWaitForSourceTurn(
 	return owner.CancelQuotaWaitBySourceTurn(ctx, sessionID, sourceTurnID, s.now())
 }
 
+// RemoveQuotaWaitForSourceTurn deletes a queued wait row, and the followers behind it, when its source turn
+// continues. It is then as if the row was never written.
+func (s *Service) RemoveQuotaWaitForSourceTurn(
+	ctx context.Context,
+	sessionID string,
+	sourceTurnID string,
+) (bool, error) {
+	owner, ok := s.store.(store.SessionInputQuotaWaitStore)
+	if !ok {
+		return false, nil
+	}
+	return owner.RemoveQuotaWaitBySourceTurn(ctx, sessionID, sourceTurnID)
+}
+
 // HasQuotaWaitForSourceTurn reports whether a quota wait row was recorded for sourceTurnID.
 func (s *Service) HasQuotaWaitForSourceTurn(ctx context.Context, sessionID, sourceTurnID string) (bool, error) {
 	owner, ok := s.store.(store.SessionInputQuotaWaitStore)
