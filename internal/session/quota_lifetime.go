@@ -8,8 +8,9 @@ import (
 )
 
 // shiftWorkerTTLForQuotaWait applies the incremental worker TTL shift for one quota wait
-// segment at the end of the wait (before replay starts), persisting the accounted duration
-// so failed reopens, dispatch retries, and cancellations never double-shift or add work time.
+// segment at the end of the wait (dispatch admission, cancellation, or rollback), persisting
+// the accounted duration so failed reopens, retries, restarts, and cancellations never
+// double-shift a segment or add execution time between repeated waits.
 func (m *Manager) shiftWorkerTTLForQuotaWait(
 	ctx context.Context,
 	target *Session,
@@ -34,26 +35,28 @@ func (m *Manager) shiftWorkerTTLForQuotaWait(
 	m.clearQuotaWaitTTLPause(target.ID)
 
 	target.mu.Lock()
-	delta, persist := applyQuotaWaitTTLDispatchShiftLocked(target, waitStarted, segStarted, desiredSeg)
+	delta, persist := applyQuotaWaitTTLShiftLocked(target, waitStarted, segStarted, desiredSeg)
 	target.mu.Unlock()
 
 	m.finishQuotaWaitTTLShift(ctx, target, delta, persist)
 	return delta
 }
 
-func (m *Manager) clearQuotaWaitTTLPause(sessionID string) time.Time {
+func (m *Manager) clearQuotaWaitTTLPause(sessionID string) (waitStarted, segStarted time.Time) {
 	m.quotaWaitTrack.mu.Lock()
 	defer m.quotaWaitTrack.mu.Unlock()
 	track := m.quotaWaitTrack.sessions[sessionID]
 	if track == nil {
-		return time.Time{}
+		return time.Time{}, time.Time{}
 	}
-	pausedAt := track.ttlPausedAt
+	waitStarted = track.ttlWaitStartedAt
+	segStarted = track.ttlPausedAt
+	track.ttlWaitStartedAt = time.Time{}
 	track.ttlPausedAt = time.Time{}
-	return pausedAt
+	return waitStarted, segStarted
 }
 
-func applyQuotaWaitTTLDispatchShiftLocked(
+func applyQuotaWaitTTLShiftLocked(
 	target *Session,
 	waitStarted time.Time,
 	segStarted time.Time,
@@ -63,73 +66,33 @@ func applyQuotaWaitTTLDispatchShiftLocked(
 	delta := desiredSeg
 	newTotal := desiredSeg
 	if acct != nil && acct.WaitStartedAt.Equal(waitStarted) {
-		if acct.SegmentStartedAt.Equal(segStarted) {
+		switch {
+		case segStarted.Before(acct.SegmentStartedAt):
+			return 0, false
+		case acct.SegmentStartedAt.Equal(segStarted):
 			if desiredSeg <= acct.SegmentShifted {
 				return 0, false
 			}
 			delta = desiredSeg - acct.SegmentShifted
+			newTotal = acct.TotalShifted + delta
+		default:
+			newTotal = acct.TotalShifted + delta
 		}
-		newTotal = acct.TotalShifted + delta
 	}
 	if delta <= 0 {
 		return 0, false
 	}
-	if target.Lineage == nil || target.Lineage.TTLExpiresAt == nil {
-		return delta, false
-	}
-	shifted := target.Lineage.TTLExpiresAt.UTC().Add(delta)
-	target.Lineage.TTLExpiresAt = &shifted
 	target.quotaWaitTTL = &store.SessionQuotaWaitTTL{
 		WaitStartedAt:    waitStarted,
 		SegmentStartedAt: segStarted,
 		SegmentShifted:   desiredSeg,
 		TotalShifted:     newTotal,
 	}
-	return delta, true
-}
-
-func applyQuotaWaitTTLCancelShiftLocked(
-	target *Session,
-	pausedAt time.Time,
-	waited time.Duration,
-	now time.Time,
-) (time.Duration, bool) {
-	waitStarted := pausedAt.UTC()
-	desiredTotal := waited
-	if waitStarted.IsZero() {
-		if desiredTotal <= 0 {
-			return 0, false
-		}
-		inferred := now.Add(-desiredTotal)
-		waitStarted = inferred
-		if acct := target.quotaWaitTTL; acct != nil && !inferred.Before(acct.WaitStartedAt) &&
-			inferred.Sub(acct.WaitStartedAt) < time.Second {
-			waitStarted = acct.WaitStartedAt
-		}
-	} else if desiredTotal <= 0 {
-		desiredTotal = max(now.Sub(waitStarted), time.Duration(0))
-	}
-	delta := desiredTotal
-	if acct := target.quotaWaitTTL; acct != nil && acct.WaitStartedAt.Equal(waitStarted) {
-		if desiredTotal <= acct.TotalShifted {
-			return 0, false
-		}
-		delta = desiredTotal - acct.TotalShifted
-	}
-	if delta <= 0 {
-		return 0, false
-	}
 	if target.Lineage == nil || target.Lineage.TTLExpiresAt == nil {
 		return delta, false
 	}
 	shifted := target.Lineage.TTLExpiresAt.UTC().Add(delta)
 	target.Lineage.TTLExpiresAt = &shifted
-	target.quotaWaitTTL = &store.SessionQuotaWaitTTL{
-		WaitStartedAt:    waitStarted,
-		SegmentStartedAt: waitStarted,
-		SegmentShifted:   desiredTotal,
-		TotalShifted:     desiredTotal,
-	}
 	return delta, true
 }
 
@@ -165,33 +128,53 @@ func (m *Manager) persistShiftedWorkerTTL(ctx context.Context, target *Session) 
 	}
 }
 
-func (m *Manager) pauseQuotaWaitLifetimes(_ context.Context, target *Session, pausedAt time.Time) {
+func (m *Manager) pauseQuotaWaitLifetimes(
+	_ context.Context,
+	target *Session,
+	waitStartedAt time.Time,
+	segmentStartedAt time.Time,
+) {
 	if m == nil || target == nil {
+		return
+	}
+	waitStarted := waitStartedAt.UTC()
+	segStarted := segmentStartedAt.UTC()
+	if segStarted.IsZero() {
+		segStarted = waitStarted
+	}
+	if waitStarted.IsZero() {
+		waitStarted = segStarted
+	}
+	if segStarted.IsZero() {
 		return
 	}
 	m.quotaWaitTrack.mu.Lock()
 	track := m.quotaWaitTrack.getOrCreateLocked(target.ID)
-	if track.ttlPausedAt.IsZero() {
-		track.ttlPausedAt = pausedAt.UTC()
+	if track.ttlPausedAt.IsZero() ||
+		!track.ttlWaitStartedAt.Equal(waitStarted) ||
+		segStarted.After(track.ttlPausedAt) {
+		track.ttlWaitStartedAt = waitStarted
+		track.ttlPausedAt = segStarted
 	}
+	pausedAt := track.ttlPausedAt
 	m.quotaWaitTrack.mu.Unlock()
 	if svc := m.subagentService(); svc != nil {
 		if pauser, ok := svc.(interface{ PauseTurnTimeout(string, time.Time) }); ok {
-			pauser.PauseTurnTimeout(target.ID, pausedAt.UTC())
+			pauser.PauseTurnTimeout(target.ID, pausedAt)
 		}
 	}
 }
 
-func (m *Manager) resumeQuotaWaitLifetimes(ctx context.Context, target *Session, waited time.Duration) {
+func (m *Manager) resumeQuotaWaitLifetimes(ctx context.Context, target *Session) {
 	if m == nil || target == nil {
 		return
 	}
-	now := m.now().UTC()
-	pausedAt := m.clearQuotaWaitTTLPause(target.ID)
-
-	target.mu.Lock()
-	delta, persist := applyQuotaWaitTTLCancelShiftLocked(target, pausedAt, waited, now)
-	target.mu.Unlock()
-
-	m.finishQuotaWaitTTLShift(ctx, target, delta, persist)
+	waitStarted, segStarted := m.clearQuotaWaitTTLPause(target.ID)
+	if waitStarted.IsZero() && segStarted.IsZero() {
+		return
+	}
+	if waitStarted.IsZero() {
+		waitStarted = segStarted
+	}
+	m.shiftWorkerTTLForQuotaWait(ctx, target, waitStarted, segStarted, m.now().UTC())
 }

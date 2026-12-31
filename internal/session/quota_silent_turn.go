@@ -197,7 +197,7 @@ func (m *Manager) commitSilentQuotaTurnTransition(ctx context.Context, plan *sil
 		m.finishSilentQuotaTurn(ctx, plan)
 		return
 	}
-	m.pauseQuotaWaitLifetimes(ctx, target, plan.schedule.waitStartedAt)
+	m.pauseQuotaWaitLifetimes(ctx, target, plan.schedule.waitStartedAt, plan.now)
 	m.registerQuotaGateWait(
 		target.ID, plan.key, plan.schedule.waitStartedAt, plan.schedule.notBefore, false, false, entryID,
 	)
@@ -349,7 +349,7 @@ func (m *Manager) cancelOperatorJoinedSilentQuotaWait(ctx context.Context, targe
 		m.quotaWaitTrack.resetProgress(target.ID)
 	}
 	if canceled {
-		m.resumeQuotaWaitLifetimes(cleanupCtx, target, 0)
+		m.resumeQuotaWaitLifetimes(cleanupCtx, target)
 	}
 	m.refreshQuotaWaitSession(cleanupCtx, target)
 }

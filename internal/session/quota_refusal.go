@@ -316,7 +316,7 @@ func (m *Manager) applyQuotaRefusalPlan(
 	}
 	m.commitQuotaAttempt(target.ID, plan.attempt, plan.waitStartedAt, plan.key, plan.pool.ReopensAt)
 	turnState.quotaWaitEntered = true
-	m.pauseQuotaWaitLifetimes(ctx, target, plan.waitStartedAt)
+	m.pauseQuotaWaitLifetimes(ctx, target, plan.waitStartedAt, plan.now)
 	m.registerQuotaGateWait(target.ID, plan.key, plan.waitStartedAt, plan.notBefore, false, false, plan.entryID)
 	if plan.rowCreated && plan.attempt == 1 {
 		m.emitQuotaWaitStartedMarker(ctx, target, turnState.turnID, plan.key, plan.mode, plan.pool.ReopensAt)

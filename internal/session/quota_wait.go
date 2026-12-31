@@ -94,6 +94,7 @@ type quotaSessionTrack struct {
 	silentCancelTurns map[string]bool
 	completedTurns    map[string]struct{}
 	completedOrder    []string
+	ttlWaitStartedAt  time.Time
 	ttlPausedAt       time.Time
 	activeTurn        *quotaActiveTurnSnapshot
 	refusedTurnID     string
