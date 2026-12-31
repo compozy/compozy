@@ -2701,6 +2701,15 @@ func TestQuotaRefusedBatchKeepsFollowers(t *testing.T) {
 			if len(stored) != 1+len(ids) {
 				t.Fatalf("user messages = %v, want the held message and one for each batched message", recorded)
 			}
+			var receipts int
+			if err := db.DB().QueryRowContext(ctx,
+				`SELECT COUNT(*) FROM session_message_receipts WHERE receiver_session_id = ?`, target.ID,
+			).Scan(&receipts); err != nil {
+				t.Fatal(err)
+			}
+			if receipts != len(ids) {
+				t.Fatalf("delivery receipts = %d, want one for each batched message", receipts)
+			}
 		})
 	}
 }
