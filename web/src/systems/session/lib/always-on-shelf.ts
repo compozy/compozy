@@ -40,6 +40,29 @@ export function alwaysOnShelfOmittedSources<
 }
 
 /**
+ * The computers the list reads on its shelf and the ones the Always-on shelf leaves out: the
+ * scoped computer, or every computer while several are in view. Off the Always-on shelf, or with
+ * no older computer in view, the sources stay as they are.
+ */
+export function alwaysOnShelfSourceView<
+  S extends { key: string; name: string; isLocal: boolean; computer: { version?: string } },
+  R extends { sources: readonly S[] },
+>(
+  shelf: string,
+  result: R,
+  inView: { scoped: S | null; multiComputerVisible: boolean }
+): { result: R; omitted: { id: string; name: string }[] } {
+  const shown = inView.scoped ? [inView.scoped] : inView.multiComputerVisible ? result.sources : [];
+  const omitted = alwaysOnShelfOmittedSources(shelf, shown);
+  if (omitted.length === 0) return { result, omitted: [] };
+  const left = new Set(omitted);
+  return {
+    result: { ...result, sources: result.sources.filter(source => !left.has(source)) },
+    omitted: omitted.map(source => ({ id: source.key, name: source.name })),
+  };
+}
+
+/**
  * One computer's instances inside the list's scope: the focused project (on a remote computer,
  * the workspaces matched to it), User scope, or every scope under All projects.
  */

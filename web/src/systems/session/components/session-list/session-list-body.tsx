@@ -49,7 +49,8 @@ import { SessionLabelSourceNotices } from "../session-labels/session-label-sourc
 import { SessionListTogetherLabelSectionsBody } from "./session-list-together-label-sections";
 import { collectTogetherFooterExclusions } from "../../lib/session-list-together-footer";
 import { SessionListAlwaysOnTop } from "./session-list-always-on-placement";
-import { SessionListShelfLocation, shelfLocationOfBody } from "./session-list-shelf-location";
+import { shelfLocationOfBody } from "../../lib/session-list-shelf-location";
+import { SessionListShelfLocation } from "./session-list-shelf-location";
 
 type SessionListFolderLayoutModel = ReturnType<typeof useSessionListFolderLayout>;
 
