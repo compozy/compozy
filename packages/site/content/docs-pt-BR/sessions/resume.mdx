@@ -33,7 +33,7 @@ A recuperação de workers só reabre uma sessão pai comum ociosa em três caso
 
 Durante a recuperação na inicialização, novos prompts recebem HTTP `503` com o código `daemon_starting` e `retryable: true`. Quando o daemon estiver disponível, repita a solicitação com a mesma identidade da mensagem. As operações de continuação e fork mantêm o código `new_work_admission_unavailable` com orientações para repetir a solicitação após a inicialização.
 
-`compozy daemon stop` e a interrupção explícita de sessões cancelam o trabalho sem agendar continuação automática. Use `compozy daemon restart` para indicar que deseja reiniciar. Para desativar a continuação automática, configure `config.toml` da seguinte forma.
+`compozy daemon stop` e a interrupção explícita de sessões cancelam o trabalho sem agendar continuação automática. Use `compozy daemon restart` para indicar que deseja reiniciar. Uma sessão que [aguarda cota](/docs/agents/provider-proxy#waiting-for-quota) não tem trabalho em andamento, por isso a espera também sobrevive a `compozy daemon stop`. Para desativar a continuação automática, configure `config.toml` da seguinte forma.
 
 ```toml
 [session.restart]

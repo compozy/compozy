@@ -205,14 +205,15 @@ O que você pode fazer durante a espera:
 | Enviar uma nova mensagem                  | Se o agente já fez algum trabalho, sua mensagem é executada na hora e substitui a espera. Se não, a primeira mensagem é executada primeiro, e a nova vem em seguida. |
 | Clicar em **Continuar com outro agente…** | Uma nova sessão continua a conversa em outro provider. Consulte [Como continuar e bifurcar uma sessão](/docs/sessions/lifecycle#continuing-and-forking-a-session).   |
 | Clicar em **Não continuar**               | A espera termina. A sessão permanece aberta, e uma mensagem que não foi executada mostra **Não enviada**.                                                            |
-| Parar ou arquivar a sessão                | A espera também termina.                                                                                                                                             |
+| Parar, arquivar ou excluir a sessão       | A espera também termina, e a sessão não continua depois.                                                                                                             |
 | Desligar o proxy ou usar o login direto   | As sessões em espera continuam na mesma ordem pela rota direta.                                                                                                      |
 
 Limites da espera:
 
 - Depois da primeira recusa, a sessão continua quando uma conta volta. Depois da segunda, a próxima tentativa também aguarda no mínimo um minuto. Esse intervalo dobra a cada recusa.
 - Depois de cinco recusas sem progresso, o CompozyOS interrompe as tentativas automáticas. Envie uma nova mensagem para tentar de novo. Se a primeira mensagem não foi executada, o aviso mostra **A retomada automática parou**, e ela é executada antes da nova. Se o agente já fez algum trabalho, a sessão mostra o erro do provider com as ações dele, e a transcrição mostra `Parou de continuar sozinha após recusas repetidas por cota`.
-- A espera sobrevive à reinicialização do daemon. Se `session.restart.auto_continue` for `false`, a sessão não continua sozinha depois de uma reinicialização.
+- A espera sobrevive ao encerramento do daemon: uma reinicialização, `compozy daemon stop`, o fechamento do app, a reinicialização do computador ou uma falha. Quando o daemon inicia de novo, a sessão volta a esperar. Uma sessão que você para, arquiva ou exclui não continua.
+- Se `session.restart.auto_continue` for `false`, a sessão não continua sozinha depois que o daemon inicia de novo. Uma mensagem que não foi executada fica salva e é executada antes da sua próxima mensagem.
 - O limite de tempo de uma sessão filha fica pausado durante a espera.
 - Loops, Goals e automações não usam essa espera. Eles mantêm as próprias regras de novas tentativas.
 - Um provider no login direto não usa essa espera. Consulte [Aguardar o fim do limite do provider](/docs/agents/providers#wait-for-a-provider-limit-to-reset).

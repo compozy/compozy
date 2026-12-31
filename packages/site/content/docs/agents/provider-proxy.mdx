@@ -256,7 +256,7 @@ What you can do during the wait:
 | Send a new message                        | If the agent already did work, your message runs at once and replaces the wait. If not, the first message runs first, and the new one follows.        |
 | Click **Continue with another agent…**    | A new session continues the conversation on a different provider. See [Continue and fork](/docs/sessions/lifecycle#continuing-and-forking-a-session). |
 | Click **Don't continue**                  | The wait ends. The session stays open, and a message that did not run shows **Not sent**.                                                             |
-| Stop or archive the session               | The wait ends too.                                                                                                                                    |
+| Stop, archive, or delete the session      | The wait ends too, and the session does not continue later.                                                                                           |
 | Turn off the proxy, or use direct sign-in | The waiting sessions continue in the same order on the direct route.                                                                                  |
 
 Limits of the wait:
@@ -267,8 +267,11 @@ Limits of the wait:
   again. If your first message did not run, the notice reads **Automatic resume stopped**, and that message
   runs before the new one. If the agent already did work, the session shows the provider error with its
   actions, and the transcript shows `Stopped continuing by itself after repeated quota refusals`.
-- The wait survives a daemon restart. If `session.restart.auto_continue` is `false`, a session does not
-  continue by itself after a restart.
+- The wait survives the end of the daemon: a restart, `compozy daemon stop`, an app quit, a computer reboot,
+  or a crash. When the daemon starts again, the session waits again. A session that you stop, archive, or
+  delete does not continue.
+- If `session.restart.auto_continue` is `false`, a session does not continue by itself after the daemon starts
+  again. A message that did not run stays saved, and it runs before your next message.
 - The time limit of a child session stops during the wait.
 - Loops, Goals, and automations do not use this wait. They keep their own retry rules.
 - A provider on its direct sign-in does not use this wait. See

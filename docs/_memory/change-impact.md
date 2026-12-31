@@ -4,6 +4,7 @@
   Second-account and `bound_secret` providers stay direct. `agy` with a custom command stays on it. `claude` and `codex` use the proxy also with one.
   Agents get a loopback address and a temporary token of a local bridge. The client key does not enter an agent process.
   A session whose pool is at its limit waits and continues by itself, oldest first. It stops the attempts after five refusals without progress.
+  The wait survives each end of the daemon: a restart, a stop, an app quit, a reboot and a crash. An operator stop, archive or delete of the session ends it.
   Loops, Goals, automations and direct sign-ins keep their own retry rules.
 - **Model catalog.** A turn no longer waits for the live model probe of another provider. A refresh of all providers now blocks
   the other refreshes only while it reads a source that serves several providers. This applies also without a proxy. No contract, config or schema change.

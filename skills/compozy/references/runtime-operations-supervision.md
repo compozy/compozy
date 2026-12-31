@@ -5,7 +5,8 @@ Read `references/runtime-operations.md` first. It has the safety rules and the l
 ## Automatic continuation after daemon restart
 
 Use `compozy daemon restart` for a restart that should preserve running work. An explicit
-`compozy daemon stop` or session stop cancels work and never automatically continues it. When the user
+`compozy daemon stop` or session stop cancels work and never automatically continues it. One exception: a session that waits for quota
+has no work in progress, and its wait survives `compozy daemon stop` ("Waiting For Quota" below). When the user
 service owns the daemon, the command stops the service, and the daemon stays stopped until the next login or
 the next `compozy daemon start`. A crash
 or SIGKILL is recovered from the continuously persisted turn boundary, not from a shutdown-only
@@ -90,8 +91,10 @@ their own retry rules.
 - After five refusals without progress, the automatic attempts stop, and the operator decides. If the turn already
   did work, no prompt is kept and `quota_wait` is absent. The last `error` event then has no
   `provider_error.quota_wait`, so treat it as a normal provider error. A transcript marker records the stop.
-- The wait survives a daemon restart. With `session.restart.auto_continue = false`, the session does not
-  continue by itself after a restart.
+- The wait survives the end of the daemon: a restart, `compozy daemon stop`, an app quit, a computer reboot or a
+  crash. A session that the operator stops, archives or deletes does not continue.
+- With `session.restart.auto_continue = false`, the session does not continue by itself after the daemon starts again.
+  A prompt that did not run stays saved, and it runs before the next prompt.
 - `provider_proxy.resume_sessions = false` shows the limit and does not continue the session.
 - The TTL of a spawned session stops during the wait.
 - `POST /api/workspaces/{workspace_id}/sessions/{session_id}/quota-wait/cancel` ends the wait. It has no CLI verb
