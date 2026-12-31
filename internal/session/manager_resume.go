@@ -137,8 +137,10 @@ func (m *Manager) resumeAfterSettlement(ctx context.Context, target string, mode
 	if err := m.requireSessionNotInLater(ctx, meta.WorkspaceID, target); err != nil {
 		return nil, err
 	}
-	if err := m.rejectDeadSessionAttachment(ctx, target, &meta); err != nil {
-		return nil, err
+	if mode != resumeQuotaWaitReopen {
+		if err := m.rejectDeadSessionAttachment(ctx, target, &meta); err != nil {
+			return nil, err
+		}
 	}
 	if mode == resumeQuotaWaitReopen {
 		if err := m.verifyQuotaWaitReopenAdmitted(ctx, target); err != nil {

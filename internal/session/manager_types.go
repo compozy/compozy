@@ -254,6 +254,7 @@ type Manager struct {
 	asyncResumeWaitEntered  func()
 	pendingPromptAdmissions map[string]int
 	queuedInputSelectors    map[string]bool
+	quotaReopen             quotaReopenTracker
 	providerLimits          providerLimits
 	spawnMu                 ctxlock.Mutex
 	managedInputMu          sync.Mutex
