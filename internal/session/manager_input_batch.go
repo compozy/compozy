@@ -166,11 +166,12 @@ func (m *Manager) prepareBatchedPromptInputs(
 	session *Session,
 	req *promptRequest,
 ) []batchedPromptInput {
-	if req.batch == nil {
+	batch := req.batchState()
+	if batch == nil {
 		return nil
 	}
-	inputs := make([]batchedPromptInput, 0, len(req.batch.entries))
-	for _, entry := range req.batch.entries {
+	inputs := make([]batchedPromptInput, 0, len(batch.entries))
+	for _, entry := range batch.entries {
 		input, err := m.prepareBatchedPromptInput(ctx, session, req, entry)
 		if err != nil {
 			m.dropBatchedPromptInput(session, req, entry, err)
@@ -208,7 +209,9 @@ func (m *Manager) dropBatchedPromptInput(session *Session, req *promptRequest, e
 		"session: batched queued input left the batch", "entry_id", entry.id, "error", cause,
 	)
 	m.releaseQueuedInput(session, req.target, entry.id, entry.attemptCount)
-	req.batch.dropped[entry.id] = struct{}{}
+	if batch := req.batchState(); batch != nil {
+		batch.dropped[entry.id] = struct{}{}
+	}
 }
 
 // batchedPromptMessage appends every batched message, each under its own sender header, to the

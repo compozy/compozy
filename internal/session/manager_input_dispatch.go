@@ -108,23 +108,11 @@ func (m *Manager) tryStartNextQueuedInputPrompt(ctx context.Context, sessionID s
 	}
 	dispatchCtx, unlock := m.lockSubagentInputDispatch(ctx, &selected)
 	defer unlock()
-	var entry store.SessionInputQueueEntry
-	var claimed bool
-	claim := func(ctx context.Context) error {
-		var err error
-		entry, claimed, err = m.inputQueue.ClaimSelected(ctx, target, selected.ID, deferred...)
-		return err
-	}
-	if selected.HumanIngress && !selected.AppIngress {
-		err = claim(ctx)
-	} else {
-		err = m.withDailyBudgetAdmission(ctx, target, claim)
-	}
+	entry, claimed, err := m.claimSelectedQueuedInput(ctx, session, target, &selected, deferred)
 	if err != nil {
 		m.sessionLogger(session).Warn("session: claim queued input failed", "error", err)
 		return queueStoreRetryable(ctx, err)
 	}
-	m.applyQueuedInputInstancePause(ctx, session, entry.PausedInstance)
 	if !claimed {
 		// A newly committed budget pause changes the eligible queue head: the
 		// agent-authored input stays held, but operator ingress may now pass.
@@ -136,16 +124,7 @@ func (m *Manager) tryStartNextQueuedInputPrompt(ctx context.Context, sessionID s
 		return queueStoreRetryable(ctx, peekErr) || (found && next.ID != selected.ID)
 	}
 	if entry.ID != selected.ID {
-		if !m.releaseQueuedInput(session, target, entry.ID, entry.AttemptCount) {
-			return false
-		}
-		if attempt == maxQueuedInputSelectAttempts {
-			m.sessionLogger(session).Warn(
-				"session: queued input selection kept changing; retrying shortly",
-				"peeked_entry_id", selected.ID, "claimed_entry_id", entry.ID, "attempts", attempt,
-			)
-		}
-		return true
+		return m.handleChangedQueuedInputClaim(session, target, selected.ID, &entry, attempt)
 	}
 	if !m.checkClaimedQuotaGate(session, target, &entry) {
 		return false
@@ -238,7 +217,7 @@ func (m *Manager) dispatchQueuedInput(
 	m.prepareQueuedQuotaWaitDispatch(m.fallbackLifecycleContext(), target, &entry, &req)
 	dropped := map[string]struct{}{}
 	if len(entry.batch) > 0 {
-		req.batch = &queuedPromptBatch{entries: entry.batch, dropped: dropped}
+		req.setBatch(&queuedPromptBatch{entries: entry.batch, dropped: dropped})
 	}
 	req.queuedLinks = m.queuedTurnLinks.linksFor(entry)
 	// Each receipt of the batch carries this time, so no receipt can start the turn after its first tool call.

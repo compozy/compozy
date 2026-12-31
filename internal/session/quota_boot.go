@@ -201,20 +201,20 @@ func (m *Manager) QuotaWaitForSession(ctx context.Context, sessionID string) (*Q
 	return nil, false, nil
 }
 
-func (m *Manager) hasPendingQuotaWait(ctx context.Context, sessionID string) bool {
+func (m *Manager) hasPendingQuotaWait(ctx context.Context, sessionID string) (bool, error) {
 	if m == nil || m.inputQueue == nil || strings.TrimSpace(sessionID) == "" {
-		return false
+		return false, nil
 	}
 	waits, err := m.inputQueue.PendingQuotaWaits(ctx, sessionID)
 	if err != nil {
-		return false
+		return false, err
 	}
 	for i := range waits {
 		if waits[i].QuotaWait != nil && waits[i].QuotaWait.Attempt < quotaGateMaxRefusals {
-			return true
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }
 
 func (m *Manager) hasQuotaWaitForSourceTurn(ctx context.Context, sessionID, turnID string) (bool, error) {
@@ -325,7 +325,13 @@ func (m *Manager) reopenShutdownQuotaWaitSession(ctx context.Context, sessionID 
 		m.unregisterQuotaGateSession(sessionID)
 		return false
 	}
-	if !m.hasPendingQuotaWait(ctx, sessionID) {
+	hasWait, waitErr := m.hasPendingQuotaWait(ctx, sessionID)
+	if waitErr != nil {
+		m.logger.WarnContext(ctx, "session: check pending quota wait before reopen failed",
+			"session_id", sessionID, "error", waitErr)
+		return false
+	}
+	if !hasWait {
 		m.unregisterQuotaGateSession(sessionID)
 		return false
 	}
@@ -359,7 +365,12 @@ func (m *Manager) shiftShutdownWorkerTTLForQuotaWait(ctx context.Context, meta *
 	}
 	stored.Lineage.TTLExpiresAt = &shifted
 	metaPath := store.SessionMetaFile(filepath.Join(m.homePaths.SessionsDir, meta.ID))
-	_ = m.persistSessionIdentitySnapshot(ctx, metaPath, &stored, sessionInfoFromMeta(&stored))
+	if persistErr := m.persistSessionIdentitySnapshot(
+		ctx, metaPath, &stored, sessionInfoFromMeta(&stored),
+	); persistErr != nil {
+		m.logger.WarnContext(ctx, "session: persist shifted shutdown worker TTL failed",
+			"session_id", meta.ID, "error", persistErr)
+	}
 }
 
 func (m *Manager) pauseQuotaWaitLifetimes(_ context.Context, target *Session, pausedAt time.Time) {
@@ -450,10 +461,10 @@ func (m *Manager) onQuotaTurnSucceeded(ctx context.Context, turnState *promptTur
 		ctx, target, turnState.turnID, transcript.MarkerProviderQuotaWait,
 		summary,
 		map[string]any{
-			"provider":    wait.Provider,
-			"mode":        wait.Mode,
-			"duration_ms": waited.Milliseconds(),
-			"status":      "resumed",
+			runtimeChangedEvidenceProviderKey: wait.Provider,
+			quotaEvidenceModeKey:              wait.Mode,
+			"duration_ms":                     waited.Milliseconds(),
+			quotaEvidenceStatusKey:            "resumed",
 		},
 	)
 	key := makeQuotaGateKey(wait.RouteID, wait.Provider, wait.Model)

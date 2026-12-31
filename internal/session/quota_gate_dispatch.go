@@ -16,7 +16,9 @@ func (m *Manager) lookupProviderPool(providerID, model string) (ProviderPoolStat
 	}
 	pools := m.providerPools
 	if pools == nil && m.providerProxy != nil {
-		pools, _ = m.providerProxy.(ProviderPools)
+		if proxyPools, ok := m.providerProxy.(ProviderPools); ok {
+			pools = proxyPools
+		}
 	}
 	if pools == nil {
 		return ProviderPoolState{}, false
@@ -152,66 +154,105 @@ func (m *Manager) evaluateQuotaGateForEntry(
 	if g.closed {
 		return quotaGateHold
 	}
-	if permit := g.permits[sessionID]; permit != nil {
-		if permit.pendingBind || permit.activeTurn {
-			return quotaGateHold
-		}
-		if permit.allowsEntry(entry.ID) {
-			if permit.operatorForced {
-				return quotaGateRun
-			}
-			if wait.Attempt >= quotaGateMaxRefusals {
-				m.unregisterQuotaGateSessionLocked(sessionID)
-				return quotaGateKeep
-			}
-			if !notBefore.IsZero() && notBefore.After(now) {
-				m.revokePermitLocked(sessionID)
-				pool := m.registerQuotaGateWaitLocked(
-					sessionID, key, wait.WaitStartedAt, notBefore, false, false, entry.ID,
-				)
-				m.armPoolNotBeforeTimerLocked(pool, now)
-				return quotaGateHold
-			}
-			if state, routed := m.lookupProviderPool(wait.Provider, wait.Model); routed {
-				if !state.ResumeSessions {
-					m.revokePermitLocked(sessionID)
-					if pool := g.pools[permit.key]; pool != nil {
-						m.stopPoolReleaseLocked(pool)
-					}
-					m.registerQuotaGateWaitLocked(sessionID, key, wait.WaitStartedAt, notBefore, false, false, entry.ID)
-					return quotaGateKeep
-				}
-				if state.Status != ProviderPoolOpen {
-					m.revokePermitLocked(sessionID)
-					if pool := g.pools[permit.key]; pool != nil {
-						m.stopPoolReleaseLocked(pool)
-					}
-					m.registerQuotaGateWaitLocked(
-						sessionID, key, wait.WaitStartedAt, notBefore, false, false, entry.ID,
-					)
-					if state.Status == ProviderPoolUnknown || state.Status == ProviderPoolNoAccount {
-						return quotaGateKeep
-					}
-					return quotaGateHold
-				}
-			}
-			return quotaGateRun
-		}
+	if decision, handled := m.evaluatePermittedQuotaWaitLocked(
+		sessionID, key, entry.ID, wait, notBefore, now,
+	); handled {
+		return decision
 	}
+	return m.registerBlockedQuotaWaitLocked(sessionID, key, wait, notBefore, now, entry.ID)
+}
+
+func (m *Manager) evaluatePermittedQuotaWaitLocked(
+	sessionID string,
+	key quotaGateKey,
+	entryID string,
+	wait *store.SessionInputQuotaWait,
+	notBefore time.Time,
+	now time.Time,
+) (quotaGateDecision, bool) {
+	g := &m.quotaGate
+	permit := g.permits[sessionID]
+	if permit == nil {
+		return quotaGateHold, false
+	}
+	if permit.pendingBind || permit.activeTurn {
+		return quotaGateHold, true
+	}
+	if !permit.allowsEntry(entryID) {
+		return quotaGateHold, false
+	}
+	if permit.operatorForced {
+		return quotaGateRun, true
+	}
+	if wait.Attempt >= quotaGateMaxRefusals {
+		m.unregisterQuotaGateSessionLocked(sessionID)
+		return quotaGateKeep, true
+	}
+	if !notBefore.IsZero() && notBefore.After(now) {
+		m.revokePermitLocked(sessionID)
+		pool := m.registerQuotaGateWaitLocked(
+			sessionID, key, wait.WaitStartedAt, notBefore, false, false, entryID,
+		)
+		m.armPoolNotBeforeTimerLocked(pool, now)
+		return quotaGateHold, true
+	}
+	return m.evaluatePermittedQuotaPoolStateLocked(sessionID, key, entryID, wait, notBefore, permit), true
+}
+
+func (m *Manager) evaluatePermittedQuotaPoolStateLocked(
+	sessionID string,
+	key quotaGateKey,
+	entryID string,
+	wait *store.SessionInputQuotaWait,
+	notBefore time.Time,
+	permit *quotaGatePermit,
+) quotaGateDecision {
+	state, routed := m.lookupProviderPool(wait.Provider, wait.Model)
+	if !routed {
+		return quotaGateRun
+	}
+	if !state.ResumeSessions {
+		m.revokeAndStopPoolReleaseLocked(sessionID, permit.key)
+		m.registerQuotaGateWaitLocked(sessionID, key, wait.WaitStartedAt, notBefore, false, false, entryID)
+		return quotaGateKeep
+	}
+	if state.Status != ProviderPoolOpen {
+		m.revokeAndStopPoolReleaseLocked(sessionID, permit.key)
+		m.registerQuotaGateWaitLocked(sessionID, key, wait.WaitStartedAt, notBefore, false, false, entryID)
+		if state.Status == ProviderPoolUnknown || state.Status == ProviderPoolNoAccount {
+			return quotaGateKeep
+		}
+		return quotaGateHold
+	}
+	return quotaGateRun
+}
+
+func (m *Manager) revokeAndStopPoolReleaseLocked(sessionID string, key quotaGateKey) {
+	m.revokePermitLocked(sessionID)
+	if pool := m.quotaGate.pools[key]; pool != nil {
+		m.stopPoolReleaseLocked(pool)
+	}
+}
+
+func (m *Manager) registerBlockedQuotaWaitLocked(
+	sessionID string,
+	key quotaGateKey,
+	wait *store.SessionInputQuotaWait,
+	notBefore time.Time,
+	now time.Time,
+	entryID string,
+) quotaGateDecision {
 	if wait.Attempt >= quotaGateMaxRefusals {
 		m.unregisterQuotaGateSessionLocked(sessionID)
 		return quotaGateKeep
 	}
 	state, routed := m.lookupProviderPool(wait.Provider, wait.Model)
-	if routed && !state.ResumeSessions {
-		m.registerQuotaGateWaitLocked(sessionID, key, wait.WaitStartedAt, notBefore, false, false, entry.ID)
+	if routed &&
+		(!state.ResumeSessions || state.Status == ProviderPoolUnknown || state.Status == ProviderPoolNoAccount) {
+		m.registerQuotaGateWaitLocked(sessionID, key, wait.WaitStartedAt, notBefore, false, false, entryID)
 		return quotaGateKeep
 	}
-	if routed && (state.Status == ProviderPoolUnknown || state.Status == ProviderPoolNoAccount) {
-		m.registerQuotaGateWaitLocked(sessionID, key, wait.WaitStartedAt, notBefore, false, false, entry.ID)
-		return quotaGateKeep
-	}
-	pool := m.registerQuotaGateWaitLocked(sessionID, key, wait.WaitStartedAt, notBefore, false, false, entry.ID)
+	pool := m.registerQuotaGateWaitLocked(sessionID, key, wait.WaitStartedAt, notBefore, false, false, entryID)
 	if !notBefore.IsZero() && notBefore.After(now) && pool.releasing {
 		m.armPoolNotBeforeTimerLocked(pool, now)
 	}
@@ -233,43 +274,65 @@ func (m *Manager) evaluateNonWaitQuotaGate(
 		return quotaGateHold
 	}
 	state, key, routed := m.nextTurnProviderPoolForSession(target)
-	if permit := g.permits[target.ID]; permit != nil {
-		if permit.pendingBind || permit.activeTurn {
-			return quotaGateHold
-		}
-		if permit.allowsEntry(entry.ID) {
-			if permit.operatorForced || !routed ||
-				(state.Status == ProviderPoolOpen && state.ResumeSessions) {
-				return quotaGateRun
-			}
-			m.revokePermitLocked(target.ID)
-			if pool := g.pools[permit.key]; pool != nil {
-				m.stopPoolReleaseLocked(pool)
-			}
-		}
+	if decision, handled := m.evaluateNonWaitPermitLocked(target.ID, entry.ID, state, routed); handled {
+		return decision
 	}
-	prevKey, registered := g.sessions[target.ID]
+	return m.evaluateUnpermittedNonWaitLocked(target.ID, entry, state, key, routed)
+}
+
+func (m *Manager) evaluateNonWaitPermitLocked(
+	targetID string,
+	entryID string,
+	state ProviderPoolState,
+	routed bool,
+) (quotaGateDecision, bool) {
+	permit := m.quotaGate.permits[targetID]
+	if permit == nil {
+		return quotaGateHold, false
+	}
+	if permit.pendingBind || permit.activeTurn {
+		return quotaGateHold, true
+	}
+	if !permit.allowsEntry(entryID) {
+		return quotaGateHold, false
+	}
+	if permit.operatorForced || !routed || (state.Status == ProviderPoolOpen && state.ResumeSessions) {
+		return quotaGateRun, true
+	}
+	m.revokeAndStopPoolReleaseLocked(targetID, permit.key)
+	return quotaGateHold, false
+}
+
+func (m *Manager) evaluateUnpermittedNonWaitLocked(
+	targetID string,
+	entry *store.SessionInputQueueEntry,
+	state ProviderPoolState,
+	key quotaGateKey,
+	routed bool,
+) quotaGateDecision {
+	g := &m.quotaGate
+	prevKey, registered := g.sessions[targetID]
 	if registered {
 		prevPool := g.pools[prevKey]
-		if prevPool == nil || prevPool.entries[target.ID] == nil {
-			delete(g.sessions, target.ID)
+		if prevPool == nil || prevPool.entries[targetID] == nil {
+			delete(g.sessions, targetID)
 			registered = false
 		}
 	}
 	if !routed {
 		if registered {
-			m.registerQuotaGateWaitLocked(target.ID, prevKey, time.Time{}, time.Time{}, false, false, entry.ID)
+			m.registerQuotaGateWaitLocked(targetID, prevKey, time.Time{}, time.Time{}, false, false, entry.ID)
 			return quotaGateHold
 		}
 		return quotaGateRun
 	}
 	switch state.Status {
 	case ProviderPoolWaiting:
-		m.registerQuotaGateWaitLocked(target.ID, key, entry.EnqueuedAt, time.Time{}, false, false, entry.ID)
+		m.registerQuotaGateWaitLocked(targetID, key, entry.EnqueuedAt, time.Time{}, false, false, entry.ID)
 		return quotaGateHold
 	case ProviderPoolUnknown, ProviderPoolNoAccount:
 		if registered {
-			m.registerQuotaGateWaitLocked(target.ID, prevKey, time.Time{}, time.Time{}, false, false, entry.ID)
+			m.registerQuotaGateWaitLocked(targetID, prevKey, time.Time{}, time.Time{}, false, false, entry.ID)
 			return quotaGateHold
 		}
 		return quotaGateRun
@@ -280,7 +343,7 @@ func (m *Manager) evaluateNonWaitQuotaGate(
 			if registered {
 				waitAt = time.Time{}
 			}
-			m.registerQuotaGateWaitLocked(target.ID, key, waitAt, time.Time{}, false, false, entry.ID)
+			m.registerQuotaGateWaitLocked(targetID, key, waitAt, time.Time{}, false, false, entry.ID)
 			return quotaGateHold
 		}
 		return quotaGateRun

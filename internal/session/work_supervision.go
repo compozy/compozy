@@ -149,6 +149,20 @@ func (m *Manager) superviseSession(ctx context.Context, target *Session, now tim
 	m.flushEarlyStopRetry(ctx, target)
 	target.supervisionInspectMu.Unlock()
 	m.checkSilentQuotaTurn(ctx, target, state, now)
+	return m.applySupervisionOutcomes(ctx, target, state, alerts, attentionChanged, warning, stop, release, progress)
+}
+
+func (m *Manager) applySupervisionOutcomes(
+	ctx context.Context,
+	target *Session,
+	state *SupervisionState,
+	alerts []WorkSignalKind,
+	attentionChanged bool,
+	warning bool,
+	stop bool,
+	release bool,
+	progress time.Time,
+) error {
 	if attentionChanged {
 		if err := m.recordSupervisionEvent(ctx, target, events.SessionSupervisionSourceError, state); err != nil {
 			return err
@@ -167,7 +181,6 @@ func (m *Manager) superviseSession(ctx context.Context, target *Session, now tim
 		target.supervisionWarningRecordedAt = state.QuietWarning.WarnedAt
 		target.mu.Unlock()
 	}
-
 	if stop {
 		err := m.RequestStopWithCause(ctx, target.ID, CauseInactivity, "inactivity")
 		if errors.Is(err, errSupervisionActivityResumed) {

@@ -220,6 +220,13 @@ func (t *quotaWaitTracker) clearSession(sessionID string) {
 	delete(t.sessions, sessionID)
 }
 
+func (t *quotaWaitTracker) hasResumeOffWait(sessionID string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	track := t.sessions[sessionID]
+	return track != nil && track.resumeOffWaiting
+}
+
 func (t *quotaWaitTracker) resumeOffSnapshot(sessionID string) (quotaGateKey, time.Time, *time.Time, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -256,7 +263,7 @@ func (m *Manager) prepareQueuedQuotaWaitDispatch(
 	if live, ok := m.Get(target); ok {
 		m.refreshQuotaWaitSession(ctx, live)
 	}
-	req.quotaWait = entry.quotaWait.Clone()
+	req.setQuotaWait(entry.quotaWait.Clone())
 	switch entry.quotaWait.Mode {
 	case store.SessionInputQuotaWaitModeReplay:
 		// Replay sends the original prompt without adding a second user_message event.
