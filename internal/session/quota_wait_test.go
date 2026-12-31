@@ -2542,6 +2542,141 @@ func TestSilentQuotaTurnCheck(t *testing.T) {
 			}
 		},
 	)
+
+	t.Run(
+		"Should end wait when operator CancelPrompt joins a failing silent quota turn stop [O-16]",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(now)
+			reopens := now.Add(time.Hour)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+			})
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, db := newQuotaTestHarness(t, clock, pools, router)
+			cleanupTestManager(t, h.manager)
+
+			mgr := newManagerWithHarness(t, h,
+				WithSessionCatalog(db),
+				WithSessionInputQueueStore(db),
+				WithNow(clock.Now),
+				WithProviderPools(pools),
+				WithProviderProxy(router),
+				WithSessionStopConfig(compozyconfig.SessionStopConfig{CooperativeGrace: 10 * time.Millisecond}),
+			)
+			cleanupTestManager(t, mgr)
+
+			var promptCalls, replayCalls atomic.Int32
+			var failRebind atomic.Bool
+			h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				n := promptCalls.Add(1)
+				ch := make(chan acp.AgentEvent, 2)
+				if n == 1 {
+					go func() {
+						defer close(ch)
+						<-proc.Done()
+					}()
+					return ch, nil
+				}
+				if req.Message == "silent prompt joined by operator" {
+					replayCalls.Add(1)
+				}
+				ch <- acp.AgentEvent{
+					Type: acp.EventTypeDone, SessionID: proc.handle.SessionID,
+					TurnID: req.TurnID, Timestamp: clock.Now(),
+				}
+				close(ch)
+				return ch, nil
+			}
+			h.driver.startHook = func(opts acp.StartOpts, sequence int) (*fakeProcess, error) {
+				if failRebind.Load() {
+					return nil, errors.New("rebind runtime failed")
+				}
+				acpSessionID := fmt.Sprintf("acp-o16-op-%d", sequence)
+				if opts.ResumeSessionID != "" {
+					acpSessionID = opts.ResumeSessionID
+				}
+				return newFakeProcess(opts.AgentName, opts.Command, opts.Cwd, acpSessionID), nil
+			}
+
+			sess, err := mgr.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "o16-operator-join-fail", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create() error = %v", err)
+			}
+
+			var joinOnce sync.Once
+			var joinErr error
+			h.driver.cancelHook = func(*fakeProcess) error {
+				joinOnce.Do(func() {
+					_, joinErr = mgr.CancelPrompt(ctx, sess.ID)
+				})
+				return errors.New("agent refused cancel")
+			}
+
+			streamDone := make(chan struct{})
+			go func() {
+				defer close(streamDone)
+				stream, pErr := mgr.Prompt(ctx, sess.ID, "silent prompt joined by operator")
+				if pErr != nil {
+					return
+				}
+				for range stream {
+				}
+			}()
+			waitForCondition(t, "silent turn active for operator join", func() bool {
+				return promptCalls.Load() == 1 && sess.CurrentTurnID() != ""
+			})
+
+			failRebind.Store(true)
+			clock.Advance(3 * time.Minute)
+			mgr.checkSilentQuotaTurn(ctx, sess, nil, clock.Now())
+			<-streamDone
+			waitForCondition(t, "session stops with user_canceled after operator join", func() bool {
+				if _, live := mgr.Get(sess.ID); live {
+					return false
+				}
+				info, stErr := mgr.StoredStatus(ctx, sess.ID)
+				return stErr == nil && info != nil && info.State == StateStopped
+			})
+			if joinErr != nil {
+				t.Fatalf("CancelPrompt() error = %v", joinErr)
+			}
+			info, stErr := mgr.StoredStatus(ctx, sess.ID)
+			if stErr != nil || info == nil || info.StopReason != store.StopUserCanceled {
+				t.Fatalf(
+					"StoredStatus after operator-joined silent cancel = (%+v, %v), want StopUserCanceled",
+					info,
+					stErr,
+				)
+			}
+			if waits, wErr := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID); wErr != nil || len(waits) != 0 {
+				t.Fatalf("pending waits after operator join = (%+v, %v), want 0", waits, wErr)
+			}
+			mgr.quotaGate.mu.Lock()
+			_, registered := mgr.quotaGate.sessions[sess.ID]
+			mgr.quotaGate.mu.Unlock()
+			if registered {
+				t.Fatal("session stayed registered in quotaGate after operator join")
+			}
+
+			failRebind.Store(false)
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+			})
+			mgr.ProviderPoolChanged("claude")
+			if err := mgr.WaitForPromptDrains(ctx); err != nil {
+				t.Fatalf("WaitForPromptDrains() error = %v", err)
+			}
+			if got := replayCalls.Load(); got != 0 {
+				t.Fatalf("replayCalls after operator join = %d, want 0", got)
+			}
+		},
+	)
 }
 
 func TestBuildQuotaContinuePrompt(t *testing.T) {
@@ -8912,10 +9047,13 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 			h, db := newQuotaTestHarness(t, clock, pools, router)
 			cleanupTestManager(t, h.manager)
 
-			var replays atomic.Int32
+			var replays, ownerReplays atomic.Int32
 			h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
-				if req.Message == "prompt before fatal transport error" {
+				switch req.Message {
+				case "prompt before fatal transport error":
 					replays.Add(1)
+				case "prompt stopped by owner failure":
+					ownerReplays.Add(1)
 				}
 				ch := make(chan acp.AgentEvent, 1)
 				ch <- acp.AgentEvent{
@@ -8945,12 +9083,13 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 				t.Fatalf("EnqueueQuotaWaitInput() error = %v", err)
 			}
 
-			if err := h.manager.StopWithCause(
-				WithDaemonStopActor(ctx), sess.ID, CauseFailed, "transport handshake failed",
-			); err != nil {
-				t.Fatalf("StopWithCause(CauseFailed) error = %v", err)
-			}
-			waitForCondition(t, "fatal CauseFailed exit stops session and registers wait", func() bool {
+			h.manager.stopSessionAfterFatalPromptFailure(
+				ctx,
+				sess,
+				&store.SessionFailure{Kind: store.FailurePrompt, Summary: "transport handshake failed"},
+				"transport handshake failed",
+			)
+			waitForCondition(t, "fatal prompt failure exit stops session and registers wait", func() bool {
 				if _, live := h.manager.Get(sess.ID); live {
 					return false
 				}
@@ -8960,13 +9099,51 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 				return reg
 			})
 			if rows, err := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID); err != nil || len(rows) != 1 {
-				t.Fatalf("pending waits after CauseFailed = (%+v, %v), want 1 preserved", rows, err)
+				t.Fatalf("pending waits after fatal prompt failure = (%+v, %v), want 1 preserved", rows, err)
 			}
 			if got := countQuotaNotSentMarkers(t, h.manager, sess.ID, "", ""); got != 0 {
-				t.Fatalf("Not sent markers after CauseFailed = %d, want 0", got)
+				t.Fatalf("Not sent markers after fatal prompt failure = %d, want 0", got)
 			}
 
-			// Fifth failure on CauseFailed after a reopen still pauses automatic reopens.
+			// An owner stop with CauseFailed ends the wait and never reopens the session.
+			sOwner, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "o17-owner-failed-ends-wait", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create(sOwner) error = %v", err)
+			}
+			if _, _, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID: "in-o17-owner", SessionID: sOwner.ID, MessageID: store.QuotaWaitMessageID("t-o17-owner"),
+				Text: "prompt stopped by owner failure", Mode: store.SessionInputQueueModeQueue, HumanIngress: true,
+				QuotaWait: &store.SessionInputQuotaWait{
+					Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: "t-o17-owner",
+					UserTurnID: "t-o17-owner", Provider: "claude", RouteID: "r1",
+					WaitStartedAt: now, RefusedAt: now, Attempt: 1,
+				},
+				Now: now,
+			}); err != nil {
+				t.Fatalf("EnqueueQuotaWaitInput(sOwner) error = %v", err)
+			}
+			if err := h.manager.StopWithCause(
+				WithDaemonStopActor(ctx), sOwner.ID, CauseFailed, "automation owner recorded failure",
+			); err != nil {
+				t.Fatalf("StopWithCause(sOwner, CauseFailed) error = %v", err)
+			}
+			waitForCondition(t, "owner CauseFailed stops session", func() bool {
+				_, live := h.manager.Get(sOwner.ID)
+				return !live
+			})
+			if rows, err := db.ListPendingQuotaWaitInputsForSession(ctx, sOwner.ID); err != nil || len(rows) != 0 {
+				t.Fatalf("pending waits after owner CauseFailed = (%+v, %v), want 0", rows, err)
+			}
+			h.manager.quotaGate.mu.Lock()
+			_, ownerRegistered := h.manager.quotaGate.sessions[sOwner.ID]
+			h.manager.quotaGate.mu.Unlock()
+			if ownerRegistered {
+				t.Fatal("owner CauseFailed stop left session registered in quotaGate")
+			}
+
+			// Fifth fatal prompt failure after a reopen still pauses automatic reopens.
 			sLimit, err := h.manager.Create(ctx, new(CreateOpts{
 				AgentName: "coder", Name: "o17-limit", Workspace: h.workspaceID,
 			}))
@@ -8992,12 +9169,13 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 			h.manager.quotaGate.reopenFailures[sLimit.ID] = quotaGateMaxRefusals - 1
 			h.manager.quotaGate.mu.Unlock()
 			h.manager.quotaReopen.mark(sLimit.ID)
-			if err := h.manager.StopWithCause(
-				WithDaemonStopActor(ctx), sLimit.ID, CauseFailed, "fatal prompt failure on reopen",
-			); err != nil {
-				t.Fatalf("StopWithCause(sLimit, CauseFailed) error = %v", err)
-			}
-			waitForCondition(t, "fifth CauseFailed exit pauses reopen", func() bool {
+			h.manager.stopSessionAfterFatalPromptFailure(
+				ctx,
+				sLimit,
+				&store.SessionFailure{Kind: store.FailurePrompt, Summary: "fatal prompt failure on reopen"},
+				"fatal prompt failure on reopen",
+			)
+			waitForCondition(t, "fifth fatal prompt failure pauses reopen", func() bool {
 				return h.manager.quotaGateIsReopenPaused(sLimit.ID)
 			})
 
@@ -9005,7 +9183,7 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 				Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
 			})
 			h.manager.ProviderPoolChanged("claude")
-			waitForCondition(t, "CauseFailed session reopens and replays once", func() bool {
+			waitForCondition(t, "fatal prompt failure session reopens and replays once", func() bool {
 				live, ok := h.manager.Get(sess.ID)
 				return ok && !live.IsPrompting() && replays.Load() == 1
 			})
@@ -9015,34 +9193,49 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 			if got := replays.Load(); got != 1 {
 				t.Fatalf("replays = %d, want 1", got)
 			}
+			if got := ownerReplays.Load(); got != 0 {
+				t.Fatalf("ownerReplays = %d, want 0", got)
+			}
+			if _, ownerLive := h.manager.Get(sOwner.ID); ownerLive {
+				t.Fatal("owner CauseFailed session reopened on pool open")
+			}
 
 			// Verify inverted stop-cause classification directly.
 			for _, tc := range []struct {
-				cause     StopCause
-				initiated bool
-				wantKeep  bool
+				cause       StopCause
+				initiated   bool
+				fatalPrompt bool
+				wantKeep    bool
 			}{
-				{CauseProcessExited, false, true},
-				{CauseFailed, false, true},
-				{CauseQuotaWait, false, true},
-				{CauseNone, false, true},
-				{CauseCompleted, false, true},
-				{CauseCompleted, true, false},
-				{CauseUserRequested, false, false},
-				{CauseClearConversation, false, false},
-				{CauseConversationRewind, false, false},
-				{CauseMove, false, false},
-				{CauseSpawnTTLExpired, false, false},
-				{CauseOwnerReleased, false, false},
-				{CauseHookDenied, false, false},
-				{CauseTimeout, false, false},
-				{CauseInactivity, false, false},
-				{CauseShutdown, false, false},
+				{CauseProcessExited, false, false, true},
+				{CauseFailed, false, true, true},
+				{CauseFailed, false, false, false},
+				{CauseFailed, true, true, false},
+				{CauseQuotaWait, false, false, true},
+				{CauseNone, false, false, true},
+				{CauseCompleted, false, false, true},
+				{CauseCompleted, true, false, false},
+				{CauseUserRequested, false, false, false},
+				{CauseClearConversation, false, false, false},
+				{CauseConversationRewind, false, false, false},
+				{CauseMove, false, false, false},
+				{CauseSpawnTTLExpired, false, false, false},
+				{CauseOwnerReleased, false, false, false},
+				{CauseHookDenied, false, false, false},
+				{CauseTimeout, false, false, false},
+				{CauseInactivity, false, false, false},
+				{CauseShutdown, false, false, false},
 			} {
-				s := &Session{stopCause: tc.cause, stopInitiated: tc.initiated}
+				s := &Session{
+					stopCause:          tc.cause,
+					stopInitiated:      tc.initiated,
+					fatalPromptFailure: tc.fatalPrompt,
+				}
 				if got := isUnrequestedProcessExit(s); got != tc.wantKeep {
-					t.Errorf("isUnrequestedProcessExit(cause=%v, initiated=%t) = %t, want %t",
-						tc.cause, tc.initiated, got, tc.wantKeep)
+					t.Errorf(
+						"isUnrequestedProcessExit(cause=%v, initiated=%t, fatalPrompt=%t) = %t, want %t",
+						tc.cause, tc.initiated, tc.fatalPrompt, got, tc.wantKeep,
+					)
 				}
 			}
 		},
@@ -9135,6 +9328,51 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 			}
 			if got := continueRuns.Load(); got != 1 {
 				t.Fatalf("continueRuns = %d, want 1", got)
+			}
+
+			// A daemon start with auto_continue = false still ends a continue row.
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+			})
+			sBoot, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "o18-boot-ends-continue", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create(sBoot) error = %v", err)
+			}
+			if _, _, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID: "in-o18-boot-cont", SessionID: sBoot.ID, MessageID: store.QuotaWaitMessageID("t-o18-boot"),
+				Text: quotaContinuePromptHeader, Mode: store.SessionInputQueueModeQueue,
+				QuotaWait: &store.SessionInputQuotaWait{
+					Mode: store.SessionInputQuotaWaitModeContinue, SourceTurnID: "t-o18-boot",
+					Provider: "claude", RouteID: "r1", WaitStartedAt: now, RefusedAt: now, Attempt: 1,
+				},
+				Now: now,
+			}); err != nil {
+				t.Fatalf("EnqueueQuotaWaitInput(sBoot) error = %v", err)
+			}
+			h.manager.BeginDaemonShutdown(true)
+			if err := h.manager.StopWithCause(
+				WithDaemonStopActor(ctx), sBoot.ID, CauseShutdown, daemonRestartStopDetail,
+			); err != nil {
+				t.Fatalf("StopWithCause(sBoot, shutdown) error = %v", err)
+			}
+			waitForCondition(t, "sBoot stopped for daemon restart", func() bool {
+				info, stErr := h.manager.StoredStatus(ctx, sBoot.ID)
+				return stErr == nil && info != nil && info.State == StateStopped
+			})
+			restarted := newManagerWithHarness(t, h,
+				WithSessionCatalog(db),
+				WithSessionInputQueueStore(db),
+				WithNow(clock.Now),
+				WithProviderPools(pools),
+				WithProviderProxy(router),
+			)
+			cleanupTestManager(t, restarted)
+			restarted.recoverQuotaWaitSessionsForBoot(ctx)
+			row, err := db.GetSessionInputQueueEntry(ctx, sBoot.ID, "in-o18-boot-cont")
+			if err != nil || row.Status != store.SessionInputQueueStatusCanceled {
+				t.Fatalf("boot continue wait row = (%+v, %v), want canceled", row, err)
 			}
 		},
 	)

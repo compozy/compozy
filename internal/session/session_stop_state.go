@@ -223,9 +223,29 @@ func (s *Session) prepareStopWithIdleGuard(
 }
 
 func (s *Session) markStopInitiatedLocked(cause StopCause) {
-	if stopCauseEndsQuotaWait(cause) || cause == CauseCompleted {
+	if cause != CauseProcessExited &&
+		cause != CauseQuotaWait &&
+		!(cause == CauseFailed && s.fatalPromptFailure) {
 		s.stopInitiated = true
 	}
+}
+
+func (s *Session) markFatalPromptFailure() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.fatalPromptFailure = true
+	s.mu.Unlock()
+}
+
+func (s *Session) hasFatalPromptFailure() bool {
+	if s == nil {
+		return false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.fatalPromptFailure
 }
 
 // resolveSpawnTTLStopCauseLocked classifies an expired child at the same

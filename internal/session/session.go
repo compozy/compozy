@@ -280,6 +280,7 @@ type Session struct {
 	// daemonShutdownExit keeps a reclassified shutdown exit interrupted across finalization retries.
 	daemonShutdownExit      bool
 	stopInitiated           bool
+	fatalPromptFailure      bool
 	quotaWaitExitReconciled bool
 	stopEscalated           bool
 	stopVerificationFailed  bool

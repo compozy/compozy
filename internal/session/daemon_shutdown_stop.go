@@ -32,9 +32,15 @@ func isDaemonShutdownStop(reason store.StopReason, actor, detail string) bool {
 }
 
 // preservesQuotaWaitsForStop reports whether a stop request or cascade belongs to a daemon
-// shutdown (or boot recovery of one) or a daemon-set failure cause that must leave quota wait rows intact.
-func (m *Manager) preservesQuotaWaitsForStop(ctx context.Context, cause StopCause, detail string) bool {
-	if cause == CauseShutdown || (!stopCauseEndsQuotaWait(cause) && cause != CauseCompleted) {
+// shutdown (or boot recovery of one), a quota wait turn stop failure, or a self-detected fatal
+// prompt failure that must leave quota wait rows intact.
+func (m *Manager) preservesQuotaWaitsForStop(
+	ctx context.Context, sessionID string, cause StopCause, detail string,
+) bool {
+	if cause == CauseShutdown || cause == CauseProcessExited || cause == CauseQuotaWait {
+		return true
+	}
+	if cause == CauseFailed && m.sessionHasFatalPromptFailure(sessionID) {
 		return true
 	}
 	actor := stopActorForRequest(ctx, cause)
@@ -43,6 +49,19 @@ func (m *Manager) preservesQuotaWaitsForStop(ctx context.Context, cause StopCaus
 	}
 	stopReason, _ := classifyStopReason(cause, nil, detail)
 	return isDaemonShutdownStop(stopReason, actor, detail)
+}
+
+func (m *Manager) sessionHasFatalPromptFailure(sessionID string) bool {
+	if m == nil || strings.TrimSpace(sessionID) == "" {
+		return false
+	}
+	m.mu.RLock()
+	target := m.sessions[sessionID]
+	if target == nil && m.finalizing[sessionID] != nil {
+		target = m.finalizing[sessionID].session
+	}
+	m.mu.RUnlock()
+	return target != nil && target.hasFatalPromptFailure()
 }
 
 // preservesQuotaWaitsForFinalization reports whether a live session finalizing to stopped belongs

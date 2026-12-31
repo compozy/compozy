@@ -79,8 +79,12 @@ func isUnrequestedProcessExit(session *Session) bool {
 	cause := session.stopCause
 	initiated := session.stopInitiated
 	shutdownExit := session.daemonShutdownExit
+	fatalPrompt := session.fatalPromptFailure
 	session.mu.RUnlock()
 	if shutdownExit || initiated || cause == CauseShutdown {
+		return false
+	}
+	if cause == CauseFailed && !fatalPrompt {
 		return false
 	}
 	return !stopCauseEndsQuotaWait(cause)

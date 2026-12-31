@@ -1947,6 +1947,7 @@
     "clear_conversation": "limpeza da conversa",
     "conversation_rewind": "restauração de um ponto anterior da conversa",
     "spawn_ttl_expired": "tempo de vida da sessão filha esgotado",
+    "quota_wait": "espera por cota",
     "stop_verification_failed": "não foi possível confirmar o encerramento",
     "cli: answer forms are mutually exclusive": "cli: use um único formato de resposta",
     "cli: read --cancel": "cli: falha ao ler --cancel",
