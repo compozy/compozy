@@ -36,7 +36,7 @@ type silentQuotaTurnPlan struct {
 // checkSilentQuotaTurn detects a stalled turn whose routed pool is strictly waiting (never unknown),
 // with no running tool and no open permission/question, after 2 minutes without progress.
 // It claims the exact turn stop in memory first, persists the durable wait row outside Session.mu,
-// reconciles concurrent completion, eligibility changes, or operator stops, retires any spent
+// reconciles concurrent completion, pool or eligibility changes, or operator stops, retires any spent
 // permit before registering the new wait, and only then starts the stop ladder.
 func (m *Manager) checkSilentQuotaTurn(ctx context.Context, target *Session, state *SupervisionState, now time.Time) {
 	if m == nil || m.inputQueue == nil || target == nil || target.isInternalRole() {

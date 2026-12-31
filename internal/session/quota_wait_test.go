@@ -30,8 +30,16 @@ import (
 )
 
 type mutableTestProviderPools struct {
-	mu    sync.RWMutex
-	pools map[string]ProviderPoolState
+	mu       sync.RWMutex
+	pools    map[string]ProviderPoolState
+	readHook func()
+}
+
+// BeforeReads calls hook before each later pool read.
+func (p *mutableTestProviderPools) BeforeReads(hook func()) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.readHook = hook
 }
 
 func newMutableTestProviderPools() *mutableTestProviderPools {
@@ -51,6 +59,12 @@ func (p *mutableTestProviderPools) Delete(providerID, model string) {
 }
 
 func (p *mutableTestProviderPools) ProviderPool(providerID, model string) (ProviderPoolState, bool) {
+	p.mu.RLock()
+	hook := p.readHook
+	p.mu.RUnlock()
+	if hook != nil {
+		hook()
+	}
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	if state, ok := p.pools[providerPoolTestKey(providerID, model)]; ok {
@@ -1968,6 +1982,119 @@ func TestSilentQuotaTurnCheck(t *testing.T) {
 			})
 			if message := <-replayed; !strings.Contains(message, "question of the stalled turn") {
 				t.Fatalf("replayed message = %q, want the message of the stalled turn", message)
+			}
+		})
+	}
+
+	setPool := func(state ProviderPoolState) func(*mutableTestProviderPools) {
+		return func(pools *mutableTestProviderPools) { pools.Set("claude", "", state) }
+	}
+	unknownPool := setPool(ProviderPoolState{Status: ProviderPoolUnknown, RouteID: "r1", ResumeSessions: true})
+	for _, tc := range []struct {
+		name string
+		mode string
+		// attempt is the attempt of the previous wait.
+		attempt int
+		// read is the pool read that sees the change. Zero applies the change during the row write.
+		read   int32
+		change func(*mutableTestProviderPools)
+	}{
+		{name: "Should continue turn when the pool becomes unknown during the row write (UT-021)", change: unknownPool},
+		{
+			name: "Should continue turn when the pool opens during the row write (UT-021)",
+			change: setPool(ProviderPoolState{
+				Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+			}),
+		},
+		{
+			name:   "Should continue turn when automatic resume turns off during the row write (UT-021)",
+			change: setPool(ProviderPoolState{Status: ProviderPoolWaiting, RouteID: "r1"}),
+		},
+		{
+			name: "Should continue turn when the runtime route changes during the row write (UT-021)",
+			change: setPool(ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", RuntimeRouteID: "r2", ResumeSessions: true,
+			}),
+		},
+		{
+			name:   "Should continue turn when the route goes away during the row write (UT-021)",
+			change: func(pools *mutableTestProviderPools) { pools.Delete("claude", "") },
+		},
+		{
+			// Reads 1 and 2 precede the claim, and read 3 follows the row write.
+			name: "Should continue turn when the pool becomes unknown during registration (UT-021)",
+			read: 4, change: unknownPool,
+		},
+		{
+			name:    "Should continue turn when the pool becomes unknown at the replay attempt limit (UT-021)",
+			mode:    store.SessionInputQuotaWaitModeReplay,
+			attempt: quotaGateMaxRefusals - 1, change: unknownPool,
+		},
+		{
+			// The attempt limit writes no row in continue mode, so read 3 is the last check.
+			name:    "Should continue turn when the pool becomes unknown at the continue attempt limit (UT-021)",
+			mode:    store.SessionInputQuotaWaitModeContinue,
+			attempt: quotaGateMaxRefusals - 1, read: 3, change: unknownPool,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			const turnID = "turn-pool-change"
+			now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			var pools *mutableTestProviderPools
+			hookStore := &failingQuotaWaitInputStore{
+				enqueueAfterHook: func(context.Context, store.SessionInputQueueEntry, bool) {
+					if tc.read == 0 {
+						tc.change(pools)
+					}
+				},
+			}
+			h, testPools, sess, cancelCalls := newSilentRaceSession(t, now, "ut021-pool-change", turnID, hookStore)
+			pools = testPools
+			t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+			if tc.attempt > 0 {
+				turnState := newPromptTurnDispatchState(sess, turnID, TurnSourceUser, "silent race prompt")
+				turnState.quotaWait = &store.SessionInputQuotaWait{
+					Mode: tc.mode, SourceTurnID: "turn-before", Provider: "claude", RouteID: "r1",
+					WaitStartedAt: now.Add(-time.Hour), RefusedAt: now.Add(-time.Hour), Attempt: tc.attempt,
+				}
+				h.manager.quotaWaitTrack.beginTurn(sess, turnState)
+			}
+			var reads atomic.Int32
+			pools.BeforeReads(func() {
+				if reads.Add(1) == tc.read {
+					tc.change(pools)
+				}
+			})
+
+			ctx := testutil.Context(t)
+			h.manager.checkSilentQuotaTurn(ctx, sess, nil, now)
+
+			if got := reads.Load(); got < max(tc.read, 3) {
+				t.Fatalf("pool reads = %d, want a read after the claim", got)
+			}
+			if row, found, err := hookStore.GetQuotaWaitForSourceTurn(ctx, sess.ID, turnID); err != nil || found {
+				t.Fatalf("wait row of the continued turn = (%+v, %t, %v), want none in any status", row, found, err)
+			}
+			if h.manager.quotaWaitTrack.isSilentCancel(sess.ID, turnID) {
+				t.Fatal("silent cancel flag must be cleared when the turn continues")
+			}
+			h.manager.quotaGate.mu.Lock()
+			_, registered := h.manager.quotaGate.sessions[sess.ID]
+			h.manager.quotaGate.mu.Unlock()
+			if registered {
+				t.Fatal("session must not stay registered in quotaGate when the turn continues")
+			}
+			sess.mu.RLock()
+			claimed := sess.turnStop != nil || sess.turnStopPending || sess.promptCancelRequested
+			active := sess.currentTurnID == turnID
+			sess.mu.RUnlock()
+			if claimed || !active || cancelCalls.Load() != 0 {
+				t.Fatalf("turn claimed = %t, active = %t, cancelCalls = %d; want an active turn without a stop",
+					claimed, active, cancelCalls.Load())
+			}
+			if quotaStoredMarkerMatches(readStoredEvents(t, sess), turnID, transcript.MarkerProviderQuotaWait, "") {
+				t.Fatal("a turn that continues must not record a quota wait marker")
 			}
 		})
 	}

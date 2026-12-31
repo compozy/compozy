@@ -59,7 +59,8 @@ func (m *Manager) silentQuotaTurnMayStop(
 		m.leaveSilentQuotaGate(ctx, plan, stage)
 		return false
 	}
-	if m.silentQuotaTurnStillEligible(plan) {
+	// The pool is the evidence for the stop, so read it last.
+	if m.silentQuotaTurnStillEligible(plan) && m.silentQuotaPoolStillWaits(plan) {
 		return true
 	}
 	rolledBack := m.rollbackSilentQuotaWait(ctx, plan, stage)
@@ -68,6 +69,13 @@ func (m *Manager) silentQuotaTurnMayStop(
 		m.leaveSilentQuotaGate(ctx, plan, stage)
 	}
 	return false
+}
+
+// silentQuotaPoolStillWaits reports whether the pool still proves that the turn is stuck on quota. The
+// lookup fails when the process of the turn is bound to another runtime route. An open pool is no proof.
+func (m *Manager) silentQuotaPoolStillWaits(plan *silentQuotaTurnPlan) bool {
+	pool, key, routed := m.quotaPoolForActiveTurn(plan.target, plan.turnID)
+	return routed && key == plan.key && pool.Status == ProviderPoolWaiting && pool.ResumeSessions
 }
 
 func (m *Manager) silentQuotaTurnStillEligible(plan *silentQuotaTurnPlan) bool {
