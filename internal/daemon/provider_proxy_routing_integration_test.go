@@ -248,10 +248,12 @@ func TestProviderProxyRoutingEndToEnd(t *testing.T) {
 
 			// 4. Subagent / child session + Prompt
 			child, err := manager.Spawn(ctx, &session.SpawnOpts{
-				ParentSessionID: created.ID,
-				AgentName:       registration.AgentName,
-				Workspace:       workspace.ID,
-				TTL:             5 * time.Minute,
+				ParentSessionID:  created.ID,
+				AgentName:        registration.AgentName,
+				Workspace:        workspace.ID,
+				TTL:              5 * time.Minute,
+				NotifyCreatorSet: true,
+				NotifyCreator:    false,
 			})
 			if err != nil {
 				t.Fatalf("Spawn() error = %v", err)

@@ -314,6 +314,7 @@ func TestLaunchProviderRouteLifecycle(t *testing.T) {
 		proc := startHelperProcess(t, driver, "provider_proxy_unsupported", traceFile, StartOpts{
 			ProviderRouting: &StartProviderRouting{Route: route},
 		})
+		t.Cleanup(func() { stopProcess(t, driver, proc) })
 		if !prepared.Load() {
 			t.Fatal("PrepareLaunch was not called")
 		}
