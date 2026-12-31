@@ -104,6 +104,7 @@ func (m *Manager) ProviderPoolChanged(providerID string) {
 		if target != "" && key.provider != target {
 			continue
 		}
+		m.resetPoolReopenRetryStateLocked(pool)
 		state, routed := m.lookupProviderPool(key.provider, key.model)
 		if !routed {
 			// Proxy turned off: run the same ordered release on the direct route.
@@ -411,8 +412,7 @@ func (m *Manager) dispatchQuotaWaitSession(sessionID string) {
 	}
 	m.startTrackedPromptTask(func() {
 		ctx := m.fallbackLifecycleContext()
-		if m.reopenShutdownQuotaWaitSession(ctx, sessionID) {
-			m.startNextQueuedInputPromptWithContext(ctx, sessionID)
+		if !m.reopenShutdownQuotaWaitSession(ctx, sessionID) {
 			return
 		}
 		m.startNextQueuedInputPromptWithContext(ctx, sessionID)
@@ -422,7 +422,7 @@ func (m *Manager) dispatchQuotaWaitSession(sessionID string) {
 func sortedEligiblePoolEntries(pool *quotaGatePool) []*quotaGateEntry {
 	entries := make([]*quotaGateEntry, 0, len(pool.entries))
 	for _, entry := range pool.entries {
-		if entry == nil || entry.keepOnly {
+		if entry == nil || entry.keepOnly || entry.reopenPaused {
 			continue
 		}
 		entries = append(entries, entry)
@@ -459,4 +459,5 @@ func (m *Manager) closeQuotaGate() {
 	g.pools = nil
 	g.permits = nil
 	g.sessions = nil
+	g.reopenFailures = nil
 }

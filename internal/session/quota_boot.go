@@ -311,10 +311,12 @@ func (m *Manager) reopenShutdownQuotaWaitSession(ctx context.Context, sessionID 
 		return false
 	}
 	if _, live := m.Get(sessionID); live {
+		m.clearQuotaReopenFailures(sessionID)
 		return true
 	}
 	meta, err := m.readMetaWithContext(ctx, sessionID)
 	if err != nil {
+		m.handleQuotaReopenFailure(ctx, sessionID, "read_meta", err)
 		return false
 	}
 	if info, statusErr := m.StoredStatus(ctx, sessionID); statusErr == nil && info != nil && info.ArchivedAt != nil {
@@ -327,8 +329,7 @@ func (m *Manager) reopenShutdownQuotaWaitSession(ctx context.Context, sessionID 
 	}
 	hasWait, waitErr := m.hasPendingQuotaWait(ctx, sessionID)
 	if waitErr != nil {
-		m.logger.WarnContext(ctx, "session: check pending quota wait before reopen failed",
-			"session_id", sessionID, "error", waitErr)
+		m.handleQuotaReopenFailure(ctx, sessionID, "pending_wait", waitErr)
 		return false
 	}
 	if !hasWait {
@@ -338,10 +339,10 @@ func (m *Manager) reopenShutdownQuotaWaitSession(ctx context.Context, sessionID 
 	// Pause worker TTL check during quota reopen by shifting expired TTL forward for the wait duration.
 	m.shiftShutdownWorkerTTLForQuotaWait(ctx, &meta)
 	if _, err := m.Resume(ctx, sessionID); err != nil {
-		m.logger.WarnContext(ctx, "session: reopen shutdown quota wait session failed",
-			"session_id", sessionID, "error", err)
+		m.handleQuotaReopenFailure(ctx, sessionID, sessionStartActionResume, err)
 		return false
 	}
+	m.clearQuotaReopenFailures(sessionID)
 	return true
 }
 

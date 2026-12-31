@@ -36,18 +36,16 @@ func decodeQuotaWaitJSON(raw sql.NullString, entry *store.SessionInputQueueEntry
 	return nil
 }
 
-// EnqueueQuotaWaitInput persists one provider-quota wait row. Duplicate inserts for the same
-// (session_id, "quota:" + source_turn_id) return the existing row without creating a second one.
-func (g *SessionRepo) EnqueueQuotaWaitInput(
-	ctx context.Context,
+func prepareQuotaWaitInsert(
 	req store.SessionInputQueueInsert,
-) (entry store.SessionInputQueueEntry, created bool, err error) {
-	if err := g.checkReady(ctx, "enqueue quota wait input"); err != nil {
-		return store.SessionInputQueueEntry{}, false, err
-	}
+	sessionID string,
+) (store.SessionInputQueueInsert, error) {
 	normalized := req.Normalize()
+	if sessionID != "" {
+		normalized.SessionID = sessionID
+	}
 	if normalized.QuotaWait == nil {
-		return store.SessionInputQueueEntry{}, false, errors.New("store: quota wait metadata is required")
+		return store.SessionInputQueueInsert{}, errors.New("store: quota wait metadata is required")
 	}
 	if normalized.Mode == "" {
 		normalized.Mode = store.SessionInputQueueModeQueue
@@ -60,62 +58,167 @@ func (g *SessionRepo) EnqueueQuotaWaitInput(
 		normalized.QueueCap = 1
 	}
 	if err := normalized.Validate(); err != nil {
+		return store.SessionInputQueueInsert{}, err
+	}
+	return normalized, nil
+}
+
+func insertQuotaWaitInputTx(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	queries *sqlcgen.Queries,
+	normalized store.SessionInputQueueInsert,
+) (store.SessionInputQueueEntry, bool, error) {
+	existing, lookupErr := queries.GetQuotaWaitSessionInputByMessage(
+		ctx,
+		sqlcgen.GetQuotaWaitSessionInputByMessageParams{
+			SessionID: normalized.SessionID,
+			MessageID: normalized.MessageID,
+		},
+	)
+	if lookupErr == nil {
+		entry, err := sessionInputQueueFromGenerated(&existing)
+		return entry, false, err
+	}
+	if !errors.Is(lookupErr, sql.ErrNoRows) {
+		return store.SessionInputQueueEntry{}, false, fmt.Errorf(
+			"store: lookup existing quota wait input: %w",
+			lookupErr,
+		)
+	}
+	if normalized.SessionGeneration == 0 {
+		gen, genErr := queries.GetSessionInputGeneration(ctx, normalized.SessionID)
+		if genErr != nil {
+			if errors.Is(genErr, sql.ErrNoRows) {
+				return store.SessionInputQueueEntry{}, false, fmt.Errorf(
+					"%w: %s", store.ErrSessionNotFound, normalized.SessionID,
+				)
+			}
+			return store.SessionInputQueueEntry{}, false, fmt.Errorf("store: read session input generation: %w", genErr)
+		}
+		normalized.SessionGeneration = gen
+	}
+	inserted, insertErr := insertSessionInputQueueEntry(ctx, exec, normalized)
+	if insertErr != nil {
+		if isSQLiteUniqueConstraint(insertErr) {
+			row, retryErr := queries.GetQuotaWaitSessionInputByMessage(
+				ctx,
+				sqlcgen.GetQuotaWaitSessionInputByMessageParams{
+					SessionID: normalized.SessionID,
+					MessageID: normalized.MessageID,
+				},
+			)
+			if retryErr == nil {
+				entry, err := sessionInputQueueFromGenerated(&row)
+				return entry, false, err
+			}
+		}
+		return store.SessionInputQueueEntry{}, false, insertErr
+	}
+	return inserted, true, nil
+}
+
+// EnqueueQuotaWaitInput persists one provider-quota wait row. Duplicate inserts for the same
+// (session_id, "quota:" + source_turn_id) return the existing row without creating a second one.
+func (g *SessionRepo) EnqueueQuotaWaitInput(
+	ctx context.Context,
+	req store.SessionInputQueueInsert,
+) (entry store.SessionInputQueueEntry, created bool, err error) {
+	if err := g.checkReady(ctx, "enqueue quota wait input"); err != nil {
+		return store.SessionInputQueueEntry{}, false, err
+	}
+	normalized, err := prepareQuotaWaitInsert(req, "")
+	if err != nil {
 		return store.SessionInputQueueEntry{}, false, err
 	}
 
 	err = g.withImmediateTransaction(ctx, "enqueue quota wait input", func(exec globalSQLExecutor) error {
-		queries := sqlcgen.New(exec)
-		existing, lookupErr := queries.GetQuotaWaitSessionInputByMessage(
-			ctx,
-			sqlcgen.GetQuotaWaitSessionInputByMessageParams{
-				SessionID: normalized.SessionID,
-				MessageID: normalized.MessageID,
-			},
-		)
-		if lookupErr == nil {
-			entry, lookupErr = sessionInputQueueFromGenerated(&existing)
-			created = false
-			return lookupErr
-		}
-		if !errors.Is(lookupErr, sql.ErrNoRows) {
-			return fmt.Errorf("store: lookup existing quota wait input: %w", lookupErr)
-		}
-		if normalized.SessionGeneration == 0 {
-			gen, genErr := queries.GetSessionInputGeneration(ctx, normalized.SessionID)
-			if genErr != nil {
-				if errors.Is(genErr, sql.ErrNoRows) {
-					return fmt.Errorf("%w: %s", store.ErrSessionNotFound, normalized.SessionID)
-				}
-				return fmt.Errorf("store: read session input generation: %w", genErr)
-			}
-			normalized.SessionGeneration = gen
-		}
-		inserted, insertErr := insertSessionInputQueueEntry(ctx, exec, normalized)
+		inserted, wasCreated, insertErr := insertQuotaWaitInputTx(ctx, exec, sqlcgen.New(exec), normalized)
 		if insertErr != nil {
-			if isSQLiteUniqueConstraint(insertErr) {
-				row, retryErr := queries.GetQuotaWaitSessionInputByMessage(
-					ctx,
-					sqlcgen.GetQuotaWaitSessionInputByMessageParams{
-						SessionID: normalized.SessionID,
-						MessageID: normalized.MessageID,
-					},
-				)
-				if retryErr == nil {
-					entry, retryErr = sessionInputQueueFromGenerated(&row)
-					created = false
-					return retryErr
-				}
-			}
 			return insertErr
 		}
 		entry = inserted
-		created = true
+		created = wasCreated
 		return nil
 	})
 	if err != nil {
 		return store.SessionInputQueueEntry{}, false, err
 	}
 	return entry, created, nil
+}
+
+// ReplaceDispatchingQuotaWaitInput atomically transitions one dispatching quota wait row to canceled
+// and, when replacement is non-nil, inserts the replacement queued row in the same SQLite transaction.
+// It never returns the old row to queued and returns store.ErrSessionInputQueueEntryNotFound if entryID
+// is no longer dispatching (for example after a concurrent stop or archive).
+func (g *SessionRepo) ReplaceDispatchingQuotaWaitInput(
+	ctx context.Context,
+	sessionID string,
+	entryID string,
+	replacement *store.SessionInputQueueInsert,
+	now time.Time,
+) (entry store.SessionInputQueueEntry, err error) {
+	if err := g.checkReady(ctx, "replace dispatching quota wait input"); err != nil {
+		return store.SessionInputQueueEntry{}, err
+	}
+	target := strings.TrimSpace(sessionID)
+	oldID := strings.TrimSpace(entryID)
+	if target == "" || oldID == "" {
+		return store.SessionInputQueueEntry{}, errors.New("store: session id and queue entry id are required")
+	}
+	if now.IsZero() {
+		now = g.now()
+	}
+	var normalized store.SessionInputQueueInsert
+	if replacement != nil {
+		normalized, err = prepareQuotaWaitInsert(*replacement, target)
+		if err != nil {
+			return store.SessionInputQueueEntry{}, err
+		}
+		if normalized.ID == oldID {
+			return store.SessionInputQueueEntry{}, errors.New("store: replacement queue entry id must be new")
+		}
+	}
+	nowRaw := store.FormatTimestamp(now.UTC())
+	err = g.withImmediateTransaction(ctx, "replace dispatching quota wait input", func(exec globalSQLExecutor) error {
+		existing, getErr := getSessionInputQueueEntry(ctx, exec, target, oldID)
+		if getErr != nil {
+			return getErr
+		}
+		if existing.QuotaWait == nil || existing.Status != store.SessionInputQueueStatusDispatching {
+			return fmt.Errorf("%w: %s", store.ErrSessionInputQueueEntryNotFound, oldID)
+		}
+		queries := sqlcgen.New(exec)
+		if cancelErr := queries.CancelSessionInput(ctx, sqlcgen.CancelSessionInputParams{
+			CanceledStatus: store.SessionInputQueueStatusCanceled,
+			Now:            nullableSessionTime(now),
+			UpdatedAt:      nowRaw,
+			ID:             oldID,
+			SessionID:      target,
+		}); cancelErr != nil {
+			return fmt.Errorf("store: cancel replaced dispatching quota wait input: %w", cancelErr)
+		}
+		if replacement == nil {
+			return nil
+		}
+		inserted, wasCreated, insertErr := insertQuotaWaitInputTx(ctx, exec, queries, normalized)
+		if insertErr != nil {
+			return insertErr
+		}
+		if !wasCreated && inserted.Status != store.SessionInputQueueStatusQueued {
+			return fmt.Errorf(
+				"store: replacement quota wait message id %q already exists with status %q",
+				normalized.MessageID,
+				inserted.Status,
+			)
+		}
+		entry = inserted
+		return nil
+	})
+	if err != nil {
+		return store.SessionInputQueueEntry{}, err
+	}
+	return entry, nil
 }
 
 // ListPendingQuotaWaitInputsForSession returns queued or dispatching quota wait rows for one session.

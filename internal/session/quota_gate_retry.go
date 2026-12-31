@@ -1,0 +1,214 @@
+package session
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+)
+
+// requeueQuotaGateAfterDispatchFailure revokes the failed permit, registers sessionID again
+// with its repeat backoff notBefore, and arms the pool release timer when the pool is open
+// (or the proxy is off) so the session releases without waiting for another ProviderPoolChanged.
+func (m *Manager) requeueQuotaGateAfterDispatchFailure(
+	sessionID string,
+	key quotaGateKey,
+	waitStartedAt time.Time,
+	notBefore time.Time,
+	entryID string,
+) {
+	if m == nil || strings.TrimSpace(sessionID) == "" {
+		return
+	}
+	now := m.now().UTC()
+	var granted []*quotaGatePermit
+
+	g := &m.quotaGate
+	g.mu.Lock()
+	if g.closed {
+		g.mu.Unlock()
+		return
+	}
+	granted = append(granted, m.revokeFailedDispatchPermitLocked(sessionID, key, now)...)
+	pool := m.registerQuotaGateWaitLocked(sessionID, key, waitStartedAt, notBefore, false, false, entryID)
+	granted = append(granted, m.advanceOrStopPoolAfterRetryLocked(pool, key, now)...)
+	g.mu.Unlock()
+
+	m.finalizeAndDispatchPermits(granted)
+}
+
+// handleQuotaReopenFailure handles a temporary reopen failure after daemon restart by revoking the
+// permit and scheduling a retry via the pool release timer without mutating the durable wait row.
+// After quotaGateMaxRefusals consecutive failures, the timer stops while keeping registration and row
+// intact so a subsequent pool change or operator action can still start the session.
+func (m *Manager) handleQuotaReopenFailure(ctx context.Context, sessionID, stage string, err error) {
+	if m == nil || strings.TrimSpace(sessionID) == "" {
+		return
+	}
+	if m.isShutdownQuotaReopenCancel(ctx, err) {
+		return
+	}
+	now := m.now().UTC()
+	var (
+		granted      []*quotaGatePermit
+		failures     int
+		limitReached bool
+	)
+
+	g := &m.quotaGate
+	g.mu.Lock()
+	if g.closed {
+		g.mu.Unlock()
+		return
+	}
+	key, registered := g.sessions[sessionID]
+	pool := g.pools[key]
+	if !registered || pool == nil || pool.entries[sessionID] == nil {
+		delete(g.sessions, sessionID)
+		granted = append(granted, m.revokeFailedDispatchPermitLocked(sessionID, quotaGateKey{}, now)...)
+		g.mu.Unlock()
+		m.finalizeAndDispatchPermits(granted)
+		return
+	}
+	if g.reopenFailures == nil {
+		g.reopenFailures = make(map[string]int)
+	}
+	g.reopenFailures[sessionID]++
+	failures = g.reopenFailures[sessionID]
+
+	granted = append(granted, m.revokeFailedDispatchPermitLocked(sessionID, key, now)...)
+	entry := pool.entries[sessionID]
+	if failures >= quotaGateMaxRefusals {
+		limitReached = true
+		entry.reopenNotBefore = time.Time{}
+		entry.reopenPaused = true
+	} else {
+		// providerLimitRepeatWait(1) is 0 for initial refusals; offset by 1 so the 1st failed reopen
+		// schedules a real backoff delay (1m, 2m, 4m, 8m) and yields the pool to other ready sessions.
+		delay := g.repeatWaitFor(failures + 1)
+		entry.reopenNotBefore = now.Add(delay)
+		entry.reopenPaused = false
+	}
+	granted = append(granted, m.advanceOrStopPoolAfterRetryLocked(pool, key, now)...)
+	g.mu.Unlock()
+
+	m.finalizeAndDispatchPermits(granted)
+	msg := "session: reopen shutdown quota wait session failed; retry scheduled"
+	if limitReached {
+		msg = "session: stopped automatic quota reopen timer after repeated failures"
+	}
+	m.logger.WarnContext(
+		ctx,
+		msg,
+		"session_id", sessionID, quotaReopenStageKey, stage, quotaEvidenceAttemptKey, failures, "error", err,
+	)
+}
+
+const quotaReopenStageKey = "stage"
+
+func (m *Manager) clearQuotaReopenFailures(sessionID string) {
+	if m == nil || strings.TrimSpace(sessionID) == "" {
+		return
+	}
+	g := &m.quotaGate
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	delete(g.reopenFailures, sessionID)
+	if key, ok := g.sessions[sessionID]; ok {
+		if pool := g.pools[key]; pool != nil {
+			if entry := pool.entries[sessionID]; entry != nil {
+				entry.reopenNotBefore = time.Time{}
+				entry.reopenPaused = false
+			}
+		}
+	}
+}
+
+func (m *Manager) resetPoolReopenRetryStateLocked(pool *quotaGatePool) {
+	if pool == nil {
+		return
+	}
+	for _, entry := range pool.entries {
+		if entry == nil {
+			continue
+		}
+		entry.reopenNotBefore = time.Time{}
+		entry.reopenPaused = false
+		delete(m.quotaGate.reopenFailures, entry.sessionID)
+	}
+}
+
+func (m *Manager) isShutdownQuotaReopenCancel(ctx context.Context, cause error) bool {
+	if m.isShutdownQuotaDispatchCancel(nil, cause) {
+		return true
+	}
+	if ctx != nil && errors.Is(ctx.Err(), context.Canceled) &&
+		(m.daemonShuttingDown() || m.fallbackLifecycleContext().Err() != nil || m.quotaGateClosed()) {
+		return true
+	}
+	return false
+}
+
+func (m *Manager) advanceOrStopPoolAfterRetryLocked(
+	pool *quotaGatePool,
+	key quotaGateKey,
+	now time.Time,
+) []*quotaGatePermit {
+	if m.quotaGatePoolCanRelease(key) {
+		if !pool.releasing ||
+			(pool.probeSettled && (pool.releaseTimer == nil || !m.poolHasReadyEntryLocked(pool, now))) {
+			return m.startOrAdvancePoolReleaseLocked(pool, now)
+		}
+		return nil
+	}
+	if pool.releasing {
+		m.stopPoolReleaseLocked(pool)
+	}
+	return nil
+}
+
+func (m *Manager) quotaGatePoolCanRelease(key quotaGateKey) bool {
+	state, routed := m.lookupProviderPool(key.provider, key.model)
+	return !routed || (state.Status == ProviderPoolOpen && state.ResumeSessions)
+}
+
+func (m *Manager) revokeFailedDispatchPermitLocked(
+	sessionID string,
+	nextKey quotaGateKey,
+	now time.Time,
+) []*quotaGatePermit {
+	g := &m.quotaGate
+	permit := g.permits[sessionID]
+	if permit == nil {
+		return nil
+	}
+	var granted []*quotaGatePermit
+	if prevPool := g.pools[permit.key]; prevPool != nil &&
+		prevPool.releasing && prevPool.probeSessionID == sessionID && !prevPool.probeSettled {
+		prevPool.releasing = false
+		prevPool.probeSessionID = ""
+		prevPool.probeSettled = false
+		m.cancelPoolTimerLocked(prevPool)
+		if permit.key != nextKey && m.quotaGatePoolCanRelease(permit.key) {
+			granted = m.startOrAdvancePoolReleaseLocked(prevPool, now)
+		}
+	}
+	m.revokePermitLocked(sessionID)
+	return granted
+}
+
+func (m *Manager) poolHasReadyEntryLocked(pool *quotaGatePool, now time.Time) bool {
+	for _, entry := range pool.entries {
+		if entry == nil || entry.keepOnly || entry.reopenPaused {
+			continue
+		}
+		if _, hasPermit := m.quotaGate.permits[entry.sessionID]; hasPermit {
+			continue
+		}
+		notBefore := entry.effectiveNotBefore()
+		if notBefore.IsZero() || !notBefore.After(now) {
+			return true
+		}
+	}
+	return false
+}

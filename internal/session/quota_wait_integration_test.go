@@ -3,6 +3,7 @@
 package session
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1181,6 +1182,372 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 			})
 		},
 	)
+
+	t.Run(
+		"Should retry failed shutdown reopen via gate timer without pool change and without blocking peer session",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(start)
+			reopens := start.Add(time.Hour)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+			})
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, db := newQuotaTestHarness(t, clock, pools, router)
+
+			var firstPrompts, peerPrompts atomic.Int32
+			h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				ch := make(chan acp.AgentEvent, 4)
+				switch {
+				case strings.Contains(req.Message, "first reopen job"):
+					if firstPrompts.Add(1) == 1 {
+						ch <- acp.AgentEvent{
+							Type: acp.EventTypeError, SessionID: proc.handle.SessionID,
+							TurnID: req.TurnID, Error: "rate limited",
+							ProviderError: &acp.ProviderErrorDiagnostic{
+								Code: acp.ProviderErrorRateLimited, Provider: "claude", Guidance: "quota exhausted",
+							},
+							Timestamp: clock.Now(),
+						}
+						close(ch)
+						return ch, nil
+					}
+					ch <- acp.AgentEvent{
+						Type: acp.EventTypeAgentMessage, SessionID: proc.handle.SessionID,
+						TurnID: req.TurnID, Text: "first recovered via timer", Timestamp: clock.Now(),
+					}
+				case strings.Contains(req.Message, "peer reopen job"):
+					if peerPrompts.Add(1) == 1 {
+						ch <- acp.AgentEvent{
+							Type: acp.EventTypeError, SessionID: proc.handle.SessionID,
+							TurnID: req.TurnID, Error: "rate limited",
+							ProviderError: &acp.ProviderErrorDiagnostic{
+								Code: acp.ProviderErrorRateLimited, Provider: "claude", Guidance: "quota exhausted",
+							},
+							Timestamp: clock.Now(),
+						}
+						close(ch)
+						return ch, nil
+					}
+					ch <- acp.AgentEvent{
+						Type: acp.EventTypeAgentMessage, SessionID: proc.handle.SessionID,
+						TurnID: req.TurnID, Text: "peer recovered immediately", Timestamp: clock.Now(),
+					}
+				}
+				ch <- acp.AgentEvent{
+					Type: acp.EventTypeDone, SessionID: proc.handle.SessionID,
+					TurnID: req.TurnID, Timestamp: clock.Now(),
+				}
+				close(ch)
+				return ch, nil
+			}
+
+			sFirst, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "it006-reopen-first", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create(first) error = %v", err)
+			}
+			stream1, err := h.manager.Prompt(ctx, sFirst.ID, "first reopen job")
+			if err != nil {
+				t.Fatalf("Prompt(first) error = %v", err)
+			}
+			collectEvents(t, stream1)
+
+			clock.Advance(time.Minute)
+			sPeer, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "it006-reopen-peer", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create(peer) error = %v", err)
+			}
+			stream2, err := h.manager.Prompt(ctx, sPeer.ID, "peer reopen job")
+			if err != nil {
+				t.Fatalf("Prompt(peer) error = %v", err)
+			}
+			collectEvents(t, stream2)
+
+			if err := h.manager.StopWithCause(ctx, sFirst.ID, CauseShutdown, "daemon shutdown"); err != nil {
+				t.Fatalf("StopWithCause(first) error = %v", err)
+			}
+			if err := h.manager.StopWithCause(ctx, sPeer.ID, CauseShutdown, "daemon shutdown"); err != nil {
+				t.Fatalf("StopWithCause(peer) error = %v", err)
+			}
+			if err := h.manager.Shutdown(ctx); err != nil {
+				t.Fatalf("Shutdown() error = %v", err)
+			}
+
+			restarted := newManagerWithHarness(t, h,
+				WithSessionCatalog(db),
+				WithSessionInputQueueStore(db),
+				WithNow(clock.Now),
+				WithProviderPools(pools),
+				WithProviderProxy(router),
+			)
+			restarted.quotaGate.firstOutputTimeout = 20 * time.Millisecond
+			restarted.quotaGate.staggerSpacing = 10 * time.Millisecond
+			restarted.quotaGate.repeatWait = func(attempt int) time.Duration {
+				if attempt <= 1 {
+					return 0
+				}
+				return 15 * time.Millisecond
+			}
+			cleanupTestManager(t, restarted)
+			restarted.recoverQuotaWaitSessionsForBoot(ctx)
+
+			var firstFailCount atomic.Int32
+			hookedQueue, err := inputqueue.New(
+				&failingQuotaWaitInputStore{
+					GlobalDB: db,
+					pendingWaitsHook: func(sessionID string) error {
+						if sessionID == sFirst.ID && firstFailCount.Add(1) == 1 {
+							return errors.New("transient sqlite busy on reopen")
+						}
+						return nil
+					},
+				},
+				inputqueue.Config{QueueCap: 32, MaxTextBytes: 1 << 20},
+				inputqueue.WithClock(clock.Now),
+			)
+			if err != nil {
+				t.Fatalf("inputqueue.New() error = %v", err)
+			}
+			restarted.inputQueue = hookedQueue
+
+			// Pool opens once; sFirst fails its first reopen while sPeer proceeds without waiting.
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+			})
+			restarted.ProviderPoolChanged("claude")
+
+			waitForCondition(t, "peer completes without waiting for failed first reopen", func() bool {
+				activePeer, ok := restarted.Get(sPeer.ID)
+				if !ok || activePeer.IsPrompting() || peerPrompts.Load() != 2 {
+					return false
+				}
+				restarted.quotaGate.mu.Lock()
+				defer restarted.quotaGate.mu.Unlock()
+				key, reg := restarted.quotaGate.sessions[sFirst.ID]
+				pool := restarted.quotaGate.pools[key]
+				return reg && restarted.quotaGate.reopenFailures[sFirst.ID] == 1 &&
+					pool != nil && pool.releaseTimer != nil
+			})
+
+			// Failed reopen must not increment durable row Attempt.
+			waitsBeforeRetry, err := db.ListPendingQuotaWaitInputsForSession(ctx, sFirst.ID)
+			if err != nil || len(waitsBeforeRetry) != 1 || waitsBeforeRetry[0].QuotaWait == nil ||
+				waitsBeforeRetry[0].QuotaWait.Attempt != 1 {
+				t.Fatalf("durable wait row after failed reopen = (%+v, %v), want Attempt=1", waitsBeforeRetry, err)
+			}
+
+			// Advance injected clock past reopenNotBefore without calling ProviderPoolChanged again.
+			clock.Advance(time.Minute)
+			waitForCondition(t, "first session reopens on second pass via gate timer and sends row once", func() bool {
+				activeFirst, ok := restarted.Get(sFirst.ID)
+				return ok && !activeFirst.IsPrompting() && firstPrompts.Load() == 2
+			})
+
+			restarted.quotaGate.mu.Lock()
+			remainingFailures := restarted.quotaGate.reopenFailures[sFirst.ID]
+			restarted.quotaGate.mu.Unlock()
+			if remainingFailures != 0 {
+				t.Fatalf("reopenFailures after successful reopen = %d, want 0", remainingFailures)
+			}
+			if left, qErr := db.ListPendingQuotaWaitInputsForSession(ctx, sFirst.ID); qErr != nil || len(left) != 0 {
+				t.Fatalf("pending waits after timer reopen = (%+v, %v), want 0", left, qErr)
+			}
+			reopenedFirst, ok := restarted.Get(sFirst.ID)
+			if !ok {
+				t.Fatal("expected reopened first session to be active")
+			}
+			if got := countUserMessageEvents(readStoredEvents(t, reopenedFirst)); got != 1 {
+				t.Fatalf("user_message count on reopened session = %d, want 1", got)
+			}
+		},
+	)
+
+	t.Run(
+		"Should stop automatic reopen timer after quotaGateMaxRefusals failures while keeping registration and row",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(start)
+			reopens := start.Add(time.Hour)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+			})
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, db := newQuotaTestHarness(t, clock, pools, router)
+
+			var promptCount atomic.Int32
+			h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				ch := make(chan acp.AgentEvent, 4)
+				if promptCount.Add(1) == 1 {
+					ch <- acp.AgentEvent{
+						Type: acp.EventTypeError, SessionID: proc.handle.SessionID,
+						TurnID: req.TurnID, Error: "rate limited",
+						ProviderError: &acp.ProviderErrorDiagnostic{
+							Code: acp.ProviderErrorRateLimited, Provider: "claude", Guidance: "quota exhausted",
+						},
+						Timestamp: clock.Now(),
+					}
+					close(ch)
+					return ch, nil
+				}
+				ch <- acp.AgentEvent{
+					Type: acp.EventTypeAgentMessage, SessionID: proc.handle.SessionID,
+					TurnID: req.TurnID, Text: "reopened on later pool change", Timestamp: clock.Now(),
+				}
+				ch <- acp.AgentEvent{
+					Type: acp.EventTypeDone, SessionID: proc.handle.SessionID,
+					TurnID: req.TurnID, Timestamp: clock.Now(),
+				}
+				close(ch)
+				return ch, nil
+			}
+
+			sess, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "it006-reopen-limit", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create() error = %v", err)
+			}
+			stream, err := h.manager.Prompt(ctx, sess.ID, "limit reopen job")
+			if err != nil {
+				t.Fatalf("Prompt() error = %v", err)
+			}
+			collectEvents(t, stream)
+
+			if err := h.manager.StopWithCause(ctx, sess.ID, CauseShutdown, "daemon shutdown"); err != nil {
+				t.Fatalf("StopWithCause() error = %v", err)
+			}
+			if err := h.manager.Shutdown(ctx); err != nil {
+				t.Fatalf("Shutdown() error = %v", err)
+			}
+
+			restarted := newManagerWithHarness(t, h,
+				WithSessionCatalog(db),
+				WithSessionInputQueueStore(db),
+				WithNow(clock.Now),
+				WithProviderPools(pools),
+				WithProviderProxy(router),
+			)
+			restarted.quotaGate.firstOutputTimeout = 20 * time.Millisecond
+			restarted.quotaGate.staggerSpacing = 10 * time.Millisecond
+			restarted.quotaGate.repeatWait = func(attempt int) time.Duration {
+				if attempt <= 1 {
+					return 0
+				}
+				return 15 * time.Millisecond
+			}
+			cleanupTestManager(t, restarted)
+			restarted.recoverQuotaWaitSessionsForBoot(ctx)
+
+			var failReopen atomic.Bool
+			failReopen.Store(true)
+			hookedQueue, err := inputqueue.New(
+				&failingQuotaWaitInputStore{
+					GlobalDB: db,
+					pendingWaitsHook: func(sessionID string) error {
+						if sessionID == sess.ID && failReopen.Load() {
+							return errors.New("persistent store outage on reopen")
+						}
+						return nil
+					},
+				},
+				inputqueue.Config{QueueCap: 32, MaxTextBytes: 1 << 20},
+				inputqueue.WithClock(clock.Now),
+			)
+			if err != nil {
+				t.Fatalf("inputqueue.New() error = %v", err)
+			}
+			restarted.inputQueue = hookedQueue
+
+			// Open pool once and step through all quotaGateMaxRefusals failed reopens via injected clock.
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+			})
+			restarted.ProviderPoolChanged("claude")
+
+			for want := 1; want <= quotaGateMaxRefusals; want++ {
+				waitForCondition(t, fmt.Sprintf("reopen failure %d recorded", want), func() bool {
+					restarted.quotaGate.mu.Lock()
+					defer restarted.quotaGate.mu.Unlock()
+					return restarted.quotaGate.reopenFailures[sess.ID] == want
+				})
+				if want < quotaGateMaxRefusals {
+					restarted.quotaGate.mu.Lock()
+					key := restarted.quotaGate.sessions[sess.ID]
+					pool := restarted.quotaGate.pools[key]
+					hasTimer := pool != nil && pool.releaseTimer != nil
+					restarted.quotaGate.mu.Unlock()
+					if !hasTimer {
+						t.Fatalf("reopen failure %d did not arm pool release timer", want)
+					}
+					clock.Advance(time.Minute)
+				}
+			}
+
+			// At the limit, timer stops, registration stays paused, and durable row stays untouched.
+			restarted.quotaGate.mu.Lock()
+			key, stillRegistered := restarted.quotaGate.sessions[sess.ID]
+			_, hasPermit := restarted.quotaGate.permits[sess.ID]
+			pool := restarted.quotaGate.pools[key]
+			var paused, timerActive bool
+			if pool != nil {
+				if ge := pool.entries[sess.ID]; ge != nil {
+					paused = ge.reopenPaused
+				}
+				timerActive = pool.releaseTimer != nil
+			}
+			restarted.quotaGate.mu.Unlock()
+			if !stillRegistered || hasPermit || !paused || timerActive {
+				t.Fatalf(
+					"gate state at reopen limit = (registered=%t permit=%t paused=%t timer=%t), want (true, false, true, false)",
+					stillRegistered,
+					hasPermit,
+					paused,
+					timerActive,
+				)
+			}
+			waitsAtLimit, err := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID)
+			if err != nil || len(waitsAtLimit) != 1 || waitsAtLimit[0].QuotaWait == nil ||
+				waitsAtLimit[0].QuotaWait.Attempt != 1 {
+				t.Fatalf("durable wait row at reopen limit = (%+v, %v), want preserved Attempt=1", waitsAtLimit, err)
+			}
+
+			// Shutdown cancel must not count or arm a timer.
+			shutCtx, cancelShut := context.WithCancel(ctx)
+			cancelShut()
+			restarted.handleQuotaReopenFailure(shutCtx, sess.ID, "resume", ErrDaemonShuttingDown)
+			restarted.quotaGate.mu.Lock()
+			failuresAfterShut := restarted.quotaGate.reopenFailures[sess.ID]
+			restarted.quotaGate.mu.Unlock()
+			if failuresAfterShut != quotaGateMaxRefusals {
+				t.Fatalf(
+					"shutdown cancel changed reopenFailures to %d, want %d",
+					failuresAfterShut,
+					quotaGateMaxRefusals,
+				)
+			}
+
+			// After outage clears, a subsequent pool change still starts the preserved session and completes once.
+			failReopen.Store(false)
+			restarted.ProviderPoolChanged("claude")
+			waitForCondition(t, "preserved session reopens on subsequent pool change", func() bool {
+				active, ok := restarted.Get(sess.ID)
+				return ok && !active.IsPrompting() && promptCount.Load() == 2
+			})
+			if left, qErr := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID); qErr != nil || len(left) != 0 {
+				t.Fatalf("pending waits after later pool change reopen = (%+v, %v), want 0", left, qErr)
+			}
+		},
+	)
 }
 
 // Invariant: operator input cancels continue and runs immediately, preserves replay and runs it first,
@@ -1944,6 +2311,117 @@ func TestQuotaWaitAttemptExhaustionAndProgressResetIntegration(t *testing.T) {
 			if marker.Evidence["source_turn_id"] == origUserTurnID {
 				t.Fatalf("expected source_turn_id to differ from original user_turn_id after second refusal: %v",
 					marker.Evidence["source_turn_id"])
+			}
+		},
+	)
+}
+
+func TestQuotaWaitDispatchErrorTimerReleaseIntegration(t *testing.T) {
+	t.Parallel()
+
+	t.Run(
+		"Should release a failed-start quota wait entry by gate timer on an open pool without another ProviderPoolChanged",
+		func(t *testing.T) {
+			t.Parallel()
+			start := time.Now().UTC()
+			clock := newTestQuotaClock(start)
+			reopens := start.Add(5 * time.Minute)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+			})
+			router := newBoundTestProxyRouter("claude", "r1")
+			// Use real wall-clock time so pool.releaseTimer (time.AfterFunc) and m.now() advance together.
+			h, db := newQuotaTestHarness(t, clock, pools, router, WithNow(time.Now))
+			h.manager.quotaGate.firstOutputTimeout = 40 * time.Millisecond
+			h.manager.quotaGate.staggerSpacing = 15 * time.Millisecond
+			h.manager.quotaGate.repeatWait = func(attempt int) time.Duration {
+				if attempt <= 1 {
+					return 0
+				}
+				return 25 * time.Millisecond
+			}
+			cleanupTestManager(t, h.manager)
+
+			var promptCount atomic.Int32
+			h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				call := promptCount.Add(1)
+				switch call {
+				case 1:
+					ch := make(chan acp.AgentEvent, 2)
+					ch <- acp.AgentEvent{
+						Type: acp.EventTypeError, SessionID: proc.handle.SessionID,
+						TurnID: req.TurnID, Error: "rate limited",
+						ProviderError: &acp.ProviderErrorDiagnostic{
+							Code: acp.ProviderErrorRateLimited, Provider: "claude", Guidance: "quota exhausted",
+						},
+						Timestamp: time.Now().UTC(),
+					}
+					close(ch)
+					return ch, nil
+				case 2:
+					// Synchronous non-*promptRuntimeError dispatch failure on open pool.
+					return nil, errors.New("transient bridge reset")
+				default:
+					ch := make(chan acp.AgentEvent, 3)
+					ch <- acp.AgentEvent{
+						Type: acp.EventTypeAgentMessage, SessionID: proc.handle.SessionID,
+						TurnID: req.TurnID, Text: "recovered by gate timer",
+						Timestamp: time.Now().UTC(),
+					}
+					ch <- acp.AgentEvent{
+						Type: acp.EventTypeDone, SessionID: proc.handle.SessionID,
+						TurnID: req.TurnID, Timestamp: time.Now().UTC(),
+					}
+					close(ch)
+					return ch, nil
+				}
+			}
+
+			ctx := testutil.Context(t)
+			sess, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "it-dispatch-timer-release", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			// Initial turn gets rate-limited while pool is waiting -> writes replay wait row (attempt 1).
+			stream, err := h.manager.Prompt(ctx, sess.ID, "retry via gate timer")
+			if err != nil {
+				t.Fatal(err)
+			}
+			collectEvents(t, stream)
+
+			waits1, err := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID)
+			if err != nil || len(waits1) != 1 || waits1[0].QuotaWait == nil || waits1[0].QuotaWait.Attempt != 1 {
+				t.Fatalf("pending waits after initial refusal = (%+v, %v), want 1 attempt=1 row", waits1, err)
+			}
+
+			// Pool opens once: Call 2 fails dispatch synchronously; NO second ProviderPoolChanged is called.
+			// The gate's own releaseTimer must fire after repeatWait and dispatch Call 3.
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+			})
+			h.manager.ProviderPoolChanged("claude")
+
+			waitForCondition(t, "gate timer releases retry and completes turn on open pool", func() bool {
+				return promptCount.Load() == 3 && !sess.IsPrompting()
+			})
+
+			if remaining, qErr := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID); qErr != nil ||
+				len(remaining) != 0 {
+				t.Fatalf("remaining quota waits after timer recovery = (%+v, %v), want 0", remaining, qErr)
+			}
+			stored := readStoredEvents(t, sess)
+			if countUserMessageEvents(stored) != 1 {
+				t.Fatalf("user_message count = %d, want 1 (no duplicate on replay)", countUserMessageEvents(stored))
+			}
+			if !hasTranscriptMarker(stored, transcript.MarkerProviderFailure, "transient bridge reset") {
+				t.Fatal("expected provider_failure marker showing failed start cause")
+			}
+			if hasTranscriptMarker(stored, transcript.MarkerPromptDropped, "") {
+				t.Fatal("expected zero prompt_dropped markers for kept quota wait row")
 			}
 		},
 	)
