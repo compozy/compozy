@@ -67,7 +67,7 @@ func (b *syncBuffer) String() string {
 func recheckFixture(
 	t *testing.T,
 	clock *recheckTestClock,
-	quotaFn func(family string, statusCode int, body, agyModelsBody []byte) bool,
+	quotaFn func(family string, statusCode int, body, agyModelsBody []byte, blocks []Block) bool,
 	credsBody string,
 ) (*Service, *proxytest.Server, *syncBuffer) {
 	t.Helper()
@@ -113,7 +113,7 @@ func quotaBlockedCredJSON(provider, name, idx, email string, retryAt time.Time) 
 	)
 }
 
-func simplePercentQuota(family string, statusCode int, body, _ []byte) bool {
+func simplePercentQuota(family string, statusCode int, body, _ []byte, _ []Block) bool {
 	if statusCode != http.StatusOK || family == "" {
 		return false
 	}
@@ -172,9 +172,9 @@ func TestAccountRecheck(t *testing.T) {
 		creds := `{"files":[` + quotaBlockedCredJSON("claude", "acct-1", "idx-1", "one@example.test", returnAt) + `]}`
 
 		var seenRawBody string
-		quotaFn := func(family string, statusCode int, body, _ []byte) bool {
+		quotaFn := func(family string, statusCode int, body, _ []byte, blocks []Block) bool {
 			seenRawBody = string(body)
-			return simplePercentQuota(family, statusCode, body, nil)
+			return simplePercentQuota(family, statusCode, body, nil, blocks)
 		}
 		s, srv, _ := recheckFixture(t, clock, quotaFn, creds)
 		srv.Set(apiCallPath, proxytest.Response{
@@ -470,6 +470,56 @@ func TestAccountRecheck(t *testing.T) {
 			t.Fatalf("expected %q in logs: %s", RecheckReasonEndpointUnavailable, logs.String())
 		}
 	})
+
+	t.Run(
+		"Should keep automatic rechecks enabled when verify returns 404 for deleted account or upstream error",
+		func(t *testing.T) {
+			t.Parallel()
+			start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newRecheckTestClock(start)
+			returnAt := start.Add(5 * time.Minute)
+			creds := `{"files":[` + quotaBlockedCredJSON(
+				"claude",
+				"deleted-acct",
+				"idx-del",
+				"del@example.test",
+				returnAt,
+			) + `]}`
+
+			s, srv, _ := recheckFixture(t, clock, simplePercentQuota, creds)
+			srv.Set(apiCallPath, proxytest.Response{Status: 200, Body: `{"status_code":200,"body":"{\"used\":5}"}`})
+			srv.Set(verifyPath, proxytest.Response{Status: 404, Body: `{"error":"auth file not found"}`})
+
+			// Deleted credential 404 during automatic recheck must NOT disable rechecks globally.
+			clock.Advance(5 * time.Minute)
+			if !s.recheckDue(t.Context()) {
+				t.Fatal("expected verify attempt for deleted credential")
+			}
+			st := s.Status()
+			if !st.Recheck.Available || st.Recheck.Reason != "" {
+				t.Fatalf("deleted credential 404 disabled automatic rechecks: %+v", st.Recheck)
+			}
+
+			// Manual recheck on the deleted credential maps to ProblemCodeAccountNotFound without disabling rechecks.
+			acctID := s.Accounts(ProviderClaude)[0].ID
+			err := s.Recheck(t.Context(), acctID)
+			assertProblemCode(t, err, ProblemCodeAccountNotFound)
+			if st := s.Status(); !st.Recheck.Available || st.Recheck.Reason != "" {
+				t.Fatalf("manual deleted credential 404 disabled automatic rechecks: %+v", st.Recheck)
+			}
+
+			// Upstream verify 404 payload ({"status":"error","verified":false}) also keeps automatic rechecks enabled.
+			srv.Set(verifyPath, proxytest.Response{
+				Status: 404,
+				Body:   `{"status":"error","verified":false,"error":"model not found"}`,
+			})
+			err = s.Recheck(t.Context(), acctID)
+			assertProblemCode(t, err, ProblemCodeUnreachable)
+			if st := s.Status(); !st.Recheck.Available || st.Recheck.Reason != "" {
+				t.Fatalf("upstream verify 404 disabled automatic rechecks: %+v", st.Recheck)
+			}
+		},
+	)
 
 	t.Run("Should invalidate in-flight recheck on route replacement without corrupting new route", func(t *testing.T) {
 		t.Parallel()

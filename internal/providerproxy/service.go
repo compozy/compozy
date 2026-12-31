@@ -52,7 +52,7 @@ type Options struct {
 	Resolve                func(context.Context, string) (string, error)
 	Save                   func(context.Context, config.ProviderProxyConfig, map[string]string) error
 	WithSaveLock           func(context.Context, func(context.Context) error) error
-	QuotaAvailable         func(family string, statusCode int, body, agyModelsBody []byte) bool
+	QuotaAvailable         func(family string, statusCode int, body, agyModelsBody []byte, blocks []Block) bool
 	Logger                 *slog.Logger
 	Now                    func() time.Time
 	RequestTimeout         time.Duration
