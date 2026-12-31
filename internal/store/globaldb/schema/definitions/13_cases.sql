@@ -204,3 +204,15 @@ CREATE TABLE case_pull_request_links (
     PRIMARY KEY (fact_id, session_id)
 );
 CREATE INDEX idx_case_pull_request_links_latest ON case_pull_request_links(case_id, url, session_id);
+
+-- A case can receive the same URL from independent branches or from a numbered origin.
+-- Keep the latest membership for each source even when a refresh adds no fact.
+CREATE TABLE case_pull_request_sources (
+    case_id TEXT NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
+    source_id TEXT NOT NULL,
+    origin_only INTEGER NOT NULL,
+    url TEXT NOT NULL,
+    observed_at TEXT NOT NULL,
+    through_seq INTEGER NOT NULL,
+    PRIMARY KEY (case_id, source_id, origin_only, url)
+);

@@ -69,22 +69,6 @@ func (q *Queries) CaseFactCount(ctx context.Context, id string) (int64, error) {
 	return count, err
 }
 
-const caseHasPullRequestHistory = `-- name: CaseHasPullRequestHistory :one
-SELECT EXISTS (SELECT 1 FROM case_pull_request_links WHERE case_id = ? AND url = ?)
-`
-
-type CaseHasPullRequestHistoryParams struct {
-	CaseID string `json:"case_id"`
-	Url    string `json:"url"`
-}
-
-func (q *Queries) CaseHasPullRequestHistory(ctx context.Context, arg CaseHasPullRequestHistoryParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, caseHasPullRequestHistory, arg.CaseID, arg.Url)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const casePullRequestHasLaterFact = `-- name: CasePullRequestHasLaterFact :one
 SELECT EXISTS (SELECT 1 FROM case_facts INDEXED BY idx_case_facts_pull_request
  WHERE case_id = ? AND url = ? AND at > ? AND kind = 'outcome' AND outcome_kind = 'pull_request')
@@ -624,6 +608,35 @@ func (q *Queries) GetCasePullRequestSession(ctx context.Context, arg GetCasePull
 	)
 	var i GetCasePullRequestSessionRow
 	err := row.Scan(&i.Evidence, &i.LinkedNumber)
+	return i, err
+}
+
+const getCasePullRequestSource = `-- name: GetCasePullRequestSource :one
+SELECT observed_at, through_seq FROM case_pull_request_sources
+WHERE case_id = ? AND source_id = ? AND origin_only = ? AND url = ?
+`
+
+type GetCasePullRequestSourceParams struct {
+	CaseID     string `json:"case_id"`
+	SourceID   string `json:"source_id"`
+	OriginOnly int64  `json:"origin_only"`
+	Url        string `json:"url"`
+}
+
+type GetCasePullRequestSourceRow struct {
+	ObservedAt string `json:"observed_at"`
+	ThroughSeq int64  `json:"through_seq"`
+}
+
+func (q *Queries) GetCasePullRequestSource(ctx context.Context, arg GetCasePullRequestSourceParams) (GetCasePullRequestSourceRow, error) {
+	row := q.db.QueryRowContext(ctx, getCasePullRequestSource,
+		arg.CaseID,
+		arg.SourceID,
+		arg.OriginOnly,
+		arg.Url,
+	)
+	var i GetCasePullRequestSourceRow
+	err := row.Scan(&i.ObservedAt, &i.ThroughSeq)
 	return i, err
 }
 
@@ -2824,6 +2837,34 @@ func (q *Queries) SweepCases(ctx context.Context, arg SweepCasesParams) (int64, 
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const upsertCasePullRequestSource = `-- name: UpsertCasePullRequestSource :exec
+INSERT INTO case_pull_request_sources(case_id, source_id, origin_only, url, observed_at, through_seq)
+VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT(case_id, source_id, origin_only, url) DO UPDATE SET
+ observed_at = excluded.observed_at, through_seq = excluded.through_seq
+`
+
+type UpsertCasePullRequestSourceParams struct {
+	CaseID     string `json:"case_id"`
+	SourceID   string `json:"source_id"`
+	OriginOnly int64  `json:"origin_only"`
+	Url        string `json:"url"`
+	ObservedAt string `json:"observed_at"`
+	ThroughSeq int64  `json:"through_seq"`
+}
+
+func (q *Queries) UpsertCasePullRequestSource(ctx context.Context, arg UpsertCasePullRequestSourceParams) error {
+	_, err := q.db.ExecContext(ctx, upsertCasePullRequestSource,
+		arg.CaseID,
+		arg.SourceID,
+		arg.OriginOnly,
+		arg.Url,
+		arg.ObservedAt,
+		arg.ThroughSeq,
+	)
+	return err
 }
 
 const upsertCaseSignal = `-- name: UpsertCaseSignal :exec

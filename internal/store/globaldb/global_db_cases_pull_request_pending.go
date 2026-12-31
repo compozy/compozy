@@ -242,6 +242,29 @@ func prepareCasePullRequestReplay(
 	return ready, nil
 }
 
+// The first eligible session saves the boundary in its savepoint, even when the fact is unchanged.
+// Later sessions and concurrent retries use the same boundary without rewriting the row.
+func saveCasePullRequestSource(
+	ctx context.Context, q *sqlcgen.Queries, key caseWriteKey, stamp string, cutoff int64,
+) (int64, error) {
+	source, err := q.GetCasePullRequestSource(ctx, sqlcgen.GetCasePullRequestSourceParams{
+		CaseID: key.caseID, SourceID: key.sourceID, OriginOnly: boolInt64(key.originOnly), Url: key.prURL,
+	})
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return 0, fmt.Errorf("read case pull request source: %w", err)
+	}
+	if err == nil && source.ObservedAt == stamp {
+		return source.ThroughSeq, nil
+	}
+	if err := q.UpsertCasePullRequestSource(ctx, sqlcgen.UpsertCasePullRequestSourceParams{
+		CaseID: key.caseID, SourceID: key.sourceID, OriginOnly: boolInt64(key.originOnly), Url: key.prURL,
+		ObservedAt: stamp, ThroughSeq: cutoff,
+	}); err != nil {
+		return 0, fmt.Errorf("save case pull request source: %w", err)
+	}
+	return cutoff, nil
+}
+
 func (target casePullRequestTarget) replayObservation(
 	ctx context.Context,
 	q *sqlcgen.Queries,
@@ -254,8 +277,8 @@ func (target casePullRequestTarget) replayObservation(
 	}
 	stamp := store.FormatTimestamp(*entry.Facts.FetchedAt)
 	observed, err := casePullRequestObservation(ctx, q, target.caseID, entry.Facts, stamp)
-	if err != nil || observed.id != "" {
-		// The first committed fact defines membership for every retry. Legacy facts can have no cutoff.
+	if err != nil || observed.cutoff != nil {
+		// Preserve the cutoff in grouped facts that predate source-specific membership.
 		return observed, err
 	}
 	cutoff := row.BranchCaseCutoff
@@ -265,18 +288,20 @@ func (target casePullRequestTarget) replayObservation(
 	if !cutoff.Valid {
 		return observed, nil
 	}
-	linked, err := q.CaseHasPullRequestHistory(ctx, sqlcgen.CaseHasPullRequestHistoryParams{
-		CaseID: target.caseID, Url: entry.Facts.PRURL,
+	source, err := q.GetCasePullRequestSource(ctx, sqlcgen.GetCasePullRequestSourceParams{
+		CaseID: target.caseID, SourceID: casePullRequestSourceID(entry.Key),
+		OriginOnly: boolInt64(entry.Key.OriginOnly), Url: entry.Facts.PRURL,
 	})
-	if err != nil {
-		return observed, fmt.Errorf("read case pull request membership: %w", err)
-	}
-	// An unchanged refresh can have a forge cutoff without a fact.
-	// If the observation predates the case, its first backfill captures the current members instead.
-	if linked {
-		observed.cutoff = &cutoff.Int64
-	} else {
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		// Initial backfill for this source. Another branch or slot can already have a fact for the URL.
 		observed.cutoff = &initial
+	case err != nil:
+		return observed, fmt.Errorf("read case pull request membership: %w", err)
+	case source.ObservedAt == stamp:
+		observed.cutoff = &source.ThroughSeq
+	default:
+		observed.cutoff = &cutoff.Int64
 	}
 	return observed, nil
 }

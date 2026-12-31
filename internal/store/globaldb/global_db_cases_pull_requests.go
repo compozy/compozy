@@ -108,6 +108,10 @@ func (target casePullRequestTarget) session(
 	})
 }
 
+func casePullRequestSourceID(key worktree.PullRequestKey) string {
+	return key.WorkspaceID + "\n" + key.RepoKey + "\n" + key.Branch
+}
+
 func (target casePullRequestTarget) record(
 	ctx context.Context,
 	exec globalSQLExecutor,
@@ -148,7 +152,7 @@ func (target casePullRequestTarget) record(
 	key := caseWriteKey{
 		caseID:     target.caseID,
 		transition: caseKindPullRequest,
-		sourceID:   entry.Key.WorkspaceID + "\n" + entry.Key.RepoKey + "\n" + entry.Key.Branch,
+		sourceID:   casePullRequestSourceID(entry.Key),
 		attemptID:  member.ID,
 		prURL:      facts.PRURL,
 		originOnly: entry.Key.OriginOnly,
@@ -158,7 +162,13 @@ func (target casePullRequestTarget) record(
 		Evidence: session.Evidence, ThroughSeq: member.ThroughSeq, OriginOnly: boolInt64(entry.Key.OriginOnly),
 	}
 	return key, key.savepoint(ctx, exec, &target.caseID, at, func() error {
-		return target.writeCasePullRequest(ctx, q, link, facts, at)
+		if target.cutoff != nil {
+			through, err := saveCasePullRequestSource(ctx, q, key, store.FormatTimestamp(at), *target.cutoff)
+			if err != nil || link.ThroughSeq > through {
+				return err
+			}
+		}
+		return writeCasePullRequest(ctx, q, link, facts, at)
 	})
 }
 
@@ -219,12 +229,13 @@ func (r *caseRepair) replayCasePullRequests(
 }
 
 type casePullRequestDetail struct {
-	Artifact         *cases.Artifact `json:"artifact"`
-	Evidence         string          `json:"evidence"`
-	Rule             string          `json:"rule"`
-	Grouped          bool            `json:"grouped,omitzero"`
-	MembershipCutoff *int64          `json:"membership_cutoff,omitzero"`
-	PrecedesHistory  bool            `json:"precedes_history,omitzero"`
+	Artifact *cases.Artifact `json:"artifact"`
+	Evidence string          `json:"evidence"`
+	Rule     string          `json:"rule"`
+	Grouped  bool            `json:"grouped,omitzero"`
+	// Earlier grouped facts stored one cutoff for all sources.
+	MembershipCutoff *int64 `json:"membership_cutoff,omitzero"`
+	PrecedesHistory  bool   `json:"precedes_history,omitzero"`
 }
 
 type recordedCasePullRequest struct {
@@ -261,7 +272,7 @@ func casePullRequestObservation(
 	return recordedCasePullRequest{id: row.ID, cutoff: detail.MembershipCutoff}, nil
 }
 
-func (target casePullRequestTarget) writeCasePullRequest(
+func writeCasePullRequest(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	link sqlcgen.InsertCasePullRequestLinkParams,
@@ -295,11 +306,10 @@ func (target casePullRequestTarget) writeCasePullRequest(
 				Ref:   casePullRequestRef(facts),
 				State: state,
 			},
-			Evidence:         link.Evidence,
-			Rule:             "session_branch",
-			Grouped:          true,
-			MembershipCutoff: target.cutoff,
-			PrecedesHistory:  later,
+			Evidence:        link.Evidence,
+			Rule:            "session_branch",
+			Grouped:         true,
+			PrecedesHistory: later,
 		})
 		if err != nil {
 			return err

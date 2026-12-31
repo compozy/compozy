@@ -296,7 +296,7 @@ func (b *caseBackfill) pullRequests(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("prepare case pull request replay: %w", err)
 		}
-		after := key.WorkspaceID + "\n" + key.RepoKey + "\n" + key.Branch
+		after := casePullRequestSourceID(source)
 		if err := b.writeTargets(ctx, after, len(targets), func(ctx context.Context, tx *store.WriteTx, i int) error {
 			return targets[i].record(ctx, tx, b.now)
 		}); err != nil {

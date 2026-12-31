@@ -423,5 +423,12 @@ WHERE f.workspace_id = sqlc.arg(workspace_id) AND f.repo_key = sqlc.arg(repo_key
 -- name: GetCaseAttemptSequence :one
 SELECT last_seq FROM case_attempt_clock WHERE id = 1;
 
--- name: CaseHasPullRequestHistory :one
-SELECT EXISTS (SELECT 1 FROM case_pull_request_links WHERE case_id = ? AND url = ?);
+-- name: GetCasePullRequestSource :one
+SELECT observed_at, through_seq FROM case_pull_request_sources
+WHERE case_id = ? AND source_id = ? AND origin_only = ? AND url = ?;
+
+-- name: UpsertCasePullRequestSource :exec
+INSERT INTO case_pull_request_sources(case_id, source_id, origin_only, url, observed_at, through_seq)
+VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT(case_id, source_id, origin_only, url) DO UPDATE SET
+ observed_at = excluded.observed_at, through_seq = excluded.through_seq;

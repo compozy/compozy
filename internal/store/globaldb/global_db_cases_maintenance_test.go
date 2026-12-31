@@ -102,6 +102,76 @@ func TestCaseLedgerMaintenance(t *testing.T) {
 		}
 		return db, workspace, parent, at
 	}
+	t.Run("Should backfill independent sources of the same pull request URL", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, workspace, _, at := beforeCase(t)
+		const repo = "github.com/example/project"
+		save := func(branch string, origin bool, observed time.Time) {
+			t.Helper()
+			if err := db.Worktrees.SavePullRequest(ctx, worktree.PullRequestEntry{
+				Key: worktree.PullRequestKey{
+					WorkspaceID: workspace, RepoKey: repo, Branch: branch, OriginOnly: origin,
+				},
+				LookupState: "ok",
+				Facts: &worktree.ForgeStatus{
+					PRURL: backfillURL, PRNumber: new(42), PRState: new("open"), FetchedAt: &observed,
+				},
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		save("topic", true, at.Add(2*time.Hour))
+		save("topic-2", false, at.Add(3*time.Hour))
+		id := seedBoundaryCase(t, db, workspace, "shared-url")
+		add := func(session, branch string, number int) {
+			t.Helper()
+			registerSubagentSession(t, db, workspace, session, "", "", at)
+			if err := db.SaveSessionWorkLink(ctx, store.SessionWorkLink{
+				WorkspaceID: workspace, SessionID: session, Repository: repo, Branch: branch,
+				PRNumber: number, Provenance: "user",
+			}, false); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Cases().queries.InsertCaseAttempt(ctx, sqlcgen.InsertCaseAttemptParams{
+				ID: session, CaseID: id, Kind: "pick", SessionID: session, ProfileID: store.DefaultProfileID,
+				WorkspaceID: workspace, StartedAt: store.FormatTimestamp(at),
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		add("branch", "topic", 0)
+		add("numbered", "topic", 42)
+		add("other", "topic-2", 0)
+		maintainCaseLedger(t, db)
+		snapshot, err := db.Cases().Load(ctx, id)
+		if err != nil || len(snapshot.Outcomes) != 3 {
+			t.Fatalf("initial outcomes = %+v, error = %v", snapshot.Outcomes, err)
+		}
+		for i, attempt := range []string{"branch", "numbered", "other"} {
+			want := store.FormatTimestamp(at.Add(time.Duration(i+1) * time.Hour))
+			if o := snapshot.Outcomes[i]; o.AttemptID != attempt || o.URL != backfillURL || o.At != want {
+				t.Fatalf("unexpected initial outcome %+v", o)
+			}
+		}
+		// A fourth source shares the first fact but has its own initial membership.
+		save("topic-3", false, at.Add(time.Hour))
+		add("fourth", "topic-3", 0)
+		add("late", "topic", 42)
+		maintainCaseLedger(t, db)
+		links, err := db.Cases().readQueries.ListCasePullRequestLinks(ctx, id)
+		if err != nil || len(links) != 4 {
+			t.Fatalf("recovered links = %+v, error = %v", links, err)
+		}
+		facts := make(map[string]string)
+		for _, link := range links {
+			facts[link.SessionID] = link.FactID
+		}
+		if facts["fourth"] == "" || facts["fourth"] != facts["branch"] || facts["late"] != "" {
+			t.Fatalf("unexpected shared observation links %v", facts)
+		}
+	})
+
 	t.Run("Should keep both session links when an attempt arrives during the first backfill", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -335,6 +405,17 @@ SELECT 'old_'||id,case_id,id,'outcome',?,'forge','pull_request','Original',?,2,
 		})
 		if err := db.Worktrees.SavePullRequest(ctx, entry); err != nil {
 			t.Fatal(err)
+		}
+		source := casePullRequestSourceID(entry.Key)
+		boundary, err := q.GetCasePullRequestSource(ctx, sqlcgen.GetCasePullRequestSourceParams{
+			CaseID: first, SourceID: source, Url: url,
+		})
+		if err != nil || boundary.ObservedAt != store.FormatTimestamp(observed) {
+			t.Fatalf("source boundary = %+v, error = %v", boundary, err)
+		}
+		plan = explainQueryPlan(t, db.readDB, recorder.query, first, source, int64(0), url)
+		if !strings.Contains(plan, "SEARCH case_pull_request_sources USING INDEX") || strings.Contains(plan, "SCAN ") {
+			t.Fatalf("source lookup requires a scan: %s", plan)
 		}
 		if _, err := db.DB().
 			ExecContext(ctx, `UPDATE forge_pull_requests SET title='Merged', pr_state='merged',observed_at=?`,

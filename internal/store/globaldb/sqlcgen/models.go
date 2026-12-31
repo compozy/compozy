@@ -1252,6 +1252,15 @@ type CasePullRequestPending struct {
 	ThroughSeq      int64          `json:"through_seq"`
 }
 
+type CasePullRequestSource struct {
+	CaseID     string `json:"case_id"`
+	SourceID   string `json:"source_id"`
+	OriginOnly int64  `json:"origin_only"`
+	Url        string `json:"url"`
+	ObservedAt string `json:"observed_at"`
+	ThroughSeq int64  `json:"through_seq"`
+}
+
 type CaseSignal struct {
 	ID          string `json:"id"`
 	CaseID      string `json:"case_id"`
