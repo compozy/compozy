@@ -2611,13 +2611,15 @@ func TestProxyCollectorAccountFailureAndCooldown(t *testing.T) {
 					},
 					pools:  map[string]ProxyPool{"agy": {State: PoolStateWaiting, Total: 1, Available: 0}},
 					routed: map[string]bool{"agy": true},
-					accounts: map[string][]ProxyAccount{{
-						ID:     "agy-1",
-						Family: "agy",
-						Label:  "agy@example.test",
-						State:  PoolAccountWaiting,
-						Blocks: blocks,
-					}},
+					accounts: map[string][]ProxyAccount{
+						"agy": {{
+							ID:     "agy-1",
+							Family: "agy",
+							Label:  "agy@example.test",
+							State:  PoolAccountWaiting,
+							Blocks: blocks,
+						}},
+					},
 					readUsage: func(context.Context, ProxyAccount) (ProxyUpstreamResponse, error) {
 						return ProxyUpstreamResponse{StatusCode: http.StatusOK, Body: []byte(`{}`)}, nil
 					},
@@ -2699,12 +2701,14 @@ func TestProxyCollectorAccountFailureAndCooldown(t *testing.T) {
 					},
 					pools:  map[string]ProxyPool{"agy": {State: PoolStateOpen, Total: 1, Available: 1}},
 					routed: map[string]bool{"agy": true},
-					accounts: map[string][]ProxyAccount{{
-						ID:     "agy-1",
-						Family: "agy",
-						Label:  "agy@example.test",
-						State:  PoolAccountAvailable,
-					}},
+					accounts: map[string][]ProxyAccount{
+						"agy": {{
+							ID:     "agy-1",
+							Family: "agy",
+							Label:  "agy@example.test",
+							State:  PoolAccountAvailable,
+						}},
+					},
 					readUsage: func(context.Context, ProxyAccount) (ProxyUpstreamResponse, error) {
 						return ProxyUpstreamResponse{StatusCode: http.StatusOK, Body: []byte(tc.summaryBody)}, nil
 					},
