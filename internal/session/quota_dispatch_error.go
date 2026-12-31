@@ -325,10 +325,15 @@ func (m *Manager) buildQuotaWaitRetryInsert(
 		}
 		mentionsJSON = string(encoded)
 	}
+	turnID, err := m.newPromptTurnID()
+	if err != nil {
+		return store.SessionInputQueueInsert{}, err
+	}
 	insert := store.SessionInputQueueInsert{
 		Priority:               entry.priority,
 		SessionID:              sessionID,
 		MessageID:              store.QuotaWaitMessageID(nextWait.SourceTurnID),
+		TurnID:                 turnID,
 		Mode:                   store.SessionInputQueueModeQueue,
 		Delivery:               store.SessionInputDeliveryAfterTurn,
 		Text:                   entry.text,
@@ -349,10 +354,6 @@ func (m *Manager) buildQuotaWaitRetryInsert(
 		insert.OriginClass = store.SessionInputOriginClassHuman
 	}
 	if entry.syntheticPrompt != nil {
-		turnID, err := m.newPromptTurnID()
-		if err != nil {
-			return store.SessionInputQueueInsert{}, err
-		}
 		synthetic := entry.syntheticPrompt.Clone()
 		if nextWait.Mode == store.SessionInputQuotaWaitModeContinue {
 			runID, runErr := m.newPromptRunID()
@@ -364,7 +365,6 @@ func (m *Manager) buildQuotaWaitRetryInsert(
 		}
 		insert.OwnerKind = store.SessionInputOwnerSynthetic
 		insert.OriginClass = store.SessionInputOriginClassSynthetic
-		insert.TurnID = turnID
 		insert.SyntheticPrompt = synthetic
 	}
 	return insert, nil

@@ -2066,9 +2066,18 @@ func TestQuotaWaitAttemptsProgressAndCompletion(t *testing.T) {
 					waitAfterCont, okAfterCont, wErr)
 			}
 
-			// Coalesced text is progress: it marks work on the active turn and resets the counter to attempt 1.
+			// Coalesced text is progress: it marks work on the active turn, signals first output, and resets the counter.
 			tsReset := newPromptTurnDispatchState(sess, "turn-a-reset", TurnSourceUser, "work")
 			h.manager.quotaWaitTrack.beginTurn(sess, tsReset)
+			h.manager.quotaGate.mu.Lock()
+			if h.manager.quotaGate.permits == nil {
+				h.manager.quotaGate.permits = make(map[string]*quotaGatePermit)
+			}
+			h.manager.quotaGate.permits[sess.ID] = &quotaGatePermit{
+				sessionID: sess.ID,
+				key:       makeQuotaGateKey("r1", "claude", ""),
+			}
+			h.manager.quotaGate.mu.Unlock()
 			failure, errorText, stopPump := h.manager.handlePromptPumpChunkBatch(
 				testutil.Context(t), testutil.Context(t), sess, tsReset, make(chan acp.AgentEvent, 2),
 				&promptPumpLoopState{}, []acp.AgentEvent{
@@ -2081,6 +2090,14 @@ func TestQuotaWaitAttemptsProgressAndCompletion(t *testing.T) {
 			}
 			if active, ok := h.manager.quotaWaitTrack.activeTurn(sess.ID); !ok || !active.workObserved {
 				t.Fatalf("active turn after coalesced text = (%+v, %t), want observed work", active, ok)
+			}
+			h.manager.quotaGate.mu.Lock()
+			resetPermit := h.manager.quotaGate.permits[sess.ID]
+			resetFirstOutput := resetPermit != nil && resetPermit.firstOutput
+			delete(h.manager.quotaGate.permits, sess.ID)
+			h.manager.quotaGate.mu.Unlock()
+			if !resetFirstOutput {
+				t.Fatal("coalesced agent message batch must mark permit.firstOutput")
 			}
 			h.manager.quotaWaitTrack.endTurn(sess.ID, tsReset.turnID)
 			resetAt := now.Add(time.Hour)
@@ -2174,58 +2191,6 @@ func TestQuotaWaitAttemptsProgressAndCompletion(t *testing.T) {
 					t.Fatalf("CancelQuotaWaits(%q) error = %v", reason, qErr)
 				}
 			}
-
-			// Coalesced text chunk batch must mark progress, workObserved, and probe firstOutput.
-			tsChunk := newPromptTurnDispatchState(sess, "turn-chunk-first-output", TurnSourceUser, "work")
-			h.manager.quotaWaitTrack.beginTurn(sess, tsChunk)
-			chunkKey := makeQuotaGateKey("r1", "claude", "")
-			h.manager.quotaGate.mu.Lock()
-			if h.manager.quotaGate.permits == nil {
-				h.manager.quotaGate.permits = make(map[string]*quotaGatePermit)
-			}
-			h.manager.quotaGate.permits[sess.ID] = &quotaGatePermit{
-				sessionID: sess.ID,
-				key:       chunkKey,
-			}
-			h.manager.quotaGate.mu.Unlock()
-			chunkOut := make(chan acp.AgentEvent, 2)
-			failure, errText, stopPump := h.manager.handlePromptPumpChunkBatch(
-				testutil.Context(t),
-				testutil.Context(t),
-				sess,
-				tsChunk,
-				chunkOut,
-				&promptPumpLoopState{},
-				[]acp.AgentEvent{{
-					Type:      acp.EventTypeAgentMessage,
-					SessionID: sess.ID,
-					TurnID:    tsChunk.turnID,
-					Text:      "first chunk",
-					Timestamp: now,
-				}},
-				&promptPumpFatal{},
-			)
-			if failure != nil || errText != "" || stopPump {
-				t.Fatalf("handlePromptPumpChunkBatch() = (%v, %q, %t), want nil/empty/false",
-					failure, errText, stopPump)
-			}
-			if !tsChunk.quotaProgressObserved {
-				t.Fatal("coalesced agent message batch must set quotaProgressObserved")
-			}
-			activeChunkTurn, okChunkTurn := h.manager.quotaWaitTrack.activeTurn(sess.ID)
-			if !okChunkTurn || !activeChunkTurn.workObserved {
-				t.Fatalf("activeTurn after coalesced chunk = (%+v, %t), want workObserved=true",
-					activeChunkTurn, okChunkTurn)
-			}
-			h.manager.quotaGate.mu.Lock()
-			chunkPermit := h.manager.quotaGate.permits[sess.ID]
-			firstOut := chunkPermit != nil && chunkPermit.firstOutput
-			delete(h.manager.quotaGate.permits, sess.ID)
-			h.manager.quotaGate.mu.Unlock()
-			if !firstOut {
-				t.Fatal("coalesced agent message batch must trigger quotaGateOnFirstOutput")
-			}
-			h.manager.quotaWaitTrack.endTurn(sess.ID, tsChunk.turnID)
 		},
 	)
 }
@@ -2318,6 +2283,7 @@ type failingQuotaWaitInputStore struct {
 	enqueueErr         error
 	hasSourceTurnErr   error
 	pendingWaitsErr    error
+	allPendingWaitsErr error
 	pendingWaitsHook   func(sessionID string) error
 	cancelLifecycleErr error
 }
@@ -2367,6 +2333,15 @@ func (s *failingQuotaWaitInputStore) ListPendingQuotaWaitInputsForSession(
 		return nil, s.pendingWaitsErr
 	}
 	return s.GlobalDB.ListPendingQuotaWaitInputsForSession(ctx, sessionID)
+}
+
+func (s *failingQuotaWaitInputStore) ListPendingQuotaWaitInputs(
+	ctx context.Context,
+) ([]store.SessionInputQueueEntry, error) {
+	if s.allPendingWaitsErr != nil {
+		return nil, s.allPendingWaitsErr
+	}
+	return s.GlobalDB.ListPendingQuotaWaitInputs(ctx)
 }
 
 type quotaEventHookRecorder struct {
@@ -4100,6 +4075,7 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 			if _, _, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
 				ID: "in-stale-dispatch", SessionID: sess.ID,
 				MessageID: store.QuotaWaitMessageID("t-stale-dispatch"),
+				TurnID:    "turn-stale-ambiguous",
 				Text:      "operator prompt lost in dispatch crash",
 				Mode:      store.SessionInputQueueModeQueue, HumanIngress: true,
 				QuotaWait: &store.SessionInputQuotaWait{
@@ -4115,9 +4091,16 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 			if err != nil || !found {
 				t.Fatalf("ClaimNextSessionInput() = (%t, %v), want (true, nil)", found, err)
 			}
+			// Durable RestartBoundary written before driver.Prompt makes the claim ambiguous.
+			if err := h.manager.recordRestartBoundary(sess, promptRequest{
+				turnID:   "turn-stale-ambiguous",
+				delivery: PromptDeliveryNormal,
+			}); err != nil {
+				t.Fatalf("recordRestartBoundary() error = %v", err)
+			}
 
 			// Shut down the manager and recover on a fresh Manager where sess is NOT in active memory
-			// so emitQuotaReplayNotSentMarker exercises the real nil-session boot storage path.
+			// so RecoverStaleInputDispatches exercises the real nil-session boot storage path.
 			if err := h.manager.StopWithCause(
 				WithDaemonStopActor(ctx), sess.ID, CauseShutdown, daemonRestartStopDetail,
 			); err != nil {
@@ -4145,31 +4128,466 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 			if rows, err := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID); err != nil || len(rows) != 0 {
 				t.Fatalf("pending waits after RecoverStaleInputDispatches = (%+v, %v), want 0", rows, err)
 			}
+			// Assert RecoverStaleInputDispatches itself emitted the first Not sent marker.
+			if got := countQuotaNotSentMarkers(
+				t,
+				restarted,
+				sess.ID,
+				"in-stale-dispatch",
+				"t-stale-dispatch",
+			); got != 1 {
+				t.Fatalf("Not sent marker count after RecoverStaleInputDispatches = %d, want 1", got)
+			}
 			// Re-emitting for the same entry must be idempotent (deterministic event ID).
 			restarted.emitQuotaReplayNotSentMarker(ctx, nil, sess.ID, &claimed)
+			if got := countQuotaNotSentMarkers(
+				t,
+				restarted,
+				sess.ID,
+				"in-stale-dispatch",
+				"t-stale-dispatch",
+			); got != 1 {
+				t.Fatalf("Not sent marker count after re-emit = %d, want 1", got)
+			}
+		},
+	)
 
-			evs, err := restarted.Events(ctx, sess.ID, store.EventQuery{Limit: 50})
+	t.Run(
+		"Should restore provably unsent dispatching quota waits to queued and fail non-quota dispatches",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(now)
+			reopens := now.Add(time.Hour)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+			})
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, db := newQuotaTestHarness(t, clock, pools, router)
+			cleanupTestManager(t, h.manager)
+
+			sReplay, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "unsent-dispatch-replay", Workspace: h.workspaceID,
+			}))
 			if err != nil {
-				t.Fatalf("Events() error = %v", err)
+				t.Fatalf("Create(replay) error = %v", err)
 			}
-			markerCount := 0
-			for _, ev := range evs {
-				if ev.Type != eventspkg.TranscriptMarkerCreated {
-					continue
-				}
-				var agentEv acp.AgentEvent
-				if json.Unmarshal([]byte(ev.Content), &agentEv) != nil {
-					continue
-				}
-				if marker, ok := transcript.ParseMarker(agentEv.Raw); ok &&
-					marker.Kind == transcript.MarkerPromptNotSent &&
-					marker.Evidence["user_turn_id"] == "t-stale-dispatch" &&
-					ev.ID == "quota-not-sent:in-stale-dispatch" {
-					markerCount++
+			sContinue, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "unsent-dispatch-continue", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create(continue) error = %v", err)
+			}
+			sPlain, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "stale-dispatch-plain", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create(plain) error = %v", err)
+			}
+
+			replayNotBefore := now.Add(2 * time.Minute)
+			replayWait := &store.SessionInputQuotaWait{
+				Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: "t-replay-src",
+				UserTurnID: "t-replay-src", Provider: "claude", RouteID: "r1",
+				WaitStartedAt: now, RefusedAt: now, Attempt: 2, NotBefore: &replayNotBefore,
+			}
+			replayInsert, err := h.manager.buildReplayQuotaWaitInsert(
+				sReplay.ID, 0, nil, "operator prompt before crash", TurnSourceUser, replayWait, now,
+			)
+			if err != nil || replayInsert.TurnID == "" || replayInsert.TurnID == replayWait.SourceTurnID {
+				t.Fatalf("buildReplayQuotaWaitInsert() = (%q, %v), want distinct TurnID", replayInsert.TurnID, err)
+			}
+			replayInsert.ID = "in-unsent-replay"
+
+			retryInsert, err := h.manager.buildQuotaWaitRetryInsert(sReplay.ID, &queuedInput{
+				text:         "operator prompt before crash",
+				humanIngress: true,
+				originClass:  store.SessionInputOriginClassHuman,
+			}, replayWait, now)
+			if err != nil || retryInsert.TurnID == "" || retryInsert.TurnID == replayWait.SourceTurnID {
+				t.Fatalf("buildQuotaWaitRetryInsert() = (%q, %v), want distinct TurnID", retryInsert.TurnID, err)
+			}
+
+			continueWait := &store.SessionInputQuotaWait{
+				Mode: store.SessionInputQuotaWaitModeContinue, SourceTurnID: "t-cont-src",
+				Provider: "claude", RouteID: "r1", WaitStartedAt: now, RefusedAt: now, Attempt: 3,
+			}
+			continueInsert, err := h.manager.buildContinueQuotaWaitInsert(
+				sContinue.ID, 0, nil, continueWait, now,
+			)
+			if err != nil || continueInsert.TurnID == "" || continueInsert.TurnID == continueWait.SourceTurnID {
+				t.Fatalf("buildContinueQuotaWaitInsert() = (%q, %v), want distinct TurnID",
+					continueInsert.TurnID, err)
+			}
+			continueInsert.ID = "in-unsent-continue"
+
+			if _, _, err := db.EnqueueQuotaWaitInput(ctx, replayInsert); err != nil {
+				t.Fatalf("EnqueueQuotaWaitInput(replay) error = %v", err)
+			}
+			if _, found, err := db.ClaimNextSessionInput(ctx, sReplay.ID, now); err != nil || !found {
+				t.Fatalf("ClaimNextSessionInput(replay) = (%t, %v), want (true, nil)", found, err)
+			}
+			// A later queued message must stay behind the restored replay wait row.
+			if _, _, err := db.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
+				ID: "in-later-queued", SessionID: sReplay.ID,
+				MessageID: "msg-later-queued", Text: "follow-up message",
+				Mode: store.SessionInputQueueModeQueue, HumanIngress: true, Now: now.Add(time.Minute),
+			}); err != nil {
+				t.Fatalf("EnqueueSessionInput(later) error = %v", err)
+			}
+			// Prior turn RestartBoundary does not mark the new target TurnID ambiguous.
+			if err := h.manager.recordRestartBoundary(sReplay, promptRequest{
+				turnID: "t-replay-src", delivery: PromptDeliveryNormal,
+			}); err != nil {
+				t.Fatalf("recordRestartBoundary(replay src) error = %v", err)
+			}
+
+			if _, _, err := db.EnqueueQuotaWaitInput(ctx, continueInsert); err != nil {
+				t.Fatalf("EnqueueQuotaWaitInput(continue) error = %v", err)
+			}
+			if _, found, err := db.ClaimNextSessionInput(ctx, sContinue.ID, now); err != nil || !found {
+				t.Fatalf("ClaimNextSessionInput(continue) = (%t, %v), want (true, nil)", found, err)
+			}
+			if err := h.manager.recordRestartBoundary(sContinue, promptRequest{
+				turnID: "t-cont-src", delivery: PromptDeliveryNormal,
+			}); err != nil {
+				t.Fatalf("recordRestartBoundary(continue src) error = %v", err)
+			}
+
+			if _, _, err := db.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
+				ID: "in-plain-dispatching", SessionID: sPlain.ID,
+				MessageID: "msg-plain-dispatching", Text: "ordinary message",
+				Mode: store.SessionInputQueueModeQueue, HumanIngress: true, Now: now,
+			}); err != nil {
+				t.Fatalf("EnqueueSessionInput(plain) error = %v", err)
+			}
+			if _, found, err := db.ClaimNextSessionInput(ctx, sPlain.ID, now); err != nil || !found {
+				t.Fatalf("ClaimNextSessionInput(plain) = (%t, %v), want (true, nil)", found, err)
+			}
+
+			for _, sess := range []*Session{sReplay, sContinue, sPlain} {
+				if err := h.manager.StopWithCause(
+					WithDaemonStopActor(ctx), sess.ID, CauseShutdown, daemonRestartStopDetail,
+				); err != nil {
+					t.Fatalf("StopWithCause(%s) error = %v", sess.ID, err)
 				}
 			}
-			if markerCount != 1 {
-				t.Fatalf("Not sent transcript marker count = %d, want 1", markerCount)
+			if err := h.manager.Shutdown(ctx); err != nil {
+				t.Fatalf("Shutdown() error = %v", err)
+			}
+
+			restarted := newManagerWithHarness(t, h,
+				WithSessionCatalog(db),
+				WithSessionInputQueueStore(db),
+				WithNow(clock.Now),
+				WithProviderPools(pools),
+				WithProviderProxy(router),
+			)
+			cleanupTestManager(t, restarted)
+
+			failed, err := restarted.RecoverStaleInputDispatches(ctx)
+			if err != nil || failed != 1 {
+				t.Fatalf("RecoverStaleInputDispatches() = (%d, %v), want (1, nil)", failed, err)
+			}
+
+			if plainRows, err := db.ListPendingSessionInputs(ctx, sPlain.ID); err != nil || len(plainRows) != 0 {
+				t.Fatalf("plain pending inputs after recovery = (%+v, %v), want 0", plainRows, err)
+			}
+
+			replayRows, err := db.ListPendingSessionInputs(ctx, sReplay.ID)
+			if err != nil || len(replayRows) != 2 {
+				t.Fatalf("replay pending inputs after recovery = (%+v, %v), want 2", replayRows, err)
+			}
+			restoredReplay := replayRows[0]
+			if restoredReplay.ID != "in-unsent-replay" ||
+				restoredReplay.Status != store.SessionInputQueueStatusQueued ||
+				restoredReplay.TurnID != replayInsert.TurnID ||
+				restoredReplay.QuotaWait == nil ||
+				restoredReplay.QuotaWait.Mode != store.SessionInputQuotaWaitModeReplay ||
+				restoredReplay.QuotaWait.Attempt != 2 ||
+				restoredReplay.QuotaWait.NotBefore == nil ||
+				!restoredReplay.QuotaWait.NotBefore.Equal(replayNotBefore) {
+				t.Fatalf("restored replay row = %+v, want queued attempt 2 with preserved wait and TurnID",
+					restoredReplay)
+			}
+			if replayRows[1].ID != "in-later-queued" {
+				t.Fatalf("second queued row = %q, want in-later-queued after restored replay", replayRows[1].ID)
+			}
+			if got := countQuotaNotSentMarkers(t, restarted, sReplay.ID, "", ""); got != 0 {
+				t.Fatalf("restored replay Not sent marker count = %d, want 0", got)
+			}
+
+			continueRows, err := db.ListPendingQuotaWaitInputsForSession(ctx, sContinue.ID)
+			if err != nil || len(continueRows) != 1 {
+				t.Fatalf("continue pending waits after recovery = (%+v, %v), want 1", continueRows, err)
+			}
+			restoredContinue := continueRows[0]
+			if restoredContinue.ID != "in-unsent-continue" ||
+				restoredContinue.Status != store.SessionInputQueueStatusQueued ||
+				restoredContinue.TurnID != continueInsert.TurnID ||
+				restoredContinue.QuotaWait == nil ||
+				restoredContinue.QuotaWait.Mode != store.SessionInputQuotaWaitModeContinue ||
+				restoredContinue.QuotaWait.Attempt != 3 {
+				t.Fatalf("restored continue row = %+v, want queued attempt 3 with preserved TurnID",
+					restoredContinue)
+			}
+			if got := countQuotaNotSentMarkers(t, restarted, sContinue.ID, "", ""); got != 0 {
+				t.Fatalf("restored continue Not sent marker count = %d, want 0", got)
+			}
+
+			restarted.recoverQuotaWaitSessionsForBoot(ctx)
+			restarted.quotaGate.mu.Lock()
+			_, replayRegistered := restarted.quotaGate.sessions[sReplay.ID]
+			_, continueRegistered := restarted.quotaGate.sessions[sContinue.ID]
+			restarted.quotaGate.mu.Unlock()
+			if !replayRegistered || !continueRegistered {
+				t.Fatalf("quotaGate boot registration = (replay=%t, continue=%t), want (true, true)",
+					replayRegistered, continueRegistered)
+			}
+		},
+	)
+
+	t.Run(
+		"Should fail ambiguous and unreadable-evidence dispatching quota waits without blind replay",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(now)
+			pools := newMutableTestProviderPools()
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, db := newQuotaTestHarness(t, clock, pools, router)
+			cleanupTestManager(t, h.manager)
+
+			sContBoundary, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "ambiguous-cont-boundary", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create(cont-boundary) error = %v", err)
+			}
+			sReplayEvent, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "ambiguous-replay-event", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create(replay-event) error = %v", err)
+			}
+			sReplayLegacy, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "ambiguous-replay-legacy", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create(replay-legacy) error = %v", err)
+			}
+			sMetaErr, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "unreadable-meta-replay", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create(meta-err) error = %v", err)
+			}
+
+			// 1. Continue row with durable RestartBoundary -> ambiguous, failed without Not sent marker.
+			if _, _, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID: "in-cont-boundary", SessionID: sContBoundary.ID,
+				MessageID: store.QuotaWaitMessageID("t-cont-boundary-src"),
+				TurnID:    "turn-cont-boundary",
+				Text:      quotaContinuePromptHeader,
+				Mode:      store.SessionInputQueueModeQueue,
+				OwnerKind: store.SessionInputOwnerSynthetic,
+				QuotaWait: &store.SessionInputQuotaWait{
+					Mode: store.SessionInputQuotaWaitModeContinue, SourceTurnID: "t-cont-boundary-src",
+					Provider: "claude", RouteID: "r1", WaitStartedAt: now, RefusedAt: now, Attempt: 1,
+				},
+				Now: now,
+			}); err != nil {
+				t.Fatalf("EnqueueQuotaWaitInput(cont-boundary) error = %v", err)
+			}
+			if _, found, err := db.ClaimNextSessionInput(ctx, sContBoundary.ID, now); err != nil || !found {
+				t.Fatalf("ClaimNextSessionInput(cont-boundary) = (%t, %v), want (true, nil)", found, err)
+			}
+			if err := h.manager.recordRestartBoundary(sContBoundary, promptRequest{
+				turnID: "turn-cont-boundary", delivery: PromptDeliveryNormal,
+			}); err != nil {
+				t.Fatalf("recordRestartBoundary(cont-boundary) error = %v", err)
+			}
+
+			// 2. Replay row with a persisted SessionEvent for entry.TurnID -> ambiguous, failed + Not sent.
+			if _, _, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID: "in-replay-event", SessionID: sReplayEvent.ID,
+				MessageID: store.QuotaWaitMessageID("t-replay-event-src"),
+				TurnID:    "turn-replay-event",
+				Text:      "operator prompt with recorded turn event",
+				Mode:      store.SessionInputQueueModeQueue, HumanIngress: true,
+				QuotaWait: &store.SessionInputQuotaWait{
+					Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: "t-replay-event-src",
+					UserTurnID: "t-replay-event-src", Provider: "claude", RouteID: "r1",
+					WaitStartedAt: now, RefusedAt: now, Attempt: 1,
+				},
+				Now: now,
+			}); err != nil {
+				t.Fatalf("EnqueueQuotaWaitInput(replay-event) error = %v", err)
+			}
+			if _, found, err := db.ClaimNextSessionInput(ctx, sReplayEvent.ID, now); err != nil || !found {
+				t.Fatalf("ClaimNextSessionInput(replay-event) = (%t, %v), want (true, nil)", found, err)
+			}
+			if err := h.manager.recordRestartBoundary(sReplayEvent, promptRequest{
+				turnID: "t-replay-event-src", delivery: PromptDeliveryNormal,
+			}); err != nil {
+				t.Fatalf("recordRestartBoundary(replay-event src) error = %v", err)
+			}
+			if _, _, err := h.manager.appendDurableSessionEvent(ctx, sReplayEvent.ID, store.SessionEvent{
+				ID: "ev-replay-event", SessionID: sReplayEvent.ID, TurnID: "turn-replay-event",
+				Type: acp.EventTypeSyntheticReentry, AgentName: "coder", Content: "{}", Timestamp: now,
+			}); err != nil {
+				t.Fatalf("appendDurableSessionEvent(replay-event) error = %v", err)
+			}
+
+			// 3. Legacy/unlinked replay row with empty TurnID -> ambiguous, failed + Not sent.
+			if _, _, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID: "in-replay-legacy", SessionID: sReplayLegacy.ID,
+				MessageID: store.QuotaWaitMessageID("t-replay-legacy-src"),
+				Text:      "legacy unlinked operator prompt",
+				Mode:      store.SessionInputQueueModeQueue, HumanIngress: true,
+				QuotaWait: &store.SessionInputQuotaWait{
+					Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: "t-replay-legacy-src",
+					UserTurnID: "t-replay-legacy-src", Provider: "claude", RouteID: "r1",
+					WaitStartedAt: now, RefusedAt: now, Attempt: 1,
+				},
+				Now: now,
+			}); err != nil {
+				t.Fatalf("EnqueueQuotaWaitInput(replay-legacy) error = %v", err)
+			}
+			if _, found, err := db.ClaimNextSessionInput(ctx, sReplayLegacy.ID, now); err != nil || !found {
+				t.Fatalf("ClaimNextSessionInput(replay-legacy) = (%t, %v), want (true, nil)", found, err)
+			}
+
+			// 4. Replay row with distinct TurnID and no durable turn fact, but unreadable session metadata.
+			if _, _, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID: "in-meta-err", SessionID: sMetaErr.ID,
+				MessageID: store.QuotaWaitMessageID("t-meta-err-src"),
+				TurnID:    "turn-meta-err",
+				Text:      "operator prompt with unreadable meta",
+				Mode:      store.SessionInputQueueModeQueue, HumanIngress: true,
+				QuotaWait: &store.SessionInputQuotaWait{
+					Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: "t-meta-err-src",
+					UserTurnID: "t-meta-err-src", Provider: "claude", RouteID: "r1",
+					WaitStartedAt: now, RefusedAt: now, Attempt: 1,
+				},
+				Now: now,
+			}); err != nil {
+				t.Fatalf("EnqueueQuotaWaitInput(meta-err) error = %v", err)
+			}
+			if _, found, err := db.ClaimNextSessionInput(ctx, sMetaErr.ID, now); err != nil || !found {
+				t.Fatalf("ClaimNextSessionInput(meta-err) = (%t, %v), want (true, nil)", found, err)
+			}
+
+			for _, sess := range []*Session{sContBoundary, sReplayEvent, sReplayLegacy, sMetaErr} {
+				if err := h.manager.StopWithCause(
+					WithDaemonStopActor(ctx), sess.ID, CauseShutdown, daemonRestartStopDetail,
+				); err != nil {
+					t.Fatalf("StopWithCause(%s) error = %v", sess.ID, err)
+				}
+			}
+			if err := h.manager.Shutdown(ctx); err != nil {
+				t.Fatalf("Shutdown() error = %v", err)
+			}
+
+			restarted := newManagerWithHarness(t, h,
+				WithSessionCatalog(db),
+				WithSessionInputQueueStore(db),
+				WithNow(clock.Now),
+				WithProviderPools(pools),
+				WithProviderProxy(router),
+			)
+			cleanupTestManager(t, restarted)
+			restarted.readSessionMeta = func(path string) (store.SessionMeta, error) {
+				if strings.Contains(path, sMetaErr.ID) {
+					return store.SessionMeta{}, errors.New("meta read failed")
+				}
+				return store.ReadSessionMeta(path)
+			}
+
+			failed, err := restarted.RecoverStaleInputDispatches(ctx)
+			if err != nil || failed != 4 {
+				t.Fatalf("RecoverStaleInputDispatches() = (%d, %v), want (4, nil)", failed, err)
+			}
+			for _, id := range []string{sContBoundary.ID, sReplayEvent.ID, sReplayLegacy.ID, sMetaErr.ID} {
+				if rows, qErr := db.ListPendingQuotaWaitInputsForSession(ctx, id); qErr != nil || len(rows) != 0 {
+					t.Fatalf("pending waits for %s after ambiguous recovery = (%+v, %v), want 0", id, rows, qErr)
+				}
+			}
+			if got := countQuotaNotSentMarkers(t, restarted, sContBoundary.ID, "", ""); got != 0 {
+				t.Fatalf("ambiguous continue Not sent marker count = %d, want 0", got)
+			}
+			if got := countQuotaNotSentMarkers(
+				t, restarted, sReplayEvent.ID, "in-replay-event", "t-replay-event-src",
+			); got != 1 {
+				t.Fatalf("event-backed replay Not sent marker count = %d, want 1", got)
+			}
+			if got := countQuotaNotSentMarkers(
+				t, restarted, sReplayLegacy.ID, "in-replay-legacy", "t-replay-legacy-src",
+			); got != 1 {
+				t.Fatalf("legacy unlinked replay Not sent marker count = %d, want 1", got)
+			}
+
+			// 5. Queue store read error during AllPendingQuotaWaits fails closed without blind replay.
+			hQueue, dbQueue := newQuotaTestHarness(t, clock, pools, router)
+			cleanupTestManager(t, hQueue.manager)
+			sQueueErr, err := hQueue.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "queue-read-err-replay", Workspace: hQueue.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create(queue-err) error = %v", err)
+			}
+			if _, _, err := dbQueue.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID: "in-queue-err", SessionID: sQueueErr.ID,
+				MessageID: store.QuotaWaitMessageID("t-queue-err-src"),
+				TurnID:    "turn-queue-err",
+				Text:      "operator prompt when wait list fails",
+				Mode:      store.SessionInputQueueModeQueue, HumanIngress: true,
+				QuotaWait: &store.SessionInputQuotaWait{
+					Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: "t-queue-err-src",
+					UserTurnID: "t-queue-err-src", Provider: "claude", RouteID: "r1",
+					WaitStartedAt: now, RefusedAt: now, Attempt: 1,
+				},
+				Now: now,
+			}); err != nil {
+				t.Fatalf("EnqueueQuotaWaitInput(queue-err) error = %v", err)
+			}
+			if _, found, err := dbQueue.ClaimNextSessionInput(ctx, sQueueErr.ID, now); err != nil || !found {
+				t.Fatalf("ClaimNextSessionInput(queue-err) = (%t, %v), want (true, nil)", found, err)
+			}
+			if err := hQueue.manager.StopWithCause(
+				WithDaemonStopActor(ctx), sQueueErr.ID, CauseShutdown, daemonRestartStopDetail,
+			); err != nil {
+				t.Fatalf("StopWithCause(queue-err) error = %v", err)
+			}
+			if err := hQueue.manager.Shutdown(ctx); err != nil {
+				t.Fatalf("Shutdown(queue-err) error = %v", err)
+			}
+
+			restartedQueueErr := newManagerWithHarness(t, hQueue,
+				WithSessionCatalog(dbQueue),
+				WithSessionInputQueueStore(&failingQuotaWaitInputStore{
+					GlobalDB:           dbQueue,
+					allPendingWaitsErr: errors.New("queue read error"),
+				}),
+				WithNow(clock.Now),
+				WithProviderPools(pools),
+				WithProviderProxy(router),
+			)
+			cleanupTestManager(t, restartedQueueErr)
+			failedQueueErr, err := restartedQueueErr.RecoverStaleInputDispatches(ctx)
+			if err != nil || failedQueueErr != 1 {
+				t.Fatalf("RecoverStaleInputDispatches(queue read err) = (%d, %v), want (1, nil)",
+					failedQueueErr, err)
+			}
+			if rows, err := dbQueue.ListPendingQuotaWaitInputsForSession(
+				ctx,
+				sQueueErr.ID,
+			); err != nil ||
+				len(rows) != 0 {
+				t.Fatalf("pending waits after queue read error = (%+v, %v), want 0", rows, err)
 			}
 		},
 	)
@@ -4264,4 +4682,35 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 			}
 		},
 	)
+}
+
+func countQuotaNotSentMarkers(
+	t *testing.T,
+	mgr *Manager,
+	sessionID string,
+	entryID string,
+	userTurnID string,
+) int {
+	t.Helper()
+	evs, err := mgr.Events(testutil.Context(t), sessionID, store.EventQuery{Limit: 50})
+	if err != nil {
+		t.Fatalf("Events(%s) error = %v", sessionID, err)
+	}
+	count := 0
+	for _, ev := range evs {
+		if ev.Type != eventspkg.TranscriptMarkerCreated {
+			continue
+		}
+		var agentEv acp.AgentEvent
+		if json.Unmarshal([]byte(ev.Content), &agentEv) != nil {
+			continue
+		}
+		if marker, ok := transcript.ParseMarker(agentEv.Raw); ok &&
+			marker.Kind == transcript.MarkerPromptNotSent &&
+			(userTurnID == "" || marker.Evidence["user_turn_id"] == userTurnID) &&
+			(entryID == "" || ev.ID == "quota-not-sent:"+entryID) {
+			count++
+		}
+	}
+	return count
 }
