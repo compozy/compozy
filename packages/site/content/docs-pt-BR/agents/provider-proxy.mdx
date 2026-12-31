@@ -114,6 +114,8 @@ Um agente pode ler os próprios arquivos, argumentos e variáveis de ambiente. U
 
 A chave do cliente real não entra nos arquivos, nos argumentos nem no ambiente do processo de um agente. Cada token pertence a um processo de agente e a um provider. Ele deixa de funcionar quando o processo termina e não dá acesso à API de gerenciamento.
 
+A ponte remove a chave do cliente de cada resposta antes de entregá-la ao agente. Para essa verificação, ela pede ao proxy respostas sem compressão. Ela decodifica gzip e recusa qualquer outra compressão com HTTP `502`.
+
 ## Quais providers usam o proxy
 
 Só os providers integrados `claude`, `codex` e `agy` podem usar o proxy.
@@ -217,7 +219,7 @@ Limites da espera:
 - Depois que o daemon inicia, o CompozyOS tenta reabrir a sessão cinco vezes. Se todas as tentativas falharem, o aviso mostra **A retomada automática parou**. A espera fica salva, e o log do daemon registra a causa. O CompozyOS tenta de novo quando o estado das contas do provider muda ou quando você envia uma mensagem.
 - Uma sessão que você para, arquiva ou exclui não continua, mesmo que ela já estivesse parada. Se você parar uma sessão pai, a espera de cada sessão filha que para junto com ela também termina.
 - Se o processo do agente falhar enquanto o daemon está em execução, a espera termina. Uma mensagem que não foi executada mostra **Não enviada**.
-- Se o daemon falhar enquanto inicia uma mensagem em espera, essa mensagem mostra **Não enviada**. O turno pode ter sido executado, por isso confira o resultado antes de enviar a mensagem de novo.
+- Se o daemon falhar enquanto inicia uma mensagem em espera, a mensagem volta a esperar quando o CompozyOS consegue provar que o turno não começou. Se ele não conseguir provar isso, a mensagem mostra **Não enviada**. O turno pode ter sido executado, por isso confira o resultado antes de enviar a mensagem de novo.
 - Se `session.restart.auto_continue` for `false`, a sessão não continua sozinha depois que o daemon inicia de novo. Se o agente já fez algum trabalho, a espera termina. Uma mensagem que não foi executada fica salva e é executada antes da sua próxima mensagem.
 - O limite de tempo de uma sessão filha fica pausado durante a espera.
 - Loops, Goals e automações não usam essa espera. Eles mantêm as próprias regras de novas tentativas.

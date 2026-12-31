@@ -196,7 +196,8 @@ the operator stores the keys in the Vault and uses `--keys-from-vault`.
 
 Claude Code, Codex and Antigravity get a loopback address and a temporary token of a local bridge. The real
 client key is not in the files, arguments or environment of an agent process. Do not search for it, and do
-not copy the token: it stops with the process.
+not copy the token: it stops with the process. The bridge asks the proxy for uncompressed answers. It decodes
+gzip, and it refuses each other compression with HTTP `502`.
 
 | Field          | Values                                                                                                           |
 | -------------- | ---------------------------------------------------------------------------------------------------------------- |
