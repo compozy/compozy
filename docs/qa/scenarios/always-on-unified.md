@@ -96,8 +96,12 @@ Strip walk lives in `MS-web-stays-on-placement` ("Always-on placement: Avatar st
 ## QA impact 2026-12-22 (#2471 always-on placement, S4)
 
 The toolbar's **Always-on agents** shelf lists every always-on agent's main session in scope,
-flat with location lines, whatever the placement; the walk lives in `ET-web-session-list-pinned`
-("Always-on shelf"). Step 1's inline rows are unchanged on the Active shelf.
+whatever the placement. Since always-on-pinned-grouping it renders like Archived: it follows the
+list's Group by (project, profile, label, computers), rows follow the window's Sort with no shelf
+reorder, and each row carries its location line only while the shelf is ungrouped. The Pinned shelf
+groups the same way; the top Pinned tab of the Active list is unchanged. The walk lives in
+`ET-web-session-list-pinned` ("Location line and Pinned shelf", "Always-on shelf"). Step 1's inline
+rows are unchanged on the Active shelf.
 
 ## QA impact 2026-12-24 (web sweep)
 

@@ -49,6 +49,7 @@ import { SessionLabelSourceNotices } from "../session-labels/session-label-sourc
 import { SessionListTogetherLabelSectionsBody } from "./session-list-together-label-sections";
 import { collectTogetherFooterExclusions } from "../../lib/session-list-together-footer";
 import { SessionListAlwaysOnTop } from "./session-list-always-on-placement";
+import { SessionListShelfLocation, shelfLocationOfBody } from "./session-list-shelf-location";
 
 type SessionListFolderLayoutModel = ReturnType<typeof useSessionListFolderLayout>;
 
@@ -227,14 +228,16 @@ export function SessionListSingleBody(props: SessionListSingleBodyProps) {
       </>
     ),
   };
+  // Folder sections show each row's folder, so its location line drops that segment (BR-3).
+  const sectioned = Boolean(props.folders.sections && props.folders.layout && !props.readOnly);
   const body = props.view.labelView?.groupBy ? (
     <SessionListLabelSectionsBody {...props} />
   ) : props.view.groupBy !== "none" ? (
     <SessionListGroupedBody {...props} />
-  ) : props.folders.sections && props.folders.layout && !props.readOnly ? (
-    <SessionListSectionsBody {...withTop} />
   ) : (
-    <SessionListFlatBody {...withTop} />
+    <SessionListShelfLocation {...shelfLocationOfBody(props)} folderShown={sectioned}>
+      {sectioned ? <SessionListSectionsBody {...withTop} /> : <SessionListFlatBody {...withTop} />}
+    </SessionListShelfLocation>
   );
   if (!labelHealth.active) return body;
   return (

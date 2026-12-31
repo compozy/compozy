@@ -7497,6 +7497,102 @@ describe("SessionList breadth and Group by", () => {
       expect(screen.queryByTestId("session-sidebar-folder-sf-empty")).not.toBeInTheDocument();
     });
   });
+
+  // US-004 (BR-3): the Pinned and Always-on shelves give each row its location line only while no
+  // group header already says where it lives; a segment its container shows is not repeated.
+  describe("Location line on the Pinned and Always-on shelves", () => {
+    const RELEASES = { ...FOLDER, id: "sf-releases", name: "Releases", profile_id: "default" };
+    const shelfFilters = {
+      pinned: { limit: 100, pinned: "only" as const },
+      always_on: { limit: 100, kind: ["always_on" as const], exclude_instance_main: false },
+    };
+    const segments = (id: string) =>
+      [
+        ...screen
+          .getByTestId(`session-row-location-${id}`)
+          .querySelectorAll<HTMLElement>("[data-segment]"),
+      ].map(segment => [segment.dataset.segment, segment.textContent]);
+    const pin = (id: string, workspaceId: string, patch: Partial<SessionPayload> = {}) =>
+      row(id, workspaceId, { pinned_at: "2026-11-18T09:00:00Z", ...patch });
+    const layout = {
+      folders: [{ ...RELEASES, workspace_id: "ws-alpha" }],
+      createFolder: vi.fn(),
+      renameFolder: vi.fn(async () => undefined),
+      deleteFolder: vi.fn(async () => undefined),
+      moveFolder: vi.fn(),
+      reorderFolders: vi.fn(),
+      moveSession: vi.fn(),
+      moveSessions: vi.fn(async () => undefined),
+      reorderSessions: vi.fn(),
+    };
+
+    it("IT-009: Should show each Pinned shelf row's project in its location line under Group by None", async () => {
+      listedFolders.set("ws-alpha", [RELEASES]);
+      const rows = [pin("a1", "ws-alpha", { folder_id: "sf-releases" }), pin("b1", "ws-beta")];
+      const flat = (shelf: "pinned" | "active") =>
+        grouped({
+          shelf,
+          allProjects: true,
+          groupFilters: shelf === "pinned" ? shelfFilters.pinned : { limit: 100 },
+          groupBy: "none",
+          storedGroupBy: "none",
+          groups: [],
+        });
+      const { update } = renderList({ sessions: rows, view: flat("pinned") });
+
+      await waitFor(() =>
+        expect(segments("a1")).toEqual([
+          ["project", "Alpha"],
+          ["session-folder", "›Releases"],
+        ])
+      );
+      expect(segments("b1")).toEqual([["project", "Beta"]]);
+
+      // The active list keeps its project badge alone: the line belongs to the two shelves.
+      const unpinned = rows.map(session => ({ ...session, pinned_at: null }));
+      update(unpinned, flat("active"));
+      await waitFor(() => expect(segments("a1")).toEqual([["project", "Alpha"]]));
+    });
+
+    it.each(["pinned", "always_on"] as const)(
+      "IT-010: Should show no location line on the grouped %s shelf",
+      async shelf => {
+        listedFolders.set("ws-alpha", [RELEASES]);
+        renderList({
+          sessions: [],
+          view: grouped({ shelf, allProjects: true, groupFilters: shelfFilters[shelf] }),
+        });
+
+        expect(await screen.findByTestId("session-sidebar-session-a1")).toBeVisible();
+        expect(await screen.findByTestId("session-sidebar-session-b1")).toBeVisible();
+        expect(screen.queryByTestId("session-row-location-a1")).not.toBeInTheDocument();
+        expect(screen.queryByTestId("session-row-location-b1")).not.toBeInTheDocument();
+      }
+    );
+
+    it("IT-010: Should drop the folder segment a pin's folder section already shows", async () => {
+      listedFolders.set("ws-alpha", [RELEASES]);
+      const inFolder = pin("pin-in-folder", "ws-alpha", { folder_id: "sf-releases" });
+      const single = (withFolders: boolean) =>
+        sessionListViewFixture({
+          ...view,
+          shelf: "pinned",
+          groupFilters: shelfFilters.pinned,
+          ...(withFolders ? { layout } : {}),
+        });
+      // Without folder sections, one project's list shows the session folder alone.
+      const { update } = renderList({ sessions: [inFolder], view: single(false) });
+      await waitFor(() =>
+        expect(segments("pin-in-folder")).toEqual([["session-folder", "Releases"]])
+      );
+
+      // Inside its folder section nothing remains, so the row has no line.
+      update([inFolder], single(true));
+      const releases = await screen.findByTestId("session-sidebar-folder-sf-releases");
+      expect(within(releases).getByTestId("session-sidebar-session-pin-in-folder")).toBeVisible();
+      expect(screen.queryByTestId("session-row-location-pin-in-folder")).not.toBeInTheDocument();
+    });
+  });
 });
 
 // Invariant: a rail that has not answered yet says so with row-shaped placeholders under one busy
