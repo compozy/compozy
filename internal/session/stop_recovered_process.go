@@ -19,6 +19,21 @@ func (m *Manager) recoveredTerminationTarget(meta *store.SessionMeta) (*AgentPro
 		return nil, terminationTarget{}
 	}
 	proc := NewAgentProcess(AgentProcessOptions{Done: make(chan struct{})})
+	if unrecordedLaunch(meta) && scansRecoveredACPGroup() {
+		verify := func(ctx context.Context, _ *AgentProcess) (bool, error) {
+			return verifyUnrecordedLaunchExit(ctx, meta.ID, procutil.ScanProcesses)
+		}
+		observe := func(ctx context.Context, proc *AgentProcess) error {
+			_, err := verify(ctx, proc)
+			return err
+		}
+		return proc, terminationTarget{
+			cooperative:       func(context.Context, *AgentProcess) error { return nil },
+			forced:            observe,
+			kill:              observe,
+			verifyExitContext: verify,
+		}
+	}
 	if meta.Liveness != nil {
 		proc.PID = meta.Liveness.SubprocessPID
 		if meta.Liveness.SubprocessStartedAt != nil {

@@ -182,6 +182,10 @@ including interrupted startup metadata. An unbound runtime with both identity fi
 has already released its process; recovery completes its pending stop and permits archive.
 Retry stop after upgrade for this previously stuck state. Repeated verification causes appear
 once in the reported error. Recovery preserves history while exit remains unproven.
+A daemon crash during a runtime bind can leave `runtime.status: "binding"` with no process identity.
+On Linux and macOS, recovery then scans the host for the session's `COMPOZY_SESSION_ID` marker. Two
+complete scans without a match settle the session as stopped. A match keeps `stopping`, and the daemon
+log names the PIDs. Recovery never signals them: inspect each process, end it, then retry stop.
 After verified recovery, the saved ACP session ID remains available for normal resume/load;
 known incomplete starts still clear their stale ACP ID through startup repair. A verified
 interrupted start also completes its terminal event and cleanup through the durable settlement
