@@ -51,7 +51,7 @@ type subagentRuntime interface {
 	TerminationBudget() time.Duration
 	Result(context.Context, string) (subagentTurnResult, error)
 	// StoppedForQuota reports whether a quota wait ended the turn of the child before its work was complete.
-	StoppedForQuota(ctx context.Context, child, turn string) (bool, error)
+	StoppedForQuota(ctx context.Context, child string, turn *subagentTurnResult) (bool, error)
 	ReleaseCompleted(context.Context, string, string, int64) error
 	QueueWake(context.Context, store.SessionSubagentWake, []store.SessionSubagent) (string, error)
 	CancelWake(context.Context, store.SessionSubagentWake) error
@@ -154,7 +154,8 @@ type subagentService struct {
 	nativeQueued       map[string]map[string][]NativeSubagentEvent
 	steerTurns         map[string]string
 	wakeRetries        map[string]bool
-	childQuotaRetries  map[string]bool
+	// childQuotaRetries holds each pending retry. A true value reports that a person ended the quota wait.
+	childQuotaRetries map[string]bool
 	// wakeFailures counts the consecutive failed deliveries of a parent.
 	wakeFailures map[string]int
 	// awaitingFacts holds canceled isolated rows whose subagent.settled hook waits for the final Git and PR

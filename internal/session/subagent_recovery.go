@@ -123,7 +123,8 @@ func (s *subagentService) recoverChild(ctx context.Context, row *store.SessionSu
 	}
 	if snap.quotaWaitErr != nil {
 		// The result of a child that waits is the refused turn. Read the wait before any result.
-		s.retryAfterChildQuotaRead("recover", *row.ChildSessionID, s.recoverChild)
+		s.retryAfterChildQuotaRead("recover", *row.ChildSessionID, false,
+			func(ctx context.Context, row *store.SessionSubagent, _ bool) error { return s.recoverChild(ctx, row) })
 		return childQuotaReadError(*row.ChildSessionID, snap.quotaWaitErr)
 	}
 	if snap.Delivering || snap.WaitingForQuota {
@@ -141,14 +142,14 @@ func (s *subagentService) recoverChild(ctx context.Context, row *store.SessionSu
 			row = s.observeSettledWorktree(ctx, row)
 			unlock := s.lock(row.ParentSessionID)
 			defer unlock()
-			return s.finalizeAvailable(ctx, row, snap, BadgeIdle, false)
+			return s.finalizeAvailable(ctx, row, snap, BadgeIdle)
 		}
 		if err := s.runtime.ResumeChild(ctx, row); err != nil {
 			s.recoveryResult(ctx, row.ID, "child_resume", err)
 			row = s.observeSettledWorktree(ctx, row)
 			unlock := s.lock(row.ParentSessionID)
 			defer unlock()
-			return s.finalizeAvailable(ctx, row, snap, BadgeIdle, false)
+			return s.finalizeAvailable(ctx, row, snap, BadgeIdle)
 		}
 		return nil
 	}

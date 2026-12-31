@@ -688,7 +688,9 @@ func (r *subagentTestRuntime) Result(_ context.Context, id string) (subagentTurn
 	}, nil
 }
 
-func (r *subagentTestRuntime) StoppedForQuota(_ context.Context, id, _ string) (bool, error) {
+func (r *subagentTestRuntime) StoppedForQuota(
+	_ context.Context, id string, _ *subagentTurnResult,
+) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.quotaStopped[id], nil
