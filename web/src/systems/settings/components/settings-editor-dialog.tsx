@@ -150,10 +150,10 @@ function SettingsEditorDialog({
 /** Why the last save failed, or else what the operator must know before the next one. */
 function EditorFeedback({
   error,
-  warnings = [],
+  warnings,
   testSlug,
 }: Pick<SettingsEditorDialogProps, "error" | "warnings"> & { testSlug: string }) {
-  if (!error && warnings.length === 0) return null;
+  if (!error && !warnings?.length) return null;
   return (
     <div
       className="flex flex-col gap-2 px-5 pb-4"
@@ -169,7 +169,7 @@ function EditorFeedback({
           <AlertCircle className="mt-0.5 size-3 shrink-0" />
           <AlertDescription>
             <ul className="flex flex-col gap-1">
-              {warnings.map(warning => (
+              {warnings?.map(warning => (
                 <li key={warning}>{warning}</li>
               ))}
             </ul>
