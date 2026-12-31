@@ -537,11 +537,18 @@ selectable through their exact launch bindings. Reasoning support alone does not
 effort. Effort IDs are provider-owned strings: known values such as `ultra` receive friendly labels,
 and new advertised values survive discovery, persistence, and selection without a release. The
 active provider validates membership. OpenCode discovery probes the installed major with `opencode
---version`, then reads v1 `models --verbose` or the workspace-scoped v2 `model.list` operation
-through `opencode api --standalone` to retain each model's capabilities and effort variants. This is
-[OpenCode's native API](https://opencode.ai/v2/docs/api/), not a CompozyOS route. Configured
-discovery uses its declared command or endpoint, and
-extension sources call their `models/list` capability. Dynamic sources fail closed by recording source
+--version`, then reads v1 `models --verbose` or starts a disposable `opencode serve --stdio --port 0`
+server on the same resolved installation without requiring a pre-started OpenCode background
+service. It waits for loopback `/api/plugin` readiness (`404` falls through for older v2), then
+reads `/api/model` once with ephemeral Basic Auth. V2 publishes clean native display names, token
+limits, tool support, status, and per-model effort levels (stripping the `"default"` sentinel);
+lower-priority `models.dev` rows only enrich fields the live row leaves unknown. Explicit
+`models.discovery.command` or `models.discovery.endpoint` overrides run unchanged without version
+detection or v2 server discovery, and session prompts continue to run over `acp` on the same
+installation. Failed v2 discovery is atomic and redacted: server startup/URL, plugin readiness,
+model fetch, timeout/cancellation, and invalid payload failures retain prior rows as stale and never
+echo ephemeral credentials, inherited secrets, command assignments, or model settings. Extension
+sources call their `models/list` capability. Dynamic sources fail closed by recording source
 status; an explicit Cursor model is accepted only when a fresh Cursor catalog row advertises its logical
 identity. Stale rows remain visible as fallback metadata but cannot authorize that explicit selection.
 

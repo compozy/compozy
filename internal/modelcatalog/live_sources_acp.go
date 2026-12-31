@@ -52,6 +52,10 @@ func (SessionACPModelProbe) InspectModels(
 		ProviderRoute:     req.ProviderRoute,
 		ModelOwners:       maps.Clone(req.ModelOwners),
 		TelemetryProvider: providerID,
+		// OpenCode announces builtin models first and its full catalog later;
+		// other ACP providers keep the immediate snapshot instead of awaiting a
+		// catalog budget on every refresh.
+		WaitForModelCatalog: compozyconfig.CanonicalProviderName(providerID) == liveSourcesOpencodeKey,
 	})
 	if err != nil {
 		return acp.SessionModelInspection{}, fmt.Errorf(

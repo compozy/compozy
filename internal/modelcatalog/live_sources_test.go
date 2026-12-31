@@ -7,15 +7,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
+	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -24,10 +26,28 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
 	"github.com/compozy/compozy/internal/vault"
 	shellquote "github.com/kballard/go-shellquote"
+)
+
+const (
+	openCodeV2DiscoveryFixture = `{"location":{"directory":"/tmp/opencode"},"data":[
+{"providerID":"openrouter","id":"acme/coding-default","modelID":"acme/coder-api-v7","canonical":"acme/canon","name":"Coding default","enabled":true,"capabilities":{"tools":false},"limit":{"context":262144,"input":200000,"output":32768},"variants":[{"id":"high"},{"id":"low"},{"id":"default"},{"id":"provider-next"},{"id":"low"}],"settings":{"api_key":"sentinel-v2-settings"},"cost":[{"per_million":1.5}],"headers":{},"body":{}},
+{"providerID":"other","id":"acme/coding-default","name":"Other default","enabled":true,"status":"deprecated"},
+{"providerID":"openrouter","id":"minimal-model","enabled":true,"limit":{"context":0},"variants":[]},
+{"providerID":"openrouter","id":"acme/coding-default","name":"Coding default duplicate","enabled":true,"capabilities":{"tools":false},"limit":{"context":262144,"input":200000,"output":32768},"variants":[{"id":"high"},{"id":"low"},{"id":"provider-next"}]},
+{"providerID":"openrouter","id":"disabled-model","name":"Disabled","enabled":false}
+]}`
+
+	openCodeSettledDiscoveryFixture = `{"location":{"directory":"/tmp/opencode"},"data":[
+{"providerID":"opencode-go","id":"deepseek-v4.1-flash","name":"DeepSeek V4.1 Flash 1214","enabled":true,"status":"active","limit":{"context":1000000,"input":333333,"output":384000},"capabilities":{"tools":true},"variants":[{"id":"low"},{"id":"high"},{"id":"max"}]},
+{"providerID":"opencode","id":"big-pickle","name":"Big Pickle","enabled":true},
+{"providerID":"opencode","id":"disabled-model","name":"Disabled","enabled":false},
+{"providerID":"opencode","id":"deprecated-model","name":"Deprecated model","enabled":true,"status":"deprecated"}
+]}`
 )
 
 // TestLiveProviderSources verifies discovery at provider I/O boundaries and source-specific capability ownership.
@@ -878,6 +898,41 @@ func TestLiveProviderSources(t *testing.T) {
 		}
 	})
 
+	t.Run("Should wait for a deferred OpenCode ACP model catalog", func(t *testing.T) {
+		t.Parallel()
+		binary, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		probe := SessionACPModelProbe{}
+		inspection, err := probe.InspectModels(testutil.Context(t), ACPModelProbeRequest{
+			ProviderID: "opencode",
+			Command:    shellquote.Join(binary, "-test.run=^TestLiveDiscoveryHelperProcess$"),
+			Cwd:        t.TempDir(),
+			Env:        append(os.Environ(), "COMPOZY_LIVE_DISCOVERY_HELPER=deferred-acp-catalog"),
+		})
+		if err != nil {
+			t.Fatalf("InspectModels() error = %v", err)
+		}
+		model, ok := acp.ModelConfigOption(inspection.Options)
+		if !ok {
+			t.Fatalf("inspection options missing model option: %#v", inspection.Options)
+		}
+		values := make([]string, 0, len(model.Values))
+		for _, value := range model.Values {
+			values = append(values, value.Value)
+		}
+		if !slices.Equal(values, []string{"new-model", "other-model", "catalog-late-model"}) {
+			t.Fatalf("inspected model values = %v, want the deferred catalog", values)
+		}
+		if _, ok := inspection.Models["catalog-late-model"]; !ok {
+			t.Fatalf("deferred model options missing: %v", inspection.Models)
+		}
+		if err := inspection.ModelErrors["catalog-late-model"]; err != nil {
+			t.Fatalf("ModelErrors[catalog-late-model] = %v, want none", err)
+		}
+	})
+
 	t.Run("Should keep a missing command failure identical between preflight and real execution", func(t *testing.T) {
 		t.Parallel()
 		provider := compozyconfig.ProviderConfig{}
@@ -1452,278 +1507,164 @@ opencode/provider-managed
 		}
 	})
 
-	const openCodeV2DiscoveryFixture = `{"location":{"directory":"/tmp/opencode"},"data":[
-{"providerID":"openrouter","id":"acme/coding-default","modelID":"acme/coder-api-v7","canonical":"acme/canon","name":"Coding default","enabled":true,"capabilities":{"tools":false},"limit":{"context":262144,"input":200000,"output":32768},"variants":[{"id":"high"},{"id":"low"},{"id":"provider-next"},{"id":"low"}],"settings":{"api_key":"sentinel-v2-settings"},"cost":[{"per_million":1.5}],"headers":{},"body":{}},
-{"providerID":"other","id":"acme/coding-default","name":"Other default","enabled":true,"status":"deprecated"},
-{"providerID":"openrouter","id":"minimal-model","enabled":true,"limit":{"context":0},"variants":[]},
-{"providerID":"openrouter","id":"acme/coding-default","name":"Coding default duplicate","enabled":true,"capabilities":{"tools":false},"limit":{"context":262144,"input":200000,"output":32768},"variants":[{"id":"high"},{"id":"low"},{"id":"provider-next"}]},
-{"providerID":"openrouter","id":"disabled-model","name":"Disabled","enabled":false}
-]}`
-
-	t.Run("Should select exactly one native OpenCode catalog method per major version", func(t *testing.T) {
+	t.Run("Should map settled OpenCode v2 models with clean names, metadata, and curation merge", func(t *testing.T) {
 		t.Parallel()
 
-		for _, test := range []struct {
-			name    string
-			version string
-			major   uint64
-		}{
-			{"plain v1", "1.18.33\n", 1},
-			{"prefixed v1", "v1.18.33", 1},
-			{"native v1", "opencode v1.18.33", 1},
-			{"native v2", "opencode v2.0.32\n", 2},
-			{"plain v2", "2.0.32", 2},
-			{"prerelease v2", "v2.1.0-beta.1+fixture", 2},
-		} {
-			t.Run(test.name, func(t *testing.T) {
-				t.Parallel()
-
-				executor := &fakeDiscoveryExecutor{}
-				executor.handle = func(req DiscoveryCommandRequest) (DiscoveryCommandResult, error) {
-					switch {
-					case slices.Equal(req.Args, []string{"--version"}):
-						return DiscoveryCommandResult{Stdout: test.version}, nil
-					case len(req.Args) > 0 && req.Args[0] == "models":
-						return DiscoveryCommandResult{Stdout: "openrouter/acme/coding-default\n"}, nil
-					default:
-						return DiscoveryCommandResult{Stdout: openCodeV2DiscoveryFixture}, nil
-					}
-				}
-				workingDir := filepath.Join(t.TempDir(), "catalog café & #1")
-				if err := os.MkdirAll(workingDir, 0o755); err != nil {
-					t.Fatalf("MkdirAll() error = %v", err)
-				}
-				source := newLiveSourceForTest(t, "opencode", compozyconfig.BuiltinProviders()["opencode"],
-					&LiveProviderSourcesConfig{
-						BaseEnv:         openCodeFixtureEnv(t),
-						CommandExecutor: executor,
-						WorkingDir:      workingDir,
-					})
-				rows, err := source.ListModels(testutil.Context(t), ListOptions{Now: testTime(0)})
-				if err != nil {
-					t.Fatalf("ListModels() error = %v", err)
-				}
-				if len(rows) == 0 {
-					t.Fatal("ListModels() returned no rows")
-				}
-				reqs := executor.allRequests(t)
-				if len(reqs) != 2 {
-					t.Fatalf("len(requests) = %d, want version then exactly one listing", len(reqs))
-				}
-				versionReq, listReq := reqs[0], reqs[1]
-				if !slices.Equal(versionReq.Args, []string{"--version"}) {
-					t.Fatalf("version args = %#v, want [--version]", versionReq.Args)
-				}
-				if versionReq.Command != listReq.Command || listReq.Dir != workingDir ||
-					!slices.Equal(versionReq.Env, listReq.Env) || versionReq.Timeout != listReq.Timeout {
-					t.Fatalf("version and listing stages disagree on invocation: %#v vs %#v", versionReq, listReq)
-				}
-				if test.major == 1 {
-					if !slices.Equal(listReq.Args, []string{"models", "--verbose"}) {
-						t.Fatalf("v1 args = %#v, want [models --verbose]", listReq.Args)
-					}
-					if got, want := rowModelIDs(
-						rows,
-					), []string{
-						"openrouter/acme/coding-default",
-					}; !slices.Equal(
-						got,
-						want,
-					) {
-						t.Fatalf("v1 rows = %#v, want %#v", rows, want)
-					}
-					return
-				}
-				if len(listReq.Args) != 4 || listReq.Args[0] != "api" || listReq.Args[1] != "--standalone" ||
-					listReq.Args[2] != "GET" {
-					t.Fatalf("v2 args = %#v, want [api --standalone GET <path>]", listReq.Args)
-				}
-				rawQuery, found := strings.CutPrefix(listReq.Args[3], "/api/model?")
-				if !found {
-					t.Fatalf("v2 path = %q, want raw model.list path with encoded location", listReq.Args[3])
-				}
-				values, err := url.ParseQuery(rawQuery)
-				if err != nil {
-					t.Fatalf("ParseQuery() error = %v", err)
-				}
-				if got := values.Get("location[directory]"); got != workingDir {
-					t.Fatalf("location[directory] = %q, want %q", got, workingDir)
-				}
-			})
+		binDir := writeOpenCodeFixture(t)
+		exeName := "opencode"
+		if runtime.GOOS == "windows" {
+			exeName += ".exe"
 		}
-	})
-
-	t.Run("Should reject undetectable and unsupported OpenCode versions without listing", func(t *testing.T) {
-		t.Parallel()
-
-		for _, test := range []struct {
-			name    string
-			version string
-			want    string
-		}{
-			{"empty output", "", "model catalog: could not determine OpenCode version"},
-			{"development build", "development", "model catalog: could not determine OpenCode version"},
-			{"diagnostic text", "warning version 2.0.32", "model catalog: could not determine OpenCode version"},
-			{
-				"unsupported major",
-				"opencode v3.0.0",
-				"model catalog: unsupported OpenCode major version 3; supported versions are 1 and 2",
-			},
-		} {
-			t.Run(test.name, func(t *testing.T) {
-				t.Parallel()
-
-				executor := &fakeDiscoveryExecutor{}
-				executor.handle = func(req DiscoveryCommandRequest) (DiscoveryCommandResult, error) {
-					if !slices.Equal(req.Args, []string{"--version"}) {
-						t.Errorf("unexpected listing request %#v after version failure", req.Args)
-					}
-					return DiscoveryCommandResult{Stdout: test.version}, nil
-				}
-				source := newLiveSourceForTest(t, "opencode", compozyconfig.BuiltinProviders()["opencode"],
-					&LiveProviderSourcesConfig{
-						BaseEnv:         openCodeFixtureEnv(t),
-						CommandExecutor: executor,
-					})
-				_, err := source.ListModels(testutil.Context(t), ListOptions{Now: testTime(0)})
-				if err == nil || err.Error() != test.want {
-					t.Fatalf("ListModels() error = %v, want %q", err, test.want)
-				}
-				if got := len(executor.allRequests(t)); got != 1 {
-					t.Fatalf("len(requests) = %d, want only the version probe", got)
-				}
-			})
+		exePath := filepath.Join(binDir, exeName)
+		workingDir := filepath.Join(t.TempDir(), "catalog café & #1")
+		if err := os.MkdirAll(workingDir, 0o755); err != nil {
+			t.Fatalf("MkdirAll() error = %v", err)
 		}
-	})
-
-	t.Run("Should fail version execution without a model command", func(t *testing.T) {
-		t.Parallel()
-
-		executor := &fakeDiscoveryExecutor{
-			result: DiscoveryCommandResult{Stderr: "boom"},
-			err:    errors.New("discovery command failed: exit status 1"),
-		}
-		source := newLiveSourceForTest(t, "opencode", compozyconfig.BuiltinProviders()["opencode"],
-			&LiveProviderSourcesConfig{
-				BaseEnv:         openCodeFixtureEnv(t),
-				CommandExecutor: executor,
-			})
-		_, err := source.ListModels(testutil.Context(t), ListOptions{Now: testTime(0)})
-		if err == nil || !strings.Contains(err.Error(), "model catalog: could not determine OpenCode version") {
-			t.Fatalf("ListModels() error = %v, want version failure", err)
-		}
-		if got := len(executor.allRequests(t)); got != 1 {
-			t.Fatalf("len(requests) = %d, want only the version probe", got)
-		}
-	})
-
-	t.Run("Should reject a version probe that prints a banner and exits nonzero", func(t *testing.T) {
-		t.Parallel()
-
 		executor := &fakeDiscoveryExecutor{}
 		executor.handle = func(req DiscoveryCommandRequest) (DiscoveryCommandResult, error) {
 			if !slices.Equal(req.Args, []string{"--version"}) {
-				t.Errorf("unexpected listing request %#v after failed version probe", req.Args)
-				return DiscoveryCommandResult{Stdout: `{"data":[]}`}, nil
+				t.Errorf("unexpected command request %#v for OpenCode v2", req)
+				return DiscoveryCommandResult{}, errors.New("unexpected command")
 			}
-			return DiscoveryCommandResult{Stdout: "opencode v2.0.32\n", ExitCode: 1}, nil
+			return DiscoveryCommandResult{Stdout: "opencode v2.6.7\n"}, nil
 		}
-		source := newLiveSourceForTest(t, "opencode", compozyconfig.BuiltinProviders()["opencode"],
-			&LiveProviderSourcesConfig{
-				BaseEnv:         openCodeFixtureEnv(t),
-				CommandExecutor: executor,
-			})
-		_, err := source.ListModels(testutil.Context(t), ListOptions{Now: testTime(0)})
-		if err == nil || !strings.Contains(err.Error(), "could not determine OpenCode version") {
-			t.Fatalf("ListModels() error = %v, want version rejection", err)
-		}
-		if got := len(executor.allRequests(t)); got != 1 {
-			t.Fatalf("len(requests) = %d, want only the version probe", got)
-		}
-	})
-
-	t.Run("Should preserve the listing execution error identity without retrying", func(t *testing.T) {
-		t.Parallel()
-
-		executor := &fakeDiscoveryExecutor{}
-		executor.handle = func(req DiscoveryCommandRequest) (DiscoveryCommandResult, error) {
-			if slices.Equal(req.Args, []string{"--version"}) {
-				return DiscoveryCommandResult{Stdout: "opencode v2.0.32\n"}, nil
-			}
-			return DiscoveryCommandResult{Stderr: "listing failed"}, context.DeadlineExceeded
-		}
-		source := newLiveSourceForTest(t, "opencode", compozyconfig.BuiltinProviders()["opencode"],
-			&LiveProviderSourcesConfig{
-				BaseEnv:         openCodeFixtureEnv(t),
-				CommandExecutor: executor,
-			})
-		_, err := source.ListModels(testutil.Context(t), ListOptions{Now: testTime(0)})
-		if !errors.Is(err, context.DeadlineExceeded) {
-			t.Fatalf("ListModels() error = %v, want listing error identity", err)
-		}
-		if got := len(executor.allRequests(t)); got != 2 {
-			t.Fatalf("len(requests) = %d, want version plus one listing", got)
-		}
-	})
-
-	t.Run("Should reject a mismatched expected OpenCode invocation before execution", func(t *testing.T) {
-		t.Parallel()
-
-		executor := &fakeDiscoveryExecutor{}
-		executor.handle = func(req DiscoveryCommandRequest) (DiscoveryCommandResult, error) {
-			t.Errorf("unexpected discovery request %#v under mismatched fingerprint", req.Args)
-			return DiscoveryCommandResult{}, errors.New("must not execute")
-		}
-		newSource := func(env []string) *LiveProviderSource {
-			return newLiveSourceForTest(t, "opencode", compozyconfig.BuiltinProviders()["opencode"],
-				&LiveProviderSourcesConfig{BaseEnv: env, CommandExecutor: executor})
-		}
-		first := newSource(openCodeFixtureEnv(t))
-		second := newSource(openCodeFixtureEnv(t))
-		firstFingerprint, err := first.CatalogExecutionFingerprint()
-		if err != nil {
-			t.Fatalf("CatalogExecutionFingerprint() error = %v", err)
-		}
-		secondFingerprint, err := second.CatalogExecutionFingerprint()
-		if err != nil {
-			t.Fatalf("CatalogExecutionFingerprint() error = %v", err)
-		}
-		if firstFingerprint == "" || firstFingerprint == secondFingerprint {
-			t.Fatal("distinct selectors share an execution fingerprint")
-		}
-		if got := len(executor.allRequests(t)); got != 0 {
-			t.Fatalf("len(requests) = %d, want no subprocess during fingerprinting", got)
-		}
-		_, err = first.ListModels(testutil.Context(t), ListOptions{
-			ExecutionContext: CatalogExecutionContext{CommandFingerprint: secondFingerprint},
-			Now:              testTime(0),
+		probe := &fakeOpenCodeV2Probe{payload: openCodeSettledDiscoveryFixture}
+		provider := compozyconfig.BuiltinProviders()["opencode"]
+		provider.Command = "OPENCODE_PRIVATE_MARKER=marker " + shellquote.Join(exePath, "acp")
+		provider.CommandIsBuiltin = false
+		source := newLiveSourceForTest(t, "opencode", provider, &LiveProviderSourcesConfig{
+			BaseEnv:         []string{"PATH=" + binDir, "HOME=" + t.TempDir()},
+			CommandExecutor: executor,
+			OpenCodeV2Probe: probe,
+			WorkingDir:      workingDir,
+			DefaultTimeout:  37 * time.Second,
 		})
-		if err == nil || !strings.Contains(err.Error(), "discovery invocation changed") {
-			t.Fatalf("ListModels() error = %v, want invocation-changed failure", err)
+
+		rows, err := source.ListModels(testutil.Context(t), ListOptions{Now: testTime(0)})
+		if err != nil {
+			t.Fatalf("ListModels() error = %v", err)
 		}
-		if got := len(executor.allRequests(t)); got != 0 {
-			t.Fatalf("len(requests) = %d, want no execution after mismatch", got)
+		versionReq := executor.singleRequest(t)
+		if versionReq.Command != exePath || versionReq.Dir != workingDir ||
+			versionReq.Timeout != 37*time.Second || !slices.Equal(versionReq.Args, []string{"--version"}) {
+			t.Fatalf("version request = %#v, want absolute executable and shared timeout", versionReq)
+		}
+		if strings.Contains(versionReq.Command, "OPENCODE_PRIVATE_MARKER") {
+			t.Fatalf("private env assignment leaked into command: %q", versionReq.Command)
+		}
+		probeReq := probe.singleRequest(t)
+		if probeReq.ProviderID != "opencode" || probeReq.Executable != exePath ||
+			!filepath.IsAbs(probeReq.Executable) || len(probeReq.Args) != 0 ||
+			probeReq.Cwd != workingDir || probeReq.Timeout != 37*time.Second {
+			t.Fatalf("probe request = %#v, want resolved %s with shared timeout and working dir", probeReq, exePath)
+		}
+		if slices.Contains(probeReq.Args, "serve") || slices.Contains(probeReq.Args, "acp") ||
+			slices.Contains(probeReq.Args, "api") {
+			t.Fatalf("probe request args include an operation: %#v", probeReq.Args)
+		}
+		if got := envValue(probeReq.Env, "OPENCODE_PRIVATE_MARKER"); got != "marker" {
+			t.Fatalf("probe env OPENCODE_PRIVATE_MARKER = %q, want marker", got)
+		}
+		if !slices.Equal(probeReq.Env, versionReq.Env) {
+			t.Fatalf("probe env differs from version env: %#v vs %#v", probeReq.Env, versionReq.Env)
+		}
+
+		if got, want := rowModelIDs(rows), []string{
+			"opencode-go/deepseek-v4.1-flash",
+			"opencode/big-pickle",
+			"opencode/deprecated-model",
+		}; !slices.Equal(got, want) {
+			t.Fatalf("row ids = %#v, want %#v", got, want)
+		}
+		deepseek := rows[0]
+		if deepseek.ProviderID != "opencode" || deepseek.DisplayName != "DeepSeek V4.1 Flash 1214" ||
+			deepseek.SourceID != "provider_live:opencode" || deepseek.Priority != PriorityProviderLive ||
+			!deepseek.RefreshedAt.Equal(testTime(0)) {
+			t.Fatalf("v2 provenance = %#v", deepseek)
+		}
+		if deepseek.Available == nil || !*deepseek.Available || deepseek.Deprecated != nil {
+			t.Fatalf("deepseek availability/status = %#v", deepseek)
+		}
+		if deepseek.ContextWindow == nil || *deepseek.ContextWindow != 1000000 ||
+			deepseek.MaxInputTokens == nil || *deepseek.MaxInputTokens != 333333 ||
+			deepseek.MaxOutputTokens == nil || *deepseek.MaxOutputTokens != 384000 ||
+			deepseek.SupportsTools == nil || !*deepseek.SupportsTools {
+			t.Fatalf("deepseek limits/tools = %#v", deepseek)
+		}
+		if deepseek.SupportsReasoning == nil || !*deepseek.SupportsReasoning ||
+			deepseek.DefaultReasoningEffort != nil ||
+			!slices.Equal(deepseek.ReasoningEfforts, []ReasoningEffort{"low", "high", "max"}) {
+			t.Fatalf("deepseek reasoning profile = %#v", deepseek)
+		}
+		bigPickle := rows[1]
+		if bigPickle.DisplayName != "Big Pickle" || bigPickle.Available == nil || !*bigPickle.Available ||
+			bigPickle.ContextWindow != nil || bigPickle.MaxInputTokens != nil ||
+			bigPickle.MaxOutputTokens != nil || bigPickle.SupportsTools != nil ||
+			bigPickle.SupportsReasoning != nil || len(bigPickle.ReasoningEfforts) != 0 ||
+			bigPickle.DefaultReasoningEffort != nil || bigPickle.Deprecated != nil {
+			t.Fatalf("big-pickle invented metadata: %#v", bigPickle)
+		}
+		deprecated := rows[2]
+		if deprecated.Deprecated == nil || !*deprecated.Deprecated {
+			t.Fatalf("deprecated status lost: %#v", deprecated)
+		}
+
+		ctxWindow, maxIn, maxOut := int64(99), int64(88), int64(77)
+		modelsDevTools := false
+		modelsDevContext, modelsDevInput, modelsDevOutput := int64(200000), int64(150000), int64(32000)
+		enrichmentTools := true
+		merged := MergeRows(append(rows,
+			ModelRow{
+				ProviderID:      "opencode",
+				ModelID:         "opencode-go/deepseek-v4.1-flash",
+				DisplayName:     "Models.dev DeepSeek",
+				SourceID:        SourceIDModelsDev,
+				SourceKind:      SourceKindModelsDev,
+				Priority:        PriorityModelsDev,
+				RefreshedAt:     testTime(0),
+				ContextWindow:   &ctxWindow,
+				MaxInputTokens:  &maxIn,
+				MaxOutputTokens: &maxOut,
+				SupportsTools:   &modelsDevTools,
+			},
+			ModelRow{
+				ProviderID:      "opencode",
+				ModelID:         "opencode/big-pickle",
+				SourceID:        SourceIDModelsDev,
+				SourceKind:      SourceKindModelsDev,
+				Priority:        PriorityModelsDev,
+				RefreshedAt:     testTime(0),
+				ContextWindow:   &modelsDevContext,
+				MaxInputTokens:  &modelsDevInput,
+				MaxOutputTokens: &modelsDevOutput,
+				SupportsTools:   &enrichmentTools,
+			},
+		), MergeOptions{ReasoningApply: map[string]bool{"opencode": true}})
+		mergedDeepseek := requireMergedModel(t, merged, "opencode", "opencode-go/deepseek-v4.1-flash")
+		if mergedDeepseek.DisplayName != "DeepSeek V4.1 Flash 1214" ||
+			mergedDeepseek.ContextWindow == nil || *mergedDeepseek.ContextWindow != 1000000 ||
+			mergedDeepseek.MaxInputTokens == nil || *mergedDeepseek.MaxInputTokens != 333333 ||
+			mergedDeepseek.MaxOutputTokens == nil || *mergedDeepseek.MaxOutputTokens != 384000 ||
+			mergedDeepseek.SupportsTools == nil || !*mergedDeepseek.SupportsTools ||
+			!slices.Equal(mergedDeepseek.ReasoningEfforts, []ReasoningEffort{"low", "high", "max"}) {
+			t.Fatalf("merged deepseek lost live truth: %#v", mergedDeepseek)
+		}
+		mergedBigPickle := requireMergedModel(t, merged, "opencode", "opencode/big-pickle")
+		if mergedBigPickle.DisplayName != "Big Pickle" ||
+			mergedBigPickle.ContextWindow == nil || *mergedBigPickle.ContextWindow != modelsDevContext ||
+			mergedBigPickle.MaxInputTokens == nil || *mergedBigPickle.MaxInputTokens != modelsDevInput ||
+			mergedBigPickle.MaxOutputTokens == nil || *mergedBigPickle.MaxOutputTokens != modelsDevOutput ||
+			mergedBigPickle.SupportsTools == nil || !*mergedBigPickle.SupportsTools {
+			t.Fatalf("models_dev enrichment lost on big-pickle: %#v", mergedBigPickle)
 		}
 	})
 
 	t.Run("Should map OpenCode v2 selectable identity and metadata", func(t *testing.T) {
 		t.Parallel()
 
-		executor := &fakeDiscoveryExecutor{}
-		executor.handle = func(req DiscoveryCommandRequest) (DiscoveryCommandResult, error) {
-			if slices.Equal(req.Args, []string{"--version"}) {
-				return DiscoveryCommandResult{Stdout: "opencode v2.0.32\n"}, nil
-			}
-			return DiscoveryCommandResult{Stdout: openCodeV2DiscoveryFixture}, nil
-		}
-		source := newLiveSourceForTest(t, "opencode", compozyconfig.BuiltinProviders()["opencode"],
-			&LiveProviderSourcesConfig{
-				BaseEnv:         openCodeFixtureEnv(t),
-				CommandExecutor: executor,
-			})
-		rows, err := source.ListModels(testutil.Context(t), ListOptions{Now: testTime(0)})
+		rows, err := parseOpenCodeV2ModelRows("opencode", openCodeV2DiscoveryFixture, testTime(0))
 		if err != nil {
-			t.Fatalf("ListModels() error = %v", err)
+			t.Fatalf("parseOpenCodeV2ModelRows() error = %v", err)
 		}
 		if got, want := rowModelIDs(rows), []string{
 			"openrouter/acme/coding-default",
@@ -1776,6 +1717,27 @@ opencode/provider-managed
 		other := rows[2]
 		if other.DisplayName != "Other default" || other.Deprecated == nil || !*other.Deprecated {
 			t.Fatalf("reported deprecated status lost: %#v", other)
+		}
+	})
+
+	t.Run("Should omit the default effort sentinel from OpenCode v2 rows", func(t *testing.T) {
+		t.Parallel()
+
+		rows, err := parseOpenCodeV2ModelRows(
+			"opencode",
+			`{"data":[{"providerID":"openrouter","id":"default-only","name":"Default only",`+
+				`"enabled":true,"variants":[{"id":"default"},{"id":" default "}]}]}`,
+			testTime(0),
+		)
+		if err != nil {
+			t.Fatalf("parseOpenCodeV2ModelRows() error = %v", err)
+		}
+		if len(rows) != 1 {
+			t.Fatalf("parseOpenCodeV2ModelRows() rows = %#v, want one row", rows)
+		}
+		row := rows[0]
+		if row.DefaultReasoningEffort != nil || row.SupportsReasoning != nil || len(row.ReasoningEfforts) != 0 {
+			t.Fatalf("default-only row = %#v, want no efforts or reasoning support", row)
 		}
 	})
 
@@ -1847,7 +1809,7 @@ opencode/provider-managed
 				"model catalog: invalid OpenCode v2 model payload",
 			},
 		} {
-			t.Run(test.name, func(t *testing.T) {
+			t.Run("Should reject "+test.name, func(t *testing.T) {
 				t.Parallel()
 
 				rows, err := parseOpenCodeV2ModelRows("opencode", test.output, testTime(0))
@@ -1864,6 +1826,536 @@ opencode/provider-managed
 		}
 	})
 
+	t.Run("Should select exactly one native OpenCode catalog method per major version", func(t *testing.T) {
+		t.Parallel()
+
+		for _, test := range []struct {
+			name    string
+			version string
+			major   uint64
+		}{
+			{"plain v1", "1.18.33\n", 1},
+			{"prefixed v1", "v1.18.33", 1},
+			{"native v1", "opencode v1.18.33", 1},
+			{"native v2", "opencode v2.0.32\n", 2},
+			{"plain v2", "2.0.32", 2},
+			{"prerelease v2", "v2.1.0-beta.1+fixture", 2},
+		} {
+			t.Run("Should select "+test.name, func(t *testing.T) {
+				t.Parallel()
+
+				executor := &fakeDiscoveryExecutor{}
+				executor.handle = func(req DiscoveryCommandRequest) (DiscoveryCommandResult, error) {
+					switch {
+					case slices.Equal(req.Args, []string{"--version"}):
+						return DiscoveryCommandResult{Stdout: test.version}, nil
+					case len(req.Args) > 0 && req.Args[0] == "models":
+						return DiscoveryCommandResult{Stdout: "openrouter/acme/coding-default\n" +
+							`{"name":"Coding default","capabilities":{"reasoning":true,"toolcall":true},` +
+							`"limit":{"context":262144},"variants":{"high":{},"low":{}}}` + "\n"}, nil
+					default:
+						t.Errorf("unexpected listing command %#v for version %q", req.Args, test.version)
+						return DiscoveryCommandResult{}, errors.New("unexpected listing command")
+					}
+				}
+				probe := &fakeOpenCodeV2Probe{payload: openCodeSettledDiscoveryFixture}
+				acpProbe := &fakeACPModelProbe{}
+				workingDir := filepath.Join(t.TempDir(), "catalog café & #1")
+				if err := os.MkdirAll(workingDir, 0o755); err != nil {
+					t.Fatalf("MkdirAll() error = %v", err)
+				}
+				source := newLiveSourceForTest(t, "opencode", compozyconfig.BuiltinProviders()["opencode"],
+					&LiveProviderSourcesConfig{
+						BaseEnv:         openCodeFixtureEnv(t),
+						CommandExecutor: executor,
+						ACPProbe:        acpProbe,
+						OpenCodeV2Probe: probe,
+						WorkingDir:      workingDir,
+					})
+				rows, err := source.ListModels(testutil.Context(t), ListOptions{Now: testTime(0)})
+				if err != nil {
+					t.Fatalf("ListModels() error = %v", err)
+				}
+				if len(rows) == 0 {
+					t.Fatal("ListModels() returned no rows")
+				}
+				reqs := executor.allRequests(t)
+				if test.major == 1 {
+					if len(reqs) != 2 {
+						t.Fatalf("len(requests) = %d, want version then models --verbose", len(reqs))
+					}
+					versionReq, listReq := reqs[0], reqs[1]
+					if !slices.Equal(versionReq.Args, []string{"--version"}) {
+						t.Fatalf("version args = %#v, want [--version]", versionReq.Args)
+					}
+					if versionReq.Command != listReq.Command || listReq.Dir != workingDir ||
+						!slices.Equal(versionReq.Env, listReq.Env) || versionReq.Timeout != listReq.Timeout {
+						t.Fatalf("version and listing stages disagree on invocation: %#v vs %#v", versionReq, listReq)
+					}
+					if !slices.Equal(listReq.Args, []string{"models", "--verbose"}) {
+						t.Fatalf("v1 args = %#v, want [models --verbose]", listReq.Args)
+					}
+					if got := len(probe.allRequests()); got != 0 {
+						t.Fatalf("v1 OpenCode v2 probe calls = %d, want 0", got)
+					}
+					if got := len(acpProbe.allRequests()); got != 0 {
+						t.Fatalf("v1 ACP probe calls = %d, want 0", got)
+					}
+					if got, want := rowModelIDs(rows), []string{"openrouter/acme/coding-default"}; !slices.Equal(
+						got,
+						want,
+					) {
+						t.Fatalf("v1 rows = %#v, want %#v", rows, want)
+					}
+					row := rows[0]
+					if row.DisplayName != "Coding default" ||
+						row.ContextWindow == nil || *row.ContextWindow != 262144 ||
+						row.SupportsTools == nil || !*row.SupportsTools ||
+						!slices.Equal(row.ReasoningEfforts, []ReasoningEffort{"low", "high"}) {
+						t.Fatalf("v1 metadata lost: %#v", row)
+					}
+					return
+				}
+				if len(reqs) != 1 || !slices.Equal(reqs[0].Args, []string{"--version"}) {
+					t.Fatalf("v2 command requests = %#v, want only [--version]", reqs)
+				}
+				if got := len(acpProbe.allRequests()); got != 0 {
+					t.Fatalf("v2 ACP probe calls = %d, want 0", got)
+				}
+				probeReq := probe.singleRequest(t)
+				if probeReq.ProviderID != "opencode" ||
+					!filepath.IsAbs(probeReq.Executable) ||
+					probeReq.Executable != reqs[0].Command ||
+					probeReq.Cwd != workingDir || !slices.Equal(probeReq.Env, reqs[0].Env) ||
+					probeReq.Timeout != reqs[0].Timeout || len(probeReq.Args) != 0 {
+					t.Fatalf("v2 probe request = %#v, want resolved invocation cwd=%q", probeReq, workingDir)
+				}
+				if got, want := rowModelIDs(rows), []string{
+					"opencode-go/deepseek-v4.1-flash",
+					"opencode/big-pickle",
+					"opencode/deprecated-model",
+				}; !slices.Equal(got, want) {
+					t.Fatalf("v2 rows = %#v, want %#v", got, want)
+				}
+			})
+		}
+	})
+
+	t.Run("Should reject undetectable and unsupported OpenCode versions without listing", func(t *testing.T) {
+		t.Parallel()
+
+		for _, test := range []struct {
+			name    string
+			version string
+			want    string
+		}{
+			{"empty output", "", "model catalog: could not determine OpenCode version"},
+			{"development build", "development", "model catalog: could not determine OpenCode version"},
+			{"diagnostic text", "warning version 2.0.32", "model catalog: could not determine OpenCode version"},
+			{
+				"unsupported major",
+				"opencode v3.0.0",
+				"model catalog: unsupported OpenCode major version 3; supported versions are 1 and 2",
+			},
+		} {
+			t.Run("Should reject "+test.name, func(t *testing.T) {
+				t.Parallel()
+
+				executor := &fakeDiscoveryExecutor{}
+				executor.handle = func(req DiscoveryCommandRequest) (DiscoveryCommandResult, error) {
+					if !slices.Equal(req.Args, []string{"--version"}) {
+						t.Errorf("unexpected listing request %#v after version failure", req.Args)
+					}
+					return DiscoveryCommandResult{Stdout: test.version}, nil
+				}
+				probe := &fakeOpenCodeV2Probe{}
+				source := newLiveSourceForTest(t, "opencode", compozyconfig.BuiltinProviders()["opencode"],
+					&LiveProviderSourcesConfig{
+						BaseEnv:         openCodeFixtureEnv(t),
+						CommandExecutor: executor,
+						OpenCodeV2Probe: probe,
+					})
+				_, err := source.ListModels(testutil.Context(t), ListOptions{Now: testTime(0)})
+				if err == nil || err.Error() != test.want {
+					t.Fatalf("ListModels() error = %v, want %q", err, test.want)
+				}
+				if got := len(executor.allRequests(t)); got != 1 {
+					t.Fatalf("len(requests) = %d, want only the version probe", got)
+				}
+				if got := len(probe.allRequests()); got != 0 {
+					t.Fatalf("OpenCode v2 probe calls = %d, want 0", got)
+				}
+			})
+		}
+	})
+
+	t.Run("Should fail version execution without a model command", func(t *testing.T) {
+		t.Parallel()
+
+		executor := &fakeDiscoveryExecutor{
+			result: DiscoveryCommandResult{Stderr: "boom"},
+			err:    errors.New("discovery command failed: exit status 1"),
+		}
+		probe := &fakeOpenCodeV2Probe{}
+		source := newLiveSourceForTest(t, "opencode", compozyconfig.BuiltinProviders()["opencode"],
+			&LiveProviderSourcesConfig{
+				BaseEnv:         openCodeFixtureEnv(t),
+				CommandExecutor: executor,
+				OpenCodeV2Probe: probe,
+			})
+		_, err := source.ListModels(testutil.Context(t), ListOptions{Now: testTime(0)})
+		if err == nil || !strings.Contains(err.Error(), "model catalog: could not determine OpenCode version") {
+			t.Fatalf("ListModels() error = %v, want version failure", err)
+		}
+		if got := len(executor.allRequests(t)); got != 1 {
+			t.Fatalf("len(requests) = %d, want only the version probe", got)
+		}
+		if got := len(probe.allRequests()); got != 0 {
+			t.Fatalf("OpenCode v2 probe calls = %d, want 0", got)
+		}
+	})
+
+	t.Run("Should reject a version probe that prints a banner and exits nonzero", func(t *testing.T) {
+		t.Parallel()
+
+		executor := &fakeDiscoveryExecutor{}
+		executor.handle = func(req DiscoveryCommandRequest) (DiscoveryCommandResult, error) {
+			if !slices.Equal(req.Args, []string{"--version"}) {
+				t.Errorf("unexpected listing request %#v after failed version probe", req.Args)
+			}
+			return DiscoveryCommandResult{Stdout: "opencode v2.0.32\n", ExitCode: 1}, nil
+		}
+		probe := &fakeOpenCodeV2Probe{}
+		source := newLiveSourceForTest(t, "opencode", compozyconfig.BuiltinProviders()["opencode"],
+			&LiveProviderSourcesConfig{
+				BaseEnv:         openCodeFixtureEnv(t),
+				CommandExecutor: executor,
+				OpenCodeV2Probe: probe,
+			})
+		_, err := source.ListModels(testutil.Context(t), ListOptions{Now: testTime(0)})
+		if err == nil || !strings.Contains(err.Error(), "could not determine OpenCode version") {
+			t.Fatalf("ListModels() error = %v, want version rejection", err)
+		}
+		if got := len(executor.allRequests(t)); got != 1 {
+			t.Fatalf("len(requests) = %d, want only the version probe", got)
+		}
+		if got := len(probe.allRequests()); got != 0 {
+			t.Fatalf("OpenCode v2 probe calls = %d, want 0", got)
+		}
+	})
+
+	t.Run("Should preserve the listing execution error identity without retrying", func(t *testing.T) {
+		t.Parallel()
+
+		for _, tc := range []struct {
+			name           string
+			version        string
+			wantCmd        int
+			wantOpenCodeV2 int
+		}{
+			{"v1 models", "opencode v1.18.33\n", 2, 0},
+			{"v2 probe", "opencode v2.6.7\n", 1, 1},
+		} {
+			t.Run("Should preserve the listing error for "+tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				executor := &fakeDiscoveryExecutor{}
+				executor.handle = func(req DiscoveryCommandRequest) (DiscoveryCommandResult, error) {
+					if slices.Equal(req.Args, []string{"--version"}) {
+						return DiscoveryCommandResult{Stdout: tc.version}, nil
+					}
+					return DiscoveryCommandResult{Stderr: "listing failed"}, context.DeadlineExceeded
+				}
+				probe := &fakeOpenCodeV2Probe{err: context.DeadlineExceeded}
+				source := newLiveSourceForTest(t, "opencode", compozyconfig.BuiltinProviders()["opencode"],
+					&LiveProviderSourcesConfig{
+						BaseEnv:         openCodeFixtureEnv(t),
+						CommandExecutor: executor,
+						OpenCodeV2Probe: probe,
+					})
+				_, err := source.ListModels(testutil.Context(t), ListOptions{Now: testTime(0)})
+				if !errors.Is(err, context.DeadlineExceeded) {
+					t.Fatalf("ListModels() error = %v, want listing error identity", err)
+				}
+				if got := len(executor.allRequests(t)); got != tc.wantCmd {
+					t.Fatalf("len(command requests) = %d, want %d", got, tc.wantCmd)
+				}
+				if got := len(probe.allRequests()); got != tc.wantOpenCodeV2 {
+					t.Fatalf("len(OpenCode v2 requests) = %d, want %d", got, tc.wantOpenCodeV2)
+				}
+			})
+		}
+	})
+
+	t.Run("Should reject a mismatched expected OpenCode invocation before execution", func(t *testing.T) {
+		t.Parallel()
+
+		executor := &fakeDiscoveryExecutor{}
+		executor.handle = func(req DiscoveryCommandRequest) (DiscoveryCommandResult, error) {
+			t.Errorf("unexpected discovery request %#v under mismatched fingerprint", req.Args)
+			return DiscoveryCommandResult{}, errors.New("must not execute")
+		}
+		probe := &fakeOpenCodeV2Probe{}
+		newSource := func(env []string) *LiveProviderSource {
+			return newLiveSourceForTest(t, "opencode", compozyconfig.BuiltinProviders()["opencode"],
+				&LiveProviderSourcesConfig{
+					BaseEnv:         env,
+					CommandExecutor: executor,
+					OpenCodeV2Probe: probe,
+				})
+		}
+		first := newSource(openCodeFixtureEnv(t))
+		second := newSource(openCodeFixtureEnv(t))
+		firstFingerprint, err := first.CatalogExecutionFingerprint()
+		if err != nil {
+			t.Fatalf("CatalogExecutionFingerprint() error = %v", err)
+		}
+		secondFingerprint, err := second.CatalogExecutionFingerprint()
+		if err != nil {
+			t.Fatalf("CatalogExecutionFingerprint() error = %v", err)
+		}
+		if firstFingerprint == "" || firstFingerprint == secondFingerprint {
+			t.Fatal("distinct selectors share an execution fingerprint")
+		}
+		if got := len(executor.allRequests(t)); got != 0 {
+			t.Fatalf("len(requests) = %d, want no subprocess during fingerprinting", got)
+		}
+		_, err = first.ListModels(testutil.Context(t), ListOptions{
+			ExecutionContext: CatalogExecutionContext{CommandFingerprint: secondFingerprint},
+			Now:              testTime(0),
+		})
+		want := "model catalog: OpenCode discovery invocation changed during refresh"
+		if err == nil || err.Error() != want {
+			t.Fatalf("ListModels() error = %v, want %q", err, want)
+		}
+		if got := len(executor.allRequests(t)); got != 0 {
+			t.Fatalf("len(requests) = %d, want no execution after mismatch", got)
+		}
+		if got := len(probe.allRequests()); got != 0 {
+			t.Fatalf("OpenCode v2 probe calls = %d, want 0", got)
+		}
+	})
+
+	t.Run("Should fail OpenCode v2 discovery atomically without v1 or npm fallback", func(t *testing.T) {
+		t.Parallel()
+
+		timeoutErr := fmt.Errorf(
+			"model catalog: OpenCode v2 discovery timed out after 50ms: %w",
+			context.DeadlineExceeded,
+		)
+		cancelErr := fmt.Errorf("model catalog: OpenCode v2 discovery canceled: %w", context.Canceled)
+		for _, tc := range []struct {
+			name     string
+			nilProbe bool
+			payload  string
+			err      error
+			want     string
+			wantErr  error
+		}{
+			{
+				name:     "nil probe",
+				nilProbe: true,
+				want:     "model catalog: OpenCode v2 model probe is required",
+			},
+			{
+				name: "startup error",
+				err:  errors.New("model catalog: start OpenCode v2 server: boom"),
+				want: "model catalog: start OpenCode v2 server: boom",
+			},
+			{
+				name: "handshake error",
+				err:  errors.New("model catalog: OpenCode v2 server did not report a loopback URL: boom"),
+				want: "model catalog: OpenCode v2 server did not report a loopback URL: boom",
+			},
+			{
+				name: "plugin readiness error",
+				err:  errors.New("model catalog: OpenCode v2 plugin readiness check failed: HTTP 500"),
+				want: "model catalog: OpenCode v2 plugin readiness check failed: HTTP 500",
+			},
+			{
+				name: "model request error",
+				err:  errors.New("model catalog: OpenCode v2 model request failed: HTTP 500"),
+				want: "model catalog: OpenCode v2 model request failed: HTTP 500",
+			},
+			{
+				name:    "timeout error",
+				err:     timeoutErr,
+				want:    timeoutErr.Error(),
+				wantErr: context.DeadlineExceeded,
+			},
+			{
+				name:    "cancellation error",
+				err:     cancelErr,
+				want:    cancelErr.Error(),
+				wantErr: context.Canceled,
+			},
+			{
+				name:    "malformed payload",
+				payload: "{oops",
+				want:    "model catalog: invalid OpenCode v2 model payload",
+			},
+			{
+				name:    "empty payload",
+				payload: `{"data":[]}`,
+				want:    "model catalog: OpenCode v2 returned no enabled model rows",
+			},
+		} {
+			t.Run("Should fail atomically on "+tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				executor := &fakeDiscoveryExecutor{}
+				executor.handle = func(req DiscoveryCommandRequest) (DiscoveryCommandResult, error) {
+					if slices.Equal(req.Args, []string{"--version"}) {
+						return DiscoveryCommandResult{Stdout: "opencode v2.6.7\n"}, nil
+					}
+					t.Errorf("unexpected fallback command %#v after OpenCode v2 failure", req.Args)
+					return DiscoveryCommandResult{}, errors.New("unexpected fallback")
+				}
+				probe := &fakeOpenCodeV2Probe{payload: tc.payload, err: tc.err}
+				source := newLiveSourceForTest(t, "opencode", compozyconfig.BuiltinProviders()["opencode"],
+					&LiveProviderSourcesConfig{
+						BaseEnv:         openCodeFixtureEnv(t),
+						CommandExecutor: executor,
+						OpenCodeV2Probe: probe,
+					})
+				if tc.nilProbe {
+					source.openCodeV2Probe = nil
+				}
+				rows, err := source.ListModels(testutil.Context(t), ListOptions{Now: testTime(0)})
+				if err == nil || err.Error() != tc.want {
+					t.Fatalf("ListModels() error = %v, want %q", err, tc.want)
+				}
+				if tc.wantErr != nil && !errors.Is(err, tc.wantErr) {
+					t.Fatalf("ListModels() error = %v, want %v identity", err, tc.wantErr)
+				}
+				if strings.Contains(err.Error(), "ACP") || strings.Contains(err.Error(), "model options unavailable") {
+					t.Fatalf("ListModels() returned removed ACP diagnostic: %v", err)
+				}
+				if len(rows) != 0 {
+					t.Fatalf("ListModels() rows = %#v, want none", rows)
+				}
+				reqs := executor.allRequests(t)
+				if len(reqs) != 1 || !slices.Equal(reqs[0].Args, []string{"--version"}) {
+					t.Fatalf("command requests = %#v, want only [--version]", reqs)
+				}
+				if got, want := len(probe.allRequests()), 0; tc.nilProbe && got != want {
+					t.Fatalf("OpenCode v2 probe calls = %d, want %d", got, want)
+				} else if !tc.nilProbe {
+					probe.singleRequest(t)
+				}
+			})
+		}
+	})
+
+	t.Run("Should resolve npx fallback and quoted paths with private env for OpenCode v2", func(t *testing.T) {
+		t.Parallel()
+
+		const probePayload = `{"data":[{"providerID":"opencode-go","id":"model","name":"Model","enabled":true}]}`
+
+		t.Run("Should use npx fallback when built-in native opencode is absent", func(t *testing.T) {
+			t.Parallel()
+
+			npxDir := t.TempDir()
+			npxName := "npx"
+			if runtime.GOOS == "windows" {
+				npxName += ".exe"
+			}
+			npxPath := filepath.Join(npxDir, npxName)
+			if err := os.WriteFile(npxPath, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+				t.Fatalf("WriteFile(npx fixture) error = %v", err)
+			}
+			workingDir := t.TempDir()
+			executor := &fakeDiscoveryExecutor{}
+			executor.handle = func(req DiscoveryCommandRequest) (DiscoveryCommandResult, error) {
+				if slices.Equal(req.Args, []string{"-y", "opencode-ai@latest", "--version"}) {
+					return DiscoveryCommandResult{Stdout: "opencode v2.6.7\n"}, nil
+				}
+				t.Errorf("unexpected command %#v", req)
+				return DiscoveryCommandResult{}, errors.New("unexpected command")
+			}
+			probe := &fakeOpenCodeV2Probe{payload: probePayload}
+			source := newLiveSourceForTest(t, "opencode", compozyconfig.BuiltinProviders()["opencode"],
+				&LiveProviderSourcesConfig{
+					BaseEnv:         []string{"PATH=" + npxDir, "HOME=" + t.TempDir()},
+					CommandExecutor: executor,
+					OpenCodeV2Probe: probe,
+					WorkingDir:      workingDir,
+				})
+			rows, err := source.ListModels(testutil.Context(t), ListOptions{Now: testTime(0)})
+			if err != nil {
+				t.Fatalf("ListModels() error = %v", err)
+			}
+			if got := rowModelIDs(rows); !slices.Equal(got, []string{"opencode-go/model"}) {
+				t.Fatalf("row ids = %#v", got)
+			}
+			versionReq := executor.singleRequest(t)
+			if versionReq.Command != npxPath ||
+				!slices.Equal(versionReq.Args, []string{"-y", "opencode-ai@latest", "--version"}) {
+				t.Fatalf("versionReq = %#v, want npx -y opencode-ai@latest --version", versionReq)
+			}
+			probeReq := probe.singleRequest(t)
+			if probeReq.ProviderID != "opencode" || probeReq.Executable != npxPath ||
+				!slices.Equal(probeReq.Args, []string{"-y", "opencode-ai@latest"}) ||
+				probeReq.Cwd != workingDir || probeReq.Timeout != versionReq.Timeout ||
+				!slices.Equal(probeReq.Env, versionReq.Env) {
+				t.Fatalf("probeReq = %#v, want npx base args without serve or acp suffix", probeReq)
+			}
+		})
+
+		t.Run("Should quote executable path with spaces and keep private assignments in env only", func(t *testing.T) {
+			t.Parallel()
+
+			spaceDir := filepath.Join(t.TempDir(), "my opencode bin")
+			if err := os.MkdirAll(spaceDir, 0o755); err != nil {
+				t.Fatalf("MkdirAll() error = %v", err)
+			}
+			exeName := "opencode"
+			if runtime.GOOS == "windows" {
+				exeName += ".exe"
+			}
+			exePath := filepath.Join(spaceDir, exeName)
+			if err := os.WriteFile(exePath, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+				t.Fatalf("WriteFile(opencode fixture) error = %v", err)
+			}
+			workingDir := t.TempDir()
+			executor := &fakeDiscoveryExecutor{}
+			executor.handle = func(req DiscoveryCommandRequest) (DiscoveryCommandResult, error) {
+				if slices.Equal(req.Args, []string{"--version"}) {
+					return DiscoveryCommandResult{Stdout: "opencode v2.6.7\n"}, nil
+				}
+				t.Errorf("unexpected command %#v", req)
+				return DiscoveryCommandResult{}, errors.New("unexpected command")
+			}
+			probe := &fakeOpenCodeV2Probe{payload: probePayload}
+			provider := compozyconfig.BuiltinProviders()["opencode"]
+			provider.Command = "FOO=bar " + shellquote.Join(exePath, "acp")
+			provider.CommandIsBuiltin = false
+			source := newLiveSourceForTest(t, "opencode", provider, &LiveProviderSourcesConfig{
+				BaseEnv:         []string{"PATH=/bin", "HOME=" + t.TempDir()},
+				CommandExecutor: executor,
+				OpenCodeV2Probe: probe,
+				WorkingDir:      workingDir,
+			})
+			if _, err := source.ListModels(testutil.Context(t), ListOptions{Now: testTime(0)}); err != nil {
+				t.Fatalf("ListModels() error = %v", err)
+			}
+			versionReq := executor.singleRequest(t)
+			if versionReq.Command != exePath || envValue(versionReq.Env, "FOO") != "bar" {
+				t.Fatalf("versionReq = %#v, want exePath=%q and FOO=bar in env", versionReq, exePath)
+			}
+			probeReq := probe.singleRequest(t)
+			if probeReq.ProviderID != "opencode" || probeReq.Executable != exePath ||
+				len(probeReq.Args) != 0 || probeReq.Cwd != workingDir ||
+				envValue(probeReq.Env, "FOO") != "bar" {
+				t.Fatalf("probeReq = %#v, want resolved exePath=%q and FOO=bar in env", probeReq, exePath)
+			}
+			if strings.Contains(probeReq.Executable, "FOO=bar") ||
+				slices.Contains(probeReq.Args, "FOO=bar") {
+				t.Fatalf("private assignment leaked into probe arguments: %#v", probeReq)
+			}
+		})
+	})
+
 	t.Run("Should keep OpenCode discovery opt-out and explicit overrides authoritative", func(t *testing.T) {
 		t.Parallel()
 
@@ -1874,9 +2366,11 @@ opencode/provider-managed
 			provider := compozyconfig.BuiltinProviders()["opencode"]
 			provider.Models.Discovery.Enabled = &disabled
 			executor := &fakeDiscoveryExecutor{}
+			probe := &fakeOpenCodeV2Probe{}
 			source := newLiveSourceForTest(t, "opencode", provider, &LiveProviderSourcesConfig{
 				BaseEnv:         openCodeFixtureEnv(t),
 				CommandExecutor: executor,
+				OpenCodeV2Probe: probe,
 			})
 			_, err := source.ListModels(testutil.Context(t), ListOptions{Now: testTime(0)})
 			if !errors.Is(err, ErrSourceDisabled) {
@@ -1884,6 +2378,9 @@ opencode/provider-managed
 			}
 			if got := len(executor.allRequests(t)); got != 0 {
 				t.Fatalf("len(requests) = %d, want none", got)
+			}
+			if got := len(probe.allRequests()); got != 0 {
+				t.Fatalf("OpenCode v2 probe calls = %d, want 0", got)
 			}
 		})
 
@@ -1899,9 +2396,11 @@ opencode/provider-managed
 				}
 				return DiscoveryCommandResult{Stdout: "acme/model\n"}, nil
 			}
+			probe := &fakeOpenCodeV2Probe{}
 			source := newLiveSourceForTest(t, "opencode", provider, &LiveProviderSourcesConfig{
 				BaseEnv:         openCodeFixtureEnv(t),
 				CommandExecutor: executor,
+				OpenCodeV2Probe: probe,
 			})
 			rows, err := source.ListModels(testutil.Context(t), ListOptions{Now: testTime(0)})
 			if err != nil {
@@ -1914,7 +2413,42 @@ opencode/provider-managed
 			if req.Command != "opencode" || !slices.Equal(req.Args, []string{"models", "--verbose"}) {
 				t.Fatalf("explicit request = %#v", req)
 			}
+			if got := len(probe.allRequests()); got != 0 {
+				t.Fatalf("OpenCode v2 probe calls = %d, want 0", got)
+			}
 		})
+
+		t.Run(
+			"Should execute an explicit discovery endpoint unchanged without version probe or v2 probe",
+			func(t *testing.T) {
+				t.Parallel()
+
+				server := liveJSONServer(t, func(_ *http.Request) string {
+					return `{"data":[{"id":"acme/endpoint-model","name":"Endpoint model"}]}`
+				})
+				provider := compozyconfig.BuiltinProviders()["opencode"]
+				provider.Models.Discovery.Endpoint = server.URL
+				executor := &fakeDiscoveryExecutor{}
+				probe := &fakeOpenCodeV2Probe{}
+				source := newLiveSourceForTest(t, "opencode", provider, &LiveProviderSourcesConfig{
+					BaseEnv:         openCodeFixtureEnv(t),
+					CommandExecutor: executor,
+					OpenCodeV2Probe: probe,
+				})
+				rows, err := source.ListModels(testutil.Context(t), ListOptions{Now: testTime(0)})
+				if err != nil {
+					t.Fatalf("ListModels() error = %v", err)
+				}
+				if got := rowModelIDs(rows); !slices.Equal(got, []string{"acme/endpoint-model"}) {
+					t.Fatalf("row ids = %#v", got)
+				}
+				if got := len(executor.allRequests(t)); got != 0 {
+					t.Fatalf("command requests = %d, want 0", got)
+				}
+				if got := len(probe.allRequests()); got != 0 {
+					t.Fatalf("OpenCode v2 probe calls = %d, want 0", got)
+				}
+			})
 
 		t.Run("Should keep an opaque wrapper with explicit override authoritative", func(t *testing.T) {
 			t.Parallel()
@@ -1924,9 +2458,11 @@ opencode/provider-managed
 			executor := &fakeDiscoveryExecutor{
 				result: DiscoveryCommandResult{Stdout: "acme/model\n"},
 			}
+			probe := &fakeOpenCodeV2Probe{}
 			source := newLiveSourceForTest(t, "opencode", provider, &LiveProviderSourcesConfig{
 				BaseEnv:         openCodeFixtureEnv(t),
 				CommandExecutor: executor,
+				OpenCodeV2Probe: probe,
 			})
 			rows, err := source.ListModels(testutil.Context(t), ListOptions{Now: testTime(0)})
 			if err != nil {
@@ -1939,6 +2475,9 @@ opencode/provider-managed
 			if req.Command != "custom-models" || !slices.Equal(req.Args, []string{"--account", "secondary"}) {
 				t.Fatalf("override request = %#v", req)
 			}
+			if got := len(probe.allRequests()); got != 0 {
+				t.Fatalf("OpenCode v2 probe calls = %d, want 0", got)
+			}
 		})
 
 		t.Run("Should fail an opaque wrapper without override actionably without probing", func(t *testing.T) {
@@ -1947,9 +2486,11 @@ opencode/provider-managed
 			binDir := writeOpenCodeFixture(t)
 			provider := compozyconfig.ProviderConfig{Command: binDir + "/opencode acp --wrapper-only"}
 			executor := &fakeDiscoveryExecutor{}
+			probe := &fakeOpenCodeV2Probe{}
 			source := newLiveSourceForTest(t, "opencode", provider, &LiveProviderSourcesConfig{
 				BaseEnv:         []string{"PATH=" + binDir, "HOME=" + t.TempDir()},
 				CommandExecutor: executor,
+				OpenCodeV2Probe: probe,
 			})
 			_, err := source.ListModels(testutil.Context(t), ListOptions{Now: testTime(0)})
 			want := "model catalog: OpenCode launch command requires an explicit " +
@@ -1960,6 +2501,9 @@ opencode/provider-managed
 			if got := len(executor.allRequests(t)); got != 0 {
 				t.Fatalf("len(requests) = %d, want none", got)
 			}
+			if got := len(probe.allRequests()); got != 0 {
+				t.Fatalf("OpenCode v2 probe calls = %d, want 0", got)
+			}
 		})
 
 		t.Run("Should keep the overlay explicit-path requirement without discovery", func(t *testing.T) {
@@ -1967,9 +2511,11 @@ opencode/provider-managed
 
 			provider := compozyconfig.ProviderConfig{RuntimeProvider: "opencode"}
 			executor := &fakeDiscoveryExecutor{}
+			probe := &fakeOpenCodeV2Probe{}
 			source := newLiveSourceForTest(t, "opencode-extra", provider, &LiveProviderSourcesConfig{
 				BaseEnv:         openCodeFixtureEnv(t),
 				CommandExecutor: executor,
+				OpenCodeV2Probe: probe,
 			})
 			_, err := source.ListModels(testutil.Context(t), ListOptions{Now: testTime(0)})
 			if err == nil || !strings.Contains(err.Error(), "requires models.discovery.command") {
@@ -1977,6 +2523,9 @@ opencode/provider-managed
 			}
 			if got := len(executor.allRequests(t)); got != 0 {
 				t.Fatalf("len(requests) = %d, want none", got)
+			}
+			if got := len(probe.allRequests()); got != 0 {
+				t.Fatalf("OpenCode v2 probe calls = %d, want 0", got)
 			}
 		})
 	})
@@ -1994,10 +2543,12 @@ opencode/provider-managed
 				}
 				return DiscoveryCommandResult{}, context.DeadlineExceeded
 			}
+			probe := &fakeOpenCodeV2Probe{}
 			source := newLiveSourceForTest(t, "opencode", compozyconfig.BuiltinProviders()["opencode"],
 				&LiveProviderSourcesConfig{
 					BaseEnv:         openCodeFixtureEnv(t),
 					CommandExecutor: executor,
+					OpenCodeV2Probe: probe,
 					DefaultTimeout:  50 * time.Millisecond,
 				})
 			ctx, cancel := context.WithTimeout(testutil.Context(t), 50*time.Millisecond)
@@ -2008,6 +2559,9 @@ opencode/provider-managed
 			}
 			if got := len(executor.allRequests(t)); got != 1 {
 				t.Fatalf("len(requests) = %d, want only the version probe", got)
+			}
+			if got := len(probe.allRequests()); got != 0 {
+				t.Fatalf("OpenCode v2 probe calls = %d, want 0", got)
 			}
 		})
 
@@ -2020,10 +2574,12 @@ opencode/provider-managed
 				cancel()
 				return DiscoveryCommandResult{Stdout: "opencode v2.0.32\n"}, nil
 			}
+			probe := &fakeOpenCodeV2Probe{}
 			source := newLiveSourceForTest(t, "opencode", compozyconfig.BuiltinProviders()["opencode"],
 				&LiveProviderSourcesConfig{
 					BaseEnv:         openCodeFixtureEnv(t),
 					CommandExecutor: executor,
+					OpenCodeV2Probe: probe,
 				})
 			_, err := source.ListModels(ctx, ListOptions{Now: testTime(0)})
 			if !errors.Is(err, context.Canceled) {
@@ -2032,32 +2588,8 @@ opencode/provider-managed
 			if got := len(executor.allRequests(t)); got != 1 {
 				t.Fatalf("len(requests) = %d, want only the version probe", got)
 			}
-		})
-
-		t.Run("Should never echo raw output on stderr-free v2 listing failure", func(t *testing.T) {
-			t.Parallel()
-
-			executor := &fakeDiscoveryExecutor{}
-			executor.handle = func(req DiscoveryCommandRequest) (DiscoveryCommandResult, error) {
-				if slices.Equal(req.Args, []string{"--version"}) {
-					return DiscoveryCommandResult{Stdout: "opencode v2.0.32\n"}, nil
-				}
-				return DiscoveryCommandResult{
-					Stdout:   `{"data":[],"settings":{"k":"v"}}`,
-					ExitCode: 1,
-				}, nil
-			}
-			source := newLiveSourceForTest(t, "opencode", compozyconfig.BuiltinProviders()["opencode"],
-				&LiveProviderSourcesConfig{
-					BaseEnv:         openCodeFixtureEnv(t),
-					CommandExecutor: executor,
-				})
-			_, err := source.ListModels(testutil.Context(t), ListOptions{Now: testTime(0)})
-			if err == nil || !strings.Contains(err.Error(), "no diagnostic output") {
-				t.Fatalf("ListModels() error = %v, want stderr-free listing failure", err)
-			}
-			if strings.Contains(err.Error(), `"data"`) {
-				t.Fatalf("listing diagnostic echoes raw response: %v", err)
+			if got := len(probe.allRequests()); got != 0 {
+				t.Fatalf("OpenCode v2 probe calls = %d, want 0", got)
 			}
 		})
 
@@ -2100,13 +2632,13 @@ opencode/provider-managed
 			}
 		})
 
-		t.Run("Should never retry another version or installation on listing failure", func(t *testing.T) {
+		t.Run("Should never retry another version or installation on v1 listing failure", func(t *testing.T) {
 			t.Parallel()
 
 			executor := &fakeDiscoveryExecutor{}
 			executor.handle = func(req DiscoveryCommandRequest) (DiscoveryCommandResult, error) {
 				if slices.Equal(req.Args, []string{"--version"}) {
-					return DiscoveryCommandResult{Stdout: "opencode v2.0.32\n"}, nil
+					return DiscoveryCommandResult{Stdout: "opencode v1.18.33\n"}, nil
 				}
 				return DiscoveryCommandResult{
 					Stdout:   "SHOULD NOT ECHO STDOUT",
@@ -2114,10 +2646,12 @@ opencode/provider-managed
 					ExitCode: 1,
 				}, nil
 			}
+			probe := &fakeOpenCodeV2Probe{}
 			source := newLiveSourceForTest(t, "opencode", compozyconfig.BuiltinProviders()["opencode"],
 				&LiveProviderSourcesConfig{
 					BaseEnv:         openCodeFixtureEnv(t),
 					CommandExecutor: executor,
+					OpenCodeV2Probe: probe,
 				})
 			_, err := source.ListModels(testutil.Context(t), ListOptions{Now: testTime(0)})
 			if err == nil || !strings.Contains(err.Error(), "exited 1") {
@@ -2129,6 +2663,9 @@ opencode/provider-managed
 			}
 			if got := len(executor.allRequests(t)); got != 2 {
 				t.Fatalf("len(requests) = %d, want version plus one listing", got)
+			}
+			if got := len(probe.allRequests()); got != 0 {
+				t.Fatalf("OpenCode v2 probe calls = %d, want 0", got)
 			}
 		})
 	})
@@ -3166,7 +3703,7 @@ func TestLiveDiscoverySupportTypes(t *testing.T) {
 func TestLiveDiscoveryHelperProcess(t *testing.T) {
 	t.Run("Should serve ACP discovery responses", func(t *testing.T) {
 		mode := os.Getenv("COMPOZY_LIVE_DISCOVERY_HELPER")
-		if mode != "auth-required" && mode != "copilot-duplicate-model" {
+		if mode != "auth-required" && mode != "copilot-duplicate-model" && mode != "deferred-acp-catalog" {
 			return
 		}
 		const copilotModelOptions = `[{"id":"model","name":"Model","category":"model","type":"select",` +
@@ -3174,6 +3711,26 @@ func TestLiveDiscoveryHelperProcess(t *testing.T) {
 			`{"group":"recommended","name":"Recommended","options":[{"value":"auto","name":"Auto"}]},` +
 			`{"group":"all","name":"All","options":[{"value":"auto","name":"Duplicate Auto"},` +
 			`{"value":"claude-sonnet-5","name":"Claude Sonnet 5"}]}]}]`
+		deferredModelOptions := func(current string, includeLate bool) string {
+			late := ""
+			if includeLate {
+				late = `,{"value":"catalog-late-model","name":"catalog-late-model"}`
+			}
+			return fmt.Sprintf(
+				`[{"id":"model","name":"Model","category":"model","type":"select",`+
+					`"currentValue":%q,"options":[{"value":"new-model","name":"new-model"},`+
+					`{"value":"other-model","name":"other-model"}%s]}]`,
+				current,
+				late,
+			)
+		}
+		var writeMu sync.Mutex
+		write := func(format string, args ...any) error {
+			writeMu.Lock()
+			defer writeMu.Unlock()
+			_, err := fmt.Fprintf(os.Stdout, format, args...)
+			return err
+		}
 		scanner := bufio.NewScanner(os.Stdin)
 		for scanner.Scan() {
 			var request struct {
@@ -3189,24 +3746,47 @@ func TestLiveDiscoveryHelperProcess(t *testing.T) {
 			case "initialize":
 				payload = `"result":{"protocolVersion":1,"agentCapabilities":{},"authMethods":[]}`
 			case "session/new":
-				if mode == "auth-required" {
+				switch mode {
+				case "auth-required":
 					payload = `"error":{"code":-32000,"message":"Authentication required"}`
-				} else {
+				case "deferred-acp-catalog":
+					payload = `"result":{"sessionId":"inspection","configOptions":` +
+						deferredModelOptions("new-model", false) + `}`
+				default:
 					payload = `"result":{"sessionId":"inspection","configOptions":` +
 						fmt.Sprintf(copilotModelOptions, "auto") + `}`
 				}
 			case "session/set_config_option":
-				payload = `"result":{"configOptions":` + fmt.Sprintf(copilotModelOptions, request.Params.Value) + `}`
+				if mode == "deferred-acp-catalog" {
+					payload = `"result":{"configOptions":` +
+						deferredModelOptions(request.Params.Value, true) + `}`
+				} else {
+					payload = `"result":{"configOptions":` +
+						fmt.Sprintf(copilotModelOptions, request.Params.Value) + `}`
+				}
 			default:
 				continue
 			}
-			if _, err := fmt.Fprintf(
-				os.Stdout,
+			if err := write(
 				"{\"jsonrpc\":\"2.0\",\"id\":%s,%s}\n",
 				request.ID,
 				payload,
 			); err != nil {
 				t.Fatal(err)
+			}
+			if request.Method == "session/new" && mode == "deferred-acp-catalog" {
+				go func() {
+					time.Sleep(150 * time.Millisecond)
+					if err := write(
+						"{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{"+
+							"\"sessionId\":\"inspection\",\"update\":{"+
+							"\"sessionUpdate\":\"config_option_update\",\"configOptions\":%s}}}\n",
+						deferredModelOptions("new-model", true),
+					); err != nil {
+						// Best-effort diagnostic: inspection may already have closed stdout.
+						fmt.Fprintf(os.Stderr, "write deferred catalog update: %v\n", err)
+					}
+				}()
 			}
 		}
 		if err := scanner.Err(); err != nil {
@@ -3223,6 +3803,1036 @@ func TestLiveDiscoveryHelperProcess(t *testing.T) {
 		if _, err := fmt.Fprint(os.Stdout, payload); err != nil {
 			t.Fatalf("Fprint(stdout) error = %v", err)
 		}
+		os.Exit(0)
+	})
+}
+
+func TestStdioOpenCodeV2Probe(t *testing.T) {
+	t.Parallel()
+
+	t.Run(
+		"Should launch disposable serve server and fetch settled models through loopback Basic Auth",
+		func(t *testing.T) {
+			t.Parallel()
+
+			req, logPath, workDir := newOpenCodeV2ProbeHelperRequest(
+				t, "happy", 5*time.Second,
+				"OPENCODE_SERVER_PASSWORD=inherited-password",
+				"OPENCODE_SERVER_USERNAME=inherited-user",
+			)
+			probe := StdioOpenCodeV2Probe{}
+			body, err := probe.FetchModels(testutil.Context(t), req)
+			if err != nil {
+				t.Fatalf("FetchModels() error = %v", err)
+			}
+			rows, err := parseOpenCodeV2ModelRows("opencode", body, testTime(0))
+			if err != nil || len(rows) != 1 || rows[0].ModelID != "opencode-go/probe-model" ||
+				rows[0].DisplayName != "Probe model" ||
+				rows[0].ContextWindow == nil || *rows[0].ContextWindow != 1000 ||
+				rows[0].SupportsTools == nil || !*rows[0].SupportsTools ||
+				!slices.Equal(rows[0].ReasoningEfforts, []ReasoningEffort{"low", "high"}) {
+				t.Fatalf("FetchModels() body = %q, rows = %#v, error = %v", body, rows, err)
+			}
+
+			lines := readOpenCodeV2HelperLog(t, logPath)
+			argsJSON := openCodeV2HelperLogValue(t, lines, "args=")
+			var gotArgs []string
+			if err := json.Unmarshal([]byte(argsJSON), &gotArgs); err != nil {
+				t.Fatalf("unmarshal helper args %q error = %v", argsJSON, err)
+			}
+			wantArgs := append(slices.Clone(req.Args), "serve", "--stdio", "--port", "0")
+			if !slices.Equal(gotArgs, wantArgs) {
+				t.Fatalf("helper args = %#v, want %#v", gotArgs, wantArgs)
+			}
+			assertOpenCodeV2HelperSameDir(t, openCodeV2HelperLogValue(t, lines, "cwd="), workDir)
+			if got := openCodeV2HelperLogValue(t, lines, "env_marker="); got != "preserved" {
+				t.Fatalf("helper filtered env = %q, want preserved", got)
+			}
+			if got := openCodeV2HelperLogValue(t, lines, "env_username="); got != "opencode" {
+				t.Fatalf("helper OPENCODE_SERVER_USERNAME = %q, want opencode", got)
+			}
+			firstPassword := openCodeV2HelperLogValue(t, lines, "env_password=")
+			if firstPassword == "" || firstPassword == "inherited-password" {
+				t.Fatalf("helper OPENCODE_SERVER_PASSWORD = %q, want fresh value overriding inherited", firstPassword)
+			}
+			pluginLines := openCodeV2HelperRequestLines(lines, "/api/plugin")
+			if len(pluginLines) != 3 {
+				t.Fatalf("plugin requests = %d, want initial empty polls then ready: %#v", len(pluginLines), lines)
+			}
+			for _, line := range pluginLines {
+				assertOpenCodeV2HelperRequestLine(t, line, workDir)
+			}
+			modelLines := openCodeV2HelperRequestLines(lines, "/api/model")
+			if len(modelLines) != 1 {
+				t.Fatalf("model requests = %d, want exactly one: %#v", len(modelLines), lines)
+			}
+			assertOpenCodeV2HelperRequestLine(t, modelLines[0], workDir)
+			if got := openCodeV2HelperLogValue(t, lines, "plugin_polls="); got != "3" {
+				t.Fatalf("helper plugin_polls = %q, want 3", got)
+			}
+			if got := openCodeV2HelperLogValue(t, lines, "model_calls="); got != "1" {
+				t.Fatalf("helper model_calls = %q, want 1", got)
+			}
+			if len(openCodeV2HelperLogValues(lines, "exited-cleanly")) != 1 {
+				t.Fatalf("helper did not exit cleanly after stdin EOF: %#v", lines)
+			}
+			pid, err := strconv.Atoi(openCodeV2HelperLogValue(t, lines, "pid="))
+			if err != nil {
+				t.Fatalf("parse helper pid error = %v", err)
+			}
+			waitForOpenCodeV2ProcessGone(t, pid, 2*time.Second)
+
+			if _, err := probe.FetchModels(testutil.Context(t), req); err != nil {
+				t.Fatalf("FetchModels(second) error = %v", err)
+			}
+			secondLines := readOpenCodeV2HelperLog(t, logPath)
+			passwords := openCodeV2HelperLogValues(secondLines, "env_password=")
+			if len(passwords) != 2 || passwords[0] == passwords[1] || slices.Contains(passwords, "inherited-password") {
+				t.Fatalf("ephemeral passwords = %#v, want two distinct fresh values", passwords)
+			}
+			if got := len(openCodeV2HelperLogValues(secondLines, "exited-cleanly")); got != 2 {
+				t.Fatalf("clean helper exits = %d, want 2: %#v", got, secondLines)
+			}
+		},
+	)
+
+	t.Run("Should fall through to model when plugin returns 404", func(t *testing.T) {
+		t.Parallel()
+
+		req, logPath, workDir := newOpenCodeV2ProbeHelperRequest(t, "plugin-404", 3*time.Second)
+		body, err := (StdioOpenCodeV2Probe{}).FetchModels(testutil.Context(t), req)
+		if err != nil {
+			t.Fatalf("FetchModels() error = %v", err)
+		}
+		rows, err := parseOpenCodeV2ModelRows("opencode", body, testTime(0))
+		if err != nil || len(rows) != 1 || rows[0].ModelID != "opencode-go/probe-model" {
+			t.Fatalf("FetchModels() body = %q, rows = %#v, error = %v", body, rows, err)
+		}
+		lines := readOpenCodeV2HelperLog(t, logPath)
+		if got := len(openCodeV2HelperRequestLines(lines, "/api/plugin")); got != 1 {
+			t.Fatalf("plugin requests = %d, want 1 for 404 fallback", got)
+		}
+		modelLines := openCodeV2HelperRequestLines(lines, "/api/model")
+		if len(modelLines) != 1 {
+			t.Fatalf("model requests = %d, want 1", len(modelLines))
+		}
+		assertOpenCodeV2HelperRequestLine(t, modelLines[0], workDir)
+	})
+
+	t.Run("Should reject plugin readiness failures", func(t *testing.T) {
+		t.Parallel()
+
+		for _, tc := range []struct {
+			name string
+			mode string
+			want string
+		}{
+			{
+				name: "plugin 500",
+				mode: "plugin-500",
+				want: "model catalog: OpenCode v2 plugin readiness check failed: HTTP 500",
+			},
+			{
+				name: "malformed plugin JSON",
+				mode: "plugin-malformed",
+				want: "model catalog: OpenCode v2 plugin readiness check failed: malformed readiness response",
+			},
+		} {
+			t.Run("Should fail on "+tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				req, logPath, _ := newOpenCodeV2ProbeHelperRequest(t, tc.mode, 3*time.Second)
+				_, err := (StdioOpenCodeV2Probe{}).FetchModels(testutil.Context(t), req)
+				if err == nil || !strings.HasPrefix(err.Error(), tc.want) {
+					t.Fatalf("FetchModels() error = %v, want prefix %q", err, tc.want)
+				}
+				lines := readOpenCodeV2HelperLog(t, logPath)
+				if got := len(openCodeV2HelperRequestLines(lines, "/api/plugin")); got != 1 {
+					t.Fatalf("plugin requests = %d, want 1", got)
+				}
+				if got := len(openCodeV2HelperRequestLines(lines, "/api/model")); got != 0 {
+					t.Fatalf("model requests = %d, want 0 after plugin failure", got)
+				}
+			})
+		}
+	})
+
+	t.Run("Should reject model request status failures and return malformed bodies to the parser", func(t *testing.T) {
+		t.Parallel()
+
+		t.Run("Should fail on model 500", func(t *testing.T) {
+			t.Parallel()
+
+			req, logPath, _ := newOpenCodeV2ProbeHelperRequest(t, "model-500", 3*time.Second)
+			_, err := (StdioOpenCodeV2Probe{}).FetchModels(testutil.Context(t), req)
+			want := "model catalog: OpenCode v2 model request failed: HTTP 500"
+			if err == nil || err.Error() != want {
+				t.Fatalf("FetchModels() error = %v, want %q", err, want)
+			}
+			lines := readOpenCodeV2HelperLog(t, logPath)
+			if got := len(openCodeV2HelperRequestLines(lines, "/api/model")); got != 1 {
+				t.Fatalf("model requests = %d, want 1", got)
+			}
+		})
+
+		t.Run("Should return malformed model body for parser rejection", func(t *testing.T) {
+			t.Parallel()
+
+			req, _, _ := newOpenCodeV2ProbeHelperRequest(t, "model-malformed", 3*time.Second)
+			body, err := (StdioOpenCodeV2Probe{}).FetchModels(testutil.Context(t), req)
+			if err != nil || body != "{oops" {
+				t.Fatalf("FetchModels() = %q, %v, want malformed body without probe error", body, err)
+			}
+			rows, err := parseOpenCodeV2ModelRows("opencode", body, testTime(0))
+			if err == nil || err.Error() != "model catalog: invalid OpenCode v2 model payload" || len(rows) != 0 {
+				t.Fatalf("parseOpenCodeV2ModelRows() = %#v, %v, want invalid payload", rows, err)
+			}
+		})
+	})
+
+	t.Run("Should reject invalid loopback URL handshakes", func(t *testing.T) {
+		t.Parallel()
+
+		for _, rawURL := range []string{
+			"https://127.0.0.1:43210",
+			"http://192.0.2.10:43210",
+			"http://127.0.0.1",
+			"http://127.0.0.1:0",
+			"http://127.0.0.1:65536",
+			"http://user:pass@127.0.0.1:43210",
+			"http://127.0.0.1:43210/extra",
+			"http://127.0.0.1:43210?x=1",
+			"ftp://localhost:43210",
+		} {
+			t.Run("Should reject URL "+rawURL, func(t *testing.T) {
+				t.Parallel()
+
+				req, _, _ := newOpenCodeV2ProbeHelperRequest(
+					t, "invalid-url", 2*time.Second,
+					"COMPOZY_OPENCODE_V2_HELPER_URL="+rawURL,
+				)
+				_, err := (StdioOpenCodeV2Probe{}).FetchModels(testutil.Context(t), req)
+				if err == nil || err.Error() != "model catalog: OpenCode v2 server reported an invalid URL" {
+					t.Fatalf("FetchModels() error = %v, want invalid URL", err)
+				}
+			})
+		}
+	})
+
+	t.Run("Should redact missing URL stderr and replace inherited credentials", func(t *testing.T) {
+		t.Parallel()
+
+		req, logPath, _ := newOpenCodeV2ProbeHelperRequest(
+			t, "exit-before-url", 2*time.Second,
+			"OPENCODE_SERVER_PASSWORD=inherited-password",
+			"OPENCODE_SERVER_USERNAME=inherited-user",
+			"OPENAI_API_KEY=inherited-api-key",
+		)
+		_, err := (StdioOpenCodeV2Probe{}).FetchModels(testutil.Context(t), req)
+		prefix := "model catalog: OpenCode v2 server did not report a loopback URL"
+		if err == nil || !strings.HasPrefix(err.Error(), prefix) {
+			t.Fatalf("FetchModels() error = %v, want prefix %q", err, prefix)
+		}
+		lines := readOpenCodeV2HelperLog(t, logPath)
+		password := openCodeV2HelperLogValue(t, lines, "env_password=")
+		if password == "" || password == "inherited-password" {
+			t.Fatalf("child password = %q, want fresh value overriding inherited", password)
+		}
+		if got := openCodeV2HelperLogValue(t, lines, "env_username="); got != "opencode" {
+			t.Fatalf("child username = %q, want opencode", got)
+		}
+		if !strings.Contains(err.Error(), "[REDACTED]") {
+			t.Fatalf("FetchModels() error = %q, want redacted stderr detail", err)
+		}
+		for _, secret := range []string{
+			password,
+			"inherited-password",
+			"inherited-user",
+			"inherited-api-key",
+			"sentinel-secret",
+		} {
+			if strings.Contains(err.Error(), secret) {
+				t.Fatalf("FetchModels() error leaks %q: %v", secret, err)
+			}
+		}
+		for _, arg := range req.Args {
+			if strings.Contains(arg, "inherited-password") || strings.Contains(arg, "inherited-user") ||
+				strings.Contains(arg, password) {
+				t.Fatalf("credentials leaked into args: %#v", req.Args)
+			}
+		}
+	})
+
+	t.Run("Should refuse redirects without following or forwarding credentials", func(t *testing.T) {
+		t.Parallel()
+
+		for _, tc := range []struct {
+			name string
+			mode string
+			want string
+		}{
+			{
+				name: "plugin redirect",
+				mode: "redirect-plugin",
+				want: "model catalog: OpenCode v2 plugin readiness check failed: HTTP 302",
+			},
+			{
+				name: "model redirect",
+				mode: "redirect-model",
+				want: "model catalog: OpenCode v2 model request failed: HTTP 302",
+			},
+		} {
+			t.Run("Should refuse "+tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				req, logPath, _ := newOpenCodeV2ProbeHelperRequest(t, tc.mode, 3*time.Second)
+				_, err := (StdioOpenCodeV2Probe{}).FetchModels(testutil.Context(t), req)
+				if err == nil || err.Error() != tc.want {
+					t.Fatalf("FetchModels() error = %v, want %q", err, tc.want)
+				}
+				lines := readOpenCodeV2HelperLog(t, logPath)
+				if got := len(openCodeV2HelperLogValues(lines, "redirect-target=hit")); got != 0 {
+					t.Fatalf("redirect target was followed: %#v", lines)
+				}
+				if tc.mode == "redirect-plugin" &&
+					len(openCodeV2HelperRequestLines(lines, "/api/model")) != 0 {
+					t.Fatalf("model requested after refused plugin redirect: %#v", lines)
+				}
+			})
+		}
+	})
+
+	t.Run("Should ignore proxy environment variables for loopback requests", func(t *testing.T) {
+		t.Parallel()
+
+		var proxyHits atomic.Int64
+		proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			proxyHits.Add(1)
+			w.WriteHeader(http.StatusBadGateway)
+		}))
+		t.Cleanup(proxy.Close)
+		req, _, _ := newOpenCodeV2ProbeHelperRequest(
+			t, "happy", 5*time.Second,
+			"HTTP_PROXY="+proxy.URL,
+			"HTTPS_PROXY="+proxy.URL,
+			"ALL_PROXY="+proxy.URL,
+			"http_proxy="+proxy.URL,
+			"https_proxy="+proxy.URL,
+			"all_proxy="+proxy.URL,
+		)
+		if _, err := (StdioOpenCodeV2Probe{}).FetchModels(testutil.Context(t), req); err != nil {
+			t.Fatalf("FetchModels() error = %v", err)
+		}
+		if got := proxyHits.Load(); got != 0 {
+			t.Fatalf("proxy requests = %d, want 0", got)
+		}
+	})
+
+	t.Run("Should cancel a hanging probe and kill its process group within the grace", func(t *testing.T) {
+		t.Parallel()
+
+		req, logPath, _ := newOpenCodeV2ProbeHelperRequest(t, "hang", 0)
+		ctx, cancel := context.WithCancel(testutil.Context(t))
+		defer cancel()
+		result := make(chan error, 1)
+		go func() {
+			_, err := (StdioOpenCodeV2Probe{}).FetchModels(ctx, req)
+			result <- err
+		}()
+		waitForOpenCodeV2HelperLog(t, logPath, "grandchild_pid=", 5*time.Second)
+		cancel()
+		started := time.Now()
+		var err error
+		select {
+		case err = <-result:
+		case <-time.After(6 * time.Second):
+			t.Fatal("FetchModels() did not return after cancellation")
+		}
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("FetchModels() error = %v, want context.Canceled", err)
+		}
+		if want := "model catalog: OpenCode v2 discovery canceled: context canceled"; err.Error() != want {
+			t.Fatalf("FetchModels() error = %q, want %q", err, want)
+		}
+		if elapsed := time.Since(started); elapsed < 3*time.Second || elapsed > 5*time.Second {
+			t.Fatalf("cleanup elapsed = %s, want bounded by 3s grace", elapsed)
+		}
+		lines := readOpenCodeV2HelperLog(t, logPath)
+		pid, parseErr := strconv.Atoi(openCodeV2HelperLogValue(t, lines, "pid="))
+		if parseErr != nil {
+			t.Fatalf("parse helper pid error = %v", parseErr)
+		}
+		grandchildPID, parseErr := strconv.Atoi(openCodeV2HelperLogValue(t, lines, "grandchild_pid="))
+		if parseErr != nil {
+			t.Fatalf("parse grandchild pid error = %v", parseErr)
+		}
+		waitForOpenCodeV2ProcessGone(t, pid, 2*time.Second)
+		waitForOpenCodeV2ProcessGone(t, grandchildPID, 2*time.Second)
+	})
+
+	t.Run("Should time out a hanging probe and clean up its process group", func(t *testing.T) {
+		t.Parallel()
+
+		req, logPath, _ := newOpenCodeV2ProbeHelperRequest(t, "hang", time.Second)
+		started := time.Now()
+		_, err := (StdioOpenCodeV2Probe{}).FetchModels(testutil.Context(t), req)
+		elapsed := time.Since(started)
+		want := "model catalog: OpenCode v2 discovery timed out after 1s: context deadline exceeded"
+		if !errors.Is(err, context.DeadlineExceeded) || err == nil || err.Error() != want {
+			t.Fatalf("FetchModels() error = %v, want %q", err, want)
+		}
+		if elapsed < time.Second || elapsed > 6*time.Second {
+			t.Fatalf("FetchModels() elapsed = %s, want timeout plus bounded cleanup", elapsed)
+		}
+		lines := readOpenCodeV2HelperLog(t, logPath)
+		if got := openCodeV2HelperLogValue(t, lines, "grandchild_pid="); got != "" {
+			grandchildPID, parseErr := strconv.Atoi(got)
+			if parseErr != nil {
+				t.Fatalf("parse grandchild pid error = %v", parseErr)
+			}
+			waitForOpenCodeV2ProcessGone(t, grandchildPID, 2*time.Second)
+		}
+		if got := openCodeV2HelperLogValue(t, lines, "pid="); got != "" {
+			pid, parseErr := strconv.Atoi(got)
+			if parseErr != nil {
+				t.Fatalf("parse helper pid error = %v", parseErr)
+			}
+			waitForOpenCodeV2ProcessGone(t, pid, 2*time.Second)
+		}
+	})
+
+	t.Run("Should cancel during plugin polling and kill its process group", func(t *testing.T) {
+		t.Parallel()
+
+		req, logPath, _ := newOpenCodeV2ProbeHelperRequest(t, "hang-plugin", 0)
+		ctx, cancel := context.WithCancel(testutil.Context(t))
+		defer cancel()
+		result := make(chan error, 1)
+		go func() {
+			_, err := (StdioOpenCodeV2Probe{}).FetchModels(ctx, req)
+			result <- err
+		}()
+		waitForOpenCodeV2HelperLog(t, logPath, "request method=GET path=/api/plugin", 5*time.Second)
+		waitForOpenCodeV2HelperLog(t, logPath, "grandchild_pid=", 5*time.Second)
+		cancel()
+		started := time.Now()
+		var err error
+		select {
+		case err = <-result:
+		case <-time.After(6 * time.Second):
+			t.Fatal("FetchModels() did not return after cancellation during plugin polling")
+		}
+		want := "model catalog: OpenCode v2 discovery canceled: context canceled"
+		if err == nil || !errors.Is(err, context.Canceled) || err.Error() != want {
+			t.Fatalf("FetchModels() error = %v, want %q", err, want)
+		}
+		if elapsed := time.Since(started); elapsed > 5*time.Second {
+			t.Fatalf("cleanup elapsed = %s, want bounded by 3s grace", elapsed)
+		}
+		lines := readOpenCodeV2HelperLog(t, logPath)
+		if got := len(openCodeV2HelperRequestLines(lines, "/api/plugin")); got == 0 {
+			t.Fatalf("plugin requests = 0, want polling before cancellation: %#v", lines)
+		}
+		if got := len(openCodeV2HelperRequestLines(lines, "/api/model")); got != 0 {
+			t.Fatalf("model requests = %d, want 0 after plugin cancellation", got)
+		}
+		assertOpenCodeV2HelperProcessesGone(t, lines)
+	})
+
+	t.Run("Should time out during plugin polling and clean up its process group", func(t *testing.T) {
+		t.Parallel()
+
+		req, logPath, _ := newOpenCodeV2ProbeHelperRequest(t, "hang-plugin", time.Second)
+		started := time.Now()
+		_, err := (StdioOpenCodeV2Probe{}).FetchModels(testutil.Context(t), req)
+		elapsed := time.Since(started)
+		want := "model catalog: OpenCode v2 discovery timed out after 1s: context deadline exceeded"
+		if err == nil || !errors.Is(err, context.DeadlineExceeded) || err.Error() != want {
+			t.Fatalf("FetchModels() error = %v, want %q", err, want)
+		}
+		if elapsed < time.Second || elapsed > 6*time.Second {
+			t.Fatalf("FetchModels() elapsed = %s, want timeout plus bounded cleanup", elapsed)
+		}
+		lines := readOpenCodeV2HelperLog(t, logPath)
+		if got := len(openCodeV2HelperRequestLines(lines, "/api/plugin")); got == 0 {
+			t.Fatalf("plugin requests = 0, want polling before timeout: %#v", lines)
+		}
+		if got := len(openCodeV2HelperRequestLines(lines, "/api/model")); got != 0 {
+			t.Fatalf("model requests = %d, want 0 after plugin timeout", got)
+		}
+		assertOpenCodeV2HelperProcessesGone(t, lines)
+	})
+
+	t.Run("Should cancel during model fetch and kill its process group", func(t *testing.T) {
+		t.Parallel()
+
+		req, logPath, _ := newOpenCodeV2ProbeHelperRequest(t, "hang-model", 0)
+		ctx, cancel := context.WithCancel(testutil.Context(t))
+		defer cancel()
+		result := make(chan error, 1)
+		go func() {
+			_, err := (StdioOpenCodeV2Probe{}).FetchModels(ctx, req)
+			result <- err
+		}()
+		waitForOpenCodeV2HelperLog(t, logPath, "model-stall=flushed", 5*time.Second)
+		waitForOpenCodeV2HelperLog(t, logPath, "grandchild_pid=", 5*time.Second)
+		cancel()
+		started := time.Now()
+		var err error
+		select {
+		case err = <-result:
+		case <-time.After(6 * time.Second):
+			t.Fatal("FetchModels() did not return after cancellation during model fetch")
+		}
+		want := "model catalog: OpenCode v2 discovery canceled: context canceled"
+		if err == nil || !errors.Is(err, context.Canceled) || err.Error() != want {
+			t.Fatalf("FetchModels() error = %v, want %q", err, want)
+		}
+		if elapsed := time.Since(started); elapsed > 5*time.Second {
+			t.Fatalf("cleanup elapsed = %s, want bounded by 3s grace", elapsed)
+		}
+		lines := readOpenCodeV2HelperLog(t, logPath)
+		if got := len(openCodeV2HelperRequestLines(lines, "/api/plugin")); got == 0 {
+			t.Fatalf("plugin requests = 0, want readiness before model fetch: %#v", lines)
+		}
+		if got := len(openCodeV2HelperRequestLines(lines, "/api/model")); got == 0 {
+			t.Fatalf("model requests = 0, want fetch before cancellation: %#v", lines)
+		}
+		assertOpenCodeV2HelperProcessesGone(t, lines)
+	})
+
+	t.Run("Should time out during model fetch and clean up its process group", func(t *testing.T) {
+		t.Parallel()
+
+		req, logPath, _ := newOpenCodeV2ProbeHelperRequest(t, "hang-model", time.Second)
+		started := time.Now()
+		_, err := (StdioOpenCodeV2Probe{}).FetchModels(testutil.Context(t), req)
+		elapsed := time.Since(started)
+		want := "model catalog: OpenCode v2 discovery timed out after 1s: context deadline exceeded"
+		if err == nil || !errors.Is(err, context.DeadlineExceeded) || err.Error() != want {
+			t.Fatalf("FetchModels() error = %v, want %q", err, want)
+		}
+		if elapsed < time.Second || elapsed > 6*time.Second {
+			t.Fatalf("FetchModels() elapsed = %s, want timeout plus bounded cleanup", elapsed)
+		}
+		lines := readOpenCodeV2HelperLog(t, logPath)
+		if got := len(openCodeV2HelperRequestLines(lines, "/api/plugin")); got == 0 {
+			t.Fatalf("plugin requests = 0, want readiness before model timeout: %#v", lines)
+		}
+		if got := len(openCodeV2HelperRequestLines(lines, "/api/model")); got == 0 {
+			t.Fatalf("model requests = 0, want fetch before timeout: %#v", lines)
+		}
+		assertOpenCodeV2HelperProcessesGone(t, lines)
+	})
+
+	t.Run("Should report missing URL when the server exits while a descendant holds stdout", func(t *testing.T) {
+		t.Parallel()
+
+		req, logPath, _ := newOpenCodeV2ProbeHelperRequest(
+			t,
+			"exit-before-url-open-stdout",
+			8*time.Second,
+			"OPENCODE_SERVER_PASSWORD=inherited-password",
+			"OPENAI_API_KEY=inherited-api-key",
+		)
+		started := time.Now()
+		_, err := (StdioOpenCodeV2Probe{}).FetchModels(testutil.Context(t), req)
+		elapsed := time.Since(started)
+		prefix := "model catalog: OpenCode v2 server did not report a loopback URL"
+		if err == nil || !strings.HasPrefix(err.Error(), prefix) {
+			t.Fatalf("FetchModels() error = %v, want prefix %q", err, prefix)
+		}
+		if errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "timed out") {
+			t.Fatalf("FetchModels() error = %v, want missing URL instead of timeout", err)
+		}
+		if elapsed > 6*time.Second {
+			t.Fatalf("FetchModels() elapsed = %s, want earlier than the 8s deadline", elapsed)
+		}
+		lines := readOpenCodeV2HelperLog(t, logPath)
+		password := openCodeV2HelperLogValue(t, lines, "env_password=")
+		if password == "" || password == "inherited-password" {
+			t.Fatalf("child password = %q, want fresh value overriding inherited", password)
+		}
+		if !strings.Contains(err.Error(), "[REDACTED]") {
+			t.Fatalf("FetchModels() error = %q, want redacted stderr detail", err)
+		}
+		for _, secret := range []string{
+			password,
+			"inherited-password",
+			"inherited-api-key",
+			"sentinel-secret",
+		} {
+			if strings.Contains(err.Error(), secret) {
+				t.Fatalf("FetchModels() error leaks %q: %v", secret, err)
+			}
+		}
+		assertOpenCodeV2HelperProcessesGone(t, lines)
+	})
+
+	t.Run("Should close pipe handles when the server exits normally", func(t *testing.T) {
+		t.Parallel()
+
+		req, _, _ := newOpenCodeV2ProbeHelperRequest(t, "exit-before-url", 5*time.Second)
+		opts := (StdioOpenCodeV2Probe{}).options()
+		server, err := startOpenCodeV2Server(t.Context(), req, "test-password", opts)
+		if err != nil {
+			t.Fatalf("startOpenCodeV2Server() error = %v", err)
+		}
+		t.Cleanup(func() {
+			if err := closeOpenCodeV2Files(server.stdin, server.stdout, server.stderr); err != nil {
+				t.Errorf("close OpenCode v2 fixture pipes: %v", err)
+			}
+		})
+		select {
+		case <-server.waitDone:
+		case <-time.After(5 * time.Second):
+			t.Fatal("helper did not exit before deadline")
+		}
+		started := time.Now()
+		if err := server.cleanup(t.Context(), opts); err != nil {
+			t.Fatalf("cleanup() error = %v", err)
+		}
+		if elapsed := time.Since(started); elapsed > 500*time.Millisecond {
+			t.Fatalf("cleanup() elapsed = %s, want reader completion before readTimer", elapsed)
+		}
+		for _, handle := range []struct {
+			name string
+			file *os.File
+		}{
+			{name: "stdin", file: server.stdin},
+			{name: "stdout", file: server.stdout},
+			{name: "stderr", file: server.stderr},
+		} {
+			if err := handle.file.Close(); !errors.Is(err, os.ErrClosed) {
+				t.Fatalf("%s.Close() error = %v, want os.ErrClosed", handle.name, err)
+			}
+		}
+	})
+
+	t.Run("Should preserve error identity in redacted OpenCode v2 errors", func(t *testing.T) {
+		t.Parallel()
+
+		err := json.Unmarshal([]byte("{oops"), &struct{}{})
+		if _, ok := errors.AsType[*json.SyntaxError](err); !ok {
+			t.Fatalf("expected *json.SyntaxError, got %T: %v", err, err)
+		}
+		wrapped := openCodeV2RedactedError(
+			"model catalog: OpenCode v2 plugin readiness check failed",
+			fmt.Errorf("malformed readiness response: secret-token: %w", err),
+			"secret-token",
+			[]string{"OPENAI_API_KEY=secret-key"},
+		)
+		if strings.Contains(wrapped.Error(), "secret-token") {
+			t.Fatalf("wrapped error leaked secret: %q", wrapped.Error())
+		}
+		if _, ok := errors.AsType[*json.SyntaxError](wrapped); !ok {
+			t.Fatalf("wrapped error lost *json.SyntaxError identity: %T", wrapped)
+		}
+	})
+
+	t.Run("Should apply default and overridden OpenCode v2 probe budgets", func(t *testing.T) {
+		t.Parallel()
+
+		defaults := (StdioOpenCodeV2Probe{}).options()
+		if defaults.shutdownGrace != openCodeV2ShutdownGrace ||
+			defaults.killWait != openCodeV2KillWait ||
+			defaults.stderrLimit != openCodeV2StderrLimit ||
+			defaults.pipeDrainTimeout != openCodeV2PipeDrainTimeout ||
+			defaults.pluginPollInterval != openCodeV2PluginPollInterval {
+			t.Fatalf("default options = %+v", defaults)
+		}
+		custom := (StdioOpenCodeV2Probe{
+			ShutdownGrace:      2 * time.Second,
+			KillWait:           3 * time.Second,
+			StderrLimit:        1024,
+			PipeDrainTimeout:   250 * time.Millisecond,
+			PluginPollInterval: 10 * time.Millisecond,
+		}).options()
+		if custom.shutdownGrace != 2*time.Second ||
+			custom.killWait != 3*time.Second ||
+			custom.stderrLimit != 1024 ||
+			custom.pipeDrainTimeout != 250*time.Millisecond ||
+			custom.pluginPollInterval != 10*time.Millisecond {
+			t.Fatalf("custom options = %+v", custom)
+		}
+	})
+}
+
+func newOpenCodeV2ProbeHelperRequest(
+	t *testing.T,
+	mode string,
+	timeout time.Duration,
+	extraEnv ...string,
+) (OpenCodeV2ProbeRequest, string, string) {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatalf("os.Executable() error = %v", err)
+	}
+	workDir := filepath.Join(t.TempDir(), "probe work café & #1")
+	if err := os.MkdirAll(workDir, 0o755); err != nil {
+		t.Fatalf("MkdirAll() error = %v", err)
+	}
+	logPath := filepath.Join(t.TempDir(), "probe-helper.log")
+	env := []string{
+		"COMPOZY_OPENCODE_V2_HELPER_MODE=" + mode,
+		"COMPOZY_OPENCODE_V2_HELPER_LOG=" + logPath,
+		"HOME=" + t.TempDir(),
+		"PATH=" + os.Getenv("PATH"),
+		"PROBE_FILTERED_ENV=preserved",
+	}
+	env = append(env, extraEnv...)
+	req := OpenCodeV2ProbeRequest{
+		ProviderID: "opencode",
+		Executable: exe,
+		Args:       []string{"-test.run=^TestOpenCodeV2ProbeHelperProcess$", "fixture-base", "--fixture-flag=1"},
+		Cwd:        workDir,
+		Env:        env,
+		Timeout:    timeout,
+	}
+	return req, logPath, workDir
+}
+
+func readOpenCodeV2HelperLog(t *testing.T, path string) []string {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile(helper log) error = %v", err)
+	}
+	return strings.Split(strings.TrimSpace(string(raw)), "\n")
+}
+
+func openCodeV2HelperLogValues(lines []string, prefix string) []string {
+	var values []string
+	for _, line := range lines {
+		if value, ok := strings.CutPrefix(line, prefix); ok {
+			values = append(values, value)
+		}
+	}
+	return values
+}
+
+func openCodeV2HelperLogValue(t *testing.T, lines []string, prefix string) string {
+	t.Helper()
+	values := openCodeV2HelperLogValues(lines, prefix)
+	if len(values) == 0 {
+		t.Fatalf("helper log missing %q: %#v", prefix, lines)
+	}
+	return values[len(values)-1]
+}
+
+func openCodeV2HelperRequestLines(lines []string, path string) []string {
+	prefix := "request method=GET path=" + path + " "
+	var matches []string
+	for _, line := range lines {
+		if strings.HasPrefix(line, prefix) {
+			matches = append(matches, line)
+		}
+	}
+	return matches
+}
+
+func assertOpenCodeV2HelperRequestLine(t *testing.T, line string, workDir string) {
+	t.Helper()
+	if !strings.Contains(line, " auth=true ") || !strings.HasSuffix(line, " directory="+workDir) {
+		t.Fatalf("helper request = %q, want authenticated request for %q", line, workDir)
+	}
+}
+
+func assertOpenCodeV2HelperSameDir(t *testing.T, got string, want string) {
+	t.Helper()
+	gotInfo, err := os.Stat(got)
+	if err != nil {
+		t.Fatalf("os.Stat(helper cwd %q) error = %v", got, err)
+	}
+	wantInfo, err := os.Stat(want)
+	if err != nil {
+		t.Fatalf("os.Stat(want cwd %q) error = %v", want, err)
+	}
+	if !os.SameFile(gotInfo, wantInfo) {
+		t.Fatalf("helper cwd = %q, want %q", got, want)
+	}
+}
+
+func waitForOpenCodeV2HelperLog(t *testing.T, path string, prefix string, timeout time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for {
+		raw, err := os.ReadFile(path)
+		if err == nil && strings.Contains(string(raw), prefix) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for helper log %q in %s: %v", prefix, path, err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func waitForOpenCodeV2ProcessGone(t *testing.T, pid int, timeout time.Duration) {
+	t.Helper()
+	if pid <= 0 {
+		t.Fatalf("invalid pid %d", pid)
+	}
+	deadline := time.Now().Add(timeout)
+	for procutil.Alive(pid) {
+		if time.Now().After(deadline) {
+			t.Fatalf("process %d is still alive", pid)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func assertOpenCodeV2HelperProcessesGone(t *testing.T, lines []string) {
+	t.Helper()
+	for _, prefix := range []string{"pid=", "grandchild_pid="} {
+		raw := openCodeV2HelperLogValue(t, lines, prefix)
+		pid, err := strconv.Atoi(raw)
+		if err != nil {
+			t.Fatalf("parse helper %s error = %v", prefix, err)
+		}
+		waitForOpenCodeV2ProcessGone(t, pid, 2*time.Second)
+	}
+}
+
+func TestOpenCodeV2ProbeHelperProcess(t *testing.T) {
+	t.Run("Should serve OpenCode v2 probe fixture responses", func(_ *testing.T) {
+		mode := os.Getenv("COMPOZY_OPENCODE_V2_HELPER_MODE")
+		if mode == "" {
+			return
+		}
+		logPath := os.Getenv("COMPOZY_OPENCODE_V2_HELPER_LOG")
+		var logMu sync.Mutex
+		logLine := func(format string, args ...any) {
+			if logPath == "" {
+				return
+			}
+			logMu.Lock()
+			defer logMu.Unlock()
+			file, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "open helper log: %v\n", err)
+				os.Exit(2)
+			}
+			if _, err := fmt.Fprintf(file, format+"\n", args...); err != nil {
+				if closeErr := file.Close(); closeErr != nil {
+					fmt.Fprintf(os.Stderr, "close helper log after write error: %v\n", closeErr)
+				}
+				fmt.Fprintf(os.Stderr, "write helper log: %v\n", err)
+				os.Exit(2)
+			}
+			if err := file.Close(); err != nil {
+				fmt.Fprintf(os.Stderr, "close helper log: %v\n", err)
+				os.Exit(2)
+			}
+		}
+		writeBody := func(w http.ResponseWriter, body string) {
+			if _, err := fmt.Fprint(w, body); err != nil {
+				fmt.Fprintf(os.Stderr, "write helper response: %v\n", err)
+				os.Exit(2)
+			}
+		}
+		writeStdoutLine := func(line string) {
+			if _, err := fmt.Fprintln(os.Stdout, line); err != nil {
+				fmt.Fprintf(os.Stderr, "write helper stdout: %v\n", err)
+				os.Exit(2)
+			}
+		}
+		argsJSON, err := json.Marshal(os.Args[1:])
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "marshal helper args: %v\n", err)
+			os.Exit(2)
+		}
+		cwd, err := os.Getwd()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "helper cwd: %v\n", err)
+			os.Exit(2)
+		}
+		logLine("args=%s", argsJSON)
+		logLine("cwd=%s", cwd)
+		logLine("pid=%d", os.Getpid())
+		logLine("env_password=%s", os.Getenv("OPENCODE_SERVER_PASSWORD"))
+		logLine("env_username=%s", os.Getenv("OPENCODE_SERVER_USERNAME"))
+		logLine("env_marker=%s", os.Getenv("PROBE_FILTERED_ENV"))
+
+		spawnGrandchild := func() {
+			exe, err := os.Executable()
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "helper executable: %v\n", err)
+				os.Exit(2)
+			}
+			child := exec.CommandContext(context.Background(), exe, "-test.run=^TestOpenCodeV2ProbeHelperProcess$")
+			child.Env = append(
+				os.Environ(),
+				"COMPOZY_OPENCODE_V2_HELPER_MODE=grandchild-hang",
+				"COMPOZY_OPENCODE_V2_HELPER_LOG=",
+			)
+			child.Stdout = os.Stdout
+			child.Stderr = os.Stderr
+			if err := child.Start(); err != nil {
+				fmt.Fprintf(os.Stderr, "start grandchild: %v\n", err)
+				os.Exit(2)
+			}
+			logLine("grandchild_pid=%d", child.Process.Pid)
+		}
+		switch mode {
+		case "grandchild-hang":
+			for {
+				time.Sleep(time.Hour)
+			}
+		case "hang":
+			spawnGrandchild()
+			for {
+				time.Sleep(time.Hour)
+			}
+		case "hang-plugin", "hang-model":
+			spawnGrandchild()
+		case "exit-before-url-open-stdout":
+			spawnGrandchild()
+			fmt.Fprintf(
+				os.Stderr,
+				"fatal token=sentinel-secret api_key=%s password=%s username=%s\n",
+				os.Getenv("OPENAI_API_KEY"),
+				os.Getenv("OPENCODE_SERVER_PASSWORD"),
+				os.Getenv("OPENCODE_SERVER_USERNAME"),
+			)
+			os.Exit(1)
+		case "exit-before-url":
+			fmt.Fprintf(
+				os.Stderr,
+				"fatal token=sentinel-secret api_key=%s password=%s username=%s\n",
+				os.Getenv("OPENAI_API_KEY"),
+				os.Getenv("OPENCODE_SERVER_PASSWORD"),
+				os.Getenv("OPENCODE_SERVER_USERNAME"),
+			)
+			os.Exit(1)
+		case "invalid-url":
+			payload, err := json.Marshal(map[string]string{"url": os.Getenv("COMPOZY_OPENCODE_V2_HELPER_URL")})
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "marshal helper URL: %v\n", err)
+				os.Exit(2)
+			}
+			writeStdoutLine("banner: starting disposable server")
+			writeStdoutLine(string(payload))
+			if _, err := io.Copy(io.Discard, os.Stdin); err != nil {
+				fmt.Fprintf(os.Stderr, "drain helper stdin: %v\n", err)
+				os.Exit(2)
+			}
+			logLine("exited-cleanly")
+			os.Exit(0)
+		}
+
+		expectedPassword := os.Getenv("OPENCODE_SERVER_PASSWORD")
+		expectedUsername := os.Getenv("OPENCODE_SERVER_USERNAME")
+		var lc net.ListenConfig
+		listener, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "helper listen: %v\n", err)
+			os.Exit(2)
+		}
+		var requestMu sync.Mutex
+		pluginPolls, modelCalls := 0, 0
+		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			username, password, ok := r.BasicAuth()
+			authOK := ok && username == expectedUsername && password == expectedPassword
+			logLine(
+				"request method=%s path=%s auth=%t raw_query=%s directory=%s",
+				r.Method,
+				r.URL.Path,
+				authOK,
+				r.URL.RawQuery,
+				r.URL.Query().Get("location[directory]"),
+			)
+			if !authOK {
+				w.Header().Set("WWW-Authenticate", `Basic realm="opencode"`)
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			switch r.URL.Path {
+			case "/redirect-target":
+				logLine("redirect-target=hit")
+				writeBody(w, `{"data":[{"id":"redirected"}]}`)
+			case "/api/plugin":
+				requestMu.Lock()
+				pluginPolls++
+				count := pluginPolls
+				requestMu.Unlock()
+				switch mode {
+				case "plugin-404":
+					http.NotFound(w, r)
+				case "plugin-500":
+					w.WriteHeader(http.StatusInternalServerError)
+				case "plugin-malformed":
+					writeBody(w, "not-json")
+				case "redirect-plugin":
+					http.Redirect(w, r, "http://"+r.Host+"/redirect-target", http.StatusFound)
+				case "hang-plugin":
+					writeBody(w, `{"data":[]}`)
+				default:
+					if count < 3 {
+						writeBody(w, `{"data":[]}`)
+					} else {
+						writeBody(w, `{"data":[{"id":"plugin"}]}`)
+					}
+				}
+			case "/api/model":
+				requestMu.Lock()
+				modelCalls++
+				requestMu.Unlock()
+				switch mode {
+				case "model-500":
+					w.WriteHeader(http.StatusInternalServerError)
+				case "model-malformed":
+					writeBody(w, "{oops")
+				case "redirect-model":
+					http.Redirect(w, r, "http://"+r.Host+"/redirect-target", http.StatusFound)
+				case "hang-model":
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusOK)
+					if _, err := io.WriteString(w, `{"data":[`); err != nil {
+						return
+					}
+					if flusher, ok := w.(http.Flusher); ok {
+						flusher.Flush()
+					}
+					logLine("model-stall=flushed")
+					<-r.Context().Done()
+				default:
+					writeBody(w, `{"data":[{"providerID":"opencode-go","id":"probe-model","name":"Probe model",`+
+						`"enabled":true,"limit":{"context":1000},"capabilities":{"tools":true},`+
+						`"variants":[{"id":"low"},{"id":"high"}]}]}`)
+				}
+			default:
+				http.NotFound(w, r)
+			}
+		})
+		server := &http.Server{Handler: handler}
+		go func() {
+			if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				fmt.Fprintf(os.Stderr, "serve helper: %v\n", err)
+			}
+		}()
+		writeStdoutLine("opencode banner ignoring non-JSON startup text")
+		writeStdoutLine(`{"event":"boot"}`)
+		payload, err := json.Marshal(map[string]string{"url": "http://" + listener.Addr().String()})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "marshal helper URL: %v\n", err)
+			os.Exit(2)
+		}
+		writeStdoutLine(string(payload))
+		if _, err := io.Copy(io.Discard, os.Stdin); err != nil {
+			fmt.Fprintf(os.Stderr, "drain helper stdin: %v\n", err)
+			os.Exit(2)
+		}
+		if err := server.Close(); err != nil {
+			fmt.Fprintf(os.Stderr, "close helper server: %v\n", err)
+		}
+		requestMu.Lock()
+		pluginCount, modelCount := pluginPolls, modelCalls
+		requestMu.Unlock()
+		logLine("plugin_polls=%d", pluginCount)
+		logLine("model_calls=%d", modelCount)
+		logLine("exited-cleanly")
 		os.Exit(0)
 	})
 }
@@ -3343,6 +4953,55 @@ func (p *fakeACPModelProbe) singleRequest(t *testing.T) ACPModelProbeRequest {
 		t.Fatalf("len(requests) = %d, want 1", len(p.requests))
 	}
 	return p.requests[0]
+}
+
+func (p *fakeACPModelProbe) allRequests() []ACPModelProbeRequest {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]ACPModelProbeRequest(nil), p.requests...)
+}
+
+type fakeOpenCodeV2Probe struct {
+	mu       sync.Mutex
+	payload  string
+	err      error
+	handle   func(OpenCodeV2ProbeRequest) (string, error)
+	requests []OpenCodeV2ProbeRequest
+}
+
+// FetchModels supplies settled OpenCode v2 payloads at the probe I/O boundary.
+func (p *fakeOpenCodeV2Probe) FetchModels(
+	_ context.Context,
+	req OpenCodeV2ProbeRequest,
+) (string, error) {
+	req.Args = slices.Clone(req.Args)
+	req.Env = slices.Clone(req.Env)
+	p.mu.Lock()
+	p.requests = append(p.requests, req)
+	handle := p.handle
+	payload := p.payload
+	err := p.err
+	p.mu.Unlock()
+	if handle != nil {
+		return handle(req)
+	}
+	return payload, err
+}
+
+func (p *fakeOpenCodeV2Probe) singleRequest(t *testing.T) OpenCodeV2ProbeRequest {
+	t.Helper()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.requests) != 1 {
+		t.Fatalf("len(OpenCode v2 probe requests) = %d, want 1", len(p.requests))
+	}
+	return p.requests[0]
+}
+
+func (p *fakeOpenCodeV2Probe) allRequests() []OpenCodeV2ProbeRequest {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]OpenCodeV2ProbeRequest(nil), p.requests...)
 }
 
 func (e *fakeDiscoveryExecutor) RunDiscoveryCommand(

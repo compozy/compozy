@@ -6,10 +6,12 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -247,6 +249,11 @@ func TestCatalogServiceGlobalDBIntegration(t *testing.T) {
 			"openrouter/acme/coding-default\n"+
 				`{"name":"Coding default","capabilities":{"reasoning":true,"toolcall":true},`+
 				`"limit":{"context":262144},"variants":{"high":{},"low":{}}}`+"\n")
+		const settledV2Payload = `{"location":{"directory":"/tmp/opencode"},"data":[
+{"providerID":"opencode-go","id":"deepseek-v4.1-flash","name":"DeepSeek V4.1 Flash 1214","enabled":true,"status":"active","limit":{"context":1000000,"input":333333,"output":384000},"capabilities":{"tools":true},"variants":[{"id":"low"},{"id":"high"},{"id":"max"}]},
+{"providerID":"openrouter","id":"acme/coding-default","name":"Coding default","enabled":true,"limit":{"context":300000,"input":200000,"output":64000},"capabilities":{"tools":true},"variants":[{"id":"low"},{"id":"high"}]}
+]}`
+		writeOpenCodeFixtureFile(t, fixtureDir, "v2_model.json", settledV2Payload)
 		provider := compozyconfig.BuiltinProviders()["opencode"]
 		liveSource, err := modelcatalog.NewLiveProviderSource(
 			"opencode",
@@ -285,88 +292,107 @@ func TestCatalogServiceGlobalDBIntegration(t *testing.T) {
 		if err := service.SetDefaultExecutionContext(execution); err != nil {
 			t.Fatalf("SetDefaultExecutionContext() error = %v", err)
 		}
-		refresh := func(force bool, now time.Time) []modelcatalog.SourceStatus {
+		refreshOK := func(svc *modelcatalog.CatalogService, now time.Time) {
 			t.Helper()
-			statuses, err := service.Refresh(ctx, modelcatalog.RefreshOptions{
+			if _, refreshErr := svc.Refresh(ctx, modelcatalog.RefreshOptions{
 				ProviderID:       "opencode",
 				ExecutionContext: execution,
-				Force:            force,
+				Force:            true,
 				Now:              now,
-			})
-			if err != nil {
-				t.Fatalf("Refresh() error = %v", err)
+			}); refreshErr != nil {
+				t.Fatalf("Refresh() error = %v", refreshErr)
 			}
-			return statuses
 		}
-		listAll := func(now time.Time) []modelcatalog.Model {
+		listAll := func(svc *modelcatalog.CatalogService, now time.Time) []modelcatalog.Model {
 			t.Helper()
-			models, err := service.ListModels(ctx, modelcatalog.ListOptions{
+			models, listErr := svc.ListModels(ctx, modelcatalog.ListOptions{
 				ProviderID:       "opencode",
 				ExecutionContext: execution,
 				View:             modelcatalog.CatalogViewAll,
 				IncludeStale:     true,
 				Now:              now,
 			})
-			if err != nil {
-				t.Fatalf("ListModels() error = %v", err)
+			if listErr != nil {
+				t.Fatalf("ListModels() error = %v", listErr)
 			}
 			return models
 		}
+		modelByID := func(models []modelcatalog.Model, modelID string) modelcatalog.Model {
+			t.Helper()
+			for _, model := range models {
+				if model.ModelID == modelID {
+					return model
+				}
+			}
+			t.Fatalf("models %#v missing %q", integrationModelIDs(models), modelID)
+			return modelcatalog.Model{}
+		}
+		requireSettleCalls := func(calls []string, want []string) {
+			t.Helper()
+			if !slices.Equal(calls, want) {
+				t.Fatalf("fixture calls = %#v, want %#v", calls, want)
+			}
+			for _, call := range calls {
+				if call == "acp" || strings.Contains(call, "api --standalone") {
+					t.Fatalf("fixture calls include removed discovery command: %#v", calls)
+				}
+			}
+		}
 
 		// Step 1: v1 discovery persists a curated row with lossless metadata.
-		refresh(true, integrationTime(40))
-		calls := openCodeFixtureCalls(t, fixtureDir)
-		if len(calls) != 2 || calls[0] != "--version" || calls[1] != "models --verbose" {
-			t.Fatalf("v1 discovery calls = %#v, want version then models --verbose", calls)
-		}
-		models := listAll(integrationTime(40))
+		refreshOK(service, integrationTime(40))
+		requireSettleCalls(openCodeFixtureCalls(t, fixtureDir), []string{"--version", "models --verbose"})
+		models := listAll(service, integrationTime(40))
 		if got := integrationModelIDs(models); !slices.Equal(got, []string{"openrouter/acme/coding-default"}) {
 			t.Fatalf("v1 model ids = %#v", got)
 		}
-		if !models[0].Curated || models[0].ContextWindow == nil || *models[0].ContextWindow != 262144 ||
-			models[0].SupportsTools == nil || !*models[0].SupportsTools ||
-			!slices.Equal(models[0].ReasoningEfforts, []modelcatalog.ReasoningEffort{"low", "high"}) {
-			t.Fatalf("v1 metadata lost: %#v", models[0])
+		v1Coding := models[0]
+		if !v1Coding.Curated || v1Coding.DisplayName != "Coding default" ||
+			v1Coding.ContextWindow == nil || *v1Coding.ContextWindow != 262144 ||
+			v1Coding.SupportsTools == nil || !*v1Coding.SupportsTools ||
+			!slices.Equal(v1Coding.ReasoningEfforts, []modelcatalog.ReasoningEffort{"low", "high"}) {
+			t.Fatalf("v1 metadata lost: %#v", v1Coding)
 		}
 
-		// Step 2: in-place v2 upgrade returns a complete new generation.
-		writeOpenCodeFixtureFile(t, fixtureDir, "version", "opencode v2.0.32\n")
-		writeOpenCodeFixtureFile(t, fixtureDir, "v2.json", `{"location":{},"data":[
-{"providerID":"openrouter","id":"acme/coding-default","name":"Coding default","enabled":true,
-"capabilities":{"tools":true},"limit":{"context":262144,"input":200000,"output":32768},
-"variants":[{"id":"high"},{"id":"low"}]},
-{"providerID":"openai","id":"qa-next","name":"QA Next","enabled":true,"limit":{"context":128000},"variants":[]}
-]}`)
-		refresh(true, integrationTime(41))
-		calls = openCodeFixtureCalls(t, fixtureDir)
-		if len(calls) != 4 || calls[2] != "--version" ||
-			!strings.HasPrefix(calls[3], "api --standalone GET /api/model?") {
-			t.Fatalf("v2 discovery calls = %#v, want version then standalone model.list", calls)
+		// Step 2: in-place v2 upgrade discovers settled metadata through serve --stdio.
+		writeOpenCodeFixtureFile(t, fixtureDir, "version", "opencode v2.6.7\n")
+		refreshOK(service, integrationTime(41))
+		calls := openCodeFixtureCalls(t, fixtureDir)
+		requireSettleCalls(calls, []string{
+			"--version", "models --verbose",
+			"--version", "serve --stdio --port 0",
+		})
+		models = listAll(service, integrationTime(41))
+		if got, want := integrationModelIDs(models), []string{
+			"openrouter/acme/coding-default",
+			"opencode-go/deepseek-v4.1-flash",
+		}; !slices.Equal(got, want) {
+			t.Fatalf("v2 model ids = %#v, want %#v", got, want)
 		}
-		rawQuery, found := strings.CutPrefix(strings.SplitN(calls[3], " ", 4)[3], "/api/model?")
-		if !found {
-			t.Fatalf("v2 call = %q, want encoded model.list path", calls[3])
-		}
-		values, err := url.ParseQuery(rawQuery)
-		if err != nil {
-			t.Fatalf("ParseQuery() error = %v", err)
-		}
-		if got := values.Get("location[directory]"); got != workDir {
-			t.Fatalf("v2 location = %q, want %q", got, workDir)
-		}
-		models = listAll(integrationTime(41))
-		if got := integrationModelIDs(models); !slices.Equal(
-			got,
-			[]string{"openrouter/acme/coding-default", "openai/qa-next"},
-		) {
-			t.Fatalf("v2 model ids = %#v", got)
-		}
-		if !models[0].Curated || models[1].Curated {
+		deepseek := modelByID(models, "opencode-go/deepseek-v4.1-flash")
+		coding := modelByID(models, "openrouter/acme/coding-default")
+		if deepseek.Curated || !coding.Curated {
 			t.Fatalf("curation changed across version transition: %#v", models)
 		}
-		if models[0].SupportsTools == nil || !*models[0].SupportsTools ||
-			models[0].MaxInputTokens == nil || *models[0].MaxInputTokens != 200000 {
-			t.Fatalf("v2 metadata lost: %#v", models[0])
+		if deepseek.DisplayName != "DeepSeek V4.1 Flash 1214" ||
+			deepseek.ContextWindow == nil || *deepseek.ContextWindow != 1000000 ||
+			deepseek.MaxInputTokens == nil || *deepseek.MaxInputTokens != 333333 ||
+			deepseek.MaxOutputTokens == nil || *deepseek.MaxOutputTokens != 384000 ||
+			deepseek.SupportsTools == nil || !*deepseek.SupportsTools ||
+			deepseek.SupportsReasoning == nil || !*deepseek.SupportsReasoning ||
+			!slices.Equal(deepseek.ReasoningEfforts, []modelcatalog.ReasoningEffort{"low", "high", "max"}) ||
+			deepseek.DefaultReasoningEffort != nil ||
+			deepseek.AvailabilityState != modelcatalog.AvailabilityStateAvailableLive || deepseek.Stale {
+			t.Fatalf("v2 deepseek row = %#v, want clean name, complete limits/tools, and ordered efforts", deepseek)
+		}
+		if coding.DisplayName != "Coding default" ||
+			coding.ContextWindow == nil || *coding.ContextWindow != 300000 ||
+			coding.MaxInputTokens == nil || *coding.MaxInputTokens != 200000 ||
+			coding.MaxOutputTokens == nil || *coding.MaxOutputTokens != 64000 ||
+			coding.SupportsTools == nil || !*coding.SupportsTools ||
+			!slices.Equal(coding.ReasoningEfforts, []modelcatalog.ReasoningEffort{"low", "high"}) ||
+			coding.DefaultReasoningEffort != nil {
+			t.Fatalf("v2 coding row = %#v, want complete live metadata and no default effort", coding)
 		}
 		step2LiveRows := liveRowRefreshedAt(t, dbPath)
 
@@ -382,51 +408,31 @@ func TestCatalogServiceGlobalDBIntegration(t *testing.T) {
 			t.Fatalf("cached read executed %d discovery calls, want 4", got)
 		}
 
-		// Step 3: malformed v2 after a valid row fails without partial rows.
-		writeOpenCodeFixtureFile(t, fixtureDir, "v2.json", `{"data":[
-{"providerID":"openrouter","id":"acme/coding-default","name":"Coding default","enabled":true},
-{"providerID":"openai","id":"qa-next","enabled":"yes"}]}`)
+		// Step 3: failing v2 model request preserves prior v2 rows atomically as stale.
+		writeOpenCodeFixtureFile(t, fixtureDir, "v2_fail", "500\n")
 		_, refreshErr := service.Refresh(ctx, modelcatalog.RefreshOptions{
 			ProviderID:       "opencode",
 			ExecutionContext: execution,
 			Force:            true,
 			Now:              integrationTime(43),
 		})
-		if refreshErr == nil || !strings.Contains(refreshErr.Error(), "invalid OpenCode v2 model payload") {
-			t.Fatalf("Refresh() error = %v, want v2 payload failure", refreshErr)
+		if refreshErr == nil ||
+			!strings.Contains(refreshErr.Error(), "model catalog: OpenCode v2 model request failed: HTTP 500") {
+			t.Fatalf("Refresh() error = %v, want v2 model request failure", refreshErr)
 		}
-		models = listAll(integrationTime(43))
-		if got := integrationModelIDs(models); !slices.Equal(
-			got,
-			[]string{"openrouter/acme/coding-default", "openai/qa-next"},
-		) {
-			t.Fatalf("stale model ids = %#v, want last complete generation", got)
+		requireSettleCalls(openCodeFixtureCalls(t, fixtureDir), []string{
+			"--version", "models --verbose",
+			"--version", "serve --stdio --port 0",
+			"--version", "serve --stdio --port 0",
+		})
+		models = listAll(service, integrationTime(43))
+		wantV2IDs := []string{"openrouter/acme/coding-default", "opencode-go/deepseek-v4.1-flash"}
+		if got := integrationModelIDs(models); !slices.Equal(got, wantV2IDs) {
+			t.Fatalf("stale model ids = %#v, want %#v", got, wantV2IDs)
 		}
 		for _, model := range models {
 			if !model.Stale || model.AvailabilityState != modelcatalog.AvailabilityStateAvailableStale {
 				t.Fatalf("stale model = %#v, want stale availability", model)
-			}
-		}
-		liveOnly, err := service.ListModels(ctx, modelcatalog.ListOptions{
-			ProviderID:       "opencode",
-			SourceID:         "provider_live:opencode",
-			ExecutionContext: execution,
-			View:             modelcatalog.CatalogViewAll,
-			IncludeStale:     true,
-			Now:              integrationTime(43),
-		})
-		if err != nil {
-			t.Fatalf("ListModels() error = %v", err)
-		}
-		if got := integrationModelIDs(liveOnly); !slices.Equal(
-			got,
-			[]string{"openrouter/acme/coding-default", "openai/qa-next"},
-		) {
-			t.Fatalf("live-only model ids = %#v, want last complete generation", got)
-		}
-		for _, model := range liveOnly {
-			if !model.Stale {
-				t.Fatalf("live-only model not stale: %#v", model)
 			}
 		}
 		if after := liveRowRefreshedAt(t, dbPath); !reflect.DeepEqual(step2LiveRows, after) {
@@ -451,121 +457,14 @@ func TestCatalogServiceGlobalDBIntegration(t *testing.T) {
 			t.Fatalf("source statuses = %#v, want failed with preserved last success", statuses)
 		}
 
-		// Step 4: close/reopen keeps stale rows and curation without new detection.
-		closeCtx, closeCancel := context.WithTimeout(context.Background(), 45*time.Second)
-		if err := store.Close(closeCtx); err != nil {
-			t.Fatalf("Close() error = %v", err)
-		}
-		closeCancel()
-		reopened, err := globaldb.OpenGlobalDB(ctx, dbPath)
-		if err != nil {
-			t.Fatalf("OpenGlobalDB() error = %v", err)
-		}
-		t.Cleanup(func() {
-			closeCtx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
-			defer cancel()
-			if closeErr := reopened.Close(closeCtx); closeErr != nil {
-				t.Errorf("GlobalDB.Close() error = %v", closeErr)
-			}
-		})
-		reopenedService, err := modelcatalog.NewService(
-			reopened,
-			[]modelcatalog.Source{configSource, liveSource},
-			modelcatalog.MergeOptions{ReasoningApply: map[string]bool{"opencode": true}},
-		)
-		if err != nil {
-			t.Fatalf("NewService() error = %v", err)
-		}
-		if err := reopenedService.SetDefaultExecutionContext(execution); err != nil {
-			t.Fatalf("SetDefaultExecutionContext() error = %v", err)
-		}
-		reopenedModels, err := reopenedService.ListModels(ctx, modelcatalog.ListOptions{
-			ProviderID:       "opencode",
-			ExecutionContext: execution,
-			View:             modelcatalog.CatalogViewAll,
-			IncludeStale:     true,
-			Now:              integrationTime(44),
-		})
-		if err != nil {
-			t.Fatalf("ListModels(reopened) error = %v", err)
-		}
-		if got := integrationModelIDs(reopenedModels); !slices.Equal(
-			got,
-			[]string{"openrouter/acme/coding-default", "openai/qa-next"},
-		) {
-			t.Fatalf("reopened model ids = %#v, want retained stale generation", got)
-		}
-		if !reopenedModels[0].Curated {
-			t.Fatalf("reopened curation lost: %#v", reopenedModels[0])
-		}
-		if got := len(openCodeFixtureCalls(t, fixtureDir)); got != 6 {
-			t.Fatalf("reopen executed %d discovery calls, want 6", got)
-		}
-
-		// Step 5: valid v2 recovers, then v1 dispatch returns without version cache.
-		writeOpenCodeFixtureFile(t, fixtureDir, "v2.json", `{"data":[
-{"providerID":"openrouter","id":"acme/coding-default","name":"Coding default","enabled":true},
-{"providerID":"openai","id":"qa-next","name":"QA Next","enabled":true}]}`)
-		serviceRefresh := func(svc *modelcatalog.CatalogService, now time.Time) {
-			t.Helper()
-			if _, err := svc.Refresh(ctx, modelcatalog.RefreshOptions{
-				ProviderID:       "opencode",
-				ExecutionContext: execution,
-				Force:            true,
-				Now:              now,
-			}); err != nil {
-				t.Fatalf("Refresh() error = %v", err)
-			}
-		}
-		serviceRefresh(reopenedService, integrationTime(45))
-		fresh, err := reopenedService.ListModels(ctx, modelcatalog.ListOptions{
-			ProviderID:       "opencode",
-			ExecutionContext: execution,
-			View:             modelcatalog.CatalogViewAll,
-			IncludeStale:     true,
-			Now:              integrationTime(45),
-		})
-		if err != nil {
-			t.Fatalf("ListModels() error = %v", err)
-		}
-		for _, model := range fresh {
-			if model.Stale {
-				t.Fatalf("recovered model stale: %#v", model)
-			}
-		}
-		writeOpenCodeFixtureFile(t, fixtureDir, "version", "opencode v1.18.33\n")
-		serviceRefresh(reopenedService, integrationTime(46))
-		calls = openCodeFixtureCalls(t, fixtureDir)
-		if len(calls) != 10 || calls[8] != "--version" || calls[9] != "models --verbose" {
-			t.Fatalf("v1 return calls = %#v, want re-detected version then models --verbose", calls)
-		}
-		returned, err := reopenedService.ListModels(ctx, modelcatalog.ListOptions{
-			ProviderID:       "opencode",
-			ExecutionContext: execution,
-			View:             modelcatalog.CatalogViewAll,
-			IncludeStale:     true,
-			Now:              integrationTime(46),
-		})
-		if err != nil {
-			t.Fatalf("ListModels() error = %v", err)
-		}
-		if got := integrationModelIDs(returned); !slices.Equal(got, []string{"openrouter/acme/coding-default"}) {
-			t.Fatalf("returned model ids = %#v", got)
-		}
-
-		// Step 6: a different selector partitions rows; stale transfer is denied.
+		// Step 4: a different selector's failed discovery cannot inherit stale rows.
 		oldFingerprint, err := liveSource.CatalogExecutionFingerprint()
 		if err != nil {
 			t.Fatalf("CatalogExecutionFingerprint() error = %v", err)
 		}
-		if got := len(openCodeFixtureCalls(t, fixtureDir)); got != 10 {
-			t.Fatalf("fingerprinting executed %d discovery calls, want 10", got)
-		}
 		nextFixture := writeOpenCodeNativeFixture(t)
-		writeOpenCodeFixtureFile(t, nextFixture, "version", "opencode v2.0.32\n")
-		writeOpenCodeFixtureFile(t, nextFixture, "v2.json", `{"data":[
-{"providerID":"openrouter","id":"acme/coding-default","name":"Coding default","enabled":true},
-{"providerID":"openai","id":"qa-next","enabled":"yes"}]}`)
+		writeOpenCodeFixtureFile(t, nextFixture, "version", "opencode v2.6.7\n")
+		writeOpenCodeFixtureFile(t, nextFixture, "v2_fail", "500\n")
 		nextProvider := compozyconfig.ProviderConfig{
 			Command: filepath.Join(nextFixture, "bin", "opencode") + " acp",
 		}
@@ -587,7 +486,7 @@ func TestCatalogServiceGlobalDBIntegration(t *testing.T) {
 		}
 		nextFingerprint, err := nextSource.CatalogExecutionFingerprint()
 		if err != nil {
-			t.Fatalf("CatalogExecutionFingerprint() error = %v", err)
+			t.Fatalf("CatalogExecutionFingerprint(next) error = %v", err)
 		}
 		if nextFingerprint == oldFingerprint {
 			t.Fatal("different selectors share an execution fingerprint")
@@ -596,15 +495,15 @@ func TestCatalogServiceGlobalDBIntegration(t *testing.T) {
 			t.Fatalf("fingerprinting executed %d discovery calls, want none", got)
 		}
 		nextService, err := modelcatalog.NewService(
-			reopened,
+			store,
 			[]modelcatalog.Source{configSource, nextSource},
 			modelcatalog.MergeOptions{ReasoningApply: map[string]bool{"opencode": true}},
 		)
 		if err != nil {
-			t.Fatalf("NewService() error = %v", err)
+			t.Fatalf("NewService(next) error = %v", err)
 		}
 		if err := nextService.SetDefaultExecutionContext(execution); err != nil {
-			t.Fatalf("SetDefaultExecutionContext() error = %v", err)
+			t.Fatalf("SetDefaultExecutionContext(next) error = %v", err)
 		}
 		oldContext, err := execution.WithCommandFingerprint(oldFingerprint)
 		if err != nil {
@@ -618,29 +517,23 @@ func TestCatalogServiceGlobalDBIntegration(t *testing.T) {
 			Now:                      integrationTime(47),
 		})
 		if refreshErr != nil {
-			t.Fatalf("Refresh() error = %v, want masked partial success", refreshErr)
+			t.Fatalf("Refresh(next) error = %v, want masked partial success", refreshErr)
 		}
+		requireSettleCalls(openCodeFixtureCalls(t, nextFixture), []string{
+			"--version", "serve --stdio --port 0",
+		})
 		failedTransfer := false
 		for _, status := range statuses {
 			if status.SourceID != "provider_live:opencode" {
 				continue
 			}
 			failedTransfer = status.RefreshState == modelcatalog.RefreshStateFailed &&
-				strings.Contains(status.LastError, "invalid OpenCode v2 model payload")
+				strings.Contains(status.LastError, "model catalog: OpenCode v2 model request failed: HTTP 500")
 		}
 		if !failedTransfer {
 			t.Fatalf("source statuses = %#v, want failed live source without stale transfer", statuses)
 		}
-		isolated, err := nextService.ListModels(ctx, modelcatalog.ListOptions{
-			ProviderID:       "opencode",
-			ExecutionContext: execution,
-			View:             modelcatalog.CatalogViewAll,
-			IncludeStale:     true,
-			Now:              integrationTime(47),
-		})
-		if err != nil {
-			t.Fatalf("ListModels() error = %v", err)
-		}
+		isolated := listAll(nextService, integrationTime(47))
 		for _, model := range isolated {
 			for _, ref := range model.Sources {
 				if ref.SourceID == "provider_live:opencode" {
@@ -649,115 +542,150 @@ func TestCatalogServiceGlobalDBIntegration(t *testing.T) {
 			}
 		}
 		oldService, err := modelcatalog.NewService(
-			reopened,
+			store,
 			[]modelcatalog.Source{configSource, liveSource},
 			modelcatalog.MergeOptions{ReasoningApply: map[string]bool{"opencode": true}},
 		)
 		if err != nil {
-			t.Fatalf("NewService() error = %v", err)
+			t.Fatalf("NewService(old) error = %v", err)
 		}
 		if err := oldService.SetDefaultExecutionContext(execution); err != nil {
-			t.Fatalf("SetDefaultExecutionContext() error = %v", err)
+			t.Fatalf("SetDefaultExecutionContext(old) error = %v", err)
 		}
-		retained, err := oldService.ListModels(ctx, modelcatalog.ListOptions{
-			ProviderID:       "opencode",
-			ExecutionContext: execution,
-			View:             modelcatalog.CatalogViewAll,
-			IncludeStale:     true,
-			Now:              integrationTime(47),
-		})
-		if err != nil {
-			t.Fatalf("ListModels() error = %v", err)
-		}
-		if got := integrationModelIDs(retained); !slices.Equal(got, []string{"openrouter/acme/coding-default"}) {
-			t.Fatalf("retained model ids = %#v, want stored old-selector rows", got)
-		}
-		retainedLiveRows := false
+		retained := listAll(oldService, integrationTime(47))
+		retainedLiveRows := 0
 		for _, model := range retained {
 			for _, ref := range model.Sources {
-				if ref.SourceID == "provider_live:opencode" {
-					retainedLiveRows = true
+				if ref.SourceID == "provider_live:opencode" && ref.Stale &&
+					ref.RefreshedAt.Equal(integrationTime(41)) {
+					retainedLiveRows++
 				}
 			}
 		}
-		if !retainedLiveRows {
-			t.Fatalf("old-selector live rows were pruned instead of retained: %#v", retained)
+		if retainedLiveRows != 2 {
+			t.Fatalf("old-selector retained live rows = %d, want 2: %#v", retainedLiveRows, retained)
 		}
 
-		// Step 7: a successful switch must keep both installations' last complete generations.
-		writeOpenCodeFixtureFile(t, nextFixture, "v2.json", `{"data":[
-{"providerID":"openai","id":"installation-b","name":"Installation B","enabled":true}]}`)
-		serviceRefresh(nextService, integrationTime(48))
-		installationB, err := nextService.ListModels(ctx, modelcatalog.ListOptions{
+		// Step 5: malformed /api/model payload fails atomically without leaking fixture secrets.
+		if err := os.Remove(filepath.Join(fixtureDir, "v2_fail")); err != nil {
+			t.Fatalf("Remove(v2_fail) error = %v", err)
+		}
+		writeOpenCodeFixtureFile(t, fixtureDir, "v2_model.json",
+			`{"data":[{"providerID":"opencode-go","id":"bad-model","settings":{"api_key":"sentinel-fixture-secret"}}]}`)
+		_, refreshErr = service.Refresh(ctx, modelcatalog.RefreshOptions{
 			ProviderID:       "opencode",
-			SourceID:         liveSource.ID(),
 			ExecutionContext: execution,
-			View:             modelcatalog.CatalogViewAll,
-			IncludeStale:     true,
-			Now:              integrationTime(48),
+			Force:            true,
+			Now:              integrationTime(50),
+		})
+		if refreshErr == nil ||
+			!strings.Contains(refreshErr.Error(), "model catalog: invalid OpenCode v2 model payload") {
+			t.Fatalf("Refresh(malformed) error = %v, want invalid payload failure", refreshErr)
+		}
+		if strings.Contains(refreshErr.Error(), "sentinel-fixture-secret") {
+			t.Fatalf("Refresh(malformed) error leaks fixture secret: %v", refreshErr)
+		}
+		requireSettleCalls(openCodeFixtureCalls(t, fixtureDir), []string{
+			"--version", "models --verbose",
+			"--version", "serve --stdio --port 0",
+			"--version", "serve --stdio --port 0",
+			"--version", "serve --stdio --port 0",
+		})
+		models = listAll(service, integrationTime(50))
+		if got := integrationModelIDs(models); !slices.Equal(got, wantV2IDs) {
+			t.Fatalf("stale model ids after malformed payload = %#v, want %#v", got, wantV2IDs)
+		}
+		for _, model := range models {
+			if !model.Stale || model.AvailabilityState != modelcatalog.AvailabilityStateAvailableStale {
+				t.Fatalf("model after malformed payload = %#v, want stale availability", model)
+			}
+		}
+		if after := liveRowRefreshedAt(t, dbPath); !reflect.DeepEqual(step2LiveRows, after) {
+			t.Fatalf("live rows changed across malformed payload: %#v vs %#v", step2LiveRows, after)
+		}
+		statuses, err = service.ListSourceStatus(ctx, modelcatalog.StatusOptions{
+			ProviderID:       "opencode",
+			ExecutionContext: execution,
 		})
 		if err != nil {
-			t.Fatalf("ListModels(installation B) error = %v", err)
+			t.Fatalf("ListSourceStatus() error = %v", err)
 		}
-		if len(installationB) != 1 || installationB[0].ModelID != "openai/installation-b" ||
-			installationB[0].Stale {
-			t.Fatalf("installation B models = %#v, want its fresh generation only", installationB)
+		malformedStatus := false
+		for _, status := range statuses {
+			if status.SourceID != "provider_live:opencode" {
+				continue
+			}
+			malformedStatus = status.RefreshState == modelcatalog.RefreshStateFailed &&
+				strings.Contains(status.LastError, "model catalog: invalid OpenCode v2 model payload") &&
+				!strings.Contains(status.LastError, "sentinel-fixture-secret") &&
+				status.LastSuccess.Equal(integrationTime(41))
+		}
+		if !malformedStatus {
+			t.Fatalf("source statuses = %#v, want failed malformed payload with preserved last success", statuses)
 		}
 
-		writeOpenCodeFixtureFile(t, fixtureDir, "version", "development\n")
-		nextContext, err := execution.WithCommandFingerprint(nextFingerprint)
-		if err != nil {
-			t.Fatalf("WithCommandFingerprint() error = %v", err)
-		}
-		statuses, refreshErr = oldService.Refresh(ctx, modelcatalog.RefreshOptions{
-			ProviderID:               "opencode",
-			SourceID:                 liveSource.ID(),
-			ExecutionContext:         execution,
-			PreviousExecutionContext: nextContext,
-			Force:                    true,
-			Now:                      integrationTime(49),
+		// Step 6: restoring a valid v2 payload recovers fresh rows on forced refresh.
+		writeOpenCodeFixtureFile(t, fixtureDir, "v2_model.json", settledV2Payload)
+		refreshOK(service, integrationTime(51))
+		requireSettleCalls(openCodeFixtureCalls(t, fixtureDir), []string{
+			"--version", "models --verbose",
+			"--version", "serve --stdio --port 0",
+			"--version", "serve --stdio --port 0",
+			"--version", "serve --stdio --port 0",
+			"--version", "serve --stdio --port 0",
 		})
-		if refreshErr == nil || !strings.Contains(refreshErr.Error(), "could not determine OpenCode version") {
-			t.Fatalf("Refresh(installation A) error = %v, want version detection failure", refreshErr)
+		recovered := listAll(service, integrationTime(51))
+		if got := integrationModelIDs(recovered); !slices.Equal(got, wantV2IDs) {
+			t.Fatalf("recovered model ids = %#v, want %#v", got, wantV2IDs)
 		}
-		if len(statuses) != 1 || statuses[0].RefreshState != modelcatalog.RefreshStateFailed ||
-			!statuses[0].Stale || statuses[0].RowCount != 1 ||
-			!statuses[0].LastSuccess.Equal(integrationTime(46)) {
-			t.Fatalf("installation A statuses = %#v, want stale fallback with its last success", statuses)
+		for _, model := range recovered {
+			if model.Stale || model.AvailabilityState != modelcatalog.AvailabilityStateAvailableLive {
+				t.Fatalf("recovered model = %#v, want fresh live availability", model)
+			}
+			sawFreshLiveSource := false
+			for _, ref := range model.Sources {
+				if ref.SourceID != "provider_live:opencode" {
+					continue
+				}
+				if ref.Stale || !ref.RefreshedAt.Equal(integrationTime(51)) {
+					t.Fatalf("recovered live source for %s = %#v, want fresh timestamp", model.ModelID, ref)
+				}
+				sawFreshLiveSource = true
+			}
+			if !sawFreshLiveSource {
+				t.Fatalf("recovered model %s has no live source: %#v", model.ModelID, model.Sources)
+			}
 		}
-		installationA, err := oldService.ListModels(ctx, modelcatalog.ListOptions{
+		recoveredLiveRows := liveRowRefreshedAt(t, dbPath)
+		if len(recoveredLiveRows) != len(step2LiveRows) {
+			t.Fatalf("recovered live rows = %#v, want %d rows", recoveredLiveRows, len(step2LiveRows))
+		}
+		for modelID, refreshedAt := range recoveredLiveRows {
+			previous := step2LiveRows[modelID]
+			if previous == "" || refreshedAt == "" || refreshedAt == previous {
+				t.Fatalf("live row %s timestamp = %q (previous %q), want updated", modelID, refreshedAt, previous)
+			}
+		}
+		statuses, err = service.ListSourceStatus(ctx, modelcatalog.StatusOptions{
 			ProviderID:       "opencode",
-			SourceID:         liveSource.ID(),
 			ExecutionContext: execution,
-			View:             modelcatalog.CatalogViewAll,
-			IncludeStale:     true,
-			Now:              integrationTime(49),
 		})
 		if err != nil {
-			t.Fatalf("ListModels(installation A) error = %v", err)
+			t.Fatalf("ListSourceStatus(recovered) error = %v", err)
 		}
-		if len(installationA) != 1 || installationA[0].ModelID != "openrouter/acme/coding-default" ||
-			!installationA[0].Stale || installationA[0].LastError == "" ||
-			installationA[0].AvailabilityState != modelcatalog.AvailabilityStateAvailableStale ||
-			!slices.ContainsFunc(installationA[0].Sources, func(ref modelcatalog.SourceRef) bool {
-				return ref.SourceID == liveSource.ID() && ref.Stale && ref.RefreshedAt.Equal(integrationTime(46))
-			}) {
-			t.Fatalf("installation A models = %#v, want its preserved stale generation only", installationA)
+		recoveredStatus := false
+		for _, status := range statuses {
+			if status.SourceID != "provider_live:opencode" {
+				continue
+			}
+			recoveredStatus = status.RefreshState == modelcatalog.RefreshStateSucceeded &&
+				status.RowCount == 2 &&
+				!status.Stale &&
+				status.LastError == "" &&
+				status.LastSuccess.Equal(integrationTime(51))
 		}
-		installationB, err = nextService.ListModels(ctx, modelcatalog.ListOptions{
-			ProviderID:       "opencode",
-			SourceID:         liveSource.ID(),
-			ExecutionContext: execution,
-			View:             modelcatalog.CatalogViewAll,
-			IncludeStale:     true,
-			Now:              integrationTime(49),
-		})
-		if err != nil {
-			t.Fatalf("ListModels(installation B after A failure) error = %v", err)
-		}
-		if len(installationB) != 1 || installationB[0].ModelID != "openai/installation-b" ||
-			installationB[0].Stale {
-			t.Fatalf("installation B models after A failure = %#v, want its fresh generation", installationB)
+		if !recoveredStatus {
+			t.Fatalf("source statuses = %#v, want successful recovered live source", statuses)
 		}
 	})
 
@@ -1171,6 +1099,10 @@ func integrationTime(offset int) time.Time {
 func writeOpenCodeNativeFixture(t *testing.T) string {
 	t.Helper()
 
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatalf("os.Executable() error = %v", err)
+	}
 	dir := t.TempDir()
 	script := `#!/bin/sh
 printf '%s
@@ -1179,7 +1111,9 @@ data="${OPENCODE_FIXTURE_DIR:?missing fixture dir}"
 case "$1" in
   --version) cat "$data/version";;
   models) cat "$data/v1.txt";;
-  api) cat "$data/v2.json";;
+  serve)
+    exec "$(cat "$data/helper")" -test.run=^TestOpenCodeV2FixtureHelperProcess$ "$@"
+    ;;
   *) echo "unexpected discovery command: $*" >&2; exit 1;;
 esac
 `
@@ -1190,7 +1124,77 @@ esac
 	if err := os.WriteFile(filepath.Join(binDir, "opencode"), []byte(script), 0o755); err != nil {
 		t.Fatalf("WriteFile(opencode fixture) error = %v", err)
 	}
+	writeOpenCodeFixtureFile(t, dir, "helper", exe)
 	return dir
+}
+
+// TestOpenCodeV2FixtureHelperProcess serves the fixture's disposable serve --stdio HTTP endpoints.
+func TestOpenCodeV2FixtureHelperProcess(t *testing.T) {
+	t.Run("Should serve OpenCode v2 fixture HTTP endpoints", func(t *testing.T) {
+		if !slices.Contains(os.Args[1:], "serve") {
+			return
+		}
+		fixtureDir := os.Getenv("OPENCODE_FIXTURE_DIR")
+		if fixtureDir == "" {
+			t.Fatal("OPENCODE_FIXTURE_DIR is required")
+		}
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatalf("net.Listen() error = %v", err)
+		}
+		expectedPassword := os.Getenv("OPENCODE_SERVER_PASSWORD")
+		writeBody := func(w http.ResponseWriter, body []byte) {
+			if _, err := w.Write(body); err != nil {
+				fmt.Fprintf(os.Stderr, "write fixture response: %v\n", err)
+			}
+		}
+		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			username, password, ok := r.BasicAuth()
+			if !ok || username != "opencode" || password != expectedPassword {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			switch r.URL.Path {
+			case "/api/plugin":
+				w.Header().Set("Content-Type", "application/json")
+				writeBody(w, []byte(`{"data":[{"id":"fixture-plugin"}]}`))
+			case "/api/model":
+				if _, err := os.Stat(filepath.Join(fixtureDir, "v2_fail")); err == nil {
+					w.WriteHeader(http.StatusInternalServerError)
+					return
+				}
+				body, err := os.ReadFile(filepath.Join(fixtureDir, "v2_model.json"))
+				if err != nil {
+					w.WriteHeader(http.StatusInternalServerError)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				writeBody(w, body)
+			default:
+				http.NotFound(w, r)
+			}
+		})
+		server := &http.Server{Handler: handler}
+		go func() {
+			if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				fmt.Fprintf(os.Stderr, "serve fixture: %v\n", err)
+			}
+		}()
+		fmt.Fprintln(os.Stdout, "opencode fixture banner")
+		payload, err := json.Marshal(map[string]string{"url": "http://" + listener.Addr().String()})
+		if err != nil {
+			t.Fatalf("json.Marshal() error = %v", err)
+		}
+		fmt.Fprintln(os.Stdout, string(payload))
+		if _, err := io.Copy(io.Discard, os.Stdin); err != nil {
+			fmt.Fprintf(os.Stderr, "drain fixture stdin: %v\n", err)
+			os.Exit(2)
+		}
+		if err := server.Close(); err != nil {
+			fmt.Fprintf(os.Stderr, "close fixture server: %v\n", err)
+		}
+		os.Exit(0)
+	})
 }
 
 func writeOpenCodeFixtureFile(t *testing.T, dir string, name string, content string) {

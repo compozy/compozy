@@ -1363,28 +1363,36 @@ func TestDesktopReleaseWorkflowFailsClosedAndPublishesDraftLast(t *testing.T) {
 		}
 	})
 
-	t.Run("Should invoke the installed CLI through its canonical version command", func(t *testing.T) {
-		t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		program string
+	}{
+		{"Should invoke the installed CLI through its canonical version command", "compozy"},
+		{"Should keep the Windows program when Git Bash resolves its name without the extension", "compozy.exe"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 
-		const releaseVersion = "0.3.0-beta.16"
-		fixtureRoot := t.TempDir()
-		packageRoot := filepath.Join(fixtureRoot, "package")
-		binDir := filepath.Join(packageRoot, "bin")
-		if err := os.MkdirAll(binDir, 0o755); err != nil {
-			t.Fatalf("os.MkdirAll(bin) error = %v", err)
-		}
-		packageJSON := fmt.Sprintf(`{
+			const releaseVersion = "0.3.0-beta.16"
+			fixtureRoot := t.TempDir()
+			packageRoot := filepath.Join(fixtureRoot, "package")
+			binDir := filepath.Join(packageRoot, "bin")
+			if err := os.MkdirAll(binDir, 0o755); err != nil {
+				t.Fatalf("os.MkdirAll(bin) error = %v", err)
+			}
+			packageJSON := fmt.Sprintf(`{
   "name": "@compozy/cli",
   "version": %q,
-  "bin": { "compozy": "bin/compozy" }
+  "bin": { "compozy": %q }
 }
 `,
-			releaseVersion,
-		)
-		if err := os.WriteFile(filepath.Join(packageRoot, "package.json"), []byte(packageJSON), 0o600); err != nil {
-			t.Fatalf("os.WriteFile(package.json) error = %v", err)
-		}
-		fixtureCLI := `#!/usr/bin/env bash
+				releaseVersion,
+				"bin/"+tc.program,
+			)
+			if err := os.WriteFile(filepath.Join(packageRoot, "package.json"), []byte(packageJSON), 0o600); err != nil {
+				t.Fatalf("os.WriteFile(package.json) error = %v", err)
+			}
+			fixtureCLI := `#!/usr/bin/env bash
 set -euo pipefail
 printf '%s\n' "$*" >>"${FAKE_COMPOZY_CALLS:?}"
 if [[ "$#" != "1" || "$1" != "version" ]]; then
@@ -1392,36 +1400,48 @@ if [[ "$#" != "1" || "$1" != "version" ]]; then
 fi
 printf 'compozy %s\n' "${FAKE_COMPOZY_VERSION:?}"
 `
-		if err := os.WriteFile(filepath.Join(binDir, "compozy"), []byte(fixtureCLI), 0o755); err != nil {
-			t.Fatalf("os.WriteFile(compozy fixture) error = %v", err)
-		}
-		callsPath := filepath.Join(fixtureRoot, "calls.txt")
-		cmd := exec.CommandContext(
-			t.Context(),
-			"bash",
-			filepath.Join(root, "scripts", "smoke-public-cli-package.sh"),
-			packageRoot,
-			releaseVersion,
-		)
-		cmd.Env = append(
-			os.Environ(),
-			"FAKE_COMPOZY_CALLS="+callsPath,
-			"FAKE_COMPOZY_VERSION="+releaseVersion,
-			"RUNNER_TEMP="+t.TempDir(),
-		)
-		output, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("smoke-public-cli-package.sh error = %v, output = %s", err, output)
-		}
-		assertContainsText(t, "public CLI package smoke", string(output), "public CLI package smoke: PASS")
-		calls, err := os.ReadFile(callsPath)
-		if err != nil {
-			t.Fatalf("os.ReadFile(calls) error = %v", err)
-		}
-		if got := strings.TrimSpace(string(calls)); got != "version\nversion" {
-			t.Fatalf("CLI invocations = %q, want one version call per installation mode", got)
-		}
-	})
+			if err := os.WriteFile(filepath.Join(binDir, tc.program), []byte(fixtureCLI), 0o755); err != nil {
+				t.Fatalf("os.WriteFile(compozy fixture) error = %v", err)
+			}
+			if tc.program == "compozy.exe" {
+				// The extensionless file stands in for the name that Git Bash resolves to the program.
+				for path, content := range map[string]string{
+					filepath.Join(binDir, "compozy"):     fixtureCLI,
+					filepath.Join(packageRoot, "lib.js"): "",
+				} {
+					if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
+						t.Fatalf("os.WriteFile(%s) error = %v", path, err)
+					}
+				}
+			}
+			callsPath := filepath.Join(fixtureRoot, "calls.txt")
+			cmd := exec.CommandContext(
+				t.Context(),
+				"bash",
+				filepath.Join(root, "scripts", "smoke-public-cli-package.sh"),
+				packageRoot,
+				releaseVersion,
+			)
+			cmd.Env = append(
+				os.Environ(),
+				"FAKE_COMPOZY_CALLS="+callsPath,
+				"FAKE_COMPOZY_VERSION="+releaseVersion,
+				"RUNNER_TEMP="+t.TempDir(),
+			)
+			output, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("smoke-public-cli-package.sh error = %v, output = %s", err, output)
+			}
+			assertContainsText(t, "public CLI package smoke", string(output), "public CLI package smoke: PASS")
+			calls, err := os.ReadFile(callsPath)
+			if err != nil {
+				t.Fatalf("os.ReadFile(calls) error = %v", err)
+			}
+			if got := strings.TrimSpace(string(calls)); got != "version\nversion" {
+				t.Fatalf("CLI invocations = %q, want one version call per installation mode", got)
+			}
+		})
+	}
 
 	t.Run("Should build the exact Electron shipping matrix", func(t *testing.T) {
 		t.Parallel()

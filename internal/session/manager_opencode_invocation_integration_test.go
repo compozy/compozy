@@ -4,10 +4,16 @@ package session
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -48,6 +54,10 @@ func writeOpenCodeInvocationFixture(
 ) openCodeInvocationFixture {
 	t.Helper()
 
+	helperExe, err := os.Executable()
+	if err != nil {
+		t.Fatalf("os.Executable() error = %v", err)
+	}
 	dir := t.TempDir()
 	script := `#!/bin/sh
 log="${OPENCODE_FIXTURE_LOG:?missing log}"
@@ -62,9 +72,10 @@ dispatch() {
   case "$1" in
     --version) /bin/cat "$data/version";;
     models) if [ "$major" = "1" ]; then /bin/cat "$data/v1.txt"; else echo "unexpected opencode discovery: $* (fixture major $major)" >&2; exit 1; fi;;
-    api) if [ "$major" = "2" ]; then /bin/cat "$data/v2.json"; else echo "unexpected opencode discovery: $* (fixture major $major)" >&2; exit 1; fi;;
+    serve) if [ "$major" != "2" ]; then echo "unexpected opencode serve: $* (fixture major $major)" >&2; exit 1; fi
+      exec "$(/bin/cat "$data/helper")" -test.run=^TestOpenCodeInvocationV2FixtureHelperProcess$ "$@";;
     acp) if [ "$#" -ne 1 ]; then echo "unexpected opencode acp args: $*" >&2; exit 1; fi
-      exec "${OPENCODE_FIXTURE_DRIVER:?missing driver}" --fixture "${OPENCODE_FIXTURE_JSON:?missing fixture}" --agent "${OPENCODE_FIXTURE_AGENT:?missing agent}" --diagnostics "${OPENCODE_FIXTURE_DIAG:?missing diagnostics}" --provider opencode;;
+      exec "$(/bin/cat "$data/driver")" --fixture "$(/bin/cat "$data/fixture")" --agent "$(/bin/cat "$data/agent")" --diagnostics "$(/bin/cat "$data/diagnostics")" --provider opencode;;
     *) echo "unexpected opencode command: $*" >&2; exit 1;;
   esac
 }
@@ -94,18 +105,18 @@ dispatch "$@"
 		"openrouter/acme/coding-default\n"+
 			`{"name":"Coding default","capabilities":{"reasoning":true,"toolcall":true},`+
 			`"limit":{"context":262144},"variants":{"high":{},"low":{}}}`+"\n")
-	writeOpenCodeInvocationFile(t, dir, "v2.json", `{"location":{},"data":[
-{"providerID":"openrouter","id":"acme/coding-default","name":"Coding default","enabled":true,
-"capabilities":{"tools":true},"limit":{"context":262144,"input":200000,"output":32768},
-"variants":[{"id":"high"},{"id":"low"}]},
-{"providerID":"openai","id":"qa-next","name":"QA Next","enabled":true,"limit":{"context":128000},"variants":[]}
-]}`)
+	writeOpenCodeInvocationFile(t, dir, "v2.json",
+		`{"data":[{"providerID":"openrouter","id":"acme/coding-default",`+
+			`"name":"Coding default","enabled":true,`+
+			`"limit":{"context":300000,"input":200000,"output":64000},`+
+			`"capabilities":{"tools":true},"variants":[{"id":"high"},{"id":"low"}]}]}`)
+	writeOpenCodeInvocationFile(t, dir, "helper", helperExe)
+	writeOpenCodeInvocationFile(t, dir, "driver", driver)
+	writeOpenCodeInvocationFile(t, dir, "fixture", opencodeInvocationFixturePath(t))
+	writeOpenCodeInvocationFile(t, dir, "agent", fixtureAgent)
+	writeOpenCodeInvocationFile(t, dir, "diagnostics", diagnosticsPath)
 	fx := openCodeInvocationFixture{dir: dir, bin: binDir, exe: exe, log: filepath.Join(dir, "calls.log")}
 	setOpenCodeInvocationVersion(t, fx, "1", "opencode v1.18.33\n")
-	t.Setenv("OPENCODE_FIXTURE_DRIVER", driver)
-	t.Setenv("OPENCODE_FIXTURE_JSON", opencodeInvocationFixturePath(t))
-	t.Setenv("OPENCODE_FIXTURE_AGENT", fixtureAgent)
-	t.Setenv("OPENCODE_FIXTURE_DIAG", diagnosticsPath)
 	t.Setenv("OPENCODE_FIXTURE_DIR", dir)
 	t.Setenv("OPENCODE_FIXTURE_LOG", fx.log)
 	if npmOnly {
@@ -123,6 +134,70 @@ func writeOpenCodeInvocationFile(t *testing.T, dir string, name string, content 
 	if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
 		t.Fatalf("WriteFile(%s) error = %v", name, err)
 	}
+}
+
+// TestOpenCodeInvocationV2FixtureHelperProcess serves the fixture's disposable serve --stdio endpoints.
+func TestOpenCodeInvocationV2FixtureHelperProcess(t *testing.T) {
+	t.Run("Should serve OpenCode v2 invocation fixture endpoints", func(t *testing.T) {
+		if !slices.Contains(os.Args[1:], "serve") {
+			return
+		}
+		fixtureDir := os.Getenv("OPENCODE_FIXTURE_DIR")
+		if fixtureDir == "" {
+			t.Fatal("OPENCODE_FIXTURE_DIR is required")
+		}
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatalf("net.Listen() error = %v", err)
+		}
+		expectedPassword := os.Getenv("OPENCODE_SERVER_PASSWORD")
+		modelPayload, err := os.ReadFile(filepath.Join(fixtureDir, "v2.json"))
+		if err != nil {
+			t.Fatalf("ReadFile(v2.json) error = %v", err)
+		}
+		writeBody := func(w http.ResponseWriter, body []byte) {
+			if _, err := w.Write(body); err != nil {
+				fmt.Fprintf(os.Stderr, "write fixture response: %v\n", err)
+			}
+		}
+		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			username, password, ok := r.BasicAuth()
+			if !ok || username != "opencode" || password != expectedPassword {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			switch r.URL.Path {
+			case "/api/plugin":
+				w.Header().Set("Content-Type", "application/json")
+				writeBody(w, []byte(`{"data":[{"id":"fixture-plugin"}]}`))
+			case "/api/model":
+				w.Header().Set("Content-Type", "application/json")
+				writeBody(w, modelPayload)
+			default:
+				http.NotFound(w, r)
+			}
+		})
+		server := &http.Server{Handler: handler}
+		go func() {
+			if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				fmt.Fprintf(os.Stderr, "serve fixture: %v\n", err)
+			}
+		}()
+		fmt.Fprintln(os.Stdout, "opencode fixture banner")
+		payload, err := json.Marshal(map[string]string{"url": "http://" + listener.Addr().String()})
+		if err != nil {
+			t.Fatalf("json.Marshal() error = %v", err)
+		}
+		fmt.Fprintln(os.Stdout, string(payload))
+		if _, err := io.Copy(io.Discard, os.Stdin); err != nil {
+			fmt.Fprintf(os.Stderr, "drain fixture stdin: %v\n", err)
+			os.Exit(2)
+		}
+		if err := server.Close(); err != nil {
+			fmt.Fprintf(os.Stderr, "close fixture server: %v\n", err)
+		}
+		os.Exit(0)
+	})
 }
 
 func setOpenCodeInvocationVersion(t *testing.T, fx openCodeInvocationFixture, major string, version string) {
@@ -291,10 +366,38 @@ func assertOpenCodeInvocationDiscovery(
 			t.Fatalf("discovery exe = %q, want %q", exe, fx.exe)
 		}
 	}
-	joined := strings.Join(openCodeLogValues(lines, "args="), "\n")
-	if !strings.Contains(joined, "--version") || !strings.Contains(joined, versionOp) {
-		t.Fatalf("discovery args = %q, want --version then %q", joined, versionOp)
+	argLines := openCodeLogValues(lines, "args=")
+	versionIdx, opIdx := -1, -1
+	for i, entry := range argLines {
+		if versionIdx < 0 {
+			if entry == "--version" || strings.HasSuffix(entry, " --version") {
+				versionIdx = i
+			}
+			continue
+		}
+		if entry == versionOp || strings.HasSuffix(entry, " "+versionOp) {
+			opIdx = i
+			break
+		}
 	}
+	if versionIdx < 0 || opIdx < 0 {
+		t.Fatalf("discovery args = %q, want --version then %q on separate invocations", argLines, versionOp)
+	}
+	if openCodeInvocationHasToken(lines, "acp") {
+		t.Fatalf("discovery args = %q, must not invoke acp", argLines)
+	}
+	if strings.Contains(strings.Join(argLines, "\n"), "api --standalone") {
+		t.Fatalf("discovery args = %q, must not invoke api --standalone", argLines)
+	}
+}
+
+func openCodeInvocationHasToken(lines []string, token string) bool {
+	for _, entry := range openCodeLogValues(lines, "args=") {
+		if slices.Contains(strings.Fields(entry), token) {
+			return true
+		}
+	}
+	return false
 }
 
 func collectAssistantTexts(events []acp.AgentEvent) []string {
@@ -370,7 +473,7 @@ func TestManagerIntegrationOpenCodeInvocation(t *testing.T) {
 	for _, major := range []string{"1", "2"} {
 		versionOp := "models --verbose"
 		if major == "2" {
-			versionOp = "api --standalone GET /api/model?"
+			versionOp = "serve --stdio --port 0"
 		}
 		t.Run("Should complete first and restarted prompts on the native v"+major+" installation", func(t *testing.T) {
 			diagnosticsPath := filepath.Join(t.TempDir(), "diagnostics.jsonl")
@@ -422,6 +525,9 @@ func TestManagerIntegrationOpenCodeInvocation(t *testing.T) {
 			cwds := openCodeLogValues(launch, "cwd=")
 			if len(cwds) == 0 || cwds[0] != sess.Info().Workspace {
 				t.Fatalf("launch cwd markers = %#v, want %q", cwds, sess.Info().Workspace)
+			}
+			if !slices.Contains(openCodeLogValues(launch, "args="), "acp") {
+				t.Fatalf("prompt args = %q, want args=acp", openCodeLogValues(launch, "args="))
 			}
 
 			events, err := h.manager.Prompt(testutil.Context(t), sess.ID, "opencode first prompt")
@@ -658,7 +764,16 @@ func TestManagerIntegrationOpenCodeInvocation(t *testing.T) {
 			"OPENCODE_FIXTURE_NPM=1",
 		}
 		models := runOpenCodeInvocationDiscovery(t, t.TempDir(), baseEnv)
-		assertOpenCodeInvocationDiscovery(t, models, fx, "api --standalone GET /api/model?")
+		assertOpenCodeInvocationDiscovery(t, models, fx, "serve --stdio --port 0")
+		if got := openCodeLogValues(
+			readOpenCodeInvocationLog(t, fx),
+			"args=",
+		); !slices.Contains(
+			got,
+			"-y opencode-ai@latest serve --stdio --port 0",
+		) {
+			t.Fatalf("npm discovery args = %q, want npm serve --stdio invocation", got)
+		}
 		beforeLaunch := len(readOpenCodeInvocationLog(t, fx))
 
 		h := newOpenCodeInvocationManager(t, []compozyconfig.AgentDef{
@@ -684,6 +799,9 @@ func TestManagerIntegrationOpenCodeInvocation(t *testing.T) {
 		launch := readOpenCodeInvocationLog(t, fx)[beforeLaunch:]
 		if got := logExeMarkers(launch); len(got) == 0 || got[0] != fx.exe {
 			t.Fatalf("npm launch exe markers = %#v, want %q", got, fx.exe)
+		}
+		if got := openCodeLogValues(launch, "args="); !slices.Contains(got, "-y opencode-ai@latest acp") {
+			t.Fatalf("npm launch args = %q, want -y opencode-ai@latest acp", got)
 		}
 		events, err := h.manager.Prompt(testutil.Context(t), sess.ID, "opencode first prompt")
 		if err != nil {

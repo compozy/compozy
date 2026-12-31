@@ -101,33 +101,6 @@ func (r EnvSecretResolver) ResolveRef(ctx context.Context, ref string) (string, 
 	return value, nil
 }
 
-// DiscoveryCommandRequest describes one timeout-bound discovery subprocess.
-type DiscoveryCommandRequest struct {
-	ProviderID string
-	Command    string
-	Args       []string
-	Dir        string
-	Env        []string
-	Timeout    time.Duration
-}
-
-// DiscoveryCommandResult captures safe subprocess output for parsing.
-type DiscoveryCommandResult struct {
-	Stdout   string
-	Stderr   string
-	ExitCode int
-}
-
-// DiscoveryCommandExecutor runs a provider discovery command.
-type DiscoveryCommandExecutor interface {
-	RunDiscoveryCommand(ctx context.Context, req DiscoveryCommandRequest) (DiscoveryCommandResult, error)
-}
-
-// ExecDiscoveryCommandExecutor runs discovery commands as subprocesses.
-type ExecDiscoveryCommandExecutor struct{}
-
-var _ DiscoveryCommandExecutor = ExecDiscoveryCommandExecutor{}
-
 // LiveProviderSourcesConfig configures built-in provider live discovery sources.
 type LiveProviderSourcesConfig struct {
 	Providers      map[string]compozyconfig.ProviderConfig
@@ -141,6 +114,7 @@ type LiveProviderSourcesConfig struct {
 	CommandExecutor     DiscoveryCommandExecutor
 	ACPProbe            ACPModelProbe
 	CodexProbe          CodexModelProbe
+	OpenCodeV2Probe     OpenCodeV2Probe
 	ProviderRouteSource acp.ProviderRouteSource
 	DefaultTimeout      time.Duration
 	RefreshTTL          time.Duration
@@ -219,6 +193,10 @@ func NewLiveProviderSource(
 	if codexProbe == nil {
 		codexProbe = AppServerCodexModelProbe{}
 	}
+	openCodeV2Probe := cfg.OpenCodeV2Probe
+	if openCodeV2Probe == nil {
+		openCodeV2Probe = StdioOpenCodeV2Probe{}
+	}
 	secretResolver := cfg.SecretResolver
 	if secretResolver == nil {
 		secretResolver = EnvSecretResolver{}
@@ -245,6 +223,7 @@ func NewLiveProviderSource(
 		commandExecutor:     executor,
 		acpProbe:            acpProbe,
 		codexProbe:          codexProbe,
+		openCodeV2Probe:     openCodeV2Probe,
 		providerRouteSource: cfg.ProviderRouteSource,
 		defaultTimeout:      timeout,
 		refreshTTL:          refreshTTL,
@@ -271,6 +250,7 @@ type LiveProviderSource struct {
 	commandExecutor     DiscoveryCommandExecutor
 	acpProbe            ACPModelProbe
 	codexProbe          CodexModelProbe
+	openCodeV2Probe     OpenCodeV2Probe
 	providerRouteSource acp.ProviderRouteSource
 	defaultTimeout      time.Duration
 	refreshTTL          time.Duration
@@ -364,6 +344,7 @@ func (s *LiveProviderSource) CloneWithProvider(
 		CommandExecutor:     s.commandExecutor,
 		ACPProbe:            s.acpProbe,
 		CodexProbe:          s.codexProbe,
+		OpenCodeV2Probe:     s.openCodeV2Probe,
 		ProviderRouteSource: s.providerRouteSource,
 		DefaultTimeout:      s.defaultTimeout,
 		RefreshTTL:          s.refreshTTL,

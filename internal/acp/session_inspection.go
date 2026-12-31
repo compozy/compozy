@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/compozy/compozy/internal/diagnostics"
 )
@@ -27,6 +28,12 @@ type SessionInspectionRequest struct {
 	ProviderRoute       ProviderRoute
 	ModelOwners         map[string]string
 	ProviderRouteSource ProviderRouteSource
+	// WaitForModelCatalog waits for a config_option_update that changes the model
+	// option before snapshotting models. Providers that announce builtins first and
+	// the full catalog later need it; others keep the immediate snapshot.
+	WaitForModelCatalog bool
+	// ModelCatalogBudget bounds WaitForModelCatalog; zero uses the driver default.
+	ModelCatalogBudget time.Duration
 }
 
 // SessionModelInspection retains options for each independently selected transport model.
@@ -45,11 +52,27 @@ type SessionModelInspection struct {
 func InspectSessionModels(ctx context.Context, req SessionInspectionRequest) (SessionModelInspection, error) {
 	var result SessionModelInspection
 	inspectErr, cleanupErr := inspectSession(ctx, req, func(driver *Driver, proc *AgentProcess) error {
-		result.Options = CloneSessionConfigOptions(proc.CapsSnapshot().ConfigOptions)
-		model, ok := ModelConfigOption(result.Options)
+		options := proc.CapsSnapshot().ConfigOptions
+		model, ok := ModelConfigOption(options)
 		if !ok {
 			return errors.New("acp: inspected session has no model option")
 		}
+		if req.WaitForModelCatalog {
+			budget := defaultModelCatalogBudget
+			if driver.modelCatalogBudget > 0 {
+				budget = driver.modelCatalogBudget
+			}
+			waited, err := awaitModelCatalogUpdate(ctx, proc, model, budget)
+			if err != nil {
+				return err
+			}
+			options = waited
+			model, ok = ModelConfigOption(options)
+			if !ok {
+				return errors.New("acp: inspected session has no model option")
+			}
+		}
+		result.Options = CloneSessionConfigOptions(options)
 		result.Models = make(map[string][]SessionConfigOption, len(model.Values))
 		for _, value := range model.Values {
 			if _, exists := result.Models[value.Value]; exists {
@@ -90,6 +113,56 @@ func InspectSessionModels(ctx context.Context, req SessionInspectionRequest) (Se
 			"error", diagnostics.RedactAndBound(cleanupErr.Error(), startErrorLogBytes))
 	}
 	return result, nil
+}
+
+// awaitModelCatalogUpdate waits for a config_option_update that changes the model
+// option away from the initial advertised catalog. Timeout or caller deadline falls
+// back to the latest snapshot; cancellation and process exit propagate as errors.
+func awaitModelCatalogUpdate(
+	ctx context.Context,
+	process *AgentProcess,
+	initial SessionConfigOption,
+	budget time.Duration,
+) ([]SessionConfigOption, error) {
+	if budget <= 0 {
+		budget = defaultModelCatalogBudget
+	}
+	deadline := time.Now().Add(budget)
+	for {
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return process.CapsSnapshot().ConfigOptions, nil
+		}
+		// Capture the revision before reading the snapshot: an update that lands
+		// between the two is then already newer than the revision we wait on, so the
+		// wait returns instead of blocking for the whole budget.
+		since, _ := process.configRevisionAndChange()
+		options := process.CapsSnapshot().ConfigOptions
+		if model, ok := ModelConfigOption(options); ok && !modelConfigOptionEqual(initial, model) {
+			return options, nil
+		}
+		if err := waitForConfigRevision(ctx, process, since, remaining); err != nil {
+			if errors.Is(err, errConfigSettleTimeout) || errors.Is(err, context.DeadlineExceeded) {
+				return process.CapsSnapshot().ConfigOptions, nil
+			}
+			return nil, err
+		}
+	}
+}
+
+func modelConfigOptionEqual(left, right SessionConfigOption) bool {
+	if left.ID != right.ID || left.Label != right.Label || left.Description != right.Description ||
+		left.Category != right.Category || left.Kind != right.Kind || left.ReadOnly != right.ReadOnly ||
+		left.CurrentValueID != right.CurrentValueID {
+		return false
+	}
+	if (left.CurrentBool == nil) != (right.CurrentBool == nil) {
+		return false
+	}
+	if left.CurrentBool != nil && *left.CurrentBool != *right.CurrentBool {
+		return false
+	}
+	return slices.Equal(left.Values, right.Values)
 }
 
 func (r *SessionModelInspection) recordModelError(modelID string, err error) {
@@ -134,7 +207,11 @@ func inspectSession(
 			owners = maps.Clone(req.ProviderRouteSource.ModelOwners())
 		}
 	}
-	driver := New(WithLogger(inspectionLogger()))
+	driverOpts := []Option{WithLogger(inspectionLogger())}
+	if req.ModelCatalogBudget > 0 {
+		driverOpts = append(driverOpts, WithModelCatalogBudget(req.ModelCatalogBudget))
+	}
+	driver := New(driverOpts...)
 	startOpts := StartOpts{
 		AgentName:  strings.TrimSpace(req.AgentName),
 		Command:    strings.TrimSpace(req.Command),
