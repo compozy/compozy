@@ -199,6 +199,9 @@ func sessionStopCause(info *session.Info) string {
 		if info.StopDetail == "process exited unexpectedly" {
 			return session.CauseProcessExited.String()
 		}
+		if info.StopDetail == "quota wait turn stop failed" {
+			return session.CauseQuotaWait.String()
+		}
 		return session.CauseFailed.String()
 	default:
 		return ""

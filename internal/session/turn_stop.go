@@ -269,6 +269,9 @@ func (m *Manager) executeTurnStop(ctx context.Context, run *turnStopRun, cause S
 	if result.Verified && run.checkpoint != nil && run.checkpoint.turnID == run.turnID {
 		m.settleTurnCheckpoint(run.checkpoint)
 	}
+	if joinedCause, operator, joined := run.session.isTurnStopJoined(run); joined && operator {
+		cause = joinedCause
+	}
 	receiptLost := false
 	if err == nil && result.Verified {
 		err = m.recordTurnQuiesced(ctx, run, cause)

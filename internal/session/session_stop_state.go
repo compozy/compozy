@@ -194,13 +194,13 @@ func (s *Session) prepareStopWithIdleGuard(
 
 	switch s.State {
 	case StateStopped:
-		if cause != CauseProcessExited {
+		if stopCauseEndsQuotaWait(cause) || cause == CauseCompleted {
 			s.stopInitiated = true
 		}
 		s.applyStopCauseLocked(cause, detail)
 		return false, s.promptSetupDone, nil
 	case StateStopping:
-		if cause != CauseProcessExited {
+		if stopCauseEndsQuotaWait(cause) || cause == CauseCompleted {
 			s.stopInitiated = true
 		}
 		s.applyStopCauseLocked(cause, detail)
@@ -209,7 +209,7 @@ func (s *Session) prepareStopWithIdleGuard(
 		if !canTransition(s.State, StateStopping) {
 			return false, nil, fmt.Errorf("%w: %s -> %s", ErrInvalidStateTransition, s.State, StateStopping)
 		}
-		if cause != CauseProcessExited {
+		if stopCauseEndsQuotaWait(cause) || cause == CauseCompleted {
 			s.stopInitiated = true
 		}
 		s.applyStopCauseLocked(cause, detail)

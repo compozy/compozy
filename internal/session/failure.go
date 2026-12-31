@@ -42,6 +42,11 @@ func sessionFailureForStop(cause StopCause, waitErr error, detail string) *store
 			Kind:    store.FailureUnknown,
 			Summary: firstTrimmedNonEmpty(detail, "session failed"),
 		}, "")
+	case CauseQuotaWait:
+		return normalizeSessionFailure(&store.SessionFailure{
+			Kind:    store.FailureUnknown,
+			Summary: firstTrimmedNonEmpty(detail, "quota wait turn stop failed"),
+		}, "")
 	default:
 		return nil
 	}

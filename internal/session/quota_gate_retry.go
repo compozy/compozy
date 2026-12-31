@@ -152,16 +152,57 @@ func (m *Manager) handleQuotaReopenFailure(ctx context.Context, sessionID, stage
 		m.finalizeAndDispatchPermits(granted)
 		return
 	}
+	granted, failures, limitReached = m.recordQuotaReopenFailureLocked(pool, key, sessionID, now)
+	g.mu.Unlock()
+
+	m.finishQuotaReopenFailure(ctx, sessionID, stage, err, granted, failures, limitReached)
+}
+
+// registerAndCountQuotaReopenCrash registers a stopped session and counts its post-reopen exit
+// under one gate lock so no permit can be granted before the failure backoff or pause applies.
+func (m *Manager) registerAndCountQuotaReopenCrash(
+	ctx context.Context,
+	sessionID string,
+	key quotaGateKey,
+	waitStartedAt time.Time,
+	notBefore time.Time,
+	entryIDs []string,
+	crashErr error,
+) {
+	if m == nil || strings.TrimSpace(sessionID) == "" || m.isShutdownQuotaReopenCancel(crashErr) {
+		return
+	}
+	now := m.now().UTC()
+	g := &m.quotaGate
+	g.mu.Lock()
+	if g.closed {
+		g.mu.Unlock()
+		return
+	}
+	pool := m.registerQuotaGateWaitLocked(sessionID, key, waitStartedAt, notBefore, false, true, entryIDs...)
+	granted, failures, limitReached := m.recordQuotaReopenFailureLocked(pool, key, sessionID, now)
+	g.mu.Unlock()
+
+	m.finishQuotaReopenFailure(ctx, sessionID, "crash_after_reopen", crashErr, granted, failures, limitReached)
+}
+
+func (m *Manager) recordQuotaReopenFailureLocked(
+	pool *quotaGatePool,
+	key quotaGateKey,
+	sessionID string,
+	now time.Time,
+) ([]*quotaGatePermit, int, bool) {
+	g := &m.quotaGate
 	if g.reopenFailures == nil {
 		g.reopenFailures = make(map[string]int)
 	}
 	g.reopenFailures[sessionID]++
-	failures = g.reopenFailures[sessionID]
+	failures := g.reopenFailures[sessionID]
 
-	granted = append(granted, m.revokeFailedDispatchPermitLocked(sessionID, key, now)...)
+	granted := m.revokeFailedDispatchPermitLocked(sessionID, key, now)
 	entry := pool.entries[sessionID]
-	if failures >= quotaGateMaxRefusals {
-		limitReached = true
+	limitReached := failures >= quotaGateMaxRefusals
+	if limitReached {
 		entry.reopenNotBefore = time.Time{}
 		entry.reopenPaused = true
 	} else {
@@ -172,8 +213,18 @@ func (m *Manager) handleQuotaReopenFailure(ctx context.Context, sessionID, stage
 		entry.reopenPaused = false
 	}
 	granted = append(granted, m.advanceOrStopPoolAfterRetryLocked(pool, key, now)...)
-	g.mu.Unlock()
+	return granted, failures, limitReached
+}
 
+func (m *Manager) finishQuotaReopenFailure(
+	ctx context.Context,
+	sessionID string,
+	stage string,
+	err error,
+	granted []*quotaGatePermit,
+	failures int,
+	limitReached bool,
+) {
 	m.finalizeAndDispatchPermits(granted)
 	if limitReached {
 		m.refreshQuotaWaitSessionByID(ctx, sessionID)

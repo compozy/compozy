@@ -18,7 +18,7 @@ func (m *Manager) SetStopWaitCanceler(cancel func(context.Context, string) error
 
 // stopCauseCascades reports a cause that also stops the sessions a session owns.
 func stopCauseCascades(cause StopCause) bool {
-	return cause != CauseNone && cause != CauseShutdown && cause != CauseProcessExited
+	return cause != CauseNone && cause != CauseShutdown && cause != CauseProcessExited && cause != CauseQuotaWait
 }
 
 // cascadeCause returns the cause a request applies to owned sessions. A settlement
