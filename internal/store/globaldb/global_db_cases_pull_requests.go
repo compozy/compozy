@@ -239,8 +239,9 @@ type casePullRequestDetail struct {
 }
 
 type recordedCasePullRequest struct {
-	id     string
-	cutoff *int64
+	id             string
+	cutoff         *int64
+	sourceRecorded bool
 }
 
 // Branch and origin observations can reach different sessions of one case in either order.

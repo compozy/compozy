@@ -300,6 +300,7 @@ func (target casePullRequestTarget) replayObservation(
 		return observed, fmt.Errorf("read case pull request membership: %w", err)
 	case source.ObservedAt == stamp:
 		observed.cutoff = &source.ThroughSeq
+		observed.sourceRecorded = true
 	default:
 		observed.cutoff = &cutoff.Int64
 	}
@@ -327,14 +328,17 @@ func (target *casePullRequestTarget) prepareReplay(
 	if observed.cutoff == nil {
 		return true, nil
 	}
-	last, err := q.GetLatestCasePullRequestLink(ctx, sqlcgen.GetLatestCasePullRequestLinkParams{
-		CaseID: target.caseID, SessionID: target.sessionID, Url: entry.Facts.PRURL,
-	})
-	if err == nil && last.FactID == observed.id {
-		return false, nil
-	}
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return false, fmt.Errorf("read last case pull request link: %w", err)
+	// Another source can share both the fact and the session without having saved its own cutoff.
+	if observed.sourceRecorded && observed.id != "" {
+		last, err := q.GetLatestCasePullRequestLink(ctx, sqlcgen.GetLatestCasePullRequestLinkParams{
+			CaseID: target.caseID, SessionID: target.sessionID, Url: entry.Facts.PRURL,
+		})
+		if err == nil && last.FactID == observed.id {
+			return false, nil
+		}
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return false, fmt.Errorf("read last case pull request link: %w", err)
+		}
 	}
 	through := caseBranchThroughTime
 	if entry.Key.OriginOnly {

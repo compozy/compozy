@@ -170,6 +170,21 @@ func TestCaseLedgerMaintenance(t *testing.T) {
 		if facts["fourth"] == "" || facts["fourth"] != facts["branch"] || facts["late"] != "" {
 			t.Fatalf("unexpected shared observation links %v", facts)
 		}
+
+		// A source can also share the session. Its first replay must still freeze membership.
+		save("topic-4", false, at.Add(time.Hour))
+		if err := db.SaveSessionWorkLink(ctx, store.SessionWorkLink{
+			WorkspaceID: workspace, SessionID: "branch", Repository: repo, Branch: "topic-4", Provenance: "user",
+		}, false); err != nil {
+			t.Fatal(err)
+		}
+		maintainCaseLedger(t, db)
+		add("late-shared", "topic-4", 0)
+		maintainCaseLedger(t, db)
+		after, err := db.Cases().readQueries.ListCasePullRequestLinks(ctx, id)
+		if err != nil || !reflect.DeepEqual(after, links) {
+			t.Fatalf("shared session changed the original links from %+v to %+v, error = %v", links, after, err)
+		}
 	})
 
 	t.Run("Should keep both session links when an attempt arrives during the first backfill", func(t *testing.T) {
