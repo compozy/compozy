@@ -12,12 +12,12 @@
   New `POST /api/workspaces/{workspace_id}/sessions/{session_id}/quota-wait/cancel` on both transports. It has no CLI verb and no native tool.
 - **Session contract.** `waiting_on` gets `provider_quota`, before `sessions` and `monitor`. The payload gets `quota_wait` and `runtime.provider_route`.
   `quota_wait.state` is `waiting`, `resume_off`, `continuing` or `attempts_ended`, and `message_waiting` marks a kept operator message.
-  `attempts_ended` has no `provider_quota` in `waiting_on`. The `error` event gets `provider_error.quota_wait`, and the evidence of `prompt_not_sent` gets
+  `attempts_ended` has no `provider_quota` in `waiting_on`. The `error` event of a refusal that a wait handles gets `provider_error.quota_wait`, and the evidence of `prompt_not_sent` gets
   `user_turn_id`. Old events do not have these two fields.
   The TTL of a spawned session stops during the wait.
 - **Hooks and extensions.** No change to hooks, manifests, the Host API or the SDK surface.
 - **Config and state.** New `[provider_proxy]`, live, user scope only. Workspace and profile files that contain it are refused. Agents cannot change it.
-  Both keys are Vault entries. Migration `00286` adds the nullable `quota_wait_json` to `session_input_queue`. Account state stays in memory.
+  Both keys are Vault entries. Migration `00292` adds the nullable `quota_wait_json` to `session_input_queue`. Account state stays in memory.
 - **Isolation.** The connection belongs to the installation, and all profiles share its accounts. Only the local operator writes or reads full account names.
   Paired devices can read the state. Logs and metrics have no account name.
 - **Compatibility (SD-013).** The migration and the payload changes are additive. `used_percent` keeps its meaning on the API, the CLI and the tools.

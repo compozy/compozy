@@ -261,8 +261,8 @@ Limits of the wait:
   attempt also waits at least one minute. This delay doubles with each refusal.
 - After five refusals without progress, CompozyOS stops the automatic attempts. Send a new message to try
   again. If your first message did not run, the notice reads **Automatic resume stopped**, and that message
-  runs before the new one. If the agent already did work, the notice goes away and the transcript shows
-  `Stopped continuing by itself after repeated quota refusals`.
+  runs before the new one. If the agent already did work, the session shows the provider error with its
+  actions, and the transcript shows `Stopped continuing by itself after repeated quota refusals`.
 - The wait survives a daemon restart. If `session.restart.auto_continue` is `false`, a session does not
   continue by itself after a restart.
 - The time limit of a child session stops during the wait.

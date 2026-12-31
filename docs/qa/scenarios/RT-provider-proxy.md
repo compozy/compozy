@@ -55,8 +55,8 @@ keys and fictional account names.
     session continues by itself.
 11. Refuse the same session five times. The automatic attempts stop, and the message stays. The notice reads
     **Automatic resume stopped**, and `quota_wait.state` is `attempts_ended`. Send a new message. The message that did not run
-    goes first. Repeat with a turn that already did work. `quota_wait` is absent, and the transcript shows
-    `Stopped continuing by itself after repeated quota refusals`.
+    goes first. Repeat with a turn that already did work. `quota_wait` is absent. The session shows the provider error
+    with its actions, and the transcript shows `Stopped continuing by itself after repeated quota refusals`.
 12. Click **Don't continue** during a wait. The notice goes away, and a message that did not run shows **Not sent**. Repeat
     with the cancel route. Then turn off **Continue sessions when quota returns** and refuse a turn. The notice reads
     **Automatic resume is off** and has no **Don't continue**. `quota_wait.state` is `resume_off`. Repeat, but turn the setting off

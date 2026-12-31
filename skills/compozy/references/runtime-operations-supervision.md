@@ -88,7 +88,8 @@ their own retry rules.
 - A new prompt replaces the wait when the turn already did work. If the turn did no work, the original prompt
   runs first, and the new prompt follows.
 - After five refusals without progress, the automatic attempts stop, and the operator decides. If the turn already
-  did work, no prompt is kept and `quota_wait` is absent. A transcript marker records the stop.
+  did work, no prompt is kept and `quota_wait` is absent. The last `error` event then has no
+  `provider_error.quota_wait`, so treat it as a normal provider error. A transcript marker records the stop.
 - The wait survives a daemon restart. With `session.restart.auto_continue = false`, the session does not
   continue by itself after a restart.
 - `provider_proxy.resume_sessions = false` shows the limit and does not continue the session.

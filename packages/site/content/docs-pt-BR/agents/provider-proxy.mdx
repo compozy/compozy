@@ -209,7 +209,7 @@ O que você pode fazer durante a espera:
 Limites da espera:
 
 - Depois da primeira recusa, a sessão continua quando uma conta volta. Depois da segunda, a próxima tentativa também aguarda no mínimo um minuto. Esse intervalo dobra a cada recusa.
-- Depois de cinco recusas sem progresso, o CompozyOS interrompe as tentativas automáticas. Envie uma nova mensagem para tentar de novo. Se a primeira mensagem não foi executada, o aviso mostra **A retomada automática parou**, e ela é executada antes da nova. Se o agente já fez algum trabalho, o aviso some e a transcrição mostra `Parou de continuar sozinha após recusas repetidas por cota`.
+- Depois de cinco recusas sem progresso, o CompozyOS interrompe as tentativas automáticas. Envie uma nova mensagem para tentar de novo. Se a primeira mensagem não foi executada, o aviso mostra **A retomada automática parou**, e ela é executada antes da nova. Se o agente já fez algum trabalho, a sessão mostra o erro do provider com as ações dele, e a transcrição mostra `Parou de continuar sozinha após recusas repetidas por cota`.
 - A espera sobrevive à reinicialização do daemon. Se `session.restart.auto_continue` for `false`, a sessão não continua sozinha depois de uma reinicialização.
 - O limite de tempo de uma sessão filha fica pausado durante a espera.
 - Loops, Goals e automações não usam essa espera. Eles mantêm as próprias regras de novas tentativas.
