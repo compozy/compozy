@@ -3332,7 +3332,7 @@ describe("SessionThread transcript states", () => {
   // Invariant: the open fold names the operator only for the operator's own stop.
   it.each([
     ["user_requested", "You stopped after 7s"],
-    ["quota_wait", "Stopped after 7s"],
+    ["spawn_ttl_expired", "Stopped after 7s"],
   ])("Should label a turn that a %s receipt closed", async (cause, label) => {
     const transcript: SessionMessage[] = [
       {

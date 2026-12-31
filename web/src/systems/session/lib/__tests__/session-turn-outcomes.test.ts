@@ -121,6 +121,19 @@ describe("turn outcomes", () => {
     });
   });
 
+  it.each([
+    ["quota_wait", "quota_wait"],
+    ["spawn_ttl_expired", "other"],
+  ])("Should not name the operator for a %s receipt", (cause, stopCause) => {
+    const receipt = event({
+      type: "session.turn_quiesced",
+      turn_id: "turn-a",
+      raw: { scope: "turn", turn_id: "turn-a", verified: true, stop_cause: cause },
+    });
+    const outcomes = deriveTurnOutcomes([{ role: "assistant", content: [receipt] }]);
+    expect(outcomes.get("turn-a")?.stopCause).toBe(stopCause);
+  });
+
   it("Should apply a separate session stop to the pending tool turn and leave resumed calls live", () => {
     const call = (turnId: string) => ({
       role: "assistant",
