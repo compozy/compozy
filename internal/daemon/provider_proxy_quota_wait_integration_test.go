@@ -1297,15 +1297,6 @@ func TestProviderProxyQuotaWaitSubagentRealDaemon(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Delegate() error = %v", err)
 			}
-			if _, err := manager.SendPrompt(ctx, parent.ID, session.SendPromptOpts{
-				Message: "finish parent turn",
-				Mode:    session.BusyInputModeSteer,
-				Caller:  session.PromptCaller{Kind: "human", ID: "operator", Source: "test"},
-			}); err != nil {
-				t.Fatalf("SendPrompt(steer parent 1) error = %v", err)
-			}
-			_ = drainPromptEvents(parentCh)
-
 			waitForConditionWithin(t, "subagent enters waiting_for_quota", 10*time.Second, func() bool {
 				st, stErr := d.SubagentService().Status(ctx, caller, sub.ID)
 				return stErr == nil && st.WaitingForQuota && !store.IsSubagentStatusTerminal(st.Status)
@@ -1316,6 +1307,22 @@ func TestProviderProxyQuotaWaitSubagentRealDaemon(t *testing.T) {
 			}
 			if stWaiting.QuotaWaitUntil == nil || !stWaiting.QuotaWaitUntil.Equal(reopens) {
 				t.Fatalf("subagent QuotaWaitUntil = %v, want %v", stWaiting.QuotaWaitUntil, reopens)
+			}
+			if _, err := manager.SendPrompt(ctx, parent.ID, session.SendPromptOpts{
+				Message: "finish parent turn",
+				Mode:    session.BusyInputModeSteer,
+				Caller:  session.PromptCaller{Kind: "human", ID: "operator", Source: "test"},
+			}); err != nil {
+				t.Fatalf("SendPrompt(steer parent 1) error = %v", err)
+			}
+			drainPromptEvents(parentCh)
+
+			stAfterParentTurn, err := d.SubagentService().Get(ctx, workspace.ID, sub.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !stAfterParentTurn.WaitingForQuota || store.IsSubagentStatusTerminal(stAfterParentTurn.Status) {
+				t.Fatalf("subagent after parent turn = %+v, want open waiting_for_quota", stAfterParentTurn)
 			}
 			// Parent must not have received an early failure/wake.
 			if quotaHasAgentText(quotaStoredEvents(t, ctx, manager, parent.ID), "parent received subagent result") {
@@ -1333,8 +1340,12 @@ func TestProviderProxyQuotaWaitSubagentRealDaemon(t *testing.T) {
 				t.Fatal(err)
 			}
 			waitForConditionWithin(t, "subagent completes after reopen", 10*time.Second, func() bool {
-				st, stErr := d.SubagentService().Status(ctx, caller, sub.ID)
+				st, stErr := d.SubagentService().Get(ctx, workspace.ID, sub.ID)
 				return stErr == nil && st.Status == store.SubagentStatusCompleted && !st.WaitingForQuota
+			})
+			waitForConditionWithin(t, "parent wake settles after subagent completion", 10*time.Second, func() bool {
+				return !parent.IsPrompting() &&
+					quotaHasAgentText(quotaStoredEvents(t, ctx, manager, parent.ID), "parent received subagent result")
 			})
 
 			// Stopping the parent ends a quota-waiting subagent cleanly.
@@ -1370,6 +1381,10 @@ func TestProviderProxyQuotaWaitSubagentRealDaemon(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			waitForConditionWithin(t, "second subagent enters waiting_for_quota", 10*time.Second, func() bool {
+				st, stErr := d.SubagentService().Status(ctx, caller2, sub2.ID)
+				return stErr == nil && st.WaitingForQuota
+			})
 			if _, err := manager.SendPrompt(ctx, parent.ID, session.SendPromptOpts{
 				Message: "finish parent turn 2",
 				Mode:    session.BusyInputModeSteer,
@@ -1377,11 +1392,7 @@ func TestProviderProxyQuotaWaitSubagentRealDaemon(t *testing.T) {
 			}); err != nil {
 				t.Fatalf("SendPrompt(steer parent 2) error = %v", err)
 			}
-			_ = drainPromptEvents(parentCh2)
-			waitForConditionWithin(t, "second subagent enters waiting_for_quota", 10*time.Second, func() bool {
-				st, stErr := d.SubagentService().Status(ctx, caller2, sub2.ID)
-				return stErr == nil && st.WaitingForQuota
-			})
+			drainPromptEvents(parentCh2)
 			if err := manager.Stop(ctx, parent.ID); err != nil {
 				t.Fatalf("Stop(parent) error = %v", err)
 			}
@@ -1448,7 +1459,12 @@ func TestProviderProxyQuotaWaitProxyOffTransitions(t *testing.T) {
 				},
 			})
 
-			cfg := seedQuotaWaitConfig(t, home, reg, nil)
+			// IT-009 verifies returning to the direct route (US-006 EC-1), so direct native auth must be valid.
+			cfg := seedQuotaWaitConfig(t, home, reg, func(c *compozyconfig.Config) {
+				claude := c.Providers["claude"]
+				claude.AuthStatusCmd = "true"
+				c.Providers["claude"] = claude
+			})
 			d := bootQuotaWaitDaemon(t, ctx, home, &cfg, clock)
 			t.Cleanup(func() {
 				if err := d.Shutdown(testutil.Context(t)); err != nil {
@@ -1519,6 +1535,20 @@ func TestProviderProxyQuotaWaitProxyOffTransitions(t *testing.T) {
 				t.Fatalf("sWait pending rows = %+v, want 1", rows)
 			}
 
+			recordsBeforeDirect, err := acpmock.ReadDiagnostics(reg.DiagnosticsPath)
+			if err != nil {
+				t.Fatalf("ReadDiagnostics(before direct) error = %v", err)
+			}
+			providersSetBeforeDirect := 0
+			for _, rec := range recordsBeforeDirect {
+				if rec.ProtocolMethod == "providers/set" {
+					providersSetBeforeDirect++
+				}
+			}
+			if providersSetBeforeDirect == 0 {
+				t.Fatal("expected providers/set diagnostic for routed sessions before proxy turned off")
+			}
+
 			if err := os.WriteFile(gateFile, []byte("ok"), 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -1533,20 +1563,23 @@ func TestProviderProxyQuotaWaitProxyOffTransitions(t *testing.T) {
 			if got := sWait.Info().ProviderRoute; got != session.ProviderRouteDirect {
 				t.Fatalf("sWait ProviderRoute after proxy off = %q, want %q", got, session.ProviderRouteDirect)
 			}
-			// Verify proxy providers/set was delivered for routed sessions while direct reload completed without it.
+			// Verify direct reload completed without sending providers/set (no stale bridge address or token).
 			records, err := acpmock.ReadDiagnostics(reg.DiagnosticsPath)
 			if err != nil {
 				t.Fatalf("ReadDiagnostics() error = %v", err)
 			}
-			sawProvidersSet := false
+			providersSetAfterDirect := 0
 			for _, rec := range records {
 				if rec.ProtocolMethod == "providers/set" {
-					sawProvidersSet = true
-					break
+					providersSetAfterDirect++
 				}
 			}
-			if !sawProvidersSet {
-				t.Fatal("expected providers/set diagnostic for routed sessions before proxy turned off")
+			if providersSetAfterDirect != providersSetBeforeDirect {
+				t.Fatalf(
+					"providers/set diagnostics after direct reload = %d, want %d",
+					providersSetAfterDirect,
+					providersSetBeforeDirect,
+				)
 			}
 		},
 	)
@@ -1801,6 +1834,10 @@ func TestProviderProxyQuotaWaitSubagentRestartAndWorkerTTL(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			waitForConditionWithin(t, "subagent enters waiting_for_quota before restart", 10*time.Second, func() bool {
+				st, stErr := d1.SubagentService().Status(ctx, caller, sub.ID)
+				return stErr == nil && st.WaitingForQuota
+			})
 			if _, err := m1.SendPrompt(ctx, parent.ID, session.SendPromptOpts{
 				Message: "finish parent turn",
 				Mode:    session.BusyInputModeSteer,
@@ -1808,11 +1845,7 @@ func TestProviderProxyQuotaWaitSubagentRestartAndWorkerTTL(t *testing.T) {
 			}); err != nil {
 				t.Fatalf("SendPrompt(steer parent) error = %v", err)
 			}
-			_ = drainPromptEvents(parentCh)
-			waitForConditionWithin(t, "subagent enters waiting_for_quota before restart", 10*time.Second, func() bool {
-				st, stErr := d1.SubagentService().Status(ctx, caller, sub.ID)
-				return stErr == nil && st.WaitingForQuota
-			})
+			drainPromptEvents(parentCh)
 
 			if err := d1.Shutdown(ctx); err != nil {
 				t.Fatalf("d1.Shutdown() error = %v", err)
