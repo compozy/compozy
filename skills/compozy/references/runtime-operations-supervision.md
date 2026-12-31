@@ -69,18 +69,27 @@ process, and old events can omit this additive object. No retry-after seconds ar
 
 Applies to a session whose provider uses the provider proxy. When every account of the pool is at its limit,
 the turn stops and the session waits with `waiting_on: "provider_quota"`, `badge: "waiting"` and
-`quota_wait` (`provider`, `since`, `until`, `attempt`). `until` is absent when no return time is known. A
+`quota_wait` (`provider`, `since`, `until`, `attempt`, `state`, `message_waiting`). `until` is absent when no
+return time is known. `message_waiting` is `true` when an operator message did not run yet and stays in the queue. A
 provider on its direct sign-in, a Loop, a Goal prompt and an automation run do not use this wait. They keep
 their own retry rules.
 
-- The session continues by itself when an account returns. Do not stop it, create it again or send
-  "continue". The oldest waiting session continues first.
+- `state: "waiting"`: the session continues by itself when an account returns. Do not stop it, create it again
+  or send "continue". The oldest waiting session continues first.
+- `state: "continuing"`: quota returned and the turn starts again. Wait for its output.
+- `state: "resume_off"`: the session does not continue by itself. Send a prompt after an account returns.
+- `state: "attempts_ended"`: the automatic attempts stopped with a prompt still in the queue. The session is no
+  longer `waiting`. A new prompt starts another attempt, and the kept prompt runs before it.
+- An `error` event with `provider_error.quota_wait: true` is a refusal that the wait handles. Do not report it as
+  a failure. Read `quota_wait` for the present state.
 - If the turn did no work, CompozyOS sends the original prompt again. If the turn did work, CompozyOS sends a
   prompt that asks the agent to check the present state and to continue without repeated steps.
 - After that prompt, check the files, commits and external effects before you repeat an action.
 - A new prompt replaces the wait when the turn already did work. If the turn did no work, the original prompt
   runs first, and the new prompt follows.
-- After five refusals without progress, the automatic attempts stop, and the operator decides.
+- After five refusals without progress, the automatic attempts stop, and the operator decides. If the turn already
+  did work, no prompt is kept and `quota_wait` is absent. The last `error` event then has no
+  `provider_error.quota_wait`, so treat it as a normal provider error. A transcript marker records the stop.
 - The wait survives a daemon restart. With `session.restart.auto_continue = false`, the session does not
   continue by itself after a restart.
 - `provider_proxy.resume_sessions = false` shows the limit and does not continue the session.

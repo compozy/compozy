@@ -259,9 +259,10 @@ Limits of the wait:
 
 - After the first refusal, a session continues when an account returns. After the second one, the next
   attempt also waits at least one minute. This delay doubles with each refusal.
-- After five refusals without progress, CompozyOS stops the automatic attempts. The notice reads
-  **Automatic resume stopped**. Send a new message to try again. If the first message did not run, it runs
-  before the new one.
+- After five refusals without progress, CompozyOS stops the automatic attempts. Send a new message to try
+  again. If your first message did not run, the notice reads **Automatic resume stopped**, and that message
+  runs before the new one. If the agent already did work, the session shows the provider error with its
+  actions, and the transcript shows `Stopped continuing by itself after repeated quota refusals`.
 - The wait survives a daemon restart. If `session.restart.auto_continue` is `false`, a session does not
   continue by itself after a restart.
 - The time limit of a child session stops during the wait.
@@ -270,7 +271,9 @@ Limits of the wait:
   [Wait for a provider limit to reset](/docs/agents/providers#wait-for-a-provider-limit-to-reset).
 
 With **Continue sessions when quota returns** off, the notice reads **Automatic resume is off**. It tells
-you when an account returns. Send a message then to continue.
+you when an account returns. Send a message then to continue. If you turn this off during a wait,
+CompozyOS keeps a message that did not run, and the notice says that it runs before the new one. Click
+**Don't continue** to drop it.
 
 ## Turn off or disconnect
 
@@ -356,7 +359,19 @@ A subagent that waits for quota did not fail. The agent that started it must not
 
 The same routes exist over UDS. Another device can read the proxy state, but only the local operator can
 change it. A session that waits has `waiting_on: "provider_quota"` and a `quota_wait` object with
-`provider`, `since`, `until`, and `attempt`.
+`provider`, `since`, `until`, `attempt`, `state`, and `message_waiting`. `until` is absent when no return
+time is known. `message_waiting` is `true` when a message of the operator did not run yet and stays in the
+queue. `state` has one of these values:
+
+| `state`          | Meaning                                                                                                                         |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `waiting`        | The session continues by itself when an account returns.                                                                        |
+| `continuing`     | Quota returned. The session starts again, and the agent did not answer yet.                                                     |
+| `resume_off`     | The session does not continue by itself. Send a message after an account returns.                                               |
+| `attempts_ended` | Five refusals stopped the automatic attempts, and a message is still in the queue. `waiting_on` no longer has `provider_quota`. |
+
+In the event stream, an `error` event with `provider_error.quota_wait: true` is a refusal that the quota wait
+handles.
 
 ## Troubleshooting
 
@@ -365,6 +380,7 @@ change it. A session that waits has `waiting_on: "provider_quota"` and a `quota_
 | `provider_proxy_unreachable`                           | The server does not answer.                                      | Start the server, or run `compozy provider proxy off`.                            |
 | `provider_proxy_client_key_refused`                    | The server refused the client key.                               | Run `compozy provider proxy connect` with a valid key.                            |
 | `provider_proxy_management_key_refused`                | The server refused the management key.                           | See [Management key rules](#management-key-rules).                                |
+| `provider_proxy_management_key_missing`                | An account test needs the management key, and none is saved.     | In Settings, click **Add management key**.                                        |
 | `provider_proxy_update_required`                       | The server has no v8 management API.                             | Update CLIProxyAPI.                                                               |
 | `provider_proxy_address_not_allowed`                   | The address uses `http` to a public host, or has a path.         | Use `https`, or a private IP address. `http` with a private host name is refused. |
 | `provider_proxy_private_http_acknowledgement_required` | A script sent a private `http` address without its confirmation. | Set `acknowledge_private_http` to `true` in the `PUT` request.                    |
