@@ -22,6 +22,57 @@ func (s *Service) markUsageAttempt(gen uint64, accountID string, returnAt *time.
 	return true
 }
 
+func (s *Service) markUsageAttemptForTarget(gen uint64, a Account, returnAt *time.Time) bool {
+	now := s.now().UTC()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.routeGen != gen || !s.cfg.Enabled || s.client == nil {
+		return false
+	}
+	matched := false
+	for _, current := range s.info.Accounts {
+		if current.ID == a.ID {
+			matched = sameRecheckBlockTarget(a, current)
+			break
+		}
+	}
+	if !matched {
+		return false
+	}
+	st := s.ensureRecheckStateLocked(a.ID)
+	st.lastUsageCheckAt = now
+	if returnAt != nil && !returnAt.After(now) {
+		st.checkedReturnAt = copyTime(returnAt)
+	}
+	return true
+}
+
+func sameRecheckBlockTarget(before, current Account) bool {
+	if before.Family != current.Family {
+		return false
+	}
+	beforeAcct, beforeModels := quotaBlockTargets(before.Blocks)
+	currentAcct, currentModels := quotaBlockTargets(current.Blocks)
+	return beforeAcct == currentAcct && maps.Equal(beforeModels, currentModels)
+}
+
+func quotaBlockTargets(blocks []Block) (accountWide bool, models map[string]struct{}) {
+	for _, b := range blocks {
+		if !b.Quota {
+			continue
+		}
+		if b.Model == "" {
+			accountWide = true
+			continue
+		}
+		if models == nil {
+			models = map[string]struct{}{}
+		}
+		models[b.Model] = struct{}{}
+	}
+	return accountWide, models
+}
+
 func (s *Service) observeUsageResponse(gen uint64, accountID string, resp UpstreamResponse) {
 	now := s.now().UTC()
 	s.mu.Lock()

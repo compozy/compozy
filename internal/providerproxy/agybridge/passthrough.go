@@ -255,7 +255,7 @@ func (b *Bridge) handlePassthrough(
 	}
 	var bodyReader io.Reader = http.NoBody
 	if r.Method != http.MethodGet {
-		body, ok := b.readRequestBody(w, r)
+		body, ok := b.readRequestBody(w, r, binding)
 		if !ok {
 			return
 		}
@@ -285,7 +285,7 @@ func (b *Bridge) handlePassthrough(
 			return
 		}
 		if binding.ctx != nil && binding.ctx.Err() != nil {
-			b.writeGenAIError(w, http.StatusUnauthorized, errCodeUnauthenticated, "Bridge token was revoked.")
+			b.writeGenAIError(w, http.StatusUnauthorized, errCodeUnauthenticated, msgBridgeTokenRevoked)
 			return
 		}
 		b.writeGenAIError(w, http.StatusBadGateway, errCodeUnavailable, "The provider proxy does not answer.")
