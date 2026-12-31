@@ -303,6 +303,125 @@ func TestStringUsesDynamicSecretsAndRemainsIdempotent(t *testing.T) {
 		}
 	})
 
+	t.Run("Should distinguish token labels from credentials only in MCP metadata", func(t *testing.T) {
+		t.Parallel()
+		registry := newDynamicSecretRegistry()
+		registry.register("role")
+		view := registry.snapshot.Load()
+		const prose = "element_token: AX action path"
+		const input = prose + " token: role password=foo token=bar token: 'word' api_key: sample"
+		const want = prose + " token: [REDACTED] password=[REDACTED] token=[REDACTED] token: '[REDACTED]' api_key: [REDACTED]"
+		if got := view.MCPMetadataString(input); got != want || view.MCPMetadataString(got) != want {
+			t.Fatalf("MCP metadata = %q, want %q", got, want)
+		}
+		for _, key := range []string{
+			"auth_token", "access_token", "refresh_token", "claim_token", "api_token",
+			"session_token", "secret_token", "github_token", "csrf_token",
+		} {
+			if got := view.MCPMetadataString(key + ": example"); got != key+": "+Marker {
+				t.Fatalf("explicit credential assignment = %q", got)
+			}
+		}
+		for _, assignment := range []string{
+			"api_token: AbCdEfGhIjKlMnOpQrStUvWx", "session_token: abcdefghijklmnopq", "token: aBcDef",
+			"token: aBcDef.", "token: abc.def.", "token: abcdefghijklmnopq.",
+		} {
+			key, _, _ := strings.Cut(assignment, ":")
+			if got := view.MCPMetadataString(assignment); got != key+": "+Marker {
+				t.Fatalf("opaque token assignment = %q", got)
+			}
+		}
+		for _, label := range []string{"(token: name)", "element_token: AX.", "token: role.", "token: role?", "token: role!"} {
+			if got := emptySecretSnapshot.MCPMetadataString(label); got != label {
+				t.Fatalf("punctuated label = %q", got)
+			}
+		}
+		if got := view.MCPMetadataString("token: role."); got != "token: "+Marker+"." {
+			t.Fatal("punctuation exposed a registered word")
+		}
+		for path, want := range map[string]string{
+			"/sk_live_customer_id":         "/" + Marker,
+			"#/$defs/sk_test_campaign_key": "#/$defs/" + Marker,
+			"/sk_customer_id/role":         "/sk_customer_id/" + Marker,
+		} {
+			if got := view.MCPMetadataString(path); got != want {
+				t.Fatal("a pointer exposed a provider key or a registered segment")
+			}
+		}
+		for _, nested := range []string{"token: password = hidden", "token: Basic dXNlcjpwYXNz"} {
+			if got := view.MCPMetadataString(nested); got != Marker {
+				t.Fatal("a label hid a second credential from the scanner")
+			}
+			raw, err := json.Marshal(nested)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if rule, err := view.MCPMetadataRule(raw); err != nil || rule != "credential" {
+				t.Fatalf("nested credential rule = %q, %v", rule, err)
+			}
+		}
+		if got := view.ExactBinaryString(prose); got != "element_token: [REDACTED] action path" {
+			t.Fatalf("strict redaction = %q", got)
+		}
+		for _, raw := range []string{
+			`{"k":"role","k":"fine"}`, `{"r\u006fle":0}`, `["cm9sZQ=="]`, `["%72ole"]`,
+		} {
+			if rule, err := view.MCPMetadataRule([]byte(raw)); err != nil || rule != "registered_secret" {
+				t.Fatalf("metadata scan %q = %q, %v", raw, rule, err)
+			}
+		}
+	})
+
+	t.Run("Should classify a private key only when the full block matches", func(t *testing.T) {
+		t.Parallel()
+		const header = "-----BEGIN PRIVATE KEY-----"
+		const token = "ghp_0123456789sample"
+		for _, prefix := range []string{"", header + " "} {
+			raw, err := json.Marshal(prefix + token)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if rule, err := emptySecretSnapshot.MCPMetadataRule(raw); err != nil || rule != "provider_token" {
+				t.Fatalf("provider rule = %q, %v", rule, err)
+			}
+			if got := emptySecretSnapshot.MCPMetadataString(prefix + token); got != prefix+Marker {
+				t.Fatal("the provider mask changed the public header")
+			}
+		}
+	})
+
+	t.Run("Should mask overlapping registered and provider credentials in MCP metadata", func(t *testing.T) {
+		t.Parallel()
+		const sendGrid = "SG.abcdefghijklm.nopqrstuvwxyz"
+		const dotted = "sk-1234567890sample.privatepart"
+		const jwe = "eyJhbGciOiJkaXIifQ..iv.ciphertext.tag"
+		registry := newDynamicSecretRegistry()
+		for _, secret := range []string{sendGrid, dotted, jwe, "partialfixture", "hf_transformers"} {
+			registry.register(secret)
+		}
+		view := registry.snapshot.Load()
+		for _, value := range []string{sendGrid, dotted, jwe, "ghp_partialfixture0123456", "hf_transformers"} {
+			got := view.MCPMetadataString("use " + value + " now")
+			if got != "use "+Marker+" now" && got != Marker {
+				t.Fatal("an overlapping match exposed part of a credential")
+			}
+			if rule, err := view.MCPMetadataRule(
+				[]byte(`{"note":"` + value + `"}`),
+			); err != nil ||
+				rule != "registered_secret" {
+				t.Fatalf("overlap rule = %q, %v", rule, err)
+			}
+		}
+		for _, value := range []string{
+			sendGrid, jwe, "hf_abc1234567", "exa_abcDefghijk", "fal_abcdefghijklmnopq",
+			"sk_live_customer_id", "sk_test_campaign_key", "sk_abcdefghijklm",
+		} {
+			if emptySecretSnapshot.MCPMetadataString(value) != Marker {
+				t.Fatal("an unregistered provider credential was only partly masked")
+			}
+		}
+	})
+
 	t.Run("Should inspect every decoded string in descriptor metadata", func(t *testing.T) {
 		t.Parallel()
 		registry := newDynamicSecretRegistry()
@@ -605,6 +724,9 @@ func TestEngineRedactsSeededProviderPrefixes(t *testing.T) {
 			text := "credential=" + secret.value
 			redactedText := engine.RedactString(text)
 			assertRedactionRemovedValue(t, redactedText, secret.value)
+			if emptySecretSnapshot.MCPMetadataString(secret.value) != Marker {
+				t.Fatalf("MCP metadata retained a %s credential", secret.name)
+			}
 
 			raw, err := json.Marshal(map[string]string{
 				redactionMessageFieldKey:   text,
@@ -662,6 +784,9 @@ func TestEngineRedactsProviderFormats(t *testing.T) {
 			t.Parallel()
 			if got, want := engine.RedactString("use "+tc.secret+" now"), "use "+Marker+" now"; got != want {
 				t.Fatalf("RedactString() = %q, want %q", got, want)
+			}
+			if got := emptySecretSnapshot.MCPMetadataString("use " + tc.secret + " now"); got != "use "+Marker+" now" {
+				t.Fatalf("MCP metadata retained a %s", tc.name)
 			}
 			if text := "use " + tc.nearMiss + " now"; engine.RedactString(text) != text {
 				t.Fatalf("RedactString(%q) = %q, want it unchanged", text, engine.RedactString(text))
@@ -1075,6 +1200,14 @@ func TestEngineRedactionRecursesIntoProtectedCompositeEnvelopes(t *testing.T) {
 		}
 		if got[redactionSessionIDFieldKey]["request_id"] != "req-1" {
 			t.Fatalf("request_id = %q, want req-1", got[redactionSessionIDFieldKey]["request_id"])
+		}
+	})
+
+	t.Run("Should mask short assignments in log fields", func(t *testing.T) {
+		t.Parallel()
+		attr := engine.RedactLogAttr(slog.String("content", "token: value password=foo"))
+		if got := attr.Value.String(); got != "token: [REDACTED] password=[REDACTED]" {
+			t.Fatalf("log content = %q", got)
 		}
 	})
 

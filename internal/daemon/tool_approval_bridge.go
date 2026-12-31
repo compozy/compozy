@@ -267,6 +267,7 @@ func (b *toolApprovalBridge) requestSessionToolApproval(
 	requestID := toolApprovalCallID(call)
 	values := map[string]any{
 		acp.PermissionRequestIDMetaKey: requestID,
+		acp.PermissionTurnIDMetaKey:    call.TurnID,
 		acp.PermissionToolIDMetaKey:    toolID.String(),
 		"compozy_input_digest":         inputDigest,
 	}

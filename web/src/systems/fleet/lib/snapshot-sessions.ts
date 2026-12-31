@@ -25,6 +25,7 @@ import { sessionListParentId } from "@/systems/session/board-drawer";
 import type { FleetInteraction, FleetSession, FleetSessionState } from "../contract";
 import { cardInteraction } from "./card-interaction";
 import { fleetSessionKey } from "./fleet-keys";
+import { isLiveState } from "./rooms";
 import {
   agentAsksOwner,
   agentBodyOf,
@@ -58,6 +59,9 @@ const BADGE_OF: Readonly<Partial<Record<FleetSessionState, SessionBadgeToken>>> 
   failed: "failed",
   idle: "idle",
 };
+
+/** A session without work keeps its own place on the map for this time. */
+const RECENT_MS = 10 * 60_000;
 
 /** What one place gives to all its rows. */
 export interface RowPlace {
@@ -126,6 +130,21 @@ function stateOf(
   return state === "done" ? "idle" : state;
 }
 
+/** The time of the last work of a session that does nothing now. */
+function lastWorkAt(row: SessionPayload): string {
+  // The daemon stamps the change to `done`. A later change of the row is not work.
+  if (toSessionBadge(row.badge) === "done") return row.attention_changed_at ?? row.updated_at;
+  // An open session gives its process back after a long rest, and that changes the row too.
+  const released = row.state === "active" && row.runtime.status === "unbound";
+  return released ? row.created_at : row.updated_at;
+}
+
+/** True when the work keeps its place without a state that says so. */
+function isRecent(row: SessionPayload, online: boolean, nowMs: number): boolean {
+  if (!online) return isLiveState(STATE_OF_BADGE[toSessionBadge(row.badge)]);
+  return nowMs - Date.parse(lastWorkAt(row)) < RECENT_MS;
+}
+
 function activityOf(row: SessionPayload, state: FleetSessionState, locale: Locale): string {
   const badge = toSessionBadge(row.badge);
   if (badge === "running" && state !== "needs_you" && state !== "failed") {
@@ -165,13 +184,15 @@ export function fleetSessionOf(
   clock: SnapshotClock
 ): FleetSession {
   const { computerId, online, projects, agentLabelOf } = place;
-  const { locale } = clock;
+  const { locale, nowMs } = clock;
   const state = stateOf(row, agent, online);
   const provider = providerOf(row) || (agent?.instance?.provider ?? "");
   const asks = state === "needs_you";
   const question = asks ? pendingInteractionReason(row, locale) : null;
   const interaction = asks ? interactionOf(row, locale) : undefined;
   const look = agent?.instance?.resolved_appearance;
+  // An agent has its home at rest, and a live state needs no other reason.
+  const recent = !agent && !isLiveState(state) && isRecent(row, online, nowMs);
   return {
     id: fleetSessionKey(computerId, row.id),
     title: agent?.instance?.label || getSessionDisplayTitle(row, agentLabelOf, locale),
@@ -193,5 +214,6 @@ export function fleetSessionOf(
         }
       : {}),
     startedAt: row.created_at,
+    ...(recent ? { recent } : {}),
   };
 }

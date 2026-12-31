@@ -453,6 +453,28 @@ describe("list block session-bound rows [UT-045]", () => {
     ]);
   });
 
+  it.each([
+    new SessionApiError("Starting", 503, "sess-one", { code: "daemon_starting" }),
+    new SessionApiError("404 page not found", 404, "sess-one"),
+  ])("Should show an unavailable binding during %s without reporting deletion", error => {
+    io.sessions.set("sess-one", { error, fetchStatus: "idle" });
+    renderBlocks([
+      {
+        type: "list",
+        groups: [
+          {
+            title: "Active",
+            count: 1,
+            rows: [{ id: "one", title: "docs", session_id: "sess-one" }],
+          },
+        ],
+      },
+    ]);
+    const row = screen.getByTestId("panel-list-row-one");
+    expect(row).toHaveAttribute("data-session-access", "unavailable");
+    expect(row).not.toHaveTextContent("No longer exists");
+  });
+
   it("Should show a deleted session as no longer existing with no Open control", () => {
     io.sessions.set("sess-gone", {
       error: new SessionNotFoundError("sess-gone"),

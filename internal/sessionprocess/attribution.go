@@ -34,7 +34,7 @@ func (s *Service) reconcile(
 	terminals []Terminal,
 	full bool,
 ) (map[Identity]Observation, []Process, error) {
-	scan, groups, err := s.attribute(ctx, snap, owners, terminals, full)
+	scan, groups, err := s.attribute(ctx, snap, owners, terminals, full, s.observations)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -47,9 +47,10 @@ func (s *Service) attribute(
 	owners []Owner,
 	terminals []Terminal,
 	full bool,
+	observations map[Identity]Observation,
 ) (*attributionScan, map[int]Terminal, error) {
-	scan := newAttributionScan(snap, owners, len(s.observations))
-	if err := scan.retain(ctx, s.source, s.observations); err != nil {
+	scan := newAttributionScan(snap, owners, len(observations))
+	if err := scan.retain(ctx, s.source, observations); err != nil {
 		return nil, nil, err
 	}
 	for _, p := range snap.Processes {

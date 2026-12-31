@@ -2065,6 +2065,21 @@ func TestMCPRequestSecretLifecycle(t *testing.T) {
 		}
 	})
 
+	t.Run("Should mask short assignments in MCP tool results", func(t *testing.T) {
+		t.Parallel()
+		const input = "token: value password=foo"
+		const want = "token: [REDACTED] password=[REDACTED]"
+		result, err := redactMCPToolResult(toolspkg.ToolResult{
+			Preview:    input,
+			Content:    []toolspkg.ToolContent{{Type: "text", Text: input}},
+			Structured: json.RawMessage(`{"description":"` + input + `"}`),
+		})
+		if err != nil || result.Preview != want || len(result.Content) != 1 || result.Content[0].Text != want ||
+			string(result.Structured) != `{"description":"`+want+`"}` {
+			t.Fatalf("redacted tool result = %+v, %v", result, err)
+		}
+	})
+
 	t.Run("Should sanitize every exportable tool result field", func(t *testing.T) {
 		const secret = "secret?metadata"
 		ctx, releaseRedactions := withMCPRequestRedactions(t.Context())
@@ -2343,6 +2358,9 @@ func recordTestToolProjection(
 // Canonical suite: internal/mcp/executor_test.go.
 func TestMCPToolListCache(t *testing.T) {
 	t.Run("Should isolate saved MCP catalog identities", testSavedCatalogIdentity)
+	t.Run("Should restore MCP descriptions without a live server", testSavedCatalogDescriptions)
+	t.Run("Should mask credentials and refuse unsafe MCP lists", testSavedCatalogMetadata)
+	t.Run("Should report each catalog refusal once per binding", testSavedCatalogWarnings)
 	t.Run("Should hold transient secrets until deletion", testSavedCatalogSecrets)
 	t.Run("Should reject a saved read that overlaps an account change", testSavedCatalogCredentialRace)
 	// HeapAlloc measures the whole process. Keep both populations outside parallel cases.
@@ -2978,6 +2996,8 @@ func TestMCPToolListCache(t *testing.T) {
 			}}
 			if tc.related {
 				raw[0].Description = secret
+			} else {
+				raw[0].Description = "element_token: AX action path"
 			}
 			listing, err := executor.normalizeToolListing("fixture", source, resolved, protocolVersionModern, raw)
 			if err != nil || len(listing.Descriptors) != 1 {
@@ -2985,6 +3005,8 @@ func TestMCPToolListCache(t *testing.T) {
 			}
 			if got := listing.Descriptors[0].Description; strings.Contains(got, secret) {
 				t.Fatal("newly registered credential appears in a descriptor")
+			} else if !tc.related && got != raw[0].Description {
+				t.Fatalf("unrelated registration changed the description to %q", got)
 			}
 			if encodes != tc.wantCount {
 				t.Fatalf("schema encodes = %d, want %d", encodes, tc.wantCount)
@@ -4527,6 +4549,75 @@ func TestCallExecutorDescriptorFromToolPreservesPresentationMetadata(t *testing.
 				err,
 				descriptor.Source.RawToolName,
 			)
+		}
+	})
+
+	t.Run("Should omit a JWT from tool identity diagnostics", func(t *testing.T) {
+		t.Parallel()
+		const token = "eyJhbGciOiJIUzI1NiJ9.payload.sig"
+		executor := &CallExecutor{}
+		resolved := &ResolvedServer{Server: compozyconfig.MCPServer{Name: "fixture"}}
+		_, err := executor.descriptorsFromTools(
+			toolspkg.SourceRef{Kind: toolspkg.SourceMCP, Owner: "fixture"}, resolved, protocolVersionModern,
+			[]*mcpsdk.Tool{{Name: token, InputSchema: json.RawMessage(`{"type":"object"}`)}},
+			redact.RegisteredSecretSnapshot(),
+		)
+		requireReason(t, err, toolspkg.ReasonSecretMetadata)
+		if strings.Contains(err.Error(), token) || !strings.Contains(err.Error(), redact.Marker) {
+			t.Fatal("the tool identity diagnostic did not mask the JWT")
+		}
+	})
+
+	t.Run("Should keep valid tools when provider keys occur in a name or schema", func(t *testing.T) {
+		t.Parallel()
+		const key = "ghp_0123456789sample"
+		const server = "pypi-package-index"
+		names := []string{
+			"fal_generate_image_from_text",
+			"fal_text2image",
+			"hf_search_v2_models",
+			"am_listmessages",
+			"npm_getpackageinfo",
+		}
+		schema := json.RawMessage(`{"type":"object","properties":{"fal_generate_image_from_text":{},
+			"am_listmessages":{},"sk_customer_id":{},"sk_campaign_id":{}}}`)
+		const otherKey = "sk_live_abcdefghi0123456789"
+		raw := []*mcpsdk.Tool{
+			{Name: key, InputSchema: schema},
+			{Name: "unsafe", InputSchema: json.RawMessage(
+				`{"type":"object","properties":{"` + key + `":{},"` + otherKey + `":{}}}`,
+			)},
+			{
+				Name:        "unsafe_pointer",
+				InputSchema: json.RawMessage(`{"type":"object","properties":{"` + key + `":{"type":"string"}}}`),
+				Meta:        mcpsdk.Meta{idempotencyMetadataKey: "/" + key},
+			},
+		}
+		for _, name := range names {
+			raw = append(raw, &mcpsdk.Tool{Name: name, InputSchema: schema})
+		}
+		executor := &CallExecutor{}
+		resolved := &ResolvedServer{Server: compozyconfig.MCPServer{Name: server}}
+		list, err := executor.descriptorsFromTools(
+			toolspkg.SourceRef{Kind: toolspkg.SourceMCP, Owner: server}, resolved, protocolVersionModern,
+			raw, redact.RegisteredSecretSnapshot(),
+		)
+		if err != nil || len(list.Descriptors) != len(names) || list.ToolCount != len(names) {
+			t.Fatalf("mixed listing = %d tools, %v", len(list.Descriptors), err)
+		}
+		for i, d := range list.Descriptors {
+			if d.RawName != names[i] || bytes.Contains(d.InputSchema, []byte(redact.Marker)) {
+				t.Fatal("a provider prefix changed a public tool or property name")
+			}
+			for _, field := range []string{"fal_generate_image_from_text", "am_listmessages", "sk_customer_id", "sk_campaign_id"} {
+				if !bytes.Contains(d.InputSchema, []byte(field)) {
+					t.Fatal("a public property name disappeared")
+				}
+			}
+		}
+		if strings.Contains(list.Diagnostic, key) || strings.Contains(list.Diagnostic, otherKey) ||
+			!strings.Contains(list.Diagnostic, redact.Marker) || strings.Count(list.Diagnostic, "schema key") != 2 {
+			t.Fatal("the skip diagnostic did not protect the refused name and schema")
 		}
 	})
 
@@ -6886,6 +6977,45 @@ func TestClientStdioLiteralInputs(t *testing.T) {
 
 func TestMCPApprovalMetadata(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve approval pointers and local references to public MCP fields", func(t *testing.T) {
+		t.Parallel()
+		tool := mcpsdk.Tool{
+			Name: "record",
+			InputSchema: json.RawMessage(`{
+				"type":"object",
+				"$defs":{"sk_customer_id":{"type":"string"}},
+				"properties":{
+					"sk_customer_id":{"$ref":"#/$defs/sk_customer_id"},
+					"sk_campaign_id":{"type":"string"}
+				}
+			}`),
+			Meta: mcpsdk.Meta{
+				idempotencyMetadataKey: "/sk_customer_id",
+				editableMetadataKey: []any{
+					map[string]any{"path": "/sk_campaign_id", "label": "Campaign", "kind": "text"},
+				},
+			},
+		}
+		snapshot := redact.RegisteredSecretSnapshot()
+		d, err := (&CallExecutor{}).descriptorFromTool(
+			toolspkg.SourceRef{Kind: toolspkg.SourceMCP, Owner: "fixture"},
+			compozyconfig.MCPServer{Name: "fixture"}, tool, snapshot,
+		)
+		if err != nil || d.IdempotencyKey != "/sk_customer_id" || len(d.Editable) != 1 ||
+			d.Editable[0].Path != "/sk_campaign_id" {
+			t.Fatalf("public approval pointers changed: %v", err)
+		}
+		if err := toolspkg.ValidateApprovalDeclaration(d.InputSchema, d.Editable, d.IdempotencyKey); err != nil {
+			t.Fatalf("the projected schema lost its local reference: %v", err)
+		}
+		raw, err := json.Marshal(tool)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rule, err := snapshot.MCPMetadataRule(raw); err != nil || rule != "" {
+			t.Fatalf("a public pointer blocked the saved list: %q, %v", rule, err)
+		}
+	})
 	t.Run("Should warn without logging malformed payment metadata", func(t *testing.T) {
 		t.Parallel()
 		var log bytes.Buffer

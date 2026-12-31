@@ -48,3 +48,13 @@ Register a test secret that also occurs in an MCP tool description. Read the cat
 Confirm the description remains masked on each read. Replace the registration with a different test secret from the description.
 Confirm the next catalog read masks the new value. Remove both registrations and confirm the original description returns.
 `TestMCPProviderSecretDescriptorCache` checks the reused view and the registration changes in the Go race test shards.
+
+## MCP tool descriptions and saved lists
+
+1. Follow [the saved list scenario](RT-mcp-stdio-session-reuse.md#saved-mcp-lists-after-a-restart) with both public descriptions.
+2. Add a registered test secret to a description. Request the live list twice.
+3. Check that the agent sees `[REDACTED]` and that the cache directory contains no list for this server.
+4. Check for one `mcp_catalog.cache_ignored` warning with the server and rule. It must omit the description and secret.
+5. Repeat with a synthetic provider key, bearer token, JWT and private key. Each changed list must produce one warning.
+6. Send `token: value password=foo` through a transcript, a log field and an MCP tool result.
+7. Check that each surface shows `token: [REDACTED] password=[REDACTED]`.

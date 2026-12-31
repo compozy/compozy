@@ -14,6 +14,7 @@ import (
 const (
 	codeCloudUnreachable = "cloud_unreachable"
 	codeSendFailed       = "push_send_failed"
+	codeInvalidRequest   = "invalid_request"
 )
 
 var errNoRecipients = errors.New("mobilepush: no phone receives this event")
@@ -54,6 +55,11 @@ func describe(err error) remoteproto.PushError {
 	switch {
 	case ok && failure.temporary():
 		return remoteproto.PushError{Code: codeCloudUnreachable, Message: "Can't reach Compozy Cloud. Retrying."}
+	case ok && failure.Status == http.StatusBadRequest && failure.Code == codeInvalidRequest:
+		return remoteproto.PushError{
+			Code:    failure.Code,
+			Message: "Compozy Cloud rejected the notification format. Check that the Cloud relay supports expires_at.",
+		}
 	case ok && failure.Code != "":
 		return remoteproto.PushError{Code: failure.Code, Message: "Compozy Cloud refused the notification."}
 	default:

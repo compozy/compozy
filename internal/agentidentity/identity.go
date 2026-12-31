@@ -197,8 +197,14 @@ func ResolveShell(ctx context.Context, lookup SessionLookup, marker string) (Ses
 	}
 	snapshot = normalizeSessionSnapshot(snapshot)
 	if err != nil || marker == "" || snapshot.ID != marker || snapshot.State != session.StateActive {
+		// Keep session.ErrSessionNotFound in the chain. A caller can then tell a marker that names no session
+		// from a session that has ended.
+		cause := ErrIdentityStale
+		if err != nil {
+			cause = errors.Join(ErrIdentityStale, err)
+		}
 		return SessionSnapshot{}, identityError(
-			ErrIdentityStale,
+			cause,
 			"identity_stale",
 			"the CompozyOS session of this shell has ended",
 			"to answer as the operator, open a new terminal, or clear "+EnvSessionID+" and "+EnvAgent+

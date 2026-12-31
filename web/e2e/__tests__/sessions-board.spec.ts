@@ -1550,7 +1550,7 @@ test("agent-reach E2E-003: the window shows List, Kanban and the map in three st
   });
 });
 
-test("agent-reach E2E-003: the map shows two computers, their agents and a message in each style", async ({
+test("agent-reach E2E-003: the map shows two computers, their teams, their agents and a message in each style", async ({
   appPage,
   runtime,
 }, testInfo) => {
@@ -1574,13 +1574,27 @@ test("agent-reach E2E-003: the map shows two computers, their agents and a messa
     for (const style of MAP_STYLES) {
       const map = await pickMapStyle(appPage, style);
       await expect(map.locator(".fv-place")).toHaveCount(2);
-      await expect(map.getByRole("button", { name: /^Ship the new checkout\./ })).toBeVisible();
+      const leader = map.getByRole("button", { name: /^Ship the new checkout\./ });
+      const child = map.getByRole("button", { name: /^Write the payment tests\./ });
+      await expect(leader).toBeVisible();
+      await expect(child).toHaveCount(0);
       await expect(
         map.getByRole("button", { name: /^Lookout\..*Always-on agent\..*On studio\.$/ })
       ).toBeVisible();
       await expect(map.getByRole("button", { name: "Keep it" })).toBeVisible();
       await expect(map.locator('.fv-link[data-type="message"]')).not.toHaveCount(0);
       await attachPicture(frame, testInfo, `map-${style}-${theme}`);
+
+      // The room of the team has a character for each session. Escape goes back to the teams.
+      await leader.focus();
+      await appPage.keyboard.press("Enter");
+      const trail = frame.getByRole("navigation", { name: "Where you are" });
+      await expect(trail).toContainText("Ship the new checkout");
+      await expect(child).toBeVisible();
+      await attachPicture(frame, testInfo, `room-${style}-${theme}`);
+      await appPage.keyboard.press("Escape");
+      await expect(trail).toHaveCount(0);
+      await expect(child).toHaveCount(0);
     }
   }
 });

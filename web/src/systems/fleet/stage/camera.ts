@@ -59,6 +59,10 @@ export class Camera {
 
   /** The world that the pose belongs to: the style and the shape of the view. */
   private shownWorld: string | null = null;
+  /** The computer that filled the view last, in its world. */
+  private shownPlace: string | null = null;
+  /** The computer that a phone shows. It stays when the owner looks at one of its sessions. */
+  page: string | null = null;
   private layer: HTMLElement | null = null;
   private stage: HTMLElement | null = null;
   private listeners = new Set<() => void>();
@@ -75,7 +79,7 @@ export class Camera {
     this.layer = layer;
     this.write();
     return () => {
-      this.stop();
+      this.land();
       window.clearTimeout(this.settleTimer);
       this.stage = null;
       this.layer = null;
@@ -115,6 +119,21 @@ export class Camera {
     const isNew = this.shownWorld !== key;
     this.shownWorld = key;
     return isNew;
+  }
+
+  /**
+   * True when the owner chose another computer, or another world shows it. A room that closes gives
+   * the map its old camera, and then the pose of the owner stays.
+   */
+  enterPlace(computerId: string | null, worldKey: string): boolean {
+    const key = JSON.stringify([computerId, worldKey]);
+    const isNew = this.shownPlace !== key;
+    this.shownPlace = key;
+    return isNew;
+  }
+
+  setPage(computerId: string | null): void {
+    this.page = computerId;
   }
 
   setUntouched(untouched: boolean): void {
@@ -242,6 +261,13 @@ export class Camera {
       this.stop();
       this.set(target);
     }, LAND_MS);
+  }
+
+  /** Ends a flight where it goes. A map that goes away then keeps the view that it promised. */
+  land(): void {
+    const { target } = this;
+    this.stop();
+    if (target) this.set(target);
   }
 
   stop(): void {

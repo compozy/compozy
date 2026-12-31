@@ -20,6 +20,8 @@ import "./lines.css";
 const NO_CONTROLS: readonly Rect[] = [];
 
 export interface FleetStageProps {
+  /** The owner can see the window of the map. Characters rest in a window that nobody sees. */
+  visible: boolean;
   snapshot: FleetSnapshot;
   scene: Scene;
   style: StagedPlaceStyle;
@@ -29,6 +31,8 @@ export interface FleetStageProps {
   litRootId?: string | null;
   onSelect: (sessionId: string | null) => void;
   onToggleGroup: (groupId: string) => void;
+  /** What Escape does when nothing is open. */
+  onLeave: () => void;
   /** The question of a session with its answers. The stage draws the frame and finds the place. */
   renderQuestion: (session: FleetSession) => ReactNode;
   onOpenPlace: (computerId: string) => void;
@@ -43,6 +47,7 @@ export interface FleetStageProps {
 }
 
 export function FleetStage({
+  visible,
   snapshot,
   scene,
   style,
@@ -51,6 +56,7 @@ export function FleetStage({
   litRootId = null,
   onSelect,
   onToggleGroup,
+  onLeave,
   renderQuestion,
   onOpenPlace,
   onComputerAction,
@@ -88,6 +94,7 @@ export function FleetStage({
     selectedId,
     visit,
     controls: children,
+    visible,
   });
   return (
     <div
@@ -118,7 +125,7 @@ export function FleetStage({
           closeCard: focus.closeCard,
           focusOn: focus.focusOn,
           leave: focus.leave,
-          onSelect,
+          onLeave,
         })
       }
       ref={stageRef}

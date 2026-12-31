@@ -1,6 +1,7 @@
 import { HttpResponse } from "msw";
 
 import { compozyApiMock } from "@/storybook/openapi-msw";
+import { sessionNotFoundResponse } from "../../mocks/session-not-found";
 
 import type { SessionPayload } from "../../types";
 import { minutesAgo, sidebarSession, withSubagents } from "./session-sidebar-fixtures";
@@ -255,7 +256,7 @@ export const SUBAGENT_BRANCH_HANDLERS = [
     const session = PARITY_SESSIONS.find(row => row.id === params.session_id);
     return session
       ? HttpResponse.json({ session } as never)
-      : HttpResponse.json({ error: "session not found" } as never, { status: 404 });
+      : sessionNotFoundResponse(String(params.session_id));
   }),
   compozyApiMock.get(
     "/api/workspaces/{workspace_id}/sessions/{session_id}/subagents",

@@ -87,7 +87,7 @@ func (n *daemonNativeTools) nativeTerminalActor(
 	}
 	return terminalpkg.Actor{
 		Kind: terminalpkg.ActorKindAgent, ID: agentName, ProfileID: profileID,
-		SessionID: sessionID, RunID: runID, Generation: req.Generation,
+		SessionID: sessionID, RunID: runID, TurnID: req.TurnID, Generation: req.Generation,
 	}, nil
 }
 

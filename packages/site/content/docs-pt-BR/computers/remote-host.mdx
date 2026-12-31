@@ -300,6 +300,10 @@ novo por até 10 minutos. Depois que o daemon reinicia, o computador reenvia os 
 Se o computador repetir o envio de um lembrete após reiniciar, ele usa o mesmo ID de evento.
 As tentativas terminam quando o pedido fecha, o serviço aceita ou recusa o lembrete em definitivo ou nenhum celular pode recebê-lo.
 
+Se `compozy remote status` mostrar `invalid_request` para uma notificação, verifique se o relay do Cloud aceita `expires_at`.
+Uma notificação de teste omite esse campo e mantém o erro visível mesmo quando o envio funciona.
+Após a atualização do relay, gere um novo pedido de permissão. Verifique se `push.last_error` volta a `null`.
+
 ### Envie uma notificação de teste
 
 `compozy remote push test` envia uma notificação de teste a cada celular que recebe notificações.

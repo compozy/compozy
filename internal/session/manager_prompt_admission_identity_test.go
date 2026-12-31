@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,9 +15,11 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/agentinstance"
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/mention"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/transcript"
 )
 
 func TestPromptAdmissionFingerprintAttachments(t *testing.T) {
@@ -1236,6 +1239,50 @@ func TestPausedInstancePromptAdmission(t *testing.T) {
 			}
 		})
 	}
+	for _, tc := range []struct {
+		name string
+		turn string
+		want int
+	}{
+		{name: "Should queue idle instance messages without a busy notice"},
+		{name: "Should record busy instance notices on the active turn", turn: "busy-turn", want: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			logs := &mentionLogSink{}
+			h, _, sess, _ := newPausedAdmissionSession(t,
+				WithLogger(slog.New(slog.NewJSONHandler(logs, nil))),
+				WithSessionBusyInputConfig(compozyconfig.SessionBusyInputConfig{QueueCap: 1}),
+			)
+			if tc.turn != "" {
+				sess.setCurrentTurnID(tc.turn)
+				defer sess.setCurrentTurnID("")
+			}
+			send := func(id string) (SendPromptResult, error) {
+				return h.manager.SendPrompt(t.Context(), sess.ID, SendPromptOpts{
+					Message: id, MessageID: id, IdempotencyKey: id, Mode: BusyInputModeQueue,
+					Origin: &acp.PromptOriginMeta{
+						Kind: acp.PromptOriginKindSession, SessionID: "peer", WorkspaceID: h.workspaceID, Hop: 1,
+					},
+				})
+			}
+			first, err := send("first")
+			if err != nil || first.Status != store.SessionPromptResultStatusQueued || first.QueueEntryID == "" {
+				t.Fatalf("first send = %+v, %v", first, err)
+			}
+			if _, err := send("second"); !errors.Is(err, store.ErrSessionInputQueueFull) {
+				t.Fatalf("second send = %v, want queue full", err)
+			}
+			for _, kind := range []string{transcript.MarkerPromptQueued, transcript.MarkerPromptDropped} {
+				if count := countTranscriptMarkers(t, h.manager, sess.ID, kind); count != tc.want {
+					t.Fatalf("%s count = %d, want %d", kind, count, tc.want)
+				}
+			}
+			if strings.Contains(logs.String(), "session: emit transcript marker failed") {
+				t.Fatalf("queue marker warning = %s", logs.String())
+			}
+		})
+	}
 	for _, mode := range []BusyInputMode{BusyInputModeQueue, BusyInputModeSteer, BusyInputModeInterrupt} {
 		t.Run("Should queue paused instance input requested as "+string(mode), func(t *testing.T) {
 			t.Parallel()
@@ -1322,10 +1369,10 @@ func TestPausedInstancePromptAdmission(t *testing.T) {
 	})
 }
 
-func newPausedAdmissionSession(t *testing.T) (*harness, *globaldb.GlobalDB, *Session, string) {
+func newPausedAdmissionSession(t *testing.T, opts ...Option) (*harness, *globaldb.GlobalDB, *Session, string) {
 	t.Helper()
 	database := openManagerInputQueueStore(t)
-	h := newHarness(t, WithSessionInputQueueStore(database), WithEventLedger(database))
+	h := newHarness(t, append([]Option{WithSessionInputQueueStore(database), WithEventLedger(database)}, opts...)...)
 	registerManagerInputQueueWorkspace(t, database, h)
 	sess := createSession(t, h)
 	registerManagerInputQueueSession(t, database, h, sess)

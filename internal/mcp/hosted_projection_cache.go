@@ -150,7 +150,7 @@ func projectionWithRedactionCheck(
 var toolViewJSONKeysCorpus = buildToolViewJSONKeysCorpus()
 
 func buildToolViewJSONKeysCorpus() *redact.BinaryCorpus {
-	var builder redact.BinaryCorpusBuilder
+	builder := redact.NewMCPMetadataCorpusBuilder()
 	for _, token := range []string{
 		"descriptor", "availability", "decision",
 		"id", "backend", "kind", "extension_id", "handler", "mcp_server", "mcp_tool", "native_name",
@@ -209,8 +209,8 @@ func filterUnsafeMCPMetadata(response HostedProjectionResponse, record *hostedBi
 				}
 				encoded[i] = raw
 			}
-			unsafe, err := snapshot.NeedsBinaryJSONRedaction(raw)
-			safe[i] = err == nil && !unsafe
+			rule, err := snapshot.MCPMetadataRule(raw)
+			safe[i] = err == nil && rule == ""
 		}
 	})
 	views := make([]tools.ToolView, 0, len(response.Tools))
@@ -262,7 +262,7 @@ func mcpToolViewMetadataSafe(snapshot *redact.SecretSnapshot, view *tools.ToolVi
 
 func allStringsMetadataSafe(snapshot *redact.SecretSnapshot, values []string) bool {
 	for _, v := range values {
-		if v != "" && snapshot.ExactBinaryString(v) != v {
+		if v != "" && snapshot.MCPMetadataString(v) != v {
 			return false
 		}
 	}
@@ -271,7 +271,7 @@ func allStringsMetadataSafe(snapshot *redact.SecretSnapshot, values []string) bo
 
 func allToolsetsMetadataSafe(snapshot *redact.SecretSnapshot, values []tools.ToolsetID) bool {
 	for _, ts := range values {
-		if s := string(ts); s != "" && snapshot.ExactBinaryString(s) != s {
+		if s := string(ts); s != "" && snapshot.MCPMetadataString(s) != s {
 			return false
 		}
 	}
@@ -280,7 +280,7 @@ func allToolsetsMetadataSafe(snapshot *redact.SecretSnapshot, values []tools.Too
 
 func allReasonCodesMetadataSafe(snapshot *redact.SecretSnapshot, values []tools.ReasonCode) bool {
 	for _, code := range values {
-		if s := string(code); s != "" && snapshot.ExactBinaryString(s) != s {
+		if s := string(code); s != "" && snapshot.MCPMetadataString(s) != s {
 			return false
 		}
 	}
@@ -291,8 +291,8 @@ func rawJSONSchemaMetadataSafe(snapshot *redact.SecretSnapshot, raw json.RawMess
 	if len(raw) == 0 {
 		return true
 	}
-	unsafe, err := snapshot.NeedsBinaryJSONRedaction(raw)
-	return err == nil && !unsafe
+	rule, err := snapshot.MCPMetadataRule(raw)
+	return err == nil && rule == ""
 }
 
 func projectionRedactionRevision(registry tools.Registry) [sha256.Size]byte {

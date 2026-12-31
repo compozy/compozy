@@ -1028,8 +1028,10 @@ func TestManagerBusyInputQueue(t *testing.T) {
 
 				queueStore := openManagerInputQueueStore(t)
 				raceStore := newQueuePersistenceRaceStore(queueStore, test.admitted)
+				logs := &mentionLogSink{}
 				h := newHarness(
 					t,
+					WithLogger(slog.New(slog.NewJSONHandler(logs, nil))),
 					WithSessionInputQueueStore(raceStore),
 					WithSessionBusyInputConfig(compozyconfig.SessionBusyInputConfig{
 						DefaultMode:  string(BusyInputModeQueue),
@@ -1108,6 +1110,10 @@ func TestManagerBusyInputQueue(t *testing.T) {
 				}
 				if queued.result.Status != store.SessionPromptResultStatusQueued {
 					t.Fatalf("SendPrompt(queue) status = %q, want queued", queued.result.Status)
+				}
+				if count := countTranscriptMarkers(t, h.manager, sess.ID, transcript.MarkerPromptQueued); count != 0 ||
+					strings.Contains(logs.String(), "session: emit transcript marker failed") {
+					t.Fatalf("queue notices after the turn ended = %d, logs = %s", count, logs.String())
 				}
 				waitForBusyInputRaceSignal(t, queuedEntered, "queued prompt dispatch")
 				if calls := managerPromptCalls(h); len(calls) != 2 {

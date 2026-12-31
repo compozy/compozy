@@ -164,6 +164,23 @@ func (p *AgentProcess) activeTraceContext() (string, trace.SpanContext) {
 	return active.turnID, active.traceCtx
 }
 
+func (p *AgentProcess) permissionTraceContext(
+	request RequestPermissionRequest,
+	actor string,
+) (string, trace.SpanContext) {
+	turnID, span := p.activeTraceContext()
+	if _, bound := request.Meta[PermissionTurnIDMetaKey]; bound && actor == permissionActorSystem {
+		var origin string
+		if request.Meta.Get(PermissionTurnIDMetaKey, &origin) != nil {
+			origin = ""
+		}
+		if origin = strings.TrimSpace(origin); origin != turnID {
+			turnID, span = origin, trace.SpanContext{}
+		}
+	}
+	return turnID, span
+}
+
 func (p *AgentProcess) activeRunIdentity() (string, int64) {
 	p.promptMu.RLock()
 	defer p.promptMu.RUnlock()
@@ -217,7 +234,7 @@ func (p *AgentProcess) resolveInteractivePermission(
 		expiresAt := pending.expiresAt
 		p.emitPermissionEvent(
 			sessionID,
-			in.turnID,
+			pending.turnID,
 			requestID,
 			in.title,
 			in.toolCallID,
@@ -247,7 +264,7 @@ func (p *AgentProcess) resolveInteractivePermission(
 	raw := buildPermissionEventRaw(requestID, appliedDecision, request)
 	p.deliverPermissionEvent(newPermissionEvent(
 		sessionID,
-		in.turnID,
+		pending.turnID,
 		requestID,
 		in.title,
 		in.toolCallID,

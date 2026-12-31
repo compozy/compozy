@@ -178,6 +178,10 @@ export function familyOf(snapshot: FleetSnapshot, sessionId: string): FleetFamil
 }
 
 export function stateCounts(snapshot: FleetSnapshot, computerId?: string): StateCounts {
+  return tally(computerId === undefined ? snapshot.sessions : sessionsOn(snapshot, computerId));
+}
+
+export function tally(sessions: readonly FleetSession[]): StateCounts {
   const counts = {
     working: 0,
     needs_you: 0,
@@ -188,7 +192,6 @@ export function stateCounts(snapshot: FleetSnapshot, computerId?: string): State
     asleep: 0,
     total: 0,
   };
-  const sessions = computerId === undefined ? snapshot.sessions : sessionsOn(snapshot, computerId);
   for (const session of sessions) {
     counts[session.state] += 1;
     counts.total += 1;

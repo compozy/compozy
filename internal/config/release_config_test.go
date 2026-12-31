@@ -2183,6 +2183,73 @@ func TestReleasePreflightValidatesPublishWorkspace(t *testing.T) {
 	}
 }
 
+func TestReleaseCloudRelayContract(t *testing.T) {
+	t.Parallel()
+	root := findRepoRootForReleaseConfigTest(t)
+	script := filepath.Join(root, "scripts", "release-cloud-relay.sh")
+	const required = "4178b45a83ea4748c93ec3a12499a9c8da292f91"
+	const newer = "f40c5ab8d309bf34278246f8f6ad30d427731bba"
+	const first = "200:cloud-0:" + required + ".123.1"
+	const second = "200:cloud-1:" + newer + ".456.2"
+	const healthy = `{"status":"ok"}`
+
+	for _, tc := range []struct {
+		name, next, body, wantError string
+	}{
+		{"Should accept both replicas with the required commit or a descendant", second, healthy, ""},
+		{"Should reject an older replica", "200:cloud-1:" + strings.Repeat("a", 40), healthy, "cloud-1 at revision"},
+		{"Should fail closed on a missing revision", "200:cloud-1:", healthy, "X-Compozy-Cloud-Revision"},
+		{"Should reject a malformed deployment suffix", second + ".bad", healthy, "X-Compozy-Cloud-Revision"},
+		{"Should require both replicas", first, healthy, "Only cloud-0"},
+		{"Should reject an unhealthy replica", "503:cloud-1:" + newer, healthy, "not ready"},
+		{"Should reject an empty health response", second, "", "not ready"},
+		{"Should reject conflicting health responses", second, `{"status":"down"}` + healthy, "not ready"},
+		{"Should stop when production is unreachable", "", healthy, "did not respond"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			curlStub := `#!/usr/bin/env bash
+set -eu
+[[ "${!#}" == https://cloud.compozy.com/healthz ]]
+while [[ "$1" != --output ]]; do shift; done
+if [[ ! -f requested ]]; then
+  touch requested
+  echo '{"status":"ok"}' >"$2"
+  echo "$FIRST"
+else
+  [[ -n "$NEXT" ]]
+  printf '%s' "$BODY" >"$2"
+  echo "$NEXT"
+fi
+`
+			gitStub := `#!/usr/bin/env bash
+set -eu
+[[ "$1 $2 $3" == "merge-base --is-ancestor $REQUIRED" ]]
+[[ "$4" == "$REQUIRED" || "$4" == "$NEWER" ]]
+`
+			for name, contents := range map[string]string{"curl": curlStub, "git": gitStub} {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(contents), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cmd := exec.CommandContext(t.Context(), "bash", script)
+			cmd.Dir = dir
+			cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"),
+				"FIRST="+first, "NEXT="+tc.next, "BODY="+tc.body, "REQUIRED="+required, "NEWER="+newer)
+			out, err := cmd.CombinedOutput()
+			if (err != nil) != (tc.wantError != "") {
+				t.Fatalf("relay check: %v, output: %s", err, out)
+			}
+			if tc.wantError != "" {
+				for _, want := range []string{tc.wantError, required, "expires_at"} {
+					assertContainsText(t, "relay check", string(out), want)
+				}
+			}
+		})
+	}
+}
+
 func TestReleasePublicationStateKeepsImmutableRegistryVersionsRecoverable(t *testing.T) {
 	t.Parallel()
 
@@ -2417,6 +2484,7 @@ func TestReleaseWorkflowKeepsRepositoryCleanBeforeTagPublication(t *testing.T) {
 			"*load-release-workflow-tools",
 			"GH_TOKEN: ${{ github.token }}\n          WORKFLOW_COMMIT: ${{ github.sha }}",
 			"release-publication-state.sh",
+			"release-cloud-relay.sh",
 			"release-preflight.sh",
 			"verify-process-start.py",
 			"Accept: application/vnd.github.raw+json",
@@ -2432,6 +2500,33 @@ func TestReleaseWorkflowKeepsRepositoryCleanBeforeTagPublication(t *testing.T) {
 			t.Fatalf("release workflow raw loader count = %d, want scripts and GoReleaser config", got)
 		}
 		assertNotContainsText(t, "release workflow", workflow, ".release-workflow-tools")
+	})
+
+	t.Run("Should check the production relay before publishing tags even during recovery", func(t *testing.T) {
+		t.Parallel()
+		jobs := mapAt(t, parseYAMLMap(t, []byte(workflow), "release.yml"), "jobs")
+		steps := sliceAt(t, mapAt(t, jobs, "release"), "steps")
+		checked := false
+		for _, raw := range steps {
+			step := asMap(t, raw, "release step")
+			run, _ := step["run"].(string)
+			if strings.TrimSpace(run) == `bash "${RUNNER_TEMP}/release-cloud-relay.sh"` {
+				if _, conditional := step["if"]; conditional {
+					t.Fatal("the relay check must also run during release recovery")
+				}
+				if value, exists := step["continue-on-error"]; exists && value != false {
+					t.Fatal("a failed relay check must stop publication")
+				}
+				checked = true
+			}
+			if strings.Contains(run, "git push --atomic origin") {
+				if !checked {
+					t.Fatal("the production relay check must precede the tag push")
+				}
+				return
+			}
+		}
+		t.Fatal("the release job has no atomic tag push")
 	})
 
 	t.Run("Should run the same preflight before dry-run and tag publication", func(t *testing.T) {

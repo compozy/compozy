@@ -9,9 +9,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/compozy/compozy/internal/computers"
-
+	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/api/httpapi"
+	"github.com/compozy/compozy/internal/computers"
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/ingress"
 	"github.com/compozy/compozy/internal/remotehost"
@@ -69,7 +69,7 @@ func (h *remoteOperatorHandler) ServeHTTP(w http.ResponseWriter, r *http.Request
 		(*current).ServeHTTP(w, r)
 		return
 	}
-	http.NotFound(w, r)
+	core.WriteDaemonStarting(w)
 }
 
 func (d *Daemon) bootRemoteHost(ctx context.Context, state *bootState, cleanup *bootCleanup) error {

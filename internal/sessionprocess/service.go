@@ -25,7 +25,8 @@ const normalInterval = 5 * time.Second
 const toolInterval = 250 * time.Millisecond
 
 type processProbe interface {
-	scanInputs(context.Context, []Owner, bool) (procutil.ProcessSnapshot, []Terminal, error)
+	scanTable(context.Context, []Owner, []Terminal, bool) (procutil.ProcessSnapshot, error)
+	checkoutDirectories(context.Context, []procutil.ScannedProcess) ([]procutil.ScannedProcess, bool, error)
 	enrich(context.Context, []Process, bool, map[Identity]*Process)
 }
 
@@ -38,21 +39,24 @@ type Service struct {
 	closing    bool
 	work       sync.WaitGroup
 
-	source       Source
-	store        Store
-	logger       *slog.Logger
-	scanOnce     sync.Once
-	scanGate     *semaphore.Weighted
-	nextMu       sync.Mutex
-	nextScan     *sharedScan // guarded by nextMu
-	observations map[Identity]Observation
-	mu           sync.RWMutex
-	snapshot     Snapshot
-	summaries    map[string]Summary
-	clients      atomic.Int64
-	cancel       context.CancelFunc
-	done         chan struct{}
-	probe        processProbe
+	source          Source
+	store           Store
+	logger          *slog.Logger
+	scanOnce        sync.Once
+	scanGate        *semaphore.Weighted
+	publicationGate *semaphore.Weighted
+	nextMu          sync.Mutex
+	nextScan        *sharedScan // guarded by nextMu
+	observations    map[Identity]Observation
+	pending         map[Identity]Observation
+	attributing     bool
+	mu              sync.RWMutex
+	snapshot        Snapshot
+	summaries       map[string]Summary
+	clients         atomic.Int64
+	cancel          context.CancelFunc
+	done            chan struct{}
+	probe           processProbe
 }
 
 func New(
@@ -154,30 +158,37 @@ func (s *Service) run(ctx context.Context) {
 			if full {
 				lastFull = now
 			}
-			owners, err := s.source.Owners(ctx)
-			if err != nil {
-				s.logger.Warn("Read session process demand", "error", err)
-				continue
-			}
-			if _, err := s.refresh(ctx, owners, full); err != nil && ctx.Err() == nil {
+			if _, err := s.refresh(ctx, full); err != nil && ctx.Err() == nil {
 				s.logger.Warn("Scan session processes", "error", err)
 			}
 		}
 	}
 }
 
+func (s *Service) initGates() {
+	s.scanGate = semaphore.NewWeighted(1)
+	s.publicationGate = semaphore.NewWeighted(1)
+}
+
+// Only OS inspection can delay another scan at this gate.
 func (s *Service) lockScan(ctx context.Context) error {
-	s.scanOnce.Do(func() { s.scanGate = semaphore.NewWeighted(1) })
+	s.scanOnce.Do(s.initGates)
 	return s.scanGate.Acquire(ctx, 1)
 }
 
+// Serialize publishers from the owner read through persistence and publication.
+func (s *Service) lockPublication(ctx context.Context) error {
+	s.scanOnce.Do(s.initGates)
+	return s.publicationGate.Acquire(ctx, 1)
+}
+
 // refresh runs the periodic scan, which reads only the known trees between two full scans.
-func (s *Service) refresh(ctx context.Context, owners []Owner, full bool) (Snapshot, error) {
-	if err := s.lockScan(ctx); err != nil {
+func (s *Service) refresh(ctx context.Context, full bool) (Snapshot, error) {
+	if err := s.lockPublication(ctx); err != nil {
 		return Snapshot{}, err
 	}
-	snap, changed, err := s.scan(ctx, owners, full)
-	s.scanGate.Release(1)
+	snap, changed, err := s.scan(ctx, full)
+	s.publicationGate.Release(1)
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -187,12 +198,36 @@ func (s *Service) refresh(ctx context.Context, owners []Owner, full bool) (Snaps
 	return snap, nil
 }
 
-func (s *Service) scan(ctx context.Context, owners []Owner, full bool) (Snapshot, []string, error) {
-	probe := s.probe
-	if probe == nil {
-		probe = s
+func (s *Service) processProbe() processProbe {
+	if s.probe != nil {
+		return s.probe
 	}
-	raw, terminals, err := probe.scanInputs(ctx, owners, full)
+	return s
+}
+
+func (s *Service) scan(ctx context.Context, full bool) (Snapshot, []string, error) {
+	owners, err := s.source.Owners(ctx)
+	if err != nil {
+		return Snapshot{}, nil, err
+	}
+	var terminals []Terminal
+	if !full {
+		terminals, err = s.source.Terminals(ctx)
+		if err != nil {
+			return Snapshot{}, nil, err
+		}
+	}
+	if err := s.lockScan(ctx); err != nil {
+		return Snapshot{}, nil, err
+	}
+	probe := s.processProbe()
+	raw, err := probe.scanTable(ctx, owners, terminals, full)
+	if err == nil && raw.Supported {
+		s.mu.Lock()
+		s.attributing = true
+		s.mu.Unlock()
+	}
+	s.scanGate.Release(1)
 	if err != nil {
 		return Snapshot{}, nil, err
 	}
@@ -203,24 +238,27 @@ func (s *Service) scan(ctx context.Context, owners []Owner, full bool) (Snapshot
 		s.mu.Unlock()
 		return snapshot, nil, nil
 	}
-	next, rows, err := s.reconcile(ctx, raw, owners, terminals, full)
+	next, rows, err := s.reconcileTable(ctx, raw, owners, terminals, full)
+	// Checkout scans need the new identities before enrichment and persistence.
+	s.mu.Lock()
+	s.attributing, s.pending = false, next
+	before := s.snapshot.Processes
+	s.mu.Unlock()
 	if err != nil {
 		return Snapshot{}, nil, err
 	}
-	// The scan gate serializes publishers. Index the previous immutable snapshot once.
-	s.mu.RLock()
-	before := s.snapshot.Processes
-	s.mu.RUnlock()
 	previous := indexProcesses(before)
 	probe.enrich(ctx, rows, full, previous)
 	assignTrees(rows)
 	updates, deletes := observationChanges(s.observations, next)
 	if len(updates)+len(deletes) > 0 {
 		if err := s.store.SaveProcessObservations(ctx, updates, deletes); err != nil {
+			s.mu.Lock()
+			s.pending = nil
+			s.mu.Unlock()
 			return Snapshot{}, nil, fmt.Errorf("persist process observations: %w", err)
 		}
 	}
-	s.observations = next
 	snapshot := Snapshot{
 		Supported: raw.Supported,
 		ScannedAt: raw.ScannedAt,
@@ -230,20 +268,33 @@ func (s *Service) scan(ctx context.Context, owners []Owner, full bool) (Snapshot
 	summaries := summarize(snapshot)
 	changed := changedProcessSessions(previous, rows)
 	s.mu.Lock()
+	s.observations, s.pending = next, nil
 	s.snapshot = snapshot
 	s.summaries = summaries
 	s.mu.Unlock()
 	return snapshot, changed, nil
 }
 
-func (s *Service) scanInputs(
-	ctx context.Context, owners []Owner, full bool,
-) (procutil.ProcessSnapshot, []Terminal, error) {
-	if !full && (runtime.GOOS == "linux" || runtime.GOOS == "darwin") && !s.hasGroupContinuity() {
-		terminals, err := s.source.Terminals(ctx)
+func (s *Service) reconcileTable(
+	ctx context.Context, raw procutil.ProcessSnapshot, owners []Owner, terminals []Terminal, full bool,
+) (map[Identity]Observation, []Process, error) {
+	if full {
+		var err error
+		terminals, err = s.source.Terminals(ctx)
 		if err != nil {
-			return procutil.ProcessSnapshot{}, nil, err
+			return nil, nil, err
 		}
+	}
+	return s.reconcile(ctx, raw, owners, terminals, full)
+}
+
+func (s *Service) scanTable(
+	ctx context.Context, owners []Owner, terminals []Terminal, full bool,
+) (procutil.ProcessSnapshot, error) {
+	if full {
+		return procutil.ScanProcesses(ctx)
+	}
+	if (runtime.GOOS == "linux" || runtime.GOOS == "darwin") && !s.hasGroupContinuity() {
 		roots := make([]int, 0, len(owners))
 		for _, owner := range owners {
 			if owner.LeaderPID > 1 {
@@ -258,22 +309,9 @@ func (s *Service) scanInputs(
 		for _, terminal := range terminals {
 			watched = append(watched, terminal.PID)
 		}
-		raw, err := procutil.ScanProcessDescendants(ctx, roots, watched)
-		return raw, terminals, err
+		return procutil.ScanProcessDescendants(ctx, roots, watched)
 	}
-
-	var raw procutil.ProcessSnapshot
-	var err error
-	if full {
-		raw, err = procutil.ScanProcesses(ctx)
-	} else {
-		raw, err = procutil.ScanProcessTree(ctx)
-	}
-	if err != nil || !raw.Supported {
-		return raw, nil, err
-	}
-	terminals, err := s.source.Terminals(ctx)
-	return raw, terminals, err
+	return procutil.ScanProcessTree(ctx)
 }
 
 func (s *Service) hasGroupContinuity() bool {

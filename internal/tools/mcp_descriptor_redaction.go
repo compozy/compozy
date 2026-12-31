@@ -16,12 +16,17 @@ func RedactMCPToolDescriptor(descriptor MCPToolDescriptor, snapshot *redact.Secr
 		descriptor.Source.ResourceVersion, descriptor.Source.WorkspaceID, descriptor.Source.ProfileID,
 		descriptor.Source.Scope,
 	}
+	approvalStart := len(identity)
 	identity = append(identity, descriptor.IdempotencyKey)
 	for _, field := range descriptor.Editable {
 		identity = append(identity, field.Path)
 	}
-	for _, value := range identity {
-		if snapshot.ExactBinaryString(value) != value {
+	for index, value := range identity {
+		if snapshot.MCPMetadataString(value) != value {
+			// An approval pointer names an input property. Apply the same refusal as its schema key.
+			if index >= approvalStart && snapshot.ExactBinaryString(value) == value {
+				return MCPToolDescriptor{}, redact.ErrMCPProviderSchemaKey
+			}
 			return MCPToolDescriptor{}, NewValidationError(
 				"identity", ReasonSecretMetadata, "mcp tool identity contains credential material",
 			)
@@ -31,18 +36,18 @@ func RedactMCPToolDescriptor(descriptor MCPToolDescriptor, snapshot *redact.Secr
 	redacted := descriptor
 	redacted.Editable = slices.Clone(descriptor.Editable)
 	for i := range redacted.Editable {
-		redacted.Editable[i].Label = snapshot.ExactBinaryString(redacted.Editable[i].Label)
+		redacted.Editable[i].Label = snapshot.MCPMetadataString(redacted.Editable[i].Label)
 	}
-	redacted.Title = snapshot.ExactBinaryString(descriptor.Title)
-	redacted.FriendlyVerb = snapshot.ExactBinaryString(descriptor.FriendlyVerb)
-	redacted.Preview = snapshot.ExactBinaryString(descriptor.Preview)
-	redacted.Description = snapshot.ExactBinaryString(descriptor.Description)
+	redacted.Title = snapshot.MCPMetadataString(descriptor.Title)
+	redacted.FriendlyVerb = snapshot.MCPMetadataString(descriptor.FriendlyVerb)
+	redacted.Preview = snapshot.MCPMetadataString(descriptor.Preview)
+	redacted.Description = snapshot.MCPMetadataString(descriptor.Description)
 	var err error
-	redacted.InputSchema, err = snapshot.ExactBinaryJSON(descriptor.InputSchema)
+	redacted.InputSchema, err = snapshot.MCPMetadataJSON(descriptor.InputSchema)
 	if err != nil {
 		return MCPToolDescriptor{}, fmt.Errorf("mcp: redact input schema: %w", err)
 	}
-	redacted.OutputSchema, err = snapshot.ExactBinaryJSON(descriptor.OutputSchema)
+	redacted.OutputSchema, err = snapshot.MCPMetadataJSON(descriptor.OutputSchema)
 	if err != nil {
 		return MCPToolDescriptor{}, fmt.Errorf("mcp: redact output schema: %w", err)
 	}

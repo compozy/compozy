@@ -46,7 +46,7 @@ func (s *Service) joinNextScan() (scan *sharedScan, leads bool) {
 // runSharedScan fills the scan and returns the sessions whose processes changed.
 func (s *Service) runSharedScan(ctx context.Context, scan *sharedScan) []string {
 	defer close(scan.done)
-	err := s.lockScan(ctx)
+	err := s.lockPublication(ctx)
 	// The scan starts now, or never. A later caller needs a later scan.
 	s.nextMu.Lock()
 	s.nextScan = nil
@@ -55,14 +55,8 @@ func (s *Service) runSharedScan(ctx context.Context, scan *sharedScan) []string 
 		scan.err = err
 		return nil
 	}
-	defer s.scanGate.Release(1)
-	// Read the owners after the last caller joined, so that the scan knows the sessions of all of them.
-	owners, err := s.source.Owners(ctx)
-	if err != nil {
-		scan.err, scan.settled = err, ctx.Err() == nil
-		return nil
-	}
-	snapshot, changed, err := s.scan(ctx, owners, true)
+	defer s.publicationGate.Release(1)
+	snapshot, changed, err := s.scan(ctx, true)
 	scan.snapshot, scan.err, scan.settled = snapshot, err, err == nil || ctx.Err() == nil
 	return changed
 }

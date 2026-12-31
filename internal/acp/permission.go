@@ -25,6 +25,8 @@ const (
 	permissionActorSystem = "system"
 	// PermissionRequestIDMetaKey pins the externally addressable permission request ID in ACP metadata.
 	PermissionRequestIDMetaKey = "request_id"
+	// PermissionTurnIDMetaKey carries the daemon's original turn ID. An empty value means the origin is unknown.
+	PermissionTurnIDMetaKey = "compozy_turn_id"
 	// PermissionToolIDMetaKey preserves the canonical Compozy tool identity for attention projections.
 	PermissionToolIDMetaKey = "compozy_tool_id"
 )

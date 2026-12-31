@@ -108,7 +108,10 @@ function stubDetailReads(sessions: Record<string, ReturnType<typeof sessionDetai
       const session = sessions[id];
       return session
         ? Response.json(session)
-        : Response.json({ error: `Session not found: ${id}` }, { status: 404 });
+        : Response.json(
+            { error: `Session not found: ${id}`, code: "session_not_found" },
+            { status: 404 }
+          );
     })
   );
 }
@@ -983,7 +986,10 @@ describe("useSessionLabel", () => {
         const { session } = sessionDetail(SENDER_ID, "Personal review");
         return Response.json({ session: { ...session, workspace_id: "" } });
       }
-      return Response.json({ error: "Session not found" }, { status: 404 });
+      return Response.json(
+        { error: "Session not found", code: "session_not_found" },
+        { status: 404 }
+      );
     });
 
     function IncomingMessage() {
@@ -1137,7 +1143,7 @@ describe("useSessionLabel", () => {
     expect(sessionPartyMark(result.current)).toBe("claude");
   });
 
-  it("Should read a 404 as a deleted session (UT-063)", async () => {
+  it("Should read a 404 with session_not_found as a deleted session (UT-063)", async () => {
     alwaysOn.instances = [
       agentInstanceFixture({
         id: "ainst-1",
@@ -1264,7 +1270,7 @@ describe("useSessionLabel", () => {
       );
       return pathname === "/api/profiles"
         ? Response.json([marketingProfileFixture])
-        : Response.json({ error: "Session not found" }, { status: 404 });
+        : Response.json({ error: "Session not found", code: "session_not_found" }, { status: 404 });
     });
     const { result } = renderHook(
       () =>
