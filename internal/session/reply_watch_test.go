@@ -1499,9 +1499,15 @@ func TestReplyWatchBatchedDispatch(t *testing.T) {
 		h.manager.restartInputsHeld.Store(sender.ID, true)
 		second := registerReplyTestWatch(t, h, db, sender, target, "other")
 		if _, _, err := db.EnqueueSessionInput(t.Context(), store.SessionInputQueueInsert{
-			ID: "other-row", SessionID: target.ID, MessageID: second.MessageID, Text: "other question",
+			ID: "other-row", SessionID: target.ID, Text: "other question",
 			Mode: store.SessionInputQueueModeQueue, QueueCap: 8, Now: h.manager.now(),
 		}); err != nil {
+			t.Fatal(err)
+		}
+		// Only an admission can set the message identity of a queued row.
+		if _, err := db.DB().ExecContext(t.Context(),
+			`UPDATE session_input_queue SET message_id = ? WHERE id = 'other-row'`, second.MessageID,
+		); err != nil {
 			t.Fatal(err)
 		}
 		sendQuotaTestRow(t, db, target.ID, "other-row", "refused")
