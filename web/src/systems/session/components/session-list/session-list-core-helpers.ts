@@ -5,6 +5,7 @@ import type { useSessionListComputers } from "../../hooks/use-session-list-compu
 import type { SessionListViewModel } from "../../hooks/use-session-list-view";
 import type { SessionCreateOpenOptions } from "../../lib/session-create-target";
 import { buildSessionListThreads, countThreadSessions } from "../../lib/session-list-threads";
+import { listMatchCount } from "./session-list-computer-counts";
 
 type MultiComputerListState = ReturnType<typeof useSessionListComputers>;
 
@@ -36,6 +37,25 @@ export function openToolbarSession(
 ) {
   if (computerId) open({ computerId });
   else open();
+}
+
+/**
+ * The header's count across every computer the list shows. Off the active list, several computers
+ * or a remote one count from each computer's served totals for the shelf, and no count shows until
+ * each computer answers; the local list counts its own rows.
+ */
+export function sessionListHeaderCount(
+  view: SessionListViewModel,
+  pinnedRead: SessionListViewModel["pinned"],
+  threads: ReturnType<typeof buildSessionListThreads>,
+  filter: string,
+  computers: { multi: MultiComputerListState | null; scoped: ComputerSessionsSource | null }
+): number | null {
+  const { multi, scoped } = computers;
+  if (view.shelf === "active" || (!multi?.multiComputerVisible && scoped === null)) {
+    return sessionListVisibleCount(view, pinnedRead, threads, filter);
+  }
+  return filter ? null : (listMatchCount(view, pinnedRead, multi, scoped) ?? null);
 }
 
 /** The header's count of what the list shows. */

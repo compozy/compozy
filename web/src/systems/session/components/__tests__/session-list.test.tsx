@@ -106,7 +106,10 @@ import { SessionListSubagentBranch } from "../session-list/session-list-subagent
 import { SessionListSubagentActionsHost } from "../session-list/session-list-subagent-actions";
 import { SessionListThreadCatalog } from "../session-list/session-list-thread-catalog";
 import { listMatchCount } from "../session-list/session-list-computer-counts";
-import { sessionListVisibleCount } from "../session-list/session-list-core-helpers";
+import {
+  sessionListHeaderCount,
+  sessionListVisibleCount,
+} from "../session-list/session-list-core-helpers";
 import {
   buildSessionListShelfThreads,
   buildSessionListThreads,
@@ -1253,6 +1256,24 @@ describe("SessionList subagents", () => {
     expect(screen.getByTestId("session-sidebar-session-parent")).toBeVisible();
     expect(screen.queryByTestId("session-sidebar-session-judge")).not.toBeInTheDocument();
     expect(screen.queryByTestId("session-sidebar-thread-toggle-parent")).not.toBeInTheDocument();
+  });
+
+  // CodeRabbit round 1 (BR-10): the Always-on shelf lists only its agents, so the window's open
+  // subagent is never revealed there as a row of its own; other shelves keep the reveal.
+  it("Should keep a revealed subagent out of the Always-on shelf's rows", () => {
+    const main = row("agent-main");
+    const viewed = row("viewed-sub", { lineage: lineage("agent-main", "subagent") });
+    const { update } = renderList({
+      sessions: [main],
+      revealedSession: viewed,
+      view: { ...view, shelf: "always_on" },
+    });
+
+    expect(screen.getByTestId("session-sidebar-session-agent-main")).toBeVisible();
+    expect(screen.queryByTestId("session-sidebar-session-viewed-sub")).not.toBeInTheDocument();
+
+    update([main], view);
+    expect(screen.getByTestId("session-sidebar-session-viewed-sub")).toBeInTheDocument();
   });
 
   it("UT-W18: reveals only the viewed subagent under its parent and keeps plain children nested", () => {
@@ -6245,6 +6266,35 @@ describe("SessionList breadth and Group by", () => {
 
   // Invariant: a list over remote computers claims "no match" only once every computer in view
   // answered zero; a computer still connecting or failed never reads as zero.
+  // CodeRabbit round 1: off the active list the header counts every computer in view from its
+  // served totals, and shows no count until each answers or while a text narrows the list.
+  it("Should count every computer in view in the header off the active list", () => {
+    const source = (read: string, all?: number) =>
+      ({
+        read,
+        facets: all === undefined ? undefined : { facets: { all } },
+      }) as unknown as ComputerSessionsSource;
+    const multi = (sources: ComputerSessionsSource[]) =>
+      ({ multiComputerVisible: true, computerSources: { sources } }) as unknown as Parameters<
+        typeof sessionListHeaderCount
+      >[4]["multi"];
+    const pinnedShelf = { ...view, shelf: "pinned" as const };
+    const local = buildSessionListThreads([sessions[0]!], "");
+
+    const both = { multi: multi([source("ok", 1), source("ok", 2)]), scoped: null };
+    expect(sessionListHeaderCount(pinnedShelf, undefined, local, "", both)).toBe(3);
+    const loading = { multi: multi([source("ok", 1), source("connecting")]), scoped: null };
+    expect(sessionListHeaderCount(pinnedShelf, undefined, local, "", loading)).toBeNull();
+    expect(sessionListHeaderCount(pinnedShelf, undefined, local, "launch", both)).toBeNull();
+    const scoped = { multi: null, scoped: source("ok", 4) };
+    expect(sessionListHeaderCount(pinnedShelf, undefined, local, "", scoped)).toBe(4);
+    // One local computer, or the active list, counts the rows it shows.
+    expect(
+      sessionListHeaderCount(pinnedShelf, undefined, local, "", { multi: null, scoped: null })
+    ).toBe(1);
+    expect(sessionListHeaderCount(view, undefined, local, "", both)).toBe(1);
+  });
+
   it("Should count every computer in view before the Filter claims no match", () => {
     const source = (read: string, all?: number) =>
       ({
@@ -10212,8 +10262,11 @@ describe("Always-on shelf (#2471)", () => {
     });
     const oldReads = () =>
       requested.filter(url => url.pathname.startsWith("/c/cmp_old/api/sessions"));
-    async function renderWithComputers() {
-      const list = renderList({ sessions: [], view: shelfView({ shelf: "always_on" }) });
+    async function renderWithComputers(overrides: Partial<SessionListViewModel> = {}) {
+      const list = renderList({
+        sessions: [],
+        view: shelfView({ shelf: "always_on", ...overrides }),
+      });
       await act(async () => {
         list.queryClient.setQueryData(computerRegistryKeys.list(), registry);
       });
@@ -10261,7 +10314,12 @@ describe("Always-on shelf (#2471)", () => {
           computerScope: "cmp_old",
         });
       });
-      await renderWithComputers();
+      // A settled search text: the message search must not reach the older computer either.
+      await renderWithComputers({
+        search: "deploy",
+        groupFilters: { q: "deploy" },
+        messageScopes: [{ q: "deploy" }],
+      });
 
       expect(
         await screen.findByTestId("session-sidebar-always-on-older-cmp_old")
@@ -10278,6 +10336,118 @@ describe("Always-on shelf (#2471)", () => {
         )
       );
       expect(oldReads()).toEqual([]);
+    });
+  });
+
+  // CodeRabbit round 1: a computer's own body on the grouped shelves names the shelf's population
+  // when it is empty, and offers Retry when its own read fails.
+  describe("Grouped shelves on one linked computer", () => {
+    const registry = {
+      local: DEFAULT_COMPUTERS_LIST.local,
+      computers: [
+        {
+          ...DEFAULT_COMPUTERS_LIST.computers[0]!,
+          id: "cmp_devbox",
+          name: "devbox",
+          version: "0.8.22",
+          status: "connected" as const,
+          enabled: true,
+        },
+      ],
+    };
+    let failing = false;
+    let fetcher: MockInstance<typeof globalThis.fetch>;
+    beforeEach(() => {
+      failing = false;
+      fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+        const url = new URL((input as Request).url);
+        const path = url.pathname.replace(/^\/c\/[^/]+/, "");
+        if (path === "/api/computers") return Response.json(registry);
+        // Ungrouped, the computer's body reads its own flat catalog.
+        if (path === "/api/settings/shell") {
+          return Response.json({ config: { sessions: { group_by: "none" } } });
+        }
+        if (path === "/api/sessions/facets") {
+          const all = failing ? 1 : 0;
+          return Response.json({
+            facets: {
+              all,
+              working: 0,
+              needs_you: 0,
+              idle: all,
+              finished: 0,
+              terminal_approvals: 0,
+              instances_needing_attention: 0,
+              board: { needs_you: 0, working: 0, waiting: 0, in_review: 0, done: 0 },
+            },
+            by_workspace: [],
+            by_profile: [],
+          });
+        }
+        if (path === "/api/sessions") {
+          return failing
+            ? Response.json({ error: "unreachable" }, { status: 503 })
+            : Response.json({ sessions: [], page: { has_more: false, limit: 100 } });
+        }
+        if (path === "/api/workspaces") return Response.json({ workspaces: [] });
+        if (path === "/api/profiles") {
+          return Response.json([{ id: "default", name: "default", default: true }]);
+        }
+        return Response.json({ error: "not found" }, { status: 404 });
+      });
+    });
+    afterEach(async () => {
+      fetcher.mockRestore();
+      await act(async () => {
+        sessionSidebarStore.trigger.computerScopeChanged({
+          scopeId: SHELL_WORKTREE_SCOPE,
+          computerScope: "all",
+        });
+        sessionListShelfStore.trigger.shelfChanged({
+          scopeId: SHELL_WORKTREE_SCOPE,
+          shelf: "active",
+        });
+      });
+    });
+    async function renderScoped(shelf: "pinned" | "always_on") {
+      // The computer's own view reads the window's shelf, as the list's does.
+      await act(async () => {
+        sessionSidebarStore.trigger.computerScopeChanged({
+          scopeId: SHELL_WORKTREE_SCOPE,
+          computerScope: "cmp_devbox",
+        });
+        sessionListShelfStore.trigger.shelfChanged({ scopeId: SHELL_WORKTREE_SCOPE, shelf });
+      });
+      const list = renderList({ sessions: [], view: shelfView({ shelf, allProjects: true }) });
+      await act(async () => {
+        list.queryClient.setQueryData(computerRegistryKeys.list(), registry);
+      });
+    }
+
+    it("Should name the Pinned shelf's population on an empty linked computer", async () => {
+      await renderScoped("pinned");
+
+      const empty = await screen.findByTestId("session-sidebar-cmp_devbox-pinned-empty");
+      expect(empty).toHaveTextContent("Choose Pin to top on a session to keep it here.");
+      expect(screen.queryByText(/No sessions on devbox/)).not.toBeInTheDocument();
+    });
+
+    it("Should name the Always-on shelf's population on an empty linked computer", async () => {
+      await renderScoped("always_on");
+
+      expect(
+        await screen.findByTestId("session-sidebar-cmp_devbox-always-on-agents-empty")
+      ).toHaveTextContent(/No always-on agents/);
+      expect(screen.queryByText(/No sessions on devbox/)).not.toBeInTheDocument();
+    });
+
+    it("Should offer Retry when the linked computer's own read fails on the shelf", async () => {
+      failing = true;
+      await renderScoped("always_on");
+
+      expect(
+        await screen.findByTestId("session-sidebar-computer-cmp_devbox-retry")
+      ).toBeInTheDocument();
     });
   });
 

@@ -82,6 +82,10 @@ export function buildSessionListThreads(
 /**
  * A shelf's threads. BR-10: on the Always-on shelf every agent is its own row, so a main whose
  * parent is another agent's main is not folded under it; every other shelf keeps the hierarchy.
+ * The rows keep the order they were served in. Under a label filter the daemon pages by thread
+ * (`label_root_id`, which a spawned main shares with its parent), so a nested main keeps its
+ * root thread's place there rather than its own sort position; reordering only the loaded rows
+ * could not hold across pages.
  */
 export function buildSessionListShelfThreads(
   shelf: SessionListShelf,

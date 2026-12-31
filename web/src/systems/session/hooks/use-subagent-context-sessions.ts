@@ -102,7 +102,8 @@ export function useSessionListContextThreads(
 
   const listed = useSubagentContextSessions(
     sessions,
-    options.revealed ?? null,
+    // The Always-on shelf lists only its agents: a revealed subagent would stand as a row of its own.
+    options.shelf === "always_on" ? null : (options.revealed ?? null),
     options.search.trim() !== "",
     options.shelf === "archive",
     options.filtering === true

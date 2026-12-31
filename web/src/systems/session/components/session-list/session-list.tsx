@@ -55,7 +55,7 @@ import { SessionListSubagentActionsHost } from "./session-list-subagent-actions"
 import {
   listComputerControls,
   openToolbarSession,
-  sessionListVisibleCount,
+  sessionListHeaderCount,
 } from "./session-list-core-helpers";
 import { useSessionListTopShelf } from "../../hooks/use-session-list-top-shelf";
 
@@ -233,7 +233,6 @@ function SessionListCore({
   // The read the Pinned rows, the toolbar count and the header count all share: every computer's
   // pins where several are in view, else the list's own.
   const pinnedRead = multi?.multiComputerPinned ?? view.pinned;
-  const visibleCount = sessionListVisibleCount(view, pinnedRead, threads, normalizedFilter);
   const filtering = normalizedFilter !== "";
   const { collapsedThreads, subagentThreads } = sessionThreadFolds({
     collapsedThreadIds,
@@ -254,6 +253,10 @@ function SessionListCore({
     toolbarComputer,
     computerLayoutOption,
   } = listComputerControls(multi, view);
+  const visibleCount = sessionListHeaderCount(view, pinnedRead, threads, normalizedFilter, {
+    multi,
+    scoped: scopedRemoteSource,
+  });
 
   const { alwaysOnAgents, topTab, setTopTab, prioritySessions, needsYouRead, excludedBodyRowKeys } =
     useSessionListTopShelf(view, multi, pinnedRead);
