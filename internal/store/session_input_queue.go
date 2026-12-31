@@ -146,19 +146,21 @@ type SessionInputQueueEntry struct {
 	MentionsJSON           string
 	BrowserAnnotationsJSON string
 	// HumanIngress records that the human operator authored this input; unknown or agent authorship is false.
-	HumanIngress             bool
-	AppIngress               bool
-	Origin                   json.RawMessage
-	OriginClass              string
-	OriginSessionID          string
-	Attachments              []SessionInputAttachment
-	SessionGeneration        int64
-	TaskRunID                string
-	RunGeneration            *int64
-	LoopRunID                string
-	OwnerKind                string
-	SyntheticPrompt          *SessionInputSyntheticPrompt
-	QuotaWait                *SessionInputQuotaWait
+	HumanIngress      bool
+	AppIngress        bool
+	Origin            json.RawMessage
+	OriginClass       string
+	OriginSessionID   string
+	Attachments       []SessionInputAttachment
+	SessionGeneration int64
+	TaskRunID         string
+	RunGeneration     *int64
+	LoopRunID         string
+	OwnerKind         string
+	SyntheticPrompt   *SessionInputSyntheticPrompt
+	QuotaWait         *SessionInputQuotaWait
+	// RestoredTurnID names the refused turn that recorded this input. It is empty for every other row.
+	RestoredTurnID           string `json:"-"`
 	OwnerEpoch               *int64
 	BindingEpoch             *int64
 	PromptID                 string
@@ -241,11 +243,13 @@ type SessionInputQueueSummary struct {
 
 // SessionInputQueueInsert captures the atomic insert request for busy input.
 type SessionInputQueueInsert struct {
-	OriginSenderKey   string `json:"-"`
-	Priority          int
-	OwnerKind         string
-	SyntheticPrompt   *SessionInputSyntheticPrompt
-	QuotaWait         *SessionInputQuotaWait
+	OriginSenderKey string `json:"-"`
+	Priority        int
+	OwnerKind       string
+	SyntheticPrompt *SessionInputSyntheticPrompt
+	QuotaWait       *SessionInputQuotaWait
+	// RestoredTurnID names the refused turn that recorded this input. Only the restore of a refused batch sets it.
+	RestoredTurnID    string                    `json:"-"`
 	Refused           *SessionInputRefusedBatch `json:"-"`
 	ID                string
 	SessionID         string
@@ -312,6 +316,7 @@ func (r SessionInputQueueInsert) Normalize() SessionInputQueueInsert {
 	normalized.OwnerKind = strings.TrimSpace(normalized.OwnerKind)
 	normalized.SyntheticPrompt = normalized.SyntheticPrompt.Clone()
 	normalized.QuotaWait = normalized.QuotaWait.Normalize()
+	normalized.RestoredTurnID = strings.TrimSpace(normalized.RestoredTurnID)
 	normalized = normalized.normalizeOriginClass()
 	if normalized.Now.IsZero() {
 		normalized.Now = time.Now().UTC()
@@ -328,6 +333,9 @@ func (r SessionInputQueueInsert) Validate() error {
 		return err
 	}
 	if err := normalized.validateQuotaWait(); err != nil {
+		return err
+	}
+	if err := normalized.validateRestoredTurn(); err != nil {
 		return err
 	}
 	if err := validateBrowserAnnotationsJSON(normalized.BrowserAnnotationsJSON); err != nil {

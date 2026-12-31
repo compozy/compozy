@@ -24,6 +24,7 @@ type queuedInput struct {
 	id                     string
 	promptAdmissionID      string
 	messageID              string
+	restoredTurnID         string
 	idempotencyKey         string
 	turnID                 string
 	eventID                string
@@ -53,7 +54,8 @@ func queuedInputFromEntry(entry *store.SessionInputQueueEntry) queuedInput {
 	return queuedInput{
 		id: entry.ID, syntheticPrompt: entry.SyntheticPrompt, quotaWait: entry.QuotaWait,
 		origin: entry.Origin, promptAdmissionID: entry.PromptAdmissionID, messageID: entry.MessageID,
-		idempotencyKey: entry.IdempotencyKey, turnID: entry.TurnID, eventID: entry.EventID,
+		restoredTurnID: entry.RestoredTurnID, idempotencyKey: entry.IdempotencyKey,
+		turnID: entry.TurnID, eventID: entry.EventID,
 		mode: entry.Mode, status: entry.Status, text: entry.Text, runtime: entry.Runtime,
 		skillInvocations: append([]commandpkg.Invocation(nil), entry.SkillInvocations...),
 		mentions:         storedMentions(entry.MentionsJSON), browserAnnotationsJSON: entry.BrowserAnnotationsJSON,
@@ -201,9 +203,9 @@ func (m *Manager) dispatchQueuedInput(
 		return
 	}
 	if service := m.ReplyWatches(); service != nil {
-		service.OnSteerResolved(m.fallbackLifecycleContext(), target, entry.messageID)
+		service.OnSteerResolved(m.fallbackLifecycleContext(), target, entry.originalMessageID())
 		for index := range entry.batch {
-			service.OnSteerResolved(m.fallbackLifecycleContext(), target, entry.batch[index].messageID)
+			service.OnSteerResolved(m.fallbackLifecycleContext(), target, entry.batch[index].originalMessageID())
 		}
 	}
 	if req.meta.Synthetic != nil && req.meta.Synthetic.Kind == subagentWakeKind {
@@ -285,7 +287,8 @@ func (m *Manager) newQueuedInputPromptRequest(
 	if err != nil {
 		return req, err
 	}
-	req.meta.Origin = originWithMessageID(origin, req.messageID)
+	req.meta.Origin = originWithMessageID(origin, entry.originalMessageID())
+	req.setRestoredTurnID(entry.restoredTurnID)
 	turnID := strings.TrimSpace(entry.turnID)
 	if turnID == "" {
 		var err error
@@ -347,9 +350,9 @@ func (m *Manager) handleQueuedInputDispatchError(
 		m.sessionLogger(session).Warn("session: mark queued input failed", "entry_id", entry.id, "error", err)
 	}
 	if service := m.ReplyWatches(); service != nil {
-		service.OnSteerResolved(ctx, target, entry.messageID)
+		service.OnSteerResolved(ctx, target, entry.originalMessageID())
 		for index := range entry.batch {
-			service.OnSteerResolved(ctx, target, entry.batch[index].messageID)
+			service.OnSteerResolved(ctx, target, entry.batch[index].originalMessageID())
 		}
 	}
 	if meta := req.meta.Synthetic; meta != nil && meta.Kind == subagentWakeKind {

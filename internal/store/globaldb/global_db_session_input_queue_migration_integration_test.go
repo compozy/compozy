@@ -1640,7 +1640,9 @@ func TestGlobalDBSessionInputQueueQuotaWaitMigration(t *testing.T) {
 			}()
 
 			assertGlobalMigrationIntegrity(ctx, t, upgraded.db)
-			assertTableHasColumns(t, upgraded.db, "session_input_queue", []string{"quota_wait_json"})
+			assertTableHasColumns(
+				t, upgraded.db, "session_input_queue", []string{"quota_wait_json", "quota_restored_turn_id"},
+			)
 			assertIndexesPresent(t, upgraded.db, "session_input_queue", "uq_session_input_queue_quota_wait_message")
 
 			var afterRows string
@@ -1672,6 +1674,7 @@ func TestGlobalDBSessionInputQueueQuotaWaitMigration(t *testing.T) {
 				t.Fatalf("GetSessionInputQueueEntry(preserved) error = %v", err)
 			}
 			if preserved.Text != "preserve me across 00292" || preserved.QuotaWait != nil ||
+				preserved.RestoredTurnID != "" || preserved.MessageID != "msg-pre-00292" ||
 				preserved.Runtime.Provider != "claude" {
 				t.Fatalf("preserved row = %+v, want intact pre-migration row", preserved)
 			}
