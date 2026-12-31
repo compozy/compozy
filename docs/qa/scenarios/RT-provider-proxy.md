@@ -71,14 +71,15 @@ keys and fictional account names.
     return an account. That session does not continue. Repeat with an archived session, with a deleted one, with a session that
     was already stopped, with a child whose parent you stop, and with a session that its owner stops. Then
     set `session.restart.auto_continue = false` and restart during a wait. No session continues by itself. A wait whose turn already
-    did work ends. A message that did not run stays saved, and it runs before the next message.
+    did work ends. A message that did not run stays saved, and it runs before
+    the next message. Until then, an extension reads the turn state `failed`.
 11. Refuse the same session five times. The automatic attempts stop, and the message stays. The notice reads
     **Automatic resume stopped**, and `quota_wait.state` is `attempts_ended`. An extension reads the turn
     state `failed`. Send a new message. The message that did not run goes first. Repeat with a turn that already
     did work. `quota_wait` is absent. The session shows the provider error with its actions, and the transcript shows `Stopped continuing by itself after repeated quota refusals`.
     Then return an account and make the start of the waiting turn fail. The transcript shows `The queued message still waits.`
     with the cause, and `quota_wait.attempt` increases by one. Restart the daemon and make the session fail to open five
-    times. The notice reads **Automatic resume stopped**, and the message stays. Change the state of the pool. The session
+    times. The notice reads **Automatic resume stopped**, the message stays, and the turn state is `failed`. Change the state of the pool. The session
     tries again. Repeat, but send a message in place of the pool change.
     Kill the agent process during a wait while the daemon runs. The session still reads **Waiting for quota**. Return an account. The
     session opens again, and the message runs one time. Set `session.restart.auto_continue = false`, restart the
@@ -92,8 +93,8 @@ keys and fictional account names.
 12. Click **Don't continue** during a wait. The notice goes away, and a message that did not run shows **Not sent**. Repeat
     with the cancel route. Repeat with a second message in the queue of an open session. The second message runs,
     and the canceled one does not. Then turn off **Continue sessions when quota returns** and refuse a turn. The notice reads
-    **Automatic resume is off** and has no **Don't continue**. `quota_wait.state` is `resume_off`. Repeat, but turn the setting off
-    during a wait whose message did not run. The notice adds that the waiting message runs before the new one, and it has
+    **Automatic resume is off** and has no **Don't continue**. `quota_wait.state` is `resume_off`, and an extension reads
+    the turn state `failed`. Repeat, but turn the setting off during a wait whose message did not run. The turn state is `failed` too. The notice adds that the waiting message runs before the new one, and it has
     **Don't continue**.
 13. Run a Loop, a Goal and an automation on the full pool. They keep their own retry rules and do not enter the
     quota wait.
