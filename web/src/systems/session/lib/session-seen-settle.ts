@@ -320,7 +320,8 @@ function restingInstanceRow(
   const waits =
     summary.state === "active" && (summary.checks_enabled || summary.active_schedules_count > 0);
   let column: keyof typeof INSTANCE_BADGES = waits ? "waiting" : "done";
-  if (hasActivePrompt(row)) column = "working";
+  // A check can run outside the turns of the main session.
+  if (hasActivePrompt(row) || summary.last_check_status === "running") column = "working";
   return { ...row, badge: INSTANCE_BADGES[column], board_column: column };
 }
 

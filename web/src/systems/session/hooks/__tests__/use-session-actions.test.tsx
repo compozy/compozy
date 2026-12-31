@@ -3190,11 +3190,12 @@ describe("session actions", () => {
     });
 
     it.each([
-      { state: "active", place: { badge: "waiting", board_column: "waiting" } },
-      { state: "paused", place: { badge: "idle", board_column: "done" } },
+      { state: "active", check: "", place: { badge: "waiting", board_column: "waiting" } },
+      { state: "active", check: "running", place: { badge: "running", board_column: "working" } },
+      { state: "paused", check: "", place: { badge: "idle", board_column: "done" } },
     ])(
-      "Should show the place of an $state always-on agent after a family mark",
-      async ({ state, place }) => {
+      "Should show $place.board_column for an $state always-on agent with the check '$check' after a family mark",
+      async ({ state, check, place }) => {
         const main: SessionPayload = {
           ...waiting,
           state: "stopped",
@@ -3206,6 +3207,7 @@ describe("session actions", () => {
             unread_failures_count: 1,
             checks_enabled: true,
             active_schedules_count: 0,
+            last_check_status: check,
           } as SessionPayload["instance_summary"],
         };
         vi.mocked(markSessionsSeen).mockResolvedValue({

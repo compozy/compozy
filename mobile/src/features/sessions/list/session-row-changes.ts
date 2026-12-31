@@ -17,7 +17,9 @@ function seenPlace(row: SessionSummary): Pick<SessionSummary, "badge" | "board_c
   const { instance_summary: agent, state, turn_running: working } = row;
   if (agent) {
     // The computer places an always-on agent by its work, checks and schedules, also when stopped.
-    if (working) return { badge: "running", board_column: "working" };
+    if (working || agent.last_check_status === "running") {
+      return { badge: "running", board_column: "working" };
+    }
     return agent.state === "active" && (agent.checks_enabled || agent.active_schedules_count > 0)
       ? { badge: "waiting", board_column: "waiting" }
       : { badge: "idle", board_column: "done" };
