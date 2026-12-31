@@ -89,7 +89,9 @@ func (m *Manager) liveSessionStatusTokens(s *Session) (string, Badge, string) {
 	stopVerificationFailed := s.stopVerificationFailed
 	acknowledged := s.Acknowledged()
 	supervisionAttention := unseenSupervision(s.supervisionState)
-	waiting := s.supervisionState != nil && WaitingOnFor(s.supervisionState.WorkSignals) != ""
+	waitingForQuota := s.quotaWaitLocked().IsActiveWait()
+	waiting := waitingForQuota ||
+		s.supervisionState != nil && WaitingOnFor(s.supervisionState.WorkSignals) != ""
 	failure := s.failure
 	pendingPermission := s.process != nil && s.process.HasPendingPermission()
 	pendingPermissionCount := s.PendingPermissionCount
@@ -120,13 +122,14 @@ func (m *Manager) liveSessionStatusTokens(s *Session) (string, Badge, string) {
 		PendingCredential:      pendingCredential,
 		PendingAuth: pendingPermission || pendingPermissionCount > 0 ||
 			failureKindIsAuth(failure) || state != StateStopped && providerAuthRecovery,
-		PendingClarify: pendingClarifyCount > 0,
-		Stalled:        stalled,
-		Waiting:        waiting,
-		EndedEarly:     endedEarly,
-		FailureSeen:    failureSeen,
-		Unseen:         unseen,
-		ActivePrompt:   activePrompt,
+		PendingClarify:  pendingClarifyCount > 0,
+		Stalled:         stalled,
+		Waiting:         waiting,
+		WaitingForQuota: waitingForQuota,
+		EndedEarly:      endedEarly,
+		FailureSeen:     failureSeen,
+		Unseen:          unseen,
+		ActivePrompt:    activePrompt,
 	})
 	stateStr := strings.TrimSpace(string(state))
 	if stateStr == "" {
