@@ -2152,12 +2152,12 @@ func (r *quotaEventHookRecorder) RecordPersisted(
 }
 
 func quotaStoredErrorEvent(events []store.SessionEvent, turnID string) (acp.AgentEvent, bool) {
-	for i := len(events) - 1; i >= 0; i-- {
-		if events[i].Type != acp.EventTypeError || events[i].TurnID != turnID {
+	for _, event := range slices.Backward(events) {
+		if event.Type != acp.EventTypeError || event.TurnID != turnID {
 			continue
 		}
 		var agentEv acp.AgentEvent
-		if err := json.Unmarshal([]byte(events[i].Content), &agentEv); err != nil {
+		if err := json.Unmarshal([]byte(event.Content), &agentEv); err != nil {
 			continue
 		}
 		return agentEv, true

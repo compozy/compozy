@@ -358,20 +358,25 @@ func (m *Manager) handleQueuedInputDispatchError(
 			m.logSubagentError("wake_failed", target, meta.SubagentIDs, wakeErr)
 		}
 	}
-	marker := "Queued input failed before dispatch."
-	if errors.Is(cause, errSpawnWakeStale) && req.meta.Synthetic != nil {
-		meta := req.meta.Synthetic
-		m.logSpawnWakeSuppressed(ctx, target, SpawnWakeEvent{
-			ChildSessionID: meta.ChildSessionID, WakeEventID: meta.WakeEventID,
-			Reason: SpawnWakeReason(meta.Reason), Badge: Badge(meta.Badge),
-		}, "stale", nil)
-		marker = "Stale child wake discarded before dispatch."
-	}
+	marker := m.queuedInputFailureMarker(ctx, target, req.meta.Synthetic, cause)
 	if entry.syntheticPrompt != nil {
 		m.notifyActTurnSettled(ctx, PromptRunIdentity{SessionID: target, TurnID: entry.turnID}, summary)
 	}
 	m.emitQueuedInputFailure(ctx, session, &entry, req.turnID, marker, cause)
 	m.startNextQueuedInputPrompt(target)
+}
+
+func (m *Manager) queuedInputFailureMarker(
+	ctx context.Context, target string, meta *acp.PromptSyntheticMeta, cause error,
+) string {
+	if !errors.Is(cause, errSpawnWakeStale) || meta == nil {
+		return "Queued input failed before dispatch."
+	}
+	m.logSpawnWakeSuppressed(ctx, target, SpawnWakeEvent{
+		ChildSessionID: meta.ChildSessionID, WakeEventID: meta.WakeEventID,
+		Reason: SpawnWakeReason(meta.Reason), Badge: Badge(meta.Badge),
+	}, "stale", nil)
+	return "Stale child wake discarded before dispatch."
 }
 
 func (m *Manager) acceptQueuedInputDispatch(
