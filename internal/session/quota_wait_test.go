@@ -2213,8 +2213,8 @@ func quotaStoredErrorEvent(events []store.SessionEvent, turnID string) (acp.Agen
 		if event.Type != acp.EventTypeError || event.TurnID != turnID {
 			continue
 		}
-		var agentEv acp.AgentEvent
-		if err := json.Unmarshal([]byte(event.Content), &agentEv); err != nil {
+		agentEv, err := transcript.UnmarshalAgentEvent(event.Content)
+		if err != nil {
 			continue
 		}
 		return agentEv, true
