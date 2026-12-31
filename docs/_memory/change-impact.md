@@ -5,6 +5,8 @@
   Agents get a loopback address and a temporary token of a local bridge. The client key does not enter an agent process.
   A session whose pool is at its limit waits and continues by itself, oldest first. It stops the attempts after five refusals without progress.
   Loops, Goals, automations and direct sign-ins keep their own retry rules.
+- **Model catalog.** A turn no longer waits for the live model probe of another provider. A refresh of all providers now blocks
+  the other refreshes only while it reads a source that serves several providers. This applies also without a proxy. No contract, config or schema change.
 - **Native tools.** New `compozy__provider_proxy_status` (read-only, no address). `compozy__provider_usage_list` adds `pool` and `accounts` with hidden names.
   It also hides e-mail addresses of direct sign-ins. `compozy__subagent_status` adds `waiting_for_quota` and `until`. No agent write.
 - **CLI, HTTP and UDS.** New `compozy provider proxy connect|status|check|recheck|on|off|disconnect` and six routes under `/api/provider-proxy`.
