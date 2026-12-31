@@ -153,6 +153,8 @@ type SessionInputQuotaWaitStore interface {
 		now time.Time,
 	) ([]SessionInputQueueEntry, error)
 	CancelQuotaWaitBySourceTurn(ctx context.Context, sessionID, sourceTurnID string, now time.Time) (bool, error)
+	// RemoveQuotaWaitBySourceTurn deletes the queued wait row of a turn that continues, with its followers.
+	RemoveQuotaWaitBySourceTurn(ctx context.Context, sessionID, sourceTurnID string) (bool, error)
 	HasQuotaWaitForSourceTurn(ctx context.Context, sessionID, sourceTurnID string) (bool, error)
 	// GetQuotaWaitForSourceTurn returns the quota wait row of sourceTurnID in any status.
 	GetQuotaWaitForSourceTurn(

@@ -70,3 +70,17 @@ WHERE session_id = sqlc.arg(session_id)
   AND quota_wait_json IS NULL
   AND status = 'queued'
   AND substr(message_id, -length(CAST(sqlc.arg(suffix) AS TEXT))) = CAST(sqlc.arg(suffix) AS TEXT);
+
+-- name: RemoveQuotaWaitBySourceTurn :execrows
+DELETE FROM session_input_queue
+WHERE session_id = sqlc.arg(session_id)
+  AND quota_wait_json IS NOT NULL
+  AND message_id = sqlc.arg(message_id)
+  AND status = 'queued';
+
+-- name: RemoveRestoredQuotaFollowers :exec
+DELETE FROM session_input_queue
+WHERE session_id = sqlc.arg(session_id)
+  AND quota_wait_json IS NULL
+  AND status = 'queued'
+  AND substr(message_id, -length(CAST(sqlc.arg(suffix) AS TEXT))) = CAST(sqlc.arg(suffix) AS TEXT);

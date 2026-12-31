@@ -702,3 +702,42 @@ func (q *Queries) ListStoppedQuotaWaitSessionIDs(ctx context.Context) ([]string,
 	}
 	return items, nil
 }
+
+const removeQuotaWaitBySourceTurn = `-- name: RemoveQuotaWaitBySourceTurn :execrows
+DELETE FROM session_input_queue
+WHERE session_id = ?1
+  AND quota_wait_json IS NOT NULL
+  AND message_id = ?2
+  AND status = 'queued'
+`
+
+type RemoveQuotaWaitBySourceTurnParams struct {
+	SessionID string `json:"session_id"`
+	MessageID string `json:"message_id"`
+}
+
+func (q *Queries) RemoveQuotaWaitBySourceTurn(ctx context.Context, arg RemoveQuotaWaitBySourceTurnParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, removeQuotaWaitBySourceTurn, arg.SessionID, arg.MessageID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const removeRestoredQuotaFollowers = `-- name: RemoveRestoredQuotaFollowers :exec
+DELETE FROM session_input_queue
+WHERE session_id = ?1
+  AND quota_wait_json IS NULL
+  AND status = 'queued'
+  AND substr(message_id, -length(CAST(?2 AS TEXT))) = CAST(?2 AS TEXT)
+`
+
+type RemoveRestoredQuotaFollowersParams struct {
+	SessionID string `json:"session_id"`
+	Suffix    string `json:"suffix"`
+}
+
+func (q *Queries) RemoveRestoredQuotaFollowers(ctx context.Context, arg RemoveRestoredQuotaFollowersParams) error {
+	_, err := q.db.ExecContext(ctx, removeRestoredQuotaFollowers, arg.SessionID, arg.Suffix)
+	return err
+}

@@ -3277,7 +3277,7 @@ func TestQuotaWaitSilentTurnConsecutiveAndLimitIntegration(t *testing.T) {
 	)
 
 	t.Run(
-		"Should release silent wait when pool reopens before registration without starting before canceled turn ends",
+		"Should release silent wait when pool reopens after its last check without starting before canceled turn ends",
 		func(t *testing.T) {
 			t.Parallel()
 			start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
@@ -3306,11 +3306,19 @@ func TestQuotaWaitSilentTurnConsecutiveAndLimitIntegration(t *testing.T) {
 			}
 			hookStore := &failingQuotaWaitInputStore{
 				GlobalDB: db,
-				enqueueAfterHook: func(_ context.Context, _ store.SessionInputQueueEntry, _ bool) {
-					// Pool reopens after the pool read and row insert, before gate registration.
-					pools.Set("claude", "", ProviderPoolState{
-						Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
-					})
+				pendingWaitsHook: func(sessionID string) error {
+					track := &h.manager.quotaWaitTrack
+					track.mu.Lock()
+					session := track.sessions[sessionID]
+					committed := session != nil && session.attempt > 0
+					track.mu.Unlock()
+					if committed {
+						// Pool reopens after the last pool check of the stop, before the release evaluation.
+						pools.Set("claude", "", ProviderPoolState{
+							Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+						})
+					}
+					return nil
 				},
 			}
 			wrappedQueue, err := inputqueue.New(

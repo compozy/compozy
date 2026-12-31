@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
@@ -138,4 +139,47 @@ func cancelRestoredFollowersTx(
 		return fmt.Errorf("store: cancel restored followers: %w", err)
 	}
 	return nil
+}
+
+// RemoveQuotaWaitBySourceTurn deletes a queued wait row whose source turn continues, with the followers that
+// the same write returned to the queue. A row that the operator canceled stays, with its followers.
+func (g *SessionRepo) RemoveQuotaWaitBySourceTurn(
+	ctx context.Context,
+	sessionID string,
+	sourceTurnID string,
+) (bool, error) {
+	if err := g.checkReady(ctx, "remove quota wait by source turn"); err != nil {
+		return false, err
+	}
+	target := strings.TrimSpace(sessionID)
+	messageID := store.QuotaWaitMessageID(sourceTurnID)
+	if target == "" || messageID == "" {
+		return false, nil
+	}
+	var removed bool
+	err := g.withImmediateTransaction(ctx, "remove quota wait by source turn", func(exec globalSQLExecutor) error {
+		queries := sqlcgen.New(exec)
+		affected, err := queries.RemoveQuotaWaitBySourceTurn(ctx, sqlcgen.RemoveQuotaWaitBySourceTurnParams{
+			SessionID: target,
+			MessageID: messageID,
+		})
+		if err != nil {
+			return fmt.Errorf("store: remove quota wait by source turn: %w", err)
+		}
+		removed = affected > 0
+		if !removed {
+			return nil
+		}
+		if err := queries.RemoveRestoredQuotaFollowers(ctx, sqlcgen.RemoveRestoredQuotaFollowersParams{
+			SessionID: target,
+			Suffix:    store.RestoredInputSuffix(sourceTurnID),
+		}); err != nil {
+			return fmt.Errorf("store: remove restored followers: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return false, err
+	}
+	return removed, nil
 }
