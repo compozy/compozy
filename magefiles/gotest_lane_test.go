@@ -510,7 +510,7 @@ func TestIntegrationUnifiedPartition(t *testing.T) {
 	t.Parallel()
 	t.Run("Should distribute slow daemon tests across all five workflow shards exactly once", func(t *testing.T) {
 		t.Parallel()
-		data, err := os.ReadFile(filepath.Join("..", ".github", "workflows", "go-integration.yml"))
+		data, err := os.ReadFile(filepath.Join(".github", "workflows", "go-integration.yml"))
 		if err != nil {
 			t.Fatal(err)
 		}
