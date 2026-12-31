@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"unicode/utf16"
+	"unicode/utf8"
 )
 
 var redactedPlaceholder = []byte(redactedString)
@@ -123,8 +125,45 @@ func matchSecret(data, secret []byte) (int, secretMatch) {
 
 func matchEscapedSecret(data, secret []byte) (int, secretMatch) {
 	pos := 0
-	for _, want := range secret {
-		size, match := matchJSONByte(data[pos:], want)
+	for len(secret) > 0 {
+		char, width := utf8.DecodeRune(secret)
+		size, match := matchJSONChar(data[pos:], secret[:width], char)
+		if match != secretMatchFull {
+			return 0, match
+		}
+		pos += size
+		secret = secret[width:]
+	}
+	return pos, secretMatchFull
+}
+
+// matchJSONChar matches one character of the secret as JSON text: its own bytes, a short escape or \uXXXX. A
+// character above U+FFFF uses two \uXXXX escapes.
+func matchJSONChar(data, plain []byte, char rune) (int, secretMatch) {
+	if len(data) == 0 {
+		return 0, secretMatchPartial
+	}
+	if data[0] != '\\' {
+		if bytes.HasPrefix(data, plain) {
+			return len(plain), secretMatchFull
+		}
+		if bytes.HasPrefix(plain, data) {
+			return 0, secretMatchPartial
+		}
+		return 0, secretMatchNone
+	}
+	if len(data) == 1 {
+		return 0, secretMatchPartial
+	}
+	if data[1] != 'u' {
+		if rune(data[1]) == char && (char == '"' || char == '\\' || char == '/') {
+			return 2, secretMatchFull
+		}
+		return 0, secretMatchNone
+	}
+	pos := 0
+	for _, unit := range utf16.AppendRune(nil, char) {
+		size, match := matchUnicodeEscape(data[pos:], unit)
 		if match != secretMatchFull {
 			return 0, match
 		}
@@ -133,36 +172,18 @@ func matchEscapedSecret(data, secret []byte) (int, secretMatch) {
 	return pos, secretMatchFull
 }
 
-// matchJSONByte matches one byte of the secret as JSON text: the byte itself, a short escape or \uXXXX.
-func matchJSONByte(data []byte, want byte) (int, secretMatch) {
-	if len(data) == 0 {
-		return 0, secretMatchPartial
-	}
-	if data[0] != '\\' {
-		if data[0] == want {
-			return 1, secretMatchFull
-		}
-		return 0, secretMatchNone
-	}
-	if len(data) == 1 {
-		return 0, secretMatchPartial
-	}
-	if data[1] != 'u' {
-		if data[1] == want && (want == '"' || want == '\\' || want == '/') {
-			return 2, secretMatchFull
-		}
-		return 0, secretMatchNone
-	}
-	digits := data[2:min(len(data), jsonUnicodeEscapeLen)]
-	for _, digit := range digits {
-		if !isHexDigit(digit) {
+// matchUnicodeEscape matches one \uXXXX escape with the UTF-16 unit want.
+func matchUnicodeEscape(data []byte, want uint16) (int, secretMatch) {
+	head := data[:min(len(data), jsonUnicodeEscapeLen)]
+	for i, b := range head {
+		if i == 0 && b != '\\' || i == 1 && b != 'u' || i > 1 && !isHexDigit(b) {
 			return 0, secretMatchNone
 		}
 	}
-	if len(data) < jsonUnicodeEscapeLen {
+	if len(head) < jsonUnicodeEscapeLen {
 		return 0, secretMatchPartial
 	}
-	value, err := strconv.ParseUint(string(digits), 16, 16)
+	value, err := strconv.ParseUint(string(head[2:]), 16, 16)
 	if err != nil || value != uint64(want) {
 		return 0, secretMatchNone
 	}
