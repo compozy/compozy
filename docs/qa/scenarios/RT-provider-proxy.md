@@ -49,7 +49,8 @@ keys and fictional account names.
    Each session has one copy of its message. `quota_wait.state` changes from `waiting` to `continuing`, and `quota_wait` is
    absent after the first output. In the web, the window shows **Waiting for quota** above the transcript. The session
    list, the board card and a subagent row show `Waiting for quota · 41m`. After the wait, the transcript shows
-   `Waited 41m for quota, then continued`.
+   `Waited 41m for quota, then continued`. In the phone app, the list row shows the waiting icon. The
+   session menu and the session details show **Waiting for quota**. The details also show **Waiting on** with **Provider quota**.
 9. Repeat step 8 after an agent wrote a file. The continuation does not write it again.
 10. During a wait, restart the daemon. The wait stays. Repeat with `session.restart.auto_continue = false`. No
     session continues by itself.
