@@ -358,6 +358,7 @@ func (m *Manager) quotaGateOnRefusal(key quotaGateKey, sessionID string) {
 	m.revokePermitLocked(sessionID)
 	if pool := g.pools[key]; pool != nil {
 		m.stopPoolReleaseLocked(pool)
+		m.armPoolRefusalRecheckLocked(pool, m.now().UTC())
 	}
 }
 

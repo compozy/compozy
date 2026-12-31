@@ -2561,6 +2561,7 @@ func TestQuotaGateSchedulingAndPermits(t *testing.T) {
 				t.Fatalf("after second s-early expiry = %q, want s-late", got)
 			}
 			h.manager.quotaGateOnRefusal(key, "s-late")
+			clock.Advance(providerLimitRepeatDelay)
 			h.manager.ProviderPoolChanged("claude")
 			if got := <-dispatched; got != "s-early" {
 				t.Fatalf("first released after refusal reset = %q, want s-early", got)
@@ -2847,6 +2848,226 @@ func TestQuotaGateSchedulingAndPermits(t *testing.T) {
 					"after relevant pool transition: failures=%d paused=%t notBefore=%s, want 0/false/zero",
 					failuresAfterChange, pausedAfterChange, notBeforeAfterChange,
 				)
+			}
+		},
+	)
+
+	t.Run(
+		"Should recheck open pool after refusal delay when probe is refused on open snapshot without callback (A-19)",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(now)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "sonnet", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ResumeSessions: true,
+			})
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, _ := newQuotaTestHarness(t, clock, pools, router)
+			cleanupTestManager(t, h.manager)
+			h.manager.quotaGate.firstOutputTimeout = 30 * time.Second
+			h.manager.quotaGate.staggerSpacing = 2 * time.Second
+			h.manager.quotaGate.permitUnusedTTL = 60 * time.Second
+
+			dispatched := make(chan string, 8)
+			h.manager.quotaGate.onDispatch = func(sessionID string) {
+				dispatched <- sessionID
+			}
+
+			s1, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "a19-probe", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { reportSessionStop(t, h, s1.ID) })
+
+			key := makeQuotaGateKey("r1", "claude", "sonnet")
+			h.manager.registerQuotaGateWait(s1.ID, key, now.Add(-2*time.Minute), time.Time{}, false, false, "in-1")
+			h.manager.registerQuotaGateWait("s2", key, now.Add(-1*time.Minute), time.Time{}, false, false, "in-2")
+
+			openState := ProviderPoolState{Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true}
+			pools.Set("claude", "sonnet", openState)
+			h.manager.ProviderPoolChanged("claude")
+			if got := <-dispatched; got != s1.ID {
+				t.Fatalf("probe released = %q, want %q", got, s1.ID)
+			}
+			h.manager.quotaGateOnDispatched(s1.ID, "in-1")
+
+			// Probe hits a rate-limit refusal while the pool snapshot still reports open and no callback arrives.
+			turnState := &promptTurnDispatchState{
+				session: s1,
+				turnID:  "turn-a19-open",
+				quotaRefusal: &quotaRefusalPlan{
+					routed: true,
+					key:    key,
+					pool:   openState,
+					now:    clock.Now(),
+				},
+			}
+			refusalEvent := acp.AgentEvent{
+				Type: acp.EventTypeError, SessionID: s1.ID, TurnID: turnState.turnID, Error: "rate limited",
+				ProviderError: &acp.ProviderErrorDiagnostic{
+					Code: acp.ProviderErrorRateLimited, Provider: "claude",
+				},
+			}
+			if settled := h.manager.settleProviderQuotaTurn(ctx, turnState, refusalEvent); settled {
+				t.Fatal("settleProviderQuotaTurn() on open snapshot = true, want false")
+			}
+
+			// Registering another session with a later notBefore must not push back the refusal timer for s2.
+			h.manager.quotaGate.mu.Lock()
+			pool := h.manager.quotaGate.pools[key]
+			if pool == nil || pool.releaseTimer == nil || !pool.timerAt.Equal(now.Add(providerLimitRepeatDelay)) {
+				h.manager.quotaGate.mu.Unlock()
+				t.Fatalf("refusal recheck timer = (pool=%v), want armed at %s", pool, now.Add(providerLimitRepeatDelay))
+			}
+			h.manager.registerQuotaGateWaitLocked(
+				"s3-later", key, now, now.Add(5*time.Minute), false, false, "in-3",
+			)
+			h.manager.armPoolNotBeforeTimerLocked(pool, now)
+			timerAtAfterLater := pool.timerAt
+			seqBeforeDelay := pool.timerSeq
+			h.manager.quotaGate.mu.Unlock()
+			if !timerAtAfterLater.Equal(now.Add(providerLimitRepeatDelay)) {
+				t.Fatalf("timerAt after later notBefore = %s, want %s",
+					timerAtAfterLater, now.Add(providerLimitRepeatDelay))
+			}
+
+			// Before the refusal delay elapses, s2 must receive no permit (timer or unchanged callback).
+			clock.Advance(providerLimitRepeatDelay - time.Second)
+			h.manager.onQuotaGatePoolTimer(key, seqBeforeDelay)
+			h.manager.ProviderPoolChanged("")
+			select {
+			case got := <-dispatched:
+				t.Fatalf("second session released before refusal delay: %q", got)
+			default:
+			}
+			h.manager.quotaGate.mu.Lock()
+			_, s2PermittedEarly := h.manager.quotaGate.permits["s2"]
+			seqAtDelay := h.manager.quotaGate.pools[key].timerSeq
+			h.manager.quotaGate.mu.Unlock()
+			if s2PermittedEarly {
+				t.Fatal("s2 must not hold a permit before refusal delay")
+			}
+
+			// Once the refusal delay elapses, the pool timer grants exactly one permit to s2.
+			clock.Advance(time.Second)
+			h.manager.onQuotaGatePoolTimer(key, seqAtDelay)
+			if got := <-dispatched; got != "s2" {
+				t.Fatalf("release after refusal delay = %q, want s2", got)
+			}
+			select {
+			case got := <-dispatched:
+				t.Fatalf("unexpected extra dispatch after refusal delay: %q", got)
+			default:
+			}
+		},
+	)
+
+	t.Run(
+		"Should recheck an open pool after refusal delay when an exhausted plan leaves another session waiting (A-19)",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(now)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "sonnet", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ResumeSessions: true,
+			})
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, _ := newQuotaTestHarness(t, clock, pools, router)
+			cleanupTestManager(t, h.manager)
+			h.manager.quotaGate.firstOutputTimeout = 30 * time.Second
+			h.manager.quotaGate.staggerSpacing = 2 * time.Second
+			h.manager.quotaGate.permitUnusedTTL = 60 * time.Second
+
+			dispatched := make(chan string, 8)
+			h.manager.quotaGate.onDispatch = func(sessionID string) {
+				dispatched <- sessionID
+			}
+
+			s1, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "a19-exhausted-probe", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { reportSessionStop(t, h, s1.ID) })
+
+			key := makeQuotaGateKey("r1", "claude", "sonnet")
+			h.manager.registerQuotaGateWait(s1.ID, key, now.Add(-2*time.Minute), time.Time{}, false, false, "in-1")
+			h.manager.registerQuotaGateWait("s2", key, now.Add(-1*time.Minute), time.Time{}, false, false, "in-2")
+
+			openState := ProviderPoolState{Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true}
+			pools.Set("claude", "sonnet", openState)
+			h.manager.ProviderPoolChanged("claude")
+			if got := <-dispatched; got != s1.ID {
+				t.Fatalf("probe released = %q, want %q", got, s1.ID)
+			}
+			h.manager.quotaGateOnDispatched(s1.ID, "in-1")
+
+			// Plan captured a waiting snapshot and exhausted attempts, while live pool reopened with no new callback.
+			turnState := &promptTurnDispatchState{
+				session: s1,
+				turnID:  "turn-a19-exhausted",
+				quotaRefusal: &quotaRefusalPlan{
+					routed:        true,
+					key:           key,
+					pool:          ProviderPoolState{Status: ProviderPoolWaiting, RouteID: "r1", ResumeSessions: true},
+					now:           clock.Now(),
+					attempt:       quotaGateMaxRefusals,
+					waitStartedAt: now.Add(-2 * time.Minute),
+					mode:          store.SessionInputQuotaWaitModeReplay,
+					exhausted:     true,
+				},
+			}
+			refusalEvent := acp.AgentEvent{
+				Type: acp.EventTypeError, SessionID: s1.ID, TurnID: turnState.turnID, Error: "rate limited",
+				ProviderError: &acp.ProviderErrorDiagnostic{
+					Code: acp.ProviderErrorRateLimited, Provider: "claude",
+				},
+			}
+			if settled := h.manager.settleProviderQuotaTurn(ctx, turnState, refusalEvent); !settled ||
+				!turnState.quotaWaitExhausted {
+				t.Fatalf("settleProviderQuotaTurn(exhausted) = (settled=%t, exhausted=%t), want true/true",
+					settled, turnState.quotaWaitExhausted)
+			}
+
+			h.manager.quotaGate.mu.Lock()
+			pool := h.manager.quotaGate.pools[key]
+			if pool == nil || pool.releaseTimer == nil || !pool.timerAt.Equal(now.Add(providerLimitRepeatDelay)) {
+				h.manager.quotaGate.mu.Unlock()
+				t.Fatalf("refusal timer after exhausted plan = (pool=%v), want armed at %s",
+					pool, now.Add(providerLimitRepeatDelay))
+			}
+			seqBeforeDelay := pool.timerSeq
+			h.manager.quotaGate.mu.Unlock()
+
+			// Before refusal delay, s2 must not receive a permit.
+			clock.Advance(providerLimitRepeatDelay - time.Second)
+			h.manager.onQuotaGatePoolTimer(key, seqBeforeDelay)
+			select {
+			case got := <-dispatched:
+				t.Fatalf("s2 released before refusal delay after exhausted plan: %q", got)
+			default:
+			}
+
+			// After refusal delay, s2 receives exactly one permit and exhausted s1 stays out of the gate.
+			clock.Advance(time.Second)
+			h.manager.quotaGate.mu.Lock()
+			seqAtDelay := h.manager.quotaGate.pools[key].timerSeq
+			h.manager.quotaGate.mu.Unlock()
+			h.manager.onQuotaGatePoolTimer(key, seqAtDelay)
+			if got := <-dispatched; got != "s2" {
+				t.Fatalf("release after exhausted plan delay = %q, want s2", got)
+			}
+			select {
+			case got := <-dispatched:
+				t.Fatalf("unexpected extra dispatch after exhausted plan: %q", got)
+			default:
 			}
 		},
 	)

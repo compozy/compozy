@@ -219,6 +219,7 @@ func (m *Manager) resetPoolReopenRetryStateLocked(pool *quotaGatePool) []string 
 	}
 	pool.observedState = current
 	pool.hasObservedState = true
+	pool.nextReleaseAt = time.Time{}
 	resetPoolExpiredOrderLocked(pool)
 	var unpaused []string
 	for _, entry := range pool.entries {
@@ -299,6 +300,20 @@ func (m *Manager) advanceOrStopPoolAfterRetryLocked(
 func (m *Manager) quotaGatePoolCanRelease(key quotaGateKey) bool {
 	state, routed := m.lookupProviderPool(key.provider, key.model)
 	return !routed || (state.Status == ProviderPoolOpen && state.ResumeSessions)
+}
+
+func (m *Manager) armPoolRefusalRecheckLocked(pool *quotaGatePool, now time.Time) {
+	if pool == nil || len(sortedEligiblePoolEntries(pool)) == 0 {
+		return
+	}
+	delay := m.quotaGate.repeatWaitFor(2)
+	if delay <= 0 {
+		delay = providerLimitRepeatDelay
+	}
+	if m.quotaGatePoolCanRelease(pool.key) {
+		pool.nextReleaseAt = now.Add(delay)
+	}
+	m.schedulePoolAdvanceLocked(pool, now, delay)
 }
 
 func (m *Manager) revokeFailedDispatchPermitLocked(
