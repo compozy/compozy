@@ -200,6 +200,17 @@ func (m *Manager) quotaWaitExcludedOwner(ctx context.Context, turnState *promptT
 	return m.quotaInputExcludedOwner(ctx, turnState.quotaInput)
 }
 
+func (m *Manager) quotaQueueEntryExcludedOwner(ctx context.Context, entry *store.SessionInputQueueEntry) bool {
+	if entry == nil {
+		return false
+	}
+	return m.quotaInputExcludedOwner(ctx, &quotaTurnInputSnapshot{
+		synthetic:     entry.SyntheticPrompt,
+		syntheticKind: queuedSyntheticKind(entry.SyntheticPrompt),
+		taskRunID:     entry.TaskRunID,
+	})
+}
+
 func (m *Manager) quotaInputExcludedOwner(ctx context.Context, input *quotaTurnInputSnapshot) bool {
 	if input == nil {
 		return false

@@ -130,6 +130,7 @@ func (m *Manager) evaluateQuotaPools(providerID string, resetReopen bool) {
 	g.mu.Unlock()
 
 	m.finalizeAndDispatchPermits(granted)
+	m.releaseProviderRoutesForPoolChange(target)
 	m.refreshQuotaWaitSessionsForProvider(target)
 	if len(unpausedIDs) > 0 {
 		ctx := m.fallbackLifecycleContext()
@@ -282,7 +283,8 @@ func (m *Manager) evaluateNonWaitQuotaGate(
 	entry *store.SessionInputQueueEntry,
 	_ time.Time,
 ) quotaGateDecision {
-	if !waitsForProviderReset(entry) || target == nil || target.isInternalRole() {
+	if !waitsForProviderReset(entry) || target == nil || target.isInternalRole() ||
+		m.quotaQueueEntryExcludedOwner(m.fallbackLifecycleContext(), entry) {
 		return quotaGateRun
 	}
 	g := &m.quotaGate

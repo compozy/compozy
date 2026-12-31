@@ -1712,13 +1712,17 @@ func TestProviderProxyQuotaWaitSubagentRealDaemon(t *testing.T) {
 			}
 
 			// Start an active parent turn (200), then flip proxy to 429 before delegating so the child hits quota refusal.
+			hitsBeforeParent1 := upstream.Hits("/v1/messages")
 			upstream.Set("/v1/messages", proxytest.Response{Status: 200, Body: `{"ok":true}`})
 			parentCh, err := manager.Prompt(ctx, parent.ID, "parent-hold one")
 			if err != nil {
 				t.Fatal(err)
 			}
+			// Wait for the parent turn's proxy verification request to hit upstream with 200 before flipping
+			// /v1/messages to 429; Prompt returns before acpmock-driver executes verifyProviderRoute.
 			waitForConditionWithin(t, "parent turn active for delegation 1", 5*time.Second, func() bool {
-				return parent.IsPrompting() && parent.CurrentTurnID() != ""
+				return parent.IsPrompting() && parent.CurrentTurnID() != "" &&
+					upstream.Hits("/v1/messages") > hitsBeforeParent1
 			})
 			upstream.Set("/v1/messages", proxytest.Response{Status: 429, Body: `{"error":"rate_limit"}`})
 			caller := session.SubagentCaller{
@@ -1797,12 +1801,14 @@ func TestProviderProxyQuotaWaitSubagentRealDaemon(t *testing.T) {
 			if _, err := d.providerUsage.proxy.Poll(ctx); err != nil {
 				t.Fatal(err)
 			}
+			hitsBeforeParent2 := upstream.Hits("/v1/messages")
 			parentCh2, err := manager.Prompt(ctx, parent.ID, "parent-hold two")
 			if err != nil {
 				t.Fatal(err)
 			}
 			waitForConditionWithin(t, "parent turn active for delegation 2", 5*time.Second, func() bool {
-				return parent.IsPrompting() && parent.CurrentTurnID() != ""
+				return parent.IsPrompting() && parent.CurrentTurnID() != "" &&
+					upstream.Hits("/v1/messages") > hitsBeforeParent2
 			})
 			upstream.Set("/v1/messages", proxytest.Response{Status: 429, Body: `{"error":"rate_limit"}`})
 			caller2 := session.SubagentCaller{
@@ -2147,17 +2153,57 @@ func TestProviderProxyQuotaWaitExclusionsAndFallbackChain(t *testing.T) {
 			}
 			manager.SetAutomationActAdmission(func(context.Context, string, string) error { return nil })
 			hitsBeforeAct := upstream.Hits("/v1/messages")
-			if _, err := manager.EnqueueAutomationAct(ctx, sAct.ID, "act-run-it011", "act work"); err != nil {
+			actEntry, err := manager.EnqueueAutomationAct(ctx, sAct.ID, "act-run-it011", "act work")
+			if err != nil {
 				t.Fatalf("EnqueueAutomationAct() error = %v", err)
 			}
-			waitForConditionWithin(
-				t,
-				"automation act turn ran and settled without quota wait",
-				10*time.Second,
-				func() bool {
-					return upstream.Hits("/v1/messages") > hitsBeforeAct && !sAct.IsPrompting()
-				},
-			)
+			actDeadline := time.NewTimer(testutil.Scaled(t, 10*time.Second))
+			actTicker := time.NewTicker(10 * time.Millisecond)
+			for {
+				if upstream.Hits("/v1/messages") > hitsBeforeAct && !sAct.IsPrompting() {
+					break
+				}
+				select {
+				case <-actDeadline.C:
+					actDeadline.Stop()
+					actTicker.Stop()
+					var (
+						entryStatus, entryErrSummary string
+						entryLookupErr               error
+					)
+					if qStore, qOK := d.registry.(store.SessionInputQueueStore); qOK {
+						gotEntry, getErr := qStore.GetSessionInputQueueEntry(ctx, sAct.ID, actEntry.ID)
+						entryStatus = gotEntry.Status
+						entryErrSummary = gotEntry.FailureSummary
+						entryLookupErr = getErr
+					}
+					var (
+						runStatus automationpkg.RunStatus
+						runErrMsg string
+						runGetErr error
+					)
+					if getter, gOK := d.registry.(interface {
+						GetRun(context.Context, string) (automationpkg.Run, error)
+					}); gOK {
+						gotRun, getErr := getter.GetRun(ctx, "act-run-it011")
+						runStatus = gotRun.Status
+						runErrMsg = gotRun.Error
+						runGetErr = getErr
+					}
+					t.Fatalf(
+						"timed out waiting for automation act turn ran and settled without quota wait: "+
+							"hits=%d (before=%d) prompting=%t entry_id=%q entry_status=%q entry_err=%q "+
+							"(lookup_err=%v) run_status=%q run_err=%q (run_get_err=%v) pending_waits=%d",
+						upstream.Hits("/v1/messages"), hitsBeforeAct, sAct.IsPrompting(),
+						actEntry.ID, entryStatus, entryErrSummary, entryLookupErr,
+						runStatus, runErrMsg, runGetErr,
+						len(pendingQuotaWaitsForDaemon(t, ctx, d, sAct.ID)),
+					)
+				case <-actTicker.C:
+				}
+			}
+			actDeadline.Stop()
+			actTicker.Stop()
 			if rows := pendingQuotaWaitsForDaemon(t, ctx, d, sAct.ID); len(rows) != 0 {
 				t.Fatalf("automation act created quota wait rows: %+v", rows)
 			}
