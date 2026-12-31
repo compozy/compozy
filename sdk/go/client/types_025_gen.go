@@ -7,6 +7,17 @@ import (
 	"time"
 )
 
+// ProviderUsageTraySignal is a daemon API value.
+type ProviderUsageTraySignal struct {
+	ProviderID  string     `json:"provider_id"`
+	WindowID    string     `json:"window_id"`
+	Label       string     `json:"label"`
+	UsedPercent float64    `json:"used_percent"`
+	ResetsAt    *time.Time `json:"resets_at"`
+	Severity    string     `json:"severity"`
+	Stale       bool       `json:"stale"`
+}
+
 // ProviderUsageWindow is a daemon API value.
 type ProviderUsageWindow struct {
 	ID              string               `json:"id"`
@@ -200,6 +211,9 @@ type QuietWarning struct {
 	WarnedAt   time.Time  `json:"warned_at"`
 	StopAt     *time.Time `json:"stop_at"`
 }
+
+// QuotaWaitState is a daemon API value.
+type QuotaWaitState string
 
 // ReadEvidence is a daemon API value.
 type ReadEvidence struct {
@@ -424,25 +438,4 @@ type RemoteDiagnosis struct {
 // RemoteLinkRequest is a daemon API value.
 type RemoteLinkRequest struct {
 	LinkToken string `json:"link_token,omitempty"`
-}
-
-// RemoteLinkResponse is a daemon API value.
-type RemoteLinkResponse struct {
-	ComputerID              ComputerID `json:"computer_id,omitempty"`
-	Name                    string     `json:"name,omitempty"`
-	Enabled                 bool       `json:"enabled,omitzero"`
-	AttemptID               string     `json:"attempt_id,omitempty"`
-	VerificationURI         string     `json:"verification_uri,omitempty"`
-	VerificationURIComplete string     `json:"verification_uri_complete,omitempty"`
-	UserCode                string     `json:"user_code,omitempty"`
-	ExpiresAt               time.Time  `json:"expires_at,omitzero"`
-}
-
-// RemotePatchRequest is a daemon API value.
-type RemotePatchRequest struct {
-	Name                  *string `json:"name,omitempty"`
-	Enabled               *bool   `json:"enabled,omitempty"`
-	Direct                *bool   `json:"direct,omitempty"`
-	CloudRoute            *bool   `json:"cloud_route,omitempty"`
-	RequireDeviceApproval *bool   `json:"require_device_approval,omitempty"`
 }

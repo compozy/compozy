@@ -9985,6 +9985,7 @@ export type ProviderErrorDiagnostic = {
   next_action: string;
   occurrence_count: number;
   provider: string;
+  quota_wait?: boolean;
   retry_at?: string | null;
 };
 
@@ -13119,8 +13120,10 @@ export type SessionQuotaWaitCancelResponse = {
 
 export type SessionQuotaWaitPayload = {
   attempt: number;
+  message_waiting: boolean;
   provider: string;
   since: string;
+  state: "waiting" | "resume_off" | "continuing" | "attempts_ended";
   until?: string | null;
 };
 

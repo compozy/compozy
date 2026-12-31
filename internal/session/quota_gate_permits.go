@@ -31,6 +31,9 @@ func (m *Manager) grantOperatorQuotaPermit(ctx context.Context, sessionID string
 	}
 	m.grantPermitLocked(sessionID, key, m.now().UTC(), true, ids, bound, false)
 	g.mu.Unlock()
+	if live, ok := m.Get(sessionID); ok {
+		m.refreshQuotaWaitSession(ctx, live)
+	}
 }
 
 func (m *Manager) snapshotQueuedEntryIDs(ctx context.Context, sessionID string) (map[string]struct{}, bool) {
@@ -128,6 +131,9 @@ func (m *Manager) expireUnusedQuotaPermit(sessionID string, target *quotaGatePer
 	}
 	g.mu.Unlock()
 	m.finalizeAndDispatchPermits(granted)
+	if live, ok := m.Get(sessionID); ok {
+		m.refreshQuotaWaitSession(m.fallbackLifecycleContext(), live)
+	}
 }
 
 func (m *Manager) revokePermitLocked(sessionID string) {
@@ -188,6 +194,9 @@ func (m *Manager) finalizeAndDispatchPermits(permits []*quotaGatePermit) {
 			permit.pendingBind = false
 			g.mu.Unlock()
 		}
+		if live, ok := m.Get(permit.sessionID); ok {
+			m.refreshQuotaWaitSession(ctx, live)
+		}
 		m.dispatchQuotaWaitSession(permit.sessionID)
 	}
 }
@@ -202,6 +211,7 @@ func (m *Manager) quotaGateOnDispatched(sessionID, entryID string) {
 	if permit := g.permits[sessionID]; permit != nil {
 		permit.dispatched = true
 		permit.activeTurn = true
+		permit.firstOutput = false
 		permit.activeEntryID = strings.TrimSpace(entryID)
 		permit.expirySeq++
 		if permit.expiryTimer != nil {
@@ -218,6 +228,21 @@ func (m *Manager) quotaGateOnDispatched(sessionID, entryID string) {
 				delete(g.pools, key)
 			}
 		}
+	}
+}
+
+func (m *Manager) quotaGateSetContinuing(sessionID string, continuing *QuotaWaitInfo) {
+	if m == nil || strings.TrimSpace(sessionID) == "" || continuing == nil {
+		return
+	}
+	g := &m.quotaGate
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.closed {
+		return
+	}
+	if permit := g.permits[sessionID]; permit != nil && !permit.firstOutput {
+		permit.continuing = continuing.Clone()
 	}
 }
 
@@ -241,6 +266,7 @@ func (m *Manager) quotaGateOnDispatchFailed(sessionID, entryID string) {
 	}
 	permit.activeTurn = false
 	permit.dispatched = false
+	permit.continuing = nil
 	permit.activeEntryID = ""
 	m.armPermitExpiryTimerLocked(permit)
 }
@@ -250,10 +276,16 @@ func (m *Manager) quotaGateOnFirstOutput(sessionID string) {
 		return
 	}
 	var granted []*quotaGatePermit
+	var clearedContinuing bool
 	g := &m.quotaGate
 	g.mu.Lock()
 	if !g.closed {
 		if permit := g.permits[sessionID]; permit != nil {
+			if !permit.firstOutput || permit.continuing != nil {
+				clearedContinuing = true
+			}
+			permit.firstOutput = true
+			permit.continuing = nil
 			if pool := g.pools[permit.key]; pool != nil && pool.releasing && pool.probeSessionID == sessionID &&
 				!pool.probeSettled {
 				pool.probeSettled = true
@@ -267,6 +299,11 @@ func (m *Manager) quotaGateOnFirstOutput(sessionID string) {
 	}
 	g.mu.Unlock()
 	m.finalizeAndDispatchPermits(granted)
+	if clearedContinuing {
+		if live, ok := m.Get(sessionID); ok {
+			m.refreshQuotaWaitSession(m.fallbackLifecycleContext(), live)
+		}
+	}
 }
 
 func (m *Manager) quotaGateOnTurnFinished(sessionID string, hasMoreRows bool) {
@@ -274,15 +311,18 @@ func (m *Manager) quotaGateOnTurnFinished(sessionID string, hasMoreRows bool) {
 		return
 	}
 	var granted []*quotaGatePermit
+	var hadPermit bool
 	g := &m.quotaGate
 	g.mu.Lock()
 	if !g.closed {
 		if permit := g.permits[sessionID]; permit != nil {
+			hadPermit = true
 			if permit.activeEntryID != "" {
 				delete(permit.allowedEntryIDs, permit.activeEntryID)
 				permit.activeEntryID = ""
 			}
 			permit.activeTurn = false
+			permit.continuing = nil
 			if pool := g.pools[permit.key]; pool != nil && pool.releasing && pool.probeSessionID == sessionID &&
 				!pool.probeSettled {
 				pool.probeSettled = true
@@ -297,12 +337,18 @@ func (m *Manager) quotaGateOnTurnFinished(sessionID string, hasMoreRows bool) {
 				m.revokePermitLocked(sessionID)
 			} else {
 				permit.dispatched = false
+				permit.firstOutput = false
 				m.armPermitExpiryTimerLocked(permit)
 			}
 		}
 	}
 	g.mu.Unlock()
 	m.finalizeAndDispatchPermits(granted)
+	if hadPermit {
+		if live, ok := m.Get(sessionID); ok {
+			m.refreshQuotaWaitSession(m.fallbackLifecycleContext(), live)
+		}
+	}
 }
 
 func (m *Manager) quotaGateOnRefusal(key quotaGateKey, sessionID string) {

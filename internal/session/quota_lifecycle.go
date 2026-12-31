@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -244,9 +245,14 @@ func (m *Manager) checkSilentQuotaTurn(
 			mode = store.SessionInputQuotaWaitModeContinue
 		}
 	}
+	var prevQuotaWait *store.SessionInputQuotaWait
+	if hasTurn && activeTurn.turnID == turnID {
+		prevQuotaWait = activeTurn.quotaWait
+	}
 	wait := &store.SessionInputQuotaWait{
 		Mode:          mode,
 		SourceTurnID:  turnID,
+		UserTurnID:    quotaWaitUserTurnID(prevQuotaWait, turnID),
 		Provider:      key.provider,
 		Model:         key.model,
 		RouteID:       key.routeID,
@@ -349,6 +355,12 @@ func (m *Manager) emitQuotaReplayNotSentMarker(
 	if entry.QuotaWait != nil {
 		evidence["source_turn_id"] = entry.QuotaWait.SourceTurnID
 		evidence["provider"] = entry.QuotaWait.Provider
+		if userTurnID := cmp.Or(
+			strings.TrimSpace(entry.QuotaWait.UserTurnID),
+			strings.TrimSpace(entry.QuotaWait.SourceTurnID),
+		); userTurnID != "" {
+			evidence["user_turn_id"] = userTurnID
+		}
 	}
 	if target != nil {
 		m.emitTranscriptMarker(ctx, target, turnID, transcript.MarkerPromptNotSent, "Not sent", evidence)
@@ -404,4 +416,59 @@ func (m *Manager) resumeQuotaWaitLifetimesForCanceled(
 	}
 	waited := max(m.now().UTC().Sub(earliest), time.Duration(0))
 	m.resumeQuotaWaitLifetimes(ctx, target, waited)
+}
+
+func (m *Manager) exhaustQuotaWaitOnRefusal(
+	ctx context.Context,
+	turnState *promptTurnDispatchState,
+	key quotaGateKey,
+	mode string,
+	userTurnID string,
+	attempt int,
+	waitStartedAt time.Time,
+	now time.Time,
+) {
+	target := turnState.session
+	turnState.quotaWaitExhausted = true
+	m.unregisterQuotaGateSession(target.ID)
+	if mode == store.SessionInputQuotaWaitModeContinue {
+		if m.inputQueue != nil {
+			if _, cancelErr := m.inputQueue.CancelQuotaWaits(
+				ctx,
+				target.ID,
+				store.SessionInputQuotaWaitModeContinue,
+			); cancelErr != nil {
+				m.sessionLogger(target).WarnContext(ctx, "session: cancel exhausted continue quota wait failed",
+					"turn_id", turnState.turnID, "error", cancelErr)
+			}
+		}
+	} else {
+		wait := &store.SessionInputQuotaWait{
+			Mode:          mode,
+			SourceTurnID:  turnState.turnID,
+			UserTurnID:    userTurnID,
+			Provider:      key.provider,
+			Model:         key.model,
+			RouteID:       key.routeID,
+			WaitStartedAt: waitStartedAt,
+			RefusedAt:     now,
+			Attempt:       attempt,
+		}
+		if _, _, enqueueErr := m.enqueueQuotaWaitForTurn(ctx, turnState, wait); enqueueErr != nil {
+			m.sessionLogger(target).WarnContext(ctx, "session: persist exhausted quota wait row failed",
+				"turn_id", turnState.turnID, "error", enqueueErr)
+		}
+	}
+	m.logQuotaWaitEnded(ctx, target, key, mode, attempt, "attempt_limit")
+	m.emitTranscriptMarker(
+		ctx, target, turnState.turnID, transcript.MarkerProviderQuotaWait,
+		"Stopped automatic resume after repeated quota refusals.",
+		map[string]any{
+			"provider": key.provider,
+			"mode":     mode,
+			"attempt":  attempt,
+			"reason":   "attempt_limit",
+		},
+	)
+	m.refreshQuotaWaitSession(ctx, target)
 }

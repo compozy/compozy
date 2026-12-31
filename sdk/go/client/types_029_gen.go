@@ -7,6 +7,32 @@ import (
 	"time"
 )
 
+// SessionCatalogFacetsPayload is a daemon API value.
+type SessionCatalogFacetsPayload struct {
+	InstancesNeedingAttention int                       `json:"instances_needing_attention"`
+	Board                     SessionBoardCountsPayload `json:"board"`
+	All                       int                       `json:"all"`
+	NeedsYou                  int                       `json:"needs_you"`
+	Working                   int                       `json:"working"`
+	Finished                  int                       `json:"finished"`
+	Idle                      int                       `json:"idle"`
+	TerminalApprovals         int                       `json:"terminal_approvals"`
+}
+
+// SessionCatalogFacetsResponse is a daemon API value.
+type SessionCatalogFacetsResponse struct {
+	LabelBuckets         []SessionLabelBucket            `json:"label_buckets,omitempty"`
+	LabelCatalogRevision string                          `json:"label_catalog_revision,omitempty"`
+	ByProfile            []SessionProfileFacetsPayload   `json:"by_profile"`
+	Facets               SessionCatalogFacetsPayload     `json:"facets"`
+	ByWorkspace          []SessionWorkspaceFacetsPayload `json:"by_workspace"`
+	Later                int                             `json:"later,omitempty"`
+	InstanceThreads      SessionCatalogInstanceThreads   `json:"instance_threads,omitempty"`
+}
+
+// SessionCatalogInstanceThreads is a daemon API value.
+type SessionCatalogInstanceThreads string
+
 // SessionCatalogPagePayload is a daemon API value.
 type SessionCatalogPagePayload struct {
 	Unit       string `json:"unit,omitempty"`
@@ -417,28 +443,4 @@ type SessionConversationRewindRequest struct {
 type SessionConversationRewindResponse struct {
 	Session SessionPayload                   `json:"session"`
 	Rewind  SessionConversationRewindPayload `json:"rewind"`
-}
-
-// SessionDerivationPayload is a daemon API value.
-type SessionDerivationPayload struct {
-	ForkedFromMoved       bool                        `json:"forked_from_moved,omitzero"`
-	Kind                  LineageKind                 `json:"kind"`
-	SourceSessionID       string                      `json:"source_session_id"`
-	ReplaceSource         bool                        `json:"replace_source,omitempty"`
-	Seed                  string                      `json:"seed"`
-	NativeState           string                      `json:"native_state,omitempty"`
-	NativeForkError       string                      `json:"native_fork_error,omitempty"`
-	FirstPrompt           string                      `json:"first_prompt"`
-	FirstMessage          *SessionFirstMessagePayload `json:"first_message,omitzero"`
-	InheritedMessageCount *int                        `json:"inherited_message_count,omitzero"`
-	ReplayMessageCount    *int                        `json:"replay_message_count,omitzero"`
-	ReplayOmittedCount    *int                        `json:"replay_omitted_count,omitzero"`
-	CopyOmittedCount      *int                        `json:"copy_omitted_count,omitzero"`
-}
-
-// SessionDeriveCutPayload is a daemon API value.
-type SessionDeriveCutPayload struct {
-	MessageID   string `json:"message_id"`
-	TurnID      string `json:"turn_id"`
-	TurnSettled bool   `json:"turn_settled"`
 }

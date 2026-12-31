@@ -4,6 +4,19 @@ package client
 
 import "time"
 
+// SessionSearchTargetMatch is a daemon API value.
+type SessionSearchTargetMatch struct {
+	SessionID    string                    `json:"session_id"`
+	SessionTitle string                    `json:"session_title,omitempty"`
+	AgentName    string                    `json:"agent_name,omitempty"`
+	Kind         SessionSearchTargetKind   `json:"kind"`
+	Action       SessionSearchTargetAction `json:"action"`
+	Target       string                    `json:"target"`
+	Uses         int                       `json:"uses"`
+	Sequence     int64                     `json:"sequence"`
+	At           time.Time                 `json:"at"`
+}
+
 // SessionSearchTargetResult is a daemon API value.
 type SessionSearchTargetResult struct {
 	Session    SessionPayload           `json:"session"`
@@ -431,15 +444,4 @@ type SettingsAttentionPayload struct {
 	Sound           bool     `json:"sound"`
 	System          bool     `json:"system"`
 	MutedWorkspaces []string `json:"muted_workspaces"`
-}
-
-// SettingsAttentionResponse is a daemon API value.
-type SettingsAttentionResponse struct {
-	Section         SettingsSectionName        `json:"section"`
-	Scope           SettingsLayeredScopeKind   `json:"scope"`
-	Revision        string                     `json:"revision,omitempty"`
-	WorkspaceID     string                     `json:"workspace_id,omitempty"`
-	Profile         string                     `json:"profile,omitempty"`
-	AvailableScopes []SettingsLayeredScopeKind `json:"available_scopes"`
-	Config          SettingsAttentionPayload   `json:"config"`
 }

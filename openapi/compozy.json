@@ -36527,6 +36527,9 @@
           "provider": {
             "type": "string"
           },
+          "quota_wait": {
+            "type": "boolean"
+          },
           "retry_at": {
             "format": "date-time",
             "nullable": true,
@@ -48465,11 +48468,23 @@
           "attempt": {
             "type": "integer"
           },
+          "message_waiting": {
+            "type": "boolean"
+          },
           "provider": {
             "type": "string"
           },
           "since": {
             "format": "date-time",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "waiting",
+              "resume_off",
+              "continuing",
+              "attempts_ended"
+            ],
             "type": "string"
           },
           "until": {
@@ -48480,8 +48495,10 @@
         },
         "required": [
           "attempt",
+          "message_waiting",
           "provider",
-          "since"
+          "since",
+          "state"
         ],
         "type": "object"
       },

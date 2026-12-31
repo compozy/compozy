@@ -110,6 +110,7 @@ type ProviderErrorDiagnostic struct {
 	FirstSeenAt     time.Time             `json:"first_seen_at"`
 	LastSeenAt      time.Time             `json:"last_seen_at"`
 	RetryAt         *time.Time            `json:"retry_at,omitempty"`
+	QuotaWait       bool                  `json:"quota_wait,omitempty"`
 }
 
 // ProviderFailureAction is a daemon API value.
@@ -436,15 +437,4 @@ type ProviderUsageTarget struct {
 	NextRefreshAt *time.Time                 `json:"next_refresh_at"`
 	Refreshing    bool                       `json:"refreshing"`
 	Error         *ProviderUsageError        `json:"error"`
-}
-
-// ProviderUsageTraySignal is a daemon API value.
-type ProviderUsageTraySignal struct {
-	ProviderID  string     `json:"provider_id"`
-	WindowID    string     `json:"window_id"`
-	Label       string     `json:"label"`
-	UsedPercent float64    `json:"used_percent"`
-	ResetsAt    *time.Time `json:"resets_at"`
-	Severity    string     `json:"severity"`
-	Stale       bool       `json:"stale"`
 }

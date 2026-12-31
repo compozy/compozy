@@ -322,6 +322,37 @@ func quotaEventHasMarker(events []store.SessionEvent, kind, textSubstr string) b
 	return false
 }
 
+func quotaEventFindMarker(events []store.SessionEvent, kind string) (transcript.Marker, bool) {
+	for _, ev := range events {
+		if ev.Type != eventspkg.TranscriptMarkerCreated {
+			continue
+		}
+		var agentEv acp.AgentEvent
+		if err := json.Unmarshal([]byte(ev.Content), &agentEv); err != nil {
+			continue
+		}
+		if marker, ok := transcript.ParseMarker(agentEv.Raw); ok && marker.Kind == kind {
+			return marker, true
+		}
+	}
+	return transcript.Marker{}, false
+}
+
+func quotaEventErrorDiagnostics(events []store.SessionEvent) []*acp.ProviderErrorDiagnostic {
+	var out []*acp.ProviderErrorDiagnostic
+	for _, ev := range events {
+		if ev.Type != acp.EventTypeError {
+			continue
+		}
+		agentEv, err := transcript.UnmarshalAgentEvent(ev.Content)
+		if err != nil || agentEv.ProviderError == nil {
+			continue
+		}
+		out = append(out, agentEv.ProviderError)
+	}
+	return out
+}
+
 func quotaCountEventType(events []store.SessionEvent, eventType string) int {
 	n := 0
 	for _, ev := range events {
@@ -475,6 +506,13 @@ func TestProviderProxyQuotaWaitRefusalReplayAndContinue(t *testing.T) {
 			if len(waits) != 1 || waits[0].QuotaWait.Mode != store.SessionInputQuotaWaitModeContinue {
 				t.Fatalf("partial waits = %+v, want 1 continue row", waits)
 			}
+			partialPayloads := core.SessionPayloadsFromInfos([]*session.Info{sPartial.Info()}, 0)
+			if len(partialPayloads) != 1 || partialPayloads[0].QuotaWait == nil ||
+				partialPayloads[0].QuotaWait.State != session.QuotaWaitStateWaiting ||
+				partialPayloads[0].QuotaWait.MessageWaiting {
+				t.Fatalf("partial SessionPayload.QuotaWait = %+v, want waiting + message_waiting=false",
+					partialPayloads[0].QuotaWait)
+			}
 
 			if err := os.WriteFile(gateFile, []byte("ok"), 0o600); err != nil {
 				t.Fatal(err)
@@ -507,6 +545,9 @@ func TestProviderProxyQuotaWaitRefusalReplayAndContinue(t *testing.T) {
 			) {
 				t.Fatal("missing waited marker in transcript")
 			}
+			if diags := quotaEventErrorDiagnostics(partialEvents); len(diags) != 1 || !diags[0].QuotaWait {
+				t.Fatalf("partial refusal diagnostics = %+v, want 1 with quota_wait=true", diags)
+			}
 
 			// (b) Two messages on waiting pool (first hits repeat refusal attempt 2 with +1m backoff;
 			// second has attachment + @mention + /skill) -> both wait and run in order when pool reopens.
@@ -538,6 +579,13 @@ func TestProviderProxyQuotaWaitRefusalReplayAndContinue(t *testing.T) {
 			if len(waits1) != 1 || waits1[0].QuotaWait.Attempt != 1 ||
 				waits1[0].QuotaWait.Mode != store.SessionInputQuotaWaitModeReplay {
 				t.Fatalf("waits after 1st refusal = %+v, want 1 replay row attempt=1", waits1)
+			}
+			orderPayloads := core.SessionPayloadsFromInfos([]*session.Info{sOrder.Info()}, 0)
+			if len(orderPayloads) != 1 || orderPayloads[0].QuotaWait == nil ||
+				orderPayloads[0].QuotaWait.State != session.QuotaWaitStateWaiting ||
+				!orderPayloads[0].QuotaWait.MessageWaiting {
+				t.Fatalf("order SessionPayload.QuotaWait = %+v, want waiting + message_waiting=true",
+					orderPayloads[0].QuotaWait)
 			}
 
 			// Persist a real PNG attachment for message 2.
@@ -635,8 +683,12 @@ func TestProviderProxyQuotaWaitRefusalReplayAndContinue(t *testing.T) {
 			if !foundAttachment {
 				t.Fatalf("second user_message lost attachment %q", attRef.ID)
 			}
+			if diags := quotaEventErrorDiagnostics(orderEvents); len(diags) != 2 ||
+				!diags[0].QuotaWait || !diags[1].QuotaWait {
+				t.Fatalf("repeat refusal diagnostics = %+v, want 2 with quota_wait=true", diags)
+			}
 
-			// (c) Don't continue on replay writes Not sent marker and keeps user message.
+			// (c) Don't continue after two refusals writes Not sent marker with original user_turn_id and keeps user message.
 			upstream.Set("/v1/messages", proxytest.Response{Status: 429, Body: `{"error":"rate_limit"}`})
 			upstream.Set("/v8/management/credentials", proxytest.Response{
 				Status: 200,
@@ -658,6 +710,51 @@ func TestProviderProxyQuotaWaitRefusalReplayAndContinue(t *testing.T) {
 				t.Fatal(err)
 			}
 			_ = drainPromptEvents(streamC)
+			// Trigger a second refusal on the replayed message before clicking Don't continue:
+			// pause /v1/messages so we deterministically observe continuing, switch pool back to waiting, then return 429.
+			attempt2Hit := make(chan struct{})
+			releaseAttempt2 := make(chan struct{})
+			var attempt2HitOnce, releaseAttempt2Once sync.Once
+			release2 := func() { releaseAttempt2Once.Do(func() { close(releaseAttempt2) }) }
+			defer release2()
+			upstream.SetHandler("/v1/messages", func(*http.Request) proxytest.Response {
+				attempt2HitOnce.Do(func() { close(attempt2Hit) })
+				<-releaseAttempt2
+				return proxytest.Response{Status: 429, Body: `{"error":"rate_limit"}`}
+			})
+			clock.Advance(31 * time.Minute)
+			upstream.Set("/v8/management/credentials", proxytest.Response{
+				Status: 200,
+				Body:   openClaudeCredentialsJSON,
+			})
+			if _, err := d.providerUsage.proxy.Poll(ctx); err != nil {
+				t.Fatalf("Poll(open-for-second-refusal) error = %v", err)
+			}
+			select {
+			case <-attempt2Hit:
+			case <-time.After(10 * time.Second):
+				t.Fatal("timed out waiting for sCancel second attempt to reach proxy")
+			}
+			contPayloads := core.SessionPayloadsFromInfos([]*session.Info{sCancel.Info()}, 0)
+			if len(contPayloads) != 1 || contPayloads[0].QuotaWait == nil ||
+				contPayloads[0].QuotaWait.State != session.QuotaWaitStateContinuing ||
+				!contPayloads[0].QuotaWait.MessageWaiting {
+				t.Fatalf("sCancel SessionPayload.QuotaWait during replay = %+v, want continuing + message_waiting=true",
+					contPayloads[0].QuotaWait)
+			}
+			// Poll pool back to waiting before releasing the 429 so refusal 2 re-enters quota wait at attempt 2.
+			upstream.Set("/v8/management/credentials", proxytest.Response{
+				Status: 200,
+				Body:   waitingClaudeCredentialsJSON(clock.Now().Add(30 * time.Minute)),
+			})
+			if _, err := d.providerUsage.proxy.Poll(ctx); err != nil {
+				t.Fatalf("Poll(waiting-for-second-refusal) error = %v", err)
+			}
+			release2()
+			waitForConditionWithin(t, "sCancel hits second refusal", 10*time.Second, func() bool {
+				rows := pendingQuotaWaitsForDaemon(t, ctx, d, sCancel.ID)
+				return len(rows) == 1 && rows[0].QuotaWait.Attempt == 2 && !sCancel.IsPrompting()
+			})
 			res, err := manager.CancelQuotaWait(ctx, sCancel.ID)
 			if err != nil || !res.Canceled || !res.CanceledReplay {
 				t.Fatalf("CancelQuotaWait() = (%+v, %v), want CanceledReplay=true", res, err)
@@ -668,6 +765,25 @@ func TestProviderProxyQuotaWaitRefusalReplayAndContinue(t *testing.T) {
 			}
 			if quotaCountEventType(cancelEvs, "user_message") != 1 {
 				t.Fatal("user_message was not preserved after CancelQuotaWait")
+			}
+			var origCancelTurnID string
+			for _, ev := range cancelEvs {
+				if ev.Type == "user_message" {
+					origCancelTurnID = ev.TurnID
+					break
+				}
+			}
+			marker, ok := quotaEventFindMarker(cancelEvs, transcript.MarkerPromptNotSent)
+			if !ok || marker.Evidence["user_turn_id"] != origCancelTurnID {
+				t.Fatalf("prompt_not_sent marker = (%+v, ok=%t), want user_turn_id=%q",
+					marker.Evidence, ok, origCancelTurnID)
+			}
+			if marker.Evidence["source_turn_id"] == origCancelTurnID {
+				t.Fatalf("expected source_turn_id to reflect second refusal turn, got original %q", origCancelTurnID)
+			}
+			if diags := quotaEventErrorDiagnostics(cancelEvs); len(diags) != 2 ||
+				!diags[0].QuotaWait || !diags[1].QuotaWait {
+				t.Fatalf("cancel refusal diagnostics = %+v, want 2 with quota_wait=true", diags)
 			}
 		},
 	)
