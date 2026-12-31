@@ -87,6 +87,7 @@ type AgentProcess struct {
 	providerRouteID         string
 	providerRouteSecrets    []string
 	providerRouteRelease    func()
+	providerRouteReleased   bool
 	providerFailureMu       sync.Mutex
 	providerFailures        map[string]ProviderErrorDiagnostic
 
@@ -210,17 +211,30 @@ func (p *AgentProcess) setProviderRouteSecrets(secrets []string) {
 		return
 	}
 	p.providerRouteMu.Lock()
-	p.providerRouteSecrets = append([]string(nil), secrets...)
+	combined := make([]string, 0, len(p.providerRouteSecrets)+len(secrets))
+	combined = append(combined, p.providerRouteSecrets...)
+	combined = append(combined, secrets...)
+	p.providerRouteSecrets = compactProviderRouteSecrets(combined)
 	p.providerRouteMu.Unlock()
 }
 
-func (p *AgentProcess) setProviderRouteRelease(release func()) {
+func (p *AgentProcess) setProviderRouteRelease(release func()) bool {
 	if p == nil || release == nil {
-		return
+		return true
 	}
 	p.providerRouteMu.Lock()
+	if p.providerRouteReleased {
+		p.providerRouteMu.Unlock()
+		release()
+		return false
+	}
+	prev := p.providerRouteRelease
 	p.providerRouteRelease = release
 	p.providerRouteMu.Unlock()
+	if prev != nil {
+		prev()
+	}
+	return true
 }
 
 func (p *AgentProcess) releaseProviderRoute() {
@@ -228,6 +242,7 @@ func (p *AgentProcess) releaseProviderRoute() {
 		return
 	}
 	p.providerRouteMu.Lock()
+	p.providerRouteReleased = true
 	release := p.providerRouteRelease
 	p.providerRouteRelease = nil
 	p.providerRouteMu.Unlock()

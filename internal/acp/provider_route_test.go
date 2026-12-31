@@ -445,3 +445,188 @@ func TestLaunchProviderRouteLifecycle(t *testing.T) {
 		}
 	})
 }
+
+type stubBoundProviderRoute struct {
+	id   string
+	bind func(ctx context.Context) (PreparedProviderRoute, error)
+}
+
+func (s *stubBoundProviderRoute) Identity() string { return s.id }
+
+func (s *stubBoundProviderRoute) SetRequest() acpsdk.UnstableSetProviderRequest {
+	return acpsdk.UnstableSetProviderRequest{}
+}
+
+func (s *stubBoundProviderRoute) Bind(ctx context.Context) (PreparedProviderRoute, error) {
+	return s.bind(ctx)
+}
+
+func TestBoundProviderRouteLifecycleAndNoProxy(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should bind ephemeral token before providers/set and release on exit", func(t *testing.T) {
+		t.Parallel()
+		const bridgeToken = "bridge-ephemeral-token-bound-ok"
+		var boundCalls, releases atomic.Int32
+		driver := New()
+		traceFile := filepath.Join(t.TempDir(), "order.txt")
+		route := &stubBoundProviderRoute{
+			id: "route-id-claude-bridge",
+			bind: func(context.Context) (PreparedProviderRoute, error) {
+				boundCalls.Add(1)
+				return PreparedProviderRoute{
+					Request: acpsdk.UnstableSetProviderRequest{
+						ProviderId: "main",
+						ApiType:    "anthropic",
+						BaseUrl:    "http://127.0.0.1:41234",
+						Headers:    map[string]string{"X-Api-Key": bridgeToken},
+					},
+					Secrets: []string{bridgeToken},
+					Release: func() { releases.Add(1) },
+				}, nil
+			},
+		}
+
+		proc := startHelperProcess(t, driver, "provider_proxy_ok", traceFile, StartOpts{
+			ProviderRouting: &StartProviderRouting{Route: route},
+		})
+		t.Cleanup(func() { stopProcess(t, driver, proc) })
+
+		if got := boundCalls.Load(); got != 1 {
+			t.Fatalf("Bind() calls = %d, want 1", got)
+		}
+		if proc.ProviderRouteIdentity() != "route-id-claude-bridge" {
+			t.Fatalf("ProviderRouteIdentity() = %q, want route-id-claude-bridge", proc.ProviderRouteIdentity())
+		}
+		if got := releases.Load(); got != 0 {
+			t.Fatalf("Release() calls while running = %d, want 0", got)
+		}
+		if scrubbed := proc.redactProviderRouteSecrets("err " + bridgeToken); strings.Contains(scrubbed, bridgeToken) {
+			t.Fatal("bound bridge token was not scrubbed from stderr/logs")
+		}
+		raw, err := os.ReadFile(traceFile)
+		if err != nil {
+			t.Fatalf("ReadFile(traceFile) error = %v", err)
+		}
+		lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+		if len(lines) < 3 ||
+			lines[0] != "initialize" ||
+			lines[1] != "providers/set|main|anthropic|http://127.0.0.1:41234|1" ||
+			lines[2] != "session/new" {
+			t.Fatalf("unexpected bound handshake order: %#v", lines)
+		}
+
+		stopProcess(t, driver, proc)
+		if got := releases.Load(); got != 1 {
+			t.Fatalf("Release() calls after exit = %d, want 1", got)
+		}
+	})
+
+	t.Run("Should revoke bound token immediately when providers/set is rejected", func(t *testing.T) {
+		t.Parallel()
+		const bridgeToken = "bridge-ephemeral-token-bound-refused"
+		var releases atomic.Int32
+		driver := New()
+		traceFile := filepath.Join(t.TempDir(), "order.txt")
+		route := &stubBoundProviderRoute{
+			id: "route-id-claude-refused",
+			bind: func(context.Context) (PreparedProviderRoute, error) {
+				return PreparedProviderRoute{
+					Request: acpsdk.UnstableSetProviderRequest{
+						ProviderId: "main",
+						ApiType:    "anthropic",
+						BaseUrl:    "http://127.0.0.1:41235",
+						Headers:    map[string]string{"X-Api-Key": bridgeToken},
+					},
+					Secrets: []string{bridgeToken},
+					Release: func() { releases.Add(1) },
+				}, nil
+			},
+		}
+
+		_, err := driver.Start(testutil.Context(t), StartOpts{
+			AgentName:       "claude",
+			Command:         helperCommand(t),
+			Cwd:             t.TempDir(),
+			Env:             helperEnv("provider_proxy_refused", traceFile),
+			ProviderRouting: &StartProviderRouting{Route: route},
+		})
+		if !errors.Is(err, ErrProviderProxyAgentUnsupported) {
+			t.Fatalf("Start() error = %v, want ErrProviderProxyAgentUnsupported", err)
+		}
+		if strings.Contains(err.Error(), bridgeToken) {
+			t.Fatal("Start() error leaked bound bridge token")
+		}
+		if got := releases.Load(); got != 1 {
+			t.Fatalf("Release() calls after providers/set refusal = %d, want 1", got)
+		}
+	})
+
+	t.Run("Should skip binding when adapter lacks providers capability", func(t *testing.T) {
+		t.Parallel()
+		var boundCalls atomic.Int32
+		driver := New()
+		traceFile := filepath.Join(t.TempDir(), "order.txt")
+		route := &stubBoundProviderRoute{
+			id: "route-id-unsupported",
+			bind: func(context.Context) (PreparedProviderRoute, error) {
+				boundCalls.Add(1)
+				return PreparedProviderRoute{}, nil
+			},
+		}
+
+		_, err := driver.Start(testutil.Context(t), StartOpts{
+			AgentName:       "claude",
+			Command:         helperCommand(t),
+			Cwd:             t.TempDir(),
+			Env:             helperEnv("provider_proxy_unsupported", traceFile),
+			ProviderRouting: &StartProviderRouting{Route: route},
+		})
+		if !errors.Is(err, ErrProviderProxyAgentUnsupported) {
+			t.Fatalf("Start() error = %v, want ErrProviderProxyAgentUnsupported", err)
+		}
+		if got := boundCalls.Load(); got != 0 {
+			t.Fatalf("Bind() calls = %d, want 0 when capability is absent", got)
+		}
+	})
+
+	t.Run("Should revoke bound token immediately if process already released before attach", func(t *testing.T) {
+		t.Parallel()
+		var releases atomic.Int32
+		proc := &AgentProcess{}
+		proc.releaseProviderRoute()
+		if ok := proc.setProviderRouteRelease(func() { releases.Add(1) }); ok {
+			t.Fatal("setProviderRouteRelease() = true after releaseProviderRoute, want false")
+		}
+		if got := releases.Load(); got != 1 {
+			t.Fatalf("Release() calls = %d, want 1", got)
+		}
+	})
+
+	t.Run(
+		"Should inject loopback NO_PROXY entries for bridge routes while preserving existing hosts",
+		func(t *testing.T) {
+			t.Parallel()
+			route := &stubBoundProviderRoute{id: "route-id-noproxy"}
+			env := launchEnv(testutil.Context(t), StartOpts{
+				Env: []string{
+					"HTTP_PROXY=http://127.0.0.1:1",
+					"NO_PROXY=corp.internal,localhost",
+					"no_proxy=extra.internal",
+				},
+				ProviderRouting: &StartProviderRouting{Route: route},
+			})
+			got := make(map[string]string, len(env))
+			for _, kv := range env {
+				k, v, ok := strings.Cut(kv, "=")
+				if ok {
+					got[k] = v
+				}
+			}
+			want := "corp.internal,localhost,extra.internal,127.0.0.1,::1"
+			if got["NO_PROXY"] != want || got["no_proxy"] != want {
+				t.Fatalf("NO_PROXY=%q no_proxy=%q, want both %q", got["NO_PROXY"], got["no_proxy"], want)
+			}
+		},
+	)
+}
