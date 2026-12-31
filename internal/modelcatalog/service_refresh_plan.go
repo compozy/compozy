@@ -53,7 +53,7 @@ func (p *RefreshPlan) Refresh(
 	opts.SourceID = source.ID()
 	opts.SourceContexts = contexts
 	staging := &CatalogService{store: p.store}
-	return staging.refreshSources(ctx, []Source{source}, opts, defaultNow(opts.Now))
+	return staging.refreshSources(ctx, []Source{source}, opts, defaultNow(opts.Now), staging.refreshSource)
 }
 
 // CommitRefreshPlan atomically publishes every staged source replacement.

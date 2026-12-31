@@ -3093,6 +3093,91 @@ func TestCatalogServiceRefreshConcurrency(t *testing.T) {
 		}
 	})
 
+	t.Run("Should refresh a provider while a global refresh waits for a slow provider", func(t *testing.T) {
+		t.Parallel()
+
+		for _, tc := range []struct {
+			name             string
+			backgroundActive bool
+		}{
+			{name: "Should pass a global refresh that probes the slow provider"},
+			{name: "Should pass a global refresh that waits behind a background probe", backgroundActive: true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				slow := newBlockingProviderSource("provider_live:opencode", "opencode")
+				releaseSlow := sync.OnceFunc(slow.release)
+				t.Cleanup(releaseSlow)
+				live := &fakeSource{
+					id: "provider_live:claude", kind: SourceKindProviderLive, priority: PriorityProviderLive,
+					providers: []string{"claude"},
+					rows: []ModelRow{testRow(
+						"provider_live:claude", SourceKindProviderLive, PriorityProviderLive,
+						"claude", "claude-sonnet-5", testTime(37), nil,
+					)},
+				}
+				shared := &fakeSource{
+					id: SourceIDBuiltin, kind: SourceKindBuiltin, priority: PriorityBuiltin,
+					providers: []string{"claude", "opencode"},
+					rows: []ModelRow{testRow(
+						SourceIDBuiltin, SourceKindBuiltin, PriorityBuiltin,
+						"claude", "claude-sonnet-5", testTime(37), nil,
+					)},
+				}
+				service := newTestService(t, newMemoryStore(), []Source{slow, live, shared})
+				globalWaiting := make(chan struct{})
+				var once sync.Once
+				service.onFlightWait = func(providerID string) {
+					if providerID == "opencode" {
+						once.Do(func() { close(globalWaiting) })
+					}
+				}
+				ctx := testutil.Context(t)
+				slowResults := make(chan refreshTestResult, 2)
+				startRefresh := func(opts RefreshOptions) {
+					go func() {
+						statuses, err := service.Refresh(ctx, opts)
+						slowResults <- refreshTestResult{statuses: statuses, err: err}
+					}()
+				}
+				pending := 1
+				if tc.backgroundActive {
+					pending++
+					startRefresh(RefreshOptions{ProviderID: "opencode", SourceID: slow.ID(), Now: testTime(37)})
+					waitForBlockingProviderSourceStart(t, slow.started, "background probe")
+				}
+				startRefresh(RefreshOptions{Now: testTime(37)})
+				if tc.backgroundActive {
+					waitForBlockingProviderSourceStart(t, globalWaiting, "global refresh wait")
+				} else {
+					waitForBlockingProviderSourceStart(t, slow.started, "global probe")
+				}
+
+				turnCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+				defer cancel()
+				statuses, err := service.Refresh(turnCtx, RefreshOptions{
+					ProviderID: "claude", Force: true, Now: testTime(38),
+				})
+				if err != nil {
+					t.Fatalf("Refresh(claude) error = %v, want no wait for opencode", err)
+				}
+				for _, sourceID := range []string{live.ID(), shared.ID()} {
+					if status := requireStatus(t, statuses, sourceID); status.RefreshState != RefreshStateSucceeded {
+						t.Fatalf("status %q = %#v, want succeeded", sourceID, status)
+					}
+				}
+
+				releaseSlow()
+				for range pending {
+					if result := <-slowResults; result.err != nil {
+						t.Fatalf("slow Refresh() error = %v", result.err)
+					}
+				}
+			})
+		}
+	})
+
 	t.Run("Should not let an older global snapshot overwrite an explicit refresh", func(t *testing.T) {
 		t.Parallel()
 
