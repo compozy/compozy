@@ -247,6 +247,9 @@ func TestProviderProxyRoutingEndToEnd(t *testing.T) {
 			}
 
 			// 4. Subagent / child session + Prompt
+			// Send the child prompt with the parent session as its origin so the child's
+			// single reply counts as answering its creator and does not trigger an early-stop
+			// supervision wake back onto created.ID (which would add a fifth /v1/messages hit).
 			child, err := manager.Spawn(ctx, &session.SpawnOpts{
 				ParentSessionID:  created.ID,
 				AgentName:        registration.AgentName,
@@ -261,7 +264,26 @@ func TestProviderProxyRoutingEndToEnd(t *testing.T) {
 			if got := child.Info().ProviderRoute; got != session.ProviderRouteProxy {
 				t.Fatalf("child ProviderRoute = %q, want %q", got, session.ProviderRouteProxy)
 			}
-			runPrompt(child.ID, "child turn")
+			childEvents, err := manager.PromptWithOpts(ctx, child.ID, session.PromptOpts{
+				Message:    "child turn",
+				TurnSource: session.TurnSourceUser,
+				PromptMeta: acp.PromptMeta{
+					Origin: &acp.PromptOriginMeta{
+						Kind:        acp.PromptOriginKindSession,
+						SessionID:   created.ID,
+						WorkspaceID: workspace.ID,
+						Hop:         1,
+					},
+				},
+			})
+			if err != nil {
+				t.Fatalf("PromptWithOpts(%q) error = %v", child.ID, err)
+			}
+			for ev := range childEvents {
+				if ev.Type == acp.EventTypeError {
+					t.Fatalf("PromptWithOpts(%q) emitted error event: %v", child.ID, ev.Error)
+				}
+			}
 			if hits := upstream.Hits("/v1/messages"); hits != 4 {
 				t.Fatalf("proxy /v1/messages hits after child = %d, want 4", hits)
 			}
