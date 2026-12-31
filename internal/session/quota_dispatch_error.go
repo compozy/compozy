@@ -59,6 +59,8 @@ func (m *Manager) handleQuotaWaitDispatchError(
 		m.unregisterQuotaGateSession(target)
 		return true
 	}
+	m.quotaReopen.clear(target)
+	claimQuotaWaitExitReconcile(session)
 
 	now := m.now().UTC()
 	prev := entry.quotaWait
@@ -137,9 +139,7 @@ func (m *Manager) requeueQuotaWaitOnDispatchError(ctx context.Context, failure *
 		quotaEvidenceAttemptKey, failure.attempt,
 		"error", failure.redactedCause,
 	)
-	if failure.session != nil {
-		m.refreshQuotaWaitSession(ctx, failure.session)
-	}
+	m.refreshQuotaWaitSessionByID(ctx, failure.target)
 }
 
 func (m *Manager) isShutdownQuotaDispatchCancel(session *Session, cause error) bool {
@@ -183,7 +183,7 @@ func (m *Manager) quotaWaitDispatchRowStillOwned(
 		stored.Status != store.SessionInputQueueStatusDispatching {
 		return false
 	}
-	if session != nil && session.Info().State != StateActive {
+	if session != nil && session.Info().State != StateActive && !isUnrequestedProcessExit(session) {
 		return false
 	}
 	return true
@@ -246,9 +246,7 @@ func (m *Manager) exhaustQuotaWaitOnDispatchError(ctx context.Context, failure *
 			"reason":                          quotaWaitEndedReasonAttemptLimit,
 		},
 	)
-	if failure.session != nil {
-		m.refreshQuotaWaitSession(ctx, failure.session)
-	}
+	m.refreshQuotaWaitSessionByID(ctx, failure.target)
 	if prev.Mode == store.SessionInputQuotaWaitModeContinue {
 		m.startNextQueuedInputPrompt(failure.target)
 	}

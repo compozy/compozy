@@ -176,6 +176,9 @@ func (m *Manager) peekNextQueuedInputPrompt(
 	if err != nil || session.IsPrompting() || session.Info().State != StateActive {
 		return "", nil, store.SessionInputQueueEntry{}, false, nil
 	}
+	if proc := session.processHandle(); proc != nil && isProcessDone(proc) {
+		return "", nil, store.SessionInputQueueEntry{}, false, nil
+	}
 	entry, ok, err := m.inputQueue.PeekNext(m.fallbackLifecycleContext(), target)
 	if err != nil {
 		m.sessionLogger(session).Warn("session: peek queued input failed", "error", err)
@@ -332,6 +335,11 @@ func (m *Manager) handleQueuedInputDispatchError(
 	waitForChild := errors.Is(cause, errSpawnWakeInputPending)
 	if errors.Is(cause, ErrPromptInProgress) || errors.Is(cause, ErrSessionNotActive) || retryLookup || waitForChild {
 		m.releaseQueuedInput(session, target, entry.id, entry.attemptCount)
+		if errors.Is(cause, ErrSessionNotActive) && entry.quotaWait != nil && isUnrequestedProcessExit(session) {
+			if _, live := m.Get(target); !live {
+				m.reconcileQuotaWaitAfterStoppedFinalization(m.fallbackLifecycleContext(), session)
+			}
+		}
 		if retryLookup {
 			m.sessionLogger(session).Warn("session: retry child wake lookup", "entry_id", entry.id, "error", cause)
 		}

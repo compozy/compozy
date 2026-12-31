@@ -278,30 +278,32 @@ type Session struct {
 	State                     State
 	stopCause                 StopCause
 	// daemonShutdownExit keeps a reclassified shutdown exit interrupted across finalization retries.
-	daemonShutdownExit     bool
-	stopEscalated          bool
-	stopVerificationFailed bool
-	stopActor              string
-	stopSeq                int64
-	pendingStopActor       string
-	stopReason             store.StopReason
-	stopDetail             string
-	failure                *store.SessionFailure
-	ACPSessionID           string
-	ACPCaps                acp.Caps
-	ACPCapsKnown           bool
-	AdvertisedCommands     []store.SessionAdvertisedCommand
-	advertisedCommandsGen  uint64
-	Liveness               *store.SessionLivenessMeta
-	SoulSnapshotID         string
-	SoulDigest             string
-	ParentSoulDigest       string
-	AttachedTo             string
-	AttachExpiresAt        *time.Time
-	TranscriptEpoch        int64
-	PendingCredentialCount int
-	PendingPermissionCount int
-	PendingClarifyCount    int
+	daemonShutdownExit      bool
+	stopInitiated           bool
+	quotaWaitExitReconciled bool
+	stopEscalated           bool
+	stopVerificationFailed  bool
+	stopActor               string
+	stopSeq                 int64
+	pendingStopActor        string
+	stopReason              store.StopReason
+	stopDetail              string
+	failure                 *store.SessionFailure
+	ACPSessionID            string
+	ACPCaps                 acp.Caps
+	ACPCapsKnown            bool
+	AdvertisedCommands      []store.SessionAdvertisedCommand
+	advertisedCommandsGen   uint64
+	Liveness                *store.SessionLivenessMeta
+	SoulSnapshotID          string
+	SoulDigest              string
+	ParentSoulDigest        string
+	AttachedTo              string
+	AttachExpiresAt         *time.Time
+	TranscriptEpoch         int64
+	PendingCredentialCount  int
+	PendingPermissionCount  int
+	PendingClarifyCount     int
 	store.BlockerState
 	AttentionRevision   int64
 	LastSettledRevision int64

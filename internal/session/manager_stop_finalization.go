@@ -133,20 +133,11 @@ func (m *Manager) settleStopClassification(
 }
 
 func (m *Manager) settleQuotaWaitsOnStop(ctx context.Context, session *Session) error {
-	if m.preservesQuotaWaitsForFinalization(session) {
+	if m.preservesQuotaWaitsForFinalization(session) || isUnrequestedProcessExit(session) {
 		return nil
 	}
-	canceled, err := m.cancelQuotaWaitsForLifecycleEntries(ctx, session.ID, "session_stopped")
-	if err != nil {
+	if err := m.cancelQuotaWaitsForLifecycle(ctx, session.ID, "session_stopped"); err != nil {
 		return errors.Join(err, ErrRecoveryPersistence)
-	}
-	if info := session.Info(); info == nil || info.StopReason != store.StopAgentCrashed {
-		return nil
-	}
-	for i := range canceled {
-		if quotaWaitEntryHoldsOperatorMessage(&canceled[i]) {
-			m.emitQuotaReplayNotSentMarker(ctx, session, session.ID, &canceled[i])
-		}
 	}
 	return nil
 }
@@ -183,6 +174,7 @@ func (m *Manager) finishStoppedFinalization(ctx context.Context, session *Sessio
 	m.finishFinalization(session.ID, nil)
 	m.markSearchPending(ctx, session.ID)
 	session.drainSupervisionInspection()
+	m.reconcileQuotaWaitAfterStoppedFinalization(ctx, session)
 	m.retryChildSettleWake(ctx, info)
 	if replyWatches != nil {
 		replyWatches.OnTurnSettled(ctx, session.ID, "")

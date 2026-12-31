@@ -5,11 +5,51 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/store"
 )
+
+type quotaReopenTracker struct {
+	mu     sync.Mutex
+	active map[string]bool
+}
+
+func (t *quotaReopenTracker) mark(sessionID string) {
+	if strings.TrimSpace(sessionID) == "" {
+		return
+	}
+	t.mu.Lock()
+	if t.active == nil {
+		t.active = make(map[string]bool)
+	}
+	t.active[sessionID] = true
+	t.mu.Unlock()
+}
+
+func (t *quotaReopenTracker) clear(sessionID string) {
+	if strings.TrimSpace(sessionID) == "" {
+		return
+	}
+	t.mu.Lock()
+	delete(t.active, sessionID)
+	t.mu.Unlock()
+}
+
+func (t *quotaReopenTracker) take(sessionID string) bool {
+	if strings.TrimSpace(sessionID) == "" {
+		return false
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !t.active[sessionID] {
+		return false
+	}
+	delete(t.active, sessionID)
+	return true
+}
 
 var (
 	errQuotaWaitReopenAborted  = errors.New("session: quota wait removed before reopen")
@@ -61,9 +101,8 @@ func (m *Manager) reopenStoppedQuotaWaitSessionWithPermit(
 		m.recheckQuotaGatePoolAfterRefusal(sessionID, nil)
 		return false
 	}
-	if _, live := m.Get(sessionID); live {
-		m.clearQuotaReopenFailures(sessionID)
-		return true
+	if liveSess, live := m.Get(sessionID); live {
+		return liveSess.Info().State == StateActive
 	}
 	meta, err := m.readMetaWithContext(ctx, sessionID)
 	if err != nil {
@@ -91,16 +130,20 @@ func (m *Manager) reopenStoppedQuotaWaitSessionWithPermit(
 		m.unregisterQuotaGateSession(sessionID)
 		return false
 	}
+	m.quotaReopen.mark(sessionID)
 	reopenCtx := withQuotaWaitReopenPermit(ctx, permit)
 	resumed, err := m.resumeUnlessHeld(reopenCtx, sessionID, resumeQuotaWaitReopen)
 	if err != nil {
+		m.quotaReopen.clear(sessionID)
 		m.handleQuotaWaitResumeError(ctx, sessionID, err)
 		return false
 	}
 	if resumed != nil {
 		m.refreshQuotaWaitSession(ctx, resumed)
+		if proc := resumed.processHandle(); proc != nil && isProcessDone(proc) {
+			return false
+		}
 	}
-	m.clearQuotaReopenFailures(sessionID)
 	return true
 }
 
@@ -198,8 +241,130 @@ func (m *Manager) admitQueuedInputQuotaGate(
 	}
 	m.releaseQueuedInput(session, target, entry.id, entry.attemptCount)
 	m.releaseQueuedInputBatch(session, target, entry.batch)
+	m.quotaReopen.clear(target)
 	m.recheckQuotaGatePoolAfterRefusal(target, entry)
 	return false
+}
+
+func isUnrequestedProcessExit(session *Session) bool {
+	if session == nil {
+		return false
+	}
+	session.mu.RLock()
+	cause := session.stopCause
+	initiated := session.stopInitiated
+	shutdownExit := session.daemonShutdownExit
+	session.mu.RUnlock()
+	if shutdownExit {
+		return false
+	}
+	switch cause {
+	case CauseProcessExited:
+		return true
+	case CauseCompleted, CauseNone:
+		return !initiated
+	default:
+		return false
+	}
+}
+
+func claimQuotaWaitExitReconcile(session *Session) bool {
+	if session == nil {
+		return false
+	}
+	session.mu.Lock()
+	defer session.mu.Unlock()
+	if session.quotaWaitExitReconciled {
+		return false
+	}
+	session.quotaWaitExitReconciled = true
+	return true
+}
+
+// reconcileQuotaWaitAfterStoppedFinalization preserves durable quota waits after an unrequested
+// process exit, re-registers the stopped session at the release gate, and counts crashes that
+// occur after a quota-gate reopen toward quotaGateMaxRefusals.
+func (m *Manager) reconcileQuotaWaitAfterStoppedFinalization(ctx context.Context, session *Session) {
+	if m == nil || session == nil {
+		return
+	}
+	if !isUnrequestedProcessExit(session) {
+		m.quotaReopen.clear(session.ID)
+		return
+	}
+	if m.daemonShuttingDown() || m.quotaGateClosed() || m.inputQueue == nil {
+		return
+	}
+	if ctx == nil {
+		ctx = m.fallbackLifecycleContext()
+	}
+	waits, err := m.inputQueue.PendingQuotaWaits(ctx, session.ID)
+	if err != nil {
+		m.sessionLogger(session).WarnContext(
+			ctx, "session: read pending quota waits after process exit failed", "error", err,
+		)
+		return
+	}
+	if len(waits) == 0 {
+		m.quotaReopen.clear(session.ID)
+		m.clearQuotaReopenFailures(session.ID)
+		return
+	}
+	if waits[0].Status == store.SessionInputQueueStatusDispatching {
+		return
+	}
+	if !claimQuotaWaitExitReconcile(session) {
+		return
+	}
+	provider, registered := m.ensureStoppedQuotaWaitRegistered(ctx, session.ID, waits)
+	if m.quotaReopen.take(session.ID) {
+		if registered {
+			m.handleQuotaReopenFailure(ctx, session.ID, "crash_after_reopen", quotaReopenCrashError(session))
+		}
+		m.refreshQuotaWaitSessionByID(ctx, session.ID)
+		return
+	}
+	m.refreshQuotaWaitSessionByID(ctx, session.ID)
+	if registered && provider != "" {
+		m.recheckQuotaGatePoolAfterRefusal(session.ID, nil)
+	}
+}
+
+func quotaReopenCrashError(session *Session) error {
+	if info := session.Info(); info != nil {
+		if detail := strings.TrimSpace(info.StopDetail); detail != "" {
+			return fmt.Errorf("agent exited after quota reopen: %s", detail)
+		}
+	}
+	return errors.New("agent exited after quota reopen")
+}
+
+func (m *Manager) ensureStoppedQuotaWaitRegistered(
+	ctx context.Context,
+	sessionID string,
+	waits []store.SessionInputQueueEntry,
+) (string, bool) {
+	provider, err := m.recoverShutdownQuotaWaitSession(ctx, sessionID)
+	if err == nil {
+		return provider, provider != ""
+	}
+	wait := waits[0].QuotaWait
+	if wait == nil || wait.Attempt >= quotaGateMaxRefusals {
+		return "", false
+	}
+	key := makeQuotaGateKey(wait.RouteID, wait.Provider, wait.Model)
+	var notBefore time.Time
+	if wait.NotBefore != nil {
+		notBefore = wait.NotBefore.UTC()
+	}
+	entryIDs := make([]string, 0, len(waits))
+	for i := range waits {
+		if waits[i].ID != "" {
+			entryIDs = append(entryIDs, waits[i].ID)
+		}
+	}
+	m.registerQuotaGateWait(sessionID, key, wait.WaitStartedAt, notBefore, false, true, entryIDs...)
+	return key.provider, true
 }
 
 func (m *Manager) recheckQuotaGatePoolAfterRefusal(sessionID string, entry *queuedInput) {
