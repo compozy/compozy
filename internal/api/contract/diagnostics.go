@@ -115,6 +115,7 @@ const (
 	CodeProviderProxyAccountRecheckInelig   = diagnosticcontract.CodeProviderProxyAccountRecheckInelig
 	CodeProviderProxyAgentUnsupported       = diagnosticcontract.CodeProviderProxyAgentUnsupported
 	CodeProviderProxyClientKeyRefused       = diagnosticcontract.CodeProviderProxyClientKeyRefused
+	CodeProviderProxyManagementKeyMissing   = diagnosticcontract.CodeProviderProxyManagementKeyMissing
 	CodeProviderProxyManagementKeyRefused   = diagnosticcontract.CodeProviderProxyManagementKeyRefused
 	CodeProviderProxyNoAccount              = diagnosticcontract.CodeProviderProxyNoAccount
 	CodeProviderProxyOperatorOnly           = diagnosticcontract.CodeProviderProxyOperatorOnly

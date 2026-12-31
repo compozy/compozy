@@ -5556,14 +5556,14 @@ func TestProviderUsageProxyStatusErrorCodes(t *testing.T) {
 		adapter := newProviderUsageProxyAdapter(proxy)
 		_, usageErr := adapter.ReadUsage(t.Context(), providerusage.ProxyAccount{ID: "missing", Family: "codex"})
 		prob, ok := errors.AsType[*providerproxy.Problem](usageErr)
-		if !ok || prob.Code != providerproxy.ProblemCodeManagementKeyRefused ||
+		if !ok || prob.Code != providerproxy.ProblemCodeManagementKeyMissing ||
 			!strings.Contains(usageErr.Error(), "provider usage proxy read usage") {
 			code := ""
 			if prob != nil {
 				code = prob.Code
 			}
 			t.Fatalf(
-				"adapter.ReadUsage() problem match=%t code=%q has_context=%t, want wrapped management_key_refused",
+				"adapter.ReadUsage() problem match=%t code=%q has_context=%t, want wrapped management_key_missing",
 				ok,
 				code,
 				usageErr != nil && strings.Contains(usageErr.Error(), "provider usage proxy read usage"),
@@ -5575,14 +5575,14 @@ func TestProviderUsageProxyStatusErrorCodes(t *testing.T) {
 		}
 		_, modelsErr := modelsSrc.ReadAgyModels(t.Context(), providerusage.ProxyAccount{ID: "missing", Family: "agy"})
 		prob, ok = errors.AsType[*providerproxy.Problem](modelsErr)
-		if !ok || prob.Code != providerproxy.ProblemCodeManagementKeyRefused ||
+		if !ok || prob.Code != providerproxy.ProblemCodeManagementKeyMissing ||
 			!strings.Contains(modelsErr.Error(), "provider usage proxy read agy models") {
 			code := ""
 			if prob != nil {
 				code = prob.Code
 			}
 			t.Fatalf(
-				"adapter.ReadAgyModels() problem match=%t code=%q has_context=%t, want wrapped management_key_refused",
+				"adapter.ReadAgyModels() problem match=%t code=%q has_context=%t, want wrapped management_key_missing",
 				ok,
 				code,
 				modelsErr != nil && strings.Contains(modelsErr.Error(), "provider usage proxy read agy models"),
