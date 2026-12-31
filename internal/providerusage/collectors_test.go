@@ -1181,7 +1181,7 @@ func TestProxyCollectorDecoderParity(t *testing.T) {
 			t.Fatalf("RetryAfter = %v, want %v", rateErr.RetryAfter, retryAt)
 		}
 
-		requireEqual(t, "pe***@***.com", MaskAccountLabel("pedro@gmail.com"))
+		requireEqual(t, "pe***@***.com", MaskAccountLabel("person@example.com"))
 		requireEqual(t, "a***@***.org", MaskAccountLabel("ab@example.org"))
 		requireEqual(t, "***@***.io", MaskAccountLabel("a@x.io"))
 		requireEqual(t, "or***", MaskAccountLabel("org-name"))
