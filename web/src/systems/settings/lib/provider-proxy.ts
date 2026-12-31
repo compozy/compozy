@@ -57,6 +57,10 @@ export function providerProxyAddressKind(raw: string): ProviderProxyAddressKind 
   if (!/^https?:\/\/[^/?#@%\\\s]+$/.test(address)) return "invalid";
   const { protocol, hostname } = new URL(address);
   if (protocol === "https:") return "secure";
+  // `URL` lowercases a name and expands a short IPv4 form. The daemon reads the typed text and
+  // refuses both.
+  const typedHost = address.slice("http://".length).replace(/:\d*$/, "");
+  if (!hostname.startsWith("[") && typedHost !== hostname) return "invalid";
   return cleartextHostKind(hostname) ?? "invalid";
 }
 
