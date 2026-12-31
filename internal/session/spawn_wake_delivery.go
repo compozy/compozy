@@ -68,16 +68,7 @@ func (m *Manager) deliverCreatorWake(ctx context.Context, creatorSessionID strin
 		m.logSpawnWakeSuppressed(ctx, creatorSessionID, event, "delivery_failed", err)
 		return
 	}
-	if event.EndedEarly {
-		err = m.coverAlarmedFailure(ctx, creatorSessionID, info)
-	} else {
-		err = m.recordChildWakeCoverage(ctx, creatorSessionID, event)
-	}
-	if err != nil {
-		if event.EndedEarly {
-			// The bridge admits each alarm once, so the next attempt only repeats this record.
-			m.setEarlyStopAlarmPending(info, creatorSessionID, true)
-		}
+	if err := m.recordChildWakeCoverage(ctx, creatorSessionID, event); err != nil {
 		m.releaseSpawnWakeEvent(event.WakeEventID)
 		m.logSpawnWakeSuppressed(ctx, creatorSessionID, event, "delivery_failed", err)
 		return

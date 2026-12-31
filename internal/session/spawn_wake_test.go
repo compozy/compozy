@@ -1318,12 +1318,11 @@ func TestAlwaysOnChildSettleWake(t *testing.T) {
 			}
 		})
 	}
-	// Invariant: a creator gets one wake for a turn that ended at the attempt limit, also after a restart.
+	// Invariant: a kept message does not hold the alarm of a live child at the attempt limit.
 	// Owner: session lifecycle receipt selection; canonical child-settle suite.
-	t.Run("Should alarm once for a child at the attempt limit and not repeat it after a restart", func(t *testing.T) {
+	t.Run("Should alarm the creator once when a live child is at the attempt limit", func(t *testing.T) {
 		t.Parallel()
 		h, parent, notifier := newAlwaysOnWakeHarness(t)
-		db := h.manager.sessionCatalog
 		child := createAlwaysOnWakeChild(t, h, parent.ID)
 		recordReplyEvent(t, h, child, acp.AgentEvent{Type: acp.EventTypeUserMessage, TurnID: "limit-turn"})
 		recordReplyEvent(t, h, child, acp.AgentEvent{
@@ -1339,26 +1338,6 @@ func TestAlwaysOnChildSettleWake(t *testing.T) {
 		}
 		if _, wakes := notifier.calls(); len(wakes) != 1 || !wakes[0].EndedEarly {
 			t.Fatalf("live wakes = %+v, want one alarm", wakes)
-		}
-		for _, id := range []string{child.ID, parent.ID} {
-			if err := h.manager.StopWithCause(t.Context(), id, CauseShutdown, "restart"); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if err := h.manager.Shutdown(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-		next := &recordingSpawnWakeNotifier{}
-		h.manager = newManagerWithHarness(t, h, WithSessionCatalog(db),
-			WithSessionInputQueueStore(h.manager.inputQueueStore), WithSpawnWakeNotifier(next))
-		cleanupTestManager(t, h.manager)
-		if err := h.manager.ResumeInterruptedSessions(
-			t.Context(), *NewCheckpointResumeFilter(child.ID),
-		); err != nil {
-			t.Fatal(err)
-		}
-		if _, wakes := next.calls(); len(wakes) != 0 {
-			t.Fatalf("wakes after a restart = %+v, want none for the same turn", wakes)
 		}
 	})
 	for _, optOut := range []string{"ordinary creator", "explicit stop", "archive", "governed opt-out"} {

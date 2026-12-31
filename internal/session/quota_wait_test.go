@@ -4451,11 +4451,15 @@ func TestQuotaGateSchedulingAndPermits(t *testing.T) {
 				t.Fatalf("own wake of paused A = %v, want quotaGateHold", dec)
 			}
 			h.manager.quotaGate.mu.Lock()
-			pausedStill := h.manager.quotaGate.pools[key].entries[sessPaused.ID].reopenPaused
-			pausedTimer := h.manager.quotaGate.pools[key].releaseTimer
+			pausedPool := h.manager.quotaGate.pools[key]
+			pausedStill, pausedTimer := false, false
+			if pausedPool != nil {
+				entry := pausedPool.entries[sessPaused.ID]
+				pausedStill, pausedTimer = entry != nil && entry.reopenPaused, pausedPool.releaseTimer != nil
+			}
 			h.manager.quotaGate.mu.Unlock()
-			if !pausedStill || pausedTimer != nil {
-				t.Fatalf("paused A after own wake: paused=%t timer=%v, want true and nil", pausedStill, pausedTimer)
+			if !pausedStill || pausedTimer {
+				t.Fatalf("paused A after own wake: paused=%t timer=%t, want true and false", pausedStill, pausedTimer)
 			}
 			h.manager.unregisterQuotaGateSession(sessPaused.ID)
 

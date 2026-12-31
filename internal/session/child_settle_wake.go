@@ -180,7 +180,7 @@ func (m *Manager) automaticChildWakeID(
 		if err != nil || !found || receipt.failed != (reason == SpawnWakeReasonFailed) {
 			return "", "", err
 		}
-		return automaticSettledWakeID(info.ID, receipt.eventID, reason), receipt.turnID, nil
+		return fmt.Sprintf("session-wake:%s:%s:%s", info.ID, reason, receipt.eventID), receipt.turnID, nil
 	}
 	// A stop receipt is stable across presence changes and distinguishes a later stop
 	// after resume. Query only after finalization releases the child's recorder.
@@ -193,10 +193,6 @@ func (m *Manager) automaticChildWakeID(
 		return "", "", errChildStopReceiptMissing
 	}
 	return automaticStoppedWakeID(info.ID, rows[0].ID, reason), "", nil
-}
-
-func automaticSettledWakeID(id, receipt string, reason SpawnWakeReason) string {
-	return fmt.Sprintf("session-wake:%s:%s:%s", id, reason, receipt)
 }
 
 func automaticStoppedWakeID(id, receipt string, reason SpawnWakeReason) string {

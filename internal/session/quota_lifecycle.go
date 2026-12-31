@@ -53,13 +53,13 @@ func (m *Manager) handleOperatorAdmittedQuotaWait(
 	if err != nil || !hasReplay {
 		return SendPromptResult{}, false, err
 	}
-	defer m.beginOperatorQuotaAction(target.ID)()
 	admissionReq.Mode = string(BusyInputModeQueue)
-	result, err := m.enqueueAdmittedBusyPrompt(ctx, target, preparation.request.supersede, admissionReq)
+	result, err := m.enqueueWithOperatorQuotaPermit(ctx, target.ID, func() (SendPromptResult, error) {
+		return m.enqueueAdmittedBusyPrompt(ctx, target, preparation.request.supersede, admissionReq)
+	})
 	if err != nil {
 		return SendPromptResult{}, true, err
 	}
-	m.grantOperatorQuotaPermit(ctx, target.ID)
 	m.startNextQueuedInputPromptWithContext(ctx, target.ID)
 	return result, true, nil
 }
@@ -76,12 +76,12 @@ func (m *Manager) handleOperatorPreparedQuotaWait(
 	if err != nil || !hasReplay {
 		return SendPromptResult{}, false, err
 	}
-	defer m.beginOperatorQuotaAction(target.ID)()
-	result, err := m.enqueueBusyPrompt(ctx, target, req)
+	result, err := m.enqueueWithOperatorQuotaPermit(ctx, target.ID, func() (SendPromptResult, error) {
+		return m.enqueueBusyPrompt(ctx, target, req)
+	})
 	if err != nil {
 		return SendPromptResult{}, true, err
 	}
-	m.grantOperatorQuotaPermit(ctx, target.ID)
 	m.startNextQueuedInputPromptWithContext(ctx, target.ID)
 	return result, true, nil
 }

@@ -39,6 +39,19 @@ func (m *Manager) grantOperatorQuotaPermit(ctx context.Context, sessionID string
 	m.refreshQuotaWaitSessionByID(ctx, sessionID)
 }
 
+// enqueueWithOperatorQuotaPermit stores the message of a person and gives the session its permit. The action ends
+// before the dispatch, because a refusal of that turn must find the messages kept again.
+func (m *Manager) enqueueWithOperatorQuotaPermit(
+	ctx context.Context, sessionID string, enqueue func() (SendPromptResult, error),
+) (SendPromptResult, error) {
+	defer m.beginOperatorQuotaAction(sessionID)()
+	result, err := enqueue()
+	if err == nil {
+		m.grantOperatorQuotaPermit(ctx, sessionID)
+	}
+	return result, err
+}
+
 // beginOperatorQuotaAction covers the time between the stored message of a person and its permit. The queue
 // publishes the message first, and a reader must not see a session that has nothing to run.
 func (m *Manager) beginOperatorQuotaAction(sessionID string) func() {
