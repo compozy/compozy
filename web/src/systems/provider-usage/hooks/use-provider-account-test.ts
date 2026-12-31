@@ -3,7 +3,6 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_core";
 import { useLocale } from "@compozy/i18n/react";
-import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { ProviderUsageApiError } from "../adapters/provider-usage-error";
@@ -20,7 +19,9 @@ export interface ProviderAccountTestState {
   refusal: string | null;
 }
 
-function refusalText(error: Error, locale: Locale): string {
+type TestRun = { status: "idle" | "pending" | "passed" } | { status: "refused"; error: unknown };
+
+function refusalText(error: unknown, locale: Locale): string {
   if (error instanceof ProviderUsageApiError) {
     if (error.code)
       return providerUsageReason({ code: error.code, message: error.message }, locale);
@@ -32,6 +33,8 @@ function refusalText(error: Error, locale: Locale): string {
 /**
  * One test of an account. The result is about the wait that the operator tested: it lives in the
  * open row until that wait is over, and a new wait starts without a result.
+ *
+ * The state is local, without a query client, because prototypes render the row too.
  */
 export function useProviderAccountTest(
   { id, state }: Pick<ProviderUsagePoolAccount, "id" | "state">,
@@ -40,17 +43,23 @@ export function useProviderAccountTest(
   const locale = useLocale();
   // A reading after the result showed the account in another state, so its wait is over.
   const [waitOver, setWaitOver] = useState(false);
-  const { mutate, isPending, isSuccess, error } = useMutation({ mutationFn: () => test(id) });
+  const [testRun, setTestRun] = useState<TestRun>({ status: "idle" });
+  const passed = testRun.status === "passed";
+  const refused = testRun.status === "refused";
   const waiting = state === "waiting";
-  if (!waitOver && !waiting && (isSuccess || error !== null)) setWaitOver(true);
+  if (!waitOver && !waiting && (passed || refused)) setWaitOver(true);
   const sameWait = waiting && !waitOver;
   return {
     run: () => {
       setWaitOver(false);
-      mutate();
+      setTestRun({ status: "pending" });
+      void test(id).then(
+        () => setTestRun({ status: "passed" }),
+        (error: unknown) => setTestRun({ status: "refused", error })
+      );
     },
-    pending: isPending,
-    passed: isSuccess && (sameWait || state === "available"),
-    refusal: sameWait && error ? refusalText(error, locale) : null,
+    pending: testRun.status === "pending",
+    passed: passed && (sameWait || state === "available"),
+    refusal: sameWait && testRun.status === "refused" ? refusalText(testRun.error, locale) : null,
   };
 }
