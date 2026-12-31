@@ -415,39 +415,6 @@ func (m *Manager) resumeQuotaWaitLifetimes(ctx context.Context, target *Session,
 	}
 }
 
-func (m *Manager) advanceQuotaAttempt(
-	sessionID string,
-	turnState *promptTurnDispatchState,
-	key quotaGateKey,
-	until *time.Time,
-	now time.Time,
-) (int, time.Time) {
-	m.quotaWaitTrack.mu.Lock()
-	defer m.quotaWaitTrack.mu.Unlock()
-	track := m.quotaWaitTrack.getOrCreateLocked(sessionID)
-	var attempt int
-	var waitStartedAt time.Time
-	if turnState != nil && turnState.quotaWait != nil && !turnState.quotaProgressObserved {
-		attempt = turnState.quotaWait.Attempt + 1
-		waitStartedAt = turnState.quotaWait.WaitStartedAt
-	} else if track.attempt > 0 && (turnState == nil || !turnState.quotaProgressObserved) {
-		attempt = track.attempt + 1
-		waitStartedAt = track.waitStartedAt
-	} else {
-		attempt = 1
-		waitStartedAt = now
-	}
-	if waitStartedAt.IsZero() {
-		waitStartedAt = now
-	}
-	track.attempt = attempt
-	track.waitStartedAt = waitStartedAt
-	track.key = key
-	track.until = cloneTimePtr(until)
-	track.resumeOffWaiting = false
-	return attempt, waitStartedAt
-}
-
 func quotaWaitModeForTurn(turnState *promptTurnDispatchState) string {
 	if turnState != nil && turnState.quotaWait != nil &&
 		turnState.quotaWait.Mode == store.SessionInputQuotaWaitModeContinue {
@@ -466,7 +433,10 @@ func (m *Manager) onQuotaTurnSucceeded(ctx context.Context, turnState *promptTur
 	target := turnState.session
 	if m.inputQueue != nil && turnState.turnID != "" {
 		// Crash window: if silent-turn wrote a wait row right before the turn completed with a result, remove it.
-		_, _ = m.inputQueue.CancelQuotaWaitForSourceTurn(ctx, target.ID, turnState.turnID)
+		if _, err := m.inputQueue.CancelQuotaWaitForSourceTurn(ctx, target.ID, turnState.turnID); err != nil {
+			m.sessionLogger(target).WarnContext(ctx, "session: cancel quota wait after turn completion failed",
+				"turn_id", turnState.turnID, "error", err)
+		}
 	}
 	m.quotaWaitTrack.resetProgress(target.ID)
 	if turnState.quotaWait == nil {

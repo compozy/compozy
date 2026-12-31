@@ -759,6 +759,186 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 			}
 		},
 	)
+
+	t.Run(
+		"Should hand crash-before-row to restart recovery and crash-after-row-before-event to quota wait (UT-035)",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(start)
+			reopens := start.Add(time.Hour)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+			})
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, db := newQuotaTestHarness(t, clock, pools, router)
+			h.manager.quotaGate.firstOutputTimeout = 20 * time.Millisecond
+			h.manager.quotaGate.staggerSpacing = 10 * time.Millisecond
+
+			var resumedMessages []string
+			var resumeMu sync.Mutex
+			h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				resumeMu.Lock()
+				resumedMessages = append(resumedMessages, req.Message)
+				resumeMu.Unlock()
+				ch := make(chan acp.AgentEvent, 4)
+				ch <- acp.AgentEvent{
+					Type: acp.EventTypeAgentMessage, SessionID: proc.handle.SessionID,
+					TurnID: req.TurnID, Text: "completed after crash recovery", Timestamp: clock.Now(),
+				}
+				ch <- acp.AgentEvent{
+					Type: acp.EventTypeDone, SessionID: proc.handle.SessionID,
+					TurnID: req.TurnID, Timestamp: clock.Now(),
+				}
+				close(ch)
+				return ch, nil
+			}
+
+			// Session A: crash BEFORE the quota wait row (user_message recorded, no wait row, no terminal event).
+			sBeforeRow, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "it006-crash-before-row", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create(before-row) error = %v", err)
+			}
+			if err := h.manager.recordRestartBoundary(sBeforeRow, promptRequest{
+				turnID: "turn-crash-before-row",
+			}); err != nil {
+				t.Fatalf("recordRestartBoundary(before-row) error = %v", err)
+			}
+			if err := h.manager.recordEvent(ctx, sBeforeRow, acp.AgentEvent{
+				Type:      acp.EventTypeUserMessage,
+				SessionID: sBeforeRow.Info().ACPSessionID,
+				TurnID:    "turn-crash-before-row",
+				Text:      "work interrupted before row",
+				Timestamp: start,
+			}); err != nil {
+				t.Fatalf("recordEvent(before-row) error = %v", err)
+			}
+
+			// Session B: crash AFTER the quota wait row and BEFORE recordEvent(error)
+			// (user_message recorded + quota wait row persisted, NO error/done terminal event).
+			sAfterRow, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "it006-crash-after-row", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create(after-row) error = %v", err)
+			}
+			if err := h.manager.recordRestartBoundary(sAfterRow, promptRequest{
+				turnID: "turn-crash-after-row",
+			}); err != nil {
+				t.Fatalf("recordRestartBoundary(after-row) error = %v", err)
+			}
+			if err := h.manager.recordEvent(ctx, sAfterRow, acp.AgentEvent{
+				Type:      acp.EventTypeUserMessage,
+				SessionID: sAfterRow.Info().ACPSessionID,
+				TurnID:    "turn-crash-after-row",
+				Text:      "work interrupted after row",
+				Timestamp: start,
+			}); err != nil {
+				t.Fatalf("recordEvent(after-row) error = %v", err)
+			}
+			if _, _, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID: "in-crash-after-row", SessionID: sAfterRow.ID, Text: "work interrupted after row",
+				MessageID: "quota:turn-crash-after-row", Mode: store.SessionInputQueueModeQueue, HumanIngress: true,
+				QuotaWait: &store.SessionInputQuotaWait{
+					Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: "turn-crash-after-row",
+					UserTurnID: "turn-crash-after-row", Provider: "claude", RouteID: "r1",
+					WaitStartedAt: start, RefusedAt: start, Attempt: 1,
+				},
+				Now: start,
+			}); err != nil {
+				t.Fatalf("EnqueueQuotaWaitInput(after-row) error = %v", err)
+			}
+
+			if err := h.manager.Shutdown(ctx); err != nil {
+				t.Fatalf("Shutdown() error = %v", err)
+			}
+
+			h.driver.mu.Lock()
+			startsBeforeBoot := len(h.driver.startCalls)
+			h.driver.mu.Unlock()
+
+			restarted := newManagerWithHarness(t, h,
+				WithSessionCatalog(db),
+				WithSessionInputQueueStore(db),
+				WithNow(clock.Now),
+				WithProviderPools(pools),
+				WithProviderProxy(router),
+			)
+			restarted.quotaGate.firstOutputTimeout = 20 * time.Millisecond
+			restarted.quotaGate.staggerSpacing = 10 * time.Millisecond
+			cleanupTestManager(t, restarted)
+
+			infos, err := restarted.ListAll(ctx)
+			if err != nil {
+				t.Fatalf("ListAll() error = %v", err)
+			}
+			if err := restarted.CaptureRestartInterruptions(ctx, infos); err != nil {
+				t.Fatalf("CaptureRestartInterruptions() error = %v", err)
+			}
+
+			// Crash before row -> restart recovery owns the turn.
+			metaBefore, err := restarted.readMetaWithContext(ctx, sBeforeRow.ID)
+			if err != nil {
+				t.Fatalf("readMetaWithContext(before-row) error = %v", err)
+			}
+			cpBefore, pendingBefore, err := restarted.pendingRestartCheckpoint(ctx, &metaBefore)
+			if err != nil || !pendingBefore || cpBefore.TurnID != "turn-crash-before-row" {
+				t.Fatalf(
+					"crash-before-row pendingRestartCheckpoint = (%+v, %t, %v), want pending turn-crash-before-row",
+					cpBefore,
+					pendingBefore,
+					err,
+				)
+			}
+			if settledBefore, sErr := restarted.RestartInterruptionSettled(ctx, sBeforeRow.ID); sErr != nil ||
+				settledBefore {
+				t.Fatalf("crash-before-row RestartInterruptionSettled = (%t, %v), want false", settledBefore, sErr)
+			}
+
+			// Crash after row and before event -> restart recovery ignores the turn even without a terminal event.
+			metaAfter, err := restarted.readMetaWithContext(ctx, sAfterRow.ID)
+			if err != nil {
+				t.Fatalf("readMetaWithContext(after-row) error = %v", err)
+			}
+			if cpAfter, pendingAfter, pErr := restarted.pendingRestartCheckpoint(ctx, &metaAfter); pErr != nil ||
+				pendingAfter {
+				t.Fatalf("crash-after-row pendingRestartCheckpoint = (%+v, %t, %v), want false",
+					cpAfter, pendingAfter, pErr)
+			}
+			if settledAfter, sErr := restarted.RestartInterruptionSettled(ctx, sAfterRow.ID); sErr != nil ||
+				!settledAfter {
+				t.Fatalf("crash-after-row RestartInterruptionSettled = (%t, %v), want true", settledAfter, sErr)
+			}
+
+			// Boot recovery registers sAfterRow without eager launch while pool is waiting.
+			restarted.recoverQuotaWaitSessionsForBoot(ctx)
+			h.driver.mu.Lock()
+			startsAfterBoot := len(h.driver.startCalls)
+			h.driver.mu.Unlock()
+			if startsAfterBoot != startsBeforeBoot {
+				t.Fatalf("boot recovery started %d processes while pool waiting, want 0",
+					startsAfterBoot-startsBeforeBoot)
+			}
+
+			// Opening the pool reopens sAfterRow and replays its original prompt cleanly once.
+			clock.Advance(30 * time.Minute)
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+			})
+			restarted.ProviderPoolChanged("claude")
+			waitForCondition(t, "crash-after-row session reopens and completes", func() bool {
+				resumeMu.Lock()
+				done := slices.Contains(resumedMessages, "work interrupted after row")
+				resumeMu.Unlock()
+				active, ok := restarted.Get(sAfterRow.ID)
+				return done && ok && !active.IsPrompting()
+			})
+		},
+	)
 }
 
 // Invariant: operator input cancels continue and runs immediately, preserves replay and runs it first,

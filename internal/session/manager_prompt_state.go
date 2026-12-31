@@ -30,6 +30,7 @@ type promptTurnDispatchState struct {
 	failed                bool
 	quotaWait             *store.SessionInputQuotaWait
 	quotaInput            *quotaTurnInputSnapshot
+	quotaRefusal          *quotaRefusalPlan
 	quotaWaitEntered      bool
 	quotaWaitExhausted    bool
 	quotaProgressObserved bool

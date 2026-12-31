@@ -43,6 +43,7 @@ func (m *Manager) observeRecordAndNotifyPromptEvent(
 		return fmt.Errorf("session: record prompt event: %w", err)
 	}
 	if m.discardStoppedPromptEvent(ctx, session, normalized.TurnID, normalized.Type) {
+		m.cancelDiscardedQuotaWaitRow(ctx, session, turnState)
 		return errPromptEventDiscardedAfterStop
 	}
 	m.observeSteerToolBoundary(ctx, session, normalized)

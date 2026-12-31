@@ -97,6 +97,9 @@ func (m *Manager) captureRestartInterruption(ctx context.Context, meta *store.Se
 		}
 		return nil
 	}
+	if m.hasQuotaWaitForSourceTurn(ctx, meta.ID, checkpoint.TurnID) {
+		return nil
+	}
 	terminal, err := m.restartTurnTerminal(ctx, meta.ID, checkpoint.TurnID)
 	if err != nil || terminal {
 		return err

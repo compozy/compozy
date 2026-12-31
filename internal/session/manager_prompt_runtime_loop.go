@@ -254,7 +254,11 @@ func (m *Manager) handlePromptPumpEvent(
 	}
 	if err := m.recordPromptEventWithCost(ctx, turnState, loop, &normalized, runtimeEvent); err != nil {
 		if m.discardPromptEventAfterStop(ctx, session, turnState.turnID, normalized.Type, err) {
+			m.cancelDiscardedQuotaWaitRow(ctx, session, turnState)
 			return nil, "", false
+		}
+		if m.settleQuotaWaitAfterRecordEventFailure(ctx, session, turnState, loop, normalized, err) {
+			return nil, "", true
 		}
 		failure, errorText := m.promptPersistenceFailure(session, turnState.turnID, err)
 		return failure, errorText, true

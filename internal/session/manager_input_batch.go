@@ -69,8 +69,11 @@ func (m *Manager) applyQueuedInputInstancePause(ctx context.Context, session *Se
 }
 
 // batchableQueuedInput reports an after-turn message from another session or a reply wake without
-// slash commands or mentions. Only those may share a turn; human input is never merged.
+// slash commands or mentions. Only those may share a turn; human input and quota waits are never merged.
 func batchableQueuedInput(entry *store.SessionInputQueueEntry) bool {
+	if entry == nil || entry.QuotaWait != nil {
+		return false
+	}
 	if entry.Delivery != store.SessionInputDeliveryAfterTurn || len(entry.SkillInvocations) > 0 ||
 		hasStoredMentions(entry.MentionsJSON) || entry.BrowserAnnotationsJSON != "" {
 		return false
