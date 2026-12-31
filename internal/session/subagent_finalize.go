@@ -157,7 +157,7 @@ func (s *subagentService) finalize(
 		return false, nil
 	}
 	if child.quotaWaitErr != nil || child.WaitingForQuota {
-		return false, s.holdSubagentForQuota(ctx, row, child.quotaWaitErr)
+		return false, s.holdSubagentForQuota(ctx, row, child.quotaWaitErr, quotaCanceled)
 	}
 	if row.PendingTask != nil && child.Info.State != StateStopped {
 		return false, nil
@@ -177,7 +177,7 @@ func (s *subagentService) finalize(
 	if work != store.SubagentWorkStateResultAvailable && open {
 		return false, s.updateSubagentWorkState(ctx, row, status, work)
 	}
-	return true, s.finalizeAvailable(ctx, row, child, badge, quotaCanceled)
+	return true, s.finalizeAvailable(ctx, row, child, badge)
 }
 
 // inTransition reports a child whose next state decides the result of its delegate. A daemon stop is a
@@ -195,15 +195,12 @@ func (c *subagentSnapshot) inTransition(quotaCanceled bool) bool {
 
 // holdSubagentForQuota keeps a delegate open while its child waits for quota or while that wait cannot be read.
 func (s *subagentService) holdSubagentForQuota(
-	ctx context.Context, row *store.SessionSubagent, readErr error,
+	ctx context.Context, row *store.SessionSubagent, readErr error, quotaCanceled bool,
 ) error {
 	if readErr == nil {
 		return s.updateSubagentWorkState(ctx, row, store.SubagentStatusWaiting, store.SubagentWorkStateWorking)
 	}
-	s.retryAfterChildQuotaRead("settle", *row.ChildSessionID,
-		func(ctx context.Context, row *store.SessionSubagent) error {
-			return s.OnChildSettled(ctx, *row.ChildSessionID)
-		})
+	s.retryChildQuotaSettlement(*row.ChildSessionID, quotaCanceled)
 	return childQuotaReadError(*row.ChildSessionID, readErr)
 }
 
@@ -256,7 +253,6 @@ func (s *subagentService) finalizeAvailable(
 	row *store.SessionSubagent,
 	child subagentSnapshot,
 	badge Badge,
-	quotaCanceled bool,
 ) error {
 	status, failure := childSettledStatus(child.Info, badge)
 	turn, err := s.runtime.Result(ctx, *row.ChildSessionID)
@@ -267,8 +263,8 @@ func (s *subagentService) finalizeAvailable(
 		status = store.SubagentStatusFailed
 		failure = &turn.Error
 	}
-	if status == store.SubagentStatusCompleted && quotaCanceled {
-		if status, err = s.quotaCanceledStatus(ctx, *row.ChildSessionID, &turn); err != nil {
+	if status == store.SubagentStatusCompleted {
+		if status, err = s.quotaStoppedStatus(ctx, *row.ChildSessionID, &turn); err != nil {
 			return err
 		}
 	}
