@@ -5,6 +5,37 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.8.23 - 2026-12-31
+
+### Bug Fixes
+
+- Prevent duplicate Codex starts in CompozyOS before the first prompt (#2680)
+- Prevent unsupported native Antigravity launches for CompozyOS background roles (#2681)
+- Deliver queued messages to CompozyOS always-on children after shutdown (#2682)
+- Stop delivery checks from reading as check-in changes (#2692)
+- Let CompozyOS check-in source scripts read agent instances again (#2689)
+- Keep checkpoint process scans independent of database writes (#2699)
+- Keep CompozyOS permission decisions when no turn is active (#2701)
+- Preserve token labels in MCP tool descriptions and saved catalogs (#2704)
+- Keep remote sessions open while a linked computer starts (#2703)
+- Block releases when production Cloud cannot accept phone notification expiry (#2702)
+- Keep confirmed session and list changes on screen in CompozyOS (#2690)
+- Bound case ledger writes for pull request updates and prevent writer starvation (#2696)
+- Send local prompts from CompozyOS sessions as the calling session
+
+### Features
+
+- Optimize CompozyOS website SEO across technical, schema, AI search, and content surfaces (#2678)
+- Show one place for each team on the CompozyOS sessions map (#2691)
+- Show agent messages beside the conversation (#2679)
+- Let deb and pacman installs of the CompozyOS desktop update in place (#2687)
+- Distribute CompozyOS packages for Arch Linux (#2685)
+- Connect a provider proxy and show remaining quota in Usage (#2705)
+
+### Testing
+
+- Use the production shutdown grace for queued child continuation (#2707)
+
 ## 0.8.22 - 2026-12-30
 
 ### Bug Fixes
@@ -2574,6 +2605,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - _(repo)_ Many improvements
 - _(repo)_ Add cy prefix for skills and memory system
 
+[0.8.23]: https://github.com/compozy/compozy/compare/v0.8.22...v0.8.23
 [0.8.22]: https://github.com/compozy/compozy/compare/v0.8.21...v0.8.22
 [0.8.21]: https://github.com/compozy/compozy/compare/v0.8.20...v0.8.21
 [0.8.20]: https://github.com/compozy/compozy/compare/v0.8.19...v0.8.20

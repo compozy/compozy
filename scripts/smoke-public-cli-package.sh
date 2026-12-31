@@ -44,7 +44,9 @@ for mode in postinstall first-run; do
     exit 1
   fi
   # In the disposable Unix installation, verify that a signaled child cannot report success.
-  if [[ "$mode" == first-run && -f "$package/lib.js" && -f "$package/bin/compozy" ]]; then
+  # Git Bash resolves bin/compozy to compozy.exe, so check for the Windows program by its full name.
+  if [[ "$mode" == first-run && -f "$package/lib.js" && -f "$package/bin/compozy" &&
+    ! -e "$package/bin/compozy.exe" ]]; then
     printf '#!/bin/sh\nkill -TERM $$\n' >"$package/bin/compozy"
     status=0
     "$prefix/node_modules/.bin/compozy" version || status=$?
