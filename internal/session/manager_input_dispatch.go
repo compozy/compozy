@@ -355,6 +355,9 @@ func (m *Manager) handleQueuedInputDispatchError(
 		}
 		return
 	}
+	if m.handleQuotaWaitDispatchError(session, target, &entry, req.turnID, cause) {
+		return
+	}
 	if waitsForProvider(&entry, cause) {
 		m.holdQueuedInputForProvider(session, target, &entry, cause)
 		return

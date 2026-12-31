@@ -2143,3 +2143,534 @@ func TestQuotaPoolOpensBetweenObserveAndSettleAndBatchGuard(t *testing.T) {
 		},
 	)
 }
+
+func countQuotaStoredMarkers(events []store.SessionEvent, kind string) int {
+	count := 0
+	for _, ev := range events {
+		if ev.Type != eventspkg.TranscriptMarkerCreated {
+			continue
+		}
+		var agentEv acp.AgentEvent
+		if err := json.Unmarshal([]byte(ev.Content), &agentEv); err != nil {
+			continue
+		}
+		marker, ok := transcript.ParseMarker(agentEv.Raw)
+		if ok && marker.Kind == kind {
+			count++
+		}
+	}
+	return count
+}
+
+func TestQuotaWaitDispatchErrorHandling(t *testing.T) {
+	t.Parallel()
+
+	t.Run(
+		"Should keep replay rows with pinned runtime, session origin, or non-promptRuntimeError cause and requeue with repeat backoff",
+		func(t *testing.T) {
+			t.Parallel()
+			cases := []struct {
+				name            string
+				runtime         *store.SessionInputRuntime
+				origin          json.RawMessage
+				humanIngress    bool
+				wantOriginClass string
+				cause           error
+			}{
+				{
+					name: "pinned runtime",
+					runtime: &store.SessionInputRuntime{
+						Provider:        "claude",
+						Model:           "claude-sonnet-4-6",
+						ReasoningEffort: "high",
+					},
+					humanIngress:    true,
+					wantOriginClass: store.SessionInputOriginClassHuman,
+					cause:           &promptRuntimeError{cause: errors.New("start failed for pinned model")},
+				},
+				{
+					name:            "session origin child",
+					origin:          json.RawMessage(`{"kind":"session","session_id":"parent-it007"}`),
+					humanIngress:    false,
+					wantOriginClass: store.SessionInputOriginClassAgent,
+					cause:           &promptRuntimeError{cause: errors.New("child runtime unavailable")},
+				},
+				{
+					name:            "non-promptRuntimeError cause",
+					humanIngress:    true,
+					wantOriginClass: store.SessionInputOriginClassHuman,
+					cause:           errors.New("temporary transport write failure"),
+				},
+			}
+
+			for _, tc := range cases {
+				t.Run(tc.name, func(t *testing.T) {
+					t.Parallel()
+					ctx := testutil.Context(t)
+					now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+					clock := newTestQuotaClock(now)
+					pools := newMutableTestProviderPools()
+					pools.Set("claude", "", ProviderPoolState{
+						Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+					})
+					router := newBoundTestProxyRouter("claude", "r1")
+					h, db := newQuotaTestHarness(t, clock, pools, router)
+					cleanupTestManager(t, h.manager)
+
+					sess, err := h.manager.Create(ctx, new(CreateOpts{
+						AgentName: "coder", Name: "dispatch-err-" + tc.name, Workspace: h.workspaceID,
+					}))
+					if err != nil {
+						t.Fatalf("Create() error = %v", err)
+					}
+					t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+
+					waitStart := now.Add(-10 * time.Minute)
+					inserted, _, err := h.manager.inputQueue.EnqueueQuotaWait(ctx, store.SessionInputQueueInsert{
+						SessionID:    sess.ID,
+						MessageID:    store.QuotaWaitMessageID("turn-orig-1"),
+						Mode:         store.SessionInputQueueModeQueue,
+						Delivery:     store.SessionInputDeliveryAfterTurn,
+						Text:         "do not lose this message",
+						Runtime:      tc.runtime,
+						Origin:       tc.origin,
+						HumanIngress: tc.humanIngress,
+						QuotaWait: &store.SessionInputQuotaWait{
+							Mode:          store.SessionInputQuotaWaitModeReplay,
+							SourceTurnID:  "turn-orig-1",
+							UserTurnID:    "turn-orig-1",
+							Provider:      "claude",
+							RouteID:       "r1",
+							WaitStartedAt: waitStart,
+							RefusedAt:     waitStart,
+							Attempt:       1,
+						},
+						Now: waitStart,
+					})
+					if err != nil {
+						t.Fatalf("EnqueueQuotaWait() error = %v", err)
+					}
+
+					h.manager.registerQuotaGateWait(
+						sess.ID,
+						makeQuotaGateKey("r1", "claude", ""),
+						waitStart,
+						time.Time{},
+						false,
+						false,
+						inserted.ID,
+					)
+					h.manager.grantOperatorQuotaPermit(ctx, sess.ID)
+
+					claimed, ok, err := h.manager.inputQueue.ClaimSelected(ctx, sess.ID, inserted.ID)
+					if err != nil || !ok {
+						t.Fatalf("ClaimSelected() = (%+v, %t, %v), want claimed", claimed, ok, err)
+					}
+					entry := queuedInputFromEntry(&claimed)
+					req := promptRequest{target: sess.ID, turnID: "turn-dispatch-2"}
+					h.manager.prepareQueuedQuotaWaitDispatch(ctx, sess.ID, &entry, &req)
+
+					h.manager.handleQueuedInputDispatchError(sess, sess.ID, entry, req, tc.cause)
+
+					origRow, err := db.GetSessionInputQueueEntry(ctx, sess.ID, inserted.ID)
+					if err != nil {
+						t.Fatalf("GetSessionInputQueueEntry(orig) error = %v", err)
+					}
+					if origRow.Status == store.SessionInputQueueStatusFailed {
+						t.Fatalf("original replay row must never be marked failed, got %q", origRow.Status)
+					}
+
+					waits, err := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID)
+					if err != nil || len(waits) != 1 {
+						t.Fatalf("pending waits = (%+v, %v), want 1 queued replay row", waits, err)
+					}
+					kept := waits[0]
+					if kept.Status != store.SessionInputQueueStatusQueued {
+						t.Fatalf("kept row status = %q, want queued", kept.Status)
+					}
+					if kept.Text != "do not lose this message" || kept.OriginClass != tc.wantOriginClass {
+						t.Fatalf("kept row text/originClass = (%q, %q), want (%q, %q)",
+							kept.Text, kept.OriginClass, "do not lose this message", tc.wantOriginClass)
+					}
+					if tc.runtime != nil && (kept.Runtime.Model != tc.runtime.Model ||
+						kept.Runtime.ReasoningEffort != tc.runtime.ReasoningEffort) {
+						t.Fatalf("kept row runtime = %+v, want %+v", kept.Runtime, *tc.runtime)
+					}
+					if len(tc.origin) > 0 && string(kept.Origin) != string(tc.origin) {
+						t.Fatalf("kept row origin = %s, want %s", string(kept.Origin), string(tc.origin))
+					}
+					wantNotBefore := now.Add(providerLimitRepeatWait(2))
+					if kept.QuotaWait == nil || kept.QuotaWait.Attempt != 2 ||
+						kept.QuotaWait.UserTurnID != "turn-orig-1" ||
+						!kept.QuotaWait.WaitStartedAt.Equal(waitStart) ||
+						kept.QuotaWait.NotBefore == nil || !kept.QuotaWait.NotBefore.Equal(wantNotBefore) {
+						t.Fatalf("kept QuotaWait = %+v, want attempt=2 notBefore=%v", kept.QuotaWait, wantNotBefore)
+					}
+
+					h.manager.quotaGate.mu.Lock()
+					gateKey, inGate := h.manager.quotaGate.sessions[sess.ID]
+					_, hasPermit := h.manager.quotaGate.permits[sess.ID]
+					pool := h.manager.quotaGate.pools[gateKey]
+					var gateNotBefore time.Time
+					var hasTimer bool
+					if pool != nil {
+						if ge := pool.entries[sess.ID]; ge != nil {
+							gateNotBefore = ge.notBefore
+						}
+						hasTimer = pool.releaseTimer != nil
+					}
+					h.manager.quotaGate.mu.Unlock()
+					if !inGate || hasPermit || !gateNotBefore.Equal(wantNotBefore) || !hasTimer {
+						t.Fatalf(
+							"quotaGate state = (inGate=%t permit=%t notBefore=%v timer=%t), want (true, false, %v, true)",
+							inGate,
+							hasPermit,
+							gateNotBefore,
+							hasTimer,
+							wantNotBefore,
+						)
+					}
+
+					stored := readStoredEvents(t, sess)
+					if got := countQuotaStoredMarkers(stored, transcript.MarkerProviderFailure); got != 1 {
+						t.Fatalf("provider_failure markers = %d, want 1", got)
+					}
+					if got := countQuotaStoredMarkers(stored, transcript.MarkerPromptDropped); got != 0 {
+						t.Fatalf("prompt_dropped markers = %d, want 0", got)
+					}
+				})
+			}
+		},
+	)
+
+	t.Run(
+		"Should preserve ErrPromptInProgress and shutdown context cancellation without counting attempts",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(now)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+			})
+			router := newBoundTestProxyRouter("claude", "r1")
+			lifecycleCtx, cancelLifecycle := context.WithCancel(ctx)
+			defer cancelLifecycle()
+			h, db := newQuotaTestHarness(t, clock, pools, router, WithLifecycleContext(lifecycleCtx))
+			cleanupTestManager(t, h.manager)
+
+			sess, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "dispatch-err-non-attempt", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create() error = %v", err)
+			}
+			t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+
+			inserted, _, err := h.manager.inputQueue.EnqueueQuotaWait(ctx, store.SessionInputQueueInsert{
+				SessionID: sess.ID,
+				MessageID: store.QuotaWaitMessageID("turn-non-attempt"),
+				Mode:      store.SessionInputQueueModeQueue,
+				Delivery:  store.SessionInputDeliveryAfterTurn,
+				Text:      "wait row kept intact",
+				QuotaWait: &store.SessionInputQuotaWait{
+					Mode:          store.SessionInputQuotaWaitModeReplay,
+					SourceTurnID:  "turn-non-attempt",
+					UserTurnID:    "turn-non-attempt",
+					Provider:      "claude",
+					RouteID:       "r1",
+					WaitStartedAt: now,
+					RefusedAt:     now,
+					Attempt:       1,
+				},
+				Now: now,
+			})
+			if err != nil {
+				t.Fatalf("EnqueueQuotaWait() error = %v", err)
+			}
+
+			// 1. ErrPromptInProgress releases the row back to queued without counting an attempt.
+			claimed, ok, err := h.manager.inputQueue.ClaimSelected(ctx, sess.ID, inserted.ID)
+			if err != nil || !ok {
+				t.Fatalf("ClaimSelected(busy) = (%+v, %t, %v)", claimed, ok, err)
+			}
+			entry := queuedInputFromEntry(&claimed)
+			h.manager.handleQueuedInputDispatchError(
+				sess, sess.ID, entry, promptRequest{target: sess.ID, turnID: "turn-busy"}, ErrPromptInProgress,
+			)
+			rowAfterBusy, err := db.GetSessionInputQueueEntry(ctx, sess.ID, inserted.ID)
+			if err != nil || rowAfterBusy.Status != store.SessionInputQueueStatusQueued ||
+				rowAfterBusy.QuotaWait == nil || rowAfterBusy.QuotaWait.Attempt != 1 ||
+				rowAfterBusy.QuotaWait.NotBefore != nil {
+				t.Fatalf("row after ErrPromptInProgress = (%+v, %v), want queued attempt=1", rowAfterBusy, err)
+			}
+
+			// 2. Shutdown context cancellation returns the row without counting even when lifecycleCtx is canceled.
+			claimed2, ok, err := h.manager.inputQueue.ClaimSelected(ctx, sess.ID, inserted.ID)
+			if err != nil || !ok {
+				t.Fatalf("ClaimSelected(shutdown) = (%+v, %t, %v)", claimed2, ok, err)
+			}
+			entry2 := queuedInputFromEntry(&claimed2)
+			cancelLifecycle()
+			h.manager.closeQuotaGate()
+			h.manager.handleQueuedInputDispatchError(
+				sess, sess.ID, entry2, promptRequest{target: sess.ID, turnID: "turn-shut"}, context.Canceled,
+			)
+			rowAfterShutdown, err := db.GetSessionInputQueueEntry(ctx, sess.ID, inserted.ID)
+			if err != nil || rowAfterShutdown.Status != store.SessionInputQueueStatusQueued ||
+				rowAfterShutdown.QuotaWait == nil || rowAfterShutdown.QuotaWait.Attempt != 1 ||
+				rowAfterShutdown.QuotaWait.NotBefore != nil {
+				t.Fatalf(
+					"row after shutdown cancel = (%+v, %v), want queued attempt=1 notBefore=nil",
+					rowAfterShutdown, err,
+				)
+			}
+			stored := readStoredEvents(t, sess)
+			if got := countQuotaStoredMarkers(stored, transcript.MarkerProviderFailure); got != 0 {
+				t.Fatalf("non-attempt/shutdown provider_failure markers = %d, want 0", got)
+			}
+		},
+	)
+
+	t.Run(
+		"Should exhaust at attempt limit for replay and continue dispatch errors and preserve ordinary entry failure",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(now)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+			})
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, db := newQuotaTestHarness(t, clock, pools, router)
+			cleanupTestManager(t, h.manager)
+
+			// A. Replay row at attempt 4 -> 5th dispatch failure keeps row with attempts_ended and EndedEarly.
+			sReplay, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "dispatch-limit-replay", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create(replay) error = %v", err)
+			}
+			t.Cleanup(func() { reportSessionStop(t, h, sReplay.ID) })
+
+			repIns, _, err := h.manager.inputQueue.EnqueueQuotaWait(ctx, store.SessionInputQueueInsert{
+				SessionID: sReplay.ID,
+				MessageID: store.QuotaWaitMessageID("turn-rep-4"),
+				Mode:      store.SessionInputQueueModeQueue,
+				Delivery:  store.SessionInputDeliveryAfterTurn,
+				Text:      "saved operator prompt",
+				QuotaWait: &store.SessionInputQuotaWait{
+					Mode:          store.SessionInputQuotaWaitModeReplay,
+					SourceTurnID:  "turn-rep-4",
+					UserTurnID:    "turn-rep-1",
+					Provider:      "claude",
+					RouteID:       "r1",
+					WaitStartedAt: now.Add(-30 * time.Minute),
+					RefusedAt:     now.Add(-4 * time.Minute),
+					Attempt:       4,
+				},
+				HumanIngress: true,
+				Now:          now.Add(-30 * time.Minute),
+			})
+			if err != nil {
+				t.Fatalf("EnqueueQuotaWait(replay 4) error = %v", err)
+			}
+			repClaimed, ok, err := h.manager.inputQueue.ClaimSelected(ctx, sReplay.ID, repIns.ID)
+			if err != nil || !ok {
+				t.Fatalf("ClaimSelected(replay 4) = (%+v, %t, %v)", repClaimed, ok, err)
+			}
+			repEntry := queuedInputFromEntry(&repClaimed)
+			h.manager.handleQueuedInputDispatchError(
+				sReplay, sReplay.ID, repEntry, promptRequest{target: sReplay.ID, turnID: "turn-rep-5"},
+				errors.New("bridge process crashed"),
+			)
+
+			waitRep, okRep, err := h.manager.QuotaWaitForSession(ctx, sReplay.ID)
+			if err != nil || !okRep || waitRep == nil || waitRep.State != QuotaWaitStateAttemptsEnded ||
+				waitRep.Attempt != quotaGateMaxRefusals || !waitRep.MessageWaiting {
+				t.Fatalf(
+					"QuotaWaitForSession(replay 5) = (%+v, %t, %v), want attempts_ended attempt=5 message_waiting=true",
+					waitRep, okRep, err,
+				)
+			}
+			if info := sReplay.Info(); strings.TrimSpace(info.EndedEarlyTurnID) == "" ||
+				BadgeForInfo(info) == BadgeWaiting {
+				t.Fatalf(
+					"replay info at limit = (endedEarly=%q badge=%q), want endedEarly set without Waiting",
+					info.EndedEarlyTurnID, BadgeForInfo(info),
+				)
+			}
+			repStored := readStoredEvents(t, sReplay)
+			if countQuotaStoredMarkers(repStored, transcript.MarkerProviderFailure) != 1 ||
+				countQuotaStoredMarkers(repStored, transcript.MarkerPromptDropped) != 0 ||
+				!quotaStoredMarkerMatches(
+					repStored,
+					"turn-rep-5",
+					transcript.MarkerProviderQuotaWait,
+					"attempt_limit",
+				) {
+				t.Fatalf("unexpected markers on exhausted replay: failure=%d dropped=%d",
+					countQuotaStoredMarkers(repStored, transcript.MarkerProviderFailure),
+					countQuotaStoredMarkers(repStored, transcript.MarkerPromptDropped))
+			}
+
+			// B. Continue row: attempt 1 -> 2 stays queued with backoff; attempt 4 -> 5 ends cleanly.
+			sCont, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "dispatch-limit-continue", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create(continue) error = %v", err)
+			}
+			t.Cleanup(func() { reportSessionStop(t, h, sCont.ID) })
+
+			contMeta, err := json.Marshal(acp.PromptSyntheticMeta{
+				Kind:   store.ProviderQuotaResumeKind,
+				Reason: quotaContinueSyntheticReason,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			contIns1, _, err := h.manager.inputQueue.EnqueueQuotaWait(ctx, store.SessionInputQueueInsert{
+				SessionID:       sCont.ID,
+				MessageID:       store.QuotaWaitMessageID("turn-cont-1"),
+				TurnID:          "turn-cont-run-1",
+				Mode:            store.SessionInputQueueModeQueue,
+				Delivery:        store.SessionInputDeliveryAfterTurn,
+				Text:            quotaContinuePromptHeader,
+				OwnerKind:       store.SessionInputOwnerSynthetic,
+				OriginClass:     store.SessionInputOriginClassSynthetic,
+				SyntheticPrompt: &store.SessionInputSyntheticPrompt{RunID: "run-cont-1", Metadata: contMeta},
+				QuotaWait: &store.SessionInputQuotaWait{
+					Mode:          store.SessionInputQuotaWaitModeContinue,
+					SourceTurnID:  "turn-cont-1",
+					UserTurnID:    "turn-cont-1",
+					Provider:      "claude",
+					RouteID:       "r1",
+					WaitStartedAt: now,
+					RefusedAt:     now,
+					Attempt:       1,
+				},
+				Now: now,
+			})
+			if err != nil {
+				t.Fatalf("EnqueueQuotaWait(continue 1) error = %v", err)
+			}
+			contClaimed1, ok, err := h.manager.inputQueue.ClaimSelected(ctx, sCont.ID, contIns1.ID)
+			if err != nil || !ok {
+				t.Fatalf("ClaimSelected(continue 1) = (%+v, %t, %v)", contClaimed1, ok, err)
+			}
+			h.manager.handleQueuedInputDispatchError(
+				sCont, sCont.ID, queuedInputFromEntry(&contClaimed1),
+				promptRequest{target: sCont.ID, turnID: "turn-cont-run-1"},
+				errors.New("short start blip"),
+			)
+			contWaitsAfter2, err := db.ListPendingQuotaWaitInputsForSession(ctx, sCont.ID)
+			if err != nil || len(contWaitsAfter2) != 1 || contWaitsAfter2[0].QuotaWait == nil ||
+				contWaitsAfter2[0].QuotaWait.Attempt != 2 || contWaitsAfter2[0].QuotaWait.NotBefore == nil ||
+				!contWaitsAfter2[0].QuotaWait.NotBefore.Equal(now.Add(providerLimitRepeatWait(2))) {
+				t.Fatalf("continue waits after attempt 2 = (%+v, %v), want attempt=2 with 1m backoff",
+					contWaitsAfter2, err)
+			}
+
+			// Now exhaust a continue row at attempt 4 -> 5.
+			if _, cancelErr := h.manager.inputQueue.CancelQuotaWaits(ctx, sCont.ID, ""); cancelErr != nil {
+				t.Fatal(cancelErr)
+			}
+			contIns4, _, err := h.manager.inputQueue.EnqueueQuotaWait(ctx, store.SessionInputQueueInsert{
+				SessionID:       sCont.ID,
+				MessageID:       store.QuotaWaitMessageID("turn-cont-4"),
+				TurnID:          "turn-cont-run-4",
+				Mode:            store.SessionInputQueueModeQueue,
+				Delivery:        store.SessionInputDeliveryAfterTurn,
+				Text:            quotaContinuePromptHeader,
+				OwnerKind:       store.SessionInputOwnerSynthetic,
+				OriginClass:     store.SessionInputOriginClassSynthetic,
+				SyntheticPrompt: &store.SessionInputSyntheticPrompt{RunID: "run-cont-4", Metadata: contMeta},
+				QuotaWait: &store.SessionInputQuotaWait{
+					Mode:          store.SessionInputQuotaWaitModeContinue,
+					SourceTurnID:  "turn-cont-4",
+					UserTurnID:    "turn-cont-1",
+					Provider:      "claude",
+					RouteID:       "r1",
+					WaitStartedAt: now,
+					RefusedAt:     now,
+					Attempt:       4,
+				},
+				Now: now,
+			})
+			if err != nil {
+				t.Fatalf("EnqueueQuotaWait(continue 4) error = %v", err)
+			}
+			contClaimed4, ok, err := h.manager.inputQueue.ClaimSelected(ctx, sCont.ID, contIns4.ID)
+			if err != nil || !ok {
+				t.Fatalf("ClaimSelected(continue 4) = (%+v, %t, %v)", contClaimed4, ok, err)
+			}
+			h.manager.handleQueuedInputDispatchError(
+				sCont, sCont.ID, queuedInputFromEntry(&contClaimed4),
+				promptRequest{target: sCont.ID, turnID: "turn-cont-run-4"},
+				errors.New("final start failure"),
+			)
+			contWaitsAfter5, err := db.ListPendingQuotaWaitInputsForSession(ctx, sCont.ID)
+			if err != nil || len(contWaitsAfter5) != 0 {
+				t.Fatalf("continue waits after attempt 5 = (%+v, %v), want 0", contWaitsAfter5, err)
+			}
+			if w, okW, qErr := h.manager.QuotaWaitForSession(ctx, sCont.ID); qErr != nil || okW || w != nil {
+				t.Fatalf("QuotaWaitForSession(continue 5) = (%+v, %t, %v), want cleared", w, okW, qErr)
+			}
+			if info := sCont.Info(); strings.TrimSpace(info.EndedEarlyTurnID) == "" {
+				t.Fatal("continue session at attempt limit must record EndedEarlyTurnID")
+			}
+			contStored := readStoredEvents(t, sCont)
+			if countQuotaStoredMarkers(contStored, transcript.MarkerProviderFailure) != 2 ||
+				countQuotaStoredMarkers(contStored, transcript.MarkerPromptDropped) != 0 ||
+				!quotaStoredMarkerMatches(
+					contStored, "turn-cont-run-4", transcript.MarkerProviderQuotaWait, "attempt_limit",
+				) {
+				t.Fatalf("unexpected markers on continue dispatch errors: failure=%d dropped=%d",
+					countQuotaStoredMarkers(contStored, transcript.MarkerProviderFailure),
+					countQuotaStoredMarkers(contStored, transcript.MarkerPromptDropped))
+			}
+
+			// C. Ordinary entry without quota_wait keeps its exact present MarkFailed + prompt_dropped behavior.
+			sOrdinary, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "dispatch-ordinary", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create(ordinary) error = %v", err)
+			}
+			t.Cleanup(func() { reportSessionStop(t, h, sOrdinary.ID) })
+
+			ordEntry, _, err := h.manager.inputQueue.Enqueue(ctx, inputqueue.InputRequest{
+				SessionID:    sOrdinary.ID,
+				Text:         "ordinary pinned message",
+				HumanIngress: true,
+				Runtime:      store.SessionInputRuntime{Provider: "claude", Model: "claude-sonnet-4-6"},
+			})
+			if err != nil {
+				t.Fatalf("Enqueue(ordinary) error = %v", err)
+			}
+			ordClaimed, ok, err := h.manager.inputQueue.ClaimSelected(ctx, sOrdinary.ID, ordEntry.ID)
+			if err != nil || !ok {
+				t.Fatalf("ClaimSelected(ordinary) = (%+v, %t, %v)", ordClaimed, ok, err)
+			}
+			h.manager.handleQueuedInputDispatchError(
+				sOrdinary, sOrdinary.ID, queuedInputFromEntry(&ordClaimed),
+				promptRequest{target: sOrdinary.ID, turnID: "turn-ord-1"},
+				errors.New("ordinary dispatch failure"),
+			)
+			ordAfter, err := db.GetSessionInputQueueEntry(ctx, sOrdinary.ID, ordEntry.ID)
+			if err != nil || ordAfter.Status != store.SessionInputQueueStatusFailed {
+				t.Fatalf("ordinary entry after dispatch error = (%+v, %v), want failed", ordAfter, err)
+			}
+			ordStored := readStoredEvents(t, sOrdinary)
+			if countQuotaStoredMarkers(ordStored, transcript.MarkerPromptDropped) != 1 {
+				t.Fatalf("ordinary entry prompt_dropped markers = %d, want 1",
+					countQuotaStoredMarkers(ordStored, transcript.MarkerPromptDropped))
+			}
+		},
+	)
+}

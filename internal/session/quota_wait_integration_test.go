@@ -1790,3 +1790,114 @@ func TestQuotaWaitAttemptExhaustionAndProgressResetIntegration(t *testing.T) {
 		},
 	)
 }
+
+func TestQuotaWaitDispatchErrorTimerReleaseIntegration(t *testing.T) {
+	t.Parallel()
+
+	t.Run(
+		"Should release a failed-start quota wait entry by gate timer on an open pool without another ProviderPoolChanged",
+		func(t *testing.T) {
+			t.Parallel()
+			start := time.Now().UTC()
+			clock := newTestQuotaClock(start)
+			reopens := start.Add(5 * time.Minute)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+			})
+			router := newBoundTestProxyRouter("claude", "r1")
+			// Use real wall-clock time so pool.releaseTimer (time.AfterFunc) and m.now() advance together.
+			h, db := newQuotaTestHarness(t, clock, pools, router, WithNow(time.Now))
+			h.manager.quotaGate.firstOutputTimeout = 40 * time.Millisecond
+			h.manager.quotaGate.staggerSpacing = 15 * time.Millisecond
+			h.manager.quotaGate.repeatWait = func(attempt int) time.Duration {
+				if attempt <= 1 {
+					return 0
+				}
+				return 25 * time.Millisecond
+			}
+			cleanupTestManager(t, h.manager)
+
+			var promptCount atomic.Int32
+			h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				call := promptCount.Add(1)
+				switch call {
+				case 1:
+					ch := make(chan acp.AgentEvent, 2)
+					ch <- acp.AgentEvent{
+						Type: acp.EventTypeError, SessionID: proc.handle.SessionID,
+						TurnID: req.TurnID, Error: "rate limited",
+						ProviderError: &acp.ProviderErrorDiagnostic{
+							Code: acp.ProviderErrorRateLimited, Provider: "claude", Guidance: "quota exhausted",
+						},
+						Timestamp: time.Now().UTC(),
+					}
+					close(ch)
+					return ch, nil
+				case 2:
+					// Synchronous non-*promptRuntimeError dispatch failure on open pool.
+					return nil, errors.New("transient bridge reset")
+				default:
+					ch := make(chan acp.AgentEvent, 3)
+					ch <- acp.AgentEvent{
+						Type: acp.EventTypeAgentMessage, SessionID: proc.handle.SessionID,
+						TurnID: req.TurnID, Text: "recovered by gate timer",
+						Timestamp: time.Now().UTC(),
+					}
+					ch <- acp.AgentEvent{
+						Type: acp.EventTypeDone, SessionID: proc.handle.SessionID,
+						TurnID: req.TurnID, Timestamp: time.Now().UTC(),
+					}
+					close(ch)
+					return ch, nil
+				}
+			}
+
+			ctx := testutil.Context(t)
+			sess, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "it-dispatch-timer-release", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			// Initial turn gets rate-limited while pool is waiting -> writes replay wait row (attempt 1).
+			stream, err := h.manager.Prompt(ctx, sess.ID, "retry via gate timer")
+			if err != nil {
+				t.Fatal(err)
+			}
+			collectEvents(t, stream)
+
+			waits1, err := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID)
+			if err != nil || len(waits1) != 1 || waits1[0].QuotaWait == nil || waits1[0].QuotaWait.Attempt != 1 {
+				t.Fatalf("pending waits after initial refusal = (%+v, %v), want 1 attempt=1 row", waits1, err)
+			}
+
+			// Pool opens once: Call 2 fails dispatch synchronously; NO second ProviderPoolChanged is called.
+			// The gate's own releaseTimer must fire after repeatWait and dispatch Call 3.
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+			})
+			h.manager.ProviderPoolChanged("claude")
+
+			waitForCondition(t, "gate timer releases retry and completes turn on open pool", func() bool {
+				return promptCount.Load() == 3 && !sess.IsPrompting()
+			})
+
+			if remaining, qErr := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID); qErr != nil ||
+				len(remaining) != 0 {
+				t.Fatalf("remaining quota waits after timer recovery = (%+v, %v), want 0", remaining, qErr)
+			}
+			stored := readStoredEvents(t, sess)
+			if countUserMessageEvents(stored) != 1 {
+				t.Fatalf("user_message count = %d, want 1 (no duplicate on replay)", countUserMessageEvents(stored))
+			}
+			if !hasTranscriptMarker(stored, transcript.MarkerProviderFailure, "transient bridge reset") {
+				t.Fatal("expected provider_failure marker showing failed start cause")
+			}
+			if hasTranscriptMarker(stored, transcript.MarkerPromptDropped, "") {
+				t.Fatal("expected zero prompt_dropped markers for kept quota wait row")
+			}
+		},
+	)
+}

@@ -136,7 +136,25 @@ type quotaGate struct {
 	firstOutputTimeout time.Duration
 	staggerSpacing     time.Duration
 	permitUnusedTTL    time.Duration
+	repeatWait         func(int) time.Duration
 	onDispatch         func(sessionID string)
+}
+
+func (g *quotaGate) repeatWaitFor(attempt int) time.Duration {
+	if g.repeatWait != nil {
+		return g.repeatWait(attempt)
+	}
+	return providerLimitRepeatWait(attempt)
+}
+
+func (m *Manager) quotaGateClosed() bool {
+	if m == nil {
+		return false
+	}
+	g := &m.quotaGate
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.closed
 }
 
 func (g *quotaGate) probeTimeout() time.Duration {
