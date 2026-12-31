@@ -21,12 +21,14 @@ type sourceTTLProvider interface {
 
 // CatalogService refreshes sources and projects stored model catalog rows.
 type CatalogService struct {
-	store                   Store
-	sourcesMu               sync.RWMutex
-	sources                 []Source
-	sourceByID              map[string]Source
-	mergeMu                 sync.RWMutex
-	mergeOptions            MergeOptions
+	store        Store
+	sourcesMu    sync.RWMutex
+	sources      []Source
+	sourceByID   map[string]Source
+	mergeMu      sync.RWMutex
+	mergeOptions MergeOptions
+	// refreshGate orders refreshes of the sources that serve several providers. A provider refresh locks
+	// it inside its flight, so a global refresh must not wait for a provider flight while it holds the gate.
 	refreshGate             catalogRWGate
 	lockMu                  sync.Mutex
 	refreshFlights          map[string]*refreshFlight
@@ -186,18 +188,13 @@ func (s *CatalogService) Refresh(ctx context.Context, opts RefreshOptions) ([]So
 	opts.SourceContexts = sourceContexts
 	providerKey := strings.TrimSpace(opts.ProviderID)
 	scopeKey := refreshFlightScopeKey(providerKey, opts)
-	if providerKey != "" {
-		if statuses, joined, joinErr := s.joinExistingRefreshFlight(ctx, providerKey, scopeKey); joined {
-			return statuses, joinErr
-		}
-	}
-	release, err := s.refreshGate.lock(ctx, providerKey != "")
-	if err != nil {
-		return nil, fmt.Errorf("model catalog: wait for refresh generation: %w", err)
-	}
-	defer release()
 	if providerKey == "" {
 		return s.refreshAllProviders(ctx, sources, opts, now)
+	}
+	for _, flightKey := range []string{providerKey, sharedSourceFlightKey(opts.SourceID, providerKey)} {
+		if statuses, joined, joinErr := s.joinExistingRefreshFlight(ctx, flightKey, scopeKey); joined {
+			return statuses, joinErr
+		}
 	}
 	if statuses, fresh := s.freshSelectedSource(ctx, sources, opts, now); fresh {
 		return statuses, nil
@@ -209,7 +206,7 @@ func (s *CatalogService) Refresh(ctx context.Context, opts RefreshOptions) ([]So
 	sources = filterSourcesByProvider(sources, providerKey, ownedSourceIDs)
 
 	return s.withRefreshFlight(ctx, providerKey, scopeKey, func() ([]SourceStatus, error) {
-		return s.refreshSources(ctx, sources, opts, now)
+		return s.refreshSources(ctx, sources, opts, now, s.refreshProviderSource)
 	})
 }
 

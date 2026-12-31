@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -49,11 +48,19 @@ func (s *CatalogService) storedSourceIDsForProvider(
 	return owned, nil
 }
 
+type sourceRefresher func(
+	ctx context.Context,
+	source Source,
+	opts RefreshOptions,
+	now time.Time,
+) ([]SourceStatus, refreshOutcome, error)
+
 func (s *CatalogService) refreshSources(
 	ctx context.Context,
 	sources []Source,
 	opts RefreshOptions,
 	now time.Time,
+	refresh sourceRefresher,
 ) ([]SourceStatus, error) {
 	statuses := make([]SourceStatus, 0, len(sources))
 	var degradedErrs []error
@@ -65,7 +72,7 @@ func (s *CatalogService) refreshSources(
 		if err := ctx.Err(); err != nil {
 			return statuses, err
 		}
-		sourceStatuses, outcome, err := s.refreshSource(ctx, source, opts, now)
+		sourceStatuses, outcome, err := refresh(ctx, source, opts, now)
 		statuses = append(statuses, sourceStatuses...)
 		if err != nil {
 			if outcome == refreshOutcomeStale {
@@ -94,87 +101,144 @@ func (s *CatalogService) refreshSources(
 	return statuses, nil
 }
 
+// sourceServesOneProvider reports whether the flight of one provider covers every row of the source.
+func sourceServesOneProvider(source Source) bool {
+	return len(sourceProviders(source)) == 1
+}
+
+// refreshProviderSource refreshes one source for one provider. A source that serves several
+// providers waits for a global refresh of that source, so an older snapshot cannot replace newer rows.
+func (s *CatalogService) refreshProviderSource(
+	ctx context.Context,
+	source Source,
+	opts RefreshOptions,
+	now time.Time,
+) ([]SourceStatus, refreshOutcome, error) {
+	if !sourceServesOneProvider(source) {
+		release, err := s.lockSharedSources(ctx, true)
+		if err != nil {
+			return nil, refreshOutcomeEmpty, err
+		}
+		defer release()
+	}
+	return s.refreshSource(ctx, source, opts, now)
+}
+
+func (s *CatalogService) lockSharedSources(ctx context.Context, shared bool) (func(), error) {
+	release, err := s.refreshGate.lock(ctx, shared)
+	if err != nil {
+		return nil, fmt.Errorf("model catalog: wait for refresh generation: %w", err)
+	}
+	return release, nil
+}
+
+// refreshAllProviders holds the gate only while it refreshes a source that serves several providers.
+// A live probe of one provider can take its full discovery timeout, and it must not block other providers.
 func (s *CatalogService) refreshAllProviders(
 	ctx context.Context,
 	sources []Source,
 	opts RefreshOptions,
 	now time.Time,
 ) ([]SourceStatus, error) {
-	statuses := make([]SourceStatus, 0)
-	var firstErr error
-	var degradedErrs []error
-	successes := 0
-
+	result := globalRefreshResult{statuses: make([]SourceStatus, 0)}
 	for _, source := range sources {
 		if err := ctx.Err(); err != nil {
-			return statuses, err
+			return result.statuses, err
 		}
 		providers := sourceProviders(source)
 		if len(providers) > 0 {
 			executionContext, contextErr := sourceExecutionContext(opts.SourceContexts, source.ID())
 			if contextErr != nil {
-				return statuses, contextErr
+				return result.statuses, contextErr
 			}
 			if !opts.Force {
 				if fresh, ok := freshSourceStatuses(ctx, s.store, source, "", executionContext, now); ok {
-					statuses = append(statuses, fresh...)
-					successes++
+					result.record(fresh, nil)
 					continue
 				}
 			}
 			storedProviders, err := s.storedProvidersForSource(ctx, source, executionContext, now)
 			if err != nil {
-				return statuses, err
+				return result.statuses, err
 			}
 			providers = normalizedProviderIDs(append(providers, storedProviders...))
 		}
-		if len(providers) == 0 {
-			sourceStatuses, err := s.refreshSources(ctx, []Source{source}, opts, now)
-			statuses = append(statuses, sourceStatuses...)
-			if err != nil {
-				if hasStaleFailureStatus(sourceStatuses) {
-					degradedErrs = append(degradedErrs, err)
-				} else if firstErr == nil {
-					firstErr = err
-				}
-			} else {
-				successes++
-			}
-			continue
-		}
-
-		snapshot := &sourceRefreshSnapshot{Source: source}
-		for _, providerID := range providers {
-			if err := ctx.Err(); err != nil {
-				return statuses, err
-			}
-			providerOpts := opts
-			providerOpts.ProviderID = providerID
-			providerOpts.SourceID = source.ID()
-			scopeKey := refreshFlightScopeKey(providerID, providerOpts)
-			sourceStatuses, err := s.withRefreshFlight(ctx, providerID, scopeKey, func() ([]SourceStatus, error) {
-				return s.refreshSources(ctx, []Source{snapshot}, providerOpts, now)
-			})
-			statuses = append(statuses, sourceStatuses...)
-			if err != nil {
-				if hasStaleFailureStatus(sourceStatuses) {
-					degradedErrs = append(degradedErrs, err)
-				} else if firstErr == nil {
-					firstErr = err
-				}
-				continue
-			}
-			successes++
+		if err := s.refreshSourceForProviders(ctx, source, providers, opts, now, &result); err != nil {
+			return result.statuses, err
 		}
 	}
+	return result.statuses, result.err()
+}
 
-	if len(degradedErrs) > 0 {
-		return statuses, errors.Join(degradedErrs...)
+// refreshSourceForProviders publishes one discovery of the source to each of its providers.
+func (s *CatalogService) refreshSourceForProviders(
+	ctx context.Context,
+	source Source,
+	providers []string,
+	opts RefreshOptions,
+	now time.Time,
+	result *globalRefreshResult,
+) error {
+	oneProvider := sourceServesOneProvider(source)
+	if !oneProvider {
+		release, err := s.lockSharedSources(ctx, false)
+		if err != nil {
+			return err
+		}
+		defer release()
 	}
-	if successes == 0 && firstErr != nil {
-		return statuses, firstErr
+	if len(providers) == 0 {
+		result.record(s.refreshSources(ctx, []Source{source}, opts, now, s.refreshSource))
+		return nil
 	}
-	return statuses, nil
+	snapshot := &sourceRefreshSnapshot{Source: source}
+	for _, providerID := range providers {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		providerOpts := opts
+		providerOpts.ProviderID = providerID
+		providerOpts.SourceID = source.ID()
+		flightKey := providerID
+		if !oneProvider {
+			flightKey = sharedSourceFlightKey(source.ID(), providerID)
+		}
+		scopeKey := refreshFlightScopeKey(providerID, providerOpts)
+		result.record(s.withRefreshFlight(ctx, flightKey, scopeKey, func() ([]SourceStatus, error) {
+			return s.refreshSources(ctx, []Source{snapshot}, providerOpts, now, s.refreshSource)
+		}))
+	}
+	return nil
+}
+
+// globalRefreshResult accumulates the outcome of each source in one global refresh.
+type globalRefreshResult struct {
+	statuses     []SourceStatus
+	degradedErrs []error
+	firstErr     error
+	successes    int
+}
+
+func (r *globalRefreshResult) record(statuses []SourceStatus, err error) {
+	r.statuses = append(r.statuses, statuses...)
+	switch {
+	case err == nil:
+		r.successes++
+	case hasStaleFailureStatus(statuses):
+		r.degradedErrs = append(r.degradedErrs, err)
+	case r.firstErr == nil:
+		r.firstErr = err
+	}
+}
+
+func (r *globalRefreshResult) err() error {
+	if len(r.degradedErrs) > 0 {
+		return errors.Join(r.degradedErrs...)
+	}
+	if r.successes == 0 {
+		return r.firstErr
+	}
+	return nil
 }
 
 type sourceRefreshSnapshot struct {
@@ -347,86 +411,5 @@ func (s *CatalogService) recordSourceFailure(
 		now,
 		redacted,
 		sourceErr,
-	)
-}
-
-func (s *CatalogService) withRefreshFlight(
-	ctx context.Context,
-	providerID string,
-	scopeKey string,
-	fn func() ([]SourceStatus, error),
-) ([]SourceStatus, error) {
-	for {
-		s.lockMu.Lock()
-		flight := s.refreshFlights[providerID]
-		if flight == nil {
-			flight = &refreshFlight{
-				scopeKey: scopeKey,
-				done:     make(chan struct{}),
-			}
-			s.refreshFlights[providerID] = flight
-			s.lockMu.Unlock()
-
-			flight.statuses, flight.err = fn()
-			s.lockMu.Lock()
-			close(flight.done)
-			delete(s.refreshFlights, providerID)
-			s.lockMu.Unlock()
-			return cloneSourceStatuses(flight.statuses), flight.err
-		}
-		s.lockMu.Unlock()
-		if hook := s.onFlightWait; hook != nil {
-			hook(providerID)
-		}
-		select {
-		case <-flight.done:
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
-		if flight.scopeKey == scopeKey {
-			return cloneSourceStatuses(flight.statuses), flight.err
-		}
-	}
-}
-
-func (s *CatalogService) joinExistingRefreshFlight(
-	ctx context.Context,
-	providerID string,
-	scopeKey string,
-) ([]SourceStatus, bool, error) {
-	s.lockMu.Lock()
-	flight := s.refreshFlights[providerID]
-	if flight == nil || flight.scopeKey != scopeKey {
-		s.lockMu.Unlock()
-		return nil, false, nil
-	}
-	s.lockMu.Unlock()
-	if hook := s.onFlightWait; hook != nil {
-		hook(providerID)
-	}
-	select {
-	case <-flight.done:
-		return cloneSourceStatuses(flight.statuses), true, flight.err
-	case <-ctx.Done():
-		return nil, true, ctx.Err()
-	}
-}
-
-func refreshFlightScopeKey(providerKey string, opts RefreshOptions) string {
-	contextParts := make([]string, 0, len(opts.SourceContexts))
-	for sourceID, executionContext := range opts.SourceContexts {
-		contextParts = append(contextParts, sourceID+"="+executionContext.CommandFingerprint)
-	}
-	slices.Sort(contextParts)
-	return fmt.Sprintf(
-		"%s\x00%s\x00%s\x00%s\x00%t\x00%s\x00%s\x00%s",
-		providerKey,
-		strings.TrimSpace(opts.SourceID),
-		executionContextScopeKey(opts.ExecutionContext),
-		strings.TrimSpace(opts.ExecutionContext.CommandFingerprint),
-		opts.Force,
-		opts.RetryFailedBefore.Format(time.RFC3339Nano),
-		opts.DiscardBefore.Format(time.RFC3339Nano),
-		strings.Join(contextParts, "\x1e"),
 	)
 }
