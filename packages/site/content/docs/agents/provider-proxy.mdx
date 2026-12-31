@@ -249,9 +249,8 @@ stop or archive the session from the phone, and the wait ends too.
 When an account returns:
 
 - If the agent did no work before the turn stopped, CompozyOS sends your message again.
-- If the agent did some work, CompozyOS does not send your message again. It tells the agent that quota
-  returned, and asks it to check the present state and to continue without repeated steps. This also applies
-  to work that arrives while CompozyOS stops a silent turn.
+- If the agent did some work, CompozyOS tells it that quota returned. It asks the agent to check the
+  present state and to continue without repeated steps.
 
 The session that waits longest continues first. The others follow in order, a short time apart. A session that
 does not start when its turn comes goes behind the others. If the proxy refuses again, the others continue to
@@ -288,8 +287,6 @@ Limits of the wait:
   CompozyOS opens the session again when quota returns.
 - If CompozyOS cannot read a waiting session, the session stays in **Waiting for quota**. CompozyOS reads it
   again after at most 30 seconds.
-- If CompozyOS cannot save the wait of a turn that stopped, the session does not continue by itself. Send a new
-  message to continue.
 - CompozyOS tries five times to open a session again. An agent that exits again before its turn starts also counts
   as a failed attempt. After the fifth one, the notice reads **Automatic resume stopped**. The wait and
   its message stay saved, and the daemon log has the cause. To start the attempts again, send a message. A change
@@ -304,8 +301,6 @@ Limits of the wait:
 - If the daemon crashes while it starts a waiting message, the message returns to its wait when CompozyOS can
   prove that the turn did not start. If CompozyOS cannot prove this, the message shows **Not sent**. The turn
   may have run, so check the result before you send the message again.
-- If the daemon crashes while it stops a silent turn, and the agent did its first work during that stop, your
-  message can run again. Check the result for repeated steps.
 - If `session.restart.auto_continue` is `false`, a session does not continue by itself after the daemon starts
   again. If the agent already did work, the wait ends. A message that did not run stays saved, and it runs before
   your next message. This setting has no effect when only the agent process exits.

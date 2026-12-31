@@ -85,10 +85,8 @@ their own retry rules.
   before it.
 - An `error` event with `provider_error.quota_wait: true` is a refusal that the wait handles. Do not report it as
   a failure. Read `quota_wait` for the present state.
-- If the turn did no work, CompozyOS sends the original prompt again. If the turn did work, CompozyOS does not send
-  that prompt again. It sends one that asks the agent to check the present state and to continue without repeated
-  steps. This includes work that arrives during the stop of a silent turn.
-- If CompozyOS cannot save the wait of a turn that stopped, the wait ends. Send a new prompt.
+- If the turn did no work, CompozyOS sends the original prompt again. If the turn did work, CompozyOS sends a
+  prompt that asks the agent to check the present state and to continue without repeated steps.
 - After that prompt, check the files, commits and external effects before you repeat an action.
 - A new prompt replaces the wait when the turn already did work. If the turn did no work, the original prompt
   runs first, and the new prompt follows.
@@ -131,8 +129,6 @@ their own retry rules.
 - If the daemon crashes while it starts a waiting prompt, the prompt returns to its wait when CompozyOS can prove that
   the turn did not start. If not, it gets a "not sent" marker, but the turn may have run. Check the files, commits
   and external effects before you send it again.
-- If the daemon crashes during the stop of a silent turn whose first work arrived in that stop, the original prompt can
-  run again. Check for repeated effects.
 - With `session.restart.auto_continue = false`, the session does not continue by itself after the daemon starts again.
   If the turn already did work, the wait ends. A prompt that did not run stays saved, and it runs before the next
   prompt. The setting has no effect when only the agent process exits: the wait stays, and the session opens again.
