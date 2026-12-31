@@ -96,6 +96,19 @@ func findTranscriptMarker(events []store.SessionEvent, kind string) (transcript.
 	return transcript.Marker{}, false
 }
 
+// assertExtensionTurn checks the turn that an extension reads for a session, live or stopped.
+func assertExtensionTurn(t *testing.T, ctx context.Context, m *Manager, sessionID, wantTurnID, wantState string) {
+	t.Helper()
+	info, err := m.Status(ctx, sessionID)
+	if err != nil {
+		t.Fatalf("Status(%q) error = %v", sessionID, err)
+	}
+	turn, err := ReadExtensionSessionTurn(ctx, m, info)
+	if err != nil || turn == nil || turn.ID != wantTurnID || turn.State != wantState {
+		t.Fatalf("extension session turn = (%+v, %v), want %s turn %q", turn, err, wantState, wantTurnID)
+	}
+}
+
 // Invariant: refusal before output replays once without duplicating user_message,
 // refusal after partial output sends continue prompt with recent tool calls,
 // silent turn persists wait row before cancel, and completed turn clears wait row.
@@ -176,6 +189,8 @@ func TestQuotaWaitRefusalReplayContinueAndCrashWindowIntegration(t *testing.T) {
 			t.Fatalf("QuotaWaitForSession after replay refusal = (%+v, %t, %v), want waiting + message_waiting=true",
 				waitInfo, waiting, err)
 		}
+		// An extension must not read a final result while the input of the turn still waits.
+		assertExtensionTurn(t, ctx, h.manager, sess.ID, waits[0].QuotaWait.SourceTurnID, extensionTurnRunning)
 
 		// Advance clock 1h 52m and open the pool.
 		clock.Advance(112 * time.Minute)
@@ -210,12 +225,7 @@ func TestQuotaWaitRefusalReplayContinueAndCrashWindowIntegration(t *testing.T) {
 			t.Fatalf("child turn receipt = (%+v, %t, %v), want success on replay turn %q",
 				receipt, found, err, replay.TurnID)
 		}
-		extensionTurn, err := ReadExtensionSessionTurn(ctx, h.manager, sess.Info())
-		if err != nil || extensionTurn == nil || extensionTurn.ID != replay.TurnID ||
-			extensionTurn.State != extensionTurnCompleted {
-			t.Fatalf("extension session turn = (%+v, %v), want completed replay turn %q",
-				extensionTurn, err, replay.TurnID)
-		}
+		assertExtensionTurn(t, ctx, h.manager, sess.ID, replay.TurnID, extensionTurnCompleted)
 		mu.Lock()
 		msgs := slices.Clone(seenMessages)
 		mu.Unlock()
@@ -1496,6 +1506,13 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 			cleanupTestManager(t, restarted)
 			restarted.recoverQuotaWaitSessionsForBoot(ctx)
 
+			waitsAtBoot, err := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID)
+			if err != nil || len(waitsAtBoot) != 1 || waitsAtBoot[0].QuotaWait == nil {
+				t.Fatalf("durable wait row after boot = (%+v, %v), want 1", waitsAtBoot, err)
+			}
+			refusedTurnID := waitsAtBoot[0].QuotaWait.SourceTurnID
+			assertExtensionTurn(t, ctx, restarted, sess.ID, refusedTurnID, extensionTurnRunning)
+
 			catalog, cancelCatalog, err := restarted.SubscribeSessionCatalogEvents(ctx,
 				CatalogScope{ReadScope: store.ReadScope{AllProfiles: true}, AllWorkspaces: true})
 			if err != nil {
@@ -1614,6 +1631,7 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 				waitsAtLimit[0].QuotaWait.Attempt != 1 {
 				t.Fatalf("durable wait row at reopen limit = (%+v, %v), want preserved Attempt=1", waitsAtLimit, err)
 			}
+			assertExtensionTurn(t, ctx, restarted, sess.ID, refusedTurnID, extensionTurnFailed)
 
 			// A refusal of a peer session must NOT reset the paused reopen state of its peers.
 			peerSess, err := restarted.Create(ctx, new(CreateOpts{
@@ -1684,6 +1702,8 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 			if err != nil || !okReset || waitReset == nil || waitReset.State != QuotaWaitStateWaiting {
 				t.Fatalf("QuotaWaitForSession(after pool reset) = (%+v, %t, %v), want waiting", waitReset, okReset, err)
 			}
+			// The pool change writes no session file, so a cached result would still be failed here.
+			assertExtensionTurn(t, ctx, restarted, sess.ID, refusedTurnID, extensionTurnRunning)
 			infoReset, err := restarted.Status(ctx, sess.ID)
 			if err != nil || infoReset.QuotaWait == nil || infoReset.QuotaWait.State != QuotaWaitStateWaiting ||
 				BadgeForInfo(infoReset) != BadgeWaiting {
@@ -2682,6 +2702,7 @@ func TestQuotaWaitAttemptExhaustionAndProgressResetIntegration(t *testing.T) {
 				rows[0].QuotaWait.Attempt != 5 {
 				t.Fatalf("pending rows after 5th refusal = (%+v, %v), want 1 replay row with attempt=5", rows, err)
 			}
+			assertExtensionTurn(t, ctx, h.manager, sess.ID, rows[0].QuotaWait.SourceTurnID, extensionTurnFailed)
 
 			// Opening pool again must NOT automatically retry an exhausted session.
 			clock.Advance(time.Hour)
@@ -2942,6 +2963,70 @@ func TestQuotaWaitDispatchErrorTimerReleaseIntegration(t *testing.T) {
 			}
 		},
 	)
+
+	t.Run("Should report the refused turn as running after a failed dispatch puts the wait back", func(t *testing.T) {
+		t.Parallel()
+		start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+		clock := newTestQuotaClock(start)
+		reopens := start.Add(5 * time.Minute)
+		pools := newMutableTestProviderPools()
+		pools.Set("claude", "", ProviderPoolState{
+			Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+		})
+		h, db := newQuotaTestHarness(t, clock, pools, newBoundTestProxyRouter("claude", "r1"))
+		cleanupTestManager(t, h.manager)
+
+		var promptCount atomic.Int32
+		h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			if promptCount.Add(1) > 1 {
+				return nil, errors.New("transient bridge reset")
+			}
+			ch := make(chan acp.AgentEvent, 1)
+			ch <- acp.AgentEvent{
+				Type: acp.EventTypeError, SessionID: proc.handle.SessionID,
+				TurnID: req.TurnID, Error: "rate limited",
+				ProviderError: &acp.ProviderErrorDiagnostic{
+					Code: acp.ProviderErrorRateLimited, Provider: "claude", Guidance: "quota exhausted",
+				},
+				Timestamp: clock.Now(),
+			}
+			close(ch)
+			return ch, nil
+		}
+
+		ctx := testutil.Context(t)
+		sess, err := h.manager.Create(ctx, new(CreateOpts{
+			AgentName: "coder", Name: "it-dispatch-extension-turn", Workspace: h.workspaceID,
+		}))
+		if err != nil {
+			t.Fatalf("Create() error = %v", err)
+		}
+		stream, err := h.manager.Prompt(ctx, sess.ID, "report the wait")
+		if err != nil {
+			t.Fatalf("Prompt() error = %v", err)
+		}
+		collectEvents(t, stream)
+		refused, err := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID)
+		if err != nil || len(refused) != 1 || refused[0].QuotaWait == nil {
+			t.Fatalf("pending waits after refusal = (%+v, %v), want 1", refused, err)
+		}
+
+		pools.Set("claude", "", ProviderPoolState{
+			Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+		})
+		h.manager.ProviderPoolChanged("claude")
+		// The injected clock does not advance, so the second attempt stays in its delay.
+		var retried []store.SessionInputQueueEntry
+		waitForCondition(t, "failed dispatch puts a new wait row in the queue", func() bool {
+			retried, err = db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID)
+			return err == nil && len(retried) == 1 && retried[0].ID != refused[0].ID && !sess.IsPrompting()
+		})
+		refusedTurnID := refused[0].QuotaWait.SourceTurnID
+		if retried[0].QuotaWait.SourceTurnID == refusedTurnID {
+			t.Fatalf("retried wait row source turn = %q, want the turn that did not start", refusedTurnID)
+		}
+		assertExtensionTurn(t, ctx, h.manager, sess.ID, refusedTurnID, extensionTurnRunning)
+	})
 }
 
 type silentPumpTurn struct {
