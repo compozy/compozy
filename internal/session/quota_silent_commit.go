@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"strings"
+	"time"
 )
 
 // silentQuotaWaitStage tells how much of a provisional silent wait exists. The wait is provisional until
@@ -30,10 +31,78 @@ func (t *quotaWaitTracker) isWaitRefused(sessionID, turnID string) bool {
 	return id != "" && track != nil && track.refusedTurnID == id
 }
 
-// silentQuotaTurnMayStop is the last check before each step that cannot be undone: the end of a pool
+// markSilentWaitSettled records that turnID ended without a result and that its settlement entered the
+// silent wait. The wait row then holds the only copy of the message.
+func (t *quotaWaitTracker) markSilentWaitSettled(sessionID, turnID string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.getOrCreateLocked(sessionID).silentWaitTurnID = strings.TrimSpace(turnID)
+}
+
+func (t *quotaWaitTracker) isSilentWaitSettled(sessionID, turnID string) bool {
+	id := strings.TrimSpace(turnID)
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	track := t.sessions[sessionID]
+	return id != "" && track != nil && track.silentWaitTurnID == id
+}
+
+// claimSilentQuotaWait claims the stop of the turn and marks its silent wait in one step for settlement.
+func (m *Manager) claimSilentQuotaWait(
+	target *Session, turnID string, pool ProviderPoolState, key quotaGateKey, now time.Time,
+) (*silentQuotaTurnPlan, bool) {
+	m.quotaWaitTrack.rowMu.Lock()
+	defer m.quotaWaitTrack.rowMu.Unlock()
+	claim, claimed := m.claimSilentQuotaTurnStop(target, turnID, now)
+	if !claimed {
+		return nil, false
+	}
+	plan := m.buildSilentQuotaTurnPlan(target, claim, pool, key, now)
+	m.quotaWaitTrack.markSilentCancelState(target.ID, turnID, plan.schedule.exhausted)
+	return plan, true
+}
+
+// settleSilentQuotaWait takes the silent mark of a turn that ended. A turn with a result, or a turn that the
+// operator stopped, does not enter the wait.
+func (m *Manager) settleSilentQuotaWait(
+	target *Session, turnState *promptTurnDispatchState, canceled bool,
+) (succeeded, silent, exhausted bool) {
+	m.quotaWaitTrack.rowMu.Lock()
+	defer m.quotaWaitTrack.rowMu.Unlock()
+	silent, exhausted = m.quotaWaitTrack.silentCancelState(target.ID, turnState.turnID)
+	// Some agents end a canceled turn as completed. Without output there is no result, so the wait stays.
+	succeeded = !turnState.failed && !canceled && (!silent || turnState.quotaProgressObserved)
+	if silent && !succeeded && !target.isTurnStopOperatorJoined(turnState.turnID) {
+		m.quotaWaitTrack.markSilentWaitSettled(target.ID, turnState.turnID)
+	}
+	if silent || succeeded {
+		m.quotaWaitTrack.clearSilentCancel(target.ID, turnState.turnID)
+	}
+	return succeeded, silent, exhausted
+}
+
+// finishSilentQuotaTurn starts the stop of the turn. A turn that already ended in its wait needs no stop, so
+// only its claim goes away.
+func (m *Manager) finishSilentQuotaTurn(ctx context.Context, plan *silentQuotaTurnPlan) {
+	target := plan.target
+	if !m.quotaWaitTrack.isSilentWaitSettled(target.ID, plan.turnID) {
+		m.startSilentQuotaTurnStop(ctx, plan)
+		return
+	}
+	if cause, joined := target.releaseUnstartedTurnStopClaim(plan.run); joined {
+		if _, operator, _ := target.isTurnStopJoined(plan.run); operator {
+			m.cancelOperatorJoinedSilentQuotaWait(ctx, target, plan.turnID)
+		}
+		m.startTurnStop(ctx, plan.run, cause)
+		return
+	}
+	m.startNextQueuedInputPrompt(target.ID)
+}
+
+// silentQuotaTurnMayWait is the last check before each step that cannot be undone: the end of a pool
 // release, an exhausted wait, and the stop ladder. When it returns false, the provisional wait is gone and
 // the claim of the turn is released, or the stop that joined the claim runs.
-func (m *Manager) silentQuotaTurnMayStop(
+func (m *Manager) silentQuotaTurnMayWait(
 	ctx context.Context, plan *silentQuotaTurnPlan, stage silentQuotaWaitStage,
 ) bool {
 	target := plan.target
@@ -59,11 +128,17 @@ func (m *Manager) silentQuotaTurnMayStop(
 		m.leaveSilentQuotaGate(ctx, plan, stage)
 		return false
 	}
+	if m.quotaWaitTrack.isSilentWaitSettled(target.ID, plan.turnID) {
+		return true
+	}
 	// The pool is the evidence for the stop, so read it last.
 	if m.silentQuotaTurnStillEligible(plan) && m.silentQuotaPoolStillWaits(plan) {
 		return true
 	}
 	rolledBack := m.rollbackSilentQuotaWait(ctx, plan, stage)
+	if !rolledBack && m.quotaWaitTrack.isSilentWaitSettled(target.ID, plan.turnID) {
+		return true
+	}
 	m.abortSilentQuotaTurnClaim(ctx, plan)
 	if rolledBack {
 		m.leaveSilentQuotaGate(ctx, plan, stage)
@@ -121,18 +196,21 @@ func (m *Manager) cancelSilentQuotaWait(
 }
 
 // rollbackSilentQuotaWait removes the provisional wait of a turn that continues. A canceled row would block
-// each later wait of the same turn. It returns false when a refusal of the turn already owns the row,
-// because the message of that turn then runs from it.
+// each later wait of the same turn. It returns false when a refusal or the end of the turn already owns the
+// row, because the message of that turn then runs from it.
 func (m *Manager) rollbackSilentQuotaWait(
 	ctx context.Context, plan *silentQuotaTurnPlan, stage silentQuotaWaitStage,
 ) bool {
-	if stage == silentQuotaWaitUnwritten {
-		return true
-	}
 	m.quotaWaitTrack.rowMu.Lock()
 	defer m.quotaWaitTrack.rowMu.Unlock()
-	if m.quotaWaitTrack.isWaitRefused(plan.target.ID, plan.turnID) {
+	if m.quotaWaitTrack.isWaitRefused(plan.target.ID, plan.turnID) ||
+		m.quotaWaitTrack.isSilentWaitSettled(plan.target.ID, plan.turnID) {
 		return false
+	}
+	// A settlement that comes later must not enter a wait without a row.
+	m.quotaWaitTrack.clearSilentCancel(plan.target.ID, plan.turnID)
+	if stage == silentQuotaWaitUnwritten {
+		return true
 	}
 	m.endSilentQuotaRegistration(ctx, plan, stage)
 	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)

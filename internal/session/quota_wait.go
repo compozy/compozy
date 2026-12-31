@@ -97,11 +97,12 @@ type quotaSessionTrack struct {
 	ttlPausedAt       time.Time
 	activeTurn        *quotaActiveTurnSnapshot
 	refusedTurnID     string
+	silentWaitTurnID  string
 }
 
 type quotaWaitTracker struct {
-	// rowMu orders a refusal that takes over a provisional wait row against the rollback of that row.
-	// Take it before mu.
+	// rowMu orders the claim and the rollback of a silent wait against the refusal and the settlement of the
+	// same turn. Take it before Session.mu and mu.
 	rowMu                sync.Mutex
 	mu                   sync.Mutex
 	sessions             map[string]*quotaSessionTrack
