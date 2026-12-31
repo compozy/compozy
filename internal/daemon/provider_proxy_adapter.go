@@ -165,6 +165,13 @@ func (r *bridgeProviderRoute) Identity() string {
 	return r.id
 }
 
+func (r *bridgeProviderRoute) DurableIdentity() string {
+	if r == nil {
+		return ""
+	}
+	return r.durableID
+}
+
 func (r *bridgeProviderRoute) SetRequest() acpsdk.UnstableSetProviderRequest {
 	return acpsdk.UnstableSetProviderRequest{}
 }
@@ -237,6 +244,13 @@ func (r *agyLaunchProviderRoute) Identity() string {
 	return r.id
 }
 
+func (r *agyLaunchProviderRoute) DurableIdentity() string {
+	if r == nil {
+		return ""
+	}
+	return r.durableID
+}
+
 func (r *agyLaunchProviderRoute) SetRequest() acpsdk.UnstableSetProviderRequest {
 	return acpsdk.UnstableSetProviderRequest{}
 }
@@ -300,6 +314,17 @@ func (a *daemonProviderProxyAdapter) ActiveRouteIdentity(providerID string) stri
 		return ""
 	}
 	return a.svc.ActiveRuntimeRouteID(id)
+}
+
+func (a *daemonProviderProxyAdapter) DurableRouteIdentity(providerID string) string {
+	if a == nil || a.svc == nil {
+		return ""
+	}
+	id := compozyconfig.CanonicalProviderName(strings.TrimSpace(providerID))
+	if id == "" {
+		return ""
+	}
+	return a.svc.ActiveRouteID(id)
 }
 
 func (a *daemonProviderProxyAdapter) Active() func() {
@@ -445,6 +470,7 @@ func (d *Daemon) bindProviderProxySubscribers(state *bootState, cleanup *bootCle
 	if state == nil || state.providerProxy == nil {
 		return
 	}
+	tracker := newProviderProxyRouteTracker(state.providerProxy)
 	unsubscribe := state.providerProxy.Subscribe(func(providerID string) {
 		if d.providerPreStarter != nil {
 			d.providerPreStarter.Clear()
@@ -454,6 +480,9 @@ func (d *Daemon) bindProviderProxySubscribers(state *bootState, cleanup *bootCle
 		}
 		if watcher, ok := state.sessions.(interface{ OnProviderProxyChange(string) }); ok {
 			watcher.OnProviderProxyChange(providerID)
+		}
+		if runtimeRouteID, rotated := tracker.Observe(providerID); rotated && state.modelCatalog != nil {
+			state.modelCatalog.RefreshProviderProxyRoute(providerID, runtimeRouteID)
 		}
 	})
 	if cleanup != nil {

@@ -832,6 +832,44 @@ func TestConnectRouteIdentityChangeAndPrivateHTTP(t *testing.T) {
 		}
 	})
 
+	t.Run("Should keep runtime route identity stable across initial cold-boot Poll", func(t *testing.T) {
+		t.Parallel()
+		srv := newRotatableProxy(t, "client-v1", "mgmt-v1")
+		cfg := config.ProviderProxyConfig{
+			Enabled:          true,
+			Kind:             "cliproxyapi",
+			BaseURL:          srv.URL,
+			ClientKeyRef:     ClientRef,
+			ManagementKeyRef: ManagementRef,
+			Providers:        map[string]string{ProviderCodex: RouteAutomatic},
+		}
+		svc := New(Options{
+			Config: cfg,
+			Resolve: func(_ context.Context, ref string) (string, error) {
+				switch ref {
+				case ClientRef:
+					return "client-v1", nil
+				case ManagementRef:
+					return "mgmt-v1", nil
+				default:
+					return "", nil
+				}
+			},
+			Save: func(context.Context, config.ProviderProxyConfig, map[string]string) error { return nil },
+		})
+		beforeDurable := svc.ActiveRouteID(ProviderCodex)
+		beforeRuntime := svc.ActiveRuntimeRouteID(ProviderCodex)
+		if _, err := svc.Poll(t.Context()); err != nil {
+			t.Fatalf("initial cold-boot Poll() error = %v", err)
+		}
+		if got := svc.ActiveRouteID(ProviderCodex); got != beforeDurable {
+			t.Fatalf("ActiveRouteID after cold-boot Poll = %q, want %q", got, beforeDurable)
+		}
+		if got := svc.ActiveRuntimeRouteID(ProviderCodex); got != beforeRuntime {
+			t.Fatalf("ActiveRuntimeRouteID after cold-boot Poll = %q, want %q", got, beforeRuntime)
+		}
+	})
+
 	t.Run("Should require private HTTP acknowledgement before vault resolution or transfer", func(t *testing.T) {
 		t.Parallel()
 		h := newConnectHarness(map[string]string{

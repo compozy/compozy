@@ -36,6 +36,8 @@ const (
 	ut038HeaderSession     = "X-Session-Affinity"
 	ut038ContentTypeJSON   = "application/json"
 	ut038EncodingGzip      = "gzip"
+	ut038EncodingIdentity  = "identity"
+	ut038PassthroughAnswer = `{"ok":true}`
 	ut038ModelsPayload     = `{"data":[{"id":"claude-sonnet-5","owned_by":"anthropic"},{"id":"gpt-5.4","owned_by":"openai"}]}`
 )
 
@@ -256,7 +258,7 @@ func assertBridgeClaudeAndCodexPassthrough(t *testing.T) {
 		w.Header().Set(ut038HeaderContentType, ut038ContentTypeJSON)
 		w.Header().Set(ut038HeaderContentEnc, ut038EncodingGzip)
 		w.WriteHeader(http.StatusOK)
-		writeTestBytes(t, w, gzipTestPayload(t, `{"ok":true}`))
+		writeTestBytes(t, w, gzipTestPayload(t, ut038PassthroughAnswer))
 	})
 
 	_, claudePrep := bindRouteForTest(t, h.source, providerproxy.ProviderClaude)
@@ -277,7 +279,6 @@ func assertBridgeClaudeAndCodexPassthrough(t *testing.T) {
 			ut038HeaderContentEnc: ut038EncodingGzip,
 			ut038HeaderAcceptEnc:  ut038EncodingGzip,
 		},
-		true,
 	)
 
 	codexBody := []byte(`{"model":"gpt-5.4","input":"hi"}`)
@@ -285,7 +286,7 @@ func assertBridgeClaudeAndCodexPassthrough(t *testing.T) {
 		ut038HeaderAuth:      "Bearer " + codexToken,
 		ut038HeaderSession:   "codex-sticky-2",
 		ut038HeaderAcceptEnc: ut038EncodingGzip,
-	}, false)
+	})
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -295,14 +296,14 @@ func assertBridgeClaudeAndCodexPassthrough(t *testing.T) {
 	if captured[0].path != ut038PathMessages || captured[0].rawQuery != "beta=true" ||
 		captured[0].xAPIKey != ut038ClientKey || captured[0].authorization != "" ||
 		captured[0].sessionHeader != "claude-sticky-1" ||
-		captured[0].contentEncoding != ut038EncodingGzip || captured[0].acceptEncoding != ut038EncodingGzip ||
+		captured[0].contentEncoding != ut038EncodingGzip || captured[0].acceptEncoding != ut038EncodingIdentity ||
 		!bytes.Equal(captured[0].body, claudeBody) {
 		t.Fatalf("unexpected upstream Claude request: %+v", captured[0])
 	}
 	if captured[1].path != ut038PathResponses || captured[1].rawQuery != "store=false" ||
 		captured[1].authorization != "Bearer "+ut038ClientKey || captured[1].xAPIKey != "" ||
 		captured[1].sessionHeader != "codex-sticky-2" ||
-		captured[1].acceptEncoding != ut038EncodingGzip || !bytes.Equal(captured[1].body, codexBody) {
+		captured[1].acceptEncoding != ut038EncodingIdentity || !bytes.Equal(captured[1].body, codexBody) {
 		t.Fatalf("unexpected upstream Codex request: %+v", captured[1])
 	}
 }
@@ -328,13 +329,14 @@ func assertBoundTargets(
 	return claudeToken, codexToken
 }
 
+// sendBridgedPassthrough requires a decoded answer: the bridge asks for identity encoding and
+// decodes gzip, because it cannot redact the client key in compressed bytes.
 func sendBridgedPassthrough(
 	t *testing.T,
 	client *http.Client,
 	targetURL string,
 	payload []byte,
 	headers map[string]string,
-	expectGzipResp bool,
 ) {
 	t.Helper()
 	req, err := http.NewRequestWithContext(testutil.Context(t), http.MethodPost, targetURL, bytes.NewReader(payload))
@@ -356,9 +358,9 @@ func sendBridgedPassthrough(
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("POST %s status = %d, want 200", targetURL, resp.StatusCode)
 	}
-	if expectGzipResp && (resp.Header.Get(ut038HeaderContentEnc) != ut038EncodingGzip || len(body) == 0) {
-		t.Fatalf("POST %s encoding=%q len=%d, want gzip body",
-			targetURL, resp.Header.Get(ut038HeaderContentEnc), len(body))
+	if resp.Header.Get(ut038HeaderContentEnc) != "" || string(body) != ut038PassthroughAnswer {
+		t.Fatalf("POST %s encoding=%q body=%q, want the decoded answer",
+			targetURL, resp.Header.Get(ut038HeaderContentEnc), body)
 	}
 }
 

@@ -386,6 +386,10 @@ func (s *LiveProviderSource) executionFingerprintForProvider(
 	)
 }
 
+type durableProviderRouteIdentityReader interface {
+	DurableRouteIdentity(providerID string) string
+}
+
 type activeProviderRouteIdentityReader interface {
 	ActiveRouteIdentity(providerID string) string
 }
@@ -399,11 +403,13 @@ func (s *LiveProviderSource) activeProviderRouteIdentityFor(provider compozyconf
 	if s == nil || s.providerRouteSource == nil || !providerAllowsProxy(provider) {
 		return ""
 	}
-	reader, ok := s.providerRouteSource.(activeProviderRouteIdentityReader)
-	if !ok {
-		return ""
+	if reader, ok := s.providerRouteSource.(durableProviderRouteIdentityReader); ok {
+		return strings.TrimSpace(reader.DurableRouteIdentity(s.providerID))
 	}
-	return strings.TrimSpace(reader.ActiveRouteIdentity(s.providerID))
+	if reader, ok := s.providerRouteSource.(activeProviderRouteIdentityReader); ok {
+		return strings.TrimSpace(reader.ActiveRouteIdentity(s.providerID))
+	}
+	return ""
 }
 
 func providerModelMappingFingerprint(models compozyconfig.ProviderModelsConfig) string {

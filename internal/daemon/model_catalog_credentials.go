@@ -4,11 +4,13 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/modelcatalog"
 	"github.com/compozy/compozy/internal/profile"
+	"github.com/compozy/compozy/internal/providerproxy"
 	"github.com/compozy/compozy/internal/providers"
 	"github.com/compozy/compozy/internal/store"
 )
@@ -169,4 +171,117 @@ func (r *modelCatalogRuntime) RefreshProviderCredentials(profileID, providerID s
 		SourceID:      source.ID(),
 		DiscardBefore: changedAt,
 	})
+}
+
+type providerProxyRouteSnapshot struct {
+	durableID string
+	runtimeID string
+}
+
+type providerProxyRouteTracker struct {
+	svc  *providerproxy.Service
+	mu   sync.Mutex
+	seen map[string]providerProxyRouteSnapshot
+}
+
+func newProviderProxyRouteTracker(svc *providerproxy.Service) *providerProxyRouteTracker {
+	tracker := &providerProxyRouteTracker{
+		svc:  svc,
+		seen: make(map[string]providerProxyRouteSnapshot),
+	}
+	if svc == nil {
+		return tracker
+	}
+	for _, provider := range svc.Status().Providers {
+		id := compozyconfig.CanonicalProviderName(strings.TrimSpace(provider.ProviderID))
+		if id == "" {
+			continue
+		}
+		tracker.seen[id] = providerProxyRouteSnapshot{
+			durableID: svc.ActiveRouteID(id),
+			runtimeID: svc.ActiveRuntimeRouteID(id),
+		}
+	}
+	return tracker
+}
+
+// Observe returns the new runtime route identity and true when a routed provider rotated its
+// in-memory client key while keeping the same durable route identity.
+func (t *providerProxyRouteTracker) Observe(providerID string) (string, bool) {
+	if t == nil || t.svc == nil {
+		return "", false
+	}
+	id := compozyconfig.CanonicalProviderName(strings.TrimSpace(providerID))
+	if id == "" {
+		return "", false
+	}
+	status := t.svc.Status()
+	current := providerProxyRouteSnapshot{
+		durableID: t.svc.ActiveRouteID(id),
+		runtimeID: t.svc.ActiveRuntimeRouteID(id),
+	}
+	t.mu.Lock()
+	prev, hadPrev := t.seen[id]
+	t.seen[id] = current
+	t.mu.Unlock()
+	if !hadPrev || prev.durableID == "" || current.durableID == "" {
+		return "", false
+	}
+	if prev.durableID != current.durableID || prev.runtimeID == current.runtimeID {
+		return "", false
+	}
+	if status.Error != nil && status.State != providerproxy.StateManagementKeyRefused {
+		return "", false
+	}
+	return current.runtimeID, true
+}
+
+// RefreshProviderProxyRoute discovers the models of a provider again after a same-origin proxy
+// client-key rotation, keeping the saved durable command fingerprint while bypassing stored
+// freshness once in memory for the new runtime route.
+func (r *modelCatalogRuntime) RefreshProviderProxyRoute(providerID, runtimeRouteID string) {
+	if r == nil || r.workers == nil {
+		return
+	}
+	id := compozyconfig.CanonicalProviderName(strings.TrimSpace(providerID))
+	runtimeRouteID = strings.TrimSpace(runtimeRouteID)
+	if id == "" || runtimeRouteID == "" {
+		return
+	}
+	r.liveSourcesMu.RLock()
+	hasSource := r.liveSources[id] != nil
+	r.liveSourcesMu.RUnlock()
+	if !hasSource {
+		return
+	}
+	complete, admitted := r.workers.Begin()
+	if !admitted {
+		return
+	}
+	go func() {
+		defer complete()
+		r.liveSourcesMu.RLock()
+		source := r.liveSources[id]
+		r.liveSourcesMu.RUnlock()
+		if source == nil {
+			return
+		}
+		for _, executionContext := range r.catalogExecutionContexts() {
+			if r.ctx.Err() != nil {
+				return
+			}
+			if !source.UsesProviderProxyForProfile(r.ctx, executionContext.ProfileID) {
+				continue
+			}
+			if _, err := r.Refresh(r.ctx, modelcatalog.RefreshOptions{
+				ProviderID:           id,
+				SourceID:             source.ID(),
+				ExecutionContext:     executionContext,
+				InMemoryRouteVersion: runtimeRouteID,
+			}); err != nil {
+				// Refresh logs source failures and maintains the resulting retry schedule.
+				continue
+			}
+		}
+	}()
 }

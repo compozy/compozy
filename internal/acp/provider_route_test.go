@@ -708,7 +708,6 @@ func TestBoundProviderRouteLifecycleAndNoProxy(t *testing.T) {
 
 		_, err := driver.Start(testutil.Context(t), StartOpts{
 			AgentName:       "claude",
-			ProviderName:    "claude",
 			Command:         helperCommand(t),
 			Cwd:             t.TempDir(),
 			Env:             helperEnv("provider_proxy_ok", traceFile),
@@ -724,8 +723,9 @@ func TestBoundProviderRouteLifecycleAndNoProxy(t *testing.T) {
 		if readErr != nil {
 			t.Fatalf("ReadFile(traceFile) error = %v", readErr)
 		}
-		if strings.Contains(string(raw), "providers/set") {
-			t.Fatalf("unbound route sent providers/set: %q", string(raw))
+		lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+		if !slices.Equal(lines, []string{"initialize"}) {
+			t.Fatalf("trace lines = %#v, want [initialize] without providers/set", lines)
 		}
 	})
 }

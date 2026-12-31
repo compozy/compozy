@@ -93,7 +93,7 @@ func (b *Bridge) readRequestBody(
 		fallbackTimer.Stop()
 	}
 	if err != nil {
-		b.handleRequestBodyReadError(w, r, binding, err)
+		b.handleRequestBodyReadError(w, binding, err)
 		return nil, false
 	}
 	return body, true
@@ -140,7 +140,7 @@ func (b *Bridge) acquireBodyReadSlot(
 	case <-acquireCtx.Done():
 		cleanup()
 		if r.Context().Err() != nil {
-			return time.Time{}, nil, false
+			panic(http.ErrAbortHandler)
 		}
 		w.Header().Set(headerConnection, connectionClose)
 		if binding.ctx != nil && binding.ctx.Err() != nil {
@@ -159,13 +159,11 @@ func (b *Bridge) acquireBodyReadSlot(
 
 func (b *Bridge) handleRequestBodyReadError(
 	w http.ResponseWriter,
-	r *http.Request,
 	binding tokenBinding,
 	err error,
 ) {
-	if r.Context().Err() != nil {
-		return
-	}
+	// net/http cancels the request context after each connection read error, also after an expired read
+	// deadline. The context does not prove that the client left, and a return without a status sends 200.
 	w.Header().Set(headerConnection, connectionClose)
 	if binding.ctx != nil && binding.ctx.Err() != nil {
 		b.writeGenAIError(w, http.StatusUnauthorized, errCodeUnauthenticated, msgBridgeTokenRevoked)
