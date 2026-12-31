@@ -521,6 +521,99 @@ func TestAccountRecheck(t *testing.T) {
 		},
 	)
 
+	t.Run(
+		"Should treat verify 401/403 with verified:false as account cooldown while keeping management-key 401/403 refused",
+		func(t *testing.T) {
+			t.Parallel()
+			start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newRecheckTestClock(start)
+			returnAt := start.Add(5 * time.Minute)
+			creds := `{"files":[` +
+				quotaBlockedCredJSON("claude", "acct-1", "idx-1", "one@example.test", returnAt) + `,` +
+				quotaBlockedCredJSON("claude", "acct-2", "idx-2", "two@example.test", returnAt) +
+				`]}`
+
+			s, srv, _ := recheckFixture(t, clock, simplePercentQuota, creds)
+			srv.Set(apiCallPath, proxytest.Response{Status: 200, Body: `{"status_code":200,"body":"{\"used\":5}"}`})
+
+			// 1. Account 1 receives 401 with verified:false -> failed account test, NOT a management-key refusal.
+			srv.Set(verifyPath, proxytest.Response{
+				Status: 401,
+				Body:   `{"status":"error","verified":false,"error":"upstream token expired"}`,
+			})
+			clock.Advance(5 * time.Minute)
+			if !s.recheckDue(t.Context()) {
+				t.Fatal("expected auto recheck for acct-1")
+			}
+			if st := s.Status(); st.State != StateConnected || !st.Recheck.Available || st.Recheck.Reason != "" {
+				t.Fatalf("verify 401 verified:false corrupted proxy state: %+v", st)
+			}
+
+			// 2. Account 2 still runs on the very next auto recheck (management key is still active);
+			//    receiving 403 with verified:false puts only account 2 on cooldown.
+			srv.Set(verifyPath, proxytest.Response{
+				Status: 403,
+				Body:   `{"status":"error","verified":false,"error":"account forbidden"}`,
+			})
+			if !s.recheckDue(t.Context()) {
+				t.Fatal("expected auto recheck for acct-2 while acct-1 is on cooldown")
+			}
+			if st := s.Status(); st.State != StateConnected || !st.Recheck.Available || st.Recheck.Reason != "" {
+				t.Fatalf("verify 403 verified:false corrupted proxy state: %+v", st)
+			}
+			if srv.Hits(verifyPath) != 2 {
+				t.Fatalf("verify hits = %d, want 2", srv.Hits(verifyPath))
+			}
+
+			// Both accounts are now in 30m failure cooldown while management key stays active.
+			clock.Advance(29 * time.Minute)
+			if s.recheckDue(t.Context()) || srv.Hits(verifyPath) != 2 {
+				t.Fatalf("accounts bypassed 30m cooldown after verified:false: hits=%d", srv.Hits(verifyPath))
+			}
+
+			// 3. Management-key 401 ("invalid management key", no verified field) stops all further management calls.
+			srv.Set(verifyPath, proxytest.Response{
+				Status: 401,
+				Body:   `{"error":"invalid management key"}`,
+			})
+			accounts := s.Accounts(ProviderClaude)
+			err := s.Recheck(t.Context(), accounts[0].ID)
+			assertProblemCode(t, err, ProblemCodeManagementKeyRefused)
+			if st := s.Status(); st.State != StateManagementKeyRefused || st.Recheck.Available ||
+				st.Recheck.Reason != RecheckReasonManagementKeyRefused {
+				t.Fatalf("status after invalid management key 401 = %+v, want management_key_refused", st)
+			}
+			beforeVerify := srv.Hits(verifyPath)
+			err = s.Recheck(t.Context(), accounts[1].ID)
+			assertProblemCode(t, err, ProblemCodeManagementKeyRefused)
+			if srv.Hits(verifyPath) != beforeVerify {
+				t.Fatalf(
+					"management refusal suppression failed after 401: hits=%d/%d",
+					srv.Hits(verifyPath),
+					beforeVerify,
+				)
+			}
+
+			// 4. Separate service: 403 blocked-address (no verified field) also refuses and stops after one attempt.
+			s2, srv2, _ := recheckFixture(t, newRecheckTestClock(start), simplePercentQuota, creds)
+			srv2.Set(verifyPath, proxytest.Response{
+				Status: 403,
+				Body:   `{"error":"too many failed management key attempts"}`,
+			})
+			acct2 := s2.Accounts(ProviderClaude)[0].ID
+			err = s2.Recheck(t.Context(), acct2)
+			assertProblemCode(t, err, ProblemCodeManagementKeyRefused)
+			if srv2.Hits(verifyPath) != 1 {
+				t.Fatalf("403 blocked address verify hits = %d, want 1", srv2.Hits(verifyPath))
+			}
+			err = s2.Recheck(t.Context(), acct2)
+			assertProblemCode(t, err, ProblemCodeManagementKeyRefused)
+			if srv2.Hits(verifyPath) != 1 {
+				t.Fatalf("403 blocked address was not suppressed: hits=%d, want 1", srv2.Hits(verifyPath))
+			}
+		},
+	)
+
 	t.Run("Should invalidate in-flight recheck on route replacement without corrupting new route", func(t *testing.T) {
 		t.Parallel()
 		start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)

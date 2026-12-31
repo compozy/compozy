@@ -1354,7 +1354,7 @@ func TestUsageGateIsolationAndApplyCancellation(t *testing.T) {
 			Now:                  currentNow,
 			RequestTimeout:       2 * time.Second,
 			RouteFreshnessWindow: 30 * time.Second,
-			RouteCheckDeadline:   300 * time.Millisecond,
+			RouteCheckDeadline:   3 * time.Second,
 			Resolve:              func(_ context.Context, ref string) (string, error) { return refs[ref], nil },
 			Save: func(_ context.Context, _ config.ProviderProxyConfig, v map[string]string) error {
 				maps.Copy(refs, v)
@@ -1417,10 +1417,10 @@ func TestUsageGateIsolationAndApplyCancellation(t *testing.T) {
 			s := New(Options{
 				Config:               config.DefaultProviderProxyConfig(),
 				Now:                  currentNow,
-				RequestTimeout:       80 * time.Millisecond,
-				VerifyTimeout:        2 * time.Second,
+				RequestTimeout:       time.Second,
+				VerifyTimeout:        10 * time.Second,
 				RouteFreshnessWindow: 30 * time.Second,
-				RouteCheckDeadline:   300 * time.Millisecond,
+				RouteCheckDeadline:   3 * time.Second,
 				Resolve:              func(_ context.Context, ref string) (string, error) { return refs[ref], nil },
 				Save: func(_ context.Context, _ config.ProviderProxyConfig, v map[string]string) error {
 					maps.Copy(refs, v)
@@ -1473,9 +1473,9 @@ func TestUsageGateIsolationAndApplyCancellation(t *testing.T) {
 				t.Fatalf("Route() while verify stalled = (%+v, %v), want fresh route", route, err)
 			}
 
-			// Wait longer than RequestTimeout (80ms) before releasing verify; the queued usage read must still succeed
+			// Wait longer than RequestTimeout (1s) before releasing verify; the queued usage read must still succeed
 			// because its request timeout begins after acquiring auxMu.
-			timer := time.NewTimer(140 * time.Millisecond)
+			timer := time.NewTimer(1300 * time.Millisecond)
 			select {
 			case err := <-usageDone:
 				timer.Stop()

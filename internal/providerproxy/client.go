@@ -233,6 +233,9 @@ func (c *client) handleResponse(
 	key string,
 	out any,
 ) (http.Header, error) {
+	if path == verifyPathSuffix && res.StatusCode != http.StatusOK {
+		return nil, c.classifyVerifyError(ctx, res, key)
+	}
 	switch res.StatusCode {
 	case http.StatusUnauthorized, http.StatusForbidden:
 		if admin {
@@ -240,14 +243,7 @@ func (c *client) handleResponse(
 			return nil, ProblemForState(StateManagementKeyRefused, "")
 		}
 		return nil, ProblemForState(StateClientKeyRefused, "")
-	case http.StatusNotFound:
-		if admin {
-			if path == verifyPathSuffix {
-				return nil, c.classifyVerifyNotFound(ctx, res.Body)
-			}
-			return nil, ProblemForState(StateUpdateRequired, "")
-		}
-	case http.StatusMethodNotAllowed:
+	case http.StatusNotFound, http.StatusMethodNotAllowed:
 		if admin {
 			return nil, ProblemForState(StateUpdateRequired, "")
 		}
@@ -269,35 +265,48 @@ func (c *client) handleResponse(
 	return res.Header, nil
 }
 
-// classifyVerifyNotFound separates a deleted credential 404 ({"error":"auth file not found"} in
-// CLIProxyAPI internal/api/handlers/management/auth_files_v8.go:608-612) and upstream verify 404
-// ({"status":"error","verified":false} at lines 627-638) from a missing verify endpoint.
-func (c *client) classifyVerifyNotFound(ctx context.Context, body io.Reader) error {
+// classifyVerifyError classifies non-200 responses from POST /v8/management/credentials/verify.
+// In CLIProxyAPI (internal/api/handlers/management/auth_files_v8.go:608-639), the handler only
+// writes a JSON boolean "verified" (or 404 {"error":"auth file not found"}) after authenticating
+// the management key. Any 401/403 without a boolean "verified" field (including empty, invalid,
+// or oversized bodies) fails closed and marks the management key refused (invariant 4).
+func (c *client) classifyVerifyError(ctx context.Context, res *http.Response, key string) error {
 	limit := c.responseLimit()
-	data, err := io.ReadAll(io.LimitReader(body, limit+1))
+	data, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
 	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		if res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden {
+			c.gate.markRefused(c.origin, key)
+			return ProblemForState(StateManagementKeyRefused, "")
+		}
 		return ProblemForState(StateUnreachable, c.origin)
 	}
-	if int64(len(data)) <= limit && len(bytes.TrimSpace(data)) > 0 {
-		var payload struct {
-			Error    string `json:"error"`
-			Status   string `json:"status"`
-			Verified *bool  `json:"verified"`
-		}
-		if json.Unmarshal(data, &payload) == nil {
-			if strings.EqualFold(strings.TrimSpace(payload.Error), "auth file not found") {
-				return ProblemForState(ReasonAccountNotFound, "")
-			}
-			if (payload.Verified != nil && !*payload.Verified) ||
-				strings.EqualFold(strings.TrimSpace(payload.Status), "error") {
-				return ProblemForState(StateUnreachable, c.origin)
-			}
-		}
+	var payload struct {
+		Error    string `json:"error"`
+		Verified *bool  `json:"verified"`
 	}
-	return ProblemForState(StateUpdateRequired, "")
+	hasPayload := int64(len(data)) <= limit &&
+		len(bytes.TrimSpace(data)) > 0 &&
+		json.Unmarshal(data, &payload) == nil
+	if hasPayload && payload.Verified != nil {
+		return ProblemForState(StateUnreachable, c.origin)
+	}
+	switch res.StatusCode {
+	case http.StatusUnauthorized, http.StatusForbidden:
+		c.gate.markRefused(c.origin, key)
+		return ProblemForState(StateManagementKeyRefused, "")
+	case http.StatusNotFound:
+		if hasPayload && strings.EqualFold(strings.TrimSpace(payload.Error), "auth file not found") {
+			return ProblemForState(ReasonAccountNotFound, "")
+		}
+		return ProblemForState(StateUpdateRequired, "")
+	case http.StatusMethodNotAllowed:
+		return ProblemForState(StateUpdateRequired, "")
+	default:
+		return ProblemForState(StateUnreachable, c.origin)
+	}
 }
 
 func (c *client) clean(s string, n int) string {

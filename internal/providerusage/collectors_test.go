@@ -999,8 +999,8 @@ func TestProxyCollectorDecoderParity(t *testing.T) {
 	t.Run("Should evaluate ProxyQuotaAvailable and MaskAccountLabel", func(t *testing.T) {
 		t.Parallel()
 		accountBlock := []ProxyAccountBlock{{Quota: true}}
-		opusModelBlock := []ProxyAccountBlock{{Model: "opus", Quota: true}}
-		sonnetModelBlock := []ProxyAccountBlock{{Model: "sonnet", Quota: true}}
+		opusModelBlock := []ProxyAccountBlock{{Model: "claude-opus-5-6", Quota: true}}
+		sonnetModelBlock := []ProxyAccountBlock{{Model: "claude-sonnet-5-6", Quota: true}}
 		unmatchedModelBlock := []ProxyAccountBlock{{Model: "claude-haiku-4", Quota: true}}
 		gpt5ModelBlock := []ProxyAccountBlock{{Model: "gpt-5", Quota: true}}
 		o3ModelBlock := []ProxyAccountBlock{{Model: "o3", Quota: true}}
@@ -2123,14 +2123,21 @@ func TestProxyCollectorAccountFailureAndCooldown(t *testing.T) {
 						UsedPercent: new(25.0),
 					},
 					{ID: "weekly_opus", Label: "Weekly · Opus", Kind: WindowKindModel, UsedPercent: new(30.0)},
+					{
+						ID:          "model:sonnet:weekly",
+						Label:       "Weekly · Sonnet",
+						Kind:        WindowKindModel,
+						UsedPercent: new(35.0),
+					},
 				}
 			}
 
-			// Exact model matching: gpt-5 block must not touch gpt-5-mini; opus matches weekly_opus.
+			// Exact matching for non-Claude (gpt-5 must not touch gpt-5-mini); full model ID segment matching for Claude.
 			matched := applyProxyBlocks(baseWindows(), []ProxyAccountBlock{
 				{Model: "gpt-5", Quota: true, RetryAt: &twoHours},
 				{Model: "gpt-5", Quota: true, RetryAt: &tenMinutes},
-				{Model: "opus", Quota: true, RetryAt: &tenMinutes},
+				{Model: "claude-opus-5-6", Quota: true, RetryAt: &tenMinutes},
+				{Model: "claude-sonnet-5-6", Quota: true, RetryAt: &twoHours},
 			}, now)
 			requireEqual(t, 20.0, *matched[0].UsedPercent)
 			requireEqual(t, 100.0, *matched[1].UsedPercent)
@@ -2139,6 +2146,8 @@ func TestProxyCollectorAccountFailureAndCooldown(t *testing.T) {
 			requireEqual(t, (*time.Time)(nil), matched[2].ResetsAt)
 			requireEqual(t, 100.0, *matched[3].UsedPercent)
 			requireEqual(t, true, matched[3].ResetsAt != nil && matched[3].ResetsAt.Equal(tenMinutes))
+			requireEqual(t, 100.0, *matched[4].UsedPercent)
+			requireEqual(t, true, matched[4].ResetsAt != nil && matched[4].ResetsAt.Equal(twoHours))
 
 			// Order independence and unknown-retry precedence on account-wide blocks.
 			ordered := applyProxyBlocks(baseWindows(), []ProxyAccountBlock{
