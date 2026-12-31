@@ -110,6 +110,44 @@ func (c *testQuotaClock) Advance(d time.Duration) time.Time {
 	return c.now
 }
 
+// seedQuotaReplay stores the queue rows that the refusal of refusedTurn writes. The wait row has the ID
+// "wait-<refusedTurn>" and each follower gets the row "<id>-again".
+func seedQuotaReplay(
+	t testing.TB, db *globaldb.GlobalDB, sessionID, refusedTurn, replayTurn string, attempt int, followers ...string,
+) {
+	t.Helper()
+	now := time.Now()
+	refused := &store.SessionInputRefusedBatch{}
+	for _, id := range followers {
+		refused.Followers = append(refused.Followers, store.SessionInputRefusedFollower{
+			EntryID: id, RestoredID: id + "-again", TurnID: id + "-again-turn",
+		})
+	}
+	if _, created, err := db.EnqueueQuotaWaitInput(t.Context(), store.SessionInputQueueInsert{
+		ID: "wait-" + refusedTurn, SessionID: sessionID, TurnID: replayTurn, Text: "question",
+		QuotaWait: &store.SessionInputQuotaWait{
+			Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: refusedTurn, Provider: "claude",
+			WaitStartedAt: now, RefusedAt: now, Attempt: attempt,
+		},
+		Refused: refused, Now: now,
+	}); err != nil || !created {
+		t.Fatalf("EnqueueQuotaWaitInput(%s) = %t, %v; want a new wait row", refusedTurn, created, err)
+	}
+}
+
+// sendQuotaTestRow records that turnID sent the queue row.
+func sendQuotaTestRow(t testing.TB, db *globaldb.GlobalDB, sessionID, entryID, turnID string) {
+	t.Helper()
+	if _, err := db.DB().ExecContext(t.Context(),
+		`UPDATE session_input_queue SET status = 'dispatching' WHERE id = ? AND session_id = ?`, entryID, sessionID,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.MarkSessionInputSentInTurn(t.Context(), sessionID, entryID, turnID, time.Now()); err != nil {
+		t.Fatalf("MarkSessionInputSentInTurn(%s) error = %v", entryID, err)
+	}
+}
+
 func newQuotaTestHarness(
 	t testing.TB,
 	clock *testQuotaClock,
@@ -2051,6 +2089,7 @@ func TestQuotaGateSchedulingAndPermits(t *testing.T) {
 			})
 			router := newBoundTestProxyRouter("claude", "r1")
 			h, db := newQuotaTestHarness(t, clock, pools, router)
+			cleanupTestManager(t, h.manager)
 			h.manager.quotaGate.firstOutputTimeout = 20 * time.Millisecond
 			h.manager.quotaGate.staggerSpacing = 15 * time.Millisecond
 			h.manager.quotaGate.permitUnusedTTL = 40 * time.Millisecond
@@ -2395,6 +2434,418 @@ func TestQuotaGateSchedulingAndPermits(t *testing.T) {
 					"cancel vs claim race must have exactly one winner: cancelWon=%t claimWon=%t",
 					cancelWon,
 					claimWon,
+				)
+			}
+		},
+	)
+
+	t.Run(
+		"Should continue release after later permit expiry and reset order on pool change or refusal (UT-022)",
+		func(t *testing.T) {
+			t.Parallel()
+			now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(now)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "sonnet", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ResumeSessions: true,
+			})
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, _ := newQuotaTestHarness(t, clock, pools, router)
+			cleanupTestManager(t, h.manager)
+			h.manager.quotaGate.firstOutputTimeout = 30 * time.Second
+			h.manager.quotaGate.staggerSpacing = 2 * time.Second
+			h.manager.quotaGate.permitUnusedTTL = 60 * time.Second
+
+			dispatched := make(chan string, 16)
+			h.manager.quotaGate.onDispatch = func(sessionID string) {
+				dispatched <- sessionID
+			}
+
+			key := makeQuotaGateKey("r1", "claude", "sonnet")
+			h.manager.registerQuotaGateWait("s1", key, now.Add(-3*time.Minute), time.Time{}, false, false, "in-1")
+			h.manager.registerQuotaGateWait("s2", key, now.Add(-2*time.Minute), time.Time{}, false, false, "in-2")
+			h.manager.registerQuotaGateWait("s3", key, now.Add(-1*time.Minute), time.Time{}, false, false, "in-3")
+
+			pools.Set("claude", "sonnet", ProviderPoolState{
+				Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+			})
+			h.manager.ProviderPoolChanged("claude")
+			if got := <-dispatched; got != "s1" {
+				t.Fatalf("probe released = %q, want s1", got)
+			}
+			h.manager.quotaGateOnDispatched("s1", "in-1")
+			h.manager.quotaGateOnFirstOutput("s1")
+			if got := <-dispatched; got != "s2" {
+				t.Fatalf("second released = %q, want s2", got)
+			}
+
+			// Later permit for s2 expires unused past spacing -> s3 releases now and s2 keeps its
+			// registration to receive a permit after s3 once release spacing elapses.
+			clock.Advance(3 * time.Second)
+			h.manager.quotaGate.mu.Lock()
+			s2Permit := h.manager.quotaGate.permits["s2"]
+			s2Seq := s2Permit.expirySeq
+			h.manager.quotaGate.mu.Unlock()
+			h.manager.expireUnusedQuotaPermit("s2", s2Permit, s2Seq)
+			if got := <-dispatched; got != "s3" {
+				t.Fatalf("release after later permit expiry = %q, want s3", got)
+			}
+			h.manager.quotaGate.mu.Lock()
+			_, s2Registered := h.manager.quotaGate.sessions["s2"]
+			pool := h.manager.quotaGate.pools[key]
+			s2EntryPresent := pool != nil && pool.entries["s2"] != nil
+			seqBeforeSpacing := pool.timerSeq
+			h.manager.quotaGate.mu.Unlock()
+			if !s2Registered || !s2EntryPresent {
+				t.Fatalf(
+					"s2 lost registration after unused expiry: registered=%t entry=%t",
+					s2Registered,
+					s2EntryPresent,
+				)
+			}
+
+			clock.Advance(time.Second)
+			h.manager.onQuotaGatePoolTimer(key, seqBeforeSpacing)
+			select {
+			case got := <-dispatched:
+				t.Fatalf("s2 released before spacing elapsed: %q", got)
+			default:
+			}
+
+			clock.Advance(time.Second)
+			h.manager.quotaGate.mu.Lock()
+			seqAtSpacing := h.manager.quotaGate.pools[key].timerSeq
+			h.manager.quotaGate.mu.Unlock()
+			h.manager.onQuotaGatePoolTimer(key, seqAtSpacing)
+			if got := <-dispatched; got != "s2" {
+				t.Fatalf("expired session re-release after s3 = %q, want s2", got)
+			}
+
+			// Pool change resets expired deferral order back to oldest waitStartedAt.
+			h.manager.unregisterQuotaGateSession("s2")
+			h.manager.unregisterQuotaGateSession("s3")
+			h.manager.registerQuotaGateWait("s-early", key, now.Add(-10*time.Minute), time.Time{}, false, false, "in-e")
+			h.manager.registerQuotaGateWait("s-late", key, now.Add(-1*time.Minute), time.Time{}, false, false, "in-l")
+			h.manager.ProviderPoolChanged("claude")
+			if got := <-dispatched; got != "s-early" {
+				t.Fatalf("initial probe = %q, want s-early", got)
+			}
+			h.manager.quotaGate.mu.Lock()
+			earlyPermit := h.manager.quotaGate.permits["s-early"]
+			earlySeq := earlyPermit.expirySeq
+			h.manager.quotaGate.mu.Unlock()
+			h.manager.expireUnusedQuotaPermit("s-early", earlyPermit, earlySeq)
+			if got := <-dispatched; got != "s-late" {
+				t.Fatalf("after s-early expiry = %q, want s-late", got)
+			}
+
+			pools.Set("claude", "sonnet", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ResumeSessions: true,
+			})
+			h.manager.ProviderPoolChanged("claude")
+			pools.Set("claude", "sonnet", ProviderPoolState{
+				Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+			})
+			h.manager.ProviderPoolChanged("claude")
+			if got := <-dispatched; got != "s-early" {
+				t.Fatalf("first released after pool change reset = %q, want s-early", got)
+			}
+
+			// New refusal also resets expired deferral order back to oldest waitStartedAt.
+			h.manager.quotaGate.mu.Lock()
+			earlyPermit2 := h.manager.quotaGate.permits["s-early"]
+			earlySeq2 := earlyPermit2.expirySeq
+			h.manager.quotaGate.mu.Unlock()
+			h.manager.expireUnusedQuotaPermit("s-early", earlyPermit2, earlySeq2)
+			if got := <-dispatched; got != "s-late" {
+				t.Fatalf("after second s-early expiry = %q, want s-late", got)
+			}
+			h.manager.quotaGateOnRefusal(key, "s-late")
+			h.manager.ProviderPoolChanged("claude")
+			if got := <-dispatched; got != "s-early" {
+				t.Fatalf("first released after refusal reset = %q, want s-early", got)
+			}
+		},
+	)
+
+	t.Run(
+		"Should re-grant an expired single-session permit after release spacing rather than immediately (UT-022)",
+		func(t *testing.T) {
+			t.Parallel()
+			now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(now)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "sonnet", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ResumeSessions: true,
+			})
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, _ := newQuotaTestHarness(t, clock, pools, router)
+			cleanupTestManager(t, h.manager)
+			h.manager.quotaGate.firstOutputTimeout = 30 * time.Second
+			h.manager.quotaGate.staggerSpacing = 2 * time.Second
+			h.manager.quotaGate.permitUnusedTTL = 60 * time.Second
+
+			dispatched := make(chan string, 8)
+			h.manager.quotaGate.onDispatch = func(sessionID string) {
+				dispatched <- sessionID
+			}
+
+			key := makeQuotaGateKey("r1", "claude", "sonnet")
+			h.manager.registerQuotaGateWait(
+				"s-only",
+				key,
+				now.Add(-5*time.Minute),
+				time.Time{},
+				false,
+				false,
+				"in-only",
+			)
+			pools.Set("claude", "sonnet", ProviderPoolState{
+				Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+			})
+			h.manager.ProviderPoolChanged("claude")
+			if got := <-dispatched; got != "s-only" {
+				t.Fatalf("initial single-session grant = %q, want s-only", got)
+			}
+
+			// Probe expiry on the only session must wait for release spacing, not loop immediately.
+			h.manager.quotaGate.mu.Lock()
+			p1 := h.manager.quotaGate.permits["s-only"]
+			seq1 := p1.expirySeq
+			h.manager.quotaGate.mu.Unlock()
+			h.manager.expireUnusedQuotaPermit("s-only", p1, seq1)
+			select {
+			case got := <-dispatched:
+				t.Fatalf("single session re-granted immediately on expiry: %q", got)
+			default:
+			}
+			h.manager.quotaGate.mu.Lock()
+			pool := h.manager.quotaGate.pools[key]
+			_, stillReg := h.manager.quotaGate.sessions["s-only"]
+			timerArmed := pool != nil && pool.releaseTimer != nil
+			tSeq1 := pool.timerSeq
+			h.manager.quotaGate.mu.Unlock()
+			if !stillReg || !timerArmed {
+				t.Fatalf("single-session state after expiry: registered=%t timerArmed=%t, want true/true",
+					stillReg, timerArmed)
+			}
+
+			clock.Advance(time.Second)
+			h.manager.onQuotaGatePoolTimer(key, tSeq1)
+			select {
+			case got := <-dispatched:
+				t.Fatalf("single session re-granted before release spacing: %q", got)
+			default:
+			}
+
+			clock.Advance(time.Second)
+			h.manager.quotaGate.mu.Lock()
+			tSeq2 := h.manager.quotaGate.pools[key].timerSeq
+			h.manager.quotaGate.mu.Unlock()
+			h.manager.onQuotaGatePoolTimer(key, tSeq2)
+			if got := <-dispatched; got != "s-only" {
+				t.Fatalf("single session re-grant after spacing = %q, want s-only", got)
+			}
+
+			// Subsequent expiry when pool.releasing is false also waits for release spacing.
+			clock.Advance(5 * time.Second)
+			h.manager.quotaGate.mu.Lock()
+			p2 := h.manager.quotaGate.permits["s-only"]
+			seq2 := p2.expirySeq
+			releasingBeforeSecondExpiry := h.manager.quotaGate.pools[key].releasing
+			h.manager.quotaGate.mu.Unlock()
+			if releasingBeforeSecondExpiry {
+				t.Fatal("expected pool.releasing=false when no other waiting sessions remain")
+			}
+			h.manager.expireUnusedQuotaPermit("s-only", p2, seq2)
+			select {
+			case got := <-dispatched:
+				t.Fatalf("single session re-granted immediately on non-probe expiry: %q", got)
+			default:
+			}
+			clock.Advance(2 * time.Second)
+			h.manager.quotaGate.mu.Lock()
+			tSeq3 := h.manager.quotaGate.pools[key].timerSeq
+			h.manager.quotaGate.mu.Unlock()
+			h.manager.onQuotaGatePoolTimer(key, tSeq3)
+			if got := <-dispatched; got != "s-only" {
+				t.Fatalf("single session re-grant after second expiry spacing = %q, want s-only", got)
+			}
+		},
+	)
+
+	t.Run(
+		"Should enforce pool release spacing across unrelated ProviderPoolChanged callbacks",
+		func(t *testing.T) {
+			t.Parallel()
+			now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(now)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "sonnet", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ResumeSessions: true,
+			})
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, _ := newQuotaTestHarness(t, clock, pools, router)
+			cleanupTestManager(t, h.manager)
+			h.manager.quotaGate.firstOutputTimeout = 30 * time.Second
+			h.manager.quotaGate.staggerSpacing = 2 * time.Second
+			h.manager.quotaGate.permitUnusedTTL = 60 * time.Second
+
+			dispatched := make(chan string, 8)
+			h.manager.quotaGate.onDispatch = func(sessionID string) {
+				dispatched <- sessionID
+			}
+
+			key := makeQuotaGateKey("r1", "claude", "sonnet")
+			h.manager.registerQuotaGateWait("s1", key, now.Add(-3*time.Minute), time.Time{}, false, false, "in-1")
+			h.manager.registerQuotaGateWait("s2", key, now.Add(-2*time.Minute), time.Time{}, false, false, "in-2")
+			h.manager.registerQuotaGateWait("s3", key, now.Add(-1*time.Minute), time.Time{}, false, false, "in-3")
+
+			pools.Set("claude", "sonnet", ProviderPoolState{
+				Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+			})
+			h.manager.ProviderPoolChanged("claude")
+			if got := <-dispatched; got != "s1" {
+				t.Fatalf("probe released = %q, want s1", got)
+			}
+			h.manager.quotaGateOnDispatched("s1", "in-1")
+			h.manager.quotaGateOnFirstOutput("s1")
+			if got := <-dispatched; got != "s2" {
+				t.Fatalf("second released = %q, want s2", got)
+			}
+
+			// An unrelated provider change during the 2s interval must not grant s3 early.
+			clock.Advance(500 * time.Millisecond)
+			pools.Set("codex", "", ProviderPoolState{
+				Status: ProviderPoolOpen, RouteID: "r-codex", ResumeSessions: true,
+			})
+			h.manager.ProviderPoolChanged("")
+			h.manager.ProviderPoolChanged("claude")
+			select {
+			case got := <-dispatched:
+				t.Fatalf("unrelated pool change granted %q before 2s spacing", got)
+			default:
+			}
+
+			clock.Advance(1499 * time.Millisecond)
+			h.manager.ProviderPoolChanged("")
+			select {
+			case got := <-dispatched:
+				t.Fatalf("pool change at 1999ms granted %q before 2s spacing", got)
+			default:
+			}
+
+			// Once the 2s spacing elapses, the release timer grants s3.
+			clock.Advance(time.Millisecond)
+			h.manager.quotaGate.mu.Lock()
+			tSeq := h.manager.quotaGate.pools[key].timerSeq
+			h.manager.quotaGate.mu.Unlock()
+			h.manager.onQuotaGatePoolTimer(key, tSeq)
+			if got := <-dispatched; got != "s3" {
+				t.Fatalf("third released at 2s = %q, want s3", got)
+			}
+		},
+	)
+
+	t.Run(
+		"Should reset reopen retry state only when the pool state changes in a relevant way",
+		func(t *testing.T) {
+			t.Parallel()
+			now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(now)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "sonnet", ProviderPoolState{
+				Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+			})
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, _ := newQuotaTestHarness(t, clock, pools, router)
+			cleanupTestManager(t, h.manager)
+			h.manager.quotaGate.firstOutputTimeout = 30 * time.Second
+			h.manager.quotaGate.staggerSpacing = 2 * time.Second
+			h.manager.quotaGate.permitUnusedTTL = 60 * time.Second
+			h.manager.quotaGate.repeatWait = func(int) time.Duration {
+				return time.Minute
+			}
+
+			dispatched := make(chan string, 8)
+			h.manager.quotaGate.onDispatch = func(sessionID string) {
+				dispatched <- sessionID
+			}
+
+			key := makeQuotaGateKey("r1", "claude", "sonnet")
+			h.manager.registerQuotaGateWait("s1", key, now.Add(-5*time.Minute), time.Time{}, false, true, "in-1")
+
+			// First reopen failure sets failure count and backoff delay.
+			ctx := testutil.Context(t)
+			h.manager.handleQuotaReopenFailure(ctx, "s1", "resume", errors.New("sqlite busy"))
+			wantNotBefore := now.Add(time.Minute)
+
+			// Unrelated provider change or unchanged Claude callback must preserve delay and failure count.
+			clock.Advance(10 * time.Second)
+			pools.Set("codex", "", ProviderPoolState{
+				Status: ProviderPoolOpen, RouteID: "r-codex", ResumeSessions: true,
+			})
+			h.manager.ProviderPoolChanged("")
+			h.manager.ProviderPoolChanged("claude")
+			select {
+			case got := <-dispatched:
+				t.Fatalf("unchanged pool state granted %q while reopen delay active", got)
+			default:
+			}
+			h.manager.quotaGate.mu.Lock()
+			failuresAfterNoop := h.manager.quotaGate.reopenFailures["s1"]
+			notBeforeAfterNoop := h.manager.quotaGate.pools[key].entries["s1"].reopenNotBefore
+			h.manager.quotaGate.mu.Unlock()
+			if failuresAfterNoop != 1 || !notBeforeAfterNoop.Equal(wantNotBefore) {
+				t.Fatalf(
+					"after unchanged callback: failures=%d notBefore=%s, want 1 and %s",
+					failuresAfterNoop, notBeforeAfterNoop, wantNotBefore,
+				)
+			}
+
+			// Reach pause limit; unchanged pool callbacks must keep pause intact.
+			for range quotaGateMaxRefusals - 1 {
+				h.manager.handleQuotaReopenFailure(ctx, "s1", "resume", errors.New("sqlite busy"))
+			}
+			h.manager.ProviderPoolChanged("")
+			h.manager.ProviderPoolChanged("claude")
+			select {
+			case got := <-dispatched:
+				t.Fatalf("unchanged pool state unpaused and granted %q", got)
+			default:
+			}
+			h.manager.quotaGate.mu.Lock()
+			pausedAfterNoop := h.manager.quotaGate.pools[key].entries["s1"].reopenPaused
+			failuresAtPause := h.manager.quotaGate.reopenFailures["s1"]
+			h.manager.quotaGate.mu.Unlock()
+			if !pausedAfterNoop || failuresAtPause != quotaGateMaxRefusals {
+				t.Fatalf(
+					"after unchanged callback while paused: paused=%t failures=%d, want true and %d",
+					pausedAfterNoop, failuresAtPause, quotaGateMaxRefusals,
+				)
+			}
+
+			// Relevant transition on the pool (route change) clears pause, delay, and failures, and releases s1.
+			pools.Set("claude", "sonnet", ProviderPoolState{
+				Status: ProviderPoolOpen, RouteID: "r2", ResumeSessions: true,
+			})
+			h.manager.ProviderPoolChanged("claude")
+			if got := <-dispatched; got != "s1" {
+				t.Fatalf("release after relevant route transition = %q, want s1", got)
+			}
+			h.manager.quotaGate.mu.Lock()
+			failuresAfterChange := h.manager.quotaGate.reopenFailures["s1"]
+			entryAfterChange := h.manager.quotaGate.pools[key].entries["s1"]
+			pausedAfterChange := entryAfterChange != nil && entryAfterChange.reopenPaused
+			notBeforeAfterChange := time.Time{}
+			if entryAfterChange != nil {
+				notBeforeAfterChange = entryAfterChange.reopenNotBefore
+			}
+			h.manager.quotaGate.mu.Unlock()
+			if failuresAfterChange != 0 || pausedAfterChange || !notBeforeAfterChange.IsZero() {
+				t.Fatalf(
+					"after relevant pool transition: failures=%d paused=%t notBefore=%s, want 0/false/zero",
+					failuresAfterChange, pausedAfterChange, notBeforeAfterChange,
 				)
 			}
 		},
@@ -4909,6 +5360,7 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 						Lineage: &store.SessionLineage{
 							ParentSessionID: parent.ID, RootSessionID: parent.ID,
 							SpawnDepth: 1, AutoStopOnParent: true,
+							TTLExpiresAt: new(now.Add(24 * time.Hour)),
 						},
 					}))
 					if err != nil {
@@ -5588,6 +6040,9 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 				Text:      quotaContinuePromptHeader,
 				Mode:      store.SessionInputQueueModeQueue,
 				OwnerKind: store.SessionInputOwnerSynthetic,
+				SyntheticPrompt: &store.SessionInputSyntheticPrompt{
+					RunID: "run-cont-boundary", Metadata: quotaContinueTestMetadata(t),
+				},
 				QuotaWait: &store.SessionInputQuotaWait{
 					Mode: store.SessionInputQuotaWaitModeContinue, SourceTurnID: "t-cont-boundary-src",
 					Provider: "claude", RouteID: "r1", WaitStartedAt: now, RefusedAt: now, Attempt: 1,
@@ -5811,8 +6266,12 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 			if _, _, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
 				ID: "in-unreadable-cont", SessionID: sess.ID,
 				MessageID: store.QuotaWaitMessageID("t-unreadable-cont"),
+				TurnID:    "turn-unreadable-cont",
 				Text:      "continue work", Mode: store.SessionInputQueueModeQueue,
 				OwnerKind: store.SessionInputOwnerSynthetic,
+				SyntheticPrompt: &store.SessionInputSyntheticPrompt{
+					RunID: "run-unreadable-cont", Metadata: quotaContinueTestMetadata(t),
+				},
 				QuotaWait: &store.SessionInputQuotaWait{
 					Mode: store.SessionInputQuotaWaitModeContinue, SourceTurnID: "t-unreadable-cont",
 					Provider: "claude", RouteID: "r1", WaitStartedAt: now, RefusedAt: now, Attempt: 1,
@@ -6593,4 +7052,112 @@ func TestOperatorQuotaWaitAdmissionErrors(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Invariant: worker TTL shift for a quota wait is idempotent across duplicate dispatches,
+// incremental across multi-segment retries and cancellations, and resets for a new wait.
+// Owner: session quota wait lifetime accounting (A-06).
+func TestQuotaWaitWorkerTTLAccounting(t *testing.T) {
+	t.Parallel()
+	ctx := testutil.Context(t)
+	start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+	clock := newTestQuotaClock(start)
+	pools := newMutableTestProviderPools()
+	router := newBoundTestProxyRouter("claude", "r1")
+	h, _ := newQuotaTestHarness(t, clock, pools, router)
+
+	ttl := start.Add(10 * time.Minute)
+	sess, err := h.manager.Create(ctx, new(CreateOpts{
+		AgentName: "coder", Name: "a06-unit-worker", Workspace: h.workspaceID,
+		Lineage: &store.SessionLineage{TTLExpiresAt: &ttl},
+	}))
+	if err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+
+	// Segment 1: wait 20m, shift at dispatch -> exact +20m.
+	clock.Advance(20 * time.Minute)
+	if delta := h.manager.shiftWorkerTTLForQuotaWait(ctx, sess, start, start, clock.Now()); delta != 20*time.Minute {
+		t.Fatalf("first shift delta = %v, want 20m", delta)
+	}
+	want := ttl.Add(20 * time.Minute)
+	if got := sess.Meta().Lineage.TTLExpiresAt; got == nil || !got.Equal(want) {
+		t.Fatalf("TTL after first shift = %v, want %v", got, want)
+	}
+
+	// Duplicate call for the same segment at the same timestamp must be a no-op.
+	if delta := h.manager.shiftWorkerTTLForQuotaWait(ctx, sess, start, start, clock.Now()); delta != 0 {
+		t.Fatalf("duplicate shift delta = %v, want 0", delta)
+	}
+
+	// Release-and-retry of the exact same segment 2m later adds only the incremental +2m.
+	clock.Advance(2 * time.Minute)
+	if delta := h.manager.shiftWorkerTTLForQuotaWait(ctx, sess, start, start, clock.Now()); delta != 2*time.Minute {
+		t.Fatalf("retry shift delta = %v, want 2m", delta)
+	}
+	want = ttl.Add(22 * time.Minute)
+	if got := sess.Meta().Lineage.TTLExpiresAt; got == nil || !got.Equal(want) {
+		t.Fatalf("TTL after incremental retry shift = %v, want %v", got, want)
+	}
+
+	// Attempt 1 ran for 3m, then hit a 2nd refusal (RefusedAt = start + 25m) and waited 4m (to start + 29m).
+	// Only the 4m wait segment is added; the 3m of execution time is excluded.
+	clock.Advance(3 * time.Minute)
+	secondRefusalAt := clock.Now()
+	clock.Advance(4 * time.Minute)
+	if delta := h.manager.shiftWorkerTTLForQuotaWait(
+		ctx, sess, start, secondRefusalAt, clock.Now(),
+	); delta != 4*time.Minute {
+		t.Fatalf("second segment shift delta = %v, want 4m", delta)
+	}
+	want = ttl.Add(26 * time.Minute)
+	if got := sess.Meta().Lineage.TTLExpiresAt; got == nil || !got.Equal(want) {
+		t.Fatalf("TTL after second segment shift = %v, want %v", got, want)
+	}
+
+	// Operator cancellation when already accounted must be a no-op; a later cancel with
+	// elapsed now-start (after clearSession) shifts only the remaining unshifted portion.
+	h.manager.pauseQuotaWaitLifetimes(ctx, sess, start)
+	h.manager.resumeQuotaWaitLifetimes(ctx, sess, 26*time.Minute)
+	if got := sess.Meta().Lineage.TTLExpiresAt; got == nil || !got.Equal(want) {
+		t.Fatalf("TTL after already-accounted cancel = %v, want %v", got, want)
+	}
+	h.manager.resumeQuotaWaitLifetimes(ctx, sess, clock.Now().Sub(start))
+	want = ttl.Add(29 * time.Minute)
+	if got := sess.Meta().Lineage.TTLExpiresAt; got == nil || !got.Equal(want) {
+		t.Fatalf("TTL after incremental cancel = %v, want %v", got, want)
+	}
+
+	// A distinct second wait starts later and shifts cleanly on its own.
+	clock.Advance(5 * time.Minute)
+	secondWaitStart := clock.Now()
+	clock.Advance(7 * time.Minute)
+	if delta := h.manager.shiftWorkerTTLForQuotaWait(
+		ctx, sess, secondWaitStart, secondWaitStart, clock.Now(),
+	); delta != 7*time.Minute {
+		t.Fatalf("new wait shift delta = %v, want 7m", delta)
+	}
+	want = ttl.Add(36 * time.Minute)
+	if got := sess.Meta().Lineage.TTLExpiresAt; got == nil || !got.Equal(want) {
+		t.Fatalf("TTL after new wait = %v, want %v", got, want)
+	}
+	diskMeta, err := h.manager.readMetaWithContext(ctx, sess.ID)
+	if err != nil {
+		t.Fatalf("readMetaWithContext() error = %v", err)
+	}
+	if diskMeta.Lineage == nil || diskMeta.Lineage.TTLExpiresAt == nil || !diskMeta.Lineage.TTLExpiresAt.Equal(want) {
+		t.Fatalf("persisted TTL = %+v, want %v", diskMeta.Lineage, want)
+	}
+}
+
+func quotaContinueTestMetadata(t *testing.T) json.RawMessage {
+	t.Helper()
+	metadata, err := json.Marshal(acp.PromptSyntheticMeta{
+		Kind:   store.ProviderQuotaResumeKind,
+		Reason: quotaContinueSyntheticReason,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return metadata
 }

@@ -39,6 +39,12 @@ func RestoredInputSuffix(sourceTurnID string) string {
 	return restoredInputInfix + strings.TrimSpace(sourceTurnID)
 }
 
+// RestoredInputPrefix returns the message id prefix of each row that carries messageID again.
+func RestoredInputPrefix(messageID string) string {
+	original, _ := OriginalInputMessageID(strings.TrimSpace(messageID))
+	return original + restoredInputInfix
+}
+
 // RestoredInputMessageID returns the message id of the row that carries a refused input again. A row
 // without a message id uses its queue id, so the result is unique in each source turn.
 func RestoredInputMessageID(messageID, entryID, sourceTurnID string) string {
@@ -50,4 +56,10 @@ func RestoredInputMessageID(messageID, entryID, sourceTurnID string) string {
 func OriginalInputMessageID(messageID string) (string, bool) {
 	original, _, restored := strings.Cut(messageID, restoredInputInfix)
 	return original, restored
+}
+
+// RestoredInputSourceTurnID returns the turn that recorded and lost the input of a restored row.
+func RestoredInputSourceTurnID(messageID string) string {
+	_, sourceTurnID, _ := strings.Cut(messageID, restoredInputInfix)
+	return sourceTurnID
 }

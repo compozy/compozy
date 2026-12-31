@@ -2,10 +2,12 @@ package session
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/transcript"
 )
 
 // replyWatchCoversWake settles a wake whose result already reaches the creator as the reply of a watched turn.
@@ -46,23 +48,18 @@ func (m *Manager) creatorReplyCoversTurn(
 		if strings.TrimSpace(watch.TargetSessionID) != strings.TrimSpace(childSessionID) {
 			continue
 		}
-		if watch.TurnID != "" {
-			if watch.TurnID == turnID {
-				return true
-			}
+		if watch.TurnID == turnID {
+			return true
+		}
+		if watch.TurnID != "" && watch.State != store.ReplyWatchArmed {
 			continue
 		}
-		admission, inputs, err := service.store.ReplyWatchEvidence(ctx, watch)
+		answer, err := service.watchAnswerTurn(ctx, watch)
 		if err != nil {
 			m.logReplyWatchLookupFailure(ctx, creatorSessionID, childSessionID, err)
 			continue
 		}
-		consumed, err := m.replyMessageTurn(ctx, watch, admission, inputs, false)
-		if err != nil {
-			m.logReplyWatchLookupFailure(ctx, creatorSessionID, childSessionID, err)
-			continue
-		}
-		if consumed == turnID {
+		if answer.answers(turnID) {
 			return true
 		}
 	}
@@ -73,7 +70,7 @@ func (m *Manager) creatorReplyCoversTurn(
 func (s *replyWatchService) deliveredCreatorReply(
 	ctx context.Context, creatorSessionID, childSessionID, turnID string,
 ) bool {
-	matched, err := s.manager.findReplyInputTurn(ctx, childSessionID, turnID, func(event *acp.AgentEvent) bool {
+	covers := func(event *acp.AgentEvent) bool {
 		origin := event.PromptOrigin()
 		if !origin.IsSessionMessage() || originAddress(origin) != creatorSessionID || origin.ReplyWatchID == "" {
 			return false
@@ -86,12 +83,25 @@ func (s *replyWatchService) deliveredCreatorReply(
 		return found && watch.ID == origin.ReplyWatchID && watch.SenderSessionID == creatorSessionID &&
 			watch.TurnID == turnID && watch.State == store.ReplyWatchDelivered &&
 			(watch.Outcome == store.ReplyOutcomeCompleted || watch.Outcome == store.ReplyOutcomeFailed)
-	})
+	}
+	matched, err := s.manager.findReplyInputTurn(ctx, childSessionID, turnID, covers)
 	if err != nil {
 		s.manager.logReplyWatchLookupFailure(ctx, creatorSessionID, childSessionID, err)
 		return false
 	}
-	return matched == turnID
+	if matched == turnID {
+		return true
+	}
+	// A quota replay has no input event of its own.
+	inputs, err := s.manager.refusedInputEvents(ctx, childSessionID, turnID)
+	if err != nil {
+		s.manager.logReplyWatchLookupFailure(ctx, creatorSessionID, childSessionID, err)
+		return false
+	}
+	return slices.ContainsFunc(inputs, func(input store.SessionEvent) bool {
+		event, err := transcript.UnmarshalAgentEvent(input.Content)
+		return err == nil && covers(&event)
+	})
 }
 
 func (m *Manager) logReplyWatchLookupFailure(ctx context.Context, creatorSessionID, childSessionID string, err error) {

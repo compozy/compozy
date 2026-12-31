@@ -321,6 +321,7 @@ type Session struct {
 	restartBoundary     *store.SessionRestartCheckpoint
 	earlyStopRetry      store.SessionEarlyStopRetry
 	earlyStopRetryDirty bool
+	quotaWaitTTL        *store.SessionQuotaWaitTTL
 	// Promotion preserves the original derivation and imported context.
 	sidePromotion       *store.SessionSidePromotion
 	derivation          *store.SessionDerivation

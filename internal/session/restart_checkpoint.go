@@ -180,7 +180,11 @@ func (m *Manager) latestRestartBoundary(
 	if checkpoint := meta.RestartBoundary; checkpoint != nil && checkpoint.TurnID == row.TurnID {
 		return *store.CloneSessionRestartCheckpoint(checkpoint), true, nil
 	}
-	turnID, err := m.replayedTurn(ctx, meta.ID, row.TurnID)
+	boundaryTurnID := ""
+	if meta.RestartBoundary != nil {
+		boundaryTurnID = meta.RestartBoundary.TurnID
+	}
+	turnID, err := m.latestReplayTurn(ctx, meta.ID, row.TurnID, boundaryTurnID)
 	if err != nil {
 		return store.SessionRestartCheckpoint{}, false, err
 	}

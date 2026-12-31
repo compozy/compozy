@@ -1,6 +1,7 @@
 package followups
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"fmt"
@@ -12,7 +13,9 @@ import (
 
 type Turn struct {
 	SessionID, TurnID, Operator, Reply string
-	At                                 time.Time
+	// InputTurnID is the turn that recorded Operator. A quota replay answers the input of an earlier turn.
+	InputTurnID string
+	At          time.Time
 }
 type Candidate struct {
 	Speaker       string `json:"speaker"`
@@ -54,9 +57,10 @@ func (s *Service) Accept(ctx context.Context, instanceID string, turn Turn, c Ca
 	return s.insert(ctx, item)
 }
 func accept(instanceID string, t Turn, c Candidate) (Item, error) {
-	text := t.Operator
+	// The refused turn can have the same person quote already, so that quote keeps the turn of the input.
+	text, sourceTurnID := t.Operator, cmp.Or(t.InputTurnID, t.TurnID)
 	if c.Speaker == "agent" {
-		text = t.Reply
+		text, sourceTurnID = t.Reply, t.TurnID
 	} else if c.Speaker != ownerPerson {
 		return Item{}, ErrInvalid
 	}
@@ -86,7 +90,7 @@ func accept(instanceID string, t Turn, c Candidate) (Item, error) {
 		Person:          c.Person,
 		Subject:         c.Subject,
 		SourceSessionID: t.SessionID,
-		SourceTurnID:    t.TurnID,
+		SourceTurnID:    sourceTurnID,
 		SourceTool:      c.SourceTool,
 		SourceAccount:   c.SourceAccount,
 		SourceRef:       c.SourceRef,
