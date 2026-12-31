@@ -84,23 +84,78 @@ func TestCaseLedgerMaintenance(t *testing.T) {
 		}
 	})
 
-	t.Run("Should resume the first pull request backfill with the same members", func(t *testing.T) {
-		t.Parallel()
-		ctx := t.Context()
-		db, workspace, _, at := subagentFixture(t)
+	const backfillURL = "https://github.com/example/project/pull/42"
+	beforeCase := func(t *testing.T) (*GlobalDB, string, string, time.Time) {
+		t.Helper()
+		db, workspace, parent, at := subagentFixture(t)
 		seen := at.Add(time.Hour)
-		const url = "https://github.com/example/project/pull/42"
-		if err := db.Worktrees.SavePullRequest(ctx, worktree.PullRequestEntry{
+		if err := db.Worktrees.SavePullRequest(t.Context(), worktree.PullRequestEntry{
 			Key: worktree.PullRequestKey{
 				WorkspaceID: workspace,
 				RepoKey:     "github.com/example/project",
 				Branch:      "topic",
 			},
 			LookupState: "ok",
-			Facts:       &worktree.ForgeStatus{PRURL: url, PRState: new("open"), FetchedAt: &seen},
+			Facts:       &worktree.ForgeStatus{PRURL: backfillURL, PRState: new("open"), FetchedAt: &seen},
 		}); err != nil {
 			t.Fatal(err)
 		}
+		return db, workspace, parent, at
+	}
+	t.Run("Should keep both session links when an attempt arrives during the first backfill", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, workspace, parent, at := beforeCase(t)
+		id := seedCaseLifecycleAttempt(t, db, workspace, parent, at, true)
+		registerSubagentSession(t, db, workspace, "second", "", "", at)
+		if _, err := db.DB().
+			ExecContext(ctx, "UPDATE sessions SET branch='topic' WHERE id IN (?, 'second')", parent); err != nil {
+			t.Fatal(err)
+		}
+		repo := db.Cases()
+		add := func(attempt string) {
+			t.Helper()
+			if err := repo.queries.InsertCaseAttempt(ctx, sqlcgen.InsertCaseAttemptParams{
+				ID: attempt, CaseID: id, Kind: "pick", SessionID: "second", ProfileID: store.DefaultProfileID,
+				WorkspaceID: workspace, StartedAt: store.FormatTimestamp(at),
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		add("early")
+		for range 3 {
+			if err := repo.Maintain(ctx, 100); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// Commit a real attempt between the two session reads, before either target reaches the writer.
+		sessions := 0
+		repo.readQueries = sqlcgen.New(&caseQueryCounter{DBTX: db.readDB, beforeRow: func(query string) {
+			if strings.Contains(query, "GetCasePullRequestSession") {
+				sessions++
+				if sessions == 2 {
+					add("late")
+				}
+			}
+		}})
+		if err := repo.Maintain(ctx, 100); err != nil {
+			t.Fatal(err)
+		}
+		links, err := repo.readQueries.ListCasePullRequestLinks(ctx, id)
+		if err != nil || sessions < 2 || len(links) != 2 || links[0].FactID != links[1].FactID ||
+			links[0].AttemptID != "lifecycle-pick" || links[1].AttemptID != "early" {
+			t.Fatalf("first pass after %d session reads returned links %+v, error = %v", sessions, links, err)
+		}
+		snapshot, err := repo.Load(ctx, id)
+		if err != nil || len(snapshot.Attempts) != 3 || len(snapshot.Outcomes) != 2 {
+			t.Fatalf("attempts = %d, outcomes = %+v, error = %v", len(snapshot.Attempts), snapshot.Outcomes, err)
+		}
+	})
+
+	t.Run("Should resume the first pull request backfill with the same members", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, workspace, _, at := beforeCase(t)
 		// The case did not exist at the forge commit. All original sessions belong to its first backfill.
 		id := seedBoundaryCase(t, db, workspace, "initial-backfill")
 		repo := db.Cases()
@@ -151,7 +206,7 @@ func TestCaseLedgerMaintenance(t *testing.T) {
 		}
 		for _, link := range links {
 			if link.FactID != first[0].FactID || link.SessionID == "late" || link.AttemptID != link.SessionID ||
-				link.Url != url {
+				link.Url != backfillURL {
 				t.Fatalf("unexpected recovered link %+v", link)
 			}
 		}
@@ -429,7 +484,8 @@ FROM case_facts WHERE outcome_kind='pull_request'`).Scan(&facts, &links); err !=
 
 type caseQueryCounter struct {
 	sqlcgen.DBTX
-	reads int
+	reads     int
+	beforeRow func(string)
 }
 
 func (q *caseQueryCounter) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
@@ -439,6 +495,9 @@ func (q *caseQueryCounter) QueryContext(ctx context.Context, query string, args 
 
 func (q *caseQueryCounter) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
 	q.reads++
+	if q.beforeRow != nil {
+		q.beforeRow(query)
+	}
 	return q.DBTX.QueryRowContext(ctx, query, args...)
 }
 

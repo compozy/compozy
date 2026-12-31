@@ -69,6 +69,22 @@ func (q *Queries) CaseFactCount(ctx context.Context, id string) (int64, error) {
 	return count, err
 }
 
+const caseHasPullRequestHistory = `-- name: CaseHasPullRequestHistory :one
+SELECT EXISTS (SELECT 1 FROM case_pull_request_links WHERE case_id = ? AND url = ?)
+`
+
+type CaseHasPullRequestHistoryParams struct {
+	CaseID string `json:"case_id"`
+	Url    string `json:"url"`
+}
+
+func (q *Queries) CaseHasPullRequestHistory(ctx context.Context, arg CaseHasPullRequestHistoryParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, caseHasPullRequestHistory, arg.CaseID, arg.Url)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const casePullRequestHasLaterFact = `-- name: CasePullRequestHasLaterFact :one
 SELECT EXISTS (SELECT 1 FROM case_facts INDEXED BY idx_case_facts_pull_request
  WHERE case_id = ? AND url = ? AND at > ? AND kind = 'outcome' AND outcome_kind = 'pull_request')
@@ -261,6 +277,17 @@ func (q *Queries) GetCaseAttempt(ctx context.Context, id string) (CaseAttempt, e
 		&i.SessionSeq,
 	)
 	return i, err
+}
+
+const getCaseAttemptSequence = `-- name: GetCaseAttemptSequence :one
+SELECT last_seq FROM case_attempt_clock WHERE id = 1
+`
+
+func (q *Queries) GetCaseAttemptSequence(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, getCaseAttemptSequence)
+	var last_seq int64
+	err := row.Scan(&last_seq)
+	return last_seq, err
 }
 
 const getCaseBranchSession = `-- name: GetCaseBranchSession :one
@@ -561,30 +588,6 @@ func (q *Queries) GetCasePullRequestObservation(ctx context.Context, arg GetCase
 		&i.RequestKey,
 		&i.Detail,
 	)
-	return i, err
-}
-
-const getCasePullRequestReplayMembership = `-- name: GetCasePullRequestReplayMembership :one
-SELECT last_seq, EXISTS (
- SELECT 1 FROM case_pull_request_links WHERE case_id = ?1 AND url = ?2
-) AS has_history
-FROM case_attempt_clock WHERE id = 1
-`
-
-type GetCasePullRequestReplayMembershipParams struct {
-	CaseID string `json:"case_id"`
-	Url    string `json:"url"`
-}
-
-type GetCasePullRequestReplayMembershipRow struct {
-	LastSeq    int64 `json:"last_seq"`
-	HasHistory bool  `json:"has_history"`
-}
-
-func (q *Queries) GetCasePullRequestReplayMembership(ctx context.Context, arg GetCasePullRequestReplayMembershipParams) (GetCasePullRequestReplayMembershipRow, error) {
-	row := q.db.QueryRowContext(ctx, getCasePullRequestReplayMembership, arg.CaseID, arg.Url)
-	var i GetCasePullRequestReplayMembershipRow
-	err := row.Scan(&i.LastSeq, &i.HasHistory)
 	return i, err
 }
 

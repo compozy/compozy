@@ -107,7 +107,11 @@ func (target *casePullRequestTarget) repairEntry(
 		if target.attemptID == "" || entry.Facts == nil || entry.Facts.PRURL == "" {
 			return entry, now, nil
 		}
-		observed, err := target.replayObservation(ctx, q, source, entry)
+		initial, err := q.GetCaseAttemptSequence(ctx)
+		if err != nil {
+			return entry, now, fmt.Errorf("read case repair membership: %w", err)
+		}
+		observed, err := target.replayObservation(ctx, q, source, entry, initial)
 		target.cutoff = observed.cutoff
 		return entry, now, err
 	}
@@ -203,6 +207,11 @@ func prepareCasePullRequestReplay(
 	if err != nil || len(targets) == 0 {
 		return nil, err
 	}
+	// Every target that can share a fact must use the same initial membership, even across slots.
+	initial, err := q.GetCaseAttemptSequence(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read initial case backfill membership: %w", err)
+	}
 	var ready []casePullRequestReplay
 	for _, origin := range []bool{false, true} {
 		source.OriginOnly = origin
@@ -218,7 +227,7 @@ func prepareCasePullRequestReplay(
 			continue
 		}
 		for _, target := range targets {
-			ok, err := target.prepareReplay(ctx, q, entry, &row)
+			ok, err := target.prepareReplay(ctx, q, entry, &row, initial)
 			if err != nil {
 				if errors.Is(err, sql.ErrNoRows) || skipCaseBackfillRow(ctx, target.caseID, err) {
 					continue
@@ -234,7 +243,11 @@ func prepareCasePullRequestReplay(
 }
 
 func (target casePullRequestTarget) replayObservation(
-	ctx context.Context, q *sqlcgen.Queries, row *sqlcgen.ForgePullRequest, entry worktree.PullRequestEntry,
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	row *sqlcgen.ForgePullRequest,
+	entry worktree.PullRequestEntry,
+	initial int64,
 ) (recordedCasePullRequest, error) {
 	if entry.Facts.FetchedAt == nil {
 		return recordedCasePullRequest{}, nil
@@ -252,7 +265,7 @@ func (target casePullRequestTarget) replayObservation(
 	if !cutoff.Valid {
 		return observed, nil
 	}
-	membership, err := q.GetCasePullRequestReplayMembership(ctx, sqlcgen.GetCasePullRequestReplayMembershipParams{
+	linked, err := q.CaseHasPullRequestHistory(ctx, sqlcgen.CaseHasPullRequestHistoryParams{
 		CaseID: target.caseID, Url: entry.Facts.PRURL,
 	})
 	if err != nil {
@@ -260,16 +273,20 @@ func (target casePullRequestTarget) replayObservation(
 	}
 	// An unchanged refresh can have a forge cutoff without a fact.
 	// If the observation predates the case, its first backfill captures the current members instead.
-	if membership.HasHistory {
+	if linked {
 		observed.cutoff = &cutoff.Int64
 	} else {
-		observed.cutoff = &membership.LastSeq
+		observed.cutoff = &initial
 	}
 	return observed, nil
 }
 
 func (target *casePullRequestTarget) prepareReplay(
-	ctx context.Context, q *sqlcgen.Queries, entry worktree.PullRequestEntry, row *sqlcgen.ForgePullRequest,
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	entry worktree.PullRequestEntry,
+	row *sqlcgen.ForgePullRequest,
+	initial int64,
 ) (bool, error) {
 	session, err := target.session(ctx, q, entry.Key)
 	if err != nil {
@@ -278,7 +295,7 @@ func (target *casePullRequestTarget) prepareReplay(
 	if entry.Key.OriginOnly != (session.LinkedNumber != 0) {
 		return false, nil
 	}
-	observed, err := target.replayObservation(ctx, q, row, entry)
+	observed, err := target.replayObservation(ctx, q, row, entry, initial)
 	if err != nil {
 		return false, err
 	}

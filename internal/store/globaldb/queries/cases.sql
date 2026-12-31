@@ -420,8 +420,8 @@ WHERE f.workspace_id = sqlc.arg(workspace_id) AND f.repo_key = sqlc.arg(repo_key
   SELECT 1 FROM case_pull_request_pending p
   WHERE p.workspace_id = f.workspace_id AND p.repo_key = f.repo_key AND p.branch = f.branch AND p.origin_only = 0));
 
--- name: GetCasePullRequestReplayMembership :one
-SELECT last_seq, EXISTS (
- SELECT 1 FROM case_pull_request_links WHERE case_id = sqlc.arg(case_id) AND url = sqlc.arg(url)
-) AS has_history
-FROM case_attempt_clock WHERE id = 1;
+-- name: GetCaseAttemptSequence :one
+SELECT last_seq FROM case_attempt_clock WHERE id = 1;
+
+-- name: CaseHasPullRequestHistory :one
+SELECT EXISTS (SELECT 1 FROM case_pull_request_links WHERE case_id = ? AND url = ?);
