@@ -121,6 +121,7 @@ export function steerOf(event: AgentEventPayload): Steer | null {
 
 export interface TurnOutcome {
   turnId: string;
+  /** "stopped" is a stop of the user. "session-stopped" is a stop that the user did not ask for. */
   kind: "stopped" | "session-stopped" | "failed";
   endedAt: number | null;
   /** The computer confirmed that the turn stopped. */
@@ -134,7 +135,10 @@ export function turnOutcomeOf(event: AgentEventPayload): TurnOutcome | null {
     const raw = asRecord(event.raw);
     const turnId = textOf(raw.turn_id) ?? textOf(event.turn_id);
     if (raw.scope !== "turn" || !turnId) return null;
-    return { turnId, kind: "stopped", endedAt, verified: raw.verified === true };
+    // CompozyOS can stop a turn itself, for example to wait for quota.
+    const cause = textOf(raw.stop_cause) ?? "user_requested";
+    const kind = cause === "user_requested" ? "stopped" : "session-stopped";
+    return { turnId, kind, endedAt, verified: raw.verified === true };
   }
   const turnId = textOf(event.turn_id) ?? "";
   if (event.type === "session_stopped") {

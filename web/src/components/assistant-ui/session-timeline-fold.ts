@@ -316,7 +316,7 @@ function turnFoldCause(
   if (options.failedTurnIds?.has(turnId)) return "failed";
   if (options.supersededTurnIds?.has(turnId)) return "steer_fallback";
   if (turnGroupIsInterrupted(group, turnId, options.interruptedTurnIds)) {
-    const stop = options.turnOutcomes?.get(turnId)?.sessionStop;
+    const stop = options.turnOutcomes?.get(turnId)?.stopCause;
     if (stop === "failure") return "failed";
     return stop === "other" ? "session_stopped" : "stopped";
   }

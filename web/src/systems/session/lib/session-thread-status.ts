@@ -124,6 +124,17 @@ export function sessionStopCause(reason: string | undefined): "user" | "failure"
   return INTERRUPT_STOP_REASONS.has(normalized) ? "user" : "other";
 }
 
+/** Who ended a turn, from the `stop_cause` of its receipt. No cause means the operator. */
+export function turnStopCause(cause: string | undefined): "user" | "other" {
+  return !cause || cause === "user_requested" ? "user" : "other";
+}
+
+// The words for a stop that CompozyOS started, for example a wait for quota.
+function stopCauseWords(cause: string, locale: Locale): string {
+  if (cause === "quota_wait") return m.transcript_status_quota_wait({}, { locale });
+  return cause.replaceAll("_", " ");
+}
+
 /** The session-level stop facts the status row reads beside the transcript. */
 export interface SessionStopFacts {
   state?: SessionPayload["state"];
@@ -183,16 +194,17 @@ function userSentAtMs(message: ThreadStatusMessage): number | null {
 // this turn's fact.
 function turnReceiptAttribution(
   data: Record<string, unknown>,
-  turnId: string | undefined
+  turnId: string | undefined,
+  locale: Locale
 ): SessionStopAttribution | null {
   const raw = data.raw;
   if (!isRecord(raw) || raw.scope !== "turn" || raw.verified !== true) return null;
   const receiptTurn = stringField(raw, "turn_id") ?? stringField(data, "turn_id");
   if (turnId && receiptTurn && receiptTurn !== turnId) return null;
   if (raw.escalated === true) return { kind: "escalated" };
-  const cause = stringField(raw, "stop_cause") ?? "";
-  if (cause === "" || cause === "user_requested") return { kind: "user" };
-  return { kind: "other", detail: cause.replaceAll("_", " ") };
+  const cause = stringField(raw, "stop_cause");
+  if (!cause || turnStopCause(cause) === "user") return { kind: "user" };
+  return { kind: "other", detail: stopCauseWords(cause, locale) };
 }
 
 // Session-scope attribution from the resource: the operator's request, an
@@ -226,7 +238,7 @@ function sessionStopAttribution(
   if (cause === "user_requested" || reason === "user_canceled") return { kind: "user" };
   if (cause === "" && reason === "") return null;
   const detail = facts.stop_detail?.trim();
-  return { kind: "other", detail: detail || (cause || reason).replaceAll("_", " ") };
+  return { kind: "other", detail: detail || stopCauseWords(cause || reason, locale) };
 }
 
 /**
@@ -352,7 +364,7 @@ export function lastSettledTurn(
     }
     if (type === TURN_QUIESCED_EVENT) {
       // The latest receipt for this turn wins on replay or reload.
-      turnReceipt = turnReceiptAttribution(data, turnId) ?? turnReceipt;
+      turnReceipt = turnReceiptAttribution(data, turnId, locale) ?? turnReceipt;
     }
     if (
       type === SESSION_STOPPED_EVENT &&

@@ -3329,6 +3329,55 @@ describe("SessionThread transcript states", () => {
     expect(screen.queryByTestId("session-stopped-row")).not.toBeInTheDocument();
   });
 
+  // Invariant: the open fold names the operator only for the operator's own stop.
+  it.each([
+    ["user_requested", "You stopped after 7s"],
+    ["quota_wait", "Stopped after 7s"],
+  ])("Should label a turn that a %s receipt closed", async (cause, label) => {
+    const transcript: SessionMessage[] = [
+      {
+        id: "turn-read",
+        role: "assistant",
+        parts: [
+          {
+            type: "tool-Read",
+            toolCallId: "pending-read",
+            state: "input-available",
+            input: { file_path: "third.md" },
+          },
+          {
+            type: "data-compozy-event",
+            data: {
+              type: "tool_call",
+              turn_id: "turn-read",
+              tool_call_id: "pending-read",
+              timestamp: "2026-12-12T12:00:00Z",
+            },
+          },
+        ],
+      },
+      {
+        id: "turn-read-receipt",
+        role: "assistant",
+        parts: [
+          {
+            type: "data-compozy-event",
+            data: {
+              type: "session.turn_quiesced",
+              turn_id: "turn-read",
+              timestamp: "2026-12-12T12:00:07Z",
+              raw: { scope: "turn", turn_id: "turn-read", verified: true, stop_cause: cause },
+            },
+          },
+        ],
+      },
+    ];
+    renderThreadState({ status: "success", messages: toReadonlyThreadMessages(transcript) });
+
+    expect((await screen.findByTestId("turn-fold-open-label")).textContent).toBe(label);
+    expect(screen.queryByTestId("live-tool")).not.toBeInTheDocument();
+  });
+
   // A pending call and the daemon's session stop can be in separate turns.
   // The open fold must attribute the stop without blaming the operator for a crash.
   it.each([
