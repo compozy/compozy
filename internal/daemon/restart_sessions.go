@@ -71,7 +71,11 @@ func captureBootRestartInterruptions(
 		group.Go(func() error {
 			err := recoverer.CaptureRestartInterruptions(ctx, []*session.Info{info})
 			if provider, ok := state.registry.(instanceRepositoryProvider); err == nil && ok && info.InstanceID != "" {
-				err = recoverInterruptedOperatorTurn(ctx, provider.Instances(), info, state.sessions.Events)
+				read := state.sessions.Events
+				if turns, ok := state.sessions.(operatorTurnReader); ok {
+					read = turns.TurnEvents
+				}
+				err = recoverInterruptedOperatorTurn(ctx, provider.Instances(), info, read)
 			}
 			if canceled := bootPassCanceled(ctx, err); canceled != nil {
 				return canceled

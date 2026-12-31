@@ -447,7 +447,11 @@ func (g *SessionRepo) ReplyWatchEvidence(
 	}
 	rows, err := g.readQueries.ReplyWatchMessageInputs(
 		ctx,
-		sqlcgen.ReplyWatchMessageInputsParams{SessionID: w.TargetSessionID, MessageID: w.MessageID},
+		sqlcgen.ReplyWatchMessageInputsParams{
+			SessionID: w.TargetSessionID, MessageID: w.MessageID,
+			// Each row that carries the message again after a refused turn is an input of the message too.
+			RestoredPrefix: store.RestoredInputPrefix(w.MessageID),
+		},
 	)
 	if err != nil {
 		return admission, nil, err

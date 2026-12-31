@@ -6,6 +6,11 @@ WHERE session_id = sqlc.arg(session_id)
   AND CAST(sqlc.arg(message_id) AS TEXT) <> ''
 LIMIT 1;
 
+-- name: ListSessionInputsOfTurn :many
+SELECT * FROM session_input_queue
+WHERE session_id = sqlc.arg(session_id) AND turn_id = sqlc.arg(turn_id) AND turn_id <> ''
+ORDER BY enqueued_at ASC, id ASC;
+
 -- name: ListPendingQuotaWaitInputsForSession :many
 SELECT * FROM session_input_queue
 WHERE session_id = sqlc.arg(session_id)

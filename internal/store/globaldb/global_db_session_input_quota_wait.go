@@ -428,6 +428,25 @@ func (g *SessionRepo) GetQuotaWaitForSourceTurn(
 	return entry, true, nil
 }
 
+// ListSessionInputsOfTurn returns the queue rows that turnID carried, in any status.
+func (g *SessionRepo) ListSessionInputsOfTurn(
+	ctx context.Context,
+	sessionID string,
+	turnID string,
+) ([]store.SessionInputQueueEntry, error) {
+	if err := g.checkReady(ctx, "list session inputs of turn"); err != nil {
+		return nil, err
+	}
+	rows, err := g.readQueries.ListSessionInputsOfTurn(ctx, sqlcgen.ListSessionInputsOfTurnParams{
+		SessionID: strings.TrimSpace(sessionID),
+		TurnID:    strings.TrimSpace(turnID),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: list session inputs of turn: %w", err)
+	}
+	return sessionInputQueuesFromGenerated(rows)
+}
+
 func sessionInputQueuesFromGenerated(rows []sqlcgen.SessionInputQueue) ([]store.SessionInputQueueEntry, error) {
 	entries := make([]store.SessionInputQueueEntry, 0, len(rows))
 	for i := range rows {
