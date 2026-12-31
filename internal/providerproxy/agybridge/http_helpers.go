@@ -5,7 +5,6 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -21,8 +20,6 @@ const (
 	actionStreamGenerateContent = "streamGenerateContent"
 	actionCountTokens           = "countTokens"
 )
-
-var redactedPlaceholder = []byte(redactedString)
 
 type upstreamOrigin struct {
 	scheme string
@@ -222,77 +219,6 @@ func (b *Bridge) openDecodedResponseBody(
 		)
 		return nil, nil, false, false
 	}
-}
-
-// streamRedactedResponseBody streams src to w while scrubbing any occurrence of secret (including
-// across chunk boundaries) without buffering safe SSE chunks until EOF.
-// It returns a non-nil error only when reading src fails with a non-EOF error.
-func streamRedactedResponseBody(w http.ResponseWriter, src io.Reader, secret string) error {
-	flusher, canFlush := w.(http.Flusher)
-	secretBytes := []byte(secret)
-	buf := make([]byte, streamCopyBufferSize)
-	var pending []byte
-
-	writeChunk := func(data []byte) bool {
-		if len(data) == 0 {
-			return true
-		}
-		if _, err := w.Write(data); err != nil {
-			return false
-		}
-		if canFlush {
-			flusher.Flush()
-		}
-		return true
-	}
-
-	for {
-		n, readErr := src.Read(buf)
-		if n > 0 {
-			combined := make([]byte, 0, len(pending)+n)
-			combined = append(combined, pending...)
-			combined = append(combined, buf[:n]...)
-			pending = nil
-
-			if len(secretBytes) > 0 {
-				combined = bytes.ReplaceAll(combined, secretBytes, redactedPlaceholder)
-				if !errors.Is(readErr, io.EOF) {
-					if hold := matchingSecretPrefixLen(combined, secretBytes); hold > 0 {
-						split := len(combined) - hold
-						pending = append([]byte(nil), combined[split:]...)
-						combined = combined[:split]
-					}
-				}
-			}
-			if !writeChunk(combined) {
-				return nil
-			}
-		}
-		if readErr != nil {
-			if !errors.Is(readErr, io.EOF) {
-				return readErr
-			}
-			if len(pending) > 0 {
-				if len(secretBytes) > 0 {
-					pending = bytes.ReplaceAll(pending, secretBytes, redactedPlaceholder)
-				}
-				if !writeChunk(pending) {
-					return nil
-				}
-			}
-			return nil
-		}
-	}
-}
-
-func matchingSecretPrefixLen(data, secret []byte) int {
-	maxLen := min(len(data), len(secret)-1)
-	for n := maxLen; n > 0; n-- {
-		if bytes.Equal(data[len(data)-n:], secret[:n]) {
-			return n
-		}
-	}
-	return 0
 }
 
 func (b *Bridge) forwardModelAction(

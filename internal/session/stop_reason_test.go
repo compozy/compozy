@@ -1,18 +1,23 @@
 package session
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
+	"github.com/compozy/compozy/internal/session/inputqueue"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/testutil"
@@ -952,6 +957,136 @@ func TestStopSubagentSettlementFence(t *testing.T) {
 		}
 	})
 
+	for _, stopped := range []bool{true, false} {
+		t.Run(fmt.Sprintf("Should retry a failed wait cancellation with a stopped descendant=%t", stopped),
+			func(t *testing.T) {
+				t.Parallel()
+				ctx := testutil.Context(t)
+				var childID string
+				var cancels atomic.Int32
+				h := newDeriveHarness(t, func(db *globaldb.GlobalDB) Option {
+					return WithSessionInputQueueStore(&failingQuotaWaitInputStore{
+						GlobalDB: db,
+						cancelLifecycleHook: func(id string) error {
+							if id == childID && cancels.Add(1) == 1 {
+								return errors.New("wait cancellation failed")
+							}
+							return nil
+						},
+					})
+				})
+				parent := createSession(t, h.harness)
+				child, err := h.manager.Create(ctx, &CreateOpts{
+					AgentName: "coder", Name: "descendant", Workspace: h.workspaceID,
+					Lineage: &store.SessionLineage{ParentSessionID: parent.ID},
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				childID = child.ID
+				if stopped {
+					seedQuotaReplay(t, h.db, child.ID, "refused", "replay", 1)
+					if err := h.manager.StopWithCause(
+						WithDaemonStopActor(ctx), child.ID, CauseShutdown, daemonRestartStopDetail,
+					); err != nil {
+						t.Fatal(err)
+					}
+				}
+				h.manager.RequestStopDescendants(ctx, h.workspaceID, parent.ID)
+				if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+					t.Fatal(err)
+				}
+				rows, err := h.db.ListPendingQuotaWaitInputsForSession(ctx, child.ID)
+				if err != nil || len(rows) != 0 {
+					t.Fatalf("waits after the tree stop = %+v, %v; want none", rows, err)
+				}
+				if got := cancels.Load(); got < 2 || child.currentState() != StateStopped {
+					t.Fatalf(
+						"cancellations = %d, state = %v; want a retry and a stopped child",
+						got,
+						child.currentState(),
+					)
+				}
+			})
+	}
+
+	for _, failedReads := range []int{0, 1} {
+		t.Run(
+			fmt.Sprintf("Should name the descendant that keeps its wait after %d failed tree reads", failedReads),
+			func(t *testing.T) {
+				t.Parallel()
+				synctest.Test(t, func(t *testing.T) {
+					catalog := &unreadableTreeCatalog{
+						failures: failedReads,
+						sessionTreeCatalog: &sessionTreeCatalog{familyArchiveCatalog: &familyArchiveCatalog{
+							pagedRecordingSessionCatalog: &pagedRecordingSessionCatalog{
+								recordingSessionCatalog: newRecordingSessionCatalog(),
+							},
+							members: map[string][]string{"root": {"waiting-child"}},
+						}},
+					}
+					catalog.sessions["waiting-child"] = store.SessionInfo{
+						ID:    "waiting-child",
+						State: string(StateStopped),
+					}
+					failure := errors.New("wait cancellation failed")
+					var cancels atomic.Int32
+					queue, err := inputqueue.New(&failingQuotaWaitInputStore{cancelLifecycleHook: func(string) error {
+						cancels.Add(1)
+						return failure
+					}}, inputqueue.Config{})
+					if err != nil {
+						t.Fatal(err)
+					}
+					var logs bytes.Buffer
+					manager := &Manager{
+						sessionCatalog: catalog, inputQueue: queue, logger: slog.New(slog.NewTextHandler(&logs, nil)),
+					}
+					err = manager.stopLiveDescendants(t.Context(), "ws", "root")
+					if !errors.Is(err, failure) || !strings.Contains(err.Error(), "waiting-child") {
+						t.Fatalf("tree stop = %v, want the failure of waiting-child", err)
+					}
+					if got, want := int(cancels.Load()), maxDeleteTreePasses-failedReads; got != want {
+						t.Fatalf("cancellations = %d, want %d", got, want)
+					}
+					// The caller logs the returned error one time.
+					if strings.Contains(logs.String(), "level=ERROR") {
+						t.Fatalf("each pass logged an error:\n%s", logs.String())
+					}
+				})
+			},
+		)
+	}
+
+	t.Run("Should not retry a descendant stop that a hook denied", func(t *testing.T) {
+		t.Parallel()
+		catalog := &sessionTreeCatalog{familyArchiveCatalog: &familyArchiveCatalog{
+			pagedRecordingSessionCatalog: &pagedRecordingSessionCatalog{
+				recordingSessionCatalog: newRecordingSessionCatalog(),
+			},
+			members: map[string][]string{},
+		}}
+		var attempts atomic.Int32
+		hooks := &spyHookDispatcher{dispatchSessionPreStopFn: func(
+			_ context.Context, p hookspkg.SessionPreStopPayload,
+		) (hookspkg.SessionPreStopPayload, error) {
+			if attempts.Add(1) == 1 {
+				return p, &hookspkg.DeniedError{Event: hookspkg.HookSessionPreStop, Reason: "keep it"}
+			}
+			return p, nil
+		}}
+		h := newHarness(t, WithSessionCatalog(catalog), WithHookSet(fullHookSet(hooks)))
+		parent, child := createSession(t, h), createSession(t, h)
+		catalog.setMembers(parent.ID, child.ID)
+		h.manager.RequestStopDescendants(t.Context(), h.workspaceID, parent.ID)
+		if err := h.manager.WaitForPromptDrains(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if attempts.Load() != 1 || child.currentState() != StateActive {
+			t.Fatalf("attempts = %d, state = %v; want one denied attempt", attempts.Load(), child.currentState())
+		}
+	})
+
 	t.Run("Should give queued descendants a fresh deadline and retry timed out admissions", func(t *testing.T) {
 		t.Parallel()
 		catalog := &sessionTreeCatalog{familyArchiveCatalog: &familyArchiveCatalog{
@@ -1451,6 +1586,22 @@ func requireStoppedSubagentAnswer(t *testing.T, h *deriveHarness, id, answer str
 	if err != nil || row.Status != store.SubagentStatusCompleted || row.Result == nil || *row.Result != answer {
 		t.Fatalf("settled subagent = %+v, %v, want completed with %q", row, err, answer)
 	}
+}
+
+// unreadableTreeCatalog refuses the first reads of the descendants.
+type unreadableTreeCatalog struct {
+	*sessionTreeCatalog
+	failures int
+}
+
+func (c *unreadableTreeCatalog) ListSessionDescendants(
+	ctx context.Context, workspaceID, sessionID string,
+) ([]store.SessionInfo, error) {
+	if c.failures > 0 {
+		c.failures--
+		return nil, errors.New("tree read failed")
+	}
+	return c.sessionTreeCatalog.ListSessionDescendants(ctx, workspaceID, sessionID)
 }
 
 func createLinkedSubagentChildForStop(

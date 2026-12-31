@@ -19,6 +19,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/compozy/compozy/internal/config"
@@ -2449,6 +2450,56 @@ func TestSharedBridgeBindingsIsolationAndPassthrough(t *testing.T) {
 // Owner: internal/providerproxy/agybridge.
 func TestBridgeReviewFindingsHardening(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should redact the client key in plain text and JSON escapes across reads", func(t *testing.T) {
+		t.Parallel()
+		const key = `fictional-<client>&"key"/one`
+		encoded, err := json.Marshal(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		escaped := strings.TrimSuffix(strings.TrimPrefix(string(encoded), `"`), `"`)
+		var unicodeEscaped strings.Builder
+		for i := range len(key) {
+			fmt.Fprintf(&unicodeEscaped, `\u%04X`, key[i])
+		}
+		cases := []struct {
+			name string
+			body string
+			want string
+		}{
+			{name: "plain text", body: "denied " + key + " end", want: "denied [redacted] end"},
+			{name: "plain text after a backslash", body: `denied \` + key, want: `denied \[redacted]`},
+			{name: "JSON escapes", body: `{"error":"` + escaped + `"}`, want: `{"error":"[redacted]"}`},
+			{
+				name: "JSON escape of a slash",
+				body: `{"error":"` + strings.ReplaceAll(escaped, "/", `\/`) + `"}`,
+				want: `{"error":"[redacted]"}`,
+			},
+			{
+				name: "JSON escape of each character in an event",
+				body: "data: {\"error\":\"" + unicodeEscaped.String() + "\"}\n\n",
+				want: "data: {\"error\":\"[redacted]\"}\n\n",
+			},
+			{name: "escaped backslash", body: `{"path":"C:\\u0026\\"}`, want: `{"path":"C:\\u0026\\"}`},
+			{name: "start of the key at the end", body: escaped[:14], want: escaped[:14]},
+		}
+		for _, tc := range cases {
+			readers := map[string]io.Reader{
+				"one read":       strings.NewReader(tc.body),
+				"one byte reads": iotest.OneByteReader(strings.NewReader(tc.body)),
+			}
+			for mode, reader := range readers {
+				recorder := httptest.NewRecorder()
+				if err := streamRedactedResponseBody(recorder, reader, key); err != nil {
+					t.Fatalf("%s, %s: streamRedactedResponseBody() error = %v", tc.name, mode, err)
+				}
+				if got := recorder.Body.String(); got != tc.want {
+					t.Errorf("%s, %s: body = %q, want %q", tc.name, mode, got, tc.want)
+				}
+			}
+		}
+	})
 
 	t.Run("Should bound upstream response header waits without imposing a total stream deadline", func(t *testing.T) {
 		t.Parallel()

@@ -4277,8 +4277,11 @@ type failingQuotaWaitInputStore struct {
 	hasSourceTurnHook     func(ctx context.Context, sessionID, sourceTurnID string) error
 	pendingWaitsErr       error
 	allPendingWaitsErr    error
+	allPendingWaitsHook   func() error
 	pendingWaitsHook      func(sessionID string) error
+	releaseHook           func(sessionID, entryID string) error
 	listStoppedHook       func() error
+	cancelLifecycleHook   func(sessionID string) error
 	cancelPendingWaitsErr error
 	cancelLifecycleErr    error
 }
@@ -4309,6 +4312,11 @@ func (s *failingQuotaWaitInputStore) CancelLifecycleQuotaWaitInputs(
 	sessionID string,
 	now time.Time,
 ) ([]store.SessionInputQueueEntry, error) {
+	if s.cancelLifecycleHook != nil {
+		if err := s.cancelLifecycleHook(sessionID); err != nil {
+			return nil, err
+		}
+	}
 	if s.cancelLifecycleErr != nil {
 		return nil, s.cancelLifecycleErr
 	}
@@ -4368,10 +4376,29 @@ func (s *failingQuotaWaitInputStore) ListPendingQuotaWaitInputsForSession(
 func (s *failingQuotaWaitInputStore) ListPendingQuotaWaitInputs(
 	ctx context.Context,
 ) ([]store.SessionInputQueueEntry, error) {
+	if s.allPendingWaitsHook != nil {
+		if err := s.allPendingWaitsHook(); err != nil {
+			return nil, err
+		}
+	}
 	if s.allPendingWaitsErr != nil {
 		return nil, s.allPendingWaitsErr
 	}
 	return s.GlobalDB.ListPendingQuotaWaitInputs(ctx)
+}
+
+func (s *failingQuotaWaitInputStore) ReleaseSessionInput(
+	ctx context.Context,
+	sessionID string,
+	entryID string,
+	now time.Time,
+) error {
+	if s.releaseHook != nil {
+		if err := s.releaseHook(sessionID, entryID); err != nil {
+			return err
+		}
+	}
+	return s.GlobalDB.ReleaseSessionInput(ctx, sessionID, entryID, now)
 }
 
 type quotaEventHookRecorder struct {
@@ -5893,12 +5920,17 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 		"Should preserve waiting children on non-restart daemon stop and cancel them on operator parent stop",
 		func(t *testing.T) {
 			t.Parallel()
-			for _, daemonStop := range []bool{true, false} {
-				name := "operator_parent_stop_daemon_alive"
-				if daemonStop {
-					name = "non_restart_daemon_stop"
-				}
-				t.Run(name, func(t *testing.T) {
+			for _, tc := range []struct {
+				name             string
+				daemonStop       bool
+				failedCancelOnce bool
+			}{
+				{name: "non_restart_daemon_stop", daemonStop: true},
+				{name: "operator_parent_stop_daemon_alive"},
+				{name: "operator_parent_stop_after_failed_cancel", failedCancelOnce: true},
+			} {
+				daemonStop := tc.daemonStop
+				t.Run(tc.name, func(t *testing.T) {
 					t.Parallel()
 					ctx := testutil.Context(t)
 					now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
@@ -6000,6 +6032,25 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 						t.Fatalf("NewSubagentService() error = %v", err)
 					}
 					h.manager.SetSubagentService(svc)
+					var delegateCancels atomic.Int32
+					if tc.failedCancelOnce {
+						queue, queueErr := inputqueue.New(&failingQuotaWaitInputStore{
+							GlobalDB: db,
+							cancelLifecycleHook: func(id string) error {
+								if id == stoppedDelegate.ID && delegateCancels.Add(1) == 1 {
+									return errors.New("wait cancellation failed")
+								}
+								return nil
+							},
+						}, inputqueue.Config{QueueCap: 32, MaxTextBytes: 1 << 20}, inputqueue.WithClock(clock.Now))
+						if queueErr != nil {
+							t.Fatalf("inputqueue.New() error = %v", queueErr)
+						}
+						if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+							t.Fatalf("WaitForPromptDrains(before parent stop) error = %v", err)
+						}
+						h.manager.inputQueue = queue
+					}
 					// Route boundChild exclusively through reapBoundChildren so liveDelegate exercises subagentService.
 					h.manager.SetSpawnStopHandler(func(stopCtx context.Context, _ *Info, child *Info) error {
 						if child.ID != boundChild.ID {
@@ -6044,6 +6095,9 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 							t.Fatalf("session %s pending wait rows = (%d, %v), want %d",
 								id, len(rows), err, wantRows)
 						}
+					}
+					if got := delegateCancels.Load(); tc.failedCancelOnce && got != 2 {
+						t.Fatalf("cancellations for the stopped delegate = %d, want a failure and one retry", got)
 					}
 				})
 			}
@@ -7021,7 +7075,7 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 	)
 
 	t.Run(
-		"Should fail ambiguous and unreadable-evidence dispatching quota waits without blind replay",
+		"Should fail ambiguous dispatching quota waits with Not sent and keep unreadable or failed-list rows dispatching",
 		func(t *testing.T) {
 			t.Parallel()
 			ctx := testutil.Context(t)
@@ -7055,6 +7109,12 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 			}))
 			if err != nil {
 				t.Fatalf("Create(meta-err) error = %v", err)
+			}
+			sEventsErr, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "unreadable-events-replay", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create(events-err) error = %v", err)
 			}
 
 			// 1. Continue row with durable RestartBoundary -> ambiguous, failed without Not sent marker.
@@ -7135,7 +7195,7 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 				t.Fatalf("ClaimNextSessionInput(replay-legacy) = (%t, %v), want (true, nil)", found, err)
 			}
 
-			// 4. Replay row with distinct TurnID and no durable turn fact, but unreadable session metadata.
+			// 4. Replay row with distinct TurnID and unreadable session metadata -> retried, kept dispatching.
 			if _, _, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
 				ID: "in-meta-err", SessionID: sMetaErr.ID,
 				MessageID: store.QuotaWaitMessageID("t-meta-err-src"),
@@ -7155,7 +7215,27 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 				t.Fatalf("ClaimNextSessionInput(meta-err) = (%t, %v), want (true, nil)", found, err)
 			}
 
-			for _, sess := range []*Session{sContBoundary, sReplayEvent, sReplayLegacy, sMetaErr} {
+			// 4b. Replay row with distinct TurnID and unreadable events store -> retried, kept dispatching.
+			if _, _, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID: "in-events-err", SessionID: sEventsErr.ID,
+				MessageID: store.QuotaWaitMessageID("t-events-err-src"),
+				TurnID:    "turn-events-err",
+				Text:      "operator prompt with unreadable events",
+				Mode:      store.SessionInputQueueModeQueue, HumanIngress: true,
+				QuotaWait: &store.SessionInputQuotaWait{
+					Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: "t-events-err-src",
+					UserTurnID: "t-events-err-src", Provider: "claude", RouteID: "r1",
+					WaitStartedAt: now, RefusedAt: now, Attempt: 1,
+				},
+				Now: now,
+			}); err != nil {
+				t.Fatalf("EnqueueQuotaWaitInput(events-err) error = %v", err)
+			}
+			if _, found, err := db.ClaimNextSessionInput(ctx, sEventsErr.ID, now); err != nil || !found {
+				t.Fatalf("ClaimNextSessionInput(events-err) = (%t, %v), want (true, nil)", found, err)
+			}
+
+			for _, sess := range []*Session{sContBoundary, sReplayEvent, sReplayLegacy, sMetaErr, sEventsErr} {
 				if err := h.manager.StopWithCause(
 					WithDaemonStopActor(ctx), sess.ID, CauseShutdown, daemonRestartStopDetail,
 				); err != nil {
@@ -7174,22 +7254,56 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 				WithProviderProxy(router),
 			)
 			cleanupTestManager(t, restarted)
+			var metaAttempts, eventsAttempts atomic.Int32
 			restarted.readSessionMeta = func(path string) (store.SessionMeta, error) {
 				if strings.Contains(path, sMetaErr.ID) {
+					metaAttempts.Add(1)
 					return store.SessionMeta{}, errors.New("meta read failed")
 				}
 				return store.ReadSessionMeta(path)
 			}
+			origOpenQueryStore := restarted.openQueryStore
+			restarted.openQueryStore = func(
+				qCtx context.Context,
+				owner store.SessionDBOwner,
+				path string,
+			) (EventReadCloser, error) {
+				if strings.Contains(path, sEventsErr.ID) {
+					eventsAttempts.Add(1)
+					return nil, errors.New("events read failed")
+				}
+				return origOpenQueryStore(qCtx, owner, path)
+			}
 
 			failed, err := restarted.RecoverStaleInputDispatches(ctx)
-			if err != nil || failed != 4 {
-				t.Fatalf("RecoverStaleInputDispatches() = (%d, %v), want (4, nil)", failed, err)
+			if err == nil || failed != 3 {
+				t.Fatalf("RecoverStaleInputDispatches() = (%d, %v), want (3, non-nil error)", failed, err)
 			}
-			for _, id := range []string{sContBoundary.ID, sReplayEvent.ID, sReplayLegacy.ID, sMetaErr.ID} {
+			if got := metaAttempts.Load(); got != staleQuotaWaitRetryAttempts {
+				t.Fatalf("meta read attempts = %d, want %d", got, staleQuotaWaitRetryAttempts)
+			}
+			if got := eventsAttempts.Load(); got != staleQuotaWaitRetryAttempts {
+				t.Fatalf("events read attempts = %d, want %d", got, staleQuotaWaitRetryAttempts)
+			}
+			for _, id := range []string{sContBoundary.ID, sReplayEvent.ID, sReplayLegacy.ID} {
 				if rows, qErr := db.ListPendingQuotaWaitInputsForSession(ctx, id); qErr != nil || len(rows) != 0 {
 					t.Fatalf("pending waits for %s after ambiguous recovery = (%+v, %v), want 0", id, rows, qErr)
 				}
 			}
+			for _, tc := range []struct {
+				label, sessionID, entryID string
+			}{
+				{"meta_read_error", sMetaErr.ID, "in-meta-err"},
+				{"events_read_error", sEventsErr.ID, "in-events-err"},
+			} {
+				rows, qErr := db.ListPendingQuotaWaitInputsForSession(ctx, tc.sessionID)
+				if qErr != nil || len(rows) != 1 || rows[0].ID != tc.entryID ||
+					rows[0].Status != store.SessionInputQueueStatusDispatching {
+					t.Fatalf("unreadable %s row = (%+v, %v), want kept dispatching", tc.label, rows, qErr)
+				}
+			}
+			restarted.readSessionMeta = nil
+			restarted.openQueryStore = origOpenQueryStore
 			if got := countQuotaNotSentMarkers(t, restarted, sContBoundary.ID, "", ""); got != 0 {
 				t.Fatalf("ambiguous continue Not sent marker count = %d, want 0", got)
 			}
@@ -7203,8 +7317,15 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 			); got != 1 {
 				t.Fatalf("legacy unlinked replay Not sent marker count = %d, want 1", got)
 			}
+			if got := countQuotaNotSentMarkers(t, restarted, sMetaErr.ID, "", ""); got != 0 {
+				t.Fatalf("unreadable meta Not sent marker count = %d, want 0", got)
+			}
+			if got := countQuotaNotSentMarkers(t, restarted, sEventsErr.ID, "", ""); got != 0 {
+				t.Fatalf("unreadable events Not sent marker count = %d, want 0", got)
+			}
 
-			// 5. Queue store read error during AllPendingQuotaWaits fails closed without blind replay.
+			// 5. Persistent AllPendingQuotaWaits read error retries and returns error BEFORE FailStaleDispatches,
+			// so neither the quota wait row nor any plain stale row is failed.
 			hQueue, dbQueue := newQuotaTestHarness(t, clock, pools, router)
 			cleanupTestManager(t, hQueue.manager)
 			sQueueErr, err := hQueue.manager.Create(ctx, new(CreateOpts{
@@ -7212,6 +7333,12 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 			}))
 			if err != nil {
 				t.Fatalf("Create(queue-err) error = %v", err)
+			}
+			sPlainQueueErr, err := hQueue.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "queue-read-err-plain", Workspace: hQueue.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create(plain-queue-err) error = %v", err)
 			}
 			if _, _, err := dbQueue.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
 				ID: "in-queue-err", SessionID: sQueueErr.ID,
@@ -7231,20 +7358,36 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 			if _, found, err := dbQueue.ClaimNextSessionInput(ctx, sQueueErr.ID, now); err != nil || !found {
 				t.Fatalf("ClaimNextSessionInput(queue-err) = (%t, %v), want (true, nil)", found, err)
 			}
-			if err := hQueue.manager.StopWithCause(
-				WithDaemonStopActor(ctx), sQueueErr.ID, CauseShutdown, daemonRestartStopDetail,
-			); err != nil {
-				t.Fatalf("StopWithCause(queue-err) error = %v", err)
+			if _, _, err := dbQueue.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
+				ID: "in-plain-queue-err", SessionID: sPlainQueueErr.ID,
+				Text: "plain input while wait list fails", Mode: store.SessionInputQueueModeQueue,
+				HumanIngress: true, Now: now,
+			}); err != nil {
+				t.Fatalf("EnqueueSessionInput(plain-queue-err) error = %v", err)
+			}
+			if _, found, err := dbQueue.ClaimNextSessionInput(ctx, sPlainQueueErr.ID, now); err != nil || !found {
+				t.Fatalf("ClaimNextSessionInput(plain-queue-err) = (%t, %v), want (true, nil)", found, err)
+			}
+			for _, sess := range []*Session{sQueueErr, sPlainQueueErr} {
+				if err := hQueue.manager.StopWithCause(
+					WithDaemonStopActor(ctx), sess.ID, CauseShutdown, daemonRestartStopDetail,
+				); err != nil {
+					t.Fatalf("StopWithCause(%s) error = %v", sess.ID, err)
+				}
 			}
 			if err := hQueue.manager.Shutdown(ctx); err != nil {
 				t.Fatalf("Shutdown(queue-err) error = %v", err)
 			}
 
+			var listErrAttempts atomic.Int32
 			restartedQueueErr := newManagerWithHarness(t, hQueue,
 				WithSessionCatalog(dbQueue),
 				WithSessionInputQueueStore(&failingQuotaWaitInputStore{
-					GlobalDB:           dbQueue,
-					allPendingWaitsErr: errors.New("queue read error"),
+					GlobalDB: dbQueue,
+					allPendingWaitsHook: func() error {
+						listErrAttempts.Add(1)
+						return errors.New("queue read error")
+					},
 				}),
 				WithNow(clock.Now),
 				WithProviderPools(pools),
@@ -7252,16 +7395,269 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 			)
 			cleanupTestManager(t, restartedQueueErr)
 			failedQueueErr, err := restartedQueueErr.RecoverStaleInputDispatches(ctx)
-			if err != nil || failedQueueErr != 1 {
-				t.Fatalf("RecoverStaleInputDispatches(queue read err) = (%d, %v), want (1, nil)",
+			if err == nil || failedQueueErr != 0 {
+				t.Fatalf("RecoverStaleInputDispatches(queue read err) = (%d, %v), want (0, non-nil error)",
 					failedQueueErr, err)
 			}
-			if rows, err := dbQueue.ListPendingQuotaWaitInputsForSession(
+			if got := listErrAttempts.Load(); got != staleQuotaWaitRetryAttempts {
+				t.Fatalf("AllPendingQuotaWaits attempts = %d, want %d", got, staleQuotaWaitRetryAttempts)
+			}
+			if rows, qErr := dbQueue.ListPendingQuotaWaitInputsForSession(ctx, sQueueErr.ID); qErr != nil ||
+				len(rows) != 1 || rows[0].Status != store.SessionInputQueueStatusDispatching {
+				t.Fatalf("quota wait after persistent list error = (%+v, %v), want kept dispatching", rows, qErr)
+			}
+			if rows, qErr := dbQueue.ListPendingSessionInputs(ctx, sPlainQueueErr.ID); qErr != nil ||
+				len(rows) != 1 || rows[0].Status != store.SessionInputQueueStatusDispatching {
+				t.Fatalf("plain input after persistent list error = (%+v, %v), want kept dispatching", rows, qErr)
+			}
+			if got := countQuotaNotSentMarkers(t, restartedQueueErr, sQueueErr.ID, "", ""); got != 0 {
+				t.Fatalf("persistent list error Not sent marker count = %d, want 0", got)
+			}
+		},
+	)
+
+	t.Run(
+		"Should retry transient release and list errors and skip only persistent release failures on stale dispatch recovery",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(now)
+			pools := newMutableTestProviderPools()
+			router := newBoundTestProxyRouter("claude", "r1")
+
+			// (a) One failed Release followed by success restores the provably unsent replay and settles plain rows.
+			hRetry, dbRetry := newQuotaTestHarness(t, clock, pools, router)
+			cleanupTestManager(t, hRetry.manager)
+			sRetryReplay, err := hRetry.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "transient-release-replay", Workspace: hRetry.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create(transient-release-replay) error = %v", err)
+			}
+			sRetryPlain, err := hRetry.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "transient-release-plain", Workspace: hRetry.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create(transient-release-plain) error = %v", err)
+			}
+			if _, _, err := dbRetry.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID: "in-retry-release", SessionID: sRetryReplay.ID,
+				MessageID: store.QuotaWaitMessageID("t-retry-release-src"),
+				TurnID:    "turn-retry-release",
+				Text:      "operator prompt survives transient release error",
+				Mode:      store.SessionInputQueueModeQueue, HumanIngress: true,
+				QuotaWait: &store.SessionInputQuotaWait{
+					Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: "t-retry-release-src",
+					UserTurnID: "t-retry-release-src", Provider: "claude", RouteID: "r1",
+					WaitStartedAt: now, RefusedAt: now, Attempt: 2,
+				},
+				Now: now,
+			}); err != nil {
+				t.Fatalf("EnqueueQuotaWaitInput(retry-release) error = %v", err)
+			}
+			if _, found, err := dbRetry.ClaimNextSessionInput(ctx, sRetryReplay.ID, now); err != nil || !found {
+				t.Fatalf("ClaimNextSessionInput(retry-release) = (%t, %v), want (true, nil)", found, err)
+			}
+			if _, _, err := dbRetry.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
+				ID: "in-retry-plain", SessionID: sRetryPlain.ID,
+				Text: "plain stale input", Mode: store.SessionInputQueueModeQueue,
+				HumanIngress: true, Now: now,
+			}); err != nil {
+				t.Fatalf("EnqueueSessionInput(retry-plain) error = %v", err)
+			}
+			if _, found, err := dbRetry.ClaimNextSessionInput(ctx, sRetryPlain.ID, now); err != nil || !found {
+				t.Fatalf("ClaimNextSessionInput(retry-plain) = (%t, %v), want (true, nil)", found, err)
+			}
+			for _, sess := range []*Session{sRetryReplay, sRetryPlain} {
+				if err := hRetry.manager.StopWithCause(
+					WithDaemonStopActor(ctx), sess.ID, CauseShutdown, daemonRestartStopDetail,
+				); err != nil {
+					t.Fatalf("StopWithCause(%s) error = %v", sess.ID, err)
+				}
+			}
+			if err := hRetry.manager.Shutdown(ctx); err != nil {
+				t.Fatalf("Shutdown(retry) error = %v", err)
+			}
+
+			var transientListAttempts, transientReleaseAttempts atomic.Int32
+			restartedRetry := newManagerWithHarness(t, hRetry,
+				WithSessionCatalog(dbRetry),
+				WithSessionInputQueueStore(&failingQuotaWaitInputStore{
+					GlobalDB: dbRetry,
+					allPendingWaitsHook: func() error {
+						if transientListAttempts.Add(1) == 1 {
+							return errors.New("transient list error")
+						}
+						return nil
+					},
+					releaseHook: func(_, entryID string) error {
+						if entryID == "in-retry-release" && transientReleaseAttempts.Add(1) == 1 {
+							return errors.New("transient release error")
+						}
+						return nil
+					},
+				}),
+				WithNow(clock.Now),
+				WithProviderPools(pools),
+				WithProviderProxy(router),
+			)
+			cleanupTestManager(t, restartedRetry)
+			failedRetry, err := restartedRetry.RecoverStaleInputDispatches(ctx)
+			if err != nil || failedRetry != 1 {
+				t.Fatalf("RecoverStaleInputDispatches(transient retry) = (%d, %v), want (1, nil)",
+					failedRetry, err)
+			}
+			if got := transientListAttempts.Load(); got != 2 {
+				t.Fatalf("transient list attempts = %d, want 2", got)
+			}
+			if got := transientReleaseAttempts.Load(); got != 2 {
+				t.Fatalf("transient release attempts = %d, want 2", got)
+			}
+			restoredRows, err := dbRetry.ListPendingQuotaWaitInputsForSession(ctx, sRetryReplay.ID)
+			if err != nil || len(restoredRows) != 1 ||
+				restoredRows[0].Status != store.SessionInputQueueStatusQueued ||
+				restoredRows[0].QuotaWait == nil || restoredRows[0].QuotaWait.Attempt != 2 {
+				t.Fatalf("restored replay row after transient retry = (%+v, %v), want queued attempt 2",
+					restoredRows, err)
+			}
+			if plainRows, err := dbRetry.ListPendingSessionInputs(
 				ctx,
-				sQueueErr.ID,
+				sRetryPlain.ID,
 			); err != nil ||
+				len(plainRows) != 0 {
+				t.Fatalf("plain rows after transient retry = (%+v, %v), want 0", plainRows, err)
+			}
+			if got := countQuotaNotSentMarkers(t, restartedRetry, sRetryReplay.ID, "", ""); got != 0 {
+				t.Fatalf("transient retry Not sent marker count = %d, want 0", got)
+			}
+
+			// (b) Persistent release failure keeps ONLY that row dispatching without Not sent while other rows settle.
+			hSkip, dbSkip := newQuotaTestHarness(t, clock, pools, router)
+			cleanupTestManager(t, hSkip.manager)
+			sReleaseFail, err := hSkip.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "persistent-release-fail", Workspace: hSkip.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create(release-fail) error = %v", err)
+			}
+			sReleaseOK, err := hSkip.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "persistent-release-ok", Workspace: hSkip.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create(release-ok) error = %v", err)
+			}
+			sAmbiguous, err := hSkip.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "persistent-release-ambiguous", Workspace: hSkip.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create(ambiguous) error = %v", err)
+			}
+			sPlain, err := hSkip.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "persistent-release-plain", Workspace: hSkip.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create(plain) error = %v", err)
+			}
+
+			for _, item := range []struct {
+				id, sessionID, srcTurn, turnID string
+			}{
+				{"in-release-fail", sReleaseFail.ID, "t-rel-fail-src", "turn-rel-fail"},
+				{"in-release-ok", sReleaseOK.ID, "t-rel-ok-src", "turn-rel-ok"},
+				{"in-release-ambiguous", sAmbiguous.ID, "t-rel-amb-src", ""},
+			} {
+				if _, _, err := dbSkip.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+					ID: item.id, SessionID: item.sessionID,
+					MessageID: store.QuotaWaitMessageID(item.srcTurn),
+					TurnID:    item.turnID,
+					Text:      "operator prompt " + item.id,
+					Mode:      store.SessionInputQueueModeQueue, HumanIngress: true,
+					QuotaWait: &store.SessionInputQuotaWait{
+						Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: item.srcTurn,
+						UserTurnID: item.srcTurn, Provider: "claude", RouteID: "r1",
+						WaitStartedAt: now, RefusedAt: now, Attempt: 1,
+					},
+					Now: now,
+				}); err != nil {
+					t.Fatalf("EnqueueQuotaWaitInput(%s) error = %v", item.id, err)
+				}
+				if _, found, err := dbSkip.ClaimNextSessionInput(ctx, item.sessionID, now); err != nil || !found {
+					t.Fatalf("ClaimNextSessionInput(%s) = (%t, %v), want (true, nil)", item.id, found, err)
+				}
+			}
+			if _, _, err := dbSkip.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
+				ID: "in-skip-plain", SessionID: sPlain.ID,
+				Text: "plain stale row", Mode: store.SessionInputQueueModeQueue,
+				HumanIngress: true, Now: now,
+			}); err != nil {
+				t.Fatalf("EnqueueSessionInput(skip-plain) error = %v", err)
+			}
+			if _, found, err := dbSkip.ClaimNextSessionInput(ctx, sPlain.ID, now); err != nil || !found {
+				t.Fatalf("ClaimNextSessionInput(skip-plain) = (%t, %v), want (true, nil)", found, err)
+			}
+			for _, sess := range []*Session{sReleaseFail, sReleaseOK, sAmbiguous, sPlain} {
+				if err := hSkip.manager.StopWithCause(
+					WithDaemonStopActor(ctx), sess.ID, CauseShutdown, daemonRestartStopDetail,
+				); err != nil {
+					t.Fatalf("StopWithCause(%s) error = %v", sess.ID, err)
+				}
+			}
+			if err := hSkip.manager.Shutdown(ctx); err != nil {
+				t.Fatalf("Shutdown(skip) error = %v", err)
+			}
+
+			var persistentReleaseAttempts atomic.Int32
+			restartedSkip := newManagerWithHarness(t, hSkip,
+				WithSessionCatalog(dbSkip),
+				WithSessionInputQueueStore(&failingQuotaWaitInputStore{
+					GlobalDB: dbSkip,
+					releaseHook: func(_, entryID string) error {
+						if entryID == "in-release-fail" {
+							persistentReleaseAttempts.Add(1)
+							return errors.New("persistent release failure")
+						}
+						return nil
+					},
+				}),
+				WithNow(clock.Now),
+				WithProviderPools(pools),
+				WithProviderProxy(router),
+			)
+			cleanupTestManager(t, restartedSkip)
+			failedSkip, err := restartedSkip.RecoverStaleInputDispatches(ctx)
+			if err == nil || failedSkip != 2 {
+				t.Fatalf("RecoverStaleInputDispatches(persistent release err) = (%d, %v), want (2, non-nil error)",
+					failedSkip, err)
+			}
+			if got := persistentReleaseAttempts.Load(); got != staleQuotaWaitRetryAttempts {
+				t.Fatalf("persistent release attempts = %d, want %d", got, staleQuotaWaitRetryAttempts)
+			}
+			if rows, qErr := dbSkip.ListPendingQuotaWaitInputsForSession(ctx, sReleaseFail.ID); qErr != nil ||
+				len(rows) != 1 || rows[0].Status != store.SessionInputQueueStatusDispatching {
+				t.Fatalf("failed-release row = (%+v, %v), want kept dispatching", rows, qErr)
+			}
+			if rows, qErr := dbSkip.ListPendingQuotaWaitInputsForSession(ctx, sReleaseOK.ID); qErr != nil ||
+				len(rows) != 1 || rows[0].Status != store.SessionInputQueueStatusQueued {
+				t.Fatalf("succeeded-release row = (%+v, %v), want restored queued", rows, qErr)
+			}
+			if rows, qErr := dbSkip.ListPendingQuotaWaitInputsForSession(ctx, sAmbiguous.ID); qErr != nil ||
 				len(rows) != 0 {
-				t.Fatalf("pending waits after queue read error = (%+v, %v), want 0", rows, err)
+				t.Fatalf("ambiguous row after partial release failure = (%+v, %v), want failed (0 pending)", rows, qErr)
+			}
+			if rows, qErr := dbSkip.ListPendingSessionInputs(ctx, sPlain.ID); qErr != nil || len(rows) != 0 {
+				t.Fatalf("plain row after partial release failure = (%+v, %v), want failed (0 pending)", rows, qErr)
+			}
+			if got := countQuotaNotSentMarkers(t, restartedSkip, sReleaseFail.ID, "", ""); got != 0 {
+				t.Fatalf("failed-release Not sent marker count = %d, want 0", got)
+			}
+			if got := countQuotaNotSentMarkers(t, restartedSkip, sReleaseOK.ID, "", ""); got != 0 {
+				t.Fatalf("succeeded-release Not sent marker count = %d, want 0", got)
+			}
+			if got := countQuotaNotSentMarkers(
+				t, restartedSkip, sAmbiguous.ID, "in-release-ambiguous", "t-rel-amb-src",
+			); got != 1 {
+				t.Fatalf("ambiguous row Not sent marker count = %d, want 1", got)
 			}
 		},
 	)
