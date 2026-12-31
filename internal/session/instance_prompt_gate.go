@@ -197,9 +197,19 @@ func (m *Manager) childShutdownRequiresOperator(ctx context.Context, meta *store
 	if !restartResumeOwns(kind, meta.Lineage) || restartFailureRequiresOperator(meta.Failure) {
 		return true
 	}
-	if kind == SessionTypeSpawned &&
-		((m.restartWorkerExpired(meta.Lineage) && !m.hasPendingQuotaWait(ctx, meta.ID)) || meta.AcceptedRoute == nil) {
-		return true
+	if kind == SessionTypeSpawned {
+		if meta.AcceptedRoute == nil {
+			return true
+		}
+		if m.restartWorkerExpired(meta.Lineage) {
+			waiting, waitErr := m.hasPendingQuotaWait(ctx, meta.ID)
+			if waitErr != nil {
+				m.sessionLogger(nil).WarnContext(ctx, "session: read quota wait status for prompt receipt",
+					"session_id", meta.ID, "error", waitErr)
+			} else if !waiting {
+				return true
+			}
+		}
 	}
 	if boundary := meta.RestartBoundary; boundary != nil && !sameRestartBinding(*boundary, meta) {
 		return true

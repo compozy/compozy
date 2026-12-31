@@ -201,20 +201,20 @@ func (m *Manager) QuotaWaitForSession(ctx context.Context, sessionID string) (*Q
 	return nil, false, nil
 }
 
-func (m *Manager) hasPendingQuotaWait(ctx context.Context, sessionID string) bool {
+func (m *Manager) hasPendingQuotaWait(ctx context.Context, sessionID string) (bool, error) {
 	if m == nil || m.inputQueue == nil || strings.TrimSpace(sessionID) == "" {
-		return false
+		return false, nil
 	}
 	waits, err := m.inputQueue.PendingQuotaWaits(ctx, sessionID)
 	if err != nil {
-		return false
+		return false, err
 	}
 	for i := range waits {
 		if waits[i].QuotaWait != nil && waits[i].QuotaWait.Attempt < quotaGateMaxRefusals {
-			return true
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }
 
 func (m *Manager) hasQuotaWaitForSourceTurn(ctx context.Context, sessionID, turnID string) (bool, error) {
@@ -325,7 +325,13 @@ func (m *Manager) reopenShutdownQuotaWaitSession(ctx context.Context, sessionID 
 		m.unregisterQuotaGateSession(sessionID)
 		return false
 	}
-	if !m.hasPendingQuotaWait(ctx, sessionID) {
+	hasWait, waitErr := m.hasPendingQuotaWait(ctx, sessionID)
+	if waitErr != nil {
+		m.logger.WarnContext(ctx, "session: check pending quota wait before reopen failed",
+			"session_id", sessionID, "error", waitErr)
+		return false
+	}
+	if !hasWait {
 		m.unregisterQuotaGateSession(sessionID)
 		return false
 	}

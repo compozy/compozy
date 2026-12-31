@@ -1973,6 +1973,7 @@ type failingQuotaWaitInputStore struct {
 	*globaldb.GlobalDB
 	enqueueErr       error
 	hasSourceTurnErr error
+	pendingWaitsErr  error
 }
 
 func (s *failingQuotaWaitInputStore) EnqueueQuotaWaitInput(
@@ -1994,6 +1995,16 @@ func (s *failingQuotaWaitInputStore) HasQuotaWaitForSourceTurn(
 		return false, s.hasSourceTurnErr
 	}
 	return s.GlobalDB.HasQuotaWaitForSourceTurn(ctx, sessionID, sourceTurnID)
+}
+
+func (s *failingQuotaWaitInputStore) ListPendingQuotaWaitInputsForSession(
+	ctx context.Context,
+	sessionID string,
+) ([]store.SessionInputQueueEntry, error) {
+	if s.pendingWaitsErr != nil {
+		return nil, s.pendingWaitsErr
+	}
+	return s.GlobalDB.ListPendingQuotaWaitInputsForSession(ctx, sessionID)
 }
 
 type quotaEventHookRecorder struct {

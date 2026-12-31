@@ -319,7 +319,11 @@ func (m *Manager) finalizedStopRun(id string) *sessionStopRun {
 // StopWithSpawnTTL stops a spawned session and classifies its prompt state
 // atomically with the lifecycle transition.
 func (m *Manager) StopWithSpawnTTL(ctx context.Context, id string, detail string) error {
-	if m.hasPendingQuotaWait(ctx, id) {
+	waiting, err := m.hasPendingQuotaWait(ctx, id)
+	if err != nil {
+		return err
+	}
+	if waiting {
 		return nil
 	}
 	return m.StopWithCause(ctx, id, CauseSpawnTTLExpired, detail)
