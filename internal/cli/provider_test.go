@@ -1677,6 +1677,7 @@ func TestProviderProxyRecheckOutput(t *testing.T) {
 		wantDisabledNote  string
 		wantMissingKeyErr string
 		wantMissingAction string
+		wantServiceErrs   []string
 	}{
 		{
 			locale:            "en",
@@ -1684,6 +1685,11 @@ func TestProviderProxyRecheckOutput(t *testing.T) {
 			wantDisabledNote:  "Automatic account rechecks are off because this CLIProxyAPI version has no verify endpoint.",
 			wantMissingKeyErr: "The provider proxy has no management key.",
 			wantMissingAction: "Add the management key to test accounts and see limits.",
+			wantServiceErrs: []string{
+				"The provider proxy service is unavailable.",
+				"Invalid provider proxy request.",
+				"Cannot save the provider proxy settings.",
+			},
 		},
 		{
 			locale:            cliPortuguese,
@@ -1691,6 +1697,11 @@ func TestProviderProxyRecheckOutput(t *testing.T) {
 			wantDisabledNote:  "As reverificações automáticas de contas estão desativadas porque esta versão do CLIProxyAPI não tem o endpoint de verificação.",
 			wantMissingKeyErr: "O proxy dos provedores não tem chave de gerenciamento.",
 			wantMissingAction: "Adicione a chave de gerenciamento para testar contas e ver os limites.",
+			wantServiceErrs: []string{
+				"O serviço de proxy dos provedores está indisponível.",
+				"Solicitação inválida do proxy dos provedores.",
+				"Não foi possível salvar as configurações do proxy dos provedores.",
+			},
 		},
 	} {
 		t.Run("Should render manual recheck and endpoint-unavailable note in "+tc.locale, func(t *testing.T) {
@@ -1713,6 +1724,15 @@ func TestProviderProxyRecheckOutput(t *testing.T) {
 			}
 			if got := humanLabel(prob.Action); got != tc.wantMissingAction {
 				t.Fatalf("humanLabel(%q) = %q, want %q", prob.Action, got, tc.wantMissingAction)
+			}
+			for i, message := range []string{
+				"The provider proxy service is unavailable.",
+				"Invalid provider proxy request.",
+				"Cannot save the provider proxy settings.",
+			} {
+				if got := providerUsageMessage(message); got != tc.wantServiceErrs[i] {
+					t.Fatalf("providerUsageMessage(%q) = %q, want %q", message, got, tc.wantServiceErrs[i])
+				}
 			}
 		})
 	}
