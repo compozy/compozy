@@ -33,10 +33,283 @@ import (
 	"github.com/compozy/compozy/internal/store/workspacedb"
 	"github.com/compozy/compozy/internal/testutil"
 	compozyworkspace "github.com/compozy/compozy/internal/workspace"
+	"github.com/compozy/compozy/internal/worktree"
 )
 
 func TestGlobalDBCaseLedgerMigration(t *testing.T) {
 	t.Parallel()
+	t.Run("Should cover missing siblings and reopen migrated pull requests after an older replay", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00286_schema.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+		stamp := func(minutes int) string { return store.FormatTimestamp(at.Add(time.Duration(minutes) * time.Minute)) }
+		workspace := registerPrefixWorkspace(t, prior, "partial-history", filepath.Join(t.TempDir(), "workspace"))
+		insertPrefixRow(t, prior, "sessions", map[string]any{
+			"id":           "sender",
+			"profile_id":   store.DefaultProfileID,
+			"agent_name":   "coder",
+			"provider":     "claude",
+			"workspace_id": workspace,
+			"branch":       "topic",
+			"state":        "stopped",
+			"created_at":   stamp(0),
+			"updated_at":   stamp(0),
+		})
+		const url = "https://github.com/example/project/pull/42"
+		for _, id := range []string{"partial", "reopen", "stable"} {
+			insertPrefixRow(t, prior, "cases", map[string]any{
+				"id": id, "profile_id": store.DefaultProfileID, "workspace_id": workspace, "origin_kind": "synthetic",
+				"opened_at": stamp(0), "updated_at": stamp(0),
+			})
+			for i, suffix := range []string{"-a", "-b"} {
+				insertPrefixRow(t, prior, "case_attempts", map[string]any{
+					"id": id + suffix, "case_id": id, "kind": "prompted", "session_id": "sender",
+					"profile_id": store.DefaultProfileID, "workspace_id": workspace, "started_at": stamp(i),
+				})
+			}
+			member, state, observed := id+"-a", "closed", stamp(20)
+			if id == "partial" {
+				member, state, observed = id+"-b", "open", stamp(10)
+			}
+			insertPrefixRow(t, prior, "case_facts", map[string]any{
+				"id":           "event_" + id,
+				"case_id":      id,
+				"attempt_id":   member,
+				"kind":         "outcome",
+				"at":           observed,
+				"stated_by":    "forge",
+				"outcome_kind": "pull_request",
+				"label":        "Review",
+				"url":          url,
+				"detail": fmt.Sprintf(
+					`{"artifact":{"ref":"#42","state":%q},"evidence":"derived","rule":"session_branch"}`,
+					state,
+				),
+			})
+		}
+		if err := bindGlobalMigrationFixtureTelemetry(globalMigrationTestContext(t), prior, path); err != nil {
+			t.Fatal(err)
+		}
+		if err := prior.Close(); err != nil {
+			t.Fatal(err)
+		}
+		db, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		save := func(minutes int) {
+			t.Helper()
+			seen := at.Add(time.Duration(minutes) * time.Minute)
+			if err := db.Worktrees.SavePullRequest(ctx, worktree.PullRequestEntry{
+				Key: worktree.PullRequestKey{
+					WorkspaceID: workspace,
+					RepoKey:     "github.com/example/project",
+					Branch:      "topic",
+				},
+				LookupState: "ok",
+				Facts:       &worktree.ForgeStatus{PRURL: url, Title: "Review", PRState: new("open"), FetchedAt: &seen},
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		expect := func(id string, want map[string][]string) {
+			t.Helper()
+			snapshot, err := db.Cases().Load(ctx, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := make(map[string][]string)
+			for _, o := range snapshot.Outcomes {
+				if o.Artifact == nil || o.URL != url {
+					t.Fatalf("unexpected outcome %+v", o)
+				}
+				got[o.AttemptID] = append(got[o.AttemptID], o.Artifact.State+" "+o.At)
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("case %s history = %v, want %v", id, got, want)
+			}
+		}
+		save(15)
+		expect("partial", map[string][]string{"partial-a": {"open " + stamp(15)}, "partial-b": {"open " + stamp(10)}})
+		expect("reopen", map[string][]string{"reopen-a": {"closed " + stamp(20)}, "reopen-b": {"open " + stamp(15)}})
+		if _, err := db.DB().ExecContext(ctx, `INSERT INTO case_attempts
+			(id,case_id,kind,session_id,profile_id,workspace_id,started_at)
+			VALUES ('reopen-c','reopen','prompted','sender',?,?,?)`, store.DefaultProfileID, workspace, stamp(25)); err != nil {
+			t.Fatal(err)
+		}
+		save(30)
+		save(30)
+		expect("reopen", map[string][]string{
+			"reopen-a": {
+				"closed " + stamp(20),
+				"open " + stamp(30),
+			},
+			"reopen-b": {"open " + stamp(15)},
+			"reopen-c": {"open " + stamp(30)},
+		})
+		expect("stable", map[string][]string{
+			"stable-a": {"closed " + stamp(20), "open " + stamp(30)}, "stable-b": {"open " + stamp(15)},
+		})
+		if err := db.Close(ctx); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("Should retain the pending observation and its members across the sequence upgrade", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00289_schema.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		stamp := store.FormatTimestamp(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+		workspace := registerPrefixWorkspace(t, prior, "pending-history", filepath.Join(t.TempDir(), "workspace"))
+		key := worktree.PullRequestKey{WorkspaceID: workspace, RepoKey: "github.com/example/project", Branch: "topic"}
+		const url = "https://github.com/example/project/pull/42"
+		insertPrefixRow(t, prior, "sessions", map[string]any{
+			"id": "sender", "profile_id": store.DefaultProfileID, "workspace_id": workspace,
+			"agent_name": "coder", "provider": "claude", "branch": key.Branch, "state": "stopped",
+			"created_at": stamp, "updated_at": stamp,
+		})
+		insertPrefixRow(t, prior, "cases", map[string]any{
+			"id": "pending", "profile_id": store.DefaultProfileID, "workspace_id": workspace,
+			"origin_kind": "synthetic", "opened_at": stamp, "updated_at": stamp,
+		})
+		addAttempt := func(db *sql.DB, id string) {
+			t.Helper()
+			insertPrefixRow(t, db, "case_attempts", map[string]any{
+				"id": id, "case_id": "pending", "kind": "prompted", "session_id": "sender",
+				"profile_id": store.DefaultProfileID, "workspace_id": workspace, "started_at": stamp,
+			})
+		}
+		addAttempt(prior, "a")
+		addAttempt(prior, "b")
+		const originURL = "https://github.com/example/project/pull/55"
+		insertPrefixRow(t, prior, "forge_pull_requests", map[string]any{
+			"workspace_id": workspace, "repo_key": key.RepoKey, "branch": key.Branch, "pr_url": url,
+			"observed_at": stamp, "title": "Review", "pr_state": "open", "lookup_state": "ok",
+			"origin_observation": fmt.Sprintf(
+				`{"lookup_state":"ok","number":55,"url":%q,"state":"closed","fetched_at":%q}`, originURL, stamp,
+			),
+		})
+		insertPrefixRow(t, prior, "case_pull_request_pending", map[string]any{
+			"workspace_id": workspace, "repo_key": key.RepoKey, "branch": key.Branch, "origin_only": 0,
+			"canonical_origin": "", "url": url, "title": "Review", "state": "open",
+			"observed_at": stamp, "recorded_at": stamp,
+		})
+		if err := bindGlobalMigrationFixtureTelemetry(globalMigrationTestContext(t), prior, path); err != nil {
+			t.Fatal(err)
+		}
+		if err := prior.Close(); err != nil {
+			t.Fatal(err)
+		}
+		db, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		origin := key
+		origin.OriginOnly = true
+		entries, err := db.Worktrees.ReadPullRequests(ctx, []worktree.PullRequestKey{key, origin})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for slot, want := range map[worktree.PullRequestKey]string{key: url, origin: originURL} {
+			facts := entries[slot].Facts
+			if facts == nil || facts.PRURL != want || facts.FetchedAt == nil ||
+				store.FormatTimestamp(*facts.FetchedAt) != stamp {
+				t.Fatalf("migrated pull request = %+v, want %s at %s", facts, want, stamp)
+			}
+		}
+		addAttempt(db.DB(), "late")
+		if err := db.Worktrees.projectPendingCasePullRequests(ctx, key); err != nil {
+			t.Fatal(err)
+		}
+		snapshot, err := db.Cases().Load(ctx, "pending")
+		if err != nil || len(snapshot.Outcomes) != 2 {
+			t.Fatalf("pending outcomes = %+v, error = %v", snapshot.Outcomes, err)
+		}
+		for i, id := range []string{"a", "b"} {
+			if o := snapshot.Outcomes[i]; o.AttemptID != id || o.URL != url || o.Label != "Review" || o.At != stamp {
+				t.Fatalf("unexpected migrated outcome %+v", o)
+			}
+		}
+		if err := db.Close(ctx); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("Should preserve individual pull request events across upgrade and reopen", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00286_schema.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		stamp := store.FormatTimestamp(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+		const url = "https://github.com/example/project/pull/42"
+		insertPrefixRow(t, prior, "cases", map[string]any{
+			"id": "history", "profile_id": store.DefaultProfileID, "origin_kind": "synthetic",
+			"opened_at": stamp, "updated_at": stamp,
+		})
+		ids := []string{"first", "retry"}
+		for _, id := range ids {
+			insertPrefixRow(t, prior, "case_attempts", map[string]any{
+				"id": id, "case_id": "history", "kind": "prompted", "session_id": "sender",
+				"profile_id": store.DefaultProfileID, "started_at": stamp, "ended_at": stamp,
+			})
+			insertPrefixRow(t, prior, "case_facts", map[string]any{
+				"id": "event_" + id, "case_id": "history", "attempt_id": id, "kind": "outcome", "at": stamp,
+				"stated_by": "forge", "outcome_kind": "pull_request", "label": "Delivered", "url": url, "strength": 2,
+				"detail": `{"artifact":{"ref":"#42","state":"merged"},"evidence":"derived","rule":"session_branch"}`,
+			})
+		}
+		if err := bindGlobalMigrationFixtureTelemetry(globalMigrationTestContext(t), prior, path); err != nil {
+			t.Fatal(err)
+		}
+		if err := prior.Close(); err != nil {
+			t.Fatal(err)
+		}
+		upgraded, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		status, err := store.Status(t.Context(), upgraded.db, MigrationStream())
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertCompleteMigrationStream(t, status, MigrationStream())
+		assertHistory := func(db *GlobalDB) {
+			t.Helper()
+			snapshot, err := db.Cases().Load(t.Context(), "history")
+			if err != nil || len(snapshot.Attempts) != len(ids) || len(snapshot.Outcomes) != len(ids) {
+				t.Fatalf(
+					"attempts = %d, outcomes = %d, error = %v",
+					len(snapshot.Attempts),
+					len(snapshot.Outcomes),
+					err,
+				)
+			}
+			for i, id := range ids {
+				o := snapshot.Outcomes[i]
+				if o.ID != "event_"+id || o.AttemptID != id || o.At != stamp || o.URL != url ||
+					o.Label != "Delivered" || o.Evidence != "derived" {
+					t.Fatalf("unexpected migrated event %+v", o)
+				}
+				if o.Artifact == nil || o.Artifact.Ref != "#42" || o.Artifact.State != "merged" {
+					t.Fatalf("unexpected migrated outcome %+v", o)
+				}
+			}
+		}
+		assertHistory(upgraded)
+		if err := upgraded.Close(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		assertHistory(openGlobalDBForTest(t, path))
+	})
 	t.Run(
 		"Should preserve previous-schema reports picks and delegations through upgrade and resumable backfill",
 		func(t *testing.T) {

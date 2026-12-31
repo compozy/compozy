@@ -252,7 +252,7 @@ func (q *Queries) GetCaseChangeHead(ctx context.Context) (int64, error) {
 }
 
 const getCaseMessagePrior = `-- name: GetCaseMessagePrior :one
-SELECT id, case_id, kind, caller_attempt_id, caller_session_id, caller_title, caller_agent_name, session_id, workspace_id, profile_id, whole_session, subagent_id, report_id, proposal_index, admission_id, agent_name, role, title, prior_attempt_id, shared, last_status, started_at, ended_at, error, session_deleted_at FROM case_attempts WHERE case_id = ? AND session_id = ? ORDER BY started_at DESC, id DESC LIMIT 1
+SELECT id, case_id, kind, caller_attempt_id, caller_session_id, caller_title, caller_agent_name, session_id, workspace_id, profile_id, whole_session, subagent_id, report_id, proposal_index, admission_id, agent_name, role, title, prior_attempt_id, shared, last_status, started_at, ended_at, error, session_deleted_at, session_seq FROM case_attempts WHERE case_id = ? AND session_id = ? ORDER BY started_at DESC, id DESC LIMIT 1
 `
 
 type GetCaseMessagePriorParams struct {
@@ -289,6 +289,7 @@ func (q *Queries) GetCaseMessagePrior(ctx context.Context, arg GetCaseMessagePri
 		&i.EndedAt,
 		&i.Error,
 		&i.SessionDeletedAt,
+		&i.SessionSeq,
 	)
 	return i, err
 }
@@ -455,7 +456,7 @@ func (q *Queries) GetLatestCaseStall(ctx context.Context, attemptID sql.NullStri
 }
 
 const listCaseAdmissionAttempts = `-- name: ListCaseAdmissionAttempts :many
-SELECT id, case_id, kind, caller_attempt_id, caller_session_id, caller_title, caller_agent_name, session_id, workspace_id, profile_id, whole_session, subagent_id, report_id, proposal_index, admission_id, agent_name, role, title, prior_attempt_id, shared, last_status, started_at, ended_at, error, session_deleted_at FROM case_attempts WHERE admission_id = ?
+SELECT id, case_id, kind, caller_attempt_id, caller_session_id, caller_title, caller_agent_name, session_id, workspace_id, profile_id, whole_session, subagent_id, report_id, proposal_index, admission_id, agent_name, role, title, prior_attempt_id, shared, last_status, started_at, ended_at, error, session_deleted_at, session_seq FROM case_attempts WHERE admission_id = ?
 `
 
 func (q *Queries) ListCaseAdmissionAttempts(ctx context.Context, admissionID string) ([]CaseAttempt, error) {
@@ -493,6 +494,7 @@ func (q *Queries) ListCaseAdmissionAttempts(ctx context.Context, admissionID str
 			&i.EndedAt,
 			&i.Error,
 			&i.SessionDeletedAt,
+			&i.SessionSeq,
 		); err != nil {
 			return nil, err
 		}
@@ -794,7 +796,7 @@ func (q *Queries) ListCaseRecentAdmissions(ctx context.Context, arg ListCaseRece
 }
 
 const listCaseSessionAttempts = `-- name: ListCaseSessionAttempts :many
-SELECT id, case_id, kind, caller_attempt_id, caller_session_id, caller_title, caller_agent_name, session_id, workspace_id, profile_id, whole_session, subagent_id, report_id, proposal_index, admission_id, agent_name, role, title, prior_attempt_id, shared, last_status, started_at, ended_at, error, session_deleted_at FROM case_attempts WHERE session_id = ? AND session_id <> '' ORDER BY started_at, id
+SELECT id, case_id, kind, caller_attempt_id, caller_session_id, caller_title, caller_agent_name, session_id, workspace_id, profile_id, whole_session, subagent_id, report_id, proposal_index, admission_id, agent_name, role, title, prior_attempt_id, shared, last_status, started_at, ended_at, error, session_deleted_at, session_seq FROM case_attempts WHERE session_id = ? AND session_id <> '' ORDER BY started_at, id
 `
 
 func (q *Queries) ListCaseSessionAttempts(ctx context.Context, sessionID string) ([]CaseAttempt, error) {
@@ -832,6 +834,7 @@ func (q *Queries) ListCaseSessionAttempts(ctx context.Context, sessionID string)
 			&i.EndedAt,
 			&i.Error,
 			&i.SessionDeletedAt,
+			&i.SessionSeq,
 		); err != nil {
 			return nil, err
 		}
@@ -881,7 +884,7 @@ func (q *Queries) ListCaseStalledSessionAttempts(ctx context.Context, arg ListCa
 }
 
 const listCaseStartedAttempts = `-- name: ListCaseStartedAttempts :many
-SELECT a.id, a.case_id, a.kind, a.caller_attempt_id, a.caller_session_id, a.caller_title, a.caller_agent_name, a.session_id, a.workspace_id, a.profile_id, a.whole_session, a.subagent_id, a.report_id, a.proposal_index, a.admission_id, a.agent_name, a.role, a.title, a.prior_attempt_id, a.shared, a.last_status, a.started_at, a.ended_at, a.error, a.session_deleted_at FROM case_attempts a WHERE a.session_id = ?1 AND a.session_id <> '' AND a.case_id = ?2
+SELECT a.id, a.case_id, a.kind, a.caller_attempt_id, a.caller_session_id, a.caller_title, a.caller_agent_name, a.session_id, a.workspace_id, a.profile_id, a.whole_session, a.subagent_id, a.report_id, a.proposal_index, a.admission_id, a.agent_name, a.role, a.title, a.prior_attempt_id, a.shared, a.last_status, a.started_at, a.ended_at, a.error, a.session_deleted_at, a.session_seq FROM case_attempts a WHERE a.session_id = ?1 AND a.session_id <> '' AND a.case_id = ?2
 AND NOT EXISTS (SELECT 1 FROM session_input_queue w WHERE (w.id = a.admission_id OR w.prompt_admission_id = a.admission_id) AND w.status <> 'sent') ORDER BY a.started_at, a.id
 `
 
@@ -926,6 +929,7 @@ func (q *Queries) ListCaseStartedAttempts(ctx context.Context, arg ListCaseStart
 			&i.EndedAt,
 			&i.Error,
 			&i.SessionDeletedAt,
+			&i.SessionSeq,
 		); err != nil {
 			return nil, err
 		}
@@ -941,7 +945,7 @@ func (q *Queries) ListCaseStartedAttempts(ctx context.Context, arg ListCaseStart
 }
 
 const listCaseTurnAttempts = `-- name: ListCaseTurnAttempts :many
-SELECT a.id, a.case_id, a.kind, a.caller_attempt_id, a.caller_session_id, a.caller_title, a.caller_agent_name, a.session_id, a.workspace_id, a.profile_id, a.whole_session, a.subagent_id, a.report_id, a.proposal_index, a.admission_id, a.agent_name, a.role, a.title, a.prior_attempt_id, a.shared, a.last_status, a.started_at, a.ended_at, a.error, a.session_deleted_at FROM case_attempts a JOIN case_attempt_turns t ON t.attempt_id = a.id WHERE t.session_id = ? AND t.turn_id = ?
+SELECT a.id, a.case_id, a.kind, a.caller_attempt_id, a.caller_session_id, a.caller_title, a.caller_agent_name, a.session_id, a.workspace_id, a.profile_id, a.whole_session, a.subagent_id, a.report_id, a.proposal_index, a.admission_id, a.agent_name, a.role, a.title, a.prior_attempt_id, a.shared, a.last_status, a.started_at, a.ended_at, a.error, a.session_deleted_at, a.session_seq FROM case_attempts a JOIN case_attempt_turns t ON t.attempt_id = a.id WHERE t.session_id = ? AND t.turn_id = ?
 `
 
 type ListCaseTurnAttemptsParams struct {
@@ -984,6 +988,7 @@ func (q *Queries) ListCaseTurnAttempts(ctx context.Context, arg ListCaseTurnAtte
 			&i.EndedAt,
 			&i.Error,
 			&i.SessionDeletedAt,
+			&i.SessionSeq,
 		); err != nil {
 			return nil, err
 		}
@@ -999,7 +1004,7 @@ func (q *Queries) ListCaseTurnAttempts(ctx context.Context, arg ListCaseTurnAtte
 }
 
 const listCaseWakeAttempts = `-- name: ListCaseWakeAttempts :many
-SELECT DISTINCT a.id, a.case_id, a.kind, a.caller_attempt_id, a.caller_session_id, a.caller_title, a.caller_agent_name, a.session_id, a.workspace_id, a.profile_id, a.whole_session, a.subagent_id, a.report_id, a.proposal_index, a.admission_id, a.agent_name, a.role, a.title, a.prior_attempt_id, a.shared, a.last_status, a.started_at, a.ended_at, a.error, a.session_deleted_at FROM case_attempts child
+SELECT DISTINCT a.id, a.case_id, a.kind, a.caller_attempt_id, a.caller_session_id, a.caller_title, a.caller_agent_name, a.session_id, a.workspace_id, a.profile_id, a.whole_session, a.subagent_id, a.report_id, a.proposal_index, a.admission_id, a.agent_name, a.role, a.title, a.prior_attempt_id, a.shared, a.last_status, a.started_at, a.ended_at, a.error, a.session_deleted_at, a.session_seq FROM case_attempts child
 JOIN case_attempts a ON a.id = child.caller_attempt_id
 JOIN session_subagents sub ON sub.id = child.subagent_id AND child.kind = 'delegated'
 WHERE sub.wake_message_id = ?
@@ -1040,6 +1045,7 @@ func (q *Queries) ListCaseWakeAttempts(ctx context.Context, wakeMessageID sql.Nu
 			&i.EndedAt,
 			&i.Error,
 			&i.SessionDeletedAt,
+			&i.SessionSeq,
 		); err != nil {
 			return nil, err
 		}

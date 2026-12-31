@@ -196,12 +196,12 @@ func (g *WorktreeRepo) SavePullRequest(ctx context.Context, entry worktree.PullR
 			}); err != nil {
 				return err
 			}
-			recordCasePullRequest(ctx, tx, entry, g.now())
-			return nil
+			return queueCasePullRequest(ctx, queries, entry, g.now())
 		},
 	)
 	if err != nil {
 		return fmt.Errorf("store: save pull request: %w", err)
 	}
+	g.recordCasePullRequest(ctx, entry.Key)
 	return nil
 }

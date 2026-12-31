@@ -88,7 +88,7 @@ func withdrawalOf(standing *sqlcgen.CaseFact, at, requestKey string) *sqlcgen.In
 }
 
 func statedOutcome(fact *sqlcgen.CaseFact) (cases.Outcome, error) {
-	record, err := caseOutcomeRecord(fact, "")
+	record, err := caseOutcomeRecord(fact, "", nil)
 	return record.Outcome, err
 }
 

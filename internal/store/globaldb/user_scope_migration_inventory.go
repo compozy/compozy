@@ -10,6 +10,7 @@ var userScopeMigrationInventory = []string{
 	"cases",
 	"case_keys",
 	"case_attempts",
+	"case_pull_request_pending",
 	// Credential requests are created after the User-scope migration and keep workspace provenance.
 	"credential_requests",
 	"credential_withdrawals",
