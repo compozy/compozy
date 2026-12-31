@@ -23,6 +23,7 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/transcript"
+	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
 type mutableTestProviderPools struct {
@@ -134,6 +135,11 @@ func newQuotaTestHarness(
 	}
 	opts = append(opts, extraOpts...)
 	h := newHarness(t, opts...)
+	if err := db.InsertWorkspace(testutil.Context(t), workspacepkg.Workspace{
+		ID: h.workspaceID, Name: h.workspaceName, RootDir: h.workspace,
+	}); err != nil {
+		t.Fatalf("InsertWorkspace() error = %v", err)
+	}
 	h.manager.SetWorkSignalSources(WorkSignalSource{
 		Kind:   WorkSignalProviderQuota,
 		Source: SignalSourceFunc(h.manager.QuotaWorkSignals),
