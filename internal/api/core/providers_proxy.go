@@ -25,7 +25,7 @@ const (
 )
 
 type providerProxyPoolSnapshotter interface {
-	PoolSnapshot(string, string) (providerproxy.Pool, string, bool, bool)
+	PoolSnapshot(string, string) providerproxy.PoolState
 }
 
 var _ providerProxyPoolSnapshotter = (*providerproxy.Service)(nil)
@@ -275,11 +275,11 @@ func (h *BaseHandlers) classifyRoutedProviderAuthProbe(
 		return authproviders.Classification{}, "", false
 	}
 	if snapshotter, ok := h.ProviderProxy.(providerProxyPoolSnapshotter); ok {
-		pool, routeID, _, snapRouted := snapshotter.PoolSnapshot(id, "")
-		if !snapRouted {
+		snap := snapshotter.PoolSnapshot(id, "")
+		if !snap.Routed {
 			return authproviders.Classification{}, "", false
 		}
-		return providerProxyPoolClassification(providerName, pool), routeID, true
+		return providerProxyPoolClassification(providerName, snap.Pool), snap.RuntimeRouteID, true
 	}
 	return providerProxyPoolClassification(providerName, item.Pool), "", true
 }

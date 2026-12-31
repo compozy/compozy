@@ -707,6 +707,104 @@ func TestSessionProviderProxyRouteTransitionsAndHolds(t *testing.T) {
 			t.Fatal("direct rate-limit hold must not block proxy route")
 		}
 	})
+
+	t.Run(
+		"Should separate durable quota RouteID from in-memory RuntimeRouteID across client key rotation",
+		func(t *testing.T) {
+			t.Parallel()
+			const (
+				durableID = "durable-origin-claude"
+				runtimeV1 = "durable-origin-claude:1"
+				runtimeV2 = "durable-origin-claude:2"
+			)
+			router := &mutableTestProxyRouter{}
+			pools := newMutableTestProviderPools()
+			h := newHarness(t, WithProviderProxy(router), WithProviderPools(pools))
+
+			sess, err := h.manager.Create(testutil.Context(t), new(CreateOpts{
+				AgentName: "coder",
+				Name:      "durable-vs-runtime-route",
+				Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create() error = %v", err)
+			}
+			t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+
+			providerID := sess.Info().Provider
+			router.SetRoute(providerID, newTestBoundProviderRoute(runtimeV1, nil))
+			pools.Set(providerID, "", ProviderPoolState{
+				Status:         ProviderPoolOpen,
+				RouteID:        durableID,
+				RuntimeRouteID: runtimeV1,
+				ResumeSessions: true,
+			})
+
+			// Turn 1 binds the running process to runtimeV1.
+			events1, err := h.manager.Prompt(testutil.Context(t), sess.ID, "bind initial route")
+			if err != nil {
+				t.Fatalf("Prompt(1) error = %v", err)
+			}
+			drainProxyPromptEvents(events1)
+			if len(h.driver.startCalls) != 1 {
+				t.Fatalf("startCalls after turn 1 = %d, want 1", len(h.driver.startCalls))
+			}
+			if got := sess.processHandle().ProviderRouteIdentity(); got != runtimeV1 {
+				t.Fatalf("initial process ProviderRouteIdentity() = %q, want %q", got, runtimeV1)
+			}
+
+			// Active turn bound to runtimeV1 matches pool.RuntimeRouteID and keys quota gate by durableID only.
+			pools.Set(providerID, "", ProviderPoolState{
+				Status:         ProviderPoolWaiting,
+				RouteID:        durableID,
+				RuntimeRouteID: runtimeV1,
+				ResumeSessions: true,
+			})
+			_, key, ok := h.manager.quotaPoolForActiveTurn(sess, "")
+			if !ok {
+				t.Fatal("quotaPoolForActiveTurn() = false for matching RuntimeRouteID, want true")
+			}
+			if key.routeID != durableID {
+				t.Fatalf("quotaPoolForActiveTurn key.routeID = %q, want durable %q", key.routeID, durableID)
+			}
+
+			// Rotating the client key advances RuntimeRouteID while keeping durableID unchanged:
+			// an in-flight turn on runtimeV1 matches no pool, while nextTurnProviderPoolForSession still uses durableID.
+			router.SetRoute(providerID, newTestBoundProviderRoute(runtimeV2, nil))
+			pools.Set(providerID, "", ProviderPoolState{
+				Status:         ProviderPoolWaiting,
+				RouteID:        durableID,
+				RuntimeRouteID: runtimeV2,
+				ResumeSessions: true,
+			})
+			if _, _, matched := h.manager.quotaPoolForActiveTurn(sess, ""); matched {
+				t.Fatal("quotaPoolForActiveTurn() matched stale RuntimeRouteID after key rotation")
+			}
+			_, nextKey, nextOK := h.manager.nextTurnProviderPoolForSession(sess)
+			if !nextOK || nextKey.routeID != durableID {
+				t.Fatalf("nextTurnProviderPoolForSession() = (%+v, %v), want routeID=%q", nextKey, nextOK, durableID)
+			}
+
+			// Once the pool opens, the next prompt replaces the running process onto runtimeV2.
+			pools.Set(providerID, "", ProviderPoolState{
+				Status:         ProviderPoolOpen,
+				RouteID:        durableID,
+				RuntimeRouteID: runtimeV2,
+				ResumeSessions: true,
+			})
+			events2, err := h.manager.Prompt(testutil.Context(t), sess.ID, "rebind after key rotation")
+			if err != nil {
+				t.Fatalf("Prompt(2) error = %v", err)
+			}
+			drainProxyPromptEvents(events2)
+			if len(h.driver.startCalls) != 2 {
+				t.Fatalf("startCalls after RuntimeRouteID change = %d, want 2", len(h.driver.startCalls))
+			}
+			if got := sess.processHandle().ProviderRouteIdentity(); got != runtimeV2 {
+				t.Fatalf("rebound process ProviderRouteIdentity() = %q, want %q", got, runtimeV2)
+			}
+		},
+	)
 }
 
 func drainProxyPromptEvents(events <-chan acp.AgentEvent) {

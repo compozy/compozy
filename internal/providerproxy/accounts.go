@@ -84,7 +84,7 @@ func (s *Service) AgyModelsForRoute(routeID string) ([]string, bool) {
 	if !s.routed(ProviderAgy) || s.client == nil || s.client.keys.client == "" {
 		return nil, false
 	}
-	if buildRoute(ProviderAgy, s.cfg.BaseURL, s.client.keys.client).ID != routeID {
+	if s.activeRuntimeRouteIDLocked(ProviderAgy) != routeID {
 		return nil, false
 	}
 	models := AgyModels(s.info.Owners)

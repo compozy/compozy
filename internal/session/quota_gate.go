@@ -37,6 +37,7 @@ type ProviderPoolState struct {
 	AccountsAvailable int
 	ReopensAt         *time.Time
 	RouteID           string
+	RuntimeRouteID    string
 	ResumeSessions    bool
 }
 

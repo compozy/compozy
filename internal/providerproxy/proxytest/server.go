@@ -73,6 +73,13 @@ func (s *Server) SetHandler(path string, fn func(*http.Request) Response) {
 
 func (s *Server) Hits(path string) int { s.mu.Lock(); defer s.mu.Unlock(); return s.hits[path] }
 
+// SetClientKey updates the expected client key safely while requests may be in flight.
+func (s *Server) SetClientKey(key string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ClientKey = key
+}
+
 // ExpectUsage restricts the next API calls to a fixed POST destination.
 func (s *Server) ExpectUsage(url string) {
 	s.mu.Lock()
@@ -87,13 +94,15 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	handler := s.handlers[path]
 	response, ok := s.responses[path]
 	expected := s.usageURL
+	clientKey := s.ClientKey
+	managementKey := s.ManagementKey
 	s.mu.Unlock()
-	key := s.ManagementKey
+	key := managementKey
 	if !strings.HasPrefix(path, "/v8/management/") {
-		key = s.ClientKey
+		key = clientKey
 	}
 	if r.Header.Get("Authorization") != "Bearer "+key &&
-		(path != "/v1/messages" || r.Header.Get("X-Api-Key") != s.ClientKey) {
+		(path != "/v1/messages" || r.Header.Get("X-Api-Key") != clientKey) {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}

@@ -70,6 +70,9 @@ func TestProviderProxyAuthReadiness(t *testing.T) {
 					return "", nil
 				}
 			},
+			Save: func(context.Context, compozyconfig.ProviderProxyConfig, map[string]string) error {
+				return nil
+			},
 		})
 		if _, err := svc.Poll(t.Context()); err != nil {
 			t.Fatalf("svc.Poll() error = %v", err)
@@ -726,10 +729,12 @@ func TestProviderProxyAuthReadiness(t *testing.T) {
 			}
 
 			claudeCfg := handlers.Config.Providers["claude"]
+			beforeDurableID := svc.ActiveRouteID("claude")
+			beforeRuntimeID := svc.ActiveRuntimeRouteID("claude")
 			wantFP := authproviders.AuthenticationRouteFingerprintForProxy(
 				"claude",
 				claudeCfg,
-				svc.ActiveRouteID("claude"),
+				beforeRuntimeID,
 			)
 			directFP := authproviders.AuthenticationRouteFingerprint("claude", claudeCfg)
 			if wantFP == directFP {
@@ -756,6 +761,52 @@ func TestProviderProxyAuthReadiness(t *testing.T) {
 				)
 			}
 
+			// Rotating the client key preserves durable ActiveRouteID but changes the auth fingerprint.
+			const rotatedAuthKey = "rotated-auth-probe-client-key"
+			upstream.SetClientKey(rotatedAuthKey)
+			if _, err := svc.Connect(t.Context(), providerproxy.ConnectRequest{
+				BaseURL:       upstream.URL,
+				ClientKey:     rotatedAuthKey,
+				ManagementKey: upstream.ManagementKey,
+			}); err != nil {
+				t.Fatalf("Connect(rotated client key) error = %v", err)
+			}
+			if got := svc.ActiveRouteID("claude"); got != beforeDurableID {
+				t.Fatalf("durable ActiveRouteID changed on key rotation: %q != %q", got, beforeDurableID)
+			}
+			rotRec := httptest.NewRecorder()
+			router.ServeHTTP(
+				rotRec,
+				httptest.NewRequestWithContext(
+					t.Context(),
+					http.MethodPost,
+					"/providers/claude/auth/probe",
+					http.NoBody,
+				),
+			)
+			if rotRec.Code != http.StatusOK {
+				t.Fatalf("rotated probe status = %d body = %s", rotRec.Code, rotRec.Body.String())
+			}
+			wantRotatedFP := authproviders.AuthenticationRouteFingerprintForProxy(
+				"claude",
+				claudeCfg,
+				svc.ActiveRuntimeRouteID("claude"),
+			)
+			if wantRotatedFP == wantFP {
+				t.Fatal("client key rotation did not change routed auth verdict fingerprint")
+			}
+			if authSuccessCalls != 2 || recoveryCalls != 2 || catalogRetryCalls != 2 {
+				t.Fatalf(
+					"rotated recovery hooks authSuccess=%d sessionRecovery=%d catalogRetry=%d, want 2/2/2",
+					authSuccessCalls,
+					recoveryCalls,
+					catalogRetryCalls,
+				)
+			}
+			if recoveredFingerprint != wantRotatedFP {
+				t.Fatalf("rotated recovery fingerprint = %q, want %q", recoveredFingerprint, wantRotatedFP)
+			}
+
 			// Failed routed probe (no_account) must not trigger recovery hooks.
 			upstream.Set("/v8/management/credentials", proxytest.Response{Status: 200, Body: `{"files":[]}`})
 			if _, err := svc.Poll(t.Context()); err != nil {
@@ -771,7 +822,7 @@ func TestProviderProxyAuthReadiness(t *testing.T) {
 					http.NoBody,
 				),
 			)
-			if authSuccessCalls != 1 || recoveryCalls != 1 || catalogRetryCalls != 1 {
+			if authSuccessCalls != 2 || recoveryCalls != 2 || catalogRetryCalls != 2 {
 				t.Fatalf(
 					"no_account probe triggered recovery hooks: authSuccess=%d sessionRecovery=%d catalogRetry=%d",
 					authSuccessCalls,
@@ -1296,6 +1347,12 @@ func (s *snapshotProxyServiceStub) Poll(ctx context.Context) (providerproxy.Stat
 func (*snapshotProxyServiceStub) Recheck(context.Context, string) error {
 	return nil
 }
-func (s *snapshotProxyServiceStub) PoolSnapshot(string, string) (providerproxy.Pool, string, bool, bool) {
-	return s.snapPool, s.snapRouteID, true, s.snapRouted
+func (s *snapshotProxyServiceStub) PoolSnapshot(string, string) providerproxy.PoolState {
+	return providerproxy.PoolState{
+		Pool:           s.snapPool,
+		RouteID:        s.snapRouteID,
+		RuntimeRouteID: s.snapRouteID,
+		ResumeSessions: true,
+		Routed:         s.snapRouted,
+	}
 }

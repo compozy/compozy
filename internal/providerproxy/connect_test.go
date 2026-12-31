@@ -782,9 +782,14 @@ func TestConnectRouteIdentityChangeAndPrivateHTTP(t *testing.T) {
 		}); err != nil {
 			t.Fatalf("initial Connect() error = %v", err)
 		}
-		beforeID := h.svc.ActiveRouteID(ProviderCodex)
-		if beforeID == "" {
-			t.Fatalf("ActiveRouteID(codex) before rotation = %q, want non-empty", beforeID)
+		beforeDurableID := h.svc.ActiveRouteID(ProviderCodex)
+		beforeRuntimeID := h.svc.ActiveRuntimeRouteID(ProviderCodex)
+		if beforeDurableID == "" || beforeRuntimeID == "" {
+			t.Fatalf(
+				"initial route IDs = (durable:%q runtime:%q), want non-empty",
+				beforeDurableID,
+				beforeRuntimeID,
+			)
 		}
 		var mu sync.Mutex
 		var notified []string
@@ -803,9 +808,21 @@ func TestConnectRouteIdentityChangeAndPrivateHTTP(t *testing.T) {
 		}); err != nil {
 			t.Fatalf("client key rotation Connect() error = %v", err)
 		}
-		afterID := h.svc.ActiveRouteID(ProviderCodex)
-		if afterID == "" || afterID == beforeID {
-			t.Fatalf("ActiveRouteID(codex) after rotation = %q (before=%q), want changed", afterID, beforeID)
+		afterDurableID := h.svc.ActiveRouteID(ProviderCodex)
+		afterRuntimeID := h.svc.ActiveRuntimeRouteID(ProviderCodex)
+		if afterDurableID != beforeDurableID {
+			t.Fatalf(
+				"ActiveRouteID(codex) after key rotation = %q, want unchanged %q",
+				afterDurableID,
+				beforeDurableID,
+			)
+		}
+		if afterRuntimeID == "" || afterRuntimeID == beforeRuntimeID {
+			t.Fatalf(
+				"ActiveRuntimeRouteID(codex) after rotation = %q (before=%q), want changed",
+				afterRuntimeID,
+				beforeRuntimeID,
+			)
 		}
 		mu.Lock()
 		gotNotified := slices.Clone(notified)
