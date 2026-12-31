@@ -25,7 +25,7 @@
 - **Web and docs.** Settings › Providers gets the **Provider proxy** group. **Usage** has a new view for all operators, also without a proxy: remaining quota,
   accounts by provider, reset windows, a pin, **Test now** on an account at its limit and a new menu bar item.
   A session that waits shows a notice above the transcript with **Continue with another agent…** and **Don't continue**. The session list, the board and
-  subagent rows show the wait with its time. The transcript records the end of the wait and a message that was not sent. New `agents/provider-proxy.mdx`, and updated `provider-usage.mdx` and `providers.mdx`, in both locales.
+  subagent rows show the wait with its time. The transcript records the end of the wait and a message that was not sent. The mobile session menu, the session details and the screen reader label of a list row name the quota wait. The visible list row shows only the waiting icon. The phone has no notice, countdown or **Don't continue**. New `agents/provider-proxy.mdx`, and updated `provider-usage.mdx` and `providers.mdx`, in both locales.
 - **Skill.** `references/native-tools*.md`, `runtime-operations*.md` and `configuration.md` cover the state, the wait, and what an agent must not do.
 - **QA.** New [walk with the real server](../qa/scenarios/RT-provider-proxy.md), not verified, for the operator only. Updated [Usage](../qa/scenarios/APP-provider-usage-tray.md),
   [surfaces](../qa/scenarios/ET-provider-usage-surfaces.md) and [provider errors](../qa/scenarios/RT-provider-error-handoff.md).
