@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 )
@@ -67,6 +68,34 @@ func applyProxyBlocks(windows []Window, blocks []ProxyAccountBlock, now time.Tim
 		}
 	}
 	return windows
+}
+
+// quotaRefusal is the part of a usage response that says "no" without a number: the provider
+// refuses requests of the account, or of one model, also when each window has quota left.
+type quotaRefusal struct {
+	account bool
+	models  map[string]bool
+}
+
+// applyQuotaRefusal shows a refusal as a quota block. A window that is already at its limit
+// explains the refusal and keeps its reset time. The response gives no return time for the others.
+func applyQuotaRefusal(windows []Window, refusal quotaRefusal, now time.Time) []Window {
+	var blocks []ProxyAccountBlock
+	if refusal.account && !hasExhaustedWindow(windows, func(w Window) bool { return w.Kind != WindowKindModel }) {
+		blocks = append(blocks, ProxyAccountBlock{Quota: true})
+	}
+	for model := range refusal.models {
+		if !hasExhaustedWindow(windows, func(w Window) bool { return windowMatchesModelBlock(w, model) }) {
+			blocks = append(blocks, ProxyAccountBlock{Model: model, Quota: true})
+		}
+	}
+	return applyProxyBlocks(windows, blocks, now)
+}
+
+func hasExhaustedWindow(windows []Window, match func(Window) bool) bool {
+	return slices.ContainsFunc(windows, func(w Window) bool {
+		return w.UsedPercent != nil && *w.UsedPercent >= 100 && match(w)
+	})
 }
 
 func windowMatchesModelBlock(w Window, blockModel string) bool {
@@ -221,6 +250,7 @@ func exhaustedModelReset(windows []Window, now time.Time) (*time.Time, bool) {
 
 type proxyReadResult struct {
 	snapshot     Snapshot
+	refusal      quotaRefusal
 	usageErr     *UsageError
 	rateLimitErr *UsageError
 }

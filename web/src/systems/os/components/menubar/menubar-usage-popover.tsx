@@ -1,10 +1,77 @@
+import * as shell from "@compozy/i18n/messages/shell";
 import * as m from "@compozy/i18n/messages/shell_apps";
 import { useLocale } from "@compozy/i18n/react";
+import { AlertTriangle, RefreshCw } from "@compozy/ui/icons";
 
-import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@compozy/ui";
-import { ProviderUsagePanel, ProviderUsageTrayItem } from "@/systems/provider-usage";
+import { Button, Empty, Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@compozy/ui";
+import { useDeferredComponent } from "@/hooks/use-deferred-component";
+import { deferComponent } from "@/lib/defer-component";
+import { ProviderUsageTrayItem, type ProviderUsagePanelProps } from "@/systems/provider-usage";
+import { ProviderUsagePanelSkeleton } from "@/systems/provider-usage/skeleton";
 
 import type { ProviderUsageSurfaceModel } from "../../hooks/use-provider-usage-surface";
+import { OsWindowErrorBoundary } from "../os-window-error-boundary";
+
+// The panel is large and the shell needs only its tray item. The first hover or focus loads it.
+const DeferredUsagePanel = deferComponent(() =>
+  import("@/systems/provider-usage/components/provider-usage-panel").then(
+    module => module.ProviderUsagePanel
+  )
+);
+
+function warmUsagePanel() {
+  // The popover reports a failure when it opens, and it asks for the code again.
+  void DeferredUsagePanel.load().catch(() => undefined);
+}
+
+/** The panel, or its loading shape under the same title until its code arrives. */
+function LoadedUsagePanel(props: ProviderUsagePanelProps) {
+  const { component: Panel } = useDeferredComponent(DeferredUsagePanel);
+  return Panel ? (
+    <Panel {...props} />
+  ) : (
+    <ProviderUsagePanelSkeleton className={props.className} title={props.title} />
+  );
+}
+
+/** Takes the place of a panel that did not load. It names the popover, as the panel does. */
+function UsagePanelFailure({ title }: { title: string }) {
+  const locale = useLocale();
+  return (
+    <Empty
+      action={
+        <Button
+          onClick={() => window.location.reload()}
+          size="sm"
+          type="button"
+          variant="secondary"
+        >
+          <RefreshCw aria-hidden="true" data-icon="inline-start" />
+          {shell.shell_reload({}, { locale })}
+        </Button>
+      }
+      className="px-6 py-8"
+      description={shell.shell_reload_compozy_os_to_try_again({}, { locale })}
+      icon={AlertTriangle}
+      role="alert"
+      title={<PopoverTitle>{title}</PopoverTitle>}
+    />
+  );
+}
+
+/** Keeps a failure of the panel in the popover, so the menu bar stays. */
+function UsagePanel(props: Omit<ProviderUsagePanelProps, "title">) {
+  const locale = useLocale();
+  const name = m.shell_apps_usage({}, { locale });
+  return (
+    <OsWindowErrorBoundary
+      fallback={<UsagePanelFailure title={shell.shell_couldnt_open({ title: name }, { locale })} />}
+      title={name}
+    >
+      <LoadedUsagePanel title={<PopoverTitle>{name}</PopoverTitle>} {...props} />
+    </OsWindowErrorBoundary>
+  );
+}
 
 export interface MenubarUsagePopoverProps {
   surface: ProviderUsageSurfaceModel;
@@ -26,7 +93,6 @@ export function MenubarUsagePopover({
   open,
   onOpenChange,
 }: MenubarUsagePopoverProps) {
-  const locale = useLocale();
   const { usage, actions } = surface;
   const viewModel = usage.viewModel;
   const close = (then: () => void) => () => {
@@ -50,6 +116,8 @@ export function MenubarUsagePopover({
             daemonUnavailable={usage.daemonUnavailable}
             panelOpen={open}
             className={triggerClassName}
+            onFocus={warmUsagePanel}
+            onPointerEnter={warmUsagePanel}
           />
         }
       />
@@ -58,8 +126,7 @@ export function MenubarUsagePopover({
         className="max-h-[min(42rem,calc(100dvh-4rem))] w-110 max-w-[calc(100vw-1rem)] gap-0 overflow-hidden p-0"
         data-testid="os-usage-popover"
       >
-        <ProviderUsagePanel
-          title={<PopoverTitle>{m.shell_apps_usage({}, { locale })}</PopoverTitle>}
+        <UsagePanel
           viewModel={viewModel}
           loading={usage.loading}
           daemonUnavailable={usage.daemonUnavailable}

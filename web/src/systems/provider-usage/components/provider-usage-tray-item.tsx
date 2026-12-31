@@ -17,10 +17,11 @@ import {
 
 import { useProviderUsagePreferences } from "../hooks/use-provider-usage-preferences";
 import { useUsageClock } from "../hooks/use-usage-clock";
-import { formatWait } from "../lib/format";
+import { formatReadAt, formatResetsIn, formatWait, parseTime } from "../lib/format";
 import { formatRemaining, formatRemainingLeft, limitName } from "../lib/limits";
 import { isProxySilent } from "../lib/proxy-state";
 import {
+  lastReadingFailed,
   selectTrayCount,
   selectTrayReading,
   trayRowName,
@@ -47,14 +48,19 @@ interface TrayValue {
   warn: boolean;
 }
 
-function readingWords({ reading, name }: TrayValue, locale: Locale): string[] {
+/** "Codex, Weekly 28% left, resets in 2h 10m", then why the number is old and when it was read. */
+function readingWords({ reading, name }: TrayValue, now: number, locale: Locale): string[] {
   if (!reading) return [];
   const { row, limit } = reading;
   const left = formatRemainingLeft(limit.remaining, locale);
-  const words = [name, `${limitName(limit, locale)} ${left}`];
-  // An account is also old while its proxy is silent, and that is not a failed reading.
-  const failed = row.account ? row.account.failed : row.stale;
-  return failed ? [...words, m.web_core_usage_last_reading_failed({}, { locale })] : words;
+  const readAt = row.stale ? parseTime(row.target.measured_at) : null;
+  return [
+    name,
+    `${limitName(limit, locale)} ${left}`,
+    formatResetsIn(limit, now, locale),
+    lastReadingFailed(row) ? m.web_core_usage_last_reading_failed({}, { locale }) : null,
+    readAt === null ? null : formatReadAt(readAt, now, locale),
+  ].filter(word => word !== null);
 }
 
 /** The provider behind the warning mark: "Codex, None available · first returns in 41m". */
@@ -80,7 +86,7 @@ function proxyWords(
 ): string[] {
   const { count } = value;
   const number = value.reading
-    ? readingWords(value, locale)
+    ? readingWords(value, now, locale)
     : count
       ? [
           m.web_core_usage_tray_accounts_available(
@@ -111,7 +117,9 @@ function trayLabel(
   locale: Locale
 ): string {
   if (state.loading) return m.web_core_usage_tray_reading({}, { locale });
-  const words = proxy ? proxyWords(proxy, value, state.now, locale) : readingWords(value, locale);
+  const words = proxy
+    ? proxyWords(proxy, value, state.now, locale)
+    : readingWords(value, state.now, locale);
   return [
     m.web_core_usage({}, { locale }),
     ...(state.unavailable ? [m.web_core_daemon_unavailable({}, { locale })] : []),

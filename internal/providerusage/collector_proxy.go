@@ -23,6 +23,7 @@ type proxyAccountCache struct {
 	windows          []Window
 	balances         []Balance
 	spendCaps        []SpendCap
+	refusal          quotaRefusal
 	measuredAt       *time.Time
 	lastAttempt      time.Time
 	attemptSeq       uint64
@@ -336,6 +337,7 @@ func (c *ProxyCollector) fetchOne(
 		entry.windows = cloneWindows(res.snapshot.Windows)
 		entry.balances = cloneBalances(res.snapshot.Balances)
 		entry.spendCaps = cloneSpendCaps(res.snapshot.SpendCaps)
+		entry.refusal = res.refusal
 		entry.measuredAt = &now
 		if res.rateLimitErr == nil {
 			entry.strikes = 0
@@ -394,11 +396,11 @@ func (c *ProxyCollector) readAccountUsage(
 		}
 		return proxyReadResult{snapshot: snap}
 	case codexProviderID:
-		snap, err := decodeCodexHTTPForProxy(resp.Body)
+		snap, refusal, err := decodeCodexHTTPForProxy(resp.Body)
 		if err != nil {
 			return proxyReadResult{usageErr: AsUsageError(err, t.ProviderName)}
 		}
-		return proxyReadResult{snapshot: snap}
+		return proxyReadResult{snapshot: snap, refusal: refusal}
 	default:
 		return proxyReadResult{usageErr: NewUsageError(ErrorCodeNoCollector, t.ProviderName)}
 	}
@@ -422,8 +424,10 @@ func (c *ProxyCollector) buildAccounts(
 			SpendCaps:   []SpendCap{},
 		}
 		if a.State == PoolAccountAvailable || a.State == PoolAccountWaiting {
+			var refusal quotaRefusal
 			key := proxyAccountCacheKey{connection: connKey, providerID: t.ProviderID, accountID: a.ID}
 			if entry := c.cache[key]; entry != nil {
+				refusal = entry.refusal
 				item.Plan = cmp.Or(entry.plan, item.Plan)
 				item.Windows = applyProxyBlocks(cloneWindows(entry.windows), a.Blocks, now)
 				item.Balances = cloneBalances(entry.balances)
@@ -434,6 +438,8 @@ func (c *ProxyCollector) buildAccounts(
 			if item.State == PoolAccountWaiting && item.AvailableAt == nil {
 				item.AvailableAt = exhaustedAvailableAtWithBlocks(item.Windows, a.Blocks, now)
 			}
+			// The proxy owns the state and the return time. The refusal changes only the windows.
+			item.Windows = applyQuotaRefusal(item.Windows, refusal, now)
 		}
 		result = append(result, item)
 	}

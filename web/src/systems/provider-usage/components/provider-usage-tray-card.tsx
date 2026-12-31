@@ -4,7 +4,8 @@ import { Unplug } from "@compozy/ui/icons";
 
 import { cn, Icon, KindIcon, providerKindIconRegistry, Spinner } from "@compozy/ui";
 
-import { formatClock } from "../lib/format";
+import { useUsageClock } from "../hooks/use-usage-clock";
+import { formatReadAt } from "../lib/format";
 import { formatRemaining, limitInk, limitName } from "../lib/limits";
 import { isProxySilent } from "../lib/proxy-state";
 import type { ProviderUsageTrayReading } from "../lib/tray";
@@ -18,8 +19,17 @@ import {
 
 import { ProviderUsageQuotaBar } from "./provider-usage-quota-bar";
 import { ProviderUsageTrayPools } from "./provider-usage-tray-pools";
+import { ProviderUsageTrayResetLine } from "./provider-usage-tray-reset-line";
 
-function SignInLine({ row, unavailable }: { row: ProviderUsageRowModel; unavailable: boolean }) {
+function SignInLine({
+  row,
+  now,
+  unavailable,
+}: {
+  row: ProviderUsageRowModel;
+  now: number;
+  unavailable: boolean;
+}) {
   const locale = useLocale();
   const limit = row.tightest;
   const stale = unavailable || row.stale;
@@ -46,6 +56,12 @@ function SignInLine({ row, unavailable }: { row: ProviderUsageRowModel; unavaila
           <bdi className={cn("text-end font-medium", limitInk(limit.remaining, stale))} dir="ltr">
             {formatRemaining(limit.remaining, locale)}
           </bdi>
+          <ProviderUsageTrayResetLine
+            className="col-span-4 col-start-2"
+            limit={limit}
+            now={now}
+            row={row}
+          />
         </>
       ) : (
         <span className="col-span-3 text-end text-muted-foreground">
@@ -67,6 +83,7 @@ function StaleLine({
   checking?: boolean;
 }) {
   const locale = useLocale();
+  const now = useUsageClock();
   return (
     <p className="flex items-center gap-2 border-b border-line px-3.5 py-2.5">
       {checking ? (
@@ -76,9 +93,7 @@ function StaleLine({
       )}
       <span className="min-w-0 flex-1 truncate text-fg">{text}</span>
       {readAt === null ? null : (
-        <span className="text-meta text-muted-foreground">
-          {m.web_core_usage_read_at({ time: formatClock(readAt, locale) }, { locale })}
-        </span>
+        <span className="text-meta text-muted-foreground">{formatReadAt(readAt, now, locale)}</span>
       )}
     </p>
   );
@@ -92,6 +107,7 @@ function SignInLines({
   unavailable: boolean;
 }) {
   const locale = useLocale();
+  const now = useUsageClock();
   const { measured } = partitionProviderUsageRows(viewModel.rows);
   if (measured.length === 0) {
     return <p className="px-3.5 py-2.5">{m.web_core_usage_no_reading({}, { locale })}</p>;
@@ -103,7 +119,7 @@ function SignInLines({
       </p>
       <ul className="grid grid-cols-[auto_minmax(0,1fr)_auto_4rem_auto] gap-x-2.5 gap-y-2.5">
         {measured.map(row => (
-          <SignInLine key={row.id} row={row} unavailable={unavailable} />
+          <SignInLine key={row.id} now={now} row={row} unavailable={unavailable} />
         ))}
       </ul>
     </div>

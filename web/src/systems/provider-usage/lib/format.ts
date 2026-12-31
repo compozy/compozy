@@ -84,6 +84,18 @@ export function formatResetsIn(
     : m.web_core_resets_in_format_duration_minutes({ format_duration_minutes: wait }, { locale });
 }
 
+/** "Resets in 2h 10m" as a line of its own; the provider's words stand in for a missing time. */
+export function formatResetLine(
+  reset: ReportedReset,
+  now: number,
+  locale: Locale = getLocale()
+): string {
+  const wait = formatWait(reset.resetsAt, now, locale);
+  return wait === null
+    ? formatResetWait(reset, now, locale)
+    : m.web_core_usage_resets_in({ wait }, { locale });
+}
+
 export function formatClock(at: number, locale: Locale = getLocale()): string {
   return clock(locale).format(at);
 }
@@ -92,10 +104,22 @@ export function formatDay(at: number, locale: Locale = getLocale()): string {
   return shortDate(locale).format(at);
 }
 
+function isSameDay(at: number, now: number): boolean {
+  return new Date(at).toDateString() === new Date(now).toDateString();
+}
+
+/** "Read at 16:10", or "Read on Jan 2 at 12:41": the age of a number that is not current. */
+export function formatReadAt(at: number, now: number, locale: Locale = getLocale()): string {
+  const time = formatClock(at, locale);
+  return isSameDay(at, now)
+    ? m.web_core_usage_read_at({ time }, { locale })
+    : m.web_core_usage_read_on_day({ day: formatDay(at, locale), time }, { locale });
+}
+
 /** "Today at 16:10", or "Jan 2 at 12:41". */
 export function formatMoment(at: number, now: number, locale: Locale = getLocale()): string {
   const time = formatClock(at, locale);
-  return new Date(at).toDateString() === new Date(now).toDateString()
+  return isSameDay(at, now)
     ? m.web_core_usage_today_at({ time }, { locale })
     : m.web_core_usage_day_at({ day: formatDay(at, locale), time }, { locale });
 }

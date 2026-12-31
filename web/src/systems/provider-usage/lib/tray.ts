@@ -56,6 +56,14 @@ export function selectTrayReading(
     : null;
 }
 
+/**
+ * The last reading of the sign-in failed. An account is also old while its proxy is silent, and
+ * that is not a failed reading.
+ */
+export function lastReadingFailed(row: ProviderUsageRowModel): boolean {
+  return row.account ? row.account.failed : row.stale;
+}
+
 export interface ProviderUsageTrayCount {
   available: number;
   total: number;
