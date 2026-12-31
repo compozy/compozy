@@ -70,21 +70,38 @@ func TestConnection(t *testing.T) {
 		a := s.Accounts("codex")[0]
 		srv.Set(credentialsPath, proxytest.Response{Status: 401})
 		before := srv.Hits(credentialsPath)
+		errs := make([]error, 10)
 		var wg sync.WaitGroup
-		for range 10 {
-			wg.Go(func() { _, _ = s.client.Accounts(t.Context()) })
+		for i := range errs {
+			wg.Go(func() {
+				_, errs[i] = s.client.Accounts(t.Context())
+			})
 		}
 		wg.Wait()
+		for i, err := range errs {
+			assertProblemCode(t, err, ProblemCodeManagementKeyRefused)
+			if err == nil {
+				t.Fatalf("concurrent Accounts[%d] unexpectedly succeeded", i)
+			}
+		}
 		for range 10 {
-			_, _ = s.Poll(t.Context())
+			_, err := s.Poll(t.Context())
+			assertProblemCode(t, err, ProblemCodeManagementKeyRefused)
 		}
-		_, _ = s.ReadUsage(t.Context(), a)
+		_, err := s.ReadUsage(t.Context(), a)
+		assertProblemCode(t, err, ProblemCodeManagementKeyRefused)
 		if srv.Hits(credentialsPath) != before+1 || srv.Hits(management+"requests/api-call") != 0 {
-			t.Fatal("repeated management attempt")
+			t.Fatalf(
+				"repeated management attempt: credentials=%d/%d apiCall=%d",
+				srv.Hits(credentialsPath),
+				before+1,
+				srv.Hits(management+"requests/api-call"),
+			)
 		}
-		_, _ = s.Check(t.Context())
+		_, err = s.Check(t.Context())
+		assertProblemCode(t, err, ProblemCodeManagementKeyRefused)
 		if srv.Hits(credentialsPath) != before+2 {
-			t.Fatal("explicit check did not retry")
+			t.Fatalf("explicit check did not retry: hits=%d want %d", srv.Hits(credentialsPath), before+2)
 		}
 		other := proxytest.New(t)
 		if _, err := s.Connect(
@@ -595,12 +612,7 @@ func TestOriginScopedRefusalAndReconnect(t *testing.T) {
 			t.Fatalf("origin B management hits = %d, want %d", srvB.Hits(credentialsPath), hitsB+1)
 		}
 		// Origin A's refusal entry was not cleared by reconnecting to origin B, and fresh origin C connects cleanly.
-		if err := s.gate.mu.LockContext(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-		originARefused := s.gate.refused[refusalDigest(srvA.URL, srvA.ManagementKey)]
-		s.gate.mu.Unlock()
-		if !originARefused {
+		if !s.gate.isRefused(srvA.URL, srvA.ManagementKey) {
 			t.Fatal("explicit connect to origin B cleared unrelated refusal for origin A")
 		}
 		srvC := proxytest.New(t)
@@ -1318,6 +1330,179 @@ func TestPoolSnapshot(t *testing.T) {
 					resumeDisc,
 					routedDisc,
 				)
+			}
+		},
+	)
+}
+
+func TestUsageGateIsolationAndApplyCancellation(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should allow fresh route check while a usage read is stalled", func(t *testing.T) {
+		t.Parallel()
+		srv := proxytest.New(t)
+		now := time.Date(2026, time.December, 30, 12, 0, 0, 0, time.UTC)
+		var clockMu sync.Mutex
+		currentNow := func() time.Time {
+			clockMu.Lock()
+			defer clockMu.Unlock()
+			return now
+		}
+		refs := map[string]string{}
+		s := New(Options{
+			Config:               config.DefaultProviderProxyConfig(),
+			Now:                  currentNow,
+			RequestTimeout:       2 * time.Second,
+			RouteFreshnessWindow: 30 * time.Second,
+			RouteCheckDeadline:   300 * time.Millisecond,
+			Resolve:              func(_ context.Context, ref string) (string, error) { return refs[ref], nil },
+			Save: func(_ context.Context, _ config.ProviderProxyConfig, v map[string]string) error {
+				maps.Copy(refs, v)
+				return nil
+			},
+		})
+		if _, err := s.Connect(
+			t.Context(),
+			ConnectRequest{BaseURL: srv.URL, ClientKey: srv.ClientKey, ManagementKey: srv.ManagementKey},
+		); err != nil {
+			t.Fatalf("Connect() error = %v", err)
+		}
+		acct := s.Accounts(ProviderCodex)[0]
+
+		usageEntered := make(chan struct{})
+		releaseUsage := make(chan struct{})
+		srv.SetHandler(apiCallPathSuffix, func(_ *http.Request) proxytest.Response {
+			close(usageEntered)
+			<-releaseUsage
+			return proxytest.Response{Status: 200, Body: `{"status_code":200,"body":"{}"}`}
+		})
+
+		usageDone := make(chan error, 1)
+		go func() {
+			_, err := s.ReadUsage(t.Context(), acct)
+			usageDone <- err
+		}()
+		<-usageEntered
+
+		// Expire the cached route so Route() must perform a fresh upstream Check() while ReadUsage is stalled.
+		clockMu.Lock()
+		now = now.Add(time.Minute)
+		clockMu.Unlock()
+
+		route, err := s.Route(t.Context(), ProviderCodex)
+		if err != nil || route == nil {
+			close(releaseUsage)
+			<-usageDone
+			t.Fatalf("Route() while usage stalled = (%+v, %v), want fresh route", route, err)
+		}
+		close(releaseUsage)
+		if err := <-usageDone; err != nil {
+			t.Fatalf("ReadUsage() error = %v", err)
+		}
+	})
+
+	t.Run("Should bound concurrent usage and control refusals and suppress subsequent calls", func(t *testing.T) {
+		t.Parallel()
+		s, srv, _ := fixture(t)
+		acct := s.Accounts(ProviderCodex)[0]
+		beforeCreds := srv.Hits(credentialsPath)
+		srv.Set(credentialsPath, proxytest.Response{Status: 401})
+		srv.Set(apiCallPathSuffix, proxytest.Response{Status: 401})
+
+		controlErrs := make([]error, 6)
+		usageErrs := make([]error, 6)
+		var wg sync.WaitGroup
+		for i := range controlErrs {
+			wg.Go(func() {
+				_, controlErrs[i] = s.client.Accounts(t.Context())
+			})
+			wg.Go(func() {
+				_, usageErrs[i] = s.ReadUsage(t.Context(), acct)
+			})
+		}
+		wg.Wait()
+
+		for i, err := range controlErrs {
+			assertProblemCode(t, err, ProblemCodeManagementKeyRefused)
+			if err == nil {
+				t.Fatalf("controlErrs[%d] unexpectedly nil", i)
+			}
+		}
+		for i, err := range usageErrs {
+			assertProblemCode(t, err, ProblemCodeManagementKeyRefused)
+			if err == nil {
+				t.Fatalf("usageErrs[%d] unexpectedly nil", i)
+			}
+		}
+		credHits := srv.Hits(credentialsPath) - beforeCreds
+		usageHits := srv.Hits(apiCallPathSuffix)
+		if credHits > 1 || usageHits > 1 || credHits+usageHits == 0 {
+			t.Fatalf("refused hits out of bounds: credentials=%d usage=%d (each must be <=1, sum >=1)",
+				credHits, usageHits)
+		}
+
+		// Subsequent calls on both paths must be fully suppressed with zero additional upstream hits.
+		_, err := s.Poll(t.Context())
+		assertProblemCode(t, err, ProblemCodeManagementKeyRefused)
+		_, err = s.ReadUsage(t.Context(), acct)
+		assertProblemCode(t, err, ProblemCodeManagementKeyRefused)
+		if srv.Hits(credentialsPath)-beforeCreds != credHits || srv.Hits(apiCallPathSuffix) != usageHits {
+			t.Fatalf("refusal suppression broken: credentials=%d/%d usage=%d/%d",
+				srv.Hits(credentialsPath)-beforeCreds, credHits, srv.Hits(apiCallPathSuffix), usageHits)
+		}
+	})
+
+	t.Run(
+		"Should invalidate connection data on canceled origin change while preserving options-only caches",
+		func(t *testing.T) {
+			t.Parallel()
+			s, srv1, _ := fixture(t)
+			acct := s.Accounts(ProviderCodex)[0]
+			beforeStatus := s.Status()
+			if beforeStatus.State != StateConnected || beforeStatus.CheckedAt == nil {
+				t.Fatalf("initial status = %+v, want connected with CheckedAt", beforeStatus)
+			}
+
+			// Canceled options-only Apply must preserve client, accounts, CheckedAt, and connected state.
+			canceledOpt, cancelOpt := context.WithCancel(t.Context())
+			cancelOpt()
+			optCfg := config.Config{
+				ProviderProxy: s.cfg,
+			}
+			optCfg.ProviderProxy.ResumeSessions = false
+			if err := s.Apply(canceledOpt, &optCfg, true); err != nil {
+				t.Fatalf("canceled options Apply() error = %v", err)
+			}
+			afterOpt := s.Status()
+			if afterOpt.State != StateConnected || afterOpt.CheckedAt == nil || afterOpt.ResumeSessions ||
+				len(s.Accounts(ProviderCodex)) != 1 {
+				t.Fatalf("options-only canceled Apply() lost cached connection state: status=%+v accounts=%d",
+					afterOpt, len(s.Accounts(ProviderCodex)))
+			}
+
+			// Canceled origin-changing Apply must clear client, inventory, CheckedAt, and enter checking state.
+			srv2 := proxytest.New(t)
+			canceledOrigin, cancelOrigin := context.WithCancel(t.Context())
+			cancelOrigin()
+			originCfg := config.Config{
+				ProviderProxy: s.cfg,
+			}
+			originCfg.ProviderProxy.BaseURL = srv2.URL
+			if err := s.Apply(canceledOrigin, &originCfg, true); err != nil {
+				t.Fatalf("canceled origin Apply() error = %v", err)
+			}
+			afterOrigin := s.Status()
+			if afterOrigin.BaseURL != srv2.URL || afterOrigin.State != StateChecking || afterOrigin.CheckedAt != nil ||
+				len(s.Accounts(ProviderCodex)) != 0 || afterOrigin.Error != nil {
+				t.Fatalf("origin-changing canceled Apply() kept stale data: status=%+v accounts=%d",
+					afterOrigin, len(s.Accounts(ProviderCodex)))
+			}
+			beforeOldUsage := srv1.Hits(apiCallPathSuffix)
+			if _, err := s.ReadUsage(t.Context(), acct); err == nil {
+				t.Fatal("ReadUsage succeeded against invalidated old server after canceled origin change")
+			}
+			if srv1.Hits(apiCallPathSuffix) != beforeOldUsage {
+				t.Fatalf("ReadUsage hit old server after canceled origin change: hits=%d", srv1.Hits(apiCallPathSuffix))
 			}
 		},
 	)

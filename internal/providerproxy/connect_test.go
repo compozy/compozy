@@ -13,10 +13,12 @@ import (
 	"testing"
 
 	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/providerproxy/proxytest"
 )
 
 type rotatableProxy struct {
 	*httptest.Server
+	t             *testing.T
 	mu            sync.RWMutex
 	clientKey     string
 	managementKey string
@@ -28,6 +30,7 @@ type rotatableProxy struct {
 func newRotatableProxy(t *testing.T, clientKey, managementKey string) *rotatableProxy {
 	t.Helper()
 	p := &rotatableProxy{
+		t:             t,
 		clientKey:     clientKey,
 		managementKey: managementKey,
 		modelsBody:    `{"data":[{"id":"m","owned_by":"openai"}]}`,
@@ -44,6 +47,12 @@ func (p *rotatableProxy) setKeys(clientKey, managementKey string) {
 	defer p.mu.Unlock()
 	p.clientKey = clientKey
 	p.managementKey = managementKey
+}
+
+func (p *rotatableProxy) setModelsBody(body string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.modelsBody = body
 }
 
 func (p *rotatableProxy) setCredentialsBody(body string) {
@@ -68,22 +77,26 @@ func (p *rotatableProxy) serve(w http.ResponseWriter, r *http.Request) {
 	p.mu.Unlock()
 
 	if strings.HasPrefix(r.URL.Path, management) {
-		if managementKey == "" || r.Header.Get("Authorization") != "Bearer "+managementKey {
+		if managementKey == "" || r.Header.Get(headerAuthorization) != "Bearer "+managementKey {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
 		w.Header().Set("X-CPA-VERSION", "8.1.36")
 		w.WriteHeader(http.StatusOK)
-		_, _ = io.WriteString(w, credsBody)
+		if _, err := io.WriteString(w, credsBody); err != nil && r.Context().Err() == nil {
+			p.t.Errorf("write credentials fixture body: %v", err)
+		}
 		return
 	}
-	if r.Header.Get("Authorization") != "Bearer "+clientKey {
+	if r.Header.Get(headerAuthorization) != "Bearer "+clientKey {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
 	w.Header().Set("X-CPA-VERSION", "8.1.36")
 	w.WriteHeader(http.StatusOK)
-	_, _ = io.WriteString(w, modelsBody)
+	if _, err := io.WriteString(w, modelsBody); err != nil && r.Context().Err() == nil {
+		p.t.Errorf("write models fixture body: %v", err)
+	}
 }
 
 type connectHarness struct {
@@ -214,8 +227,8 @@ func TestConnectPartialVaultReplacement(t *testing.T) {
 		if st.State != StateConnected || !st.HasClientKey || !st.HasManagementKey {
 			t.Fatalf("unexpected status: %+v", st)
 		}
-		if !slices.Equal(h.resolved, []string{ManagementRef}) {
-			t.Fatalf("resolved = %v, want [%s]", h.resolved, ManagementRef)
+		if !slices.Equal(h.resolved, []string{ManagementRef, ManagementRef}) {
+			t.Fatalf("resolved = %v, want [%s %s]", h.resolved, ManagementRef, ManagementRef)
 		}
 		if len(h.lastWrites) != 1 || h.lastWrites[ClientRef] != "client-v2" {
 			t.Fatalf("writes = %+v, want only ClientRef", h.lastWrites)
@@ -253,8 +266,8 @@ func TestConnectPartialVaultReplacement(t *testing.T) {
 		if st.State != StateConnected || !st.HasClientKey || !st.HasManagementKey {
 			t.Fatalf("unexpected status: %+v", st)
 		}
-		if !slices.Equal(h.resolved, []string{ClientRef}) {
-			t.Fatalf("resolved = %v, want [%s]", h.resolved, ClientRef)
+		if !slices.Equal(h.resolved, []string{ClientRef, ClientRef}) {
+			t.Fatalf("resolved = %v, want [%s %s]", h.resolved, ClientRef, ClientRef)
 		}
 		if len(h.lastWrites) != 1 || h.lastWrites[ManagementRef] != "mgmt-v2" {
 			t.Fatalf("writes = %+v, want only ManagementRef", h.lastWrites)
@@ -357,8 +370,15 @@ func TestConnectVaultReuseAndAccess(t *testing.T) {
 		if h.lastWrites != nil {
 			t.Fatalf("expected nil writes when reusing both Vault keys, got %+v", h.lastWrites)
 		}
-		if !slices.Equal(h.resolved, []string{ClientRef, ManagementRef}) {
-			t.Fatalf("resolved = %v, want [%s %s]", h.resolved, ClientRef, ManagementRef)
+		if !slices.Equal(h.resolved, []string{ClientRef, ManagementRef, ClientRef, ManagementRef}) {
+			t.Fatalf(
+				"resolved = %v, want [%s %s %s %s]",
+				h.resolved,
+				ClientRef,
+				ManagementRef,
+				ClientRef,
+				ManagementRef,
+			)
 		}
 	})
 
@@ -594,8 +614,8 @@ func TestConnectRoutePreservation(t *testing.T) {
 				t.Fatalf("bound-secret codex must stay direct: %+v", st.Providers[1])
 			}
 			if st.Providers[2].Route != RouteAutomatic || st.Providers[2].ActiveRoute != RouteDirect ||
-				!slices.Contains(st.Warnings, "agy_route_unavailable") {
-				t.Fatalf("agy without custom command must stay direct with warning: status=%+v", st)
+				!slices.Contains(st.Warnings, WarningAgyNoModels) {
+				t.Fatalf("agy without Antigravity models must stay direct with agy_no_models warning: status=%+v", st)
 			}
 			// Explicit automatic request cannot override bound-secret codex; agy custom command stays custom_command.
 			customAgy := config.Config{
@@ -626,6 +646,127 @@ func TestConnectRoutePreservation(t *testing.T) {
 			}
 		},
 	)
+
+	t.Run("Should activate built-in Antigravity bridge when proxy advertises an Antigravity-owned model [UT-010]",
+		func(t *testing.T) {
+			t.Parallel()
+			srv := newRotatableProxy(t, "client-v1", "mgmt-v1")
+			srv.setModelsBody(`{"data":[{"id":"gemini-3-pro","owned_by":"antigravity"}]}`)
+			srv.setCredentialsBody(`{"files":[{"provider":"antigravity","auth_index":"g"}]}`)
+			h := newConnectHarness(nil)
+
+			st, err := h.svc.Connect(t.Context(), ConnectRequest{
+				BaseURL:       srv.URL,
+				ClientKey:     "client-v1",
+				ManagementKey: "mgmt-v1",
+			})
+			if err != nil {
+				t.Fatalf("Connect() with Antigravity model error = %v", err)
+			}
+			if st.Providers[2].Route != RouteAutomatic || st.Providers[2].ActiveRoute != ActiveRouteProxy ||
+				slices.Contains(st.Warnings, WarningAgyNoModels) {
+				t.Fatalf("expected active Antigravity bridge route without warning, got status=%+v", st)
+			}
+			route, err := h.svc.Route(t.Context(), ProviderAgy)
+			if err != nil || route == nil || !route.Bridge {
+				t.Fatalf("Route(agy) = (%+v, %v), want active bridge route", route, err)
+			}
+		},
+	)
+
+	t.Run("Should reject Connect when reused Vault credentials change before the save lock", func(t *testing.T) {
+		t.Parallel()
+		srv := proxytest.New(t)
+		srv.Set("/v1/models", proxytest.Response{
+			Status: 200,
+			Body:   `{"data":[{"id":"gpt-5","owned_by":"openai"}]}`,
+		})
+		srv.Set(credentialsPath, proxytest.Response{
+			Status: 200,
+			Body:   `{"files":[{"provider":"codex","auth_index":"a"}]}`,
+		})
+		var vaultMu sync.Mutex
+		vault := map[string]string{ClientRef: srv.ClientKey, ManagementRef: srv.ManagementKey}
+		saveCalls := 0
+		var s *Service
+		s = New(Options{
+			Config: config.DefaultProviderProxyConfig(),
+			Resolve: func(_ context.Context, ref string) (string, error) {
+				vaultMu.Lock()
+				defer vaultMu.Unlock()
+				return vault[ref], nil
+			},
+			Save: func(_ context.Context, _ config.ProviderProxyConfig, writes map[string]string) error {
+				vaultMu.Lock()
+				defer vaultMu.Unlock()
+				saveCalls++
+				for ref, val := range writes {
+					if val == "" {
+						delete(vault, ref)
+					} else {
+						vault[ref] = val
+					}
+				}
+				return nil
+			},
+		})
+		if _, err := s.Connect(t.Context(), ConnectRequest{
+			BaseURL:       srv.URL,
+			ClientKey:     srv.ClientKey,
+			ManagementKey: srv.ManagementKey,
+		}); err != nil {
+			t.Fatalf("initial Connect() error = %v", err)
+		}
+
+		// Simulate concurrent Disconnect deleting Vault keys while cl.Check() runs.
+		disconnected := false
+		srv.SetHandler("/v1/models", func(_ *http.Request) proxytest.Response {
+			if !disconnected {
+				disconnected = true
+				if _, err := s.Disconnect(t.Context()); err != nil {
+					t.Errorf("concurrent Disconnect() error = %v", err)
+				}
+			}
+			return proxytest.Response{Status: 200, Body: `{"data":[{"id":"gpt-5","owned_by":"openai"}]}`}
+		})
+		beforeSaves := saveCalls
+		_, err := s.Connect(t.Context(), ConnectRequest{BaseURL: srv.URL, KeysFromVault: true})
+		assertProblemCode(t, err, ProblemCodeClientKeyRefused)
+		if saveCalls != beforeSaves+1 {
+			t.Fatalf("stale Connect saved after Disconnect: saveCalls=%d want %d (Disconnect only)",
+				saveCalls, beforeSaves+1)
+		}
+		if st := s.Status(); st.Enabled || st.State != StateOff {
+			t.Fatalf("service state after rejected stale Connect = %+v, want off", st)
+		}
+
+		// Simulate concurrent Vault management-key rotation while reusing ManagementRef.
+		vaultMu.Lock()
+		vault[ClientRef] = srv.ClientKey
+		vault[ManagementRef] = srv.ManagementKey
+		vaultMu.Unlock()
+		rotated := false
+		srv.SetHandler("/v1/models", func(_ *http.Request) proxytest.Response {
+			if !rotated {
+				rotated = true
+				vaultMu.Lock()
+				vault[ManagementRef] = "mgmt-rotated"
+				vaultMu.Unlock()
+			}
+			return proxytest.Response{Status: 200, Body: `{"data":[{"id":"gpt-5","owned_by":"openai"}]}`}
+		})
+		beforeRotateSaves := saveCalls
+		_, err = s.Connect(t.Context(), ConnectRequest{
+			BaseURL:       srv.URL,
+			ClientKey:     srv.ClientKey,
+			KeysFromVault: true,
+		})
+		assertProblemCode(t, err, ProblemCodeManagementKeyRefused)
+		if saveCalls != beforeRotateSaves {
+			t.Fatalf("Connect saved stale reused management key: saveCalls=%d want %d",
+				saveCalls, beforeRotateSaves)
+		}
+	})
 }
 
 func TestConnectRouteIdentityChangeAndPrivateHTTP(t *testing.T) {

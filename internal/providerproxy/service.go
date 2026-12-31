@@ -200,11 +200,7 @@ func (s *Service) Check(ctx context.Context) (Status, error) {
 		return Status{}, err
 	}
 	defer s.op.Unlock()
-	if err := s.gate.mu.LockContext(ctx); err != nil {
-		return Status{}, err
-	}
-	clear(s.gate.refused)
-	s.gate.mu.Unlock()
+	s.gate.clearAll()
 	return s.poll(ctx, s.cfg)
 }
 
