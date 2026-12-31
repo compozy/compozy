@@ -2152,6 +2152,58 @@ func TestQuotaWaitAttemptsProgressAndCompletion(t *testing.T) {
 			); qErr != nil || len(rowsAfter) != 1 {
 				t.Fatalf("pending rows after canceled silent-cancel turn = (%+v, %v), want 1", rowsAfter, qErr)
 			}
+
+			// Coalesced text chunk batch must mark progress, workObserved, and probe firstOutput.
+			tsChunk := newPromptTurnDispatchState(sess, "turn-chunk-first-output", TurnSourceUser, "work")
+			h.manager.quotaWaitTrack.beginTurn(sess, tsChunk)
+			chunkKey := makeQuotaGateKey("r1", "claude", "")
+			h.manager.quotaGate.mu.Lock()
+			if h.manager.quotaGate.permits == nil {
+				h.manager.quotaGate.permits = make(map[string]*quotaGatePermit)
+			}
+			h.manager.quotaGate.permits[sess.ID] = &quotaGatePermit{
+				sessionID: sess.ID,
+				key:       chunkKey,
+			}
+			h.manager.quotaGate.mu.Unlock()
+			chunkOut := make(chan acp.AgentEvent, 2)
+			failure, errText, stopPump := h.manager.handlePromptPumpChunkBatch(
+				testutil.Context(t),
+				testutil.Context(t),
+				sess,
+				tsChunk,
+				chunkOut,
+				&promptPumpLoopState{},
+				[]acp.AgentEvent{{
+					Type:      acp.EventTypeAgentMessage,
+					SessionID: sess.ID,
+					TurnID:    tsChunk.turnID,
+					Text:      "first chunk",
+					Timestamp: now,
+				}},
+				&promptPumpFatal{},
+			)
+			if failure != nil || errText != "" || stopPump {
+				t.Fatalf("handlePromptPumpChunkBatch() = (%v, %q, %t), want nil/empty/false",
+					failure, errText, stopPump)
+			}
+			if !tsChunk.quotaProgressObserved {
+				t.Fatal("coalesced agent message batch must set quotaProgressObserved")
+			}
+			activeChunkTurn, okChunkTurn := h.manager.quotaWaitTrack.activeTurn(sess.ID)
+			if !okChunkTurn || !activeChunkTurn.workObserved {
+				t.Fatalf("activeTurn after coalesced chunk = (%+v, %t), want workObserved=true",
+					activeChunkTurn, okChunkTurn)
+			}
+			h.manager.quotaGate.mu.Lock()
+			chunkPermit := h.manager.quotaGate.permits[sess.ID]
+			firstOut := chunkPermit != nil && chunkPermit.firstOutput
+			delete(h.manager.quotaGate.permits, sess.ID)
+			h.manager.quotaGate.mu.Unlock()
+			if !firstOut {
+				t.Fatal("coalesced agent message batch must trigger quotaGateOnFirstOutput")
+			}
+			h.manager.quotaWaitTrack.endTurn(sess.ID, tsChunk.turnID)
 		},
 	)
 }
