@@ -188,7 +188,7 @@ Release, and `Dry-Run Build Validation` requires all integration shards to succe
 The CI heavy aggregator explicitly allows that release-owned call instead of
 starting a duplicate matrix. Main CI runs already use non-cancelling concurrency.
 
-Three shards own daemon, two own globaldb and three own all other integration
+Five shards own daemon, six own globaldb and three own all other integration
 packages. Each group uses duration-weighted LPT assignment and independent cache
 keys. Every package receives an exact top-level test regex. Discovery compares the
 actual Go-selected test files with and without the integration tag, including
