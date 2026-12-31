@@ -133,7 +133,7 @@ func (g *SessionRepo) EnqueueQuotaWaitInput(
 	}
 
 	err = g.withImmediateTransaction(ctx, "enqueue quota wait input", func(exec globalSQLExecutor) error {
-		inserted, wasCreated, insertErr := insertQuotaWaitInputTx(ctx, exec, sqlcgen.New(exec), normalized)
+		inserted, wasCreated, insertErr := insertRefusedTurnInputTx(ctx, exec, normalized)
 		if insertErr != nil {
 			return insertErr
 		}
@@ -350,7 +350,8 @@ func (g *SessionRepo) CancelLifecycleQuotaWaitInputs(
 	return canceled, nil
 }
 
-// CancelQuotaWaitBySourceTurn cancels a queued wait row created for sourceTurnID if the turn completed.
+// CancelQuotaWaitBySourceTurn cancels a queued wait row created for sourceTurnID if the turn completed, with
+// the followers that the same write returned to the queue. The result reports the wait row only.
 func (g *SessionRepo) CancelQuotaWaitBySourceTurn(
 	ctx context.Context,
 	sessionID string,
@@ -371,7 +372,8 @@ func (g *SessionRepo) CancelQuotaWaitBySourceTurn(
 	nowRaw := store.FormatTimestamp(now.UTC())
 	var affected int64
 	err := g.withImmediateTransaction(ctx, "cancel quota wait by source turn", func(exec globalSQLExecutor) error {
-		n, cancelErr := sqlcgen.New(exec).CancelQuotaWaitBySourceTurn(ctx, sqlcgen.CancelQuotaWaitBySourceTurnParams{
+		queries := sqlcgen.New(exec)
+		n, cancelErr := queries.CancelQuotaWaitBySourceTurn(ctx, sqlcgen.CancelQuotaWaitBySourceTurnParams{
 			Now:       sql.NullString{String: nowRaw, Valid: true},
 			SessionID: target,
 			MessageID: messageID,
@@ -380,7 +382,7 @@ func (g *SessionRepo) CancelQuotaWaitBySourceTurn(
 			return fmt.Errorf("store: cancel quota wait by source turn: %w", cancelErr)
 		}
 		affected = n
-		return nil
+		return cancelRestoredFollowersTx(ctx, queries, target, sourceTurnID, nowRaw)
 	})
 	return affected > 0, err
 }

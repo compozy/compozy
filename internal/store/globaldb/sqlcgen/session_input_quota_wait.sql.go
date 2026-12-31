@@ -249,6 +249,26 @@ func (q *Queries) CancelQuotaWaitBySourceTurn(ctx context.Context, arg CancelQuo
 	return result.RowsAffected()
 }
 
+const cancelRestoredQuotaFollowers = `-- name: CancelRestoredQuotaFollowers :exec
+UPDATE session_input_queue
+SET status = 'canceled', dispatchable = 0, canceled_at = ?1, updated_at = ?1
+WHERE session_id = ?2
+  AND quota_wait_json IS NULL
+  AND status = 'queued'
+  AND substr(message_id, -length(CAST(?3 AS TEXT))) = CAST(?3 AS TEXT)
+`
+
+type CancelRestoredQuotaFollowersParams struct {
+	Now       sql.NullString `json:"now"`
+	SessionID string         `json:"session_id"`
+	Suffix    string         `json:"suffix"`
+}
+
+func (q *Queries) CancelRestoredQuotaFollowers(ctx context.Context, arg CancelRestoredQuotaFollowersParams) error {
+	_, err := q.db.ExecContext(ctx, cancelRestoredQuotaFollowers, arg.Now, arg.SessionID, arg.Suffix)
+	return err
+}
+
 const getQuotaWaitSessionInputByMessage = `-- name: GetQuotaWaitSessionInputByMessage :one
 SELECT goal_input_batch_max_rowid, id, session_id, prompt_admission_id, message_id, idempotency_key, turn_id, target_turn_id, event_id, status, mode, delivery, superseded_by, steer_delivery, text, synthetic_prompt_json, skill_invocations_json, attachments_json, origin_json, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, runtime_acp_options_json, session_generation, execution_id, run_generation, attempt_count, enqueued_at, dispatch_started_at, sent_at, failed_at, failure_summary, canceled_at, updated_at, loop_run_id, owner_kind, owner_epoch, binding_epoch, prompt_id, prompt_kind, operation_usage_base_tokens, prompt_attempt, dispatchable, activated_at, dispatch_token_hash, fence_kind, fence_disposition, fence_reason_code, fenced_at, terminal_event_start_seq, terminal_event_end_seq, terminal_kind, terminal_stop_reason, terminal_disposition, terminal_reason_code, terminal_tokens_reported, terminal_tokens_used, terminal_at, priority, origin_class, origin_session_id, mentions_json, human_ingress, app_ingress, unattended_counted, browser_annotations_json, origin_sender_key, quota_wait_json FROM session_input_queue
 WHERE session_id = ?1

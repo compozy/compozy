@@ -246,6 +246,7 @@ type SessionInputQueueInsert struct {
 	OwnerKind         string
 	SyntheticPrompt   *SessionInputSyntheticPrompt
 	QuotaWait         *SessionInputQuotaWait
+	Refused           *SessionInputRefusedBatch `json:"-"`
 	ID                string
 	SessionID         string
 	PromptAdmissionID string

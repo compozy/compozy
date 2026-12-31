@@ -31,6 +31,16 @@ func (s *Service) EnqueueQuotaWait(
 	if insert.QueueCap <= 0 {
 		insert.QueueCap = max(s.cfg.QueueCap, 1)
 	}
+	insert.Refused = insert.Refused.Clone()
+	if insert.Refused != nil {
+		for index := range insert.Refused.Followers {
+			id, err := s.newID()
+			if err != nil {
+				return store.SessionInputQueueEntry{}, false, err
+			}
+			insert.Refused.Followers[index].RestoredID = id
+		}
+	}
 	return owner.EnqueueQuotaWaitInput(ctx, insert)
 }
 
