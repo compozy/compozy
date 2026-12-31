@@ -1,11 +1,11 @@
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
+import type { DataScope } from "@/systems/workspace";
 import {
   workspaceBadgeIdentity,
-  type DataScope,
   type WorkspaceBadgeIdentity,
-} from "@/systems/workspace";
+} from "@/systems/workspace/lib/workspace-badge-identity";
 
 import { computerWorkspaceBadgeIdentity } from "./session-list-computer-filter";
 import { sessionListPinnedExclusion } from "./session-list-pinned";

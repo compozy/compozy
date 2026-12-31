@@ -233,7 +233,10 @@ describe("Per-computer list reads on the Pinned shelf", () => {
     const calls = vi.mocked(fetchSessionCatalogPage).mock.calls;
     expect(calls.some(([, , computerId]) => computerId === "cmp_devbox")).toBe(true);
     for (const [filters] of calls) {
-      expect(filters).toMatchObject({ kind: ["always_on"], exclude_instance_main: false });
+      expect(filters).toMatchObject({ kind: ["always_on"] });
+      // The wire leaves `exclude_instance_main` out unless true: an absent flag is the daemon's
+      // default, which lists instance mains, so no computer's read leaves the agents out.
+      expect(filters?.exclude_instance_main).not.toBe(true);
       expect(filters).not.toHaveProperty("kind_match");
       // A filtered shelf reads no ancestors: each agent stands as its own row (BR-10).
       expect(filters).not.toHaveProperty("include_ancestors");
