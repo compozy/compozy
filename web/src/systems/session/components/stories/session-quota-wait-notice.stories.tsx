@@ -60,7 +60,12 @@ export const UnknownTime: Story = { args: { wait: wait({ until: undefined }) } }
 export const MessageWaits: Story = { args: { wait: wait({ message_waiting: true }) } };
 
 /** The operator turned off automatic resume, so nothing waits. */
-export const ResumeOff: Story = { args: { wait: wait({ state: "resume_off" }) } };
+export const ResumeOff: Story = { args: { wait: wait({ state: "resume_off", attempt: 0 }) } };
+
+/** Automatic resume went off during the wait, and the daemon keeps the operator's message. */
+export const ResumeOffMessageWaits: Story = {
+  args: { wait: wait({ state: "resume_off", message_waiting: true }) },
+};
 
 /** Quota returned and the session starts its next turn. */
 export const Continuing: Story = {

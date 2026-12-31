@@ -44,6 +44,7 @@ const PROXY_COPY = {
       "unknown-time": /No return time yet\.$/,
       "message-waits": /^Your message runs when an account returns, in about \d+ minutes\.$/,
       "resume-off": /Send a message then to continue\.$/,
+      "resume-off-message-waits": /Your waiting message runs before it\.$/,
       continuing: "Quota returned. This session continues now.",
       "attempts-ended": /^Codex refused each attempt to continue\./,
     },
@@ -72,6 +73,7 @@ const PROXY_COPY = {
       "unknown-time": /Ainda sem previsão de retorno\.$/,
       "message-waits": /^Sua mensagem será executada quando .+, em cerca de \d+ minutos\.$/,
       "resume-off": /Envie uma mensagem depois disso para continuar\.$/,
+      "resume-off-message-waits": /Sua mensagem em espera será executada antes dela\.$/,
       continuing: "A cota voltou. Esta sessão continua agora.",
       "attempts-ended": /^Codex recusou todas as tentativas de continuar\./,
     },
@@ -80,7 +82,7 @@ const PROXY_COPY = {
 const WIDTHS = [2560, 320] as const;
 const HEIGHT = 1200;
 
-// One view loads 22 stories on a busy runner.
+// One view loads 23 stories on a busy runner.
 test.setTimeout(240_000);
 
 test.describe("Provider proxy settings", () => {

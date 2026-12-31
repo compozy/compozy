@@ -88,9 +88,16 @@ export function sessionQuotaNotice(
     case "resume_off":
       return {
         title: m.transcript_quota_off_title({}, { locale }),
-        text: `${cause(accounts, locale)} ${returnWithoutResume(back, locale)}`,
+        text: [
+          cause(accounts, locale),
+          returnWithoutResume(back, locale),
+          wait.message_waiting ? m.transcript_quota_off_message({}, { locale }) : null,
+        ]
+          .filter(sentence => sentence !== null)
+          .join(" "),
         busy: false,
-        cancelable: false,
+        // The daemon counts an attempt only for a wait that it keeps, so zero has nothing to stop.
+        cancelable: wait.attempt > 0,
       };
     default:
       return {

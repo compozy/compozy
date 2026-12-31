@@ -92,10 +92,17 @@ describe("SessionQuotaWaitNotice (UT-030)", () => {
     ],
     [
       "automatic resume off",
-      quotaWait({ state: "resume_off" }),
+      quotaWait({ state: "resume_off", attempt: 0 }),
       "Automatic resume is off",
       "All 3 Codex accounts reached their limit. An account returns in about 41 minutes. Send a message then to continue.",
       [CONTINUE],
+    ],
+    [
+      "automatic resume off and a message that the daemon keeps",
+      quotaWait({ state: "resume_off", message_waiting: true }),
+      "Automatic resume is off",
+      "All 3 Codex accounts reached their limit. An account returns in about 41 minutes. Send a message then to continue. Your waiting message runs before it.",
+      [CONTINUE, CANCEL],
     ],
     [
       "a session that continues",
