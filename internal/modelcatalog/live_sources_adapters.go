@@ -285,7 +285,13 @@ func (s *LiveProviderSource) resolveProfileProvider(
 	if s == nil || s.profileProviders == nil || strings.TrimSpace(profileID) == "" {
 		return base, nil
 	}
-	return s.profileProviders.ResolveProviderConfig(ctx, s.providerID, strings.TrimSpace(profileID), base)
+	resolved, err := s.profileProviders.ResolveProviderConfig(ctx, s.providerID, strings.TrimSpace(profileID), base)
+	if err != nil {
+		return compozyconfig.ProviderConfig{}, permanentSourceFailure(
+			fmt.Errorf("model catalog: resolve profile provider %q: %w", s.providerID, err),
+		)
+	}
+	return resolved, nil
 }
 
 func (s *LiveProviderSource) executionFingerprintForProvider(

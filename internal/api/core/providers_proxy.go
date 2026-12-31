@@ -13,6 +13,7 @@ import (
 	"github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/providerproxy"
 	authproviders "github.com/compozy/compozy/internal/providers"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/gin-gonic/gin"
 )
 
@@ -31,35 +32,106 @@ func providerAuthModeAllowsProxy(mode compozyconfig.ProviderAuthMode) bool {
 	return mode != compozyconfig.ProviderAuthModeBoundSecret && mode != compozyconfig.ProviderAuthModeNone
 }
 
-func (h *BaseHandlers) profileProviderAllowsProxy(
+func (h *BaseHandlers) profileProviderOverlayConfig(
 	ctx context.Context,
+	selection resolvedProfileReadScope,
+	base *compozyconfig.Config,
+) (*compozyconfig.Config, error) {
+	if selection.Scope.AllProfiles {
+		return nil, nil
+	}
+	profileName := strings.TrimSpace(selection.ProfileName)
+	if profileName == "" {
+		if selection.Scope.ProfileID != store.DefaultProfileID {
+			return nil, fmt.Errorf("provider profile overlay: resolve profile name: %w", profile.ErrUnavailable)
+		}
+		profileName = profileDefaultName
+	}
+	if err := compozyconfig.ValidateResourceProfileName(profileName); err != nil {
+		return nil, fmt.Errorf("provider profile overlay %q: %w", profileName, err)
+	}
+	if strings.TrimSpace(h.HomePaths.ProfilesDir) == "" {
+		return nil, nil
+	}
+	hasOverlay, err := compozyconfig.HasProviderUsageProfileOverlay(h.HomePaths, profileName)
+	if err != nil {
+		return nil, fmt.Errorf("check provider profile overlay %q: %w", profileName, err)
+	}
+	if !hasOverlay {
+		return nil, nil
+	}
+	var baseCfg compozyconfig.Config
+	if base != nil {
+		baseCfg = *base
+	} else {
+		active, err := h.activeConfig(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("load active config for profile overlay %q: %w", profileName, err)
+		}
+		baseCfg = active
+	}
+	overlaid := compozyconfig.CloneConfig(&baseCfg)
+	if err := compozyconfig.ApplyProviderUsageProfile(h.HomePaths, profileName, &overlaid); err != nil {
+		return nil, fmt.Errorf("apply provider profile overlay %q: %w", profileName, err)
+	}
+	return &overlaid, nil
+}
+
+func profileEffectiveProviderAuthMode(
+	overlayCfg *compozyconfig.Config,
+	providerName string,
+	provider compozyconfig.ProviderConfig,
+) (compozyconfig.ProviderAuthMode, error) {
+	if overlayCfg == nil {
+		return provider.EffectiveAuthMode(), nil
+	}
+	resolved, err := overlayCfg.ResolveProvider(providerName)
+	if err != nil {
+		return "", fmt.Errorf("resolve profile provider %q auth mode: %w", providerName, err)
+	}
+	return resolved.EffectiveAuthMode(), nil
+}
+
+func profileProviderAllowsProxy(
+	overlayCfg *compozyconfig.Config,
+	providerName string,
+	provider compozyconfig.ProviderConfig,
+) (bool, error) {
+	if !providerAuthModeAllowsProxy(provider.EffectiveAuthMode()) {
+		return false, nil
+	}
+	mode, err := profileEffectiveProviderAuthMode(overlayCfg, providerName, provider)
+	if err != nil {
+		return false, err
+	}
+	return providerAuthModeAllowsProxy(mode), nil
+}
+
+func (h *BaseHandlers) handleProfileAndRoutedProviderAuthProbe(
+	c *gin.Context,
 	selection resolvedProfileReadScope,
 	providerName string,
 	provider compozyconfig.ProviderConfig,
 ) bool {
-	if !providerAuthModeAllowsProxy(provider.EffectiveAuthMode()) {
-		return false
-	}
-	if selection.Scope.AllProfiles || strings.TrimSpace(selection.ProfileName) == "" {
-		return true
-	}
-	hasOverlay, err := compozyconfig.HasProviderUsageProfileOverlay(h.HomePaths, selection.ProfileName)
-	if err != nil || !hasOverlay {
-		return true
-	}
-	active, err := h.activeConfig(ctx)
+	overlayCfg, err := h.profileProviderOverlayConfig(c.Request.Context(), selection, nil)
 	if err != nil {
+		RespondError(c, http.StatusInternalServerError, err, h.MaskInternalErrors)
 		return true
 	}
-	cfg := compozyconfig.CloneConfig(&active)
-	if err := compozyconfig.ApplyProviderUsageProfile(h.HomePaths, selection.ProfileName, &cfg); err != nil {
-		return true
-	}
-	resolved, err := cfg.ResolveProvider(providerName)
+	effectiveMode, err := profileEffectiveProviderAuthMode(overlayCfg, providerName, provider)
 	if err != nil {
+		RespondError(c, http.StatusInternalServerError, err, h.MaskInternalErrors)
 		return true
 	}
-	return providerAuthModeAllowsProxy(resolved.EffectiveAuthMode())
+	if effectiveMode == compozyconfig.ProviderAuthModeNone {
+		classification := authproviders.Classification{
+			State:   authproviders.ProviderAuthStateNone,
+			Message: authproviders.ProviderAuthNoAuthRequiredMessage,
+		}
+		h.respondProviderAuthStatus(c, providerName, provider, classification, nil)
+		return true
+	}
+	return h.probeRoutedProviderAuth(c, selection, overlayCfg, providerName, provider)
 }
 
 func providerProxyRoutedProviderStatus(
@@ -131,10 +203,19 @@ func providerProxyPoolClassification(providerName string, pool providerproxy.Poo
 func (h *BaseHandlers) probeRoutedProviderAuth(
 	c *gin.Context,
 	selection resolvedProfileReadScope,
+	overlayCfg *compozyconfig.Config,
 	providerName string,
 	provider compozyconfig.ProviderConfig,
 ) bool {
-	if h.ProviderProxy == nil || !h.profileProviderAllowsProxy(c.Request.Context(), selection, providerName, provider) {
+	if h.ProviderProxy == nil {
+		return false
+	}
+	allowsProxy, err := profileProviderAllowsProxy(overlayCfg, providerName, provider)
+	if err != nil {
+		RespondError(c, http.StatusInternalServerError, err, h.MaskInternalErrors)
+		return true
+	}
+	if !allowsProxy {
 		return false
 	}
 	if _, routed := providerProxyRoutedProviderStatus(h.ProviderProxy.Status(), providerName); !routed {
