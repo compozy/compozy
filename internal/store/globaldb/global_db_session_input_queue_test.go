@@ -5627,6 +5627,64 @@ func TestGlobalDBSessionInputQueueQuotaWait(t *testing.T) {
 			}
 		}
 
+		// The turn did work before it stopped, so one write replaces its message with a continuation. The provider
+		// already got the followers in that turn.
+		continuation := store.SessionInputQueueInsert{
+			ID: "continuation", SessionID: sessionID, TurnID: "turn-continue", Text: "continue the work",
+			OwnerKind: store.SessionInputOwnerSynthetic,
+			SyntheticPrompt: &store.SessionInputSyntheticPrompt{
+				RunID: "run-continue", Metadata: json.RawMessage(`{"kind":"provider_quota_resume"}`),
+			},
+			QuotaWait: &store.SessionInputQuotaWait{
+				Mode: store.SessionInputQuotaWaitModeContinue, SourceTurnID: "turn-refused",
+				Provider: "claude", WaitStartedAt: refusedAt, RefusedAt: refusedAt, Attempt: 2,
+			},
+			Now: refusedAt,
+		}
+		requireWait := func(step string, want *store.SessionInputQueueInsert, wantCreated bool) {
+			t.Helper()
+			entry, created, err := db.EnqueueQuotaWaitInput(ctx, *want)
+			if err != nil || created != wantCreated {
+				t.Fatalf("%s: EnqueueQuotaWaitInput() = (%+v, %t, %v), want created %t",
+					step, entry, created, err, wantCreated)
+			}
+		}
+		requireWait("insert without replacement", &continuation, false)
+		if rows := queued(); len(rows) != 4 || rows[0].Text != "question head" {
+			t.Fatalf("queue after an insert without replacement = %+v, want no change", rows)
+		}
+		continuation.ReplaceQueuedWait = true
+		for _, tc := range []struct {
+			step        string
+			attempt     int
+			wantCreated bool
+		}{
+			{step: "replacement of the message", attempt: 2, wantCreated: true},
+			{step: "same continuation again", attempt: 2},
+			{step: "continuation with a new count", attempt: 1, wantCreated: true},
+		} {
+			continuation.QuotaWait.Attempt = tc.attempt
+			requireWait(tc.step, &continuation, tc.wantCreated)
+			rows := queued()
+			if len(rows) != 2 {
+				t.Fatalf("%s: queue = %+v, want the wait and the message that the turn did not carry", tc.step, rows)
+			}
+			index := slices.IndexFunc(rows, func(row store.SessionInputQueueEntry) bool { return row.ID == "wait" })
+			if index < 0 || rows[1-index].ID != "later" {
+				t.Fatalf("%s: queue = %+v, want the entry id of the first wait", tc.step, rows)
+			}
+			row := rows[index]
+			if row.Text != "continue the work" || row.OwnerKind != store.SessionInputOwnerSynthetic ||
+				row.QuotaWait.Mode != store.SessionInputQuotaWaitModeContinue || row.QuotaWait.Attempt != tc.attempt {
+				t.Fatalf("%s: wait row = %+v with %+v, want the continuation", tc.step, row, row.QuotaWait)
+			}
+		}
+		message := wait
+		message.ReplaceQueuedWait = true
+		if _, _, err := db.EnqueueQuotaWaitInput(ctx, message); err == nil {
+			t.Fatal("EnqueueQuotaWaitInput() replaced a continuation with the message of the turn")
+		}
+
 		// The turn continues, so the store holds no trace of the wait and a later wait starts again.
 		if removed, err := db.RemoveQuotaWaitBySourceTurn(ctx, sessionID, "turn-other"); err != nil || removed {
 			t.Fatalf("RemoveQuotaWaitBySourceTurn(other turn) = (%t, %v), want no change", removed, err)
@@ -5672,6 +5730,11 @@ func TestGlobalDBSessionInputQueueQuotaWait(t *testing.T) {
 		row, found, err := db.GetQuotaWaitForSourceTurn(ctx, sessionID, "turn-refused")
 		if err != nil || !found || row.Status != store.SessionInputQueueStatusCanceled {
 			t.Fatalf("canceled wait after the removal = (%+v, %t, %v), want it unchanged", row, found, err)
+		}
+		requireWait("replacement of a canceled wait", &continuation, false)
+		row, found, err = db.GetQuotaWaitForSourceTurn(ctx, sessionID, "turn-refused")
+		if err != nil || !found || row.Status != store.SessionInputQueueStatusCanceled || row.Text != "question head" {
+			t.Fatalf("canceled wait after a replacement = (%+v, %t, %v), want it unchanged", row, found, err)
 		}
 	})
 }

@@ -178,37 +178,40 @@ func (m *Manager) finishSilentQuotaTurnExhaustedContinue(ctx context.Context, pl
 	if !m.silentQuotaTurnMayWait(ctx, plan, silentQuotaWaitUnwritten) {
 		return
 	}
-	target := plan.target
-	m.quotaGateOnRefusal(plan.key, target.ID)
-	m.commitQuotaAttempt(target.ID, plan.schedule.attempt, plan.schedule.waitStartedAt, plan.key, plan.pool.ReopensAt)
-	m.finishExhaustedQuotaWait(ctx, target, plan.turnID, plan.key, plan.mode, plan.schedule.attempt)
+	m.commitSilentQuotaTurnLimit(ctx, plan)
+}
+
+// commitSilentQuotaTurnLimit ends automatic resume at the attempt limit, unless the turn did work in the
+// meantime and its end already wrote a continuation with a new count.
+func (m *Manager) commitSilentQuotaTurnLimit(ctx context.Context, plan *silentQuotaTurnPlan) {
+	if m.commitSilentQuotaAttempt(plan) {
+		m.quotaGateOnRefusal(plan.key, plan.target.ID)
+		m.finishExhaustedQuotaWait(ctx, plan.target, plan.turnID, plan.key, plan.mode, plan.schedule.attempt)
+	}
 	m.finishSilentQuotaTurn(ctx, plan)
 }
 
 func (m *Manager) commitSilentQuotaTurnTransition(ctx context.Context, plan *silentQuotaTurnPlan, entryID string) {
 	target := plan.target
-	// Retire any spent permit and stop pool release before registering the new wait row.
-	m.quotaGateOnRefusal(plan.key, target.ID)
 	if plan.schedule.exhausted {
-		m.commitQuotaAttempt(
-			target.ID, plan.schedule.attempt, plan.schedule.waitStartedAt, plan.key, plan.pool.ReopensAt,
-		)
-		m.finishExhaustedQuotaWait(ctx, target, plan.turnID, plan.key, plan.mode, plan.schedule.attempt)
-		m.finishSilentQuotaTurn(ctx, plan)
+		m.commitSilentQuotaTurnLimit(ctx, plan)
 		return
 	}
-	m.pauseQuotaWaitLifetimes(ctx, target, plan.schedule.waitStartedAt, plan.now)
-	m.registerQuotaGateWait(
-		target.ID, plan.key, plan.schedule.waitStartedAt, plan.schedule.notBefore, false, false, entryID,
-	)
+	if !m.quotaWaitTrack.isWaitTaken(target.ID, plan.turnID) {
+		// Retire any spent permit and stop pool release before registering the new wait row.
+		m.quotaGateOnRefusal(plan.key, target.ID)
+		m.pauseQuotaWaitLifetimes(ctx, target, plan.schedule.waitStartedAt, plan.now)
+	}
+	m.registerSilentQuotaWait(plan, entryID)
 	if !m.silentQuotaTurnMayWait(ctx, plan, silentQuotaWaitRegistered) {
 		return
 	}
-	m.commitQuotaAttempt(target.ID, plan.schedule.attempt, plan.schedule.waitStartedAt, plan.key, plan.pool.ReopensAt)
-	if plan.schedule.attempt == 1 {
-		m.emitQuotaWaitStartedMarker(ctx, target, plan.turnID, plan.key, plan.mode, plan.pool.ReopensAt)
+	if m.commitSilentQuotaAttempt(plan) {
+		if plan.schedule.attempt == 1 && m.quotaWaitTrack.claimWaitStarted(target.ID, plan.turnID) {
+			m.emitQuotaWaitStartedMarker(ctx, target, plan.turnID, plan.key, plan.mode, plan.pool.ReopensAt)
+		}
+		m.logQuotaWaitStarted(ctx, target, plan.key, plan.mode, plan.schedule.attempt, plan.pool.ReopensAt, entryID)
 	}
-	m.logQuotaWaitStarted(ctx, target, plan.key, plan.mode, plan.schedule.attempt, plan.pool.ReopensAt, entryID)
 	m.finishSilentQuotaTurn(ctx, plan)
 	m.refreshQuotaWaitSession(ctx, target)
 	if livePool, stillRouted := m.lookupProviderPool(plan.key.provider, plan.key.model); !stillRouted ||
@@ -317,21 +320,25 @@ func (m *Manager) finishAbortedSilentTurnClaim(ctx context.Context, target *Sess
 	m.startNextQueuedInputPrompt(target.ID)
 }
 
-func (m *Manager) cancelOperatorJoinedSilentQuotaWait(ctx context.Context, target *Session, turnID string) {
+// cancelSilentQuotaWaitOfEndedTurn ends the wait of a turn that must not run again: the operator stopped it, or
+// it did work and no continuation could be written. It returns false when the cancellation write failed.
+func (m *Manager) cancelSilentQuotaWaitOfEndedTurn(ctx context.Context, target *Session, turnID string) bool {
 	if m == nil || target == nil || strings.TrimSpace(turnID) == "" {
-		return
+		return true
 	}
 	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
 	defer cancel()
-	var canceled bool
+	var (
+		canceled  bool
+		cancelErr error
+	)
 	if m.inputQueue != nil {
-		var err error
-		canceled, err = m.inputQueue.CancelQuotaWaitForSourceTurn(cleanupCtx, target.ID, turnID)
-		if err != nil {
+		canceled, cancelErr = m.inputQueue.CancelQuotaWaitForSourceTurn(cleanupCtx, target.ID, turnID)
+		if cancelErr != nil {
 			m.sessionLogger(target).WarnContext(
 				cleanupCtx,
-				"session: cancel operator-joined silent quota wait row failed",
-				"turn_id", turnID, "error", err,
+				"session: cancel silent quota wait row of an ended turn failed",
+				"turn_id", turnID, "error", cancelErr,
 			)
 		}
 	}
@@ -349,6 +356,7 @@ func (m *Manager) cancelOperatorJoinedSilentQuotaWait(ctx context.Context, targe
 		m.resumeQuotaWaitLifetimes(cleanupCtx, target)
 	}
 	m.refreshQuotaWaitSession(cleanupCtx, target)
+	return cancelErr == nil
 }
 
 func (m *Manager) cancelSilentQuotaWaitsAfterOperatorStop(ctx context.Context, target *Session) {

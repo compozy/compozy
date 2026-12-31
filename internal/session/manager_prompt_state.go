@@ -34,11 +34,13 @@ type promptTurnDispatchState struct {
 	quotaWaitEntered      bool
 	quotaWaitExhausted    bool
 	quotaProgressObserved bool
-	openMessage           *promptMessageDispatchState
-	managed               *managedInputExecution
-	recovery              *promptRecoveryState
-	costBaselines         map[string]float64
-	turnTrace             *promptTurnTrace
+	// providerWorkReceived records work output on arrival, also when a stopped session discards the event.
+	providerWorkReceived bool
+	openMessage          *promptMessageDispatchState
+	managed              *managedInputExecution
+	recovery             *promptRecoveryState
+	costBaselines        map[string]float64
+	turnTrace            *promptTurnTrace
 	// detachExternalSink, when set, releases an adapter-owned external-turn ACP
 	// sink during pump finalization BEFORE the session turn slot is cleared and
 	// queued input is admitted. It is idempotent; the post-pump finish call is
@@ -84,14 +86,25 @@ func (r *promptRecoveryState) budget(reason store.SessionRuntimeRecoveryReason) 
 }
 
 func (r *promptRecoveryState) observeDelivered(eventType string) {
-	if r == nil || r.workObserved {
-		return
+	if r != nil && isProviderWorkEvent(eventType) {
+		r.workObserved = true
 	}
+}
+
+func isProviderWorkEvent(eventType string) bool {
 	switch eventType {
 	case acp.EventTypeAgentMessage, acp.EventTypeThought, acp.EventTypePlan, acp.EventTypeToolCall,
 		acp.EventTypeToolResult, acp.EventTypePermission, acp.EventTypeClarify:
-		r.workObserved = true
+		return true
+	default:
+		return false
 	}
+}
+
+// didProviderWork reports whether the provider started to work on the message of this turn.
+func (s *promptTurnDispatchState) didProviderWork() bool {
+	return s != nil && (s.quotaProgressObserved || s.providerWorkReceived ||
+		(s.recovery != nil && s.recovery.workObserved))
 }
 
 type promptMessageDispatchState struct {

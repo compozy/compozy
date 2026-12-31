@@ -160,28 +160,75 @@ func (g *SessionRepo) RemoveQuotaWaitBySourceTurn(
 	}
 	var removed bool
 	err := g.withImmediateTransaction(ctx, "remove quota wait by source turn", func(exec globalSQLExecutor) error {
-		queries := sqlcgen.New(exec)
-		affected, err := queries.RemoveQuotaWaitBySourceTurn(ctx, sqlcgen.RemoveQuotaWaitBySourceTurnParams{
-			SessionID: target,
-			MessageID: messageID,
-		})
-		if err != nil {
-			return fmt.Errorf("store: remove quota wait by source turn: %w", err)
-		}
-		removed = affected > 0
-		if !removed {
-			return nil
-		}
-		if err := queries.RemoveRestoredQuotaFollowers(ctx, sqlcgen.RemoveRestoredQuotaFollowersParams{
-			SessionID:    target,
-			SourceTurnID: strings.TrimSpace(sourceTurnID),
-		}); err != nil {
-			return fmt.Errorf("store: remove restored followers: %w", err)
-		}
-		return nil
+		var err error
+		removed, err = removeQuotaWaitTx(ctx, sqlcgen.New(exec), target, sourceTurnID)
+		return err
 	})
 	if err != nil {
 		return false, err
 	}
 	return removed, nil
+}
+
+func removeQuotaWaitTx(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	sessionID string,
+	sourceTurnID string,
+) (bool, error) {
+	affected, err := queries.RemoveQuotaWaitBySourceTurn(ctx, sqlcgen.RemoveQuotaWaitBySourceTurnParams{
+		SessionID: sessionID,
+		MessageID: store.QuotaWaitMessageID(sourceTurnID),
+	})
+	if err != nil {
+		return false, fmt.Errorf("store: remove quota wait by source turn: %w", err)
+	}
+	if affected == 0 {
+		return false, nil
+	}
+	if err := queries.RemoveRestoredQuotaFollowers(ctx, sqlcgen.RemoveRestoredQuotaFollowersParams{
+		SessionID:    sessionID,
+		SourceTurnID: strings.TrimSpace(sourceTurnID),
+	}); err != nil {
+		return false, fmt.Errorf("store: remove restored followers: %w", err)
+	}
+	return true, nil
+}
+
+// replaceQueuedQuotaWaitTx makes room for the continuation of a turn that did work. The continuation keeps the
+// entry ID, because the release gate refers to it. The provider already got the followers in that turn, so they
+// leave the queue. A row that is not queued, or that already has the same mode and attempt, does not change.
+func replaceQueuedQuotaWaitTx(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	normalized *store.SessionInputQueueInsert,
+) error {
+	wait := normalized.QuotaWait
+	if wait.Mode != store.SessionInputQuotaWaitModeContinue {
+		return fmt.Errorf("store: quota wait mode %q cannot replace a queued wait", wait.Mode)
+	}
+	row, err := queries.GetQuotaWaitSessionInputByMessage(ctx, sqlcgen.GetQuotaWaitSessionInputByMessageParams{
+		SessionID: normalized.SessionID,
+		MessageID: normalized.MessageID,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("store: read quota wait to replace: %w", err)
+	}
+	existing, err := sessionInputQueueFromGenerated(&row)
+	if err != nil {
+		return err
+	}
+	if existing.Status != store.SessionInputQueueStatusQueued || existing.QuotaWait == nil ||
+		(existing.QuotaWait.Mode == wait.Mode && existing.QuotaWait.Attempt == wait.Attempt) {
+		return nil
+	}
+	if _, err := removeQuotaWaitTx(ctx, queries, normalized.SessionID, wait.SourceTurnID); err != nil {
+		return err
+	}
+	normalized.ID = existing.ID
+	normalized.SessionGeneration = existing.SessionGeneration
+	return nil
 }

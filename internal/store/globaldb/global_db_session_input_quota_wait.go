@@ -119,7 +119,8 @@ func insertQuotaWaitInputTx(
 }
 
 // EnqueueQuotaWaitInput persists one provider-quota wait row. Duplicate inserts for the same
-// (session_id, "quota:" + source_turn_id) return the existing row without creating a second one.
+// (session_id, "quota:" + source_turn_id) return the existing row without creating a second one. An insert with
+// ReplaceQueuedWait replaces a queued row in the same transaction, and created then reports the new content.
 func (g *SessionRepo) EnqueueQuotaWaitInput(
 	ctx context.Context,
 	req store.SessionInputQueueInsert,
@@ -133,7 +134,13 @@ func (g *SessionRepo) EnqueueQuotaWaitInput(
 	}
 
 	err = g.withImmediateTransaction(ctx, "enqueue quota wait input", func(exec globalSQLExecutor) error {
-		inserted, wasCreated, insertErr := insertRefusedTurnInputTx(ctx, exec, normalized)
+		insert := normalized
+		if insert.ReplaceQueuedWait {
+			if replaceErr := replaceQueuedQuotaWaitTx(ctx, sqlcgen.New(exec), &insert); replaceErr != nil {
+				return replaceErr
+			}
+		}
+		inserted, wasCreated, insertErr := insertRefusedTurnInputTx(ctx, exec, insert)
 		if insertErr != nil {
 			return insertErr
 		}

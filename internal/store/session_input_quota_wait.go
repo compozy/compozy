@@ -134,6 +134,7 @@ func (w *SessionInputQuotaWait) Validate() error {
 
 // SessionInputQuotaWaitStore extends SessionInputQueueStore with provider-quota wait queries.
 type SessionInputQuotaWaitStore interface {
+	// EnqueueQuotaWaitInput returns created = false when another write owns the row of the same source turn.
 	EnqueueQuotaWaitInput(
 		ctx context.Context,
 		req SessionInputQueueInsert,
