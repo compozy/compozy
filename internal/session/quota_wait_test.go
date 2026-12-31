@@ -5360,6 +5360,7 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 						Lineage: &store.SessionLineage{
 							ParentSessionID: parent.ID, RootSessionID: parent.ID,
 							SpawnDepth: 1, AutoStopOnParent: true,
+							TTLExpiresAt: new(now.Add(24 * time.Hour)),
 						},
 					}))
 					if err != nil {
@@ -6039,6 +6040,9 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 				Text:      quotaContinuePromptHeader,
 				Mode:      store.SessionInputQueueModeQueue,
 				OwnerKind: store.SessionInputOwnerSynthetic,
+				SyntheticPrompt: &store.SessionInputSyntheticPrompt{
+					RunID: "run-cont-boundary", Metadata: quotaContinueTestMetadata(t),
+				},
 				QuotaWait: &store.SessionInputQuotaWait{
 					Mode: store.SessionInputQuotaWaitModeContinue, SourceTurnID: "t-cont-boundary-src",
 					Provider: "claude", RouteID: "r1", WaitStartedAt: now, RefusedAt: now, Attempt: 1,
@@ -6262,8 +6266,12 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 			if _, _, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
 				ID: "in-unreadable-cont", SessionID: sess.ID,
 				MessageID: store.QuotaWaitMessageID("t-unreadable-cont"),
+				TurnID:    "turn-unreadable-cont",
 				Text:      "continue work", Mode: store.SessionInputQueueModeQueue,
 				OwnerKind: store.SessionInputOwnerSynthetic,
+				SyntheticPrompt: &store.SessionInputSyntheticPrompt{
+					RunID: "run-unreadable-cont", Metadata: quotaContinueTestMetadata(t),
+				},
 				QuotaWait: &store.SessionInputQuotaWait{
 					Mode: store.SessionInputQuotaWaitModeContinue, SourceTurnID: "t-unreadable-cont",
 					Provider: "claude", RouteID: "r1", WaitStartedAt: now, RefusedAt: now, Attempt: 1,
@@ -7140,4 +7148,16 @@ func TestQuotaWaitWorkerTTLAccounting(t *testing.T) {
 	if diskMeta.Lineage == nil || diskMeta.Lineage.TTLExpiresAt == nil || !diskMeta.Lineage.TTLExpiresAt.Equal(want) {
 		t.Fatalf("persisted TTL = %+v, want %v", diskMeta.Lineage, want)
 	}
+}
+
+func quotaContinueTestMetadata(t *testing.T) json.RawMessage {
+	t.Helper()
+	metadata, err := json.Marshal(acp.PromptSyntheticMeta{
+		Kind:   store.ProviderQuotaResumeKind,
+		Reason: quotaContinueSyntheticReason,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return metadata
 }
