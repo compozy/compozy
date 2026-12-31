@@ -4436,7 +4436,11 @@ func TestQuotaGateSchedulingAndPermits(t *testing.T) {
 				}
 			}
 
-			key := makeQuotaGateKey("r1", "claude", "")
+			// The wakes of a live session use its effective model, so the waits need the same key.
+			_, key, routed := h.manager.nextTurnProviderPoolForSession(sessLive)
+			if !routed {
+				t.Fatal("the live session has no routed pool")
+			}
 			// 1. Paused A must not hold B, while A's own wake still holds and keeps A paused without a timer.
 			h.manager.registerQuotaGateWait(sessPaused.ID, key, now.Add(-2*time.Minute), time.Time{}, false, true, "p1")
 			for range quotaGateMaxRefusals {
