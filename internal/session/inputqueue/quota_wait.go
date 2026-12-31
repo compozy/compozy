@@ -112,3 +112,36 @@ func (s *Service) HasQuotaWaitForSourceTurn(ctx context.Context, sessionID, sour
 func (s *Service) QuotaWaitNow() time.Time {
 	return s.now()
 }
+
+// ReplaceDispatchingQuotaWait atomically settles one dispatching quota wait row as canceled and,
+// when replacement is non-nil, inserts the replacement queued wait row in the same transaction.
+func (s *Service) ReplaceDispatchingQuotaWait(
+	ctx context.Context,
+	sessionID string,
+	entryID string,
+	replacement *store.SessionInputQueueInsert,
+) (store.SessionInputQueueEntry, error) {
+	owner, ok := s.store.(store.SessionInputQuotaWaitStore)
+	if !ok {
+		return store.SessionInputQueueEntry{}, errors.New("inputqueue: quota wait store is unavailable")
+	}
+	var prepared *store.SessionInputQueueInsert
+	if replacement != nil {
+		copyInsert := *replacement
+		if copyInsert.ID == "" {
+			id, err := s.newID()
+			if err != nil {
+				return store.SessionInputQueueEntry{}, err
+			}
+			copyInsert.ID = id
+		}
+		if copyInsert.Now.IsZero() {
+			copyInsert.Now = s.now()
+		}
+		if copyInsert.QueueCap <= 0 {
+			copyInsert.QueueCap = max(s.cfg.QueueCap, 1)
+		}
+		prepared = &copyInsert
+	}
+	return owner.ReplaceDispatchingQuotaWaitInput(ctx, sessionID, entryID, prepared, s.now())
+}

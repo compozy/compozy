@@ -267,44 +267,21 @@ func (m *Manager) replaceQuotaWaitRowForDispatchError(
 		m.releaseQueuedInput(session, target, entry.id, entry.attemptCount)
 		return entry.id
 	}
-	inserted, _, err := m.inputQueue.EnqueueQuotaWait(ctx, insert)
-	if err != nil {
+	var inserted store.SessionInputQueueEntry
+	replaceErr := m.retryLifecycleStoreWrite(func(writeCtx context.Context) error {
+		var err error
+		inserted, err = m.inputQueue.ReplaceDispatchingQuotaWait(writeCtx, target, entry.id, &insert)
+		return err
+	})
+	if errors.Is(replaceErr, store.ErrSessionInputQueueEntryNotFound) {
+		return ""
+	}
+	if replaceErr != nil {
 		m.sessionLogger(session).WarnContext(
-			ctx, "session: persist quota wait retry row failed", "entry_id", entry.id, "error", err,
+			ctx, "session: replace dispatching quota wait row failed", "entry_id", entry.id, "error", replaceErr,
 		)
 		m.releaseQueuedInput(session, target, entry.id, entry.attemptCount)
 		return entry.id
-	}
-	releaseErr := m.retryLifecycleStoreWrite(func(writeCtx context.Context) error {
-		return m.inputQueue.Release(writeCtx, target, entry.id)
-	})
-	if errors.Is(releaseErr, store.ErrSessionInputQueueEntryNotFound) {
-		// The original dispatching row was already canceled concurrently (for example by stop/archive);
-		// roll back the replacement row so a stopped session never resumes.
-		if rollbackErr := m.retryLifecycleStoreWrite(func(writeCtx context.Context) error {
-			_, cancelErr := m.inputQueue.Cancel(writeCtx, target, inserted.ID)
-			return cancelErr
-		}); rollbackErr != nil && !errors.Is(rollbackErr, store.ErrSessionInputQueueEntryNotFound) {
-			m.sessionLogger(session).WarnContext(
-				ctx, "session: rollback orphaned quota wait retry row failed",
-				"entry_id", inserted.ID, "error", rollbackErr,
-			)
-		}
-		return ""
-	}
-	if releaseErr != nil {
-		m.sessionLogger(session).WarnContext(
-			ctx, "session: release replaced quota wait row failed", "entry_id", entry.id, "error", releaseErr,
-		)
-		return inserted.ID
-	}
-	if cancelErr := m.retryLifecycleStoreWrite(func(writeCtx context.Context) error {
-		_, err := m.inputQueue.Cancel(writeCtx, target, entry.id)
-		return err
-	}); cancelErr != nil && !errors.Is(cancelErr, store.ErrSessionInputQueueEntryNotFound) {
-		m.sessionLogger(session).WarnContext(
-			ctx, "session: cancel replaced quota wait row failed", "entry_id", entry.id, "error", cancelErr,
-		)
 	}
 	return inserted.ID
 }
@@ -315,23 +292,13 @@ func (m *Manager) retireDispatchingQuotaWaitRow(
 	target string,
 	entryID string,
 ) {
-	releaseErr := m.retryLifecycleStoreWrite(func(writeCtx context.Context) error {
-		return m.inputQueue.Release(writeCtx, target, entryID)
+	err := m.retryLifecycleStoreWrite(func(writeCtx context.Context) error {
+		_, replaceErr := m.inputQueue.ReplaceDispatchingQuotaWait(writeCtx, target, entryID, nil)
+		return replaceErr
 	})
-	if releaseErr != nil {
-		if !errors.Is(releaseErr, store.ErrSessionInputQueueEntryNotFound) {
-			m.sessionLogger(session).WarnContext(
-				ctx, "session: release exhausted quota wait row failed", "entry_id", entryID, "error", releaseErr,
-			)
-		}
-		return
-	}
-	if cancelErr := m.retryLifecycleStoreWrite(func(writeCtx context.Context) error {
-		_, err := m.inputQueue.Cancel(writeCtx, target, entryID)
-		return err
-	}); cancelErr != nil && !errors.Is(cancelErr, store.ErrSessionInputQueueEntryNotFound) {
+	if err != nil && !errors.Is(err, store.ErrSessionInputQueueEntryNotFound) {
 		m.sessionLogger(session).WarnContext(
-			ctx, "session: cancel exhausted quota wait row failed", "entry_id", entryID, "error", cancelErr,
+			ctx, "session: retire exhausted dispatching quota wait row failed", "entry_id", entryID, "error", err,
 		)
 	}
 }

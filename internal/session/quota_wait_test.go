@@ -2399,8 +2399,8 @@ func TestQuotaWaitDispatchErrorHandling(t *testing.T) {
 					if err != nil {
 						t.Fatalf("GetSessionInputQueueEntry(orig) error = %v", err)
 					}
-					if origRow.Status == store.SessionInputQueueStatusFailed {
-						t.Fatalf("original replay row must never be marked failed, got %q", origRow.Status)
+					if origRow.Status != store.SessionInputQueueStatusCanceled {
+						t.Fatalf("original replay row status = %q, want canceled", origRow.Status)
 					}
 
 					waits, err := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID)
@@ -2793,6 +2793,352 @@ func TestQuotaWaitDispatchErrorHandling(t *testing.T) {
 			if countQuotaStoredMarkers(ordStored, transcript.MarkerPromptDropped) != 1 {
 				t.Fatalf("ordinary entry prompt_dropped markers = %d, want 1",
 					countQuotaStoredMarkers(ordStored, transcript.MarkerPromptDropped))
+			}
+		},
+	)
+
+	t.Run(
+		"Should settle dispatching quota wait row atomically across concurrent stop and crash boot recovery",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(now)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ResumeSessions: true,
+			})
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, db := newQuotaTestHarness(t, clock, pools, router)
+			cleanupTestManager(t, h.manager)
+
+			wantNotBefore := now.Add(providerLimitRepeatWait(2))
+			makeNextWait := func(sourceTurnID, userTurnID string) *store.SessionInputQuotaWait {
+				notBefore := wantNotBefore
+				return &store.SessionInputQuotaWait{
+					Mode:          store.SessionInputQuotaWaitModeReplay,
+					SourceTurnID:  sourceTurnID,
+					UserTurnID:    userTurnID,
+					Provider:      "claude",
+					RouteID:       "r1",
+					WaitStartedAt: now.Add(-10 * time.Minute),
+					RefusedAt:     now,
+					Attempt:       2,
+					NotBefore:     &notBefore,
+				}
+			}
+
+			// 1. Concurrent stop before replace: canceling the dispatching row prevents creating a replacement.
+			sStopBefore, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "atomic-stop-before", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create(stop-before) error = %v", err)
+			}
+			stopBeforeIns, _, err := h.manager.inputQueue.EnqueueQuotaWait(ctx, store.SessionInputQueueInsert{
+				SessionID:    sStopBefore.ID,
+				MessageID:    store.QuotaWaitMessageID("turn-sb-1"),
+				Mode:         store.SessionInputQueueModeQueue,
+				Delivery:     store.SessionInputDeliveryAfterTurn,
+				Text:         "stop before replace",
+				HumanIngress: true,
+				QuotaWait: &store.SessionInputQuotaWait{
+					Mode:          store.SessionInputQuotaWaitModeReplay,
+					SourceTurnID:  "turn-sb-1",
+					UserTurnID:    "turn-sb-1",
+					Provider:      "claude",
+					RouteID:       "r1",
+					WaitStartedAt: now.Add(-10 * time.Minute),
+					RefusedAt:     now.Add(-10 * time.Minute),
+					Attempt:       1,
+				},
+				Now: now.Add(-10 * time.Minute),
+			})
+			if err != nil {
+				t.Fatalf("EnqueueQuotaWait(stop-before) error = %v", err)
+			}
+			stopBeforeClaimed, ok, err := h.manager.inputQueue.ClaimSelected(ctx, sStopBefore.ID, stopBeforeIns.ID)
+			if err != nil || !ok {
+				t.Fatalf("ClaimSelected(stop-before) = (%+v, %t, %v)", stopBeforeClaimed, ok, err)
+			}
+			if _, cancelErr := h.manager.inputQueue.CancelLifecycleQuotaWaits(ctx, sStopBefore.ID); cancelErr != nil {
+				t.Fatalf("CancelLifecycleQuotaWaits(stop-before) error = %v", cancelErr)
+			}
+			stopBeforeEntry := queuedInputFromEntry(&stopBeforeClaimed)
+			if keptID := h.manager.replaceQuotaWaitRowForDispatchError(
+				ctx, sStopBefore, sStopBefore.ID, &stopBeforeEntry,
+				makeNextWait("turn-sb-2", "turn-sb-1"), now,
+			); keptID != "" {
+				t.Fatalf("replaceQuotaWaitRowForDispatchError(stop-before) = %q, want empty", keptID)
+			}
+			if waits, wErr := db.ListPendingQuotaWaitInputsForSession(ctx, sStopBefore.ID); wErr != nil ||
+				len(waits) != 0 {
+				t.Fatalf("pending waits after stop-before = (%+v, %v), want 0", waits, wErr)
+			}
+
+			// 2. Concurrent stop after replace: stop cancels the replacement row so 0 pending rows remain.
+			sStopAfter, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "atomic-stop-after", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create(stop-after) error = %v", err)
+			}
+			stopAfterIns, _, err := h.manager.inputQueue.EnqueueQuotaWait(ctx, store.SessionInputQueueInsert{
+				SessionID:    sStopAfter.ID,
+				MessageID:    store.QuotaWaitMessageID("turn-sa-1"),
+				Mode:         store.SessionInputQueueModeQueue,
+				Delivery:     store.SessionInputDeliveryAfterTurn,
+				Text:         "stop after replace",
+				HumanIngress: true,
+				QuotaWait: &store.SessionInputQuotaWait{
+					Mode:          store.SessionInputQuotaWaitModeReplay,
+					SourceTurnID:  "turn-sa-1",
+					UserTurnID:    "turn-sa-1",
+					Provider:      "claude",
+					RouteID:       "r1",
+					WaitStartedAt: now.Add(-10 * time.Minute),
+					RefusedAt:     now.Add(-10 * time.Minute),
+					Attempt:       1,
+				},
+				Now: now.Add(-10 * time.Minute),
+			})
+			if err != nil {
+				t.Fatalf("EnqueueQuotaWait(stop-after) error = %v", err)
+			}
+			stopAfterClaimed, ok, err := h.manager.inputQueue.ClaimSelected(ctx, sStopAfter.ID, stopAfterIns.ID)
+			if err != nil || !ok {
+				t.Fatalf("ClaimSelected(stop-after) = (%+v, %t, %v)", stopAfterClaimed, ok, err)
+			}
+			stopAfterEntry := queuedInputFromEntry(&stopAfterClaimed)
+			replacedID := h.manager.replaceQuotaWaitRowForDispatchError(
+				ctx, sStopAfter, sStopAfter.ID, &stopAfterEntry,
+				makeNextWait("turn-sa-2", "turn-sa-1"), now,
+			)
+			if replacedID == "" || replacedID == stopAfterIns.ID {
+				t.Fatalf("replaceQuotaWaitRowForDispatchError(stop-after) = %q, want new entry id", replacedID)
+			}
+			if stopErr := h.manager.Stop(ctx, sStopAfter.ID); stopErr != nil {
+				t.Fatalf("Stop(stop-after) error = %v", stopErr)
+			}
+			if waits, wErr := db.ListPendingQuotaWaitInputsForSession(ctx, sStopAfter.ID); wErr != nil ||
+				len(waits) != 0 {
+				t.Fatalf("pending waits after stop-after = (%+v, %v), want 0", waits, wErr)
+			}
+			for _, id := range []string{stopAfterIns.ID, replacedID} {
+				row, getErr := db.GetSessionInputQueueEntry(ctx, sStopAfter.ID, id)
+				if getErr != nil || row.Status != store.SessionInputQueueStatusCanceled {
+					t.Fatalf("row %q after stop-after = (%+v, %v), want canceled", id, row, getErr)
+				}
+			}
+
+			// 3. Exhausted continue retirement settles dispatching -> canceled in one write (never queued or failed).
+			sRetire, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "atomic-retire", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create(retire) error = %v", err)
+			}
+			contMeta, err := json.Marshal(acp.PromptSyntheticMeta{
+				Kind:   store.ProviderQuotaResumeKind,
+				Reason: quotaContinueSyntheticReason,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			retireIns, _, err := h.manager.inputQueue.EnqueueQuotaWait(ctx, store.SessionInputQueueInsert{
+				SessionID:       sRetire.ID,
+				MessageID:       store.QuotaWaitMessageID("turn-ret-4"),
+				TurnID:          "turn-ret-run-4",
+				Mode:            store.SessionInputQueueModeQueue,
+				Delivery:        store.SessionInputDeliveryAfterTurn,
+				Text:            quotaContinuePromptHeader,
+				OwnerKind:       store.SessionInputOwnerSynthetic,
+				OriginClass:     store.SessionInputOriginClassSynthetic,
+				SyntheticPrompt: &store.SessionInputSyntheticPrompt{RunID: "run-ret-4", Metadata: contMeta},
+				QuotaWait: &store.SessionInputQuotaWait{
+					Mode:          store.SessionInputQuotaWaitModeContinue,
+					SourceTurnID:  "turn-ret-4",
+					UserTurnID:    "turn-ret-1",
+					Provider:      "claude",
+					RouteID:       "r1",
+					WaitStartedAt: now,
+					RefusedAt:     now,
+					Attempt:       4,
+				},
+				Now: now,
+			})
+			if err != nil {
+				t.Fatalf("EnqueueQuotaWait(retire) error = %v", err)
+			}
+			if _, ok, claimErr := h.manager.inputQueue.ClaimSelected(ctx, sRetire.ID, retireIns.ID); claimErr != nil ||
+				!ok {
+				t.Fatalf("ClaimSelected(retire) = (%t, %v)", ok, claimErr)
+			}
+			h.manager.retireDispatchingQuotaWaitRow(ctx, sRetire, sRetire.ID, retireIns.ID)
+			retiredRow, err := db.GetSessionInputQueueEntry(ctx, sRetire.ID, retireIns.ID)
+			if err != nil || retiredRow.Status != store.SessionInputQueueStatusCanceled {
+				t.Fatalf("retired row = (%+v, %v), want canceled", retiredRow, err)
+			}
+			if waits, wErr := db.ListPendingQuotaWaitInputsForSession(ctx, sRetire.ID); wErr != nil ||
+				len(waits) != 0 {
+				t.Fatalf("pending waits after retire = (%+v, %v), want 0", waits, wErr)
+			}
+
+			// 4. Colliding replacement message id rolls back atomically instead of canceling the dispatching row.
+			sCollide, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "atomic-collide", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create(collide) error = %v", err)
+			}
+			collideIns, _, err := h.manager.inputQueue.EnqueueQuotaWait(ctx, store.SessionInputQueueInsert{
+				SessionID:    sCollide.ID,
+				MessageID:    store.QuotaWaitMessageID("turn-col-1"),
+				Mode:         store.SessionInputQueueModeQueue,
+				Delivery:     store.SessionInputDeliveryAfterTurn,
+				Text:         "collide check",
+				HumanIngress: true,
+				QuotaWait: &store.SessionInputQuotaWait{
+					Mode:          store.SessionInputQuotaWaitModeReplay,
+					SourceTurnID:  "turn-col-1",
+					UserTurnID:    "turn-col-1",
+					Provider:      "claude",
+					RouteID:       "r1",
+					WaitStartedAt: now,
+					RefusedAt:     now,
+					Attempt:       1,
+				},
+				Now: now,
+			})
+			if err != nil {
+				t.Fatalf("EnqueueQuotaWait(collide) error = %v", err)
+			}
+			if _, ok, claimErr := h.manager.inputQueue.ClaimSelected(
+				ctx,
+				sCollide.ID,
+				collideIns.ID,
+			); claimErr != nil ||
+				!ok {
+				t.Fatalf("ClaimSelected(collide) = (%t, %v)", ok, claimErr)
+			}
+			collideReplacement := store.SessionInputQueueInsert{
+				SessionID:    sCollide.ID,
+				MessageID:    store.QuotaWaitMessageID("turn-col-1"),
+				Mode:         store.SessionInputQueueModeQueue,
+				Delivery:     store.SessionInputDeliveryAfterTurn,
+				Text:         "collide check",
+				HumanIngress: true,
+				QuotaWait:    makeNextWait("turn-col-1", "turn-col-1"),
+				Now:          now,
+			}
+			if _, replaceErr := h.manager.inputQueue.ReplaceDispatchingQuotaWait(
+				ctx, sCollide.ID, collideIns.ID, &collideReplacement,
+			); replaceErr == nil {
+				t.Fatal("ReplaceDispatchingQuotaWait(colliding message_id) = nil, want error")
+			}
+			collideRow, err := db.GetSessionInputQueueEntry(ctx, sCollide.ID, collideIns.ID)
+			if err != nil || collideRow.Status != store.SessionInputQueueStatusDispatching {
+				t.Fatalf("collide row after rollback = (%+v, %v), want dispatching", collideRow, err)
+			}
+			if _, cancelErr := h.manager.inputQueue.CancelLifecycleQuotaWaits(ctx, sCollide.ID); cancelErr != nil {
+				t.Fatalf("CancelLifecycleQuotaWaits(collide) error = %v", cancelErr)
+			}
+
+			// 5. Crash immediately after the atomic replace write + boot recovery leaves exactly one pending row.
+			sCrash, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "atomic-crash-boot", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create(crash) error = %v", err)
+			}
+			crashIns, _, err := h.manager.inputQueue.EnqueueQuotaWait(ctx, store.SessionInputQueueInsert{
+				SessionID:    sCrash.ID,
+				MessageID:    store.QuotaWaitMessageID("turn-crash-1"),
+				Mode:         store.SessionInputQueueModeQueue,
+				Delivery:     store.SessionInputDeliveryAfterTurn,
+				Text:         "survive crash after replace",
+				HumanIngress: true,
+				QuotaWait: &store.SessionInputQuotaWait{
+					Mode:          store.SessionInputQuotaWaitModeReplay,
+					SourceTurnID:  "turn-crash-1",
+					UserTurnID:    "turn-crash-1",
+					Provider:      "claude",
+					RouteID:       "r1",
+					WaitStartedAt: now.Add(-10 * time.Minute),
+					RefusedAt:     now.Add(-10 * time.Minute),
+					Attempt:       1,
+				},
+				Now: now.Add(-10 * time.Minute),
+			})
+			if err != nil {
+				t.Fatalf("EnqueueQuotaWait(crash) error = %v", err)
+			}
+			crashClaimed, ok, err := h.manager.inputQueue.ClaimSelected(ctx, sCrash.ID, crashIns.ID)
+			if err != nil || !ok {
+				t.Fatalf("ClaimSelected(crash) = (%+v, %t, %v)", crashClaimed, ok, err)
+			}
+			crashEntry := queuedInputFromEntry(&crashClaimed)
+			// Stop right after the first store write (no in-memory gate update, no marker emission).
+			crashKeptID := h.manager.replaceQuotaWaitRowForDispatchError(
+				ctx, sCrash, sCrash.ID, &crashEntry,
+				makeNextWait("turn-crash-2", "turn-crash-1"), now,
+			)
+			if crashKeptID == "" || crashKeptID == crashIns.ID {
+				t.Fatalf("replaceQuotaWaitRowForDispatchError(crash) = %q, want new entry id", crashKeptID)
+			}
+			if stopErr := h.manager.StopWithCause(ctx, sCrash.ID, CauseShutdown, "daemon shutdown"); stopErr != nil {
+				t.Fatalf("StopWithCause(crash) error = %v", stopErr)
+			}
+			if shutdownErr := h.manager.Shutdown(ctx); shutdownErr != nil {
+				t.Fatalf("Shutdown() error = %v", shutdownErr)
+			}
+
+			staleFailed, err := db.FailStaleDispatchingSessionInputs(ctx, now.Add(time.Second))
+			if err != nil || staleFailed != 0 {
+				t.Fatalf("FailStaleDispatchingSessionInputs() = (%d, %v), want (0, nil)", staleFailed, err)
+			}
+
+			restarted := newManagerWithHarness(t, h,
+				WithSessionCatalog(db),
+				WithSessionInputQueueStore(db),
+				WithNow(clock.Now),
+				WithProviderPools(pools),
+				WithProviderProxy(router),
+			)
+			cleanupTestManager(t, restarted)
+			restarted.recoverQuotaWaitSessionsForBoot(ctx)
+
+			crashOrigRow, err := db.GetSessionInputQueueEntry(ctx, sCrash.ID, crashIns.ID)
+			if err != nil || crashOrigRow.Status != store.SessionInputQueueStatusCanceled ||
+				crashOrigRow.FailureSummary != "" {
+				t.Fatalf("crash original row after boot = (%+v, %v), want canceled without failure", crashOrigRow, err)
+			}
+			crashWaits, err := db.ListPendingQuotaWaitInputsForSession(ctx, sCrash.ID)
+			if err != nil || len(crashWaits) != 1 {
+				t.Fatalf("crash pending waits after boot = (%+v, %v), want exactly 1", crashWaits, err)
+			}
+			if crashWaits[0].ID != crashKeptID || crashWaits[0].Status != store.SessionInputQueueStatusQueued ||
+				crashWaits[0].QuotaWait == nil || crashWaits[0].QuotaWait.Attempt != 2 ||
+				crashWaits[0].QuotaWait.NotBefore == nil || !crashWaits[0].QuotaWait.NotBefore.Equal(wantNotBefore) {
+				t.Fatalf("crash recovered row = %+v, want id=%q queued attempt=2 notBefore=%v",
+					crashWaits[0], crashKeptID, wantNotBefore)
+			}
+			restarted.quotaGate.mu.Lock()
+			gateKey, inGate := restarted.quotaGate.sessions[sCrash.ID]
+			var recoveredNotBefore time.Time
+			var hasKeptID bool
+			if pool := restarted.quotaGate.pools[gateKey]; pool != nil {
+				if ge := pool.entries[sCrash.ID]; ge != nil {
+					recoveredNotBefore = ge.notBefore
+					_, hasKeptID = ge.entryIDs[crashKeptID]
+				}
+			}
+			restarted.quotaGate.mu.Unlock()
+			if !inGate || !hasKeptID || !recoveredNotBefore.Equal(wantNotBefore) {
+				t.Fatalf(
+					"restarted quotaGate = (inGate=%t hasKeptID=%t notBefore=%v), want (true, true, %v)",
+					inGate, hasKeptID, recoveredNotBefore, wantNotBefore,
+				)
 			}
 		},
 	)
