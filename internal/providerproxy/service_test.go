@@ -565,13 +565,19 @@ func TestCredentialCooldownsAndAgyQuota(t *testing.T) {
 		t.Parallel()
 		s, srv, _ := fixture(t)
 		a := s.Accounts(ProviderCodex)[0]
-		escapeFirst := func(secret string) string {
-			return fmt.Sprintf(`\u%04x%s`, secret[0], secret[1:])
+		// The keys are hexadecimal. An escape of only the first digit ends with that digit, so the body would still
+		// contain the raw key.
+		escapeEach := func(secret string) string {
+			var escaped strings.Builder
+			for _, char := range secret {
+				fmt.Fprintf(&escaped, `\u%04x`, char)
+			}
+			return escaped.String()
 		}
 		// The JSON escapes must reach the server unchanged, so %q is not correct here.
 		quote := func(escaped string) string { return `"` + escaped + `"` }
-		escapedClient := escapeFirst(srv.ClientKey)
-		escapedManagement := escapeFirst(srv.ManagementKey)
+		escapedClient := escapeEach(srv.ClientKey)
+		escapedManagement := escapeEach(srv.ManagementKey)
 		cases := []struct {
 			name        string
 			body        string
