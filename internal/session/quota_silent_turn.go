@@ -184,9 +184,12 @@ func (m *Manager) finishSilentQuotaTurnExhaustedContinue(ctx context.Context, pl
 // commitSilentQuotaTurnLimit ends automatic resume at the attempt limit, unless the turn did work in the
 // meantime and its end already wrote a continuation with a new count.
 func (m *Manager) commitSilentQuotaTurnLimit(ctx context.Context, plan *silentQuotaTurnPlan) {
-	if m.commitSilentQuotaAttempt(plan) {
+	if !m.quotaWaitTrack.isWaitTaken(plan.target.ID, plan.turnID) {
+		// Stop the pool release before the commit removes the registration of this session.
 		m.quotaGateOnRefusal(plan.key, plan.target.ID)
-		m.finishExhaustedQuotaWait(ctx, plan.target, plan.turnID, plan.key, plan.mode, plan.schedule.attempt)
+	}
+	if m.commitSilentQuotaAttempt(ctx, plan) {
+		m.reportExhaustedQuotaWait(ctx, plan.target, plan.turnID, plan.key, plan.mode, plan.schedule.attempt)
 	}
 	m.finishSilentQuotaTurn(ctx, plan)
 }
@@ -206,7 +209,7 @@ func (m *Manager) commitSilentQuotaTurnTransition(ctx context.Context, plan *sil
 	if !m.silentQuotaTurnMayWait(ctx, plan, silentQuotaWaitRegistered) {
 		return
 	}
-	if m.commitSilentQuotaAttempt(plan) {
+	if m.commitSilentQuotaAttempt(ctx, plan) {
 		if plan.schedule.attempt == 1 && m.quotaWaitTrack.claimWaitStarted(target.ID, plan.turnID) {
 			m.emitQuotaWaitStartedMarker(ctx, target, plan.turnID, plan.key, plan.mode, plan.pool.ReopensAt)
 		}

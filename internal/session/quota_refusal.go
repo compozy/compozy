@@ -352,10 +352,29 @@ func (m *Manager) exhaustQuotaWaitOnRefusal(
 	plan *quotaRefusalPlan,
 ) {
 	turnState.quotaWaitExhausted = true
-	m.finishExhaustedQuotaWait(ctx, turnState.session, turnState.turnID, plan.key, plan.mode, plan.attempt)
+	m.endExhaustedQuotaWait(ctx, turnState.session, turnState.turnID, plan.mode)
+	m.reportExhaustedQuotaWait(ctx, turnState.session, turnState.turnID, plan.key, plan.mode, plan.attempt)
 }
 
-func (m *Manager) finishExhaustedQuotaWait(
+// endExhaustedQuotaWait removes the registration and the continuations of a session at the attempt limit. The
+// silent turn check calls it with rowMu held, so it must not publish an event or take rowMu.
+func (m *Manager) endExhaustedQuotaWait(ctx context.Context, target *Session, turnID, mode string) {
+	m.unregisterQuotaGateSession(target.ID)
+	if mode != store.SessionInputQuotaWaitModeContinue || m.inputQueue == nil {
+		return
+	}
+	cancelCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
+	defer cancel()
+	if _, err := m.inputQueue.CancelQuotaWaits(
+		cancelCtx, target.ID, store.SessionInputQuotaWaitModeContinue,
+	); err != nil {
+		m.sessionLogger(target).WarnContext(cancelCtx, "session: cancel exhausted continue quota wait failed",
+			"turn_id", turnID, "error", err)
+	}
+}
+
+// reportExhaustedQuotaWait logs and publishes the end of automatic resume. The caller must not hold rowMu.
+func (m *Manager) reportExhaustedQuotaWait(
 	ctx context.Context,
 	target *Session,
 	turnID string,
@@ -363,17 +382,6 @@ func (m *Manager) finishExhaustedQuotaWait(
 	mode string,
 	attempt int,
 ) {
-	m.unregisterQuotaGateSession(target.ID)
-	if mode == store.SessionInputQuotaWaitModeContinue && m.inputQueue != nil {
-		if _, cancelErr := m.inputQueue.CancelQuotaWaits(
-			ctx,
-			target.ID,
-			store.SessionInputQuotaWaitModeContinue,
-		); cancelErr != nil {
-			m.sessionLogger(target).WarnContext(ctx, "session: cancel exhausted continue quota wait failed",
-				"turn_id", turnID, "error", cancelErr)
-		}
-	}
 	m.logQuotaWaitEnded(ctx, target, key, mode, attempt, quotaWaitEndedReasonAttemptLimit)
 	m.emitTranscriptMarker(
 		ctx, target, turnID, transcript.MarkerProviderQuotaWait,
