@@ -2445,7 +2445,7 @@ func TestSilentQuotaTurnCheck(t *testing.T) {
 				if n == 1 {
 					go func() {
 						defer close(ch)
-						<-proc.Done()
+						<-proc.done
 					}()
 					return ch, nil
 				}
@@ -2577,7 +2577,7 @@ func TestSilentQuotaTurnCheck(t *testing.T) {
 				if n == 1 {
 					go func() {
 						defer close(ch)
-						<-proc.Done()
+						<-proc.done
 					}()
 					return ch, nil
 				}
