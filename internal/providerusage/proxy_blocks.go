@@ -45,12 +45,8 @@ func applyProxyBlocks(windows []Window, blocks []ProxyAccountBlock, now time.Tim
 			}
 			continue
 		}
-		slug := modelSlug(block.Model)
-		if slug == "" {
-			continue
-		}
 		for i := range windows {
-			if windowModelIdentity(windows[i]) == slug {
+			if windowMatchesModelBlock(windows[i], block.Model) {
 				overlays[i].add(block.RetryAt, now)
 			}
 		}
@@ -67,6 +63,14 @@ func applyProxyBlocks(windows []Window, blocks []ProxyAccountBlock, now time.Tim
 		}
 	}
 	return windows
+}
+
+func windowMatchesModelBlock(w Window, blockModel string) bool {
+	slug := modelSlug(blockModel)
+	if slug == "" {
+		return false
+	}
+	return windowModelIdentity(w) == slug
 }
 
 func windowModelIdentity(w Window) string {

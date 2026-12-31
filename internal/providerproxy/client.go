@@ -149,7 +149,7 @@ func (c *client) request(ctx context.Context, path string, input, out any) (http
 		// Response body is already read or abandoned on error; close failure is not actionable.
 		_ = res.Body.Close()
 	}()
-	return c.handleResponse(ctx, res, admin, key, out)
+	return c.handleResponse(ctx, path, res, admin, key, out)
 }
 
 func (c *client) selectKey(admin bool) (string, error) {
@@ -194,6 +194,7 @@ func (c *client) newRequest(
 
 func (c *client) handleResponse(
 	ctx context.Context,
+	path string,
 	res *http.Response,
 	admin bool,
 	key string,
@@ -206,7 +207,14 @@ func (c *client) handleResponse(
 			return nil, ProblemForState(StateManagementKeyRefused, "")
 		}
 		return nil, ProblemForState(StateClientKeyRefused, "")
-	case http.StatusNotFound, http.StatusMethodNotAllowed:
+	case http.StatusNotFound:
+		if admin {
+			if path == management+"credentials/verify" {
+				return nil, c.classifyVerifyNotFound(ctx, res.Body)
+			}
+			return nil, ProblemForState(StateUpdateRequired, "")
+		}
+	case http.StatusMethodNotAllowed:
 		if admin {
 			return nil, ProblemForState(StateUpdateRequired, "")
 		}
@@ -226,6 +234,37 @@ func (c *client) handleResponse(
 		return nil, ProblemForState(StateUnreachable, c.origin)
 	}
 	return res.Header, nil
+}
+
+// classifyVerifyNotFound separates a deleted credential 404 ({"error":"auth file not found"} in
+// CLIProxyAPI internal/api/handlers/management/auth_files_v8.go:608-612) and upstream verify 404
+// ({"status":"error","verified":false} at lines 627-638) from a missing verify endpoint.
+func (c *client) classifyVerifyNotFound(ctx context.Context, body io.Reader) error {
+	limit := c.responseLimit()
+	data, err := io.ReadAll(io.LimitReader(body, limit+1))
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return ProblemForState(StateUnreachable, c.origin)
+	}
+	if int64(len(data)) <= limit && len(bytes.TrimSpace(data)) > 0 {
+		var payload struct {
+			Error    string `json:"error"`
+			Status   string `json:"status"`
+			Verified *bool  `json:"verified"`
+		}
+		if json.Unmarshal(data, &payload) == nil {
+			if strings.EqualFold(strings.TrimSpace(payload.Error), "auth file not found") {
+				return ProblemForState(ReasonAccountNotFound, "")
+			}
+			if (payload.Verified != nil && !*payload.Verified) ||
+				strings.EqualFold(strings.TrimSpace(payload.Status), "error") {
+				return ProblemForState(StateUnreachable, c.origin)
+			}
+		}
+	}
+	return ProblemForState(StateUpdateRequired, "")
 }
 
 func (c *client) clean(s string, n int) string {
@@ -299,9 +338,12 @@ func (c *client) Verify(ctx context.Context, a Account) error {
 	if model := singleQuotaBlockModel(a.Blocks); model != "" {
 		payload["model"] = model
 	}
-	var result struct{ Success *bool }
+	var result struct {
+		Success  *bool `json:"success"`
+		Verified *bool `json:"verified"`
+	}
 	_, err := c.request(ctx, management+"credentials/verify", payload, &result)
-	if err == nil && result.Success != nil && !*result.Success {
+	if err == nil && ((result.Success != nil && !*result.Success) || (result.Verified != nil && !*result.Verified)) {
 		return ProblemForState(StateUnreachable, c.origin)
 	}
 	return err

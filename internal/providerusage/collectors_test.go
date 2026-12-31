@@ -998,16 +998,53 @@ func TestProxyCollectorDecoderParity(t *testing.T) {
 
 	t.Run("Should evaluate ProxyQuotaAvailable and MaskAccountLabel", func(t *testing.T) {
 		t.Parallel()
-		requireEqual(t, true, ProxyQuotaAvailable("claude", 200, []byte(`{"five_hour":{"utilization":40}}`), nil))
-		requireEqual(t, false, ProxyQuotaAvailable("claude", 200, []byte(`{"five_hour":{"utilization":100}}`), nil))
+		accountBlock := []ProxyAccountBlock{{Quota: true}}
+		opusModelBlock := []ProxyAccountBlock{{Model: "opus", Quota: true}}
+		sonnetModelBlock := []ProxyAccountBlock{{Model: "sonnet", Quota: true}}
+		unmatchedModelBlock := []ProxyAccountBlock{{Model: "claude-haiku-4", Quota: true}}
+		gpt5ModelBlock := []ProxyAccountBlock{{Model: "gpt-5", Quota: true}}
+		o3ModelBlock := []ProxyAccountBlock{{Model: "o3", Quota: true}}
+
+		requireEqual(
+			t,
+			true,
+			ProxyQuotaAvailable("claude", 200, []byte(`{"five_hour":{"utilization":40}}`), nil, accountBlock),
+		)
+		requireEqual(
+			t,
+			false,
+			ProxyQuotaAvailable("claude", 200, []byte(`{"five_hour":{"utilization":100}}`), nil, accountBlock),
+		)
+		// Point 1 (Claude): exhausted weekly Opus model window does not block recovery of an account-level block,
+		// while a model-only block on Opus is held until Opus recovers.
+		claudeOpenAcctExhaustedOpus := []byte(
+			`{"five_hour":{"utilization":20},"seven_day_opus":{"utilization":100},"seven_day_sonnet":{"utilization":30}}`,
+		)
+		requireEqual(t, true, ProxyQuotaAvailable("claude", 200, claudeOpenAcctExhaustedOpus, nil, accountBlock))
+		requireEqual(t, false, ProxyQuotaAvailable("claude", 200, claudeOpenAcctExhaustedOpus, nil, opusModelBlock))
+		requireEqual(t, true, ProxyQuotaAvailable("claude", 200, claudeOpenAcctExhaustedOpus, nil, sonnetModelBlock))
+		requireEqual(t, true, ProxyQuotaAvailable("claude", 200, claudeOpenAcctExhaustedOpus, nil, unmatchedModelBlock))
+		// Point 2 (Claude): unmeasured (nil) windows are unknown, not exhausted; refuse only when zero account windows are measured.
+		requireEqual(
+			t,
+			true,
+			ProxyQuotaAvailable(
+				"claude",
+				200,
+				[]byte(`{"five_hour":{"utilization":20},"seven_day":{"utilization":null}}`),
+				nil,
+				accountBlock,
+			),
+		)
 		requireEqual(
 			t,
 			false,
 			ProxyQuotaAvailable(
 				"claude",
 				200,
-				[]byte(`{"five_hour":{"utilization":20},"seven_day":{"utilization":null}}`),
+				[]byte(`{"five_hour":{"utilization":null},"seven_day":{"utilization":null}}`),
 				nil,
+				accountBlock,
 			),
 		)
 		requireEqual(
@@ -1018,9 +1055,14 @@ func TestProxyCollectorDecoderParity(t *testing.T) {
 				200,
 				[]byte(`{"extra_usage":{"is_enabled":true,"used_credits":100,"monthly_limit":1000}}`),
 				nil,
+				accountBlock,
 			),
 		)
-		requireEqual(t, false, ProxyQuotaAvailable("claude", 429, []byte(`{"five_hour":{"utilization":10}}`), nil))
+		requireEqual(
+			t,
+			false,
+			ProxyQuotaAvailable("claude", 429, []byte(`{"five_hour":{"utilization":10}}`), nil, accountBlock),
+		)
 		requireEqual(
 			t,
 			true,
@@ -1029,6 +1071,7 @@ func TestProxyCollectorDecoderParity(t *testing.T) {
 				200,
 				[]byte(`{"rate_limit":{"allowed":true,"limit_reached":false,"primary_window":{"used_percent":50}}}`),
 				nil,
+				accountBlock,
 			),
 		)
 		requireEqual(
@@ -1039,6 +1082,7 @@ func TestProxyCollectorDecoderParity(t *testing.T) {
 				200,
 				[]byte(`{"rate_limit":{"allowed":true,"limit_reached":true,"primary_window":{"used_percent":50}}}`),
 				nil,
+				accountBlock,
 			),
 		)
 		requireEqual(
@@ -1049,35 +1093,30 @@ func TestProxyCollectorDecoderParity(t *testing.T) {
 				200,
 				[]byte(`{"rate_limit":{"allowed":false,"primary_window":{"used_percent":50}}}`),
 				nil,
+				accountBlock,
 			),
 		)
+		// Point 1 (Codex): additional_rate_limits block does not prevent recovery of an account-level block,
+		// while a model-only block matching GPT-5 is held.
+		codexBlockedAdditionalLimitReached := []byte(
+			`{"rate_limit":{"allowed":true,"primary_window":{"used_percent":20}},"additional_rate_limits":[{"limit_name":"GPT-5","rate_limit":{"limit_reached":true,"primary_window":{"used_percent":10}}}]}`,
+		)
+		codexBlockedAdditionalDisallowed := []byte(
+			`{"rate_limit":{"allowed":true,"primary_window":{"used_percent":20}},"additional_rate_limits":[{"limit_name":"GPT-5","rate_limit":{"allowed":false,"primary_window":{"used_percent":10}}}]}`,
+		)
+		requireEqual(t, true, ProxyQuotaAvailable("codex", 200, codexBlockedAdditionalLimitReached, nil, accountBlock))
+		requireEqual(t, true, ProxyQuotaAvailable("codex", 200, codexBlockedAdditionalDisallowed, nil, accountBlock))
 		requireEqual(
 			t,
 			false,
-			ProxyQuotaAvailable(
-				"codex",
-				200,
-				[]byte(
-					`{"rate_limit":{"allowed":true,"primary_window":{"used_percent":20}},"additional_rate_limits":[{"limit_name":"GPT-5","rate_limit":{"limit_reached":true,"primary_window":{"used_percent":10}}}]}`,
-				),
-				nil,
-			),
+			ProxyQuotaAvailable("codex", 200, codexBlockedAdditionalLimitReached, nil, gpt5ModelBlock),
 		)
+		requireEqual(t, false, ProxyQuotaAvailable("codex", 200, codexBlockedAdditionalDisallowed, nil, gpt5ModelBlock))
+		requireEqual(t, true, ProxyQuotaAvailable("codex", 200, codexBlockedAdditionalLimitReached, nil, o3ModelBlock))
+		// Point 2 (Codex): unmeasured secondary window is ignored when primary is measured; refuse when none is measured.
 		requireEqual(
 			t,
-			false,
-			ProxyQuotaAvailable(
-				"codex",
-				200,
-				[]byte(
-					`{"rate_limit":{"allowed":true,"primary_window":{"used_percent":20}},"additional_rate_limits":[{"limit_name":"GPT-5","rate_limit":{"allowed":false,"primary_window":{"used_percent":10}}}]}`,
-				),
-				nil,
-			),
-		)
-		requireEqual(
-			t,
-			false,
+			true,
 			ProxyQuotaAvailable(
 				"codex",
 				200,
@@ -1085,8 +1124,21 @@ func TestProxyCollectorDecoderParity(t *testing.T) {
 					`{"rate_limit":{"allowed":true,"primary_window":{"used_percent":20},"secondary_window":{"reset_at":1770000000}}}`,
 				),
 				nil,
+				accountBlock,
 			),
 		)
+		requireEqual(
+			t,
+			false,
+			ProxyQuotaAvailable(
+				"codex",
+				200,
+				[]byte(`{"rate_limit":{"allowed":true,"primary_window":{"reset_at":1770000000}}}`),
+				nil,
+				accountBlock,
+			),
+		)
+		// Agy has model windows only: keep checking all measured model windows.
 		requireEqual(
 			t,
 			true,
@@ -1095,6 +1147,7 @@ func TestProxyCollectorDecoderParity(t *testing.T) {
 				200,
 				[]byte(`{"buckets":[{"bucketId":"b1","window":"5h","remainingFraction":0.5}]}`),
 				nil,
+				accountBlock,
 			),
 		)
 		requireEqual(
@@ -1105,6 +1158,7 @@ func TestProxyCollectorDecoderParity(t *testing.T) {
 				200,
 				[]byte(`{"buckets":[{"bucketId":"b1","window":"5h","remainingFraction":0}]}`),
 				nil,
+				accountBlock,
 			),
 		)
 		requireEqual(
@@ -1117,6 +1171,7 @@ func TestProxyCollectorDecoderParity(t *testing.T) {
 				[]byte(
 					`{"models":{"gemini-3-pro":{"displayName":"Gemini 3 Pro","quotaInfo":{"resetTime":"2026-10-21T00:00:00Z"}}}}`,
 				),
+				accountBlock,
 			),
 		)
 		retryAt := time.Date(2026, 10, 20, 20, 30, 0, 0, time.UTC)
