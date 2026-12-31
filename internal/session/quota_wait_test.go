@@ -5231,10 +5231,15 @@ func TestSubagentQuotaWaitBehavior(t *testing.T) {
 	})
 
 	for _, tc := range []struct {
-		name    string
-		stopped bool
-		status  string
+		name       string
+		stopped    bool
+		settlement bool
+		status     string
 	}{
+		{
+			name:    "Should cancel the delegate of a stopped turn when an ordinary settlement runs before the retry",
+			stopped: true, settlement: true, status: store.SubagentStatusCanceled,
+		},
 		{
 			name:    "Should cancel the delegate of a stopped turn when the first read after Don't continue fails",
 			stopped: true, status: store.SubagentStatusCanceled,
@@ -5270,6 +5275,11 @@ func TestSubagentQuotaWaitBehavior(t *testing.T) {
 					text = "answer of the next message"
 				}
 				setChild(text, tc.stopped, nil)
+				if tc.settlement {
+					if err := s.OnChildSettled(t.Context(), childID); err != nil {
+						t.Fatalf("OnChildSettled() error = %v", err)
+					}
+				}
 				time.Sleep(s.recoveryRetryDelay)
 				synctest.Wait()
 				settled, err := s.Get(t.Context(), "ws", row.ID)
@@ -5279,6 +5289,41 @@ func TestSubagentQuotaWaitBehavior(t *testing.T) {
 			})
 		})
 	}
+
+	t.Run("Should keep a stopped child with a queued message open when two settlements could not read its wait",
+		func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				s, _, rt := newSubagentTestService(t)
+				row := requireSubagent(t, s, subagentTestRequest())
+				childID := *row.ChildSessionID
+				readErr := errors.New("database is locked")
+				setReadErr := func(err error) {
+					rt.mu.Lock()
+					defer rt.mu.Unlock()
+					snap := rt.snapshots[childID]
+					info := *snap.Info
+					info.State, info.StopReason = StateStopped, store.StopAgentCrashed
+					snap.Info, snap.Active, snap.Queued, snap.quotaWaitErr = &info, false, 1, err
+					rt.snapshots[childID] = snap
+				}
+
+				setReadErr(readErr)
+				if err := s.OnChildSettled(t.Context(), childID); !errors.Is(err, readErr) {
+					t.Fatalf("OnChildSettled() error = %v, want %v", err, readErr)
+				}
+				if err := s.onQuotaWaitCanceled(t.Context(), childID); !errors.Is(err, readErr) {
+					t.Fatalf("onQuotaWaitCanceled() error = %v, want %v", err, readErr)
+				}
+				setReadErr(nil)
+				time.Sleep(s.recoveryRetryDelay)
+				synctest.Wait()
+				open, err := s.Get(t.Context(), "ws", row.ID)
+				if err != nil || store.IsSubagentStatusTerminal(open.Status) {
+					t.Fatalf("subagent with a queued message = (%+v, %v), want it open", open, err)
+				}
+			})
+		})
 
 	t.Run("Should fail a child at the attempt limit when a daemon start recovers its delegate", func(t *testing.T) {
 		t.Parallel()

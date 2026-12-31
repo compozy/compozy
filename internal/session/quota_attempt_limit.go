@@ -21,7 +21,8 @@ type turnEventQuery func(store.EventQuery) ([]store.SessionEvent, error)
 
 // quotaAttemptLimitEnded reports whether automatic resume stopped at the attempt limit after turnID. CompozyOS
 // stops a silent turn without an error event, so the stored marker is the only evidence of that end. An attempt
-// that could not start has the marker on its own turn ID, and the wait row of turnID names that attempt.
+// that could not start has the marker on its own turn ID, and the wait row of turnID names that attempt. A queued
+// row at the limit gives the same fact.
 func (m *Manager) quotaAttemptLimitEnded(
 	ctx context.Context, sessionID, turnID string, query turnEventQuery,
 ) (bool, error) {
@@ -31,7 +32,9 @@ func (m *Manager) quotaAttemptLimitEnded(
 			break
 		}
 		seen[current] = struct{}{}
-		limited, err := anyTurnEvent(current, eventspkg.TranscriptMarkerCreated, query, isQuotaAttemptLimitMarker)
+		limited, err := anyTurnEvent(
+			current, []string{eventspkg.TranscriptMarkerCreated}, query, isQuotaAttemptLimitMarker,
+		)
 		if err != nil {
 			return false, fmt.Errorf("session: read quota attempt limit of turn %q: %w", current, err)
 		}
@@ -45,16 +48,45 @@ func (m *Manager) quotaAttemptLimitEnded(
 		if !found || entry.Status == store.SessionInputQueueStatusSent {
 			break
 		}
+		if entry.Status == store.SessionInputQueueStatusQueued && entry.QuotaWait != nil &&
+			entry.QuotaWait.Attempt >= quotaGateMaxRefusals {
+			return true, nil
+		}
 		current = strings.TrimSpace(entry.TurnID)
 	}
 	return false, nil
 }
 
+// quotaLimitFailedTurn reports whether turnID ended at the attempt limit without a result. A turn that completed
+// with output gave its result before the stop, as settleSilentQuotaWait decides for the live turn.
+func (m *Manager) quotaLimitFailedTurn(
+	ctx context.Context, sessionID, turnID string, completed bool, query turnEventQuery,
+) (bool, error) {
+	limited, err := m.quotaAttemptLimitEnded(ctx, sessionID, turnID, query)
+	if err != nil || !limited || !completed {
+		return limited, err
+	}
+	output, err := turnHasOutput(turnID, query)
+	return err == nil && !output, err
+}
+
+// turnHasOutput reports whether the agent sent output in turnID. The types are those of observeQuotaTurnEvent.
+func turnHasOutput(turnID string, query turnEventQuery) (bool, error) {
+	output, err := anyTurnEvent(turnID, []string{
+		acp.EventTypeAgentMessage, acp.EventTypeThought, acp.EventTypePlan,
+		acp.EventTypeToolCall, acp.EventTypeToolResult,
+	}, query, func(*acp.AgentEvent) bool { return true })
+	if err != nil {
+		return false, fmt.Errorf("session: read output of turn %q: %w", turnID, err)
+	}
+	return output, nil
+}
+
 // anyTurnEvent reports whether an event of turnID matches. It reads the newest events first.
 func anyTurnEvent(
-	turnID, eventType string, query turnEventQuery, matches func(*acp.AgentEvent) bool,
+	turnID string, types []string, query turnEventQuery, matches func(*acp.AgentEvent) bool,
 ) (bool, error) {
-	page := store.EventQuery{TurnID: turnID, Type: eventType, TopLevelOnly: true, Limit: quotaAttemptLimitPageSize}
+	page := store.EventQuery{TurnID: turnID, Types: types, TopLevelOnly: true, Limit: quotaAttemptLimitPageSize}
 	for {
 		rows, err := query(page)
 		if err != nil {
@@ -91,35 +123,23 @@ func (m *Manager) applyExtensionAttemptLimit(
 	if turn.State == extensionTurnFailed {
 		return nil
 	}
-	limited, err := m.quotaAttemptLimitEnded(ctx, sessionID, turn.ID, query)
-	if err != nil || !limited {
-		return err
+	failed, err := m.quotaLimitFailedTurn(ctx, sessionID, turn.ID, turn.State == extensionTurnCompleted, query)
+	if failed {
+		turn.State = extensionTurnFailed
 	}
-	if turn.State == extensionTurnCompleted {
-		answered, err := anyTurnEvent(turn.ID, acp.EventTypeAgentMessage, query, func(event *acp.AgentEvent) bool {
-			return strings.TrimSpace(event.Text) != ""
-		})
-		if err != nil {
-			return fmt.Errorf("session: read answer of turn %q: %w", turn.ID, err)
-		}
-		if answered {
-			return nil
-		}
-	}
-	turn.State = extensionTurnFailed
-	return nil
+	return err
 }
 
 // applyReplyAttemptLimit changes a result without an answer at the attempt limit to failed.
 func (m *Manager) applyReplyAttemptLimit(
 	ctx context.Context, sessionID, turnID string, result TurnResult,
 ) (TurnResult, error) {
-	answered := result.Outcome == store.ReplyOutcomeCompleted && result.Text != ""
-	if result.Outcome == "" || result.Outcome == store.ReplyOutcomeFailed || answered {
+	completed := result.Outcome == store.ReplyOutcomeCompleted
+	if result.Outcome == "" || result.Outcome == store.ReplyOutcomeFailed || (completed && result.Text != "") {
 		return result, nil
 	}
-	limited, err := m.quotaAttemptLimitEnded(ctx, sessionID, turnID, m.turnEvents(ctx, sessionID))
-	if limited {
+	failed, err := m.quotaLimitFailedTurn(ctx, sessionID, turnID, completed, m.turnEvents(ctx, sessionID))
+	if failed {
 		result.Outcome, result.Error = store.ReplyOutcomeFailed, quotaAttemptLimitError
 	}
 	return result, err
@@ -133,11 +153,11 @@ func (r managerSubagentRuntime) withAttemptLimit(
 	if result.TurnID == "" || result.Error != "" || (result.Completed && result.Text != "") {
 		return result, nil
 	}
-	limited, err := r.m.quotaAttemptLimitEnded(ctx, child, result.TurnID, r.m.turnEvents(ctx, child))
+	failed, err := r.m.quotaLimitFailedTurn(ctx, child, result.TurnID, result.Completed, r.m.turnEvents(ctx, child))
 	if err != nil {
 		return subagentTurnResult{}, err
 	}
-	if !limited {
+	if !failed {
 		return result, nil
 	}
 	result.AttemptLimit, result.Error = true, quotaAttemptLimitError
