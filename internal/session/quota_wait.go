@@ -329,6 +329,29 @@ func cloneTimePtr(value *time.Time) *time.Time {
 	return &copied
 }
 
+// refreshQuotaWaitSession reads one time at a time, so an older read cannot replace a newer one.
+func (m *Manager) refreshQuotaWaitSession(ctx context.Context, target *Session) {
+	if m == nil || target == nil {
+		return
+	}
+	target.quotaWaitRefreshMu.Lock()
+	wait, _, waitErr := m.QuotaWaitForSession(ctx, target.ID)
+	var state *SupervisionState
+	if m.workSignals.hasExternalSources() {
+		state = m.workSignals.Inspect(ctx, target.ID, m.now().UTC())
+	}
+	target.mu.Lock()
+	if waitErr == nil {
+		target.quotaWait = wait.Clone()
+	}
+	if state != nil {
+		target.installSupervisionLocked(state)
+	}
+	target.mu.Unlock()
+	target.quotaWaitRefreshMu.Unlock()
+	m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, target.Info()))
+}
+
 func (m *Manager) prepareQueuedQuotaWaitDispatch(
 	ctx context.Context,
 	target string,

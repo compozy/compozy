@@ -282,13 +282,13 @@ type Session struct {
 	stopInitiated           bool
 	fatalPromptFailure      bool
 	quotaWaitExitReconciled bool
+	quotaWaitRefreshMu      sync.Mutex
 	stopEscalated           bool
 	stopVerificationFailed  bool
-	stopActor               string
+	stopActor, stopDetail   string
 	stopSeq                 int64
 	pendingStopActor        string
 	stopReason              store.StopReason
-	stopDetail              string
 	failure                 *store.SessionFailure
 	ACPSessionID            string
 	ACPCaps                 acp.Caps
