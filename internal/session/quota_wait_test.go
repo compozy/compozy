@@ -3363,7 +3363,7 @@ func TestQuotaGateSchedulingAndPermits(t *testing.T) {
 			h.manager.registerQuotaGateWaitLocked(
 				"s3-later", key, now, now.Add(5*time.Minute), false, false, "in-3",
 			)
-			h.manager.armPoolNotBeforeTimerLocked(pool, now)
+			h.manager.syncPoolTimerLocked(pool, now)
 			timerAtAfterLater := pool.timerAt
 			seqBeforeDelay := pool.timerSeq
 			h.manager.quotaGate.mu.Unlock()
@@ -3505,6 +3505,283 @@ func TestQuotaGateSchedulingAndPermits(t *testing.T) {
 			case got := <-dispatched:
 				t.Fatalf("unexpected extra dispatch after exhausted plan: %q", got)
 			default:
+			}
+		},
+	)
+
+	t.Run(
+		"Should keep probe deadline when another session has earlier not_before (A-20)",
+		func(t *testing.T) {
+			t.Parallel()
+			now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(now)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "sonnet", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ResumeSessions: true,
+			})
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, _ := newQuotaTestHarness(t, clock, pools, router)
+			cleanupTestManager(t, h.manager)
+			h.manager.quotaGate.firstOutputTimeout = 30 * time.Second
+			h.manager.quotaGate.staggerSpacing = 2 * time.Second
+			h.manager.quotaGate.permitUnusedTTL = 60 * time.Second
+
+			dispatched := make(chan string, 8)
+			h.manager.quotaGate.onDispatch = func(sessionID string) {
+				dispatched <- sessionID
+			}
+
+			key := makeQuotaGateKey("r1", "claude", "sonnet")
+			bNotBefore := now.Add(5 * time.Second)
+			deadline := now.Add(30 * time.Second)
+			h.manager.registerQuotaGateWait("s-probe", key, now.Add(-2*time.Minute), time.Time{}, false, false, "in-p")
+			h.manager.registerQuotaGateWait("s-b", key, now.Add(-1*time.Minute), bNotBefore, false, false, "in-b")
+
+			pools.Set("claude", "sonnet", ProviderPoolState{
+				Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+			})
+			h.manager.ProviderPoolChanged("claude")
+			if got := <-dispatched; got != "s-probe" {
+				t.Fatalf("probe released = %q, want s-probe", got)
+			}
+
+			// Re-evaluating B with 5s left on not_before must not pull the timer ahead of the 30s probe deadline.
+			waitB := &store.SessionInputQueueEntry{
+				ID: "in-b", SessionID: "s-b",
+				QuotaWait: &store.SessionInputQuotaWait{
+					Mode: store.SessionInputQuotaWaitModeContinue, SourceTurnID: "turn-b",
+					Provider: "claude", Model: "sonnet", RouteID: "r1",
+					WaitStartedAt: now.Add(-1 * time.Minute), RefusedAt: now, NotBefore: &bNotBefore, Attempt: 1,
+				},
+			}
+			if dec := h.manager.evaluateQuotaGateForEntry(nil, waitB); dec != quotaGateHold {
+				t.Fatalf("waitB during probe = %v, want quotaGateHold", dec)
+			}
+
+			h.manager.quotaGate.mu.Lock()
+			pool := h.manager.quotaGate.pools[key]
+			timerBefore := pool.timerAt
+			seqBefore := pool.timerSeq
+			h.manager.quotaGate.mu.Unlock()
+			if !timerBefore.Equal(deadline) {
+				t.Fatalf("timerAt after B(5s) = %s, want probe deadline %s", timerBefore, deadline)
+			}
+
+			// At +5s, even if the timer callback runs early, probe must not settle and B must not start.
+			clock.Advance(5 * time.Second)
+			h.manager.onQuotaGatePoolTimer(key, seqBefore)
+			select {
+			case got := <-dispatched:
+				t.Fatalf("B started before probe deadline: %q", got)
+			default:
+			}
+			h.manager.quotaGate.mu.Lock()
+			settledEarly := pool.probeSettled
+			timerReSync := pool.timerAt
+			seqAtDeadline := pool.timerSeq
+			h.manager.quotaGate.mu.Unlock()
+			if settledEarly || !timerReSync.Equal(deadline) {
+				t.Fatalf("at +5s: probeSettled=%t timerAt=%s, want false and %s", settledEarly, timerReSync, deadline)
+			}
+
+			// At +30s (probe deadline), probe settles and B starts.
+			clock.Advance(25 * time.Second)
+			h.manager.onQuotaGatePoolTimer(key, seqAtDeadline)
+			if got := <-dispatched; got != "s-b" {
+				t.Fatalf("release at probe deadline = %q, want s-b", got)
+			}
+		},
+	)
+
+	t.Run(
+		"Should release ready session at probe deadline despite another session later not_before (A-20)",
+		func(t *testing.T) {
+			t.Parallel()
+			now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(now)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "sonnet", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ResumeSessions: true,
+			})
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, _ := newQuotaTestHarness(t, clock, pools, router)
+			cleanupTestManager(t, h.manager)
+			h.manager.quotaGate.firstOutputTimeout = 30 * time.Second
+			h.manager.quotaGate.staggerSpacing = 2 * time.Second
+			h.manager.quotaGate.permitUnusedTTL = 60 * time.Second
+
+			dispatched := make(chan string, 8)
+			h.manager.quotaGate.onDispatch = func(sessionID string) {
+				dispatched <- sessionID
+			}
+
+			key := makeQuotaGateKey("r1", "claude", "sonnet")
+			bNotBefore := now.Add(time.Minute)
+			deadline := now.Add(30 * time.Second)
+			h.manager.registerQuotaGateWait("s-probe", key, now.Add(-3*time.Minute), time.Time{}, false, false, "in-p")
+			h.manager.registerQuotaGateWait("s-b", key, now.Add(-2*time.Minute), bNotBefore, false, false, "in-b")
+			h.manager.registerQuotaGateWait("s-c", key, now.Add(-1*time.Minute), time.Time{}, false, false, "in-c")
+
+			pools.Set("claude", "sonnet", ProviderPoolState{
+				Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+			})
+			h.manager.ProviderPoolChanged("claude")
+			if got := <-dispatched; got != "s-probe" {
+				t.Fatalf("probe released = %q, want s-probe", got)
+			}
+
+			// Re-evaluating B with 1m left on not_before must not push the timer past the 30s probe deadline.
+			waitB := &store.SessionInputQueueEntry{
+				ID: "in-b", SessionID: "s-b",
+				QuotaWait: &store.SessionInputQuotaWait{
+					Mode: store.SessionInputQuotaWaitModeContinue, SourceTurnID: "turn-b",
+					Provider: "claude", Model: "sonnet", RouteID: "r1",
+					WaitStartedAt: now.Add(-2 * time.Minute), RefusedAt: now, NotBefore: &bNotBefore, Attempt: 1,
+				},
+			}
+			if dec := h.manager.evaluateQuotaGateForEntry(nil, waitB); dec != quotaGateHold {
+				t.Fatalf("waitB during probe = %v, want quotaGateHold", dec)
+			}
+
+			h.manager.quotaGate.mu.Lock()
+			pool := h.manager.quotaGate.pools[key]
+			timerBefore := pool.timerAt
+			seqAtDeadline := pool.timerSeq
+			h.manager.quotaGate.mu.Unlock()
+			if !timerBefore.Equal(deadline) {
+				t.Fatalf("timerAt after B(1m) = %s, want probe deadline %s", timerBefore, deadline)
+			}
+
+			// At +30s (probe deadline), ready C starts and B stays scheduled for +1m.
+			clock.Advance(30 * time.Second)
+			h.manager.onQuotaGatePoolTimer(key, seqAtDeadline)
+			if got := <-dispatched; got != "s-c" {
+				t.Fatalf("release at probe deadline = %q, want s-c", got)
+			}
+			select {
+			case got := <-dispatched:
+				t.Fatalf("unexpected second dispatch before B not_before: %q", got)
+			default:
+			}
+			h.manager.quotaGate.mu.Lock()
+			timerForB := pool.timerAt
+			seqForB := pool.timerSeq
+			h.manager.quotaGate.mu.Unlock()
+			if !timerForB.Equal(bNotBefore) {
+				t.Fatalf("timerAt after C = %s, want B not_before %s", timerForB, bNotBefore)
+			}
+
+			clock.Advance(30 * time.Second)
+			h.manager.onQuotaGatePoolTimer(key, seqForB)
+			if got := <-dispatched; got != "s-b" {
+				t.Fatalf("release at B not_before = %q, want s-b", got)
+			}
+		},
+	)
+
+	t.Run(
+		"Should not hold wakes behind paused or keep-only entries and arm timer for eligible entries (A-25)",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(now)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+			})
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, _ := newQuotaTestHarness(t, clock, pools, router)
+			cleanupTestManager(t, h.manager)
+			h.manager.quotaGate.firstOutputTimeout = 30 * time.Second
+			h.manager.quotaGate.staggerSpacing = 2 * time.Second
+			h.manager.quotaGate.permitUnusedTTL = 60 * time.Second
+
+			dispatched := make(chan string, 8)
+			h.manager.quotaGate.onDispatch = func(sessionID string) {
+				dispatched <- sessionID
+			}
+
+			newLive := func(name string) *Session {
+				s, err := h.manager.Create(ctx, new(CreateOpts{
+					AgentName: "coder", Name: name, Workspace: h.workspaceID,
+				}))
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { reportSessionStop(t, h, s.ID) })
+				return s
+			}
+			sessPaused := newLive("a25-paused")
+			sessKeep := newLive("a25-keep")
+			sessEligible := newLive("a25-eligible")
+			sessLive := newLive("a25-live")
+
+			newWake := func(sessionID, id string) *store.SessionInputQueueEntry {
+				return &store.SessionInputQueueEntry{
+					ID: id, SessionID: sessionID, OwnerKind: store.SessionInputOwnerSynthetic,
+					SyntheticPrompt: &store.SessionInputSyntheticPrompt{RunID: "wake-" + id},
+					EnqueuedAt:      now,
+				}
+			}
+
+			key := makeQuotaGateKey("r1", "claude", "")
+			// 1. Paused A must not hold B, while A's own wake still holds and keeps A paused without a timer.
+			h.manager.registerQuotaGateWait(sessPaused.ID, key, now.Add(-2*time.Minute), time.Time{}, false, true, "p1")
+			for range quotaGateMaxRefusals {
+				h.manager.handleQuotaReopenFailure(ctx, sessPaused.ID, "resume", errors.New("sqlite busy"))
+			}
+			if dec := h.manager.evaluateQuotaGateForEntry(sessLive, newWake(sessLive.ID, "w-b1")); dec != quotaGateRun {
+				t.Fatalf("wake of B behind paused A = %v, want quotaGateRun", dec)
+			}
+			if dec := h.manager.evaluateQuotaGateForEntry(
+				sessPaused, newWake(sessPaused.ID, "w-a1"),
+			); dec != quotaGateHold {
+				t.Fatalf("own wake of paused A = %v, want quotaGateHold", dec)
+			}
+			h.manager.quotaGate.mu.Lock()
+			pausedStill := h.manager.quotaGate.pools[key].entries[sessPaused.ID].reopenPaused
+			pausedTimer := h.manager.quotaGate.pools[key].releaseTimer
+			h.manager.quotaGate.mu.Unlock()
+			if !pausedStill || pausedTimer != nil {
+				t.Fatalf("paused A after own wake: paused=%t timer=%v, want true and nil", pausedStill, pausedTimer)
+			}
+			h.manager.unregisterQuotaGateSession(sessPaused.ID)
+
+			// 2. Keep-only A must not hold B on an open pool.
+			h.manager.registerQuotaGateWait(sessKeep.ID, key, now.Add(-2*time.Minute), time.Time{}, true, false, "k1")
+			if dec := h.manager.evaluateQuotaGateForEntry(sessLive, newWake(sessLive.ID, "w-b2")); dec != quotaGateRun {
+				t.Fatalf("wake of B behind keep-only A = %v, want quotaGateRun", dec)
+			}
+			h.manager.unregisterQuotaGateSession(sessKeep.ID)
+
+			// 3. Eligible A in an idle open pool holds B, arms the timer, and releases A then B.
+			h.manager.registerQuotaGateWait(
+				sessEligible.ID, key, now.Add(-1*time.Minute), time.Time{}, false, false, "e1",
+			)
+			if dec := h.manager.evaluateQuotaGateForEntry(
+				sessLive,
+				newWake(sessLive.ID, "w-b3"),
+			); dec != quotaGateHold {
+				t.Fatalf("wake of B behind eligible A = %v, want quotaGateHold", dec)
+			}
+			select {
+			case got := <-dispatched:
+				if got != sessEligible.ID {
+					t.Fatalf("first permit from idle open pool = %q, want %q", got, sessEligible.ID)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("timed out waiting for idle open pool timer to release eligible A")
+			}
+			h.manager.quotaGateOnDispatched(sessEligible.ID, "e1")
+			h.manager.quotaGateOnFirstOutput(sessEligible.ID)
+			select {
+			case got := <-dispatched:
+				if got != sessLive.ID {
+					t.Fatalf("second permit after probe first output = %q, want %q", got, sessLive.ID)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("timed out waiting for held B to receive permit")
 			}
 		},
 	)
