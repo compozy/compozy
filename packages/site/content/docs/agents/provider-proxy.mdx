@@ -306,9 +306,9 @@ Limits of the wait:
 - The time limit of a child session stops during the wait. The parent gets the answer of the turn that runs after
   the wait.
 - If you click **Don't continue** on a child session, its parent gets a result. A refused turn gives `failed`
-  with the provider error. A silent turn that CompozyOS stopped gives `canceled` with its partial text. If the
-  child was closed, a daemon restart gives `interrupted`, and `compozy daemon stop` gives `canceled`. If the child
-  has another queued message, the parent gets the result of that message.
+  with the provider error. A silent turn that CompozyOS stopped gives `canceled` with its partial text. A child
+  that a daemon restart stopped, and that did not open again, gives `interrupted`. If the child has another queued
+  message, the parent gets the result of that message.
 - Loops, Goals, and automations do not use this wait. They keep their own retry rules.
 - A provider on its direct sign-in does not use this wait. See
   [Wait for a provider limit to reset](/docs/agents/providers#wait-for-a-provider-limit-to-reset).

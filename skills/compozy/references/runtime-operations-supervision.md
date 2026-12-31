@@ -114,8 +114,8 @@ their own retry rules.
   when automatic resume is off (`resume_off`), the watch reports a failure.
 - A subagent returns the answer of the turn that runs after the wait. Do not delegate the same work again.
 - After **Don't continue** on a child, its parent gets a result: `failed` with the provider error for a refused turn, or
-  `canceled` with the partial text for a silent turn that CompozyOS stopped. A child that the end of the daemon stopped
-  gives `interrupted` after a restart, or `canceled` after `compozy daemon stop`. None of these results is complete work.
+  `canceled` with the partial text for a silent turn that CompozyOS stopped. A child that a daemon restart
+  stopped, and that did not open again, gives `interrupted`. None of these results is complete work.
   A queued message keeps the subagent open, and the turn of that message gives the result.
 - If the daemon crashes while it starts a waiting prompt, the prompt returns to its wait when CompozyOS can prove that
   the turn did not start. If not, it gets a "not sent" marker, but the turn may have run. Check the files, commits

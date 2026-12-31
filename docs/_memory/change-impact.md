@@ -11,8 +11,8 @@
   An agent process that exits by itself and a fatal prompt failure keep the wait. After **Don't continue**, the next queued message of a live session runs.
   A silent turn continues when its pool stops waiting before the stop. A stop, archive or delete adds no `not_sent` marker.
   A refused batch keeps its first message in the wait row and returns each follower to the queue. A reply watch and a subagent result follow the message to the turn that answers it.
-  After **Don't continue** on a child, its parent gets `failed` for a refused turn, or `canceled` with the partial text for a silent turn. A child that a daemon restart stopped gives
-  `interrupted`, and `compozy daemon stop` gives `canceled`. A queued message keeps the subagent open.
+  After **Don't continue** on a child, its parent gets `failed` for a refused turn, or `canceled` with the partial text for a silent turn. A child that a daemon restart stopped, and that did not
+  open again, gives `interrupted`. A queued message keeps the subagent open.
   The saved route ID uses the server address and the provider, so a new client key keeps the waits. Without an Antigravity model, a connection saves `direct` for `agy`, and an explicit request is refused.
   After a crash of the daemon during the start of a waiting message, the message returns to its wait when the turn provably did not start.
   In each other case it is marked `not_sent`, and the turn can have run.
