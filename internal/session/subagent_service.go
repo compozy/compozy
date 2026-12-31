@@ -50,6 +50,8 @@ type subagentRuntime interface {
 	// caller that bounds a stop never fires its deadline before forced termination.
 	TerminationBudget() time.Duration
 	Result(context.Context, string) (subagentTurnResult, error)
+	// StoppedForQuota reports whether a quota wait ended the turn of the child before its work was complete.
+	StoppedForQuota(ctx context.Context, child, turn string) (bool, error)
 	ReleaseCompleted(context.Context, string, string, int64) error
 	QueueWake(context.Context, store.SessionSubagentWake, []store.SessionSubagent) (string, error)
 	CancelWake(context.Context, store.SessionSubagentWake) error

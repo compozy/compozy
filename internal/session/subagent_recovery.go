@@ -141,14 +141,14 @@ func (s *subagentService) recoverChild(ctx context.Context, row *store.SessionSu
 			row = s.observeSettledWorktree(ctx, row)
 			unlock := s.lock(row.ParentSessionID)
 			defer unlock()
-			return s.finalizeAvailable(ctx, row, snap, BadgeIdle)
+			return s.finalizeAvailable(ctx, row, snap, BadgeIdle, false)
 		}
 		if err := s.runtime.ResumeChild(ctx, row); err != nil {
 			s.recoveryResult(ctx, row.ID, "child_resume", err)
 			row = s.observeSettledWorktree(ctx, row)
 			unlock := s.lock(row.ParentSessionID)
 			defer unlock()
-			return s.finalizeAvailable(ctx, row, snap, BadgeIdle)
+			return s.finalizeAvailable(ctx, row, snap, BadgeIdle, false)
 		}
 		return nil
 	}

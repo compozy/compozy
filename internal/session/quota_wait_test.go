@@ -4983,6 +4983,56 @@ func TestSubagentQuotaWaitBehavior(t *testing.T) {
 		})
 	})
 
+	for _, tc := range []struct {
+		name    string
+		stopped bool
+		status  string
+	}{
+		{
+			name:    "Should cancel the delegate of a stopped turn when the first read after Don't continue fails",
+			stopped: true, status: store.SubagentStatusCanceled,
+		},
+		{
+			name:   "Should keep the answer of a message that ran before the retry after Don't continue",
+			status: store.SubagentStatusCompleted,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				s, _, rt := newSubagentTestService(t)
+				row := requireSubagent(t, s, subagentTestRequest())
+				childID := *row.ChildSessionID
+				readErr := errors.New("database is locked")
+				setChild := func(text string, stopped bool, err error) {
+					rt.mu.Lock()
+					defer rt.mu.Unlock()
+					snap := rt.snapshots[childID]
+					snap.Active, snap.quotaWaitErr = false, err
+					rt.snapshots[childID] = snap
+					rt.results[childID] = text
+					rt.quotaStopped = map[string]bool{childID: stopped}
+				}
+
+				setChild("partial findings", true, readErr)
+				if err := s.onQuotaWaitCanceled(t.Context(), childID); !errors.Is(err, readErr) {
+					t.Fatalf("onQuotaWaitCanceled() error = %v, want %v", err, readErr)
+				}
+				text := "partial findings"
+				if !tc.stopped {
+					text = "answer of the next message"
+				}
+				setChild(text, tc.stopped, nil)
+				time.Sleep(s.recoveryRetryDelay)
+				synctest.Wait()
+				settled, err := s.Get(t.Context(), "ws", row.ID)
+				if err != nil || settled.Status != tc.status || settled.Result == nil || *settled.Result != text {
+					t.Fatalf("subagent after the retry = (%+v, %v), want %s with %q", settled, err, tc.status, text)
+				}
+			})
+		})
+	}
+
 	t.Run("Should recover a stopped child only after its quota wait is readable [A-08]", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
