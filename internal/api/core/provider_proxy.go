@@ -89,8 +89,7 @@ func (h *BaseHandlers) ProviderProxyRequest(c *gin.Context) {
 		v = h.ProviderProxy.Status()
 	}
 	if err != nil {
-		var p *providerproxy.Problem
-		if errors.As(err, &p) {
+		if p, ok := errors.AsType[*providerproxy.Problem](err); ok {
 			c.JSON(http.StatusBadRequest, contract.ErrorPayload{Code: p.Code, Error: p.Message})
 			return
 		}
@@ -123,8 +122,7 @@ func (h *BaseHandlers) RecheckProviderProxyAccount(c *gin.Context) {
 		return
 	}
 	if err := h.ProviderProxy.Recheck(c.Request.Context(), accountID); err != nil {
-		var p *providerproxy.Problem
-		if errors.As(err, &p) {
+		if p, ok := errors.AsType[*providerproxy.Problem](err); ok {
 			status := http.StatusBadRequest
 			switch p.Code {
 			case providerproxy.ProblemCodeAccountNotFound:
