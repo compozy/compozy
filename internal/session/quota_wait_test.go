@@ -996,6 +996,133 @@ func TestQuotaRefusalDecisionTable(t *testing.T) {
 	)
 }
 
+// silentQuotaStall is a session whose first turn sends no output while its pool waits. Each later turn
+// answers and ends.
+type silentQuotaStall struct {
+	h           *harness
+	db          *globaldb.GlobalDB
+	clock       *testQuotaClock
+	pools       *mutableTestProviderPools
+	sess        *Session
+	turnID      string
+	streamDone  chan struct{}
+	promptCount atomic.Int32
+	cancelCalls atomic.Int32
+	finishOnce  sync.Once
+	firstEvents chan acp.AgentEvent
+	replayed    chan string
+}
+
+func startSilentQuotaStall(t *testing.T, hookStore *failingQuotaWaitInputStore) *silentQuotaStall {
+	t.Helper()
+	ctx := testutil.Context(t)
+	stall := &silentQuotaStall{
+		clock:       newTestQuotaClock(time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)),
+		pools:       newMutableTestProviderPools(),
+		streamDone:  make(chan struct{}),
+		firstEvents: make(chan acp.AgentEvent, 2),
+		replayed:    make(chan string, 4),
+	}
+	stall.pools.Set("claude", "", ProviderPoolState{
+		Status: ProviderPoolWaiting, RouteID: "r1", ResumeSessions: true,
+	})
+	stall.h, stall.db = newQuotaTestHarness(t, stall.clock, stall.pools, newBoundTestProxyRouter("claude", "r1"))
+	cleanupTestManager(t, stall.h.manager)
+	hookStore.GlobalDB = stall.db
+	queue, err := inputqueue.New(
+		hookStore,
+		inputqueue.Config{QueueCap: 32, MaxTextBytes: 1 << 20},
+		inputqueue.WithClock(stall.clock.Now),
+	)
+	if err != nil {
+		t.Fatalf("inputqueue.New() error = %v", err)
+	}
+	stall.h.manager.inputQueue = queue
+	stall.h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+		if stall.promptCount.Add(1) == 1 {
+			return stall.firstEvents, nil
+		}
+		stall.replayed <- req.Message
+		events := make(chan acp.AgentEvent, 2)
+		events <- acp.AgentEvent{Type: acp.EventTypeAgentMessage, TurnID: req.TurnID, Text: "answer"}
+		events <- acp.AgentEvent{Type: acp.EventTypeDone, TurnID: req.TurnID}
+		close(events)
+		return events, nil
+	}
+	stall.h.driver.cancelHook = func(*fakeProcess) error {
+		stall.cancelCalls.Add(1)
+		stall.finishFirst(acp.AgentEvent{
+			Type:             acp.EventTypeDone,
+			StopReason:       string(acp.PromptStopReasonCancelled),
+			PromptStopReason: acp.PromptStopReasonCancelled,
+		})
+		return nil
+	}
+	stall.sess, err = stall.h.manager.Create(ctx, new(CreateOpts{
+		AgentName: "coder", Name: "ut021-silent-stall", Workspace: stall.h.workspaceID,
+	}))
+	if err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+	stream, err := stall.h.manager.Prompt(ctx, stall.sess.ID, "question of the stalled turn")
+	if err != nil {
+		t.Fatalf("Prompt() error = %v", err)
+	}
+	go func() {
+		defer close(stall.streamDone)
+		for range stream {
+		}
+	}()
+	waitForCondition(t, "first turn active", func() bool {
+		return stall.promptCount.Load() == 1 && stall.sess.CurrentTurnID() != ""
+	})
+	stall.turnID = stall.sess.CurrentTurnID()
+	stall.clock.Advance(3 * time.Minute)
+	return stall
+}
+
+// finishFirst sends the last events of the first turn and closes its stream.
+func (s *silentQuotaStall) finishFirst(events ...acp.AgentEvent) {
+	s.finishOnce.Do(func() {
+		for _, event := range events {
+			event.TurnID, event.Timestamp = s.turnID, s.clock.Now()
+			s.firstEvents <- event
+		}
+		close(s.firstEvents)
+	})
+}
+
+func (s *silentQuotaStall) registered() bool {
+	s.h.manager.quotaGate.mu.Lock()
+	defer s.h.manager.quotaGate.mu.Unlock()
+	_, registered := s.h.manager.quotaGate.sessions[s.sess.ID]
+	return registered
+}
+
+// requireOneReplay proves that one queued wait holds the message and that it runs one time.
+func (s *silentQuotaStall) requireOneReplay(ctx context.Context, t *testing.T) {
+	t.Helper()
+	waits, err := s.db.ListPendingQuotaWaitInputsForSession(ctx, s.sess.ID)
+	if err != nil || len(waits) != 1 || waits[0].Status != store.SessionInputQueueStatusQueued ||
+		waits[0].QuotaWait.SourceTurnID != s.turnID {
+		t.Fatalf("waits after the turn ended = (%+v, %v), want one queued wait of %s", waits, err, s.turnID)
+	}
+	if !s.registered() {
+		t.Fatal("wait of the ended turn must stay registered in quotaGate")
+	}
+	s.pools.Set("claude", "", ProviderPoolState{
+		Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+	})
+	s.h.manager.ProviderPoolChanged("claude")
+	waitForCondition(t, "message ran after the pool opened", func() bool {
+		pending, err := s.db.ListPendingSessionInputs(ctx, s.sess.ID)
+		return err == nil && len(pending) == 0 && s.promptCount.Load() == 2 && !s.sess.IsPrompting()
+	})
+	if message := <-s.replayed; !strings.Contains(message, "question of the stalled turn") {
+		t.Fatalf("replayed message = %q, want the message of the stalled turn", message)
+	}
+}
+
 func TestSilentQuotaTurnCheck(t *testing.T) {
 	t.Parallel()
 
@@ -1830,124 +1957,53 @@ func TestSilentQuotaTurnCheck(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		// stop ends the turn after the permission closed.
-		stop func(ctx context.Context, m *Manager, sess *Session, now time.Time, finish func(acp.AgentEvent))
+		stop func(ctx context.Context, stall *silentQuotaStall)
 	}{
 		{
 			name: "Should continue turn when a permission opens during wait row write, then wait after a second stall (UT-021)",
-			stop: func(ctx context.Context, m *Manager, sess *Session, now time.Time, _ func(acp.AgentEvent)) {
-				m.checkSilentQuotaTurn(ctx, sess, nil, now)
+			stop: func(ctx context.Context, stall *silentQuotaStall) {
+				stall.h.manager.checkSilentQuotaTurn(ctx, stall.sess, nil, stall.clock.Now())
 			},
 		},
 		{
 			name: "Should continue turn when a permission opens during wait row write, then wait after a refusal (UT-021)",
-			stop: func(_ context.Context, _ *Manager, _ *Session, _ time.Time, finish func(acp.AgentEvent)) {
+			stop: func(_ context.Context, stall *silentQuotaStall) {
 				event := quotaTestRefusal()
 				event.Failure = &store.SessionFailure{Kind: store.FailurePrompt, Summary: "rate limited"}
-				finish(event)
+				stall.finishFirst(event)
 			},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			ctx := testutil.Context(t)
-			clock := newTestQuotaClock(time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC))
-			pools := newMutableTestProviderPools()
-			pools.Set("claude", "", ProviderPoolState{
-				Status: ProviderPoolWaiting, RouteID: "r1", ResumeSessions: true,
-			})
-			h, db := newQuotaTestHarness(t, clock, pools, newBoundTestProxyRouter("claude", "r1"))
-			cleanupTestManager(t, h.manager)
 			var (
-				sess           *Session
+				stall          *silentQuotaStall
 				permissionOnce sync.Once
-				promptCount    atomic.Int32
-				cancelCalls    atomic.Int32
 			)
-			queue, err := inputqueue.New(
-				&failingQuotaWaitInputStore{
-					GlobalDB: db,
-					enqueueBeforeHook: func(context.Context, store.SessionInputQueueInsert) error {
-						permissionOnce.Do(func() {
-							sess.mu.Lock()
-							sess.PendingPermissionCount = 1
-							sess.mu.Unlock()
-						})
-						return nil
-					},
+			stall = startSilentQuotaStall(t, &failingQuotaWaitInputStore{
+				enqueueBeforeHook: func(context.Context, store.SessionInputQueueInsert) error {
+					permissionOnce.Do(func() {
+						stall.sess.mu.Lock()
+						stall.sess.PendingPermissionCount = 1
+						stall.sess.mu.Unlock()
+					})
+					return nil
 				},
-				inputqueue.Config{QueueCap: 32, MaxTextBytes: 1 << 20},
-				inputqueue.WithClock(clock.Now),
-			)
-			if err != nil {
-				t.Fatalf("inputqueue.New() error = %v", err)
-			}
-			h.manager.inputQueue = queue
-			firstEvents := make(chan acp.AgentEvent, 1)
-			var finishOnce sync.Once
-			finishFirst := func(event acp.AgentEvent) {
-				finishOnce.Do(func() {
-					event.TurnID, event.Timestamp = sess.CurrentTurnID(), clock.Now()
-					firstEvents <- event
-					close(firstEvents)
-				})
-			}
-			replayed := make(chan string, 4)
-			h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
-				if promptCount.Add(1) == 1 {
-					return firstEvents, nil
-				}
-				replayed <- req.Message
-				events := make(chan acp.AgentEvent, 2)
-				events <- acp.AgentEvent{Type: acp.EventTypeAgentMessage, TurnID: req.TurnID, Text: "answer"}
-				events <- acp.AgentEvent{Type: acp.EventTypeDone, TurnID: req.TurnID}
-				close(events)
-				return events, nil
-			}
-			h.driver.cancelHook = func(*fakeProcess) error {
-				cancelCalls.Add(1)
-				finishFirst(acp.AgentEvent{
-					Type:             acp.EventTypeDone,
-					StopReason:       string(acp.PromptStopReasonCancelled),
-					PromptStopReason: acp.PromptStopReasonCancelled,
-				})
-				return nil
-			}
-			if sess, err = h.manager.Create(ctx, new(CreateOpts{
-				AgentName: "coder", Name: "ut021-permission-during-write", Workspace: h.workspaceID,
-			})); err != nil {
-				t.Fatalf("Create() error = %v", err)
-			}
-			stream, err := h.manager.Prompt(ctx, sess.ID, "question of the stalled turn")
-			if err != nil {
-				t.Fatalf("Prompt() error = %v", err)
-			}
-			streamDone := make(chan struct{})
-			go func() {
-				defer close(streamDone)
-				for range stream {
-				}
-			}()
-			waitForCondition(t, "first turn active", func() bool {
-				return promptCount.Load() == 1 && sess.CurrentTurnID() != ""
 			})
-			turnID := sess.CurrentTurnID()
+			h, sess, turnID := stall.h, stall.sess, stall.turnID
+			h.manager.checkSilentQuotaTurn(ctx, sess, nil, stall.clock.Now())
 
-			clock.Advance(3 * time.Minute)
-			h.manager.checkSilentQuotaTurn(ctx, sess, nil, clock.Now())
-
-			if cancelCalls.Load() != 0 {
-				t.Fatalf("cancelCalls = %d, want 0 when permission opened during wait row write", cancelCalls.Load())
+			if calls := stall.cancelCalls.Load(); calls != 0 {
+				t.Fatalf("cancelCalls = %d, want 0 when permission opened during wait row write", calls)
 			}
-			if row, found, err := db.GetQuotaWaitForSourceTurn(ctx, sess.ID, turnID); err != nil || found {
+			if row, found, err := stall.db.GetQuotaWaitForSourceTurn(ctx, sess.ID, turnID); err != nil || found {
 				t.Fatalf("wait row of the continued turn = (%+v, %t, %v), want none in any status", row, found, err)
 			}
 			if h.manager.quotaWaitTrack.isSilentCancel(sess.ID, turnID) {
 				t.Fatal("silent cancel flag must be cleared when permission opened during write")
 			}
-			h.manager.quotaGate.mu.Lock()
-			_, registered := h.manager.quotaGate.sessions[sess.ID]
-			h.manager.quotaGate.mu.Unlock()
-			if registered {
+			if stall.registered() {
 				t.Fatal("session must not stay registered in quotaGate when permission opened during write")
 			}
 			sess.mu.Lock()
@@ -1963,25 +2019,64 @@ func TestSilentQuotaTurnCheck(t *testing.T) {
 				t.Fatal("turn must remain active after permission opens during wait row write")
 			}
 
-			tc.stop(ctx, h.manager, sess, clock.Now(), finishFirst)
-			<-streamDone
+			tc.stop(ctx, stall)
+			<-stall.streamDone
 			waitForCondition(t, "first turn ended", func() bool { return !sess.IsPrompting() })
-			waits, err := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID)
-			if err != nil || len(waits) != 1 || waits[0].Status != store.SessionInputQueueStatusQueued ||
-				waits[0].QuotaWait.SourceTurnID != turnID {
-				t.Fatalf("waits after the turn ended = (%+v, %v), want one queued wait of %s", waits, err, turnID)
-			}
+			stall.requireOneReplay(ctx, t)
+		})
+	}
 
-			pools.Set("claude", "", ProviderPoolState{
-				Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+	for _, tc := range []struct {
+		name string
+		// events end the first turn after the row write and before the silent check continues.
+		events     []acp.AgentEvent
+		wantReplay bool
+	}{
+		{
+			name:       "Should keep the wait when the turn ends without output during the row write (UT-021)",
+			events:     []acp.AgentEvent{{Type: acp.EventTypeDone, PromptStopReason: acp.PromptStopReasonEndTurn}},
+			wantReplay: true,
+		},
+		{
+			name:       "Should keep the wait when the stream closes without a result during the row write (UT-021)",
+			wantReplay: true,
+		},
+		{
+			name: "Should drop the wait when the turn ends with output during the row write (UT-021)",
+			events: []acp.AgentEvent{
+				{Type: acp.EventTypeAgentMessage, Text: "late answer"},
+				{Type: acp.EventTypeDone, PromptStopReason: acp.PromptStopReasonEndTurn},
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			var stall *silentQuotaStall
+			stall = startSilentQuotaStall(t, &failingQuotaWaitInputStore{
+				enqueueAfterHook: func(context.Context, store.SessionInputQueueEntry, bool) {
+					stall.finishFirst(tc.events...)
+					<-stall.streamDone
+					waitForCondition(t, "first turn released its slot", func() bool {
+						return stall.sess.CurrentTurnID() == ""
+					})
+				},
 			})
-			h.manager.ProviderPoolChanged("claude")
-			waitForCondition(t, "message ran after the pool opened", func() bool {
-				pending, err := db.ListPendingSessionInputs(ctx, sess.ID)
-				return err == nil && len(pending) == 0 && promptCount.Load() == 2 && !sess.IsPrompting()
-			})
-			if message := <-replayed; !strings.Contains(message, "question of the stalled turn") {
-				t.Fatalf("replayed message = %q, want the message of the stalled turn", message)
+
+			stall.h.manager.checkSilentQuotaTurn(ctx, stall.sess, nil, stall.clock.Now())
+
+			if calls := stall.cancelCalls.Load(); calls != 0 {
+				t.Fatalf("cancelCalls = %d, want no stop of an ended turn", calls)
+			}
+			waitForCondition(t, "claim of the ended turn released", func() bool { return !stall.sess.IsPrompting() })
+			if tc.wantReplay {
+				stall.requireOneReplay(ctx, t)
+				return
+			}
+			waits, err := stall.db.ListPendingQuotaWaitInputsForSession(ctx, stall.sess.ID)
+			if err != nil || len(waits) != 0 || stall.registered() {
+				t.Fatalf("waits = (%+v, %v), registered = %t; want no wait after a result",
+					waits, err, stall.registered())
 			}
 		})
 	}
