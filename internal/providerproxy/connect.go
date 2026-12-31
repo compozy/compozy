@@ -103,7 +103,7 @@ func (s *Service) Connect(ctx context.Context, r ConnectRequest) (Status, error)
 		if err := s.opt.Save(saveCtx, cfg, writes); err != nil {
 			return err
 		}
-		s.publish(cfg, cl, info)
+		s.publishConnect(cfg, cl, info, writes[ClientRef] != "")
 		s.signal()
 		return nil
 	}); err != nil {

@@ -107,6 +107,63 @@ func (s stubCatalogRouteSource) ActiveRouteIdentity(_ string) string {
 	return s.activeID
 }
 
+type rotatableCatalogRoute struct {
+	durableID string
+	runtimeID string
+}
+
+func (r *rotatableCatalogRoute) Identity() string        { return r.runtimeID }
+func (r *rotatableCatalogRoute) DurableIdentity() string { return r.durableID }
+func (r *rotatableCatalogRoute) SetRequest() acpsdk.UnstableSetProviderRequest {
+	return acpsdk.UnstableSetProviderRequest{}
+}
+func (r *rotatableCatalogRoute) Bind(_ context.Context) (acp.PreparedProviderRoute, error) {
+	return acp.PreparedProviderRoute{
+		Request: acpsdk.UnstableSetProviderRequest{
+			ProviderId: acpsdk.UnstableProviderId("openai"),
+			ApiType:    acpsdk.UnstableLlmProtocol("openai"),
+			BaseUrl:    "http://127.0.0.1:8317/v1",
+		},
+	}, nil
+}
+
+type rotatableCatalogRouteSource struct {
+	mu        sync.RWMutex
+	durableID string
+	runtimeID string
+	owners    map[string]string
+}
+
+func (s *rotatableCatalogRouteSource) setRuntimeID(runtimeID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.runtimeID = runtimeID
+}
+
+func (s *rotatableCatalogRouteSource) Route(_ context.Context, _ string) (acp.ProviderRoute, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return &rotatableCatalogRoute{durableID: s.durableID, runtimeID: s.runtimeID}, nil
+}
+
+func (s *rotatableCatalogRouteSource) ModelOwners() map[string]string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return maps.Clone(s.owners)
+}
+
+func (s *rotatableCatalogRouteSource) DurableRouteIdentity(_ string) string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.durableID
+}
+
+func (s *rotatableCatalogRouteSource) ActiveRouteIdentity(_ string) string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.runtimeID
+}
+
 type recordingACPModelProbe struct {
 	called     int
 	lastReq    ACPModelProbeRequest
@@ -266,6 +323,158 @@ func TestLiveProviderSourceProviderProxyRouting(t *testing.T) {
 			t.Fatalf("direct and routed fingerprints collided: %q", directFP)
 		}
 	})
+
+	t.Run(
+		"Should keep durable catalog fingerprint across runtime route rotation and refresh once in memory",
+		func(t *testing.T) {
+			t.Parallel()
+			binDir := writeCatalogBinaryFixture(t, "codex")
+			homePaths, err := compozyconfig.ResolveHomePathsFrom(t.TempDir())
+			if err != nil {
+				t.Fatalf("ResolveHomePathsFrom() error = %v", err)
+			}
+			workingDir := t.TempDir()
+			modelOption := func(id string) acp.SessionModelInspection {
+				return acp.SessionModelInspection{
+					Options: []acp.SessionConfigOption{{
+						ID:             "model",
+						Category:       "model",
+						Kind:           acp.SessionConfigOptionKindSelect,
+						CurrentValueID: id,
+						Values:         []acp.SessionConfigOptionValue{{Value: id, Label: id}},
+					}},
+				}
+			}
+			acpProbe := &recordingACPModelProbe{inspection: modelOption("gpt-5.4")}
+			routeSource := &rotatableCatalogRouteSource{
+				durableID: "durable-route-origin-a",
+				runtimeID: "durable-route-origin-a:1",
+				owners:    map[string]string{"gpt-5.4": "openai", "gpt-5.4-rotated": "openai"},
+			}
+			boundOverride := boundSecretProvider("OPENAI_API_KEY", "env:OPENAI_API_KEY")
+			source, err := NewLiveProviderSource("codex", codexProvider, &LiveProviderSourcesConfig{
+				HomePaths:           homePaths,
+				BaseEnv:             []string{"PATH=" + binDir, "HOME=" + t.TempDir()},
+				ACPProbe:            acpProbe,
+				CodexProbe:          &failingCodexModelProbe{},
+				ProviderRouteSource: routeSource,
+				ProfileProviders: &stubProfileProviderConfigs{
+					overrides: map[string]compozyconfig.ProviderConfig{"profile-bound": boundOverride},
+				},
+				WorkingDir: workingDir,
+			})
+			if err != nil {
+				t.Fatalf("NewLiveProviderSource() error = %v", err)
+			}
+			if !source.UsesProviderProxyForProfile(t.Context(), "profile-routed") {
+				t.Fatal("UsesProviderProxyForProfile(profile-routed) = false, want true")
+			}
+			if source.UsesProviderProxyForProfile(t.Context(), "profile-bound") {
+				t.Fatal("UsesProviderProxyForProfile(profile-bound) = true, want false")
+			}
+			otherOriginSource, err := NewLiveProviderSource("codex", codexProvider, &LiveProviderSourcesConfig{
+				HomePaths: homePaths,
+				ProviderRouteSource: &rotatableCatalogRouteSource{
+					durableID: "durable-route-origin-b",
+					runtimeID: "durable-route-origin-b:1",
+				},
+				WorkingDir: workingDir,
+			})
+			if err != nil {
+				t.Fatalf("otherOriginSource NewLiveProviderSource() error = %v", err)
+			}
+			fpBefore, err := source.CatalogExecutionFingerprint()
+			if err != nil {
+				t.Fatalf("CatalogExecutionFingerprint(before) error = %v", err)
+			}
+			otherFP, err := otherOriginSource.CatalogExecutionFingerprint()
+			if err != nil {
+				t.Fatalf("CatalogExecutionFingerprint(other origin) error = %v", err)
+			}
+			if fpBefore == otherFP {
+				t.Fatalf("different proxy origins collided on fingerprint %q", fpBefore)
+			}
+
+			memStore := newMemoryStore()
+			svc := newTestService(t, memStore, []Source{source})
+			now := time.Date(2026, 5, 7, 12, 0, 0, 0, time.UTC)
+			profileCtx := CatalogExecutionContext{Scope: ExecutionScopeProfile, ProfileID: "profile-routed"}
+			workspaceCtx := CatalogExecutionContext{
+				Scope:       ExecutionScopeWorkspace,
+				ProfileID:   "profile-routed",
+				WorkspaceID: "ws-1",
+			}
+			for _, execCtx := range []CatalogExecutionContext{profileCtx, workspaceCtx} {
+				if _, err := svc.Refresh(t.Context(), RefreshOptions{
+					ProviderID:       "codex",
+					SourceID:         source.ID(),
+					ExecutionContext: execCtx,
+					Now:              now,
+				}); err != nil {
+					t.Fatalf("initial Refresh(%v) error = %v", execCtx.Scope, err)
+				}
+			}
+			if acpProbe.called != 1 {
+				t.Fatalf("initial ACP probe calls = %d, want 1", acpProbe.called)
+			}
+
+			// Rotate runtime route identity while keeping durable route identity unchanged.
+			routeSource.setRuntimeID("durable-route-origin-a:2")
+			acpProbe.inspection = modelOption("gpt-5.4-rotated")
+			fpAfter, err := source.CatalogExecutionFingerprint()
+			if err != nil {
+				t.Fatalf("CatalogExecutionFingerprint(after) error = %v", err)
+			}
+			if fpAfter != fpBefore {
+				t.Fatalf("fingerprint changed on same-origin runtime rotation: %q != %q", fpAfter, fpBefore)
+			}
+
+			// Refresh both scopes at the exact same timestamp (still fresh in store):
+			// InMemoryRouteVersion bypasses stored freshness once and shares the new probe across scopes.
+			for _, execCtx := range []CatalogExecutionContext{profileCtx, workspaceCtx} {
+				if _, err := svc.Refresh(t.Context(), RefreshOptions{
+					ProviderID:           "codex",
+					SourceID:             source.ID(),
+					ExecutionContext:     execCtx,
+					InMemoryRouteVersion: "durable-route-origin-a:2",
+					Now:                  now,
+				}); err != nil {
+					t.Fatalf("rotated Refresh(%v) error = %v", execCtx.Scope, err)
+				}
+			}
+			if acpProbe.called != 2 {
+				t.Fatalf(
+					"ACP probe calls after client-key rotation = %d, want 2 (1 initial + 1 rotated)",
+					acpProbe.called,
+				)
+			}
+			for _, execCtx := range []CatalogExecutionContext{profileCtx, workspaceCtx} {
+				models, err := svc.ListModels(t.Context(), ListOptions{
+					ProviderID:       "codex",
+					ExecutionContext: execCtx,
+					View:             CatalogViewAll,
+					Now:              now,
+				})
+				if err != nil {
+					t.Fatalf("ListModels(%v) error = %v", execCtx.Scope, err)
+				}
+				if len(models) != 1 || models[0].ID != "gpt-5.4-rotated" {
+					t.Fatalf("ListModels(%v) = %#v, want [gpt-5.4-rotated]", execCtx.Scope, models)
+				}
+			}
+			if _, err := svc.Refresh(t.Context(), RefreshOptions{
+				ProviderID:       "codex",
+				SourceID:         source.ID(),
+				ExecutionContext: profileCtx,
+				Now:              now,
+			}); err != nil {
+				t.Fatalf("post-rotation fresh Refresh() error = %v", err)
+			}
+			if acpProbe.called != 2 {
+				t.Fatalf("fresh post-rotation Refresh() ran extra probe: calls=%d, want 2", acpProbe.called)
+			}
+		},
+	)
 
 	t.Run("Should abort refresh when provider route toggles between planning and discovery", func(t *testing.T) {
 		t.Parallel()

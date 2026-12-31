@@ -190,13 +190,14 @@ func (s *Service) publishedRouteChangedLocked(cfg config.ProviderProxyConfig, cl
 	return s.client != nil && cl != nil && (s.client.origin != cl.origin || s.client.keys != cl.keys)
 }
 
-func (s *Service) publishedClientRouteChangedLocked(cfg config.ProviderProxyConfig, cl *client) bool {
-	if !cfg.Enabled || cfg.BaseURL != s.cfg.BaseURL || cfg.ClientKeyRef != s.cfg.ClientKeyRef ||
-		(s.client == nil) != (cl == nil) {
+func (s *Service) publishedClientRouteChangedLocked(cfg config.ProviderProxyConfig, cl *client, keyWritten bool) bool {
+	if !cfg.Enabled || !s.cfg.Enabled || cfg.BaseURL != s.cfg.BaseURL || cfg.ClientKeyRef != s.cfg.ClientKeyRef {
 		return true
 	}
-	return s.client != nil && cl != nil &&
-		(s.client.origin != cl.origin || s.client.keys.client != cl.keys.client)
+	if s.client == nil {
+		return cl != nil && keyWritten
+	}
+	return cl == nil || s.client.origin != cl.origin || s.client.keys.client != cl.keys.client
 }
 
 func hasActiveClientKey(cfg config.ProviderProxyConfig, cl *client) bool {
@@ -209,6 +210,7 @@ func (s *Service) applyPublishedStateLocked(
 	info ServerInfo,
 	err error,
 	clientChecked bool,
+	keyWritten bool,
 	now time.Time,
 ) {
 	if cfg.BaseURL != s.cfg.BaseURL || (info.Version != "" && info.Version != s.info.Version) {
@@ -218,7 +220,7 @@ func (s *Service) applyPublishedStateLocked(
 		s.routeGen++
 		clear(s.recheckState)
 	}
-	if s.publishedClientRouteChangedLocked(cfg, cl) {
+	if s.publishedClientRouteChangedLocked(cfg, cl, keyWritten) {
 		s.clientRouteGen++
 	}
 	if s.publishedConnectionChangedLocked(cfg) {
