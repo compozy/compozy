@@ -382,7 +382,11 @@ func (m *Manager) pendingRestartCheckpoint(
 	if err != nil {
 		return store.SessionRestartCheckpoint{}, false, err
 	}
-	if m.hasQuotaWaitForSourceTurn(ctx, meta.ID, checkpoint.TurnID) {
+	quotaOwned, err := m.hasQuotaWaitForSourceTurn(ctx, meta.ID, checkpoint.TurnID)
+	if err != nil {
+		return store.SessionRestartCheckpoint{}, false, err
+	}
+	if quotaOwned {
 		return store.SessionRestartCheckpoint{}, false, nil
 	}
 	boundary, found, err := m.latestRestartBoundary(ctx, meta)

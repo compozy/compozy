@@ -3,18 +3,22 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
 	commandpkg "github.com/compozy/compozy/internal/command"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	eventspkg "github.com/compozy/compozy/internal/events"
 	"github.com/compozy/compozy/internal/mention"
+	"github.com/compozy/compozy/internal/session/inputqueue"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/testutil"
@@ -196,14 +200,22 @@ func TestQuotaRefusalDecisionTable(t *testing.T) {
 			// Automation act turn excluded.
 			actTurn := newPromptTurnDispatchState(sess, "turn-act", TurnSourceSynthetic, "act")
 			actTurn.quotaInput = &quotaTurnInputSnapshot{syntheticKind: acp.PromptSyntheticKindAutomationAct}
-			if h.manager.settleProviderQuotaTurn(testutil.Context(t), actTurn, rateLimitEvent) {
+			actEv := rateLimitEvent
+			if h.manager.observeQuotaTurnEvent(testutil.Context(t), sess, actTurn, &actEv) {
+				t.Fatal("automation act turn must not suppress failure marker")
+			}
+			if h.manager.settleProviderQuotaTurn(testutil.Context(t), actTurn, actEv) {
 				t.Fatal("automation act turn must not enter quota wait")
 			}
 
 			// Managed / Goal turn excluded.
 			managedTurn := newPromptTurnDispatchState(sess, "turn-goal", TurnSourceSynthetic, "goal")
 			managedTurn.managed = &managedInputExecution{}
-			if h.manager.settleProviderQuotaTurn(testutil.Context(t), managedTurn, rateLimitEvent) {
+			managedEv := rateLimitEvent
+			if h.manager.observeQuotaTurnEvent(testutil.Context(t), sess, managedTurn, &managedEv) {
+				t.Fatal("managed Goal turn must not suppress failure marker")
+			}
+			if h.manager.settleProviderQuotaTurn(testutil.Context(t), managedTurn, managedEv) {
 				t.Fatal("managed Goal turn must not enter quota wait")
 			}
 
@@ -217,7 +229,11 @@ func TestQuotaRefusalDecisionTable(t *testing.T) {
 			}
 			t.Cleanup(func() { reportSessionStop(t, h, internalSess.ID) })
 			internalTurn := newPromptTurnDispatchState(internalSess, "turn-internal", TurnSourceSynthetic, "title")
-			if h.manager.settleProviderQuotaTurn(testutil.Context(t), internalTurn, rateLimitEvent) {
+			internalEv := rateLimitEvent
+			if h.manager.observeQuotaTurnEvent(testutil.Context(t), internalSess, internalTurn, &internalEv) {
+				t.Fatal("internal role session must not suppress failure marker")
+			}
+			if h.manager.settleProviderQuotaTurn(testutil.Context(t), internalTurn, internalEv) {
 				t.Fatal("internal role session must not enter quota wait")
 			}
 
@@ -232,7 +248,11 @@ func TestQuotaRefusalDecisionTable(t *testing.T) {
 			}
 			t.Cleanup(func() { reportSessionStop(t, hDirect, directSess.ID) })
 			directTurn := newPromptTurnDispatchState(directSess, "turn-direct", TurnSourceUser, "work")
-			if hDirect.manager.settleProviderQuotaTurn(testutil.Context(t), directTurn, rateLimitEvent) {
+			directEv := rateLimitEvent
+			if hDirect.manager.observeQuotaTurnEvent(testutil.Context(t), directSess, directTurn, &directEv) {
+				t.Fatal("direct active turn must not suppress failure marker")
+			}
+			if hDirect.manager.settleProviderQuotaTurn(testutil.Context(t), directTurn, directEv) {
 				t.Fatal("direct active turn with empty bound route must not enter proxy quota wait")
 			}
 
@@ -250,7 +270,15 @@ func TestQuotaRefusalDecisionTable(t *testing.T) {
 				bypass.AuthMode = authMode
 				sess.setProviderRouting(bypass)
 				bypassTurn := newPromptTurnDispatchState(sess, "turn-bypass-"+string(authMode), TurnSourceUser, "work")
-				entered := h.manager.settleProviderQuotaTurn(testutil.Context(t), bypassTurn, rateLimitEvent)
+				bypassEv := rateLimitEvent
+				if h.manager.observeQuotaTurnEvent(testutil.Context(t), sess, bypassTurn, &bypassEv) {
+					sess.setProviderRouting(orig)
+					sess.mu.Lock()
+					sess.effectiveProviderAuthMode = origEffective
+					sess.mu.Unlock()
+					t.Fatalf("auth_mode=%q profile must not suppress failure marker", authMode)
+				}
+				entered := h.manager.settleProviderQuotaTurn(testutil.Context(t), bypassTurn, bypassEv)
 				sess.setProviderRouting(orig)
 				sess.mu.Lock()
 				sess.effectiveProviderAuthMode = origEffective
@@ -265,7 +293,11 @@ func TestQuotaRefusalDecisionTable(t *testing.T) {
 				Status: ProviderPoolWaiting, RouteID: "r2", ReopensAt: &reopens, ResumeSessions: true,
 			})
 			mismatchTurn := newPromptTurnDispatchState(sess, "turn-mismatch", TurnSourceUser, "work")
-			if h.manager.settleProviderQuotaTurn(testutil.Context(t), mismatchTurn, rateLimitEvent) {
+			mismatchEv := rateLimitEvent
+			if h.manager.observeQuotaTurnEvent(testutil.Context(t), sess, mismatchTurn, &mismatchEv) {
+				t.Fatal("mismatched route identity must not suppress failure marker")
+			}
+			if h.manager.settleProviderQuotaTurn(testutil.Context(t), mismatchTurn, mismatchEv) {
 				t.Fatal("mismatched route identity (r1 vs r2) must not enter quota wait")
 			}
 
@@ -281,7 +313,7 @@ func TestQuotaRefusalDecisionTable(t *testing.T) {
 			if offEv.ProviderError.QuotaWait {
 				t.Fatal("resume_sessions=false must not set provider_error.quota_wait")
 			}
-			if h.manager.settleProviderQuotaTurn(testutil.Context(t), offTurn, rateLimitEvent) {
+			if h.manager.settleProviderQuotaTurn(testutil.Context(t), offTurn, offEv) {
 				t.Fatal("resume_sessions=false must not auto-continue")
 			}
 			waitInfo, waiting, err := h.manager.QuotaWaitForSession(testutil.Context(t), sess.ID)
@@ -301,12 +333,16 @@ func TestQuotaRefusalDecisionTable(t *testing.T) {
 			for _, st := range []ProviderPoolStatus{ProviderPoolOpen, ProviderPoolUnknown, ProviderPoolNoAccount} {
 				pools.Set("claude", "", ProviderPoolState{Status: st, RouteID: "r1", ResumeSessions: true})
 				turn := newPromptTurnDispatchState(sess, "turn-"+string(st), TurnSourceUser, "work")
-				if h.manager.settleProviderQuotaTurn(testutil.Context(t), turn, rateLimitEvent) {
+				stEv := rateLimitEvent
+				if h.manager.observeQuotaTurnEvent(testutil.Context(t), sess, turn, &stEv) {
+					t.Fatalf("pool status %q must not suppress failure marker", st)
+				}
+				if h.manager.settleProviderQuotaTurn(testutil.Context(t), turn, stEv) {
 					t.Fatalf("pool status %q must not enter quota wait", st)
 				}
 			}
 
-			// Pool waiting + bound route r1 + resume_sessions=true enters quota wait and marks provider_error.quota_wait.
+			// Pool waiting + bound route r1 + resume_sessions=true persists wait row during observe and marks quota_wait.
 			pools.Set("claude", "", ProviderPoolState{
 				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
 			})
@@ -318,6 +354,13 @@ func TestQuotaRefusalDecisionTable(t *testing.T) {
 					"waiting pool refusal must suppress failure and set provider_error.quota_wait: %+v",
 					okEv.ProviderError,
 				)
+			}
+			if preRows, preErr := h.manager.inputQueue.PendingQuotaWaits(
+				testutil.Context(t),
+				sess.ID,
+			); preErr != nil || len(preRows) != 1 {
+				t.Fatalf("wait row must exist immediately after observe (before recordEvent): (%+v, %v)",
+					preRows, preErr)
 			}
 			if !h.manager.settleProviderQuotaTurn(testutil.Context(t), okTurn, okEv) ||
 				!okTurn.quotaWaitEntered {
@@ -366,7 +409,11 @@ func TestQuotaRefusalDecisionTable(t *testing.T) {
 				turnSource: TurnSourceSynthetic,
 				synthetic:  &acp.PromptSyntheticMeta{Kind: subagentWakeKind},
 			}
-			if !h.manager.settleProviderQuotaTurn(testutil.Context(t), synTurn, rateLimitEvent) {
+			synEv := rateLimitEvent
+			if !h.manager.observeQuotaTurnEvent(testutil.Context(t), synSess, synTurn, &synEv) {
+				t.Fatal("synthetic wake turn observe should write row and suppress failure marker")
+			}
+			if !h.manager.settleProviderQuotaTurn(testutil.Context(t), synTurn, synEv) {
 				t.Fatal("synthetic wake turn should enter quota wait")
 			}
 			synWait, synOK, err := h.manager.QuotaWaitForSession(testutil.Context(t), synSess.ID)
@@ -385,6 +432,377 @@ func TestQuotaRefusalDecisionTable(t *testing.T) {
 			turnAfter.recovery = &promptRecoveryState{workObserved: true}
 			if mode := quotaWaitModeForTurn(turnAfter); mode != store.SessionInputQuotaWaitModeContinue {
 				t.Fatalf("mode after output = %q, want continue", mode)
+			}
+		},
+	)
+
+	t.Run(
+		"Should handle row write failure for attempt <5 (legacy hold) and attempt =5 replay (attempt_limit beside provider_failure) (UT-020)",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(now)
+			reopens := now.Add(30 * time.Minute)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+			})
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, db := newQuotaTestHarness(t, clock, pools, router)
+
+			failingStore := &failingQuotaWaitInputStore{
+				GlobalDB:   db,
+				enqueueErr: errors.New("sqlite disk busy"),
+			}
+			failingQueue, err := inputqueue.New(
+				failingStore,
+				inputqueue.Config{QueueCap: 32, MaxTextBytes: 1 << 20},
+				inputqueue.WithClock(clock.Now),
+			)
+			if err != nil {
+				t.Fatalf("inputqueue.New() error = %v", err)
+			}
+			h.manager.inputQueue = failingQueue
+
+			sess, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "ut020-write-fail", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create() error = %v", err)
+			}
+			t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+
+			makeRefusal := func(turnID string) acp.AgentEvent {
+				return acp.AgentEvent{
+					Type:      acp.EventTypeError,
+					SessionID: sess.Info().ACPSessionID,
+					TurnID:    turnID,
+					Error:     "rate limited",
+					Failure:   &store.SessionFailure{Kind: store.FailurePrompt, Summary: "rate limited"},
+					ProviderError: &acp.ProviderErrorDiagnostic{
+						Code: acp.ProviderErrorRateLimited,
+					},
+					Timestamp: now,
+				}
+			}
+
+			// Attempt <5 write failure: no quota_wait flag, provider_failure marker emitted, legacy rate-limit hold applies.
+			turn1 := newPromptTurnDispatchState(sess, "turn-write-fail-1", TurnSourceUser, "work")
+			ev1 := makeRefusal(turn1.turnID)
+			if err := h.manager.observeRecordAndNotifyPromptEvent(
+				ctx, sess, turn1, &promptPumpLoopState{}, ev1, false,
+			); err != nil {
+				t.Fatalf("observeRecordAndNotifyPromptEvent(attempt 1) error = %v", err)
+			}
+			stored1 := readStoredEvents(t, sess)
+			recordedErr1, ok := quotaStoredErrorEvent(stored1, turn1.turnID)
+			if !ok || recordedErr1.ProviderError == nil || recordedErr1.ProviderError.QuotaWait {
+				t.Fatalf("attempt 1 error event must omit quota_wait on write failure: ok=%t ev=%+v", ok, recordedErr1)
+			}
+			if !quotaStoredMarkerMatches(stored1, turn1.turnID, transcript.MarkerProviderFailure, "") {
+				t.Fatal("attempt 1 write failure must record provider_failure marker")
+			}
+			if h.manager.settleProviderQuotaTurn(ctx, turn1, recordedErr1) {
+				t.Fatal("attempt 1 write failure must return false so legacy rate-limit hold applies")
+			}
+			if turn1.quotaWaitEntered || turn1.quotaWaitExhausted {
+				t.Fatalf("attempt 1 flags = (entered=%t exhausted=%t), want false/false",
+					turn1.quotaWaitEntered, turn1.quotaWaitExhausted)
+			}
+			// Drive settleProviderTurn to verify legacy holdProviderRoute takes over.
+			h.manager.settleProviderTurn(ctx, turn1, nil, recordedErr1)
+			if retryAt, limited := h.manager.sessionProviderLimit(sess); !limited || !retryAt.Equal(reopens) {
+				t.Fatalf("legacy rate-limit hold = (%v, %t), want (%v, true)", retryAt, limited, reopens)
+			}
+
+			// Attempt =5 replay write failure: no quota_wait flag, provider_failure marker AND attempt_limit marker both show.
+			turn5 := newPromptTurnDispatchState(sess, "turn-write-fail-5", TurnSourceUser, "work")
+			turn5.quotaWait = &store.SessionInputQuotaWait{
+				Mode:          store.SessionInputQuotaWaitModeReplay,
+				SourceTurnID:  "turn-write-fail-4",
+				UserTurnID:    "turn-write-fail-1",
+				Provider:      "claude",
+				RouteID:       "r1",
+				WaitStartedAt: now.Add(-15 * time.Minute),
+				RefusedAt:     now.Add(-5 * time.Minute),
+				Attempt:       4,
+			}
+			ev5 := makeRefusal(turn5.turnID)
+			if err := h.manager.observeRecordAndNotifyPromptEvent(
+				ctx, sess, turn5, &promptPumpLoopState{}, ev5, false,
+			); err != nil {
+				t.Fatalf("observeRecordAndNotifyPromptEvent(attempt 5) error = %v", err)
+			}
+			if !h.manager.settleProviderQuotaTurn(ctx, turn5, ev5) || !turn5.quotaWaitExhausted {
+				t.Fatalf("attempt 5 replay write failure must settle as exhausted: exhausted=%t",
+					turn5.quotaWaitExhausted)
+			}
+			stored5 := readStoredEvents(t, sess)
+			recordedErr5, ok := quotaStoredErrorEvent(stored5, turn5.turnID)
+			if !ok || recordedErr5.ProviderError == nil || recordedErr5.ProviderError.QuotaWait {
+				t.Fatalf("attempt 5 replay write failure must omit quota_wait: ok=%t ev=%+v", ok, recordedErr5)
+			}
+			if !quotaStoredMarkerMatches(stored5, turn5.turnID, transcript.MarkerProviderFailure, "") {
+				t.Fatal("attempt 5 replay write failure must record provider_failure marker")
+			}
+			if !quotaStoredMarkerMatches(stored5, turn5.turnID, transcript.MarkerProviderQuotaWait, "attempt_limit") {
+				t.Fatal("attempt 5 replay write failure must also emit attempt_limit marker beside provider_failure")
+			}
+		},
+	)
+
+	t.Run(
+		"Should cancel only this turn's created row on post-stop discard and preserve older or shutdown rows (UT-020)",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(now)
+			reopens := now.Add(30 * time.Minute)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+			})
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, db := newQuotaTestHarness(t, clock, pools, router)
+
+			// Case 1: user stop races between row write and discardStoppedPromptEvent -> cancel only this turn's row.
+			sess, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "ut020-stop-race", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create() error = %v", err)
+			}
+			t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+
+			if _, _, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID: "in-older", SessionID: sess.ID, Text: "older queued prompt",
+				MessageID: "quota:turn-older", Mode: store.SessionInputQueueModeQueue, HumanIngress: true,
+				QuotaWait: &store.SessionInputQuotaWait{
+					Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: "turn-older",
+					UserTurnID: "turn-older", Provider: "claude", RouteID: "r1",
+					WaitStartedAt: now.Add(-10 * time.Minute), RefusedAt: now.Add(-10 * time.Minute), Attempt: 1,
+				},
+				Now: now.Add(-10 * time.Minute),
+			}); err != nil {
+				t.Fatalf("seed older row error = %v", err)
+			}
+
+			origRecorder := sess.recorderHandle()
+			var sawRowBeforeEvent bool
+			sess.setRecorder(&quotaEventHookRecorder{
+				EventRecorder: origRecorder,
+				onRecord: func(ev store.SessionEvent) error {
+					if ev.Type == acp.EventTypeError && ev.TurnID == "turn-stop-race" {
+						rows, qErr := h.manager.inputQueue.PendingQuotaWaits(ctx, sess.ID)
+						if qErr == nil {
+							for i := range rows {
+								if rows[i].QuotaWait != nil && rows[i].QuotaWait.SourceTurnID == "turn-stop-race" {
+									sawRowBeforeEvent = true
+								}
+							}
+						}
+						sess.mu.Lock()
+						sess.State = StateStopped
+						sess.StopReason = store.StopUserCanceled
+						sess.mu.Unlock()
+					}
+					return nil
+				},
+			})
+
+			raceTurn := newPromptTurnDispatchState(sess, "turn-stop-race", TurnSourceUser, "raced message")
+			raceEv := acp.AgentEvent{
+				Type:          acp.EventTypeError,
+				SessionID:     sess.Info().ACPSessionID,
+				TurnID:        raceTurn.turnID,
+				Error:         "rate limited",
+				Failure:       &store.SessionFailure{Kind: store.FailurePrompt, Summary: "rate limited"},
+				ProviderError: &acp.ProviderErrorDiagnostic{Code: acp.ProviderErrorRateLimited},
+				Timestamp:     now,
+			}
+			err = h.manager.observeRecordAndNotifyPromptEvent(
+				ctx, sess, raceTurn, &promptPumpLoopState{}, raceEv, false,
+			)
+			if !errors.Is(err, errPromptEventDiscardedAfterStop) {
+				t.Fatalf(
+					"observeRecordAndNotifyPromptEvent() error = %v, want %v",
+					err,
+					errPromptEventDiscardedAfterStop,
+				)
+			}
+			if !sawRowBeforeEvent {
+				t.Fatal("wait row was not persisted before recordEvent(error) ran")
+			}
+			remaining, err := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID)
+			if err != nil {
+				t.Fatalf("ListPendingQuotaWaitInputsForSession() error = %v", err)
+			}
+			if len(remaining) != 1 || remaining[0].QuotaWait == nil ||
+				remaining[0].QuotaWait.SourceTurnID != "turn-older" {
+				t.Fatalf("remaining waits after stop race = %+v, want only turn-older preserved", remaining)
+			}
+
+			// Case 2: daemon shutdown races between row write and discard -> preserve shutdown-owned wait row.
+			shutSess, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "ut020-shutdown-race", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create(shutdown) error = %v", err)
+			}
+			t.Cleanup(func() { reportSessionStop(t, h, shutSess.ID) })
+
+			shutRecorder := shutSess.recorderHandle()
+			shutSess.setRecorder(&quotaEventHookRecorder{
+				EventRecorder: shutRecorder,
+				onRecord: func(ev store.SessionEvent) error {
+					if ev.Type == acp.EventTypeError && ev.TurnID == "turn-shutdown-race" {
+						shutSess.mu.Lock()
+						shutSess.State = StateStopped
+						shutSess.StopReason = store.StopShutdown
+						shutSess.mu.Unlock()
+					}
+					return nil
+				},
+			})
+
+			shutTurn := newPromptTurnDispatchState(shutSess, "turn-shutdown-race", TurnSourceUser, "shutdown message")
+			shutEv := acp.AgentEvent{
+				Type:          acp.EventTypeError,
+				SessionID:     shutSess.Info().ACPSessionID,
+				TurnID:        shutTurn.turnID,
+				Error:         "rate limited",
+				Failure:       &store.SessionFailure{Kind: store.FailurePrompt, Summary: "rate limited"},
+				ProviderError: &acp.ProviderErrorDiagnostic{Code: acp.ProviderErrorRateLimited},
+				Timestamp:     now,
+			}
+			err = h.manager.observeRecordAndNotifyPromptEvent(
+				ctx, shutSess, shutTurn, &promptPumpLoopState{}, shutEv, false,
+			)
+			if !errors.Is(err, errPromptEventDiscardedAfterStop) {
+				t.Fatalf("shutdown observeRecordAndNotifyPromptEvent() error = %v, want %v",
+					err, errPromptEventDiscardedAfterStop)
+			}
+			shutRows, err := db.ListPendingQuotaWaitInputsForSession(ctx, shutSess.ID)
+			if err != nil || len(shutRows) != 1 || shutRows[0].QuotaWait == nil ||
+				shutRows[0].QuotaWait.SourceTurnID != "turn-shutdown-race" {
+				t.Fatalf("shutdown-raced wait row must be preserved: (%+v, %v)", shutRows, err)
+			}
+		},
+	)
+
+	t.Run(
+		"Should keep durable wait row and register in gate when recordEvent fails after row write (UT-020)",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(now)
+			reopens := now.Add(30 * time.Minute)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+			})
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, db := newQuotaTestHarness(t, clock, pools, router)
+			h.manager.quotaGate.firstOutputTimeout = 20 * time.Millisecond
+			h.manager.quotaGate.staggerSpacing = 10 * time.Millisecond
+			cleanupTestManager(t, h.manager)
+
+			var promptCount atomic.Int32
+			h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				n := promptCount.Add(1)
+				ch := make(chan acp.AgentEvent, 4)
+				if n == 1 {
+					ch <- acp.AgentEvent{
+						Type:          acp.EventTypeError,
+						SessionID:     proc.handle.SessionID,
+						TurnID:        req.TurnID,
+						Error:         "rate limited",
+						Failure:       &store.SessionFailure{Kind: store.FailurePrompt, Summary: "rate limited"},
+						ProviderError: &acp.ProviderErrorDiagnostic{Code: acp.ProviderErrorRateLimited},
+						Timestamp:     clock.Now(),
+					}
+					close(ch)
+					return ch, nil
+				}
+				ch <- acp.AgentEvent{
+					Type:      acp.EventTypeAgentMessage,
+					SessionID: proc.handle.SessionID,
+					TurnID:    req.TurnID,
+					Text:      "completed after record failure recovery",
+					Timestamp: clock.Now(),
+				}
+				ch <- acp.AgentEvent{
+					Type:      acp.EventTypeDone,
+					SessionID: proc.handle.SessionID,
+					TurnID:    req.TurnID,
+					Timestamp: clock.Now(),
+				}
+				close(ch)
+				return ch, nil
+			}
+
+			sess, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "ut020-record-fail", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create() error = %v", err)
+			}
+
+			var failedOnce atomic.Bool
+			var rowExistedOnRecordFail atomic.Bool
+			origRecorder := sess.recorderHandle()
+			sess.setRecorder(&quotaEventHookRecorder{
+				EventRecorder: origRecorder,
+				onRecord: func(ev store.SessionEvent) error {
+					if ev.Type == acp.EventTypeError && failedOnce.CompareAndSwap(false, true) {
+						if rows, qErr := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID); qErr == nil &&
+							len(rows) == 1 {
+							rowExistedOnRecordFail.Store(true)
+						}
+						return errors.New("simulated recorder write error")
+					}
+					return nil
+				},
+			})
+
+			stream, err := h.manager.Prompt(ctx, sess.ID, "persist row before recordEvent")
+			if err != nil {
+				t.Fatalf("Prompt() error = %v", err)
+			}
+			collectEvents(t, stream)
+
+			if !failedOnce.Load() || !rowExistedOnRecordFail.Load() {
+				t.Fatalf("expected wait row before failing recordEvent: failed=%t rowExisted=%t",
+					failedOnce.Load(), rowExistedOnRecordFail.Load())
+			}
+			if info := sess.Info(); info == nil || info.State != StateActive {
+				t.Fatalf("session state after recordEvent failure = %+v, want StateActive (not killed)", info)
+			}
+			waits, err := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID)
+			if err != nil || len(waits) != 1 {
+				t.Fatalf("pending waits after recordEvent failure = (%+v, %v), want 1 preserved row", waits, err)
+			}
+			h.manager.quotaGate.mu.Lock()
+			_, inGate := h.manager.quotaGate.sessions[sess.ID]
+			h.manager.quotaGate.mu.Unlock()
+			if !inGate {
+				t.Fatal("session must be registered in quotaGate after recordEvent failure")
+			}
+
+			// Reopening the pool dispatches the preserved wait row cleanly.
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+			})
+			h.manager.ProviderPoolChanged("claude")
+			waitForCondition(t, "preserved row completes after pool opens", func() bool {
+				return promptCount.Load() == 2 && !sess.IsPrompting()
+			})
+			left, err := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID)
+			if err != nil || len(left) != 0 {
+				t.Fatalf("pending waits after reopen completion = (%+v, %v), want 0", left, err)
 			}
 		},
 	)
@@ -1269,12 +1687,12 @@ func TestQuotaWaitAttemptsProgressAndCompletion(t *testing.T) {
 			}
 			t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
 
-			key := makeQuotaGateKey("r1", "claude", "")
-			pool := ProviderPoolState{
-				Status:         ProviderPoolWaiting,
-				RouteID:        "r1",
-				ReopensAt:      &reopens,
-				ResumeSessions: true,
+			rateLimitEvent := acp.AgentEvent{
+				Type:          acp.EventTypeError,
+				Error:         "rate limited",
+				Failure:       &store.SessionFailure{Kind: store.FailurePrompt, Summary: "rate limited"},
+				ProviderError: &acp.ProviderErrorDiagnostic{Code: acp.ProviderErrorRateLimited},
+				Timestamp:     now,
 			}
 
 			var prevWait *store.SessionInputQuotaWait
@@ -1282,7 +1700,13 @@ func TestQuotaWaitAttemptsProgressAndCompletion(t *testing.T) {
 			for i := 1; i <= 4; i++ {
 				ts := newPromptTurnDispatchState(sess, fmt.Sprintf("turn-a-%d", i), TurnSourceUser, "work")
 				ts.quotaWait = prevWait
-				if ok := h.manager.enterQuotaWaitOnRefusal(testutil.Context(t), ts, key, pool, now); !ok {
+				ev := rateLimitEvent
+				ev.TurnID = ts.turnID
+				if !h.manager.observeQuotaTurnEvent(testutil.Context(t), sess, ts, &ev) ||
+					!ev.ProviderError.QuotaWait {
+					t.Fatalf("attempt %d observe did not persist wait row and mark quota_wait", i)
+				}
+				if ok := h.manager.settleProviderQuotaTurn(testutil.Context(t), ts, ev); !ok {
 					t.Fatalf("attempt %d did not enter quota wait", i)
 				}
 				waits, err := h.manager.inputQueue.PendingQuotaWaits(testutil.Context(t), sess.ID)
@@ -1305,16 +1729,25 @@ func TestQuotaWaitAttemptsProgressAndCompletion(t *testing.T) {
 					}
 				}
 				prevWait = latest.Clone()
-				if _, err := h.manager.inputQueue.CancelQuotaWaits(testutil.Context(t), sess.ID, ""); err != nil {
-					t.Fatal(err)
+				if _, cancelErr := h.manager.inputQueue.CancelQuotaWaits(
+					testutil.Context(t), sess.ID, "",
+				); cancelErr != nil {
+					t.Fatalf("CancelQuotaWaits(%d) error = %v", i, cancelErr)
 				}
 			}
 
-			// 5th consecutive refusal without progress stops automatic attempts, keeps replay row with state=attempts_ended,
-			// clears Waiting badge/work signals, and removes the session from quotaGate.
+			// 5th consecutive refusal in replay mode: persists replay row with attempt=5, sets quota_wait=true,
+			// suppresses provider_failure, keeps row with attempts_ended, clears Waiting badge, and exits quotaGate.
 			ts5 := newPromptTurnDispatchState(sess, "turn-a-5", TurnSourceUser, "work")
 			ts5.quotaWait = prevWait
-			if ok := h.manager.enterQuotaWaitOnRefusal(testutil.Context(t), ts5, key, pool, now); !ok {
+			ev5 := rateLimitEvent
+			ev5.TurnID = ts5.turnID
+			if err := h.manager.observeRecordAndNotifyPromptEvent(
+				testutil.Context(t), sess, ts5, &promptPumpLoopState{}, ev5, false,
+			); err != nil {
+				t.Fatalf("observeRecordAndNotifyPromptEvent(5th replay) error = %v", err)
+			}
+			if ok := h.manager.settleProviderQuotaTurn(testutil.Context(t), ts5, ev5); !ok {
 				t.Fatal("5th refusal should be handled as quota exhaustion")
 			}
 			if !ts5.quotaWaitExhausted || ts5.quotaWaitEntered {
@@ -1323,6 +1756,22 @@ func TestQuotaWaitAttemptsProgressAndCompletion(t *testing.T) {
 					ts5.quotaWaitExhausted,
 					ts5.quotaWaitEntered,
 				)
+			}
+			storedReplay5 := readStoredEvents(t, sess)
+			if errEv, ok := quotaStoredErrorEvent(storedReplay5, ts5.turnID); !ok ||
+				errEv.ProviderError == nil || !errEv.ProviderError.QuotaWait {
+				t.Fatalf("5th replay error event must set provider_error.quota_wait=true: ok=%t ev=%+v", ok, errEv)
+			}
+			if quotaStoredMarkerMatches(storedReplay5, ts5.turnID, transcript.MarkerProviderFailure, "") {
+				t.Fatal("5th replay refusal with kept row must suppress provider_failure marker")
+			}
+			if !quotaStoredMarkerMatches(
+				storedReplay5,
+				ts5.turnID,
+				transcript.MarkerProviderQuotaWait,
+				"attempt_limit",
+			) {
+				t.Fatal("5th replay refusal must emit attempt_limit marker")
 			}
 			wait5, ok5, err := h.manager.QuotaWaitForSession(testutil.Context(t), sess.ID)
 			if err != nil || !ok5 || wait5 == nil || wait5.State != QuotaWaitStateAttemptsEnded ||
@@ -1357,16 +1806,42 @@ func TestQuotaWaitAttemptsProgressAndCompletion(t *testing.T) {
 				t.Fatalf("kept replay rows = %+v, %v", kept, err)
 			}
 
-			// 5th refusal in continue mode removes the continue row so QuotaWaitForSession clears.
-			if _, err := h.manager.inputQueue.CancelQuotaWaits(testutil.Context(t), sess.ID, ""); err != nil {
-				t.Fatal(err)
+			// 5th refusal in continue mode keeps no row, omits provider_error.quota_wait, keeps provider_failure,
+			// emits attempt_limit marker, and clears QuotaWaitForSession.
+			if _, cancelErr := h.manager.inputQueue.CancelQuotaWaits(
+				testutil.Context(t), sess.ID, "",
+			); cancelErr != nil {
+				t.Fatalf("CancelQuotaWaits(before continue 5) error = %v", cancelErr)
 			}
 			ts5Cont := newPromptTurnDispatchState(sess, "turn-a-5-cont", TurnSourceUser, "work")
 			ts5Cont.quotaWait = prevWait
 			ts5Cont.recovery = &promptRecoveryState{workObserved: true}
-			if ok := h.manager.enterQuotaWaitOnRefusal(testutil.Context(t), ts5Cont, key, pool, now); !ok ||
+			ev5Cont := rateLimitEvent
+			ev5Cont.TurnID = ts5Cont.turnID
+			if err := h.manager.observeRecordAndNotifyPromptEvent(
+				testutil.Context(t), sess, ts5Cont, &promptPumpLoopState{}, ev5Cont, false,
+			); err != nil {
+				t.Fatalf("observeRecordAndNotifyPromptEvent(5th continue) error = %v", err)
+			}
+			if ok := h.manager.settleProviderQuotaTurn(testutil.Context(t), ts5Cont, ev5Cont); !ok ||
 				!ts5Cont.quotaWaitExhausted {
 				t.Fatalf("5th continue refusal should exhaust: ok=%t exhausted=%t", ok, ts5Cont.quotaWaitExhausted)
+			}
+			storedCont5 := readStoredEvents(t, sess)
+			if errEv, ok := quotaStoredErrorEvent(storedCont5, ts5Cont.turnID); !ok ||
+				errEv.ProviderError == nil || errEv.ProviderError.QuotaWait {
+				t.Fatalf("5th continue error event must omit provider_error.quota_wait: ok=%t ev=%+v", ok, errEv)
+			}
+			if !quotaStoredMarkerMatches(storedCont5, ts5Cont.turnID, transcript.MarkerProviderFailure, "") {
+				t.Fatal("5th continue refusal must keep provider_failure marker")
+			}
+			if !quotaStoredMarkerMatches(
+				storedCont5,
+				ts5Cont.turnID,
+				transcript.MarkerProviderQuotaWait,
+				"attempt_limit",
+			) {
+				t.Fatal("5th continue refusal must emit attempt_limit marker")
 			}
 			if contRows, qErr := h.manager.inputQueue.PendingQuotaWaits(
 				testutil.Context(t), sess.ID,
@@ -1387,14 +1862,18 @@ func TestQuotaWaitAttemptsProgressAndCompletion(t *testing.T) {
 			h.manager.quotaWaitTrack.resetProgress(sess.ID)
 			tsReset := newPromptTurnDispatchState(sess, "turn-a-reset", TurnSourceUser, "work")
 			tsReset.quotaProgressObserved = true
-			attempt, _ := h.manager.advanceQuotaAttempt(sess.ID, tsReset, key, &reopens, now.Add(time.Hour))
-			if attempt != 1 {
-				t.Fatalf("attempt after progress = %d, want 1", attempt)
+			resetAt := now.Add(time.Hour)
+			attempt, waitStart := h.manager.peekQuotaAttempt(sess.ID, tsReset, resetAt)
+			if attempt != 1 || !waitStart.Equal(resetAt) {
+				t.Fatalf("peekQuotaAttempt after progress = (%d, %v), want (1, %v)", attempt, waitStart, resetAt)
 			}
 
 			// Completed turn removes any pending quota wait row for the session.
 			tsOk := newPromptTurnDispatchState(sess, "turn-done-ok", TurnSourceUser, "work")
-			if ok := h.manager.enterQuotaWaitOnRefusal(testutil.Context(t), tsOk, key, pool, now); !ok {
+			evOk := rateLimitEvent
+			evOk.TurnID = tsOk.turnID
+			if !h.manager.observeQuotaTurnEvent(testutil.Context(t), sess, tsOk, &evOk) ||
+				!h.manager.settleProviderQuotaTurn(testutil.Context(t), tsOk, evOk) {
 				t.Fatal("failed to seed pending wait row")
 			}
 			h.manager.onQuotaTurnSucceeded(testutil.Context(t), tsOk)
@@ -1485,6 +1964,181 @@ func TestSubagentQuotaWaitBehavior(t *testing.T) {
 			rt.mu.Unlock()
 			if !slices.Contains(stopped, childID) {
 				t.Fatalf("expected child %q to be stopped on parent stop; stopped=%v", childID, stopped)
+			}
+		},
+	)
+}
+
+type failingQuotaWaitInputStore struct {
+	*globaldb.GlobalDB
+	enqueueErr       error
+	hasSourceTurnErr error
+}
+
+func (s *failingQuotaWaitInputStore) EnqueueQuotaWaitInput(
+	ctx context.Context,
+	req store.SessionInputQueueInsert,
+) (store.SessionInputQueueEntry, bool, error) {
+	if s.enqueueErr != nil {
+		return store.SessionInputQueueEntry{}, false, s.enqueueErr
+	}
+	return s.GlobalDB.EnqueueQuotaWaitInput(ctx, req)
+}
+
+func (s *failingQuotaWaitInputStore) HasQuotaWaitForSourceTurn(
+	ctx context.Context,
+	sessionID string,
+	sourceTurnID string,
+) (bool, error) {
+	if s.hasSourceTurnErr != nil {
+		return false, s.hasSourceTurnErr
+	}
+	return s.GlobalDB.HasQuotaWaitForSourceTurn(ctx, sessionID, sourceTurnID)
+}
+
+type quotaEventHookRecorder struct {
+	EventRecorder
+	onRecord func(event store.SessionEvent) error
+}
+
+func (r *quotaEventHookRecorder) Record(ctx context.Context, event store.SessionEvent) error {
+	if r.onRecord != nil {
+		if err := r.onRecord(event); err != nil {
+			return err
+		}
+	}
+	return r.EventRecorder.Record(ctx, event)
+}
+
+func (r *quotaEventHookRecorder) RecordPersisted(
+	ctx context.Context,
+	event store.SessionEvent,
+) (store.SessionEvent, error) {
+	if r.onRecord != nil {
+		if err := r.onRecord(event); err != nil {
+			return store.SessionEvent{}, err
+		}
+	}
+	if persisted, ok := r.EventRecorder.(persistedSessionEventRecorder); ok {
+		return persisted.RecordPersisted(ctx, event)
+	}
+	if err := r.EventRecorder.Record(ctx, event); err != nil {
+		return store.SessionEvent{}, err
+	}
+	return event, nil
+}
+
+func quotaStoredErrorEvent(events []store.SessionEvent, turnID string) (acp.AgentEvent, bool) {
+	for i := len(events) - 1; i >= 0; i-- {
+		if events[i].Type != acp.EventTypeError || events[i].TurnID != turnID {
+			continue
+		}
+		var agentEv acp.AgentEvent
+		if err := json.Unmarshal([]byte(events[i].Content), &agentEv); err != nil {
+			continue
+		}
+		return agentEv, true
+	}
+	return acp.AgentEvent{}, false
+}
+
+func quotaStoredMarkerMatches(events []store.SessionEvent, turnID, kind, reason string) bool {
+	for _, ev := range events {
+		if ev.Type != eventspkg.TranscriptMarkerCreated || (turnID != "" && ev.TurnID != turnID) {
+			continue
+		}
+		var agentEv acp.AgentEvent
+		if err := json.Unmarshal([]byte(ev.Content), &agentEv); err != nil {
+			continue
+		}
+		marker, ok := transcript.ParseMarker(agentEv.Raw)
+		if !ok || marker.Kind != kind {
+			continue
+		}
+		if reason != "" {
+			if gotReason, hasReason := marker.Evidence["reason"].(string); !hasReason || gotReason != reason {
+				continue
+			}
+		}
+		return true
+	}
+	return false
+}
+
+func TestQuotaPoolOpensBetweenObserveAndSettleAndBatchGuard(t *testing.T) {
+	t.Parallel()
+
+	t.Run(
+		"Should settle pre-decided wait row and release immediately when pool opens between observe and settle (UT-022)",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(now)
+			reopens := now.Add(20 * time.Minute)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+			})
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, db := newQuotaTestHarness(t, clock, pools, router)
+
+			dispatched := make(chan string, 4)
+			h.manager.quotaGate.onDispatch = func(sessionID string) {
+				dispatched <- sessionID
+			}
+
+			sess, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "ut022-open-between", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create() error = %v", err)
+			}
+			t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+
+			turn := newPromptTurnDispatchState(sess, "turn-open-between", TurnSourceUser, "work")
+			ev := acp.AgentEvent{
+				Type:          acp.EventTypeError,
+				SessionID:     sess.Info().ACPSessionID,
+				TurnID:        turn.turnID,
+				Error:         "rate limited",
+				Failure:       &store.SessionFailure{Kind: store.FailurePrompt, Summary: "rate limited"},
+				ProviderError: &acp.ProviderErrorDiagnostic{Code: acp.ProviderErrorRateLimited},
+				Timestamp:     now,
+			}
+			if !h.manager.observeQuotaTurnEvent(ctx, sess, turn, &ev) || !ev.ProviderError.QuotaWait {
+				t.Fatalf("observeQuotaTurnEvent() must write wait row and set quota_wait: %+v", ev.ProviderError)
+			}
+			rows, err := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID)
+			if err != nil || len(rows) != 1 {
+				t.Fatalf("wait row before pool open = (%+v, %v), want 1 row", rows, err)
+			}
+
+			// Open source turn guard: batchableQueuedInput must never merge a quota wait row into another batch.
+			quotaBatchCandidate := rows[0]
+			quotaBatchCandidate.Delivery = store.SessionInputDeliveryAfterTurn
+			quotaBatchCandidate.OriginClass = store.SessionInputOriginClassAgent
+			quotaBatchCandidate.OwnerKind = ""
+			if batchableQueuedInput(&quotaBatchCandidate) {
+				t.Fatal("batchableQueuedInput() must return false for any entry carrying QuotaWait")
+			}
+
+			// Pool opens between observe and settle: settle must NOT re-decide, must register the row,
+			// and must trigger gate release immediately.
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+			})
+			if !h.manager.settleProviderQuotaTurn(ctx, turn, ev) || !turn.quotaWaitEntered {
+				t.Fatalf("settleProviderQuotaTurn() after pool opened must apply pre-decided wait: entered=%t",
+					turn.quotaWaitEntered)
+			}
+			select {
+			case got := <-dispatched:
+				if got != sess.ID {
+					t.Fatalf("gate dispatched %q, want %q", got, sess.ID)
+				}
+			default:
+				t.Fatal("expected quotaGate to release waiting session immediately after settle saw open pool")
 			}
 		},
 	)
