@@ -85,7 +85,7 @@ func (s *service) RunWithApplyLock(
 	fn func(context.Context, ProviderProxyBaselineSyncer) error,
 ) error {
 	if err := s.applyMu.LockContext(ctx); err != nil {
-		return err
+		return fmt.Errorf("settings: acquire apply lock: %w", err)
 	}
 	defer s.applyMu.Unlock()
 	return fn(ctx, lockedProviderProxyBaselineSyncer{service: s})
@@ -104,7 +104,7 @@ func (l lockedProviderProxyBaselineSyncer) SyncActiveProviderProxy(
 	}
 	state, err := s.ensureActiveConfigState(ctx)
 	if err != nil {
-		return err
+		return fmt.Errorf("settings: load active config for provider proxy sync: %w", err)
 	}
 	next := state.config
 	if cfg.BaseURL == "" {
@@ -119,7 +119,7 @@ func (l lockedProviderProxyBaselineSyncer) SyncActiveProviderProxy(
 	}
 	nextHash, err := hashConfigSnapshot(&next)
 	if err != nil {
-		return err
+		return fmt.Errorf("settings: hash active config for provider proxy sync: %w", err)
 	}
 	if nextHash == state.hash {
 		return nil

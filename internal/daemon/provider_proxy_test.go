@@ -67,7 +67,7 @@ func TestSaveProviderProxyRollbackSafety(t *testing.T) {
 				providerproxy.ClientRef:     "candidate-client-key",
 				providerproxy.ManagementRef: "old-mgmt-key",
 			},
-			func(compozyconfig.HomePaths, compozyconfig.WriteTarget, compozyconfig.ProviderProxyConfig) error {
+			func(context.Context, compozyconfig.HomePaths, compozyconfig.WriteTarget, compozyconfig.ProviderProxyConfig) error {
 				got, resolveErr := secrets.ResolveRef(ctx, providerproxy.ClientRef)
 				if resolveErr != nil || got != "candidate-client-key" {
 					t.Fatalf("expected candidate key before rotation, got %q err=%v", got, resolveErr)
@@ -128,7 +128,7 @@ func TestSaveProviderProxyRollbackSafety(t *testing.T) {
 			secrets,
 			cfg,
 			map[string]string{providerproxy.ClientRef: "candidate-client-key"},
-			func(compozyconfig.HomePaths, compozyconfig.WriteTarget, compozyconfig.ProviderProxyConfig) error {
+			func(context.Context, compozyconfig.HomePaths, compozyconfig.WriteTarget, compozyconfig.ProviderProxyConfig) error {
 				return forcedErr
 			},
 		)
@@ -189,6 +189,68 @@ func TestSaveProviderProxyRollbackSafety(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("Should preserve untouched Vault secret on partial proxy writes and treat missing management ref as optional",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			home := testHomePaths(t)
+			db := openDaemonTestGlobalDB(t)
+			secrets, err := vault.NewService(db, vault.NewFileKeyProvider(t.TempDir(), nil))
+			if err != nil {
+				t.Fatalf("vault.NewService() error = %v", err)
+			}
+			if _, err := secrets.PutSecret(ctx, providerproxy.ClientRef, "", "saved-client"); err != nil {
+				t.Fatal(err)
+			}
+			gotMgmt, err := resolveProviderProxySecret(ctx, secrets, providerproxy.ManagementRef)
+			if err != nil || gotMgmt != "" {
+				t.Fatalf("missing ManagementRef = %q (err=%v), want empty nil", gotMgmt, err)
+			}
+			d := &Daemon{homePaths: home}
+			cfg := compozyconfig.DefaultProviderProxyConfig()
+			cfg.Enabled = true
+			cfg.BaseURL = "http://127.0.0.1:8317"
+			cfg.ClientKeyRef = providerproxy.ClientRef
+			cfg.ManagementKeyRef = providerproxy.ManagementRef
+			noopOverlay := func(
+				context.Context,
+				compozyconfig.HomePaths,
+				compozyconfig.WriteTarget,
+				compozyconfig.ProviderProxyConfig,
+			) error {
+				return nil
+			}
+			if err := d.saveProviderProxyWith(
+				ctx,
+				nil,
+				secrets,
+				cfg,
+				map[string]string{providerproxy.ManagementRef: "added-mgmt"},
+				noopOverlay,
+			); err != nil {
+				t.Fatalf("saveProviderProxyWith(mgmt only) error = %v", err)
+			}
+			if err := d.saveProviderProxyWith(
+				ctx,
+				nil,
+				secrets,
+				cfg,
+				map[string]string{providerproxy.ClientRef: "rotated-client"},
+				noopOverlay,
+			); err != nil {
+				t.Fatalf("saveProviderProxyWith(client only) error = %v", err)
+			}
+			gotClient, err := secrets.ResolveRef(ctx, providerproxy.ClientRef)
+			if err != nil || gotClient != "rotated-client" {
+				t.Fatalf("ClientRef = %q (err=%v), want rotated-client", gotClient, err)
+			}
+			gotMgmt, err = secrets.ResolveRef(ctx, providerproxy.ManagementRef)
+			if err != nil || gotMgmt != "added-mgmt" {
+				t.Fatalf("ManagementRef = %q (err=%v), want added-mgmt", gotMgmt, err)
+			}
+		},
+	)
 }
 
 func TestSaveProviderProxySettingsBaseline(t *testing.T) {
@@ -360,7 +422,7 @@ func TestSaveProviderProxySettingsBaseline(t *testing.T) {
 			secrets,
 			connected,
 			map[string]string{providerproxy.ClientRef: "cand-before"},
-			func(compozyconfig.HomePaths, compozyconfig.WriteTarget, compozyconfig.ProviderProxyConfig) error {
+			func(context.Context, compozyconfig.HomePaths, compozyconfig.WriteTarget, compozyconfig.ProviderProxyConfig) error {
 				overlayCalled = true
 				return nil
 			},
@@ -387,8 +449,13 @@ func TestSaveProviderProxySettingsBaseline(t *testing.T) {
 			secrets,
 			connected,
 			map[string]string{providerproxy.ClientRef: "cand-after"},
-			func(hp compozyconfig.HomePaths, tgt compozyconfig.WriteTarget, c compozyconfig.ProviderProxyConfig) error {
-				if writeErr := writeProviderProxyOverlay(hp, tgt, c); writeErr != nil {
+			func(
+				wCtx context.Context,
+				hp compozyconfig.HomePaths,
+				tgt compozyconfig.WriteTarget,
+				c compozyconfig.ProviderProxyConfig,
+			) error {
+				if writeErr := writeProviderProxyOverlay(wCtx, hp, tgt, c); writeErr != nil {
 					return writeErr
 				}
 				cancelAfter()
@@ -542,6 +609,199 @@ func TestSaveProviderProxySettingsBaseline(t *testing.T) {
 			if st := state.providerProxy.Status(); st.BaseURL != diskCfg.ProviderProxy.BaseURL ||
 				st.Enabled != diskCfg.ProviderProxy.Enabled {
 				t.Fatalf("service status = %+v, disk ProviderProxy = %+v", st, diskCfg.ProviderProxy)
+			}
+		},
+	)
+
+	t.Run(
+		"Should not restore earlier secret on failed disconnect after intervening put and delete",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			home := testHomePaths(t)
+			db := openDaemonTestGlobalDB(t)
+			keyDir := t.TempDir()
+			svcA, err := vault.NewService(db, vault.NewFileKeyProvider(keyDir, nil))
+			if err != nil {
+				t.Fatalf("vault.NewService(A) error = %v", err)
+			}
+			svcB, err := vault.NewService(db, vault.NewFileKeyProvider(keyDir, nil))
+			if err != nil {
+				t.Fatalf("vault.NewService(B) error = %v", err)
+			}
+			if _, err := svcA.PutSecret(ctx, providerproxy.ClientRef, "", "original-client-key"); err != nil {
+				t.Fatal(err)
+			}
+			d := &Daemon{homePaths: home}
+			forcedErr := errors.New("forced disconnect overlay failure")
+			err = d.saveProviderProxyWith(
+				ctx,
+				nil,
+				svcA,
+				compozyconfig.DefaultProviderProxyConfig(),
+				map[string]string{providerproxy.ClientRef: ""},
+				func(context.Context, compozyconfig.HomePaths, compozyconfig.WriteTarget, compozyconfig.ProviderProxyConfig) error {
+					if _, resolveErr := svcB.ResolveRef(ctx, providerproxy.ClientRef); !errors.Is(
+						resolveErr,
+						vault.ErrSecretNotFound,
+					) {
+						t.Fatalf("expected deleted secret before intervening write, err=%v", resolveErr)
+					}
+					if _, putErr := svcB.PutSecret(
+						ctx,
+						providerproxy.ClientRef,
+						"",
+						"recreated-client-key",
+					); putErr != nil {
+						t.Fatalf("intervening PutSecret() error = %v", putErr)
+					}
+					if delErr := svcB.DeleteSecret(ctx, providerproxy.ClientRef); delErr != nil {
+						t.Fatalf("intervening DeleteSecret() error = %v", delErr)
+					}
+					return forcedErr
+				},
+			)
+			if !errors.Is(err, forcedErr) {
+				t.Fatalf("saveProviderProxyWith() error = %v, want %v", err, forcedErr)
+			}
+			if got, resolveErr := svcA.ResolveRef(ctx, providerproxy.ClientRef); !errors.Is(
+				resolveErr,
+				vault.ErrSecretNotFound,
+			) {
+				t.Fatalf(
+					"ClientRef = %q (err=%v), want ErrSecretNotFound after intervening put+delete",
+					got,
+					resolveErr,
+				)
+			}
+			// Without an intervening mutation, a failed disconnect still restores the prior secret.
+			if _, err := svcA.PutSecret(ctx, providerproxy.ClientRef, "", "restorable-client-key"); err != nil {
+				t.Fatal(err)
+			}
+			err = d.saveProviderProxyWith(
+				ctx,
+				nil,
+				svcA,
+				compozyconfig.DefaultProviderProxyConfig(),
+				map[string]string{providerproxy.ClientRef: ""},
+				func(context.Context, compozyconfig.HomePaths, compozyconfig.WriteTarget, compozyconfig.ProviderProxyConfig) error {
+					return forcedErr
+				},
+			)
+			if !errors.Is(err, forcedErr) {
+				t.Fatalf("saveProviderProxyWith(no interleaving) error = %v, want %v", err, forcedErr)
+			}
+			if got, resolveErr := svcA.ResolveRef(ctx, providerproxy.ClientRef); resolveErr != nil ||
+				got != "restorable-client-key" {
+				t.Fatalf("ClientRef = %q (err=%v), want restorable-client-key", got, resolveErr)
+			}
+		},
+	)
+
+	t.Run("Should honor context cancellation while waiting for overlay lock and apply cleanup timeout option",
+		func(t *testing.T) {
+			t.Parallel()
+			if got := (&Daemon{}).proxyCleanupTimeout(); got != defaultProviderProxyCleanupTimeout {
+				t.Fatalf("default proxyCleanupTimeout() = %v, want %v", got, defaultProviderProxyCleanupTimeout)
+			}
+			custom := &Daemon{}
+			WithProviderProxyCleanupTimeout(125 * time.Millisecond)(custom)
+			WithProviderProxyCleanupTimeout(0)(custom)
+			if got := custom.proxyCleanupTimeout(); got != 125*time.Millisecond {
+				t.Fatalf("configured proxyCleanupTimeout() = %v, want 125ms", got)
+			}
+
+			home := testHomePaths(t)
+			target, err := compozyconfig.ResolveConfigWriteTarget(home, "", compozyconfig.WriteScopeUser, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			lockHeld := make(chan struct{})
+			releaseLock := make(chan struct{})
+			holderErr := make(chan error, 1)
+			go func() {
+				holderErr <- compozyconfig.WithConfigOverlayLock(
+					t.Context(),
+					home,
+					func(_ *compozyconfig.OverlayWriteLock) error {
+						close(lockHeld)
+						<-releaseLock
+						return nil
+					},
+				)
+			}()
+			<-lockHeld
+			waitCtx, cancel := context.WithCancel(t.Context())
+			cancel()
+			err = writeProviderProxyOverlay(waitCtx, home, target, compozyconfig.DefaultProviderProxyConfig())
+			close(releaseLock)
+			if holdErr := <-holderErr; holdErr != nil {
+				t.Fatalf("lock holder error = %v", holdErr)
+			}
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("writeProviderProxyOverlay(canceled) error = %v, want context.Canceled", err)
+			}
+		},
+	)
+
+	t.Run("Should report apply failure and preserve active snapshot when provider proxy apply is canceled",
+		func(t *testing.T) {
+			t.Parallel()
+			home := testHomePaths(t)
+			initial := compozyconfig.DefaultWithHome(home)
+			initial.Log.Level = "info"
+			d := &Daemon{homePaths: home, config: initial}
+			state := &bootState{
+				cfg:      initial,
+				logger:   discardLogger(),
+				logLevel: new(slog.LevelVar),
+			}
+			state.activeCfg.Store(&initial)
+
+			upstream := proxytest.New(t)
+			enteredSave := make(chan struct{})
+			releaseSave := make(chan struct{})
+			state.providerProxy = providerproxy.New(providerproxy.Options{
+				Config:    initial.ProviderProxy,
+				Providers: compozyconfig.CloneConfig(&initial).Providers,
+				Save: func(_ context.Context, _ compozyconfig.ProviderProxyConfig, _ map[string]string) error {
+					close(enteredSave)
+					<-releaseSave
+					return nil
+				},
+			})
+
+			connectErr := make(chan error, 1)
+			go func() {
+				_, err := state.providerProxy.Connect(t.Context(), providerproxy.ConnectRequest{
+					BaseURL:       upstream.URL,
+					ClientKey:     upstream.ClientKey,
+					ManagementKey: upstream.ManagementKey,
+				})
+				connectErr <- err
+			}()
+			<-enteredSave
+
+			next := compozyconfig.CloneConfig(&initial)
+			next.Log.Level = "debug"
+			next.ProviderProxy.RecheckAccounts = !initial.ProviderProxy.RecheckAccounts
+
+			applyCtx, cancelApply := context.WithCancel(t.Context())
+			cancelApply()
+			failures := daemonSettingsRuntimeApplier{daemon: d, state: state}.ApplyActiveConfig(applyCtx, &next)
+			close(releaseSave)
+			if err := <-connectErr; err != nil {
+				t.Fatalf("Connect() error = %v", err)
+			}
+			if len(failures) == 0 || failures[0].Subsystem != "provider_proxy" {
+				t.Fatalf("ApplyActiveConfig() failures = %+v, want provider_proxy failure", failures)
+			}
+			if active := state.activeCfg.Load(); active.Log.Level != "info" ||
+				active.ProviderProxy.RecheckAccounts != initial.ProviderProxy.RecheckAccounts {
+				t.Fatalf("activeCfg mutated despite canceled provider_proxy apply: %+v", active)
+			}
+			if d.config.Log.Level != "info" {
+				t.Fatalf("d.config.Log.Level = %q, want info", d.config.Log.Level)
 			}
 		},
 	)

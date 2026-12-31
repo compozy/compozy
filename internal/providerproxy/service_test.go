@@ -196,14 +196,35 @@ func TestRouteDiscovery(t *testing.T) {
 		cfg := config.Config{
 			Providers: map[string]config.ProviderConfig{"claude": {Command: "custom"}, "agy": {Command: "custom"}},
 		}
-		s.Apply(t.Context(), &cfg, false)
+		if err := s.Apply(t.Context(), &cfg, false); err != nil {
+			t.Fatalf("Apply() error = %v", err)
+		}
 		v, err := s.Connect(
 			t.Context(),
 			ConnectRequest{BaseURL: srv.URL, ClientKey: srv.ClientKey, ManagementKey: srv.ManagementKey},
 		)
+		if err != nil || v.Providers[0].Route != RouteDirect || v.Providers[1].Route != RouteAutomatic ||
+			v.Providers[2].Route != RouteDirect || !v.Providers[0].CommandOverride {
+			t.Fatalf("repeat connect altered saved routes: err=%v providers=%+v", err, v.Providers)
+		}
+		v, err = s.Connect(
+			t.Context(),
+			ConnectRequest{
+				BaseURL:       srv.URL,
+				KeysFromVault: true,
+				Providers: map[string]string{
+					ProviderClaude: RouteAutomatic,
+					ProviderCodex:  RouteAutomatic,
+					ProviderAgy:    RouteAutomatic,
+				},
+			},
+		)
 		if err != nil || v.Providers[0].ActiveRoute != "proxy" || !v.Providers[0].CommandOverride ||
-			v.Providers[2].ActiveRoute != "custom_command" {
+			v.Providers[1].ActiveRoute != "proxy" || v.Providers[2].ActiveRoute != "custom_command" {
 			t.Fatal("lost command facts")
+		}
+		if _, err := s.Disconnect(t.Context()); err != nil {
+			t.Fatal(err)
 		}
 		before := srv.Hits(credentialsPath)
 		srv.Set("/v1/models", proxytest.Response{Status: 200, Body: `{"data":[{"id":"chat","owned_by":"openai"}]}`})
@@ -527,7 +548,7 @@ func TestCredentialCooldownsAndAgyQuota(t *testing.T) {
 
 func TestOriginScopedRefusalAndReconnect(t *testing.T) {
 	t.Parallel()
-	t.Run("Should scope management key refusals to the origin", func(t *testing.T) {
+	t.Run("Should scope management key refusals to origin while allowing explicit connect retries", func(t *testing.T) {
 		s, srvA, _ := fixture(t)
 		srvB := proxytest.New(t)
 		srvB.ManagementKey = srvA.ManagementKey
@@ -537,18 +558,59 @@ func TestOriginScopedRefusalAndReconnect(t *testing.T) {
 			ConnectRequest{BaseURL: srvB.URL, ClientKey: srvB.ClientKey, ManagementKey: srvB.ManagementKey},
 		)
 		assertProblemCode(t, err, ProblemCodeManagementKeyRefused)
+		hitsB := srvB.Hits(credentialsPath)
+		if hitsB != 1 {
+			t.Fatalf("origin B management hits = %d, want 1", hitsB)
+		}
 		if _, err := s.Poll(t.Context()); err != nil {
 			t.Fatalf("failed candidate poisoned saved origin: %v", err)
 		}
 		srvA.Set(credentialsPath, proxytest.Response{Status: 401})
+		hitsABeforeRefusal := srvA.Hits(credentialsPath)
 		_, err = s.Poll(t.Context())
 		assertProblemCode(t, err, ProblemCodeManagementKeyRefused)
+		hitsAAfterRefusal := srvA.Hits(credentialsPath)
+		if hitsAAfterRefusal != hitsABeforeRefusal+1 {
+			t.Fatalf("origin A management hits = %d, want %d", hitsAAfterRefusal, hitsABeforeRefusal+1)
+		}
+		// Automatic polling on refused origin A stays suppressed without hitting upstream again.
+		_, err = s.Poll(t.Context())
+		assertProblemCode(t, err, ProblemCodeManagementKeyRefused)
+		if srvA.Hits(credentialsPath) != hitsAAfterRefusal {
+			t.Fatalf(
+				"automatic polling bypassed refusal gate: hits=%d want=%d",
+				srvA.Hits(credentialsPath),
+				hitsAAfterRefusal,
+			)
+		}
+		// Explicit Connect to restored origin B clears only origin B's refusal and retries once.
 		srvB.Set(credentialsPath, proxytest.Response{Status: 200, Body: `{"files":[]}`})
 		if _, err := s.Connect(
 			t.Context(),
 			ConnectRequest{BaseURL: srvB.URL, ClientKey: srvB.ClientKey, ManagementKey: srvB.ManagementKey},
 		); err != nil {
-			t.Fatalf("refusal on origin A blocked origin B: %v", err)
+			t.Fatalf("explicit reconnect to restored origin B failed: %v", err)
+		}
+		if srvB.Hits(credentialsPath) != hitsB+1 {
+			t.Fatalf("origin B management hits = %d, want %d", srvB.Hits(credentialsPath), hitsB+1)
+		}
+		// Origin A's refusal entry was not cleared by reconnecting to origin B, and fresh origin C connects cleanly.
+		if err := s.gate.mu.LockContext(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		originARefused := s.gate.refused[refusalDigest(srvA.URL, srvA.ManagementKey)]
+		s.gate.mu.Unlock()
+		if !originARefused {
+			t.Fatal("explicit connect to origin B cleared unrelated refusal for origin A")
+		}
+		srvC := proxytest.New(t)
+		srvC.ManagementKey = srvA.ManagementKey
+		srvC.Set(credentialsPath, proxytest.Response{Status: 200, Body: `{"files":[]}`})
+		if _, err := s.Connect(
+			t.Context(),
+			ConnectRequest{BaseURL: srvC.URL, ClientKey: srvC.ClientKey, ManagementKey: srvC.ManagementKey},
+		); err != nil {
+			t.Fatalf("refusal on origin A blocked fresh origin C: %v", err)
 		}
 	})
 	t.Run("Should preserve recheck and resume settings across reconnect", func(t *testing.T) {
@@ -717,6 +779,83 @@ func TestCancellationAndBudgets(t *testing.T) {
 		}
 		_, err := s.Connect(t.Context(), ConnectRequest{BaseURL: srv.URL, ClientKey: srv.ClientKey})
 		assertProblemCode(t, err, ProblemCodeUnreachable)
+	})
+	t.Run("Should apply configured route freshness window and route check deadline", func(t *testing.T) {
+		var blockModels atomic.Bool
+		var modelsHits atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/v1/models":
+				modelsHits.Add(1)
+				if blockModels.Load() {
+					<-r.Context().Done()
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"data":[{"id":"gpt-5"}]}`))
+			case credentialsPath:
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"files":[{"provider":"codex","auth_index":"a"}]}`))
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}))
+		t.Cleanup(srv.Close)
+
+		var nowMu sync.Mutex
+		now := time.Date(2026, time.December, 30, 12, 0, 0, 0, time.UTC)
+		refs := map[string]string{}
+		s := New(Options{
+			Config:               config.DefaultProviderProxyConfig(),
+			RouteFreshnessWindow: 50 * time.Millisecond,
+			RouteCheckDeadline:   120 * time.Millisecond,
+			Now: func() time.Time {
+				nowMu.Lock()
+				defer nowMu.Unlock()
+				return now
+			},
+			Resolve: func(_ context.Context, ref string) (string, error) { return refs[ref], nil },
+			Save: func(_ context.Context, _ config.ProviderProxyConfig, v map[string]string) error {
+				maps.Copy(refs, v)
+				return nil
+			},
+		})
+		if _, err := s.Connect(
+			t.Context(),
+			ConnectRequest{BaseURL: srv.URL, ClientKey: "client-k", ManagementKey: "mgmt-k"},
+		); err != nil {
+			t.Fatalf("Connect() error = %v", err)
+		}
+		hitsAfterConnect := modelsHits.Load()
+		if route, err := s.Route(t.Context(), ProviderCodex); err != nil || route == nil {
+			t.Fatalf("fresh Route() route=%v err=%v", route, err)
+		}
+		if modelsHits.Load() != hitsAfterConnect {
+			t.Fatalf("fresh Route() triggered upstream check: hits=%d want=%d", modelsHits.Load(), hitsAfterConnect)
+		}
+		nowMu.Lock()
+		now = now.Add(60 * time.Millisecond)
+		nowMu.Unlock()
+		if route, err := s.Route(t.Context(), ProviderCodex); err != nil || route == nil {
+			t.Fatalf("stale Route() route=%v err=%v", route, err)
+		}
+		if modelsHits.Load() != hitsAfterConnect+1 {
+			t.Fatalf("stale Route() did not refresh: hits=%d want=%d", modelsHits.Load(), hitsAfterConnect+1)
+		}
+		nowMu.Lock()
+		now = now.Add(60 * time.Millisecond)
+		nowMu.Unlock()
+		blockModels.Store(true)
+		start := time.Now()
+		route, err := s.Route(t.Context(), ProviderCodex)
+		elapsed := time.Since(start)
+		if route != nil {
+			t.Fatalf("Route() route=%v on stale timeout, want nil", route)
+		}
+		assertProblemCode(t, err, ProblemCodeUnreachable)
+		if elapsed > time.Second {
+			t.Fatalf("Route() ignored RouteCheckDeadline: elapsed=%v", elapsed)
+		}
 	})
 }
 

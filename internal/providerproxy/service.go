@@ -8,7 +8,6 @@ import (
 	"maps"
 	"reflect"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -29,11 +28,12 @@ const (
 )
 
 type ConnectRequest struct {
-	BaseURL       string            `json:"base_url"`
-	ClientKey     string            `json:"client_key,omitempty"`
-	ManagementKey string            `json:"management_key,omitempty"`
-	KeysFromVault bool              `json:"keys_from_vault,omitempty"`
-	Providers     map[string]string `json:"providers,omitempty"`
+	BaseURL                string            `json:"base_url"`
+	ClientKey              string            `json:"client_key,omitempty"`
+	ManagementKey          string            `json:"management_key,omitempty"`
+	KeysFromVault          bool              `json:"keys_from_vault,omitempty"`
+	AcknowledgePrivateHTTP bool              `json:"acknowledge_private_http,omitempty"`
+	Providers              map[string]string `json:"providers,omitempty"`
 }
 
 func (ConnectRequest) LogValue() slog.Value       { return slog.StringValue("[redacted]") }
@@ -47,19 +47,21 @@ type Patch struct {
 }
 
 type Options struct {
-	Config             config.ProviderProxyConfig
-	Providers          map[string]config.ProviderConfig
-	Resolve            func(context.Context, string) (string, error)
-	Save               func(context.Context, config.ProviderProxyConfig, map[string]string) error
-	WithSaveLock       func(context.Context, func(context.Context) error) error
-	Logger             *slog.Logger
-	Now                func() time.Time
-	RequestTimeout     time.Duration
-	VerifyTimeout      time.Duration
-	IdlePollInterval   time.Duration
-	ActivePollInterval time.Duration
-	FailureThreshold   int
-	MaxResponseBytes   int64
+	Config               config.ProviderProxyConfig
+	Providers            map[string]config.ProviderConfig
+	Resolve              func(context.Context, string) (string, error)
+	Save                 func(context.Context, config.ProviderProxyConfig, map[string]string) error
+	WithSaveLock         func(context.Context, func(context.Context) error) error
+	Logger               *slog.Logger
+	Now                  func() time.Time
+	RequestTimeout       time.Duration
+	VerifyTimeout        time.Duration
+	RouteFreshnessWindow time.Duration
+	RouteCheckDeadline   time.Duration
+	IdlePollInterval     time.Duration
+	ActivePollInterval   time.Duration
+	FailureThreshold     int
+	MaxResponseBytes     int64
 }
 
 type Service struct {
@@ -107,148 +109,6 @@ func (s *Service) Status() Status {
 		p.ReopensAt = copyTime(p.ReopensAt)
 	}
 	return v
-}
-
-func (s *Service) resolve(ctx context.Context, cfg config.ProviderProxyConfig) (credentials, error) {
-	var k credentials
-	if s.opt.Resolve != nil {
-		var err error
-		k.client, err = s.opt.Resolve(ctx, cfg.ClientKeyRef)
-		if err != nil {
-			if ctx.Err() != nil {
-				return credentials{}, ctx.Err()
-			}
-			return credentials{}, ProblemForState(StateClientKeyRefused, "")
-		}
-		if cfg.ManagementKeyRef != "" {
-			k.management, err = s.opt.Resolve(ctx, cfg.ManagementKeyRef)
-			if err != nil {
-				if ctx.Err() != nil {
-					return credentials{}, ctx.Err()
-				}
-				return k, ProblemForState(StateManagementKeyRefused, "")
-			}
-		}
-	}
-	if k.client == "" {
-		return k, ProblemForState(StateClientKeyRefused, "")
-	}
-	if cfg.ManagementKeyRef != "" && k.management == "" {
-		return k, ProblemForState(StateManagementKeyRefused, "")
-	}
-	return k, nil
-}
-
-func (s *Service) Connect(ctx context.Context, r ConnectRequest) (Status, error) {
-	if s.opt.Save == nil {
-		return Status{}, ProblemForState(ReasonOperatorOnly, "")
-	}
-	candidate := config.DefaultProviderProxyConfig()
-	candidate.Enabled = true
-	candidate.BaseURL = r.BaseURL
-	candidate.ClientKeyRef = ClientRef
-	candidate.Providers = maps.Clone(r.Providers)
-	if _, ok := config.ProviderProxyOrigin(candidate.BaseURL); !ok {
-		return Status{}, ProblemForState(ReasonAddressNotAllowed, "")
-	}
-	if candidate.Validate() != nil {
-		return Status{}, ProblemForState(ReasonProviderUnsupported, "")
-	}
-	keys, writes, err := s.connectCredentials(ctx, candidate, r)
-	if err != nil {
-		return Status{}, err
-	}
-	if keys.management != "" {
-		candidate.ManagementKeyRef = ManagementRef
-	}
-	cl := s.newClient(candidate.BaseURL, keys)
-	info, err := cl.Check(ctx)
-	if err != nil {
-		return Status{}, err
-	}
-	if err := s.withSaveLock(ctx, func(saveCtx context.Context) error {
-		if err := s.op.LockContext(saveCtx); err != nil {
-			return err
-		}
-		defer s.op.Unlock()
-		if err := saveCtx.Err(); err != nil {
-			return err
-		}
-		cfg := candidate
-		if s.cfg.Kind != "" || s.cfg.BaseURL != "" {
-			cfg.RecheckAccounts = s.cfg.RecheckAccounts
-			cfg.ResumeSessions = s.cfg.ResumeSessions
-		}
-		cfg.Providers = s.discoverRoutes(info, keys.management, r.Providers)
-		if err := s.opt.Save(saveCtx, cfg, writes); err != nil {
-			return err
-		}
-		s.publish(cfg, cl, info, nil)
-		s.signal()
-		return nil
-	}); err != nil {
-		return Status{}, err
-	}
-	return s.Status(), nil
-}
-
-func (s *Service) connectCredentials(
-	ctx context.Context,
-	cfg config.ProviderProxyConfig,
-	r ConnectRequest,
-) (credentials, map[string]string, error) {
-	keys := credentials{r.ClientKey, r.ManagementKey}
-	writes := map[string]string{ClientRef: r.ClientKey, ManagementRef: r.ManagementKey}
-	if r.KeysFromVault {
-		var err error
-		keys, err = s.resolve(ctx, cfg)
-		if err != nil {
-			return credentials{}, nil, err
-		}
-		keys.management, err = s.opt.Resolve(ctx, ManagementRef)
-		if err != nil {
-			return credentials{}, nil, ProblemForState(StateManagementKeyRefused, "")
-		}
-		writes = nil
-	}
-	if keys.client != "" && strings.Contains(cfg.BaseURL, keys.client) ||
-		keys.management != "" && strings.Contains(cfg.BaseURL, keys.management) {
-		return credentials{}, nil, ProblemForState(ReasonAddressNotAllowed, "")
-	}
-	return keys, writes, nil
-}
-
-func (s *Service) discoverRoutes(info ServerInfo, managementKey string, requested map[string]string) map[string]string {
-	providers := map[string]string{}
-	for _, id := range []string{ProviderClaude, ProviderCodex, ProviderAgy} {
-		has := slices.ContainsFunc(info.Accounts, func(a Account) bool { return a.Family == id })
-		if managementKey == "" {
-			for _, owner := range info.Owners {
-				if id == ProviderAgy {
-					if IsAgyModelOwner(owner) {
-						has = true
-						break
-					}
-					continue
-				}
-				if family(owner) == id {
-					has = true
-					break
-				}
-			}
-		}
-		route := RouteDirect
-		if has && requested[id] != RouteDirect && !s.bound(id) {
-			route = RouteAutomatic
-		}
-		providers[id] = route
-	}
-	return providers
-}
-
-func (s *Service) bound(id string) bool {
-	p := s.opt.Providers[id]
-	return p.EffectiveAuthMode() == config.ProviderAuthModeBoundSecret
 }
 
 func (s *Service) Update(ctx context.Context, p Patch) (Status, error) {
@@ -398,6 +258,7 @@ func (s *Service) publishResult(
 ) {
 	s.mu.Lock()
 	before := s.status
+	beforeRouteIDs := s.activeRouteIDsLocked()
 	oldAccounts := s.info.Accounts
 	now := s.now().UTC()
 	s.applyPublishedStateLocked(cfg, cl, info, err, clientChecked, now)
@@ -408,15 +269,19 @@ func (s *Service) publishResult(
 		}
 	}
 	s.status = after
+	afterRouteIDs := s.activeRouteIDsLocked()
+	newAccounts := s.info.Accounts
 	subs := maps.Clone(s.subs)
 	s.mu.Unlock()
 	if before.State != after.State {
 		s.opt.Logger.Info("provider_proxy.state_changed", "state", after.State, "checked_at", now)
 	}
 	for i, p := range after.Providers {
-		if i < len(before.Providers) && reflect.DeepEqual(before.Providers[i], p) && before.BaseURL == after.BaseURL &&
+		if i < len(before.Providers) && reflect.DeepEqual(before.Providers[i], p) &&
+			before.BaseURL == after.BaseURL &&
 			before.State == after.State &&
-			reflect.DeepEqual(oldAccounts, s.info.Accounts) {
+			beforeRouteIDs[p.ProviderID] == afterRouteIDs[p.ProviderID] &&
+			reflect.DeepEqual(oldAccounts, newAccounts) {
 			continue
 		}
 		s.opt.Logger.Info(

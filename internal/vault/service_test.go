@@ -1053,3 +1053,107 @@ func TestDecryptValueRejectsMalformedPayloads(t *testing.T) {
 		})
 	}
 }
+
+type blockingPutVaultStore struct {
+	*memoryVaultStore
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (b *blockingPutVaultStore) PutVaultSecret(ctx context.Context, record Record) error {
+	b.once.Do(func() {
+		close(b.entered)
+		<-b.release
+	})
+	return b.memoryVaultStore.PutVaultSecret(ctx, record)
+}
+
+func TestServiceWriteLockCancellationAndRollbackVersion(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should honor context cancellation while write lock is held", func(t *testing.T) {
+		t.Parallel()
+		store := &blockingPutVaultStore{
+			memoryVaultStore: newMemoryVaultStore(),
+			entered:          make(chan struct{}),
+			release:          make(chan struct{}),
+		}
+		svc, err := NewService(store, staticKeyProvider{key: bytes.Repeat([]byte{7}, keySizeBytes)})
+		if err != nil {
+			t.Fatalf("NewService() error = %v", err)
+		}
+		const ref = "vault:providers/custom/lock-test"
+		putErr := make(chan error, 1)
+		go func() {
+			_, err := svc.PutSecret(t.Context(), ref, "token", "initial")
+			putErr <- err
+		}()
+		<-store.entered
+
+		canceledCtx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if _, err := svc.PutSecret(canceledCtx, ref, "token", "other"); !errors.Is(err, context.Canceled) {
+			t.Fatalf("PutSecret(canceled) error = %v, want context.Canceled", err)
+		}
+		if err := svc.DeleteSecret(canceledCtx, ref); !errors.Is(err, context.Canceled) {
+			t.Fatalf("DeleteSecret(canceled) error = %v, want context.Canceled", err)
+		}
+		if _, _, err := svc.SwapSecret(canceledCtx, ref, "token", "other"); !errors.Is(err, context.Canceled) {
+			t.Fatalf("SwapSecret(canceled) error = %v, want context.Canceled", err)
+		}
+		if _, err := svc.RevertSecret(canceledCtx, &SecretRollback{ref: ref}); !errors.Is(err, context.Canceled) {
+			t.Fatalf("RevertSecret(canceled) error = %v, want context.Canceled", err)
+		}
+
+		close(store.release)
+		if err := <-putErr; err != nil {
+			t.Fatalf("initial PutSecret() error = %v", err)
+		}
+	})
+
+	t.Run("Should suppress fallback rollback after intervening put and delete", func(t *testing.T) {
+		t.Parallel()
+		svc, err := NewService(newMemoryVaultStore(), staticKeyProvider{key: bytes.Repeat([]byte{9}, keySizeBytes)})
+		if err != nil {
+			t.Fatalf("NewService() error = %v", err)
+		}
+		const ref = "vault:providers/custom/fallback-rollback"
+		if _, err := svc.PutSecret(t.Context(), ref, "token", "v1"); err != nil {
+			t.Fatal(err)
+		}
+		rb, changed, err := svc.SwapSecret(t.Context(), ref, "", "")
+		if err != nil || !changed || rb == nil {
+			t.Fatalf("SwapSecret(delete) changed=%v rb=%v err=%v", changed, rb, err)
+		}
+		if _, err := svc.PutSecret(t.Context(), ref, "token", "v2"); err != nil {
+			t.Fatal(err)
+		}
+		if err := svc.DeleteSecret(t.Context(), ref); err != nil {
+			t.Fatal(err)
+		}
+		reverted, err := svc.RevertSecret(t.Context(), rb)
+		if err != nil || reverted {
+			t.Fatalf("RevertSecret() reverted=%v err=%v, want false nil", reverted, err)
+		}
+		if _, err := svc.ResolveRef(t.Context(), ref); !errors.Is(err, ErrSecretNotFound) {
+			t.Fatalf("ResolveRef() error = %v, want ErrSecretNotFound", err)
+		}
+		// Without an intervening mutation, fallback rollback still restores the prior value.
+		if _, err := svc.PutSecret(t.Context(), ref, "token", "v3"); err != nil {
+			t.Fatal(err)
+		}
+		rb, changed, err = svc.SwapSecret(t.Context(), ref, "", "")
+		if err != nil || !changed || rb == nil {
+			t.Fatalf("SwapSecret(delete 2) changed=%v rb=%v err=%v", changed, rb, err)
+		}
+		reverted, err = svc.RevertSecret(t.Context(), rb)
+		if err != nil || !reverted {
+			t.Fatalf("RevertSecret(clean) reverted=%v err=%v, want true nil", reverted, err)
+		}
+		got, err := svc.ResolveRef(t.Context(), ref)
+		if err != nil || got != "v3" {
+			t.Fatalf("ResolveRef() = %q (err=%v), want v3", got, err)
+		}
+	})
+}

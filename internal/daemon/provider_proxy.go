@@ -12,7 +12,27 @@ import (
 	"github.com/compozy/compozy/internal/vault"
 )
 
-const providerProxyConfigKindKey = "kind"
+const (
+	providerProxyConfigKindKey         = "kind"
+	defaultProviderProxyCleanupTimeout = 5 * time.Second
+)
+
+// WithProviderProxyCleanupTimeout overrides the detached cleanup deadline used when
+// rolling back provider proxy secrets or syncing the active settings baseline.
+func WithProviderProxyCleanupTimeout(timeout time.Duration) Option {
+	return func(d *Daemon) {
+		if timeout > 0 {
+			d.providerProxyCleanupDelay = timeout
+		}
+	}
+}
+
+func (d *Daemon) proxyCleanupTimeout() time.Duration {
+	if d != nil && d.providerProxyCleanupDelay > 0 {
+		return d.providerProxyCleanupDelay
+	}
+	return defaultProviderProxyCleanupTimeout
+}
 
 type proxyBaselineSyncerKey struct{}
 
@@ -82,7 +102,7 @@ func (d *Daemon) saveProviderProxyWith(
 	v *vault.Service,
 	cfg config.ProviderProxyConfig,
 	writes map[string]string,
-	writeOverlay func(config.HomePaths, config.WriteTarget, config.ProviderProxyConfig) error,
+	writeOverlay func(context.Context, config.HomePaths, config.WriteTarget, config.ProviderProxyConfig) error,
 ) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -91,14 +111,14 @@ func (d *Daemon) saveProviderProxyWith(
 	if err != nil {
 		return err
 	}
-	rollback, err := syncProviderProxySecrets(ctx, v, writes)
+	rollback, err := syncProviderProxySecrets(ctx, v, writes, d.proxyCleanupTimeout())
 	if err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
 		return rollback(err)
 	}
-	if err := writeOverlay(d.homePaths, target, cfg); err != nil {
+	if err := writeOverlay(ctx, d.homePaths, target, cfg); err != nil {
 		return rollback(err)
 	}
 	return d.syncProviderProxyBaseline(ctx, state, cfg)
@@ -112,7 +132,7 @@ func (d *Daemon) syncProviderProxyBaseline(
 	if state == nil {
 		return nil
 	}
-	undoCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	undoCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), d.proxyCleanupTimeout())
 	defer cancel()
 	if syncer, ok := ctx.Value(proxyBaselineSyncerKey{}).(settingspkg.ProviderProxyBaselineSyncer); ok {
 		if err := syncer.SyncActiveProviderProxy(undoCtx, cfg); err != nil {
@@ -146,13 +166,17 @@ func syncProviderProxySecrets(
 	ctx context.Context,
 	v *vault.Service,
 	writes map[string]string,
+	cleanupTimeout time.Duration,
 ) (func(error) error, error) {
 	if v == nil && len(writes) > 0 {
 		return nil, vault.ErrSecretNotFound
 	}
+	if cleanupTimeout <= 0 {
+		cleanupTimeout = defaultProviderProxyCleanupTimeout
+	}
 	applied := make([]*vault.SecretRollback, 0, len(writes))
 	rollback := func(cause error) error {
-		undo, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		undo, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 		defer cancel()
 		for _, rb := range applied {
 			if _, err := v.RevertSecret(undo, rb); err != nil {
@@ -174,36 +198,42 @@ func syncProviderProxySecrets(
 }
 
 func writeProviderProxyOverlay(
+	ctx context.Context,
 	homePaths config.HomePaths,
 	target config.WriteTarget,
 	cfg config.ProviderProxyConfig,
 ) error {
-	_, err := config.EditConfigOverlay(homePaths, "", target, func(ed *config.OverlayEditor) error {
-		path := []string{"provider_proxy"}
-		if ed.HasPath(path) {
-			if err := ed.Delete(path); err != nil {
-				return err
-			}
-		}
-		if cfg.BaseURL == "" {
-			return nil
-		}
-		if err := ed.SetTable(path, map[string]any{
-			"enabled":                  cfg.Enabled,
-			providerProxyConfigKindKey: cfg.Kind,
-			"base_url":                 cfg.BaseURL,
-			"client_key_ref":           cfg.ClientKeyRef,
-			"management_key_ref":       cfg.ManagementKeyRef,
-			"recheck_accounts":         cfg.RecheckAccounts,
-			"resume_sessions":          cfg.ResumeSessions,
-		}); err != nil {
+	return config.WithConfigOverlayLock(ctx, homePaths, func(lock *config.OverlayWriteLock) error {
+		if err := ctx.Err(); err != nil {
 			return err
 		}
-		routes := map[string]any{}
-		for id, r := range cfg.Providers {
-			routes[id] = r
-		}
-		return ed.SetTable([]string{"provider_proxy", "providers"}, routes)
+		_, err := lock.EditConfigOverlay("", target, func(ed *config.OverlayEditor) error {
+			path := []string{"provider_proxy"}
+			if ed.HasPath(path) {
+				if err := ed.Delete(path); err != nil {
+					return err
+				}
+			}
+			if cfg.BaseURL == "" {
+				return nil
+			}
+			if err := ed.SetTable(path, map[string]any{
+				"enabled":                  cfg.Enabled,
+				providerProxyConfigKindKey: cfg.Kind,
+				"base_url":                 cfg.BaseURL,
+				"client_key_ref":           cfg.ClientKeyRef,
+				"management_key_ref":       cfg.ManagementKeyRef,
+				"recheck_accounts":         cfg.RecheckAccounts,
+				"resume_sessions":          cfg.ResumeSessions,
+			}); err != nil {
+				return err
+			}
+			routes := map[string]any{}
+			for id, r := range cfg.Providers {
+				routes[id] = r
+			}
+			return ed.SetTable([]string{"provider_proxy", "providers"}, routes)
+		})
+		return err
 	})
-	return err
 }
