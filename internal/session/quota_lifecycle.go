@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -306,28 +307,45 @@ func silentQuotaTurnWaitPayload(
 	return inputSnap, fallbackSource, wait
 }
 
+// CancelStoppedSessionQuotaWaits removes pending quota wait rows for an already-stopped session
+// when an operator stop arrives before the pool reopens.
+func (m *Manager) CancelStoppedSessionQuotaWaits(ctx context.Context, sessionID string) error {
+	return m.cancelQuotaWaitsForLifecycle(ctx, sessionID, "session_stopped")
+}
+
 // cancelQuotaWaitsForLifecycle removes quota wait rows before a stop, archive, or delete transition.
 // Daemon shutdown never calls this, so shutdown preserves wait rows for boot recovery.
-func (m *Manager) cancelQuotaWaitsForLifecycle(ctx context.Context, sessionID, reason string) {
+func (m *Manager) cancelQuotaWaitsForLifecycle(ctx context.Context, sessionID, reason string) error {
+	_, err := m.cancelQuotaWaitsForLifecycleEntries(ctx, sessionID, reason)
+	return err
+}
+
+func (m *Manager) cancelQuotaWaitsForLifecycleEntries(
+	ctx context.Context,
+	sessionID string,
+	reason string,
+) ([]store.SessionInputQueueEntry, error) {
 	if m == nil || strings.TrimSpace(sessionID) == "" {
-		return
+		return nil, nil
 	}
 	targetID := strings.TrimSpace(sessionID)
+	var canceled []store.SessionInputQueueEntry
+	if m.inputQueue != nil {
+		var err error
+		canceled, err = m.inputQueue.CancelLifecycleQuotaWaits(ctx, targetID)
+		if err != nil {
+			m.logger.WarnContext(ctx, "session: cancel quota wait rows for lifecycle failed",
+				"session_id", targetID, "reason", reason, "error", err)
+			return nil, fmt.Errorf("session: cancel quota wait rows for %q (%s): %w", targetID, reason, err)
+		}
+	}
 	m.unregisterQuotaGateSession(targetID)
 	m.quotaWaitTrack.clearSession(targetID)
-	if m.inputQueue == nil {
-		return
-	}
-	canceled, err := m.inputQueue.CancelLifecycleQuotaWaits(ctx, targetID)
-	if err != nil {
-		m.logger.WarnContext(ctx, "session: cancel quota wait rows for lifecycle failed",
-			"session_id", targetID, "reason", reason, "error", err)
-		return
-	}
 	target, _ := m.Get(targetID)
 	for i := range canceled {
 		m.logCanceledQuotaWait(ctx, target, &canceled[i], reason)
 	}
+	return canceled, nil
 }
 
 func (m *Manager) logCanceledQuotaWait(
@@ -399,27 +417,43 @@ func (m *Manager) emitQuotaReplayNotSentMarker(
 	if err != nil {
 		return
 	}
-	if meta, err := m.readMetaWithContext(ctx, sessionID); err == nil {
-		payload, marshalErr := json.Marshal(ev)
-		if marshalErr != nil {
-			return
-		}
-		evID, idErr := store.NewID("ev")
+	meta, err := m.readMetaWithContext(ctx, sessionID)
+	if err != nil {
+		m.logger.WarnContext(ctx, "session: read meta for quota replay not sent marker failed",
+			"session_id", sessionID, "turn_id", turnID, "error", err)
+		return
+	}
+	evID := ""
+	if entryID := strings.TrimSpace(entry.ID); entryID != "" {
+		evID = "quota-not-sent:" + entryID
+	} else {
+		var idErr error
+		evID, idErr = store.NewID("ev")
 		if idErr != nil {
 			return
 		}
-		if _, _, appendErr := m.appendDurableSessionEvent(ctx, sessionID, store.SessionEvent{
-			ID:        evID,
-			SessionID: sessionID,
-			TurnID:    turnID,
-			Type:      ev.Type,
-			AgentName: meta.AgentName,
-			Content:   string(payload),
-			Timestamp: ev.Timestamp,
-		}); appendErr != nil {
-			m.logger.WarnContext(ctx, "session: persist quota replay not sent marker failed",
-				"session_id", sessionID, "turn_id", turnID, "error", appendErr)
-		}
+	}
+	ev = transcript.RedactAgentEvent(ev.WithEventID(evID))
+	payload, marshalErr := json.Marshal(ev)
+	if marshalErr != nil {
+		return
+	}
+	persisted, inserted, appendErr := m.appendDurableSessionEvent(ctx, sessionID, store.SessionEvent{
+		ID:        evID,
+		SessionID: sessionID,
+		TurnID:    turnID,
+		Type:      ev.Type,
+		AgentName: meta.AgentName,
+		Content:   string(payload),
+		Timestamp: ev.Timestamp,
+	})
+	if appendErr != nil {
+		m.logger.WarnContext(ctx, "session: persist quota replay not sent marker failed",
+			"session_id", sessionID, "turn_id", turnID, "error", appendErr)
+		return
+	}
+	if inserted {
+		m.publishSessionEventByID(ctx, sessionID, persisted)
 	}
 }
 

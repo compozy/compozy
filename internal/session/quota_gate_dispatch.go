@@ -429,7 +429,7 @@ func (m *Manager) dispatchQuotaWaitSession(sessionID string) {
 	}
 	m.startTrackedPromptTask(func() {
 		ctx := m.fallbackLifecycleContext()
-		if !m.reopenShutdownQuotaWaitSession(ctx, sessionID) {
+		if !m.reopenStoppedQuotaWaitSession(ctx, sessionID) {
 			return
 		}
 		m.startNextQueuedInputPromptWithContext(ctx, sessionID)

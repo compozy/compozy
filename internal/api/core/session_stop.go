@@ -45,6 +45,14 @@ func (h *BaseHandlers) stopSessionWithResult(
 		pending = settlements.HasPendingStopSettlement(info.ID)
 	}
 	if info.State == session.StateStopped && !pending {
+		if canceler, ok := h.Sessions.(interface {
+			CancelStoppedSessionQuotaWaits(context.Context, string) error
+		}); ok {
+			if err := canceler.CancelStoppedSessionQuotaWaits(c.Request.Context(), info.ID); err != nil {
+				h.respondError(c, StatusForSessionError(err), err)
+				return
+			}
+		}
 		if children != nil {
 			children.RequestStopDescendants(c.Request.Context(), info.WorkspaceID, info.ID)
 		}

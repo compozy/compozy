@@ -48,10 +48,11 @@ func (d *Daemon) stopSessions(ctx context.Context, sessions SessionManager) erro
 		}
 		workers.Go(func() {
 			var err error
+			stopCtx := session.WithDaemonStopActor(ctx)
 			if stopper, ok := sessions.(shutdownStopper); ok {
-				err = stopper.StopWithCause(ctx, info.ID, cause, detail)
+				err = stopper.StopWithCause(stopCtx, info.ID, cause, detail)
 			} else {
-				err = sessions.Stop(ctx, info.ID)
+				err = sessions.Stop(stopCtx, info.ID)
 			}
 			if err != nil && !errors.Is(err, session.ErrSessionNotFound) {
 				errs[index] = fmt.Errorf("daemon: stop session %q: %w", info.ID, err)

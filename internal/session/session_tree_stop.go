@@ -223,9 +223,22 @@ func (m *Manager) stopLiveDescendants(ctx context.Context, workspaceID, rootID s
 		var pending []string
 		for i := range rows {
 			row := &rows[i]
-			if !seen[row.ID] && liveState(State(row.State)) && row.ID != rootID && row.ID != actingSessionID(ctx) {
-				pending = append(pending, row.ID)
+			if seen[row.ID] || row.ID == rootID || row.ID == actingSessionID(ctx) {
+				continue
 			}
+			if liveState(State(row.State)) {
+				pending = append(pending, row.ID)
+				continue
+			}
+			childCtx, cancel := context.WithTimeout(ctx, budget)
+			cancelErr := m.CancelStoppedSessionQuotaWaits(childCtx, row.ID)
+			cancel()
+			if cancelErr != nil {
+				m.logger.ErrorContext(ctx, "session.tree.cancel_stopped_quota_waits",
+					"session_id", row.ID, "root_session_id", rootID, "error", cancelErr)
+				continue
+			}
+			seen[row.ID] = true
 		}
 		if len(pending) == 0 {
 			if admitted {

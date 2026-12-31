@@ -23,18 +23,10 @@ WHERE q.quota_wait_json IS NOT NULL
   AND s.archived_at IS NULL
 ORDER BY q.enqueued_at ASC, q.id ASC;
 
--- name: ListShutdownStoppedQuotaWaitSessionIDs :many
+-- name: ListStoppedQuotaWaitSessionIDs :many
 SELECT DISTINCT s.id FROM sessions AS s
 JOIN session_input_queue AS q ON q.session_id = s.id
 WHERE s.state = 'stopped'
-  AND (
-    s.stop_reason = 'shutdown'
-    OR (
-      s.stop_reason = 'user_canceled'
-      AND s.stop_actor = 'daemon'
-      AND s.stop_detail = 'daemon stopped by user'
-    )
-  )
   AND s.archived_at IS NULL
   AND q.quota_wait_json IS NOT NULL
   AND q.status = 'queued'

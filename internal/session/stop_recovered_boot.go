@@ -155,14 +155,62 @@ func (m *Manager) RecoverStaleInputDispatches(ctx context.Context) (int, error) 
 	if m == nil || m.inputQueue == nil {
 		return 0, nil
 	}
+	staleQuotaReplays := m.snapshotDispatchingQuotaReplayWaits(ctx)
 	failed, err := m.inputQueue.FailStaleDispatches(ctx)
 	if failed > 0 {
 		m.logger.Warn("session: failed stale dispatching inputs after restart", "count", failed)
 	}
+	m.recordStaleQuotaReplayNotSentMarkers(ctx, staleQuotaReplays, err != nil)
 	if err != nil {
 		return failed, fmt.Errorf("session: recover stale input dispatches: %w", err)
 	}
 	return failed, m.publishIndeterminateReportNotes(ctx)
+}
+
+func (m *Manager) snapshotDispatchingQuotaReplayWaits(ctx context.Context) []store.SessionInputQueueEntry {
+	waits, err := m.inputQueue.AllPendingQuotaWaits(ctx)
+	if err != nil {
+		m.logger.WarnContext(ctx, "session: list pending quota waits before stale dispatch recovery failed",
+			"error", err)
+		return nil
+	}
+	var dispatching []store.SessionInputQueueEntry
+	for i := range waits {
+		if waits[i].Status == store.SessionInputQueueStatusDispatching &&
+			quotaWaitEntryHoldsOperatorMessage(&waits[i]) {
+			dispatching = append(dispatching, waits[i])
+		}
+	}
+	return dispatching
+}
+
+func (m *Manager) recordStaleQuotaReplayNotSentMarkers(
+	ctx context.Context,
+	entries []store.SessionInputQueueEntry,
+	partialFailure bool,
+) {
+	if len(entries) == 0 {
+		return
+	}
+	var stillDispatching map[string]bool
+	if partialFailure {
+		if remaining, err := m.inputQueue.AllPendingQuotaWaits(ctx); err == nil {
+			stillDispatching = make(map[string]bool, len(remaining))
+			for i := range remaining {
+				if remaining[i].Status == store.SessionInputQueueStatusDispatching {
+					stillDispatching[remaining[i].ID] = true
+				}
+			}
+		}
+	}
+	for i := range entries {
+		entry := &entries[i]
+		if stillDispatching[entry.ID] {
+			continue
+		}
+		m.emitQuotaReplayNotSentMarker(ctx, nil, entry.SessionID, entry)
+		m.logCanceledQuotaWait(ctx, nil, entry, "stale_dispatch_failed")
+	}
 }
 
 func (m *Manager) classifyRecoveredStopError(ctx context.Context, id string, err error) error {

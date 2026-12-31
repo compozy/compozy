@@ -2120,10 +2120,22 @@ func TestSubagentQuotaWaitBehavior(t *testing.T) {
 
 type failingQuotaWaitInputStore struct {
 	*globaldb.GlobalDB
-	enqueueErr       error
-	hasSourceTurnErr error
-	pendingWaitsErr  error
-	pendingWaitsHook func(sessionID string) error
+	enqueueErr         error
+	hasSourceTurnErr   error
+	pendingWaitsErr    error
+	pendingWaitsHook   func(sessionID string) error
+	cancelLifecycleErr error
+}
+
+func (s *failingQuotaWaitInputStore) CancelLifecycleQuotaWaitInputs(
+	ctx context.Context,
+	sessionID string,
+	now time.Time,
+) ([]store.SessionInputQueueEntry, error) {
+	if s.cancelLifecycleErr != nil {
+		return nil, s.cancelLifecycleErr
+	}
+	return s.GlobalDB.CancelLifecycleQuotaWaitInputs(ctx, sessionID, now)
 }
 
 func (s *failingQuotaWaitInputStore) EnqueueQuotaWaitInput(
@@ -3296,4 +3308,674 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("Should cancel quota wait when operator stops a session during daemon shutdown", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+		clock := newTestQuotaClock(now)
+		reopens := now.Add(time.Hour)
+		pools := newMutableTestProviderPools()
+		pools.Set("claude", "", ProviderPoolState{
+			Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+		})
+		router := newBoundTestProxyRouter("claude", "r1")
+		h, db := newQuotaTestHarness(t, clock, pools, router)
+		cleanupTestManager(t, h.manager)
+
+		sOperator, err := h.manager.Create(ctx, new(CreateOpts{
+			AgentName: "coder", Name: "op-during-shutdown", Workspace: h.workspaceID,
+		}))
+		if err != nil {
+			t.Fatalf("Create(sOperator) error = %v", err)
+		}
+		sDaemon, err := h.manager.Create(ctx, new(CreateOpts{
+			AgentName: "coder", Name: "daemon-during-shutdown", Workspace: h.workspaceID,
+		}))
+		if err != nil {
+			t.Fatalf("Create(sDaemon) error = %v", err)
+		}
+		for _, id := range []string{sOperator.ID, sDaemon.ID} {
+			if _, _, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID: "in-" + id, SessionID: id, MessageID: store.QuotaWaitMessageID("t-" + id),
+				Text: "waiting msg", Mode: store.SessionInputQueueModeQueue, HumanIngress: true,
+				QuotaWait: &store.SessionInputQuotaWait{
+					Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: "t-" + id,
+					Provider: "claude", RouteID: "r1", WaitStartedAt: now, RefusedAt: now, Attempt: 1,
+				},
+				Now: now,
+			}); err != nil {
+				t.Fatalf("EnqueueQuotaWaitInput(%s) error = %v", id, err)
+			}
+		}
+
+		// Begin non-restart daemon shutdown; operator stop must still cancel the wait row,
+		// while the daemon's own shutdown stop preserves it (prior StopActor == "").
+		h.manager.BeginDaemonShutdown(false)
+		if err := h.manager.Stop(ctx, sOperator.ID); err != nil {
+			t.Fatalf("Stop(operator during shutdown) error = %v", err)
+		}
+		if err := h.manager.StopWithCause(
+			WithDaemonStopActor(ctx), sDaemon.ID, CauseUserRequested, daemonStoppedDetail,
+		); err != nil {
+			t.Fatalf("StopWithCause(daemon shutdown) error = %v", err)
+		}
+		for _, id := range []string{sOperator.ID, sDaemon.ID} {
+			waitForCondition(t, "session "+id+" finalizes to stopped", func() bool {
+				info, stErr := h.manager.StoredStatus(ctx, id)
+				return stErr == nil && info != nil && info.State == StateStopped
+			})
+		}
+		if rows, err := db.ListPendingQuotaWaitInputsForSession(ctx, sOperator.ID); err != nil || len(rows) != 0 {
+			t.Fatalf("operator stop during daemon shutdown left wait rows = (%+v, %v), want 0", rows, err)
+		}
+		if rows, err := db.ListPendingQuotaWaitInputsForSession(ctx, sDaemon.ID); err != nil || len(rows) != 1 {
+			t.Fatalf("daemon shutdown stop wait rows = (%+v, %v), want 1 preserved", rows, err)
+		}
+	})
+
+	t.Run(
+		"Should preserve quota wait on non-restart daemon stop after an earlier operator stop and resume",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(now)
+			reopens := now.Add(time.Hour)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+			})
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, db := newQuotaTestHarness(t, clock, pools, router)
+			cleanupTestManager(t, h.manager)
+
+			sess, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "prior-human-stop-resume", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create() error = %v", err)
+			}
+			// Earlier operator stop records StopActor="human", which persists across Resume.
+			if err := h.manager.Stop(ctx, sess.ID); err != nil {
+				t.Fatalf("Stop(initial operator) error = %v", err)
+			}
+			waitForCondition(t, "initial operator stop finalizes", func() bool {
+				info, stErr := h.manager.StoredStatus(ctx, sess.ID)
+				return stErr == nil && info != nil && info.State == StateStopped && info.StopActor == stopActorHuman
+			})
+			resumed, err := h.manager.Resume(ctx, sess.ID)
+			if err != nil {
+				t.Fatalf("Resume() error = %v", err)
+			}
+			if info := resumed.Info(); info.State != StateActive || info.StopActor != stopActorHuman {
+				t.Fatalf("resumed info = (state=%q actor=%q), want (active, human)", info.State, info.StopActor)
+			}
+			if _, _, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID: "in-prior-human", SessionID: sess.ID, MessageID: store.QuotaWaitMessageID("t-prior-human"),
+				Text: "waiting after resume", Mode: store.SessionInputQueueModeQueue, HumanIngress: true,
+				QuotaWait: &store.SessionInputQuotaWait{
+					Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: "t-prior-human",
+					Provider: "claude", RouteID: "r1", WaitStartedAt: now, RefusedAt: now, Attempt: 1,
+				},
+				Now: now,
+			}); err != nil {
+				t.Fatalf("EnqueueQuotaWaitInput() error = %v", err)
+			}
+
+			// Non-restart daemon stop must read pendingStopActor ("daemon"), not stale StopActor ("human").
+			h.manager.BeginDaemonShutdown(false)
+			if err := h.manager.StopWithCause(
+				WithDaemonStopActor(ctx), sess.ID, CauseUserRequested, daemonStoppedDetail,
+			); err != nil {
+				t.Fatalf("StopWithCause(daemon stop) error = %v", err)
+			}
+			waitForCondition(t, "non-restart daemon stop finalizes", func() bool {
+				info, stErr := h.manager.StoredStatus(ctx, sess.ID)
+				return stErr == nil && info != nil && info.State == StateStopped && info.StopActor == stopActorDaemon
+			})
+			if rows, err := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID); err != nil || len(rows) != 1 {
+				t.Fatalf("wait rows after non-restart daemon stop = (%+v, %v), want 1 preserved", rows, err)
+			}
+		},
+	)
+
+	t.Run(
+		"Should preserve quota wait without Not sent marker when agent exits first during non-restart daemon shutdown",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(now)
+			reopens := now.Add(time.Hour)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+			})
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, db := newQuotaTestHarness(t, clock, pools, router)
+			cleanupTestManager(t, h.manager)
+
+			sess, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "agent-exits-first-shutdown", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create() error = %v", err)
+			}
+			proc := h.driver.lastProcess()
+			if _, _, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID: "in-exit-first", SessionID: sess.ID, MessageID: store.QuotaWaitMessageID("t-exit-first"),
+				Text: "prompt preserved on shutdown exit", Mode: store.SessionInputQueueModeQueue, HumanIngress: true,
+				QuotaWait: &store.SessionInputQuotaWait{
+					Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: "t-exit-first",
+					UserTurnID: "t-exit-first", Provider: "claude", RouteID: "r1",
+					WaitStartedAt: now, RefusedAt: now, Attempt: 1,
+				},
+				Now: now,
+			}); err != nil {
+				t.Fatalf("EnqueueQuotaWaitInput() error = %v", err)
+			}
+
+			// Daemon shutdown begins, then agent process exits on its own before StopWithCause arrives.
+			h.manager.BeginDaemonShutdown(false)
+			proc.crash(errors.New("SIGTERM"), "")
+			waitForCondition(t, "shutdown exit settles to stopped", func() bool {
+				info, stErr := h.manager.StoredStatus(ctx, sess.ID)
+				return stErr == nil && info != nil && info.State == StateStopped
+			})
+			info, err := h.manager.StoredStatus(ctx, sess.ID)
+			if err != nil || info.StopReason != store.StopUserCanceled || info.StopActor != stopActorDaemon {
+				t.Fatalf("StoredStatus() = (%+v, %v), want user_canceled/daemon", info, err)
+			}
+			if rows, err := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID); err != nil || len(rows) != 1 {
+				t.Fatalf("wait rows after shutdown agent exit = (%+v, %v), want 1 preserved", rows, err)
+			}
+			evs, err := h.manager.Events(ctx, sess.ID, store.EventQuery{Limit: 50})
+			if err != nil {
+				t.Fatalf("Events() error = %v", err)
+			}
+			for _, ev := range evs {
+				if ev.Type != eventspkg.TranscriptMarkerCreated {
+					continue
+				}
+				var agentEv acp.AgentEvent
+				if json.Unmarshal([]byte(ev.Content), &agentEv) != nil {
+					continue
+				}
+				if marker, ok := transcript.ParseMarker(agentEv.Raw); ok &&
+					marker.Kind == transcript.MarkerPromptNotSent {
+					t.Fatalf("unexpected Not sent marker during daemon shutdown exit: %+v", marker)
+				}
+			}
+		},
+	)
+
+	t.Run(
+		"Should preserve waiting children on non-restart daemon stop and cancel them on operator parent stop",
+		func(t *testing.T) {
+			t.Parallel()
+			for _, daemonStop := range []bool{true, false} {
+				name := "operator_parent_stop_daemon_alive"
+				if daemonStop {
+					name = "non_restart_daemon_stop"
+				}
+				t.Run(name, func(t *testing.T) {
+					t.Parallel()
+					ctx := testutil.Context(t)
+					now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+					clock := newTestQuotaClock(now)
+					reopens := now.Add(time.Hour)
+					pools := newMutableTestProviderPools()
+					pools.Set("claude", "", ProviderPoolState{
+						Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+					})
+					router := newBoundTestProxyRouter("claude", "r1")
+					h, db := newQuotaTestHarness(t, clock, pools, router)
+					cleanupTestManager(t, h.manager)
+
+					parent, err := h.manager.Create(ctx, new(CreateOpts{
+						AgentName: "coder", Name: "cascade-parent", Workspace: h.workspaceID,
+					}))
+					if err != nil {
+						t.Fatalf("Create(parent) error = %v", err)
+					}
+					boundChild, err := h.manager.Create(ctx, new(CreateOpts{
+						AgentName: "coder", Name: "cascade-bound-child", Workspace: h.workspaceID,
+						Type: SessionTypeSpawned,
+						Lineage: &store.SessionLineage{
+							ParentSessionID: parent.ID, RootSessionID: parent.ID,
+							SpawnDepth: 1, AutoStopOnParent: true,
+						},
+					}))
+					if err != nil {
+						t.Fatalf("Create(boundChild) error = %v", err)
+					}
+					liveDelegate, err := h.manager.Create(ctx, new(CreateOpts{
+						AgentName: "coder", Name: "cascade-live-delegate", Workspace: h.workspaceID,
+						Type: SessionTypeSpawned,
+						Lineage: &store.SessionLineage{
+							ParentSessionID: parent.ID, RootSessionID: parent.ID,
+							SpawnDepth: 1, AutoStopOnParent: true, SpawnRole: store.SubagentSpawnRole,
+						},
+					}))
+					if err != nil {
+						t.Fatalf("Create(liveDelegate) error = %v", err)
+					}
+					stoppedDelegate, err := h.manager.Create(ctx, new(CreateOpts{
+						AgentName: "coder", Name: "cascade-stopped-delegate", Workspace: h.workspaceID,
+						Type: SessionTypeSpawned,
+						Lineage: &store.SessionLineage{
+							ParentSessionID: parent.ID, RootSessionID: parent.ID,
+							SpawnDepth: 1, AutoStopOnParent: true, SpawnRole: store.SubagentSpawnRole,
+						},
+					}))
+					if err != nil {
+						t.Fatalf("Create(stoppedDelegate) error = %v", err)
+					}
+
+					allIDs := []string{parent.ID, boundChild.ID, liveDelegate.ID, stoppedDelegate.ID}
+					for _, id := range allIDs {
+						if _, _, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+							ID: "in-" + id, SessionID: id, MessageID: store.QuotaWaitMessageID("t-" + id),
+							Text: "waiting msg", Mode: store.SessionInputQueueModeQueue, HumanIngress: true,
+							QuotaWait: &store.SessionInputQuotaWait{
+								Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: "t-" + id,
+								Provider: "claude", RouteID: "r1", WaitStartedAt: now, RefusedAt: now, Attempt: 1,
+							},
+							Now: now,
+						}); err != nil {
+							t.Fatalf("EnqueueQuotaWaitInput(%s) error = %v", id, err)
+						}
+					}
+
+					// Pre-stop stoppedDelegate via shutdown so it starts StateStopped with a preserved wait row.
+					if err := h.manager.StopWithCause(
+						WithDaemonStopActor(ctx), stoppedDelegate.ID, CauseShutdown, daemonRestartStopDetail,
+					); err != nil {
+						t.Fatalf("StopWithCause(stoppedDelegate) error = %v", err)
+					}
+					waitForCondition(t, "stoppedDelegate reaches StateStopped", func() bool {
+						info, stErr := h.manager.StoredStatus(ctx, stoppedDelegate.ID)
+						return stErr == nil && info != nil && info.State == StateStopped
+					})
+
+					for _, child := range []*Session{liveDelegate, stoppedDelegate} {
+						info := child.Info()
+						row := store.SessionSubagent{
+							ID: "sub-" + child.ID, WorkspaceID: h.workspaceID, ParentSessionID: parent.ID,
+							ParentTurnID: "turn-cascade", Origin: store.SubagentOriginDelegated,
+							IdempotencyKey: child.ID, RequestFingerprint: child.ID,
+							Title: info.Name, Depth: 1, WakePolicy: store.SubagentWakePolicySettledOnly,
+						}
+						if _, _, err := db.ReserveSubagent(ctx, &row); err != nil {
+							t.Fatalf("ReserveSubagent(%s) error = %v", child.ID, err)
+						}
+						if _, err := db.LinkChild(ctx, row.ID, child.ID, now); err != nil {
+							t.Fatalf("LinkChild(%s) error = %v", child.ID, err)
+						}
+					}
+
+					svc, err := NewSubagentService(db, h.manager)
+					if err != nil {
+						t.Fatalf("NewSubagentService() error = %v", err)
+					}
+					h.manager.SetSubagentService(svc)
+					// Route boundChild exclusively through reapBoundChildren so liveDelegate exercises subagentService.
+					h.manager.SetSpawnStopHandler(func(stopCtx context.Context, _ *Info, child *Info) error {
+						if child.ID != boundChild.ID {
+							return nil
+						}
+						_, stopErr := h.manager.StopIfParentStopped(
+							stopCtx, child.ID, "spawn_reaper:parent_stopped", nil,
+						)
+						return stopErr
+					})
+
+					if daemonStop {
+						h.manager.BeginDaemonShutdown(false)
+						if err := h.manager.StopWithCause(
+							WithDaemonStopActor(ctx), parent.ID, CauseUserRequested, daemonStoppedDetail,
+						); err != nil {
+							t.Fatalf("StopWithCause(parent daemon stop) error = %v", err)
+						}
+					} else {
+						if err := h.manager.Stop(ctx, parent.ID); err != nil {
+							t.Fatalf("Stop(parent operator stop) error = %v", err)
+						}
+					}
+
+					if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+						t.Fatalf("WaitForPromptDrains() error = %v", err)
+					}
+					for _, id := range []string{parent.ID, boundChild.ID, liveDelegate.ID} {
+						waitForCondition(t, id+" finalizes to stopped", func() bool {
+							info, stErr := h.manager.StoredStatus(ctx, id)
+							return stErr == nil && info != nil && info.State == StateStopped
+						})
+					}
+
+					wantRows := 0
+					if daemonStop {
+						wantRows = 1
+					}
+					for _, id := range allIDs {
+						rows, err := db.ListPendingQuotaWaitInputsForSession(ctx, id)
+						if err != nil || len(rows) != wantRows {
+							t.Fatalf("session %s pending wait rows = (%d, %v), want %d",
+								id, len(rows), err, wantRows)
+						}
+					}
+				})
+			}
+		},
+	)
+
+	t.Run(
+		"Should propagate cancel errors and block stop, archive, tree archive, and delete before mutating session",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(now)
+			reopens := now.Add(time.Hour)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+			})
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, db := newQuotaTestHarness(t, clock, pools, router)
+			cleanupTestManager(t, h.manager)
+
+			cancelErr := errors.New("sqlite cancel quota wait failed")
+			failingStore := &failingQuotaWaitInputStore{GlobalDB: db, cancelLifecycleErr: cancelErr}
+			failingQueue, err := inputqueue.New(
+				failingStore,
+				inputqueue.Config{QueueCap: 32, MaxTextBytes: 1 << 20},
+				inputqueue.WithClock(clock.Now),
+			)
+			if err != nil {
+				t.Fatalf("inputqueue.New() error = %v", err)
+			}
+			h.manager.inputQueue = failingQueue
+
+			sess, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "cancel-err-prop", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create() error = %v", err)
+			}
+			if _, _, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID: "in-cancel-err", SessionID: sess.ID, MessageID: store.QuotaWaitMessageID("t-cancel-err"),
+				Text: "waiting msg", Mode: store.SessionInputQueueModeQueue, HumanIngress: true,
+				QuotaWait: &store.SessionInputQuotaWait{
+					Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: "t-cancel-err",
+					Provider: "claude", RouteID: "r1", WaitStartedAt: now, RefusedAt: now, Attempt: 1,
+				},
+				Now: now,
+			}); err != nil {
+				t.Fatalf("EnqueueQuotaWaitInput() error = %v", err)
+			}
+
+			// Live stop must fail before stopping the session.
+			if err := h.manager.Stop(ctx, sess.ID); !errors.Is(err, cancelErr) {
+				t.Fatalf("Stop() error = %v, want %v", err, cancelErr)
+			}
+			if active, ok := h.manager.Get(sess.ID); !ok || active.Info().State != StateActive {
+				t.Fatalf("session mutated despite failed quota wait cancel: ok=%t", ok)
+			}
+
+			// Stop via daemon shutdown (preserves row), then verify stopped-stop, archive, tree archive, and delete fail.
+			if err := h.manager.StopWithCause(
+				WithDaemonStopActor(ctx), sess.ID, CauseShutdown, daemonRestartStopDetail,
+			); err != nil {
+				t.Fatalf("StopWithCause(shutdown) error = %v", err)
+			}
+			if err := h.manager.CancelStoppedSessionQuotaWaits(ctx, sess.ID); !errors.Is(err, cancelErr) {
+				t.Fatalf("CancelStoppedSessionQuotaWaits() error = %v, want %v", err, cancelErr)
+			}
+			if _, err := h.manager.Archive(ctx, h.workspaceID, sess.ID); !errors.Is(err, cancelErr) {
+				t.Fatalf("Archive() error = %v, want %v", err, cancelErr)
+			}
+			if info, err := h.manager.StoredStatus(ctx, sess.ID); err != nil || info.ArchivedAt != nil {
+				t.Fatalf("Archive mutated session on cancel error: info=%+v err=%v", info, err)
+			}
+			if _, err := h.manager.ArchiveWithChildren(
+				ctx, h.workspaceID, sess.ID, ArchiveTreeOptions{},
+			); !errors.Is(err, cancelErr) {
+				t.Fatalf("ArchiveWithChildren() error = %v, want %v", err, cancelErr)
+			}
+			if info, err := h.manager.StoredStatus(ctx, sess.ID); err != nil || info.ArchivedAt != nil {
+				t.Fatalf("ArchiveWithChildren mutated session on cancel error: info=%+v err=%v", info, err)
+			}
+			if err := h.manager.Delete(ctx, sess.ID); !errors.Is(err, cancelErr) {
+				t.Fatalf("Delete() error = %v, want %v", err, cancelErr)
+			}
+			if _, err := h.manager.StoredStatus(ctx, sess.ID); err != nil {
+				t.Fatalf("Delete removed session despite cancel error: %v", err)
+			}
+
+			// Once DB errors clear, ArchiveWithChildren removes the wait row and archives the session.
+			failingStore.cancelLifecycleErr = nil
+			if _, err := h.manager.ArchiveWithChildren(
+				ctx, h.workspaceID, sess.ID, ArchiveTreeOptions{},
+			); err != nil {
+				t.Fatalf("ArchiveWithChildren() after clearing error = %v", err)
+			}
+			if rows, err := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID); err != nil || len(rows) != 0 {
+				t.Fatalf("ArchiveWithChildren left wait rows = (%+v, %v), want 0", rows, err)
+			}
+		},
+	)
+
+	t.Run(
+		"Should remove quota waits on agent process crash and non-operator stops without leaving waiting state",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(now)
+			reopens := now.Add(time.Hour)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+			})
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, db := newQuotaTestHarness(t, clock, pools, router)
+			cleanupTestManager(t, h.manager)
+
+			// (a) Agent process crashes while waiting on quota and daemon stays alive.
+			sCrashed, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "agent-crash-waiting", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create(sCrashed) error = %v", err)
+			}
+			crashedProc := h.driver.lastProcess()
+			if _, _, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID: "in-agent-crash", SessionID: sCrashed.ID, MessageID: store.QuotaWaitMessageID("t-agent-crash"),
+				Text: "unsent operator prompt", Mode: store.SessionInputQueueModeQueue, HumanIngress: true,
+				QuotaWait: &store.SessionInputQuotaWait{
+					Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: "t-agent-crash",
+					UserTurnID: "t-agent-crash", Provider: "claude", RouteID: "r1",
+					WaitStartedAt: now, RefusedAt: now, Attempt: 1,
+				},
+				Now: now,
+			}); err != nil {
+				t.Fatalf("EnqueueQuotaWaitInput(sCrashed) error = %v", err)
+			}
+			crashedProc.crash(errors.New("agent segfault"), "segfault")
+			waitForCondition(t, "crashed session stops and clears quota wait", func() bool {
+				info, stErr := h.manager.StoredStatus(ctx, sCrashed.ID)
+				return stErr == nil && info != nil && info.State == StateStopped
+			})
+			if rows, err := db.ListPendingQuotaWaitInputsForSession(ctx, sCrashed.ID); err != nil || len(rows) != 0 {
+				t.Fatalf("wait rows after agent crash = (%+v, %v), want 0", rows, err)
+			}
+			if waitInfo, waiting, err := h.manager.QuotaWaitForSession(ctx, sCrashed.ID); err != nil ||
+				waiting || waitInfo != nil {
+				t.Fatalf("QuotaWaitForSession after agent crash = (%+v, %t, %v), want (nil, false, nil)",
+					waitInfo, waiting, err)
+			}
+			crashEvents, err := h.manager.Events(ctx, sCrashed.ID, store.EventQuery{Limit: 50})
+			if err != nil {
+				t.Fatalf("Events(sCrashed) error = %v", err)
+			}
+			foundNotSent := false
+			for _, ev := range crashEvents {
+				if ev.Type != eventspkg.TranscriptMarkerCreated {
+					continue
+				}
+				var agentEv acp.AgentEvent
+				if json.Unmarshal([]byte(ev.Content), &agentEv) != nil {
+					continue
+				}
+				if marker, ok := transcript.ParseMarker(agentEv.Raw); ok &&
+					marker.Kind == transcript.MarkerPromptNotSent {
+					foundNotSent = true
+					break
+				}
+			}
+			if !foundNotSent {
+				t.Fatal("expected Not sent transcript marker when agent crash cancels a replay quota wait")
+			}
+
+			// (b) Non-operator stops (budget, loop, max_iterations, spawn_reaper, move) all remove wait rows.
+			nonOpStops := []struct {
+				name   string
+				cause  StopCause
+				detail string
+			}{
+				{"budget_exceeded", CauseUserRequested, "budget_exceeded"},
+				{"loop_detected", CauseUserRequested, "loop_detected"},
+				{"max_iterations", CauseUserRequested, "max_iterations"},
+				{"spawn_reaper", CauseUserRequested, "spawn_reaper:orphaned"},
+				{"session_move", CauseMove, ""},
+			}
+			for _, tc := range nonOpStops {
+				sess, createErr := h.manager.Create(ctx, new(CreateOpts{
+					AgentName: "coder", Name: "nonop-" + tc.name, Workspace: h.workspaceID,
+				}))
+				if createErr != nil {
+					t.Fatalf("Create(%s) error = %v", tc.name, createErr)
+				}
+				if _, _, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+					ID: "in-" + tc.name, SessionID: sess.ID, MessageID: store.QuotaWaitMessageID("t-" + tc.name),
+					Text: "waiting msg", Mode: store.SessionInputQueueModeQueue, HumanIngress: true,
+					QuotaWait: &store.SessionInputQuotaWait{
+						Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: "t-" + tc.name,
+						Provider: "claude", RouteID: "r1", WaitStartedAt: now, RefusedAt: now, Attempt: 1,
+					},
+					Now: now,
+				}); err != nil {
+					t.Fatalf("EnqueueQuotaWaitInput(%s) error = %v", tc.name, err)
+				}
+				if err := h.manager.StopWithCause(WithDaemonStopActor(ctx), sess.ID, tc.cause, tc.detail); err != nil {
+					t.Fatalf("StopWithCause(%s) error = %v", tc.name, err)
+				}
+				if rows, err := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID); err != nil || len(rows) != 0 {
+					t.Fatalf("%s left wait rows = (%+v, %v), want 0", tc.name, rows, err)
+				}
+				if waitInfo, waiting, err := h.manager.QuotaWaitForSession(ctx, sess.ID); err != nil ||
+					waiting || waitInfo != nil {
+					t.Fatalf("%s QuotaWaitForSession = (%+v, %t, %v), want (nil, false, nil)",
+						tc.name, waitInfo, waiting, err)
+				}
+			}
+		},
+	)
+
+	t.Run(
+		"Should mark stale dispatching replay quota wait as Not sent on RecoverStaleInputDispatches",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(now)
+			pools := newMutableTestProviderPools()
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, db := newQuotaTestHarness(t, clock, pools, router)
+			cleanupTestManager(t, h.manager)
+
+			sess, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "stale-dispatch-replay", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create() error = %v", err)
+			}
+			if _, _, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID: "in-stale-dispatch", SessionID: sess.ID,
+				MessageID: store.QuotaWaitMessageID("t-stale-dispatch"),
+				Text:      "operator prompt lost in dispatch crash",
+				Mode:      store.SessionInputQueueModeQueue, HumanIngress: true,
+				QuotaWait: &store.SessionInputQuotaWait{
+					Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: "t-stale-dispatch",
+					UserTurnID: "t-stale-dispatch", Provider: "claude", RouteID: "r1",
+					WaitStartedAt: now, RefusedAt: now, Attempt: 1,
+				},
+				Now: now,
+			}); err != nil {
+				t.Fatalf("EnqueueQuotaWaitInput() error = %v", err)
+			}
+			claimed, found, err := db.ClaimNextSessionInput(ctx, sess.ID, now)
+			if err != nil || !found {
+				t.Fatalf("ClaimNextSessionInput() = (%t, %v), want (true, nil)", found, err)
+			}
+
+			// Shut down the manager and recover on a fresh Manager where sess is NOT in active memory
+			// so emitQuotaReplayNotSentMarker exercises the real nil-session boot storage path.
+			if err := h.manager.StopWithCause(
+				WithDaemonStopActor(ctx), sess.ID, CauseShutdown, daemonRestartStopDetail,
+			); err != nil {
+				t.Fatalf("StopWithCause(shutdown) error = %v", err)
+			}
+			if err := h.manager.Shutdown(ctx); err != nil {
+				t.Fatalf("Shutdown() error = %v", err)
+			}
+			restarted := newManagerWithHarness(t, h,
+				WithSessionCatalog(db),
+				WithSessionInputQueueStore(db),
+				WithNow(clock.Now),
+				WithProviderPools(pools),
+				WithProviderProxy(router),
+			)
+			cleanupTestManager(t, restarted)
+			if _, active := restarted.Get(sess.ID); active {
+				t.Fatal("session must not be active in fresh manager before RecoverStaleInputDispatches")
+			}
+
+			failed, err := restarted.RecoverStaleInputDispatches(ctx)
+			if err != nil || failed != 1 {
+				t.Fatalf("RecoverStaleInputDispatches() = (%d, %v), want (1, nil)", failed, err)
+			}
+			if rows, err := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID); err != nil || len(rows) != 0 {
+				t.Fatalf("pending waits after RecoverStaleInputDispatches = (%+v, %v), want 0", rows, err)
+			}
+			// Re-emitting for the same entry must be idempotent (deterministic event ID).
+			restarted.emitQuotaReplayNotSentMarker(ctx, nil, sess.ID, &claimed)
+
+			evs, err := restarted.Events(ctx, sess.ID, store.EventQuery{Limit: 50})
+			if err != nil {
+				t.Fatalf("Events() error = %v", err)
+			}
+			markerCount := 0
+			for _, ev := range evs {
+				if ev.Type != eventspkg.TranscriptMarkerCreated {
+					continue
+				}
+				var agentEv acp.AgentEvent
+				if json.Unmarshal([]byte(ev.Content), &agentEv) != nil {
+					continue
+				}
+				if marker, ok := transcript.ParseMarker(agentEv.Raw); ok &&
+					marker.Kind == transcript.MarkerPromptNotSent &&
+					marker.Evidence["user_turn_id"] == "t-stale-dispatch" &&
+					ev.ID == "quota-not-sent:in-stale-dispatch" {
+					markerCount++
+				}
+			}
+			if markerCount != 1 {
+				t.Fatalf("Not sent transcript marker count = %d, want 1", markerCount)
+			}
+		},
+	)
 }

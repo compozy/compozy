@@ -52,13 +52,13 @@ func (s *Service) AllPendingQuotaWaits(ctx context.Context) ([]store.SessionInpu
 	return owner.ListPendingQuotaWaitInputs(ctx)
 }
 
-// ListShutdownStoppedQuotaWaitSessionIDs returns shutdown-stopped sessions with queued wait rows.
-func (s *Service) ListShutdownStoppedQuotaWaitSessionIDs(ctx context.Context) ([]string, error) {
+// ListStoppedQuotaWaitSessionIDs returns unarchived stopped sessions with queued wait rows.
+func (s *Service) ListStoppedQuotaWaitSessionIDs(ctx context.Context) ([]string, error) {
 	owner, ok := s.store.(store.SessionInputQuotaWaitStore)
 	if !ok {
 		return nil, nil
 	}
-	return owner.ListShutdownStoppedQuotaWaitSessionIDs(ctx)
+	return owner.ListStoppedQuotaWaitSessionIDs(ctx)
 }
 
 // CancelQuotaWaits cancels queued quota wait rows for a session (filtered by mode when non-empty).

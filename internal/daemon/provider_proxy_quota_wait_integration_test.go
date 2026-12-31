@@ -28,10 +28,12 @@ import (
 	automationpkg "github.com/compozy/compozy/internal/automation"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	eventspkg "github.com/compozy/compozy/internal/events"
+	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/providerproxy"
 	"github.com/compozy/compozy/internal/providerproxy/proxytest"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
 	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
@@ -1293,7 +1295,7 @@ func TestProviderProxyQuotaWaitRealDaemonRestart(t *testing.T) {
 	)
 
 	t.Run(
-		"Should recover quota waits across non-restart shutdown, honor operator stops and auto_continue=false [IT-006]",
+		"Should recover quota waits across non-restart shutdown and crash, honor operator stops, and honor auto_continue=false [IT-006]",
 		func(t *testing.T) {
 			t.Parallel()
 			ctx := testutil.Context(t)
@@ -1305,7 +1307,7 @@ func TestProviderProxyQuotaWaitRealDaemonRestart(t *testing.T) {
 				Name:                "claude-it006-shutdown",
 				Provider:            "claude",
 				Permissions:         "approve-all",
-				Prompt:              "Non-restart shutdown quota wait agent.",
+				Prompt:              "Non-restart shutdown and crash quota wait agent.",
 				ProvidersCapability: true,
 				ProxyVerifyPath:     "/v1/messages",
 				Turns: []acpmock.TurnFixture{
@@ -1331,7 +1333,7 @@ func TestProviderProxyQuotaWaitRealDaemonRestart(t *testing.T) {
 			workspace := resolveDaemonWorkspace(t, d1.workspaceResolver, filepath.Join(t.TempDir(), "workspace"))
 			m1 := d1.sessions.(*session.Manager)
 
-			// Waiting session stopped by a non-restart daemon shutdown (restartRequested=false).
+			// (1) Waiting session stopped by a non-restart daemon shutdown (restartRequested=false).
 			sWait, err := m1.Create(ctx, &session.CreateOpts{
 				AgentName: reg.AgentName, Workspace: workspace.ID, Type: session.SessionTypeUser,
 			})
@@ -1344,7 +1346,25 @@ func TestProviderProxyQuotaWaitRealDaemonRestart(t *testing.T) {
 			}
 			_ = drainPromptEvents(chWait)
 
-			// Safety Invariant 8: session stopped by the operator (also stop_reason=user_canceled) must never resume.
+			// (2) Waiting session whose daemon crashes abruptly without running Shutdown.
+			sCrash, err := m1.Create(ctx, &session.CreateOpts{
+				AgentName: reg.AgentName, Workspace: workspace.ID, Type: session.SessionTypeUser,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			chCrash, err := m1.Prompt(ctx, sCrash.ID, "shutdown-crash-survives")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = drainPromptEvents(chCrash)
+			crashMetaPath := store.SessionMetaFile(filepath.Join(home.SessionsDir, sCrash.ID))
+			crashMeta, err := store.ReadSessionMeta(crashMetaPath)
+			if err != nil {
+				t.Fatalf("ReadSessionMeta(sCrash) error = %v", err)
+			}
+
+			// (3a) Operator stops a live waiting session -> row removed, never resumes.
 			sOpStopped, err := m1.Create(ctx, &session.CreateOpts{
 				AgentName: reg.AgentName, Workspace: workspace.ID, Type: session.SessionTypeUser,
 			})
@@ -1363,31 +1383,35 @@ func TestProviderProxyQuotaWaitRealDaemonRestart(t *testing.T) {
 				t.Fatalf("operator stop left quota wait rows = %+v, want 0", rows)
 			}
 
-			// Second operator-stopped session with a seeded wait row proves boot query + reopen still block it.
-			sOpSeeded, err := m1.Create(ctx, &session.CreateOpts{
+			// (3b) Operator stops a waiting session while daemon shutdown is already underway -> row removed.
+			sOpDuringShutdown, err := m1.Create(ctx, &session.CreateOpts{
 				AgentName: reg.AgentName, Workspace: workspace.ID, Type: session.SessionTypeUser,
 			})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := m1.Stop(ctx, sOpSeeded.ID); err != nil {
-				t.Fatalf("m1.Stop(sOpSeeded) error = %v", err)
-			}
-			qStore1 := d1.registry.(store.SessionInputQuotaWaitStore)
-			routeID := d1.providerUsage.proxy.ActiveRouteID("claude")
-			if _, _, err := qStore1.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
-				ID: "in-op-seeded", SessionID: sOpSeeded.ID, MessageID: store.QuotaWaitMessageID("turn-op-seeded"),
-				Text: "shutdown-operator-must-not-resume", Mode: store.SessionInputQueueModeQueue, HumanIngress: true,
-				QuotaWait: &store.SessionInputQuotaWait{
-					Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: "turn-op-seeded",
-					Provider: "claude", RouteID: routeID, WaitStartedAt: start, RefusedAt: start, Attempt: 1,
-				},
-				Now: start,
-			}); err != nil {
+			chOpSD, err := m1.Prompt(ctx, sOpDuringShutdown.ID, "shutdown-operator-during-shutdown")
+			if err != nil {
 				t.Fatal(err)
 			}
+			_ = drainPromptEvents(chOpSD)
+
+			// (3c) Waiting session stopped by non-restart shutdown, then stopped by operator while stopped on d2.
+			sOpWhileStopped, err := m1.Create(ctx, &session.CreateOpts{
+				AgentName: reg.AgentName, Workspace: workspace.ID, Type: session.SessionTypeUser,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			chOpWS, err := m1.Prompt(ctx, sOpWhileStopped.ID, "shutdown-operator-while-stopped")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = drainPromptEvents(chOpWS)
 
 			// auto_continue=false sessions across non-restart shutdown.
+			qStore1 := d1.registry.(store.SessionInputQuotaWaitStore)
+			routeID := d1.providerUsage.proxy.ActiveRouteID("claude")
 			sAutoCont, err := m1.Create(ctx, &session.CreateOpts{
 				AgentName: reg.AgentName, Workspace: workspace.ID, Type: session.SessionTypeUser,
 			})
@@ -1429,12 +1453,60 @@ func TestProviderProxyQuotaWaitRealDaemonRestart(t *testing.T) {
 			}
 
 			hitsAfterD1 := upstream.Hits("/v1/messages")
+			// Start daemon shutdown, then let an operator stop arrive during shutdown for sOpDuringShutdown.
+			m1.BeginDaemonShutdown(false)
+			if err := m1.Stop(ctx, sOpDuringShutdown.ID); err != nil {
+				t.Fatalf("m1.Stop(sOpDuringShutdown during shutdown) error = %v", err)
+			}
+			if rows := pendingQuotaWaitsForDaemon(t, ctx, d1, sOpDuringShutdown.ID); len(rows) != 0 {
+				t.Fatalf("operator stop during shutdown left wait rows = %+v, want 0", rows)
+			}
+
 			// Non-restart daemon shutdown: restartRequested stays false.
 			if err := d1.Shutdown(ctx); err != nil {
 				t.Fatalf("d1.Shutdown(non-restart) error = %v", err)
 			}
 
-			// Daemon 2 boots with auto_continue=false: drops continue, keeps replay, never launches while waiting.
+			// Restore sCrash to an ungracefully crashed pre-shutdown state (active + dead PID + no stop reason).
+			pidStarted, err := procutil.StartedAt(os.Getpid())
+			if err != nil {
+				t.Fatalf("procutil.StartedAt() error = %v", err)
+			}
+			exitedAt := pidStarted.Add(-time.Hour)
+			crashMeta.State = string(session.StateActive)
+			crashMeta.RuntimeStatus = store.SessionRuntimeReady
+			crashMeta.StopReason = nil
+			crashMeta.StopActor = ""
+			crashMeta.StopDetail = ""
+			crashMeta.Failure = nil
+			crashMeta.Liveness = &store.SessionLivenessMeta{
+				SubprocessPID: os.Getpid(), SubprocessStartedAt: &exitedAt,
+			}
+			if err := store.WriteSessionMeta(crashMetaPath, &crashMeta); err != nil {
+				t.Fatalf("WriteSessionMeta(sCrash) error = %v", err)
+			}
+			crashDB, err := globaldb.OpenGlobalDB(ctx, home.DatabaseFile)
+			if err != nil {
+				t.Fatalf("OpenGlobalDB(crash seed) error = %v", err)
+			}
+			if err := crashDB.UpdateSessionState(ctx, store.SessionStateUpdate{
+				ID:            sCrash.ID,
+				State:         string(session.StateActive),
+				RuntimeStatus: store.SessionRuntimeReady,
+				StopFactsSet:  true,
+				StopReasonSet: true,
+				FailureSet:    true,
+				Liveness:      crashMeta.Liveness,
+				UpdatedAt:     clock.Now(),
+			}); err != nil {
+				_ = crashDB.Close(ctx)
+				t.Fatalf("UpdateSessionState(sCrash) error = %v", err)
+			}
+			if err := crashDB.Close(ctx); err != nil {
+				t.Fatalf("crashDB.Close() error = %v", err)
+			}
+
+			// Daemon 2 boots with auto_continue=false: reconciles crashed sCrash, drops continue, keeps replay.
 			d2 := reloadAndBootQuotaWaitDaemon(t, ctx, home, clock, func(c *compozyconfig.Config) {
 				c.Session.Restart.AutoContinue = false
 			})
@@ -1449,13 +1521,22 @@ func TestProviderProxyQuotaWaitRealDaemonRestart(t *testing.T) {
 				t.Fatalf("sWait stop attribution = (%q, %q, %q), want (user_canceled, daemon, daemon stopped by user)",
 					waitInfo.StopReason, waitInfo.StopActor, waitInfo.StopDetail)
 			}
-			opInfo, err := m2.StoredStatus(ctx, sOpSeeded.ID)
+			crashInfo, err := m2.StoredStatus(ctx, sCrash.ID)
 			if err != nil {
-				t.Fatalf("StoredStatus(sOpSeeded) error = %v", err)
+				t.Fatalf("StoredStatus(sCrash) error = %v", err)
 			}
-			if opInfo.StopReason != store.StopUserCanceled || opInfo.StopActor != "human" {
-				t.Fatalf("sOpSeeded stop attribution = (%q, %q), want (user_canceled, human)",
-					opInfo.StopReason, opInfo.StopActor)
+			if crashInfo.State != session.StateStopped {
+				t.Fatalf("sCrash state after crash boot = %q, want stopped", crashInfo.State)
+			}
+			if rows := pendingQuotaWaitsForDaemon(t, ctx, d2, sCrash.ID); len(rows) != 1 {
+				t.Fatalf("sCrash wait rows after crash boot = %+v, want 1", rows)
+			}
+			// Operator stops an already-stopped waiting session before the pool opens.
+			if err := m2.CancelStoppedSessionQuotaWaits(ctx, sOpWhileStopped.ID); err != nil {
+				t.Fatalf("CancelStoppedSessionQuotaWaits(sOpWhileStopped) error = %v", err)
+			}
+			if rows := pendingQuotaWaitsForDaemon(t, ctx, d2, sOpWhileStopped.ID); len(rows) != 0 {
+				t.Fatalf("sOpWhileStopped wait rows after stopped-stop = %+v, want 0", rows)
 			}
 			if rows := pendingQuotaWaitsForDaemon(t, ctx, d2, sAutoCont.ID); len(rows) != 0 {
 				t.Fatalf("continue row survived auto_continue=false non-restart shutdown: %+v", rows)
@@ -1470,7 +1551,7 @@ func TestProviderProxyQuotaWaitRealDaemonRestart(t *testing.T) {
 				t.Fatalf("d2.Shutdown(non-restart) error = %v", err)
 			}
 
-			// Daemon 3 boots while pool is waiting -> no eager launch, then pool opens -> only sWait resumes.
+			// Daemon 3 boots while pool is waiting -> no eager launch, then pool opens -> sWait and sCrash resume.
 			d3 := reloadAndBootQuotaWaitDaemon(t, ctx, home, clock, nil)
 			t.Cleanup(func() {
 				if err := d3.Shutdown(testutil.Context(t)); err != nil {
@@ -1487,6 +1568,9 @@ func TestProviderProxyQuotaWaitRealDaemonRestart(t *testing.T) {
 			if _, live := m3.Get(sWait.ID); live {
 				t.Fatal("sWait eagerly reopened while pool was waiting")
 			}
+			if _, live := m3.Get(sCrash.ID); live {
+				t.Fatal("sCrash eagerly reopened while pool was waiting")
+			}
 
 			upstream.Set("/v1/messages", proxytest.Response{Status: 200, Body: `{"ok":true}`})
 			upstream.Set("/v8/management/credentials", proxytest.Response{
@@ -1502,18 +1586,25 @@ func TestProviderProxyQuotaWaitRealDaemonRestart(t *testing.T) {
 				ctx,
 				d3,
 				m3,
-				"sWait resumes after non-restart daemon shutdown",
+				"sWait and sCrash resume after non-restart daemon shutdown and crash",
 				15*time.Second,
 				quotaRestartTarget{label: "sWait", sessionID: sWait.ID, wantText: "completed after daemon stop"},
+				quotaRestartTarget{label: "sCrash", sessionID: sCrash.ID, wantText: "completed after daemon stop"},
 			)
-			if got := upstream.Hits("/v1/messages"); got != hitsAfterD1+1 {
-				t.Fatalf("hits after non-restart reopen = %d, want %d (only sWait)", got, hitsAfterD1+1)
+			if got := upstream.Hits("/v1/messages"); got != hitsAfterD1+2 {
+				t.Fatalf("hits after reopen = %d, want %d (only sWait and sCrash)", got, hitsAfterD1+2)
 			}
-			if _, live := m3.Get(sOpStopped.ID); live {
-				t.Fatal("operator-stopped session sOpStopped resumed after pool opened")
-			}
-			if _, live := m3.Get(sOpSeeded.ID); live {
-				t.Fatal("operator-stopped session sOpSeeded with seeded wait row resumed after pool opened")
+			for _, pair := range []struct {
+				label string
+				id    string
+			}{
+				{"sOpStopped", sOpStopped.ID},
+				{"sOpDuringShutdown", sOpDuringShutdown.ID},
+				{"sOpWhileStopped", sOpWhileStopped.ID},
+			} {
+				if _, live := m3.Get(pair.id); live {
+					t.Fatalf("operator-stopped session %s resumed after pool opened", pair.label)
+				}
 			}
 		},
 	)
