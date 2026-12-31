@@ -42,8 +42,14 @@ Codex end to end (file credential store, `codex login` done, no provider proxy):
   usage read is pending, it holds that slot in its loading shape, so the answer does not move the pager. An answer with no
   target removes the item and leaves no gap;
 - the item shows the mark of a provider and the lowest remaining limit. The accessible name starts with `Usage`, then
-  gives the account, the limit and the quota left. A warning mark appears at 10% left or less. Hover shows the lowest
-  limit of each provider and the time of the reading;
+  gives the account, the limit, the quota left and the reset time, for example `Usage, Codex, Weekly 28% left, resets in 2d 4h`.
+  A warning mark appears at 10% left or less. Hover shows the lowest limit of each provider, and a line below it with the reset time;
+- make a refresh fail and keep the old numbers. The card adds `Last reading failed` and `Read at 21:52` below the limit, and the
+  accessible name of the item says the same. A reading of another day gives the day. Stop the daemon. The card shows
+  `CompozyOS unavailable` with the time of the last reading. Repeat in `pt-BR`;
+- with a proxy and a controlled server, return `allowed: false` or `limit_reached: true` for a Codex account that has quota in each
+  limit. The account shows 0% left with no reset time, and `used_percent` is 100. Repeat for one model. Only the limit of that
+  model changes. If a limit is already at 100%, the numbers and the reset time stay;
 - click the item. The panel has the tabs **All** and one per provider, the periods **Weekly** and **5 hours**, and one group per
   provider with `1 of 1 available`. The Codex row shows the login, the plan, the remaining percentage and the reset wait. The value and `used_percent` of
   the CLI add up to 100;

@@ -39,7 +39,7 @@ Olhe à direita da barra de menus, entre **Todos os desktops** e o sino de notif
 
 Um sinal de aviso aparece quando restam 10% ou menos do limite mostrado. Com um proxy, ele aparece quando o proxy não responde ou quando um provider não tem nenhuma conta disponível.
 
-Passe o cursor sobre o item para ver o menor limite de cada provider ou, com um proxy, as contas disponíveis.
+Passe o cursor sobre o item para ver o menor limite de cada provider e quando ele é redefinido, por exemplo `Redefine em 2 h 10 min`. Com um proxy, o cartão mostra as contas disponíveis e o horário de redefinição da conta que você fixou. Se a última leitura falhou, o número é antigo. O cartão então mostra `A última leitura falhou` e o horário da leitura, por exemplo `Lido às 14:02`. Um leitor de tela recebe as mesmas informações pelo item.
 
 O item aparece quando o perfil ativo tem pelo menos um provider para mostrar. Ele fica oculto quando você desativa o recurso.
 
@@ -72,6 +72,8 @@ Atualizado às 14:02
 Clique em uma linha para abrir os detalhes. Eles mostram cada limite com o horário de redefinição, os saldos e limites de gastos, a conta, o plano, a origem dos dados e a **Última leitura**. Só uma linha fica aberta por vez.
 
 Com um proxy dos provedores, cada provider mostra as contas do pool dele. Uma conta que atingiu o limite mostra quando volta, por exemplo `Volta em 2 h 10 min`. Abra a linha dela e clique em **Testar agora** para testar a conta antes do próximo teste automático. Quando não há nenhuma conta disponível, o provider mostra `Nenhuma disponível · a primeira volta em 41 min`.
+
+A OpenAI pode recusar uma conta do Codex, ou um dos modelos dela, antes que um limite chegue ao fim. Em uma conta do proxy, o limite recusado mostra então `0%` restante, sem horário de redefinição.
 
 ## Etapa 3. Veja quando os limites são redefinidos
 

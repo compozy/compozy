@@ -120,15 +120,17 @@ A ponte remove a chave do cliente de cada resposta antes de entregá-la ao agent
 
 Só os providers integrados `claude`, `codex` e `agy` podem usar o proxy.
 
-| Provider                                                | Rota                                                                                                                                                   |
-| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Claude Code e Codex                                     | Pelo proxy, mesmo com um comando personalizado. O comando deixa de ser necessário.                                                                     |
-| Google Antigravity                                      | Pelo proxy. Com um comando personalizado, ele continua nesse comando. Se o proxy não tiver nenhum modelo do Antigravity, ele continua no login direto. |
-| Um provider com a própria chave de API (`bound_secret`) | Direta. Ele continua com a própria chave.                                                                                                              |
-| Uma segunda conta configurada como provider             | Direta. Ela continua com o próprio login.                                                                                                              |
-| Todos os outros providers                               | Direta.                                                                                                                                                |
+| Provider                                                | Rota                                                                                                                           |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Claude Code e Codex                                     | Pelo proxy, mesmo com um comando personalizado. O comando deixa de ser necessário.                                             |
+| Google Antigravity                                      | Pelo proxy. Com um comando personalizado, ele continua nesse comando. Ele também precisa de um modelo do Antigravity no proxy. |
+| Um provider com a própria chave de API (`bound_secret`) | Direta. Ele continua com a própria chave.                                                                                      |
+| Uma segunda conta configurada como provider             | Direta. Ela continua com o próprio login.                                                                                      |
+| Todos os outros providers                               | Direta.                                                                                                                        |
 
 O Google Antigravity só funciona com permissões `approve-all`. O proxy não muda esse limite.
+
+Se o servidor não listar nenhum modelo do Antigravity na hora da conexão, o Google Antigravity continua no login direto. Se depois você clicar em **Usar o proxy**, o CompozyOS recusa a mudança com `provider_proxy_no_account`. Adicione antes um modelo no CLIProxyAPI. Se os modelos desaparecerem depois, uma nova sessão do Antigravity falha com o mesmo código. Ela não muda para o login direto.
 
 Em **Configurações → Provedores → Proxy dos provedores**, cada provider tem uma linha com a rota dele. Para colocar um provider no proxy, clique em **Usar o proxy** na linha. Para tirar um provider do proxy, clique em **Editar…** e ative-o em **Usar o login direto**. Se você adicionar a primeira conta de um provider depois da conexão, o CompozyOS não muda a rota dele sozinho. Clique em **Usar o proxy**.
 
@@ -197,7 +199,7 @@ Quando uma conta volta:
 - Se o agente não fez nenhum trabalho antes da recusa, o CompozyOS envia sua mensagem de novo.
 - Se o agente fez parte do trabalho, o CompozyOS informa que a cota voltou. Ele pede ao agente que confira o estado atual e continue sem repetir etapas.
 
-A sessão que aguarda há mais tempo continua primeiro. As outras seguem em ordem, com um pequeno intervalo. Se o proxy recusar de novo, as outras continuam aguardando. Essa ordem evita que todas as sessões usem ao mesmo tempo a única conta que voltou.
+A sessão que aguarda há mais tempo continua primeiro. As outras seguem em ordem, com um pequeno intervalo. Uma sessão que não começa quando chega a vez dela vai para trás das outras. Se o proxy recusar de novo, as outras continuam aguardando. Essa ordem evita que todas as sessões usem ao mesmo tempo a única conta que voltou.
 
 O que você pode fazer durante a espera:
 
@@ -214,14 +216,18 @@ Limites da espera:
 
 - Depois da primeira recusa, a sessão continua quando uma conta volta. Depois da segunda, a próxima tentativa também aguarda no mínimo um minuto. Esse intervalo dobra a cada recusa.
 - Uma tentativa que falha antes de o turno começar também conta como recusa. A transcrição mostra a causa depois de `The queued message still waits.`
+- Um agente também pode ficar em silêncio em vez de mostrar um erro. Quando todas as contas estão no limite e um turno não avança por dois minutos, o CompozyOS para o turno, e a sessão aguarda. Isso conta como uma recusa. Se você cancelar o turno durante essa parada, a espera termina.
 - Depois de cinco recusas sem progresso, o CompozyOS interrompe as tentativas automáticas. Envie uma nova mensagem para tentar de novo. Se a primeira mensagem não foi executada, o aviso mostra **A retomada automática parou**, e ela é executada antes da nova. Se o agente já fez algum trabalho, a sessão mostra o erro do provider com as ações dele, e a transcrição mostra `Parou de continuar sozinha após recusas repetidas por cota`.
 - A espera sobrevive ao encerramento do daemon: uma reinicialização, `compozy daemon stop`, o fechamento do app, a reinicialização do computador ou uma falha. Quando o daemon inicia de novo, a sessão volta a esperar.
-- Depois que o daemon inicia, o CompozyOS tenta reabrir a sessão cinco vezes. Se todas as tentativas falharem, o aviso mostra **A retomada automática parou**. A espera fica salva, e o log do daemon registra a causa. O CompozyOS tenta de novo quando o estado das contas do provider muda ou quando você envia uma mensagem.
-- Uma sessão que você para, arquiva ou exclui não continua, mesmo que ela já estivesse parada. Se você parar uma sessão pai, a espera de cada sessão filha que para junto com ela também termina.
-- Se o processo do agente falhar enquanto o daemon está em execução, a espera termina. Uma mensagem que não foi executada mostra **Não enviada**.
+- A espera também sobrevive a um processo do agente que se encerra sozinho. O CompozyOS reabre a sessão quando a cota volta.
+- Se o CompozyOS não conseguir ler uma sessão em espera, ela continua em **Aguardando cota**. O CompozyOS a lê de novo depois de no máximo 30 segundos.
+- O CompozyOS tenta reabrir uma sessão cinco vezes. Um agente que se encerra de novo antes de o turno começar também conta como tentativa com falha. Depois da quinta, o aviso mostra **A retomada automática parou**. A espera e a mensagem dela ficam salvas, e o log do daemon registra a causa. O CompozyOS tenta de novo quando você envia uma mensagem ou quando o estado do pool, a rota ou a chave de cliente muda.
+- Se você mudar a chave de cliente, as sessões em espera mantêm a espera.
+- Uma sessão que você para, arquiva ou exclui não continua, mesmo que ela já estivesse parada. Se você parar uma sessão pai, a espera de cada sessão filha que para junto com ela também termina. Essas ações não adicionam a marca **Não enviada**.
+- Se o turno recusado tinha várias mensagens de outros agentes e não fez nenhum trabalho, a primeira mensagem aguarda. As outras voltam para a fila e são executadas depois dela.
 - Se o daemon falhar enquanto inicia uma mensagem em espera, a mensagem volta a esperar quando o CompozyOS consegue provar que o turno não começou. Se ele não conseguir provar isso, a mensagem mostra **Não enviada**. O turno pode ter sido executado, por isso confira o resultado antes de enviar a mensagem de novo.
-- Se `session.restart.auto_continue` for `false`, a sessão não continua sozinha depois que o daemon inicia de novo. Se o agente já fez algum trabalho, a espera termina. Uma mensagem que não foi executada fica salva e é executada antes da sua próxima mensagem.
-- O limite de tempo de uma sessão filha fica pausado durante a espera.
+- Se `session.restart.auto_continue` for `false`, a sessão não continua sozinha depois que o daemon inicia de novo ou depois que o processo do agente se encerra. Se o agente já fez algum trabalho, a espera termina. Uma mensagem que não foi executada fica salva e é executada antes da sua próxima mensagem.
+- O limite de tempo de uma sessão filha fica pausado durante a espera. A sessão pai recebe a resposta do turno executado depois da espera.
 - Loops, Goals e automações não usam essa espera. Eles mantêm as próprias regras de novas tentativas.
 - Um provider no login direto não usa essa espera. Consulte [Aguardar o fim do limite do provider](/docs/agents/providers#wait-for-a-provider-limit-to-reset).
 
@@ -317,19 +323,19 @@ No fluxo de eventos, um evento `error` com `provider_error.quota_wait: true` é 
 
 ## Solução de problemas
 
-| Código de erro                                         | Causa                                                                  | Correção                                                                             |
-| ------------------------------------------------------ | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `provider_proxy_unreachable`                           | O servidor não responde.                                               | Inicie o servidor ou execute `compozy provider proxy off`.                           |
-| `provider_proxy_client_key_refused`                    | O servidor recusou a chave do cliente.                                 | Execute `compozy provider proxy connect` com uma chave válida.                       |
-| `provider_proxy_management_key_refused`                | O servidor recusou a chave de gerenciamento.                           | Consulte [Regras da chave de gerenciamento](#management-key-rules).                  |
-| `provider_proxy_management_key_missing`                | O teste de conta exige a chave de gerenciamento, e nenhuma está salva. | Em Configurações, clique em **Adicionar chave de gerenciamento**.                    |
-| `provider_proxy_update_required`                       | O servidor não tem a API de gerenciamento v8.                          | Atualize o CLIProxyAPI.                                                              |
-| `provider_proxy_address_not_allowed`                   | O endereço usa `http` com um host público ou tem um caminho.           | Use `https` ou um IP privado. O CompozyOS recusa `http` com um nome de host privado. |
-| `provider_proxy_private_http_acknowledgement_required` | Um script enviou um endereço `http` privado sem a confirmação.         | Defina `acknowledge_private_http` como `true` na requisição `PUT`.                   |
-| `provider_proxy_no_account`                            | Nenhuma conta desse provider está conectada.                           | Entre novamente no CLIProxyAPI.                                                      |
-| `provider_proxy_agent_unsupported`                     | O adaptador instalado não pode usar um proxy.                          | Execute `compozy provider adapter update` com o ID do provider.                      |
-| `provider_proxy_provider_unsupported`                  | Esse provider não pode usar o proxy.                                   | Remova-o de `provider_proxy.providers`.                                              |
-| `provider_proxy_operator_only`                         | Um agente ou outro dispositivo tentou alterar o proxy.                 | Faça a alteração no computador que executa o CompozyOS.                              |
+| Código de erro                                         | Causa                                                                      | Correção                                                                             |
+| ------------------------------------------------------ | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `provider_proxy_unreachable`                           | O servidor não responde.                                                   | Inicie o servidor ou execute `compozy provider proxy off`.                           |
+| `provider_proxy_client_key_refused`                    | O servidor recusou a chave do cliente.                                     | Execute `compozy provider proxy connect` com uma chave válida.                       |
+| `provider_proxy_management_key_refused`                | O servidor recusou a chave de gerenciamento.                               | Consulte [Regras da chave de gerenciamento](#management-key-rules).                  |
+| `provider_proxy_management_key_missing`                | O teste de conta exige a chave de gerenciamento, e nenhuma está salva.     | Em Configurações, clique em **Adicionar chave de gerenciamento**.                    |
+| `provider_proxy_update_required`                       | O servidor não tem a API de gerenciamento v8.                              | Atualize o CLIProxyAPI.                                                              |
+| `provider_proxy_address_not_allowed`                   | O endereço usa `http` com um host público ou tem um caminho.               | Use `https` ou um IP privado. O CompozyOS recusa `http` com um nome de host privado. |
+| `provider_proxy_private_http_acknowledgement_required` | Um script enviou um endereço `http` privado sem a confirmação.             | Defina `acknowledge_private_http` como `true` na requisição `PUT`.                   |
+| `provider_proxy_no_account`                            | Nenhuma conta está conectada, ou o proxy não tem um modelo do Antigravity. | Entre novamente no CLIProxyAPI ou adicione um modelo do Antigravity nele.            |
+| `provider_proxy_agent_unsupported`                     | O adaptador instalado não pode usar um proxy.                              | Execute `compozy provider adapter update` com o ID do provider.                      |
+| `provider_proxy_provider_unsupported`                  | Esse provider não pode usar o proxy.                                       | Remova-o de `provider_proxy.providers`.                                              |
+| `provider_proxy_operator_only`                         | Um agente ou outro dispositivo tentou alterar o proxy.                     | Faça a alteração no computador que executa o CompozyOS.                              |
 
 ## Páginas relacionadas
 

@@ -143,15 +143,20 @@ proxy for uncompressed answers. It decodes gzip, and it refuses each other compr
 
 Only the built-in `claude`, `codex`, and `agy` providers can use the proxy.
 
-| Provider                                           | Route                                                                                                                                      |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| Claude Code and Codex                              | Through the proxy, also with a custom command. The command is then not necessary.                                                          |
-| Google Antigravity                                 | Through the proxy. With a custom command, it stays on that command. If the proxy has no Antigravity model, it stays on its direct sign-in. |
-| A provider with its own API key (`bound_secret`)   | Direct. It continues to use its own key.                                                                                                   |
-| A second account that you configured as a provider | Direct. It continues to use its own login.                                                                                                 |
-| Every other provider                               | Direct.                                                                                                                                    |
+| Provider                                           | Route                                                                                                                |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Claude Code and Codex                              | Through the proxy, also with a custom command. The command is then not necessary.                                    |
+| Google Antigravity                                 | Through the proxy. With a custom command, it stays on that command. It also needs an Antigravity model in the proxy. |
+| A provider with its own API key (`bound_secret`)   | Direct. It continues to use its own key.                                                                             |
+| A second account that you configured as a provider | Direct. It continues to use its own login.                                                                           |
+| Every other provider                               | Direct.                                                                                                              |
 
 Google Antigravity works only with `approve-all` permissions. The proxy does not change this limit.
+
+If the server lists no Antigravity model when you connect, Google Antigravity stays on its direct sign-in. If you
+then click **Use the proxy**, CompozyOS refuses the change with `provider_proxy_no_account`. Add a model in
+CLIProxyAPI first. If the models disappear later, a new Antigravity session fails with the same code. It does not
+change to the direct sign-in.
 
 In **Settings → Providers → Provider proxy**, each provider has a row with its route. To add a provider
 to the proxy, click **Use the proxy** in its row. To remove one, click **Edit…** and turn it on under
@@ -247,9 +252,9 @@ When an account returns:
 - If the agent did some work, CompozyOS tells it that quota returned. It asks the agent to check the
   present state and to continue without repeated steps.
 
-The session that waits longest continues first. The others follow in order, a short time apart. If the
-proxy refuses again, the others continue to wait. This order keeps one returned account from all the
-sessions at the same time.
+The session that waits longest continues first. The others follow in order, a short time apart. A session that
+does not start when its turn comes goes behind the others. If the proxy refuses again, the others continue to
+wait. This order keeps one returned account from all the sessions at the same time.
 
 What you can do during the wait:
 
@@ -268,26 +273,37 @@ Limits of the wait:
   attempt also waits at least one minute. This delay doubles with each refusal.
 - An attempt that fails before the turn starts also counts as a refusal. The transcript shows the cause after
   `The queued message still waits.`
+- An agent can also become silent in place of an error. When all accounts are at their limit and a turn makes no
+  progress for two minutes, CompozyOS stops the turn, and the session waits. This counts as a refusal. If you
+  cancel the turn during this stop, the wait ends.
 - After five refusals without progress, CompozyOS stops the automatic attempts. Send a new message to try
   again. If your first message did not run, the notice reads **Automatic resume stopped**, and that message
   runs before the new one. If the agent already did work, the session shows the provider error with its
   actions, and the transcript shows `Stopped continuing by itself after repeated quota refusals`.
 - The wait survives the end of the daemon: a restart, `compozy daemon stop`, an app quit, a computer reboot,
   or a crash. When the daemon starts again, the session waits again.
-- After a daemon start, CompozyOS tries five times to open the session again. If each attempt fails, the
-  notice reads **Automatic resume stopped**. The wait stays saved, and the daemon log has the cause. CompozyOS tries again when the state of
-  the provider accounts changes or when you send a message.
+- The wait also survives an agent process that exits by itself. CompozyOS opens the session again when quota
+  returns.
+- If CompozyOS cannot read a waiting session, the session stays in **Waiting for quota**. CompozyOS reads it
+  again after at most 30 seconds.
+- CompozyOS tries five times to open a session again. An agent that exits again before its turn starts also counts
+  as a failed attempt. After the fifth one, the notice reads **Automatic resume stopped**. The wait and
+  its message stay saved, and the daemon log has the cause. To start the attempts again, send a message. A change
+  of the pool state, the route, or the client key also starts them.
+- If you change the client key, the waiting sessions keep their wait.
 - A session that you stop, archive, or delete does not continue, also when it was already stopped. If you
-  stop a parent session, the wait of each child session that stops with it ends too.
-- If the agent process crashes while the daemon runs, the wait ends. A message that did not run shows
-  **Not sent**.
+  stop a parent session, the wait of each child session that stops with it ends too. These actions do not add
+  a **Not sent** mark.
+- If the refused turn had several messages from other agents and did no work, the first message waits. The others
+  return to the queue and run after it.
 - If the daemon crashes while it starts a waiting message, the message returns to its wait when CompozyOS can
   prove that the turn did not start. If CompozyOS cannot prove this, the message shows **Not sent**. The turn
   may have run, so check the result before you send the message again.
 - If `session.restart.auto_continue` is `false`, a session does not continue by itself after the daemon starts
-  again. If the agent already did work, the wait ends. A message that did not run stays saved, and it runs
-  before your next message.
-- The time limit of a child session stops during the wait.
+  again or after its agent process exits. If the agent already did work, the wait ends. A message that did not
+  run stays saved, and it runs before your next message.
+- The time limit of a child session stops during the wait. The parent gets the answer of the turn that runs after
+  the wait.
 - Loops, Goals, and automations do not use this wait. They keep their own retry rules.
 - A provider on its direct sign-in does not use this wait. See
   [Wait for a provider limit to reset](/docs/agents/providers#wait-for-a-provider-limit-to-reset).
@@ -406,7 +422,7 @@ handles.
 | `provider_proxy_update_required`                       | The server has no v8 management API.                             | Update CLIProxyAPI.                                                               |
 | `provider_proxy_address_not_allowed`                   | The address uses `http` to a public host, or has a path.         | Use `https`, or a private IP address. `http` with a private host name is refused. |
 | `provider_proxy_private_http_acknowledgement_required` | A script sent a private `http` address without its confirmation. | Set `acknowledge_private_http` to `true` in the `PUT` request.                    |
-| `provider_proxy_no_account`                            | No account of this provider is signed in.                        | Sign in again in CLIProxyAPI.                                                     |
+| `provider_proxy_no_account`                            | No account is signed in, or the proxy has no Antigravity model.  | Sign in again in CLIProxyAPI, or add an Antigravity model there.                  |
 | `provider_proxy_agent_unsupported`                     | The installed adapter cannot use a proxy.                        | Run `compozy provider adapter update` with the provider ID.                       |
 | `provider_proxy_provider_unsupported`                  | This provider cannot use the proxy.                              | Remove it from `provider_proxy.providers`.                                        |
 | `provider_proxy_operator_only`                         | An agent or another device tried to change the proxy.            | Make the change on the computer that runs CompozyOS.                              |
