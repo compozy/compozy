@@ -204,6 +204,13 @@ func (s *Service) Pool(id, model string) (Pool, bool) {
 	return s.pool(id, model), s.routed(id)
 }
 
+// PoolSnapshot reads pool status, active route identity, resume setting, and routing state under one lock.
+func (s *Service) PoolSnapshot(id, model string) (pool Pool, routeID string, resumeSessions, routed bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.pool(id, model), s.activeRouteIDLocked(id), s.status.ResumeSessions, s.routed(id)
+}
+
 func copyTime(t *time.Time) *time.Time {
 	if t == nil {
 		return nil
