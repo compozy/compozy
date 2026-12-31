@@ -2707,7 +2707,8 @@ func TestQuotaWaitSubagentLifecycleIntegration(t *testing.T) {
 					Text:      quotaDelegateFollower,
 					Origin:    json.RawMessage(`{"kind":"session","session_id":"sess-sender","hop":1}`),
 					QueueCap:  1,
-					Now:       f.clock.Now(),
+					// Messages with an equal time run in the order of their IDs, so this one arrives later.
+					Now: f.clock.Advance(time.Second),
 				}); err != nil {
 					t.Fatalf("EnqueueSessionInput() error = %v", err)
 				}
