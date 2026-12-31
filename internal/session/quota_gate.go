@@ -108,6 +108,7 @@ type quotaGatePool struct {
 	releasing        bool
 	probeSessionID   string
 	probeSettled     bool
+	probeDeadline    time.Time
 	nextReleaseAt    time.Time
 	expiredSeq       uint64
 	hasObservedState bool
@@ -224,6 +225,36 @@ func (m *Manager) registerQuotaGateWait(
 	m.registerQuotaGateWaitLocked(sessionID, key, waitStartedAt, notBefore, keepOnly, shutdownBoot, entryIDs...)
 }
 
+func (m *Manager) detachSessionFromPreviousPoolLocked(
+	sessionID string,
+	nextKey quotaGateKey,
+) map[string]struct{} {
+	g := &m.quotaGate
+	prevKey, exists := g.sessions[sessionID]
+	if !exists || prevKey == nextKey {
+		return nil
+	}
+	prevPool := g.pools[prevKey]
+	if prevPool == nil {
+		return nil
+	}
+	var existingIDs map[string]struct{}
+	if prevEntry := prevPool.entries[sessionID]; prevEntry != nil {
+		existingIDs = prevEntry.entryIDs
+	}
+	delete(prevPool.entries, sessionID)
+	if prevPool.probeSessionID == sessionID {
+		prevPool.probeSessionID = ""
+		prevPool.probeSettled = true
+		prevPool.probeDeadline = time.Time{}
+	}
+	if len(prevPool.entries) == 0 {
+		m.cancelPoolTimerLocked(prevPool)
+		delete(g.pools, prevKey)
+	}
+	return existingIDs
+}
+
 func (m *Manager) registerQuotaGateWaitLocked(
 	sessionID string,
 	key quotaGateKey,
@@ -240,37 +271,27 @@ func (m *Manager) registerQuotaGateWaitLocked(
 	if g.sessions == nil {
 		g.sessions = make(map[string]quotaGateKey)
 	}
-	var existingIDs map[string]struct{}
-	if prevKey, exists := g.sessions[sessionID]; exists && prevKey != key {
-		if prevPool := g.pools[prevKey]; prevPool != nil {
-			if prevEntry := prevPool.entries[sessionID]; prevEntry != nil {
-				existingIDs = prevEntry.entryIDs
-			}
-			delete(prevPool.entries, sessionID)
-			if prevPool.probeSessionID == sessionID {
-				prevPool.probeSessionID = ""
-				prevPool.probeSettled = true
-			}
-			if len(prevPool.entries) == 0 {
-				m.cancelPoolTimerLocked(prevPool)
-				delete(g.pools, prevKey)
-			}
-		}
-	}
+	existingIDs := m.detachSessionFromPreviousPoolLocked(sessionID, key)
 	pool := g.pools[key]
 	if pool == nil {
 		pool = m.newQuotaGatePoolLocked(key)
 		g.pools[key] = pool
 	}
 	existing := pool.entries[sessionID]
-	var expiredOrder uint64
-	var expiredNotBefore time.Time
+	var (
+		expiredOrder     uint64
+		expiredNotBefore time.Time
+		reopenNotBefore  time.Time
+		reopenPaused     bool
+	)
 	if existing != nil {
 		if existing.entryIDs != nil {
 			existingIDs = existing.entryIDs
 		}
 		expiredOrder = existing.expiredOrder
 		expiredNotBefore = existing.expiredNotBefore
+		reopenNotBefore = existing.reopenNotBefore
+		reopenPaused = existing.reopenPaused
 	}
 	if waitStartedAt.IsZero() {
 		if existing != nil && !existing.waitStartedAt.IsZero() {
@@ -294,9 +315,11 @@ func (m *Manager) registerQuotaGateWaitLocked(
 		sessionID:        sessionID,
 		waitStartedAt:    waitStartedAt.UTC(),
 		notBefore:        notBefore.UTC(),
+		reopenNotBefore:  reopenNotBefore,
 		expiredOrder:     expiredOrder,
 		expiredNotBefore: expiredNotBefore,
 		keepOnly:         keepOnly,
+		reopenPaused:     reopenPaused,
 		shutdownBoot:     shutdownBoot,
 		entryIDs:         mergedIDs,
 	}
@@ -323,6 +346,7 @@ func (m *Manager) unregisterQuotaGateSessionLocked(sessionID string) {
 			if pool.probeSessionID == sessionID {
 				pool.probeSessionID = ""
 				pool.probeSettled = true
+				pool.probeDeadline = time.Time{}
 			}
 			if len(pool.entries) == 0 {
 				m.cancelPoolTimerLocked(pool)
@@ -351,6 +375,7 @@ func (m *Manager) stopPoolReleaseLocked(pool *quotaGatePool) {
 	pool.releasing = false
 	pool.probeSessionID = ""
 	pool.probeSettled = false
+	pool.probeDeadline = time.Time{}
 	pool.nextReleaseAt = time.Time{}
 	resetPoolExpiredOrderLocked(pool)
 	m.syncPoolObservedStateLocked(pool)
@@ -366,30 +391,20 @@ func (m *Manager) startOrAdvancePoolReleaseLocked(pool *quotaGatePool, now time.
 	ordered := orderedReleasePoolEntries(pool)
 	if len(ordered) == 0 {
 		pool.releasing = false
+		pool.probeSessionID = ""
+		pool.probeSettled = false
+		pool.probeDeadline = time.Time{}
 		pool.nextReleaseAt = time.Time{}
 		m.cancelPoolTimerLocked(pool)
 		return nil
 	}
 	if pool.releasing && !pool.probeSettled {
+		m.syncPoolTimerLocked(pool, now)
 		return nil
 	}
-	nextReady, earliestNotBefore := m.nextReadyPoolEntryLocked(ordered, now)
-	if nextReady == nil {
-		if !earliestNotBefore.IsZero() {
-			wakeAt := earliestNotBefore
-			if pool.nextReleaseAt.After(wakeAt) {
-				wakeAt = pool.nextReleaseAt
-			}
-			if pool.releaseTimer == nil || !pool.timerAt.Equal(wakeAt) {
-				m.schedulePoolAdvanceLocked(pool, now, wakeAt.Sub(now))
-			}
-		}
-		return nil
-	}
-	if !pool.nextReleaseAt.IsZero() && pool.nextReleaseAt.After(now) {
-		if pool.releaseTimer == nil || pool.timerAt.IsZero() || pool.timerAt.After(pool.nextReleaseAt) {
-			m.schedulePoolAdvanceLocked(pool, now, pool.nextReleaseAt.Sub(now))
-		}
+	nextReady, _ := m.nextReadyPoolEntryLocked(ordered, now)
+	if nextReady == nil || (!pool.nextReleaseAt.IsZero() && pool.nextReleaseAt.After(now)) {
+		m.syncPoolTimerLocked(pool, now)
 		return nil
 	}
 	pendingBind := m.inputQueue != nil
@@ -398,9 +413,10 @@ func (m *Manager) startOrAdvancePoolReleaseLocked(pool *quotaGatePool, now time.
 		pool.releasing = true
 		pool.probeSessionID = nextReady.sessionID
 		pool.probeSettled = false
+		pool.probeDeadline = now.Add(m.quotaGate.probeTimeout())
 		pool.nextReleaseAt = time.Time{}
 		permit := m.grantPermitLocked(nextReady.sessionID, pool.key, now, false, nextReady.entryIDs, bound, pendingBind)
-		m.schedulePoolAdvanceLocked(pool, now, m.quotaGate.probeTimeout())
+		m.syncPoolTimerLocked(pool, now)
 		return []*quotaGatePermit{permit}
 	}
 	permit := m.grantPermitLocked(nextReady.sessionID, pool.key, now, false, nextReady.entryIDs, bound, pendingBind)
@@ -410,51 +426,15 @@ func (m *Manager) startOrAdvancePoolReleaseLocked(pool *quotaGatePool, now time.
 }
 
 func (m *Manager) scheduleNextAfterReleaseLocked(pool *quotaGatePool, now time.Time) {
-	nextReady, earliestNotBefore := m.nextReadyPoolEntryLocked(orderedReleasePoolEntries(pool), now)
-	switch {
-	case nextReady != nil:
-		delay := m.quotaGate.spacing()
-		if !pool.nextReleaseAt.IsZero() {
-			delay = pool.nextReleaseAt.Sub(now)
-		}
-		m.schedulePoolAdvanceLocked(pool, now, delay)
-	case !earliestNotBefore.IsZero():
-		wakeAt := earliestNotBefore
-		if pool.nextReleaseAt.After(wakeAt) {
-			wakeAt = pool.nextReleaseAt
-		}
-		m.schedulePoolAdvanceLocked(pool, now, wakeAt.Sub(now))
-	default:
+	if _, ok := m.poolNextWakeAtLocked(pool, now); !ok {
 		pool.releasing = false
+		pool.probeSessionID = ""
+		pool.probeSettled = false
+		pool.probeDeadline = time.Time{}
 		m.cancelPoolTimerLocked(pool)
-	}
-}
-
-func (m *Manager) armPoolNotBeforeTimerLocked(pool *quotaGatePool, now time.Time) {
-	if pool == nil || (pool.releasing && !pool.probeSettled) {
 		return
 	}
-	nextReady, earliest := m.nextReadyPoolEntryLocked(orderedReleasePoolEntries(pool), now)
-	if nextReady != nil {
-		wakeAt := now
-		if pool.nextReleaseAt.After(wakeAt) {
-			wakeAt = pool.nextReleaseAt
-		}
-		if pool.releaseTimer == nil || pool.timerAt.IsZero() || pool.timerAt.After(wakeAt) {
-			m.schedulePoolAdvanceLocked(pool, now, wakeAt.Sub(now))
-		}
-		return
-	}
-	if earliest.IsZero() {
-		return
-	}
-	wakeAt := earliest
-	if pool.nextReleaseAt.After(wakeAt) {
-		wakeAt = pool.nextReleaseAt
-	}
-	if pool.releaseTimer == nil || pool.timerAt.IsZero() || wakeAt.Before(pool.timerAt) {
-		m.schedulePoolAdvanceLocked(pool, now, wakeAt.Sub(now))
-	}
+	m.syncPoolTimerLocked(pool, now)
 }
 
 func (m *Manager) schedulePoolAdvanceLocked(pool *quotaGatePool, now time.Time, delay time.Duration) {
