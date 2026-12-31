@@ -1192,3 +1192,142 @@ func containsString(items []string, want string) bool {
 	}
 	return false
 }
+
+func TestPoolSnapshot(t *testing.T) {
+	t.Parallel()
+	t.Run(
+		"Should read coherent pool, route ID, resume setting, and routed flag across route rotation, disabled resume, and proxy off",
+		func(t *testing.T) {
+			t.Parallel()
+			srv := newRotatableProxy(t, "client-v1", "mgmt-v1")
+			srv.setCredentialsBody(`{"files":[{"provider":"codex","auth_index":"a"}]}`)
+			h := newConnectHarness(nil)
+			if _, err := h.svc.Connect(t.Context(), ConnectRequest{
+				BaseURL:       srv.URL,
+				ClientKey:     "client-v1",
+				ManagementKey: "mgmt-v1",
+			}); err != nil {
+				t.Fatalf("initial Connect() error = %v", err)
+			}
+
+			pool, routeID, resume, routed := h.svc.PoolSnapshot(ProviderCodex, "")
+			if !routed || pool.Status != Open || pool.Total != 1 || pool.Available != 1 || !resume || routeID == "" {
+				t.Fatalf(
+					"initial PoolSnapshot(codex) = pool:%+v routeID:%q resume:%v routed:%v",
+					pool,
+					routeID,
+					resume,
+					routed,
+				)
+			}
+			if got := h.svc.ActiveRouteID(ProviderCodex); routeID != got {
+				t.Fatalf("PoolSnapshot routeID = %q, ActiveRouteID = %q", routeID, got)
+			}
+			if compatPool, compatRouted := h.svc.Pool(ProviderCodex, ""); compatPool != pool || compatRouted != routed {
+				t.Fatalf("Pool() = (%+v, %v), want (%+v, %v)", compatPool, compatRouted, pool, routed)
+			}
+			if _, claudeRouteID, claudeResume, claudeRouted := h.svc.PoolSnapshot(ProviderClaude, ""); claudeRouted ||
+				claudeRouteID != "" || !claudeResume {
+				t.Fatalf(
+					"unrouted PoolSnapshot(claude) = routeID:%q resume:%v routed:%v",
+					claudeRouteID,
+					claudeResume,
+					claudeRouted,
+				)
+			}
+
+			// Same-origin client key rotation updates route identity coherently.
+			srv.rotateKeys("client-v2", "mgmt-v1")
+			if _, err := h.svc.Connect(t.Context(), ConnectRequest{
+				BaseURL:       srv.URL,
+				ClientKey:     "client-v2",
+				KeysFromVault: true,
+			}); err != nil {
+				t.Fatalf("client key rotation Connect() error = %v", err)
+			}
+			pool2, routeID2, resume2, routed2 := h.svc.PoolSnapshot(ProviderCodex, "")
+			if !routed2 || pool2.Status != Open || !resume2 || routeID2 == "" || routeID2 == routeID {
+				t.Fatalf(
+					"after key rotation PoolSnapshot = pool:%+v routeID:%q (prev:%q) resume:%v routed:%v",
+					pool2,
+					routeID2,
+					routeID,
+					resume2,
+					routed2,
+				)
+			}
+
+			// Server replacement rotates route identity again.
+			srv2 := newRotatableProxy(t, "client-v3", "mgmt-v2")
+			srv2.setCredentialsBody(`{"files":[{"provider":"codex","auth_index":"b"}]}`)
+			if _, err := h.svc.Connect(t.Context(), ConnectRequest{
+				BaseURL:       srv2.URL,
+				ClientKey:     "client-v3",
+				ManagementKey: "mgmt-v2",
+			}); err != nil {
+				t.Fatalf("server replacement Connect() error = %v", err)
+			}
+			_, routeID3, resume3, routed3 := h.svc.PoolSnapshot(ProviderCodex, "")
+			if !routed3 || !resume3 || routeID3 == "" || routeID3 == routeID2 {
+				t.Fatalf(
+					"after server replacement PoolSnapshot = routeID:%q (prev:%q) resume:%v routed:%v",
+					routeID3,
+					routeID2,
+					resume3,
+					routed3,
+				)
+			}
+
+			// Disabling ResumeSessions is reflected atomically while keeping route identity and open pool.
+			disabled := false
+			if _, err := h.svc.Update(t.Context(), Patch{ResumeSessions: &disabled}); err != nil {
+				t.Fatalf("Update(ResumeSessions=false) error = %v", err)
+			}
+			poolNoResume, routeIDNoResume, resumeOff, routedNoResume := h.svc.PoolSnapshot(ProviderCodex, "")
+			if !routedNoResume || poolNoResume.Status != Open || routeIDNoResume != routeID3 || resumeOff {
+				t.Fatalf(
+					"disabled resume PoolSnapshot = pool:%+v routeID:%q resume:%v routed:%v",
+					poolNoResume,
+					routeIDNoResume,
+					resumeOff,
+					routedNoResume,
+				)
+			}
+
+			// Turning proxy off clears routing, route ID, and reports Unknown pool.
+			off := false
+			if _, err := h.svc.Update(t.Context(), Patch{Enabled: &off}); err != nil {
+				t.Fatalf("Update(Enabled=false) error = %v", err)
+			}
+			poolOff, routeIDOff, resumeWhenOff, routedOff := h.svc.PoolSnapshot(ProviderCodex, "")
+			if routedOff || routeIDOff != "" || poolOff.Status != Unknown || resumeWhenOff {
+				t.Fatalf(
+					"proxy off PoolSnapshot = pool:%+v routeID:%q resume:%v routed:%v",
+					poolOff,
+					routeIDOff,
+					resumeWhenOff,
+					routedOff,
+				)
+			}
+
+			// Re-enabling and disconnecting clears routing and restores default resume flag.
+			on := true
+			if _, err := h.svc.Update(t.Context(), Patch{Enabled: &on}); err != nil {
+				t.Fatalf("Update(Enabled=true) error = %v", err)
+			}
+			if _, err := h.svc.Disconnect(t.Context()); err != nil {
+				t.Fatalf("Disconnect() error = %v", err)
+			}
+			poolDisc, routeIDDisc, resumeDisc, routedDisc := h.svc.PoolSnapshot(ProviderCodex, "")
+			if routedDisc || routeIDDisc != "" || poolDisc.Status != Unknown || !resumeDisc {
+				t.Fatalf(
+					"disconnected PoolSnapshot = pool:%+v routeID:%q resume:%v routed:%v",
+					poolDisc,
+					routeIDDisc,
+					resumeDisc,
+					routedDisc,
+				)
+			}
+		},
+	)
+}

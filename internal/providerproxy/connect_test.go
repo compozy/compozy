@@ -687,8 +687,8 @@ func TestConnectRouteIdentityChangeAndPrivateHTTP(t *testing.T) {
 		} {
 			h.resetLog()
 			_, err := h.svc.Connect(t.Context(), req)
-			var p *Problem
-			if !errors.As(err, &p) || p.Code != ProblemCodePrivateHTTPAcknowledgementRequired {
+			p, ok := errors.AsType[*Problem](err)
+			if !ok || p.Code != ProblemCodePrivateHTTPAcknowledgementRequired {
 				t.Fatalf(
 					"Connect(%q) error = %v, want %s",
 					req.BaseURL,
@@ -709,8 +709,8 @@ func TestConnectRouteIdentityChangeAndPrivateHTTP(t *testing.T) {
 			BaseURL:                "http://192.168.1.20:8317",
 			AcknowledgePrivateHTTP: true,
 		})
-		var p *Problem
-		if !errors.As(err, &p) || p.Code != ProblemCodeClientKeyRefused {
+		p, ok := errors.AsType[*Problem](err)
+		if !ok || p.Code != ProblemCodeClientKeyRefused {
 			t.Fatalf("acknowledged Connect without key error = %v, want %s", err, ProblemCodeClientKeyRefused)
 		}
 		// Loopback HTTP does not require AcknowledgePrivateHTTP.
