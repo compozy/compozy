@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -2636,23 +2637,78 @@ func TestProxyCollectorAccountFailureAndCooldown(t *testing.T) {
 		})
 	})
 
-	t.Run("Should keep proxy-owned account state when Codex returns quota flags", func(t *testing.T) {
+	t.Run("Should show a Codex refusal on the windows and keep the proxy-owned state", func(t *testing.T) {
 		t.Parallel()
+		reset := now.Add(2 * time.Hour).UTC()
+		returnAt := now.Add(3 * time.Hour).UTC()
+		session := func(percent float64) string {
+			return fmt.Sprintf(`"primary_window":{"used_percent":%g,"reset_at":%d}`, percent, reset.Unix())
+		}
+		weekly := func(percent float64) string {
+			return fmt.Sprintf(`"secondary_window":{"used_percent":%g,"reset_at":%d}`, percent, reset.Unix())
+		}
+		type wantWindow struct {
+			id       string
+			percent  float64
+			hasReset bool
+		}
 		for _, tc := range []struct {
-			name string
-			body string
+			name        string
+			body        string
+			state       PoolAccountState
+			availableAt *time.Time
+			want        []wantWindow
 		}{
 			{
-				name: "Should preserve proxy available state when Codex returns allowed false",
-				body: `{"rate_limit":{"allowed":false,"primary_window":{"used_percent":50}}}`,
+				name:  "Should show no quota when Codex returns allowed false",
+				body:  `{"rate_limit":{"allowed":false,` + session(50) + `,` + weekly(30) + `}}`,
+				state: PoolAccountAvailable,
+				want:  []wantWindow{{"session", 100, false}, {"weekly", 30, true}},
 			},
 			{
-				name: "Should preserve proxy available state when Codex returns limit_reached true",
-				body: `{"rate_limit":{"allowed":true,"limit_reached":true,"primary_window":{"used_percent":50}}}`,
+				name:  "Should show no quota when Codex returns limit_reached true",
+				body:  `{"rate_limit":{"allowed":true,"limit_reached":true,` + session(50) + `}}`,
+				state: PoolAccountAvailable,
+				want:  []wantWindow{{"session", 100, false}},
+			},
+			{
+				name:  "Should keep the numbers when a window at its limit explains the refusal",
+				body:  `{"rate_limit":{"allowed":false,` + session(50) + `,` + weekly(100) + `}}`,
+				state: PoolAccountAvailable,
+				want:  []wantWindow{{"session", 50, true}, {"weekly", 100, true}},
+			},
+			{
+				name: "Should show no quota for the one model that Codex refuses",
+				body: `{"rate_limit":{"allowed":true,` + session(20) + `},"additional_rate_limits":[` +
+					`{"limit_name":"GPT-5","rate_limit":{"allowed":false,` + session(10) + `}},` +
+					`{"limit_name":"GPT-6","rate_limit":{"allowed":true,` + session(40) + `}}]}`,
+				state: PoolAccountAvailable,
+				want: []wantWindow{
+					{"session", 20, true},
+					{"model:gpt-5:session", 100, false},
+					{"model:gpt-6:session", 40, true},
+				},
+			},
+			{
+				name:        "Should keep the return time that the proxy gives a waiting account",
+				body:        `{"rate_limit":{"allowed":false,` + session(50) + `}}`,
+				state:       PoolAccountWaiting,
+				availableAt: &returnAt,
+				want:        []wantWindow{{"session", 100, false}},
+			},
+			{
+				name:  "Should keep the numbers without a refusal",
+				body:  `{"rate_limit":{"allowed":true,"limit_reached":false,` + session(50) + `}}`,
+				state: PoolAccountAvailable,
+				want:  []wantWindow{{"session", 50, true}},
 			},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
+				pool := ProxyPool{State: PoolStateOpen, Total: 1, Available: 1}
+				if tc.state == PoolAccountWaiting {
+					pool = ProxyPool{State: PoolStateWaiting, Total: 1}
+				}
 				src := &fakeProxySource{
 					status: ProxyStatus{
 						Enabled:          true,
@@ -2660,12 +2716,16 @@ func TestProxyCollectorAccountFailureAndCooldown(t *testing.T) {
 						State:            "connected",
 						HasManagementKey: true,
 					},
-					pools:  map[string]ProxyPool{"codex": {State: PoolStateOpen, Total: 1, Available: 1}},
+					pools:  map[string]ProxyPool{"codex": pool},
 					routed: map[string]bool{"codex": true},
 					accounts: map[string][]ProxyAccount{
-						"codex": {
-							{ID: "c1", Family: "codex", Label: "codex@example.test", State: PoolAccountAvailable},
-						},
+						"codex": {{
+							ID:          "c1",
+							Family:      "codex",
+							Label:       "codex@example.test",
+							State:       tc.state,
+							AvailableAt: tc.availableAt,
+						}},
 					},
 					readUsage: func(context.Context, ProxyAccount) (ProxyUpstreamResponse, error) {
 						return ProxyUpstreamResponse{StatusCode: http.StatusOK, Body: []byte(tc.body)}, nil
@@ -2678,11 +2738,21 @@ func TestProxyCollectorAccountFailureAndCooldown(t *testing.T) {
 				snap, err := collector.Collect(t.Context(), target, IntentExplicit, cred)
 				requireNoError(t, err)
 				requireEqual(t, 1, len(snap.Accounts))
-				requireEqual(t, PoolAccountAvailable, snap.Accounts[0].State)
-				requireEqual(t, 1, snap.Pool.AccountsAvailable)
-				requireEqual(t, (*UsageError)(nil), snap.Accounts[0].Error)
-				requireEqual(t, 1, len(snap.Accounts[0].Windows))
-				requireEqual(t, 50.0, *snap.Accounts[0].Windows[0].UsedPercent)
+				account := snap.Accounts[0]
+				requireEqual(t, tc.state, account.State)
+				requireEqual(t, tc.availableAt == nil, account.AvailableAt == nil)
+				if tc.availableAt != nil {
+					requireEqual(t, true, account.AvailableAt.Equal(*tc.availableAt))
+				}
+				requireEqual(t, pool.Available, snap.Pool.AccountsAvailable)
+				requireEqual(t, (*UsageError)(nil), account.Error)
+				got := make([]wantWindow, 0, len(account.Windows))
+				for _, window := range account.Windows {
+					got = append(got, wantWindow{window.ID, *window.UsedPercent, window.ResetsAt != nil})
+				}
+				if !slices.Equal(tc.want, got) {
+					t.Fatalf("windows = %+v, want %+v", got, tc.want)
+				}
 			})
 		}
 	})

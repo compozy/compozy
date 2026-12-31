@@ -135,9 +135,9 @@ func decodeCodexHTTP(data []byte) (Snapshot, error) {
 	return snapshot, err
 }
 
-func decodeCodexHTTPForProxy(data []byte) (Snapshot, error) {
-	snapshot, _, _, err := decodeCodexHTTPWithMode(data, true)
-	return snapshot, err
+func decodeCodexHTTPForProxy(data []byte) (Snapshot, quotaRefusal, error) {
+	snapshot, blocked, blockedModels, err := decodeCodexHTTPWithMode(data, true)
+	return snapshot, quotaRefusal{account: blocked, models: blockedModels}, err
 }
 
 func decodeCodexHTTPWithMode(data []byte, proxyMode bool) (Snapshot, bool, map[string]bool, error) {
