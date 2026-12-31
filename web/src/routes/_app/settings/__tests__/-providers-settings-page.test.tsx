@@ -811,5 +811,12 @@ describe("ProvidersSettingsPage provider proxy (UT-027)", () => {
     await user.click(within(summary).getByRole("button", { name: "Provider proxy settings" }));
     await waitFor(() => expect(screen.queryByTestId("provider-detail-dialog")).toBeNull());
     await waitFor(() => expect(proxyPart("region")).toHaveFocus());
+
+    // Without the link, the detail gives focus back to its card.
+    await user.click(card);
+    await screen.findByTestId("provider-detail-summary");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByTestId("provider-detail-dialog")).toBeNull());
+    await waitFor(() => expect(card).toHaveFocus());
   });
 });
