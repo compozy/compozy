@@ -277,17 +277,14 @@ func (m *Manager) settleProviderQuotaTurnDone(
 ) bool {
 	canceled := event.PromptStopReason == acp.PromptStopReasonCancelled ||
 		event.StopReason == string(acp.PromptStopReasonCancelled)
-	silentCancel, silentExhausted := m.quotaWaitTrack.silentCancelState(target.ID, turnState.turnID)
-	// Some agents end a canceled turn as completed. Without output there is no result, so the wait stays.
-	if !turnState.failed && !canceled && (!silentCancel || turnState.quotaProgressObserved) {
-		m.quotaWaitTrack.clearSilentCancel(target.ID, turnState.turnID)
+	succeeded, silentCancel, silentExhausted := m.settleSilentQuotaWait(target, turnState, canceled)
+	if succeeded {
 		m.onQuotaTurnSucceeded(ctx, turnState)
 		return false
 	}
 	if !silentCancel {
 		return false
 	}
-	m.quotaWaitTrack.clearSilentCancel(target.ID, turnState.turnID)
 	if target.isTurnStopOperatorJoined(turnState.turnID) {
 		m.cancelOperatorJoinedSilentQuotaWait(ctx, target, turnState.turnID)
 		return false

@@ -8,6 +8,7 @@ import {
   type AgentMessageMark,
 } from "@/systems/session/lib/agent-message-types";
 import { toThreadMessageLikes } from "@/systems/session/lib/session-thread-repository";
+import type { SessionTurnOutcome } from "@/systems/session/lib/session-turn-outcomes";
 import { PROMPT_STEERED_MARKER } from "@/systems/session/lib/steer-marker";
 import {
   deriveSteerProvenance,
@@ -1232,6 +1233,39 @@ describe("session timeline derivation", () => {
     expect(foldRow.cause).toBe("stopped");
     expect(foldRow.open).toBe(true);
     expect(foldRow.label).toBe("You stopped after 5s");
+  });
+
+  // Invariant: the quota notice and its marker explain a quota wait, so the fold of that
+  // turn has no stop sentence, although the turn has recorded evidence of a cancel.
+  it("Should fold a turn that stopped to wait for quota as plain work", () => {
+    const turnId = "turn-quota";
+    const rows = deriveSessionRows(
+      [
+        tool(1, { turnId, timestamp: "2026-07-07T12:00:00Z" }),
+        text("terminal-quota", "Half of the report", turnId, "2026-07-07T12:00:03Z"),
+      ],
+      {
+        foldSettledTurns: true,
+        interruptedTurnIds: new Set([turnId]),
+        turnOutcomes: new Map<string, SessionTurnOutcome>([
+          [
+            turnId,
+            {
+              turnId,
+              kind: "interrupted",
+              stopCause: "quota_wait",
+              endedAtMs: Date.parse("2026-07-07T12:00:05Z"),
+              verified: true,
+            },
+          ],
+        ]),
+      }
+    );
+
+    const foldRow = rows[0];
+    if (foldRow?.kind !== "turn-fold") throw new Error("expected fold row");
+    expect(foldRow.cause).toBe("settled");
+    expect(foldRow.label).toMatch(/^Worked for 5s/);
   });
 
   it("Should fold a settled turn behind a plain Worked label when the duration is unknown", () => {

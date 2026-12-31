@@ -46,13 +46,10 @@ func (m *Manager) checkSilentQuotaTurn(ctx context.Context, target *Session, sta
 	if !ok {
 		return
 	}
-	claim, claimed := m.claimSilentQuotaTurnStop(target, turnID, now)
+	plan, claimed := m.claimSilentQuotaWait(target, turnID, pool, key, now)
 	if !claimed {
 		return
 	}
-	plan := m.buildSilentQuotaTurnPlan(target, claim, pool, key, now)
-	// Mark silent cancel before any goroutine can settle the turn.
-	m.quotaWaitTrack.markSilentCancelState(target.ID, turnID, plan.schedule.exhausted)
 	if plan.schedule.exhausted && plan.mode == store.SessionInputQuotaWaitModeContinue {
 		m.finishSilentQuotaTurnExhaustedContinue(ctx, plan)
 		return
@@ -75,7 +72,7 @@ func (m *Manager) checkSilentQuotaTurn(ctx context.Context, target *Session, sta
 		m.abortSilentQuotaTurnClaim(ctx, plan)
 		return
 	}
-	if !m.silentQuotaTurnMayStop(ctx, plan, silentQuotaWaitWritten) {
+	if !m.silentQuotaTurnMayWait(ctx, plan, silentQuotaWaitWritten) {
 		return
 	}
 	m.commitSilentQuotaTurnTransition(ctx, plan, entry.ID)
@@ -178,14 +175,14 @@ func (m *Manager) buildSilentQuotaTurnPlan(
 }
 
 func (m *Manager) finishSilentQuotaTurnExhaustedContinue(ctx context.Context, plan *silentQuotaTurnPlan) {
-	if !m.silentQuotaTurnMayStop(ctx, plan, silentQuotaWaitUnwritten) {
+	if !m.silentQuotaTurnMayWait(ctx, plan, silentQuotaWaitUnwritten) {
 		return
 	}
 	target := plan.target
 	m.quotaGateOnRefusal(plan.key, target.ID)
 	m.commitQuotaAttempt(target.ID, plan.schedule.attempt, plan.schedule.waitStartedAt, plan.key, plan.pool.ReopensAt)
 	m.finishExhaustedQuotaWait(ctx, target, plan.turnID, plan.key, plan.mode, plan.schedule.attempt)
-	m.startSilentQuotaTurnStop(ctx, plan)
+	m.finishSilentQuotaTurn(ctx, plan)
 }
 
 func (m *Manager) commitSilentQuotaTurnTransition(ctx context.Context, plan *silentQuotaTurnPlan, entryID string) {
@@ -197,14 +194,14 @@ func (m *Manager) commitSilentQuotaTurnTransition(ctx context.Context, plan *sil
 			target.ID, plan.schedule.attempt, plan.schedule.waitStartedAt, plan.key, plan.pool.ReopensAt,
 		)
 		m.finishExhaustedQuotaWait(ctx, target, plan.turnID, plan.key, plan.mode, plan.schedule.attempt)
-		m.startSilentQuotaTurnStop(ctx, plan)
+		m.finishSilentQuotaTurn(ctx, plan)
 		return
 	}
 	m.pauseQuotaWaitLifetimes(ctx, target, plan.schedule.waitStartedAt, plan.now)
 	m.registerQuotaGateWait(
 		target.ID, plan.key, plan.schedule.waitStartedAt, plan.schedule.notBefore, false, false, entryID,
 	)
-	if !m.silentQuotaTurnMayStop(ctx, plan, silentQuotaWaitRegistered) {
+	if !m.silentQuotaTurnMayWait(ctx, plan, silentQuotaWaitRegistered) {
 		return
 	}
 	m.commitQuotaAttempt(target.ID, plan.schedule.attempt, plan.schedule.waitStartedAt, plan.key, plan.pool.ReopensAt)
@@ -212,7 +209,7 @@ func (m *Manager) commitSilentQuotaTurnTransition(ctx context.Context, plan *sil
 		m.emitQuotaWaitStartedMarker(ctx, target, plan.turnID, plan.key, plan.mode, plan.pool.ReopensAt)
 	}
 	m.logQuotaWaitStarted(ctx, target, plan.key, plan.mode, plan.schedule.attempt, plan.pool.ReopensAt, entryID)
-	m.startSilentQuotaTurnStop(ctx, plan)
+	m.finishSilentQuotaTurn(ctx, plan)
 	m.refreshQuotaWaitSession(ctx, target)
 	if livePool, stillRouted := m.lookupProviderPool(plan.key.provider, plan.key.model); !stillRouted ||
 		(livePool.Status == ProviderPoolOpen && livePool.ResumeSessions) {

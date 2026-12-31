@@ -117,6 +117,7 @@ func scanSessionInputOrigin(row *sqlcgen.SessionInputQueue, entry *store.Session
 	entry.SupersededBy = strings.TrimSpace(row.SupersededBy.String)
 	entry.OriginSenderKey = row.OriginSenderKey
 	entry.OriginSessionID = strings.TrimSpace(row.OriginSessionID)
+	entry.RestoredTurnID = row.QuotaRestoredTurnID
 }
 
 func sqlNullStringFromTime(value sql.NullTime) sql.NullString {

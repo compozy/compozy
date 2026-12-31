@@ -1,7 +1,7 @@
 package store
 
 import (
-	"cmp"
+	"errors"
 	"slices"
 	"strings"
 )
@@ -34,32 +34,35 @@ func (b *SessionInputRefusedBatch) Clone() *SessionInputRefusedBatch {
 	return &SessionInputRefusedBatch{HeadID: b.HeadID, Followers: slices.Clone(b.Followers)}
 }
 
-// RestoredInputSuffix returns the message id suffix of each row restored after sourceTurnID.
-func RestoredInputSuffix(sourceTurnID string) string {
-	return restoredInputInfix + strings.TrimSpace(sourceTurnID)
+// RestoredInputMessageID returns the message id of the row that carries a refused input again. originalID is
+// the id that the sender used, so a second refusal keeps the first id.
+func RestoredInputMessageID(originalID, sourceTurnID string) string {
+	return strings.TrimSpace(originalID) + restoredInputInfix + strings.TrimSpace(sourceTurnID)
 }
 
-// RestoredInputPrefix returns the message id prefix of each row that carries messageID again.
-func RestoredInputPrefix(messageID string) string {
-	original, _ := OriginalInputMessageID(strings.TrimSpace(messageID))
-	return original + restoredInputInfix
+// OriginalInputMessageID returns the message id that the sender used. restoredTurnID is the stored origin of
+// the row. The text of the id never decides, because a sender can use the same text in an id.
+func OriginalInputMessageID(messageID, restoredTurnID string) string {
+	if restoredTurnID == "" {
+		return messageID
+	}
+	return strings.TrimSuffix(messageID, restoredInputInfix+restoredTurnID)
 }
 
-// RestoredInputMessageID returns the message id of the row that carries a refused input again. A row
-// without a message id uses its queue id, so the result is unique in each source turn.
-func RestoredInputMessageID(messageID, entryID, sourceTurnID string) string {
-	original, _ := OriginalInputMessageID(cmp.Or(strings.TrimSpace(messageID), entryID))
-	return original + RestoredInputSuffix(sourceTurnID)
+// OriginalMessageID returns the message id that the sender used.
+func (entry *SessionInputQueueEntry) OriginalMessageID() string {
+	return OriginalInputMessageID(entry.MessageID, entry.RestoredTurnID)
 }
 
-// OriginalInputMessageID returns the message id that the sender used and reports a restored row.
-func OriginalInputMessageID(messageID string) (string, bool) {
-	original, _, restored := strings.Cut(messageID, restoredInputInfix)
-	return original, restored
-}
-
-// RestoredInputSourceTurnID returns the turn that recorded and lost the input of a restored row.
-func RestoredInputSourceTurnID(messageID string) string {
-	_, sourceTurnID, _ := strings.Cut(messageID, restoredInputInfix)
-	return sourceTurnID
+func (r *SessionInputQueueInsert) validateRestoredTurn() error {
+	if r.RestoredTurnID == "" {
+		return nil
+	}
+	if r.QuotaWait != nil || r.PromptAdmissionID != "" {
+		return errors.New("store: restored input cannot be a quota wait or an admitted prompt")
+	}
+	if !strings.HasSuffix(r.MessageID, restoredInputInfix+r.RestoredTurnID) {
+		return errors.New("store: restored input message id must end with its source turn")
+	}
+	return nil
 }

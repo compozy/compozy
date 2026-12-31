@@ -1,6 +1,7 @@
 package globaldb
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -93,7 +94,8 @@ func restoredFollowerInsert(
 	insert := store.SessionInputQueueInsert{
 		ID:                     follower.RestoredID,
 		SessionID:              row.SessionID,
-		MessageID:              store.RestoredInputMessageID(row.MessageID, row.ID, sourceTurnID),
+		MessageID:              store.RestoredInputMessageID(cmp.Or(row.OriginalMessageID(), row.ID), sourceTurnID),
+		RestoredTurnID:         sourceTurnID,
 		Priority:               row.Priority,
 		OwnerKind:              row.OwnerKind,
 		SyntheticPrompt:        row.SyntheticPrompt.Clone(),
@@ -132,9 +134,9 @@ func cancelRestoredFollowersTx(
 	nowRaw string,
 ) error {
 	if err := queries.CancelRestoredQuotaFollowers(ctx, sqlcgen.CancelRestoredQuotaFollowersParams{
-		Now:       sql.NullString{String: nowRaw, Valid: true},
-		SessionID: sessionID,
-		Suffix:    store.RestoredInputSuffix(sourceTurnID),
+		Now:          sql.NullString{String: nowRaw, Valid: true},
+		SessionID:    sessionID,
+		SourceTurnID: strings.TrimSpace(sourceTurnID),
 	}); err != nil {
 		return fmt.Errorf("store: cancel restored followers: %w", err)
 	}
@@ -171,8 +173,8 @@ func (g *SessionRepo) RemoveQuotaWaitBySourceTurn(
 			return nil
 		}
 		if err := queries.RemoveRestoredQuotaFollowers(ctx, sqlcgen.RemoveRestoredQuotaFollowersParams{
-			SessionID: target,
-			Suffix:    store.RestoredInputSuffix(sourceTurnID),
+			SessionID:    target,
+			SourceTurnID: strings.TrimSpace(sourceTurnID),
 		}); err != nil {
 			return fmt.Errorf("store: remove restored followers: %w", err)
 		}

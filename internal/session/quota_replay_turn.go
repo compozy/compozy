@@ -51,9 +51,8 @@ func (m *Manager) messageAnswerTurn(
 	return m.followRefusedTurn(ctx, sessionID, turnID, true,
 		func(ctx context.Context, current string) (store.SessionInputQueueEntry, bool, error) {
 			if messageID != "" {
-				restored := store.RestoredInputMessageID(messageID, "", current)
 				for i := range inputs {
-					if inputs[i].MessageID == restored {
+					if inputs[i].RestoredTurnID == current && inputs[i].OriginalMessageID() == messageID {
 						return inputs[i], true, nil
 					}
 				}
@@ -159,10 +158,8 @@ func (m *Manager) refusedInputsOf(ctx context.Context, sessionID, turnID string)
 			refused = append(refused, refusedInput{
 				turnID: row.QuotaWait.SourceTurnID, continued: !isQuotaReplay(row),
 			})
-		} else if original, restored := store.OriginalInputMessageID(row.MessageID); restored {
-			refused = append(refused, refusedInput{
-				turnID: store.RestoredInputSourceTurnID(row.MessageID), messageID: original,
-			})
+		} else if row.RestoredTurnID != "" {
+			refused = append(refused, refusedInput{turnID: row.RestoredTurnID, messageID: row.OriginalMessageID()})
 		}
 	}
 	return refused, nil

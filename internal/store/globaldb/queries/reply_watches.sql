@@ -115,8 +115,8 @@ SELECT * FROM session_prompt_admissions WHERE id = ?;
 -- name: ReplyWatchMessageInputs :many
 SELECT * FROM session_input_queue
 WHERE session_id = sqlc.arg(session_id) AND message_id <> ''
-  AND (message_id = sqlc.arg(message_id)
-    OR substr(message_id, 1, length(CAST(sqlc.arg(restored_prefix) AS TEXT))) = CAST(sqlc.arg(restored_prefix) AS TEXT))
+  AND message_id = CASE WHEN quota_restored_turn_id = '' THEN CAST(sqlc.arg(message_id) AS TEXT)
+    ELSE CAST(sqlc.arg(restored_prefix) AS TEXT) || quota_restored_turn_id END
 ORDER BY enqueued_at, id;
 
 -- name: ReplyWatchSenderExists :one

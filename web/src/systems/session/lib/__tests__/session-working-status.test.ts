@@ -331,6 +331,16 @@ describe("working status", () => {
       "daemon shutdown"
     );
     expect(stopAttributionDetail({ kind: "user" })).toBeNull();
+    // The quota notice explains a wait for quota, so the row stays silent.
+    expect(
+      deriveWorkingStatus({
+        session: session(),
+        running: false,
+        thinking: false,
+        lastTurn: { ...stopped, stop: { kind: "quota_wait" } },
+        nowMs: NOW,
+      })
+    ).toEqual({ kind: "hidden" });
     expect(
       deriveWorkingStatus({
         session: session(),
