@@ -189,9 +189,16 @@ type Status struct {
 	Error            *Problem         `json:"error"`
 }
 
+const (
+	RecheckReasonEndpointUnavailable  = "verify_endpoint_unavailable"
+	RecheckReasonManagementKeyMissing = "management_key_missing"
+	RecheckReasonManagementKeyRefused = "management_key_refused"
+)
+
 type RecheckStatus struct {
-	Enabled   bool `json:"enabled"`
-	Available bool `json:"available"`
+	Enabled   bool   `json:"enabled"`
+	Available bool   `json:"available"`
+	Reason    string `json:"reason,omitempty"`
 }
 
 type ProviderStatus struct {
@@ -217,6 +224,8 @@ const (
 	ReasonPrivateHTTPAcknowledgementRequired = "private_http_acknowledgement_required"
 	ReasonOperatorOnly                       = "operator_only"
 	ReasonProviderUnsupported                = "provider_unsupported"
+	ReasonAccountNotFound                    = "account_not_found"
+	ReasonAccountRecheckIneligible           = "account_recheck_ineligible"
 )
 
 const (
@@ -227,6 +236,8 @@ const (
 	ProblemCodeUpdateRequired                     = "provider_proxy_update_required"
 	ProblemCodeOperatorOnly                       = "provider_proxy_operator_only"
 	ProblemCodeProviderUnsupported                = "provider_proxy_provider_unsupported"
+	ProblemCodeAccountNotFound                    = "provider_proxy_account_not_found"
+	ProblemCodeAccountRecheckIneligible           = "provider_proxy_account_recheck_ineligible"
 	ProblemCodeUnreachable                        = "provider_proxy_unreachable"
 )
 
@@ -270,6 +281,14 @@ func ProblemForState(state, address string) *Problem {
 		p.Code = ProblemCodeProviderUnsupported
 		p.Message = "This provider cannot use the provider proxy."
 		p.Action = "Remove it from provider_proxy.providers."
+	case ReasonAccountNotFound:
+		p.Code = ProblemCodeAccountNotFound
+		p.Message = "The provider proxy account was not found."
+		p.Action = "Run compozy provider usage to list accounts."
+	case ReasonAccountRecheckIneligible:
+		p.Code = ProblemCodeAccountRecheckIneligible
+		p.Message = "This account is disabled or needs sign-in."
+		p.Action = "Enable the account or sign in to it in CLIProxyAPI."
 	default:
 		p.Code = ProblemCodeUnreachable
 		p.Message = "The provider proxy does not answer."
@@ -300,6 +319,10 @@ func stateForProblem(p *Problem) string {
 		return ReasonOperatorOnly
 	case ProblemCodeProviderUnsupported:
 		return ReasonProviderUnsupported
+	case ProblemCodeAccountNotFound:
+		return ReasonAccountNotFound
+	case ProblemCodeAccountRecheckIneligible:
+		return ReasonAccountRecheckIneligible
 	default:
 		return StateUnreachable
 	}
@@ -313,8 +336,9 @@ type ServerInfo struct {
 }
 
 type UpstreamResponse struct {
-	StatusCode int    `json:"status_code"`
-	Body       string `json:"-"           yaml:"-" toml:"-"`
+	StatusCode int        `json:"status_code"`
+	Body       string     `json:"-"           yaml:"-" toml:"-"`
+	RetryAfter *time.Time `json:"-"           yaml:"-" toml:"-"`
 }
 
 func (u UpstreamResponse) LogValue() slog.Value       { return slog.IntValue(u.StatusCode) }

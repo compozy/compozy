@@ -142,17 +142,18 @@ export function providerProxyChange(
     ...(clientKey ? { client_key: clientKey } : {}),
     ...(managementKey ? { management_key: managementKey } : {}),
   };
-  if (!isProviderProxySaved(status) || !status.has_client_key) {
-    return clientKey
-      ? { kind: "connect", body: { base_url: address, ...acknowledged, ...keys } }
-      : null;
+  // Without a client key, saved or typed, the daemon cannot test the connection.
+  if (!clientKey && !status.has_client_key) return null;
+  if (!isProviderProxySaved(status)) {
+    return { kind: "connect", body: { base_url: address, ...acknowledged, ...keys } };
   }
   const saved = savedProviderProxyRoutes(status);
   if (address !== status.base_url || clientKey || managementKey) {
     const providers = { ...saved, ...draft.routes };
     return {
       kind: "connect",
-      // Each route goes with the change, so a new key never moves a provider by itself.
+      // Each route goes with the change, so a new key never moves a provider by itself. A saved key
+      // that the operator did not type again stays in the Vault.
       body: { base_url: address, keys_from_vault: true, providers, ...acknowledged, ...keys },
     };
   }

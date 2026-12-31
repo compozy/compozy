@@ -2,9 +2,9 @@ import { useLocale } from "@compozy/i18n/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { moveSessionToProfile } from "../adapters/session-profile-move-api";
-import { invalidateSessionMutationQueries } from "../lib/session-query-invalidation";
+import { settleSessionDeparture } from "../lib/session-departure-settle";
+import { startSessionDeparture } from "../stores/session-departures-store";
 import { requireWorkspace } from "./session-action-workspace";
-import { useAbortableMutationRequest } from "./use-abortable-mutation-request";
 import type { SessionActionTarget } from "./use-session-actions";
 
 /** Moves the supplied row to another profile and refreshes the catalogs that listed it. */
@@ -12,7 +12,6 @@ export function useMoveSessionToProfile() {
   const locale = useLocale();
 
   const queryClient = useQueryClient();
-  const request = useAbortableMutationRequest();
   return useMutation({
     mutationFn: ({
       id,
@@ -20,21 +19,20 @@ export function useMoveSessionToProfile() {
       profile_name,
       targetProfile,
     }: SessionActionTarget & { targetProfile: string }) =>
-      request(signal =>
-        moveSessionToProfile(
-          requireWorkspace(workspace_id ?? "", locale),
-          id,
-          profile_name,
-          targetProfile,
-          signal
-        )
-      ),
-    onSettled: (_data, _error, { id, workspace_id }) => {
-      void invalidateSessionMutationQueries(
-        queryClient,
+      moveSessionToProfile(
         requireWorkspace(workspace_id ?? "", locale),
-        id
-      );
-    },
+        id,
+        profile_name,
+        targetProfile
+      ),
+    // The daemon archives the original, so its row leaves like an archived one.
+    onMutate: ({ id }) => startSessionDeparture("archive", [{ id }]),
+    onSettled: (_data, error, { id, workspace_id }, release) =>
+      settleSessionDeparture(
+        queryClient,
+        { workspaceId: requireWorkspace(workspace_id ?? "", locale), sessionIds: [id] },
+        error,
+        release
+      ),
   });
 }

@@ -7361,6 +7361,10 @@ func TestInstanceCatalogAttention(t *testing.T) {
 					s.UnreadFailuresCount != failures {
 					t.Fatalf("summary=%+v, want %d proposals, %d reviews, %d failures", s, proposals, reviews, failures)
 				}
+				// MarkSeen clears failures only, so proposals and reviews alone offer no dismissal.
+				if got, err := repo.AttentionDismissible(ctx, main.ID); err != nil || got != (failures > 0) {
+					t.Fatalf("dismissible=%t, want %t, %v", got, failures > 0, err)
+				}
 			}
 			exec(`INSERT INTO agent_instance_reports (id,instance_id,source_key,kind,payload,created_at,picks_tracked)
 			VALUES ('old',?1,'legacy','proposal','{"proposals":[{}]}',?2,0),

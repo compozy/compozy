@@ -42,6 +42,16 @@ var schemaCustomizers = map[reflect.Type]func(*openapi3.Schema){
 			},
 		)
 	},
+	reflect.TypeFor[providerproxy.RecheckStatus](): func(schema *openapi3.Schema) {
+		setStringEnum(
+			schema.Properties["reason"].Value,
+			[]string{
+				providerproxy.RecheckReasonEndpointUnavailable,
+				providerproxy.RecheckReasonManagementKeyMissing,
+				providerproxy.RecheckReasonManagementKeyRefused,
+			},
+		)
+	},
 	reflect.TypeFor[providerproxy.ProviderStatus](): func(schema *openapi3.Schema) {
 		setStringEnum(
 			schema.Properties["active_route"].Value,

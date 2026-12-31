@@ -11,7 +11,11 @@ import { clearSessionParent, setSessionParent } from "../adapters/session-api";
 import { invalidateAlwaysOnThreadOwners } from "../lib/always-on-owner";
 import { sessionKeys } from "../lib/query-keys";
 import { useSessionTitleOf } from "./use-session-display-title";
-import { invalidateWorkspaceSessionCatalog } from "../lib/session-query-invalidation";
+import { patchCatalogRows } from "../lib/session-catalog-patch";
+import {
+  cancelCatalogReads,
+  invalidateWorkspaceSessionCatalog,
+} from "../lib/session-query-invalidation";
 import { sessionComputerOf } from "../lib/session-row-ref";
 import type { SessionPayload } from "../types";
 
@@ -84,10 +88,21 @@ export function useSessionReparent({
             variables.session.profile_name
           );
     },
-    onSuccess: (session, variables) => {
+    onSuccess: async (session, { computerId }) => {
       queryClient.setQueryData(
-        sessionKeys.forComputer(variables.computerId).detail(workspacePath(session), session.id),
+        sessionKeys.forComputer(computerId).detail(workspacePath(session), session.id),
         session
+      );
+      await cancelCatalogReads(queryClient, workspacePath(session), computerId);
+      patchCatalogRows(queryClient, computerId, row =>
+        row.id === session.id
+          ? {
+              ...row,
+              type: session.type,
+              lineage: session.lineage,
+              tree_parent_session_id: session.tree_parent_session_id,
+            }
+          : row
       );
     },
     onSettled: (_data, _error, variables) => {
@@ -96,7 +111,8 @@ export function useSessionReparent({
         queryKey: sessionKeys.forComputer(variables.computerId).byIdRoot(variables.session.id),
       });
       void invalidateAlwaysOnThreadOwners(queryClient, variables.computerId);
-      return invalidateWorkspaceSessionCatalog(
+      // The rows already show the move. A wait here would silently ignore the next one.
+      void invalidateWorkspaceSessionCatalog(
         queryClient,
         workspacePath(variables.session),
         variables.computerId

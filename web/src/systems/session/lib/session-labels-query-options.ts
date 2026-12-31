@@ -16,9 +16,18 @@ import {
   type SessionRootLabelsScope,
 } from "../adapters/session-labels-api";
 import { sessionKeys } from "./query-keys";
+import { patchCatalogRows } from "./session-catalog-patch";
 import { REMOTE_SESSION_REFETCH_MS } from "./session-catalog-options";
-import type { SessionLabelCatalogResponse, SessionLabelPayload } from "./session-labels-types";
-import { invalidateWorkspaceSessionCatalog } from "./session-query-invalidation";
+import type { SessionPayload } from "../types";
+import type {
+  SessionLabelCatalogResponse,
+  SessionLabelPayload,
+  SessionRootLabelsResponse,
+} from "./session-labels-types";
+import {
+  cancelCatalogReads,
+  invalidateWorkspaceSessionCatalog,
+} from "./session-query-invalidation";
 import { queryKeyHasScope } from "./session-query-policy";
 import { remoteCatalogRefetchInterval } from "./session-remote-catalog-live";
 
@@ -363,18 +372,51 @@ export async function invalidateSessionLabelCatalog(
   ]);
 }
 
-/** Invalidates root label reads and affected workspace/aggregate lists after a root label edit. */
-export async function invalidateSessionRootLabels(
+/**
+ * The answer names only the IDs of the labels. When the cached catalog does not have one of them,
+ * only the reread changes the row.
+ */
+function withRootLabels(
+  queryClient: QueryClient,
+  computerId: ComputerId,
+  row: SessionPayload,
+  { root_id, revision, label_ids }: SessionRootLabelsResponse
+): SessionPayload {
+  // Only a read with labels has the root of the row.
+  if (row.label_root_id !== root_id) return row;
+  const catalog = queryClient.getQueryData<SessionLabelCatalogResponse>(
+    sessionKeys.forComputer(computerId).labelCatalog(row.profile_name, false)
+  );
+  const known = new Map(
+    [...(catalog?.labels ?? []), ...(row.session_labels ?? [])].map(label => [label.id, label])
+  );
+  const ids = new Set(label_ids);
+  const labels = [...known.values()].filter(({ id }) => ids.has(id));
+  if (labels.length !== ids.size) return row;
+  return { ...row, session_labels: labels, label_revision: revision };
+}
+
+/**
+ * Puts the answer of a root label edit in the label reads and on the rows, then rereads the
+ * workspace and aggregate lists. It does not wait for the lists, so the next edit does not wait either.
+ */
+export async function settleSessionRootLabels(
   queryClient: QueryClient,
   scope: SessionRootLabelsScope,
-  computerId: ComputerId = LOCAL_COMPUTER_ID
+  computerId: ComputerId,
+  confirmed: SessionRootLabelsResponse
 ): Promise<void> {
-  const keys = sessionKeys.forComputer(computerId);
-  await Promise.all([
-    queryClient.invalidateQueries(
-      { queryKey: keys.rootLabelsRoot(scope.workspaceId, scope.sessionId) },
-      { cancelRefetch: false }
-    ),
-    invalidateWorkspaceSessionCatalog(queryClient, scope.workspaceId, computerId),
-  ]);
+  const reads = {
+    queryKey: sessionKeys
+      .forComputer(computerId)
+      .rootLabelsRoot(scope.workspaceId, scope.sessionId),
+  };
+  await queryClient.cancelQueries(reads);
+  queryClient.setQueriesData(reads, confirmed);
+  void queryClient.invalidateQueries(reads);
+  await cancelCatalogReads(queryClient, scope.workspaceId, computerId);
+  patchCatalogRows(queryClient, computerId, row =>
+    withRootLabels(queryClient, computerId, row, confirmed)
+  );
+  void invalidateWorkspaceSessionCatalog(queryClient, scope.workspaceId, computerId);
 }

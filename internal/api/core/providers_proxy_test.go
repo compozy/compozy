@@ -682,4 +682,164 @@ func TestProviderProxyPrivateHTTPAcknowledgement(t *testing.T) {
 				t.Fatalf("resolveCalls=%d saveCalls=%d, want 0/0 after agent refusal", resolveCalls, saveCalls)
 			}
 		})
+
+	t.Run(
+		"Should enforce operator permission and error statuses on POST /api/provider-proxy/accounts/:account_id/recheck",
+		func(t *testing.T) {
+			t.Parallel()
+			upstream := proxytest.New(t)
+			upstream.Set("/v1/models", proxytest.Response{
+				Status: 200,
+				Body:   `{"data":[{"id":"claude-sonnet-5","owned_by":"anthropic"}]}`,
+			})
+			upstream.Set("/v8/management/credentials", proxytest.Response{
+				Status: 200,
+				Body: `{"files":[
+					{"provider":"claude","name":"active-acct","auth_index":"idx-active","quota_blocked":true},
+					{"provider":"claude","name":"off-acct","auth_index":"idx-off","disabled":true}
+				]}`,
+			})
+			upstream.Set("/v8/management/credentials/verify", proxytest.Response{
+				Status: 200,
+				Body:   `{"success":true}`,
+			})
+
+			refs := map[string]string{}
+			svc := providerproxy.New(providerproxy.Options{
+				Config:  compozyconfig.DefaultProviderProxyConfig(),
+				Resolve: func(_ context.Context, ref string) (string, error) { return refs[ref], nil },
+				Save: func(_ context.Context, _ compozyconfig.ProviderProxyConfig, v map[string]string) error {
+					for k, val := range v {
+						refs[k] = val
+					}
+					return nil
+				},
+			})
+			if _, err := svc.Connect(t.Context(), providerproxy.ConnectRequest{
+				BaseURL:       upstream.URL,
+				ClientKey:     upstream.ClientKey,
+				ManagementKey: upstream.ManagementKey,
+			}); err != nil {
+				t.Fatalf("Connect() error = %v", err)
+			}
+
+			var activeID, offID string
+			for _, a := range svc.Accounts(providerproxy.ProviderClaude) {
+				if a.State == providerproxy.AccountStateOff {
+					offID = a.ID
+				} else {
+					activeID = a.ID
+				}
+			}
+
+			handlers := NewBaseHandlers(&BaseHandlerConfig{ProviderProxy: svc})
+			router := gin.New()
+			router.POST("/api/provider-proxy/accounts/:account_id/recheck", handlers.RecheckProviderProxyAccount)
+
+			// Agent and shell callers receive 403 provider_proxy_operator_only.
+			for _, header := range []string{agentidentity.HeaderSessionID, agentidentity.HeaderShellSession} {
+				rec := httptest.NewRecorder()
+				req := httptest.NewRequestWithContext(
+					t.Context(),
+					http.MethodPost,
+					"/api/provider-proxy/accounts/"+activeID+"/recheck",
+					http.NoBody,
+				)
+				req.Header.Set(header, "sess-agent")
+				router.ServeHTTP(rec, req)
+				if rec.Code != http.StatusForbidden {
+					t.Fatalf("%s status = %d body = %s, want 403", header, rec.Code, rec.Body.String())
+				}
+				var payload contract.ErrorPayload
+				if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+					t.Fatal(err)
+				}
+				if payload.Code != contract.CodeProviderProxyOperatorOnly {
+					t.Fatalf("%s code = %q, want %q", header, payload.Code, contract.CodeProviderProxyOperatorOnly)
+				}
+			}
+
+			// Unknown account returns 404.
+			recMissing := httptest.NewRecorder()
+			reqMissing := httptest.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				"/api/provider-proxy/accounts/acc_unknown/recheck",
+				http.NoBody,
+			)
+			router.ServeHTTP(recMissing, reqMissing)
+			if recMissing.Code != http.StatusNotFound {
+				t.Fatalf("missing status = %d body = %s, want 404", recMissing.Code, recMissing.Body.String())
+			}
+			var missingPayload contract.ErrorPayload
+			if err := json.Unmarshal(recMissing.Body.Bytes(), &missingPayload); err != nil {
+				t.Fatal(err)
+			}
+			if missingPayload.Code != contract.CodeProviderProxyAccountNotFound {
+				t.Fatalf("missing code = %q, want %q", missingPayload.Code, contract.CodeProviderProxyAccountNotFound)
+			}
+
+			// Disabled account returns 409.
+			recOff := httptest.NewRecorder()
+			reqOff := httptest.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				"/api/provider-proxy/accounts/"+offID+"/recheck",
+				http.NoBody,
+			)
+			router.ServeHTTP(recOff, reqOff)
+			if recOff.Code != http.StatusConflict {
+				t.Fatalf("off status = %d body = %s, want 409", recOff.Code, recOff.Body.String())
+			}
+			var offPayload contract.ErrorPayload
+			if err := json.Unmarshal(recOff.Body.Bytes(), &offPayload); err != nil {
+				t.Fatal(err)
+			}
+			if offPayload.Code != contract.CodeProviderProxyAccountRecheckInelig {
+				t.Fatalf("off code = %q, want %q", offPayload.Code, contract.CodeProviderProxyAccountRecheckInelig)
+			}
+
+			// Local operator succeeds with 200 and updated status.
+			recOK := httptest.NewRecorder()
+			reqOK := httptest.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				"/api/provider-proxy/accounts/"+activeID+"/recheck",
+				http.NoBody,
+			)
+			router.ServeHTTP(recOK, reqOK)
+			if recOK.Code != http.StatusOK {
+				t.Fatalf("ok status = %d body = %s, want 200", recOK.Code, recOK.Body.String())
+			}
+			var st providerproxy.Status
+			if err := json.Unmarshal(recOK.Body.Bytes(), &st); err != nil {
+				t.Fatal(err)
+			}
+			if st.State != providerproxy.StateConnected {
+				t.Fatalf("status state = %q, want connected", st.State)
+			}
+
+			// Missing verify endpoint returns 400 and records explicit disabled reason on status.
+			upstream.Set("/v8/management/credentials/verify", proxytest.Response{Status: 404})
+			rec404 := httptest.NewRecorder()
+			req404 := httptest.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				"/api/provider-proxy/accounts/"+activeID+"/recheck",
+				http.NoBody,
+			)
+			router.ServeHTTP(rec404, req404)
+			if rec404.Code != http.StatusBadRequest {
+				t.Fatalf("missing endpoint status = %d body = %s, want 400", rec404.Code, rec404.Body.String())
+			}
+			if got := svc.Status().Recheck; got.Available ||
+				got.Reason != providerproxy.RecheckReasonEndpointUnavailable {
+				t.Fatalf(
+					"Recheck status = %+v, want unavailable with reason %q",
+					got,
+					providerproxy.RecheckReasonEndpointUnavailable,
+				)
+			}
+		},
+	)
 }

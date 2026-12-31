@@ -23,7 +23,11 @@ export default function SessionLaterRoute() {
   const now = useNow();
   const { busy, error, submit } = useSessionChange(ref);
   const move = async (input: LaterInput) => {
-    if (!(await submit(api => api.moveToLater(ref, input)))) return;
+    const moved = await submit(async api => {
+      const { later, pinned_at } = await api.moveToLater(ref, input);
+      return { later, pinned_at };
+    });
+    if (!moved) return;
     close();
     offerLaterUndo(sessions, ref);
   };

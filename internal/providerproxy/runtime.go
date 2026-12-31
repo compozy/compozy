@@ -44,6 +44,18 @@ func normalizeOptions(opt Options) Options {
 	if opt.ActivePollInterval <= 0 {
 		opt.ActivePollInterval = defaultActivePoll
 	}
+	if opt.RecheckUsageInterval <= 0 {
+		opt.RecheckUsageInterval = defaultRecheckUsageInterval
+	}
+	if opt.RecheckFailureCooldown <= 0 {
+		opt.RecheckFailureCooldown = defaultRecheckFailureCooldown
+	}
+	if opt.UsageRateLimitFloor <= 0 {
+		opt.UsageRateLimitFloor = defaultUsageRateLimitFloor
+	}
+	if opt.UsageRateLimitCap <= 0 {
+		opt.UsageRateLimitCap = defaultUsageRateLimitCap
+	}
 	if opt.FailureThreshold <= 0 {
 		opt.FailureThreshold = defaultFailureThreshold
 	}
@@ -100,6 +112,7 @@ func (s *Service) newClient(origin string, keys credentials) *client {
 		origin:         origin,
 		keys:           keys,
 		gate:           &s.gate,
+		now:            s.now,
 		requestTimeout: s.opt.RequestTimeout,
 		verifyTimeout:  s.opt.VerifyTimeout,
 		maxBody:        s.opt.MaxResponseBytes,
@@ -110,8 +123,11 @@ func (s *Service) applySavedConfig(cfg config.ProviderProxyConfig) {
 	s.mu.Lock()
 	before := s.status
 	wasEnabled := s.cfg.Enabled
-	if !cfg.Enabled || cfg.BaseURL != s.cfg.BaseURL || cfg.ClientKeyRef != s.cfg.ClientKeyRef {
+	if !cfg.Enabled || cfg.BaseURL != s.cfg.BaseURL || cfg.ClientKeyRef != s.cfg.ClientKeyRef ||
+		cfg.ManagementKeyRef != s.cfg.ManagementKeyRef {
 		s.routeCheckedAt = time.Time{}
+		s.routeGen++
+		clear(s.recheckState)
 	}
 	s.cfg = cfg
 	var prevErr error
@@ -140,6 +156,7 @@ func (s *Service) applySavedConfig(cfg config.ProviderProxyConfig) {
 			fn(p.ProviderID)
 		}
 	}
+	s.signal()
 }
 
 func (s *Service) applyPublishedStateLocked(
@@ -152,6 +169,16 @@ func (s *Service) applyPublishedStateLocked(
 ) {
 	if cfg.BaseURL != s.cfg.BaseURL || info.Version != "" && info.Version != s.info.Version {
 		s.verifyMissing = false
+	}
+	routeChanged := !cfg.Enabled ||
+		cfg.BaseURL != s.cfg.BaseURL ||
+		cfg.ManagementKeyRef != s.cfg.ManagementKeyRef ||
+		cfg.ClientKeyRef != s.cfg.ClientKeyRef ||
+		(s.client == nil) != (cl == nil) ||
+		(s.client != nil && cl != nil && (s.client.origin != cl.origin || s.client.keys != cl.keys))
+	if routeChanged {
+		s.routeGen++
+		clear(s.recheckState)
 	}
 	if cfg.BaseURL != s.cfg.BaseURL || cfg.ManagementKeyRef != s.cfg.ManagementKeyRef ||
 		cfg.ClientKeyRef != s.cfg.ClientKeyRef {
@@ -166,6 +193,7 @@ func (s *Service) applyPublishedStateLocked(
 	if err == nil {
 		s.info = info
 		s.failures = 0
+		s.syncRecheckAccountsLocked(info.Accounts, now)
 		if cfg.Enabled && cl != nil && cl.keys.client != "" {
 			s.routeCheckedAt = now
 		} else {
@@ -247,41 +275,20 @@ func (s *Service) AgyModels() []string {
 	return AgyModels(s.ModelOwners())
 }
 
-func (s *Service) account(id string) (*client, Account, error) {
+func (s *Service) account(id string) (*client, Account, uint64, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	for _, a := range s.info.Accounts {
 		if a.ID == id && s.client != nil && s.client.keys.management != "" {
-			return s.client, a, nil
+			return s.client, a, s.routeGen, nil
 		}
 	}
-	return nil, Account{}, ProblemForState(StateManagementKeyRefused, "")
+	return nil, Account{}, 0, ProblemForState(StateManagementKeyRefused, "")
 }
 
-func (s *Service) ReadUsage(ctx context.Context, a Account) (UpstreamResponse, error) {
-	cl, current, err := s.account(a.ID)
-	if err != nil {
-		return UpstreamResponse{}, err
-	}
-	return cl.ReadUsage(ctx, current)
-}
-
-func (s *Service) Recheck(ctx context.Context, id string) error {
-	cl, a, err := s.account(id)
-	if err != nil {
-		return err
-	}
-	err = cl.Verify(ctx, a)
-	if p, ok := errors.AsType[*Problem](err); ok && p.Code == ProblemCodeUpdateRequired {
-		s.mu.Lock()
-		if s.cfg.BaseURL == cl.origin {
-			s.verifyMissing = true
-			s.status.Recheck.Available = false
-			s.info.Recheck = false
-		}
-		s.mu.Unlock()
-	}
-	return err
+// Wake notifies the background polling and recheck loop to re-evaluate due work.
+func (s *Service) Wake() {
+	s.signal()
 }
 
 func (s *Service) Subscribe(fn func(string)) func() {
@@ -349,30 +356,63 @@ func (s *Service) Run(ctx context.Context) {
 	if _, err := s.Poll(ctx); err != nil {
 		s.logPollError(err)
 	}
-	lastPoll := time.Now()
-	nextPoll := lastPoll.Add(s.Interval())
-	timer := time.NewTimer(max(time.Until(nextPoll), 0))
+	lastPoll := s.now()
+	nextWake, wait := s.nextRunWake(lastPoll)
+	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-s.wake:
-			candidate := lastPoll.Add(s.Interval())
-			if !candidate.Before(nextPoll) {
+			if s.runDueWork(ctx, &lastPoll) {
+				nextWake, wait = s.nextRunWake(lastPoll)
+				resetTimer(timer, wait)
 				continue
 			}
-			nextPoll = candidate
-			resetTimer(timer, max(time.Until(nextPoll), 0))
-		case <-timer.C:
-			if _, err := s.Poll(ctx); err != nil {
-				s.logPollError(err)
+			candidate, candidateWait := s.nextRunWake(lastPoll)
+			if candidate.Before(nextWake) {
+				nextWake = candidate
+				resetTimer(timer, candidateWait)
 			}
-			lastPoll = time.Now()
-			nextPoll = lastPoll.Add(s.Interval())
-			resetTimer(timer, max(time.Until(nextPoll), 0))
+		case <-timer.C:
+			s.runDueWork(ctx, &lastPoll)
+			nextWake, wait = s.nextRunWake(lastPoll)
+			resetTimer(timer, wait)
 		}
 	}
+}
+
+func (s *Service) nextRunWake(lastPoll time.Time) (time.Time, time.Duration) {
+	now := s.now()
+	next := lastPoll.Add(s.Interval())
+	if _, dueAt, ok := s.nextAutoRecheck(now); ok && dueAt.Before(next) {
+		next = dueAt
+	}
+	return next, max(next.Sub(now), 0)
+}
+
+func (s *Service) runDueWork(ctx context.Context, lastPoll *time.Time) bool {
+	didWork := false
+	now := s.now()
+	if !now.Before(lastPoll.Add(s.Interval())) {
+		if _, err := s.Poll(ctx); err != nil {
+			s.logPollError(err)
+		}
+		*lastPoll = s.now()
+		didWork = true
+	}
+	if ctx.Err() != nil {
+		return didWork
+	}
+	accountID, dueAt, ok := s.nextAutoRecheck(s.now())
+	if ok && !s.now().Before(dueAt) {
+		if s.autoRecheckAccount(ctx, accountID) {
+			*lastPoll = s.now()
+		}
+		didWork = true
+	}
+	return didWork
 }
 
 // Apply refreshes routing facts when operator settings change.
@@ -414,4 +454,11 @@ func (s *Service) Metrics() (map[string]map[AccountState]int, uint64) {
 		counts[a.Family][a.State]++
 	}
 	return counts, s.changes
+}
+
+// RecheckMetrics returns cumulative automatic and manual account recheck counts by result.
+func (s *Service) RecheckMetrics() map[string]uint64 {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return maps.Clone(s.recheckCounts)
 }

@@ -19,13 +19,13 @@ export interface ProviderUsageTrayReading {
   pinned: boolean;
 }
 
-/** The pinned sign-in while its row cannot open, so its detail cannot offer Unpin. */
-export function unreadablePinId(
+/** The pin whose row is gone or cannot open, so no detail can offer Unpin. */
+export function unreachablePinId(
   rows: readonly ProviderUsageRowModel[],
   pinnedId: string | null
 ): string | null {
   const pinned = rows.find(row => row.id === pinnedId);
-  return pinned && !pinned.readable ? pinned.id : null;
+  return pinned?.readable ? null : pinnedId;
 }
 
 function pinnedLimit(row: ProviderUsageRowModel): KnownProviderUsageLimit | null {

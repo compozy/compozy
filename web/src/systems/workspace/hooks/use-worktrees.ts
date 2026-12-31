@@ -124,18 +124,21 @@ export function useWorktreeListings(
   });
 }
 
-/** Reconcile the known row first, then reread — the owner's invalidation contract. */
+/**
+ * Reconcile the known row first, then reread — the owner's invalidation contract. The action does
+ * not wait for the reread, so a slow catalog does not keep its dialog open.
+ */
 function reconcileThenInvalidate(
   queryClient: QueryClient,
   workspaceID: string,
   worktree: WorktreePayload,
   computerId?: ComputerId
-): Promise<void> {
+): void {
   const keys = workspaceKeys.forComputer(computerId);
   queryClient.setQueryData<WorktreesResponse>(keys.worktrees(workspaceID), current =>
     reconcileWorktreeList(current, worktree)
   );
-  return queryClient.invalidateQueries({ queryKey: keys.worktrees(workspaceID) });
+  void queryClient.invalidateQueries({ queryKey: keys.worktrees(workspaceID) });
 }
 
 export function useCreateWorktree(workspaceID: string, computerId?: ComputerId) {
@@ -163,7 +166,7 @@ export function useCreateWorktree(workspaceID: string, computerId?: ComputerId) 
           tone: "success",
         });
       }
-      return reconcileThenInvalidate(queryClient, workspaceID, worktree, scopedComputerId);
+      reconcileThenInvalidate(queryClient, workspaceID, worktree, scopedComputerId);
     },
   });
 }
@@ -182,7 +185,7 @@ export function useCancelWorktreeCreate(workspaceID: string, computerId?: Comput
       queryClient.setQueryData<WorktreesResponse>(keys.worktrees(workspaceID), current =>
         removeWorktreeFromList(current, worktreeID)
       );
-      return queryClient.invalidateQueries({ queryKey: keys.worktrees(workspaceID) });
+      void queryClient.invalidateQueries({ queryKey: keys.worktrees(workspaceID) });
     },
   });
 }
@@ -297,7 +300,7 @@ export function useRemoveWorktree(workspaceID: string, profile?: string, compute
       queryClient.removeQueries({
         queryKey: keys.worktreeDetail(workspaceID, variables.worktreeID),
       });
-      return queryClient.invalidateQueries({ queryKey: keys.worktrees(workspaceID) });
+      void queryClient.invalidateQueries({ queryKey: keys.worktrees(workspaceID) });
     },
   });
 }
@@ -336,7 +339,7 @@ export function useDismissWorktree(workspaceID: string, profile?: string, comput
       queryClient.setQueryData<WorktreesResponse>(keys.worktrees(workspaceID), current =>
         removeWorktreeFromList(current, variables.worktreeID)
       );
-      return queryClient.invalidateQueries({ queryKey: keys.worktrees(workspaceID) });
+      void queryClient.invalidateQueries({ queryKey: keys.worktrees(workspaceID) });
     },
   });
 }

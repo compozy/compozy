@@ -126,6 +126,7 @@ func normalizeStartOpts(opts StartOpts) (StartOpts, error) {
 
 	normalized := opts
 	normalized.launchIdentity = clonePreparedLaunchIdentity(opts.launchIdentity)
+	normalized.ProviderRouting = cloneStartProviderRouting(opts.ProviderRouting)
 	normalized.Cwd = cwd
 	additionalDirs, err := normalizeAdditionalDirs(cwd, opts.AdditionalDirs)
 	if err != nil {

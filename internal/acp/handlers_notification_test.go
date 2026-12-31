@@ -253,4 +253,44 @@ func TestSDKLoggerProtectsSessionCredentials(t *testing.T) {
 			t.Fatal("the SDK must hide escaped credentials and keep the unrelated diagnostic")
 		}
 	})
+
+	t.Run(
+		"Should redact provider route secrets in unknown notification methods without MCP servers",
+		func(t *testing.T) {
+			t.Parallel()
+			const routeSecret = "provider-route-ephemeral-secret"
+			proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
+			proc.setProviderRouteSecrets([]string{routeSecret})
+
+			var logs lockedBuffer
+			sink := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+			reader, writer := io.Pipe()
+			conn := acpsdk.NewConnection(proc.handleInbound, io.Discard, reader, acpsdk.WithNotificationBackpressure())
+			conn.SetLogger(newSDKLogger(proc, newConnectionLogger(sink)))
+			t.Cleanup(func() {
+				if err := writer.Close(); err != nil {
+					t.Errorf("close the SDK notification pipe: %v", err)
+				}
+			})
+
+			truncatedMethod := strings.Repeat("x", 1025-len(routeSecret)) + routeSecret
+			frames := `{"jsonrpc":"2.0","method":"provider/echo/` + routeSecret + `","params":{}}` + "\n" +
+				`{"jsonrpc":"2.0","method":"` + truncatedMethod + `","params":{}}` + "\n" +
+				`{"jsonrpc":"2.0","method":"provider/escaped/provider-route-ephemeral-secr%65t","params":{}}` + "\n" +
+				`{"jsonrpc":"2.0","method":"provider/sentinel","params":{}}` + "\n"
+			if _, err := io.WriteString(writer, frames); err != nil {
+				t.Fatalf("write provider route notification frames: %v", err)
+			}
+			testutil.Eventually(t, "the ignored provider route notifications", 3*time.Second, func() bool {
+				output := logs.String()
+				return strings.Contains(output, `"method":"provider/echo/[redacted]"`) &&
+					strings.Contains(output, `"method":"`+redact.Marker+`"`) &&
+					strings.Contains(output, `"method":"provider/sentinel"`)
+			})
+			output := logs.String()
+			if strings.Contains(output, routeSecret) || strings.Contains(output, "provider-route-ephemeral-secr") {
+				t.Fatalf("provider route secret leaked into SDK notification log: %s", output)
+			}
+		},
+	)
 }

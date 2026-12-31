@@ -122,11 +122,9 @@ export function useSessionDeleteSubagents(): SessionDeleteSubagents {
       publish(next);
       const deleted = doneIds(next);
       const removed = targets.filter(entry => deleted.has(entry.key));
-      refreshSubagentParents(
-        queryClient,
-        removed,
-        new Set(removed.map(entry => entry.subagent.id))
-      );
+      refreshSubagentParents(queryClient, removed, {
+        removedIds: new Set(removed.map(entry => entry.subagent.id)),
+      });
       return next;
     };
     return deleteTargets().finally(() => store.trigger.runSettled());

@@ -210,7 +210,7 @@ subagent-wiring and roster-control-poll suites own these regressions.
 QA impact 2026-12-05 (subagent action parity, PR #2161): a delegated subagent row on the rail now
 has the session row's verbs. Its menu reads `Rename subagent`, `Copy ▸` (`Copy subagent ID`,
 `Copy session ID`, `Copy title`, plus `Copy branch name` and `Copy pull request link` when the
-isolated subagent has them), `Mark as seen` when it needs you, `Stop subagent` on a live row,
+isolated subagent has them), `Mark seen` when it needs you, `Stop subagent` on a live row,
 `Archive subagent` on a settled row whose child runs no turn, `Unarchive subagent` on an archived
 row whose parent session is not archived, and `Delete subagent`. Under an archived parent, an
 archived row offers Copy, Rename, and Delete only, because the daemon refuses to unarchive it before
@@ -239,8 +239,16 @@ With touch input, check that Stop is visible for a running child and absent for 
 ## Acknowledge a delegated session
 
 1. Delegate a session that asks for input. Open the sidebar row menu with its visible button.
-2. Select **Mark as seen**. Confirm that the child still waits for an answer.
+2. Select **Mark seen**. Confirm that the child still waits for an answer.
 3. Repeat with new requests from the inspector roster, composer roster, detail, card, drawer and side header.
 4. Confirm the parent count and the open roster update together. Answer the request in the child.
 5. Repeat with a failure. Confirm the transcript keeps the failure after the alert clears.
-6. Open a provider-native card. Confirm the menu offers no **Mark as seen** action.
+6. Open a provider-native card. Confirm the menu offers no **Mark seen** action.
+
+## Subagent changes settle once (2026-12-30)
+
+1. In a project whose list takes seconds to read, archive, unarchive, rename and delete a settled
+   subagent. The roster shows each result when the daemon answers and keeps it after the reread.
+2. Close the window during an archive. Open the parent again. The subagent is archived.
+
+Not walked.

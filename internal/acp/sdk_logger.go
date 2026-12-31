@@ -60,12 +60,12 @@ func (h sdkLogHandler) Handle(ctx context.Context, record slog.Record) error {
 func (h sdkLogHandler) redactPeerText(value string) string {
 	if len(value) > sdkPeerTextLimit || strings.ContainsAny(value, `\%`) && sdkEscapedByte.MatchString(value) {
 		// Do not try to reconstruct a truncated or malformed value in a log handler.
-		if len(h.process.sessionMCPServers()) != 0 {
+		if len(h.process.sessionMCPServers()) != 0 || h.process.hasProviderRouteSecrets() {
 			return redact.Marker
 		}
 		return value
 	}
-	return h.process.redactSessionMCPSecrets(value)
+	return h.process.redactProviderRouteSecrets(h.process.redactSessionMCPSecrets(value))
 }
 
 func (h sdkLogHandler) WithAttrs(attrs []slog.Attr) slog.Handler {

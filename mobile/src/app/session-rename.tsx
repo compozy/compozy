@@ -15,7 +15,10 @@ export default function SessionRenameRoute() {
   const ref = sessionRefOf(params);
   const { busy, error, submit } = useSessionChange(ref);
   const rename = async (name: string) => {
-    if (name === params.name || (await submit(api => api.rename(ref, name)))) close();
+    const saved =
+      name === params.name ||
+      (await submit(async api => ({ name: (await api.rename(ref, name)).name })));
+    if (saved) close();
   };
   return (
     <SessionRenameSheet

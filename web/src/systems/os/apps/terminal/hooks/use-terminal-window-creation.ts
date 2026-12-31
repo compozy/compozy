@@ -14,6 +14,7 @@ import {
   createTerminal,
   TerminalApiError,
   terminalKeys,
+  type TerminalInfo,
   type TerminalProfileQueryScope,
   type TerminalQueryScope,
   type TerminalRestart,
@@ -107,19 +108,19 @@ export function useTerminalWindowCreation(scope: TerminalWindowCreationScope) {
     mutationFn: requestTerminal,
     onSuccess: async (terminal, input) => {
       const keys = terminalKeys.forComputer(input.computerId);
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: keys.catalog(input.catalogScope.key),
-          exact: true,
-        }),
-        queryClient.invalidateQueries({
-          queryKey: keys.inputRequests(input.catalogScope.key),
-          exact: true,
-        }),
-        queryClient.invalidateQueries({
-          queryKey: keys.journalScope(input.catalogScope.key),
-        }),
-      ]);
+      const catalogKey = keys.catalog(input.catalogScope.key);
+      // The window looks for its terminal in this list, so the list names it before the reread,
+      // also when the first read of the list failed.
+      queryClient.setQueryData<TerminalInfo[]>(catalogKey, (current = []) =>
+        current.some(item => item.id === terminal.id) ? current : [...current, terminal]
+      );
+      // A slow read must not keep the new terminal from its window.
+      void queryClient.invalidateQueries({ queryKey: catalogKey, exact: true });
+      void queryClient.invalidateQueries({
+        queryKey: keys.inputRequests(input.catalogScope.key),
+        exact: true,
+      });
+      void queryClient.invalidateQueries({ queryKey: keys.journalScope(input.catalogScope.key) });
       // The coordinator targets the currently bound desktop. A terminal created
       // for a previous binding remains available in its owner's catalog instead.
       if (

@@ -47,25 +47,31 @@ type Patch struct {
 }
 
 type Options struct {
-	Config               config.ProviderProxyConfig
-	Providers            map[string]config.ProviderConfig
-	Resolve              func(context.Context, string) (string, error)
-	Save                 func(context.Context, config.ProviderProxyConfig, map[string]string) error
-	WithSaveLock         func(context.Context, func(context.Context) error) error
-	Logger               *slog.Logger
-	Now                  func() time.Time
-	RequestTimeout       time.Duration
-	VerifyTimeout        time.Duration
-	RouteFreshnessWindow time.Duration
-	RouteCheckDeadline   time.Duration
-	IdlePollInterval     time.Duration
-	ActivePollInterval   time.Duration
-	FailureThreshold     int
-	MaxResponseBytes     int64
+	Config                 config.ProviderProxyConfig
+	Providers              map[string]config.ProviderConfig
+	Resolve                func(context.Context, string) (string, error)
+	Save                   func(context.Context, config.ProviderProxyConfig, map[string]string) error
+	WithSaveLock           func(context.Context, func(context.Context) error) error
+	QuotaAvailable         func(family string, statusCode int, body, agyModelsBody []byte) bool
+	Logger                 *slog.Logger
+	Now                    func() time.Time
+	RequestTimeout         time.Duration
+	VerifyTimeout          time.Duration
+	RouteFreshnessWindow   time.Duration
+	RouteCheckDeadline     time.Duration
+	IdlePollInterval       time.Duration
+	ActivePollInterval     time.Duration
+	RecheckUsageInterval   time.Duration
+	RecheckFailureCooldown time.Duration
+	UsageRateLimitFloor    time.Duration
+	UsageRateLimitCap      time.Duration
+	FailureThreshold       int
+	MaxResponseBytes       int64
 }
 
 type Service struct {
 	op             ctxlock.Mutex
+	recheckMu      ctxlock.Mutex
 	mu             sync.RWMutex
 	opt            Options
 	cfg            config.ProviderProxyConfig
@@ -74,7 +80,10 @@ type Service struct {
 	info           ServerInfo
 	status         Status
 	routeCheckedAt time.Time
+	routeGen       uint64
 	verifyMissing  bool
+	recheckState   map[string]*accountRecheckState
+	recheckCounts  map[string]uint64
 	changes        uint64
 	failures       int
 	subs           map[int]func(string)
@@ -85,7 +94,14 @@ type Service struct {
 
 func New(opt Options) *Service {
 	opt = normalizeOptions(opt)
-	s := &Service{opt: opt, cfg: opt.Config, subs: map[int]func(string){}, wake: make(chan struct{}, 1)}
+	s := &Service{
+		opt:           opt,
+		cfg:           opt.Config,
+		recheckState:  map[string]*accountRecheckState{},
+		recheckCounts: map[string]uint64{},
+		subs:          map[int]func(string){},
+		wake:          make(chan struct{}, 1),
+	}
 	s.status = s.project(nil, nil)
 	if s.cfg.Enabled {
 		s.status.State = StateChecking
@@ -301,6 +317,7 @@ func (s *Service) publishResult(
 			fn(p.ProviderID)
 		}
 	}
+	s.signal()
 }
 
 func (s *Service) project(now *time.Time, err error) Status {
@@ -315,7 +332,7 @@ func (s *Service) project(now *time.Time, err error) Status {
 		HasClientKey:     cfg.ClientKeyRef != "",
 		HasManagementKey: cfg.ManagementKeyRef != "",
 		ResumeSessions:   cfg.ResumeSessions,
-		Recheck:          RecheckStatus{cfg.RecheckAccounts, s.info.Recheck},
+		Recheck:          RecheckStatus{Enabled: cfg.RecheckAccounts, Available: s.info.Recheck},
 		Warnings:         []string{},
 	}
 	if cfg.Enabled {
@@ -324,6 +341,20 @@ func (s *Service) project(now *time.Time, err error) Status {
 	if e, ok := errors.AsType[*Problem](err); ok {
 		v.Error = e
 		v.State = stateForProblem(e)
+	}
+	switch {
+	case !cfg.Enabled:
+		v.Recheck.Available = false
+		v.Recheck.Reason = ""
+	case s.verifyMissing:
+		v.Recheck.Available = false
+		v.Recheck.Reason = RecheckReasonEndpointUnavailable
+	case v.State == StateManagementKeyRefused:
+		v.Recheck.Available = false
+		v.Recheck.Reason = RecheckReasonManagementKeyRefused
+	case cfg.ManagementKeyRef == "":
+		v.Recheck.Available = false
+		v.Recheck.Reason = RecheckReasonManagementKeyMissing
 	}
 	if private, _ := config.ProviderProxyOrigin(cfg.BaseURL); private {
 		v.Warnings = append(v.Warnings, "private_http")

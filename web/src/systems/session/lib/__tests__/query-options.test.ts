@@ -1747,4 +1747,23 @@ describe("Session attention invalidation", () => {
     for (const key of reads) expect(client.getQueryState(key)?.isInvalidated).toBe(true);
     expect(client.getQueryState(other)?.isInvalidated).toBe(false);
   });
+
+  it("Should read again after a first load that can still answer with the alert", async () => {
+    const client = new QueryClient();
+    const queryKey = sessionKeys.list({ workspace_id: "ws" });
+    const first = createDeferred<string>();
+    const queryFn = vi.fn(async () => "seen").mockImplementationOnce(() => first.promise);
+    const observer = new QueryObserver(client, { queryKey, queryFn, staleTime: Infinity });
+    const unsubscribe = observer.subscribe(() => undefined);
+    try {
+      const settled = invalidateSessionAttention(client, { workspaceId: "ws", sessionId: "child" });
+      first.resolve("alert");
+      await settled;
+      expect(client.getQueryData(queryKey)).toBe("seen");
+      expect(queryFn).toHaveBeenCalledTimes(2);
+    } finally {
+      unsubscribe();
+      client.clear();
+    }
+  });
 });

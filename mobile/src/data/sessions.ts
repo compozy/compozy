@@ -17,6 +17,8 @@ import type { AccountComputer } from "./types";
 type Schemas = components["schemas"];
 
 export type SessionPayload = Schemas["SessionPayload"];
+/** The state that a stop answers. A slow stop answers before the session ends. */
+export type SessionStopState = Schemas["SessionStopPayload"]["state"];
 export type QueuedInput = Schemas["SessionInputPayload"];
 
 /** One transcript message. Its parts carry the text, tool calls, files, and events of a turn. */
@@ -229,7 +231,7 @@ export interface SessionsApi extends SessionActionsApi {
   >;
   subagents(ref: SessionRef, cursor?: string): Promise<Schemas["SubagentListPayload"]>;
   /** Stops the session and its running turn. A new message starts it again. */
-  stop(ref: SessionRef): Promise<void>;
+  stop(ref: SessionRef): Promise<SessionStopState>;
 
   /** One page of the transcript: the newest, or the one before `beforeSequence`. */
   transcript(

@@ -1000,6 +1000,26 @@ func TestProxyCollectorDecoderParity(t *testing.T) {
 		t.Parallel()
 		requireEqual(t, true, ProxyQuotaAvailable("claude", 200, []byte(`{"five_hour":{"utilization":40}}`), nil))
 		requireEqual(t, false, ProxyQuotaAvailable("claude", 200, []byte(`{"five_hour":{"utilization":100}}`), nil))
+		requireEqual(
+			t,
+			false,
+			ProxyQuotaAvailable(
+				"claude",
+				200,
+				[]byte(`{"five_hour":{"utilization":20},"seven_day":{"utilization":null}}`),
+				nil,
+			),
+		)
+		requireEqual(
+			t,
+			false,
+			ProxyQuotaAvailable(
+				"claude",
+				200,
+				[]byte(`{"extra_usage":{"is_enabled":true,"used_credits":100,"monthly_limit":1000}}`),
+				nil,
+			),
+		)
 		requireEqual(t, false, ProxyQuotaAvailable("claude", 429, []byte(`{"five_hour":{"utilization":10}}`), nil))
 		requireEqual(
 			t,
@@ -1033,6 +1053,42 @@ func TestProxyCollectorDecoderParity(t *testing.T) {
 		)
 		requireEqual(
 			t,
+			false,
+			ProxyQuotaAvailable(
+				"codex",
+				200,
+				[]byte(
+					`{"rate_limit":{"allowed":true,"primary_window":{"used_percent":20}},"additional_rate_limits":[{"limit_name":"GPT-5","rate_limit":{"limit_reached":true,"primary_window":{"used_percent":10}}}]}`,
+				),
+				nil,
+			),
+		)
+		requireEqual(
+			t,
+			false,
+			ProxyQuotaAvailable(
+				"codex",
+				200,
+				[]byte(
+					`{"rate_limit":{"allowed":true,"primary_window":{"used_percent":20}},"additional_rate_limits":[{"limit_name":"GPT-5","rate_limit":{"allowed":false,"primary_window":{"used_percent":10}}}]}`,
+				),
+				nil,
+			),
+		)
+		requireEqual(
+			t,
+			false,
+			ProxyQuotaAvailable(
+				"codex",
+				200,
+				[]byte(
+					`{"rate_limit":{"allowed":true,"primary_window":{"used_percent":20},"secondary_window":{"reset_at":1770000000}}}`,
+				),
+				nil,
+			),
+		)
+		requireEqual(
+			t,
 			true,
 			ProxyQuotaAvailable(
 				"agy",
@@ -1051,6 +1107,24 @@ func TestProxyCollectorDecoderParity(t *testing.T) {
 				nil,
 			),
 		)
+		requireEqual(
+			t,
+			false,
+			ProxyQuotaAvailable(
+				"agy",
+				200,
+				[]byte(`{"buckets":[{"bucketId":"b1","window":"5h","remainingFraction":0.5}]}`),
+				[]byte(
+					`{"models":{"gemini-3-pro":{"displayName":"Gemini 3 Pro","quotaInfo":{"resetTime":"2026-10-21T00:00:00Z"}}}}`,
+				),
+			),
+		)
+		retryAt := time.Date(2026, 10, 20, 20, 30, 0, 0, time.UTC)
+		rateErr := classifyProxyStatusCode(http.StatusTooManyRequests, &retryAt, "Claude")
+		requireEqual(t, ErrorCodeProviderRateLimited, rateErr.Code)
+		if rateErr.RetryAfter == nil || !rateErr.RetryAfter.Equal(retryAt) {
+			t.Fatalf("RetryAfter = %v, want %v", rateErr.RetryAfter, retryAt)
+		}
 
 		requireEqual(t, "pe***@***.com", MaskAccountLabel("pedro@gmail.com"))
 		requireEqual(t, "a***@***.org", MaskAccountLabel("ab@example.org"))

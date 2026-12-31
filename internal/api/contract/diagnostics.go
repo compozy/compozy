@@ -111,6 +111,8 @@ const (
 	CodeProviderLoginRequiresLocalTTY       = diagnosticcontract.CodeProviderLoginRequiresLocalTTY
 	CodeProviderProxyAddressNotAllowed      = diagnosticcontract.CodeProviderProxyAddressNotAllowed
 	CodeProviderProxyPrivateHTTPAckRequired = diagnosticcontract.CodeProviderProxyPrivateHTTPAckRequired
+	CodeProviderProxyAccountNotFound        = diagnosticcontract.CodeProviderProxyAccountNotFound
+	CodeProviderProxyAccountRecheckInelig   = diagnosticcontract.CodeProviderProxyAccountRecheckInelig
 	CodeProviderProxyAgentUnsupported       = diagnosticcontract.CodeProviderProxyAgentUnsupported
 	CodeProviderProxyClientKeyRefused       = diagnosticcontract.CodeProviderProxyClientKeyRefused
 	CodeProviderProxyManagementKeyRefused   = diagnosticcontract.CodeProviderProxyManagementKeyRefused

@@ -189,10 +189,10 @@ func (c *ProxyCollector) readAgyAccountUsage(
 		}
 		summaryErr = usageErr
 	case resp.StatusCode == http.StatusTooManyRequests:
-		rateErr := classifyProxyStatusCode(resp.StatusCode, t.ProviderName)
+		rateErr := classifyProxyStatusCode(resp.StatusCode, resp.RetryAfter, t.ProviderName)
 		return proxyReadResult{usageErr: rateErr, rateLimitErr: rateErr}
 	case resp.StatusCode != http.StatusOK:
-		summaryErr = classifyProxyStatusCode(resp.StatusCode, t.ProviderName)
+		summaryErr = classifyProxyStatusCode(resp.StatusCode, resp.RetryAfter, t.ProviderName)
 	default:
 		summaryBody = resp.Body
 	}
@@ -215,7 +215,7 @@ func (c *ProxyCollector) readAgyAccountUsage(
 				modelsRateLimitErr = fallbackErr
 			}
 		case modelsResp.StatusCode != http.StatusOK:
-			fallbackErr = classifyProxyStatusCode(modelsResp.StatusCode, t.ProviderName)
+			fallbackErr = classifyProxyStatusCode(modelsResp.StatusCode, modelsResp.RetryAfter, t.ProviderName)
 			if modelsResp.StatusCode == http.StatusTooManyRequests {
 				modelsRateLimitErr = fallbackErr
 			}

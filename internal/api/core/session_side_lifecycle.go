@@ -31,7 +31,9 @@ func (h *BaseHandlers) PromoteSessionSide(c *gin.Context) {
 		h.respondError(c, http.StatusServiceUnavailable, errDeriveUnavailable)
 		return
 	}
-	result, err := manager.PromoteSide(c.Request.Context(), scope.SessionWorkspaceID(), info.ProfileID, id)
+	ctx, cancel := sessionChangeContext(c)
+	defer cancel()
+	result, err := manager.PromoteSide(ctx, scope.SessionWorkspaceID(), info.ProfileID, id)
 	if err != nil {
 		if errors.Is(err, session.ErrSessionArchived) {
 			c.JSON(
@@ -80,8 +82,10 @@ func (h *BaseHandlers) DeleteSessionSide(c *gin.Context) {
 		return
 	}
 	id := strings.TrimSpace(c.Param("side_id"))
+	ctx, cancel := sessionChangeContext(c)
+	defer cancel()
 	result, err := manager.DeleteSideFamily(
-		c.Request.Context(),
+		ctx,
 		scope.SessionWorkspaceID(),
 		info.ProfileID,
 		parent,

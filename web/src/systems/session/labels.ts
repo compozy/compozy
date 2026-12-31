@@ -94,10 +94,10 @@ export {
 } from "./lib/session-labels-model";
 export {
   invalidateSessionLabelCatalog,
-  invalidateSessionRootLabels,
   sessionArchivedLabelsOptions,
   sessionLabelCatalogOptions,
   sessionRootLabelsOptions,
+  settleSessionRootLabels,
 } from "./lib/session-labels-query-options";
 export {
   useSessionLabelCatalog,

@@ -1127,6 +1127,11 @@ func (d *fakeDriver) Start(ctx context.Context, opts acp.StartOpts) (*AgentProce
 	copied.Env = append([]string(nil), opts.Env...)
 	copied.MCPServers = append([]compozyconfig.MCPServer(nil), opts.MCPServers...)
 	copied.ACPOptions = acp.CloneSessionConfigOptionSelections(opts.ACPOptions)
+	copied.SetProviderRouting(
+		opts.ProviderRouteValue(),
+		opts.ModelOwnersValue(),
+		opts.ModelFilterProviderValue(),
+	)
 	d.startCalls = append(d.startCalls, copied)
 	if activate := copied.MCPStartup.Value().Activate; activate != nil {
 		if err := activate(ctx); err != nil {
@@ -1157,8 +1162,8 @@ func (d *fakeDriver) Start(ctx context.Context, opts acp.StartOpts) (*AgentProce
 	if err != nil && proc == nil {
 		return nil, err
 	}
-	if err == nil && copied.ProviderRoute != nil && proc.handle.providerRouteID == "" {
-		proc.handle.providerRouteID = copied.ProviderRoute.Identity()
+	if err == nil && copied.ProviderRouteValue() != nil && proc.handle.providerRouteID == "" {
+		proc.handle.providerRouteID = copied.ProviderRouteValue().Identity()
 	}
 	// A hook may return a process together with a refusal: the process is registered
 	// so the caller can stop it, and the refusal is returned alongside its handle.

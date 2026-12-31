@@ -70,4 +70,8 @@ export {
   ProviderUsagePanel,
   type ProviderUsagePanelProps,
 } from "./components/provider-usage-panel";
+export {
+  ProviderUsageQuotaBar,
+  type ProviderUsageQuotaBarProps,
+} from "./components/provider-usage-quota-bar";
 export { ProviderUsageRow, type ProviderUsageRowProps } from "./components/provider-usage-row";

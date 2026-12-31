@@ -15,6 +15,7 @@ import type { SessionBusyInputAction } from "./lib/session-busy-input";
 import type { SessionSendOutcome } from "./lib/session-send-outcome";
 
 export type SessionCatalogPageResponse = OperationResponse<"listSessions", 200>;
+export type SessionFacetsResponse = components["schemas"]["SessionCatalogFacetsResponse"];
 /** Counted consumers require a total; count-free cursor reads use the wire envelope. */
 export type SessionsResponse = Omit<SessionCatalogPageResponse, "page"> & {
   page: SessionCatalogPageResponse["page"] & { total: number };

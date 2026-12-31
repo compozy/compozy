@@ -35,7 +35,7 @@ The draft uses a single split header. Each gallery state shows the same design w
 - **Multiple linked PRs** opens pending, failing, merged and closed work together.
 - **Move to another computer** supports review, deferral, cancellation and the final read-only copy.
 - **Missing worktree**, **Offline computer** and **Archived session** expose recovery controls.
-- **Always-on agent** includes Mark as seen, Pause, Resume, Heartbeat and Archive.
+- **Always-on agent** includes Mark seen, Pause, Resume, Heartbeat and Archive.
 - **User session** omits file actions. **Local session** omits remote tools. The viewer role cannot stop a session or open a terminal.
 
 The session list contains additional combinations. Search for **Replay the last webhook** for a disconnected fork with an unavailable source.

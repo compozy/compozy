@@ -9,7 +9,7 @@ import {
   PROVIDER_USAGE_ALL_TAB,
   providerUsageTabs,
 } from "../lib/groups";
-import { unreadablePinId } from "../lib/tray";
+import { unreachablePinId } from "../lib/tray";
 import {
   partitionProviderUsageRows,
   providerUsageRowNames,
@@ -52,7 +52,8 @@ export function useProviderUsagePanelModel(viewModel: ProviderUsageViewModel | n
     quiet,
     names,
     total: measured.length,
-    unreadablePinId: unreadablePinId(viewModel?.rows ?? [], preferences.pinnedId),
+    // Before the first reading no row is there, so none is missing.
+    unreachablePinId: viewModel && unreachablePinId(viewModel.rows, preferences.pinnedId),
     setTab: (next: string) => store.trigger.tabSelected({ tab: next }),
     setView: (next: ProviderUsageView) => store.trigger.viewChanged({ view: next }),
     setPage: (page: number) => store.trigger.pageChanged({ page }),

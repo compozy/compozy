@@ -312,6 +312,7 @@ export function createFixtureSessionsApi(latencyMs: number): SessionsApi {
         turn_running: false,
         pending_interactions: [],
       });
+      return "stopped";
     },
 
     async transcript(ref, { beforeSequence = Infinity, limit = 80 } = {}) {

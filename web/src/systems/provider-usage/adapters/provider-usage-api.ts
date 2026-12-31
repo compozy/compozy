@@ -104,32 +104,36 @@ export async function checkProviderProxy(signal?: AbortSignal): Promise<Provider
  * keys, so a caller must not keep it after the request.
  */
 export async function connectProviderProxy(
-  body: ProviderProxyConnectRequest
+  body: ProviderProxyConnectRequest,
+  signal?: AbortSignal
 ): Promise<ProviderProxyStatus> {
   return settle(
-    apiClient.PUT("/api/provider-proxy", { body }),
+    apiClient.PUT("/api/provider-proxy", { body, signal }),
     isProxyStatus,
-    undefined,
+    signal,
     m.web_core_usage_proxy_save_failed({}, { locale: getLocale() })
   );
 }
 
 /** Changes the switches or the routes of a saved proxy. The address and the keys stay. */
-export async function updateProviderProxy(body: ProviderProxyPatch): Promise<ProviderProxyStatus> {
+export async function updateProviderProxy(
+  body: ProviderProxyPatch,
+  signal?: AbortSignal
+): Promise<ProviderProxyStatus> {
   return settle(
-    apiClient.PATCH("/api/provider-proxy", { body }),
+    apiClient.PATCH("/api/provider-proxy", { body, signal }),
     isProxyStatus,
-    undefined,
+    signal,
     m.web_core_usage_proxy_save_failed({}, { locale: getLocale() })
   );
 }
 
 /** Deletes the address and both keys. */
-export async function disconnectProviderProxy(): Promise<ProviderProxyStatus> {
+export async function disconnectProviderProxy(signal?: AbortSignal): Promise<ProviderProxyStatus> {
   return settle(
-    apiClient.DELETE("/api/provider-proxy"),
+    apiClient.DELETE("/api/provider-proxy", { signal }),
     isProxyStatus,
-    undefined,
+    signal,
     m.web_core_usage_proxy_save_failed({}, { locale: getLocale() })
   );
 }

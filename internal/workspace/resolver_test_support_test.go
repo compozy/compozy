@@ -252,6 +252,7 @@ type recordingUnregisterPreparation struct {
 	beforeErr     error
 	commitErr     error
 	order         *[]string
+	onCommit      func(context.Context) error
 }
 
 func (p *recordingUnregisterPreparation) BeforeDelete(context.Context) error {
@@ -266,8 +267,13 @@ func (p *recordingUnregisterPreparation) BeforeDelete(context.Context) error {
 	return nil
 }
 
-func (p *recordingUnregisterPreparation) Commit(context.Context) error {
+func (p *recordingUnregisterPreparation) Commit(ctx context.Context) error {
 	p.commits++
+	if p.onCommit != nil {
+		if err := p.onCommit(ctx); err != nil {
+			return err
+		}
+	}
 	if p.commitErr != nil {
 		return p.commitErr
 	}

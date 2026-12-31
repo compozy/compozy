@@ -326,6 +326,16 @@ function routeState(
       hint: null,
     };
   }
+  // The daemon counted the accounts and none is available, for a reason that is not quota. A count
+  // of zero accounts says only that the inventory is hidden.
+  if (provider.pool.accounts_total > 0 && provider.pool.accounts_available === 0) {
+    return {
+      tone: "warning",
+      label: "auth-unavailable",
+      display: m.settings_providers_unavailable({}, { locale }),
+      hint: null,
+    };
+  }
   return {
     tone: "success",
     label: "installed",

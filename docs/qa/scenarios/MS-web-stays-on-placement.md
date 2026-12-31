@@ -376,7 +376,7 @@ View options → Always-on agents and pick Avatar strip:
    through ensure-main first. Open an agent's main session or a side chat under it: its avatar (or
    `+N` when it sits in the overflow, and its crew item) shows the selected plate with
    `aria-current="page"`.
-4. Right-click an avatar: Mark as seen (dismissible attention only), Check now, Pause/Resume,
+4. Right-click an avatar: Mark seen (dismissible attention only), Check now, Pause/Resume,
    Open agent, Heartbeat, Archive. On a remote computer Open agent and Heartbeat are absent; on a
    remote computer without `sessions:operate` a click opens nothing.
 5. Collapse the project group: the strip hides with it.

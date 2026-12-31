@@ -188,10 +188,13 @@ func providerAuthFailureDiagnosticFromError(err error) (ProviderFailureDiagnosti
 	}
 	_, text := providerFailureEvidence(err)
 	classification := authproviders.ClassifyProbeResult(
-		compozyconfig.ProviderConfig{AuthMode: compozyconfig.ProviderAuthModeNativeCLI, Command: "provider"},
+		compozyconfig.ProviderConfig{
+			AuthMode: compozyconfig.ProviderAuthModeNativeCLI,
+			Command:  defaultProviderLabel,
+		},
 		authproviders.ProbeOutcome{ExitCode: 1, Stderr: text},
 		&authproviders.ProbeEnv{
-			ProviderName: "provider",
+			ProviderName: defaultProviderLabel,
 			LookPath: func(string) (string, error) {
 				return "/provider", nil
 			},

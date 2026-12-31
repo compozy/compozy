@@ -381,7 +381,7 @@ func (c *ProxyCollector) readAccountUsage(
 		return proxyReadResult{usageErr: usageErr, rateLimitErr: rateLimitErr}
 	}
 	if resp.StatusCode != http.StatusOK {
-		usageErr := classifyProxyStatusCode(resp.StatusCode, t.ProviderName)
+		usageErr := classifyProxyStatusCode(resp.StatusCode, resp.RetryAfter, t.ProviderName)
 		var rateLimitErr *UsageError
 		if resp.StatusCode == http.StatusTooManyRequests {
 			rateLimitErr = usageErr

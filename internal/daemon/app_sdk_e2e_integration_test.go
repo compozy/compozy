@@ -259,6 +259,11 @@ func appSDKOperatorJourney(t *testing.T, harness *e2etest.RuntimeHarness) {
 		{"Should deny app token on DELETE provider proxy", http.MethodDelete, "/api/provider-proxy"},
 		{"Should deny app token on PATCH provider proxy", http.MethodPatch, "/api/provider-proxy"},
 		{"Should deny app token on POST provider proxy check", http.MethodPost, "/api/provider-proxy/check"},
+		{
+			"Should deny app token on POST provider proxy account recheck",
+			http.MethodPost,
+			"/api/provider-proxy/accounts/acc_1/recheck",
+		},
 	} {
 		t.Run(route.name, func(t *testing.T) {
 			deniedRequest, err := http.NewRequestWithContext(

@@ -25,6 +25,7 @@ type StartPermissionPolicy struct {
 	// uses it to register the resumed turn's run binding and event sink before
 	// the adapter steers that turn.
 	AsyncElicitationResolved func(context.Context, *AgentProcess, string) error
+	EventHandler             func(AgentEvent, bool)
 }
 
 func (o StartOpts) ExecutionPolicyValue() string {
@@ -46,4 +47,11 @@ func (o StartOpts) PermissionRulesValue() []compozyconfig.PermissionRule {
 		return nil
 	}
 	return o.PermissionPolicy.Rules
+}
+
+func (o StartOpts) PermissionEventHandlerValue() func(AgentEvent, bool) {
+	if o.PermissionPolicy == nil {
+		return nil
+	}
+	return o.PermissionPolicy.EventHandler
 }

@@ -40,6 +40,27 @@ describe("Session attention", () => {
     const ids = flattenIds(sessionMenuTree(parent));
     expect(ids).toContain("mark-family-seen");
     expect(ids).not.toContain("mark-seen");
+
+    // No mark can clear a failure of the provider's own subagent, so `unseen` leaves it out.
+    parent.session = {
+      ...parent.session,
+      children: { total: 1, working: 0, waiting: 0, done: 1, in_review: 0, needs_you: 0 },
+      subagent_summary: { total: 2, live: 0, attention: 0, failed: 1, most_urgent: "failed" },
+    };
+    expect(flattenIds(sessionMenuTree(parent))).not.toContain("mark-family-seen");
+
+    parent.session = {
+      ...parent.session,
+      subagent_summary: {
+        total: 2,
+        live: 0,
+        attention: 0,
+        failed: 1,
+        unseen: 1,
+        most_urgent: "failed",
+      },
+    };
+    expect(flattenIds(sessionMenuTree(parent))).toContain("mark-family-seen");
   });
 });
 

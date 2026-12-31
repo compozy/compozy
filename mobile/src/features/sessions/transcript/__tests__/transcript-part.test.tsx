@@ -92,7 +92,7 @@ describe("Subagent attention", () => {
     await screen.rerender(view(source, true));
     await screen.rerender(view(source, true));
     expect(roster).toHaveBeenCalledTimes(1);
-    await userEvent.setup().press(screen.getByRole("button", { name: "Mark as seen" }));
+    await userEvent.setup().press(screen.getByRole("button", { name: "Mark seen" }));
     expect(mark).toHaveBeenCalledWith(
       { ...parent, sessionId: "child" },
       { acknowledgeBlockers: true }
@@ -130,7 +130,7 @@ describe("Subagent attention", () => {
     await screen.rerender(view(source, true));
     expect(roster).toHaveBeenCalledTimes(1);
     expect(screen.getByText("Review changes")).toBeOnTheScreen();
-    expect(screen.queryByRole("button", { name: "Mark as seen" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Mark seen" })).toBeNull();
   });
 });
 

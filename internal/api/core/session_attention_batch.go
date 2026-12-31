@@ -160,7 +160,8 @@ func (h *BaseHandlers) MarkSessionsSeen(c *gin.Context) {
 		respondArchiveStoppedInvalid(c, err)
 		return
 	}
-	ctx := c.Request.Context()
+	ctx, cancel := sessionChangeContext(c)
+	defer cancel()
 	if req.WorkspaceID != "" {
 		id, status, err := h.archiveStoppedWorkspaceID(ctx, req.WorkspaceID)
 		if err != nil {

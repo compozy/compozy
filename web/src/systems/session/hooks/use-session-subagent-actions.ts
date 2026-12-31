@@ -1,17 +1,18 @@
-import { invalidateSessionAttention } from "../lib/session-seen-invalidation";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useLocale } from "@compozy/i18n/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useSelector, useStore } from "@xstate/store-react";
 import { use, useCallback } from "react";
 
-import { isRemoteComputerId, normalizeComputerId } from "@/lib/computer-scope";
+import { isRemoteComputerId, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import { toast } from "@compozy/ui";
 
 import { deleteSubagent, renameSubagent } from "../adapters/subagent-api";
 import type { SubagentView } from "../components/subagents/types";
 import { SubagentDrawerContext } from "../contexts/subagent-drawer-context";
 import type { SessionBatchResult } from "../lib/session-batch";
+import type { SessionPayload } from "../types";
+import { settleSessionsSeen } from "../lib/session-seen-settle";
 import {
   subagentActionErrorMessage,
   subagentSelectionKey,
@@ -26,6 +27,7 @@ import {
 } from "../stores/session-subagent-actions-store";
 import type { SubagentSelectionRegistryStore } from "../stores/subagent-selection-registry-store";
 import {
+  markSubagentSeen,
   refreshSubagentParents,
   reportSubagentBatch,
   runSubagentBatch,
@@ -105,8 +107,11 @@ const entryOf = (subagent: SubagentView, scope: SubagentActionScope): SubagentSe
   scope,
 });
 
+const childSessionIds = (entries: readonly SubagentSelectionEntry[]): string[] =>
+  entries.flatMap(({ subagent }) => subagent.child_session_id ?? []);
+
 /**
- * The rail's subagent verbs: Rename, Mark as seen, Stop, Archive, Unarchive and Delete, for one
+ * The rail's subagent verbs: Rename, Mark seen, Stop, Archive, Unarchive and Delete, for one
  * row or a selection. The caller supplies each row's scope, so this owner lives above the threads
  * and outlives the branch whose row opened a dialog. A delete or archive drops the row from the
  * rail registry, then rereads that parent's roster, the catalogs and Needs you. Dialog state lives
@@ -150,11 +155,13 @@ export function useSessionSubagentActions(
 
   /** Rows that left the rail: out of the roster cache too. */
   const settleRemoved = useCallback(
-    (entries: readonly SubagentSelectionEntry[], removed: boolean) => {
+    (entries: readonly SubagentSelectionEntry[], verb: "archive" | "unarchive" | "delete") => {
       refreshSubagentParents(
         queryClient,
         entries,
-        removed ? new Set(entries.map(entry => entry.subagent.id)) : undefined
+        verb === "delete"
+          ? { removedIds: new Set(entries.map(entry => entry.subagent.id)) }
+          : { archivedAt: verb === "archive" ? new Date().toISOString() : null }
       );
       forgetRows(entries);
     },
@@ -168,7 +175,7 @@ export function useSessionSubagentActions(
         : deleteSubagent(scope.workspaceId, subagent.id, scope.profile),
     onSuccess: (_data, { subagent, scope }) => {
       const entries = [entryOf(subagent, scope)];
-      refreshSubagentParents(queryClient, entries, new Set([subagent.id]));
+      refreshSubagentParents(queryClient, entries, { removedIds: new Set([subagent.id]) });
       forgetRows(entries);
       store.trigger.deleteClosed();
     },
@@ -190,8 +197,8 @@ export function useSessionSubagentActions(
         title,
         isRemoteComputerId(scope.computerId) ? scope.computerId : undefined
       ),
-    onSuccess: (_data, { subagent, scope }) => {
-      refreshSubagentParents(queryClient, [entryOf(subagent, scope)]);
+    onSuccess: ({ title }, { subagent, scope }) => {
+      refreshSubagentParents(queryClient, [entryOf(subagent, scope)], { title });
       store.trigger.renameClosed();
     },
     onError: error => {
@@ -261,7 +268,7 @@ export function useSessionSubagentActions(
         );
         settleRemoved(
           targets.filter(entry => doneKeys.has(entry.key)),
-          true
+          "delete"
         );
         const remaining = results.flatMap(result =>
           result.status === "failed" ? [result.id] : []
@@ -306,24 +313,25 @@ export function useSessionSubagentActions(
       }
       if (!hasSubagentScope(scope)) return;
       const entry = entryOf(subagent, scope);
-      void runSubagentVerb(verb, entry)
-        // An archived subagent leaves its parent's fold, like an archived child session.
-        .then(() =>
-          verb === "mark-seen"
-            ? invalidateSessionAttention(queryClient, {
+      const settled =
+        verb === "mark-seen"
+          ? markSubagentSeen(entry).then(confirmed =>
+              settleSessionsSeen(queryClient, {
                 computerId: scope.computerId,
                 workspaceId: scope.workspaceId,
-                sessionId: subagent.child_session_id ?? undefined,
+                sessionIds: childSessionIds([entry]),
                 parentId: scope.sessionId,
+                confirmed: confirmed ? [confirmed] : [],
               })
-            : settleRemoved([entry], false)
-        )
-        .catch(error => {
-          const fallback = SINGLE_FAILED[verb]({}, { locale });
-          toast.error(fallback, {
-            description: subagentActionErrorMessage(error, fallback, locale),
-          });
+            )
+          : // An archived subagent leaves its parent's fold, like an archived child session.
+            runSubagentVerb(verb, entry).then(() => settleRemoved([entry], verb));
+      void settled.catch(error => {
+        const fallback = SINGLE_FAILED[verb]({}, { locale });
+        toast.error(fallback, {
+          description: subagentActionErrorMessage(error, fallback, locale),
         });
+      });
     },
     [queryClient, settleRemoved, stop, locale]
   );
@@ -341,19 +349,36 @@ export function useSessionSubagentActions(
         return;
       }
       store.trigger.batchStarted();
-      void runSubagentBatch({ verb, entries: eligible }, locale)
+      const answers: { session: SessionPayload; computerId?: ComputerId }[] = [];
+      void runSubagentBatch(
+        {
+          verb,
+          entries: eligible,
+          onSeen: (session, { scope }) => answers.push({ session, computerId: scope.computerId }),
+        },
+        locale
+      )
         .then(results => {
           const doneKeys = new Set(
             results.flatMap(result => (result.status === "done" ? [result.id] : []))
           );
           const done = eligible.filter(entry => doneKeys.has(entry.key));
-          const leaves = verb === "archive" || verb === "unarchive";
-          if (leaves) {
-            settleRemoved(done, false);
+          if (verb === "archive" || verb === "unarchive") {
+            settleRemoved(done, verb);
             onRemoved?.(done.map(entry => entry.key));
           } else if (verb === "mark-seen") {
-            for (const computerId of new Set(eligible.map(entry => entry.scope.computerId)))
-              void invalidateSessionAttention(queryClient, { computerId });
+            for (const computerId of new Set(eligible.map(entry => entry.scope.computerId))) {
+              const here = done.filter(entry => entry.scope.computerId === computerId);
+              void settleSessionsSeen(queryClient, {
+                computerId,
+                sessionIds: childSessionIds(here),
+                // More than one session rereads every parent.
+                parentId: here.length === 1 ? here[0]!.scope.sessionId : undefined,
+                confirmed: answers.flatMap(answer =>
+                  answer.computerId === computerId ? answer.session : []
+                ),
+              });
+            }
           } else refreshSubagentParents(queryClient, eligible);
           reportSubagentBatch(verb, results, entries, skipped, locale);
         })

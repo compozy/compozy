@@ -58,38 +58,20 @@ func (m *Manager) ensurePromptRuntime(
 	if err != nil {
 		return nil, err
 	}
-	if canReusePromptRuntime(&snapshot, *selection, mcpChanged || routeChanged) {
+	if canReusePromptRuntime(&snapshot, *selection, routeChanged) {
 		return snapshot.process, nil
 	}
 	plan, err := m.preparePromptRuntimePlanForRoute(ctx, session, *selection, "", nil)
 	if err != nil {
 		return nil, err
 	}
-	if canReusePromptRuntime(&snapshot, plan.selection, mcpChanged || routeChanged) {
+	if canReusePromptRuntime(&snapshot, plan.selection, routeChanged) {
 		return snapshot.process, nil
 	}
 	if err := m.validateExplicitStartModel(ctx, &plan.runtime, &plan.spec); err != nil {
 		return nil, err
 	}
-	if snapshot.process == nil {
-		if proc, handled, err := m.bindUnboundPromptRuntime(ctx, session, &snapshot, plan); handled {
-			return proc, err
-		}
-	}
-	if !routeChanged && snapshot.process != nil &&
-		strings.TrimSpace(snapshot.selection.Provider) == strings.TrimSpace(plan.selection.Provider) {
-		runtimeProvider := firstTrimmedNonEmpty(plan.runtime.agent.RuntimeProvider, plan.runtime.agent.Provider)
-		if RuntimeStrategyForProvider(runtimeProvider) == acp.RuntimeApplicationSessionConfig {
-			if configurator, ok := m.driver.(RuntimeConfigurator); ok {
-				return m.configureOrReplacePromptRuntime(ctx, session, configurator, &snapshot, plan)
-			}
-		}
-	}
-	if routeChanged && snapshot.process != nil &&
-		strings.TrimSpace(snapshot.selection.Provider) == strings.TrimSpace(plan.selection.Provider) {
-		return m.replaceProviderProxyRouteRuntime(ctx, session, plan)
-	}
-	return m.replacePromptRuntime(ctx, session, &snapshot, plan)
+	return m.applyPromptRuntimePlan(ctx, session, &snapshot, plan, routeChanged)
 }
 
 func (m *Manager) configureOrReplacePromptRuntime(

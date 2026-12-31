@@ -119,7 +119,7 @@ describe("AlwaysOnRow", () => {
     mockApi.seen.mockResolvedValue(undefined);
     renderRow([instance]);
     await user.hover(screen.getByTestId(`always-on-seat-${instance.id}`));
-    await user.click(await screen.findByRole("button", { name: "Mark as seen" }));
+    await user.click(await screen.findByRole("button", { name: "Mark seen" }));
     await waitFor(() => expect(mockApi.seen).toHaveBeenCalledExactlyOnceWith(instance));
   });
 
@@ -132,7 +132,7 @@ describe("AlwaysOnRow", () => {
       target: screen.getByTestId(`always-on-seat-${instance.id}`),
     });
     expect(await screen.findByRole("menuitem", { name: "Archive" })).toBeVisible();
-    expect(screen.queryByRole("menuitem", { name: "Mark as seen" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Mark seen" })).toBeNull();
   });
 
   it("Should offer mark as seen in the avatar context menu", async () => {
@@ -144,7 +144,7 @@ describe("AlwaysOnRow", () => {
       keys: "[MouseRight]",
       target: screen.getByTestId(`always-on-seat-${instance.id}`),
     });
-    await user.click(await screen.findByRole("menuitem", { name: "Mark as seen" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Mark seen" }));
     await waitFor(() => expect(mockApi.seen).toHaveBeenCalledExactlyOnceWith(instance));
   });
 

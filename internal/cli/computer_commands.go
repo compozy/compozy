@@ -127,6 +127,7 @@ provider proxy connect
 provider proxy disconnect
 provider proxy off
 provider proxy on
+provider proxy recheck
 remote
 service
 skill create

@@ -336,9 +336,9 @@ func probeAdapterProvidersSet(
 		observed = observeAdapterArgv(ctx, process.PID, done, fixture.canary)
 	})
 	err := driver.applyProviderRoute(ctx, process, StartOpts{
-		AgentName:     adapterID,
-		ProviderName:  adapterID,
-		ProviderRoute: fixture.route,
+		AgentName:       adapterID,
+		ProviderName:    adapterID,
+		ProviderRouting: &StartProviderRouting{Route: fixture.route},
 	})
 	close(done)
 	monitor.Wait()
@@ -362,6 +362,9 @@ func probeAdapterProvidersSet(
 	if observed.leaked[0] {
 		t.Errorf("%s exposed providers/set header in process arguments", adapterID)
 	}
+	if observed.samples == 0 {
+		t.Errorf("%s produced no process argument sample during providers/set", adapterID)
+	}
 	t.Cleanup(func() {
 		files, persisted := countAdapterFiles(t, roots, fixture.canary, adapterID+" providers/set credential")
 		for _, log := range logs {
@@ -370,7 +373,8 @@ func probeAdapterProvidersSet(
 			}
 		}
 		t.Logf(
-			"%s providers/set model_hits=%d auth_failures=%d other_requests=%d argv_samples=%d files=%d persisted_matches=%d",
+			"%s providers/set model_hits=%d auth_failures=%d other_requests=%d "+
+				"argv_samples=%d files=%d persisted_matches=%d",
 			adapterID,
 			fixture.modelHits.Load(),
 			fixture.authFailures.Load(),
@@ -468,7 +472,8 @@ func probeAdapterBearer(
 			}
 		}
 		t.Logf(
-			"HTTP session/new=%s duration=%s ready=%s tool_lists=%d authenticated_posts=%d argv_samples=%d processes=%d files=%d persisted_matches=%d",
+			"HTTP session/new=%s duration=%s ready=%s tool_lists=%d authenticated_posts=%d "+
+				"argv_samples=%d processes=%d files=%d persisted_matches=%d",
 			outcome,
 			elapsed,
 			ready,

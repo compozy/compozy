@@ -87,7 +87,7 @@ function turnEndReason(
   return null;
 }
 
-/** Whether the attention names how the last turn ended, so Mark as seen can clear it. */
+/** Whether the attention names how the last turn ended, so Mark seen can clear it. */
 export function namesTurnEnd(attention: string | undefined): boolean {
   return attention === ENDED_EARLY_ATTENTION || attention === TURN_FAILED_ATTENTION;
 }

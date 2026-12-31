@@ -9,7 +9,11 @@ import {
 } from "../adapters/agent-check-in-controls";
 import type { AgentInstanceRef } from "../adapters/agent-instance-api";
 import { proposalKindsOptions } from "../lib/query-options";
-import { applyAgentInstanceUpdate, invalidateAgentInstanceReads } from "./use-agent-instances";
+import {
+  applyAgentInstanceUpdate,
+  invalidateAgentInstanceReads,
+  invalidateAgentInstances,
+} from "./use-agent-instances";
 
 export function useCheckInControls(instance: AgentInstanceRef | null) {
   const locale = useLocale();
@@ -21,7 +25,7 @@ export function useCheckInControls(instance: AgentInstanceRef | null) {
       releaseProposalKind(owner, kind),
     onSuccess: (response, { owner }) => {
       client.setQueryData(proposalKindsOptions(owner).queryKey, response);
-      invalidateAgentInstanceReads(client, owner.id);
+      void invalidateAgentInstanceReads(client, owner.id);
     },
     onError: error => {
       toast.error(error.message);
@@ -32,6 +36,7 @@ export function useCheckInControls(instance: AgentInstanceRef | null) {
       saveMonthlyLimits(owner, limits),
     onSuccess: updated => {
       applyAgentInstanceUpdate(client, updated);
+      void invalidateAgentInstances(client);
       toast.success(m.agent_editors_routine_saved({}, { locale }));
     },
     onError: error => {

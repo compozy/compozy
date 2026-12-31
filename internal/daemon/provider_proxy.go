@@ -8,6 +8,7 @@ import (
 
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/providerproxy"
+	"github.com/compozy/compozy/internal/providerusage"
 	settingspkg "github.com/compozy/compozy/internal/settings"
 	"github.com/compozy/compozy/internal/vault"
 )
@@ -43,10 +44,11 @@ type settingsApplyLockRunner interface {
 func (d *Daemon) newProviderProxy(state *bootState) *providerproxy.Service {
 	v := state.providerVault
 	opt := providerproxy.Options{
-		Config:    state.cfg.ProviderProxy,
-		Providers: config.CloneConfig(&state.cfg).Providers,
-		Logger:    state.logger,
-		Now:       d.now,
+		Config:         state.cfg.ProviderProxy,
+		Providers:      config.CloneConfig(&state.cfg).Providers,
+		QuotaAvailable: providerusage.ProxyQuotaAvailable,
+		Logger:         state.logger,
+		Now:            d.now,
 		WithSaveLock: func(ctx context.Context, fn func(context.Context) error) error {
 			return withSettingsApplyLock(ctx, state, fn)
 		},

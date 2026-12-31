@@ -44,7 +44,7 @@ func AdvertisedModels(available []string) []string {
 	}
 	variantsByBase := make(map[string][]string)
 	for _, id := range unique {
-		if base, ok := splitThinkingSuffix(id); ok {
+		if base, _, ok := splitThinkingVariant(id); ok {
 			variantsByBase[base] = append(variantsByBase[base], id)
 		}
 	}
@@ -60,7 +60,7 @@ func AdvertisedModels(available []string) []string {
 	advertised := make([]string, 0, len(unique))
 	for _, id := range unique {
 		target := id
-		if base, ok := splitThinkingSuffix(id); ok && collapsed[base] {
+		if base, _, ok := splitThinkingVariant(id); ok && collapsed[base] {
 			target = base
 		}
 		if _, dup := seen[target]; dup {
@@ -81,30 +81,26 @@ func ResolveModel(requestedModel, thinkingLevel string, available []string) (str
 		return "", fmt.Errorf("%w: model name is required", ErrModelNotFound)
 	}
 	unique := uniqueSortedModels(available)
-	exact := make(map[string]struct{}, len(unique))
-	for _, id := range unique {
-		exact[id] = struct{}{}
-	}
 
 	level := normalizeThinkingLevel(thinkingLevel)
 	base, hadSuffix := requested, false
-	if stripped, ok := splitThinkingSuffix(requested); ok {
+	if stripped, _, ok := splitThinkingVariant(requested); ok {
 		base, hadSuffix = stripped, true
 	}
 
 	if level != "" {
-		if matched, ok := lookupAvailableModel(unique, requested+"-"+level); ok {
+		if matched, ok := lookupThinkingVariant(unique, requested, level); ok {
 			return matched, nil
 		}
 		if hadSuffix {
-			if matched, ok := lookupAvailableModel(unique, base+"-"+level); ok {
+			if matched, ok := lookupThinkingVariant(unique, base, level); ok {
 				return matched, nil
 			}
 		}
 		if matched, ok := lookupAvailableModel(unique, requested); ok {
 			return matched, nil
 		}
-		if hasAnyThinkingVariant(base, exact) {
+		if hasAnyThinkingVariant(base, unique) {
 			return "", fmt.Errorf("%w: %s", ErrModelNotFound, base+"-"+level)
 		}
 		return "", fmt.Errorf("%w: %s", ErrModelNotFound, requested)
@@ -115,7 +111,7 @@ func ResolveModel(requestedModel, thinkingLevel string, available []string) (str
 	}
 	if !hadSuffix {
 		for _, suffix := range defaultThinkingOrder {
-			if matched, ok := lookupAvailableModel(unique, requested+"-"+suffix); ok {
+			if matched, ok := lookupThinkingVariant(unique, requested, suffix); ok {
 				return matched, nil
 			}
 		}
@@ -132,24 +128,38 @@ func lookupAvailableModel(unique []string, target string) (string, bool) {
 	return "", false
 }
 
-func hasAnyThinkingVariant(base string, exact map[string]struct{}) bool {
-	for _, suffix := range thinkingSuffixes {
-		if _, ok := exact[base+"-"+suffix]; ok {
+func lookupThinkingVariant(unique []string, base, level string) (string, bool) {
+	if matched, ok := lookupAvailableModel(unique, base+"-"+level); ok {
+		return matched, true
+	}
+	for _, id := range unique {
+		variantBase, variantLevel, ok := splitThinkingVariant(id)
+		if ok && variantBase == base && variantLevel == level {
+			return id, true
+		}
+	}
+	return "", false
+}
+
+func hasAnyThinkingVariant(base string, unique []string) bool {
+	for _, id := range unique {
+		variantBase, _, ok := splitThinkingVariant(id)
+		if ok && variantBase == base {
 			return true
 		}
 	}
 	return false
 }
 
-func splitThinkingSuffix(id string) (base string, ok bool) {
+func splitThinkingVariant(id string) (base, level string, ok bool) {
 	lower := strings.ToLower(id)
 	for _, candidate := range thinkingSuffixes {
 		marker := "-" + candidate
 		if strings.HasSuffix(lower, marker) && len(id) > len(marker) {
-			return id[:len(id)-len(marker)], true
+			return id[:len(id)-len(marker)], candidate, true
 		}
 	}
-	return id, false
+	return id, "", false
 }
 
 func normalizeThinkingLevel(raw string) string {

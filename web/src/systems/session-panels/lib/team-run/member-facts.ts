@@ -2,7 +2,7 @@
 import type { SessionTraceRange } from "../session-trace-options";
 import type { TeamMemberDetail } from "./part-types";
 import type { TeamMessage } from "./conversation-types";
-import type { TeamAttention, TeamMember, TeamRun, TeamWait } from "./types";
+import type { TeamAttention, TeamCause, TeamMember, TeamRun, TeamWait } from "./types";
 import { isOver } from "./work-state";
 
 /** The messages in the side column. The Conversation tab has all of them. */
@@ -16,6 +16,18 @@ export function mergedMember(member: TeamMember, detail: TeamMemberDetail | unde
     provider: detail.member.provider ?? member.provider,
     part: detail.member.part ?? member.part,
   };
+}
+
+/** A stop by a person or by the lead is no alert, and a provider limit stays after a mark. */
+const NOT_MARKABLE: ReadonlySet<TeamCause["code"] | undefined> = new Set([
+  "stopped_by_you",
+  "stopped_by_lead",
+  "rate_limited",
+]);
+
+/** The member has a request or a failure that nobody saw yet, so Mark seen can clear it. */
+export function hasAttentionToMark({ state, cause }: TeamMember): boolean {
+  return state === "needs_you" || (state === "failed" && !NOT_MARKABLE.has(cause?.code));
 }
 
 /** The member is in the swarm, so a message or an action can still reach it. */

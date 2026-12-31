@@ -221,7 +221,7 @@ export const ProviderProxyAccount: Story = {
     drawerOpen: true,
     session: {
       ...deriveSourceSessionFixture,
-      runtime: { ...deriveSourceSessionFixture.runtime, provider_route: "story-route" },
+      runtime: { ...deriveSourceSessionFixture.runtime, provider_route: "proxy" },
     },
   },
 };

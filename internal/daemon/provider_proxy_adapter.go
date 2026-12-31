@@ -109,7 +109,7 @@ func (r *agyLaunchProviderRoute) SetRequest() acpsdk.UnstableSetProviderRequest 
 }
 
 func (r *agyLaunchProviderRoute) PrepareLaunch(
-	_ context.Context,
+	ctx context.Context,
 	_ string,
 	args []string,
 	env []string,
@@ -117,7 +117,7 @@ func (r *agyLaunchProviderRoute) PrepareLaunch(
 	if r == nil || r.bridge == nil {
 		return acp.LaunchRoutePreparation{}, agybridge.ErrRouteUnavailable
 	}
-	cfg, err := r.bridge.PrepareLaunchForUpstream(r.upstream, args, env)
+	cfg, err := r.bridge.PrepareLaunchForUpstream(ctx, r.upstream, args, env)
 	if err != nil {
 		return acp.LaunchRoutePreparation{}, err
 	}

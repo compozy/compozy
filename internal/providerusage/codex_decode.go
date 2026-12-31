@@ -167,10 +167,19 @@ func decodeCodexHTTPWithLimitFlag(data []byte) (Snapshot, bool, error) {
 	if len(snapshot.Windows) == 0 && len(snapshot.Balances) == 0 {
 		return Snapshot{}, false, NewUsageError(ErrorCodeParseError, "Codex")
 	}
-	blocked := payload.RateLimit != nil &&
-		((payload.RateLimit.LimitReached != nil && *payload.RateLimit.LimitReached) ||
-			(payload.RateLimit.Allowed != nil && !*payload.RateLimit.Allowed))
+	blocked := codexRateBlocked(payload.RateLimit)
+	for _, additional := range payload.Additional {
+		if codexRateBlocked(additional.RateLimit) {
+			blocked = true
+		}
+	}
 	return snapshot, blocked, nil
+}
+
+func codexRateBlocked(rate *codexHTTPRate) bool {
+	return rate != nil &&
+		((rate.LimitReached != nil && *rate.LimitReached) ||
+			(rate.Allowed != nil && !*rate.Allowed))
 }
 func addHTTPRate(snapshot *Snapshot, rate *codexHTTPRate, prefix, suffix string) error {
 	if rate == nil {

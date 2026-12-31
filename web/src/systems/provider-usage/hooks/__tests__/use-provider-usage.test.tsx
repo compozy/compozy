@@ -24,7 +24,13 @@ import type { StreamEventSource } from "@/lib/ticketed-event-source";
 import { createDeferred } from "@/test/event-recorder";
 import { fetchRequest } from "@/test/fetch-test-utils";
 
-import { getProviderUsage, refreshProviderUsage } from "../../adapters/provider-usage-api";
+import {
+  connectProviderProxy,
+  disconnectProviderProxy,
+  getProviderUsage,
+  refreshProviderUsage,
+  updateProviderProxy,
+} from "../../adapters/provider-usage-api";
 import { ProviderUsageApiError } from "../../adapters/provider-usage-error";
 import { providerUsageReason } from "../../lib/error-reason";
 import { providerUsageKeys } from "../../lib/query-keys";
@@ -137,6 +143,37 @@ describe("provider usage hooks", () => {
       const error = await getProviderUsage("default").catch((caught: unknown) => caught);
       expect(error).toBeInstanceOf(ProviderUsageApiError);
       expect((error as ProviderUsageApiError).unreachable).toBe(true);
+    });
+
+    it.each([
+      {
+        method: "PUT",
+        write: (signal: AbortSignal) =>
+          connectProviderProxy({ base_url: "http://127.0.0.1:8317" }, signal),
+      },
+      {
+        method: "PATCH",
+        write: (signal: AbortSignal) => updateProviderProxy({ enabled: false }, signal),
+      },
+      { method: "DELETE", write: (signal: AbortSignal) => disconnectProviderProxy(signal) },
+    ])("Should cancel the proxy $method with its signal", async ({ method, write }) => {
+      vi.mocked(globalThis.fetch).mockImplementation(input => {
+        const { signal } = input as Request;
+        return new Promise((_, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason));
+        });
+      });
+      const controller = new AbortController();
+      const result = write(controller.signal).catch((caught: unknown) => caught);
+      await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledOnce());
+      expect(fetchRequest().method).toBe(method);
+
+      controller.abort();
+
+      // A cancelled write is not an unreachable daemon.
+      const error = await result;
+      expect(error).toHaveProperty("name", "AbortError");
+      expect(error).not.toBeInstanceOf(ProviderUsageApiError);
     });
   });
 

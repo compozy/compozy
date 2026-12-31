@@ -1,7 +1,7 @@
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 /**
- * One subagent row's menu on the rail, in the session menu's order: Rename, Copy ▸, Mark as seen,
+ * One subagent row's menu on the rail, in the session menu's order: Rename, Copy ▸, Mark seen,
  * Stop, Archive or Unarchive, Delete. A delegated row takes the verbs its state allows; a
  * provider-native row follows its parent turn and offers Copy only. Later, Pin, Move, Move to
  * profile, Fork and Continue stay hidden: a subagent has no place of its own.
