@@ -6245,9 +6245,9 @@ describe("SessionList breadth and Group by", () => {
 
   // Invariant: a list over remote computers claims "no match" only once every computer in view
   // answered zero; a computer still connecting or failed never reads as zero.
-  // CodeRabbit round 1: off the active list the header counts every computer in view from its
-  // served totals, and shows no count until each answers or while a text narrows the list.
-  it("Should count every computer in view in the header off the active list", () => {
+  // CodeRabbit round 1: on the Pinned and Always-on shelves the header counts every computer in view
+  // from its served totals, and shows no count until each answers or while a text narrows the list.
+  it("Should count every computer in view in the header on the Pinned and Always-on shelves", () => {
     const source = (read: string, all?: number) =>
       ({
         read,
@@ -6272,6 +6272,9 @@ describe("SessionList breadth and Group by", () => {
       sessionListHeaderCount(pinnedShelf, undefined, local, "", { multi: null, scoped: null })
     ).toBe(1);
     expect(sessionListHeaderCount(view, undefined, local, "", both)).toBe(1);
+    expect(sessionListHeaderCount({ ...view, shelf: "archive" }, undefined, local, "", both)).toBe(
+      1
+    );
   });
 
   it("Should count every computer in view before the Filter claims no match", () => {
