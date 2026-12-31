@@ -53,6 +53,24 @@ describe("SettingsEditorDialog", () => {
     expect(screen.getByTestId("settings-widgets-editor-save")).toBeDisabled();
   });
 
+  it("Should name the running action, with Saving as the default", () => {
+    const props = { ...baseProps(), isSaving: true };
+    const { rerender } = render(
+      <SettingsEditorDialog {...props}>
+        <div />
+      </SettingsEditorDialog>
+    );
+    expect(screen.getByTestId("settings-widgets-editor-save")).toHaveTextContent("Saving...");
+    expect(screen.getByTestId("settings-widgets-editor-cancel")).toBeDisabled();
+
+    rerender(
+      <SettingsEditorDialog {...props} savingLabel="Checking…">
+        <div />
+      </SettingsEditorDialog>
+    );
+    expect(screen.getByTestId("settings-widgets-editor-save")).toHaveTextContent("Checking…");
+  });
+
   it("surfaces validation errors inline", () => {
     const props = { ...baseProps(), error: "Field missing" };
     render(
