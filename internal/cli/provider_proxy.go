@@ -45,7 +45,13 @@ func (c *daemonClient) ProviderProxy(ctx context.Context, action string, body an
 		method = http.MethodPost
 		path += "/check"
 	case providerProxyRecheckAction:
-		accountID, _ := body.(string)
+		accountID, ok := body.(string)
+		if !ok {
+			return providerproxy.Status{}, fmt.Errorf(
+				"cli: provider proxy recheck requires string account id, got %T",
+				body,
+			)
+		}
 		method = http.MethodPost
 		path += "/accounts/" + url.PathEscape(accountID) + "/recheck"
 		body = nil
@@ -76,73 +82,97 @@ func newProviderProxyCommand(deps commandDeps) *cobra.Command {
 		providerProxyDisconnectAction: "Delete the provider proxy connection",
 	}
 	for _, action := range actions {
-		var vault, yes bool
-		var except []string
-		cmd := &cobra.Command{
-			Use:   action,
-			Short: shortByAction[action],
-			Args:  cobra.NoArgs,
-			RunE: func(cmd *cobra.Command, args []string) error {
-				client, err := clientFromDeps(deps)
-				if err != nil {
-					return err
-				}
-				proxy, ok := client.(proxyClient)
-				if !ok {
-					return cliErrorf("The provider proxy service is unavailable.")
-				}
-				body, err := providerProxyRequestBody(cmd.Context(), cmd, action, args, vault, except, yes)
-				if err != nil {
-					return err
-				}
-				result, err := proxy.ProviderProxy(cmd.Context(), action, body)
-				if err != nil {
-					return providerUsageCLIError(err)
-				}
-				var permissionMode compozyconfig.PermissionMode
-				if action == providerProxyConnectAction && deps.loadConfig != nil {
-					if cfg, cfgErr := deps.loadConfig(); cfgErr != nil {
-						// The proxy connection already succeeded; warn non-fatally and omit the optional note.
-						slog.WarnContext(
-							cmd.Context(),
-							"cli: load config for provider proxy permission note",
-							"error",
-							cfgErr,
-						)
-					} else {
-						permissionMode = cfg.Permissions.Mode
-					}
-				}
-				return writeCommandOutput(
-					cmd,
-					outputBundle{
-						jsonValue: result,
-						human: func() (string, error) {
-							if action == providerProxyRecheckAction {
-								return renderProxyRecheck(args[0]), nil
-							}
-							return renderProxyForPermissions(action, result, permissionMode), nil
-						},
-					},
-				)
-			},
-		}
-		if action == providerProxyConnectAction {
-			cmd.Use += " <address>"
-			cmd.Args = cobra.ExactArgs(1)
-			cmd.Flags().BoolVar(&vault, "keys-from-vault", false, "Read the proxy keys from the Vault")
-			cmd.Flags().StringSliceVar(&except, "except", nil, "Keep this provider on direct sign-in")
-		}
-		if action == providerProxyRecheckAction {
-			cmd.Use += " <account_id>"
-			cmd.Args = cobra.ExactArgs(1)
-		}
-		if action == providerProxyDisconnectAction {
-			cmd.Flags().BoolVar(&yes, "yes", false, "Confirm deletion of the address and both keys")
-		}
-		root.AddCommand(cmd)
+		root.AddCommand(newProviderProxyActionCommand(deps, action, shortByAction[action]))
 	}
 	return root
+}
+
+func newProviderProxyActionCommand(deps commandDeps, action, short string) *cobra.Command {
+	var vault, yes bool
+	var except []string
+	cmd := &cobra.Command{
+		Use:   action,
+		Short: short,
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runProviderProxyAction(cmd, deps, action, args, vault, except, yes)
+		},
+	}
+	switch action {
+	case providerProxyConnectAction:
+		cmd.Use += " <address>"
+		cmd.Args = cobra.ExactArgs(1)
+		cmd.Flags().BoolVar(&vault, "keys-from-vault", false, "Read the proxy keys from the Vault")
+		cmd.Flags().StringSliceVar(&except, "except", nil, "Keep this provider on direct sign-in")
+	case providerProxyRecheckAction:
+		cmd.Use += " <account_id>"
+		cmd.Args = cobra.ExactArgs(1)
+	case providerProxyDisconnectAction:
+		cmd.Flags().BoolVar(&yes, "yes", false, "Confirm deletion of the address and both keys")
+	}
+	return cmd
+}
+
+func runProviderProxyAction(
+	cmd *cobra.Command,
+	deps commandDeps,
+	action string,
+	args []string,
+	vault bool,
+	except []string,
+	yes bool,
+) error {
+	client, err := clientFromDeps(deps)
+	if err != nil {
+		return err
+	}
+	proxy, ok := client.(proxyClient)
+	if !ok {
+		return cliErrorf("The provider proxy service is unavailable.")
+	}
+	body, err := providerProxyRequestBody(cmd.Context(), cmd, action, args, vault, except, yes)
+	if err != nil {
+		return err
+	}
+	result, err := proxy.ProviderProxy(cmd.Context(), action, body)
+	if err != nil {
+		return providerUsageCLIError(err)
+	}
+	permissionMode := loadProviderProxyPermissionMode(cmd.Context(), deps, action)
+	return writeCommandOutput(
+		cmd,
+		outputBundle{
+			jsonValue: result,
+			human: func() (string, error) {
+				if action == providerProxyRecheckAction {
+					return renderProxyRecheck(args[0]), nil
+				}
+				return renderProxyForPermissions(action, result, permissionMode), nil
+			},
+		},
+	)
+}
+
+func loadProviderProxyPermissionMode(
+	ctx context.Context,
+	deps commandDeps,
+	action string,
+) compozyconfig.PermissionMode {
+	if action != providerProxyConnectAction || deps.loadConfig == nil {
+		return ""
+	}
+	cfg, cfgErr := deps.loadConfig()
+	if cfgErr != nil {
+		// The proxy connection already succeeded; warn non-fatally and omit the optional note.
+		slog.WarnContext(
+			ctx,
+			"cli: load config for provider proxy permission note",
+			"error",
+			cfgErr,
+		)
+		return ""
+	}
+	return cfg.Permissions.Mode
 }
 
 func providerProxyRequestBody(

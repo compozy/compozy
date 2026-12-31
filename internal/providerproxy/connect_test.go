@@ -688,8 +688,7 @@ func TestConnectRoutePreservation(t *testing.T) {
 		var vaultMu sync.Mutex
 		vault := map[string]string{ClientRef: srv.ClientKey, ManagementRef: srv.ManagementKey}
 		saveCalls := 0
-		var s *Service
-		s = New(Options{
+		s := New(Options{
 			Config: config.DefaultProviderProxyConfig(),
 			Resolve: func(_ context.Context, ref string) (string, error) {
 				vaultMu.Lock()

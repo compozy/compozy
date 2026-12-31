@@ -163,58 +163,97 @@ func probeRoutedProviderAuthStatus(
 	options providerAuthStatusOptions,
 ) (providerAuthStatusRecord, bool, error) {
 	if options.local && options.probe {
-		if options.daemonProxyStatus != nil && cfg != nil &&
-			compozyconfig.CanonicalProviderName(providerName) == providerproxy.ProviderAgy {
-			proxyStatus, supported, statusErr := options.daemonProxyStatus(ctx)
-			if statusErr == nil && supported &&
-				resolveDaemonProxyRoute(
-					cfg.ProviderProxy,
-					proxyStatus,
-					providerName,
-				) == daemonProxyRouteDirectFallback {
-				return providerAuthStatusRecord{}, true, nil
-			}
-			if ctxErr := ctx.Err(); ctxErr != nil {
-				return providerAuthStatusRecord{}, false, ctxErr
-			}
-		}
-		return providerAuthStatusRecord{}, false, cliErrorf(
-			"cli: --local cannot probe provider %q while it routes through the provider proxy; "+
-				"omit --local to probe through the daemon, or pass --no-probe",
-			providerName,
-		)
+		return probeLocalRoutedProviderAuthStatus(ctx, cfg, providerName, options)
 	}
-	if options.probe && options.daemonProbe != nil {
-		proxyConfirmed := false
-		if options.daemonProxyStatus != nil && cfg != nil {
-			proxyStatus, supported, statusErr := options.daemonProxyStatus(ctx)
-			if statusErr != nil {
-				if ctxErr := ctx.Err(); ctxErr != nil {
-					return providerAuthStatusRecord{}, false, ctxErr
-				}
-				return routeNotCheckedProviderAuthStatus(record), false, nil
-			}
-			if supported {
-				switch resolveDaemonProxyRoute(cfg.ProviderProxy, proxyStatus, providerName) {
-				case daemonProxyRouteDirectFallback:
-					return providerAuthStatusRecord{}, true, nil
-				case daemonProxyRouteStale:
-					return routeNotCheckedProviderAuthStatus(record), false, nil
-				case daemonProxyRouteConfirmed:
-					proxyConfirmed = true
-				}
-			}
+	if !options.probe || options.daemonProbe == nil {
+		return routeNotCheckedProviderAuthStatus(record), false, nil
+	}
+	routeCheck, err := checkDaemonProxyRouteBeforeProbe(ctx, cfg, providerName, options)
+	if err != nil {
+		return providerAuthStatusRecord{}, false, err
+	}
+	if routeCheck.directFallback {
+		return providerAuthStatusRecord{}, true, nil
+	}
+	if routeCheck.routeUnchecked {
+		return routeNotCheckedProviderAuthStatus(record), false, nil
+	}
+	response, err := options.daemonProbe(ctx, providerName)
+	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return providerAuthStatusRecord{}, false, ctxErr
 		}
-		response, err := options.daemonProbe(ctx, providerName)
-		if err == nil {
-			if daemonProxyProbeMatches(record, response, proxyConfirmed) {
-				return applyDaemonProviderAuthProbe(record, response), false, nil
-			}
-		} else if ctxErr := ctx.Err(); ctxErr != nil {
+		return routeNotCheckedProviderAuthStatus(record), false, nil
+	}
+	if daemonProxyProbeMatches(record, response, routeCheck.proxyConfirmed) {
+		return applyDaemonProviderAuthProbe(record, response), false, nil
+	}
+	return routeNotCheckedProviderAuthStatus(record), false, nil
+}
+
+type daemonProxyRouteCheck struct {
+	proxyConfirmed bool
+	directFallback bool
+	routeUnchecked bool
+}
+
+func probeLocalRoutedProviderAuthStatus(
+	ctx context.Context,
+	cfg *compozyconfig.Config,
+	providerName string,
+	options providerAuthStatusOptions,
+) (providerAuthStatusRecord, bool, error) {
+	if options.daemonProxyStatus != nil && cfg != nil &&
+		compozyconfig.CanonicalProviderName(providerName) == providerproxy.ProviderAgy {
+		proxyStatus, supported, statusErr := options.daemonProxyStatus(ctx)
+		if statusErr == nil && supported &&
+			resolveDaemonProxyRoute(
+				cfg.ProviderProxy,
+				proxyStatus,
+				providerName,
+			) == daemonProxyRouteDirectFallback {
+			return providerAuthStatusRecord{}, true, nil
+		}
+		if ctxErr := ctx.Err(); ctxErr != nil {
 			return providerAuthStatusRecord{}, false, ctxErr
 		}
 	}
-	return routeNotCheckedProviderAuthStatus(record), false, nil
+	return providerAuthStatusRecord{}, false, cliErrorf(
+		"cli: --local cannot probe provider %q while it routes through the provider proxy; "+
+			"omit --local to probe through the daemon, or pass --no-probe",
+		providerName,
+	)
+}
+
+func checkDaemonProxyRouteBeforeProbe(
+	ctx context.Context,
+	cfg *compozyconfig.Config,
+	providerName string,
+	options providerAuthStatusOptions,
+) (daemonProxyRouteCheck, error) {
+	if options.daemonProxyStatus == nil || cfg == nil {
+		return daemonProxyRouteCheck{}, nil
+	}
+	proxyStatus, supported, statusErr := options.daemonProxyStatus(ctx)
+	if statusErr != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return daemonProxyRouteCheck{}, ctxErr
+		}
+		return daemonProxyRouteCheck{routeUnchecked: true}, nil
+	}
+	if !supported {
+		return daemonProxyRouteCheck{}, nil
+	}
+	switch resolveDaemonProxyRoute(cfg.ProviderProxy, proxyStatus, providerName) {
+	case daemonProxyRouteDirectFallback:
+		return daemonProxyRouteCheck{directFallback: true}, nil
+	case daemonProxyRouteStale:
+		return daemonProxyRouteCheck{routeUnchecked: true}, nil
+	case daemonProxyRouteConfirmed:
+		return daemonProxyRouteCheck{proxyConfirmed: true}, nil
+	default:
+		return daemonProxyRouteCheck{}, nil
+	}
 }
 
 func resolveDaemonProxyRoute(

@@ -72,29 +72,36 @@ func sessionInputQueueFromGenerated(row *sqlcgen.SessionInputQueue) (store.Sessi
 		TerminalTokensReported: row.TerminalTokensReported != 0,
 		TerminalTokensUsed:     nullableInt64Pointer(row.TerminalTokensUsed),
 	}
+	if err := decodeSessionInputQueuePayloads(row, &entry); err != nil {
+		return store.SessionInputQueueEntry{}, err
+	}
+	return entry, nil
+}
+
+func decodeSessionInputQueuePayloads(row *sqlcgen.SessionInputQueue, entry *store.SessionInputQueueEntry) error {
 	if err := json.Unmarshal([]byte(row.SkillInvocationsJson), &entry.SkillInvocations); err != nil {
-		return store.SessionInputQueueEntry{}, fmt.Errorf("store: decode session input skill invocations: %w", err)
+		return fmt.Errorf("store: decode session input skill invocations: %w", err)
 	}
 	attachments, err := decodeSessionInputAttachments(row.AttachmentsJson)
 	if err != nil {
-		return store.SessionInputQueueEntry{}, err
+		return err
 	}
 	entry.Attachments = attachments
-	scanSessionInputOrigin(row, &entry)
-	if err := decodeSyntheticQueuePrompt(row.SyntheticPromptJson, &entry); err != nil {
-		return store.SessionInputQueueEntry{}, err
+	scanSessionInputOrigin(row, entry)
+	if err := decodeSyntheticQueuePrompt(row.SyntheticPromptJson, entry); err != nil {
+		return err
 	}
-	if err := decodeQuotaWaitJSON(row.QuotaWaitJson, &entry); err != nil {
-		return store.SessionInputQueueEntry{}, err
+	if err := decodeQuotaWaitJSON(row.QuotaWaitJson, entry); err != nil {
+		return err
 	}
 	if err := parseSessionInputQueueTimes(
-		&entry, row.EnqueuedAt, row.UpdatedAt, row.DispatchStartedAt, row.SentAt,
+		entry, row.EnqueuedAt, row.UpdatedAt, row.DispatchStartedAt, row.SentAt,
 		row.FailedAt, row.CanceledAt, sqlNullStringFromTime(row.ActivatedAt),
 		sqlNullStringFromTime(row.FencedAt), sqlNullStringFromTime(row.TerminalAt),
 	); err != nil {
-		return store.SessionInputQueueEntry{}, fmt.Errorf("store: parse session input queue entry times: %w", err)
+		return fmt.Errorf("store: parse session input queue entry times: %w", err)
 	}
-	return entry, nil
+	return nil
 }
 
 // scanSessionInputOrigin restores provenance and the durable supersession link from the queue row.

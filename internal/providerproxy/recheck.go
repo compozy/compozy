@@ -181,8 +181,16 @@ func (s *Service) autoRecheckAccount(ctx context.Context, accountID string) bool
 		s.recheckMu.Unlock()
 		return false
 	}
-	polled, _ := s.finishVerify(gen, cl, a, recheckModeAuto, verifyErr)
+	polled, finishErr := s.finishVerify(gen, cl, a, recheckModeAuto, verifyErr)
 	s.recheckMu.Unlock()
+	if finishErr != nil {
+		s.opt.Logger.Debug(
+			"provider_proxy.auto_recheck_failed",
+			"account_id", a.ID,
+			"provider", a.Family,
+			"code", problemCodeOrEmpty(finishErr),
+		)
+	}
 	if polled {
 		if _, pollErr := s.Poll(ctx); pollErr != nil && ctx.Err() == nil {
 			s.logPollError(pollErr)

@@ -170,6 +170,23 @@ func (s *Service) applySavedConfig(cfg config.ProviderProxyConfig) {
 	s.signal()
 }
 
+func (s *Service) publishedConnectionChangedLocked(cfg config.ProviderProxyConfig) bool {
+	return cfg.BaseURL != s.cfg.BaseURL ||
+		cfg.ManagementKeyRef != s.cfg.ManagementKeyRef ||
+		cfg.ClientKeyRef != s.cfg.ClientKeyRef
+}
+
+func (s *Service) publishedRouteChangedLocked(cfg config.ProviderProxyConfig, cl *client) bool {
+	if !cfg.Enabled || s.publishedConnectionChangedLocked(cfg) || (s.client == nil) != (cl == nil) {
+		return true
+	}
+	return s.client != nil && cl != nil && (s.client.origin != cl.origin || s.client.keys != cl.keys)
+}
+
+func hasActiveClientKey(cfg config.ProviderProxyConfig, cl *client) bool {
+	return cfg.Enabled && cl != nil && cl.keys.client != ""
+}
+
 func (s *Service) applyPublishedStateLocked(
 	cfg config.ProviderProxyConfig,
 	cl *client,
@@ -178,21 +195,14 @@ func (s *Service) applyPublishedStateLocked(
 	clientChecked bool,
 	now time.Time,
 ) {
-	if cfg.BaseURL != s.cfg.BaseURL || info.Version != "" && info.Version != s.info.Version {
+	if cfg.BaseURL != s.cfg.BaseURL || (info.Version != "" && info.Version != s.info.Version) {
 		s.verifyMissing = false
 	}
-	routeChanged := !cfg.Enabled ||
-		cfg.BaseURL != s.cfg.BaseURL ||
-		cfg.ManagementKeyRef != s.cfg.ManagementKeyRef ||
-		cfg.ClientKeyRef != s.cfg.ClientKeyRef ||
-		(s.client == nil) != (cl == nil) ||
-		(s.client != nil && cl != nil && (s.client.origin != cl.origin || s.client.keys != cl.keys))
-	if routeChanged {
+	if s.publishedRouteChangedLocked(cfg, cl) {
 		s.routeGen++
 		clear(s.recheckState)
 	}
-	if cfg.BaseURL != s.cfg.BaseURL || cfg.ManagementKeyRef != s.cfg.ManagementKeyRef ||
-		cfg.ClientKeyRef != s.cfg.ClientKeyRef {
+	if s.publishedConnectionChangedLocked(cfg) {
 		s.info = ServerInfo{}
 		s.failures = 0
 		s.routeCheckedAt = time.Time{}
@@ -205,7 +215,7 @@ func (s *Service) applyPublishedStateLocked(
 		s.info = info
 		s.failures = 0
 		s.syncRecheckAccountsLocked(info.Accounts, now)
-		if cfg.Enabled && cl != nil && cl.keys.client != "" {
+		if hasActiveClientKey(cfg, cl) {
 			s.routeCheckedAt = now
 		} else {
 			s.routeCheckedAt = time.Time{}
@@ -213,7 +223,7 @@ func (s *Service) applyPublishedStateLocked(
 		return
 	}
 	s.failures++
-	if clientChecked && isManagementKeyRefused(err) && cfg.Enabled && cl != nil && cl.keys.client != "" {
+	if clientChecked && isManagementKeyRefused(err) && hasActiveClientKey(cfg, cl) {
 		if len(info.Owners) > 0 {
 			s.info.Owners = info.Owners
 		}

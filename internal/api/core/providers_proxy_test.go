@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -1038,9 +1039,7 @@ func TestProviderProxyPrivateHTTPAcknowledgement(t *testing.T) {
 				Config:  compozyconfig.DefaultProviderProxyConfig(),
 				Resolve: func(_ context.Context, ref string) (string, error) { return refs[ref], nil },
 				Save: func(_ context.Context, _ compozyconfig.ProviderProxyConfig, v map[string]string) error {
-					for k, val := range v {
-						refs[k] = val
-					}
+					maps.Copy(refs, v)
 					return nil
 				},
 			})
@@ -1204,9 +1203,7 @@ func TestProviderProxyPrivateHTTPAcknowledgement(t *testing.T) {
 				Config:  compozyconfig.DefaultProviderProxyConfig(),
 				Resolve: func(_ context.Context, ref string) (string, error) { return noKeyRefs[ref], nil },
 				Save: func(_ context.Context, _ compozyconfig.ProviderProxyConfig, v map[string]string) error {
-					for k, val := range v {
-						noKeyRefs[k] = val
-					}
+					maps.Copy(noKeyRefs, v)
 					return nil
 				},
 			})

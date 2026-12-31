@@ -326,16 +326,8 @@ func (r SessionInputQueueInsert) Validate() error {
 	if err := normalized.validateSyntheticPrompt(); err != nil {
 		return err
 	}
-	if err := normalized.QuotaWait.Validate(); err != nil {
+	if err := normalized.validateQuotaWait(); err != nil {
 		return err
-	}
-	if normalized.QuotaWait != nil {
-		if normalized.Mode != SessionInputQueueModeQueue {
-			return errors.New("store: quota wait input requires queue mode")
-		}
-		if normalized.SyntheticPrompt != nil && normalized.SyntheticPrompt.CoalesceKey != "" {
-			return errors.New("store: quota wait input cannot set coalesce key")
-		}
 	}
 	if err := validateBrowserAnnotationsJSON(normalized.BrowserAnnotationsJSON); err != nil {
 		return err
@@ -362,29 +354,49 @@ func (r SessionInputQueueInsert) Validate() error {
 	case normalized.QueueCap <= 0:
 		return fmt.Errorf("store: session input queue cap must be positive: %d", normalized.QueueCap)
 	}
-	switch normalized.OriginClass {
+	return normalized.validateModeAndDelivery()
+}
+
+func (r *SessionInputQueueInsert) validateQuotaWait() error {
+	if err := r.QuotaWait.Validate(); err != nil {
+		return err
+	}
+	if r.QuotaWait == nil {
+		return nil
+	}
+	if r.Mode != SessionInputQueueModeQueue {
+		return errors.New("store: quota wait input requires queue mode")
+	}
+	if r.SyntheticPrompt != nil && r.SyntheticPrompt.CoalesceKey != "" {
+		return errors.New("store: quota wait input cannot set coalesce key")
+	}
+	return nil
+}
+
+func (r *SessionInputQueueInsert) validateModeAndDelivery() error {
+	switch r.OriginClass {
 	case SessionInputOriginClassHuman, SessionInputOriginClassAgent, SessionInputOriginClassSynthetic:
 	default:
-		return fmt.Errorf("store: invalid session input origin class %q", normalized.OriginClass)
+		return fmt.Errorf("store: invalid session input origin class %q", r.OriginClass)
 	}
-	switch normalized.Mode {
+	switch r.Mode {
 	case SessionInputQueueModeQueue:
-		if normalized.Delivery != SessionInputDeliveryAfterTurn {
+		if r.Delivery != SessionInputDeliveryAfterTurn {
 			return fmt.Errorf("store: queue input delivery must be %q", SessionInputDeliveryAfterTurn)
 		}
 	case SessionInputQueueModeSteer, SessionInputQueueModeInterrupt:
-		if normalized.Delivery != SessionInputDeliveryInterruptThenPrompt {
+		if r.Delivery != SessionInputDeliveryInterruptThenPrompt {
 			return fmt.Errorf(
 				"store: %s input delivery must be %q",
-				normalized.Mode,
+				r.Mode,
 				SessionInputDeliveryInterruptThenPrompt,
 			)
 		}
-		if normalized.TargetTurnID == "" {
-			return fmt.Errorf("store: %s input target turn id is required", normalized.Mode)
+		if r.TargetTurnID == "" {
+			return fmt.Errorf("store: %s input target turn id is required", r.Mode)
 		}
 	default:
-		return fmt.Errorf("store: invalid session input queue mode %q", normalized.Mode)
+		return fmt.Errorf("store: invalid session input queue mode %q", r.Mode)
 	}
 	return nil
 }
