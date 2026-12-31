@@ -458,7 +458,7 @@ func TestLiveProviderSourceProviderProxyRouting(t *testing.T) {
 				if err != nil {
 					t.Fatalf("ListModels(%v) error = %v", execCtx.Scope, err)
 				}
-				if len(models) != 1 || models[0].ID != "gpt-5.4-rotated" {
+				if len(models) != 1 || models[0].ModelID != "gpt-5.4-rotated" {
 					t.Fatalf("ListModels(%v) = %#v, want [gpt-5.4-rotated]", execCtx.Scope, models)
 				}
 			}
