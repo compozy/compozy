@@ -141,19 +141,11 @@ func (s *subagentService) finalize(ctx context.Context, row *store.SessionSubage
 	if err != nil {
 		return false, err
 	}
-	if child.Delivering || child.Info.State == StateStopping || child.Info.State == StateStarting ||
-		(child.Info.State == StateStopped && child.Info.StopReason == store.StopShutdown) {
+	if child.inTransition() {
 		return false, nil
 	}
-	if child.quotaWaitErr != nil {
-		s.retryAfterChildQuotaRead("settle", *row.ChildSessionID,
-			func(ctx context.Context, row *store.SessionSubagent) error {
-				return s.OnChildSettled(ctx, *row.ChildSessionID)
-			})
-		return false, childQuotaReadError(*row.ChildSessionID, child.quotaWaitErr)
-	}
-	if child.WaitingForQuota {
-		return false, s.updateSubagentWorkState(ctx, row, store.SubagentStatusWaiting, store.SubagentWorkStateWorking)
+	if child.quotaWaitErr != nil || child.WaitingForQuota {
+		return false, s.holdSubagentForQuota(ctx, row, child.quotaWaitErr)
 	}
 	if row.PendingTask != nil && child.Info.State != StateStopped {
 		return false, nil
@@ -172,6 +164,32 @@ func (s *subagentService) finalize(ctx context.Context, row *store.SessionSubage
 		return false, s.updateSubagentWorkState(ctx, row, status, work)
 	}
 	return true, s.finalizeAvailable(ctx, row, child, badge)
+}
+
+// inTransition reports a child whose next state decides the result of its delegate.
+func (c *subagentSnapshot) inTransition() bool {
+	switch c.Info.State {
+	case StateStopping, StateStarting:
+		return true
+	case StateStopped:
+		return c.Delivering || c.Info.StopReason == store.StopShutdown
+	default:
+		return c.Delivering
+	}
+}
+
+// holdSubagentForQuota keeps a delegate open while its child waits for quota or while that wait cannot be read.
+func (s *subagentService) holdSubagentForQuota(
+	ctx context.Context, row *store.SessionSubagent, readErr error,
+) error {
+	if readErr == nil {
+		return s.updateSubagentWorkState(ctx, row, store.SubagentStatusWaiting, store.SubagentWorkStateWorking)
+	}
+	s.retryAfterChildQuotaRead("settle", *row.ChildSessionID,
+		func(ctx context.Context, row *store.SessionSubagent) error {
+			return s.OnChildSettled(ctx, *row.ChildSessionID)
+		})
+	return childQuotaReadError(*row.ChildSessionID, readErr)
 }
 
 func (s *subagentService) updateSubagentWorkState(

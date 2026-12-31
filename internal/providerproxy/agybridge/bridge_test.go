@@ -2154,7 +2154,8 @@ func TestSharedBridgeBindingsIsolationAndPassthrough(t *testing.T) {
 				}
 			}
 
-			// 3. Truncated gzip mid-stream never sends raw bytes or secret and writes a debug log without content.
+			// 3. Truncated gzip mid-stream breaks the response, so the agent cannot accept a part as the full answer.
+			// It never sends raw bytes or the secret, and it writes a debug log without content.
 			truncReq, err := http.NewRequestWithContext(
 				t.Context(),
 				http.MethodPost,
@@ -2173,8 +2174,8 @@ func TestSharedBridgeBindingsIsolationAndPassthrough(t *testing.T) {
 			if closeErr := truncResp.Body.Close(); closeErr != nil {
 				t.Fatalf("close truncResp body: %v", closeErr)
 			}
-			if err != nil {
-				t.Fatal(err)
+			if err == nil {
+				t.Fatalf("truncated gzip ended cleanly with body=%q, want a read error", string(truncBody))
 			}
 			if truncResp.StatusCode != http.StatusOK ||
 				string(truncBody) != "safe-prefix-" ||
@@ -2323,7 +2324,7 @@ func TestSharedBridgeBindingsIsolationAndPassthrough(t *testing.T) {
 			// Debug logs must record invalid/truncated gzip without leaking any key or payload content.
 			logText := logs.String()
 			if !strings.Contains(logText, "invalid gzip upstream response") ||
-				!strings.Contains(logText, "stream passthrough response body") {
+				!strings.Contains(logText, "upstream response is incomplete") {
 				t.Fatalf("expected debug logs for invalid and truncated gzip, got: %s", logText)
 			}
 			for _, secret := range []string{claudeKey, codexKey, agyKey, "safe-prefix-", "plain-not-gzip"} {

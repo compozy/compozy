@@ -313,3 +313,26 @@ func (m *Manager) handleChangedQueuedInputClaim(
 	}
 	return true
 }
+
+// retryQueuedInputDispatch returns the entry to the queue when the cause is not a failure of the entry.
+func (m *Manager) retryQueuedInputDispatch(session *Session, target string, entry *queuedInput, cause error) bool {
+	retryLookup := errors.Is(cause, errSpawnWakeLookup) || errors.Is(cause, store.ErrDailyBudgetRecoveryPending)
+	waitForChild := errors.Is(cause, errSpawnWakeInputPending)
+	notActive := errors.Is(cause, ErrSessionNotActive)
+	if !errors.Is(cause, ErrPromptInProgress) && !notActive && !retryLookup && !waitForChild {
+		return false
+	}
+	m.releaseQueuedInput(session, target, entry.id, entry.attemptCount)
+	if notActive && entry.quotaWait != nil && isUnrequestedProcessExit(session) {
+		if _, live := m.Get(target); !live {
+			m.reconcileQuotaWaitAfterStoppedFinalization(m.fallbackLifecycleContext(), session)
+		}
+	}
+	if retryLookup {
+		m.sessionLogger(session).Warn("session: retry child wake lookup", "entry_id", entry.id, "error", cause)
+	}
+	if retryLookup || waitForChild {
+		m.scheduleQueuedInputReselect(target)
+	}
+	return true
+}

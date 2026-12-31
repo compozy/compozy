@@ -331,21 +331,7 @@ func (m *Manager) handleQueuedInputDispatchError(
 	if m.deferActInput(session, target, &entry, cause) {
 		return
 	}
-	retryLookup := errors.Is(cause, errSpawnWakeLookup) || errors.Is(cause, store.ErrDailyBudgetRecoveryPending)
-	waitForChild := errors.Is(cause, errSpawnWakeInputPending)
-	if errors.Is(cause, ErrPromptInProgress) || errors.Is(cause, ErrSessionNotActive) || retryLookup || waitForChild {
-		m.releaseQueuedInput(session, target, entry.id, entry.attemptCount)
-		if errors.Is(cause, ErrSessionNotActive) && entry.quotaWait != nil && isUnrequestedProcessExit(session) {
-			if _, live := m.Get(target); !live {
-				m.reconcileQuotaWaitAfterStoppedFinalization(m.fallbackLifecycleContext(), session)
-			}
-		}
-		if retryLookup {
-			m.sessionLogger(session).Warn("session: retry child wake lookup", "entry_id", entry.id, "error", cause)
-		}
-		if retryLookup || waitForChild {
-			m.scheduleQueuedInputReselect(target)
-		}
+	if m.retryQueuedInputDispatch(session, target, &entry, cause) {
 		return
 	}
 	if m.handleQuotaWaitDispatchError(session, target, &entry, req.turnID, cause) {

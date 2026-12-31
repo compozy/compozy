@@ -242,7 +242,7 @@ func (s *Service) resolveProviderRoute(
 	}
 	if requested == RouteAutomatic {
 		if id == ProviderAgy && !s.hasCustomCommand(id) &&
-			!(sameServer && s.cfg.Providers[id] == RouteAutomatic) &&
+			(!sameServer || s.cfg.Providers[id] != RouteAutomatic) &&
 			len(AgyModels(info.Owners)) == 0 {
 			return "", agyNoModelsProblem()
 		}

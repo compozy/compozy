@@ -247,6 +247,10 @@ func (m *Manager) registerQuotaGateWaitLocked(
 				existingIDs = prevEntry.entryIDs
 			}
 			delete(prevPool.entries, sessionID)
+			if prevPool.probeSessionID == sessionID {
+				prevPool.probeSessionID = ""
+				prevPool.probeSettled = true
+			}
 			if len(prevPool.entries) == 0 {
 				m.cancelPoolTimerLocked(prevPool)
 				delete(g.pools, prevKey)
@@ -427,18 +431,29 @@ func (m *Manager) scheduleNextAfterReleaseLocked(pool *quotaGatePool, now time.T
 }
 
 func (m *Manager) armPoolNotBeforeTimerLocked(pool *quotaGatePool, now time.Time) {
-	var earliest time.Time
-	for _, entry := range pool.entries {
-		notBefore := entry.effectiveNotBefore()
-		if entry.keepOnly || entry.reopenPaused || notBefore.IsZero() || !notBefore.After(now) {
-			continue
-		}
-		if earliest.IsZero() || notBefore.Before(earliest) {
-			earliest = notBefore
-		}
+	if pool == nil || (pool.releasing && !pool.probeSettled) {
+		return
 	}
-	if !earliest.IsZero() {
-		m.schedulePoolAdvanceLocked(pool, now, earliest.Sub(now))
+	nextReady, earliest := m.nextReadyPoolEntryLocked(orderedReleasePoolEntries(pool), now)
+	if nextReady != nil {
+		wakeAt := now
+		if pool.nextReleaseAt.After(wakeAt) {
+			wakeAt = pool.nextReleaseAt
+		}
+		if pool.releaseTimer == nil || pool.timerAt.IsZero() || pool.timerAt.After(wakeAt) {
+			m.schedulePoolAdvanceLocked(pool, now, wakeAt.Sub(now))
+		}
+		return
+	}
+	if earliest.IsZero() {
+		return
+	}
+	wakeAt := earliest
+	if pool.nextReleaseAt.After(wakeAt) {
+		wakeAt = pool.nextReleaseAt
+	}
+	if pool.releaseTimer == nil || pool.timerAt.IsZero() || wakeAt.Before(pool.timerAt) {
+		m.schedulePoolAdvanceLocked(pool, now, wakeAt.Sub(now))
 	}
 }
 
