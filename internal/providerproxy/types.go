@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -147,9 +146,18 @@ func ComputePool(accounts []Account, family, model string, now time.Time) Pool {
 	return p
 }
 
+type PoolState struct {
+	Pool           Pool
+	RouteID        string
+	RuntimeRouteID string
+	ResumeSessions bool
+	Routed         bool
+}
+
 type Route struct {
 	ID, ACPProviderID, APIType, BaseURL string
 	Bridge                              bool `json:"bridge,omitempty"`
+	runtimeID                           string
 	headers                             map[string]string
 	models                              []string
 }
@@ -157,8 +165,10 @@ type Route struct {
 func (r Route) Format(w fmt.State, _ rune)   { _, _ = fmt.Fprint(w, r.ID) }
 func (r Route) LogValue() slog.Value         { return slog.StringValue(r.ID) }
 func (r Route) MarshalJSON() ([]byte, error) { type public Route; return json.Marshal(public(r)) }
-func (r Route) Headers() map[string]string   { return maps.Clone(r.headers) }
 func (r Route) Identity() string             { return r.ID }
+
+// RuntimeIdentity returns the in-memory route identity that advances on origin or client-key change.
+func (r Route) RuntimeIdentity() string { return r.runtimeID }
 
 // Models returns a copy of the provider models captured with this route under the same lock.
 func (r Route) Models() []string { return slices.Clone(r.models) }
@@ -240,6 +250,7 @@ const (
 	ProblemCodeProviderUnsupported                = "provider_proxy_provider_unsupported"
 	ProblemCodeAccountNotFound                    = "provider_proxy_account_not_found"
 	ProblemCodeAccountRecheckIneligible           = "provider_proxy_account_recheck_ineligible"
+	ProblemCodeNoAccount                          = "provider_proxy_no_account"
 	ProblemCodeUnreachable                        = "provider_proxy_unreachable"
 )
 

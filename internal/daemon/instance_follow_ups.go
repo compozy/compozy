@@ -76,6 +76,11 @@ func bindOperatorTurns(w *memoryUpkeep, manager *session.Manager) {
 	})
 }
 
+// operatorTurnReader also returns the operator input of a quota replay, which only its refused turn recorded.
+type operatorTurnReader interface {
+	TurnEvents(context.Context, string, store.EventQuery) ([]store.SessionEvent, error)
+}
+
 // Capture the interrupted input before restart continuation creates a synthetic turn.
 // The durable queue deduplicates checkpoints already observed during shutdown.
 func recoverInterruptedOperatorTurn(
@@ -89,7 +94,7 @@ func recoverInterruptedOperatorTurn(
 	if err != nil || len(rows) == 0 || rows[0].Type != events.SessionRestartInterrupted || rows[0].TurnID == "" {
 		return err
 	}
-	id := rows[0].TurnID
+	id, at := rows[0].TurnID, rows[0].Timestamp
 	inputs, err := read(ctx, info.ID, store.EventQuery{
 		TurnID: id, TopLevelOnly: true, Forward: true, Limit: 1, Archive: store.EventArchiveUnarchived,
 		Types: []string{acp.EventTypeUserMessage, acp.EventTypeSyntheticReentry},
@@ -104,7 +109,11 @@ func recoverInterruptedOperatorTurn(
 	if err != nil || !canExtractTurn(&instance, info.ID, info.ProfileID) {
 		return err
 	}
-	turn, ok, err := readOperatorTurn(ctx, read, info.ID, id, inputs[0].Timestamp)
+	if inputs[0].TurnID == id {
+		// Only a quota replay reads the input of an earlier turn, which can be days old.
+		at = inputs[0].Timestamp
+	}
+	turn, ok, err := readOperatorTurn(ctx, read, info.ID, id, at)
 	if err != nil || !ok {
 		return err
 	}
@@ -200,7 +209,7 @@ func readOperatorTurn(
 	events func(context.Context, string, store.EventQuery) ([]store.SessionEvent, error),
 	sessionID, turnID string, at time.Time,
 ) (operatorTurn, bool, error) {
-	t := operatorTurn{SessionID: sessionID, TurnID: turnID, At: at}
+	t := operatorTurn{SessionID: sessionID, TurnID: turnID, InputTurnID: turnID, At: at}
 	query := store.EventQuery{
 		TurnID:       turnID,
 		TopLevelOnly: true,
@@ -240,6 +249,9 @@ func readOperatorTurn(
 				if origin := e.PromptOrigin(); origin != nil && origin.Kind != acp.PromptOriginKindOperator &&
 					!origin.IsComponent() {
 					return t, false, nil
+				}
+				if operator.Len() == 0 && row.TurnID != "" {
+					t.InputTurnID = row.TurnID
 				}
 				operator.appendText(&e)
 				reply.boundary = true

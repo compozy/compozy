@@ -297,7 +297,8 @@ func (m *Manager) turnAnsweredCreator(ctx context.Context, target *Session, crea
 	target.mu.RUnlock()
 	consumed := len(inputs) > 0
 	for {
-		page, err := m.Events(readCtx, target.ID, query)
+		// A quota replay answers the creator input that its refused turn recorded.
+		page, err := m.TurnEvents(readCtx, target.ID, query)
 		if err != nil {
 			return false, err
 		}

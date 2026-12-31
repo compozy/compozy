@@ -134,6 +134,9 @@ func (s *Service) applySavedConfig(cfg config.ProviderProxyConfig) {
 		s.verifyMissing = false
 		s.routeCheckedAt = time.Time{}
 		s.routeGen++
+		if !cfg.Enabled || cfg.BaseURL != s.cfg.BaseURL || cfg.ClientKeyRef != s.cfg.ClientKeyRef {
+			s.clientRouteGen++
+		}
 		clear(s.recheckState)
 	}
 	s.cfg = cfg
@@ -185,6 +188,15 @@ func (s *Service) publishedRouteChangedLocked(cfg config.ProviderProxyConfig, cl
 	return s.client != nil && cl != nil && (s.client.origin != cl.origin || s.client.keys != cl.keys)
 }
 
+func (s *Service) publishedClientRouteChangedLocked(cfg config.ProviderProxyConfig, cl *client) bool {
+	if !cfg.Enabled || cfg.BaseURL != s.cfg.BaseURL || cfg.ClientKeyRef != s.cfg.ClientKeyRef ||
+		(s.client == nil) != (cl == nil) {
+		return true
+	}
+	return s.client != nil && cl != nil &&
+		(s.client.origin != cl.origin || s.client.keys.client != cl.keys.client)
+}
+
 func hasActiveClientKey(cfg config.ProviderProxyConfig, cl *client) bool {
 	return cfg.Enabled && cl != nil && cl.keys.client != ""
 }
@@ -203,6 +215,9 @@ func (s *Service) applyPublishedStateLocked(
 	if s.publishedRouteChangedLocked(cfg, cl) {
 		s.routeGen++
 		clear(s.recheckState)
+	}
+	if s.publishedClientRouteChangedLocked(cfg, cl) {
+		s.clientRouteGen++
 	}
 	if s.publishedConnectionChangedLocked(cfg) {
 		s.info = ServerInfo{}
@@ -226,7 +241,7 @@ func (s *Service) applyPublishedStateLocked(
 	}
 	s.failures++
 	if clientChecked && isManagementKeyRefused(err) && hasActiveClientKey(cfg, cl) {
-		if len(info.Owners) > 0 {
+		if info.Owners != nil {
 			s.info.Owners = info.Owners
 		}
 		s.routeCheckedAt = now
@@ -253,13 +268,6 @@ func (s *Service) Pool(id, model string) (Pool, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.pool(id, model), s.routed(id)
-}
-
-// PoolSnapshot reads pool status, active route identity, resume setting, and routing state under one lock.
-func (s *Service) PoolSnapshot(id, model string) (pool Pool, routeID string, resumeSessions, routed bool) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.pool(id, model), s.activeRouteIDLocked(id), s.status.ResumeSessions, s.routed(id)
 }
 
 func copyTime(t *time.Time) *time.Time {
@@ -293,12 +301,8 @@ func (s *Service) ModelOwners() map[string]string {
 	return maps.Clone(s.info.Owners)
 }
 
-// AgyModels returns the sorted Antigravity model IDs currently advertised by the proxy.
-func (s *Service) AgyModels() []string {
-	return AgyModels(s.ModelOwners())
-}
-
-// Wake notifies the background polling and recheck loop to re-evaluate due work.
+// Wake notifies the background polling and recheck loop to re-evaluate due work;
+// daemon integration tests call it to advance the real Run loop with a fake clock.
 func (s *Service) Wake() {
 	s.signal()
 }
@@ -446,7 +450,9 @@ func (s *Service) Apply(ctx context.Context, next *config.Config, connectionChan
 	defer s.op.Unlock()
 	cfg := s.cfg
 	clone := config.CloneConfig(next)
+	s.mu.Lock()
 	s.opt.Providers = clone.Providers
+	s.mu.Unlock()
 	if connectionChanged {
 		cfg = clone.ProviderProxy
 	}

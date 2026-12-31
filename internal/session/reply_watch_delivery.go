@@ -153,18 +153,11 @@ func (s *replyWatchService) replyDeliveryGroup(ctx context.Context, w store.Repl
 			if peer.FollowUpAfter != 0 || s.replyWatchExpired(peer, s.manager.now()) {
 				continue
 			}
-			turn := peer.TurnID
-			if turn == "" {
-				admission, inputs, err := s.store.ReplyWatchEvidence(ctx, peer)
-				if err != nil {
-					return nil, err
-				}
-				turn, err = s.manager.replyMessageTurn(ctx, peer, admission, inputs, false)
-				if err != nil {
-					return nil, err
-				}
+			answer, err := s.watchAnswerTurn(ctx, peer)
+			if err != nil {
+				return nil, err
 			}
-			if turn == w.TurnID {
+			if answer.answers(w.TurnID) {
 				return nil, nil
 			}
 			continue

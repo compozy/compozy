@@ -38,7 +38,8 @@ func (m *Manager) deliveryRequest(ctx context.Context, sessionID, turnID string)
 	seen := map[string]bool{}
 	for turnID != "" && !seen[turnID] {
 		seen[turnID] = true
-		rows, err := m.Events(
+		// A quota replay answers the request that its refused turn recorded.
+		rows, err := m.TurnEvents(
 			ctx,
 			sessionID,
 			store.EventQuery{

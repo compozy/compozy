@@ -210,6 +210,12 @@ func TestQuotaWaitRefusalReplayContinueAndCrashWindowIntegration(t *testing.T) {
 			t.Fatalf("child turn receipt = (%+v, %t, %v), want success on replay turn %q",
 				receipt, found, err, replay.TurnID)
 		}
+		extensionTurn, err := ReadExtensionSessionTurn(ctx, h.manager, sess.Info())
+		if err != nil || extensionTurn == nil || extensionTurn.ID != replay.TurnID ||
+			extensionTurn.State != extensionTurnCompleted {
+			t.Fatalf("extension session turn = (%+v, %v), want completed replay turn %q",
+				extensionTurn, err, replay.TurnID)
+		}
 		mu.Lock()
 		msgs := slices.Clone(seenMessages)
 		mu.Unlock()

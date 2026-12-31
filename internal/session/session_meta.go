@@ -19,8 +19,6 @@ func (s *Session) Meta() store.SessionMeta {
 }
 
 func (s *Session) metaLocked() store.SessionMeta {
-	profile := cloneCreationProfile(s.creationProfile)
-	creationOptions := cloneCreationOptions(s.creationOptions)
 	identity := cloneCreationIdentity(s.creationIdentity)
 	meta := store.SessionMeta{
 		ID:                     s.ID,
@@ -56,8 +54,8 @@ func (s *Session) metaLocked() store.SessionMeta {
 		SidePromotion:          s.sidePromotion.Clone(),
 		Derivation:             store.CloneSessionDerivation(s.derivation),
 		ImportedContext:        store.CloneSessionImportedContext(s.importedContext),
-		CreationProfile:        profile,
-		CreationOptions:        creationOptions,
+		CreationProfile:        cloneCreationProfile(s.creationProfile),
+		CreationOptions:        cloneCreationOptions(s.creationOptions),
 		SoulSnapshotID:         s.SoulSnapshotID,
 		SoulDigest:             s.SoulDigest,
 		ParentSoulDigest:       s.ParentSoulDigest,

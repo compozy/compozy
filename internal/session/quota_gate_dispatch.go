@@ -57,10 +57,15 @@ func (m *Manager) quotaPoolForActiveTurn(
 	if !routed {
 		return ProviderPoolState{}, quotaGateKey{}, false
 	}
-	if poolRouteID := strings.TrimSpace(pool.RouteID); poolRouteID != "" && poolRouteID != boundRouteID {
+	expectedRuntimeID := strings.TrimSpace(cmp.Or(pool.RuntimeRouteID, pool.RouteID))
+	if expectedRuntimeID != "" && expectedRuntimeID != boundRouteID {
 		return ProviderPoolState{}, quotaGateKey{}, false
 	}
-	key := makeQuotaGateKey(boundRouteID, route.provider, route.model)
+	durableRouteID := strings.TrimSpace(pool.RouteID)
+	if durableRouteID == "" {
+		return ProviderPoolState{}, quotaGateKey{}, false
+	}
+	key := makeQuotaGateKey(durableRouteID, route.provider, route.model)
 	return pool, key, true
 }
 
@@ -81,7 +86,7 @@ func (m *Manager) nextTurnProviderPoolForSession(target *Session) (ProviderPoolS
 	if !routed {
 		return ProviderPoolState{}, quotaGateKey{}, false
 	}
-	key := makeQuotaGateKey(cmp.Or(pool.RouteID, route.proxyRoute), route.provider, route.model)
+	key := makeQuotaGateKey(pool.RouteID, route.provider, route.model)
 	return pool, key, true
 }
 

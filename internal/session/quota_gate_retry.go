@@ -1,10 +1,93 @@
 package session
 
 import (
+	"cmp"
 	"context"
+	"slices"
 	"strings"
 	"time"
 )
+
+type quotaGatePoolObservedState struct {
+	routed         bool
+	status         ProviderPoolStatus
+	routeID        string
+	resumeSessions bool
+}
+
+func (m *Manager) observeQuotaGatePoolState(key quotaGateKey) quotaGatePoolObservedState {
+	state, routed := m.lookupProviderPool(key.provider, key.model)
+	if !routed {
+		return quotaGatePoolObservedState{}
+	}
+	return quotaGatePoolObservedState{
+		routed: true,
+		status: state.Status,
+		// The runtime ID also changes with the client key, which can repair a paused reopen.
+		routeID:        strings.TrimSpace(cmp.Or(state.RuntimeRouteID, state.RouteID)),
+		resumeSessions: state.ResumeSessions,
+	}
+}
+
+func (m *Manager) newQuotaGatePoolLocked(key quotaGateKey) *quotaGatePool {
+	return &quotaGatePool{
+		key:              key,
+		entries:          make(map[string]*quotaGateEntry),
+		hasObservedState: true,
+		observedState:    m.observeQuotaGatePoolState(key),
+	}
+}
+
+func (m *Manager) syncPoolObservedStateLocked(pool *quotaGatePool) {
+	if pool == nil {
+		return
+	}
+	pool.observedState = m.observeQuotaGatePoolState(pool.key)
+	pool.hasObservedState = true
+}
+
+func resetPoolExpiredOrderLocked(pool *quotaGatePool) {
+	if pool == nil {
+		return
+	}
+	pool.expiredSeq = 0
+	for _, entry := range pool.entries {
+		if entry == nil {
+			continue
+		}
+		entry.expiredOrder = 0
+		entry.expiredNotBefore = time.Time{}
+	}
+}
+
+func orderedReleasePoolEntries(pool *quotaGatePool) []*quotaGateEntry {
+	entries := sortedEligiblePoolEntries(pool)
+	slices.SortStableFunc(entries, func(a, b *quotaGateEntry) int {
+		return cmp.Compare(a.expiredOrder, b.expiredOrder)
+	})
+	return entries
+}
+
+func (m *Manager) nextReadyPoolEntryLocked(
+	ordered []*quotaGateEntry,
+	now time.Time,
+) (*quotaGateEntry, time.Time) {
+	var earliestNotBefore time.Time
+	for _, entry := range ordered {
+		if _, hasPermit := m.quotaGate.permits[entry.sessionID]; hasPermit {
+			continue
+		}
+		notBefore := entry.effectiveNotBefore()
+		if !notBefore.IsZero() && notBefore.After(now) {
+			if earliestNotBefore.IsZero() || notBefore.Before(earliestNotBefore) {
+				earliestNotBefore = notBefore
+			}
+			continue
+		}
+		return entry, earliestNotBefore
+	}
+	return nil, earliestNotBefore
+}
 
 // requeueQuotaGateAfterDispatchFailure revokes the failed permit, registers sessionID again
 // with its repeat backoff notBefore, and arms the pool release timer when the pool is open
@@ -130,6 +213,13 @@ func (m *Manager) resetPoolReopenRetryStateLocked(pool *quotaGatePool) []string 
 	if pool == nil {
 		return nil
 	}
+	current := m.observeQuotaGatePoolState(pool.key)
+	if pool.hasObservedState && pool.observedState == current {
+		return nil
+	}
+	pool.observedState = current
+	pool.hasObservedState = true
+	resetPoolExpiredOrderLocked(pool)
 	var unpaused []string
 	for _, entry := range pool.entries {
 		if entry == nil {
@@ -227,6 +317,7 @@ func (m *Manager) revokeFailedDispatchPermitLocked(
 		prevPool.releasing = false
 		prevPool.probeSessionID = ""
 		prevPool.probeSettled = false
+		prevPool.nextReleaseAt = time.Time{}
 		m.cancelPoolTimerLocked(prevPool)
 		if permit.key != nextKey && m.quotaGatePoolCanRelease(permit.key) {
 			granted = m.startOrAdvancePoolReleaseLocked(prevPool, now)

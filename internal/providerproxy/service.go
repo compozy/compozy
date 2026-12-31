@@ -81,6 +81,7 @@ type Service struct {
 	status         Status
 	routeCheckedAt time.Time
 	routeGen       uint64
+	clientRouteGen uint64
 	verifyMissing  bool
 	recheckState   map[string]*accountRecheckState
 	recheckCounts  map[string]uint64
@@ -95,12 +96,13 @@ type Service struct {
 func New(opt Options) *Service {
 	opt = normalizeOptions(opt)
 	s := &Service{
-		opt:           opt,
-		cfg:           opt.Config,
-		recheckState:  map[string]*accountRecheckState{},
-		recheckCounts: map[string]uint64{},
-		subs:          map[int]func(string){},
-		wake:          make(chan struct{}, 1),
+		opt:            opt,
+		cfg:            opt.Config,
+		clientRouteGen: 1,
+		recheckState:   map[string]*accountRecheckState{},
+		recheckCounts:  map[string]uint64{},
+		subs:           map[int]func(string){},
+		wake:           make(chan struct{}, 1),
 	}
 	s.status = s.project(nil, nil)
 	if s.cfg.Enabled {
@@ -130,6 +132,9 @@ func (s *Service) Status() Status {
 func (s *Service) Update(ctx context.Context, p Patch) (Status, error) {
 	if s.opt.Save == nil {
 		return Status{}, ProblemForState(ReasonOperatorOnly, "")
+	}
+	if err := s.validateAgyProxyEnable(ctx, p); err != nil {
+		return Status{}, err
 	}
 	var enabled bool
 	if err := s.withSaveLock(ctx, func(saveCtx context.Context) error {
@@ -261,7 +266,7 @@ func (s *Service) publishResult(
 ) {
 	s.mu.Lock()
 	before := s.status
-	beforeRouteIDs := s.activeRouteIDsLocked()
+	beforeRouteIDs := s.activeRuntimeRouteIDsLocked()
 	oldAccounts := s.info.Accounts
 	now := s.now().UTC()
 	s.applyPublishedStateLocked(cfg, cl, info, err, clientChecked, now)
@@ -272,7 +277,7 @@ func (s *Service) publishResult(
 		}
 	}
 	s.status = after
-	afterRouteIDs := s.activeRouteIDsLocked()
+	afterRouteIDs := s.activeRuntimeRouteIDsLocked()
 	newAccounts := s.info.Accounts
 	subs := maps.Clone(s.subs)
 	s.mu.Unlock()
@@ -375,17 +380,15 @@ func (s *Service) projectProviderLocked(
 	}
 	var warnings []string
 	if cfg.Enabled && item.Route == RouteAutomatic && !s.bound(id) {
-		if id == ProviderAgy {
-			if !item.CommandOverride {
-				if s.info.Owners != nil && len(AgyModels(s.info.Owners)) == 0 {
-					warnings = append(warnings, WarningAgyNoModels)
-				} else {
-					item.ActiveRoute = ActiveRouteProxy
-				}
-			}
-		} else {
+		if id != ProviderAgy || !item.CommandOverride {
 			item.ActiveRoute = ActiveRouteProxy
 		}
+	}
+	if cfg.Enabled && id == ProviderAgy && !s.bound(id) && !item.CommandOverride &&
+		item.ActiveRoute == RouteDirect &&
+		s.info.Owners != nil && len(AgyModels(s.info.Owners)) == 0 &&
+		slices.ContainsFunc(s.info.Accounts, func(a Account) bool { return a.Family == ProviderAgy }) {
+		warnings = append(warnings, WarningAgyNoModels)
 	}
 	if slices.ContainsFunc(
 		s.info.Accounts,

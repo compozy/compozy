@@ -613,9 +613,9 @@ func TestConnectRoutePreservation(t *testing.T) {
 			if st.Providers[1].Route != RouteDirect || st.Providers[1].ActiveRoute != RouteDirect {
 				t.Fatalf("bound-secret codex must stay direct: %+v", st.Providers[1])
 			}
-			if st.Providers[2].Route != RouteAutomatic || st.Providers[2].ActiveRoute != RouteDirect ||
+			if st.Providers[2].Route != RouteDirect || st.Providers[2].ActiveRoute != RouteDirect ||
 				!slices.Contains(st.Warnings, WarningAgyNoModels) {
-				t.Fatalf("agy without Antigravity models must stay direct with agy_no_models warning: status=%+v", st)
+				t.Fatalf("agy without Antigravity models must save direct with agy_no_models warning: status=%+v", st)
 			}
 			// Explicit automatic request cannot override bound-secret codex; agy custom command stays custom_command.
 			customAgy := config.Config{
@@ -782,9 +782,14 @@ func TestConnectRouteIdentityChangeAndPrivateHTTP(t *testing.T) {
 		}); err != nil {
 			t.Fatalf("initial Connect() error = %v", err)
 		}
-		beforeID := h.svc.ActiveRouteID(ProviderCodex)
-		if beforeID == "" {
-			t.Fatalf("ActiveRouteID(codex) before rotation = %q, want non-empty", beforeID)
+		beforeDurableID := h.svc.ActiveRouteID(ProviderCodex)
+		beforeRuntimeID := h.svc.ActiveRuntimeRouteID(ProviderCodex)
+		if beforeDurableID == "" || beforeRuntimeID == "" {
+			t.Fatalf(
+				"initial route IDs = (durable:%q runtime:%q), want non-empty",
+				beforeDurableID,
+				beforeRuntimeID,
+			)
 		}
 		var mu sync.Mutex
 		var notified []string
@@ -803,9 +808,21 @@ func TestConnectRouteIdentityChangeAndPrivateHTTP(t *testing.T) {
 		}); err != nil {
 			t.Fatalf("client key rotation Connect() error = %v", err)
 		}
-		afterID := h.svc.ActiveRouteID(ProviderCodex)
-		if afterID == "" || afterID == beforeID {
-			t.Fatalf("ActiveRouteID(codex) after rotation = %q (before=%q), want changed", afterID, beforeID)
+		afterDurableID := h.svc.ActiveRouteID(ProviderCodex)
+		afterRuntimeID := h.svc.ActiveRuntimeRouteID(ProviderCodex)
+		if afterDurableID != beforeDurableID {
+			t.Fatalf(
+				"ActiveRouteID(codex) after key rotation = %q, want unchanged %q",
+				afterDurableID,
+				beforeDurableID,
+			)
+		}
+		if afterRuntimeID == "" || afterRuntimeID == beforeRuntimeID {
+			t.Fatalf(
+				"ActiveRuntimeRouteID(codex) after rotation = %q (before=%q), want changed",
+				afterRuntimeID,
+				beforeRuntimeID,
+			)
 		}
 		mu.Lock()
 		gotNotified := slices.Clone(notified)

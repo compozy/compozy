@@ -50,6 +50,11 @@ func (s *replyWatchService) reconcileFollowUp(
 		s.settleGrace.Delete(w.ID)
 		return err
 	}
+	// Read the wait after the terminal event. The wait row of a refused turn exists before its error event.
+	if refused, err := s.manager.quotaWaitContinues(ctx, target.ID); refused || err != nil {
+		s.settleGrace.Delete(w.ID)
+		return err
+	}
 	if terminal.TurnID == "" {
 		return s.settleReplyAfterGrace(ctx, w, pass, replySettlement{condition: replyNoContinuationTerminal}, nil)
 	}
@@ -64,6 +69,9 @@ func (s *replyWatchService) reconcileFollowUp(
 func (s *replyWatchService) reconcileStoppedFollowUp(
 	ctx context.Context, w store.ReplyWatch, target *Info,
 ) error {
+	if refused, err := s.manager.quotaWaitContinues(ctx, target.ID); refused || err != nil {
+		return err
+	}
 	if target.StopReason == store.StopShutdown {
 		s.lifecycleMu.Lock()
 		closed := s.closeDone != nil
@@ -137,7 +145,7 @@ func (s *replyWatchService) canAnswerFollowUp(ctx context.Context, sessionID, tu
 		Types: []string{acp.EventTypeUserMessage, acp.EventTypeSyntheticReentry},
 	}
 	for {
-		inputs, err := s.manager.Events(ctx, sessionID, query)
+		inputs, err := s.manager.TurnEvents(ctx, sessionID, query)
 		if err != nil {
 			return false, err
 		}

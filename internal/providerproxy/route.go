@@ -7,29 +7,48 @@ import (
 	"fmt"
 )
 
+// ActiveRouteID returns the durable route identity derived solely from origin and provider ID.
 func (s *Service) ActiveRouteID(id string) string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.activeRouteIDLocked(id)
 }
 
-func (s *Service) activeRouteIDLocked(id string) string {
-	if !s.routed(id) {
-		return ""
-	}
-	if s.client != nil && s.client.keys.client != "" {
-		return buildRoute(id, s.cfg.BaseURL, s.client.keys.client).ID
-	}
-	if s.cfg.BaseURL == "" {
-		return ""
-	}
-	return buildRoute(id, s.cfg.BaseURL, "").ID
+// ActiveRuntimeRouteID returns the in-memory route identity that advances on origin or client-key change.
+func (s *Service) ActiveRuntimeRouteID(id string) string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.activeRuntimeRouteIDLocked(id)
 }
 
-func (s *Service) activeRouteIDsLocked() map[string]string {
+// PoolSnapshot reads pool status, durable and runtime route identities, resume setting, and routing state.
+func (s *Service) PoolSnapshot(id, model string) PoolState {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return PoolState{
+		Pool:           s.pool(id, model),
+		RouteID:        s.activeRouteIDLocked(id),
+		RuntimeRouteID: s.activeRuntimeRouteIDLocked(id),
+		ResumeSessions: s.status.ResumeSessions,
+		Routed:         s.routed(id),
+	}
+}
+
+func (s *Service) activeRouteIDLocked(id string) string {
+	if !s.routed(id) || s.cfg.BaseURL == "" {
+		return ""
+	}
+	return durableRouteID(id, s.cfg.BaseURL)
+}
+
+func (s *Service) activeRuntimeRouteIDLocked(id string) string {
+	return runtimeRouteID(s.activeRouteIDLocked(id), s.clientRouteGen)
+}
+
+func (s *Service) activeRuntimeRouteIDsLocked() map[string]string {
 	ids := make(map[string]string, 3)
 	for _, id := range []string{ProviderClaude, ProviderCodex, ProviderAgy} {
-		ids[id] = s.activeRouteIDLocked(id)
+		ids[id] = s.activeRuntimeRouteIDLocked(id)
 	}
 	return ids
 }
@@ -105,16 +124,36 @@ func (s *Service) cachedRoute(id string) (*Route, bool, bool, error) {
 	if elapsed < 0 || elapsed >= freshness {
 		return nil, false, true, nil
 	}
-	route := buildRoute(id, s.cfg.BaseURL, s.client.keys.client)
+	route := buildRoute(id, s.cfg.BaseURL, s.client.keys.client, s.clientRouteGen)
 	if id == ProviderAgy {
-		route.models = AgyModels(s.info.Owners)
+		models := AgyModels(s.info.Owners)
+		if len(models) == 0 {
+			return nil, true, true, agyNoModelsProblem()
+		}
+		route.models = models
 	}
 	return route, true, true, nil
 }
 
-func buildRoute(id, baseURL, clientKey string) *Route {
-	sum := sha256.Sum256([]byte(baseURL + "\x00" + id + "\x00" + clientKey))
-	r := &Route{ID: fmt.Sprintf("%x", sum), BaseURL: baseURL}
+func durableRouteID(id, baseURL string) string {
+	sum := sha256.Sum256([]byte(baseURL + "\x00" + id))
+	return fmt.Sprintf("%x", sum)
+}
+
+func runtimeRouteID(durableID string, gen uint64) string {
+	if durableID == "" {
+		return ""
+	}
+	return fmt.Sprintf("%s:%d", durableID, gen)
+}
+
+func buildRoute(id, baseURL, clientKey string, gen uint64) *Route {
+	durableID := durableRouteID(id, baseURL)
+	r := &Route{
+		ID:        durableID,
+		runtimeID: runtimeRouteID(durableID, gen),
+		BaseURL:   baseURL,
+	}
 	switch id {
 	case ProviderClaude:
 		r.ACPProviderID = "main"

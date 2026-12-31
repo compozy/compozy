@@ -912,7 +912,7 @@ func TestStartOptsValueSizeAndRoutingOwnership(t *testing.T) {
 		}
 
 		sourceOwners := map[string]string{"gpt-5.4": "openai"}
-		route := NewProviderRoute("route-1", "openai", "openai", "http://127.0.0.1:8317/v1", nil)
+		route := newTestBoundProviderRoute("route-1", "openai", "openai", "http://127.0.0.1:8317/v1", nil)
 		var base StartOpts
 		base.SetProviderRouting(route, sourceOwners, " codex ")
 		sourceOwners["gpt-5.4"] = "mutated"

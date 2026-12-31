@@ -113,7 +113,11 @@ WHERE id = sqlc.arg(id) AND state IN ('armed', 'fired')
 SELECT * FROM session_prompt_admissions WHERE id = ?;
 
 -- name: ReplyWatchMessageInputs :many
-SELECT * FROM session_input_queue WHERE session_id = ? AND message_id <> '' AND message_id = ? ORDER BY enqueued_at, id;
+SELECT * FROM session_input_queue
+WHERE session_id = sqlc.arg(session_id) AND message_id <> ''
+  AND (message_id = sqlc.arg(message_id)
+    OR substr(message_id, 1, length(CAST(sqlc.arg(restored_prefix) AS TEXT))) = CAST(sqlc.arg(restored_prefix) AS TEXT))
+ORDER BY enqueued_at, id;
 
 -- name: ReplyWatchSenderExists :one
 SELECT EXISTS(SELECT 1 FROM sessions WHERE id = ? AND workspace_id = ? AND archived_at IS NULL);
