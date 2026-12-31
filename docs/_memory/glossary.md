@@ -429,7 +429,8 @@ and the API.
 ### Waiting for quota
 
 The state of a session whose turn stopped because every account of its pool was at its limit. The session is not
-failed. It continues by itself when an account returns, oldest first. The contract value is
+failed. It continues by itself when an account returns, oldest first. The wait survives each end of the daemon. It ends when
+the operator stops the session or when its agent process crashes. The contract value is
 `waiting_on: "provider_quota"`. A provider on its direct sign-in, a Loop, a Goal prompt and an automation run do not
 enter this state.
 
