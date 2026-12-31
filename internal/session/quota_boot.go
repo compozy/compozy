@@ -181,7 +181,13 @@ func (m *Manager) recoverShutdownQuotaWaitSession(ctx context.Context, sessionID
 		notBefore = wait.NotBefore.UTC()
 	}
 	keepOnly := !autoContinue || wait.Attempt >= quotaGateMaxRefusals
-	m.registerQuotaGateWait(sessionID, key, wait.WaitStartedAt, notBefore, keepOnly, true)
+	entryIDs := make([]string, 0, len(waits))
+	for i := range waits {
+		if waits[i].ID != "" {
+			entryIDs = append(entryIDs, waits[i].ID)
+		}
+	}
+	m.registerQuotaGateWait(sessionID, key, wait.WaitStartedAt, notBefore, keepOnly, true, entryIDs...)
 	if keepOnly {
 		return ""
 	}

@@ -243,7 +243,11 @@ func (m *Manager) prepareQueuedQuotaWaitDispatch(
 	entry *queuedInput,
 	req *promptRequest,
 ) {
-	if entry == nil || entry.quotaWait == nil || req == nil {
+	if entry == nil {
+		return
+	}
+	m.quotaGateOnDispatched(target, entry.id)
+	if entry.quotaWait == nil || req == nil {
 		return
 	}
 	req.quotaWait = entry.quotaWait.Clone()
@@ -256,7 +260,6 @@ func (m *Manager) prepareQueuedQuotaWaitDispatch(
 		req.message = prompt
 		req.authoredMessage = prompt
 	}
-	m.quotaGateOnDispatched(target)
 }
 
 func (m *Manager) observeQuotaTurnEvent(
@@ -312,10 +315,7 @@ func (m *Manager) quotaPoolForTurn(turnState *promptTurnDispatchState) (Provider
 	if m == nil || turnState == nil || turnState.session == nil {
 		return ProviderPoolState{}, quotaGateKey{}, false
 	}
-	route := turnState.session.turnProviderRoute(turnState.turnID)
-	pool, routed := m.lookupProviderPool(route.provider, route.model)
-	key := makeQuotaGateKey(cmp.Or(pool.RouteID, route.proxyRoute), route.provider, route.model)
-	return pool, key, routed
+	return m.quotaPoolForActiveTurn(turnState.session, turnState.turnID)
 }
 
 func (m *Manager) quotaWaitExcludedOwner(ctx context.Context, turnState *promptTurnDispatchState) bool {
@@ -377,7 +377,13 @@ func (m *Manager) settleProviderQuotaTurn(
 		return false
 	}
 	pool, key, routed := m.quotaPoolForTurn(turnState)
-	if !routed || m.quotaWaitExcludedOwner(ctx, turnState) || pool.Status != ProviderPoolWaiting {
+	if !routed {
+		return false
+	}
+	// Any rate-limit refusal on a routed pool stops an active release and revokes unused permits
+	// immediately, even before the next proxy poll flips the pool state back to waiting.
+	m.quotaGateOnRefusal(key, target.ID)
+	if m.quotaWaitExcludedOwner(ctx, turnState) || pool.Status != ProviderPoolWaiting {
 		return false
 	}
 	now := m.now().UTC()
@@ -420,8 +426,8 @@ func (m *Manager) enterQuotaWaitOnRefusal(
 				RefusedAt:     now,
 				Attempt:       attempt,
 			}
-			_, _, _ = m.enqueueQuotaWaitForTurn(ctx, turnState, wait)
-			m.registerQuotaGateWait(target.ID, key, waitStartedAt, time.Time{}, true, false)
+			entry, _, _ := m.enqueueQuotaWaitForTurn(ctx, turnState, wait)
+			m.registerQuotaGateWait(target.ID, key, waitStartedAt, time.Time{}, true, false, entry.ID)
 		}
 		m.logQuotaWaitEnded(ctx, target, key, mode, attempt, "attempt_limit")
 		m.emitTranscriptMarker(
@@ -463,7 +469,7 @@ func (m *Manager) enterQuotaWaitOnRefusal(
 	}
 	turnState.quotaWaitEntered = true
 	m.pauseQuotaWaitLifetimes(ctx, target, waitStartedAt)
-	m.registerQuotaGateWait(target.ID, key, waitStartedAt, notBeforeVal, false, false)
+	m.registerQuotaGateWait(target.ID, key, waitStartedAt, notBeforeVal, false, false, entry.ID)
 	if created && attempt == 1 {
 		m.emitQuotaWaitStartedMarker(ctx, target, turnState.turnID, key, mode, pool.ReopensAt)
 	}

@@ -763,3 +763,45 @@ func TestPollingSchedule(t *testing.T) {
 		}
 	})
 }
+
+func TestPoolSnapshotCoherence(t *testing.T) {
+	t.Parallel()
+	t.Run("Should return coherent pool, route identity, resume flag, and isolated reopen time", func(t *testing.T) {
+		s, srv, _ := fixture(t)
+		reopen := "2099-01-03T12:00:00Z"
+		srv.Set(credentialsPath, proxytest.Response{
+			Status: 200,
+			Body: `{"files":[{"provider":"codex","auth_index":"a","quota_blocked":true,` +
+				`"cooldowns":[{"scope":"credential","reason":"quota","retry_at":"` + reopen + `"}]}]}`,
+		})
+		if _, err := s.Poll(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		snap := s.PoolSnapshot(ProviderCodex, "")
+		if !snap.Routed || snap.Pool.Status != Waiting || !snap.ResumeSessions || snap.RouteID == "" ||
+			snap.Pool.ReopensAt == nil || snap.Pool.ReopensAt.UTC().Format(time.RFC3339) != reopen {
+			t.Fatalf("PoolSnapshot(waiting) = %+v", snap)
+		}
+		// Mutating returned ReopensAt must not alias service state.
+		*snap.Pool.ReopensAt = snap.Pool.ReopensAt.Add(time.Hour)
+		snap2 := s.PoolSnapshot(ProviderCodex, "")
+		if snap2.Pool.ReopensAt == nil || snap2.Pool.ReopensAt.UTC().Format(time.RFC3339) != reopen {
+			t.Fatalf("PoolSnapshot aliased ReopensAt: %+v", snap2)
+		}
+
+		// resume_sessions=false flips coherently in snapshot.
+		disabled := false
+		if _, err := s.Update(t.Context(), Patch{ResumeSessions: &disabled}); err != nil {
+			t.Fatal(err)
+		}
+		snapOff := s.PoolSnapshot(ProviderCodex, "")
+		if !snapOff.Routed || snapOff.ResumeSessions || snapOff.RouteID != snap.RouteID {
+			t.Fatalf("PoolSnapshot(resume_sessions=false) = %+v", snapOff)
+		}
+
+		// Unrouted provider returns zero snapshot.
+		if unrouted := s.PoolSnapshot(ProviderClaude, ""); unrouted.Routed || unrouted.RouteID != "" {
+			t.Fatalf("PoolSnapshot(unrouted) = %+v, want zero", unrouted)
+		}
+	})
+}

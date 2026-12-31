@@ -45,6 +45,10 @@ func (m *Manager) selectUnblockedInput(
 			if !blocked {
 				return deferred, true, false
 			}
+			if selected.QuotaWait != nil && selected.QuotaWait.Mode == store.SessionInputQuotaWaitModeReplay &&
+				gateDecision != quotaGateRun {
+				return deferred, false, false
+			}
 			if gateDecision == quotaGateRun {
 				retry = true
 			}

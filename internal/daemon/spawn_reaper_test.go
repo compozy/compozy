@@ -957,7 +957,7 @@ func (m *blockingSweepManager) StopIfParentStopped(
 func TestSpawnReaperSkipsWorkersWaitingForProviderQuota(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should skip TTL reaping while a spawned worker waits for provider quota (IT-006)", func(t *testing.T) {
+	t.Run("Should skip TTL reaping while a spawned worker waits for provider quota (IT-013)", func(t *testing.T) {
 		t.Parallel()
 		now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
 		expired := now.Add(-10 * time.Minute)

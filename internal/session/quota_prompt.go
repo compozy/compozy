@@ -185,6 +185,10 @@ func (m *Manager) buildQuotaWaitInsert(
 		}
 	}
 	r := snap.runtime
+	enqueuedAt := now
+	if !wait.WaitStartedAt.IsZero() {
+		enqueuedAt = wait.WaitStartedAt.UTC()
+	}
 	insert := store.SessionInputQueueInsert{
 		Priority:               snap.priority,
 		SessionID:              sessionID,
@@ -203,7 +207,7 @@ func (m *Manager) buildQuotaWaitInsert(
 		SessionGeneration:      generation,
 		TaskRunID:              snap.taskRunID,
 		QuotaWait:              wait.Clone(),
-		Now:                    now,
+		Now:                    enqueuedAt,
 	}
 	if snap.turnSource == TurnSourceSynthetic && snap.synthetic != nil {
 		turnID, err := m.newPromptTurnID()

@@ -5217,7 +5217,7 @@ func TestGlobalDBSessionInputQueueQuotaWait(t *testing.T) {
 	t.Parallel()
 
 	t.Run(
-		"Should enforce unique quota wait per source turn across statuses and exclude from pending counts and batching (UT-020)",
+		"Should enforce unique quota wait per source turn across statuses, support human and synthetic rows, and exclude from pending counts (UT-036)",
 		func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
@@ -5265,6 +5265,41 @@ func TestGlobalDBSessionInputQueueQuotaWait(t *testing.T) {
 				t.Fatalf("duplicate insert = (%+v, %t, %v), want existing %q", dup, created, err, first.ID)
 			}
 
+			// Synthetic quota wait row (continue mode) also stores quota_wait_json and enforces uniqueness after sent.
+			synWait := &store.SessionInputQuotaWait{
+				Mode:          store.SessionInputQuotaWaitModeContinue,
+				SourceTurnID:  "turn-src-syn",
+				Provider:      "claude",
+				Model:         "claude-sonnet-4-6",
+				RouteID:       "route-1",
+				WaitStartedAt: now.Add(500 * time.Millisecond),
+				RefusedAt:     now.Add(500 * time.Millisecond),
+				Attempt:       1,
+			}
+			synRow, created, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID:        "inq-qw-syn-1",
+				SessionID: sessionID,
+				MessageID: store.QuotaWaitMessageID("turn-src-syn"),
+				TurnID:    "turn-resume-syn",
+				Text:      "continue work",
+				OwnerKind: store.SessionInputOwnerSynthetic,
+				SyntheticPrompt: &store.SessionInputSyntheticPrompt{
+					RunID:    "run-syn-1",
+					Metadata: json.RawMessage(`{"kind":"provider_quota_resume"}`),
+				},
+				QuotaWait: synWait,
+				Now:       now.Add(500 * time.Millisecond),
+			})
+			if err != nil || !created || synRow.QuotaWait == nil ||
+				synRow.OwnerKind != store.SessionInputOwnerSynthetic {
+				t.Fatalf(
+					"EnqueueQuotaWaitInput(synthetic) = (%+v, %t, %v), want created synthetic",
+					synRow,
+					created,
+					err,
+				)
+			}
+
 			// Quota wait rows do not count toward ordinary pending queue cap (QueueCap=1 still accepts an ordinary row).
 			ordinary, pos, err := db.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
 				ID:        "inq-ordinary-cap1",
@@ -5283,85 +5318,124 @@ func TestGlobalDBSessionInputQueueQuotaWait(t *testing.T) {
 				)
 			}
 			pending, err := db.ListPendingQuotaWaitInputsForSession(ctx, sessionID)
-			if err != nil || len(pending) != 1 || pending[0].ID != first.ID {
-				t.Fatalf("ListPendingQuotaWaitInputsForSession() = (%+v, %v), want [%s]", pending, err, first.ID)
+			if err != nil || len(pending) != 2 || pending[0].ID != first.ID || pending[1].ID != synRow.ID {
+				t.Fatalf(
+					"ListPendingQuotaWaitInputsForSession() = (%+v, %v), want [%s %s]",
+					pending,
+					err,
+					first.ID,
+					synRow.ID,
+				)
 			}
 
-			// Cancel by mode='continue' leaves 'replay' untouched; cancel with empty mode removes it.
+			// Claim and mark the replay row sent, then confirm uniqueness still holds across sent rows.
+			claimed, found, err := db.ClaimNextSessionInput(ctx, sessionID, now.Add(1700*time.Millisecond))
+			if err != nil || !found || claimed.ID != first.ID {
+				t.Fatalf("ClaimNextSessionInput() = (%+v, %t, %v), want %q", claimed, found, err, first.ID)
+			}
+			if err := db.MarkSessionInputSent(ctx, sessionID, claimed.ID, now.Add(1800*time.Millisecond)); err != nil {
+				t.Fatalf("MarkSessionInputSent() error = %v", err)
+			}
+			afterSent, created, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID:        "inq-qw-after-sent",
+				SessionID: sessionID,
+				MessageID: store.QuotaWaitMessageID("turn-src-1"),
+				Text:      "retry sent turn",
+				QuotaWait: wait,
+				Now:       now.Add(1900 * time.Millisecond),
+			})
+			if err != nil || created || afterSent.ID != first.ID {
+				t.Fatalf("post-sent insert = (%+v, %t, %v), want existing %q", afterSent, created, err, first.ID)
+			}
+
+			// Cancel by mode='replay' leaves 'continue' untouched; cancel with mode='continue' removes synRow.
+			canceledReplay, err := db.CancelPendingQuotaWaitInputs(
+				ctx,
+				sessionID,
+				store.SessionInputQuotaWaitModeReplay,
+				now.Add(2*time.Second),
+			)
+			if err != nil || len(canceledReplay) != 0 {
+				t.Fatalf("CancelPendingQuotaWaitInputs(replay) = (%+v, %v), want empty", canceledReplay, err)
+			}
 			canceledContinue, err := db.CancelPendingQuotaWaitInputs(
 				ctx,
 				sessionID,
 				store.SessionInputQuotaWaitModeContinue,
-				now.Add(2*time.Second),
+				now.Add(3*time.Second),
 			)
-			if err != nil || len(canceledContinue) != 0 {
-				t.Fatalf("CancelPendingQuotaWaitInputs(continue) = (%+v, %v), want empty", canceledContinue, err)
-			}
-			canceledAll, err := db.CancelPendingQuotaWaitInputs(ctx, sessionID, "", now.Add(3*time.Second))
-			if err != nil || len(canceledAll) != 1 || canceledAll[0].ID != first.ID {
-				t.Fatalf("CancelPendingQuotaWaitInputs(all) = (%+v, %v), want [%s]", canceledAll, err, first.ID)
+			if err != nil || len(canceledContinue) != 1 || canceledContinue[0].ID != synRow.ID {
+				t.Fatalf(
+					"CancelPendingQuotaWaitInputs(continue) = (%+v, %v), want [%s]",
+					canceledContinue,
+					err,
+					synRow.ID,
+				)
 			}
 
 			// Even after cancellation, uniqueness on (session_id, message_id) holds across statuses.
 			afterCancel, created, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
 				ID:        "inq-qw-after-cancel",
 				SessionID: sessionID,
-				MessageID: store.QuotaWaitMessageID("turn-src-1"),
-				Text:      "retry same turn",
-				QuotaWait: wait,
+				MessageID: store.QuotaWaitMessageID("turn-src-syn"),
+				Text:      "retry canceled synthetic turn",
+				QuotaWait: synWait,
 				Now:       now.Add(4 * time.Second),
 			})
-			if err != nil || created || afterCancel.ID != first.ID {
-				t.Fatalf("post-cancel insert = (%+v, %t, %v), want existing %q", afterCancel, created, err, first.ID)
+			if err != nil || created || afterCancel.ID != synRow.ID {
+				t.Fatalf("post-cancel insert = (%+v, %t, %v), want existing %q", afterCancel, created, err, synRow.ID)
 			}
 		},
 	)
 
-	t.Run("Should list only non-archived shutdown-stopped sessions with pending quota wait rows", func(t *testing.T) {
-		t.Parallel()
-		ctx := t.Context()
-		db := openTestGlobalDB(t)
-		now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	t.Run(
+		"Should list only non-archived shutdown-stopped sessions with pending quota wait rows (UT-035)",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			db := openTestGlobalDB(t)
+			now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
 
-		registerWithStop := func(id, state string, stopReason store.StopReason, archived bool) {
-			t.Helper()
-			var archivedAt *time.Time
-			if archived {
-				archivedAt = &now
+			registerWithStop := func(id, state string, stopReason store.StopReason, archived bool) {
+				t.Helper()
+				var archivedAt *time.Time
+				if archived {
+					archivedAt = &now
+				}
+				err := db.RegisterSession(ctx, &store.SessionInfo{
+					ID: id, ProfileID: store.DefaultProfileID, AgentName: "coder",
+					WorkspaceID: "ws-input-queue-workspace", SessionType: "user",
+					State: state, StopReason: stopReason, ArchivedAt: archivedAt,
+					CreatedAt: now, RuntimeStatus: store.SessionRuntimeUnbound,
+				})
+				if err != nil {
+					t.Fatalf("RegisterSession(%s) error = %v", id, err)
+				}
+				wait := &store.SessionInputQuotaWait{
+					Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: "turn-" + id,
+					Provider: "claude", Model: "claude-sonnet-4-6",
+					WaitStartedAt: now, RefusedAt: now, Attempt: 1,
+				}
+				if _, _, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+					ID: "inq-" + id, SessionID: id, MessageID: store.QuotaWaitMessageID("turn-" + id),
+					Text: "replay", QuotaWait: wait, Now: now,
+				}); err != nil {
+					t.Fatalf("EnqueueQuotaWaitInput(%s) error = %v", id, err)
+				}
 			}
-			err := db.RegisterSession(ctx, &store.SessionInfo{
-				ID: id, ProfileID: store.DefaultProfileID, AgentName: "coder",
-				WorkspaceID: "ws-input-queue-workspace", SessionType: "user",
-				State: state, StopReason: stopReason, ArchivedAt: archivedAt,
-				CreatedAt: now, RuntimeStatus: store.SessionRuntimeUnbound,
-			})
+
+			registerWithStop("sess-shutdown-ok", "stopped", store.StopShutdown, false)
+			registerWithStop("sess-shutdown-archived", "stopped", store.StopShutdown, true)
+			registerWithStop("sess-user-stopped", "stopped", store.StopUserCanceled, false)
+			registerWithStop("sess-still-active", "active", "", false)
+
+			ids, err := db.ListShutdownStoppedQuotaWaitSessionIDs(ctx)
 			if err != nil {
-				t.Fatalf("RegisterSession(%s) error = %v", id, err)
+				t.Fatalf("ListShutdownStoppedQuotaWaitSessionIDs() error = %v", err)
 			}
-			wait := &store.SessionInputQuotaWait{
-				Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: "turn-" + id,
-				Provider: "claude", Model: "claude-sonnet-4-6",
-				WaitStartedAt: now, RefusedAt: now, Attempt: 1,
+			if !slices.Equal(ids, []string{"sess-shutdown-ok"}) {
+				t.Fatalf("shutdown quota wait sessions = %v, want [sess-shutdown-ok]", ids)
 			}
-			if _, _, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
-				ID: "inq-" + id, SessionID: id, MessageID: store.QuotaWaitMessageID("turn-" + id),
-				Text: "replay", QuotaWait: wait, Now: now,
-			}); err != nil {
-				t.Fatalf("EnqueueQuotaWaitInput(%s) error = %v", id, err)
-			}
-		}
-
-		registerWithStop("sess-shutdown-ok", "stopped", store.StopShutdown, false)
-		registerWithStop("sess-shutdown-archived", "stopped", store.StopShutdown, true)
-		registerWithStop("sess-user-stopped", "stopped", store.StopUserCanceled, false)
-		registerWithStop("sess-still-active", "active", "", false)
-
-		ids, err := db.ListShutdownStoppedQuotaWaitSessionIDs(ctx)
-		if err != nil {
-			t.Fatalf("ListShutdownStoppedQuotaWaitSessionIDs() error = %v", err)
-		}
-		if !slices.Equal(ids, []string{"sess-shutdown-ok"}) {
-			t.Fatalf("shutdown quota wait sessions = %v, want [sess-shutdown-ok]", ids)
-		}
-	})
+		},
+	)
 }

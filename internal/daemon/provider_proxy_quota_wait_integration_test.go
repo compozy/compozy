@@ -1,0 +1,1855 @@
+//go:build integration
+
+package daemon
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"image"
+	"image/png"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/compozy/compozy/internal/acp"
+	attachmentspkg "github.com/compozy/compozy/internal/attachments"
+	compozyconfig "github.com/compozy/compozy/internal/config"
+	eventspkg "github.com/compozy/compozy/internal/events"
+	"github.com/compozy/compozy/internal/providerproxy"
+	"github.com/compozy/compozy/internal/providerproxy/proxytest"
+	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/testutil"
+	"github.com/compozy/compozy/internal/testutil/acpmock"
+	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
+	"github.com/compozy/compozy/internal/transcript"
+)
+
+type daemonQuotaClock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func newDaemonQuotaClock(start time.Time) *daemonQuotaClock {
+	return &daemonQuotaClock{now: start.UTC()}
+}
+
+func (c *daemonQuotaClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *daemonQuotaClock) Advance(d time.Duration) time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
+	return c.now
+}
+
+const openClaudeCredentialsJSON = `{"files":[{"provider":"claude","name":"claude-acct","auth_index":"fixture-index","id_token":{"chatgpt_account_id":"fixture-private"}}]}`
+
+func waitingClaudeCredentialsJSON(retryAt time.Time) string {
+	return fmt.Sprintf(
+		`{"files":[{"provider":"claude","name":"claude-acct","auth_index":"fixture-index","quota_blocked":true,"cooldowns":[{"scope":"credential","reason":"quota","retry_at":%q}]}]}`,
+		retryAt.UTC().Format(time.RFC3339),
+	)
+}
+
+func registerQuotaMockAgent(
+	t *testing.T,
+	home compozyconfig.HomePaths,
+	agent acpmock.AgentFixture,
+) acpmock.Registration {
+	t.Helper()
+	fixture := acpmock.Fixture{
+		Version: acpmock.FixtureVersion,
+		Agents:  []acpmock.AgentFixture{agent},
+	}
+	raw, err := json.Marshal(fixture)
+	if err != nil {
+		t.Fatalf("marshal fixture error = %v", err)
+	}
+	fixturePath := filepath.Join(t.TempDir(), agent.Name+"_fixture.json")
+	if err := os.WriteFile(fixturePath, raw, 0o600); err != nil {
+		t.Fatalf("write fixture error = %v", err)
+	}
+	reg, err := acpmock.Register(home, acpmock.RegisterOptions{
+		FixturePath:  fixturePath,
+		FixtureAgent: agent.Name,
+		AgentName:    agent.Name,
+		ProviderName: agent.Provider,
+	})
+	if err != nil {
+		t.Fatalf("acpmock.Register() error = %v", err)
+	}
+	return reg
+}
+
+func seedQuotaWaitConfig(
+	t *testing.T,
+	home compozyconfig.HomePaths,
+	reg acpmock.Registration,
+	mutate func(*compozyconfig.Config),
+) compozyconfig.Config {
+	t.Helper()
+	return e2etest.SeedConfig(t, home, e2etest.ConfigSeedOptions{
+		SocketPath: home.DaemonSocket,
+		Providers: map[string]compozyconfig.ProviderConfig{
+			"claude": {
+				Command:       reg.Command,
+				DisplayName:   "Claude",
+				Harness:       compozyconfig.ProviderHarnessACP,
+				AuthMode:      compozyconfig.ProviderAuthModeNativeCLI,
+				AuthStatusCmd: "false",
+				AuthLoginCmd:  "claude auth login",
+			},
+		},
+		Mutate: func(cfg *compozyconfig.Config) {
+			cfg.Automation.Enabled = false
+			cfg.Roles.AutoTitle.Enabled = false
+			cfg.ModelCatalog.Sources.ModelsDev.Enabled = new(false)
+			cfg.ProviderUsage.Enabled = false
+			if mutate != nil {
+				mutate(cfg)
+			}
+		},
+	})
+}
+
+func bootQuotaWaitDaemon(
+	t *testing.T,
+	ctx context.Context,
+	home compozyconfig.HomePaths,
+	cfg *compozyconfig.Config,
+	clock *daemonQuotaClock,
+) *Daemon {
+	t.Helper()
+	if _, err := os.Stat(home.DatabaseFile); errors.Is(err, os.ErrNotExist) {
+		if err := daemonTestStoreSeed.Clone(home.DatabaseFile); err != nil {
+			t.Fatalf("daemon store seed Clone() error = %v", err)
+		}
+	} else if err != nil {
+		t.Fatalf("os.Stat(%q) error = %v", home.DatabaseFile, err)
+	}
+	if cfg != nil {
+		cfg.Daemon.Load.AdmissionThreshold = 0
+	}
+	d, err := New(
+		WithHomePaths(home),
+		WithConfig(cfg),
+		WithLogger(discardLogger()),
+		WithNow(clock.Now),
+	)
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+	d.getenv = func(key string) string {
+		if key == "HOME" {
+			return home.HomeDir
+		}
+		return os.Getenv(key)
+	}
+	d.preflightReplacement = stubRestartPreflight(restartPreflightUnavailable)
+	if err := d.boot(ctx); err != nil {
+		t.Fatalf("d.boot() error = %v", err)
+	}
+	return d
+}
+
+func reloadAndBootQuotaWaitDaemon(
+	t *testing.T,
+	ctx context.Context,
+	home compozyconfig.HomePaths,
+	clock *daemonQuotaClock,
+	mutate func(*compozyconfig.Config),
+) *Daemon {
+	t.Helper()
+	reloaded, err := compozyconfig.LoadForHome(home)
+	if err != nil {
+		t.Fatalf("LoadForHome() error = %v", err)
+	}
+	reloaded.Automation.Enabled = false
+	reloaded.Roles.AutoTitle.Enabled = false
+	reloaded.ModelCatalog.Sources.ModelsDev.Enabled = new(false)
+	reloaded.ProviderUsage.Enabled = false
+	if mutate != nil {
+		mutate(&reloaded)
+	}
+	return bootQuotaWaitDaemon(t, ctx, home, &reloaded, clock)
+}
+
+func connectQuotaProxy(
+	t *testing.T,
+	ctx context.Context,
+	d *Daemon,
+	upstream *proxytest.Server,
+) {
+	t.Helper()
+	status, err := d.providerUsage.proxy.Connect(ctx, providerproxy.ConnectRequest{
+		BaseURL:       upstream.URL,
+		ClientKey:     upstream.ClientKey,
+		ManagementKey: upstream.ManagementKey,
+		Providers:     map[string]string{"claude": "automatic"},
+	})
+	if err != nil {
+		t.Fatalf("proxy.Connect() error = %v", err)
+	}
+	if status.State != providerproxy.StateConnected {
+		t.Fatalf("proxy state = %q, want %q", status.State, providerproxy.StateConnected)
+	}
+}
+
+func pendingQuotaWaitsForDaemon(
+	t *testing.T,
+	ctx context.Context,
+	d *Daemon,
+	sessionID string,
+) []store.SessionInputQueueEntry {
+	t.Helper()
+	qStore, ok := d.registry.(store.SessionInputQuotaWaitStore)
+	if !ok {
+		t.Fatal("daemon registry does not implement store.SessionInputQuotaWaitStore")
+	}
+	rows, err := qStore.ListPendingQuotaWaitInputsForSession(ctx, sessionID)
+	if err != nil {
+		t.Fatalf("ListPendingQuotaWaitInputsForSession(%q) error = %v", sessionID, err)
+	}
+	return rows
+}
+
+func drainPromptEvents(events <-chan acp.AgentEvent) []acp.AgentEvent {
+	var out []acp.AgentEvent
+	for ev := range events {
+		out = append(out, ev)
+	}
+	return out
+}
+
+func quotaStoredEvents(
+	t *testing.T,
+	ctx context.Context,
+	manager *session.Manager,
+	sessionID string,
+) []store.SessionEvent {
+	t.Helper()
+	evs, err := manager.Events(ctx, sessionID, store.EventQuery{Limit: 200})
+	if err != nil {
+		t.Fatalf("manager.Events(%q) error = %v", sessionID, err)
+	}
+	return evs
+}
+
+func quotaEventHasMarker(events []store.SessionEvent, kind, textSubstr string) bool {
+	for _, ev := range events {
+		if ev.Type != eventspkg.TranscriptMarkerCreated {
+			continue
+		}
+		var agentEv acp.AgentEvent
+		if err := json.Unmarshal([]byte(ev.Content), &agentEv); err != nil {
+			continue
+		}
+		markerKind := agentEv.Title
+		markerText := agentEv.Text
+		if marker, ok := transcript.ParseMarker(agentEv.Raw); ok {
+			markerKind = marker.Kind
+			if marker.Summary != "" {
+				markerText = marker.Summary
+			}
+		}
+		if kind != "" && markerKind != kind {
+			continue
+		}
+		if textSubstr != "" && !strings.Contains(markerText, textSubstr) {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+func quotaCountEventType(events []store.SessionEvent, eventType string) int {
+	n := 0
+	for _, ev := range events {
+		if ev.Type == eventType {
+			n++
+		}
+	}
+	return n
+}
+
+func quotaHasAgentText(events []store.SessionEvent, substr string) bool {
+	for _, ev := range events {
+		if ev.Type != acp.EventTypeAgentMessage {
+			continue
+		}
+		if strings.Contains(ev.Content, substr) {
+			return true
+		}
+	}
+	return false
+}
+
+// Invariant: refusal after partial output continues cleanly once, repeat refusal backs off and waits again,
+// two queued messages preserve order along with attachments/mentions/skills, and Don't continue writes Not sent.
+// Owner: daemon provider proxy wiring, session quota wait, and input queue (IT-004).
+func TestProviderProxyQuotaWaitRefusalReplayAndContinue(t *testing.T) {
+	t.Run(
+		"Should continue after partial output, back off on repeat refusal, preserve attachment mention skill order, and record Not sent [IT-004]",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			home := testHomePaths(t)
+			start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newDaemonQuotaClock(start)
+
+			gateFile := filepath.Join(t.TempDir(), "allow-continue")
+			reg := registerQuotaMockAgent(t, home, acpmock.AgentFixture{
+				Name:                "claude-it004",
+				Provider:            "claude",
+				Permissions:         "approve-all",
+				Prompt:              "You are a quota wait test agent.",
+				ProvidersCapability: true,
+				PromptImages:        true,
+				EmbeddedContext:     true,
+				ProxyVerifyPath:     "/v1/messages",
+				Turns: []acpmock.TurnFixture{
+					{
+						Name:  "partial-then-429",
+						Match: acpmock.TurnMatch{UserTextContains: "partial-work"},
+						Steps: []acpmock.Step{
+							{Kind: acpmock.StepKindAssistant, Text: "partial progress saved"},
+							{Kind: acpmock.StepKindToolCall, ToolCallID: "tc-1", Title: "edit schema"},
+							{
+								Kind: acpmock.StepKindDriverControl,
+								DriverControl: &acpmock.DriverControlStep{
+									Action:          acpmock.DriverControlFailPrompt,
+									ErrorCode:       -32003,
+									ErrorMessage:    "HTTP 429 rate limit exceeded",
+									WhenPathMissing: gateFile,
+								},
+							},
+						},
+					},
+					{
+						Name:  "continue-after-quota",
+						Match: acpmock.TurnMatch{UserTextContains: "Quota is available again"},
+						Steps: []acpmock.Step{
+							{Kind: acpmock.StepKindAssistant, Text: "finished after quota"},
+						},
+					},
+					{
+						Name:  "first-msg",
+						Match: acpmock.TurnMatch{UserTextContains: "first-queued"},
+						Steps: []acpmock.Step{
+							{Kind: acpmock.StepKindAssistant, Text: "first completed"},
+						},
+					},
+					{
+						Name:  "second-msg",
+						Match: acpmock.TurnMatch{UserTextContains: "second-rich"},
+						Steps: []acpmock.Step{
+							{Kind: acpmock.StepKindAssistant, Text: "second completed"},
+						},
+					},
+					{
+						Name:  "cancel-msg",
+						Match: acpmock.TurnMatch{UserTextContains: "abandon-me"},
+						Steps: []acpmock.Step{
+							{Kind: acpmock.StepKindAssistant, Text: "should not run"},
+						},
+					},
+				},
+			})
+
+			workspaceDir := filepath.Join(t.TempDir(), "workspace")
+			if err := os.MkdirAll(filepath.Join(workspaceDir, ".agents", "skills", "hello-skill"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(
+				filepath.Join(workspaceDir, "notes.txt"),
+				[]byte("important context"),
+				0o600,
+			); err != nil {
+				t.Fatal(err)
+			}
+			skillBody := "---\nname: hello-skill\ndescription: Quota replay test skill\n---\nFollow hello-skill."
+			if err := os.WriteFile(
+				filepath.Join(workspaceDir, ".agents", "skills", "hello-skill", "SKILL.md"),
+				[]byte(skillBody),
+				0o600,
+			); err != nil {
+				t.Fatal(err)
+			}
+
+			cfg := seedQuotaWaitConfig(t, home, reg, nil)
+			d := bootQuotaWaitDaemon(t, ctx, home, &cfg, clock)
+			t.Cleanup(func() {
+				if err := d.Shutdown(testutil.Context(t)); err != nil {
+					t.Error(err)
+				}
+			})
+
+			upstream := proxytest.New(t)
+			reopens := start.Add(20 * time.Minute)
+			upstream.Set("/v1/messages", proxytest.Response{Status: 200, Body: `{"ok":true}`})
+			upstream.Set("/v8/management/credentials", proxytest.Response{
+				Status: 200,
+				Body:   waitingClaudeCredentialsJSON(reopens),
+			})
+			connectQuotaProxy(t, ctx, d, upstream)
+
+			workspace := resolveDaemonWorkspace(t, d.workspaceResolver, workspaceDir)
+			manager := d.sessions.(*session.Manager)
+
+			// (a) Partial output + unresulted tool call before rate limit -> continues once when pool reopens.
+			sPartial, err := manager.Create(ctx, &session.CreateOpts{
+				AgentName: reg.AgentName,
+				Workspace: workspace.ID,
+				Type:      session.SessionTypeUser,
+			})
+			if err != nil {
+				t.Fatalf("Create(partial) error = %v", err)
+			}
+			stream, err := manager.Prompt(ctx, sPartial.ID, "partial-work")
+			if err != nil {
+				t.Fatalf("Prompt(partial) error = %v", err)
+			}
+			_ = drainPromptEvents(stream)
+
+			waits := pendingQuotaWaitsForDaemon(t, ctx, d, sPartial.ID)
+			if len(waits) != 1 || waits[0].QuotaWait.Mode != store.SessionInputQuotaWaitModeContinue {
+				t.Fatalf("partial waits = %+v, want 1 continue row", waits)
+			}
+
+			if err := os.WriteFile(gateFile, []byte("ok"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			clock.Advance(20 * time.Minute)
+			upstream.Set("/v8/management/credentials", proxytest.Response{
+				Status: 200,
+				Body:   openClaudeCredentialsJSON,
+			})
+			if _, err := d.providerUsage.proxy.Poll(ctx); err != nil {
+				t.Fatalf("Poll(open) error = %v", err)
+			}
+
+			waitForConditionWithin(t, "partial session continues and finishes", 10*time.Second, func() bool {
+				return !sPartial.IsPrompting() &&
+					len(pendingQuotaWaitsForDaemon(t, ctx, d, sPartial.ID)) == 0 &&
+					quotaHasAgentText(quotaStoredEvents(t, ctx, manager, sPartial.ID), "finished after quota")
+			})
+			partialEvents := quotaStoredEvents(t, ctx, manager, sPartial.ID)
+			if got := quotaCountEventType(partialEvents, "user_message"); got != 1 {
+				t.Fatalf("user_message count = %d, want 1", got)
+			}
+			if !quotaHasAgentText(partialEvents, "partial progress saved") {
+				t.Fatal("partial output was not preserved in transcript")
+			}
+			if !quotaEventHasMarker(
+				partialEvents,
+				transcript.MarkerProviderQuotaWait,
+				"Waited 20m for quota, then continued",
+			) {
+				t.Fatal("missing waited marker in transcript")
+			}
+
+			// (b) Two messages on waiting pool (first hits repeat refusal attempt 2 with +1m backoff;
+			// second has attachment + @mention + /skill) -> both wait and run in order when pool reopens.
+			reopens2 := clock.Now().Add(30 * time.Minute)
+			upstream.Set("/v1/messages", proxytest.Response{Status: 429, Body: `{"error":"rate_limit"}`})
+			upstream.Set("/v8/management/credentials", proxytest.Response{
+				Status: 200,
+				Body:   waitingClaudeCredentialsJSON(reopens2),
+			})
+			if _, err := d.providerUsage.proxy.Poll(ctx); err != nil {
+				t.Fatalf("Poll(waiting) error = %v", err)
+			}
+
+			sOrder, err := manager.Create(ctx, &session.CreateOpts{
+				AgentName: reg.AgentName,
+				Workspace: workspace.ID,
+				Type:      session.SessionTypeUser,
+			})
+			if err != nil {
+				t.Fatalf("Create(order) error = %v", err)
+			}
+			stream1, err := manager.Prompt(ctx, sOrder.ID, "first-queued")
+			if err != nil {
+				t.Fatalf("Prompt(first-queued) error = %v", err)
+			}
+			_ = drainPromptEvents(stream1)
+
+			waits1 := pendingQuotaWaitsForDaemon(t, ctx, d, sOrder.ID)
+			if len(waits1) != 1 || waits1[0].QuotaWait.Attempt != 1 ||
+				waits1[0].QuotaWait.Mode != store.SessionInputQuotaWaitModeReplay {
+				t.Fatalf("waits after 1st refusal = %+v, want 1 replay row attempt=1", waits1)
+			}
+
+			// Persist a real PNG attachment for message 2.
+			attStore, err := attachmentspkg.OpenFilesystemAttachmentStore(ctx, attachmentspkg.FilesystemStoreConfig{
+				Root: home.SessionAttachmentsDir,
+				Retention: attachmentspkg.AttachmentRetention{
+					MaxCount: 100,
+					MaxBytes: 16 << 20,
+					MaxAge:   24 * time.Hour,
+				},
+				Limits: attachmentspkg.StoreLimits{
+					MaxFileBytes: 1 << 20,
+					AllowedMIME:  []string{"image/png"},
+				},
+			})
+			if err != nil {
+				t.Fatalf("OpenFilesystemAttachmentStore() error = %v", err)
+			}
+			var pngBuf bytes.Buffer
+			if err := png.Encode(&pngBuf, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+				t.Fatal(err)
+			}
+			attRef, err := attStore.Put(ctx, attachmentspkg.PutRequest{
+				WorkspaceID: workspace.ID,
+				SessionID:   sOrder.ID,
+				Name:        "capture.png",
+				Data:        pngBuf.Bytes(),
+			})
+			if err != nil {
+				t.Fatalf("attStore.Put() error = %v", err)
+			}
+
+			// Second operator message triggers replay attempt 2 (still 429 while pool is waiting -> attempt=2, not_before=+1m)
+			// and queues behind the replay row with its attachment, mention, and skill intact.
+			if _, err := manager.SendPrompt(ctx, sOrder.ID, session.SendPromptOpts{
+				Message:       "second-rich @notes.txt /hello-skill",
+				AllowCommands: true,
+				Attachments:   []session.AttachmentMeta{session.AttachmentMetaFromRef(attRef)},
+				Caller:        session.PromptCaller{Kind: "human", ID: "operator", Source: "test"},
+			}); err != nil {
+				t.Fatalf("SendPrompt(second-rich) error = %v", err)
+			}
+			waitForConditionWithin(t, "first message hits repeat refusal attempt 2", 10*time.Second, func() bool {
+				rows := pendingQuotaWaitsForDaemon(t, ctx, d, sOrder.ID)
+				return len(rows) == 1 && rows[0].QuotaWait.Attempt == 2 && rows[0].QuotaWait.NotBefore != nil &&
+					!sOrder.IsPrompting()
+			})
+
+			// Advance past 1m backoff, reopen pool with 200 -> both messages run in strict order (first then second).
+			clock.Advance(2 * time.Minute)
+			upstream.Set("/v1/messages", proxytest.Response{Status: 200, Body: `{"ok":true}`})
+			upstream.Set("/v8/management/credentials", proxytest.Response{
+				Status: 200,
+				Body:   openClaudeCredentialsJSON,
+			})
+			if _, err := d.providerUsage.proxy.Poll(ctx); err != nil {
+				t.Fatalf("Poll(reopen) error = %v", err)
+			}
+
+			waitForConditionWithin(t, "both messages complete in order", 10*time.Second, func() bool {
+				evs := quotaStoredEvents(t, ctx, manager, sOrder.ID)
+				return !sOrder.IsPrompting() &&
+					quotaHasAgentText(evs, "first completed") &&
+					quotaHasAgentText(evs, "second completed")
+			})
+
+			records, err := acpmock.ReadDiagnostics(reg.DiagnosticsPath)
+			if err != nil {
+				t.Fatalf("ReadDiagnostics() error = %v", err)
+			}
+			var orderTurns []string
+			var secondPromptText string
+			for _, rec := range acpmock.PromptDiagnostics(records) {
+				if rec.TurnName == "first-msg" || rec.TurnName == "second-msg" {
+					orderTurns = append(orderTurns, rec.TurnName)
+					if rec.TurnName == "second-msg" {
+						secondPromptText = rec.Prompt
+					}
+				}
+			}
+			if !slices.Equal(orderTurns, []string{"first-msg", "second-msg"}) {
+				t.Fatalf("executed turn order = %v, want [first-msg second-msg]", orderTurns)
+			}
+			if !strings.Contains(secondPromptText, "notes.txt") || !strings.Contains(secondPromptText, "hello-skill") {
+				t.Fatalf("second prompt lost mention or skill: %q", secondPromptText)
+			}
+			orderEvents := quotaStoredEvents(t, ctx, manager, sOrder.ID)
+			foundAttachment := false
+			for _, ev := range orderEvents {
+				if ev.Type == "user_message" && strings.Contains(ev.Content, attRef.ID) {
+					foundAttachment = true
+					break
+				}
+			}
+			if !foundAttachment {
+				t.Fatalf("second user_message lost attachment %q", attRef.ID)
+			}
+
+			// (c) Don't continue on replay writes Not sent marker and keeps user message.
+			upstream.Set("/v1/messages", proxytest.Response{Status: 429, Body: `{"error":"rate_limit"}`})
+			upstream.Set("/v8/management/credentials", proxytest.Response{
+				Status: 200,
+				Body:   waitingClaudeCredentialsJSON(clock.Now().Add(30 * time.Minute)),
+			})
+			if _, err := d.providerUsage.proxy.Poll(ctx); err != nil {
+				t.Fatalf("Poll(waiting-cancel) error = %v", err)
+			}
+			sCancel, err := manager.Create(ctx, &session.CreateOpts{
+				AgentName: reg.AgentName,
+				Workspace: workspace.ID,
+				Type:      session.SessionTypeUser,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			streamC, err := manager.Prompt(ctx, sCancel.ID, "abandon-me")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = drainPromptEvents(streamC)
+			res, err := manager.CancelQuotaWait(ctx, sCancel.ID)
+			if err != nil || !res.Canceled || !res.CanceledReplay {
+				t.Fatalf("CancelQuotaWait() = (%+v, %v), want CanceledReplay=true", res, err)
+			}
+			cancelEvs := quotaStoredEvents(t, ctx, manager, sCancel.ID)
+			if !quotaEventHasMarker(cancelEvs, transcript.MarkerPromptNotSent, "Not sent") {
+				t.Fatal("missing 'Not sent' marker after CancelQuotaWait on replay")
+			}
+			if quotaCountEventType(cancelEvs, "user_message") != 1 {
+				t.Fatal("user_message was not preserved after CancelQuotaWait")
+			}
+		},
+	)
+}
+
+// Invariant: supervision cancels a silent turn on a waiting pool after 2 minutes (persisting wait row first)
+// while leaving a turn with an active running tool call untouched.
+// Owner: daemon supervision loop and session silent quota detection (IT-005).
+func TestProviderProxyQuotaWaitSilentTurnSupervision(t *testing.T) {
+	t.Run(
+		"Should cancel silent turn after 2m on waiting pool and never cancel a running tool call [IT-005]",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			home := testHomePaths(t)
+			start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newDaemonQuotaClock(start)
+
+			reg := registerQuotaMockAgent(t, home, acpmock.AgentFixture{
+				Name:                "claude-it005",
+				Provider:            "claude",
+				Permissions:         "approve-all",
+				Prompt:              "Silent stall test agent.",
+				ProvidersCapability: true,
+				ProxyVerifyPath:     "/v1/messages",
+				Turns: []acpmock.TurnFixture{
+					{
+						Name:  "silent-stall",
+						Match: acpmock.TurnMatch{UserTextContains: "silent-stall"},
+						Steps: []acpmock.Step{
+							{
+								Kind: acpmock.StepKindDriverControl,
+								DriverControl: &acpmock.DriverControlStep{
+									Action: acpmock.DriverControlBlockUntilCancel,
+								},
+							},
+						},
+					},
+					{
+						Name:  "running-tool",
+						Match: acpmock.TurnMatch{UserTextContains: "running-tool"},
+						Steps: []acpmock.Step{
+							{Kind: acpmock.StepKindToolCall, ToolCallID: "tc-busy", Title: "compiling project"},
+							{
+								Kind: acpmock.StepKindDriverControl,
+								DriverControl: &acpmock.DriverControlStep{
+									Action: acpmock.DriverControlBlockUntilCancel,
+								},
+							},
+						},
+					},
+				},
+			})
+
+			cfg := seedQuotaWaitConfig(t, home, reg, nil)
+			d := bootQuotaWaitDaemon(t, ctx, home, &cfg, clock)
+			t.Cleanup(func() {
+				if err := d.Shutdown(testutil.Context(t)); err != nil {
+					t.Error(err)
+				}
+			})
+
+			upstream := proxytest.New(t)
+			upstream.Set("/v1/messages", proxytest.Response{Status: 200, Body: `{"ok":true}`})
+			upstream.Set("/v8/management/credentials", proxytest.Response{
+				Status: 200,
+				Body:   waitingClaudeCredentialsJSON(start.Add(time.Hour)),
+			})
+			connectQuotaProxy(t, ctx, d, upstream)
+
+			workspace := resolveDaemonWorkspace(t, d.workspaceResolver, filepath.Join(t.TempDir(), "workspace"))
+			manager := d.sessions.(*session.Manager)
+
+			sSilent, err := manager.Create(ctx, &session.CreateOpts{
+				AgentName: reg.AgentName, Workspace: workspace.ID, Type: session.SessionTypeUser,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			sTool, err := manager.Create(ctx, &session.CreateOpts{
+				AgentName: reg.AgentName, Workspace: workspace.ID, Type: session.SessionTypeUser,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			silentCh, err := manager.Prompt(ctx, sSilent.ID, "silent-stall")
+			if err != nil {
+				t.Fatal(err)
+			}
+			toolCh, err := manager.Prompt(ctx, sTool.ID, "running-tool")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				_, _ = manager.CancelPrompt(testutil.Context(t), sTool.ID)
+				_ = drainPromptEvents(toolCh)
+			})
+
+			waitForConditionWithin(t, "silent and tool sessions prompting", 10*time.Second, func() bool {
+				if !sSilent.IsPrompting() || !sTool.IsPrompting() {
+					return false
+				}
+				return quotaCountEventType(quotaStoredEvents(t, ctx, manager, sTool.ID), acp.EventTypeToolCall) >= 1
+			})
+
+			// 1 minute elapsed -> neither session should be cancelled.
+			clock.Advance(time.Minute)
+			if err := manager.Supervise(ctx, clock.Now()); err != nil {
+				t.Fatalf("Supervise(1m) error = %v", err)
+			}
+			if !sSilent.IsPrompting() || len(pendingQuotaWaitsForDaemon(t, ctx, d, sSilent.ID)) != 0 {
+				t.Fatal("silent session was cancelled before 2m threshold")
+			}
+			if !sTool.IsPrompting() || len(pendingQuotaWaitsForDaemon(t, ctx, d, sTool.ID)) != 0 {
+				t.Fatal("running tool session was cancelled before 2m threshold")
+			}
+
+			// 3 minutes elapsed -> silent session is cancelled with a wait row; running tool session stays active.
+			clock.Advance(2 * time.Minute)
+			if err := manager.Supervise(ctx, clock.Now()); err != nil {
+				t.Fatalf("Supervise(3m) error = %v", err)
+			}
+			_ = drainPromptEvents(silentCh)
+
+			if waits := pendingQuotaWaitsForDaemon(t, ctx, d, sSilent.ID); len(waits) != 1 {
+				t.Fatalf("silent session pending waits = %+v, want 1", waits)
+			}
+			if !sTool.IsPrompting() {
+				t.Fatal("running tool session was wrongly cancelled by silent quota supervision")
+			}
+			if waits := pendingQuotaWaitsForDaemon(t, ctx, d, sTool.ID); len(waits) != 0 {
+				t.Fatalf("running tool session pending waits = %+v, want 0", waits)
+			}
+		},
+	)
+}
+
+// Invariant: restarting a real daemon preserves quota wait rows without launching processes while waiting,
+// resumes through the release gate when the pool is open, preserves attempt counts through the 5th refusal,
+// handles the crash window with at most one resume, and honors session.restart.auto_continue=false.
+// Owner: daemon boot/shutdown lifecycle and session quota boot recovery (IT-006).
+func TestProviderProxyQuotaWaitRealDaemonRestart(t *testing.T) {
+	t.Run(
+		"Should recover waiting and open pools across real daemon restart without eager launch, preserve attempts, and honor auto_continue=false [IT-006]",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			home := testHomePaths(t)
+			start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newDaemonQuotaClock(start)
+
+			reg := registerQuotaMockAgent(t, home, acpmock.AgentFixture{
+				Name:                "claude-it006",
+				Provider:            "claude",
+				Permissions:         "approve-all",
+				Prompt:              "Restart recovery test agent.",
+				ProvidersCapability: true,
+				ProxyVerifyPath:     "/v1/messages",
+				Turns: []acpmock.TurnFixture{
+					{
+						Name:  "any-turn",
+						Match: acpmock.TurnMatch{UserTextContains: "restart"},
+						Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "completed after restart"}},
+					},
+				},
+			})
+
+			cfg := seedQuotaWaitConfig(t, home, reg, nil)
+			upstream := proxytest.New(t)
+			reopens := start.Add(time.Hour)
+			upstream.Set("/v1/messages", proxytest.Response{Status: 429, Body: `{"error":"rate_limit"}`})
+			upstream.Set("/v8/management/credentials", proxytest.Response{
+				Status: 200,
+				Body:   waitingClaudeCredentialsJSON(reopens),
+			})
+
+			// Daemon 1: create waiting session, crash-window session, attempt-3 session, and auto_continue=false sessions.
+			d1 := bootQuotaWaitDaemon(t, ctx, home, &cfg, clock)
+			connectQuotaProxy(t, ctx, d1, upstream)
+			workspace := resolveDaemonWorkspace(t, d1.workspaceResolver, filepath.Join(t.TempDir(), "workspace"))
+			m1 := d1.sessions.(*session.Manager)
+
+			// (a) Waiting session across restart while pool is still waiting.
+			sWait, err := m1.Create(ctx, &session.CreateOpts{
+				AgentName: reg.AgentName, Workspace: workspace.ID, Type: session.SessionTypeUser,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ch1, err := m1.Prompt(ctx, sWait.ID, "restart-wait-still-closed")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = drainPromptEvents(ch1)
+			hitsAfterD1 := upstream.Hits("/v1/messages")
+			if hitsAfterD1 != 1 {
+				t.Fatalf("hits after d1 = %d, want 1", hitsAfterD1)
+			}
+
+			// (d) Crash-window session: durable wait row persisted before terminal event -> at most 1 resume on restart.
+			sCrash, err := m1.Create(ctx, &session.CreateOpts{
+				AgentName: reg.AgentName, Workspace: workspace.ID, Type: session.SessionTypeUser,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			qStore1 := d1.registry.(store.SessionInputQuotaWaitStore)
+			routeID := d1.providerUsage.proxy.ActiveRouteID("claude")
+			if _, _, err := qStore1.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID:        "in-crash-window",
+				SessionID: sCrash.ID,
+				MessageID: store.QuotaWaitMessageID("turn-crash-src"),
+				Text:      "restart-crash-window",
+				Mode:      store.SessionInputQueueModeQueue,
+				QuotaWait: &store.SessionInputQuotaWait{
+					Mode:          store.SessionInputQuotaWaitModeReplay,
+					SourceTurnID:  "turn-crash-src",
+					Provider:      "claude",
+					RouteID:       routeID,
+					WaitStartedAt: start.Add(time.Second),
+					RefusedAt:     start.Add(time.Second),
+					Attempt:       1,
+				},
+				Now: start.Add(time.Second),
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			// Shutdown Daemon 1 cleanly.
+			if err := d1.Shutdown(ctx); err != nil {
+				t.Fatalf("d1.Shutdown() error = %v", err)
+			}
+
+			// Daemon 2: boots while pool is STILL waiting -> must NOT launch any provider process!
+			d2 := reloadAndBootQuotaWaitDaemon(t, ctx, home, clock, nil)
+			if _, err := d2.providerUsage.proxy.Poll(ctx); err != nil {
+				t.Fatalf("d2 Poll(waiting) error = %v", err)
+			}
+			if got := upstream.Hits("/v1/messages"); got != hitsAfterD1 {
+				t.Fatalf("d2 launched provider while pool was waiting: hits=%d want=%d", got, hitsAfterD1)
+			}
+			m2 := d2.sessions.(*session.Manager)
+			if _, live := m2.Get(sWait.ID); live {
+				t.Fatal("sWait was eagerly reopened while pool was still waiting")
+			}
+
+			// Open pool on Daemon 2 -> both sWait and sCrash reopen via gate and finish once each.
+			clock.Advance(time.Hour)
+			upstream.Set("/v1/messages", proxytest.Response{Status: 200, Body: `{"ok":true}`})
+			upstream.Set("/v8/management/credentials", proxytest.Response{
+				Status: 200,
+				Body:   openClaudeCredentialsJSON,
+			})
+			if _, err := d2.providerUsage.proxy.Poll(ctx); err != nil {
+				t.Fatalf("d2 Poll(open) error = %v", err)
+			}
+			waitForConditionWithin(t, "sWait and sCrash complete after pool opens on d2", 15*time.Second, func() bool {
+				return len(pendingQuotaWaitsForDaemon(t, ctx, d2, sWait.ID)) == 0 &&
+					len(pendingQuotaWaitsForDaemon(t, ctx, d2, sCrash.ID)) == 0 &&
+					quotaHasAgentText(quotaStoredEvents(t, ctx, m2, sWait.ID), "completed after restart") &&
+					quotaHasAgentText(quotaStoredEvents(t, ctx, m2, sCrash.ID), "completed after restart")
+			})
+			if got := upstream.Hits("/v1/messages"); got != hitsAfterD1+2 {
+				t.Fatalf("hits after d2 reopen = %d, want %d (at most 1 resume each)", got, hitsAfterD1+2)
+			}
+
+			// (b) Restart while pool is ALREADY open + (c) attempt 3 preserved through 5th refusal + auto_continue=false.
+			// Switch back to waiting to seed sOpenBoot, sAttempt3, sAutoCont, sAutoRep before shutting down d2.
+			upstream.Set("/v1/messages", proxytest.Response{Status: 429, Body: `{"error":"rate_limit"}`})
+			upstream.Set("/v8/management/credentials", proxytest.Response{
+				Status: 200,
+				Body:   waitingClaudeCredentialsJSON(clock.Now().Add(time.Hour)),
+			})
+			if _, err := d2.providerUsage.proxy.Poll(ctx); err != nil {
+				t.Fatal(err)
+			}
+			sOpenBoot, err := m2.Create(ctx, &session.CreateOpts{
+				AgentName: reg.AgentName, Workspace: workspace.ID, Type: session.SessionTypeUser,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			chOpen, err := m2.Prompt(ctx, sOpenBoot.ID, "restart-when-open")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = drainPromptEvents(chOpen)
+
+			sAttempt3, err := m2.Create(ctx, &session.CreateOpts{
+				AgentName: reg.AgentName, Workspace: workspace.ID, Type: session.SessionTypeUser,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			sAutoCont, err := m2.Create(ctx, &session.CreateOpts{
+				AgentName: reg.AgentName, Workspace: workspace.ID, Type: session.SessionTypeUser,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			sAutoRep, err := m2.Create(ctx, &session.CreateOpts{
+				AgentName: reg.AgentName, Workspace: workspace.ID, Type: session.SessionTypeUser,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			qStore2 := d2.registry.(store.SessionInputQuotaWaitStore)
+			routeID2 := d2.providerUsage.proxy.ActiveRouteID("claude")
+			now2 := clock.Now()
+			if _, _, err := qStore2.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID: "in-attempt3", SessionID: sAttempt3.ID, MessageID: store.QuotaWaitMessageID("turn-att3"),
+				Text: "restart-attempt-3", Mode: store.SessionInputQueueModeQueue, HumanIngress: true,
+				QuotaWait: &store.SessionInputQuotaWait{
+					Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: "turn-att3",
+					Provider: "claude", RouteID: routeID2, WaitStartedAt: now2, RefusedAt: now2, Attempt: 3,
+				},
+				Now: now2,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := qStore2.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID: "in-auto-cont", SessionID: sAutoCont.ID, TurnID: "turn-auto-cont-res",
+				MessageID: store.QuotaWaitMessageID("turn-auto-cont"), Text: "continue work",
+				Mode: store.SessionInputQueueModeQueue, OwnerKind: store.SessionInputOwnerSynthetic,
+				SyntheticPrompt: &store.SessionInputSyntheticPrompt{
+					RunID:    "run-auto-cont",
+					Metadata: json.RawMessage(`{"kind":"provider_quota_resume"}`),
+				},
+				QuotaWait: &store.SessionInputQuotaWait{
+					Mode: store.SessionInputQuotaWaitModeContinue, SourceTurnID: "turn-auto-cont",
+					Provider: "claude", RouteID: routeID2, WaitStartedAt: now2, RefusedAt: now2, Attempt: 1,
+				},
+				Now: now2,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := qStore2.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID: "in-auto-rep", SessionID: sAutoRep.ID, MessageID: store.QuotaWaitMessageID("turn-auto-rep"),
+				Text: "restart-auto-replay", Mode: store.SessionInputQueueModeQueue, HumanIngress: true,
+				QuotaWait: &store.SessionInputQuotaWait{
+					Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: "turn-auto-rep",
+					Provider: "claude", RouteID: routeID2, WaitStartedAt: now2, RefusedAt: now2, Attempt: 1,
+				},
+				Now: now2,
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := d2.Shutdown(ctx); err != nil {
+				t.Fatalf("d2.Shutdown() error = %v", err)
+			}
+
+			// Daemon 3: boots with auto_continue=false first to verify continue dropped & replay kept.
+			d3 := reloadAndBootQuotaWaitDaemon(t, ctx, home, clock, func(c *compozyconfig.Config) {
+				c.Session.Restart.AutoContinue = false
+			})
+			if rows := pendingQuotaWaitsForDaemon(t, ctx, d3, sAutoCont.ID); len(rows) != 0 {
+				t.Fatalf("continue row survived auto_continue=false restart: %+v", rows)
+			}
+			if rows := pendingQuotaWaitsForDaemon(t, ctx, d3, sAutoRep.ID); len(rows) != 1 {
+				t.Fatalf("replay row lost on auto_continue=false restart: %+v", rows)
+			}
+			// Verify attempt-3 row preserved its attempt count across real daemon restart.
+			if rows := pendingQuotaWaitsForDaemon(
+				t,
+				ctx,
+				d3,
+				sAttempt3.ID,
+			); len(rows) != 1 ||
+				rows[0].QuotaWait.Attempt != 3 {
+				t.Fatalf("attempt 3 row after restart = %+v, want attempt=3", rows)
+			}
+			// Cancel sAutoRep and sAttempt3 on d3 before testing open-pool boot on d4.
+			m3 := d3.sessions.(*session.Manager)
+			if _, err := m3.CancelQuotaWait(ctx, sAutoRep.ID); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := m3.CancelQuotaWait(ctx, sAttempt3.ID); err != nil {
+				t.Fatal(err)
+			}
+			if err := d3.Shutdown(ctx); err != nil {
+				t.Fatalf("d3.Shutdown() error = %v", err)
+			}
+
+			// Daemon 4: pool is ALREADY open before boot -> sOpenBoot resumes automatically on boot!
+			clock.Advance(time.Hour)
+			upstream.Set("/v1/messages", proxytest.Response{Status: 200, Body: `{"ok":true}`})
+			upstream.Set("/v8/management/credentials", proxytest.Response{
+				Status: 200,
+				Body:   openClaudeCredentialsJSON,
+			})
+			d4 := reloadAndBootQuotaWaitDaemon(t, ctx, home, clock, nil)
+			t.Cleanup(func() {
+				if err := d4.Shutdown(testutil.Context(t)); err != nil {
+					t.Error(err)
+				}
+			})
+			if _, err := d4.providerUsage.proxy.Poll(ctx); err != nil {
+				t.Fatal(err)
+			}
+			m4 := d4.sessions.(*session.Manager)
+			waitForConditionWithin(t, "sOpenBoot resumes on open-pool restart", 10*time.Second, func() bool {
+				return len(pendingQuotaWaitsForDaemon(t, ctx, d4, sOpenBoot.ID)) == 0 &&
+					quotaHasAgentText(quotaStoredEvents(t, ctx, m4, sOpenBoot.ID), "completed after restart")
+			})
+		},
+	)
+}
+
+// Invariant: a delegated subagent waiting on quota stays open with waiting_for_quota/until, does not
+// fail or wake the parent early, delivers one result on reopen, and cancels cleanly on parent stop.
+// Owner: daemon subagent service and session quota wait (IT-007).
+func TestProviderProxyQuotaWaitSubagentRealDaemon(t *testing.T) {
+	t.Run(
+		"Should keep delegated subagent waiting without early parent wake, deliver one result on reopen, and cancel on parent stop [IT-007]",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			home := testHomePaths(t)
+			start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newDaemonQuotaClock(start)
+
+			reg := registerQuotaMockAgent(t, home, acpmock.AgentFixture{
+				Name:                "claude-it007",
+				Provider:            "claude",
+				Permissions:         "approve-all",
+				Prompt:              "Subagent quota wait test agent.",
+				SteerOutcome:        "accepted",
+				ProvidersCapability: true,
+				ProxyVerifyPath:     "/v1/messages",
+				Turns: []acpmock.TurnFixture{
+					{
+						Name:  "parent-hold",
+						Match: acpmock.TurnMatch{UserTextContains: "parent-hold"},
+						Steps: []acpmock.Step{
+							{
+								Kind:          acpmock.StepKindDriverControl,
+								DriverControl: &acpmock.DriverControlStep{Action: acpmock.DriverControlWaitForSteer},
+							},
+							{Kind: acpmock.StepKindAssistant, Text: "parent delegated"},
+						},
+					},
+					{
+						Name:  "child-work",
+						Match: acpmock.TurnMatch{UserTextContains: "subagent-task"},
+						Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "subagent finished after quota"}},
+					},
+					{
+						Name:  "parent-wake",
+						Match: acpmock.TurnMatch{TurnSource: acp.PromptTurnSourceSynthetic},
+						Steps: []acpmock.Step{
+							{Kind: acpmock.StepKindAssistant, Text: "parent received subagent result"},
+						},
+					},
+				},
+			})
+
+			cfg := seedQuotaWaitConfig(t, home, reg, nil)
+			d := bootQuotaWaitDaemon(t, ctx, home, &cfg, clock)
+			t.Cleanup(func() {
+				if err := d.Shutdown(testutil.Context(t)); err != nil {
+					t.Error(err)
+				}
+			})
+
+			upstream := proxytest.New(t)
+			reopens := start.Add(45 * time.Minute)
+			upstream.Set("/v1/messages", proxytest.Response{Status: 429, Body: `{"error":"rate_limit"}`})
+			upstream.Set("/v8/management/credentials", proxytest.Response{
+				Status: 200,
+				Body:   waitingClaudeCredentialsJSON(reopens),
+			})
+			connectQuotaProxy(t, ctx, d, upstream)
+
+			workspace := resolveDaemonWorkspace(t, d.workspaceResolver, filepath.Join(t.TempDir(), "workspace"))
+			manager := d.sessions.(*session.Manager)
+			parent, err := manager.Create(ctx, &session.CreateOpts{
+				AgentName: reg.AgentName, Workspace: workspace.ID, Type: session.SessionTypeUser,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			// Start an active parent turn (200), then flip proxy to 429 before delegating so the child hits quota refusal.
+			upstream.Set("/v1/messages", proxytest.Response{Status: 200, Body: `{"ok":true}`})
+			parentCh, err := manager.Prompt(ctx, parent.ID, "parent-hold one")
+			if err != nil {
+				t.Fatal(err)
+			}
+			waitForConditionWithin(t, "parent turn active for delegation 1", 5*time.Second, func() bool {
+				return parent.IsPrompting() && parent.CurrentTurnID() != ""
+			})
+			upstream.Set("/v1/messages", proxytest.Response{Status: 429, Body: `{"error":"rate_limit"}`})
+			caller := session.SubagentCaller{
+				WorkspaceID: workspace.ID,
+				SessionID:   parent.ID,
+				TurnID:      parent.CurrentTurnID(),
+				ToolCallID:  "tc-sub-1",
+			}
+			sub, err := d.SubagentService().Delegate(ctx, session.SubagentRequest{
+				Caller: caller,
+				Task:   "subagent-task one",
+				Title:  "Quota Subagent",
+				Target: session.SubagentTarget{Agent: reg.AgentName},
+				Mode:   "async",
+			})
+			if err != nil {
+				t.Fatalf("Delegate() error = %v", err)
+			}
+			if _, err := manager.SendPrompt(ctx, parent.ID, session.SendPromptOpts{
+				Message: "finish parent turn",
+				Mode:    session.BusyInputModeSteer,
+				Caller:  session.PromptCaller{Kind: "human", ID: "operator", Source: "test"},
+			}); err != nil {
+				t.Fatalf("SendPrompt(steer parent 1) error = %v", err)
+			}
+			_ = drainPromptEvents(parentCh)
+
+			waitForConditionWithin(t, "subagent enters waiting_for_quota", 10*time.Second, func() bool {
+				st, stErr := d.SubagentService().Status(ctx, caller, sub.ID)
+				return stErr == nil && st.WaitingForQuota && !store.IsSubagentStatusTerminal(st.Status)
+			})
+			stWaiting, err := d.SubagentService().Status(ctx, caller, sub.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if stWaiting.QuotaWaitUntil == nil || !stWaiting.QuotaWaitUntil.Equal(reopens) {
+				t.Fatalf("subagent QuotaWaitUntil = %v, want %v", stWaiting.QuotaWaitUntil, reopens)
+			}
+			// Parent must not have received an early failure/wake.
+			if quotaHasAgentText(quotaStoredEvents(t, ctx, manager, parent.ID), "parent received subagent result") {
+				t.Fatal("parent received wake while subagent was waiting for quota")
+			}
+
+			// Reopen pool -> subagent resumes and delivers single completed result.
+			clock.Advance(45 * time.Minute)
+			upstream.Set("/v1/messages", proxytest.Response{Status: 200, Body: `{"ok":true}`})
+			upstream.Set("/v8/management/credentials", proxytest.Response{
+				Status: 200,
+				Body:   openClaudeCredentialsJSON,
+			})
+			if _, err := d.providerUsage.proxy.Poll(ctx); err != nil {
+				t.Fatal(err)
+			}
+			waitForConditionWithin(t, "subagent completes after reopen", 10*time.Second, func() bool {
+				st, stErr := d.SubagentService().Status(ctx, caller, sub.ID)
+				return stErr == nil && st.Status == store.SubagentStatusCompleted && !st.WaitingForQuota
+			})
+
+			// Stopping the parent ends a quota-waiting subagent cleanly.
+			upstream.Set("/v1/messages", proxytest.Response{Status: 200, Body: `{"ok":true}`})
+			upstream.Set("/v8/management/credentials", proxytest.Response{
+				Status: 200,
+				Body:   waitingClaudeCredentialsJSON(clock.Now().Add(time.Hour)),
+			})
+			if _, err := d.providerUsage.proxy.Poll(ctx); err != nil {
+				t.Fatal(err)
+			}
+			parentCh2, err := manager.Prompt(ctx, parent.ID, "parent-hold two")
+			if err != nil {
+				t.Fatal(err)
+			}
+			waitForConditionWithin(t, "parent turn active for delegation 2", 5*time.Second, func() bool {
+				return parent.IsPrompting() && parent.CurrentTurnID() != ""
+			})
+			upstream.Set("/v1/messages", proxytest.Response{Status: 429, Body: `{"error":"rate_limit"}`})
+			caller2 := session.SubagentCaller{
+				WorkspaceID: workspace.ID,
+				SessionID:   parent.ID,
+				TurnID:      parent.CurrentTurnID(),
+				ToolCallID:  "tc-sub-2",
+			}
+			sub2, err := d.SubagentService().Delegate(ctx, session.SubagentRequest{
+				Caller: caller2,
+				Task:   "subagent-task two",
+				Title:  "Quota Subagent Parent Stop",
+				Target: session.SubagentTarget{Agent: reg.AgentName},
+				Mode:   "async",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := manager.SendPrompt(ctx, parent.ID, session.SendPromptOpts{
+				Message: "finish parent turn 2",
+				Mode:    session.BusyInputModeSteer,
+				Caller:  session.PromptCaller{Kind: "human", ID: "operator", Source: "test"},
+			}); err != nil {
+				t.Fatalf("SendPrompt(steer parent 2) error = %v", err)
+			}
+			_ = drainPromptEvents(parentCh2)
+			waitForConditionWithin(t, "second subagent enters waiting_for_quota", 10*time.Second, func() bool {
+				st, stErr := d.SubagentService().Status(ctx, caller2, sub2.ID)
+				return stErr == nil && st.WaitingForQuota
+			})
+			if err := manager.Stop(ctx, parent.ID); err != nil {
+				t.Fatalf("Stop(parent) error = %v", err)
+			}
+			waitForConditionWithin(t, "subagent canceled on parent stop", 10*time.Second, func() bool {
+				row, getErr := d.SubagentService().Get(ctx, workspace.ID, sub2.ID)
+				return getErr == nil && row.Status == store.SubagentStatusCanceled
+			})
+		},
+	)
+}
+
+// Invariant: turning the proxy off mid-turn lets the active turn finish on the old route,
+// and turning it off mid-wait releases waiting sessions onto the direct route with full thread continuity.
+// Owner: daemon provider proxy toggle and session route replacement (IT-009).
+func TestProviderProxyQuotaWaitProxyOffTransitions(t *testing.T) {
+	t.Run(
+		"Should finish active turn on old proxy route and release waiting session onto direct route when proxy turns off [IT-009]",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			home := testHomePaths(t)
+			start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newDaemonQuotaClock(start)
+
+			gateFile := filepath.Join(t.TempDir(), "allow-direct")
+			reg := registerQuotaMockAgent(t, home, acpmock.AgentFixture{
+				Name:                "claude-it009",
+				Provider:            "claude",
+				Permissions:         "approve-all",
+				Prompt:              "Proxy-off transition test agent.",
+				ProvidersCapability: true,
+				Turns: []acpmock.TurnFixture{
+					{
+						Name:  "mid-turn-work",
+						Match: acpmock.TurnMatch{UserTextContains: "mid-turn-work"},
+						Steps: []acpmock.Step{
+							{Kind: acpmock.StepKindAssistant, Text: "started on proxy"},
+							{
+								Kind: acpmock.StepKindDriverControl,
+								DriverControl: &acpmock.DriverControlStep{
+									Action:  acpmock.DriverControlDelay,
+									DelayMS: 200,
+								},
+							},
+							{Kind: acpmock.StepKindAssistant, Text: "finished on proxy"},
+						},
+					},
+					{
+						Name:  "wait-then-direct",
+						Match: acpmock.TurnMatch{UserTextContains: "wait-then-direct"},
+						Steps: []acpmock.Step{
+							{
+								Kind: acpmock.StepKindDriverControl,
+								DriverControl: &acpmock.DriverControlStep{
+									Action:          acpmock.DriverControlFailPrompt,
+									ErrorCode:       -32003,
+									ErrorMessage:    "HTTP 429 rate limit exceeded",
+									WhenPathMissing: gateFile,
+								},
+							},
+							{Kind: acpmock.StepKindAssistant, Text: "completed direct after proxy off"},
+						},
+					},
+				},
+			})
+
+			cfg := seedQuotaWaitConfig(t, home, reg, nil)
+			d := bootQuotaWaitDaemon(t, ctx, home, &cfg, clock)
+			t.Cleanup(func() {
+				if err := d.Shutdown(testutil.Context(t)); err != nil {
+					t.Error(err)
+				}
+			})
+
+			upstream := proxytest.New(t)
+			upstream.Set("/v8/management/credentials", proxytest.Response{
+				Status: 200,
+				Body:   openClaudeCredentialsJSON,
+			})
+			connectQuotaProxy(t, ctx, d, upstream)
+
+			workspace := resolveDaemonWorkspace(t, d.workspaceResolver, filepath.Join(t.TempDir(), "workspace"))
+			manager := d.sessions.(*session.Manager)
+
+			// Part A: proxy turned off mid-turn -> active turn completes on old proxy route.
+			sActive, err := manager.Create(ctx, &session.CreateOpts{
+				AgentName: reg.AgentName, Workspace: workspace.ID, Type: session.SessionTypeUser,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := sActive.Info().ProviderRoute; got != session.ProviderRouteProxy {
+				t.Fatalf("sActive initial ProviderRoute = %q, want proxy", got)
+			}
+			chActive, err := manager.Prompt(ctx, sActive.ID, "mid-turn-work")
+			if err != nil {
+				t.Fatal(err)
+			}
+			waitForConditionWithin(t, "mid-turn work started", 5*time.Second, func() bool {
+				return sActive.IsPrompting()
+			})
+			disabled := false
+			if _, err := d.providerUsage.proxy.Update(ctx, providerproxy.Patch{Enabled: &disabled}); err != nil {
+				t.Fatalf("proxy.Update(enabled=false) error = %v", err)
+			}
+			activeEvs := drainPromptEvents(chActive)
+			for _, ev := range activeEvs {
+				if ev.Type == acp.EventTypeError {
+					t.Fatalf("mid-turn proxy off aborted active turn: %v", ev.Error)
+				}
+			}
+			if !quotaHasAgentText(quotaStoredEvents(t, ctx, manager, sActive.ID), "finished on proxy") {
+				t.Fatal("active turn did not finish after proxy turned off mid-turn")
+			}
+
+			// Part B: proxy turned off mid-wait -> waiting session releases onto direct route cleanly.
+			upstream.Set("/v8/management/credentials", proxytest.Response{
+				Status: 200,
+				Body:   waitingClaudeCredentialsJSON(start.Add(time.Hour)),
+			})
+			connectQuotaProxy(t, ctx, d, upstream)
+
+			sWait, err := manager.Create(ctx, &session.CreateOpts{
+				AgentName: reg.AgentName, Workspace: workspace.ID, Type: session.SessionTypeUser,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			chWait, err := manager.Prompt(ctx, sWait.ID, "wait-then-direct")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = drainPromptEvents(chWait)
+			if rows := pendingQuotaWaitsForDaemon(t, ctx, d, sWait.ID); len(rows) != 1 {
+				t.Fatalf("sWait pending rows = %+v, want 1", rows)
+			}
+
+			if err := os.WriteFile(gateFile, []byte("ok"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := d.providerUsage.proxy.Update(ctx, providerproxy.Patch{Enabled: &disabled}); err != nil {
+				t.Fatalf("proxy.Update(enabled=false mid-wait) error = %v", err)
+			}
+			waitForConditionWithin(t, "sWait completes on direct route", 10*time.Second, func() bool {
+				return !sWait.IsPrompting() &&
+					len(pendingQuotaWaitsForDaemon(t, ctx, d, sWait.ID)) == 0 &&
+					quotaHasAgentText(quotaStoredEvents(t, ctx, manager, sWait.ID), "completed direct after proxy off")
+			})
+			if got := sWait.Info().ProviderRoute; got != session.ProviderRouteDirect {
+				t.Fatalf("sWait ProviderRoute after proxy off = %q, want %q", got, session.ProviderRouteDirect)
+			}
+		},
+	)
+}
+
+// Invariant: loop runs, automation act turns, and internal role sessions never create quota wait rows,
+// while a running user session whose agent has a fallback_chain waits on the pool after acceptance.
+// Owner: session quota refusal decision table and daemon config wiring (IT-011).
+func TestProviderProxyQuotaWaitExclusionsAndFallbackChain(t *testing.T) {
+	t.Run(
+		"Should exclude loop, automation act, and internal role sessions while letting fallback_chain user sessions wait [IT-011]",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			home := testHomePaths(t)
+			start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newDaemonQuotaClock(start)
+
+			reg := registerQuotaMockAgent(t, home, acpmock.AgentFixture{
+				Name:                "claude-it011",
+				Provider:            "claude",
+				Permissions:         "approve-all",
+				Prompt:              "Exclusion and fallback chain test agent.",
+				ProvidersCapability: true,
+				ProxyVerifyPath:     "/v1/messages",
+				Turns: []acpmock.TurnFixture{
+					{
+						Name:  "any-work",
+						Match: acpmock.TurnMatch{UserTextContains: "work"},
+						Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "fallback user turn done"}},
+					},
+				},
+			})
+
+			cfg := seedQuotaWaitConfig(t, home, reg, func(c *compozyconfig.Config) {
+				c.Agents.Overrides = map[string]compozyconfig.AgentOverride{
+					reg.AgentName: {
+						FallbackChain: []compozyconfig.RoleFallback{{Provider: "codex", Model: "gpt-5"}},
+					},
+				}
+			})
+			d := bootQuotaWaitDaemon(t, ctx, home, &cfg, clock)
+			t.Cleanup(func() {
+				if err := d.Shutdown(testutil.Context(t)); err != nil {
+					t.Error(err)
+				}
+			})
+
+			upstream := proxytest.New(t)
+			reopens := start.Add(30 * time.Minute)
+			upstream.Set("/v1/messages", proxytest.Response{Status: 429, Body: `{"error":"rate_limit"}`})
+			upstream.Set("/v8/management/credentials", proxytest.Response{
+				Status: 200,
+				Body:   waitingClaudeCredentialsJSON(reopens),
+			})
+			connectQuotaProxy(t, ctx, d, upstream)
+
+			workspace := resolveDaemonWorkspace(t, d.workspaceResolver, filepath.Join(t.TempDir(), "workspace"))
+			manager := d.sessions.(*session.Manager)
+
+			// (a) Internal role session creates NO quota wait row.
+			sInternal, err := manager.Create(ctx, &session.CreateOpts{
+				AgentName: reg.AgentName, Workspace: workspace.ID, Type: session.SessionTypeUser,
+				Lineage: &store.SessionLineage{SpawnRole: session.SpawnRoleAutoTitle},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			chInt, err := manager.Prompt(ctx, sInternal.ID, "internal work")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = drainPromptEvents(chInt)
+			if rows := pendingQuotaWaitsForDaemon(t, ctx, d, sInternal.ID); len(rows) != 0 {
+				t.Fatalf("internal role session created quota wait rows: %+v", rows)
+			}
+
+			// (b) Loop run creates NO quota wait row and receives pool ReopensAt on RetryAt.
+			sLoop, err := manager.Create(ctx, &session.CreateOpts{
+				AgentName: reg.AgentName, Workspace: workspace.ID, Type: session.SessionTypeUser,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			chLoop, err := manager.Prompt(session.WithManagedRun(ctx, "loop-run-it011"), sLoop.ID, "loop work")
+			if err != nil {
+				t.Fatal(err)
+			}
+			loopEvs := drainPromptEvents(chLoop)
+			if rows := pendingQuotaWaitsForDaemon(t, ctx, d, sLoop.ID); len(rows) != 0 {
+				t.Fatalf("loop run created quota wait rows: %+v", rows)
+			}
+			sawRetryAt := false
+			for _, ev := range loopEvs {
+				if ev.Type == acp.EventTypeError && ev.ProviderError != nil &&
+					ev.ProviderError.RetryAt != nil && ev.ProviderError.RetryAt.Equal(reopens) {
+					sawRetryAt = true
+				}
+			}
+			if !sawRetryAt {
+				t.Fatalf("loop run rate limit event did not carry pool ReopensAt %v", reopens)
+			}
+
+			// (c) Automation act turn creates NO quota wait row.
+			sAct, err := manager.Create(ctx, &session.CreateOpts{
+				AgentName: reg.AgentName, Workspace: workspace.ID, Type: session.SessionTypeUser,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			manager.SetAutomationActAdmission(func(context.Context, string, string) error { return nil })
+			hitsBeforeAct := upstream.Hits("/v1/messages")
+			if _, err := manager.EnqueueAutomationAct(ctx, sAct.ID, "act-run-it011", "act work"); err != nil {
+				t.Fatalf("EnqueueAutomationAct() error = %v", err)
+			}
+			waitForConditionWithin(
+				t,
+				"automation act turn ran and settled without quota wait",
+				10*time.Second,
+				func() bool {
+					return upstream.Hits("/v1/messages") > hitsBeforeAct && !sAct.IsPrompting()
+				},
+			)
+			if rows := pendingQuotaWaitsForDaemon(t, ctx, d, sAct.ID); len(rows) != 0 {
+				t.Fatalf("automation act created quota wait rows: %+v", rows)
+			}
+
+			// (d) Running user session whose agent has fallback_chain DOES wait on pool after acceptance and finishes on reopen.
+			sUser, err := manager.Create(ctx, &session.CreateOpts{
+				AgentName: reg.AgentName, Workspace: workspace.ID, Type: session.SessionTypeUser,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			chUser, err := manager.Prompt(ctx, sUser.ID, "fallback user work")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = drainPromptEvents(chUser)
+			if rows := pendingQuotaWaitsForDaemon(t, ctx, d, sUser.ID); len(rows) != 1 {
+				t.Fatalf("fallback_chain user session pending rows = %+v, want 1", rows)
+			}
+
+			clock.Advance(30 * time.Minute)
+			upstream.Set("/v1/messages", proxytest.Response{Status: 200, Body: `{"ok":true}`})
+			upstream.Set("/v8/management/credentials", proxytest.Response{
+				Status: 200,
+				Body:   openClaudeCredentialsJSON,
+			})
+			if _, err := d.providerUsage.proxy.Poll(ctx); err != nil {
+				t.Fatal(err)
+			}
+			waitForConditionWithin(t, "fallback_chain user session completes on reopen", 10*time.Second, func() bool {
+				return !sUser.IsPrompting() &&
+					len(pendingQuotaWaitsForDaemon(t, ctx, d, sUser.ID)) == 0 &&
+					quotaHasAgentText(quotaStoredEvents(t, ctx, manager, sUser.ID), "fallback user turn done")
+			})
+		},
+	)
+}
+
+// Invariant: a quota-waiting subagent survives a real daemon restart and delivers one result on reopen,
+// and a spawned worker's TTL is paused by spawn reaper during quota wait and shifted forward on resume.
+// Owner: daemon restart recovery, subagent service, and spawn reaper (IT-013).
+func TestProviderProxyQuotaWaitSubagentRestartAndWorkerTTL(t *testing.T) {
+	t.Run(
+		"Should keep subagent open across real daemon restart and pause/shift spawned worker TTL during wait [IT-013]",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			home := testHomePaths(t)
+			start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newDaemonQuotaClock(start)
+
+			reg := registerQuotaMockAgent(t, home, acpmock.AgentFixture{
+				Name:                "claude-it013",
+				Provider:            "claude",
+				Permissions:         "approve-all",
+				Prompt:              "Subagent restart and worker TTL test agent.",
+				SteerOutcome:        "accepted",
+				ProvidersCapability: true,
+				ProxyVerifyPath:     "/v1/messages",
+				Turns: []acpmock.TurnFixture{
+					{
+						Name:  "parent-hold",
+						Match: acpmock.TurnMatch{UserTextContains: "parent-hold"},
+						Steps: []acpmock.Step{
+							{
+								Kind:          acpmock.StepKindDriverControl,
+								DriverControl: &acpmock.DriverControlStep{Action: acpmock.DriverControlWaitForSteer},
+							},
+							{Kind: acpmock.StepKindAssistant, Text: "parent delegated"},
+						},
+					},
+					{
+						Name:  "subagent-restart-work",
+						Match: acpmock.TurnMatch{UserTextContains: "sub-restart"},
+						Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "subagent survived restart"}},
+					},
+					{
+						Name:  "worker-ttl-work",
+						Match: acpmock.TurnMatch{UserTextContains: "worker-ttl"},
+						Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "worker survived ttl"}},
+					},
+					{
+						Name:  "parent-wake",
+						Match: acpmock.TurnMatch{TurnSource: acp.PromptTurnSourceSynthetic},
+						Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "parent ack"}},
+					},
+				},
+			})
+
+			cfg := seedQuotaWaitConfig(t, home, reg, nil)
+			upstream := proxytest.New(t)
+			upstream.Set("/v1/messages", proxytest.Response{Status: 429, Body: `{"error":"rate_limit"}`})
+			upstream.Set("/v8/management/credentials", proxytest.Response{
+				Status: 200,
+				Body:   waitingClaudeCredentialsJSON(start.Add(time.Hour)),
+			})
+
+			// Daemon 1: delegate subagent that enters quota wait, then restart daemon.
+			d1 := bootQuotaWaitDaemon(t, ctx, home, &cfg, clock)
+			connectQuotaProxy(t, ctx, d1, upstream)
+			workspace := resolveDaemonWorkspace(t, d1.workspaceResolver, filepath.Join(t.TempDir(), "workspace"))
+			m1 := d1.sessions.(*session.Manager)
+
+			parent, err := m1.Create(ctx, &session.CreateOpts{
+				AgentName: reg.AgentName, Workspace: workspace.ID, Type: session.SessionTypeUser,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			upstream.Set("/v1/messages", proxytest.Response{Status: 200, Body: `{"ok":true}`})
+			parentCh, err := m1.Prompt(ctx, parent.ID, "parent-hold restart")
+			if err != nil {
+				t.Fatal(err)
+			}
+			waitForConditionWithin(t, "parent turn active for restart delegation", 5*time.Second, func() bool {
+				return parent.IsPrompting() && parent.CurrentTurnID() != ""
+			})
+			upstream.Set("/v1/messages", proxytest.Response{Status: 429, Body: `{"error":"rate_limit"}`})
+			caller := session.SubagentCaller{
+				WorkspaceID: workspace.ID, SessionID: parent.ID, TurnID: parent.CurrentTurnID(), ToolCallID: "tc-1",
+			}
+			sub, err := d1.SubagentService().Delegate(ctx, session.SubagentRequest{
+				Caller: caller,
+				Task:   "sub-restart work",
+				Title:  "Restart Subagent",
+				Target: session.SubagentTarget{Agent: reg.AgentName},
+				Mode:   "async",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := m1.SendPrompt(ctx, parent.ID, session.SendPromptOpts{
+				Message: "finish parent turn",
+				Mode:    session.BusyInputModeSteer,
+				Caller:  session.PromptCaller{Kind: "human", ID: "operator", Source: "test"},
+			}); err != nil {
+				t.Fatalf("SendPrompt(steer parent) error = %v", err)
+			}
+			_ = drainPromptEvents(parentCh)
+			waitForConditionWithin(t, "subagent enters waiting_for_quota before restart", 10*time.Second, func() bool {
+				st, stErr := d1.SubagentService().Status(ctx, caller, sub.ID)
+				return stErr == nil && st.WaitingForQuota
+			})
+
+			if err := d1.Shutdown(ctx); err != nil {
+				t.Fatalf("d1.Shutdown() error = %v", err)
+			}
+
+			// Daemon 2: subagent stays open while pool is still waiting, then completes once on reopen.
+			d2 := reloadAndBootQuotaWaitDaemon(t, ctx, home, clock, nil)
+			t.Cleanup(func() {
+				if err := d2.Shutdown(testutil.Context(t)); err != nil {
+					t.Error(err)
+				}
+			})
+			if _, err := d2.providerUsage.proxy.Poll(ctx); err != nil {
+				t.Fatal(err)
+			}
+			subAfterBoot, err := d2.SubagentService().Get(ctx, workspace.ID, sub.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if store.IsSubagentStatusTerminal(subAfterBoot.Status) {
+				t.Fatalf("subagent was prematurely finalized across restart: %+v", subAfterBoot)
+			}
+
+			clock.Advance(time.Hour)
+			upstream.Set("/v1/messages", proxytest.Response{Status: 200, Body: `{"ok":true}`})
+			upstream.Set("/v8/management/credentials", proxytest.Response{
+				Status: 200,
+				Body:   openClaudeCredentialsJSON,
+			})
+			if _, err := d2.providerUsage.proxy.Poll(ctx); err != nil {
+				t.Fatal(err)
+			}
+			waitForConditionWithin(
+				t,
+				"subagent completes after daemon restart and reopen",
+				15*time.Second,
+				func() bool {
+					row, getErr := d2.SubagentService().Get(ctx, workspace.ID, sub.ID)
+					return getErr == nil && row.Status == store.SubagentStatusCompleted
+				},
+			)
+
+			// Part B: spawned worker TTL is skipped by spawnReaper during quota wait and shifted forward on resume.
+			upstream.Set("/v1/messages", proxytest.Response{Status: 429, Body: `{"error":"rate_limit"}`})
+			upstream.Set("/v8/management/credentials", proxytest.Response{
+				Status: 200,
+				Body:   waitingClaudeCredentialsJSON(clock.Now().Add(time.Hour)),
+			})
+			if _, err := d2.providerUsage.proxy.Poll(ctx); err != nil {
+				t.Fatal(err)
+			}
+			m2 := d2.sessions.(*session.Manager)
+			liveParent, err := m2.Create(ctx, &session.CreateOpts{
+				AgentName: reg.AgentName, Workspace: workspace.ID, Type: session.SessionTypeUser,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			worker, err := m2.Spawn(ctx, &session.SpawnOpts{
+				ParentSessionID: liveParent.ID,
+				AgentName:       reg.AgentName,
+				Workspace:       workspace.ID,
+				TTL:             10 * time.Minute,
+			})
+			if err != nil {
+				t.Fatalf("Spawn() error = %v", err)
+			}
+			origTTL := *worker.Meta().Lineage.TTLExpiresAt
+			chW, err := m2.Prompt(ctx, worker.ID, "worker-ttl job")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = drainPromptEvents(chW)
+			if rows := pendingQuotaWaitsForDaemon(t, ctx, d2, worker.ID); len(rows) != 1 {
+				t.Fatalf("worker pending waits = %+v, want 1", rows)
+			}
+
+			// Advance 30m past original 10m TTL and run spawnReaper.Sweep -> must NOT reap waiting worker.
+			clock.Advance(30 * time.Minute)
+			report, err := d2.spawnReaper.Sweep(ctx)
+			if err != nil {
+				t.Fatalf("spawnReaper.Sweep() error = %v", err)
+			}
+			if report.Reaped != 0 {
+				t.Fatalf("spawnReaper reaped quota-waiting worker: %+v", report)
+			}
+			if _, stillLive := m2.Get(worker.ID); !stillLive {
+				t.Fatal("worker was stopped despite waiting for quota")
+			}
+
+			// Reopen pool -> worker resumes with shifted TTL and finishes cleanly.
+			upstream.Set("/v1/messages", proxytest.Response{Status: 200, Body: `{"ok":true}`})
+			upstream.Set("/v8/management/credentials", proxytest.Response{
+				Status: 200,
+				Body:   openClaudeCredentialsJSON,
+			})
+			if _, err := d2.providerUsage.proxy.Poll(ctx); err != nil {
+				t.Fatal(err)
+			}
+			waitForConditionWithin(t, "worker resumes with shifted TTL and completes", 10*time.Second, func() bool {
+				return !worker.IsPrompting() &&
+					len(pendingQuotaWaitsForDaemon(t, ctx, d2, worker.ID)) == 0 &&
+					quotaHasAgentText(quotaStoredEvents(t, ctx, m2, worker.ID), "worker survived ttl")
+			})
+			shiftedTTL := worker.Meta().Lineage.TTLExpiresAt
+			if shiftedTTL == nil || !shiftedTTL.After(origTTL) {
+				t.Fatalf("worker TTL was not shifted forward: got %v, orig %v", shiftedTTL, origTTL)
+			}
+		},
+	)
+}
+
+// Invariant: when ten sessions wait on a pool and the pool briefly opens for one account that immediately
+// closes on the first request, only the permitted probe sends a request to the proxy; the other nine stay waiting.
+// Owner: daemon provider proxy poller, session quota release gate, and permit fencing (IT-014).
+func TestProviderProxyQuotaWaitTenSessionPermitFence(t *testing.T) {
+	t.Run(
+		"Should allow only the permitted probe to hit proxy when ten sessions wait and account closes on first request [IT-014]",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			home := testHomePaths(t)
+			start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newDaemonQuotaClock(start)
+
+			reg := registerQuotaMockAgent(t, home, acpmock.AgentFixture{
+				Name:                "claude-it014",
+				Provider:            "claude",
+				Permissions:         "approve-all",
+				Prompt:              "Ten session permit fence agent.",
+				ProvidersCapability: true,
+				ProxyVerifyPath:     "/v1/messages",
+				Turns: []acpmock.TurnFixture{
+					{
+						Name:  "task",
+						Match: acpmock.TurnMatch{UserTextContains: "ten-task"},
+						Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "ok"}},
+					},
+				},
+			})
+
+			cfg := seedQuotaWaitConfig(t, home, reg, nil)
+			d := bootQuotaWaitDaemon(t, ctx, home, &cfg, clock)
+			t.Cleanup(func() {
+				if err := d.Shutdown(testutil.Context(t)); err != nil {
+					t.Error(err)
+				}
+			})
+
+			upstream := proxytest.New(t)
+			upstream.Set("/v1/messages", proxytest.Response{Status: 429, Body: `{"error":"rate_limit"}`})
+			upstream.Set("/v8/management/credentials", proxytest.Response{
+				Status: 200,
+				Body:   waitingClaudeCredentialsJSON(start.Add(time.Hour)),
+			})
+			connectQuotaProxy(t, ctx, d, upstream)
+
+			workspace := resolveDaemonWorkspace(t, d.workspaceResolver, filepath.Join(t.TempDir(), "workspace"))
+			manager := d.sessions.(*session.Manager)
+
+			const sessionCount = 10
+			sessions := make([]*session.Session, sessionCount)
+			for i := range sessionCount {
+				s, err := manager.Create(ctx, &session.CreateOpts{
+					AgentName: reg.AgentName, Workspace: workspace.ID, Type: session.SessionTypeUser,
+				})
+				if err != nil {
+					t.Fatalf("Create(%d) error = %v", i, err)
+				}
+				sessions[i] = s
+				ch, err := manager.Prompt(ctx, s.ID, fmt.Sprintf("ten-task-%d", i))
+				if err != nil {
+					t.Fatalf("Prompt(%d) error = %v", i, err)
+				}
+				_ = drainPromptEvents(ch)
+				clock.Advance(time.Second)
+			}
+
+			if got := upstream.Hits("/v1/messages"); got != sessionCount {
+				t.Fatalf("initial /v1/messages hits = %d, want %d", got, sessionCount)
+			}
+			for i, s := range sessions {
+				if rows := pendingQuotaWaitsForDaemon(t, ctx, d, s.ID); len(rows) != 1 {
+					t.Fatalf("session %d pending waits = %+v, want 1", i, rows)
+				}
+			}
+
+			// Open pool while /v1/messages returns 429 (one account closes immediately on the first request).
+			upstream.Set("/v8/management/credentials", proxytest.Response{
+				Status: 200,
+				Body:   openClaudeCredentialsJSON,
+			})
+			if _, err := d.providerUsage.proxy.Poll(ctx); err != nil {
+				t.Fatalf("Poll(open) error = %v", err)
+			}
+
+			// Wait for the probe (sessions[0]) to hit /v1/messages once and settle.
+			waitForConditionWithin(t, "probe hits proxy once and settles", 10*time.Second, func() bool {
+				return upstream.Hits("/v1/messages") >= sessionCount+1 && !sessions[0].IsPrompting()
+			})
+
+			// Pool closes again on proxy; verify ONLY the 1 permitted probe hit /v1/messages and sessions[1..9] stayed waiting.
+			upstream.Set("/v8/management/credentials", proxytest.Response{
+				Status: 200,
+				Body:   waitingClaudeCredentialsJSON(clock.Now().Add(time.Hour)),
+			})
+			if _, err := d.providerUsage.proxy.Poll(ctx); err != nil {
+				t.Fatal(err)
+			}
+
+			if got := upstream.Hits("/v1/messages"); got != sessionCount+1 {
+				t.Fatalf("proxy /v1/messages hits = %d, want %d (only 1 permitted probe)", got, sessionCount+1)
+			}
+			for i := 1; i < sessionCount; i++ {
+				if rows := pendingQuotaWaitsForDaemon(t, ctx, d, sessions[i].ID); len(rows) != 1 {
+					t.Fatalf("session %d did not remain waiting: %+v", i, rows)
+				}
+			}
+		},
+	)
+}

@@ -1525,7 +1525,7 @@ func TestGlobalDBSessionInputQueueQuotaWaitMigration(t *testing.T) {
 	t.Parallel()
 
 	t.Run(
-		"Should upgrade 00285 to 00286 losslessly and enforce quota_wait_json constraints (IT-014)",
+		"Should upgrade 00285 to 00286 losslessly and enforce quota_wait_json constraints (UT-036)",
 		func(t *testing.T) {
 			t.Parallel()
 			ctx := globalMigrationTestContext(t)

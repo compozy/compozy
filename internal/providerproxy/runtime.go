@@ -163,10 +163,37 @@ func (s *Service) routed(id string) bool {
 	)
 }
 
+// PoolSnapshot captures a provider pool's availability, active route identity, and resume setting
+// from a single lock-consistent view.
+type PoolSnapshot struct {
+	Pool           Pool
+	RouteID        string
+	ResumeSessions bool
+	Routed         bool
+}
+
 func (s *Service) Pool(id, model string) (Pool, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.pool(id, model), s.routed(id)
+	p := s.pool(id, model)
+	p.ReopensAt = copyTime(p.ReopensAt)
+	return p, s.routed(id)
+}
+
+func (s *Service) PoolSnapshot(id, model string) PoolSnapshot {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if !s.routed(id) {
+		return PoolSnapshot{}
+	}
+	p := s.pool(id, model)
+	p.ReopensAt = copyTime(p.ReopensAt)
+	return PoolSnapshot{
+		Pool:           p,
+		RouteID:        s.activeRouteIDLocked(id),
+		ResumeSessions: s.cfg.ResumeSessions,
+		Routed:         true,
+	}
 }
 
 func copyTime(t *time.Time) *time.Time {
@@ -200,9 +227,7 @@ func (s *Service) ModelOwners() map[string]string {
 	return maps.Clone(s.info.Owners)
 }
 
-func (s *Service) ActiveRouteID(id string) string {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+func (s *Service) activeRouteIDLocked(id string) string {
 	if !s.routed(id) {
 		return ""
 	}
@@ -213,6 +238,12 @@ func (s *Service) ActiveRouteID(id string) string {
 		return ""
 	}
 	return buildRoute(id, s.cfg.BaseURL, "").ID
+}
+
+func (s *Service) ActiveRouteID(id string) string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.activeRouteIDLocked(id)
 }
 
 func (s *Service) Route(ctx context.Context, id string) (*Route, error) {

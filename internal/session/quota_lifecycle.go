@@ -57,7 +57,7 @@ func (m *Manager) handleOperatorAdmittedQuotaWait(
 	if err != nil {
 		return SendPromptResult{}, true, err
 	}
-	m.grantOperatorQuotaPermit(target.ID)
+	m.grantOperatorQuotaPermit(ctx, target.ID)
 	m.startNextQueuedInputPromptWithContext(ctx, target.ID)
 	return result, true, nil
 }
@@ -78,7 +78,7 @@ func (m *Manager) handleOperatorPreparedQuotaWait(
 	if err != nil {
 		return SendPromptResult{}, true, err
 	}
-	m.grantOperatorQuotaPermit(target.ID)
+	m.grantOperatorQuotaPermit(ctx, target.ID)
 	m.startNextQueuedInputPromptWithContext(ctx, target.ID)
 	return result, true, nil
 }
@@ -218,7 +218,7 @@ func (m *Manager) checkSilentQuotaTurn(
 	if progressAt.IsZero() || now.Sub(progressAt) < m.quotaWaitTrack.silentThreshold() {
 		return
 	}
-	pool, key, routed := m.providerPoolForSession(target)
+	pool, key, routed := m.quotaPoolForActiveTurn(target, turnID)
 	if !routed || pool.Status != ProviderPoolWaiting || !pool.ResumeSessions {
 		return
 	}
@@ -263,7 +263,7 @@ func (m *Manager) checkSilentQuotaTurn(
 	}
 	m.quotaWaitTrack.markSilentCancel(target.ID, turnID)
 	m.pauseQuotaWaitLifetimes(ctx, target, wait.WaitStartedAt)
-	m.registerQuotaGateWait(target.ID, key, wait.WaitStartedAt, time.Time{}, false, false)
+	m.registerQuotaGateWait(target.ID, key, wait.WaitStartedAt, time.Time{}, false, false, entry.ID)
 	if created {
 		m.emitQuotaWaitStartedMarker(ctx, target, turnID, key, mode, pool.ReopensAt)
 	}

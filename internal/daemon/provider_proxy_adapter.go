@@ -95,18 +95,17 @@ func (a *daemonProviderProxyAdapter) ProviderPool(providerID, model string) (ses
 	if id == "" {
 		return session.ProviderPoolState{}, false
 	}
-	pool, routed := a.svc.Pool(id, strings.TrimSpace(model))
-	if !routed {
+	snap := a.svc.PoolSnapshot(id, strings.TrimSpace(model))
+	if !snap.Routed {
 		return session.ProviderPoolState{}, false
 	}
-	status := a.svc.Status()
 	return session.ProviderPoolState{
-		Status:            session.ProviderPoolStatus(pool.Status),
-		AccountsTotal:     pool.Total,
-		AccountsAvailable: pool.Available,
-		ReopensAt:         pool.ReopensAt,
-		RouteID:           a.svc.ActiveRouteID(id),
-		ResumeSessions:    status.ResumeSessions,
+		Status:            session.ProviderPoolStatus(snap.Pool.Status),
+		AccountsTotal:     snap.Pool.Total,
+		AccountsAvailable: snap.Pool.Available,
+		ReopensAt:         snap.Pool.ReopensAt,
+		RouteID:           snap.RouteID,
+		ResumeSessions:    snap.ResumeSessions,
 	}, true
 }
 

@@ -335,6 +335,7 @@ func (m *Manager) handleQueuedInputDispatchError(
 	req promptRequest,
 	cause error,
 ) {
+	m.quotaGateOnDispatchFailed(target, entry.id)
 	// Batched entries never started: they return to the queue whatever failed, and a follower that
 	// fails on its own is retried as the next head and settled there.
 	m.releaseQueuedInputBatch(session, target, entry.batch)

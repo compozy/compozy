@@ -63,7 +63,7 @@ func countUserMessageEvents(events []store.SessionEvent) int {
 func TestQuotaWaitRefusalReplayContinueAndCrashWindowIntegration(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should replay without duplicate user_message and emit waited marker on reopen (IT-004)", func(t *testing.T) {
+	t.Run("Should replay without duplicate user_message and emit waited marker on reopen (UT-034)", func(t *testing.T) {
 		t.Parallel()
 		start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
 		clock := newTestQuotaClock(start)
@@ -72,7 +72,8 @@ func TestQuotaWaitRefusalReplayContinueAndCrashWindowIntegration(t *testing.T) {
 		pools.Set("claude", "", ProviderPoolState{
 			Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
 		})
-		h, _ := newQuotaTestHarness(t, clock, pools, nil)
+		router := newBoundTestProxyRouter("claude", "r1")
+		h, _ := newQuotaTestHarness(t, clock, pools, router)
 		h.manager.quotaGate.firstOutputTimeout = 20 * time.Millisecond
 		h.manager.quotaGate.staggerSpacing = 10 * time.Millisecond
 		cleanupTestManager(t, h.manager)
@@ -157,7 +158,7 @@ func TestQuotaWaitRefusalReplayContinueAndCrashWindowIntegration(t *testing.T) {
 		}
 	})
 
-	t.Run("Should send continue prompt with recent tool calls after partial output (IT-004)", func(t *testing.T) {
+	t.Run("Should send continue prompt with recent tool calls after partial output (UT-034)", func(t *testing.T) {
 		t.Parallel()
 		start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
 		clock := newTestQuotaClock(start)
@@ -166,7 +167,8 @@ func TestQuotaWaitRefusalReplayContinueAndCrashWindowIntegration(t *testing.T) {
 		pools.Set("claude", "", ProviderPoolState{
 			Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
 		})
-		h, _ := newQuotaTestHarness(t, clock, pools, nil)
+		router := newBoundTestProxyRouter("claude", "r1")
+		h, _ := newQuotaTestHarness(t, clock, pools, router)
 		h.manager.quotaGate.firstOutputTimeout = 20 * time.Millisecond
 		h.manager.quotaGate.staggerSpacing = 10 * time.Millisecond
 		cleanupTestManager(t, h.manager)
@@ -254,7 +256,7 @@ func TestQuotaWaitRefusalReplayContinueAndCrashWindowIntegration(t *testing.T) {
 	})
 
 	t.Run(
-		"Should clear wait row when a silent-checked turn still completes with a result (IT-004)",
+		"Should clear wait row when a silent-checked turn still completes with a result (UT-035)",
 		func(t *testing.T) {
 			t.Parallel()
 			start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
@@ -264,7 +266,8 @@ func TestQuotaWaitRefusalReplayContinueAndCrashWindowIntegration(t *testing.T) {
 			pools.Set("claude", "", ProviderPoolState{
 				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
 			})
-			h, _ := newQuotaTestHarness(t, clock, pools, nil)
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, _ := newQuotaTestHarness(t, clock, pools, router)
 			cleanupTestManager(t, h.manager)
 
 			started := make(chan struct{})
@@ -325,7 +328,7 @@ func TestQuotaWaitRefusalReplayContinueAndCrashWindowIntegration(t *testing.T) {
 func TestQuotaWaitMultiSessionPoolOrderAndStaggerIntegration(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should release waiting sessions oldest first and stop on refusal (IT-005)", func(t *testing.T) {
+	t.Run("Should release waiting sessions oldest first and stop on refusal (UT-022)", func(t *testing.T) {
 		t.Parallel()
 		start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
 		clock := newTestQuotaClock(start)
@@ -334,7 +337,8 @@ func TestQuotaWaitMultiSessionPoolOrderAndStaggerIntegration(t *testing.T) {
 		pools.Set("claude", "", ProviderPoolState{
 			Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
 		})
-		h, _ := newQuotaTestHarness(t, clock, pools, nil)
+		router := newBoundTestProxyRouter("claude", "r1")
+		h, _ := newQuotaTestHarness(t, clock, pools, router)
 		h.manager.quotaGate.firstOutputTimeout = 40 * time.Millisecond
 		h.manager.quotaGate.staggerSpacing = 15 * time.Millisecond
 		cleanupTestManager(t, h.manager)
@@ -463,7 +467,7 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 	t.Parallel()
 
 	t.Run(
-		"Should recover shutdown quota waits on boot without eager launch and shift worker TTL (IT-006)",
+		"Should recover shutdown quota waits on boot without eager launch and shift worker TTL (UT-035)",
 		func(t *testing.T) {
 			t.Parallel()
 			start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
@@ -473,7 +477,8 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 			pools.Set("claude", "", ProviderPoolState{
 				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
 			})
-			h, db := newQuotaTestHarness(t, clock, pools, nil)
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, db := newQuotaTestHarness(t, clock, pools, router)
 			h.manager.quotaGate.firstOutputTimeout = 20 * time.Millisecond
 			h.manager.quotaGate.staggerSpacing = 10 * time.Millisecond
 
@@ -548,6 +553,7 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 				WithSessionInputQueueStore(db),
 				WithNow(clock.Now),
 				WithProviderPools(pools),
+				WithProviderProxy(router),
 			)
 			restarted.SetWorkSignalSources(WorkSignalSource{
 				Kind:   WorkSignalProviderQuota,
@@ -605,7 +611,7 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 	)
 
 	t.Run(
-		"Should drop continue and keep replay on boot when session.restart.auto_continue is false (IT-006)",
+		"Should drop continue and keep replay on boot when session.restart.auto_continue is false (UT-035)",
 		func(t *testing.T) {
 			t.Parallel()
 			start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
@@ -615,7 +621,8 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 			pools.Set("claude", "", ProviderPoolState{
 				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
 			})
-			h, db := newQuotaTestHarness(t, clock, pools, nil)
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, db := newQuotaTestHarness(t, clock, pools, router)
 
 			ws, err := h.resolver.Resolve(testutil.Context(t), h.workspaceID)
 			if err != nil {
@@ -674,6 +681,7 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 				WithSessionInputQueueStore(db),
 				WithNow(clock.Now),
 				WithProviderPools(pools),
+				WithProviderProxy(router),
 			)
 			cleanupTestManager(t, restarted)
 			restarted.recoverQuotaWaitSessionsForBoot(ctx)
@@ -695,7 +703,7 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 func TestQuotaWaitOperatorInputCancelLifecycleAndProxyOffIntegration(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should cancel continue on operator message and preserve replay order (IT-007)", func(t *testing.T) {
+	t.Run("Should cancel continue on operator message and preserve replay order (UT-034)", func(t *testing.T) {
 		t.Parallel()
 		start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
 		clock := newTestQuotaClock(start)
@@ -704,7 +712,8 @@ func TestQuotaWaitOperatorInputCancelLifecycleAndProxyOffIntegration(t *testing.
 		pools.Set("claude", "", ProviderPoolState{
 			Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
 		})
-		h, db := newQuotaTestHarness(t, clock, pools, nil)
+		router := newBoundTestProxyRouter("claude", "r1")
+		h, db := newQuotaTestHarness(t, clock, pools, router)
 		cleanupTestManager(t, h.manager)
 
 		var mu sync.Mutex
@@ -752,7 +761,8 @@ func TestQuotaWaitOperatorInputCancelLifecycleAndProxyOffIntegration(t *testing.
 		}
 
 		if _, err := h.manager.SendPrompt(ctx, sCont.ID, SendPromptOpts{
-			Message: "fresh operator direction", HumanIngress: true,
+			Message: "fresh operator direction",
+			Caller:  PromptCaller{Kind: "human", ID: "operator", Source: "test"},
 		}); err != nil {
 			t.Fatalf("SendPrompt(continue) error = %v", err)
 		}
@@ -789,7 +799,8 @@ func TestQuotaWaitOperatorInputCancelLifecycleAndProxyOffIntegration(t *testing.
 		}
 
 		if _, err := h.manager.SendPrompt(ctx, sRep.ID, SendPromptOpts{
-			Message: "second follow-up message", HumanIngress: true,
+			Message: "second follow-up message",
+			Caller:  PromptCaller{Kind: "human", ID: "operator", Source: "test"},
 		}); err != nil {
 			t.Fatalf("SendPrompt(replay) error = %v", err)
 		}
@@ -807,7 +818,7 @@ func TestQuotaWaitOperatorInputCancelLifecycleAndProxyOffIntegration(t *testing.
 	})
 
 	t.Run(
-		"Should cancel wait on Don't continue with Not sent marker, cancel on lifecycle, and release on proxy off (IT-007)",
+		"Should cancel wait on Don't continue with Not sent marker, cancel on lifecycle, and release on proxy off (UT-022)",
 		func(t *testing.T) {
 			t.Parallel()
 			start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
@@ -817,7 +828,8 @@ func TestQuotaWaitOperatorInputCancelLifecycleAndProxyOffIntegration(t *testing.
 			pools.Set("claude", "", ProviderPoolState{
 				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
 			})
-			h, db := newQuotaTestHarness(t, clock, pools, nil)
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, db := newQuotaTestHarness(t, clock, pools, router)
 			cleanupTestManager(t, h.manager)
 
 			var proxyOffResumed atomic.Bool
@@ -920,8 +932,10 @@ func TestQuotaWaitOperatorInputCancelLifecycleAndProxyOffIntegration(t *testing.
 				time.Time{},
 				false,
 				false,
+				"in-proxy-off",
 			)
 
+			router.SetRoute("claude", nil)
 			pools.Delete("claude", "")
 			h.manager.ProviderPoolChanged("claude")
 			waitForCondition(t, "waiting session released when proxy turned off", func() bool {
@@ -937,7 +951,7 @@ func TestQuotaWaitSubagentLifecycleIntegration(t *testing.T) {
 	t.Parallel()
 
 	t.Run(
-		"Should keep subagent open during quota wait and deliver single result on reopen (IT-009)",
+		"Should keep subagent open during quota wait and deliver single result on reopen (US-015.EC-2)",
 		func(t *testing.T) {
 			t.Parallel()
 			start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
@@ -947,7 +961,8 @@ func TestQuotaWaitSubagentLifecycleIntegration(t *testing.T) {
 			pools.Set("claude", "", ProviderPoolState{
 				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
 			})
-			h, db := newQuotaTestHarness(t, clock, pools, nil)
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, db := newQuotaTestHarness(t, clock, pools, router)
 			h.manager.quotaGate.firstOutputTimeout = 20 * time.Millisecond
 			h.manager.quotaGate.staggerSpacing = 10 * time.Millisecond
 			cleanupTestManager(t, h.manager)
@@ -959,8 +974,24 @@ func TestQuotaWaitSubagentLifecycleIntegration(t *testing.T) {
 			h.manager.SetSubagentService(svc)
 
 			var childPrompts atomic.Int32
+			parentRelease := make(chan struct{})
 			h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
 				ch := make(chan acp.AgentEvent, 4)
+				if strings.Contains(req.Message, "parent hold for delegate") {
+					go func() {
+						<-parentRelease
+						ch <- acp.AgentEvent{
+							Type: acp.EventTypeAgentMessage, SessionID: proc.handle.SessionID,
+							TurnID: req.TurnID, Text: "parent delegated", Timestamp: clock.Now(),
+						}
+						ch <- acp.AgentEvent{
+							Type: acp.EventTypeDone, SessionID: proc.handle.SessionID,
+							TurnID: req.TurnID, Timestamp: clock.Now(),
+						}
+						close(ch)
+					}()
+					return ch, nil
+				}
 				if strings.Contains(req.Message, "audit child quota task") {
 					n := childPrompts.Add(1)
 					if n == 1 {
@@ -1006,8 +1037,18 @@ func TestQuotaWaitSubagentLifecycleIntegration(t *testing.T) {
 				t.Fatal(err)
 			}
 
+			parentCh, err := h.manager.Prompt(ctx, parent.ID, "parent hold for delegate")
+			if err != nil {
+				t.Fatal(err)
+			}
+			waitForCondition(t, "parent turn active for delegation", func() bool {
+				return parent.IsPrompting() && parent.CurrentTurnID() != ""
+			})
 			caller := SubagentCaller{
-				WorkspaceID: h.workspaceID, SessionID: parent.ID, TurnID: "parent-turn-1", ToolCallID: "tc-delegate",
+				WorkspaceID: h.workspaceID,
+				SessionID:   parent.ID,
+				TurnID:      parent.CurrentTurnID(),
+				ToolCallID:  "tc-delegate",
 			}
 			sub, err := svc.Delegate(ctx, SubagentRequest{
 				Caller: caller,
@@ -1017,8 +1058,11 @@ func TestQuotaWaitSubagentLifecycleIntegration(t *testing.T) {
 				Mode:   "async",
 			})
 			if err != nil {
+				close(parentRelease)
 				t.Fatalf("Delegate() error = %v", err)
 			}
+			close(parentRelease)
+			_ = collectEvents(t, parentCh)
 
 			waitForCondition(t, "child enters quota wait and stays open", func() bool {
 				status, statusErr := svc.Status(ctx, caller, sub.ID)
@@ -1058,7 +1102,7 @@ func TestQuotaWaitSubagentLifecycleIntegration(t *testing.T) {
 func TestQuotaWaitIdleRuntimeReleaseIntegration(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should release idle provider process during quota wait and reload on permit (IT-011)", func(t *testing.T) {
+	t.Run("Should release idle provider process during quota wait and reload on permit (UT-024)", func(t *testing.T) {
 		t.Parallel()
 		start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
 		clock := newTestQuotaClock(start)
@@ -1067,7 +1111,8 @@ func TestQuotaWaitIdleRuntimeReleaseIntegration(t *testing.T) {
 		pools.Set("claude", "", ProviderPoolState{
 			Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
 		})
-		h, _ := newQuotaTestHarness(t, clock, pools, nil)
+		router := newBoundTestProxyRouter("claude", "r1")
+		h, _ := newQuotaTestHarness(t, clock, pools, router)
 		h.manager.quotaGate.firstOutputTimeout = 20 * time.Millisecond
 		h.manager.quotaGate.staggerSpacing = 10 * time.Millisecond
 		cleanupTestManager(t, h.manager)
@@ -1149,7 +1194,7 @@ func TestQuotaWaitAttemptExhaustionAndProgressResetIntegration(t *testing.T) {
 	t.Parallel()
 
 	t.Run(
-		"Should stop after 5 refusals without progress, clear waiting badge, and keep replay row (IT-013)",
+		"Should stop after 5 refusals without progress, clear waiting badge, and keep replay row (UT-035)",
 		func(t *testing.T) {
 			t.Parallel()
 			start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
@@ -1159,7 +1204,8 @@ func TestQuotaWaitAttemptExhaustionAndProgressResetIntegration(t *testing.T) {
 			pools.Set("claude", "", ProviderPoolState{
 				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
 			})
-			h, db := newQuotaTestHarness(t, clock, pools, nil)
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, db := newQuotaTestHarness(t, clock, pools, router)
 			h.manager.quotaGate.firstOutputTimeout = 20 * time.Millisecond
 			h.manager.quotaGate.staggerSpacing = 10 * time.Millisecond
 			cleanupTestManager(t, h.manager)
