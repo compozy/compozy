@@ -199,9 +199,11 @@ func quotaWaitExcludedOwner(turnState *promptTurnDispatchState) bool {
 	return quotaInputExcludedOwner(turnState.quotaInput)
 }
 
-// quotaInputExcludedOwner reports input of an automation act. The act run owns its own retry.
+// quotaInputExcludedOwner reports input that another service retries: the act run retries an automation
+// act, and the subagent service retries a subagent wake.
 func quotaInputExcludedOwner(input *quotaTurnInputSnapshot) bool {
-	return input != nil && input.syntheticKind == acp.PromptSyntheticKindAutomationAct
+	return input != nil && (input.syntheticKind == acp.PromptSyntheticKindAutomationAct ||
+		input.syntheticKind == subagentWakeKind)
 }
 
 // settleProviderQuotaTurn applies the pre-decided quota refusal plan and returns true when the turn
