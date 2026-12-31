@@ -93,15 +93,16 @@ their own retry rules.
 - An attempt that fails before the turn starts also counts as a refusal. A `provider_failure` transcript marker has the
   cause.
 - A silent turn counts as a refusal, with the same delays and limit. CompozyOS stops a turn with no progress for two
-  minutes when the whole pool is at its limit. It does not stop a turn with a running tool or an open question. An operator
-  cancel during this stop ends the wait. A steer does not.
+  minutes when the whole pool is at its limit. It does not stop a turn with a running tool or an open question. If the pool
+  stops waiting before the stop, the turn continues. An operator cancel during this stop ends the wait. A steer does not.
 - After five refusals without progress, the automatic attempts stop, and the operator decides. If the turn already
   did work, no prompt is kept and `quota_wait` is absent. The last `error` event then has no
   `provider_error.quota_wait`, so treat it as a normal provider error. A transcript marker records the stop.
 - The wait survives the end of the daemon: a restart, `compozy daemon stop`, an app quit, a computer reboot or a
-  crash. It also survives an agent process that exits by itself. The session is then `stopped`, and it opens again
-  when quota returns. You do not need to resume it. A stop, archive or
-  delete of the session ends the wait, also when the session was already stopped. The stop of a parent ends the wait of each child that stops with it. None of these actions adds a "not sent" marker.
+  crash. It also survives an agent process that exits by itself, and an agent error that ends the session. The session
+  is then `stopped`, and it opens again when quota returns. You do not need to resume it. A stop, archive or
+  delete of the session ends the wait, also when the session was already stopped. The stop of a parent ends the wait of each
+  child that stops with it. A stop by the owner of the session ends it too. None of these actions adds a "not sent" marker.
 - Five failed attempts to open the session set `attempts_ended`. An agent that exits again before its turn starts
   also counts. The daemon log has the cause. The attempts start again when the operator sends a prompt, or when the state
   of the pool, the route or the client key changes. A new client key does not end a wait.
@@ -114,12 +115,14 @@ their own retry rules.
 - If the daemon crashes while it starts a waiting prompt, the prompt returns to its wait when CompozyOS can prove that
   the turn did not start. If not, it gets a "not sent" marker, but the turn may have run. Check the files, commits
   and external effects before you send it again.
-- With `session.restart.auto_continue = false`, the session does not continue by itself after the daemon starts again
-  or after its agent process exits. If the turn already did work, the wait ends. A prompt that did not run stays saved, and it runs before the next prompt.
+- With `session.restart.auto_continue = false`, the session does not continue by itself after the daemon starts again.
+  If the turn already did work, the wait ends. A prompt that did not run stays saved, and it runs before the next
+  prompt. The setting has no effect when only the agent process exits: the wait stays, and the session opens again.
 - `provider_proxy.resume_sessions = false` shows the limit and does not continue the session.
 - The TTL of a spawned session stops during the wait.
 - `POST /api/workspaces/{workspace_id}/sessions/{session_id}/quota-wait/cancel` ends the wait. It has no CLI verb
-  and no native tool. A prompt that did not run gets a "not sent" marker.
+  and no native tool. A prompt that did not run gets a "not sent" marker. In a live session,
+  the next queued prompt then runs.
 
 ## Silence supervision and scheduling pressure
 

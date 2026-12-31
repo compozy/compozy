@@ -58,36 +58,40 @@ keys and fictional account names.
    Repeat, and connect again with a new client key during the wait. The sessions keep their wait and continue.
 9. Repeat step 8 after an agent wrote a file. The continuation does not write it again.
    Repeat step 8 with a server that does not answer the turn. After two minutes without progress, CompozyOS stops the turn, and the session
-   waits. `quota_wait.attempt` increases by one, also when the next turn is silent. Cancel the turn during the automatic stop. The wait
+   waits. `quota_wait.attempt` increases by one, also when the next turn is silent. The transcript on the web and the
+   phone has no stop sentence for the silent turn. Its `session.turn_quiesced` receipt has `stop_cause: "quota_wait"`. Repeat, but return an
+   account before the two minutes end. CompozyOS does not stop the turn. Repeat, and cancel the turn during the automatic stop. The wait
    ends. Repeat with a steer. The wait stays.
    Queue three messages from another agent and refuse their turn. The first message waits, and the other two return to the queue. Return an
    account. Each message runs one time, in order. The sender used `notify_on_complete`. It gets no result during the wait, and then it gets the
-   answer of the later turn.
+   answer of the later turn. An extension that reads the session gets the turn state `running` during the wait.
 10. During a wait, restart the daemon. The wait stays, and the session continues when an account returns. Repeat with
     `compozy daemon stop` and a later `compozy daemon start`, with an app quit, and with a killed daemon process. The result
     is the same each time, and each message runs one time. Stop a session during its wait, then restart the daemon and
     return an account. That session does not continue. Repeat with an archived session, with a deleted one, with a session that
-    was already stopped, and with a child whose parent you stop. Then set `session.restart.auto_continue = false` and
-    restart during a wait. No session continues by itself. A wait whose turn already did work ends. A message that did not
-    run stays saved, and it runs before the next message.
+    was already stopped, with a child whose parent you stop, and with a session that its owner stops. Then
+    set `session.restart.auto_continue = false` and restart during a wait. No session continues by itself. A wait whose turn already
+    did work ends. A message that did not run stays saved, and it runs before the next message.
 11. Refuse the same session five times. The automatic attempts stop, and the message stays. The notice reads
-    **Automatic resume stopped**, and `quota_wait.state` is `attempts_ended`. Send a new message. The message that did not run
-    goes first. Repeat with a turn that already did work. `quota_wait` is absent. The session shows the provider error
-    with its actions, and the transcript shows `Stopped continuing by itself after repeated quota refusals`.
+    **Automatic resume stopped**, and `quota_wait.state` is `attempts_ended`. An extension reads the turn
+    state `failed`. Send a new message. The message that did not run goes first. Repeat with a turn that already
+    did work. `quota_wait` is absent. The session shows the provider error with its actions, and the transcript shows `Stopped continuing by itself after repeated quota refusals`.
     Then return an account and make the start of the waiting turn fail. The transcript shows `The queued message still waits.`
     with the cause, and `quota_wait.attempt` increases by one. Restart the daemon and make the session fail to open five
     times. The notice reads **Automatic resume stopped**, and the message stays. Change the state of the pool. The session
     tries again. Repeat, but send a message in place of the pool change.
     Kill the agent process during a wait while the daemon runs. The session still reads **Waiting for quota**. Return an account. The
-    session opens again, and the message runs one time. Repeat with an agent that exits after each reopen and before its turn. After five
-    attempts, the notice reads **Automatic resume stopped**, and the message stays. Send a message. The attempts start again. Repeat with a
-    new client key in place of the message. Stop, archive and delete a session after its agent exits. The wait ends with no **Not sent** mark.
+    session opens again, and the message runs one time. Set `session.restart.auto_continue = false`, restart the
+    daemon, and repeat with a new wait, also after a turn that already did work. The session opens again too. Repeat with an agent that
+    exits after each reopen and before its turn. After five attempts, the notice reads **Automatic resume stopped**, and
+    the message stays. Send a message. The attempts start again. Repeat with a new client key in place of the message. Stop, archive and delete a session after its agent exits. The wait ends with no **Not sent** mark.
     Make the workspace of a waiting session unreadable and restart the daemon. The session stays in **Waiting for quota**. Correct the
     workspace. The session is in the order again after at most 30 seconds. Kill the daemon after it takes a waiting message and before the turn starts. After the next start, the message
     waits again and keeps its place and its attempt count. It then runs one time. Repeat, but kill the daemon after the turn
     starts and before its first output. The message shows **Not sent**, and it does not run by itself.
 12. Click **Don't continue** during a wait. The notice goes away, and a message that did not run shows **Not sent**. Repeat
-    with the cancel route. Then turn off **Continue sessions when quota returns** and refuse a turn. The notice reads
+    with the cancel route. Repeat with a second message in the queue of an open session. The second message runs,
+    and the canceled one does not. Then turn off **Continue sessions when quota returns** and refuse a turn. The notice reads
     **Automatic resume is off** and has no **Don't continue**. `quota_wait.state` is `resume_off`. Repeat, but turn the setting off
     during a wait whose message did not run. The notice adds that the waiting message runs before the new one, and it has
     **Don't continue**.

@@ -221,7 +221,9 @@ After rewind/clear, re-read navigation against the current transcript fences.
 
 Session resource reads include `stop_cause` with the existing `stop_reason`,
 `stop_detail`, `verified` and `escalated` fields. Use the cause to distinguish
-`user_requested` from `inactivity`; a session with no stop has no cause. The shared
+`user_requested` from `inactivity`; a session with no stop has no cause. `quota_wait` means that CompozyOS
+stopped a silent turn to wait for quota, not that a person stopped it. It is the cause in the turn receipt. A
+session has this cause only when that stop failed. The shared
 HTTP/UDS/CLI/native projection retains the persisted classification after reload.
 
 Turn cancellation also appends `session.turn_quiesced` to the canonical session
