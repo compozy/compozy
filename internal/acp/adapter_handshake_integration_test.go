@@ -336,9 +336,9 @@ func probeAdapterProvidersSet(
 		observed = observeAdapterArgv(ctx, process.PID, done, fixture.canary)
 	})
 	err := driver.applyProviderRoute(ctx, process, StartOpts{
-		AgentName:     adapterID,
-		ProviderName:  adapterID,
-		ProviderRoute: fixture.route,
+		AgentName:       adapterID,
+		ProviderName:    adapterID,
+		ProviderRouting: &StartProviderRouting{Route: fixture.route},
 	})
 	close(done)
 	monitor.Wait()

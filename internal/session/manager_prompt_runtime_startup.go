@@ -6,9 +6,39 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
+
+func (m *Manager) applyPromptRuntimePlan(
+	ctx context.Context,
+	session *Session,
+	snapshot *runtimeBindingSnapshot,
+	plan *promptRuntimePlan,
+	routeChanged bool,
+) (*AgentProcess, error) {
+	if snapshot.process == nil {
+		if proc, handled, err := m.bindUnboundPromptRuntime(ctx, session, snapshot, plan); handled {
+			return proc, err
+		}
+		return m.replacePromptRuntime(ctx, session, snapshot, plan)
+	}
+	sameProvider := strings.TrimSpace(snapshot.selection.Provider) == strings.TrimSpace(plan.selection.Provider)
+	if !sameProvider {
+		return m.replacePromptRuntime(ctx, session, snapshot, plan)
+	}
+	if routeChanged {
+		return m.replaceProviderProxyRouteRuntime(ctx, session, plan)
+	}
+	runtimeProvider := firstTrimmedNonEmpty(plan.runtime.agent.RuntimeProvider, plan.runtime.agent.Provider)
+	if RuntimeStrategyForProvider(runtimeProvider) == acp.RuntimeApplicationSessionConfig {
+		if configurator, ok := m.driver.(RuntimeConfigurator); ok {
+			return m.configureOrReplacePromptRuntime(ctx, session, configurator, snapshot, plan)
+		}
+	}
+	return m.replacePromptRuntime(ctx, session, snapshot, plan)
+}
 
 // preparePromptRuntimeStartupDefinition keeps the accepted startup prompt for a rebind of
 // the same runtime, and reassembles it when the prompt switches provider or model: the

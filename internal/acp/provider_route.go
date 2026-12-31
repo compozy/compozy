@@ -19,8 +19,70 @@ import (
 // CodeProviderProxyAgentUnsupported identifies an ACP adapter that lacks or refuses providers/set.
 const CodeProviderProxyAgentUnsupported = diagcontract.CodeProviderProxyAgentUnsupported
 
+const defaultProviderLabel = "provider"
+
 // ErrProviderProxyAgentUnsupported reports that an ACP adapter cannot accept provider proxy routing.
 var ErrProviderProxyAgentUnsupported = errors.New("acp: provider adapter cannot use a provider proxy")
+
+// StartProviderRouting carries optional provider proxy routing and model ownership metadata for one launch.
+type StartProviderRouting struct {
+	Route               ProviderRoute
+	ModelOwners         map[string]string
+	ModelFilterProvider string
+}
+
+func (o StartOpts) ProviderRouteValue() ProviderRoute {
+	if o.ProviderRouting == nil {
+		return nil
+	}
+	return o.ProviderRouting.Route
+}
+
+func (o StartOpts) ModelOwnersValue() map[string]string {
+	if o.ProviderRouting == nil {
+		return nil
+	}
+	return maps.Clone(o.ProviderRouting.ModelOwners)
+}
+
+func (o StartOpts) ModelFilterProviderValue() string {
+	if o.ProviderRouting == nil {
+		return ""
+	}
+	return o.ProviderRouting.ModelFilterProvider
+}
+
+// SetProviderRouting assigns or clears provider proxy routing metadata with an owned copy of modelOwners.
+func (o *StartOpts) SetProviderRouting(
+	route ProviderRoute,
+	modelOwners map[string]string,
+	filterProvider string,
+) {
+	trimmedFilter := strings.TrimSpace(filterProvider)
+	if route == nil && len(modelOwners) == 0 && trimmedFilter == "" {
+		o.ProviderRouting = nil
+		return
+	}
+	o.ProviderRouting = &StartProviderRouting{
+		Route:               route,
+		ModelOwners:         maps.Clone(modelOwners),
+		ModelFilterProvider: trimmedFilter,
+	}
+}
+
+// SetProviderRoute updates route and model ownership while preserving any configured filter provider.
+func (o *StartOpts) SetProviderRoute(route ProviderRoute, modelOwners map[string]string) {
+	o.SetProviderRouting(route, modelOwners, o.ModelFilterProviderValue())
+}
+
+func cloneStartProviderRouting(routing *StartProviderRouting) *StartProviderRouting {
+	if routing == nil {
+		return nil
+	}
+	cloned := *routing
+	cloned.ModelOwners = maps.Clone(routing.ModelOwners)
+	return &cloned
+}
 
 // ProviderRoute carries one resolved provider proxy route without exposing secret headers in logs.
 type ProviderRoute interface {
@@ -133,18 +195,19 @@ func (d *Driver) applyProviderRoute(
 	process *AgentProcess,
 	normalized StartOpts,
 ) error {
-	if normalized.ProviderRoute == nil {
+	route := normalized.ProviderRouteValue()
+	if route == nil {
 		return nil
 	}
-	if _, ok := normalized.ProviderRoute.(LaunchProviderRoute); ok {
-		process.setProviderRouteIdentity(normalized.ProviderRoute.Identity())
+	if _, ok := route.(LaunchProviderRoute); ok {
+		process.setProviderRouteIdentity(route.Identity())
 		return nil
 	}
 	providerName := providerRouteName(normalized)
 	if !process.CapsSnapshot().SupportsProviders {
 		return providerProxyAgentUnsupportedError(providerName, ErrProviderProxyAgentUnsupported)
 	}
-	req := normalized.ProviderRoute.SetRequest()
+	req := route.SetRequest()
 	secrets := providerRouteHeaderSecrets(req.Headers)
 	process.setProviderRouteSecrets(secrets)
 
@@ -157,27 +220,27 @@ func (d *Driver) applyProviderRoute(
 		scrubbed := scrubProviderRouteError(err, secrets)
 		return providerProxyAgentUnsupportedError(providerName, errors.Join(ErrProviderProxyAgentUnsupported, scrubbed))
 	}
-	process.setProviderRouteIdentity(normalized.ProviderRoute.Identity())
+	process.setProviderRouteIdentity(route.Identity())
 	return nil
 }
 
 func providerRouteName(opts StartOpts) string {
 	for _, candidate := range []string{
 		opts.ProviderName,
-		opts.ModelFilterProvider,
+		opts.ModelFilterProviderValue(),
 		opts.AgentName,
 	} {
 		if trimmed := strings.TrimSpace(candidate); trimmed != "" {
 			return trimmed
 		}
 	}
-	return "provider"
+	return defaultProviderLabel
 }
 
 func providerProxyAgentUnsupportedError(providerName string, cause error) error {
 	name := strings.TrimSpace(providerName)
 	if name == "" {
-		name = "provider"
+		name = defaultProviderLabel
 	}
 	message := fmt.Sprintf("This %s adapter cannot use a provider proxy.", name)
 	item := diagnostics.NewItem(
