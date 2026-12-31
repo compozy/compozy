@@ -26,7 +26,8 @@
   accounts by provider, reset windows, a pin, **Test now** on an account at its limit and a new menu bar item.
   A session that waits shows a notice above the transcript with **Continue with another agent…** and **Don't continue**. The session list, the board and
   subagent rows show the wait with its time. The transcript records the end of the wait and a message that was not sent. The mobile session menu, the session details and the screen reader label of a list row name the quota wait. The visible list row shows only the waiting icon. The phone has no notice, countdown or **Don't continue**. New `agents/provider-proxy.mdx`, and updated `provider-usage.mdx` and `providers.mdx`, in both locales.
-- **Skill.** `references/native-tools*.md`, `runtime-operations*.md` and `configuration.md` cover the state, the wait, and what an agent must not do.
+- **Skill.** `references/native-tools*.md`, `runtime-operations*.md` and the new `configuration-providers.md` cover the state, the wait, and what an agent must not do.
+  `configuration-providers.md` takes the provider sections of `configuration.md`, which was at its size limit.
 - **QA.** New [walk with the real server](../qa/scenarios/RT-provider-proxy.md), not verified, for the operator only. Updated [Usage](../qa/scenarios/APP-provider-usage-tray.md),
   [surfaces](../qa/scenarios/ET-provider-usage-surfaces.md) and [provider errors](../qa/scenarios/RT-provider-error-handoff.md).
 - **Glossary.** [Provider proxy](glossary.md#provider-proxy), [Pool](glossary.md#pool) and [Waiting for quota](glossary.md#waiting-for-quota).
@@ -611,7 +612,7 @@
 - **Isolation.** The install is shared by all profiles and workspaces of one home. It has no credential, project path, or account data.
   The adapter process keeps the environment, home, and working directory of its session.
 - **Web and docs.** Settings → Providers shows the adapter and the switch. Both site locales, the CLI reference, and the official skill
-  (`native-tools.md`, `configuration.md`, `runtime-operations.md`) describe the behavior.
+  (`native-tools.md`, `configuration-providers.md`, `runtime-operations.md`) describe the behavior.
 - **QA.** `RT-managed-acp-adapters` is new. `RT-acp-adapter-cold-start` now covers custom `npx` commands and the fallback.
 
 ## Hosted MCP split and exposure modes
@@ -2753,7 +2754,7 @@ usage scenarios updated by the spec's QA task.
   unaffected (the key is not workspace-scoped).
 - Web: Settings → Providers switch, Disabled group and filter; pickers and usage surfaces drop
   disabled providers. Docs: config reference and provider docs; official skill `skills/compozy/`
-  `references/configuration.md` documents the key.
+  `references/configuration-providers.md` documents the key.
 
 ## Usage backoff, one collection per account, sign-in after restart — issue #1302
 
@@ -7679,7 +7680,7 @@ promotes it.
   origins normalize to the backend API before selecting the Codex usage path.
 - **Official CompozyOS skill:** `skills/compozy/SKILL.md` router row; `references/native-tools.md` (two
   tools), `references/runtime-operations.md` §Provider Usage (verbs, routes, intent, statuses and recovery),
-  `references/configuration.md` §Provider Usage (keys, scope, settings route).
+  `references/configuration-providers.md` §Provider Usage (keys, scope, settings route).
 - **Web/Docs:** `web/src/systems/provider-usage/` (domain), OS tray slot, popover, overlay `usage`, Usage app
   (`/usage`), Settings → Provider usage section; `unsupported`/`disabled` rows fold into one closed trailing
   group in the popover and Usage app; Allow and the Keychain setting render only when `keychain_supported`. Site: `agents/provider-usage.mdx` tutorial (tray, popover,
