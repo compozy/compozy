@@ -404,7 +404,20 @@ func TestSessionProviderProxyRouteTransitionsAndHolds(t *testing.T) {
 				"http://127.0.0.1:8317",
 				nil,
 			))
-			h := newHarness(t, WithProviderProxy(router))
+			const boundSecretRef = "vault:providers/claude/api_key"
+			boundSlots := []compozyconfig.ProviderCredentialSlot{{
+				Name:      "api_key",
+				TargetEnv: "ANTHROPIC_API_KEY",
+				SecretRef: boundSecretRef,
+				Required:  true,
+			}}
+			h := newHarness(
+				t,
+				WithProviderProxy(router),
+				WithProviderSecretResolver(fakeProviderSecretResolver{
+					values: map[string]string{boundSecretRef: "test-bound-claude-credential"},
+				}),
+			)
 
 			resolved, err := h.resolver.Resolve(testutil.Context(t), h.workspaceID)
 			if err != nil {
@@ -412,6 +425,10 @@ func TestSessionProviderProxyRouteTransitionsAndHolds(t *testing.T) {
 			}
 			boundProvider := resolved.Config.Providers["claude"]
 			boundProvider.AuthMode = compozyconfig.ProviderAuthModeBoundSecret
+			boundProvider.AuthStatusCmd = ""
+			boundProvider.AuthLoginCmd = ""
+			boundProvider.AuthACPMethod = ""
+			boundProvider.CredentialSlots = boundSlots
 			resolved.Config.Providers["claude"] = boundProvider
 			h.resolver.upsert(&resolved)
 
@@ -451,11 +468,12 @@ func TestSessionProviderProxyRouteTransitionsAndHolds(t *testing.T) {
 			// Background model launch with bound_secret also stays direct.
 			launch := &BackgroundLaunch{
 				Agent: compozyconfig.ResolvedAgent{
-					Name:     "coder",
-					Provider: "claude",
-					Command:  "test-acp-driver",
-					Harness:  compozyconfig.ProviderHarnessACP,
-					AuthMode: compozyconfig.ProviderAuthModeBoundSecret,
+					Name:            "coder",
+					Provider:        "claude",
+					Command:         "test-acp-driver",
+					Harness:         compozyconfig.ProviderHarnessACP,
+					AuthMode:        compozyconfig.ProviderAuthModeBoundSecret,
+					CredentialSlots: boundSlots,
 				},
 				SpawnRole:   SpawnRoleBackground,
 				ProfileID:   store.DefaultProfileID,
