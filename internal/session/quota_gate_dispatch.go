@@ -218,7 +218,7 @@ func (m *Manager) evaluatePermittedQuotaWaitLocked(
 		pool := m.registerQuotaGateWaitLocked(
 			sessionID, key, wait.WaitStartedAt, notBefore, false, false, entryID,
 		)
-		m.armPoolNotBeforeTimerLocked(pool, now)
+		m.syncPoolTimerLocked(pool, now)
 		return quotaGateHold, true
 	}
 	return m.evaluatePermittedQuotaPoolStateLocked(sessionID, key, entryID, wait, notBefore, permit), true
@@ -278,16 +278,14 @@ func (m *Manager) registerBlockedQuotaWaitLocked(
 		return quotaGateKeep
 	}
 	pool := m.registerQuotaGateWaitLocked(sessionID, key, wait.WaitStartedAt, notBefore, false, false, entryID)
-	if !notBefore.IsZero() && notBefore.After(now) && pool.releasing {
-		m.armPoolNotBeforeTimerLocked(pool, now)
-	}
+	m.syncPoolTimerLocked(pool, now)
 	return quotaGateHold
 }
 
 func (m *Manager) evaluateNonWaitQuotaGate(
 	target *Session,
 	entry *store.SessionInputQueueEntry,
-	_ time.Time,
+	now time.Time,
 ) quotaGateDecision {
 	if !waitsForProviderReset(entry) || target == nil || target.isInternalRole() ||
 		queuedSyntheticKind(entry.SyntheticPrompt) == acp.PromptSyntheticKindAutomationAct {
@@ -303,7 +301,7 @@ func (m *Manager) evaluateNonWaitQuotaGate(
 	if decision, handled := m.evaluateNonWaitPermitLocked(target.ID, entry.ID, state, routed); handled {
 		return decision
 	}
-	return m.evaluateUnpermittedNonWaitLocked(target.ID, entry, state, key, routed)
+	return m.evaluateUnpermittedNonWaitLocked(target.ID, entry, state, key, routed, now)
 }
 
 func (m *Manager) evaluateNonWaitPermitLocked(
@@ -335,6 +333,7 @@ func (m *Manager) evaluateUnpermittedNonWaitLocked(
 	state ProviderPoolState,
 	key quotaGateKey,
 	routed bool,
+	now time.Time,
 ) quotaGateDecision {
 	g := &m.quotaGate
 	prevKey, registered := g.sessions[targetID]
@@ -347,7 +346,8 @@ func (m *Manager) evaluateUnpermittedNonWaitLocked(
 	}
 	if !routed {
 		if registered {
-			m.registerQuotaGateWaitLocked(targetID, prevKey, time.Time{}, time.Time{}, false, false, entry.ID)
+			pool := m.registerQuotaGateWaitLocked(targetID, prevKey, time.Time{}, time.Time{}, false, false, entry.ID)
+			m.syncPoolTimerLocked(pool, now)
 			return quotaGateHold
 		}
 		return quotaGateRun
@@ -364,12 +364,13 @@ func (m *Manager) evaluateUnpermittedNonWaitLocked(
 		return quotaGateRun
 	case ProviderPoolOpen:
 		pool := g.pools[key]
-		if registered || (pool != nil && (len(pool.entries) > 0 || pool.releasing)) {
+		if registered || (pool != nil && (poolHasEligibleEntryLocked(pool) || pool.releasing)) {
 			waitAt := entry.EnqueuedAt
 			if registered {
 				waitAt = time.Time{}
 			}
-			m.registerQuotaGateWaitLocked(targetID, key, waitAt, time.Time{}, false, false, entry.ID)
+			pool = m.registerQuotaGateWaitLocked(targetID, key, waitAt, time.Time{}, false, false, entry.ID)
+			m.syncPoolTimerLocked(pool, now)
 			return quotaGateHold
 		}
 		return quotaGateRun
@@ -407,6 +408,7 @@ func (m *Manager) onQuotaGatePoolTimer(key quotaGateKey, seq uint64) {
 		return
 	}
 	pool.releaseTimer = nil
+	pool.timerAt = time.Time{}
 	state, routed := m.lookupProviderPool(key.provider, key.model)
 	if routed && (state.Status != ProviderPoolOpen || !state.ResumeSessions) {
 		m.stopPoolReleaseLocked(pool)
@@ -414,8 +416,14 @@ func (m *Manager) onQuotaGatePoolTimer(key quotaGateKey, seq uint64) {
 		return
 	}
 	if pool.releasing && !pool.probeSettled {
+		if !pool.probeDeadline.IsZero() && pool.probeDeadline.After(now) {
+			m.syncPoolTimerLocked(pool, now)
+			g.mu.Unlock()
+			return
+		}
 		// 30s probe timeout elapsed without first output; release next session.
 		pool.probeSettled = true
+		pool.probeDeadline = time.Time{}
 	}
 	granted = m.startOrAdvancePoolReleaseLocked(pool, now)
 	g.mu.Unlock()
@@ -466,27 +474,4 @@ func sortedEligiblePoolEntries(pool *quotaGatePool) []*quotaGateEntry {
 		return strings.Compare(a.sessionID, b.sessionID)
 	})
 	return entries
-}
-
-func (m *Manager) closeQuotaGate() {
-	if m == nil {
-		return
-	}
-	g := &m.quotaGate
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	g.closed = true
-	for _, pool := range g.pools {
-		m.cancelPoolTimerLocked(pool)
-	}
-	for _, permit := range g.permits {
-		permit.expirySeq++
-		if permit.expiryTimer != nil {
-			permit.expiryTimer.Stop()
-		}
-	}
-	g.pools = nil
-	g.permits = nil
-	g.sessions = nil
-	g.reopenFailures = nil
 }
