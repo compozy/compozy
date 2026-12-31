@@ -3,26 +3,69 @@ package agybridge
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"unicode"
+
+	"github.com/compozy/compozy/internal/config"
+)
+
+const (
+	actionGenerateContent       = "generateContent"
+	actionStreamGenerateContent = "streamGenerateContent"
+	actionCountTokens           = "countTokens"
 )
 
 var redactedPlaceholder = []byte("[redacted]")
+
+type upstreamOrigin struct {
+	scheme string
+	host   string
+}
+
+func (o upstreamOrigin) valid() bool {
+	if o.scheme == "" || o.host == "" {
+		return false
+	}
+	_, ok := config.ProviderProxyOrigin(o.scheme + "://" + o.host)
+	return ok
+}
+
+func parseTrustedUpstreamOrigin(raw string) (upstreamOrigin, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if _, ok := config.ProviderProxyOrigin(trimmed); !ok {
+		return upstreamOrigin{}, false
+	}
+	parsed, err := url.Parse(trimmed)
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" ||
+		parsed.User != nil || parsed.Path != "" || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return upstreamOrigin{}, false
+	}
+	return upstreamOrigin{
+		scheme: parsed.Scheme,
+		host:   parsed.Host,
+	}, true
+}
 
 func parseModelActionPath(path string) (model, action string, ok bool) {
 	rest, found := strings.CutPrefix(path, modelsActionPrefix)
 	if !found || rest == "" {
 		return "", "", false
 	}
-	model, action, found = strings.Cut(rest, ":")
+	model, rawAction, found := strings.Cut(rest, ":")
 	if !found {
 		return "", "", false
 	}
-	switch action {
-	case "generateContent", "streamGenerateContent", "countTokens":
+	switch rawAction {
+	case actionGenerateContent:
+		action = actionGenerateContent
+	case actionStreamGenerateContent:
+		action = actionStreamGenerateContent
+	case actionCountTokens:
+		action = actionCountTokens
 	default:
 		return "", "", false
 	}
@@ -44,15 +87,55 @@ func isSafeModelPathSegment(model string) bool {
 	return true
 }
 
-func buildUpstreamActionURL(baseURL, model, action string, incoming url.Values) string {
-	target := strings.TrimRight(strings.TrimSpace(baseURL), "/") +
-		modelsActionPrefix + url.PathEscape(model) + ":" + action
-	if alt := strings.TrimSpace(incoming.Get("alt")); alt != "" {
-		q := url.Values{}
-		q.Set("alt", alt)
-		target += "?" + q.Encode()
+func allowedUpstreamQuery(incoming url.Values) string {
+	switch strings.TrimSpace(incoming.Get("alt")) {
+	case "sse":
+		return "alt=sse"
+	case "json":
+		return "alt=json"
+	default:
+		return ""
 	}
-	return target
+}
+
+func buildUpstreamActionURL(
+	origin upstreamOrigin,
+	model string,
+	action string,
+	rawQuery string,
+) (*url.URL, error) {
+	if !origin.valid() || !isSafeModelPathSegment(model) {
+		return nil, ErrRouteUnavailable
+	}
+	var canonicalAction string
+	switch action {
+	case actionGenerateContent:
+		canonicalAction = actionGenerateContent
+	case actionStreamGenerateContent:
+		canonicalAction = actionStreamGenerateContent
+	case actionCountTokens:
+		canonicalAction = actionCountTokens
+	default:
+		return nil, ErrRouteUnavailable
+	}
+	escapedModel := url.PathEscape(model)
+	path := modelsActionPrefix + model + ":" + canonicalAction
+	rawPath := ""
+	if escapedModel != model {
+		rawPath = modelsActionPrefix + escapedModel + ":" + canonicalAction
+	}
+	target := &url.URL{
+		Scheme:   origin.scheme,
+		Host:     origin.host,
+		Path:     path,
+		RawPath:  rawPath,
+		RawQuery: rawQuery,
+	}
+	if target.Scheme != origin.scheme || target.Host != origin.host ||
+		target.User != nil || target.Opaque != "" || target.Fragment != "" {
+		return nil, ErrRouteUnavailable
+	}
+	return target, nil
 }
 
 func copyRedactedResponseHeaders(dst, src http.Header, secret string) {
@@ -131,14 +214,103 @@ func matchingSecretPrefixLen(data, secret []byte) int {
 	return 0
 }
 
-func writeGenAIError(w http.ResponseWriter, status int, grpcStatus, message string) {
+func (b *Bridge) readActionRequestBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	if r.ContentLength > b.maxBodyBytes {
+		b.writeGenAIError(
+			w,
+			http.StatusRequestEntityTooLarge,
+			"INVALID_ARGUMENT",
+			"Request body exceeds the 128 MiB limit.",
+		)
+		return nil, false
+	}
+	limited := http.MaxBytesReader(w, r.Body, b.maxBodyBytes)
+	body, err := io.ReadAll(limited)
+	if err != nil {
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			b.writeGenAIError(
+				w,
+				http.StatusRequestEntityTooLarge,
+				"INVALID_ARGUMENT",
+				"Request body exceeds the 128 MiB limit.",
+			)
+			return nil, false
+		}
+		b.writeGenAIError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Failed to read request body.")
+		return nil, false
+	}
+	return body, true
+}
+
+func extractRequestToken(r *http.Request) string {
+	if auth := strings.TrimSpace(r.Header.Get("Authorization")); auth != "" {
+		scheme, token, ok := strings.Cut(auth, " ")
+		if ok && strings.EqualFold(strings.TrimSpace(scheme), "Bearer") {
+			return strings.TrimSpace(token)
+		}
+	}
+	return strings.TrimSpace(r.Header.Get("x-goog-api-key"))
+}
+
+func (b *Bridge) forwardModelAction(
+	w http.ResponseWriter,
+	r *http.Request,
+	binding tokenBinding,
+	targetModel string,
+	action string,
+	body []byte,
+) {
+	targetURL, err := buildUpstreamActionURL(binding.origin, targetModel, action, allowedUpstreamQuery(r.URL.Query()))
+	if err != nil {
+		b.writeGenAIError(w, http.StatusBadGateway, "UNAVAILABLE", "The provider proxy address is invalid.")
+		return
+	}
+	upReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost, targetURL.String(), bytes.NewReader(body))
+	if err != nil || upReq.URL.Scheme != binding.origin.scheme || upReq.URL.Host != binding.origin.host ||
+		upReq.URL.User != nil || upReq.URL.Opaque != "" || upReq.URL.Fragment != "" {
+		b.writeGenAIError(w, http.StatusBadGateway, "UNAVAILABLE", "The provider proxy address is invalid.")
+		return
+	}
+	upReq.Header.Set("Authorization", "Bearer "+binding.clientKey)
+	if contentType := strings.TrimSpace(r.Header.Get("Content-Type")); contentType != "" {
+		upReq.Header.Set("Content-Type", contentType)
+	} else {
+		upReq.Header.Set("Content-Type", "application/json")
+	}
+	if accept := strings.TrimSpace(r.Header.Get("Accept")); accept != "" {
+		upReq.Header.Set("Accept", accept)
+	}
+
+	// RoundTrip never follows Location redirects.
+	resp, err := b.transport.RoundTrip(upReq)
+	if err != nil {
+		if r.Context().Err() != nil {
+			return
+		}
+		b.writeGenAIError(w, http.StatusBadGateway, "UNAVAILABLE", "The provider proxy does not answer.")
+		return
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		b.writeGenAIError(w, http.StatusBadGateway, "UNAVAILABLE", "The provider proxy redirected the request.")
+		return
+	}
+	copyRedactedResponseHeaders(w.Header(), resp.Header, binding.clientKey)
+	w.WriteHeader(resp.StatusCode)
+	streamRedactedResponseBody(w, resp.Body, binding.clientKey)
+}
+
+func (b *Bridge) writeGenAIError(w http.ResponseWriter, status int, grpcStatus, message string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{
+	if err := json.NewEncoder(w).Encode(map[string]any{
 		"error": map[string]any{
 			"code":    status,
 			"message": message,
 			"status":  grpcStatus,
 		},
-	})
+	}); err != nil && b != nil && b.logger != nil {
+		b.logger.Debug("agybridge: write error response", "status", status, "error", err)
+	}
 }

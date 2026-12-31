@@ -3,7 +3,6 @@
 package agybridge
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
@@ -11,7 +10,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -19,8 +17,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/compozy/compozy/internal/config"
 )
 
 const (
@@ -65,6 +61,7 @@ func (u Upstream) MarshalJSON() ([]byte, error) {
 type tokenBinding struct {
 	routeID   string
 	baseURL   string
+	origin    upstreamOrigin
 	clientKey string
 	models    []string
 }
@@ -150,6 +147,10 @@ func (b *Bridge) URL() string {
 
 // EnsureStarted opens the single loopback listener on 127.0.0.1:0 if it is not yet running.
 func (b *Bridge) EnsureStarted() (string, error) {
+	return b.ensureStarted(context.Background())
+}
+
+func (b *Bridge) ensureStarted(ctx context.Context) (string, error) {
 	if b == nil {
 		return "", errors.New("agybridge: bridge is nil")
 	}
@@ -161,7 +162,11 @@ func (b *Bridge) EnsureStarted() (string, error) {
 	if b.server != nil {
 		return b.baseURL, nil
 	}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	var listenConfig net.ListenConfig
+	listener, err := listenConfig.Listen(ctx, "tcp", "127.0.0.1:0")
 	if err != nil {
 		return "", fmt.Errorf("agybridge: listen loopback: %w", err)
 	}
@@ -172,17 +177,15 @@ func (b *Bridge) EnsureStarted() (string, error) {
 	b.listener = listener
 	b.server = srv
 	b.baseURL = "http://" + listener.Addr().String()
-	b.serveWG.Add(1)
-	go func() {
-		defer b.serveWG.Done()
+	b.serveWG.Go(func() {
 		if serveErr := srv.Serve(listener); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
 			b.logger.Warn("agybridge: loopback server stopped", "error", serveErr)
 		}
-	}()
+	})
 	return b.baseURL, nil
 }
 
-func (b *Bridge) issueBoundToken(up Upstream) (string, func(), error) {
+func (b *Bridge) issueBoundToken(up Upstream, origin upstreamOrigin) (string, func(), error) {
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
 		return "", nil, fmt.Errorf("agybridge: generate token: %w", err)
@@ -191,6 +194,7 @@ func (b *Bridge) issueBoundToken(up Upstream) (string, func(), error) {
 	binding := &tokenBinding{
 		routeID:   strings.TrimSpace(up.RouteID),
 		baseURL:   strings.TrimSpace(up.BaseURL),
+		origin:    origin,
 		clientKey: strings.TrimSpace(up.ClientKey),
 		models:    slices.Clone(up.Models),
 	}
@@ -230,7 +234,7 @@ func (b *Bridge) PrepareLaunch(
 	if err != nil {
 		return LaunchConfig{}, err
 	}
-	return b.PrepareLaunchForUpstream(up, args, baseEnv)
+	return b.prepareLaunchForUpstream(ctx, up, args, baseEnv)
 }
 
 // PrepareLaunchForUpstream binds a resolved upstream route to a per-process ephemeral token for
@@ -241,10 +245,20 @@ func (b *Bridge) PrepareLaunchForUpstream(
 	args []string,
 	baseEnv []string,
 ) (LaunchConfig, error) {
+	return b.prepareLaunchForUpstream(context.Background(), up, args, baseEnv)
+}
+
+func (b *Bridge) prepareLaunchForUpstream(
+	ctx context.Context,
+	up Upstream,
+	args []string,
+	baseEnv []string,
+) (LaunchConfig, error) {
 	if b == nil {
 		return LaunchConfig{}, errors.New("agybridge: bridge is nil")
 	}
-	if _, ok := config.ProviderProxyOrigin(up.BaseURL); !ok || strings.TrimSpace(up.ClientKey) == "" {
+	origin, ok := parseTrustedUpstreamOrigin(up.BaseURL)
+	if !ok || strings.TrimSpace(up.ClientKey) == "" {
 		return LaunchConfig{}, ErrRouteUnavailable
 	}
 	advertised := AdvertisedModels(up.Models)
@@ -255,11 +269,11 @@ func (b *Bridge) PrepareLaunchForUpstream(
 	if err != nil {
 		return LaunchConfig{}, err
 	}
-	bridgeURL, err := b.EnsureStarted()
+	bridgeURL, err := b.ensureStarted(ctx)
 	if err != nil {
 		return LaunchConfig{}, err
 	}
-	token, release, err := b.issueBoundToken(up)
+	token, release, err := b.issueBoundToken(up, origin)
 	if err != nil {
 		return LaunchConfig{}, err
 	}
@@ -309,12 +323,12 @@ func (b *Bridge) Close(ctx context.Context) error {
 func (b *Bridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	binding, ok := b.authenticateRequest(r)
 	if !ok {
-		writeGenAIError(w, http.StatusUnauthorized, "UNAUTHENTICATED", "Invalid bridge token.")
+		b.writeGenAIError(w, http.StatusUnauthorized, "UNAUTHENTICATED", "Invalid bridge token.")
 		return
 	}
 	if r.URL.Path == modelsListPath {
 		if r.Method != http.MethodGet {
-			writeGenAIError(w, http.StatusNotFound, "NOT_FOUND", "Not found.")
+			b.writeGenAIError(w, http.StatusNotFound, "NOT_FOUND", "Not found.")
 			return
 		}
 		b.handleListModels(w, r, binding)
@@ -322,7 +336,7 @@ func (b *Bridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	model, action, ok := parseModelActionPath(r.URL.Path)
 	if !ok || r.Method != http.MethodPost {
-		writeGenAIError(w, http.StatusNotFound, "NOT_FOUND", "Not found.")
+		b.writeGenAIError(w, http.StatusNotFound, "NOT_FOUND", "Not found.")
 		return
 	}
 	b.handleModelAction(w, r, binding, model, action)
@@ -351,6 +365,7 @@ func (b *Bridge) authenticateRequest(r *http.Request) (tokenBinding, bool) {
 	return tokenBinding{
 		routeID:   matched.routeID,
 		baseURL:   matched.baseURL,
+		origin:    matched.origin,
 		clientKey: matched.clientKey,
 		models:    slices.Clone(matched.models),
 	}, true
@@ -381,26 +396,18 @@ func sameBoundRoute(binding tokenBinding, up Upstream) bool {
 	return true
 }
 
-func extractRequestToken(r *http.Request) string {
-	if auth := strings.TrimSpace(r.Header.Get("Authorization")); auth != "" {
-		scheme, token, ok := strings.Cut(auth, " ")
-		if ok && strings.EqualFold(strings.TrimSpace(scheme), "Bearer") {
-			return strings.TrimSpace(token)
-		}
-	}
-	return strings.TrimSpace(r.Header.Get("x-goog-api-key"))
-}
-
 func (b *Bridge) handleListModels(w http.ResponseWriter, r *http.Request, binding tokenBinding) {
 	models := b.resolveModelsForBinding(r.Context(), binding)
 	payload, err := genAIModelsPayload(AdvertisedModels(models))
 	if err != nil {
-		writeGenAIError(w, http.StatusInternalServerError, "INTERNAL", "Failed to encode model list.")
+		b.writeGenAIError(w, http.StatusInternalServerError, "INTERNAL", "Failed to encode model list.")
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(payload)
+	if _, writeErr := w.Write(payload); writeErr != nil {
+		b.logger.Debug("agybridge: write model list response", "error", writeErr)
+	}
 }
 
 func (b *Bridge) handleModelAction(
@@ -410,37 +417,17 @@ func (b *Bridge) handleModelAction(
 	requestedModel string,
 	action string,
 ) {
-	if r.ContentLength > b.maxBodyBytes {
-		writeGenAIError(
-			w,
-			http.StatusRequestEntityTooLarge,
-			"INVALID_ARGUMENT",
-			"Request body exceeds the 128 MiB limit.",
-		)
+	body, ok := b.readActionRequestBody(w, r)
+	if !ok {
 		return
 	}
-	limited := http.MaxBytesReader(w, r.Body, b.maxBodyBytes)
-	body, err := io.ReadAll(limited)
-	if err != nil {
-		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-			writeGenAIError(
-				w,
-				http.StatusRequestEntityTooLarge,
-				"INVALID_ARGUMENT",
-				"Request body exceeds the 128 MiB limit.",
-			)
-			return
-		}
-		writeGenAIError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Failed to read request body.")
-		return
-	}
-	if _, ok := config.ProviderProxyOrigin(binding.baseURL); !ok || binding.clientKey == "" {
-		writeGenAIError(w, http.StatusBadGateway, "UNAVAILABLE", "The provider proxy route is unavailable.")
+	if !binding.origin.valid() || binding.clientKey == "" {
+		b.writeGenAIError(w, http.StatusBadGateway, "UNAVAILABLE", "The provider proxy route is unavailable.")
 		return
 	}
 
 	thinkingLevel := ""
-	if action != "countTokens" {
+	if action != actionCountTokens {
 		thinkingLevel = extractThinkingLevel(body)
 	}
 	availableModels := b.resolveModelsForBinding(r.Context(), binding)
@@ -454,42 +441,9 @@ func (b *Bridge) handleModelAction(
 				norm,
 			)
 		}
-		writeGenAIError(w, http.StatusNotFound, "NOT_FOUND", msg)
+		b.writeGenAIError(w, http.StatusNotFound, "NOT_FOUND", msg)
 		return
 	}
 
-	targetURL := buildUpstreamActionURL(binding.baseURL, targetModel, action, r.URL.Query())
-	upReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost, targetURL, bytes.NewReader(body))
-	if err != nil {
-		writeGenAIError(w, http.StatusBadGateway, "UNAVAILABLE", "The provider proxy address is invalid.")
-		return
-	}
-	upReq.Header.Set("Authorization", "Bearer "+binding.clientKey)
-	if contentType := strings.TrimSpace(r.Header.Get("Content-Type")); contentType != "" {
-		upReq.Header.Set("Content-Type", contentType)
-	} else {
-		upReq.Header.Set("Content-Type", "application/json")
-	}
-	if accept := strings.TrimSpace(r.Header.Get("Accept")); accept != "" {
-		upReq.Header.Set("Accept", accept)
-	}
-
-	// RoundTrip never follows Location redirects.
-	resp, err := b.transport.RoundTrip(upReq)
-	if err != nil {
-		if r.Context().Err() != nil {
-			return
-		}
-		writeGenAIError(w, http.StatusBadGateway, "UNAVAILABLE", "The provider proxy does not answer.")
-		return
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
-		writeGenAIError(w, http.StatusBadGateway, "UNAVAILABLE", "The provider proxy redirected the request.")
-		return
-	}
-	copyRedactedResponseHeaders(w.Header(), resp.Header, binding.clientKey)
-	w.WriteHeader(resp.StatusCode)
-	streamRedactedResponseBody(w, resp.Body, binding.clientKey)
+	b.forwardModelAction(w, r, binding, targetModel, action, body)
 }
