@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -334,7 +333,7 @@ func (m *Manager) recentToolCallsForQuotaContinue(
 	}
 	resultsByID := make(map[string]string)
 	ordered := make([]quotaContinueToolCall, 0, len(events))
-	for _, row := range slices.Backward(events) {
+	for _, row := range events {
 		ev, decErr := transcript.UnmarshalAgentEvent(row.Content)
 		if decErr != nil {
 			continue

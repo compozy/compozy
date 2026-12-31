@@ -55,16 +55,18 @@ func providerAuthModeAllowsProxy(mode compozyconfig.ProviderAuthMode) bool {
 	return mode != compozyconfig.ProviderAuthModeBoundSecret && mode != compozyconfig.ProviderAuthModeNone
 }
 
+// effectiveProviderAuthModeForRoute reads the committed route first, because a runtime switch
+// replaces the provider that effectiveProviderAuthMode recorded at session creation.
 func (s *Session) effectiveProviderAuthModeForRoute() compozyconfig.ProviderAuthMode {
 	if s == nil {
 		return ""
 	}
 	s.mu.RLock()
-	authMode := s.effectiveProviderAuthMode
+	created := s.effectiveProviderAuthMode
 	route := s.providerRoute
 	s.mu.RUnlock()
-	if authMode != "" {
-		return authMode
+	if route.AuthMode == "" && created != "" {
+		return created
 	}
 	return providerConfigFromResolvedAgent(route).EffectiveAuthMode()
 }
