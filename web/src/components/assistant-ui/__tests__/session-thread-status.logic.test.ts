@@ -250,6 +250,42 @@ describe("thread status derivation", () => {
     ).toBeNull();
   });
 
+  // Invariant: a turn that CompozyOS stopped to wait for quota is never the operator's
+  // stop. A session that ended because that stop failed says so in the reader's language.
+  it("Should keep a quota wait apart from the operator's stop and localize its failure", () => {
+    const receipt = event({
+      type: "session.turn_quiesced",
+      turn_id: "a1",
+      raw: { scope: "turn", turn_id: "a1", verified: true, stop_cause: "quota_wait" },
+    });
+    const cancel = event({ type: "done", stop_reason: "cancelled" });
+    expect(lastSettledTurn([assistant([text, receipt, cancel])])).toMatchObject({
+      cause: "stopped",
+      stop: { kind: "quota_wait" },
+    });
+
+    const facts = {
+      state: "stopped",
+      stop_cause: "quota_wait",
+      stop_reason: "error",
+      stop_detail: "quota wait turn stop failed",
+    } as const;
+    const ended = event({ type: "session_stopped", stop_reason: "error" });
+    expect(lastSettledTurn([assistant([text, ended])], facts, "en")).toMatchObject({
+      cause: "failed",
+      failureCause: "couldn't stop the turn to wait for quota",
+    });
+    expect(lastSettledTurn([assistant([text, ended])], facts, "pt-BR")).toMatchObject({
+      cause: "failed",
+      failureCause: "não foi possível parar o turno para aguardar cota",
+    });
+    // The session record alone says the same before the transcript has the stop.
+    expect(lastSettledTurn([assistant([text])], facts, "pt-BR")).toMatchObject({
+      cause: "stopped",
+      stop: { kind: "other", detail: "não foi possível parar o turno para aguardar cota" },
+    });
+  });
+
   it("Should span every trailing message the daemon projected for the last turn", () => {
     // The daemon splits one turn into segments: the calls in one message, the
     // receipt in a later single-event message. The duration and the cause read

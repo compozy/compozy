@@ -29,6 +29,20 @@ OS authorization, and
 operator. CLI fallbacks are `compozy provider usage list|refresh`; statuses and recovery are
 in `references/runtime-operations-providers.md#provider-usage-experimental`.
 
+A row of a provider that uses the provider proxy adds `pool` (`state`, `accounts_total`,
+`accounts_available`, `reopens_at`) and `accounts`. Each account has `id`, `plan`, `state`
+(`available`, `waiting`, `off`, `needs_sign_in`), `available_at` and `windows`. The only window of the row
+has the ID `pool`, and its `used_percent` is the share of accounts that are not available. Agents always
+get hidden names for these accounts. These native tools also hide the e-mail address of a direct sign-in. The
+CLI, HTTP and UDS output shows that address, so do not copy it. Do not ask the operator for the full names.
+
+Provider proxy tool (experimental, same toolset): `compozy__provider_proxy_status` takes no input and is
+read-only. It returns the state, the routes, the pools and the recheck state of the CLIProxyAPI connection,
+without the address. Agents cannot connect, change or disconnect the proxy, or test an account. Those
+actions fail with `provider_proxy_operator_only`. Report the state and the `error.action` to the operator.
+CLI fallback: `compozy provider proxy status`. States, routes and recovery are in
+`references/runtime-operations-providers.md#provider-proxy-experimental`.
+
 With operator consent, Antigravity can also read the daemon user's unlocked Linux Secret Service keyring
 or Windows Credential Manager during a background refresh.
 

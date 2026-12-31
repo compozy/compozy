@@ -22,21 +22,37 @@ func (d *Driver) launchAgentProcess(ctx context.Context, normalized StartOpts) (
 	if err != nil {
 		return nil, err
 	}
-
 	policy, err := launchPermissionPolicy(normalized)
 	if err != nil {
 		return nil, err
 	}
 	launcher := d.launcherForStart(normalized)
 	identity := startOptsPreparedLaunchIdentity(normalized)
+	routeLaunch, err := prepareLaunchProviderRoute(
+		ctx,
+		&normalized,
+		command,
+		args,
+		append([]string(nil), identity.spec.Args...),
+		launchEnv(ctx, normalized),
+	)
+	if err != nil {
+		return nil, err
+	}
+	releaseRoute := true
+	defer func() {
+		if releaseRoute && routeLaunch.release != nil {
+			routeLaunch.release()
+		}
+	}()
 
 	handle, err := launcher.Launch(ctx, LaunchSpec{
 		Command:            normalized.Command,
 		ResolvedExecutable: identity.spec.ResolvedExecutable,
-		Args:               append([]string(nil), identity.spec.Args...),
+		Args:               routeLaunch.launchArgs,
 		Cwd:                normalized.Cwd,
 		AdditionalDirs:     append([]string(nil), normalized.AdditionalDirs...),
-		Env:                launchEnv(ctx, normalized),
+		Env:                routeLaunch.env,
 		adapter:            identity.spec.adapter,
 		trace:              startTraceFrom(ctx),
 	})
@@ -46,11 +62,94 @@ func (d *Driver) launchAgentProcess(ctx context.Context, normalized StartOpts) (
 			normalized.AgentName,
 			launchCommandIdentity(normalized.Command),
 			normalized.Cwd,
-			err,
+			scrubProviderRouteError(err, routeLaunch.secrets),
 		)
 	}
 	procCtx, cancelProcess := context.WithCancel(context.WithoutCancel(ctx))
-	terminalScope := LocalTerminalScope{
+	terminalScope := buildLaunchTerminalScope(&normalized)
+	toolHost := d.resolveLaunchToolHost(procCtx, &normalized, policy, terminalScope)
+	process := d.newAgentProcess(
+		procCtx,
+		cancelProcess,
+		normalized,
+		command,
+		routeLaunch.args,
+		handle,
+		toolHost,
+		policy,
+		terminalScope,
+	)
+	applyPreparedRouteLaunch(process, routeLaunch)
+	d.configureAgentConnection(process, handle, toolHost)
+	if err := d.registerLaunchedAgent(ctx, process, handle); err != nil {
+		return nil, err
+	}
+
+	releaseRoute = false
+	go process.waitForExit(ctx, d.processRecordTimeout)
+	return process, nil
+}
+
+type preparedRouteLaunch struct {
+	args       []string
+	launchArgs []string
+	env        []string
+	secrets    []string
+	release    func()
+	identity   string
+	active     bool
+}
+
+func prepareLaunchProviderRoute(
+	ctx context.Context,
+	normalized *StartOpts,
+	command string,
+	args []string,
+	launchArgs []string,
+	env []string,
+) (preparedRouteLaunch, error) {
+	prepared := preparedRouteLaunch{
+		args:       args,
+		launchArgs: launchArgs,
+		env:        env,
+	}
+	launchRoute, ok := normalized.ProviderRouteValue().(LaunchProviderRoute)
+	if !ok {
+		return prepared, nil
+	}
+	prep, err := launchRoute.PrepareLaunch(ctx, command, args, env)
+	if err != nil {
+		return preparedRouteLaunch{}, WrapFailure(
+			store.FailureHandshake,
+			"Provider proxy launch preparation failed",
+			fmt.Errorf("acp: prepare provider route for %q: %w", normalized.AgentName, err),
+		)
+	}
+	prepared.args = append([]string(nil), prep.Args...)
+	prepared.launchArgs = append([]string(nil), prep.Args...)
+	prepared.env = slices.Clone(prep.Env)
+	prepared.secrets = append([]string(nil), prep.Secrets...)
+	prepared.release = prep.Release
+	prepared.identity = launchRoute.Identity()
+	prepared.active = true
+	normalized.Command = effectiveCommandString(command, prepared.args)
+	return prepared, nil
+}
+
+func applyPreparedRouteLaunch(process *AgentProcess, route preparedRouteLaunch) {
+	if len(route.secrets) > 0 {
+		process.setProviderRouteSecrets(route.secrets)
+	}
+	if route.release != nil && !process.setProviderRouteRelease(route.release) {
+		return
+	}
+	if route.active {
+		process.setProviderRouteIdentity(route.identity)
+	}
+}
+
+func buildLaunchTerminalScope(normalized *StartOpts) LocalTerminalScope {
+	return LocalTerminalScope{
 		WorkspaceID:  normalized.WorkspaceID,
 		ProfileID:    normalized.ProfileID,
 		SessionID:    normalized.CompozySessionID,
@@ -58,41 +157,27 @@ func (d *Driver) launchAgentProcess(ctx context.Context, normalized StartOpts) (
 		ActorID:      normalized.AgentName,
 		AllowedRoots: append([]string{normalized.Cwd}, normalized.AdditionalDirs...),
 	}
+}
 
-	toolHost := normalized.ToolHost
-	if toolHost == nil {
-		toolHost = d.toolHost
+func (d *Driver) resolveLaunchToolHost(
+	procCtx context.Context,
+	normalized *StartOpts,
+	policy permissionPolicy,
+	terminalScope LocalTerminalScope,
+) ToolHost {
+	if normalized.ToolHost != nil {
+		return normalized.ToolHost
 	}
-	if toolHost == nil {
-		toolHost = newLocalToolHostFromPolicy(
-			procCtx,
-			normalized.Cwd,
-			policy,
-			d.logger,
-			WithLocalTerminalManager(d.terminals, terminalScope),
-		)
+	if d.toolHost != nil {
+		return d.toolHost
 	}
-
-	process := d.newAgentProcess(
+	return newLocalToolHostFromPolicy(
 		procCtx,
-		cancelProcess,
-		normalized,
-		command,
-		args,
-		handle,
-		toolHost,
+		normalized.Cwd,
 		policy,
-		terminalScope,
+		d.logger,
+		WithLocalTerminalManager(d.terminals, terminalScope),
 	)
-	d.configureAgentConnection(process, handle, toolHost)
-
-	if err := d.registerLaunchedAgent(ctx, process, handle); err != nil {
-		return nil, err
-	}
-
-	go process.waitForExit(ctx, d.processRecordTimeout)
-
-	return process, nil
 }
 
 func launchPermissionPolicy(normalized StartOpts) (permissionPolicy, error) {
@@ -173,6 +258,13 @@ func (d *Driver) newAgentProcess(
 		reviewerMode = strings.TrimSpace(normalized.ProviderConfig.ReviewerMode)
 		modeProvider = normalized.ProviderConfig.RuntimeProviderName(normalized.ProviderName)
 	}
+	modelFilterProvider := strings.TrimSpace(normalized.ModelFilterProviderValue())
+	if modelFilterProvider == "" {
+		modelFilterProvider = strings.TrimSpace(modeProvider)
+	}
+	if modelFilterProvider == "" {
+		modelFilterProvider = strings.TrimSpace(normalized.ProviderName)
+	}
 	return &AgentProcess{
 		logger:                   d.logger,
 		discardedProbe:           newAgyProbeFiles(normalized),
@@ -180,6 +272,9 @@ func (d *Driver) newAgentProcess(
 		PID:                      handle.PID(),
 		AgentName:                normalized.AgentName,
 		providerName:             normalized.ProviderName,
+		modelFilterProvider:      modelFilterProvider,
+		providerRouteActive:      normalized.ProviderRouteValue() != nil,
+		modelOwners:              normalized.ModelOwnersValue(),
 		reviewerMode:             reviewerMode,
 		modeProviderName:         modeProvider,
 		permissionDenials:        denials,
@@ -203,7 +298,7 @@ func (d *Driver) newAgentProcess(
 		actionGate:               d.actionGate,
 		contentObserver:          d.contentObserver,
 		permissionWaitResolver:   d.permissionWaitResolver,
-		permissionEventHandler:   normalized.PermissionEventHandler,
+		permissionEventHandler:   normalized.PermissionEventHandlerValue(),
 		elicitationAsker:         startElicitationAsker(normalized),
 		asyncElicitationResolved: startAsyncElicitationResolved(normalized),
 		compozySessionID:         normalized.CompozySessionID,
@@ -321,6 +416,7 @@ func (d *Driver) initializeConnection(
 			process.CapsSnapshot().SteerCapability,
 		),
 		SupportsHTTPMCP:               initializeResponse.AgentCapabilities.McpCapabilities.Http,
+		SupportsProviders:             initializeResponse.AgentCapabilities.Providers != nil,
 		SupportsLoadSession:           initializeResponse.AgentCapabilities.LoadSession,
 		SupportsCloseSession:          initializeResponse.AgentCapabilities.SessionCapabilities.Close != nil,
 		SupportsForkSession:           initializeResponse.AgentCapabilities.SessionCapabilities.Fork != nil,
@@ -340,6 +436,9 @@ func launchEnv(ctx context.Context, opts StartOpts) []string {
 	env := slices.Clone(opts.Env)
 	if opts.ForwardTraceParent {
 		env = providerenv.ApplyTraceParent(env, telemetry.TraceParent(ctx))
+	}
+	if usesLocalProviderBridge(opts.ProviderRouteValue()) {
+		env = applyLoopbackNoProxy(env)
 	}
 	return env
 }

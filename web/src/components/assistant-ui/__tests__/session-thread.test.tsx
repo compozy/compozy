@@ -856,6 +856,70 @@ describe("SessionThread transcript states", () => {
     }
   });
 
+  // Invariant: a refusal that started a quota wait is not an error of the turn, and a message that the
+  // operator stopped before it ran keeps its text and says "Not sent". Other messages stay as they are.
+  // Owner: thread rendering, canonical SessionThread transcript-state suite.
+  it("Should show a refused message as Not sent without an error", async () => {
+    const user = (turn: string, text: string): SessionMessage =>
+      ({
+        id: `user-${turn}`,
+        role: "user",
+        metadata: { turn_id: turn },
+        parts: [{ type: "text", text }],
+      }) as SessionMessage;
+    const events = (id: string, ...data: unknown[]): SessionMessage =>
+      ({
+        id,
+        role: "assistant",
+        parts: data.map(entry => ({ type: "data-compozy-event", data: entry })),
+      }) as SessionMessage;
+    renderThreadState({
+      status: "success",
+      messages: toReadonlyThreadMessages([
+        user("turn-1", "Read the report"),
+        {
+          id: "a1",
+          role: "assistant",
+          parts: [{ type: "text", text: "It is read." }],
+        } as SessionMessage,
+        user("turn-2", "Send the report"),
+        events(
+          "a2",
+          {
+            type: "error",
+            error: "HTTP 429 rate limit exceeded",
+            provider_error: {
+              code: "provider_rate_limited",
+              provider: "codex",
+              next_action: "wait",
+              guidance: "wait for quota",
+              occurrence_count: 1,
+              first_seen_at: "2026-12-30T14:00:00Z",
+              last_seen_at: "2026-12-30T14:00:00Z",
+              quota_wait: true,
+            },
+          },
+          {
+            type: "transcript_marker.created",
+            marker: {
+              kind: "transcript_marker.prompt_not_sent",
+              summary: "Not sent",
+              occurred_at: "2026-12-30T14:05:00Z",
+              evidence: { authored_text: "Send the report", user_turn_id: "turn-2" },
+            },
+          }
+        ),
+      ]),
+    });
+    const stopped = await screen.findByTestId("user-message-not-sent");
+    expect(stopped).toHaveTextContent("Not sent");
+    expect(document.querySelector('[data-message-id="user-turn-2"]')).toContainElement(stopped);
+    // The bubble shows the text one time, and nothing reads as a failure.
+    expect(screen.getAllByText("Send the report")).toHaveLength(1);
+    expect(screen.queryByTestId("session-error-detail")).not.toBeInTheDocument();
+    expect(screen.queryByText(/429/)).not.toBeInTheDocument();
+  });
+
   // Invariant (S18): an observed compaction is a `system` message the thread renders
   // as one visible row per compaction id, and a later projection of the same id
   // updates that row in place — never a second row, never a dropped one.
@@ -3263,6 +3327,55 @@ describe("SessionThread transcript states", () => {
     expect(screen.queryByText(/Running Preparing/)).not.toBeInTheDocument();
     // The fold is the one owner of "You stopped after 46s": no second status line.
     expect(screen.queryByTestId("session-stopped-row")).not.toBeInTheDocument();
+  });
+
+  // Invariant: the open fold names the operator only for the operator's own stop.
+  it.each([
+    ["user_requested", "You stopped after 7s"],
+    ["spawn_ttl_expired", "Stopped after 7s"],
+  ])("Should label a turn that a %s receipt closed", async (cause, label) => {
+    const transcript: SessionMessage[] = [
+      {
+        id: "turn-read",
+        role: "assistant",
+        parts: [
+          {
+            type: "tool-Read",
+            toolCallId: "pending-read",
+            state: "input-available",
+            input: { file_path: "third.md" },
+          },
+          {
+            type: "data-compozy-event",
+            data: {
+              type: "tool_call",
+              turn_id: "turn-read",
+              tool_call_id: "pending-read",
+              timestamp: "2026-12-12T12:00:00Z",
+            },
+          },
+        ],
+      },
+      {
+        id: "turn-read-receipt",
+        role: "assistant",
+        parts: [
+          {
+            type: "data-compozy-event",
+            data: {
+              type: "session.turn_quiesced",
+              turn_id: "turn-read",
+              timestamp: "2026-12-12T12:00:07Z",
+              raw: { scope: "turn", turn_id: "turn-read", verified: true, stop_cause: cause },
+            },
+          },
+        ],
+      },
+    ];
+    renderThreadState({ status: "success", messages: toReadonlyThreadMessages(transcript) });
+
+    expect((await screen.findByTestId("turn-fold-open-label")).textContent).toBe(label);
+    expect(screen.queryByTestId("live-tool")).not.toBeInTheDocument();
   });
 
   // A pending call and the daemon's session stop can be in separate turns.

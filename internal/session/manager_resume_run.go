@@ -58,6 +58,28 @@ func (m *Manager) closeSessionResumes() {
 	m.resumeLifecycle.mu.Unlock()
 }
 
+// HasActiveResumeOrLive reports whether a session currently owns an in-flight resume,
+// is pending activation, or is already live in memory.
+func (m *Manager) HasActiveResumeOrLive(sessionID string) bool {
+	if m == nil {
+		return false
+	}
+	target := strings.TrimSpace(sessionID)
+	if target == "" {
+		return false
+	}
+	m.resumeLifecycle.mu.Lock()
+	resuming := m.resumeLifecycle.runs[target] != nil
+	m.resumeLifecycle.mu.Unlock()
+	if resuming {
+		return true
+	}
+	if _, live := m.Get(target); live {
+		return true
+	}
+	return m.isPending(target)
+}
+
 func (m *Manager) waitForSessionResumes(ctx context.Context) error {
 	if ctx == nil {
 		return errors.New("session: wait for resumes context is required")

@@ -2,9 +2,11 @@ import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_routes";
 import { useLocale } from "@compozy/i18n/react";
 import { Check, Database, Plus, SearchX, Trash2, X } from "@compozy/ui/icons";
+import { useEffect, useEffectEvent, useRef } from "react";
 
 import { Alert, AlertAction, AlertDescription, Button, ConfirmDialog, Empty } from "@compozy/ui";
 
+import { isHostedBrowserMode } from "@/lib/hosted-browser-auth";
 import { useCreateProviderFocusRestore } from "@/hooks/routes/use-create-provider-focus-restore";
 import {
   useSettingsProvidersPage,
@@ -16,17 +18,33 @@ import {
   ProviderCard,
   ProviderCardGrid,
   ProviderDetailDialog,
+  ProviderProxyGroup,
   ProvidersToolbar,
   SettingsPageFrame,
   SettingsPageState,
   useSettingsTopbar,
+  type ProviderProxyTarget,
   type SettingsProviderEntry,
 } from "@/systems/settings";
 
-export function ProvidersSettingsPage() {
+export interface ProvidersSettingsPageProps {
+  /** The part of the Provider proxy group that a link opened this page on. */
+  proxyTarget?: ProviderProxyTarget;
+  onProxyTargetShown?: () => void;
+}
+
+export function ProvidersSettingsPage({
+  proxyTarget,
+  onProxyTargetShown,
+}: ProvidersSettingsPageProps = {}) {
   const locale = useLocale();
 
   const page = useSettingsProvidersPage();
+  const proxyGroupRef = useRef<HTMLDivElement>(null);
+  const revealProxy = () => {
+    proxyGroupRef.current?.scrollIntoView({ block: "start" });
+    proxyGroupRef.current?.focus({ preventScroll: true });
+  };
   const createProviderButtonRef = useCreateProviderFocusRestore(page.inspector.mode);
   // The action holds its place in the head while the list loads, so it does not pop in.
   useSettingsTopbar({
@@ -67,11 +85,20 @@ export function ProvidersSettingsPage() {
         <LastActionAlert action={page.lastAction} onDismiss={page.dismissLastAction} />
       ) : null}
 
-      <ProvidersCatalog page={page} />
+      <ProvidersCatalog onOpenProxy={revealProxy} page={page} />
 
       <ProviderAdaptersGroup />
 
-      <ProvidersInspector page={page} />
+      <ProviderProxyGroup
+        onReveal={revealProxy}
+        onTargetShown={onProxyTargetShown}
+        providers={page.providers}
+        readOnly={isHostedBrowserMode()}
+        ref={proxyGroupRef}
+        target={proxyTarget}
+      />
+
+      <ProvidersInspector onOpenProxy={revealProxy} page={page} />
 
       <ProviderDeleteDialog
         target={page.deleteTarget.mode === "open" ? page.deleteTarget.entry : null}
@@ -149,7 +176,7 @@ function providerCountMeta(counts: ProvidersPage["counts"], locale: Locale) {
   ];
 }
 
-function ProvidersCatalog({ page }: { page: ProvidersPage }) {
+function ProvidersCatalog({ page, onOpenProxy }: { page: ProvidersPage; onOpenProxy: () => void }) {
   const locale = useLocale();
 
   if (page.providers.length === 0) {
@@ -196,7 +223,13 @@ function ProvidersCatalog({ page }: { page: ProvidersPage }) {
           {page.filteredProviders.length > 0 ? (
             <ProviderCardGrid data-testid="settings-page-providers-list">
               {page.filteredProviders.map(provider => (
-                <ProviderCard key={provider.name} onOpen={page.openInspect} provider={provider} />
+                <ProviderCard
+                  key={provider.name}
+                  onOpen={page.openInspect}
+                  onOpenProxy={onOpenProxy}
+                  provider={provider}
+                  proxyRoute={page.proxyRouteOf(provider)}
+                />
               ))}
             </ProviderCardGrid>
           ) : null}
@@ -207,19 +240,44 @@ function ProvidersCatalog({ page }: { page: ProvidersPage }) {
   );
 }
 
-function ProvidersInspector({ page }: { page: ProvidersPage }) {
+function ProvidersInspector({
+  page,
+  onOpenProxy,
+}: {
+  page: ProvidersPage;
+  /** Shows the Provider proxy group and moves focus to it. */
+  onOpenProxy: () => void;
+}) {
+  const leavesForProxy = useRef(false);
   const { inspector } = page;
+  const closed = inspector.mode === "closed";
+  const openProxy = useEffectEvent(onOpenProxy);
+  // The dialog cannot give focus to the group: it moves on to the first control inside it. So the
+  // dialog leaves focus alone, and the group takes it when the dialog is gone.
+  useEffect(() => {
+    if (!closed || !leavesForProxy.current) return;
+    leavesForProxy.current = false;
+    openProxy();
+  }, [closed]);
   const inspectorEntry =
     inspector.mode === "inspect" || inspector.mode === "edit" ? inspector.entry : null;
   const inspectorDraft =
     inspector.mode === "edit" || inspector.mode === "create" ? inspector.draft : null;
 
+  const liveEntry = page.providers.find(provider => provider.name === inspectorEntry?.name) ?? null;
+
   return (
     <ProviderDetailDialog
-      open={inspector.mode !== "closed"}
+      finalFocus={() => !leavesForProxy.current}
+      onOpenProxy={() => {
+        leavesForProxy.current = true;
+        page.closeInspector();
+      }}
+      proxyRoute={liveEntry ? page.proxyRouteOf(liveEntry) : null}
+      open={!closed}
       mode={inspector.mode === "closed" ? "inspect" : inspector.mode}
       entry={inspectorEntry}
-      liveEntry={page.providers.find(provider => provider.name === inspectorEntry?.name) ?? null}
+      liveEntry={liveEntry}
       draft={inspectorDraft}
       error={page.inspectorError}
       warnings={page.inspectorWarnings}

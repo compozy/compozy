@@ -14,11 +14,12 @@ import (
 )
 
 var _ vault.Store = (*VaultRepo)(nil)
+var _ vault.ConditionalStore = (*VaultRepo)(nil)
 var _ vault.Store = transactionVaultStore{}
 
 type transactionVaultStore struct {
 	owner *VaultRepo
-	exec  globalSQLExecutor
+	exec  *store.WriteTx
 }
 
 func (s transactionVaultStore) PutVaultSecret(ctx context.Context, record vault.Record) error {
@@ -29,13 +30,22 @@ func (s transactionVaultStore) PutVaultSecret(ctx context.Context, record vault.
 		return errors.New("store: vault transaction is required")
 	}
 	if vault.IsCredentialTokenRecord(record.Ref, record.Kind) && record.EncryptedValue != "" {
-		return putVaultSecretWithExecutor(ctx, s.exec, record)
+		if err := putVaultSecretWithExecutor(ctx, s.exec, record); err != nil {
+			return err
+		}
+		normalizedRef := vault.NormalizeRef(record.Ref)
+		s.exec.AfterCommit(func() { s.owner.bumpRefVersion(normalizedRef) })
+		return nil
 	}
 	normalized, err := s.owner.normalizeVaultRecord(record)
 	if err != nil {
 		return err
 	}
-	return putVaultSecretWithExecutor(ctx, s.exec, normalized)
+	if err := putVaultSecretWithExecutor(ctx, s.exec, normalized); err != nil {
+		return err
+	}
+	s.exec.AfterCommit(func() { s.owner.bumpRefVersion(normalized.Ref) })
+	return nil
 }
 
 func (s transactionVaultStore) GetVaultSecret(ctx context.Context, ref string) (vault.Record, error) {
@@ -56,7 +66,14 @@ func (s transactionVaultStore) DeleteVaultSecret(ctx context.Context, ref string
 	if s.exec == nil {
 		return errors.New("store: vault transaction is required")
 	}
-	return deleteVaultSecretWithExecutor(ctx, s.exec, ref)
+	if err := deleteVaultSecretWithExecutor(ctx, s.exec, ref); err != nil {
+		return err
+	}
+	if s.owner != nil {
+		normalizedRef := vault.NormalizeRef(ref)
+		s.exec.AfterCommit(func() { s.owner.bumpRefVersion(normalizedRef) })
+	}
+	return nil
 }
 
 // PutVaultSecret stores one encrypted vault secret record.
@@ -69,7 +86,11 @@ func (g *VaultRepo) PutVaultSecret(ctx context.Context, record vault.Record) err
 		return err
 	}
 	if err := store.ExecuteWrite(ctx, g.db, func(_ context.Context, tx *store.WriteTx) error {
-		return putVaultSecretWithExecutor(ctx, tx, normalized)
+		if err := putVaultSecretWithExecutor(ctx, tx, normalized); err != nil {
+			return err
+		}
+		tx.AfterCommit(func() { g.bumpRefVersion(normalized.Ref) })
+		return nil
 	}); err != nil {
 		return err
 	}
@@ -211,11 +232,101 @@ func (g *VaultRepo) DeleteVaultSecret(ctx context.Context, ref string) error {
 	if normalized == "" {
 		return errors.New("store: vault secret ref is required")
 	}
-	return g.withImmediateTransaction(
+	return store.ExecuteWriteOperation(
 		ctx,
+		g.db,
 		"delete vault secret",
-		func(exec globalSQLExecutor) error { return deleteVaultSecretWithExecutor(ctx, exec, normalized) },
+		func(txCtx context.Context, tx *store.WriteTx) error {
+			if err := deleteVaultSecretWithExecutor(txCtx, tx, normalized); err != nil {
+				return err
+			}
+			tx.AfterCommit(func() { g.bumpRefVersion(normalized) })
+			return nil
+		},
 	)
+}
+
+// CompareAndSwapVaultSecret atomically replaces or deletes one secret when stored ciphertext and version match.
+func (g *VaultRepo) CompareAndSwapVaultSecret(
+	ctx context.Context,
+	ref string,
+	expected *vault.Record,
+	expectedVersion uint64,
+	replacement *vault.Record,
+) (uint64, bool, error) {
+	if err := g.checkReady(ctx, "compare and swap vault secret"); err != nil {
+		return 0, false, fmt.Errorf("store: compare and swap vault secret: %w", err)
+	}
+	normalized := vault.NormalizeRef(ref)
+	if normalized == "" {
+		return 0, false, errors.New("store: vault secret ref is required")
+	}
+	var normalizedReplacement *vault.Record
+	if replacement != nil {
+		next, err := g.normalizeVaultRecord(*replacement)
+		if err != nil {
+			return 0, false, fmt.Errorf("store: normalize replacement vault secret %q: %w", normalized, err)
+		}
+		if next.Ref != normalized {
+			return 0, false, fmt.Errorf("store: replacement ref %q does not match %q", next.Ref, normalized)
+		}
+		normalizedReplacement = &next
+	}
+	var (
+		version uint64
+		swapped bool
+	)
+	if err := store.ExecuteWrite(ctx, g.db, func(txCtx context.Context, tx *store.WriteTx) error {
+		if expectedVersion != 0 && g.refVersion(normalized) != expectedVersion {
+			return nil
+		}
+		current, err := getVaultSecretWithExecutor(txCtx, tx, normalized)
+		switch {
+		case errors.Is(err, vault.ErrSecretNotFound):
+			if expected != nil {
+				return nil
+			}
+		case err != nil:
+			return fmt.Errorf("store: read vault secret %q for compare-and-swap: %w", normalized, err)
+		default:
+			if expected == nil || current.EncryptedValue != expected.EncryptedValue {
+				return nil
+			}
+		}
+		if normalizedReplacement == nil {
+			if err := deleteVaultSecretWithExecutor(txCtx, tx, normalized); err != nil &&
+				!errors.Is(err, vault.ErrSecretNotFound) {
+				return fmt.Errorf("store: delete vault secret %q for compare-and-swap: %w", normalized, err)
+			}
+		} else if err := putVaultSecretWithExecutor(txCtx, tx, *normalizedReplacement); err != nil {
+			return fmt.Errorf("store: write vault secret %q for compare-and-swap: %w", normalized, err)
+		}
+		tx.AfterCommit(func() {
+			version = g.bumpRefVersion(normalized)
+			swapped = true
+		})
+		return nil
+	}); err != nil {
+		return 0, false, fmt.Errorf("store: compare and swap vault secret %q: %w", normalized, err)
+	}
+	return version, swapped, nil
+}
+
+func (g *VaultRepo) refVersion(normalized string) uint64 {
+	g.versionMu.Lock()
+	defer g.versionMu.Unlock()
+	return g.refVersions[normalized]
+}
+
+func (g *VaultRepo) bumpRefVersion(normalized string) uint64 {
+	g.versionMu.Lock()
+	defer g.versionMu.Unlock()
+	if g.refVersions == nil {
+		g.refVersions = map[string]uint64{}
+	}
+	next := g.refVersions[normalized] + 1
+	g.refVersions[normalized] = next
+	return next
 }
 
 func deleteVaultSecretWithExecutor(ctx context.Context, exec globalSQLExecutor, ref string) error {

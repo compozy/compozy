@@ -75,16 +75,11 @@ func (n *daemonNativeTools) sessionStop(
 		return toolspkg.ToolResult{}, err
 	}
 	if info.State == session.StateStopped {
-		if children != nil {
-			children.RequestStopDescendants(ctx, info.WorkspaceID, target)
+		if result, handled, err := n.handleAlreadyStoppedNativeSession(
+			ctx, req.ToolID, target, info, input.Processes, children,
+		); handled {
+			return result, err
 		}
-		if err := n.finishSessionProcessPolicy(ctx, input.Processes, info); err != nil {
-			return toolspkg.ToolResult{}, err
-		}
-		return structuredResult(contract.SessionStopPayload{
-			SessionID: target, Status: "already-stopped", State: info.State,
-			Verified: true, Escalated: info.StopEscalated,
-		}, "already-stopped")
 	}
 	manager, ok := n.deps.Sessions.(nativeSessionStopper)
 	if !ok {
@@ -107,6 +102,41 @@ func (n *daemonNativeTools) sessionStop(
 		}, "stopping")
 	}
 	return n.awaitSessionStop(ctx, manager, req.ToolID, target, info, input.Processes)
+}
+
+// handleAlreadyStoppedNativeSession cancels pending quota waits for a stopped session. If a quota
+// reopen or another resume is already active (or the session became live), it returns handled=false
+// so sessionStop continues through RequestStopWithCause with the caller's actor.
+func (n *daemonNativeTools) handleAlreadyStoppedNativeSession(
+	ctx context.Context,
+	toolID toolspkg.ToolID,
+	target string,
+	info *session.Info,
+	processes contract.SessionProcessPolicy,
+	children core.SessionDescendantStopper,
+) (toolspkg.ToolResult, bool, error) {
+	if canceler, ok := n.deps.Sessions.(interface {
+		CancelStoppedSessionQuotaWaits(context.Context, string) error
+	}); ok {
+		if err := canceler.CancelStoppedSessionQuotaWaits(ctx, target); err != nil {
+			return toolspkg.ToolResult{}, true, nativeSessionOrchestrationError(toolID, err)
+		}
+	}
+	if checker, ok := n.deps.Sessions.(interface{ HasActiveResumeOrLive(string) bool }); ok &&
+		checker.HasActiveResumeOrLive(target) {
+		return toolspkg.ToolResult{}, false, nil
+	}
+	if children != nil {
+		children.RequestStopDescendants(ctx, info.WorkspaceID, target)
+	}
+	if err := n.finishSessionProcessPolicy(ctx, processes, info); err != nil {
+		return toolspkg.ToolResult{}, true, err
+	}
+	res, err := structuredResult(contract.SessionStopPayload{
+		SessionID: target, Status: "already-stopped", State: info.State,
+		Verified: true, Escalated: info.StopEscalated,
+	}, "already-stopped")
+	return res, true, err
 }
 
 func (n *daemonNativeTools) awaitSessionStop(

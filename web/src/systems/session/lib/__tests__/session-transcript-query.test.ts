@@ -363,4 +363,41 @@ describe("session transcript presentation", () => {
     ).toEqual([providerError, otherTurnMarker]);
     expect(flattenTranscriptMessages(transcriptData([providerError]))).toEqual([providerError]);
   });
+
+  it("Should keep the provider_failure marker when the error of the turn started a quota wait", () => {
+    const refusal = message("refusal", [
+      {
+        type: "data-compozy-event",
+        data: {
+          type: "error",
+          turn_id: "turn-quota",
+          error: "HTTP 429 rate limit exceeded",
+          provider_error: {
+            code: "provider_rate_limited",
+            provider: "codex",
+            next_action: "wait",
+            guidance: "wait for quota",
+            occurrence_count: 1,
+            first_seen_at: "2026-12-30T14:00:00Z",
+            last_seen_at: "2026-12-30T14:00:00Z",
+            quota_wait: true,
+          },
+        },
+      },
+    ]);
+    const marker = message("marker", [
+      {
+        type: "data-compozy-event",
+        data: {
+          type: "transcript_marker.created",
+          turn_id: "turn-quota",
+          title: "transcript_marker.provider_failure",
+          text: "HTTP 429 rate limit exceeded",
+        },
+      },
+    ]);
+
+    expect(flattenTranscriptMessages(transcriptData([refusal, marker]))).toEqual([marker]);
+    expect(flattenTranscriptMessages(transcriptData([refusal]))).toEqual([refusal]);
+  });
 });

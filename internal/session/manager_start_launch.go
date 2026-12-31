@@ -37,6 +37,10 @@ func (m *Manager) prepareSessionLaunch(
 	if err != nil {
 		return acp.StartOpts{}, startupFailure("session provider startup failed", err)
 	}
+	startOpts, err = m.applySessionProviderProxyRoute(ctx, runtime.agent, startOpts)
+	if err != nil {
+		return acp.StartOpts{}, startupFailure("session provider proxy route failed", err)
+	}
 	preHookCommand := strings.TrimSpace(startOpts.Command)
 	preHookOpts := startOpts
 	preHookOpts.MCPServers = slices.Clone(startOpts.MCPServers)

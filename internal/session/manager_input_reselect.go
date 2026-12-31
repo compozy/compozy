@@ -36,14 +36,27 @@ func (m *Manager) selectUnblockedInput(
 	_, limited := m.sessionProviderLimit(session)
 	for {
 		_, waiting := m.deferredActInputs.Load(selected.ID)
-		if !waiting {
-			blocked := limited && waitsForProviderReset(selected) ||
+		dropped, dropFailed := m.dropEndedQuotaReplay(ctx, session, selected)
+		if dropFailed {
+			// The followers of that message are also in the queue, so no later entry starts before the retry.
+			return deferred, false, true
+		}
+		if !waiting && !dropped {
+			gateDecision := m.evaluateQuotaGateForEntry(session, selected)
+			blocked := gateDecision != quotaGateRun ||
+				(limited && waitsForProviderReset(selected)) ||
 				selected.OwnerKind == store.SessionInputOwnerSynthetic &&
 					m.earlyStopWakeBlocked(ctx, session.ID, selected.SyntheticPrompt)
 			if !blocked {
 				return deferred, true, false
 			}
-			retry = true
+			if selected.QuotaWait != nil && selected.QuotaWait.Mode == store.SessionInputQuotaWaitModeReplay &&
+				gateDecision != quotaGateRun {
+				return deferred, false, false
+			}
+			if gateDecision == quotaGateRun {
+				retry = true
+			}
 		}
 		deferred = append(deferred, selected.ID)
 		next, found, err := m.inputQueue.PeekNext(ctx, session.ID, deferred...)
@@ -258,4 +271,73 @@ func inputDispatchFailureCode(cause error) string {
 		return "provider_unavailable"
 	}
 	return "dispatch_failed"
+}
+
+func (m *Manager) claimSelectedQueuedInput(
+	ctx context.Context,
+	session *Session,
+	target string,
+	selected *store.SessionInputQueueEntry,
+	deferred []string,
+) (store.SessionInputQueueEntry, bool, error) {
+	var entry store.SessionInputQueueEntry
+	var claimed bool
+	claim := func(ctx context.Context) error {
+		var err error
+		entry, claimed, err = m.inputQueue.ClaimSelected(ctx, target, selected.ID, deferred...)
+		return err
+	}
+	var err error
+	if selected.HumanIngress && !selected.AppIngress {
+		err = claim(ctx)
+	} else {
+		err = m.withDailyBudgetAdmission(ctx, target, claim)
+	}
+	if err != nil {
+		return store.SessionInputQueueEntry{}, false, err
+	}
+	m.applyQueuedInputInstancePause(ctx, session, entry.PausedInstance)
+	return entry, claimed, nil
+}
+
+func (m *Manager) handleChangedQueuedInputClaim(
+	session *Session,
+	target string,
+	selectedID string,
+	entry *store.SessionInputQueueEntry,
+	attempt int,
+) bool {
+	if !m.releaseQueuedInput(session, target, entry.ID, entry.AttemptCount) {
+		return false
+	}
+	if attempt == maxQueuedInputSelectAttempts {
+		m.sessionLogger(session).Warn(
+			"session: queued input selection kept changing; retrying shortly",
+			"peeked_entry_id", selectedID, "claimed_entry_id", entry.ID, "attempts", attempt,
+		)
+	}
+	return true
+}
+
+// retryQueuedInputDispatch returns the entry to the queue when the cause is not a failure of the entry.
+func (m *Manager) retryQueuedInputDispatch(session *Session, target string, entry *queuedInput, cause error) bool {
+	retryLookup := errors.Is(cause, errSpawnWakeLookup) || errors.Is(cause, store.ErrDailyBudgetRecoveryPending)
+	waitForChild := errors.Is(cause, errSpawnWakeInputPending)
+	notActive := errors.Is(cause, ErrSessionNotActive)
+	if !errors.Is(cause, ErrPromptInProgress) && !notActive && !retryLookup && !waitForChild {
+		return false
+	}
+	m.releaseQueuedInput(session, target, entry.id, entry.attemptCount)
+	if notActive && entry.quotaWait != nil && isUnrequestedProcessExit(session) {
+		if _, live := m.Get(target); !live {
+			m.reconcileQuotaWaitAfterStoppedFinalization(m.fallbackLifecycleContext(), session)
+		}
+	}
+	if retryLookup {
+		m.sessionLogger(session).Warn("session: retry child wake lookup", "entry_id", entry.id, "error", cause)
+	}
+	if retryLookup || waitForChild {
+		m.scheduleQueuedInputReselect(target)
+	}
+	return true
 }

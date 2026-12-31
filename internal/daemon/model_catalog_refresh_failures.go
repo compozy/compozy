@@ -18,6 +18,11 @@ type modelCatalogProfilePreflighter interface {
 	ProfileDiscoveryPreflight(ctx context.Context, profileID string) error
 }
 
+type modelCatalogProfileOverlayPreflighter interface {
+	UsesProfileProviderConfig() bool
+	ProfileDiscoveryPreflight(ctx context.Context, profileID string) error
+}
+
 // modelCatalogFailureCauses deduplicates warnings until the cause changes or recovers.
 type modelCatalogFailureCauses struct {
 	mu     sync.Mutex
@@ -85,6 +90,10 @@ func (s *modelCatalogHoldSweep) causeChanged(
 	if scoped, ok := preflighter.(modelCatalogProfilePreflighter); ok && scoped.UsesProfileCredentials() {
 		key.profileID = profileID
 		preflight = func(ctx context.Context) error { return scoped.ProfileDiscoveryPreflight(ctx, profileID) }
+	} else if overlay, ok := preflighter.(modelCatalogProfileOverlayPreflighter); ok &&
+		overlay.UsesProfileProviderConfig() && strings.TrimSpace(profileID) != "" {
+		key.profileID = profileID
+		preflight = func(ctx context.Context) error { return overlay.ProfileDiscoveryPreflight(ctx, profileID) }
 	}
 	preflightErr, checked := s.results[key]
 	if !checked {

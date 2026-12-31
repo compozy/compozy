@@ -7,7 +7,11 @@ import {
 } from "@compozy/client-core";
 import type { InfiniteData } from "@tanstack/react-query";
 
-import { isProviderErrorEvent, isProviderFailureMarker } from "./provider-error";
+import {
+  isProviderErrorEvent,
+  isProviderFailureMarker,
+  isQuotaWaitRefusal,
+} from "./provider-error";
 
 import type {
   NormalizedSessionTranscriptEntry,
@@ -68,11 +72,13 @@ function providerFailureParts(message: SessionMessage): readonly ProviderFailure
     if (!marker && event.type !== "error") continue;
     const turnID = eventTurnID(part, event);
     if (!turnID) continue;
+    // The transcript draws no error for a quota wait, so that error never replaces a marker.
+    const diagnostic = isProviderErrorEvent(event) && !isQuotaWaitRefusal(event);
     failures ??= [];
     failures.push({
       index,
       turnID,
-      kind: marker ? "marker" : isProviderErrorEvent(event) ? "diagnostic" : "error",
+      kind: marker ? "marker" : diagnostic ? "diagnostic" : "error",
     });
   }
   const result = failures ?? noFailureParts;
@@ -150,7 +156,9 @@ function addressToolParts(
  * `provider_failure` marker for the same turn, and the transcript shows one.
  * The marker wins by default; an `error` carrying an actionable provider
  * diagnostic (auth lapse, rate limit) wins instead because it names the
- * provider, the next step, and the occurrence context the marker lacks.
+ * provider, the next step, and the occurrence context the marker lacks. An
+ * `error` that started a quota wait draws nothing, so a marker beside it means
+ * that the wait failed, and the marker stays.
  */
 export function flattenTranscriptMessages(
   data: SessionTranscriptData | undefined

@@ -19,7 +19,8 @@ import { SessionInspectorSection, SessionInspectorSectionHead } from "./session-
  * Where a session came from, on the inspection surface: the session that
  * started it, and for a continued or forked one the kind and anchor, the seed
  * the daemon used, and a bind-time `route_not_found` in the daemon's own words.
- * A session without a creator record or a derived origin renders nothing.
+ * A session that runs through the provider proxy says so. The proxy selects an account for each
+ * request, so no account is named. A session without any of these facts renders nothing.
  */
 export function SessionInspectorOriginSection({
   session,
@@ -32,7 +33,8 @@ export function SessionInspectorOriginSection({
 
   const origin = sessionOriginLedgerValue(session, locale);
   const startedBy = sessionStartedBy(session.started_by);
-  if (origin === null && startedBy === null) return null;
+  const routed = session.runtime?.provider_route === "proxy";
+  if (origin === null && startedBy === null && !routed) return null;
   const seed = origin === null ? null : sessionSeedView(session, locale);
   const routeFailure = origin === null ? null : sessionRouteFailure(session);
   return (
@@ -74,6 +76,14 @@ export function SessionInspectorOriginSection({
             valueTitle={routeFailure}
           >
             <span className="truncate text-destructive">{routeFailure}</span>
+          </PropertyRow>
+        ) : null}
+        {routed ? (
+          <PropertyRow
+            data-testid="ledger-account"
+            label={m.session_inspector_account({}, { locale })}
+          >
+            {m.session_inspector_account_provider_proxy({}, { locale })}
           </PropertyRow>
         ) : null}
       </div>

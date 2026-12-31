@@ -16,7 +16,14 @@ import (
 type InputQueueSummary struct {
 	QueueGeneration int64
 	PendingInputs   int
-	Cap             int
+	// KeptInputs is the part of PendingInputs that runs only after a person continues the session.
+	KeptInputs int
+	Cap        int
+}
+
+// RunnableInputs returns the number of pending inputs that run without a person.
+func (s InputQueueSummary) RunnableInputs() int {
+	return max(0, s.PendingInputs-s.KeptInputs)
 }
 
 // ListAll returns active and stopped sessions discovered from on-disk metadata.
@@ -268,9 +275,16 @@ func (m *Manager) InputQueueSummary(ctx context.Context, id string) (InputQueueS
 	if err != nil {
 		return InputQueueSummary{}, fmt.Errorf("session: read input queue summary for %q: %w", target, err)
 	}
+	kept := 0
+	if summary.PendingActive > 0 {
+		if kept, err = m.keptInputCount(ctx, target); err != nil {
+			return InputQueueSummary{}, err
+		}
+	}
 	return InputQueueSummary{
 		QueueGeneration: summary.Generation,
 		PendingInputs:   summary.PendingActive,
+		KeptInputs:      kept,
 		Cap:             m.busyInput.QueueCap,
 	}, nil
 }

@@ -53,6 +53,8 @@ func newPromptRequestDispatchState(
 ) *promptTurnDispatchState {
 	state := newPromptTurnDispatchState(session, req.turnID, req.turnSource, message)
 	state.runID = strings.TrimSpace(req.runID)
+	state.quotaWait = req.quotaWaitValue().Clone()
+	state.quotaInput = snapshotQuotaTurnInput(req, message)
 	return state
 }
 

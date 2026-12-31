@@ -106,30 +106,30 @@ type StartOpts struct {
 	Cwd               string
 	AdditionalDirs    []string
 	// Env inherits when nil; explicit empty excludes parent entries except OS-required variables.
-	Env                    []string
-	MCPServers             []compozyconfig.MCPServer
-	Permissions            compozyconfig.PermissionMode
-	SystemPrompt           string
-	StartupManifest        StartupManifest
-	SystemPromptDelivery   SystemPromptDeliveryMode
-	PreferredModel         string
-	ReasoningEffort        string
-	Speed                  speedpkg.Speed
-	ACPOptions             []SessionConfigOptionSelection
-	RuntimeStrategy        RuntimeApplicationStrategy
-	LaunchModelID          string
-	ResumeSessionID        string
-	Launcher               Launcher
-	ToolHost               ToolHost
-	ToolGateway            ToolExecutionGateway
-	ProviderName           string
-	ProviderConfig         *compozyconfig.ProviderConfig
-	ProviderAuthEnv        *authproviders.ProbeEnv
-	PermissionEventHandler func(AgentEvent, bool)
-	MCPStartup             *MCPStartupHooks
-	FinalizeStartup        func(context.Context) (string, StartupManifest, error)
-	CheckInTools           bool
-	Inspection             bool
+	Env                  []string
+	MCPServers           []compozyconfig.MCPServer
+	Permissions          compozyconfig.PermissionMode
+	SystemPrompt         string
+	StartupManifest      StartupManifest
+	SystemPromptDelivery SystemPromptDeliveryMode
+	PreferredModel       string
+	ReasoningEffort      string
+	Speed                speedpkg.Speed
+	ACPOptions           []SessionConfigOptionSelection
+	RuntimeStrategy      RuntimeApplicationStrategy
+	LaunchModelID        string
+	ResumeSessionID      string
+	Launcher             Launcher
+	ToolHost             ToolHost
+	ToolGateway          ToolExecutionGateway
+	ProviderName         string
+	ProviderConfig       *compozyconfig.ProviderConfig
+	ProviderAuthEnv      *authproviders.ProbeEnv
+	ProviderRouting      *StartProviderRouting
+	MCPStartup           *MCPStartupHooks
+	FinalizeStartup      func(context.Context) (string, StartupManifest, error)
+	CheckInTools         bool
+	Inspection           bool
 	// InputOnly marks a daemon-owned child that only transforms its prompt. The
 	// Claude Agent Bridge then skips built-in tools, user MCP servers, plugins,
 	// skills, hooks, and instruction files; other providers ignore it. Tool and
@@ -336,6 +336,7 @@ type Caps struct {
 	PermissionModeDegraded        bool
 	SteerCapability               compozyconfig.SteerCapability
 	SupportsHTTPMCP               bool
+	SupportsProviders             bool
 	SupportsLoadSession           bool
 	SupportsCloseSession          bool
 	SupportsForkSession           bool
@@ -358,6 +359,7 @@ func CloneCaps(caps Caps) Caps {
 		PermissionModeDegraded:        caps.PermissionModeDegraded,
 		SteerCapability:               caps.SteerCapability,
 		SupportsHTTPMCP:               caps.SupportsHTTPMCP,
+		SupportsProviders:             caps.SupportsProviders,
 		SupportsLoadSession:           caps.SupportsLoadSession,
 		SupportsCloseSession:          caps.SupportsCloseSession,
 		SupportsForkSession:           caps.SupportsForkSession,

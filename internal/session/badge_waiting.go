@@ -5,19 +5,29 @@ func WaitingOnFor(signals []WorkSignal) WaitingOn {
 	var reason WaitingOn
 	for _, signal := range signals {
 		switch signal.Kind {
+		case WorkSignalProviderQuota:
+			return WaitingOnProviderQuota
 		case WorkSignalActiveChild,
 			WorkSignalAwaitingReply,
 			WorkSignalLoopRun,
 			WorkSignalTaskLease,
 			WorkSignalHeldInput:
-			return WaitingOnSessions
+			reason = WaitingOnSessions
 		case WorkSignalActiveMonitor, WorkSignalScheduledWait:
-			reason = WaitingOnMonitor
+			if reason == "" {
+				reason = WaitingOnMonitor
+			}
 		}
 	}
 	return reason
 }
 
 func waitingFromInfo(info *Info) bool {
-	return info != nil && info.Supervision != nil && WaitingOnFor(info.Supervision.WorkSignals) != ""
+	if info == nil {
+		return false
+	}
+	if info.QuotaWait.IsActiveWait() {
+		return true
+	}
+	return info.Supervision != nil && WaitingOnFor(info.Supervision.WorkSignals) != ""
 }

@@ -117,6 +117,11 @@ func (m *Manager) commitStopIntent(
 	if info.State == StateStopping {
 		run.onCommitted = nil
 	}
+	if !m.preservesQuotaWaitsForStop(ctx, session.ID, cause, detail) {
+		if err := m.cancelQuotaWaitsForLifecycle(ctx, session.ID, "session_stopped"); err != nil {
+			return false, nil, err
+		}
+	}
 	writeMeta, promptSetupDone, err := session.prepareStopWithIdleGuard(
 		m.now(),
 		cause,
@@ -131,7 +136,9 @@ func (m *Manager) commitStopIntent(
 // commitRecoveredStop decides run's guard for a session a previous daemon left
 // stopping. Resume and take-over both refuse it while its process may run, so the
 // decision needs no transition of its own.
-func (m *Manager) commitRecoveredStop(ctx context.Context, run *sessionStopRun, meta *store.SessionMeta) error {
+func (m *Manager) commitRecoveredStop(
+	ctx context.Context, run *sessionStopRun, meta *store.SessionMeta, cause StopCause, detail string,
+) error {
 	if run.guard == nil {
 		return nil
 	}
@@ -142,6 +149,11 @@ func (m *Manager) commitRecoveredStop(ctx context.Context, run *sessionStopRun, 
 	}
 	if err := run.guard.check(ctx, sessionInfoFromMeta(meta)); err != nil {
 		return err
+	}
+	if !m.preservesQuotaWaitsForStop(ctx, meta.ID, cause, detail) {
+		if err := m.cancelQuotaWaitsForLifecycle(ctx, meta.ID, "session_stopped"); err != nil {
+			return err
+		}
 	}
 	run.stopCommitted = true
 	return nil

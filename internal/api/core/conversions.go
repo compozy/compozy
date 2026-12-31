@@ -65,6 +65,7 @@ func (parts sessionRowParts) payload(info *session.Info, spawnMaxChildren int, n
 		Badge:                     badge,
 		BoardColumn:               session.BoardColumnFor(badge, ""),
 		WaitingOn:                 sessionPayloadWaitingOn(info, badge),
+		QuotaWait:                 sessionQuotaWaitPayload(info.QuotaWait),
 		Attachable:                session.AttachableForInfo(info, now),
 		AttachedTo:                strings.TrimSpace(info.AttachedTo),
 		AttachExpiresAt:           cloneTimePtr(info.AttachExpiresAt),
@@ -364,10 +365,30 @@ func SessionPayloadsForWorkspace(
 }
 
 func sessionPayloadWaitingOn(info *session.Info, badge session.Badge) session.WaitingOn {
-	if badge != session.BadgeWaiting || info == nil || info.Supervision == nil {
+	if badge != session.BadgeWaiting || info == nil {
+		return ""
+	}
+	if info.QuotaWait.IsActiveWait() {
+		return session.WaitingOnProviderQuota
+	}
+	if info.Supervision == nil {
 		return ""
 	}
 	return session.WaitingOnFor(info.Supervision.WorkSignals)
+}
+
+func sessionQuotaWaitPayload(wait *session.QuotaWaitInfo) *contract.SessionQuotaWaitPayload {
+	if wait == nil {
+		return nil
+	}
+	return &contract.SessionQuotaWaitPayload{
+		Provider:       wait.Provider,
+		Since:          wait.Since.UTC(),
+		Until:          cloneTimePtr(wait.Until),
+		Attempt:        wait.Attempt,
+		State:          wait.State,
+		MessageWaiting: wait.MessageWaiting,
+	}
 }
 
 func sessionRuntimePayloadFromInfo(info *session.Info) contract.SessionRuntimePayload {
@@ -380,5 +401,6 @@ func sessionRuntimePayloadFromInfo(info *session.Info) contract.SessionRuntimePa
 		Selected:          contract.PromptRuntimeSelectionPayloadFromSelection(info.SelectedRuntime),
 		SelectionRevision: info.RuntimeSelectionRevision,
 		ACPSessionID:      info.ACPSessionID,
+		ProviderRoute:     info.ProviderRoute,
 	}
 }

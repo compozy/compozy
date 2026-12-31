@@ -9,11 +9,22 @@ Inspect the toolset with `compozy toolsets info compozy__provider_usage`.
 
 Bold inputs are required. Approval assumes `approve-reads` with no additional grants or restrictions. The actual request can change the decision.
 
+## `compozy__provider_proxy_status`
+
+**Provider Proxy Status**
+
+Read the provider proxy state, routes and account counts (experimental).
+
+- Risk · `read`
+- Approval · automatic
+- Inputs · None
+- CLI · `compozy tool info compozy__provider_proxy_status`
+
 ## `compozy__provider_usage_list`
 
 **Provider Usage List**
 
-Read cached provider usage for the caller&#39;s profile (experimental). Never contacts providers.
+Read cached provider usage, pool counts, and masked accounts for the caller&#39;s profile (experimental). Never contacts providers.
 
 - Risk · `read`
 - Approval · automatic

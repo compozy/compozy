@@ -10,6 +10,43 @@ import (
 	"strings"
 )
 
+// GetAgentSkillReview Read exact proposed skill contents (experimental)
+func (c *Client) GetAgentSkillReview(ctx context.Context, params GetAgentSkillReviewParams) (*AgentSkillReviewResponse, error) {
+	path := "/api/agent-skill-reviews/{id}"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AgentSkillReviewResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetAgentSoulParams carries the path, query, and header parameters.
+type GetAgentSoulParams struct {
+	XCompozySessionID string `url:"X-Compozy-Session-ID"`
+	XCompozyAgent     string `url:"X-Compozy-Agent"`
+}
+
+// GetAgentSoul Inspect the resolved Soul read model for the calling agent
+func (c *Client) GetAgentSoul(ctx context.Context, params GetAgentSoulParams) (*AgentSoulPayload, error) {
+	path := "/api/agent/soul"
+	headers := http.Header{}
+	headers.Set("X-Compozy-Session-ID", params.XCompozySessionID)
+	headers.Set("X-Compozy-Agent", params.XCompozyAgent)
+	var out AgentSoulPayload
+	if err := c.doContent(ctx, "GET", path, headers, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // GetAutomationJobParams carries the path, query, and header parameters.
 type GetAutomationJobParams struct {
 	ID          string  `url:"id"`
@@ -402,28 +439,4 @@ func (c *Client) GetCredentialSigningContext(ctx context.Context) (*CredentialSi
 // GetCredentialSourceParams carries the path, query, and header parameters.
 type GetCredentialSourceParams struct {
 	Profile *string `url:"profile"`
-}
-
-// GetCredentialSource Read the credential connection
-func (c *Client) GetCredentialSource(ctx context.Context, params GetCredentialSourceParams) (*CredentialSourceResponse, error) {
-	path := "/api/credentials/source"
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out CredentialSourceResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetDoctorParams carries the path, query, and header parameters.
-type GetDoctorParams struct {
-	Only    *string `url:"only"`
-	Exclude *string `url:"exclude"`
-	Quiet   *bool   `url:"quiet"`
 }

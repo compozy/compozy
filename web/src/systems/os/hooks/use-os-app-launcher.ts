@@ -10,8 +10,8 @@ export const USAGE_ROUTE: OsWindowRoute = { pathname: "/usage", search: {} };
 export interface OsAppLauncher {
   /** Opens (or focuses) the Usage app. */
   openUsage(): void;
-  /** Opens Settings at one section. */
-  openSettingsSection(slug: SettingsSectionSlug): void;
+  /** Opens Settings at one section. The search names a part of that section. */
+  openSettingsSection(slug: SettingsSectionSlug, search?: OsWindowRoute["search"]): void;
 }
 
 /**
@@ -30,8 +30,8 @@ export function useOsAppLauncher(): OsAppLauncher {
       }
       coordinator.userNavigate(USAGE_ROUTE);
     },
-    openSettingsSection: slug => {
-      const route = { pathname: settingsSectionPath(slug), search: {} };
+    openSettingsSection: (slug, search = {}) => {
+      const route = { pathname: settingsSectionPath(slug), search };
       if (commandsAvailable) {
         void coordinator.userOpen({ app: "settings", route });
         return;

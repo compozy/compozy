@@ -7,14 +7,28 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/compozy/compozy/internal/ctxlock"
 )
+
+const maxSwapSecretAttempts = 4
 
 // Service resolves env-backed and vault-backed secret references.
 type Service struct {
-	store     Store
-	keys      KeyProvider
-	lookupEnv func(string) (string, bool)
-	now       func() time.Time
+	store       Store
+	keys        KeyProvider
+	lookupEnv   func(string) (string, bool)
+	now         func() time.Time
+	writeMu     ctxlock.Mutex
+	refVersions map[string]uint64
+}
+
+// SecretRollback captures one atomic secret mutation so rollback only reverts the exact stored ciphertext and version.
+type SecretRollback struct {
+	ref     string
+	prior   *Record
+	written *Record
+	version uint64
 }
 
 // Option customizes the vault service.
@@ -75,6 +89,10 @@ func (s *Service) PutSecret(ctx context.Context, ref string, kind string, plaint
 	if err := ValidateSecretRef(normalized); err != nil {
 		return Metadata{}, err
 	}
+	if err := s.writeMu.LockContext(ctx); err != nil {
+		return Metadata{}, fmt.Errorf("vault: acquire write lock for put %q: %w", normalized, err)
+	}
+	defer s.writeMu.Unlock()
 	normalizedKind := strings.TrimSpace(kind)
 	if normalizedKind == "" {
 		existing, err := s.store.GetVaultSecret(ctx, normalized)
@@ -86,7 +104,12 @@ func (s *Service) PutSecret(ctx context.Context, ref string, kind string, plaint
 			return Metadata{}, err
 		}
 	}
-	return s.putSecret(ctx, normalized, normalizedKind, plaintext)
+	meta, err := s.putSecret(ctx, normalized, normalizedKind, plaintext)
+	if err != nil {
+		return Metadata{}, err
+	}
+	s.bumpRefVersionLocked(normalized)
+	return meta, nil
 }
 
 func (s *Service) putSecret(ctx context.Context, normalized, normalizedKind, plaintext string) (Metadata, error) {
@@ -210,11 +233,194 @@ func (s *Service) ListMetadata(ctx context.Context, prefix string) ([]Metadata, 
 
 // DeleteSecret removes one vault-backed ref.
 func (s *Service) DeleteSecret(ctx context.Context, ref string) error {
+	if ctx == nil {
+		return errors.New("vault: delete secret context is required")
+	}
 	normalized := NormalizeRef(ref)
 	if err := ValidateSecretRef(normalized); err != nil {
 		return err
 	}
-	return s.store.DeleteVaultSecret(ctx, normalized)
+	if err := s.writeMu.LockContext(ctx); err != nil {
+		return fmt.Errorf("vault: acquire write lock for delete %q: %w", normalized, err)
+	}
+	defer s.writeMu.Unlock()
+	if err := s.store.DeleteVaultSecret(ctx, normalized); err != nil {
+		return err
+	}
+	s.bumpRefVersionLocked(normalized)
+	return nil
+}
+
+// SwapSecret atomically updates or deletes ref when its plaintext differs from value and returns a rollback token.
+func (s *Service) SwapSecret(
+	ctx context.Context,
+	ref string,
+	kind string,
+	value string,
+) (*SecretRollback, bool, error) {
+	if ctx == nil {
+		return nil, false, errors.New("vault: swap secret context is required")
+	}
+	normalized := NormalizeRef(ref)
+	if err := ValidateSecretRef(normalized); err != nil {
+		return nil, false, err
+	}
+	if err := s.writeMu.LockContext(ctx); err != nil {
+		return nil, false, fmt.Errorf("vault: acquire write lock for swap %q: %w", normalized, err)
+	}
+	defer s.writeMu.Unlock()
+	for range maxSwapSecretAttempts {
+		if err := ctx.Err(); err != nil {
+			return nil, false, fmt.Errorf("vault: swap secret %q canceled: %w", normalized, err)
+		}
+		prior, priorPlain, err := s.readPriorRecord(ctx, normalized)
+		if err != nil {
+			return nil, false, err
+		}
+		if (prior == nil && value == "") || (prior != nil && priorPlain == value) {
+			return nil, false, nil
+		}
+		next, err := s.buildReplacementRecord(normalized, kind, value, prior)
+		if err != nil {
+			return nil, false, err
+		}
+		version, swapped, err := s.compareAndSwapRecord(ctx, normalized, prior, 0, next)
+		if err != nil {
+			return nil, false, err
+		}
+		if swapped {
+			return &SecretRollback{ref: normalized, prior: prior, written: next, version: version}, true, nil
+		}
+	}
+	return nil, false, errors.New("vault: concurrent secret modification")
+}
+
+// RevertSecret atomically restores a prior secret only when the stored ciphertext and version still match rb.
+func (s *Service) RevertSecret(ctx context.Context, rb *SecretRollback) (bool, error) {
+	if rb == nil {
+		return false, nil
+	}
+	if ctx == nil {
+		return false, errors.New("vault: revert secret context is required")
+	}
+	if err := s.writeMu.LockContext(ctx); err != nil {
+		return false, fmt.Errorf("vault: acquire write lock for revert %q: %w", rb.ref, err)
+	}
+	defer s.writeMu.Unlock()
+	_, swapped, err := s.compareAndSwapRecord(ctx, rb.ref, rb.written, rb.version, rb.prior)
+	if err != nil {
+		return false, fmt.Errorf("vault: revert secret %q: %w", rb.ref, err)
+	}
+	return swapped, nil
+}
+
+func (s *Service) readPriorRecord(ctx context.Context, normalized string) (*Record, string, error) {
+	record, err := s.store.GetVaultSecret(ctx, normalized)
+	if errors.Is(err, ErrSecretNotFound) {
+		return nil, "", nil
+	}
+	if err != nil {
+		return nil, "", fmt.Errorf("vault: read prior secret %q: %w", normalized, err)
+	}
+	identity, err := newCiphertextIdentity(normalized, record.Kind)
+	if err != nil {
+		return nil, "", fmt.Errorf("vault: build ciphertext identity for %q: %w", normalized, err)
+	}
+	key, err := s.keys.Key()
+	if err != nil {
+		return nil, "", fmt.Errorf("vault: load encryption key for %q: %w", normalized, err)
+	}
+	plain, err := decryptValue(key, record.EncryptedValue, identity)
+	if err != nil {
+		return nil, "", fmt.Errorf("vault: decrypt prior secret %q: %w", normalized, err)
+	}
+	return &record, plain, nil
+}
+
+func (s *Service) buildReplacementRecord(
+	normalized string,
+	kind string,
+	value string,
+	prior *Record,
+) (*Record, error) {
+	if value == "" {
+		return nil, nil
+	}
+	normalizedKind := strings.TrimSpace(kind)
+	if normalizedKind == "" && prior != nil {
+		normalizedKind = prior.Kind
+	}
+	key, err := s.keys.Key()
+	if err != nil {
+		return nil, fmt.Errorf("vault: load encryption key for replacement %q: %w", normalized, err)
+	}
+	identity, err := newCiphertextIdentity(normalized, normalizedKind)
+	if err != nil {
+		return nil, fmt.Errorf("vault: build replacement ciphertext identity for %q: %w", normalized, err)
+	}
+	encrypted, err := encryptValue(key, value, identity)
+	if err != nil {
+		return nil, fmt.Errorf("vault: encrypt replacement secret %q: %w", normalized, err)
+	}
+	now := s.now()
+	return &Record{
+		Ref:            normalized,
+		Kind:           normalizedKind,
+		EncryptedValue: encrypted,
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}, nil
+}
+
+func (s *Service) compareAndSwapRecord(
+	ctx context.Context,
+	normalized string,
+	expected *Record,
+	expectedVersion uint64,
+	replacement *Record,
+) (uint64, bool, error) {
+	if cs, ok := s.store.(ConditionalStore); ok {
+		version, swapped, err := cs.CompareAndSwapVaultSecret(ctx, normalized, expected, expectedVersion, replacement)
+		if err != nil {
+			return 0, false, fmt.Errorf("vault: compare-and-swap secret %q: %w", normalized, err)
+		}
+		return version, swapped, nil
+	}
+	if expectedVersion != 0 && s.refVersions[normalized] != expectedVersion {
+		return 0, false, nil
+	}
+	current, err := s.store.GetVaultSecret(ctx, normalized)
+	switch {
+	case errors.Is(err, ErrSecretNotFound):
+		if expected != nil {
+			return 0, false, nil
+		}
+	case err != nil:
+		return 0, false, fmt.Errorf("vault: read secret %q for compare-and-swap: %w", normalized, err)
+	default:
+		if expected == nil || current.EncryptedValue != expected.EncryptedValue {
+			return 0, false, nil
+		}
+	}
+	if replacement == nil {
+		if err := s.store.DeleteVaultSecret(ctx, normalized); err != nil && !errors.Is(err, ErrSecretNotFound) {
+			return 0, false, fmt.Errorf("vault: delete secret %q for compare-and-swap: %w", normalized, err)
+		}
+		return s.bumpRefVersionLocked(normalized), true, nil
+	}
+	if err := s.store.PutVaultSecret(ctx, *replacement); err != nil {
+		return 0, false, fmt.Errorf("vault: write secret %q for compare-and-swap: %w", normalized, err)
+	}
+	return s.bumpRefVersionLocked(normalized), true, nil
+}
+
+func (s *Service) bumpRefVersionLocked(normalized string) uint64 {
+	if s.refVersions == nil {
+		s.refVersions = map[string]uint64{}
+	}
+	next := s.refVersions[normalized] + 1
+	s.refVersions[normalized] = next
+	return next
 }
 
 func metadataForRecord(record Record) Metadata {

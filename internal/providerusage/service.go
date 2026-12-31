@@ -69,11 +69,12 @@ type collectionResult struct {
 }
 
 type flight struct {
-	cancel   context.CancelFunc
-	done     chan struct{}
-	intent   Intent
-	explicit bool
-	maxAge   time.Duration
+	cancel        context.CancelFunc
+	done          chan struct{}
+	intent        Intent
+	explicit      bool
+	sourceChanged bool
+	maxAge        time.Duration
 }
 
 var _ Service = (*Manager)(nil)
@@ -282,7 +283,8 @@ func (s *Manager) envelopeLocked(profile string) Envelope {
 		}
 		snapshot := cloneSnapshot(row.snapshot)
 		snapshot.Refreshing = row.flight != nil && row.target.Status == ""
-		if collector := row.target.Collector(); collector != snapshot.ProviderID {
+		if collector := row.target.Collector(); collector != snapshot.ProviderID &&
+			collector != ProviderProxyCollectorID {
 			snapshot.CollectorID = collector
 		}
 		result.Targets = append(result.Targets, snapshot)

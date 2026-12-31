@@ -80,8 +80,10 @@ type sessionCommandCatalogManagerStub struct {
 type sessionStopManagerStub struct {
 	treeTarget string
 	testutil.StubSessionManager
-	request func(context.Context, string, session.StopCause) error
-	await   func(context.Context, string) (session.StopOutcome, error)
+	request               func(context.Context, string, session.StopCause) error
+	await                 func(context.Context, string) (session.StopOutcome, error)
+	cancelStoppedQuota    func(context.Context, string) error
+	hasActiveResumeOrLive func(string) bool
 }
 
 func (s *sessionStopManagerStub) RequestStopDescendants(_ context.Context, workspace, id string) {
@@ -94,6 +96,20 @@ func (s *sessionStopManagerStub) RequestStop(ctx context.Context, id string, cau
 
 func (s *sessionStopManagerStub) AwaitStopped(ctx context.Context, id string) (session.StopOutcome, error) {
 	return s.await(ctx, id)
+}
+
+func (s *sessionStopManagerStub) CancelStoppedSessionQuotaWaits(ctx context.Context, id string) error {
+	if s.cancelStoppedQuota != nil {
+		return s.cancelStoppedQuota(ctx, id)
+	}
+	return nil
+}
+
+func (s *sessionStopManagerStub) HasActiveResumeOrLive(id string) bool {
+	if s.hasActiveResumeOrLive != nil {
+		return s.hasActiveResumeOrLive(id)
+	}
+	return false
 }
 
 type sessionProfileServiceStub struct {
@@ -1196,11 +1212,13 @@ func TestBaseHandlersSessionEndpoints(t *testing.T) {
 			name            string
 			body            string
 			state           session.State
+			resuming        bool
 			outcome         session.StopOutcome
 			err             error
 			status          int
 			wantState       session.State
 			requests, waits int
+			wantCancels     int
 			treeTarget      string
 			attention       string
 		}{
@@ -1214,12 +1232,13 @@ func TestBaseHandlersSessionEndpoints(t *testing.T) {
 				treeTarget: "ws-workspace/sess-a",
 			},
 			{
-				name:       "stop descendants of a stopped parent",
-				body:       `{"wait":false,"include_children":true}`,
-				state:      session.StateStopped,
-				status:     http.StatusOK,
-				wantState:  session.StateStopped,
-				treeTarget: "ws-workspace/sess-a",
+				name:        "stop descendants of a stopped parent",
+				body:        `{"wait":false,"include_children":true}`,
+				state:       session.StateStopped,
+				status:      http.StatusOK,
+				wantState:   session.StateStopped,
+				wantCancels: 1,
+				treeTarget:  "ws-workspace/sess-a",
 			},
 			{name: "accept without waiting", body: `{"wait":false}`, state: session.StateActive,
 				status: http.StatusAccepted, wantState: session.StateStopping, requests: 1},
@@ -1239,7 +1258,25 @@ func TestBaseHandlersSessionEndpoints(t *testing.T) {
 				err: session.ErrStopVerificationFailed, status: http.StatusOK, wantState: session.StateStopping,
 				requests: 1, waits: 1, attention: "stop_verification_failed"},
 			{name: "avoid restarting an already completed stop", body: `{"wait":true}`, state: session.StateStopped,
-				status: http.StatusOK, wantState: session.StateStopped},
+				status: http.StatusOK, wantState: session.StateStopped, wantCancels: 1},
+			{
+				name:     "stop a stopped session whose quota reopen resume is active",
+				body:     `{"wait":true}`,
+				state:    session.StateStopped,
+				resuming: true,
+				outcome: session.StopOutcome{
+					FinalState: session.StateStopped,
+					Verified:   true,
+					Cause:      session.CauseUserRequested,
+					Phase:      session.StopPhaseCooperative,
+					Elapsed:    200 * time.Millisecond,
+				},
+				status:      http.StatusOK,
+				wantState:   session.StateStopped,
+				requests:    1,
+				waits:       1,
+				wantCancels: 1,
+			},
 			{name: "reject null wait", body: `{"wait":null}`, state: session.StateActive,
 				status: http.StatusBadRequest},
 			{name: "reject invalid wait type", body: `{"wait":"yes"}`, state: session.StateActive,
@@ -1250,7 +1287,7 @@ func TestBaseHandlersSessionEndpoints(t *testing.T) {
 		for _, tt := range tests {
 			t.Run("Should "+tt.name, func(t *testing.T) {
 				t.Parallel()
-				requests, waits := 0, 0
+				requests, waits, cancels := 0, 0, 0
 				base := &testutil.StubSessionManager{
 					StatusFn: func(_ context.Context, id string) (*session.Info, error) {
 						info := testutil.NewSessionInfo(id)
@@ -1279,6 +1316,16 @@ func TestBaseHandlersSessionEndpoints(t *testing.T) {
 						}
 						return tt.outcome, tt.err
 					},
+					cancelStoppedQuota: func(_ context.Context, id string) error {
+						cancels++
+						if id != "sess-a" {
+							t.Fatalf("cancel stopped quota wait = %s", id)
+						}
+						return nil
+					},
+					hasActiveResumeOrLive: func(id string) bool {
+						return tt.resuming && id == "sess-a"
+					},
 				}
 				response := performRequest(t, fixture.Engine, http.MethodPost,
 					"/workspaces/ws-workspace/sessions/sess-a/stop", []byte(tt.body))
@@ -1288,8 +1335,9 @@ func TestBaseHandlersSessionEndpoints(t *testing.T) {
 				if got := fixture.Handlers.Sessions.(*sessionStopManagerStub).treeTarget; got != tt.treeTarget {
 					t.Fatalf("tree target=%q, want %q", got, tt.treeTarget)
 				}
-				if requests != tt.requests || waits != tt.waits {
-					t.Fatalf("stop calls = %d/%d", requests, waits)
+				if requests != tt.requests || waits != tt.waits || cancels != tt.wantCancels {
+					t.Fatalf("stop calls = req:%d wait:%d cancel:%d, want %d/%d/%d",
+						requests, waits, cancels, tt.requests, tt.waits, tt.wantCancels)
 				}
 				if tt.status >= 400 {
 					return
@@ -2208,6 +2256,7 @@ func TestWorkspaceSessionRoutesFollowTheSessionProfile(t *testing.T) {
 		{http.MethodGet, route + "/commands", false},
 		{http.MethodGet, route + "/interactions", false},
 		{http.MethodPost, route + "/prompt/cancel", true},
+		{http.MethodPost, route + "/quota-wait/cancel", true},
 		{http.MethodPost, route + "/wait", true},
 		{http.MethodPost, route + "/attach", true},
 		{http.MethodPost, route + "/repair", true},

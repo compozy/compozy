@@ -953,3 +953,51 @@ func (m *blockingSweepManager) StopIfParentStopped(
 	committed()
 	return session.ParentStopCommitted, nil
 }
+
+func TestSpawnReaperSkipsWorkersWaitingForProviderQuota(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should skip TTL reaping while a spawned worker waits for provider quota (IT-013)", func(t *testing.T) {
+		t.Parallel()
+		now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+		expired := now.Add(-10 * time.Minute)
+
+		waitingChild := spawnedReaperInfo("child-quota-wait", "parent-live", expired, true)
+		waitingChild.QuotaWait = &session.QuotaWaitInfo{
+			Provider: "claude",
+			Since:    now.Add(-20 * time.Minute),
+			Attempt:  1,
+		}
+		normalExpiredChild := spawnedReaperInfo("child-ttl-expired", "parent-live", expired, true)
+
+		sessions := &fakeSessionManager{
+			infos: []*session.Info{
+				rootReaperInfo("parent-live", session.StateActive),
+				waitingChild,
+				normalExpiredChild,
+			},
+		}
+		reaper, err := newSpawnReaper(
+			t.Context(),
+			sessions,
+			&fakeSpawnLeaseReleaser{},
+			&recordingSpawnHooks{},
+			discardLogger(),
+			func() time.Time { return now },
+			time.Hour,
+		)
+		if err != nil {
+			t.Fatalf("newSpawnReaper() error = %v", err)
+		}
+		report, err := reaper.Sweep(t.Context())
+		if err != nil {
+			t.Fatalf("Sweep() error = %v", err)
+		}
+		if report.Reaped != 1 || report.TTLExpired != 1 {
+			t.Fatalf("report = %+v, want only non-waiting expired worker reaped", report)
+		}
+		if len(sessions.stopWithCauseCalls) != 1 || sessions.stopWithCauseCalls[0].id != "child-ttl-expired" {
+			t.Fatalf("stopped = %+v, want only [child-ttl-expired]", sessions.stopWithCauseCalls)
+		}
+	})
+}

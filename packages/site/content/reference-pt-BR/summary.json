@@ -616,6 +616,7 @@
     "Promote a side chat to an independent session": "Transformar um chat lateral em sessão independente",
     "Send, queue, interrupt, or steer a session prompt": "Enviar, enfileirar, interromper ou redirecionar um prompt da sessão",
     "Cancel the active session prompt": "Cancelar o prompt ativo da sessão",
+    "Cancel a pending provider quota wait (experimental)": "Cancelar a espera pendente por cota do provedor (experimental)",
     "Clear queued input with attributed per-entry traces": "Limpar a fila de entradas com registros de atribuição por item",
     "List pending session input": "Listar entradas pendentes de uma sessão",
     "Cancel a queued session prompt entry": "Cancelar um prompt na fila da sessão",
@@ -788,5 +789,11 @@
     "List held actions for the operator or the calling session and its direct children": "Listar ações pendentes para o operador ou para a sessão solicitante e suas filhas diretas",
     "List external actions for an agent instance": "Lista as ações externas de uma instância de agente",
     "Resolve an uncertain action with a verified read or an operator decision": "Resolve uma ação incerta com uma leitura verificada ou uma decisão do operador",
-    "Resume autonomous work after the global monthly limit for this profile": "Retoma o trabalho autônomo após o limite mensal global deste perfil"
+    "Resume autonomous work after the global monthly limit for this profile": "Retoma o trabalho autônomo após o limite mensal global deste perfil",
+    "Read the provider proxy state (experimental)": "Consultar o estado do proxy dos provedores (experimental)",
+    "Check and save the provider proxy (experimental)": "Verificar e salvar o proxy dos provedores (experimental)",
+    "Change the provider proxy settings (experimental)": "Alterar as configurações do proxy dos provedores (experimental)",
+    "Delete the provider proxy connection (experimental)": "Excluir a conexão com o proxy dos provedores (experimental)",
+    "Check the provider proxy (experimental)": "Verificar o proxy dos provedores (experimental)",
+    "Recheck one provider proxy account (experimental)": "Reverificar uma conta do proxy dos provedores (experimental)"
 }

@@ -16,8 +16,10 @@ import { useListingSearchShortcut } from "@/hooks/use-listing-search-shortcut";
 import { isHostedOriginCandidate } from "@/lib/hosted-browser-auth";
 import { accountStatusOptions } from "@/systems/account";
 import { OsWindowErrorBoundary } from "../../components/os-window-error-boundary";
+import type { OsWindowRoute } from "../../lib/os-types";
 import { SettingsWindowNav } from "./settings-window-nav";
 import { useProfileFlowIntent } from "./use-profile-flow-intent";
+import { useProviderProxyTarget } from "./use-provider-proxy-target";
 import { useSettingsWindowRoute } from "./use-settings-window-route";
 import {
   findSettingsSection,
@@ -26,6 +28,7 @@ import {
   SettingsPageState,
   settingsSectionSlugFromPathname,
   type MCPAuthNoticeTarget,
+  type ProviderProxyTarget,
 } from "@/systems/settings";
 import { useDaemonConnectionStatus } from "@/systems/status";
 
@@ -35,6 +38,9 @@ export interface SettingsSectionPageProps {
   mcpAuthTarget?: MCPAuthNoticeTarget;
   /** Initial owning computer/profile when Manage labels opens Settings › Labels. */
   labelOwner?: { computerId?: string; profile?: string };
+  /** The part of the Provider proxy group that a link opened Settings › Providers on. */
+  proxyTarget?: ProviderProxyTarget;
+  onProxyTargetShown?: () => void;
 }
 
 type SectionComponent = ComponentType<SettingsSectionPageProps>;
@@ -196,16 +202,19 @@ function resolveOutletSectionProps(shownSlug: MappedSectionSlug, search: Record<
 
 function SettingsSectionOutlet({
   activeSlug,
-  search,
+  route,
+  windowId,
 }: {
   activeSlug: MappedSectionSlug;
-  search: Record<string, unknown>;
+  route: OsWindowRoute;
+  windowId: string;
 }) {
   const locale = useLocale();
   const shownSlug = useDeferredValue(activeSlug);
   const SectionPage = SECTION_PAGES[shownSlug];
   const { focusCommandId, mcpAuthTarget, labelOwner, mcpAuthActivation } =
-    resolveOutletSectionProps(shownSlug, search);
+    resolveOutletSectionProps(shownSlug, route.search);
+  const proxy = useProviderProxyTarget(windowId, activeSlug === "providers" ? route : undefined);
 
   return (
     <div
@@ -231,6 +240,8 @@ function SettingsSectionOutlet({
               focusCommandId={focusCommandId}
               mcpAuthTarget={mcpAuthTarget}
               labelOwner={labelOwner}
+              onProxyTargetShown={proxy.shown}
+              proxyTarget={shownSlug === "providers" ? proxy.target : undefined}
             />
           </OsWindowErrorBoundary>
         </ViewTransition>
@@ -281,7 +292,7 @@ export function SettingsWindow({ windowId }: { windowId: string }) {
           onPreload={preloadSettingsSection}
           searchInputRef={searchInputRef}
         />
-        <SettingsSectionOutlet activeSlug={activeSlug} search={route.search} />
+        <SettingsSectionOutlet activeSlug={activeSlug} route={route} windowId={windowId} />
       </div>
     </div>
   );

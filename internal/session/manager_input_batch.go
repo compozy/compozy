@@ -32,7 +32,7 @@ func (m *Manager) claimQueuedInputBatch(
 	headRuntime := effective(head.Runtime)
 	_, limited := m.sessionProviderLimit(session)
 	accept := func(candidate *store.SessionInputQueueEntry) bool {
-		return batchableQueuedInput(candidate) &&
+		return batchableQueuedInput(candidate) && m.endedQuotaInputTurn(session.ID, candidate) == "" &&
 			(!limited || !waitsForProviderReset(candidate)) &&
 			len(candidate.Attachments) == 0 &&
 			candidate.SessionGeneration == head.SessionGeneration &&
@@ -69,8 +69,11 @@ func (m *Manager) applyQueuedInputInstancePause(ctx context.Context, session *Se
 }
 
 // batchableQueuedInput reports an after-turn message from another session or a reply wake without
-// slash commands or mentions. Only those may share a turn; human input is never merged.
+// slash commands or mentions. Only those may share a turn; human input and quota waits are never merged.
 func batchableQueuedInput(entry *store.SessionInputQueueEntry) bool {
+	if entry == nil || entry.QuotaWait != nil {
+		return false
+	}
 	if entry.Delivery != store.SessionInputDeliveryAfterTurn || len(entry.SkillInvocations) > 0 ||
 		hasStoredMentions(entry.MentionsJSON) || entry.BrowserAnnotationsJSON != "" {
 		return false
@@ -163,11 +166,12 @@ func (m *Manager) prepareBatchedPromptInputs(
 	session *Session,
 	req *promptRequest,
 ) []batchedPromptInput {
-	if req.batch == nil {
+	batch := req.batchState()
+	if batch == nil {
 		return nil
 	}
-	inputs := make([]batchedPromptInput, 0, len(req.batch.entries))
-	for _, entry := range req.batch.entries {
+	inputs := make([]batchedPromptInput, 0, len(batch.entries))
+	for _, entry := range batch.entries {
 		input, err := m.prepareBatchedPromptInput(ctx, session, req, entry)
 		if err != nil {
 			m.dropBatchedPromptInput(session, req, entry, err)
@@ -205,7 +209,9 @@ func (m *Manager) dropBatchedPromptInput(session *Session, req *promptRequest, e
 		"session: batched queued input left the batch", "entry_id", entry.id, "error", cause,
 	)
 	m.releaseQueuedInput(session, req.target, entry.id, entry.attemptCount)
-	req.batch.dropped[entry.id] = struct{}{}
+	if batch := req.batchState(); batch != nil {
+		batch.dropped[entry.id] = struct{}{}
+	}
 }
 
 // batchedPromptMessage appends every batched message, each under its own sender header, to the

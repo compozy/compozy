@@ -59,7 +59,9 @@ func (s *Manager) runFlight(ctx context.Context, profile, id string, state *targ
 	defer s.wg.Done()
 	defer func() { s.mu.Lock(); defer s.mu.Unlock(); s.finishFlightLocked(profile, state, f) }()
 	timeout := 30 * time.Second
-	if family := s.targetFamily(state); family == codexProviderID || family == claudeProviderID {
+	if family := s.targetFamily(state); family == codexProviderID ||
+		family == claudeProviderID ||
+		family == ProviderProxyCollectorID {
 		timeout = 60 * time.Second
 	}
 	defer f.cancel()
@@ -73,17 +75,25 @@ func (s *Manager) runFlight(ctx context.Context, profile, id string, state *targ
 			continue
 		}
 		s.mu.Lock()
-		// A retried flight may now collect through another family after a target change.
-		follow := intent == IntentBackground && f.explicit && explicitRecovery(state.target.Collector(), outcome)
-		if follow {
+		rerun := false
+		if f.sourceChanged {
+			f.sourceChanged = false
+			state.lastSuccess = time.Time{}
+			if a := s.accounts[state.accountKey]; a != nil {
+				a.success = nil
+			}
+			rerun = true
+		} else if intent == IntentBackground && f.explicit && explicitRecovery(state.target.Collector(), outcome) {
+			// A retried flight may now collect through another family after a target change.
 			intent = IntentExplicit
 			f.intent = IntentExplicit
+			rerun = true
 		}
-		if !follow {
+		if !rerun {
 			s.finishFlightLocked(profile, state, f)
 		}
 		s.mu.Unlock()
-		if !follow {
+		if !rerun {
 			return
 		}
 	}

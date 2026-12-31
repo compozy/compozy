@@ -108,7 +108,9 @@ operator profile and keeps them in memory only. Every surface reads one envelope
 `provider_usage_changed`, each with `revision` and `boot_id`; re-read the envelope on every event; a
 new `boot_id` means revisions restarted). The envelope's read-only `keychain_supported` is `true` only
 when the daemon runs on macOS; a provider-filtered read or `refresh <provider>` returns only that row
-with `tray: null`. The unfiltered CLI table has one row per known provider; both verbs
+with `tray: null`. `used_percent` is the used percentage on each surface of this list. Only the web shows the
+remaining quota, so a web value of `12%` is `88` here. The unfiltered CLI table has one row per known provider. With a provider proxy, `list --accounts` has one row
+per account of the proxy, and `--show-accounts` adds full names for the local operator. Both verbs
 exit `0` even when rows fail and `1` for request errors (`invalid_request`, `provider_not_found`,
 `provider_usage_disabled`, profile errors). A successful collection in the last 30 seconds is never
 repeated; `--max-age` only raises that floor. Profiles that resolve the same account share one
@@ -142,7 +144,7 @@ An alias that sets `OPENCODE_DB` must assign its own absolute database path.
 The collector skips databases with active automations or pending automation prompts.
 An OpenCode Console account without a Go subscription reports `unsupported` (`no_plan`).
 
-Refresh intent is `background` (scheduler, popover open, agents, remote devices, app tokens) or
+Refresh intent is `background` (scheduler, Usage panel open, agents, remote devices, app tokens) or
 `explicit` (local desktop Refresh/Allow and the local CLI). Keychain reads require
 `provider_usage.providers.<id>.keychain_access = true`, valid only for `claude` and `agy`. Background refreshes reuse a valid cached
 Claude token, then silently reread the exact routed Keychain item after expiry, account changes, or
@@ -178,6 +180,54 @@ local refresh; `rate_limited`/`error`/`stale` → retry later; `disabled` → re
 collection. With consent and readable credentials, Claude recovers automatically; if OS authorization
 is required, refresh explicitly on the host. An expired native credential requires `claude /login`;
 an expired agy login recovers after any `agy` run renews it (or `compozy provider auth login agy`).
+
+## Provider Proxy (experimental)
+
+The operator can connect one CLIProxyAPI server that holds several accounts for each provider. The accounts
+of one provider are its pool. Only the built-in `claude`, `codex` and `agy` can use the proxy. Second-account
+providers and `bound_secret` providers stay direct. `agy` with a custom command stays on that command.
+`claude` and `codex` use the proxy also with a custom command. The provider ID, model and agent of a session
+do not change.
+
+Read the state with `compozy provider proxy status -o json`, `GET /api/provider-proxy` or
+`compozy__provider_proxy_status`. Only the local operator can use the other verbs: `connect`, `check`,
+`recheck <account_id>`, `on`, `off` and `disconnect --yes`. Never ask for a proxy key in chat. For a script,
+the operator stores the keys in the Vault and uses `--keys-from-vault`.
+
+Claude Code, Codex and Antigravity get a loopback address and a temporary token of a local bridge. The real
+client key is not in the files, arguments or environment of an agent process. Do not search for it, and do
+not copy the token: it stops with the process. The bridge asks the proxy for uncompressed answers. It decodes
+gzip, and it refuses each other compression with HTTP `502`.
+
+| Field          | Values                                                                                                           |
+| -------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `state`        | `off`, `checking`, `connected`, `unreachable`, `client_key_refused`, `management_key_refused`, `update_required` |
+| `route`        | The configuration: `automatic` or `direct`                                                                       |
+| `active_route` | What a new session uses: `proxy`, `direct` or `custom_command`                                                   |
+| `pool.state`   | `open`, `waiting` (no account available, one returns later), `no_account` (none is signed in), `unknown`         |
+| `recheck`      | `enabled`, `available`, and `reason` when it is not available                                                    |
+
+Rules for diagnosis:
+
+- `unreachable` or `client_key_refused`: new sessions of the routed providers fail. CompozyOS does not change
+  to the direct sign-in. The operator starts the server, corrects the key, or runs `compozy provider proxy off`.
+- `management_key_refused`: sessions continue through the proxy, but pools and accounts are not visible.
+  CompozyOS sends no more requests with that key after one refusal. The server blocks an address for 30 minutes
+  after five wrong keys. Do not run `check` in a loop. The operator corrects the key first.
+- `provider_proxy_management_key_missing`: an account test needs the management key, and none is saved. Sessions
+  still use the proxy. The operator adds the key.
+- `provider_proxy_no_account`: the operator signs in again in CLIProxyAPI. CompozyOS cannot do it. For `agy`, it also
+  means that the server lists no Antigravity model. A connection then saves `direct`, and a request for `automatic` is
+  refused. If the models disappear later, new `agy` sessions fail and do not use the direct sign-in.
+- `provider_proxy_agent_unsupported`: run `compozy provider adapter update <provider>`.
+- A route change applies to the next turn. The current turn finishes on its route. The session payload
+  reports `runtime.provider_route` as `proxy` or `direct`.
+- CompozyOS tests a waiting account only after its usage shows a known limit with free quota. A failed test
+  pauses the automatic tests of that account for 30 minutes and does not change the management key. A manual `recheck` can use a small
+  quantity of model quota, so only the operator starts it.
+
+A session that waits for quota is not failed. See
+`references/runtime-operations-supervision.md#waiting-for-quota`.
 
 ## Antigravity And Copilot
 

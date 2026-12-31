@@ -10,6 +10,60 @@ import (
 	"strings"
 )
 
+// EditSessionLabels Edit profile label definitions
+func (c *Client) EditSessionLabels(ctx context.Context, params EditSessionLabelsParams, body SessionLabelEdit) (*SessionLabelResult, error) {
+	path := "/api/session-labels/edits"
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SessionLabelResult
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// EnableSkillParams carries the path, query, and header parameters.
+type EnableSkillParams struct {
+	Name      string  `url:"name"`
+	Workspace *string `url:"workspace"`
+	Profile   *string `url:"profile"`
+	ForAgent  *string `url:"for_agent"`
+}
+
+// EnableSkill Enable one skill
+func (c *Client) EnableSkill(ctx context.Context, params EnableSkillParams) (*SkillActionResponse, error) {
+	path := "/api/skills/{name}/enable"
+	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
+	query := url.Values{}
+	if params.Workspace != nil {
+		query.Set("workspace", *params.Workspace)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.ForAgent != nil {
+		query.Set("for_agent", *params.ForAgent)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SkillActionResponse
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// EndBrowserSessionParams carries the path, query, and header parameters.
+type EndBrowserSessionParams struct {
+	DPoP string `url:"DPoP"`
+}
+
 // EndBrowserSession Revoke the current browser session
 func (c *Client) EndBrowserSession(ctx context.Context, params EndBrowserSessionParams) error {
 	path := "/remote/v1/browser/session"
@@ -391,44 +445,4 @@ func (c *Client) ForkSessionToWorktree(ctx context.Context, params ForkSessionTo
 // GetAccountParams carries the path, query, and header parameters.
 type GetAccountParams struct {
 	Refresh *bool `url:"refresh"`
-}
-
-// GetAccount Read the installation account
-func (c *Client) GetAccount(ctx context.Context, params GetAccountParams) (*AccountStatusResponse, error) {
-	path := "/api/account"
-	query := url.Values{}
-	if params.Refresh != nil {
-		query.Set("refresh", strconv.FormatBool(*params.Refresh))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out AccountStatusResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetAccountApprovalParams carries the path, query, and header parameters.
-type GetAccountApprovalParams struct {
-	ID string `url:"id"`
-}
-
-// GetAccountApproval Read an approval and its applied result
-func (c *Client) GetAccountApproval(ctx context.Context, params GetAccountApprovalParams) (*AccountApproval, error) {
-	path := "/api/account/approvals/{id}"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	var out AccountApproval
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetAgentParams carries the path, query, and header parameters.
-type GetAgentParams struct {
-	Name      string  `url:"name"`
-	Workspace *string `url:"workspace"`
-	Profile   *string `url:"profile"`
 }

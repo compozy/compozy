@@ -319,24 +319,26 @@ var completionCommandFileOptOut = map[string]struct{}{
 
 var completionCommandOptOut = map[string]struct{}{
 	// Browser commands without positional completion.
-	"browser act":           {},
-	"browser artifact get":  {},
-	"browser control":       {},
-	"browser download":      {},
-	"browser evaluate":      {},
-	"browser get":           {},
-	"browser login ack":     {},
-	"browser login request": {},
-	"browser login resolve": {},
-	"browser login status":  {},
-	"browser logs":          {},
-	"browser navigate":      {},
-	"browser open":          {}, // user-supplied URL
-	"browser runtime":       {},
-	"browser screenshot":    {},
-	"browser snapshot":      {},
-	"browser upload":        {}, // keep file completion for upload paths
-	"browser wait":          {},
+	"browser act":            {},
+	"browser artifact get":   {},
+	"browser control":        {},
+	"browser download":       {},
+	"browser evaluate":       {},
+	"browser get":            {},
+	"browser login ack":      {},
+	"browser login request":  {},
+	"browser login resolve":  {},
+	"browser login status":   {},
+	"browser logs":           {},
+	"browser navigate":       {},
+	"browser open":           {}, // user-supplied URL
+	"provider proxy connect": {}, // user-supplied URL
+	"provider proxy recheck": {}, // opaque proxy account ID
+	"browser runtime":        {},
+	"browser screenshot":     {},
+	"browser snapshot":       {},
+	"browser upload":         {}, // keep file completion for upload paths
+	"browser wait":           {},
 
 	"session move-to-computer cancel":  {}, // move ID
 	"session move-to-computer confirm": {}, // move ID

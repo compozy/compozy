@@ -67,16 +67,17 @@ func (s *Service) ResolveSteer(
 }
 
 type staleDispatchStore interface {
-	FailStaleDispatchingSessionInputs(context.Context, time.Time) (int, error)
+	FailStaleDispatchingSessionInputs(context.Context, time.Time, ...string) (int, error)
 }
 
-// FailStaleDispatches settles leases left by a previous daemon process.
-func (s *Service) FailStaleDispatches(ctx context.Context) (int, error) {
+// FailStaleDispatches settles leases left by a previous daemon process, leaving any
+// skipIDs untouched in dispatching so rows whose classification or release failed stay visible.
+func (s *Service) FailStaleDispatches(ctx context.Context, skipIDs ...string) (int, error) {
 	owner, ok := s.store.(staleDispatchStore)
 	if !ok {
 		return 0, errors.New("inputqueue: stale dispatch store is required")
 	}
-	return owner.FailStaleDispatchingSessionInputs(ctx, s.now())
+	return owner.FailStaleDispatchingSessionInputs(ctx, s.now(), skipIDs...)
 }
 
 // boundarySteerStore owns durable supersession and its recovery read.

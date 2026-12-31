@@ -76,9 +76,57 @@ func acquireConfigOverlayTxnLock(ctx context.Context, homePaths HomePaths) (func
 	}
 }
 
+// OverlayCommitCleanupError reports cleanup errors (such as closing the parent directory or
+// releasing the cross-process lock) that occurred only after the overlay mutation had already
+// committed durably to disk.
+type OverlayCommitCleanupError struct {
+	Err error
+}
+
+func (e *OverlayCommitCleanupError) Error() string {
+	if e == nil || e.Err == nil {
+		return "config: post-commit overlay cleanup failed"
+	}
+	return fmt.Sprintf("config: post-commit overlay cleanup: %v", e.Err)
+}
+
+func (e *OverlayCommitCleanupError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.Err
+}
+
+// IsOverlayCommittedCleanupError reports whether err represents only cleanup failures raised
+// after the config overlay mutation had already committed durably to disk.
+func IsOverlayCommittedCleanupError(err error) bool {
+	if err == nil {
+		return false
+	}
+	_, ok := errors.AsType[*OverlayCommitCleanupError](err)
+	return ok
+}
+
+func joinOverlayPostCommitCleanup(currentErr, cleanupErr error, committed bool) error {
+	if cleanupErr == nil {
+		return currentErr
+	}
+	if !committed {
+		return errors.Join(currentErr, cleanupErr)
+	}
+	if currentErr == nil {
+		return &OverlayCommitCleanupError{Err: cleanupErr}
+	}
+	if existing, ok := errors.AsType[*OverlayCommitCleanupError](currentErr); ok {
+		return &OverlayCommitCleanupError{Err: errors.Join(existing.Err, cleanupErr)}
+	}
+	return errors.Join(currentErr, cleanupErr)
+}
+
 // OverlayWriteLock represents a held in-process and cross-process config overlay write lock.
 type OverlayWriteLock struct {
 	homePaths HomePaths
+	committed bool
 }
 
 // EditConfigOverlay applies one validated mutation while the caller already holds the
@@ -91,7 +139,12 @@ func (l *OverlayWriteLock) EditConfigOverlay(
 	if l == nil {
 		return Config{}, errors.New("config: overlay write lock is required")
 	}
-	return editConfigOverlayAndApplyLocked(l.homePaths, workspaceRoot, target, mutate, nil)
+	l.committed = false
+	cfg, err := editConfigOverlayAndApplyLocked(l.homePaths, workspaceRoot, target, mutate, nil)
+	if err == nil || IsOverlayCommittedCleanupError(err) {
+		l.committed = true
+	}
+	return cfg, err
 }
 
 // WithConfigOverlayLock holds both the in-process transaction lock and a cross-process file
@@ -100,6 +153,15 @@ func (l *OverlayWriteLock) EditConfigOverlay(
 func WithConfigOverlayLock(
 	ctx context.Context,
 	homePaths HomePaths,
+	fn func(*OverlayWriteLock) error,
+) error {
+	return withConfigOverlayLock(ctx, homePaths, acquireConfigOverlayFileLock, fn)
+}
+
+func withConfigOverlayLock(
+	ctx context.Context,
+	homePaths HomePaths,
+	acquireFileLock func(context.Context, HomePaths) (func() error, error),
 	fn func(*OverlayWriteLock) error,
 ) (returnErr error) {
 	if fn == nil {
@@ -110,14 +172,15 @@ func WithConfigOverlayLock(
 		return err
 	}
 	defer releaseTxn()
-	release, err := acquireConfigOverlayFileLock(ctx, homePaths)
+	release, err := acquireFileLock(ctx, homePaths)
 	if err != nil {
 		return err
 	}
+	lock := &OverlayWriteLock{homePaths: homePaths}
 	defer func() {
-		returnErr = errors.Join(returnErr, release())
+		returnErr = joinOverlayPostCommitCleanup(returnErr, release(), lock.committed)
 	}()
-	return fn(&OverlayWriteLock{homePaths: homePaths})
+	return fn(lock)
 }
 
 func acquireConfigOverlayFileLock(ctx context.Context, homePaths HomePaths) (func() error, error) {
@@ -194,9 +257,41 @@ func EditConfigOverlayAndApply(
 		return Config{}, lockErr
 	}
 	defer func() {
-		err = errors.Join(err, release())
+		committed := err == nil || IsOverlayCommittedCleanupError(err)
+		err = joinOverlayPostCommitCleanup(err, release(), committed)
 	}()
 	return editConfigOverlayAndApplyLocked(homePaths, workspaceRoot, target, mutate, apply)
+}
+
+func prepareOverlayEditor(target WriteTarget, original []byte, existed bool) (*OverlayEditor, []byte, error) {
+	contents, err := archiveRetiredSkillMarketplace(original, target.path)
+	if err != nil {
+		return nil, nil, err
+	}
+	// Same order as migrateRetiredConfigKeys, so a write to an overlay that still carries retired
+	// settings validates the document the loader would read.
+	contents, _, err = archiveRetiredMemorySettings(contents, target.path)
+	if err != nil {
+		return nil, nil, err
+	}
+	contents, _, err = migrateRetiredAlwaysOnTable(contents, target.path)
+	if err != nil {
+		return nil, nil, err
+	}
+	contents, _ = archiveWrittenGeneralDefaults(contents)
+	editor, err := newOverlayEditor(target.path, contents)
+	if err != nil {
+		return nil, nil, err
+	}
+	editor.scope = target.Scope()
+	// A new global config records the host zone as the user zone; automation inherits it. Existing
+	// overlays are never rewritten, so their schedules keep the zone they resolved to before.
+	if !existed && target.kind == WriteTargetGlobalConfig {
+		if err := editor.SetValue([]string{"defaults", "timezone"}, cmp.Or(HostTimezone(), "UTC")); err != nil {
+			return nil, nil, err
+		}
+	}
+	return editor, contents, nil
 }
 
 func editConfigOverlayAndApplyLocked(
@@ -218,32 +313,9 @@ func editConfigOverlayAndApplyLocked(
 	if err != nil {
 		return Config{}, err
 	}
-	contents, err := archiveRetiredSkillMarketplace(original, target.path)
+	editor, contents, err := prepareOverlayEditor(target, original, existed)
 	if err != nil {
 		return Config{}, err
-	}
-	// Same order as migrateRetiredConfigKeys, so a write to an overlay that still carries retired
-	// settings validates the document the loader would read.
-	contents, _, err = archiveRetiredMemorySettings(contents, target.path)
-	if err != nil {
-		return Config{}, err
-	}
-	contents, _, err = migrateRetiredAlwaysOnTable(contents, target.path)
-	if err != nil {
-		return Config{}, err
-	}
-	contents, _ = archiveWrittenGeneralDefaults(contents)
-	editor, err := newOverlayEditor(target.path, contents)
-	if err != nil {
-		return Config{}, err
-	}
-	editor.scope = target.Scope()
-	// A new global config records the host zone as the user zone; automation inherits it. Existing
-	// overlays are never rewritten, so their schedules keep the zone they resolved to before.
-	if !existed && target.kind == WriteTargetGlobalConfig {
-		if err := editor.SetValue([]string{"defaults", "timezone"}, cmp.Or(HostTimezone(), "UTC")); err != nil {
-			return Config{}, err
-		}
 	}
 	if err := mutate(editor); err != nil {
 		return Config{}, err
@@ -263,7 +335,10 @@ func editConfigOverlayAndApplyLocked(
 	if err != nil {
 		return Config{}, err
 	}
-	defer func() { err = errors.Join(err, directory.Close()) }()
+	committed := false
+	defer func() {
+		err = joinOverlayPostCommitCleanup(err, directory.Close(), committed)
+	}()
 	if err := requireOverlayContents(directory, name, target.path, original, existed); err != nil {
 		return Config{}, err
 	}
@@ -278,6 +353,7 @@ func editConfigOverlayAndApplyLocked(
 			return Config{}, errors.Join(applyErr, rollback())
 		}
 	}
+	committed = true
 	return finalCfg, nil
 }
 

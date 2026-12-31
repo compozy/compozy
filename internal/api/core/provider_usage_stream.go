@@ -13,6 +13,9 @@ func (h *BaseHandlers) StreamProviderUsage(c *gin.Context) {
 	if !ok || !h.requireProviderUsage(c) {
 		return
 	}
+	if h.ProviderProxy != nil {
+		defer h.ProviderProxy.Active()()
+	}
 	updates, cancel := h.ProviderUsage.Subscribe(profile)
 	defer cancel()
 	envelope, err := h.ProviderUsage.Envelope(c.Request.Context(), profile)

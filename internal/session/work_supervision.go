@@ -113,6 +113,7 @@ func (m *Manager) superviseSession(ctx context.Context, target *Session, now tim
 	target.mu.RUnlock()
 	policy := m.supervision.QuietPolicy()
 	state := m.workSignals.Inspect(ctx, target.ID, now)
+	quotaWait, _, quotaWaitErr := m.QuotaWaitForSession(ctx, target.ID)
 	target.mu.Lock()
 	if target.State != StateActive || target.replacedBySessionID != "" || target.supervisionProgressAt != progress {
 		target.mu.Unlock()
@@ -121,12 +122,16 @@ func (m *Manager) superviseSession(ctx context.Context, target *Session, now tim
 	}
 	before := target.infoLocked()
 	previous := CloneSupervisionState(target.supervisionState)
+	prevQuotaWait := target.quotaWait.Clone()
+	if quotaWaitErr == nil {
+		target.quotaWait = quotaWait.Clone()
+	}
 	state.QuietWarning = previous.QuietWarning
 	turnInFlight := target.turnAwaitsAgentLocked()
 	updateSupervisionQuietStateLocked(target, state, policy, now, turnInFlight)
 	release := idleRuntimeReleaseDueLocked(target, state, m.supervision.IdleReleaseAfter, now)
 	alerts := target.installSupervisionLocked(state)
-	changed := !supervisionStateEqual(previous, state)
+	changed := !supervisionStateEqual(previous, state) || !quotaWaitInfoEqual(prevQuotaWait, target.quotaWait)
 	attentionChanged := len(alerts) > 0 && !slices.Equal(target.supervisionReportedSources, alerts)
 	warning := state.QuietWarning != nil && !target.supervisionWarningRecordedAt.Equal(state.QuietWarning.WarnedAt)
 	stop := !target.supervisionStopAt.IsZero() && !now.Before(target.supervisionStopAt)
@@ -143,6 +148,21 @@ func (m *Manager) superviseSession(ctx context.Context, target *Session, now tim
 	}
 	m.flushEarlyStopRetry(ctx, target)
 	target.supervisionInspectMu.Unlock()
+	m.checkSilentQuotaTurn(ctx, target, state, now)
+	return m.applySupervisionOutcomes(ctx, target, state, alerts, attentionChanged, warning, stop, release, progress)
+}
+
+func (m *Manager) applySupervisionOutcomes(
+	ctx context.Context,
+	target *Session,
+	state *SupervisionState,
+	alerts []SignalSourceState,
+	attentionChanged bool,
+	warning bool,
+	stop bool,
+	release bool,
+	progress time.Time,
+) error {
 	if attentionChanged {
 		if err := m.recordSupervisionEvent(ctx, target, events.SessionSupervisionSourceError, state); err != nil {
 			return err
@@ -161,7 +181,6 @@ func (m *Manager) superviseSession(ctx context.Context, target *Session, now tim
 		target.supervisionWarningRecordedAt = state.QuietWarning.WarnedAt
 		target.mu.Unlock()
 	}
-
 	if stop {
 		err := m.RequestStopWithCause(ctx, target.ID, CauseInactivity, "inactivity")
 		if errors.Is(err, errSupervisionActivityResumed) {
@@ -275,7 +294,8 @@ func workSignalEqual(a, b WorkSignal) bool {
 		a.ValidUntil.Equal(b.ValidUntil) &&
 		a.StaleAttention == b.StaleAttention &&
 		a.OutsideRuntime == b.OutsideRuntime &&
-		a.AttentionReason == b.AttentionReason
+		a.AttentionReason == b.AttentionReason &&
+		quotaWaitInfoEqual(a.QuotaWait, b.QuotaWait)
 }
 
 func quietWarningEqual(a, b *QuietWarning) bool {

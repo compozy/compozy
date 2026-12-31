@@ -133,6 +133,7 @@ func (d *Daemon) bootSupportBundles(ctx context.Context, state *bootState, clean
 			Doctor: func(ctx context.Context) (any, error) {
 				return snapshots.DoctorSnapshot(ctx)
 			},
+			ProviderProxy: func(context.Context) (any, error) { return state.providerProxy.Status(), nil },
 			Providers: func(ctx context.Context) (any, error) {
 				return snapshots.ProviderListSnapshot(ctx)
 			},

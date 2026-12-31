@@ -2,10 +2,19 @@ import * as m from "@compozy/i18n/messages/settings_providers";
 import { useLocale } from "@compozy/i18n/react";
 import type { ComponentProps } from "react";
 
-import { CatalogCard, CatalogCardSkeleton, cn, Pill, Skeleton, SkeletonText } from "@compozy/ui";
+import {
+  Button,
+  CatalogCard,
+  CatalogCardSkeleton,
+  cn,
+  Pill,
+  Skeleton,
+  SkeletonText,
+} from "@compozy/ui";
 
 import { providerListingView } from "../lib/provider-listing-view";
 import { providerLogoKey } from "../lib/provider-logo-key";
+import type { ProviderProxyRouteView } from "../lib/provider-proxy-view";
 import type { SettingsProviderEntry } from "../types";
 import { ProviderEnabledSwitch } from "./provider-enabled-switch";
 import { ProviderLogo } from "./provider-logo";
@@ -26,13 +35,16 @@ export function ProviderCardGrid({ className, ...props }: ComponentProps<"sectio
 interface ProviderCardProps {
   provider: SettingsProviderEntry;
   onOpen: (entry: SettingsProviderEntry) => void;
+  /** The route of a provider that uses the provider proxy. It replaces the sign-in. */
+  proxyRoute?: ProviderProxyRouteView | null;
+  onOpenProxy?: () => void;
 }
 
 /** Provider tile: identity, readiness, and how it signs in. */
-export function ProviderCard({ provider, onOpen }: ProviderCardProps) {
+export function ProviderCard({ provider, onOpen, proxyRoute, onOpenProxy }: ProviderCardProps) {
   const locale = useLocale();
 
-  const view = providerListingView(provider, locale);
+  const view = providerListingView(provider, locale, proxyRoute);
   const testId = `settings-page-providers-card-${provider.name}`;
   const disabled = view.state.label === "disabled";
 
@@ -83,6 +95,20 @@ export function ProviderCard({ provider, onOpen }: ProviderCardProps) {
           </span>
         </span>
       </button>
+      {proxyRoute && onOpenProxy ? (
+        <span className="px-4 pb-3">
+          <Button
+            className="px-0"
+            data-testid={`${testId}-proxy`}
+            onClick={onOpenProxy}
+            size="sm"
+            type="button"
+            variant="link"
+          >
+            {m.settings_providers_proxy_settings({}, { locale })}
+          </Button>
+        </span>
+      ) : null}
       <ProviderEnabledSwitch className="absolute top-3.5 end-4 min-h-10" provider={provider} />
     </CatalogCard>
   );

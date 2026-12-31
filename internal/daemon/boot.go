@@ -34,6 +34,8 @@ import (
 	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
 	monitorpkg "github.com/compozy/compozy/internal/monitor"
 	"github.com/compozy/compozy/internal/profile"
+	"github.com/compozy/compozy/internal/providerproxy"
+	"github.com/compozy/compozy/internal/providerproxy/agybridge"
 	"github.com/compozy/compozy/internal/sessionprocess"
 	"github.com/compozy/compozy/internal/sessionsearch"
 
@@ -124,6 +126,8 @@ type bootState struct {
 	componentLifetimeID   string
 	providerVault         *vault.Service
 	modelCatalog          *modelCatalogRuntime
+	providerProxy         *providerproxy.Service
+	agyBridge             *agybridge.Bridge
 	providerUsage         *providerUsageRuntime
 	providerAdapters      *providerAdapterService
 	marketplace           *marketplaceRuntime

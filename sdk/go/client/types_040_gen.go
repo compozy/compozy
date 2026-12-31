@@ -7,6 +7,119 @@ import (
 	"time"
 )
 
+// TerminalState is a daemon API value.
+type TerminalState string
+
+// TerminalWaitRequest is a daemon API value.
+type TerminalWaitRequest struct {
+	Until     string `json:"until"`
+	Pattern   string `json:"pattern,omitempty"`
+	TimeoutMs int    `json:"timeout_ms,omitzero"`
+}
+
+// TerminalWaitResponse is a daemon API value.
+type TerminalWaitResponse struct {
+	BackgroundCleanupFailed    bool   `json:"background_cleanup_failed,omitzero"`
+	BackgroundProcessesStopped bool   `json:"background_processes_stopped,omitzero"`
+	Reason                     string `json:"reason"`
+	ExitCode                   *int   `json:"exit_code,omitzero"`
+	Screen                     string `json:"screen"`
+	Untrusted                  bool   `json:"untrusted"`
+	InputPending               bool   `json:"input_pending,omitzero"`
+}
+
+// TerminateProcessesRequest is a daemon API value.
+type TerminateProcessesRequest struct {
+	Targets []SessionProcessTarget `json:"targets"`
+}
+
+// TerminateSessionProcessesRequest is a daemon API value.
+type TerminateSessionProcessesRequest struct {
+	Targets      []SessionProcessTarget `json:"targets,omitempty"`
+	All          bool                   `json:"all,omitempty"`
+	IncludeTools bool                   `json:"include_tools,omitempty"`
+}
+
+// TerminateSessionProcessesResponse is a daemon API value.
+type TerminateSessionProcessesResponse struct {
+	Supported bool                   `json:"supported"`
+	Results   []SessionProcessResult `json:"results"`
+}
+
+// ThresholdKind is a daemon API value.
+type ThresholdKind string
+
+// TicketRequest is a daemon API value.
+type TicketRequest struct {
+	Mode     string `json:"mode"`
+	Takeover bool   `json:"takeover,omitempty"`
+}
+
+// TicketResult is a daemon API value.
+type TicketResult struct {
+	Ticket    string    `json:"ticket"`
+	Mode      string    `json:"mode"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+// TimeWindow is a daemon API value.
+type TimeWindow struct {
+	Days     []Weekday `json:"days,omitempty"`
+	Timezone string    `json:"timezone"`
+	Start    string    `json:"start"`
+	End      string    `json:"end"`
+}
+
+// TimelineEntry is a daemon API value.
+type TimelineEntry struct {
+	Seq        int64        `json:"seq"`
+	FirstSeq   int64        `json:"first_seq,omitzero"`
+	Kind       RunEventKind `json:"kind"`
+	Generation int64        `json:"generation,omitzero"`
+	NodeID     NodeID       `json:"node_id,omitempty"`
+	Attempt    int          `json:"attempt,omitzero"`
+	Title      string       `json:"title"`
+	At         time.Time    `json:"at"`
+}
+
+// TimelinePage is a daemon API value.
+type TimelinePage struct {
+	RunID      RunID           `json:"run_id"`
+	HeadSeq    int64           `json:"head_seq"`
+	Entries    []TimelineEntry `json:"entries"`
+	NextCursor string          `json:"next_cursor,omitempty"`
+}
+
+// ToastEffect is a daemon API value.
+type ToastEffect struct {
+	Tone    string `json:"tone"`
+	Message string `json:"message"`
+}
+
+// TokenUsagePayload is a daemon API value.
+type TokenUsagePayload struct {
+	Meta             map[string]any `json:"meta,omitempty"`
+	Sequence         *int64         `json:"sequence,omitzero"`
+	TurnID           string         `json:"turn_id,omitempty"`
+	InputTokens      *int64         `json:"input_tokens,omitzero"`
+	OutputTokens     *int64         `json:"output_tokens,omitzero"`
+	TotalTokens      *int64         `json:"total_tokens,omitzero"`
+	ThoughtTokens    *int64         `json:"thought_tokens,omitzero"`
+	CacheReadTokens  *int64         `json:"cache_read_tokens,omitzero"`
+	CacheWriteTokens *int64         `json:"cache_write_tokens,omitzero"`
+	ContextUsed      *int64         `json:"context_used,omitzero"`
+	ContextSize      *int64         `json:"context_size,omitzero"`
+	CostAmount       *float64       `json:"cost_amount,omitzero"`
+	CostCurrency     *string        `json:"cost_currency,omitzero"`
+	Timestamp        time.Time      `json:"timestamp"`
+}
+
+// ToolApprovalGrantListResponse is a daemon API value.
+type ToolApprovalGrantListResponse struct {
+	Grants []ToolApprovalGrantPayload `json:"grants"`
+	Total  int                        `json:"total"`
+}
+
 // ToolApprovalGrantPayload is a daemon API value.
 type ToolApprovalGrantPayload struct {
 	ID              string                `json:"id"`
@@ -334,107 +447,3 @@ type ToolPresentationPart struct {
 	Label   string `json:"label,omitempty"`
 	Preview string `json:"preview,omitempty"`
 }
-
-// ToolResponse is a daemon API value.
-type ToolResponse struct {
-	Tool ToolPayload `json:"tool"`
-}
-
-// ToolResult is a daemon API value.
-type ToolResult struct {
-	Content    []ToolContent              `json:"content,omitempty"`
-	Structured json.RawMessage            `json:"structured,omitempty"`
-	Preview    string                     `json:"preview,omitempty"`
-	Artifacts  []ArtifactRef              `json:"artifacts,omitempty"`
-	Metadata   map[string]json.RawMessage `json:"metadata,omitempty"`
-	Redactions []Redaction                `json:"redactions,omitempty"`
-	Truncated  bool                       `json:"truncated"`
-	Bytes      int64                      `json:"bytes"`
-	DurationMS int64                      `json:"duration_ms"`
-	Trust      ResultTrust                `json:"trust,omitempty"`
-}
-
-// ToolSearchRequest is a daemon API value.
-type ToolSearchRequest struct {
-	Offset      int    `json:"offset,omitzero"`
-	Query       string `json:"query"`
-	Limit       int    `json:"limit,omitzero"`
-	WorkspaceID string `json:"workspace_id,omitempty"`
-	SessionID   string `json:"session_id,omitempty"`
-	AgentName   string `json:"agent_name,omitempty"`
-}
-
-// ToolSourceRefPayload is a daemon API value.
-type ToolSourceRefPayload struct {
-	Kind            SourceKind `json:"kind"`
-	Owner           string     `json:"owner"`
-	RawServerName   string     `json:"raw_server_name,omitempty"`
-	RawToolName     string     `json:"raw_tool_name,omitempty"`
-	ResourceID      string     `json:"resource_id,omitempty"`
-	ResourceVersion string     `json:"resource_version,omitempty"`
-	WorkspaceID     string     `json:"workspace_id,omitempty"`
-	Scope           string     `json:"scope,omitempty"`
-}
-
-// ToolsErrorCode is a daemon API value.
-type ToolsErrorCode string
-
-// ToolsResponse is a daemon API value.
-type ToolsResponse struct {
-	Tools      []ToolPayload `json:"tools"`
-	Offset     int           `json:"offset,omitzero"`
-	Count      int           `json:"count"`
-	Total      int           `json:"total"`
-	NextOffset int           `json:"next_offset,omitzero"`
-	HasMore    bool          `json:"has_more"`
-}
-
-// ToolsetID is a daemon API value.
-type ToolsetID string
-
-// ToolsetPayload is a daemon API value.
-type ToolsetPayload struct {
-	ID            ToolsetID    `json:"id"`
-	Tools         []string     `json:"tools,omitempty"`
-	Toolsets      []ToolsetID  `json:"toolsets,omitempty"`
-	ExpandedTools []ToolID     `json:"expanded_tools,omitempty"`
-	Status        string       `json:"status"`
-	ReasonCodes   []ReasonCode `json:"reason_codes,omitempty"`
-}
-
-// ToolsetResponse is a daemon API value.
-type ToolsetResponse struct {
-	Toolset ToolsetPayload `json:"toolset"`
-}
-
-// ToolsetsResponse is a daemon API value.
-type ToolsetsResponse struct {
-	Toolsets []ToolsetPayload `json:"toolsets"`
-}
-
-// TraceCall is a daemon API value.
-type TraceCall struct {
-	ID              string      `json:"id"`
-	Sequence        int64       `json:"sequence"`
-	ChangedSequence int64       `json:"changed_sequence"`
-	Tool            string      `json:"tool"`
-	Kind            string      `json:"kind"`
-	Target          string      `json:"target,omitempty"`
-	Status          TraceStatus `json:"status"`
-	StartedAt       time.Time   `json:"started_at"`
-	EndedAt         *time.Time  `json:"ended_at,omitzero"`
-	Error           string      `json:"error,omitempty"`
-}
-
-// TracePage is a daemon API value.
-type TracePage struct {
-	SessionID  string      `json:"session_id"`
-	Turns      []TraceTurn `json:"turns"`
-	NextBefore string      `json:"next_before,omitempty"`
-	NextAfter  string      `json:"next_after,omitempty"`
-	HasMore    bool        `json:"has_more"`
-	Reset      bool        `json:"reset,omitzero"`
-}
-
-// TraceStatus is a daemon API value.
-type TraceStatus string

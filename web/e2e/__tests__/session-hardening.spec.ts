@@ -24,6 +24,11 @@ import {
   type HostedMcpConnection,
 } from "../fixtures/hosted-mcp";
 import {
+  startProviderProxyServer,
+  type ProviderProxyTestAccount,
+} from "../fixtures/provider-proxy-server";
+import { requestBrowserRuntimeOperatorJSON } from "../fixtures/scenario-contracts";
+import {
   sessionClarifySelectors,
   sessionLifecycleSelectors,
   sessionWindowSelectors,
@@ -63,6 +68,8 @@ const costProvenanceAgent = "cost-provenance-agent";
 const toolArtifactAgent = "tool-artifact-agent";
 const compactionAgent = "compaction-claude";
 const silentContextAgent = "session-context-agent";
+const quotaWaitAgent = "quota-wait-claude";
+const quotaWaitModel = "claude-sonnet-5";
 const compactionHoldPrompt = "hold the turn open";
 const costProvenancePrompt = "Summarize the cost provenance run";
 const toolArtifactDigest = "c82d7447711d610d6c0d8fd52b8c8ee99f051a81e62f51bf052eaad467fca444";
@@ -3436,5 +3443,209 @@ test.describe("session search", () => {
     await expect(row).toBeFocused();
     await row.press("Enter");
     await expectFindAtMessage();
+  });
+});
+
+/** A Claude agent that calls the provider proxy in each turn, so the proxy can refuse the turn. */
+function writeQuotaWaitFixture(): string {
+  const turn = (name: string, prompt: string, reply: string) => ({
+    name,
+    match: { user_text_contains: prompt },
+    steps: [{ kind: "assistant", text: reply }],
+  });
+  const target = path.join(
+    mkdtempSync(path.join(os.tmpdir(), "compozy-quota-wait-fixture-")),
+    "quota_wait_fixture.json"
+  );
+  const agent = {
+    name: quotaWaitAgent,
+    provider: "claude",
+    model: quotaWaitModel,
+    permissions: "approve-all",
+    prompt: "You are a quota wait test agent.",
+    providers_capability: true,
+    proxy_verify_path: "/v1/messages",
+    config_options: [
+      {
+        id: "model",
+        name: "Model",
+        category: "model",
+        current: quotaWaitModel,
+        values: [{ value: quotaWaitModel, label: "Claude Sonnet 5" }],
+      },
+      {
+        id: "effort",
+        name: "Effort",
+        category: "thought_level",
+        current: "high",
+        values: [{ value: "high", label: "High" }],
+      },
+    ],
+    turns: [
+      turn("kept", "review the release notes", "The release notes are ready."),
+      turn("stopped", "rename the export button", "The export button has a new name."),
+      turn("after", "list the open tasks", "Two tasks are open."),
+    ],
+  };
+  writeFileSync(target, JSON.stringify({ version: 2, agents: [agent] }), "utf8");
+  return target;
+}
+
+/** Makes Claude run the mock agent, with its own sign-in signed out: only the proxy can serve it. */
+async function routeClaudeToMockAgent(runtime: BrowserRuntime): Promise<void> {
+  if (!runtime.paths?.homeDir) {
+    throw new Error("quota wait E2E requires launch-mode runtime paths.");
+  }
+  await runtime.requestJSON("/api/settings/providers/claude", {
+    method: "PUT",
+    body: JSON.stringify({
+      settings: {
+        command: await readSeededAgentCommand(runtime.paths.homeDir, quotaWaitAgent),
+        display_name: "Claude",
+        harness: "acp",
+        auth_mode: "native_cli",
+        auth_status_command: "false",
+        auth_login_command: "claude auth login",
+        models: { default: quotaWaitModel, reasoning: { apply: "acp_option" } },
+      },
+    }),
+  });
+  // A provider change needs a restart of this isolated daemon.
+  const restart = await runtime.requestJSON<{ operation_id: string }>(
+    "/api/settings/actions/restart",
+    { method: "POST", body: JSON.stringify({}) }
+  );
+  await expect
+    .poll(
+      async () => {
+        try {
+          const operation = await runtime.requestJSON<{ status: string }>(
+            `/api/settings/actions/restart/${restart.operation_id}`
+          );
+          return operation.status;
+        } catch {
+          return "unavailable";
+        }
+      },
+      { timeout: 120_000 }
+    )
+    .toBe("ready");
+}
+
+test.describe("provider quota wait E2E-003", () => {
+  test.use({
+    runtimeOptions: {
+      modelsDevEnabled: false,
+      seed: {
+        mockAgents: [
+          {
+            fixturePath: writeQuotaWaitFixture(),
+            fixtureAgent: quotaWaitAgent,
+            runtimeProvider: "claude",
+          },
+        ],
+      },
+    },
+  });
+
+  test("E2E-003: a session without quota waits, continues when an account returns, and drops a message that the operator stops", async ({
+    appPage,
+    browserArtifacts,
+    runtime,
+  }) => {
+    test.setTimeout(300_000);
+    const returned = { timeout: 30_000 };
+    const limit = () => new Date(Date.now() + 41 * 60_000);
+    const account: ProviderProxyTestAccount = {
+      provider: "claude",
+      email: "mira@studio.example",
+      plan: "max_20x",
+      waitsUntil: limit(),
+      usage: {
+        five_hour: { utilization: 100, resets_at: limit().toISOString() },
+        seven_day: { utilization: 48, resets_at: limit().toISOString() },
+      },
+    };
+    const proxy = await startProviderProxyServer([account]);
+    try {
+      await routeClaudeToMockAgent(runtime);
+      await requestBrowserRuntimeOperatorJSON(runtime, "/api/provider-proxy", {
+        method: "PUT",
+        body: JSON.stringify({
+          base_url: proxy.baseURL,
+          client_key: proxy.clientKey,
+          management_key: proxy.managementKey,
+          providers: { claude: "automatic" },
+        }),
+      });
+      /** The daemon reads the account now, not at its next interval. */
+      const setLimit = async (waitsUntil: Date | undefined) => {
+        account.waitsUntil = waitsUntil;
+        await requestBrowserRuntimeOperatorJSON(runtime, "/api/provider-proxy/check", {
+          method: "POST",
+        });
+      };
+
+      await appPage.setViewportSize({ width: 1440, height: 900 });
+      const workspace = await prepareSessionRuntime(runtime, appPage);
+
+      await test.step("a refused message waits in the session and in the list", async () => {
+        const { session, sessionWin, ui } = await openSessionWindow(
+          runtime,
+          appPage,
+          quotaWaitAgent,
+          workspace.id
+        );
+        const notice = sessionWin.getByTestId("session-quota-wait");
+        await ui.composerTextarea.fill("review the release notes");
+        await ui.composerTextarea.press("Enter");
+
+        await expect(notice).toHaveAttribute("data-quota-wait", "waiting", returned);
+        await expect(notice).toContainText(
+          /Your message runs when an account returns, in about \d+ minutes\./
+        );
+        const row = sessionWin.getByTestId(`session-sidebar-session-${session.id}`).locator("..");
+        await expect(row).toContainText(/Waiting for quota · \d+m/);
+        // A wait is not a failure of the turn.
+        await expect(sessionWin.getByTestId("session-error-notice")).toHaveCount(0);
+        await browserArtifacts.captureScreenshot("e2e-003-quota-wait", appPage);
+
+        await setLimit(undefined);
+        await expect(ui.chatView).toContainText("The release notes are ready.", returned);
+        await expect(ui.chatView).toContainText(/Waited .+ for quota, then continued/);
+        await expect(notice).toHaveCount(0);
+        await expect(row).not.toContainText("Waiting for quota");
+        await browserArtifacts.captureScreenshot("e2e-003-quota-returned", appPage);
+      });
+
+      await test.step("a message that the operator stops is not sent", async () => {
+        await setLimit(limit());
+        const { sessionWin, ui } = await openSessionWindow(
+          runtime,
+          appPage,
+          quotaWaitAgent,
+          workspace.id
+        );
+        const notice = sessionWin.getByTestId("session-quota-wait");
+        await ui.composerTextarea.fill("rename the export button");
+        await ui.composerTextarea.press("Enter");
+        await expect(notice).toHaveAttribute("data-quota-wait", "waiting", returned);
+
+        await notice.getByRole("button", { name: "Don't continue" }).click();
+        await expect(notice).toHaveCount(0);
+        await expect(sessionWin.getByTestId("user-message-not-sent")).toHaveText("Not sent");
+        await browserArtifacts.captureScreenshot("e2e-003-quota-not-sent", appPage);
+
+        // The next message runs, and the stopped one does not run before it.
+        await setLimit(undefined);
+        await ui.composerTextarea.fill("list the open tasks");
+        await ui.composerTextarea.press("Enter");
+        await expect(ui.chatView).toContainText("Two tasks are open.", returned);
+        await expect(ui.chatView).not.toContainText("The export button has a new name.");
+        await expect(sessionWin.getByTestId("user-message-not-sent")).toHaveCount(1);
+      });
+    } finally {
+      await proxy.close();
+    }
   });
 });

@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
+
+	"github.com/compozy/compozy/internal/store"
 )
 
 const (
@@ -14,6 +17,66 @@ const (
 	// open for the terminal event of the turn it interrupted, once the agent process is gone.
 	daemonShutdownTurnTerminalGrace = 5 * time.Second
 )
+
+// isDaemonShutdownStop reports whether a stopped session's persisted attribution comes from the
+// daemon shutting down (either a restart or an explicit daemon stop). Checks stop_actor before
+// detail text so an operator session-level stop (also stop_reason=user_canceled) or another daemon
+// lifecycle stop (such as spawn_reaper) never matches.
+func isDaemonShutdownStop(reason store.StopReason, actor, detail string) bool {
+	if reason == store.StopShutdown {
+		return true
+	}
+	return reason == store.StopUserCanceled &&
+		strings.TrimSpace(actor) == stopActorDaemon &&
+		strings.TrimSpace(detail) == daemonStoppedDetail
+}
+
+// preservesQuotaWaitsForStop reports whether a stop request or cascade belongs to a daemon
+// shutdown (or boot recovery of one), a quota wait turn stop failure, a self-detected fatal
+// prompt failure, or a start that a daemon crash interrupted. These must leave quota wait rows intact.
+func (m *Manager) preservesQuotaWaitsForStop(
+	ctx context.Context, sessionID string, cause StopCause, detail string,
+) bool {
+	if cause == CauseShutdown || cause == CauseProcessExited || cause == CauseQuotaWait {
+		return true
+	}
+	if cause == CauseFailed &&
+		(detail == resumeStopDetailStartIncomplete || m.sessionHasFatalPromptFailure(sessionID)) {
+		return true
+	}
+	actor := stopActorForRequest(ctx, cause)
+	if m != nil && m.daemonShuttingDown() && actor == stopActorDaemon {
+		return true
+	}
+	stopReason, _ := classifyStopReason(cause, nil, detail)
+	return isDaemonShutdownStop(stopReason, actor, detail)
+}
+
+func (m *Manager) sessionHasFatalPromptFailure(sessionID string) bool {
+	if m == nil || strings.TrimSpace(sessionID) == "" {
+		return false
+	}
+	m.mu.RLock()
+	target := m.sessions[sessionID]
+	if target == nil && m.finalizing[sessionID] != nil {
+		target = m.finalizing[sessionID].session
+	}
+	m.mu.RUnlock()
+	return target != nil && target.hasFatalPromptFailure()
+}
+
+// preservesQuotaWaitsForFinalization reports whether a live session finalizing to stopped belongs
+// to a daemon shutdown and must leave quota wait rows intact. Reads pendingStopActor (defaulting
+// to daemon when an agent exited first during shutdown) rather than persisted stopActor.
+func (m *Manager) preservesQuotaWaitsForFinalization(session *Session) bool {
+	if session == nil {
+		return false
+	}
+	if info := session.Info(); info != nil && info.StopReason == store.StopShutdown {
+		return true
+	}
+	return m != nil && m.daemonShuttingDown() && session.activeStopActor() == stopActorDaemon
+}
 
 // ErrDaemonShuttingDown reports that the daemon has begun shutting down, so no agent runtime starts.
 var ErrDaemonShuttingDown = errors.New("session: daemon is shutting down")

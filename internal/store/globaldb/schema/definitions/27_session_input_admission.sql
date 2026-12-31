@@ -85,7 +85,9 @@
 			app_ingress INTEGER NOT NULL DEFAULT 1,
 			unattended_counted INTEGER NOT NULL DEFAULT 0,
 			browser_annotations_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(browser_annotations_json)),
-            origin_sender_key TEXT NOT NULL DEFAULT '');
+            origin_sender_key TEXT NOT NULL DEFAULT '',
+			quota_wait_json TEXT CHECK (quota_wait_json IS NULL OR json_valid(quota_wait_json)),
+			quota_restored_turn_id TEXT NOT NULL DEFAULT '');
 
 CREATE INDEX idx_session_input_queue_generation
 			ON session_input_queue(session_id, session_generation, status);
@@ -151,3 +153,7 @@ CREATE INDEX idx_session_prompt_admissions_case_turn
 CREATE INDEX idx_session_input_queue_case_turn
  ON session_input_queue(turn_id, id, prompt_admission_id)
  WHERE turn_id <> '';
+
+CREATE UNIQUE INDEX uq_session_input_queue_quota_wait_message
+ ON session_input_queue(session_id, message_id)
+ WHERE quota_wait_json IS NOT NULL AND message_id <> '';

@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -203,7 +204,8 @@ func (w *memoryUpkeep) extractBatch(ctx context.Context, batch *globaldb.Extract
 		}
 		text := diagnostics.Redact(turn.Operator)
 		turns = append(turns, memoryTurn{
-			ID: ref.TurnID, sessionID: ref.SessionID, Operator: text,
+			// A quota replay reads the input of its refused turn. One ID keeps one note, also after its removal.
+			ID: cmp.Or(turn.InputTurnID, ref.TurnID), sessionID: ref.SessionID, Operator: text,
 		})
 	}
 	if len(turns) == 0 {

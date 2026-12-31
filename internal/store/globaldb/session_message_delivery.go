@@ -45,12 +45,16 @@ func (g *SessionRepo) recordQueueReceipt(
 	entry *store.SessionInputQueueEntry,
 	now time.Time,
 ) error {
+	if entry.QuotaWait != nil {
+		// The turn that the provider refused already recorded the delivery of this message.
+		return nil
+	}
 	// A promoted message has human dispatch priority. Its origin still identifies the author.
 	return g.recordMessageReceipt(
 		ctx,
 		tx,
 		entry.SessionID,
-		entry.MessageID,
+		entry.OriginalMessageID(),
 		entry.OriginSenderKey,
 		entry.Origin,
 		len(entry.Attachments) > 0,

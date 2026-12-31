@@ -57,6 +57,7 @@ func (m *Manager) handlePromptPumpChunkBatch(
 		if m.discardStoppedPromptEvent(ctx, session, turnState.turnID, event.Type) {
 			return nil, "", false
 		}
+		m.observeQuotaTurnEvent(ctx, session, turnState, &event)
 		turnState.recovery.observeDelivered(event.Type)
 		loop.fileMutations.Observe(event)
 		m.emitFileMutationMarkerBeforeTerminalNotification(ctx, session, turnState, loop, event)

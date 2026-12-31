@@ -144,6 +144,8 @@ export function subagentViewFromPayload(payload: SubagentPayload): SubagentView 
     failure_seen: payload.failure_seen === true,
     attention_acknowledgeable: payload.attention_acknowledgeable === true,
     attention_acknowledged: payload.attention_acknowledged === true,
+    waiting_for_quota: payload.waiting_for_quota === true,
+    quota_wait_until: payload.waiting_for_quota === true ? (payload.until ?? null) : null,
     ...isolationFields(payload),
   };
 }

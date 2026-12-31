@@ -252,26 +252,60 @@ func appSDKOperatorJourney(t *testing.T, harness *e2etest.RuntimeHarness) {
 	}
 	request.Header.Set("Origin", origin)
 	request.Header.Set("Authorization", "Bearer "+issued.Token)
-	for _, route := range []struct{ method, path string }{
-		{http.MethodGet, "/api/status"},
-		{http.MethodPost, "/api/workspaces/resolve"},
+	for _, route := range []struct{ name, method, path string }{
+		{"Should deny app token on GET status", http.MethodGet, "/api/status"},
+		{"Should deny app token on POST workspaces resolve", http.MethodPost, "/api/workspaces/resolve"},
+		{"Should deny app token on PUT provider proxy", http.MethodPut, "/api/provider-proxy"},
+		{"Should deny app token on DELETE provider proxy", http.MethodDelete, "/api/provider-proxy"},
+		{"Should deny app token on PATCH provider proxy", http.MethodPatch, "/api/provider-proxy"},
+		{"Should deny app token on POST provider proxy check", http.MethodPost, "/api/provider-proxy/check"},
+		{
+			"Should deny app token on POST provider proxy account recheck",
+			http.MethodPost,
+			"/api/provider-proxy/accounts/acc_1/recheck",
+		},
 	} {
-		deniedRequest, err := http.NewRequestWithContext(ctx, route.method, harness.HTTPURL(route.path), http.NoBody)
-		if err != nil {
-			t.Fatal(err)
-		}
-		deniedRequest.Header = request.Header.Clone()
-		denied, err := harness.HTTPClient.Do(deniedRequest)
-		if err != nil {
-			t.Fatal(err)
-		}
-		deniedBody, readErr := io.ReadAll(denied.Body)
-		if err := errors.Join(readErr, denied.Body.Close()); err != nil {
-			t.Fatal(err)
-		}
-		if denied.StatusCode != http.StatusForbidden {
-			t.Fatalf("app token %s %s = %d %s, want forbidden", route.method, route.path, denied.StatusCode, deniedBody)
-		}
+		t.Run(route.name, func(t *testing.T) {
+			deniedRequest, err := http.NewRequestWithContext(
+				ctx,
+				route.method,
+				harness.HTTPURL(route.path),
+				http.NoBody,
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			deniedRequest.Header = request.Header.Clone()
+			denied, err := harness.HTTPClient.Do(deniedRequest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			deniedBody, readErr := io.ReadAll(denied.Body)
+			if err := errors.Join(readErr, denied.Body.Close()); err != nil {
+				t.Fatal(err)
+			}
+			if denied.StatusCode != http.StatusForbidden {
+				t.Fatalf(
+					"app token %s %s = %d %s, want forbidden",
+					route.method,
+					route.path,
+					denied.StatusCode,
+					deniedBody,
+				)
+			}
+			var payload contract.ErrorPayload
+			if err := json.Unmarshal(deniedBody, &payload); err != nil {
+				t.Fatalf("decode error payload for %s %s: %v", route.method, route.path, err)
+			}
+			if payload.Code != "app_token_route_forbidden" {
+				t.Fatalf(
+					"app token %s %s code = %q, want app_token_route_forbidden",
+					route.method,
+					route.path,
+					payload.Code,
+				)
+			}
+		})
 	}
 	listRequest, err := http.NewRequestWithContext(
 		ctx,

@@ -9,18 +9,28 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 )
 
+type ProviderUsageListOptions struct {
+	ShowAccounts bool
+}
+
 type ProviderUsageClient interface {
-	ListProviderUsage(context.Context, string) (contract.ProviderUsageEnvelope, error)
+	ListProviderUsage(context.Context, string, ProviderUsageListOptions) (contract.ProviderUsageEnvelope, error)
 	RefreshProviderUsage(context.Context, contract.ProviderUsageRefreshRequest) (contract.ProviderUsageEnvelope, error)
 }
 
-func (c *daemonClient) ListProviderUsage(ctx context.Context, provider string) (contract.ProviderUsageEnvelope, error) {
+func (c *daemonClient) ListProviderUsage(
+	ctx context.Context, provider string, options ProviderUsageListOptions,
+) (contract.ProviderUsageEnvelope, error) {
 	path := "/api/provider-usage"
 	if provider != "" {
 		path += "/providers/" + url.PathEscape(provider)
 	}
+	var query url.Values
+	if options.ShowAccounts {
+		query = url.Values{"account_names": {"full"}}
+	}
 	var result contract.ProviderUsageEnvelope
-	err := c.doJSON(ctx, http.MethodGet, path, nil, nil, &result)
+	err := c.doJSON(ctx, http.MethodGet, path, query, nil, &result)
 	return result, err
 }
 

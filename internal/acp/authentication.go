@@ -1,6 +1,7 @@
 package acp
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -98,8 +99,24 @@ func Authenticate(ctx context.Context, req AuthenticationRequest) error {
 
 // ProbeAuthentication verifies readiness with one promptless disposable
 // session/new. It never sends authenticate, prompts, or tools; MCP servers
-// stay an empty list so strict agents accept the probe.
+// stay an empty list so strict agents accept the probe. Routed providers skip
+// the direct authentication probe because the provider proxy owns credentials.
 func ProbeAuthentication(ctx context.Context, req SessionInspectionRequest) error {
+	if req.ProviderRoute != nil {
+		return nil
+	}
+	if req.ProviderRouteSource != nil {
+		providerID := strings.TrimSpace(cmp.Or(req.ProviderName, req.TelemetryProvider))
+		if providerID != "" {
+			route, err := req.ProviderRouteSource.Route(ctx, providerID)
+			if err != nil {
+				return fmt.Errorf("acp: resolve provider proxy route for %q: %w", providerID, err)
+			}
+			if route != nil {
+				return nil
+			}
+		}
+	}
 	return runAuthSession(ctx, authSessionParams{
 		inspection:   req,
 		authenticate: false,

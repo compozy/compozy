@@ -5,7 +5,8 @@ Read `references/runtime-operations.md` first. It has the safety rules and the l
 ## Automatic continuation after daemon restart
 
 Use `compozy daemon restart` for a restart that should preserve running work. An explicit
-`compozy daemon stop` or session stop cancels work and never automatically continues it. When the user
+`compozy daemon stop` or session stop cancels work and never automatically continues it. One exception: a session that waits for quota
+has no work in progress, and its wait survives `compozy daemon stop` ("Waiting For Quota" below). When the user
 service owns the daemon, the command stops the service, and the daemon stays stopped until the next login or
 the next `compozy daemon start`. A crash
 or SIGKILL is recovered from the continuously persisted turn boundary, not from a shutdown-only
@@ -58,11 +59,84 @@ operator prompt; an automatic pause never authorizes replaying an external effec
 For a recoverable provider error, inspect the event's `provider_error`: `provider_auth_required`
 means follow `next_action`: native `login` then the daemon probe, `bind_secret` to update a bound
 credential, or `inspect` to check a no-auth provider configuration. `provider_rate_limited` means retry after the
-provider recovers. An auth error event appears only after the automatic sign-in wait (`references/runtime-operations-session-lifecycle.md`) ran out or is
+provider recovers. A session on the provider proxy can wait and continue by itself: see
+[Waiting For Quota](#waiting-for-quota). An auth error event appears only after the automatic sign-in wait (`references/runtime-operations-session-lifecycle.md`) ran out or is
 disabled (`session.auth_recovery.enabled=false`). The failed turn ends but the session remains usable;
 do not stop or recreate it solely for these codes. A turn failure never runs the agent `fallback_chain` and never carries
 `use_fallback`, which appears only on refusals before ACP acceptance. `occurrence_count` and first/last-seen timestamps are scoped to that provider
 process, and old events can omit this additive object. No retry-after seconds are implied.
+
+## Waiting For Quota
+
+Applies to a session whose provider uses the provider proxy. When every account of the pool is at its limit,
+the turn stops and the session waits with `waiting_on: "provider_quota"`, `badge: "waiting"` and
+`quota_wait` (`provider`, `since`, `until`, `attempt`, `state`, `message_waiting`). `until` is absent when no
+return time is known. `message_waiting` is `true` when an operator message did not run yet and stays in the queue. A
+provider on its direct sign-in, a Loop, a Goal prompt and an automation run do not use this wait. They keep
+their own retry rules.
+
+- `state: "waiting"`: the session continues by itself when an account returns. Do not stop it, create it again
+  or send "continue". The oldest waiting session continues first. A session that does not
+  start in its turn goes behind the others.
+- `state: "continuing"`: quota returned and the turn starts again. Wait for its output.
+- `state: "resume_off"`: the session does not continue by itself. Send a prompt after an account returns.
+- `state: "attempts_ended"`: five failed attempts stopped the automatic resume, and the wait stays saved. The session
+  is no longer `waiting`. A new prompt starts another attempt. With `message_waiting: true`, the kept prompt runs
+  before it.
+- An `error` event with `provider_error.quota_wait: true` is a refusal that the wait handles. Do not report it as
+  a failure. Read `quota_wait` for the present state.
+- If the turn did no work, CompozyOS sends the original prompt again. If the turn did work, CompozyOS sends a
+  prompt that asks the agent to check the present state and to continue without repeated steps.
+- After that prompt, check the files, commits and external effects before you repeat an action.
+- A new prompt replaces the wait when the turn already did work. If the turn did no work, the original prompt
+  runs first, and the new prompt follows.
+- An attempt that fails before the turn starts also counts as a refusal. A `provider_failure` transcript marker has the
+  cause.
+- A silent turn counts as a refusal, with the same delays and limit. CompozyOS stops a turn with no progress for two
+  minutes when the whole pool is at its limit. It does not stop a turn with a running tool or an open question. If the pool
+  stops waiting before the stop, the turn continues. An operator cancel during this stop ends the wait. A steer does not.
+- After five refusals without progress, the automatic attempts stop, and the operator decides. If the turn already
+  did work, no prompt is kept and `quota_wait` is absent. The last `error` event of a refused turn then has no
+  `provider_error.quota_wait`, so treat it as a normal provider error. A silent turn has no `error` event. A
+  transcript marker records the stop.
+- The wait survives the end of the daemon: a restart, `compozy daemon stop`, a computer reboot or a
+  crash. It also survives an agent process that exits by itself, and an agent error that ends the session. The session
+  is then `stopped`, and it opens again when quota returns. You do not need to resume it. A stop, archive or
+  delete of the session ends the wait, also when the session was already stopped. The stop of a parent ends the wait of each
+  child that stops with it. A stop by the owner of the session ends it too. None of these actions adds a "not sent" marker.
+- Five failed attempts to open the session set `attempts_ended`. An agent that exits again before its turn starts
+  also counts. The daemon log has the cause. The attempts start again when the operator sends a prompt, or when the state
+  of the pool, the route or the client key changes. A new client key does not end a wait.
+- A session that CompozyOS cannot read stays `waiting`. CompozyOS reads it again after at most 30 seconds.
+- A refused turn with several agent messages and no work: the first message waits. The others return to the queue with
+  their message IDs and run after it.
+- A `notify_on_complete` watch stays open during the wait, and the answer of the later turn completes it. The watch
+  still expires after `session.messaging.reply_watch_ttl`. When the automatic attempts stop, or
+  when automatic resume is off (`resume_off`), the watch reports a failure.
+- A subagent returns the answer of the turn that runs after the wait, also after `compozy daemon restart` or an update. Do
+  not delegate the same work again.
+- After `compozy daemon stop`, the child keeps its wait and continues after the next start, but its subagent row is
+  already `canceled`. The parent gets no answer. Read the answer in the child session before you delegate the work again.
+- After five refusals without progress in a subagent, its parent gets `failed`. For a silent last turn, the error names the
+  attempt limit, and the result keeps the last partial text. For a refused last turn, the error is the provider error,
+  and the result does not include the text of earlier attempts. Read the child session for that text.
+- At the same limit, a child from `compozy__session_create` or `compozy__session_spawn` has the badge `needs_attention`.
+  Its parent gets the early-stop wake, not a `failed` result.
+- After **Don't continue** on a subagent, its parent gets a result: `failed` with the provider error for a refused turn, or
+  `canceled` with the partial text for a silent turn that CompozyOS stopped. A child that a daemon restart
+  stopped, and that did not open again, gives `interrupted`. None of these results is complete work.
+  A queued message keeps the subagent open, and the turn of that message gives the result.
+- If the daemon crashes while it starts a waiting prompt, the prompt returns to its wait when CompozyOS can prove that
+  the turn did not start. If not, it gets a "not sent" marker, but the turn may have run. Check the files, commits
+  and external effects before you send it again.
+- With `session.restart.auto_continue = false`, the session does not continue by itself after the daemon starts again.
+  If the turn already did work, the wait ends. A prompt that did not run stays saved, and it runs before the next
+  prompt. The setting has no effect when only the agent process exits: the wait stays, and the session opens again.
+- `provider_proxy.resume_sessions = false` shows the limit and does not continue the session.
+- The TTL of a spawned session stops during the wait.
+- `POST /api/workspaces/{workspace_id}/sessions/{session_id}/quota-wait/cancel` ends the wait. It has no CLI verb
+  and no native tool. A prompt that did not run gets a "not sent" marker. In a live session,
+  the next queued prompt then runs.
 
 ## Silence supervision and scheduling pressure
 

@@ -40,6 +40,23 @@ func TestAccept(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should source a person quote from the turn that recorded it after a quota replay", func(t *testing.T) {
+		const request, reply = "I will send the invoice tomorrow.", "I will check the contract tomorrow."
+		turn := Turn{
+			SessionID: "s", TurnID: "replay", InputTurnID: "refused", At: time.Now(), Operator: request, Reply: reply,
+		}
+		for _, tc := range []struct{ speaker, quote, want string }{
+			{ownerPerson, request, "refused"},
+			{"agent", reply, "replay"},
+		} {
+			item, err := accept("i", turn, Candidate{
+				Title: "Task", Speaker: tc.speaker, Owner: tc.speaker, Kind: kindCommitment, Quote: tc.quote,
+			})
+			if err != nil || item.SourceTurnID != tc.want {
+				t.Fatalf("item of %s = %+v, %v; want source turn %q", tc.speaker, item, err, tc.want)
+			}
+		}
+	})
 	t.Run("Should retain direct commitments and expected replies in both languages [UT-010]", func(t *testing.T) {
 		for _, tc := range []struct{ prefix, quote, person string }{
 			{"", "I'm going to send the invoice tomorrow.", ""},

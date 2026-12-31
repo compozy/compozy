@@ -20,9 +20,11 @@ import (
 type queuedInput struct {
 	origin                 json.RawMessage
 	syntheticPrompt        *store.SessionInputSyntheticPrompt
+	quotaWait              *store.SessionInputQuotaWait
 	id                     string
 	promptAdmissionID      string
 	messageID              string
+	restoredTurnID         string
 	idempotencyKey         string
 	turnID                 string
 	eventID                string
@@ -35,6 +37,9 @@ type queuedInput struct {
 	browserAnnotationsJSON string
 	humanIngress           bool
 	appIngress             bool
+	ownerKind              string
+	originClass            string
+	enqueuedAt             time.Time
 	attachments            []AttachmentMeta
 	sessionGeneration      int64
 	priority               int
@@ -47,28 +52,17 @@ type queuedInput struct {
 
 func queuedInputFromEntry(entry *store.SessionInputQueueEntry) queuedInput {
 	return queuedInput{
-		id:                     entry.ID,
-		syntheticPrompt:        entry.SyntheticPrompt,
-		origin:                 entry.Origin,
-		promptAdmissionID:      entry.PromptAdmissionID,
-		messageID:              entry.MessageID,
-		idempotencyKey:         entry.IdempotencyKey,
-		turnID:                 entry.TurnID,
-		eventID:                entry.EventID,
-		mode:                   entry.Mode,
-		status:                 entry.Status,
-		text:                   entry.Text,
-		runtime:                entry.Runtime,
-		skillInvocations:       append([]commandpkg.Invocation(nil), entry.SkillInvocations...),
-		mentions:               storedMentions(entry.MentionsJSON),
-		browserAnnotationsJSON: entry.BrowserAnnotationsJSON,
-		humanIngress:           entry.HumanIngress,
-		appIngress:             entry.AppIngress,
-		attachments:            attachmentMetaFromStore(entry.Attachments),
-		sessionGeneration:      entry.SessionGeneration,
-		priority:               entry.Priority,
-		taskRunID:              entry.TaskRunID,
-		attemptCount:           entry.AttemptCount,
+		id: entry.ID, syntheticPrompt: entry.SyntheticPrompt, quotaWait: entry.QuotaWait,
+		origin: entry.Origin, promptAdmissionID: entry.PromptAdmissionID, messageID: entry.MessageID,
+		restoredTurnID: entry.RestoredTurnID, idempotencyKey: entry.IdempotencyKey,
+		turnID: entry.TurnID, eventID: entry.EventID,
+		mode: entry.Mode, status: entry.Status, text: entry.Text, runtime: entry.Runtime,
+		skillInvocations: append([]commandpkg.Invocation(nil), entry.SkillInvocations...),
+		mentions:         storedMentions(entry.MentionsJSON), browserAnnotationsJSON: entry.BrowserAnnotationsJSON,
+		humanIngress: entry.HumanIngress, appIngress: entry.AppIngress, ownerKind: entry.OwnerKind,
+		originClass: entry.OriginClass, enqueuedAt: entry.EnqueuedAt,
+		attachments: attachmentMetaFromStore(entry.Attachments), sessionGeneration: entry.SessionGeneration,
+		priority: entry.Priority, taskRunID: entry.TaskRunID, attemptCount: entry.AttemptCount,
 	}
 }
 
@@ -119,23 +113,11 @@ func (m *Manager) tryStartNextQueuedInputPrompt(ctx context.Context, sessionID s
 	}
 	dispatchCtx, unlock := m.lockSubagentInputDispatch(ctx, &selected)
 	defer unlock()
-	var entry store.SessionInputQueueEntry
-	var claimed bool
-	claim := func(ctx context.Context) error {
-		var err error
-		entry, claimed, err = m.inputQueue.ClaimSelected(ctx, target, selected.ID, deferred...)
-		return err
-	}
-	if selected.HumanIngress && !selected.AppIngress {
-		err = claim(ctx)
-	} else {
-		err = m.withDailyBudgetAdmission(ctx, target, claim)
-	}
+	entry, claimed, err := m.claimSelectedQueuedInput(ctx, session, target, &selected, deferred)
 	if err != nil {
 		m.sessionLogger(session).Warn("session: claim queued input failed", "error", err)
 		return queueStoreRetryable(ctx, err)
 	}
-	m.applyQueuedInputInstancePause(ctx, session, entry.PausedInstance)
 	if !claimed {
 		// A newly committed budget pause changes the eligible queue head: the
 		// agent-authored input stays held, but operator ingress may now pass.
@@ -147,19 +129,15 @@ func (m *Manager) tryStartNextQueuedInputPrompt(ctx context.Context, sessionID s
 		return queueStoreRetryable(ctx, peekErr) || (found && next.ID != selected.ID)
 	}
 	if entry.ID != selected.ID {
-		if !m.releaseQueuedInput(session, target, entry.ID, entry.AttemptCount) {
-			return false
-		}
-		if attempt == maxQueuedInputSelectAttempts {
-			m.sessionLogger(session).Warn(
-				"session: queued input selection kept changing; retrying shortly",
-				"peeked_entry_id", selected.ID, "claimed_entry_id", entry.ID, "attempts", attempt,
-			)
-		}
-		return true
+		return m.handleChangedQueuedInputClaim(session, target, selected.ID, &entry, attempt)
+	}
+	if !m.checkClaimedQuotaGate(session, target, &entry) {
+		return false
 	}
 	head := queuedInputFromEntry(&entry)
-	head.batch = m.claimQueuedInputBatch(session, target, &entry)
+	if entry.QuotaWait == nil {
+		head.batch = m.claimQueuedInputBatch(session, target, &entry)
+	}
 	m.dispatchQueuedInput(dispatchCtx, unlock, target, session, head)
 	return false
 }
@@ -200,6 +178,9 @@ func (m *Manager) peekNextQueuedInputPrompt(
 	if err != nil || session.IsPrompting() || session.Info().State != StateActive {
 		return "", nil, store.SessionInputQueueEntry{}, false, nil
 	}
+	if proc := session.processHandle(); proc != nil && isProcessDone(proc) {
+		return "", nil, store.SessionInputQueueEntry{}, false, nil
+	}
 	entry, ok, err := m.inputQueue.PeekNext(m.fallbackLifecycleContext(), target)
 	if err != nil {
 		m.sessionLogger(session).Warn("session: peek queued input failed", "error", err)
@@ -222,9 +203,9 @@ func (m *Manager) dispatchQueuedInput(
 		return
 	}
 	if service := m.ReplyWatches(); service != nil {
-		service.OnSteerResolved(m.fallbackLifecycleContext(), target, entry.messageID)
+		service.OnSteerResolved(m.fallbackLifecycleContext(), target, entry.originalMessageID())
 		for index := range entry.batch {
-			service.OnSteerResolved(m.fallbackLifecycleContext(), target, entry.batch[index].messageID)
+			service.OnSteerResolved(m.fallbackLifecycleContext(), target, entry.batch[index].originalMessageID())
 		}
 	}
 	if req.meta.Synthetic != nil && req.meta.Synthetic.Kind == subagentWakeKind {
@@ -241,9 +222,13 @@ func (m *Manager) dispatchQueuedInput(
 	unlock()
 	// The line reads the session status, so it must not run under the parent lock.
 	req.message = m.withCaseTaskLine(m.fallbackLifecycleContext(), target, &entry, req.message)
+	if !m.admitQueuedInputQuotaGate(session, target, &entry) {
+		return
+	}
+	m.prepareQueuedQuotaWaitDispatch(m.fallbackLifecycleContext(), target, &entry, &req)
 	dropped := map[string]struct{}{}
 	if len(entry.batch) > 0 {
-		req.batch = &queuedPromptBatch{entries: entry.batch, dropped: dropped}
+		req.setBatch(&queuedPromptBatch{entries: entry.batch, dropped: dropped})
 	}
 	req.queuedLinks = m.queuedTurnLinks.linksFor(entry)
 	// Each receipt of the batch carries this time, so no receipt can start the turn after its first tool call.
@@ -302,7 +287,8 @@ func (m *Manager) newQueuedInputPromptRequest(
 	if err != nil {
 		return req, err
 	}
-	req.meta.Origin = originWithMessageID(origin, req.messageID)
+	req.meta.Origin = originWithMessageID(origin, entry.originalMessageID())
+	req.setRestoredTurnID(entry.restoredTurnID)
 	turnID := strings.TrimSpace(entry.turnID)
 	if turnID == "" {
 		var err error
@@ -341,22 +327,17 @@ func (m *Manager) handleQueuedInputDispatchError(
 	req promptRequest,
 	cause error,
 ) {
+	m.quotaGateOnDispatchFailed(target, entry.id)
 	// Batched entries never started: they return to the queue whatever failed, and a follower that
 	// fails on its own is retried as the next head and settled there.
 	m.releaseQueuedInputBatch(session, target, entry.batch)
 	if m.deferActInput(session, target, &entry, cause) {
 		return
 	}
-	retryLookup := errors.Is(cause, errSpawnWakeLookup) || errors.Is(cause, store.ErrDailyBudgetRecoveryPending)
-	waitForChild := errors.Is(cause, errSpawnWakeInputPending)
-	if errors.Is(cause, ErrPromptInProgress) || errors.Is(cause, ErrSessionNotActive) || retryLookup || waitForChild {
-		m.releaseQueuedInput(session, target, entry.id, entry.attemptCount)
-		if retryLookup {
-			m.sessionLogger(session).Warn("session: retry child wake lookup", "entry_id", entry.id, "error", cause)
-		}
-		if retryLookup || waitForChild {
-			m.scheduleQueuedInputReselect(target)
-		}
+	if m.retryQueuedInputDispatch(session, target, &entry, cause) {
+		return
+	}
+	if m.handleQuotaWaitDispatchError(session, target, &entry, req.turnID, cause) {
 		return
 	}
 	if waitsForProvider(&entry, cause) {
@@ -369,9 +350,9 @@ func (m *Manager) handleQueuedInputDispatchError(
 		m.sessionLogger(session).Warn("session: mark queued input failed", "entry_id", entry.id, "error", err)
 	}
 	if service := m.ReplyWatches(); service != nil {
-		service.OnSteerResolved(ctx, target, entry.messageID)
+		service.OnSteerResolved(ctx, target, entry.originalMessageID())
 		for index := range entry.batch {
-			service.OnSteerResolved(ctx, target, entry.batch[index].messageID)
+			service.OnSteerResolved(ctx, target, entry.batch[index].originalMessageID())
 		}
 	}
 	if meta := req.meta.Synthetic; meta != nil && meta.Kind == subagentWakeKind {
@@ -380,20 +361,25 @@ func (m *Manager) handleQueuedInputDispatchError(
 			m.logSubagentError("wake_failed", target, meta.SubagentIDs, wakeErr)
 		}
 	}
-	marker := "Queued input failed before dispatch."
-	if errors.Is(cause, errSpawnWakeStale) && req.meta.Synthetic != nil {
-		meta := req.meta.Synthetic
-		m.logSpawnWakeSuppressed(ctx, target, SpawnWakeEvent{
-			ChildSessionID: meta.ChildSessionID, WakeEventID: meta.WakeEventID,
-			Reason: SpawnWakeReason(meta.Reason), Badge: Badge(meta.Badge),
-		}, "stale", nil)
-		marker = "Stale child wake discarded before dispatch."
-	}
+	marker := m.queuedInputFailureMarker(ctx, target, req.meta.Synthetic, cause)
 	if entry.syntheticPrompt != nil {
 		m.notifyActTurnSettled(ctx, PromptRunIdentity{SessionID: target, TurnID: entry.turnID}, summary)
 	}
 	m.emitQueuedInputFailure(ctx, session, &entry, req.turnID, marker, cause)
 	m.startNextQueuedInputPrompt(target)
+}
+
+func (m *Manager) queuedInputFailureMarker(
+	ctx context.Context, target string, meta *acp.PromptSyntheticMeta, cause error,
+) string {
+	if !errors.Is(cause, errSpawnWakeStale) || meta == nil {
+		return "Queued input failed before dispatch."
+	}
+	m.logSpawnWakeSuppressed(ctx, target, SpawnWakeEvent{
+		ChildSessionID: meta.ChildSessionID, WakeEventID: meta.WakeEventID,
+		Reason: SpawnWakeReason(meta.Reason), Badge: Badge(meta.Badge),
+	}, "stale", nil)
+	return "Stale child wake discarded before dispatch."
 }
 
 func (m *Manager) acceptQueuedInputDispatch(
@@ -425,6 +411,10 @@ func (m *Manager) acceptQueuedInputEntry(
 }
 
 func (m *Manager) emitQueuedInputAccepted(session *Session, entry queuedInput, turnID string) {
+	if entry.quotaWait != nil {
+		// The first output can arrive before the sent receipt, and its refresh still reads a pending wait.
+		m.refreshQuotaWaitSession(m.fallbackLifecycleContext(), session)
+	}
 	if entry.syntheticPrompt != nil &&
 		(strings.HasPrefix(entry.messageID, "approval:") || strings.HasPrefix(entry.messageID, store.OperationWakePrefix)) {
 		m.NotifyApprovalWake()

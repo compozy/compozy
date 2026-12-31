@@ -8,6 +8,40 @@ import (
 	"strings"
 )
 
+// ReplaceWindowManagerLayout Replace one declarative window layout
+func (c *Client) ReplaceWindowManagerLayout(ctx context.Context, params ReplaceWindowManagerLayoutParams, body WindowManagerLayoutReplaceRequest) (*WindowManagerResult, error) {
+	path := "/api/workspaces/{workspace_id}/window-manager/layout"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out WindowManagerResult
+	if err := c.doContent(ctx, "PUT", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ReportPeerComputerMoveProgressParams carries the path, query, and header parameters.
+type ReportPeerComputerMoveProgressParams struct {
+	MoveID string `url:"move_id"`
+}
+
+// ReportPeerComputerMoveProgress Computer move peer operation. Required scopes: sessions:operate Experimental: pin the exact SDK version.
+func (c *Client) ReportPeerComputerMoveProgress(ctx context.Context, params ReportPeerComputerMoveProgressParams, body ProgressRequest) (*AbortPeerComputerMoveResponse, error) {
+	path := "/api/session-moves/peer/{move_id}/progress"
+	path = strings.ReplaceAll(path, "{move_id}", url.PathEscape(params.MoveID))
+	var out AbortPeerComputerMoveResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // RequeueLoopNodeParams carries the path, query, and header parameters.
 type RequeueLoopNodeParams struct {
 	WorkspaceID string  `url:"workspace_id"`
@@ -410,26 +444,4 @@ func (c *Client) ResumeSessionFromLater(ctx context.Context, params ResumeSessio
 		return nil, err
 	}
 	return &out, nil
-}
-
-// RetryProfileOperationParams carries the path, query, and header parameters.
-type RetryProfileOperationParams struct {
-	OpID string `url:"op_id"`
-}
-
-// RetryProfileOperation Retry a profile lifecycle operation
-func (c *Client) RetryProfileOperation(ctx context.Context, params RetryProfileOperationParams) (*ProfileOperation, error) {
-	path := "/api/profiles/ops/{op_id}/retry"
-	path = strings.ReplaceAll(path, "{op_id}", url.PathEscape(params.OpID))
-	var out ProfileOperation
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// RevertAgentSkillReviewParams carries the path, query, and header parameters.
-type RevertAgentSkillReviewParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
 }

@@ -69,7 +69,11 @@ func (m *Manager) replyTurnResult(ctx context.Context, sessionID, turnID string,
 	if result.Outcome == store.ReplyOutcomeFailed && ledger.decodeErr == nil {
 		result.ProviderRefused = providerRefusedBeforeWork(events)
 	}
-	return assembleReplyTurn(events, result)
+	result, err = assembleReplyTurn(events, result)
+	if err != nil {
+		return result, err
+	}
+	return m.applyReplyAttemptLimit(ctx, sessionID, turnID, result)
 }
 
 func assembleReplyTurn(events []store.SessionEvent, result TurnResult) (TurnResult, error) {
@@ -235,6 +239,21 @@ func (m *Manager) replyMessageTurn(
 		return "", nil
 	}
 	return m.persistedMessageTurn(ctx, w.TargetSessionID, w.MessageID)
+}
+
+// watchAnswerTurn returns the turn that answers an armed watch now. Without a consumed message it is empty.
+func (s *replyWatchService) watchAnswerTurn(ctx context.Context, w store.ReplyWatch) (refusedInputTurn, error) {
+	admission, inputs, err := s.store.ReplyWatchEvidence(ctx, w)
+	if err != nil {
+		return refusedInputTurn{}, err
+	}
+	turn := w.TurnID
+	if turn == "" {
+		if turn, err = s.manager.replyMessageTurn(ctx, w, admission, inputs, false); err != nil {
+			return refusedInputTurn{}, err
+		}
+	}
+	return s.manager.messageAnswerTurn(ctx, w.TargetSessionID, turn, w.MessageID, inputs)
 }
 
 // Recovery must find the original admission even after later prompts have filled a page.

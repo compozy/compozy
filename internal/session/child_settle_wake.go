@@ -95,7 +95,7 @@ func (m *Manager) automaticChildBadge(ctx context.Context, info *Info) (Badge, e
 		return BadgeUnknown, nil
 	}
 	queue, err := m.InputQueueSummary(ctx, info.ID)
-	if err != nil || queue.PendingInputs > 0 {
+	if err != nil || queue.RunnableInputs() > 0 {
 		return BadgeUnknown, err
 	}
 	receipt, found, err := m.childTurnReceipt(ctx, info.ID)
@@ -158,8 +158,14 @@ func (m *Manager) childTurnReceipt(ctx context.Context, id string) (childTurnRec
 	}
 	inputs, err := m.Events(ctx, id, store.EventQuery{Types: []string{acp.EventTypeUserMessage,
 		acp.EventTypeSyntheticReentry}, TopLevelOnly: true, Limit: 1, Archive: store.EventArchiveUnarchived})
-	if err != nil || len(inputs) == 0 || inputs[0].TurnID != rows[0].TurnID {
+	if err != nil || len(inputs) == 0 {
 		return childTurnReceipt{}, false, err
+	}
+	if inputs[0].TurnID != rows[0].TurnID {
+		replayed, err := m.latestReplayTurn(ctx, id, inputs[0].TurnID, rows[0].TurnID)
+		if err != nil || replayed != rows[0].TurnID {
+			return childTurnReceipt{}, false, err
+		}
 	}
 	return childTurnReceipt{
 		eventID: rows[0].ID, turnID: rows[0].TurnID, failed: rows[0].Type == acp.EventTypeError,
@@ -257,7 +263,7 @@ func (m *Manager) prepareCreatorWake(
 	if (reason == SpawnWakeReasonCompleted || failedTurnID != "") && info.Lineage.NotifyCreator &&
 		m.spawnWakeCovered(info.Lineage.ParentSessionID, info, badge) {
 		queue, err := m.InputQueueSummary(ctx, info.ID)
-		if err == nil && queue.PendingInputs == 0 {
+		if err == nil && queue.RunnableInputs() == 0 {
 			m.logSpawnWakeSuppressed(ctx, info.Lineage.ParentSessionID, event, spawnWakeMonitorCovers, nil)
 			return event, false
 		}

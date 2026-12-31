@@ -68,10 +68,67 @@ type promptRequest struct {
 	inputIdempotent bool
 	inputEvent      *acp.AgentEvent
 	queueEntryID    string
-	// Only the head of a queued batch carries followers and their release state.
-	batch *queuedPromptBatch
+	// queued holds queue-dispatch-only state behind one pointer so sendPromptPreparation stays below hugeParam.
+	queued *queuedPromptDispatch
 	// queuedLinks are the spans that queued this request's inputs; its turn span starts as a root linked to them.
 	queuedLinks []trace.Link
+}
+
+type queuedPromptDispatch struct {
+	quotaWait *store.SessionInputQuotaWait
+	batch     *queuedPromptBatch
+	// restoredTurnID names the refused turn that recorded the input of a restored row.
+	restoredTurnID string
+}
+
+func (r *promptRequest) setRestoredTurnID(turnID string) {
+	if turnID == "" {
+		return
+	}
+	if r.queued == nil {
+		r.queued = &queuedPromptDispatch{}
+	}
+	r.queued.restoredTurnID = turnID
+}
+
+func (r promptRequest) quotaWaitValue() *store.SessionInputQuotaWait {
+	if r.queued == nil {
+		return nil
+	}
+	return r.queued.quotaWait
+}
+
+func (r *promptRequest) setQuotaWait(wait *store.SessionInputQuotaWait) {
+	if wait == nil {
+		if r.queued != nil {
+			r.queued.quotaWait = nil
+		}
+		return
+	}
+	if r.queued == nil {
+		r.queued = &queuedPromptDispatch{}
+	}
+	r.queued.quotaWait = wait
+}
+
+func (r promptRequest) batchState() *queuedPromptBatch {
+	if r.queued == nil {
+		return nil
+	}
+	return r.queued.batch
+}
+
+func (r *promptRequest) setBatch(batch *queuedPromptBatch) {
+	if batch == nil {
+		if r.queued != nil {
+			r.queued.batch = nil
+		}
+		return
+	}
+	if r.queued == nil {
+		r.queued = &queuedPromptDispatch{}
+	}
+	r.queued.batch = batch
 }
 
 func (r promptRequest) sender() remotePromptSender {
@@ -87,6 +144,11 @@ func (m *Manager) recordPromptInputEvent(
 	req *promptRequest,
 ) error {
 	if req.inputRecorded {
+		return nil
+	}
+	if req.queued != nil && req.queued.restoredTurnID != "" {
+		// The turn that the provider refused already recorded this input.
+		req.inputRecorded = true
 		return nil
 	}
 	if strings.TrimSpace(req.authoredMessage) == "" && len(req.attachments) == 0 && req.browserAnnotationsJSON == "" {

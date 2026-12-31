@@ -45,13 +45,19 @@ func (r managerSubagentRuntime) Snapshot(ctx context.Context, id string) (subage
 		if err != nil {
 			return subagentSnapshot{}, err
 		}
-		snap.Queued = len(pending)
+		snap.Queued = len(pending) - r.m.keptInputs(id, pending)
 		for i := range pending {
 			snap.Held = snap.Held || pending[i].Held
 			if pending[i].Mode == store.SessionInputQueueModeSteer {
 				snap.UserSteer = true
 			}
 		}
+	}
+	wait, waiting, err := r.m.QuotaWaitForSession(ctx, id)
+	snap.quotaWaitErr = err
+	if err == nil && waiting && wait.IsActiveWait() {
+		snap.WaitingForQuota = true
+		snap.QuotaWaitUntil = cloneTimePtr(wait.Until)
 	}
 	return snap, nil
 }
@@ -257,17 +263,19 @@ func (r managerSubagentRuntime) Result(ctx context.Context, id string) (subagent
 		}
 		query.BeforeSequence = page[0].Sequence
 	}
+	// A quota replay answers the admitted prompt in a later turn.
+	turn, err := r.m.latestReplayTurn(ctx, id, turn, newestTerminalTurnID(events))
+	if err != nil {
+		return subagentTurnResult{}, err
+	}
 	// Only reply boundaries can split a result. Background updates can occur between any two chunks.
 	events = slices.DeleteFunc(events, func(event store.SessionEvent) bool {
 		if event.TurnID != turn {
 			return true
 		}
 		switch event.Type {
-		case acp.EventTypeAgentMessage,
-			acp.EventTypeToolCall,
-			acp.EventTypeToolResult,
-			acp.EventTypeDone,
-			acp.EventTypeError:
+		case acp.EventTypeAgentMessage, acp.EventTypeToolCall, acp.EventTypeToolResult,
+			acp.EventTypeDone, acp.EventTypeError:
 			return false
 		default:
 			return true
@@ -279,17 +287,7 @@ func (r managerSubagentRuntime) Result(ctx context.Context, id string) (subagent
 	if err != nil {
 		return subagentTurnResult{}, err
 	}
-	for _, event := range events {
-		if event.Type != acp.EventTypeError {
-			continue
-		}
-		// The settling turn ended in an error (a provider failure that left the
-		// session itself alive): the subagent failed with that error (UT-021).
-		if decoded, err := transcript.UnmarshalAgentEvent(event.Content); err == nil {
-			result.Error = firstTrimmedNonEmpty(decoded.Error, decoded.Text, "turn failed")
-		}
-		break
-	}
+	result.Error = subagentTurnError(events)
 	messages, err := transcript.AssembleContext(ctx, events)
 	if err != nil {
 		return subagentTurnResult{}, err
@@ -300,7 +298,32 @@ func (r managerSubagentRuntime) Result(ctx context.Context, id string) (subagent
 			break
 		}
 	}
-	return result, nil
+	return r.withAttemptLimit(ctx, id, result)
+}
+
+// newestTerminalTurnID returns the turn of the first terminal event in events, which start with the newest.
+func newestTerminalTurnID(events []store.SessionEvent) string {
+	for i := range events {
+		if events[i].Type == acp.EventTypeDone || events[i].Type == acp.EventTypeError {
+			return events[i].TurnID
+		}
+	}
+	return ""
+}
+
+// subagentTurnError returns the error that ended the settling turn. A provider failure can leave the
+// session itself alive, and the subagent failed with that error (UT-021).
+func subagentTurnError(events []store.SessionEvent) string {
+	for _, event := range events {
+		if event.Type != acp.EventTypeError {
+			continue
+		}
+		if decoded, err := transcript.UnmarshalAgentEvent(event.Content); err == nil {
+			return firstTrimmedNonEmpty(decoded.Error, decoded.Text, "turn failed")
+		}
+		return ""
+	}
+	return ""
 }
 
 func subagentTurnCompleted(events []store.SessionEvent) (bool, error) {

@@ -65,7 +65,7 @@ func (d *Daemon) shutdownPrelude(ctx context.Context, targets *shutdownTargets, 
 // The runtimes close together: a stdio MCP child that ignores its closed stdin can spend the whole
 // budget, and the terminals still need theirs to store their exits before the database closes.
 func (d *Daemon) shutdownSessionDependencies(ctx context.Context, targets *shutdownTargets, errs *[]error) {
-	var mcpErr, remoteMCPErr, browserErr, terminalErr error
+	var mcpErr, remoteMCPErr, browserErr, terminalErr, bridgeErr error
 	var closing sync.WaitGroup
 	if targets.stdioMCP != nil {
 		closing.Go(func() {
@@ -82,6 +82,14 @@ func (d *Daemon) shutdownSessionDependencies(ctx context.Context, targets *shutd
 	if targets.browser != nil {
 		closing.Go(func() {
 			d.timeConcurrentShutdownStep(ctx, "close_browser", func() { browserErr = targets.browser.shutdown(ctx) })
+		})
+	}
+	// A routed turn streams through the local bridge until its session stops.
+	if targets.agyBridge != nil {
+		closing.Go(func() {
+			d.timeConcurrentShutdownStep(
+				ctx, "close_provider_proxy_bridge", func() { bridgeErr = targets.agyBridge.Close(ctx) },
+			)
 		})
 	}
 	if targets.terminals != nil || targets.runtimeWorkers.credentials != nil {
@@ -110,6 +118,7 @@ func (d *Daemon) shutdownSessionDependencies(ctx context.Context, targets *shutd
 	appendWrappedError(errs, "daemon: close remote MCP sessions", remoteMCPErr)
 	appendWrappedError(errs, "daemon: shutdown browser runtime", browserErr)
 	appendWrappedError(errs, "daemon: shutdown terminal runtime", terminalErr)
+	appendWrappedError(errs, "daemon: close provider proxy bridge", bridgeErr)
 }
 
 // stopResourceWatchers stops the skills and loops watchers; both are a cancel and a short join.

@@ -59,7 +59,12 @@ func (h *BaseHandlers) GetProvider(c *gin.Context) {
 		h.respondProviderResolutionError(c, err, strings.TrimSpace(c.Param("provider_id")))
 		return
 	}
-	entry, err := h.providerInventoryEntry(c.Request.Context(), selection, &cfg, providerName, provider)
+	overlayCfg, err := h.profileProviderOverlayConfig(c.Request.Context(), selection, &cfg)
+	if err != nil {
+		RespondError(c, http.StatusInternalServerError, err, h.MaskInternalErrors)
+		return
+	}
+	entry, err := h.providerInventoryEntry(c.Request.Context(), selection, &cfg, overlayCfg, providerName, provider)
 	if err != nil {
 		RespondError(c, http.StatusInternalServerError, err, h.MaskInternalErrors)
 		return
@@ -74,12 +79,7 @@ func (h *BaseHandlers) ProbeProviderAuth(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if provider.EffectiveAuthMode() == compozyconfig.ProviderAuthModeNone {
-		classification := authproviders.Classification{
-			State:   authproviders.ProviderAuthStateNone,
-			Message: authproviders.ProviderAuthNoAuthRequiredMessage,
-		}
-		h.respondProviderAuthStatus(c, providerName, provider, classification, nil)
+	if h.handleProfileAndRoutedProviderAuthProbe(c, selection, providerName, provider) {
 		return
 	}
 	statusCommand := strings.TrimSpace(provider.AuthStatusCmd)
@@ -307,6 +307,10 @@ func (h *BaseHandlers) providerInventory(
 	selection resolvedProfileReadScope,
 	cfg *compozyconfig.Config,
 ) ([]providerInventoryEntry, error) {
+	overlayCfg, err := h.profileProviderOverlayConfig(ctx, selection, cfg)
+	if err != nil {
+		return nil, err
+	}
 	providerNames := compozyconfig.ProviderInventoryNames(cfg)
 	entries := make([]providerInventoryEntry, 0, len(providerNames))
 	for _, providerName := range providerNames {
@@ -314,7 +318,7 @@ func (h *BaseHandlers) providerInventory(
 		if err != nil {
 			return nil, fmt.Errorf("resolve provider %q: %w", providerName, err)
 		}
-		entry, err := h.providerInventoryEntry(ctx, selection, cfg, providerName, provider)
+		entry, err := h.providerInventoryEntry(ctx, selection, cfg, overlayCfg, providerName, provider)
 		if err != nil {
 			return nil, err
 		}
@@ -327,6 +331,7 @@ func (h *BaseHandlers) providerInventoryEntry(
 	ctx context.Context,
 	selection resolvedProfileReadScope,
 	cfg *compozyconfig.Config,
+	overlayCfg *compozyconfig.Config,
 	providerName string,
 	provider compozyconfig.ProviderConfig,
 ) (providerInventoryEntry, error) {
@@ -344,6 +349,12 @@ func (h *BaseHandlers) providerInventoryEntry(
 	}
 	// Reads never run a status command; they report the last live verdict, if any.
 	classification, checkedAt := h.ProviderAuthVerdicts.Apply(providerName, provider, env.CommandEnv, declared)
+	allowsProxy := profileProviderAllowsProxy(overlayCfg, providerName, provider)
+	if declared.State != authproviders.ProviderAuthStateMissingCLI && allowsProxy {
+		if proxyClass, proxyCheckedAt, routed := h.routedProviderInventoryClassification(providerName); routed {
+			classification, checkedAt = proxyClass, proxyCheckedAt
+		}
+	}
 	authStatus, err := providerAuthStatusPayload(ctx, provider, classification, &env, checkedAt)
 	if err != nil {
 		return providerInventoryEntry{}, err

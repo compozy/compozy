@@ -121,6 +121,7 @@ type SessionPayload struct {
 	ParentTitle                 string                               `json:"parent_title,omitempty"`
 	TreeParentSessionID         string                               `json:"tree_parent_session_id,omitempty"`
 	WaitingOn                   session.WaitingOn                    `json:"waiting_on,omitempty"`
+	QuotaWait                   *SessionQuotaWaitPayload             `json:"quota_wait,omitempty"`
 	Children                    *SessionChildrenPayload              `json:"children,omitzero"`
 	EffectiveWorkspaceAccess    string                               `json:"effective_workspace_access"`
 	Scope                       string                               `json:"scope"`
@@ -190,6 +191,16 @@ type SessionPayload struct {
 	UpdatedAt time.Time             `json:"updated_at"`
 }
 
+// SessionQuotaWaitPayload reports a provider-quota wait on a session.
+type SessionQuotaWaitPayload struct {
+	Provider       string                 `json:"provider"`
+	Since          time.Time              `json:"since"`
+	Until          *time.Time             `json:"until,omitempty"`
+	Attempt        int                    `json:"attempt"`
+	State          session.QuotaWaitState `json:"state"`
+	MessageWaiting bool                   `json:"message_waiting"`
+}
+
 // SessionRuntimePayload reports the current ACP binding and its effective runtime.
 type SessionRuntimePayload struct {
 	Status            session.RuntimeStatus             `json:"status"`
@@ -203,9 +214,10 @@ type SessionRuntimePayload struct {
 	// Requested preserves binding intent when the provider reports a different effective value.
 	Requested *PromptRuntimeSelectionPayload `json:"requested,omitempty"`
 	// LastKnown preserves the recorded runtime identity independently of the current ACP binding.
-	LastKnown    *RuntimeSelectionPayload `json:"last_known,omitempty"`
-	ACPSessionID string                   `json:"acp_session_id,omitempty"`
-	ACPCaps      *ACPCapsPayload          `json:"acp_caps,omitempty"`
+	LastKnown     *RuntimeSelectionPayload `json:"last_known,omitempty"`
+	ACPSessionID  string                   `json:"acp_session_id,omitempty"`
+	ProviderRoute string                   `json:"provider_route,omitempty"`
+	ACPCaps       *ACPCapsPayload          `json:"acp_caps,omitempty"`
 }
 
 // SessionRuntimeRecoveryPayload reports bounded automatic recovery progress.

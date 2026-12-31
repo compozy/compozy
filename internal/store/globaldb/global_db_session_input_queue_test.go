@@ -5212,3 +5212,534 @@ func seedHumanSessionToolGrant(t *testing.T, db *GlobalDB, id string, now time.T
 		t.Fatalf("seed grant = %+v, %v", grant, err)
 	}
 }
+
+func TestGlobalDBSessionInputQueueQuotaWait(t *testing.T) {
+	t.Parallel()
+
+	t.Run(
+		"Should enforce unique quota wait per source turn across statuses, support human and synthetic rows, and exclude from pending counts (UT-036)",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			db := openTestGlobalDB(t)
+			sessionID := registerInputQueueSession(t, db)
+			now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+			notBefore := now.Add(time.Minute)
+
+			wait := &store.SessionInputQuotaWait{
+				Mode:          store.SessionInputQuotaWaitModeReplay,
+				SourceTurnID:  "turn-src-1",
+				Provider:      "claude",
+				Model:         "claude-sonnet-4-6",
+				RouteID:       "route-1",
+				WaitStartedAt: now,
+				RefusedAt:     now,
+				Attempt:       1,
+				NotBefore:     &notBefore,
+			}
+			first, created, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID:        "inq-qw-1",
+				SessionID: sessionID,
+				MessageID: store.QuotaWaitMessageID("turn-src-1"),
+				Text:      "original prompt",
+				QuotaWait: wait,
+				Now:       now,
+			})
+			if err != nil || !created || first.QuotaWait == nil {
+				t.Fatalf("EnqueueQuotaWaitInput(1) = (%+v, %t, %v), want created", first, created, err)
+			}
+			if edit, promote := first.OriginMutationPermissions(); edit || promote {
+				t.Fatalf("quota wait row permissions = (edit %t, promote %t), want both false", edit, promote)
+			}
+
+			// Duplicate insert returns the existing row idempotently.
+			dup, created, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID:        "inq-qw-dup",
+				SessionID: sessionID,
+				MessageID: store.QuotaWaitMessageID("turn-src-1"),
+				Text:      "duplicate",
+				QuotaWait: wait,
+				Now:       now.Add(time.Second),
+			})
+			if err != nil || created || dup.ID != first.ID {
+				t.Fatalf("duplicate insert = (%+v, %t, %v), want existing %q", dup, created, err, first.ID)
+			}
+
+			// Synthetic quota wait row (continue mode) also stores quota_wait_json and enforces uniqueness after sent.
+			synWait := &store.SessionInputQuotaWait{
+				Mode:          store.SessionInputQuotaWaitModeContinue,
+				SourceTurnID:  "turn-src-syn",
+				Provider:      "claude",
+				Model:         "claude-sonnet-4-6",
+				RouteID:       "route-1",
+				WaitStartedAt: now.Add(500 * time.Millisecond),
+				RefusedAt:     now.Add(500 * time.Millisecond),
+				Attempt:       1,
+			}
+			synRow, created, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID:        "inq-qw-syn-1",
+				SessionID: sessionID,
+				MessageID: store.QuotaWaitMessageID("turn-src-syn"),
+				TurnID:    "turn-resume-syn",
+				Text:      "continue work",
+				OwnerKind: store.SessionInputOwnerSynthetic,
+				SyntheticPrompt: &store.SessionInputSyntheticPrompt{
+					RunID:    "run-syn-1",
+					Metadata: json.RawMessage(`{"kind":"provider_quota_resume"}`),
+				},
+				QuotaWait: synWait,
+				Now:       now.Add(500 * time.Millisecond),
+			})
+			if err != nil || !created || synRow.QuotaWait == nil ||
+				synRow.OwnerKind != store.SessionInputOwnerSynthetic {
+				t.Fatalf(
+					"EnqueueQuotaWaitInput(synthetic) = (%+v, %t, %v), want created synthetic",
+					synRow,
+					created,
+					err,
+				)
+			}
+
+			// Quota wait rows do not count toward ordinary pending queue cap (QueueCap=1 still accepts an ordinary row).
+			// The kept operator message runs first, and a synthetic continuation runs after operator messages.
+			ordinary, pos, err := db.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
+				ID:        "inq-ordinary-cap1",
+				SessionID: sessionID,
+				Mode:      store.SessionInputQueueModeQueue,
+				Text:      "ordinary operator message",
+				QueueCap:  1,
+				Now:       now.Add(1500 * time.Millisecond),
+			})
+			if err != nil || pos != 2 || ordinary.ID != "inq-ordinary-cap1" {
+				t.Fatalf(
+					"EnqueueSessionInput(QueueCap=1 with pending quota wait) = (%+v, %d, %v), want accepted at pos 2",
+					ordinary,
+					pos,
+					err,
+				)
+			}
+			pending, err := db.ListPendingQuotaWaitInputsForSession(ctx, sessionID)
+			if err != nil || len(pending) != 2 || pending[0].ID != first.ID || pending[1].ID != synRow.ID {
+				t.Fatalf(
+					"ListPendingQuotaWaitInputsForSession() = (%+v, %v), want [%s %s]",
+					pending,
+					err,
+					first.ID,
+					synRow.ID,
+				)
+			}
+
+			// Claim and mark the replay row sent, then confirm uniqueness still holds across sent rows.
+			claimed, found, err := db.ClaimNextSessionInput(ctx, sessionID, now.Add(1700*time.Millisecond))
+			if err != nil || !found || claimed.ID != first.ID {
+				t.Fatalf("ClaimNextSessionInput() = (%+v, %t, %v), want %q", claimed, found, err, first.ID)
+			}
+			if err := db.MarkSessionInputSent(ctx, sessionID, claimed.ID, now.Add(1800*time.Millisecond)); err != nil {
+				t.Fatalf("MarkSessionInputSent() error = %v", err)
+			}
+			afterSent, created, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID:        "inq-qw-after-sent",
+				SessionID: sessionID,
+				MessageID: store.QuotaWaitMessageID("turn-src-1"),
+				Text:      "retry sent turn",
+				QuotaWait: wait,
+				Now:       now.Add(1900 * time.Millisecond),
+			})
+			if err != nil || created || afterSent.ID != first.ID {
+				t.Fatalf("post-sent insert = (%+v, %t, %v), want existing %q", afterSent, created, err, first.ID)
+			}
+
+			// Cancel by mode='replay' leaves 'continue' untouched; cancel with mode='continue' removes synRow.
+			canceledReplay, err := db.CancelPendingQuotaWaitInputs(
+				ctx,
+				sessionID,
+				store.SessionInputQuotaWaitModeReplay,
+				now.Add(2*time.Second),
+			)
+			if err != nil || len(canceledReplay) != 0 {
+				t.Fatalf("CancelPendingQuotaWaitInputs(replay) = (%+v, %v), want empty", canceledReplay, err)
+			}
+			canceledContinue, err := db.CancelPendingQuotaWaitInputs(
+				ctx,
+				sessionID,
+				store.SessionInputQuotaWaitModeContinue,
+				now.Add(3*time.Second),
+			)
+			if err != nil || len(canceledContinue) != 1 || canceledContinue[0].ID != synRow.ID {
+				t.Fatalf(
+					"CancelPendingQuotaWaitInputs(continue) = (%+v, %v), want [%s]",
+					canceledContinue,
+					err,
+					synRow.ID,
+				)
+			}
+
+			// Even after cancellation, uniqueness on (session_id, message_id) holds across statuses.
+			afterCancel, created, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID:        "inq-qw-after-cancel",
+				SessionID: sessionID,
+				MessageID: store.QuotaWaitMessageID("turn-src-syn"),
+				Text:      "retry canceled synthetic turn",
+				QuotaWait: synWait,
+				Now:       now.Add(4 * time.Second),
+			})
+			if err != nil || created || afterCancel.ID != synRow.ID {
+				t.Fatalf("post-cancel insert = (%+v, %t, %v), want existing %q", afterCancel, created, err, synRow.ID)
+			}
+		},
+	)
+
+	t.Run(
+		"Should list stopped unarchived sessions with current-generation queued wait rows regardless of stop reason (UT-035)",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			db := openTestGlobalDB(t)
+			workspaceID := registerWorkspaceForGlobalTests(
+				t, db, "input-queue-workspace", filepath.Join(t.TempDir(), "workspace"),
+			)
+			now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+
+			registerWithStop := func(
+				id, state string,
+				stopReason store.StopReason,
+				stopActor, stopDetail string,
+				archived bool,
+			) {
+				t.Helper()
+				err := db.RegisterSession(ctx, &store.SessionInfo{
+					ID: id, ProfileID: store.DefaultProfileID, AgentName: "coder",
+					WorkspaceID: workspaceID, SessionType: "user",
+					State: state, StopReason: stopReason, StopActor: stopActor,
+					StopDetail: stopDetail,
+					CreatedAt:  now, RuntimeStatus: store.SessionRuntimeUnbound,
+				})
+				if err != nil {
+					t.Fatalf("RegisterSession(%s) error = %v", id, err)
+				}
+				wait := &store.SessionInputQuotaWait{
+					Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: "turn-" + id,
+					Provider: "claude", Model: "claude-sonnet-4-6",
+					WaitStartedAt: now, RefusedAt: now, Attempt: 1,
+				}
+				if _, _, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+					ID: "inq-" + id, SessionID: id, MessageID: store.QuotaWaitMessageID("turn-" + id),
+					Text: "replay", QuotaWait: wait, Now: now,
+				}); err != nil {
+					t.Fatalf("EnqueueQuotaWaitInput(%s) error = %v", id, err)
+				}
+				if archived {
+					if _, err := db.SetSessionArchived(ctx, workspaceID, id, true); err != nil {
+						t.Fatalf("SetSessionArchived(%s) error = %v", id, err)
+					}
+				}
+			}
+
+			registerWithStop(
+				"sess-daemon-stop-ok",
+				"stopped",
+				store.StopUserCanceled,
+				"daemon",
+				"daemon stopped by user",
+				false,
+			)
+			registerWithStop(
+				"sess-daemon-stop-archived",
+				"stopped",
+				store.StopUserCanceled,
+				"daemon",
+				"daemon stopped by user",
+				true,
+			)
+			registerWithStop(
+				"sess-crash-other-reason",
+				"stopped",
+				store.StopAgentCrashed,
+				"daemon",
+				"unexpected exit",
+				false,
+			)
+			registerWithStop(
+				"sess-shutdown-ok",
+				"stopped",
+				store.StopShutdown,
+				"daemon",
+				"Interrupted by daemon restart.",
+				false,
+			)
+			registerWithStop(
+				"sess-shutdown-archived",
+				"stopped",
+				store.StopShutdown,
+				"daemon",
+				"Interrupted by daemon restart.",
+				true,
+			)
+			registerWithStop(
+				"sess-stopped-dispatching",
+				"stopped",
+				store.StopShutdown,
+				"daemon",
+				"Interrupted by daemon restart.",
+				false,
+			)
+			if _, found, err := db.ClaimNextSessionInput(ctx, "sess-stopped-dispatching", now); err != nil || !found {
+				t.Fatalf("ClaimNextSessionInput(dispatching) = (%t, %v), want (true, nil)", found, err)
+			}
+			registerWithStop(
+				"sess-stopped-stale-gen",
+				"stopped",
+				store.StopShutdown,
+				"daemon",
+				"Interrupted by daemon restart.",
+				false,
+			)
+			if _, err := db.db.ExecContext(
+				ctx,
+				`UPDATE sessions SET input_generation = input_generation + 1 WHERE id = ?`,
+				"sess-stopped-stale-gen",
+			); err != nil {
+				t.Fatalf("bump input_generation error = %v", err)
+			}
+			registerWithStop("sess-still-active", "active", "", "", "", false)
+
+			ids, err := db.ListStoppedQuotaWaitSessionIDs(ctx)
+			if err != nil {
+				t.Fatalf("ListStoppedQuotaWaitSessionIDs() error = %v", err)
+			}
+			want := []string{"sess-crash-other-reason", "sess-daemon-stop-ok", "sess-shutdown-ok"}
+			if !slices.Equal(ids, want) {
+				t.Fatalf("shutdown quota wait sessions = %v, want %v", ids, want)
+			}
+		},
+	)
+
+	t.Run("Should return the followers of a refused batch behind its wait row in one write", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openTestGlobalDB(t)
+		sessionID := registerInputQueueSession(t, db)
+		now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+		runGeneration := int64(3)
+		origin := json.RawMessage(`{"kind":"session","session_id":"sess-sender","hop":1}`)
+		inputs := []store.SessionInputQueueInsert{
+			{
+				ID: "head", Text: "question head", Origin: origin,
+				Priority: 7, TaskRunID: "run-head", RunGeneration: &runGeneration,
+			},
+			{
+				ID: "agent", Text: "question agent", Origin: origin,
+				Priority: 7, TaskRunID: "run-agent", RunGeneration: &runGeneration,
+			},
+			{ID: "later", Text: "question later", Origin: origin},
+			{
+				ID: "reply", MessageID: "msg-reply", TurnID: "turn-reply", Text: "a session answered",
+				OwnerKind: store.SessionInputOwnerSynthetic,
+				SyntheticPrompt: &store.SessionInputSyntheticPrompt{
+					RunID: "run-reply", Metadata: json.RawMessage(`{"kind":"session_reply","reason":"reply"}`),
+				},
+			},
+		}
+		for index := range inputs {
+			inputs[index].SessionID = sessionID
+			inputs[index].Mode = store.SessionInputQueueModeQueue
+			inputs[index].QueueCap = 8
+			inputs[index].Now = now.Add(time.Duration(index) * time.Second)
+			if _, _, err := db.EnqueueSessionInput(ctx, inputs[index]); err != nil {
+				t.Fatalf("EnqueueSessionInput(%s) error = %v", inputs[index].ID, err)
+			}
+		}
+		// A sender can use any text in its id, also the id that the restored agent message gets.
+		restoredID := store.RestoredInputMessageID("agent", "turn-refused")
+		if _, err := db.db.ExecContext(ctx,
+			`UPDATE session_input_queue SET message_id = ? WHERE id = 'later'`, restoredID,
+		); err != nil {
+			t.Fatal(err)
+		}
+		refusedAt := now.Add(time.Minute)
+		for _, id := range []string{"head", "agent", "reply"} {
+			// The refusal can precede the sent receipt, so the reply row stays in dispatch.
+			if _, err := db.db.ExecContext(ctx,
+				`UPDATE session_input_queue SET status = 'dispatching' WHERE id = ?`, id,
+			); err != nil {
+				t.Fatal(err)
+			}
+			if id == "reply" {
+				continue
+			}
+			if err := db.MarkSessionInputSentInTurn(ctx, sessionID, id, "turn-refused", refusedAt); err != nil {
+				t.Fatalf("MarkSessionInputSentInTurn(%s) error = %v", id, err)
+			}
+		}
+		wait := store.SessionInputQueueInsert{
+			ID: "wait", SessionID: sessionID, TurnID: "turn-replay", Text: "question head", Origin: origin,
+			QuotaWait: &store.SessionInputQuotaWait{
+				Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: "turn-refused",
+				Provider: "claude", WaitStartedAt: refusedAt, RefusedAt: refusedAt, Attempt: 1,
+			},
+			Refused: &store.SessionInputRefusedBatch{
+				HeadID: "head",
+				Followers: []store.SessionInputRefusedFollower{
+					{EntryID: "agent", RestoredID: "agent-again", TurnID: "turn-agent-again"},
+					{EntryID: "reply", RestoredID: "reply-again", TurnID: "turn-reply-again"},
+					// A follower that left the batch is in the queue already.
+					{EntryID: "later", RestoredID: "later-again", TurnID: "turn-later-again"},
+				},
+			},
+			Now: refusedAt,
+		}
+		queued := func() []store.SessionInputQueueEntry {
+			t.Helper()
+			rows, err := db.ListPendingSessionInputs(ctx, sessionID)
+			if err != nil {
+				t.Fatalf("ListPendingSessionInputs() error = %v", err)
+			}
+			return slices.DeleteFunc(rows, func(row store.SessionInputQueueEntry) bool {
+				return row.Status != store.SessionInputQueueStatusQueued
+			})
+		}
+		for attempt := range 2 {
+			entry, created, err := db.EnqueueQuotaWaitInput(ctx, wait)
+			if err != nil || created != (attempt == 0) || entry.ID != "wait" {
+				t.Fatalf("EnqueueQuotaWaitInput(%d) = (%+v, %t, %v)", attempt, entry, created, err)
+			}
+			if entry.Priority != 7 || entry.TaskRunID != "run-head" ||
+				entry.RunGeneration == nil || *entry.RunGeneration != runGeneration {
+				t.Fatalf("wait row = %+v, want the priority and task run of the head", entry)
+			}
+			rows := queued()
+			ids := make([]string, 0, len(rows))
+			for i := range rows {
+				ids = append(ids, rows[i].ID)
+			}
+			if want := []string{"wait", "agent-again", "later", "reply-again"}; !slices.Equal(ids, want) {
+				t.Fatalf("queue after insert %d = %v, want %v", attempt, ids, want)
+			}
+			agent, later, reply := rows[1], rows[2], rows[3]
+			if later.MessageID != restoredID || later.RestoredTurnID != "" || later.OriginalMessageID() != restoredID {
+				t.Fatalf("message of a sender with the text of a restored id = %+v, want it unchanged", later)
+			}
+			if agent.Text != "question agent" || string(agent.Origin) != string(origin) || agent.Priority != 7 ||
+				agent.TaskRunID != "run-agent" || agent.RunGeneration == nil ||
+				agent.OriginClass != store.SessionInputOriginClassAgent || agent.OriginSessionID != "sess-sender" ||
+				agent.MessageID != restoredID || agent.RestoredTurnID != "turn-refused" ||
+				agent.OriginalMessageID() != "agent" {
+				t.Fatalf("restored agent message = %+v", agent)
+			}
+			if reply.TurnID != "turn-reply-again" || reply.OwnerKind != store.SessionInputOwnerSynthetic ||
+				reply.SyntheticPrompt == nil || reply.SyntheticPrompt.RunID != "run-reply" {
+				t.Fatalf("restored reply wake = %+v", reply)
+			}
+		}
+
+		// The turn did work before it stopped, so one write replaces its message with a continuation. The provider
+		// already got the followers in that turn.
+		continuation := store.SessionInputQueueInsert{
+			ID: "continuation", SessionID: sessionID, TurnID: "turn-continue", Text: "continue the work",
+			OwnerKind: store.SessionInputOwnerSynthetic,
+			SyntheticPrompt: &store.SessionInputSyntheticPrompt{
+				RunID: "run-continue", Metadata: json.RawMessage(`{"kind":"provider_quota_resume"}`),
+			},
+			QuotaWait: &store.SessionInputQuotaWait{
+				Mode: store.SessionInputQuotaWaitModeContinue, SourceTurnID: "turn-refused",
+				Provider: "claude", WaitStartedAt: refusedAt, RefusedAt: refusedAt, Attempt: 2,
+			},
+			Now: refusedAt,
+		}
+		requireWait := func(step string, want *store.SessionInputQueueInsert, wantCreated bool) {
+			t.Helper()
+			entry, created, err := db.EnqueueQuotaWaitInput(ctx, *want)
+			if err != nil || created != wantCreated {
+				t.Fatalf("%s: EnqueueQuotaWaitInput() = (%+v, %t, %v), want created %t",
+					step, entry, created, err, wantCreated)
+			}
+		}
+		requireWait("insert without replacement", &continuation, false)
+		if rows := queued(); len(rows) != 4 || rows[0].Text != "question head" {
+			t.Fatalf("queue after an insert without replacement = %+v, want no change", rows)
+		}
+		continuation.ReplaceQueuedWait = true
+		for _, tc := range []struct {
+			step        string
+			attempt     int
+			wantCreated bool
+		}{
+			{step: "replacement of the message", attempt: 2, wantCreated: true},
+			{step: "same continuation again", attempt: 2},
+			{step: "continuation with a new count", attempt: 1, wantCreated: true},
+		} {
+			continuation.QuotaWait.Attempt = tc.attempt
+			requireWait(tc.step, &continuation, tc.wantCreated)
+			rows := queued()
+			if len(rows) != 2 {
+				t.Fatalf("%s: queue = %+v, want the wait and the message that the turn did not carry", tc.step, rows)
+			}
+			index := slices.IndexFunc(rows, func(row store.SessionInputQueueEntry) bool { return row.ID == "wait" })
+			if index < 0 || rows[1-index].ID != "later" {
+				t.Fatalf("%s: queue = %+v, want the entry id of the first wait", tc.step, rows)
+			}
+			row := rows[index]
+			if row.Text != "continue the work" || row.OwnerKind != store.SessionInputOwnerSynthetic ||
+				row.QuotaWait.Mode != store.SessionInputQuotaWaitModeContinue || row.QuotaWait.Attempt != tc.attempt {
+				t.Fatalf("%s: wait row = %+v with %+v, want the continuation", tc.step, row, row.QuotaWait)
+			}
+		}
+		message := wait
+		message.ReplaceQueuedWait = true
+		if _, _, err := db.EnqueueQuotaWaitInput(ctx, message); err == nil {
+			t.Fatal("EnqueueQuotaWaitInput() replaced a continuation with the message of the turn")
+		}
+
+		// The turn continues, so the store holds no trace of the wait and a later wait starts again.
+		if removed, err := db.RemoveQuotaWaitBySourceTurn(ctx, sessionID, "turn-other"); err != nil || removed {
+			t.Fatalf("RemoveQuotaWaitBySourceTurn(other turn) = (%t, %v), want no change", removed, err)
+		}
+		if removed, err := db.RemoveQuotaWaitBySourceTurn(ctx, sessionID, "turn-refused"); err != nil || !removed {
+			t.Fatalf("RemoveQuotaWaitBySourceTurn() = (%t, %v), want the wait row removed", removed, err)
+		}
+		if rows := queued(); len(rows) != 1 || rows[0].ID != "later" {
+			t.Fatalf("queue after the removal = %+v, want only the message that the turn did not carry", rows)
+		}
+		if _, found, err := db.GetQuotaWaitForSourceTurn(ctx, sessionID, "turn-refused"); err != nil || found {
+			t.Fatalf("GetQuotaWaitForSourceTurn() after the removal = (%t, %v), want no row", found, err)
+		}
+		if _, created, err := db.EnqueueQuotaWaitInput(ctx, wait); err != nil || !created || len(queued()) != 4 {
+			t.Fatalf(
+				"EnqueueQuotaWaitInput() after the removal = (%t, %v), want the full batch again",
+				created,
+				err,
+			)
+		}
+
+		// A promotion keeps the id of the sender, so it also keeps the origin of the row.
+		promoted, _, err := db.PromoteSessionInputToSteer(
+			ctx, sessionID, "agent-again", store.SessionInputQueueInsert{
+				ID: "agent-steer", Text: "question agent", MessageID: "msg-operator",
+				TargetTurnID: "turn-live", QueueCap: 8, Now: refusedAt,
+			},
+		)
+		if err != nil || promoted.MessageID != restoredID || promoted.RestoredTurnID != "turn-refused" {
+			t.Fatalf("PromoteSessionInputToSteer() = (%+v, %v), want the restored origin", promoted, err)
+		}
+
+		canceled, err := db.CancelQuotaWaitBySourceTurn(ctx, sessionID, "turn-refused", refusedAt.Add(time.Second))
+		if err != nil || !canceled {
+			t.Fatalf("CancelQuotaWaitBySourceTurn() = (%t, %v), want the wait row canceled", canceled, err)
+		}
+		if rows := queued(); len(rows) != 1 || rows[0].ID != "later" {
+			t.Fatalf("queue after the turn completed = %+v, want only the message that it did not carry", rows)
+		}
+		if removed, err := db.RemoveQuotaWaitBySourceTurn(ctx, sessionID, "turn-refused"); err != nil || removed {
+			t.Fatalf("RemoveQuotaWaitBySourceTurn(canceled) = (%t, %v), want no change", removed, err)
+		}
+		row, found, err := db.GetQuotaWaitForSourceTurn(ctx, sessionID, "turn-refused")
+		if err != nil || !found || row.Status != store.SessionInputQueueStatusCanceled {
+			t.Fatalf("canceled wait after the removal = (%+v, %t, %v), want it unchanged", row, found, err)
+		}
+		requireWait("replacement of a canceled wait", &continuation, false)
+		row, found, err = db.GetQuotaWaitForSourceTurn(ctx, sessionID, "turn-refused")
+		if err != nil || !found || row.Status != store.SessionInputQueueStatusCanceled || row.Text != "question head" {
+			t.Fatalf("canceled wait after a replacement = (%+v, %t, %v), want it unchanged", row, found, err)
+		}
+	})
+}

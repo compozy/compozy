@@ -3380,20 +3380,26 @@ func (e *fakeDiscoveryExecutor) allRequests(t *testing.T) []DiscoveryCommandRequ
 	return append([]DiscoveryCommandRequest(nil), e.requests...)
 }
 
-// writeOpenCodeFixture creates a resolvable native placeholder that nothing executes.
-func writeOpenCodeFixture(t *testing.T) string {
+// writeCatalogBinaryFixture creates a resolvable native placeholder that nothing executes.
+func writeCatalogBinaryFixture(t *testing.T, name string) string {
 	t.Helper()
 
 	binDir := t.TempDir()
-	name := "opencode"
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
 	path := filepath.Join(binDir, name)
 	if err := os.WriteFile(path, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
-		t.Fatalf("WriteFile(opencode fixture) error = %v", err)
+		t.Fatalf("WriteFile(%s fixture) error = %v", name, err)
 	}
 	return binDir
+}
+
+// writeOpenCodeFixture creates a resolvable native placeholder that nothing executes.
+func writeOpenCodeFixture(t *testing.T) string {
+	t.Helper()
+
+	return writeCatalogBinaryFixture(t, "opencode")
 }
 
 func openCodeFixtureEnv(t *testing.T, extra ...string) []string {
@@ -3833,7 +3839,7 @@ func TestLiveDiscoveryEnvironmentInheritance(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		rows, err := source.listACP(t.Context(), provider, env, time.Second, testTime(0))
+		rows, err := source.listACP(t.Context(), provider, provider.Command, env, "", time.Second, testTime(0))
 		if err != nil {
 			t.Fatal(err)
 		}

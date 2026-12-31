@@ -18,7 +18,8 @@ restart interruption records its report once. Read current state before answerin
 Session badges have one daemon-owned precedence order. `waiting` means the session has no active
 prompt but still owns fresh child sessions, replies, Loop runs, Loop execution leases, scheduled waits, or
 active/delivering monitors. Its `waiting_on` reason is `sessions` for child/reply/Loop work,
-or `monitor` for monitors and scheduled waits; session work wins when both exist. Running,
+`monitor` for monitors and scheduled waits, or `provider_quota` for a session that waits for an account of
+the provider proxy. `provider_quota` wins over `sessions`, and `sessions` wins over `monitor`. Running,
 degraded health, pending interactions, and terminal states outrank `waiting`. Unknown supervision
 sources yield `needs-attention`, never a false completion. Closing the last waiting signal emits
 the normal finished transition once when the settled turn is unseen; already-seen work becomes idle.

@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -24,6 +25,7 @@ import (
 	"github.com/compozy/compozy/internal/acpadapter"
 	"github.com/compozy/compozy/internal/mcpbridge"
 	"github.com/compozy/compozy/internal/procutil"
+	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/toolmeta"
 	shellquote "github.com/kballard/go-shellquote"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -108,6 +110,11 @@ func TestACPIntegrationAdapterHandshakes(t *testing.T) {
 			}
 			var logs, output, stderr adapterTrace
 			logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+			var providerFixture *adapterProviderProxyFixture
+			if id != "pi-acp" {
+				providerFixture = startAdapterProviderProxyFixture(t, id, logger)
+				opts.ProviderRouting = &StartProviderRouting{Route: providerFixture.route}
+			}
 			launcher := newLocalLauncher(logger, defaultStopTimeout, 0)
 			launcher.stderrSink = &stderr
 			opts.Launcher = adapterCaptureLauncher{localLauncher: launcher, output: &output}
@@ -126,14 +133,63 @@ func TestACPIntegrationAdapterHandshakes(t *testing.T) {
 			}
 			t.Logf("%s@%s completed launch and initialize in %s", id, lease.Version, time.Since(started))
 			caps := capturedAdapterMCP(t, output.String())
-			t.Logf("%s@%s mcpCapabilities acp=%t http=%t sse=%t", id, lease.Version, caps.Acp, caps.Http, caps.Sse)
+			t.Logf("%s@%s mcpCapabilities acp=%t http=%t sse=%t providers=%t",
+				id, lease.Version, caps.Acp, caps.Http, caps.Sse, process.CapsSnapshot().SupportsProviders)
+			var providerCanary string
+			if id != "pi-acp" {
+				if !process.CapsSnapshot().SupportsProviders {
+					t.Errorf("%s@%s did not advertise providers capability", id, lease.Version)
+				} else {
+					ctx, stopProbe := context.WithTimeout(t.Context(), 15*time.Second)
+					providerCanary = probeAdapterProvidersSet(
+						ctx,
+						t,
+						driver,
+						id,
+						process,
+						providerFixture,
+						[]string{home, tmp, opts.Cwd},
+						&logs,
+						&output,
+						&stderr,
+					)
+					stopProbe()
+				}
+			}
 			if id != "pi-acp" && caps.Acp {
 				probeAdapterMCPOverACP(t, id, shellquote.Join(node, lease.Entry), env)
 			}
+			var sessionID string
 			if id != "pi-acp" && caps.Http {
 				ctx, stopProbe := context.WithTimeout(t.Context(), 30*time.Second)
 				defer stopProbe()
-				probeAdapterBearer(ctx, t, process, []string{home, tmp, opts.Cwd}, &logs, &output, &stderr)
+				sessionID = probeAdapterBearer(
+					ctx,
+					t,
+					process,
+					[]string{home, tmp, opts.Cwd},
+					providerCanary,
+					&logs,
+					&output,
+					&stderr,
+				)
+			}
+			if providerFixture != nil && process.CapsSnapshot().SupportsProviders && caps.Http {
+				verifyAdapterBridgeLifecycle(
+					t,
+					id,
+					shellquote.Join(node, lease.Entry),
+					opts.Cwd,
+					runtimeEnv,
+					[]string{home, tmp, opts.Cwd},
+					driver,
+					process,
+					sessionID,
+					providerFixture,
+					&logs,
+					&output,
+					&stderr,
+				)
 			}
 		})
 	}
@@ -216,13 +272,86 @@ func (s *adapterCanaryEndpoint) ServeHTTP(w http.ResponseWriter, r *http.Request
 
 func (*adapterCanaryEndpoint) Close() error { return nil }
 
+func probeAdapterProvidersSet(
+	ctx context.Context,
+	t *testing.T,
+	driver *Driver,
+	adapterID string,
+	process *AgentProcess,
+	fixture *adapterProviderProxyFixture,
+	roots []string,
+	logs ...*adapterTrace,
+) string {
+	t.Helper()
+	done := make(chan struct{})
+	var observed adapterArgvObservations
+	var monitor sync.WaitGroup
+	monitor.Go(func() {
+		observed = observeAdapterArgv(ctx, process.PID, done, fixture.clientKey)
+	})
+	err := driver.applyProviderRoute(ctx, process, StartOpts{
+		AgentName:       adapterID,
+		ProviderName:    adapterID,
+		ProviderRouting: &StartProviderRouting{Route: fixture.route},
+	})
+	close(done)
+	monitor.Wait()
+	if err != nil {
+		t.Errorf(
+			"%s rejected providers/set (model_hits=%d auth_failures=%d)",
+			adapterID,
+			fixture.modelHits.Load(),
+			fixture.authFailures.Load(),
+		)
+	}
+	if err == nil && process.ProviderRouteIdentity() != fixture.route.Identity() {
+		t.Errorf("%s did not record provider route identity after providers/set", adapterID)
+	}
+	if fixture.authFailures.Load() > 0 {
+		t.Errorf("%s sent %d unauthorized provider proxy requests", adapterID, fixture.authFailures.Load())
+	}
+	if fixture.leakedTokenHits.Load() > 0 {
+		t.Errorf("%s forwarded process token to upstream %d time(s)", adapterID, fixture.leakedTokenHits.Load())
+	}
+	if fixture.modelHits.Load() == 0 {
+		t.Errorf("%s did not discover models from GET /v1/models during providers/set", adapterID)
+	}
+	if observed.leaked[0] {
+		t.Errorf("%s exposed provider proxy client key in process arguments", adapterID)
+	}
+	if observed.samples == 0 {
+		t.Errorf("%s produced no process argument sample during providers/set", adapterID)
+	}
+	t.Cleanup(func() {
+		files, persisted := countAdapterFiles(t, roots, fixture.clientKey, adapterID+" provider proxy client key")
+		for _, log := range logs {
+			if strings.Contains(log.String(), fixture.clientKey) {
+				t.Errorf("%s exposed provider proxy client key in output", adapterID)
+			}
+		}
+		t.Logf(
+			"%s providers/set model_hits=%d auth_failures=%d other_requests=%d "+
+				"argv_samples=%d files=%d persisted_matches=%d",
+			adapterID,
+			fixture.modelHits.Load(),
+			fixture.authFailures.Load(),
+			fixture.otherRequests.Load(),
+			observed.samples,
+			files,
+			persisted,
+		)
+	})
+	return fixture.clientKey
+}
+
 func probeAdapterBearer(
 	ctx context.Context,
 	t *testing.T,
 	process *AgentProcess,
 	roots []string,
+	providerCanary string,
 	logs ...*adapterTrace,
-) {
+) string {
 	t.Helper()
 	server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: toolmeta.HostedServerName, Version: "1"}, nil)
 	probe := &adapterCanaryEndpoint{Handler: sdkmcp.NewStreamableHTTPHandler(
@@ -258,15 +387,21 @@ func probeAdapterBearer(
 	var observed adapterArgvObservations
 	var monitor sync.WaitGroup
 	monitor.Go(func() {
-		observed = observeAdapterArgv(ctx, process.PID, token, done)
+		observed = observeAdapterArgv(ctx, process.PID, done, token, providerCanary)
 	})
 	started := time.Now()
-	_, err = process.sendControlRequest[wireSessionSetupResponse](
+	resp, err := process.sendControlRequest[wireSessionSetupResponse](
 		ctx, acpsdk.AgentMethodSessionNew,
 		wireNewSessionRequest{Cwd: process.Cwd, McpServers: process.sessionMCPServers()},
 	)
 	elapsed := time.Since(started)
+	var sessionID string
 	if err == nil {
+		sessionID = string(resp.SessionID)
+		if resp.SessionID != "" {
+			process.SessionID = sessionID
+			process.bindSessionRoute(resp.SessionID)
+		}
 		select {
 		case <-listed:
 		case <-ctx.Done():
@@ -282,23 +417,30 @@ func probeAdapterBearer(
 			outcome = "auth_required"
 		}
 	}
-	if observed.leaked {
+	errorCode, errorMessage := redactedSessionNewFailure(process, err, token, providerCanary)
+	if observed.leaked[0] {
 		t.Error("adapter exposed the hosted bearer in a process argument")
+	}
+	if observed.leaked[1] {
+		t.Error("adapter exposed the providers/set credential in a session/new process argument")
 	}
 	if observed.samples == 0 {
 		t.Error("no process argument sample was available")
 	}
 	// Shutdown can flush logs and persisted session state.
 	t.Cleanup(func() {
-		files := countAdapterFiles(t, roots, token)
+		files, persisted := countAdapterFiles(t, roots, token, "hosted MCP bearer")
 		for _, log := range logs {
 			if strings.Contains(log.String(), token) {
 				t.Error("adapter exposed the hosted bearer in its output")
 			}
 		}
 		t.Logf(
-			"HTTP session/new=%s duration=%s ready=%s tool_lists=%d authenticated_posts=%d argv_samples=%d processes=%d files=%d",
+			"HTTP session/new=%s error_code=%d error=%q duration=%s ready=%s tool_lists=%d "+
+				"authenticated_posts=%d argv_samples=%d processes=%d files=%d persisted_matches=%d",
 			outcome,
+			errorCode,
+			errorMessage,
 			elapsed,
 			ready,
 			lists.Load(),
@@ -306,21 +448,51 @@ func probeAdapterBearer(
 			observed.samples,
 			len(observed.pids),
 			files,
+			persisted,
 		)
 		if probe.posts.Load() == 0 || lists.Load() == 0 {
 			t.Error("the adapter did not discover the hosted canary tool")
 		}
 	})
+	return sessionID
+}
+
+func redactedSessionNewFailure(process *AgentProcess, err error, secrets ...string) (int, string) {
+	if err == nil {
+		return 0, "none"
+	}
+	code := 0
+	message := err.Error()
+	if reqErr, ok := errors.AsType[*acpsdk.RequestError](err); ok && reqErr != nil {
+		code = reqErr.Code
+		if trimmed := strings.TrimSpace(reqErr.Message); trimmed != "" {
+			message = trimmed
+		}
+		if data := strings.TrimSpace(string(reqErr.Data)); data != "" {
+			message += " data=" + data
+		}
+	}
+	cleaned := process.redactProviderRouteSecrets(process.redactSessionMCPSecrets(message))
+	cleaned = scrubProviderRouteText(cleaned, compactProviderRouteSecrets(secrets))
+	cleaned = strings.Join(strings.Fields(redact.String(cleaned)), " ")
+	const maxMessageLen = 512
+	if runes := []rune(cleaned); len(runes) > maxMessageLen {
+		cleaned = string(runes[:maxMessageLen]) + "..."
+	}
+	return code, cleaned
 }
 
 type adapterArgvObservations struct {
 	samples int
 	pids    map[int]bool
-	leaked  bool
+	leaked  []bool
 }
 
-func observeAdapterArgv(ctx context.Context, root int, token string, done <-chan struct{}) adapterArgvObservations {
-	observed := adapterArgvObservations{pids: map[int]bool{}}
+func observeAdapterArgv(ctx context.Context, root int, done <-chan struct{}, tokens ...string) adapterArgvObservations {
+	observed := adapterArgvObservations{
+		pids:   map[int]bool{},
+		leaked: make([]bool, len(tokens)),
+	}
 	ticker := time.NewTicker(10 * time.Millisecond)
 	defer ticker.Stop()
 	for {
@@ -332,7 +504,11 @@ func observeAdapterArgv(ctx context.Context, root int, token string, done <-chan
 				if p.Command != "" {
 					observed.samples++
 					observed.pids[p.PID] = true
-					observed.leaked = observed.leaked || strings.Contains(p.Command, token)
+					for i, token := range tokens {
+						if token != "" && strings.Contains(p.Command, token) {
+							observed.leaked[i] = true
+						}
+					}
 				}
 			}
 		}
@@ -362,9 +538,10 @@ func adapterProcesses(root int, rows []procutil.ScannedProcess) []procutil.Scann
 	})
 }
 
-func countAdapterFiles(t *testing.T, roots []string, token string) int {
+func countAdapterFiles(t *testing.T, roots []string, token, label string) (int, int) {
 	t.Helper()
 	files := 0
+	matches := 0
 	for _, root := range roots {
 		err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 			if err != nil || !entry.Type().IsRegular() {
@@ -376,7 +553,7 @@ func countAdapterFiles(t *testing.T, roots []string, token string) int {
 			}
 			files++
 			if bytes.Contains(data, []byte(token)) || strings.Contains(path, token) {
-				t.Error("adapter persisted the hosted bearer in its isolated files")
+				matches++
 			}
 			return nil
 		})
@@ -384,5 +561,8 @@ func countAdapterFiles(t *testing.T, roots []string, token string) int {
 			t.Error("cannot inspect isolated adapter files")
 		}
 	}
-	return files
+	if matches > 0 {
+		t.Errorf("adapter persisted the %s in %d isolated file(s)", label, matches)
+	}
+	return files, matches
 }

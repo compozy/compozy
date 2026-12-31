@@ -57,6 +57,7 @@ type sessionManagerStub struct {
 	) (session.SendPromptResult, error)
 	cancelQueued      func(context.Context, string, string) (session.SendPromptResult, error)
 	cancelPrompt      func(context.Context, string) (session.PromptCancelResult, error)
+	cancelQuotaWait   func(context.Context, string) (session.CancelQuotaWaitResult, error)
 	approvePermission func(context.Context, string, acp.ApproveRequest) (session.ApprovalResult, error)
 }
 
@@ -445,6 +446,13 @@ func (s sessionManagerStub) CancelPrompt(ctx context.Context, id string) (sessio
 		return s.cancelPrompt(ctx, id)
 	}
 	return session.PromptCancelResult{}, session.ErrSessionNotFound
+}
+
+func (s sessionManagerStub) CancelQuotaWait(ctx context.Context, id string) (session.CancelQuotaWaitResult, error) {
+	if s.cancelQuotaWait != nil {
+		return s.cancelQuotaWait(ctx, id)
+	}
+	return session.CancelQuotaWaitResult{}, session.ErrSessionNotFound
 }
 
 func (s sessionManagerStub) ApprovePermission(

@@ -39,6 +39,7 @@ describe("turn outcomes", () => {
     expect(deriveTurnOutcomes([message, laterMarker]).get("turn-a")).toEqual({
       turnId: "turn-a",
       kind: "interrupted",
+      stopCause: "user",
       verified: true,
       endedAtMs: Date.parse("2026-10-17T12:00:00Z"),
     });
@@ -114,9 +115,23 @@ describe("turn outcomes", () => {
     expect(outcomes.get("turn-a")).toEqual({
       turnId: "turn-a",
       kind: "interrupted",
+      stopCause: "user",
       endedAtMs: Date.parse("2026-09-06T10:25:59.057Z"),
       verified: true,
     });
+  });
+
+  it.each([
+    ["quota_wait", "quota_wait"],
+    ["spawn_ttl_expired", "other"],
+  ])("Should not name the operator for a %s receipt", (cause, stopCause) => {
+    const receipt = event({
+      type: "session.turn_quiesced",
+      turn_id: "turn-a",
+      raw: { scope: "turn", turn_id: "turn-a", verified: true, stop_cause: cause },
+    });
+    const outcomes = deriveTurnOutcomes([{ role: "assistant", content: [receipt] }]);
+    expect(outcomes.get("turn-a")?.stopCause).toBe(stopCause);
   });
 
   it("Should apply a separate session stop to the pending tool turn and leave resumed calls live", () => {
@@ -148,7 +163,7 @@ describe("turn outcomes", () => {
     expect(outcomes.get("pending")).toEqual({
       turnId: "pending",
       kind: "stopped",
-      sessionStop: "user",
+      stopCause: "user",
       endedAtMs: Date.parse("2026-09-06T10:01:00Z"),
       verified: false,
     });

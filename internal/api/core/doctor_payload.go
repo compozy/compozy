@@ -10,6 +10,7 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/doctor"
 	observepkg "github.com/compozy/compozy/internal/observe"
 	"github.com/compozy/compozy/internal/session"
@@ -137,7 +138,24 @@ func (h *BaseHandlers) registerProviderDoctorProbes(registry *doctor.Registry,
 			if err != nil {
 				return nil, err
 			}
-			return providerDiagnosticItems(providers), nil
+			items := providerDiagnosticItems(providers)
+			if h.ProviderProxy != nil {
+				v := h.ProviderProxy.Status()
+				severity, message := contract.SeverityOK, v.State
+				if v.Error != nil {
+					severity = contract.SeverityWarn
+					message += ". " + v.Error.Action
+				}
+				if v.State == "off" {
+					message += ". Run compozy provider proxy connect."
+				}
+				items = append(items, diagnostics.NewItem(diagnostics.ItemSpec{
+					ID: "runtime.provider_proxy", Code: contract.CodeProviderProxyStatus,
+					Category: contract.CategoryProvider, Title: "Provider proxy", Message: message,
+					Severity: severity, DataFreshness: contract.FreshnessLive,
+				}))
+			}
+			return items, nil
 		},
 	}); err != nil {
 		return err

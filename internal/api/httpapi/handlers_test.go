@@ -221,6 +221,12 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"PATCH /api/app-tokens/:app_token_id",
 		"POST /api/app-tokens",
 		"DELETE /api/profiles/:name",
+		"DELETE /api/provider-proxy",
+		"GET /api/provider-proxy",
+		"PATCH /api/provider-proxy",
+		"POST /api/provider-proxy/accounts/:account_id/recheck",
+		"POST /api/provider-proxy/check",
+		"PUT /api/provider-proxy",
 		"GET /api/profiles",
 		"GET /api/profiles/:name",
 		"GET /api/profiles/:name/archive-plan",
@@ -764,6 +770,7 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"GET /api/workspaces/:workspace_id/sessions/:session_id/derive/preview",
 		"POST /api/workspaces/:workspace_id/sessions/:session_id/prompt",
 		"POST /api/workspaces/:workspace_id/sessions/:session_id/prompt/cancel",
+		"POST /api/workspaces/:workspace_id/sessions/:session_id/quota-wait/cancel",
 		"POST /api/workspaces/:workspace_id/sessions/:session_id/presence",
 		"POST /api/workspaces/:workspace_id/sessions/:session_id/wait",
 		"POST /api/workspaces/:workspace_id/sessions/:session_id/steer",
@@ -3646,6 +3653,42 @@ func TestCancelSessionPromptHandlerReturnsOK(t *testing.T) {
 	apitestutil.DecodeJSONResponse(t, recorder, &payload)
 	if payload.SessionID != "sess-123" || payload.Outcome != "canceled" || payload.TurnID != "turn-1" {
 		t.Fatalf("prompt cancel payload = %#v, want canceled turn", payload)
+	}
+}
+
+func TestCancelSessionQuotaWaitHandlerReturnsOK(t *testing.T) {
+	t.Parallel()
+
+	homePaths := newTestHomePaths(t)
+	manager := &stubSessionManager{
+		CancelQuotaWaitFn: func(_ context.Context, id string) (session.CancelQuotaWaitResult, error) {
+			if id != "sess-123" {
+				t.Fatalf("CancelQuotaWait() id = %q, want sess-123", id)
+			}
+			return session.CancelQuotaWaitResult{
+				Canceled:       true,
+				CanceledReplay: true,
+				CanceledCount:  1,
+			}, nil
+		},
+	}
+	handlers := newTestHandlers(t, manager, stubObserver{}, homePaths)
+	engine := newTestRouter(t, handlers)
+
+	recorder := performRequest(
+		t,
+		engine,
+		http.MethodPost,
+		"/api/workspaces/ws-workspace/sessions/sess-123/quota-wait/cancel",
+		nil,
+	)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusOK)
+	}
+	var payload contract.SessionQuotaWaitCancelResponse
+	apitestutil.DecodeJSONResponse(t, recorder, &payload)
+	if payload.SessionID != "sess-123" || !payload.Canceled || !payload.CanceledReplay || payload.CanceledCount != 1 {
+		t.Fatalf("quota wait cancel payload = %#v, want canceled replay count 1", payload)
 	}
 }
 

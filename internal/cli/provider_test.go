@@ -1,11 +1,14 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
 	"slices"
 	"strings"
@@ -15,8 +18,10 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/core"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/providerproxy"
 	authproviders "github.com/compozy/compozy/internal/providers"
 	"github.com/gin-gonic/gin"
+	"github.com/spf13/cobra"
 )
 
 func TestProviderAuthStatusCommand(t *testing.T) {
@@ -1386,4 +1391,349 @@ func TestProviderLoginLanguage(t *testing.T) {
 			t.Fatal("unexpected replacement of provider failure")
 		}
 	})
+}
+
+func newProxyStatusFixture() providerproxy.Status {
+	return providerproxy.Status{
+		State:   "connected",
+		Version: "8.1.36",
+		Providers: []providerproxy.ProviderStatus{
+			{
+				ProviderID:      "codex",
+				ActiveRoute:     "proxy",
+				CommandOverride: true,
+				Pool:            providerproxy.Pool{Status: providerproxy.Open, Total: 3, Available: 2},
+			},
+		},
+	}
+}
+
+type failingWriter struct {
+	failOn int
+	writes int
+	err    error
+}
+
+func (w *failingWriter) Write(p []byte) (int, error) {
+	w.writes++
+	if w.writes >= w.failOn {
+		return 0, w.err
+	}
+	return len(p), nil
+}
+
+func TestProviderProxyOutput(t *testing.T) {
+	for _, locale := range []string{"en", cliPortuguese} {
+		for _, action := range []string{"connect", "status", "check", "off", "on", "disconnect"} {
+			t.Run("Should render "+action+" output in "+locale, func(t *testing.T) {
+				t.Setenv("COMPOZY_LANG", locale)
+				v := newProxyStatusFixture()
+				got := renderProxy(action, v)
+				if action == "disconnect" {
+					want := map[string]string{"en": "Disconnected", cliPortuguese: "Desconectado"}[locale]
+					if !strings.Contains(got, want) {
+						t.Fatal(got)
+					}
+					return
+				}
+				want := map[string]string{"en": "2 of 3 available", cliPortuguese: "2 de 3 disponíveis"}[locale]
+				if !strings.Contains(got, "compozy config unset providers.codex.command") ||
+					!strings.Contains(got, want) {
+					t.Fatal(got)
+				}
+			})
+		}
+		for _, state := range []string{
+			providerproxy.ReasonAddressNotAllowed,
+			providerproxy.StateClientKeyRefused,
+			providerproxy.StateManagementKeyRefused,
+			providerproxy.StateUnreachable,
+			providerproxy.ReasonOperatorOnly,
+			providerproxy.StateUpdateRequired,
+			providerproxy.ReasonProviderUnsupported,
+			providerproxy.ReasonAccountNotFound,
+			providerproxy.ReasonAccountRecheckIneligible,
+		} {
+			t.Run("Should render "+state+" action in "+locale, func(t *testing.T) {
+				t.Setenv("COMPOZY_LANG", locale)
+				v := newProxyStatusFixture()
+				v.Error = providerproxy.ProblemForState(state, "https://example.org")
+				if !strings.Contains(renderProxy("status", v), humanLabel(v.Error.Action)) {
+					t.Fatal(state)
+				}
+			})
+		}
+	}
+}
+
+func TestProviderProxyPromptAndPrivateHTTPWarning(t *testing.T) {
+	t.Run("Should return wrapped error when prompt label write fails without reading", func(t *testing.T) {
+		f, err := os.CreateTemp(t.TempDir(), "prompt")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if closeErr := f.Close(); closeErr != nil {
+				t.Errorf("close temp file: %v", closeErr)
+			}
+		}()
+		writeErr := errors.New("stderr closed")
+		readCalled := false
+		_, err = readProxyPrompt(
+			t.Context(),
+			f,
+			&failingWriter{failOn: 1, err: writeErr},
+			"Client key",
+			func() ([]byte, error) {
+				readCalled = true
+				return []byte("secret"), nil
+			},
+		)
+		if !errors.Is(err, writeErr) || readCalled {
+			t.Fatalf("readProxyPrompt() err=%v readCalled=%v, want %v without read", err, readCalled, writeErr)
+		}
+	})
+	t.Run("Should preserve password read error when trailing newline write also fails", func(t *testing.T) {
+		f, err := os.CreateTemp(t.TempDir(), "prompt")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if closeErr := f.Close(); closeErr != nil {
+				t.Errorf("close temp file: %v", closeErr)
+			}
+		}()
+		readErr := errors.New("tty read failed")
+		writeErr := errors.New("newline failed")
+		_, err = readProxyPrompt(
+			t.Context(),
+			f,
+			&failingWriter{failOn: 2, err: writeErr},
+			"Client key",
+			func() ([]byte, error) { return nil, readErr },
+		)
+		if !errors.Is(err, readErr) {
+			t.Fatalf("readProxyPrompt() err=%v, want %v", err, readErr)
+		}
+	})
+	t.Run("Should return wrapped error when trailing newline write fails after read", func(t *testing.T) {
+		f, err := os.CreateTemp(t.TempDir(), "prompt")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if closeErr := f.Close(); closeErr != nil {
+				t.Errorf("close temp file: %v", closeErr)
+			}
+		}()
+		writeErr := errors.New("newline failed")
+		_, err = readProxyPrompt(
+			t.Context(),
+			f,
+			&failingWriter{failOn: 2, err: writeErr},
+			"Client key",
+			func() ([]byte, error) { return []byte("secret"), nil },
+		)
+		if !errors.Is(err, writeErr) {
+			t.Fatalf("readProxyPrompt() err=%v, want %v", err, writeErr)
+		}
+	})
+	t.Run("Should warn before private HTTP connect and stay quiet for loopback or HTTPS", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", "en")
+		for _, tc := range []struct {
+			name     string
+			address  string
+			wantWarn bool
+		}{
+			{"Should warn on private HTTP address", "http://192.168.1.20:8317", true},
+			{"Should not warn on loopback HTTP address", "http://127.0.0.1:8317", false},
+			{"Should not warn on HTTPS address", "https://proxy.example.org", false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				var stderr bytes.Buffer
+				cmd := &cobra.Command{}
+				cmd.SetErr(&stderr)
+				body, err := providerProxyRequestBody(
+					t.Context(),
+					cmd,
+					providerProxyConnectAction,
+					[]string{tc.address},
+					true,
+					nil,
+					false,
+				)
+				if err != nil {
+					t.Fatalf("providerProxyRequestBody() error = %v", err)
+				}
+				req, ok := body.(providerproxy.ConnectRequest)
+				if !ok {
+					t.Fatalf("unexpected request body %T", body)
+				}
+				if req.AcknowledgePrivateHTTP != tc.wantWarn {
+					t.Fatalf("AcknowledgePrivateHTTP = %v, want %v", req.AcknowledgePrivateHTTP, tc.wantWarn)
+				}
+				gotWarn := strings.Contains(stderr.String(), privateHTTPWarning)
+				if gotWarn != tc.wantWarn {
+					t.Fatalf("stderr = %q, wantWarn=%v", stderr.String(), tc.wantWarn)
+				}
+			})
+		}
+	})
+}
+
+func TestProviderProxyAgyNotesAndWarnings(t *testing.T) {
+	statusCustom := providerproxy.Status{
+		State:   "connected",
+		Version: "8.1.36",
+		Providers: []providerproxy.ProviderStatus{
+			{
+				ProviderID:      providerproxy.ProviderAgy,
+				ActiveRoute:     providerproxy.ActiveRouteCustomCommand,
+				CommandOverride: true,
+				Pool:            providerproxy.Pool{Status: providerproxy.Open, Total: 2, Available: 2},
+			},
+		},
+	}
+	statusNoModels := providerproxy.Status{
+		State:    "connected",
+		Version:  "8.1.36",
+		Warnings: []string{providerproxy.WarningAgyNoModels},
+		Providers: []providerproxy.ProviderStatus{
+			{
+				ProviderID:  providerproxy.ProviderAgy,
+				ActiveRoute: providerproxy.RouteDirect,
+				Pool:        providerproxy.Pool{Status: providerproxy.Unknown},
+			},
+		},
+	}
+
+	const antigravityCustomNoteKey = "%s uses the proxy after you remove its custom command:"
+	ptCustomNoteTemplate := portugueseOutput()[antigravityCustomNoteKey]
+	if ptCustomNoteTemplate == "" || ptCustomNoteTemplate == antigravityCustomNoteKey {
+		t.Fatalf("missing Portuguese translation for %q", antigravityCustomNoteKey)
+	}
+
+	for _, tc := range []struct {
+		locale         string
+		wantPermNote   string
+		wantCustomNote string
+		wantNoModels   string
+	}{
+		{
+			locale:         "en",
+			wantPermNote:   "Google Antigravity works only with approve-all permissions. This limit stays the same.",
+			wantCustomNote: "Google Antigravity uses the proxy after you remove its custom command:",
+			wantNoModels:   "Google Antigravity keeps direct sign-in because the proxy has no Antigravity models.",
+		},
+		{
+			locale:         cliPortuguese,
+			wantPermNote:   "O Google Antigravity funciona somente com permissões approve-all. Esse limite continua igual.",
+			wantCustomNote: fmt.Sprintf(ptCustomNoteTemplate, "Google Antigravity"),
+			wantNoModels:   "O Google Antigravity mantém o login direto porque o proxy não tem modelos do Antigravity.",
+		},
+	} {
+		t.Run("Should explain the Antigravity route in "+tc.locale, func(t *testing.T) {
+			t.Setenv("COMPOZY_LANG", tc.locale)
+
+			connectReads := renderProxyForPermissions("connect", statusCustom, compozyconfig.PermissionModeApproveReads)
+			if !strings.Contains(connectReads, tc.wantPermNote) {
+				t.Fatalf("connect output missing permission note:\n%s", connectReads)
+			}
+			if !strings.Contains(connectReads, tc.wantCustomNote) ||
+				!strings.Contains(connectReads, "compozy config unset providers.agy.command") {
+				t.Fatalf("connect output missing custom command note:\n%s", connectReads)
+			}
+
+			connectApproveAll := renderProxyForPermissions(
+				"connect",
+				statusCustom,
+				compozyconfig.PermissionModeApproveAll,
+			)
+			if strings.Contains(connectApproveAll, tc.wantPermNote) {
+				t.Fatalf("connect with approve-all unexpectedly printed permission note:\n%s", connectApproveAll)
+			}
+
+			statusOutput := renderProxyForPermissions("status", statusCustom, compozyconfig.PermissionModeApproveReads)
+			if strings.Contains(statusOutput, tc.wantPermNote) {
+				t.Fatalf("status output unexpectedly printed connect-only permission note:\n%s", statusOutput)
+			}
+
+			noModelsOutput := renderProxyForPermissions(
+				"status",
+				statusNoModels,
+				compozyconfig.PermissionModeApproveReads,
+			)
+			if !strings.Contains(noModelsOutput, tc.wantNoModels) {
+				t.Fatalf("status output missing no-models warning:\n%s", noModelsOutput)
+			}
+		})
+	}
+}
+
+func TestProviderProxyRecheckOutput(t *testing.T) {
+	for _, tc := range []struct {
+		locale            string
+		wantRecheckLine   string
+		wantDisabledNote  string
+		wantMissingKeyErr string
+		wantMissingAction string
+		wantServiceErrs   []string
+	}{
+		{
+			locale:            "en",
+			wantRecheckLine:   "Account acc_7f3a91 is available again.\n",
+			wantDisabledNote:  "Automatic account rechecks are off because this CLIProxyAPI version has no verify endpoint.",
+			wantMissingKeyErr: "The provider proxy has no management key.",
+			wantMissingAction: "Add the management key to test accounts and see limits.",
+			wantServiceErrs: []string{
+				"The provider proxy service is unavailable.",
+				"Invalid provider proxy request.",
+				"Cannot save the provider proxy settings.",
+			},
+		},
+		{
+			locale:            cliPortuguese,
+			wantRecheckLine:   "A conta acc_7f3a91 está disponível novamente.\n",
+			wantDisabledNote:  "As reverificações automáticas de contas estão desativadas porque esta versão do CLIProxyAPI não tem o endpoint de verificação.",
+			wantMissingKeyErr: "O proxy dos provedores não tem chave de gerenciamento.",
+			wantMissingAction: "Adicione a chave de gerenciamento para testar contas e ver os limites.",
+			wantServiceErrs: []string{
+				"O serviço de proxy dos provedores está indisponível.",
+				"Solicitação inválida do proxy dos provedores.",
+				"Não foi possível salvar as configurações do proxy dos provedores.",
+			},
+		},
+	} {
+		t.Run("Should render manual recheck and endpoint-unavailable note in "+tc.locale, func(t *testing.T) {
+			t.Setenv("COMPOZY_LANG", tc.locale)
+			if got := renderProxyRecheck("acc_7f3a91"); got != tc.wantRecheckLine {
+				t.Fatalf("renderProxyRecheck() = %q, want %q", got, tc.wantRecheckLine)
+			}
+			v := newProxyStatusFixture()
+			v.Recheck = providerproxy.RecheckStatus{
+				Enabled:   true,
+				Available: false,
+				Reason:    providerproxy.RecheckReasonEndpointUnavailable,
+			}
+			if got := renderProxy("status", v); !strings.Contains(got, tc.wantDisabledNote) {
+				t.Fatalf("status output missing disabled reason note:\n%s", got)
+			}
+			prob := providerproxy.ProblemForState(providerproxy.ReasonManagementKeyMissing, "")
+			if got := providerUsageMessage(prob.Message); got != tc.wantMissingKeyErr {
+				t.Fatalf("providerUsageMessage(%q) = %q, want %q", prob.Message, got, tc.wantMissingKeyErr)
+			}
+			if got := humanLabel(prob.Action); got != tc.wantMissingAction {
+				t.Fatalf("humanLabel(%q) = %q, want %q", prob.Action, got, tc.wantMissingAction)
+			}
+			for i, message := range []string{
+				"The provider proxy service is unavailable.",
+				"Invalid provider proxy request.",
+				"Cannot save the provider proxy settings.",
+			} {
+				if got := providerUsageMessage(message); got != tc.wantServiceErrs[i] {
+					t.Fatalf("providerUsageMessage(%q) = %q, want %q", message, got, tc.wantServiceErrs[i])
+				}
+			}
+		})
+	}
 }

@@ -116,6 +116,9 @@ type RefreshOptions struct {
 	RetryFailedBefore time.Time
 	// DiscardBefore rejects a stored or shared result that is older than a credential change.
 	DiscardBefore time.Time
+	// InMemoryRouteVersion identifies an in-memory proxy route rotation (such as a same-origin
+	// client-key change) that keeps the durable fingerprint stable while bypassing stored freshness.
+	InMemoryRouteVersion string
 }
 
 // StatusOptions filters source health by provider and execution context.

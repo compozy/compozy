@@ -188,3 +188,15 @@ steps 1–3 verified on `compozy provider list --json`, `GET /api/providers`, an
 
 - Playwright E2E `web/e2e/__tests__/settings.spec.ts -g "Antigravity"` (4.3s) and unit suites (`provider-detail-dialog.test.tsx` 20 tests, `use-provider-detail-body.test.tsx` 4 tests) passed on rebased `3bf59ba3a`.
 - Live Chromium Settings walkthrough verified `Google Antigravity` (`Ready · 9 models`), keyboard `Enter` inspector opening, `oauth-personal` + `agy Available` with zero credential slots/inputs, and `375px` viewport horizontal overflow `<= 1px`.
+
+## A routed provider does not ask for its own sign-in (spec `provider-proxy`, 2026-12-30)
+
+Not walked. Use an isolated lab with the controlled proxy server of `RT-provider-proxy`.
+
+1. Sign out Claude Code and connect the proxy with an available Claude Code account. Its card reads **Ready**, not **Needs sign-in**.
+   A new session starts without a sign-in on this computer.
+2. Open **Configure** for this provider. Native CLI ownership is the same as before, and no field contains a proxy key.
+3. Open **Edit…** in the **Provider proxy** group. A saved key reads **Saved**. The value does not return to the form, the page or the
+   API response.
+4. Turn off the proxy. The card reads **Needs sign-in** again.
+5. Change a provider to a bound secret. It keeps its direct route, and its row says **This provider uses its own API key.**

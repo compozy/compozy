@@ -17,10 +17,12 @@ type sharedDiscoverySource interface {
 
 // sharedDiscoveryKey names the contexts that may exchange a discovery. The source itself owns
 // the environment, provider home, credential references and working directory of its probes.
-// The profile stays in the key because each profile can use another provider account.
+// The profile stays in the key because each profile can use another provider account, and the
+// in-memory runtime route identity prevents reusing a pre-rotation discovery across a client-key change.
 type sharedDiscoveryKey struct {
-	profileID   string
-	fingerprint string
+	profileID      string
+	fingerprint    string
+	runtimeRouteID string
 }
 
 type sharedLiveDiscovery struct {
@@ -28,12 +30,27 @@ type sharedLiveDiscovery struct {
 	rows       []ModelRow
 }
 
-func newSharedDiscoveryKey(executionContext CatalogExecutionContext) (sharedDiscoveryKey, bool) {
+func newSharedDiscoveryKey(
+	executionContext CatalogExecutionContext,
+	runtimeRouteID string,
+) (sharedDiscoveryKey, bool) {
 	key := sharedDiscoveryKey{
-		profileID:   strings.TrimSpace(executionContext.ProfileID),
-		fingerprint: strings.TrimSpace(executionContext.CommandFingerprint),
+		profileID:      strings.TrimSpace(executionContext.ProfileID),
+		fingerprint:    strings.TrimSpace(executionContext.CommandFingerprint),
+		runtimeRouteID: strings.TrimSpace(runtimeRouteID),
 	}
 	return key, key.profileID != "" && key.fingerprint != ""
+}
+
+func (s *LiveProviderSource) currentRuntimeRouteID() string {
+	if s == nil || s.providerRouteSource == nil {
+		return ""
+	}
+	reader, ok := s.providerRouteSource.(activeProviderRouteIdentityReader)
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(reader.ActiveRouteIdentity(s.providerID))
 }
 
 // SharedDiscovery returns the last successful discovery while it is inside the source TTL.
@@ -43,7 +60,7 @@ func (s *LiveProviderSource) SharedDiscovery(
 	executionContext CatalogExecutionContext,
 	now time.Time,
 ) ([]ModelRow, time.Time, bool) {
-	key, valid := newSharedDiscoveryKey(executionContext)
+	key, valid := newSharedDiscoveryKey(executionContext, s.currentRuntimeRouteID())
 	if s == nil || !valid {
 		return nil, time.Time{}, false
 	}
@@ -61,18 +78,24 @@ func (s *LiveProviderSource) SharedDiscovery(
 // results leave here, so the map holds at most one TTL of discoveries.
 func (s *LiveProviderSource) recordDiscovery(
 	executionContext CatalogExecutionContext,
+	runtimeRouteID string,
 	observedAt time.Time,
 	rows []ModelRow,
 	err error,
 ) {
-	key, valid := newSharedDiscoveryKey(executionContext)
+	key, valid := newSharedDiscoveryKey(executionContext, runtimeRouteID)
 	if !valid {
 		return
 	}
 	s.providerMu.Lock()
 	defer s.providerMu.Unlock()
-	maps.DeleteFunc(s.shared, func(_ sharedDiscoveryKey, shared sharedLiveDiscovery) bool {
-		return !shared.observedAt.Add(s.TTL()).After(observedAt)
+	maps.DeleteFunc(s.shared, func(existing sharedDiscoveryKey, shared sharedLiveDiscovery) bool {
+		if !shared.observedAt.Add(s.TTL()).After(observedAt) {
+			return true
+		}
+		return existing.profileID == key.profileID &&
+			existing.fingerprint == key.fingerprint &&
+			existing.runtimeRouteID != key.runtimeRouteID
 	})
 	if err != nil || len(rows) == 0 {
 		delete(s.shared, key)

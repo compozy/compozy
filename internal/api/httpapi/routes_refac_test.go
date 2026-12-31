@@ -20,6 +20,7 @@ import (
 	apispec "github.com/compozy/compozy/internal/api/spec"
 	apitestutil "github.com/compozy/compozy/internal/api/testutil"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/providerproxy"
 	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/transcript"
@@ -41,6 +42,87 @@ func TestHandlerBoundHostReachesCore(t *testing.T) {
 // UT-039. Safety Invariants 5, 11 and 20.
 // The HTTP route table owns scope enforcement and remote rejection before the SPA.
 func TestRemoteOperatorRoutes(t *testing.T) {
+	t.Run("Should allow a settings token to read but not change the provider proxy", func(t *testing.T) {
+		t.Parallel()
+		handler := NewRemoteOperatorHandler(
+			false,
+			WithProviderProxyService(
+				providerproxy.New(providerproxy.Options{Config: compozyconfig.DefaultProviderProxyConfig()}),
+			),
+		)
+		settings := apitestutil.RemoteRequestContext(t, remoteproto.ScopeSettings)
+		restricted := apitestutil.RemoteRequestContext(t, remoteproto.ScopeSessions)
+		for _, tc := range []struct {
+			name           string
+			ctx            context.Context
+			method, suffix string
+			want           int
+			wantCode       string
+		}{
+			{"Should allow settings token GET", settings, http.MethodGet, "", http.StatusOK, ""},
+			{"Should deny sessions token GET", restricted, http.MethodGet, "", http.StatusForbidden, "remote_scope_denied"},
+			{
+				"Should deny remote PUT",
+				settings,
+				http.MethodPut,
+				"",
+				http.StatusForbidden,
+				providerproxy.ProblemCodeOperatorOnly,
+			},
+			{
+				"Should deny remote PATCH",
+				settings,
+				http.MethodPatch,
+				"",
+				http.StatusForbidden,
+				providerproxy.ProblemCodeOperatorOnly,
+			},
+			{
+				"Should deny remote DELETE",
+				settings,
+				http.MethodDelete,
+				"",
+				http.StatusForbidden,
+				providerproxy.ProblemCodeOperatorOnly,
+			},
+			{
+				"Should deny remote POST check",
+				settings,
+				http.MethodPost,
+				"/check",
+				http.StatusForbidden,
+				providerproxy.ProblemCodeOperatorOnly,
+			},
+			{
+				"Should deny remote POST account recheck",
+				settings,
+				http.MethodPost,
+				"/accounts/acc_1/recheck",
+				http.StatusForbidden,
+				providerproxy.ProblemCodeOperatorOnly,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				reply := httptest.NewRecorder()
+				handler.ServeHTTP(
+					reply,
+					httptest.NewRequestWithContext(tc.ctx, tc.method, "/api/provider-proxy"+tc.suffix, http.NoBody),
+				)
+				if reply.Code != tc.want {
+					t.Fatalf("%s%s returned %d, want %d", tc.method, tc.suffix, reply.Code, tc.want)
+				}
+				if tc.wantCode != "" {
+					var payload contract.ErrorPayload
+					if err := json.Unmarshal(reply.Body.Bytes(), &payload); err != nil {
+						t.Fatalf("decode error payload: %v", err)
+					}
+					if payload.Code != tc.wantCode {
+						t.Fatalf("error code = %q, want %q", payload.Code, tc.wantCode)
+					}
+				}
+			})
+		}
+	})
 	t.Run("Should require a declared scope on every mounted operator route", func(t *testing.T) {
 		t.Parallel()
 		router := newRemoteOperatorRouter(newHandlers(nil), false)

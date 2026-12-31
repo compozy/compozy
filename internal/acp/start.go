@@ -124,6 +124,14 @@ func (d *Driver) startSessionAttempt(ctx context.Context, normalized StartOpts) 
 		return process, err
 	}
 	stageStartedAt := time.Now()
+	err = d.applyProviderRoute(ctx, process, normalized)
+	startTraceFrom(
+		ctx,
+	).stage("provider_route", stageOutcome(err, normalized.ProviderRouteValue() == nil), stageStartedAt)
+	if err != nil {
+		return process, err
+	}
+	stageStartedAt = time.Now()
 	activate := normalized.MCPStartup.Value().Activate
 	err = activateMCPServers(ctx, activate)
 	startTraceFrom(ctx).stage("mcp_activation", stageOutcome(err, activate == nil), stageStartedAt)

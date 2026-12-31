@@ -76,6 +76,7 @@ func (m *Manager) ResumeInterruptedSessionsForBoot(
 	if err := m.recoverSpawnShutdownWakes(ctx, infos); err != nil {
 		return nil, err
 	}
+	m.recoverQuotaWaitSessionsForBoot(ctx)
 	// The settlement pass reads durable enrollment. The notifier rechecks the live recipient
 	// and durable admission, so historical wake delivery can wait for public admission.
 	return func(ctx context.Context) {
@@ -381,18 +382,19 @@ func (m *Manager) pendingRestartCheckpoint(
 	if err != nil {
 		return store.SessionRestartCheckpoint{}, false, err
 	}
+	quotaOwned, err := m.hasQuotaWaitForSourceTurn(ctx, meta.ID, checkpoint.TurnID)
+	if err != nil {
+		return store.SessionRestartCheckpoint{}, false, err
+	}
+	if quotaOwned {
+		return store.SessionRestartCheckpoint{}, false, nil
+	}
 	boundary, found, err := m.latestRestartBoundary(ctx, meta)
 	if err != nil || !found || boundary.TurnID != checkpoint.TurnID {
 		return store.SessionRestartCheckpoint{}, false, err
 	}
-	for _, eventType := range []string{restartResumedEvent, restartSkippedEvent} {
-		settled, err := m.restartEventExists(ctx, meta.ID, checkpoint.TurnID, eventType)
-		if err != nil || settled {
-			return store.SessionRestartCheckpoint{}, false, err
-		}
-	}
-	canceled, err := m.restartTurnCanceled(ctx, meta.ID, checkpoint.TurnID)
-	if err != nil || canceled {
+	settled, err := m.restartTurnSettled(ctx, meta.ID, checkpoint.TurnID)
+	if err != nil || settled {
 		return store.SessionRestartCheckpoint{}, false, err
 	}
 	terminal, err := m.Events(ctx, meta.ID, store.EventQuery{
@@ -411,6 +413,16 @@ func (m *Manager) pendingRestartCheckpoint(
 		}
 	}
 	return checkpoint, true, nil
+}
+
+// restartTurnSettled reports whether an earlier boot continued or skipped the turn, or the user canceled it.
+func (m *Manager) restartTurnSettled(ctx context.Context, sessionID, turnID string) (bool, error) {
+	for _, eventType := range []string{restartResumedEvent, restartSkippedEvent} {
+		if settled, err := m.restartEventExists(ctx, sessionID, turnID, eventType); err != nil || settled {
+			return settled, err
+		}
+	}
+	return m.restartTurnCanceled(ctx, sessionID, turnID)
 }
 
 func (m *Manager) skipRestartContinuation(

@@ -21,7 +21,17 @@ export type ProviderUsageStatus =
 
 export type ProviderUsageSeverity = "neutral" | "warning" | "exhausted";
 
-export type ProviderUsageSourceKind = "cli_rpc" | "oauth_http" | "api_key_http" | "acp_observed";
+export type ProviderUsageSourceKind =
+  | "cli_rpc"
+  | "oauth_http"
+  | "api_key_http"
+  | "acp_observed"
+  | "provider_proxy";
+
+/** Whether an account of the pool can work now; `unknown` when the proxy gives no answer. */
+export type ProviderUsagePoolState = "open" | "waiting" | "no_account" | "unknown";
+
+export type ProviderUsagePoolAccountState = "available" | "waiting" | "needs_sign_in" | "off";
 
 export type ProviderUsageConfidence = "exact" | "percent_only" | "estimated";
 
@@ -69,6 +79,21 @@ export type ProviderUsageError = Narrowed<
   { action: ProviderUsageErrorAction }
 >;
 
+export type ProviderUsagePool = Narrowed<
+  Schemas["ProviderUsagePool"],
+  { state: ProviderUsagePoolState }
+>;
+
+/** One account of a provider that uses the provider proxy. */
+export type ProviderUsagePoolAccount = Narrowed<
+  Schemas["ProviderUsagePoolAccount"],
+  {
+    state: ProviderUsagePoolAccountState;
+    windows: ProviderUsageWindow[];
+    error: ProviderUsageError | null;
+  }
+>;
+
 export type ProviderUsageTarget = Narrowed<
   Schemas["ProviderUsageTarget"],
   {
@@ -77,8 +102,24 @@ export type ProviderUsageTarget = Narrowed<
     source: ProviderUsageSource | null;
     windows: ProviderUsageWindow[];
     error: ProviderUsageError | null;
+    pool?: ProviderUsagePool | null;
+    accounts?: ProviderUsagePoolAccount[];
   }
 >;
+
+/** The state of the provider proxy itself: its address and whether it has a management key. */
+export type ProviderProxyStatus = Schemas["ProviderProxyStatus"];
+
+/** Why the proxy cannot test an account now. */
+export type ProviderProxyRecheckReason = NonNullable<ProviderProxyStatus["recheck"]["reason"]>;
+
+/** The route and the accounts of one provider that can use the proxy. */
+export type ProviderProxyProviderStatus = Schemas["ProviderProxyProviderStatus"];
+
+/** The address and the keys of a connection. Keep it in the form that sends it, never in a store. */
+export type ProviderProxyConnectRequest = Schemas["ProviderProxyConnectRequest"];
+
+export type ProviderProxyPatch = Schemas["ProviderProxyPatch"];
 
 export type ProviderUsageTraySignal = Narrowed<
   Schemas["ProviderUsageTraySignal"],

@@ -230,10 +230,22 @@ const WAITING_ON_MONITOR_SIGNAL = (locale: Locale): SessionBadgeSignal => ({
   attention: "none",
 });
 
+/** The delegated ring with its own words. A surface with room adds the time (`quotaWaitWord`). */
+const WAITING_ON_QUOTA_SIGNAL = (locale: Locale): SessionBadgeSignal => ({
+  state: "delegated",
+  tone: "neutral",
+  speaks: true,
+  label: "waiting",
+  get displayLabel() {
+    return m.session_status_waiting_for_quota({}, { locale });
+  },
+  attention: "none",
+});
+
 /**
  * The badge's rendered signal. A `waiting` badge reads its reason from the
  * daemon's `waiting_on`: `monitor` draws the radar, anything else the
- * delegated ring.
+ * delegated ring, and `provider_quota` has its own words.
  */
 export function sessionBadgeSignal(
   badge: string | null | undefined,
@@ -242,6 +254,7 @@ export function sessionBadgeSignal(
 ): SessionBadgeSignal {
   const token = toSessionBadge(badge);
   if (token === "waiting" && waitingOn === "monitor") return WAITING_ON_MONITOR_SIGNAL(locale);
+  if (token === "waiting" && waitingOn === "provider_quota") return WAITING_ON_QUOTA_SIGNAL(locale);
   return SESSION_BADGE_SIGNAL(locale)[token];
 }
 

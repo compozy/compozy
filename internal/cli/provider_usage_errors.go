@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
 )
@@ -59,6 +60,11 @@ func providerUsageMessage(message string) string {
 	}
 	if translated, ok := portugueseOutput()["usage_error."+message]; ok {
 		return translated
+	}
+	if address, ok := strings.CutPrefix(message, "The provider proxy at "); ok {
+		if address, ok = strings.CutSuffix(address, " does not answer."); ok {
+			return fmt.Sprintf(humanLabel("The provider proxy at %s does not answer."), address)
+		}
 	}
 	for _, pattern := range []string{"provider %q not found", "profile %q not found"} {
 		var value string

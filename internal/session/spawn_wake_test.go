@@ -1244,23 +1244,37 @@ func TestAlwaysOnChildSettleWake(t *testing.T) {
 			t.Fatalf("restart replayed canceled work: %+v", wakes)
 		}
 	})
-	for _, outcome := range []string{"delivered", "undelivered", "covered"} {
+	for _, outcome := range []string{"delivered", "undelivered", "covered", "refused"} {
 		t.Run("Should recover a "+outcome+" completion across restart", func(t *testing.T) {
 			t.Parallel()
 			h, parent, notifier := newAlwaysOnWakeHarness(t)
 			db := h.manager.sessionCatalog
-			if outcome == "undelivered" {
+			undelivered := outcome == "undelivered" || outcome == "refused"
+			if undelivered {
 				notifier.err = ErrSpawnWakeRetryable
 			}
 			if outcome == "covered" {
 				h.manager.ConfigureSpawnWakeCoverage(func(string, *Info, Badge) bool { return true })
 			}
 			child := createAlwaysOnWakeChild(t, h, parent.ID)
+			wantReason := SpawnWakeReasonCompleted
+			if outcome == "refused" {
+				wantReason = SpawnWakeReasonFailed
+				h.driver.mu.Lock()
+				h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+					events := make(chan acp.AgentEvent, 1)
+					events <- acp.AgentEvent{Type: acp.EventTypeError, SessionID: proc.handle.SessionID,
+						TurnID: req.TurnID, Timestamp: h.manager.now(), Error: "The account has no quota."}
+					close(events)
+					return events, nil
+				}
+				h.driver.mu.Unlock()
+			}
 			stream, err := h.manager.Prompt(t.Context(), child.ID, "deliver the final report")
 			if err != nil {
 				t.Fatal(err)
 			}
-			collectEvents(t, stream)
+			events := collectEvents(t, stream)
 			for _, id := range []string{child.ID, parent.ID} {
 				if err := h.manager.StopWithCause(t.Context(), id, CauseShutdown, "restart"); err != nil {
 					t.Fatal(err)
@@ -1269,19 +1283,24 @@ func TestAlwaysOnChildSettleWake(t *testing.T) {
 			if err := h.manager.Shutdown(t.Context()); err != nil {
 				t.Fatal(err)
 			}
+			if outcome == "refused" {
+				// The last refusal kept the message for a person, and that message must not hide the failure.
+				seedKeptQuotaInput(t, h, child.ID, events[len(events)-1].TurnID)
+			}
 			next := &recordingSpawnWakeNotifier{}
 			h.manager = newManagerWithHarness(t, h, WithSessionCatalog(db),
 				WithSessionInputQueueStore(h.manager.inputQueueStore), WithSpawnWakeNotifier(next))
 			cleanupTestManager(t, h.manager)
-			if outcome == "undelivered" {
+			if undelivered {
 				if err := h.manager.ResumeInterruptedSessions(
 					t.Context(),
 					*NewCheckpointResumeFilter(child.ID),
 				); err != nil {
 					t.Fatal(err)
 				}
-				if _, wakes := next.calls(); len(wakes) != 1 || wakes[0].ChildSessionID != child.ID {
-					t.Fatalf("expected one pending wake from the blocked child, got %+v", wakes)
+				if _, wakes := next.calls(); len(wakes) != 1 || wakes[0].ChildSessionID != child.ID ||
+					wakes[0].Reason != wantReason {
+					t.Fatalf("expected one pending %s wake from the blocked child, got %+v", wantReason, wakes)
 				}
 			}
 			for range 2 {
@@ -1291,7 +1310,7 @@ func TestAlwaysOnChildSettleWake(t *testing.T) {
 			}
 			_, wakes := next.calls()
 			want := 0
-			if outcome == "undelivered" {
+			if undelivered {
 				want = 1
 			}
 			if len(wakes) != want {
@@ -1299,6 +1318,28 @@ func TestAlwaysOnChildSettleWake(t *testing.T) {
 			}
 		})
 	}
+	// Invariant: a kept message does not hold the alarm of a live child at the attempt limit.
+	// Owner: session lifecycle receipt selection; canonical child-settle suite.
+	t.Run("Should alarm the creator once when a live child is at the attempt limit", func(t *testing.T) {
+		t.Parallel()
+		h, parent, notifier := newAlwaysOnWakeHarness(t)
+		child := createAlwaysOnWakeChild(t, h, parent.ID)
+		recordReplyEvent(t, h, child, acp.AgentEvent{Type: acp.EventTypeUserMessage, TurnID: "limit-turn"})
+		recordReplyEvent(t, h, child, acp.AgentEvent{
+			Type: acp.EventTypeError, TurnID: "limit-turn", Error: "The account has no quota.",
+		})
+		seedKeptQuotaInput(t, h, child.ID, "limit-turn")
+		if !h.manager.setEndedEarly(t.Context(), child, "limit-turn") {
+			t.Fatal("the attempt limit was not marked")
+		}
+		for range 2 {
+			info := child.Info()
+			h.manager.dispatchSpawnWake(t.Context(), info, BadgeForInfo(info))
+		}
+		if _, wakes := notifier.calls(); len(wakes) != 1 || !wakes[0].EndedEarly {
+			t.Fatalf("live wakes = %+v, want one alarm", wakes)
+		}
+	})
 	for _, optOut := range []string{"ordinary creator", "explicit stop", "archive", "governed opt-out"} {
 		t.Run("Should respect "+optOut, func(t *testing.T) {
 			t.Parallel()
@@ -1559,6 +1600,25 @@ func TestAlwaysOnChildSettleWake(t *testing.T) {
 			t.Fatalf("unresumed child wakes=%+v, want one stopped wake", wakes)
 		}
 	})
+}
+
+// seedKeptQuotaInput stores the message that the last refusal of turnID kept for a person.
+func seedKeptQuotaInput(t *testing.T, h *harness, sessionID, turnID string) {
+	t.Helper()
+	now := h.manager.now()
+	if _, _, err := h.manager.inputQueueStore.(store.SessionInputQuotaWaitStore).EnqueueQuotaWaitInput(
+		t.Context(), store.SessionInputQueueInsert{
+			ID: "kept-at-limit", SessionID: sessionID, MessageID: store.QuotaWaitMessageID(turnID),
+			TurnID: "not-started", Text: "kept message", Mode: store.SessionInputQueueModeQueue,
+			QuotaWait: &store.SessionInputQuotaWait{
+				Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: turnID, Provider: "claude",
+				WaitStartedAt: now, RefusedAt: now, Attempt: quotaGateMaxRefusals,
+			},
+			Now: now,
+		},
+	); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func createAlwaysOnWakeChild(t *testing.T, h *harness, parentID string) *Session {
@@ -2850,6 +2910,39 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 		}
 		if _, wakes := notifier.calls(); len(wakes) != 1 || !wakes[0].EndedEarly {
 			t.Fatalf("unanswered turn wakes = %#v, want one early-stop alarm", wakes)
+		}
+	})
+
+	t.Run("Should accept the answer of a quota replay to the creator input of its refused turn", func(t *testing.T) {
+		t.Parallel()
+		h, db, _, parent, child := newEarlyStopHarness(t, "", true, nil)
+		recordReplyEvent(t, h, child, acp.AgentEvent{
+			Type: acp.EventTypeUserMessage, TurnID: "refused", Text: "Review and answer the creator.",
+		}.WithPromptOrigin(&acp.PromptOriginMeta{
+			Kind: acp.PromptOriginKindSession, SessionID: parent.ID, WorkspaceID: h.workspaceID, Hop: 1,
+		}))
+		seedQuotaReplay(t, db, child.ID, "refused", "replay", 1)
+		recordReplyEvent(t, h, child,
+			acp.AgentEvent{Type: acp.EventTypeError, TurnID: "refused", Error: "rate limited"})
+		sendQuotaTestRow(t, db, child.ID, "wait-refused", "replay")
+		if answered, err := h.manager.turnAnsweredCreator(
+			t.Context(),
+			child,
+			parent.ID,
+			"replay",
+		); err != nil ||
+			answered {
+			t.Fatalf("turnAnsweredCreator() before the answer = %t, %v; want false", answered, err)
+		}
+		recordReplyCompletion(t, h, child, "replay", "The review is complete.", acp.EventTypeDone)
+		if answered, err := h.manager.turnAnsweredCreator(
+			t.Context(),
+			child,
+			parent.ID,
+			"replay",
+		); err != nil ||
+			!answered {
+			t.Fatalf("turnAnsweredCreator() after the answer = %t, %v; want true", answered, err)
 		}
 	})
 

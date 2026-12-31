@@ -170,6 +170,9 @@ func (m *Manager) promoteSteeringInput(
 	if err != nil {
 		return SendPromptResult{}, err
 	}
+	if dropped, _ := m.dropEndedQuotaReplay(ctx, session, &source); dropped {
+		return SendPromptResult{}, fmt.Errorf("%w: %s", store.ErrSessionInputQueueEntryNotQueued, source.ID)
+	}
 	if err := validatePromptAttachmentCaps(
 		attachmentMetaFromStore(source.Attachments),
 		session.processHandle().CapsSnapshot(),

@@ -257,5 +257,9 @@
     "session_actions_resume_before_fork": "Start or resume the session before forking it.",
     "session_actions_nested_side": "Side chats can't open side chats.",
     "session_actions_main_goal": "Set Goals in the main session.",
-    "session_actions_main_worktree": "Change worktrees in the main session."
+    "session_actions_main_worktree": "Change worktrees in the main session.",
+    "session_actions_quota_wait_canceled": "This session does not continue by itself.",
+    "session_actions_quota_wait_canceled_message": "Your message was not sent.",
+    "session_actions_quota_wait_continued_first": "The session continued before you stopped the wait.",
+    "session_actions_quota_wait_cancel_failed": "Couldn't stop the wait."
 }

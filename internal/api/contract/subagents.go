@@ -67,6 +67,8 @@ type SubagentPayload struct {
 	ResultTruncated bool                  `json:"result_truncated"`
 	Error           *string               `json:"error"`
 	WaitTimedOut    bool                  `json:"wait_timed_out"`
+	WaitingForQuota bool                  `json:"waiting_for_quota,omitempty"`
+	Until           *time.Time            `json:"until,omitempty"`
 	Hint            string                `json:"hint,omitempty"`
 	Delivery        string                `json:"delivery"`
 	StartedAt       *time.Time            `json:"started_at"`
@@ -153,6 +155,7 @@ func SubagentFromDomain(row *session.Subagent) SubagentPayload {
 		Labels: maps.Clone(row.Labels),
 		Depth:  row.Depth, Progress: row.Progress, Result: row.Result, ResultPreview: resultPreview,
 		ResultTruncated: row.ResultTruncated, Error: row.Error, WaitTimedOut: row.WaitTimedOut,
+		WaitingForQuota: row.WaitingForQuota, Until: row.QuotaWaitUntil,
 		Hint: hint, Delivery: row.Delivery, StartedAt: row.StartedAt,
 		SettledAt: row.SettledAt, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
 	}

@@ -3373,6 +3373,21 @@
     "single_result_reason": "minimal"
   },
   {
+    "tool_id": "compozy__provider_proxy_status",
+    "native_name": "provider_proxy_status",
+    "toolsets": [
+      "compozy__provider_usage"
+    ],
+    "risk": "read",
+    "read_only": true,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "99334726611ccf58a148b0814696bfa6fe08c1b2d027e946beccf5a74331c9aa",
+    "output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
+    "result_contract": "single",
+    "single_result_reason": "minimal"
+  },
+  {
     "tool_id": "compozy__provider_usage_list",
     "native_name": "provider_usage_list",
     "toolsets": [

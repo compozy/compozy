@@ -1725,7 +1725,7 @@ func (q *Queries) ListCaseLiveOpenTurns(ctx context.Context, caseID string) ([]L
 }
 
 const listCaseLiveQueue = `-- name: ListCaseLiveQueue :many
-SELECT q.goal_input_batch_max_rowid, q.id, q.session_id, q.prompt_admission_id, q.message_id, q.idempotency_key, q.turn_id, q.target_turn_id, q.event_id, q.status, q.mode, q.delivery, q.superseded_by, q.steer_delivery, q.text, q.synthetic_prompt_json, q.skill_invocations_json, q.attachments_json, q.origin_json, q.runtime_provider, q.runtime_model, q.runtime_reasoning_effort, q.runtime_speed, q.runtime_acp_options_json, q.session_generation, q.execution_id, q.run_generation, q.attempt_count, q.enqueued_at, q.dispatch_started_at, q.sent_at, q.failed_at, q.failure_summary, q.canceled_at, q.updated_at, q.loop_run_id, q.owner_kind, q.owner_epoch, q.binding_epoch, q.prompt_id, q.prompt_kind, q.operation_usage_base_tokens, q.prompt_attempt, q.dispatchable, q.activated_at, q.dispatch_token_hash, q.fence_kind, q.fence_disposition, q.fence_reason_code, q.fenced_at, q.terminal_event_start_seq, q.terminal_event_end_seq, q.terminal_kind, q.terminal_stop_reason, q.terminal_disposition, q.terminal_reason_code, q.terminal_tokens_reported, q.terminal_tokens_used, q.terminal_at, q.priority, q.origin_class, q.origin_session_id, q.mentions_json, q.human_ingress, q.app_ingress, q.unattended_counted, q.browser_annotations_json, q.origin_sender_key FROM session_input_queue q WHERE q.rowid IN (
+SELECT q.goal_input_batch_max_rowid, q.id, q.session_id, q.prompt_admission_id, q.message_id, q.idempotency_key, q.turn_id, q.target_turn_id, q.event_id, q.status, q.mode, q.delivery, q.superseded_by, q.steer_delivery, q.text, q.synthetic_prompt_json, q.skill_invocations_json, q.attachments_json, q.origin_json, q.runtime_provider, q.runtime_model, q.runtime_reasoning_effort, q.runtime_speed, q.runtime_acp_options_json, q.session_generation, q.execution_id, q.run_generation, q.attempt_count, q.enqueued_at, q.dispatch_started_at, q.sent_at, q.failed_at, q.failure_summary, q.canceled_at, q.updated_at, q.loop_run_id, q.owner_kind, q.owner_epoch, q.binding_epoch, q.prompt_id, q.prompt_kind, q.operation_usage_base_tokens, q.prompt_attempt, q.dispatchable, q.activated_at, q.dispatch_token_hash, q.fence_kind, q.fence_disposition, q.fence_reason_code, q.fenced_at, q.terminal_event_start_seq, q.terminal_event_end_seq, q.terminal_kind, q.terminal_stop_reason, q.terminal_disposition, q.terminal_reason_code, q.terminal_tokens_reported, q.terminal_tokens_used, q.terminal_at, q.priority, q.origin_class, q.origin_session_id, q.mentions_json, q.human_ingress, q.app_ingress, q.unattended_counted, q.browser_annotations_json, q.origin_sender_key, q.quota_wait_json, q.quota_restored_turn_id FROM session_input_queue q WHERE q.rowid IN (
  SELECT q1.rowid FROM case_attempts a JOIN session_input_queue q1 ON q1.id = a.admission_id
  WHERE a.case_id = ?1
  UNION
@@ -1812,6 +1812,8 @@ func (q *Queries) ListCaseLiveQueue(ctx context.Context, caseID string) ([]Sessi
 			&i.UnattendedCounted,
 			&i.BrowserAnnotationsJson,
 			&i.OriginSenderKey,
+			&i.QuotaWaitJson,
+			&i.QuotaRestoredTurnID,
 		); err != nil {
 			return nil, err
 		}

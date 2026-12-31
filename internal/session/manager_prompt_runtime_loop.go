@@ -113,6 +113,7 @@ func (m *Manager) stopSessionAfterFatalPromptFailure(
 	if failure.Kind == store.FailurePrompt {
 		cause = CauseFailed
 	}
+	session.markFatalPromptFailure()
 	if err := m.StopWithCause(stopCtx, session.ID, cause, summary); err != nil &&
 		!errors.Is(err, ErrSessionNotFound) {
 		m.sessionLogger(session).Warn(
@@ -254,7 +255,11 @@ func (m *Manager) handlePromptPumpEvent(
 	}
 	if err := m.recordPromptEventWithCost(ctx, turnState, loop, &normalized, runtimeEvent); err != nil {
 		if m.discardPromptEventAfterStop(ctx, session, turnState.turnID, normalized.Type, err) {
+			m.cancelDiscardedQuotaWaitRow(ctx, session, turnState)
 			return nil, "", false
+		}
+		if m.settleQuotaWaitAfterRecordEventFailure(ctx, session, turnState, loop, normalized, err) {
+			return nil, "", true
 		}
 		failure, errorText := m.promptPersistenceFailure(session, turnState.turnID, err)
 		return failure, errorText, true

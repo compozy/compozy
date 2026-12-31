@@ -26,6 +26,8 @@ type runtimeBindingSnapshot struct {
 	generation              int64
 	recovery                *store.SessionRuntimeRecovery
 	acpSessionID            string
+	providerProxyRouteID    string
+	providerRouteKnown      bool
 	acceptedRoute           *store.SessionAcceptedRoute
 	acceptedCommand         string
 	acceptedSessionEnv      compozyconfig.SessionEnv
@@ -70,6 +72,8 @@ func (s *Session) runtimeBindingSnapshot() runtimeBindingSnapshot {
 		generation:             s.RuntimeGeneration,
 		recovery:               store.CloneSessionRuntimeRecovery(s.RuntimeRecovery),
 		acpSessionID:           s.ACPSessionID,
+		providerProxyRouteID:   s.providerProxyRouteID,
+		providerRouteKnown:     s.providerRouteKnown,
 		acceptedRoute:          store.CloneSessionAcceptedRoute(s.acceptedRoute),
 		acceptedCommand:        s.acceptedCommand,
 		acceptedSessionEnv:     compozyconfig.MergeSessionEnv(nil, s.acceptedSessionEnv),
@@ -316,6 +320,8 @@ func (s *Session) restoreRuntimeBindingLocked(snapshot *runtimeBindingSnapshot, 
 	s.RuntimeGeneration = snapshot.generation
 	s.RuntimeRecovery = store.CloneSessionRuntimeRecovery(snapshot.recovery)
 	s.ACPSessionID = snapshot.acpSessionID
+	s.providerProxyRouteID = snapshot.providerProxyRouteID
+	s.providerRouteKnown = snapshot.providerRouteKnown
 	s.acceptedRoute = store.CloneSessionAcceptedRoute(snapshot.acceptedRoute)
 	s.acceptedCommand = snapshot.acceptedCommand
 	s.acceptedSessionEnv = compozyconfig.MergeSessionEnv(nil, snapshot.acceptedSessionEnv)

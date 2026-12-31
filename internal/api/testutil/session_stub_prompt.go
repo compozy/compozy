@@ -133,6 +133,13 @@ func (s *StubSessionManager) CancelPrompt(ctx context.Context, id string) (sessi
 	return session.PromptCancelResult{Outcome: session.PromptCancelOutcomeNothingInFlight}, nil
 }
 
+func (s *StubSessionManager) CancelQuotaWait(ctx context.Context, id string) (session.CancelQuotaWaitResult, error) {
+	if s.CancelQuotaWaitFn != nil {
+		return s.CancelQuotaWaitFn(ctx, id)
+	}
+	return session.CancelQuotaWaitResult{}, nil
+}
+
 func (s *StubSessionManager) ApprovePermission(
 	ctx context.Context,
 	id string,

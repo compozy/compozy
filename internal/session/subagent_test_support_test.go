@@ -546,6 +546,8 @@ type subagentTestRuntime struct {
 	deleted                         []string
 	results                         map[string]string
 	turnErrors                      map[string]string
+	quotaStopped                    map[string]bool
+	attemptLimits                   map[string]bool
 	queues                          map[string]string
 	publishes                       []string
 	settles                         int
@@ -681,7 +683,17 @@ func (*subagentTestRuntime) ReleaseCompleted(context.Context, string, string, in
 func (r *subagentTestRuntime) Result(_ context.Context, id string) (subagentTurnResult, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return subagentTurnResult{Text: r.results[id], Error: r.turnErrors[id]}, nil
+	return subagentTurnResult{
+		Text: r.results[id], Error: r.turnErrors[id], AttemptLimit: r.attemptLimits[id],
+	}, nil
+}
+
+func (r *subagentTestRuntime) StoppedForQuota(
+	_ context.Context, id string, _ *subagentTurnResult,
+) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.quotaStopped[id], nil
 }
 
 func (r *subagentTestRuntime) DeleteLinkedChild(ctx context.Context, target subagentChildDelete) (bool, error) {

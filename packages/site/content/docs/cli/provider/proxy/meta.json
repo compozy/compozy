@@ -1,0 +1,4 @@
+{
+    "title": "Proxy",
+    "pages": ["index", "check", "connect", "disconnect", "off", "on", "recheck", "status"]
+}

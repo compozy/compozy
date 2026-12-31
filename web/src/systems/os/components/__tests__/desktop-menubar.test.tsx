@@ -10,7 +10,8 @@
 // slot in its loading shape while the first usage read is pending; opening
 // it asks for a background refresh of stale rows, and its footer opens the
 // Usage app and the Provider usage settings (or their routes in a degraded
-// shell). While the runtime resumes sessions after a restart, the tray shows
+// shell). The panel has its own code: the popover keeps its name while that code
+// loads and when it does not load. While the runtime resumes sessions after a restart, the tray shows
 // one status pill with the recovery progress, and its tooltip lists the steps. The open bell shows
 // the approval devices that wait on each connected computer, not only on this one.
 // Owning layer: desktop-menubar.tsx. Canonical suite: this file.
@@ -69,6 +70,22 @@ vi.mock("../../hooks/use-desktop", () => ({
 vi.mock("../../hooks/use-os-shell", () => ({
   useOsShell: () => ({ coordinator: shell.coordinator }),
 }));
+
+/** The load of the code of the Usage panel. The app shares one load, so a test holds it here. */
+const usagePanelCode = vi.hoisted((): { held: boolean; failure: Error | null } => ({
+  held: false,
+  failure: null,
+}));
+
+vi.mock("@/hooks/use-deferred-component", async importOriginal => {
+  const original = await importOriginal<typeof import("@/hooks/use-deferred-component")>();
+  const useDeferredComponent: typeof original.useDeferredComponent = source => {
+    const result = original.useDeferredComponent(source);
+    if (usagePanelCode.failure) throw usagePanelCode.failure;
+    return usagePanelCode.held ? { component: null } : result;
+  };
+  return { ...original, useDeferredComponent };
+});
 
 vi.mock("../../hooks/use-menubar-actions", () => ({
   useMenubarActions: () => ({
@@ -138,6 +155,8 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn());
   serveUsage(usageEnvelope([], { enabled: false }, NOW));
   shell.hydration = "live";
+  usagePanelCode.held = false;
+  usagePanelCode.failure = null;
   shell.coordinator.userOpen.mockReset();
   shell.coordinator.userNavigate.mockReset();
 });
@@ -629,12 +648,8 @@ describe("DesktopMenubar provider usage control", () => {
     const { container } = renderMenubar({ usage: codexWeekly });
 
     expect(
-      screen.getByRole("button", { name: /^Codex · Weekly 72% used · resets in/ })
+      screen.getByRole("button", { name: /^Usage, Codex, Weekly 28% left, resets in / })
     ).toHaveAttribute("aria-haspopup", "dialog");
-    // The menubar hands the control its icon-button footprint: same as All desktops.
-    const footprint = screen.getByRole("button", { name: "All desktops" }).classList;
-    const usageButton = screen.getByRole("button", { name: /^Codex · Weekly/ });
-    expect([...footprint].filter(token => !usageButton.classList.contains(token))).toEqual([]);
     expect(trayOrder(container)).toEqual([
       "os-menubar-desktops",
       "os-menubar-usage",
@@ -663,7 +678,7 @@ describe("DesktopMenubar provider usage control", () => {
     const { container } = renderMenubar();
 
     await waitFor(() => expect(answer()).toBeTypeOf("function"));
-    const pending = screen.getByRole("button", { name: "Provider usage" });
+    const pending = screen.getByRole("button", { name: "Usage, reading" });
     expect(pending).toHaveAttribute("data-loading", "true");
     expect(trayOrder(container)).toEqual([
       "os-menubar-desktops",
@@ -673,7 +688,7 @@ describe("DesktopMenubar provider usage control", () => {
     ]);
 
     answer()?.(jsonResponse(codexWeekly));
-    const settled = await screen.findByRole("button", { name: /^Codex · Weekly/ });
+    const settled = await screen.findByRole("button", { name: /^Usage, Codex, Weekly/ });
     expect(settled).not.toHaveAttribute("data-loading");
     expect(trayOrder(container)).toEqual([
       "os-menubar-desktops",
@@ -715,14 +730,14 @@ describe("DesktopMenubar provider usage control", () => {
     ]);
   });
 
-  it("Should show the glyph without a meter when no window is known (UT-051)", () => {
+  it("Should show the glyph without a number when no window is known (UT-051)", () => {
     const { container } = renderMenubar({
       usage: usageEnvelope([statusTargets(NOW).unsupported], {}, NOW),
     });
 
-    const control = screen.getByRole("button", { name: "Provider usage" });
+    const control = screen.getByRole("button", { name: "Usage, no numbers" });
     expect(control.closest('[data-slot="os-menubar-usage"]')).not.toBeNull();
-    expect(within(control).queryByRole("progressbar")).toBeNull();
+    expect(control).not.toHaveTextContent(/\d/);
     expect(container.querySelector('[data-slot="os-menubar-usage"] [role="menubar"]')).toBeNull();
   });
 
@@ -740,7 +755,7 @@ describe("DesktopMenubar provider usage control", () => {
       usage: usageEnvelope([fresh, old], { tray: usageTray({}, NOW) }, NOW),
     });
 
-    await user.click(screen.getByRole("button", { name: /^Codex · Weekly/ }));
+    await user.click(screen.getByRole("button", { name: /^Usage, Codex, Weekly/ }));
 
     expect(onOverlayOpenChange).toHaveBeenLastCalledWith("usage", true);
     await waitFor(() =>
@@ -761,10 +776,46 @@ describe("DesktopMenubar provider usage control", () => {
     renderMenubar({ activeOverlay: "usage", onOverlayOpenChange, usage: codexWeekly });
 
     const popover = await screen.findByTestId("os-usage-popover");
-    await user.click(within(popover).getByRole("button", { name: "Open Usage" }));
+    await user.click(await within(popover).findByRole("button", { name: "Open Usage" }));
 
     expect(onOverlayOpenChange).toHaveBeenCalledWith("usage", false);
     expect(shell.coordinator.userOpen).toHaveBeenCalledWith({ app: "usage" });
+  });
+
+  it("Should keep the popover and its name while the code of the panel loads", async () => {
+    usagePanelCode.held = true;
+    const { setOverlay } = renderMenubar({ activeOverlay: "usage", usage: codexWeekly });
+
+    const popover = await screen.findByRole("dialog", { name: "Usage" });
+    expect(within(popover).getByRole("status")).toHaveTextContent("Loading provider usage");
+    expect(within(popover).queryByRole("button", { name: "Open Usage" })).toBeNull();
+
+    usagePanelCode.held = false;
+    setOverlay("usage");
+    expect(await within(popover).findByRole("button", { name: "Open Usage" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Usage" })).toBe(popover);
+  });
+
+  it("Should keep the menu bar when the panel does not load, and load it at the next open", async () => {
+    // React reports the contained failure.
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    usagePanelCode.failure = new TypeError("Failed to fetch dynamically imported module: usage.js");
+    const { container, setOverlay } = renderMenubar({
+      activeOverlay: "usage",
+      usage: codexWeekly,
+    });
+
+    const failed = await screen.findByRole("dialog", { name: "Usage couldn't open" });
+    expect(within(failed).getByRole("alert")).toHaveTextContent("Reload CompozyOS to try again.");
+    expect(within(failed).getByRole("button", { name: "Reload" })).toBeInTheDocument();
+    expect(trayOrder(container)).toContain("os-menubar-usage");
+
+    setOverlay(null);
+    await waitFor(() => expect(screen.queryByTestId("os-usage-popover")).toBeNull());
+    usagePanelCode.failure = null;
+    setOverlay("usage");
+    const popover = await screen.findByRole("dialog", { name: "Usage" });
+    expect(await within(popover).findByRole("button", { name: "Open Usage" })).toBeInTheDocument();
   });
 
   it("Should navigate to the Usage route while window commands are unavailable (UT-064)", async () => {
@@ -773,13 +824,13 @@ describe("DesktopMenubar provider usage control", () => {
     renderMenubar({ activeOverlay: "usage", usage: codexWeekly });
 
     const popover = await screen.findByTestId("os-usage-popover");
-    await user.click(within(popover).getByRole("button", { name: "Open Usage" }));
+    await user.click(await within(popover).findByRole("button", { name: "Open Usage" }));
 
     expect(shell.coordinator.userOpen).not.toHaveBeenCalled();
     expect(shell.coordinator.userNavigate).toHaveBeenCalledWith({ pathname: "/usage", search: {} });
   });
 
-  it("Should open Settings at Provider usage from the footer and from a configure row", async () => {
+  it("Should open Settings at Provider usage from the menu and from a configure row", async () => {
     const user = userEvent.setup();
     const onOverlayOpenChange = vi.fn();
     renderMenubar({
@@ -793,16 +844,17 @@ describe("DesktopMenubar provider usage control", () => {
     };
 
     const popover = await screen.findByTestId("os-usage-popover");
-    await user.click(within(popover).getByRole("button", { name: "Settings" }));
+    await user.click(await within(popover).findByRole("button", { name: "Usage options" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Usage settings" }));
     expect(shell.coordinator.userOpen).toHaveBeenLastCalledWith(settings);
     expect(onOverlayOpenChange).toHaveBeenLastCalledWith("usage", false);
 
     shell.coordinator.userOpen.mockClear();
     onOverlayOpenChange.mockClear();
     await user.click(
-      within(popover).getByRole("button", { name: "1 provider without usage data" })
+      await within(popover).findByRole("button", { name: "1 provider without usage data" })
     );
-    await user.click(within(popover).getByRole("button", { name: "Open settings" }));
+    await user.click(within(popover).getByRole("button", { name: "Open settings, Z.ai" }));
     expect(shell.coordinator.userOpen).toHaveBeenLastCalledWith(settings);
     expect(onOverlayOpenChange).toHaveBeenLastCalledWith("usage", false);
     expect(usageRequests().filter(request => request.method === "POST")).toHaveLength(0);
@@ -814,7 +866,6 @@ describe("DesktopMenubar provider usage control", () => {
   ])(
     "Should offer Allow only when the daemon supports Keychain consent (%s)",
     async (keychain_supported, allowCount) => {
-      const user = userEvent.setup();
       renderMenubar({
         activeOverlay: "usage",
         usage: usageEnvelope(
@@ -825,9 +876,12 @@ describe("DesktopMenubar provider usage control", () => {
       });
 
       const popover = await screen.findByTestId("os-usage-popover");
-      await user.click(within(popover).getByRole("button", { name: "Claude, Needs access" }));
-      expect(within(popover).getByText("Needs Keychain access")).toBeInTheDocument();
-      expect(within(popover).queryAllByRole("button", { name: "Allow" })).toHaveLength(allowCount);
+      expect(
+        await within(popover).findByText("Needs access to its login in Keychain")
+      ).toBeInTheDocument();
+      expect(within(popover).queryAllByRole("button", { name: "Allow, Claude" })).toHaveLength(
+        allowCount
+      );
     }
   );
 
@@ -900,8 +954,7 @@ describe("DesktopMenubar provider usage control", () => {
     );
 
     const popover = await screen.findByTestId("os-usage-popover");
-    await user.click(await within(popover).findByRole("button", { name: "Claude, Needs access" }));
-    await user.click(await within(popover).findByRole("button", { name: "Allow" }));
+    await user.click(await within(popover).findByRole("button", { name: "Allow, Claude" }));
 
     // Reads that pass a URL string carry their method in `init`; only writes count here.
     const requests = () =>
@@ -968,13 +1021,10 @@ describe("DesktopMenubar provider usage control", () => {
     const wasOnline = onlineManager.isOnline();
     onTestFinished(() => onlineManager.setOnline(wasOnline));
     onlineManager.setOnline(false);
-    await user.click(popover.getByRole("button", { name: "Claude, Needs access" }));
-    await user.click(popover.getByRole("button", { name: "Allow" }));
+    await user.click(await popover.findByRole("button", { name: "Allow, Claude" }));
     try {
       await waitFor(() => expect(saves).toHaveLength(1));
-      await user.click(popover.getByRole("button", { name: "Claude, Needs access" }));
-      await user.click(popover.getByRole("button", { name: "Antigravity, Needs access" }));
-      await user.click(popover.getByRole("button", { name: "Allow" }));
+      await user.click(popover.getByRole("button", { name: "Allow, Antigravity" }));
     } finally {
       firstSave.resolve();
     }

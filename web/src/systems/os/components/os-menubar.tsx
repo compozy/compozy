@@ -277,6 +277,8 @@ function MenuBarIdentity({
           aria-label={m.shell_project({}, { locale })}
           className={cn(
             "min-w-20 gap-0.5 @max-[26rem]/bar:min-w-15 @max-[23rem]/bar:min-w-14",
+            // In a narrow bar the project name gives way before the desktop dots do.
+            "@max-[26rem]/bar:shrink-99",
             WINDOW_NO_DRAG
           )}
         >

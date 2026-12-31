@@ -82,6 +82,41 @@ export const PresentAndRotating: Story = {
   },
 };
 
+export const Stored: Story = {
+  args: { id: "api-key", label: "API key", onValueChange: () => {}, value: "" },
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "A stored value shows dots before its summary. Turn the mask off when the summary alone says that a value is stored.",
+      },
+    },
+  },
+  render: () => (
+    <Frame>
+      <div className="flex flex-col gap-5">
+        <SecretField
+          id="masked-key"
+          label="Masked"
+          onValueChange={() => {}}
+          present
+          presenceLabel="vault:mcp/github"
+          value=""
+        />
+        <SecretField
+          id="unmasked-key"
+          label="Unmasked"
+          masked={false}
+          onValueChange={() => {}}
+          present
+          presenceLabel="Saved"
+          value=""
+        />
+      </div>
+    </Frame>
+  ),
+};
+
 export const Editing: Story = {
   args: { id: "api-key", label: "API key", onValueChange: () => {}, value: "" },
   parameters: {

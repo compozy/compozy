@@ -70,6 +70,8 @@ export interface WindowShellProps {
   notice?: ReactNode;
   /** The menubar's non-interactive status pill. */
   status?: ReactNode;
+  /** The menubar's Usage item, with the tray footprint. */
+  usageControl?: (trayButtonClassName: string) => ReactNode;
   /** Compact viewport: no rail. */
   compact?: boolean;
   onOpenOverview?: () => void;
@@ -85,6 +87,7 @@ export function WindowShell({
   overlay,
   notice,
   status,
+  usageControl,
   compact = false,
   onOpenOverview,
   className,
@@ -100,7 +103,7 @@ export function WindowShell({
       <OsMenuBar
         className="col-span-full"
         commandShortcutLabel="⌘K"
-        menus={MENUS.map(menu => (
+        menus={(compact ? [] : MENUS).map(menu => (
           <span
             className="flex h-8.5 items-center rounded-md px-2.5 text-body text-muted-foreground"
             key={menu}
@@ -110,6 +113,7 @@ export function WindowShell({
         ))}
         notifications={2}
         status={status}
+        usageControl={usageControl}
         onDesktopsClick={onOpenOverview}
         pager={
           pager ?? (

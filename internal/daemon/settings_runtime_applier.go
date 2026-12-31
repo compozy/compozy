@@ -9,7 +9,9 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/deadentity"
 	compozylogger "github.com/compozy/compozy/internal/logger"
+	"github.com/compozy/compozy/internal/providers"
 	settingspkg "github.com/compozy/compozy/internal/settings"
+	"github.com/compozy/compozy/internal/worktree"
 )
 
 type daemonSettingsRuntimeApplier struct {
@@ -52,27 +54,15 @@ func (a daemonSettingsRuntimeApplier) ApplyActiveConfig(
 		}
 		return a.rollbackRuntimeDependencies(ctx, &previous, &next, failures)
 	}
+	if failure := a.applyProviderProxyConfigChange(ctx, &previous, &next); failure != nil {
+		return a.rollbackProviderProxyFailure(ctx, &previous, &next, *failure)
+	}
 
 	var nextBrowser *browserSnapshot
 	if a.state.browser != nil {
 		nextBrowser = a.state.browser.settings.prepare(next.Browser)
 	}
-	a.daemon.mu.Lock()
-	if nextBrowser != nil {
-		a.state.browser.settings.active.Store(nextBrowser)
-	}
-	if nextLoopTargetHealth != nil {
-		a.state.loopTargetHealth.Swap(nextLoopTargetHealth)
-	}
-	if a.state.logLevel != nil {
-		a.state.logLevel.Set(level)
-	}
-	a.state.activeCfg.Store(&next)
-	a.daemon.config = next
-	a.daemon.localComputers.Store(new(next.Computers))
-	preStarter := a.daemon.providerPreStarter
-	worktrees := a.state.worktrees
-	a.daemon.mu.Unlock()
+	preStarter, worktrees := a.commitActiveConfigSnapshot(&next, nextBrowser, nextLoopTargetHealth, level)
 	if a.state.agentProbeConfig != nil {
 		a.state.agentProbeConfig.Update(&next)
 	}
@@ -113,9 +103,77 @@ func (a daemonSettingsRuntimeApplier) logLevelForApply(previous, next string) (s
 	return level, nil
 }
 
+func (a daemonSettingsRuntimeApplier) commitActiveConfigSnapshot(
+	next *compozyconfig.Config,
+	nextBrowser *browserSnapshot,
+	nextLoopTargetHealth *deadentity.Service,
+	level slog.Level,
+) (*providers.PreStarter, *worktree.Service) {
+	a.daemon.mu.Lock()
+	defer a.daemon.mu.Unlock()
+	if nextBrowser != nil {
+		a.state.browser.settings.active.Store(nextBrowser)
+	}
+	if nextLoopTargetHealth != nil {
+		a.state.loopTargetHealth.Swap(nextLoopTargetHealth)
+	}
+	if a.state.logLevel != nil {
+		a.state.logLevel.Set(level)
+	}
+	a.state.activeCfg.Store(next)
+	a.daemon.config = *next
+	a.daemon.localComputers.Store(new(next.Computers))
+	return a.daemon.providerPreStarter, a.state.worktrees
+}
+
+func (a daemonSettingsRuntimeApplier) applyProviderProxyConfigChange(
+	ctx context.Context,
+	previous *compozyconfig.Config,
+	next *compozyconfig.Config,
+) *settingspkg.ApplyFailure {
+	if a.state.providerProxy == nil || !providerProxyConfigChanged(previous, next) {
+		return nil
+	}
+	recheck := !reflect.DeepEqual(previous.ProviderProxy, next.ProviderProxy)
+	if err := a.state.providerProxy.Apply(ctx, next, recheck); err != nil {
+		failure := configApplyFailure("provider_proxy", "Provider proxy sync failed", err)
+		return &failure
+	}
+	return nil
+}
+
+func (a daemonSettingsRuntimeApplier) rollbackProviderProxyFailure(
+	ctx context.Context,
+	previous *compozyconfig.Config,
+	next *compozyconfig.Config,
+	failure settingspkg.ApplyFailure,
+) []settingspkg.ApplyFailure {
+	failures := []settingspkg.ApplyFailure{failure}
+	rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), a.daemon.proxyCleanupTimeout())
+	defer cancel()
+	if rollback := a.applySkillSourceConfigChange(rollbackCtx, next, previous); len(rollback) > 0 {
+		failures = append(failures, rollback...)
+	}
+	if rollback := a.applyAttentionConfigChange(next, previous); rollback != nil {
+		failures = append(failures, *rollback)
+	}
+	return a.rollbackRuntimeDependencies(rollbackCtx, previous, next, failures)
+}
+
+func providerProxyConfigChanged(previous, next *compozyconfig.Config) bool {
+	if previous == nil || next == nil {
+		return previous != next
+	}
+	return !reflect.DeepEqual(previous.ProviderProxy, next.ProviderProxy) ||
+		!reflect.DeepEqual(previous.Providers, next.Providers)
+}
+
 func (a daemonSettingsRuntimeApplier) refreshProviderSettings(
 	ctx context.Context, previous, next *compozyconfig.Config,
 ) {
+	if a.state.providerProxy != nil && providerProxyConfigChanged(previous, next) && a.state.providerUsage != nil {
+		a.state.providerUsage.NotifyProxyChanged(ctx)
+	}
 	a.daemon.providerAuthVerdicts.Forget(changedProviderNames(previous, next)...)
 	if a.state.providerUsage != nil {
 		a.state.providerUsage.ApplyConsent(ctx, previous.ProviderUsage, next.ProviderUsage)

@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -154,6 +155,15 @@ func (s *Session) prepareStop(now time.Time, cause StopCause, detail string) (bo
 	return s.prepareStopWithIdleGuard(now, cause, detail, false, stopActorForRequest(context.Background(), cause))
 }
 
+func (s *Session) activeStopActor() string {
+	if s == nil {
+		return stopActorDaemon
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return cmp.Or(s.pendingStopActor, stopActorDaemon)
+}
+
 func (s *Session) prepareStopWithIdleGuard(
 	now time.Time, cause StopCause, detail string, idleOnly bool, actor string,
 ) (bool, <-chan struct{}, error) {
@@ -184,15 +194,18 @@ func (s *Session) prepareStopWithIdleGuard(
 
 	switch s.State {
 	case StateStopped:
+		s.markStopInitiatedLocked(cause)
 		s.applyStopCauseLocked(cause, detail)
 		return false, s.promptSetupDone, nil
 	case StateStopping:
+		s.markStopInitiatedLocked(cause)
 		s.applyStopCauseLocked(cause, detail)
 		return false, s.promptSetupDone, nil
 	case StateStarting, StateActive:
 		if !canTransition(s.State, StateStopping) {
 			return false, nil, fmt.Errorf("%w: %s -> %s", ErrInvalidStateTransition, s.State, StateStopping)
 		}
+		s.markStopInitiatedLocked(cause)
 		s.applyStopCauseLocked(cause, detail)
 		s.pendingStopActor = actor
 		s.State = StateStopping
@@ -207,6 +220,32 @@ func (s *Session) prepareStopWithIdleGuard(
 	default:
 		return false, nil, fmt.Errorf("%w: %s -> %s", ErrInvalidStateTransition, s.State, StateStopping)
 	}
+}
+
+func (s *Session) markStopInitiatedLocked(cause StopCause) {
+	if cause != CauseProcessExited &&
+		cause != CauseQuotaWait &&
+		(cause != CauseFailed || !s.fatalPromptFailure) {
+		s.stopInitiated = true
+	}
+}
+
+func (s *Session) markFatalPromptFailure() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.fatalPromptFailure = true
+	s.mu.Unlock()
+}
+
+func (s *Session) hasFatalPromptFailure() bool {
+	if s == nil {
+		return false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.fatalPromptFailure
 }
 
 // resolveSpawnTTLStopCauseLocked classifies an expired child at the same

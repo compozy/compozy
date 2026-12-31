@@ -231,6 +231,11 @@ func (m *Manager) dispatchAdmittedPrompt(
 	if queuedInstance {
 		return m.enqueueAdmittedBusyPrompt(ctx, session, preparation.request.supersede, admissionReq)
 	}
+	if result, handled, err := m.handleOperatorAdmittedQuotaWait(
+		ctx, session, preparation, admissionReq,
+	); err != nil || handled {
+		return result, err
+	}
 	if session.IsPrompting() {
 		return m.submitAdmittedBusyPrompt(ctx, session, preparation.request, preparation.mode, admissionReq)
 	}

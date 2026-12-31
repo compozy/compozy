@@ -60,13 +60,9 @@ func (s *Server) handlerDependencies() handlerConfig {
 		agentSync:             s.agentSync,
 		contextWindowResolver: s.contextWindowResolver,
 		modelCatalog:          s.modelCatalog,
-		account:               s.account, remote: s.remote, computers: s.computers,
-		credentials:           s.credentials,
-		credentialSources:     s.credentialSources,
+		remote:                s.remote,
+		computers:             s.computers,
 		moveCoordinator:       s.moveCoordinator,
-		providerUsage:         s.providerUsage,
-		providerAdapters:      s.providerAdapters,
-		marketplaceCatalog:    s.marketplaceCatalog,
 		voiceModels:           s.voiceModels,
 		agentContext:          s.agentContext,
 		roles:                 s.roles,
@@ -97,11 +93,22 @@ func (s *Server) handlerDependencies() handlerConfig {
 		pollInterval:          s.pollInterval,
 		agentLoader:           s.agentLoader,
 		extensions:            s.extensions,
-		onProviderAuthSuccess: s.onProviderAuthSuccess,
-		providerAuthVerdicts:  s.providerAuthVerdicts,
 	}
+	s.applyProviderHandlerDependencies(&config)
 	s.applySessionHandlerDependencies(&config)
 	return config
+}
+
+func (s *Server) applyProviderHandlerDependencies(config *handlerConfig) {
+	config.account = s.account
+	config.credentials = s.credentials
+	config.credentialSources = s.credentialSources
+	config.providerProxy = s.providerProxy
+	config.providerUsage = s.providerUsage
+	config.providerAdapters = s.providerAdapters
+	config.marketplaceCatalog = s.marketplaceCatalog
+	config.onProviderAuthSuccess = s.onProviderAuthSuccess
+	config.providerAuthVerdicts = s.providerAuthVerdicts
 }
 
 func (s *Server) applySessionHandlerDependencies(config *handlerConfig) {

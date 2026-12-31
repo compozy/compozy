@@ -1,5 +1,5 @@
 // Suite: Web Storybook browser contracts (shared Storybook dev server)
-// Invariant: all pure-Storybook web browser suites share one Storybook dev server while preserving
+// Invariant: these pure-Storybook web browser suites share one Storybook dev server while preserving
 // fresh per-test Playwright page/context isolation:
 //   - preview MSW worker guards local APIs and route stories honor cold deep links without
 //     publishing cross-component state during render;
@@ -9,18 +9,14 @@
 //   - worktree removal requires consent to the risk of concurrent writes in each language and theme.
 //   - Settings shows the managed provider adapter and its automatic update switch in each language
 //     and theme, and keeps a capture of each for the review.
+// The provider proxy and Usage captures have their own suites: `storybook-provider-proxy.spec.ts`
+// and `storybook-provider-usage.spec.ts`. CI divides the shards by spec file.
 // Boundary IN: Web Storybook dev server, preview iframe, Service Worker/MSW, and real Chromium layout.
 // Boundary OUT: daemon/API behavior and app shell routes, owned by daemon-backed E2E and unit suites.
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 
-import {
-  spawnStorybook,
-  stopStorybook,
-  storyURL,
-  waitForStorybook,
-  waitForStoryModule,
-  type StorybookServer,
-} from "../fixtures/storybook-server";
+import { storyURL, waitForStoryModule } from "../fixtures/storybook-server";
+import { measureMenubar, serveWebStorybook } from "../fixtures/storybook-stage";
 
 const STORYBOOK_PORT = 6106;
 
@@ -81,32 +77,6 @@ type LineGeometry = Record<"workspaceFolder" | "project" | "sessionFolder", Segm
   width: number;
 };
 
-interface NameStackMetrics {
-  projectHeight: number;
-  worktreeHeight: number;
-  // True only when both name boxes have a nonzero height and the worktree line begins at or
-  // below the project line's bottom edge. A single collapsed/truncated row fails this.
-  stacked: boolean;
-}
-
-interface BarMetrics {
-  docScrollWidth: number;
-  rowClientWidth: number;
-  rowScrollWidth: number;
-  indicatorsClientWidth: number;
-  indicatorsScrollWidth: number;
-  activeIndicatorVisible: boolean;
-  commandRight: number;
-  commandWidth: number;
-  commandVisible: boolean;
-  names: NameStackMetrics;
-}
-
-function requireStorybook(server: StorybookServer | null): StorybookServer {
-  if (!server) throw new Error("Web Storybook server did not start in beforeAll.");
-  return server;
-}
-
 /** Narrows the line to `width` px and reads each segment's width and whether its text is cut. */
 async function measurePinnedLineAt(line: Locator, width: number): Promise<LineGeometry> {
   return line.evaluate((element, px) => {
@@ -131,82 +101,14 @@ async function measurePinnedLineAt(line: Locator, width: number): Promise<LineGe
   }, width);
 }
 
-async function measureMenubar(page: Page): Promise<BarMetrics> {
-  return page.evaluate(() => {
-    const doc = document.documentElement;
-    const row = document.querySelector<HTMLElement>('[data-slot="os-menubar-safe-area"]')
-      ?.firstElementChild as HTMLElement | null;
-    const indicators = document.querySelector<HTMLElement>('[data-slot="desktop-indicators"]');
-    const active = indicators?.querySelector<HTMLElement>('[aria-current="page"]');
-    const command = document.querySelector<HTMLElement>('[data-slot="os-menubar-command"]');
-    const worktreeName = document.querySelector<HTMLElement>('[data-slot="os-menubar-worktree"]');
-    // The project name is the first sibling inside the shared flex stack that also holds the
-    // worktree line; deriving it from the worktree node avoids assumptions about trigger wrappers.
-    const projectName =
-      worktreeName?.parentElement?.firstElementChild instanceof HTMLElement
-        ? (worktreeName.parentElement.firstElementChild as HTMLElement)
-        : null;
-    const strip = indicators?.getBoundingClientRect();
-    const activeBox = active?.getBoundingClientRect();
-    const activeIndicatorVisible =
-      strip !== undefined &&
-      activeBox !== undefined &&
-      activeBox.left >= strip.left - 1 &&
-      activeBox.right <= strip.right + 1;
-    const commandBox = command?.getBoundingClientRect();
-    const projectBox = projectName?.getBoundingClientRect();
-    const worktreeBox = worktreeName?.getBoundingClientRect();
-    const commandWidth = commandBox ? Math.round(commandBox.width) : 0;
-    const commandVisible =
-      command !== null &&
-      commandBox !== undefined &&
-      commandBox.width > 0 &&
-      commandBox.height > 0 &&
-      getComputedStyle(command).display !== "none" &&
-      getComputedStyle(command).visibility !== "hidden";
-    const projectHeight = projectBox ? Math.round(projectBox.height) : 0;
-    const worktreeHeight = worktreeBox ? Math.round(worktreeBox.height) : 0;
-    const namesStacked =
-      projectBox !== undefined &&
-      worktreeBox !== undefined &&
-      projectBox.height > 0 &&
-      worktreeBox.height > 0 &&
-      worktreeBox.top >= projectBox.bottom - 1;
-    return {
-      docScrollWidth: doc.scrollWidth,
-      rowClientWidth: row?.clientWidth ?? 0,
-      rowScrollWidth: row?.scrollWidth ?? 0,
-      indicatorsClientWidth: indicators?.clientWidth ?? 0,
-      indicatorsScrollWidth: indicators?.scrollWidth ?? 0,
-      activeIndicatorVisible,
-      commandRight: commandBox ? Math.round(commandBox.right) : 0,
-      commandWidth,
-      commandVisible,
-      names: { projectHeight, worktreeHeight, stacked: namesStacked },
-    };
-  });
-}
-
 test.describe("Web Storybook", () => {
-  let storybook: StorybookServer | null = null;
-
-  test.beforeAll(async () => {
-    storybook = spawnStorybook(STORYBOOK_PORT);
-    await waitForStorybook(storybook);
-  });
-
-  test.afterAll(async () => {
-    if (!storybook) return;
-    const server = storybook;
-    storybook = null;
-    await stopStorybook(server);
-  });
+  const storybook = serveWebStorybook(STORYBOOK_PORT);
 
   test.describe("Web Storybook browser bootstrap", () => {
     test("registers the MSW worker, guards local APIs, and renders route-story deep links", async ({
       page,
     }) => {
-      const server = requireStorybook(storybook);
+      const server = storybook();
       const browserConsole: string[] = [];
 
       try {
@@ -301,7 +203,7 @@ test.describe("Web Storybook", () => {
     test("a pinned row's location line cuts the project folder, then the session folder, then the project", async ({
       page,
     }) => {
-      const server = requireStorybook(storybook);
+      const server = storybook();
       await waitForStoryModule(server, PINNED_STORY_MODULE_PATH, "PinnedLocation");
 
       await page.goto(storyURL(server.baseURL, PINNED_STORY_ID), { waitUntil: "domcontentloaded" });
@@ -337,7 +239,7 @@ test.describe("Web Storybook", () => {
     test("fits the default bar at 390 px without squeezing the indicator strip", async ({
       page,
     }) => {
-      const server = requireStorybook(storybook);
+      const server = storybook();
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto(storyURL(server.baseURL, MENUBAR_POPULATED_STORY), {
         waitUntil: "domcontentloaded",
@@ -366,7 +268,7 @@ test.describe("Web Storybook", () => {
     test("keeps long stacked names and the active indicator reachable at 390 and 320 px", async ({
       page,
     }) => {
-      const server = requireStorybook(storybook);
+      const server = storybook();
       for (const width of [390, 320]) {
         await page.setViewportSize({ width, height: 844 });
         await page.goto(storyURL(server.baseURL, MENUBAR_LONG_NAMES_STORY), {
@@ -412,7 +314,7 @@ test.describe("Web Storybook", () => {
       test(`requires consent before forced removal in ${locale}, ${theme}`, async ({
         page,
       }, testInfo) => {
-        const server = requireStorybook(storybook);
+        const server = storybook();
         await page.addInitScript(value => {
           window.localStorage.setItem("compozy.locale", value);
         }, locale);
@@ -463,7 +365,7 @@ test.describe("Web Storybook", () => {
   test.describe("Marketplace extension setup", () => {
     for (const locale of ["en", "pt-BR"]) {
       test(`shows the daemon-only input warning in ${locale}`, async ({ page }, testInfo) => {
-        const server = requireStorybook(storybook);
+        const server = storybook();
         await waitForStoryModule(
           server,
           "/src/systems/marketplace/routes/marketplace-detail.stories.tsx",
@@ -507,7 +409,7 @@ test.describe("Web Storybook", () => {
       test(`shows the adapter and its automatic updates in ${locale}, ${theme}`, async ({
         page,
       }, testInfo) => {
-        const server = requireStorybook(storybook);
+        const server = storybook();
         const openStory = async (id: string) => {
           await page.goto(`${storyURL(server.baseURL, id)}&globals=theme:${theme}`, {
             waitUntil: "domcontentloaded",

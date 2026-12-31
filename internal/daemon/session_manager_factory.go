@@ -73,6 +73,7 @@ func (d *Daemon) applySessionManagerFactoryDefault() {
 			session.WithHostedMCPToolListThreshold(deps.HostedMCPListThreshold),
 			session.WithRuntimeMCPInventory(deps.RuntimeMCPInventory),
 			session.WithProviderSecretResolver(deps.ProviderSecrets),
+			session.WithProviderProxy(deps.ProviderProxy),
 			session.WithProviderAuthVerdicts(d.providerAuthVerdicts),
 			session.WithProviderTelemetryEnv(deps.ProviderTelemetryEnv),
 			session.WithProfileNameResolver(deps.ProfileNames),

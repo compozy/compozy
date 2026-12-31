@@ -13,6 +13,7 @@ import {
   EntityDialogFooter,
   EntityDialogHeader,
   dialogShellClass,
+  type DialogContentProps,
   type DialogShellSize,
 } from "@compozy/ui";
 
@@ -38,6 +39,10 @@ interface SettingsEditorDialogProps {
   canSave: boolean;
   isSaving: boolean;
   saveLabel?: string;
+  /** Replaces "Saving" when the action does more than a save. */
+  savingLabel?: string;
+  /** The first field to fill, when it is not the first one of the form. */
+  initialFocus?: DialogContentProps["initialFocus"];
   onSave: () => void;
   onOpenChange: (open: boolean) => void;
   /**
@@ -70,6 +75,8 @@ function SettingsEditorDialog({
   canSave,
   isSaving,
   saveLabel,
+  savingLabel,
+  initialFocus,
   onSave,
   onOpenChange,
   toolbar,
@@ -83,7 +90,6 @@ function SettingsEditorDialog({
       ? m.settings_forms_create({}, { locale })
       : m.settings_forms_save_changes({}, { locale }));
   const testSlug = slug ?? "modal";
-  const feedback = error || (warnings && warnings.length > 0);
   // The disclosure toolbar is its own row so the body keeps sole scroll ownership.
   const rowTemplate = toolbar
     ? "grid-rows-[auto_auto_minmax(0,1fr)_auto_auto]"
@@ -96,6 +102,7 @@ function SettingsEditorDialog({
         unframed
         data-testid={`settings-${testSlug}-editor`}
         data-mode={mode}
+        initialFocus={initialFocus}
       >
         <EntityDialogHeader
           description={
@@ -119,31 +126,7 @@ function SettingsEditorDialog({
           {children}
         </EntityDialogBody>
 
-        {feedback ? (
-          <div
-            className="flex flex-col gap-2 px-5 pb-4"
-            data-testid={`settings-${testSlug}-editor-feedback`}
-          >
-            {error ? (
-              <Alert variant="destructive" data-testid={`settings-${testSlug}-editor-error`}>
-                <AlertCircle className="mt-0.5 size-3 shrink-0" />
-                <AlertDescription>{error}</AlertDescription>
-              </Alert>
-            ) : null}
-            {!error && warnings && warnings.length > 0 ? (
-              <Alert variant="warning" data-testid={`settings-${testSlug}-editor-warnings`}>
-                <AlertCircle className="mt-0.5 size-3 shrink-0" />
-                <AlertDescription>
-                  <ul className="flex flex-col gap-1">
-                    {warnings.map(warning => (
-                      <li key={warning}>{warning}</li>
-                    ))}
-                  </ul>
-                </AlertDescription>
-              </Alert>
-            ) : null}
-          </div>
-        ) : null}
+        <EditorFeedback error={error} testSlug={testSlug} warnings={warnings} />
 
         <EntityDialogFooter
           cancelDisabled={isSaving}
@@ -154,11 +137,46 @@ function SettingsEditorDialog({
           onCancel={() => onOpenChange(false)}
           onPrimary={onSave}
           primaryDisabled={!canSave}
-          primaryLabel={isSaving ? m.settings_forms_saving({}, { locale }) : computedSaveLabel}
+          primaryLabel={
+            isSaving ? (savingLabel ?? m.settings_forms_saving({}, { locale })) : computedSaveLabel
+          }
           primaryTestId={`settings-${testSlug}-editor-save`}
         />
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Why the last save failed, or else what the operator must know before the next one. */
+function EditorFeedback({
+  error,
+  warnings,
+  testSlug,
+}: Pick<SettingsEditorDialogProps, "error" | "warnings"> & { testSlug: string }) {
+  if (!error && !warnings?.length) return null;
+  return (
+    <div
+      className="flex flex-col gap-2 px-5 pb-4"
+      data-testid={`settings-${testSlug}-editor-feedback`}
+    >
+      {error ? (
+        <Alert variant="destructive" data-testid={`settings-${testSlug}-editor-error`}>
+          <AlertCircle className="mt-0.5 size-3 shrink-0" />
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      ) : (
+        <Alert variant="warning" data-testid={`settings-${testSlug}-editor-warnings`}>
+          <AlertCircle className="mt-0.5 size-3 shrink-0" />
+          <AlertDescription>
+            <ul className="flex flex-col gap-1">
+              {warnings?.map(warning => (
+                <li key={warning}>{warning}</li>
+              ))}
+            </ul>
+          </AlertDescription>
+        </Alert>
+      )}
+    </div>
   );
 }
 

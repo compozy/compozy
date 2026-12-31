@@ -20,8 +20,10 @@ type codexHTTPWindow struct {
 	ResetsAt    *int64   `json:"reset_at"`
 }
 type codexHTTPRate struct {
-	Primary   *codexHTTPWindow `json:"primary_window"`
-	Secondary *codexHTTPWindow `json:"secondary_window"`
+	Allowed      *bool            `json:"allowed"`
+	LimitReached *bool            `json:"limit_reached"`
+	Primary      *codexHTTPWindow `json:"primary_window"`
+	Secondary    *codexHTTPWindow `json:"secondary_window"`
 }
 type codexCredits struct {
 	Balance json.RawMessage `json:"balance"`
@@ -129,6 +131,16 @@ func decodeCodexRPC(limits codexRPCLimits) (Snapshot, error) {
 	return snapshot, nil
 }
 func decodeCodexHTTP(data []byte) (Snapshot, error) {
+	snapshot, _, _, err := decodeCodexHTTPWithMode(data, false)
+	return snapshot, err
+}
+
+func decodeCodexHTTPForProxy(data []byte) (Snapshot, quotaRefusal, error) {
+	snapshot, blocked, blockedModels, err := decodeCodexHTTPWithMode(data, true)
+	return snapshot, quotaRefusal{account: blocked, models: blockedModels}, err
+}
+
+func decodeCodexHTTPWithMode(data []byte, proxyMode bool) (Snapshot, bool, map[string]bool, error) {
 	var payload struct {
 		PlanType   string         `json:"plan_type"`
 		RateLimit  *codexHTTPRate `json:"rate_limit"`
@@ -139,28 +151,51 @@ func decodeCodexHTTP(data []byte) (Snapshot, error) {
 		} `json:"additional_rate_limits"`
 	}
 	if err := json.Unmarshal(data, &payload); err != nil {
-		return Snapshot{}, NewUsageError(ErrorCodeParseError, "Codex")
+		return Snapshot{}, false, nil, NewUsageError(ErrorCodeParseError, "Codex")
 	}
 	snapshot := codexSnapshot(SourceKindOAuthHTTP, "Codex OAuth", payload.PlanType)
 	if err := addHTTPRate(&snapshot, payload.RateLimit, "", ""); err != nil {
-		return Snapshot{}, err
+		return Snapshot{}, false, nil, err
 	}
+	var blockedModels map[string]bool
 	for _, additional := range payload.Additional {
-		slug := modelSlug(additional.Name)
-		if slug == "" {
-			return Snapshot{}, NewUsageError(ErrorCodeParseError, "Codex")
+		var slug, label string
+		if proxyMode {
+			var ok bool
+			slug, label, ok = proxyCodexLimitLabel(additional.Name)
+			if !ok {
+				continue
+			}
+		} else {
+			slug = modelSlug(additional.Name)
+			if slug == "" {
+				return Snapshot{}, false, nil, NewUsageError(ErrorCodeParseError, "Codex")
+			}
+			label = additional.Name
 		}
-		if err := addHTTPRate(&snapshot, additional.RateLimit, "model:"+slug+":", " · "+additional.Name); err != nil {
-			return Snapshot{}, err
+		if err := addHTTPRate(&snapshot, additional.RateLimit, "model:"+slug+":", " · "+label); err != nil {
+			return Snapshot{}, false, nil, err
+		}
+		if codexRateBlocked(additional.RateLimit) {
+			if blockedModels == nil {
+				blockedModels = map[string]bool{}
+			}
+			blockedModels[slug] = true
 		}
 	}
 	if err := addCodexCredits(&snapshot, payload.Credits); err != nil {
-		return Snapshot{}, err
+		return Snapshot{}, false, nil, err
 	}
 	if len(snapshot.Windows) == 0 && len(snapshot.Balances) == 0 {
-		return Snapshot{}, NewUsageError(ErrorCodeParseError, "Codex")
+		return Snapshot{}, false, nil, NewUsageError(ErrorCodeParseError, "Codex")
 	}
-	return snapshot, nil
+	return snapshot, codexRateBlocked(payload.RateLimit), blockedModels, nil
+}
+
+func codexRateBlocked(rate *codexHTTPRate) bool {
+	return rate != nil &&
+		((rate.LimitReached != nil && *rate.LimitReached) ||
+			(rate.Allowed != nil && !*rate.Allowed))
 }
 func addHTTPRate(snapshot *Snapshot, rate *codexHTTPRate, prefix, suffix string) error {
 	if rate == nil {

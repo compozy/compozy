@@ -1,3 +1,63 @@
+## Provider proxy, new Usage and waiting for quota (spec `provider-proxy`) — 2026-12-30
+
+- **Behavior.** One CLIProxyAPI connection routes the built-in `claude`, `codex` and `agy` through a server of the operator.
+  Second-account and `bound_secret` providers stay direct. `agy` with a custom command stays on it. `claude` and `codex` use the proxy also with one.
+  Agents get a loopback address and a temporary token of a local bridge. The client key does not enter an agent process.
+  The bridge asks for uncompressed answers, decodes gzip and refuses each other `Content-Encoding` with 502.
+  A session whose pool is at its limit waits and continues by itself, oldest first. It stops the attempts after five refusals without progress.
+  An attempt that fails before the turn starts counts as a refusal, and so does a silent turn that CompozyOS stops. Five failed reopens stop the timer, and the wait stays.
+  An agent that exits again after a reopen counts as a failed reopen. An operator message, or a change of the pool state, the route or the client key, starts the attempts again.
+  The wait survives each end of the daemon: a restart, a stop, a reboot and a crash. An operator stop, archive or delete of the session ends it, and so does the stop of its parent or a stop by its owner.
+  An agent process that exits by itself and a fatal prompt failure keep the wait. After **Don't continue**, the next queued message of a live session runs.
+  A silent turn continues when its pool stops waiting before the stop. A stop, archive or delete adds no `not_sent` marker.
+  A refused batch keeps its first message in the wait row and returns each follower to the queue. A reply watch and a subagent result follow the message to the turn that answers it.
+  A turn that did provider work does not get its message again, also when the work arrives during the stop of a silent turn. Its continuation replaces the kept message in one transaction.
+  If that write fails, the wait ends. Known limit: after a daemon crash between the first output and the end of such a turn, the kept message can run again.
+  After the attempt limit in a delegated subagent, its parent gets `failed`. For a silent last turn, the error names the limit, and the result keeps the last partial text. The extension turn state and the reply watch read `failed` too.
+  The parent of a spawned child gets the early-stop wake at that limit, not a `failed` result.
+  After **Don't continue** on a delegated subagent, its parent gets `failed` for a refused turn, or `canceled` with the partial text for a silent turn. A child that a daemon restart stopped, and that did not
+  open again, gives `interrupted`. A queued message keeps the subagent open.
+  `compozy daemon stop` cancels each open delegate, as before. A child that waits continues after the next start, but its parent does not get the answer. A daemon restart, also for an update, keeps the delegate open.
+  The saved route ID uses the server address and the provider, so a new client key keeps the waits. Without an Antigravity model, a connection saves `direct` for `agy`, and an explicit request is refused.
+  After a crash of the daemon during the start of a waiting message, the message returns to its wait when the turn provably did not start.
+  In each other case it is marked `not_sent`, and the turn can have run.
+  `session.restart.auto_continue = false` ends a continuation at the next daemon start and keeps a message that did not run. It has no effect after an agent exit while the daemon runs.
+  Loops, Goals, automations and direct sign-ins keep their own retry rules.
+- **Model catalog.** A turn no longer waits for the live model probe of another provider. A refresh of all providers now blocks
+  the other refreshes only while it reads a source that serves several providers. This applies also without a proxy.
+  The saved catalog uses the durable proxy route, so a daemon restart or a new client key on the same address keeps it. The new key also refreshes the models of the
+  routed providers in the running daemon. No contract, config or schema change.
+- **Native tools.** New `compozy__provider_proxy_status` (read-only, no address). `compozy__provider_usage_list` adds `pool` and `accounts` with hidden names.
+  It also hides e-mail addresses of direct sign-ins. `compozy__subagent_status` adds `waiting_for_quota` and `until`. No agent write.
+- **CLI, HTTP and UDS.** New `compozy provider proxy connect|status|check|recheck|on|off|disconnect` and six routes under `/api/provider-proxy`.
+  `compozy provider usage list` adds `--accounts` and `--show-accounts`. Usage reads add `account_names=masked|full`. All of these are experimental.
+  New `POST /api/workspaces/{workspace_id}/sessions/{session_id}/quota-wait/cancel` on both transports. It has no CLI verb and no native tool.
+- **Session contract.** `waiting_on` gets `provider_quota`, before `sessions` and `monitor`. The payload gets `quota_wait` and `runtime.provider_route`.
+  `quota_wait.state` is `waiting`, `resume_off`, `continuing` or `attempts_ended`, and `message_waiting` marks a kept operator message.
+  `attempts_ended` has no `provider_quota` in `waiting_on`. The `error` event of a refusal that a wait handles gets `provider_error.quota_wait`, and the evidence of `prompt_not_sent` gets
+  `user_turn_id`. Old events do not have these two fields.
+  `stop_cause` gets `quota_wait` for a silent turn that CompozyOS stops. A session has it only when that stop failed.
+  The TTL of a spawned session stops during the wait.
+- **Hooks and extensions.** No change to hooks, manifests, the Host API or the SDK surface. An extension reads the turn state `running` while the input of a refused turn waits.
+  After the attempt limit, after a paused reopen, or with automatic resume off, it reads the recorded state, which is `failed` for a refusal. A silent turn at the attempt limit is `failed` too. A message kept at the attempt limit, and each message behind it, runs only after a person continues. A delegate, a reply watch, a child wake and a session monitor do not wait for these messages. A live child at the limit gives its creator one early-stop alarm. After a daemon restart, the creator of an instance child can get one more `failed` wake for the same turn.
+- **Config and state.** New `[provider_proxy]`, live, user scope only. Workspace and profile files that contain it are refused. Agents cannot change it.
+  Both keys are Vault entries. Migration `00292` adds two columns to `session_input_queue`: the nullable `quota_wait_json`, and `quota_restored_turn_id` with an empty default. Account state stays in memory.
+- **Isolation.** The connection belongs to the installation, and all profiles share its accounts. Only the local operator writes or reads full account names.
+  Paired devices can read the state. Logs and metrics have no account name.
+- **Compatibility (SD-013).** The migration and the payload changes are additive. `used_percent` keeps its meaning on the API, the CLI and the tools.
+  Without a connection, routes and provider behavior stay the same. The old Usage view is deleted with no shim, because it is internal web code.
+- **Web and docs.** Settings › Providers gets the **Provider proxy** group. **Usage** has a new view for all operators, also without a proxy: remaining quota,
+  accounts by provider, reset windows, a pin, **Test now** on an account at its limit and a new menu bar item.
+  A session that waits shows a notice above the transcript with **Continue with another agent…** and **Don't continue**. The session list, the board and
+  subagent rows show the wait with its time. The transcript records the end of the wait and a message that was not sent.
+  On web and mobile, a turn with `stop_cause: "quota_wait"` shows no stop sentence and folds as plain work. The fold of a turn that CompozyOS stops for another cause reads "Stopped after 7s", not "You stopped after 7s".
+  When the stop for quota fails, the web status row of the session reads "couldn't stop the turn to wait for quota". The mobile session menu, the session details and the screen reader label of a list row name the quota wait. The visible list row shows only the waiting icon. The phone has no notice, countdown or **Don't continue**. New `agents/provider-proxy.mdx`, and updated `provider-usage.mdx` and `providers.mdx`, in both locales.
+- **Skill.** `references/native-tools*.md`, `runtime-operations*.md` and the new `configuration-providers.md` cover the state, the wait, and what an agent must not do.
+  `configuration-providers.md` takes the provider sections of `configuration.md`, which was at its size limit.
+- **QA.** New [walk with the real server](../qa/scenarios/RT-provider-proxy.md), not verified, for the operator only. Updated [Usage](../qa/scenarios/APP-provider-usage-tray.md),
+  [surfaces](../qa/scenarios/ET-provider-usage-surfaces.md) and [provider errors](../qa/scenarios/RT-provider-error-handoff.md).
+- **Glossary.** [Provider proxy](glossary.md#provider-proxy), [Pool](glossary.md#pool) and [Waiting for quota](glossary.md#waiting-for-quota).
+
 ## Agent messages beside the conversation (spec `agent-messages`) — 2026-12-30
 
 - **Behavior.** A mark replaces consecutive agent messages in a session window. Its number opens the messages drawer at the first message.
@@ -578,7 +638,7 @@
 - **Isolation.** The install is shared by all profiles and workspaces of one home. It has no credential, project path, or account data.
   The adapter process keeps the environment, home, and working directory of its session.
 - **Web and docs.** Settings → Providers shows the adapter and the switch. Both site locales, the CLI reference, and the official skill
-  (`native-tools.md`, `configuration.md`, `runtime-operations.md`) describe the behavior.
+  (`native-tools.md`, `configuration-providers.md`, `runtime-operations.md`) describe the behavior.
 - **QA.** `RT-managed-acp-adapters` is new. `RT-acp-adapter-cold-start` now covers custom `npx` commands and the fallback.
 
 ## Hosted MCP split and exposure modes
@@ -2720,7 +2780,7 @@ usage scenarios updated by the spec's QA task.
   unaffected (the key is not workspace-scoped).
 - Web: Settings → Providers switch, Disabled group and filter; pickers and usage surfaces drop
   disabled providers. Docs: config reference and provider docs; official skill `skills/compozy/`
-  `references/configuration.md` documents the key.
+  `references/configuration-providers.md` documents the key.
 
 ## Usage backoff, one collection per account, sign-in after restart — issue #1302
 
@@ -7646,7 +7706,7 @@ promotes it.
   origins normalize to the backend API before selecting the Codex usage path.
 - **Official CompozyOS skill:** `skills/compozy/SKILL.md` router row; `references/native-tools.md` (two
   tools), `references/runtime-operations.md` §Provider Usage (verbs, routes, intent, statuses and recovery),
-  `references/configuration.md` §Provider Usage (keys, scope, settings route).
+  `references/configuration-providers.md` §Provider Usage (keys, scope, settings route).
 - **Web/Docs:** `web/src/systems/provider-usage/` (domain), OS tray slot, popover, overlay `usage`, Usage app
   (`/usage`), Settings → Provider usage section; `unsupported`/`disabled` rows fold into one closed trailing
   group in the popover and Usage app; Allow and the Keychain setting render only when `keychain_supported`. Site: `agents/provider-usage.mdx` tutorial (tray, popover,

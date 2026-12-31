@@ -401,6 +401,32 @@ func (c *Client) CancelSessionPrompt(ctx context.Context, params CancelSessionPr
 	return &out, nil
 }
 
+// CancelSessionQuotaWaitParams carries the path, query, and header parameters.
+type CancelSessionQuotaWaitParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	Profile     *string `url:"profile"`
+}
+
+// CancelSessionQuotaWait Cancel a pending provider quota wait (experimental) Experimental: pin the exact SDK version.
+func (c *Client) CancelSessionQuotaWait(ctx context.Context, params CancelSessionQuotaWaitParams) (*SessionQuotaWaitCancelResponse, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/quota-wait/cancel"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SessionQuotaWaitCancelResponse
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // CancelSettingsUpdate Cancel and archive a dormant software update operation
 func (c *Client) CancelSettingsUpdate(ctx context.Context) (*SettingsUpdateCancelResponse, error) {
 	path := "/api/settings/update/cancel"
@@ -416,29 +442,4 @@ type CancelSubagentParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	SubagentID  string  `url:"subagent_id"`
 	Profile     *string `url:"profile"`
-}
-
-// CancelSubagent Cancel a delegated subagent
-func (c *Client) CancelSubagent(ctx context.Context, params CancelSubagentParams, body SubagentCancelRequest) (*SubagentCancelPayload, error) {
-	path := "/api/workspaces/{workspace_id}/subagents/{subagent_id}/cancel"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{subagent_id}", url.PathEscape(params.SubagentID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SubagentCancelPayload
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CancelWorktreeCreateParams carries the path, query, and header parameters.
-type CancelWorktreeCreateParams struct {
-	WorkspaceID string `url:"workspace_id"`
-	WorktreeID  string `url:"worktree_id"`
 }

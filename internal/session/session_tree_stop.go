@@ -4,14 +4,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sync"
+	"time"
 
+	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/store"
-	"golang.org/x/sync/errgroup"
 )
 
-const defaultTreeStopConcurrency = 4
+const (
+	defaultTreeStopConcurrency = 4
+	descendantRetryDelay       = 100 * time.Millisecond
+	descendantRetryMaxDelay    = time.Second
+)
 
 func (m *Manager) treeStopConcurrency() int {
 	if m.treeStopLimit <= 0 {
@@ -203,6 +209,8 @@ func (m *Manager) RequestStopDescendants(ctx context.Context, workspaceID, rootI
 	})
 }
 
+// stopLiveDescendants requests a stop of each live descendant and ends the quota waits of each stopped one.
+// A wait that stays can open its session again, so each failed child gets another attempt in the next pass.
 func (m *Manager) stopLiveDescendants(ctx context.Context, workspaceID, rootID string) error {
 	tree, err := m.sessionTreeStore()
 	if err != nil {
@@ -211,23 +219,26 @@ func (m *Manager) stopLiveDescendants(ctx context.Context, workspaceID, rootID s
 	seen := make(map[string]bool)
 	budget := TerminationBudget(m.stopConfig)
 	admitted := false
-	for range maxDeleteTreePasses {
+	var failed map[string]error
+	var readErr error
+	for pass := range maxDeleteTreePasses {
+		if len(failed) > 0 || readErr != nil {
+			if err := waitForDescendantRetry(ctx, pass); err != nil {
+				return errors.Join(descendantStopError(rootID, failed, readErr), err)
+			}
+		}
 		// A slow spawn must not delay the children that are already registered.
 		admitted = admitted || m.checkAdmittedSpawns(ctx) == nil
 		readCtx, cancel := context.WithTimeout(ctx, budget)
 		rows, err := projectedSessionDescendants(readCtx, tree, workspaceID, rootID)
 		cancel()
+		readErr = err
 		if err != nil {
-			return err
+			continue
 		}
-		var pending []string
-		for i := range rows {
-			row := &rows[i]
-			if !seen[row.ID] && liveState(State(row.State)) && row.ID != rootID && row.ID != actingSessionID(ctx) {
-				pending = append(pending, row.ID)
-			}
-		}
+		pending := m.pendingDescendants(ctx, rows, seen, rootID)
 		if len(pending) == 0 {
+			failed = nil
 			if admitted {
 				return nil
 			}
@@ -240,35 +251,117 @@ func (m *Manager) stopLiveDescendants(ctx context.Context, workspaceID, rootID s
 			continue
 		}
 		admitted = false
+		failed = m.stopDescendants(ctx, pending, rootID, failed, budget)
+		for _, row := range pending {
+			seen[row.ID] = failed[row.ID] == nil
+		}
+	}
+	return descendantStopError(rootID, failed, readErr)
+}
 
-		decided := make([]bool, len(pending))
-		var workers errgroup.Group
-		workers.SetLimit(m.treeStopConcurrency())
-		for i, id := range pending {
-			workers.Go(func() error {
-				// Waiting for a worker must not consume this child's admission budget.
-				childCtx, cancel := context.WithTimeout(ctx, budget)
-				defer cancel()
-				if err := m.RequestStop(childCtx, id, CauseUserRequested); err != nil {
-					m.logger.ErrorContext(childCtx, "session.tree.stop_child", "session_id", id,
-						"root_session_id", rootID, "error", err)
-					// A timeout made no final decision. Re-read the child before retrying.
-					if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
-						return nil
-					}
-				}
-				decided[i] = true
-				return nil
-			})
+// pendingDescendants returns the descendants without a final decision. Live sessions come first, so the
+// waits of stopped sessions cannot delay a stop.
+func (m *Manager) pendingDescendants(
+	ctx context.Context, rows []store.SessionInfo, seen map[string]bool, rootID string,
+) []*store.SessionInfo {
+	var live, stopped []*store.SessionInfo
+	for i := range rows {
+		row := &rows[i]
+		switch {
+		case seen[row.ID] || row.ID == rootID || row.ID == actingSessionID(ctx):
+		case m.descendantLive(row):
+			live = append(live, row)
+		default:
+			stopped = append(stopped, row)
 		}
-		if err := workers.Wait(); err != nil {
-			return err
-		}
-		for i, id := range pending {
-			if decided[i] {
-				seen[id] = true
+	}
+	return append(live, stopped...)
+}
+
+func (m *Manager) descendantLive(row *store.SessionInfo) bool {
+	return liveState(State(row.State)) || m.HasActiveResumeOrLive(row.ID)
+}
+
+// stopDescendants makes one attempt for each row and returns the errors that the next pass must try again.
+func (m *Manager) stopDescendants(
+	ctx context.Context, rows []*store.SessionInfo, rootID string, previous map[string]error, budget time.Duration,
+) map[string]error {
+	results := make([]error, len(rows))
+	var workers sync.WaitGroup
+	slots := make(chan struct{}, m.treeStopConcurrency())
+	for i, row := range rows {
+		slots <- struct{}{}
+		workers.Go(func() {
+			defer func() { <-slots }()
+			results[i] = m.stopDescendant(ctx, row, budget)
+		})
+	}
+	workers.Wait()
+	failed := make(map[string]error)
+	for i, err := range results {
+		id := rows[i].ID
+		switch {
+		case err == nil:
+		case descendantStopFinal(err):
+			m.logger.ErrorContext(ctx, "session.tree.stop_child", "session_id", id,
+				"root_session_id", rootID, "error", err)
+		default:
+			failed[id] = err
+			if previous[id] == nil {
+				m.logger.WarnContext(ctx, "session.tree.stop_child_retry", "session_id", id,
+					"root_session_id", rootID, "error", err)
 			}
 		}
 	}
-	return fmt.Errorf("session: stop %q: descendant admission did not finish", rootID)
+	return failed
+}
+
+// stopDescendant starts its budgets here because the time in the worker queue must not consume them.
+func (m *Manager) stopDescendant(ctx context.Context, row *store.SessionInfo, budget time.Duration) error {
+	if !m.descendantLive(row) {
+		cancelCtx, cancel := context.WithTimeout(ctx, budget)
+		err := m.CancelStoppedSessionQuotaWaits(cancelCtx, row.ID)
+		cancel()
+		// A reopen that passed its checks before the cancellation still starts the agent.
+		if err != nil || !m.HasActiveResumeOrLive(row.ID) {
+			return err
+		}
+	}
+	stopCtx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
+	return m.RequestStop(stopCtx, row.ID, CauseUserRequested)
+}
+
+// descendantStopFinal reports whether another attempt cannot change the error: the session does not exist,
+// a successor replaced it, or a hook denied the stop. All other errors get another attempt.
+func descendantStopFinal(err error) bool {
+	_, replaced := errors.AsType[*store.SessionReplacedError](err)
+	_, denied := errors.AsType[*hookspkg.DeniedError](err)
+	return replaced || denied || errors.Is(err, ErrSessionNotFound) || errors.Is(err, store.ErrSessionNotFound)
+}
+
+// waitForDescendantRetry doubles the delay for each pass, up to descendantRetryMaxDelay.
+func waitForDescendantRetry(ctx context.Context, pass int) error {
+	timer := time.NewTimer(min(descendantRetryDelay<<max(pass-1, 0), descendantRetryMaxDelay))
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
+func descendantStopError(rootID string, failed map[string]error, readErr error) error {
+	if len(failed) == 0 && readErr == nil {
+		return fmt.Errorf("session: stop %q: descendant admission did not finish", rootID)
+	}
+	var err error
+	if readErr != nil {
+		err = fmt.Errorf("session: stop %q: read descendants: %w", rootID, readErr)
+	}
+	for _, id := range slices.Sorted(maps.Keys(failed)) {
+		err = errors.Join(err, fmt.Errorf("session: stop %q: descendant %q did not stop: %w", rootID, id, failed[id]))
+	}
+	return err
 }

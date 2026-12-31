@@ -128,6 +128,7 @@ func startHelperProcess(
 	opts.ProviderName = overrides.ProviderName
 	opts.ProviderConfig = overrides.ProviderConfig
 	opts.ProviderAuthEnv = overrides.ProviderAuthEnv
+	opts.ProviderRouting = cloneStartProviderRouting(overrides.ProviderRouting)
 	opts.MCPStartup = overrides.MCPStartup
 	opts.FinalizeStartup = overrides.FinalizeStartup
 	opts.InputOnly = overrides.InputOnly
@@ -136,6 +137,7 @@ func startHelperProcess(
 	if overrides.PermissionPolicy != nil {
 		opts.PermissionPolicy.ElicitationAsker = overrides.PermissionPolicy.ElicitationAsker
 		opts.PermissionPolicy.RequireToolGateway = overrides.PermissionPolicy.RequireToolGateway
+		opts.PermissionPolicy.EventHandler = overrides.PermissionPolicy.EventHandler
 	}
 
 	proc, err := driver.Start(testutil.Context(t), opts)
@@ -560,6 +562,15 @@ func (a *helperACPAgent) Initialize(
 	if a.scenario == "config_options_slow_close" || a.scenario == "config_options_failed_close" {
 		sessionCaps.Close = &acpsdk.SessionCloseCapabilities{}
 	}
+	var providersCap *acpsdk.ProvidersCapabilities
+	if strings.HasPrefix(a.scenario, "provider_proxy_") && a.scenario != "provider_proxy_unsupported" {
+		providersCap = &acpsdk.ProvidersCapabilities{}
+	}
+	if strings.HasPrefix(a.scenario, "provider_proxy_") && a.filePath != "" {
+		if err := appendHelperLine(ctx, a.filePath, "initialize"); err != nil {
+			return acpsdk.InitializeResponse{}, err
+		}
+	}
 	return acpsdk.InitializeResponse{
 		Meta:            meta,
 		ProtocolVersion: acpsdk.ProtocolVersionNumber,
@@ -568,7 +579,9 @@ func (a *helperACPAgent) Initialize(
 				a.scenario == "load_session" || a.scenario == "load_session_error" ||
 				a.scenario == "load_mode_mapping" || a.scenario == "load_config_options" || a.scenario == "load_claude_models" ||
 				a.scenario == "load_claude_stale_models" || a.scenario == "load_model_current" ||
-				a.scenario == "fork_session" || a.scenario == "stall_load",
+				a.scenario == "fork_session" || a.scenario == "stall_load" ||
+				a.scenario == "provider_proxy_load",
+			Providers:           providersCap,
 			SessionCapabilities: sessionCaps,
 			PromptCapabilities: acpsdk.PromptCapabilities{
 				Image: a.scenario == "prompt_capabilities_image" ||
@@ -583,6 +596,58 @@ func (a *helperACPAgent) Initialize(
 }
 
 func (a *helperACPAgent) Cancel(context.Context, acpsdk.CancelNotification) error {
+	return nil
+}
+
+func (a *helperACPAgent) UnstableSetProvider(
+	ctx context.Context,
+	params acpsdk.UnstableSetProviderRequest,
+) (acpsdk.UnstableSetProviderResponse, error) {
+	if strings.HasPrefix(a.scenario, "provider_proxy_") && a.filePath != "" {
+		if err := appendHelperLine(
+			ctx,
+			a.filePath,
+			fmt.Sprintf(
+				"providers/set|%s|%s|%s|%d",
+				params.ProviderId,
+				params.ApiType,
+				params.BaseUrl,
+				len(params.Headers),
+			),
+		); err != nil {
+			return acpsdk.UnstableSetProviderResponse{}, err
+		}
+	}
+	if a.scenario == "provider_proxy_refused" {
+		secret := params.Headers["Authorization"]
+		if secret == "" {
+			secret = params.Headers["X-Api-Key"]
+		}
+		return acpsdk.UnstableSetProviderResponse{}, acpsdk.NewRequestError(
+			-32602,
+			"providers/set rejected "+secret,
+			nil,
+		)
+	}
+	return acpsdk.UnstableSetProviderResponse{}, nil
+}
+
+func appendHelperLine(ctx context.Context, path, line string) (retErr error) {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return fmt.Errorf("open helper trace %q: %w", path, err)
+	}
+	defer func() {
+		if closeErr := file.Close(); closeErr != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("close helper trace %q: %w", path, closeErr))
+		}
+	}()
+	if _, err := fmt.Fprintln(file, line); err != nil {
+		return fmt.Errorf("write helper trace %q: %w", path, err)
+	}
 	return nil
 }
 
@@ -693,6 +758,29 @@ func (a *helperACPAgent) NewSession(
 	}
 	if a.scenario == "new_session_auth_required" {
 		return acpsdk.NewSessionResponse{}, &acpsdk.RequestError{Code: -32000, Message: "Authentication required"}
+	}
+	if strings.HasPrefix(a.scenario, "provider_proxy_") {
+		if a.filePath != "" {
+			if err := appendHelperLine(ctx, a.filePath, "session/new"); err != nil {
+				return acpsdk.NewSessionResponse{}, err
+			}
+		}
+		if a.scenario == "provider_proxy_codex_models" {
+			options := []acpsdk.SessionConfigOption{
+				helperSelectConfigOption(
+					"model",
+					"Model",
+					"claude-sonnet-4-6",
+					"gpt-5.4",
+					"claude-sonnet-4-6",
+					"claude-opus-4-6",
+					"custom-unknown-model",
+				),
+			}
+			a.setHelperConfigOptions(options)
+			return acpsdk.NewSessionResponse{SessionId: "sess-new", ConfigOptions: options}, nil
+		}
+		return acpsdk.NewSessionResponse{SessionId: "sess-new"}, nil
 	}
 	if a.scenario == "load_claude_stale_models" {
 		options, err := a.claudeStaleModelOptions(params.Meta)

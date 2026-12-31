@@ -28,6 +28,8 @@ const (
 	MarkerPostStop               = "transcript_marker.post_stop"
 	MarkerSessionRecovered       = "transcript_marker.session_recovered"
 	MarkerProviderFailure        = "transcript_marker.provider_failure"
+	MarkerProviderQuotaWait      = "transcript_marker.provider_quota_wait"
+	MarkerPromptNotSent          = "transcript_marker.prompt_not_sent"
 	MarkerMCPAuthRequired        = "transcript_marker.mcp_auth_required"
 	MarkerFileMutationUnverified = "transcript_marker.file_mutation_unverified"
 	MarkerSessionMoved           = "transcript_marker.session_moved"
@@ -188,6 +190,8 @@ func validMarkerKind(kind string) bool {
 		MarkerSessionRecovered,
 		MarkerPostStop,
 		MarkerProviderFailure,
+		MarkerProviderQuotaWait,
+		MarkerPromptNotSent,
 		MarkerMCPAuthRequired,
 		MarkerFileMutationUnverified,
 		MarkerToolsUnavailable,

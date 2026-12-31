@@ -98,6 +98,17 @@ type Store interface {
 	DeleteVaultSecret(ctx context.Context, ref string) error
 }
 
+// ConditionalStore supports atomic compare-and-swap mutations on one secret ref.
+type ConditionalStore interface {
+	CompareAndSwapVaultSecret(
+		ctx context.Context,
+		ref string,
+		expected *Record,
+		expectedVersion uint64,
+		replacement *Record,
+	) (uint64, bool, error)
+}
+
 // NormalizeRef returns the trimmed secret ref used by stores and resolvers.
 func NormalizeRef(ref string) string {
 	return strings.TrimSpace(ref)

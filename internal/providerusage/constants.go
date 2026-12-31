@@ -28,11 +28,32 @@ const (
 type SourceKind string
 
 const (
-	SourceKindCLIRPC      SourceKind = "cli_rpc"
-	SourceKindOAuthHTTP   SourceKind = "oauth_http"
-	SourceKindAPIKeyHTTP  SourceKind = "api_key_http" //nolint:gosec // Public source-kind identifier, not a credential.
-	SourceKindACPObserved SourceKind = "acp_observed"
+	SourceKindCLIRPC        SourceKind = "cli_rpc"
+	SourceKindOAuthHTTP     SourceKind = "oauth_http"
+	SourceKindAPIKeyHTTP    SourceKind = "api_key_http" //nolint:gosec // Public source-kind identifier, not a credential.
+	SourceKindACPObserved   SourceKind = "acp_observed"
+	SourceKindProviderProxy SourceKind = "provider_proxy"
 )
+
+type PoolState string
+
+const (
+	PoolStateOpen      PoolState = "open"
+	PoolStateWaiting   PoolState = "waiting"
+	PoolStateNoAccount PoolState = "no_account"
+	PoolStateUnknown   PoolState = "unknown"
+)
+
+type PoolAccountState string
+
+const (
+	PoolAccountAvailable   PoolAccountState = "available"
+	PoolAccountWaiting     PoolAccountState = "waiting"
+	PoolAccountNeedsSignIn PoolAccountState = "needs_sign_in"
+	PoolAccountOff         PoolAccountState = "off"
+)
+
+const ProviderProxyCollectorID = "provider_proxy"
 
 type WindowKind string
 
@@ -85,15 +106,24 @@ const (
 	ErrorCodeNoPlan                  ErrorCode = "no_plan"
 	ErrorCodeAuthStoreUnsupported    ErrorCode = "auth_store_unsupported"
 	ErrorCodeDisabled                ErrorCode = "disabled"
+
+	ErrorCodeProviderProxyChecking             ErrorCode = "provider_proxy_checking"
+	ErrorCodeProviderProxyUnreachable          ErrorCode = "provider_proxy_unreachable"
+	ErrorCodeProviderProxyManagementKeyMissing ErrorCode = "provider_proxy_management_key_missing"
+	ErrorCodeProviderProxyClientKeyRefused     ErrorCode = "provider_proxy_client_key_refused"
+	ErrorCodeProviderProxyManagementKeyRefused ErrorCode = "provider_proxy_management_key_refused"
+	ErrorCodeProviderProxyUpdateRequired       ErrorCode = "provider_proxy_update_required"
+	ErrorCodeProviderProxyAddressNotAllowed    ErrorCode = "provider_proxy_address_not_allowed"
 )
 
 const (
-	headerAuthorization = "Authorization"
-	headerAccept        = "Accept"
-	collectorJSONType   = "application/json"
-	sessionWindowLabel  = "Session"
-	weeklyWindowLabel   = "Weekly"
-	monthlyWindowLabel  = "Monthly"
-	jsonNull            = "null"
-	creditsUnit         = "credits"
+	headerAuthorization      = "Authorization"
+	headerAccept             = "Accept"
+	collectorJSONType        = "application/json"
+	sessionWindowLabel       = "Session"
+	weeklyWindowLabel        = "Weekly"
+	monthlyWindowLabel       = "Monthly"
+	jsonNull                 = "null"
+	creditsUnit              = "credits"
+	providerProxySourceLabel = "Provider proxy"
 )

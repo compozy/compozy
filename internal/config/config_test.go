@@ -4247,3 +4247,144 @@ func TestCredentialsConfig(t *testing.T) {
 		}
 	})
 }
+
+func TestProviderProxyConfig(t *testing.T) {
+	t.Parallel()
+	source := []byte(`[provider_proxy]
+enabled = true
+base_url = "http://127.0.0.1:8317"
+client_key_ref = "vault:providers/provider-proxy/client-key"
+management_key_ref = "env:PROXY_MANAGEMENT"
+[provider_proxy.providers]
+claude = "automatic"
+agy = "automatic"
+codex = "direct"
+`)
+	t.Run("Should reject provider_proxy in workspace config", func(t *testing.T) {
+		_, err := loadWorkspaceConfigOverlayBytes(source, "test.toml")
+		if err == nil || !strings.Contains(err.Error(), "provider_proxy requires user scope") {
+			t.Fatalf("loadWorkspaceConfigOverlayBytes() error = %v, want user-scope denial", err)
+		}
+	})
+	t.Run("Should reject provider_proxy in profile config", func(t *testing.T) {
+		_, err := loadProfileConfigOverlayBytes(source, "test.toml")
+		validationErr, ok := errors.AsType[ValidationError](err)
+		if !ok || validationErr.Code != profileConfigKeyDeniedCode || validationErr.Path != "provider_proxy" {
+			t.Fatalf("loadProfileConfigOverlayBytes() error = %#v, want profile denial for provider_proxy", err)
+		}
+	})
+	for _, key := range []string{
+		"enabled",
+		"kind",
+		"client_key_ref",
+		"management_key_ref",
+		"base_url",
+		"providers.claude",
+		"providers.codex",
+		"providers.agy",
+		"recheck_accounts",
+		"resume_sessions",
+	} {
+		t.Run("Should deny tool config mutation for "+key, func(t *testing.T) {
+			for _, classify := range []func([]string) (PathPolicy, error){
+				ClassifyToolConfigPath,
+				ClassifyToolConfigUnsetPath,
+			} {
+				p, err := classify(strings.Split("provider_proxy."+key, "."))
+				if err != nil || p.Denial == ConfigPathAllowed {
+					t.Fatalf("path %q allowed or errored: policy=%+v err=%v", key, p, err)
+				}
+			}
+		})
+	}
+	overlay, err := loadConfigOverlayBytes(source, "test.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	homePaths, err := ResolveHomePathsFrom(filepath.Join(t.TempDir(), "home"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := DefaultWithHome(homePaths)
+	if err = overlay.Apply(&cfg); err != nil {
+		t.Fatal(err)
+	}
+	p := cfg.ProviderProxy
+	t.Run("Should apply defaults and validate user-scope provider proxy config", func(t *testing.T) {
+		if err := p.Validate(); err != nil || !p.ResumeSessions || !p.RecheckAccounts || p.Kind != "cliproxyapi" ||
+			p.Providers["codex"] != "direct" {
+			t.Fatalf("invalid defaults: %v", err)
+		}
+	})
+	for _, field := range []string{
+		"kind",
+		"base_url",
+		"client_key_ref",
+		"management_key_ref",
+		"providers.unknown",
+		"providers.pi",
+		"providers.codex",
+	} {
+		t.Run("Should reject invalid "+field, func(t *testing.T) {
+			q := p
+			switch field {
+			case "kind":
+				q.Kind = "unknown"
+			case "base_url":
+				q.BaseURL = ""
+			case "client_key_ref":
+				q.ClientKeyRef = "plain"
+			case "management_key_ref":
+				q.ManagementKeyRef = "plain"
+			case "providers.codex":
+				q.Providers = map[string]string{"codex": "unknown"}
+			default:
+				q.Providers = map[string]string{strings.TrimPrefix(field, "providers."): "direct"}
+			}
+			err := q.Validate()
+			if ve, ok := errors.AsType[ValidationError](err); !ok || ve.Path != "provider_proxy."+field {
+				t.Fatalf("Validate() error = %v, want ValidationError path %q", err, "provider_proxy."+field)
+			}
+			full := cfg
+			full.ProviderProxy = q
+			wrapErr := full.Validate()
+			if wrapped, ok := errors.AsType[ValidationError](wrapErr); !ok || wrapped.Path != "provider_proxy."+field ||
+				!strings.Contains(wrapErr.Error(), "validate provider proxy:") {
+				t.Fatalf(
+					"Config.Validate() error = %v, want wrapped ValidationError path %q",
+					wrapErr,
+					"provider_proxy."+field,
+				)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		name           string
+		url            string
+		private, valid bool
+	}{
+		{"Should allow localhost HTTP", "http://localhost", false, true},
+		{"Should allow IPv6 loopback HTTP", "http://[::1]:8317", false, true},
+		{"Should allow private IPv4 HTTP with private flag", "http://192.168.0.10", true, true},
+		{"Should allow public HTTPS", "https://example.org", false, true},
+		{"Should reject public hostname HTTP", "http://example.org", false, false},
+		{"Should reject public IPv4 HTTP", "http://8.8.8.8", false, false},
+		{"Should reject userinfo in HTTPS origin", "https://name@example.org", false, false},
+		{"Should reject path in HTTPS origin", "https://example.org/path", false, false},
+		{"Should reject query in HTTPS origin", "https://example.org?q", false, false},
+		{"Should reject fragment in HTTPS origin", "https://example.org#frag", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if private, valid := ProviderProxyOrigin(tc.url); private != tc.private || valid != tc.valid {
+				t.Errorf(
+					"ProviderProxyOrigin(%q) = (%v, %v), want (%v, %v)",
+					tc.url,
+					private,
+					valid,
+					tc.private,
+					tc.valid,
+				)
+			}
+		})
+	}
+}

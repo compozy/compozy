@@ -287,19 +287,8 @@ export {
   SessionResumeFailure,
   type SessionResumeFailureProps,
 } from "./components/session-resume-failure";
-export {
-  SessionRuntimeRecoveryNotice,
-  type SessionRuntimeRecoveryNoticeProps,
-} from "./components/session-runtime-recovery-notice";
-export {
-  SessionStopAttentionNotice,
-  type SessionStopAttentionNoticeProps,
-} from "./components/session-stop-attention-notice";
-export {
-  STOP_VERIFICATION_FAILED_ATTENTION,
-  sessionStopAttention,
-  type SessionStopAttention,
-} from "./lib/session-stop-attention";
+// Notices of a session that stopped, waits or needs recovery (./session-notices).
+export * from "./session-notices";
 export { SessionPanelToggle } from "./components/session-panel-toggle";
 export { SessionReviewPanel } from "./components/session-review-panel";
 export { SessionThinkingRow } from "./components/session-thinking-row";

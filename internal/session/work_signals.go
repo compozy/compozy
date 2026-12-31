@@ -18,6 +18,7 @@ const (
 	WorkSignalScheduledWait  WorkSignalKind = "scheduled_wait"
 	WorkSignalActiveMonitor  WorkSignalKind = "active_monitor"
 	WorkSignalHeldInput      WorkSignalKind = "held_input"
+	WorkSignalProviderQuota  WorkSignalKind = "provider_quota"
 	// WorkSignalAwaitingReply keeps a sender alive while a session it asked is still working on the answer.
 	WorkSignalAwaitingReply WorkSignalKind = "awaiting_reply"
 )
@@ -34,7 +35,8 @@ type WorkSignal struct {
 	StaleAttention  bool      `json:"-"`
 	AttentionReason string    `json:"-"`
 	// OutsideRuntime marks work that the daemon owns and that survives the release of an idle provider process.
-	OutsideRuntime bool `json:"-"`
+	OutsideRuntime bool           `json:"-"`
+	QuotaWait      *QuotaWaitInfo `json:"-"`
 }
 
 // SignalSource inspects one authoritative subsystem without renewing its evidence.
@@ -90,6 +92,6 @@ func WorkSignalKindValues() []string {
 		string(WorkSignalAgentProgress), string(WorkSignalToolRunning), string(WorkSignalActiveChild),
 		string(WorkSignalLoopRun), string(WorkSignalTaskLease), string(WorkSignalScheduledWait),
 		string(WorkSignalAwaitingReply), string(WorkSignalActiveMonitor), string(WorkSignalHeldPermission),
-		string(WorkSignalHeldInput),
+		string(WorkSignalHeldInput), string(WorkSignalProviderQuota),
 	}
 }

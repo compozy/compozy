@@ -10,6 +10,31 @@ import (
 	"strings"
 )
 
+// CancelSubagent Cancel a delegated subagent
+func (c *Client) CancelSubagent(ctx context.Context, params CancelSubagentParams, body SubagentCancelRequest) (*SubagentCancelPayload, error) {
+	path := "/api/workspaces/{workspace_id}/subagents/{subagent_id}/cancel"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{subagent_id}", url.PathEscape(params.SubagentID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SubagentCancelPayload
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CancelWorktreeCreateParams carries the path, query, and header parameters.
+type CancelWorktreeCreateParams struct {
+	WorkspaceID string `url:"workspace_id"`
+	WorktreeID  string `url:"worktree_id"`
+}
+
 // CancelWorktreeCreate Cancel a pending worktree creation
 func (c *Client) CancelWorktreeCreate(ctx context.Context, params CancelWorktreeCreateParams) error {
 	path := "/api/workspaces/{workspace_id}/worktrees/{worktree_id}/cancel"
@@ -122,6 +147,16 @@ func (c *Client) CheckProviderAdapter(ctx context.Context, params CheckProviderA
 	path := "/api/providers/{provider_id}/adapter/check"
 	path = strings.ReplaceAll(path, "{provider_id}", url.PathEscape(params.ProviderID))
 	var out ProviderAdapterResponse
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CheckProviderProxy Check the provider proxy (experimental) Experimental: pin the exact SDK version.
+func (c *Client) CheckProviderProxy(ctx context.Context) (*ProviderProxyStatus, error) {
+	path := "/api/provider-proxy/check"
+	var out ProviderProxyStatus
 	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
@@ -405,40 +440,4 @@ type CompleteMCPAuthCallbackParams struct {
 	Code  *string `url:"code"`
 	State string  `url:"state"`
 	Error *string `url:"error"`
-}
-
-// CompleteMCPAuthCallback Complete a loopback MCP OAuth browser redirect
-func (c *Client) CompleteMCPAuthCallback(ctx context.Context, params CompleteMCPAuthCallbackParams) (*string, error) {
-	path := "/api/mcp/oauth/callback"
-	query := url.Values{}
-	if params.Code != nil {
-		query.Set("code", *params.Code)
-	}
-	query.Set("state", params.State)
-	if params.Error != nil {
-		query.Set("error", *params.Error)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out string
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", "text/html"); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CompleteOnboarding Mark first-run onboarding as completed
-func (c *Client) CompleteOnboarding(ctx context.Context) (*OnboardingStatusResponse, error) {
-	path := "/api/onboarding/complete"
-	var out OnboardingStatusResponse
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CompletePeerComputerMoveParams carries the path, query, and header parameters.
-type CompletePeerComputerMoveParams struct {
-	MoveID string `url:"move_id"`
 }

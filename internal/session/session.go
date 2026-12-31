@@ -80,6 +80,7 @@ type Info struct {
 	runtimeStrategy          acp.RuntimeApplicationStrategy
 	VerdictOnly              bool `json:"-"`
 	Supervision              *SupervisionState
+	QuotaWait                *QuotaWaitInfo
 	BusyInput                *BusyInputState
 	ID                       string
 	ProfileID                string
@@ -124,6 +125,7 @@ type Info struct {
 	StopDetail             string
 	Failure                *store.SessionFailure
 	ACPSessionID           string
+	ProviderRoute          string
 	ACPCaps                acp.Caps
 	ACPCapsKnown           bool
 	AdvertisedCommands     []store.SessionAdvertisedCommand
@@ -187,6 +189,7 @@ type Session struct {
 	InitiatorID                  string
 	supervisionInspectMu         sync.Mutex
 	supervisionState             *SupervisionState
+	quotaWait                    *QuotaWaitInfo
 	supervisionWarningEvent      *acp.AgentEvent
 	supervisionStoppedEvent      *acp.AgentEvent
 	stopStartedAt                time.Time
@@ -227,6 +230,8 @@ type Session struct {
 	replacementReserved        bool
 	sideDeleteReserved         bool
 	replacedBySessionID        string
+	providerProxyRouteID       string
+	providerRouteKnown         bool
 
 	ID                string
 	ProfileID         string
@@ -273,30 +278,33 @@ type Session struct {
 	State                     State
 	stopCause                 StopCause
 	// daemonShutdownExit keeps a reclassified shutdown exit interrupted across finalization retries.
-	daemonShutdownExit     bool
-	stopEscalated          bool
-	stopVerificationFailed bool
-	stopActor              string
-	stopSeq                int64
-	pendingStopActor       string
-	stopReason             store.StopReason
-	stopDetail             string
-	failure                *store.SessionFailure
-	ACPSessionID           string
-	ACPCaps                acp.Caps
-	ACPCapsKnown           bool
-	AdvertisedCommands     []store.SessionAdvertisedCommand
-	advertisedCommandsGen  uint64
-	Liveness               *store.SessionLivenessMeta
-	SoulSnapshotID         string
-	SoulDigest             string
-	ParentSoulDigest       string
-	AttachedTo             string
-	AttachExpiresAt        *time.Time
-	TranscriptEpoch        int64
-	PendingCredentialCount int
-	PendingPermissionCount int
-	PendingClarifyCount    int
+	daemonShutdownExit      bool
+	stopInitiated           bool
+	fatalPromptFailure      bool
+	quotaWaitExitReconciled bool
+	quotaWaitRefreshMu      sync.Mutex
+	stopEscalated           bool
+	stopVerificationFailed  bool
+	stopActor, stopDetail   string
+	stopSeq                 int64
+	pendingStopActor        string
+	stopReason              store.StopReason
+	failure                 *store.SessionFailure
+	ACPSessionID            string
+	ACPCaps                 acp.Caps
+	ACPCapsKnown            bool
+	AdvertisedCommands      []store.SessionAdvertisedCommand
+	advertisedCommandsGen   uint64
+	Liveness                *store.SessionLivenessMeta
+	SoulSnapshotID          string
+	SoulDigest              string
+	ParentSoulDigest        string
+	AttachedTo              string
+	AttachExpiresAt         *time.Time
+	TranscriptEpoch         int64
+	PendingCredentialCount  int
+	PendingPermissionCount  int
+	PendingClarifyCount     int
 	store.BlockerState
 	AttentionRevision   int64
 	LastSettledRevision int64
@@ -316,6 +324,7 @@ type Session struct {
 	restartBoundary     *store.SessionRestartCheckpoint
 	earlyStopRetry      store.SessionEarlyStopRetry
 	earlyStopRetryDirty bool
+	quotaWaitTTL        *store.SessionQuotaWaitTTL
 	// Promotion preserves the original derivation and imported context.
 	sidePromotion       *store.SessionSidePromotion
 	derivation          *store.SessionDerivation

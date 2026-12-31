@@ -12,6 +12,7 @@
         "cases",
         "providers",
         "model-catalog",
+        "provider-proxy",
         "provider-usage",
         "spawning"
     ]

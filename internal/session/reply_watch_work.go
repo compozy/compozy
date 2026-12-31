@@ -102,7 +102,7 @@ func (s *replyWatchService) replyChildWillWake(ctx context.Context, id string) b
 		return true
 	}
 	queue, err := s.manager.InputQueueSummary(ctx, id)
-	return err != nil || queue.PendingInputs > 0
+	return err != nil || queue.RunnableInputs() > 0
 }
 
 func replyWaitLabel(kind WorkSignalKind) string {

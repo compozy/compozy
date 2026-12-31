@@ -69,13 +69,7 @@ func (m *Manager) finalizeStoppedOwned(
 			return errors.Join(append(errs, ctx.Err())...)
 		}
 	}
-	var classificationErr error
-	if session.pendingStopState() {
-		classificationErr = m.restoreActiveStopClassification(session)
-	} else {
-		waitErr = m.classifyDaemonShutdownExit(session, waitErr)
-		classificationErr = m.persistStopClassification(ctx, session, waitErr)
-	}
+	waitErr, classificationErr := m.settleStopClassification(ctx, session, waitErr)
 	errs = appendLifecycleErr(errs, classificationErr)
 	if errors.Is(classificationErr, ErrRecoveryPersistence) {
 		m.dispatchSessionPostStop(ctx, session)
@@ -120,6 +114,34 @@ func (m *Manager) finalizeStoppedOwned(
 	return m.finishStoppedPersistence(ctx, session)
 }
 
+// settleStopClassification stores the cause of the stop, then ends the quota waits that the cause does not keep.
+// It returns the classified exit error and the persistence error.
+func (m *Manager) settleStopClassification(
+	ctx context.Context, session *Session, waitErr error,
+) (exitErr, persistErr error) {
+	exitErr = waitErr
+	if session.pendingStopState() {
+		persistErr = m.restoreActiveStopClassification(session)
+	} else {
+		exitErr = m.classifyDaemonShutdownExit(session, waitErr)
+		persistErr = m.persistStopClassification(ctx, session, exitErr)
+	}
+	if errors.Is(persistErr, ErrRecoveryPersistence) {
+		return exitErr, persistErr
+	}
+	return exitErr, errors.Join(persistErr, m.settleQuotaWaitsOnStop(ctx, session))
+}
+
+func (m *Manager) settleQuotaWaitsOnStop(ctx context.Context, session *Session) error {
+	if m.preservesQuotaWaitsForFinalization(session) || isUnrequestedProcessExit(session) {
+		return nil
+	}
+	if err := m.cancelQuotaWaitsForLifecycle(ctx, session.ID, "session_stopped"); err != nil {
+		return errors.Join(err, ErrRecoveryPersistence)
+	}
+	return nil
+}
+
 func (m *Manager) releaseHostedLaunchAfterExit(ctx context.Context, session *Session) error {
 	if err := m.verifySessionProcessExit(session); err != nil {
 		return err
@@ -152,6 +174,7 @@ func (m *Manager) finishStoppedFinalization(ctx context.Context, session *Sessio
 	m.finishFinalization(session.ID, nil)
 	m.markSearchPending(ctx, session.ID)
 	session.drainSupervisionInspection()
+	m.reconcileQuotaWaitAfterStoppedFinalization(ctx, session)
 	m.retryChildSettleWake(ctx, info)
 	if replyWatches != nil {
 		replyWatches.OnTurnSettled(ctx, session.ID, "")

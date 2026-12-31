@@ -96,6 +96,7 @@ type SessionMeta struct {
 	// Older metadata omits it and is recovered from the existing prompt history.
 	RestartBoundary *SessionRestartCheckpoint `json:"restart_boundary,omitzero"`
 	EarlyStopRetry  SessionEarlyStopRetry     `json:"early_stop_retry,omitzero"`
+	QuotaWaitTTL    *SessionQuotaWaitTTL      `json:"quota_wait_ttl,omitzero"`
 	// Derivation and ImportedContext describe sessions created by continue, fork, or move.
 	SidePromotion   *SessionSidePromotion   `json:"side_promotion,omitzero"`
 	Derivation      *SessionDerivation      `json:"derivation,omitzero"`

@@ -47,6 +47,7 @@ type promptPumpRun struct {
 
 // runPromptPumpLoop tracks tool ingress before coalescing and flushes boundaries with pending steering.
 func (m *Manager) runPromptPumpLoop(run *promptPumpRun) {
+	m.quotaWaitTrack.beginTurn(run.session, run.turnState)
 	loop := promptPumpLoopState{source: run.source, runtime: run.runtime, activity: run.activity}
 	coalescer := &promptChunkCoalescer{}
 	for {
@@ -93,6 +94,9 @@ func (m *Manager) batchPromptPumpEvent(
 	event acp.AgentEvent,
 	runtimeEvent bool,
 ) bool {
+	if isProviderWorkEvent(event.Type) {
+		run.turnState.providerWorkReceived = true
+	}
 	if run.session.hasProviderSecretRedactions() {
 		hadText := event.Text != ""
 		event = coalescer.redactReply(event)
@@ -293,12 +297,7 @@ func (m *Manager) finishPromptPump(
 	if activity != nil {
 		activity.stop()
 	}
-	m.revalidateSettledWorkSignals(lifecycleCtx, session)
-	if fatalPromptFailure == nil {
-		m.recordTurnEndedEarly(lifecycleCtx, session, turnState)
-	}
-	turn := m.settledPromptTurn(lifecycleCtx, session, turnState, fatalPromptFailure)
-	m.recordTurnFailed(lifecycleCtx, session, turn)
+	turn := m.settlePromptTurnStatusLocked(lifecycleCtx, session, turnState, fatalPromptFailure)
 	m.settlePromptAttention(lifecycleCtx, session, before, turn, activity)
 	if session != nil {
 		session.supervisionInspectMu.Unlock()
@@ -312,6 +311,11 @@ func (m *Manager) finishPromptPump(
 		m.settleTurnCheckpoint(turnState.checkpoint)
 	}
 	m.finishManagedInputPrompt(lifecycleCtx, session, turnState)
+	if session != nil && turnState != nil {
+		// Before the slot is free, because the queue can then send the row of this turn.
+		m.settleUnfinishedQuotaWait(lifecycleCtx, turnState)
+		m.quotaWaitTrack.endTurn(session.ID, turnState.turnID)
+	}
 	m.releasePromptSlot(session, turnState, fatalPromptFailure)
 	if identityErr == nil {
 		m.notifyTurnExtraction(lifecycleCtx, before, identity)
@@ -324,21 +328,58 @@ func (m *Manager) finishPromptPump(
 		}
 	}
 	endPromptTurnTrace(session, turnState, outcome, outcomeErr)
+	m.finalizePromptPumpExit(lifecycleCtx, session, turnState, out, fatal)
+}
+
+func (m *Manager) settlePromptTurnStatusLocked(
+	lifecycleCtx context.Context,
+	session *Session,
+	turnState *promptTurnDispatchState,
+	fatalPromptFailure *store.SessionFailure,
+) settledTurn {
+	m.revalidateSettledWorkSignals(lifecycleCtx, session)
+	quotaWaiting := turnState != nil && turnState.quotaWaitEntered
+	quotaExhausted := turnState != nil && turnState.quotaWaitExhausted
+	if fatalPromptFailure == nil && !quotaWaiting {
+		if quotaExhausted && session != nil {
+			m.setEndedEarly(lifecycleCtx, session, turnState.turnID)
+		} else {
+			m.recordTurnEndedEarly(lifecycleCtx, session, turnState)
+		}
+	}
+	turn := m.settledPromptTurn(lifecycleCtx, session, turnState, fatalPromptFailure)
+	if !quotaWaiting && !quotaExhausted {
+		m.recordTurnFailed(lifecycleCtx, session, turn)
+	}
+	return turn
+}
+
+func (m *Manager) finalizePromptPumpExit(
+	lifecycleCtx context.Context,
+	session *Session,
+	turnState *promptTurnDispatchState,
+	out chan<- acp.AgentEvent,
+	fatal *promptPumpFatal,
+) {
 	if session == nil {
 		closePromptOutput(out)
 		return
 	}
-	if fatalPromptFailure != nil {
+	if fatal != nil && fatal.failure != nil {
 		if fatal.finalizationOwned {
 			m.finalizeSessionAfterFatalPromptFailure(lifecycleCtx, session, fatal)
-			closePromptOutput(out)
-			return
+		} else {
+			m.stopSessionAfterFatalPromptFailure(lifecycleCtx, session, fatal.failure, fatal.errorText)
 		}
-		m.stopSessionAfterFatalPromptFailure(lifecycleCtx, session, fatal.failure, fatal.errorText)
 		closePromptOutput(out)
 		return
 	}
 	closePromptOutput(out)
+	quotaWaiting := turnState != nil && turnState.quotaWaitEntered
+	quotaExhausted := turnState != nil && turnState.quotaWaitExhausted
+	if !quotaWaiting && !quotaExhausted {
+		m.quotaGateOnTurnFinished(session.ID, m.hasMoreQueuedRowsForSession(lifecycleCtx, session.ID))
+	}
 	m.startNextQueuedInputPrompt(session.ID)
 }
 

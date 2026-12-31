@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/vault"
 )
@@ -53,6 +54,17 @@ type ProviderCredentialSlotResolver interface {
 		profileID string,
 		slots []compozyconfig.ProviderCredentialSlot,
 	) ([]compozyconfig.ProviderCredentialSlot, error)
+}
+
+// ProfileProviderConfigResolver applies profile-specific provider config overrides
+// (such as auth_mode = "bound_secret") without mutating the shared base config.
+type ProfileProviderConfigResolver interface {
+	ResolveProviderConfig(
+		ctx context.Context,
+		providerID string,
+		profileID string,
+		base compozyconfig.ProviderConfig,
+	) (compozyconfig.ProviderConfig, error)
 }
 
 // EnvSecretResolver resolves env: secret refs from an environment lookup.
@@ -123,14 +135,16 @@ type LiveProviderSourcesConfig struct {
 	BaseEnv        []string
 	SecretResolver ProviderSecretResolver
 	// CredentialSlots applies the credentials of the profile. Nil keeps the configured ones.
-	CredentialSlots ProviderCredentialSlotResolver
-	HTTPClient      *http.Client
-	CommandExecutor DiscoveryCommandExecutor
-	ACPProbe        ACPModelProbe
-	CodexProbe      CodexModelProbe
-	DefaultTimeout  time.Duration
-	RefreshTTL      time.Duration
-	WorkingDir      string
+	CredentialSlots     ProviderCredentialSlotResolver
+	ProfileProviders    ProfileProviderConfigResolver
+	HTTPClient          *http.Client
+	CommandExecutor     DiscoveryCommandExecutor
+	ACPProbe            ACPModelProbe
+	CodexProbe          CodexModelProbe
+	ProviderRouteSource acp.ProviderRouteSource
+	DefaultTimeout      time.Duration
+	RefreshTTL          time.Duration
+	WorkingDir          string
 }
 
 // NewLiveProviderSources creates provider_live sources for known provider adapters.
@@ -218,21 +232,23 @@ func NewLiveProviderSource(
 		workingDir = resolvedDir
 	}
 	return &LiveProviderSource{
-		providerID:      trimmedProviderID,
-		provider:        compozyconfig.CloneProviderConfig(provider),
-		adapter:         adapter,
-		sourceID:        sourceID,
-		homePaths:       cfg.HomePaths,
-		baseEnv:         slices.Clone(cfg.BaseEnv),
-		secretResolver:  secretResolver,
-		credentialSlots: cfg.CredentialSlots,
-		httpClient:      cfg.HTTPClient,
-		commandExecutor: executor,
-		acpProbe:        acpProbe,
-		codexProbe:      codexProbe,
-		defaultTimeout:  timeout,
-		refreshTTL:      refreshTTL,
-		workingDir:      workingDir,
+		providerID:          trimmedProviderID,
+		provider:            compozyconfig.CloneProviderConfig(provider),
+		adapter:             adapter,
+		sourceID:            sourceID,
+		homePaths:           cfg.HomePaths,
+		baseEnv:             slices.Clone(cfg.BaseEnv),
+		secretResolver:      secretResolver,
+		credentialSlots:     cfg.CredentialSlots,
+		profileProviders:    cfg.ProfileProviders,
+		httpClient:          cfg.HTTPClient,
+		commandExecutor:     executor,
+		acpProbe:            acpProbe,
+		codexProbe:          codexProbe,
+		providerRouteSource: cfg.ProviderRouteSource,
+		defaultTimeout:      timeout,
+		refreshTTL:          refreshTTL,
+		workingDir:          workingDir,
 	}, nil
 }
 
@@ -243,20 +259,22 @@ func SourceKindProviderLiveID(providerID string) string {
 
 // LiveProviderSource performs provider model discovery for one provider.
 type LiveProviderSource struct {
-	providerID      string
-	adapter         liveProviderAdapter
-	sourceID        string
-	homePaths       compozyconfig.HomePaths
-	baseEnv         []string
-	secretResolver  ProviderSecretResolver
-	credentialSlots ProviderCredentialSlotResolver
-	httpClient      *http.Client
-	commandExecutor DiscoveryCommandExecutor
-	acpProbe        ACPModelProbe
-	codexProbe      CodexModelProbe
-	defaultTimeout  time.Duration
-	refreshTTL      time.Duration
-	workingDir      string
+	providerID          string
+	adapter             liveProviderAdapter
+	sourceID            string
+	homePaths           compozyconfig.HomePaths
+	baseEnv             []string
+	secretResolver      ProviderSecretResolver
+	credentialSlots     ProviderCredentialSlotResolver
+	profileProviders    ProfileProviderConfigResolver
+	httpClient          *http.Client
+	commandExecutor     DiscoveryCommandExecutor
+	acpProbe            ACPModelProbe
+	codexProbe          CodexModelProbe
+	providerRouteSource acp.ProviderRouteSource
+	defaultTimeout      time.Duration
+	refreshTTL          time.Duration
+	workingDir          string
 
 	// providerMu guards the provider config and the discoveries it produced.
 	providerMu sync.RWMutex
@@ -337,17 +355,19 @@ func (s *LiveProviderSource) CloneWithProvider(
 	next := compozyconfig.CloneProviderConfig(provider)
 	changed := s.discoveryConfigChanged(s.providerSnapshot(), next)
 	clone, err := NewLiveProviderSource(s.providerID, next, &LiveProviderSourcesConfig{
-		HomePaths:       s.homePaths,
-		BaseEnv:         s.baseEnv,
-		SecretResolver:  s.secretResolver,
-		CredentialSlots: s.credentialSlots,
-		HTTPClient:      s.httpClient,
-		CommandExecutor: s.commandExecutor,
-		ACPProbe:        s.acpProbe,
-		CodexProbe:      s.codexProbe,
-		DefaultTimeout:  s.defaultTimeout,
-		RefreshTTL:      s.refreshTTL,
-		WorkingDir:      s.workingDir,
+		HomePaths:           s.homePaths,
+		BaseEnv:             s.baseEnv,
+		SecretResolver:      s.secretResolver,
+		CredentialSlots:     s.credentialSlots,
+		ProfileProviders:    s.profileProviders,
+		HTTPClient:          s.httpClient,
+		CommandExecutor:     s.commandExecutor,
+		ACPProbe:            s.acpProbe,
+		CodexProbe:          s.codexProbe,
+		ProviderRouteSource: s.providerRouteSource,
+		DefaultTimeout:      s.defaultTimeout,
+		RefreshTTL:          s.refreshTTL,
+		WorkingDir:          s.workingDir,
 	})
 	if err != nil {
 		return nil, false, err
@@ -398,8 +418,9 @@ func (s *LiveProviderSource) ListModels(ctx context.Context, opts ListOptions) (
 		return nil, nil
 	}
 	now := defaultNow(opts.Now)
+	runtimeRouteID := s.currentRuntimeRouteID()
 	rows, err := s.discover(ctx, opts.ExecutionContext, now)
-	s.recordDiscovery(opts.ExecutionContext, now, rows, err)
+	s.recordDiscovery(opts.ExecutionContext, runtimeRouteID, now, rows, err)
 	return rows, err
 }
 
@@ -409,9 +430,15 @@ func (s *LiveProviderSource) discover(
 	executionContext CatalogExecutionContext,
 	now time.Time,
 ) ([]ModelRow, error) {
-	provider := s.providerSnapshot()
+	provider, err := s.resolveProfileProvider(ctx, executionContext.ProfileID, s.providerSnapshot())
+	if err != nil {
+		return nil, err
+	}
 	target, err := s.discoveryTarget(provider)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.verifyPlannedDiscoveryFingerprint(provider, target, executionContext.CommandFingerprint); err != nil {
 		return nil, err
 	}
 	env, err := s.discoveryEnv(ctx, provider, executionContext.ProfileID)
@@ -449,8 +476,15 @@ func (s *LiveProviderSource) discover(
 		}
 		return rows, nil
 	case liveDiscoveryACP:
-		provider.Command = target.command
-		rows, err := s.listACP(runCtx, provider, env, timeout, now)
+		rows, err := s.listACP(
+			runCtx,
+			provider,
+			target.command,
+			env,
+			executionContext.CommandFingerprint,
+			timeout,
+			now,
+		)
 		if err != nil {
 			return nil, err
 		}

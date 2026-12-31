@@ -890,3 +890,54 @@ func TestAutoPermissionDegradation(t *testing.T) {
 		})
 	}
 }
+
+func TestStartOptsValueSizeAndRoutingOwnership(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should keep StartOpts strictly below the 512-byte value copy threshold", func(t *testing.T) {
+		t.Parallel()
+		if got := reflect.TypeFor[StartOpts]().Size(); got >= 512 {
+			t.Fatalf("StartOpts size = %d bytes, want < 512", got)
+		}
+	})
+
+	t.Run("Should isolate provider routing ownership across value copies and clears", func(t *testing.T) {
+		t.Parallel()
+		var zero StartOpts
+		if zero.ProviderRouteValue() != nil || zero.ModelOwnersValue() != nil || zero.ModelFilterProviderValue() != "" {
+			t.Fatalf("zero StartOpts routing accessors returned non-empty values")
+		}
+		if zero.PermissionEventHandlerValue() != nil {
+			t.Fatal("zero StartOpts PermissionEventHandlerValue() != nil")
+		}
+
+		sourceOwners := map[string]string{"gpt-5.4": "openai"}
+		route := newTestBoundProviderRoute("route-1", "openai", "openai", "http://127.0.0.1:8317/v1", nil)
+		var base StartOpts
+		base.SetProviderRouting(route, sourceOwners, " codex ")
+		sourceOwners["gpt-5.4"] = "mutated"
+		if got := base.ModelOwnersValue()["gpt-5.4"]; got != "openai" {
+			t.Fatalf("ModelOwnersValue()[gpt-5.4] = %q, want openai", got)
+		}
+		if got := base.ModelFilterProviderValue(); got != "codex" {
+			t.Fatalf("ModelFilterProviderValue() = %q, want codex", got)
+		}
+
+		copied := base
+		copied.SetProviderRoute(nil, nil)
+		if base.ProviderRouteValue() == nil || base.ProviderRouteValue().Identity() != "route-1" {
+			t.Fatalf("mutating copy cleared base route: %v", base.ProviderRouteValue())
+		}
+		if copied.ProviderRouteValue() != nil || copied.ModelFilterProviderValue() != "codex" {
+			t.Fatalf(
+				"copied route=%v filter=%q, want nil and codex",
+				copied.ProviderRouteValue(),
+				copied.ModelFilterProviderValue(),
+			)
+		}
+		copied.SetProviderRouting(nil, nil, "")
+		if copied.ProviderRouting != nil {
+			t.Fatalf("cleared ProviderRouting = %+v, want nil", copied.ProviderRouting)
+		}
+	})
+}

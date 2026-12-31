@@ -6,6 +6,7 @@ type configOverlay struct {
 	UserScope     struct {
 		WorkDir *string `toml:"work_dir"`
 	} `toml:"user_scope"`
+	ProviderProxy    *providerProxyOverlay      `toml:"provider_proxy"`
 	ProviderUsage    *providerUsageOverlay      `toml:"provider_usage"`
 	ProviderAdapters *providerAdaptersOverlay   `toml:"provider_adapters"`
 	Credentials      *credentialsOverlay        `toml:"credentials"`
@@ -53,6 +54,9 @@ type configOverlay struct {
 func (o *configOverlay) Apply(dst *Config) error {
 	if o.UserScope.WorkDir != nil {
 		dst.UserScope.WorkDir = *o.UserScope.WorkDir
+	}
+	if o.ProviderProxy != nil {
+		dst.ProviderProxy = o.ProviderProxy.config()
 	}
 	if o.ProviderUsage != nil {
 		if err := o.ProviderUsage.Apply(&dst.ProviderUsage); err != nil {

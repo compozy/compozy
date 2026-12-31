@@ -54,35 +54,24 @@ func (m *Manager) ensurePromptRuntime(
 	if mcpChanged {
 		return m.reloadActivationRuntime(ctx, session, &snapshot, *selection, reloadReason)
 	}
-	if canReusePromptRuntime(&snapshot, *selection, mcpChanged) {
+	routeChanged, err := m.providerProxyRouteChanged(ctx, session, &snapshot, *selection)
+	if err != nil {
+		return nil, err
+	}
+	if canReusePromptRuntime(&snapshot, *selection, routeChanged) {
 		return snapshot.process, nil
 	}
 	plan, err := m.preparePromptRuntimePlanForRoute(ctx, session, *selection, "", nil)
 	if err != nil {
 		return nil, err
 	}
-	if canReusePromptRuntime(&snapshot, plan.selection, mcpChanged) {
+	if canReusePromptRuntime(&snapshot, plan.selection, routeChanged) {
 		return snapshot.process, nil
 	}
 	if err := m.validateExplicitStartModel(ctx, &plan.runtime, &plan.spec); err != nil {
 		return nil, err
 	}
-	if snapshot.process == nil {
-		if proc, handled, err := m.bindUnboundPromptRuntime(ctx, session, &snapshot, plan); handled {
-			return proc, err
-		}
-	}
-	if snapshot.process != nil &&
-		strings.TrimSpace(snapshot.selection.Provider) == strings.TrimSpace(plan.selection.Provider) {
-		runtimeProvider := firstTrimmedNonEmpty(plan.runtime.agent.RuntimeProvider, plan.runtime.agent.Provider)
-		if RuntimeStrategyForProvider(runtimeProvider) == acp.RuntimeApplicationSessionConfig {
-			if configurator, ok := m.driver.(RuntimeConfigurator); ok {
-				return m.configureOrReplacePromptRuntime(ctx, session, configurator, &snapshot, plan)
-			}
-		}
-	}
-
-	return m.replacePromptRuntime(ctx, session, &snapshot, plan)
+	return m.applyPromptRuntimePlan(ctx, session, &snapshot, plan, routeChanged)
 }
 
 func (m *Manager) configureOrReplacePromptRuntime(
@@ -258,7 +247,7 @@ func (m *Manager) replacePromptRuntime(
 
 	// A fork child's first bind loads its pending native clone instead of replaying.
 	native := m.prepareNativeBootstrapBind(session, snapshot, plan)
-	if native == nil && plan.reloadACPSessionID != "" {
+	if native == nil && snapshot.process == nil && plan.reloadACPSessionID != "" {
 		plan.spec.acpSessionID = plan.reloadACPSessionID
 		plan.spec.resumeReplay = false
 	}

@@ -25,6 +25,9 @@ const (
 	// that its task succeeded or that an operator canceled it.
 	CauseOwnerReleased
 	CauseMove
+	// CauseQuotaWait records a silent-turn quota-wait cancellation so a failed turn stop
+	// preserves the pending wait row instead of attributing the stop to an operator request.
+	CauseQuotaWait
 )
 
 const stopDetailInactivity = "inactivity"
@@ -58,6 +61,8 @@ func (cause StopCause) String() string {
 		return "conversation_rewind"
 	case CauseSpawnTTLExpired:
 		return "spawn_ttl_expired"
+	case CauseQuotaWait:
+		return "quota_wait"
 	default:
 		return ""
 	}

@@ -1,4 +1,17 @@
 {
+    "daemon_errors_provider_proxy_status": "Verifique o estado do proxy dos provedores.",
+    "daemon_errors_provider_proxy_checking": "Verificando o proxy dos provedores.",
+    "daemon_errors_provider_proxy_management_key_missing": "O proxy dos provedores não tem chave de gerenciamento. Adicione a chave de gerenciamento para testar contas e ver os limites.",
+    "daemon_errors_provider_proxy_client_key_refused": "O proxy dos provedores recusou a chave do cliente.",
+    "daemon_errors_provider_proxy_management_key_refused": "O proxy dos provedores recusou a chave de gerenciamento. O CompozyOS só tentará novamente quando você mudar a chave.",
+    "daemon_errors_provider_proxy_update_required": "Esta versão do CLIProxyAPI não tem a API de gerenciamento v8.",
+    "daemon_errors_provider_proxy_address_not_allowed": "Use https ou use http com um endereço deste computador ou da rede privada.",
+    "daemon_errors_provider_proxy_private_http_acknowledgement_required": "Confirme que este endereço HTTP de rede privada envia credenciais sem criptografia antes de conectar.",
+    "daemon_errors_provider_proxy_operator_only": "Somente o operador pode alterar o proxy dos provedores.",
+    "daemon_errors_provider_proxy_provider_unsupported": "Este provedor não pode usar o proxy dos provedores.",
+    "daemon_errors_provider_proxy_account_not_found": "A conta do proxy dos provedores não foi encontrada.",
+    "daemon_errors_provider_proxy_account_recheck_ineligible": "Esta conta está desativada ou precisa de login.",
+    "daemon_errors_provider_proxy_unreachable": "O proxy dos provedores não responde.",
     "daemon_errors_computer_update_required": "Atualize o outro computador para receber mensagens e comandos de agentes.",
     "daemon_errors_computer_not_added": "Este computador está na sua conta. Adicione-o com compozy__computer_add.",
     "daemon_errors_computer_connection_changed": "A conexão mudou antes da chamada. Nada foi enviado. Tente novamente.",
@@ -1149,5 +1162,7 @@
     "daemon_errors_approval_no_longer_valid": "As regras atuais não permitem mais esta ação.",
     "daemon_errors_operation_proof_required": "Leia o resultado correspondente na mesma conta ou consulte o operador.",
     "daemon_errors_operation_not_uncertain": "Só é possível resolver operações incertas.",
-    "daemon_errors_operation_uncertain": "A ação pode ter sido concluída. Confira o resultado antes de tentar novamente."
+    "daemon_errors_operation_uncertain": "A ação pode ter sido concluída. Confira o resultado antes de tentar novamente.",
+    "daemon_errors_provider_proxy_agent_unsupported": "Este adaptador de provedor não pode usar o proxy de provedores. Atualize o adaptador.",
+    "daemon_errors_provider_proxy_no_account": "Nenhuma conta deste provedor no proxy está conectada. Entre novamente no CLIProxyAPI."
 }

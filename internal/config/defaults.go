@@ -32,6 +32,7 @@ func defaultSessionConfig() SessionConfig {
 func DefaultWithHome(homePaths HomePaths) Config {
 	return Config{
 		Cases:            CasesConfig{Retention: 8760 * time.Hour},
+		ProviderProxy:    DefaultProviderProxyConfig(),
 		ProviderUsage:    DefaultProviderUsageConfig(),
 		ProviderAdapters: DefaultProviderAdaptersConfig(),
 		Credentials:      CredentialsConfig{RequestTTL: "24h", MaxGrant: "8h"},

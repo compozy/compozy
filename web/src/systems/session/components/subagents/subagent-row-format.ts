@@ -7,6 +7,7 @@ import {
   isSubagentLive,
   subagentDisplay,
   subagentRosterGroups,
+  subagentWaitsForQuota,
   type SubagentCounts,
   type SubagentLineTwoTone,
 } from "./subagent-format";
@@ -81,7 +82,7 @@ export interface SubagentLiveLine {
 /** The row's third line: the failure, or what a live subagent is doing right now. */
 export function subagentLiveLine(
   subagent: SubagentView,
-  options: { stale?: boolean } = {},
+  options: { stale?: boolean; now?: number } = {},
   locale: Locale = getLocale()
 ): SubagentLiveLine | null {
   const display = subagentDisplay(subagent, options, locale);
@@ -91,6 +92,7 @@ export function subagentLiveLine(
   }
   if (display.glyph === "stopped") return { verb: "", text: display.word, tone: "default" };
   if (display.tone !== "live" && display.tone !== "attention") return null;
+  if (subagentWaitsForQuota(subagent)) return { verb: "", text: display.word, tone: "default" };
   // A settled child working again stops updating `progress`, so its text would be frozen.
   if (!isSubagentLive(subagent.status)) return { verb: "", text: display.word, tone: "default" };
   const progress = firstLine(subagent.progress);

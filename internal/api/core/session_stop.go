@@ -45,17 +45,9 @@ func (h *BaseHandlers) stopSessionWithResult(
 		pending = settlements.HasPendingStopSettlement(info.ID)
 	}
 	if info.State == session.StateStopped && !pending {
-		if children != nil {
-			children.RequestStopDescendants(c.Request.Context(), info.WorkspaceID, info.ID)
-		}
-		if !h.finishProcessPolicy(c, info, policy) {
+		if h.handleAlreadyStoppedSession(c, info, policy, children) {
 			return
 		}
-		c.JSON(http.StatusOK, contract.SessionStopPayload{
-			SessionID: info.ID, Status: "already-stopped", State: info.State,
-			Verified: true, Escalated: info.StopEscalated, StopCause: sessionStopCause(info),
-		})
-		return
 	}
 	manager, ok := h.Sessions.(SessionStopManager)
 	if !ok {
@@ -99,6 +91,40 @@ func (h *BaseHandlers) stopSessionWithResult(
 		return
 	}
 	c.JSON(http.StatusOK, SessionStopOutcomePayload(info.ID, outcome))
+}
+
+// handleAlreadyStoppedSession cancels waiting quota rows for a stopped session. If a quota reopen
+// or another resume is already active (or the session became live), it returns false so the caller
+// stops the session through the normal stop path with the request's actor.
+func (h *BaseHandlers) handleAlreadyStoppedSession(
+	c *gin.Context,
+	info *session.Info,
+	policy contract.SessionProcessPolicy,
+	children SessionDescendantStopper,
+) bool {
+	if canceler, ok := h.Sessions.(interface {
+		CancelStoppedSessionQuotaWaits(context.Context, string) error
+	}); ok {
+		if err := canceler.CancelStoppedSessionQuotaWaits(c.Request.Context(), info.ID); err != nil {
+			h.respondError(c, StatusForSessionError(err), err)
+			return true
+		}
+	}
+	if checker, ok := h.Sessions.(interface{ HasActiveResumeOrLive(string) bool }); ok &&
+		checker.HasActiveResumeOrLive(info.ID) {
+		return false
+	}
+	if children != nil {
+		children.RequestStopDescendants(c.Request.Context(), info.WorkspaceID, info.ID)
+	}
+	if !h.finishProcessPolicy(c, info, policy) {
+		return true
+	}
+	c.JSON(http.StatusOK, contract.SessionStopPayload{
+		SessionID: info.ID, Status: "already-stopped", State: info.State,
+		Verified: true, Escalated: info.StopEscalated, StopCause: sessionStopCause(info),
+	})
+	return true
 }
 
 // SessionStopOutcomePayload projects the shared stop result without fabricating termination.
@@ -172,6 +198,9 @@ func sessionStopCause(info *session.Info) string {
 	case store.StopError:
 		if info.StopDetail == "process exited unexpectedly" {
 			return session.CauseProcessExited.String()
+		}
+		if info.StopDetail == "quota wait turn stop failed" {
+			return session.CauseQuotaWait.String()
 		}
 		return session.CauseFailed.String()
 	default:

@@ -364,6 +364,16 @@ func registerWebhookRoutes(api gin.IRouter, handlers *Handlers) {
 }
 
 func registerProviderUsageRoutes(api gin.IRouter, handlers *Handlers) {
+	api.GET("/provider-proxy", handlers.ProviderProxyRequest)
+	api.PUT("/provider-proxy", handlers.privilegedMutationGuard(), handlers.ProviderProxyRequest)
+	api.PATCH("/provider-proxy", handlers.privilegedMutationGuard(), handlers.ProviderProxyRequest)
+	api.DELETE("/provider-proxy", handlers.privilegedMutationGuard(), handlers.ProviderProxyRequest)
+	api.POST("/provider-proxy/check", handlers.privilegedMutationGuard(), handlers.ProviderProxyRequest)
+	api.POST(
+		"/provider-proxy/accounts/:account_id/recheck",
+		handlers.privilegedMutationGuard(),
+		handlers.RecheckProviderProxyAccount,
+	)
 	api.GET("/provider-usage", handlers.ListProviderUsage)
 	api.GET("/provider-usage/providers/:provider_id", handlers.ListProviderUsage)
 	api.POST("/provider-usage/refresh", handlers.RefreshProviderUsage)

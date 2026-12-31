@@ -760,6 +760,8 @@ describe("Fable context surface corrections", () => {
 // and a bind-time `route_not_found` in the daemon's own words; roots show no Origin section.
 // A session that another one started names its creator (US-009): a hidden creator is only "Another
 // session", and the record of a deleted one or of one on a device stays without a link.
+// A session that runs through the provider proxy says so (US-003) and shows neither the route
+// identity nor an account, also when it has no origin. A direct session says nothing about it.
 // Owning layer: the inspector Origin section. Canonical suite: this file.
 function renderOrigin(ui: Parameters<typeof render>[0]) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -937,6 +939,38 @@ describe("SessionInspector — origin", () => {
     expect(screen.getByTestId("ledger-started-by")).toHaveTextContent("Another session");
     expect(within(screen.getByTestId("ledger-started-by")).queryByRole("button")).toBeNull();
     expect(screen.queryByTestId("ledger-origin")).toBeNull();
+  });
+
+  it("Should name the provider proxy as the account of a routed root session", () => {
+    renderOrigin(
+      <SessionInspector
+        session={{
+          ...deriveSourceSessionFixture,
+          runtime: { ...deriveSourceSessionFixture.runtime, provider_route: "proxy" },
+        }}
+      />
+    );
+
+    const account = screen.getByTestId("ledger-account");
+    expect(within(account).getByText("Account")).toBeInTheDocument();
+    expect(within(account).getByText("Through the provider proxy")).toBeInTheDocument();
+    expect(screen.queryByTestId("ledger-origin")).toBeNull();
+  });
+
+  it("Should name no account for a session that uses the direct sign-in", () => {
+    const direct = { ...deriveSourceSessionFixture.runtime, provider_route: "direct" };
+    const { unmount } = renderOrigin(
+      <SessionInspector session={{ ...deriveSourceSessionFixture, runtime: direct }} />
+    );
+    expect(screen.queryByTestId("session-inspector-origin")).toBeNull();
+
+    // The section stays for its other facts, without the account.
+    unmount();
+    renderOrigin(
+      <SessionInspector session={{ ...startedBy({ hidden: true }), runtime: direct }} />
+    );
+    expect(screen.getByTestId("ledger-started-by")).toBeInTheDocument();
+    expect(screen.queryByTestId("ledger-account")).toBeNull();
   });
 
   it("Should show no Origin section for a root session", () => {

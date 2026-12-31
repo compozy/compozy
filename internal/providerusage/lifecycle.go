@@ -243,6 +243,11 @@ func (s *Manager) SetRefreshInterval(interval time.Duration) {
 		return
 	}
 	s.options.RefreshInterval = interval
+	for _, collector := range s.options.Collectors {
+		if setter, ok := collector.(RefreshIntervalSetter); ok {
+			setter.SetRefreshInterval(interval)
+		}
+	}
 	if s.enabled && s.scheduler != nil && !s.scheduler.initial {
 		s.scheduler.timer.Reset(interval)
 	}
@@ -269,6 +274,57 @@ func (s *Manager) SetRefreshInterval(interval time.Duration) {
 		if changed {
 			s.changedLocked(p)
 		}
+	}
+}
+
+// NotifyCollectorSourceChanged reconciles live profiles and triggers background collection
+// for targets owned by collectorID without resetting their published snapshots.
+func (s *Manager) NotifyCollectorSourceChanged(ctx context.Context, collectorID string, providerIDs ...string) {
+	s.mu.Lock()
+	if !s.enabled || s.stopped {
+		s.mu.Unlock()
+		return
+	}
+	profiles := make([]string, 0, len(s.profiles))
+	for profile := range s.profiles {
+		profiles = append(profiles, profile)
+	}
+	s.mu.Unlock()
+	for _, profile := range profiles {
+		if ctx.Err() != nil {
+			return
+		}
+		if err := s.resolve(ctx, profile); err != nil {
+			continue
+		}
+		s.mu.Lock()
+		p := s.profiles[profile]
+		if !s.enabled || s.stopped || p == nil {
+			s.mu.Unlock()
+			continue
+		}
+		var ids []string
+		for _, id := range p.order {
+			state := p.targets[id]
+			if state == nil || state.target.Status != "" || state.target.Collector() != collectorID {
+				continue
+			}
+			if len(providerIDs) > 0 && !slices.Contains(providerIDs, id) {
+				continue
+			}
+			state.lastSuccess = time.Time{}
+			if a := s.accounts[state.accountKey]; a != nil {
+				a.success = nil
+			}
+			if state.flight != nil {
+				state.flight.sourceChanged = true
+			}
+			ids = append(ids, id)
+		}
+		if len(ids) > 0 {
+			s.admitFlightsLocked(p, ids, RefreshRequest{ProfileID: profile, Intent: IntentBackground})
+		}
+		s.mu.Unlock()
 	}
 }
 

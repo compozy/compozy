@@ -173,6 +173,11 @@ type Manager struct {
 	automaticProviderResolver     func(context.Context, *compozyconfig.Config) string
 	automaticProviderProbeTimeout time.Duration
 	providerAuthVerdicts          *authproviders.AuthVerdicts
+	providerProxy                 ProviderProxyRouter
+	providerPools                 ProviderPools
+	quotaGate                     quotaGate
+	quotaBootScan                 quotaBootScan
+	quotaWaitTrack                quotaWaitTracker
 	repeatPolicy                  atomic.Pointer[repeatPolicy]
 	mcpAuthority                  atomic.Pointer[MCPAuthorityResolver]
 	instanceCeiling               InstanceCeilingReader
@@ -249,6 +254,7 @@ type Manager struct {
 	asyncResumeWaitEntered  func()
 	pendingPromptAdmissions map[string]int
 	queuedInputSelectors    map[string]bool
+	quotaReopen             quotaReopenTracker
 	providerLimits          providerLimits
 	spawnMu                 ctxlock.Mutex
 	managedInputMu          sync.Mutex

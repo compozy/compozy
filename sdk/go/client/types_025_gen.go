@@ -7,6 +7,106 @@ import (
 	"time"
 )
 
+// ProviderUsageTraySignal is a daemon API value.
+type ProviderUsageTraySignal struct {
+	ProviderID  string     `json:"provider_id"`
+	WindowID    string     `json:"window_id"`
+	Label       string     `json:"label"`
+	UsedPercent float64    `json:"used_percent"`
+	ResetsAt    *time.Time `json:"resets_at"`
+	Severity    string     `json:"severity"`
+	Stale       bool       `json:"stale"`
+}
+
+// ProviderUsageWindow is a daemon API value.
+type ProviderUsageWindow struct {
+	ID              string               `json:"id"`
+	Label           string               `json:"label"`
+	Kind            string               `json:"kind"`
+	DurationSeconds *int64               `json:"duration_seconds"`
+	UsedPercent     *float64             `json:"used_percent"`
+	Used            *ProviderUsageAmount `json:"used"`
+	Limit           *ProviderUsageAmount `json:"limit"`
+	ResetsAt        *time.Time           `json:"resets_at"`
+	ResetText       string               `json:"reset_text"`
+}
+
+// PullRequestState is a daemon API value.
+type PullRequestState string
+
+// PushError is a daemon API value.
+type PushError struct {
+	Code    string    `json:"code"`
+	Message string    `json:"message"`
+	At      time.Time `json:"at"`
+}
+
+// PushStatus is a daemon API value.
+type PushStatus struct {
+	Enabled      bool       `json:"enabled"`
+	Preview      string     `json:"preview"`
+	Recipients   int        `json:"recipients"`
+	Unattested   int        `json:"unattested"`
+	Backlog      int        `json:"backlog"`
+	LastEventAt  *time.Time `json:"last_event_at"`
+	LastError    *PushError `json:"last_error"`
+	LastStage    string     `json:"last_stage,omitempty"`
+	LastPlatform string     `json:"last_platform,omitempty"`
+}
+
+// PushTestOutcome is a daemon API value.
+type PushTestOutcome struct {
+	DeviceID      DeviceID `json:"device_id"`
+	Name          string   `json:"name,omitempty"`
+	Stage         string   `json:"stage"`
+	Reason        string   `json:"reason,omitempty"`
+	ProviderCode  string   `json:"provider_code,omitempty"`
+	Platform      string   `json:"platform,omitempty"`
+	Preview       string   `json:"preview,omitempty"`
+	PreviewReason string   `json:"preview_reason,omitempty"`
+}
+
+// PutCredentialSourceRequest is a daemon API value.
+type PutCredentialSourceRequest struct {
+	Token          string `json:"token"`
+	ResetApprovers bool   `json:"reset_approvers,omitzero"`
+}
+
+// PutCredentialSourceResponse is a daemon API value.
+type PutCredentialSourceResponse struct {
+	Source   CredentialSource `json:"source"`
+	Warnings []string         `json:"warnings"`
+}
+
+// PutLoopAnnotationsRequest is a daemon API value.
+type PutLoopAnnotationsRequest struct {
+	Annotations []LoopAnnotationPayload `json:"annotations"`
+}
+
+// PutLoopConfigRequest is a daemon API value.
+type PutLoopConfigRequest struct {
+	Config LoopConfig `json:"config"`
+}
+
+// PutLoopInputDefaultRequest is a daemon API value.
+type PutLoopInputDefaultRequest struct {
+	Scope LoopInputDefaultsScope `json:"scope"`
+	Value any                    `json:"value"`
+}
+
+// PutLoopInputDefaultsRequest is a daemon API value.
+type PutLoopInputDefaultsRequest struct {
+	Scope  LoopInputDefaultsScope `json:"scope"`
+	Values map[string]any         `json:"values"`
+}
+
+// PutResourceRequest is a daemon API value.
+type PutResourceRequest struct {
+	Scope           ResourceScope   `json:"scope"`
+	ExpectedVersion int64           `json:"expected_version,omitzero"`
+	Spec            json.RawMessage `json:"spec"`
+}
+
 // PutSettingsHookRequest is a daemon API value.
 type PutSettingsHookRequest struct {
 	Declaration SettingsHookDeclarationPayload `json:"declaration"`
@@ -111,6 +211,9 @@ type QuietWarning struct {
 	WarnedAt   time.Time  `json:"warned_at"`
 	StopAt     *time.Time `json:"stop_at"`
 }
+
+// QuotaWaitState is a daemon API value.
+type QuotaWaitState string
 
 // ReadEvidence is a daemon API value.
 type ReadEvidence struct {
@@ -335,114 +438,4 @@ type RemoteDiagnosis struct {
 // RemoteLinkRequest is a daemon API value.
 type RemoteLinkRequest struct {
 	LinkToken string `json:"link_token,omitempty"`
-}
-
-// RemoteLinkResponse is a daemon API value.
-type RemoteLinkResponse struct {
-	ComputerID              ComputerID `json:"computer_id,omitempty"`
-	Name                    string     `json:"name,omitempty"`
-	Enabled                 bool       `json:"enabled,omitzero"`
-	AttemptID               string     `json:"attempt_id,omitempty"`
-	VerificationURI         string     `json:"verification_uri,omitempty"`
-	VerificationURIComplete string     `json:"verification_uri_complete,omitempty"`
-	UserCode                string     `json:"user_code,omitempty"`
-	ExpiresAt               time.Time  `json:"expires_at,omitzero"`
-}
-
-// RemotePatchRequest is a daemon API value.
-type RemotePatchRequest struct {
-	Name                  *string `json:"name,omitempty"`
-	Enabled               *bool   `json:"enabled,omitempty"`
-	Direct                *bool   `json:"direct,omitempty"`
-	CloudRoute            *bool   `json:"cloud_route,omitempty"`
-	RequireDeviceApproval *bool   `json:"require_device_approval,omitempty"`
-}
-
-// RemotePushTestRequest is a daemon API value.
-type RemotePushTestRequest struct {
-	DeviceID DeviceID `json:"device_id,omitempty"`
-}
-
-// RemotePushTestResponse is a daemon API value.
-type RemotePushTestResponse struct {
-	EventID string            `json:"event_id"`
-	Results []PushTestOutcome `json:"results"`
-}
-
-// RemoteReply is a daemon API value.
-type RemoteReply struct {
-	Hop       int         `json:"hop"`
-	From      ReplySource `json:"from"`
-	WatchID   string      `json:"watch_id"`
-	Revision  int64       `json:"revision"`
-	Final     bool        `json:"final"`
-	Outcome   string      `json:"outcome"`
-	Text      string      `json:"text"`
-	Truncated bool        `json:"truncated"`
-	Interim   bool        `json:"interim"`
-}
-
-// RemoteReplyAckInput is a daemon API value.
-type RemoteReplyAckInput struct {
-	Nonce    string `json:"nonce"`
-	WatchID  string `json:"watch_id"`
-	Revision int64  `json:"revision"`
-}
-
-// RemoteReplyAckRequest is a daemon API value.
-type RemoteReplyAckRequest struct {
-	Request       RemoteReplyAckInput `json:"request"`
-	ComputerProof string              `json:"computer_proof,omitempty"`
-}
-
-// RemoteReplyFindInput is a daemon API value.
-type RemoteReplyFindInput struct {
-	Nonce     string `json:"nonce"`
-	RequestID string `json:"request_id"`
-}
-
-// RemoteReplyFindRequest is a daemon API value.
-type RemoteReplyFindRequest struct {
-	Request       RemoteReplyFindInput `json:"request"`
-	ComputerProof string               `json:"computer_proof,omitempty"`
-}
-
-// RemoteReplyFindResponse is a daemon API value.
-type RemoteReplyFindResponse struct {
-	Found     bool   `json:"found"`
-	WatchID   string `json:"watch_id,omitempty"`
-	SessionID string `json:"session_id,omitempty"`
-}
-
-// RemoteReplyPollInput is a daemon API value.
-type RemoteReplyPollInput struct {
-	Nonce   string        `json:"nonce"`
-	Cursors []ReplyCursor `json:"cursors"`
-}
-
-// RemoteReplyPollRequest is a daemon API value.
-type RemoteReplyPollRequest struct {
-	Request       RemoteReplyPollInput `json:"request"`
-	ComputerProof string               `json:"computer_proof,omitempty"`
-}
-
-// RemoteReplyPollResponse is a daemon API value.
-type RemoteReplyPollResponse struct {
-	Replies []RemoteReply `json:"replies"`
-	Closed  []ClosedWatch `json:"closed"`
-}
-
-// RemoteStatusResponse is a daemon API value.
-type RemoteStatusResponse struct {
-	ComputerID            ComputerID         `json:"computer_id"`
-	Name                  string             `json:"name"`
-	Enabled               bool               `json:"enabled"`
-	Diagnosis             *RemoteDiagnosis   `json:"diagnosis,omitempty"`
-	Listener              string             `json:"listener"`
-	Direct                DirectStatus       `json:"direct"`
-	CloudRoute            HostedStatus       `json:"cloud_route"`
-	Entitlement           *EntitlementStatus `json:"entitlement"`
-	ControlLink           string             `json:"control_link"`
-	RequireDeviceApproval bool               `json:"require_device_approval"`
-	Push                  *PushStatus        `json:"push,omitempty"`
 }

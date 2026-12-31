@@ -1,14 +1,16 @@
 import { useProfileReadScope } from "@/systems/profiles";
 import {
   hasProviderUsageTargets,
+  useProviderProxy,
   useProviderUsage,
   useProviderUsageActions,
   useProviderUsageOpenRefresh,
   useProviderUsageStream,
+  type ProviderProxyConnection,
   type ProviderUsageActions,
   type ProviderUsageState,
 } from "@/systems/provider-usage";
-import { useAllowProviderUsageKeychain } from "@/systems/settings";
+import { providerProxySettingsSearch, useAllowProviderUsageKeychain } from "@/systems/settings";
 
 import { useOsAppLauncher } from "./use-os-app-launcher";
 import { useProviderUsageHost, type ProviderUsageHost } from "./use-provider-usage-host";
@@ -25,10 +27,15 @@ export interface ProviderUsageSurfaceModel extends ProviderUsageHost {
    */
   trayVisible: boolean;
   actions: ProviderUsageActions;
+  /** The provider proxy behind the pooled accounts. */
+  connection: ProviderProxyConnection;
   /** Popover open: a background refresh for rows older than 60 s. */
   openRefresh: () => void;
   openUsage: () => void;
   openSettings: () => void;
+  openProxySettings: () => void;
+  /** Opens the proxy settings at the management key. */
+  addManagementKey: () => void;
 }
 
 /**
@@ -39,9 +46,9 @@ export interface ProviderUsageSurfaceModel extends ProviderUsageHost {
  */
 export function useProviderUsageSurface(): ProviderUsageSurfaceModel {
   const profile = useProfileReadScope().destination;
-  const usage = useProviderUsage(profile);
+  const read = useProviderUsage(profile);
   useProviderUsageStream(profile);
-  const host = useProviderUsageHost(usage.viewModel);
+  const host = useProviderUsageHost(read.viewModel);
   const launcher = useOsAppLauncher();
   const openSettings = () => launcher.openSettingsSection("provider-usage");
   const allowKeychain = useAllowProviderUsageKeychain(profile);
@@ -49,7 +56,11 @@ export function useProviderUsageSurface(): ProviderUsageSurfaceModel {
     allowKeychain,
     configure: openSettings,
   });
-  const openRefresh = useProviderUsageOpenRefresh(profile);
+  const refreshOld = useProviderUsageOpenRefresh(profile);
+  const { connection, viewModel } = useProviderProxy(profile, read.viewModel, {
+    remoteClient: host.remoteClient,
+  });
+  const usage = { ...read, viewModel };
   return {
     ...host,
     profile,
@@ -57,8 +68,16 @@ export function useProviderUsageSurface(): ProviderUsageSurfaceModel {
     trayVisible:
       hasProviderUsageTargets(usage.viewModel) || (profile.trim() !== "" && usage.loading),
     actions,
-    openRefresh,
+    connection,
+    openRefresh: () => {
+      refreshOld();
+      connection.reread();
+    },
     openUsage: launcher.openUsage,
     openSettings,
+    openProxySettings: () =>
+      launcher.openSettingsSection("providers", providerProxySettingsSearch("open")),
+    addManagementKey: () =>
+      launcher.openSettingsSection("providers", providerProxySettingsSearch("management-key")),
   };
 }

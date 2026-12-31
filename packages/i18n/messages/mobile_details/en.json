@@ -42,6 +42,7 @@
     "mobile_details_quiet_for": "Quiet for",
     "mobile_details_waiting_on": "Waiting on",
     "mobile_details_a_monitor": "A monitor",
+    "mobile_details_provider_quota": "Provider quota",
     "mobile_details_sessions": "Sessions",
     "mobile_details_queued_messages": "Queued messages",
     "mobile_details_subagents": "Subagents",

@@ -131,6 +131,7 @@ const (
 	CodeProviderDefaultDisableRejected     = "provider_default_disable_rejected"
 	CodeProviderDisabled                   = "provider_disabled"
 	CodeProviderLoginRequiresLocalTTY      = "provider_login_requires_local_tty"
+	CodeProviderProxyStatus                = "provider_proxy_status"
 	CodeProviderAuthenticated              = "provider_authenticated"
 	CodeProviderNotAuthenticated           = "provider_not_authenticated"
 	CodeProviderNotInstalled               = "provider_not_installed"
@@ -314,6 +315,7 @@ var diagnosticCodeSpecs = []DiagnosticCodeSpec{
 	{Code: CodeProviderDefaultDisableRejected, Category: CategoryProvider},
 	{Code: CodeProviderDisabled, Category: CategoryProvider},
 	{Code: CodeProviderLoginRequiresLocalTTY, Category: CategoryProvider},
+	{Code: CodeProviderProxyStatus, Category: CategoryProvider},
 	{Code: CodeProviderAuthenticated, Category: CategoryProvider},
 	{Code: CodeProviderNotAuthenticated, Category: CategoryProvider},
 	{Code: CodeProviderNotInstalled, Category: CategoryProvider},
@@ -369,7 +371,7 @@ var (
 		CategorySecrets,
 		CategoryMigrations,
 	)
-	diagnosticCodeCategoryMap = categoryMapFromCodeSpecs(diagnosticCodeSpecs)
+	diagnosticCodeCategoryMap = categoryMapFromCodeSpecs(allDiagnosticCodeSpecs())
 )
 
 func setFromValues(values ...string) map[string]struct{} {
@@ -390,7 +392,7 @@ func categoryMapFromCodeSpecs(specs []DiagnosticCodeSpec) map[string]string {
 
 // DiagnosticCodeSpecs returns the sorted canonical diagnostic code registry.
 func DiagnosticCodeSpecs() []DiagnosticCodeSpec {
-	specs := append([]DiagnosticCodeSpec(nil), diagnosticCodeSpecs...)
+	specs := allDiagnosticCodeSpecs()
 	slices.SortFunc(specs, func(a, b DiagnosticCodeSpec) int {
 		return cmp.Compare(a.Code, b.Code)
 	})
@@ -399,8 +401,9 @@ func DiagnosticCodeSpecs() []DiagnosticCodeSpec {
 
 // DiagnosticCodes returns all registered deterministic diagnostic codes.
 func DiagnosticCodes() []string {
-	codes := make([]string, 0, len(diagnosticCodeSpecs))
-	for _, spec := range diagnosticCodeSpecs {
+	specs := allDiagnosticCodeSpecs()
+	codes := make([]string, 0, len(specs))
+	for _, spec := range specs {
 		codes = append(codes, spec.Code)
 	}
 	slices.Sort(codes)
@@ -473,9 +476,10 @@ func ValidateDiagnosticItem(item DiagnosticItem) error {
 
 // ValidateDiagnosticRegistry checks duplicate codes and unknown categories.
 func ValidateDiagnosticRegistry() error {
-	seen := make(map[string]struct{}, len(diagnosticCodeSpecs))
+	specs := allDiagnosticCodeSpecs()
+	seen := make(map[string]struct{}, len(specs))
 	var errs []error
-	for _, spec := range diagnosticCodeSpecs {
+	for _, spec := range specs {
 		code := strings.TrimSpace(spec.Code)
 		switch code {
 		case "":

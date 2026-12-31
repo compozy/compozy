@@ -1,36 +1,38 @@
 import * as m from "@compozy/i18n/messages/web_core";
 import { useLocale } from "@compozy/i18n/react";
-import { RefreshCw, Unplug } from "@compozy/ui/icons";
+import { useRef } from "react";
 
+import { cn } from "@compozy/ui";
+
+import type { ProviderProxyConnection } from "../hooks/use-provider-proxy";
 import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
-  Button,
-  cn,
-  Empty,
-  Icon,
-  PopoverHeader,
-  PopoverTitle,
-  ScrollArea,
-  SkeletonText,
-  Spinner,
-} from "@compozy/ui";
-
+  useProviderUsagePanelModel,
+  type ProviderUsagePanelModel,
+} from "../hooks/use-provider-usage-panel-model";
+import { useProviderUsageShortcuts } from "../hooks/use-provider-usage-shortcuts";
 import { useUsageClock } from "../hooks/use-usage-clock";
-import { formatUpdated } from "../lib/format";
+import { isProxySilent } from "../lib/proxy-state";
 import type { ProviderUsageRowAction } from "../lib/status";
-import { partitionProviderUsageRows, type ProviderUsageViewModel } from "../lib/view-model";
-
-import { ProviderUsageQuietGroup } from "./provider-usage-quiet-group";
-import { ProviderUsageRow } from "./provider-usage-row";
 import {
-  PROVIDER_USAGE_FOOTER_FRAME,
-  PROVIDER_USAGE_HEADER_FRAME,
-  PROVIDER_USAGE_HEADING_FRAME,
-  PROVIDER_USAGE_PANEL_FRAME,
-} from "./provider-usage-panel-frame";
-import { PROVIDER_USAGE_LIST_FRAME } from "./provider-usage-row-frame";
+  listsProviderUsage,
+  type ProviderUsageProxyModel,
+  type ProviderUsageViewModel,
+} from "../lib/view-model";
+
+import { ProviderResetWindows } from "./provider-reset-windows";
+import { ProviderUsageEmpty, type ProviderUsageEmptyReason } from "./provider-usage-empty";
+import {
+  ProviderProxyAccountsHidden,
+  ProviderProxySilentNotice,
+  ProviderUsageUnavailableNotice,
+} from "./provider-usage-notices";
+import { ProviderUsagePanelFoot } from "./provider-usage-panel-foot";
+import {
+  ProviderUsageControlLine,
+  ProviderUsagePanelHead,
+  ProviderUsageTabs,
+} from "./provider-usage-panel-head";
+import { ProviderUsageNoMatch, ProviderUsageRowList } from "./provider-usage-row-list";
 import { ProviderUsageRowsSkeleton } from "./provider-usage-skeleton";
 
 export interface ProviderUsagePanelProps {
@@ -39,225 +41,286 @@ export interface ProviderUsagePanelProps {
   loading?: boolean;
   /** The daemon cannot be reached: cached rows stay, Refresh and row actions go. */
   daemonUnavailable?: boolean;
-  /** A read failure other than reachability, shown when there is nothing cached. */
+  /** Why the read failed, shown when there is nothing cached. */
   errorMessage?: string | null;
-  /**
-   * `popover` titles through the popover's own title; `window` is the Usage
-   * app, whose window chrome already carries the title, so the panel keeps
-   * only the freshness line and Refresh.
-   */
-  chrome?: "popover" | "window";
-  /** Defaults to "Provider usage"; the Usage app passes "Usage". */
-  title?: string;
-  /** Header Refresh (explicit intent). Absent hides the button. */
+  /** Reads again after a failed first read. */
+  onRetry?: () => void;
+  /** The popover's own title, or the heading of the Usage window. */
+  title: React.ReactNode;
+  /** The Usage window: rows and reset windows side by side when it has the room. */
+  wide?: boolean;
+  /** Search and refresh answer the keyboard: the Usage window has the focus. */
+  shortcuts?: boolean;
+  /** Head Refresh (explicit intent). Absent hides the button. */
   onRefresh?: () => void;
-  /** An explicit header refresh is in flight. */
+  /** An explicit head refresh is in flight. */
   refreshing?: boolean;
   onAction?: (providerId: string, action: ProviderUsageRowAction) => void;
   pendingProviderIds?: ReadonlySet<string>;
   isMacHost: boolean;
   remoteClient?: boolean;
-  /** Footer: opens the Usage app (the OS layer owns windows). */
+  /** Foot: opens the Usage window (the OS layer owns windows). */
   onOpenUsage?: () => void;
-  /** Opens the provider usage settings: from the footer, or from the body when usage is turned off. */
+  /** Opens the provider usage settings: from the menu, or from the body when there is no list. */
   onOpenSettings?: () => void;
+  /** The provider proxy itself: its page and the check. Used while a provider uses it. */
+  connection?: ProviderProxyConnection;
+  /** Opens the provider proxy settings, which replace the usage settings while a provider uses it. */
+  onOpenProxySettings?: () => void;
+  /** Opens the form for the management key, while it is the one thing that is missing. */
+  onAddManagementKey?: () => void;
   className?: string;
 }
 
-const NO_PENDING: ReadonlySet<string> = new Set();
+type PanelState = ProviderUsageEmptyReason | "loading" | "ready";
 
-function PanelBody({ props, now }: { props: ProviderUsagePanelProps; now: number }) {
-  const locale = useLocale();
-
-  const { viewModel, loading, errorMessage, chrome = "popover" } = props;
-  if (!viewModel) {
-    if (loading) return <ProviderUsageRowsSkeleton />;
-    if (errorMessage) {
-      return (
-        <Empty
-          size="compact"
-          title={m.web_core_couldnt_load_provider_usage({}, { locale })}
-          description={errorMessage}
-        />
-      );
-    }
-    return null;
-  }
-  if (!viewModel.enabled) {
-    return (
-      <Empty
-        size="compact"
-        title={m.web_core_provider_usage_is_turned_off({}, { locale })}
-        action={
-          props.onOpenSettings ? (
-            <Button variant="outline" size="sm" onClick={props.onOpenSettings}>
-              {m.web_core_open_settings({}, { locale })}
-            </Button>
-          ) : undefined
-        }
-      />
-    );
-  }
-  if (viewModel.rows.length === 0) {
-    return (
-      <Empty
-        size="compact"
-        title={m.web_core_no_providers_to_show({}, { locale })}
-        description={m.web_core_configure_a_provider_to_see_its_usage_here({}, { locale })}
-      />
-    );
-  }
-  const onAction = props.daemonUnavailable ? undefined : props.onAction;
-  const pending = props.pendingProviderIds ?? NO_PENDING;
-  const { measured, quiet } = partitionProviderUsageRows(viewModel.rows);
-  return (
-    <ScrollArea
-      className={cn("min-h-0", chrome === "popover" ? "max-h-[min(60vh,28rem)]" : "flex-1")}
-      viewportClassName={chrome === "popover" ? "max-h-[min(60vh,28rem)]" : undefined}
-    >
-      <ul aria-label={m.web_core_providers({}, { locale })} className={PROVIDER_USAGE_LIST_FRAME}>
-        {measured.map(row => (
-          <li key={row.providerId}>
-            <ProviderUsageRow
-              row={row}
-              now={now}
-              isMacHost={props.isMacHost}
-              remoteClient={props.remoteClient}
-              onAction={onAction}
-              pending={pending.has(row.providerId)}
-            />
-          </li>
-        ))}
-      </ul>
-      <ProviderUsageQuietGroup
-        rows={quiet}
-        now={now}
-        isMacHost={props.isMacHost}
-        remoteClient={props.remoteClient}
-        onAction={onAction}
-        pendingProviderIds={pending}
-      />
-    </ScrollArea>
-  );
+function panelState({
+  viewModel,
+  loading,
+  daemonUnavailable,
+}: ProviderUsagePanelProps): PanelState {
+  if (!viewModel) return loading && !daemonUnavailable ? "loading" : "failed";
+  if (!viewModel.enabled) return "off";
+  return listsProviderUsage(viewModel) ? "ready" : "no-providers";
 }
 
-function RefreshButton({ refreshing, onRefresh }: { refreshing: boolean; onRefresh: () => void }) {
-  const locale = useLocale();
-
-  return (
-    <Button
-      variant="quiet"
-      size="icon-sm"
-      aria-label={
-        refreshing
-          ? m.web_core_refreshing_provider_usage({}, { locale })
-          : m.web_core_refresh_provider_usage({}, { locale })
-      }
-      aria-busy={refreshing || undefined}
-      disabled={refreshing}
-      onClick={onRefresh}
-    >
-      {refreshing ? (
-        <Spinner aria-hidden="true" className="size-3.5" />
-      ) : (
-        <Icon as={RefreshCw} className="size-3.5" />
-      )}
-    </Button>
-  );
+/** Why there is no list, or null while there is one or it is on its way. */
+function emptyReason(state: PanelState): ProviderUsageEmptyReason | null {
+  return state === "loading" || state === "ready" ? null : state;
 }
 
-function PanelFooter({
-  onOpenUsage,
-  onOpenSettings,
-}: Pick<ProviderUsagePanelProps, "onOpenUsage" | "onOpenSettings">) {
-  const locale = useLocale();
-
-  if (!onOpenUsage && !onOpenSettings) return null;
+/** The sign-ins or the reset windows; both side by side in a window with the room. */
+function PanelColumns({
+  list,
+  windows = null,
+  showWindows = false,
+  wide,
+}: {
+  list: React.ReactNode;
+  windows?: React.ReactNode;
+  showWindows?: boolean;
+  wide: boolean;
+}) {
   return (
-    <footer className={PROVIDER_USAGE_FOOTER_FRAME}>
-      {onOpenUsage ? (
-        <Button variant="quiet" size="sm" onClick={onOpenUsage}>
-          {m.web_core_open_usage({}, { locale })}
-        </Button>
-      ) : (
-        <span />
+    <div
+      className={cn(
+        "flex min-h-0 flex-1 border-t border-line",
+        wide && "@4xl/usage:divide-x @4xl/usage:divide-line"
       )}
-      {onOpenSettings ? (
-        <Button variant="quiet" size="sm" onClick={onOpenSettings}>
-          {m.web_core_settings({}, { locale })}
-        </Button>
+    >
+      <div
+        className={cn(
+          "flex min-h-0 min-w-0 flex-1 flex-col",
+          showWindows && "hidden",
+          wide && "@4xl/usage:flex"
+        )}
+      >
+        {list}
+      </div>
+      {windows ? (
+        <div
+          className={cn(
+            "min-h-0 min-w-0 flex-1 flex-col pt-2",
+            showWindows ? "flex" : "hidden",
+            wide && "@4xl/usage:flex"
+          )}
+        >
+          {windows}
+        </div>
       ) : null}
-    </footer>
+    </div>
+  );
+}
+
+/** What the head can reach in this state. */
+function panelReach(
+  props: ProviderUsagePanelProps,
+  { proxy, total, query }: ProviderUsagePanelModel,
+  state: PanelState
+) {
+  // Refresh is absent, not disabled, while the daemon or the proxy cannot answer it.
+  const silent = props.daemonUnavailable || isProxySilent(proxy);
+  return {
+    /** There are rows to search and sort. */
+    hasRows: state === "ready" && total > 0 && proxy?.state !== "hidden",
+    /** The search field is on screen. It stays until it is closed, also when its last row leaves. */
+    searching: state === "ready" && query !== null,
+    onRefresh: silent ? undefined : props.onRefresh,
+    onOpenSettings: proxy ? props.onOpenProxySettings : props.onOpenSettings,
+  };
+}
+
+/** What does not answer. Without the daemon there is no news of the proxy either. */
+function PanelNotice({
+  proxy,
+  connection,
+  daemonUnavailable,
+}: {
+  proxy: ProviderUsagePanelModel["proxy"];
+  connection?: ProviderProxyConnection;
+  daemonUnavailable: boolean;
+}) {
+  if (daemonUnavailable) return <ProviderUsageUnavailableNotice />;
+  return proxy && isProxySilent(proxy) ? (
+    <ProviderProxySilentNotice connection={connection} proxy={proxy} />
+  ) : null;
+}
+
+/** The accounts of the proxy cannot be read: why, then the direct sign-ins in one column. */
+function HiddenAccounts({
+  props,
+  proxy,
+  children,
+}: {
+  props: ProviderUsagePanelProps;
+  proxy: ProviderUsageProxyModel;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:thin]">
+      <div className={cn(props.wide && "mx-auto w-full max-w-176")}>
+        {props.daemonUnavailable ? <ProviderUsageUnavailableNotice /> : null}
+        <ProviderProxyAccountsHidden
+          // The proxy accepts a change only from the local operator.
+          onAddManagementKey={props.remoteClient ? undefined : props.onAddManagementKey}
+          onOpenSettings={props.remoteClient ? undefined : props.onOpenProxySettings}
+          proxy={proxy}
+        />
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function PanelBody({
+  props,
+  model,
+  now,
+}: {
+  props: ProviderUsagePanelProps;
+  model: ProviderUsagePanelModel;
+  now: number;
+}) {
+  const { connection, daemonUnavailable = false, wide = false } = props;
+  const { proxy } = model;
+  const measured = model.total > 0;
+  const noMatch = measured && model.shown.length === 0;
+  const showWindows = measured && model.view === "windows";
+  const list = (
+    <ProviderUsageRowList
+      accountTest={daemonUnavailable ? undefined : (connection?.accountTest ?? undefined)}
+      isMacHost={props.isMacHost}
+      model={model}
+      now={now}
+      onAction={daemonUnavailable ? undefined : props.onAction}
+      pendingProviderIds={props.pendingProviderIds}
+      remoteClient={props.remoteClient}
+      unavailable={daemonUnavailable}
+    />
+  );
+  if (proxy?.state === "hidden") {
+    return (
+      <HiddenAccounts props={props} proxy={proxy}>
+        {list}
+      </HiddenAccounts>
+    );
+  }
+  return (
+    <>
+      {measured ? <ProviderUsageTabs model={model} /> : null}
+      <PanelNotice connection={connection} daemonUnavailable={daemonUnavailable} proxy={proxy} />
+      {measured ? <ProviderUsageControlLine model={model} wide={wide} /> : null}
+      {noMatch ? (
+        <PanelColumns list={<ProviderUsageNoMatch model={model} />} wide={wide} />
+      ) : (
+        <PanelColumns
+          list={list}
+          showWindows={showWindows}
+          wide={wide}
+          windows={
+            measured && (wide || showWindows) ? (
+              <ProviderResetWindows model={model} now={now} unavailable={daemonUnavailable} />
+            ) : null
+          }
+        />
+      )}
+    </>
   );
 }
 
 /**
- * Header (title, freshness, Refresh), one collapsed row per target in the
- * daemon's order, and the footer links. Serves the tray popover and, with
- * `chrome="window"`, the Usage app.
+ * Usage: head, provider tabs, control line, sign-ins or reset windows, foot. The menu bar popover
+ * and, with `wide`, the Usage window show this one panel.
  */
 export function ProviderUsagePanel(props: ProviderUsagePanelProps) {
   const locale = useLocale();
-
-  const {
-    viewModel,
-    daemonUnavailable = false,
-    chrome = "popover",
-    title = m.web_core_provider_usage({}, { locale }),
-    onRefresh,
-    refreshing = false,
-    className,
-  } = props;
+  const { viewModel, daemonUnavailable = false, title, wide = false, refreshing = false } = props;
+  const model = useProviderUsagePanelModel(viewModel);
   const now = useUsageClock();
-  const freshness = viewModel?.enabled
-    ? formatUpdated(viewModel.oldestMeasuredAt, now, locale)
-    : null;
-  const pendingFirstRead = viewModel === null && props.loading === true;
-  // Refresh is absent, not disabled, while the daemon is unreachable.
-  const canRefresh = !daemonUnavailable && viewModel?.enabled !== false;
+  const searchRef = useRef<HTMLInputElement>(null);
+  const state = panelState(props);
+  const loading = state === "loading";
+  const empty = emptyReason(state);
+  const bare = empty !== null;
+  const { hasRows, searching, onRefresh, onOpenSettings } = panelReach(props, model, state);
+  useProviderUsageShortcuts({
+    enabled: props.shortcuts ?? false,
+    onSearch:
+      hasRows || searching
+        ? () => {
+            model.openSearch();
+            // A field that opens now takes the focus itself; one that is open already does not.
+            searchRef.current?.focus();
+          }
+        : undefined,
+    onRefresh: bare || loading || refreshing ? undefined : onRefresh,
+  });
 
   return (
     <section
+      aria-label={m.web_core_usage({}, { locale })}
+      className={cn("@container/usage flex min-h-0 min-w-0 flex-col", props.className)}
       data-slot="provider-usage-panel"
-      data-chrome={chrome}
-      aria-label={title}
-      className={cn(PROVIDER_USAGE_PANEL_FRAME, className)}
+      data-state={state}
     >
-      <header className={PROVIDER_USAGE_HEADER_FRAME}>
-        <PopoverHeader className={PROVIDER_USAGE_HEADING_FRAME}>
-          {chrome === "popover" ? <PopoverTitle>{title}</PopoverTitle> : null}
-          {freshness ? (
-            <p data-slot="provider-usage-freshness" className="text-meta text-muted-foreground">
-              <bdi dir="ltr">{freshness}</bdi>
-            </p>
-          ) : pendingFirstRead ? (
-            // Holds the freshness line's place so the header does not grow when it arrives.
-            <p aria-hidden="true" className="text-meta">
-              <SkeletonText className="w-28" />
-            </p>
-          ) : null}
-        </PopoverHeader>
-        {onRefresh && canRefresh ? (
-          <RefreshButton refreshing={refreshing} onRefresh={onRefresh} />
-        ) : null}
-      </header>
-      {daemonUnavailable ? (
-        <Alert variant="warning" className="mx-2 w-auto">
-          <Icon as={Unplug} />
-          <AlertTitle>{m.web_core_daemon_unavailable({}, { locale })}</AlertTitle>
-          <AlertDescription>
-            {viewModel
-              ? m.web_core_showing_the_last_usage_this_window_received({}, { locale })
-              : m.web_core_usage_cant_load({}, { locale })}
-          </AlertDescription>
-        </Alert>
-      ) : null}
-      <PanelBody props={props} now={now} />
-      <PanelFooter
-        onOpenUsage={props.onOpenUsage}
-        // The turned-off body carries its own way to the settings.
-        onOpenSettings={viewModel?.enabled === false ? undefined : props.onOpenSettings}
+      <ProviderUsagePanelHead
+        bare={bare}
+        hasRows={hasRows}
+        loading={loading}
+        model={model}
+        onOpenSettings={onOpenSettings}
+        onRefresh={onRefresh}
+        refreshing={refreshing}
+        searching={searching}
+        searchRef={searchRef}
+        title={title}
       />
+      {empty ? (
+        <ProviderUsageEmpty
+          message={
+            daemonUnavailable ? m.web_core_daemon_unavailable({}, { locale }) : props.errorMessage
+          }
+          onOpenSettings={props.onOpenSettings}
+          onRetry={props.onRetry}
+          reason={empty}
+        />
+      ) : (
+        <>
+          {loading ? (
+            <ProviderUsageRowsSkeleton wide={wide} />
+          ) : (
+            <PanelBody model={model} now={now} props={props} />
+          )}
+          <ProviderUsagePanelFoot
+            connection={props.connection}
+            daemonUnavailable={daemonUnavailable}
+            loading={loading}
+            onOpenUsage={props.onOpenUsage}
+            refreshing={refreshing}
+            viewModel={viewModel}
+          />
+        </>
+      )}
     </section>
   );
 }

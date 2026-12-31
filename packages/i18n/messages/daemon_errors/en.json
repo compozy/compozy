@@ -1,4 +1,17 @@
 {
+    "daemon_errors_provider_proxy_status": "Check the provider proxy state.",
+    "daemon_errors_provider_proxy_checking": "Checking the provider proxy.",
+    "daemon_errors_provider_proxy_management_key_missing": "The provider proxy has no management key. Add the management key to test accounts and see limits.",
+    "daemon_errors_provider_proxy_client_key_refused": "The provider proxy refused the client key.",
+    "daemon_errors_provider_proxy_management_key_refused": "The provider proxy refused the management key. CompozyOS will not try again until you change it.",
+    "daemon_errors_provider_proxy_update_required": "This CLIProxyAPI version has no v8 management API.",
+    "daemon_errors_provider_proxy_address_not_allowed": "Use https, or http to an address on this computer or your private network.",
+    "daemon_errors_provider_proxy_private_http_acknowledgement_required": "Confirm that this private network HTTP address sends credentials without encryption before connecting.",
+    "daemon_errors_provider_proxy_operator_only": "Only the operator can change the provider proxy.",
+    "daemon_errors_provider_proxy_provider_unsupported": "This provider cannot use the provider proxy.",
+    "daemon_errors_provider_proxy_account_not_found": "The provider proxy account was not found.",
+    "daemon_errors_provider_proxy_account_recheck_ineligible": "This account is disabled or needs sign-in.",
+    "daemon_errors_provider_proxy_unreachable": "The provider proxy does not answer.",
     "daemon_errors_computer_update_required": "Update the other computer to receive messages and commands from agents.",
     "daemon_errors_computer_not_added": "This computer is on your account. Add it with compozy__computer_add.",
     "daemon_errors_computer_connection_changed": "The connection changed before the call. Nothing was sent. Try again.",
@@ -1149,5 +1162,7 @@
     "daemon_errors_approval_no_longer_valid": "The current rules no longer permit this action.",
     "daemon_errors_operation_proof_required": "Read the matching result from the same account or ask the operator.",
     "daemon_errors_operation_not_uncertain": "Only uncertain operations can be resolved.",
-    "daemon_errors_operation_uncertain": "The action might have completed. Check its result before you try again."
+    "daemon_errors_operation_uncertain": "The action might have completed. Check its result before you try again.",
+    "daemon_errors_provider_proxy_agent_unsupported": "This provider adapter cannot use the provider proxy. Update the adapter.",
+    "daemon_errors_provider_proxy_no_account": "No account for this provider in the proxy is signed in. Sign in again in CLIProxyAPI."
 }

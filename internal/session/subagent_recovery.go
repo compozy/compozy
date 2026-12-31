@@ -121,7 +121,13 @@ func (s *subagentService) recoverChild(ctx context.Context, row *store.SessionSu
 	if err != nil {
 		return err
 	}
-	if snap.Delivering {
+	if snap.quotaWaitErr != nil {
+		// The result of a child that waits is the refused turn. Read the wait before any result.
+		s.retryAfterChildQuotaRead("recover", *row.ChildSessionID, false,
+			func(ctx context.Context, row *store.SessionSubagent, _ bool) error { return s.recoverChild(ctx, row) })
+		return childQuotaReadError(*row.ChildSessionID, snap.quotaWaitErr)
+	}
+	if snap.Delivering || snap.WaitingForQuota {
 		return nil
 	}
 	if snap.Info.State == StateStopped && snap.Info.StopReason == store.StopShutdown && row.PendingTask == nil {
@@ -129,7 +135,7 @@ func (s *subagentService) recoverChild(ctx context.Context, row *store.SessionSu
 		if err != nil {
 			return err
 		}
-		if result.Completed {
+		if result.Completed || result.AttemptLimit {
 			info := *snap.Info
 			info.StopReason = store.StopCompleted
 			snap.Info = &info

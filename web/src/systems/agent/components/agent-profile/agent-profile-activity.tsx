@@ -13,7 +13,13 @@ import {
   HomePulseHeatmap,
 } from "@/systems/dashboard";
 import { useProfileReadScope } from "@/systems/profiles";
-import { ProviderUsageRow, useProviderUsage, useUsageClock } from "@/systems/provider-usage";
+import {
+  ProviderUsageRow,
+  providerUsageRowNames,
+  useProviderUsage,
+  useProviderUsagePreferences,
+  useUsageClock,
+} from "@/systems/provider-usage";
 
 import { agentActivityView, agentCostView } from "../../lib/agent-profile";
 import type { AgentActivityPayload } from "../../types";
@@ -229,18 +235,30 @@ export function AgentPlanCard({ provider }: { provider: string | null }) {
 
   const { destination } = useProfileReadScope();
   const usage = useProviderUsage(destination, { enabled: Boolean(provider) });
+  const { namesHidden } = useProviderUsagePreferences(usage.viewModel?.profileId ?? "");
   const now = useUsageClock();
-  const row = usage.viewModel?.rows.find(entry => entry.target.provider_id === provider);
-  if (!row) return null;
+  const rows = usage.viewModel?.rows ?? [];
+  // A provider that uses the proxy has one row for each account there.
+  const own = rows.filter(row => row.providerId === provider);
+  if (own.length === 0) return null;
+  const names = providerUsageRowNames(rows, namesHidden);
   return (
     <Section label={m.agent_your_plan({}, { locale })}>
-      {/* The row keeps its own 8px inset, so the body adds what lands it on the panel's 20px edge. */}
-      <Panel bodyClassName="p-3">
-        <ProviderUsageRow
-          isMacHost={usage.viewModel?.keychainSupported ?? false}
-          now={now}
-          row={row}
-        />
+      {/* The row keeps its own 16px inset, so the body adds what lands it on the panel's 20px edge. */}
+      <Panel bodyClassName="@container/usage p-1">
+        <ul className="flex max-h-96 flex-col overflow-y-auto [scrollbar-width:thin]">
+          {own.map(row => (
+            <li key={row.id}>
+              <ProviderUsageRow
+                className="overflow-hidden rounded-lg"
+                isMacHost={usage.viewModel?.keychainSupported ?? false}
+                now={now}
+                name={names.get(row.id)}
+                row={row}
+              />
+            </li>
+          ))}
+        </ul>
       </Panel>
     </Section>
   );

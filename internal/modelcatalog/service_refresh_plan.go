@@ -46,14 +46,14 @@ func (p *RefreshPlan) Refresh(
 	if source == nil {
 		return nil, errors.New("model catalog: refresh plan source is required")
 	}
-	contexts, err := resolveSourceExecutionContexts([]Source{source}, opts.ExecutionContext)
+	contexts, err := resolveSourceExecutionContexts(ctx, []Source{source}, opts.ExecutionContext)
 	if err != nil {
 		return nil, err
 	}
 	opts.SourceID = source.ID()
 	opts.SourceContexts = contexts
 	staging := &CatalogService{store: p.store}
-	return staging.refreshSources(ctx, []Source{source}, opts, defaultNow(opts.Now))
+	return staging.refreshSources(ctx, []Source{source}, opts, defaultNow(opts.Now), staging.refreshSource)
 }
 
 // CommitRefreshPlan atomically publishes every staged source replacement.

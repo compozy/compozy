@@ -327,8 +327,16 @@ func (m *Manager) checkEarlyStopQueue(ctx context.Context, id string) error {
 	if queue.PendingActive == 0 {
 		return nil
 	}
+	kept, err := m.keptInputCount(ctx, id)
+	if err != nil {
+		return fmt.Errorf("%w: %w", errSpawnWakeLookup, err)
+	}
+	pending := max(0, queue.PendingActive-kept)
+	if pending == 0 {
+		return nil
+	}
 	child, live := m.Get(id)
-	if !live || queue.PendingActive != len(queue.PendingLeaseIDs) {
+	if !live || pending != len(queue.PendingLeaseIDs) {
 		return errSpawnWakeInputPending
 	}
 	child.mu.RLock()

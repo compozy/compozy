@@ -8,7 +8,8 @@ import (
 
 func (m *Manager) notifyApprovalExpiry(ctx context.Context, current *Session, event acp.AgentEvent) {
 	expired := event.ResolvedByValue() == "timeout" ||
-		(event.ResolvedByValue() == "provider" && event.Decision == string(acp.PermissionDecisionCanceled))
+		(event.ResolvedByValue() == runtimeChangedEvidenceProviderKey &&
+			event.Decision == string(acp.PermissionDecisionCanceled))
 	if event.Type != acp.EventTypePermission || !expired || current == nil {
 		return
 	}

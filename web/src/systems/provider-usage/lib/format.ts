@@ -1,34 +1,28 @@
 import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_core";
 import { localeFormatter } from "@compozy/ui";
-import type { ProviderUsageAmount, ProviderUsageWindow } from "../types";
+import type { ProviderUsageAmount } from "../types";
 
 const MINUTE_MS = 60_000;
 const HOUR_MINUTES = 60;
 const DAY_MINUTES = 1_440;
-const ABSOLUTE_RESET_AFTER_MS = 7 * 24 * 60 * MINUTE_MS;
 
 const shortDate = localeFormatter(Intl.DateTimeFormat, { month: "short", day: "numeric" });
+const clock = localeFormatter(Intl.DateTimeFormat, {
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
 const plainAmount = localeFormatter(Intl.NumberFormat, { maximumFractionDigits: 2 });
 
-function parseTime(iso: string | null | undefined): number | null {
+export function parseTime(iso: string | null | undefined): number | null {
   if (!iso) return null;
   const parsed = Date.parse(iso);
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-/** Whole percent used; below 100 never rounds up into a value that reads exhausted. */
-export function formatPercent(usedPercent: number): string {
-  const rounded = Math.round(usedPercent);
-  return `${usedPercent < 100 ? Math.min(rounded, 99) : rounded}%`;
-}
-
-/** Bar fill: the provider may report above 100, the bar stops at full. */
-export function clampPercent(usedPercent: number): number {
-  return Math.min(100, Math.max(0, usedPercent));
-}
-
-function formatDurationMinutes(totalMinutes: number, locale: Locale = getLocale()): string {
+/** "41m", "2h 10m", "3d 1h". */
+export function formatDuration(totalMinutes: number, locale: Locale = getLocale()): string {
   if (totalMinutes >= DAY_MINUTES) {
     const days = Math.floor(totalMinutes / DAY_MINUTES);
     const hours = Math.floor((totalMinutes % DAY_MINUTES) / HOUR_MINUTES);
@@ -48,93 +42,104 @@ function formatDurationMinutes(totalMinutes: number, locale: Locale = getLocale(
     : m.web_core_total_minutes_m({ total_minutes: totalMinutes }, { locale });
 }
 
-/**
- * Reset fragment for an absolute reset time, derived from the client clock:
- * "resets in 2d 4h", "Resetting…" once the time has passed (clock skew never
- * yields a negative value), or the date ("Resets Oct 28") beyond a week.
- */
-export function formatResetsAt(
-  resetsAt: string | null,
+/** The time that is left until `at`; `null` once it has passed. */
+export function formatWait(
+  at: number | null,
   now: number,
   locale: Locale = getLocale()
 ): string | null {
-  const target = parseTime(resetsAt);
-  if (target === null) return null;
-  const delta = target - now;
-  if (delta <= 0) return m.web_core_resetting({}, { locale });
-  if (delta > ABSOLUTE_RESET_AFTER_MS)
-    return m.web_core_resets_value({ value: String(shortDate().format(target)) }, { locale });
-  return m.web_core_resets_in_format_duration_minutes(
-    {
-      format_duration_minutes: String(formatDurationMinutes(Math.floor(delta / MINUTE_MS), locale)),
-    },
-    { locale }
-  );
+  if (at === null || at <= now) return null;
+  return formatDuration(Math.floor((at - now) / MINUTE_MS), locale);
+}
+
+/** A reset as a time, or in the provider's own words when it gives no time. */
+interface ReportedReset {
+  resetsAt: number | null;
+  resetText: string;
 }
 
 /**
- * A window's reset fragment: the live countdown when the provider gave a time,
- * otherwise its reset text verbatim, otherwise nothing (no invented countdown).
+ * A reset for the narrow end of a row: "2h 10m", "Resetting…" once the time has passed (clock
+ * skew never yields a negative value), else the provider's words or "No reset time".
  */
-export function formatWindowReset(
-  window: Pick<ProviderUsageWindow, "resets_at" | "reset_text">,
+export function formatResetWait(
+  { resetsAt, resetText }: ReportedReset,
   now: number,
   locale: Locale = getLocale()
-): string | null {
-  const countdown = formatResetsAt(window.resets_at, now, locale);
-  if (countdown !== null) return countdown;
-  const text = window.reset_text.trim();
-  return text === "" ? null : text;
+): string {
+  if (resetsAt === null) return resetText || m.web_core_usage_no_reset_time({}, { locale });
+  return formatWait(resetsAt, now, locale) ?? m.web_core_resetting({}, { locale });
 }
 
-/** "in 4m" style wait used by rate-limit copy; `null` once the time has passed. */
-export function formatWaitUntil(
-  iso: string | null,
+/** "resets in 2h 10m" or the provider's words, for an accessible name; nothing without both. */
+export function formatResetsIn(
+  { resetsAt, resetText }: ReportedReset,
   now: number,
   locale: Locale = getLocale()
 ): string | null {
-  const target = parseTime(iso);
-  if (target === null || target <= now) return null;
-  return formatDurationMinutes(Math.floor((target - now) / MINUTE_MS), locale);
+  if (resetsAt === null) return resetText || null;
+  const wait = formatWait(resetsAt, now, locale);
+  return wait === null
+    ? m.web_core_resetting({}, { locale })
+    : m.web_core_resets_in_format_duration_minutes({ format_duration_minutes: wait }, { locale });
 }
 
-/** "just now", "2 min ago", "3 hours ago", "2 days ago". */
-export function formatAgo(
-  iso: string | null,
+/** "Resets in 2h 10m" as a line of its own; the provider's words stand in for a missing time. */
+export function formatResetLine(
+  reset: ReportedReset,
   now: number,
   locale: Locale = getLocale()
-): string | null {
-  const target = parseTime(iso);
-  if (target === null) return null;
-  const minutes = Math.floor(Math.max(0, now - target) / MINUTE_MS);
-  if (minutes < 1) return m.web_core_just_now({}, { locale });
-  if (minutes < HOUR_MINUTES) return m.web_core_minutes_min_ago({ minutes }, { locale });
-  const hours = Math.floor(minutes / HOUR_MINUTES);
-  if (hours < 24)
-    return hours === 1
-      ? m.web_core_1_hour_ago({}, { locale })
-      : m.web_core_hours_hours_ago({ hours }, { locale });
-  const days = Math.floor(hours / 24);
-  return days === 1
-    ? m.web_core_1_day_ago({}, { locale })
-    : m.web_core_days_days_ago({ days }, { locale });
+): string {
+  const wait = formatWait(reset.resetsAt, now, locale);
+  return wait === null
+    ? formatResetWait(reset, now, locale)
+    : m.web_core_usage_resets_in({ wait }, { locale });
 }
 
-/** Header/footer freshness: "Updated 2 min ago". */
-export function formatUpdated(
-  iso: string | null,
+export function formatClock(at: number, locale: Locale = getLocale()): string {
+  return clock(locale).format(at);
+}
+
+export function formatDay(at: number, locale: Locale = getLocale()): string {
+  return shortDate(locale).format(at);
+}
+
+function isSameDay(at: number, now: number): boolean {
+  return new Date(at).toDateString() === new Date(now).toDateString();
+}
+
+/** "Read at 16:10", or "Read on Jan 2 at 12:41": the age of a number that is not current. */
+export function formatReadAt(at: number, now: number, locale: Locale = getLocale()): string {
+  const time = formatClock(at, locale);
+  return isSameDay(at, now)
+    ? m.web_core_usage_read_at({ time }, { locale })
+    : m.web_core_usage_read_on_day({ day: formatDay(at, locale), time }, { locale });
+}
+
+/** "Today at 16:10", or "Jan 2 at 12:41". */
+export function formatMoment(at: number, now: number, locale: Locale = getLocale()): string {
+  const time = formatClock(at, locale);
+  return isSameDay(at, now)
+    ? m.web_core_usage_today_at({ time }, { locale })
+    : m.web_core_usage_day_at({ day: formatDay(at, locale), time }, { locale });
+}
+
+/** When a limit comes back, as a date: the provider's own words stand in for a missing time. */
+export function formatResetMoment(
+  { resetsAt, resetText }: ReportedReset,
   now: number,
   locale: Locale = getLocale()
-): string | null {
-  const ago = formatAgo(iso, now, locale);
-  return ago === null ? null : m.web_core_updated_ago({ ago }, { locale });
+): string {
+  if (resetsAt === null) return resetText || m.web_core_usage_no_reset_time({}, { locale });
+  return resetsAt <= now
+    ? m.web_core_resetting({}, { locale })
+    : formatMoment(resetsAt, now, locale);
 }
 
 const CURRENCY_CODE = /^[A-Z]{3}$/;
 const currencyFormats = new Map<string, Intl.NumberFormat | null>();
 
-function currencyFormat(code: string): Intl.NumberFormat | null {
-  const locale = getLocale();
+function currencyFormat(code: string, locale: Locale): Intl.NumberFormat | null {
   const key = locale + ":" + code;
   let format = currencyFormats.get(key);
   if (format === undefined) {
@@ -153,34 +158,33 @@ function currencyFormat(code: string): Intl.NumberFormat | null {
  * everything else keeps its unit ("120 credits"). Amounts are never converted
  * or summed across units.
  */
-export function formatAmount(amount: ProviderUsageAmount): string {
+export function formatAmount(amount: ProviderUsageAmount, locale: Locale = getLocale()): string {
   const numeric = Number(amount.value);
   if (!Number.isFinite(numeric)) return `${amount.value} ${amount.unit}`.trim();
   if (CURRENCY_CODE.test(amount.unit)) {
-    return currencyFormat(amount.unit)?.format(numeric) ?? `${amount.value} ${amount.unit}`;
+    return currencyFormat(amount.unit, locale)?.format(numeric) ?? `${amount.value} ${amount.unit}`;
   }
-  const value = plainAmount().format(numeric);
+  const value = plainAmount(locale).format(numeric);
   return amount.unit === "" ? value : `${value} ${amount.unit}`;
 }
 
-/** Calendar date for expiries and measured times ("Oct 28"). */
-export function formatShortDate(iso: string | null): string | null {
+/** "$8.10 left", for a provider that sells credit and not a quota. */
+export function formatAmountLeft(
+  amount: ProviderUsageAmount,
+  locale: Locale = getLocale()
+): string {
+  return m.web_core_usage_left({ value: formatAmount(amount, locale) }, { locale });
+}
+
+/** Calendar date for an expiry ("Oct 28"). */
+export function formatShortDate(iso: string | null, locale: Locale = getLocale()): string | null {
   const target = parseTime(iso);
-  return target === null ? null : shortDate().format(target);
+  return target === null ? null : formatDay(target, locale);
 }
 
 export function isOlderThan(iso: string | null, now: number, maxAgeMs: number): boolean {
   const target = parseTime(iso);
   return target === null || now - target > maxAgeMs;
-}
-
-export function compareResetsAt(left: string | null, right: string | null): number {
-  const a = parseTime(left);
-  const b = parseTime(right);
-  if (a === b) return 0;
-  if (a === null) return 1;
-  if (b === null) return -1;
-  return a - b;
 }
 
 /** Provider plan strings are verbatim ("max_20x"); display them as "Max 20x". */

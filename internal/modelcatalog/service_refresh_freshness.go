@@ -19,7 +19,9 @@ func (s *CatalogService) freshSelectedSource(
 	opts RefreshOptions,
 	now time.Time,
 ) ([]SourceStatus, bool) {
-	if opts.Force || !opts.RetryFailedBefore.IsZero() || strings.TrimSpace(opts.SourceID) == "" || len(sources) != 1 {
+	if opts.Force || !opts.RetryFailedBefore.IsZero() ||
+		strings.TrimSpace(opts.InMemoryRouteVersion) != "" ||
+		strings.TrimSpace(opts.SourceID) == "" || len(sources) != 1 {
 		return nil, false
 	}
 	executionContext, err := sourceExecutionContext(opts.SourceContexts, sources[0].ID())
@@ -39,6 +41,9 @@ func acceptedSourceStatuses(
 	executionContext CatalogExecutionContext,
 	now time.Time,
 ) ([]SourceStatus, bool) {
+	if strings.TrimSpace(opts.InMemoryRouteVersion) != "" {
+		return nil, false
+	}
 	statuses, fresh := freshSourceStatuses(ctx, store, source, opts.ProviderID, executionContext, now)
 	if !fresh || slices.ContainsFunc(statuses, func(status SourceStatus) bool {
 		return status.LastRefresh.Before(opts.DiscardBefore)

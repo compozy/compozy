@@ -20,6 +20,10 @@ import (
 
 // ListProviderUsage reads only the profile-scoped cache.
 func (h *BaseHandlers) ListProviderUsage(c *gin.Context) {
+	options, ok := h.providerUsagePayloadOptions(c)
+	if !ok {
+		return
+	}
 	profile, ok := h.providerUsageProfile(c)
 	if !ok || !h.requireProviderUsage(c) {
 		return
@@ -32,7 +36,7 @@ func (h *BaseHandlers) ListProviderUsage(c *gin.Context) {
 		h.respondProviderUsageError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, ProviderUsageEnvelopePayload(envelope))
+	c.JSON(http.StatusOK, ProviderUsageEnvelopePayloadWithOptions(envelope, options))
 }
 
 // FilterProviderUsage preserves the envelope shape for a single provider read.
@@ -48,6 +52,10 @@ func FilterProviderUsage(envelope providerusage.Envelope, providerID string) (pr
 }
 
 func (h *BaseHandlers) RefreshProviderUsage(c *gin.Context) {
+	options, ok := h.providerUsagePayloadOptions(c)
+	if !ok {
+		return
+	}
 	var input contract.ProviderUsageRefreshRequest
 	if err := c.ShouldBindJSON(&input); err != nil && !errors.Is(err, io.EOF) {
 		h.respondProviderUsageError(c, invalidProviderUsageRequest("invalid provider usage refresh request"))
@@ -73,7 +81,7 @@ func (h *BaseHandlers) RefreshProviderUsage(c *gin.Context) {
 	envelope.Targets = slices.DeleteFunc(envelope.Targets, func(t providerusage.Snapshot) bool {
 		return t.Status == providerusage.StatusDisabled
 	})
-	c.JSON(http.StatusOK, ProviderUsageEnvelopePayload(envelope))
+	c.JSON(http.StatusOK, ProviderUsageEnvelopePayloadWithOptions(envelope, options))
 }
 
 // ProviderUsageRefreshInput validates transport bounds before duration conversion.
@@ -103,6 +111,19 @@ func ProviderUsageRefreshInput(input contract.ProviderUsageRefreshRequest) (prov
 		MaxAge: time.Duration(input.MaxAgeSeconds) * time.Second,
 		Wait:   time.Duration(wait) * time.Millisecond, Intent: intent,
 	}, nil
+}
+
+func (h *BaseHandlers) providerUsagePayloadOptions(c *gin.Context) (ProviderUsagePayloadOptions, bool) {
+	switch strings.TrimSpace(c.Query("account_names")) {
+	case "", "masked":
+		return ProviderUsagePayloadOptions{}, true
+	case "full":
+		_, remote := remotehost.PrincipalFromContext(c.Request.Context())
+		return ProviderUsagePayloadOptions{FullAccountNames: projectOperator(c) && !remote}, true
+	default:
+		h.respondProviderUsageError(c, invalidProviderUsageRequest("account_names must be masked or full"))
+		return ProviderUsagePayloadOptions{}, false
+	}
 }
 
 func providerUsageIntent(c *gin.Context, requested providerusage.Intent) providerusage.Intent {

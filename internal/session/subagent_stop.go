@@ -230,11 +230,9 @@ func (s *subagentService) onParentStopped(ctx context.Context, parent string, cu
 		actor := stopActorForRequest(ctx, CauseUserRequested)
 		s.launch(func() {
 			base := withStopActor(context.WithoutCancel(s.ctx), actor)
-			stopCtx, cancel := context.WithTimeout(base, s.stopBudget())
-			defer cancel()
-			if stopErr := s.stopParentDelegate(stopCtx, row); stopErr != nil {
+			if stopErr := s.retireParentDelegate(base, row, current); stopErr != nil {
 				s.logger.ErrorContext(
-					stopCtx,
+					base,
 					"subagent.stop_child",
 					"session_id",
 					*row.ChildSessionID,
@@ -257,11 +255,8 @@ func (s *subagentService) stopParentDelegate(ctx context.Context, row *store.Ses
 	}
 	settled := store.IsSubagentStatusTerminal(row.Status) && row.Status != store.SubagentStatusCanceled
 	if child.Info == nil || child.Info.State == StateStopped {
-		if settled {
-			return s.OnParentStopped(ctx, id)
-		}
-		if child.Info != nil {
-			return nil
+		if done, err := s.retireStoppedDelegate(ctx, row, child.Info, settled); done || err != nil {
+			return err
 		}
 	}
 	if child.Info != nil && child.Info.Lineage != nil && child.Info.Lineage.AutoStopOnParent {
@@ -319,7 +314,7 @@ func delegateInspectionError(id string, err error) error {
 	if errors.Is(err, ErrSessionNotFound) || errors.Is(err, store.ErrSessionNotFound) {
 		return nil
 	}
-	return fmt.Errorf("session: inspect delegate lineage at %q: %w", id, err)
+	return fmt.Errorf("%w at %q: %w", errDelegateInspection, id, err)
 }
 
 func (s *subagentService) OnParentTurnInterrupted(ctx context.Context, parent, turn string) error {

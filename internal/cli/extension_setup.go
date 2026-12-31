@@ -269,7 +269,7 @@ func renderExtensionSetupHuman(result ExtensionInputsRecord, wrote bool, profile
 			})
 		}
 		lines = append(lines, strings.TrimRight(renderHumanTable(
-			"Extension Inputs", []string{"ID", "TYPE", "REQUIRED", "STATE", "TARGETS"}, rows,
+			"Extension Inputs", []string{"ID", "TYPE", "REQUIRED", cliStateHeader, "TARGETS"}, rows,
 		), "\n"))
 	}
 	if len(result.MissingEnv) > 0 {

@@ -154,8 +154,8 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/components/schemas/SendPromptResultPayload", []string{"held_reason", "held_instance_id"}},
 	{"#/components/schemas/SessionInputPayload", []string{"held_reason", "held_instance_id"}},
 	{"#/components/schemas/WorkSignal", []string{"held_reason", "held_instance_id"}},
-	// A provider limit carries its reset time on the refusal and on each wake that waits for it.
-	{"#/components/schemas/ProviderErrorDiagnostic", []string{"retry_at"}},
+	// A provider limit carries its reset time and quota-wait flag on the refusal and on each wake that waits for it.
+	{"#/components/schemas/ProviderErrorDiagnostic", []string{"retry_at", "quota_wait"}},
 	{"#/components/schemas/SessionInputPayload", []string{"held_until"}},
 	// Queued input rows: input held while an always-on lineage is paused.
 	{"#/", []string{"held"}},
@@ -318,8 +318,8 @@ type approvedAdditionWalker struct {
 // alwaysOnHardeningEnumValues are the enum members the spec adds; no existing member is removed.
 var alwaysOnHardeningEnumValues = map[string][]string{
 	"#/components/schemas/ToolCallEventPayload/properties/kind":           {"tool_call.held"},
-	"#/components/schemas/WorkSignal/properties/kind":                     {"held_input"},
-	"#/components/schemas/SignalSourceState/properties/kind":              {"held_input"},
+	"#/components/schemas/WorkSignal/properties/kind":                     {"held_input", "provider_quota"},
+	"#/components/schemas/SignalSourceState/properties/kind":              {"held_input", "provider_quota"},
 	"#/components/schemas/CreateAgentPayload/properties/permissions":      {"approve-edits", "auto"},
 	"#/components/schemas/DuplicateAgentOverrides/properties/permissions": {"approve-edits", "auto"},
 	"#/components/schemas/SettingsPermissionsPayload/properties/mode":     {"approve-edits", "auto"},

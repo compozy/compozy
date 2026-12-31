@@ -25,6 +25,8 @@ type ProviderErrorDiagnostic struct {
 	// RetryAt is the time at which the provider accepts work again. It is absent when the provider
 	// did not give one.
 	RetryAt *time.Time `json:"retry_at,omitempty"`
+	// QuotaWait reports that this refusal entered a provider-quota wait.
+	QuotaWait bool `json:"quota_wait,omitempty"`
 }
 
 func (p *AgentProcess) promptErrorEvent(req PromptRequest, err error, timestamp time.Time) AgentEvent {
@@ -109,6 +111,11 @@ func CloneProviderErrorDiagnostic(diagnostic *ProviderErrorDiagnostic) *Provider
 }
 
 func (p *AgentProcess) providerAuthRecovery(diagnostic ProviderFailureDiagnostic) ProviderFailureDiagnostic {
+	if p.providerRouteActive {
+		diagnostic.Action = ProviderFailureActionInspect
+		diagnostic.Guidance = "Sign in again in CLIProxyAPI."
+		return diagnostic
+	}
 	switch p.providerAuthMode {
 	case compozyconfig.ProviderAuthModeBoundSecret:
 		diagnostic.Action = ProviderFailureActionBindSecret

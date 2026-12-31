@@ -20,6 +20,7 @@ type ExtensionSessionTurn struct {
 }
 
 const (
+	extensionTurnRunning       = "running"
 	extensionTurnCompleted     = "completed"
 	extensionTurnFailed        = "failed"
 	extensionTurnCacheMaxEntry = 4096
@@ -48,7 +49,7 @@ func ReadExtensionSessionTurn(
 	ctx context.Context, reader extensionSessionEventReader, info *Info,
 ) (*ExtensionSessionTurn, error) {
 	if info.ActiveTurnID != "" && info.State == StateActive {
-		return &ExtensionSessionTurn{ID: info.ActiveTurnID, State: "running"}, nil
+		return &ExtensionSessionTurn{ID: info.ActiveTurnID, State: extensionTurnRunning}, nil
 	}
 	if fast, ok := reader.(extensionSessionTurnReader); ok {
 		return fast.ExtensionSessionTurn(ctx, info)
@@ -76,7 +77,7 @@ func (m *Manager) ExtensionSessionTurn(ctx context.Context, info *Info) (*Extens
 		return nil, nil
 	}
 	if info.ActiveTurnID != "" && info.State == StateActive {
-		return &ExtensionSessionTurn{ID: info.ActiveTurnID, State: "running"}, nil
+		return &ExtensionSessionTurn{ID: info.ActiveTurnID, State: extensionTurnRunning}, nil
 	}
 	if ctx == nil {
 		return nil, errors.New("session: query context is required")
@@ -105,11 +106,11 @@ func (m *Manager) ExtensionSessionTurn(ctx context.Context, info *Info) (*Extens
 		}
 	}
 
-	turn, err := m.readExtensionTurnSingleOpen(ctx, target)
+	turn, settled, err := m.readExtensionTurn(ctx, target)
 	if err != nil {
 		return nil, err
 	}
-	if canCache && hasPreFiles && !m.sessionLiveOrFinalizing(target) {
+	if settled && canCache && hasPreFiles && !m.sessionLiveOrFinalizing(target) {
 		if normID, idErr := normalizeStoredSessionID(target); idErr == nil {
 			sessionDir := filepath.Join(m.homePaths.SessionsDir, normID)
 			postFiles, hasPostFiles := statSessionTurnFiles(sessionDir)
@@ -121,6 +122,32 @@ func (m *Manager) ExtensionSessionTurn(ctx context.Context, info *Info) (*Extens
 	return turn, nil
 }
 
+// readExtensionTurn reports a refused turn as running while CompozyOS sends its input again. After the attempt
+// limit or a paused reopen, only a person can continue, so the turn keeps its recorded state. settled is false
+// while the session has a wait row, because that row changes without a change of the session files.
+func (m *Manager) readExtensionTurn(
+	ctx context.Context, target string,
+) (turn *ExtensionSessionTurn, settled bool, err error) {
+	turn, err = m.readExtensionTurnSingleOpen(ctx, target)
+	if err != nil || turn == nil || m.inputQueue == nil {
+		return turn, err == nil, err
+	}
+	// A dispatch that fails puts the wait row behind a turn that did not start, so follow the chain.
+	answer, err := m.messageAnswerTurn(ctx, target, turn.ID, "", nil)
+	if err != nil {
+		return nil, false, err
+	}
+	if answer.waiting {
+		turn.State = extensionTurnRunning
+		return turn, false, nil
+	}
+	waits, err := m.inputQueue.PendingQuotaWaits(ctx, target)
+	if err != nil {
+		return nil, false, fmt.Errorf("session: read quota waits of turn %q: %w", turn.ID, err)
+	}
+	return turn, len(waits) == 0, nil
+}
+
 func (m *Manager) readExtensionTurnSingleOpen(ctx context.Context, target string) (*ExtensionSessionTurn, error) {
 	var err error
 	for attempt := range 2 {
@@ -129,7 +156,7 @@ func (m *Manager) readExtensionTurnSingleOpen(ctx context.Context, target string
 			return nil, openErr
 		}
 		var turn *ExtensionSessionTurn
-		turn, err = queryExtensionTurnFromRecorder(ctx, target, recorder)
+		turn, err = m.queryExtensionTurnFromRecorder(ctx, target, recorder)
 		cleanupErr := cleanup()
 		if err == nil {
 			if cleanupErr != nil {
@@ -155,7 +182,7 @@ func (m *Manager) readExtensionTurnSingleOpen(ctx context.Context, target string
 	return nil, fmt.Errorf("session: query events for %q: %w", target, err)
 }
 
-func queryExtensionTurnFromRecorder(
+func (m *Manager) queryExtensionTurnFromRecorder(
 	ctx context.Context, sessionID string, recorder EventReadCloser,
 ) (*ExtensionSessionTurn, error) {
 	input, err := recorder.QueryEventMetadata(ctx, store.EventQuery{
@@ -164,14 +191,33 @@ func queryExtensionTurnFromRecorder(
 	if err != nil || len(input) == 0 || input[0].TurnID == "" {
 		return nil, err
 	}
-	return resolveExtensionTurnTerminal(
-		ctx,
-		sessionID,
-		input[0].TurnID,
-		func(q store.EventQuery) ([]store.SessionEvent, error) {
-			return recorder.Query(ctx, q)
-		},
-	)
+	// A quota replay is an actual prompt turn, but it records no input event.
+	terminal, err := recorder.QueryEventMetadata(ctx, store.EventQuery{
+		Types:        []string{acp.EventTypeDone, acp.EventTypeError},
+		TopLevelOnly: true, SequenceFloor: input[0].Sequence, Limit: 1,
+	})
+	if err != nil {
+		return nil, err
+	}
+	terminalTurnID := ""
+	if len(terminal) > 0 {
+		terminalTurnID = terminal[0].TurnID
+	}
+	turnID, err := m.latestReplayTurn(ctx, sessionID, input[0].TurnID, terminalTurnID)
+	if err != nil {
+		return nil, err
+	}
+	query := func(q store.EventQuery) ([]store.SessionEvent, error) {
+		return recorder.Query(ctx, q)
+	}
+	turn, err := resolveExtensionTurnTerminal(ctx, sessionID, turnID, query)
+	if err != nil {
+		return nil, err
+	}
+	if err := m.applyExtensionAttemptLimit(ctx, sessionID, turn, query); err != nil {
+		return nil, err
+	}
+	return turn, nil
 }
 
 func resolveExtensionTurnTerminal(

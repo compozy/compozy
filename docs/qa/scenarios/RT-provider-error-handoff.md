@@ -13,7 +13,7 @@ retest_status: pass
 fix_commits: uncommitted (task_08 part B1)
 evidence: docs/qa/evidence/2026-09-29-session-continue-fork-r1-rewalk/w-handoff-live.png; docs/qa/evidence/2026-09-28-session-continue-fork-b1/handoff-p2.txt; docs/qa/evidence/2026-09-28-session-continue-fork-b1/handoff-p3.txt; docs/qa/evidence/2026-09-28-session-continue-fork-b1/handoff-error-events.json; docs/qa/evidence/2026-09-28-session-continue-fork-b1/handoff-continue.txt; docs/qa/evidence/2026-09-28-session-continue-fork-b1/spawned-p2.txt; docs/qa/evidence/2026-09-28-session-continue-fork-b1/spawned-error-events.json; docs/qa/evidence/2026-09-28-session-continue-fork-b2/live-duplicate-provider-notice.png; .compozy/tasks/session-continue-fork/evidence/visual/task_04/VC-22/
 last_report: docs/qa/reports/2026-09-29-session-continue-fork-r1-rewalk.md
-overlaps: ET-cli-session-continue; RT-session-fallback-chain
+overlaps: ET-cli-session-continue; RT-session-fallback-chain; RT-provider-proxy
 ---
 
 Planning 2026-09-28 (session-continue-fork task_03): new behavior. Walk with an acpmock provider scripted
@@ -95,3 +95,20 @@ Native-login recovery (#1481) is owned and re-walked by `RT-provider-auth-recove
    model, the code and `retry_at`. It has none for a completed turn.
 7. Give an automation the policy `backoff:3:2s` and let the provider refuse it with the reset time of
    step 1. The run fails after one attempt. Without a reset time, the policy starts all its attempts.
+
+## Provider proxy: a refusal that waits (spec `provider-proxy`, 2026-12-30)
+
+Not walked. The behavior above stays the same for a provider on its direct sign-in. Use a controlled proxy server.
+
+1. Refuse a turn with one account still available in the pool. The session does not enter the quota wait. The error and the handoff stay
+   as above.
+2. Refuse a turn with every account of the pool at its limit. The session has `waiting_on: "provider_quota"` and `quota_wait`. It stays
+   active and is not marked as failed. The operator can still continue with another agent.
+3. Repeat step 2 with `provider_proxy.resume_sessions = false`. The limit is visible, and the session does not continue by itself.
+4. Repeat step 2 on a Goal, a Loop and an automation with a retry policy. Each one keeps its own retry rule.
+5. Repeat step 2 on a delegated subagent. `compozy__subagent_status` returns `waiting_for_quota: true`, and the parent gets no failure wake.
+   Return an account. The parent gets the answer of the turn that runs after the wait.
+
+In the web, step 2 shows the notice **Waiting for quota** in place of the error, with **Continue with another agent…** and **Don't continue**.
+Step 3 shows **Automatic resume is off**, with **Continue with another agent…** only.
+`RT-provider-proxy` owns the order of the release, the five attempts and the restart.

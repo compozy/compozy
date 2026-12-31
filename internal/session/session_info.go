@@ -47,6 +47,7 @@ func (s *Session) infoLocked() *Info {
 		LeaderKernelToken:        leaderKernelToken,
 		runtimeStrategy:          s.runtimeStrategyLocked(),
 		Supervision:              CloneSupervisionState(s.supervisionState),
+		QuotaWait:                s.quotaWaitLocked(),
 		BusyInput:                s.busyInputStateLocked(acpCaps),
 		ID:                       s.ID,
 		ProfileID:                s.ProfileID,
@@ -91,6 +92,7 @@ func (s *Session) infoLocked() *Info {
 		StopVerificationFailed:   s.stopVerificationFailed,
 		Failure:                  store.CloneSessionFailure(s.failure),
 		ACPSessionID:             s.ACPSessionID,
+		ProviderRoute:            s.effectiveProviderRouteLocked(),
 		ACPCaps:                  acpCaps,
 		ACPCapsKnown:             acpCapsKnown,
 		AdvertisedCommands:       s.advertisedCommandsViewLocked(),
@@ -106,6 +108,13 @@ func (s *Session) infoLocked() *Info {
 	}
 	s.fillAttentionLocked(info)
 	return info
+}
+
+func (s *Session) quotaWaitLocked() *QuotaWaitInfo {
+	if s.quotaWait != nil {
+		return s.quotaWait.Clone()
+	}
+	return QuotaWaitFromSupervision(s.supervisionState)
 }
 
 func (s *Session) fillAttentionLocked(info *Info) {
@@ -249,6 +258,7 @@ func (s *Session) infoSummaryLocked() *Info {
 		LeaderKernelToken:        leaderKernelToken,
 		runtimeStrategy:          s.runtimeStrategyLocked(),
 		Supervision:              CloneSupervisionState(s.supervisionState),
+		QuotaWait:                s.quotaWaitLocked(),
 		ID:                       s.ID,
 		ProfileID:                s.ProfileID,
 		Name:                     s.Name,
@@ -292,6 +302,7 @@ func (s *Session) infoSummaryLocked() *Info {
 		StopVerificationFailed:   s.stopVerificationFailed,
 		Failure:                  store.CloneSessionFailure(s.failure),
 		ACPSessionID:             s.ACPSessionID,
+		ProviderRoute:            s.effectiveProviderRouteLocked(),
 		Liveness:                 store.CloneSessionLivenessMeta(s.Liveness),
 		SoulSnapshotID:           s.SoulSnapshotID,
 		SoulDigest:               s.SoulDigest,

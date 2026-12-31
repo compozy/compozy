@@ -99,6 +99,46 @@ func (s *LiveProviderSource) UsesProfileCredentials() bool {
 		len(provider.EffectiveCredentialSlots()) > 0
 }
 
+// UsesProfileCredentialsForProfile reports whether profileID's effective provider configuration
+// uses profile-scoped credentials, including profile config overlays.
+func (s *LiveProviderSource) UsesProfileCredentialsForProfile(ctx context.Context, profileID string) bool {
+	if s == nil || s.credentialSlots == nil {
+		return false
+	}
+	provider := s.providerSnapshot()
+	if strings.TrimSpace(profileID) != "" {
+		resolved, err := s.resolveProfileProvider(ctx, profileID, provider)
+		if err != nil {
+			return false
+		}
+		provider = resolved
+	}
+	return provider.EffectiveAuthMode() == compozyconfig.ProviderAuthModeBoundSecret &&
+		len(provider.EffectiveCredentialSlots()) > 0
+}
+
+// UsesProviderProxyForProfile reports whether profileID's effective provider configuration
+// routes discovery through the provider proxy when one is active.
+func (s *LiveProviderSource) UsesProviderProxyForProfile(ctx context.Context, profileID string) bool {
+	if s == nil || s.providerRouteSource == nil {
+		return false
+	}
+	provider := s.providerSnapshot()
+	if strings.TrimSpace(profileID) != "" {
+		resolved, err := s.resolveProfileProvider(ctx, profileID, provider)
+		if err != nil {
+			return false
+		}
+		provider = resolved
+	}
+	return providerAllowsProxy(provider)
+}
+
+// UsesProfileProviderConfig reports whether profile config overlays can change discovery prerequisites.
+func (s *LiveProviderSource) UsesProfileProviderConfig() bool {
+	return s != nil && s.profileProviders != nil
+}
+
 // DiscoveryPreflight checks the prerequisites of a discovery that does not depend on the profile.
 func (s *LiveProviderSource) DiscoveryPreflight(ctx context.Context) error {
 	return s.ProfileDiscoveryPreflight(ctx, "")
@@ -113,7 +153,10 @@ func (s *LiveProviderSource) ProfileDiscoveryPreflight(ctx context.Context, prof
 	if ctx == nil {
 		return errors.New("model catalog: live provider context is required")
 	}
-	provider := s.providerSnapshot()
+	provider, err := s.resolveProfileProvider(ctx, profileID, s.providerSnapshot())
+	if err != nil {
+		return err
+	}
 	target, err := s.discoveryTarget(provider)
 	if err != nil {
 		return err
@@ -138,7 +181,7 @@ func (s *LiveProviderSource) ProfileDiscoveryPreflight(ctx context.Context, prof
 			return err
 		}
 		// Native Codex discovery runs the resolved CLI directly and never starts the ACP launcher.
-		if s.usesNativeCodexDiscovery(provider) {
+		if s.activeProviderRouteIdentityFor(provider) == "" && s.usesNativeCodexDiscovery(provider) {
 			return nil
 		}
 		return s.resolveDiscoveryExecutable(target.command, env)

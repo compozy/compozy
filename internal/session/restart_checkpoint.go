@@ -177,10 +177,21 @@ func (m *Manager) latestRestartBoundary(
 		return store.SessionRestartCheckpoint{}, false, err
 	}
 	row := rows[0]
-	if checkpoint := meta.RestartBoundary; checkpoint != nil {
-		return *store.CloneSessionRestartCheckpoint(checkpoint), checkpoint.TurnID == row.TurnID, nil
+	if checkpoint := meta.RestartBoundary; checkpoint != nil && checkpoint.TurnID == row.TurnID {
+		return *store.CloneSessionRestartCheckpoint(checkpoint), true, nil
 	}
-	checkpoint := restartCheckpointFromMeta(meta, row.TurnID)
+	boundaryTurnID := ""
+	if meta.RestartBoundary != nil {
+		boundaryTurnID = meta.RestartBoundary.TurnID
+	}
+	turnID, err := m.latestReplayTurn(ctx, meta.ID, row.TurnID, boundaryTurnID)
+	if err != nil {
+		return store.SessionRestartCheckpoint{}, false, err
+	}
+	if checkpoint := meta.RestartBoundary; checkpoint != nil {
+		return *store.CloneSessionRestartCheckpoint(checkpoint), checkpoint.TurnID == turnID, nil
+	}
+	checkpoint := restartCheckpointFromMeta(meta, turnID)
 	input, err := transcript.UnmarshalAgentEvent(row.Content)
 	if err != nil {
 		return store.SessionRestartCheckpoint{}, false, err

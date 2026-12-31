@@ -3,15 +3,14 @@ package session
 import (
 	"cmp"
 	"context"
-	"errors"
 	"log/slog"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/diagnostics"
-	"github.com/compozy/compozy/internal/session/inputqueue"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -28,17 +27,16 @@ const (
 	// providerLimitWakeReadInterval bounds the reads of a wake that can wait for hours.
 	providerLimitWakeReadInterval = 5 * time.Second
 	maxPromptFailureLogBytes      = 512
-	// refusedWakeRetryInfix joins the message id of a refused wake and the turn that retries it.
-	refusedWakeRetryInfix = ":retry:"
 )
 
 // providerLimitRoute identifies the account and the model that a provider limits. Another model or
 // another credential of the same provider can still accept work.
 type providerLimitRoute struct {
-	profileID string
-	provider  string
-	launch    string
-	model     string
+	profileID  string
+	provider   string
+	launch     string
+	proxyRoute string
+	model      string
 }
 
 type providerLimit struct {
@@ -63,9 +61,13 @@ func (s *Session) turnProviderRoute(turnID string) providerLimitRoute {
 	runtime := s.promptRuntimeForEventTurn(turnID)
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	proxyRoute := s.providerProxyRouteID
+	if s.process != nil {
+		proxyRoute = s.process.ProviderRouteIdentity()
+	}
 	return providerLimitRoute{
 		profileID: s.ProfileID, provider: runtime.Provider,
-		launch: s.providerRoute.LaunchFingerprint(), model: runtime.Model,
+		launch: s.providerRoute.LaunchFingerprint(), proxyRoute: proxyRoute, model: runtime.Model,
 	}
 }
 
@@ -92,6 +94,9 @@ func (m *Manager) settleProviderTurn(
 	if turnState == nil || turnState.session == nil {
 		return
 	}
+	if m.settleProviderQuotaTurn(ctx, turnState, event) {
+		return
+	}
 	route := turnState.session.turnProviderRoute(turnState.turnID)
 	var startedAt time.Time
 	if loop != nil && loop.activity != nil {
@@ -103,10 +108,67 @@ func (m *Manager) settleProviderTurn(
 		}
 		return
 	}
-	if retryAt, limited := providerLimitReset(event); limited {
+	if retryAt, limited := providerLimitReset(event); limited && shouldHoldProviderRoute(turnState) {
 		m.holdProviderRoute(route, retryAt)
 	}
 	m.logPromptFailure(ctx, turnState, route.model, startedAt, event)
+}
+
+func shouldHoldProviderRoute(turnState *promptTurnDispatchState) bool {
+	if turnState == nil || turnState.quotaRefusal == nil || !turnState.quotaRefusal.routed {
+		return true
+	}
+	// On a proxy-routed pool, excluded non-Act owners receive pool ReopensAt on RetryAt for caller
+	// visibility only; they must not poison providerLimits for other sessions sharing the proxy route.
+	if turnState.quotaRefusal.excluded &&
+		((turnState.session != nil && turnState.session.isInternalRole()) ||
+			turnState.loopRunID != "" || turnState.managed != nil) {
+		return false
+	}
+	// The quota gate already holds the retry of a subagent wake while the pool waits. Without a waiting pool
+	// no gate holds it, and the hold keeps the service from using all its attempts at once.
+	input := turnState.quotaInput
+	return input == nil || input.syntheticKind != subagentWakeKind ||
+		turnState.quotaRefusal.pool.Status != ProviderPoolWaiting
+}
+
+// releaseProviderRoutesForPoolChange clears proxy-routed providerLimits entries whose pool is now
+// open (with resume enabled) or unrouted, and wakes waiting sessions. Direct routes are untouched.
+func (m *Manager) releaseProviderRoutesForPoolChange(providerID string) {
+	if m == nil {
+		return
+	}
+	target := compozyconfig.CanonicalProviderName(strings.TrimSpace(providerID))
+	limits := &m.providerLimits
+	limits.mu.Lock()
+	var waiting map[string]struct{}
+	for route, limit := range limits.routes {
+		if strings.TrimSpace(route.proxyRoute) == "" {
+			continue
+		}
+		if target != "" && compozyconfig.CanonicalProviderName(strings.TrimSpace(route.provider)) != target {
+			continue
+		}
+		state, routed := m.lookupProviderPool(route.provider, route.model)
+		if routed && (state.Status != ProviderPoolOpen || !state.ResumeSessions) {
+			continue
+		}
+		if limit.timer != nil {
+			limit.timer.Stop()
+		}
+		// The refusal count stays until a turn succeeds, so a wrong pool state never repeats a wake in a fast loop.
+		delete(limits.routes, route)
+		if len(limit.waiting) > 0 && waiting == nil {
+			waiting = make(map[string]struct{}, len(limit.waiting))
+		}
+		for sessionID := range limit.waiting {
+			waiting[sessionID] = struct{}{}
+		}
+	}
+	limits.mu.Unlock()
+	if len(waiting) > 0 {
+		m.resumeProviderWakes(waiting)
+	}
 }
 
 // providerLimitReset returns the time at which the provider accepts work again after this refusal.
@@ -268,13 +330,16 @@ func (m *Manager) sessionProviderLimit(session *Session) (time.Time, bool) {
 	if session.isInternalRole() {
 		return time.Time{}, false
 	}
-	route, known := session.nextProviderRoute()
+	route, allowProxy, known := nextProviderRouteForLimits(session)
 	if !known {
 		return time.Time{}, false
 	}
 	limits := &m.providerLimits
 	limits.mu.Lock()
 	defer limits.mu.Unlock()
+	if m != nil && m.providerProxy != nil && allowProxy {
+		route.proxyRoute = m.currentProviderProxyRouteID(route.provider)
+	}
 	limit, held := limits.routes[route]
 	if !held || !limit.until.After(m.now()) {
 		return time.Time{}, false
@@ -285,19 +350,30 @@ func (m *Manager) sessionProviderLimit(session *Session) (time.Time, bool) {
 // awaitProviderReset registers a session whose wakes wait for the provider. It returns false when the
 // route opened in the meantime, so the caller must select again.
 func (m *Manager) awaitProviderReset(session *Session) bool {
-	route, known := session.nextProviderRoute()
+	route, allowProxy, known := nextProviderRouteForLimits(session)
 	if !known {
 		return false
 	}
 	limits := &m.providerLimits
 	limits.mu.Lock()
 	defer limits.mu.Unlock()
+	if m != nil && m.providerProxy != nil && allowProxy {
+		route.proxyRoute = m.currentProviderProxyRouteID(route.provider)
+	}
 	limit, held := limits.routes[route]
 	if !held {
 		return false
 	}
 	limit.waiting[session.ID] = struct{}{}
 	return true
+}
+
+func nextProviderRouteForLimits(session *Session) (providerLimitRoute, bool, bool) {
+	route, known := session.nextProviderRoute()
+	if !known {
+		return providerLimitRoute{}, false, false
+	}
+	return route, providerAuthModeAllowsProxy(session.effectiveProviderAuthModeForRoute()), true
 }
 
 // wakeReadInterval returns the longest pause between two reads of a queued wake.
@@ -352,64 +428,4 @@ func (m *Manager) showProviderHolds(session *Session, entries []store.SessionInp
 		inputs[index].HeldReason = InputHeldProviderLimit
 		inputs[index].HeldUntil = new(until)
 	}
-}
-
-// requeueRefusedWakes returns the wakes of a turn that the provider refused before any work. Their
-// rows are already sent, so each wake gets a new row, which waits for the reset. The reset can already be
-// over or the session can have another runtime now, and then the wake runs at once. The subagent service
-// retries its own wakes. A proposal pick is bound to its row, and the refused turn already closed its case
-// attempt, so a new row would do the work outside the case.
-func (m *Manager) requeueRefusedWakes(session *Session, target string, head queuedInput) {
-	if session.isInternalRole() {
-		return
-	}
-	ctx := m.fallbackLifecycleContext()
-	generation, err := m.currentInputGeneration(ctx, target)
-	if err != nil {
-		m.sessionLogger(session).WarnContext(ctx, "session: requeue refused wake failed", "error", err)
-		return
-	}
-	for _, entry := range append([]queuedInput{head}, head.batch...) {
-		kind := queuedSyntheticKind(entry.syntheticPrompt)
-		if entry.sessionGeneration != generation || !wakeWaitsForProviderReset(entry.syntheticPrompt) ||
-			kind == subagentWakeKind || kind == acp.PromptSyntheticKindAutomationAct ||
-			strings.HasPrefix(entry.messageID, pickMessagePrefix) {
-			continue
-		}
-		if err := m.requeueRefusedWake(ctx, target, entry); err != nil {
-			m.sessionLogger(session).WarnContext(ctx,
-				"session: requeue refused wake failed", "entry_id", entry.id, "error", err)
-		}
-	}
-	m.startNextQueuedInputPrompt(target)
-}
-
-func (m *Manager) requeueRefusedWake(ctx context.Context, target string, entry queuedInput) error {
-	if queuedSyntheticKind(entry.syntheticPrompt) == approvalResultKind {
-		repo, ok := m.inputQueueStore.(interface {
-			RetryRefusedApprovalWake(context.Context, string, string, string) (bool, error)
-		})
-		if !ok {
-			return errors.New("session: approval wake store is unavailable")
-		}
-		changed, err := repo.RetryRefusedApprovalWake(ctx, target, entry.messageID, entry.id)
-		if changed {
-			m.NotifyApprovalWake()
-		}
-		return err
-	}
-	turnID, err := m.newPromptTurnID()
-	if err != nil {
-		return err
-	}
-	// The sent row keeps the message id, because it is the admission ledger of the wake.
-	messageID, _, _ := strings.Cut(entry.messageID, refusedWakeRetryInfix)
-	if messageID != "" {
-		messageID += refusedWakeRetryInfix + turnID
-	}
-	_, err = m.inputQueue.EnqueueSynthetic(ctx, inputqueue.InputRequest{
-		MessageID: messageID, Priority: entry.priority, SessionID: target, Text: entry.text,
-		Generation: entry.sessionGeneration, Runtime: entry.runtime,
-	}, turnID, entry.syntheticPrompt, entry.taskRunID)
-	return err
 }

@@ -81,9 +81,13 @@ function usageProviders(
 /** Display names the usage rows show, by provider ID. */
 function useUsageCatalogNames(profile: string, enabled: boolean): ReadonlyMap<string, string> {
   const { viewModel } = useProviderUsage(profile, { enabled });
-  return new Map(
-    (viewModel?.rows ?? []).map(row => [row.providerId, row.target.provider_name.trim()])
-  );
+  return new Map([
+    // A provider that uses the proxy has no row while its accounts are hidden.
+    ...(viewModel?.proxy?.providers ?? []).map(({ id, name }) => [id, name.trim()] as const),
+    ...(viewModel?.rows ?? []).map(
+      row => [row.providerId, row.target.provider_name.trim()] as const
+    ),
+  ]);
 }
 
 /**

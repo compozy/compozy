@@ -3,23 +3,38 @@
 // background refresh for rows older than 60 s; operator actions are the only explicit
 // refreshes; an unreachable daemon keeps the cached view model; reads cover every stream frame.
 // Explicit refresh feedback follows unfinished collections through those reads, within its original profile/lifetime.
-// Boundary IN: hooks + adapter over a stubbed `fetch` and a fake event source.
+// Complete names of proxy accounts are read apart, only for a local operator who shows them.
+// The state of the provider proxy is read only while a provider uses it, and a check reads its accounts again.
+// No surface calls the proxy offline while a check runs, and every surface knows that it runs.
+// Each profile keeps its own saved view choice, and a saved choice that is damaged loses only the damaged parts.
+// Boundary IN: hooks + adapter over a stubbed `fetch` and a fake event source; the preferences store
+// over the browser storage of jsdom.
 // Boundary OUT: rendering (components suite), daemon refresh semantics (Go service suite).
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
+import { rehydrateStore } from "@xstate/store/persist";
 import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { toast } from "@compozy/ui";
 
+import { setHostedBrowserMode } from "@/lib/hosted-browser-auth";
 import type { StreamEventSource } from "@/lib/ticketed-event-source";
 import { createDeferred } from "@/test/event-recorder";
 import { fetchRequest } from "@/test/fetch-test-utils";
 
-import { getProviderUsage, refreshProviderUsage } from "../../adapters/provider-usage-api";
+import {
+  connectProviderProxy,
+  disconnectProviderProxy,
+  getProviderUsage,
+  refreshProviderUsage,
+  updateProviderProxy,
+} from "../../adapters/provider-usage-api";
 import { ProviderUsageApiError } from "../../adapters/provider-usage-error";
+import { providerUsageReason } from "../../lib/error-reason";
 import { providerUsageKeys } from "../../lib/query-keys";
+import { buildProviderUsageViewModel } from "../../lib/view-model";
 import {
   codexOkTarget,
   defaultUsageEnvelope,
@@ -27,6 +42,22 @@ import {
   usageEnvelope,
   usageTarget,
 } from "../../mocks/fixtures";
+import {
+  offlinePool,
+  poolAccount,
+  pooledTarget,
+  pooledUsageEnvelope,
+  proxyStatus,
+  unreadPool,
+} from "../../mocks/proxy-fixtures";
+import {
+  DEFAULT_PROVIDER_USAGE_PREFERENCES,
+  PROVIDER_USAGE_PREFERENCES_STORAGE_KEY,
+  mergeProviderUsagePreferences,
+  providerUsagePreferencesStore,
+} from "../../stores/provider-usage-preferences-store";
+import type { ProviderUsageTarget } from "../../types";
+import { useProviderProxy } from "../use-provider-proxy";
 import { useProviderUsage } from "../use-provider-usage";
 import { useProviderUsageStream } from "../use-provider-usage-stream";
 import {
@@ -113,6 +144,37 @@ describe("provider usage hooks", () => {
       expect(error).toBeInstanceOf(ProviderUsageApiError);
       expect((error as ProviderUsageApiError).unreachable).toBe(true);
     });
+
+    it.each([
+      {
+        method: "PUT",
+        write: (signal: AbortSignal) =>
+          connectProviderProxy({ base_url: "http://127.0.0.1:8317" }, signal),
+      },
+      {
+        method: "PATCH",
+        write: (signal: AbortSignal) => updateProviderProxy({ enabled: false }, signal),
+      },
+      { method: "DELETE", write: (signal: AbortSignal) => disconnectProviderProxy(signal) },
+    ])("Should cancel the proxy $method with its signal", async ({ method, write }) => {
+      vi.mocked(globalThis.fetch).mockImplementation(input => {
+        const { signal } = input as Request;
+        return new Promise((_, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason));
+        });
+      });
+      const controller = new AbortController();
+      const result = write(controller.signal).catch((caught: unknown) => caught);
+      await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledOnce());
+      expect(fetchRequest().method).toBe(method);
+
+      controller.abort();
+
+      // A cancelled write is not an unreachable daemon.
+      const error = await result;
+      expect(error).toHaveProperty("name", "AbortError");
+      expect(error).not.toBeInstanceOf(ProviderUsageApiError);
+    });
   });
 
   // Invariant: loading is "no envelope yet", not "a fetch is in flight": a read held back until its
@@ -129,6 +191,21 @@ describe("provider usage hooks", () => {
     expect(result.current.loading).toBe(true);
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.viewModel?.rows).toHaveLength(2);
+  });
+
+  it("Should read again on retry after the first read failed", async () => {
+    const { wrapper } = setup();
+    vi.mocked(globalThis.fetch).mockResolvedValue(
+      jsonResponse({ error: { code: "profile_not_found", message: "no such profile" } }, 404)
+    );
+    const { result } = renderHook(() => useProviderUsage("default"), { wrapper });
+    await waitFor(() => expect(result.current.errorMessage).toBe("no such profile"));
+    expect(result.current.viewModel).toBeNull();
+
+    vi.mocked(globalThis.fetch).mockResolvedValue(jsonResponse(defaultUsageEnvelope()));
+    act(() => result.current.retry());
+    await waitFor(() => expect(result.current.viewModel?.rows).toHaveLength(2));
+    expect(result.current.errorMessage).toBeNull();
   });
 
   it("Should translate a cached unavailable response without treating HTTP 503 as a network failure", async () => {
@@ -607,6 +684,352 @@ describe("provider usage hooks", () => {
     expect(refreshCalls()).toHaveLength(0);
   });
 
+  describe("names of proxy accounts", () => {
+    const namesRead = () =>
+      vi
+        .mocked(globalThis.fetch)
+        .mock.calls.map(([input]) => new URL((input as Request).url).searchParams)
+        .filter(params => params.get("account_names") === "full")
+        .map(params => params.get("profile"));
+    const logins = (state: { viewModel: ReturnType<typeof useProviderUsage>["viewModel"] }) =>
+      state.viewModel?.rows.map(row => row.login);
+    const hideNames = (namesHidden: boolean) =>
+      providerUsagePreferencesStore.trigger.changed({ profile: "work", patch: { namesHidden } });
+
+    beforeEach(() => {
+      // As the daemon does: complete names only for a read that asks for them.
+      vi.mocked(globalThis.fetch).mockImplementation(async input => {
+        const { searchParams } = new URL((input as Request).url);
+        const profile = searchParams.get("profile") ?? "";
+        const label =
+          searchParams.get("account_names") === "full"
+            ? `${profile}@studio.example`
+            : `${profile.slice(0, 2)}***@***.example`;
+        return jsonResponse(
+          usageEnvelope(
+            [
+              pooledTarget({
+                provider_id: "claude",
+                provider_name: "Claude",
+                pool: { state: "open", accounts_total: 1, accounts_available: 1, reopens_at: null },
+                accounts: [poolAccount({ id: `acc_${profile}`, label })],
+              }),
+            ],
+            { profile_id: profile }
+          )
+        );
+      });
+    });
+    afterEach(() => {
+      hideNames(false);
+      setHostedBrowserMode(undefined);
+    });
+
+    it("Should keep the accounts of each profile apart, also after the page loads again", async () => {
+      // A page that loads again starts with an empty cache.
+      for (const { wrapper } of [setup(), setup()]) {
+        const { result, rerender, unmount } = renderHook(
+          ({ profile }) => useProviderUsage(profile),
+          { wrapper, initialProps: { profile: "work" } }
+        );
+        for (const profile of ["work", "personal", "work"]) {
+          rerender({ profile });
+          // Between two profiles the view has no row at all, never one of the other profile.
+          expect(
+            result.current.viewModel?.rows.every(row => row.id === `acc_${profile}`) ?? true
+          ).toBe(true);
+          await waitFor(() =>
+            expect(logins(result.current)).toEqual([`${profile}@studio.example`])
+          );
+        }
+        unmount();
+      }
+    });
+
+    it("Should read complete names only while they are shown", async () => {
+      const { queryClient, wrapper } = setup();
+      hideNames(true);
+      const { result } = renderHook(() => useProviderUsage("work"), { wrapper });
+      await waitFor(() => expect(logins(result.current)).toEqual(["wo***@***.example"]));
+      expect(namesRead()).toEqual([]);
+
+      act(() => hideNames(false));
+      await waitFor(() => expect(logins(result.current)).toEqual(["work@studio.example"]));
+      expect(namesRead()).toEqual(["work"]);
+      // The shared envelope never has them.
+      expect(
+        JSON.stringify(queryClient.getQueryData(providerUsageKeys.envelope("work")))
+      ).not.toContain("work@");
+
+      act(() => hideNames(true));
+      expect(logins(result.current)).toEqual(["wo***@***.example"]);
+    });
+
+    it("Should keep the masked names for a remote client", async () => {
+      const { wrapper } = setup();
+      setHostedBrowserMode(true);
+      const { result } = renderHook(() => useProviderUsage("work"), { wrapper });
+      await waitFor(() => expect(logins(result.current)).toEqual(["wo***@***.example"]));
+      expect(namesRead()).toEqual([]);
+    });
+
+    it("Should read no names without a proxy account", async () => {
+      const { wrapper } = setup();
+      vi.mocked(globalThis.fetch).mockImplementation(async () =>
+        jsonResponse(defaultUsageEnvelope())
+      );
+      const { result } = renderHook(() => useProviderUsage("work"), { wrapper });
+      await waitFor(() => expect(result.current.viewModel?.rows).toHaveLength(2));
+      expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("useProviderProxy", () => {
+    const pooled = buildProviderUsageViewModel(pooledUsageEnvelope());
+    const pathsOf = () =>
+      vi.mocked(globalThis.fetch).mock.calls.map(([input]) => {
+        const { method, url } = input as Request;
+        return `${method} ${new URL(url).pathname}`;
+      });
+    const serve = (answers: Record<string, () => Response>) =>
+      vi.mocked(globalThis.fetch).mockImplementation(async input => {
+        const { method, url } = input as Request;
+        const answer = answers[`${method} ${new URL(url).pathname}`];
+        if (!answer) throw new Error(`no answer for ${method} ${url}`);
+        return answer();
+      });
+
+    it("Should read nothing while no provider uses the proxy", () => {
+      const { wrapper } = setup();
+      const direct = buildProviderUsageViewModel(defaultUsageEnvelope());
+      const { result } = renderHook(
+        () => useProviderProxy("default", direct, { remoteClient: false }),
+        { wrapper }
+      );
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+      expect(result.current).toMatchObject({
+        connection: { pageUrl: null, checking: false },
+        viewModel: direct,
+      });
+    });
+
+    it.each([
+      ["http://127.0.0.1:8317", false, "http://127.0.0.1:8317/management.html"],
+      [
+        "https://user:secret@proxy.studio.example/team?key=secret#secret",
+        false,
+        "https://proxy.studio.example/management.html",
+      ],
+      ["javascript:alert(1)", false, null],
+      ["http://127.0.0.1:8317", true, null],
+    ])(
+      "Should give the page of the proxy only as a plain web address (%s, remote %s)",
+      async (base_url, remoteClient, pageUrl) => {
+        const { wrapper } = setup();
+        serve({ "GET /api/provider-proxy": () => jsonResponse(proxyStatus({ base_url })) });
+        const { result } = renderHook(() => useProviderProxy("default", pooled, { remoteClient }), {
+          wrapper,
+        });
+        if (remoteClient) expect(pathsOf()).toEqual([]);
+        else await waitFor(() => expect(pathsOf()).toEqual(["GET /api/provider-proxy"]));
+        await waitFor(() => expect(result.current.connection.pageUrl).toBe(pageUrl));
+        // Only the local operator can ask the daemon to contact the proxy.
+        expect(result.current.connection.check === null).toBe(remoteClient);
+      }
+    );
+
+    describe("the state of the proxy", () => {
+      const offline = buildProviderUsageViewModel(
+        usageEnvelope(pooledUsageEnvelope().targets.map(target => offlinePool(target)))
+      );
+      const stateOf = ({ current }: { current: ReturnType<typeof useProviderProxy> }) =>
+        current.viewModel?.proxy?.state;
+
+      it("Should show the operator's check on every surface, then its reason by code", async () => {
+        const answer = createDeferred<Response>();
+        const { wrapper } = setup();
+        vi.mocked(globalThis.fetch).mockImplementation(async input => {
+          const { method, url } = input as Request;
+          if (url.endsWith("/check")) return answer.promise;
+          return jsonResponse(method === "GET" ? proxyStatus() : pooledUsageEnvelope());
+        });
+        const surface = () =>
+          renderHook(() => useProviderProxy("default", offline, { remoteClient: false }), {
+            wrapper,
+          }).result;
+        const [popover, usageWindow] = [surface(), surface()];
+        await waitFor(() => expect(stateOf(usageWindow)).toBe("offline"));
+
+        act(() => popover.current.connection.check?.());
+        await waitFor(() => expect(stateOf(usageWindow)).toBe("checking"));
+        expect(stateOf(popover)).toBe("checking");
+        expect(usageWindow.current.connection.checking).toBe(true);
+
+        const previous = getLocalePreference();
+        try {
+          act(() => {
+            setLocalePreference("pt-BR");
+          });
+          answer.resolve(
+            jsonResponse(
+              {
+                error: "The provider proxy at http://127.0.0.1:8317 does not answer.",
+                code: "provider_proxy_unreachable",
+              },
+              400
+            )
+          );
+          await waitFor(() =>
+            expect(toast.error).toHaveBeenCalledWith("O proxy dos provedores não responde.")
+          );
+          await waitFor(() => expect(stateOf(usageWindow)).toBe("offline"));
+        } finally {
+          act(() => {
+            setLocalePreference(previous);
+          });
+        }
+      });
+
+      it.each([
+        ["offline", offlinePool, "O proxy dos provedores não responde."],
+        [
+          "checking",
+          (target: ProviderUsageTarget) => offlinePool(target, "checking"),
+          "Verificando o proxy",
+        ],
+        [
+          "hidden",
+          (target: ProviderUsageTarget) => unreadPool(target, "key-refused"),
+          "O proxy dos provedores recusou a chave de gerenciamento. O CompozyOS só tentará novamente quando você mudar a chave.",
+        ],
+      ] as const)(
+        "Should know that the proxy is %s when the daemon denies its settings",
+        async (state, withError, portuguese) => {
+          serve({
+            "GET /api/provider-proxy": () =>
+              jsonResponse(
+                {
+                  error: "Only the operator can change the provider proxy.",
+                  code: "provider_proxy_operator_only",
+                },
+                403
+              ),
+          });
+          const targets = pooledUsageEnvelope().targets.map(target => withError(target));
+          const usage = buildProviderUsageViewModel(usageEnvelope(targets));
+          const { wrapper } = setup();
+          const { result } = renderHook(
+            () => useProviderProxy("default", usage, { remoteClient: false }),
+            { wrapper }
+          );
+          await waitFor(() => expect(pathsOf()).toEqual(["GET /api/provider-proxy"]));
+          expect(result.current.connection.pageUrl).toBeNull();
+          expect(stateOf(result)).toBe(state);
+          const [error = null] = targets.map(target => target.error);
+          expect(providerUsageReason(error, "en")).toBe(error?.message);
+          expect(providerUsageReason(error, "pt-BR")).toBe(portuguese);
+        }
+      );
+    });
+
+    it("Should test one account, then read the proxy and the usage again", async () => {
+      const { queryClient, wrapper } = setup();
+      const recheck = "POST /api/provider-proxy/accounts/acc_theo/recheck";
+      let passes = false;
+      serve({
+        "GET /api/provider-proxy": () => jsonResponse(proxyStatus()),
+        [recheck]: () =>
+          passes
+            ? jsonResponse(proxyStatus())
+            : jsonResponse({ error: "Cannot recheck the provider proxy account." }, 500),
+      });
+      const envelope = providerUsageKeys.envelope("default");
+      queryClient.setQueryData(envelope, pooledUsageEnvelope());
+      const { result } = renderHook(
+        () => useProviderProxy("default", pooled, { remoteClient: false }),
+        { wrapper }
+      );
+      await waitFor(() => expect(result.current.connection.accountTest).not.toBeNull());
+      const reads = () => pathsOf().filter(path => path === "GET /api/provider-proxy").length;
+      const test = () => result.current.connection.accountTest?.run("acc_theo");
+      await act(async () => {
+        await expect(test()).rejects.toMatchObject({ status: 500 });
+      });
+      await waitFor(() => expect(reads()).toBe(2));
+      expect(queryClient.getQueryState(envelope)?.isInvalidated).toBe(true);
+
+      passes = true;
+      await act(async () => {
+        await expect(test()).resolves.toBeUndefined();
+      });
+      await waitFor(() => expect(reads()).toBe(3));
+      expect(pathsOf().filter(path => path === recheck)).toHaveLength(2);
+    });
+
+    it("Should know why no account can be tested, and give a remote client no test", async () => {
+      const { wrapper } = setup();
+      const recheck = {
+        available: false,
+        enabled: true,
+        reason: "verify_endpoint_unavailable",
+      } as const;
+      serve({ "GET /api/provider-proxy": () => jsonResponse(proxyStatus({ recheck })) });
+      const testOf = (remoteClient: boolean) =>
+        renderHook(() => useProviderProxy("default", pooled, { remoteClient }), { wrapper }).result;
+      const [local, remote] = [testOf(false), testOf(true)];
+      await waitFor(() =>
+        expect(local.current.connection.accountTest?.unavailable).toBe(
+          "verify_endpoint_unavailable"
+        )
+      );
+      expect(remote.current.connection.accountTest).toBeNull();
+    });
+
+    it("Should read the accounts again after a check, and say why a check failed", async () => {
+      const { wrapper } = setup();
+      let answers = false;
+      serve({
+        "GET /api/provider-proxy": () =>
+          jsonResponse(proxyStatus({ state: answers ? "connected" : "unreachable" })),
+        "POST /api/provider-proxy/check": () =>
+          answers
+            ? jsonResponse(proxyStatus())
+            : jsonResponse({ error: "The provider proxy does not answer." }, 400),
+        "POST /api/provider-usage/refresh": () => jsonResponse(pooledUsageEnvelope()),
+      });
+      const offline = buildProviderUsageViewModel(
+        usageEnvelope(pooledUsageEnvelope().targets.map(target => offlinePool(target)))
+      );
+      const { result } = renderHook(
+        () => useProviderProxy("default", offline, { remoteClient: false }),
+        { wrapper }
+      );
+      await waitFor(() => expect(result.current.viewModel?.proxy?.state).toBe("offline"));
+
+      act(() => result.current.connection.check?.());
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith("The provider proxy does not answer.")
+      );
+      // The operator already has the reason: the read that follows stays quiet.
+      await waitFor(() => expect(refreshCalls()).toHaveLength(1));
+      expect(await requestBody(refreshCalls()[0] ?? -1)).toMatchObject({
+        intent: "background",
+        provider_ids: ["claude", "codex"],
+      });
+
+      answers = true;
+      act(() => result.current.connection.check?.());
+      await waitFor(() => expect(refreshCalls()).toHaveLength(2));
+      expect(await requestBody(refreshCalls()[1] ?? -1)).toEqual({
+        profile: "default",
+        intent: "explicit",
+        provider_ids: ["claude", "codex"],
+      });
+      await waitFor(() => expect(result.current.connection.checking).toBe(false));
+      expect(pathsOf().filter(path => path === "POST /api/provider-proxy/check")).toHaveLength(2);
+    });
+  });
+
   describe("useProviderUsageStream", () => {
     function fakeSource() {
       const listeners = new Map<string, Set<EventListener>>();
@@ -826,6 +1249,62 @@ describe("provider usage hooks", () => {
       expect(source.closed).toBe(true);
       source.emit("provider_usage_changed");
       expect(invalidate).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe("saved preferences", () => {
+    const savedEnvelope = () =>
+      JSON.parse(localStorage.getItem(PROVIDER_USAGE_PREFERENCES_STORAGE_KEY) ?? "{}");
+
+    it("Should save each profile's choice on its own", () => {
+      const { trigger } = providerUsagePreferencesStore;
+      trigger.changed({ profile: "suite-work", patch: { pinnedId: "codex", namesHidden: true } });
+      trigger.changed({ profile: "suite-home", patch: { period: "session" } });
+      const { byProfile } = providerUsagePreferencesStore.getSnapshot().context;
+      expect(byProfile["suite-work"]).toEqual({
+        ...DEFAULT_PROVIDER_USAGE_PREFERENCES,
+        pinnedId: "codex",
+        namesHidden: true,
+      });
+      expect(byProfile["suite-home"]).toEqual({
+        ...DEFAULT_PROVIDER_USAGE_PREFERENCES,
+        period: "session",
+      });
+      expect(savedEnvelope().context.byProfile["suite-work"].pinnedId).toBe("codex");
+    });
+
+    it("Should ignore the parts of a saved choice that it cannot read", () => {
+      const saved: unknown = {
+        byProfile: { work: { period: "year", pinnedId: 4, byNextReset: true }, broken: "x" },
+      };
+      expect(
+        mergeProviderUsagePreferences(
+          saved as Parameters<typeof mergeProviderUsagePreferences>[0],
+          { byProfile: {} }
+        )
+      ).toEqual({
+        byProfile: { work: { ...DEFAULT_PROVIDER_USAGE_PREFERENCES, byNextReset: true } },
+      });
+    });
+
+    it("Should load the saved choices again, without the parts that it cannot read", async () => {
+      providerUsagePreferencesStore.trigger.changed({
+        profile: "suite-reload",
+        patch: { period: "session" },
+      });
+      const envelope = savedEnvelope();
+      envelope.context.byProfile["suite-reload"] = { period: "year", pinnedId: "codex" };
+      envelope.context.byProfile["suite-broken"] = "x";
+      localStorage.setItem(PROVIDER_USAGE_PREFERENCES_STORAGE_KEY, JSON.stringify(envelope));
+
+      await rehydrateStore(providerUsagePreferencesStore);
+
+      const { byProfile } = providerUsagePreferencesStore.getSnapshot().context;
+      expect(byProfile["suite-reload"]).toEqual({
+        ...DEFAULT_PROVIDER_USAGE_PREFERENCES,
+        pinnedId: "codex",
+      });
+      expect(byProfile).not.toHaveProperty("suite-broken");
     });
   });
 });

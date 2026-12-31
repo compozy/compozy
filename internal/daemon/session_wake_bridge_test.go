@@ -682,6 +682,7 @@ type monitorTargetManagerStub struct {
 	infos    map[string]*session.Info
 	errs     map[string]error
 	queues   map[string]int
+	kept     map[string]int
 	queueErr error
 	events   chan session.CatalogEvent
 	scope    session.CatalogScope
@@ -699,7 +700,7 @@ func (stub *monitorTargetManagerStub) InputQueueSummary(
 	_ context.Context,
 	id string,
 ) (session.InputQueueSummary, error) {
-	return session.InputQueueSummary{PendingInputs: stub.queues[id]}, stub.queueErr
+	return session.InputQueueSummary{PendingInputs: stub.queues[id], KeptInputs: stub.kept[id]}, stub.queueErr
 }
 
 func (stub *monitorTargetManagerStub) SubscribeSessionCatalogEvents(
@@ -775,8 +776,10 @@ func TestMonitorSessionTargets(t *testing.T) {
 					EndedEarlyTurnID: store.FailedTurnMark("turn-1")},
 				"sess-again": {ID: "sess-again", State: session.StateActive,
 					EndedEarlyTurnID: store.FailedTurnMark("turn-1")},
+				"sess-limit": {ID: "sess-limit", State: session.StateActive},
 			},
-			queues: map[string]int{"sess-next": 1, "sess-again": 1},
+			queues: map[string]int{"sess-next": 1, "sess-again": 1, "sess-limit": 2},
+			kept:   map[string]int{"sess-limit": 2},
 			errs: map[string]error{
 				"sess-gone":  session.ErrSessionNotFound,
 				"sess-moved": store.ErrSessionSuperseded,
@@ -796,6 +799,7 @@ func TestMonitorSessionTargets(t *testing.T) {
 				"sess-flaky",
 				"sess-failed",
 				"sess-again",
+				"sess-limit",
 			},
 		})
 		want := []monitorpkg.TargetStatus{
@@ -809,6 +813,7 @@ func TestMonitorSessionTargets(t *testing.T) {
 			{SessionID: "sess-flaky", State: monitorpkg.TargetStateUnknown},
 			{SessionID: "sess-failed", State: monitorpkg.TargetStateFailed, TurnFailed: true},
 			{SessionID: "sess-again", State: string(session.BadgeRunning)},
+			{SessionID: "sess-limit", State: monitorpkg.TargetStateIdle},
 		}
 		if !slices.Equal(got, want) {
 			t.Fatalf("ReadTargets() = %+v, want %+v", got, want)

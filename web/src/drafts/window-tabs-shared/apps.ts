@@ -1,6 +1,7 @@
 import {
   Bot,
   FolderTree,
+  Gauge,
   Globe,
   LayoutDashboard,
   MessagesSquare,
@@ -21,6 +22,7 @@ export const APP_ICON: Record<DraftAppId, LucideIcon> = {
   automations: Zap,
   browser: Globe,
   settings: Settings,
+  usage: Gauge,
 };
 
 export const APP_NAME: Record<DraftAppId, string> = {
@@ -32,4 +34,5 @@ export const APP_NAME: Record<DraftAppId, string> = {
   automations: "Automations",
   browser: "Browser",
   settings: "Settings",
+  usage: "Usage",
 };

@@ -256,6 +256,29 @@ func TestDeliveryChecks(t *testing.T) {
 			}
 		},
 	)
+	t.Run("Should give a quota replay the request that its refused turn recorded", func(t *testing.T) {
+		t.Parallel()
+		h, s, db, _ := newDeliveryHarness(
+			t,
+			func(context.Context, backgroundmodel.Request) (backgroundmodel.Response, error) {
+				return backgroundmodel.Response{}, errors.New("model unavailable")
+			},
+		)
+		// The reply to this request claims no delivery, so the harness starts no check.
+		sendDeliveryRequest(t, h.manager, s.ID, "request", "new question")
+		drainDelivery(t, h.manager)
+		inputs, err := h.manager.Events(t.Context(), s.ID, store.EventQuery{Type: acp.EventTypeUserMessage, Limit: 1})
+		if err != nil || len(inputs) != 1 {
+			t.Fatalf("recorded request = %+v, %v", inputs, err)
+		}
+		refused := inputs[0].TurnID
+		seedQuotaReplay(t, db, s.ID, refused, "replay", 1)
+		sendQuotaTestRow(t, db, s.ID, "wait-"+refused, "replay")
+		origin, id, text, err := h.manager.DeliveryRequest(t.Context(), s.ID, "replay")
+		if err != nil || origin != s.ID || id != "request" || text != "new question" {
+			t.Fatalf("DeliveryRequest(replay) = %q, %q, %q, %v; want the refused request", origin, id, text, err)
+		}
+	})
 	t.Run("Should count only successful hosted writes as changes", func(t *testing.T) {
 		t.Parallel()
 		for _, id := range []string{"mcp__mail__send", "ext__mail__send", "compozy__notify"} {

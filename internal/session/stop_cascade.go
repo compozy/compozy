@@ -18,7 +18,7 @@ func (m *Manager) SetStopWaitCanceler(cancel func(context.Context, string) error
 
 // stopCauseCascades reports a cause that also stops the sessions a session owns.
 func stopCauseCascades(cause StopCause) bool {
-	return cause != CauseNone && cause != CauseShutdown && cause != CauseProcessExited
+	return cause != CauseNone && cause != CauseShutdown && cause != CauseProcessExited && cause != CauseQuotaWait
 }
 
 // cascadeCause returns the cause a request applies to owned sessions. A settlement
@@ -75,7 +75,7 @@ func (m *Manager) reapBoundChildren(
 		m.startTrackedPromptTask(func() {
 			base := withStopActor(
 				context.WithoutCancel(m.fallbackLifecycleContext()),
-				m.stopActorForRequest(ctx, parent.StopCause),
+				stopActorForRequest(ctx, parent.StopCause),
 			)
 			childCtx, cancel := context.WithTimeout(base, TerminationBudget(m.stopConfig))
 			defer cancel()
@@ -100,7 +100,7 @@ func (m *Manager) notifyParentStop(ctx context.Context, id string, cause StopCau
 	if service == nil || !run.delegatesNotified.CompareAndSwap(false, true) {
 		return
 	}
-	base := withStopActor(context.WithoutCancel(m.fallbackLifecycleContext()), m.stopActorForRequest(ctx, cause))
+	base := withStopActor(context.WithoutCancel(m.fallbackLifecycleContext()), stopActorForRequest(ctx, cause))
 	current := func() bool {
 		m.mu.RLock()
 		defer m.mu.RUnlock()

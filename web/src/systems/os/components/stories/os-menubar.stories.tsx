@@ -4,12 +4,17 @@ import { delay, http } from "msw";
 import { fn, userEvent, within } from "storybook/test";
 
 import { storybookMswParameters } from "@/storybook/msw";
-import type { ProviderUsageEnvelope } from "@/systems/provider-usage";
+import type { ProviderProxyStatus, ProviderUsageEnvelope } from "@/systems/provider-usage";
 import {
   codexOkTarget,
+  checkingUsageEnvelope,
   defaultUsageEnvelope,
+  hiddenUsageEnvelope,
+  mixedUsageEnvelope,
+  offlineUsageEnvelope,
   providerUsageHandlers,
   providerUsageStreamResponse,
+  proxyStatus,
   statusTargets,
   usageEnvelope,
   usageTray,
@@ -354,35 +359,38 @@ export const UpdateIndicatorUpdating: Story = updateIndicatorStory(settingsUpdat
 /** The last update failed: the pill turns danger and opens Settings for the detail. */
 export const UpdateIndicatorFailed: Story = updateIndicatorStory(settingsUpdateRolledBackFixture);
 
-/** Provider usage in the tray (S1/S2): the shell's profile envelope served over MSW. */
-function usageStory(envelope: (now: number) => ProviderUsageEnvelope): Story {
+/** Usage in the tray: the shell's profile envelope served over MSW. */
+function usageStory(
+  envelope: (now: number) => ProviderUsageEnvelope,
+  proxy?: () => ProviderProxyStatus
+): Story {
   return {
     args: { workspace: { name: "compozy" } },
     parameters: storybookMswParameters({
-      "provider-usage": providerUsageHandlers(() => envelope(Date.now())),
+      "provider-usage": providerUsageHandlers(() => envelope(Date.now()), proxy),
     }),
     render: () => <MenubarFixture />,
   };
 }
 
 /**
- * The popover over Claude and Codex: one row per target with its tightest
- * window, header Refresh, and the Open Usage / Settings footer.
+ * The popover over Claude and Codex: what is left of each sign-in, Refresh and
+ * the options in the head, and Open Usage in the foot.
  */
 export const UsagePopoverOpen: Story = {
   ...usageStory(defaultUsageEnvelope),
   tags: ["play-fn"],
   play: async ({ canvasElement }) => {
     const control = await within(canvasElement).findByRole("button", {
-      name: /^Claude · Weekly · Opus/,
+      name: /^Usage, Claude, Opus/,
     });
     await userEvent.click(control);
   },
 };
 
 /**
- * The first usage read has not answered: the control already holds its slot, with the meter's
- * shape unmeasured, so the controls beside it do not move when the numbers land.
+ * The first usage read has not answered: the item already holds its slot, unmeasured, so the
+ * controls beside it move little when the number lands.
  */
 export const UsageTrayLoading: Story = {
   args: { workspace: { name: "compozy" } },
@@ -398,21 +406,21 @@ export const UsageTrayLoading: Story = {
   render: () => <MenubarFixture />,
 };
 
-/** Below 80 %: the meter fills in neutral ink. */
+/** More than 10 % left: the provider mark and the percent. */
 export const UsageTrayNeutral: Story = usageStory(now =>
   usageEnvelope([codexOkTarget(now)], { tray: usageTray({}, now) }, now)
 );
 
-/** The tightest window is spent: the meter fills in the danger tone; the label says so. */
-export const UsageTrayExhausted: Story = usageStory(now =>
+/** Almost at its end: the warning mark joins the percent. */
+export const UsageTrayEnding: Story = usageStory(now =>
   usageEnvelope(
     [codexOkTarget(now)],
-    { tray: usageTray({ used_percent: 112, severity: "exhausted" }, now) },
+    { tray: usageTray({ used_percent: 96, severity: "warning" }, now) },
     now
   )
 );
 
-/** The tray window comes from old data: dimmed bar plus the ring marker. */
+/** The reading behind the number is old: the percent is dim and the name says why. */
 export const UsageTrayStale: Story = usageStory(now =>
   usageEnvelope(
     [{ ...codexOkTarget(now), status: "stale" }],
@@ -421,9 +429,28 @@ export const UsageTrayStale: Story = usageStory(now =>
   )
 );
 
-/** Targets exist but none has a known window: the glyph alone, tooltip "Provider usage". */
-export const UsageTrayNoMeter: Story = usageStory(now =>
+/** Targets exist but none has a known window: the glyph alone. */
+export const UsageTrayNoNumber: Story = usageStory(now =>
   usageEnvelope([statusTargets(now).unsupported], {}, now)
+);
+
+/** With a provider proxy: how many of its accounts can work now, and a provider with none. */
+export const UsageTrayAccounts: Story = usageStory(mixedUsageEnvelope);
+
+/** The proxy does not answer: the last count is dim and the warning mark stays. */
+export const UsageTrayProxyOffline: Story = usageStory(offlineUsageEnvelope, () =>
+  proxyStatus({ state: "unreachable" })
+);
+
+/** The daemon has no answer from the proxy yet: the last count is dim, without a warning mark. */
+export const UsageTrayProxyChecking: Story = usageStory(checkingUsageEnvelope, () =>
+  proxyStatus({ state: "checking" })
+);
+
+/** Without the management key there is no count: the glyph alone. */
+export const UsageTrayAccountsNotVisible: Story = usageStory(
+  now => hiddenUsageEnvelope("no-key", now),
+  () => proxyStatus({ has_management_key: false })
 );
 
 /** Feature off: the control is absent from the tray, not disabled. */

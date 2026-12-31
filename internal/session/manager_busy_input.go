@@ -261,6 +261,9 @@ func (m *Manager) submitPreparedPrompt(
 			return SendPromptResult{}, err
 		}
 	}
+	if result, handled, err := m.handleOperatorPreparedQuotaWait(ctx, session, req); err != nil || handled {
+		return result, err
+	}
 	if session.IsPrompting() {
 		return m.submitBusyPreparedPrompt(ctx, session, req, preparation)
 	}
@@ -456,7 +459,7 @@ func queueEntryEvidence(entryID string, generation int64, status string, mode st
 		promptEvidenceQueueEntryIDKey:    entryID,
 		promptEvidenceQueueGenerationKey: generation,
 		"queue_status":                   status,
-		"mode":                           mode,
+		quotaEvidenceModeKey:             mode,
 	}
 	if position > 0 {
 		evidence["queue_position"] = position

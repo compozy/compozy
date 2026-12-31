@@ -40,6 +40,7 @@ func (m *Manager) prepareFatalPromptFailureEvent(
 		m.logFatalPromptBarrierFailure(session, event.Failure.Kind, err)
 		return false
 	}
+	session.markFatalPromptFailure()
 	prepared, preparedProc, alreadyStopped, stopRequested, _, err := m.prepareStopWithCauseMode(
 		stopCtx,
 		session.ID,

@@ -161,14 +161,14 @@ GROUP BY s.input_generation, q.mode;
 -- name: InsertSessionInputQueueEntry :exec
 INSERT INTO session_input_queue (
   priority, id, session_id, prompt_admission_id, message_id, idempotency_key, turn_id, target_turn_id, event_id,
-  status, mode, delivery, steer_delivery, text, owner_kind, synthetic_prompt_json, skill_invocations_json, mentions_json, browser_annotations_json, attachments_json, origin_json, origin_sender_key,
+  status, mode, delivery, steer_delivery, text, owner_kind, synthetic_prompt_json, quota_wait_json, quota_restored_turn_id, skill_invocations_json, mentions_json, browser_annotations_json, attachments_json, origin_json, origin_sender_key,
   runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, runtime_acp_options_json,
   session_generation, execution_id, run_generation,
   attempt_count, enqueued_at, updated_at, dispatchable, origin_class, origin_session_id, human_ingress, app_ingress
 ) VALUES (
   sqlc.arg(priority), sqlc.arg(id), sqlc.arg(session_id), sqlc.narg(prompt_admission_id),
   sqlc.arg(message_id), sqlc.arg(idempotency_key), sqlc.arg(turn_id), sqlc.arg(target_turn_id), sqlc.arg(event_id),
-  sqlc.arg(status), sqlc.arg(mode), sqlc.arg(delivery), sqlc.narg(steer_delivery), sqlc.arg(text), sqlc.narg(owner_kind), sqlc.narg(synthetic_prompt_json), sqlc.arg(skill_invocations_json), sqlc.arg(mentions_json),
+  sqlc.arg(status), sqlc.arg(mode), sqlc.arg(delivery), sqlc.narg(steer_delivery), sqlc.arg(text), sqlc.narg(owner_kind), sqlc.narg(synthetic_prompt_json), sqlc.narg(quota_wait_json), sqlc.arg(quota_restored_turn_id), sqlc.arg(skill_invocations_json), sqlc.arg(mentions_json),
   COALESCE(CAST(sqlc.narg(browser_annotations_json) AS TEXT), '[]'),
   sqlc.arg(attachments_json), sqlc.narg(origin_json), sqlc.arg(origin_sender_key),
   sqlc.arg(runtime_provider), sqlc.arg(runtime_model),
@@ -181,11 +181,12 @@ INSERT INTO session_input_queue (
 
 -- name: CountPendingSessionInputs :one
 -- Human input and agent/synthetic input hold separate capacity pools. A coalesced wake row is in neither:
--- it holds one row per session, bounded by its member limit.
+-- it holds one row per session, bounded by its member limit. Quota wait rows sit outside capacity pools.
 SELECT COUNT(*) FROM session_input_queue
 WHERE session_id = sqlc.arg(session_id)
   AND (owner_kind IS NULL OR owner_kind != 'goal')
   AND status IN (sqlc.arg(queued_status), sqlc.arg(dispatching_status))
+  AND quota_wait_json IS NULL
   AND json_extract(synthetic_prompt_json, '$.coalesce_key') IS NULL
   AND (origin_class = 'human') = (CAST(sqlc.arg(pool_class) AS TEXT) = 'human');
 
@@ -297,6 +298,7 @@ WHERE session_id = sqlc.arg(session_id)
   AND origin_class = 'agent'
   AND origin_sender_key = sqlc.arg(origin_sender_key)
   AND owner_kind IS NULL
+  AND quota_wait_json IS NULL
   AND status = 'queued'
   AND dispatchable = 1
   AND delivery = 'after_turn'
@@ -317,6 +319,7 @@ SET mode = 'steer', delivery = 'interrupt_then_prompt', steer_delivery = NULL, d
     target_turn_id = sqlc.arg(target_turn_id), updated_at = sqlc.arg(now)
 WHERE session_input_queue.session_id = sqlc.arg(session_id) AND session_input_queue.id = sqlc.arg(id)
   AND session_input_queue.status = 'queued' AND session_input_queue.mode = 'queue'
+  AND session_input_queue.quota_wait_json IS NULL
   AND session_input_queue.steer_delivery IS NULL
   AND ((session_input_queue.origin_class = 'agent' AND session_input_queue.owner_kind IS NULL)
     OR (session_input_queue.owner_kind = 'synthetic'

@@ -18,8 +18,9 @@ import (
 )
 
 var (
-	_ acpsdk.Agent       = (*mockAgent)(nil)
-	_ acpsdk.AgentLoader = (*mockAgent)(nil)
+	_ acpsdk.Agent                    = (*mockAgent)(nil)
+	_ acpsdk.AgentLoader              = (*mockAgent)(nil)
+	_ acpsdk.AgentUnstableSetProvider = (*mockAgent)(nil)
 )
 
 type cliArgs struct {
@@ -49,11 +50,12 @@ type mockAgent struct {
 	lifecycleCtx     context.Context
 	cancelLifecycle  context.CancelFunc
 
-	mu          sync.Mutex
-	sessions    map[string]*sessionState
-	nextSession int
-	nextCancel  uint64
-	asyncWG     sync.WaitGroup
+	mu            sync.Mutex
+	sessions      map[string]*sessionState
+	providerRoute *mockProviderRoute
+	nextSession   int
+	nextCancel    uint64
+	asyncWG       sync.WaitGroup
 }
 
 type agentConnection interface {
@@ -154,6 +156,7 @@ func (a *mockAgent) Initialize(
 		Meta:            meta,
 		AgentCapabilities: acpsdk.AgentCapabilities{
 			LoadSession: a.agent.SupportsLoadSession(),
+			Providers:   a.providersCapabilities(),
 			PromptCapabilities: acpsdk.PromptCapabilities{
 				EmbeddedContext: a.agent.EmbeddedContext, Image: a.agent.PromptImages,
 			},

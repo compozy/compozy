@@ -3,7 +3,8 @@ import * as m from "@compozy/i18n/messages/web_core";
 import { ProviderUsageApiError } from "../adapters/provider-usage-error";
 import type { ProviderUsageTarget } from "../types";
 
-import { formatAgo, formatWaitUntil } from "./format";
+import { providerUsageReason } from "./error-reason";
+import { formatWait, parseTime } from "./format";
 
 export function providerUsageErrorMessage(error: Error, locale: Locale): string {
   return error instanceof ProviderUsageApiError && error.code === "provider_usage_unavailable"
@@ -12,12 +13,10 @@ export function providerUsageErrorMessage(error: Error, locale: Locale): string 
 }
 
 /**
- * Row actions the status line can offer. `configure` opens the provider usage
- * settings; Allow saves consent, while Retry and Refresh request explicit collection.
+ * The one step a row can offer. `configure` opens the provider usage settings;
+ * Allow saves consent, while Try again and Refresh request explicit collection.
  */
 export type ProviderUsageRowAction = "allow_keychain" | "retry" | "refresh" | "configure";
-
-export type ProviderUsageStatusTone = "warning" | "destructive" | "faint";
 
 export interface ProviderUsageStatusAction {
   kind: ProviderUsageRowAction;
@@ -25,15 +24,11 @@ export interface ProviderUsageStatusAction {
 }
 
 export interface ProviderUsageStatusPresentation {
-  /** `null` = text only (unsupported, disabled): no dot, nothing to fix here. */
-  tone: ProviderUsageStatusTone | null;
-  /** `ring` marks stale and loading rows by shape, not hue. */
-  dotVariant: "solid" | "ring";
-  /** One or two words for the collapsed row's trailing cue ("Signed out"). */
-  label: string;
+  /** The operator must act; without it, the text only informs. */
+  warn: boolean;
   text: string;
   action: ProviderUsageStatusAction | null;
-  /** Extra guidance under the line (remote consent). */
+  /** A second line: where to approve, or the provider's own error. */
   note: string | null;
 }
 
@@ -46,185 +41,154 @@ export interface DescribeStatusOptions {
   remoteClient?: boolean;
 }
 
-const RETRY = (locale: Locale): ProviderUsageStatusAction => ({
+const tryAgain = (locale: Locale): ProviderUsageStatusAction => ({
   kind: "retry",
-  get label() {
-    return m.web_core_retry({}, { locale });
-  },
+  label: m.web_core_try_again({}, { locale }),
 });
-const REFRESH = (locale: Locale): ProviderUsageStatusAction => ({
+
+const refresh = (locale: Locale): ProviderUsageStatusAction => ({
   kind: "refresh",
-  get label() {
-    return m.web_core_refresh({}, { locale });
-  },
-});
-const CONFIGURE = (locale: Locale): ProviderUsageStatusAction => ({
-  kind: "configure",
-  get label() {
-    return m.web_core_open_settings({}, { locale });
-  },
+  label: m.web_core_refresh({}, { locale }),
 });
 
 function presentation(
-  tone: ProviderUsageStatusTone | null,
-  label: string,
   text: string,
-  action: ProviderUsageStatusAction | null = null,
-  dotVariant: "solid" | "ring" = "solid",
-  note: string | null = null
+  options: Partial<Omit<ProviderUsageStatusPresentation, "text">> = {}
 ): ProviderUsageStatusPresentation {
-  return { tone, dotVariant, label, text, action, note };
-}
-
-function messageOr(target: ProviderUsageTarget, fallback: string): string {
-  const message = target.error?.message.trim();
-  return message ? message : fallback;
+  return { warn: false, action: null, note: null, ...options, text };
 }
 
 function describeNeedsConsent(
   target: ProviderUsageTarget,
   options: DescribeStatusOptions,
-  locale: Locale = getLocale()
+  locale: Locale
 ): ProviderUsageStatusPresentation {
   const code = target.error?.code;
+  const note =
+    options.remoteClient && options.isMacHost
+      ? m.web_core_approve_on_the_host_mac_open_compozyos_there({}, { locale })
+      : null;
   if (code === "keychain_token_expired" || code === "keychain_read_timeout") {
     return presentation(
-      "warning",
-      m.web_core_needs_refresh({}, { locale }),
-      messageOr(target, m.web_core_refresh_to_reload_your_claude_login({}, { locale })),
-      REFRESH(locale),
-      "solid",
-      options.remoteClient && options.isMacHost
-        ? m.web_core_approve_on_the_host_mac_open_compozyos_there({}, { locale })
-        : null
+      providerUsageReason(target.error, locale) ||
+        m.web_core_refresh_to_reload_your_claude_login({}, { locale }),
+      { warn: true, action: refresh(locale), note }
     );
   }
   const denied = code === "keychain_denied";
-  const label = denied
-    ? m.web_core_access_denied({}, { locale: options.locale })
-    : m.web_core_needs_access({}, { locale });
+  // Off macOS the Keychain does not exist; Antigravity reads the system keyring there, and its own
+  // message says so.
+  const keyring = !options.isMacHost && target.provider_id === "agy";
   const text = denied
     ? m.web_core_keychain_access_denied({}, { locale })
-    : messageOr(target, m.web_core_needs_keychain_access({}, { locale }));
-  if (!options.isMacHost && target.provider_id !== "agy") {
-    return presentation("warning", label, text);
-  }
-  const action: ProviderUsageStatusAction = {
-    kind: denied ? "retry" : "allow_keychain",
-    label: denied ? m.web_core_try_again({}, { locale }) : m.web_core_allow({}, { locale }),
-  };
-  return presentation(
-    "warning",
-    label,
-    text,
-    action,
-    "solid",
-    options.remoteClient && options.isMacHost
-      ? m.web_core_approve_on_the_host_mac_open_compozyos_there({}, { locale })
-      : null
-  );
+    : (keyring && providerUsageReason(target.error, locale)) ||
+      m.web_core_usage_needs_keychain_login({}, { locale });
+  if (!options.isMacHost && !keyring) return presentation(text, { warn: true });
+  return presentation(text, {
+    warn: true,
+    action: denied
+      ? tryAgain(locale)
+      : { kind: "allow_keychain", label: m.web_core_allow({}, { locale }) },
+    note,
+  });
 }
 
 function describeRateLimited(
   target: ProviderUsageTarget,
   now: number,
-  locale: Locale = getLocale()
+  locale: Locale
 ): ProviderUsageStatusPresentation {
-  const wait = formatWaitUntil(target.error?.retry_after ?? null, now, locale);
-  const text = wait
-    ? m.web_core_rate_limited_retry_in_wait({ wait }, { locale })
-    : messageOr(target, m.web_core_rate_limited({}, { locale }));
-  return presentation("warning", m.web_core_rate_limited({}, { locale }), text, RETRY(locale));
+  const wait = formatWait(parseTime(target.error?.retry_after), now, locale);
+  return wait
+    ? presentation(m.web_core_usage_readings_limited_until({ wait }, { locale }))
+    : presentation(m.web_core_usage_readings_limited({}, { locale }), {
+        action: tryAgain(locale),
+      });
+}
+
+function describeError(
+  target: ProviderUsageTarget,
+  locale: Locale
+): ProviderUsageStatusPresentation {
+  const message = providerUsageReason(target.error, locale);
+  const text = m.web_core_couldnt_load_usage({}, { locale });
+  const keyring = target.provider_id === "agy" && target.error?.code === "provider_unavailable";
+  if (keyring && message) return presentation(message, { warn: true, action: tryAgain(locale) });
+  return presentation(text, {
+    warn: true,
+    action: tryAgain(locale),
+    note: message && message !== text ? message : null,
+  });
 }
 
 /** The daemon names configuration as the fix (no plan, keyring store, turned off). */
-function configureAction(
+function describeQuiet(
   target: ProviderUsageTarget,
-  locale: Locale = getLocale()
-): ProviderUsageStatusAction | null {
-  return target.error?.action === "configure" ? CONFIGURE(locale) : null;
-}
-
-function describeStale(
-  target: ProviderUsageTarget,
-  now: number,
-  locale: Locale = getLocale()
+  fallback: string,
+  locale: Locale
 ): ProviderUsageStatusPresentation {
-  const ago = formatAgo(target.measured_at, now, locale);
-  const text = ago
-    ? m.web_core_stale_updated_ago({ ago }, { locale })
-    : m.web_core_stale({}, { locale });
-  const action = target.error?.action === "refresh" ? REFRESH(locale) : RETRY(locale);
-  return presentation("faint", m.web_core_stale({}, { locale }), text, action, "ring");
+  return presentation(providerUsageReason(target.error, locale) || fallback, {
+    action:
+      target.error?.action === "configure"
+        ? { kind: "configure", label: m.web_core_open_settings({}, { locale }) }
+        : null,
+  });
 }
 
 /**
- * Status → reason and next step, per the `_dx.md` per-target table. `ok` rows
- * need no status line and return `null`. Sign-in happens outside CompozyOS,
- * so those rows carry text and no button; a `configure` row links to settings.
+ * Status → reason and next step, per target. `ok` rows need no words and
+ * return `null`. Sign-in happens outside CompozyOS, so those rows carry text
+ * and no button; a `configure` row links to settings.
  */
 export function describeProviderUsageStatus(
   target: ProviderUsageTarget,
   options: DescribeStatusOptions,
-  locale: Locale = getLocale()
+  locale: Locale = options.locale ?? getLocale()
 ): ProviderUsageStatusPresentation | null {
   switch (target.status) {
     case "ok":
       return null;
     case "refreshing":
-      return presentation(
-        "faint",
-        m.web_core_loading({}, { locale }),
-        m.web_core_loading({}, { locale }),
-        null,
-        "ring"
-      );
+      return presentation(m.web_core_loading({}, { locale }));
     case "stale":
-      return describeStale(target, options.now, locale);
+      return presentation(m.web_core_usage_last_reading_failed({}, { locale }), {
+        warn: true,
+        action: refresh(locale),
+        note: providerUsageReason(target.error, locale) || null,
+      });
     case "signed_out": {
-      const message = target.error?.message.trim();
+      const message = providerUsageReason(target.error, locale);
       return presentation(
-        "faint",
-        m.web_core_signed_out({}, { locale }),
         message
-          ? m.web_core_signed_out_message({ message }, { locale })
-          : m.web_core_signed_out({}, { locale })
+          ? m.web_core_usage_signed_out_message({ message }, { locale })
+          : m.web_core_usage_signed_out({}, { locale })
       );
     }
     case "needs_consent":
       return describeNeedsConsent(target, options, locale);
     case "rate_limited":
       return describeRateLimited(target, options.now, locale);
-    case "error": {
-      const text =
-        target.provider_id === "agy" && target.error?.code === "provider_unavailable"
-          ? messageOr(target, m.web_core_couldnt_load_usage({}, { locale }))
-          : m.web_core_couldnt_load_usage({}, { locale });
-      return presentation(
-        "destructive",
-        m.web_core_couldnt_load({}, { locale }),
-        text,
-        RETRY(locale)
-      );
-    }
+    case "error":
+      return describeError(target, locale);
     case "unsupported":
-      return presentation(
-        null,
-        m.web_core_unavailable({}, { locale }),
-        messageOr(target, m.web_core_usage_not_available_for_this_provider({}, { locale })),
-        configureAction(target, locale)
+      return describeQuiet(
+        target,
+        m.web_core_usage_not_available_for_this_provider({}, { locale }),
+        locale
       );
     case "disabled":
-      return presentation(
-        null,
-        m.web_core_turned_off({}, { locale }),
-        messageOr(target, m.web_core_turned_off_in_settings({}, { locale })),
-        configureAction(target, locale)
-      );
+      return describeQuiet(target, m.web_core_turned_off_in_settings({}, { locale }), locale);
   }
 }
 
 /** Statuses whose windows carry numbers worth drawing. */
 export function showsUsageData(target: ProviderUsageTarget): boolean {
   return target.status === "ok" || target.status === "stale";
+}
+
+/** Statuses that wait for the operator. Signed out and rate limited only inform. */
+export function needsProviderUsageAttention(target: ProviderUsageTarget): boolean {
+  return (
+    target.status === "needs_consent" || target.status === "error" || target.status === "stale"
+  );
 }

@@ -14,14 +14,19 @@ import (
 )
 
 type subagentSnapshot struct {
-	Held       bool
-	Info       *Info
-	TurnID     string
-	Active     bool
-	Delivering bool
-	Queued     int
-	UserSteer  bool
-	CanSteer   bool
+	Held            bool
+	Info            *Info
+	TurnID          string
+	Active          bool
+	Delivering      bool
+	WaitingForQuota bool
+	QuotaWaitUntil  *time.Time
+	// quotaWaitErr reports that the quota wait of this session could not be read. Its last turn can then
+	// be a refused turn that waits, so a child with this error must not settle.
+	quotaWaitErr error
+	Queued       int
+	UserSteer    bool
+	CanSteer     bool
 }
 
 type subagentRuntime interface {
@@ -45,6 +50,8 @@ type subagentRuntime interface {
 	// caller that bounds a stop never fires its deadline before forced termination.
 	TerminationBudget() time.Duration
 	Result(context.Context, string) (subagentTurnResult, error)
+	// StoppedForQuota reports whether a quota wait ended the turn of the child before its work was complete.
+	StoppedForQuota(ctx context.Context, child string, turn *subagentTurnResult) (bool, error)
 	ReleaseCompleted(context.Context, string, string, int64) error
 	QueueWake(context.Context, store.SessionSubagentWake, []store.SessionSubagent) (string, error)
 	CancelWake(context.Context, store.SessionSubagentWake) error
@@ -67,6 +74,8 @@ type subagentTurnResult struct {
 	Completed bool
 	Text      string
 	Error     string
+	// AttemptLimit reports that automatic resume stopped, so no later turn finishes the work.
+	AttemptLimit bool
 }
 
 // SubagentSettledDispatcher observes the one successful terminal transition.
@@ -145,6 +154,8 @@ type subagentService struct {
 	nativeQueued       map[string]map[string][]NativeSubagentEvent
 	steerTurns         map[string]string
 	wakeRetries        map[string]bool
+	// childQuotaRetries holds each pending retry. A true value reports that a person ended the quota wait.
+	childQuotaRetries map[string]bool
 	// wakeFailures counts the consecutive failed deliveries of a parent.
 	wakeFailures map[string]int
 	// awaitingFacts holds canceled isolated rows whose subagent.settled hook waits for the final Git and PR
@@ -318,6 +329,8 @@ func (s *subagentService) Get(ctx context.Context, workspace, id string) (Subage
 		if snapshot.Held {
 			result.Delivery = "held"
 		}
+		result.WaitingForQuota = snapshot.WaitingForQuota
+		result.QuotaWaitUntil = cloneTimePtr(snapshot.QuotaWaitUntil)
 	}
 	return result, nil
 }

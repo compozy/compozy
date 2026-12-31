@@ -146,18 +146,21 @@ type SessionInputQueueEntry struct {
 	MentionsJSON           string
 	BrowserAnnotationsJSON string
 	// HumanIngress records that the human operator authored this input; unknown or agent authorship is false.
-	HumanIngress             bool
-	AppIngress               bool
-	Origin                   json.RawMessage
-	OriginClass              string
-	OriginSessionID          string
-	Attachments              []SessionInputAttachment
-	SessionGeneration        int64
-	TaskRunID                string
-	RunGeneration            *int64
-	LoopRunID                string
-	OwnerKind                string
-	SyntheticPrompt          *SessionInputSyntheticPrompt
+	HumanIngress      bool
+	AppIngress        bool
+	Origin            json.RawMessage
+	OriginClass       string
+	OriginSessionID   string
+	Attachments       []SessionInputAttachment
+	SessionGeneration int64
+	TaskRunID         string
+	RunGeneration     *int64
+	LoopRunID         string
+	OwnerKind         string
+	SyntheticPrompt   *SessionInputSyntheticPrompt
+	QuotaWait         *SessionInputQuotaWait
+	// RestoredTurnID names the refused turn that recorded this input. It is empty for every other row.
+	RestoredTurnID           string `json:"-"`
 	OwnerEpoch               *int64
 	BindingEpoch             *int64
 	PromptID                 string
@@ -193,7 +196,7 @@ type SessionInputQueueEntry struct {
 // OriginMutationPermissions reports allowed edits and promotions independently of current
 // dispatch priority. Promotion of a peer or component preserves its content and identity.
 func (entry *SessionInputQueueEntry) OriginMutationPermissions() (edit, promote bool) {
-	if entry.OwnerKind != "" {
+	if entry.OwnerKind != "" || entry.QuotaWait != nil {
 		return false, false
 	}
 	if len(entry.Origin) == 0 {
@@ -240,10 +243,16 @@ type SessionInputQueueSummary struct {
 
 // SessionInputQueueInsert captures the atomic insert request for busy input.
 type SessionInputQueueInsert struct {
-	OriginSenderKey   string `json:"-"`
-	Priority          int
-	OwnerKind         string
-	SyntheticPrompt   *SessionInputSyntheticPrompt
+	OriginSenderKey string `json:"-"`
+	Priority        int
+	OwnerKind       string
+	SyntheticPrompt *SessionInputSyntheticPrompt
+	QuotaWait       *SessionInputQuotaWait
+	// RestoredTurnID names the refused turn that recorded this input. Only the restore of a refused batch sets it.
+	RestoredTurnID string                    `json:"-"`
+	Refused        *SessionInputRefusedBatch `json:"-"`
+	// ReplaceQueuedWait lets a continuation replace the queued quota wait row of the same source turn.
+	ReplaceQueuedWait bool `json:"-"`
 	ID                string
 	SessionID         string
 	PromptAdmissionID string
@@ -308,6 +317,8 @@ func (r SessionInputQueueInsert) Normalize() SessionInputQueueInsert {
 	normalized.TaskRunID = strings.TrimSpace(normalized.TaskRunID)
 	normalized.OwnerKind = strings.TrimSpace(normalized.OwnerKind)
 	normalized.SyntheticPrompt = normalized.SyntheticPrompt.Clone()
+	normalized.QuotaWait = normalized.QuotaWait.Normalize()
+	normalized.RestoredTurnID = strings.TrimSpace(normalized.RestoredTurnID)
 	normalized = normalized.normalizeOriginClass()
 	if normalized.Now.IsZero() {
 		normalized.Now = time.Now().UTC()
@@ -321,6 +332,12 @@ func (r SessionInputQueueInsert) Normalize() SessionInputQueueInsert {
 func (r SessionInputQueueInsert) Validate() error {
 	normalized := r.Normalize()
 	if err := normalized.validateSyntheticPrompt(); err != nil {
+		return err
+	}
+	if err := normalized.validateQuotaWait(); err != nil {
+		return err
+	}
+	if err := normalized.validateRestoredTurn(); err != nil {
 		return err
 	}
 	if err := validateBrowserAnnotationsJSON(normalized.BrowserAnnotationsJSON); err != nil {
@@ -348,29 +365,49 @@ func (r SessionInputQueueInsert) Validate() error {
 	case normalized.QueueCap <= 0:
 		return fmt.Errorf("store: session input queue cap must be positive: %d", normalized.QueueCap)
 	}
-	switch normalized.OriginClass {
+	return normalized.validateModeAndDelivery()
+}
+
+func (r *SessionInputQueueInsert) validateQuotaWait() error {
+	if err := r.QuotaWait.Validate(); err != nil {
+		return err
+	}
+	if r.QuotaWait == nil {
+		return nil
+	}
+	if r.Mode != SessionInputQueueModeQueue {
+		return errors.New("store: quota wait input requires queue mode")
+	}
+	if r.SyntheticPrompt != nil && r.SyntheticPrompt.CoalesceKey != "" {
+		return errors.New("store: quota wait input cannot set coalesce key")
+	}
+	return nil
+}
+
+func (r *SessionInputQueueInsert) validateModeAndDelivery() error {
+	switch r.OriginClass {
 	case SessionInputOriginClassHuman, SessionInputOriginClassAgent, SessionInputOriginClassSynthetic:
 	default:
-		return fmt.Errorf("store: invalid session input origin class %q", normalized.OriginClass)
+		return fmt.Errorf("store: invalid session input origin class %q", r.OriginClass)
 	}
-	switch normalized.Mode {
+	switch r.Mode {
 	case SessionInputQueueModeQueue:
-		if normalized.Delivery != SessionInputDeliveryAfterTurn {
+		if r.Delivery != SessionInputDeliveryAfterTurn {
 			return fmt.Errorf("store: queue input delivery must be %q", SessionInputDeliveryAfterTurn)
 		}
 	case SessionInputQueueModeSteer, SessionInputQueueModeInterrupt:
-		if normalized.Delivery != SessionInputDeliveryInterruptThenPrompt {
+		if r.Delivery != SessionInputDeliveryInterruptThenPrompt {
 			return fmt.Errorf(
 				"store: %s input delivery must be %q",
-				normalized.Mode,
+				r.Mode,
 				SessionInputDeliveryInterruptThenPrompt,
 			)
 		}
-		if normalized.TargetTurnID == "" {
-			return fmt.Errorf("store: %s input target turn id is required", normalized.Mode)
+		if r.TargetTurnID == "" {
+			return fmt.Errorf("store: %s input target turn id is required", r.Mode)
 		}
 	default:
-		return fmt.Errorf("store: invalid session input queue mode %q", normalized.Mode)
+		return fmt.Errorf("store: invalid session input queue mode %q", r.Mode)
 	}
 	return nil
 }
