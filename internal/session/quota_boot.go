@@ -257,9 +257,7 @@ func (m *Manager) onQuotaTurnSucceeded(ctx context.Context, turnState *promptTur
 	m.quotaWaitTrack.resetProgress(target.ID)
 	if canceled {
 		m.unregisterQuotaGateSession(target.ID)
-		if turnState.quotaWait == nil {
-			m.resumeQuotaWaitLifetimes(ctx, target, 0)
-		}
+		m.resumeQuotaWaitLifetimes(ctx, target)
 		m.refreshQuotaWaitSession(ctx, target)
 	}
 	if turnState.quotaWait == nil {
