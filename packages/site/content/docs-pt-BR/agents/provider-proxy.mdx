@@ -209,7 +209,7 @@ O que você pode fazer durante a espera:
 Limites da espera:
 
 - Depois da primeira recusa, a sessão continua quando uma conta volta. Depois da segunda, a próxima tentativa também aguarda no mínimo um minuto. Esse intervalo dobra a cada recusa.
-- Depois de cinco recusas sem progresso, o CompozyOS interrompe as tentativas automáticas. O aviso mostra **A retomada automática parou**. Envie uma nova mensagem para tentar de novo. Se a primeira mensagem não foi executada, ela é executada antes da nova.
+- Depois de cinco recusas sem progresso, o CompozyOS interrompe as tentativas automáticas. Envie uma nova mensagem para tentar de novo. Se a primeira mensagem não foi executada, o aviso mostra **A retomada automática parou**, e ela é executada antes da nova. Se o agente já fez algum trabalho, o aviso some e a transcrição mostra `Parou de continuar sozinha após recusas repetidas por cota`.
 - A espera sobrevive à reinicialização do daemon. Se `session.restart.auto_continue` for `false`, a sessão não continua sozinha depois de uma reinicialização.
 - O limite de tempo de uma sessão filha fica pausado durante a espera.
 - Loops, Goals e automações não usam essa espera. Eles mantêm as próprias regras de novas tentativas.
@@ -294,7 +294,16 @@ Um subagente que aguarda cota não falhou. O agente que o iniciou não deve inic
 | `POST /api/provider-proxy/accounts/{account_id}/recheck`                      | Testa uma conta.                                                             |
 | `POST /api/workspaces/{workspace_id}/sessions/{session_id}/quota-wait/cancel` | Encerra a espera de uma sessão, como **Não continuar**.                      |
 
-As mesmas rotas existem por UDS. Outro dispositivo pode ler o estado do proxy, mas só o operador local pode alterá-lo. Uma sessão em espera tem `waiting_on: "provider_quota"` e um objeto `quota_wait` com `provider`, `since`, `until` e `attempt`.
+As mesmas rotas existem por UDS. Outro dispositivo pode ler o estado do proxy, mas só o operador local pode alterá-lo. Uma sessão em espera tem `waiting_on: "provider_quota"` e um objeto `quota_wait` com `provider`, `since`, `until`, `attempt`, `state` e `message_waiting`. O campo `until` não aparece quando não há horário de volta conhecido. `message_waiting` é `true` quando uma mensagem do operador ainda não foi executada e continua na fila. `state` tem um destes valores:
+
+| `state`          | Significado                                                                                                                         |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `waiting`        | A sessão continua sozinha quando uma conta volta.                                                                                   |
+| `continuing`     | A cota voltou. A sessão está recomeçando, e o agente ainda não respondeu.                                                           |
+| `resume_off`     | A sessão não continua sozinha. Envie uma mensagem depois que uma conta voltar.                                                      |
+| `attempts_ended` | Cinco recusas interromperam as tentativas automáticas, e uma mensagem continua na fila. `waiting_on` deixa de ter `provider_quota`. |
+
+No fluxo de eventos, um evento `error` com `provider_error.quota_wait: true` é uma recusa que a espera por cota trata.
 
 ## Solução de problemas
 
