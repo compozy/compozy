@@ -429,8 +429,9 @@ Agents read the same numbers with the native tools of toolset `compozy__provider
 `used_percent` is always the used percentage. A provider that uses a provider proxy adds `pool`
 (`state`, `accounts_total`, `accounts_available`, `reopens_at`) and `accounts`, one entry for each account
 with its own `state`, `available_at`, and `windows`. Its only window has the ID `pool`, and its
-`used_percent` is the share of accounts that are not available. Agents see hidden account names, also for
-a direct sign-in.
+`used_percent` is the share of accounts that are not available. Agents see hidden names for these
+accounts. The native tools also hide the e-mail address of a direct sign-in. The CLI, HTTP, and UDS output
+shows that address.
 
 An agent always works on its own session's profile. Its refreshes run in the background: they
 reuse the cached login or perform the consented background checks described above, and respect provider rate limits. An agent also cannot
