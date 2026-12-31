@@ -7327,8 +7327,18 @@ describe("SessionList breadth and Group by", () => {
         fetcher.mockImplementation(async (input, init) =>
           new URL((input as Request).url).pathname === "/api/sessions"
             ? Response.json({
-                sessions: [ROWS[0]],
-                page: { has_more: false, limit: 50, total: 1, working: 0, needs_you: 0 },
+                // A label read answers in the label contract: thread units, label roots, and
+                // the catalog revision it was asked for.
+                sessions: [{ ...ROWS[0], label_root_id: "a1" }],
+                page: {
+                  has_more: false,
+                  limit: 50,
+                  total: 1,
+                  working: 0,
+                  needs_you: 0,
+                  unit: "thread",
+                },
+                label_catalog_revision: "c3",
                 label_buckets: [
                   { label_id: "ll-urgent", total: 1 },
                   { label_id: null, total: 0 },
