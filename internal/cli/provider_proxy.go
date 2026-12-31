@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"strings"
@@ -26,6 +27,8 @@ const (
 type proxyClient interface {
 	ProviderProxy(context.Context, string, any) (providerproxy.Status, error)
 }
+
+var _ proxyClient = (*daemonClient)(nil)
 
 func (c *daemonClient) ProviderProxy(ctx context.Context, action string, body any) (providerproxy.Status, error) {
 	method, path := http.MethodGet, "/api/provider-proxy"
@@ -79,7 +82,7 @@ func newProviderProxyCommand(deps commandDeps) *cobra.Command {
 				if !ok {
 					return cliErrorf("The provider proxy service is unavailable.")
 				}
-				body, err := providerProxyRequestBody(cmd, action, args, vault, except, yes)
+				body, err := providerProxyRequestBody(cmd.Context(), cmd, action, args, vault, except, yes)
 				if err != nil {
 					return err
 				}
@@ -89,7 +92,15 @@ func newProviderProxyCommand(deps commandDeps) *cobra.Command {
 				}
 				var permissionMode compozyconfig.PermissionMode
 				if action == providerProxyConnectAction && deps.loadConfig != nil {
-					if cfg, cfgErr := deps.loadConfig(); cfgErr == nil {
+					if cfg, cfgErr := deps.loadConfig(); cfgErr != nil {
+						// The proxy connection already succeeded; warn non-fatally and omit the optional note.
+						slog.WarnContext(
+							cmd.Context(),
+							"cli: load config for provider proxy permission note",
+							"error",
+							cfgErr,
+						)
+					} else {
 						permissionMode = cfg.Permissions.Mode
 					}
 				}
@@ -119,6 +130,7 @@ func newProviderProxyCommand(deps commandDeps) *cobra.Command {
 }
 
 func providerProxyRequestBody(
+	ctx context.Context,
 	cmd *cobra.Command,
 	action string,
 	args []string,
@@ -146,11 +158,11 @@ func providerProxyRequestBody(
 		}
 		if !vault {
 			var err error
-			r.ClientKey, err = proxyPrompt(cmd, "Client key")
+			r.ClientKey, err = proxyPrompt(ctx, cmd, "Client key")
 			if err != nil {
 				return nil, err
 			}
-			r.ManagementKey, err = proxyPrompt(cmd, "Management key")
+			r.ManagementKey, err = proxyPrompt(ctx, cmd, "Management key")
 			if err != nil {
 				return nil, err
 			}
@@ -167,13 +179,13 @@ func providerProxyRequestBody(
 	return nil, nil
 }
 
-func proxyPrompt(cmd *cobra.Command, label string) (string, error) {
+func proxyPrompt(ctx context.Context, cmd *cobra.Command, label string) (string, error) {
 	f, ok := cmd.InOrStdin().(*os.File)
 	if !ok || !term.IsTerminal(int(f.Fd())) {
 		return "", cliErrorf("Use --keys-from-vault without a terminal.")
 	}
 	return readProxyPrompt(
-		cmd.Context(),
+		ctx,
 		f,
 		cmd.ErrOrStderr(),
 		label,
@@ -223,12 +235,14 @@ func renderProxyForPermissions(
 	w := tabwriter.NewWriter(&b, 0, 4, 2, ' ', 0)
 	writeProxyHeader(w, action, v)
 	writeProxyProviders(w, action, v.Providers, names)
+	// Flush writes into the in-memory strings.Builder, whose Write never fails.
 	_ = w.Flush()
 	writeProxyNotes(&b, action, v, names, permissionMode)
 	return b.String()
 }
 
 func writeProxyHeader(w *tabwriter.Writer, action string, v providerproxy.Status) {
+	// Writes target an in-memory strings.Builder via tabwriter, so write errors cannot occur.
 	switch {
 	case action == providerProxyConnectAction && v.Version == "":
 		fmt.Fprintln(w, humanLabel("Connected to CLIProxyAPI."))
@@ -267,6 +281,7 @@ func writeProxyProviders(
 	providers []providerproxy.ProviderStatus,
 	names map[string]string,
 ) {
+	// Writes target an in-memory strings.Builder via tabwriter, so write errors cannot occur.
 	if action == providerProxyConnectAction {
 		fmt.Fprintln(w, humanLabel("PROVIDER\tROUTE\tACCOUNTS"))
 	} else {
@@ -313,6 +328,7 @@ func writeProxyNotes(
 	names map[string]string,
 	permissionMode compozyconfig.PermissionMode,
 ) {
+	// b is an in-memory strings.Builder, so write errors cannot occur.
 	if shouldShowAgyPermissionLimitNote(action, v.Providers, permissionMode) {
 		fmt.Fprintln(
 			b,
