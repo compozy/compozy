@@ -208,17 +208,20 @@ func TestShouldRunSDKGoTests(t *testing.T) {
 
 func TestIntegrationPackageShardsCoverEveryTestOnce(t *testing.T) {
 	t.Parallel()
-	for _, packagePath := range []string{"github.com/compozy/compozy/internal/daemon", "github.com/compozy/compozy/internal/store"} {
+	for packagePath, total := range map[string]int{
+		compozyModulePath + "internal/daemon": 5,
+		goIntegrationStorePackage:             6,
+	} {
 		t.Run(packagePath, func(t *testing.T) {
-			tests := []string{"TestAlpha", "TestBeta", "TestGamma", "TestDelta"}
+			tests := []string{"TestAlpha", "TestBeta", "TestGamma", "TestDelta", "TestEpsilon", "TestZeta", "TestEta"}
 			assigned := []string{}
-			for index := range 3 {
+			for index := range total {
 				invocations, err := shardGoPackageTestInvocations(
 					[]string{packagePath},
 					packagePath,
 					tests,
 					nil,
-					goTestShard{index: index, total: 3},
+					goTestShard{index: index, total: total},
 				)
 				if err != nil {
 					t.Fatal(err)
