@@ -9,6 +9,30 @@ import (
 	"strings"
 )
 
+// GetCredentialSource Read the credential connection
+func (c *Client) GetCredentialSource(ctx context.Context, params GetCredentialSourceParams) (*CredentialSourceResponse, error) {
+	path := "/api/credentials/source"
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out CredentialSourceResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetDoctorParams carries the path, query, and header parameters.
+type GetDoctorParams struct {
+	Only    *string `url:"only"`
+	Exclude *string `url:"exclude"`
+	Quiet   *bool   `url:"quiet"`
+}
+
 // GetDoctor Run runtime diagnostics
 func (c *Client) GetDoctor(ctx context.Context, params GetDoctorParams) (*DoctorPayload, error) {
 	path := "/api/doctor"
@@ -423,25 +447,4 @@ type GetGlobalSessionTranscriptOutlineParams struct {
 	SessionID   string  `url:"session_id"`
 	Profile     *string `url:"profile"`
 	AllProfiles *bool   `url:"all_profiles"`
-}
-
-// GetGlobalSessionTranscriptOutline Get the full retained sent-message trail with reply previews for a Global session
-func (c *Client) GetGlobalSessionTranscriptOutline(ctx context.Context, params GetGlobalSessionTranscriptOutlineParams) (*OutlineResult, error) {
-	path := "/api/sessions/{session_id}/transcript/outline"
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out OutlineResult
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

@@ -4,11 +4,41 @@ package client
 
 import (
 	"context"
-	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 )
+
+// CompleteMCPAuthCallback Complete a loopback MCP OAuth browser redirect
+func (c *Client) CompleteMCPAuthCallback(ctx context.Context, params CompleteMCPAuthCallbackParams) (*string, error) {
+	path := "/api/mcp/oauth/callback"
+	query := url.Values{}
+	if params.Code != nil {
+		query.Set("code", *params.Code)
+	}
+	query.Set("state", params.State)
+	if params.Error != nil {
+		query.Set("error", *params.Error)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out string
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", "text/html"); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CompleteOnboarding Mark first-run onboarding as completed
+func (c *Client) CompleteOnboarding(ctx context.Context) (*OnboardingStatusResponse, error) {
+	path := "/api/onboarding/complete"
+	var out OnboardingStatusResponse
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
 
 // CompletePeerComputerMoveParams carries the path, query, and header parameters.
 type CompletePeerComputerMoveParams struct {
@@ -383,62 +413,4 @@ type CreateTerminalParams struct {
 	IncludeContext          *bool   `url:"include_context"`
 	IncludeCleanup          *bool   `url:"include_cleanup"`
 	Profile                 *string `url:"profile"`
-}
-
-// CreateTerminal Create an interactive terminal
-func (c *Client) CreateTerminal(ctx context.Context, params CreateTerminalParams, body TerminalCreateRequest) (*TerminalResponse, error) {
-	path := "/api/workspaces/{workspace_id}/terminals"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	headers := http.Header{}
-	if params.XCompozyClientToken != nil {
-		headers.Set("X-Compozy-Client-Token", *params.XCompozyClientToken)
-	}
-	if params.XCompozyClientWorkspace != nil {
-		headers.Set("X-Compozy-Client-Workspace", *params.XCompozyClientWorkspace)
-	}
-	query := url.Values{}
-	if params.SessionID != nil {
-		query.Set("session_id", *params.SessionID)
-	}
-	if params.IncludeContext != nil {
-		query.Set("include_context", strconv.FormatBool(*params.IncludeContext))
-	}
-	if params.IncludeCleanup != nil {
-		query.Set("include_cleanup", strconv.FormatBool(*params.IncludeCleanup))
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out TerminalResponse
-	if err := c.doContent(ctx, "POST", path, headers, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CreateToolApprovalParams carries the path, query, and header parameters.
-type CreateToolApprovalParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
-}
-
-// CreateToolApproval Mint a local single-use approval token for one tool invocation
-func (c *Client) CreateToolApproval(ctx context.Context, params CreateToolApprovalParams, body ToolApprovalRequest) (*ToolApprovalResponse, error) {
-	path := "/api/tools/{id}/approvals"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out ToolApprovalResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

@@ -3091,6 +3091,7 @@ type SessionInputQueue struct {
 	UnattendedCounted        int64          `json:"unattended_counted"`
 	BrowserAnnotationsJson   string         `json:"browser_annotations_json"`
 	OriginSenderKey          string         `json:"origin_sender_key"`
+	QuotaWaitJson            sql.NullString `json:"quota_wait_json"`
 }
 
 type SessionLabel struct {

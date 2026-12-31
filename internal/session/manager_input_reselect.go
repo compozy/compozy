@@ -37,13 +37,17 @@ func (m *Manager) selectUnblockedInput(
 	for {
 		_, waiting := m.deferredActInputs.Load(selected.ID)
 		if !waiting {
-			blocked := limited && waitsForProviderReset(selected) ||
+			gateDecision := m.evaluateQuotaGateForEntry(session, selected)
+			blocked := gateDecision != quotaGateRun ||
+				(limited && waitsForProviderReset(selected)) ||
 				selected.OwnerKind == store.SessionInputOwnerSynthetic &&
 					m.earlyStopWakeBlocked(ctx, session.ID, selected.SyntheticPrompt)
 			if !blocked {
 				return deferred, true, false
 			}
-			retry = true
+			if gateDecision == quotaGateRun {
+				retry = true
+			}
 		}
 		deferred = append(deferred, selected.ID)
 		next, found, err := m.inputQueue.PeekNext(ctx, session.ID, deferred...)

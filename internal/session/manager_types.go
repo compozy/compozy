@@ -174,6 +174,9 @@ type Manager struct {
 	automaticProviderProbeTimeout time.Duration
 	providerAuthVerdicts          *authproviders.AuthVerdicts
 	providerProxy                 ProviderProxyRouter
+	providerPools                 ProviderPools
+	quotaGate                     quotaGate
+	quotaWaitTrack                quotaWaitTracker
 	repeatPolicy                  atomic.Pointer[repeatPolicy]
 	mcpAuthority                  atomic.Pointer[MCPAuthorityResolver]
 	instanceCeiling               InstanceCeilingReader

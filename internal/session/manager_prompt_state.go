@@ -27,12 +27,17 @@ type promptTurnDispatchState struct {
 	// stopReason is the provider stop reason of the turn's terminal done event.
 	stopReason acp.PromptStopReason
 	// failed records that the turn's terminal event was an error.
-	failed        bool
-	openMessage   *promptMessageDispatchState
-	managed       *managedInputExecution
-	recovery      *promptRecoveryState
-	costBaselines map[string]float64
-	turnTrace     *promptTurnTrace
+	failed                bool
+	quotaWait             *store.SessionInputQuotaWait
+	quotaInput            *quotaTurnInputSnapshot
+	quotaWaitEntered      bool
+	quotaWaitExhausted    bool
+	quotaProgressObserved bool
+	openMessage           *promptMessageDispatchState
+	managed               *managedInputExecution
+	recovery              *promptRecoveryState
+	costBaselines         map[string]float64
+	turnTrace             *promptTurnTrace
 	// detachExternalSink, when set, releases an adapter-owned external-turn ACP
 	// sink during pump finalization BEFORE the session turn slot is cleared and
 	// queued input is admitted. It is idempotent; the post-pump finish call is

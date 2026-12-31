@@ -2149,6 +2149,7 @@ func TestWorkspaceSessionRoutesFollowTheSessionProfile(t *testing.T) {
 		{http.MethodGet, route + "/commands", false},
 		{http.MethodGet, route + "/interactions", false},
 		{http.MethodPost, route + "/prompt/cancel", true},
+		{http.MethodPost, route + "/quota-wait/cancel", true},
 		{http.MethodPost, route + "/wait", true},
 		{http.MethodPost, route + "/attach", true},
 		{http.MethodPost, route + "/repair", true},

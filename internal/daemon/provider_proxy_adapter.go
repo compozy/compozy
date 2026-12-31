@@ -19,6 +19,7 @@ type daemonProviderProxyAdapter struct {
 var (
 	_ acp.ProviderRouteSource            = (*daemonProviderProxyAdapter)(nil)
 	_ session.ProviderProxyRouter        = (*daemonProviderProxyAdapter)(nil)
+	_ session.ProviderPools              = (*daemonProviderProxyAdapter)(nil)
 	_ authproviders.ProviderProxyChecker = (*daemonProviderProxyAdapter)(nil)
 )
 
@@ -84,6 +85,29 @@ func (a *daemonProviderProxyAdapter) Active() func() {
 		return nil
 	}
 	return a.svc.Active()
+}
+
+func (a *daemonProviderProxyAdapter) ProviderPool(providerID, model string) (session.ProviderPoolState, bool) {
+	if a == nil || a.svc == nil {
+		return session.ProviderPoolState{}, false
+	}
+	id := compozyconfig.CanonicalProviderName(strings.TrimSpace(providerID))
+	if id == "" {
+		return session.ProviderPoolState{}, false
+	}
+	pool, routed := a.svc.Pool(id, strings.TrimSpace(model))
+	if !routed {
+		return session.ProviderPoolState{}, false
+	}
+	status := a.svc.Status()
+	return session.ProviderPoolState{
+		Status:            session.ProviderPoolStatus(pool.Status),
+		AccountsTotal:     pool.Total,
+		AccountsAvailable: pool.Available,
+		ReopensAt:         pool.ReopensAt,
+		RouteID:           a.svc.ActiveRouteID(id),
+		ResumeSessions:    status.ResumeSessions,
+	}, true
 }
 
 func (a *daemonProviderProxyAdapter) CheckProviderProxy(

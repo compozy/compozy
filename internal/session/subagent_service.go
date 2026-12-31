@@ -14,14 +14,16 @@ import (
 )
 
 type subagentSnapshot struct {
-	Held       bool
-	Info       *Info
-	TurnID     string
-	Active     bool
-	Delivering bool
-	Queued     int
-	UserSteer  bool
-	CanSteer   bool
+	Held            bool
+	Info            *Info
+	TurnID          string
+	Active          bool
+	Delivering      bool
+	WaitingForQuota bool
+	QuotaWaitUntil  *time.Time
+	Queued          int
+	UserSteer       bool
+	CanSteer        bool
 }
 
 type subagentRuntime interface {
@@ -318,6 +320,8 @@ func (s *subagentService) Get(ctx context.Context, workspace, id string) (Subage
 		if snapshot.Held {
 			result.Delivery = "held"
 		}
+		result.WaitingForQuota = snapshot.WaitingForQuota
+		result.QuotaWaitUntil = cloneTimePtr(snapshot.QuotaWaitUntil)
 	}
 	return result, nil
 }

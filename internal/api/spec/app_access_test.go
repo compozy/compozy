@@ -83,6 +83,7 @@ func TestAppAccessPolicy(t *testing.T) {
 			"cancelQueuedSessionPrompt",
 			"cancelSessionMonitor",
 			"cancelSessionPrompt",
+			"cancelSessionQuotaWait",
 			"cancelSubagent",
 			"clearSessionConversation",
 			"clearSessionInputs",

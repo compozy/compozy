@@ -248,7 +248,7 @@ func (r *spawnReaper) reapTTLSystemCandidate(info *session.Info) (spawnReapCandi
 	if strings.TrimSpace(lineage.ParentSessionID) != "" || lineage.TTLExpiresAt == nil {
 		return spawnReapCandidate{}, false
 	}
-	if lineage.TTLExpiresAt.After(r.now().UTC()) {
+	if lineage.TTLExpiresAt.After(r.now().UTC()) || info.QuotaWait != nil {
 		return spawnReapCandidate{}, false
 	}
 	info.Lineage = lineage
@@ -267,7 +267,9 @@ func (r *spawnReaper) reapSpawnedCandidate(
 	info.Lineage = lineage
 
 	now := r.now().UTC()
-	if lineage.SpawnRole != store.SubagentSpawnRole && lineage.TTLExpiresAt != nil && !lineage.TTLExpiresAt.After(now) {
+	if lineage.SpawnRole != store.SubagentSpawnRole && lineage.TTLExpiresAt != nil &&
+		!lineage.TTLExpiresAt.After(now) &&
+		info.QuotaWait == nil {
 		return spawnReapCandidate{
 			child:  info,
 			parent: parents[lineage.ParentSessionID],

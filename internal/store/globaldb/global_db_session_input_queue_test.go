@@ -5212,3 +5212,156 @@ func seedHumanSessionToolGrant(t *testing.T, db *GlobalDB, id string, now time.T
 		t.Fatalf("seed grant = %+v, %v", grant, err)
 	}
 }
+
+func TestGlobalDBSessionInputQueueQuotaWait(t *testing.T) {
+	t.Parallel()
+
+	t.Run(
+		"Should enforce unique quota wait per source turn across statuses and exclude from pending counts and batching (UT-020)",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			db := openTestGlobalDB(t)
+			sessionID := registerInputQueueSession(t, db)
+			now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+			notBefore := now.Add(time.Minute)
+
+			wait := &store.SessionInputQuotaWait{
+				Mode:          store.SessionInputQuotaWaitModeReplay,
+				SourceTurnID:  "turn-src-1",
+				Provider:      "claude",
+				Model:         "claude-sonnet-4-6",
+				RouteID:       "route-1",
+				WaitStartedAt: now,
+				RefusedAt:     now,
+				Attempt:       1,
+				NotBefore:     &notBefore,
+			}
+			first, created, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID:        "inq-qw-1",
+				SessionID: sessionID,
+				MessageID: store.QuotaWaitMessageID("turn-src-1"),
+				Text:      "original prompt",
+				QuotaWait: wait,
+				Now:       now,
+			})
+			if err != nil || !created || first.QuotaWait == nil {
+				t.Fatalf("EnqueueQuotaWaitInput(1) = (%+v, %t, %v), want created", first, created, err)
+			}
+			if first.CanEdit || first.CanDelete || first.CanPromoteToSteer {
+				t.Fatalf("quota wait row must disable queue mutations: %+v", first)
+			}
+
+			// Duplicate insert returns the existing row idempotently.
+			dup, created, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID:        "inq-qw-dup",
+				SessionID: sessionID,
+				MessageID: store.QuotaWaitMessageID("turn-src-1"),
+				Text:      "duplicate",
+				QuotaWait: wait,
+				Now:       now.Add(time.Second),
+			})
+			if err != nil || created || dup.ID != first.ID {
+				t.Fatalf("duplicate insert = (%+v, %t, %v), want existing %q", dup, created, err, first.ID)
+			}
+
+			// Quota wait rows do not count toward ordinary pending queue cap (QueueCap=1 still accepts an ordinary row).
+			ordinary, pos, err := db.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
+				ID:        "inq-ordinary-cap1",
+				SessionID: sessionID,
+				Mode:      store.SessionInputQueueModeQueue,
+				Text:      "ordinary operator message",
+				QueueCap:  1,
+				Now:       now.Add(1500 * time.Millisecond),
+			})
+			if err != nil || pos != 1 || ordinary.ID != "inq-ordinary-cap1" {
+				t.Fatalf(
+					"EnqueueSessionInput(QueueCap=1 with pending quota wait) = (%+v, %d, %v), want accepted at pos 1",
+					ordinary,
+					pos,
+					err,
+				)
+			}
+			pending, err := db.ListPendingQuotaWaitInputsForSession(ctx, sessionID)
+			if err != nil || len(pending) != 1 || pending[0].ID != first.ID {
+				t.Fatalf("ListPendingQuotaWaitInputsForSession() = (%+v, %v), want [%s]", pending, err, first.ID)
+			}
+
+			// Cancel by mode='continue' leaves 'replay' untouched; cancel with empty mode removes it.
+			canceledContinue, err := db.CancelPendingQuotaWaitInputs(
+				ctx,
+				sessionID,
+				store.SessionInputQuotaWaitModeContinue,
+				now.Add(2*time.Second),
+			)
+			if err != nil || len(canceledContinue) != 0 {
+				t.Fatalf("CancelPendingQuotaWaitInputs(continue) = (%+v, %v), want empty", canceledContinue, err)
+			}
+			canceledAll, err := db.CancelPendingQuotaWaitInputs(ctx, sessionID, "", now.Add(3*time.Second))
+			if err != nil || len(canceledAll) != 1 || canceledAll[0].ID != first.ID {
+				t.Fatalf("CancelPendingQuotaWaitInputs(all) = (%+v, %v), want [%s]", canceledAll, err, first.ID)
+			}
+
+			// Even after cancellation, uniqueness on (session_id, message_id) holds across statuses.
+			afterCancel, created, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID:        "inq-qw-after-cancel",
+				SessionID: sessionID,
+				MessageID: store.QuotaWaitMessageID("turn-src-1"),
+				Text:      "retry same turn",
+				QuotaWait: wait,
+				Now:       now.Add(4 * time.Second),
+			})
+			if err != nil || created || afterCancel.ID != first.ID {
+				t.Fatalf("post-cancel insert = (%+v, %t, %v), want existing %q", afterCancel, created, err, first.ID)
+			}
+		},
+	)
+
+	t.Run("Should list only non-archived shutdown-stopped sessions with pending quota wait rows", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openTestGlobalDB(t)
+		now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+
+		registerWithStop := func(id, state string, stopReason store.StopReason, archived bool) {
+			t.Helper()
+			var archivedAt *time.Time
+			if archived {
+				archivedAt = &now
+			}
+			err := db.RegisterSession(ctx, &store.SessionInfo{
+				ID: id, ProfileID: store.DefaultProfileID, AgentName: "coder",
+				WorkspaceID: "ws-input-queue-workspace", SessionType: "user",
+				State: state, StopReason: stopReason, ArchivedAt: archivedAt,
+				CreatedAt: now, RuntimeStatus: store.SessionRuntimeUnbound,
+			})
+			if err != nil {
+				t.Fatalf("RegisterSession(%s) error = %v", id, err)
+			}
+			wait := &store.SessionInputQuotaWait{
+				Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: "turn-" + id,
+				Provider: "claude", Model: "claude-sonnet-4-6",
+				WaitStartedAt: now, RefusedAt: now, Attempt: 1,
+			}
+			if _, _, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID: "inq-" + id, SessionID: id, MessageID: store.QuotaWaitMessageID("turn-" + id),
+				Text: "replay", QuotaWait: wait, Now: now,
+			}); err != nil {
+				t.Fatalf("EnqueueQuotaWaitInput(%s) error = %v", id, err)
+			}
+		}
+
+		registerWithStop("sess-shutdown-ok", "stopped", store.StopShutdown, false)
+		registerWithStop("sess-shutdown-archived", "stopped", store.StopShutdown, true)
+		registerWithStop("sess-user-stopped", "stopped", store.StopUserCanceled, false)
+		registerWithStop("sess-still-active", "active", "", false)
+
+		ids, err := db.ListShutdownStoppedQuotaWaitSessionIDs(ctx)
+		if err != nil {
+			t.Fatalf("ListShutdownStoppedQuotaWaitSessionIDs() error = %v", err)
+		}
+		if !slices.Equal(ids, []string{"sess-shutdown-ok"}) {
+			t.Fatalf("shutdown quota wait sessions = %v, want [sess-shutdown-ok]", ids)
+		}
+	})
+}

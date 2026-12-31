@@ -385,6 +385,9 @@ import type {
   CancelSessionPromptData,
   CancelSessionPromptErrors,
   CancelSessionPromptResponses,
+  CancelSessionQuotaWaitData,
+  CancelSessionQuotaWaitErrors,
+  CancelSessionQuotaWaitResponses,
   CancelSettingsUpdateData,
   CancelSettingsUpdateErrors,
   CancelSettingsUpdateResponses,
@@ -16797,6 +16800,29 @@ export class sessions extends HeyApiClient {
         "Content-Type": "application/json",
         ...options.headers,
       },
+    });
+  }
+
+  /**
+   * Cancel a pending provider quota wait
+   */
+  public cancelSessionQuotaWait<ThrowOnError extends boolean = true>(
+    options: Options<CancelSessionQuotaWaitData, ThrowOnError>
+  ): RequestResult<
+    CancelSessionQuotaWaitResponses,
+    CancelSessionQuotaWaitErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      CancelSessionQuotaWaitResponses,
+      CancelSessionQuotaWaitErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/quota-wait/cancel",
+      ...options,
     });
   }
 

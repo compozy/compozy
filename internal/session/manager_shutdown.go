@@ -22,6 +22,7 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 	}
 	m.stopProviderAuthRecovery()
 	m.closeProviderLimits()
+	m.closeQuotaGate()
 	m.stopAttentionReconciliation()
 	m.deletedSessions.stop()
 	if err := m.shutdownHistoryCleanup(ctx); err != nil {

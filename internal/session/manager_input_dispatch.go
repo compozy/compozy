@@ -20,6 +20,7 @@ import (
 type queuedInput struct {
 	origin                 json.RawMessage
 	syntheticPrompt        *store.SessionInputSyntheticPrompt
+	quotaWait              *store.SessionInputQuotaWait
 	id                     string
 	promptAdmissionID      string
 	messageID              string
@@ -47,28 +48,15 @@ type queuedInput struct {
 
 func queuedInputFromEntry(entry *store.SessionInputQueueEntry) queuedInput {
 	return queuedInput{
-		id:                     entry.ID,
-		syntheticPrompt:        entry.SyntheticPrompt,
-		origin:                 entry.Origin,
-		promptAdmissionID:      entry.PromptAdmissionID,
-		messageID:              entry.MessageID,
-		idempotencyKey:         entry.IdempotencyKey,
-		turnID:                 entry.TurnID,
-		eventID:                entry.EventID,
-		mode:                   entry.Mode,
-		status:                 entry.Status,
-		text:                   entry.Text,
-		runtime:                entry.Runtime,
-		skillInvocations:       append([]commandpkg.Invocation(nil), entry.SkillInvocations...),
-		mentions:               storedMentions(entry.MentionsJSON),
-		browserAnnotationsJSON: entry.BrowserAnnotationsJSON,
-		humanIngress:           entry.HumanIngress,
-		appIngress:             entry.AppIngress,
-		attachments:            attachmentMetaFromStore(entry.Attachments),
-		sessionGeneration:      entry.SessionGeneration,
-		priority:               entry.Priority,
-		taskRunID:              entry.TaskRunID,
-		attemptCount:           entry.AttemptCount,
+		id: entry.ID, syntheticPrompt: entry.SyntheticPrompt, quotaWait: entry.QuotaWait,
+		origin: entry.Origin, promptAdmissionID: entry.PromptAdmissionID, messageID: entry.MessageID,
+		idempotencyKey: entry.IdempotencyKey, turnID: entry.TurnID, eventID: entry.EventID,
+		mode: entry.Mode, status: entry.Status, text: entry.Text, runtime: entry.Runtime,
+		skillInvocations: append([]commandpkg.Invocation(nil), entry.SkillInvocations...),
+		mentions:         storedMentions(entry.MentionsJSON), browserAnnotationsJSON: entry.BrowserAnnotationsJSON,
+		humanIngress: entry.HumanIngress, appIngress: entry.AppIngress,
+		attachments: attachmentMetaFromStore(entry.Attachments), sessionGeneration: entry.SessionGeneration,
+		priority: entry.Priority, taskRunID: entry.TaskRunID, attemptCount: entry.AttemptCount,
 	}
 }
 
@@ -158,8 +146,13 @@ func (m *Manager) tryStartNextQueuedInputPrompt(ctx context.Context, sessionID s
 		}
 		return true
 	}
+	if !m.checkClaimedQuotaGate(session, target, &entry) {
+		return false
+	}
 	head := queuedInputFromEntry(&entry)
-	head.batch = m.claimQueuedInputBatch(session, target, &entry)
+	if entry.QuotaWait == nil {
+		head.batch = m.claimQueuedInputBatch(session, target, &entry)
+	}
 	m.dispatchQueuedInput(dispatchCtx, unlock, target, session, head)
 	return false
 }
@@ -241,6 +234,7 @@ func (m *Manager) dispatchQueuedInput(
 	unlock()
 	// The line reads the session status, so it must not run under the parent lock.
 	req.message = m.withCaseTaskLine(m.fallbackLifecycleContext(), target, &entry, req.message)
+	m.prepareQueuedQuotaWaitDispatch(m.fallbackLifecycleContext(), target, &entry, &req)
 	dropped := map[string]struct{}{}
 	if len(entry.batch) > 0 {
 		req.batch = &queuedPromptBatch{entries: entry.batch, dropped: dropped}

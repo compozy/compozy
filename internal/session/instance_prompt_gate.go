@@ -197,7 +197,8 @@ func (m *Manager) childShutdownRequiresOperator(ctx context.Context, meta *store
 	if !restartResumeOwns(kind, meta.Lineage) || restartFailureRequiresOperator(meta.Failure) {
 		return true
 	}
-	if kind == SessionTypeSpawned && (m.restartWorkerExpired(meta.Lineage) || meta.AcceptedRoute == nil) {
+	if kind == SessionTypeSpawned &&
+		((m.restartWorkerExpired(meta.Lineage) && !m.hasPendingQuotaWait(ctx, meta.ID)) || meta.AcceptedRoute == nil) {
 		return true
 	}
 	if boundary := meta.RestartBoundary; boundary != nil && !sameRestartBinding(*boundary, meta) {

@@ -4,6 +4,26 @@ package client
 
 import "time"
 
+// SessionSearchTargetResult is a daemon API value.
+type SessionSearchTargetResult struct {
+	Session    SessionPayload           `json:"session"`
+	Match      SessionSearchTargetMatch `json:"match"`
+	MatchCount int                      `json:"match_count"`
+	Score      float64                  `json:"score"`
+}
+
+// SessionSearchTerm is a daemon API value.
+type SessionSearchTerm struct {
+	Text string `json:"text"`
+}
+
+// SessionSearchTruncated is a daemon API value.
+type SessionSearchTruncated struct {
+	Sessions bool `json:"sessions"`
+	Messages bool `json:"messages"`
+	Targets  bool `json:"targets"`
+}
+
 // SessionSideCommandResult is a daemon API value.
 type SessionSideCommandResult struct {
 	SessionID            string `json:"session_id"`
@@ -422,24 +442,4 @@ type SettingsAttentionResponse struct {
 	Profile         string                     `json:"profile,omitempty"`
 	AvailableScopes []SettingsLayeredScopeKind `json:"available_scopes"`
 	Config          SettingsAttentionPayload   `json:"config"`
-}
-
-// SettingsAutomationConfigPayload is a daemon API value.
-type SettingsAutomationConfigPayload struct {
-	Enabled           bool            `json:"enabled"`
-	Timezone          string          `json:"timezone"`
-	TimezoneInherited bool            `json:"timezone_inherited,omitempty"`
-	MaxConcurrentJobs int             `json:"max_concurrent_jobs"`
-	DefaultFireLimit  FireLimitConfig `json:"default_fire_limit"`
-}
-
-// SettingsAutomationResponse is a daemon API value.
-type SettingsAutomationResponse struct {
-	Section         SettingsSectionName              `json:"section"`
-	Scope           SettingsUserScopeKind            `json:"scope"`
-	Revision        string                           `json:"revision,omitempty"`
-	AvailableScopes []SettingsUserScopeKind          `json:"available_scopes"`
-	Config          SettingsAutomationConfigPayload  `json:"config"`
-	Runtime         SettingsAutomationRuntimePayload `json:"runtime"`
-	Links           []SettingsOperationalLinkPayload `json:"links,omitempty"`
 }

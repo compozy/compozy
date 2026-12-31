@@ -89,7 +89,7 @@ func (m *Manager) restartSpawnSkipReason(ctx context.Context, meta *store.Sessio
 		return "", nil
 	}
 	lineage := meta.Lineage
-	if m.restartWorkerExpired(lineage) {
+	if !m.hasPendingQuotaWait(ctx, meta.ID) && m.restartWorkerExpired(lineage) {
 		return sessionStateExpired, nil
 	}
 	parent, err := m.Status(ctx, lineage.ParentSessionID)

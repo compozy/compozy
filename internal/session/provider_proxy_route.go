@@ -174,6 +174,7 @@ func (m *Manager) OnProviderProxyChange(providerID string) {
 	if len(waiting) > 0 {
 		m.resumeProviderWakes(waiting)
 	}
+	m.ProviderPoolChanged(target)
 }
 
 func (m *Manager) providerProxyPreStarter() *authproviders.PreStarter {

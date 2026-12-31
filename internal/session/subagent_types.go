@@ -180,9 +180,11 @@ type SubagentCapabilities struct {
 type Subagent struct {
 	store.SessionSubagent
 	store.SubagentChildFields
-	WaitTimedOut  bool   // mode=wait only
-	Hint          string // set when ResultTruncated
-	ResultPreview string // first line of Result, ≤ 280
+	WaitTimedOut    bool       // mode=wait only
+	WaitingForQuota bool       // true while child session is waiting for provider quota
+	QuotaWaitUntil  *time.Time // pool reopen / retry timestamp while waiting for quota
+	Hint            string     // set when ResultTruncated
+	ResultPreview   string     // first line of Result, ≤ 280
 }
 
 // SubagentCancelOutcome reports a cancel request.

@@ -6,8 +6,24 @@ import (
 	"context"
 	"net/url"
 	"strconv"
-	"strings"
 )
+
+// ListCasesParams carries the path, query, and header parameters.
+type ListCasesParams struct {
+	Q            *string   `url:"q"`
+	SessionID    *string   `url:"session_id"`
+	Stage        *string   `url:"stage"`
+	Since        *string   `url:"since"`
+	Until        *string   `url:"until"`
+	Cursor       *string   `url:"cursor"`
+	Limit        *int      `url:"limit"`
+	State        *[]string `url:"state"`
+	Source       *[]string `url:"source"`
+	Agent        *[]string `url:"agent"`
+	Workspace    *[]string `url:"workspace"`
+	WorkspaceIds *[]string `url:"workspace_ids"`
+	Profile      *string   `url:"profile"`
+}
 
 // ListCases Find cases by their signals and work
 func (c *Client) ListCases(ctx context.Context, params ListCasesParams) (*CasePage, error) {
@@ -421,25 +437,4 @@ type ListExtensionEnablementParams struct {
 	Name        string  `url:"name"`
 	Profile     *string `url:"profile"`
 	AllProfiles *bool   `url:"all_profiles"`
-}
-
-// ListExtensionEnablement List one extension's effective state for every profile
-func (c *Client) ListExtensionEnablement(ctx context.Context, params ListExtensionEnablementParams) (*[]ExtensionEnablementPayload, error) {
-	path := "/api/extensions/{name}/enablement"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out []ExtensionEnablementPayload
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

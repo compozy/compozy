@@ -1,0 +1,1236 @@
+//go:build integration
+
+package session
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/compozy/compozy/internal/acp"
+	eventspkg "github.com/compozy/compozy/internal/events"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/testutil"
+	"github.com/compozy/compozy/internal/transcript"
+)
+
+func hasTranscriptMarker(events []store.SessionEvent, kind, textSubstr string) bool {
+	for _, ev := range events {
+		if ev.Type != eventspkg.TranscriptMarkerCreated {
+			continue
+		}
+		var agentEv acp.AgentEvent
+		if err := json.Unmarshal([]byte(ev.Content), &agentEv); err != nil {
+			continue
+		}
+		markerKind := agentEv.Title
+		markerText := agentEv.Text
+		if marker, ok := transcript.ParseMarker(agentEv.Raw); ok {
+			markerKind = marker.Kind
+			if marker.Summary != "" {
+				markerText = marker.Summary
+			}
+		}
+		if kind != "" && markerKind != kind {
+			continue
+		}
+		if textSubstr != "" && !strings.Contains(markerText, textSubstr) {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+func countUserMessageEvents(events []store.SessionEvent) int {
+	n := 0
+	for _, ev := range events {
+		if ev.Type == "user_message" {
+			n++
+		}
+	}
+	return n
+}
+
+// Invariant: refusal before output replays once without duplicating user_message,
+// refusal after partial output sends continue prompt with recent tool calls,
+// silent turn persists wait row before cancel, and completed turn clears wait row.
+func TestQuotaWaitRefusalReplayContinueAndCrashWindowIntegration(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should replay without duplicate user_message and emit waited marker on reopen (IT-004)", func(t *testing.T) {
+		t.Parallel()
+		start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+		clock := newTestQuotaClock(start)
+		reopens := start.Add(112 * time.Minute)
+		pools := newMutableTestProviderPools()
+		pools.Set("claude", "", ProviderPoolState{
+			Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+		})
+		h, _ := newQuotaTestHarness(t, clock, pools, nil)
+		h.manager.quotaGate.firstOutputTimeout = 20 * time.Millisecond
+		h.manager.quotaGate.staggerSpacing = 10 * time.Millisecond
+		cleanupTestManager(t, h.manager)
+
+		var promptCount atomic.Int32
+		var mu sync.Mutex
+		var seenMessages []string
+		h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			n := promptCount.Add(1)
+			mu.Lock()
+			seenMessages = append(seenMessages, req.Message)
+			mu.Unlock()
+			ch := make(chan acp.AgentEvent, 4)
+			if n == 1 {
+				ch <- acp.AgentEvent{
+					Type:      acp.EventTypeError,
+					SessionID: proc.handle.SessionID,
+					TurnID:    req.TurnID,
+					Error:     "rate limited",
+					ProviderError: &acp.ProviderError{
+						Code: acp.ProviderErrorRateLimited, Message: "quota exhausted",
+					},
+					Timestamp: clock.Now(),
+				}
+				close(ch)
+				return ch, nil
+			}
+			ch <- acp.AgentEvent{
+				Type: acp.EventTypeAgentMessage, SessionID: proc.handle.SessionID,
+				TurnID: req.TurnID, Text: "done after quota reopened", Timestamp: clock.Now(),
+			}
+			ch <- acp.AgentEvent{
+				Type: acp.EventTypeDone, SessionID: proc.handle.SessionID,
+				TurnID: req.TurnID, Timestamp: clock.Now(),
+			}
+			close(ch)
+			return ch, nil
+		}
+
+		ctx := testutil.Context(t)
+		sess, err := h.manager.Create(ctx, new(CreateOpts{
+			AgentName: "coder", Name: "it004-replay", Workspace: h.workspaceID,
+		}))
+		if err != nil {
+			t.Fatalf("Create() error = %v", err)
+		}
+
+		stream, err := h.manager.Prompt(ctx, sess.ID, "ship the patch")
+		if err != nil {
+			t.Fatalf("Prompt() error = %v", err)
+		}
+		_ = collectEvents(t, stream)
+
+		waits, err := h.manager.inputQueue.PendingQuotaWaits(ctx, sess.ID)
+		if err != nil || len(waits) != 1 || waits[0].QuotaWait.Mode != store.SessionInputQuotaWaitModeReplay {
+			t.Fatalf("pending quota waits after refusal = (%+v, %v), want 1 replay row", waits, err)
+		}
+
+		// Advance clock 1h 52m and open the pool.
+		clock.Advance(112 * time.Minute)
+		pools.Set("claude", "", ProviderPoolState{
+			Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+		})
+		h.manager.ProviderPoolChanged("claude")
+
+		waitForCondition(t, "replay turn completes", func() bool {
+			return promptCount.Load() == 2 && !sess.IsPrompting()
+		})
+
+		stored := readStoredEvents(t, sess)
+		if got := countUserMessageEvents(stored); got != 1 {
+			t.Fatalf("user_message count = %d, want 1 (no duplicate on replay)", got)
+		}
+		if !hasTranscriptMarker(stored, transcript.MarkerProviderQuotaWait, "Waited 1h 52m for quota, then continued") {
+			t.Fatalf("expected waited marker with 'Waited 1h 52m for quota, then continued' in stored events")
+		}
+		mu.Lock()
+		msgs := slices.Clone(seenMessages)
+		mu.Unlock()
+		if len(msgs) != 2 || msgs[0] != "ship the patch" || msgs[1] != "ship the patch" {
+			t.Fatalf("prompt messages = %#v, want original message replayed verbatim", msgs)
+		}
+	})
+
+	t.Run("Should send continue prompt with recent tool calls after partial output (IT-004)", func(t *testing.T) {
+		t.Parallel()
+		start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+		clock := newTestQuotaClock(start)
+		reopens := start.Add(20 * time.Minute)
+		pools := newMutableTestProviderPools()
+		pools.Set("claude", "", ProviderPoolState{
+			Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+		})
+		h, _ := newQuotaTestHarness(t, clock, pools, nil)
+		h.manager.quotaGate.firstOutputTimeout = 20 * time.Millisecond
+		h.manager.quotaGate.staggerSpacing = 10 * time.Millisecond
+		cleanupTestManager(t, h.manager)
+
+		var promptCount atomic.Int32
+		var mu sync.Mutex
+		var continuePrompt string
+		h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			n := promptCount.Add(1)
+			ch := make(chan acp.AgentEvent, 8)
+			if n == 1 {
+				ch <- acp.AgentEvent{
+					Type: acp.EventTypeAgentMessage, SessionID: proc.handle.SessionID,
+					TurnID: req.TurnID, Text: "starting migration", Timestamp: clock.Now(),
+				}
+				ch <- acp.AgentEvent{
+					Type: acp.EventTypeToolCall, SessionID: proc.handle.SessionID,
+					TurnID: req.TurnID, ToolCallID: "tc-edit", Tool: "edit_file",
+					Title: "update schema", Timestamp: clock.Now(),
+				}
+				ch <- acp.AgentEvent{
+					Type: acp.EventTypeError, SessionID: proc.handle.SessionID,
+					TurnID: req.TurnID, Error: "rate limited",
+					ProviderError: &acp.ProviderError{
+						Code: acp.ProviderErrorRateLimited, Message: "quota exhausted",
+					},
+					Timestamp: clock.Now(),
+				}
+				close(ch)
+				return ch, nil
+			}
+			mu.Lock()
+			continuePrompt = req.Message
+			mu.Unlock()
+			ch <- acp.AgentEvent{
+				Type: acp.EventTypeAgentMessage, SessionID: proc.handle.SessionID,
+				TurnID: req.TurnID, Text: "continued cleanly", Timestamp: clock.Now(),
+			}
+			ch <- acp.AgentEvent{
+				Type: acp.EventTypeDone, SessionID: proc.handle.SessionID,
+				TurnID: req.TurnID, Timestamp: clock.Now(),
+			}
+			close(ch)
+			return ch, nil
+		}
+
+		ctx := testutil.Context(t)
+		sess, err := h.manager.Create(ctx, new(CreateOpts{
+			AgentName: "coder", Name: "it004-continue", Workspace: h.workspaceID,
+		}))
+		if err != nil {
+			t.Fatalf("Create() error = %v", err)
+		}
+
+		stream, err := h.manager.Prompt(ctx, sess.ID, "migrate schema")
+		if err != nil {
+			t.Fatalf("Prompt() error = %v", err)
+		}
+		_ = collectEvents(t, stream)
+
+		waits, err := h.manager.inputQueue.PendingQuotaWaits(ctx, sess.ID)
+		if err != nil || len(waits) != 1 || waits[0].QuotaWait.Mode != store.SessionInputQuotaWaitModeContinue {
+			t.Fatalf("pending waits = (%+v, %v), want 1 continue row", waits, err)
+		}
+
+		clock.Advance(20 * time.Minute)
+		pools.Set("claude", "", ProviderPoolState{
+			Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+		})
+		h.manager.ProviderPoolChanged("claude")
+
+		waitForCondition(t, "continue turn completes", func() bool {
+			return promptCount.Load() == 2 && !sess.IsPrompting()
+		})
+
+		mu.Lock()
+		gotPrompt := continuePrompt
+		mu.Unlock()
+		if !strings.HasPrefix(gotPrompt, quotaContinuePromptHeader) {
+			t.Fatalf("continue prompt missing exact header: %q", gotPrompt)
+		}
+		if !strings.Contains(gotPrompt, "edit_file") || !strings.Contains(gotPrompt, quotaContinueUnknownResult) {
+			t.Fatalf("continue prompt missing tool call / unknown result notice: %q", gotPrompt)
+		}
+	})
+
+	t.Run(
+		"Should clear wait row when a silent-checked turn still completes with a result (IT-004)",
+		func(t *testing.T) {
+			t.Parallel()
+			start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(start)
+			reopens := start.Add(30 * time.Minute)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+			})
+			h, _ := newQuotaTestHarness(t, clock, pools, nil)
+			cleanupTestManager(t, h.manager)
+
+			started := make(chan struct{})
+			finish := make(chan struct{})
+			h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				ch := make(chan acp.AgentEvent, 4)
+				go func() {
+					defer close(ch)
+					close(started)
+					<-finish
+					ch <- acp.AgentEvent{
+						Type: acp.EventTypeAgentMessage, SessionID: proc.handle.SessionID,
+						TurnID: req.TurnID, Text: "completed despite slow upstream", Timestamp: clock.Now(),
+					}
+					ch <- acp.AgentEvent{
+						Type: acp.EventTypeDone, SessionID: proc.handle.SessionID,
+						TurnID: req.TurnID, Timestamp: clock.Now(),
+					}
+				}()
+				return ch, nil
+			}
+
+			ctx := testutil.Context(t)
+			sess, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "it004-crash-window", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create() error = %v", err)
+			}
+
+			stream, err := h.manager.Prompt(ctx, sess.ID, "slow turn")
+			if err != nil {
+				t.Fatalf("Prompt() error = %v", err)
+			}
+			<-started
+
+			// Advance 3m so checkSilentQuotaTurn writes wait row before cancel, then let the turn finish cleanly.
+			clock.Advance(3 * time.Minute)
+			h.manager.checkSilentQuotaTurn(ctx, sess, nil, clock.Now())
+			waitsBefore, err := h.manager.inputQueue.PendingQuotaWaits(ctx, sess.ID)
+			if err != nil || len(waitsBefore) != 1 {
+				t.Fatalf("expected wait row written before cancel, got (%+v, %v)", waitsBefore, err)
+			}
+
+			close(finish)
+			_ = collectEvents(t, stream)
+
+			waitsAfter, err := h.manager.inputQueue.PendingQuotaWaits(ctx, sess.ID)
+			if err != nil || len(waitsAfter) != 0 {
+				t.Fatalf("expected completed turn to remove wait row, got (%+v, %v)", waitsAfter, err)
+			}
+		},
+	)
+}
+
+// Invariant: multiple sessions waiting on the same pool resume oldest first with staggered release,
+// and a new refusal during release stops remaining sessions in that pool.
+func TestQuotaWaitMultiSessionPoolOrderAndStaggerIntegration(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should release waiting sessions oldest first and stop on refusal (IT-005)", func(t *testing.T) {
+		t.Parallel()
+		start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+		clock := newTestQuotaClock(start)
+		reopens := start.Add(15 * time.Minute)
+		pools := newMutableTestProviderPools()
+		pools.Set("claude", "", ProviderPoolState{
+			Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+		})
+		h, _ := newQuotaTestHarness(t, clock, pools, nil)
+		h.manager.quotaGate.firstOutputTimeout = 40 * time.Millisecond
+		h.manager.quotaGate.staggerSpacing = 15 * time.Millisecond
+		cleanupTestManager(t, h.manager)
+
+		var mu sync.Mutex
+		refuseInitial := true
+		var resumedOrder []string
+		refuseOnSecondSession := false
+
+		h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			mu.Lock()
+			initial := refuseInitial
+			refuseSecond := refuseOnSecondSession
+			mu.Unlock()
+			ch := make(chan acp.AgentEvent, 4)
+			if initial {
+				ch <- acp.AgentEvent{
+					Type: acp.EventTypeError, SessionID: proc.handle.SessionID,
+					TurnID: req.TurnID, Error: "rate limited",
+					ProviderError: &acp.ProviderError{
+						Code: acp.ProviderErrorRateLimited, Message: "quota exhausted",
+					},
+					Timestamp: clock.Now(),
+				}
+				close(ch)
+				return ch, nil
+			}
+			mu.Lock()
+			resumedOrder = append(resumedOrder, req.Message)
+			count := len(resumedOrder)
+			mu.Unlock()
+			if refuseSecond && count == 2 {
+				pools.Set("claude", "", ProviderPoolState{
+					Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+				})
+				ch <- acp.AgentEvent{
+					Type: acp.EventTypeError, SessionID: proc.handle.SessionID,
+					TurnID: req.TurnID, Error: "rate limited again",
+					ProviderError: &acp.ProviderError{
+						Code: acp.ProviderErrorRateLimited, Message: "quota exhausted again",
+					},
+					Timestamp: clock.Now(),
+				}
+				close(ch)
+				return ch, nil
+			}
+			ch <- acp.AgentEvent{
+				Type: acp.EventTypeAgentMessage, SessionID: proc.handle.SessionID,
+				TurnID: req.TurnID, Text: "ok", Timestamp: clock.Now(),
+			}
+			ch <- acp.AgentEvent{
+				Type: acp.EventTypeDone, SessionID: proc.handle.SessionID,
+				TurnID: req.TurnID, Timestamp: clock.Now(),
+			}
+			close(ch)
+			return ch, nil
+		}
+
+		ctx := testutil.Context(t)
+		sessions := make([]*Session, 3)
+		for i := range 3 {
+			s, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: fmt.Sprintf("it005-s%d", i+1), Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create(%d) error = %v", i, err)
+			}
+			sessions[i] = s
+			stream, err := h.manager.Prompt(ctx, s.ID, fmt.Sprintf("task-%d", i+1))
+			if err != nil {
+				t.Fatalf("Prompt(%d) error = %v", i, err)
+			}
+			_ = collectEvents(t, stream)
+			clock.Advance(time.Minute)
+		}
+
+		// Open pool: task-1 runs first, task-2 hits a refusal, task-3 must NOT be released while pool is waiting.
+		mu.Lock()
+		refuseInitial = false
+		refuseOnSecondSession = true
+		mu.Unlock()
+		pools.Set("claude", "", ProviderPoolState{
+			Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+		})
+		h.manager.ProviderPoolChanged("claude")
+
+		waitForCondition(t, "first two sessions attempted in oldest-first order", func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			return len(resumedOrder) == 2 && !sessions[0].IsPrompting() && !sessions[1].IsPrompting()
+		})
+
+		mu.Lock()
+		gotOrder := slices.Clone(resumedOrder)
+		mu.Unlock()
+		if !slices.Equal(gotOrder, []string{"task-1", "task-2"}) {
+			t.Fatalf("resumed order before second refusal = %v, want [task-1 task-2]", gotOrder)
+		}
+		waits3, err := h.manager.inputQueue.PendingQuotaWaits(ctx, sessions[2].ID)
+		if err != nil || len(waits3) != 1 {
+			t.Fatalf("session 3 should still be waiting after session 2 refusal: (%+v, %v)", waits3, err)
+		}
+
+		// Reopen pool again -> task-3 resumes cleanly.
+		mu.Lock()
+		refuseOnSecondSession = false
+		mu.Unlock()
+		clock.Advance(10 * time.Minute)
+		pools.Set("claude", "", ProviderPoolState{
+			Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+		})
+		h.manager.ProviderPoolChanged("claude")
+
+		waitForCondition(t, "session 3 resumes after reopen", func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			return slices.Contains(resumedOrder, "task-3") && !sessions[2].IsPrompting()
+		})
+	})
+}
+
+// Invariant: daemon shutdown preserves quota wait rows, boot registers stopped sessions without
+// starting processes until permit arrives, restart continuation ignores quota source_turn_id,
+// auto_continue=false drops continue and keeps replay, and worker TTL shifts forward.
+func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
+	t.Parallel()
+
+	t.Run(
+		"Should recover shutdown quota waits on boot without eager launch and shift worker TTL (IT-006)",
+		func(t *testing.T) {
+			t.Parallel()
+			start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(start)
+			reopens := start.Add(2 * time.Hour)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+			})
+			h, db := newQuotaTestHarness(t, clock, pools, nil)
+			h.manager.quotaGate.firstOutputTimeout = 20 * time.Millisecond
+			h.manager.quotaGate.staggerSpacing = 10 * time.Millisecond
+
+			var promptCount atomic.Int32
+			h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				n := promptCount.Add(1)
+				ch := make(chan acp.AgentEvent, 4)
+				if n == 1 {
+					ch <- acp.AgentEvent{
+						Type: acp.EventTypeError, SessionID: proc.handle.SessionID,
+						TurnID: req.TurnID, Error: "rate limited",
+						ProviderError: &acp.ProviderError{
+							Code: acp.ProviderErrorRateLimited, Message: "quota exhausted",
+						},
+						Timestamp: clock.Now(),
+					}
+					close(ch)
+					return ch, nil
+				}
+				ch <- acp.AgentEvent{
+					Type: acp.EventTypeAgentMessage, SessionID: proc.handle.SessionID,
+					TurnID: req.TurnID, Text: "resumed after daemon restart", Timestamp: clock.Now(),
+				}
+				ch <- acp.AgentEvent{
+					Type: acp.EventTypeDone, SessionID: proc.handle.SessionID,
+					TurnID: req.TurnID, Timestamp: clock.Now(),
+				}
+				close(ch)
+				return ch, nil
+			}
+
+			ctx := testutil.Context(t)
+			ttl := start.Add(10 * time.Minute)
+			sess, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "it006-worker", Workspace: h.workspaceID,
+				Lineage: &store.SessionLineage{
+					TTLExpiresAt: &ttl,
+				},
+			}))
+			if err != nil {
+				t.Fatalf("Create() error = %v", err)
+			}
+
+			stream, err := h.manager.Prompt(ctx, sess.ID, "worker job")
+			if err != nil {
+				t.Fatalf("Prompt() error = %v", err)
+			}
+			_ = collectEvents(t, stream)
+
+			waits, err := h.manager.inputQueue.PendingQuotaWaits(ctx, sess.ID)
+			if err != nil || len(waits) != 1 {
+				t.Fatalf("pending waits before shutdown = (%+v, %v)", waits, err)
+			}
+			sourceTurnID := waits[0].QuotaWait.SourceTurnID
+
+			// Shutdown preserves the wait row and marks session stopped with CauseShutdown.
+			if err := h.manager.Shutdown(ctx); err != nil {
+				t.Fatalf("Shutdown() error = %v", err)
+			}
+			waitsAfterShutdown, err := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID)
+			if err != nil || len(waitsAfterShutdown) != 1 {
+				t.Fatalf("wait rows after shutdown = (%+v, %v), want preserved", waitsAfterShutdown, err)
+			}
+
+			// Simulate daemon reboot with a fresh Manager over the same DB and homePaths.
+			h.driver.mu.Lock()
+			startsBeforeBoot := len(h.driver.startCalls)
+			h.driver.mu.Unlock()
+
+			restarted := newManagerWithHarness(t, h,
+				WithSessionCatalog(db),
+				WithSessionInputQueueStore(db),
+				WithNow(clock.Now),
+				WithProviderPools(pools),
+			)
+			restarted.SetWorkSignalSources(WorkSignalSource{
+				Kind:   WorkSignalProviderQuota,
+				Source: SignalSourceFunc(restarted.QuotaWorkSignals),
+			})
+			restarted.quotaGate.firstOutputTimeout = 20 * time.Millisecond
+			restarted.quotaGate.staggerSpacing = 10 * time.Millisecond
+			cleanupTestManager(t, restarted)
+
+			// Boot recovery while pool is still waiting must NOT start a provider process.
+			restarted.recoverQuotaWaitSessionsForBoot(ctx)
+			h.driver.mu.Lock()
+			startsAfterBoot := len(h.driver.startCalls)
+			h.driver.mu.Unlock()
+			if startsAfterBoot != startsBeforeBoot {
+				t.Fatalf("boot recovery started %d provider processes while pool was waiting, want 0",
+					startsAfterBoot-startsBeforeBoot)
+			}
+
+			// Restart continuation must ignore a checkpoint matching the quota wait source_turn_id.
+			storedMeta, err := restarted.readMetaWithContext(ctx, sess.ID)
+			if err != nil {
+				t.Fatalf("readMetaWithContext() error = %v", err)
+			}
+			if cp, ok, err := restarted.pendingRestartCheckpoint(ctx, &storedMeta); err != nil {
+				t.Fatalf("pendingRestartCheckpoint() error = %v", err)
+			} else if ok && cp.TurnID == sourceTurnID {
+				t.Fatalf("pendingRestartCheckpoint() returned quota-owned source turn %q", sourceTurnID)
+			}
+
+			// Advance clock past original TTL (30m > 10m), open pool -> session reopens with shifted TTL and finishes.
+			clock.Advance(30 * time.Minute)
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+			})
+			restarted.ProviderPoolChanged("claude")
+
+			waitForCondition(t, "restarted session reopens and completes turn", func() bool {
+				if promptCount.Load() != 2 {
+					return false
+				}
+				active, ok := restarted.Get(sess.ID)
+				return ok && !active.IsPrompting()
+			})
+
+			reopened, ok := restarted.Get(sess.ID)
+			if !ok {
+				t.Fatal("expected reopened session to be active")
+			}
+			meta := reopened.Meta()
+			if meta.Lineage == nil || meta.Lineage.TTLExpiresAt == nil || !meta.Lineage.TTLExpiresAt.After(ttl) {
+				t.Fatalf("worker TTL was not shifted forward after quota wait: got %+v, original %v", meta.Lineage, ttl)
+			}
+		},
+	)
+
+	t.Run(
+		"Should drop continue and keep replay on boot when session.restart.auto_continue is false (IT-006)",
+		func(t *testing.T) {
+			t.Parallel()
+			start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(start)
+			reopens := start.Add(time.Hour)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+			})
+			h, db := newQuotaTestHarness(t, clock, pools, nil)
+
+			ws, err := h.resolver.Resolve(testutil.Context(t), h.workspaceID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ws.Config.Session.Restart.AutoContinue = false
+			h.resolver.upsert(&ws)
+
+			ctx := testutil.Context(t)
+			sContinue, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "it006-auto-off-continue", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			sReplay, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "it006-auto-off-replay", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if _, _, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID: "in-cont", SessionID: sContinue.ID, Text: quotaContinuePromptHeader,
+				TurnID: "turn-cont-resume", MessageID: "quota:t-cont", Mode: store.SessionInputQueueModeQueue,
+				OwnerKind: store.SessionInputOwnerSynthetic,
+				SyntheticPrompt: &store.SessionInputSyntheticPrompt{
+					RunID:    "run-cont",
+					Metadata: json.RawMessage(`{"kind":"provider_quota_resume"}`),
+				},
+				QuotaWait: &store.SessionInputQuotaWait{
+					Mode: store.SessionInputQuotaWaitModeContinue, SourceTurnID: "t-cont",
+					Provider: "claude", RouteID: "r1", WaitStartedAt: start, RefusedAt: start, Attempt: 1,
+				},
+				Now: start,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID: "in-rep", SessionID: sReplay.ID, Text: "never-sent prompt",
+				MessageID: "quota:t-rep", Mode: store.SessionInputQueueModeQueue, HumanIngress: true,
+				QuotaWait: &store.SessionInputQuotaWait{
+					Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: "t-rep",
+					Provider: "claude", RouteID: "r1", WaitStartedAt: start, RefusedAt: start, Attempt: 1,
+				},
+				Now: start,
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := h.manager.Shutdown(ctx); err != nil {
+				t.Fatal(err)
+			}
+			restarted := newManagerWithHarness(t, h,
+				WithSessionCatalog(db),
+				WithSessionInputQueueStore(db),
+				WithNow(clock.Now),
+				WithProviderPools(pools),
+			)
+			cleanupTestManager(t, restarted)
+			restarted.recoverQuotaWaitSessionsForBoot(ctx)
+
+			contWaits, err := db.ListPendingQuotaWaitInputsForSession(ctx, sContinue.ID)
+			if err != nil || len(contWaits) != 0 {
+				t.Fatalf("continue waits after auto_continue=false boot = (%+v, %v), want 0", contWaits, err)
+			}
+			repWaits, err := db.ListPendingQuotaWaitInputsForSession(ctx, sReplay.ID)
+			if err != nil || len(repWaits) != 1 {
+				t.Fatalf("replay waits after auto_continue=false boot = (%+v, %v), want 1 kept", repWaits, err)
+			}
+		},
+	)
+}
+
+// Invariant: operator input cancels continue and runs immediately, preserves replay and runs it first,
+// Don't continue records Not sent for replay, stop/archive/delete cancel waits, and proxy-off releases waits.
+func TestQuotaWaitOperatorInputCancelLifecycleAndProxyOffIntegration(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should cancel continue on operator message and preserve replay order (IT-007)", func(t *testing.T) {
+		t.Parallel()
+		start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+		clock := newTestQuotaClock(start)
+		reopens := start.Add(time.Hour)
+		pools := newMutableTestProviderPools()
+		pools.Set("claude", "", ProviderPoolState{
+			Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+		})
+		h, db := newQuotaTestHarness(t, clock, pools, nil)
+		cleanupTestManager(t, h.manager)
+
+		var mu sync.Mutex
+		var delivered []string
+		h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			mu.Lock()
+			delivered = append(delivered, req.Message)
+			mu.Unlock()
+			ch := make(chan acp.AgentEvent, 4)
+			ch <- acp.AgentEvent{
+				Type: acp.EventTypeAgentMessage, SessionID: proc.handle.SessionID,
+				TurnID: req.TurnID, Text: "ack:" + req.Message, Timestamp: clock.Now(),
+			}
+			ch <- acp.AgentEvent{
+				Type: acp.EventTypeDone, SessionID: proc.handle.SessionID,
+				TurnID: req.TurnID, Timestamp: clock.Now(),
+			}
+			close(ch)
+			return ch, nil
+		}
+
+		ctx := testutil.Context(t)
+		// Case 1: pending continue row -> new operator message drops continue and runs immediately.
+		sCont, err := h.manager.Create(ctx, new(CreateOpts{
+			AgentName: "coder", Name: "it007-op-continue", Workspace: h.workspaceID,
+		}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+			ID: "in-op-cont", SessionID: sCont.ID, Text: quotaContinuePromptHeader,
+			TurnID: "turn-op-cont-resume", MessageID: "quota:turn-op-1", Mode: store.SessionInputQueueModeQueue,
+			OwnerKind: store.SessionInputOwnerSynthetic,
+			SyntheticPrompt: &store.SessionInputSyntheticPrompt{
+				RunID:    "run-op-cont",
+				Metadata: json.RawMessage(`{"kind":"provider_quota_resume"}`),
+			},
+			QuotaWait: &store.SessionInputQuotaWait{
+				Mode: store.SessionInputQuotaWaitModeContinue, SourceTurnID: "turn-op-1",
+				Provider: "claude", RouteID: "r1", WaitStartedAt: start, RefusedAt: start, Attempt: 1,
+			},
+			Now: start,
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := h.manager.SendPrompt(ctx, sCont.ID, SendPromptOpts{
+			Message: "fresh operator direction", HumanIngress: true,
+		}); err != nil {
+			t.Fatalf("SendPrompt(continue) error = %v", err)
+		}
+		waitForCondition(t, "operator message ran without continue prompt", func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			return slices.Contains(delivered, "fresh operator direction") && !sCont.IsPrompting()
+		})
+		waitsCont, err := db.ListPendingQuotaWaitInputsForSession(ctx, sCont.ID)
+		if err != nil || len(waitsCont) != 0 {
+			t.Fatalf("expected continue row canceled, got (%+v, %v)", waitsCont, err)
+		}
+
+		// Case 2: pending replay row -> operator message preserves replay and runs replay FIRST, then new message.
+		mu.Lock()
+		delivered = nil
+		mu.Unlock()
+		sRep, err := h.manager.Create(ctx, new(CreateOpts{
+			AgentName: "coder", Name: "it007-op-replay", Workspace: h.workspaceID,
+		}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+			ID: "in-op-rep", SessionID: sRep.ID, Text: "first original message",
+			MessageID: "quota:turn-op-2", Mode: store.SessionInputQueueModeQueue, HumanIngress: true,
+			QuotaWait: &store.SessionInputQuotaWait{
+				Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: "turn-op-2",
+				Provider: "claude", RouteID: "r1", WaitStartedAt: start, RefusedAt: start, Attempt: 1,
+			},
+			Now: start,
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := h.manager.SendPrompt(ctx, sRep.ID, SendPromptOpts{
+			Message: "second follow-up message", HumanIngress: true,
+		}); err != nil {
+			t.Fatalf("SendPrompt(replay) error = %v", err)
+		}
+		waitForCondition(t, "replay and follow-up both delivered in order", func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			return len(delivered) == 2 && !sRep.IsPrompting()
+		})
+		mu.Lock()
+		gotReplayOrder := slices.Clone(delivered)
+		mu.Unlock()
+		if !slices.Equal(gotReplayOrder, []string{"first original message", "second follow-up message"}) {
+			t.Fatalf("replay order = %v, want [first original message, second follow-up message]", gotReplayOrder)
+		}
+	})
+
+	t.Run(
+		"Should cancel wait on Don't continue with Not sent marker, cancel on lifecycle, and release on proxy off (IT-007)",
+		func(t *testing.T) {
+			t.Parallel()
+			start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(start)
+			reopens := start.Add(time.Hour)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+			})
+			h, db := newQuotaTestHarness(t, clock, pools, nil)
+			cleanupTestManager(t, h.manager)
+
+			var proxyOffResumed atomic.Bool
+			h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				if req.Message == "release when proxy off" {
+					proxyOffResumed.Store(true)
+				}
+				ch := make(chan acp.AgentEvent, 4)
+				ch <- acp.AgentEvent{
+					Type: acp.EventTypeAgentMessage, SessionID: proc.handle.SessionID,
+					TurnID: req.TurnID, Text: "ok", Timestamp: clock.Now(),
+				}
+				ch <- acp.AgentEvent{
+					Type: acp.EventTypeDone, SessionID: proc.handle.SessionID,
+					TurnID: req.TurnID, Timestamp: clock.Now(),
+				}
+				close(ch)
+				return ch, nil
+			}
+
+			ctx := testutil.Context(t)
+			// Don't continue on replay records "Not sent" marker and is idempotent on repeat.
+			sCancel, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "it007-cancel", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID: "in-dc", SessionID: sCancel.ID, Text: "abandoned prompt",
+				MessageID: "quota:turn-dc", Mode: store.SessionInputQueueModeQueue, HumanIngress: true,
+				QuotaWait: &store.SessionInputQuotaWait{
+					Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: "turn-dc",
+					Provider: "claude", RouteID: "r1", WaitStartedAt: start, RefusedAt: start, Attempt: 1,
+				},
+				Now: start,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			res, err := h.manager.CancelQuotaWait(ctx, sCancel.ID)
+			if err != nil || !res.Canceled || !res.CanceledReplay || res.CanceledCount != 1 {
+				t.Fatalf("CancelQuotaWait() = (%+v, %v), want canceled replay count 1", res, err)
+			}
+			stored := readStoredEvents(t, sCancel)
+			if !hasTranscriptMarker(stored, transcript.MarkerPromptNotSent, "Not sent") {
+				t.Fatal("expected 'Not sent' transcript marker after canceling replay wait")
+			}
+			again, err := h.manager.CancelQuotaWait(ctx, sCancel.ID)
+			if err != nil || again.Canceled || again.CanceledCount != 0 {
+				t.Fatalf("repeat CancelQuotaWait() = (%+v, %v), want idempotent no-op", again, err)
+			}
+
+			// Stop cancels pending wait row.
+			sStop, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "it007-stop", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID: "in-stop", SessionID: sStop.ID, Text: "stop me",
+				MessageID: "quota:turn-stop", Mode: store.SessionInputQueueModeQueue, HumanIngress: true,
+				QuotaWait: &store.SessionInputQuotaWait{
+					Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: "turn-stop",
+					Provider: "claude", RouteID: "r1", WaitStartedAt: start, RefusedAt: start, Attempt: 1,
+				},
+				Now: start,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.manager.Stop(ctx, sStop.ID); err != nil {
+				t.Fatalf("Stop() error = %v", err)
+			}
+			if left, err := db.ListPendingQuotaWaitInputsForSession(ctx, sStop.ID); err != nil || len(left) != 0 {
+				t.Fatalf("wait rows after Stop = (%+v, %v), want 0", left, err)
+			}
+
+			// Proxy turned off releases waiting sessions immediately.
+			sProxyOff, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "it007-proxy-off", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID: "in-proxy-off", SessionID: sProxyOff.ID, Text: "release when proxy off",
+				MessageID: "quota:turn-po", Mode: store.SessionInputQueueModeQueue, HumanIngress: true,
+				QuotaWait: &store.SessionInputQuotaWait{
+					Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: "turn-po",
+					Provider: "claude", RouteID: "r1", WaitStartedAt: start, RefusedAt: start, Attempt: 1,
+				},
+				Now: start,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			h.manager.registerQuotaGateWait(
+				sProxyOff.ID,
+				makeQuotaGateKey("r1", "claude", ""),
+				start,
+				time.Time{},
+				false,
+				false,
+			)
+
+			pools.Delete("claude", "")
+			h.manager.ProviderPoolChanged("claude")
+			waitForCondition(t, "waiting session released when proxy turned off", func() bool {
+				return proxyOffResumed.Load() && !sProxyOff.IsPrompting()
+			})
+		},
+	)
+}
+
+// Invariant: a subagent child waiting on provider quota stays open with waiting_for_quota and until,
+// does not wake the parent prematurely, resumes and delivers one result on reopen, and stops cleanly on parent stop.
+func TestQuotaWaitSubagentLifecycleIntegration(t *testing.T) {
+	t.Parallel()
+
+	t.Run(
+		"Should keep subagent open during quota wait and deliver single result on reopen (IT-009)",
+		func(t *testing.T) {
+			t.Parallel()
+			start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(start)
+			reopens := start.Add(40 * time.Minute)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+			})
+			h, db := newQuotaTestHarness(t, clock, pools, nil)
+			h.manager.quotaGate.firstOutputTimeout = 20 * time.Millisecond
+			h.manager.quotaGate.staggerSpacing = 10 * time.Millisecond
+			cleanupTestManager(t, h.manager)
+
+			svc, err := NewSubagentService(db, h.manager)
+			if err != nil {
+				t.Fatalf("NewSubagentService() error = %v", err)
+			}
+			h.manager.SetSubagentService(svc)
+
+			var childPrompts atomic.Int32
+			h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				ch := make(chan acp.AgentEvent, 4)
+				if strings.Contains(req.Message, "audit child quota task") {
+					n := childPrompts.Add(1)
+					if n == 1 {
+						ch <- acp.AgentEvent{
+							Type: acp.EventTypeError, SessionID: proc.handle.SessionID,
+							TurnID: req.TurnID, Error: "rate limited",
+							ProviderError: &acp.ProviderError{
+								Code: acp.ProviderErrorRateLimited, Message: "quota exhausted",
+							},
+							Timestamp: clock.Now(),
+						}
+						close(ch)
+						return ch, nil
+					}
+					ch <- acp.AgentEvent{
+						Type: acp.EventTypeAgentMessage, SessionID: proc.handle.SessionID,
+						TurnID: req.TurnID, Text: "subagent completed after quota reopen", Timestamp: clock.Now(),
+					}
+					ch <- acp.AgentEvent{
+						Type: acp.EventTypeDone, SessionID: proc.handle.SessionID,
+						TurnID: req.TurnID, Timestamp: clock.Now(),
+					}
+					close(ch)
+					return ch, nil
+				}
+				ch <- acp.AgentEvent{
+					Type: acp.EventTypeAgentMessage, SessionID: proc.handle.SessionID,
+					TurnID: req.TurnID, Text: "parent ok", Timestamp: clock.Now(),
+				}
+				ch <- acp.AgentEvent{
+					Type: acp.EventTypeDone, SessionID: proc.handle.SessionID,
+					TurnID: req.TurnID, Timestamp: clock.Now(),
+				}
+				close(ch)
+				return ch, nil
+			}
+
+			ctx := testutil.Context(t)
+			parent, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "it009-parent", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			caller := SubagentCaller{
+				WorkspaceID: h.workspaceID, SessionID: parent.ID, TurnID: "parent-turn-1", ToolCallID: "tc-delegate",
+			}
+			sub, err := svc.Delegate(ctx, SubagentRequest{
+				Caller: caller,
+				Task:   "audit child quota task",
+				Title:  "Quota Audit",
+				Role:   "general",
+				Mode:   "async",
+			})
+			if err != nil {
+				t.Fatalf("Delegate() error = %v", err)
+			}
+
+			waitForCondition(t, "child enters quota wait and stays open", func() bool {
+				status, statusErr := svc.Status(ctx, caller, sub.ID)
+				return statusErr == nil && status.WaitingForQuota && !store.IsSubagentStatusTerminal(status.Status)
+			})
+
+			statusWaiting, err := svc.Status(ctx, caller, sub.ID)
+			if err != nil {
+				t.Fatalf("Status() error = %v", err)
+			}
+			if !statusWaiting.WaitingForQuota || statusWaiting.QuotaWaitUntil == nil ||
+				!statusWaiting.QuotaWaitUntil.Equal(reopens) {
+				t.Fatalf(
+					"waiting subagent status = %+v, want WaitingForQuota=true and Until=%v",
+					statusWaiting,
+					reopens,
+				)
+			}
+
+			// Open pool -> child resumes, finishes, and settles to completed once.
+			clock.Advance(40 * time.Minute)
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+			})
+			h.manager.ProviderPoolChanged("claude")
+
+			waitForCondition(t, "subagent completes after pool reopens", func() bool {
+				status, statusErr := svc.Status(ctx, caller, sub.ID)
+				return statusErr == nil && status.Status == store.SubagentStatusCompleted && !status.WaitingForQuota
+			})
+		},
+	)
+}
+
+// Invariant: idle runtime release may release the provider process while a session waits on quota,
+// keeping the native thread and reloading seamlessly when a permit arrives.
+func TestQuotaWaitIdleRuntimeReleaseIntegration(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should release idle provider process during quota wait and reload on permit (IT-011)", func(t *testing.T) {
+		t.Parallel()
+		start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+		clock := newTestQuotaClock(start)
+		reopens := start.Add(2 * time.Hour)
+		pools := newMutableTestProviderPools()
+		pools.Set("claude", "", ProviderPoolState{
+			Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+		})
+		h, _ := newQuotaTestHarness(t, clock, pools, nil)
+		h.manager.quotaGate.firstOutputTimeout = 20 * time.Millisecond
+		h.manager.quotaGate.staggerSpacing = 10 * time.Millisecond
+		cleanupTestManager(t, h.manager)
+
+		var promptCount atomic.Int32
+		h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			n := promptCount.Add(1)
+			ch := make(chan acp.AgentEvent, 4)
+			if n == 1 {
+				ch <- acp.AgentEvent{
+					Type: acp.EventTypeError, SessionID: proc.handle.SessionID,
+					TurnID: req.TurnID, Error: "rate limited",
+					ProviderError: &acp.ProviderError{
+						Code: acp.ProviderErrorRateLimited, Message: "quota exhausted",
+					},
+					Timestamp: clock.Now(),
+				}
+				close(ch)
+				return ch, nil
+			}
+			ch <- acp.AgentEvent{
+				Type: acp.EventTypeAgentMessage, SessionID: proc.handle.SessionID,
+				TurnID: req.TurnID, Text: "reloaded after idle release", Timestamp: clock.Now(),
+			}
+			ch <- acp.AgentEvent{
+				Type: acp.EventTypeDone, SessionID: proc.handle.SessionID,
+				TurnID: req.TurnID, Timestamp: clock.Now(),
+			}
+			close(ch)
+			return ch, nil
+		}
+
+		ctx := testutil.Context(t)
+		sess, err := h.manager.Create(ctx, new(CreateOpts{
+			AgentName: "coder", Name: "it011-idle", Workspace: h.workspaceID,
+		}))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		stream, err := h.manager.Prompt(ctx, sess.ID, "idle-release work")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = collectEvents(t, stream)
+
+		origACP := sess.Info().ACPSessionID
+		if origACP == "" {
+			t.Fatal("expected ACPSessionID to be populated before idle release")
+		}
+
+		sess.mu.RLock()
+		progress := sess.supervisionProgressAt
+		sess.mu.RUnlock()
+		if err := h.manager.releaseIdleRuntime(ctx, sess, progress); err != nil {
+			t.Fatalf("releaseIdleRuntime() error = %v", err)
+		}
+		if info := sess.Info(); info.RuntimeStatus != RuntimeStatusUnbound || info.ACPSessionID != origACP {
+			t.Fatalf("after idle release: RuntimeStatus=%q ACPSessionID=%q, want unbound + %q",
+				info.RuntimeStatus, info.ACPSessionID, origACP)
+		}
+
+		// Open pool -> permit reloads the unbound session and finishes the turn.
+		clock.Advance(2 * time.Hour)
+		pools.Set("claude", "", ProviderPoolState{
+			Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+		})
+		h.manager.ProviderPoolChanged("claude")
+
+		waitForCondition(t, "unbound quota-waiting session reloads and completes", func() bool {
+			return promptCount.Load() == 2 && !sess.IsPrompting() && sess.Info().RuntimeStatus == RuntimeStatusReady
+		})
+	})
+}
+
+// Invariant: five consecutive refusals without progress stop automatic attempts, clear the Waiting badge,
+// keep replay rows until the operator acts, and drop continue rows; progress resets the attempt counter.
+func TestQuotaWaitAttemptExhaustionAndProgressResetIntegration(t *testing.T) {
+	t.Parallel()
+
+	t.Run(
+		"Should stop after 5 refusals without progress, clear waiting badge, and keep replay row (IT-013)",
+		func(t *testing.T) {
+			t.Parallel()
+			start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(start)
+			reopens := start.Add(5 * time.Minute)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+			})
+			h, db := newQuotaTestHarness(t, clock, pools, nil)
+			h.manager.quotaGate.firstOutputTimeout = 20 * time.Millisecond
+			h.manager.quotaGate.staggerSpacing = 10 * time.Millisecond
+			cleanupTestManager(t, h.manager)
+
+			var promptCount atomic.Int32
+			h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				promptCount.Add(1)
+				nextReopens := clock.Now().Add(5 * time.Minute)
+				pools.Set("claude", "", ProviderPoolState{
+					Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &nextReopens, ResumeSessions: true,
+				})
+				ch := make(chan acp.AgentEvent, 4)
+				ch <- acp.AgentEvent{
+					Type: acp.EventTypeError, SessionID: proc.handle.SessionID,
+					TurnID: req.TurnID, Error: "rate limited",
+					ProviderError: &acp.ProviderError{
+						Code: acp.ProviderErrorRateLimited, Message: "quota exhausted",
+					},
+					Timestamp: clock.Now(),
+				}
+				close(ch)
+				return ch, nil
+			}
+
+			ctx := testutil.Context(t)
+			sess, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "it013-exhaust", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			// Initial refusal (attempt 1).
+			stream, err := h.manager.Prompt(ctx, sess.ID, "keep trying")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = collectEvents(t, stream)
+
+			// Reopen 4 more times past backoff delays -> attempts 2, 3, 4, and 5th refusal exhausts attempts.
+			for expected := int32(2); expected <= 5; expected++ {
+				clock.Advance(20 * time.Minute)
+				pools.Set("claude", "", ProviderPoolState{
+					Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+				})
+				h.manager.ProviderPoolChanged("claude")
+				waitForCondition(t, fmt.Sprintf("attempt %d finished", expected), func() bool {
+					return promptCount.Load() == expected && !sess.IsPrompting()
+				})
+			}
+
+			// Badge and QuotaWaitForSession must be cleared after 5th refusal; replay row stays until operator acts.
+			waitInfo, waiting, err := h.manager.QuotaWaitForSession(ctx, sess.ID)
+			if err != nil || waiting || waitInfo != nil {
+				t.Fatalf("QuotaWaitForSession after 5th refusal = (%+v, %t, %v), want cleared", waitInfo, waiting, err)
+			}
+			rows, err := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID)
+			if err != nil || len(rows) != 1 || rows[0].QuotaWait.Mode != store.SessionInputQuotaWaitModeReplay ||
+				rows[0].QuotaWait.Attempt != 5 {
+				t.Fatalf("pending rows after 5th refusal = (%+v, %v), want 1 replay row with attempt=5", rows, err)
+			}
+
+			// Opening pool again must NOT automatically retry an exhausted session.
+			clock.Advance(time.Hour)
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+			})
+			h.manager.ProviderPoolChanged("claude")
+			if promptCount.Load() != 5 {
+				t.Fatalf("promptCount after reopen on exhausted session = %d, want 5", promptCount.Load())
+			}
+		},
+	)
+}

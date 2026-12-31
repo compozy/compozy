@@ -1520,3 +1520,109 @@ func assertReachPolicies(t *testing.T, db *GlobalDB, target string) {
 		}
 	}
 }
+
+func TestGlobalDBSessionInputQueueQuotaWaitMigration(t *testing.T) {
+	t.Parallel()
+
+	t.Run(
+		"Should upgrade 00285 to 00286 losslessly and enforce quota_wait_json constraints (IT-014)",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := globalMigrationTestContext(t)
+			path := filepath.Join(t.TempDir(), "global.db")
+
+			prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00286_schema.sql"))
+			if err != nil {
+				t.Fatalf("openGlobalMigrationPrefixDatabase() error = %v", err)
+			}
+			now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+			stamp := store.FormatTimestamp(now)
+			insertPrefixRow(t, prior, "sessions", map[string]any{
+				"id":           "sess-pre-00286",
+				"profile_id":   store.DefaultProfileID,
+				"agent_name":   "coder",
+				"workspace_id": "ws-quota-mig",
+				"state":        "active",
+				"created_at":   stamp,
+				"updated_at":   stamp,
+				"session_type": "user",
+			})
+			insertPrefixRow(t, prior, "session_input_queue", map[string]any{
+				"id":               "in-pre-00286",
+				"session_id":       "sess-pre-00286",
+				"message_id":       "msg-pre-00286",
+				"status":           "queued",
+				"mode":             "queue",
+				"delivery":         "after_turn",
+				"text":             "preserve me across 00286",
+				"enqueued_at":      stamp,
+				"updated_at":       stamp,
+				"runtime_provider": "claude",
+				"runtime_model":    "claude-sonnet-4-6",
+			})
+			if err := prior.Close(); err != nil {
+				t.Fatalf("prior.Close() error = %v", err)
+			}
+
+			upgraded, err := openGlobalMigrationUpgrade(t, path)
+			if err != nil {
+				t.Fatalf("openGlobalMigrationUpgrade() error = %v", err)
+			}
+			defer func() {
+				if closeErr := upgraded.Close(ctx); closeErr != nil {
+					t.Errorf("upgraded.Close() error = %v", closeErr)
+				}
+			}()
+
+			assertGlobalMigrationIntegrity(ctx, t, upgraded.db)
+			assertTableHasColumns(t, upgraded.db, "session_input_queue", []string{"quota_wait_json"})
+			assertIndexesPresent(t, upgraded.db, "session_input_queue", "uq_session_input_queue_quota_wait_message")
+
+			preserved, err := upgraded.GetSessionInputQueueEntry(ctx, "sess-pre-00286", "in-pre-00286")
+			if err != nil {
+				t.Fatalf("GetSessionInputQueueEntry(preserved) error = %v", err)
+			}
+			if preserved.Text != "preserve me across 00286" || preserved.QuotaWait != nil ||
+				preserved.Runtime.Provider != "claude" {
+				t.Fatalf("preserved row = %+v, want intact pre-migration row", preserved)
+			}
+
+			// CHECK constraint rejects malformed quota_wait_json.
+			if _, execErr := upgraded.db.ExecContext(ctx, `INSERT INTO session_input_queue (
+			id, session_id, message_id, status, mode, delivery, text, enqueued_at, updated_at, quota_wait_json
+		) VALUES ('in-bad-json', 'sess-pre-00286', 'quota:bad', 'queued', 'queue', 'after_turn', 'bad', ?, ?, 'not-json')`,
+				stamp, stamp); execErr == nil {
+				t.Fatal("expected CHECK constraint failure for invalid quota_wait_json")
+			}
+
+			// Unique index enforces one quota wait row per (session_id, message_id) across statuses.
+			wait := &store.SessionInputQuotaWait{
+				Mode: store.SessionInputQuotaWaitModeReplay, SourceTurnID: "turn-mig-1",
+				Provider: "claude", Model: "claude-sonnet-4-6",
+				WaitStartedAt: now, RefusedAt: now, Attempt: 1,
+			}
+			first, created, err := upgraded.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID:        "in-mig-wait-1",
+				SessionID: "sess-pre-00286",
+				MessageID: store.QuotaWaitMessageID("turn-mig-1"),
+				Text:      "wait row",
+				QuotaWait: wait,
+				Now:       now,
+			})
+			if err != nil || !created {
+				t.Fatalf("EnqueueQuotaWaitInput(1) = (%+v, %t, %v)", first, created, err)
+			}
+			second, created, err := upgraded.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID:        "in-mig-wait-2",
+				SessionID: "sess-pre-00286",
+				MessageID: store.QuotaWaitMessageID("turn-mig-1"),
+				Text:      "dup row",
+				QuotaWait: wait,
+				Now:       now.Add(time.Second),
+			})
+			if err != nil || created || second.ID != first.ID {
+				t.Fatalf("EnqueueQuotaWaitInput(dup) = (%+v, %t, %v), want existing %q", second, created, err, first.ID)
+			}
+		},
+	)
+}

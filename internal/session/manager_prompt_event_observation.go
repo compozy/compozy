@@ -37,6 +37,7 @@ func (m *Manager) observeRecordAndNotifyPromptEvent(
 			return err
 		}
 	}
+	suppressFailureMarker := m.observeQuotaTurnEvent(ctx, session, turnState, &normalized)
 	decorateHandoffAction(sessionType, session.ID, &normalized)
 	if err := m.recordEvent(ctx, session, normalized); err != nil {
 		return fmt.Errorf("session: record prompt event: %w", err)
@@ -48,8 +49,10 @@ func (m *Manager) observeRecordAndNotifyPromptEvent(
 	loop.fileMutations.Observe(normalized)
 	m.emitFileMutationMarkerBeforeTerminalNotification(ctx, session, turnState, loop, normalized)
 	m.notifyManagedPromptEvent(ctx, session, turnState, normalized)
-	if kind, summary, evidence, ok := promptTranscriptMarker(normalized); ok {
-		m.emitTranscriptMarker(ctx, session, turnState.turnID, kind, summary, evidence)
+	if !suppressFailureMarker {
+		if kind, summary, evidence, ok := promptTranscriptMarker(normalized); ok {
+			m.emitTranscriptMarker(ctx, session, turnState.turnID, kind, summary, evidence)
+		}
 	}
 	return nil
 }

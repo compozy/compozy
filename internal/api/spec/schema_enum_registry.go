@@ -123,7 +123,7 @@ var schemaEnumValues = withSettingsWindowManagerSchemaEnumValues(
 		},
 		reflect.TypeFor[contract.SubagentChildActivity](): store.SubagentChildActivityValues(),
 		reflect.TypeFor[session.BoardColumn]():            {"needs_you", "working", "waiting", "in_review", "done"},
-		reflect.TypeFor[session.WaitingOn]():              {"sessions", "monitor"},
+		reflect.TypeFor[session.WaitingOn]():              {"sessions", "monitor", "provider_quota"},
 		reflect.TypeFor[session.PullRequestState]():       {"open", "closed", "merged"},
 		reflect.TypeFor[session.ChecksState](): {
 			"passing",

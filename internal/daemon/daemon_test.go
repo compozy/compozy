@@ -10636,6 +10636,13 @@ func (f *fakeSessionManager) CancelPrompt(
 	return session.PromptCancelResult{Outcome: session.PromptCancelOutcomeCanceled}, nil
 }
 
+func (f *fakeSessionManager) CancelQuotaWait(
+	context.Context,
+	string,
+) (session.CancelQuotaWaitResult, error) {
+	return session.CancelQuotaWaitResult{}, nil
+}
+
 func (f *fakeSessionManager) PromptSynthetic(
 	ctx context.Context,
 	id string,

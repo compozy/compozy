@@ -47,6 +47,7 @@ type promptPumpRun struct {
 
 // runPromptPumpLoop tracks tool ingress before coalescing and flushes boundaries with pending steering.
 func (m *Manager) runPromptPumpLoop(run *promptPumpRun) {
+	m.quotaWaitTrack.beginTurn(run.session, run.turnState)
 	loop := promptPumpLoopState{source: run.source, runtime: run.runtime, activity: run.activity}
 	coalescer := &promptChunkCoalescer{}
 	for {
@@ -294,11 +295,19 @@ func (m *Manager) finishPromptPump(
 		activity.stop()
 	}
 	m.revalidateSettledWorkSignals(lifecycleCtx, session)
-	if fatalPromptFailure == nil {
-		m.recordTurnEndedEarly(lifecycleCtx, session, turnState)
+	quotaWaiting := turnState != nil && turnState.quotaWaitEntered
+	quotaExhausted := turnState != nil && turnState.quotaWaitExhausted
+	if fatalPromptFailure == nil && !quotaWaiting {
+		if quotaExhausted && session != nil {
+			m.setEndedEarly(lifecycleCtx, session, turnState.turnID)
+		} else {
+			m.recordTurnEndedEarly(lifecycleCtx, session, turnState)
+		}
 	}
 	turn := m.settledPromptTurn(lifecycleCtx, session, turnState, fatalPromptFailure)
-	m.recordTurnFailed(lifecycleCtx, session, turn)
+	if !quotaWaiting && !quotaExhausted {
+		m.recordTurnFailed(lifecycleCtx, session, turn)
+	}
 	m.settlePromptAttention(lifecycleCtx, session, before, turn, activity)
 	if session != nil {
 		session.supervisionInspectMu.Unlock()
@@ -312,6 +321,9 @@ func (m *Manager) finishPromptPump(
 		m.settleTurnCheckpoint(turnState.checkpoint)
 	}
 	m.finishManagedInputPrompt(lifecycleCtx, session, turnState)
+	if session != nil && turnState != nil {
+		m.quotaWaitTrack.endTurn(session.ID, turnState.turnID)
+	}
 	m.releasePromptSlot(session, turnState, fatalPromptFailure)
 	if identityErr == nil {
 		m.notifyTurnExtraction(lifecycleCtx, before, identity)
@@ -339,6 +351,9 @@ func (m *Manager) finishPromptPump(
 		return
 	}
 	closePromptOutput(out)
+	if !quotaWaiting && !quotaExhausted {
+		m.quotaGateOnTurnFinished(session.ID, m.hasMoreQueuedRowsForSession(lifecycleCtx, session.ID))
+	}
 	m.startNextQueuedInputPrompt(session.ID)
 }
 

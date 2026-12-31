@@ -143,6 +143,7 @@ func (m *Manager) superviseSession(ctx context.Context, target *Session, now tim
 	}
 	m.flushEarlyStopRetry(ctx, target)
 	target.supervisionInspectMu.Unlock()
+	m.checkSilentQuotaTurn(ctx, target, state, now)
 	if attentionChanged {
 		if err := m.recordSupervisionEvent(ctx, target, events.SessionSupervisionSourceError, state); err != nil {
 			return err
@@ -275,7 +276,8 @@ func workSignalEqual(a, b WorkSignal) bool {
 		a.ValidUntil.Equal(b.ValidUntil) &&
 		a.StaleAttention == b.StaleAttention &&
 		a.OutsideRuntime == b.OutsideRuntime &&
-		a.AttentionReason == b.AttentionReason
+		a.AttentionReason == b.AttentionReason &&
+		quotaWaitInfoEqual(a.QuotaWait, b.QuotaWait)
 }
 
 func quietWarningEqual(a, b *QuietWarning) bool {

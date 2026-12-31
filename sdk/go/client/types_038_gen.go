@@ -177,6 +177,8 @@ type SubagentPayload struct {
 	ResultTruncated          bool                     `json:"result_truncated"`
 	Error                    *string                  `json:"error"`
 	WaitTimedOut             bool                     `json:"wait_timed_out"`
+	WaitingForQuota          bool                     `json:"waiting_for_quota,omitempty"`
+	Until                    *time.Time               `json:"until,omitempty"`
 	Hint                     string                   `json:"hint,omitempty"`
 	Delivery                 string                   `json:"delivery"`
 	StartedAt                *time.Time               `json:"started_at"`
