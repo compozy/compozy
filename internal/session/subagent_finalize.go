@@ -336,15 +336,7 @@ func (s *subagentService) observeSettledWorktree(
 		return row
 	}
 	snap, err := s.runtime.Snapshot(ctx, *row.ChildSessionID)
-	if err != nil || snap.Info == nil || snap.Delivering || snap.WaitingForQuota || snap.Active || snap.Queued > 0 ||
-		snap.Info.State == StateStarting ||
-		snap.Info.State == StateStopping {
-		return row
-	}
-	if store.IsSubagentStatusTerminal(row.Status) && snap.Info.State != StateStopped {
-		return row
-	}
-	if row.PendingTask != nil && snap.Info.State != StateStopped {
+	if err != nil || subagentChildBusyForWorktreeObserve(snap, row) {
 		return row
 	}
 	summary, err := s.store.Summaries(ctx, []string{*row.ChildSessionID})
@@ -352,6 +344,19 @@ func (s *subagentService) observeSettledWorktree(
 		return row
 	}
 	return s.observeSubagentWorktree(ctx, row)
+}
+
+func subagentChildBusyForWorktreeObserve(snap subagentSnapshot, row *store.SessionSubagent) bool {
+	if snap.Info == nil || snap.Delivering || snap.WaitingForQuota || snap.Active || snap.Queued > 0 {
+		return true
+	}
+	if snap.Info.State == StateStarting || snap.Info.State == StateStopping {
+		return true
+	}
+	if (store.IsSubagentStatusTerminal(row.Status) || row.PendingTask != nil) && snap.Info.State != StateStopped {
+		return true
+	}
+	return false
 }
 
 func (s *subagentService) observeSubagentWorktree(

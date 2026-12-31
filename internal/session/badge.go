@@ -64,26 +64,16 @@ func CanonicalBadge(input BadgeInputs) Badge {
 	if (input.StopVerificationFailed || input.SupervisionAttention) && input.State != StateStopped {
 		return BadgeNeedsAttention
 	}
-	failure := input.Failure
 	terminal := input.State == StateStopped ||
 		(input.State == "" && input.HealthState == heartbeat.SessionHealthStateStopped)
-	if terminal && terminalFailureKind(failure) {
+	if terminal && terminalFailureKind(input.Failure) {
 		return seenFailureBadge(input)
 	}
-	if input.PendingCredential || input.PendingAuth || (!input.BlockersAcknowledged && failureKindIsAuth(failure)) {
-		return BadgeWaitingForAuth
-	}
-	if input.PendingClarify {
-		return BadgeWaitingForInput
-	}
-	if terminal && input.ReturnedFromLater {
-		return BadgeNeedsAttention
-	}
-	if terminal && input.WaitingForQuota {
-		return BadgeWaiting
+	if badge, ok := pendingBlockerBadge(input); ok {
+		return badge
 	}
 	if terminal {
-		return BadgeStopped
+		return stoppedBadge(input)
 	}
 	if input.Stalled {
 		return BadgeHung
@@ -95,6 +85,28 @@ func CanonicalBadge(input BadgeInputs) Badge {
 		return BadgeRunning
 	}
 	return settledBadge(input)
+}
+
+func pendingBlockerBadge(input BadgeInputs) (Badge, bool) {
+	if input.PendingCredential || input.PendingAuth ||
+		(!input.BlockersAcknowledged && failureKindIsAuth(input.Failure)) {
+		return BadgeWaitingForAuth, true
+	}
+	if input.PendingClarify {
+		return BadgeWaitingForInput, true
+	}
+	return "", false
+}
+
+func stoppedBadge(input BadgeInputs) Badge {
+	switch {
+	case input.ReturnedFromLater:
+		return BadgeNeedsAttention
+	case input.WaitingForQuota:
+		return BadgeWaiting
+	default:
+		return BadgeStopped
+	}
 }
 
 // An unseen failure takes precedence over a request that survived a crash.

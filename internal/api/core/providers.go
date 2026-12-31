@@ -349,10 +349,7 @@ func (h *BaseHandlers) providerInventoryEntry(
 	}
 	// Reads never run a status command; they report the last live verdict, if any.
 	classification, checkedAt := h.ProviderAuthVerdicts.Apply(providerName, provider, env.CommandEnv, declared)
-	allowsProxy, err := profileProviderAllowsProxy(overlayCfg, providerName, provider)
-	if err != nil {
-		return providerInventoryEntry{}, err
-	}
+	allowsProxy := profileProviderAllowsProxy(overlayCfg, providerName, provider)
 	if declared.State != authproviders.ProviderAuthStateMissingCLI && allowsProxy {
 		if proxyClass, proxyCheckedAt, routed := h.routedProviderInventoryClassification(providerName); routed {
 			classification, checkedAt = proxyClass, proxyCheckedAt

@@ -68,11 +68,55 @@ type promptRequest struct {
 	inputIdempotent bool
 	inputEvent      *acp.AgentEvent
 	queueEntryID    string
-	quotaWait       *store.SessionInputQuotaWait
-	// Only the head of a queued batch carries followers and their release state.
-	batch *queuedPromptBatch
+	// queued holds queue-dispatch-only state behind one pointer so sendPromptPreparation stays below hugeParam.
+	queued *queuedPromptDispatch
 	// queuedLinks are the spans that queued this request's inputs; its turn span starts as a root linked to them.
 	queuedLinks []trace.Link
+}
+
+type queuedPromptDispatch struct {
+	quotaWait *store.SessionInputQuotaWait
+	batch     *queuedPromptBatch
+}
+
+func (r promptRequest) quotaWaitValue() *store.SessionInputQuotaWait {
+	if r.queued == nil {
+		return nil
+	}
+	return r.queued.quotaWait
+}
+
+func (r *promptRequest) setQuotaWait(wait *store.SessionInputQuotaWait) {
+	if wait == nil {
+		if r.queued != nil {
+			r.queued.quotaWait = nil
+		}
+		return
+	}
+	if r.queued == nil {
+		r.queued = &queuedPromptDispatch{}
+	}
+	r.queued.quotaWait = wait
+}
+
+func (r promptRequest) batchState() *queuedPromptBatch {
+	if r.queued == nil {
+		return nil
+	}
+	return r.queued.batch
+}
+
+func (r *promptRequest) setBatch(batch *queuedPromptBatch) {
+	if batch == nil {
+		if r.queued != nil {
+			r.queued.batch = nil
+		}
+		return
+	}
+	if r.queued == nil {
+		r.queued = &queuedPromptDispatch{}
+	}
+	r.queued.batch = batch
 }
 
 func (r promptRequest) sender() remotePromptSender {

@@ -1032,6 +1032,155 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 			}
 		},
 	)
+
+	t.Run(
+		"Should preserve waiting worker and gate registration when pending quota wait read fails (UT-035)",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(start)
+			reopens := start.Add(2 * time.Hour)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+			})
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, db := newQuotaTestHarness(t, clock, pools, router)
+			h.manager.quotaGate.firstOutputTimeout = 20 * time.Millisecond
+			h.manager.quotaGate.staggerSpacing = 10 * time.Millisecond
+
+			var promptCount atomic.Int32
+			h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				n := promptCount.Add(1)
+				ch := make(chan acp.AgentEvent, 4)
+				if n == 1 {
+					ch <- acp.AgentEvent{
+						Type: acp.EventTypeError, SessionID: proc.handle.SessionID,
+						TurnID: req.TurnID, Error: "rate limited",
+						ProviderError: &acp.ProviderErrorDiagnostic{
+							Code: acp.ProviderErrorRateLimited, Provider: "claude", Guidance: "quota exhausted",
+						},
+						Timestamp: clock.Now(),
+					}
+					close(ch)
+					return ch, nil
+				}
+				ch <- acp.AgentEvent{
+					Type: acp.EventTypeAgentMessage, SessionID: proc.handle.SessionID,
+					TurnID: req.TurnID, Text: "worker resumed after transient read failure", Timestamp: clock.Now(),
+				}
+				ch <- acp.AgentEvent{
+					Type: acp.EventTypeDone, SessionID: proc.handle.SessionID,
+					TurnID: req.TurnID, Timestamp: clock.Now(),
+				}
+				close(ch)
+				return ch, nil
+			}
+
+			parent, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "it006-parent-read-err", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create(parent) error = %v", err)
+			}
+			worker, err := h.manager.Spawn(ctx, &SpawnOpts{
+				ParentSessionID: parent.ID,
+				AgentName:       "coder",
+				Name:            "it006-worker-read-err",
+				TTL:             10 * time.Minute,
+			})
+			if err != nil {
+				t.Fatalf("Spawn() error = %v", err)
+			}
+			stream, err := h.manager.Prompt(ctx, worker.ID, "worker quota job")
+			if err != nil {
+				t.Fatalf("Prompt() error = %v", err)
+			}
+			collectEvents(t, stream)
+
+			readErr := errors.New("sqlite pending quota wait read failed")
+			failingQueue, err := inputqueue.New(
+				&failingQuotaWaitInputStore{GlobalDB: db, pendingWaitsErr: readErr},
+				inputqueue.Config{QueueCap: 32, MaxTextBytes: 1 << 20},
+				inputqueue.WithClock(clock.Now),
+			)
+			if err != nil {
+				t.Fatalf("inputqueue.New() error = %v", err)
+			}
+
+			// 1. StopWithSpawnTTL must return the store error and keep the worker active.
+			workingQueue := h.manager.inputQueue
+			h.manager.inputQueue = failingQueue
+			clock.Advance(30 * time.Minute)
+			if err := h.manager.StopWithSpawnTTL(
+				ctx, worker.ID, "spawn_reaper:ttl_expired",
+			); !errors.Is(err, readErr) {
+				t.Fatalf("StopWithSpawnTTL() error = %v, want %v", err, readErr)
+			}
+			if live, ok := h.manager.Get(worker.ID); !ok || live.Info().State != StateActive {
+				t.Fatalf("worker stopped despite pending quota wait read error: ok=%t", ok)
+			}
+			h.manager.inputQueue = workingQueue
+
+			if err := h.manager.Shutdown(ctx); err != nil {
+				t.Fatalf("Shutdown() error = %v", err)
+			}
+
+			restarted := newManagerWithHarness(t, h,
+				WithSessionCatalog(db),
+				WithSessionInputQueueStore(db),
+				WithNow(clock.Now),
+				WithProviderPools(pools),
+				WithProviderProxy(router),
+			)
+			restarted.quotaGate.firstOutputTimeout = 20 * time.Millisecond
+			restarted.quotaGate.staggerSpacing = 10 * time.Millisecond
+			cleanupTestManager(t, restarted)
+			restarted.recoverQuotaWaitSessionsForBoot(ctx)
+
+			restartedGoodQueue := restarted.inputQueue
+			restarted.inputQueue = failingQueue
+
+			// 2 & 4. Restart qualification returns the error; prompt receipt does not treat the worker as expired.
+			meta, err := restarted.readMetaWithContext(ctx, worker.ID)
+			if err != nil {
+				t.Fatalf("readMetaWithContext() error = %v", err)
+			}
+			if reason, skipErr := restarted.restartSpawnSkipReason(ctx, &meta); reason != "" ||
+				!errors.Is(skipErr, readErr) {
+				t.Fatalf("restartSpawnSkipReason() = (%q, %v), want (\"\", %v)", reason, skipErr, readErr)
+			}
+			if restarted.childShutdownRequiresOperator(ctx, &meta) {
+				t.Fatal("childShutdownRequiresOperator() = true on quota read error, want false")
+			}
+
+			// 3. Reopen returns false on read error while preserving gate registration for a later pass.
+			if restarted.reopenShutdownQuotaWaitSession(ctx, worker.ID) {
+				t.Fatal("reopenShutdownQuotaWaitSession() = true on quota read error, want false")
+			}
+			restarted.quotaGate.mu.Lock()
+			_, stillRegistered := restarted.quotaGate.sessions[worker.ID]
+			restarted.quotaGate.mu.Unlock()
+			if !stillRegistered {
+				t.Fatal("reopenShutdownQuotaWaitSession() unregistered session after temporary store read error")
+			}
+
+			// Clearing the transient read error and firing ProviderPoolChanged reopens and completes the worker.
+			restarted.inputQueue = restartedGoodQueue
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+			})
+			restarted.ProviderPoolChanged("claude")
+			waitForCondition(t, "worker reopens and completes after transient read error clears", func() bool {
+				if promptCount.Load() != 2 {
+					return false
+				}
+				active, ok := restarted.Get(worker.ID)
+				return ok && !active.IsPrompting()
+			})
+		},
+	)
 }
 
 // Invariant: operator input cancels continue and runs immediately, preserves replay and runs it first,
@@ -1391,6 +1540,15 @@ func TestQuotaWaitSubagentLifecycleIntegration(t *testing.T) {
 				TurnID:      parent.CurrentTurnID(),
 				ToolCallID:  "tc-delegate",
 			}
+			parentReleased := false
+			releaseParent := func() {
+				if !parentReleased {
+					parentReleased = true
+					close(parentRelease)
+				}
+			}
+			defer releaseParent()
+
 			sub, err := svc.Delegate(ctx, SubagentRequest{
 				Caller: caller,
 				Task:   "audit child quota task",
@@ -1399,11 +1557,8 @@ func TestQuotaWaitSubagentLifecycleIntegration(t *testing.T) {
 				Mode:   "async",
 			})
 			if err != nil {
-				close(parentRelease)
 				t.Fatalf("Delegate() error = %v", err)
 			}
-			close(parentRelease)
-			collectEvents(t, parentCh)
 
 			waitForCondition(t, "child enters quota wait and stays open", func() bool {
 				status, statusErr := svc.Status(ctx, caller, sub.ID)
@@ -1423,6 +1578,9 @@ func TestQuotaWaitSubagentLifecycleIntegration(t *testing.T) {
 				)
 			}
 
+			releaseParent()
+			collectEvents(t, parentCh)
+
 			// Open pool -> child resumes, finishes, and settles to completed once.
 			clock.Advance(40 * time.Minute)
 			pools.Set("claude", "", ProviderPoolState{
@@ -1431,7 +1589,7 @@ func TestQuotaWaitSubagentLifecycleIntegration(t *testing.T) {
 			h.manager.ProviderPoolChanged("claude")
 
 			waitForCondition(t, "subagent completes after pool reopens", func() bool {
-				status, statusErr := svc.Status(ctx, caller, sub.ID)
+				status, statusErr := svc.Get(ctx, h.workspaceID, sub.ID)
 				return statusErr == nil && status.Status == store.SubagentStatusCompleted && !status.WaitingForQuota
 			})
 		},

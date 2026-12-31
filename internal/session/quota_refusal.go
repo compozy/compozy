@@ -323,10 +323,10 @@ func (m *Manager) exhaustQuotaWaitOnRefusal(
 		ctx, target, turnState.turnID, transcript.MarkerProviderQuotaWait,
 		"Stopped automatic resume after repeated quota refusals.",
 		map[string]any{
-			"provider": plan.key.provider,
-			"mode":     plan.mode,
-			"attempt":  plan.attempt,
-			"reason":   "attempt_limit",
+			runtimeChangedEvidenceProviderKey: plan.key.provider,
+			quotaEvidenceModeKey:              plan.mode,
+			quotaEvidenceAttemptKey:           plan.attempt,
+			"reason":                          "attempt_limit",
 		},
 	)
 	m.refreshQuotaWaitSession(ctx, target)
@@ -397,13 +397,14 @@ func (m *Manager) peekQuotaAttempt(
 	track := m.quotaWaitTrack.sessions[sessionID]
 	var attempt int
 	var waitStartedAt time.Time
-	if turnState != nil && turnState.quotaWait != nil && !turnState.quotaProgressObserved {
+	switch {
+	case turnState != nil && turnState.quotaWait != nil && !turnState.quotaProgressObserved:
 		attempt = turnState.quotaWait.Attempt + 1
 		waitStartedAt = turnState.quotaWait.WaitStartedAt
-	} else if track != nil && track.attempt > 0 && (turnState == nil || !turnState.quotaProgressObserved) {
+	case track != nil && track.attempt > 0 && (turnState == nil || !turnState.quotaProgressObserved):
 		attempt = track.attempt + 1
 		waitStartedAt = track.waitStartedAt
-	} else {
+	default:
 		attempt = 1
 		waitStartedAt = now
 	}

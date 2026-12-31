@@ -267,3 +267,49 @@ func inputDispatchFailureCode(cause error) string {
 	}
 	return "dispatch_failed"
 }
+
+func (m *Manager) claimSelectedQueuedInput(
+	ctx context.Context,
+	session *Session,
+	target string,
+	selected *store.SessionInputQueueEntry,
+	deferred []string,
+) (store.SessionInputQueueEntry, bool, error) {
+	var entry store.SessionInputQueueEntry
+	var claimed bool
+	claim := func(ctx context.Context) error {
+		var err error
+		entry, claimed, err = m.inputQueue.ClaimSelected(ctx, target, selected.ID, deferred...)
+		return err
+	}
+	var err error
+	if selected.HumanIngress && !selected.AppIngress {
+		err = claim(ctx)
+	} else {
+		err = m.withDailyBudgetAdmission(ctx, target, claim)
+	}
+	if err != nil {
+		return store.SessionInputQueueEntry{}, false, err
+	}
+	m.applyQueuedInputInstancePause(ctx, session, entry.PausedInstance)
+	return entry, claimed, nil
+}
+
+func (m *Manager) handleChangedQueuedInputClaim(
+	session *Session,
+	target string,
+	selectedID string,
+	entry *store.SessionInputQueueEntry,
+	attempt int,
+) bool {
+	if !m.releaseQueuedInput(session, target, entry.ID, entry.AttemptCount) {
+		return false
+	}
+	if attempt == maxQueuedInputSelectAttempts {
+		m.sessionLogger(session).Warn(
+			"session: queued input selection kept changing; retrying shortly",
+			"peeked_entry_id", selectedID, "claimed_entry_id", entry.ID, "attempts", attempt,
+		)
+	}
+	return true
+}

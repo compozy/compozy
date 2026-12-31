@@ -294,20 +294,7 @@ func (m *Manager) finishPromptPump(
 	if activity != nil {
 		activity.stop()
 	}
-	m.revalidateSettledWorkSignals(lifecycleCtx, session)
-	quotaWaiting := turnState != nil && turnState.quotaWaitEntered
-	quotaExhausted := turnState != nil && turnState.quotaWaitExhausted
-	if fatalPromptFailure == nil && !quotaWaiting {
-		if quotaExhausted && session != nil {
-			m.setEndedEarly(lifecycleCtx, session, turnState.turnID)
-		} else {
-			m.recordTurnEndedEarly(lifecycleCtx, session, turnState)
-		}
-	}
-	turn := m.settledPromptTurn(lifecycleCtx, session, turnState, fatalPromptFailure)
-	if !quotaWaiting && !quotaExhausted {
-		m.recordTurnFailed(lifecycleCtx, session, turn)
-	}
+	turn := m.settlePromptTurnStatusLocked(lifecycleCtx, session, turnState, fatalPromptFailure)
 	m.settlePromptAttention(lifecycleCtx, session, before, turn, activity)
 	if session != nil {
 		session.supervisionInspectMu.Unlock()
@@ -336,21 +323,55 @@ func (m *Manager) finishPromptPump(
 		}
 	}
 	endPromptTurnTrace(session, turnState, outcome, outcomeErr)
+	m.finalizePromptPumpExit(lifecycleCtx, session, turnState, out, fatal)
+}
+
+func (m *Manager) settlePromptTurnStatusLocked(
+	lifecycleCtx context.Context,
+	session *Session,
+	turnState *promptTurnDispatchState,
+	fatalPromptFailure *store.SessionFailure,
+) settledTurn {
+	m.revalidateSettledWorkSignals(lifecycleCtx, session)
+	quotaWaiting := turnState != nil && turnState.quotaWaitEntered
+	quotaExhausted := turnState != nil && turnState.quotaWaitExhausted
+	if fatalPromptFailure == nil && !quotaWaiting {
+		if quotaExhausted && session != nil {
+			m.setEndedEarly(lifecycleCtx, session, turnState.turnID)
+		} else {
+			m.recordTurnEndedEarly(lifecycleCtx, session, turnState)
+		}
+	}
+	turn := m.settledPromptTurn(lifecycleCtx, session, turnState, fatalPromptFailure)
+	if !quotaWaiting && !quotaExhausted {
+		m.recordTurnFailed(lifecycleCtx, session, turn)
+	}
+	return turn
+}
+
+func (m *Manager) finalizePromptPumpExit(
+	lifecycleCtx context.Context,
+	session *Session,
+	turnState *promptTurnDispatchState,
+	out chan<- acp.AgentEvent,
+	fatal *promptPumpFatal,
+) {
 	if session == nil {
 		closePromptOutput(out)
 		return
 	}
-	if fatalPromptFailure != nil {
+	if fatal != nil && fatal.failure != nil {
 		if fatal.finalizationOwned {
 			m.finalizeSessionAfterFatalPromptFailure(lifecycleCtx, session, fatal)
-			closePromptOutput(out)
-			return
+		} else {
+			m.stopSessionAfterFatalPromptFailure(lifecycleCtx, session, fatal.failure, fatal.errorText)
 		}
-		m.stopSessionAfterFatalPromptFailure(lifecycleCtx, session, fatal.failure, fatal.errorText)
 		closePromptOutput(out)
 		return
 	}
 	closePromptOutput(out)
+	quotaWaiting := turnState != nil && turnState.quotaWaitEntered
+	quotaExhausted := turnState != nil && turnState.quotaWaitExhausted
 	if !quotaWaiting && !quotaExhausted {
 		m.quotaGateOnTurnFinished(session.ID, m.hasMoreQueuedRowsForSession(lifecycleCtx, session.ID))
 	}

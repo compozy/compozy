@@ -23,6 +23,7 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/transcript"
+	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
 type mutableTestProviderPools struct {
@@ -134,6 +135,11 @@ func newQuotaTestHarness(
 	}
 	opts = append(opts, extraOpts...)
 	h := newHarness(t, opts...)
+	if err := db.InsertWorkspace(testutil.Context(t), workspacepkg.Workspace{
+		ID: h.workspaceID, Name: h.workspaceName, RootDir: h.workspace,
+	}); err != nil {
+		t.Fatalf("InsertWorkspace() error = %v", err)
+	}
 	h.manager.SetWorkSignalSources(WorkSignalSource{
 		Kind:   WorkSignalProviderQuota,
 		Source: SignalSourceFunc(h.manager.QuotaWorkSignals),
@@ -957,6 +963,106 @@ func TestSilentQuotaTurnCheck(t *testing.T) {
 			}
 			if !h.manager.quotaWaitTrack.isSilentCancel(sess.ID, "turn-silent-1") {
 				t.Fatal("expected silent cancel flag to be recorded for turn-silent-1")
+			}
+		},
+	)
+
+	t.Run(
+		"Should anchor silent wait to max(turn start, real progress) and ignore heartbeats and UpdatedAt (UT-021)",
+		func(t *testing.T) {
+			t.Parallel()
+			start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(start)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ResumeSessions: true,
+			})
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, _ := newQuotaTestHarness(t, clock, pools, router)
+
+			// Case 1: First silent turn with zero supervisionProgressAt. An agent_waiting heartbeat moving
+			// UpdatedAt forward (even ahead of clock.Now) must not delay the 2m silent cancel.
+			firstSess, err := h.manager.Create(testutil.Context(t), new(CreateOpts{
+				AgentName: "coder", Name: "ut021-first-silent-heartbeat", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create(first) error = %v", err)
+			}
+			t.Cleanup(func() { reportSessionStop(t, h, firstSess.ID) })
+
+			var cancelCount atomic.Int32
+			h.driver.cancelHook = func(_ *fakeProcess) error {
+				cancelCount.Add(1)
+				return nil
+			}
+
+			firstTurnStart := start
+			firstSess.mu.Lock()
+			firstSess.currentTurnID = "turn-first-silent"
+			firstSess.currentPromptMessage = "first silent prompt"
+			firstSess.supervisionProgressAt = time.Time{}
+			firstSess.UpdatedAt = start.Add(-10 * time.Minute)
+			// Stale Activity.TurnID with no progress must not fall back to UpdatedAt.
+			staleStart := start.Add(-10 * time.Minute)
+			firstSess.Liveness = &store.SessionLivenessMeta{
+				Activity: &store.SessionActivityMeta{
+					TurnID:        "turn-stale",
+					TurnStartedAt: &staleStart,
+				},
+			}
+			firstSess.mu.Unlock()
+			h.manager.checkSilentQuotaTurn(testutil.Context(t), firstSess, nil, start)
+			if cancelCount.Load() != 0 {
+				t.Fatalf("stale Activity.TurnID + old UpdatedAt triggered silent cancel (%d calls)", cancelCount.Load())
+			}
+
+			// Simulate prompt start + repeated agent_waiting heartbeats advancing UpdatedAt past now.
+			firstSess.observeRuntimeActivity(store.SessionActivityMeta{
+				TurnID:           "turn-first-silent",
+				TurnStartedAt:    &firstTurnStart,
+				LastActivityAt:   &firstTurnStart,
+				LastActivityKind: runtimeActivityKindAgentWaiting,
+			}, start.Add(13*time.Hour))
+
+			h.manager.checkSilentQuotaTurn(testutil.Context(t), firstSess, nil, start.Add(time.Minute))
+			if cancelCount.Load() != 0 {
+				t.Fatalf("first silent turn canceled at +1m (%d calls)", cancelCount.Load())
+			}
+			h.manager.checkSilentQuotaTurn(testutil.Context(t), firstSess, nil, start.Add(2*time.Minute))
+			if cancelCount.Load() != 1 {
+				t.Fatalf("first silent turn with heartbeat UpdatedAt cancelCount = %d, want 1", cancelCount.Load())
+			}
+
+			// Case 2: Later silent turn after an old turn whose supervisionProgressAt is 10m old must anchor
+			// to the new turn's TurnStartedAt and not cancel before 2m into the new turn.
+			secondSess, err := h.manager.Create(testutil.Context(t), new(CreateOpts{
+				AgentName: "coder", Name: "ut021-second-turn-after-old-progress", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create(second) error = %v", err)
+			}
+			t.Cleanup(func() { reportSessionStop(t, h, secondSess.ID) })
+
+			newTurnStart := start.Add(10 * time.Minute)
+			secondSess.mu.Lock()
+			secondSess.currentTurnID = "turn-second-silent"
+			secondSess.currentPromptMessage = "second silent prompt"
+			secondSess.supervisionProgressAt = start
+			secondSess.mu.Unlock()
+			secondSess.observeRuntimeActivity(store.SessionActivityMeta{
+				TurnID:           "turn-second-silent",
+				TurnStartedAt:    &newTurnStart,
+				LastActivityAt:   &newTurnStart,
+				LastActivityKind: runtimeActivityKindPromptStarted,
+			}, newTurnStart)
+
+			h.manager.checkSilentQuotaTurn(testutil.Context(t), secondSess, nil, newTurnStart.Add(time.Minute))
+			if cancelCount.Load() != 1 {
+				t.Fatalf("new turn after old progress canceled at +1m (cancelCount=%d, want 1)", cancelCount.Load())
+			}
+			h.manager.checkSilentQuotaTurn(testutil.Context(t), secondSess, nil, newTurnStart.Add(2*time.Minute))
+			if cancelCount.Load() != 2 {
+				t.Fatalf("new turn after old progress at +2m cancelCount = %d, want 2", cancelCount.Load())
 			}
 		},
 	)
@@ -1973,6 +2079,7 @@ type failingQuotaWaitInputStore struct {
 	*globaldb.GlobalDB
 	enqueueErr       error
 	hasSourceTurnErr error
+	pendingWaitsErr  error
 }
 
 func (s *failingQuotaWaitInputStore) EnqueueQuotaWaitInput(
@@ -1994,6 +2101,16 @@ func (s *failingQuotaWaitInputStore) HasQuotaWaitForSourceTurn(
 		return false, s.hasSourceTurnErr
 	}
 	return s.GlobalDB.HasQuotaWaitForSourceTurn(ctx, sessionID, sourceTurnID)
+}
+
+func (s *failingQuotaWaitInputStore) ListPendingQuotaWaitInputsForSession(
+	ctx context.Context,
+	sessionID string,
+) ([]store.SessionInputQueueEntry, error) {
+	if s.pendingWaitsErr != nil {
+		return nil, s.pendingWaitsErr
+	}
+	return s.GlobalDB.ListPendingQuotaWaitInputsForSession(ctx, sessionID)
 }
 
 type quotaEventHookRecorder struct {

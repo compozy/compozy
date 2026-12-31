@@ -81,30 +81,32 @@ func profileEffectiveProviderAuthMode(
 	overlayCfg *compozyconfig.Config,
 	providerName string,
 	provider compozyconfig.ProviderConfig,
-) (compozyconfig.ProviderAuthMode, error) {
+) compozyconfig.ProviderAuthMode {
 	if overlayCfg == nil {
-		return provider.EffectiveAuthMode(), nil
+		return provider.EffectiveAuthMode()
 	}
-	resolved, err := overlayCfg.ResolveProvider(providerName)
-	if err != nil {
-		return "", fmt.Errorf("resolve profile provider %q auth mode: %w", providerName, err)
+	overlaid, ok := overlayCfg.Providers[compozyconfig.CanonicalProviderName(providerName)]
+	if !ok {
+		return provider.EffectiveAuthMode()
 	}
-	return resolved.EffectiveAuthMode(), nil
+	if overlaid.AuthMode != "" {
+		return overlaid.AuthMode
+	}
+	if len(overlaid.EffectiveCredentialSlots()) > 0 {
+		return compozyconfig.ProviderAuthModeBoundSecret
+	}
+	return provider.EffectiveAuthMode()
 }
 
 func profileProviderAllowsProxy(
 	overlayCfg *compozyconfig.Config,
 	providerName string,
 	provider compozyconfig.ProviderConfig,
-) (bool, error) {
+) bool {
 	if !providerAuthModeAllowsProxy(provider.EffectiveAuthMode()) {
-		return false, nil
+		return false
 	}
-	mode, err := profileEffectiveProviderAuthMode(overlayCfg, providerName, provider)
-	if err != nil {
-		return false, err
-	}
-	return providerAuthModeAllowsProxy(mode), nil
+	return providerAuthModeAllowsProxy(profileEffectiveProviderAuthMode(overlayCfg, providerName, provider))
 }
 
 func (h *BaseHandlers) handleProfileAndRoutedProviderAuthProbe(
@@ -205,12 +207,7 @@ func (h *BaseHandlers) probeRoutedProviderAuth(
 	if h.ProviderProxy == nil {
 		return false
 	}
-	allowsProxy, err := profileProviderAllowsProxy(overlayCfg, providerName, provider)
-	if err != nil {
-		RespondError(c, http.StatusInternalServerError, err, h.MaskInternalErrors)
-		return true
-	}
-	if !allowsProxy {
+	if !profileProviderAllowsProxy(overlayCfg, providerName, provider) {
 		return false
 	}
 	if _, routed := providerProxyRoutedProviderStatus(h.ProviderProxy.Status(), providerName); !routed {
