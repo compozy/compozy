@@ -329,6 +329,22 @@ describe("visibleSessionOrder", () => {
   const base = { collapsedThreadIds: new Set<string>() };
   const order = (sessions: readonly SessionPayload[]) => sessions.map(item => item.id);
 
+  // BR-10 (F-003): on the Always-on shelf a nested main is its own row, so a fold kept for the
+  // outer main's thread elsewhere never hides it from the keyboard order.
+  it("Should order a nested main as its own row on the Always-on shelf", () => {
+    const outer = session("outer-main");
+    const inner = session("inner-main", undefined, "outer-main");
+    const folded = { collapsedThreadIds: new Set(["outer-main"]) };
+
+    expect(order(visibleSessionOrder([outer, inner], { ...folded, shelf: "always_on" }))).toEqual([
+      "outer-main",
+      "inner-main",
+    ]);
+    expect(order(visibleSessionOrder([outer, inner], { ...folded, shelf: "active" }))).toEqual([
+      "outer-main",
+    ]);
+  });
+
   it("Should match flat and grouped visible row order [UT-065]", () => {
     const rootA = session("sess-a");
     const childA = session("sess-a-child", undefined, "sess-a");
@@ -841,6 +857,24 @@ describe("sessionBulkMove", () => {
     expect(move.sessions.map(entry => entry.id)).toEqual(["f1", "r1", "hidden-b", "hidden-a"]);
     expect(move.profileIds).toEqual([primarySessionFixture.profile_id ?? ""]);
     expect(sessionBulkMoveBlockedReason(move)).toBeNull();
+  });
+
+  // BR-10 (F-003): on the Always-on shelf a nested main is a row of its own, so it moves alone.
+  it("Should move a nested main on its own from the Always-on shelf", () => {
+    const catalog = [session("outer-main"), session("inner-main", undefined, "outer-main")];
+    const selected = new Set(["inner-main"]);
+
+    const shelf = sessionBulkMove(
+      catalog,
+      selected,
+      ["outer-main", "inner-main"],
+      "en",
+      "always_on"
+    );
+    expect(shelf.sessions.map(entry => entry.id)).toEqual(["inner-main"]);
+    expect(sessionBulkMoveBlockedReason(shelf)).toBeNull();
+    // The active list keeps the hierarchy: a child moves with its parent.
+    expect(sessionBulkMove(catalog, selected, ["outer-main", "inner-main"]).sessions).toEqual([]);
   });
 
   it("Should write only sessions outside the target container", () => {

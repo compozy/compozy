@@ -120,7 +120,6 @@ import {
   makeComputerFixture,
 } from "@/systems/computers/mocks/remote-computers-fixtures";
 import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
-import { SessionListAlwaysOnOlderComputers } from "../session-list/session-list-always-on-older-computers";
 import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
 import { shareCatalogData } from "../../lib/session-catalog-sharing";
 import { formatLaterReturn } from "../../lib/session-later";
@@ -7138,7 +7137,7 @@ describe("SessionList breadth and Group by", () => {
       always_on: { limit: 100, kind: ["always_on" as const], exclude_instance_main: false },
     };
 
-    it("IT-001: Should list Pinned shelf rows under one header per project that holds pins", async () => {
+    it("IT-001/IT-012: Should list Pinned shelf rows under one header per project that holds pins", async () => {
       const groups = projectSessionGroups(
         {
           by_workspace: [
@@ -7151,7 +7150,20 @@ describe("SessionList breadth and Group by", () => {
       );
       renderList({
         sessions: [],
-        view: grouped({ shelf: "pinned", groups, groupFilters: shelfFilters.pinned }),
+        view: grouped({
+          shelf: "pinned",
+          groups,
+          groupFilters: shelfFilters.pinned,
+          // The toolbar's pin read and a Needs-you read stay alive off Active (BR-9).
+          pinned: {
+            sessions: [ROWS[0]!],
+            loading: false,
+            failed: false,
+            more: false,
+            retry: vi.fn(),
+          },
+          needsYou: { sessions: [ROWS[2]!], loading: false, failed: false, more: false },
+        }),
       });
 
       expect(await screen.findByTestId("session-sidebar-session-a1")).toBeVisible();
@@ -7172,6 +7184,11 @@ describe("SessionList breadth and Group by", () => {
       expect(reads.every(url => url.searchParams.get("pinned") === "only")).toBe(true);
       expect(reads.some(url => url.searchParams.get("sort") === "pinned")).toBe(false);
       expect(screen.queryByTestId("session-sidebar-pinned")).not.toBeInTheDocument();
+      // IT-012, grouped: no top tab, and each pin is listed once, in its group.
+      expect(screen.queryByTestId("session-sidebar-tab-needs-you")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("session-sidebar-tab-pinned")).not.toBeInTheDocument();
+      expect(screen.getAllByTestId("session-sidebar-session-a1")).toHaveLength(1);
+      expect(screen.getAllByTestId("session-sidebar-session-b1")).toHaveLength(1);
     });
 
     it.each(["pinned", "always_on"] as const)(
@@ -10076,7 +10093,117 @@ describe("Always-on shelf (#2471)", () => {
 
   // IT-007 (US-002 EC-2): a computer whose daemon predates the shelf keeps its note and is never
   // read; the reads of every other computer go on.
-  it("IT-007: Should note an older computer and leave it out of the shelf's reads", () => {
+  // IT-007 (US-002 EC-2): through the whole list, an older computer keeps its note and is never
+  // asked for the shelf's rows; the current one is read. Scoped to the older computer, its note
+  // stands alone.
+  describe("IT-007: older computers", () => {
+    const registry = {
+      local: DEFAULT_COMPUTERS_LIST.local,
+      computers: [
+        {
+          ...DEFAULT_COMPUTERS_LIST.computers[0]!,
+          id: "cmp_devbox",
+          name: "devbox",
+          version: "0.8.22",
+          status: "connected" as const,
+          enabled: true,
+        },
+        {
+          ...DEFAULT_COMPUTERS_LIST.computers[0]!,
+          id: "cmp_old",
+          name: "oldbox",
+          version: "0.8.5",
+          status: "connected" as const,
+          enabled: true,
+        },
+      ],
+    };
+    const emptyFacets = {
+      all: 0,
+      working: 0,
+      needs_you: 0,
+      idle: 0,
+      finished: 0,
+      terminal_approvals: 0,
+      instances_needing_attention: 0,
+      board: { needs_you: 0, working: 0, waiting: 0, in_review: 0, done: 0 },
+    };
+    let requested: URL[] = [];
+    let fetcher: MockInstance<typeof globalThis.fetch>;
+    beforeEach(() => {
+      requested = [];
+      fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+        const url = new URL((input as Request).url);
+        requested.push(url);
+        const path = url.pathname.replace(/^\/c\/[^/]+/, "");
+        if (path === "/api/computers") return Response.json(registry);
+        if (path === "/api/sessions/facets") {
+          return Response.json({ facets: emptyFacets, by_workspace: [], by_profile: [] });
+        }
+        if (path === "/api/sessions") {
+          return Response.json({ sessions: [], page: { has_more: false, limit: 100 } });
+        }
+        if (path === "/api/workspaces") return Response.json({ workspaces: [] });
+        if (path === "/api/profiles") {
+          return Response.json([{ id: "default", name: "default", default: true }]);
+        }
+        return Response.json({ error: "not found" }, { status: 404 });
+      });
+    });
+    afterEach(() => {
+      fetcher.mockRestore();
+      act(() =>
+        sessionSidebarStore.trigger.computerScopeChanged({
+          scopeId: SHELL_WORKTREE_SCOPE,
+          computerScope: "all",
+        })
+      );
+    });
+    const oldReads = () =>
+      requested.filter(url => url.pathname.startsWith("/c/cmp_old/api/sessions"));
+    function renderWithComputers() {
+      const list = renderList({ sessions: [], view: shelfView({ shelf: "always_on" }) });
+      act(() => list.queryClient.setQueryData(computerRegistryKeys.list(), registry));
+      return list;
+    }
+
+    it("Should note the older computer and send it no request for the shelf", async () => {
+      renderWithComputers();
+
+      expect(
+        await screen.findByTestId("session-sidebar-always-on-older-cmp_old")
+      ).toHaveTextContent("oldbox runs an older CompozyOS.");
+      expect(
+        screen.queryByTestId("session-sidebar-always-on-older-cmp_devbox")
+      ).not.toBeInTheDocument();
+      // The linked computers are reached, but the older one is never asked for sessions.
+      await waitFor(() =>
+        expect(requested.some(url => url.pathname.startsWith("/c/cmp_devbox/api/"))).toBe(true)
+      );
+      expect(oldReads()).toEqual([]);
+    });
+
+    it("Should show only the note when the list is scoped to the older computer", async () => {
+      act(() =>
+        sessionSidebarStore.trigger.computerScopeChanged({
+          scopeId: SHELL_WORKTREE_SCOPE,
+          computerScope: "cmp_old",
+        })
+      );
+      renderWithComputers();
+
+      expect(
+        await screen.findByTestId("session-sidebar-always-on-older-cmp_old")
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByTestId("session-sidebar-always-on-agents-empty")
+      ).not.toBeInTheDocument();
+      expect(document.querySelector("[data-testid^='session-sidebar-computer-']")).toBeNull();
+      expect(oldReads()).toEqual([]);
+    });
+  });
+
+  it("IT-007: Should leave only older computers out of the Always-on shelf", () => {
     const source = (key: string, version: string, isLocal = false) => ({
       key,
       isLocal,
@@ -10086,16 +10213,6 @@ describe("Always-on shelf (#2471)", () => {
     const old = source("cmp_old", "v0.8.5");
     expect(alwaysOnShelfOmittedSources("always_on", [current, old])).toEqual([old]);
     expect(alwaysOnShelfOmittedSources("pinned", [current, old])).toEqual([]);
-    render(
-      <SessionListAlwaysOnOlderComputers
-        shelf="always_on"
-        computers={[{ id: "cmp_old", name: "oldbox" }]}
-        testIdPrefix="session-sidebar"
-      />
-    );
-    expect(screen.getByTestId("session-sidebar-always-on-older-cmp_old")).toHaveTextContent(
-      "oldbox runs an older CompozyOS."
-    );
   });
 
   it("IT-011: Should list a main nested under another main as its own row", async () => {

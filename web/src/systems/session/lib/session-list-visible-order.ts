@@ -114,6 +114,7 @@ function listedSessionOrder(
       folders: view.layout?.folders,
       folderOf: view.folderOf,
       shelved: view.shelf !== "active",
+      shelf: view.shelf,
       filtering: (view.search ?? "").trim() !== "",
       collapsedGroupKeys: view.collapsedGroupKeys,
       groups: grouped ? view.groups.map(group => readGroupPages(view, group, input)) : undefined,

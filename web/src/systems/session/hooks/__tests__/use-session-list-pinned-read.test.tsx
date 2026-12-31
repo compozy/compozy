@@ -235,6 +235,8 @@ describe("Per-computer list reads on the Pinned shelf", () => {
     for (const [filters] of calls) {
       expect(filters).toMatchObject({ kind: ["always_on"], exclude_instance_main: false });
       expect(filters).not.toHaveProperty("kind_match");
+      // A filtered shelf reads no ancestors: each agent stands as its own row (BR-10).
+      expect(filters).not.toHaveProperty("include_ancestors");
     }
   });
 
