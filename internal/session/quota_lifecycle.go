@@ -215,7 +215,7 @@ func (m *Manager) checkSilentQuotaTurn(
 	}
 	activeTurn, hasTurn := m.quotaWaitTrack.activeTurn(target.ID)
 	if hasTurn && activeTurn.turnID == turnID &&
-		(activeTurn.excluded || m.quotaInputExcludedOwner(ctx, activeTurn.input)) {
+		(activeTurn.excluded || quotaInputExcludedOwner(activeTurn.input)) {
 		return
 	}
 	inputSnap, fallbackSource, wait := silentQuotaTurnWaitPayload(activeTurn, hasTurn, turnID, key, now)

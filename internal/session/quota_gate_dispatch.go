@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
 )
@@ -284,7 +285,7 @@ func (m *Manager) evaluateNonWaitQuotaGate(
 	_ time.Time,
 ) quotaGateDecision {
 	if !waitsForProviderReset(entry) || target == nil || target.isInternalRole() ||
-		m.quotaQueueEntryExcludedOwner(m.fallbackLifecycleContext(), entry) {
+		queuedSyntheticKind(entry.SyntheticPrompt) == acp.PromptSyntheticKindAutomationAct {
 		return quotaGateRun
 	}
 	g := &m.quotaGate
