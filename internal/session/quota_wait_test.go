@@ -3716,6 +3716,7 @@ type failingQuotaWaitInputStore struct {
 	allPendingWaitsErr    error
 	pendingWaitsHook      func(sessionID string) error
 	listStoppedHook       func() error
+	cancelLifecycleHook   func(sessionID string) error
 	cancelPendingWaitsErr error
 	cancelLifecycleErr    error
 }
@@ -3746,6 +3747,11 @@ func (s *failingQuotaWaitInputStore) CancelLifecycleQuotaWaitInputs(
 	sessionID string,
 	now time.Time,
 ) ([]store.SessionInputQueueEntry, error) {
+	if s.cancelLifecycleHook != nil {
+		if err := s.cancelLifecycleHook(sessionID); err != nil {
+			return nil, err
+		}
+	}
 	if s.cancelLifecycleErr != nil {
 		return nil, s.cancelLifecycleErr
 	}
@@ -5330,12 +5336,17 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 		"Should preserve waiting children on non-restart daemon stop and cancel them on operator parent stop",
 		func(t *testing.T) {
 			t.Parallel()
-			for _, daemonStop := range []bool{true, false} {
-				name := "operator_parent_stop_daemon_alive"
-				if daemonStop {
-					name = "non_restart_daemon_stop"
-				}
-				t.Run(name, func(t *testing.T) {
+			for _, tc := range []struct {
+				name             string
+				daemonStop       bool
+				failedCancelOnce bool
+			}{
+				{name: "non_restart_daemon_stop", daemonStop: true},
+				{name: "operator_parent_stop_daemon_alive"},
+				{name: "operator_parent_stop_after_failed_cancel", failedCancelOnce: true},
+			} {
+				daemonStop := tc.daemonStop
+				t.Run(tc.name, func(t *testing.T) {
 					t.Parallel()
 					ctx := testutil.Context(t)
 					now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
@@ -5437,6 +5448,25 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 						t.Fatalf("NewSubagentService() error = %v", err)
 					}
 					h.manager.SetSubagentService(svc)
+					var delegateCancels atomic.Int32
+					if tc.failedCancelOnce {
+						queue, queueErr := inputqueue.New(&failingQuotaWaitInputStore{
+							GlobalDB: db,
+							cancelLifecycleHook: func(id string) error {
+								if id == stoppedDelegate.ID && delegateCancels.Add(1) == 1 {
+									return errors.New("wait cancellation failed")
+								}
+								return nil
+							},
+						}, inputqueue.Config{QueueCap: 32, MaxTextBytes: 1 << 20}, inputqueue.WithClock(clock.Now))
+						if queueErr != nil {
+							t.Fatalf("inputqueue.New() error = %v", queueErr)
+						}
+						if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+							t.Fatalf("WaitForPromptDrains(before parent stop) error = %v", err)
+						}
+						h.manager.inputQueue = queue
+					}
 					// Route boundChild exclusively through reapBoundChildren so liveDelegate exercises subagentService.
 					h.manager.SetSpawnStopHandler(func(stopCtx context.Context, _ *Info, child *Info) error {
 						if child.ID != boundChild.ID {
@@ -5481,6 +5511,9 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 							t.Fatalf("session %s pending wait rows = (%d, %v), want %d",
 								id, len(rows), err, wantRows)
 						}
+					}
+					if got := delegateCancels.Load(); tc.failedCancelOnce && got != 2 {
+						t.Fatalf("cancellations for the stopped delegate = %d, want a failure and one retry", got)
 					}
 				})
 			}

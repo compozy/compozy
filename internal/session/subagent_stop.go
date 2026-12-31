@@ -230,11 +230,9 @@ func (s *subagentService) onParentStopped(ctx context.Context, parent string, cu
 		actor := stopActorForRequest(ctx, CauseUserRequested)
 		s.launch(func() {
 			base := withStopActor(context.WithoutCancel(s.ctx), actor)
-			stopCtx, cancel := context.WithTimeout(base, s.stopBudget())
-			defer cancel()
-			if stopErr := s.stopParentDelegate(stopCtx, row); stopErr != nil {
+			if stopErr := s.retireParentDelegate(base, row, current); stopErr != nil {
 				s.logger.ErrorContext(
-					stopCtx,
+					base,
 					"subagent.stop_child",
 					"session_id",
 					*row.ChildSessionID,
@@ -306,7 +304,10 @@ func (s *subagentService) cancelStoppedDelegateQuotaWaits(
 	if !ok || runtime.m.preservesQuotaWaitsForStop(ctx, CauseUserRequested, "") {
 		return nil
 	}
-	return runtime.m.CancelStoppedSessionQuotaWaits(ctx, *row.ChildSessionID)
+	if err := runtime.m.CancelStoppedSessionQuotaWaits(ctx, *row.ChildSessionID); err != nil {
+		return fmt.Errorf("%w: %w", errDelegateQuotaWait, err)
+	}
+	return nil
 }
 
 func (s *subagentService) sideOwnsDelegate(
