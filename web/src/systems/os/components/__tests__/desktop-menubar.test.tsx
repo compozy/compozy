@@ -647,10 +647,9 @@ describe("DesktopMenubar provider usage control", () => {
   it("Should sit right before the bell while the profile has targets", () => {
     const { container } = renderMenubar({ usage: codexWeekly });
 
-    expect(screen.getByRole("button", { name: "Usage, Codex, Weekly 28% left" })).toHaveAttribute(
-      "aria-haspopup",
-      "dialog"
-    );
+    expect(
+      screen.getByRole("button", { name: /^Usage, Codex, Weekly 28% left, resets in / })
+    ).toHaveAttribute("aria-haspopup", "dialog");
     expect(trayOrder(container)).toEqual([
       "os-menubar-desktops",
       "os-menubar-usage",

@@ -43,6 +43,8 @@ import {
   formatAmountLeft,
   formatMoment,
   formatPlan,
+  formatReadAt,
+  formatResetLine,
   formatResetMoment,
   formatResetWait,
   formatResetsIn,
@@ -231,8 +233,12 @@ describe("format", () => {
     expect(formatMoment(today, now, "en")).toBe("Today at 16:10");
     expect(formatMoment(later, now, "en")).toBe("Oct 28 at 12:41");
     expect(formatMoment(today, now, "pt-BR")).toBe("Hoje às 16:10");
+    expect(formatReadAt(today, now, "en")).toBe("Read at 16:10");
+    expect(formatReadAt(later, now, "en")).toBe("Read on Oct 28 at 12:41");
+    expect(formatReadAt(later, now, "pt-BR")).toMatch(/^Lido em 28 de out\.? às 12:41$/);
     const own = { resetsAt: null, resetText: "Resets monthly" };
     expect(formatResetMoment(own, now, "en")).toBe("Resets monthly");
+    expect(formatResetLine(own, now, "en")).toBe("Resets monthly");
     expect(formatResetMoment({ ...own, resetText: "" }, now, "en")).toBe("No reset time");
     expect(formatResetMoment({ ...own, resetsAt: today }, now, "en")).toBe("Today at 16:10");
   });
