@@ -307,6 +307,9 @@ Limits of the wait:
   the wait, also when the daemon restarts for an update.
 - After `compozy daemon stop`, a child session keeps its wait and continues when the daemon starts again. But the
   stop cancels its delegation, so the parent does not get the answer. Read the answer in the child session.
+- After five refusals without progress in a child session, the parent gets `failed`. For a silent last turn, the
+  error names the attempt limit, and the result keeps the last partial text. For a refused last turn, the error is
+  the provider error.
 - If you click **Don't continue** on a child session, its parent gets a result. A refused turn gives `failed`
   with the provider error. A silent turn that CompozyOS stopped gives `canceled` with its partial text. A child
   that a daemon restart stopped, and that did not open again, gives `interrupted`. If the child has another queued

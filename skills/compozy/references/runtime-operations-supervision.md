@@ -116,6 +116,9 @@ their own retry rules.
   not delegate the same work again.
 - After `compozy daemon stop`, the child keeps its wait and continues after the next start, but its subagent row is
   already `canceled`. The parent gets no answer. Read the answer in the child session before you delegate the work again.
+- After five refusals without progress in a child, its parent gets `failed`. For a silent last turn, the error names the
+  attempt limit, and the result keeps the last partial text. For a refused last turn, the error is the provider error,
+  and the result does not include the text of earlier attempts. Read the child session for that text.
 - After **Don't continue** on a child, its parent gets a result: `failed` with the provider error for a refused turn, or
   `canceled` with the partial text for a silent turn that CompozyOS stopped. A child that a daemon restart
   stopped, and that did not open again, gives `interrupted`. None of these results is complete work.

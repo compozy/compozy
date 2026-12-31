@@ -11,6 +11,7 @@
   An agent process that exits by itself and a fatal prompt failure keep the wait. After **Don't continue**, the next queued message of a live session runs.
   A silent turn continues when its pool stops waiting before the stop. A stop, archive or delete adds no `not_sent` marker.
   A refused batch keeps its first message in the wait row and returns each follower to the queue. A reply watch and a subagent result follow the message to the turn that answers it.
+  After the attempt limit in a child, its parent gets `failed`. For a silent last turn, the error names the limit, and the result keeps the last partial text. The extension turn state and the reply watch read `failed` too.
   After **Don't continue** on a child, its parent gets `failed` for a refused turn, or `canceled` with the partial text for a silent turn. A child that a daemon restart stopped, and that did not
   open again, gives `interrupted`. A queued message keeps the subagent open.
   `compozy daemon stop` cancels each open delegate, as before. A child that waits continues after the next start, but its parent does not get the answer. A daemon restart, also for an update, keeps the delegate open.
@@ -35,7 +36,7 @@
   `stop_cause` gets `quota_wait` for a silent turn that CompozyOS stops. A session has it only when that stop failed.
   The TTL of a spawned session stops during the wait.
 - **Hooks and extensions.** No change to hooks, manifests, the Host API or the SDK surface. An extension reads the turn state `running` while the input of a refused turn waits.
-  After the attempt limit, after a paused reopen, or with automatic resume off, it reads the recorded state, which is `failed` for a refusal.
+  After the attempt limit, after a paused reopen, or with automatic resume off, it reads the recorded state, which is `failed` for a refusal. A silent turn at the attempt limit is `failed` too.
 - **Config and state.** New `[provider_proxy]`, live, user scope only. Workspace and profile files that contain it are refused. Agents cannot change it.
   Both keys are Vault entries. Migration `00292` adds two columns to `session_input_queue`: the nullable `quota_wait_json`, and `quota_restored_turn_id` with an empty default. Account state stays in memory.
 - **Isolation.** The connection belongs to the installation, and all profiles share its accounts. Only the local operator writes or reads full account names.
