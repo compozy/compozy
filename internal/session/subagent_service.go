@@ -74,6 +74,8 @@ type subagentTurnResult struct {
 	Completed bool
 	Text      string
 	Error     string
+	// AttemptLimit reports that automatic resume stopped, so no later turn finishes the work.
+	AttemptLimit bool
 }
 
 // SubagentSettledDispatcher observes the one successful terminal transition.

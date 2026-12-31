@@ -2565,7 +2565,11 @@ func TestQuotaWaitSubagentLifecycleIntegration(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			ctx := testutil.Context(t)
-			f := newQuotaDelegateFixture(t, tc.silent)
+			first := quotaDelegateRefused
+			if tc.silent {
+				first = quotaDelegateSilentAfterText
+			}
+			f := newQuotaDelegateFixture(t, first)
 			if tc.follower {
 				if _, _, err := f.db.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
 					ID: "in-child-follower", QueueCap: 32, SessionID: f.childID, Text: quotaDelegateFollower,
@@ -2628,21 +2632,130 @@ func TestQuotaWaitSubagentLifecycleIntegration(t *testing.T) {
 			}
 		})
 	}
+
+	for _, tc := range []struct {
+		name   string
+		first  quotaDelegateTurn
+		end    quotaDelegateEnd
+		status string
+		result string
+	}{
+		{
+			name:  "Should fail a delegate when its replayed silent turn reaches the attempt limit",
+			first: quotaDelegateSilent, status: store.SubagentStatusFailed,
+		},
+		{
+			name:  "Should fail a delegate with its partial text when its continuation reaches the attempt limit",
+			first: quotaDelegateSilentAfterText, status: store.SubagentStatusFailed, result: quotaDelegatePartial,
+		},
+		{
+			name:  "Should fail a delegate when its agent reports the turn stopped at the attempt limit as completed",
+			first: quotaDelegateSilentAfterText, end: quotaDelegateEndsCompleted,
+			status: store.SubagentStatusFailed, result: quotaDelegatePartial,
+		},
+		{
+			name:  "Should complete a delegate when its last turn answers during the stop at the attempt limit",
+			first: quotaDelegateSilent, end: quotaDelegateEndsAnswered,
+			status: store.SubagentStatusCompleted, result: quotaDelegateLateAnswer,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			f := newQuotaDelegateFixture(t, tc.first)
+			f.reachAttemptLimit(ctx, t, tc.end)
+			waitForCondition(t, "delegate settles at the attempt limit", func() bool {
+				row, err := f.svc.Get(ctx, f.h.workspaceID, f.id)
+				return err == nil && store.IsSubagentStatusTerminal(row.Status)
+			})
+			f.pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+			})
+			f.h.manager.ProviderPoolChanged("claude")
+			waitForCondition(t, "parent receives the result", func() bool { return f.parentWakes.Load() > 0 })
+			if err := f.h.manager.WaitForPromptDrains(ctx); err != nil {
+				t.Fatalf("WaitForPromptDrains() error = %v", err)
+			}
+			if err := f.svc.OnChildSettled(ctx, f.childID); err != nil {
+				t.Fatalf("OnChildSettled() again error = %v", err)
+			}
+			wantError, wantOutcome, wantTurn := "", store.ReplyOutcomeCompleted, extensionTurnCompleted
+			if tc.status == store.SubagentStatusFailed {
+				wantError, wantOutcome, wantTurn = quotaAttemptLimitError, store.ReplyOutcomeFailed, extensionTurnFailed
+			}
+			settled, err := f.svc.Get(ctx, f.h.workspaceID, f.id)
+			if err != nil || settled.Status != tc.status || settled.Result == nil || *settled.Result != tc.result {
+				t.Fatalf("settled subagent = (%+v, %v), want %s with %q", settled, err, tc.status, tc.result)
+			}
+			if gotError := settled.Error; (gotError != nil) != (wantError != "") ||
+				(gotError != nil && *gotError != wantError) {
+				t.Fatalf("settled error = %v, want %q", gotError, wantError)
+			}
+			if got := f.parentWakes.Load(); got != 1 {
+				t.Fatalf("parent wakes = %d, want 1", got)
+			}
+
+			// A new daemon has only the stored facts, and each reader of the turn must agree.
+			if err := f.h.manager.StopWithCause(ctx, f.childID, CauseShutdown, "daemon shutdown"); err != nil {
+				t.Fatalf("StopWithCause() error = %v", err)
+			}
+			restarted := newManagerWithHarness(t, f.h,
+				WithSessionCatalog(f.db),
+				WithSessionInputQueueStore(f.db),
+				WithNow(f.clock.Now),
+				WithProviderPools(f.pools),
+			)
+			cleanupTestManager(t, restarted)
+			result, err := managerSubagentRuntime{restarted}.Result(ctx, f.childID)
+			if err != nil || result.Error != wantError || result.Text != tc.result {
+				t.Fatalf("Result() after a daemon start = (%+v, %v), want error %q and text %q",
+					result, err, wantError, tc.result)
+			}
+			reply, err := restarted.TurnResult(ctx, f.childID, result.TurnID)
+			if err != nil || reply.Outcome != wantOutcome || reply.Error != wantError {
+				t.Fatalf("TurnResult() = (%+v, %v), want outcome %q with error %q", reply, err, wantOutcome, wantError)
+			}
+			assertExtensionTurn(t, ctx, restarted, f.childID, result.TurnID, wantTurn)
+		})
+	}
 }
+
+// quotaDelegateTurn is the first turn of the child.
+type quotaDelegateTurn int
+
+const (
+	quotaDelegateRefused quotaDelegateTurn = iota
+	quotaDelegateSilent
+	quotaDelegateSilentAfterText
+)
+
+// quotaDelegateEnd is the last output of a silent turn that CompozyOS stops.
+type quotaDelegateEnd int
+
+const (
+	quotaDelegateEndsCanceled quotaDelegateEnd = iota
+	quotaDelegateEndsCompleted
+	quotaDelegateEndsAnswered
+)
 
 const (
 	quotaDelegateTask     = "audit child quota task"
 	quotaDelegateHold     = "parent hold for delegate"
 	quotaDelegateFollower = "follower question"
 	quotaDelegatePartial  = "partial findings"
+	// quotaDelegateLateAnswer is the answer of a turn that CompozyOS already stops.
+	quotaDelegateLateAnswer = "late answer"
 )
 
-// quotaDelegateFixture is a parent whose delegate waits for quota after one refusal, or after one silent turn
-// that sent partial text.
+// quotaDelegateFixture is a parent whose delegate waits for quota after one refusal or one silent turn.
 type quotaDelegateFixture struct {
-	h               *harness
-	db              *globaldb.GlobalDB
-	pools           *mutableTestProviderPools
+	h     *harness
+	db    *globaldb.GlobalDB
+	clock *testQuotaClock
+	pools *mutableTestProviderPools
+	// stopSilentTurn holds the function that ends the silent turn that runs now.
+	stopSilentTurn  chan func()
+	stopEnd         quotaDelegateEnd
 	svc             SubagentService
 	id, childID     string
 	taskPrompts     atomic.Int32
@@ -2650,7 +2763,7 @@ type quotaDelegateFixture struct {
 	releaseFollower func()
 }
 
-func newQuotaDelegateFixture(t *testing.T, silent bool) *quotaDelegateFixture {
+func newQuotaDelegateFixture(t *testing.T, first quotaDelegateTurn) *quotaDelegateFixture {
 	t.Helper()
 	ctx := testutil.Context(t)
 	start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
@@ -2660,7 +2773,7 @@ func newQuotaDelegateFixture(t *testing.T, silent bool) *quotaDelegateFixture {
 	pools.Set("claude", "", ProviderPoolState{
 		Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
 	})
-	f := &quotaDelegateFixture{pools: pools}
+	f := &quotaDelegateFixture{clock: clock, pools: pools, stopSilentTurn: make(chan func(), 1)}
 	f.h, f.db = newQuotaTestHarness(t, clock, pools, newBoundTestProxyRouter("claude", "r1"))
 	f.h.manager.quotaGate.firstOutputTimeout = 20 * time.Millisecond
 	f.h.manager.quotaGate.staggerSpacing = 10 * time.Millisecond
@@ -2677,10 +2790,9 @@ func newQuotaDelegateFixture(t *testing.T, silent bool) *quotaDelegateFixture {
 	f.releaseFollower = sync.OnceFunc(func() { close(followerHeld) })
 	t.Cleanup(releaseParent)
 	t.Cleanup(f.releaseFollower)
-	stopSilentTurn := make(chan func(), 1)
 	f.h.driver.cancelHook = func(*fakeProcess) error {
 		select {
-		case stop := <-stopSilentTurn:
+		case stop := <-f.stopSilentTurn:
 			stop()
 		default:
 		}
@@ -2707,21 +2819,18 @@ func newQuotaDelegateFixture(t *testing.T, silent bool) *quotaDelegateFixture {
 			go answer("parent delegated", parentHeld)
 		case strings.Contains(req.Message, quotaDelegateFollower):
 			go answer("follower answer", followerHeld)
+		case strings.Contains(req.Message, quotaContinuePromptHeader):
+			f.startSilentTurn(proc.handle.SessionID, req.TurnID, events)
 		case strings.Contains(req.Message, quotaDelegateTask):
 			f.taskPrompts.Add(1)
-			if silent {
+			if first == quotaDelegateSilentAfterText {
 				events <- acp.AgentEvent{
 					Type: acp.EventTypeAgentMessage, SessionID: proc.handle.SessionID,
 					TurnID: req.TurnID, Text: quotaDelegatePartial, Timestamp: clock.Now(),
 				}
-				stopSilentTurn <- func() {
-					events <- acp.AgentEvent{
-						Type: acp.EventTypeDone, SessionID: proc.handle.SessionID, TurnID: req.TurnID,
-						StopReason:       string(acp.PromptStopReasonCancelled),
-						PromptStopReason: acp.PromptStopReasonCancelled, Timestamp: clock.Now(),
-					}
-					close(events)
-				}
+			}
+			if first != quotaDelegateRefused {
+				f.startSilentTurn(proc.handle.SessionID, req.TurnID, events)
 				return events, nil
 			}
 			events <- acp.AgentEvent{
@@ -2775,8 +2884,8 @@ func newQuotaDelegateFixture(t *testing.T, silent bool) *quotaDelegateFixture {
 		t.Fatalf("Delegate() error = %v", err)
 	}
 	f.id = sub.ID
-	if silent {
-		f.stopSilentChild(ctx, t, clock)
+	if first != quotaDelegateRefused {
+		f.stopSilentChild(ctx, t, first == quotaDelegateSilentAfterText)
 	}
 	waitForCondition(t, "child waits for quota", func() bool {
 		row, getErr := svc.Get(ctx, f.h.workspaceID, sub.ID)
@@ -2792,9 +2901,65 @@ func newQuotaDelegateFixture(t *testing.T, silent bool) *quotaDelegateFixture {
 	return f
 }
 
-// stopSilentChild makes the child silent after its partial text is stored, until CompozyOS stops its turn. The
-// progress of the text can carry a later clock value than its row, so each attempt advances the clock again.
-func (f *quotaDelegateFixture) stopSilentChild(ctx context.Context, t *testing.T, clock *testQuotaClock) {
+// startSilentTurn keeps a turn open until CompozyOS stops it. stopEnd then selects the last output of the turn.
+func (f *quotaDelegateFixture) startSilentTurn(sessionID, turnID string, events chan<- acp.AgentEvent) {
+	f.stopSilentTurn <- func() {
+		defer close(events)
+		done := acp.AgentEvent{
+			Type: acp.EventTypeDone, SessionID: sessionID, TurnID: turnID, Timestamp: f.clock.Now(),
+		}
+		switch f.stopEnd {
+		case quotaDelegateEndsCanceled:
+			done.StopReason = string(acp.PromptStopReasonCancelled)
+			done.PromptStopReason = acp.PromptStopReasonCancelled
+		case quotaDelegateEndsCompleted:
+			// The agent sends no cancel reason and no text.
+		case quotaDelegateEndsAnswered:
+			events <- acp.AgentEvent{
+				Type: acp.EventTypeAgentMessage, SessionID: sessionID, TurnID: turnID,
+				Text: quotaDelegateLateAnswer, Timestamp: f.clock.Now(),
+			}
+		}
+		events <- done
+	}
+}
+
+// reachAttemptLimit opens and closes the pool until CompozyOS stops the last silent turn that it can start.
+func (f *quotaDelegateFixture) reachAttemptLimit(ctx context.Context, t *testing.T, end quotaDelegateEnd) {
+	t.Helper()
+	child, live := f.h.manager.Get(f.childID)
+	if !live {
+		t.Fatal("quota delegate child is not live")
+	}
+	for attempt := 2; attempt <= quotaGateMaxRefusals; attempt++ {
+		f.clock.Advance(providerLimitRepeatWait(attempt-1) + time.Second)
+		f.pools.Set("claude", "", ProviderPoolState{
+			Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+		})
+		f.h.manager.ProviderPoolChanged("claude")
+		waitForCondition(t, fmt.Sprintf("silent attempt %d starts", attempt), func() bool {
+			return child.IsPrompting() && len(f.stopSilentTurn) == 1
+		})
+		reopens := f.clock.Now().Add(time.Hour)
+		f.pools.Set("claude", "", ProviderPoolState{
+			Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+		})
+		if attempt == quotaGateMaxRefusals {
+			f.stopEnd = end
+		}
+		waitForCondition(t, fmt.Sprintf("CompozyOS stops silent attempt %d", attempt), func() bool {
+			if child.IsPrompting() {
+				f.h.manager.checkSilentQuotaTurn(ctx, child, nil, f.clock.Advance(3*time.Minute))
+			}
+			return !child.IsPrompting()
+		})
+	}
+}
+
+// stopSilentChild keeps the child silent until CompozyOS stops its first turn. With afterText, the text of the
+// turn is stored first. The progress of that text can carry a later clock value than its row, so each attempt
+// advances the clock again.
+func (f *quotaDelegateFixture) stopSilentChild(ctx context.Context, t *testing.T, afterText bool) {
 	t.Helper()
 	waitForCondition(t, "silent child turn enters the quota wait", func() bool {
 		row, err := f.svc.Get(ctx, f.h.workspaceID, f.id)
@@ -2803,16 +2968,18 @@ func (f *quotaDelegateFixture) stopSilentChild(ctx context.Context, t *testing.T
 		}
 		child, live := f.h.manager.Get(*row.ChildSessionID)
 		turn, running := f.h.manager.quotaWaitTrack.activeTurn(*row.ChildSessionID)
-		if !live || !running || !turn.workObserved {
+		if !live || !running || turn.workObserved != afterText || len(f.stopSilentTurn) == 0 {
 			return false
 		}
-		sent, err := f.h.manager.Events(ctx, child.ID, store.EventQuery{
-			TurnID: turn.turnID, Type: acp.EventTypeAgentMessage, Limit: 1,
-		})
-		if err != nil || len(sent) == 0 {
-			return false
+		if afterText {
+			sent, err := f.h.manager.Events(ctx, child.ID, store.EventQuery{
+				TurnID: turn.turnID, Type: acp.EventTypeAgentMessage, Limit: 1,
+			})
+			if err != nil || len(sent) == 0 {
+				return false
+			}
 		}
-		f.h.manager.checkSilentQuotaTurn(ctx, child, nil, clock.Advance(3*time.Minute))
+		f.h.manager.checkSilentQuotaTurn(ctx, child, nil, f.clock.Advance(3*time.Minute))
 		waits, err := f.db.ListPendingQuotaWaitInputsForSession(ctx, child.ID)
 		return err == nil && len(waits) == 1
 	})
