@@ -5301,6 +5301,7 @@ func TestGlobalDBSessionInputQueueQuotaWait(t *testing.T) {
 			}
 
 			// Quota wait rows do not count toward ordinary pending queue cap (QueueCap=1 still accepts an ordinary row).
+			// The kept operator message runs first, and a synthetic continuation runs after operator messages.
 			ordinary, pos, err := db.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
 				ID:        "inq-ordinary-cap1",
 				SessionID: sessionID,
@@ -5309,9 +5310,9 @@ func TestGlobalDBSessionInputQueueQuotaWait(t *testing.T) {
 				QueueCap:  1,
 				Now:       now.Add(1500 * time.Millisecond),
 			})
-			if err != nil || pos != 1 || ordinary.ID != "inq-ordinary-cap1" {
+			if err != nil || pos != 2 || ordinary.ID != "inq-ordinary-cap1" {
 				t.Fatalf(
-					"EnqueueSessionInput(QueueCap=1 with pending quota wait) = (%+v, %d, %v), want accepted at pos 1",
+					"EnqueueSessionInput(QueueCap=1 with pending quota wait) = (%+v, %d, %v), want accepted at pos 2",
 					ordinary,
 					pos,
 					err,
@@ -5394,6 +5395,9 @@ func TestGlobalDBSessionInputQueueQuotaWait(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
 			db := openTestGlobalDB(t)
+			workspaceID := registerWorkspaceForGlobalTests(
+				t, db, "input-queue-workspace", filepath.Join(t.TempDir(), "workspace"),
+			)
 			now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
 
 			registerWithStop := func(
@@ -5409,7 +5413,7 @@ func TestGlobalDBSessionInputQueueQuotaWait(t *testing.T) {
 				}
 				err := db.RegisterSession(ctx, &store.SessionInfo{
 					ID: id, ProfileID: store.DefaultProfileID, AgentName: "coder",
-					WorkspaceID: "ws-input-queue-workspace", SessionType: "user",
+					WorkspaceID: workspaceID, SessionType: "user",
 					State: state, StopReason: stopReason, StopActor: stopActor,
 					StopDetail: stopDetail, ArchivedAt: archivedAt,
 					CreatedAt: now, RuntimeStatus: store.SessionRuntimeUnbound,
