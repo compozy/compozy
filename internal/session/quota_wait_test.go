@@ -2167,12 +2167,12 @@ func TestSubagentQuotaWaitBehavior(t *testing.T) {
 			if finalRow.Status != store.SubagentStatusCanceled {
 				t.Fatalf("final status after parent stop = %q, want %q", finalRow.Status, store.SubagentStatusCanceled)
 			}
-			rt.mu.Lock()
-			stopped := slices.Clone(rt.stopped)
-			rt.mu.Unlock()
-			if !slices.Contains(stopped, childID) {
-				t.Fatalf("expected child %q to be stopped on parent stop; stopped=%v", childID, stopped)
-			}
+			// The parent stop returns before the background stop of its children.
+			waitForCondition(t, "quota-waiting child stopped with its parent", func() bool {
+				rt.mu.Lock()
+				defer rt.mu.Unlock()
+				return slices.Contains(rt.stopped, childID)
+			})
 		},
 	)
 }

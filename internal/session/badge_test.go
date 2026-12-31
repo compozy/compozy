@@ -286,6 +286,8 @@ func TestWaitingBadgePrecedenceAndReasons(t *testing.T) {
 				want = ""
 			case WorkSignalScheduledWait, WorkSignalActiveMonitor:
 				want = WaitingOnMonitor
+			case WorkSignalProviderQuota:
+				want = WaitingOnProviderQuota
 			}
 			if got := WaitingOnFor(signals); got != want {
 				t.Fatalf("reason = %q, want %q", got, want)
