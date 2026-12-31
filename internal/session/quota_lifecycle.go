@@ -285,6 +285,16 @@ func (m *Manager) emitQuotaReplayNotSentMarker(
 		m.emitTranscriptMarker(ctx, target, turnID, transcript.MarkerPromptNotSent, "Not sent", evidence)
 		return
 	}
+	m.persistStoppedQuotaReplayNotSentMarker(ctx, sessionID, turnID, entry, evidence)
+}
+
+func (m *Manager) persistStoppedQuotaReplayNotSentMarker(
+	ctx context.Context,
+	sessionID string,
+	turnID string,
+	entry *store.SessionInputQueueEntry,
+	evidence map[string]any,
+) {
 	marker, err := transcript.NewMarker(transcript.MarkerPromptNotSent, "Not sent", m.now().UTC(), evidence)
 	if err != nil {
 		return

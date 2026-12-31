@@ -129,23 +129,24 @@ func (m *Manager) persistQuotaRefusalRow(
 	plan *quotaRefusalPlan,
 	event *acp.AgentEvent,
 ) {
-	attempt, waitStartedAt := m.peekQuotaAttempt(target.ID, turnState, plan.now)
-	plan.attempt = attempt
-	plan.waitStartedAt = waitStartedAt
+	schedule := m.computeQuotaWaitSchedule(
+		target.ID, turnState.quotaWait, turnState.quotaProgressObserved, plan.now,
+	)
+	plan.attempt = schedule.attempt
+	plan.waitStartedAt = schedule.waitStartedAt
+	plan.exhausted = schedule.exhausted
+	plan.notBefore = schedule.notBefore
 	plan.mode = quotaWaitModeForTurn(turnState)
 	userTurnID := quotaWaitUserTurnID(turnState.quotaWait, turnState.turnID)
 
-	var notBefore *time.Time
-	if attempt >= quotaGateMaxRefusals {
-		plan.exhausted = true
+	if plan.exhausted && plan.mode == store.SessionInputQuotaWaitModeContinue {
 		// Continue mode drops its wait row at the attempt limit, so no row stays and
 		// provider_error.quota_wait / provider_failure suppression must not apply.
-		if plan.mode == store.SessionInputQuotaWaitModeContinue {
-			return
-		}
-	} else if delay := providerLimitRepeatWait(attempt); delay > 0 {
-		notBeforeVal := plan.now.Add(delay)
-		plan.notBefore = notBeforeVal
+		return
+	}
+	var notBefore *time.Time
+	if !plan.notBefore.IsZero() {
+		notBeforeVal := plan.notBefore
 		notBefore = &notBeforeVal
 	}
 
@@ -156,9 +157,9 @@ func (m *Manager) persistQuotaRefusalRow(
 		Provider:      plan.key.provider,
 		Model:         plan.key.model,
 		RouteID:       plan.key.routeID,
-		WaitStartedAt: waitStartedAt,
+		WaitStartedAt: plan.waitStartedAt,
 		RefusedAt:     plan.now,
-		Attempt:       attempt,
+		Attempt:       plan.attempt,
 		NotBefore:     notBefore,
 	}
 	entry, created, err := m.enqueueQuotaWaitForTurn(ctx, turnState, wait)
@@ -216,21 +217,7 @@ func (m *Manager) settleProviderQuotaTurn(
 	}
 	target := turnState.session
 	if event.Type == acp.EventTypeDone {
-		canceled := event.PromptStopReason == acp.PromptStopReasonCancelled ||
-			event.StopReason == string(acp.PromptStopReasonCancelled)
-		silentCancel := m.quotaWaitTrack.isSilentCancel(target.ID, turnState.turnID)
-		// Some agents end a canceled turn as completed. Without output there is no result, so the wait stays.
-		if !turnState.failed && !canceled && (!silentCancel || turnState.quotaProgressObserved) {
-			m.quotaWaitTrack.clearSilentCancel(target.ID, turnState.turnID)
-			m.onQuotaTurnSucceeded(ctx, turnState)
-			return false
-		}
-		if silentCancel {
-			turnState.quotaWaitEntered = true
-			m.quotaWaitTrack.clearSilentCancel(target.ID, turnState.turnID)
-			return true
-		}
-		return false
+		return m.settleProviderQuotaTurnDone(ctx, target, turnState, event)
 	}
 	if !isProviderQuotaRefusal(event) {
 		return false
@@ -255,6 +242,37 @@ func (m *Manager) settleProviderQuotaTurn(
 		return false
 	}
 	return m.applyQuotaRefusalPlan(ctx, turnState, plan)
+}
+
+func (m *Manager) settleProviderQuotaTurnDone(
+	ctx context.Context,
+	target *Session,
+	turnState *promptTurnDispatchState,
+	event acp.AgentEvent,
+) bool {
+	canceled := event.PromptStopReason == acp.PromptStopReasonCancelled ||
+		event.StopReason == string(acp.PromptStopReasonCancelled)
+	silentCancel, silentExhausted := m.quotaWaitTrack.silentCancelState(target.ID, turnState.turnID)
+	// Some agents end a canceled turn as completed. Without output there is no result, so the wait stays.
+	if !turnState.failed && !canceled && (!silentCancel || turnState.quotaProgressObserved) {
+		m.quotaWaitTrack.clearSilentCancel(target.ID, turnState.turnID)
+		m.onQuotaTurnSucceeded(ctx, turnState)
+		return false
+	}
+	if !silentCancel {
+		return false
+	}
+	m.quotaWaitTrack.clearSilentCancel(target.ID, turnState.turnID)
+	if target.isTurnStopOperatorJoined(turnState.turnID) {
+		m.cancelOperatorJoinedSilentQuotaWait(ctx, target, turnState.turnID)
+		return false
+	}
+	if silentExhausted {
+		turnState.quotaWaitExhausted = true
+	} else {
+		turnState.quotaWaitEntered = true
+	}
+	return true
 }
 
 func (m *Manager) applyQuotaRefusalPlan(
@@ -292,27 +310,37 @@ func (m *Manager) exhaustQuotaWaitOnRefusal(
 	turnState *promptTurnDispatchState,
 	plan *quotaRefusalPlan,
 ) {
-	target := turnState.session
 	turnState.quotaWaitExhausted = true
+	m.finishExhaustedQuotaWait(ctx, turnState.session, turnState.turnID, plan.key, plan.mode, plan.attempt)
+}
+
+func (m *Manager) finishExhaustedQuotaWait(
+	ctx context.Context,
+	target *Session,
+	turnID string,
+	key quotaGateKey,
+	mode string,
+	attempt int,
+) {
 	m.unregisterQuotaGateSession(target.ID)
-	if plan.mode == store.SessionInputQuotaWaitModeContinue && m.inputQueue != nil {
+	if mode == store.SessionInputQuotaWaitModeContinue && m.inputQueue != nil {
 		if _, cancelErr := m.inputQueue.CancelQuotaWaits(
 			ctx,
 			target.ID,
 			store.SessionInputQuotaWaitModeContinue,
 		); cancelErr != nil {
 			m.sessionLogger(target).WarnContext(ctx, "session: cancel exhausted continue quota wait failed",
-				"turn_id", turnState.turnID, "error", cancelErr)
+				"turn_id", turnID, "error", cancelErr)
 		}
 	}
-	m.logQuotaWaitEnded(ctx, target, plan.key, plan.mode, plan.attempt, "attempt_limit")
+	m.logQuotaWaitEnded(ctx, target, key, mode, attempt, "attempt_limit")
 	m.emitTranscriptMarker(
-		ctx, target, turnState.turnID, transcript.MarkerProviderQuotaWait,
+		ctx, target, turnID, transcript.MarkerProviderQuotaWait,
 		"Stopped automatic resume after repeated quota refusals.",
 		map[string]any{
-			runtimeChangedEvidenceProviderKey: plan.key.provider,
-			quotaEvidenceModeKey:              plan.mode,
-			quotaEvidenceAttemptKey:           plan.attempt,
+			runtimeChangedEvidenceProviderKey: key.provider,
+			quotaEvidenceModeKey:              mode,
+			quotaEvidenceAttemptKey:           attempt,
 			"reason":                          "attempt_limit",
 		},
 	)
@@ -378,9 +406,48 @@ func (m *Manager) settleQuotaWaitAfterRecordEventFailure(
 	return true
 }
 
+type quotaWaitSchedule struct {
+	attempt       int
+	waitStartedAt time.Time
+	notBefore     time.Time
+	exhausted     bool
+}
+
+func (m *Manager) computeQuotaWaitSchedule(
+	sessionID string,
+	prevWait *store.SessionInputQuotaWait,
+	progressObserved bool,
+	now time.Time,
+) quotaWaitSchedule {
+	attempt, waitStartedAt := m.peekQuotaAttemptForState(sessionID, prevWait, progressObserved, now)
+	schedule := quotaWaitSchedule{
+		attempt:       attempt,
+		waitStartedAt: waitStartedAt,
+		exhausted:     attempt >= quotaGateMaxRefusals,
+	}
+	if !schedule.exhausted {
+		if delay := m.quotaGate.repeatWaitFor(attempt); delay > 0 {
+			schedule.notBefore = now.Add(delay)
+		}
+	}
+	return schedule
+}
+
 func (m *Manager) peekQuotaAttempt(
 	sessionID string,
 	turnState *promptTurnDispatchState,
+	now time.Time,
+) (int, time.Time) {
+	if turnState == nil {
+		return m.peekQuotaAttemptForState(sessionID, nil, false, now)
+	}
+	return m.peekQuotaAttemptForState(sessionID, turnState.quotaWait, turnState.quotaProgressObserved, now)
+}
+
+func (m *Manager) peekQuotaAttemptForState(
+	sessionID string,
+	prevWait *store.SessionInputQuotaWait,
+	progressObserved bool,
 	now time.Time,
 ) (int, time.Time) {
 	m.quotaWaitTrack.mu.Lock()
@@ -389,10 +456,10 @@ func (m *Manager) peekQuotaAttempt(
 	var attempt int
 	var waitStartedAt time.Time
 	switch {
-	case turnState != nil && turnState.quotaWait != nil && !turnState.quotaProgressObserved:
-		attempt = turnState.quotaWait.Attempt + 1
-		waitStartedAt = turnState.quotaWait.WaitStartedAt
-	case track != nil && track.attempt > 0 && (turnState == nil || !turnState.quotaProgressObserved):
+	case prevWait != nil && !progressObserved:
+		attempt = prevWait.Attempt + 1
+		waitStartedAt = prevWait.WaitStartedAt
+	case track != nil && track.attempt > 0 && !progressObserved:
 		attempt = track.attempt + 1
 		waitStartedAt = track.waitStartedAt
 	default:

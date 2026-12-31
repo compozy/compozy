@@ -20,19 +20,20 @@ type TurnCancelOutcome struct {
 }
 
 type turnStopRun struct {
-	checkpoint  *turnCheckpoint
-	session     *Session
-	process     *AgentProcess
-	turnID      string
-	promptDone  <-chan struct{}
-	cancel      context.CancelFunc
-	setup       bool
-	recovering  bool
-	joined      bool
-	joinedCause StopCause
-	done        chan struct{}
-	outcome     TurnCancelOutcome
-	err         error
+	checkpoint       *turnCheckpoint
+	session          *Session
+	process          *AgentProcess
+	turnID           string
+	promptDone       <-chan struct{}
+	cancel           context.CancelFunc
+	setup            bool
+	recovering       bool
+	joined           bool
+	joinedCause      StopCause
+	joinedByOperator bool
+	done             chan struct{}
+	outcome          TurnCancelOutcome
+	err              error
 }
 
 // CancelTurn requests cancellation of the current turn and preserves the session.
@@ -43,6 +44,16 @@ func (m *Manager) CancelTurn(ctx context.Context, id, expectedTurn string, cause
 
 // requestTurnStop shares an existing stop or launches the sole cancellation owner for the expected turn.
 func (m *Manager) requestTurnStop(ctx context.Context, id, expectedTurn string, cause StopCause) (*turnStopRun, error) {
+	return m.requestTurnStopWithOperator(ctx, id, expectedTurn, cause, false)
+}
+
+func (m *Manager) requestTurnStopWithOperator(
+	ctx context.Context,
+	id string,
+	expectedTurn string,
+	cause StopCause,
+	operator bool,
+) (*turnStopRun, error) {
 	if m == nil || ctx == nil {
 		return nil, errors.New("session: turn cancellation requires manager and context")
 	}
@@ -53,7 +64,7 @@ func (m *Manager) requestTurnStop(ctx context.Context, id, expectedTurn string, 
 	if !ok {
 		return nil, ErrSessionNotFound
 	}
-	run, owned, err := session.claimTurnStopWithCause(strings.TrimSpace(expectedTurn), cause)
+	run, owned, err := session.claimTurnStopWithJoin(strings.TrimSpace(expectedTurn), cause, operator)
 	if err != nil || !owned {
 		return run, err
 	}
@@ -114,17 +125,33 @@ func (s *Session) claimTurnStop(expected string) (*turnStopRun, bool, error) {
 }
 
 func (s *Session) claimTurnStopWithCause(expected string, cause StopCause) (*turnStopRun, bool, error) {
+	return s.claimTurnStopWithJoin(expected, cause, false)
+}
+
+func (s *Session) claimTurnStopWithJoin(
+	expected string,
+	cause StopCause,
+	operator bool,
+) (*turnStopRun, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.claimTurnStopWithCauseLocked(expected, cause)
+	return s.claimTurnStopWithJoinLocked(expected, cause, operator)
 }
 
 // claimTurnStopLocked shares the cancellation fence with tool-boundary settlement.
 func (s *Session) claimTurnStopLocked(expected string) (*turnStopRun, bool, error) {
-	return s.claimTurnStopWithCauseLocked(expected, CauseUserRequested)
+	return s.claimTurnStopWithJoinLocked(expected, CauseUserRequested, false)
 }
 
 func (s *Session) claimTurnStopWithCauseLocked(expected string, cause StopCause) (*turnStopRun, bool, error) {
+	return s.claimTurnStopWithJoinLocked(expected, cause, false)
+}
+
+func (s *Session) claimTurnStopWithJoinLocked(
+	expected string,
+	cause StopCause,
+	operator bool,
+) (*turnStopRun, bool, error) {
 	if s.State != StateActive {
 		return nil, false, ErrSessionNotActive
 	}
@@ -139,6 +166,9 @@ func (s *Session) claimTurnStopWithCauseLocked(expected string, cause StopCause)
 		previous.joined = true
 		if cause != CauseNone {
 			previous.joinedCause = cause
+		}
+		if operator {
+			previous.joinedByOperator = true
 		}
 		return previous, false, nil
 	}
@@ -156,21 +186,36 @@ func (s *Session) claimTurnStopWithCauseLocked(expected string, cause StopCause)
 	return run, true, nil
 }
 
-// isTurnStopJoined reports whether another caller joined an unstarted stop claim.
-func (s *Session) isTurnStopJoined(run *turnStopRun) (StopCause, bool) {
+// isTurnStopJoined reports whether another caller joined an unstarted stop claim and whether an
+// operator cancellation joined it.
+func (s *Session) isTurnStopJoined(run *turnStopRun) (StopCause, bool, bool) {
 	if s == nil || run == nil {
-		return CauseNone, false
+		return CauseNone, false, false
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if s.turnStop != run || !run.joined {
-		return CauseNone, false
+		return CauseNone, false, false
 	}
 	cause := run.joinedCause
 	if cause == CauseNone {
 		cause = CauseUserRequested
 	}
-	return cause, true
+	return cause, run.joinedByOperator, true
+}
+
+// isTurnStopOperatorJoined reports whether an operator cancellation joined the stop run for turnID.
+func (s *Session) isTurnStopOperatorJoined(turnID string) bool {
+	if s == nil {
+		return false
+	}
+	id := strings.TrimSpace(turnID)
+	if id == "" {
+		return false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.turnStop != nil && s.turnStop.turnID == id && s.turnStop.joinedByOperator
 }
 
 // releaseUnstartedTurnStopClaim releases an unstarted stop claim unless another caller joined it.
