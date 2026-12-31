@@ -9,6 +9,8 @@
     "daemon_errors_provider_proxy_private_http_acknowledgement_required": "Confirm that this private network HTTP address sends credentials without encryption before connecting.",
     "daemon_errors_provider_proxy_operator_only": "Only the operator can change the provider proxy.",
     "daemon_errors_provider_proxy_provider_unsupported": "This provider cannot use the provider proxy.",
+    "daemon_errors_provider_proxy_account_not_found": "The provider proxy account was not found.",
+    "daemon_errors_provider_proxy_account_recheck_ineligible": "This account is disabled or needs sign-in.",
     "daemon_errors_provider_proxy_unreachable": "The provider proxy does not answer.",
     "daemon_errors_computer_update_required": "Update the other computer to receive messages and commands from agents.",
     "daemon_errors_computer_not_added": "This computer is on your account. Add it with compozy__computer_add.",

@@ -29,9 +29,17 @@ type client struct {
 	origin         string
 	keys           credentials
 	gate           *gate
+	now            func() time.Time
 	requestTimeout time.Duration
 	verifyTimeout  time.Duration
 	maxBody        int64
+}
+
+func (c *client) nowTime() time.Time {
+	if c != nil && c.now != nil {
+		return c.now().UTC()
+	}
+	return time.Now().UTC()
 }
 
 var transport = &http.Transport{MaxResponseHeaderBytes: 64 << 10, IdleConnTimeout: 30 * time.Second}
@@ -244,12 +252,33 @@ func (c *client) Accounts(ctx context.Context) ([]Account, error) {
 }
 
 func (c *client) Verify(ctx context.Context, a Account) error {
+	payload := map[string]string{"name": a.name}
+	if model := singleQuotaBlockModel(a.Blocks); model != "" {
+		payload["model"] = model
+	}
 	var result struct{ Success *bool }
-	_, err := c.request(ctx, management+"credentials/verify", map[string]string{"name": a.name}, &result)
+	_, err := c.request(ctx, management+"credentials/verify", payload, &result)
 	if err == nil && result.Success != nil && !*result.Success {
 		return ProblemForState(StateUnreachable, c.origin)
 	}
 	return err
+}
+
+func singleQuotaBlockModel(blocks []Block) string {
+	var model string
+	for _, b := range blocks {
+		if !b.Quota {
+			continue
+		}
+		if b.Model == "" {
+			return ""
+		}
+		if model != "" && model != b.Model {
+			return ""
+		}
+		model = b.Model
+	}
+	return model
 }
 
 func (c *client) ReadUsage(ctx context.Context, a Account) (UpstreamResponse, error) {
@@ -281,8 +310,9 @@ func (c *client) usage(ctx context.Context, a Account, models bool) (UpstreamRes
 		return UpstreamResponse{}, ProblemForState(ReasonProviderUnsupported, "")
 	}
 	var result struct {
-		StatusCode int    `json:"status_code"`
-		Body       string `json:"body"`
+		StatusCode int         `json:"status_code"`
+		Header     http.Header `json:"header"`
+		Body       string      `json:"body"`
 	}
 	_, err := c.request(
 		ctx,
@@ -293,20 +323,39 @@ func (c *client) usage(ctx context.Context, a Account, models bool) (UpstreamRes
 	if err != nil {
 		return UpstreamResponse{}, err
 	}
-	if strings.Contains(result.Body, c.keys.client) || strings.Contains(result.Body, c.keys.management) {
+	if c.keys.client != "" && strings.Contains(result.Body, c.keys.client) ||
+		c.keys.management != "" && strings.Contains(result.Body, c.keys.management) {
 		return UpstreamResponse{}, ProblemForState(StateUnreachable, c.origin)
 	}
-	return UpstreamResponse{StatusCode: result.StatusCode, Body: result.Body}, nil
+	var retryAfter *time.Time
+	if result.StatusCode == http.StatusTooManyRequests {
+		retryAfter = parseRetryAfterHeader(headerValueFold(result.Header, "Retry-After"), c.nowTime())
+	}
+	return UpstreamResponse{StatusCode: result.StatusCode, Body: result.Body, RetryAfter: retryAfter}, nil
 }
 
-// ReadAgyModels gets the model windows separately from the account quota summary.
-func (s *Service) ReadAgyModels(ctx context.Context, a Account) (UpstreamResponse, error) {
-	cl, current, err := s.account(a.ID)
-	if err != nil {
-		return UpstreamResponse{}, err
+func headerValueFold(h http.Header, name string) string {
+	for k, vals := range h {
+		if strings.EqualFold(k, name) && len(vals) > 0 {
+			return strings.TrimSpace(vals[0])
+		}
 	}
-	if current.Family != ProviderAgy {
-		return UpstreamResponse{}, ProblemForState(ReasonProviderUnsupported, "")
+	return ""
+}
+
+func parseRetryAfterHeader(value string, now time.Time) *time.Time {
+	if value == "" {
+		return nil
 	}
-	return cl.usage(ctx, current, true)
+	if seconds, err := strconv.ParseInt(value, 10, 64); err == nil && seconds >= 0 {
+		seconds = min(seconds, int64(defaultUsageRateLimitCap/time.Second))
+		t := now.Add(time.Duration(seconds) * time.Second)
+		return &t
+	}
+	if date, err := http.ParseTime(value); err == nil && !date.Before(now) {
+		delay := min(date.Sub(now), defaultUsageRateLimitCap)
+		t := now.Add(delay)
+		return &t
+	}
+	return nil
 }

@@ -4,6 +4,8 @@ package diagnosticcontract
 const (
 	CodeProviderProxyAddressNotAllowed      = "provider_proxy_address_not_allowed"
 	CodeProviderProxyPrivateHTTPAckRequired = "provider_proxy_private_http_acknowledgement_required"
+	CodeProviderProxyAccountNotFound        = "provider_proxy_account_not_found"
+	CodeProviderProxyAccountRecheckInelig   = "provider_proxy_account_recheck_ineligible"
 	CodeProviderProxyAgentUnsupported       = "provider_proxy_agent_unsupported"
 	CodeProviderProxyClientKeyRefused       = "provider_proxy_client_key_refused"
 	CodeProviderProxyManagementKeyRefused   = "provider_proxy_management_key_refused"
@@ -17,6 +19,8 @@ const (
 var providerProxyDiagnosticCodeSpecs = []DiagnosticCodeSpec{
 	{Code: CodeProviderProxyAddressNotAllowed, Category: CategoryProvider},
 	{Code: CodeProviderProxyPrivateHTTPAckRequired, Category: CategoryProvider},
+	{Code: CodeProviderProxyAccountNotFound, Category: CategoryProvider},
+	{Code: CodeProviderProxyAccountRecheckInelig, Category: CategoryProvider},
 	{Code: CodeProviderProxyAgentUnsupported, Category: CategoryProvider},
 	{Code: CodeProviderProxyClientKeyRefused, Category: CategoryProvider},
 	{Code: CodeProviderProxyManagementKeyRefused, Category: CategoryProvider},

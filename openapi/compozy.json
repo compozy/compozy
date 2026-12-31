@@ -37015,6 +37015,14 @@
           },
           "enabled": {
             "type": "boolean"
+          },
+          "reason": {
+            "enum": [
+              "verify_endpoint_unavailable",
+              "management_key_missing",
+              "management_key_refused"
+            ],
+            "type": "string"
           }
         },
         "required": [
@@ -104858,6 +104866,104 @@
           }
         },
         "summary": "Check and save the provider proxy (experimental)",
+        "tags": [
+          "providers"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ],
+        "x-stability": "experimental"
+      }
+    },
+    "/api/provider-proxy/accounts/{account_id}/recheck": {
+      "post": {
+        "operationId": "recheckProviderProxyAccount",
+        "parameters": [
+          {
+            "description": "Provider proxy account ID",
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderProxyStatus"
+                }
+              }
+            },
+            "description": "Provider proxy state"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid connection"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Operator required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Provider proxy account not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Provider proxy account cannot be rechecked"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Cannot recheck the provider proxy account"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Recheck one provider proxy account (experimental)",
         "tags": [
           "providers"
         ],

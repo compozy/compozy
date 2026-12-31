@@ -73,6 +73,7 @@ func (r *providerUsageRuntime) UsageMetrics() map[string]any {
 		accounts, changes := r.proxy.Metrics()
 		result["provider_proxy_accounts"] = accounts
 		result["provider_proxy_pool_changes_total"] = changes
+		result["provider_proxy_recheck_total"] = r.proxy.RecheckMetrics()
 	}
 	return result
 }

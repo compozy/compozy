@@ -794,5 +794,6 @@
     "Check and save the provider proxy (experimental)": "Verificar e salvar o proxy dos provedores (experimental)",
     "Change the provider proxy settings (experimental)": "Alterar as configurações do proxy dos provedores (experimental)",
     "Delete the provider proxy connection (experimental)": "Excluir a conexão com o proxy dos provedores (experimental)",
-    "Check the provider proxy (experimental)": "Verificar o proxy dos provedores (experimental)"
+    "Check the provider proxy (experimental)": "Verificar o proxy dos provedores (experimental)",
+    "Recheck one provider proxy account (experimental)": "Reverificar uma conta do proxy dos provedores (experimental)"
 }

@@ -224,6 +224,7 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"DELETE /api/provider-proxy",
 		"GET /api/provider-proxy",
 		"PATCH /api/provider-proxy",
+		"POST /api/provider-proxy/accounts/:account_id/recheck",
 		"POST /api/provider-proxy/check",
 		"PUT /api/provider-proxy",
 		"GET /api/profiles",
