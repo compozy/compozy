@@ -9,6 +9,7 @@ export type DesktopTargetId =
   | "mac-x64"
   | "linux-appimage"
   | "linux-deb"
+  | "linux-pacman"
   | "windows-x64";
 
 export interface DesktopTarget {
@@ -31,6 +32,13 @@ export const DESKTOP_TARGETS: readonly DesktopTarget[] = [
     suffix: "-linux-x64.AppImage",
   },
   { id: "linux-deb", os: "Linux", arch: "x64", format: "deb", suffix: "-linux-x64.deb" },
+  {
+    id: "linux-pacman",
+    os: "Linux",
+    arch: "x64",
+    format: "pacman",
+    suffix: "-linux-x64.pacman",
+  },
   {
     id: "windows-x64",
     os: "Windows",
@@ -95,6 +103,18 @@ export const COMMAND_TARGETS: readonly CommandTarget[] = [
     arch: "ARM64",
     format: "rpm",
     pattern: "compozy-{version}-1.aarch64.rpm",
+  },
+  {
+    os: "Linux",
+    arch: "x64",
+    format: "pacman",
+    pattern: "compozy-{version}-1-x86_64.pkg.tar.zst",
+  },
+  {
+    os: "Linux",
+    arch: "ARM64",
+    format: "pacman",
+    pattern: "compozy-{version}-1-aarch64.pkg.tar.zst",
   },
   { os: "Windows", arch: "x64", format: "ZIP", pattern: WINDOWS_COMMAND_ASSET },
 ];

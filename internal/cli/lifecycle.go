@@ -123,6 +123,12 @@ func managedRecommendation(manager string, action string) string {
 			return "Use `sudo dnf remove compozy` or the package name used to install CompozyOS."
 		}
 		return "Use `sudo dnf upgrade compozy` or the package name used to install CompozyOS."
+	case strings.Contains(normalizedManager, "pacman"), strings.Contains(normalizedManager, "arch"):
+		if strings.Contains(normalizedAction, lifecycleUninstallKey) {
+			return "Use `sudo pacman -R compozy` or the package name used to install CompozyOS."
+		}
+		return "Download the latest CompozyOS package from https://github.com/compozy/compozy/releases/latest " +
+			"and install it with `sudo pacman -U`."
 	default:
 		return "Use the package manager that set COMPOZY_MANAGED instead of mutating this install directly."
 	}

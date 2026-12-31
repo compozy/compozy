@@ -208,6 +208,22 @@ func TestManagedRecommendationReportsNPMCommands(t *testing.T) {
 	})
 }
 
+func TestManagedRecommendationReportsPacmanCommands(t *testing.T) {
+	t.Run("Should report pacman lifecycle commands for pacman-managed installs", func(t *testing.T) {
+		t.Parallel()
+
+		update := managedRecommendation("archlinux", "update CompozyOS")
+		if !strings.Contains(update, "/releases/latest") || !strings.Contains(update, "`sudo pacman -U`") {
+			t.Fatalf("managedRecommendation(update) = %q, want release download with pacman -U", update)
+		}
+
+		uninstall := managedRecommendation("pacman", "uninstall CompozyOS")
+		if !strings.Contains(uninstall, "`sudo pacman -R compozy`") {
+			t.Fatalf("managedRecommendation(uninstall) = %q, want pacman remove command", uninstall)
+		}
+	})
+}
+
 func newPurgeCheckout(t *testing.T, relative string) (commandDeps, compozyconfig.HomePaths, string) {
 	t.Helper()
 	deps := newWorkspaceTestDeps(t, &stubClient{})

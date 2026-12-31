@@ -26,6 +26,7 @@ const DESKTOP_ASSETS = [
   "mac-x64.dmg",
   "linux-x64.AppImage",
   "linux-x64.deb",
+  "linux-x64.pacman",
   "win-x64.exe",
 ] as const;
 
@@ -45,6 +46,7 @@ function release(
     "compozy_darwin_arm64.tar.gz",
     `compozy_${bare}_amd64.deb`,
     `compozy-${bare}-1.aarch64.rpm`,
+    `compozy-${bare}-1-x86_64.pkg.tar.zst`,
     ...(desktop ? DESKTOP_ASSETS.map(suffix => `CompozyOS-${bare}-${suffix}`) : []),
   ];
   return {
@@ -94,6 +96,7 @@ describe("desktop release selection", () => {
       ["mac-x64", assetUrl("v0.5.3", "CompozyOS-0.5.3-mac-x64.dmg")],
       ["linux-appimage", assetUrl("v0.5.3", "CompozyOS-0.5.3-linux-x64.AppImage")],
       ["linux-deb", assetUrl("v0.5.3", "CompozyOS-0.5.3-linux-x64.deb")],
+      ["linux-pacman", assetUrl("v0.5.3", "CompozyOS-0.5.3-linux-x64.pacman")],
       ["windows-x64", assetUrl("v0.5.3", "CompozyOS-0.5.3-win-x64.exe")],
     ]);
     expect(selected.checksums?.url).toBe(assetUrl("v0.5.3", "checksums.txt"));
@@ -103,6 +106,7 @@ describe("desktop release selection", () => {
       "compozy_darwin_arm64.tar.gz",
       "compozy_0.5.3_amd64.deb",
       "compozy-0.5.3-1.aarch64.rpm",
+      "compozy-0.5.3-1-x86_64.pkg.tar.zst",
       "compozy_windows_x86_64.zip",
     ]);
   });
@@ -215,7 +219,11 @@ describe("download offer", () => {
       [
         "Linux",
         "Desktop app",
-        ["CompozyOS-0.5.5-linux-x64.AppImage", "CompozyOS-0.5.5-linux-x64.deb"],
+        [
+          "CompozyOS-0.5.5-linux-x64.AppImage",
+          "CompozyOS-0.5.5-linux-x64.deb",
+          "CompozyOS-0.5.5-linux-x64.pacman",
+        ],
       ],
       ["Windows", "Desktop app", ["CompozyOS-0.5.5-win-x64.exe"]],
     ]);
@@ -238,7 +246,14 @@ describe("download offer", () => {
       commandGroups(ready).map(group => [group.label, group.items.map(item => item.fileName)])
     ).toEqual([
       ["macOS", ["compozy_darwin_arm64.tar.gz"]],
-      ["Linux", ["compozy_0.5.5_amd64.deb", "compozy-0.5.5-1.aarch64.rpm"]],
+      [
+        "Linux",
+        [
+          "compozy_0.5.5_amd64.deb",
+          "compozy-0.5.5-1.aarch64.rpm",
+          "compozy-0.5.5-1-x86_64.pkg.tar.zst",
+        ],
+      ],
       ["Windows", ["compozy_windows_x86_64.zip"]],
     ]);
   });

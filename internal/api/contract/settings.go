@@ -279,6 +279,7 @@ const (
 	SettingsUpdateInstallAPT          SettingsUpdateInstallMethod = "apt"
 	SettingsUpdateInstallDNF          SettingsUpdateInstallMethod = "dnf"
 	SettingsUpdateInstallRPM          SettingsUpdateInstallMethod = "rpm"
+	SettingsUpdateInstallPacman       SettingsUpdateInstallMethod = "pacman"
 	SettingsUpdateInstallScoop        SettingsUpdateInstallMethod = "scoop"
 	SettingsUpdateInstallGo           SettingsUpdateInstallMethod = "go-install"
 	SettingsUpdateInstallDesktopApp   SettingsUpdateInstallMethod = "desktop-app"

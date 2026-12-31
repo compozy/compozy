@@ -15267,6 +15267,7 @@ export type SettingsUpdateRuntimePayload = {
     | "apt"
     | "dnf"
     | "rpm"
+    | "pacman"
     | "scoop"
     | "go-install"
     | "desktop-app"

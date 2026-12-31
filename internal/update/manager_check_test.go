@@ -1002,6 +1002,10 @@ func TestManagerCheck(t *testing.T) {
 			"compozy-1.1.0-1.aarch64.rpm",
 			"compozy-1.1.0-1.x86_64.rpm.sbom.json",
 			"compozy-1.1.0-1.x86_64.rpm",
+			"CompozyOS-1.1.0-linux-x64.pacman",
+			"compozy-1.1.0-1-aarch64.pkg.tar.zst",
+			"compozy-1.1.0-1-x86_64.pkg.tar.zst.sbom.json",
+			"compozy-1.1.0-1-x86_64.pkg.tar.zst",
 			"compozy_1.1.0_amd64.deb.sbom.json",
 			"compozy_1.1.0_amd64.deb",
 			"compozy_1.1.0_arm64.deb",
@@ -1040,6 +1044,28 @@ func TestManagerCheck(t *testing.T) {
 				tools: []string{"rpm"},
 				arch:  runtimeArchARM64,
 				want:  "Use `sudo rpm -U " + downloads + "compozy-1.1.0-1.aarch64.rpm`.",
+			},
+			{
+				name:  "Should install the .pkg.tar.zst file with pacman on amd64",
+				tools: []string{"pacman"},
+				arch:  runtimeArchAMD64,
+				want: "Use `curl -fLO " + downloads + "compozy-1.1.0-1-x86_64.pkg.tar.zst && " +
+					"sudo pacman -U ./compozy-1.1.0-1-x86_64.pkg.tar.zst`.",
+			},
+			{
+				name:  "Should install the .pkg.tar.zst file with pacman on arm64",
+				tools: []string{"pacman"},
+				arch:  runtimeArchARM64,
+				want: "Use `curl -fLO " + downloads + "compozy-1.1.0-1-aarch64.pkg.tar.zst && " +
+					"sudo pacman -U ./compozy-1.1.0-1-aarch64.pkg.tar.zst`.",
+			},
+			{
+				name:     "Should point a declared pacman install at the release package",
+				declared: "archlinux",
+				tools:    []string{"pacman"},
+				arch:     runtimeArchAMD64,
+				want: "Download the CompozyOS package for this computer from " + release.ReleaseURL +
+					" and install it with your package manager.",
 			},
 			{
 				name:     "Should keep the repository command of a declared manager",

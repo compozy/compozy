@@ -40,9 +40,6 @@ func (a *Authority) verifyRemoteInventory(ctx context.Context, commit ChannelCom
 	if err != nil {
 		return nil, errorWithCode(ErrorVerificationFailed, err)
 	}
-	_, hasWindows := commit.Files[path.Join(ChannelDirectory, ManifestWindows)]
-	required := DesktopArtifactNames(version, !hasWindows)
-	required = append(required, CompatibilityFile)
 	byName := make(map[string]Artifact, len(remote))
 	for _, artifact := range remote {
 		if artifact.Size <= 0 {
@@ -53,6 +50,13 @@ func (a *Authority) verifyRemoteInventory(ctx context.Context, commit ChannelCom
 		}
 		byName[artifact.Name] = artifact
 	}
+	_, hasWindows := commit.Files[path.Join(ChannelDirectory, ManifestWindows)]
+	required := DesktopArtifactNames(version, !hasWindows)
+	if !publishesLinuxPacman(version) {
+		pacman := linuxPacmanArtifactName(version)
+		required = slices.DeleteFunc(required, func(name string) bool { return name == pacman })
+	}
+	required = append(required, CompatibilityFile)
 	artifacts := make([]Artifact, 0, len(required))
 	for _, name := range required {
 		artifact, ok := byName[name]
