@@ -6301,6 +6301,36 @@ describe("SessionList breadth and Group by", () => {
     ).toBe(1);
   });
 
+  // CodeRabbit full review: a collapsed folder partition keeps its total but lists no rows, so the
+  // shelf header counts the partitions' totals and never changes when a folder opens.
+  it("Should count a foldered Pinned shelf from its partitions' totals, folded or not", () => {
+    const part = (total: number, overrides = {}) => ({
+      ...sessionListCatalogFixture({ total, ...overrides }),
+      countOnly: false,
+      showNavigation: false,
+    });
+    const alone = { multi: null, scoped: null };
+    const shelf = (partitions: Map<string, ReturnType<typeof part>>) => ({
+      ...view,
+      shelf: "pinned" as const,
+      partitions,
+    });
+    const shown = buildSessionListThreads([sessions[0]!], "");
+
+    // The open root lists its row; the folded Releases folder lists none and holds 2.
+    const folded = new Map([
+      ["root", part(1)],
+      ["sf-releases", part(2, { countOnly: true })],
+    ]);
+    expect(sessionListHeaderCount(shelf(folded), undefined, shown, "", alone)).toBe(3);
+    const loading = new Map([...folded, ["sf-releases", part(2, { loading: true })]]);
+    expect(sessionListHeaderCount(shelf(loading), undefined, shown, "", alone)).toBeNull();
+    // The active list keeps counting what it shows.
+    expect(
+      sessionListHeaderCount({ ...shelf(folded), shelf: "active" }, undefined, shown, "", alone)
+    ).toBe(1);
+  });
+
   it("Should count every computer in view before the Filter claims no match", () => {
     const source = (read: string, all?: number) =>
       ({

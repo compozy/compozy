@@ -31,6 +31,7 @@ import {
   buildTogetherProjectGroups,
 } from "../../lib/session-list-together";
 import { sessionComputerOf } from "../../lib/session-row-ref";
+import { shelfLocationSessions } from "../../lib/session-list-shelf-location";
 import type { SessionPayload } from "../../types";
 import {
   SessionListAlwaysOnReadFallback,
@@ -259,7 +260,8 @@ export function SessionListTogetherFlatBody({
         <SessionListBadgeContext value={badgeOf}>
           <SessionListShelfLocation
             shelf={view.shelf}
-            sessions={mergedSessions}
+            // Every rendered row, context parents included, reads its folder segment.
+            sessions={shelfLocationSessions(threads)}
             badgeOf={badgeOf}
             readable={session => sessionComputerReadable(computerMap, session)}
           >

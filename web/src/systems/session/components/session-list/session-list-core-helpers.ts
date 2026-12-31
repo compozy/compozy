@@ -44,7 +44,7 @@ export function openToolbarSession(
  * several computers or a remote one count from each computer's served totals for the shelf, and no
  * count shows until each computer answers; every other list counts its own rows, as before.
  * A label-grouped Pinned shelf counts its head read's total, and a label-grouped Always-on shelf
- * shows no count.
+ * shows no count; on one local computer, folder partitions count their settled totals.
  */
 export function sessionListHeaderCount(
   view: SessionListViewModel,
@@ -61,16 +61,38 @@ export function sessionListHeaderCount(
   const labelGrouped = groupedShelf && Boolean(view.labelView?.groupBy);
   if (labelGrouped && view.shelf === "always_on") return null;
   if (!groupedShelf || (!multi?.multiComputerVisible && scoped === null)) {
-    return labelGrouped
-      ? settledTotal(view.catalog)
-      : sessionListVisibleCount(view, pinnedRead, threads, filter);
+    if (labelGrouped) return settledTotal(view.catalog);
+    // A collapsed folder partition keeps its total but lists no rows, so the shelf counts the
+    // partitions' totals rather than the rows a fold happens to show.
+    if (groupedShelf && view.partitions && view.partitions.size > 0) {
+      return partitionsTotal(view.partitions);
+    }
+    return sessionListVisibleCount(view, pinnedRead, threads, filter);
   }
   return filter ? null : (listMatchCount(view, pinnedRead, multi, scoped) ?? null);
 }
 
-function settledTotal(catalog: SessionListViewModel["catalog"]): number | null {
-  if (!catalog || catalog.loading || catalog.failed || catalog.placeholder) return null;
-  return catalog.total ?? null;
+interface CountedRead {
+  loading: boolean;
+  failed: boolean;
+  placeholder: boolean;
+  total?: number | undefined;
+}
+
+function settledTotal(read: CountedRead | undefined): number | null {
+  if (!read || read.loading || read.failed || read.placeholder) return null;
+  return read.total ?? null;
+}
+
+/** Every partition's settled total, or no count while any one is unsettled. */
+function partitionsTotal(partitions: NonNullable<SessionListViewModel["partitions"]>) {
+  let total = 0;
+  for (const page of partitions.values()) {
+    const count = settledTotal(page);
+    if (count === null) return null;
+    total += count;
+  }
+  return total;
 }
 
 /** The header's count of what the list shows. */
