@@ -7,8 +7,10 @@
 // Boundary IN: domain components fed view models built from `_dx.md` fixtures.
 // Boundary OUT: request wiring (hooks suite), popover/overlay placement (os desktop-menubar).
 import { LocaleProvider } from "@compozy/i18n/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactElement, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createDeferred } from "@/test/event-recorder";
@@ -69,6 +71,16 @@ function trayViewModel(target: ProviderUsageTarget, used_percent: number) {
   );
 }
 
+/** Renders with a query client of its own, which each `rerender` keeps. */
+function renderWithClient(ui: ReactElement) {
+  const client = new QueryClient();
+  return render(ui, {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+}
+
 function renderPanel(props: Partial<ProviderUsagePanelProps> = {}) {
   const onRefresh = vi.fn();
   const onAction = vi.fn();
@@ -83,7 +95,7 @@ function renderPanel(props: Partial<ProviderUsagePanelProps> = {}) {
       {...next}
     />
   );
-  const utils = render(panel());
+  const utils = renderWithClient(panel());
   return {
     ...utils,
     onAction,
@@ -609,8 +621,10 @@ describe("Provider usage components", () => {
         await user.click(accountTrigger("acc_theo"));
         const theo = within(account("acc_theo"));
         await user.click(theo.getByRole("button", { name: TEST_THEO }));
+        await waitFor(() =>
+          expect(theo.getByRole("status")).toHaveTextContent("Testing the account")
+        );
         expect(run).toHaveBeenCalledWith("acc_theo");
-        expect(theo.getByRole("status")).toHaveTextContent("Testing the account");
         expect(theo.getByRole("button", { name: TEST_THEO })).toBeDisabled();
 
         await act(async () => answer.resolve());
@@ -657,7 +671,7 @@ describe("Provider usage components", () => {
             <ProviderUsagePanel connection={connection} isMacHost title="Usage" viewModel={mixed} />
           </LocaleProvider>
         );
-        const { rerender } = render(panel("en"));
+        const { rerender } = renderWithClient(panel("en"));
         await user.click(accountTrigger("acc_theo"));
         const theo = within(account("acc_theo"));
         await user.click(theo.getByRole("button", { name: TEST_THEO }));
