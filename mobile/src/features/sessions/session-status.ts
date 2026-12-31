@@ -71,6 +71,11 @@ const MONITORING: BadgeEntry = {
   word: m.mobile_status_monitoring,
 };
 
+const WAITING_FOR_QUOTA: BadgeEntry = {
+  state: quiet("delegated"),
+  word: status.session_status_waiting_for_quota,
+};
+
 type BadgeSource = Pick<SessionSummary, "badge"> &
   Partial<Pick<SessionSummary, "waiting_on" | "attention_acknowledged">>;
 
@@ -79,6 +84,7 @@ function entryOf({ badge, waiting_on, attention_acknowledged }: BadgeSource): Ba
   if (attention_acknowledged)
     return { state: quiet("delegated"), word: status.session_status_answer_pending };
   if (badge === "waiting" && waiting_on === "monitor") return MONITORING;
+  if (badge === "waiting" && waiting_on === "provider_quota") return WAITING_FOR_QUOTA;
   return BADGES[badge] ?? BADGES.unknown;
 }
 
