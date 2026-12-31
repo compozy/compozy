@@ -243,15 +243,6 @@ func (s *Service) poll(ctx context.Context, cfg config.ProviderProxyConfig) (Sta
 		return s.Status(), ctx.Err()
 	}
 	clientChecked := err == nil || isManagementKeyRefused(err)
-	if clientChecked && isManagementKeyRefused(err) && len(info.Owners) == 0 {
-		owners, modelErr := cl.ModelOwners(ctx)
-		if modelErr != nil && ctx.Err() != nil {
-			return s.Status(), ctx.Err()
-		}
-		if modelErr == nil {
-			info.Owners = owners
-		}
-	}
 	s.publishResult(cfg, cl, info, err, clientChecked)
 	return s.Status(), err
 }
