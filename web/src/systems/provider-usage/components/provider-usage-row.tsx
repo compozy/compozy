@@ -89,8 +89,8 @@ function RowMeter({
         <bdi className={cn("font-medium", limitInk(limit.remaining, stale))} dir="ltr">
           {formatRemaining(limit.remaining, locale)}
         </bdi>
-        <bdi className="text-end text-muted-foreground" dir="auto">
-          {formatResetWait(limit.resetsAt, now, locale)}
+        <bdi className="line-clamp-2 min-w-0 text-end text-muted-foreground" dir="auto">
+          {formatResetWait(limit, now, locale)}
         </bdi>
       </span>
       <ProviderUsageQuotaBar
@@ -171,7 +171,7 @@ function accessibleName(
     row.alias === name ? null : row.alias,
     row.plan,
     reading,
-    limit ? formatResetsIn(limit.resetsAt, now, locale) : null,
+    limit ? formatResetsIn(limit, now, locale) : null,
     ...words,
   ]
     .filter(Boolean)

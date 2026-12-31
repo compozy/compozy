@@ -6,7 +6,7 @@ import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@compozy/
 import { useMediaQuery } from "@/hooks/use-media-query";
 
 import { TAB, WINDOWS } from "../window-tabs-shared/fixtures";
-import { leaf, type DraftTab, type DraftWindow } from "../window-tabs-shared/model";
+import { leadWindowId, leaf, type DraftTab, type DraftWindow } from "../window-tabs-shared/model";
 import { OsTabBar } from "../window-tabs-shared/os-tab-bar";
 import { WindowShell } from "../window-tabs-shared/shell";
 import { WindowBody } from "../window-tabs-shared/window-bodies";
@@ -33,6 +33,7 @@ export function UsageDesk({ model, surface }: UsageDeskProps) {
   const [usageOpen, setUsageOpen] = useState(surface === "window");
   const tabs = usageOpen ? [TAB.dash, TAB.auth, USAGE_TAB] : [TAB.dash, TAB.auth, TAB.review];
   const onUsage = activeTab === USAGE_TAB.id;
+  const activeWindow = leadWindowId(tabs.find(tab => tab.id === activeTab) ?? TAB.auth);
   return (
     <WindowShell
       bar={
@@ -85,7 +86,7 @@ export function UsageDesk({ model, surface }: UsageDeskProps) {
           wide
         />
       ) : (
-        <WindowBody window={activeTab === TAB.dash.id ? WINDOWS.dash! : WINDOWS.auth!} />
+        <WindowBody window={DESK_WINDOWS[activeWindow]!} />
       )}
     </WindowShell>
   );

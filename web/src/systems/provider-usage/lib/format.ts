@@ -52,26 +52,32 @@ export function formatWait(
   return formatDuration(Math.floor((at - now) / MINUTE_MS), locale);
 }
 
+/** A reset as a time, or in the provider's own words when it gives no time. */
+interface ReportedReset {
+  resetsAt: number | null;
+  resetText: string;
+}
+
 /**
  * A reset for the narrow end of a row: "2h 10m", "Resetting…" once the time has passed (clock
- * skew never yields a negative value), "No reset time" when the provider gave none.
+ * skew never yields a negative value), else the provider's words or "No reset time".
  */
 export function formatResetWait(
-  resetsAt: number | null,
+  { resetsAt, resetText }: ReportedReset,
   now: number,
   locale: Locale = getLocale()
 ): string {
-  if (resetsAt === null) return m.web_core_usage_no_reset_time({}, { locale });
+  if (resetsAt === null) return resetText || m.web_core_usage_no_reset_time({}, { locale });
   return formatWait(resetsAt, now, locale) ?? m.web_core_resetting({}, { locale });
 }
 
-/** "resets in 2h 10m", for an accessible name; nothing without a time. */
+/** "resets in 2h 10m" or the provider's words, for an accessible name; nothing without both. */
 export function formatResetsIn(
-  resetsAt: number | null,
+  { resetsAt, resetText }: ReportedReset,
   now: number,
   locale: Locale = getLocale()
 ): string | null {
-  if (resetsAt === null) return null;
+  if (resetsAt === null) return resetText || null;
   const wait = formatWait(resetsAt, now, locale);
   return wait === null
     ? m.web_core_resetting({}, { locale })
@@ -96,7 +102,7 @@ export function formatMoment(at: number, now: number, locale: Locale = getLocale
 
 /** When a limit comes back, as a date: the provider's own words stand in for a missing time. */
 export function formatResetMoment(
-  { resetsAt, resetText }: { resetsAt: number | null; resetText: string },
+  { resetsAt, resetText }: ReportedReset,
   now: number,
   locale: Locale = getLocale()
 ): string {

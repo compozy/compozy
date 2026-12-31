@@ -38,7 +38,7 @@ export const meta = definePrototype({
 
 const SCENES: Record<string, UsageScene> = {
   accounts: { set: "all" },
-  "account-open": { set: "all", openId: "claude-alex", pinnedId: "claude-alex" },
+  "account-open": { set: "all", openId: "claude-alex" },
   mixed: { set: "mixed" },
   "one-account": { set: "one", openId: "claude-alex" },
   many: { set: "many" },
