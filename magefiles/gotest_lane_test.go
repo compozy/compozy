@@ -1,9 +1,9 @@
 //go:build mage
 
 // Suite: Hermetic Go test lane policy
-// Invariant: Unit-test shards partition every main-module package and split-package test exactly once
+// Invariant: Unit and integration shards partition each lane's packages and split tests exactly once
 // under the duration-weighted (census) assignment; the SDK module remains a separate, single CI lane.
-// Boundary IN: Mage package selection, census weighting, concurrency policy, and environment scrubbing.
+// Boundary IN: Integration matrix, Mage selection, census weights, concurrency, and environment scrubbing.
 // Boundary OUT: GitHub Actions runner orchestration in .github/workflows/ci.yml.
 
 package main
@@ -22,6 +22,7 @@ import (
 	"testing"
 
 	"github.com/compozy/compozy/internal/e2elane"
+	"gopkg.in/yaml.v3"
 )
 
 func TestGoUnitTestPackageLimitFor(t *testing.T) {
@@ -207,17 +208,20 @@ func TestShouldRunSDKGoTests(t *testing.T) {
 
 func TestIntegrationPackageShardsCoverEveryTestOnce(t *testing.T) {
 	t.Parallel()
-	for _, packagePath := range []string{"github.com/compozy/compozy/internal/daemon", "github.com/compozy/compozy/internal/store"} {
+	for packagePath, total := range map[string]int{
+		compozyModulePath + "internal/daemon": 5,
+		goIntegrationStorePackage:             6,
+	} {
 		t.Run(packagePath, func(t *testing.T) {
-			tests := []string{"TestAlpha", "TestBeta", "TestGamma", "TestDelta"}
+			tests := []string{"TestAlpha", "TestBeta", "TestGamma", "TestDelta", "TestEpsilon", "TestZeta", "TestEta"}
 			assigned := []string{}
-			for index := range 3 {
+			for index := range total {
 				invocations, err := shardGoPackageTestInvocations(
 					[]string{packagePath},
 					packagePath,
 					tests,
 					nil,
-					goTestShard{index: index, total: 3},
+					goTestShard{index: index, total: total},
 				)
 				if err != nil {
 					t.Fatal(err)
@@ -504,6 +508,77 @@ func TestGlobalDBIntegrationConcurrency(t *testing.T) {
 
 func TestIntegrationUnifiedPartition(t *testing.T) {
 	t.Parallel()
+	t.Run("Should distribute slow daemon tests across all five workflow shards exactly once", func(t *testing.T) {
+		t.Parallel()
+		data, err := os.ReadFile(filepath.Join(".github", "workflows", "go-integration.yml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		type matrixEntry struct {
+			Group string
+			Index *int `yaml:"shard_index"`
+			Total int  `yaml:"shard_total"`
+		}
+		var workflow struct {
+			Jobs map[string]struct {
+				Strategy struct {
+					Matrix struct {
+						Include []matrixEntry
+					}
+				}
+			}
+		}
+		if err := yaml.Unmarshal(data, &workflow); err != nil {
+			t.Fatal(err)
+		}
+
+		const pkg = compozyModulePath + "internal/daemon"
+		const total = 5
+		// With uniform weights, the first and last tests would share a shard.
+		tests := map[string][]string{pkg: {
+			"TestBoot", "TestCredentials", "TestHealth", "TestLoop", "TestReceipt", "TestRestart",
+		}}
+		census := &goTestCensus{
+			DefaultSplitTestSeconds: 1,
+			SplitTests: map[string]float64{
+				pkg + "#TestBoot":        161,
+				pkg + "#TestCredentials": 105,
+				pkg + "#TestLoop":        233,
+				pkg + "#TestReceipt":     138,
+				pkg + "#TestRestart":     195,
+			},
+		}
+		var assigned []string
+		for _, row := range workflow.Jobs["integration"].Strategy.Matrix.Include {
+			if row.Group != "daemon" {
+				continue
+			}
+			if row.Index == nil || *row.Index < 0 || *row.Index >= total || row.Total != total {
+				t.Fatalf("invalid daemon shard: %+v", row)
+			}
+			shard := goTestShard{index: *row.Index, total: row.Total}
+			invocations := goIntegrationTestInvocationsForShard(row.Group, shard, tests, census)
+			if len(invocations) != 1 || !slices.Equal(invocations[0].packages, []string{pkg}) {
+				t.Fatalf("daemon shard %d invocations = %+v", shard.index, invocations)
+			}
+			selected := invocations[0].tests
+			slow := 0
+			for _, name := range selected {
+				if _, measured := census.SplitTests[pkg+"#"+name]; measured {
+					slow++
+				}
+			}
+			if slow != 1 {
+				t.Fatalf("daemon shard %d selected %v, want one slow test", shard.index, selected)
+			}
+			assigned = append(assigned, selected...)
+		}
+		slices.Sort(assigned)
+		slices.Sort(tests[pkg])
+		if !slices.Equal(assigned, tests[pkg]) {
+			t.Fatalf("daemon assignments = %v, want exactly %v", assigned, tests[pkg])
+		}
+	})
 	t.Run("Should cover every qualified test once with bounded package invocations", func(t *testing.T) {
 		t.Parallel()
 		tests := map[string][]string{

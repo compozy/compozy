@@ -92,13 +92,13 @@ Both gates always run and fail when `Detect changes` fails. The fast PR lane sel
 
 The full Go integration lane uses `go-integration.yml`: CI calls it for main,
 merge groups, nightly, manual and selected heavy PR runs; Release makes the sole call for release PRs and
-requires its success before the release dry-run. Its eight shards reserve three
-runners for daemon, two for globaldb and three for other packages. Go's selected
+requires its success before the release dry-run. Its 14 shards reserve five
+runners for daemon, six for globaldb and three for other packages. Go's selected
 source files with and without `integration` determine exact test run lists; unit
 tests and functions owned by the E2E plan run in their existing lanes. Race checks
 stay enabled, with the unit lane's modernc-only checkptr exception and four parallel
 tests; the weekly `go-checkptr.yml` retains full pointer checks. Main CI runs are
-not cancelled and save a separate build/test cache for each integration group/shard.
+not cancelled. All integration shards restore the shared `go-race` build cache.
 Census refresh accepts completed same-repository shard receipts from failed or
 successful CI/Release runs, including opt-in and release PRs, and preserves missing
 observations. Compare actual shard wall times and runner-minutes before reducing

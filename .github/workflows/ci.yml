@@ -661,7 +661,7 @@ jobs:
   # Main, merge groups, nightly and ci:full PRs own full integration here.
   # Release PRs call the same reusable workflow from Release, gating dry-run.
   # Integration shards restore the canonical go-race build cache instead of
-  # saving nine per-shard entries that overflow GitHub's 10 GB cache cap.
+  # saving a separate entry for each shard under GitHub's 10 GB cache cap.
   go-integration:
     name: Go integration
     needs: changes
