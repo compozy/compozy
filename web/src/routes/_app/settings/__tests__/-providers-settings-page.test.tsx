@@ -9,7 +9,8 @@
 // The Provider proxy group states what the proxy does and the one step that repairs it, in each
 // locale. It warns about cleartext before a key leaves the form, keeps no key after the form closes,
 // sends the present route of each provider with an edit, and changes nothing after a refusal. A
-// provider that uses the proxy shows its route in place of its sign-in.
+// provider that uses the proxy shows its route in place of its sign-in. Accounts that are counted and
+// not available are not ready. A hidden inventory does not say that.
 // Boundary IN: the route page, its page hook, the settings adapters over a stubbed `fetch`.
 // Boundary OUT: the router (only route matching).
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
@@ -706,6 +707,40 @@ describe("ProvidersSettingsPage provider proxy (UT-027)", () => {
     );
   });
 
+  it("Should send a changed exception with the client key that a saved address did not have", async () => {
+    const user = userEvent.setup();
+    const proxy = proxyDaemon({
+      ...codexDirectStatus(),
+      enabled: false,
+      has_client_key: false,
+      state: "off",
+    });
+    renderPage(PROXY_PROVIDERS, 200, proxy);
+
+    await user.click(await findProxyPart("edit"));
+    await user.click(await screen.findByRole("switch", { name: "Use the direct sign-in Codex" }));
+    // The daemon cannot test the connection without a client key.
+    expect(proxyPart("editor-save")).toBeDisabled();
+    await user.type(screen.getByLabelText("Client key"), CLIENT_KEY);
+    await user.click(proxyPart("editor-save"));
+
+    await waitFor(() =>
+      expect(proxy.requests).toEqual([
+        {
+          method: "PUT",
+          path: PROXY_PATH,
+          body: {
+            base_url: "http://127.0.0.1:8317",
+            // The form shows the management key as saved, so the daemon must keep it.
+            keys_from_vault: true,
+            client_key: CLIENT_KEY,
+            providers: { claude: "automatic", codex: "automatic", agy: "automatic" },
+          },
+        },
+      ])
+    );
+  });
+
   it("Should save an exception, and return a provider to the proxy only when asked", async () => {
     const user = userEvent.setup();
     const proxy = proxyDaemon(connectedProxyStatus());
@@ -780,6 +815,50 @@ describe("ProvidersSettingsPage provider proxy (UT-027)", () => {
     expect(screen.queryAllByRole("button")).toEqual([]);
     for (const toggle of screen.getAllByRole("switch")) {
       expect(toggle).toHaveAttribute("data-disabled");
+    }
+  });
+
+  it.each([
+    {
+      name: "no available account as unavailable",
+      total: 1,
+      states: ["Unavailable", "Indisponível"],
+      ready: "0 ready",
+      summary: "Through the provider proxy · 0 of 1 account",
+    },
+    {
+      name: "a hidden inventory as ready",
+      total: 0,
+      states: ["Ready", "Disponível"],
+      ready: "1 ready",
+      summary: "Through the provider proxy",
+    },
+  ])("Should show $name in both locales", async ({ total, states, ready, summary }) => {
+    const status = connectedProxyStatus({
+      has_management_key: total > 0,
+      providers: [
+        proxyProvider("claude", {
+          pool: {
+            state: "unknown",
+            accounts_total: total,
+            accounts_available: 0,
+            reopens_at: null,
+          },
+        }),
+      ],
+    });
+    renderPage([provider("claude", { displayName: "Claude" })], 200, proxyDaemon(status));
+
+    const card = await screen.findByTestId("settings-page-providers-card-claude");
+    await waitFor(() => expect(card).toHaveTextContent(summary));
+    expect(screen.getByTestId("settings-page-providers-ready")).toHaveTextContent(ready);
+    for (const [index, locale] of (["en", "pt-BR"] as const).entries()) {
+      act(() => {
+        setLocalePreference(locale);
+      });
+      expect(screen.getByTestId("settings-page-providers-card-claude-status")).toHaveTextContent(
+        states[index] ?? ""
+      );
     }
   });
 
