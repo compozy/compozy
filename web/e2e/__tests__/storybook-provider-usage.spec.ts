@@ -36,6 +36,9 @@ const USAGE_COPY = {
     offline: "The proxy does not answer",
     checking: "Checking the proxy",
     hidden: "Accounts are not visible",
+    testNow: /^Test now, /,
+    testFailed: "The test failed. The account stays at its limit.",
+    testPassed: "The test passed. Sessions can use this account again.",
   },
   "pt-BR": {
     weekly: "Semanal",
@@ -49,6 +52,9 @@ const USAGE_COPY = {
     offline: "O proxy não responde",
     checking: "Verificando o proxy",
     hidden: "As contas não estão visíveis",
+    testNow: /^Testar agora, /,
+    testFailed: "O teste falhou. A conta continua no limite.",
+    testPassed: "O teste passou. As sessões podem usar esta conta de novo.",
   },
 } as const;
 const POPOVER_WIDTHS = [1440, 320] as const;
@@ -204,6 +210,19 @@ test.describe("Usage", () => {
       await captureFit(POPOVER_WIDTHS, "proxy-popover-open-account", () => expectShown(detail));
       await panel.getByRole("button", { name: copy.showWindows, exact: true }).click();
       await captureFit(POPOVER_WIDTHS, "proxy-popover-reset-windows", () => expectShown(windows));
+
+      // The first test of this story fails, and the next one passes.
+      await openStory(USAGE_STORY("account-test"));
+      const testNow = panel.getByRole("button", { name: copy.testNow });
+      await captureFit(POPOVER_WIDTHS, "proxy-popover-test-ready", () => expectShown(testNow));
+      await testNow.click();
+      await captureFit(POPOVER_WIDTHS, "proxy-popover-test-failed", () =>
+        expectShown(text(copy.testFailed))
+      );
+      await testNow.click();
+      await captureFit(POPOVER_WIDTHS, "proxy-popover-test-passed", () =>
+        expectShown(text(copy.testPassed))
+      );
 
       await openStory(USAGE_STORY("proxy-offline"));
       await captureFit(POPOVER_WIDTHS, "proxy-popover-offline", async () => {

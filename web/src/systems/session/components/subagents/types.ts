@@ -97,6 +97,10 @@ export type SubagentView = Pick<
     failure_seen?: boolean;
     attention_acknowledgeable?: boolean;
     attention_acknowledged?: boolean;
+    /** The child session waits until a provider account has quota; absent reads `false`. */
+    waiting_for_quota?: boolean;
+    /** When an account returns; absent or `null` when the time is unknown. */
+    quota_wait_until?: string | null;
     created_at: string;
     /** Absent reads as `shared` (older daemons, fixtures). */
     isolation?: SubagentIsolation;

@@ -17,6 +17,7 @@ import {
   isSessionErrorEvent,
   isFileMutationUnverifiedEvent,
 } from "@/systems/session/lib/runtime-activity-notice";
+import { isVisibleQuotaMarker } from "@/systems/session/lib/session-quota-marker";
 import { MCP_RELOADED_EVENT_TYPE } from "@/systems/session/lib/session-mcp-reload-event";
 import { isDeliberateTerminalTool } from "@/systems/session/lib/session-terminal-tools";
 import { aggregateChangedFiles } from "./session-timeline-changed-files";
@@ -258,6 +259,8 @@ function isPersistentTurnRow(row: SessionRow, options: DeriveSessionRowsOptions)
     // A session steer receipt is an inbound agent message (and may anchor a transcript mark):
     // like a sent message, keep it outside a collapsed work fold.
     if (isSessionSteerReceiptEvent(data, options.steerProvenance)) return true;
+    // How long the session waited for quota explains the gap in the conversation.
+    if (isVisibleQuotaMarker(data.marker)) return true;
     // The verifier contradicts a completion claim: keep that unresolved failure
     // visible beside the answer even when ordinary work is folded away.
     return isFileMutationUnverifiedEvent(data);

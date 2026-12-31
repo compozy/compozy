@@ -150,6 +150,7 @@ export function SessionWindowThreadPane({
           controls={controls}
           isForking={deadSession.isForking}
           onFork={deadSession.fork}
+          readOnly={threadAccess.readOnly}
           session={session}
           sessionId={sessionId}
         />

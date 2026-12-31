@@ -7,10 +7,11 @@ import { StateGlyph, TreeBranchNode, cn } from "@compozy/ui";
 
 import { useAgentIdentityView } from "@/systems/agent/hooks/use-agent-identity-view";
 
+import { useSubagentDisplay } from "../../hooks/use-subagent-display";
 import { useSubagentDrawerSelected } from "../../hooks/use-subagent-drawer-selected";
 import { SESSION_TONE_WORD_CLASS } from "../../lib/session-badge-classes";
 import { SubagentElapsed } from "../subagents/subagent-elapsed";
-import { subagentDisplay, type SubagentDisplay } from "../subagents/subagent-format";
+import { subagentWaitsForQuota, type SubagentDisplay } from "../subagents/subagent-format";
 import { subagentRuntimeWords } from "../subagents/subagent-row-format";
 import type { SubagentView } from "../subagents/types";
 import { SessionListAgentMark } from "./session-list-agent-mark";
@@ -67,7 +68,7 @@ export function SessionListSubagentRow({
 
   const drawerSelected = useSubagentDrawerSelected(subagent.id, workspaceId, computerId);
   const rowSelection = useSubagentRowSelection(bulk);
-  const display = subagentDisplay(subagent, undefined, locale);
+  const display = useSubagentDisplay(subagent);
   const identity = useAgentIdentityView(subagent.runtime.agent ?? "", { workspace, profile });
   const runtime = subagentRuntimeWords(subagent, identity.label);
   const highlighted = current || drawerSelected || rowSelection.checked;
@@ -221,7 +222,7 @@ function subagentRowTrigger({
 
 /**
  * Line 2 in the session rows' grammar: the agent's face and the provider mark, which name
- * themselves on a resting hover, then the model, or the needs-you words in its place.
+ * themselves on a resting hover, then the model, or the words of a needs-you or quota wait in its place.
  */
 function SubagentRowWho({
   subagent,
@@ -252,7 +253,7 @@ function SubagentRowWho({
         sessionId={subagent.id}
       />
       <span className="sr-only">{label}</span>
-      {subagent.attention_acknowledged ? (
+      {subagent.attention_acknowledged || subagentWaitsForQuota(subagent) ? (
         <span className="truncate">{display.word}</span>
       ) : needsYou ? (
         <NeedsYouWord display={display} />

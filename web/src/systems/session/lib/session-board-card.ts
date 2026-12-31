@@ -15,6 +15,7 @@ import { ENDED_EARLY_ATTENTION, TURN_FAILED_ATTENTION } from "./session-attentio
 import { sessionBadgeSignal } from "./session-badge";
 import { type SessionOriginKind, sessionOriginView } from "./session-origin";
 import { getBackFromLaterReason } from "./session-attention-reason";
+import { quotaWaitSpoken, quotaWaitWord, sessionWaitsForQuota } from "./session-quota-wait";
 import { sessionRowTool } from "./session-running";
 import { pendingPermissionCount } from "./session-pending-interactions";
 
@@ -55,6 +56,8 @@ export interface SessionBoardCardLineage {
 export interface SessionBoardCardWaiting {
   glyph: StateGlyphState;
   word: string;
+  /** The words for the card's name, when the visible ones hold a countdown. */
+  spoken?: string;
 }
 
 function needsYouReason(
@@ -158,9 +161,18 @@ export function sessionBoardCardLineage(
 /** A parked card's footer names the wake source it waits on (Waiting column, #1075). */
 export function sessionBoardCardWaiting(
   session: SessionBoardPayload,
-  locale: Locale = getLocale()
+  locale: Locale = getLocale(),
+  now: number = Date.now()
 ): SessionBoardCardWaiting | null {
   if (session.badge !== "waiting") return null;
+  if (sessionWaitsForQuota(session)) {
+    const until = session.quota_wait?.until;
+    return {
+      glyph: "delegated",
+      word: quotaWaitWord(until, now, locale),
+      spoken: quotaWaitSpoken(until, now, locale),
+    };
+  }
   return session.waiting_on === "monitor"
     ? { glyph: "monitoring", word: m.session_list_monitoring({}, { locale }) }
     : { glyph: "delegated", word: m.session_list_waiting({}, { locale }) };

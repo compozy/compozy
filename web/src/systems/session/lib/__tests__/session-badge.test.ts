@@ -126,6 +126,15 @@ describe("session badge dictionary", () => {
       attention: "none",
       speaks: true,
     });
+    // A wait for quota keeps the delegated ring and tells itself apart in words.
+    expect(sessionBadgeSignal("waiting", "provider_quota")).toMatchObject({
+      state: "delegated",
+      tone: "neutral",
+      label: "waiting",
+      displayLabel: "Waiting for quota",
+      attention: "none",
+      speaks: true,
+    });
     // A missing reason keeps the sessions mark; waiting_on never alters another badge.
     expect(sessionBadgeSignal("waiting").state).toBe("delegated");
     expect(sessionBadgeSignal("done", "monitor").state).toBe("done");

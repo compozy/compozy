@@ -14,6 +14,8 @@ const PROXY_REASONS: Readonly<Record<string, Sentence>> = {
   provider_proxy_client_key_refused: m.web_core_usage_reason_proxy_client_key_refused,
   provider_proxy_update_required: m.web_core_usage_reason_proxy_update_required,
   provider_proxy_address_not_allowed: m.web_core_usage_reason_proxy_address_not_allowed,
+  provider_proxy_account_not_found: m.web_core_usage_reason_proxy_account_not_found,
+  provider_proxy_account_recheck_ineligible: m.web_core_usage_reason_proxy_account_not_testable,
 };
 
 /** One sentence that the daemon writes for a code, and the same sentence for the operator. */

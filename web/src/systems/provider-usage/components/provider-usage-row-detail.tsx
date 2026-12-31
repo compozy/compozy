@@ -14,9 +14,11 @@ import {
   formatShortDate,
   parseTime,
 } from "../lib/format";
+import type { ProviderAccountTest } from "../hooks/use-provider-proxy";
 import type { ProviderUsageRowModel } from "../lib/view-model";
 import type { ProviderUsageBalance, ProviderUsageSpendCap } from "../types";
 
+import { ProviderUsageAccountTest } from "./provider-usage-account-test";
 import { ProviderUsageWindowLine } from "./provider-usage-window-line";
 
 function joinParts(parts: ReadonlyArray<string | null>): string {
@@ -159,6 +161,8 @@ export interface ProviderUsageRowDetailProps {
   onTogglePin?: () => void;
   onRefresh?: () => void;
   refreshing?: boolean;
+  /** Tests the account now. Absent when nobody can ask for it here. */
+  accountTest?: ProviderAccountTest;
 }
 
 /**
@@ -175,6 +179,7 @@ export function ProviderUsageRowDetail({
   onTogglePin,
   onRefresh,
   refreshing = false,
+  accountTest,
 }: ProviderUsageRowDetailProps) {
   const locale = useLocale();
   const { limits } = row;
@@ -201,6 +206,9 @@ export function ProviderUsageRowDetail({
         </ul>
       ) : null}
       <RowFacts name={name} now={now} row={row} />
+      {row.account && accountTest ? (
+        <ProviderUsageAccountTest account={row.account} name={name} test={accountTest} />
+      ) : null}
       {canPin || onRefresh ? (
         <RowActions
           canPin={canPin}

@@ -34,6 +34,7 @@ import {
   interactionExpiredByRestart,
   permissionOccurrenceKey,
 } from "@/systems/session/lib/session-pending-interactions";
+import { isQuotaWaitRefusal } from "@/systems/session/lib/provider-error";
 import { reportPartData } from "@/systems/session/lib/session-report";
 import { assistantMessageHasRenderableContent } from "@/systems/session/lib/session-thinking-state";
 import {
@@ -212,9 +213,20 @@ function isSteerReceiptOnlyContent(
   return hasReceipt && !assistantMessageHasRenderableContent(nonReceiptParts);
 }
 
+function isQuotaRefusalPart(part: unknown): boolean {
+  return (
+    isRecord(part) &&
+    isCompozyEventPart(part) &&
+    isAgentEventPayload(part.data) &&
+    isQuotaWaitRefusal(part.data)
+  );
+}
+
 function messageFailed(message: AssistantThreadMessage): boolean {
   const status = message.status;
-  return isRecord(status) && status.type === "incomplete" && status.reason === "error";
+  if (!isRecord(status) || status.type !== "incomplete" || status.reason !== "error") return false;
+  // A quota refusal starts a wait. The session notice tells it, so the turn draws no empty shell.
+  return !(Array.isArray(message.content) && message.content.some(isQuotaRefusalPart));
 }
 
 function isAssistantTranscriptMessage(message: AssistantThreadMessage): boolean {

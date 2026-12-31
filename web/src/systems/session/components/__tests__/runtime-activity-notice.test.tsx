@@ -109,6 +109,75 @@ describe("RuntimeActivityNotice", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  const quotaMarker = (kind: string, evidence: Record<string, unknown>): AgentEventPayload => ({
+    type: "transcript_marker.created",
+    marker: {
+      kind: `transcript_marker.${kind}`,
+      summary: "Daemon words",
+      occurred_at: "2026-12-30T15:52:00Z",
+      evidence,
+    },
+  });
+
+  it("tells a wait for quota in one quiet line in the operator's language", () => {
+    const waited = quotaMarker("provider_quota_wait", {
+      status: "resumed",
+      duration_ms: 6_720_000,
+    });
+    const { rerender } = render(
+      <LocaleProvider locale="en">
+        <RuntimeActivityNotice event={waited} />
+      </LocaleProvider>
+    );
+    const line = screen.getByTestId("transcript-marker-notice");
+    expect(line).toHaveTextContent(/^Waited 1h 52m for quota, then continued$/);
+    expect(line).toHaveAttribute("data-tone", "neutral");
+    expect(screen.queryByRole("alert")).toBeNull();
+    rerender(
+      <LocaleProvider locale="pt-BR">
+        <RuntimeActivityNotice event={waited} />
+      </LocaleProvider>
+    );
+    expect(screen.getByTestId("transcript-marker-notice")).toHaveTextContent(
+      /^Aguardou a cota por 1h 52min e continuou$/
+    );
+  });
+
+  it("draws the end of the attempts, and nothing for the start of a wait", () => {
+    const { container, rerender } = render(
+      <RuntimeActivityNotice event={quotaMarker("provider_quota_wait", { status: "started" })} />
+    );
+    expect(container).toBeEmptyDOMElement();
+    rerender(
+      <RuntimeActivityNotice
+        event={quotaMarker("provider_quota_wait", { reason: "attempt_limit" })}
+      />
+    );
+    expect(screen.getByTestId("transcript-marker-notice")).toHaveTextContent(
+      "Stopped continuing by itself after repeated quota refusals"
+    );
+  });
+
+  it("keeps the text of a stopped message only when no message in the transcript shows it", () => {
+    const { container, rerender } = render(
+      <RuntimeActivityNotice
+        event={quotaMarker("prompt_not_sent", { authored_text: "Check the totals" })}
+      />
+    );
+    expect(screen.getByTestId("transcript-marker-notice")).toHaveTextContent(
+      "Not sent Check the totals"
+    );
+    rerender(
+      <RuntimeActivityNotice
+        event={quotaMarker("prompt_not_sent", {
+          authored_text: "Check the totals",
+          user_turn_id: "turn-1",
+        })}
+      />
+    );
+    expect(container).toBeEmptyDOMElement();
+  });
+
   it("shows the unsent operator message and the reason before dispatch", () => {
     const event: AgentEventPayload = {
       type: "transcript_marker.created",

@@ -13,6 +13,7 @@ import {
   providerKindIconRegistry,
 } from "@compozy/ui";
 
+import type { ProviderAccountTest } from "../hooks/use-provider-proxy";
 import { describeProviderUsageRow } from "../lib/account-status";
 import { formatResetWait, formatResetsIn } from "../lib/format";
 import {
@@ -46,6 +47,8 @@ export interface ProviderUsageRowProps {
   pending?: boolean;
   pinned?: boolean;
   onTogglePin?: () => void;
+  /** Tests an account of the proxy that waits for quota. */
+  accountTest?: ProviderAccountTest;
   /** Controlled by a list that keeps one row open; a row alone keeps its own state. */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -303,6 +306,7 @@ function MeasuredRow({
   pending = false,
   pinned = false,
   onTogglePin,
+  accountTest,
   open,
   onOpenChange,
   className,
@@ -333,6 +337,7 @@ function MeasuredRow({
       />
       <CollapsibleContent>
         <ProviderUsageRowDetail
+          accountTest={accountTest}
           message={status?.note ?? null}
           name={name}
           now={now}
