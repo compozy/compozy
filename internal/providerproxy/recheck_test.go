@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -995,6 +996,120 @@ func TestAccountRecheck(t *testing.T) {
 			verifyMu.Unlock()
 			if srv.Hits(verifyPath) != 1 || gotVerifyModel != "model-y" {
 				t.Fatalf("verify hits=%d model=%q, want 1 / model-y", srv.Hits(verifyPath), gotVerifyModel)
+			}
+		},
+	)
+
+	t.Run(
+		"Should record management refusal when 401 or 403 verify body read is canceled while preserving cancellation",
+		func(t *testing.T) {
+			t.Parallel()
+			for _, statusCode := range []int{http.StatusUnauthorized, http.StatusForbidden} {
+				t.Run(fmt.Sprintf("status_%d", statusCode), func(t *testing.T) {
+					t.Parallel()
+					const (
+						clientKey = "fixture-a17-client-key"
+						mgmtKey   = "fixture-a17-mgmt-key"
+					)
+					var credHits, verifyHits atomic.Int32
+					verifyHeadersSent := make(chan struct{})
+					var signalOnce sync.Once
+					srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+						w.Header().Set("X-CPA-VERSION", "8.1.36")
+						w.Header().Set("X-CPA-SERVER-ID", "fixture-a17-server")
+						switch r.URL.Path {
+						case "/v1/models":
+							w.WriteHeader(http.StatusOK)
+							if _, err := w.Write([]byte(`{"data":[{"id":"gpt-5","owned_by":"openai"}]}`)); err != nil {
+								return
+							}
+						case credentialsPath:
+							credHits.Add(1)
+							w.WriteHeader(http.StatusOK)
+							if _, err := w.Write([]byte(
+								`{"files":[{"provider":"codex","name":"acct-a17","auth_index":"idx-a17"}]}`,
+							)); err != nil {
+								return
+							}
+						case verifyPath:
+							verifyHits.Add(1)
+							w.WriteHeader(statusCode)
+							if _, err := w.Write([]byte(`{"err`)); err != nil {
+								return
+							}
+							if flusher, ok := w.(http.Flusher); ok {
+								flusher.Flush()
+							}
+							signalOnce.Do(func() { close(verifyHeadersSent) })
+							<-r.Context().Done()
+						default:
+							w.WriteHeader(http.StatusNotFound)
+						}
+					}))
+					t.Cleanup(srv.Close)
+
+					refs := map[string]string{}
+					s := New(Options{
+						Config:  config.DefaultProviderProxyConfig(),
+						Logger:  slog.New(slog.NewJSONHandler(&syncBuffer{}, nil)),
+						Resolve: func(_ context.Context, ref string) (string, error) { return refs[ref], nil },
+						Save: func(_ context.Context, _ config.ProviderProxyConfig, v map[string]string) error {
+							maps.Copy(refs, v)
+							return nil
+						},
+					})
+					if _, err := s.Connect(t.Context(), ConnectRequest{
+						BaseURL:       srv.URL,
+						ClientKey:     clientKey,
+						ManagementKey: mgmtKey,
+					}); err != nil {
+						t.Fatalf("Connect() error = %v", err)
+					}
+					acctID := s.Accounts(ProviderCodex)[0].ID
+					credsBefore := credHits.Load()
+
+					callCtx, cancelCall := context.WithCancel(t.Context())
+					defer cancelCall()
+					errCh := make(chan error, 1)
+					go func() {
+						errCh <- s.Recheck(callCtx, acctID)
+					}()
+					select {
+					case <-verifyHeadersSent:
+					case <-time.After(2 * time.Second):
+						t.Fatal("verify request did not reach server")
+					}
+					cancelCall()
+
+					select {
+					case err := <-errCh:
+						if !errors.Is(err, context.Canceled) {
+							t.Fatalf("Recheck() error = %v, want context.Canceled", err)
+						}
+					case <-time.After(2 * time.Second):
+						t.Fatal("Recheck() did not return after cancellation")
+					}
+
+					if !s.gate.isRefused(srv.URL, mgmtKey) {
+						t.Fatal("expected management key to be marked refused on canceled 401/403 verify")
+					}
+					if st := s.Status(); st.State != StateManagementKeyRefused {
+						t.Fatalf("Status().State = %q, want %q", st.State, StateManagementKeyRefused)
+					}
+					if _, err := s.Poll(t.Context()); err == nil {
+						t.Fatal("expected Poll() to return management_key_refused without retrying")
+					} else {
+						assertProblemCode(t, err, ProblemCodeManagementKeyRefused)
+					}
+					if credHits.Load() != credsBefore || verifyHits.Load() != 1 {
+						t.Fatalf(
+							"management refusal guard bypassed: credHits=%d/%d verifyHits=%d",
+							credHits.Load(),
+							credsBefore,
+							verifyHits.Load(),
+						)
+					}
+				})
 			}
 		},
 	)

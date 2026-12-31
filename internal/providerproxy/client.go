@@ -277,11 +277,13 @@ func (c *client) classifyVerifyError(ctx context.Context, res *http.Response, ke
 	limit := c.responseLimit()
 	data, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
 	if err != nil {
+		if res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden {
+			c.gate.markRefused(c.origin, key)
+		}
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		if res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden {
-			c.gate.markRefused(c.origin, key)
 			return ProblemForState(StateManagementKeyRefused, "")
 		}
 		return ProblemForState(StateUnreachable, c.origin)

@@ -76,6 +76,10 @@ func (s *Service) Recheck(ctx context.Context, id string) error {
 	}
 	verifyErr := cl.Verify(ctx, a)
 	if ctx.Err() != nil {
+		if isManagementKeyRefused(verifyErr) ||
+			(cl.keys.management != "" && cl.gate.isRefused(cl.origin, cl.keys.management)) {
+			s.markManagementRefused(gen, ProblemForState(StateManagementKeyRefused, ""))
+		}
 		s.recordRecheckEvent(a, recheckModeManual, recheckResultCanceled, "")
 		s.recheckMu.Unlock()
 		return ctx.Err()
@@ -177,6 +181,10 @@ func (s *Service) autoRecheckAccount(ctx context.Context, accountID string) bool
 	}
 	verifyErr := cl.Verify(ctx, a)
 	if ctx.Err() != nil {
+		if isManagementKeyRefused(verifyErr) ||
+			(cl.keys.management != "" && cl.gate.isRefused(cl.origin, cl.keys.management)) {
+			s.markManagementRefused(gen, ProblemForState(StateManagementKeyRefused, ""))
+		}
 		s.recordRecheckEvent(a, recheckModeAuto, recheckResultCanceled, "")
 		s.recheckMu.Unlock()
 		return false
