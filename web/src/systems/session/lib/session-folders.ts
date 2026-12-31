@@ -384,9 +384,12 @@ export function sessionBulkMove(
 ): SessionBulkMove {
   if (selectedIds.size === 0) return { sessions: [], computerIds: [], profileIds: [] };
   const rank = new Map(visibleOrder.map((id, index) => [id, index]));
+  // The Always-on shelf drops context copies: one seen before an agent's listed row would shadow
+  // that row when the copies collapse to one target.
+  const rows = shelf === "always_on" ? catalog.filter(session => !session.listContext) : catalog;
   // Thread roots are computed per computer so colliding session ids never cross-link.
   const byComputer = new Map<string, SessionPayload[]>();
-  for (const session of catalog) {
+  for (const session of rows) {
     const computer = sessionComputerOf(session);
     const bucket = byComputer.get(computer) ?? [];
     bucket.push(session);
@@ -405,7 +408,7 @@ export function sessionBulkMove(
     }
   }
   const seen = new Set<string>();
-  const sessions = catalog
+  const sessions = rows
     .flatMap((session, index) => {
       const rowKey = sessionRowKeyFor(session);
       if (
