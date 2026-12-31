@@ -236,6 +236,15 @@ func (p *AgentProcess) releaseProviderRoute() {
 	}
 }
 
+func (p *AgentProcess) hasProviderRouteSecrets() bool {
+	if p == nil {
+		return false
+	}
+	p.providerRouteMu.RLock()
+	defer p.providerRouteMu.RUnlock()
+	return len(p.providerRouteSecrets) > 0
+}
+
 func (p *AgentProcess) redactProviderRouteSecrets(text string) string {
 	if p == nil || text == "" {
 		return text
