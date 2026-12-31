@@ -2066,10 +2066,23 @@ func TestQuotaWaitAttemptsProgressAndCompletion(t *testing.T) {
 					waitAfterCont, okAfterCont, wErr)
 			}
 
-			// Progress resets the counter back to attempt 1.
-			h.manager.quotaWaitTrack.resetProgress(sess.ID)
+			// Coalesced text is progress: it marks work on the active turn and resets the counter to attempt 1.
 			tsReset := newPromptTurnDispatchState(sess, "turn-a-reset", TurnSourceUser, "work")
-			tsReset.quotaProgressObserved = true
+			h.manager.quotaWaitTrack.beginTurn(sess, tsReset)
+			failure, errorText, stopPump := h.manager.handlePromptPumpChunkBatch(
+				testutil.Context(t), testutil.Context(t), sess, tsReset, make(chan acp.AgentEvent, 2),
+				&promptPumpLoopState{}, []acp.AgentEvent{
+					{Type: acp.EventTypeAgentMessage, TurnID: tsReset.turnID, Text: "first ", Timestamp: now},
+					{Type: acp.EventTypeAgentMessage, TurnID: tsReset.turnID, Text: "output", Timestamp: now},
+				}, &promptPumpFatal{},
+			)
+			if failure != nil || errorText != "" || stopPump {
+				t.Fatalf("handlePromptPumpChunkBatch() = (%v, %q, %t), want delivered", failure, errorText, stopPump)
+			}
+			if active, ok := h.manager.quotaWaitTrack.activeTurn(sess.ID); !ok || !active.workObserved {
+				t.Fatalf("active turn after coalesced text = (%+v, %t), want observed work", active, ok)
+			}
+			h.manager.quotaWaitTrack.endTurn(sess.ID, tsReset.turnID)
 			resetAt := now.Add(time.Hour)
 			attempt, waitStart := h.manager.peekQuotaAttempt(sess.ID, tsReset, resetAt)
 			if attempt != 1 || !waitStart.Equal(resetAt) {
