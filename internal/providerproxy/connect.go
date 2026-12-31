@@ -99,7 +99,7 @@ func (s *Service) Connect(ctx context.Context, r ConnectRequest) (Status, error)
 		if err := s.opt.Save(saveCtx, cfg, writes); err != nil {
 			return err
 		}
-		s.publish(cfg, cl, info, nil)
+		s.publish(cfg, cl, info)
 		s.signal()
 		return nil
 	}); err != nil {

@@ -124,12 +124,12 @@ func buildRoute(id, baseURL, clientKey string) *Route {
 		r.ACPProviderID = ProviderAgy
 		r.APIType = apiTypeAgyBridge
 		r.Bridge = true
-		r.headers = map[string]string{"Authorization": "Bearer " + clientKey}
+		r.headers = map[string]string{headerAuthorization: "Bearer " + clientKey}
 	default:
 		r.ACPProviderID = apiTypeOpenAI
 		r.APIType = apiTypeOpenAI
 		r.BaseURL += "/v1"
-		r.headers = map[string]string{"Authorization": "Bearer " + clientKey}
+		r.headers = map[string]string{headerAuthorization: "Bearer " + clientKey}
 	}
 	return r
 }

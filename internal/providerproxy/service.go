@@ -149,7 +149,7 @@ func (s *Service) Update(ctx context.Context, p Patch) (Status, error) {
 		}
 		enabled = cfg.Enabled
 		if !cfg.Enabled {
-			s.publish(cfg, nil, ServerInfo{}, nil)
+			s.publish(cfg, nil, ServerInfo{})
 			return nil
 		}
 		s.applySavedConfig(cfg)
@@ -187,7 +187,7 @@ func (s *Service) Disconnect(ctx context.Context) (Status, error) {
 		if err := s.opt.Save(saveCtx, cfg, map[string]string{ClientRef: "", ManagementRef: ""}); err != nil {
 			return err
 		}
-		s.publish(cfg, nil, ServerInfo{}, nil)
+		s.publish(cfg, nil, ServerInfo{})
 		return nil
 	}); err != nil {
 		return Status{}, err
@@ -260,9 +260,9 @@ func (s *Service) poll(ctx context.Context, cfg config.ProviderProxyConfig) (Sta
 	return s.Status(), err
 }
 
-func (s *Service) publish(cfg config.ProviderProxyConfig, cl *client, info ServerInfo, err error) {
-	clientChecked := cfg.Enabled && cl != nil && cl.keys.client != "" && (err == nil || isManagementKeyRefused(err))
-	s.publishResult(cfg, cl, info, err, clientChecked)
+func (s *Service) publish(cfg config.ProviderProxyConfig, cl *client, info ServerInfo) {
+	clientChecked := cfg.Enabled && cl != nil && cl.keys.client != ""
+	s.publishResult(cfg, cl, info, nil, clientChecked)
 }
 
 func (s *Service) publishResult(

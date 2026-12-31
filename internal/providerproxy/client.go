@@ -17,7 +17,10 @@ import (
 	"github.com/compozy/compozy/internal/ctxlock"
 )
 
-const management = "/v8/management/"
+const (
+	management          = "/v8/management/"
+	headerAuthorization = "Authorization"
+)
 
 type credentials struct{ client, management string }
 type gate struct {
@@ -139,7 +142,7 @@ func (c *client) newRequest(
 	if err != nil || req.URL.Scheme+"://"+req.URL.Host != c.origin {
 		return nil, ProblemForState(ReasonAddressNotAllowed, "")
 	}
-	req.Header.Set("Authorization", "Bearer "+key)
+	req.Header.Set(headerAuthorization, "Bearer "+key)
 	if input != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -286,7 +289,7 @@ func (c *client) ReadUsage(ctx context.Context, a Account) (UpstreamResponse, er
 }
 
 func (c *client) usage(ctx context.Context, a Account, models bool) (UpstreamResponse, error) {
-	header := map[string]string{"Authorization": "Bearer $TOKEN$"}
+	header := map[string]string{headerAuthorization: "Bearer $TOKEN$"}
 	method, url, data := "GET", "", ""
 	switch a.Family {
 	case ProviderClaude:

@@ -4342,15 +4342,13 @@ codex = "direct"
 				q.Providers = map[string]string{strings.TrimPrefix(field, "providers."): "direct"}
 			}
 			err := q.Validate()
-			var ve ValidationError
-			if !errors.As(err, &ve) || ve.Path != "provider_proxy."+field {
+			if ve, ok := errors.AsType[ValidationError](err); !ok || ve.Path != "provider_proxy."+field {
 				t.Fatalf("Validate() error = %v, want ValidationError path %q", err, "provider_proxy."+field)
 			}
 			full := cfg
 			full.ProviderProxy = q
 			wrapErr := full.Validate()
-			var wrapped ValidationError
-			if !errors.As(wrapErr, &wrapped) || wrapped.Path != "provider_proxy."+field ||
+			if wrapped, ok := errors.AsType[ValidationError](wrapErr); !ok || wrapped.Path != "provider_proxy."+field ||
 				!strings.Contains(wrapErr.Error(), "validate provider proxy:") {
 				t.Fatalf(
 					"Config.Validate() error = %v, want wrapped ValidationError path %q",

@@ -437,7 +437,7 @@ func (s *Service) Apply(ctx context.Context, next *config.Config, connectionChan
 			s.logPollError(err)
 		}
 	} else {
-		s.publish(cfg, nil, ServerInfo{}, nil)
+		s.publish(cfg, nil, ServerInfo{})
 	}
 	s.signal()
 	return nil

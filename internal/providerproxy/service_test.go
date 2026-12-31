@@ -1002,7 +1002,7 @@ func TestAgyRoutingAndWarnings(t *testing.T) {
 		if st.Providers[2].ActiveRoute != RouteDirect {
 			t.Fatalf("agy active_route = %q, want direct", st.Providers[2].ActiveRoute)
 		}
-		if !containsString(st.Warnings, WarningAgyNoModels) {
+		if !slices.Contains(st.Warnings, WarningAgyNoModels) {
 			t.Fatalf("warnings = %v, want %q", st.Warnings, WarningAgyNoModels)
 		}
 		route, err := s.Route(t.Context(), ProviderAgy)
@@ -1182,15 +1182,6 @@ func TestAgyRoutingAndWarnings(t *testing.T) {
 			}
 		},
 	)
-}
-
-func containsString(items []string, want string) bool {
-	for _, item := range items {
-		if item == want {
-			return true
-		}
-	}
-	return false
 }
 
 func TestPoolSnapshot(t *testing.T) {
