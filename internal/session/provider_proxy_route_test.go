@@ -64,6 +64,21 @@ func (r *mutableTestProxyRouter) ActiveRouteIdentity(providerID string) string {
 	return ""
 }
 
+func (r *mutableTestProxyRouter) CheckProviderProxy(
+	_ context.Context,
+	providerID string,
+) authproviders.ProviderProxyCheck {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if r.err != nil {
+		return authproviders.ProviderProxyCheck{Routed: true, Err: r.err}
+	}
+	if r.routes[providerID] != nil {
+		return authproviders.ProviderProxyCheck{Routed: true}
+	}
+	return authproviders.ProviderProxyCheck{}
+}
+
 func (r *mutableTestProxyRouter) ModelOwners() map[string]string {
 	r.mu.RLock()
 	defer r.mu.RUnlock()

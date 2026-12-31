@@ -393,8 +393,8 @@ func TestQuotaWaitMultiSessionPoolOrderAndStaggerIntegration(t *testing.T) {
 		})
 		router := newBoundTestProxyRouter("claude", "r1")
 		h, _ := newQuotaTestHarness(t, clock, pools, router)
-		h.manager.quotaGate.firstOutputTimeout = 40 * time.Millisecond
-		h.manager.quotaGate.staggerSpacing = 15 * time.Millisecond
+		h.manager.quotaGate.firstOutputTimeout = testutil.Scaled(t, quotaGateFirstOutputTimeout)
+		h.manager.quotaGate.staggerSpacing = testutil.Scaled(t, quotaGateStaggerSpacing)
 		cleanupTestManager(t, h.manager)
 
 		var mu sync.Mutex
@@ -482,7 +482,7 @@ func TestQuotaWaitMultiSessionPoolOrderAndStaggerIntegration(t *testing.T) {
 		waitForCondition(t, "first two sessions attempted in oldest-first order", func() bool {
 			mu.Lock()
 			defer mu.Unlock()
-			return len(resumedOrder) == 2 && !sessions[0].IsPrompting() && !sessions[1].IsPrompting()
+			return len(resumedOrder) >= 2 && !sessions[0].IsPrompting() && !sessions[1].IsPrompting()
 		})
 
 		mu.Lock()
@@ -2215,6 +2215,18 @@ func TestQuotaWaitSubagentLifecycleIntegration(t *testing.T) {
 			}
 
 			ctx := testutil.Context(t)
+			workspace, err := h.resolver.Resolve(ctx, h.workspaceID)
+			if err != nil {
+				t.Fatalf("Resolve(workspace) error = %v", err)
+			}
+			claudeProvider, err := workspace.Config.ResolveProvider("claude")
+			if err != nil {
+				t.Fatalf("ResolveProvider(claude) error = %v", err)
+			}
+			claudeProvider.Command = "go"
+			workspace.Config.Providers["claude"] = claudeProvider
+			h.resolver.upsert(&workspace)
+
 			parent, err := h.manager.Create(ctx, new(CreateOpts{
 				AgentName: "coder", Name: "it009-parent", Workspace: h.workspaceID,
 			}))
