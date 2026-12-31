@@ -8,6 +8,36 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
+// settleCanceledQuotaWait gives the parent of a child its result after a person ended the quota wait of the
+// child. No other transition settles an idle or stopped child. A queued message keeps the delegate open,
+// because the turn of that message settles it.
+func (m *Manager) settleCanceledQuotaWait(ctx context.Context, child string) {
+	service, ok := m.subagentService().(*subagentService)
+	if !ok {
+		return
+	}
+	// The wait is gone, so a client that disconnects must not lose the settlement.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
+	defer cancel()
+	m.logSubagentError("quota_wait_canceled", child, nil, service.onQuotaWaitCanceled(ctx, child))
+}
+
+// onQuotaWaitCanceled settles child. The canceled row does not come back, so a second cancellation cannot
+// repair a failed settlement. A failure thus gets one more attempt after the state of the child is readable.
+func (s *subagentService) onQuotaWaitCanceled(ctx context.Context, child string) error {
+	settle := func(ctx context.Context) error {
+		_, err := s.settleChildAndParents(ctx, child, true)
+		return err
+	}
+	err := settle(ctx)
+	if err != nil {
+		s.retryAfterChildQuotaRead("cancel", child, func(ctx context.Context, _ *store.SessionSubagent) error {
+			return settle(ctx)
+		})
+	}
+	return err
+}
+
 func childQuotaReadError(child string, err error) error {
 	return fmt.Errorf("session: read quota wait of subagent child %q: %w", child, err)
 }

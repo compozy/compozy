@@ -173,6 +173,8 @@ func (m *Manager) CancelQuotaWait(ctx context.Context, sessionID string) (Cancel
 	}
 	if live && target != nil {
 		m.refreshQuotaWaitSession(ctx, target)
+		// Settle before the next message starts, so that the queued row still keeps the delegate open.
+		m.settleCanceledQuotaWait(ctx, targetID)
 		if len(canceled) > 0 {
 			m.startNextQueuedInputPrompt(target.ID)
 		}
@@ -182,6 +184,7 @@ func (m *Manager) CancelQuotaWait(ctx context.Context, sessionID string) (Cancel
 				sessionCatalogEventFromInfo(CatalogEventUpserted, m.sessionInfoFromMeta(ctx, &meta)),
 			)
 		}
+		m.settleCanceledQuotaWait(ctx, targetID)
 	}
 	return result, nil
 }

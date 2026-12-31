@@ -2498,6 +2498,218 @@ func TestQuotaWaitSubagentLifecycleIntegration(t *testing.T) {
 			}
 		},
 	)
+
+	for _, tc := range []struct {
+		name     string
+		follower bool
+		stopped  bool
+		status   string
+	}{
+		{name: "Should settle an idle child one time after Don't continue", status: store.SubagentStatusFailed},
+		{
+			name:     "Should settle a child with the answer of its queued message after Don't continue",
+			follower: true, status: store.SubagentStatusCompleted,
+		},
+		{
+			name:    "Should settle a child that a daemon stop ended after Don't continue",
+			stopped: true, status: store.SubagentStatusInterrupted,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			f := newQuotaDelegateFixture(t)
+			if tc.follower {
+				if _, _, err := f.db.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
+					ID: "in-child-follower", QueueCap: 32, SessionID: f.childID, Text: quotaDelegateFollower,
+					Mode: store.SessionInputQueueModeQueue, HumanIngress: true, Now: f.h.manager.now().UTC(),
+				}); err != nil {
+					t.Fatalf("EnqueueSessionInput() error = %v", err)
+				}
+			}
+			if tc.stopped {
+				if err := f.h.manager.StopWithCause(ctx, f.childID, CauseShutdown, "daemon shutdown"); err != nil {
+					t.Fatalf("StopWithCause() error = %v", err)
+				}
+			}
+			before, err := f.svc.Get(ctx, f.h.workspaceID, f.id)
+			if err != nil || before.Status != store.SubagentStatusWaiting {
+				t.Fatalf("subagent before Don't continue = (%+v, %v), want waiting", before, err)
+			}
+
+			res, err := f.h.manager.CancelQuotaWait(ctx, f.childID)
+			if err != nil || !res.Canceled || !res.CanceledReplay {
+				t.Fatalf("CancelQuotaWait() = (%+v, %v), want a canceled replay", res, err)
+			}
+			if tc.follower {
+				// The follower turn is held, so only its end can settle the delegate.
+				open, err := f.svc.Get(ctx, f.h.workspaceID, f.id)
+				if err != nil || open.Status != store.SubagentStatusRunning {
+					t.Fatalf("subagent with a queued message = (%+v, %v), want running", open, err)
+				}
+				f.releaseFollower()
+			}
+			waitForCondition(t, "delegate settles before the pool opens", func() bool {
+				row, getErr := f.svc.Get(ctx, f.h.workspaceID, f.id)
+				return getErr == nil && store.IsSubagentStatusTerminal(row.Status)
+			})
+			// The parent uses the same pool, so its wake waits for the quota too.
+			f.pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+			})
+			f.h.manager.ProviderPoolChanged("claude")
+			waitForCondition(t, "parent receives the result", func() bool { return f.parentWakes.Load() > 0 })
+			if err := f.h.manager.WaitForPromptDrains(ctx); err != nil {
+				t.Fatalf("WaitForPromptDrains() error = %v", err)
+			}
+			settled, err := f.svc.Get(ctx, f.h.workspaceID, f.id)
+			if err != nil || settled.Status != tc.status || settled.WaitingForQuota {
+				t.Fatalf("settled subagent = (%+v, %v), want status %q", settled, err, tc.status)
+			}
+			if tc.follower && (settled.Result == nil || *settled.Result != "follower answer") {
+				t.Fatalf("settled result = %v, want the answer of the queued message", settled.Result)
+			}
+			if got := f.parentWakes.Load(); got != 1 {
+				t.Fatalf("parent wakes = %d, want 1", got)
+			}
+			if got := f.taskPrompts.Load(); got != 1 {
+				t.Fatalf("task prompts = %d, want no replay after Don't continue", got)
+			}
+		})
+	}
+}
+
+const (
+	quotaDelegateTask     = "audit child quota task"
+	quotaDelegateHold     = "parent hold for delegate"
+	quotaDelegateFollower = "follower question"
+)
+
+// quotaDelegateFixture is a parent whose delegate waits for quota after one refusal.
+type quotaDelegateFixture struct {
+	h               *harness
+	db              *globaldb.GlobalDB
+	pools           *mutableTestProviderPools
+	svc             SubagentService
+	id, childID     string
+	taskPrompts     atomic.Int32
+	parentWakes     atomic.Int32
+	releaseFollower func()
+}
+
+func newQuotaDelegateFixture(t *testing.T) *quotaDelegateFixture {
+	t.Helper()
+	ctx := testutil.Context(t)
+	start := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+	clock := newTestQuotaClock(start)
+	reopens := start.Add(40 * time.Minute)
+	pools := newMutableTestProviderPools()
+	pools.Set("claude", "", ProviderPoolState{
+		Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+	})
+	f := &quotaDelegateFixture{pools: pools}
+	f.h, f.db = newQuotaTestHarness(t, clock, pools, newBoundTestProxyRouter("claude", "r1"))
+	f.h.manager.quotaGate.firstOutputTimeout = 20 * time.Millisecond
+	f.h.manager.quotaGate.staggerSpacing = 10 * time.Millisecond
+	cleanupTestManager(t, f.h.manager)
+	svc, err := NewSubagentService(f.db, f.h.manager)
+	if err != nil {
+		t.Fatalf("NewSubagentService() error = %v", err)
+	}
+	f.svc = svc
+	f.h.manager.SetSubagentService(svc)
+
+	parentHeld, followerHeld := make(chan struct{}), make(chan struct{})
+	releaseParent := sync.OnceFunc(func() { close(parentHeld) })
+	f.releaseFollower = sync.OnceFunc(func() { close(followerHeld) })
+	t.Cleanup(releaseParent)
+	t.Cleanup(f.releaseFollower)
+	f.h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+		events := make(chan acp.AgentEvent, 2)
+		answer := func(text string, held <-chan struct{}) {
+			defer close(events)
+			if held != nil {
+				<-held
+			}
+			events <- acp.AgentEvent{
+				Type: acp.EventTypeAgentMessage, SessionID: proc.handle.SessionID,
+				TurnID: req.TurnID, Text: text, Timestamp: clock.Now(),
+			}
+			events <- acp.AgentEvent{
+				Type: acp.EventTypeDone, SessionID: proc.handle.SessionID,
+				TurnID: req.TurnID, Timestamp: clock.Now(),
+			}
+		}
+		switch {
+		case strings.Contains(req.Message, quotaDelegateHold):
+			go answer("parent delegated", parentHeld)
+		case strings.Contains(req.Message, quotaDelegateFollower):
+			go answer("follower answer", followerHeld)
+		case strings.Contains(req.Message, quotaDelegateTask):
+			f.taskPrompts.Add(1)
+			events <- acp.AgentEvent{
+				Type: acp.EventTypeError, SessionID: proc.handle.SessionID,
+				TurnID: req.TurnID, Error: "rate limited",
+				ProviderError: &acp.ProviderErrorDiagnostic{
+					Code: acp.ProviderErrorRateLimited, Provider: "claude", Guidance: "quota exhausted",
+				},
+				Timestamp: clock.Now(),
+			}
+			close(events)
+		default:
+			f.parentWakes.Add(1)
+			answer("parent ok", nil)
+		}
+		return events, nil
+	}
+
+	workspace, err := f.h.resolver.Resolve(ctx, f.h.workspaceID)
+	if err != nil {
+		t.Fatalf("Resolve(workspace) error = %v", err)
+	}
+	claudeProvider, err := workspace.Config.ResolveProvider("claude")
+	if err != nil {
+		t.Fatalf("ResolveProvider(claude) error = %v", err)
+	}
+	claudeProvider.Command = "go"
+	workspace.Config.Providers["claude"] = claudeProvider
+	f.h.resolver.upsert(&workspace)
+
+	parent, err := f.h.manager.Create(ctx, new(CreateOpts{
+		AgentName: "coder", Name: "quota-delegate-parent", Workspace: f.h.workspaceID,
+	}))
+	if err != nil {
+		t.Fatalf("Create(parent) error = %v", err)
+	}
+	parentEvents, err := f.h.manager.Prompt(ctx, parent.ID, quotaDelegateHold)
+	if err != nil {
+		t.Fatalf("Prompt(parent) error = %v", err)
+	}
+	waitForCondition(t, "parent turn active for delegation", func() bool {
+		return parent.IsPrompting() && parent.CurrentTurnID() != ""
+	})
+	caller := SubagentCaller{
+		WorkspaceID: f.h.workspaceID, SessionID: parent.ID, TurnID: parent.CurrentTurnID(), ToolCallID: "tc-delegate",
+	}
+	sub, err := svc.Delegate(ctx, SubagentRequest{
+		Caller: caller, Task: quotaDelegateTask, Title: "Quota Audit", Role: "general", Mode: "async",
+	})
+	if err != nil {
+		t.Fatalf("Delegate() error = %v", err)
+	}
+	f.id = sub.ID
+	waitForCondition(t, "child waits for quota", func() bool {
+		row, getErr := svc.Get(ctx, f.h.workspaceID, sub.ID)
+		if getErr != nil || row.ChildSessionID == nil || row.Status != store.SubagentStatusWaiting {
+			return false
+		}
+		f.childID = *row.ChildSessionID
+		child, live := f.h.manager.Get(f.childID)
+		return live && !child.IsPrompting()
+	})
+	releaseParent()
+	collectEvents(t, parentEvents)
+	return f
 }
 
 // Invariant: idle runtime release may release the provider process while a session waits on quota,
