@@ -46,6 +46,7 @@ type daemonRuntimeWorkers struct {
 	loopReconciler        *loopReconcilerRuntime
 	monitorWaits          *monitorWaitRunner
 	managedDeliveries     *ownedWorkerGroup
+	providerProxy         *ownedWorkerGroup
 	providerAuthStartup   *ownedWorkerGroup
 	mcpDeclarations       *ownedWorkerGroup
 	mcpAuthRenewal        *ownedWorkerGroup
@@ -80,6 +81,7 @@ func (w daemonRuntimeWorkers) stop(workers *workerShutdown) {
 		workers.run("daemon: shutdown Loop maintenance", w.loopMaintenance.Shutdown)
 	}
 	workers.owned("daemon: stop managed delivery recovery", managedDeliveryRecoveryLabel, w.managedDeliveries)
+	workers.owned("daemon: stop provider proxy poller", providerProxyWorkerLabel, w.providerProxy)
 	workers.owned("daemon: stop provider sign-in check", providerAuthStartupLabel, w.providerAuthStartup)
 	if w.instanceMaintenance != nil {
 		workers.run("daemon: shutdown instance maintenance", w.instanceMaintenance.Shutdown)

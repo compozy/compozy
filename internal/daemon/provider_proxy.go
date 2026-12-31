@@ -44,11 +44,24 @@ type settingsApplyLockRunner interface {
 func (d *Daemon) newProviderProxy(state *bootState) *providerproxy.Service {
 	v := state.providerVault
 	opt := providerproxy.Options{
-		Config:         state.cfg.ProviderProxy,
-		Providers:      config.CloneConfig(&state.cfg).Providers,
-		QuotaAvailable: providerusage.ProxyQuotaAvailable,
-		Logger:         state.logger,
-		Now:            d.now,
+		Config:    state.cfg.ProviderProxy,
+		Providers: config.CloneConfig(&state.cfg).Providers,
+		QuotaAvailable: func(
+			family string,
+			statusCode int,
+			body, agyModelsBody []byte,
+			blocks []providerproxy.Block,
+		) bool {
+			return providerusage.ProxyQuotaAvailable(
+				family,
+				statusCode,
+				body,
+				agyModelsBody,
+				proxyAccountBlocks(blocks),
+			)
+		},
+		Logger: state.logger,
+		Now:    d.now,
 		WithSaveLock: func(ctx context.Context, fn func(context.Context) error) error {
 			return withSettingsApplyLock(ctx, state, fn)
 		},
@@ -121,6 +134,9 @@ func (d *Daemon) saveProviderProxyWith(
 		return rollback(err)
 	}
 	if err := writeOverlay(ctx, d.homePaths, target, cfg); err != nil {
+		if config.IsOverlayCommittedCleanupError(err) {
+			return errors.Join(err, d.syncProviderProxyBaseline(ctx, state, cfg))
+		}
 		return rollback(err)
 	}
 	return d.syncProviderProxyBaseline(ctx, state, cfg)

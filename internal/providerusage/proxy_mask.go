@@ -111,61 +111,128 @@ func maskLabelPrefix(value string) string {
 }
 
 // ProxyQuotaAvailable reports whether a proxy-collected upstream usage response shows open quota
-// with no exhausted window. Intended for background recovery checks (ADR-006).
-func ProxyQuotaAvailable(family string, statusCode int, body, agyModelsBody []byte) bool {
+// for background recovery checks (ADR-006).
+//
+// For Claude and Codex, recovery checks account-level windows (ignoring WindowKindModel for account
+// blocks) and the top-level Codex limit flag, requiring at least one measured account window while
+// ignoring unmeasured (nil UsedPercent) windows. When the account has only model-scoped quota
+// blocks, matching model windows (via proxy_blocks.go matching) must also remain below 100 percent
+// and unblocked.
+//
+// Antigravity exposes model-scoped quota windows only (no account-level window), so at least one
+// window must be measured and no measured window may be at 100 percent.
+func ProxyQuotaAvailable(
+	family string,
+	statusCode int,
+	body, agyModelsBody []byte,
+	blocks []ProxyAccountBlock,
+) bool {
 	if statusCode != http.StatusOK {
 		return false
 	}
 	var (
-		snapshot Snapshot
-		blocked  bool
-		err      error
+		snapshot      Snapshot
+		blocked       bool
+		blockedModels map[string]bool
+		err           error
 	)
 	switch family {
 	case claudeProviderID:
 		snapshot, err = decodeClaudeUsage(body)
 	case codexProviderID:
-		snapshot, blocked, err = decodeCodexHTTPWithLimitFlag(body)
+		snapshot, blocked, blockedModels, err = decodeCodexHTTPDetailed(body)
 	case agyProviderID:
 		snapshot, err = decodeProxyAgyUsage(body, agyModelsBody)
 	default:
 		return false
 	}
-	if err != nil || blocked || len(snapshot.Windows) == 0 {
+	if err != nil || blocked {
 		return false
 	}
-	for _, w := range snapshot.Windows {
-		if w.UsedPercent == nil || *w.UsedPercent >= 100 {
-			return false
-		}
+	if family == agyProviderID {
+		// Agy exposes model windows only; require at least one measured window and none at 100%.
+		return hasMeasuredWindowBelowLimit(snapshot.Windows, false)
+	}
+	if !hasMeasuredWindowBelowLimit(snapshot.Windows, true) {
+		return false
+	}
+	if modelBlocks, ok := modelOnlyQuotaBlocks(blocks); ok {
+		return !matchingModelBlocked(snapshot.Windows, blockedModels, modelBlocks)
 	}
 	return true
 }
 
-func decodeProxyAgyUsage(summaryBody, modelsBody []byte) (Snapshot, error) {
+func hasMeasuredWindowBelowLimit(windows []Window, accountOnly bool) bool {
+	measured := 0
+	for _, w := range windows {
+		if accountOnly && w.Kind == WindowKindModel {
+			continue
+		}
+		if w.UsedPercent == nil {
+			continue
+		}
+		measured++
+		if *w.UsedPercent >= 100 {
+			return false
+		}
+	}
+	return measured > 0
+}
+
+func modelOnlyQuotaBlocks(blocks []ProxyAccountBlock) ([]string, bool) {
+	var models []string
+	for _, b := range blocks {
+		if !b.Quota {
+			continue
+		}
+		if b.Model == "" {
+			return nil, false
+		}
+		models = append(models, b.Model)
+	}
+	return models, len(models) > 0
+}
+
+func matchingModelBlocked(windows []Window, blockedModels map[string]bool, blockModels []string) bool {
+	for _, model := range blockModels {
+		if slug := modelSlug(model); slug != "" && blockedModels[slug] {
+			return true
+		}
+		for _, w := range windows {
+			if !windowMatchesModelBlock(w, model) {
+				continue
+			}
+			if w.UsedPercent != nil && *w.UsedPercent >= 100 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func decodeProxyAgySummary(summaryBody []byte) ([]Window, error) {
+	if len(summaryBody) == 0 {
+		return nil, nil
+	}
 	var summary agyQuotaSummary
-	var summaryWindows []Window
-	var summaryErr error
-	if len(summaryBody) > 0 {
-		if err := json.Unmarshal(summaryBody, &summary); err != nil {
-			summaryErr = NewUsageError(ErrorCodeParseError, agyLabel)
-		} else {
-			summaryWindows, summaryErr = summary.windows()
-		}
+	if err := json.Unmarshal(summaryBody, &summary); err != nil {
+		return nil, NewUsageError(ErrorCodeParseError, agyLabel)
 	}
-	var geminiWindows []Window
-	var modelsErr error
-	if len(modelsBody) > 0 {
-		var available agyAvailableModelsResponse
-		if err := json.Unmarshal(modelsBody, &available); err != nil {
-			modelsErr = NewUsageError(ErrorCodeParseError, agyLabel)
-		} else {
-			geminiWindows, modelsErr = available.geminiWindows()
-		}
-		if modelsErr != nil {
-			return Snapshot{}, modelsErr
-		}
+	return summary.windows()
+}
+
+func decodeProxyAgyModels(modelsBody []byte) ([]Window, error) {
+	if len(modelsBody) == 0 {
+		return nil, nil
 	}
+	var available agyAvailableModelsResponse
+	if err := json.Unmarshal(modelsBody, &available); err != nil {
+		return nil, NewUsageError(ErrorCodeParseError, agyLabel)
+	}
+	return available.geminiWindows()
+}
+
+func finalizeProxyAgySnapshot(summaryWindows, geminiWindows []Window, summaryErr, modelsErr error) (Snapshot, error) {
 	windows := mergeAgyWindows(summaryWindows, geminiWindows)
 	if len(windows) == 0 {
 		return Snapshot{}, cmp.Or(summaryErr, modelsErr, error(NewUsageError(ErrorCodeParseError, agyLabel)))
@@ -180,6 +247,15 @@ func decodeProxyAgyUsage(summaryBody, modelsBody []byte) (Snapshot, error) {
 		Balances:  []Balance{},
 		SpendCaps: []SpendCap{},
 	}, nil
+}
+
+func decodeProxyAgyUsage(summaryBody, modelsBody []byte) (Snapshot, error) {
+	summaryWindows, summaryErr := decodeProxyAgySummary(summaryBody)
+	geminiWindows, modelsErr := decodeProxyAgyModels(modelsBody)
+	if modelsErr != nil {
+		return Snapshot{}, modelsErr
+	}
+	return finalizeProxyAgySnapshot(summaryWindows, geminiWindows, summaryErr, modelsErr)
 }
 
 func proxyBaseSnapshot(t Target) Snapshot {

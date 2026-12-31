@@ -1354,7 +1354,7 @@ func TestUsageGateIsolationAndApplyCancellation(t *testing.T) {
 			Now:                  currentNow,
 			RequestTimeout:       2 * time.Second,
 			RouteFreshnessWindow: 30 * time.Second,
-			RouteCheckDeadline:   300 * time.Millisecond,
+			RouteCheckDeadline:   3 * time.Second,
 			Resolve:              func(_ context.Context, ref string) (string, error) { return refs[ref], nil },
 			Save: func(_ context.Context, _ config.ProviderProxyConfig, v map[string]string) error {
 				maps.Copy(refs, v)
@@ -1400,6 +1400,99 @@ func TestUsageGateIsolationAndApplyCancellation(t *testing.T) {
 			t.Fatalf("ReadUsage() error = %v", err)
 		}
 	})
+
+	t.Run(
+		"Should allow fresh route check and queued usage read past request timeout while verify is stalled",
+		func(t *testing.T) {
+			t.Parallel()
+			srv := proxytest.New(t)
+			now := time.Date(2026, time.December, 30, 12, 0, 0, 0, time.UTC)
+			var clockMu sync.Mutex
+			currentNow := func() time.Time {
+				clockMu.Lock()
+				defer clockMu.Unlock()
+				return now
+			}
+			refs := map[string]string{}
+			s := New(Options{
+				Config:               config.DefaultProviderProxyConfig(),
+				Now:                  currentNow,
+				RequestTimeout:       time.Second,
+				VerifyTimeout:        10 * time.Second,
+				RouteFreshnessWindow: 30 * time.Second,
+				RouteCheckDeadline:   3 * time.Second,
+				Resolve:              func(_ context.Context, ref string) (string, error) { return refs[ref], nil },
+				Save: func(_ context.Context, _ config.ProviderProxyConfig, v map[string]string) error {
+					maps.Copy(refs, v)
+					return nil
+				},
+			})
+			if _, err := s.Connect(
+				t.Context(),
+				ConnectRequest{BaseURL: srv.URL, ClientKey: srv.ClientKey, ManagementKey: srv.ManagementKey},
+			); err != nil {
+				t.Fatalf("Connect() error = %v", err)
+			}
+			acct := s.Accounts(ProviderCodex)[0]
+
+			verifyEntered := make(chan struct{})
+			releaseVerify := make(chan struct{})
+			srv.SetHandler(verifyPathSuffix, func(_ *http.Request) proxytest.Response {
+				close(verifyEntered)
+				<-releaseVerify
+				return proxytest.Response{Status: 200, Body: `{"status":"ok","verified":true}`}
+			})
+			srv.Set(apiCallPathSuffix, proxytest.Response{
+				Status: 200,
+				Body:   `{"status_code":200,"body":"{\"ok\":true}"}`,
+			})
+
+			verifyDone := make(chan error, 1)
+			go func() {
+				verifyDone <- s.Recheck(t.Context(), acct.ID)
+			}()
+			<-verifyEntered
+
+			// Queue a usage read behind the stalled verify and hold verify longer than RequestTimeout.
+			usageDone := make(chan error, 1)
+			go func() {
+				_, err := s.ReadUsage(t.Context(), acct)
+				usageDone <- err
+			}()
+
+			// Expire the cached route and prove Route() still completes a fresh Check() on the control path.
+			clockMu.Lock()
+			now = now.Add(time.Minute)
+			clockMu.Unlock()
+
+			route, err := s.Route(t.Context(), ProviderCodex)
+			if err != nil || route == nil {
+				close(releaseVerify)
+				<-verifyDone
+				<-usageDone
+				t.Fatalf("Route() while verify stalled = (%+v, %v), want fresh route", route, err)
+			}
+
+			// Wait longer than RequestTimeout (1s) before releasing verify; the queued usage read must still succeed
+			// because its request timeout begins after acquiring auxMu.
+			timer := time.NewTimer(1300 * time.Millisecond)
+			select {
+			case err := <-usageDone:
+				timer.Stop()
+				close(releaseVerify)
+				<-verifyDone
+				t.Fatalf("ReadUsage() finished while verify still held auxMu: err=%v", err)
+			case <-timer.C:
+			}
+			close(releaseVerify)
+			if err := <-verifyDone; err != nil {
+				t.Fatalf("Recheck() error = %v", err)
+			}
+			if err := <-usageDone; err != nil {
+				t.Fatalf("queued ReadUsage() after verify wait longer than RequestTimeout failed: %v", err)
+			}
+		},
+	)
 
 	t.Run("Should bound concurrent usage and control refusals and suppress subsequent calls", func(t *testing.T) {
 		t.Parallel()

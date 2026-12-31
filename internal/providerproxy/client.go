@@ -22,21 +22,29 @@ const (
 	management          = "/v8/management/"
 	headerAuthorization = "Authorization"
 	apiCallPathSuffix   = management + "requests/api-call"
+	verifyPathSuffix    = management + "credentials/verify"
 )
 
 type credentials struct{ client, management string }
+
+// gate bounds in-flight management requests to at most 2 for one key: one on mu (control calls
+// needed by Check/Poll such as /credentials) and one on auxMu (non-control calls: requests/api-call
+// and credentials/verify). CLIProxyAPI bans a client address for 30 minutes after 5 failed
+// management key attempts, so keeping at most 2 concurrent management requests in flight guarantees
+// a single refusal stops all subsequent calls well before the 5-failure ban threshold while ensuring
+// slow usage reads or up-to-1-minute verifications never block 3-second Route() health checks.
 type gate struct {
 	mu      ctxlock.Mutex
-	usageMu ctxlock.Mutex
+	auxMu   ctxlock.Mutex
 	stateMu sync.Mutex
 	refused map[[32]byte]bool
 }
 
-func (g *gate) lockFor(path string) *ctxlock.Mutex {
-	if path == apiCallPathSuffix {
-		return &g.usageMu
+func (g *gate) lockFor(path string) (*ctxlock.Mutex, bool) {
+	if path == apiCallPathSuffix || path == verifyPathSuffix {
+		return &g.auxMu, false
 	}
-	return &g.mu
+	return &g.mu, true
 }
 
 func (g *gate) isRefused(origin, key string) bool {
@@ -91,7 +99,7 @@ func refusalDigest(origin, key string) [32]byte {
 }
 
 func (c *client) timeoutFor(path string) time.Duration {
-	if path == management+"credentials/verify" {
+	if path == verifyPathSuffix {
 		if c.verifyTimeout > 0 {
 			return c.verifyTimeout
 		}
@@ -114,21 +122,13 @@ func (c *client) request(ctx context.Context, path string, input, out any) (http
 	if _, ok := config.ProviderProxyOrigin(c.origin); !ok {
 		return nil, ProblemForState(ReasonAddressNotAllowed, "")
 	}
-	reqCtx, cancel := context.WithTimeout(ctx, c.timeoutFor(path))
-	defer cancel()
 	admin := strings.HasPrefix(path, management)
-	if admin {
-		// Serialize control and usage management paths separately so slow usage reads never block
-		// route health checks while both paths share refusal suppression and stay bounded.
-		lock := c.gate.lockFor(path)
-		if err := lock.LockContext(reqCtx); err != nil {
-			if ctx.Err() != nil {
-				return nil, ctx.Err()
-			}
-			return nil, ProblemForState(StateUnreachable, c.origin)
-		}
-		defer lock.Unlock()
+	reqCtx, cancel, release, err := c.acquireRequestContext(ctx, path, admin)
+	if err != nil {
+		return nil, err
 	}
+	defer cancel()
+	defer release()
 	key, err := c.selectKey(admin)
 	if err != nil {
 		return nil, err
@@ -149,7 +149,40 @@ func (c *client) request(ctx context.Context, path string, input, out any) (http
 		// Response body is already read or abandoned on error; close failure is not actionable.
 		_ = res.Body.Close()
 	}()
-	return c.handleResponse(ctx, res, admin, key, out)
+	return c.handleResponse(ctx, path, res, admin, key, out)
+}
+
+func (c *client) acquireRequestContext(
+	ctx context.Context,
+	path string,
+	admin bool,
+) (context.Context, context.CancelFunc, func(), error) {
+	noop := func() {}
+	if !admin {
+		reqCtx, cancel := context.WithTimeout(ctx, c.timeoutFor(path))
+		return reqCtx, cancel, noop, nil
+	}
+	lock, controlPath := c.gate.lockFor(path)
+	if controlPath {
+		// Control path wait shares the request deadline so Route() stays bounded.
+		reqCtx, cancel := context.WithTimeout(ctx, c.timeoutFor(path))
+		if err := lock.LockContext(reqCtx); err != nil {
+			cancel()
+			if ctx.Err() != nil {
+				return nil, noop, noop, ctx.Err()
+			}
+			return nil, noop, noop, ProblemForState(StateUnreachable, c.origin)
+		}
+		return reqCtx, cancel, lock.Unlock, nil
+	}
+	// Non-control wait (usage / verify) is bounded by the caller context; the per-request HTTP
+	// timeout starts only after acquiring the lock so a slow verify does not fail a queued usage
+	// read before it even sends its request.
+	if err := lock.LockContext(ctx); err != nil {
+		return nil, noop, noop, ctx.Err()
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, c.timeoutFor(path))
+	return reqCtx, cancel, lock.Unlock, nil
 }
 
 func (c *client) selectKey(admin bool) (string, error) {
@@ -194,11 +227,15 @@ func (c *client) newRequest(
 
 func (c *client) handleResponse(
 	ctx context.Context,
+	path string,
 	res *http.Response,
 	admin bool,
 	key string,
 	out any,
 ) (http.Header, error) {
+	if path == verifyPathSuffix && res.StatusCode != http.StatusOK {
+		return nil, c.classifyVerifyError(ctx, res, key)
+	}
 	switch res.StatusCode {
 	case http.StatusUnauthorized, http.StatusForbidden:
 		if admin {
@@ -226,6 +263,50 @@ func (c *client) handleResponse(
 		return nil, ProblemForState(StateUnreachable, c.origin)
 	}
 	return res.Header, nil
+}
+
+// classifyVerifyError classifies non-200 responses from POST /v8/management/credentials/verify.
+// In CLIProxyAPI (internal/api/handlers/management/auth_files_v8.go:608-639), the handler only
+// writes a JSON boolean "verified" (or 404 {"error":"auth file not found"}) after authenticating
+// the management key. Any 401/403 without a boolean "verified" field (including empty, invalid,
+// or oversized bodies) fails closed and marks the management key refused (invariant 4).
+func (c *client) classifyVerifyError(ctx context.Context, res *http.Response, key string) error {
+	limit := c.responseLimit()
+	data, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden {
+			c.gate.markRefused(c.origin, key)
+			return ProblemForState(StateManagementKeyRefused, "")
+		}
+		return ProblemForState(StateUnreachable, c.origin)
+	}
+	var payload struct {
+		Error    string `json:"error"`
+		Verified *bool  `json:"verified"`
+	}
+	hasPayload := int64(len(data)) <= limit &&
+		len(bytes.TrimSpace(data)) > 0 &&
+		json.Unmarshal(data, &payload) == nil
+	if hasPayload && payload.Verified != nil {
+		return ProblemForState(StateUnreachable, c.origin)
+	}
+	switch res.StatusCode {
+	case http.StatusUnauthorized, http.StatusForbidden:
+		c.gate.markRefused(c.origin, key)
+		return ProblemForState(StateManagementKeyRefused, "")
+	case http.StatusNotFound:
+		if hasPayload && strings.EqualFold(strings.TrimSpace(payload.Error), "auth file not found") {
+			return ProblemForState(ReasonAccountNotFound, "")
+		}
+		return ProblemForState(StateUpdateRequired, "")
+	case http.StatusMethodNotAllowed:
+		return ProblemForState(StateUpdateRequired, "")
+	default:
+		return ProblemForState(StateUnreachable, c.origin)
+	}
 }
 
 func (c *client) clean(s string, n int) string {
@@ -299,9 +380,12 @@ func (c *client) Verify(ctx context.Context, a Account) error {
 	if model := singleQuotaBlockModel(a.Blocks); model != "" {
 		payload["model"] = model
 	}
-	var result struct{ Success *bool }
-	_, err := c.request(ctx, management+"credentials/verify", payload, &result)
-	if err == nil && result.Success != nil && !*result.Success {
+	var result struct {
+		Success  *bool `json:"success"`
+		Verified *bool `json:"verified"`
+	}
+	_, err := c.request(ctx, verifyPathSuffix, payload, &result)
+	if err == nil && ((result.Success != nil && !*result.Success) || (result.Verified != nil && !*result.Verified)) {
 		return ProblemForState(StateUnreachable, c.origin)
 	}
 	return err

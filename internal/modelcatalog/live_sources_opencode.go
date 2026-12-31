@@ -61,12 +61,9 @@ func (s *LiveProviderSource) listOpenCode(
 	}
 	// Discovery must run under the same private assignments the session launch applies.
 	runEnv := providerexec.ApplyOpenCodeAssignments(env, base.Environment)
-	if strings.TrimSpace(expectedFingerprint) != "" {
-		current, fingerprintErr := s.CatalogExecutionFingerprint()
-		if fingerprintErr != nil {
-			return nil, fingerprintErr
-		}
-		if current != strings.TrimSpace(expectedFingerprint) {
+	if want := strings.TrimSpace(expectedFingerprint); want != "" {
+		current := s.executionFingerprintForProvider(provider, s.activeProviderRouteIdentityFor(provider))
+		if current != want {
 			return nil, fmt.Errorf("model catalog: OpenCode discovery invocation changed during refresh")
 		}
 	}

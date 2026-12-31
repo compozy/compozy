@@ -70,6 +70,9 @@ wrappers default to `bound_secret` because their public provider contract is an 
 CompozyOS. Custom providers with `credential_slots` default to `bound_secret`; custom providers without
 slots default to `native_cli` unless `auth_mode = "none"` is set explicitly.
 
+The built-in `claude`, `codex`, and `agy` providers can also use the accounts of a CLIProxyAPI server in
+place of their own login. See [Provider proxy](/docs/agents/provider-proxy).
+
 `native_cli` providers cannot define `credential_slots`. If you intentionally want CompozyOS to inject a
 key into a native ACP command, set `auth_mode = "bound_secret"` in the provider override and define
 the slots there. This keeps secret injection opt-in and prevents daemon shell variables from
@@ -630,6 +633,10 @@ monitor events and heartbeat wakes, wait for the reset time:
 When the provider gives no reset time, nothing waits. The wait does not survive a daemon restart: the
 wakes stay in the queue, and the next refusal starts the wait again.
 
+These rules apply to a provider on its direct sign-in. A session that uses a
+[provider proxy](/docs/agents/provider-proxy#waiting-for-quota) can wait with its whole turn, keep the
+wait after a daemon restart, and continue by itself when an account returns.
+
 An automation with a retry policy starts no attempt that would run before the reset time. It also
 starts no attempt when the provider needs a new sign-in. The run then fails with the provider error.
 
@@ -1097,6 +1104,8 @@ notification per the ACP extension rules, with zero behavior change.
 - [Agent Definitions](/docs/agents/definitions) explains the `AGENT.md` fields that reference providers.
 - [Spawning](/docs/agents/spawning) shows exactly how the resolved provider command becomes a running ACP process.
 - [Provider Model Catalog](/docs/agents/model-catalog) covers the daemon-owned catalog, sources, refresh lifecycle, OpenAI-compatible projection, and extension `model.source`.
+- [Provider proxy](/docs/agents/provider-proxy) connects a CLIProxyAPI server with several accounts for each provider.
+- [Provider usage](/docs/agents/provider-usage) shows the remaining quota of each account and its reset time.
 - [CLI agent reference](/docs/cli/agent) lists the current `compozy agent` inspection commands.
 - [`compozy provider models` CLI](/docs/cli/provider/models) inspects and refreshes the catalog without a UI.
 

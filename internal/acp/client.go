@@ -246,6 +246,7 @@ func (d *Driver) cleanupFailedStart(process *AgentProcess, startErr error) error
 	if startErr == nil || process == nil {
 		return startErr
 	}
+	process.releaseProviderRoute()
 	stopErr := d.Stop(context.Background(), process)
 	startErr = attachStderr(startErr, process.Stderr())
 	if stopErr != nil {

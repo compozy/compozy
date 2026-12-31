@@ -405,6 +405,38 @@ Operator access is not cross-workspace access — operators are not governed by 
 
 ---
 
+### Provider proxy
+
+An external server, run by the operator, that holds several accounts for each provider and selects the account of
+each request. CompozyOS supports one kind, CLIProxyAPI. It routes the built-in `claude`, `codex` and `agy` providers
+through it and does not change their identity. It is not the network proxy of a session, and not a fallback route.
+
+**UI label:** "Provider proxy". Route labels are "Through the provider proxy", "Direct sign-in" and "Custom command".
+**pt-BR:** "Proxy dos provedores".
+
+---
+
+### Pool
+
+The accounts of one provider in the provider proxy. Its state is `open`, `waiting`, `no_account` or `unknown`. A pool
+is `waiting` when no account is available and at least one returns later.
+
+**UI label:** none. The interface shows a count, such as "3 of 5 available". Use "pool" only in docs, the CLI reference
+and the API.
+
+---
+
+### Waiting for quota
+
+The state of a session whose turn stopped because every account of its pool was at its limit. The session is not
+failed. It continues by itself when an account returns, oldest first. The contract value is
+`waiting_on: "provider_quota"`. A provider on its direct sign-in, a Loop, a Goal prompt and an automation run do not
+enter this state.
+
+**UI label:** "Waiting for quota". **pt-BR:** "Aguardando cota". **Do not say:** "rate limited" or "blocked" for this state.
+
+---
+
 ### AGENT.md (frontmatter format)
 
 Self-contained agent definition: YAML frontmatter (provider/model/tools/permissions) + Markdown prompt. The frontmatter `name` is trimmed and must match `^[a-z][a-z0-9_-]{0,105}$` (maximum 106 characters); filesystem-loaded definitions must also match their directory name. The current runtime portability unit is the CompozyOS agent directory rooted at `$COMPOZY_HOME/agents/<name>/` for global scope and `.compozy/agents/<name>/` for workspace or additional roots. That directory can carry agent-scoped `skills/` and other sidecars owned by the agent.

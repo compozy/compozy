@@ -137,7 +137,7 @@ func (s *Service) autoRecheckAccount(ctx context.Context, accountID string) bool
 		s.recheckMu.Unlock()
 		return false
 	}
-	if !s.opt.QuotaAvailable(a.Family, resp.StatusCode, []byte(resp.Body), agyModels) {
+	if !s.opt.QuotaAvailable(a.Family, resp.StatusCode, []byte(resp.Body), agyModels, a.Blocks) {
 		s.recordRecheckEvent(a, recheckModeAuto, recheckResultNotReady, "")
 		s.recheckMu.Unlock()
 		return false

@@ -31,6 +31,7 @@ type ProviderProxyService interface {
 	Update(context.Context, providerproxy.Patch) (providerproxy.Status, error)
 	Disconnect(context.Context) (providerproxy.Status, error)
 	Check(context.Context) (providerproxy.Status, error)
+	Poll(context.Context) (providerproxy.Status, error)
 	Recheck(context.Context, string) error
 }
 

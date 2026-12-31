@@ -294,6 +294,25 @@ func (s *LiveProviderSource) resolveProfileProvider(
 	return resolved, nil
 }
 
+func (s *LiveProviderSource) verifyPlannedDiscoveryFingerprint(
+	provider compozyconfig.ProviderConfig,
+	target liveDiscoveryTarget,
+	expectedFingerprint string,
+) error {
+	want := strings.TrimSpace(expectedFingerprint)
+	if want == "" || target.kind == liveDiscoveryACP {
+		return nil
+	}
+	if target.kind == liveDiscoveryCommand && isAutomaticOpenCodeDiscovery(s.providerID, provider) {
+		return nil
+	}
+	current := s.executionFingerprintForProvider(provider, s.activeProviderRouteIdentityFor(provider))
+	if current != want {
+		return fmt.Errorf("model catalog: %s discovery configuration changed during refresh", s.providerID)
+	}
+	return nil
+}
+
 func (s *LiveProviderSource) executionFingerprintForProvider(
 	provider compozyconfig.ProviderConfig,
 	routeIdentity string,

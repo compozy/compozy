@@ -998,16 +998,53 @@ func TestProxyCollectorDecoderParity(t *testing.T) {
 
 	t.Run("Should evaluate ProxyQuotaAvailable and MaskAccountLabel", func(t *testing.T) {
 		t.Parallel()
-		requireEqual(t, true, ProxyQuotaAvailable("claude", 200, []byte(`{"five_hour":{"utilization":40}}`), nil))
-		requireEqual(t, false, ProxyQuotaAvailable("claude", 200, []byte(`{"five_hour":{"utilization":100}}`), nil))
+		accountBlock := []ProxyAccountBlock{{Quota: true}}
+		opusModelBlock := []ProxyAccountBlock{{Model: "claude-opus-5-6", Quota: true}}
+		sonnetModelBlock := []ProxyAccountBlock{{Model: "claude-sonnet-5-6", Quota: true}}
+		unmatchedModelBlock := []ProxyAccountBlock{{Model: "claude-haiku-4", Quota: true}}
+		gpt5ModelBlock := []ProxyAccountBlock{{Model: "gpt-5", Quota: true}}
+		o3ModelBlock := []ProxyAccountBlock{{Model: "o3", Quota: true}}
+
+		requireEqual(
+			t,
+			true,
+			ProxyQuotaAvailable("claude", 200, []byte(`{"five_hour":{"utilization":40}}`), nil, accountBlock),
+		)
+		requireEqual(
+			t,
+			false,
+			ProxyQuotaAvailable("claude", 200, []byte(`{"five_hour":{"utilization":100}}`), nil, accountBlock),
+		)
+		// Point 1 (Claude): exhausted weekly Opus model window does not block recovery of an account-level block,
+		// while a model-only block on Opus is held until Opus recovers.
+		claudeOpenAcctExhaustedOpus := []byte(
+			`{"five_hour":{"utilization":20},"seven_day_opus":{"utilization":100},"seven_day_sonnet":{"utilization":30}}`,
+		)
+		requireEqual(t, true, ProxyQuotaAvailable("claude", 200, claudeOpenAcctExhaustedOpus, nil, accountBlock))
+		requireEqual(t, false, ProxyQuotaAvailable("claude", 200, claudeOpenAcctExhaustedOpus, nil, opusModelBlock))
+		requireEqual(t, true, ProxyQuotaAvailable("claude", 200, claudeOpenAcctExhaustedOpus, nil, sonnetModelBlock))
+		requireEqual(t, true, ProxyQuotaAvailable("claude", 200, claudeOpenAcctExhaustedOpus, nil, unmatchedModelBlock))
+		// Point 2 (Claude): unmeasured (nil) windows are unknown, not exhausted; refuse only when zero account windows are measured.
+		requireEqual(
+			t,
+			true,
+			ProxyQuotaAvailable(
+				"claude",
+				200,
+				[]byte(`{"five_hour":{"utilization":20},"seven_day":{"utilization":null}}`),
+				nil,
+				accountBlock,
+			),
+		)
 		requireEqual(
 			t,
 			false,
 			ProxyQuotaAvailable(
 				"claude",
 				200,
-				[]byte(`{"five_hour":{"utilization":20},"seven_day":{"utilization":null}}`),
+				[]byte(`{"five_hour":{"utilization":null},"seven_day":{"utilization":null}}`),
 				nil,
+				accountBlock,
 			),
 		)
 		requireEqual(
@@ -1018,9 +1055,14 @@ func TestProxyCollectorDecoderParity(t *testing.T) {
 				200,
 				[]byte(`{"extra_usage":{"is_enabled":true,"used_credits":100,"monthly_limit":1000}}`),
 				nil,
+				accountBlock,
 			),
 		)
-		requireEqual(t, false, ProxyQuotaAvailable("claude", 429, []byte(`{"five_hour":{"utilization":10}}`), nil))
+		requireEqual(
+			t,
+			false,
+			ProxyQuotaAvailable("claude", 429, []byte(`{"five_hour":{"utilization":10}}`), nil, accountBlock),
+		)
 		requireEqual(
 			t,
 			true,
@@ -1029,6 +1071,7 @@ func TestProxyCollectorDecoderParity(t *testing.T) {
 				200,
 				[]byte(`{"rate_limit":{"allowed":true,"limit_reached":false,"primary_window":{"used_percent":50}}}`),
 				nil,
+				accountBlock,
 			),
 		)
 		requireEqual(
@@ -1039,6 +1082,7 @@ func TestProxyCollectorDecoderParity(t *testing.T) {
 				200,
 				[]byte(`{"rate_limit":{"allowed":true,"limit_reached":true,"primary_window":{"used_percent":50}}}`),
 				nil,
+				accountBlock,
 			),
 		)
 		requireEqual(
@@ -1049,35 +1093,30 @@ func TestProxyCollectorDecoderParity(t *testing.T) {
 				200,
 				[]byte(`{"rate_limit":{"allowed":false,"primary_window":{"used_percent":50}}}`),
 				nil,
+				accountBlock,
 			),
 		)
+		// Point 1 (Codex): additional_rate_limits block does not prevent recovery of an account-level block,
+		// while a model-only block matching GPT-5 is held.
+		codexBlockedAdditionalLimitReached := []byte(
+			`{"rate_limit":{"allowed":true,"primary_window":{"used_percent":20}},"additional_rate_limits":[{"limit_name":"GPT-5","rate_limit":{"limit_reached":true,"primary_window":{"used_percent":10}}}]}`,
+		)
+		codexBlockedAdditionalDisallowed := []byte(
+			`{"rate_limit":{"allowed":true,"primary_window":{"used_percent":20}},"additional_rate_limits":[{"limit_name":"GPT-5","rate_limit":{"allowed":false,"primary_window":{"used_percent":10}}}]}`,
+		)
+		requireEqual(t, true, ProxyQuotaAvailable("codex", 200, codexBlockedAdditionalLimitReached, nil, accountBlock))
+		requireEqual(t, true, ProxyQuotaAvailable("codex", 200, codexBlockedAdditionalDisallowed, nil, accountBlock))
 		requireEqual(
 			t,
 			false,
-			ProxyQuotaAvailable(
-				"codex",
-				200,
-				[]byte(
-					`{"rate_limit":{"allowed":true,"primary_window":{"used_percent":20}},"additional_rate_limits":[{"limit_name":"GPT-5","rate_limit":{"limit_reached":true,"primary_window":{"used_percent":10}}}]}`,
-				),
-				nil,
-			),
+			ProxyQuotaAvailable("codex", 200, codexBlockedAdditionalLimitReached, nil, gpt5ModelBlock),
 		)
+		requireEqual(t, false, ProxyQuotaAvailable("codex", 200, codexBlockedAdditionalDisallowed, nil, gpt5ModelBlock))
+		requireEqual(t, true, ProxyQuotaAvailable("codex", 200, codexBlockedAdditionalLimitReached, nil, o3ModelBlock))
+		// Point 2 (Codex): unmeasured secondary window is ignored when primary is measured; refuse when none is measured.
 		requireEqual(
 			t,
-			false,
-			ProxyQuotaAvailable(
-				"codex",
-				200,
-				[]byte(
-					`{"rate_limit":{"allowed":true,"primary_window":{"used_percent":20}},"additional_rate_limits":[{"limit_name":"GPT-5","rate_limit":{"allowed":false,"primary_window":{"used_percent":10}}}]}`,
-				),
-				nil,
-			),
-		)
-		requireEqual(
-			t,
-			false,
+			true,
 			ProxyQuotaAvailable(
 				"codex",
 				200,
@@ -1085,8 +1124,21 @@ func TestProxyCollectorDecoderParity(t *testing.T) {
 					`{"rate_limit":{"allowed":true,"primary_window":{"used_percent":20},"secondary_window":{"reset_at":1770000000}}}`,
 				),
 				nil,
+				accountBlock,
 			),
 		)
+		requireEqual(
+			t,
+			false,
+			ProxyQuotaAvailable(
+				"codex",
+				200,
+				[]byte(`{"rate_limit":{"allowed":true,"primary_window":{"reset_at":1770000000}}}`),
+				nil,
+				accountBlock,
+			),
+		)
+		// Agy has model windows only: keep checking all measured model windows.
 		requireEqual(
 			t,
 			true,
@@ -1095,6 +1147,7 @@ func TestProxyCollectorDecoderParity(t *testing.T) {
 				200,
 				[]byte(`{"buckets":[{"bucketId":"b1","window":"5h","remainingFraction":0.5}]}`),
 				nil,
+				accountBlock,
 			),
 		)
 		requireEqual(
@@ -1105,6 +1158,7 @@ func TestProxyCollectorDecoderParity(t *testing.T) {
 				200,
 				[]byte(`{"buckets":[{"bucketId":"b1","window":"5h","remainingFraction":0}]}`),
 				nil,
+				accountBlock,
 			),
 		)
 		requireEqual(
@@ -1117,6 +1171,7 @@ func TestProxyCollectorDecoderParity(t *testing.T) {
 				[]byte(
 					`{"models":{"gemini-3-pro":{"displayName":"Gemini 3 Pro","quotaInfo":{"resetTime":"2026-10-21T00:00:00Z"}}}}`,
 				),
+				accountBlock,
 			),
 		)
 		retryAt := time.Date(2026, 10, 20, 20, 30, 0, 0, time.UTC)
@@ -2068,14 +2123,21 @@ func TestProxyCollectorAccountFailureAndCooldown(t *testing.T) {
 						UsedPercent: new(25.0),
 					},
 					{ID: "weekly_opus", Label: "Weekly · Opus", Kind: WindowKindModel, UsedPercent: new(30.0)},
+					{
+						ID:          "model:sonnet:weekly",
+						Label:       "Weekly · Sonnet",
+						Kind:        WindowKindModel,
+						UsedPercent: new(35.0),
+					},
 				}
 			}
 
-			// Exact model matching: gpt-5 block must not touch gpt-5-mini; opus matches weekly_opus.
+			// Exact matching for non-Claude (gpt-5 must not touch gpt-5-mini); full model ID segment matching for Claude.
 			matched := applyProxyBlocks(baseWindows(), []ProxyAccountBlock{
 				{Model: "gpt-5", Quota: true, RetryAt: &twoHours},
 				{Model: "gpt-5", Quota: true, RetryAt: &tenMinutes},
-				{Model: "opus", Quota: true, RetryAt: &tenMinutes},
+				{Model: "claude-opus-5-6", Quota: true, RetryAt: &tenMinutes},
+				{Model: "claude-sonnet-5-6", Quota: true, RetryAt: &twoHours},
 			}, now)
 			requireEqual(t, 20.0, *matched[0].UsedPercent)
 			requireEqual(t, 100.0, *matched[1].UsedPercent)
@@ -2084,6 +2146,8 @@ func TestProxyCollectorAccountFailureAndCooldown(t *testing.T) {
 			requireEqual(t, (*time.Time)(nil), matched[2].ResetsAt)
 			requireEqual(t, 100.0, *matched[3].UsedPercent)
 			requireEqual(t, true, matched[3].ResetsAt != nil && matched[3].ResetsAt.Equal(tenMinutes))
+			requireEqual(t, 100.0, *matched[4].UsedPercent)
+			requireEqual(t, true, matched[4].ResetsAt != nil && matched[4].ResetsAt.Equal(twoHours))
 
 			// Order independence and unknown-retry precedence on account-wide blocks.
 			ordered := applyProxyBlocks(baseWindows(), []ProxyAccountBlock{
@@ -2434,5 +2498,245 @@ func TestProxyCollectorAccountFailureAndCooldown(t *testing.T) {
 			requireEqual(t, 1, refreshEnv.Targets[0].Pool.AccountsAvailable)
 			requireEqual(t, "1 of 2 available", refreshEnv.Targets[0].Windows[0].Label)
 		})
+	})
+
+	t.Run("Should keep proxy-owned account state when Codex returns quota flags", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name string
+			body string
+		}{
+			{
+				name: "Should preserve proxy available state when Codex returns allowed false",
+				body: `{"rate_limit":{"allowed":false,"primary_window":{"used_percent":50}}}`,
+			},
+			{
+				name: "Should preserve proxy available state when Codex returns limit_reached true",
+				body: `{"rate_limit":{"allowed":true,"limit_reached":true,"primary_window":{"used_percent":50}}}`,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				src := &fakeProxySource{
+					status: ProxyStatus{
+						Enabled:          true,
+						BaseURL:          "http://127.0.0.1:8317",
+						State:            "connected",
+						HasManagementKey: true,
+					},
+					pools:  map[string]ProxyPool{"codex": {State: PoolStateOpen, Total: 1, Available: 1}},
+					routed: map[string]bool{"codex": true},
+					accounts: map[string][]ProxyAccount{
+						"codex": {
+							{ID: "c1", Family: "codex", Label: "codex@example.test", State: PoolAccountAvailable},
+						},
+					},
+					readUsage: func(context.Context, ProxyAccount) (ProxyUpstreamResponse, error) {
+						return ProxyUpstreamResponse{StatusCode: http.StatusOK, Body: []byte(tc.body)}, nil
+					},
+				}
+				collector := NewProxyCollector(ProxyCollectorOptions{Source: src, Now: func() time.Time { return now }})
+				target := Target{ProviderID: "codex", CollectorID: ProviderProxyCollectorID, ProviderName: "Codex"}
+				cred, err := collector.Identity(t.Context(), target, IntentExplicit)
+				requireNoError(t, err)
+				snap, err := collector.Collect(t.Context(), target, IntentExplicit, cred)
+				requireNoError(t, err)
+				requireEqual(t, 1, len(snap.Accounts))
+				requireEqual(t, PoolAccountAvailable, snap.Accounts[0].State)
+				requireEqual(t, 1, snap.Pool.AccountsAvailable)
+				requireEqual(t, (*UsageError)(nil), snap.Accounts[0].Error)
+				requireEqual(t, 1, len(snap.Accounts[0].Windows))
+				requireEqual(t, 50.0, *snap.Accounts[0].Windows[0].UsedPercent)
+			})
+		}
+	})
+
+	t.Run("Should preserve later or unknown reset when overlaying blocks on exhausted windows", func(t *testing.T) {
+		t.Parallel()
+		fiveMinutes := now.Add(5 * time.Minute)
+		twentyFourHours := now.Add(24 * time.Hour)
+
+		shorterBlock := applyProxyBlocks([]Window{{
+			ID:          "session",
+			Kind:        WindowKindSession,
+			UsedPercent: new(100.0),
+			ResetsAt:    &twentyFourHours,
+		}}, []ProxyAccountBlock{{Quota: true, RetryAt: &fiveMinutes}}, now)
+		requireEqual(t, true, shorterBlock[0].ResetsAt != nil && shorterBlock[0].ResetsAt.Equal(twentyFourHours))
+
+		laterBlock := applyProxyBlocks([]Window{{
+			ID:          "session",
+			Kind:        WindowKindSession,
+			UsedPercent: new(100.0),
+			ResetsAt:    &fiveMinutes,
+		}}, []ProxyAccountBlock{{Quota: true, RetryAt: &twentyFourHours}}, now)
+		requireEqual(t, true, laterBlock[0].ResetsAt != nil && laterBlock[0].ResetsAt.Equal(twentyFourHours))
+
+		unknownOrig := applyProxyBlocks([]Window{{
+			ID:          "session",
+			Kind:        WindowKindSession,
+			UsedPercent: new(100.0),
+			ResetsAt:    nil,
+		}}, []ProxyAccountBlock{{Quota: true, RetryAt: &fiveMinutes}}, now)
+		requireEqual(t, (*time.Time)(nil), unknownOrig[0].ResetsAt)
+
+		unknownBlock := applyProxyBlocks([]Window{{
+			ID:          "session",
+			Kind:        WindowKindSession,
+			UsedPercent: new(100.0),
+			ResetsAt:    &twentyFourHours,
+		}}, []ProxyAccountBlock{{Quota: true, RetryAt: nil}}, now)
+		requireEqual(t, (*time.Time)(nil), unknownBlock[0].ResetsAt)
+	})
+
+	t.Run(
+		"Should keep AvailableAt nil for model-only accounts under an unknown credential-wide block",
+		func(t *testing.T) {
+			t.Parallel()
+			oneHour := now.Add(time.Hour)
+			twoHours := now.Add(2 * time.Hour)
+			modelsBody := []byte(`{"models":{` +
+				`"gemini-2.5-pro":{"quotaInfo":{"remainingFraction":0,"resetTime":"` + oneHour.Format(time.RFC3339) + `"}},` +
+				`"gemini-2.5-flash":{"quotaInfo":{"remainingFraction":0,"resetTime":"` + twoHours.Format(time.RFC3339) + `"}}` +
+				`}}`)
+
+			runCase := func(t *testing.T, blocks []ProxyAccountBlock) Snapshot {
+				t.Helper()
+				src := &fakeProxySource{
+					status: ProxyStatus{
+						Enabled:          true,
+						BaseURL:          "http://127.0.0.1:8317",
+						State:            "connected",
+						HasManagementKey: true,
+					},
+					pools:  map[string]ProxyPool{"agy": {State: PoolStateWaiting, Total: 1, Available: 0}},
+					routed: map[string]bool{"agy": true},
+					accounts: map[string][]ProxyAccount{{
+						ID:     "agy-1",
+						Family: "agy",
+						Label:  "agy@example.test",
+						State:  PoolAccountWaiting,
+						Blocks: blocks,
+					}},
+					readUsage: func(context.Context, ProxyAccount) (ProxyUpstreamResponse, error) {
+						return ProxyUpstreamResponse{StatusCode: http.StatusOK, Body: []byte(`{}`)}, nil
+					},
+					readAgyModels: func(context.Context, ProxyAccount) (ProxyUpstreamResponse, error) {
+						return ProxyUpstreamResponse{StatusCode: http.StatusOK, Body: modelsBody}, nil
+					},
+				}
+				collector := NewProxyCollector(ProxyCollectorOptions{Source: src, Now: func() time.Time { return now }})
+				target := Target{
+					ProviderID:   "agy",
+					CollectorID:  ProviderProxyCollectorID,
+					ProviderName: "Google Antigravity",
+				}
+				cred, err := collector.Identity(t.Context(), target, IntentExplicit)
+				requireNoError(t, err)
+				snap, err := collector.Collect(t.Context(), target, IntentExplicit, cred)
+				requireNoError(t, err)
+				return snap
+			}
+
+			t.Run("Should keep availability unknown with an unknown credential-wide block", func(t *testing.T) {
+				t.Parallel()
+				snap := runCase(t, []ProxyAccountBlock{{Quota: true, RetryAt: nil}})
+				requireEqual(t, 1, len(snap.Accounts))
+				requireEqual(t, (*time.Time)(nil), snap.Accounts[0].AvailableAt)
+				requireEqual(t, (*time.Time)(nil), snap.Pool.ReopensAt)
+			})
+
+			t.Run(
+				"Should report earliest model reset when no unknown credential-wide block exists",
+				func(t *testing.T) {
+					t.Parallel()
+					snap := runCase(t, nil)
+					requireEqual(t, 1, len(snap.Accounts))
+					requireEqual(
+						t,
+						true,
+						snap.Accounts[0].AvailableAt != nil && snap.Accounts[0].AvailableAt.Equal(oneHour),
+					)
+					requireEqual(t, true, snap.Pool.ReopensAt != nil && snap.Pool.ReopensAt.Equal(oneHour))
+				},
+			)
+		},
+	)
+
+	t.Run("Should only reduce Antigravity models budget when summary contains usable windows", func(t *testing.T) {
+		t.Parallel()
+		modelsBody := []byte(`{"models":{"gemini-2.5-pro":{"quotaInfo":{"remainingFraction":0.5}}}}`)
+		for _, tc := range []struct {
+			name        string
+			summaryBody string
+			wantReduced bool
+		}{
+			{
+				name:        "Should keep full remaining budget for empty JSON summary",
+				summaryBody: `{}`,
+				wantReduced: false,
+			},
+			{
+				name:        "Should reduce remaining budget when summary has usable windows",
+				summaryBody: `{"buckets":[{"bucketId":"b1","window":"5h","remainingFraction":0.5}]}`,
+				wantReduced: true,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				callerDeadline := time.Now().Add(10 * time.Second)
+				ctx, cancel := context.WithDeadline(t.Context(), callerDeadline)
+				defer cancel()
+
+				var seenDeadline time.Time
+				var hasDeadline bool
+				src := &fakeProxySource{
+					status: ProxyStatus{
+						Enabled:          true,
+						BaseURL:          "http://127.0.0.1:8317",
+						State:            "connected",
+						HasManagementKey: true,
+					},
+					pools:  map[string]ProxyPool{"agy": {State: PoolStateOpen, Total: 1, Available: 1}},
+					routed: map[string]bool{"agy": true},
+					accounts: map[string][]ProxyAccount{{
+						ID:     "agy-1",
+						Family: "agy",
+						Label:  "agy@example.test",
+						State:  PoolAccountAvailable,
+					}},
+					readUsage: func(context.Context, ProxyAccount) (ProxyUpstreamResponse, error) {
+						return ProxyUpstreamResponse{StatusCode: http.StatusOK, Body: []byte(tc.summaryBody)}, nil
+					},
+					readAgyModels: func(callCtx context.Context, _ ProxyAccount) (ProxyUpstreamResponse, error) {
+						seenDeadline, hasDeadline = callCtx.Deadline()
+						return ProxyUpstreamResponse{StatusCode: http.StatusOK, Body: modelsBody}, nil
+					},
+				}
+				collector := NewProxyCollector(ProxyCollectorOptions{Source: src, Now: func() time.Time { return now }})
+				target := Target{
+					ProviderID:   "agy",
+					CollectorID:  ProviderProxyCollectorID,
+					ProviderName: "Google Antigravity",
+				}
+				cred, err := collector.Identity(ctx, target, IntentExplicit)
+				requireNoError(t, err)
+				snap, err := collector.Collect(ctx, target, IntentExplicit, cred)
+				requireNoError(t, err)
+				requireEqual(t, 1, len(snap.Accounts))
+				requireEqual(t, true, hasDeadline)
+				if tc.wantReduced {
+					if !seenDeadline.Before(callerDeadline) {
+						t.Fatalf(
+							"models deadline %v was not reduced below caller deadline %v",
+							seenDeadline,
+							callerDeadline,
+						)
+					}
+				} else if !seenDeadline.Equal(callerDeadline) {
+					t.Fatalf("models deadline = %v, want full caller deadline %v", seenDeadline, callerDeadline)
+				}
+			})
+		}
 	})
 }

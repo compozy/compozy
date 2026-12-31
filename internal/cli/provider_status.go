@@ -11,6 +11,7 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/providerauth"
+	"github.com/compozy/compozy/internal/providerproxy"
 	authproviders "github.com/compozy/compozy/internal/providers"
 
 	"github.com/spf13/cobra"
@@ -24,6 +25,8 @@ type providerAuthStatusOptions struct {
 	nativeCLI   *providerNativeCLIStatusRecord
 	// daemonProbe runs native-CLI probes in the daemon; any failure falls back to the local probe.
 	daemonProbe func(context.Context, string) (contract.ProviderAuthProbeResponse, error)
+	// daemonProxyStatus reads the daemon's active provider-proxy state when supported.
+	daemonProxyStatus func(context.Context) (providerproxy.Status, bool, error)
 }
 
 const (
@@ -65,6 +68,20 @@ func buildProviderAuthStatus(
 	if err != nil {
 		return providerAuthStatusRecord{}, err
 	}
+	if isConfiguredForProviderProxy(&runtime.Config, providerName, provider) {
+		routedRecord, fallbackDirect, routedErr := buildRoutedProviderAuthStatus(ctx, &routedProviderAuthStatusInput{
+			cfg:          &runtime.Config,
+			providerName: providerName,
+			provider:     provider,
+			probeEnv:     &probeEnv,
+			credentials:  credentials,
+			sessionEnv:   sessionEnv,
+			options:      options,
+		})
+		if routedErr != nil || !fallbackDirect {
+			return routedRecord, routedErr
+		}
+	}
 	classification, err := authproviders.ClassifyDeclared(ctx, provider, &probeEnv)
 	if err != nil {
 		return providerAuthStatusRecord{}, err
@@ -92,9 +109,6 @@ func buildProviderAuthStatus(
 	})
 	if err != nil || !nativeReady {
 		return record, err
-	}
-	if isConfiguredForProviderProxy(&runtime.Config, providerName, provider) {
-		return probeRoutedProviderAuthStatus(ctx, providerName, record, options)
 	}
 	return probeProviderAuthStatus(ctx, deps, providerName, provider, &probeEnv, record, options)
 }
@@ -444,7 +458,12 @@ func newProviderAuthStatusCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			options := providerAuthStatusOptions{providerRef: args[0], probe: !noProbe, local: local}
+			options := providerAuthStatusOptions{
+				providerRef:       args[0],
+				probe:             !noProbe,
+				local:             local,
+				daemonProxyStatus: localDaemonProviderProxyStatus(deps, runtime),
+			}
 			if !local {
 				options.daemonProbe = localDaemonProviderAuthProbe(deps, runtime)
 			}

@@ -43,7 +43,28 @@ type writeContextOwner struct {
 
 // WriteTx is the single-connection transaction handle passed to ExecuteWrite callbacks.
 type WriteTx struct {
-	conn *sql.Conn
+	conn        *sql.Conn
+	afterCommit []func()
+}
+
+// AfterCommit registers a callback that runs immediately after this write transaction commits
+// durably in SQLite while the database write admission lock is still held. Callbacks are skipped
+// when the callback fails, a commit fence or guard rejects the write, the context cancels, or the
+// transaction rolls back or retries.
+func (tx *WriteTx) AfterCommit(fn func()) {
+	if tx == nil || fn == nil {
+		return
+	}
+	tx.afterCommit = append(tx.afterCommit, fn)
+}
+
+func (tx *WriteTx) runAfterCommit() {
+	if tx == nil {
+		return
+	}
+	for _, fn := range tx.afterCommit {
+		fn()
+	}
 }
 
 // ExecContext executes a statement inside the active write transaction.
@@ -254,6 +275,7 @@ func executeWriteAttempt(
 		return fmt.Errorf("store: commit sqlite write: %w", commitErr)
 	}
 	active = false
+	tx.runAfterCommit()
 	return nil
 }
 

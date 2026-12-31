@@ -99,9 +99,10 @@ func (s *modelCatalogCredentialSlots) ResolveProviderConfig(
 	if !hasOverlay {
 		return base, nil
 	}
+	canonicalProviderID := compozyconfig.CanonicalProviderName(providerID)
 	cfg := compozyconfig.Config{
 		Providers: map[string]compozyconfig.ProviderConfig{
-			providerID: compozyconfig.CloneProviderConfig(base),
+			canonicalProviderID: compozyconfig.CloneProviderConfig(base),
 		},
 	}
 	if err := compozyconfig.ApplyProviderUsageProfile(s.homePaths, profileName, &cfg); err != nil {
@@ -111,6 +112,7 @@ func (s *modelCatalogCredentialSlots) ResolveProviderConfig(
 			err,
 		)
 	}
+	preserveBuiltinCommand := base.CommandIsBuiltin && cfg.Providers[canonicalProviderID].CommandIsBuiltin
 	resolved, err := cfg.ResolveProvider(providerID)
 	if err != nil {
 		return compozyconfig.ProviderConfig{}, fmt.Errorf(
@@ -119,6 +121,9 @@ func (s *modelCatalogCredentialSlots) ResolveProviderConfig(
 			providerID,
 			err,
 		)
+	}
+	if preserveBuiltinCommand {
+		resolved.CommandIsBuiltin = true
 	}
 	return resolved, nil
 }

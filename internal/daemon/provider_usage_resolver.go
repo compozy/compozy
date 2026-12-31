@@ -111,11 +111,15 @@ func (r *providerUsageResolver) targetsForProfile(
 		if target.ProviderName == "" {
 			target.ProviderName = id
 		}
-		if provider.EffectiveAuthMode() == config.ProviderAuthModeNativeCLI {
+		authMode := provider.EffectiveAuthMode()
+		if authMode == config.ProviderAuthModeNativeCLI {
 			target.AuthRouteFingerprint = providers.AuthenticationRouteFingerprint(id, provider)
 		}
 		target.CollectorID = r.collectorFamily(id, provider)
-		proxyRouted := r.isProxyRouted(id) && r.collectors[providerusage.ProviderProxyCollectorID] != nil
+		proxyRouted := authMode != config.ProviderAuthModeBoundSecret &&
+			authMode != config.ProviderAuthModeNone &&
+			r.isProxyRouted(id) &&
+			r.collectors[providerusage.ProviderProxyCollectorID] != nil
 		switch {
 		case cfg.IsProviderDisabled(id) || !cfg.ProviderUsage.ProviderEnabled(id):
 			target.Error = providerusage.NewUsageError(providerusage.ErrorCodeDisabled, id)
@@ -125,7 +129,7 @@ func (r *providerUsageResolver) targetsForProfile(
 			target.RouteFingerprint = providerUsageProxyRouteFingerprint(r.proxy, id)
 		case r.collectors[target.CollectorID] == nil:
 			target.Error = providerusage.NewUsageError(providerusage.ErrorCodeNoCollector, id)
-		case !config.ProviderUsageAuthSupported(target.CollectorID, provider.EffectiveAuthMode()):
+		case !config.ProviderUsageAuthSupported(target.CollectorID, authMode):
 			target.Error = providerusage.NewUsageError(providerusage.ErrorCodeNoCollector, id)
 			target.Error.Message = "Usage collection does not support this provider authentication mode"
 		default:

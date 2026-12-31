@@ -1,0 +1,198 @@
+---
+id: RT-provider-proxy
+area: RT
+title: Use the accounts of a CLIProxyAPI server, protect its keys, and continue sessions when quota returns
+persona: Rafa
+journey: J-provider-usage
+expected: One connection routes Claude Code, Codex and Google Antigravity through the proxy and shows each account of the pool. The keys are not in the config, the output, the logs or an agent process. One refusal of the management key stops the requests with that key. When every account of a pool is at its limit, the session waits and then continues once, in order, with no repeated work. Turning the proxy off returns each provider to its direct sign-in from the next turn.
+entry_points: Settings › Providers › Provider proxy; Usage; compozy provider proxy connect|status|check|recheck|on|off|disconnect; compozy provider usage list --accounts; /api/provider-proxy*; compozy__provider_proxy_status; compozy session new; web session window
+qa_status: untested
+bug_ids:
+fix_status:
+retest_status:
+fix_commits:
+evidence:
+last_report:
+overlaps: APP-provider-usage-tray; ET-provider-usage-surfaces; RT-provider-error-handoff; RT-provider-auth-recovery
+---
+
+Added 2026-12-30 for the Provider Proxy spec (`provider-proxy`). **Not verified.** CI covers the behavior with
+a controlled server. No person ran the walk below.
+
+- Part A uses a controlled server and synthetic accounts. A QA agent can run it in an isolated lab.
+- Part B uses a real CLIProxyAPI server and real accounts. **Only the operator runs Part B.** An agent must not
+  start it, ask for the keys, or read the credential files of the server.
+
+## Part A: isolated lab with a controlled server
+
+Use a unique home, port and socket, and the fake server of `internal/providerproxy/proxytest`. Use only synthetic
+keys and fictional account names.
+
+1. Connect with a valid client key and no management key. The routed providers read `through proxy`, and the
+   accounts read `—`. Usage shows **Accounts are not visible** and **Add management key**.
+2. Connect again with both keys. Accounts and limits appear. `config.toml` contains only the two `vault:`
+   references.
+3. Connect with `http` to a private IP address. The dialog shows **This connection is not encrypted**, and the
+   terminal prints the warning. Connect with `http` to a public host. The result is
+   `provider_proxy_address_not_allowed`, and nothing is saved.
+4. Refuse the management key one time. The state is `management_key_refused`. Wait two poll intervals. The
+   server gets no other request with that key. A new session still starts through the proxy.
+5. Stop the server. A new session of a routed provider fails with `provider_proxy_unreachable`, and it does
+   not use the direct sign-in. Usage shows **The proxy does not answer** and the last numbers.
+6. Put `[provider_proxy]` in a workspace file and then in a profile file. Both are refused. As an agent, use
+   `compozy__config_set` for `provider_proxy.enabled`, and call `PATCH /api/provider-proxy`. Both are refused.
+7. Read `compozy__provider_proxy_status` and `compozy__provider_usage_list` as an agent. The first has no
+   address. The second has hidden account names. From a paired device, `GET` works and each write returns
+   `provider_proxy_operator_only`.
+8. Put all accounts of one provider at their limit, and prompt three sessions. Each session has
+   `waiting_on: "provider_quota"`. Return one account. The oldest session continues first, and the others follow.
+   Each session has one copy of its message.
+9. Repeat step 8 after an agent wrote a file. The continuation does not write it again.
+10. During a wait, restart the daemon. The wait stays. Repeat with `session.restart.auto_continue = false`. No
+    session continues by itself.
+11. Refuse the same session five times. The automatic attempts stop, and the message stays.
+12. End a wait with the cancel route. A message that did not run has the "not sent" marker.
+13. Run a Loop, a Goal and an automation on the full pool. They keep their own retry rules and do not enter the
+    quota wait.
+14. Fail one account test, also with a 401 or 403 whose body has `verified: false`. Only that account pauses for 30 minutes. The
+    management key stays active, and the other accounts keep their usage.
+15. Repeat the Settings and Usage steps in `pt-BR`.
+
+## Part B: operator walk with the real server
+
+**Who:** only the operator, on the computer that runs CompozyOS.
+
+**Quota:** about ten short turns, plus at most two account tests. Use a small model and the prompts below. Do not
+use up an account to make it reach its limit. If no account is at its limit on the day of the walk, do B1 to B5
+and B9, and record B6 to B8 as not run.
+
+**Management key:** the server blocks an address for 30 minutes after five wrong keys. This walk sends one wrong
+key. Do not send another one.
+
+**Before you start**
+
+- CLIProxyAPI with the v8 management API runs, with two or more Claude Code accounts, one or more Codex accounts,
+  and one Antigravity account if you have it.
+- Write down the versions of CompozyOS, CLIProxyAPI, and the Claude and Codex adapters
+  (`compozy provider adapter status claude`, then `codex`).
+- Save a copy of `~/.compozy/config.toml`.
+- Turn on **Hide account names** in Usage before each screenshot.
+
+### B1. Connect
+
+1. Run `compozy provider proxy connect http://127.0.0.1:8317`. Type both keys at the prompts.
+2. Run `compozy provider proxy status` and `compozy provider usage list --accounts`.
+
+Expected: the terminal does not show the keys. The account count of each provider agrees with CLIProxyAPI. The names
+are hidden. `config.toml` has no key.
+
+Evidence: the output of the two commands, and a screenshot of Settings › Providers › Provider proxy.
+
+### B2. Run each real adapter
+
+1. For Claude Code, Codex and Antigravity, start a session and send `Reply with the word ready.`
+2. Send `Create a file named proxy-check.txt with the word ready.` to the Claude Code and Codex sessions.
+3. Look at the request log of CLIProxyAPI.
+
+Expected: each turn completes. The session details show **Through the provider proxy**. The server log has a request for
+each turn. The session keeps its provider name and model.
+
+Evidence: a screenshot of each session, and the time and model of each log line without account names.
+
+### B3. Look for the key in the agent process
+
+1. Keep one session of each provider open. Find the process ID of its agent.
+2. Run these commands. Type the client key at the hidden prompt. The key does not enter an argument.
+
+   ```bash
+   read -rs KEY
+   ps eww -o command= -p <pid> | grep -cF -f <(printf '%s' "$KEY")
+   grep -rlF -f <(printf '%s' "$KEY") ~/.compozy/provider-proxy ~/.compozy/logs ~/.compozy/config.toml
+   unset KEY
+   ```
+
+Expected: the first command prints `0` for each provider. The second prints no file name.
+
+Evidence: the count for each provider. Do not save the output of `ps`.
+
+### B4. Compare the numbers
+
+1. Open Usage. Compare the remaining quota and the reset time of one Claude Code and one Codex account with the page of
+   the provider.
+2. Compare the same accounts with `compozy provider usage list --accounts`.
+3. Click **Show reset windows**.
+
+Expected: the remaining value in the app and the used value in the CLI add up to 100%, with a rounding difference of at
+most one point. The reset times agree with the provider.
+
+Evidence: a screenshot of Usage with hidden names, and the CLI table.
+
+### B5. Refuse the management key one time
+
+1. In Settings, enter one wrong management key. Click **Check and connect**.
+2. Confirm that nothing was saved and that `compozy provider proxy status` still reads `connected`.
+
+Expected: the dialog reports the refused key. The previous connection continues to work. The server is not blocked.
+
+Evidence: a screenshot of the error in the dialog.
+
+### B6. Wait for quota
+
+Only when one account is already at its limit.
+
+1. In CLIProxyAPI, turn off the other accounts of the same provider. Confirm that `compozy provider proxy status` reads
+   `waiting` for this provider, with a next return time.
+2. Start two sessions. Send `Reply with the word ready.` to each one.
+3. Read `compozy session status <id> -o json`.
+
+Expected: both sessions read `waiting` with `waiting_on: "provider_quota"`. No session fails, and no request repeats in the
+server log. The return time agrees with the provider.
+
+Evidence: the `quota_wait` object of each session, and a screenshot of the session window.
+
+### B7. Continue
+
+1. In CLIProxyAPI, turn on one of the other accounts.
+2. Do nothing in CompozyOS for one minute.
+
+Expected: the older session answers first. The second one follows. Each transcript has one user message and one answer.
+
+Evidence: the end of both transcripts, with the times.
+
+### B8. Test an account
+
+Do this step after the return time of the account that was at its limit.
+
+1. Wait at most 15 minutes. Read `compozy provider usage list --accounts`.
+2. If the account still reads `waiting`, run `compozy provider proxy recheck <account_id>`. Get the ID from `-o json`.
+
+Expected: the account reads `available`. CLIProxyAPI uses it again for a new turn. An early test, before the account has
+quota, does not occur.
+
+Evidence: the table before and after, and the metric `provider_proxy_recheck_total` if the metrics export is on.
+
+### B9. Return to the direct sign-in
+
+1. Run `compozy provider proxy off`. Send `Reply with the word ready.` to the Claude Code session of B2.
+2. Run `compozy provider proxy on`, and send it again.
+3. Turn on the CLIProxyAPI accounts that you turned off. Compare `config.toml` with your copy.
+4. If you do not want to keep the connection, run `compozy provider proxy disconnect --yes`.
+
+Expected: the first turn uses the direct sign-in, with no new line in the server log. The second uses the proxy. The
+conversation stays the same.
+
+Evidence: the two log times.
+
+### Record
+
+Save the evidence under `docs/qa/evidence/<date>-provider-proxy/`. Look at each file first. Remove a file that shows a key, a
+token or a real account name. Then write the report, and set `qa_status`, `evidence` and `last_report` here.
+
+Repeat B2, B3 and B6 to B8 when a managed adapter gets a new major version. CI cannot check the real `providers/set`
+behavior, because it needs accounts.
+
+## Second pass
+
+These steps describe interface text or behavior that other slices of the spec still change. Check them again before the
+walk: the wait in the session window, the session lists and the board (steps 8 to 12, B6, B7), **Don't continue** and
+**Test now**, and the key search in B3.
