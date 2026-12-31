@@ -1,10 +1,12 @@
 package session
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -3975,6 +3977,97 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 			}
 			if markerCount != 1 {
 				t.Fatalf("Not sent transcript marker count = %d, want 1", markerCount)
+			}
+		},
+	)
+
+	t.Run(
+		"Should keep continue wait row without reopening when workspace config is unreadable at boot",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			now := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+			clock := newTestQuotaClock(now)
+			reopens := now.Add(time.Hour)
+			pools := newMutableTestProviderPools()
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
+			})
+			router := newBoundTestProxyRouter("claude", "r1")
+			h, db := newQuotaTestHarness(t, clock, pools, router)
+			cleanupTestManager(t, h.manager)
+
+			sess, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Name: "unreadable-config-boot", Workspace: h.workspaceID,
+			}))
+			if err != nil {
+				t.Fatalf("Create() error = %v", err)
+			}
+			if _, _, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
+				ID: "in-unreadable-cont", SessionID: sess.ID,
+				MessageID: store.QuotaWaitMessageID("t-unreadable-cont"),
+				Text:      "continue work", Mode: store.SessionInputQueueModeQueue,
+				OwnerKind: store.SessionInputOwnerSynthetic,
+				QuotaWait: &store.SessionInputQuotaWait{
+					Mode: store.SessionInputQuotaWaitModeContinue, SourceTurnID: "t-unreadable-cont",
+					Provider: "claude", RouteID: "r1", WaitStartedAt: now, RefusedAt: now, Attempt: 1,
+				},
+				Now: now,
+			}); err != nil {
+				t.Fatalf("EnqueueQuotaWaitInput() error = %v", err)
+			}
+			if err := h.manager.StopWithCause(
+				WithDaemonStopActor(ctx), sess.ID, CauseShutdown, daemonRestartStopDetail,
+			); err != nil {
+				t.Fatalf("StopWithCause(shutdown) error = %v", err)
+			}
+			if err := h.manager.Shutdown(ctx); err != nil {
+				t.Fatalf("Shutdown() error = %v", err)
+			}
+
+			var logs bytes.Buffer
+			h.resolver.mu.Lock()
+			h.resolver.resolveErr = errors.New("corrupt config.toml")
+			h.resolver.mu.Unlock()
+			restarted := newManagerWithHarness(t, h,
+				WithSessionCatalog(db),
+				WithSessionInputQueueStore(db),
+				WithNow(clock.Now),
+				WithProviderPools(pools),
+				WithProviderProxy(router),
+				WithLogger(slog.New(slog.NewTextHandler(&logs, nil))),
+			)
+			cleanupTestManager(t, restarted)
+
+			restarted.recoverQuotaWaitSessionsForBoot(ctx)
+
+			if rows, err := db.ListPendingQuotaWaitInputsForSession(ctx, sess.ID); err != nil || len(rows) != 1 {
+				t.Fatalf("continue row after unreadable config boot = (%+v, %v), want 1 preserved", rows, err)
+			}
+			restarted.quotaGate.mu.Lock()
+			gateKey, registered := restarted.quotaGate.sessions[sess.ID]
+			keepOnly := false
+			if pool := restarted.quotaGate.pools[gateKey]; pool != nil && pool.entries[sess.ID] != nil {
+				keepOnly = pool.entries[sess.ID].keepOnly
+			}
+			restarted.quotaGate.mu.Unlock()
+			if !registered || !keepOnly {
+				t.Fatalf("quotaGate state = (registered=%t keepOnly=%t), want (true, true)", registered, keepOnly)
+			}
+			if !strings.Contains(logs.String(), "resolve workspace for quota wait boot recovery failed") ||
+				!strings.Contains(logs.String(), "corrupt config.toml") {
+				t.Fatalf("expected workspace resolution error log, got: %s", logs.String())
+			}
+
+			pools.Set("claude", "", ProviderPoolState{
+				Status: ProviderPoolOpen, RouteID: "r1", ResumeSessions: true,
+			})
+			restarted.ProviderPoolChanged("claude")
+			if err := restarted.WaitForPromptDrains(ctx); err != nil {
+				t.Fatalf("WaitForPromptDrains() error = %v", err)
+			}
+			if _, live := restarted.Get(sess.ID); live {
+				t.Fatal("session reopened despite unreadable workspace config at boot")
 			}
 		},
 	)

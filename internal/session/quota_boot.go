@@ -263,8 +263,22 @@ func (m *Manager) recoverShutdownQuotaWaitSession(ctx context.Context, sessionID
 		return ""
 	}
 	autoContinue := true
-	if workspace, wsErr := m.resolveResumeWorkspace(ctx, &meta); wsErr == nil {
+	keepOnly := false
+	if workspace, wsErr := m.resolveResumeWorkspace(ctx, &meta); wsErr != nil {
+		m.logger.WarnContext(
+			ctx,
+			"session: resolve workspace for quota wait boot recovery failed",
+			"session_id",
+			sessionID,
+			"workspace_id",
+			meta.WorkspaceID,
+			"error",
+			wsErr,
+		)
+		keepOnly = true
+	} else {
 		autoContinue = workspace.Config.Session.Restart.AutoContinue
+		keepOnly = !autoContinue
 	}
 	if !autoContinue {
 		canceled, cancelErr := m.inputQueue.CancelQuotaWaits(ctx, sessionID, store.SessionInputQuotaWaitModeContinue)
@@ -293,7 +307,6 @@ func (m *Manager) recoverShutdownQuotaWaitSession(ctx context.Context, sessionID
 	if wait.NotBefore != nil {
 		notBefore = wait.NotBefore.UTC()
 	}
-	keepOnly := !autoContinue
 	entryIDs := make([]string, 0, len(waits))
 	for i := range waits {
 		if waits[i].ID != "" {
