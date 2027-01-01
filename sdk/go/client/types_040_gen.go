@@ -7,11 +7,37 @@ import (
 	"time"
 )
 
+// TerminalRunPayload is a daemon API value.
+type TerminalRunPayload struct {
+	SessionID  string `json:"session_id"`
+	RunID      string `json:"run_id"`
+	Generation int64  `json:"generation"`
+}
+
+// TerminalSequence is a daemon API value.
+type TerminalSequence string
+
+// TerminalSignal is a daemon API value.
+type TerminalSignal string
+
+// TerminalSignalRequest is a daemon API value.
+type TerminalSignalRequest struct {
+	Run    int            `json:"run,omitzero"`
+	Signal TerminalSignal `json:"signal"`
+}
+
+// TerminalSpillPayload is a daemon API value.
+type TerminalSpillPayload struct {
+	ArtifactID string `json:"artifact_id"`
+	Bytes      int64  `json:"bytes"`
+}
+
 // TerminalState is a daemon API value.
 type TerminalState string
 
 // TerminalWaitRequest is a daemon API value.
 type TerminalWaitRequest struct {
+	Run       int    `json:"run,omitzero"`
 	Until     string `json:"until"`
 	Pattern   string `json:"pattern,omitempty"`
 	TimeoutMs int    `json:"timeout_ms,omitzero"`
@@ -416,34 +442,4 @@ type ToolInvokeResponse struct {
 	Truncated  bool                   `json:"truncated"`
 	DurationMS int64                  `json:"duration_ms"`
 	Events     []ToolCallEventPayload `json:"events"`
-}
-
-// ToolPayload is a daemon API value.
-type ToolPayload struct {
-	Descriptor   ToolDescriptorPayload     `json:"descriptor"`
-	Availability ToolAvailabilityPayload   `json:"availability"`
-	Decision     ToolPolicyDecisionPayload `json:"decision"`
-}
-
-// ToolPolicyDecisionPayload is a daemon API value.
-type ToolPolicyDecisionPayload struct {
-	VisibleToOperator    bool         `json:"visible_to_operator"`
-	VisibleToSession     bool         `json:"visible_to_session"`
-	Callable             bool         `json:"callable"`
-	ApprovalRequired     bool         `json:"approval_required"`
-	SystemPermissionMode string       `json:"system_permission_mode,omitempty"`
-	SessionPolicyResult  string       `json:"session_policy_result,omitempty"`
-	AgentPolicyResult    string       `json:"agent_policy_result,omitempty"`
-	RegistryPolicyResult string       `json:"registry_policy_result,omitempty"`
-	SourcePolicyResult   string       `json:"source_policy_result,omitempty"`
-	AvailabilityResult   string       `json:"availability_result,omitempty"`
-	HookResult           string       `json:"hook_result,omitempty"`
-	ReasonCodes          []ReasonCode `json:"reason_codes,omitempty"`
-}
-
-// ToolPresentationPart is a daemon API value.
-type ToolPresentationPart struct {
-	Source  string `json:"source"`
-	Label   string `json:"label,omitempty"`
-	Preview string `json:"preview,omitempty"`
 }

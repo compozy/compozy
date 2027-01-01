@@ -51,14 +51,16 @@ const (
 
 // ProcessOwner captures stable owner IDs used for scoped interrupts.
 type ProcessOwner struct {
-	SessionID     string
-	TurnID        string
-	RunID         string
-	Generation    int64
-	ToolCallID    string
-	TerminalID    string
-	ExtensionName string
-	HookName      string
+	SessionID           string
+	TurnID              string
+	RunID               string
+	Generation          int64
+	ToolCallID          string
+	TerminalKernelToken string
+	TerminalRun         int
+	TerminalID          string
+	ExtensionName       string
+	HookName            string
 }
 
 // ProcessRecord is the checkpointed process ownership record.

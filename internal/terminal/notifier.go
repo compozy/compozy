@@ -54,6 +54,7 @@ type EventDetail struct {
 }
 
 type Event struct {
+	Cause       string
 	Kind        EventKind
 	WorkspaceID string
 	ProfileID   string

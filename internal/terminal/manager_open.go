@@ -164,7 +164,7 @@ func boundInfo(info Info, actor Actor) Info {
 	if actor.Kind != ActorKindAgent {
 		return info
 	}
-	info.BoundRun = &RunRef{
+	info.BoundRun = &PromptRunRef{
 		SessionID: actor.SessionID, RunID: actor.RunID, Generation: actor.Generation,
 	}
 	return info

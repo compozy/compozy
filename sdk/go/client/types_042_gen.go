@@ -7,6 +7,34 @@ import (
 	"time"
 )
 
+// UpdateSettingsObservabilityRequest is a daemon API value.
+type UpdateSettingsObservabilityRequest struct {
+	Config           SettingsObservabilityConfigPayload `json:"config"`
+	ExpectedRevision string                             `json:"expected_revision,omitempty"`
+}
+
+// UpdateSettingsPersonaRequest is a daemon API value.
+type UpdateSettingsPersonaRequest struct {
+	Config           SettingsDefaultsPayload `json:"config"`
+	ExpectedRevision string                  `json:"expected_revision,omitempty"`
+}
+
+// UpdateSettingsRolesRequest is a daemon API value.
+type UpdateSettingsRolesRequest struct {
+	Config           SettingsRolesConfigPayload `json:"config"`
+	ExpectedRevision string                     `json:"expected_revision,omitempty"`
+}
+
+// UpdateSettingsShellRequest is a daemon API value.
+type UpdateSettingsShellRequest struct {
+	Config           SettingsShellPayload `json:"config"`
+	ExpectedRevision string               `json:"expected_revision,omitempty"`
+}
+
+// UpdateSettingsSkillsRequest is a daemon API value.
+// UpdateSettingsSkillsRequest preserves its custom JSON wire representation.
+type UpdateSettingsSkillsRequest = json.RawMessage
+
 // UpdateSettingsWindowManagerRequest is a daemon API value.
 type UpdateSettingsWindowManagerRequest struct {
 	PreserveShortcuts bool                                `json:"preserve_shortcuts,omitzero"`
@@ -414,31 +442,4 @@ type WindowManagerLayoutValidationResponse struct {
 	WorkspaceID WindowmanagerWorkspaceID     `json:"workspace_id"`
 	Valid       bool                         `json:"valid"`
 	Diagnostics []Diagnostic                 `json:"diagnostics,omitempty"`
-}
-
-// WindowManagerMigrationRequest is a daemon API value.
-type WindowManagerMigrationRequest struct {
-	Action  string `json:"action"`
-	Replace bool   `json:"replace,omitempty"`
-}
-
-// WindowManagerPaletteContext is a daemon API value.
-type WindowManagerPaletteContext struct {
-	WindowFocused       bool         `json:"window_focused"`
-	WindowInSplit       bool         `json:"window_in_split"`
-	DesktopWindowCount  int          `json:"desktop_window_count"`
-	ScopeGlobal         bool         `json:"scope_global"`
-	ShellDesktop        bool         `json:"shell_desktop"`
-	FocusedSessionState string       `json:"focused_session_state,omitempty"`
-	WorkspaceTrusted    bool         `json:"workspace_trusted"`
-	DestinationIntent   *RouteIntent `json:"destination_intent,omitzero"`
-}
-
-// WindowManagerPreview is a daemon API value.
-type WindowManagerPreview struct {
-	Snapshot    WindowManagerSnapshot    `json:"snapshot"`
-	Changed     bool                     `json:"changed"`
-	Changes     ChangeSet                `json:"changes"`
-	Diagnostics []Diagnostic             `json:"diagnostics,omitempty"`
-	Client      *WindowManagerClientView `json:"client,omitzero"`
 }

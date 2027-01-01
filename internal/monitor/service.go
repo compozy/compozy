@@ -233,14 +233,14 @@ func newMonitorState(spec *Spec, id string, now time.Time) Monitor {
 		window = spec.Delay
 	}
 	return Monitor{
-		ComputerID:       spec.ComputerID,
-		ID:               id,
-		SessionID:        spec.SessionID,
-		Kind:             spec.Kind,
-		Description:      spec.Description,
-		BrowserTabID:     spec.BrowserTabID,
-		StatusMin:        spec.StatusMin,
-		TerminalID:       spec.TerminalID,
+		ComputerID:   spec.ComputerID,
+		ID:           id,
+		SessionID:    spec.SessionID,
+		Kind:         spec.Kind,
+		Description:  spec.Description,
+		BrowserTabID: spec.BrowserTabID,
+		StatusMin:    spec.StatusMin,
+		Run:          spec.Run, TerminalID: spec.TerminalID,
 		Until:            spec.Until,
 		Pattern:          spec.Pattern,
 		Branch:           spec.Branch,
@@ -278,7 +278,7 @@ func (s *Service) prepareWatch(ctx context.Context, normalized *Spec) (Watch, er
 func (s *Service) reuse(spec Spec) (Monitor, bool) {
 	probe := &entry{
 		state: Monitor{
-			Kind: spec.Kind, BrowserTabID: spec.BrowserTabID, StatusMin: spec.StatusMin,
+			Run: spec.Run, Kind: spec.Kind, BrowserTabID: spec.BrowserTabID, StatusMin: spec.StatusMin,
 			SessionID: spec.SessionID, Description: spec.Description, Until: spec.Until, Pattern: spec.Pattern,
 		},
 		workspaceID: spec.WorkspaceID, profileID: spec.ProfileID,

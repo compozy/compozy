@@ -10,6 +10,33 @@ import (
 	"strings"
 )
 
+// EditAgentMemoryEntry Edit a memory note by digest (operator only) (experimental) Experimental: pin the exact SDK version.
+func (c *Client) EditAgentMemoryEntry(ctx context.Context, params EditAgentMemoryEntryParams, body AgentMemoryEditRequest) (*AgentMemoryDocument, error) {
+	path := "/api/agents/{name}/memory/entries/{entry_digest}"
+	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
+	path = strings.ReplaceAll(path, "{entry_digest}", url.PathEscape(params.EntryDigest))
+	query := url.Values{}
+	if params.Workspace != nil {
+		query.Set("workspace", *params.Workspace)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AgentMemoryDocument
+	if err := c.doContent(ctx, "PATCH", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// EditSessionLabelsParams carries the path, query, and header parameters.
+type EditSessionLabelsParams struct {
+	Profile *string `url:"profile"`
+}
+
 // EditSessionLabels Edit profile label definitions
 func (c *Client) EditSessionLabels(ctx context.Context, params EditSessionLabelsParams, body SessionLabelEdit) (*SessionLabelResult, error) {
 	path := "/api/session-labels/edits"
@@ -414,35 +441,4 @@ func (c *Client) ForkSession(ctx context.Context, params ForkSessionParams, body
 		return nil, err
 	}
 	return &out, nil
-}
-
-// ForkSessionToWorktreeParams carries the path, query, and header parameters.
-type ForkSessionToWorktreeParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Profile     *string `url:"profile"`
-}
-
-// ForkSessionToWorktree Fork a live session into a worktree
-func (c *Client) ForkSessionToWorktree(ctx context.Context, params ForkSessionToWorktreeParams, body ForkSessionWorktreeRequest) (*SessionResponse, error) {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/worktree-fork"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetAccountParams carries the path, query, and header parameters.
-type GetAccountParams struct {
-	Refresh *bool `url:"refresh"`
 }

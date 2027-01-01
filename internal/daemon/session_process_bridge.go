@@ -151,10 +151,12 @@ func (b sessionProcessSource) Terminals(ctx context.Context) ([]sessionprocess.T
 		out = append(
 			out,
 			sessionprocess.Terminal{
-				PID:       record.PID,
-				StartedAt: record.StartedAt,
-				ID:        record.Owner.TerminalID,
-				Owner:     owner,
+				PID:         record.PID,
+				StartedAt:   record.StartedAt,
+				ID:          record.Owner.TerminalID,
+				Run:         record.Owner.TerminalRun,
+				KernelToken: record.Owner.TerminalKernelToken,
+				Owner:       owner,
 			},
 		)
 	}

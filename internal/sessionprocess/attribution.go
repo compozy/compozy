@@ -60,6 +60,7 @@ func (s *Service) attribute(
 	}
 	scan.linkGroups()
 	groups := scan.addTerminals(terminals, snap.ScannedAt)
+	scan.recordTerminalDescendants(groups, snap.ScannedAt)
 	return scan, groups, nil
 }
 
@@ -275,6 +276,7 @@ func (scan *attributionScan) addTerminals(terminals []Terminal, now time.Time) m
 			observation = Observation{Identity: id, FirstSeen: now, Attribution: attributionLineage}
 		}
 		observation.Owner, observation.PGID = terminal.Owner, p.PGID
+		observation.KernelToken = p.KernelToken
 		scan.next[id] = observation
 	}
 	return groups

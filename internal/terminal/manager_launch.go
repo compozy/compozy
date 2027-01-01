@@ -38,6 +38,7 @@ func (m *Service) launchTerminal(
 			release()
 		}
 	}()
+	markTerminalRun(&launch.spec, launch.info.ID, launch.info.Run)
 	proc, err := m.startTerminalProcess(ctx, launch.origin, launch.spec)
 	if err != nil {
 		releaseWorktreeNow(launch.worktreeRelease)

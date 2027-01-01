@@ -661,6 +661,9 @@ import type {
   DismissPeerComputerMoveData,
   DismissPeerComputerMoveErrors,
   DismissPeerComputerMoveResponses,
+  DismissTerminalRecordData,
+  DismissTerminalRecordErrors,
+  DismissTerminalRecordResponses,
   DismissWorktreeData,
   DismissWorktreeErrors,
   DismissWorktreeResponses,
@@ -2125,6 +2128,9 @@ import type {
   RunSessionComponentActionData,
   RunSessionComponentActionErrors,
   RunSessionComponentActionResponses,
+  RunTerminalAgainData,
+  RunTerminalAgainErrors,
+  RunTerminalAgainResponses,
   RunWorktreeExitActionData,
   RunWorktreeExitActionErrors,
   RunWorktreeExitActionResponses,
@@ -8026,6 +8032,29 @@ export class workspaces extends HeyApiClient {
   }
 
   /**
+   * Delete the ended terminal and its saved output
+   */
+  public dismissTerminalRecord<ThrowOnError extends boolean = true>(
+    options: Options<DismissTerminalRecordData, ThrowOnError>
+  ): RequestResult<
+    DismissTerminalRecordResponses,
+    DismissTerminalRecordErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).delete<
+      DismissTerminalRecordResponses,
+      DismissTerminalRecordErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/terminals/{id}/record",
+      ...options,
+    });
+  }
+
+  /**
    * Start or stop terminal recording
    */
   public controlTerminalRecording<ThrowOnError extends boolean = true>(
@@ -8044,6 +8073,28 @@ export class workspaces extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/workspaces/{workspace_id}/terminals/{id}/recording",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Start the recorded command in the same terminal
+   */
+  public runTerminalAgain<ThrowOnError extends boolean = true>(
+    options: Options<RunTerminalAgainData, ThrowOnError>
+  ): RequestResult<RunTerminalAgainResponses, RunTerminalAgainErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      RunTerminalAgainResponses,
+      RunTerminalAgainErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/terminals/{id}/run-again",
       ...options,
       headers: {
         "Content-Type": "application/json",

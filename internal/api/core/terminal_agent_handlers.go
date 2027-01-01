@@ -132,7 +132,21 @@ func (h *BaseHandlers) ReadTerminal(c *gin.Context) {
 		h.respondTerminalError(c, err)
 		return
 	}
-	result, err := handle.Screen(c.Request.Context(), terminalpkg.ReadOptions{
+	projection, err := requestedTerminalProjection(c)
+	if err != nil {
+		h.respondTerminalError(c, err)
+		return
+	}
+	run, err := ParseOptionalInt(c.Query("run"))
+	if err != nil || run < 0 {
+		h.respondTerminalError(c, terminalRequestError(errors.New("Invalid terminal run.")))
+		return
+	}
+	if handle.Info().Ended != nil && !projection.withRun {
+		h.respondTerminalError(c, endedTerminalHidden())
+		return
+	}
+	result, err := handle.Screen(c.Request.Context(), terminalpkg.ReadOptions{Run: run,
 		IncludeModes: includeModes,
 		View:         c.Query("view"), MaxBytes: maxBytes, SinceSeq: sinceSeq,
 		FromLine: from, ToLine: to, Grep: c.Query("grep"),
@@ -142,6 +156,9 @@ func (h *BaseHandlers) ReadTerminal(c *gin.Context) {
 		return
 	}
 	response := contract.TerminalReadResponseFromDomain(*result)
+	if !projection.withRun {
+		response.Run, response.Ended = 0, false
+	}
 	response.InputPending = response.InputPending && withContext
 	c.JSON(http.StatusOK, response)
 }
@@ -169,6 +186,10 @@ func (h *BaseHandlers) WaitTerminal(c *gin.Context) {
 	}
 	projection, err := requestedTerminalProjection(c)
 	if err != nil {
+		h.respondTerminalError(c, err)
+		return
+	}
+	if err := handle.Info().CheckRun(request.Run); err != nil {
 		h.respondTerminalError(c, err)
 		return
 	}
@@ -206,6 +227,10 @@ func (h *BaseHandlers) SignalTerminal(c *gin.Context) {
 	}
 	if !validTerminalSignal(terminalpkg.Signal(request.Signal)) {
 		h.respondTerminalError(c, terminalRequestError(errors.New("signal must be INT, TERM, KILL, or HUP")))
+		return
+	}
+	if err := handle.Info().CheckRun(request.Run); err != nil {
+		h.respondTerminalError(c, err)
 		return
 	}
 	if err := handle.Signal(c.Request.Context(), actor, terminalpkg.Signal(request.Signal)); err != nil {
@@ -455,40 +480,4 @@ func (h *BaseHandlers) QueryTerminalJournal(c *gin.Context) {
 		next = page.Next
 	}
 	c.JSON(http.StatusOK, gin.H{"entries": entries, "next": next})
-}
-
-func (h *BaseHandlers) terminalHandle(
-	c *gin.Context,
-	mutation bool,
-	action string,
-) (terminalpkg.Handle, terminalpkg.Actor, bool) {
-	service, profileID, ok := h.terminalService(c, mutation)
-	if !ok {
-		return nil, terminalpkg.Actor{}, false
-	}
-	workspaceID := strings.TrimSpace(c.Param("workspace_id"))
-	actor, ok := h.terminalActor(c, workspaceID, profileID, action)
-	if !ok {
-		return nil, terminalpkg.Actor{}, false
-	}
-	handle, err := service.Handle(
-		c.Request.Context(),
-		workspaceID,
-		profileID,
-		terminalpkg.ID(strings.TrimSpace(c.Param("id"))),
-	)
-	if err != nil {
-		h.respondTerminalError(c, err)
-		return nil, terminalpkg.Actor{}, false
-	}
-	return handle, actor, true
-}
-
-func validTerminalSignal(signal terminalpkg.Signal) bool {
-	switch signal {
-	case terminalpkg.SignalINT, terminalpkg.SignalTERM, terminalpkg.SignalKILL, terminalpkg.SignalHUP:
-		return true
-	default:
-		return false
-	}
 }

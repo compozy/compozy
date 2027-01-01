@@ -9,6 +9,39 @@ import (
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
+func (n *daemonNativeTools) terminalRunAgain(
+	ctx context.Context,
+	scope toolspkg.Scope,
+	req toolspkg.CallRequest,
+) (toolspkg.ToolResult, error) {
+	var input terminalIDInput
+	if err := decodeNativeInput(req, &input); err != nil {
+		return toolspkg.ToolResult{}, err
+	}
+	id := terminalpkg.ID(input.TerminalID)
+	manager, actor, workspace, err := n.nativeTerminalContext(ctx, scope, req, nativeTerminalTarget{id: id})
+	if err != nil {
+		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
+	}
+	runs, ok := manager.(terminalpkg.RunManager)
+	if !ok {
+		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, terminalpkg.ErrServiceUnavailable)
+	}
+	info, err := runs.Relaunch(
+		ctx,
+		terminalpkg.RunRef{ID: id, Run: input.Run, WorkspaceID: workspace, ProfileID: actor.ProfileID},
+		actor,
+	)
+	if err != nil {
+		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
+	}
+	items, err := n.terminalToolInfos(ctx, []terminalpkg.Info{info})
+	if err != nil {
+		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
+	}
+	return untrustedTerminalResult(items[0], "Terminal started again.")
+}
+
 func (n *daemonNativeTools) terminalClose(
 	ctx context.Context,
 	scope toolspkg.Scope,
@@ -27,6 +60,7 @@ func (n *daemonNativeTools) terminalClose(
 	if err != nil {
 		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
 	}
+	actor.TerminalRun = input.Run
 	exit, err := manager.Close(ctx, workspaceID, terminalpkg.ID(input.TerminalID), actor, terminalpkg.SignalHUP)
 	if err != nil {
 		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
@@ -138,6 +172,10 @@ func terminalListResult(
 			continue
 		}
 		row := map[string]any{"id": item.ID, "cwd": item.Cwd, "mode": item.Mode, "state": item.State}
+		row["run"], row["restartable"] = item.Run, item.Restartable
+		if item.Ended != nil {
+			row["ended"] = item.Ended
+		}
 		if preview == "" {
 			row["title"] = item.Title
 		} else {

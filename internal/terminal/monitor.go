@@ -4,12 +4,21 @@ import "context"
 
 // PollMonitor samples the same retained output and exit state as Wait. The source
 // computer owns the deadline. A running terminal needs no screen rendering.
-func (m *Service) PollMonitor(ctx context.Context, owner Destination, id ID, pattern string) (*WaitResult, error) {
+func (m *Service) PollMonitor(
+	ctx context.Context,
+	owner Destination,
+	id ID,
+	run int,
+	pattern string,
+) (*WaitResult, error) {
 	if err := requestContextError(ctx, "monitor"); err != nil {
 		return nil, err
 	}
 	target, err := m.lookup(terminalKey{workspaceID: owner.WorkspaceID, profileID: owner.ProfileID, id: id})
 	if err != nil {
+		return nil, err
+	}
+	if err := target.Info().CheckRun(run); err != nil {
 		return nil, err
 	}
 	target.mu.RLock()

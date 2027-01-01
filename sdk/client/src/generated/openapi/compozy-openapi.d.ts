@@ -11104,6 +11104,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/workspaces/{workspace_id}/terminals/{id}/record": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Delete the ended terminal and its saved output */
+    delete: operations["dismissTerminalRecord"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/workspaces/{workspace_id}/terminals/{id}/recording": {
     parameters: {
       query?: never;
@@ -11115,6 +11132,23 @@ export interface paths {
     put?: never;
     /** Start or stop terminal recording */
     post: operations["controlTerminalRecording"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/terminals/{id}/run-again": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Start the recorded command in the same terminal */
+    post: operations["runTerminalAgain"];
     delete?: never;
     options?: never;
     head?: never;
@@ -22335,6 +22369,7 @@ export interface components {
         | "reserved_namespace"
         | "result_budget_exceeded"
         | "result_persistence_failed"
+        | "run_again_unavailable"
         | "runtime_descriptor_mismatch"
         | "runtime_descriptor_missing"
         | "schema_invalid"
@@ -22355,6 +22390,8 @@ export interface components {
         | "terminal_not_found"
         | "terminal_not_interactive"
         | "terminal_requires_workspace"
+        | "terminal_run_changed"
+        | "terminal_running"
         | "ticket_expired"
         | "ticket_invalid"
         | "timeout_out_of_range"
@@ -24569,6 +24606,7 @@ export interface components {
       monitor_id: string;
       pattern?: string;
       reason?: string;
+      run?: number;
       session_id: string;
       states?: string[];
       status: string;
@@ -28156,6 +28194,7 @@ export interface components {
     };
     TerminalCloseRequest: {
       if_idle_revision?: string;
+      run?: number;
       /** @enum {string} */
       signal: "INT" | "TERM" | "KILL" | "HUP";
     };
@@ -28211,6 +28250,16 @@ export interface components {
     TerminalDeliveredResponse: {
       delivered: boolean;
     };
+    TerminalEndedPayload: {
+      /** Format: date-time */
+      at: string;
+      can_run_again: boolean;
+      clipped?: boolean;
+      command: string;
+      not_runnable_reason?: string;
+      output: string;
+      reason: string;
+    };
     TerminalErrorDetail: {
       code: string;
       details?: components["schemas"]["TerminalErrorDetails"] | null;
@@ -28224,6 +28273,8 @@ export interface components {
       mode?: "pty" | "pipe";
       path?: string;
       platform?: string;
+      reason?: string;
+      run?: number;
     };
     TerminalErrorResponse: {
       error: components["schemas"]["TerminalErrorDetail"];
@@ -28283,6 +28334,7 @@ export interface components {
       /** Format: date-time */
       created_at: string;
       cwd: string;
+      ended?: components["schemas"]["TerminalEndedPayload"] | null;
       exit?: components["schemas"]["TerminalExitPayload"] | null;
       foreground?: components["schemas"]["TerminalForegroundPayload"] | null;
       id: string;
@@ -28291,6 +28343,8 @@ export interface components {
       owner?: components["schemas"]["TerminalOwnerPayload"] | null;
       profile_id: string;
       profile_name: string;
+      restartable?: boolean | null;
+      run?: number;
       shell: string;
       /** @enum {string} */
       state: "running" | "exited";
@@ -28362,8 +28416,10 @@ export interface components {
     TerminalReadResponse: {
       busy: boolean;
       content: string;
+      ended?: boolean;
       input_pending?: boolean;
       mode_preamble?: string;
+      run?: number;
       seq: string;
       spill?: components["schemas"]["TerminalSpillPayload"] | null;
       truncated: boolean;
@@ -28423,6 +28479,9 @@ export interface components {
     TerminalResponse: {
       terminal: components["schemas"]["TerminalInfoPayload"];
     };
+    TerminalRunAgainRequest: {
+      run: number;
+    };
     TerminalRunPayload: {
       /** Format: int64 */
       generation: number;
@@ -28430,6 +28489,7 @@ export interface components {
       session_id: string;
     };
     TerminalSignalRequest: {
+      run?: number;
       /** @enum {string} */
       signal: "INT" | "TERM" | "KILL" | "HUP";
     };
@@ -28440,6 +28500,7 @@ export interface components {
     };
     TerminalWaitRequest: {
       pattern?: string;
+      run?: number;
       timeout_ms?: number;
       until: string;
     };
@@ -28732,6 +28793,7 @@ export interface components {
         | "reserved_namespace"
         | "result_budget_exceeded"
         | "result_persistence_failed"
+        | "run_again_unavailable"
         | "runtime_descriptor_mismatch"
         | "runtime_descriptor_missing"
         | "schema_invalid"
@@ -28752,6 +28814,8 @@ export interface components {
         | "terminal_not_found"
         | "terminal_not_interactive"
         | "terminal_requires_workspace"
+        | "terminal_run_changed"
+        | "terminal_running"
         | "ticket_expired"
         | "ticket_invalid"
         | "timeout_out_of_range"
@@ -28820,6 +28884,7 @@ export interface components {
         | "recording_not_active"
         | "recording_unavailable"
         | "remote_scope_denied"
+        | "run_again_unavailable"
         | "secret_answer_operator_only"
         | "session_archive_stop_failed"
         | "session_busy"
@@ -28837,6 +28902,8 @@ export interface components {
         | "terminal_not_found"
         | "terminal_not_interactive"
         | "terminal_requires_workspace"
+        | "terminal_run_changed"
+        | "terminal_running"
         | "ticket_expired"
         | "ticket_invalid"
         | "timeout_out_of_range"
@@ -28927,6 +28994,7 @@ export interface components {
         | "reserved_namespace"
         | "result_budget_exceeded"
         | "result_persistence_failed"
+        | "run_again_unavailable"
         | "runtime_descriptor_mismatch"
         | "runtime_descriptor_missing"
         | "schema_invalid"
@@ -28947,6 +29015,8 @@ export interface components {
         | "terminal_not_found"
         | "terminal_not_interactive"
         | "terminal_requires_workspace"
+        | "terminal_run_changed"
+        | "terminal_running"
         | "ticket_expired"
         | "ticket_invalid"
         | "timeout_out_of_range"
@@ -29097,6 +29167,7 @@ export interface components {
         | "recording_not_active"
         | "recording_unavailable"
         | "remote_scope_denied"
+        | "run_again_unavailable"
         | "secret_answer_operator_only"
         | "session_archive_stop_failed"
         | "session_busy"
@@ -29114,6 +29185,8 @@ export interface components {
         | "terminal_not_found"
         | "terminal_not_interactive"
         | "terminal_requires_workspace"
+        | "terminal_run_changed"
+        | "terminal_running"
         | "ticket_expired"
         | "ticket_invalid"
         | "timeout_out_of_range"
@@ -29201,6 +29274,7 @@ export interface components {
         | "reserved_namespace"
         | "result_budget_exceeded"
         | "result_persistence_failed"
+        | "run_again_unavailable"
         | "runtime_descriptor_mismatch"
         | "runtime_descriptor_missing"
         | "schema_invalid"
@@ -29221,6 +29295,8 @@ export interface components {
         | "terminal_not_found"
         | "terminal_not_interactive"
         | "terminal_requires_workspace"
+        | "terminal_run_changed"
+        | "terminal_running"
         | "ticket_expired"
         | "ticket_invalid"
         | "timeout_out_of_range"
@@ -29337,6 +29413,7 @@ export interface components {
         | "reserved_namespace"
         | "result_budget_exceeded"
         | "result_persistence_failed"
+        | "run_again_unavailable"
         | "runtime_descriptor_mismatch"
         | "runtime_descriptor_missing"
         | "schema_invalid"
@@ -29357,6 +29434,8 @@ export interface components {
         | "terminal_not_found"
         | "terminal_not_interactive"
         | "terminal_requires_workspace"
+        | "terminal_run_changed"
+        | "terminal_running"
         | "ticket_expired"
         | "ticket_invalid"
         | "timeout_out_of_range"
@@ -29488,6 +29567,7 @@ export interface components {
         | "reserved_namespace"
         | "result_budget_exceeded"
         | "result_persistence_failed"
+        | "run_again_unavailable"
         | "runtime_descriptor_mismatch"
         | "runtime_descriptor_missing"
         | "schema_invalid"
@@ -29508,6 +29588,8 @@ export interface components {
         | "terminal_not_found"
         | "terminal_not_interactive"
         | "terminal_requires_workspace"
+        | "terminal_run_changed"
+        | "terminal_running"
         | "ticket_expired"
         | "ticket_invalid"
         | "timeout_out_of_range"
@@ -29596,6 +29678,7 @@ export interface components {
         | "reserved_namespace"
         | "result_budget_exceeded"
         | "result_persistence_failed"
+        | "run_again_unavailable"
         | "runtime_descriptor_mismatch"
         | "runtime_descriptor_missing"
         | "schema_invalid"
@@ -29616,6 +29699,8 @@ export interface components {
         | "terminal_not_found"
         | "terminal_not_interactive"
         | "terminal_requires_workspace"
+        | "terminal_run_changed"
+        | "terminal_running"
         | "ticket_expired"
         | "ticket_invalid"
         | "timeout_out_of_range"
@@ -70415,6 +70500,8 @@ export interface operations {
         workspace_ids?: string[];
         /** @description Include the owner session, the foreground program and the input request source */
         include_context?: boolean;
+        /** @description Include run numbers and terminals that a restart ended */
+        include_run?: boolean;
         /** @description Include background process cleanup results on exit */
         include_cleanup?: boolean;
         /** @description Read one profile's rows by name */
@@ -70513,6 +70600,8 @@ export interface operations {
         last_event_id?: string;
         /** @description Include the owner session, the foreground program and the input request source */
         include_context?: boolean;
+        /** @description Include run numbers and terminals that a restart ended */
+        include_run?: boolean;
         /** @description Include background process cleanup results on exit */
         include_cleanup?: boolean;
         /** @description Read one profile's rows by name */
@@ -92518,6 +92607,8 @@ export interface operations {
       query?: {
         /** @description Include the owner session, the foreground program and the input request source */
         include_context?: boolean;
+        /** @description Include run numbers and terminals that a restart ended */
+        include_run?: boolean;
         /** @description Include background process cleanup results on exit */
         include_cleanup?: boolean;
         /** @description Read one profile's rows by name */
@@ -92615,6 +92706,8 @@ export interface operations {
         session_id?: string;
         /** @description Include the owner session, the foreground program and the input request source */
         include_context?: boolean;
+        /** @description Include run numbers and terminals that a restart ended */
+        include_run?: boolean;
         /** @description Include background process cleanup results on exit */
         include_cleanup?: boolean;
         /** @description Act as this profile by name */
@@ -93309,6 +93402,8 @@ export interface operations {
         last_event_id?: string;
         /** @description Include the owner session, the foreground program and the input request source */
         include_context?: boolean;
+        /** @description Include run numbers and terminals that a restart ended */
+        include_run?: boolean;
         /** @description Include background process cleanup results on exit */
         include_cleanup?: boolean;
         /** @description Read one profile's rows by name */
@@ -93414,6 +93509,8 @@ export interface operations {
       query?: {
         /** @description Include the owner session, the foreground program and the input request source */
         include_context?: boolean;
+        /** @description Include run numbers and terminals that a restart ended */
+        include_run?: boolean;
         /** @description Include background process cleanup results on exit */
         include_cleanup?: boolean;
         /** @description Read one profile's rows by name */
@@ -94031,6 +94128,10 @@ export interface operations {
   readTerminal: {
     parameters: {
       query?: {
+        /** @description Include run numbers and terminals that a restart ended */
+        include_run?: boolean;
+        /** @description Read the saved output of this run */
+        run?: number;
         /** @description Terminal read view */
         view?: "screen" | "tail" | "lines";
         /** @description Maximum returned bytes */
@@ -94153,6 +94254,97 @@ export interface operations {
       };
     };
   };
+  dismissTerminalRecord: {
+    parameters: {
+      query: {
+        /** @description Run number of the ended terminal */
+        run: number;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Terminal or retained artifact id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Deleted terminal record */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Malformed terminal request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal state or profile conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal transport failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal service unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+    };
+  };
   controlTerminalRecording: {
     parameters: {
       query?: {
@@ -94230,6 +94422,111 @@ export interface operations {
         };
       };
       /** @description Invalid recording action */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal transport failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal service unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+    };
+  };
+  runTerminalAgain: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Terminal or retained artifact id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TerminalRunAgainRequest"];
+      };
+    };
+    responses: {
+      /** @description Started terminal */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalResponse"];
+        };
+      };
+      /** @description Malformed terminal request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal state or profile conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Invalid launch request */
       422: {
         headers: {
           [name: string]: unknown;

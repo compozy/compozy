@@ -28,6 +28,9 @@ func (c *Client) CreateTerminal(ctx context.Context, params CreateTerminalParams
 	if params.IncludeContext != nil {
 		query.Set("include_context", strconv.FormatBool(*params.IncludeContext))
 	}
+	if params.IncludeRun != nil {
+		query.Set("include_run", strconv.FormatBool(*params.IncludeRun))
+	}
 	if params.IncludeCleanup != nil {
 		query.Set("include_cleanup", strconv.FormatBool(*params.IncludeCleanup))
 	}
@@ -440,10 +443,4 @@ func (c *Client) DeleteProfile(ctx context.Context, params DeleteProfileParams) 
 		return nil, err
 	}
 	return &out, nil
-}
-
-// DeleteResourceParams carries the path, query, and header parameters.
-type DeleteResourceParams struct {
-	Kind string `url:"kind"`
-	ID   string `url:"id"`
 }

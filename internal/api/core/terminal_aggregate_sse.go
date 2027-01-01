@@ -104,8 +104,9 @@ func terminalAggregateFingerprint(
 		Breadth     WorkspaceBreadth
 		Scope       store.ReadScope
 		WithContext bool `json:",omitempty"`
+		WithRun     bool `json:",omitempty"`
 		WithCleanup bool `json:",omitempty"`
-	}{breadth, scope, projection.withContext, projection.withCleanup})
+	}{breadth, scope, projection.withContext, projection.withRun, projection.withCleanup})
 }
 
 // terminalAggregateStream writes one aggregate terminal SSE stream and tracks its replay position.
@@ -140,7 +141,7 @@ func (s *terminalAggregateStream) write(replay []terminalCatalogEvent, reset boo
 		return nil
 	}
 	for _, event := range replay {
-		if !s.projection.withContext && terminalContextEvent(event.Event.Kind) {
+		if s.projection.hides(event.Event) {
 			s.after = event.Sequence
 			continue
 		}

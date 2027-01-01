@@ -9,6 +9,13 @@ import (
 	"strings"
 )
 
+// TerminateSessionProcessesParams carries the path, query, and header parameters.
+type TerminateSessionProcessesParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	Profile     *string `url:"profile"`
+}
+
 // TerminateSessionProcesses Terminate identity-verified session processes
 func (c *Client) TerminateSessionProcesses(ctx context.Context, params TerminateSessionProcessesParams, body TerminateSessionProcessesRequest) (*TerminateSessionProcessesResponse, error) {
 	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/processes/terminate"

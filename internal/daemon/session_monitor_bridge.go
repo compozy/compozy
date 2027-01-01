@@ -273,6 +273,9 @@ func (w *monitorTerminalWatcher) WatchTerminal(
 		return nil, err
 	}
 	info := handle.Info()
+	if err := info.CheckRun(spec.Run); err != nil {
+		return nil, err
+	}
 	command := info.Shell
 	if source, ok := handle.(interface{ MonitorCommand() string }); ok {
 		command = source.MonitorCommand()

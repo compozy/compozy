@@ -38,6 +38,9 @@ func (n *daemonNativeTools) terminalWrite(
 	if err != nil {
 		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
 	}
+	if err := handle.Info().CheckRun(input.Run); err != nil {
+		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
+	}
 	if input.Credential != nil {
 		_, err = handle.AnswerInput(
 			ctx,
@@ -81,19 +84,27 @@ func (n *daemonNativeTools) terminalRead(
 		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
 	}
 	result, err := handle.Screen(ctx, terminalpkg.ReadOptions{
-		View: input.View, MaxBytes: input.MaxBytes, SinceSeq: sinceSeq,
+		Run: input.Run, View: input.View, MaxBytes: input.MaxBytes, SinceSeq: sinceSeq,
 		FromLine: input.From, ToLine: input.To, Grep: input.Grep,
 	})
 	if err != nil {
 		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
 	}
 	return untrustedTerminalResult(terminalReadToolResult{
-		Content: result.Content, Seq: strconv.FormatUint(result.Seq, 10), Truncated: result.Truncated,
-		Busy: result.Busy, Untrusted: result.Untrusted, InputPending: result.InputPending,
+		Run:          result.Run,
+		Ended:        result.Ended,
+		Content:      result.Content,
+		Seq:          strconv.FormatUint(result.Seq, 10),
+		Truncated:    result.Truncated,
+		Busy:         result.Busy,
+		Untrusted:    result.Untrusted,
+		InputPending: result.InputPending,
 	}, "untrusted terminal output read")
 }
 
 type terminalReadToolResult struct {
+	Run          int    `json:"run,omitzero"`
+	Ended        bool   `json:"ended,omitzero"`
 	Content      string `json:"content"`
 	Seq          string `json:"seq"`
 	Truncated    bool   `json:"truncated"`
@@ -138,6 +149,9 @@ func (n *daemonNativeTools) terminalWait(
 	if err != nil {
 		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
 	}
+	if err := handle.Info().CheckRun(input.Run); err != nil {
+		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
+	}
 	result, err := handle.Wait(ctx, terminalpkg.WaitCondition{
 		Until: input.Until, Pattern: input.Pattern, TimeoutMs: input.TimeoutMS, ReturnOnInput: true,
 	})
@@ -166,6 +180,9 @@ func (n *daemonNativeTools) terminalSignal(
 		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
 	}
 	handle, err := manager.Handle(ctx, workspaceID, actor.ProfileID, terminalpkg.ID(input.TerminalID))
+	if err == nil {
+		err = handle.Info().CheckRun(input.Run)
+	}
 	if err == nil {
 		err = handle.Signal(ctx, actor, terminalpkg.Signal(input.Signal))
 	}

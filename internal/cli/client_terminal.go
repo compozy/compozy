@@ -86,7 +86,11 @@ func (c *daemonClient) DeleteTerminal(
 ) (TerminalExitRecord, error) {
 	var response contract.TerminalExitResponse
 	path := terminalClientPath(workspace) + "/" + url.PathEscape(strings.TrimSpace(id))
-	request := contract.TerminalCloseRequest{Signal: contract.TerminalSignal(signal)}
+	info, err := c.GetTerminal(ctx, workspace, id)
+	if err != nil {
+		return TerminalExitRecord{}, err
+	}
+	request := contract.TerminalCloseRequest{Run: info.Run, Signal: contract.TerminalSignal(signal)}
 	if err := c.doJSON(ctx, http.MethodDelete, path, terminalCleanupQuery(), request, &response); err != nil {
 		return TerminalExitRecord{}, err
 	}
@@ -121,6 +125,7 @@ func terminalCleanupQuery() url.Values {
 func terminalInfoQuery() url.Values {
 	query := terminalCleanupQuery()
 	query.Set("include_context", toolBoolTrue)
+	query.Set("include_run", toolBoolTrue)
 	return query
 }
 

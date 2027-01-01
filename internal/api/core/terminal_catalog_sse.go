@@ -170,7 +170,7 @@ func terminalCatalogCursor(raw string) (uint64, error) {
 }
 
 func writeTerminalCatalogEvent(writer FlushWriter, event terminalCatalogEvent, projection terminalProjection) error {
-	if !projection.withContext && terminalContextEvent(event.Event.Kind) {
+	if projection.hides(event.Event) {
 		return nil
 	}
 	name, payload, err := terminalCatalogPayload(event.Event, projection)
@@ -299,7 +299,7 @@ func terminalCatalogPayload(event terminalpkg.Event, projection terminalProjecti
 		if exit == nil && event.Info != nil {
 			exit = event.Info.Exit
 		}
-		return "terminal.closed", gin.H{
+		payload := gin.H{
 			terminalIDPayloadKey: event.TerminalID,
 			"exit": terminalExitForClient(
 				contract.TerminalExitPayloadFromDomain(exit),
@@ -307,7 +307,14 @@ func terminalCatalogPayload(event terminalpkg.Event, projection terminalProjecti
 			),
 			workspaceIDKey: event.WorkspaceID,
 			profileIDKey:   event.ProfileID,
-		}, nil
+		}
+		if projection.withRun {
+			payload["cause"] = event.Cause
+			if event.Info != nil {
+				payload["run"] = event.Info.Run
+			}
+		}
+		return "terminal.closed", payload, nil
 	case terminalpkg.EventKindTitleChanged:
 		return "terminal.title_changed", gin.H{terminalIDPayloadKey: event.TerminalID, "title": event.Detail.Title}, nil
 	case terminalpkg.EventKindModeChanged:

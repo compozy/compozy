@@ -123,6 +123,7 @@ type TerminalCatalogSnapshot struct {
 
 // TerminalCloseRequest is a daemon API value.
 type TerminalCloseRequest struct {
+	Run            int                  `json:"run,omitzero"`
 	Signal         TerminalSignal       `json:"signal"`
 	IfIdleRevision TerminalIdleRevision `json:"if_idle_revision,omitempty"`
 }
@@ -177,6 +178,17 @@ type TerminalCreateRequest struct {
 // TerminalDeliveredResponse is a daemon API value.
 type TerminalDeliveredResponse struct {
 	Delivered bool `json:"delivered"`
+}
+
+// TerminalEndedPayload is a daemon API value.
+type TerminalEndedPayload struct {
+	Reason            string    `json:"reason"`
+	At                time.Time `json:"at"`
+	Command           string    `json:"command"`
+	Output            string    `json:"output"`
+	CanRunAgain       bool      `json:"can_run_again"`
+	NotRunnableReason string    `json:"not_runnable_reason,omitempty"`
+	Clipped           bool      `json:"clipped,omitzero"`
 }
 
 // TerminalExecRequest is a daemon API value.
@@ -241,6 +253,9 @@ type TerminalIdleRevision string
 
 // TerminalInfoPayload is a daemon API value.
 type TerminalInfoPayload struct {
+	Run          int                         `json:"run,omitzero"`
+	Restartable  *bool                       `json:"restartable,omitzero"`
+	Ended        *TerminalEndedPayload       `json:"ended,omitzero"`
 	ID           TerminalID                  `json:"id"`
 	WorkspaceID  string                      `json:"workspace_id"`
 	ProfileID    string                      `json:"profile_id"`
@@ -348,6 +363,8 @@ type TerminalPendingInputRequest struct {
 
 // TerminalReadResponse is a daemon API value.
 type TerminalReadResponse struct {
+	Ended        bool                  `json:"ended,omitzero"`
+	Run          int                   `json:"run,omitzero"`
 	ModePreamble string                `json:"mode_preamble,omitempty"`
 	Content      string                `json:"content"`
 	Seq          TerminalSequence      `json:"seq"`
@@ -423,26 +440,7 @@ type TerminalResponse struct {
 	Terminal TerminalInfoPayload `json:"terminal"`
 }
 
-// TerminalRunPayload is a daemon API value.
-type TerminalRunPayload struct {
-	SessionID  string `json:"session_id"`
-	RunID      string `json:"run_id"`
-	Generation int64  `json:"generation"`
-}
-
-// TerminalSequence is a daemon API value.
-type TerminalSequence string
-
-// TerminalSignal is a daemon API value.
-type TerminalSignal string
-
-// TerminalSignalRequest is a daemon API value.
-type TerminalSignalRequest struct {
-	Signal TerminalSignal `json:"signal"`
-}
-
-// TerminalSpillPayload is a daemon API value.
-type TerminalSpillPayload struct {
-	ArtifactID string `json:"artifact_id"`
-	Bytes      int64  `json:"bytes"`
+// TerminalRunAgainRequest is a daemon API value.
+type TerminalRunAgainRequest struct {
+	Run int `json:"run"`
 }

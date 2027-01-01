@@ -107,6 +107,7 @@ func (c *daemonClient) ReadTerminal(
 	options TerminalReadOptions,
 ) (terminalpkg.ReadResult, error) {
 	query := terminalContextQuery()
+	query.Set("include_run", toolBoolTrue)
 	query.Set("view", options.View)
 	setTerminalPositiveInt(query, "max_bytes", options.MaxBytes)
 	setTerminalPositiveUint64(query, "since_seq", options.SinceSeq)
@@ -129,8 +130,14 @@ func (c *daemonClient) ReadTerminal(
 		return terminalpkg.ReadResult{}, wrapCLIError("cli: decode terminal read spill", err)
 	}
 	return terminalpkg.ReadResult{
-		Content: response.Content, Seq: sequence, Truncated: response.Truncated,
-		Busy: response.Busy, Untrusted: response.Untrusted, Spill: spill,
+		Run:          response.Run,
+		Ended:        response.Ended,
+		Content:      response.Content,
+		Seq:          sequence,
+		Truncated:    response.Truncated,
+		Busy:         response.Busy,
+		Untrusted:    response.Untrusted,
+		Spill:        spill,
 		InputPending: response.InputPending,
 	}, nil
 }
@@ -140,7 +147,11 @@ func (c *daemonClient) SignalTerminal(ctx context.Context, workspace, id, signal
 	if !slices.Contains(contract.TerminalSignalValues(), signal) {
 		return cliErrorf("unsupported terminal signal %q", signal)
 	}
-	return c.doJSON(ctx, http.MethodPost, path, nil, contract.TerminalSignalRequest{
+	info, err := c.GetTerminal(ctx, workspace, id)
+	if err != nil {
+		return err
+	}
+	return c.doJSON(ctx, http.MethodPost, path, nil, contract.TerminalSignalRequest{Run: info.Run,
 		Signal: contract.TerminalSignal(signal),
 	}, nil)
 }

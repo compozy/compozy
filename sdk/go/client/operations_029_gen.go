@@ -9,6 +9,13 @@ import (
 	"strings"
 )
 
+// ListExtensionEnablementParams carries the path, query, and header parameters.
+type ListExtensionEnablementParams struct {
+	Name        string  `url:"name"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
 // ListExtensionEnablement List one extension's effective state for every profile
 func (c *Client) ListExtensionEnablement(ctx context.Context, params ListExtensionEnablementParams) (*[]ExtensionEnablementPayload, error) {
 	path := "/api/extensions/{name}/enablement"
@@ -432,17 +439,4 @@ func (c *Client) ListLoopExecutionsAggregate(ctx context.Context, params ListLoo
 		return nil, err
 	}
 	return &out, nil
-}
-
-// ListLoopNodesParams carries the path, query, and header parameters.
-type ListLoopNodesParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	Attention   *bool   `url:"attention"`
-	State       *string `url:"state"`
-	Loop        *string `url:"loop"`
-	RunID       *string `url:"run_id"`
-	Cursor      *string `url:"cursor"`
-	Limit       *int    `url:"limit"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
 }
