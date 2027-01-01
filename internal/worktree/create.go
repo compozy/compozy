@@ -370,6 +370,9 @@ func (s *Service) validateCreateDestination(
 		return err
 	}
 	for _, entry := range entries {
+		if canonicalComparablePath(entry.Path) == item.Path {
+			return refusal(ErrPathExists, item.Path)
+		}
 		if entry.Branch != item.Branch {
 			continue
 		}
@@ -402,21 +405,8 @@ func (s *Service) materializePending(
 ) error {
 	_, placementRoot := s.worktreeSettings(workspace)
 	explicitPath := options.Path != ""
-	item.GitDir = commonDir
-	if err := s.setPending(ctx, item, PhaseBranch); err != nil {
+	if err := s.startPendingBranch(ctx, workspace, commonDir, item, placementRoot, explicitPath); err != nil {
 		return err
-	}
-	if err := s.ensurePlacementParent(ctx, workspace, *item, placementRoot, explicitPath); err != nil {
-		return err
-	}
-	if item.CreatedBranch {
-		if err := s.revalidateMutationPath(ctx, workspace, *item, placementRoot, explicitPath); err != nil {
-			return err
-		}
-		args := createBranchArgs(*item)
-		if _, stderr, err := s.runner.Run(ctx, workspace.Root, args...); err != nil {
-			return refusal(ErrBaseRefNotFound, diagnostics.RedactAndBound(string(stderr), 2048))
-		}
 	}
 	if err := s.checkoutPending(ctx, workspace, commonDir, item, options); err != nil {
 		return err

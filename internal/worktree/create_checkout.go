@@ -45,6 +45,16 @@ func (s *Service) checkoutPending(
 	if err != nil {
 		return err
 	}
+	// A locked registration can reserve the destination even when its directory is absent.
+	entries, err := s.readWorktreeList(ctx, workspace.Root, commonDir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if canonicalComparablePath(entry.Path) == item.Path {
+			return refusal(ErrPathExists, item.Path)
+		}
+	}
 	if err := s.validateCheckoutDestination(ctx, workspace, *item, options); err != nil {
 		return err
 	}
