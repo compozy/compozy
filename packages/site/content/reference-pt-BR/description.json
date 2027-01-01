@@ -1,7 +1,8 @@
 {
     "Project ID or @user": "ID do projeto ou @user",
     "App bundle ID": "Identificador do pacote do app",
-    "Each status.permissions item has a name and a granted flag. macOS reports accessibility, screen_recording and input_monitoring.": "Cada item de status.permissions tem os campos name e granted. O macOS informa accessibility, screen_recording e input_monitoring.",
+    "Each status.permissions item has a name and a granted flag. macOS reports accessibility, screen_recording and input_monitoring. Only the operator can see active and stopped sessions.": "Cada item de status.permissions tem os campos name e granted. O macOS informa accessibility, screen_recording e input_monitoring. Só o operador pode ver as sessões ativas e interrompidas.",
+    "Omit agent_name and workspace_id to list all permissions in the selected profile as the operator. Each agent can see only its own permissions.": "Como operador, omita agent_name e workspace_id para listar todas as permissões do perfil selecionado. Cada agente só pode ver as próprias permissões.",
     "Desktop app result": "Resultado do app do computador",
     "Permission required": "Permissão necessária",
     "Input interrupted": "Ação interrompida",

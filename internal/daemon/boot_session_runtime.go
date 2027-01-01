@@ -40,6 +40,7 @@ func (d *Daemon) bootSessionRuntime(
 		return d.shutdownSessionManager(cleanupCtx, sessions)
 	})
 	state.sessions = sessions
+	attachNativeAppActivity(ctx, state, cleanup)
 	d.bootKeepAwake(ctx, state, cleanup)
 	d.bootTranscriptComponents(ctx, state, cleanup)
 	if state.providerUsage != nil && !state.providerUsage.setAuthRecovery(sessions) {

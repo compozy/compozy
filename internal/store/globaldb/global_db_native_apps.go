@@ -14,9 +14,16 @@ func (g *GlobalDB) NativeAppGrants(
 	a nativeapps.Scope,
 	platform string,
 ) ([]nativeapps.Grant, error) {
-	rows, err := sqlcgen.New(g.DB()).ListNativeAppGrants(ctx, sqlcgen.ListNativeAppGrantsParams{
-		ProfileID: a.ProfileID, WorkspaceID: a.WorkspaceID, AgentName: a.AgentName, Platform: platform,
-	})
+	q := sqlcgen.New(g.DB())
+	var rows []sqlcgen.NativeAppGrant
+	var err error
+	if a.Operator && a.AgentName == "" && a.WorkspaceID == "" && a.SessionID == "" {
+		rows, err = q.ListProfileNativeAppGrants(ctx, a.ProfileID)
+	} else {
+		rows, err = q.ListNativeAppGrants(ctx, sqlcgen.ListNativeAppGrantsParams{
+			ProfileID: a.ProfileID, WorkspaceID: a.WorkspaceID, AgentName: a.AgentName, Platform: platform,
+		})
+	}
 	if err != nil {
 		return nil, fmt.Errorf("list desktop app permissions: %w", err)
 	}
@@ -26,7 +33,7 @@ func (g *GlobalDB) NativeAppGrants(
 			grants,
 			nativeapps.Grant{
 				App:       nativeapps.App{AppID: row.AppID, DisplayName: row.DisplayName, Access: row.Access},
-				CreatedAt: row.CreatedAt,
+				CreatedAt: row.CreatedAt, WorkspaceID: row.WorkspaceID, AgentName: row.AgentName,
 			},
 		)
 	}

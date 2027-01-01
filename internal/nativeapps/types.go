@@ -43,7 +43,9 @@ type App struct {
 }
 type Grant struct {
 	App
-	CreatedAt int64 `json:"created_at"`
+	AgentName   string `json:"agent_name"`
+	WorkspaceID string `json:"workspace_id"`
+	CreatedAt   int64  `json:"created_at"`
 }
 type Store interface {
 	NativeAppGrants(context.Context, Scope, string) ([]Grant, error)
@@ -98,9 +100,18 @@ type Status struct {
 	Permissions []Permission `json:"permissions,omitempty"`
 	Apps        []App        `json:"apps,omitempty"`
 	Active      *Activity    `json:"active,omitempty"`
+	Stopped     []StoppedRun `json:"stopped,omitzero"`
 	Refusals    uint64       `json:"refusals,omitzero"`
 }
+type StoppedRun struct {
+	SessionID   string `json:"session_id"`
+	WorkspaceID string `json:"workspace_id"`
+	AgentName   string `json:"agent_name"`
+}
 type Activity struct {
+	SessionID   string `json:"session_id"`
+	WorkspaceID string `json:"workspace_id"`
+	Waiting     bool   `json:"waiting"`
 	AgentName   string `json:"agent_name"`
 	AppID       string `json:"app_id"`
 	DisplayName string `json:"display_name"`

@@ -47,8 +47,9 @@ func Refusal(id string) string {
 }
 
 func (s *Service) Grants(ctx context.Context, a Scope) ([]Grant, error) {
-	if s == nil || s.store == nil || a.Remote || a.ProfileID == "" || a.AgentName == "" ||
-		!a.Operator && a.SessionID == "" {
+	if s == nil || s.store == nil || a.Remote || a.ProfileID == "" ||
+		!a.Operator && (a.SessionID == "" || a.AgentName == "") ||
+		a.Operator && (a.SessionID != "" || a.AgentName == "" && a.WorkspaceID != "") {
 		return nil, Denied()
 	}
 	rows, err := s.store.NativeAppGrants(ctx, a, s.platform)
