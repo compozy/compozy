@@ -2,7 +2,50 @@
 
 package client
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"time"
+)
+
+// OverviewAgentSharePayload is a daemon API value.
+type OverviewAgentSharePayload struct {
+	AgentName string  `json:"agent_name"`
+	Tokens    int64   `json:"tokens"`
+	Fraction  float64 `json:"fraction"`
+}
+
+// OverviewAttentionItemPayload is a daemon API value.
+type OverviewAttentionItemPayload struct {
+	NotificationID string    `json:"notification_id,omitempty"`
+	Kind           string    `json:"kind"`
+	Title          string    `json:"title"`
+	Detail         string    `json:"detail,omitempty"`
+	LoopRunID      string    `json:"loop_run_id,omitempty"`
+	ExecutionID    string    `json:"execution_id,omitempty"`
+	SessionID      string    `json:"session_id,omitempty"`
+	WorkspaceID    string    `json:"workspace_id"`
+	OccurredAt     time.Time `json:"occurred_at"`
+	Actions        []string  `json:"actions"`
+}
+
+// OverviewAttentionPayload is a daemon API value.
+type OverviewAttentionPayload struct {
+	Snapshot string                         `json:"snapshot,omitempty"`
+	Total    int                            `json:"total"`
+	ByKind   map[string]int                 `json:"by_kind"`
+	Items    []OverviewAttentionItemPayload `json:"items"`
+}
+
+// OverviewFreshnessPayload is a daemon API value.
+type OverviewFreshnessPayload struct {
+	ObservedAt       time.Time `json:"observed_at"`
+	LatestActivityAt time.Time `json:"latest_activity_at"`
+	AgeMilli         int64     `json:"age_ms"`
+	StaleAfterMilli  int64     `json:"stale_after_ms"`
+	HasLiveWork      bool      `json:"has_live_work"`
+	Status           string    `json:"status"`
+	Stale            bool      `json:"stale"`
+}
 
 // OverviewLongestSessionPayload is a daemon API value.
 type OverviewLongestSessionPayload struct {
@@ -387,59 +430,4 @@ type PanelHostCapabilities struct {
 	ProtocolVersion int      `json:"protocol_version"`
 	Blocks          []string `json:"blocks"`
 	Capabilities    []string `json:"capabilities"`
-}
-
-// PanelItem is a daemon API value.
-type PanelItem struct {
-	Key        string         `json:"key,omitempty"`
-	Number     *int64         `json:"number,omitempty"`
-	Author     string         `json:"author,omitempty"`
-	Kind       string         `json:"kind,omitempty"`
-	Time       string         `json:"time,omitempty"`
-	Spans      []PanelSpan    `json:"spans,omitempty"`
-	Media      []PanelMedia   `json:"media,omitempty"`
-	ID         string         `json:"id,omitempty"`
-	Text       string         `json:"text,omitempty"`
-	Since      string         `json:"since,omitempty"`
-	Actions    []PanelAction  `json:"actions,omitempty"`
-	Label      string         `json:"label,omitempty"`
-	Status     string         `json:"status,omitempty"`
-	StartMS    *int64         `json:"start_ms,omitempty"`
-	DurationMS *int64         `json:"duration_ms,omitempty"`
-	Duration   string         `json:"duration,omitempty"`
-	Detail     string         `json:"detail,omitempty"`
-	RepairNote string         `json:"repair_note,omitempty"`
-	Excerpt    string         `json:"excerpt,omitempty"`
-	Headline   string         `json:"headline,omitempty"`
-	To         []string       `json:"to,omitempty"`
-	ReplyTo    int64          `json:"reply_to,omitzero"`
-	Receipts   []PanelReceipt `json:"receipts,omitempty"`
-	Via        string         `json:"via,omitempty"`
-	Count      int            `json:"count,omitzero"`
-	First      int64          `json:"first,omitzero"`
-	Last       int64          `json:"last,omitzero"`
-	Truncated  bool           `json:"truncated,omitzero"`
-	Part       string         `json:"part,omitempty"`
-}
-
-// PanelLaneArc is a daemon API value.
-type PanelLaneArc struct {
-	ID       string `json:"id"`
-	FromLane string `json:"from_lane"`
-	ToLane   string `json:"to_lane"`
-	At       int64  `json:"at"`
-	Kind     string `json:"kind"`
-	Label    string `json:"label,omitempty"`
-	Detail   string `json:"detail,omitempty"`
-}
-
-// PanelLink is a daemon API value.
-type PanelLink struct {
-	Label string `json:"label"`
-	URL   string `json:"url"`
-}
-
-// PanelListResponse is a daemon API value.
-type PanelListResponse struct {
-	Panels []PanelDescriptor `json:"panels"`
 }

@@ -2056,11 +2056,23 @@
               "$ref": "#/components/schemas/Candidate"
             },
             "type": "array"
+          },
+          "unreadable": {
+            "items": {
+              "enum": [
+                "hermes",
+                "openclaw",
+                "openbot"
+              ],
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
           "computer",
-          "sources"
+          "sources",
+          "unreadable"
         ],
         "type": "object"
       },

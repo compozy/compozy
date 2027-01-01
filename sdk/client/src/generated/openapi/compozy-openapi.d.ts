@@ -12711,6 +12711,7 @@ export interface components {
     AgentImportSources: {
       computer: string;
       sources: components["schemas"]["Candidate"][];
+      unreadable: ("hermes" | "openclaw" | "openbot")[];
     };
     AgentInstanceAdoptRequest: {
       agent: string;

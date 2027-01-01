@@ -574,6 +574,7 @@ export type AgentImportResult = {
 export type AgentImportSources = {
   computer: string;
   sources: Array<Candidate>;
+  unreadable: Array<"hermes" | "openclaw" | "openbot">;
 };
 
 export type AgentInstanceAdoptRequest = {
