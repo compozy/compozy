@@ -6367,37 +6367,88 @@ func TestCheckoutBranchInUseIntegration(t *testing.T) {
 	}
 
 	for _, tc := range []struct {
-		name   string
-		locked bool
+		name      string
+		ambiguous bool
+		locked    bool
 	}{
-		{name: "two remotes claim its upstream"},
-		{name: "Git cannot write its upstream", locked: true},
+		{name: "Should create a checkout without an upstream when two remotes claim it", ambiguous: true},
+		{name: "Should create a checkout when no fetch refspec matches the base"},
+		{name: "Should remove the new branch when Git cannot record the pull request base", locked: true},
 	} {
-		t.Run("Should remove the new branch when "+tc.name, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newCleanWorktreeFixture(t)
+			logs := &lockedLogBuffer{}
+			f.service.logger = slog.New(slog.NewJSONHandler(logs, nil))
 			root := f.workspace.Root
 			f.git(root, "config", "branch.autoSetupMerge", "true")
 			f.git(root, "remote", "add", "shared", filepath.Join(t.TempDir(), "shared.git"))
 			f.git(root, "update-ref", "refs/remotes/shared/topic", "main")
-			if tc.locked {
+			switch {
+			case tc.locked:
 				writeCloneFixture(t, filepath.Join(root, ".git"), "config.lock", "", 0o600)
-			} else {
+			case tc.ambiguous:
 				f.git(root, "remote", "add", "second", filepath.Join(t.TempDir(), "second.git"))
 				f.git(root, "config", "remote.second.fetch", "+refs/heads/*:refs/remotes/shared/*")
+			default:
+				f.git(root, "config", "remote.shared.fetch", "+refs/heads/main:refs/remotes/shared/main")
 			}
-			_, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
-				ProfileID: testWorktreeProfileID, Name: "topic", BaseRef: "shared/topic",
+			item, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
+				ID: "wt-topic", ProfileID: testWorktreeProfileID, Name: "topic", BaseRef: "shared/topic",
 			})
-			if !errors.Is(err, ErrBaseRefNotFound) {
-				t.Fatalf("upstream error=%v", err)
+			if log := logs.String(); !strings.Contains(log, `"level":"WARN"`) ||
+				!strings.Contains(log, `"worktree_id":"wt-topic"`) || !strings.Contains(log, `"stderr":`) {
+				t.Fatalf("missing upstream warning: %s", log)
 			}
-			_, _, err = f.runner.Run(t.Context(), root, "show-ref", "--verify", "--quiet", "refs/heads/topic")
-			if !gitExitedWithCode(err, 1) {
-				t.Fatalf("branch lookup after rollback=%v", err)
+			if tc.locked {
+				if err == nil || !strings.Contains(err.Error(), "worktree: record branch base:") ||
+					!strings.Contains(err.Error(), "branch.topic.gh-merge-base") {
+					t.Fatalf("base configuration error=%v", err)
+				}
+				_, _, err = f.runner.Run(t.Context(), root, "show-ref", "--verify", "--quiet", "refs/heads/topic")
+				if !gitExitedWithCode(err, 1) {
+					t.Fatalf("branch lookup after rollback=%v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := f.git(item.Path, "branch", "--show-current"); got != "topic" {
+				t.Fatalf("branch=%q", got)
+			}
+			if got := f.git(root, "branch", "--list", "--format=%(upstream:short)", "topic"); got != "" {
+				t.Fatalf("unexpected upstream=%q", got)
 			}
 		})
 	}
+
+	t.Run("Should remove the new branch when Git is canceled during upstream configuration", func(t *testing.T) {
+		t.Parallel()
+		f := newCleanWorktreeFixture(t)
+		root := f.workspace.Root
+		f.git(root, "config", "branch.autoSetupMerge", "true")
+		f.trackDefaultBranch("origin", "topic", "main")
+		f.service.runner = &interceptingGitRunner{
+			inner: f.runner,
+			intercept: func(_ string, args []string) ([]byte, []byte, error, bool) {
+				if slices.Contains(args, "--set-upstream-to=refs/remotes/origin/topic") {
+					return nil, nil, context.Canceled, true
+				}
+				return nil, nil, nil, false
+			},
+		}
+		_, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
+			ProfileID: testWorktreeProfileID, Name: "topic", BaseRef: "origin/topic",
+		})
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("upstream cancellation=%v", err)
+		}
+		_, _, err = f.runner.Run(t.Context(), root, "show-ref", "--verify", "--quiet", "refs/heads/topic")
+		if !gitExitedWithCode(err, 1) {
+			t.Fatalf("branch lookup after cancellation=%v", err)
+		}
+	})
 
 	for _, tc := range []struct{ mode, upstream string }{
 		{mode: "true", upstream: "origin/topic"},

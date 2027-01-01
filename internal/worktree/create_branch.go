@@ -78,7 +78,7 @@ func (s *Service) startPendingBranch(
 func (s *Service) autoTrackPendingBranch(ctx context.Context, root string, item Worktree) error {
 	mode, stderr, err := s.runner.Run(ctx, root, "config", "--get", "--default=true", "branch.autoSetupMerge")
 	if err != nil {
-		return refusal(ErrBaseRefNotFound, diagnostics.RedactAndBound(string(stderr), 2048))
+		return s.autoTrackFailure(ctx, item.ID, stderr, err)
 	}
 	// An explicit upstream overrides Git's policy. A remote-tracking branch has no upstream to inherit.
 	switch strings.ToLower(strings.TrimSpace(string(mode))) {
@@ -91,8 +91,18 @@ func (s *Service) autoTrackPendingBranch(ctx context.Context, root string, item 
 		return err
 	}
 	if stderr, err := s.setPendingUpstream(ctx, root, item); err != nil {
-		return refusal(ErrBaseRefNotFound, diagnostics.RedactAndBound(string(stderr), 2048))
+		return s.autoTrackFailure(ctx, item.ID, stderr, err)
 	}
+	return nil
+}
+
+// A fetched ref can exist outside the remote's fetch refspec. Git can still use it as a base.
+func (s *Service) autoTrackFailure(ctx context.Context, id string, stderr []byte, err error) error {
+	if errors.Is(err, errGitStart) || !gitAnswered(err) {
+		return fmt.Errorf("worktree: configure branch upstream: %w", err)
+	}
+	s.logger.WarnContext(ctx, "worktree: Git refused automatic upstream tracking",
+		logWorktreeIDKey, id, "stderr", diagnostics.RedactAndBound(string(stderr), 2048))
 	return nil
 }
 

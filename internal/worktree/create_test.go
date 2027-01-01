@@ -398,6 +398,37 @@ func TestServiceCreate(t *testing.T) {
 		})
 	}
 
+	t.Run("Should skip tracking and warn when Git refuses the tracking policy query", func(t *testing.T) {
+		t.Parallel()
+		f := newCreateTestFixture(t, config.DefaultWorktreesConfig())
+		const secret = "private-tracking-policy-value"
+		t.Cleanup(diagnostics.RegisterRequiredSecret(secret))
+		run := f.runner.run
+		f.runner.run = func(call gitInvocation) gitResponse {
+			if slices.Contains(call.args, "branch.autoSetupMerge") {
+				detail := secret + strings.Repeat(" diagnostic", 256)
+				return gitResponse{stderr: []byte(detail), err: gitExitCodeError(128)}
+			}
+			return run(call)
+		}
+		item, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
+			ProfileID: testWorktreeProfileID, Name: "topic", BaseRef: "origin/topic",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		calls := invocationCommands(f.runner.invocations())
+		if containsCommandPrefix(calls, "branch --set-upstream-to=") {
+			t.Fatalf("unexpected tracking command: %v", calls)
+		}
+		log := f.logs.String()
+		if !strings.Contains(log, `"level":"WARN"`) || !strings.Contains(log, `"worktree_id":"`+item.ID+`"`) ||
+			strings.Contains(log, secret) || !strings.Contains(log, `"stderr":"[REDACTED]`) ||
+			!strings.Contains(log, diagnostics.TruncationSuffix) {
+			t.Fatalf("missing bounded and redacted tracking warning: %s", log)
+		}
+	})
+
 	t.Run("Should keep a failed record with its cause after an accepted creation rolls back", func(t *testing.T) {
 		t.Parallel()
 		fixture := newCreateTestFixture(t, config.DefaultWorktreesConfig())
