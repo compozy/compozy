@@ -5,6 +5,11 @@ import (
 	"time"
 )
 
+const (
+	schedulerRestartGrace   = 10 * time.Minute
+	schedulerRestartSpacing = 250 * time.Millisecond
+)
+
 func scheduleCatchUpPolicy(schedule *ScheduleSpec, fallback SchedulerCatchUpPolicy) SchedulerCatchUpPolicy {
 	if schedule != nil && schedule.CatchUpPolicy != "" {
 		return schedule.CatchUpPolicy
@@ -58,6 +63,7 @@ func reconcileMissedSchedulerCursor(
 	state SchedulerState,
 	now time.Time,
 	location *time.Location,
+	grace time.Duration,
 ) (SchedulerState, SchedulerSkipReason) {
 	missedAt := *state.NextRunAt
 	state.LastMisfireAt = new(now)
@@ -75,7 +81,7 @@ func reconcileMissedSchedulerCursor(
 		state.NextRunAt = new(missedAt)
 		state.LastScheduledAt = nil
 	default:
-		if now.Sub(missedAt) > schedulerCatchUpGrace(state) {
+		if job.Schedule.Mode != ScheduleModeAt && now.Sub(missedAt) > grace {
 			state.NextRunAt = nextRunAfterMissed(job, missedAt, now, location)
 			state.LastScheduledAt = new(missedAt)
 			return state, SchedulerSkipReasonGraceExceeded
@@ -100,6 +106,13 @@ func scheduledFireIsCatchUp(scheduledAt time.Time, claimedAt time.Time, state Sc
 	default:
 		return false
 	}
+}
+
+func schedulerMisfireGrace(state SchedulerState, startup bool) time.Duration {
+	if startup && state.MisfireGraceSeconds == 0 {
+		return schedulerRestartGrace
+	}
+	return schedulerCatchUpGrace(state)
 }
 
 func schedulerCatchUpGrace(state SchedulerState) time.Duration {

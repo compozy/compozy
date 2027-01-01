@@ -210,7 +210,7 @@ func TestManagerDispatchSpawnWake(t *testing.T) {
 			}
 		})
 	}
-	t.Run("Should deliver one shutdown wake after the worker resumes", func(t *testing.T) {
+	t.Run("Should suppress a stale shutdown wake after the worker resumes", func(t *testing.T) {
 		t.Parallel()
 		notifier := &recordingSpawnWakeNotifier{}
 		h := newHarness(t, WithSpawnWakeNotifier(notifier))
@@ -232,13 +232,210 @@ func TestManagerDispatchSpawnWake(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		key, err := h.manager.spawnShutdownWakeID(ctx, child.ID)
-		if err != nil || key == "" {
-			t.Fatalf("shutdown key = %q, %v", key, err)
+		outcome, err := ReadShutdownOutcome(ctx, h.manager, child.ID)
+		if err != nil || outcome.StopID == "" {
+			t.Fatalf("shutdown receipt = %+v, %v", outcome, err)
+		}
+		wake := &acp.PromptSyntheticMeta{ChildSessionID: child.ID, Reason: string(SpawnWakeReasonStopped),
+			WakeEventID: shutdownWakePrefix(child.ID) + outcome.StopID}
+		if err := h.manager.validateSpawnWake(ctx, parent.ID, wake); err != nil {
+			t.Fatal(err)
 		}
 		resumed, err := h.manager.Resume(ctx, child.ID)
 		if err != nil || resumed.Info().State != StateActive {
 			t.Fatalf("worker did not resume: %v", err)
+		}
+		if err := h.manager.validateSpawnWake(ctx, parent.ID, wake); !errors.Is(err, errSpawnWakeStale) {
+			t.Fatalf("queued shutdown wake after resume = %v", err)
+		}
+		for range 2 {
+			if err := h.manager.recoverSpawnShutdownWakes(ctx, []*Info{stopped}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, wakes := notifier.calls(); len(wakes) != 0 {
+			t.Fatalf("resumed worker sent shutdown wakes: %+v", wakes)
+		}
+		meta := resumed.Meta()
+		if err := h.manager.StopWithCause(
+			ctx,
+			child.ID,
+			CauseShutdown,
+			"Restart continuation needs review.",
+		); err != nil {
+			t.Fatal(err)
+		}
+		checkpoint := restartCheckpointFromMeta(&meta, "refused-turn")
+		reason := "binding_changed_during_resume"
+		err = h.manager.skipRestartContinuation(ctx, &meta, checkpoint, reason)
+		if !errors.Is(err, ErrRestartContinuationSkipped) {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if err := h.manager.recoverSpawnShutdownWakes(ctx, []*Info{stopped}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_, wakes := notifier.calls()
+		if len(wakes) != 1 || wakes[0].WakeEventID == wake.WakeEventID || !strings.Contains(wakes[0].Detail, reason) {
+			t.Fatalf("second stop wakes = %+v", wakes)
+		}
+		if err := h.manager.validateSpawnWake(ctx, parent.ID, wake); !errors.Is(err, errSpawnWakeStale) {
+			t.Fatalf("old shutdown receipt after second stop = %v", err)
+		}
+	})
+	for _, tc := range []struct {
+		name          string
+		order         []string
+		reason        string
+		wantRefusal   string
+		wantContinued bool
+	}{
+		{
+			name:   "Should retain a cancellation recorded before interruption capture",
+			order:  []string{restartSkippedEvent, restartInterruptedEvent, EventTypeSessionStopped},
+			reason: "turn_canceled", wantRefusal: "turn_canceled",
+		},
+		{
+			name:   "Should retain a cancellation between interruption and stop",
+			order:  []string{restartInterruptedEvent, restartSkippedEvent, EventTypeSessionStopped},
+			reason: "turn_canceled", wantRefusal: "turn_canceled",
+		},
+		{
+			name:          "Should retain a continuation between interruption and stop",
+			order:         []string{restartInterruptedEvent, restartResumedEvent, EventTypeSessionStopped},
+			wantContinued: true,
+		},
+		{
+			name:   "Should exclude a previous boot refusal from the next idle stop",
+			order:  []string{restartInterruptedEvent, EventTypeSessionStopped, restartSkippedEvent},
+			reason: "turn_canceled", wantRefusal: "turn_canceled",
+		},
+		{
+			name:          "Should exclude a previous boot continuation from the next idle stop",
+			order:         []string{restartInterruptedEvent, EventTypeSessionStopped, restartResumedEvent},
+			wantContinued: true,
+		},
+		{
+			name:   "Should count a turn completed during shutdown as settled",
+			order:  []string{restartInterruptedEvent, EventTypeSessionStopped, restartSkippedEvent},
+			reason: "turn_completed",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			h := newHarness(t)
+			cleanupTestManager(t, h.manager)
+			active := createSession(t, h)
+			meta := active.Meta()
+			checkpoint := restartCheckpointFromMeta(&meta, "shutdown-turn")
+			for _, eventType := range tc.order {
+				switch eventType {
+				case EventTypeSessionStopped:
+					if err := h.manager.StopWithCause(ctx, active.ID, CauseShutdown, "restart"); err != nil {
+						t.Fatal(err)
+					}
+				case restartSkippedEvent:
+					err := h.manager.skipRestartContinuation(ctx, &meta, checkpoint, tc.reason)
+					if !errors.Is(err, ErrRestartContinuationSkipped) {
+						t.Fatal(err)
+					}
+				default:
+					if err := h.manager.appendRestartEvent(ctx, &meta, eventType, checkpoint, eventType); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			outcome, err := ReadShutdownOutcome(ctx, h.manager, active.ID)
+			if err != nil || outcome.Pending || outcome.Continued != tc.wantContinued ||
+				outcome.Refusal != tc.wantRefusal ||
+				outcome.StopID == "" {
+				t.Fatalf("shutdown outcome = %+v, %v", outcome, err)
+			}
+			if _, err := h.manager.Resume(ctx, active.ID); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.manager.StopWithCause(ctx, active.ID, CauseShutdown, "idle restart"); err != nil {
+				t.Fatal(err)
+			}
+			idle, err := ReadShutdownOutcome(ctx, h.manager, active.ID)
+			if err != nil || idle.Pending || idle.Continued || idle.Refusal != "" ||
+				idle.StopID == "" || idle.StopID == outcome.StopID {
+				t.Fatalf("next idle shutdown outcome = %+v, %v", idle, err)
+			}
+		})
+	}
+	t.Run("Should retain a pending shutdown wake until a later boot refuses continuation", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		notifier := &recordingSpawnWakeNotifier{}
+		h := newHarness(t, WithSpawnWakeNotifier(notifier))
+		parent := createSession(t, h)
+		child, err := h.manager.Spawn(
+			ctx,
+			&SpawnOpts{ParentSessionID: parent.ID, AgentName: "coder", TTL: time.Hour, NotifyCreator: true},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.driver.promptHook = restartPromptUntilProcessExit(t)
+		stream, err := h.manager.Prompt(ctx, child.ID, "unfinished assignment")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := h.manager.PrepareDaemonShutdown(ctx, true); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.manager.StopWithCause(ctx, child.ID, CauseShutdown, "restart"); err != nil {
+			t.Fatal(err)
+		}
+		collectEvents(t, stream)
+		stopped, err := h.manager.Status(ctx, child.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := h.manager.recoverSpawnShutdownWakes(ctx, []*Info{stopped}); err != nil {
+			t.Fatal(err)
+		}
+		if _, wakes := notifier.calls(); len(wakes) != 0 {
+			t.Fatalf("premature wakes = %+v", wakes)
+		}
+		if err := h.manager.StopWithCause(ctx, parent.ID, CauseShutdown, "restart"); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.manager.Shutdown(ctx); err != nil {
+			t.Fatal(err)
+		}
+		h.driver.promptHook = nil
+		h.manager = newManagerWithHarness(t, h, WithSpawnWakeNotifier(notifier))
+		cleanupTestManager(t, h.manager)
+		if _, err := h.manager.Resume(ctx, parent.ID); err != nil {
+			t.Fatal(err)
+		}
+		meta, err := h.manager.readMetaWithContext(ctx, child.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkpoint, pending, err := h.manager.pendingRestartCheckpoint(ctx, &meta)
+		if err != nil || !pending {
+			t.Fatalf("pending = %t, %v", pending, err)
+		}
+		var changes atomic.Int32
+		h.manager.SetExtensionSessionCatalogObserver(func(event CatalogEvent) {
+			if event.SessionID == child.ID && event.ActivityOnly {
+				changes.Add(1)
+			}
+		})
+		defer h.manager.SetExtensionSessionCatalogObserver(nil)
+		for range 2 {
+			err := h.manager.skipRestartContinuation(ctx, &meta, checkpoint, "binding_changed")
+			if !errors.Is(err, ErrRestartContinuationSkipped) {
+				t.Fatal(err)
+			}
+		}
+		if got := changes.Load(); got != 1 {
+			t.Fatalf("catalog changes for one refusal = %d, want 1", got)
 		}
 		for range 2 {
 			if err := h.manager.recoverSpawnShutdownWakes(ctx, []*Info{stopped}); err != nil {
@@ -246,9 +443,8 @@ func TestManagerDispatchSpawnWake(t *testing.T) {
 			}
 		}
 		parents, wakes := notifier.calls()
-		if len(wakes) != 1 || parents[0] != parent.ID || wakes[0].WakeEventID != key ||
-			wakes[0].Reason != SpawnWakeReasonStopped {
-			t.Fatalf("shutdown wakes = %+v, want one for %q", wakes, key)
+		if len(wakes) != 1 || parents[0] != parent.ID || !strings.Contains(wakes[0].Detail, "binding_changed") {
+			t.Fatalf("shutdown wakes = %+v", wakes)
 		}
 	})
 	// Invariant: a shutdown wake is deferred and derived after manager replacement with a durable
@@ -1596,7 +1792,8 @@ func TestAlwaysOnChildSettleWake(t *testing.T) {
 		if err := h.manager.ResumeInterruptedSessions(t.Context(), CheckpointResumeFilter{}); err != nil {
 			t.Fatal(err)
 		}
-		if _, wakes := next.calls(); len(wakes) != 1 || wakes[0].Reason != SpawnWakeReasonStopped {
+		if _, wakes := next.calls(); len(wakes) != 1 || wakes[0].Reason != SpawnWakeReasonStopped ||
+			!strings.Contains(wakes[0].Detail, restartDisabledReason) {
 			t.Fatalf("unresumed child wakes=%+v, want one stopped wake", wakes)
 		}
 	})

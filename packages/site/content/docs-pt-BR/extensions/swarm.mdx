@@ -246,6 +246,8 @@ Interromper a sessão do líder pausa o swarm e retém as ativações do Swarm q
 
 Quando o CompozyOS reinicia ou você reativa a extensão, o Swarm restaura a lista de membros, o feed e os cursores de leitura. Ele recupera os prompts que o daemon já aceitou e pode repetir reservas abandonadas com segurança. Se uma ativação passar a `lost`, a mensagem continuará disponível para leitura. Publique outra menção apenas se o destinatário ainda precisar agir. Desativar o Swarm mantém disponíveis as sessões e o estado salvo. As ativações e os avisos voltam quando você reativa a extensão.
 
+Para os avisos de inatividade e de falta de resposta, o Swarm considera ocioso um membro que o daemon parou sem interromper um turno. Uma parada pelo operador não conta como ociosidade. Se o daemon recusar a retomada de um membro, o líder recebe o motivo.
+
 Se um swarm aberto ficar em espera sem ativações na fila nem perguntas ao operador pelo intervalo de inatividade configurado, o líder recebe um aviso com as tarefas abertas. Se nada acontecer por mais um intervalo, o status mostrará `stalled: true`. O indicador desaparece quando um participante volta a trabalhar. O Swarm só repete o aviso depois que um membro ou o operador publica uma mensagem ou um membro inicia um turno.
 
 Quando um membro encerra o turno com uma tarefa aberta e sem publicar nada desde a última instrução, o líder recebe um aviso para essa instrução.

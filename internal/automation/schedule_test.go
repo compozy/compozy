@@ -31,6 +31,40 @@ func (c *suspendedSchedulerClock) Now() time.Time {
 
 func TestSchedulerWallTime(t *testing.T) {
 	t.Parallel()
+	t.Run("Should keep a fire due at startup eligible across spacing and host sleep", func(t *testing.T) {
+		t.Parallel()
+		base := time.Date(2026, 4, 10, 12, 0, 0, 0, time.UTC)
+		clock := &suspendedSchedulerClock{FakeClock: clockwork.NewFakeClockAt(base)}
+		dispatcher := newStubScheduleDispatcher()
+		scheduler := newTestScheduler(
+			t,
+			dispatcher,
+			WithSchedulerClock(clock),
+			WithSchedulerStore(newMemorySchedulerStore()),
+			WithSchedulerRestartSpacing(10*time.Second),
+		)
+		for _, name := range []string{"first", "second"} {
+			job := testJob(AutomationScopeGlobal, name, "")
+			if _, err := scheduler.Register(t.Context(), job); err != nil {
+				t.Fatal(err)
+			}
+		}
+		clock.Advance(30 * time.Minute)
+		if err := scheduler.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		dispatcher.waitForCompletionCount(t, 1, 2*time.Second)
+		waitForTimers(t, clock.FakeClock, 2)
+		dispatcher.assertDispatchCount(t, 1)
+		clock.asleep.Store(int64(9 * time.Second))
+		clock.Advance(time.Second)
+		dispatcher.waitForCompletionCount(t, 1, 2*time.Second)
+		for _, call := range dispatcher.callSnapshot() {
+			if call.ScheduledAt == nil || !call.ScheduledAt.Equal(base.Add(30*time.Minute)) || call.CatchUp {
+				t.Fatalf("startup fire = %+v", call)
+			}
+		}
+	})
 	t.Run("Should recompute a long delay when only the wall clock advances", func(t *testing.T) {
 		t.Parallel()
 		base := time.Date(2026, 4, 10, 12, 0, 0, 0, time.UTC)
@@ -603,8 +637,138 @@ func TestSchedulerDefersNextRunAfterFireLimit(t *testing.T) {
 
 func TestSchedulerReconcilesMissedRunsWithSkipPolicy(t *testing.T) {
 	t.Parallel()
+	t.Run("Should refresh the policy without dispatching an active in-memory startup fire twice", func(t *testing.T) {
+		t.Parallel()
+		now := time.Date(2026, 4, 10, 12, 0, 0, 0, time.UTC)
+		clock := clockwork.NewFakeClockAt(now)
+		dispatcher := newStubScheduleDispatcher()
+		dispatcher.blockNextDispatch()
+		scheduler := newTestScheduler(
+			t,
+			dispatcher,
+			WithSchedulerClock(clock),
+			WithSchedulerCatchUpPolicyResolver(func(_ context.Context, job Job) (SchedulerCatchUpPolicy, error) {
+				if job.Name == "renamed" {
+					return SchedulerCatchUpPolicyCoalesce, nil
+				}
+				return SchedulerCatchUpPolicySkipMissed, nil
+			}),
+		)
+		job := testJob(AutomationScopeGlobal, "original", "")
+		if _, err := scheduler.Register(t.Context(), job); err != nil {
+			t.Fatal(err)
+		}
+		clock.Advance(30 * time.Minute)
+		if err := scheduler.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		dispatcher.waitForDispatchCount(t, 1, 2*time.Second)
+		job.Name = "renamed"
+		state, err := scheduler.Update(t.Context(), job)
+		if err != nil || state.CatchUpPolicy != SchedulerCatchUpPolicyCoalesce {
+			t.Fatalf("updated policy = %+v, %v", state, err)
+		}
+		if err := dispatcher.contextSnapshot()[0].Err(); err != nil {
+			t.Fatalf("update canceled startup dispatch: %v", err)
+		}
+		dispatcher.releaseBlockedDispatch()
+		waitForTimers(t, clock, 1)
+		dispatcher.assertDispatchCount(t, 1)
+		state, err = scheduler.State(job.ID)
+		if err != nil || state.CatchUpPolicy != SchedulerCatchUpPolicyCoalesce || state.NextRun == nil ||
+			!state.NextRun.Equal(now.Add(time.Hour)) {
+			t.Fatalf("settled schedule = %+v, %v", state, err)
+		}
+	})
+	t.Run("Should retain host sleep grace on a live resource reload", func(t *testing.T) {
+		t.Parallel()
+		now := time.Date(2026, 4, 10, 12, 0, 0, 0, time.UTC)
+		clock := clockwork.NewFakeClockAt(now)
+		store := newMemorySchedulerStore()
+		scheduler := newTestScheduler(
+			t,
+			newStubScheduleDispatcher(),
+			WithSchedulerClock(clock),
+			WithSchedulerStore(store),
+		)
+		scheduler.inheritStartupFires(newTestScheduler(t, newStubScheduleDispatcher()))
+		job := testJob(AutomationScopeGlobal, "live-reload", "")
+		missed := now.Add(-2 * time.Minute)
+		if _, err := store.SaveSchedulerState(t.Context(), SchedulerState{
+			JobID: job.ID, NextRunAt: &missed, ScheduleHash: scheduleHash(job.Schedule), UpdatedAt: missed,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := scheduler.Register(t.Context(), job); err != nil {
+			t.Fatal(err)
+		}
+		if runs := store.runsForJob(job.ID); len(runs) != 1 ||
+			runs[0].Metadata[SchedulerSkipReasonMetadataKey] != string(SchedulerSkipReasonGraceExceeded) {
+			t.Fatalf("expected a skipped fire after host sleep, got %+v", runs)
+		}
+	})
+	t.Run("Should stagger jobs at the ten minute restart boundary and dispatch each once", func(t *testing.T) {
+		t.Parallel()
+		now := time.Date(2026, 4, 10, 12, 0, 0, 0, time.UTC)
+		clock := clockwork.NewFakeClockAt(now)
+		store := newMemorySchedulerStore()
+		dispatcher := newStubScheduleDispatcher()
+		scheduler := newTestScheduler(t, dispatcher, WithSchedulerClock(clock), WithSchedulerStore(store))
+		missed := now.Add(-10 * time.Minute)
+		jobs := []Job{testJob(AutomationScopeGlobal, "first", ""), testJob(AutomationScopeGlobal, "second", "")}
+		for _, job := range jobs {
+			if _, err := store.SaveSchedulerState(t.Context(), SchedulerState{
+				JobID: job.ID, NextRunAt: &missed, ScheduleHash: scheduleHash(job.Schedule), UpdatedAt: missed,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := scheduler.Register(t.Context(), job); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := scheduler.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		dispatcher.waitForCompletionCount(t, 1, 2*time.Second)
+		waitForTimers(t, clock, 2)
+		dispatcher.assertDispatchCount(t, 1)
+		pending := jobs[0]
+		if dispatcher.callSnapshot()[0].Job.ID == pending.ID {
+			pending = jobs[1]
+		}
+		pending.Name = "renamed"
+		state, err := scheduler.Update(t.Context(), pending)
+		if err != nil || state.NextRun == nil || !state.NextRun.Equal(missed) {
+			t.Fatalf("updated startup cursor = %+v, %v", state, err)
+		}
+		waitForTimers(t, clock, 2)
+		reloaded := newTestScheduler(t, dispatcher, WithSchedulerClock(clock), WithSchedulerStore(store))
+		reloaded.inheritStartupFires(scheduler)
+		if err := scheduler.Stop(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		state, err = reloaded.Register(t.Context(), pending)
+		if err != nil || state.NextRun == nil || !state.NextRun.Equal(missed) {
+			t.Fatalf("reloaded startup cursor = %+v, %v", state, err)
+		}
+		if err := reloaded.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		waitForTimers(t, clock, 1)
+		dispatcher.assertDispatchCount(t, 1)
+		clock.Advance(schedulerRestartSpacing)
+		dispatcher.waitForCompletionCount(t, 1, 2*time.Second)
+		for _, job := range jobs {
+			if runs := store.runsForJob(
+				job.ID,
+			); len(runs) != 1 || runs[0].ScheduledAt == nil ||
+				!runs[0].ScheduledAt.Equal(missed) {
+				t.Fatalf("expected one recovered run for %s, got %+v", job.ID, runs)
+			}
+		}
+	})
 
-	baseTime := time.Date(2026, 4, 10, 12, 5, 0, 0, time.UTC)
+	baseTime := time.Date(2026, 4, 10, 12, 11, 0, 0, time.UTC)
 	missedAt := time.Date(2026, 4, 10, 12, 0, 0, 0, time.UTC)
 	fakeClock := clockwork.NewFakeClockAt(baseTime)
 	store := newMemorySchedulerStore()
@@ -1242,27 +1406,30 @@ func TestSchedulerOneTimeJobMissedDuringRestart(t *testing.T) {
 		return job, schedulerStore, fakeClock
 	}
 
-	t.Run("Should record a missed run outside the grace time", func(t *testing.T) {
+	t.Run("Should run a late one-time job only once across restarts", func(t *testing.T) {
 		t.Parallel()
-
-		job, schedulerStore, fakeClock := newMissedJob(t, time.Hour)
-		// A second restart must not record the same fire again.
-		for range 2 {
-			dispatcher := newStubScheduleDispatcher()
-			scheduler := newTestScheduler(
-				t, dispatcher, WithSchedulerClock(fakeClock), WithSchedulerStore(schedulerStore),
-			)
+		job, store, clock := newMissedJob(t, 48*time.Hour)
+		dispatcher := newStubScheduleDispatcher()
+		for attempt := range 2 {
+			scheduler := newTestScheduler(t, dispatcher, WithSchedulerClock(clock), WithSchedulerStore(store))
 			state, err := scheduler.Register(t.Context(), job)
-			if err != nil || state.Registered || state.NextRun != nil || state.MisfireCount != 1 {
-				t.Fatalf("Register() = %#v, %v, want one missed fire", state, err)
+			if err != nil || state.Registered != (attempt == 0) {
+				t.Fatalf("restart %d: registration = %+v, %v", attempt, state, err)
 			}
-			dispatcher.assertDispatchCount(t, 0)
+			if err := scheduler.Start(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if attempt == 0 {
+				dispatcher.waitForCompletionCount(t, 1, 2*time.Second)
+			}
+			if err := scheduler.Stop(t.Context()); err != nil {
+				t.Fatal(err)
+			}
 		}
-		runs := schedulerStore.runsForJob(job.ID)
-		if len(runs) != 1 || runs[0].Status != RunCancelled || runs[0].ScheduledAt == nil ||
-			!runs[0].ScheduledAt.Equal(fireAt) ||
-			runs[0].Metadata[SchedulerSkipReasonMetadataKey] != string(SchedulerSkipReasonGraceExceeded) {
-			t.Fatalf("runs = %#v, want one missed run at %s", runs, fireAt)
+		dispatcher.assertDispatchCount(t, 1)
+		if runs := store.runsForJob(job.ID); len(runs) != 1 || runs[0].ScheduledAt == nil ||
+			!runs[0].ScheduledAt.Equal(fireAt) || runs[0].Status == RunCancelled {
+			t.Fatalf("expected one run at %s, got %+v", fireAt, runs)
 		}
 	})
 

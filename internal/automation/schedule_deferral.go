@@ -38,7 +38,9 @@ func (s *Scheduler) setScheduledDeferral(
 	if retryAt == nil && state.NextRunAt != nil && !state.NextRunAt.After(s.now()) && s.store != nil {
 		registration, ok := s.registrationSnapshot(claimed.claim.JobID)
 		if ok && registration.state.ScheduleHash == state.ScheduleHash {
-			reconciled, err := s.reconcileMissedSchedulerState(ctx, registration.definition, state, s.now())
+			reconciled, err := s.reconcileMissedSchedulerState(
+				ctx, registration.definition, state, s.now(), schedulerCatchUpGrace(state),
+			)
 			if err != nil {
 				return err
 			}

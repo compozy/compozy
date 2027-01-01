@@ -258,6 +258,10 @@ func (m *Manager) validateSpawnWake(ctx context.Context, creatorID string, meta 
 	if meta != nil && meta.Kind == SpawnWakeKindChildSettled {
 		return m.validateAutomaticChildWake(ctx, creatorID, meta)
 	}
+	if isSpawnWakeMeta(meta) && meta.Reason == string(SpawnWakeReasonStopped) &&
+		strings.HasPrefix(meta.WakeEventID, shutdownWakePrefix(meta.ChildSessionID)) {
+		return m.validateShutdownWake(ctx, meta.ChildSessionID, meta.WakeEventID)
+	}
 	if !isSpawnWakeMeta(meta) || meta.Reason != string(SpawnWakeReasonNeedsAttention) {
 		return nil
 	}

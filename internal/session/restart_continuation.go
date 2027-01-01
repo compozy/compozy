@@ -422,7 +422,7 @@ func (m *Manager) restartTurnSettled(ctx context.Context, sessionID, turnID stri
 			return settled, err
 		}
 	}
-	return m.restartTurnCanceled(ctx, sessionID, turnID)
+	return restartTurnCanceled(ctx, m, sessionID, turnID)
 }
 
 func (m *Manager) skipRestartContinuation(

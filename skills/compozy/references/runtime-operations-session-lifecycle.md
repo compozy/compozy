@@ -68,9 +68,9 @@ After a restart, eligible `session_spawn` workers with interrupted turns continu
 after their parents. Expired, archived, explicitly stopped workers, exhausted spawn budgets, and
 workers whose `auto_stop_on_parent` parent is no longer live stay stopped. Delegated subagents keep
 their own recovery owner. Worker monitors follow the same restart eligibility rules as user-session
-monitors. With `notify_creator`, a child stop recorded during shutdown is recovered from its durable
-stop receipt and admitted once to an eligible parent; the notice describes the shutdown edge, so
-read current child status before intervening. Already admitted notices never reopen an idle parent.
+monitors. With `notify_creator`, the daemon waits for the restart decision before it notifies the parent.
+A child that resumes sends no shutdown notice. Otherwise, the parent receives one notice with the refusal reason or confirmation that no turn needed continuation.
+The stop receipt survives a second restart before the decision. Already admitted notices never reopen an idle parent.
 An unreadable child receipt is logged with its cause without blocking other sessions' recovery.
 
 An active always-on instance's idle main reopens its saved binding after restart without repeating

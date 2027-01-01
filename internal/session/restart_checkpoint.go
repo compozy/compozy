@@ -112,6 +112,9 @@ func (m *Manager) appendRestartEvent(
 	}
 	if inserted {
 		m.publishSessionEventByID(ctx, meta.ID, persisted)
+		if eventType == restartSkippedEvent {
+			m.PublishSessionCatalogChanged(ctx, meta.ID)
+		}
 	}
 	return nil
 }
@@ -238,10 +241,10 @@ func (m *Manager) restartInterruptionHold(
 	return !instance, false, err
 }
 
-func (m *Manager) restartTurnCanceled(ctx context.Context, id, turnID string) (bool, error) {
+func restartTurnCanceled(ctx context.Context, reader extensionSessionEventReader, id, turnID string) (bool, error) {
 	var before int64
 	for {
-		rows, err := m.Events(ctx, id, store.EventQuery{TurnID: turnID, Type: events.TranscriptMarkerCreated,
+		rows, err := reader.Events(ctx, id, store.EventQuery{TurnID: turnID, Type: events.TranscriptMarkerCreated,
 			Limit: 100, BeforeSequence: before})
 		if err != nil || len(rows) == 0 {
 			return false, err
@@ -257,4 +260,93 @@ func (m *Manager) restartTurnCanceled(ctx context.Context, id, turnID string) (b
 		}
 		before = rows[len(rows)-1].Sequence
 	}
+}
+
+// ShutdownOutcome associates a continuation decision with the latest daemon stop.
+type ShutdownOutcome struct {
+	StopID    string
+	Pending   bool
+	Continued bool
+	Refusal   string
+}
+
+func shutdownStopWindow(
+	ctx context.Context,
+	reader extensionSessionEventReader,
+	id string,
+) (string, int64, int64, error) {
+	stops, err := reader.Events(ctx, id, store.EventQuery{
+		Type: EventTypeSessionStopped, Limit: 2, Archive: store.EventArchiveUnarchived,
+	})
+	if err != nil || len(stops) == 0 {
+		return "", 0, 0, err
+	}
+	stop := stops[len(stops)-1]
+	event, err := transcript.UnmarshalAgentEvent(stop.Content)
+	if err != nil || event.StopReason != string(store.StopShutdown) {
+		return "", 0, 0, err
+	}
+	var previous int64
+	if len(stops) == 2 {
+		previous = stops[0].Sequence
+	}
+	return stop.ID, stop.Sequence, previous, nil
+}
+
+// ReadShutdownOutcome reads bounded receipts for the current shutdown cycle.
+func ReadShutdownOutcome(ctx context.Context, reader extensionSessionEventReader, id string) (ShutdownOutcome, error) {
+	stopID, sequence, previous, err := shutdownStopWindow(ctx, reader, id)
+	result := ShutdownOutcome{StopID: stopID}
+	if err != nil {
+		return result, err
+	}
+	rows, err := reader.Events(ctx, id, store.EventQuery{
+		Types:         []string{restartInterruptedEvent, restartSkippedEvent, restartResumedEvent},
+		SequenceFloor: previous, Limit: 1, Archive: store.EventArchiveUnarchived,
+	})
+	if err != nil || len(rows) == 0 {
+		return result, err
+	}
+	latest := rows[0]
+	if latest.Type == restartInterruptedEvent {
+		// Cancellation can persist the decision before interruption capture.
+		decisions, err := reader.Events(ctx, id, store.EventQuery{
+			TurnID: latest.TurnID, Types: []string{restartResumedEvent, restartSkippedEvent},
+			SequenceFloor: previous, Limit: 1, Archive: store.EventArchiveUnarchived,
+		})
+		if err != nil {
+			return result, err
+		}
+		if len(decisions) == 0 {
+			canceled, err := restartTurnCanceled(ctx, reader, id, latest.TurnID)
+			result.Pending = !canceled
+			if canceled {
+				result.Refusal = "turn_canceled"
+			}
+			return result, err
+		}
+		latest = decisions[0]
+	} else if latest.Sequence <= sequence {
+		// A decision between stops can settle the previous shutdown. Only the
+		// current interruption ties a pre-stop decision to this shutdown.
+		interruptions, err := reader.Events(ctx, id, store.EventQuery{
+			Type: restartInterruptedEvent, SequenceFloor: previous, BeforeSequence: sequence,
+			Limit: 1, Archive: store.EventArchiveUnarchived,
+		})
+		if err != nil || len(interruptions) == 0 || interruptions[0].TurnID != latest.TurnID {
+			return result, err
+		}
+	}
+	if latest.Type == restartResumedEvent {
+		result.Continued = true
+		return result, nil
+	}
+	checkpoint, err := decodeRestartCheckpoint(latest)
+	if err != nil {
+		return result, err
+	}
+	if checkpoint.Reason != "turn_completed" {
+		result.Refusal = checkpoint.Reason
+	}
+	return result, nil
 }

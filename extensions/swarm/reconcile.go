@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	sdk "github.com/compozy/compozy/sdk/go"
@@ -363,6 +364,11 @@ func saveMemberSnapshot(
 			if row.StoppedBy == callerSession {
 				body = name + " was stopped by a session."
 			}
+		case row.Activity == activityFailed && strings.HasPrefix(row.LastProviderError, "restart_refused:"):
+			body = name + " could not resume after restart. Reason: " + strings.TrimPrefix(
+				row.LastProviderError,
+				"restart_refused:",
+			) + "."
 		case row.Activity == activityStopped:
 			body += " Its session and working copy remain. Mention it with the next step to start a new turn."
 		}

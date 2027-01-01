@@ -234,7 +234,7 @@ A interface web mostra as próximas execuções no fuso do agendamento. Ela recu
 
 O CompozyOS recusa um novo agendamento único `at` com horário no passado. HTTP e UDS respondem `422` com o código `invalid_schedule_time`. Um job do `config.toml` com horário passado continua na lista e não é executado. Após o disparo de um job `at`, o CompozyOS remove o registro dele do agendador.
 
-Se o daemon estava desligado no horário de um job `at`, o job não é executado depois. O CompozyOS registra uma execução `canceled` com o motivo `misfire_grace_exceeded`, e a última execução do job aparece como **Perdida**.
+Se o daemon perder o horário de um job `at` já registrado, ele executa o job uma vez na inicialização, independentemente do atraso. O CompozyOS espaça o início dos jobs atrasados.
 
 Um horário local que não existe, porque o relógio avança, fica sem execução. Quando o relógio local volta, uma hora do dia ocorre duas vezes. Um job `cron` com hora fixa, como `30 1 * * *`, é executado apenas na primeira. Um job com hora curinga, como `*/15 * * * *`, é executado nas duas.
 
@@ -253,7 +253,7 @@ A política de compensação define o que o CompozyOS faz quando o cursor aponta
 
 Omita `catch_up_policy` para usar o padrão correspondente ao destino. Jobs agendados que não apontam para Loops usam `skip_missed` por padrão. Em jobs com destino de Loop, o padrão depende da definição. Loops com um nó `watch-source` usam `coalesce`. Assim, após uma reinicialização, o sistema faz uma observação nova em vez de repetir todas as consultas perdidas. Os demais jobs com destino de Loop usam `skip_missed` por padrão.
 
-O campo `misfire_grace_seconds` se aplica a `skip_missed`. Um valor positivo define o atraso máximo que ainda permite executar um disparo perdido. Omitir o campo ou usar zero aplica a tolerância de um segundo do daemon para variações do agendador. O campo só é válido para agendamentos recorrentes `cron` e `every`.
+O campo `misfire_grace_seconds` se aplica a `skip_missed`. Um valor positivo define o atraso máximo que ainda permite executar um disparo perdido. Se você omitir o campo ou usar zero, a inicialização aceita até 10 minutos de atraso. Após a suspensão do computador, o padrão continua em um segundo. O campo só é válido para agendamentos recorrentes `cron` e `every`.
 
 Quando `compozy automation jobs update --schedule` troca um agendamento recorrente por outro, o CompozyOS preserva os valores atuais de `catch_up_policy` e `misfire_grace_seconds`, salvo se você fornecer as flags correspondentes. Uma flag de confiabilidade explícita prevalece sobre o valor anterior. Mudar para um agendamento único `at` remove os campos exclusivos de recorrência.
 

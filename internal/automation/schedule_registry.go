@@ -33,6 +33,12 @@ func (s *Scheduler) Register(ctx context.Context, job Job) (ScheduledJobState, e
 	return s.registerLocked(ctx, normalized)
 }
 
+func (r *scheduledRegistration) sameStartupFire(state SchedulerState) bool {
+	before, after := schedulerDueAt(r.state), schedulerDueAt(state)
+	return !r.bootAt.IsZero() && state.ScheduleHash == r.state.ScheduleHash && before != nil && after != nil &&
+		before.Equal(*after)
+}
+
 // Update replaces an existing scheduled job registration.
 func (s *Scheduler) Update(ctx context.Context, job Job) (ScheduledJobState, error) {
 	if ctx == nil {
@@ -84,6 +90,12 @@ func (s *Scheduler) Update(ctx context.Context, job Job) (ScheduledJobState, err
 	}
 
 	registeredAt := s.now()
+	// An in-memory claim belongs to the worker until dispatch returns.
+	if s.store == nil && current.sameStartupFire(state) {
+		current.definition, current.state = normalized, state
+		s.registrations[normalized.ID] = current
+		return s.snapshotLocked(normalized.ID, &current), nil
+	}
 	if current.cancel != nil {
 		current.cancel()
 	}
@@ -91,6 +103,9 @@ func (s *Scheduler) Update(ctx context.Context, job Job) (ScheduledJobState, err
 		definition:   normalized,
 		registeredAt: registeredAt,
 		state:        state,
+	}
+	if current.sameStartupFire(state) {
+		updated.bootAt, updated.startAt = current.bootAt, current.startAt
 	}
 	s.registrations[normalized.ID] = updated
 	if s.started {
