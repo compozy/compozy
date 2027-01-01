@@ -9,7 +9,7 @@ import (
 
 	"github.com/compozy/compozy/internal/admission"
 	"github.com/compozy/compozy/internal/procutil"
-
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/update"
 )
 
@@ -35,7 +35,7 @@ type scheduledSwap struct {
 func (w *scheduledSwap) committed(id string) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.id == id && w.result == "committed"
+	return w.id == id && w.result == swapCommitted
 }
 
 func (d *Daemon) ScheduledSwap(ctx context.Context, req update.SwapRequest) (update.SwapReply, error) {
@@ -51,74 +51,35 @@ func (s *restartSchedule) swapStep(ctx context.Context, req update.SwapRequest) 
 	w := &s.swap
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	journal := s.manager.OperationStore()
-	op, err := journal.Read(ctx)
+	op, err := s.swapExecutor(ctx, req)
 	if err != nil {
 		return "", err
-	}
-	if op == nil || op.ID != req.OperationID || op.CorrelationID == "" || op.CorrelationID != req.CorrelationID ||
-		op.Holder == nil || op.Holder.ExecutorGeneration != req.Generation || op.ActiveTarget != update.TargetRuntime || op.Runtime == nil {
-		return "", update.ErrExecutorFenced
-	}
-	live, err := journal.HolderLive(op.Holder)
-	if err != nil {
-		return "", err
-	}
-	if !live {
-		return "", update.ErrExecutorFenced
 	}
 	if w.id == req.CorrelationID && w.holder.ExecutorGeneration == req.Generation && w.result != "" {
 		return w.result, nil
 	}
-	if op.Runtime.Phase != update.PhaseVerifying {
-		return "", update.ErrExecutorFenced
-	}
-	row, err := s.db.ReadScheduledRestart(ctx, req.CorrelationID)
+	row, err := s.swapRow(ctx, req, op)
 	if err != nil {
 		return "", err
 	}
-	if row == nil || row.Action != "update" ||
-		(row.State != "waiting" && row.State != "asking" && row.State != "applying") {
-		return "", update.ErrExecutorFenced
-	}
-	if row.OperationID == "" {
-		return "waiting", nil
-	}
-	if row.OperationID != req.OperationID {
-		return "", update.ErrExecutorFenced
+	if row == nil {
+		return scheduleWaiting, nil
 	}
 	if w.lease == nil {
-		if req.Step != "prepare" {
-			return "", update.ErrExecutorFenced
-		}
-		if err := s.idle(ctx, row); err != nil {
-			if errors.Is(err, errScheduleBusy) {
-				return "waiting", nil
-			}
-			return "", err
-		}
-		lease, err := s.d.admission.Acquire(row.ID)
-		if err != nil {
-			return "waiting", nil
-		}
-		if s.d.admission.HasInFlight() {
-			s.release(ctx, lease)
-			return "waiting", nil
-		}
-		w.id, w.holder, w.lease, w.revision, w.started, w.result = row.ID, *op.Holder, lease, row.Revision, s.d.now(), ""
+		return s.prepareSwap(ctx, req, row, op.Holder)
 	}
 	if w.id != req.CorrelationID || w.holder.ExecutorGeneration != req.Generation {
 		return "", update.ErrExecutorFenced
 	}
 	switch req.Step {
 	case "prepare":
-		return "preflight", nil
+		return swapPreflight, nil
 	case "commit":
 		if w.revision == row.Revision {
 			a := restartAttempt{schedule: s, row: row, lease: w.lease}
 			err = a.commit(ctx)
 			if err == nil {
-				w.result = "committed"
+				w.result = swapCommitted
 				return w.result, nil
 			}
 		}
@@ -127,7 +88,7 @@ func (s *restartSchedule) swapStep(ctx context.Context, req update.SwapRequest) 
 		return "", update.ErrExecutorFenced
 	}
 	s.release(ctx, w.lease)
-	w.lease, w.result = nil, "refused"
+	w.lease, w.result = nil, swapRefused
 	if err != nil && !retrySchedule(err) {
 		return "", err
 	}
@@ -149,12 +110,12 @@ func (s *restartSchedule) watchSwap(ctx context.Context) error {
 	}
 	if !live {
 		s.release(ctx, w.lease)
-		w.lease, w.result = nil, "refused"
+		w.lease, w.result = nil, swapRefused
 		return s.executorLost(ctx, w.id, w.holder)
 	}
-	if w.result != "committed" && s.d.now().Sub(w.started) > 3*defaultRestartPreflightTimeout {
+	if w.result != swapCommitted && s.d.now().Sub(w.started) > 3*defaultRestartPreflightTimeout {
 		s.release(ctx, w.lease)
-		w.lease, w.result = nil, "refused"
+		w.lease, w.result = nil, swapRefused
 		return nil
 	}
 	op, err := s.manager.OperationStore().Read(ctx)
@@ -165,7 +126,7 @@ func (s *restartSchedule) watchSwap(ctx context.Context) error {
 		op.Holder.ExecutorGeneration != w.holder.ExecutorGeneration ||
 		op.ActiveTarget != update.TargetRuntime {
 		s.release(ctx, w.lease)
-		w.lease, w.result = nil, "refused"
+		w.lease, w.result = nil, swapRefused
 	}
 	return nil
 }
@@ -216,4 +177,79 @@ func (s *restartSchedule) executorLost(ctx context.Context, id string, holder up
 		Outcome:   string(update.StatusFailed),
 	})
 	return err
+}
+
+func (s *restartSchedule) swapExecutor(ctx context.Context, req update.SwapRequest) (*update.Operation, error) {
+	journal := s.manager.OperationStore()
+	op, err := journal.Read(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if op == nil || op.ID != req.OperationID || op.CorrelationID == "" || op.CorrelationID != req.CorrelationID ||
+		op.Holder == nil || op.Holder.ExecutorGeneration != req.Generation ||
+		op.ActiveTarget != update.TargetRuntime || op.Runtime == nil {
+		return nil, update.ErrExecutorFenced
+	}
+	live, err := journal.HolderLive(op.Holder)
+	if err != nil {
+		return nil, err
+	}
+	if !live {
+		return nil, update.ErrExecutorFenced
+	}
+	return op, nil
+}
+
+func (s *restartSchedule) swapRow(
+	ctx context.Context,
+	req update.SwapRequest,
+	op *update.Operation,
+) (*store.ScheduledRestart, error) {
+	if op.Runtime.Phase != update.PhaseVerifying {
+		return nil, update.ErrExecutorFenced
+	}
+	row, err := s.db.ReadScheduledRestart(ctx, req.CorrelationID)
+	if err != nil {
+		return nil, err
+	}
+	if row == nil || row.Action != scheduleUpdateAction ||
+		(row.State != scheduleWaiting && row.State != scheduleAsking && row.State != scheduleApplying) {
+		return nil, update.ErrExecutorFenced
+	}
+	if row.OperationID == "" {
+		return nil, nil
+	}
+	if row.OperationID != req.OperationID {
+		return nil, update.ErrExecutorFenced
+	}
+	return row, nil
+}
+
+func (s *restartSchedule) prepareSwap(
+	ctx context.Context,
+	req update.SwapRequest,
+	row *store.ScheduledRestart,
+	holder *update.Holder,
+) (string, error) {
+	w := &s.swap
+
+	if req.Step != "prepare" {
+		return "", update.ErrExecutorFenced
+	}
+	if err := s.idle(ctx, row); err != nil {
+		if errors.Is(err, errScheduleBusy) {
+			return scheduleWaiting, nil
+		}
+		return "", err
+	}
+	lease, err := s.d.admission.Acquire(row.ID)
+	if err != nil {
+		return scheduleWaiting, nil
+	}
+	if s.d.admission.HasInFlight() {
+		s.release(ctx, lease)
+		return scheduleWaiting, nil
+	}
+	w.id, w.holder, w.lease, w.revision, w.started, w.result = row.ID, *holder, lease, row.Revision, s.d.now(), ""
+	return swapPreflight, nil
 }

@@ -65,22 +65,26 @@ func (s *restartSchedule) tick(ctx context.Context, boot time.Time) error {
 	if err != nil || row == nil {
 		return err
 	}
-	if row.State == "applying" {
-		if row.Action == "restart" {
+	if row.State == scheduleApplying {
+		if row.Action == scheduleRestartAction {
 			return s.followRestart(ctx, row)
 		}
 		return s.followUpdate(ctx, row)
 	}
-	if row.Action == "restart" && row.RequestedAt.Before(boot) {
-		row.State = "superseded"
+	if row.Action == scheduleRestartAction && row.RequestedAt.Before(boot) {
+		row.State = scheduleSuperseded
 		return s.advance(ctx, row)
 	}
 	if err := s.ask(ctx, row, s.d.now().UTC()); err != nil {
 		return err
 	}
-	if row.Action == "update" {
+	if row.Action == scheduleUpdateAction {
 		return s.startUpdate(ctx, row)
 	}
+	return s.startPlainRestart(ctx, row)
+}
+
+func (s *restartSchedule) startPlainRestart(ctx context.Context, row *store.ScheduledRestart) error {
 	if err := s.idle(ctx, row); err != nil {
 		if errors.Is(err, errScheduleBusy) {
 			return nil
@@ -104,9 +108,9 @@ func (s *restartSchedule) tick(ctx context.Context, boot time.Time) error {
 		}
 		return s.fail(ctx, row, err)
 	}
-	if row.State != "applying" {
+	if row.State != scheduleApplying {
 		s.release(ctx, lease)
-		row.State = "applying"
+		row.State = scheduleApplying
 	}
 	row.OperationID = operation.OperationID
 	return s.advance(ctx, row)
@@ -114,13 +118,13 @@ func (s *restartSchedule) tick(ctx context.Context, boot time.Time) error {
 
 func (s *restartSchedule) ask(ctx context.Context, row *store.ScheduledRestart, now time.Time) error {
 	due := row.AskAt
-	if row.State == "asking" {
+	if row.State == scheduleAsking {
 		due = due.Add(s.interval())
 	}
 	if row.Immediate || now.Before(due) {
 		return nil
 	}
-	row.State = "asking"
+	row.State = scheduleAsking
 	row.AskAt = now
 	return s.advance(ctx, row)
 }
@@ -148,9 +152,9 @@ func (s *restartSchedule) release(ctx context.Context, lease *admission.Lease) {
 }
 
 func (s *restartSchedule) fail(ctx context.Context, row *store.ScheduledRestart, cause error) error {
-	row.State = "failed"
+	row.State = scheduleFailed
 	row.Failure = "restart_failed"
-	if row.Action == "update" {
+	if row.Action == scheduleUpdateAction {
 		row.Failure = "update_failed"
 	}
 	if errors.Is(cause, ErrRestartPreflightFailed) {
@@ -188,14 +192,14 @@ func (a *restartAttempt) commit(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	a.row.State = "applying"
+	a.row.State = scheduleApplying
 	return a.schedule.advance(ctx, a.row)
 }
 
 func (s *restartSchedule) followRestart(ctx context.Context, row *store.ScheduledRestart) error {
 	op, err := newRestartStore(s.d.homePaths, s.d.now).Get(row.ID)
 	if errors.Is(err, ErrRestartOperationNotFound) {
-		row.State = "superseded"
+		row.State = scheduleSuperseded
 		return s.advance(ctx, row)
 	}
 	if err != nil {
@@ -210,7 +214,7 @@ func (s *restartSchedule) followRestart(ctx context.Context, row *store.Schedule
 	row.OperationID = op.OperationID
 	switch op.Status {
 	case RestartStatusReady:
-		row.State = "applied"
+		row.State = scheduleApplied
 	case RestartStatusFailed:
 		return s.fail(ctx, row, errors.New(op.FailureReason))
 	}
@@ -251,7 +255,7 @@ func (s *restartSchedule) startUpdate(ctx context.Context, row *store.ScheduledR
 		}
 	}
 	// A crash after acquisition must follow the existing journal, even without OperationID.
-	row.State = "applying"
+	row.State = scheduleApplying
 	if err := s.advance(ctx, row); err != nil {
 		return err
 	}
@@ -283,7 +287,7 @@ func (s *restartSchedule) followUpdate(ctx context.Context, row *store.Scheduled
 		return err
 	}
 	if op == nil {
-		row.State, row.OperationID = "waiting", ""
+		row.State, row.OperationID = scheduleWaiting, ""
 		return s.advance(ctx, row)
 	}
 	return s.recordUpdate(ctx, row, op)
@@ -294,23 +298,34 @@ func (s *restartSchedule) recordUpdate(ctx context.Context, row *store.Scheduled
 	row.OperationID = op.ID
 	switch {
 	case op.Finished():
-		row.State = "applied"
-		if op.Outcome == "canceled" ||
+		row.State = scheduleApplied
+		if op.Outcome == scheduleCanceled ||
 			op.Runtime != nil &&
 				(op.Runtime.Phase == update.PhaseFailed || op.Runtime.Phase == update.PhaseRolledBack) ||
 			op.App != nil && op.App.Phase == update.PhaseFailed {
 			return s.fail(ctx, row, errors.New(op.LastError))
 		}
-	case op.ActiveTarget == update.TargetRuntime && op.Runtime != nil &&
-		(op.Runtime.Phase == update.PhasePending || op.Runtime.Phase == update.PhaseDownloading || op.Runtime.Phase == update.PhaseVerifying):
-		if row.State == "applying" && !s.swap.committed(row.ID) {
-			row.State = "waiting"
+	case beforeRuntimeSwap(op):
+		if row.State == scheduleApplying && !s.swap.committed(row.ID) {
+			row.State = scheduleWaiting
 		}
 	default:
-		row.State = "applying"
+		row.State = scheduleApplying
 	}
 	if oldState == row.State && oldID == row.OperationID {
 		return nil
 	}
 	return s.advance(ctx, row)
+}
+
+func beforeRuntimeSwap(op *update.Operation) bool {
+	if op.ActiveTarget != update.TargetRuntime || op.Runtime == nil {
+		return false
+	}
+	switch op.Runtime.Phase {
+	case update.PhasePending, update.PhaseDownloading, update.PhaseVerifying:
+		return true
+	default:
+		return false
+	}
 }

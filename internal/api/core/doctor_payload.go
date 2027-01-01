@@ -129,7 +129,10 @@ func (h *BaseHandlers) registerStatusDoctorProbe(registry *doctor.Registry,
 						if items[i].Evidence == nil {
 							items[i].Evidence = make(map[string]any)
 						}
-						items[i].Evidence["scheduled_restart"] = map[string]string{"id": id, "state": state}
+						items[i].Evidence["scheduled_restart"] = struct {
+							ID    string `json:"id"`
+							State string `json:"state"`
+						}{ID: id, State: state}
 					}
 				}
 			}

@@ -13,7 +13,21 @@ import (
 	"github.com/compozy/compozy/internal/tools"
 )
 
-const typingGrace = 2 * time.Minute
+const (
+	typingGrace           = 2 * time.Minute
+	scheduleWaiting       = "waiting"
+	scheduleAsking        = "asking"
+	scheduleApplying      = "applying"
+	scheduleApplied       = "applied"
+	scheduleFailed        = "failed"
+	scheduleCanceled      = "canceled"
+	scheduleSuperseded    = "superseded"
+	scheduleRestartAction = "restart"
+	scheduleUpdateAction  = "update"
+	swapCommitted         = "committed"
+	swapRefused           = "refused"
+	swapPreflight         = "preflight"
+)
 
 // Count the union of typing intervals across all terminals. Idle gaps cost no time.
 type typingBudget struct {
@@ -104,7 +118,7 @@ func (d *Daemon) ScheduleRestart(
 		RequestedBy: "operator",
 		RequestedAt: now,
 		AskAt:       now.Add(s.interval()),
-		State:       "waiting",
+		State:       scheduleWaiting,
 	}
 	for _, target := range req.Targets {
 		row.Targets = append(row.Targets, string(target))
@@ -153,7 +167,7 @@ func (s *restartSchedule) project(
 	scope tools.Scope,
 ) (*contract.ScheduledRestart, error) {
 	out := &contract.ScheduledRestart{
-		ID: row.ID, Immediate: row.Immediate && (row.State == "waiting" || row.State == "asking"),
+		ID: row.ID, Immediate: row.Immediate && (row.State == scheduleWaiting || row.State == scheduleAsking),
 		Revision:    row.Revision,
 		Action:      contract.ScheduledRestartAction(row.Action),
 		State:       contract.ScheduledRestartState(row.State),
@@ -166,7 +180,7 @@ func (s *restartSchedule) project(
 	for _, t := range row.Targets {
 		out.Targets = append(out.Targets, contract.SettingsUpdateTarget(t))
 	}
-	if row.State == "waiting" || row.State == "asking" {
+	if row.State == scheduleWaiting || row.State == scheduleAsking {
 		if !row.Immediate {
 			rows, err := s.d.restartImpactRows(ctx, row, true)
 			if err != nil {
@@ -213,14 +227,14 @@ func (d *Daemon) AnswerScheduledRestart(
 		return nil, err
 	}
 	if row == nil || row.ID != id || row.Revision != answer.Revision ||
-		(row.State != "waiting" && row.State != "asking") {
+		(row.State != scheduleWaiting && row.State != scheduleAsking) {
 		return nil, core.ErrScheduleChanged
 	}
 	switch answer.Answer {
 	case "cancel":
-		row.State = "canceled"
+		row.State = scheduleCanceled
 	case "keep_waiting", "restart_now":
-		row.State = "waiting"
+		row.State = scheduleWaiting
 		row.Immediate = answer.Answer == "restart_now"
 		row.AskAt = d.now().UTC().Add(s.interval())
 	default:
@@ -238,7 +252,7 @@ func (d *Daemon) AnswerScheduledRestart(
 }
 
 func appOnly(row *store.ScheduledRestart) bool {
-	return row.Action == "update" && len(row.Targets) == 1 && row.Targets[0] == "app"
+	return row.Action == scheduleUpdateAction && len(row.Targets) == 1 && row.Targets[0] == "app"
 }
 
 // OpenRestartSummary keeps session labels and failure details out of doctor evidence.
@@ -260,8 +274,9 @@ func (d *Daemon) supersedeWaitingRestart(ctx context.Context) {
 		return
 	}
 	row, err := s.db.ReadScheduledRestart(ctx, "")
-	if err == nil && row != nil && row.Action == "restart" && (row.State == "waiting" || row.State == "asking") {
-		row.State = "superseded"
+	if err == nil && row != nil && row.Action == scheduleRestartAction &&
+		(row.State == scheduleWaiting || row.State == scheduleAsking) {
+		row.State = scheduleSuperseded
 		err = s.advance(ctx, row)
 	}
 	if err != nil && !errors.Is(err, core.ErrScheduleChanged) {
