@@ -6949,7 +6949,7 @@ func TestSubagentLanguage(t *testing.T) {
 			FilesTotal: 1,
 			Bytes:      5,
 		}
-		got := subagentDetails(row, fixedTestNow)
+		got := subagentDetails(&row, fixedTestNow)
 		for _, want := range []string{"Arquivos", "recebidos", "1 arquivo", "/home/returned"} {
 			if !strings.Contains(got, want) {
 				t.Fatalf("details = %q, missing %q", got, want)
@@ -6962,7 +6962,7 @@ func TestSubagentLanguage(t *testing.T) {
 		row.Title, row.Status, row.WorkState = "active", "completed", "result_available"
 		row.ChildSessionID, row.ChildActivity, row.Result = new("child-1"), "idle", new("running")
 		row.Worktree = &contract.SubagentWorktreePayload{Branch: "waiting", CommitsAhead: new(1)}
-		text := subagentDetails(row, fixedTestNow)
+		text := subagentDetails(&row, fixedTestNow)
 		for _, want := range []string{"active", "concluído", "resultado disponível", "child-1 (ociosa)",
 			"waiting · 1 commit à frente", "running"} {
 			if !strings.Contains(text, want) {
@@ -6992,7 +6992,7 @@ func TestSubagentCommands(t *testing.T) {
 			DirtyFiles:        new(0),
 			PullRequestStatus: "unknown",
 		}
-		got := subagentDetails(row, fixedTestNow)
+		got := subagentDetails(&row, fixedTestNow)
 		for _, text := range []string{"Isolation     worktree", "Branch        run/test ← base · 2 ahead · clean", "Pull request  status unknown"} {
 			if !strings.Contains(got, text) {
 				t.Fatalf("missing %q in %s", text, got)
@@ -7001,7 +7001,7 @@ func TestSubagentCommands(t *testing.T) {
 		row.Worktree.BaseSHA = ""
 		row.Worktree.CommitsAhead = nil
 		row.Worktree.DirtyFiles = nil
-		got = subagentDetails(row, fixedTestNow)
+		got = subagentDetails(&row, fixedTestNow)
 		if !strings.Contains(got, "Branch        run/test\n") || strings.Contains(got, "Base          ") ||
 			strings.Contains(got, "ahead") ||
 			strings.Contains(got, "clean") {
@@ -7013,7 +7013,7 @@ func TestSubagentCommands(t *testing.T) {
 			URL:    "https://example.test/pull/731",
 		}
 		row.Worktree.ObservedAt = new(fixedTestNow)
-		got = subagentDetails(row, fixedTestNow)
+		got = subagentDetails(&row, fixedTestNow)
 		if !strings.Contains(got, "Pull request  #731 open · https://example.test/pull/731") ||
 			!strings.Contains(got, "Observed      "+fixedTestNow.Format("2006-01-02 15:04:05")) {
 			t.Fatal(got)
@@ -7024,11 +7024,11 @@ func TestSubagentCommands(t *testing.T) {
 		row := subagentCLIRecord()
 		row.ChildSessionID = new("child-1")
 		row.ChildActivity = "working"
-		if got := subagentDetails(row, fixedTestNow); !strings.Contains(got, "Child         child-1 (working)\n") {
+		if got := subagentDetails(&row, fixedTestNow); !strings.Contains(got, "Child         child-1 (working)\n") {
 			t.Fatal(got)
 		}
 		row.ChildActivity = ""
-		if got := subagentDetails(row, fixedTestNow); !strings.Contains(got, "Child         child-1\n") {
+		if got := subagentDetails(&row, fixedTestNow); !strings.Contains(got, "Child         child-1\n") {
 			t.Fatal(got)
 		}
 	})
@@ -7046,10 +7046,10 @@ func TestSubagentCommands(t *testing.T) {
 		t.Parallel()
 		row := subagentCLIRecord()
 		row.StartedAt = new(fixedTestNow.Add(-63 * time.Minute))
-		if got := subagentElapsed(row, fixedTestNow); got != "1h 03m" {
+		if got := subagentElapsed(&row, fixedTestNow); got != "1h 03m" {
 			t.Fatal(got)
 		}
-		if got := subagentDetails(row, fixedTestNow); !strings.Contains(got, "Runtime       codex · gpt-6.1-sol\n") {
+		if got := subagentDetails(&row, fixedTestNow); !strings.Contains(got, "Runtime       codex · gpt-6.1-sol\n") {
 			t.Fatal(got)
 		}
 	})

@@ -349,11 +349,12 @@ func (s *subagentService) sweepFiles(ctx context.Context) {
 			continue
 		}
 		row, err := s.store.GetSubagentByID(ctx, id)
-		if errors.Is(err, store.ErrSubagentNotFound) {
+		switch {
+		case errors.Is(err, store.ErrSubagentNotFound):
 			s.removeFiles(ctx, id, true)
-		} else if err != nil {
+		case err != nil:
 			s.logError(ctx, "subagent_file_owner", err)
-		} else if store.IsSubagentStatusTerminal(row.Status) || row.ChildSessionID != nil && row.PendingTask == nil {
+		case store.IsSubagentStatusTerminal(row.Status) || row.ChildSessionID != nil && row.PendingTask == nil:
 			s.removeFiles(ctx, id, false)
 		}
 	}

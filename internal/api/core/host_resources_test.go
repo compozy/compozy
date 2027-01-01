@@ -179,7 +179,7 @@ func TestHostCapacity(t *testing.T) {
 		cache := &hostCapacityCache{}
 		h := BaseHandlers{Settings: cache}
 		ws := &workspace.ResolvedWorkspace{
-			Workspace: workspace.Workspace{ID: "ws"},
+			ID: "ws",
 			Agents: []config.AgentDef{
 				{Name: "review", MCPServers: []config.MCPServer{{Name: "linear", Disabled: new(true)}}},
 			},

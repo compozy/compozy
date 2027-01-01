@@ -35,7 +35,7 @@ func validHostPlacement(c *gin.Context, req *contract.CreateSessionRequest) bool
 	}
 	c.AbortWithStatusJSON(
 		http.StatusBadRequest,
-		contract.ErrorPayload{Code: "invalid_request", Error: "Check the placement reason and reservation ID."},
+		contract.ErrorPayload{Code: invalidRequestCode, Error: "Check the placement reason and reservation ID."},
 	)
 	return false
 }

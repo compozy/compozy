@@ -67,13 +67,14 @@ func samplePower(ctx context.Context) *bool {
 }
 
 func linuxBattery() *bool {
-	devices, err := os.ReadDir("/sys/class/power_supply")
+	const powerSupply = "/sys/class/power_supply"
+	devices, err := os.ReadDir(powerSupply)
 	if err != nil {
 		return nil
 	}
 	var battery *bool
 	for _, device := range devices {
-		root := filepath.Join("/sys/class/power_supply", device.Name())
+		root := filepath.Join(powerSupply, device.Name())
 		kind, err := os.ReadFile(filepath.Join(root, "type"))
 		if err != nil || strings.TrimSpace(string(kind)) != "Battery" {
 			continue

@@ -157,7 +157,7 @@ func TestPackFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 		in.Files = []string{"logs/extra"}
-		file := filepath.Join(f.source, "logs/extra")
+		file := filepath.Join(f.source, "logs", "extra")
 		if err = os.Truncate(file, MaxPackBytes); err != nil {
 			t.Fatal(err)
 		}
@@ -190,7 +190,7 @@ func TestInstallFiles(t *testing.T) {
 		}
 		f.write(f.target, "logs/two", "setup")
 		requirePackError(t, s.InstallFiles(t.Context(), f.target, pack), "file_path_conflict")
-		if _, err = os.Stat(filepath.Join(f.target, "logs/one")); !errors.Is(err, os.ErrNotExist) {
+		if _, err = os.Stat(filepath.Join(f.target, "logs", "one")); !errors.Is(err, os.ErrNotExist) {
 			t.Fatal(err)
 		}
 		f.expectFile(f.target, "logs/two", "setup")
@@ -250,10 +250,13 @@ func TestInstallFiles(t *testing.T) {
 			if _, err = os.Stat(filepath.Join(outside, "a")); !errors.Is(err, os.ErrNotExist) {
 				t.Fatal(err)
 			}
-			if err = os.Remove(filepath.Join(pack.Path, "logs/a")); err != nil {
+			if err = os.Remove(filepath.Join(pack.Path, "logs", "a")); err != nil {
 				t.Fatal(err)
 			}
-			if err = os.Symlink(filepath.Join(f.source, "logs/a"), filepath.Join(pack.Path, "logs/a")); err != nil {
+			if err = os.Symlink(
+				filepath.Join(f.source, "logs", "a"),
+				filepath.Join(pack.Path, "logs", "a"),
+			); err != nil {
 				t.Fatal(err)
 			}
 			if err = s.InstallFiles(t.Context(), f.source, pack); err == nil {
@@ -324,8 +327,8 @@ func TestCollectFiles(t *testing.T) {
 			f.write(f.target, "logs/out/"+name, "report")
 		}
 		if err = os.Link(
-			filepath.Join(f.target, "logs/out/.env.local"),
-			filepath.Join(f.target, "logs/out/alias"),
+			filepath.Join(f.target, "logs", "out", ".env.local"),
+			filepath.Join(f.target, "logs", "out", "alias"),
 		); err != nil {
 			t.Fatal(err)
 		}
@@ -348,7 +351,7 @@ func TestCollectFiles(t *testing.T) {
 			t.Fatal("recovery after a lost terminal write", again, err)
 		}
 		collect.Destination = filepath.Join(f.root, "oversized")
-		if err = os.Truncate(filepath.Join(f.target, "logs/out/report"), MaxPackBytes+1); err != nil {
+		if err = os.Truncate(filepath.Join(f.target, "logs", "out", "report"), MaxPackBytes+1); err != nil {
 			t.Fatal(err)
 		}
 		_, _, err = s.CollectFiles(t.Context(), collect)

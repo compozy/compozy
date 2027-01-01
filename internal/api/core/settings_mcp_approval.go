@@ -11,6 +11,8 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+const mcpApprovalAllowed = "allowed"
+
 type MCPSettingsApproval interface {
 	SetMCPApproval(context.Context, settingspkg.MCPAuthTargetRequest, string, bool) (store.MCPApproval, error)
 }
@@ -76,7 +78,7 @@ func (h *BaseHandlers) setSettingsMCPApproval(c *gin.Context, body contract.Sett
 				ServerName:  approval.ServerName,
 				WorkspaceID: approval.WorkspaceID,
 				Profile:     profile,
-				State:       "allowed",
+				State:       mcpApprovalAllowed,
 				ApprovedAt:  approval.ApprovedAt,
 			},
 		},
