@@ -28,6 +28,7 @@ CREATE TABLE session_prompt_reply_watches (
     from_profile_id TEXT NOT NULL DEFAULT '',
     from_agent_name TEXT NOT NULL DEFAULT '',
     from_title TEXT NOT NULL DEFAULT '',
+    interactions_json TEXT NOT NULL DEFAULT '[]',
     UNIQUE (target_session_id, message_id)
 );
 CREATE UNIQUE INDEX uq_reply_watches_request ON session_prompt_reply_watches(sender_key, request_id) WHERE request_id <> '';

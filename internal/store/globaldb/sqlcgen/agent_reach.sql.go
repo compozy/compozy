@@ -191,7 +191,7 @@ func (q *Queries) GetRemoteReplyCollector(ctx context.Context, id string) (Remot
 }
 
 const getRemoteReplyWatchByRequest = `-- name: GetRemoteReplyWatchByRequest :one
-SELECT id, workspace_id, sender_session_id, target_workspace_id, target_session_id, message_id, admission_id, turn_id, queue_entry_id, delivered_input_id, abandon_reason, hop, state, outcome, reply_text, reply_truncated, created_at, fired_at, delivered_at, follow_up_after, interim_wait, role, sender_key, last_revision, request_id, from_workspace_id, from_profile_id, from_agent_name, from_title FROM session_prompt_reply_watches
+SELECT id, workspace_id, sender_session_id, target_workspace_id, target_session_id, message_id, admission_id, turn_id, queue_entry_id, delivered_input_id, abandon_reason, hop, state, outcome, reply_text, reply_truncated, created_at, fired_at, delivered_at, follow_up_after, interim_wait, role, sender_key, last_revision, request_id, from_workspace_id, from_profile_id, from_agent_name, from_title, interactions_json FROM session_prompt_reply_watches
 WHERE role = 'remote' AND request_id = ?1 AND request_id <> ''
  AND substr(sender_key, 1, length(?2)) = ?2
 `
@@ -234,6 +234,7 @@ func (q *Queries) GetRemoteReplyWatchByRequest(ctx context.Context, arg GetRemot
 		&i.FromProfileID,
 		&i.FromAgentName,
 		&i.FromTitle,
+		&i.InteractionsJson,
 	)
 	return i, err
 }
@@ -633,4 +634,32 @@ func (q *Queries) ListWaitingRemoteReplyCollectors(ctx context.Context, arg List
 		return nil, err
 	}
 	return items, nil
+}
+
+const recordRemoteReplyInteraction = `-- name: RecordRemoteReplyInteraction :one
+UPDATE session_prompt_reply_watches
+SET last_revision = last_revision + 1,
+    interactions_json = json_insert(interactions_json, '$[#]', CAST(?1 AS TEXT))
+WHERE id = ?2 AND role = 'remote' AND state = 'armed'
+  AND NOT EXISTS (SELECT 1 FROM json_each(interactions_json) WHERE value = ?1)
+  AND EXISTS (
+    SELECT 1 FROM session_pending_interactions p
+    WHERE p.session_id = session_prompt_reply_watches.target_session_id
+      AND p.interaction_id = ?1 AND p.turn_id = ?3
+      AND p.status = 'pending'
+  )
+RETURNING last_revision
+`
+
+type RecordRemoteReplyInteractionParams struct {
+	InteractionID string `json:"interaction_id"`
+	WatchID       string `json:"watch_id"`
+	TurnID        string `json:"turn_id"`
+}
+
+func (q *Queries) RecordRemoteReplyInteraction(ctx context.Context, arg RecordRemoteReplyInteractionParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, recordRemoteReplyInteraction, arg.InteractionID, arg.WatchID, arg.TurnID)
+	var last_revision int64
+	err := row.Scan(&last_revision)
+	return last_revision, err
 }

@@ -25,9 +25,12 @@ func (s *replyWatchService) reconcileFollowUp(
 	if terminalErr != nil {
 		return s.settleReplyAfterGrace(ctx, w, pass, replySettlement{condition: replyTerminalLookupFailed}, terminalErr)
 	}
-	_, err := s.manager.ActivePromptRun(ctx, target.ID)
+	active, err := s.manager.ActivePromptRun(ctx, target.ID)
 	if !errors.Is(err, ErrPromptNotActive) || s.manager.IsPrompting(target.ID) {
 		s.settleGrace.Delete(w.ID)
+		if err == nil {
+			return s.replyToOpenInteractions(ctx, &w, active.TurnID)
+		}
 		if errors.Is(err, ErrPromptNotActive) {
 			return nil
 		}
