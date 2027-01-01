@@ -140,3 +140,8 @@ func trimRegexpSpaceBefore(value string, from, end int) int {
 	}
 	return end
 }
+
+// IsSensitiveAssignmentName reports whether the entire name is a sensitive assignment key.
+func IsSensitiveAssignmentName(name string) bool {
+	return assignmentKeyStart(name, 0, len(name)) == 0 && IsSensitiveKey(name)
+}
