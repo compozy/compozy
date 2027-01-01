@@ -1011,6 +1011,7 @@
     "daemon_errors_push_no_recipients": "Nenhum celular recebe notificações deste computador.",
     "daemon_errors_push_disabled": "As notificações push estão desativadas neste computador.",
     "daemon_errors_push_route_off": "A rota hospedada está desativada neste computador.",
+    "daemon_errors_invalid_reservation": "Esta reserva não é válida para este dispositivo. Solicite uma nova reserva.",
     "daemon_errors_invalid_request": "A solicitação é inválida.",
     "daemon_errors_invalid_request_detail_checkpoint_limit": "Use um limite de 1 a 200 checkpoints.",
     "daemon_errors_invalid_request_detail_fences": "Informe uma chave de idempotência e três limites de transcrição maiores ou iguais a zero.",

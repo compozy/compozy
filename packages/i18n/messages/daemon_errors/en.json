@@ -1011,6 +1011,7 @@
     "daemon_errors_push_no_recipients": "No phone receives notifications from this computer.",
     "daemon_errors_push_disabled": "Push notifications are turned off on this computer.",
     "daemon_errors_push_route_off": "The hosted route is turned off on this computer.",
+    "daemon_errors_invalid_reservation": "This reservation is not valid for this device. Request a new reservation.",
     "daemon_errors_invalid_request": "The request is invalid.",
     "daemon_errors_invalid_request_detail_checkpoint_limit": "Use a checkpoint limit from 1 to 200.",
     "daemon_errors_invalid_request_detail_fences": "Supply an idempotency key and all three nonnegative transcript fences.",
