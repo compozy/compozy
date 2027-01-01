@@ -393,6 +393,12 @@ events and cleanup obligations without a tight retry loop.
 
 ## Agent Limit
 
+`computers.automatic_limit` sets the automatic limit for this computer. Set 1 to 100 or use 0 for the calculated limit.
+The daemon uses the lower of half the logical CPUs and half the memory in GiB after it subtracts 4 GiB.
+It rounds down and limits the result to 1 through 12. If memory is unknown, only CPUs apply.
+A positive `limits.max_concurrent_agents` caps the automatic limit. Read both limits with `GET /api/host/limits`.
+Use `PATCH /api/host/limits` with `automatic_limit` to apply a change immediately. Remote changes require `settings:write`.
+
 `limits.max_concurrent_agents` sets how many agents can work at the same time before background starts
 wait. An absent key or `0` sets no limit. An agent counts from its start until the end of its turn, and
 an idle session does not count. At the limit:

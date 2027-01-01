@@ -12,6 +12,17 @@ overlaps: RT-sessions-by-computer-states; ET-web-sessions-by-computer-list; ET-w
 
 ## Agent reach (2026-12-28)
 
+### Automatic limits and reservations
+
+1. Add a computer through SSH and another through the account. Confirm both start at **Manual only**.
+2. Set `automatic_limit` to 1 through the linked computer's `PATCH /api/host/limits`. Check its config and `GET /api/host/resources`.
+3. Reserve the slot twice with one request ID. Confirm both responses contain the same reservation ID.
+4. Try another request ID. Expect `409`. Try to release or use the reservation from another controller. Expect refusal.
+5. After 60 seconds, reserve the slot again. Remove `settings:write` and confirm that a limit change fails.
+6. Try capacity and reservations from a phone. Confirm both fail and ordinary session creation still works.
+
+### Controller operation
+
 1. Compare Settings → Computers with `compozy computer list --json` on two Macs. Check each model against About This Mac.
 2. Confirm the local ID matches the remote address that the other computer sees. Confirm the platform fallback for unknown models.
 3. Change a remote session while List and Kanban are open. Confirm both views refresh without navigation.
