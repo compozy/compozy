@@ -58,9 +58,10 @@ func (s *Service) startPendingBranch(
 	}
 	_, stderr, err := s.runner.Run(ctx, workspace.Root, createBranchArgs(*item)...)
 	if err != nil {
+		// Git exits with 1 when it made the branch and then could not write its upstream. A refusal exits with 128.
 		status, exited := gitExitStatus(err)
 		item.CreatedBranch = errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
-			(exited && status < 0)
+			(exited && (status < 0 || status == 1))
 		return refusal(ErrBaseRefNotFound, diagnostics.RedactAndBound(string(stderr), 2048))
 	}
 	return nil

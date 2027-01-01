@@ -369,6 +369,7 @@ func TestServiceCreate(t *testing.T) {
 	}{
 		{"a refusal", gitExitCodeError(128), false},
 		{"a failed start", os.ErrNotExist, false},
+		{"an upstream write failure", gitExitCodeError(1), true},
 		{"a timeout", context.DeadlineExceeded, true},
 		{"a signal", gitExitCodeError(-1), true},
 		{"cancellation", context.Canceled, true},
