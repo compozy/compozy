@@ -104,7 +104,7 @@ func (s *Service) moveSourceGit(ctx context.Context, wt Worktree) (moveGit, erro
 // checkMoveOperation refuses an open merge, cherry-pick, revert or rebase. A move carries commits and files, so the
 // operation stays behind, and the next commit on the target loses the second parent of a merge.
 func (g moveGit) checkMoveOperation(ctx context.Context) error {
-	open, err := g.moveOperationOpen(ctx)
+	open, err := g.moveOperationOpen(ctx, "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD")
 	if err != nil {
 		return fmt.Errorf("read the open Git operation: %w", err)
 	}
@@ -114,8 +114,8 @@ func (g moveGit) checkMoveOperation(ctx context.Context) error {
 	return nil
 }
 
-func (g moveGit) moveOperationOpen(ctx context.Context) (bool, error) {
-	for _, head := range []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"} {
+func (g moveGit) moveOperationOpen(ctx context.Context, heads ...string) (bool, error) {
+	for _, head := range heads {
 		_, err := g.resolveMoveRef(ctx, head)
 		if err == nil {
 			return true, nil

@@ -63,7 +63,9 @@ func (g moveGit) writeGitBundle(
 	slices.Sort(exclude)
 	for _, oid := range slices.Compact(exclude) {
 		if objects[oid].kind != gitCommit {
-			return GitBundle{}, moveBundleHeader{}, errors.New("worktree: negotiated prerequisite is not a known commit on the source")
+			return GitBundle{}, moveBundleHeader{}, errors.New(
+				"worktree: negotiated prerequisite is not a known commit on the source",
+			)
 		}
 		args = append(args, "^"+oid)
 	}

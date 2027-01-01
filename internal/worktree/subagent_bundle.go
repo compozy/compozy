@@ -16,7 +16,7 @@ type SubagentBundleOptions struct {
 	Head           string
 	KnownCommits   []string
 	BundlePath     string
-	MaxBundleBytes int64
+	MaxBundleBytes int64 // Zero disables the size limit.
 }
 
 type ErrCodeTooLarge struct {
@@ -138,8 +138,8 @@ func (s *Service) ImportSubagentReturn(
 		return "", err
 	}
 	if err := git.command(ctx, "update-ref", "--no-deref", ref, expected, ""); err != nil {
-		if current, readErr := git.resolveMoveRef(ctx, ref); readErr != nil || current != expected {
-			return "", errors.Join(err, readErr)
+		if retry := git.command(ctx, "update-ref", "--no-deref", ref, expected, expected); retry != nil {
+			return "", errors.Join(err, retry)
 		}
 	}
 	return ref, nil
