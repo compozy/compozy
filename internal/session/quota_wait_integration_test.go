@@ -1781,7 +1781,9 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 			Status: ProviderPoolWaiting, RouteID: "r1", ReopensAt: &reopens, ResumeSessions: true,
 		})
 		router := newBoundTestProxyRouter("claude", "r1")
-		h, db := newQuotaTestHarness(t, clock, pools, router)
+		// The stop must join the interrupted turn, so the short grace of the harness is not sufficient.
+		h, db := newQuotaTestHarness(t, clock, pools, router,
+			WithDaemonShutdownTurnGrace(daemonShutdownTurnTerminalGrace))
 
 		var mu sync.Mutex
 		var prompts []acp.PromptRequest
