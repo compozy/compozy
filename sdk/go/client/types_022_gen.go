@@ -7,6 +7,43 @@ import (
 	"time"
 )
 
+// OptionalStringList is a daemon API value.
+// OptionalStringList preserves its custom JSON wire representation.
+type OptionalStringList = json.RawMessage
+
+// Origin is a daemon API value.
+type Origin string
+
+const (
+	OriginTool    Origin = "tool"
+	OriginAgent   Origin = "agent"
+	OriginPreview Origin = "preview"
+)
+
+// OutlineEntry is a daemon API value.
+type OutlineEntry struct {
+	Origin       *OutlineOrigin `json:"origin,omitempty"`
+	Sequence     int64          `json:"sequence"`
+	TurnID       string         `json:"turn_id"`
+	Preview      string         `json:"preview"`
+	ReplyPreview string         `json:"reply_preview"`
+	At           time.Time      `json:"at"`
+}
+
+// OutlineOrigin is a daemon API value.
+type OutlineOrigin struct {
+	Kind        string `json:"kind"`
+	SessionID   string `json:"session_id,omitempty"`
+	AgentName   string `json:"agent_name,omitempty"`
+	TitleAtSend string `json:"title_at_send,omitempty"`
+	Provenance  string `json:"provenance,omitempty"`
+}
+
+// OutlineResult is a daemon API value.
+type OutlineResult struct {
+	Entries []OutlineEntry `json:"entries"`
+}
+
 // OverviewAgentSharePayload is a daemon API value.
 type OverviewAgentSharePayload struct {
 	AgentName string  `json:"agent_name"`
@@ -401,33 +438,4 @@ type PanelFileEdits struct {
 type PanelFilter struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
-}
-
-// PanelFinding is a daemon API value.
-type PanelFinding struct {
-	ID           string `json:"id"`
-	ActorID      string `json:"actor_id"`
-	Severity     string `json:"severity"`
-	Disposition  string `json:"disposition"`
-	Title        string `json:"title"`
-	Summary      string `json:"summary,omitempty"`
-	RepairStatus string `json:"repair_status,omitempty"`
-	Location     string `json:"location,omitempty"`
-	OverlapKey   string `json:"overlap_key,omitempty"`
-	Evidence     string `json:"evidence,omitempty"`
-	Ref          string `json:"ref,omitempty"`
-	TimeLabel    string `json:"time_label,omitempty"`
-}
-
-// PanelFocus is a daemon API value.
-type PanelFocus struct {
-	Tab string `json:"tab"`
-	Ref int64  `json:"ref"`
-}
-
-// PanelHostCapabilities is a daemon API value.
-type PanelHostCapabilities struct {
-	ProtocolVersion int      `json:"protocol_version"`
-	Blocks          []string `json:"blocks"`
-	Capabilities    []string `json:"capabilities"`
 }

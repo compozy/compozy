@@ -77,6 +77,8 @@ export type {
   GridTile,
   HeartbeatSourceStatus,
   Image,
+  LimitFallbackPayload,
+  LimitFallbackRoute,
   LogEventPayload,
   LoopGateBlockingIssuePayload,
   LoopGateCriterionEventPayload,

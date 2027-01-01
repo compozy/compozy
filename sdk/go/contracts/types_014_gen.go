@@ -138,6 +138,18 @@ type JournalEntry struct {
 	CreatedAt   time.Time      `json:"created_at"`
 }
 
+type LimitFallbackPayload struct {
+	From   LimitFallbackRoute `json:"from"`
+	To     LimitFallbackRoute `json:"to"`
+	Reason string             `json:"reason"`
+	Until  *time.Time         `json:"until,omitempty"`
+}
+
+type LimitFallbackRoute struct {
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+}
+
 // LineageKind is the typed relation between a session and its parent.
 type LineageKind string
 
@@ -294,34 +306,4 @@ type LoopExecutionHealth struct {
 	ActiveOrphanExecutions int                         `json:"active_orphan_executions"`
 	StuckExecutions        []StuckLoopExecution        `json:"stuck_executions,omitempty"`
 	ByStatus               map[LoopExecutionStatus]int `json:"by_status,omitempty"`
-}
-
-// LoopExecutionKind identifies the Loop execution role persisted in loop_executions.kind.
-type LoopExecutionKind string
-
-// LoopExecutionLeaseExpiredPayload is delivered after an expired Loop execution lease is detected and committed.
-type LoopExecutionLeaseExpiredPayload struct {
-	Event              HookEvent `json:"event"`
-	Timestamp          time.Time `json:"timestamp"`
-	ProfileID          string    `json:"profile_id"`
-	WorkspaceID        string    `json:"workspace_id"`
-	ExecutionID        string    `json:"execution_id"`
-	LoopRunID          string    `json:"loop_run_id"`
-	LoopName           string    `json:"loop_name"`
-	NodeID             string    `json:"node_id"`
-	Kind               string    `json:"kind"`
-	Attempt            int64     `json:"attempt"`
-	SessionID          string    `json:"session_id,omitempty"`
-	AgentName          string    `json:"agent_name,omitempty"`
-	ActorKind          string    `json:"actor_kind"`
-	ActorID            string    `json:"actor_id"`
-	OriginKind         string    `json:"origin_kind"`
-	OriginRef          string    `json:"origin_ref"`
-	Status             string    `json:"status"`
-	PreviousStatus     string    `json:"previous_status"`
-	PreviousSessionID  string    `json:"previous_session_id,omitempty"`
-	PreviousLeaseUntil time.Time `json:"previous_lease_until"`
-	ExpiredAt          time.Time `json:"expired_at"`
-	RecoveryCount      int64     `json:"recovery_count"`
-	Reason             string    `json:"reason,omitempty"`
 }

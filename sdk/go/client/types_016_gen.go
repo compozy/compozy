@@ -193,6 +193,20 @@ type KindDescriptor struct {
 	ParamsSchema json.RawMessage `json:"params_schema,omitempty"`
 }
 
+// LimitFallbackPayload is a daemon API value.
+type LimitFallbackPayload struct {
+	From   LimitFallbackRoute `json:"from"`
+	To     LimitFallbackRoute `json:"to"`
+	Reason string             `json:"reason"`
+	Until  *time.Time         `json:"until,omitempty"`
+}
+
+// LimitFallbackRoute is a daemon API value.
+type LimitFallbackRoute struct {
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+}
+
 // LineageKind is a daemon API value.
 type LineageKind string
 
@@ -419,26 +433,3 @@ type LoginRequest struct {
 type LoginResolution struct {
 	Outcome string `json:"outcome"`
 }
-
-// LoginResult is a daemon API value.
-type LoginResult struct {
-	CloseReason        CloseReason             `json:"close_reason,omitempty"`
-	ID                 string                  `json:"request_id"`
-	TabID              string                  `json:"tab_id"`
-	SessionID          string                  `json:"session_id"`
-	Status             string                  `json:"status"`
-	DeliveryMode       string                  `json:"delivery_mode"`
-	DeliveryState      string                  `json:"delivery_state"`
-	DeadlineAt         time.Time               `json:"deadline_at"`
-	LoginImport        LoginImportAvailability `json:"login_import,omitempty"`
-	CompletedBy        LoginCompletedBy        `json:"completed_by,omitempty"`
-	Reason             string                  `json:"reason"`
-	ExpectedURLPattern string                  `json:"expected_url_pattern"`
-	TimeoutSeconds     int                     `json:"timeout_seconds"`
-	Outcome            string                  `json:"outcome,omitempty"`
-	URL                string                  `json:"url"`
-	Title              string                  `json:"title"`
-}
-
-// LoginRuntime is a daemon API value.
-type LoginRuntime string
