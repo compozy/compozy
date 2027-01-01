@@ -139,7 +139,7 @@ func (h *BaseHandlers) ReadTerminal(c *gin.Context) {
 	}
 	run, err := ParseOptionalInt(c.Query("run"))
 	if err != nil || run < 0 {
-		h.respondTerminalError(c, terminalRequestError(errors.New("Invalid terminal run.")))
+		h.respondTerminalError(c, terminalRequestError(errors.New("invalid terminal run")))
 		return
 	}
 	if handle.Info().Ended != nil && !projection.withRun {
