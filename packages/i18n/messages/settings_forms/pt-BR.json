@@ -401,8 +401,6 @@
     "settings_forms_plugins_many": "{count} plugins",
     "settings_forms_active_session_one": "Há {count} sessão ativa agora.",
     "settings_forms_active_session_many": "Há {count} sessões ativas agora.",
-    "settings_forms_interrupt_one": "Reiniciar pode interromper {count} sessão ativa.",
-    "settings_forms_interrupt_many": "Reiniciar pode interromper {count} sessões ativas.",
     "settings_forms_days": "dias",
     "settings_forms_folder_noun": "pasta",
     "settings_forms_repository_noun": "repositório",

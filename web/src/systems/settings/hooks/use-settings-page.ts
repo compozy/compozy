@@ -3,6 +3,8 @@ import { useMatchRoute } from "@tanstack/react-router";
 
 import { SETTINGS_ROOT_PATH, filterSettingsSections, settingsSectionPath } from "../lib/sections";
 import type { SettingsSectionDescriptor } from "../types";
+import { restartDialogStore } from "../stores/restart-dialog-store";
+import { useScheduledRestart } from "./use-scheduled-restart";
 import { useSettingsRestart } from "./use-settings-restart";
 
 interface UseSettingsPageOptions {
@@ -25,8 +27,11 @@ function useSettingsPage(options: UseSettingsPageOptions = {}) {
       ) ?? null;
   }
 
+  const { openSchedule } = useScheduledRestart();
+  // A scheduled restart already answers this notice. The menubar shows it.
   const isRestartNoticeVisible =
-    (restart.isRestartRequired && !restart.isNoticeSnoozed) || restart.operationId !== null;
+    (restart.isRestartRequired && !restart.isNoticeSnoozed && !openSchedule) ||
+    restart.operationId !== null;
 
   const restartNotice = {
     isVisible: isRestartNoticeVisible,
@@ -36,7 +41,7 @@ function useSettingsPage(options: UseSettingsPageOptions = {}) {
     failureReason: restart.failureReason,
     activeSessionCount: restart.activeSessionCount,
     lastMutation: restart.lastMutation,
-    trigger: restart.trigger,
+    trigger: () => restartDialogStore.trigger.restartDialogOpened({ action: "restart" }),
     isTriggerPending: restart.isTriggerPending,
     isOutageProlonged: restart.isOutageProlonged,
     triggerError: restart.triggerError,

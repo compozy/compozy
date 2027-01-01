@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { rehydrateStore } from "@xstate/store/persist";
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { statusFixture } from "@/systems/status/mocks";
@@ -39,6 +40,11 @@ vi.mock("@/systems/settings/adapters/settings-api", () => ({
   },
 }));
 
+vi.mock("@/systems/settings/adapters/restart-schedule-api", () => ({
+  getOpenScheduledRestart: vi.fn(async () => null),
+  getRestartImpact: vi.fn(async () => restartImpactQuietFixture),
+}));
+
 import {
   applySettingsUpdate,
   cancelSettingsUpdate,
@@ -50,6 +56,9 @@ import {
   reloadSettings,
   updateSettingsGeneral,
 } from "@/systems/settings/adapters/settings-api";
+import { RestartDialogHost } from "@/systems/settings/components/restart-dialog-host";
+import { restartImpactQuietFixture } from "@/systems/settings/mocks/restart-fixtures";
+import { restartDialogStore } from "@/systems/settings/stores/restart-dialog-store";
 import { resetSettingsRestartStore } from "@/systems/settings/stores/use-settings-restart-store";
 import {
   settingsRestartStorageKey,
@@ -128,6 +137,24 @@ function createWrapper() {
   return { queryClient, wrapper };
 }
 
+/** The page opens the restart dialog of the shell. The update starts when a person confirms it. */
+function createDialogWrapper() {
+  const { queryClient, wrapper: Provider } = createWrapper();
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <Provider>
+      {children}
+      <RestartDialogHost />
+    </Provider>
+  );
+  return { queryClient, wrapper };
+}
+
+async function confirmUpdateNow() {
+  const now = await screen.findByTestId("restart-dialog-now");
+  expect(applySettingsUpdate).not.toHaveBeenCalled();
+  await userEvent.click(now);
+}
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>(next => {
@@ -140,6 +167,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   workspaceState.activeWorkspaceId = "ws_alpha";
   resetSettingsRestartStore();
+  restartDialogStore.trigger.restartDialogReset();
   vi.mocked(getSettingsGeneral).mockResolvedValue(envelope);
   vi.mocked(listSettingsApplyRecords).mockResolvedValue({ entries: [] });
   vi.mocked(reloadSettings).mockResolvedValue({
@@ -331,7 +359,7 @@ describe("useSettingsGeneralPage", () => {
       message: "Started the runtime update.",
       holder: null,
     });
-    const { wrapper } = createWrapper();
+    const { wrapper } = createDialogWrapper();
     const { result } = renderHook(() => useSettingsGeneralPage(), { wrapper });
 
     await waitFor(() => expect(result.current.update.data).toBeTruthy());
@@ -339,6 +367,7 @@ describe("useSettingsGeneralPage", () => {
     act(() => {
       result.current.updateActions.apply();
     });
+    await confirmUpdateNow();
 
     await waitFor(() => {
       expect(applySettingsUpdate).toHaveBeenCalledWith({ targets: ["runtime", "app"] });
@@ -362,13 +391,14 @@ describe("useSettingsGeneralPage", () => {
       operation_id: "restart-installed",
       status: "stopping",
     });
-    const { wrapper, queryClient } = createWrapper();
+    const { wrapper, queryClient } = createDialogWrapper();
     const queryKey = settingsKeys.restartStatus("restart-installed");
     queryClient.setQueryDefaults(queryKey, { retryDelay: 0 });
     const { result } = renderHook(() => useSettingsGeneralPage(), { wrapper });
     await waitFor(() => expect(result.current.update.data).toBeTruthy());
 
     act(() => result.current.updateActions.apply());
+    await confirmUpdateNow();
 
     await waitFor(() => {
       expect(getSettingsRestartStatus).toHaveBeenCalledWith("restart-installed", expect.anything());
@@ -423,6 +453,7 @@ describe("useSettingsGeneralPage", () => {
     });
 
     act(() => result.current.updateActions.apply());
+    expect(restartDialogStore.getSnapshot().context.open).toBe(false);
     expect(applySettingsUpdate).not.toHaveBeenCalled();
 
     vi.mocked(getSettingsRestartStatus).mockResolvedValue({ ...stopping, status: "ready" });
@@ -446,7 +477,7 @@ describe("useSettingsGeneralPage", () => {
         lease_expires_at: "2026-08-20T14:07:11Z",
       },
     });
-    const { wrapper } = createWrapper();
+    const { wrapper } = createDialogWrapper();
     const { result } = renderHook(() => useSettingsGeneralPage(), { wrapper });
 
     await waitFor(() => expect(result.current.update.data).toBeTruthy());
@@ -454,6 +485,7 @@ describe("useSettingsGeneralPage", () => {
     act(() => {
       result.current.updateActions.apply();
     });
+    await confirmUpdateNow();
 
     await waitFor(() => {
       expect(result.current.updateActions.result).toMatchObject({ status: "blocked" });
