@@ -8,10 +8,19 @@ export function driverPath(directory: string, platform = process.platform): stri
   throw new Error("unsupported_driver_platform");
 }
 
-// Version 0.91.0 checks for updates only on explicit request. Never accept a caller's
-// subcommand or expose check_for_update. The host owns the private socket and manifest.
+// Reserve one byte of sockaddr_un.sun_path for the terminating NUL.
+export function validateDriverSocket(socket: string, platform = process.platform) {
+  if (!socket || socket.includes("\0")) throw new Error("missing_driver_boundary");
+  const maxBytes = platform === "darwin" ? 103 : platform === "linux" ? 107 : undefined;
+  if (maxBytes !== undefined && Buffer.byteLength(socket) > maxBytes) {
+    throw new Error("driver_socket_too_long");
+  }
+}
+
+// Keep the service command fixed. Never forward check_for_update to the driver.
 export function packagedDriver(directory: string, socket: string, manifest: string) {
-  if (!socket || !manifest) throw new Error("missing_driver_boundary");
+  validateDriverSocket(socket);
+  if (!manifest) throw new Error("missing_driver_boundary");
   const env: NodeJS.ProcessEnv = {};
   for (const key of [
     "PATH",
@@ -52,6 +61,12 @@ export function packagedDriver(directory: string, socket: string, manifest: stri
       "--capability-manifest",
       manifest,
     ],
-    env: { ...env, CUA_DRIVER_RS_TELEMETRY_ENABLED: "false", DO_NOT_TRACK: "1" },
+    env: {
+      ...env,
+      CUA_DRIVER_RS_TELEMETRY_ENABLED: "false",
+      CUA_DRIVER_RS_UPDATE_CHECK: "false",
+      CUA_TELEMETRY: "0",
+      DO_NOT_TRACK: "1",
+    },
   };
 }

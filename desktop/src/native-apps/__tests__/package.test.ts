@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { buildReleaseConfig } from "../../release/release-config";
 import { driverArchive, verifyDriverArchive } from "../archives";
-import { driverPath, packagedDriver } from "../driver";
+import { driverPath, packagedDriver, validateDriverSocket } from "../driver";
 
 // SC-010. The release package owns the archive boundary. The signed job checks real bytes and signatures.
 describe("desktop driver package", () => {
@@ -56,6 +56,19 @@ describe("desktop driver package", () => {
     }
   });
 
+  it("Should reject socket names that exceed the Unix byte limit", () => {
+    for (const [platform, limit] of [
+      ["darwin", 103],
+      ["linux", 107],
+    ] as const) {
+      const path = "/" + "é".repeat((limit - 1) / 2);
+      validateDriverSocket(path, platform);
+      expect(() => validateDriverSocket(path + "x", platform)).toThrow("driver_socket_too_long");
+    }
+    validateDriverSocket("a".repeat(108), "win32");
+    expect(() => validateDriverSocket("/tmp/x\0y")).toThrow("missing_driver_boundary");
+  });
+
   it("Should restrict the driver to the embedded service with telemetry disabled", () => {
     expect(driverPath("native-apps", "darwin")).toBe(
       join("native-apps", "CuaDriver.app", "Contents", "MacOS", "cua-driver")
@@ -79,6 +92,8 @@ describe("desktop driver package", () => {
       "grants",
     ]);
     expect(launch.env.CUA_DRIVER_RS_TELEMETRY_ENABLED).toBe("false");
+    expect(launch.env.CUA_DRIVER_RS_UPDATE_CHECK).toBe("false");
+    expect(launch.env.CUA_TELEMETRY).toBe("0");
     expect(launch.env).not.toHaveProperty("CUA_DRIVER_DANGEROUSLY_BYPASS_APPROVALS");
   });
 });

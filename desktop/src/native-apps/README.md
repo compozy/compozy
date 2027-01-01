@@ -77,6 +77,8 @@ Device changes on X11 require a new observer. Wayland is unsupported.
 The detector classifies OS event sources. Virtual hardware can appear physical. Do not use this signal as proof of identity.
 
 Use `packagedDriver` with a private socket and the host's capability manifest.
+Keep the socket path within 103 UTF-8 bytes on macOS and 107 on Linux.
+The launch environment disables telemetry and update checks.
 The host must never forward arbitrary tools or update commands.
 The [pinned release](https://github.com/trycua/cua/releases/tag/cua-driver-rs-v0.91.0) contains the MIT license and third-party notices.
 The staging script checks the archive before extraction. It copies only the selected CLI files and notices.
