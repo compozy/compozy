@@ -479,9 +479,12 @@ func (r managerSubagentRuntime) WakeTurnCompleted(ctx context.Context, parent, t
 	return subagentTurnCompleted(events)
 }
 
-func (r managerSubagentRuntime) ResumeChild(ctx context.Context, row *store.SessionSubagent) error {
-	resumed, err := r.m.ResumeInterruptedSession(ctx, *row.ChildSessionID)
-	if err == nil && !resumed {
+func (r managerSubagentRuntime) ResumeChild(ctx context.Context, row *store.SessionSubagent, attempt int) error {
+	resumed, err := r.m.bootResumeAttempt(ctx, *row.ChildSessionID, false, attempt)
+	if resumed {
+		return nil
+	}
+	if err == nil {
 		return ErrRestartContinuationSkipped
 	}
 	return err

@@ -157,7 +157,18 @@ func (m *Manager) releaseBootReservation(id string) {
 }
 
 func (m *Manager) releaseBootReservations() {
+	m.releaseSettledBootReservations(nil)
+}
+
+func (m *Manager) releaseSettledBootReservations(pending restartJobs) {
+	held := make(map[string]bool, len(pending))
+	for _, job := range pending {
+		held[job.info.ID] = true
+	}
 	m.restartInputsHeld.Range(func(key, value any) bool {
+		if id, ok := key.(string); ok && held[id] {
+			return true
+		}
 		if hold, ok := value.(*restartInputHold); ok && m.restartInputsHeld.CompareAndDelete(key, hold) {
 			hold.timer.Stop()
 		}

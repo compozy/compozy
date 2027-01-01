@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
+	worktreepkg "github.com/compozy/compozy/internal/worktree"
 )
 
 const (
@@ -58,14 +60,20 @@ func (m *Manager) restartSkipReason(
 	}
 	workspace, err := m.resolveResumeWorkspace(ctx, meta)
 	if err != nil {
-		return "workspace_unavailable", nil
+		if reason := restartWorkspaceRefusal(err); reason != "" {
+			return reason, nil
+		}
+		return "", &restartFault{reason: "workspace_unavailable", cause: err}
 	}
 	cfg := workspace.Config.Session.Restart
 	if !cfg.AutoContinue {
 		return restartDisabledReason, nil
 	}
 	if err := m.requireSessionUnarchived(ctx, meta.WorkspaceID, meta.ID); err != nil {
-		return "archived", nil
+		if errors.Is(err, ErrSessionArchived) {
+			return "archived", nil
+		}
+		return "", &restartFault{reason: "archive_unavailable", cause: err}
 	}
 	if reason, err := m.restartRuntimeSkipReason(ctx, meta, checkpoint, &workspace); err != nil || reason != "" {
 		return reason, err
@@ -74,6 +82,17 @@ func (m *Manager) restartSkipReason(
 		return reason, err
 	}
 	return m.restartSpawnSkipReason(ctx, meta)
+}
+
+func restartWorkspaceRefusal(err error) string {
+	switch {
+	case errors.Is(err, store.ErrWorkspaceArchived):
+		return "archived"
+	case errors.Is(err, workspacepkg.ErrWorkspaceRootMissing):
+		return "directory_missing"
+	default:
+		return ""
+	}
 }
 
 func (m *Manager) restartWorkerExpired(lineage *store.SessionLineage) bool {
@@ -160,19 +179,32 @@ func (m *Manager) restartRuntimeSkipReason(
 	workspace *workspacepkg.ResolvedWorkspace,
 ) (string, error) {
 	worktree, root, err := m.resolveSessionWorktree(ctx, workspace.ID, meta.WorktreeIDValue())
-	if err != nil || worktree != checkpoint.WorktreeID {
+	if err != nil {
+		if errors.Is(err, worktreepkg.ErrMissing) || errors.Is(err, worktreepkg.ErrNotFound) ||
+			errors.Is(err, os.ErrNotExist) {
+			return "worktree_missing", nil
+		}
+		return "", &restartFault{reason: "worktree_unavailable", cause: err}
+	}
+	if worktree != checkpoint.WorktreeID {
 		return "worktree_changed", nil
 	}
 	if root == "" {
 		root = workspace.RootDir
 	}
 	cwd, err := resumeSessionCWD(meta, root)
-	if err != nil || cwd != checkpoint.CWD {
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "directory_missing", nil
+		}
+		return "", &restartFault{reason: "directory_unavailable", cause: err}
+	}
+	if cwd != checkpoint.CWD {
 		return "worktree_changed", nil
 	}
 	spec, err := sessionStartSpecFromMeta(meta, workspace, cwd)
 	if err != nil {
-		return "runtime_unavailable", nil
+		return "", &restartFault{reason: "runtime_unavailable", cause: err}
 	}
 	spec.startAction, spec.acpSessionID = sessionStartActionResume, derefString(meta.ACPSessionID)
 	spec.acceptedRoute = store.CloneSessionAcceptedRoute(meta.AcceptedRoute)
@@ -181,7 +213,10 @@ func (m *Manager) restartRuntimeSkipReason(
 	}
 	runtime, err := m.resolveSessionStartRuntime(ctx, &spec, true)
 	if err != nil {
-		return "route_changed", nil
+		if errors.Is(err, compozyconfig.ErrProviderDisabled) {
+			return restartDisabledReason, nil
+		}
+		return "", &restartFault{reason: "route_unavailable", cause: err}
 	}
 	if spec.acceptedRoute == nil || spec.resumeReplayReason == acceptedRouteMissingReason {
 		return "route_changed", nil
@@ -241,8 +276,12 @@ func (m *Manager) pinRestartRuntime(
 	inputs, err := m.Events(ctx, spec.sessionID, store.EventQuery{
 		TurnID: checkpoint.TurnID, Types: []string{acp.EventTypeUserMessage, acp.EventTypeSyntheticReentry}, Limit: 1,
 	})
-	if err != nil || len(inputs) == 0 {
+	if err != nil {
 		return err
+	}
+	if len(inputs) == 0 {
+		spec.model = checkpoint.Route.Model
+		return nil
 	}
 	runtime, err := recordedPromptRuntime(inputs[0])
 	if err != nil {

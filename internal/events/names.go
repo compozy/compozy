@@ -24,6 +24,7 @@ const (
 	SessionTurnQuiesced               = "session.turn_quiesced"
 	SessionRestartInterrupted         = "session.restart_interrupted"
 	SessionRestartAttempt             = "session.restart_attempt"
+	SessionRestartAttemptFailed       = "session.restart_attempt_failed"
 	SessionRestartResumed             = "session.restart_resumed"
 	SessionRestartSkipped             = "session.restart_skipped"
 	SessionStopEscalated              = "session.stop_escalated"

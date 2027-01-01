@@ -97,6 +97,12 @@ overlaps: RT-daemon-drain-admission; RT-subagent-restart
 17. Queue input before the last turn finishes during shutdown. Verify that recovery dispatches it without repeating the completed turn.
     If a newer turn wins, verify `session.restart_skipped` with reason `superseded` and the next prompt's interruption notice.
 
+18. Make a provider or MCP start fail once. Confirm that readiness and another session proceed.
+    Check `session.restart_attempt_failed` for a cause code without credentials. Restore the dependency.
+    Verify one continuation after readiness. Repeat with a persistent failure and two allowed attempts.
+    Check one `session.restart_skipped` with the last cause and one session warning. Send a message to continue.
+    Repeat with a missing directory. Expect immediate refusal. Check the warning in English and Brazilian Portuguese.
+
 ## User service installation and restart
 
 Use a disposable Linux user with systemd and a disposable macOS login with launchd.

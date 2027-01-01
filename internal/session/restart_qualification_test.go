@@ -1,6 +1,7 @@
 package session
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
 	toolspkg "github.com/compozy/compozy/internal/tools"
+	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
 // Invariant: a failure retained on an interrupted session blocks restart continuation only when it
@@ -478,7 +480,12 @@ func TestRestartContinuationRuntime(t *testing.T) {
 		if previous.Model == next.Model {
 			t.Fatal("the test needs two distinct models")
 		}
-		if _, err := h.manager.SetRuntimeSelection(ctx, target.ID, next, previous.RuntimeSelectionRevision); err != nil {
+		if _, err := h.manager.SetRuntimeSelection(
+			ctx,
+			target.ID,
+			next,
+			previous.RuntimeSelectionRevision,
+		); err != nil {
 			t.Fatal(err)
 		}
 		resumed, err := h.manager.ResumeInterruptedSession(ctx, target.ID)
@@ -501,4 +508,135 @@ func TestRestartContinuationRuntime(t *testing.T) {
 			t.Fatalf("next model = %q, want %q", got, next.Model)
 		}
 	})
+}
+
+// The session manager retries temporary failures after readiness. Only a final refusal needs attention.
+func TestRestartContinuationRetry(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name         string
+		workspaceErr error
+		final        string
+	}{
+		{name: "Should recover a temporary workspace failure", workspaceErr: errors.New("temporary workspace failure")},
+		{name: "Should stop when the workspace directory is absent", workspaceErr: workspacepkg.ErrWorkspaceRootMissing, final: "directory_missing"},
+		{name: "Should refuse an archived workspace immediately", workspaceErr: store.ErrWorkspaceArchived, final: "archived"},
+		{name: "Should retry a provider start after readiness"},
+		{name: "Should report the last cause at the configured limit", final: "restart_limit_resume_failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			var notices []OperatorNotification
+			h, target := interruptedRestartSession(
+				t,
+				WithAttentionWorkspaceMuteReader(notifyMuteReader{}),
+				WithOperatorNoticeOutbox(
+					notifyWriteStub{enqueue: func(_ context.Context, notice OperatorNotification) error {
+						notices = append(notices, notice)
+						return nil
+					}},
+				),
+			)
+			h.resolver.mu.Lock()
+			for ref, workspace := range h.resolver.byRef {
+				workspace.Config.Session.Restart.MaxAttempts = 2
+				h.resolver.byRef[ref] = workspace
+			}
+			h.resolver.resolveErr = tc.workspaceErr
+			h.resolver.mu.Unlock()
+			const secret = "secret-provider-token"
+			if tc.workspaceErr == nil {
+				h.driver.mu.Lock()
+				h.driver.startHook = func(acp.StartOpts, int) (*fakeProcess, error) {
+					return nil, errors.New(secret)
+				}
+				h.driver.mu.Unlock()
+			}
+			events := func(kind string, want int) []store.SessionEvent {
+				t.Helper()
+				rows, err := h.manager.Events(ctx, target.ID, store.EventQuery{Type: kind, Limit: 4})
+				if err != nil || len(rows) != want {
+					t.Fatalf("%s events = %d, %v, want %d", kind, len(rows), err, want)
+				}
+				for _, row := range rows {
+					if strings.Contains(row.Content, secret) {
+						t.Fatal("restart event leaked the provider error")
+					}
+				}
+				return rows
+			}
+			afterReady, err := h.manager.ResumeInterruptedSessionsForBoot(ctx, CheckpointResumeFilter{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.workspaceErr == nil {
+				events(restartAttemptFailedEvent, 1)
+			}
+			permanent := tc.workspaceErr != nil && tc.final != ""
+			if !permanent {
+				events(restartSkippedEvent, 0)
+				events(restartAttemptEvent, 1)
+				if len(notices) != 0 {
+					t.Fatal("temporary failure requested operator attention")
+				}
+			}
+			clearFault := func() {
+				h.resolver.mu.Lock()
+				h.resolver.resolveErr = nil
+				h.resolver.mu.Unlock()
+				h.driver.mu.Lock()
+				h.driver.startHook = nil
+				h.driver.mu.Unlock()
+			}
+			if tc.final == "" {
+				if _, held := h.manager.restartInputsHeld.Load(target.ID); !held {
+					t.Fatal("input was released before the retry")
+				}
+				clearFault()
+			}
+			afterReady(ctx)
+			if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if tc.final == "" {
+				events(restartAttemptEvent, 2)
+				events(restartResumedEvent, 1)
+				events(restartSkippedEvent, 0)
+				if len(managerPromptCalls(h)) != 2 || len(notices) != 0 {
+					t.Fatal("expected one continuation and no warning")
+				}
+				return
+			}
+			if permanent {
+				events(restartAttemptEvent, 0)
+			} else {
+				events(restartAttemptEvent, 2)
+				events(restartAttemptFailedEvent, 2)
+			}
+			checkpoint, err := decodeRestartCheckpoint(events(restartSkippedEvent, 1)[0])
+			if err != nil || checkpoint.Reason != tc.final {
+				t.Fatalf("reason = %q, %v", checkpoint.Reason, err)
+			}
+			clearFault()
+			if err := h.manager.ResumeInterruptedSessions(ctx, CheckpointResumeFilter{}); err != nil {
+				t.Fatal(err)
+			}
+			if len(notices) != 1 || notices[0].SessionID != target.ID || notices[0].Action != "review_restart" ||
+				notices[0].Resource != tc.final {
+				t.Fatalf("restart notices = %+v", notices)
+			}
+			result, err := h.manager.SendPrompt(ctx, target.ID, SendPromptOpts{Message: "continue manually"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			collectEvents(t, result.Events)
+			if calls := managerPromptCalls(
+				h,
+			); len(calls) != 2 ||
+				!strings.Contains(calls[1].Message, "continue manually") {
+				t.Fatalf("unexpected provider calls: %+v", calls)
+			}
+		})
+	}
 }

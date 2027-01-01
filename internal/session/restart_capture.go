@@ -83,10 +83,11 @@ func (m *Manager) captureStoppedSession(ctx context.Context, id string) error {
 	// Leave manual admission available when recovery already requires operator input.
 	// A stopped parent can still reopen before its child enters the pool.
 	reason, err := m.restartSkipReason(ctx, &meta, checkpoint)
-	if err == nil && (reason == "" || reason == restartParentStoppedReason) {
+	if err != nil || reason == "" || reason == restartParentStoppedReason {
 		m.reserveRestartInput(id)
 	}
-	return err
+	// This probe only reserves input. The resume pool owns qualification and retry.
+	return nil
 }
 
 func (m *Manager) captureRestartInterruption(ctx context.Context, meta *store.SessionMeta, reason string) error {

@@ -3949,7 +3949,13 @@ func TestResumeRouteChangeRebuildsEffectiveOptions(t *testing.T) {
 			acpOptions:      []acp.SessionConfigOptionSelection{{ID: "mode", ValueID: "plan"}},
 			selectedRuntime: &RuntimeSelection{Provider: agyProviderName},
 		}
-		(&Manager{}).applyResumeRouteAffinity(testutil.Context(t), spec, compozyconfig.AgentDef{})
+		if err := (&Manager{}).applyResumeRouteAffinity(
+			testutil.Context(t),
+			spec,
+			compozyconfig.AgentDef{},
+		); err != nil {
+			t.Fatal(err)
+		}
 		if len(spec.acpOptions) != 0 || spec.resumeReplay {
 			t.Fatalf("resume spec = options %+v replay %v, want the confirmed empty selection without replay",
 				spec.acpOptions, spec.resumeReplay)

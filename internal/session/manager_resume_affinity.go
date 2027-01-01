@@ -33,19 +33,24 @@ func (m *Manager) applyResumeRouteAffinity(
 	ctx context.Context,
 	spec *sessionStartSpec,
 	agentDef compozyconfig.AgentDef,
-) {
+) error {
 	record := store.CloneSessionAcceptedRoute(spec.acceptedRoute)
 	if spec.startAction != sessionStartActionResume {
-		return
+		return nil
 	}
 	if record == nil {
 		m.applyUnverifiedNativeRoute(spec)
-		return
+		return nil
 	}
 	primary := FallbackRoute{Provider: spec.provider, Model: spec.model, ReasoningEffort: spec.reasoningEffort}
 	candidates := append([]FallbackRoute{primary}, fallbackRoutesForAgent(&spec.workspace.Config, agentDef)...)
+	var routeErr error
 	for index, route := range candidates {
-		if m.fallbackRouteMatchesAcceptedRoute(ctx, spec, agentDef, route, record) {
+		matches, err := m.fallbackRouteMatchesAcceptedRoute(ctx, spec, agentDef, route, record)
+		if err != nil && strings.TrimSpace(route.Provider) == record.Provider {
+			routeErr = err
+		}
+		if matches {
 			spec.command = strings.TrimSpace(route.Command)
 			spec.sessionEnv = compozyconfig.MergeSessionEnv(nil, route.SessionEnv)
 			spec.fallbackAttempt = index
@@ -53,10 +58,13 @@ func (m *Manager) applyResumeRouteAffinity(
 				// A confirmed selection also governs a resume that keeps the primary AGY route.
 				applyResumeRuntimeOptions(spec)
 			}
-			return
+			return nil
 		}
 	}
 
+	if spec.restartRuntimePinned && routeErr != nil {
+		return routeErr
+	}
 	spec.startLogger(m).Info(
 		"session.fallback.route_missing",
 		"accepted_route.provider", record.Provider,
@@ -75,6 +83,7 @@ func (m *Manager) applyResumeRouteAffinity(
 		applyResumeRuntimeOptions(spec)
 	}
 	clearResumeNativeRoute(spec, acceptedRouteMissingReason)
+	return nil
 }
 
 // applyUnverifiedNativeRoute keeps a pre-upgrade AGY record without accepted-route metadata on
@@ -104,7 +113,8 @@ func (m *Manager) applyUnverifiedNativeRoute(spec *sessionStartSpec) {
 // refuses an incompatible value instead of guessing provenance. Other providers keep their
 // existing restore path.
 func applyResumeRuntimeOptions(spec *sessionStartSpec) {
-	if spec == nil || spec.restartRuntimePinned || compozyconfig.CanonicalProviderName(spec.provider) != agyProviderName {
+	if spec == nil || spec.restartRuntimePinned ||
+		compozyconfig.CanonicalProviderName(spec.provider) != agyProviderName {
 		return
 	}
 	if selected := spec.selectedRuntime; selected != nil &&
@@ -182,9 +192,9 @@ func (m *Manager) fallbackRouteMatchesAcceptedRoute(
 	agentDef compozyconfig.AgentDef,
 	route FallbackRoute,
 	record *store.SessionAcceptedRoute,
-) bool {
+) (bool, error) {
 	if base == nil {
-		return false
+		return false, nil
 	}
 	spec := *base
 	spec.provider = strings.TrimSpace(route.Provider)
@@ -195,16 +205,16 @@ func (m *Manager) fallbackRouteMatchesAcceptedRoute(
 		SessionEnv: route.SessionEnv,
 	})
 	if err != nil {
-		return false
+		return false, err
 	}
 	resolved, err = m.resolveSpawnProviderCommand(ctx, &spec, agentDef, resolved, map[string]bool{spec.sessionID: true})
 	if err != nil {
-		return false
+		return false, err
 	}
 	return strings.TrimSpace(resolved.Provider) == record.Provider &&
 		string(resolved.AuthMode) == record.AuthMode &&
 		string(resolved.HomePolicy) == record.HomePolicy &&
-		resolved.LaunchFingerprint() == record.CommandFingerprint
+		resolved.LaunchFingerprint() == record.CommandFingerprint, nil
 }
 
 // resetSpecToPrimaryRoute replaces a chain route's complete runtime selection (provider,

@@ -37,6 +37,11 @@ history and parent. Use `session continue` to create a session with a different 
 
 A runtime selection change applies to the next turn. The interrupted turn retains its original settings.
 
+The daemon retries temporary failures after startup with increasing delays. A delegated child waits
+for its parent. A temporary failure keeps the delegation open. Read `session.restart_attempt_failed`
+for a failed resume. At the attempt limit, check the session warning and the last cause in
+`session.restart_skipped`. Correct the problem before you send a new prompt.
+
 Automatic continuation is skipped for explicit stops, pending approval or clarification, maintenance
 commands, completed turns, archived sessions, changed provider binding/permission
 policy/worktree, or a reached restart attempt limit. Pending interactions require review; boot does

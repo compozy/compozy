@@ -2323,6 +2323,106 @@ func (h *subagentTestHook) DispatchSubagentSettled(context.Context, *store.Sessi
 // Invariant: boot repairs every interrupted boundary from durable inputs; owner: service recovery (IT-031).
 func TestSubagentRecovery(t *testing.T) {
 	t.Parallel()
+	// A temporary restart fault keeps the delegation open until recovery or the attempt limit.
+	for _, tc := range []struct {
+		name    string
+		recover bool
+	}{
+		{"Should resume a delegated child after a transient start error", true},
+		{"Should settle a delegated child only after the last failed attempt", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				s, db, r := newSubagentTestService(t)
+				row := requireSubagent(t, s, subagentTestRequest())
+				child := *row.ChildSessionID
+				r.snapshots[child] = subagentSnapshot{
+					Info: &Info{ID: child, State: StateStopped, StopReason: store.StopShutdown},
+				}
+				r.errorResume = errors.New("provider temporarily unavailable")
+				if err := s.Recover(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				synctest.Wait()
+				if db.rows[row.ID].Status != store.SubagentStatusRunning || len(r.queues) != 0 {
+					t.Fatal("the first fault settled the delegation")
+				}
+				if tc.recover {
+					r.errorResume = nil
+				}
+				time.Sleep(s.recoveryRetryDelay)
+				synctest.Wait()
+				if db.rows[row.ID].Status != store.SubagentStatusRunning {
+					t.Fatal("the second attempt settled the delegation")
+				}
+				if tc.recover {
+					if r.snapshots[child].Info.State != StateActive {
+						t.Fatal("child did not resume")
+					}
+					return
+				}
+				time.Sleep(2 * s.recoveryRetryDelay)
+				synctest.Wait()
+				if db.rows[row.ID].Status != store.SubagentStatusInterrupted || len(r.queues) != 1 {
+					t.Fatalf("child after limit = %+v, wakes = %d", db.rows[row.ID], len(r.queues))
+				}
+			})
+		})
+	}
+	t.Run(
+		"Should defer a delegated child while the parent retries without blocking another session",
+		func(t *testing.T) {
+			t.Parallel()
+			s, _, r := newSubagentTestService(t)
+			row := requireSubagent(t, s, subagentTestRequest())
+			child := *row.ChildSessionID
+			r.snapshots[child] = subagentSnapshot{Info: &Info{
+				ID:         child,
+				State:      StateStopped,
+				StopReason: store.StopShutdown,
+				Lineage: &store.SessionLineage{
+					ParentSessionID: row.ParentSessionID,
+					SpawnRole:       store.SubagentSpawnRole,
+				},
+			}}
+			var jobs restartJobs
+			filter := CheckpointResumeFilter{delegated: &jobs}
+			if err := s.Recover(filter.WithContext(t.Context())); err != nil {
+				t.Fatal(err)
+			}
+			other := false
+			jobs = append(
+				jobs,
+				&restartJob{info: &Info{ID: row.ParentSessionID}, run: func(_ context.Context, attempt int) error {
+					if attempt == 1 {
+						return errors.New("parent unavailable")
+					}
+					if r.snapshots[child].Info.State != StateStopped {
+						t.Error("child started before parent")
+					}
+					return nil
+				}},
+				&restartJob{
+					info: &Info{ID: "other"},
+					run:  func(context.Context, int) error { other = true; return nil },
+				},
+			)
+			if err := jobs.run(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if !other || r.snapshots[child].Info.State != StateStopped {
+				t.Fatal("unexpected first recovery order")
+			}
+			if err := jobs.run(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if len(jobs) != 0 || r.snapshots[child].Info.State != StateActive {
+				t.Fatal("child did not follow parent")
+			}
+		},
+	)
+
 	// Invariant: a lost row or failed fact write cannot block unrelated parent wakes or orphan cleanup.
 	for _, failure := range []string{"row removed", "fact write failed", "blocked parent"} {
 		t.Run("Should continue recovery when deleted child facts have "+failure, func(t *testing.T) {
@@ -7349,7 +7449,7 @@ func TestSubagentRecoveryCorruptChild(t *testing.T) {
 		r.snapshots[*row.ChildSessionID] = subagentSnapshot{
 			Info: &Info{ID: *row.ChildSessionID, State: StateStopped, StopReason: store.StopShutdown},
 		}
-		r.errorResume = errors.New("provider cannot resume")
+		r.errorResume = ErrRestartContinuationSkipped
 		if err := s.OnChildSettled(t.Context(), *row.ChildSessionID); err != nil {
 			t.Fatal(err)
 		}

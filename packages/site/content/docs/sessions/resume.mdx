@@ -38,6 +38,12 @@ The next prompt tells the agent about the interruption.
 If you change the runtime during a turn, CompozyOS continues that turn with its original settings.
 The next turn uses your new selection.
 
+The daemon retries temporary workspace, worktree, route, provider and MCP failures after startup.
+The delay doubles between attempts, up to one minute. Other sessions can continue.
+A failed resume records `session.restart_attempt_failed` without the provider error text.
+When the limit applies, `session.restart_skipped` identifies the last cause.
+Check the session warning and send a message to continue after you correct the problem.
+
 Automatic continuation pauses for pending permission or clarification requests, changes to the
 provider binding, permissions or worktree, maintenance commands, archived sessions, or
 an exhausted retry budget. A completed turn is never continued again. The default limit is three

@@ -372,7 +372,7 @@ func (m *Manager) startResumedSession(
 	if err == nil {
 		return session, nil
 	}
-	return m.recoverFailedResumeStart(ctx, target, meta, optionSource.guide(err))
+	return m.recoverFailedResumeStart(ctx, target, meta, optionSource.guide(err), spec.restartRuntimePinned)
 }
 
 func (m *Manager) recoverFailedResumeStart(
@@ -380,6 +380,7 @@ func (m *Manager) recoverFailedResumeStart(
 	target string,
 	meta *store.SessionMeta,
 	startErr error,
+	pinned bool,
 ) (*Session, error) {
 	// Only a classified load failure clears the stored provider session id: an unsupported
 	// or missing session, or one that belongs to another provider account or backend.
@@ -401,7 +402,7 @@ func (m *Manager) recoverFailedResumeStart(
 	if !clearACP {
 		return nil, startErr
 	}
-	return m.resumeWithContextReplay(ctx, meta, &restoredMeta, startErr)
+	return m.resumeWithContextReplay(ctx, meta, &restoredMeta, startErr, pinned)
 }
 
 func (m *Manager) resumeWithContextReplay(
@@ -409,6 +410,7 @@ func (m *Manager) resumeWithContextReplay(
 	meta *store.SessionMeta,
 	restoredMeta *store.SessionMeta,
 	startErr error,
+	pinned bool,
 ) (*Session, error) {
 	m.resumeLogger(meta).Info(
 		"session.resume.context_replay_fallback",
@@ -420,6 +422,11 @@ func (m *Manager) resumeWithContextReplay(
 	fallbackSpec, err := m.prepareResumeStart(ctx, restoredMeta)
 	if err != nil {
 		return nil, errors.Join(startErr, err)
+	}
+	if pinned {
+		if err := m.pinRestartRuntime(ctx, &fallbackSpec, restoredMeta.RestartBoundary); err != nil {
+			return nil, errors.Join(startErr, err)
+		}
 	}
 	fallbackSpec.resumeReplay = true
 	fallbackSpec.resumeReplayReason = resumeFallbackReason(startErr)

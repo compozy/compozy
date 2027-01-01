@@ -1156,7 +1156,7 @@ func (r *subagentTestRuntime) WakeTurnCompleted(_ context.Context, _, turn strin
 	defer r.mu.Unlock()
 	return r.completedWakeTurns[turn], r.wakeTurnErr
 }
-func (r *subagentTestRuntime) ResumeChild(_ context.Context, row *store.SessionSubagent) error {
+func (r *subagentTestRuntime) ResumeChild(_ context.Context, row *store.SessionSubagent, _ int) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.errorResume != nil {

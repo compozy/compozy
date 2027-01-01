@@ -30,7 +30,8 @@ func (m *Manager) ResumeInterruptedSessions(ctx context.Context, blocked Checkpo
 func (m *Manager) ResumeInterruptedSessionsForBoot(
 	ctx context.Context, blocked CheckpointResumeFilter,
 ) (func(context.Context), error) {
-	defer m.releaseBootReservations()
+	var pending restartJobs
+	defer func() { m.releaseSettledBootReservations(pending) }()
 	if m.restartBoot.paused {
 		return func(context.Context) {}, ctx.Err()
 	}
@@ -41,6 +42,11 @@ func (m *Manager) ResumeInterruptedSessionsForBoot(
 		return nil, err
 	}
 	blocked.lookup = m.sessionCheckoutRoot
+	var jobs restartJobs
+	if blocked.delegated != nil {
+		jobs, *blocked.delegated = *blocked.delegated, nil
+		blocked.delegated = nil
+	}
 	// Maintenance must respect the same checkout exclusions without retaining boot watermarks.
 	filter := blocked.WithSettledRestarts(nil)
 	m.actRestartFilter.Store(&filter)
@@ -53,21 +59,24 @@ func (m *Manager) ResumeInterruptedSessionsForBoot(
 	})
 	var idle atomic.Int64
 	var attempted atomic.Int64
-	err = runRestartResumes(ctx, planRestartResumes(candidates), restartResumeConcurrency,
-		func(ctx context.Context, id string) {
+	for _, info := range candidates {
+		if info == nil || info.ReplacedBySessionID != "" || info.StopReason != store.StopShutdown ||
+			!restartResumeOwns(info.Type, info.Lineage) {
+			continue
+		}
+		id := info.ID
+		jobs = append(jobs, &restartJob{info: info, run: func(ctx context.Context, attempt int) error {
 			attempted.Add(1)
-			resumed, err := m.ResumeInterruptedSession(ctx, id)
-			if err == nil && !resumed && waiting[id] {
-				err = m.resumeRestartWaitingSession(ctx, id)
-				resumed = err == nil
-			}
+			resumed, err := m.bootResumeAttempt(ctx, id, waiting[id], attempt)
 			if err != nil && ctx.Err() == nil {
-				blocked.markUnrecovered(id)
 				m.logger.WarnContext(ctx, "session: restart continuation unavailable", "session_id", id, "error", err)
 			} else if err == nil && !resumed {
 				idle.Add(1)
 			}
-		})
+			return err
+		}})
+	}
+	err = jobs.run(ctx)
 	m.logRestartPhase(ctx, "resumes", started, int(attempted.Load()))
 	if err != nil {
 		return nil, err
@@ -80,9 +89,16 @@ func (m *Manager) ResumeInterruptedSessionsForBoot(
 		return nil, err
 	}
 	m.recoverQuotaWaitSessionsForBoot(ctx)
+	pending = jobs
 	// The settlement pass reads durable enrollment. The notifier rechecks the live recipient
 	// and durable admission, so historical wake delivery can wait for public admission.
 	return func(ctx context.Context) {
+		if len(jobs) > 0 {
+			m.startTrackedPromptTask(func() {
+				retryCtx := filter.WithContext(m.fallbackLifecycleContext())
+				jobs.retry(retryCtx, defaultSubagentRecoveryRetryDelay)
+			})
+		}
 		m.recoverAndRetryChildSettleWakes(blocked.WithContext(ctx), infos)
 	}, ctx.Err()
 }
@@ -118,6 +134,9 @@ func (m *Manager) resumeRestartWaitingSession(ctx context.Context, id string) er
 	if err == nil {
 		m.logger.InfoContext(ctx, "session: waiting session reopened after restart", "session_id", id)
 		return nil
+	}
+	if restartCanRetry(err, 0) {
+		return err
 	}
 	reason := "resume_failed"
 	if refusal, ok := errors.AsType[*MonitorOwnerIneligibleError](err); ok {
@@ -242,7 +261,7 @@ func (m *Manager) resumeUnboundInstanceAfterRestart(
 		}
 	}()
 	if _, err := m.resume(ctx, meta.ID, resumeUnboundAfterShutdown); err != nil {
-		return err
+		return m.recordRestartStartFailure(ctx, meta, store.SessionRestartCheckpoint{}, err)
 	}
 	return m.checkReopenedInstance(ctx, meta.ID, purpose)
 }
@@ -252,11 +271,17 @@ func (m *Manager) requireUnboundInstanceRestart(ctx context.Context, meta *store
 		return err
 	}
 	if err := m.requireSessionUnarchived(ctx, meta.WorkspaceID, meta.ID); err != nil {
-		return &MonitorOwnerIneligibleError{Reason: "archived"}
+		if errors.Is(err, ErrSessionArchived) {
+			return &MonitorOwnerIneligibleError{Reason: "archived"}
+		}
+		return err
 	}
 	workspace, err := m.resolveResumeWorkspace(ctx, meta)
 	if err != nil {
-		return &MonitorOwnerIneligibleError{Reason: "workspace_unavailable"}
+		if reason := restartWorkspaceRefusal(err); reason != "" {
+			return &MonitorOwnerIneligibleError{Reason: reason}
+		}
+		return &restartFault{reason: "workspace_unavailable", cause: err}
 	}
 	if !workspace.Config.Session.Restart.AutoContinue {
 		return &MonitorOwnerIneligibleError{Reason: restartDisabledReason}
@@ -356,7 +381,7 @@ func (m *Manager) resumeRestartCheckpoint(
 	}
 	active, err := m.resume(ctx, id, resumeInterruptedTurn)
 	if err != nil {
-		return false, err
+		return false, m.recordRestartStartFailure(ctx, meta, checkpoint, err)
 	}
 	current := active.Meta()
 	digest, digestErr := restartPolicyDigest(active.AgentDefinition())

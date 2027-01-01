@@ -16,6 +16,12 @@ last_report: docs/qa/reports/2026-10-09-subagents-r2.md
 overlaps: RT-subagent-delegate; RT-session-spawn-wake
 ---
 
+## Retry a delegated child
+
+Interrupt the parent and its child. Make the first parent restart attempt fail. Confirm that the child waits.
+Restore the parent and make the child provider fail once. Check that the delegation stays open without a result.
+Confirm one result after recovery. Repeat until the attempt limit. Expect one interruption and one parent wake.
+
 ## Recover the exact parent turn
 
 After admitting a subagent wake, let a different parent turn finish before restart. Recovery
