@@ -522,6 +522,12 @@ func runFakeAgyACPBinary() {
 			break
 		}
 	}
+	// The Antigravity CLI has no global --gemini-dir flag. Only its acp subcommand accepts one.
+	if len(rawArgs) == 0 || rawArgs[0] != "acp" {
+		// Best-effort diagnostic: the process exits with status 2 also when the write fails.
+		_, _ = fmt.Fprintf(os.Stderr, "flags provided but not defined: %v\n", rawArgs)
+		os.Exit(2)
+	}
 	geminiDir := ""
 	for i := 0; i < len(rawArgs); i++ {
 		if rawArgs[i] == "--gemini-dir" && i+1 < len(rawArgs) {

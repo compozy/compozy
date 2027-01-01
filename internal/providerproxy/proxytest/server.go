@@ -27,7 +27,7 @@ type Server struct {
 	mu                       sync.Mutex
 	responses                map[string]Response
 	handlers                 map[string]func(*http.Request) Response
-	usageURL                 string
+	usageURL, usageData      string
 	hits                     map[string]int
 }
 
@@ -80,11 +80,11 @@ func (s *Server) SetClientKey(key string) {
 	s.ClientKey = key
 }
 
-// ExpectUsage restricts the next API calls to a fixed POST destination.
-func (s *Server) ExpectUsage(url string) {
+// ExpectUsage restricts the next API calls to a fixed POST destination and body.
+func (s *Server) ExpectUsage(url, data string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.usageURL = url
+	s.usageURL, s.usageData = url, data
 }
 
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
@@ -93,7 +93,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	s.hits[path]++
 	handler := s.handlers[path]
 	response, ok := s.responses[path]
-	expected := s.usageURL
+	expected, expectedData := s.usageURL, s.usageData
 	clientKey := s.ClientKey
 	managementKey := s.ManagementKey
 	s.mu.Unlock()
@@ -112,7 +112,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	} else if path == "/v8/management/requests/api-call" && expected != "" {
 		var input struct{ URL, Method, Data string }
 		if json.NewDecoder(r.Body).Decode(&input) != nil || input.URL != expected || input.Method != "POST" ||
-			input.Data != "{}" {
+			input.Data != expectedData {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}

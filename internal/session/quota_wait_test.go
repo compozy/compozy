@@ -9404,8 +9404,24 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 			cleanupTestManager(t, h.manager)
 
 			var logs quotaLockedLogBuffer
-			queue := &failingQuotaWaitInputStore{GlobalDB: db}
-			mgr := newManagerWithHarness(t, h,
+			var failFifthExitRead atomic.Bool
+			var failedReads atomic.Int32
+			// The manager reads the hook from its goroutines, so it must exist before the manager does.
+			// The hook reads mgr and sessionID only after failFifthExitRead publishes them.
+			var mgr *Manager
+			var sessionID string
+			queue := &failingQuotaWaitInputStore{GlobalDB: db, pendingWaitsHook: func(id string) error {
+				if !failFifthExitRead.Load() || id != sessionID {
+					return nil
+				}
+				if _, live := mgr.Get(sessionID); !live &&
+					!strings.Contains(logs.String(), "reconcile quota wait after process exit failed") {
+					failedReads.Add(1)
+					return errors.New("database is locked")
+				}
+				return nil
+			}}
+			mgr = newManagerWithHarness(t, h,
 				WithSessionCatalog(db),
 				WithSessionInputQueueStore(queue),
 				WithNow(clock.Now),
@@ -9430,6 +9446,7 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Create() error = %v", err)
 			}
+			sessionID = sess.ID
 			initialProc := h.driver.lastProcess()
 			if _, _, err := db.EnqueueQuotaWaitInput(ctx, store.SessionInputQueueInsert{
 				ID: "in-a23-exit", SessionID: sess.ID, MessageID: store.QuotaWaitMessageID("t-a23"),
@@ -9454,20 +9471,6 @@ func TestIsDaemonShutdownStop(t *testing.T) {
 				mgr.quotaGate.mu.Unlock()
 				return reg
 			})
-
-			var failFifthExitRead atomic.Bool
-			var failedReads atomic.Int32
-			queue.pendingWaitsHook = func(id string) error {
-				if id != sess.ID || !failFifthExitRead.Load() {
-					return nil
-				}
-				if _, live := mgr.Get(sess.ID); !live &&
-					!strings.Contains(logs.String(), "reconcile quota wait after process exit failed") {
-					failedReads.Add(1)
-					return errors.New("database is locked")
-				}
-				return nil
-			}
 
 			var reopenStarts atomic.Int32
 			h.driver.startHook = func(opts acp.StartOpts, sequence int) (*fakeProcess, error) {

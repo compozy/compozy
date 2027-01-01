@@ -3,6 +3,7 @@ package providerproxy
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"slices"
@@ -28,6 +29,7 @@ type credential struct {
 	RecoveryStage                       string      `json:"recovery_stage"`
 	NextRetry                           *time.Time  `json:"next_retry_after"`
 	Blocks                              []wireBlock `json:"cooldowns"`
+	ProjectID                           string      `json:"project_id"`
 	IDToken                             struct {
 		AccountID string `json:"chatgpt_account_id"`
 		Plan      string `json:"plan_type"`
@@ -145,6 +147,7 @@ func (c *client) buildAccount(server string, f credential, seen map[string]bool)
 		authIndex:  idx,
 		name:       c.clean(f.Name, 255),
 		upstreamID: c.clean(f.IDToken.AccountID, 128),
+		project:    c.clean(strings.TrimSpace(f.ProjectID), 128),
 		Label:      c.clean(f.Email, 254),
 		Plan:       c.clean(f.Plan, 48),
 		State:      AccountStateAvailable,
@@ -162,6 +165,18 @@ func (c *client) buildAccount(server string, f credential, seen map[string]bool)
 		return Account{}, false, err
 	}
 	return a, true, nil
+}
+
+// agyQuotaBody names the Google Cloud project of the login. Without it, the quota summary can omit
+// the Gemini group. A server that reports no project keeps the empty request.
+func (a Account) agyQuotaBody() (string, error) {
+	body, err := json.Marshal(struct {
+		Project string `json:"project,omitempty"`
+	}{Project: a.project})
+	if err != nil {
+		return "", fmt.Errorf("providerproxy: encode Antigravity quota request: %w", err)
+	}
+	return string(body), nil
 }
 
 func (c *client) applyAccountState(a *Account, f credential) error {

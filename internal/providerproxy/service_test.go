@@ -520,7 +520,7 @@ func TestCredentialCooldownsAndAgyQuota(t *testing.T) {
 		s, srv, _ := fixture(t)
 		// CLIProxyAPI v8.1.36 projects credentials with CooldownSnapshotForAuth.
 		srv.Set(credentialsPath, proxytest.Response{Status: 200, Body: `{"files":[
- {"provider":"antigravity","auth_index":"a","quota_blocked":true,"cooldowns":[{"scope":"model","model_key":"m1","reason":"quota","retry_at":"2099-01-01T10:00:00Z"}]},
+ {"provider":"antigravity","auth_index":"a","project_id":"proj-agy","quota_blocked":true,"cooldowns":[{"scope":"model","model_key":"m1","reason":"quota","retry_at":"2099-01-01T10:00:00Z"}]},
  {"provider":"codex","auth_index":"b","cooldowns":[{"scope":"credential","reason":"credential_quota","retry_at":"2099-01-02T09:00:00Z"},{"scope":"credential","reason":"credential_quota","retry_at":"2099-01-02T10:00:00Z"}]},
  {"provider":"codex","auth_index":"c","requires_sign_in":true,"cooldowns":null}
  ]}`})
@@ -544,11 +544,14 @@ func TestCredentialCooldownsAndAgyQuota(t *testing.T) {
 		const path = management + "requests/api-call"
 		srv.Set(path, proxytest.Response{Status: 200, Body: `{"status_code":200,"body":"{}"}`})
 		a := s.Accounts("agy")[0]
-		srv.ExpectUsage("https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary")
+		srv.ExpectUsage(
+			"https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary",
+			`{"project":"proj-agy"}`,
+		)
 		if _, err := s.ReadUsage(t.Context(), a); err != nil {
 			t.Fatal(err)
 		}
-		srv.ExpectUsage("https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels")
+		srv.ExpectUsage("https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels", "{}")
 		if _, err := s.ReadAgyModels(t.Context(), a); err != nil {
 			t.Fatal(err)
 		}
